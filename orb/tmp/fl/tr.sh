@@ -1,0 +1,1 @@
+rm -f /tmp/fl/donet; . /tmp/fl/bfn.sh; b water-trace og-render --lib tr; cd /tmp; XDG_RUNTIME_DIR=/tmp/xdg timeout 600 /tmp/fl/tr debris_trace --nocapture > /tmp/fl/tr.log 2>&1; echo d > /tmp/fl/donet

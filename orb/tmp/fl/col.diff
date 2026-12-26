@@ -1,0 +1,225 @@
+diff --git a/crates/og-render-data/shaders/water_waterline.wgsl b/crates/og-render-data/shaders/water_waterline.wgsl
+index 88ecadf7e2..147afc0073 100644
+--- a/crates/og-render-data/shaders/water_waterline.wgsl
++++ b/crates/og-render-data/shaders/water_waterline.wgsl
+@@ -6,7 +6,8 @@
+ // the frame was drawn with the air's fog (camera.rs), and here what lies under the surface is seen through the body's
+ // water as media.wgsl `water_path` sees it from an eye at the surface (its scattering and extinction colour by
+ // colour, the daylight falling off with depth), with a meniscus along the line between them, the thin, dark lens of
+-// water the surface draws up on a lens. The blend takes one share of what lies under it: its luminance's.
++// water the surface draws up on a lens. It is drawn twice: once to take from each colour what the water takes of it,
++// then to add the water's light. (One blend has one share for all three, and the reds of the bed came through it.)
+ 
+ struct LineOut {
+   @builtin(position) clip: vec4<f32>,
+@@ -45,32 +46,59 @@ fn waterline_height(q: vec2<f32>) -> f32 {
+   return water.body.model[3].y + lift + wave_vertex(rest, cell).d.y;
+ }
+ 
+-@fragment
+-fn fs_waterline(in: LineOut) -> @location(0) vec4<f32> {
++// What the waterline finds at a pixel: the ray it is seen along and the water's level there; how much of the pixel
++// is under the surface, and how much of it the meniscus.
++struct LineAt {
++  ray: FogRay,
++  level: f32,
++  under: f32,
++  band: f32,
++};
++
++fn waterline_at(in: LineOut) -> LineAt {
+   let n4 = frame.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
+   let near = n4.xyz / n4.w;
+   let s = near.y - waterline_height(near.xz);
+   // Its distance from the line in pixels (the height's change across a pixel).
+   let px = s / max(fwidthFine(s), 1e-7);
+-  let under = 1.0 - smoothstep(-0.5, 0.5, px);
+   // What lies under it: seen through the water over its distance (the view depth along the view's ray of what lies
+   // under the surfaces), lit as deep as it lies.
+   let dir = pixel_ray(in.ndc);
+   let depth = textureLoad(under_depth, under_texel(in.clip.xy * water.body.screen.zw), 0).r;
+   let dist = min(depth / max(dot(dir, frame.view_forward.xyz), 1e-3), 1e5);
+-  let level = near.y - s;
++  return LineAt(
++    FogRay(frame.view_pos.xyz, dir, dist), near.y - s, 1.0 - smoothstep(-0.5, 0.5, px),
++    (1.0 - smoothstep(0.5 * MENISCUS, MENISCUS, abs(px))) * 0.85,
++  );
++}
++
++fn waterline_path(ray: FogRay, level: f32) -> MediaPath {
+   let b = water.body.scattering.rgb;
+   let c = max(water.body.absorption.rgb + b, vec3<f32>(1e-5));
+-  let path = water_path(FogRay(frame.view_pos.xyz, dir, dist), level, b, c, 0.0, 0.0);
++  return water_path(ray, level, b, c, 0.0, 0.0);
++}
++
++// What of the frame drawn so far still comes through, colour by colour: multiplied into it.
++@fragment
++fn fs_waterline_through(in: LineOut) -> @location(0) vec4<f32> {
++  let at = waterline_at(in);
++  let through = mix(vec3<f32>(1.0), waterline_path(at.ray, at.level).through, at.under);
++  return vec4<f32>(through * (1.0 - at.band), 1.0);
++}
++
++// The light the water adds.
++@fragment
++fn fs_waterline(in: LineOut) -> @location(0) vec4<f32> {
++  let at = waterline_at(in);
++  let dir = at.ray.dir;
++  let path = waterline_path(at.ray, at.level);
+   var lamps = vec3<f32>(0.0);
+-  if (under > 0.0) {
+-    let eye = vec3<f32>(frame.view_pos.x, min(frame.view_pos.y, level), frame.view_pos.z);
+-    let wet = select(dist, min(dist, (level - eye.y) / max(dir.y, 1e-6)), dir.y > 0.0);
+-    lamps = water_lamps(every_light(), water_medium(), eye, dir, level, wet, 0.5, LINE_LAMP_TAPS, 0.5);
++  if (at.under > 0.0) {
++    let eye = vec3<f32>(frame.view_pos.x, min(frame.view_pos.y, at.level), frame.view_pos.z);
++    let wet = select(at.ray.d, min(at.ray.d, (at.level - eye.y) / max(dir.y, 1e-6)), dir.y > 0.0);
++    lamps = water_lamps(every_light(), water_medium(), eye, dir, at.level, wet, 0.5, LINE_LAMP_TAPS, 0.5);
+   }
+-  let fog = (1.0 - luma(path.through)) * under;
+   // The meniscus: a dark band along the line, the water's own colour seen edge on through the lens of it.
+-  let colour = water_path(FogRay(frame.view_pos.xyz, vec3<f32>(dir.x, 0.0, dir.z), 1e5), level, b, c, 0.0, 0.0).light;
+-  let band = (1.0 - smoothstep(0.5 * MENISCUS, MENISCUS, abs(px))) * 0.85;
+-  return vec4<f32>(exposed(mix((path.light + lamps) * under, colour * 0.25, band)), mix(fog, 1.0, band));
++  let colour = waterline_path(FogRay(frame.view_pos.xyz, vec3<f32>(dir.x, 0.0, dir.z), 1e5), at.level).light;
++  return vec4<f32>(exposed(mix((path.light + lamps) * at.under, colour * 0.25, at.band)), 0.0);
+ }
+diff --git a/crates/og-render/src/systems/water/draw.rs b/crates/og-render/src/systems/water/draw.rs
+index 65b4117c0d..5998f266f0 100644
+--- a/crates/og-render/src/systems/water/draw.rs
++++ b/crates/og-render/src/systems/water/draw.rs
+@@ -169,13 +169,16 @@ impl WaterRenderer {
+             }
+         }
+         if draws.iter().any(|d| d.waterline)
+-            && let Some(waterline) = pick(&self.pipelines.waterline, marked)
++            && let [Some(through), Some(light)] =
++                self.pipelines.waterline.each_ref().map(|p| pick(p, marked))
+         {
+             for d in draws.iter().filter(|d| d.waterline) {
+-                pass.set_pipeline(waterline);
+                 pass.set_bind_group(1, &d.group, &[]);
+-                pass.draw(0..3, 0..1);
+-                calls += 1;
++                for pipeline in [through, light] {
++                    pass.set_pipeline(pipeline);
++                    pass.draw(0..3, 0..1);
++                    calls += 1;
++                }
+             }
+         }
+         calls
+diff --git a/crates/og-render/src/systems/water/pipelines.rs b/crates/og-render/src/systems/water/pipelines.rs
+index 7182ca3590..b3d64e9bcf 100644
+--- a/crates/og-render/src/systems/water/pipelines.rs
++++ b/crates/og-render/src/systems/water/pipelines.rs
+@@ -98,12 +98,13 @@ pub(crate) struct WaterPipelines {
+     pub stress: Deferred<wgpu::RenderPipeline>,
+     pub plunge: Deferred<wgpu::RenderPipeline>,
+     pub stress_layout: wgpu::BindGroupLayout,
+-    /// The falls' curtains (culled back faces) and mist (instanced), and
+-    /// the waterline (a full-screen triangle, untested): premultiplied over
+-    /// the frame, writing no depth.
++    /// The falls' curtains (culled back faces) and mist (instanced),
++    /// premultiplied over the frame, writing no depth.
+     pub curtain: Sampled<wgpu::RenderPipeline>,
+     pub mist: Sampled<wgpu::RenderPipeline>,
+-    pub waterline: Sampled<wgpu::RenderPipeline>,
++    /// The waterline (a full-screen triangle, untested): what it takes from
++    /// the frame, then what it adds.
++    pub waterline: [Sampled<wgpu::RenderPipeline>; 2],
+ }
+ 
+ impl WaterPipelines {
+@@ -228,7 +229,8 @@ impl WaterPipelines {
+                     fs: &'static str,
+                     buffers: &'static [Option<wgpu::VertexBufferLayout<'static>>],
+                     cull: Option<wgpu::Face>,
+-                    compare: wgpu::CompareFunction| {
++                    compare: wgpu::CompareFunction,
++                    blend: wgpu::BlendState| {
+             crate::deferred_hdr(
+                 device,
+                 &pl,
+@@ -246,7 +248,7 @@ impl WaterPipelines {
+                     cull,
+                     depth_write: false,
+                     depth_compare: compare,
+-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
++                    blend: Some(blend),
+                     samples,
+                 },
+             )
+@@ -265,6 +267,7 @@ impl WaterPipelines {
+                 &[Some(CURTAIN_LAYOUT), Some(PART_LAYOUT)],
+                 Some(wgpu::Face::Back),
+                 wgpu::CompareFunction::Greater,
++                wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+             ),
+             mist: over(
+                 "water mist",
+@@ -273,15 +276,43 @@ impl WaterPipelines {
+                 &[Some(MIST_LAYOUT)],
+                 None,
+                 wgpu::CompareFunction::Greater,
++                wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+             ),
+-            waterline: over(
+-                "water waterline",
+-                "vs_waterline",
+-                "fs_waterline",
+-                &[],
+-                None,
+-                wgpu::CompareFunction::Always,
+-            ),
++            waterline: [
++                (
++                    "fs_waterline_through",
++                    wgpu::BlendFactor::Zero,
++                    wgpu::BlendFactor::Src,
++                ),
++                (
++                    "fs_waterline",
++                    wgpu::BlendFactor::One,
++                    wgpu::BlendFactor::One,
++                ),
++            ]
++            .map(|(fs, src_factor, dst_factor)| {
++                over(
++                    "water waterline",
++                    "vs_waterline",
++                    fs,
++                    &[],
++                    None,
++                    wgpu::CompareFunction::Always,
++                    wgpu::BlendState {
++                        color: wgpu::BlendComponent {
++                            src_factor,
++                            dst_factor,
++                            operation: wgpu::BlendOperation::Add,
++                        },
++                        // (The frame's own alpha stays.)
++                        alpha: wgpu::BlendComponent {
++                            src_factor: wgpu::BlendFactor::Zero,
++                            dst_factor: wgpu::BlendFactor::One,
++                            operation: wgpu::BlendOperation::Add,
++                        },
++                    },
++                )
++            }),
+         }
+     }
+ 
+@@ -296,7 +327,10 @@ impl WaterPipelines {
+         for p in self.lit.iter().flat_map(|[plain, _]| plain.each()) {
+             p.set_samples(samples);
+         }
+-        for p in [&self.curtain, &self.mist, &self.waterline] {
++        for p in [&self.curtain, &self.mist]
++            .into_iter()
++            .chain(&self.waterline)
++        {
+             p.set_samples(samples);
+         }
+     }

@@ -1,0 +1,1 @@
+rm -f /tmp/fl/dones; for b in water-thin-old water-thin; do RD=/tmp/rd-a/0.txt BR=$b bash /tmp/fl/go.sh cargo test --release -p og-env --lib probe::real -- --ignored --nocapture; cp /tmp/sh.log /tmp/real-$b.log; done; echo d > /tmp/fl/dones

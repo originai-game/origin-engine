@@ -1,0 +1,1 @@
+  probe(w:World){for(const y of [0.4,0.8,1.2,1.4,1.8,2.5])for(const [x,z] of [[0.1,-2.6],[0.3,-1.7],[-0.5,-5.2]]){const r=og.physics.water(w,pos(x,y,z));console.log('P',y,x,z,JSON.stringify(r).slice(0,260));}},

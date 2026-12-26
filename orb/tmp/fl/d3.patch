@@ -1,0 +1,302 @@
+diff --git a/crates/og-env/src/river.rs b/crates/og-env/src/river.rs
+index 39fb9e9fba..8cb53e0f84 100644
+--- a/crates/og-env/src/river.rs
++++ b/crates/og-env/src/river.rs
+@@ -639,6 +639,14 @@ impl River {
+         Some(Place { course, cells })
+     }
+ 
++    /// The edge (m) of the cell a known reach's water is solved on at frame
++    /// point `p` (xz). None where it is not solved.
++    pub fn resolution(&self, p: Vec2, segments: std::ops::Range<usize>) -> Option<f32> {
++        let (i, _, _) = self.nearest(p, segments)?;
++        let channel = self.channels.iter().find(|c| c.segments.contains(&i))?;
++        channel.resolution(p - self.grid_origin)
++    }
++
+     /// The water as it stands, to be read at many places.
+     pub fn surface(&self) -> Surface<'_> {
+         Surface {
+diff --git a/crates/og-env/src/river/channel.rs b/crates/og-env/src/river/channel.rs
+index b035086d6c..208d1ed4a2 100644
+--- a/crates/og-env/src/river/channel.rs
++++ b/crates/og-env/src/river/channel.rs
+@@ -510,6 +510,10 @@ impl Channel {
+         landed
+     }
+ 
++    pub(super) fn resolution(&self, p: Vec2) -> Option<f32> {
++        self.mesh.over(p).map(|i| self.mesh.size(i))
++    }
++
+     /// The cells that read at `p`, and how each weighs in.
+     pub(super) fn among(&self, p: Vec2) -> Vec<Share> {
+         let mut among = Vec::with_capacity(4);
+@@ -1335,3 +1339,40 @@ fn a_risen_pool_is_level_against_its_banks() {
+         }
+     }
+ }
++
++/// However long a reach is, its lip and pool and the rocks in its bed are
++/// solved as finely as a short one's. Only its plain stretches are coarser.
++#[test]
++fn a_long_reach_is_coarser_only_where_its_bed_is_plain() {
++    use super::Station;
++    let width = 4.;
++    let stations: Vec<_> = (0..=410)
++        .map(|k| {
++            let x = 4. * k as f32;
++            let (out, down) = if x > 1600. { (2., 6.) } else { (0., 0.) };
++            Station {
++                at: Vec3::new(x + out, 20. - 0.004 * x - down, 0.),
++                width,
++                depth: 0.4,
++                speed: 0.7,
++                white: 0.,
++                flow: Some(0.8),
++            }
++        })
++        .collect();
++    let bed = |p: Vec3| {
++        let rock = Vec2::new(p.x - 800., p.z).abs().max_element() < 0.6;
++        p.y - 0.4 + 0.4 * (0.5 * p.z).powi(4) + if rock { 0.7 } else { 0. }
++    };
++    let river = River::over_bed(&stations, Some(&bed)).unwrap();
++    let cell = |x: f32, z: f32, reach| river.resolution(Vec2::new(x, z), reach).unwrap();
++    let above = 0..400;
++    for x in [1597., 1599.9] {
++        assert_eq!(cell(x, 0., above.clone()), width / 16.);
++    }
++    assert_eq!(cell(1608., 0., 401..410), width / 16.);
++    for (x, z) in [(799.4, 0.), (800.6, 0.), (800., 0.6), (800., -0.6)] {
++        assert_eq!(cell(x, z, above.clone()), width / 16., "{x} {z}");
++    }
++    assert_eq!(cell(400., 0., above), width / 4.);
++}
+diff --git a/crates/og-env/src/river/mesh.rs b/crates/og-env/src/river/mesh.rs
+index 704e1c349d..67ef83a60c 100644
+--- a/crates/og-env/src/river/mesh.rs
++++ b/crates/og-env/src/river/mesh.rs
+@@ -15,9 +15,11 @@ use std::ops::Range;
+ /// Cells across the water where the budget lets them, and the fewest.
+ pub const ACROSS: f32 = 16.0;
+ const COARSE: f32 = 4.0;
+-/// How many cells a reach is refined to. One so long that it has more at
+-/// [`COARSE`] across keeps those.
+-pub const BUDGET: usize = 4096;
++/// How many cells a reach is refined to, and how many one so long that
++/// [`COARSE`] across takes most of them has over those: for its rocks and
++/// rapids, which are no smaller for its length.
++const BUDGET: usize = 4096;
++const SPARE: usize = 2048;
+ 
+ /// Samples across a cell, and along an edge, that find what is open of it.
+ const PROBES: usize = 8;
+@@ -390,8 +392,8 @@ impl Mesh {
+             }
+         }
+         // Then where the bed strays most from flat, until it is all as fine
+-        // as asked for or the budget is spent. The ends come first: there
+-        // the water is handed on.
++        // as asked for or the budget is spent. The ends come first and
++        // whatever it is: there the water is handed on.
+         let ends = [segments.start, segments.end]
+             .map(|i| (river.points[i].xz() - river.grid_origin, river.widths[i]));
+         let rough = |tree: &Tree, at: u64| -> Option<(u32, std::cmp::Reverse<u64>, u8)> {
+@@ -410,9 +412,10 @@ impl Mesh {
+                 for (x, y) in [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] {
+                     let near = ground(p + river.grid_origin + Vec2::new(x, y) * quarter);
+                     stray = stray.max(match (middle, near) {
+-                        (Some(a), Some(b)) => (a - b).abs().min(f32::MAX),
+-                        (None, None) => 0.0,
+-                        _ => 1.0,
++                        (Some(a), Some(b)) => (a - b).abs().min(0.5 * f32::MAX),
++                        // The channel's edge is no roughness: a cell it
++                        // cuts holds its own part of the water.
++                        _ => 0.0,
+                     });
+                 }
+             }
+@@ -425,9 +428,11 @@ impl Mesh {
+             .filter_map(|&at| rough(&tree, at))
+             .collect();
+         let mut made = Vec::new();
+-        while tree.tiles.len() < BUDGET
+-            && let Some((_, std::cmp::Reverse(at), was)) = worst.pop()
+-        {
++        let most = BUDGET.max(tree.tiles.len() + SPARE);
++        while let Some((stray, std::cmp::Reverse(at), was)) = worst.pop() {
++            if tree.tiles.len() >= most && stray != f32::MAX.to_bits() {
++                break;
++            }
+             if tree.tiles.get(&at).is_none_or(|t| t.level != was) {
+                 continue;
+             }
+@@ -484,6 +489,12 @@ impl Mesh {
+         (c - self.codes[i] < 1 << (2 * self.levels[i])).then_some(i)
+     }
+ 
++    /// The cell over a point, from the course's grid origin.
++    pub fn over(&self, p: Vec2) -> Option<usize> {
++        let at = ((p - self.first) / self.spacing).floor();
++        self.find(at.x as i64, at.y as i64)
++    }
++
+     /// The cells `i`'s own width from it across its four edges and, with 8
+     /// `sides`, its corners.
+     pub fn beside(&self, i: usize, sides: usize) -> impl Iterator<Item = usize> + '_ {
+diff --git a/crates/og-render/src/systems/water/river.rs b/crates/og-render/src/systems/water/river.rs
+index 895cf00ba1..1b6f03ce38 100644
+--- a/crates/og-render/src/systems/water/river.rs
++++ b/crates/og-render/src/systems/water/river.rs
+@@ -37,7 +37,8 @@ const SECTION: usize = ACROSS as usize + 2;
+ /// The flow map's format.
+ pub(crate) const FLOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+ /// The most rows the flow map has (one per point of the sampled course; a
+-/// longer course is sampled more coarsely), and the course's sampling (m).
++/// longer course has fewer of them where its water is solved coarsely:
++/// [`thin`]), and the course's sampling (m).
+ const MAX_ROWS: usize = 4096;
+ const STEP: f32 = 1.0;
+ /// The share of its width a reach keeps where it ends above a fall: its
+@@ -68,18 +69,13 @@ struct Course {
+ }
+ 
+ impl Course {
+-    /// `river` every metre at most (a course longer than [`MAX_ROWS`]
+-    /// metres more coarsely), each reach above a fall ending its brink's
++    /// `river` every metre at most, each reach above a fall ending its brink's
+     /// run upstream of the lip (at the lip where it is one of `lips`), each
+     /// one below starting under the lip with a section of its foot's own
+     /// station.
+     fn of(river: &River, lips: &[usize]) -> Course {
+         let points = river.points();
+         let falls = river.falls();
+-        let budget = (MAX_ROWS - 1)
+-            .saturating_sub(HEAD + points.len() - 1 + falls.len())
+-            .max(1);
+-        let budget_step = river.length() as f32 / budget as f32;
+         // Each reach: its points and their stations.
+         let mut reaches: Vec<Vec<(Vec3, (usize, f32))>> = vec![vec![(points[0], (0, 0.0))]];
+         for (seg, w) in points.windows(2).enumerate() {
+@@ -94,9 +90,9 @@ impl Course {
+                 continue;
+             }
+             // Resolve bed-driven changes along the current as finely as
+-            // across it, without exhausting the rows before the mouth.
++            // across it.
+             let width = river.widths()[seg].min(river.widths()[seg + 1]);
+-            let step = (width / ACROSS as f32).min(STEP).max(budget_step);
++            let step = (width / ACROSS as f32).min(STEP);
+             let pieces = (w[0].xz().distance(w[1].xz()) / step).ceil().max(1.0) as usize;
+             let reach = reaches.last_mut().expect("one at least");
+             reach.extend((1..=pieces).map(|k| {
+@@ -104,6 +100,7 @@ impl Course {
+                 (w[0].lerp(w[1], t), (seg, t))
+             }));
+         }
++        thin(river, &mut reaches);
+         let mut out = Course {
+             points: Vec::new(),
+             station: Vec::new(),
+@@ -193,6 +190,51 @@ impl Course {
+     }
+ }
+ 
++/// `reaches` with no more rows than the flow map has. Those over cells the
++/// water is solved on no finer than they lie apart go first, evenly: at a lip,
++/// in a pool and past rocks a long river is drawn as a short one is.
++fn thin(river: &River, reaches: &mut [Vec<(Vec3, (usize, f32))>]) {
++    // Beside the ends and a foot of each reach, which stay, and the head.
++    let most = MAX_ROWS.saturating_sub(HEAD + 3 * reaches.len()) as f32;
++    if reaches.iter().map(Vec::len).sum::<usize>() as f32 <= most {
++        return;
++    }
++    let fine: Vec<Vec<bool>> = reaches
++        .iter()
++        .map(|reach| {
++            let segments = reach[0].1.0..reach[reach.len() - 1].1.0 + 1;
++            (reach.iter().enumerate())
++                .map(|(i, &(p, (seg, _)))| {
++                    let (a, b) = (river.points()[seg].xz(), river.points()[seg + 1].xz());
++                    let width = river.widths()[seg].min(river.widths()[seg + 1]);
++                    let side = (b - a).normalize_or_zero().perp() * (0.3 * width);
++                    let next = reach[(i + 1).min(reach.len() - 1)].0;
++                    let apart = p.xz().distance(next.xz()).max(width / ACROSS as f32);
++                    [-1.0, 0.0, 1.0].iter().any(|k| {
++                        let cell = river.resolution(p.xz() + side * *k, segments.clone());
++                        cell.is_some_and(|cell| cell < 1.5 * apart)
++                    })
++                })
++                .collect()
++        })
++        .collect();
++    let count = |is: bool| fine.iter().flatten().filter(|f| **f == is).count() as f32;
++    // The plain stretches keep a quarter of the rows whatever the rest asks.
++    let kept = (0.75 * most / count(true).max(1.0)).min(1.0);
++    let plain = ((most - kept * count(true)) / count(false).max(1.0)).min(1.0);
++    let mut sum = 0.0f64;
++    for (reach, fine) in reaches.iter_mut().zip(&fine) {
++        let last = reach.len() - 1;
++        let mut i = 0;
++        reach.retain(|_| {
++            let was = sum;
++            sum += f64::from(if fine[i] { kept } else { plain });
++            i += 1;
++            i == 1 || i == last + 1 || sum.floor() > was.floor()
++        });
++    }
++}
++
+ /// Row `k` of a river's head: how far behind its first point it lies and how
+ /// wide it is, over the head's reach and the river's width.
+ fn head_row(k: usize) -> (f32, f32) {
+@@ -435,6 +477,48 @@ fn a_short_chute_turns_both_shoulders_and_tracks_the_solved_waterline() {
+     assert_eq!(shoulders, 2);
+ }
+ 
++/// A course with more rows than the flow map keeps all of them at its falls
++/// and past the rocks in its bed, and is drawn to its mouth.
++#[test]
++fn a_long_river_is_drawn_as_finely_at_its_falls_as_a_short_one() {
++    use og_env::river::Station;
++    let made = |length: f32| {
++        let stations: Vec<_> = (0..=(length / 4.) as usize + 10)
++            .map(|k| {
++                let x = 4. * k as f32;
++                let (out, down) = if x > length { (2., 6.) } else { (0., 0.) };
++                Station {
++                    at: Vec3::new(x + out - length, 20. - down, 0.),
++                    width: 4.,
++                    depth: 0.4,
++                    speed: 0.7,
++                    white: 0.,
++                    flow: Some(0.8),
++                }
++            })
++            .collect();
++        let bed = |p: Vec3| {
++            let rock = 1. - (p.xz() + Vec2::X * 30.).length_squared();
++            p.y - 0.4 + 0.6 * rock.max(0.)
++        };
++        let river = River::over_bed(&stations, Some(&bed)).unwrap();
++        let course = Course::of(&river, &[river.falls()[0].point]);
++        assert!(course.points.len() <= MAX_ROWS);
++        course.points.iter().map(|p| p.x).collect::<Vec<_>>()
++    };
++    let (short, long) = (made(100.), made(3000.));
++    let rows =
++        |of: &[f32], from: f32, to: f32| of.iter().filter(|x| (from..=to).contains(*x)).count();
++    for (from, to) in [(-3., 0.), (6.1, 9.), (-30.9, -29.1)] {
++        assert_eq!(rows(&long, from, to), rows(&short, from, to), "{from} {to}");
++    }
++    assert_eq!(long.last(), short.last());
++    // But for the fall itself.
++    let gaps = long.windows(2).filter(|w| w[0] != 0.).map(|w| w[1] - w[0]);
++    let widest = gaps.fold(0., f32::max);
++    assert!(widest < 2.5, "{widest}");
++}
++
+ /// Behind its first point a river fills the round end of its channel and goes
+ /// under the ground there: no edge of it is cut across the open water.
+ #[test]

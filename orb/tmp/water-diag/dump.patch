@@ -1,0 +1,169 @@
+diff --git a/crates/og-host-node/src/offscreen.rs b/crates/og-host-node/src/offscreen.rs
+index 34dc525eb4..bd64c64cd6 100644
+--- a/crates/og-host-node/src/offscreen.rs
++++ b/crates/og-host-node/src/offscreen.rs
+@@ -237,7 +237,7 @@ impl RenderBackend for OffscreenBackend {
+                 self.stats = s;
+                 Ok(())
+             }
+-            Err(e) => Err(e.to_string()),
++            Err(e) => { eprintln!("SCRATCH render: {e}"); Err(e.to_string()) }
+         };
+         (scene, outcome)
+     }
+@@ -362,6 +362,7 @@ impl RenderBackend for OffscreenBackend {
+     }
+     fn read_frame(&mut self) -> Option<og_render::RgbaImage> {
+         let image = self.renderer.read_offscreen().map_err(|e| e.to_string());
++        if let Err(e) = &image { eprintln!("SCRATCH read_offscreen: {e}; losses {}", self.losses); }
+         self.capture_error = image.as_ref().err().cloned();
+         image.ok()
+     }
+diff --git a/crates/og-render/src/shading/gi_probes.rs b/crates/og-render/src/shading/gi_probes.rs
+index 215505dd5a..24d52fa8ad 100644
+--- a/crates/og-render/src/shading/gi_probes.rs
++++ b/crates/og-render/src/shading/gi_probes.rs
+@@ -1489,6 +1489,7 @@ impl GiProbes {
+             encoder.clear_buffer(est_buf, 0, None);
+             encoder.clear_buffer(history_buf, 0, None);
+         }
++        if std::env::var_os("OG_FLUID_DUMP").is_some() { return; } // SCRATCH
+         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+             label: Some("gi probes"),
+             timestamp_writes: None,
+diff --git a/crates/og-render/src/systems/fluids/visual_fluid.rs b/crates/og-render/src/systems/fluids/visual_fluid.rs
+index a8730489a1..c50a96851a 100644
+--- a/crates/og-render/src/systems/fluids/visual_fluid.rs
++++ b/crates/og-render/src/systems/fluids/visual_fluid.rs
+@@ -443,6 +443,7 @@ const ENTRIES: [&str; 11] = [
+ 
+ /// One fluid's buffers and clock.
+ struct Sim {
++    dump_buffer: wgpu::Buffer,
+     grid: Grid,
+     shape: VisualFluid,
+     head: wgpu::Buffer,
+@@ -589,6 +590,35 @@ impl VisualFluids {
+         origin: Vec3,
+         instances: &wgpu::Buffer,
+     ) {
++        static SOLO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++        if let Some(ticks) = std::env::var("OG_FLUID_SOLO").ok().and_then(|v| v.parse::<u64>().ok())
++            && slots.iter().any(|s| s.fluid.lip.is_some())
++            && !SOLO.swap(true, std::sync::atomic::Ordering::Relaxed)
++        {
++            for s in slots {
++                eprintln!("SOLO fluid key {:x} count {} max {} rate {}", s.fluid.key, s.fluid.count, s.fluid.max_count, s.fluid.emit_rate);
++            }
++            for c in colliders {
++                eprintln!("SOLO collider {}", match c {
++                    SceneCollider::HeightField { data, .. } => format!("heightfield {}x{}", data.columns, data.rows),
++                    SceneCollider::TriMesh { indices, .. } => format!("trimesh {} triangles", indices.len()),
++                    _ => "primitive".into(),
++                });
++            }
++            let mut solver = VisualFluids::new(device);
++            let start = std::time::Instant::now();
++            for t in 0..=ticks {
++                solver.prepare(device, queue, slots, colliders, motion, forces, t, tick_rate, origin, instances);
++                let mut enc = crate::Encoder::new(device.create_command_encoder(&Default::default()), None);
++                solver.encode(&mut enc);
++                let (list, maps) = (enc.finish(), ());
++                let _ = maps;
++                queue.submit([list]);
++                let _ = crate::traffic::poll(device, wgpu::PollType::wait_indefinitely());
++                if t % 30 == 0 { eprintln!("SOLO tick {t} at {:.1} s", start.elapsed().as_secs_f32()); }
++            }
++            std::process::exit(0);
++        }
+         self.jobs.clear();
+         let shift = self.origin - origin;
+         self.origin = origin;
+@@ -789,6 +819,35 @@ impl VisualFluids {
+             }
+             run(8, particles);
+         }
++        drop(pass);
++        let Ok(dir) = std::env::var("OG_FLUID_DUMP") else { return };
++        let every: u32 = std::env::var("OG_FLUID_DUMP_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(6);
++        for job in &self.jobs {
++            let sim = &self.sims[&job.key];
++            let clock = sim.emission.ticks;
++            if sim.shape.lip.is_none() || job.plan.steps == 0 || clock % every != 0 {
++                continue;
++            }
++            let parts = [&sim.head, &sim.particles, &sim.secondary];
++            let sizes = parts.map(|b| b.size());
++            let read = sim.dump_buffer.clone();
++            let mut at = 0;
++            for (b, size) in parts.into_iter().zip(sizes) {
++                encoder.copy_buffer_to_buffer(b, 0, &read, at, size);
++                at += size;
++            }
++            let mapped = read.clone();
++            let file = format!("{dir}/{:016x}-{clock:05}.bin", job.key);
++            encoder.map_buffer_on_submit(&read, wgpu::MapMode::Read, .., move |result| {
++                if result.is_ok() && let Ok(data) = mapped.slice(..).get_mapped_range() {
++                    let mut out: Vec<u8> = sizes.iter().flat_map(|s| ((s / 4) as u32).to_le_bytes()).collect();
++                    out.extend_from_slice(&data);
++                    std::fs::write(&file, out).expect("fluid dump");
++                    drop(data);
++                    mapped.unmap();
++                }
++            });
++        }
+     }
+ }
+ 
+@@ -827,7 +886,7 @@ fn make(device: &wgpu::Device, grid: &Grid, f: &VisualFluid) -> Sim {
+             &wgpu::BufferDescriptor {
+                 label: Some(label),
+                 size,
+-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
++                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+                 mapped_at_creation: false,
+             },
+         )
+@@ -841,7 +900,7 @@ fn make(device: &wgpu::Device, grid: &Grid, f: &VisualFluid) -> Sim {
+             &wgpu::BufferDescriptor {
+                 label: Some("visual fluid particles"),
+                 size: u64::from(grid.n) * CONTACT_LAYOUT.array_stride,
+-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX,
++                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC,
+                 mapped_at_creation: false,
+             },
+         ),
+@@ -866,6 +925,17 @@ fn make(device: &wgpu::Device, grid: &Grid, f: &VisualFluid) -> Sim {
+                 mapped_at_creation: false,
+             },
+         ),
++        dump_buffer: crate::traffic::create_buffer(
++            device,
++            &wgpu::BufferDescriptor {
++                label: Some("fluid dump"),
++                size: h::LEN as u64 * 4
++                    + u64::from(grid.n) * CONTACT_LAYOUT.array_stride
++                    + u64::from(secondary_count(f.lip.is_some(), grid.n).max(1)) * SECONDARY_STRIDE,
++                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
++                mapped_at_creation: false,
++            },
++        ),
+         group: Default::default(),
+         last: None,
+         emission: Emission::default(),
+diff --git a/crates/og-render/src/systems/water/fall/fluid.rs b/crates/og-render/src/systems/water/fall/fluid.rs
+index 069db1fd64..33108f4b72 100644
+--- a/crates/og-render/src/systems/water/fall/fluid.rs
++++ b/crates/og-render/src/systems/water/fall/fluid.rs
+@@ -41,6 +41,11 @@ pub fn fall_fluids(body: &WaterBody, gravity: Vec3) -> Vec<Fluid3d> {
+     if !(g.is_finite() && g > 1e-3) || gravity.y >= 0.0 {
+         return Vec::new();
+     }
++    let mut river = river.clone();
++    if std::env::var_os("OG_FLUID_SOLO").is_some() {
++        let c = Arc::make_mut(&mut river.course);
++        for _ in 0..120 { c.advance(1.0 / 60.0); }
++    }
+     river
+         .course
+         .falls()

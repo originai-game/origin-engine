@@ -1,0 +1,3 @@
+const fs=require('fs');const P=['main: water','water prepass','water-light'];
+const rd=n=>{const m={};for(const f of fs.readdirSync('/tmp/rtx/out-'+n).filter(f=>/-\d\.json$/.test(f))){const g=JSON.parse(fs.readFileSync(`/tmp/rtx/out-${n}/${f}`)).timings.gpuPasses;(m[f.replace(/-\d\.json/,'')]??=[]).push([...P.map(k=>g.find(p=>p.name===k)?.p50??0),g.reduce((a,p)=>a+p.p50,0)])}return m};
+for(const l of 'gsa'){const o=rd(l+'-fold3'),n=rd(l+'-fin');for(const v of Object.keys(o)){const a=x=>x[0].map((_,i)=>x.reduce((s,r)=>s+r[i],0)/x.length);const A=a(o[v]),B=a(n[v]);const w=x=>x[0]+x[1]+x[2];console.log(v.padEnd(8),'old',A.map(x=>x.toFixed(2)).join(' '),'new',B.map(x=>x.toFixed(2)).join(' '),'water',w(A).toFixed(2),'->',w(B).toFixed(2),'net',(w(B)-w(A)).toFixed(2))}}

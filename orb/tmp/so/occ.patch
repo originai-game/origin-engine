@@ -1,0 +1,18 @@
+diff --git a/crates/og-render/src/renderer/render/water_fluids.rs b/crates/og-render/src/renderer/render/water_fluids.rs
+index 1141384856..343c15a353 100644
+--- a/crates/og-render/src/renderer/render/water_fluids.rs
++++ b/crates/og-render/src/renderer/render/water_fluids.rs
+@@ -359,10 +359,11 @@ mod tests {
+                 let now = [p[3], p[1], p[15]];
+                 under += usize::from(now[0] > 0.0 && now[1] < -0.05 && now[2] < 2.0);
+                 let gone = w[0] > 0.0 && w[2] < 2.0 && (now[0] == 0.0 || now[0] < w[0] - 1e-4);
+-                if gone && w[1] < -0.02 { ends.borrow_mut().push(*w); }
++                if gone && w[1] < 0.3 && w[1] > -9.0 && w[0] < 0.40 { ends.borrow_mut().push(*w); }
+                 *w = now;
+             }
+-            if tick % 30 == 0 { eprintln!("tick {tick}: under {under}"); }
++            let (live, drops) = (spray.iter().filter(|p| p[3] > 0.0).count(), spray.iter().filter(|p| p[3] > 0.0 && p[1] > 0.1).count());
++            if tick % 30 == 0 { eprintln!("tick {tick}: under {under} live {live} over {drops} of {}", spray.len()); }
+         });
+         let ends = ends.borrow();
+         let age = |e: &[f32; 3]| (e[0] - half.get()) / 0.3;

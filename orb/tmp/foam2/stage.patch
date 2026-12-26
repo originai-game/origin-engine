@@ -1,0 +1,773 @@
+diff --git a/crates/og-api/api/physics_water.rs b/crates/og-api/api/physics_water.rs
+index 62356ba091..accd4e1fde 100644
+--- a/crates/og-api/api/physics_water.rs
++++ b/crates/og-api/api/physics_water.rs
+@@ -207,3 +207,28 @@ pub fn waterHeight(
+     z: f32,
+ ) -> Result<f32> {
+ }
++
++/// The water breaking near a point (og.physics.breakingWater).
++pub struct BreakingWater {
++    /// The power it loses there, in watts: a brook tens a metre, a rapid thousands, a fall 9.81 kW for each cubic metre a second and metre it drops. What is lost farther from the point counts less, none at `radius`, so nothing starts or stops at once as the point moves.
++    pub power: f32,
++    /// The middle of where it is lost, in world space: where the sound comes from.
++    #[og::unit(m)]
++    pub point: Vector3,
++}
++
++/// How hard the world's water breaks near a point and where: rivers over their beds and in their falls, by the water they carry this tick (a flood is louder, a dry river silent), and the surf on an og.Sea's shore, rising and falling with each wave. For the sound of water: turn a live synth's knobs or a loop's volume with it (loudness goes with the square root of the power) and put the og.AudioSource at `point`. Ask at the listener, or at a fall and a rapid each with its own radius to hear them apart.
++/// Inside a system reads what og.physics.water does.
++#[og::aliases(
++    "river sound, waterfall sound, surf sound, wave sound, water loudness, rapids noise, breaking waves, water ambience"
++)]
++#[og::returns("Null where no water breaks within `radius`: still water, and the open sea.")]
++pub fn breakingWater(
++    /// The world.
++    world: World,
++    /// The point, in world space, in metres.
++    point: Vector3,
++    /// How far from the point it is heard, in metres.
++    radius: f32,
++) -> Result<Option<BreakingWater>> {
++}
+diff --git a/crates/og-env/src/lib.rs b/crates/og-env/src/lib.rs
+index 492242c436..4ece58881a 100644
+--- a/crates/og-env/src/lib.rs
++++ b/crates/og-env/src/lib.rs
+@@ -33,5 +33,5 @@ pub mod water;
+ pub mod water_mesh;
+ pub mod weather;
+ 
+-pub use water::WaterShape;
++pub use water::{Breaking, WaterShape};
+ pub use water_mesh::WaterMesh;
+diff --git a/crates/og-env/src/river.rs b/crates/og-env/src/river.rs
+index 1ad1bd0a8b..3ecd8afba3 100644
+--- a/crates/og-env/src/river.rs
++++ b/crates/og-env/src/river.rs
+@@ -24,6 +24,8 @@ use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
+ use std::collections::BTreeMap;
+ use std::sync::Arc;
+ 
++use crate::water::Breaking;
++
+ mod channel;
+ mod mesh;
+ mod shallow;
+@@ -50,6 +52,11 @@ pub struct River {
+     /// Depth and discharge after hydraulic adjustment, in the frame of grid_origin.
+     channels: Vec<channel::Channel>,
+     beside: Option<Arc<Beside>>,
++    /// Per point, where its water is read. Empty where nothing evolves.
++    stands: Arc<[Option<Place>]>,
++    /// Per point of those, how high its banks are wet, over the point (m):
++    /// where the water stands or stood until they dry.
++    soaked: Vec<f32>,
+ }
+ 
+ /// The ground along both edges of a river's channel, where its bed is known.
+@@ -151,7 +158,7 @@ pub struct RiverPoint {
+ }
+ 
+ /// A point of a river's course ([`River::place`]).
+-#[derive(Clone, Debug)]
++#[derive(Clone, Debug, PartialEq)]
+ pub struct Place {
+     /// The river there as its course gives it.
+     course: RiverPoint,
+@@ -299,6 +306,8 @@ impl River {
+             cell,
+             channels: Vec::new(),
+             beside: None,
++            stands: Arc::default(),
++            soaked: Vec::new(),
+         };
+         // The water known to go over a lip goes over it at the critical
+         // depth, however deep the channel behind stands: its head there is
+@@ -316,6 +325,23 @@ impl River {
+         }
+         river.channels = channel::solve(&river, bed);
+         river.beside = bed.map(|bed| Arc::new(river.edges(bed)));
++        if river.evolves() {
++            // A lip's water is the reach's it ends, any other point's the one
++            // it begins.
++            let last = river.points.len() - 1;
++            let lips: Vec<usize> = river.falls().iter().map(|f| f.point).collect();
++            river.stands = (0..=last)
++                .map(|i| {
++                    let segment = if i > 0 && (i == last || lips.contains(&i)) {
++                        i - 1
++                    } else {
++                        i
++                    };
++                    river.place(river.points[i].xz(), segment..segment + 1)
++                })
++                .collect();
++            river.soaked = (0..=last).map(|i| river.stands_at(i)).collect();
++        }
+         Some(river)
+     }
+ 
+@@ -410,6 +436,60 @@ impl River {
+         }
+     }
+ 
++    /// How high the water stands over point `i` of the course (m).
++    fn stands_at(&self, i: usize) -> f32 {
++        let place = self.stands.get(i).and_then(Option::as_ref);
++        place.map_or(0.0, |place| {
++            self.read(place, |c, i| self.channels[c].reading(i)).level - self.points[i].y
++        })
++    }
++
++    /// Wet the banks as high as the water stands, and dry what it has left
++    /// for `dt` seconds: from the top down, all but a twentieth of it in
++    /// `dry_time`.
++    pub fn soak(&mut self, dt: f32, dry_time: f32) {
++        let keep = og_core::math::exp(-3.0 * dt / dry_time.max(0.1));
++        for i in 0..self.soaked.len() {
++            let level = self.stands_at(i);
++            self.soaked[i] = level + (self.soaked[i] - level).max(0.0) * keep;
++        }
++    }
++
++    /// How high the banks at point `i` of the course are still wet over the
++    /// water beside them (m): it stood that much higher and has gone down.
++    pub fn soaked(&self, i: usize) -> f32 {
++        let soaked = self.soaked.get(i);
++        soaked.map_or(0.0, |s| (s - self.stands_at(i)).max(0.0))
++    }
++
++    /// Add to `lost` the power its water loses within `radius` of `at`: to the
++    /// bed of each solved reach, and over each fall, where it lands.
++    pub(crate) fn breaking(&self, at: Vec3, radius: f32, lost: &mut Breaking) {
++        let near = |lo: Vec2, hi: Vec2| at.xz().distance(at.xz().clamp(lo, hi)) < radius;
++        let (lo, hi) = self.bounds_xz();
++        if !near(lo, hi) {
++            return;
++        }
++        for channel in &self.channels {
++            let datum = self.points[channel.segments.start].y;
++            for (i, cell) in channel.grid.cells.iter().enumerate() {
++                let middle = channel.grid.middle(i) + self.grid_origin;
++                if cell.depth > 0.0 && middle.distance_squared(at.xz()) < radius * radius {
++                    let off = Vec3::new(middle.x, datum + cell.bed + cell.depth, middle.y) - at;
++                    lost.add(Breaking::DENSITY * channel.grid.lost(i), off, radius);
++                }
++            }
++        }
++        for fall in self.falls() {
++            if fall.foot.distance_squared(at) < radius * radius {
++                let flow = self.outflow(fall.point).map(|(flow, _)| flow);
++                let flow = flow.unwrap_or_else(|| fall.discharge()).max(0.0);
++                let power = Breaking::DENSITY * 9.81 * flow * fall.drop();
++                lost.add(power, fall.foot - at, radius);
++            }
++        }
++    }
++
+     /// How high this river's end stands where it runs into `other`: as far
+     /// under or over that one's water as the courses have it. None where it
+     /// ends clear of it or `other` is dry there.
+@@ -467,11 +547,17 @@ impl River {
+         })
+     }
+ 
++    /// Per point of the course, how high its banks are wet over it (m).
++    pub fn wet_banks(&self) -> &[f32] {
++        &self.soaked
++    }
++
+     /// A different grid cannot inherit this discharge.
+     pub fn restore_columns(
+         &mut self,
+         columns: &[[f32; 4]],
+         airborne: &[(usize, f32, [f32; 3])],
++        banks: &[f32],
+     ) -> bool {
+         if self
+             .channels
+@@ -479,6 +565,7 @@ impl River {
+             .map(|c| c.grid.cells.len())
+             .sum::<usize>()
+             != columns.len()
++            || self.soaked.len() != banks.len()
+             || airborne.iter().any(|&(i, time, _)| {
+                 !self
+                     .channels
+@@ -513,6 +600,7 @@ impl River {
+             cell.depth = depth;
+             cell.momentum = Vec2::new(x, z);
+         }
++        self.soaked.copy_from_slice(banks);
+         true
+     }
+ 
+@@ -773,3 +861,36 @@ fn a_drop_sampled_finer_than_it_is_high_is_one_fall() {
+     assert_eq!(river.points(), gentle);
+     assert!(river.falls().is_empty());
+ }
++
++#[test]
++fn a_bank_the_river_leaves_dries_from_the_top_down() {
++    let stations = [0.0, 12.0, 24.0].map(|x| Station {
++        at: Vec3::X * x,
++        width: 4.0,
++        speed: 1.0,
++        white: 0.0,
++        depth: 1.0,
++        flow: None,
++    });
++    let mut river = River::over_bed(&stations, Some(&|_| -1.0)).unwrap();
++    let mut run = |level: f32, seconds: f32| {
++        for _ in 0..(seconds * 60.0) as usize {
++            river.end_at(level);
++            river.advance(1.0 / 60.0);
++            river.soak(1.0 / 60.0, 12.0);
++        }
++        (river.stands_at(2), river.soaked(2))
++    };
++    let (rest, still) = run(0.0, 1.0);
++    let (flood, wet) = run(0.4, 1.0);
++    assert!(
++        flood > rest + 0.3 && still < 0.01 && wet < 0.05,
++        "{flood} over {rest}, wet {still} and {wet}"
++    );
++    let (ebb, wet) = run(0.0, 1.0);
++    assert!(wet > 0.6 * (flood - ebb), "{wet} of {flood} over {ebb}");
++    let (_, half) = run(0.0, 2.5);
++    assert!(half < 0.6 * wet && half > 0.2 * wet, "{half} of {wet}");
++    let (_, dry) = run(0.0, 10.0);
++    assert!(dry < 0.1 * wet, "{dry} of {wet}");
++}
+diff --git a/crates/og-env/src/river/shallow.rs b/crates/og-env/src/river/shallow.rs
+index 8dcdcf6ddc..5ebcb41983 100644
+--- a/crates/og-env/src/river/shallow.rs
++++ b/crates/og-env/src/river/shallow.rs
+@@ -317,6 +317,18 @@ impl Grid {
+         self.beds[i].area
+     }
+ 
++    /// The power the bed takes from the water of cell `i`, over its density
++    /// (m⁵/s³).
++    pub(super) fn lost(&self, i: usize) -> f32 {
++        let speed = self.cells[i].velocity().length();
++        self.beds[i].drag * self.beds[i].area * speed * speed * speed
++    }
++
++    /// The middle of what of cell `i` holds water.
++    pub(super) fn middle(&self, i: usize) -> Vec2 {
++        self.beds[i].middle
++    }
++
+     pub(super) fn is_outfall(&self, i: usize) -> bool {
+         matches!(self.kinds.get(i), Some(Kind::Outfall(_)))
+     }
+diff --git a/crates/og-env/src/water.rs b/crates/og-env/src/water.rs
+index 67fe73d2bc..6acaf3cbae 100644
+--- a/crates/og-env/src/water.rs
++++ b/crates/og-env/src/water.rs
+@@ -2,10 +2,10 @@
+ //! a finite or endless planar surface (still or wind-driven sea, with optional seabed),
+ //! a river ribbon, or still water standing over arbitrary world-space mesh triangles.
+ 
+-use crate::ocean::{Coast, Ocean, Shore, ShoreTrains, SurfacePoint};
++use crate::ocean::{Coast, GRAVITY, Ocean, Shore, ShoreTrains, SurfacePoint};
+ use crate::river::River;
+ use crate::water_mesh::WaterMesh;
+-use og_core::glam::{DVec2, DVec3, Quat, Vec2, Vec3};
++use og_core::glam::{DVec2, DVec3, Quat, Vec2, Vec3, Vec3Swizzles};
+ use std::sync::Arc;
+ 
+ /// The geometric shape and wave field of a water body.
+@@ -32,7 +32,86 @@ pub enum WaterShape {
+     Mesh(Arc<WaterMesh>),
+ }
+ 
++/// The power water loses near a point as it breaks ([`WaterShape::breaking`]):
++/// what a fall, a rapid and the surf are heard by.
++#[derive(Clone, Copy, Debug, Default, PartialEq)]
++pub struct Breaking {
++    /// Watts, what is lost farther off counted less.
++    pub power: f32,
++    /// The places it is lost at, from the point asked for, each times its power
++    /// (W m): over `power`, the middle of them.
++    pub moment: Vec3,
++}
++
++impl Breaking {
++    /// Fresh water's density (kg/m³).
++    pub(crate) const DENSITY: f32 = 1000.0;
++
++    /// Adds `power` lost `off` from the point. It counts in full there and
++    /// fades to none at `radius`, so nothing starts or stops at once as the
++    /// point moves.
++    pub(crate) fn add(&mut self, power: f32, off: Vec3, radius: f32) {
++        let share = (1.0 - off.length_squared() / (radius * radius)).max(0.0);
++        let power = power * share * share;
++        self.power += power;
++        self.moment += off * power;
++    }
++}
++
+ impl WaterShape {
++    /// The power this water loses within `radius` of `at` as it breaks, at
++    /// `seconds`: a river to its bed and in its falls, a sea in the surf on its
++    /// shore, wave by wave. Still water, and a sea away from its shore, lose
++    /// none.
++    pub fn breaking(&self, position: Vec3, at: Vec3, radius: f32, seconds: f64) -> Breaking {
++        let mut lost = Breaking::default();
++        match self {
++            WaterShape::River(river) => river.breaking(at, radius, &mut lost),
++            WaterShape::Sea {
++                ocean,
++                extent,
++                shore: Some((shore, trains)),
++                ..
++            } if trains.amplitude > 0.0 => {
++                let phase = Ocean::train_phase(trains, seconds);
++                // The seabed's own samples, every one or every few: they stay
++                // where they are as the point moves.
++                let step = (radius / (12.0 * shore.cell)).ceil().max(1.0);
++                let across = step * shore.cell;
++                let from = (at.xz() - shore.origin - radius) / across;
++                let to = (at.xz() - shore.origin + radius) / across;
++                for z in from.y.ceil() as i32..=to.y.floor() as i32 {
++                    for x in from.x.ceil() as i32..=to.x.floor() as i32 {
++                        let p = shore.origin + Vec2::new(x as f32, z as f32) * across;
++                        let Some(bed) = shore.sample(p).filter(|bed| bed.depth > 0.0) else {
++                            continue;
++                        };
++                        if Self::in_extent(*extent, position, p.x.into(), p.y.into()).is_none() {
++                            continue;
++                        }
++                        let depth = bed.depth;
++                        let wave = ocean.shoaling(Some(bed), trains, phase);
++                        // A bore's: ρ g f H³ / 4d over each metre of the bed
++                        // (Battjes and Janssen 1978), lost where its front is.
++                        let height = 2.0 * wave.amplitude;
++                        let often = trains.omega / std::f32::consts::TAU;
++                        let mean = 0.25
++                            * Breaking::DENSITY
++                            * GRAVITY
++                            * often
++                            * wave.breaking
++                            * (height * height * height / depth);
++                        let front = 1.0 + og_core::math::sin_cos(wave.phase).0;
++                        let off = Vec3::new(p.x, position.y, p.y) - at;
++                        lost.add(mean * across * across * front * front / 1.5, off, radius);
++                    }
++                }
++            }
++            _ => {}
++        }
++        lost
++    }
++
+     /// Whether `world (x, z)` lies inside a finite planar extent centred on `position`.
+     fn in_extent(extent: Option<(Vec2, Quat)>, position: Vec3, x: f64, z: f64) -> Option<f32> {
+         let Some((size, rotation)) = extent else {
+@@ -173,3 +252,63 @@ impl WaterShape {
+         }
+     }
+ }
++
++#[test]
++fn a_fall_and_the_surf_are_heard_by_the_power_they_lose() {
++    let course = [
++        Vec3::new(0.0, 6.0, -30.0),
++        Vec3::new(0.0, 6.0, 0.0),
++        Vec3::new(0.0, 0.0, 0.2),
++        Vec3::new(0.0, 0.0, 30.0),
++    ];
++    let mut river = River::new(&course, 4.0, 1.5).unwrap();
++    for _ in 0..600 {
++        river.advance(1.0 / 60.0);
++    }
++    let (flow, _) = river.outflow(1).unwrap();
++    let river = WaterShape::River(Arc::new(river));
++    let at = |p: Vec3, radius: f32| river.breaking(Vec3::ZERO, p, radius, 0.0);
++    let heard = at(course[2], 1.0);
++    let fall = 1000.0 * 9.81 * flow * 6.0;
++    assert!((heard.power / fall - 1.0).abs() < 0.05, "{heard:?} {fall}");
++    // From the bank it comes from the fall, and from out of its reach not at all.
++    let bank = Vec3::new(12.0, 0.0, 6.0);
++    let heard = at(bank, 40.0);
++    let from = bank + heard.moment / heard.power;
++    assert!(
++        heard.power < fall && from.distance(course[2]) < 1.5,
++        "{from}"
++    );
++    assert_eq!(at(Vec3::new(200.0, 0.0, 0.0), 40.0), Breaking::default());
++
++    // A beach falling to -z, one in twenty.
++    let depth: Vec<f32> = (0..64 * 64).map(|i| 1.6 - 0.1 * (i / 64) as f32).collect();
++    let shore = Shore::new(Vec2::new(-64.0, -64.0), 2.0, 64, 64, &depth).unwrap();
++    let ocean = Ocean::of(&crate::ocean::SeaState {
++        wind: Vec2::new(0.0, 6.0),
++        fetch: 0.0,
++        swell: None,
++        choppiness: 0.5,
++    });
++    let sea = WaterShape::Sea {
++        extent: None,
++        ocean: Arc::new(ocean.unwrap()),
++        zero: DVec3::ZERO,
++        shore: Some((Arc::new(shore), ShoreTrains::new(1.0, 1.0, 20.0))),
++    };
++    let surf = |radius: f32| -> Vec<f32> {
++        let at = Vec3::new(0.0, 1.0, -30.0);
++        (0..36)
++            .map(|k| {
++                sea.breaking(Vec3::ZERO, at, radius, f64::from(k) * 0.1)
++                    .power
++            })
++            .collect()
++    };
++    let near = surf(8.0);
++    let (least, most) = (
++        near.iter().copied().fold(f32::MAX, f32::min),
++        near.iter().copied().fold(0.0, f32::max),
++    );
++    assert!(least > 0.0 && most > 2.0 * least, "{least} {most}");
++}
+diff --git a/crates/og-physics/src/water/body.rs b/crates/og-physics/src/water/body.rs
+index c83ab9a289..1f4d40e342 100644
+--- a/crates/og-physics/src/water/body.rs
++++ b/crates/og-physics/src/water/body.rs
+@@ -45,6 +45,12 @@ impl WaterBody {
+         self.shape.surface(self.position, x, z, seconds)
+     }
+ 
++    /// The power it loses within `radius` of `at` as it breaks
++    /// ([`WaterShape::breaking`]).
++    pub fn breaking(&self, at: Vec3, radius: f32, seconds: f64) -> og_env::Breaking {
++        self.shape.breaking(self.position, at, radius, seconds)
++    }
++
+     /// Effective column depth (m) beneath the surface at world (`x`, `z`) for
+     /// a surface sample whose offset over `self.position.y` is `surface_offset`.
+     pub fn depth_at(&self, surface_offset: f32, x: f64, z: f64) -> f32 {
+diff --git a/crates/og-render-data/shaders/weather_surface.wgsl b/crates/og-render-data/shaders/weather_surface.wgsl
+index 1e229dd7fa..df5265bd84 100644
+--- a/crates/og-render-data/shaders/weather_surface.wgsl
++++ b/crates/og-render-data/shaders/weather_surface.wgsl
+@@ -148,7 +148,8 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
+   let slack = max(1.0 - (at.x * at.x) / (water.z * water.z), 0.0);
+   let head = water.w * slack * slack;
+   let film = SHORE_BANK_FILM + head;
+-  let damp = SHORE_BANK_DAMP + 2.0 * head;
++  // Where the water stood higher the bank dries from the top down, its film long gone.
++  let damp = SHORE_BANK_DAMP + 2.0 * head + wet.z;
+   // The bank's wet thins out from the water's edge to its reach, and up from the water to the driest it draws it.
+   let near = held * (1.0 - smoothstep(0.5 * SHORE_BANK, SHORE_BANK, at.x - water.z));
+   // Under the water its bed is wet. A lip is where the bed ends: past it stands the wall the water falls clear of.
+diff --git a/crates/og-render/src/systems/water/shore.rs b/crates/og-render/src/systems/water/shore.rs
+index 6fe023a210..e23f3f123f 100644
+--- a/crates/og-render/src/systems/water/shore.rs
++++ b/crates/og-render/src/systems/water/shore.rs
+@@ -207,7 +207,7 @@ fn reaches_of(course: &River) -> Vec<Reach> {
+                 found.push([
+                     [lip.x, lip.z, foot.x, foot.z],
+                     [still, still, 0.5 * widths[a + 1], head],
+-                    [depths[a + 1], 0.0, 0.0, 0.0],
++                    [depths[a + 1], 0.0, course.soaked(a + 1), 0.0],
+                 ]);
+             }
+             a += 1;
+@@ -216,7 +216,8 @@ fn reaches_of(course: &River) -> Vec<Reach> {
+         let film = LAP + run_up(speeds[a]);
+         let mut b = a + 1;
+         while b + 1 < points.len() && !lips.contains(&b) {
+-            let alike = (LAP + run_up(speeds[b + 1]) - film).abs() <= 0.25 * film
++            let alike = (course.soaked(b + 1) - course.soaked(a)).abs() <= 0.25 * film
++                && (LAP + run_up(speeds[b + 1]) - film).abs() <= 0.25 * film
+                 && (widths[b + 1] - widths[a]).abs() <= REACH_BEND;
+             let (across, bend) = off(a, b + 1);
+             if !alike || across > REACH_BEND || bend > 0.25 * film {
+@@ -234,7 +235,12 @@ fn reaches_of(course: &River) -> Vec<Reach> {
+                 0.5 * over(widths) + off(a, b).0,
+                 run_up(over(speeds)),
+             ],
+-            [over(depths), f32::from(lips.contains(&b)), 0.0, 0.0],
++            [
++                over(depths),
++                f32::from(lips.contains(&b)),
++                (a..=b).map(|i| course.soaked(i)).fold(0.0, f32::max),
++                0.0,
++            ],
+         ]);
+         a = b;
+     }
+@@ -271,8 +277,9 @@ fn reaches(course: &Arc<River>) -> Arc<[Reach]> {
+ /// water's level at both, half its width (with what its points stand off
+ /// its line) and how high its middle runs up what stands in it
+ /// ([`run_up`], less to the banks as the current is); the water's depth,
+-/// whether it ends at a fall's lip (1), nothing, and how far from the eye the nearest reach left
+-/// out is (0: none is), before which the wet fades out. Zero rows past
++/// whether it ends at a fall's lip (1), how high over it the banks are still
++/// wet from when it stood higher, and how far from the eye the nearest reach
++/// left out is (0: none is), before which the wet fades out. Zero rows past
+ /// them.
+ pub(crate) fn river_shores(bodies: &[WaterBody], eye: Vec3) -> [[f32; 4]; 3 * RIVER_SHORES] {
+     let mut found: Vec<(f32, Reach)> = Vec::new();
+diff --git a/crates/og-runtime/src/bind.rs b/crates/og-runtime/src/bind.rs
+index 21c8effbfc..3efdf28514 100644
+--- a/crates/og-runtime/src/bind.rs
++++ b/crates/og-runtime/src/bind.rs
+@@ -122,7 +122,7 @@ pub mod exports {
+         og_physics_garment_points, og_physics_ragdoll_pose, og_physics_ragdoll_rig_from_skeleton,
+         og_physics_resize_character, og_physics_rope_points, og_physics_set_ragdoll_rig,
+         og_physics_soft_body_points, og_physics_stats, og_physics_vehicle_wheels, og_physics_water,
+-        og_physics_water_height,
++        og_physics_water_height, og_physics_breaking_water,
+     };
+     pub use super::play::{
+         og_play_attr_add_modifier, og_play_attr_base, og_play_attr_current, og_play_attr_define,
+diff --git a/crates/og-runtime/src/bind/physics_ext.rs b/crates/og-runtime/src/bind/physics_ext.rs
+index b5357ba53b..af2070b5d3 100644
+--- a/crates/og-runtime/src/bind/physics_ext.rs
++++ b/crates/og-runtime/src/bind/physics_ext.rs
+@@ -22,7 +22,7 @@ use og_physics::{PhysicsSystem, RagdollBone, RagdollRig};
+ mod environment;
+ mod ragdoll;
+ pub(crate) use environment::{Reader, enable_env, schedule_env};
+-pub use environment::{og_physics_water, og_physics_water_height};
++pub use environment::{og_physics_breaking_water, og_physics_water, og_physics_water_height};
+ pub(crate) use ragdoll::{
+     KeptRig, blend_ragdoll, draw_ragdolls, schedule_ragdoll_targets, simulated_nodes,
+ };
+diff --git a/crates/og-runtime/src/bind/physics_ext/environment.rs b/crates/og-runtime/src/bind/physics_ext/environment.rs
+index 38d3252dd6..e8ebc620fb 100644
+--- a/crates/og-runtime/src/bind/physics_ext/environment.rs
++++ b/crates/og-runtime/src/bind/physics_ext/environment.rs
+@@ -497,6 +497,7 @@ const ENV_LAZY: &[&str] = &[
+     "og.Wind",
+     "og.Weather",
+     crate::bind::wind::STATE,
++    crate::bind::weather::STATE,
+     "og.WindMotor",
+     "og.ForceField",
+     "og.Volume",
+@@ -538,7 +539,17 @@ pub(crate) fn schedule_env(
+             let r = Reader::System(ctx);
+             if ctx.id_by_name("og.Water").is_ok() {
+                 let mut bodies = waters(&eng, &r).unwrap_or_default();
+-                eng.modules.water.advance(&mut bodies, ctx.scaled_dt());
++                let weather = eng
++                    .state
++                    .borrow()
++                    .layouts
++                    .get(crate::bind::weather::STATE)
++                    .cloned();
++                let ground = r.declared_resource::<record::WeatherState>(weather.as_ref());
++                let ground = ground.unwrap_or_default().unwrap_or_default();
++                let dry_time = ground.dry_time;
++                let dt = ctx.scaled_dt();
++                eng.modules.water.advance(&mut bodies, dt, dry_time);
+                 physics.set_waters(bodies);
+             }
+             crate::bind::wind::sync_env(&eng, Some(&physics), &r);
+@@ -645,3 +656,35 @@ pub fn og_physics_water(
+             }))
+     })()
+ }
++
++/// `og.physics.breakingWater`: the power every og.Water loses near the point
++/// as it breaks, and the middle of where it does.
++pub fn og_physics_breaking_water(
++    world: u32,
++    point: &[u8],
++    radius: f64,
++) -> Result<Option<crate::wire::BreakingWater>, String> {
++    (|| {
++        let eng = engine(world)?;
++        let point: Vec3 = wire::decode(Some(point), "point")?;
++        if !point.is_finite() {
++            return Err("point is not finite".to_string());
++        }
++        let radius = radius as f32;
++        if !(radius.is_finite() && radius > 0.0) {
++            return Err(format!("radius is {radius}; it must be above 0"));
++        }
++        let r = Reader::of(&eng, world)?;
++        let seconds = r.time().elapsed();
++        let mut lost = og_env::Breaking::default();
++        for body in waters_cached(&eng, &r)?.iter() {
++            let more = body.breaking(point, radius, seconds);
++            lost.power += more.power;
++            lost.moment += more.moment;
++        }
++        Ok((lost.power > 0.0).then(|| crate::wire::BreakingWater {
++            power: lost.power,
++            point: point + lost.moment / lost.power,
++        }))
++    })()
++}
+diff --git a/crates/og-runtime/src/bind/water.rs b/crates/og-runtime/src/bind/water.rs
+index 272cf89979..a8f829eef6 100644
+--- a/crates/og-runtime/src/bind/water.rs
++++ b/crates/og-runtime/src/bind/water.rs
+@@ -265,7 +265,8 @@ impl ModuleState {
+         self.currents.read(bed)
+     }
+ 
+-    pub(crate) fn advance(&self, bodies: &mut [og_physics::WaterBody], dt: f32) {
++    /// Runs the rivers on by `dt`, their banks drying in `dry_time` seconds.
++    pub(crate) fn advance(&self, bodies: &mut [og_physics::WaterBody], dt: f32, dry_time: f32) {
+         let mut next: Vec<Arc<River>> = Vec::new();
+         let mut targets = std::collections::BTreeMap::new();
+         // Where one runs into another it ends as that stood a tick ago,
+@@ -300,6 +301,7 @@ impl ModuleState {
+                     river.end_at(level);
+                 }
+                 river.advance(dt);
++                river.soak(dt, dry_time);
+                 next.push(course.clone());
+             }
+         }
+diff --git a/crates/og-runtime/src/bind/water/currents.rs b/crates/og-runtime/src/bind/water/currents.rs
+index 19e2b31aa5..301acb2c0a 100644
+--- a/crates/og-runtime/src/bind/water/currents.rs
++++ b/crates/og-runtime/src/bind/water/currents.rs
+@@ -1,5 +1,5 @@
+-//! Hydraulic state lives in the simulation snapshot. Cells and water in flight
+-//! travel with a save; terrain and river geometry belong to their assets.
++//! Hydraulic state lives in the simulation snapshot. Cells, water in flight and
++//! how high the banks are wet travel with a save; terrain and river geometry belong to their assets.
+ use glam::Vec3;
+ use og_core::bytes::{ByteReader, ByteWriter};
+ use og_ecs::StateBlock;
+@@ -22,7 +22,7 @@ type Parcel = (usize, f32, [f32; 3]);
+ 
+ enum Flow {
+     Live(Arc<River>),
+-    Saved(Vec3, u64, Vec<[f32; 4]>, Vec<Parcel>),
++    Saved(Vec3, u64, Vec<[f32; 4]>, Vec<Parcel>, Vec<f32>),
+ }
+ 
+ fn signature(r: &River) -> u64 {
+@@ -45,11 +45,11 @@ impl Currents {
+         for flow in &state.rivers {
+             match flow {
+                 Flow::Live(r) if r.same_course(bed) => return r.clone(),
+-                Flow::Saved(origin, key, cells, airborne)
++                Flow::Saved(origin, key, cells, airborne, banks)
+                     if *origin == bed.points()[0] && *key == signature(bed) =>
+                 {
+                     let mut r = (**bed).clone();
+-                    if r.restore_columns(cells, airborne) {
++                    if r.restore_columns(cells, airborne, banks) {
+                         return Arc::new(r);
+                     }
+                 }
+@@ -111,6 +111,13 @@ fn write_parcels(w: &mut ByteWriter<'_>, parcels: impl Iterator<Item = Parcel> +
+     }
+ }
+ 
++fn write_banks(w: &mut ByteWriter<'_>, banks: &[f32]) {
++    w.length(banks.len());
++    for &height in banks {
++        w.f32(height);
++    }
++}
++
+ impl StateBlock for Currents {
+     fn scope(&self) -> og_core::StateScope {
+         og_core::StateScope::Sim
+@@ -131,8 +138,9 @@ impl StateBlock for Currents {
+                         w.f32(value);
+                     }
+                     write_parcels(&mut w, r.airborne());
++                    write_banks(&mut w, r.wet_banks());
+                 }
+-                Flow::Saved(origin, key, cells, parcels) => {
++                Flow::Saved(origin, key, cells, parcels, banks) => {
+                     w.vec3(*origin);
+                     w.u64(*key);
+                     w.length(cells.len());
+@@ -140,6 +148,7 @@ impl StateBlock for Currents {
+                         w.f32(*value);
+                     }
+                     write_parcels(&mut w, parcels.iter().copied());
++                    write_banks(&mut w, banks);
+                 }
+             }
+         }
+@@ -176,7 +185,15 @@ impl StateBlock for Currents {
+                 }
+                 airborne.push((reach, time, values));
+             }
+-            rivers.push(Flow::Saved(origin, key, cells, airborne));
++            let mut banks = Vec::new();
++            for _ in 0..r.count(4)? {
++                let height = r.f32()?;
++                if !height.is_finite() {
++                    return Err(r.error("invalid wet bank"));
++                }
++                banks.push(height);
++            }
++            rivers.push(Flow::Saved(origin, key, cells, airborne, banks));
+         }
+         r.finish()?;
+         Ok(Box::new(rivers))
+@@ -227,7 +244,7 @@ fn river_drag_is_applied_once_to_a_shared_course_and_replays_after_restore() {
+             depth: 3.,
+             shape: WaterShape::River(water.current(&bed)),
+         });
+-        water.advance(&mut bodies, 1. / 60.);
++        water.advance(&mut bodies, 1. / 60., 60.);
+         let before = water.current(&bed);
+         let mut expected = (*before).clone();
+         expected.apply_impulse(drag[0].point, drag[0].impulse);
+@@ -278,7 +295,7 @@ fn a_tributary_ends_as_the_river_it_joins_stands() {
+                 depth: 1.,
+                 shape: WaterShape::River(water.current(bed)),
+             });
+-            water.advance(&mut bodies, 1. / 60.);
++            water.advance(&mut bodies, 1. / 60., 60.);
+         }
+         [&main, &side].map(|bed| water.current(bed))
+     };
+diff --git a/crates/og-runtime/src/host/host_impl/simulation.rs b/crates/og-runtime/src/host/host_impl/simulation.rs
+index 24a4b5283e..40c43ab5dd 100644
+--- a/crates/og-runtime/src/host/host_impl/simulation.rs
++++ b/crates/og-runtime/src/host/host_impl/simulation.rs
+@@ -47,6 +47,16 @@ macro_rules! __og_host_bindings_simulation {
+             fn og_physics_water(&self, world: u32, point: Self::Bytes) -> Self::Bytes {
+                 $crate::host_impl::answer::<Self, _>($crate::og_physics_water(world, &point))
+             }
++            fn og_physics_breaking_water(
++                &self,
++                world: u32,
++                point: Self::Bytes,
++                radius: f64,
++            ) -> Self::Bytes {
++                $crate::host_impl::answer::<Self, _>($crate::og_physics_breaking_water(
++                    world, &point, radius,
++                ))
++            }
+             fn og_physics_water_height(
+                 &self,
+                 world: u32,
+diff --git a/crates/og-runtime/src/registry.rs b/crates/og-runtime/src/registry.rs
+index 8af0623d46..8bcd5653f5 100644
+--- a/crates/og-runtime/src/registry.rs
++++ b/crates/og-runtime/src/registry.rs
+@@ -526,10 +526,13 @@ pub(crate) const LAZY: &[Lazy] = &[
+         },
+     },
+     // R4: the weather's simulated state and its strikes; og.weather writes
+-    // and sends them. Naming either registers both.
++    // and sends them, and og.physics.env dries the rivers' banks by it. Naming either registers both.
+     Lazy {
+         name: crate::bind::weather::STATE,
+-        enable: |w, _| crate::bind::weather::enable(w, crate::bind::weather::STATE),
++        enable: |w, _| {
++            crate::bind::weather::enable(w, crate::bind::weather::STATE)?;
++            crate::bind::physics_ext::enable_env(w, crate::bind::weather::STATE)
++        },
+     },
+     Lazy {
+         name: crate::bind::weather::STRIKE,

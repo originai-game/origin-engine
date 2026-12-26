@@ -1,6 +1,0 @@
-# Crates and test binaries the gate does not build or run
-# (scripts/gate/native.ts).
-#
-# A line names a workspace crate that the native test build skips;
-# a line `bin <package>/<binary>` names one test binary of a kept crate
-# that the CPU and GPU steps skip.

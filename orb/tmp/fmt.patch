@@ -1,0 +1,20 @@
+diff --git a/crates/og-render/tests/volumetric.rs b/crates/og-render/tests/volumetric.rs
+index 4f4479bc8a..e6006ca79e 100644
+--- a/crates/og-render/tests/volumetric.rs
++++ b/crates/og-render/tests/volumetric.rs
+@@ -190,7 +190,13 @@ fn a_lamp_glows_in_the_water_the_eye_is_in() {
+             i32::from(lit[at + 1]) - i32::from(dark[at + 1])
+         };
+         let (beside, edge) = (gain(SIZE.0 / 2 + 8), gain(4));
+-        assert!(beside > 20, "{method:?}, fog {fog}: {beside} beside the lamp");
+-        assert!(edge.abs() <= 1, "{method:?}, fog {fog}: {edge} past its range");
++        assert!(
++            beside > 20,
++            "{method:?}, fog {fog}: {beside} beside the lamp"
++        );
++        assert!(
++            edge.abs() <= 1,
++            "{method:?}, fog {fog}: {edge} past its range"
++        );
+     }
+ }

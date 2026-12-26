@@ -1,0 +1,1 @@
+rm -f /tmp/fl/dones; for b in water-thin-old water-thin; do BR=$b bash /tmp/fl/go.sh cargo test --release -p og-env --lib probe::sill -- --ignored --nocapture; cp /tmp/sh.log /tmp/sill-$b.log; . .agents/environment; cd /home/user/workspace/repo; cargo test --release -p og-env --lib probe::builds -- --ignored --nocapture >> /tmp/sill-$b.log 2>&1; done; echo d > /tmp/fl/dones

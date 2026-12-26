@@ -1,0 +1,1 @@
+cd /tmp/world-night && . /home/user/workspace/repo/.agents/environment && PATH=/tmp/fakebun:$PATH OG_NATIVE_ADDON=/tmp/w-ln.node OG_ENGINE_PACKAGE=/home/user/workspace/repo/packages/engine OG_RENDERER=none timeout 55 /tmp/og-ln run . --no-check --headless --seed 5381 --commands '2:probe;2.1:quit' --json 2>&1 | cut -c1-300 | grep -v WARN

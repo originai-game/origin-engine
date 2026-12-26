@@ -1,0 +1,1 @@
+b(){ BR=$1 bash /tmp/fl/go.sh cargo test --release -p $2 $3 --no-run; cp /tmp/sh.log /tmp/fl/f-$4.log; f=$(grep -oE 'Executable .*\(([^)]*)\)' /tmp/sh.log | tail -1 | sed 's/.*(\(.*\))/\1/'); cd /home/user/workspace/repo; [ -n "$f" ] && cp "$f" /tmp/fl/$4; }

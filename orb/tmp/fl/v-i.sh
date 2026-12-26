@@ -1,0 +1,1 @@
+run img '' '0.1:low;1.5:screenshot:low1.png;2.2:screenshot:low2.png;2.9:screenshot:low3.png;3.6:screenshot:low4.png;3.7:shore;4.4:screenshot:shore1.png;5:screenshot:shore2.png;5.6:screenshot:shore3.png;5.8:quit'

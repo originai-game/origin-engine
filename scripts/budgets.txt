@@ -1,8 +1,0 @@
-# Hard budgets for the MCP tool surface (RFC-00 §2.5, Seam 6).
-# One "key value" pair per line; '#' starts a comment.
-# The wasm modules have no size budget: scripts/size-gate.sh reports what a
-# player downloads and fails nothing.
-
-# MCP `tools/list` hard caps.
-mcp_tools_list_max_count 5
-mcp_tools_list_max_bytes 5120

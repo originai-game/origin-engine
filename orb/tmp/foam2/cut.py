@@ -1,0 +1,5 @@
+s=open('/tmp/foam/h.c').read()
+i=s.index('typedef struct{float v[5];}'); j=s.index('static float ig(')
+open('base.h','w').write(s[:i])
+k=s.index('static float look('); m=s.index('int main()')
+open('look.h','w').write(s[s.index('static float probit'):s.index('static float pick')]+s[k:m])

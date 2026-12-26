@@ -1,0 +1,1962 @@
+diff --git a/crates/og-render-data/shaders/particles_sim.wgsl b/crates/og-render-data/shaders/particles_sim.wgsl
+index e1b046c873..24e18800f5 100644
+--- a/crates/og-render-data/shaders/particles_sim.wgsl
++++ b/crates/og-render-data/shaders/particles_sim.wgsl
+@@ -357,7 +357,7 @@ fn bounce_off_colliders(list: u32, col: vec4<f32>, before: vec3<f32>, pos: vec3<
+   for (var k = 0u; k < l.x; k++) {
+     let r = bitcast<u32>(collider_word(l.y + k));
+     let kind = bitcast<u32>(collider_record(r, 0u).x);
+-    if (kind != 7u && push_collider(r, before, 0.0).hit) { continue; }
++    if (push_collider(r, before, 0.0).inside) { continue; }
+     var sw = sweep_collider(r, before, pos);
+     if (!sw.hit) {
+       let h = push_collider(r, pos, 0.0);
+diff --git a/crates/og-render-data/shaders/scene_colliders.wgsl b/crates/og-render-data/shaders/scene_colliders.wgsl
+index 59e4c7a79a..a8b801215a 100644
+--- a/crates/og-render-data/shaders/scene_colliders.wgsl
++++ b/crates/og-render-data/shaders/scene_colliders.wgsl
+@@ -1,4 +1,4 @@
+-// The scene's colliders as scene_colliders.rs `pack` writes them, read
++// The scene's colliders as scene_colliders.rs writes them, read
+ // from `colliders` (an array<vec4<f32>> the including shader binds):
+ // colliders[0].x the records, colliders[0].y the first word after them;
+ // each record 8 vec4s from colliders[1]; a list (a word offset after the
+@@ -9,8 +9,14 @@
+ // moving colliders' table: three vec4s a record (`collider_velocity`).
+ 
+ const BVH_STACK: u32 = 32u;
++// How far off a triangle mesh's faces a point is held at least (m), and the
++// relative squared distance under which two faces are as near (particles/cpu.rs).
++const MESH_SHELL: f32 = 0.03;
++const MESH_TIE: f32 = 1e-5;
+ 
+-struct Hit { p: vec3<f32>, n: vec3<f32>, hit: bool }
++// `push_collider`'s: with no radius, `inside` tells a point in the solid from
++// one the shell of a mesh holds off its face.
++struct Hit { p: vec3<f32>, n: vec3<f32>, hit: bool, inside: bool }
+ struct SweepHit { t: f32, n: vec3<f32>, hit: bool }
+ // `push_out`'s: the point moved out, and the normal and the velocity there
+ // (m/s) of the collider that last moved it.
+@@ -91,10 +97,10 @@ fn closest_on_segment(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>) -> vec3<f32> {
+ fn push_round(p: vec3<f32>, c: vec3<f32>, reach: f32) -> Hit {
+   let d = p - c;
+   let len = length(d);
+-  if (len >= reach) { return Hit(p, vec3<f32>(0.0), false); }
++  if (len >= reach) { return Hit(p, vec3<f32>(0.0), false, false); }
+   var n = vec3<f32>(0.0, 1.0, 0.0);
+   if (len > 1e-9) { n = d / len; }
+-  return Hit(c + n * reach, n, true);
++  return Hit(c + n * reach, n, true, true);
+ }
+ 
+ // The velocity (m/s) at `p` of the collider of record `r`: a rigid motion,
+@@ -118,12 +124,12 @@ fn collider_list(list: u32) -> vec2<u32> {
+ fn push_collider(r: u32, p: vec3<f32>, radius: f32) -> Hit {
+   let head = collider_record(r, 0u);
+   let kind = bitcast<u32>(head.x);
+-  var h = Hit(p, vec3<f32>(0.0), false);
++  var h = Hit(p, vec3<f32>(0.0), false, false);
+   if (kind == 0u) {
+     // Plane: solid below dot(n, p) = offset.
+     let pl = collider_record(r, 1u);
+     let depth = dot(pl.xyz, p) - pl.w;
+-    if (depth < radius) { h = Hit(p + pl.xyz * (radius - depth), pl.xyz, true); }
++    if (depth < radius) { h = Hit(p + pl.xyz * (radius - depth), pl.xyz, true, true); }
+   } else if (kind == 1u) {
+     let s = collider_record(r, 1u);
+     h = push_round(p, s.xyz, s.w + radius);
+@@ -153,7 +159,7 @@ fn push_collider(r: u32, p: vec3<f32>, radius: f32) -> Hit {
+       l[axis] = s * (half[axis] + radius);
+       nl[axis] = s;
+       let n = ax.xyz * nl.x + ay.xyz * nl.y + az.xyz * nl.z;
+-      h = Hit(c + ax.xyz * l.x + ay.xyz * l.y + az.xyz * l.z, n, true);
++      h = Hit(c + ax.xyz * l.x + ay.xyz * l.y + az.xyz * l.z, n, true, true);
+     } else {
+       let cl = clamp(q, -half, half);
+       let near = c + ax.xyz * cl.x + ay.xyz * cl.y + az.xyz * cl.z;
+@@ -206,7 +212,7 @@ fn push_collider(r: u32, p: vec3<f32>, radius: f32) -> Hit {
+         // local's transpose.
+         let n = collider_unit(m0.xyz * nl.x + m1.xyz * nl.y + m2.xyz * nl.z);
+         let depth = dot(p - wp, n);
+-        if depth < radius { h = Hit(p + n * (radius - depth), n, true); }
++        if depth < radius { h = Hit(p + n * (radius - depth), n, true, true); }
+       }
+     }
+   } else if kind == 5u || kind == 6u {
+@@ -260,9 +266,12 @@ fn push_collider(r: u32, p: vec3<f32>, radius: f32) -> Hit {
+         }
+       }
+     }
+-    if (distance < radius) { h = Hit(p + normal * (radius - distance), normal, true); }
++    if (distance < radius) { h = Hit(p + normal * (radius - distance), normal, true, true); }
+   } else if (kind == 7u) {
+-    // Local triangle mesh BVH: thin-shell thickness avoids zero-radius pass-through.
++    // Local triangle mesh BVH, solid behind its faces as physics' oriented
++    // meshes are, but only as deep as it is searched: an open sheet has no
++    // inside to tell a far point by. In front, a shell holds a point of no
++    // radius off the face.
+     let nodes_base = bitcast<u32>(head.y);
+     let tris_base = bitcast<u32>(head.z);
+     let node_count = bitcast<u32>(head.w);
+@@ -272,10 +281,14 @@ fn push_collider(r: u32, p: vec3<f32>, radius: f32) -> Hit {
+     let inv_scale = collider_record(r, 7u).x;
+     let p4 = vec4<f32>(p, 1.0);
+     let l = vec3<f32>(dot(m0, p4), dot(m1, p4), dot(m2, p4));
+-    let eff_r = max(radius, 0.03) * inv_scale;
++    let eff_r = max(radius, MESH_SHELL) * inv_scale;
+     var best_d2 = eff_r * eff_r;
+     var best_q = l;
++    // The nearest face's normal, and the cosine it sees `l` at. Faces
++    // meeting at the nearest edge or corner are as near as one another:
++    // the one seen most squarely tells the side.
+     var best_face = vec3<f32>(0.0, 1.0, 0.0);
++    var facing = 0.0;
+     var found = false;
+     // Matches `og_core::bvh::MAX_DEPTH = 32` under push-one traversal (zero overflow).
+     var stack: array<u32, 32>;
+@@ -294,7 +307,7 @@ fn push_collider(r: u32, p: vec3<f32>, radius: f32) -> Hit {
+       let first = bitcast<u32>(collider_word(nw + 3u));
+       let hi = collider_vec3(nw + 4u);
+       let count = bitcast<u32>(collider_word(nw + 7u));
+-      if (aabb_dist_sq(l, lo, hi) >= best_d2) { has_idx = false; continue; }
++      if (aabb_dist_sq(l, lo, hi) > best_d2 * (1.0 + MESH_TIE)) { has_idx = false; continue; }
+       if (count > 0u) {
+         for (var k = 0u; k < count; k++) {
+           let tw = tris_base + (first + k) * 9u;
+@@ -304,12 +317,16 @@ fn push_collider(r: u32, p: vec3<f32>, radius: f32) -> Hit {
+           let q = closest_on_tri(l, a, b, c);
+           let d = l - q;
+           let d2 = dot(d, d);
+-          if (d2 < best_d2) {
+-            best_d2 = d2;
++          if (d2 > best_d2 * (1.0 + MESH_TIE) || (!found && d2 >= best_d2)) { continue; }
++          let face = collider_unit(cross(b - a, c - a));
++          let sees = select(1.0, dot(d, face) / sqrt(max(d2, 1e-24)), d2 > 1e-12);
++          if (d2 < best_d2 * (1.0 - MESH_TIE) || !found || abs(sees) > abs(facing)) {
+             best_q = q;
+-            best_face = collider_unit(cross(b - a, c - a));
++            best_face = face;
++            facing = sees;
+             found = true;
+           }
++          best_d2 = min(best_d2, d2);
+         }
+         has_idx = false;
+       } else {
+@@ -322,11 +339,14 @@ fn push_collider(r: u32, p: vec3<f32>, radius: f32) -> Hit {
+     }
+     if (found) {
+       let d = l - best_q;
+-      let nl = select(best_face, collider_unit(d), dot(d, d) > 1e-12);
++      // Behind a face is inside, out through it. Past the rim of an open
++      // sheet a point sees its face edge on, and is in the open.
++      let away = select(best_face, collider_unit(d), dot(d, d) > 1e-12);
++      let nl = select(away, -away, facing < -0.5);
+       let lp = vec4<f32>(best_q + nl * eff_r, 1.0);
+       let wp = vec3<f32>(dot(f0, lp), dot(f1, lp), dot(f2, lp));
+       let wn = collider_unit(m0.xyz * nl.x + m1.xyz * nl.y + m2.xyz * nl.z);
+-      h = Hit(wp, wn, true);
++      h = Hit(wp, wn, true, facing < -0.5);
+     }
+   }
+   return h;
+@@ -468,7 +488,8 @@ fn sweep_collider(r: u32, before: vec3<f32>, pos: vec3<f32>) -> SweepHit {
+           let e2 = c - a;
+           let pv = cross(rd, e2);
+           let det = dot(e1, pv);
+-          if (abs(det) < 1e-12) { continue; }
++          // From behind (det under 0), the step leaves the solid.
++          if (det < 1e-12) { continue; }
+           let inv_det = 1.0 / det;
+           let sv = ro - a;
+           let u = dot(sv, pv) * inv_det;
+@@ -479,9 +500,7 @@ fn sweep_collider(r: u32, before: vec3<f32>, pos: vec3<f32>) -> SweepHit {
+           let t = dot(e2, qv) * inv_det;
+           if (t >= 0.0 && t <= best_t) {
+             best_t = t;
+-            var nl = collider_unit(cross(e1, e2));
+-            if (dot(nl, rd) > 0.0) { nl = -nl; }
+-            best_n = nl;
++            best_n = collider_unit(cross(e1, e2));
+             found = true;
+           }
+         }
+diff --git a/crates/og-render-data/src/particles/cpu.rs b/crates/og-render-data/src/particles/cpu.rs
+index 5ac60c80d9..428990e189 100644
+--- a/crates/og-render-data/src/particles/cpu.rs
++++ b/crates/og-render-data/src/particles/cpu.rs
+@@ -295,7 +295,9 @@ pub enum SceneCollider {
+         data: crate::TerrainData,
+         transform: Mat4,
+     },
+-    /// A triangle mesh placed by `transform` with a local-space SAH BVH.
++    /// A triangle mesh placed by `transform` with a local-space SAH BVH:
++    /// solid behind its faces (counter-clockwise from outside), open or
++    /// closed.
+     TriMesh {
+         transform: Mat4,
+         positions: std::sync::Arc<[Vec3]>,
+@@ -321,6 +323,10 @@ pub struct ColliderMotion {
+     pub angular: Vec3,
+ }
+ 
++/// How far off a triangle mesh's faces a point is held, and how far behind
++/// one it is still inside (m).
++const SHELL: f32 = 0.03;
++
+ fn point_aabb_dist_sq(p: Vec3, lo: Vec3, hi: Vec3) -> f32 {
+     let q = p.clamp(lo, hi);
+     (p - q).length_squared()
+@@ -376,6 +382,18 @@ enum PreparedCollider<'a> {
+     },
+ }
+ 
++impl SceneCollider {
++    /// Whether `p` is in the solid, as a particle that starts there is.
++    pub fn inside(&self, p: Vec3) -> bool {
++        PreparedCollider::of(self).hit(p, p).is_some()
++    }
++
++    /// Where a particle at `p` is held off the solid; `None` clear of it.
++    pub fn push_out(&self, p: Vec3) -> Option<Vec3> {
++        PreparedCollider::of(self).push_out(p)
++    }
++}
++
+ impl<'a> PreparedCollider<'a> {
+     fn of(c: &'a SceneCollider) -> Self {
+         match c {
+@@ -565,58 +583,79 @@ impl<'a> PreparedCollider<'a> {
+                 };
+                 Some(inv_t.transform_vector3(n).normalize_or(Vec3::Y))
+             }
+-            PreparedCollider::TriMesh {
+-                inv,
+-                inv_t,
+-                positions,
+-                indices,
+-                nodes,
+-                order,
+-                inv_scale,
+-                ..
+-            } => {
+-                if nodes.is_empty() || from == p {
+-                    return None;
++            PreparedCollider::TriMesh { inv, inv_t, .. } => {
++                let (_, n, behind) = self.surface(inv.transform_point3(p))?;
++                // In front of a face, within the shell a particle rests on,
++                // is not inside: only a step that ends there meets it.
++                (behind || from != p).then(|| inv_t.transform_vector3(n).normalize_or(Vec3::Y))
++            }
++        }
++    }
++
++    /// The triangle mesh near `l` (its own space): the nearest point within
++    /// [`SHELL`], the outward normal there and whether `l` is behind the
++    /// face. A mesh is solid behind its faces, as physics' oriented meshes
++    /// are, but no deeper than the shell: an open sheet has no inside to
++    /// tell a far point by (`mesh_surface` in scene_colliders.wgsl).
++    fn surface(&self, l: Vec3) -> Option<(Vec3, Vec3, bool)> {
++        let PreparedCollider::TriMesh {
++            positions,
++            indices,
++            nodes,
++            order,
++            inv_scale,
++            ..
++        } = self
++        else {
++            return None;
++        };
++        if nodes.is_empty() {
++            return None;
++        }
++        // Faces meeting at the nearest edge or corner are as near as one
++        // another: the one seen most squarely tells the side.
++        const TIE: f32 = 1e-5;
++        let reach = SHELL * *inv_scale;
++        let mut best_d2 = reach * reach;
++        let mut best: Option<(Vec3, Vec3, f32)> = None;
++        let mut stack = og_core::bvh::TraversalStack::with_root(0);
++        while let Some(idx) = stack.pop() {
++            let node = nodes[idx as usize];
++            if point_aabb_dist_sq(l, node.min, node.max) > best_d2 * (1.0 + TIE) {
++                continue;
++            }
++            if node.count == 0 {
++                stack.push(node.first);
++                stack.push(idx + 1);
++                continue;
++            }
++            let start = node.first as usize;
++            for &tri in &order[start..start + node.count as usize] {
++                let c = indices[tri as usize].map(|i| positions[i as usize]);
++                let q = og_core::bvh::closest_on_triangle(&c, l).0;
++                let d = l - q;
++                let d2 = d.length_squared();
++                if d2 > best_d2 * (1.0 + TIE) || (best.is_none() && d2 >= best_d2) {
++                    continue;
+                 }
+-                let l = inv.transform_point3(p);
+-                let thick = 0.03 * *inv_scale;
+-                let mut best_d2 = thick * thick;
+-                let mut best_n = None;
+-                let mut stack = og_core::bvh::TraversalStack::with_root(0);
+-                while let Some(idx) = stack.pop() {
+-                    let idx = idx as usize;
+-                    let node = nodes[idx];
+-                    if point_aabb_dist_sq(l, node.min, node.max) >= best_d2 {
+-                        continue;
+-                    }
+-                    if node.count > 0 {
+-                        let start = node.first as usize;
+-                        let end = start + node.count as usize;
+-                        for &tri_idx in &order[start..end] {
+-                            let [ia, ib, ic] = indices[tri_idx as usize];
+-                            let (a, b, c) = (
+-                                positions[ia as usize],
+-                                positions[ib as usize],
+-                                positions[ic as usize],
+-                            );
+-                            let q = og_core::bvh::closest_on_triangle(&[a, b, c], l).0;
+-                            let d = l - q;
+-                            let d2 = d.length_squared();
+-                            if d2 < best_d2 {
+-                                best_d2 = d2;
+-                                let face_n = (b - a).cross(c - a).normalize_or(Vec3::Y);
+-                                let n = if d2 > 1e-12 { d / d2.sqrt() } else { face_n };
+-                                best_n = Some(n);
+-                            }
+-                        }
+-                    } else {
+-                        stack.push(node.first);
+-                        stack.push((idx + 1) as u32);
+-                    }
++                let face = (c[1] - c[0]).cross(c[2] - c[0]).normalize_or(Vec3::Y);
++                let facing = if d2 > 1e-12 {
++                    d.dot(face) / d2.sqrt()
++                } else {
++                    1.0
++                };
++                if d2 < best_d2 * (1.0 - TIE) || best.is_none_or(|(_, _, f)| facing.abs() > f.abs())
++                {
++                    let n = if d2 > 1e-12 { d / d2.sqrt() } else { face };
++                    best = Some((q, n, facing));
+                 }
+-                best_n.map(|n| inv_t.transform_vector3(n).normalize_or(Vec3::Y))
++                best_d2 = best_d2.min(d2);
+             }
+         }
++        let (q, n, facing) = best?;
++        // Past the rim of an open sheet a point sees its face edge on.
++        let behind = facing < -0.5;
++        Some((q, if behind { -n } else { n }, behind))
+     }
+ 
+     /// Analytic segment sweep from `from` to `to`, returning earliest `(t, normal)` in `[0, 1]`.
+@@ -787,14 +826,15 @@ impl<'a> PreparedCollider<'a> {
+                                 positions[ib as usize],
+                                 positions[ic as usize],
+                             ];
++                            // From behind, the step leaves the solid.
++                            let n = (c[1] - c[0]).cross(c[2] - c[0]).normalize_or(Vec3::Y);
++                            if n.dot(rd) >= 0.0 {
++                                continue;
++                            }
+                             if let Some((t, _, _)) = og_core::bvh::triangle(&c, ro, rd)
+                                 && t <= best_t
+                             {
+                                 best_t = t;
+-                                let mut n = (c[1] - c[0]).cross(c[2] - c[0]).normalize_or(Vec3::Y);
+-                                if n.dot(rd) > 0.0 {
+-                                    n = -n;
+-                                }
+                                 best_n = Some(n);
+                             }
+                         }
+@@ -956,59 +996,11 @@ impl<'a> PreparedCollider<'a> {
+             PreparedCollider::TriMesh {
+                 transform,
+                 inv,
+-                positions,
+-                indices,
+-                nodes,
+-                order,
+                 inv_scale,
+                 ..
+             } => {
+-                if nodes.is_empty() {
+-                    return None;
+-                }
+-                let l = inv.transform_point3(p);
+-                let thick = 0.03 * *inv_scale;
+-                let mut best_d2 = thick * thick;
+-                let mut best_q = None;
+-                let mut best_face = Vec3::Y;
+-                let mut stack = og_core::bvh::TraversalStack::with_root(0);
+-                while let Some(idx) = stack.pop() {
+-                    let idx = idx as usize;
+-                    let node = nodes[idx];
+-                    if point_aabb_dist_sq(l, node.min, node.max) >= best_d2 {
+-                        continue;
+-                    }
+-                    if node.count > 0 {
+-                        let start = node.first as usize;
+-                        let end = start + node.count as usize;
+-                        for &tri_idx in &order[start..end] {
+-                            let [ia, ib, ic] = indices[tri_idx as usize];
+-                            let (a, b, c) = (
+-                                positions[ia as usize],
+-                                positions[ib as usize],
+-                                positions[ic as usize],
+-                            );
+-                            let q = og_core::bvh::closest_on_triangle(&[a, b, c], l).0;
+-                            let d2 = (l - q).length_squared();
+-                            if d2 < best_d2 {
+-                                best_d2 = d2;
+-                                best_q = Some(q);
+-                                best_face = (b - a).cross(c - a).normalize_or(Vec3::Y);
+-                            }
+-                        }
+-                    } else {
+-                        stack.push(node.first);
+-                        stack.push((idx + 1) as u32);
+-                    }
+-                }
+-                let q = best_q?;
+-                let d = l - q;
+-                let n = if d.length_squared() > 1e-12 {
+-                    d.normalize()
+-                } else {
+-                    best_face
+-                };
+-                Some(transform.transform_point3(q + n * thick))
++                let (q, n, _) = self.surface(inv.transform_point3(p))?;
++                Some(transform.transform_point3(q + n * (SHELL * *inv_scale)))
+             }
+         }
+     }
+diff --git a/crates/og-render-data/tests/particles.rs b/crates/og-render-data/tests/particles.rs
+index 152c25582c..9b139882ee 100644
+--- a/crates/og-render-data/tests/particles.rs
++++ b/crates/og-render-data/tests/particles.rs
+@@ -815,6 +815,66 @@ fn a_step_bounces_off_what_it_enters_through_the_face_it_came_in_by() {
+     assert!(p.pos_age[0] <= -0.5 + 1e-4, "outside the box: {p:?}");
+ }
+ 
++/// A triangle mesh with its tree, as extraction hands one over.
++fn mesh(faces: &[[Vec3; 3]]) -> SceneCollider {
++    let (nodes, order) = og_core::bvh::build(faces);
++    SceneCollider::TriMesh {
++        transform: Mat4::IDENTITY,
++        positions: faces.iter().flatten().copied().collect(),
++        indices: (0..faces.len() as u32)
++            .map(|f| [f * 3, f * 3 + 1, f * 3 + 2])
++            .collect(),
++        nodes: nodes.into(),
++        order: order.into(),
++    }
++}
++
++/// A particle dropped on a sloping sheet of triangles comes down on it and
++/// slides off along it, never through it nor thrown off it; one behind the
++/// sheet is in the open and flies on out through its back.
++#[test]
++fn a_particle_slides_down_a_sheet_and_passes_out_through_its_back() {
++    let forces = Forces::default();
++    // Falling 1 in 2 along x, 8 m long: y = -x / 2.
++    let at = |x: f32, z: f32| Vec3::new(x, -0.5 * x, z);
++    let up = Vec3::new(1.0, 2.0, 0.0).normalize();
++    let sheet = [mesh(&[
++        [at(-4.0, -4.0), at(-4.0, 4.0), at(4.0, 4.0)],
++        [at(-4.0, -4.0), at(4.0, 4.0), at(4.0, -4.0)],
++    ])];
++    let mut falling = one(0.0, Vec3::new(0.0, -10.0, 0.0));
++    falling.collision = Some(ParticleCollision {
++        bounce: 0.0,
++        friction: 0.0,
++        ..Default::default()
++    });
++    falling.looping = false;
++    let start = Mat4::from_translation(Vec3::new(-2.0, 2.0, 0.3));
++    let mut cpu = CpuParticles::default();
++    let mut landed = false;
++    for t in 0..85 {
++        let s = ParticleSystem::new(12, EmitterHandle(0), start, 1, t);
++        cpu.advance(&falling, &s, 60.0, &[], &sheet, &[], None, None, &forces);
++        let [x, y, z, _] = cpu.slots[0].pos_age;
++        let off = Vec3::new(x, y, z).dot(up);
++        assert!(off > 0.0, "through the sheet at tick {t}: {off}");
++        landed |= off < 0.05;
++        assert!(!landed || off < 0.05, "thrown off it at tick {t}: {off}");
++    }
++    let x = cpu.slots[0].pos_age[0];
++    assert!(landed && x > 0.0, "slid down it: {x}");
++    // Thrown up from under it.
++    let mut cpu = CpuParticles::default();
++    let rising = one(6.0, Vec3::ZERO);
++    let start = Mat4::from_translation(Vec3::new(0.0, -1.0, 0.0));
++    for t in 0..30 {
++        let s = ParticleSystem::new(13, EmitterHandle(0), start, 1, t);
++        cpu.advance(&rising, &s, 60.0, &[], &sheet, &[], None, None, &forces);
++    }
++    let y = cpu.slots[0].pos_age[1];
++    assert!((y - (-1.0 + 6.0 * 0.5)).abs() < 0.2, "stopped behind it: {y}");
++}
++
+ /// A local-space particle meets the colliders where it is drawn: its
+ /// emitter's space carried into the world, scale and all.
+ #[test]
+diff --git a/crates/og-render/src/fields/scene_colliders.rs b/crates/og-render/src/fields/scene_colliders.rs
+index beb0b20709..d1744ff50f 100644
+--- a/crates/og-render/src/fields/scene_colliders.rs
++++ b/crates/og-render/src/fields/scene_colliders.rs
+@@ -1,9 +1,9 @@
+ //! The scene's colliders ([`crate::RenderScene::colliders`]) as a
+-//! compute kernel reads them: [`pack`] writes each collider near one of a
+-//! set of boxes as a record, with a list per box of the records near it,
+-//! and `shaders/scene_colliders.wgsl` pushes a point out of a list's
+-//! colliders. GPU visual simulations that never touch the simulation
+-//! (the debris layer, `debris.rs`) collide with the world through it.
++//! compute kernel reads them: [`ColliderBuffer::write`] writes each
++//! collider near one of a set of boxes as a record, with a list per box of
++//! the records near it, and `shaders/scene_colliders.wgsl` pushes a point
++//! out of a list's colliders. Particles, debris, visual bodies and visual
++//! fluids each keep one and meet the world only through it.
+ //!
+ //! The format (the GPU visual-body solver's, `gpu/visual-cloth-softbody`,
+ //! which this module is shared with):
+@@ -20,28 +20,277 @@
+ //! half-height); kind 6 a local convex (inverse rows, tail plane offset
+ //! and count). The tail's planes are outward (normal, offset). Kind 7 is a
+ //! local triangle mesh BVH (inverse rows, forward rows, inv_scale/tri_count,
+-//! tail BVH node offset and leaf-ordered triangle offset).
++//! BVH node offset and leaf-ordered triangle offset).
+ //!
+-//! When a packed collider moves, a table follows everything else, three
++//! A triangle mesh is written as the part of its tree about a box
++//! ([`Crop`]): a terrain's cliffs and boulders are most of a million
++//! faces, of which a body meets a few. The crops stand after everything
++//! else and stay there: a frame that meets the same ones writes only what
++//! comes before them.
++//!
++//! When a packed collider moves, a table follows the samples, three
+ //! vec4s a record (a point of the collider, that point's velocity, the
+ //! spin about it; zeros at rest), and word 0's z is its first vec4 (u32
+ //! bits; 0 without the table). Only the fluid solver reads it.
+ 
+ use crate::particles::{ColliderMotion, SceneCollider};
+-use glam::Vec3;
++use glam::{Mat4, Vec3};
++use og_core::bvh::BvhNode;
++use std::sync::Arc;
+ 
+ /// The most samples a height field's patch has a side.
+ const PATCH: u32 = 64;
++/// A mesh of no more faces than this is written whole.
++const WHOLE: usize = 1024;
++
++/// A triangle mesh's tree about a box of its own space: the nodes that
++/// meet the box, then the corners of their leaves' faces.
++struct Crop {
++    /// The mesh's nodes, which tell it from any other while they are held.
++    mesh: Arc<[BvhNode]>,
++    about: (Vec3, Vec3),
++    nodes: u32,
++    faces: u32,
++    words: Vec<f32>,
++}
++
++impl Crop {
++    /// The box a crop for the world box `lo`..`hi` is taken about: grown to
++    /// a coarse lattice, so a body that drifts keeps its crop.
++    fn about(mesh: &[BvhNode], faces: usize, to_local: &Mat4, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
++        let root = mesh[0];
++        if faces <= WHOLE {
++            return (root.min, root.max);
++        }
++        let (centre, half) = local_box(to_local, lo, hi);
++        // A step between an eighth and a quarter of the box, and never
++        // less than a quarter step to spare.
++        let step = (half.max_element().max(1e-3) * 0.25).log2().ceil().exp2();
++        let spare = Vec3::splat(step * 0.25);
++        let lo = ((centre - half - spare) / step).floor() * step;
++        let hi = ((centre + half + spare) / step).ceil() * step;
++        (lo.max(root.min), hi.min(root.max))
++    }
++
++    fn new(
++        mesh: &Arc<[BvhNode]>,
++        order: &[u32],
++        face: impl Fn(u32) -> [Vec3; 3],
++        about: (Vec3, Vec3),
++    ) -> Crop {
++        let mut kept = Vec::new();
++        let mut faces = Vec::new();
++        if any_leaf(mesh, 0, about) {
++            keep(mesh, order, 0, about, &mut kept, &mut faces);
++        }
++        let mut words = Vec::with_capacity(kept.len() * 8 + faces.len() * 9);
++        for n in &kept {
++            words.extend(n.min.to_array());
++            words.push(f32::from_bits(n.first));
++            words.extend(n.max.to_array());
++            words.push(f32::from_bits(n.count));
++        }
++        for &f in &faces {
++            words.extend(face(f).iter().flat_map(|p| p.to_array()));
++        }
++        Crop {
++            mesh: mesh.clone(),
++            about,
++            nodes: kept.len() as u32,
++            faces: faces.len() as u32,
++            words,
++        }
++    }
++}
++
++/// The box in another space about the box `lo`..`hi` of this one: its
++/// centre and half its size.
++fn local_box(to_local: &Mat4, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
++    let half = (hi - lo) * 0.5;
++    let reach = (0..3)
++        .map(|k| to_local.col(k).truncate().abs() * half[k])
++        .fold(Vec3::ZERO, |s, v| s + v);
++    (to_local.transform_point3((lo + hi) * 0.5), reach)
++}
++
++/// Whether a leaf under node `i` meets the box.
++fn any_leaf(nodes: &[BvhNode], i: u32, (lo, hi): (Vec3, Vec3)) -> bool {
++    let n = nodes[i as usize];
++    n.min.cmple(hi).all()
++        && n.max.cmpge(lo).all()
++        && (n.count > 0 || any_leaf(nodes, i + 1, (lo, hi)) || any_leaf(nodes, n.first, (lo, hi)))
++}
++
++/// Writes the tree under node `i`, which has a leaf in the box, less what
++/// does not meet the box: depth first as it was, and never deeper.
++fn keep(
++    nodes: &[BvhNode],
++    order: &[u32],
++    mut i: u32,
++    about: (Vec3, Vec3),
++    kept: &mut Vec<BvhNode>,
++    faces: &mut Vec<u32>,
++) {
++    loop {
++        let n = nodes[i as usize];
++        if n.count > 0 {
++            let first = faces.len() as u32;
++            faces.extend(&order[n.first as usize..(n.first + n.count) as usize]);
++            kept.push(BvhNode { first, ..n });
++            return;
++        }
++        match (
++            any_leaf(nodes, i + 1, about),
++            any_leaf(nodes, n.first, about),
++        ) {
++            (true, true) => {
++                let at = kept.len();
++                kept.push(n);
++                keep(nodes, order, i + 1, about, kept, faces);
++                kept[at].first = kept.len() as u32;
++                i = n.first;
++            }
++            // A node with one child left is that child.
++            (true, false) => i += 1,
++            _ => i = n.first,
++        }
++    }
++}
++
++/// The buffer a system's kernels read the scene's colliders from.
++pub(crate) struct ColliderBuffer {
++    buffer: wgpu::Buffer,
++    label: &'static str,
++    /// Bumped when `buffer` is made again (its bind groups with it).
++    pub generation: u64,
++    /// The crops the last write met, in their order in the buffer, and the
++    /// vec4 the first stands at (0: none written yet).
++    crops: Vec<Crop>,
++    crops_at: usize,
++    /// Bumped when the crops are written again.
++    crops_written: u64,
++}
++
++impl ColliderBuffer {
++    pub(crate) fn new(device: &wgpu::Device, label: &'static str) -> Self {
++        ColliderBuffer {
++            buffer: Self::make(device, label, 4096),
++            label,
++            generation: 1,
++            crops: Vec::new(),
++            crops_at: 0,
++            crops_written: 0,
++        }
++    }
++
++    fn make(device: &wgpu::Device, label: &'static str, size: u64) -> wgpu::Buffer {
++        crate::traffic::create_buffer(
++            device,
++            &wgpu::BufferDescriptor {
++                label: Some(label),
++                size,
++                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
++                mapped_at_creation: false,
++            },
++        )
++    }
++
++    pub(crate) fn buffer(&self) -> &wgpu::Buffer {
++        &self.buffer
++    }
++
++    /// Writes `colliders` near each of `bounds` (world boxes, min and max)
++    /// as the module docs say; each box's list (`u32::MAX` when nothing is
++    /// near it) and a hash of all that is in the buffer. `motion` names the
++    /// colliders that move, in their order.
++    pub(crate) fn write<'a>(
++        &mut self,
++        device: &wgpu::Device,
++        queue: &wgpu::Queue,
++        colliders: impl IntoIterator<Item = &'a SceneCollider>,
++        motion: &[ColliderMotion],
++        bounds: &[(Vec3, Vec3)],
++    ) -> Result<(Vec<u32>, u64), crate::RenderError> {
++        let Packed {
++            words: mut front,
++            lists,
++            meshes,
++            changed,
++        } = pack(&mut self.crops, colliders, motion, bounds);
++        let cropped: usize = self.crops.iter().map(|c| c.words.len()).sum();
++        // Room for the front to grow without moving the crops.
++        let moved = front.len() > self.crops_at;
++        if moved {
++            self.crops_at = front.len().next_power_of_two();
++        }
++        let mut starts = Vec::with_capacity(self.crops.len());
++        let mut at = self.crops_at * 4;
++        for c in &self.crops {
++            starts.push(at as u32);
++            at += c.words.len();
++        }
++        for (record, crop) in meshes {
++            let head = &mut front[1 + record as usize * 8];
++            let nodes = starts[crop];
++            head[1] = f32::from_bits(nodes);
++            head[2] = f32::from_bits(nodes + self.crops[crop].nodes * 8);
++        }
++        let bytes = if cropped == 0 {
++            front.len() * 16
++        } else {
++            (self.crops_at * 4 + cropped).next_multiple_of(4) * 4
++        } as u64;
++        let mut stale = changed || moved;
++        if bytes > self.buffer.size() {
++            let limit = device.limits().max_storage_buffer_binding_size;
++            if bytes > limit {
++                return Err(crate::RenderError::InvalidData(format!(
++                    "{} need {bytes} bytes, device limit is {limit}",
++                    self.label
++                )));
++            }
++            self.buffer = Self::make(device, self.label, bytes.next_power_of_two().min(limit));
++            self.generation += 1;
++            stale = true;
++        }
++        crate::traffic::write_buffer(queue, &self.buffer, 0, bytemuck::cast_slice(&front));
++        if stale && cropped > 0 {
++            self.crops_written += 1;
++            for (c, at) in self.crops.iter().zip(starts) {
++                crate::traffic::write_buffer(
++                    queue,
++                    &self.buffer,
++                    u64::from(at) * 4,
++                    bytemuck::cast_slice(&c.words),
++                );
++            }
++        }
++        let stamp = og_core::hash::hash_words([
++            og_core::hash::hash_bytes(bytemuck::cast_slice(&front)),
++            self.crops_written,
++        ]);
++        Ok((lists, stamp))
++    }
++}
++
++/// What a write lays before the crops.
++struct Packed {
++    words: Vec<[f32; 4]>,
++    lists: Vec<u32>,
++    /// The records of triangle meshes, and which crop each reads.
++    meshes: Vec<(u32, usize)>,
++    /// The crops are not the last write's.
++    changed: bool,
++}
+ 
+-/// `colliders` near each of `bounds` (world boxes, min and max), packed
+-/// as the module docs say, and each box's list (its first word: a count
+-/// then record indices; `u32::MAX` when nothing is near it). `motion`
+-/// names the colliders that move, in their order.
+-pub(crate) fn pack<'a>(
++/// `colliders` near each of `bounds`, less where the crops stand. `crops`
++/// is the last write's and becomes this one's.
++fn pack<'a>(
++    crops: &mut Vec<Crop>,
+     colliders: impl IntoIterator<Item = &'a SceneCollider>,
+     motion: &[ColliderMotion],
+     bounds: &[(Vec3, Vec3)],
+-) -> (Vec<[f32; 4]>, Vec<u32>) {
++) -> Packed {
+     let meets = |c: &SceneCollider, (lo, hi): (Vec3, Vec3)| -> bool {
+         match c {
+             SceneCollider::Plane { .. } => true,
+@@ -78,13 +327,7 @@ pub(crate) fn pack<'a>(
+                 if planes.is_empty() {
+                     return false;
+                 }
+-                let inv = transform.inverse();
+-                let wc = (lo + hi) * 0.5;
+-                let wr = (hi - lo) * 0.5;
+-                let lc = inv.transform_point3(wc);
+-                let lr = (0..3)
+-                    .map(|k| inv.col(k).truncate().abs() * wr[k])
+-                    .fold(Vec3::ZERO, |s, v| s + v);
++                let (lc, lr) = local_box(&transform.inverse(), lo, hi);
+                 planes
+                     .iter()
+                     .all(|pl| pl.truncate().dot(lc) - pl.truncate().abs().dot(lr) <= pl.w)
+@@ -104,13 +347,7 @@ pub(crate) fn pack<'a>(
+                 (c - r).cmple(hi).all() && (c + r).cmpge(lo).all()
+             }
+             SceneCollider::HeightField { data, transform } => {
+-                let inv = transform.inverse();
+-                let wc = (lo + hi) * 0.5;
+-                let wr = (hi - lo) * 0.5;
+-                let lc = inv.transform_point3(wc);
+-                let lr = (0..3)
+-                    .map(|k| inv.col(k).truncate().abs() * wr[k])
+-                    .fold(Vec3::ZERO, |s, v| s + v);
++                let (lc, lr) = local_box(&transform.inverse(), lo, hi);
+                 let half = data.size * 0.5;
+                 lc.x - lr.x <= half.x
+                     && lc.x + lr.x >= -half.x
+@@ -124,16 +361,36 @@ pub(crate) fn pack<'a>(
+     let mut moving: Vec<Option<&ColliderMotion>> = Vec::new();
+     let mut heights: Vec<f32> = Vec::new();
+     let mut members: Vec<Vec<u32>> = vec![Vec::new(); bounds.len()];
++    let held = crops.len();
++    let mut meshes: Vec<(u32, usize)> = Vec::new();
+     for (at, c) in colliders.into_iter().enumerate() {
+         let near: Vec<usize> = (0..bounds.len()).filter(|&b| meets(c, bounds[b])).collect();
+         if near.is_empty() {
+             continue;
+         }
+         // A separate terrain patch per body, never a union across distant bodies.
+-        let groups = if matches!(c, SceneCollider::HeightField { .. }) {
+-            near.into_iter().map(|b| vec![b]).collect::<Vec<_>>()
+-        } else {
+-            vec![near]
++        // A mesh is one record for the bodies that share its crop.
++        let groups = match c {
++            SceneCollider::HeightField { .. } => near.into_iter().map(|b| vec![b]).collect(),
++            SceneCollider::TriMesh {
++                transform,
++                nodes,
++                order,
++                ..
++            } => {
++                let inv = transform.inverse();
++                let mut groups: Vec<((Vec3, Vec3), Vec<usize>)> = Vec::new();
++                for b in near {
++                    let (lo, hi) = bounds[b];
++                    let about = Crop::about(nodes, order.len(), &inv, lo, hi);
++                    match groups.iter_mut().find(|(a, _)| *a == about) {
++                        Some((_, near)) => near.push(b),
++                        None => groups.push((about, vec![b])),
++                    }
++                }
++                groups.into_iter().map(|(_, near)| near).collect()
++            }
++            _ => vec![near],
+         };
+         for near in groups {
+             let mut r = [[0.0f32; 4]; 8];
+@@ -287,38 +544,25 @@ pub(crate) fn pack<'a>(
+                         .min(transform.y_axis.truncate().length())
+                         .min(transform.z_axis.truncate().length());
+                     let inv_scale = 1.0 / min_axis.max(1e-6);
+-                    let nodes_at = heights.len() as u32;
+-                    for node in nodes.iter() {
+-                        heights.extend_from_slice(&[
+-                            node.min.x,
+-                            node.min.y,
+-                            node.min.z,
+-                            f32::from_bits(node.first),
+-                            node.max.x,
+-                            node.max.y,
+-                            node.max.z,
+-                            f32::from_bits(node.count),
+-                        ]);
+-                    }
+-                    let tris_at = heights.len() as u32;
+-                    for &tri_idx in order.iter() {
+-                        let [ia, ib, ic] = indices[tri_idx as usize];
+-                        let a = positions[ia as usize];
+-                        let b = positions[ib as usize];
+-                        let c = positions[ic as usize];
+-                        heights.extend_from_slice(&[a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z]);
++                    let (lo, hi) = bounds[near[0]];
++                    let about = Crop::about(nodes, order.len(), &inv, lo, hi);
++                    let is = |c: &Crop| Arc::ptr_eq(&c.mesh, nodes) && c.about == about;
++                    let crop = crops.iter().position(is).unwrap_or_else(|| {
++                        let face = |f: u32| indices[f as usize].map(|i| positions[i as usize]);
++                        crops.push(Crop::new(nodes, order, face, about));
++                        crops.len() - 1
++                    });
++                    if crops[crop].nodes == 0 {
++                        continue;
+                     }
+-                    r[0] = [
+-                        kind(7),
+-                        f32::from_bits(nodes_at),
+-                        f32::from_bits(tris_at),
+-                        f32::from_bits(nodes.len() as u32),
+-                    ];
++                    meshes.push((records.len() as u32, crop));
++                    r[0][0] = kind(7);
++                    r[0][3] = f32::from_bits(crops[crop].nodes);
+                     let inv_rows = inv.transpose().to_cols_array_2d();
+                     let fwd_rows = transform.transpose().to_cols_array_2d();
+                     r[1..4].copy_from_slice(&inv_rows[..3]);
+                     r[4..7].copy_from_slice(&fwd_rows[..3]);
+-                    r[7] = [inv_scale, 0.0, 0.0, f32::from_bits(order.len() as u32)];
++                    r[7] = [inv_scale, 0.0, 0.0, f32::from_bits(crops[crop].faces)];
+                 }
+             }
+             let index = records.len() as u32;
+@@ -360,15 +604,12 @@ pub(crate) fn pack<'a>(
+     ]);
+     for mut r in records {
+         let k = r[0][0].to_bits();
+-        if matches!(k, 4 | 6 | 7) {
++        if matches!(k, 4 | 6) {
+             r[0][1] = f32::from_bits(r[0][1].to_bits() + heights_at);
+         }
+         if k == 4 {
+             r[0][3] = f32::from_bits(r[0][3].to_bits() + heights_at);
+         }
+-        if k == 7 {
+-            r[0][2] = f32::from_bits(r[0][2].to_bits() + heights_at);
+-        }
+         out.extend(r);
+     }
+     let mut words: Vec<f32> = tail.into_iter().map(f32::from_bits).collect();
+@@ -385,5 +626,274 @@ pub(crate) fn pack<'a>(
+             out.extend([about, linear, angular].map(|v| v.extend(0.0).to_array()));
+         }
+     }
+-    (out, lists)
++    // The crops nothing met go; the others close up in their order.
++    let mut met = vec![false; crops.len()];
++    for &(_, crop) in &meshes {
++        met[crop] = true;
++    }
++    let changed = crops.len() != held || met.contains(&false);
++    if changed {
++        let to: Vec<usize> = met
++            .iter()
++            .scan(0, |n, &m| {
++                *n += usize::from(m);
++                Some(*n - usize::from(m))
++            })
++            .collect();
++        for (_, crop) in &mut meshes {
++            *crop = to[*crop];
++        }
++        let mut met = met.into_iter();
++        crops.retain(|_| met.next().unwrap());
++    }
++    Packed {
++        words: out,
++        lists,
++        meshes,
++        changed,
++    }
++}
++
++/// Points about a closed mesh and an open sheet, told apart by the CPU's
++/// particles over the whole mesh and by the kernels over crops of it. The
++/// expected sides are the shapes' own.
++#[cfg(not(target_arch = "wasm32"))]
++#[test]
++#[ignore = "requires GPU"]
++fn the_cpu_and_the_kernels_agree_on_what_is_inside_a_mesh() {
++    // A grid of `n` cells a side over the unit square of `u` and `v`.
++    fn sheet(n: u32, at: impl Fn(f32, f32) -> Vec3) -> Vec<[Vec3; 3]> {
++        let p = |i: u32, j: u32| at(i as f32 / n as f32, j as f32 / n as f32);
++        let cells = (0..n * n).map(|k| (k % n, k / n));
++        cells
++            .flat_map(|(i, j)| {
++                let (a, b) = (p(i, j), p(i + 1, j));
++                let (c, d) = (p(i + 1, j + 1), p(i, j + 1));
++                [[a, b, c], [a, c, d]]
++            })
++            .collect()
++    }
++    fn mesh(faces: &[[Vec3; 3]], transform: Mat4) -> SceneCollider {
++        let (nodes, order) = og_core::bvh::build(faces);
++        SceneCollider::TriMesh {
++            transform,
++            positions: faces.iter().flatten().copied().collect(),
++            indices: (0..faces.len() as u32)
++                .map(|f| [f * 3, f * 3 + 1, f * 3 + 2])
++                .collect(),
++            nodes: nodes.into(),
++            order: order.into(),
++        }
++    }
++    // A box 4 by 2 by 2 m and a roof 8 m square falling 1 in 2 along x,
++    // both of far more faces than are written whole.
++    let half = Vec3::new(2.0, 1.0, 1.0);
++    let block: Vec<_> = (0..6)
++        .flat_map(|side| {
++            let (k, out) = (side / 2, if side % 2 == 0 { 1.0 } else { -1.0 });
++            sheet(24, move |u, v| {
++                let mut p = Vec3::ZERO;
++                p[k] = out;
++                p[(k + 1) % 3] = (2.0 * u - 1.0) * out;
++                p[(k + 2) % 3] = 2.0 * v - 1.0;
++                p * half
++            })
++        })
++        .collect();
++    let roof = |u: f32, v: f32| Vec3::new(8.0 * v - 4.0, 2.0 - 4.0 * v, 8.0 * u - 4.0);
++    let up = Vec3::new(1.0, 2.0, 0.0).normalize();
++    let placed = [
++        Mat4::from_scale_rotation_translation(
++            Vec3::new(1.5, 1.0, 1.0),
++            glam::Quat::from_euler(glam::EulerRot::YXZ, 0.7, 0.3, -0.2),
++            Vec3::new(20.0, 3.0, -5.0),
++        ),
++        // Turned inside out by a mirror, it is as solid as it was.
++        Mat4::from_scale_rotation_translation(
++            Vec3::new(-1.0, 1.0, 1.0),
++            glam::Quat::from_rotation_y(0.4),
++            Vec3::new(-20.0, 1.0, 4.0),
++        ),
++    ];
++    let solids = [mesh(&block, placed[0]), mesh(&sheet(40, roof), placed[1])];
++    // Every point with whether it is inside and whether it is held off,
++    // where the shape alone tells.
++    let mut points: Vec<(usize, Vec3, Option<(bool, bool)>)> = Vec::new();
++    for k in 0..3 {
++        for s in [1.0, -1.0] {
++            let mut face = Vec3::new(0.3, 0.21, -0.37);
++            face[k] = s * half[k];
++            let n = Vec3::AXES[k] * s;
++            for (off, want) in [
++                (-0.01, (true, true)),
++                (0.01, (false, true)),
++                (0.1, (false, false)),
++            ] {
++                points.push((0, face + n * off, Some(want)));
++            }
++        }
++    }
++    // Past the box's edges and corners, nearer one of the faces that meet.
++    points.push((0, half + Vec3::new(0.012, 0.004, -0.4), Some((false, true))));
++    points.push((
++        0,
++        half + Vec3::new(0.012, -0.004, -0.4),
++        Some((false, true)),
++    ));
++    points.push((
++        0,
++        half + Vec3::new(-0.004, -0.009, -0.4),
++        Some((true, true)),
++    ));
++    points.push((0, half + Vec3::new(0.01, 0.003, 0.006), Some((false, true))));
++    let on = roof(0.43, 0.61);
++    for (off, want) in [
++        (-0.01, (true, true)),
++        (0.01, (false, true)),
++        // Far behind an open sheet is the open, not rock.
++        (-0.2, (false, false)),
++        (-3.0, (false, false)),
++        (0.2, (false, false)),
++    ] {
++        points.push((1, on + up * off, Some(want)));
++    }
++    // Beyond its rim, level with it.
++    let rim = roof(1.0, 0.61);
++    points.push((1, rim + Vec3::Z * 0.01, Some((false, true))));
++    points.push((1, rim + Vec3::Z * 0.1, Some((false, false))));
++    // And many the CPU alone answers for.
++    let mut state = 7u32;
++    let mut unit = || {
++        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
++        (state >> 8) as f32 / (1u32 << 24) as f32
++    };
++    for _ in 0..4000 {
++        let k = (unit() * 3.0) as usize % 3;
++        let mut p = Vec3::from_array(std::array::from_fn(|_| 2.0 * unit() - 1.0)) * half;
++        p[k] = half[k] * p[k].signum() + 0.1 * (unit() - 0.5);
++        points.push((0, p, None));
++        let q = roof(unit(), unit()) + up * (0.1 * (unit() - 0.5));
++        points.push((1, q, None));
++    }
++    let points: Vec<_> = points
++        .into_iter()
++        .map(|(m, p, want)| (m, placed[m].transform_point3(p), want))
++        .collect();
++    // Small boxes along the shapes, so each mesh is met through many crops.
++    let mut boxes: Vec<(Vec3, Vec3)> = Vec::new();
++    let mut entries: Vec<[f32; 4]> = Vec::new();
++    for &(_, p, _) in &points {
++        let corner = p.floor();
++        let b = (corner, corner + 1.0);
++        let i = boxes.iter().position(|x| *x == b).unwrap_or_else(|| {
++            boxes.push(b);
++            boxes.len() - 1
++        });
++        entries.push(p.extend(f32::from_bits(i as u32)).to_array());
++    }
++
++    let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
++    let (device, queue) = (renderer.device(), renderer.queue());
++    let mut packed = ColliderBuffer::new(device, "collider test");
++    let (lists, first) = packed.write(device, queue, &solids, &[], &boxes).unwrap();
++    let (again, second) = packed.write(device, queue, &solids, &[], &boxes).unwrap();
++    assert_eq!((&lists, first), (&again, second), "nothing moved");
++    let faces: u32 = packed.crops.iter().map(|c| c.faces).max().unwrap();
++    assert!(faces < 2000, "crops of {faces} faces are the whole mesh");
++    for e in &mut entries {
++        e[3] = f32::from_bits(lists[e[3].to_bits() as usize]);
++    }
++    let source = format!(
++        "@group(0) @binding(0) var<storage, read> colliders: array<vec4<f32>>;
++@group(0) @binding(1) var<storage, read> points: array<vec4<f32>>;
++@group(0) @binding(2) var<storage, read_write> pushed: array<vec4<f32>>;
++{}
++@compute @workgroup_size(64)
++fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
++  if (id.x >= arrayLength(&points)) {{ return; }}
++  let p = points[id.x];
++  let list = collider_list(bitcast<u32>(p.w));
++  var out = vec4<f32>(p.xyz, 0.0);
++  for (var k = 0u; k < list.x; k++) {{
++    let h = push_collider(bitcast<u32>(collider_word(list.y + k)), p.xyz, 0.0);
++    if (h.hit) {{ out = vec4<f32>(h.p, select(1.0, 2.0, h.inside)); }}
++  }}
++  pushed[id.x] = out;
++}}",
++        wgsl!("scene_colliders.wgsl")
++    );
++    use wgpu::BufferUsages as U;
++    let bytes = entries.len() as u64 * 16;
++    let buffer = |usage| {
++        crate::traffic::create_buffer(
++            device,
++            &wgpu::BufferDescriptor {
++                label: Some("collider test"),
++                size: bytes,
++                usage,
++                mapped_at_creation: false,
++            },
++        )
++    };
++    let asked = buffer(U::STORAGE | U::COPY_DST);
++    crate::traffic::write_buffer(queue, &asked, 0, bytemuck::cast_slice(&entries));
++    let pushed = buffer(U::STORAGE | U::COPY_SRC);
++    let read = buffer(U::MAP_READ | U::COPY_DST);
++    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
++        label: None,
++        layout: None,
++        module: &device.create_shader_module(wgpu::ShaderModuleDescriptor {
++            label: None,
++            source: wgpu::ShaderSource::Wgsl(source.into()),
++        }),
++        entry_point: Some("main"),
++        compilation_options: Default::default(),
++        cache: None,
++    });
++    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
++        label: None,
++        layout: &pipeline.get_bind_group_layout(0),
++        entries: &[packed.buffer(), &asked, &pushed]
++            .iter()
++            .enumerate()
++            .map(|(i, b)| wgpu::BindGroupEntry {
++                binding: i as u32,
++                resource: b.as_entire_binding(),
++            })
++            .collect::<Vec<_>>(),
++    });
++    let mut enc = device.create_command_encoder(&Default::default());
++    {
++        let mut pass = enc.begin_compute_pass(&Default::default());
++        pass.set_pipeline(&pipeline);
++        pass.set_bind_group(0, &group, &[]);
++        pass.dispatch_workgroups(entries.len().div_ceil(64) as u32, 1, 1);
++    }
++    enc.copy_buffer_to_buffer(&pushed, 0, &read, 0, bytes);
++    queue.submit([enc.finish()]);
++    let slice = read.slice(..);
++    crate::traffic::map_async(&slice, wgpu::MapMode::Read, |result| result.unwrap());
++    renderer.wait_idle().unwrap();
++    let told = slice.get_mapped_range().unwrap();
++    let told: &[[f32; 4]] = bytemuck::cast_slice(&told);
++    for (&(m, p, want), t) in points.iter().zip(told) {
++        let solid = &solids[m];
++        let cpu = (solid.inside(p), solid.push_out(p));
++        let gpu = (
++            t[3] == 2.0,
++            (t[3] > 0.0).then(|| Vec3::new(t[0], t[1], t[2])),
++        );
++        if let Some((inside, held)) = want {
++            assert_eq!(
++                (cpu.0, cpu.1.is_some()),
++                (inside, held),
++                "CPU, mesh {m} at {p}"
++            );
++        }
++        assert_eq!(cpu.0, gpu.0, "inside mesh {m} at {p}");
++        match (cpu.1, gpu.1) {
++            (Some(a), Some(b)) => assert!((a - b).length() < 1e-3, "{p} to {a} or {b}"),
++            (a, b) => assert_eq!(a, b, "held off mesh {m} at {p}"),
++        }
++    }
+ }
+diff --git a/crates/og-render/src/particles/particles_gpu.rs b/crates/og-render/src/particles/particles_gpu.rs
+index 99f4cf4753..d2926db963 100644
+--- a/crates/og-render/src/particles/particles_gpu.rs
++++ b/crates/og-render/src/particles/particles_gpu.rs
+@@ -523,8 +523,7 @@ pub(crate) struct ParticleRenderer {
+     cpu_written: Vec<u8>,
+     pub view_buffer: wgpu::Buffer,
+     /// The scene's colliders as `scene_colliders.rs` packs them.
+-    colliders: wgpu::Buffer,
+-    colliders_gen: u64,
++    colliders: crate::scene_colliders::ColliderBuffer,
+     /// The og.ForceFields as `pack_fields` lays them out.
+     fields: wgpu::Buffer,
+     fields_gen: u64,
+@@ -789,11 +788,11 @@ fn cpu_vertex_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+     )
+ }
+ 
+-fn collider_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
++fn field_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+     crate::traffic::create_buffer(
+         device,
+         &wgpu::BufferDescriptor {
+-            label: Some("particle colliders"),
++            label: Some("particle force fields"),
+             size,
+             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+             mapped_at_creation: false,
+diff --git a/crates/og-render/src/particles/particles_gpu/prepare.rs b/crates/og-render/src/particles/particles_gpu/prepare.rs
+index 523bb41392..b743451f2d 100644
+--- a/crates/og-render/src/particles/particles_gpu/prepare.rs
++++ b/crates/og-render/src/particles/particles_gpu/prepare.rs
+@@ -820,7 +820,7 @@ impl ParticleRenderer {
+         if !out.gpu_plan.waves.is_empty() {
+             let bytes: &[u8] = bytemuck::cast_slice(&work.fields);
+             if bytes.len() as u64 > self.fields.size() {
+-                self.fields = collider_buffer(
++                self.fields = field_buffer(
+                     device,
+                     buffer_growth(bytes.len() as u64, self.pool.storage_limit)?,
+                 );
+@@ -829,8 +829,9 @@ impl ParticleRenderer {
+             crate::traffic::write_buffer(queue, &self.fields, 0, bytes);
+             if !work.colliding.is_empty() {
+                 let bounds: Vec<(Vec3, Vec3)> = work.colliding.iter().map(|(_, b)| *b).collect();
+-                let (words, lists) =
+-                    crate::scene_colliders::pack(&scene.world.colliders, &[], &bounds);
++                let (lists, _) =
++                    self.colliders
++                        .write(device, queue, &scene.world.colliders, &[], &bounds)?;
+                 for ((entries, _), list) in work.colliding.iter().zip(lists) {
+                     for &ei in entries {
+                         let g = &mut self.pool.sim_entries_cpu[ei as usize];
+@@ -838,15 +839,6 @@ impl ParticleRenderer {
+                         g.info[2] = list;
+                     }
+                 }
+-                let bytes: &[u8] = bytemuck::cast_slice(&words);
+-                if bytes.len() as u64 > self.colliders.size() {
+-                    self.colliders = collider_buffer(
+-                        device,
+-                        buffer_growth(bytes.len() as u64, self.pool.storage_limit)?,
+-                    );
+-                    self.colliders_gen += 1;
+-                }
+-                crate::traffic::write_buffer(queue, &self.colliders, 0, bytes);
+             }
+         }
+ 
+diff --git a/crates/og-render/src/particles/particles_gpu/renderer.rs b/crates/og-render/src/particles/particles_gpu/renderer.rs
+index c09a6d8975..93c7f0b70b 100644
+--- a/crates/og-render/src/particles/particles_gpu/renderer.rs
++++ b/crates/og-render/src/particles/particles_gpu/renderer.rs
+@@ -400,9 +400,8 @@ impl ParticleRenderer {
+             cpu_bytes: Vec::new(),
+             cpu_written: Vec::new(),
+             view_buffer,
+-            colliders: collider_buffer(device, 256),
+-            colliders_gen: 1,
+-            fields: collider_buffer(device, 256),
++            colliders: crate::scene_colliders::ColliderBuffer::new(device, "particle colliders"),
++            fields: field_buffer(device, 256),
+             fields_gen: 1,
+             systems: HashMap::new(),
+             scene_id: 0,
+@@ -441,7 +440,7 @@ impl ParticleRenderer {
+                     depth.clone(),
+                     gbuffer.clone(),
+                     self.pool.sim_dispatch_gen,
+-                    self.colliders_gen,
++                    self.colliders.generation,
+                     self.fields_gen,
+                 );
+                 let fg = if let Some((k, g)) = &cache.sim_frame
+@@ -477,7 +476,7 @@ impl ParticleRenderer {
+                             },
+                             wgpu::BindGroupEntry {
+                                 binding: 4,
+-                                resource: self.colliders.as_entire_binding(),
++                                resource: self.colliders.buffer().as_entire_binding(),
+                             },
+                             wgpu::BindGroupEntry {
+                                 binding: 5,
+diff --git a/crates/og-render/src/systems/destruction/debris.rs b/crates/og-render/src/systems/destruction/debris.rs
+index 99cb77cbf3..8517271ddc 100644
+--- a/crates/og-render/src/systems/destruction/debris.rs
++++ b/crates/og-render/src/systems/destruction/debris.rs
+@@ -25,7 +25,6 @@
+ //! each other or with the simulation's convex chunks.
+ 
+ use crate::RenderScene;
+-use crate::particles::SceneCollider;
+ use glam::{Mat4, Quat, Vec3};
+ use std::collections::HashMap;
+ 
+@@ -321,7 +320,7 @@ struct Gpu {
+     bodies: wgpu::Buffer,
+     hull: wgpu::Buffer,
+     lists: wgpu::Buffer,
+-    colliders: wgpu::Buffer,
++    colliders: crate::scene_colliders::ColliderBuffer,
+     writes: wgpu::Buffer,
+     /// Bound where a target keeps no previous transforms.
+     empty: wgpu::Buffer,
+@@ -437,7 +436,7 @@ impl DebrisLayer {
+                 ),
+                 hull: buffer("debris hulls", n * DEBRIS_POINTS as u64 * 16, s),
+                 lists: buffer("debris colliders' lists", n * 4, s),
+-                colliders: buffer("debris colliders", 16 * 64, s),
++                colliders: crate::scene_colliders::ColliderBuffer::new(device, "debris colliders"),
+                 writes: buffer(
+                     "debris writes",
+                     std::mem::size_of::<WriteGpu>() as u64 * 64,
+@@ -608,26 +607,15 @@ impl DebrisLayer {
+                     owners.push(s);
+                 }
+             }
+-            let colliders: &[SceneCollider] = &scene.world.colliders;
+-            let (words, lists) = crate::scene_colliders::pack(colliders, &[], &bounds);
++            let gpu = self.gpu.as_mut().expect("made above");
++            let (lists, _) = gpu
++                .colliders
++                .write(device, queue, &scene.world.colliders, &[], &bounds)
++                .expect("the colliders about the debris fit a buffer");
+             let mut by_slot = vec![u32::MAX; self.count as usize];
+             for (s, l) in owners.iter().zip(lists) {
+                 by_slot[*s as usize] = l;
+             }
+-            let gpu = self.gpu.as_mut().expect("made above");
+-            let bytes: &[u8] = bytemuck::cast_slice(&words);
+-            if bytes.len() as u64 > gpu.colliders.size() {
+-                gpu.colliders = crate::traffic::create_buffer(
+-                    device,
+-                    &wgpu::BufferDescriptor {
+-                        label: Some("debris colliders"),
+-                        size: (bytes.len() as u64).next_power_of_two(),
+-                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+-                        mapped_at_creation: false,
+-                    },
+-                );
+-            }
+-            crate::traffic::write_buffer(queue, &gpu.colliders, 0, bytes);
+             if !by_slot.is_empty() {
+                 crate::traffic::write_buffer(queue, &gpu.lists, 0, bytemuck::cast_slice(&by_slot));
+             }
+@@ -704,7 +692,7 @@ impl DebrisLayer {
+                 crate::traffic::write_buffer(queue, &gpu.params, slot, bytemuck::bytes_of(&p));
+                 let prev_buf = t.previous.unwrap_or(&gpu.empty);
+                 let key = (
+-                    gpu.colliders.clone(),
++                    gpu.colliders.buffer().clone(),
+                     gpu.writes.clone(),
+                     t.instances.clone(),
+                     prev_buf.clone(),
+@@ -735,7 +723,7 @@ impl DebrisLayer {
+                             },
+                             wgpu::BindGroupEntry {
+                                 binding: 3,
+-                                resource: gpu.colliders.as_entire_binding(),
++                                resource: gpu.colliders.buffer().as_entire_binding(),
+                             },
+                             wgpu::BindGroupEntry {
+                                 binding: 4,
+diff --git a/crates/og-render/src/systems/fluids/visual_fluid.rs b/crates/og-render/src/systems/fluids/visual_fluid.rs
+index 4d5ddfcd66..22aeb609ae 100644
+--- a/crates/og-render/src/systems/fluids/visual_fluid.rs
++++ b/crates/og-render/src/systems/fluids/visual_fluid.rs
+@@ -741,7 +741,7 @@ struct Job {
+ pub(crate) struct VisualFluids {
+     layout: wgpu::BindGroupLayout,
+     pipelines: Vec<Deferred<wgpu::ComputePipeline>>,
+-    colliders: wgpu::Buffer,
++    colliders: crate::scene_colliders::ColliderBuffer,
+     fields: wgpu::Buffer,
+     sims: HashMap<u64, Sim>,
+     jobs: Vec<Job>,
+@@ -816,7 +816,10 @@ impl VisualFluids {
+         VisualFluids {
+             layout,
+             pipelines,
+-            colliders: collider_buffer(device, 4096),
++            colliders: crate::scene_colliders::ColliderBuffer::new(
++                device,
++                "visual fluid colliders",
++            ),
+             fields: field_buffer(device, 64),
+             sims: HashMap::new(),
+             jobs: Vec::new(),
+@@ -826,7 +829,9 @@ impl VisualFluids {
+ 
+     /// GPU memory its fluids hold.
+     pub(crate) fn bytes(&self) -> u64 {
+-        self.sims.values().map(Sim::bytes).sum::<u64>() + self.colliders.size() + self.fields.size()
++        self.sims.values().map(Sim::bytes).sum::<u64>()
++            + self.colliders.buffer().size()
++            + self.fields.size()
+     }
+ 
+     /// Plans the frame's fluids (`slots`: each with its draw and the first
+@@ -914,13 +919,9 @@ impl VisualFluids {
+             let solids = colliders
+                 .iter()
+                 .chain(slots.iter().flat_map(|slot| &slot.fluid.solids));
+-            let (data, lists) = crate::scene_colliders::pack(solids, motion, &bounds);
+-            let bytes: &[u8] = bytemuck::cast_slice(&data);
+-            if bytes.len() as u64 > self.colliders.size() {
+-                self.colliders = collider_buffer(device, (bytes.len() as u64).next_power_of_two());
+-            }
+-            crate::traffic::write_buffer(queue, &self.colliders, 0, bytes);
+-            (lists, og_core::hash::hash_bytes(bytes))
++            self.colliders
++                .write(device, queue, solids, motion, &bounds)
++                .expect("the colliders about the fluids fit a buffer")
+         } else {
+             (vec![u32::MAX; slots.len()], 0)
+         };
+@@ -952,14 +953,14 @@ impl VisualFluids {
+                 crate::traffic::write_buffer(queue, &sim.cursor, 0, &[0; 8]);
+             }
+             let key = (
+-                self.colliders.clone(),
++                self.colliders.buffer().clone(),
+                 self.fields.clone(),
+                 instances.clone(),
+             );
+             let _ = sim.group.get_or_insert_with(key, || {
+                 let entries: Vec<_> = [
+                     &sim.head,
+-                    &self.colliders,
++                    self.colliders.buffer(),
+                     &sim.particles,
+                     &sim.cells,
+                     &sim.cursor,
+@@ -1069,18 +1070,6 @@ impl VisualFluids {
+     }
+ }
+ 
+-fn collider_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+-    crate::traffic::create_buffer(
+-        device,
+-        &wgpu::BufferDescriptor {
+-            label: Some("visual fluid colliders"),
+-            size,
+-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+-            mapped_at_creation: false,
+-        },
+-    )
+-}
+-
+ fn field_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+     crate::traffic::create_buffer(
+         device,
+diff --git a/crates/og-render/src/systems/softbody/visual_sim.rs b/crates/og-render/src/systems/softbody/visual_sim.rs
+index 05b6ae363e..95e0f2b9fd 100644
+--- a/crates/og-render/src/systems/softbody/visual_sim.rs
++++ b/crates/og-render/src/systems/softbody/visual_sim.rs
+@@ -732,9 +732,7 @@ pub(crate) struct VisualPipelines {
+     garment: Deferred<wgpu::ComputePipeline>,
+     freeze: Deferred<wgpu::ComputePipeline>,
+     separate: Deferred<wgpu::ComputePipeline>,
+-    colliders: wgpu::Buffer,
+-    /// Bumped when `colliders` is made again (its bind groups with it).
+-    generation: u64,
++    colliders: crate::scene_colliders::ColliderBuffer,
+     /// This frame's collider list of each visual garment, by its key.
+     pub(crate) garment_lists: std::collections::HashMap<u64, u32>,
+ }
+@@ -818,25 +816,12 @@ impl VisualPipelines {
+             garment: pipeline("visual garment", garment_source(), "solve"),
+             freeze: pipeline("garment contact grid", garment_source(), "freeze_contacts"),
+             separate: pipeline("garment contact", garment_source(), "separate"),
+-            colliders: Self::collider_buffer(device, 4096),
+-            generation: 0,
++            colliders: crate::scene_colliders::ColliderBuffer::new(device, "visual colliders"),
+             garment_lists: Default::default(),
+             layout,
+         }
+     }
+ 
+-    fn collider_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+-        crate::traffic::create_buffer(
+-            device,
+-            &wgpu::BufferDescriptor {
+-                label: Some("visual colliders"),
+-                size,
+-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+-                mapped_at_creation: false,
+-            },
+-        )
+-    }
+-
+     /// Writes the frame's colliders for bodies with world boxes `bounds`;
+     /// each body's list offset.
+     pub(crate) fn write_colliders(
+@@ -846,15 +831,10 @@ impl VisualPipelines {
+         colliders: &[SceneCollider],
+         bounds: &[(Vec3, Vec3)],
+     ) -> Vec<u32> {
+-        let (data, lists) = crate::scene_colliders::pack(colliders, &[], bounds);
+-        let bytes: &[u8] = bytemuck::cast_slice(&data);
+-        if bytes.len() as u64 > self.colliders.size() {
+-            self.colliders =
+-                Self::collider_buffer(device, (bytes.len() as u64).next_power_of_two());
+-            self.generation += 1;
+-        }
+-        crate::traffic::write_buffer(queue, &self.colliders, 0, bytes);
+-        lists
++        self.colliders
++            .write(device, queue, colliders, &[], bounds)
++            .expect("the colliders about the visual bodies fit a buffer")
++            .0
+     }
+ 
+     fn body_buffer(device: &wgpu::Device, bytes: u64) -> wgpu::Buffer {
+@@ -1099,11 +1079,11 @@ impl VisualPipelines {
+         if mesh
+             .group
+             .as_ref()
+-            .is_none_or(|(g, _)| *g != self.generation)
++            .is_none_or(|(g, _)| *g != self.colliders.generation)
+         {
+             mesh.group = Some((
+-                self.generation,
+-                self.group(device, mesh, output, &self.colliders, &mesh.grid),
++                self.colliders.generation,
++                self.group(device, mesh, output, self.colliders.buffer(), &mesh.grid),
+             ));
+         }
+     }
+diff --git a/crates/og-runtime/src/bind/terrain.rs b/crates/og-runtime/src/bind/terrain.rs
+index d6ef6f560b..1852c8158b 100644
+--- a/crates/og-runtime/src/bind/terrain.rs
++++ b/crates/og-runtime/src/bind/terrain.rs
+@@ -27,7 +27,7 @@ use crate::host::wire::{
+     TerrainGridDesc, TerrainInfo, TerrainLayerDesc, TerrainPointsDesc, TerrainSample,
+     TerrainSampleDesc, TerrainStampDesc, ToJson, record,
+ };
+-use crate::present::extract::{Hierarchy, RenderState};
++use crate::present::extract::{Hierarchy, RenderState, SolidMesh};
+ use crate::present::fx::{f, kept_rows};
+ use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
+ use og_core::IdMap;
+@@ -69,6 +69,8 @@ pub(crate) struct LoadedTerrain {
+     pub cooked: Option<og_bundle::runtime::CookedTerrain>,
+     pub water: Option<Arc<og_bundle::runtime::TerrainWater>>,
+     cliffs: Arc<Vec<og_bundle::runtime::TerrainCliff>>,
++    /// The cliffs as one solid, made when something first meets them.
++    solid: std::cell::OnceCell<Option<SolidMesh>>,
+     /// Scene meshes created on the terrain's first draw, released with it.
+     cliff_meshes: std::cell::OnceCell<Vec<CliffMesh>>,
+     pub(super) lake_meshes: std::cell::OnceCell<Vec<og_render::MeshHandle>>,
+@@ -289,21 +291,39 @@ impl LoadedTerrain {
+         f(&|p| sampler.height(p))
+     }
+ 
++    /// The terrain's cliffs and boulders (about its centre, as its field
++    /// is) as one solid; `None` when it has none.
++    pub(crate) fn solid(&self) -> Option<&SolidMesh> {
++        self.solid
++            .get_or_init(|| {
++                let positions = self.cliffs.iter().flat_map(|c| &c.positions);
++                let positions = positions.map(|&p| Vec3::from_array(p)).collect();
++                let mut first = 0;
++                let faces = self.cliffs.iter().flat_map(|c| {
++                    let base = first;
++                    first += c.positions.len() as u32;
++                    let faces = c.indices.as_chunks::<3>().0.iter();
++                    faces.map(move |t| t.map(|i| base + i))
++                });
++                SolidMesh::new(positions, faces)
++            })
++            .as_ref()
++    }
++
+     /// The nearest face above the reach distinguishes a buried channel
+     /// (a crest facing up) from water under an overhang (a soffit).
+     pub(super) fn river_bed(&self) -> impl Fn(Vec3, f32) -> f32 + use<> {
+-        use og_core::bvh::{TraversalStack, build, slab, triangle};
+-        let faces = stamps_of(&self.cliffs);
+-        let (nodes, order) = build(&faces);
++        use og_core::bvh::{TraversalStack, slab, triangle};
++        let solid = self.solid().cloned();
+         move |p, ground| {
+-            if nodes.is_empty() || ground >= p.y {
++            let Some(solid) = solid.as_ref().filter(|_| ground < p.y) else {
+                 return ground;
+-            }
++            };
+             let trace = |dir: Vec3, mut depth: f32| {
+                 let mut stack = TraversalStack::with_root(0);
+                 let mut upward = false;
+                 while let Some(i) = stack.pop() {
+-                    let node = nodes[i as usize];
++                    let node = solid.nodes[i as usize];
+                     if slab(node.min, node.max, p, dir.recip(), depth).is_none() {
+                         continue;
+                     }
+@@ -313,12 +333,13 @@ impl LoadedTerrain {
+                         continue;
+                     }
+                     for j in node.first..node.first + node.count {
+-                        let face = &faces[order[j as usize] as usize];
+-                        if let Some((t, _, _)) = triangle(face, p, dir)
++                        let face = solid.indices[solid.order[j as usize] as usize]
++                            .map(|i| solid.positions[i as usize]);
++                        if let Some((t, _, _)) = triangle(&face, p, dir)
+                             && t < depth
+                         {
+                             depth = t;
+-                            let [a, b, c] = *face;
++                            let [a, b, c] = face;
+                             upward = (b - a).cross(c - a).y > 0.;
+                         }
+                     }
+@@ -552,11 +573,16 @@ fn stamps(eng: &Engine, geometry: u64) -> Stamps {
+         .unwrap_or_default()
+ }
+ 
+-/// The height field a SHAPE_HEIGHTFIELD collider's `mesh` names (a
+-/// collision terrain's TerrainInfo.geometry), as physics has it.
+-pub(crate) fn field_of_geometry(t: &TerrainState, geometry: u64) -> Option<TerrainData> {
++/// The solids a SHAPE_HEIGHTFIELD collider's `mesh` names (a collision
++/// terrain's TerrainInfo.geometry), as physics has them: its height field,
++/// and its cliffs and boulders.
++pub(crate) fn solids_of_geometry(
++    t: &TerrainState,
++    geometry: u64,
++) -> Option<(TerrainData, Option<&SolidMesh>)> {
+     let index = geometry.checked_sub(GEOMETRY_BASE)?;
+-    t.loaded.get(index as usize)?.field.clone()
++    let loaded = t.loaded.get(index as usize)?;
++    Some((loaded.field.clone()?, loaded.solid()))
+ }
+ 
+ /// Registers a terrain's height field with physics and remembers it, so
+@@ -698,6 +724,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
+         cooked: Some(cooked.clone()),
+         water: Some(cooked.water.clone()),
+         cliffs: cooked.cliffs.clone(),
++        solid: Default::default(),
+         cliff_meshes: Default::default(),
+         lake_meshes: Default::default(),
+         initial: None,
+@@ -959,6 +986,7 @@ pub fn og_terrain_create(
+         cooked: None,
+         water,
+         cliffs: Arc::new(cliffs),
++        solid: Default::default(),
+         cliff_meshes: Default::default(),
+         lake_meshes: Default::default(),
+         initial: Some(data.clone()),
+diff --git a/crates/og-runtime/src/present/extract.rs b/crates/og-runtime/src/present/extract.rs
+index f5d0121211..5380ebc835 100644
+--- a/crates/og-runtime/src/present/extract.rs
++++ b/crates/og-runtime/src/present/extract.rs
+@@ -27,7 +27,7 @@ use crate::{
+     present::atmosphere, present::baked, present::environment, present::feel, present::fx,
+     present::geometry, present::interpolate, present::probes, present::views, world::assets,
+ };
+-pub(crate) use frame::extract;
++pub(crate) use frame::{SolidMesh, extract};
+ pub use hierarchy::Hierarchy;
+ pub(crate) use hierarchy::{Blend, PacedFrame, blend};
+ pub(crate) use kept::KeptModels;
+diff --git a/crates/og-runtime/src/present/extract/frame.rs b/crates/og-runtime/src/present/extract/frame.rs
+index f31cc14c36..c21ce4bc64 100644
+--- a/crates/og-runtime/src/present/extract/frame.rs
++++ b/crates/og-runtime/src/present/extract/frame.rs
+@@ -9,8 +9,8 @@ mod models;
+ mod occlusion;
+ mod origin;
+ 
+-pub(crate) use colliders::ColliderHistory;
+ use colliders::*;
++pub(crate) use colliders::{ColliderHistory, SolidMesh};
+ use debris::*;
+ use lights::*;
+ use models::*;
+diff --git a/crates/og-runtime/src/present/extract/frame/colliders.rs b/crates/og-runtime/src/present/extract/frame/colliders.rs
+index 54c84b3899..8ac9b808c1 100644
+--- a/crates/og-runtime/src/present/extract/frame/colliders.rs
++++ b/crates/og-runtime/src/present/extract/frame/colliders.rs
+@@ -2,6 +2,7 @@
+ //! fields particles are accelerated by.
+ 
+ use super::*;
++use std::sync::Arc;
+ 
+ /// Where each collider was when a tick last placed it, and the rigid
+ /// motion that tick gave it: what a visual fluid it meets is carried by.
+@@ -22,6 +23,48 @@ struct Placed {
+     angular: Vec3,
+ }
+ 
++/// A triangle mesh as colliders meet it, with its tree: solid behind its
++/// faces (counter-clockwise from outside).
++#[derive(Clone)]
++pub(crate) struct SolidMesh {
++    pub positions: Arc<[Vec3]>,
++    pub indices: Arc<[[u32; 3]]>,
++    pub nodes: Arc<[og_core::bvh::BvhNode]>,
++    pub order: Arc<[u32]>,
++}
++
++impl SolidMesh {
++    /// `None` without a face; a face with no area has no side and is none.
++    pub(crate) fn new(positions: Vec<Vec3>, faces: impl Iterator<Item = [u32; 3]>) -> Option<Self> {
++        let corners = |t: &[u32; 3]| t.map(|i| positions[i as usize]);
++        let indices: Vec<[u32; 3]> = faces
++            .filter(|t| {
++                t.iter().all(|&i| (i as usize) < positions.len()) && {
++                    let [a, b, c] = corners(t);
++                    (b - a).cross(c - a).length() > 1e-12
++                }
++            })
++            .collect();
++        let (nodes, order) = og_core::bvh::build(&indices.iter().map(corners).collect::<Vec<_>>());
++        (!order.is_empty()).then(|| SolidMesh {
++            positions: positions.into(),
++            indices: indices.into(),
++            nodes: nodes.into(),
++            order: order.into(),
++        })
++    }
++
++    fn placed(&self, transform: Mat4) -> og_render::SceneCollider {
++        og_render::SceneCollider::TriMesh {
++            transform,
++            positions: self.positions.clone(),
++            indices: self.indices.clone(),
++            nodes: self.nodes.clone(),
++            order: self.order.clone(),
++        }
++    }
++}
++
+ /// The velocity and spin that take a pose to another in `seconds`.
+ fn motion_between(
+     before: (glam::DVec3, glam::Quat),
+@@ -85,8 +128,9 @@ impl ColliderHistory {
+ /// The colliders CPU-simulated particles bounce off, visual bodies meet and
+ /// the debris layer's pieces land on (`RenderScene::colliders`): every
+ /// solid, nonzero-layer og.Collider that is a box, sphere, capsule,
+-/// cylinder, convex hull or terrain height field, placed as physics
+-/// places it, while the frame has debris, a visual body or fluid, or a
++/// cylinder, convex hull, triangle mesh or terrain (its height field, and
++/// its cliffs and boulders as a triangle mesh), placed as physics places
++/// it, while the frame has debris, a visual body or fluid, or a
+ /// particle system with collision. Compute particles
+ /// read these where their emitter names them (`collision ... colliders`)
+ /// and in sprite mode, the depth buffer otherwise; the CPU path always
+@@ -169,6 +213,8 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy)
+             .0
+             .abs()
+             .max_element();
++        // A terrain's cliffs and boulders: the solid its field cannot hold.
++        let mut stamps = None;
+         let collider = 'shape: {
+             Some(match shape {
+                 "box" => og_render::SceneCollider::Box {
+@@ -245,77 +291,36 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy)
+                         break 'shape None;
+                     };
+                     let revision = rs.scene.mesh_revision(handle.index());
+-                    if let Some((old, rev, positions, indices, nodes, order)) =
+-                        rs.trimesh_bvhs.get(&geometry)
++                    if let Some((old, rev, mesh)) = rs.trimesh_bvhs.get(&geometry)
+                         && *old == handle
+                         && *rev == revision
+                     {
+-                        break 'shape Some(og_render::SceneCollider::TriMesh {
+-                            transform: m,
+-                            positions: positions.clone(),
+-                            indices: indices.clone(),
+-                            nodes: nodes.clone(),
+-                            order: order.clone(),
+-                        });
++                        break 'shape Some(mesh.placed(m));
+                     }
+                     let Some(mesh) = rs.scene.mesh(handle) else {
+                         break 'shape None;
+                     };
+-                    let positions: Vec<Vec3> = mesh
+-                        .vertices
+-                        .iter()
+-                        .map(|v| Vec3::from(v.position))
+-                        .collect();
+-                    let indices: Vec<[u32; 3]> = mesh
+-                        .indices
+-                        .as_chunks::<3>()
+-                        .0
+-                        .iter()
+-                        .copied()
+-                        .filter(|t| {
+-                            t.iter().all(|&i| (i as usize) < positions.len())
+-                                && t[0] != t[1]
+-                                && t[1] != t[2]
+-                                && t[2] != t[0]
+-                        })
+-                        .collect();
+-                    if indices.is_empty() {
++                    let Some(mesh) = SolidMesh::new(
++                        mesh.vertices
++                            .iter()
++                            .map(|v| Vec3::from(v.position))
++                            .collect(),
++                        mesh.indices.as_chunks::<3>().0.iter().copied(),
++                    ) else {
+                         break 'shape None;
+-                    }
+-                    let corners: Vec<[Vec3; 3]> = indices
+-                        .iter()
+-                        .map(|t| t.map(|i| positions[i as usize]))
+-                        .collect();
+-                    let (nodes, order) = og_core::bvh::build(&corners);
+-                    let positions: std::sync::Arc<[Vec3]> = positions.into();
+-                    let indices: std::sync::Arc<[[u32; 3]]> = indices.into();
+-                    let nodes: std::sync::Arc<[og_core::bvh::BvhNode]> = nodes.into();
+-                    let order: std::sync::Arc<[u32]> = order.into();
+-                    rs.trimesh_bvhs.insert(
+-                        geometry,
+-                        (
+-                            handle,
+-                            revision,
+-                            positions.clone(),
+-                            indices.clone(),
+-                            nodes.clone(),
+-                            order.clone(),
+-                        ),
+-                    );
+-                    og_render::SceneCollider::TriMesh {
+-                        transform: m,
+-                        positions,
+-                        indices,
+-                        nodes,
+-                        order,
+-                    }
++                    };
++                    let collider = mesh.placed(m);
++                    rs.trimesh_bvhs.insert(geometry, (handle, revision, mesh));
++                    collider
+                 }
+                 "heightfield" => {
+                     let geometry = v.uint(&mesh_s).unwrap_or(0);
+-                    let Some(data) = super::terrain::field_of_geometry(&rs.terrain, geometry)
++                    let Some((data, cliffs)) =
++                        super::terrain::solids_of_geometry(&rs.terrain, geometry)
+                     else {
+                         break 'shape None;
+                     };
++                    stamps = cliffs.map(|c| c.placed(m));
+                     og_render::SceneCollider::HeightField { data, transform: m }
+                 }
+                 _ => break 'shape None,
+@@ -332,18 +337,18 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy)
+             (at.as_dvec3() + zero, turn),
+             (rs.interp.snapped(e, tick), snap),
+         );
+-        if linear != Vec3::ZERO || angular != Vec3::ZERO {
+-            rs.scene
+-                .world
+-                .collider_motion
+-                .push(og_render::ColliderMotion {
+-                    collider: rs.scene.world.colliders.len() as u32,
++        let world = &mut rs.scene.world;
++        for collider in std::iter::once(collider).chain(stamps) {
++            if linear != Vec3::ZERO || angular != Vec3::ZERO {
++                world.collider_motion.push(og_render::ColliderMotion {
++                    collider: world.colliders.len() as u32,
+                     about: at,
+                     linear,
+                     angular,
+                 });
++            }
++            world.colliders.push(collider);
+         }
+-        rs.scene.world.colliders.push(collider);
+     }
+     // A collider that is gone starts from rest when it comes back.
+     rs.collider_history.placed.retain(|_, p| p.tick == tick);
+diff --git a/crates/og-runtime/src/present/extract/state.rs b/crates/og-runtime/src/present/extract/state.rs
+index 13c09ce20f..fb09b1812b 100644
+--- a/crates/og-runtime/src/present/extract/state.rs
++++ b/crates/og-runtime/src/present/extract/state.rs
+@@ -33,16 +33,6 @@ pub(crate) struct QueuedText {
+ /// transform within the model.
+ pub(crate) type Parts = Vec<(MeshHandle, MaterialHandle, Mat4)>;
+ 
+-/// Cached triangle mesh BVH payload per geometry handle.
+-pub(crate) type CachedTrimeshBvh = (
+-    MeshHandle,
+-    u64,
+-    std::sync::Arc<[glam::Vec3]>,
+-    std::sync::Arc<[[u32; 3]]>,
+-    std::sync::Arc<[og_core::bvh::BvhNode]>,
+-    std::sync::Arc<[u32]>,
+-);
+-
+ /// The coarser levels a scattered mesh draws (`og_render::ScatterDraw::lods`).
+ pub(crate) type ScatterLods = [Option<(MeshHandle, f32)>; 2];
+ 
+@@ -233,7 +223,7 @@ pub(crate) struct RenderState {
+     /// Visual convex planes by geometry, rebuilt only when its mesh changes.
+     pub convex_planes: BTreeMap<u64, (MeshHandle, u64, std::sync::Arc<[glam::Vec4]>)>,
+     /// Visual trimesh BVHs by geometry, rebuilt only when its mesh changes.
+-    pub trimesh_bvhs: BTreeMap<u64, CachedTrimeshBvh>,
++    pub trimesh_bvhs: BTreeMap<u64, (MeshHandle, u64, super::frame::SolidMesh)>,
+     /// How the colliders the frame collides with moved over the last tick.
+     pub collider_history: super::frame::ColliderHistory,
+     /// Model parts by asset handle bits.

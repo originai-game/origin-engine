@@ -1,0 +1,151 @@
+diff --git a/crates/og-render-data/shaders/visual_fluid.wgsl b/crates/og-render-data/shaders/visual_fluid.wgsl
+index 9cdd273cea..78f53194d5 100644
+--- a/crates/og-render-data/shaders/visual_fluid.wgsl
++++ b/crates/og-render-data/shaders/visual_fluid.wgsl
+@@ -116,7 +116,9 @@ const LIP: u32 = 63u;
+ const LIP_ACROSS: u32 = 64u;
+ const LIP_HALF: u32 = 67u;
+ const LIP_BRINK: u32 = 68u;
+-const LIP_TABLE: u32 = 69u;
++// The air its water takes (FluidLip::air).
++const LIP_AIR: u32 = 69u;
++const LIP_TABLE: u32 = 72u;
+ const LIP_THREADS: u32 = 64u;
+ const ALIVE: u32 = LIP_TABLE + 3u * (LIP_THREADS + 1u);
+ // A frame's emission quotas follow its alive counts (header supplies offset).
+@@ -124,6 +126,11 @@ const QUOTAS: u32 = 59u;
+ // The optical cross-section of a particle's water as drops (m^2), and an instance's size in vec4s.
+ const WHITE: u32 = 60u;
+ const INSTANCE: u32 = 61u;
++// What a metre of aerated water scatters (1/m): the curtain's (water_curtain.wgsl CURTAIN_BUBBLES), which the fluid's
++// water carries on from its lip.
++const BUBBLES: f32 = 160.0;
++// The share of a parcel drawn as white water at least where it is aerated: its bubbles lie on its clear core.
++const AERATED: f32 = 0.05;
+ 
+ const DT: f32 = 0.2;
+ // The fastest a particle moves, cells a time unit: under a cell a step,
+@@ -1225,7 +1232,21 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
+     // What the air has torn is fine drops, what the thread has pinched off
+     // is of the thread's size, however far along either is.
+     let torn = mix(clump, word(WHITE), air / max(foam, 1e-6));
+-    instances[out + 2u] = vec4f(select(0.0, foam, p.position.w != 0.0), torn, reach * inverseSqrt(stretch), reach * stretch);
++    // A jet is as white as the curtain is at the same fall of the same water: its faces' aerated layers thicken from
++    // the brink and the air spreads them (jet.rs), so what a parcel's water scatters grows until it is all drops.
++    var white = foam;
++    var drops = foam * torn;
++    if jet {
++        let fallen = max(vec(EMIT_AT).y - to_world(p.position.xyz).y, 0.0);
++        let speed = length(p.v.xyz) / max(word(METRE_SPEED), 1e-6);
++        let layer = max(fallen - word(LIP_AIR), 0.0) / word(LIP_AIR + 1u);
++        let spread = 1.0 + word(LIP_AIR + 2u) * fallen * speed;
++        let volume = word(WHITE) * word(DROP_RADIUS) / 1.5;
++        let aerated = 1.0 - exp(-layer * layer);
++        white = max(foam, AERATED * aerated);
++        drops = max(drops, aerated * min(BUBBLES * spread * volume, word(WHITE)));
++    }
++    instances[out + 2u] = vec4f(select(0.0, white, p.position.w != 0.0), drops / max(white, 1e-6), reach * inverseSqrt(stretch), reach * stretch);
+     // The pressure grid overlaps the river. The ribbon owns the liquid
+     // surface and transported foam; only ejecta above it are extra water.
+     // Less than a cell up is the surface's own waves: a parcel lifted by one
+diff --git a/crates/og-render/src/fields/fluid.rs b/crates/og-render/src/fields/fluid.rs
+index 4cddf9ae53..3b69ca11b9 100644
+--- a/crates/og-render/src/fields/fluid.rs
++++ b/crates/og-render/src/fields/fluid.rs
+@@ -122,6 +122,11 @@ pub struct FluidLip {
+     pub half_width: f32,
+     /// The water's depth at the brink mid-stream (m).
+     pub brink: f32,
++    /// The air its water takes as it falls: the metres it falls before it
++    /// takes any, those over which its aerated layers then thicken, and how
++    /// far they spread it a metre fallen, over its discharge per metre of
++    /// width (s/m²).
++    pub air: [f32; 3],
+     /// Of each strip the cumulative discharge fraction at its left edge,
+     /// its depth over the mid-stream's, and how far over the emitter its
+     /// middle leaves (m). The final entry is the right bank.
+diff --git a/crates/og-render/src/systems/fluids/visual_fluid.rs b/crates/og-render/src/systems/fluids/visual_fluid.rs
+index f03f71a002..80dfe0d24d 100644
+--- a/crates/og-render/src/systems/fluids/visual_fluid.rs
++++ b/crates/og-render/src/systems/fluids/visual_fluid.rs
+@@ -120,7 +120,8 @@ mod h {
+     pub const LIP_ACROSS: usize = 64;
+     pub const LIP_HALF: usize = 67;
+     pub const LIP_BRINK: usize = 68;
+-    pub const LIP_TABLE: usize = 69;
++    pub const LIP_AIR: usize = 69;
++    pub const LIP_TABLE: usize = 72;
+     pub const ALIVE: usize = LIP_TABLE + 3 * (super::LIP_THREADS + 1);
+     pub const QUOTA_TABLE: usize = ALIVE + crate::fields::MAX_CATCH_UP as usize + 1;
+     /// The solid field's first word in the grid's buffer.
+@@ -265,6 +266,7 @@ fn header(
+         put3(&mut w, h::LIP_ACROSS, lip.across.normalize_or(Vec3::X));
+         put(&mut w, h::LIP_HALF, lip.half_width.max(0.0));
+         put(&mut w, h::LIP_BRINK, lip.brink.max(0.0));
++        put3(&mut w, h::LIP_AIR, Vec3::from(lip.air));
+         for (k, [fraction, depth, rise]) in lip.threads.iter().enumerate() {
+             put3(
+                 &mut w,
+diff --git a/crates/og-render/src/systems/water/fall/fluid.rs b/crates/og-render/src/systems/water/fall/fluid.rs
+index 52b6e35a85..140975f0ec 100644
+--- a/crates/og-render/src/systems/water/fall/fluid.rs
++++ b/crates/og-render/src/systems/water/fall/fluid.rs
+@@ -12,7 +12,7 @@
+ //! lies in the river's own channel ([`channel`]), a solid of the fluid's
+ //! like any collider of the scene.
+ 
+-use super::jet::Jet;
++use super::jet::{Jet, SPREAD};
+ use crate::fluid::{FluidLip, Grid, LIP_THREADS, MAX_PARTICLES};
+ use crate::systems::water::body::{FallFluid, WaterBody, WaterForm};
+ use crate::{Fluid3d, SceneCollider, VisualFluid};
+@@ -58,6 +58,10 @@ const FALL_WORK: f32 = 0.5 * WORK;
+ /// not trade places as the eye moves.
+ const KEEP: f32 = 1.25;
+ 
++fn skip(what: &str) -> bool {
++    std::env::var("OG_SKIP").is_ok_and(|s| s.contains(what))
++}
++
+ /// A fall that is a fluid.
+ #[derive(Debug)]
+ struct Drawn {
+@@ -122,6 +126,9 @@ impl FallFluids {
+                 falls.push((looks * if kept { KEEP } else { 1.0 }, i, jet));
+             }
+         }
++        if skip("curtain") {
++            return Vec::new();
++        }
+         falls.sort_by(|a, b| b.0.total_cmp(&a.0));
+         let course = |i: usize| match &bodies[i].form {
+             WaterForm::River(river) => &river.course,
+@@ -376,6 +383,7 @@ fn shape(jet: &Jet, course: &River, gravity: Vec3) -> Option<Shape> {
+     }
+     let (centre, size) = (0.5 * (lo + hi), hi - lo);
+     let capacity = jet.q * fall.width;
++    let [onset, over] = jet.air_lengths(1.0);
+     let mut fluid = VisualFluid {
+         key: jet.hash,
+         count: 0,
+@@ -398,6 +406,7 @@ fn shape(jet: &Jet, course: &River, gravity: Vec3) -> Option<Shape> {
+             across,
+             half_width: 0.5 * fall.width,
+             brink: jet.brink,
++            air: [if skip("air") { onset } else { 1e9 }, over, 2.0 * SPREAD / jet.q.max(1e-3)],
+             threads: [[0.0; 3]; LIP_THREADS + 1],
+         }),
+         open: true,
+diff --git a/crates/og-render/src/systems/water/fall/jet.rs b/crates/og-render/src/systems/water/fall/jet.rs
+index 43b8e06b8f..2770ba9867 100644
+--- a/crates/og-render/src/systems/water/fall/jet.rs
++++ b/crates/og-render/src/systems/water/fall/jet.rs
+@@ -33,7 +33,7 @@ use og_env::river::{Fall, RiverPoint, bank_profile};
+ 
+ pub(super) const G: f32 = 9.81;
+ /// How far a falling jet's faces open per metre fallen, either side.
+-const SPREAD: f32 = 0.035;
++pub(super) const SPREAD: f32 = 0.035;
+ /// The share of the break-up length a jet falls glassy, before its surface
+ /// disturbances break through and it takes air: a natural stream's
+ /// turbulence (some 5 to 8 % of its speed) breaks it within a few per cent

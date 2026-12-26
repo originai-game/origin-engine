@@ -1,0 +1,105 @@
+diff --git a/crates/og-env/src/river.rs b/crates/og-env/src/river.rs
+index 7354a166a2..b9d6d96f75 100644
+--- a/crates/og-env/src/river.rs
++++ b/crates/og-env/src/river.rs
+@@ -302,6 +302,18 @@ impl River {
+         for channel in &mut self.channels {
+             incoming = channel.advance(dt, incoming);
+         }
++        if std::env::var_os("WF_FLOW").is_some() {
++            use std::sync::atomic::{AtomicU64, Ordering};
++            static N: AtomicU64 = AtomicU64::new(0);
++            let n = N.fetch_add(1, Ordering::Relaxed);
++            let _ = n;
++            for (k, c) in self.channels.iter().enumerate() {
++                let lip = c.segments.end;
++                if let Some(q) = c.discharge {
++                    eprintln!("FLOW {} {k} lip {:.0} {:.0} design {:.1} now {:.1} depth {:.2}", n, self.points[lip].x, self.points[lip].z, self.widths[lip]*self.depths[lip]*self.speeds[lip], q, self.depths[lip]);
++                }
++            }
++        }
+     }
+ 
+     /// Discharge measured across the lip during the latest physics step
+diff --git a/crates/og-render/src/renderer/init.rs b/crates/og-render/src/renderer/init.rs
+index 00a5d01f44..8a86da9dc9 100644
+--- a/crates/og-render/src/renderer/init.rs
++++ b/crates/og-render/src/renderer/init.rs
+@@ -405,7 +405,7 @@ impl Renderer {
+         {
+             let info = adapter.get_info();
+             if is_software_adapter(info.device_type, &info.name)
+-                && !(desc.allow_software
++                && std::env::var_os("WF_LOG").is_none() && !(desc.allow_software
+                     && surface.is_none()
+                     && info.backend == wgpu::Backend::Vulkan)
+             {
+diff --git a/crates/og-render/src/systems/fluids/visual_fluid.rs b/crates/og-render/src/systems/fluids/visual_fluid.rs
+index 995f0a09d3..c5c6cc481c 100644
+--- a/crates/og-render/src/systems/fluids/visual_fluid.rs
++++ b/crates/og-render/src/systems/fluids/visual_fluid.rs
+@@ -739,6 +739,9 @@ impl VisualFluids {
+             if solids {
+                 sim.solids = Some(written);
+             }
++            if std::env::var_os("WF_LOG").is_some() {
++                eprintln!("VF key {} tick {tick} steps {} reset {} solids {solids} stamp {stamp}", f.key, plan.steps, plan.reset);
++            }
+             self.jobs.push(Job {
+                 key: f.key,
+                 plan,
+diff --git a/crates/og-render/src/systems/water/fall/fluid.rs b/crates/og-render/src/systems/water/fall/fluid.rs
+index b5135df7b5..d9c8e5ab0d 100644
+--- a/crates/og-render/src/systems/water/fall/fluid.rs
++++ b/crates/og-render/src/systems/water/fall/fluid.rs
+@@ -93,6 +93,13 @@ impl FallFluids {
+             if let WaterForm::River(river) = &mut bodies[i].form {
+                 river.fluids.push((jet.fall.point, jet.hash));
+             }
++            if std::env::var_os("WF_LOG").is_some() {
++                let v = drawn.visual.as_ref().unwrap();
++                let g = Grid::of(v, 1.0 / 60.0);
++                eprintln!("WF lip {:?} foot {:?} w {:.2} depth {:.2} brink {:.2} launch {:.2} q {:.2} drop {:.2} rate {:.0} pool {:?} n {} dims {:?} cell {:.3} sub {} resolves {}",
++                    jet.fall.lip, jet.fall.foot, jet.fall.width, jet.depth, jet.brink, jet.launch(), jet.q, jet.drop(), v.emit_rate, v.lip.as_ref().unwrap().pool, g.n, g.dims, g.cell, g.substeps,
++                    match &bodies[i].form { WaterForm::River(r) => r.course.resolves(jet.fall.point), _ => false });
++            }
+             self.chosen.push(jet.hash);
+             out.push(drawn);
+         }
+@@ -487,4 +494,36 @@ mod tests {
+         assert!(fluids(&WaterBody::default(), Vec3::new(0.0, -9.81, 0.0)).is_empty());
+         assert!(fluids(&river(), Vec3::ZERO).is_empty());
+     }
++
++    #[test]
++    fn scratch_work() {
++        let show = |name: &str, body: &WaterBody| {
++            let WaterForm::River(r) = &body.form else { unreachable!() };
++            for f in r.course.falls() {
++                let jet = Jet::new(f);
++                let Some(d) = fluid(&jet, body, -Vec3::Y * 9.81, 1.0, &r.course) else { continue };
++                let v = d.visual.unwrap();
++                let g = Grid::of(&v, 1.0 / 60.0);
++                let cells = g.dims.iter().product::<u32>();
++                eprintln!("{name} drop {:.1} w {:.1} brink {:.2} q {:.2} n {} pool {} dims {:?} cells {} cell {:.3} sub {} work {:.1}M",
++                    jet.drop(), jet.fall.width, jet.brink, jet.q, g.n, v.count, g.dims, cells, g.cell, g.substeps,
++                    (g.n * 4 + cells * 2) as f32 * g.substeps as f32 / 1e6);
++            }
++        };
++        let text = std::fs::read_to_string("/tmp/river-dump/0.txt").unwrap();
++        let st: Vec<_> = text.lines().filter_map(|l| l.strip_prefix("S ")).map(|l| {
++            let v: Vec<f32> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
++            og_env::river::Station { at: Vec3::new(v[0], v[1], v[2]), width: v[3], speed: v[4], white: v[5], depth: v[6] }
++        }).collect();
++        let mut body = river();
++        let WaterForm::River(r) = &mut body.form else { unreachable!() };
++        r.course = Arc::new(River::over_bed(&st, None).unwrap());
++        show("world", &body);
++        for (drop, depth, run) in [(1.3, 1.1, 1.2), (4.2, 1.0, 3.0), (6.2, 0.9, 4.0), (9.6, 1.04, 5.5), (12.1, 1.14, 12.0), (15.5, 1.16, 10.2), (16.4, 0.73, 7.4)] {
++            let s = |z: f32, y: f32| og_env::river::Station { at: Vec3::new(0.0, y, z), width: 12.0, speed: 2.1, white: 0.0, depth };
++            let WaterForm::River(r) = &mut body.form else { unreachable!() };
++            r.course = Arc::new(River::over_bed(&[s(-20.0, drop), s(0.0, drop), s(run, 0.0), s(run + 20.0, 0.0)], None).unwrap());
++            show("land", &body);
++        }
++    }
+ }

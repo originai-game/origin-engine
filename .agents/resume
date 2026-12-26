@@ -1,3 +1,0 @@
-#!/usr/bin/env bash
-# Toolchains and dependency caches survive pause/resume; nothing to restart.
-printf 'Origin Engine: cached toolchains and dependencies ready.\n'

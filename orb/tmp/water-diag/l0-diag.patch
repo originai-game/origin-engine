@@ -1,0 +1,20 @@
+diff --git a/crates/og-gpu/src/lib.rs b/crates/og-gpu/src/lib.rs
+index 2c13765d30..1469bd98ab 100644
+--- a/crates/og-gpu/src/lib.rs
++++ b/crates/og-gpu/src/lib.rs
+@@ -42,6 +42,15 @@ pub fn maybe_compat_wgsl<'a>(
+     device: &wgpu::Device,
+     wgsl: std::borrow::Cow<'a, str>,
+ ) -> std::borrow::Cow<'a, str> {
++    let mut wgsl = wgsl;
++    if let Ok(v) = std::env::var("OG_DIAG") { for (k, from, to) in [
++        ("1", "let a = f32(j) * 2.399963 + 2.0 * PI * jitter;", "let a = f32(j) * 2.399963;"),
++        ("2", "let a = f32(j) * 2.399963 + 2.0 * PI * jitter;", "let a = f32(j) * 2.399963;"),
++        ("2", "let t = (f32(j) + jitter) / 12.0;", "let t = (f32(j) + 0.5) / 12.0;"),
++        ("2", "visibility += light_visibility(source, sample_p, l, INTEGRATED) / 12.0;", "visibility += light_visibility(source, sample_p, l, OFF_SURFACE) / 12.0;"),
++        ("3", "let a = f32(j) * 2.399963 + 2.0 * PI * jitter;", "let a = f32(j) * 2.399963;"),
++        ("3", "visibility += light_visibility(source, sample_p, l, INTEGRATED) / 12.0;", "visibility += light_visibility(source, sample_p, l, OFF_SURFACE) / 12.0;"),
++    ] { if v == k && wgsl.contains(from) { eprintln!("DIAG {k} applied"); wgsl = wgsl.replace(from, to).into(); } } }
+     if cfg!(target_arch = "wasm32")
+         && !device
+             .features()

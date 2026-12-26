@@ -1,0 +1,1 @@
+rm -f /tmp/fl/donek; cd /home/user/workspace/repo; . .agents/environment; git checkout -q -f --detach $1; OG_GEN_API_FORCE=1 bash scripts/gen-api.sh >/tmp/gen.log 2>&1; bash /tmp/chk.sh; echo d >/tmp/fl/donek

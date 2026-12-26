@@ -1,0 +1,32 @@
+diff --git a/crates/og-render-data/shaders/water_optics.wgsl b/crates/og-render-data/shaders/water_optics.wgsl
+index 33325f961e..45f3f7f6ea 100644
+--- a/crates/og-render-data/shaders/water_optics.wgsl
++++ b/crates/og-render-data/shaders/water_optics.wgsl
+@@ -127,6 +127,10 @@ fn water_local(px: vec2<f32>, m: WaterLight, p: vec3<f32>, down: vec3<f32>, path
+     let off = max(length(to - down * near), 0.05);
+     let first = atan(-near / off);
+     let last = atan((reach - near) / off);
++    // Its shadow is asked for once, where it gives the most.
++    var given = vec3<f32>(0.0);
++    var most = 0.0;
++    var peak = p;
+     for (var i = 0u; i < WATER_LIGHT_STEPS; i++) {
+       let turn = mix(first, last, (f32(i) + 0.5) / f32(WATER_LIGHT_STEPS));
+       let s = clamp(near + off * tan(turn), 0.0, reach);
+@@ -153,12 +157,14 @@ fn water_local(px: vec2<f32>, m: WaterLight, p: vec3<f32>, down: vec3<f32>, path
+       if (max(e.x, max(e.y, e.z)) <= 0.0) { continue; }
+       // It has spread on over what it crossed.
+       if (over > 0.0) { let kept = 1.0 - crossed / max(far, 1e-3); e *= kept * kept; }
+-      e *= light_visibility(ShadowLight(light, false), at, up, OFF_SURFACE);
+       let falls = max(abs(sun.y), 0.05);
+       let again = m.turned * m.taken / (4.0 * PI) * (chandrasekhar_h(rise, m.held) * chandrasekhar_h(falls, m.held) - 1.0);
+       let once = m.scattering * water_phase_after(m, dot(down, sun), vec3<f32>(s + crossed));
+-      sum += e * exp(-m.taken * (s + crossed)) * (once + again) * step;
++      let gives = e * exp(-m.taken * (s + crossed)) * (once + again) * step;
++      given += gives;
++      if (luma(gives) > most) { most = luma(gives); peak = at; }
+     }
++    if (most > 0.0) { sum += given * light_visibility(ShadowLight(light, false), peak, up, OFF_SURFACE); }
+   }
+   return sum;
+ }

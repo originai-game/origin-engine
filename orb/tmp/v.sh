@@ -1,0 +1,1 @@
+for v in "999 999 9" "999 999 60" "10 999 39" "10 999 60" "999 40 60"; do set -- $v; echo "== $v"; WW=$1 AL=$2 END=$3 /tmp/ogr-test --ignored --nocapture solids_hold 2>&1 | grep -E "ZZ|past the"; done > /tmp/v.log 2>&1; echo end >> /tmp/v.log

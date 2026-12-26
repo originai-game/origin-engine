@@ -1,0 +1,1 @@
+cd /home/user/workspace/repo; . .agents/environment; export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json XDG_RUNTIME_DIR=/tmp OG_GFX_BACKEND=vulkan; timeout 1200 cargo test -q -j 16 -p og-render --lib scratch_cloth -- --nocapture 2>&1 | grep -v SCRATCH | tail -40

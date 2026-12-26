@@ -1,0 +1,16 @@
+diff --git a/crates/og-gpu/src/lib.rs b/crates/og-gpu/src/lib.rs
+index 2c13765d30..11fd6d4161 100644
+--- a/crates/og-gpu/src/lib.rs
++++ b/crates/og-gpu/src/lib.rs
+@@ -42,6 +42,11 @@ pub fn maybe_compat_wgsl<'a>(
+     device: &wgpu::Device,
+     wgsl: std::borrow::Cow<'a, str>,
+ ) -> std::borrow::Cow<'a, str> {
++    let mut wgsl = wgsl;
++    if let Ok(v) = std::env::var("OG_DIAG") { for (k, from, to) in [
++        ("1", "mix(gi_eval(gi, r) * o.left, o.sky, water_open_sky(r, gi))", "o.sky"),
++        ("2", "let foam_c = foam_light(f, n, l, sun_e, sky_e);", "let foam_c = foam_light(f, n, l, sun_e, sky_e); if (true) { return WaterShade(unexposed(vec3<f32>(water_open_sky(r, gi), 0.0, textureLoad(ssr_tex, vec2<i32>(in.clip.xy)).a)), vec2<f32>(0.0)); }"),
++    ] { if v == k && wgsl.contains(from) { eprintln!("DIAG {k} applied"); wgsl = wgsl.replace(from, to).into(); } } }
+     if cfg!(target_arch = "wasm32")
+         && !device
+             .features()

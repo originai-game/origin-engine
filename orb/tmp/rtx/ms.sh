@@ -1,0 +1,2 @@
+cd /tmp/rtx; for n in "$@"; do rm -rf out-$n; mkdir out-$n; tar xf out-$n.tar.gz -C out-$n; done
+for n in "$@"; do echo "## $n"; awk '$2!=0' out-$n/codes.txt; for f in out-$n/*.ms; do printf "%-10s" $(basename $f .ms); for k in "main: water" "water prepass" "water-light" "probe-light"; do printf " | %s %s" "$k" "$(rg "^$k n" $f | sed -E 's/.*p50 ([0-9.]+) p95 ([0-9.]+)/\1 \2/')"; done; echo; done; done

@@ -1,8 +1,0 @@
-/* The halo text over the scene wears (`text-shadow-tag`): a tight edge and a
-   soft pool, dark under the text's ink (light under a near-black ink), so a label or
-   a HUD line reads on sky, grass and snow with no plate under it. A root on
-   the `hud` layer passes it down. Component styling lives in the default
-   pack's @Slot classes, not in a second, unused role-token vocabulary. */
-:root {
-  --role-tag-halo: 0 0 1px color-mix(in srgb, contrast-color(currentColor) 100%, transparent), 0 0 3px color-mix(in srgb, contrast-color(currentColor) 100%, transparent), 0 0 3px color-mix(in srgb, contrast-color(currentColor) 100%, transparent), 0 1px 5px color-mix(in srgb, contrast-color(currentColor) 65%, transparent), 0 0 14px color-mix(in srgb, contrast-color(currentColor) 40%, transparent);
-}

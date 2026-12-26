@@ -1,0 +1,1 @@
+cd /tmp/wl; . /home/user/workspace/repo/.agents/environment; R=$(git diff --name-only ${BASE:-water-marks} | grep rs$); rustfmt --edition 2024 $R; git status --short | grep -v "$(echo $R | tr ' ' '|')" ; git checkout -q -- third_party; git add -A; git commit -qm "$1"

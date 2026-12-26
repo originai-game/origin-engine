@@ -1,0 +1,131 @@
+diff --git a/crates/og-render/src/renderer/render/water_fluids.rs b/crates/og-render/src/renderer/render/water_fluids.rs
+index 942d9e0bd3..656d76cccd 100644
+--- a/crates/og-render/src/renderer/render/water_fluids.rs
++++ b/crates/og-render/src/renderer/render/water_fluids.rs
+@@ -234,6 +234,95 @@ mod tests {
+     use og_env::river::River;
+     use std::sync::Arc;
+ 
++    #[test]
++    #[ignore = "requires GPU"]
++    fn diag_restart() {
++        use crate::visual_fluid::VisualFluids;
++        use wgpu::BufferUsages as U;
++        let env = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(d);
++        let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
++        let (device, queue) = (renderer.device(), renderer.queue());
++        let mut solver = VisualFluids::new(device);
++        let points = [Vec3::Y * 12.0, Vec3::Z * 0.2, Vec3::Z * 18.0];
++        let body = WaterBody {
++            form: WaterForm::River(RiverForm {
++                course: Arc::new(River::new(&points, env("OG_WIDTH", 5.0), 2.0).unwrap()),
++                mist: 1.0,
++            }),
++            ..WaterBody::default()
++        };
++        let f = crate::fall_fluids(&body, -Vec3::Y * 9.81).remove(0);
++        let volume = f.volume;
++        let mut slot = crate::fluid3d::VisualSlot {
++            fluid: f.visual.unwrap(),
++            first: 0,
++            radius: f.radius,
++            color: f.color,
++            density: 1.0,
++        };
++        let n = slot.fluid.max_count;
++        // The pool's lattice less what would stand in the channel's banks.
++        let bytes = u64::from(n + n.div_ceil(4)) * u64::from(crate::fluid3d::INSTANCE_VEC4S) * 16;
++        let buffer = |size, usage| {
++            crate::traffic::create_buffer(
++                device,
++                &wgpu::BufferDescriptor {
++                    label: Some("plunge test"),
++                    size,
++                    usage,
++                    mapped_at_creation: false,
++                },
++            )
++        };
++        let instances = buffer(bytes, U::STORAGE | U::COPY_SRC);
++        let read = buffer(bytes, U::MAP_READ | U::COPY_DST);
++        let rate = slot.fluid.emit_rate;
++        let (off, on) = (env("OG_OFF", 200.0) as u64, env("OG_ON", 420.0) as u64);
++        for tick in 0..=(env("OG_TICKS", 700.0) as u64) {
++            Arc::make_mut(&mut slot.fluid).emit_rate = if (off..on).contains(&tick) { 0.0 } else { rate };
++            solver.prepare(
++                device,
++                queue,
++                std::slice::from_ref(&slot),
++                &[],
++                &[],
++                &Default::default(),
++                tick,
++                60.0,
++                Vec3::ZERO,
++                &instances,
++            );
++            let mut enc =
++                crate::Encoder::new(device.create_command_encoder(&Default::default()), None);
++            solver.encode(&mut enc);
++            let sample = tick == 2 || (tick >= 60 && tick % 10 == 0);
++            if sample { enc.copy_buffer_to_buffer(&instances, 0, &read, 0, bytes); }
++            queue.submit([enc.finish()]);
++            if !sample { continue; }
++            let slice = read.slice(..);
++            crate::traffic::map_async(&slice, wgpu::MapMode::Read, |result| result.unwrap());
++            renderer.wait_idle().unwrap();
++            {
++                let view = slice.get_mapped_range().unwrap();
++                let parcels = &bytemuck::cast_slice::<_, [f32; 16]>(&view)[..n as usize];
++                let live = parcels.iter().filter(|p| p[3] > 0.0).count();
++                let mut line = format!("R {tick} live {live}");
++                let half = 0.3 * env("OG_WIDTH", 5.0);
++                for (a, b) in [(0.0, 1.5), (1.5, 3.0), (3.0, 4.5), (4.5, 6.0), (6.0, 7.5), (7.5, 9.0), (9.0, 12.0)] {
++                    let near: Vec<_> = parcels.iter().filter(|p| p[3] > 0.0 && p[15] >= 3.0 && p[0].abs() < half && p[2] > a && p[2] <= b).collect();
++                    if near.is_empty() { continue; }
++                    let mut y: Vec<f32> = near.iter().map(|p| p[1]).collect();
++                    y.sort_by(f32::total_cmp);
++                    let q = |f: f32| y[((y.len() - 1) as f32 * f) as usize];
++                    let vz = near.iter().map(|p| p[14]).sum::<f32>() / near.len() as f32;
++                    line += &format!(" | {a}: d {:.2} max {:.2} p98 {:.2} p90 {:.2} u {:.2}", near.len() as f32 * volume / ((b - a) * 2.0 * half), q(1.0), q(0.98), q(0.9), vz);
++                }
++                eprintln!("{line}");
++            }
++            read.unmap();
++        }
++    }
++
+     #[test]
+     #[ignore = "requires GPU"]
+     fn plunge_transfers_momentum_and_keeps_the_pool_after_shutoff() {
+diff --git a/crates/og-render/src/systems/water/fall/fluid.rs b/crates/og-render/src/systems/water/fall/fluid.rs
+index 92021dc12f..4b16bb3953 100644
+--- a/crates/og-render/src/systems/water/fall/fluid.rs
++++ b/crates/og-render/src/systems/water/fall/fluid.rs
+@@ -190,7 +190,8 @@ fn fluid(jet: &Jet, body: &WaterBody, gravity: Vec3, mist: f32, course: &River)
+     let launch = jet.launch();
+     let rise = jet.thread_rise(0.0);
+     let time = (2.0 * (drop + rise) / gravity.length()).sqrt();
+-    let throw = launch * time * RESIDENCE;
++    let env = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(d);
++    let throw = launch * time * RESIDENCE + env("OG_EXTRA", 0.0);
+     let bed = fall.foot.y - depth;
+     // The space about the fall: its width and what its water spreads, from
+     // behind the lip to past where its fastest thread lands, from under its
+@@ -214,7 +215,7 @@ fn fluid(jet: &Jet, body: &WaterBody, gravity: Vec3, mist: f32, course: &River)
+         centre,
+         size,
+         bounds: size,
+-        cell: (jet.brink / BRINK_CELLS).clamp(CELL[0], CELL[1]),
++        cell: (jet.brink / BRINK_CELLS).clamp(CELL[0], CELL[1]) * env("OG_CELL", 1.0),
+         max_count: 1,
+         gravity,
+         emit_rate: 1.0,
+@@ -265,6 +266,7 @@ fn fluid(jet: &Jet, body: &WaterBody, gravity: Vec3, mist: f32, course: &River)
+         }
+         shape.cell = grid.cell.max(shape.cell) * 1.1;
+     };
++    eprintln!("GEOM cell {cell} depth {depth} width {} q {discharge} rate {} launch {launch} end {} count {} volume {volume}", fall.width, discharge / volume, throw + 1.0, shape.count);
+     // Keep the allocation fixed as the flux changes, so a new rate never
+     // destroys the particles already in flight.
+     shape.emit_rate = discharge / volume;

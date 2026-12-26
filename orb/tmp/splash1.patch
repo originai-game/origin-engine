@@ -1,0 +1,130 @@
+diff --git a/crates/og-render-data/shaders/fluid3d.wgsl b/crates/og-render-data/shaders/fluid3d.wgsl
+index 508f31c2f7..621cba5cc0 100644
+--- a/crates/og-render-data/shaders/fluid3d.wgsl
++++ b/crates/og-render-data/shaders/fluid3d.wgsl
+@@ -89,15 +89,20 @@ struct SphereOut {
+ };
+ 
+ // visual_fluid.draw and draw_secondary: negative phase for a jet,
+-// zero for ordinary liquid, 1/2 for spray/mist, 3 + emergence for pool water.
++// zero for ordinary liquid, 1 + phase for spray, 2 + phase for mist,
++// 3 + emergence for pool water.
+ struct ParcelKind {
+   jet: bool,
++  spray: bool,
++  mist: bool,
+   secondary: bool,
+   emerged: f32,
+ };
+ 
+ fn parcel_kind(tag: f32) -> ParcelKind {
+-  return ParcelKind(tag < 0.0, tag == 1.0 || tag == 2.0, select(1.0, tag - 3.0, tag >= 3.0));
++  let spray = tag >= 1.0 && tag < 2.0;
++  let mist = tag >= 2.0 && tag < 3.0;
++  return ParcelKind(tag < 0.0, spray, mist, spray || mist, select(1.0, tag - 3.0, tag >= 3.0));
+ }
+ 
+ @vertex
+@@ -230,29 +235,30 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
+   let broad = max(exp(-WHITE_SIGMAS * q) - exp(-WHITE_SIGMAS), 0.0);
+   let core = max(exp(-WHITE_SIGMAS * dot(thin, thin)) - exp(-WHITE_SIGMAS), 0.0) / strand.y;
+   var kernel = mix(broad, core, strand.z);
+-  if (parcel_kind(in.sheet.z).jet && in.white.x > 0.5) {
++  let kind = parcel_kind(in.sheet.z);
++  if (kind.spray || (kind.jet && in.white.x > 0.5)) {
+     // A parcel represents many drops. Divide its optical area between
+     // velocity-aligned packets, resolving them only above a pixel.
+     let depth = select(max(center_depth, 1e-3), 1.0, fluid.look.y > 0.5);
+     let pixel = vec2f(1.5 * depth) / (fluid.right.w * vec2f(long, reach));
+     let seed = bitcast<u32>(in.sheet.z);
+     var drops = 0.0;
+-    const PACKETS = 48u;
+-    for (var j = 0u; j < PACKETS; j++) {
++    let packets = select(48u, 16u, kind.spray);
++    for (var j = 0u; j < packets; j++) {
+       let sample = seed + 4u * j;
+       let offset = vec2f(hash_unit(sample), hash_unit(sample + 1u)) * 2.0 - 1.0;
+       let span = min(vec2f(1), max(mix(vec2f(0.10, 0.045), vec2f(0.37, 0.16), hash_unit(sample + 2u)), pixel));
+       let delta = (at - offset * (1.0 - span)) / span;
+       drops += max(exp(-WHITE_SIGMAS * dot(delta, delta)) - exp(-WHITE_SIGMAS), 0.0) / (span.x * span.y);
+     }
+-    kernel = mix(kernel, mix(broad, drops / f32(PACKETS), 0.42), smoothstep(0.5, 1.0, in.white.x));
++    kernel = mix(kernel, mix(broad, drops / f32(packets), 0.42), smoothstep(0.5, 1.0, in.white.x));
+   }
+   let bell = kernel / (WHITE_NORM * PI * reach * long);
+   // The visible chord vanishes at the rim. A constant depth slab would
+   // leak a cloud through a rock even where only its fringe overlaps it.
+-  let chord = select(reach, reach * sqrt(max(1.0 - q, 1e-6)), parcel_kind(in.sheet.z).secondary);
++  let chord = select(reach, reach * sqrt(max(1.0 - q, 1e-6)), kind.secondary);
+   let part = saturate((scene - center_depth + chord) / (2.0 * chord));
+-  let standing = select(part, smoothstep(0.0, 1.0, part), in.sheet.z == 2.0);
++  let standing = select(part, smoothstep(0.0, 1.0, part), kind.mist);
+   let tau = in.white.x * in.white.y * bell * standing;
+   if (tau <= 0.0) { discard; }
+   // Store the centre of the part in front of the scene. The centre of the whole tuft can be behind the
+diff --git a/crates/og-render-data/shaders/visual_fluid.wgsl b/crates/og-render-data/shaders/visual_fluid.wgsl
+index e3e55c9c49..91ef07407d 100644
+--- a/crates/og-render-data/shaders/visual_fluid.wgsl
++++ b/crates/og-render-data/shaders/visual_fluid.wgsl
+@@ -873,16 +873,27 @@ fn eject(i: u32) -> Secondary {
+     // trapped in the jet enters with it, before any spray falls back.
+     let parent = particles[source];
+     if incoming.w > 0.0 && parent.position.w < 0.0 && hash(seed, source, 14u) < -parent.position.w - 1.0 {
+-        return Secondary(parent.position.xyz, 0.8, parent.v.xyz / word(METRE_SPEED), -mix(0.002, 0.006, u));
++        return Secondary(parent.position.xyz, BUBBLE_LIFE, parent.v.xyz / word(METRE_SPEED), -mix(0.002, 0.006, u));
+     }
+     let fine = hash(seed, source, 12u) < 0.2 && word(arrayLength(&head) - 1u) > 0.0;
+-    let radius = select(mix(0.002, 0.006, u), mix(0.00003, 0.0001, u), fine);
++    let radius = select(mix(0.0005, 0.0025, u), mix(0.00003, 0.0001, u), fine);
+     let v = min(strike, 24.0) * (axis * (0.1 + 0.25 * u) + side * (0.26 - 0.18 * u));
+     let at = particles[source].contact.xyz + radius * axis;
+-    return Secondary(to_cells(at), 1.2 + hash(seed, source, 13u), v, radius);
++    return Secondary(to_cells(at), select(SPLASH_LIFE, 1.2 + hash(seed, source, 13u), fine), v, radius);
+ }
+ 
+-fn is_mist(radius: f32) -> bool { return radius > 0.0 && radius < 0.001; }
++// The splash. A slot is a parcel of it, not one drop: the share of the
++// striking parcel's water thrown back up as drops, and as mist.
++const SPLASH: f32 = 0.03;
++const MIST: f32 = 0.012;
++// How long a parcel of drops flies at most (s), and one of bubbles.
++const SPLASH_LIFE: f32 = 2.0;
++const BUBBLE_LIFE: f32 = 0.8;
++// What its drops leave the strike with apart from the parcel (m/s), so how
++// fast it opens as it flies.
++const SPLASH_SPREAD: f32 = 0.3;
++
++fn is_mist(radius: f32) -> bool { return radius > 0.0 && radius < 0.0002; }
+ 
+ // Interpolate momentum and mass together so empty nodes at the free
+ // surface contribute neither fictitious drag nor a velocity towards air.
+@@ -950,7 +961,7 @@ fn advance_drop(s: Secondary) -> Secondary {
+         if wet && !bubble {
+             if fine || v.y > -1.0 { return Secondary(); }
+             p.radius = -p.radius;
+-            p.remaining = 0.8;
++            p.remaining = BUBBLE_LIFE;
+         }
+         if any(p.position < vec3f(0.0)) || any(p.position >= vec3f(dims())) { return Secondary(); }
+     }
+@@ -976,13 +987,17 @@ fn draw_secondary(i: u32) {
+     // Its optical area stays fixed as its projected kernel expands.
+     let speed = length(p.velocity);
+     let cloud = mix(0.06, 0.21, 1.0 - smoothstep(0.35, 2.5, speed));
+-    let reach = select(abs(p.radius), cloud, fine);
++    // The rest open from the size of the water that struck, and have the
++    // cross-section of the drops (or bubbles) of their size it makes.
++    let age = select(SPLASH_LIFE, BUBBLE_LIFE, p.radius < 0.0) - p.remaining;
++    let thrown = 0.5 * word(H) + SPLASH_SPREAD * age;
++    let reach = select(thrown, cloud, fine);
+     let mist = word(arrayLength(&head) - 1u);
+-    let area = select(2.0 * PI * reach * reach, 0.012 * mist * word(WHITE), fine);
++    let area = word(WHITE) * select(SPLASH * word(DROP_RADIUS) / max(abs(p.radius), 1e-6), MIST * mist, fine);
+     instances[out] = vec4f(to_world(p.position), reach);
+     instances[out + 1u] = vec4f(0.0);
+     instances[out + 2u] = vec4f(1.0, area * smoothstep(0.0, 0.15, p.remaining), reach, 0.0);
+-    instances[out + 3u] = vec4f(p.velocity, select(1.0, 2.0, fine));
++    instances[out + 3u] = vec4f(p.velocity, select(1.0, 2.0, fine) + 0.99 * hash(head[SEED], i, 8u));
+ }
+ 
+ // The particles as the screen-space fluid's instances: world position and

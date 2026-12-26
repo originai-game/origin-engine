@@ -1,0 +1,168 @@
+diff --git a/crates/og-api/api/render.rs b/crates/og-api/api/render.rs
+index 6a30806291..ba375fb092 100644
+--- a/crates/og-api/api/render.rs
++++ b/crates/og-api/api/render.rs
+@@ -1017,7 +1017,7 @@ pub struct RenderSettings {
+     /// The sun's shadow past shadowDistance: the static meshes within about a kilometre of the camera cast into a square half the shadow atlas's side (1024 texels at the default shadowMapScale), drawn again only when the camera crosses a seventy-metre cell or a static mesh in it changes; the terrain shades itself there by its horizon. Medium and high draw it, low does not. Changing it remakes the atlas next frame.
+     #[og::default(true)]
+     pub farShadows: bool,
+-    /// og.Fog and og.FogVolume are drawn by the volume, with light shafts and the local lights in them, and so is the sun's light under an og.Water (its shafts, where it has caustics); false lights og.Fog in closed form (the sun unshadowed and the sky), draws no og.FogVolume and the water's light even.
++    /// og.Fog and og.FogVolume are drawn by the volume, with light shafts and the local lights in them, and so is the sun's light under an og.Water (its shafts, where it has caustics); false lights og.Fog in closed form (the sun unshadowed and the sky), draws no og.FogVolume and the water's light even. The glow of the local lights in the water is drawn either way.
+     #[og::default(true)]
+     pub volumetricFog: bool,
+     /// Spread live sky capture and filtering over 13 rendered frames instead of completing each frame. Low sets true; medium, high and the default keep false so terrain ambient and reflections follow the current sky. Slicing lowers peak GPU cost but retains older lighting during fast sky changes.
+diff --git a/crates/og-render-data/shaders/volumetric.wgsl b/crates/og-render-data/shaders/volumetric.wgsl
+index 82f94354e3..39b901db0a 100644
+--- a/crates/og-render-data/shaders/volumetric.wgsl
++++ b/crates/og-render-data/shaders/volumetric.wgsl
+@@ -222,7 +222,8 @@ fn water_least(m: WaterLight) -> f32 {
+ fn water_in(p: vec3<f32>, dir: vec3<f32>, width: f32) -> vec3<f32> {
+   let l = media_light_dir();
+   let depth = frame.fog_height.x - p.y;
+-  if (depth <= 0.0 || l.y <= 0.0) { return vec3<f32>(0.0); }
++  let share = underwater_shafts();
++  if (depth <= 0.0 || l.y <= 0.0 || share <= 0.0) { return vec3<f32>(0.0); }
+   var shadow = 1.0;
+   if (frame.light_dir.w > 0.5) { shadow = light_visibility(SUN_LIGHT, p, l, INTEGRATED); }
+   let sun = water_bent(l);
+@@ -231,7 +232,7 @@ fn water_in(p: vec3<f32>, dir: vec3<f32>, width: f32) -> vec3<f32> {
+   let seen = distance(p, frame.view_pos.xyz);
+   let arrives = exp(-m.taken * (depth / sun.y) - (m.taken - least) * seen);
+   let phase = water_phase_after(m, dot(dir, sun), vec3<f32>(depth / sun.y + seen));
+-  let once = m.scattering / least * arrives * phase * (water_entering(l.y, sun.y) * underwater_shafts());
++  let once = m.scattering / least * arrives * phase * (water_entering(l.y, sun.y) * share);
+   return once * frame.light_color.rgb * (shadow * max(1.0 + water_focus(p, width), 0.0));
+ }
+ 
+diff --git a/crates/og-render-data/shaders/water_lamps.wgsl b/crates/og-render-data/shaders/water_lamps.wgsl
+index 4ddbdd0448..f3757f0aef 100644
+--- a/crates/og-render-data/shaders/water_lamps.wgsl
++++ b/crates/og-render-data/shaders/water_lamps.wgsl
+@@ -2,6 +2,9 @@
+ // runs in one's reach, what of its light arrives at a point, and what water scatters of it along the ray. A part of
+ // the water's surface (water_optics.wgsl: a view into the water from over it) and of the volumetric pass
+ // (volumetric.wgsl: the eye in the water), so a lamp's glow is one from either side of the surface.
++//
++// Known limits: the underside of the surface does not mirror a lamp's glow, so in thick water the glow ends at the
++// surface; and against a path trace the glow of a far lamp is dim about 20 degrees off it, down to 0.4 of the light.
+ 
+ // What of `span` along the ray p + t*dir lies in a light's range and, of a spot, in its cone (y <= x: none). A spot
+ // can be much thinner than a step of the ray: samples are drawn from this interval, weighted by its share, instead of
+@@ -73,6 +76,23 @@ fn every_light() -> vec2<u32> {
+   return vec2<u32>(NO_CLUSTER, u32(frame.params.z));
+ }
+ 
++// Whether the light of a lamp `over` metres over the surface can reach the ray p + s*dir, `deep` metres under it at p, on
++// s in [0, end]. The lamp lights a disc of the surface; seen from in the water it stands higher by the index, and what
++// comes in at the disc's edge runs on away from under it: at a depth z it lights a disc wider by 1 + z / (index * over).
++fn lamp_enters(light: LocalLight, over: f32, p: vec3<f32>, deep: f32, dir: vec3<f32>, end: f32) -> bool {
++  let stands = WATER_IOR * over;
++  let disc = light.position_range.w * light.position_range.w - over * over;
++  let to = p.xz - light.position_range.xz;
++  let wide = stands + deep;
++  // (stands * |to + s*dir|)² - disc * (wide - s*dir.y)², under 0 where the ray is in the light.
++  let square = stands * stands;
++  let a = square * dot(dir.xz, dir.xz) - disc * dir.y * dir.y;
++  let b = square * dot(to, dir.xz) + disc * wide * dir.y;
++  let c = square * dot(to, to) - disc * wide * wide;
++  if (c < 0.0 || (a * end + 2.0 * b) * end + c < 0.0) { return true; }
++  return a > 0.0 && b < 0.0 && -b < a * end && b * b > a * c;
++}
++
+ // The samples of each light, where a history averages their jitter.
+ const WATER_LAMP_TAPS: u32 = 3u;
+ 
+@@ -98,6 +118,7 @@ fn water_lamps(
+     // Seen from in the water, a light over it stands higher by the index.
+     let over = lamp.y - level;
+     if (over >= light.position_range.w) { continue; }
++    if (over > 0.0 && !lamp_enters(light, over, p, max(level - p.y, 0.0), dir, min(path, reach))) { continue; }
+     let stands = vec3<f32>(lamp.x, level + select(over, over * WATER_IOR, over > 0.0), lamp.z);
+     let to = stands - p;
+     let near = dot(to, dir);
+diff --git a/crates/og-render-data/shaders/water_waterline.wgsl b/crates/og-render-data/shaders/water_waterline.wgsl
+index 5251bab748..ec72c555e3 100644
+--- a/crates/og-render-data/shaders/water_waterline.wgsl
++++ b/crates/og-render-data/shaders/water_waterline.wgsl
+@@ -59,9 +59,12 @@ fn fs_waterline(in: LineOut) -> @location(0) vec4<f32> {
+   let b = water.body.scattering.rgb;
+   let c = max(water.body.absorption.rgb + b, vec3<f32>(1e-5));
+   let path = water_path(FogRay(frame.view_pos.xyz, dir, dist), level, b, c, 0.0, 0.0);
+-  let eye = vec3<f32>(frame.view_pos.x, min(frame.view_pos.y, level), frame.view_pos.z);
+-  let wet = select(dist, min(dist, (level - eye.y) / max(dir.y, 1e-6)), dir.y > 0.0);
+-  let lamps = water_lamps(every_light(), water_medium(), eye, dir, level, wet, 0.5, LINE_LAMP_TAPS, 0.5);
++  var lamps = vec3<f32>(0.0);
++  if (under > 0.0) {
++    let eye = vec3<f32>(frame.view_pos.x, min(frame.view_pos.y, level), frame.view_pos.z);
++    let wet = select(dist, min(dist, (level - eye.y) / max(dir.y, 1e-6)), dir.y > 0.0);
++    lamps = water_lamps(every_light(), water_medium(), eye, dir, level, wet, 0.5, LINE_LAMP_TAPS, 0.5);
++  }
+   let fog = (1.0 - luma(path.through)) * under;
+   // The meniscus: a dark band along the line, the water's own colour seen edge on through the lens of it.
+   let colour = water_path(FogRay(frame.view_pos.xyz, vec3<f32>(dir.x, 0.0, dir.z), 1e5), level, b, c, 0.0, 0.0).light;
+diff --git a/crates/og-render/src/frame/quality.rs b/crates/og-render/src/frame/quality.rs
+index 05ef0728ef..f7a4b0b0e3 100644
+--- a/crates/og-render/src/frame/quality.rs
++++ b/crates/og-render/src/frame/quality.rs
+@@ -79,7 +79,8 @@ pub struct RenderQuality {
+     /// The fog (`RenderScene::fog`) and the fog volumes are drawn by the
+     /// volume (`volumetric.rs`: shafts, the local lights); false lights the
+     /// same medium in closed form (the sun unshadowed and the sky) and
+-    /// draws no fog volumes.
++    /// draws no fog volumes. Under water false takes the shafts alone: the
++    /// local lights' glow in the water is drawn at every quality.
+     pub volumetric_fog: bool,
+     /// Particles fade against the scene behind them (their emitter's
+     /// `soft_distance`, else half of each billboard's radius); false draws
+diff --git a/crates/og-render/src/renderer/render/camera.rs b/crates/og-render/src/renderer/render/camera.rs
+index 4fb6a0831e..7cb001f072 100644
+--- a/crates/og-render/src/renderer/render/camera.rs
++++ b/crates/og-render/src/renderer/render/camera.rs
+@@ -101,8 +101,15 @@ impl Renderer {
+                 if !shafts {
+                     water.shafts = 0.0;
+                 }
+-                // The local lights' glow in it is the volume's too.
+-                let lamps = volume && !scene.lighting.lights.is_empty();
++                // The local lights' glow in it is the volume's too, at every
++                // quality: the surface and the waterline draw it at each,
++                // and it must not go out as the eye sinks past them.
++                let lamps = !cam.orthographic
++                    && scene
++                        .lighting
++                        .lights
++                        .iter()
++                        .any(|l| l.position.y - l.range < water.surface);
+                 (shafts || lamps).then(|| crate::volumetric::Medium::Water {
+                     clearest: water.taken().min_element(),
+                 })
+diff --git a/crates/og-render/tests/volumetric.rs b/crates/og-render/tests/volumetric.rs
+index b8ad21caa9..4f4479bc8a 100644
+--- a/crates/og-render/tests/volumetric.rs
++++ b/crates/og-render/tests/volumetric.rs
+@@ -163,7 +163,14 @@ fn a_lamp_glows_in_the_water_the_eye_is_in() {
+         range: 1.5,
+         ..Default::default()
+     });
+-    for method in [VolumetricMethod::Froxel, VolumetricMethod::Raymarch] {
++    // The glow stays where the quality draws no volumetric fog: the surface seen from over it keeps its own.
++    for (method, fog) in [
++        (VolumetricMethod::Froxel, true),
++        (VolumetricMethod::Raymarch, true),
++        (VolumetricMethod::Froxel, false),
++        (VolumetricMethod::Raymarch, false),
++    ] {
++        scene.frame.quality.volumetric_fog = fog;
+         let mut draw = |intensity: f32| {
+             scene.lighting.lights[0].intensity = intensity;
+             let desc = RenderDesc {
+@@ -183,7 +190,7 @@ fn a_lamp_glows_in_the_water_the_eye_is_in() {
+             i32::from(lit[at + 1]) - i32::from(dark[at + 1])
+         };
+         let (beside, edge) = (gain(SIZE.0 / 2 + 8), gain(4));
+-        assert!(beside > 20, "{method:?}: {beside} beside the lamp");
+-        assert!(edge.abs() <= 1, "{method:?}: {edge} past its range");
++        assert!(beside > 20, "{method:?}, fog {fog}: {beside} beside the lamp");
++        assert!(edge.abs() <= 1, "{method:?}, fog {fog}: {edge} past its range");
+     }
+ }
