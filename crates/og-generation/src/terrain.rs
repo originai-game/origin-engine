@@ -7,7 +7,7 @@ use og_core::math::smoothstep;
 use og_core::noise::Fbm;
 use og_worldgen::ground::Ground;
 use og_worldgen::pavement::{Pavement, Road, Stretch, Tiles};
-use og_worldgen::{Field, Region};
+use og_worldgen::{Field, Lattice, Region};
 
 /// A TerrainDesc as og-worldgen's recipe, with the sample arrays given
 /// beside it: `heights` is the source when the desc has no noise, and
@@ -395,6 +395,7 @@ fn heightmap_result(
     rows: u32,
     halo: u32,
     out: og_worldgen::terrain::Generated,
+    tracks: Option<Vec<u8>>,
     stretches: Vec<wire::RoadStretch>,
 ) -> Result<wire::HeightmapResult, String> {
     let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
@@ -418,6 +419,7 @@ fn heightmap_result(
         max_height: hi,
         river_length: out.river_length,
         heights: out.heights,
+        tracks: tracks.filter(|_| out.control.is_some()),
         control: out.control,
         settlement,
         holes: out.holes,
@@ -567,6 +569,7 @@ impl TerrainTiles {
             });
         }
         let side = t.region.size[0];
+        let tracks = pavement.tracks(&lattice, own.with_halo(self.halo));
         // Laid about the world's middle, answered from its zero, which stays
         // where it is when the world grows.
         let [x, z] = self.tiled.middle();
@@ -598,8 +601,45 @@ impl TerrainTiles {
             volumes: Vec::new(),
             volume_envelopes: Vec::new(),
         };
-        heightmap_result(&self.desc, side, side, self.halo, out, stretches)
+        let tracks = tracks.map(Vec::into_flattened);
+        heightmap_result(&self.desc, side, side, self.halo, out, tracks, stretches)
     }
+}
+
+/// Laid road `r`, its lattice's zero `off` metres from where it is laid about.
+fn paved(r: &og_worldgen::terrain::Road, [x, z]: [f32; 2]) -> Result<Road, String> {
+    let stations: Vec<_> = (r.stations.iter())
+        .map(|s| [s[0] + x, s[1], s[2] + z, s[3]].map(f64::from))
+        .collect();
+    let bridges = r.bridges.iter().map(|b| b.map(f64::from)).collect();
+    Road::new(&stations, bridges, r.section.clone(), &r.vary, &r.lies)
+        .ok_or_else(|| "a road has two stations or more".into())
+}
+
+/// Where wheels run on the roads of a terrain made whole, RGBA8 for each of
+/// its `columns` × `rows` samples ([`Pavement::tracks`]).
+pub fn tracks(
+    d: &wire::TerrainDesc,
+    out: &og_worldgen::terrain::Generated,
+    [columns, rows]: [u32; 2],
+) -> Result<Option<Vec<u8>>, String> {
+    let size = [d.size.x, d.size.y];
+    let roads = (out.roads.iter())
+        .map(|r| paved(r, size.map(|v| v * 0.5)))
+        .collect::<Result<_, _>>()?;
+    let lattice = Lattice {
+        spacing: [
+            f64::from(size[0] / (columns - 1) as f32),
+            f64::from(size[1] / (rows - 1) as f32),
+        ],
+    };
+    let region = Region {
+        start: [0, 0],
+        size: [columns, rows],
+        halo: 0,
+    };
+    let tracks = Pavement::new(roads).tracks(&lattice, region);
+    Ok(tracks.map(Vec::into_flattened))
 }
 
 impl TerrainTiles {
@@ -608,12 +648,7 @@ impl TerrainTiles {
         let [x, z] = self.tiled.middle();
         let roads = (m.roads.iter())
             .map(|r| {
-                let stations: Vec<_> = (r.stations.iter())
-                    .map(|s| [s[0] + x, s[1], s[2] + z, s[3]].map(f64::from))
-                    .collect();
-                let bridges = r.bridges.iter().map(|b| b.map(f64::from)).collect();
-                let mut road = Road::new(&stations, bridges, r.section.clone(), &r.vary, &r.lies)
-                    .ok_or("a road has two stations or more")?;
+                let mut road = paved(r, [x, z])?;
                 if let Some(d) = stone(&self.desc, r) {
                     road.works = Some(crate::stone_works(d, &road)?);
                 }
@@ -792,7 +827,8 @@ pub(crate) fn heightmap(
     preserve: Option<&[u8]>,
 ) -> Result<wire::HeightmapResult, String> {
     let (out, columns, rows) = generate(d, heights, preserve)?;
-    heightmap_result(d, columns, rows, 0, out, Vec::new())
+    let tracks = tracks(d, &out, [columns, rows])?;
+    heightmap_result(d, columns, rows, 0, out, tracks, Vec::new())
 }
 
 fn generate(
@@ -900,6 +936,7 @@ pub fn og_procgen_basin(
             }
         })
         .collect();
+    let tracks = tracks(&d, &out, [columns, rows])?;
     Ok(wire::BasinResult {
         cliffs,
         water: wire::BasinWater {
@@ -912,7 +949,7 @@ pub fn og_procgen_basin(
         shore: out.shore.take(),
         scree: out.scree.take(),
         apron: out.aprons.take(),
-        terrain: heightmap_result(&d, columns, rows, 0, out, Vec::new())?,
+        terrain: heightmap_result(&d, columns, rows, 0, out, tracks, Vec::new())?,
     })
 }
 

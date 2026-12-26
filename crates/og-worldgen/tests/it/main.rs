@@ -3205,6 +3205,7 @@ fn agree(world: &og_worldgen::terrain::Tiled, m: &og_worldgen::terrain::Macro, a
     }
 }
 
+mod tracks;
 mod volume;
 
 /// A materials stage appended after the roads and plots (painting their

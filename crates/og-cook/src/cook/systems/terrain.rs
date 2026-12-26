@@ -290,6 +290,7 @@ pub(crate) struct TerrainDoc {
     pub size: Option<[f32; 2]>,
     pub tile: u32,
     pub height_blend: f32,
+    pub tracks: og_render_data::TrackLook,
     pub cast_shadows: bool,
     pub collision: bool,
     pub lod_spacing: f32,
@@ -475,6 +476,17 @@ pub(crate) fn declaration(
         height_blend: input
             .height_blend
             .unwrap_or(og_render_data::terrain::DEFAULT_HEIGHT_BLEND),
+        tracks: {
+            let t = input.tracks.map(|t| t.0).unwrap_or_default();
+            og_render_data::TrackLook {
+                bright: t.bright,
+                smooth: t.smooth,
+                depth: t.depth,
+                loose: t.loose,
+                ragged: t.ragged,
+                wet: t.wet,
+            }
+        },
         cast_shadows: input.cast_shadows.unwrap_or(true),
         collision: input.collision.unwrap_or(true),
         control,
@@ -948,7 +960,7 @@ impl Field {
                 None
             };
             let control = if r.bool()? {
-                Some((r.u32()?, r.u32()?))
+                Some((r.u32()?, r.u32()?, r.bool()?))
             } else {
                 None
             };
@@ -978,10 +990,11 @@ impl Field {
             rows,
             heights,
             control: match control {
-                Some((width, height)) => Some(og_render_data::TerrainControl {
+                Some((width, height, tracks)) => Some(og_render_data::TerrainControl {
                     width,
                     height,
                     rgba: blob.raw("control").ok()?.into(),
+                    tracks,
                 }),
                 None => None,
             },
@@ -1023,6 +1036,7 @@ impl Field {
         if let Some(c) = &self.control {
             w.u32(c.width);
             w.u32(c.height);
+            w.bool(c.tracks);
         }
         w.bool(self.water.is_some());
         w.bool(self.tiled);
@@ -1100,6 +1114,7 @@ pub(crate) fn field(
                 width,
                 height,
                 rgba: rgba.into(),
+                tracks: false,
             }),
         )
     };
@@ -1231,16 +1246,20 @@ pub(crate) fn field(
         made.cliffs.extend(foundations(d, &made.plots)?);
         og_generation::age_cliffs(d, &mut made.cliffs)?;
         og_generation::tint_cliffs(d, &mut made.cliffs)?;
-        // The materials' pages, then empty ones up to the layers'.
+        // The materials' pages, then empty ones up to the layers', then the
+        // roads' wheel tracks.
+        let tracks = og_generation::tracks(d, &made, [columns, rows])?;
         let control = match made.control {
             Some(mut rgba) => {
                 let page = (columns * rows * 4) as usize;
                 let pages = doc.layers.len().div_ceil(4).max(rgba.len() / page);
                 rgba.resize(page * pages, 0);
+                rgba.extend(tracks.iter().flatten());
                 Some(og_render_data::TerrainControl {
                     width: columns,
                     height: rows,
                     rgba: rgba.into(),
+                    tracks: tracks.is_some(),
                 })
             }
             None => images,
@@ -1312,6 +1331,7 @@ pub(crate) fn field(
                 width: map.columns,
                 height: map.rows,
                 rgba: rgba.into(),
+                tracks: false,
             });
         }
     }
@@ -1550,6 +1570,13 @@ pub(crate) fn cook_terrain(
         river_length,
         holes: hole_cells,
         control_pages: layout.pages,
+        tracks: u32::from(layout.tracks),
+        track_bright: doc.tracks.bright,
+        track_smooth: doc.tracks.smooth,
+        track_depth: doc.tracks.depth,
+        track_loose: doc.tracks.loose,
+        track_ragged: doc.tracks.ragged,
+        track_wet: doc.tracks.wet,
         rivers: water.river_count(),
         lakes: water.lakes.len() as u32,
     };

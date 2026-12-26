@@ -117,7 +117,7 @@ pub use telemetry::{
 };
 pub use terrain::{
     DEFAULT_TERRAIN_BUDGET, MAX_TERRAIN_LAYERS, MAX_TERRAIN_LEVELS, TerrainControl, TerrainData,
-    TerrainLayer, TerrainLod, TerrainSampler,
+    TerrainLayer, TerrainLod, TerrainSampler, TrackLook,
 };
 pub use terrain::{edits as terrain_edits, stamp as terrain_stamp};
 pub use terrain_tiles::{

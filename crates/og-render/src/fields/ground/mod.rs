@@ -48,6 +48,8 @@ pub struct Terrain {
     /// How much the layers' heights (their albedo's alpha) sharpen their
     /// transitions (0: weights alone).
     pub height_blend: f32,
+    /// How the ruts its control map places are drawn.
+    pub tracks: TrackLook,
     pub cast_shadows: bool,
     pub lod: TerrainLod,
     /// Streamed tiles fade in over their parents as they arrive; `false`
@@ -77,6 +79,7 @@ impl Terrain {
             transform: Mat4::IDENTITY,
             layers: TerrainLayer::defaults(),
             height_blend: DEFAULT_HEIGHT_BLEND,
+            tracks: TrackLook::default(),
             cast_shadows: true,
             lod: TerrainLod::default(),
             fade_in: true,

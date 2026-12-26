@@ -57,6 +57,7 @@ pub(super) fn ground(c0: i64, r0: i64, n: i64, halo: i64, field: Field) -> Terra
             width: side,
             height: side,
             rgba: texels.concat().into(),
+            tracks: false,
         }),
         holes: Some(cut(0)),
         halo: (halo > 0).then(|| TerrainHalo {

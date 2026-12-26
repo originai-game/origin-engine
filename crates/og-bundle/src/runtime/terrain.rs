@@ -34,6 +34,8 @@ pub struct CookedTerrain {
     pub range: (f32, f32),
     pub layers: Vec<CookedTerrainLayer>,
     pub height_blend: f32,
+    /// How the ruts its control map places are drawn.
+    pub tracks: og_render_data::TrackLook,
     pub lod: og_render_data::TerrainLod,
     pub cast_shadows: bool,
     /// Whether the game gets a height-field collider for it.
@@ -400,6 +402,7 @@ impl CookedTerrain {
                 width: w as u32,
                 height: hgt as u32,
                 rgba: rgba.into(),
+                tracks: l.tracks,
             }));
         }
         let mut out = vec![0u8; w * hgt * 4 * pages];
@@ -429,6 +432,7 @@ impl CookedTerrain {
             width: w as u32,
             height: hgt as u32,
             rgba: out.into(),
+            tracks: l.tracks,
         }))
     }
 
@@ -600,6 +604,7 @@ impl Bundle {
             return Err(invalid(&blob, "control_pages exceeds limit (16)"));
         }
         layout.pages = m.control_pages.max(1);
+        layout.tracks = m.tracks != 0;
         if layout.control != m.control || layout.levels != m.levels {
             return Err(invalid(&blob, "the tile layout does not match its cook"));
         }
@@ -668,6 +673,14 @@ impl Bundle {
             range: (m.height_min, m.height_max),
             layers: out,
             height_blend: m.height_blend,
+            tracks: og_render_data::TrackLook {
+                bright: m.track_bright,
+                smooth: m.track_smooth,
+                depth: m.track_depth,
+                loose: m.track_loose,
+                ragged: m.track_ragged,
+                wet: m.track_wet,
+            },
             lod: og_render_data::TerrainLod {
                 spacing: m.lod_spacing,
                 ring: m.lod_ring,

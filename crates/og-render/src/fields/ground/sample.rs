@@ -122,7 +122,7 @@ impl Ground for TileGround<'_> {
             let b = (b as i64).clamp(0, side - 1);
             texels[(k / 4) * page + ((b * side + a) * 4) as usize + k % 4] as f32 / 255.0
         };
-        let pages = l.pages.max(1) as usize;
+        let pages = (l.pages - u32::from(l.tracks)).max(1) as usize;
         Some(std::array::from_fn(|k| {
             if k / 4 >= pages {
                 return 1.0;

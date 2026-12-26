@@ -252,6 +252,7 @@ pub fn hidden(g: &mut GfxScene) -> Result<(), String> {
             width: cw,
             height: ch,
             rgba: Arc::from(rgba),
+            tracks: false,
         }),
         ..TerrainData::flat(size, w, h)
     });

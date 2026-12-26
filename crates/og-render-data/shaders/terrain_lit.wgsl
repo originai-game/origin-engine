@@ -4,7 +4,8 @@
 // orchestrates: terrain_macro.wgsl (the layers' macro look),
 // terrain_weather.wgsl, terrain_look.wgsl (the layers at a fragment),
 // terrain_far.wgsl (the baked far albedo), terrain_cover.wgsl,
-// terrain_debug.wgsl and terrain_stamp.wgsl (meshes drawn as the ground).
+// terrain_tracks.wgsl (the ruts of its roads), terrain_debug.wgsl and
+// terrain_stamp.wgsl (meshes drawn as the ground).
 //
 // Passes writing depth discard holes. The lit pass over prepass depth
 // uses the same invariant positions and tests for equality instead.
@@ -53,14 +54,15 @@ fn vs(@builtin(vertex_index) vi: u32) -> TerrainOut {
 // resident tile `first` and maps `point`, its drawn face `n_face` lifted
 // `lift` over the field): its layers near the eye (terrain_look), their
 // baked far albedo where a pixel spans a tile's texel (terrain_far), the
-// two blended between; the macro relief over both.
-fn ground_look(first: Resident, s: vec2<f32>, p: vec3<f32>, point: TerrainPoint, n_face: vec3<f32>, lift: f32, dpx: vec3<f32>, dpy: vec3<f32>) -> TerrainLook {
+// two blended between; the macro relief over both; its layers pressed in by
+// `press` (terrain_look).
+fn ground_look(first: Resident, s: vec2<f32>, p: vec3<f32>, point: TerrainPoint, n_face: vec3<f32>, lift: f32, dpx: vec3<f32>, dpy: vec3<f32>, press: f32) -> TerrainLook {
   let n = point.normal;
   let footprint = max(length(dpx), length(dpy));
   let far = terrain_far_from(first, s, dpdxFine(s), dpdyFine(s), footprint);
   var look = TerrainLook(vec3<f32>(0.0), n, 0.0, 0.5);
   if (far.share < 1.0) {
-    look = terrain_look(p, n, shading_pick(p, ground_rule(n, point.control), 0.0), ground_lay(n), n_face, lift, dpx, dpy);
+    look = terrain_look(p, n, shading_pick(p, ground_rule(n, point.control), 0.0), ground_lay(n), n_face, lift, dpx, dpy, press);
   }
   if (far.share > 0.0) {
     let relief = macro_relief(macro_at(p + frame.origin.xyz, n), n, footprint, terrain.far.x, toward_eye(p));
@@ -93,6 +95,7 @@ fn ground_lit(in: TerrainOut, s: vec2<f32>, first: Resident) -> vec4<f32> {
   let dl = vec2<f32>(dpdxFine(in.canopy), dpdyFine(in.canopy));
   // The height (for a displaced ground's lift) in the maps' loop.
   let point = terrain_point_from(first, s, terrain.displace.x > 0.0);
+  let ruts = terrain_ruts(first, s, p, dpx, dpy);
   // Nested, so a pipeline without the views folds the branch away whole.
   if (OG_DEBUG) {
     if (frame.light_color.w > 6.5 && frame.light_color.w < 11.5) {
@@ -112,7 +115,7 @@ fn ground_lit(in: TerrainOut, s: vec2<f32>, first: Resident) -> vec4<f32> {
     let near = 1.0 - smoothstep(0.6 * reach, reach, distance(p, frame.view_pos.xyz));
     n_face = normalize(mix(n_geo, facet, near));
   }
-  let look = ground_look(first, s, p, point, n_face, lift, dpx, dpy);
+  let look = rutted(ground_look(first, s, p, point, n_face, lift, dpx, dpy, ruts.pressed * terrain.track.y), ruts, n_geo);
   let cover = terrain_cover(look.albedo, p, n_geo, max(length(dpx), length(dpy)));
   let roughness = toksvig_roughness(look.roughness, point.variance);
   // A displaced ground's shading takes the relief no normal map draws.
@@ -124,7 +127,7 @@ fn ground_lit(in: TerrainOut, s: vec2<f32>, first: Resident) -> vec4<f32> {
   // the plane and shadowed the joint at its foot in round black specks);
   // and an interpolated normal is neither (its faces turned to a low sun
   // shadowed themselves in squares of shadow texels).
-  let n_shade = cover_lifted_normal(terrain_tilt(point, look.normal, in.relief.zw), dl, dpx, dpy);
+  let n_shade = cover_lifted_normal(terrain_tilt(point, look.normal, in.relief.zw + ruts.slope), dl, dpx, dpy);
   return terrain_shade(in.clip.xy, p, shade_step(p), first, 1.0, cover, n_shade, roughness, n_geo, n_face, look.height, p);
 }
 
