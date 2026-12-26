@@ -137,7 +137,10 @@ impl Tree {
         let roots = std::mem::take(&mut self.paras);
         for &root in &roots {
             self.els[root as usize].queued = false;
-            if !self.els[root as usize].dead {
+            // A text queued while it stood alone may since have joined a
+            // paragraph, which holds its runs now: composed on its own after
+            // it, it would take them back out and draw them a second time.
+            if !self.els[root as usize].dead && self.para_root(root) == root {
                 self.make_para(root);
             }
         }

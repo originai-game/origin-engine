@@ -1385,6 +1385,37 @@ fn subtree_materials_keep_nested_parameters_filters_and_can_be_removed() {
 }
 
 #[test]
+fn a_replaced_span_is_drawn_once() {
+    let mut tree = pack_tree();
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    let span = |b: &mut Batch, text: u32, run: u32| {
+        b.create(text, UiHostTag::Text);
+        b.text(run, "one two three four");
+        b.insert(text, run);
+    };
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::Text);
+    span(&mut b, 2, 3);
+    b.insert(1, 2);
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
+    tree.present(&mut fonts, &mut atlas, &icons);
+    let (_, glyphs) = sharp(&tree);
+    assert!(glyphs > 0);
+    // The paragraph hears of the old span's leaving before the new one is made.
+    let mut b = Batch::default();
+    b.remove(1, 2);
+    b.release(2);
+    span(&mut b, 4, 5);
+    b.insert(1, 4);
+    tree.apply(b.ops()).unwrap();
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(sharp(&tree).1, glyphs);
+}
+
+#[test]
 fn pack_effect_slots_follow_states_and_live_pack_replacement() {
     use og_draw::paint::PaintMaterial;
     use og_render_data::{Burst, ParticleEmitter};
