@@ -1,5 +1,5 @@
 //! Load cooked output: `og cook` turns content/**/*.ts and imported assets into cooked/ (.ogb blobs and the binary manifest cooked/bundle.ogb). The runtime reads only cooked/.
-//! Paths are cooked asset ids: a canonical TS content id (`base/scenes/main`) or an importer's actual output id (`models/ship.glb`). Every blob is checked against the manifest's type, type hash and cook stamp.
+//! Paths are cooked asset ids: a canonical TS content id (`base/scenes/main`) or an importer's actual output id (`base/models/ship`). Every blob is checked against the manifest's type, type hash and cook stamp.
 //! The bundle opens before GameDesc.scene spawns. Manifests and blobs may still be fetching: keep pending handles and query status before instantiating. Pending loads complete at tick boundaries.
 #![og::module(
     load,
@@ -318,7 +318,7 @@ pub fn defaultBundle(
 pub fn gltf(
     /// The world that owns the asset.
     world: World,
-    /// The asset id, such as `models/ship.glb`.
+    /// The asset id, such as `base/models/ship`.
     path: String,
     /// Scene and shadow options.
     desc: GltfDesc,
@@ -365,7 +365,7 @@ pub struct PrefabLink {
 pub fn font(
     /// The world that owns the font.
     world: World,
-    /// The font's asset id, such as `fonts/NotoSansSC-Regular-subset.ttf`.
+    /// The font's asset id, such as `base/fonts/NotoSansSC`.
     path: String,
 ) -> Result<Font> {
 }
@@ -380,12 +380,12 @@ pub fn fontInfo(
 ) -> Result<FontInfo> {
 }
 
-/// Load a cooked sound for the audio module. Sounds are `.wav`, `.mp3`, `.ogg` (Vorbis) and `.flac` files under assets/ (and procedural `file.sfx` declarations): og cook decodes each to 16-bit PCM and encodes it to QOA, so every format plays, streams and loops the same. The asset id keeps the source's extension (`audio/theme.mp3`).
+/// Load a cooked sound for the audio module by its content id. A `.wav`, `.mp3`, `.ogg` (Vorbis) or `.flac` file under assets/ is declared first: `file.import({ kind: "sound", source: "assets/audio/theme.mp3" })` in content/sounds/theme.ts is `base/sounds/theme` (procedural `file.sfx` declarations likewise). og cook decodes each to 16-bit PCM and encodes it to QOA (or to the `codec` it names), so every format plays, streams and loops the same.
 /// A long sound can be cooked in chunks that follow the playheads (SoundInfo.chunks), so it is never resident whole; it plays sample for sample as the whole file would. A sound cooked in chunks cannot join a streaming group.
 pub fn sound(
     /// The world that owns the sound.
     world: World,
-    /// The sound's asset id, such as `audio/blip.wav`.
+    /// The sound's content id, such as `base/sounds/blip`.
     path: String,
 ) -> Result<Sound> {
 }
@@ -408,7 +408,7 @@ pub fn soundVariants(
 pub fn lut(
     /// The world whose renderer owns it.
     world: World,
-    /// The asset id, such as `luts/warm.cube`.
+    /// The asset id, such as `base/luts/warm`.
     path: String,
 ) -> Result<Lut> {
 }
@@ -540,7 +540,7 @@ pub fn uiMaterial(
 pub fn texture(
     /// The world whose renderer owns the texture.
     world: World,
-    /// The texture's asset id, such as `textures/stone.png`.
+    /// The texture's asset id, such as `base/textures/stone`.
     path: String,
 ) -> Result<Texture> {
 }
@@ -585,7 +585,7 @@ pub fn lookInfo(
 pub fn palette(
     /// The world whose renderer owns it.
     world: World,
-    /// The asset id, such as `palettes/dusk.hex`.
+    /// The asset id, such as `base/palettes/dusk`.
     path: String,
 ) -> Result<Palette> {
 }
@@ -637,7 +637,7 @@ pub fn gltfInfo(
 pub fn animation(
     /// The world whose animation owns the assets.
     world: World,
-    /// The model's asset id, such as `models/walker.glb` (a `#anim` suffix is accepted).
+    /// The model's asset id, such as `base/models/walker` (a `#anim` suffix is accepted).
     path: String,
 ) -> Result<Animation> {
 }
@@ -681,7 +681,7 @@ pub fn flipbook(
 pub fn tilemap(
     /// The world whose renderer and tilemaps own it.
     world: World,
-    /// The map's asset id, such as `maps/room.tmj`.
+    /// The map's asset id, such as `base/maps/room`.
     path: String,
 ) -> Result<TilemapInfo> {
 }
