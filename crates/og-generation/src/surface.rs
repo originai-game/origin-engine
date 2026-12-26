@@ -462,38 +462,47 @@ pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
     let mut normal = Vec::with_capacity(n * n * 4);
     let mut orm = Vec::with_capacity(n * n * 4);
     let uv = |i: usize, tap: usize| (i as f32 + (tap as f32 + 0.5) / taps as f32) / n as f32;
-    for y in 0..n {
-        for x in 0..n {
-            let grain = if let Some(section) = &cut {
-                solid::sample(&d, section.point(x as f64, y as f64))
-            } else {
-                let mut mean = Grain::default();
-                let share = 1. / (taps * taps) as f32;
-                for tap in 0..taps * taps {
-                    let (u, v) = (uv(x, tap % taps), uv(y, tap / taps));
-                    let g = sample(d.pattern, d.seed, u, v, d.weathering, fineness);
-                    mean.height += share * g.height;
-                    mean.roughness += share * g.roughness;
-                    mean.metal += share * g.metal;
-                    for (sum, t) in mean.tint.iter_mut().zip(g.tint) {
-                        *sum += share * t;
-                    }
+    let texel = |x: usize, y: usize| {
+        let grain = if let Some(section) = &cut {
+            solid::sample(&d, section.point(x as f64, y as f64))
+        } else {
+            let mut mean = Grain::default();
+            let share = 1. / (taps * taps) as f32;
+            for tap in 0..taps * taps {
+                let (u, v) = (uv(x, tap % taps), uv(y, tap / taps));
+                let g = sample(d.pattern, d.seed, u, v, d.weathering, fineness);
+                mean.height += share * g.height;
+                mean.roughness += share * g.roughness;
+                mean.metal += share * g.metal;
+                for (sum, t) in mean.tint.iter_mut().zip(g.tint) {
+                    *sum += share * t;
                 }
-                mean
-            };
-            let h = grain.height.clamp(0., 1.);
-            let wet = smoothstep(0., 1., d.moisture * (2. - h));
-            height[(y + 1) * stride + x + 1] = h;
-            for (color, tint) in base.into_iter().zip(grain.tint) {
-                let value = color * tint.max(0.) * (1. - 0.52 * wet);
-                albedo.push(linear_to_srgb8(value));
             }
-            albedo.push(byte(h));
-            // What stands out of the film is dark but hardly smoother: its
-            // pores are full, its grain is bare. The gloss lies in patches.
-            let damp = grain.roughness * (1. - 0.1 * wet);
-            let sheen = damp + (damp.min(0.3) - damp) * smoothstep(-0.06, 0.06, level - h);
-            orm.extend([255, byte(sheen), byte(grain.metal), 255]);
+            mean
+        };
+        let h = grain.height.clamp(0., 1.);
+        let wet = smoothstep(0., 1., d.moisture * (2. - h));
+        let [r, g, b] =
+            [0, 1, 2].map(|i| linear_to_srgb8(base[i] * grain.tint[i].max(0.) * (1. - 0.52 * wet)));
+        // What stands out of the film is dark but hardly smoother: its
+        // pores are full, its grain is bare. The gloss lies in patches.
+        let damp = grain.roughness * (1. - 0.1 * wet);
+        let sheen = damp + (damp.min(0.3) - damp) * smoothstep(-0.06, 0.06, level - h);
+        (
+            h,
+            [r, g, b, byte(h)],
+            [255, byte(sheen), byte(grain.metal), 255],
+        )
+    };
+    let rows: Vec<usize> = (0..n).collect();
+    let rows = og_lanes::map(og_lanes::Site::Worldgen, &rows, 8, |&y| {
+        (0..n).map(|x| texel(x, y)).collect::<Vec<_>>()
+    });
+    for (y, row) in rows.into_iter().enumerate() {
+        for (x, (h, color, gloss)) in row.into_iter().enumerate() {
+            height[(y + 1) * stride + x + 1] = h;
+            albedo.extend(color);
+            orm.extend(gloss);
         }
     }
     if d.bands > 0 {
