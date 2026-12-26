@@ -33,23 +33,32 @@ pub struct Dress {
     pub sink: f32,
     /// The open height it needs straight above (m); 0: any will do.
     pub headroom: f32,
+    /// Whether the surface is the ground itself, which cannot bury it.
+    pub ground: bool,
 }
 
-/// What lies over a mesh's faces: the mesh itself and the ground it stands in.
+/// What lies over a surface: bodies and the ground they stand in.
 pub struct Cover {
-    mesh: Solid,
-    ground: Option<(Lattice, Field<f32>)>,
+    bodies: Solid,
+    /// Whether nothing stands inside a body, whatever headroom it asks for.
+    pub solid: bool,
+    pub ground: Option<(Lattice, Field<f32>)>,
 }
 
 impl Cover {
-    pub fn new(corners: &[[Vec3; 3]], ground: Option<(Lattice, Field<f32>)>) -> Cover {
+    pub fn new(
+        corners: Vec<[Vec3; 3]>,
+        solid: bool,
+        ground: Option<(Lattice, Field<f32>)>,
+    ) -> Cover {
         Cover {
-            mesh: Solid::new(corners.to_vec()),
+            bodies: Solid::new(corners),
+            solid,
             ground,
         }
     }
 
-    /// Whether a place on the mesh is under the ground.
+    /// Whether a place is under the ground.
     fn buried(&self, at: Vec3) -> bool {
         self.ground.as_ref().is_some_and(|(lattice, heights)| {
             ground::value(lattice, heights, f64::from(at.x), f64::from(at.z))
@@ -61,8 +70,8 @@ impl Cover {
     /// body leaves through a face that looks up: such a place is inside it,
     /// however roomy.
     fn low(&self, at: Vec3, normal: Vec3, room: f32) -> bool {
-        (self.mesh.hit(at + normal * 1e-3, Vec3::Y, false))
-            .is_some_and(|(far, t, _)| far < room || self.mesh.normal(t).y > 0.0)
+        (self.bodies.hit(at + normal * 1e-3, Vec3::Y, false))
+            .is_some_and(|(far, t, _)| far < room || self.bodies.normal(t).y > 0.0)
     }
 }
 
@@ -156,8 +165,8 @@ pub fn dress(
         }
         taken.entry([x, y, z]).or_default().push(s.at);
         if !s.stands
-            || cover.buried(s.at)
-            || d.headroom > 0.0 && cover.low(s.at, s.normal, d.headroom)
+            || !d.ground && cover.buried(s.at)
+            || (cover.solid || d.headroom > 0.0) && cover.low(s.at, s.normal, d.headroom)
         {
             continue;
         }
