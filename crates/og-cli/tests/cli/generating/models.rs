@@ -693,8 +693,29 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
             }
         }
         assert!(bending > 0, "{id} bends no hinge");
-        for name in ["eyes_closed_l", "eyes_closed_r", "jaw_drop", "lips_part"] {
-            assert!(body.morphs[0].names.iter().any(|n| n == name), "no {name}");
+        let names = &head[0].names;
+        assert_eq!(
+            &names[..8],
+            [
+                "eyes_closed_l",
+                "eyes_closed_r",
+                "lip_corner_puller_l",
+                "lip_corner_puller_r",
+                "cheek_raiser_l",
+                "cheek_raiser_r",
+                "jaw_drop",
+                "lips_part"
+            ]
+        );
+        assert_eq!(names.len(), 69);
+        for (i, name) in names.iter().enumerate() {
+            assert!(!name.is_empty() && !names[..i].contains(name));
+            assert_eq!(rig.morph_index(name), Some(i as u32));
+            assert!(
+                head.iter()
+                    .any(|m| m.positions[i].iter().any(|d| d.length() > 0.0005)),
+                "{id}: inert {name}"
+            );
         }
     }
 
