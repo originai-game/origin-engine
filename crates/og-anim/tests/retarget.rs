@@ -101,6 +101,49 @@ fn natural_stance_keeps_hip_width_without_the_bind_spread() {
 }
 
 #[test]
+fn natural_stance_preserves_lean_across_spine_proportions() {
+    let mut source = skeleton();
+    source.nodes[3].name = "neck".into();
+    let mut target = source.clone();
+    target.nodes[2].rest.translation.y = 0.45;
+    target.nodes[3].rest.translation.y = 0.25;
+    let map = HumanoidMap::detect(&source);
+    let bend = clip(
+        "bend",
+        1.,
+        &[],
+        vec![
+            (
+                1,
+                "hips",
+                ChannelPath::Rotation,
+                4,
+                Box::new(|_| Quat::IDENTITY.to_array().to_vec()),
+            ),
+            (
+                2,
+                "spine",
+                ChannelPath::Rotation,
+                4,
+                Box::new(|t| Quat::from_rotation_x(t * 0.8).to_array().to_vec()),
+            ),
+        ],
+    );
+    let options = RetargetOptions {
+        natural_stance: true,
+        ..Default::default()
+    };
+    let out = retarget(&source, &map, &target, &map, &bend, &options).unwrap();
+    for t in [0.25, 0.75] {
+        let p = at(&target, &out.clip, t);
+        let s = at(&source, &bend, t);
+        let axis = |pose: &[Trs]| (pose[3].translation - pose[1].translation).normalize();
+        assert!(axis(&s).distance(axis(&p)) < 1e-4);
+        assert!(p[1].rotation.abs_diff_eq(Quat::IDENTITY, 1e-5));
+    }
+}
+
+#[test]
 fn palm_roll_uses_the_knuckles_without_moving_the_middle_axis() {
     let mut source = skeleton();
     for (name, z) in [

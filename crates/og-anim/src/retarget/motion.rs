@@ -835,6 +835,7 @@ pub struct PreparedRetarget {
     face: Quat,
     k: f32,
     correction: [Quat; HUMAN_BONE_COUNT],
+    torso: Vec<(usize, usize, f32)>,
     stance: [(Vec3, Vec3); 2],
     source_tips: [Vec3; 2],
     toe_tips: [Vec3; 2],
@@ -1026,6 +1027,27 @@ impl PreparedRetarget {
         if moves_hips {
             emit[HIPS] = true;
         }
+        // The same segment directions give different hip-to-neck leans
+        // when the rigs divide their spines in different proportions.
+        // Only adjust complete animated chains, never a partial layer.
+        let mut torso = Vec::new();
+        if options.natural_stance && emit[HIPS] && emit[SPINE] && both(NECK) {
+            let mut from = HIPS;
+            for to in (SPINE..=NECK).filter(|&b| both(b)) {
+                if !emit[from] {
+                    torso.clear();
+                    break;
+                }
+                let a = t_rest[target_map.nodes[from] as usize].translation;
+                let b = t_rest[target_map.nodes[to] as usize].translation;
+                torso.push((
+                    source_map.nodes[from] as usize,
+                    source_map.nodes[to] as usize,
+                    a.distance(b),
+                ));
+                from = to;
+            }
+        }
         let th = target_map.nodes[HIPS] as usize;
         // Twist bones on segments the clip moves (the segment or its next bone).
         let twists: Vec<TwistBone> = twist_bones(target, target_map, &t_rest)
@@ -1125,6 +1147,7 @@ impl PreparedRetarget {
             face,
             k,
             correction,
+            torso,
             stance,
             source_tips,
             toe_tips,
@@ -1204,6 +1227,22 @@ impl PreparedRetarget {
         let mut first_plant = [None; 2];
         for i in 0..clip.frames {
             let ms = window[0].as_ref().unwrap();
+            let lean = self.torso.split_first().and_then(|(base, upper)| {
+                let segment = |&(a, b, length): &(usize, usize, f32)| {
+                    (ms[b].translation - ms[a].translation).normalize_or_zero() * length
+                };
+                let pelvis = segment(base);
+                let spine: Vec3 = upper.iter().map(segment).sum();
+                let axis = (ms[source_map.nodes[NECK] as usize].translation - ms[sh].translation)
+                    .try_normalize()?;
+                // Intersect the hip-to-neck ray with the spine's reach above
+                // the pelvis. At tangency the spine cancels only lateral error.
+                let lateral = pelvis - axis * pelvis.dot(axis);
+                let along = (spine.length_squared() - lateral.length_squared())
+                    .max(0.)
+                    .sqrt();
+                Some(rotation_arc(spine, axis * along - lateral))
+            });
             let desired = |b: usize| -> Quat {
                 let s = source_map.nodes[b] as usize;
                 let tb = target_map.nodes[b] as usize;
@@ -1230,6 +1269,9 @@ impl PreparedRetarget {
                         Some(h) if both(h) => {
                             let hand = target_map.nodes[h] as usize;
                             unit(mt[hand].rotation * desired(h).conjugate() * desired(b))
+                        }
+                        _ if (SPINE..NECK).contains(&b) => {
+                            lean.map_or_else(|| desired(b), |swing| swing * desired(b))
                         }
                         _ => desired(b),
                     };
