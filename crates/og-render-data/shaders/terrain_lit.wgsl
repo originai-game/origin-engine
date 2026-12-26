@@ -25,8 +25,6 @@ struct TerrainOut {
   // a bit apart in the two leaves pinholes to the background.
   @invariant @builtin(position) clip: vec4<f32>,
   @location(0) world: vec3<f32>,
-  @location(1) cur_clip: vec4<f32>,
-  @location(2) prev_clip: vec4<f32>,
   // The point in the terrain's space (its maps are laid out there).
   @location(3) local: vec3<f32>,
   // The displaced surface's slope (terrain_relief: xy its `slope`, zw
@@ -46,8 +44,6 @@ fn vs(@builtin(vertex_index) vi: u32) -> TerrainOut {
   o.clip = frame.view_proj * vec4<f32>(p, 1.0);
   o.world = p;
   o.local = v.local;
-  o.cur_clip = terrain.view_proj * vec4<f32>(p, 1.0);
-  o.prev_clip = terrain.prev_view_proj * vec4<f32>(p, 1.0);
   o.relief = v.relief;
   o.canopy = canopy;
   return o;
@@ -290,8 +286,8 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, step: ShadeStep, reads: Resident
 // drawn normal, `n_geo` the field's (or the stamp's) the weather lies by,
 // `layers` its estimated roughness and neutral height. Reflections
 // include the weather's gloss but not individual texture hollows.
-fn terrain_prepass_out(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, n_geo: vec3<f32>, layers: vec2<f32>, cur_clip: vec4<f32>, prev_clip: vec4<f32>) -> PrepassTargets {
-  let md = pack_motion_depth(cur_clip, prev_clip);
+fn terrain_prepass_out(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, n_geo: vec3<f32>, layers: vec2<f32>) -> PrepassTargets {
+  let md = moved_motion_depth(terrain.view_proj, terrain.prev_view_proj, p, vec3<f32>(0.0));
   let wet = wet_decal_gloss(frag, p, n, n_geo, clamp(layers.x, 0.04, 1.0));
   let g = weather_gloss(wet.w, 0.0, wet.xyz, n_geo, p, terrain_cavity(layers.y), 1.0, WEATHER_GROUND);
   var o: PrepassTargets;
@@ -321,7 +317,7 @@ fn ground_prepass(in: TerrainOut, s: vec2<f32>, first: Resident) -> PrepassTarge
   }
   let roughness = toksvig_roughness(layers.x, point.variance);
   let n = cover_lifted_normal(terrain_tilt(point, point.normal, in.relief.xy), dl, dpx, dpy);
-  return terrain_prepass_out(in.clip.xy, in.world, n, point.normal, vec2<f32>(roughness, layers.y), in.cur_clip, in.prev_clip);
+  return terrain_prepass_out(in.clip.xy, in.world, n, point.normal, vec2<f32>(roughness, layers.y));
 }
 
 @fragment

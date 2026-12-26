@@ -117,6 +117,7 @@ impl Renderer {
             shader: m.shader,
             lean: m.lean && !r.worn,
             worn: r.worn,
+            moves: true,
             reveal: r.reveal,
             compact: r.dequant.is_some(),
             array: r.array,
@@ -126,6 +127,38 @@ impl Renderer {
             layers: r.layers,
             reach: r.reach,
             crowd: None,
+        }
+    }
+
+    /// Marks the batches none of whose instances moved since the frame before
+    /// ([`Batch::moves`]); `submission`: per sorted instance, its index in
+    /// the scene's list. The instances the producer promises are still are
+    /// not compared, and a batch that moves stops at its first that does.
+    pub(crate) fn note_moves(
+        scene: &RenderScene,
+        batches: &mut [Batch],
+        submission: &[u32],
+        objects_moved: bool,
+    ) {
+        let objects = &scene.objects;
+        let previous = &objects.previous_transforms;
+        let compared = previous.len() == objects.instances.len();
+        let promised = if objects.kept.still {
+            objects.kept.count
+        } else {
+            0
+        };
+        let mut dirty = objects.dirty_instances.clone();
+        dirty.sort_unstable();
+        let moved = |&i: &u32| {
+            let at = i as usize;
+            i != u32::MAX
+                && (at >= promised || dirty.binary_search(&i).is_ok())
+                && !instances::same_transform(&previous[at], &objects.instances[at].transform)
+        };
+        for b in batches {
+            let members = b.first as usize..(b.first + b.count) as usize;
+            b.moves = objects_moved && compared && submission[members].iter().any(moved);
         }
     }
 

@@ -422,6 +422,7 @@ mod tests {
             dissolve: false,
             reveal: false,
             worn: false,
+            moves: true,
             compact: false,
             array: false,
             foliage: false,

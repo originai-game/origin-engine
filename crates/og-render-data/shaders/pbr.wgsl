@@ -290,8 +290,8 @@ struct PrepassOut {
   @location(2) uv: vec2<f32>,
   @location(3) color: vec4<f32>,
   @location(4) local_pos: vec3<f32>,
-  @location(5) cur_clip: vec4<f32>,
-  @location(6) prev_clip: vec4<f32>,
+  // How far the point has come since the frame before (`moved_motion_depth`).
+  @location(6) moved: vec3<f32>,
   // Which object this is (`object_id`), for the outline pass; bit 8 set
   // on a skinned instance (vs_prepass_skinned).
   // Note: @location(7) is reserved for `array_lit_source` (`layer: u32`).
@@ -500,6 +500,10 @@ fn prepass_vertex(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn) -> Prepass
   return prepass_vertex_from(model, prev, v, v.position, v.normal);
 }
 
+// Whether the drawn instances may have moved since the frame before
+// (pipeline_features.rs `MOVES`).
+override OG_MOVES: bool = true;
+
 // A material can displace along the normal, so replay both the position
 // and the orientation of a swaying leaf in the previous draw.
 fn prepass_vertex_from(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn, before: vec3<f32>, before_normal: vec3f) -> PrepassOut {
@@ -513,7 +517,8 @@ fn prepass_vertex_from(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn, befor
   p.local_pos = o.local_pos;
   p.affine = o.affine;
   p.tangent = o.tangent;
-  p.cur_clip = fx.view_proj_unjittered * vec4<f32>(o.world_pos, 1.0);
+  p.object = object_id(model[0].xyz, model[1].xyz, model[2].xyz, model[3].xyz);
+  if (!OG_MOVES) { return p; }
   var previous = prev * vec4<f32>(before, 1.0);
   // Where a material shader's vertex_offset put it the frame before, only
   // in a frame whose motion vectors are read (fx.motion.x), as the skinned
@@ -535,8 +540,7 @@ fn prepass_vertex_from(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn, befor
     h.wind = frame.foliage_wind[1][0];
     previous = vec4<f32>(previous.xyz + vertex_offset(h, previous_shader_params()), previous.w);
   }
-  p.prev_clip = mul_point(fx.prev_view_proj, previous);
-  p.object = object_id(model[0].xyz, model[1].xyz, model[2].xyz, model[3].xyz);
+  p.moved = o.world_pos - previous.xyz;
   return p;
 }
 

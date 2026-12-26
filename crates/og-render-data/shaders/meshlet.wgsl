@@ -463,8 +463,7 @@ fn fs_prepass_meshlet_resolve(in: MeshletResolveOut) -> MeshletResolvePrepass {
   p.local_pos = r.v.local_pos;
   p.affine = r.v.affine;
   p.tangent = r.v.tangent;
-  p.cur_clip = fx.view_proj_unjittered * vec4<f32>(r.v.world_pos, 1.0);
-  p.prev_clip = mul_point(fx.prev_view_proj, vec4<f32>(prev_world, 1.0));
+  p.moved = r.v.world_pos - prev_world;
   p.object = r.object;
   hook_front = r.front;
   let t = prepass_targets(p);

@@ -132,8 +132,7 @@ struct CustomPrepassOut {
   @location(3) color: vec4<f32>,
   @location(4) local: vec3<f32>,
   @location(5) data: vec4<f32>,
-  @location(6) cur_clip: vec4<f32>,
-  @location(7) prev_clip: vec4<f32>,
+  @location(7) moved: vec3<f32>,
   @location(8) @interpolate(flat, either) moves: u32,
 };
 
@@ -144,7 +143,7 @@ struct CustomPrevIn {
   @location(14) p3: vec3<f32>,
 };
 
-fn custom_prepass(o: CustomOut, prev_world: vec3<f32>) -> CustomPrepassOut {
+fn custom_prepass(o: CustomOut, moved: vec3<f32>) -> CustomPrepassOut {
   var p: CustomPrepassOut;
   p.clip = o.clip;
   p.world = o.world;
@@ -154,8 +153,7 @@ fn custom_prepass(o: CustomOut, prev_world: vec3<f32>) -> CustomPrepassOut {
   p.local = o.local;
   p.data = o.data;
   p.moves = o.moves;
-  p.cur_clip = fx.view_proj_unjittered * vec4<f32>(o.world, 1.0);
-  p.prev_clip = fx.prev_view_proj * vec4<f32>(prev_world, 1.0);
+  p.moved = moved;
   return p;
 }
 
@@ -165,7 +163,7 @@ fn vs_prepass(v: CustomVertexIn, i: CustomInstanceIn, prev: CustomPrevIn) -> Cus
   // The vertex entry's displacement carried onto last frame's transform.
   let now = instance_matrix(i.m0, i.m1, i.m2, i.m3) * vec4<f32>(v.position, 1.0);
   let before = instance_matrix(prev.p0, prev.p1, prev.p2, prev.p3) * vec4<f32>(v.position, 1.0);
-  return custom_prepass(o, o.world + before.xyz - now.xyz);
+  return custom_prepass(o, now.xyz - before.xyz);
 }
 
 @vertex
@@ -208,7 +206,7 @@ fn vs_prepass_skinned(@builtin(vertex_index) vi: u32, v: CustomVertexIn, i: Cust
     now_w = (model * vec4<f32>(now_pos, 1.0)).xyz;
     prev_w = (prev_model * vec4<f32>(prev_pos, 1.0)).xyz;
   }
-  return custom_prepass(o, o.world + prev_w - now_w);
+  return custom_prepass(o, now_w - prev_w);
 }
 
 @fragment
@@ -239,7 +237,7 @@ fn fs_prepass(in: CustomPrepassOut, @builtin(front_facing) front: bool) -> Prepa
     let rough = specular_aa(g.s.roughness, dpdxFine(n), dpdyFine(n));
     reflectivity = reflectivity_bits(rough, g.s.metallic);
   }
-  let md = pack_motion_depth(in.cur_clip, in.prev_clip);
+  let md = moved_motion_depth(fx.view_proj_unjittered, fx.prev_view_proj, in.world, in.moved);
   var t: PrepassTargets;
   t.gbuffer = vec4<f32>(oct_encode(n), md.xy);
   t.motion_depth = md.z;
