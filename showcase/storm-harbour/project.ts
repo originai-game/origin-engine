@@ -16,7 +16,7 @@ export default defineProject({
   publish: { probe: "player", out: "dist", gate: "none" },
   create: {
   "form": "3d",
-  "genre": "action-platformer",
+  "genre": "open-world",
   "view": "third-person-3d",
   "look": "cinematic",
   "platform": "desktop",

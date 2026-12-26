@@ -1,9 +1,29 @@
 {
   "files": [
     {
+      "path": "assets/anim/quaternius-ual/UAL1_Standard.glb",
+      "sha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997",
+      "size": 7618436,
+      "visibility": "public",
+      "source": "https://github.com/WaviestSun/atelier-packs/releases/download/characters-1/Universal-Animation-Library-Standard.zip",
+      "licence": "Quaternius, CC0 1.0 Universal"
+    },
+    {
       "path": "assets/audio/storm.mp3",
       "sha256": "c5bb7381d365ae3fca2f84802074685465d0dbea8377ee90308b4a3dbbfdb7b5",
       "size": 3600620,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/characters/crew.glb",
+      "sha256": "517abf6504fd3086efb9a18d861a47ae0b7281db6215efb89994849531d3d463",
+      "size": 2987340,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/characters/fisher.glb",
+      "sha256": "ba25362f7a03559be7e5db863f2ab46343c1ce2c57007d59b24c323f67db78fb",
+      "size": 3048524,
       "visibility": "public"
     },
     {
@@ -202,6 +222,12 @@
       "path": "assets/models/lifeboat.glb",
       "sha256": "5cdc340c167eab71868b58c9b7f11eecd714078686b7267a62153f156951c2dd",
       "size": 17090384,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/trawler.glb",
+      "sha256": "b652c67621366c94fc031a38246a41ac3a95593d8555446edc0612feda5d5ee2",
+      "size": 20110984,
       "visibility": "public"
     }
   ]

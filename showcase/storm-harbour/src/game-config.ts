@@ -7,7 +7,7 @@ export const gameConfig = {
     "en",
     "zh-CN"
   ],
-  "genre": "action-platformer",
+  "genre": "open-world",
   "languageNames": {
     "en": "English",
     "zh-CN": "中文（中国）"

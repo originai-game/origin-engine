@@ -2,7 +2,9 @@
 // sea, driven by propellers that push only while they are under water. Its
 // keel holds it to its course; the seas do the rest.
 import { bool, defineComponent, defineEvent, defineSystem, f32, math, og, u32, vec3, type World } from "@origingame/engine";
-import { DRAFT, LENGTH, MASS, PROPELLER, hullIndices, hullPoints } from "../lib/hull.ts";
+import { DRAFT, LENGTH, LIFEBOAT, MASS, PROPELLER, hullIndices, hullPoints } from "../lib/hull.ts";
+import { Mission, Survivor } from "./mission-state.ts";
+import { Pilot, pilotWish } from "./pilot.ts";
 import { must } from "./must.ts";
 import { SEA, SEA_READS, waterAt } from "./sea.ts";
 
@@ -43,13 +45,13 @@ export function startBoat(world: World): void {
     { control: "pad.leftXY" },
   ] }));
 
-  const geometry = must(og.render.bufferGeometry(world, { positions: new Float32Array(hullPoints()), indices: new Uint32Array(hullIndices()), crease: 0.5, physics: true }));
+  const geometry = must(og.render.bufferGeometry(world, { positions: new Float32Array(hullPoints(LIFEBOAT)), indices: new Uint32Array(hullIndices(LIFEBOAT)), crease: 0.5, physics: true }));
   const sea = world.find(SEA)!;
   const boat = must(world.spawn({ name: BOAT, position: { x: 0, y: waterAt(world, sea, 0, 0) + 0.2, z: 0 } }));
   must(world.insert(boat, Boat, {}));
   must(world.insert(boat, og.RigidBody, { kind: "dynamic", mass: MASS, centerOfMass: { x: 0, y: -0.45, z: -0.9 }, canSleep: false }));
   must(world.insert(boat, og.Collider, { shape: "convex", mesh: geometry, friction: 0.3, restitution: 0.1 }));
-  must(world.insert(boat, og.Buoyancy, { waterDensity: 1025, samples: 9, drag: 7, dragAxes: { x: 1, y: 1, z: 0.02 }, angularDrag: 0 }));
+  must(world.insert(boat, og.Buoyancy, { waterDensity: 1025, samples: 7, drag: 7, dragAxes: { x: 1, y: 1, z: 0.02 }, angularDrag: 0 }));
 
   must(world.instantiate(must(og.load.gltf(world, "base/models/lifeboat")), { name: `${BOAT}/body`, parent: boat, position: { x: 0, y: -DRAFT, z: 0 } }));
 
@@ -65,7 +67,7 @@ export function startBoat(world: World): void {
 
 export const Helm = defineSystem(
   "Helm",
-  { reads: [...SEA_READS, og.Input, og.Velocity, og.RigidBody, og.Collider, og.Buoyancy], writes: [Boat, Slam, og.Transform, og.Vfx], state: "session", value: "playing" },
+  { reads: [...SEA_READS, Pilot, Mission, Survivor, og.Input, og.Velocity, og.RigidBody, og.Collider, og.Buoyancy], writes: [Boat, Slam, og.Transform, og.Vfx], state: "session", value: "playing" },
   (_q, time, world) => {
     if (time.dt === 0) return;
     const e = world.find(BOAT)!;
@@ -73,16 +75,17 @@ export const Helm = defineSystem(
     const boat = must(world.get(e, Boat));
     const t = must(world.get(e, og.Transform));
     const velocity = must(world.get(e, og.Velocity));
-    const wish = og.input.actionVector(world, "drive");
     const toward = (from: number, to: number, step: number) => from + Math.max(-step, Math.min(step, to - from));
-    const throttle = toward(boat.throttle, wish.y, BOAT_TUNING.throttleRate * time.dt);
-    const helm = toward(boat.helm, wish.x, BOAT_TUNING.helmRate * time.dt);
 
     const point = (p: { x: number; y: number; z: number }) => vec3.add(t.position, vec3.applyQuaternion(p, t.quaternion));
     const ahead = vec3.applyQuaternion({ x: 0, y: 0, z: 1 }, t.quaternion);
     const up = vec3.applyQuaternion({ x: 0, y: 1, z: 0 }, t.quaternion);
     const speed = vec3.dot(velocity.linear, ahead);
+    const wish = must(world.resource(Pilot)).on ? pilotWish(world, t, speed, velocity.angular.y) : og.input.actionVector(world, "drive");
     const wet = must(world.get(e, og.Buoyancy)).submerged > 0.02 ? 1 : 0;
+
+    const throttle = toward(boat.throttle, wish.y, BOAT_TUNING.throttleRate * time.dt);
+    const helm = toward(boat.helm, wish.x, BOAT_TUNING.helmRate * time.dt);
 
     // The propellers push where they are, as far as they are under: a stern lifted out of a crest races and gives nothing.
     const screw = point(PROPELLER);

@@ -26,8 +26,8 @@ export default file.vfx({
     ...side(52, 5),
     { at: "slam", offset: [0, 0.6, 0], node: { kind: "emitter", asset: {
       look: { kind: "medium" }, bursts: [{ time: 0.05, count: 16 }], duration: 0.3, rate: 40, maxParticles: 30,
-      shape: { kind: "cone", angleDegrees: 60, radius: 1.6 }, speed: [2, 6], drag: 1.4, gravity: [0, -1.2, 0],
-      lifetime: [1.4, 2.8], size: [1, 2], sizeOverLife: [[0, 0.6], [1, 2.6]], rotation: [0, 360], angularVelocity: [-20, 20],
+      shape: { kind: "cone", angleDegrees: 60, radius: 1.6 }, speed: [2, 6], drag: 1.1, gravity: [0, -5, 0],
+      lifetime: [0.7, 1.5], size: [0.6, 1.2], sizeOverLife: [[0, 0.6], [1, 2.2]], rotation: [0, 360], angularVelocity: [-20, 20],
       color: [0.85, 0.9, 0.94, 0.12], colorOverLife: [[0, [1, 1, 1, 0]], [0.2, [1, 1, 1, 1]], [1, [1, 1, 1, 0]]],
     } } },
   ],

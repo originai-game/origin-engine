@@ -3,17 +3,22 @@ import { Show, Text, View, mount, setSkin, t, useRead, useStore } from "@origing
 import { Hud, KeyHints, MenuEntry, MenuList, MenuPage, Screen, Select, SettingRow, Slider, Switch, defineScreenStack, type HudProps, type ScreenRule } from "@origingame/engine/ui/controls";
 import { gameConfig } from "./game-config.ts";
 import screenRoutes from "./screens.tsx";
+import { Men, hudPlaces } from "./hud.tsx";
+import { Mission } from "./mission-state.ts";
+import { must } from "./must.ts";
 import { SKIN } from "./skin.ts";
 import "./locales.ts";
 
-/** What a menu asks of the game itself: `start` begins a new game. The screens move by `screens.request`. */
+/** What a menu asks of the game itself: `start` begins a new night, `title` leaves this one. The screens move by `screens.request`. */
 export const GameCommand = defineEvent("GameCommand", { action: str(16), value: str(64) });
 
 const MENU = ["menu"];
-const builtinScreens = ["title", "playing", "paused", "settings"] as const;
+const builtinScreens = ["title", "playing", "paused", "settings", "won", "lost"] as const;
 const rules: Record<string, ScreenRule> = {
   title: { world: "run", maps: MENU, mix: null, camera: "cam/title" },
   playing: { world: "run", above: "hold", maps: ["session", "gameplay"], mix: null, lock: true, hud: true },
+  won: { world: "run", hud: false, maps: MENU, mix: { fade: 2, volume: [1, 1, 0.4], lowpass: [0, 0, 0] } },
+  lost: { world: "run", hud: false, maps: MENU, mix: { fade: 1.5, volume: [1, 0.7, 0.3], lowpass: [0, 1200, 700] } },
   paused: { hud: false, maps: MENU, mix: { fade: 0.25, volume: [1, 0.6, 0.4], lowpass: [0, 900, 700] } },
 };
 
@@ -75,16 +80,16 @@ export const NewGame = defineSystem(
       screens.go(world, "playing");
     }
     for (const { action } of world.events(GameCommand)) {
-      if (action !== "start") continue;
+      if (action !== "start" && action !== "title") continue;
       const snap = og.ui.scope(world, "reset").get(resetSnapshot(world));
       if (snap) world.restore(snap);
-      screens.go(world, "playing");
+      screens.go(world, action === "start" ? "playing" : "title");
     }
   },
 );
 
 /** Mounts the HUD, `hud` in its places (`{ topStart: Vitals, actions: ACTIONS, move: "move" }`), and the menus. */
-export function mountUi(world: World, hud: Omit<HudProps, "stack"> = {}) {
+export function mountUi(world: World, hud: Omit<HudProps, "stack"> = hudPlaces()) {
   setSkin(world, SKIN);
   const stores = uiStores(world);
   resetSnapshot(world);
@@ -100,7 +105,9 @@ export function mountUi(world: World, hud: Omit<HudProps, "stack"> = {}) {
             <Show when={!touch()}><KeyHints hints={[{ action: "session.pause", label: t("game.pause") }]} /></Show>
             {hud.topEnd?.()}
           </>
-        )} />
+        )}>
+          <Men />
+        </Hud>
       );
     },
     {},
@@ -110,6 +117,10 @@ export function mountUi(world: World, hud: Omit<HudProps, "stack"> = {}) {
     world,
     () => {
       const settings = useStore(stores.settings);
+      const night = useRead((world) => {
+        const m = must(world.resource(Mission));
+        return { ending: m.ending, aboard: m.aboard, hull: Math.round(m.hull), time: `${Math.floor(m.clock / 60)}:${String(Math.floor(m.clock % 60)).padStart(2, "0")}` };
+      });
       const names = gameConfig.languageNames as Record<string, string>;
       return (
         <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label={gameConfig.name}>
@@ -135,9 +146,20 @@ export function mountUi(world: World, hud: Omit<HudProps, "stack"> = {}) {
             <MenuList wrap label={t("game.paused")}>
               <MenuEntry id="resume" label={t("game.resume")} autofocus onPress={resume} />
               <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
-              <MenuEntry id="quit" label={t("game.quit")} danger minor onPress={() => screens.request(world, "go", "title")} />
+              <MenuEntry id="quit" label={t("game.quit")} danger minor onPress={() => sendCommand(world, "title")} />
             </MenuList>
           </Screen>
+          {(["won", "lost"] as const).map((name) => (
+            <Screen stack={screens} name={name} scrim class="flex-col justify-center items-start px-14 gap-6">
+              <Text role="heading" level={1} part={`${name}-title`}>{t(`game.${name}`)}</Text>
+              <Text part="ending" class="max-w-xl">{t(`game.end.${night()?.ending || "home"}`)}</Text>
+              <Text part="hud-line">{t("game.tally", { aboard: night()?.aboard ?? 0, all: 3, time: night()?.time ?? "", hull: night()?.hull ?? 0 })}</Text>
+              <MenuList wrap label={t(`game.${name}`)}>
+                <MenuEntry id="again" label={t("game.again")} autofocus onPress={() => sendCommand(world, "start")} />
+                <MenuEntry id="quit" label={t("game.quit")} minor onPress={() => sendCommand(world, "title")} />
+              </MenuList>
+            </Screen>
+          ))}
           <Screen stack={screens} name="settings" scrim onBack={back}>
             <MenuPage title={t("game.settings")} kicker={gameConfig.name} onClose={back}>
               {(["volume", "music", "effects"] as const).map((id) => (

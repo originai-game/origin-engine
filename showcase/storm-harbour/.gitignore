@@ -5,7 +5,10 @@ og-out/
 node_modules/
 
 # og-assets: the files og-assets.json pins, installed by `bun scripts/assets.ts ensure` (written by the tool)
+/assets/anim/quaternius-ual/UAL1_Standard.glb
 /assets/audio/storm.mp3
+/assets/characters/crew.glb
+/assets/characters/fisher.glb
 /assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf
 /assets/fonts/chinese-simplified/OFL-notosanssc.txt
 /assets/fonts/latin/LICENSE-hypher.txt
@@ -39,4 +42,5 @@ node_modules/
 /assets/fonts/latin/tk.hyph
 /assets/fonts/latin/tr.hyph
 /assets/models/lifeboat.glb
+/assets/models/trawler.glb
 # og-assets end

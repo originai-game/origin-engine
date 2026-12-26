@@ -1,12 +1,12 @@
 // The camera boat, off the starboard quarter so that the floodlit sea ahead
-// shows past the wheelhouse: it holds the rescue boat's course, not its roll, takes
-// part of its heave, and never dips under a crest.
+// shows past the wheelhouse: it holds the rescue boat's course, not its roll, and
+// rides the seas itself, so that crests come between them and never over it.
 import { defineResource, defineSystem, f32, math, og, vec3, type World } from "@origingame/engine";
 import { BOAT, Slam } from "./boat.ts";
 import { must } from "./must.ts";
 import { SEA, SEA_READS, waterAt } from "./sea.ts";
 
-export const CAMERA_TUNING = { back: 16, side: 5.5, height: 2.7, clear: 1.1, ahead: 16, fov: 54, turn: 1.6, heave: 2.2 } as const;
+export const CAMERA_TUNING = { back: 16, side: 5.5, height: 2.3, clear: 0.9, ahead: 16, fov: 54, turn: 1.6, heave: 1.1 } as const;
 
 export const Chase = defineResource("Chase", { yaw: f32(0), y: f32(0) });
 
@@ -32,15 +32,16 @@ export const ChaseCamera = defineSystem(
     if (turn > Math.PI) turn -= 2 * Math.PI;
     if (turn < -Math.PI) turn += 2 * Math.PI;
     chase.yaw += turn * Math.min(1, CAMERA_TUNING.turn * time.dt);
-    chase.y += (boat.position.y - chase.y) * Math.min(1, CAMERA_TUNING.heave * time.dt);
     const way = { x: math.sin(chase.yaw), y: 0, z: math.cos(chase.yaw) };
     const eye = {
       x: boat.position.x - way.x * CAMERA_TUNING.back - way.z * CAMERA_TUNING.side,
-      y: chase.y + CAMERA_TUNING.height,
+      y: 0,
       z: boat.position.z - way.z * CAMERA_TUNING.back + way.x * CAMERA_TUNING.side,
     };
-    eye.y = Math.max(eye.y, waterAt(world, sea, eye.x, eye.z) + CAMERA_TUNING.clear);
-    const target = { x: boat.position.x + way.x * CAMERA_TUNING.ahead, y: chase.y * 0.5 + boat.position.y * 0.5 + 3.6, z: boat.position.z + way.z * CAMERA_TUNING.ahead };
+    const swell = waterAt(world, sea, eye.x, eye.z);
+    chase.y += (swell - chase.y) * Math.min(1, CAMERA_TUNING.heave * time.dt);
+    eye.y = Math.max(chase.y + CAMERA_TUNING.height, swell + CAMERA_TUNING.clear);
+    const target = { x: boat.position.x + way.x * CAMERA_TUNING.ahead, y: chase.y * 0.2 + boat.position.y * 0.8 + 2.6, z: boat.position.z + way.z * CAMERA_TUNING.ahead };
     must(world.set(world.find("cam/chase")!, og.Transform, { position: eye, quaternion: og.transform.lookAt(eye, target) }));
     // The title camera floats: it rides the swell a little less than the boat does.
     const float = { x: boat.position.x - 17, y: 0, z: boat.position.z + 21 };
