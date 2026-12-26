@@ -513,3 +513,61 @@ fn a_bridge_keeps_its_place_past_points_given_twice() {
     near(&laid.bridges, &[[50.0, 80.0]]);
     near(&laid.fords, &[[30.0, 50.0], [80.0, 110.0]]);
 }
+
+/// A road given in `paths` fords and bridges the water it meets: the bridge
+/// from rim to rim of a gorge whose river is narrower than it, and deep water
+/// no bridge spans refused.
+#[test]
+fn a_given_road_fords_and_bridges_the_water_it_meets() {
+    use og_worldgen::road::{DEEP, DRY, FORD};
+    use og_worldgen::{Field, Lattice, Region};
+    let region = Region {
+        start: [0, 0],
+        size: [301, 101],
+        halo: 0,
+    };
+    let lattice = Lattice { spacing: [1.0; 2] };
+    // A shallow river 8 m wide about x = 80; a gorge 10 m deep about x = 200,
+    // its river 12 m wide, its banks climbing to the rims 26 m from the middle.
+    let ground = Field::from_fn(region, |c, _| {
+        let off = (c as f32 - 200.0).abs();
+        50.0 - 10.0 * (1.0 - ((off - 6.0) / 20.0).clamp(0.0, 1.0))
+    });
+    let standing = Field::from_fn(region, |c, _| match c {
+        76..=84 => FORD,
+        194..=206 => DEEP,
+        _ => DRY,
+    });
+    let mut roads = Roads {
+        points: vec![],
+        sites: None,
+        paths: vec![vec![
+            [10.0, 50.0],
+            [140.0, 50.0],
+            [198.0, 50.0],
+            [290.0, 50.0],
+        ]],
+        ..hillside_roads()
+    };
+    roads.network.cost.bridge = 70.0;
+    let run = |roads: &Roads| roads.run(&lattice, &mut ground.clone(), None, Some(&standing));
+    let done = run(&roads).unwrap();
+    let [road] = &done.roads[..] else {
+        panic!("{} roads", done.roads.len())
+    };
+    // Metres along the road, from x = 10.
+    let near = |got: &[[f64; 2]], [a, b]: [f64; 2], within: f64| {
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!((got[0][0] - a).abs() <= within, "{got:?}, not {a} to {b}");
+        assert!((got[0][1] - b).abs() <= within, "{got:?}, not {a} to {b}");
+    };
+    near(&road.fords, [66.0, 74.0], 2.0);
+    near(&road.bridges, [164.0, 216.0], 6.0);
+    // Its deck is level with the rims, and the river's bed as it was.
+    let deck = (road.line.stations.iter())
+        .find(|s| s.at[0] >= 200.0)
+        .unwrap();
+    assert!((deck.at[1] - 50.0).abs() < 1.0, "deck at {}", deck.at[1]);
+    roads.network.cost.bridge = 10.0;
+    assert!(run(&roads).err().unwrap().contains("cost.bridge"));
+}

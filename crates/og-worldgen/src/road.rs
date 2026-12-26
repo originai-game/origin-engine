@@ -110,6 +110,16 @@ pub struct Terrain<'a> {
     pub landmarks: &'a [Landmark],
 }
 
+impl Terrain<'_> {
+    /// `p` about the terrain's centre, as its author gives places.
+    fn local(&self, p: [f64; 2]) -> [f64; 2] {
+        let r = self.height.region;
+        let [a, b] = [[0, 0], [r.columns() - 1, r.rows() - 1]]
+            .map(|[c, r]| self.lattice.position(self.height.region.index(c, r)));
+        [0, 1].map(|k| p[k] - (a[k] + b[k]) * 0.5)
+    }
+}
+
 /// How a stretch of road crosses the ground.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Crossing {
@@ -270,14 +280,6 @@ impl<'a> Grid<'a> {
             .iter()
             .map(room)
             .fold(f64::INFINITY, f64::min)
-    }
-
-    /// `p` about the terrain's centre, as its author gives places.
-    fn local(&self, p: [f64; 2]) -> [f64; 2] {
-        let r = self.t.height.region;
-        let [a, b] = [[0, 0], [r.columns() - 1, r.rows() - 1]]
-            .map(|[c, r]| self.t.lattice.position(self.t.height.region.index(c, r)));
-        [0, 1].map(|k| p[k] - (a[k] + b[k]) * 0.5)
     }
 
     /// Whether a road may run straight between two nodes `len` metres apart.
@@ -1023,7 +1025,7 @@ fn clear(g: &Grid, road: &mut Road) -> Result<(), String> {
                     let d = m.distance(p);
                     over |= d < room - SLACK;
                     if tries == TRIES && d < on - 2.0 * SLACK {
-                        let [x, z] = g.local(p);
+                        let [x, z] = g.t.local(p);
                         return Err(format!(
                             "a road bending round landmarks[{k}] lies {:.2} m over its footprint near ({x:.0}, {z:.0}) (raise its clearance)",
                             on - d
@@ -1225,21 +1227,27 @@ impl Roads {
         };
         let mut points = self.points.clone();
         points.extend(sites.iter().map(|s| s.at));
-        let mut routed = {
-            let t = Terrain {
-                lattice,
-                height,
-                water: water.as_ref(),
-                landmarks: &self.landmarks,
-            };
-            route_network(t, &self.network, &points, 2.0 * self.section.half())?
+        let terrain = Terrain {
+            lattice,
+            height,
+            water: water.as_ref(),
+            landmarks: &self.landmarks,
         };
+        let mut routed = route_network(terrain, &self.network, &points, 2.0 * self.section.half())?;
         // The roads given in `paths` follow the ground's grade: the grade
         // is the router's, and holding a laid road to it would cut it into
         // the hills it was laid over.
         // The router's roads come first, then the given ones.
         let planned = routed.len();
-        routed.extend(self.paths.iter().map(|p| given(lattice, height, p)));
+        for p in &self.paths {
+            let road = given(lattice, height, p);
+            routed.push(crossed(
+                terrain,
+                &self.network.cost,
+                self.section.half(),
+                road,
+            )?);
+        }
         let held = (!self.landmarks.is_empty()).then(|| {
             let held = crate::landmark::held(lattice, height.region, &self.landmarks);
             (held, height.data.clone())
@@ -1311,6 +1319,143 @@ fn given(lattice: &Lattice, height: &Field<f32>, points: &[[f64; 2]]) -> Road {
         fords: vec![],
         ends: [u32::MAX; 2],
     }
+}
+
+/// `road`, a given one, crossing the water its line meets as a routed one
+/// does: fordable water forded, deep water bridged from bank to bank. A
+/// routed bridge jumps between ground its road climbs to under `grade`; a
+/// given road goes where it is given, so its bridge's ends move out up the
+/// banks instead, to where they ease under `grade` or the bridge is
+/// `cost.bridge` long.
+fn crossed(t: Terrain, cost: &Cost, half: f64, mut road: Road) -> Result<Road, String> {
+    let Terrain {
+        lattice, height, ..
+    } = t;
+    road.join_repeats();
+    let Some(water) = t.water.filter(|_| road.points.len() > 1) else {
+        return Ok(road);
+    };
+    let line = curve(&road, PathKind::CatmullRom)?;
+    let length = f64::from(line.length());
+    let steps = (length / lattice.spacing[0].min(lattice.spacing[1])).ceil() as usize;
+    let step = length / steps as f64;
+    let at: Vec<[f64; 3]> = (0..=steps)
+        .map(|i| {
+            let p = line.sample_distance((step * i as f64) as f32).position;
+            let (x, z) = (f64::from(p.x), f64::from(p.z));
+            let y = crate::ground::value(lattice, height, x, z);
+            [x, y.map_or(0.0, |s| f64::from(s.height)), z]
+        })
+        .collect();
+    // The deepest water across the road's bed at each step.
+    let across = (half / step).ceil() as i32;
+    let class: Vec<u8> = (0..=steps)
+        .map(|i| {
+            let (a, b) = (at[i.saturating_sub(1)], at[(i + 1).min(steps)]);
+            let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+            let long = dx.hypot(dz).max(1e-9);
+            (-across..=across)
+                .map(|k| {
+                    let d = half * f64::from(k) / f64::from(across.max(1));
+                    let sample = |p: f64, spacing: f64, count: usize| {
+                        ((p / spacing).round().max(0.0) as usize).min(count - 1)
+                    };
+                    let [sx, sz] = lattice.spacing;
+                    water.at(
+                        sample(at[i][0] - dz / long * d, sx, water.region.columns()),
+                        sample(at[i][2] + dx / long * d, sz, water.region.rows()),
+                    )
+                })
+                .max()
+                .unwrap_or(DRY)
+        })
+        .collect();
+    // Its crossings, from dry step to dry step, water closer together than
+    // the road is wide as one.
+    let mut runs: Vec<(usize, usize, u8)> = vec![];
+    for (i, &w) in class.iter().enumerate().filter(|(_, w)| **w != DRY) {
+        let end = (i + 1).min(steps);
+        match runs.last_mut() {
+            Some(r) if (i.saturating_sub(r.1)) as f64 * step <= 2.0 * half => {
+                (r.1, r.2) = (end, r.2.max(w));
+            }
+            _ => runs.push((i.saturating_sub(1), end, w)),
+        }
+    }
+    // A bank is as steep as it is over the road's width.
+    let look = ((2.0 * half / step).round() as usize).max(1);
+    let most = (f64::from(cost.bridge) / step) as usize;
+    for (a, b, w) in &mut runs {
+        if *w != DEEP {
+            continue;
+        }
+        if *b - *a > most || class[*a] != DRY || class[*b] != DRY {
+            let m = at[(*a + *b) / 2];
+            let [x, z] = t.local([m[0], m[2]]);
+            return Err(format!(
+                "a road given in paths meets {:.0} m of deep water near ({x:.0}, {z:.0}), past cost.bridge ({} m): move it, raise cost.bridge, or raise deep to ford it",
+                (*b - *a) as f64 * step,
+                cost.bridge
+            ));
+        }
+        let steep = |from: usize, to: usize| {
+            at[to][1] - at[from][1] > f64::from(cost.grade) * look as f64 * step
+        };
+        loop {
+            let before = (*a, *b);
+            if *b - *a < most && *a >= look && steep(*a, *a - look) {
+                *a -= 1;
+            }
+            if *b - *a < most && *b + look <= steps && steep(*b, *b + look) {
+                *b += 1;
+            }
+            if (*a, *b) == before {
+                break;
+            }
+        }
+    }
+    // A bridge takes in the fords its banks reach over.
+    let mut crossings: Vec<(usize, usize, u8)> = vec![];
+    for r in runs {
+        match crossings.last_mut() {
+            Some(last) if r.0 < last.1 => {
+                *last = (last.0.min(r.0), last.1.max(r.1), last.2.max(r.2));
+            }
+            _ => crossings.push(r),
+        }
+    }
+    // Each crossing's ends are points of the road; a bridge runs straight
+    // between its own.
+    let along = distances(&line, &road.points);
+    let last = road.points.len() - 1;
+    let mut laid = vec![];
+    let mut next = 0;
+    for (a, b, w) in crossings {
+        let ends = [a, b].map(|i| i as f64 * step);
+        while next <= last && (next == 0 || along[next] < ends[0] - half) {
+            laid.push(road.points[next]);
+            next += 1;
+        }
+        let first = laid.len();
+        laid.push(at[a]);
+        while next < last && along[next] <= ends[1] + half {
+            if w == FORD && along[next] > ends[0] + half && along[next] < ends[1] - half {
+                laid.push(road.points[next]);
+            }
+            next += 1;
+        }
+        laid.push(at[b]);
+        let list = if w == DEEP {
+            &mut road.bridges
+        } else {
+            &mut road.fords
+        };
+        list.push([first, laid.len() - 1]);
+    }
+    laid.extend_from_slice(&road.points[next..]);
+    road.points = laid;
+    road.join_repeats();
+    Ok(road)
 }
 
 /// A street a [`Streets`] step lays: the points (world x and z) its line
