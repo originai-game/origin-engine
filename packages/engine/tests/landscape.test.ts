@@ -203,6 +203,32 @@ test("a tuft of moss has two coarser levels as wide and as tall",()=>{
   }
 });
 
+test("a tuft of grass has two coarser levels along the same blades",()=>{
+  for(const seed of [3,8,21]){
+    const size=0.2,{cover,coarse,far,coarseErrors,farErrors}=must(og.procgen.landscape({terrain:{columns:3,rows:3,size:{x:4,y:4}},layers:[{kind:1,radius:1}],
+      cover:[{kind:1,shape:"grass",prototype:true,size,seed,dry:0.5}]},new Float32Array(9)));
+    const [fine,middle,last]=[cover[0]!,coarse[0]!,far[0]!];
+    expect(middle.indices.length).toBeLessThan(fine.indices.length/6);
+    expect(last.indices.length).toBeLessThan(middle.indices.length/3);
+    expect(farErrors[0]!).toBeGreaterThan(coarseErrors[0]!);
+    // The middle of each row of vertices: every third of the fine blades, between the two of the coarser.
+    const at=(p:Float32Array,i:number)=>[p[3*i]!,p[3*i+1]!,p[3*i+2]!];
+    const ribs=Array.from({length:fine.positions.length/9},(_,i)=>at(fine.positions,3*i+1));
+    const strayed=(of:typeof fine,rows:number)=>{
+      const mid=Array.from({length:of.positions.length/6},(_,i)=>at(of.positions,2*i).map((v,k)=>(v+at(of.positions,2*i+1)[k]!)/2));
+      return ribs.map(q=>Math.min(...mid.flatMap((a,i)=>{
+        if(i%rows===rows-1)return [];
+        const d=mid[i+1]!.map((v,k)=>v-a[k]!),t=Math.max(0,Math.min(1,d.reduce((n,v,k)=>n+v*(q[k]!-a[k]!),0)/d.reduce((n,v)=>n+v*v,0)));
+        return [Math.hypot(...a.map((v,k)=>v+t*d[k]!-q[k]!))];
+      })));
+    };
+    const near=strayed(middle,5),off=strayed(last,3);
+    expect(Math.max(...near)).toBeLessThan(coarseErrors[0]!);
+    // Half its blades are gone; those that stay keep their way.
+    expect(off.filter(d=>d<farErrors[0]!).length/off.length).toBeGreaterThan(0.5);
+  }
+});
+
 test("soil channels conserve weight and shade contacts without changing placement or masks", () => {
   const recipe: LandscapeDesc = {
     terrain: {columns: 33, rows: 17, size: {x: 2, y: 2}, stages: [
