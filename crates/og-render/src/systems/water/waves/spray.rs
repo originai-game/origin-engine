@@ -15,10 +15,18 @@ use og_core::math::{sin_cos, smoothstep};
 use og_env::ocean::{GRAVITY, OCEAN_WAVES, Shoaling};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-// Eight surveys per second, at most three bursts each, kept through
-// their last particle's flight. A seek rebuilds only this window.
+// Eight surveys per second, each kept through its last particle's flight. A
+// seek rebuilds only this window.
 const HZ: u64 = 8;
-const WINDOW: usize = 6;
+const WINDOW: usize = 13;
+/// The most bursts of a survey: under a wind that only tumbles crests over,
+/// and in a gale, which tears them off.
+const BURSTS: [f32; 2] = [3.0, 7.0];
+/// The winds (m/s) spindrift sets in at and streams off every crest from
+/// (Beaufort 5 and 8).
+const SPINDRIFT: [f32; 2] = [8.0, 19.0];
+/// The emission cycle (s), longer than the window.
+const CYCLE: f64 = 2.0;
 const ID_TAG: u64 = 0x5ea0 << 48;
 
 #[derive(Default)]
@@ -75,7 +83,9 @@ impl WaveSystem {
                 *slot = Some(survey);
             }
             if let Some(s) = slot {
-                out.extend(s.bursts.iter().cloned().map(|mut b| {
+                let age = (now - index) as f32 / HZ as f32;
+                let flying = s.bursts.iter().filter(|b| b.emitter.lifetime[1] > age);
+                out.extend(flying.cloned().map(|mut b| {
                     b.transform.w_axis += (s.origin - origin).extend(0.0);
                     b
                 }));
@@ -155,6 +165,7 @@ impl Survey {
         let phases = ocean.phases(seconds, anchor);
         let wind = sea.state.wind;
         let threshold = whitecaps(ocean, wind.length());
+        let torn = smoothstep(SPINDRIFT[0], SPINDRIFT[1], wind.length());
         let trains = sea
             .shore
             .as_ref()
@@ -187,52 +198,55 @@ impl Survey {
             };
             let pos = at.extend(level + d.y).xzy();
             let score = strength / (100.0 + pos.distance_squared(eye));
-            let heading = wind * 0.18 + sh.inshore * (sh.breaking * 1.5);
+            let heading = wind * (0.18 + 0.27 * torn) + sh.inshore * (sh.breaking * 1.5);
             sites.push((score, pos, heading, strength));
         }
         sites.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
-        for (_, pos, heading, strength) in sites.into_iter().take(3) {
-            let count = (96.0 * strength * share * body.foam.min(1.0)).round() as u32;
+        let most = BURSTS[0] + (BURSTS[1] - BURSTS[0]) * torn;
+        for (_, pos, heading, strength) in sites.into_iter().take(most.round() as usize) {
+            let count = (96.0 * strength * share * body.foam).round() as u32;
             if count == 0 {
                 continue;
             }
-            let seed = self.index.wrapping_mul(4) | self.bursts.len() as u64;
+            let seed = self.index.wrapping_mul(8) | self.bursts.len() as u64;
             let velocity = heading.extend(1.5 + 2.0 * strength.sqrt()).xzy();
             let rotation = Quat::from_rotation_arc(Vec3::Y, velocity.normalize());
             self.bursts.push(InternalSystem {
                 id: ID_TAG | (seed & 0x0000_ffff_ffff_ffff),
                 seed,
                 transform: Mat4::from_rotation_translation(rotation, pos),
-                emitter: emitter(seconds.fract() as f32, count, velocity.length()),
+                emitter: emitter((seconds % CYCLE) as f32, count, velocity.length(), torn),
             });
         }
     }
 }
 
-// Scene-time phase in a one-second cycle, longer than the whole survey
-// window. The particle system can replay the burst even on a cold frame.
-fn emitter(time: f32, count: u32, speed: f32) -> ParticleEmitter {
+// Scene-time phase in a cycle longer than the whole survey window. The
+// particle system can replay the burst even on a cold frame. `torn` (0..1):
+// how much of it the wind tears off as fine drops it carries along.
+fn emitter(time: f32, count: u32, speed: f32, torn: f32) -> ParticleEmitter {
     ParticleEmitter {
         max_particles: count,
         rate: 0.0,
+        duration: CYCLE as f32,
         bursts: vec![Burst::once(time, count)],
         shape: EmitterShape::Cone {
             angle_degrees: 32.0,
             radius: 0.48,
         },
-        lifetime: [0.32, 0.68],
+        lifetime: [0.32 + 0.18 * torn, 0.68 + 0.87 * torn],
         speed: [speed * 0.65, speed * 1.25],
         size: [0.045, 0.21],
-        size_over_life: Curve::new(&[(0.0, 0.55), (1.0, 2.2)]),
+        size_over_life: Curve::new(&[(0.0, 0.55), (1.0, 2.2 + 1.8 * torn)]),
         color: [0.92, 0.96, 1.0, 0.38],
         color_over_life: ColorCurve::new(&[
             (0.0, [1.0, 1.0, 1.0, 0.0]),
             (0.12, [1.0; 4]),
             (1.0, [1.0, 1.0, 1.0, 0.0]),
         ]),
-        gravity: -Vec3::Y * GRAVITY,
+        gravity: -Vec3::Y * (GRAVITY * (1.0 - 0.5 * torn)),
         drag: 1.2,
-        wind: 0.45,
+        wind: 0.45 + 0.4 * torn,
         look: Some(FxLook::MEDIUM),
         space: SimulationSpace::World,
         soft_distance: 0.2,
