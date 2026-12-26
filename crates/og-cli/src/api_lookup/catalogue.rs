@@ -154,21 +154,6 @@ pub fn entries(root: &Path, idl: &[Entry]) -> Result<Vec<Entry>, String> {
     for family in og_ui::classes::vocabulary::families(&og_ui::pack::Pack::default_pack()) {
         out.push(entry("class", family.name, &class_body(&family)));
     }
-    // Built-in HUD effects, by the class that plays each.
-    for (name, file, about) in og_ui::pack::design::EFFECTS {
-        let kind = if file.ends_with(".vfx") {
-            "a composed effect (`file.vfx`)"
-        } else {
-            "an emitter (`file.particles`)"
-        };
-        out.push(entry(
-            "vfx",
-            &format!("effect-{name}"),
-            &format!(
-                "A built-in HUD effect: {about}. `<Effect class=\"effect-{name}\" />` plays it where the node stands, tinted by the node's text colour. It is {kind}, `@styles/shared/fx/{file}.ts`."
-            ),
-        ));
-    }
     for dir in directories(&root.join("templates/fonts"))? {
         let manifest = dir.join("extension.json");
         if !manifest.is_file() {

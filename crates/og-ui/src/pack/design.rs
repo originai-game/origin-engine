@@ -401,7 +401,7 @@ pub fn default_pack_json() -> String {
 
 /// The default pack's effects: the name a class picks one by
 /// (`effect-<name>`), its declaration under the shared styles' `fx/`, and
-/// what it shows. `og api list --kind vfx` lists them from here.
+/// what it shows. `og api show class:effect` lists them from here.
 pub const EFFECTS: &[(&str, &str, &str)] = &[
     (
         "ambience",
