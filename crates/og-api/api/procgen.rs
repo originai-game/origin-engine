@@ -4356,11 +4356,11 @@ pub struct LandscapeResult {
     pub placement: PlaceResult,
     /// One mesh per cover entry in order; empty for model references or when no sites matched.
     pub cover: List<GroundMesh>,
-    /// A few triangles in place of each litter, twig or moss prototype, for CoverMesh.coarse; empty for the others.
+    /// A few triangles in place of each grass, litter, twig or moss prototype, for CoverMesh.coarse; empty for the others.
     pub coarse: List<GroundMesh>,
     /// How far each strays from its prototype in metres, for CoverMesh.coarseError.
     pub coarseErrors: Float32Array,
-    /// Fewer triangles still for each litter prototype, for CoverMesh.far; empty for the others.
+    /// Fewer triangles still for each grass, litter or moss prototype, for CoverMesh.far; empty for the others.
     pub far: List<GroundMesh>,
     /// How far each of those strays from its prototype in metres, for CoverMesh.farError.
     pub farErrors: Float32Array,
