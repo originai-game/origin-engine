@@ -57,6 +57,8 @@ idl_types!(
     BuildingDesc,
     CorridorSection,
     CreatureDesc,
+    SuccessionSpecies,
+    SuccessionDisturbance,
 );
 
 /// The fields a cook struct supplies in place of an IDL desc's, by their
@@ -107,7 +109,7 @@ impl IdlType for og_api::wire::PlaceEdit {
 /// reader (absent fields take the IDL's defaults). With a [`Cooked`] `X`,
 /// `X`'s fields replace the desc's of the same names (in schema and value;
 /// the desc's own stay at their defaults) and read into `X`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Desc<T, X = ()>(pub T, pub X);
 
 impl<T> Desc<T> {

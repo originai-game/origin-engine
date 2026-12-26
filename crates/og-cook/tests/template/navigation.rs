@@ -378,3 +378,86 @@ fn a_door_over_a_landing_and_side_steps_links_onto_the_mesh_for_its_agent() {
         .collect();
     assert!(warned.is_empty(), "{warned:?}");
 }
+
+/// Ways this could fail: a plant's others are not cooked, the scatter names
+/// models that do not exist or draws one tree for all, a felled wood leaves
+/// no trunks, trees come up where they are kept out, or a published game
+/// that names a set's first plant is left without the rest.
+#[test]
+fn a_stand_grows_a_wood_of_a_plants_individuals() {
+    let root = crate::temp::TempDir::new("stand");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    let write = |file: &str, declaration: &str| {
+        std::fs::write(root.join(format!("content/{file}.ts")), format!(
+            "import {{file,ref}} from '@origingame/engine/author';export default file.{declaration};"
+        )).unwrap();
+    };
+    let tree = |more: &str| {
+        format!(
+            "model({{kind:'geometry',desc:{{items:[{{name:'tree',input:{{kind:'plant',desc:{{
+                levels:1,trunk:{{length:6,radius:0.12,children:8}},{more}}}}}}}]}}}})"
+        )
+    };
+    write("tree", &tree("variants:4"));
+    write("bush", &tree("variants:2"));
+    std::fs::write(
+        root.join("project.ts"),
+        "import {defineProject,ref} from '@origingame/engine/author';export default defineProject({name:'stand',id:'stand',entry:'src/main.ts',roots:[ref('base/bush')]});",
+    )
+    .unwrap();
+    write("dead", &tree("loss:{dead:1,top:0.2}"));
+    write(
+        "wood",
+        "scatter({area:[60,60],kinds:[
+            {target:{kind:'model',asset:ref('base/tree')},role:'collide',collider:{shape:'cylinder',radius:0.12,height:4,offset:[0,2,0]}},
+            {target:{kind:'model',asset:ref('base/dead')}}
+        ],stands:[{years:60,species:[{forms:[{from:0,kind:0}],snag:1,crown:1.5,height:6,growth:10,life:60,seeds:4,
+            exclude:[{kind:'path',points:[{x:-40,y:0},{x:40,y:0}],size:8}]}]}]})",
+    );
+    let options = CookOptions {
+        schemas: og_cook::cook::engine_schemas(),
+        ..Default::default()
+    };
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let b = Bundle::open(&root.join("cooked")).unwrap();
+    let index = og_cook::cook::assets::Index::read(&root).unwrap();
+    let plan = index.publish_plan(b.manifest());
+    let omitted = |id: &str| plan.omitted.iter().any(|o| o.id == id);
+    assert!(!omitted("base/bush#individual-1") && omitted("base/tree#individual-1"));
+    let scene = b.load_scene("base/wood").unwrap();
+    let mut models: Vec<String> = (scene.bindings.values())
+        .filter_map(|b| b.get("og.CoverModel"))
+        .map(|c| c["model"]["$ogRef"].as_str().unwrap().to_string())
+        .collect();
+    models.sort();
+    assert_eq!(
+        models,
+        [
+            "base/dead",
+            "base/tree",
+            "base/tree#individual-1",
+            "base/tree#individual-2",
+            "base/tree#individual-3"
+        ]
+    );
+    let heights: Vec<f32> = (models[1..].iter())
+        .map(|m| {
+            let m = b.load_model(m).unwrap();
+            let all = m.primitives.iter().flat_map(|p| &p.vertices);
+            all.map(|v| v.position[1]).fold(0.0, f32::max)
+        })
+        .collect();
+    assert!(
+        heights.windows(2).all(|h| (h[0] - h[1]).abs() > 0.05),
+        "{heights:?}"
+    );
+    let bytes = b.read("base/wood#instances").unwrap();
+    let set = b.instance_set("base/wood#instances", &bytes).unwrap();
+    assert!(set.instances.len() > 60, "{}", set.instances.len());
+    assert!(set.instances.iter().all(|i| i.position[2].abs() >= 3.9));
+    let fallen =
+        |i: &&og_render_data::instances::Instance| (i.rotation() * og_core::glam::Vec3::Y).y < 0.2;
+    assert!(set.instances.iter().filter(fallen).count() > 2);
+}
