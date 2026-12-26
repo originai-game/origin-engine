@@ -114,44 +114,71 @@ fn throw(
     seed: u64,
     at: f64,
 ) -> impl Iterator<Item = InternalSystem> {
-    let head = push.press.length();
+    let head = push
+        .press
+        .length()
+        .max(push.blow * push.blow / (2.0 * GRAVITY));
+    // A blow throws a column up all over it at once, coarse and dense, highest in
+    // its middle, some four times what bears on the water throws off its places.
+    let blow = push.blow > 0.0;
+    let (sites, dense, coarse, most, up) = if blow {
+        (PLACES, 6.0, 1.6, 22.0, 3.0)
+    } else {
+        (SITES, 1.0, 1.0, 10.0, 1.5)
+    };
     // Water under a head springs up about as high as it.
-    let speed = (1.5 * (2.0 * GRAVITY * head).sqrt()).clamp(1.5, 10.0);
+    let speed = (up * (2.0 * GRAVITY * head).sqrt()).clamp(1.5, most);
     let area = match push.kind {
         StirKind::Disc => PI * half.x * half.x,
         StirKind::Ring => TAU * half.x * push.band.clamp(0.1, half.x.max(0.1)),
         StirKind::Strip => 4.0 * half.x * half.y,
     };
-    let count = (60.0 * area.sqrt()).clamp(24.0, 480.0) * push.splash * amount;
-    let count = (count / SITES as f32).round() as u32;
-    let radius = (0.5 * (area / SITES as f32).sqrt()).clamp(0.05, 2.0);
+    let count = (60.0 * area.sqrt()).clamp(24.0, 480.0) * push.splash * amount * dense;
+    let count = (count / sites as f32).round() as u32;
+    let radius = (0.5 * (area / sites as f32).sqrt()).clamp(0.05, 2.0);
     let from = seed as usize % PLACES;
     let wet: Vec<(usize, f32)> = (0..PLACES)
         .map(|k| (from + 5 * k) % PLACES)
         .filter_map(|i| Some((i, push.levels[i]?)))
-        .take(if count == 0 { 0 } else { SITES })
+        .take(if count == 0 { 0 } else { sites })
         .collect();
     let push = *push;
-    wet.into_iter().map(move |(i, level)| {
+    wet.into_iter().flat_map(move |(i, level)| {
         let off = push.place(i, half, axis);
         // Out from under the blow, and on the way it drives the water.
         let out = off.normalize_or_zero() * 0.35 + push.press.xz() / head.max(1e-3) * 0.7;
         let id = splitmix64(seed ^ i as u64);
-        InternalSystem {
-            id: ID_TAG | (id & 0x0000_ffff_ffff_ffff),
-            seed: id,
-            transform: Mat4::from_rotation_translation(
-                Quat::from_rotation_arc(Vec3::Y, out.extend(1.0).xzy().normalize()),
-                (centre + off).extend(level).xzy(),
-            ),
-            emitter: emitter((at % CYCLE) as f32, count, speed, radius),
-        }
+        let far = off.length() / half.max_element().max(1e-3);
+        let speed = if blow {
+            speed * (1.0 - 0.6 * far.min(1.0))
+        } else {
+            speed
+        };
+        let drops = emitter((at % CYCLE) as f32, count, speed, radius, coarse);
+        let fine = blow.then(|| veil(&drops, radius));
+        let transform = Mat4::from_rotation_translation(
+            Quat::from_rotation_arc(Vec3::Y, out.extend(1.0).xzy().normalize()),
+            (centre + off).extend(level).xzy(),
+        );
+        let system = move |(k, emitter)| {
+            let id = splitmix64(id ^ k);
+            InternalSystem {
+                id: ID_TAG | (id & 0x0000_ffff_ffff_ffff),
+                seed: id,
+                transform,
+                emitter,
+            }
+        };
+        [Some((0, drops)), fine.map(|f| (1, f))]
+            .into_iter()
+            .flatten()
+            .map(system)
     })
 }
 
-fn emitter(time: f32, count: u32, speed: f32, radius: f32) -> ParticleEmitter {
+fn emitter(time: f32, count: u32, speed: f32, radius: f32, coarse: f32) -> ParticleEmitter {
     let flight = 2.0 * speed / GRAVITY;
-    let size = 0.4 + 0.12 * speed;
+    let size = (0.4 + 0.12 * speed) * coarse;
     ParticleEmitter {
         max_particles: count,
         rate: 0.0,
@@ -182,5 +209,25 @@ fn emitter(time: f32, count: u32, speed: f32, radius: f32) -> ParticleEmitter {
         },
         soft_distance: 0.1,
         ..ParticleEmitter::default()
+    }
+}
+
+/// The water of a column too fine to see its drops: puffs that rise in it, spread
+/// and hang about it.
+fn veil(drops: &ParticleEmitter, radius: f32) -> ParticleEmitter {
+    let count = drops.max_particles.div_ceil(5);
+    ParticleEmitter {
+        max_particles: count,
+        bursts: vec![Burst::once(drops.bursts[0].time, count)],
+        lifetime: [0.6 * drops.lifetime[1], 1.3 * drops.lifetime[1]],
+        speed: [0.1 * drops.speed[1], 0.8 * drops.speed[1]],
+        size: [0.35 * radius.max(0.5), 0.9 * radius.max(0.5)],
+        size_over_life: Curve::new(&[(0.0, 0.5), (1.0, 2.4)]),
+        color: [0.92, 0.96, 1.0, 0.25],
+        gravity: -Vec3::Y * (0.6 * GRAVITY),
+        drag: 0.9,
+        align: ParticleAlign::Camera,
+        soft_distance: 0.5,
+        ..drops.clone()
     }
 }

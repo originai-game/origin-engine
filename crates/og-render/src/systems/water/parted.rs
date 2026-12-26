@@ -1,0 +1,373 @@
+//! The water that what goes through it throws ([`WaterCut::through`]): a sheet
+//! to either side of a bow, one out from under each wheel and what its tread
+//! flings up behind, what an edge that comes down on it drives out (a hull that
+//! slams, a rock that falls in), and the drips of what came out ([`WaterWakes::drips`]).
+//! Each is one emitter that goes along with the thing, thrown by the cut
+//! alone: how fast it goes, how deep and how wide, whatever it is.
+
+use super::body::WaterCut;
+use super::prepare::WaterRenderer;
+use crate::particles::InternalSystem;
+use crate::{
+    ColorCurve, Curve, EmitterShape, FxLook, ParticleAlign, ParticleEmitter, RenderScene,
+    SimulationSpace,
+};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles};
+use og_core::hash::splitmix64;
+use og_env::draft::Draft;
+use og_env::ocean::GRAVITY;
+use og_env::stir::Drip;
+
+const ID_TAG: u64 = 0xba27 << 48;
+/// The most emitters at once, and how far from the eye there are any (m).
+const MOST: usize = 72;
+const FAR: f32 = 140.0;
+/// The drops a second of a full sheet and of what drips, and the longest
+/// either flies (s).
+const SHEET: f32 = 900.0;
+const SLAM: f32 = 2600.0;
+const VEILS: f32 = 170.0;
+const DRIPS: f32 = 120.0;
+const FLIGHT: f32 = 1.3;
+const FALL: f32 = 0.45;
+
+/// What throws it, of one thing: 0 and 1 its sides, 2 its tread, then these.
+const DRIP: u64 = 3;
+const SLAMS: u64 = 4;
+/// Added to one of those for the veil of finer water round its drops.
+const VEIL: u64 = 8;
+
+#[derive(Default)]
+pub(super) struct Parted {
+    scene: u64,
+    jets: Vec<Jet>,
+}
+
+struct Jet {
+    /// When it last threw any (s).
+    at: f64,
+    system: InternalSystem,
+}
+
+/// Water thrown from `from` at `velocity` (frame), the share of a full
+/// emitter's and how coarse its drops are.
+struct Throw {
+    kind: u64,
+    from: Vec3,
+    velocity: Vec3,
+    share: f32,
+    radius: f32,
+    size: f32,
+}
+
+impl WaterRenderer {
+    pub(super) fn part(&mut self, scene: &RenderScene, eye: Vec3, share: f32) {
+        let now = super::extent::seconds(scene);
+        let s = &mut self.parted;
+        if s.scene != scene.id() || share <= 0.0 {
+            *s = Parted {
+                scene: scene.id(),
+                ..Default::default()
+            };
+        }
+        if share <= 0.0 {
+            return;
+        }
+        let mut seen = Vec::new();
+        for body in scene.world.water.iter().filter(|b| b.disturbance > 0.0) {
+            let Some(wakes) = body.wakes.as_deref() else {
+                continue;
+            };
+            let Some((_, cuts)) = wakes.ticks.last() else {
+                continue;
+            };
+            let before = wakes.ticks.iter().rev().nth(1).map(|t| t.1.as_slice());
+            if seen.contains(&wakes.epoch) {
+                continue;
+            }
+            seen.push(wakes.epoch);
+            let place = wakes.place;
+            let near = |p: Vec2| (place + p).distance_squared(eye.xz()) < FAR * FAR;
+            let white = body.foam.min(1.0);
+            for c in cuts.iter().filter(|c| c.stir.is_none() && near(c.centre)) {
+                let middle = middle(cuts, c);
+                for t in throws(c, middle).chain(slams(c, before, wakes.dt)) {
+                    let up = Quat::from_rotation_arc(Vec3::Y, t.velocity.normalize_or(Vec3::Y));
+                    let from = t.from + place.extend(0.0).xzy();
+                    let emitter = sheet(&t, share, white);
+                    let at = Mat4::from_rotation_translation(up, from);
+                    let fine = veil(&emitter, &t, share, white);
+                    s.throw((c.entity, c.part, t.kind), emitter, at, now);
+                    s.throw((c.entity, c.part, t.kind + VEIL), fine, at, now);
+                }
+            }
+            for d in wakes.drips.iter().filter(|d| near(d.foot.xz())) {
+                let (emitter, at) = drip(d, share);
+                let at = Mat4::from_translation(place.extend(0.0).xzy()) * at;
+                s.throw((d.entity, d.part, DRIP), emitter, at, now);
+            }
+        }
+        // One that throws no more stays until its last drops have fallen.
+        s.jets.retain_mut(|j| {
+            if j.at != now {
+                j.system.emitter.emission = 0.0;
+            }
+            (0.0..f64::from(FLIGHT) + 0.5).contains(&(now - j.at))
+        });
+        self.falls_frame
+            .spray
+            .extend(s.jets.iter().map(|j| j.system.clone()));
+    }
+}
+
+impl Parted {
+    fn throw(
+        &mut self,
+        (entity, part, kind): (u64, u8, u64),
+        emitter: ParticleEmitter,
+        transform: Mat4,
+        at: f64,
+    ) {
+        if emitter.emission < 0.01 {
+            return;
+        }
+        let seed = splitmix64(entity ^ (u64::from(part) << 40 | kind << 56));
+        let id = ID_TAG | (seed & 0x0000_ffff_ffff_ffff);
+        let system = InternalSystem {
+            id,
+            seed,
+            transform,
+            emitter,
+        };
+        let jet = Jet { at, system };
+        if let Some(j) = self.jets.iter_mut().find(|j| j.system.id == id) {
+            *j = jet;
+        } else if self.jets.len() < MOST {
+            self.jets.push(jet);
+        }
+    }
+}
+
+/// What the edges of `c` drive out as they come down into the water, each by how
+/// fast it goes under: from the tick `before` to this.
+fn slams(
+    c: &WaterCut,
+    before: Option<&[WaterCut]>,
+    dt: f32,
+) -> impl Iterator<Item = Throw> + use<> {
+    let was = before.and_then(|b| {
+        let far = |p: &&WaterCut| (p.centre - c.centre).length_squared();
+        b.iter()
+            .filter(|p| p.entity == c.entity && p.part == c.part && p.stir.is_none())
+            .min_by(|p, q| far(p).total_cmp(&far(q)))
+    });
+    let c = *c;
+    let was = was
+        .map(|p| p.draft)
+        .filter(|d| d.count() == c.draft.count());
+    // With no tick before there is none to have come from.
+    let known = before.is_some() && c.part == 0;
+    let edges = [
+        (c.axis, 0),
+        (-c.axis, 1),
+        (c.axis.perp(), 2),
+        (-c.axis.perp(), 3),
+    ];
+    edges
+        .into_iter()
+        .filter(move |_| known)
+        .filter_map(move |(out, k)| {
+            let now = edge(&c.draft, k);
+            let falls = match &was {
+                Some(d) => (now - edge(d, k)) / dt.max(1e-6),
+                None => (now / dt.max(1e-6)).min(-c.speed),
+            };
+            let (reach, wide) = if k < 2 {
+                (c.half.x, c.half.y)
+            } else {
+                (c.half.y, c.half.x)
+            };
+            let share = ((falls - 1.0) / 4.0).clamp(0.0, 1.0) * (wide / 0.6).sqrt().min(1.0);
+            (share > 0.0).then(|| Throw {
+                kind: SLAMS + k as u64,
+                from: (c.centre + out * reach).extend(c.level).xzy(),
+                velocity: (out * 0.6).extend(0.85).xzy() * (1.5 * falls).min(12.0),
+                share,
+                radius: (0.7 * wide).clamp(0.05, 3.0),
+                size: (0.6 * wide).sqrt().clamp(0.4, 1.6),
+            })
+        })
+}
+
+/// The head over the cells along edge `k` of a draft: those of its first axis, on
+/// and back, then of its second.
+fn edge(d: &Draft, k: usize) -> f32 {
+    let [nx, nz] = d.count().map(usize::from);
+    let (n, at): (usize, &dyn Fn(usize) -> usize) = match k {
+        0 => (nz, &|j| j * nx + nx - 1),
+        1 => (nz, &|j| j * nx),
+        2 => (nx, &|i| (nz - 1) * nx + i),
+        _ => (nx, &|i| i),
+    };
+    (0..n).map(|j| d.heads()[at(j)]).sum::<f32>() / n.max(1) as f32
+}
+
+/// The middle of a wheel's vehicle, by its wheels in the water.
+fn middle(cuts: &[WaterCut], wheel: &WaterCut) -> Vec2 {
+    let of = |c: &&WaterCut| c.entity == wheel.entity && c.part > 0 && c.stir.is_none();
+    let (sum, n) = cuts
+        .iter()
+        .filter(of)
+        .fold((Vec2::ZERO, 0.0), |(s, n), c| (s + c.centre, n + 1.0));
+    sum / f32::max(n, 1.0)
+}
+
+fn throws(c: &WaterCut, middle: Vec2) -> impl Iterator<Item = Throw> + use<> {
+    let speed = c.through.length();
+    let way = c.through.normalize_or_zero();
+    let across = way.perp();
+    let reach =
+        |d: Vec2| (c.axis.dot(d) * c.half.x).abs() + (c.axis.perp().dot(d) * c.half.y).abs();
+    let (wide, long) = (reach(across), reach(way));
+    let area = 4.0 * c.half.x * c.half.y;
+    let deep = c.draft.volume(c.half) / area.max(1e-4);
+    // Slower than waves go in water so deep, it is let by; faster, it is
+    // thrown.
+    let froude = speed / (GRAVITY * deep.max(0.02)).sqrt();
+    let full = (deep * wide / 0.12).sqrt().min(1.0);
+    let share = ((froude - 0.8) / 1.6).clamp(0.0, 1.0) * full;
+    let size = (deep / 0.25).sqrt().clamp(0.4, 1.6);
+    let out = speed.min(18.0) * 0.5;
+    let (level, front) = (c.level, c.centre + way * long);
+    let sheet = move |kind: u64, side: f32| Throw {
+        kind,
+        from: (front + across * (side * wide)).extend(level).xzy(),
+        velocity: (way * 0.4 + across * (side * 0.75)).extend(0.65).xzy() * out,
+        share,
+        radius: (0.35 * wide).clamp(0.05, 0.6),
+        size,
+    };
+    let c = *c;
+    let wheel = c.part > 0;
+    let sheets = if wheel {
+        // Out from under the car: what goes the other way meets it.
+        let side = across.dot(c.centre - middle);
+        [Some(sheet(0, if side < 0.0 { -1.0 } else { 1.0 })), None]
+    } else {
+        [Some(sheet(0, -1.0)), Some(sheet(1, 1.0))]
+    };
+    // What the tread carries leaves it some 40 degrees past the ground.
+    let tail = (wheel && c.rim.abs() > 2.0).then(|| {
+        let forward = c.axis.perp() * c.rim.signum();
+        let rim = c.rim.abs().min(16.0) * 0.8;
+        Throw {
+            kind: 2,
+            from: (c.centre - forward * c.half.y).extend(level).xzy(),
+            velocity: (c.through.clamp_length_max(16.0) * 0.8 - forward * (0.77 * rim))
+                .extend(0.64 * rim)
+                .xzy(),
+            share: ((c.rim.abs() - 2.0) / 10.0).min(1.0) * full.min(0.7),
+            radius: c.half.x.max(0.05),
+            size: 0.8 * size,
+        }
+    });
+    sheets.into_iter().flatten().chain(tail)
+}
+
+fn sheet(t: &Throw, share: f32, white: f32) -> ParticleEmitter {
+    let speed = t.velocity.length().max(0.1);
+    let rate = share * if t.kind >= SLAMS { SLAM } else { SHEET };
+    let flight = (2.2 * t.velocity.y / GRAVITY).clamp(0.2, FLIGHT);
+    ParticleEmitter {
+        max_particles: (rate * FLIGHT).ceil() as u32,
+        rate,
+        emission: t.share,
+        shape: EmitterShape::Cone {
+            angle_degrees: 20.0,
+            radius: t.radius,
+        },
+        lifetime: [0.4 * flight, flight],
+        speed: [0.35 * speed, 1.05 * speed],
+        size: [0.03 * t.size, 0.14 * t.size],
+        size_over_life: Curve::new(&[(0.0, 0.6), (1.0, 2.4)]),
+        color: [0.92, 0.96, 1.0, 0.45 * white],
+        color_over_life: fades(),
+        gravity: -Vec3::Y * GRAVITY,
+        drag: 0.5,
+        wind: 0.3,
+        ..drops()
+    }
+}
+
+/// The water too fine to see its drops, thrown with those of `drops`: soft puffs
+/// that thin as they spread, which make a sheet of them.
+fn veil(drops: &ParticleEmitter, t: &Throw, share: f32, white: f32) -> ParticleEmitter {
+    let rate = VEILS * share;
+    ParticleEmitter {
+        max_particles: (rate * FLIGHT).ceil() as u32,
+        rate,
+        speed: [0.3 * drops.speed[1], 0.85 * drops.speed[1]],
+        size: [0.22 * t.size, 0.5 * t.size],
+        size_over_life: Curve::new(&[(0.0, 0.5), (1.0, 2.6)]),
+        color: [0.92, 0.96, 1.0, 0.2 * white],
+        gravity: -Vec3::Y * (0.75 * GRAVITY),
+        drag: 1.0,
+        wind: 0.6,
+        align: ParticleAlign::Camera,
+        soft_distance: 0.4,
+        ..drops.clone()
+    }
+}
+
+/// What falls off a thing still wet, and where from.
+fn drip(d: &Drip, share: f32) -> (ParticleEmitter, Mat4) {
+    // A wheel stands on its foot: it drips from its hub.
+    let lift = if d.part > 0 { d.half.y } else { 0.0 };
+    let side = d.axis.perp();
+    let at = Mat4::from_cols(
+        d.axis.extend(0.0).xzy().extend(0.0),
+        Vec3::Y.extend(0.0),
+        -side.extend(0.0).xzy().extend(0.0),
+        (d.foot + Vec3::Y * lift).extend(1.0),
+    );
+    let emitter = ParticleEmitter {
+        max_particles: (DRIPS * share * FLIGHT).ceil() as u32,
+        rate: DRIPS * share,
+        emission: d.wet * d.wet,
+        shape: EmitterShape::Box {
+            half_extents: Vec3::new(d.half.x, 0.02, d.half.y),
+        },
+        lifetime: [0.6 * FALL, FALL],
+        speed: [-0.5, 0.0],
+        spread_degrees: 20.0,
+        size: [0.01, 0.026],
+        color: [0.92, 0.96, 1.0, 0.6],
+        color_over_life: fades(),
+        gravity: -Vec3::Y * GRAVITY,
+        inherit_velocity: 1.0,
+        ..drops()
+    };
+    (emitter, at)
+}
+
+fn fades() -> ColorCurve {
+    ColorCurve::new(&[
+        (0.0, [1.0, 1.0, 1.0, 0.0]),
+        (0.06, [1.0; 4]),
+        (0.6, [1.0, 1.0, 1.0, 0.7]),
+        (1.0, [1.0, 1.0, 1.0, 0.0]),
+    ])
+}
+
+/// Drops drawn as the streaks a film camera's exposure makes of them (1/48 s).
+fn drops() -> ParticleEmitter {
+    ParticleEmitter {
+        look: Some(FxLook::MEDIUM),
+        space: SimulationSpace::World,
+        align: ParticleAlign::Velocity {
+            stretch: 1.0 / 48.0,
+        },
+        soft_distance: 0.1,
+        ..ParticleEmitter::default()
+    }
+}
