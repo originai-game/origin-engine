@@ -33,6 +33,8 @@ impl AnimationEnvironment for Ground {
         run: &mut dyn FnMut(&GroundRay<'_>),
     ) -> og_core::Result<()> {
         run(&|origin, _, _, _| {
+            // As physics refuses it.
+            assert!(origin.is_finite(), "a ray from {origin}");
             let (height, normal) = self.0(origin);
             Ok(Some(SurfaceHit {
                 body: None,
@@ -434,6 +436,52 @@ fn gallops(defs: &[support::NodeDef], [neck, head]: [usize; 2], turns: f32) {
         "in {cycles} cycles feet landed {steps:?} times, and stood {share:?} of {}",
         gait.stand
     );
+}
+
+#[test]
+fn a_gait_lifted_off_the_ground_where_it_stands_lands_again() {
+    // Legs far longer than it stands high, as an insect's.
+    let mut defs: Vec<support::NodeDef> = vec![
+        ("Rig", NONE, Vec3::ZERO, Quat::IDENTITY),
+        ("body", 0, Vec3::new(0.0, 0.3, 0.0), Quat::IDENTITY),
+    ];
+    for (side, [top, middle, foot]) in [
+        (1.0, ["thigh.L", "shin.L", "foot.L"]),
+        (-1.0, ["thigh.R", "shin.R", "foot.R"]),
+    ] {
+        let at = defs.len() as u32;
+        defs.push((top, 1, Vec3::new(0.1 * side, 0.3, 0.0), Quat::IDENTITY));
+        defs.push((middle, at, Vec3::new(0.4 * side, 0.5, 0.0), Quat::IDENTITY));
+        defs.push((
+            foot,
+            at + 1,
+            Vec3::new(0.7 * side, 0.02, 0.0),
+            Quat::IDENTITY,
+        ));
+    }
+    let skeleton = support::skeleton_from_model(&defs, 1.0);
+    let feet = [("foot.L", 4), ("foot.R", 7)];
+    let (mut world, anim, walker, feet) = gaited_as(skeleton, feet, |_| (0.0, Vec3::Y));
+    // Stands, rises straight up past its legs' reach, hovers and comes down.
+    for tick in 0..240 {
+        let up = (tick - 30).min(180 - tick).clamp(0, 60) as f32 / 40.0;
+        let mut at = world.get::<Transform>(walker).unwrap();
+        at.position = Vec3::Y * up;
+        world.insert(walker, at).unwrap();
+        world.step().unwrap();
+        let nodes = anim.output(walker).unwrap().nodes;
+        assert!(
+            nodes.iter().all(|n| n.is_finite()),
+            "tick {tick}: a bone is nowhere"
+        );
+        for (k, (leg, _)) in feet.into_iter().enumerate() {
+            let leg = world.get::<GaitLeg>(leg).unwrap();
+            assert!(leg.at.is_finite(), "tick {tick}: foot {k} is nowhere");
+            if tick == 239 {
+                assert!(leg.planted && leg.at.y.abs() < 0.005, "foot {k}: {leg:?}");
+            }
+        }
+    }
 }
 
 #[test]

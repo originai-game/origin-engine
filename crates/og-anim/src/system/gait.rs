@@ -1076,8 +1076,11 @@ fn walk(
     let going = froude > 6e-4;
     let loose = |l: &Leg| (l.state.at - place(l, 0.0)).with_y(0.0).length() > LOOSE * length;
     let busy = going || legs.iter().any(|l| !l.state.planted || loose(l));
-    let rate = if busy { p.rate.max(slowest) } else { 0.0 };
-    gait.phase += rate * dt;
+    // One that stands may still lose its ground this tick, and step.
+    let rate = p.rate.max(slowest);
+    if busy {
+        gait.phase += rate * dt;
+    }
     gait.phase -= gait.phase.floor();
     gait.stand = p.stand;
 
@@ -1090,11 +1093,7 @@ fn walk(
             (share + l.shifts) / rate
         }
     };
-    let half_stance = if rate > 0.0 {
-        0.5 * p.stand * velocity.length() / rate
-    } else {
-        0.0
-    };
+    let half_stance = 0.5 * p.stand * velocity.length() / rate;
     // From where a leg's sole is at rest under the body to its first joint,
     // less its ankle's height over that sole.
     let pivot = legs.iter().map(|l| l.rig.hip).sum::<Vec3>() / n;
