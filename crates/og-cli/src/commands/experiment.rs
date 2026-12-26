@@ -134,7 +134,7 @@ pub struct ExperimentReq {
     /// Read the unmodified numeric tuning fields at the anchor, before applying any branch changes.
     #[serde(default)]
     pub tuning: Vec<TuningField>,
-    /// Command-channel script executed after applying variant overrides (e.g. `"key_down:Space;wait:2;quit"`).
+    /// Command-channel script executed after applying variant overrides (e.g. `"go:door;wait:2;quit"`).
     #[serde(default)]
     pub commands: String,
     /// Optional dotted probe `read` paths (e.g. `["Tally.total"]`) collected after simulation.

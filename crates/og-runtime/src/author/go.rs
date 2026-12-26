@@ -11,12 +11,13 @@ use og_core::lock;
 use og_ecs::{Entity, World};
 use og_input::Hands;
 use og_physics::{OverlapDesc, PhysicsQuery, QueryFilter, RaycastDesc, ShapeDesc};
+use og_probe::command::PLAYERS;
 use og_probe::{Played, Player};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BinaryHeap};
 
-const GO: &str = "go:<an entity's name | x,z | road:<ford | bridge | end | metres along it>>";
-const PLAY: &str = "play:<name>[:args]";
+const GO: &str = PLAYERS[0].1;
+const PLAY: &str = PLAYERS[1].1;
 /// No nearer for this long is stuck, in seconds.
 const STUCK: f32 = 8.0;
 /// The longest a game's own way to play goes on, in seconds.
@@ -34,19 +35,19 @@ const MOST_CELLS: usize = 150_000;
 
 pub(crate) fn register(probe: &mut og_probe::Probe, id: u32) {
     let _ = probe.register_player(
-        "go",
+        PLAYERS[0].0,
         og_probe::CommandDesc {
             usage: GO.trim_start_matches("go:").into(),
-            doc: "play the entity GameDesc.go names there, with the player's own actions: a car along the terrain's road, a walker round what stands in its way. It fails, saying where it stopped and what is ahead, when it gets no nearer for 8 seconds".into(),
+            doc: PLAYERS[0].2.into(),
         },
         |args| Target::parse(args).map(|_| ()),
         move |world, args| Go::start(id, world, args).map(|g| Box::new(g) as Box<dyn Player>),
     );
     let _ = probe.register_player(
-        "play",
+        PLAYERS[1].0,
         og_probe::CommandDesc {
             usage: PLAY.trim_start_matches("play:").into(),
-            doc: "play the game by one of its own GameDesc.play functions until it is done".into(),
+            doc: PLAYERS[1].2.into(),
         },
         |args| match args.first() {
             Some(name) if !name.is_empty() => Ok(()),
@@ -318,11 +319,16 @@ struct Go {
 impl Go {
     fn start(id: u32, world: &World, args: &[String]) -> Result<Go, String> {
         let target = Target::parse(args)?;
-        let desc = engine(id)?.state.borrow().go.clone();
+        let eng = engine(id)?;
+        if eng.state.borrow().profile == og_physics::PROFILE_2D {
+            return Err("`go` goes over the ground of a 3D game; a 2D one is played by its own GameDesc.play: `play:<name>`".into());
+        }
+        let desc = eng.state.borrow().go.clone();
         if desc.entity.is_empty() || (desc.steer.is_empty() == desc.r#move.is_empty()) {
             return Err("the game does not say who goes; write GameDesc.go: { entity, move } for a walker or { entity, steer, throttle, brake } for a car".into());
         }
-        let entity = find(world, &desc.entity)?;
+        let entity = find(world, &desc.entity)
+            .map_err(|e| format!("{e}, whom GameDesc.go names; give it the player's name"))?;
         let from = place(world, entity)?.w_axis.truncate();
         let car = !desc.steer.is_empty();
         let mut to = None;
@@ -785,7 +791,7 @@ fn on_foot(
         })
     };
     // Its place may be its middle: the ground under it says where its feet are.
-    let under = physics
+    let Some(under) = physics
         .raycast(&RaycastDesc {
             origin: from + Vec3::Y * 0.2,
             direction: Vec3::NEG_Y,
@@ -795,7 +801,10 @@ fn on_foot(
         })
         .ok()
         .flatten()
-        .ok_or("it stands on no ground")?;
+    else {
+        // No body holds it up, so none is known to stand in its way.
+        return Ok(vec![from, end]);
+    };
     let feet = under.point.y;
     let place = |c: Cell| (from.x + c.0 as f32 * CELL, from.z + c.1 as f32 * CELL);
     let far = |c: Cell| {
