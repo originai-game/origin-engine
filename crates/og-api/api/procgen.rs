@@ -6314,6 +6314,17 @@ pub struct DressLayer {
     #[og::max(180)]
     #[og::unit(deg)]
     pub slopeFade: f32,
+    /// The size of the patches clusterThreshold gathers instances into.
+    #[og::default(1)]
+    #[og::min(0.01)]
+    #[og::max(1000)]
+    #[og::unit(m)]
+    pub clusterScale: f32,
+    /// Gathers its instances into patches, as PlaceLayer.clusterThreshold: kept only where a smooth noise of clusterScale patches (0 to 1, about half of it past 0.5) rises past this, thinning over a band of 0.1 either side, where they also stand nearer minScale. Plants on a rock face come so, where one keeps the soil for the next. 0: everywhere.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub clusterThreshold: f32,
     /// The smallest instance's scale.
     #[og::default(1)]
     #[og::min(0)]

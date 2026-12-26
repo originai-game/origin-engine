@@ -2,7 +2,7 @@ use crate::place::pack;
 use crate::weathering::mesh;
 use og_api::wire::{self, DressDesc, PlaceResult};
 use og_worldgen::dress::{Dress, dress};
-use og_worldgen::place::Band;
+use og_worldgen::place::{Band, Cluster};
 
 pub fn og_procgen_dress(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
     let d: DressDesc = wire::decode(desc, "desc")?;
@@ -23,6 +23,8 @@ pub fn og_procgen_dress(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
             ("align", l.align, 0.0, 1.0),
             ("tilt", l.tilt, 0.0, 90.0),
             ("sink", l.sink, 0.0, 1.0),
+            ("clusterScale", l.cluster_scale, 1e-2, 1e3),
+            ("clusterThreshold", l.cluster_threshold, 0.0, 1.0),
         ];
         for (name, value, low, high) in numbers {
             if !(low..=high).contains(&value) {
@@ -52,6 +54,10 @@ pub fn og_procgen_dress(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
                 max: l.max_slope,
                 fade: l.slope_fade,
             },
+            cluster: (l.cluster_threshold > 0.0).then_some(Cluster {
+                scale: l.cluster_scale,
+                threshold: l.cluster_threshold,
+            }),
             scale: [l.min_scale, l.max_scale],
             align: l.align,
             tilt: l.tilt.to_radians(),
