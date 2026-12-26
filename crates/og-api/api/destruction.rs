@@ -74,7 +74,7 @@ pub struct Destructible {
     #[og::unit(newtonSecondPerM2)]
     #[og::tunable]
     pub toughness: f32,
-    /// The stress its bonds hold in tension and shear before they weaken; compression holds thirty times as much, shear more by `friction`, and a bond breaks outright at twice the stress. 0 turns the stress solver off.
+    /// The stress its bonds hold in tension and shear before they weaken; compression holds thirty times as much, shear more by `friction`, and a bond breaks outright at twice the stress. A brick or stone wall `h` metres high of density `d` needs at least d × 9.81 × h / 30 to bear its own weight, and about 3.5 times that to stand beside a hole: 7.2 m of brick at 1900 kg/m³ needs 4500, with a hole 2.4 m wide about 15,000. 0 turns the stress solver off.
     #[og::default(30000)]
     #[og::min(0)]
     #[og::unit(pascal)]
@@ -378,7 +378,7 @@ pub fn info(
 ) -> Result<DestructibleInfo> {
 }
 
-/// A material's og.Destructible tuning (MATERIAL_*): toughness, strength, friction, tension, density and how hard a hit must be to hurt it, measured against a brick wall, a concrete pillar, a crate and a pane. Pair it with a model whose fracture block has the same `style` (brick, concrete, wood, glass).
+/// A material's og.Destructible tuning (MATERIAL_*): toughness, strength, friction, tension, density and how hard a hit must be to hurt it, measured against a brick wall 2.4 m high, a concrete pillar, a crate and a pane. Its strength is for props of that size: override og.Destructible.strength for a taller wall. Pair it with a model whose fracture block has the same `style` (brick, concrete, wood, glass).
 #[og::returns("Refused for a kind that is none of MATERIAL_*.")]
 pub fn material(
     /// The world.
