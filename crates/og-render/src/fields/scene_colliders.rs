@@ -180,7 +180,8 @@ pub(crate) struct ColliderBuffer {
     crops_at: usize,
     /// Bumped when the crops are written again.
     crops_written: u64,
-    /// The last write held too many for a buffer, and said so.
+    /// The last write held too many for a buffer, and said so: its crops
+    /// are kept, so they are not taken again, but are not in the buffer.
     over: bool,
 }
 
@@ -255,7 +256,7 @@ impl ColliderBuffer {
         } else {
             (self.crops_at * 4 + cropped).next_multiple_of(4) * 4
         } as u64;
-        let mut stale = changed || moved;
+        let mut stale = changed || moved || self.over;
         if bytes > self.buffer.size() {
             let limit = device.limits().max_storage_buffer_binding_size;
             if bytes > limit {
@@ -265,8 +266,6 @@ impl ColliderBuffer {
                         self.label
                     );
                 }
-                // The crops it told of are not in the buffer.
-                self.crops.clear();
                 return (vec![u32::MAX; bounds.len()], 0);
             }
             self.buffer = Self::make(device, self.label, bytes.next_power_of_two().min(limit));
