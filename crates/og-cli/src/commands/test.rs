@@ -299,24 +299,6 @@ impl Action for TestAction {
             }
         }
 
-        // Only the gate supplies run-local directories keyed by the complete inputs.
-        // Match discovered paths exactly, never by --skip's substring semantics.
-        let receipts = std::env::var_os("OG_GATE_PLAYTESTS").map(PathBuf::from);
-        if let Some(dir) = &receipts
-            && let Some(previous) = std::env::var_os("OG_GATE_PREVIOUS_PLAYTESTS")
-        {
-            let previous = PathBuf::from(previous);
-            playtests.retain(|file| {
-                let path = rel(file);
-                if std::fs::read(previous.join(&path)).ok().as_deref() != Some(path.as_bytes()) {
-                    return true;
-                }
-                eprintln!("REUSED {path} (exact input receipt)");
-                save_pass(dir, &path);
-                false
-            });
-        }
-
         let mut adapter_errors = std::collections::BTreeSet::new();
         // Playtests cook from the bundle graph below. Only unit tests need
         // cooked assets before that bundle exists.
@@ -487,8 +469,6 @@ impl Action for TestAction {
                         cmd.env("LP_NUM_THREADS", threads);
                     }
                 }
-                cmd.env_remove("OG_GATE_PLAYTESTS")
-                    .env_remove("OG_GATE_PREVIOUS_PLAYTESTS");
                 if let Some((bin, addon)) = &host {
                     cmd.env("OG_BIN", bin)
                         .env("OG_NATIVE_ADDON", addon)
@@ -504,47 +484,20 @@ impl Action for TestAction {
                 }
                 cmd
             };
-            // Publish only after the runner exits successfully, even if a later
-            // suite hangs or the gate is interrupted before ordered log output.
-            let finished = |i: usize, success: bool| {
-                let Some(dir) = &receipts else { return success };
-                if !success {
-                    return false;
-                }
-                let file = &playtests[i];
-                let result = std::fs::read(results.join(format!("{i}.json")))
-                    .ok()
-                    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-                if let Some(result) = result
-                    && completed(&result, file)
-                {
-                    if result["uncheckedCount"] == 0 {
-                        save_pass(dir, &rel(file));
-                    }
-                    return true;
-                }
-                eprintln!(
-                    "og test: {} has skipped cases or incomplete results",
-                    rel(file)
-                );
-                false
-            };
             let statuses = if jobs == 1 || playtests.len() <= 1 {
                 let mut statuses = Vec::new();
                 for (i, t) in playtests.iter().enumerate() {
                     if live_stream {
                         let status = command(i, t, false).status();
                         let started_ok = status.is_ok();
-                        statuses
-                            .push(status.map(|s| (finished(i, s.success()), 0usize, Vec::new())));
+                        statuses.push(status.map(|s| (s.success(), 0usize, Vec::new())));
                         if !started_ok {
                             break;
                         }
                     } else {
                         let out = command(i, t, false).output();
                         let started_ok = out.is_ok();
-                        statuses
-                            .push(out.map(|o| (finished(i, o.status.success()), 0usize, o.stdout)));
+                        statuses.push(out.map(|o| (o.status.success(), 0usize, o.stdout)));
                         if !started_ok {
                             break;
                         }
@@ -560,8 +513,7 @@ impl Action for TestAction {
                         rel(&playtests[0])
                     );
                 }
-                let statuses =
-                    parallel(&playtests, jobs, cold, live_stream, &rel, command, finished);
+                let statuses = parallel(&playtests, jobs, cold, live_stream, &rel, command);
                 if cold
                     && let Some(mark) = compiled
                     && matches!(statuses.first(), Some(Ok((true, ..))))
@@ -686,41 +638,6 @@ impl Action for TestAction {
     }
 }
 
-fn completed(result: &Value, file: &Path) -> bool {
-    let Some(unchecked) = result["uncheckedCount"].as_u64() else {
-        return false;
-    };
-    result["event"] == "playtest"
-        && result["ok"] == true
-        && result["file"].as_str().map(Path::new) == Some(file)
-        && result["failures"].as_array().is_some_and(Vec::is_empty)
-        && result["unchecked"]
-            .as_array()
-            .is_some_and(|a| a.len() as u64 == unchecked)
-        && result["status"]
-            == if unchecked == 0 {
-                "passed"
-            } else {
-                "unchecked"
-            }
-        && result["cases"].as_array().is_some_and(|cases| {
-            !cases.is_empty()
-                && result["tests"] == cases.len()
-                && cases.iter().all(|c| c["status"] == "passed")
-        })
-}
-
-fn save_pass(dir: &Path, path: &str) {
-    let receipt = dir.join(path);
-    let pending = receipt.with_extension("part");
-    if let Err(error) = std::fs::create_dir_all(receipt.parent().unwrap())
-        .and_then(|()| std::fs::write(&pending, path))
-        .and_then(|()| std::fs::rename(pending, receipt))
-    {
-        eprintln!("og test: could not record {path}: {error}");
-    }
-}
-
 fn auto_jobs() -> usize {
     let cpus = std::thread::available_parallelism()
         .map(usize::from)
@@ -782,7 +699,6 @@ fn parallel(
     live_stream: bool,
     rel: &dyn Fn(&PathBuf) -> String,
     command: impl Fn(usize, &PathBuf, bool) -> Command + Sync,
-    finished: impl Fn(usize, bool) -> bool,
 ) -> Vec<std::io::Result<(bool, usize, Vec<u8>)>> {
     use std::io::Write;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -791,10 +707,10 @@ fn parallel(
     let mut done: Vec<_> = playtests.iter().map(|_| None).collect();
     let mut statuses = Vec::new();
     let mut end = |i: usize, worker_id: usize, output: std::io::Result<std::process::Output>| {
-        let ok = finished(i, output.as_ref().is_ok_and(|o| o.status.success()));
-        done[i] = Some((worker_id, ok, output));
-        while let Some(Some((wid, ok, output))) = done.get_mut(statuses.len()).map(Option::take) {
+        done[i] = Some((worker_id, output));
+        while let Some(Some((wid, output))) = done.get_mut(statuses.len()).map(Option::take) {
             statuses.push(output.map(|o| {
+                let ok = o.status.success();
                 if live_stream {
                     let _ = std::io::stdout().write_all(&o.stdout);
                     let _ = std::io::stderr().write_all(&o.stderr);
@@ -901,33 +817,6 @@ impl SuiteAccounting {
 #[cfg(test)]
 mod tests {
     use super::SuiteAccounting;
-
-    #[test]
-    fn gate_requires_complete_playtest_evidence() {
-        let file = std::path::Path::new("tests/play.og.ts");
-        let pass = serde_json::json!({
-            "event": "playtest", "file": file, "ok": true, "status": "passed",
-            "uncheckedCount": 0, "unchecked": [], "failures": [],
-            "tests": 1, "cases": [{"status": "passed"}]
-        });
-        assert!(super::completed(&pass, file));
-        for patch in [
-            serde_json::json!({"ok": false}),
-            serde_json::json!({"file": "other.og.ts"}),
-            serde_json::json!({"unchecked": ["frame"]}),
-            serde_json::json!({"uncheckedCount": 1}),
-            serde_json::json!({"status": "unchecked"}),
-            serde_json::json!({"tests": 2}),
-            serde_json::json!({"cases": [{"status":"skipped"}]}),
-        ] {
-            let mut result = pass.clone();
-            result
-                .as_object_mut()
-                .unwrap()
-                .extend(patch.as_object().unwrap().clone());
-            assert!(!super::completed(&result, file));
-        }
-    }
 
     #[test]
     fn check_failure_marks_unrun_playtests_skipped_never_passed() {
