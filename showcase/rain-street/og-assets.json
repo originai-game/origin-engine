@@ -59,9 +59,15 @@
       "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
     },
     {
-      "path": "assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf",
-      "sha256": "671bc639ada5e97c376490f374d49b1abe5409ecd1a80ab2881601593812bf3f",
-      "size": 2434928,
+      "path": "assets/fonts/hand/RainBrush.ttf",
+      "sha256": "faa7403a4d4083d1760b7bd7bdcf0b6ef935834159dc29fd9d1119438ff73f84",
+      "size": 307760,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/hand/RainHand.ttf",
+      "sha256": "2a109314e5ab900f72dd0f553b9799c5ebbfa4a9ea14a6bdff1d8eb31e34c3cd",
+      "size": 3612652,
       "visibility": "public"
     },
     {
@@ -545,6 +551,120 @@
       "size": 481620,
       "visibility": "public",
       "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/ui/arrow.png",
+      "sha256": "10a59f2a8b1ce35b1e7b5633b8483a0d20beb0742465d02bf322224b0e45eab8",
+      "size": 6578,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/chalk.png",
+      "sha256": "db7a9e88832129a1cab74089b916500887c091d156ab133fe2c184eea1be00a1",
+      "size": 9965,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/clip.png",
+      "sha256": "bd4b3bc38bed0c27341b080b96bab9bce4d3f603b3965480cfd6c4e08b68d2f5",
+      "size": 45861,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/dot.png",
+      "sha256": "9328b946ea8d102c64f3c1bc7aa840892bed39c8cc1ab1e34064a100e1cc99fa",
+      "size": 63511,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/face-gao.png",
+      "sha256": "50d6dc09255de58faf2ee040cc78b3d02d89b12eb63e09098ce1c6070f02db8a",
+      "size": 140736,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/face-mei.png",
+      "sha256": "da2ba0018778b5ee3f5c93cb00781633e6611709e146d0d6303802194c57a39e",
+      "size": 126813,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/face-song.png",
+      "sha256": "7da4080a684e5c7c0b7b7b217d7d93ad55d719489518586ab290907b348b0bfd",
+      "size": 137008,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/form.png",
+      "sha256": "c086ee15b7f244f9380b5114c4f80c1d56f066c707256295fb8e743f8d7648f1",
+      "size": 1965906,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/line.png",
+      "sha256": "5d05534b54434fc8eb9e0a25bfad5d199b64e999ba7b413261253b68822501a9",
+      "size": 32866,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/neon.png",
+      "sha256": "9455424ec90d1ab90566290f7bf5ded6ca44472d634e2563a92b8a472b2966e2",
+      "size": 584482,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/pen.png",
+      "sha256": "c9b2367684c82869cb7d17d5b03204ccb5c080ff7b2d15ad0c74f816ffd8270d",
+      "size": 86019,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/pin.png",
+      "sha256": "6d360adff946777cbdc8f137a65399926c894c4cf9a13418857a4a3530fd0da2",
+      "size": 6962,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/ring.png",
+      "sha256": "cd100ca67bb7c2315677016ca59634885336d4928ef2f4b137ef216de3db552f",
+      "size": 80338,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/sheet.png",
+      "sha256": "5f8bc1b8a2854c50c5faae264cce03a454818f395ba2f61810f506abfec4587b",
+      "size": 1692352,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/slip.png",
+      "sha256": "8941f64c2436fd85a86b764ee428eb2c7eed9c893a6d2c5dcc4cb19c8250dfd4",
+      "size": 1121227,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/spread.png",
+      "sha256": "3dc368bec7299c1df3a195be96b14130fdf682be67a9d213f2336f1158963a5d",
+      "size": 2038833,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/stamp.png",
+      "sha256": "0d035645e497bad8243cb46b6d70f28232f606ed89d2563b8f214068dd80c804",
+      "size": 117137,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/strip.png",
+      "sha256": "f476d934a5c0e5acc6d588da2b98487c11c98bf02d1a2c2cd84ab58566701d10",
+      "size": 365796,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/tag.png",
+      "sha256": "b03d1b6918216d367e5b660b21729d1e51f07e3eec1e6c8bd88f73b899dabe96",
+      "size": 205390,
+      "visibility": "public"
     }
   ]
 }

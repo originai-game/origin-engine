@@ -12,6 +12,6 @@ export default file['font-extension']({
   "scripts": [
     "Hans"
   ],
-  "faces": [ref("base/fonts/chinese-simplified/NotoSansSC-Regular")],
+  "faces": [ref("base/fonts/hand")],
   "hyphenation": []
 });
