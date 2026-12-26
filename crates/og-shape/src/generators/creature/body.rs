@@ -415,6 +415,41 @@ fn holder(strands: &[Strand], joint: usize) -> &Strand {
 }
 
 impl Body {
+    /// Whether every leg reaches the level its lowest foot stands on; the
+    /// reason names one that hangs over it however straight it is.
+    pub fn stands(&self, c: &Creature) -> Result<(), String> {
+        let legs = self
+            .strands
+            .iter()
+            .filter(|s| c.limbs[s.limb].foot && !s.reflected);
+        // Its first joint's height, how far its bones reach under that, and
+        // its foot's.
+        let legs: Vec<_> = legs
+            .map(|s| {
+                let bones = &self.joints[s.first_bone..s.first_bone + s.bones];
+                let (foot, turning) = bones.split_last().expect("a leg has bones");
+                let long = |j: &Joint| (j.tail - j.head).length();
+                let middle = 0.5 * (foot.head.y + foot.tail.y);
+                let low = middle - s.ring(s.bones as f64 - 0.5).height;
+                let reach = turning.iter().map(long).sum::<f64>() + foot.head.y - low;
+                (&c.limbs[s.limb].name, bones[0].head.y, reach, low)
+            })
+            .collect();
+        let Some(lowest) = legs.iter().min_by(|a, b| a.3.total_cmp(&b.3)) else {
+            return Ok(());
+        };
+        for (name, hip, reach, _) in &legs {
+            let over = hip - lowest.3;
+            if over > *reach {
+                return Err(format!(
+                    "limb '{name}' cannot stand beside '{}': it hangs from {over:.3} m over the ground there and reaches {reach:.3} m down",
+                    lowest.0
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Moves everything by `d`.
     pub fn shift(&mut self, d: DVec3) {
         for j in &mut self.joints {
