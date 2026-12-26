@@ -112,8 +112,8 @@ pub(crate) fn merge_skeletons(parts: &[(&str, &Solid)]) -> Result<Option<Merged>
     let mut bones: Vec<Bone> = Vec::new();
     let mut maps = Vec::new();
     let mut conflicts: Vec<String> = Vec::new();
-    // `slack`: 1 for parts in one bind space; a part taken to another's
-    // was moved by a matrix read from f32 inverse binds.
+    // `slack`: a part whose inverse binds differ from the merged ones by
+    // one matrix differs from them by what 32-bit floats lose, too.
     let same_rest = |a: &Bone, b: &Bone, slack: f64| {
         let f = (&a.rest, &b.rest);
         (f.0.origin - f.1.origin).length() <= 1e-6 * slack * f.0.origin.length().max(1.0)
@@ -148,6 +148,19 @@ pub(crate) fn merge_skeletons(parts: &[(&str, &Solid)]) -> Result<Option<Merged>
         // differ by one.
         let mut fix: Option<Mat4> = None;
         let mut one_space = true;
+        // The matrices come of 32-bit inverse binds: their axes hold to
+        // 1e-5, their translations to that over the skeleton's size.
+        let reach = k
+            .bones
+            .iter()
+            .map(|b| b.rest.origin.length())
+            .fold(1.0, f64::max);
+        let one_matrix = |a: &Mat4, b: &Mat4| {
+            a.iter()
+                .zip(b)
+                .enumerate()
+                .all(|(i, (x, y))| (x - y).abs() <= 1e-5 * if i < 12 { 1.0 } else { reach })
+        };
         for b in &k.bones {
             let Some(had) = bones.iter().find(|x| x.name == b.name) else {
                 continue;
@@ -161,7 +174,7 @@ pub(crate) fn merge_skeletons(parts: &[(&str, &Solid)]) -> Result<Option<Merged>
                 .map(|inv| mat_mul(&inv, &b.inverse_bind));
             match (m, &fix) {
                 (Some(m), None) => fix = Some(m),
-                (Some(m), Some(f)) if same_matrix(f, &m, 1e-5) => {}
+                (Some(m), Some(f)) if one_matrix(f, &m) => {}
                 _ => one_space = false,
             }
         }
@@ -207,7 +220,7 @@ pub(crate) fn merge_skeletons(parts: &[(&str, &Solid)]) -> Result<Option<Merged>
                         }
                         (Some(a), Some(b)) => a == b,
                     };
-                    let slack = if fixes[at].is_some() { 1e4 } else { 1.0 };
+                    let slack = if one_space { 1e4 } else { 1.0 };
                     if !same_parent
                         || !same_rest(&bones[i], b, slack)
                         || !same_matrix(&bones[i].inverse_bind, &b.inverse_bind, 1e-6 * slack)
@@ -445,4 +458,54 @@ pub(crate) fn joined(names: &[&str], placed: Vec<Solid>) -> Result<Solid, Repair
     }
     out.canonicalize()?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_shape::math::{DVec3, Frame};
+    use og_shape::mesh::skin::{Skin, Weights, frame_matrix};
+
+    /// A triangle on a two metre skeleton whose inverse binds take
+    /// `moved` (mm) out first.
+    fn part(moved: impl Fn(usize) -> f64) -> Solid {
+        let at = |z| Frame {
+            origin: DVec3::new(0.0, 0.0, z),
+            ..Frame::IDENTITY
+        };
+        let mut bones = vec![
+            Bone::new("hips", None, at(1000.0)),
+            Bone::new("head", Some(0), at(2000.0)),
+        ];
+        for (i, b) in bones.iter_mut().enumerate() {
+            let shift = Frame {
+                origin: DVec3::new(moved(i), 0.0, 0.0),
+                ..Frame::IDENTITY
+            };
+            b.inverse_bind = mat_mul(&b.inverse_bind, &frame_matrix(&shift));
+        }
+        Solid {
+            positions: vec![DVec3::ZERO, DVec3::X, DVec3::Y],
+            triangles: vec![[0, 1, 2]],
+            skin: Some(Skin {
+                bones,
+                weights: vec![Weights::single(1); 3],
+            }),
+            ..Solid::default()
+        }
+    }
+
+    #[test]
+    fn parts_of_one_skeleton_join_across_what_32_bit_matrices_lose() {
+        let body = part(|_| 0.0);
+        // Micrometres that differ from bone to bone are rounding.
+        let axe = part(|i| [0.0, 1.5e-3][i]);
+        let (bones, _, _) = merge_skeletons(&[("body", &body), ("axe", &axe)])
+            .unwrap()
+            .unwrap();
+        assert_eq!(bones.len(), 2);
+        // A millimetre at one bone is another bind pose.
+        let other = part(|i| [0.0, 1.0][i]);
+        assert!(merge_skeletons(&[("body", &body), ("axe", &other)]).is_err());
+    }
 }
