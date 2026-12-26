@@ -1708,6 +1708,16 @@ pub(super) fn cover(
                 if hangs {
                     (run, on, _) = over(true);
                 }
+                // Nor on over the hill's top just to end level: it slopes down
+                // to it where that is some metres nearer.
+                let slopes = (0..=(run / 0.2) as u32).find_map(|k| {
+                    let step = 0.4 + 0.2 * k as f32;
+                    let [now, ..] = ground(at + inward[v as usize] * step, s)?;
+                    (now > at.y - step).then_some((step, now.min(at.y)))
+                });
+                if let Some(nearer) = slopes.filter(|&(step, _)| run > step + 2.0) {
+                    (run, on) = nearer;
+                }
                 if ground(at + inward[v as usize] * (run + past), s).is_none() {
                     past = 0.0;
                 }
