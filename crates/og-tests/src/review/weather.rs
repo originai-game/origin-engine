@@ -9,6 +9,7 @@ mod dust;
 mod ground;
 mod kinds;
 mod lightning;
+mod paving;
 mod rain;
 mod snow;
 
@@ -16,6 +17,13 @@ pub const SCENES: &[SceneDef] = &[
     SceneDef::new("weather-rain", rain::weather_rain)
         .variants(&[Variant::look("drying", rain::drying)])
         .tiers(&[Tier::Compat, Tier::MiniGame]),
+    SceneDef::new("weather-paving", paving::rain).variants(&[
+        Variant::look("physical", paving::physical),
+        Variant::look("scattered", paving::scattered),
+        Variant::look("drying", paving::drying),
+        Variant::look("snow", paving::snow),
+        Variant::look("dust", paving::dust),
+    ]),
     SceneDef::new("weather-snow", snow::weather_snow)
         .variants(&[Variant::path("meshlet", snow::meshlet)]),
     SceneDef::new("weather-lightning", lightning::weather_lightning),

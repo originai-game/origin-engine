@@ -14,6 +14,7 @@ surface = ["dep:winit", "dep:pollster"]
 
 [dependencies]
 og-render = { path = "../og-render", features = ["gltf", "bake"] }
+og-render-data = { path = "../og-render-data" }
 og-cover = { path = "../og-cover" }
 og-core = { path = "../og-core" }
 og-env = { path = "../og-env" }

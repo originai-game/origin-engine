@@ -272,6 +272,30 @@ fn weather_splashes(p: vec3f, footprint: f32) -> vec2f {
   return tilt * fade;
 }
 
+// Whether any weather, shore or carried wet can lie on a surface that takes
+// `amount` of the weather: the frame's answer, one for the whole material
+// (whether a surface carries its own differs by pixel, and the derivatives
+// weather_surface_at takes may not).
+fn weather_reaches(amount: f32) -> bool {
+  if (!OG_WEATHER) { return false; }
+  let w = frame.weather * amount;
+  if (max(max(max(w.x, w.y), w.z), frame.weather_dust.w * amount) > 0.0) { return true; }
+  // The water's shores (shore_wetness) are wet whatever the sky does.
+  if (frame.shores[0].w > 0.0 || frame.river_shores[1].z > 0.0) { return true; }
+  return OG_WORN && frame.weather_depth.y > 0.0;
+}
+
+// How high a point lies in its material's relief (weather_surface_at's
+// `cavity`) by its AO map: `ao` there against `mean`, the whole map's (its
+// coarsest level). An AO map says how enclosed a point is, not how high: on
+// flat asphalt or paving nearly every texel is open, and none stands proud
+// of the rest, so water lies over all of it (0.5) but the joints, which it
+// fills; on setts the crowns are open and the joints are not, and the mean
+// lies between them. Kept off the extremes, as the ground's (terrain_cavity).
+fn weather_cavity(ao: f32, mean: f32) -> f32 {
+  return clamp(0.5 + 1.2 * (ao - mean), 0.2, 0.8);
+}
+
 // The weather on one surface: `geo` its geometric normal, `p_frame` its
 // point (frame coordinates), `cavity` how high it lies in its own relief
 // (0 a hollow, 1 a crest, 0.5 none known: a terrain's blended layer
@@ -283,17 +307,7 @@ fn weather_surface_at(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: v
   o.s = s_in;
   o.n = n_in;
   o.lying = 0.0;
-  if (!OG_WEATHER) { return o; }
-  let w = frame.weather * amount;
-  let dust = frame.weather_dust.w * amount;
-  // The water's shores (shore_wetness) are wet whatever the sky does.
-  let surf = frame.shores[0].w > 0.0 || frame.river_shores[1].z > 0.0;
-  if (max(max(max(w.x, w.y), w.z), dust) <= 0.0 && !surf) {
-    // (Whether this surface carries its own differs by pixel, and the
-    // derivatives below may not: the frame says whether any does.)
-    if (!OG_WORN) { return o; }
-    if (frame.weather_depth.y <= 0.0) { return o; }
-  }
+  if (!weather_reaches(amount)) { return o; }
   // How sharply the surface curves, per metre (its normal's change over
   // its position's across the pixel): standing water lies only on what is
   // flat over a puddle's width, not on a rock's crown or a ball's top.

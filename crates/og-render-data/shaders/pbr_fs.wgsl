@@ -72,12 +72,14 @@ fn sample_metalness_map(uv: vec2<f32>) -> vec4<f32> { return material_sample(met
 fn sample_roughness_map(uv: vec2<f32>) -> vec4<f32> { return material_sample(roughness_tex, UV_METALNESS, uv, 2u); }
 fn sample_emissive_map(uv: vec2<f32>) -> vec4<f32> { return material_sample(emissive_tex, UV_EMISSIVE, uv, 4u); }
 fn sample_ao_map(uv: vec2<f32>) -> vec4<f32> { return material_sample(ao_tex, UV_AO, uv, 5u); }
+// The whole map in one texel, its coarsest level.
+fn sample_ao_mean() -> vec4<f32> { return textureSampleLevel(ao_tex, material_sampler, vec2<f32>(0.5), 16.0); }
 //#else
 //#hook bindless_material_samplers
 //#endif
 
 // The material's AO map at `uv` (its red channel), 1 without one: read
-// once for both of its uses, the weather's relief (`weather_cavity`) and
+// once for both of its uses, the weather's relief (`surface_cavity`) and
 // what the light around the surface keeps.
 fn ao_map(uv: vec2<f32>) -> f32 {
   if (material.flags.y < 0.0) { return 1.0; }
@@ -85,10 +87,11 @@ fn ao_map(uv: vec2<f32>) -> f32 {
 }
 
 // How high a point lies in the material's relief for the weather (0 a
-// hollow, 1 a crest): from its AO map (`ao`, ao_map's), whose occluded
-// texels are its crevices; 0.5 (none known) without one.
-fn weather_cavity(ao: f32) -> f32 {
-  return select(0.2 + 0.6 * ao, 0.5, material.flags.y < 0.0);
+// hollow, 1 a crest): from its AO map (`ao`, ao_map's; weather_surface.wgsl
+// weather_cavity), 0.5 (none known) without one or where no weather reaches.
+fn surface_cavity(ao: f32) -> f32 {
+  if (material.flags.y < 0.0 || !weather_reaches(material.uv[3].w)) { return 0.5; }
+  return weather_cavity(ao, sample_ao_mean().r);
 }
 
 // The geometric normal's change across the pixel, what specular_aa widens
@@ -567,10 +570,10 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   if (ANALYTIC) {
     let standing = select(WEATHER_STANDS, WEATHER_MOVES, (in.moves & 1u) != 0u);
     let grad = analytic_weather_grad(dpx, dpy, standing);
-    weathered = weather_surface_grad(s, n, geo_n, in.world_pos, weather_cavity(ao_texel), material.uv[3].w, standing, grad.x, grad.y);
+    weathered = weather_surface_grad(s, n, geo_n, in.world_pos, surface_cavity(ao_texel), material.uv[3].w, standing, grad.x, grad.y);
   } else {
 //#if !BINDLESS
-    weathered = weather_surface_at(s, n, geo_n, in.world_pos, weather_cavity(ao_texel), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, (in.moves & 1u) != 0u));
+    weathered = weather_surface_at(s, n, geo_n, in.world_pos, surface_cavity(ao_texel), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, (in.moves & 1u) != 0u));
 //#else
 //#hook bindless_weather_fallback
 //#endif

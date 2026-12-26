@@ -74,7 +74,8 @@ pub(crate) fn bindless_lit_source(
             "fn sample_metalness_map(uv: vec2<f32>) -> vec4<f32> { return bindless_sample(bindless_tex0.y, UV_METALNESS, uv); }\n\
              fn sample_roughness_map(uv: vec2<f32>) -> vec4<f32> { return bindless_sample(bindless_tex0.z, UV_METALNESS, uv); }\n\
              fn sample_emissive_map(uv: vec2<f32>) -> vec4<f32> { return bindless_sample(bindless_tex1.x, UV_EMISSIVE, uv); }\n\
-             fn sample_ao_map(uv: vec2<f32>) -> vec4<f32> { return bindless_sample(bindless_tex1.y, UV_AO, uv); }",
+             fn sample_ao_map(uv: vec2<f32>) -> vec4<f32> { return bindless_sample(bindless_tex1.y, UV_AO, uv); }\n\
+             fn sample_ao_mean() -> vec4<f32> { return textureSampleLevel(bindless_textures[bindless_tex1.y], material_sampler, vec2<f32>(0.5), 16.0); }",
         ),
         ("bindless_normal_dx", "  return analytic_dnx;"),
         ("bindless_normal_dy", "  return analytic_dny;"),
