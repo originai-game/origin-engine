@@ -730,6 +730,51 @@ fn destruction_warm_starts_restore_and_foundations_cannot_pull() {
 }
 
 #[test]
+fn a_block_bears_on_the_joint_of_two_blocks_but_not_on_the_air_between_piers() {
+    use og_physics::destruction::{Bond, Chunk, FractureAsset, Instance, NONE};
+    let block = |centroid: Vec3, anchor_area: f32| Chunk {
+        centroid,
+        hull: (0..8)
+            .map(|i| {
+                let side = |bit: i32, half: f32| if i & bit == 0 { -half } else { half };
+                Vec3::new(side(1, 0.6), side(2, 0.2), side(4, 1.2))
+            })
+            .collect(),
+        parent: NONE,
+        anchor_area,
+        anchor_centroid: centroid - Vec3::Y * 0.2,
+        anchor_normal: Vec3::Y,
+        ..Default::default()
+    };
+    // Two blocks on the ground `gap` apart, and one across them.
+    let falls = |gap: f32| {
+        let x = 0.6 + gap / 2.0;
+        let bed = |a: u32, x: f32| Bond {
+            a,
+            b: 2,
+            centroid: Vec3::new(x / 2.0, 0.4, 0.0),
+            normal: Vec3::Y,
+            area: 1.0,
+            ..Default::default()
+        };
+        let a = FractureAsset {
+            support: 3,
+            chunks: vec![
+                block(Vec3::new(-x, 0.2, 0.0), 1.0),
+                block(Vec3::new(x, 0.2, 0.0), 1.0),
+                block(Vec3::new(0.0, 0.6, 0.0), 0.0),
+            ],
+            bonds: vec![bed(0, -x), bed(1, x)],
+            ..Default::default()
+        };
+        let inst = Instance::new(&a);
+        inst.unsupported(&a, &inst.islands(&a), Vec3::Y)
+    };
+    assert_eq!(falls(2e-6), Vec::<u32>::new(), "the joint rounds open");
+    assert_eq!(falls(0.2), vec![2], "nothing bears its middle");
+}
+
+#[test]
 fn footfalls_measure_progress_relative_to_the_conveyor() {
     let (mut w, _) = world(Physics::default(), 31);
     let belt = spawn_static(
