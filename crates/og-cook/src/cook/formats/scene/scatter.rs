@@ -175,6 +175,9 @@ struct Ground2 {
     weights: Vec<Field<f32>>,
     /// 1 inside the terrain's plots, 0 elsewhere, when it has a plots stage.
     plots: Option<Field<f32>>,
+    /// Metres past the edge of the nearest road, when its stages laid one and
+    /// a layer reads it.
+    road: Option<Field<f32>>,
     holes: Option<(u32, Vec<u8>)>,
     /// True when projected onto a tiled generated terrain (`generate.tiles`).
     tiled: bool,
@@ -332,6 +335,7 @@ impl Ground2 {
             apron: None,
             weights,
             plots: None,
+            road: None,
             holes,
             tiled: false,
         }
@@ -345,6 +349,12 @@ impl Ground2 {
             ScatterField::Plots => {
                 return self.plots.as_ref().ok_or_else(|| {
                     "scatter: field plots needs a projected terrain with a plots stage".to_string()
+                });
+            }
+            ScatterField::Road => {
+                return self.road.as_ref().ok_or_else(|| {
+                    "scatter: field road needs a projected generated terrain whose roads stage laid a road"
+                        .to_string()
                 });
             }
             ScatterField::Water => {
@@ -631,7 +641,14 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
     }
     if !rules.is_empty() {
         let ground = match (surface, input.area) {
-            (Some(f), _) => Ground2::of(f),
+            (Some(f), _) => {
+                let mut ground = Ground2::of(f);
+                let mut bands = rules.iter().flat_map(|l| l.1.density.iter().flatten());
+                if bands.any(|b| b.1.field == ScatterField::Road) {
+                    ground.road = super::roads::beside(f)?;
+                }
+                ground
+            }
             (None, Some(area)) if area.iter().all(|a| a.is_finite() && *a > 0.0) => {
                 Ground2::flat(area, input.spacing.unwrap_or(1.0))
             }

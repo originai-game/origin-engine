@@ -103,6 +103,19 @@ fn line(r: &wire::TerrainRoad, half: [f64; 2]) -> Result<Road, String> {
     Ok(road)
 }
 
+/// Metres from each of the terrain's samples to the edge of the nearest road,
+/// 16 at the most; none without a road.
+pub(super) fn beside(f: &terrain::Field) -> Result<Option<Field<f32>>, String> {
+    if f.settled.as_ref().is_none_or(|t| t.roads.is_empty()) {
+        return Ok(None);
+    }
+    let laid = Laid::of(f)?;
+    Ok(Some(Field::from_fn(laid.height.region, |c, r| {
+        let at = laid.lattice.position([c as i64, r as i64]);
+        laid.pavement.beside(at) as f32
+    })))
+}
+
 /// The copies `roads.along` lays along every road, about the terrain's
 /// centre; `kind` checks each layer's kind against the scatter's.
 pub(super) fn along<T>(
