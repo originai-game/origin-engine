@@ -3,6 +3,7 @@ import {og} from "@origingame/engine";
 import type {CreatureDesc,CreaturePart,CreatureResult} from "@origingame/engine";
 import {loadNativeHost} from "../src/node/index.ts";
 import {createEngine,type GameToken} from "../src/runtime.ts";
+import {pigeon,robin} from "./fixtures/creatures/bird.ts";
 import {clownfish} from "./fixtures/creatures/clownfish.ts";
 import {deer} from "./fixtures/creatures/deer.ts";
 import {fox} from "./fixtures/creatures/fox.ts";
@@ -90,6 +91,19 @@ const under=(p:CreaturePart,map:"color"|"normal"|"orm",i:number):number[]=>{
   const m=p.maps!,at=[0,1].map(k=>Math.min(m.side-1,Math.floor(p.uvs[2*i+k]!*m.side)));
   return [0,1,2,3].map(k=>m[map][4*(at[1]!*m.side+at[0]!)+k]!);
 };
+
+test("one plan grows a pigeon and a robin, closed, a flight feather on each quill's own bone",()=>{
+  for(const plan of [pigeon,robin]){
+    const c=grow(coarse(plan)),feather=c.parts.find(p=>p.name==="feather")!;
+    for(const p of c.parts)expect(openEdges(p)).toBe(0);
+    expect(c.legs.length).toBe(2);
+    const moved=new Set<string>();
+    for(let i=0;i<feather.weights.length;i++)if(feather.weights[i]!>0.5)moved.add(c.bones[feather.joints[i]!]!.name);
+    const quills=c.bones.map(b=>b.name).filter(n=>/^(tertial|secondary|primary|rectrix)\d+/.test(n));
+    expect(quills.length).toBeGreaterThan(40);
+    expect(quills.filter(n=>!moved.has(n))).toEqual([]);
+  }
+},60_000);
 
 test("paint lies where the description puts it, whole across a chart's cut, and only where asked",()=>{
   const c=grow({...coarse(clownfish),texels:512}),[body,eye,fin]=["","eye","fin"].map(n=>c.parts.find(p=>p.name===n)!) as [CreaturePart,CreaturePart,CreaturePart];
