@@ -1,9 +1,8 @@
 //! The disturbance (`shaders/water_disturbance.wgsl`): a view-following
 //! square of dynamic waves (eWave, linear deep water solved per Fourier
 //! mode) over one body of water, stirred by what cuts it ([`WaterWakes`]:
-//! the bodies' footprints, drafts and motion, and the og.WaterStirs, which
-//! are no body) and by local wind motors,
-//! drawn on top of the body's own waves with its foam ([`Stir`]):
+//! the bodies' footprints, the water they push aside and their motion, and
+//! the og.WaterStirs, which are no body) and by local wind motors, drawn on top of the body's own waves with its foam ([`Stir`]):
 //! a clipmap's vertices are
 //! displaced by it, every surface's normal and foam take its slopes and
 //! foam, whatever its form, an og.WaterSurface's included. Picture only:
@@ -33,6 +32,7 @@ use super::pipelines::WaterPipelines;
 use crate::Camera;
 use crate::fields::window;
 use glam::{DVec2, IVec2, Vec2, Vec3, Vec3Swizzles};
+use og_env::draft::Draft;
 use og_env::stir::StirKind;
 
 mod stress;
@@ -48,7 +48,7 @@ const SLOT: u64 = 256;
 const MAX_STIRS: usize = 16;
 /// The waves' own damping (1/s): a wake fades over some 15 s.
 const DAMPING: f32 = 0.07;
-/// The deepest dent a hull presses (m), and the highest crest drawn.
+/// The most a hull presses with at a point (m), and the highest crest drawn.
 const MAX_DRAFT: f32 = 1.5;
 const CREST: f32 = 1.2;
 /// The FFT clamps height to [-2 * CREST, CREST] before compose fades it.
@@ -442,31 +442,60 @@ fn stir_gpu(c: &WaterCut, at: Vec2) -> Option<CutGpu> {
 }
 
 /// The hulls of `now` as the shader reads them, at `at` (the body's
-/// centre, frame xz): each one's speed from where it was the tick `before`.
-fn cuts_gpu(before: Option<&[WaterCut]>, now: &[WaterCut], at: Vec2, dt: f32) -> Vec<CutGpu> {
-    now.iter()
-        .filter(|c| c.stir.is_none())
-        .take(MAX_CUTS)
-        .map(|c| {
-            // A negative speed marks the single entry impulse. Sub-cell
-            // objects displace only their share of the cell's water.
-            let speed = before.map_or(0.0, |b| {
-                if let Some(p) = b.iter().find(|p| p.entity == c.entity) {
-                    (c.centre - p.centre).length() / dt.max(1e-6)
-                } else {
-                    let coverage = (2.0 * c.half / CELL).min(Vec2::ONE);
-                    c.speed.clamp(-8.0, 0.0) * coverage.x * coverage.y
-                }
-            });
-            let centre = at + c.centre;
-            CutGpu {
-                frame: [centre.x, centre.y, c.axis.x, c.axis.y],
-                extra: [c.half.x, c.half.y, c.depth.clamp(0.0, MAX_DRAFT), speed],
-                stir: [0.0; 4],
-                press: [0.0; 4],
-            }
-        })
-        .collect()
+/// centre, frame xz), and over each one's cells its head and the speed it
+/// strikes the water with (m/s, down), `Draft::CELLS` to a hull. What was dry
+/// the tick `before` strikes: all of a body that falls in flat, a bow's own
+/// share when it comes down on a sea.
+fn cuts_gpu(
+    before: Option<&[WaterCut]>,
+    now: &[WaterCut],
+    at: Vec2,
+    dt: f32,
+) -> (Vec<CutGpu>, Vec<[f32; 2]>) {
+    let (mut hulls, mut presses) = (Vec::new(), Vec::new());
+    let bodies = now.iter().enumerate().filter(|(_, c)| c.stir.is_none());
+    for (i, c) in bodies.take(MAX_CUTS) {
+        // A terrain's waters are one history: a body over two of them is once
+        // in the water.
+        if now[..i]
+            .iter()
+            .any(|p| p.entity == c.entity && p.centre == c.centre)
+        {
+            continue;
+        }
+        let was = before.and_then(|b| {
+            // A ragdoll's bones are one entity's.
+            let far = |p: &&WaterCut| (p.centre - c.centre).length_squared();
+            b.iter()
+                .filter(|p| p.entity == c.entity && p.stir.is_none())
+                .min_by(|p, q| far(p).total_cmp(&far(q)))
+        });
+        let speed = was.map_or(0.0, |p| (c.centre - p.centre).length() / dt.max(1e-6));
+        let count = c.draft.count();
+        let cells = Vec2::new(f32::from(count[0]), f32::from(count[1]));
+        // Cells finer than the square's fall between its points: as wide as
+        // one, they press with their share.
+        let half = c.half.max(0.5 * CELL * cells);
+        let share = c.half.x * c.half.y / (half.x * half.y);
+        let strike = c.speed.clamp(-8.0, 0.0) * share;
+        let first = presses.len();
+        presses.extend(c.draft.heads().iter().enumerate().map(|(k, &head)| {
+            let dry = match was {
+                Some(p) => p.draft.heads().get(k).is_some_and(|h| *h <= 0.0),
+                None => before.is_some(),
+            };
+            [head * share, if dry && head > 0.0 { strike } else { 0.0 }]
+        }));
+        presses.resize(first + Draft::CELLS, [0.0; 2]);
+        let centre = at + c.centre;
+        hulls.push(CutGpu {
+            frame: [centre.x, centre.y, c.axis.x, c.axis.y],
+            extra: [half.x, half.y, 0.0, speed],
+            stir: [cells.x, cells.y, 0.0, 0.0],
+            press: [0.0; 4],
+        });
+    }
+    (hulls, presses)
 }
 
 /// What [`Grid::encode`] records of a frame [`Grid::update`] planned.
@@ -495,6 +524,7 @@ struct Grid {
     view: wgpu::TextureView,
     uniform: wgpu::Buffer,
     cuts: wgpu::Buffer,
+    presses: wgpu::Buffer,
     wind_group: wgpu::BindGroup,
     spectrum: wgpu::Buffer,
     /// The wakes' epoch and the last tick stepped.
@@ -552,6 +582,7 @@ fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             entry(3, storage(true)),
             entry(4, storage(false)),
             entry(5, store(OUT_FORMAT)),
+            entry(7, storage(true)),
             entry(
                 6,
                 wgpu::BindingType::Texture {
@@ -694,6 +725,18 @@ impl Grid {
                 mapped_at_creation: false,
             },
         );
+        let presses = crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("water disturbance presses"),
+                size: (std::mem::size_of::<[f32; 2]>()
+                    * Draft::CELLS
+                    * MAX_CUTS
+                    * super::body::WAKE_TICKS) as u64,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        );
         let group = |from: usize| {
             let tex = wgpu::BindingResource::TextureView;
             device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -732,6 +775,10 @@ impl Grid {
                         binding: 6,
                         resource: tex(&kernels.stress),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 7,
+                        resource: presses.as_entire_binding(),
+                    },
                 ],
             })
         };
@@ -741,6 +788,7 @@ impl Grid {
             view,
             uniform,
             cuts,
+            presses,
             wind_group,
             spectrum,
             at: None,
@@ -823,11 +871,15 @@ impl Grid {
         self.settle |= calm;
         let mut params: Vec<u8> = Vec::new();
         let mut cuts: Vec<CutGpu> = Vec::new();
+        let mut presses: Vec<[f32; 2]> = Vec::new();
         for (k, (before, now)) in ticks.steps.iter().enumerate() {
             let first = cuts.len();
             cuts.extend(now.iter().filter_map(|c| stir_gpu(c, at)).take(MAX_STIRS));
             let stirs = cuts.len() - first;
-            cuts.extend(cuts_gpu(*before, now, at, dt));
+            let pressed = presses.len() / Draft::CELLS;
+            let (hulls, heads) = cuts_gpu(*before, now, at, dt);
+            cuts.extend(hulls);
+            presses.extend(heads);
             let moved = if k == 0 { shift } else { IVec2::ZERO };
             let settle = k == 0 && std::mem::take(&mut self.settle);
             let mut p = Params {
@@ -837,7 +889,7 @@ impl Grid {
                     (first + stirs) as f32,
                     (cuts.len() - first - stirs) as f32,
                 ],
-                stirs: [first as f32, stirs as f32, 0.0, 0.0],
+                stirs: [first as f32, stirs as f32, pressed as f32, MAX_DRAFT],
                 centre: [
                     base.centre[0],
                     base.centre[1],
@@ -862,6 +914,9 @@ impl Grid {
         crate::traffic::write_buffer(queue, &self.uniform, 0, &params);
         if !cuts.is_empty() {
             crate::traffic::write_buffer(queue, &self.cuts, 0, bytemuck::cast_slice(&cuts));
+        }
+        if !presses.is_empty() {
+            crate::traffic::write_buffer(queue, &self.presses, 0, bytemuck::cast_slice(&presses));
         }
         self.pending = Some(Pending {
             wind: stress.is_some(),
@@ -935,7 +990,7 @@ fn entry_stirs_once_even_when_the_first_frame_spans_the_crossing() {
         centre: Vec2::ZERO,
         half: Vec2::ONE,
         axis: Vec2::X,
-        depth: 0.1,
+        draft: Draft::even(Vec2::splat(2.0), 0.1),
         speed: -6.0,
         stir: None,
     };
@@ -948,7 +1003,7 @@ fn entry_stirs_once_even_when_the_first_frame_spans_the_crossing() {
     let speeds: Vec<_> = plan(None, &wakes)
         .steps
         .into_iter()
-        .map(|(prev, now)| cuts_gpu(prev, now, Vec2::ZERO, wakes.dt)[0].extra[3])
+        .map(|(prev, now)| cuts_gpu(prev, now, Vec2::ZERO, wakes.dt).1[0][1])
         .collect();
     assert_eq!(speeds, [-6.0, 0.0]);
     assert!(plan(Some((2, 42)), &wakes).steps.is_empty());
@@ -958,6 +1013,6 @@ fn entry_stirs_once_even_when_the_first_frame_spans_the_crossing() {
     wakes.ticks[1].1.push(WaterCut { entity: 8, ..cut });
     let steps = plan(None, &wakes).steps;
     assert_eq!(steps.len(), 1);
-    let hits = cuts_gpu(steps[0].0, steps[0].1, Vec2::ZERO, wakes.dt);
-    assert_eq!([hits[0].extra[3], hits[1].extra[3]], [0.0, -6.0]);
+    let hits = cuts_gpu(steps[0].0, steps[0].1, Vec2::ZERO, wakes.dt).1;
+    assert_eq!([hits[0][1], hits[Draft::CELLS][1]], [0.0, -6.0]);
 }

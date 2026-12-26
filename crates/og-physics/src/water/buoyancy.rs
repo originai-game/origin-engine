@@ -211,34 +211,49 @@ fn bones(
 /// The footprint of a floating body's hull (its box `hull.lo` to `hull.hi`,
 /// turned and placed by `at`) in each og.Water of `cuts` it lies over:
 /// the rectangle its own x and z axes span over the water's xz, its box,
-/// and how far it reaches under the water at its centre.
+/// and the water it pushes aside there: `wet`, the cells under water with the
+/// volume that lifts it at each.
+#[allow(clippy::too_many_arguments)]
 fn hull_cuts(
     entity: u64,
     hull: &Hull,
     at: &rp::Pose,
     speed: f32,
+    wet: &[(Vec3, f32)],
     scene: &Scene,
     waters: &[crate::WaterBody],
     cuts: &mut BTreeMap<u64, Vec<crate::water::WaterCut>>,
 ) {
+    if wet.is_empty() {
+        return;
+    }
     let size = hull.hi - hull.lo;
     let centre = unv(at.transform_point(v(hull.lo + size * 0.5)));
     let turn = |a: Vec3| unv(at.rotation * v(a));
-    let (ax, ay, az) = (turn(Vec3::X), turn(Vec3::Y), turn(Vec3::Z));
-    let flat = |a: Vec3| og_core::glam::Vec2::new(a.x, a.z);
-    let axis = flat(ax).try_normalize().unwrap_or(og_core::glam::Vec2::X);
-    let side = og_core::glam::Vec2::new(-axis.y, axis.x);
-    // The box's half extents along `axis` and across it.
-    let half = size * 0.5;
-    let reach = |d: og_core::glam::Vec2| {
-        (flat(ax).dot(d) * half.x).abs()
-            + (flat(ay).dot(d) * half.y).abs()
-            + (flat(az).dot(d) * half.z).abs()
+    let turned = [turn(Vec3::X), turn(Vec3::Y), turn(Vec3::Z)];
+    let flat = |a: Vec3| Vec2::new(a.x, a.z);
+    let axis = flat(turned[0]).try_normalize().unwrap_or(Vec2::X);
+    let side = Vec2::new(-axis.y, axis.x);
+    // A box of half extents `half` turned with the hull, along `d`.
+    let reach = |half: Vec3, d: Vec2| {
+        (flat(turned[0]).dot(d) * half.x).abs()
+            + (flat(turned[1]).dot(d) * half.y).abs()
+            + (flat(turned[2]).dot(d) * half.z).abs()
     };
-    let foot = og_core::glam::Vec2::new(reach(axis), reach(side));
-    let extent =
-        og_core::glam::Vec2::new(reach(og_core::glam::Vec2::X), reach(og_core::glam::Vec2::Y));
-    let low = centre.y - (ax.y.abs() * half.x + ay.y.abs() * half.y + az.y.abs() * half.z);
+    let half = size * 0.5;
+    let foot = Vec2::new(reach(half, axis), reach(half, side));
+    let extent = Vec2::new(reach(half, Vec2::X), reach(half, Vec2::Y));
+    let cell = hull.cell * 0.5;
+    let cell = Vec2::new(reach(cell, axis), reach(cell, side));
+    let mut draft = og_env::draft::Draft::dry(Vec2::new(size.x, size.z));
+    for &(p, volume) in wet {
+        let p = flat(p - centre);
+        draft.push(foot, Vec2::new(p.dot(axis), p.dot(side)), cell, volume);
+    }
+    let top = centre.y
+        + turned[0].y.abs() * half.x
+        + turned[1].y.abs() * half.y
+        + turned[2].y.abs() * half.z;
     for w in waters {
         let Some(list) = cuts.get_mut(&w.entity) else {
             continue;
@@ -246,15 +261,12 @@ fn hull_cuts(
         let Some(surface) = w.surface(centre.x.into(), centre.z.into(), scene.seconds) else {
             continue;
         };
-        let level = w.position.y + surface.height;
-        let depth = level - low;
         if w.depth_at(surface.height, centre.x.into(), centre.z.into()) <= 0.0
-            || depth <= 0.0
-            || level >= 2.0 * centre.y - low
+            || w.position.y + surface.height >= top
         {
             continue;
         }
-        let local = og_core::glam::Vec2::new(centre.x - w.position.x, centre.z - w.position.z);
+        let local = Vec2::new(centre.x - w.position.x, centre.z - w.position.z);
         list.push(crate::water::WaterCut {
             entity,
             min: local - extent,
@@ -262,8 +274,8 @@ fn hull_cuts(
             centre: local,
             half: foot,
             axis,
-            depth,
-            speed,
+            draft,
+            speed: speed - surface.velocity.y,
             stir: None,
         });
     }
@@ -465,6 +477,7 @@ fn float(
     let drag_rate = (1.0 - og_core::math::exp(-(b.drag.max(0.0) * sub_dt))) * inv_dt;
     let dragged = b.drag_axes.clamp(Vec3::ZERO, Vec3::ONE);
     let mut under = 0.0;
+    let mut wet = Vec::new();
     let mut net_force = Vec3::ZERO;
     let mut net_torque = Vec3::ZERO;
     for p in &hull.points {
@@ -492,6 +505,9 @@ fn float(
             continue;
         }
         under += fraction * share;
+        if record_out {
+            wet.push((w, hull.each * fraction));
+        }
         let held = Vec3::Y * g + water.acceleration;
         let held = Vec3::new(held.x, held.y.max(0.0), held.z);
         let lift_force = held * (b.water_density * hull.each * fraction);
@@ -532,7 +548,7 @@ fn float(
         }
     }
     if record_out {
-        hull_cuts(entity, hull, &at, linvel.y, scene, waters, cuts);
+        hull_cuts(entity, hull, &at, linvel.y, &wet, scene, waters, cuts);
     }
     Some(under)
 }
