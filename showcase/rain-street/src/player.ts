@@ -28,7 +28,34 @@ export function startPlayer(world: World, doors: readonly DoorSpec[]): void {
   must(og.rig.attach(world, e, { view: VIEW, fov: 52, distance: 3.1, polar: 1.42, azimuth: Math.PI / 2 - 0.25, shoulder: { x: 0.5, y: 0.05 }, eyeHeight: 1.5 }));
   must(world.set(e, og.OrbitCamera, { minDistance: 1.4, maxDistance: 4.2, minPolarAngle: 0.8, maxPolarAngle: 1.8, smoothTime: 0.08, collide: true, radius: 0.18, recoverTime: 0.45, collisionMask: LAYER_WORLD, hideWithin: 0.45 }));
   must(world.resource(og.Camera)).near = 0.05;
+  // His own view, and the one that frames whoever speaks to him.
+  const walk = must(world.spawn({ name: "view/walk" }));
+  must(world.insert(walk, og.VirtualCamera, { fov: 52, blendTime: 0.6 }));
+  must(world.set(e, og.OrbitCamera, { vcam: walk }));
+  const talk = must(world.spawn({ name: "view/talk" }));
+  must(world.insert(talk, og.VirtualCamera, { enabled: false, priority: 1, fov: 33, blendTime: 0.7, focus: 1.35, focusRange: 0.55 }));
+  // A soft lamp from over his shoulder, so a face against the light is still read.
+  must(world.insert(must(world.spawn({ name: "view/key" })), og.PointLight, { color: { r: 1, g: 0.86, b: 0.7 }, intensity: 0, distance: 3.2, radius: 0.3 }));
 }
+
+/** While someone speaks, the view stands beside the two of them at the speaker's eyes: head and chest, clear of his back, to the left of the questions. */
+export const TalkView = defineSystem("TalkView", { reads: [Speaking, og.Transform], writes: [og.VirtualCamera, og.Transform, og.PointLight], after: ["Player"] }, (_q, _time, world) => {
+  const who = must(world.resource(Speaking)).who as Who | "", view = world.find("view/talk")!;
+  if (must(world.get(view, og.VirtualCamera)).enabled === (who !== "")) return;
+  must(world.set(view, og.VirtualCamera, { enabled: who !== "" }));
+  const key = world.find("view/key")!, outside = !must(world.resource(Speaking)).indoors;
+  must(world.set(key, og.PointLight, { intensity: who ? (outside ? 200 : 9) / 28571 : 0 }));
+  if (!who) return;
+  const at = must(world.get(world.find(who)!, og.Transform)).position, me = must(world.get(world.find("detective")!, og.Transform)).position;
+  const { eye, view: side } = POSTS[who];
+  const turned = math.atan2(me.x - at.x, me.z - at.z) + side * 0.62, away = { x: math.sin(turned), z: math.cos(turned) };
+  const from = { x: at.x + away.x * 1.35, y: at.y + eye, z: at.z + away.z * 1.35 };
+  // Aimed a hand's breadth to the speaker's side of the frame's middle, so the face keeps to the left.
+  const to = { x: at.x + away.z * 0.24, y: at.y + eye - 0.13, z: at.z - away.x * 0.24 };
+  must(world.set(view, og.Transform, { position: from, quaternion: og.transform.lookAt(from, to) }));
+  const lit = turned + side * 0.5;
+  must(world.set(key, og.Transform, { position: { x: at.x + math.sin(lit) * 1.5, y: at.y + eye + 0.45, z: at.z + math.cos(lit) * 1.5 } }));
+});
 
 export const Player = defineSystem(
   "Player",

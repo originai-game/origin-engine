@@ -38,7 +38,7 @@ export function mountTalk(world: World): void {
           <WorldAnchor target={focus()!.entity} offset={[0, focus()!.high, 0]} clamp="edge"><Prompt action="use" label={focus()!.label} /></WorldAnchor>
         </Show>
         <Show when={playing() && known()?.fresh}>
-          <View part="note" class="absolute left-5 top-20 w-96 flex-col gap-1">
+          <View part="note" class={`absolute left-5 w-96 flex-col gap-1 ${speaking() ? "bottom-[27%]" : "top-20"}`}>
             <Text part="note-kicker">{t("note.new")}</Text>
             <Text part="note-text">{t(`fact.${known()?.latest || "clock"}`)}</Text>
           </View>
@@ -48,7 +48,7 @@ export function mountTalk(world: World): void {
             <View class="flex-col gap-3 w-[30rem] pointer-events-auto">
               <Show when={!!talk()?.asked}><Text part="asked">{`“${talk()?.asked ?? ""}”`}</Text></Show>
               <ChoiceList choices={choices()} label={t("talk.questions")} actions={CHOICES} onChoose={(index) => og.input.intent(world, Ask, { fact: choices()[index]!.fact })} />
-              <TextField id="say" label={t("talk.own")} placeholder={t("talk.say")} value={text()} maxLength={PROMPT_MAX} onValueChange={(v) => draft.set(v)} onSubmit={say} />
+              <View part="own" class="flex-col"><TextField id="say" label={t("talk.own")} placeholder={t("talk.say")} value={text()} maxLength={PROMPT_MAX} onValueChange={(v) => draft.set(v)} onSubmit={say} /></View>
               <View class="flex-row gap-3 justify-end">
                 <Show when={speaking() === "officer"}><Button id="accuse" label={t("accuse.open")} onPress={() => showScreen(world, "accuse")}>{t("accuse.open")}</Button></Show>
                 <Button id="leave" part="button-quiet" label={t("talk.leave")} onPress={() => og.input.intent(world, Leave, { ok: true })}>{t("talk.leave")}</Button>

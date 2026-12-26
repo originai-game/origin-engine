@@ -5,11 +5,11 @@ import { must } from "./must.ts";
 import { KERB, LAYER_BODIES } from "./street.ts";
 
 /** Where each stands, facing which way. */
-export const POSTS: Record<Who, { x: number; z: number; heading: number }> = {
-  mei: { x: -0.3, z: 10.35, heading: Math.PI },
-  song: { x: -3.6, z: -10.5, heading: 0 },
-  gao: { x: 1.9, z: 4.35, heading: Math.PI + 0.5 },
-  officer: { x: -7.9, z: -4.5, heading: 0.35 },
+export const POSTS: Record<Who, { x: number; z: number; heading: number; /** How high the eyes are, and which side of the talk the view stands on. */ eye: number; view: -1 | 1 }> = {
+  mei: { x: -0.3, z: 10.35, heading: Math.PI, eye: 1.47, view: 1 },
+  song: { x: -3.6, z: -10.5, heading: 0, eye: 1.59, view: 1 },
+  gao: { x: 1.9, z: 4.35, heading: Math.PI + 0.5, eye: 1.61, view: 1 },
+  officer: { x: -7.9, z: -4.5, heading: 0.35, eye: 1.65, view: 1 },
 };
 
 export function spawnPerson(world: World, who: Who | "detective", position: { x: number; y: number; z: number }, heading: number): Entity {

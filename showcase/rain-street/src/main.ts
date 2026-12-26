@@ -1,7 +1,8 @@
 import { og } from "@origingame/engine";
 import { Case, foundOf } from "./case.ts";
+import { beyond } from "./beyond.ts";
 import { startPeople } from "./people.ts";
-import { Doors, Player, Speaking, startPlayer } from "./player.ts";
+import { Doors, Player, Speaking, TalkView, startPlayer } from "./player.ts";
 import { furnish } from "./rooms.ts";
 import { lightStreet } from "./signs.ts";
 import { startNight } from "./sky.ts";
@@ -14,13 +15,14 @@ import { NewGame, mountUi, screens, startUi } from "./ui.tsx";
 export default og.game({
   states: screens.states,
   resources: [Case, Speaking, Talk],
-  systems: [screens.router, NewGame, ...og.systems.interact, Player, Doors, Conversation, Verdict, ...og.systems.rig],
+  systems: [screens.router, NewGame, ...og.systems.interact, Player, Doors, TalkView, Conversation, Verdict, ...og.systems.rig],
   commands: screens.commands,
   commandHelp: screens.commandHelp,
   start(world) {
     startNight(world);
     const k = kit(world);
-    const doors = buildStreet(world, k);
+    const { doors, lips } = buildStreet(world, k);
+    beyond(world, k, lips);
     lightStreet(world, k);
     furnish(world, k);
     startPeople(world);
