@@ -434,6 +434,8 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
       // Inside geometry: no light, and the distance marked for the
       // relocation and the classification (gi_blend.wgsl).
       out = vec4<f32>(0.0, 0.0, 0.0, -hit.t);
+    } else if (ray < GI_FIXED_RAYS) {
+      out = vec4<f32>(0.0, 0.0, 0.0, hit.t);
     } else {
       let linear_id = k * rays + ray;
       let seed = pcg(linear_id ^ pcg(gi_params[gi_slice].misc.x * 9781u));

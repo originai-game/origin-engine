@@ -92,7 +92,8 @@ fn gi_flat(s: vec3<i32>, counts: vec3<i32>) -> u32 {
 // Spherical Fibonacci point `i` of `n` (diharaw's gi_ray_trace.rgen, as
 // Wicked's ddgi_raytraceCS), turned by the frame's random rotation: the
 // directions a probe's rays take this frame. The first GI_FIXED_RAYS are
-// not turned, so the relocation reads the same rays every frame.
+// not turned, so the relocation reads the same rays every frame; they
+// bring no light.
 const GI_FIXED_RAYS: u32 = 16u;
 
 fn gi_fibonacci(i: f32, n: f32) -> vec3<f32> {
