@@ -18,6 +18,8 @@ input!(Plant {
     lean: Option<Lean>,
     /// What storms, shade and age took off it.
     loss: Option<Loss>,
+    /// How far plants of this description differ. A file.scatter's copies differ in height, crown width, lean and colour by it, at no mesh of their own; all 0: they are alike.
+    variation: Option<Variation>,
     growth: Option<Growth>,
     #[schemars(range(max = 3))]
     levels: Option<u32>,
@@ -155,6 +157,24 @@ input!(Loss {
     /// The share of its height snapped off the top.
     #[schemars(range(min = 0, max = 0.9))]
     top: Option<f64>,
+});
+
+input!(Variation {
+    /// How much taller or lower than written, a share either way (default 0.2).
+    #[schemars(range(min = 0, max = 0.6))]
+    height: Option<f64>,
+    /// How much wider or narrower the crown is for its height, a share either way (default 0.18).
+    #[schemars(range(min = 0, max = 0.6))]
+    crown: Option<f64>,
+    /// The most one leans, at a random bearing (default 4).
+    #[schemars(range(min = 0, max = 30), extend("x-og-unit" = "deg"))]
+    lean: Option<f64>,
+    /// How bare shade and storms leave the barest of its `variants` (default 0.3).
+    #[schemars(range(min = 0, max = 1))]
+    density: Option<f64>,
+    /// How much darker or paler, cooler or warmer each is (default 0.3). A scatter kind's own colorVariation and hueVariation replace it.
+    #[schemars(range(min = 0, max = 1))]
+    color: Option<f64>,
 });
 
 input!(Bark {

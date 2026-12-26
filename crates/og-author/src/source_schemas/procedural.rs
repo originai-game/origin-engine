@@ -449,11 +449,13 @@ input! {
         /// The shape a collide kind's copies stand, in the model's space.
         collider: Option<ScatterCollider>,
         /// How much each drawn copy's brightness varies, as
-        /// og.GroundCover.colorVariation (default 0).
+        /// og.GroundCover.colorVariation (default 0; a plant's, its
+        /// variation.color).
         #[schemars(range(min = 0, max = 1))]
         color_variation: Option<f32>,
         /// How far each drawn copy's colour turns warmer or cooler, as
-        /// og.GroundCover.hueVariation (default 0).
+        /// og.GroundCover.hueVariation (default 0; a plant's, its
+        /// variation.color).
         #[schemars(range(min = 0, max = 1))]
         hue_variation: Option<f32>,
         /// How much og.Wind sways drawn copies, as og.CoverModel.sway:

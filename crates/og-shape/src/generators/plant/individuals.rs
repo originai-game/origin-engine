@@ -5,11 +5,13 @@
 //! same bark and leaves, so they share their textures; each crown is a
 //! little darker or paler, and yellower where paler.
 //!
+//! How far they differ is the plant's [`Variation`].
+//!
 //! What each grew up in is kept beside it ([`Individual::open`],
 //! [`Individual::height`]), so whatever places them can stand the
 //! low-limbed one at the wood's edge and the bare-stemmed one inside it.
 
-use super::desc::{Growth, Lean, Loss, Plant};
+use super::desc::{Growth, Lean, Loss, Plant, Variation};
 use super::grow::bole;
 use og_core::math::double;
 use og_core::rng::Rng;
@@ -95,13 +97,25 @@ pub fn individual(p: &Plant, at: u32) -> Individual {
     q.seed = rng.next_u32();
     if let Some(l) = &mut q.leaves {
         let own = Rng::new(q.seed).fork("crown colour").next_f64() as f32 - 0.5;
-        let by = 0.8 * l.color_variation.clamp(0.0, 1.0) * own;
+        let by = 0.8 * p.variation.color as f32 * own;
         let tint = [1.0 + 1.3 * by, 1.0 + by, 1.0 + 0.6 * by];
         for c in [&mut l.color, &mut l.color2] {
             *c = std::array::from_fn(|k| c[k] * tint[k]);
         }
     }
     let mut about = |v: f64, by: f64| v * rng.range(1.0 - by, 1.0 + by);
+    // The lives are told for the usual variation: how far this one goes.
+    let usual = Variation::default();
+    let far = |v: f64, of: f64| (v / of).min(3.0);
+    let (tall, wide) = (
+        far(p.variation.height, usual.height),
+        far(p.variation.crown, usual.crown),
+    );
+    let (leant, bare) = (
+        far(p.variation.lean, usual.lean),
+        far(p.variation.density, usual.density),
+    );
+    let strayed = |v: f64, by: f64| (1.0 + (v - 1.0) * by).max(0.25);
     // An authored skeleton has one shape; its leaves alone differ.
     if !p.branches.is_empty() {
         return own(q, 1.0);
@@ -110,27 +124,28 @@ pub fn individual(p: &Plant, at: u32) -> Individual {
     if !tree {
         // A bush, a fern, a palm, a flower: larger or smaller, fuller or
         // sparser, wider or more upright.
-        let height = about([0.78, 1.12, 0.9, 1.2, 0.68][(at as usize - 1) % 5], 0.06);
+        let height = strayed([0.78, 1.12, 0.9, 1.2, 0.68][(at as usize - 1) % 5], tall);
+        let height = about(height, 0.06);
         for l in &mut q.level {
             l.length *= height;
-            l.angle = about(l.angle, 0.14).min(175.0);
+            l.angle = about(l.angle, 0.14 * wide.min(2.0)).min(175.0);
             if l.children > 3 {
-                l.children = about(f64::from(l.children), 0.25).round() as u32;
+                l.children = about(f64::from(l.children), 0.25 * bare.min(2.0)).round() as u32;
             }
         }
         q.level[0].radius *= height;
         if p.levels > 0 && p.growth != Growth::Rosette {
             let by = [0.5, 0.15, 0.7, 0.3, 0.6][(at as usize - 1) % 5];
             q.lean = Lean {
-                crown: about(by, 0.2),
+                crown: about(by * leant, 0.2).min(1.0),
                 ..q.lean
             };
         }
         return own(q, height);
     }
     let life = &LIVES[(at as usize - 1) % LIVES.len()];
-    let height = about(life.height, 0.05);
-    let spread = about(life.spread, 0.08);
+    let height = about(strayed(life.height, tall), 0.05);
+    let spread = about(strayed(life.spread, wide), 0.08);
     q.level[0].length *= height;
     // A stem thickens faster than it grows tall, and slower in the shade.
     q.level[0].radius *= height * height.sqrt() * spread.sqrt();
@@ -150,23 +165,25 @@ pub fn individual(p: &Plant, at: u32) -> Individual {
     };
     // Where the plant as written stood alone, so does what had room.
     q.stand = if p.stand > 0.0 || life.room < 1.0 {
-        about(apart * life.room, 0.1).min(200.0)
+        about(apart * strayed(life.room, bare), 0.1).min(200.0)
     } else {
         0.0
     };
     q.lean = Lean {
         bearing: p.lean.bearing,
-        crown: about(life.lean, 0.15).max(p.lean.crown).min(1.0),
+        crown: about(life.lean * leant, 0.15).max(p.lean.crown).min(1.0),
         sweep: if p.path.is_empty() {
-            about(life.sweep, 0.3).max(p.lean.sweep)
+            about(life.sweep * leant, 0.3).max(p.lean.sweep).min(1.2)
         } else {
             0.0
         },
     };
     q.loss = Loss {
-        broken: about(life.loss.broken, 0.3).max(p.loss.broken),
-        dead: about(life.loss.dead, 0.3).max(p.loss.dead),
-        top: about(life.loss.top, 0.3).max(p.loss.top),
+        broken: about(life.loss.broken * bare, 0.3)
+            .min(1.0)
+            .max(p.loss.broken),
+        dead: about(life.loss.dead * bare, 0.3).min(1.0).max(p.loss.dead),
+        top: about(life.loss.top * bare, 0.3).min(0.6).max(p.loss.top),
     };
     let v = &mut q.veteran;
     v.opening = (v.opening + life.aged).min(1.0);

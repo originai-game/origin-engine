@@ -138,6 +138,35 @@ pub struct Loss {
     pub top: f64,
 }
 
+/// How far plants of one description differ. `height`, `crown`, `lean` and
+/// `color` are what each copy a scatter places differs by, at no mesh of
+/// its own; all five are what a set's [`super::individual`]s differ by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Variation {
+    /// Taller or lower than written, a share either way (0..0.6).
+    pub height: f64,
+    /// A wider or narrower crown for its height, a share either way (0..0.6).
+    pub crown: f64,
+    /// The most it leans (radians).
+    pub lean: f64,
+    /// How bare its neighbours and storms leave the barest of a set (0..1).
+    pub density: f64,
+    /// Darker or paler, cooler or warmer (0..1).
+    pub color: f64,
+}
+
+impl Default for Variation {
+    fn default() -> Self {
+        Variation {
+            height: 0.2,
+            crown: 0.18,
+            lean: 0.07,
+            density: 0.3,
+            color: 0.3,
+        }
+    }
+}
+
 /// The pattern a bark's texture draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarkPattern {
@@ -307,6 +336,7 @@ pub struct Plant {
     pub veteran: Veteran,
     pub lean: Lean,
     pub loss: Loss,
+    pub variation: Variation,
     /// Levels of branches past the trunk, 0 to 3.
     pub levels: u32,
     pub level: [Level; LEVELS],
@@ -461,6 +491,7 @@ impl Default for Plant {
             veteran: Veteran::default(),
             lean: Lean::default(),
             loss: Loss::default(),
+            variation: Variation::default(),
             levels: 3,
             level: [
                 level(4.2, 0.2, 8, 8, 0.05, 6, 0.0, 0.0),
@@ -558,6 +589,12 @@ impl Plant {
             );
         }
         let (lean, loss) = (&self.lean, &self.loss);
+        let v = &self.variation;
+        range("variation height", v.height, 0.0, 0.6)?;
+        range("variation crown", v.crown, 0.0, 0.6)?;
+        range("variation lean", v.lean, 0.0, 0.53)?;
+        range("variation density", v.density, 0.0, 1.0)?;
+        range("variation color", v.color, 0.0, 1.0)?;
         if !lean.bearing.is_finite() {
             return Err("plant lean bearing must be finite".into());
         }

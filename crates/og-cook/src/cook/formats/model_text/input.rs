@@ -106,9 +106,10 @@ impl Prepared {
             .collect()
     }
 
-    /// The plants of its set, itself first; none without a set.
+    /// The plants its description grows as models, itself first; none when it
+    /// grows no plant.
     pub fn set(&self) -> Result<Vec<og_shape::generators::plant::Individual>, String> {
-        let Some((p, count)) = self.plant().and_then(|p| Some((p, p.variants?))) else {
+        let Some((p, count)) = self.plant().map(|p| (p, p.variants.unwrap_or(1))) else {
             return Ok(Vec::new());
         };
         let (p, _) = super::plant_input::plant(p, &|id, node| self.operand(id, node))?;
