@@ -962,17 +962,20 @@ row!(
 );
 
 row!(
-    /// One generated cliff face (og_worldgen::cliffs): `cliff_vertices`
-    /// rows from `vertex_start` and `cliff_indices` u32s from
-    /// `index_start`, drawn with terrain layer `layer` (u32::MAX: the
+    /// One generated cliff face (og_worldgen::cliffs): the meshopt vertex
+    /// stream of `vertex_count` rows (og.Terrain.cliffVertex) at
+    /// `vertex_offset` of `cliff_vertices`, and the index stream of
+    /// `index_count` u32s at `index_offset` of `cliff_indices`, drawn with terrain layer `layer` (u32::MAX: the
     /// layers' rules decide), its rock banded every `bed` metres, its faces
     /// `rise` metres high each (0: it is one, as high as it is). With
     /// `patch` above 0 it has aged, in patches that wide: its look where it
     /// is bleached, stained and overgrown.
     TerrainCliffRow, "og.Terrain.cliff" {
-        vertex_start: u32,
+        vertex_offset: u32,
+        vertex_size: u32,
         vertex_count: u32,
-        index_start: u32,
+        index_offset: u32,
+        index_size: u32,
         index_count: u32,
         layer: u32,
         bed: f32,
@@ -993,7 +996,7 @@ row!(
 
 row!(
     /// One vertex of a cliff face: its position about the terrain's
-    /// centre, its normal, its uv (metres along the face and up it), how
+    /// centre, its normal (octahedral, two i16s), its uv (metres along the face and up it), how
     /// wet, stained, bleached and overgrown it is, a byte each, and what
     /// its bed's rock multiplies the layer's colour by, a byte each and 128
     /// for one, under a byte that is 1 (0: nothing).
@@ -1001,9 +1004,7 @@ row!(
         x: f32,
         y: f32,
         z: f32,
-        nx: f32,
-        ny: f32,
-        nz: f32,
+        normal: u32,
         u: f32,
         v: f32,
         aged: u32,
@@ -1015,7 +1016,8 @@ row!(
 /// `heights` and control texels in `control`, `layers` naming textures in
 /// `strings`, a generated terrain's water: `rivers`, `lakes`,
 /// `lake_vertices` and `lake_indices` (raw little-endian u32s), and its
-/// cliffs: `cliffs`, `cliff_vertices` and `cliff_indices`.
+/// cliffs: `cliffs`, with the meshopt streams of `cliff_vertices` and
+/// `cliff_indices`.
 pub struct Terrain;
 impl BlobKind for Terrain {
     const NAME: &'static str = "og.Terrain";

@@ -420,44 +420,43 @@ impl CookedTerrain {
     }
 }
 
-/// A terrain blob's cliff faces, each checked to lie inside it.
-fn terrain_cliffs(blob: &Blob) -> Result<Vec<TerrainCliff>, LoadError> {
+/// A terrain blob's cliff faces, each decoded and checked.
+fn terrain_cliffs<'a>(blob: &'a Blob) -> Result<Vec<TerrainCliff>, LoadError> {
     let cliffs = table::<format::TerrainCliffRow>(blob, "cliffs")?;
-    let vertices = table::<format::TerrainCliffVertexRow>(blob, "cliff_vertices")?;
-    let indices: Vec<u32> = blob
-        .raw("cliff_indices")?
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| u32::from_le_bytes(*b))
-        .collect();
+    let stream = |bytes: &'a [u8], offset: u32, size: u32| {
+        offset
+            .checked_add(size)
+            .and_then(|end| bytes.get(offset as usize..end as usize))
+            .ok_or_else(|| invalid(blob, "a cliff's mesh is out of range"))
+    };
+    let vertices = blob.raw("cliff_vertices")?;
+    let indices = blob.raw("cliff_indices")?;
+    let bad = |e: String| invalid(blob, format!("a cliff's mesh: {e}"));
     cliffs
         .iter()
         .map(|c| {
-            let v_end = c
-                .vertex_start
-                .checked_add(c.vertex_count)
-                .ok_or_else(|| invalid(blob, "a cliff's vertex range overflows"))?
-                as usize;
-            let v = vertices
-                .get(c.vertex_start as usize..v_end)
-                .ok_or_else(|| invalid(blob, "a cliff's vertices are out of range"))?;
-            let i_end = c
-                .index_start
-                .checked_add(c.index_count)
-                .ok_or_else(|| invalid(blob, "a cliff's index range overflows"))?
-                as usize;
-            let i = indices
-                .get(c.index_start as usize..i_end)
-                .ok_or_else(|| invalid(blob, "a cliff's indices are out of range"))?;
-            if i.iter().any(|&k| k >= c.vertex_count) {
+            let v = meshopt_codec::decode_vertex_buffer(
+                stream(vertices, c.vertex_offset, c.vertex_size)?,
+                c.vertex_count as usize,
+                size_of::<format::TerrainCliffVertexRow>(),
+            )
+            .map_err(bad)?;
+            let v: Vec<format::TerrainCliffVertexRow> = bytemuck::pod_collect_to_vec(&v);
+            let indices = meshopt_codec::decode_index_buffer(
+                stream(indices, c.index_offset, c.index_size)?,
+                c.index_count as usize,
+            )
+            .map_err(bad)?;
+            if indices.iter().any(|&k| k >= c.vertex_count) {
                 return Err(invalid(blob, "a cliff's index is out of range"));
             }
             Ok(TerrainCliff {
                 positions: v.iter().map(|p| [p.x, p.y, p.z]).collect(),
-                normals: v.iter().map(|p| [p.nx, p.ny, p.nz]).collect(),
+                normals: (v.iter())
+                    .map(|p| format::oct_decode(bytemuck::cast(p.normal)).to_array())
+                    .collect(),
                 uvs: v.iter().map(|p| [p.u, p.v]).collect(),
-                indices: i.to_vec(),
+                indices,
                 layer: (c.layer < 16).then_some(c.layer),
                 bed: c.bed,
                 rise: c.rise,

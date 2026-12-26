@@ -76,7 +76,7 @@ fn preserve_faces(verts: &[FVertex], q: &mut [QVertex], indices: &[u32]) -> (usi
     }
 }
 
-fn oct_encode(v: Vec3) -> [i16; 2] {
+pub(crate) fn oct_encode(v: Vec3) -> [i16; 2] {
     let v = v.normalize_or(Vec3::Z);
     let l1 = v.x.abs() + v.y.abs() + v.z.abs();
     let (mut x, mut y) = (v.x / l1, v.y / l1);

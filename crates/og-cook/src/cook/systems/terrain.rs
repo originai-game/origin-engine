@@ -4,7 +4,7 @@
 //! controls and holes.
 
 use super::{
-    CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, assets_root, stamp,
+    CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, assets_root, model, stamp,
 };
 use crate::format::{self, Area, BlobKind};
 use glam::{DVec2, DVec3};
@@ -711,18 +711,22 @@ impl Relief {
     }
 }
 
-/// A generated terrain's cliff faces as the terrain blob holds them.
+/// A generated terrain's cliff faces as the terrain blob holds them: the
+/// faces, and their meshopt vertex and index streams end to end.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Cliffs {
     pub faces: Vec<format::TerrainCliffRow>,
-    pub vertices: Vec<format::TerrainCliffVertexRow>,
-    pub indices: Vec<u32>,
+    pub vertices: Vec<u8>,
+    pub indices: Vec<u8>,
 }
 
 impl Cliffs {
     /// The cliffs stages' faces, moved from the lattice's frame (sample 0
     /// at 0) to the terrain's, centred on its entity.
-    fn of(d: &og_api::wire::TerrainDesc, faces: &[og_worldgen::cliffs::CliffMesh]) -> Cliffs {
+    fn of(
+        d: &og_api::wire::TerrainDesc,
+        faces: &[og_worldgen::cliffs::CliffMesh],
+    ) -> Result<Cliffs, String> {
         let mut out = Cliffs::default();
         let size = [d.size.x, d.size.y];
         for m in faces {
@@ -730,11 +734,41 @@ impl Cliffs {
             let [fade, stain, moss] = aging.as_ref().map_or([[0.0; 3]; 3], |a| {
                 [&a.fade, &a.stain, &a.moss].map(|c| [c.r, c.g, c.b])
             });
+            let rows: Vec<_> = (0..m.positions.len())
+                .map(|k| {
+                    let [x, y, z] = og_bundle::runtime::terrain_local(size, m.positions[k]);
+                    let [u, v] = m.uvs[k];
+                    format::TerrainCliffVertexRow {
+                        x,
+                        y,
+                        z,
+                        normal: bytemuck::cast(model::oct_encode(m.normals[k].into())),
+                        u,
+                        v,
+                        aged: m.aged.get(k).map_or(0, |a| u32::from_le_bytes(*a)),
+                        tint: (m.tint.get(k))
+                            .map_or(0, |&[r, g, b]| u32::from_le_bytes([r, g, b, 1])),
+                    }
+                })
+                .collect();
+            // Triangles near one another, and the vertices in the order they
+            // first use them, are what the codecs make small.
+            let mut indices = meshopt::optimize_vertex_cache(&m.indices, rows.len());
+            let rows = meshopt::optimize_vertex_fetch(&mut indices, &rows);
+            let vertices = model::encode_vertices(
+                bytemuck::cast_slice(&rows),
+                rows.len(),
+                size_of::<format::TerrainCliffVertexRow>(),
+            )?;
+            let encoded = meshopt::encode_index_buffer(&indices, rows.len())
+                .map_err(|e| format!("meshopt: {e}"))?;
             out.faces.push(format::TerrainCliffRow {
-                vertex_start: out.vertices.len() as u32,
-                vertex_count: m.positions.len() as u32,
-                index_start: out.indices.len() as u32,
-                index_count: m.indices.len() as u32,
+                vertex_offset: out.vertices.len() as u32,
+                vertex_size: vertices.len() as u32,
+                vertex_count: rows.len() as u32,
+                index_offset: out.indices.len() as u32,
+                index_size: encoded.len() as u32,
+                index_count: indices.len() as u32,
                 layer: m.layer.unwrap_or(u32::MAX),
                 bed: m.bed,
                 rise: m.rise,
@@ -750,25 +784,15 @@ impl Cliffs {
                 moss_g: moss[1],
                 moss_b: moss[2],
             });
-            out.vertices.extend((0..m.positions.len()).map(|k| {
-                let [x, y, z] = og_bundle::runtime::terrain_local(size, m.positions[k]);
-                let ([nx, ny, nz], [u, v]) = (m.normals[k], m.uvs[k]);
-                format::TerrainCliffVertexRow {
-                    x,
-                    y,
-                    z,
-                    nx,
-                    ny,
-                    nz,
-                    u,
-                    v,
-                    aged: m.aged.get(k).map_or(0, |a| u32::from_le_bytes(*a)),
-                    tint: (m.tint.get(k)).map_or(0, |&[r, g, b]| u32::from_le_bytes([r, g, b, 1])),
-                }
-            }));
-            out.indices.extend_from_slice(&m.indices);
+            out.vertices.extend(vertices);
+            out.indices.extend(encoded);
         }
-        out
+        Ok(out)
+    }
+
+    /// The triangles of every face.
+    pub(crate) fn triangles(&self) -> usize {
+        self.faces.iter().map(|f| f.index_count as usize / 3).sum()
     }
 
     fn write(&self, blob: &mut BlobWriter) {
@@ -777,19 +801,8 @@ impl Cliffs {
             &self.faces,
             format::row_hash::<format::TerrainCliffRow>(),
         )
-        .table(
-            "cliff_vertices",
-            &self.vertices,
-            format::row_hash::<format::TerrainCliffVertexRow>(),
-        )
-        .raw(
-            "cliff_indices",
-            self.indices
-                .iter()
-                .flat_map(|i| i.to_le_bytes())
-                .collect::<Vec<u8>>(),
-            16,
-        );
+        .raw("cliff_vertices", self.vertices.clone(), 16)
+        .raw("cliff_indices", self.indices.clone(), 16);
     }
 
     fn read(blob: &og_blob::Blob) -> Option<Cliffs> {
@@ -798,21 +811,8 @@ impl Cliffs {
                 .table("cliffs", format::row_hash::<format::TerrainCliffRow>())
                 .ok()?
                 .into_owned(),
-            vertices: blob
-                .table(
-                    "cliff_vertices",
-                    format::row_hash::<format::TerrainCliffVertexRow>(),
-                )
-                .ok()?
-                .into_owned(),
-            indices: blob
-                .raw("cliff_indices")
-                .ok()?
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|b| u32::from_le_bytes(*b))
-                .collect(),
+            vertices: blob.raw("cliff_vertices").ok()?.to_vec(),
+            indices: blob.raw("cliff_indices").ok()?.to_vec(),
         })
     }
 }
@@ -1259,7 +1259,7 @@ pub(crate) fn field(
             generated: Some((d.sea, made.river_length)),
             settled,
             water: made.water.as_ref().map(|w| Water::of(w, size)),
-            cliffs: Cliffs::of(d, &made.cliffs),
+            cliffs: Cliffs::of(d, &made.cliffs)?,
             shore: made.shore,
             scree: made.scree,
             aprons: made.aprons,
