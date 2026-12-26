@@ -219,12 +219,19 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     }
   };
 
+  /** Schedules `script`, or fails with what is wrong with it. */
+  const schedule = (engine: Engine, script: string): void => {
+    if (engine.probe.commands(script)) return;
+    const why = engine.takeLog().filter((l) => l.warning).map((l) => l.text);
+    fail(`the script is malformed: ${why.at(-1) ?? script}`);
+  };
+
   /**
    * Plays `script` from tick `from` until its last step is done and `seconds` more, a frame a tick; the tick it
    * got to. A frame that fails and a script that is not done in 6000 frames are warnings.
    */
   const play = async (engine: Engine, script: string, seconds: number, warnings: string[], from = 0): Promise<number> => {
-    if (script && !engine.probe.commands(script)) fail(`the script is malformed: ${script}`);
+    if (script) schedule(engine, script);
     let tick = from;
     let done = from;
     let left = script ? 1 : 0;
@@ -331,7 +338,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     const { engine, tier, captures } = await boot(BREAKPOINTS[bp]!, bp, locale);
     try {
       const start = await play(engine, script, settle, warnings);
-      if (film && !engine.probe.commands(film)) fail(`the script is malformed: ${film}`);
+      if (film) schedule(engine, film);
       const rate = engine.rate;
       let tick = start;
       for (const t of [...at].sort((a, b) => a - b)) {
