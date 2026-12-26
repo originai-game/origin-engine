@@ -11,7 +11,10 @@ const URL_ = process.env["MIND_URL"], KEY = process.env["MIND_KEY"], MODEL = pro
 const TURNS = 8;
 const PER_HOUR = 150;
 const GAP_MS = 700;
-const MODEL_TIMEOUT_MS = 9_000;
+/** All a question may take: the game waits 11 s for it (src/talk.ts). */
+const MODEL_TIMEOUT_MS = 9_500;
+/** Room for what the model thinks before it speaks, which counts too: cut short, it says half a line or nothing. */
+const MAX_TOKENS = 1500;
 
 interface Line { role: "user" | "assistant"; content: string }
 interface Talk { run: string; lines: Map<string, Line[]>; asked: number[]; busy: boolean }
@@ -53,24 +56,25 @@ ${known.map(([id, f]) => `#${id}：${f.about}`).join("\n")}
 - 只在对方问到相关的事时才说出对应的内容。如果这句话说出了上面某一条，就在最后另起一行只写它的编号，例如 #${known[0]?.[0]}。没有就不写。`;
 }
 
-async function ask(system: string, lines: Line[]): Promise<string> {
+async function ask(system: string, lines: Line[], signal = AbortSignal.timeout(MODEL_TIMEOUT_MS), again = true): Promise<string> {
   if (!URL_ || !KEY) throw new ServerError("unavailable", "no model is configured (MIND_URL, MIND_KEY)");
   let res: Response;
   try {
     res = await fetch(URL_, {
       method: "POST",
       headers: { authorization: `Bearer ${KEY}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: MODEL, max_tokens: 300, messages: [{ role: "system", content: system }, ...lines] }),
-      signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
+      body: JSON.stringify({ model: MODEL, max_tokens: MAX_TOKENS, messages: [{ role: "system", content: system }, ...lines] }),
+      signal,
     });
   } catch (error) {
     throw new ServerError((error as Error).name === "TimeoutError" ? "timeout" : "unavailable", "the model did not answer");
   }
   if (!res.ok) throw new ServerError(res.status === 429 ? "rate_limited" : "unavailable", `the model answered ${res.status}`);
-  const body = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };
-  const text = body.choices?.[0]?.message?.content;
-  if (typeof text !== "string" || !text.trim()) throw new ServerError("unavailable", "the model said nothing");
-  return text;
+  const body = (await res.json()) as { choices?: { finish_reason?: string; message?: { content?: unknown } }[] };
+  const choice = body.choices?.[0], text = choice?.message?.content;
+  if (typeof text === "string" && text.trim() && choice?.finish_reason !== "length") return text;
+  if (again) return ask(system, lines, signal, false);
+  throw new ServerError("unavailable", "the model said nothing whole");
 }
 
 export default defineServer({
