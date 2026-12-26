@@ -720,13 +720,14 @@ impl Source {
     }
 }
 
-/// The last power of two up to the most `m` scales a length.
+/// The last power of two up to the most `m` scales a length. One a rounding
+/// under a power of two is at it: an object that only turns keeps its scale.
 pub(crate) fn scale_of(m: &Mat4) -> i32 {
     let scale = [m.x_axis, m.y_axis, m.z_axis]
         .map(|v| v.truncate().length())
         .into_iter()
         .fold(0.0, f32::max);
-    scale.log2().floor().clamp(-20.0, 20.0) as i32
+    (scale * 1.0001).log2().floor().clamp(-20.0, 20.0) as i32
 }
 
 /// Gives each mesh of `placed` that is simplified the detail its largest copy
@@ -1199,6 +1200,23 @@ mod tests {
         assert_eq!(left(&sheet(Vec2::splat(1.0), 200), 8.0), whole);
         // One smaller than a cell keeps its shape.
         assert!(left(&sheet(Vec2::splat(0.2), 100), 1.0) >= 100);
+    }
+
+    #[test]
+    fn an_object_that_only_turns_keeps_its_detail() {
+        for scale in [0.5, 1.0, 4.0] {
+            for i in 0..2000 {
+                let turn = glam::Quat::from_euler(
+                    glam::EulerRot::YXZ,
+                    i as f32 * 0.37,
+                    i as f32 * 0.11,
+                    i as f32 * 0.05,
+                );
+                let m = Mat4::from_scale_rotation_translation(Vec3::splat(scale), turn, Vec3::ONE);
+                assert_eq!(scale_of(&m), scale.log2() as i32, "turn {i}");
+            }
+        }
+        assert_eq!(scale_of(&Mat4::from_scale(Vec3::splat(1.9))), 0);
     }
 
     /// `n` triangles side by side, `rev` telling one revision's from another's.
