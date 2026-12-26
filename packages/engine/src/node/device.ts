@@ -492,6 +492,8 @@ async function launchChrome(width: number, height: number): Promise<Driver> {
       ...(process.platform === "darwin" ? ["--use-angle=metal"] : []),
       "--enable-unsafe-webgpu",
       ...webGpuSwitches(!flag("--headed")),
+      // Chrome refuses to start as root (a container, a rented GPU host) without it.
+      ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []),
       "--ignore-gpu-blocklist",
       "--enable-unsafe-swiftshader",
       "--autoplay-policy=user-gesture-required",
@@ -731,6 +733,11 @@ async function until<T>(d: Driver, expression: string, ms: number): Promise<T | 
 const mark = (name: string) => `(performance.getEntriesByName(${JSON.stringify(name)})[0] || {}).startTime || 0`;
 const FAILED = `(() => { const c = document.getElementById("og-error"); return c && !c.hidden ? (c.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 1500) : ""; })()`;
 
+/** What the page shows of its loading: how far the bar is and the step's caption ("65 %, Preparing graphics 41/96"). */
+const LOADING = `(() => { const at = (id) => document.getElementById(id); return ((at("og-boot") && at("og-boot").getAttribute("aria-valuenow")) || 0) + " %, " + ((at("og-boot-label") && at("og-boot-label").textContent) || "no caption"); })()`;
+/** How long the loading may show no change before the run gives up: longer than the page itself waits for a silent Worker (120 s), whose card says more. */
+const LOADING_STALL_MS = 130_000;
+
 /** A line of the performance record's report (`__runtime_probe__.perf("report")`, author/perf.rs). */
 interface PerfLine {
   line: string;
@@ -795,10 +802,22 @@ function readInputs(file: string, seconds: number): PlayerInput[] {
 async function measure(d: Driver, url: string, seconds: number, inputs: PlayerInput[]): Promise<Measured> {
   await d.open(url);
   const failed = async () => (await d.eval<string>(FAILED).catch(() => "")) || "";
-  const probed = await until<boolean>(d, `typeof __runtime_probe__ === "object" && typeof __runtime_probe__.perf === "function" && (${mark("og:first-frame")}) > 0 || !!(${FAILED})`, 90_000);
+  // A cold driver may compile for minutes: wait as long as the loading moves.
+  let loading = "";
+  let drawn = false;
+  const opened = performance.now();
+  while (!drawn) {
+    const seen = await until<{ drawn: boolean; loading: string }>(
+      d,
+      `(() => { const drawn = typeof __runtime_probe__ === "object" && typeof __runtime_probe__.perf === "function" && (${mark("og:first-frame")}) > 0 || !!(${FAILED}); const loading = ${LOADING}; return drawn || loading !== ${JSON.stringify(loading)} ? { drawn, loading } : null; })()`,
+      LOADING_STALL_MS,
+    );
+    if (!seen) break;
+    ({ drawn, loading } = seen);
+  }
   const card = await failed();
   if (card) refuse(`the page failed: ${card}`);
-  if (!probed) refuse(`no first frame in 90 s at ${url}${d.errors().length ? `: ${d.errors()[0]}` : ""}`);
+  if (!drawn) refuse(`no first frame at ${url} after ${Math.round((performance.now() - opened) / 1000)} s: the loading stood still for ${LOADING_STALL_MS / 1000} s at ${loading || "a page that never answered"}${d.errors().length ? `: ${d.errors()[0]}` : ""}`);
   const firstFrameMs = Math.round(await d.eval<number>(mark("og:first-frame")));
   const readyMs = Math.round(await d.eval<number>(mark("og:ready")));
   // Snapshot before the play gate: warm-up can replace the pipeline counts.
