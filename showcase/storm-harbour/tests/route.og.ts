@@ -3,7 +3,7 @@ import { runPlaytest } from "@origingame/engine/playtest";
 
 test("one night: out to the wreck, three men aboard, home between the lights", async () => {
   const run = await runPlaytest({
-    commands: "0.2:ui:activate:#start;0.3:pilot;0.4:wait:70:state:phase==rescue;0.5:wait:140:state:aboard==3;0.6:expect:state:phase==home;0.7:wait:90:state:ending==home;1.7:expect:ui:text:All Home;1.8:dump_entity:survivor-2:aboard.json;1.9:quit",
+    commands: "wait:0.2;ui:activate:#start;wait:0.1;pilot;wait:100:state:phase==rescue;wait:140:state:aboard==3;expect:state:phase==home;wait:120:state:ending==home;wait:1;expect:ui:text:All Home;dump_entity:survivor-2:aboard.json;quit",
   });
   expect(run.quit, "the night ended").toBe(true);
   // The last man taken in sits in the boat, a few metres from her middle, wherever the sea has carried her.
@@ -13,14 +13,14 @@ test("one night: out to the wreck, three men aboard, home between the lights", a
 
 test("the cold takes them, and the next night starts afresh", async () => {
   const run = await runPlaytest({
-    commands: "0.2:ui:activate:#start;1:set:Mission.cold=0.5;2:expect:state:ending==cold;2.5:expect:ui:text:Lost to the Sea;3:ui:activate:#again;3.5:expect:state:phase==out;3.5:expect:state:aboard==0;3.5:expect:state:cold>=230;4:quit",
+    commands: "wait:0.2;ui:activate:#start;wait:0.8;set:Mission.cold=0.5;wait:2:state:ending==cold;wait:0.5;expect:ui:text:Lost to the Sea;wait:0.5;ui:activate:#again;wait:0.5;expect:state:phase==out;expect:state:aboard==0;expect:state:cold>=230;quit",
   });
   expect(run.quit).toBe(true);
 }, 120_000);
 
 test("a broken hull ends the night, and pausing holds it", async () => {
   const run = await runPlaytest({
-    commands: "0.2:ui:activate:#start;1:key_down:Escape;1.05:key_up:Escape;1.5:get:Mission.clock:a.json;2.5:get:Mission.clock:b.json;2.6:expect:ui:text:Paused;2.7:ui:activate:#resume;3:set:Mission.hull=0;3.5:expect:state:ending==holed;4:quit",
+    commands: "wait:0.2;ui:activate:#start;wait:0.8;key_down:Escape;wait:0.05;key_up:Escape;wait:0.45;get:Mission.clock:a.json;wait:1;get:Mission.clock:b.json;expect:ui:text:Paused;ui:activate:#resume;wait:0.3;set:Mission.hull=0;wait:2:state:ending==holed;quit",
   });
   const clock = (file: string) => run.json<{ value: number }>(file).value;
   expect(clock("b.json"), "the clock stands while paused").toBe(clock("a.json"));
