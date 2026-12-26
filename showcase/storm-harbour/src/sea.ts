@@ -1,0 +1,34 @@
+// The night the game is played in: a gale over an open sea with a swell under
+// it, rain, lightning, and a moon low behind broken cloud that lights the
+// crests from behind. The boat floats on the same waves the frame draws.
+import { og, type Entity, type World } from "@origingame/engine";
+import { must } from "./must.ts";
+
+export const SEA = "sea";
+
+/** Downwind, in xz: the seas run at the harbour, so going out is into them and coming home is before them. */
+export const DOWNWIND = { x: 0.28, y: 0, z: -0.96 };
+
+/** What a system reads to ask og.physics.waterHeight of this sea. */
+export const SEA_READS = [og.Water, og.Sea, og.Transform, og.Wind, og.Weather] as const;
+
+export function startSea(world: World): void {
+  Object.assign(must(world.resource(og.Wind)), { direction: DOWNWIND, speed: 5, gust: 0.5, turbulence: 0.5, gustSize: 40 });
+  Object.assign(must(world.resource(og.Weather)), { kind: "storm", intensity: 1, change: 30, cover: 0.82, visibility: 1100, wind: 14, lightning: 9 });
+  Object.assign(must(world.resource(og.WeatherState)), { lightningRadius: 1400, lightningCenter: { x: 0, y: 0, z: 500 } });
+  Object.assign(must(world.resource(og.Clouds)), { enabled: true, lowCoverage: 0.6, seed: 5 });
+  Object.assign(must(world.resource(og.LensRain)), { enabled: true, amount: 0.3 });
+  // The sun has just set behind the land; the moon stands low out at sea, ahead of a boat leaving the harbour.
+  Object.assign(must(world.resource(og.Sky)), { moonDirection: { x: 0.35, y: 0.42, z: 0.84 }, moonPhase: 0.5, stars: 0.5, haze: 2 });
+  const sun = must(world.spawn({ name: "sun", quaternion: og.transform.lookAt({ x: -0.5, y: -0.1, z: -0.86 }, { x: 0, y: 0, z: 0 }) }));
+  must(world.insert(sun, og.DirectionalLight, { shadowDistance: 160 }));
+
+  const sea = must(world.spawn({ name: SEA }));
+  must(world.insert(sea, og.Water, { medium: "coastal", depth: 60 }));
+  must(world.insert(sea, og.Sea, { fetch: 60000, swellHeight: 7, swellPeriod: 11, swellDirection: { x: 0.05, y: -1 }, choppiness: 0.85 }));
+}
+
+/** The sea's height over a point, as drawn. */
+export function waterAt(world: World, sea: Entity, x: number, z: number): number {
+  return must(og.physics.waterHeight(world, sea, x, z));
+}
