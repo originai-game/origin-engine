@@ -89,11 +89,18 @@ fn sites(d: &GroundSitesDesc, limit: usize) -> Result<(), String> {
 }
 
 pub fn og_procgen_grass_tufts(desc: Option<&[u8]>) -> Result<GroundMesh, String> {
-    grass(wire::decode(desc, "desc")?)
+    grass(&wire::decode(desc, "desc")?, 0)
 }
 
-pub(crate) fn grass(d: GroundSitesDesc) -> Result<GroundMesh, String> {
-    sites(&d, 8192)?;
+/// Tufts of eight folded blades. Coarser levels are flat ribbons along the
+/// same blades, first in a few steps and then every other one, twice as wide.
+pub(crate) fn grass(d: &GroundSitesDesc, level: usize) -> Result<GroundMesh, String> {
+    sites(d, 8192)?;
+    let edges: &[f32] = if level == 0 {
+        &[-1., 0., 1.]
+    } else {
+        &[-1., 1.]
+    };
     let mut rng = Rng::new(d.seed);
     let mut m = GroundMesh::default();
     for &[x, y, z, length] in d.sites.as_chunks::<4>().0 {
@@ -110,6 +117,10 @@ pub(crate) fn grass(d: GroundSitesDesc) -> Result<GroundMesh, String> {
             let width = length * rng.range_f32(0.008, 0.015) * (0.85 + 0.3 * age + 0.22 * habit);
             let size = length * rng.range_f32(0.57, 1.12);
             let tint = rng.range_f32(0.58, 1.09);
+            if level == 2 && b % 2 == 1 {
+                continue;
+            }
+            let width = if level == 2 { 2. * width } else { width };
             let (mut u, mut h, mut v) = (
                 x + dx * length * 0.03,
                 y - length * 0.06,
@@ -119,6 +130,8 @@ pub(crate) fn grass(d: GroundSitesDesc) -> Result<GroundMesh, String> {
             // the derivative of arc * t^1.45 reaches 1.45 * arc.
             let steps = (arc * 1.45 / 0.16).ceil().max(12.) as u32;
             let dt = 1. / steps as f32;
+            let rows = [steps, 4, 2][level];
+            let mut row = 0;
             for k in 0..=steps {
                 let t = k as f32 / steps as f32;
                 let (sin, cos) = sin_cos(arc * pow(t, 1.45));
@@ -129,9 +142,13 @@ pub(crate) fn grass(d: GroundSitesDesc) -> Result<GroundMesh, String> {
                     v += dz * size * rise_out * dt;
                     h += size * rise_up * dt;
                 }
+                if k * rows < row * steps {
+                    continue;
+                }
+                row += 1;
                 let sheath = (t * 4.).min(1.);
                 let w = width * (0.18 + 0.82 * ease(sheath)) * (1. - 0.98 * t * t);
-                for edge in [-1_f32, 0., 1.] {
+                for &edge in edges {
                     let p = (m.positions.len() / 3) as u32;
                     let fold = edge.abs() * w * (0.68 - 0.46 * t);
                     // Twist the entire folded section around the local tangent,
@@ -144,7 +161,13 @@ pub(crate) fn grass(d: GroundSitesDesc) -> Result<GroundMesh, String> {
                         v + dx * across + dz * down * cos,
                     ]);
                     m.uvs.extend([0.5 + edge * 0.5, 1. - t]);
-                    let l = tint * (0.17 + t) * if edge == 0. { 1.24 } else { 1. };
+                    let l = tint
+                        * (0.17 + t)
+                        * match (level, edge) {
+                            (0, 0.) => 1.24,
+                            (0, _) => 1.,
+                            _ => 1.12,
+                        };
                     let straw = if dry {
                         1.
                     } else {
@@ -155,7 +178,8 @@ pub(crate) fn grass(d: GroundSitesDesc) -> Result<GroundMesh, String> {
                         m.colors.push(l * (a + (b - a) * straw));
                     }
                     if k > 0 && edge > -1. {
-                        m.indices.extend([p - 4, p - 3, p, p - 4, p, p - 1]);
+                        let n = edges.len() as u32;
+                        m.indices.extend([p - n - 1, p - n, p, p - n - 1, p, p - 1]);
                     }
                 }
             }
