@@ -2671,7 +2671,7 @@ pub struct OutcropDesc {
 pub struct OutcropBlocks {
     /// The blocks: kind is the variant, or the variant plus variants on the moss line, and scale is about 1.
     pub placement: PlaceResult,
-    /// Each variant's width, height and depth in metres, one after another: its rockGeometry's size. A block takes the variant nearest its own size, so a texture in metres keeps its grain.
+    /// Each variant's width, height and depth in metres, one after another: its rockGeometry's size, whose `jointed` near 0.8 gives the blocks level tops and upright sides. A block takes the variant nearest its own size, so a texture in metres keeps its grain.
     pub sizes: Float32Array,
 }
 

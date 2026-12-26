@@ -137,6 +137,10 @@ pub struct RockGeometryDesc {
     /// Picks another rock of the same desc.
     #[og::default(1)]
     pub seed: u32,
+    /// How square two sets of joints have cut it: 0 a blank worn round, 1 a block whose sides stand on its bedding and nearly square to each other, as bedded rock breaks out of a ledge (og.procgen.outcrop). Its facets and chips then only take its corners.
+    #[og::min(0)]
+    #[og::max(1)]
+    pub jointed: f32,
     /// Voronoi neighbours round its centre: the joint faces it may have.
     #[og::default(14)]
     #[og::max(64)]
