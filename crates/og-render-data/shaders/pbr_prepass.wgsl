@@ -143,10 +143,10 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
     if (ANALYTIC) {
       let standing = select(WEATHER_STANDS, WEATHER_MOVES, (in.object & 256u) != 0u);
       let grad = analytic_weather_grad(dpx, dpy, standing);
-      g = weather_gloss_grad(wet.w, metalness, wet.xyz, geo_n, in.world_pos, weather_cavity(ao_map(uv)), material.uv[3].w, standing, grad.x, grad.y);
+      g = weather_gloss_grad(wet.w, metalness, wet.xyz, geo_n, in.world_pos, surface_cavity(ao_map(uv)), material.uv[3].w, standing, grad.x, grad.y);
 //#if !BINDLESS
     } else {
-      g = weather_gloss(wet.w, metalness, wet.xyz, geo_n, in.world_pos, weather_cavity(ao_map(uv)), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, (in.object & 256u) != 0u));
+      g = weather_gloss(wet.w, metalness, wet.xyz, geo_n, in.world_pos, surface_cavity(ao_map(uv)), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, (in.object & 256u) != 0u));
 //#endif
     }
     var out_n = g.n;

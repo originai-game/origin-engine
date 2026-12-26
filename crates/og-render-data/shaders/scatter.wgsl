@@ -149,10 +149,11 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
 }
 
 // How high a point lies in the material's relief for the weather, as a
-// mesh's (pbr_fs.wgsl weather_cavity): from its AO map, 0.5 without one.
+// mesh's (pbr_fs.wgsl surface_cavity).
 fn scatter_cavity(uv: vec2<f32>) -> f32 {
-  if (material.flags.y < 0.0) { return 0.5; }
-  return 0.2 + 0.6 * textureSampleBias(ao_tex, material_sampler, material_uv(UV_AO, uv), texture_lod_bias()).r;
+  if (material.flags.y < 0.0 || !weather_reaches(material.uv[3].w)) { return 0.5; }
+  let ao = textureSampleBias(ao_tex, material_sampler, material_uv(UV_AO, uv), texture_lod_bias()).r;
+  return weather_cavity(ao, textureSampleLevel(ao_tex, material_sampler, vec2<f32>(0.5), 16.0).r);
 }
 
 // Perturbs `n_geo` by the material's normal map via a screen-space cotangent

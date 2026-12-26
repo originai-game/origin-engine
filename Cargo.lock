@@ -4049,6 +4049,7 @@ dependencies = [
  "og-idl",
  "og-probe",
  "og-render",
+ "og-render-data",
  "og-shape",
  "og-text",
  "og-tilemap",

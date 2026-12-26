@@ -43,13 +43,23 @@ fn relief_level(at: vec2<f32>, level: f32) -> vec4<f32> {
 
 fn relief_size() -> vec2<f32> { return vec2<f32>(textureDimensions(relief_tex)); }
 
-// The pack's texel, a standard layer's channels in their order where the
-// pack is its source.
-fn pack_texel(uv: vec2<f32>, layer: f32, gx: vec2<f32>, gy: vec2<f32>, standard: bool) -> vec4<f32> {
-  let texel = textureSampleGrad(material_pack, material_sampler, uv, i32(layer), gx, gy);
-  if (!standard || physical.direct.w == 0u) { return texel; }
+// A standard layer's texel, its channels in their order where the pack is
+// its source.
+fn pack_ordered(texel: vec4<f32>) -> vec4<f32> {
+  if (physical.direct.w == 0u) { return texel; }
   var channels = array<f32, 5>(texel.r, texel.g, texel.b, texel.a, 1.0);
   return vec4<f32>(channels[physical.direct.x], channels[physical.direct.y], channels[physical.direct.z], 1.0);
+}
+
+fn pack_texel(uv: vec2<f32>, layer: f32, gx: vec2<f32>, gy: vec2<f32>, standard: bool) -> vec4<f32> {
+  let texel = textureSampleGrad(material_pack, material_sampler, uv, i32(layer), gx, gy);
+  if (!standard) { return texel; }
+  return pack_ordered(texel);
+}
+
+// The whole of a standard layer in one texel, its coarsest level.
+fn pack_mean(layer: f32) -> vec4<f32> {
+  return pack_ordered(textureSampleLevel(material_pack, material_sampler, vec2<f32>(0.5), i32(max(layer, 0.0)), 16.0));
 }
 
 // One layer of the pack at `uv`, white where the material has none. Explicit
