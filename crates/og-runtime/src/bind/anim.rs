@@ -963,7 +963,7 @@ fn humanoid(eng: &Engine, desc: &HumanoidDesc) -> Result<Humanoid, String> {
             joint: joint.map(|j| j as u32),
             weighted: joint.is_some_and(|j| weighted[j]),
             rest_position: rest[node_index as usize].translation,
-            rest_rotation: rest[node_index as usize].rotation,
+            rest_quaternion: rest[node_index as usize].rotation,
             segment: report.segments[i],
             palm_normal: report.palms[i],
             foot_height: report.foot_heights[i],

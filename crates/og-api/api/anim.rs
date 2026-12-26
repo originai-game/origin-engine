@@ -1584,7 +1584,7 @@ pub struct HumanBone {
     /// Rest joint in model space (metres, Y up), including transforms above the hips.
     pub restPosition: Vector3,
     /// Model-space rest rotation, including the imported bind axes.
-    pub restRotation: Quaternion,
+    pub restQuaternion: Quaternion,
     /// Rest vector to the next mapped role in metres. Its length is the segment length. Null at tips.
     pub segment: Option<Vector3>,
     /// Unit normal from wrist-to-middle crossed with little-to-index, mirrored on the right. Null without a reliable hand plane.
