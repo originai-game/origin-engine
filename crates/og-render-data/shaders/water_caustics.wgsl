@@ -10,13 +10,20 @@
 //
 // The Hessian is the body's slopes differenced across a texel (water_waves.wgsl): a sea's Gerstner waves and its wave
 // field's cascades, a lake's or a river's inland field, each wave faded by what a texel holds of it, each cascade read
-// at the mip whose texel is the grid's. The open water's (the seabed's shoaling is left out). Prepended by the library
-// and water_waves.wgsl.
+// at the mip whose texel is the grid's. The open water's (the seabed's shoaling is left out).
+//
+// After the Hessian's rows, how high the drawn surface stands over its rest level: what decides whether a point is in
+// the water at all. On half as many texels an edge, each six of the Hessian's, about the same centre, over the seabed.
+// Prepended by the library and water_waves.wgsl.
 
 struct CausticBlock {
   waves: WavesBlock,
   // xy the grid's texel (0, 0) centre in the frame's xz, z its texel (m), w its texels along an edge.
   grid: vec4<f32>,
+  // The seabed: xy its texel (0, 0)'s centre (frame xz), z its texel (m).
+  seabed: vec4<f32>,
+  // xy its texels along x and z (0 without one).
+  extent: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> water: CausticBlock;
@@ -25,9 +32,21 @@ struct CausticBlock {
 // Per texel the Hessian (xx, zz, xz) as caustics.wgsl `caustic_h` reads it.
 @group(0) @binding(3) var<storage, read_write> hessian: array<u32>;
 
-// The seabed under a point, for water_waves.wgsl: the open water's (none).
+// Depth, signed distance to the waterline, the distance's gradient (og_env::shore).
+@group(0) @binding(4) var seabed: texture_2d<f32>;
+
+// The seabed under frame point p, bilinear (og_env::shore::Shore::sample, as the surface's own shore_at).
 fn shore_at(p: vec2<f32>) -> ShoreSample {
-  return NO_SHORE;
+  let g = (p - water.seabed.xy) / max(water.seabed.z, 1e-6);
+  if (any(g < vec2<f32>(0.0)) || any(g > water.extent.xy - 1.0)) { return NO_SHORE; }
+  let size = vec2<i32>(water.extent.xy);
+  let i = clamp(vec2<i32>(floor(g)), vec2<i32>(0), size - 2);
+  let f = clamp(g - vec2<f32>(i), vec2<f32>(0.0), vec2<f32>(1.0));
+  let a = textureLoad(seabed, i, 0);
+  let b = textureLoad(seabed, i + vec2<i32>(1, 0), 0);
+  let c = textureLoad(seabed, i + vec2<i32>(0, 1), 0);
+  let d = textureLoad(seabed, i + vec2<i32>(1, 1), 0);
+  return shore_between(g, vec2<f32>(size), a, b, c, d, f);
 }
 
 const CAUSTIC_H: f32 = 8.0;
@@ -46,11 +65,27 @@ fn caustic_slope(p: vec2<f32>) -> vec2<f32> {
   return w.s;
 }
 
+// The drawn surface's height over its rest level above the frame's xz `at`: of the rest point its waves carry there.
+fn surface_over(at: vec2<f32>, cell: f32) -> f32 {
+  var rest = at;
+  for (var i = 0; i < 3; i++) { rest = at - wave_vertex(rest, cell).d.xz; }
+  return wave_vertex(rest, cell).d.y;
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let n = u32(water.grid.w);
   if (id.x >= n || id.y >= n) { return; }
   let ts = water.grid.z;
+  let half = n / 2u;
+  if (id.x < half / 2u && id.y < half) {
+    let wide = 6.0 * ts;
+    let first = water.grid.xy - f32(half) / 3.0 * wide;
+    let at = first + vec2<f32>(f32(2u * id.x), f32(id.y)) * wide;
+    // (Waves down to some two texels long, which the reader's filter holds.)
+    let pair = vec2<f32>(surface_over(at, 0.5 * wide), surface_over(at + vec2<f32>(wide, 0.0), 0.5 * wide));
+    hessian[n * n + id.y * (half / 2u) + id.x] = pack2x16float(pair);
+  }
   let p = water.grid.xy + vec2<f32>(id.xy) * ts;
   let dx = caustic_slope(p + vec2<f32>(ts, 0.0)) - caustic_slope(p - vec2<f32>(ts, 0.0));
   let dz = caustic_slope(p + vec2<f32>(0.0, ts)) - caustic_slope(p - vec2<f32>(0.0, ts));

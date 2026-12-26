@@ -232,3 +232,92 @@ fn water_is_lit_as_itself_and_not_as_the_water_behind_it() {
         );
     }
 }
+
+/// A board in the trough of a swell, far below the sea's rest level: the
+/// waves focus the sun on it under the water, and not once it is dry.
+#[test]
+#[ignore = "requires GPU"]
+fn a_board_dry_in_a_trough_has_no_caustics() {
+    use og_env::ocean::{Ocean, SeaState, Swell};
+    const SIDE: u32 = 128;
+    const RATE: f32 = 60.0;
+    let state = SeaState {
+        wind: Vec2::new(0.0, 4.0),
+        fetch: 20000.0,
+        swell: Some(Swell {
+            direction: Vec2::Y,
+            height: 6.0,
+            period: 11.0,
+        }),
+        choppiness: 0.8,
+    };
+    let sea = Ocean::of(&state).unwrap();
+    let height = |tick: u64| sea.height(glam::DVec2::ZERO, tick as f64 / f64::from(RATE));
+    let tick = (600..3600)
+        .min_by(|&a, &b| height(a).total_cmp(&height(b)))
+        .unwrap();
+    assert!(height(tick) < -2.0);
+    let shown = |over: f32, caustics: f32| {
+        let mut scene = RenderScene::new();
+        scene.frame.tick = tick;
+        scene.frame.tick_rate = RATE;
+        let top = height(tick) + over;
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, top + 6.0, 0.1),
+            target: Vec3::new(0.0, top, 0.0),
+            exposure: og_render::Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.look.post.bloom = None;
+        scene.look.post.ssr = None;
+        let dull = scene.add_material(Material {
+            base_color: [0.2, 0.2, 0.2, 1.0],
+            ..Default::default()
+        });
+        let board = scene.add_mesh(shapes::cuboid(Vec3::new(6.0, 0.2, 6.0)));
+        let at = Vec3::new(0.0, top - 0.1, 0.0);
+        scene.add_instance(board, dull, Mat4::from_translation(at));
+        scene.world.water = vec![WaterBody {
+            optics: WaterOptics {
+                absorption: Vec3::splat(0.02),
+                scattering: Vec3::splat(0.01),
+            },
+            caustics,
+            form: WaterForm::Sea(og_render::SeaForm {
+                state,
+                endless: true,
+                size: Vec2::ZERO,
+                shore: None,
+            }),
+            ..Default::default()
+        }];
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: SIDE,
+            height: SIDE,
+            ..Default::default()
+        })
+        .expect("a GPU adapter");
+        for _ in 0..8 {
+            renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+        }
+        renderer.read_offscreen().unwrap().pixels
+    };
+    // The most the caustics change of the board's middle.
+    let lit = |over: f32| {
+        let (with, without) = (shown(over, 1.0), shown(over, 0.0));
+        let middle = SIDE / 4..3 * SIDE / 4;
+        middle
+            .clone()
+            .flat_map(|y| {
+                middle
+                    .clone()
+                    .map(move |x| ((y * SIDE + x) * 4 + 1) as usize)
+            })
+            .map(|i| with[i].abs_diff(without[i]))
+            .max()
+            .unwrap()
+    };
+    let (under, dry) = (lit(-1.0), lit(0.8));
+    assert!(under > 20, "under the water: {under}");
+    assert!(dry <= 2, "out of it: {dry}");
+}
