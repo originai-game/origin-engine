@@ -57,7 +57,7 @@ function host<P extends HostProps>(tag: string): (props: P) => UiNode {
   };
 }
 
-/** A box: it lays out its children by its classes (`flex`, `grid`, `absolute`) and draws its ground, border and shadow. What everything else is built from. */
+/** A box: it stacks its children downwards (`flex-row` sets them side by side, `grid` and `absolute` do as they do in Tailwind) and draws its ground, border and shadow. What everything else is built from. */
 export const View = host<HostProps>("view");
 /**
  * A paragraph: its strings, the `<Text>` spans nested in it and the `<Icon>` and `<Image>` in it are laid out as one
