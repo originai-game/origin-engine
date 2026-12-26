@@ -22,8 +22,8 @@ pub struct SpriteStackGeometryDesc {
     pub layerHeight: Option<f32>,
 }
 
-/// Build a sprite stack once as a closed, flat-shaded surface with its origin at the bottom centre of the cell. Put each part on an og.Mesh with its own Transform and a white standardMaterial: vertex colours supply the artwork, with ordinary depth testing, lights and shadows. Share the geometry between instances. For pixel-2d, aim an orthographic Camera at the XZ plane from above and orbit about Y; use DirectionalLight or PointLight. Free with og.render.destroyGeometry.
-#[og::aliases("sprite stacking, slice atlas, voxel sprite, pixel-2d")]
+/// Build a sprite stack once as a closed, flat-shaded surface with its origin at the bottom centre of the cell. Put each part on an og.Mesh with its own Transform and a white standardMaterial: vertex colours supply the artwork, with ordinary depth testing, lights and shadows. Share the geometry between instances. For 2D pixel art, aim an orthographic Camera at the XZ plane from above and orbit about Y; use DirectionalLight or PointLight. Free with og.render.destroyGeometry.
+#[og::aliases("sprite stacking, slice atlas, voxel sprite, pixel art")]
 #[og::returns("Refused for invalid dimensions, byte count, layer count or scale, an empty stack, more than 16,777,216 pixels in the selected layers or more than 262,144 exposed rectangles after merging adjacent faces of the same colour.")]
 pub fn spriteStackGeometry(
     /// The world whose renderer owns the geometry.
