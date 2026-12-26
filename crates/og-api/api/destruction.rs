@@ -98,7 +98,7 @@ pub struct Destructible {
     #[og::unit(kgPerM3)]
     #[og::tunable]
     pub density: f32,
-    /// A collision's impulse (og.CollisionStarted.impulse) that does no damage: the excess is the hit's damage and, on a prop that stood still, the push its broken-loose pieces take along the striker's path (shared by falloff, none faster than the striker closed); a moving prop's keep their velocity.
+    /// A collision's impulse (og.CollisionStarted.impulse, without the weight a body bears down with) that does no damage: the excess is the hit's damage and, on a prop that stood still, the push its broken-loose pieces take along the striker's path (shared by falloff, none faster than the striker closed); a moving prop's keep their velocity.
     #[og::default(30)]
     #[og::min(0)]
     #[og::unit(newtonSecond)]

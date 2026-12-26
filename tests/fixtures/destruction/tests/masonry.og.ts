@@ -29,4 +29,12 @@ describe("destruction", () => {
     expect(run.quit, "the script reached quit").toBe(true);
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
   });
+
+  // Bricks take 400 N·s unhurt. A block of 30 t bears down with 30,000 × 9.81 / 60 = 4,905 N·s a tick on the few under it, and meets them at no speed; dropped a metre it lands with 30,000 × √(2 × 9.81) = 133,000.
+  test.each([["set down on", 0, "wallHealth==1"], ["dropped on", 1, "wallHealth<1"]] as const)("a block %s a wall", async (_how, height, after) => {
+    const run = await runPlaytest({
+      commands: ["0.20:expect:state:wallHealth==1", `0.30:load:${height}`, `1.20:expect:state:${after}`, "1.25:quit"].join(";"),
+    });
+    expect(run.quit, "the script reached quit").toBe(true);
+  });
 });
