@@ -75,7 +75,7 @@ impl Laid {
 
 /// A laid road as a line through its stations, moved by `half` onto the
 /// lattice, with its bridges and section.
-fn line(r: &wire::TerrainRoad, half: [f64; 2]) -> Result<Road, String> {
+pub(in crate::cook) fn line(r: &wire::TerrainRoad, half: [f64; 2]) -> Result<Road, String> {
     let n = r.stations.len().min(r.distances.len());
     let stations: Vec<[f64; 4]> = (r.stations[..n].iter().zip(&r.distances))
         .map(|(s, &d)| {
