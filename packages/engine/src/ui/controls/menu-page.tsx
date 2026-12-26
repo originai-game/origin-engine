@@ -22,6 +22,7 @@ import {
 } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { KeyHints, type KeyHint } from "./key-hints";
+import { StateFrames, useLit } from "./plate";
 import { Tab, Tabs } from "./tabs";
 import "./menu-page.en.strings.ts";
 
@@ -322,7 +323,7 @@ export interface SettingRowProps {
   value?: string | undefined;
   /** Stable agent/probe identifier (`agentId`) of the row; the control inside keeps its own. */
   id?: string | undefined;
-  /** The skin's part it is drawn with (default `row`), which bindings share: its class and frame are the row; its pieces are `label`, `line`, `value`, `light` and `mark` (both while the focus is in it, `group-focus-within/part:`). */
+  /** The skin's part it is drawn with (default `row`), which bindings share: its class and frame are the row, `data-lit` with the pointer or the focus in it, with a frame for each state; its pieces are `label`, `line`, `value`, `light` and `mark` (both while the focus is in it, `group-focus-within/part:`). */
   part?: string | undefined;
   /** Additional Tailwind utility classes applied to the row. */
   class?: string | undefined;
@@ -350,6 +351,7 @@ export function SettingRow(props: SettingRowProps): UiChild {
   const page = useMenuPage();
   const viewport = useViewport();
   const tell = () => page?.describe(props.label, props.description);
+  const states = useLit({ onFocus: tell, onPointerEnter: tell });
   return (
     <View
       role="group"
@@ -359,10 +361,11 @@ export function SettingRow(props: SettingRowProps): UiChild {
       description={props.description}
       agentId={props.id}
       focusCursor
-      onFocus={tell}
-      onPointerEnter={tell}
+      {...states.handlers}
+      data-lit={states.lit() || undefined}
       class={`group/part relative flex-none flex-row items-center gap-x-3 ps-5 pe-2 ${viewport().height < 550 ? "min-h-10" : "min-h-12 py-1"} ${look().class} ${props.class ?? ""}`}
     >
+      <StateFrames look={look()} />
       <RowFocus look={look()} />
       <View class="flex-1 min-w-0 flex-col gap-y-1">
         <Text class={`text-trim ${look().piece("label")}`}>{props.label}</Text>

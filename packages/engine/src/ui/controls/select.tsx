@@ -1,6 +1,7 @@
 import {
   For,
   Icon,
+  Image,
   Portal,
   Scroll,
   Show,
@@ -20,6 +21,7 @@ import {
   type UiEvent,
   usePart,
 } from "@origingame/engine/ui";
+import { StateFrames, useLit } from "./plate";
 import "./select.en.strings.ts";
 
 let nextSelectId = 0;
@@ -66,7 +68,7 @@ export interface SelectProps extends SelectOptions {
   id?: string | undefined;
   /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
-  /** The skin's part it is drawn with (default `select`): its class and frame are the row that shows the choice; its pieces are `value` (`data-empty` with nothing chosen), `arrow` and `error`. */
+  /** The skin's part it is drawn with (default `select`): its class and frame are the row that shows the choice, `data-lit` with the pointer or the focus on it, with a frame for each state; its pieces are `value` (`data-empty` with nothing chosen), `arrow` (a picture, if it has one, drawn pointing to the next: it is turned over for the one before) and `error`. */
   part?: string | undefined;
   /** The part of the list it opens (default `menu`, which every menu shares). */
   menuPart?: string | undefined;
@@ -157,6 +159,12 @@ export function Select(props: SelectProps): UiChild {
   };
 
   const chosenLabel = () => chosen()?.label;
+  const states = useLit({});
+  const arrow = (name: "chevronLeft" | "chevronRight") => (
+    <Show when={look().image("arrow")} fallback={<Icon name={name} class="size-4 rtl:-scale-x-100" />}>
+      <Image hidden src={look().image("arrow")!} class={`size-6 object-contain ${name === "chevronLeft" ? "-scale-x-100 rtl:scale-x-100" : "rtl:-scale-x-100"}`} />
+    </Show>
+  );
 
   return (
     <View
@@ -167,6 +175,8 @@ export function Select(props: SelectProps): UiChild {
     >
       <View
         {...popup.triggerProps()}
+        {...states.handlers}
+        data-lit={(!disabled() && states.lit()) || undefined}
         frame={look().frame}
         feedback={look().feedback}
         data-disabled={disabled() || undefined}
@@ -185,6 +195,7 @@ export function Select(props: SelectProps): UiChild {
         }}
         class={`group/part relative w-full flex-row items-center gap-2 min-h-10 ${look().class}`}
       >
+        <StateFrames look={look()} />
         <View
           role="button"
           label={t("control.select.previous")}
@@ -195,7 +206,7 @@ export function Select(props: SelectProps): UiChild {
           }}
           class={`flex-none p-1 ${look().piece("arrow")}`}
         >
-          <Icon name="chevronLeft" class="size-4 rtl:-scale-x-100" />
+          {arrow("chevronLeft")}
         </View>
         <View class="flex-1 min-w-0 items-center justify-center">
           <Text data-empty={chosenLabel() === undefined || undefined} class={`truncate ${look().piece("value")}`}>
@@ -212,7 +223,7 @@ export function Select(props: SelectProps): UiChild {
           }}
           class={`flex-none p-1 ${look().piece("arrow")}`}
         >
-          <Icon name="chevronRight" class="size-4 rtl:-scale-x-100" />
+          {arrow("chevronRight")}
         </View>
       </View>
 

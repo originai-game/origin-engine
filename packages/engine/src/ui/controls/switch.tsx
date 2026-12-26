@@ -1,4 +1,6 @@
 import {
+  Image,
+  Show,
   Text,
   View,
   apiEvent,
@@ -41,7 +43,7 @@ export interface SwitchProps extends SwitchOptions, Omit<HostProps, keyof Switch
   label?: string | undefined;
   /** Accessible description read after the label. */
   description?: string | undefined;
-  /** The skin's part it is drawn with (default `switch`): its class and frame are the row, `data-selected` when on; its pieces are `label`, `word` (On, Off), `mark` and `core` (inside the mark). */
+  /** The skin's part it is drawn with (default `switch`): its class and frame are the row, `data-selected` when on, with a frame for each state; its pieces are `label`, `word` (On, Off), `mark` and `core` (in the mark: what shows it is on). The mark and the core are each a picture, if they have one, as large as the mark's class says: a lever's plate and the lever thrown. */
   part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
@@ -132,8 +134,13 @@ export function Switch(props: SwitchProps): UiChild {
       {renderChildren()}
       <View class="flex-row items-center gap-2 shrink-0">
         <Text class={`text-trim ${look().piece("word")}`} hidden>{word()}</Text>
-        <View hidden class={`items-center justify-center ${look().piece("mark")}`}>
-          <View class={look().piece("core")} />
+        <View hidden class={`relative items-center justify-center ${look().piece("mark")}`}>
+          <Show when={look().image("mark")}>
+            <Image hidden src={look().image("mark")!} class="absolute inset-0 size-full object-contain" />
+          </Show>
+          <Show when={look().image("core")} fallback={<View class={look().piece("core")} />}>
+            <Image hidden src={look().image("core")!} class={`absolute inset-0 size-full object-contain ${look().piece("core")}`} />
+          </Show>
         </View>
       </View>
     </View>
