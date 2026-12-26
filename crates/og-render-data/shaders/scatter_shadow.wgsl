@@ -28,20 +28,20 @@ fn scatter_caster_hook(in: ScatterShadowOut, front: bool) -> Hook {
 }
 
 @vertex
-fn vs_shadow(v: ScatterVertex, i: ScatterInstance) -> ScatterShadowOut {
-  return scatter_shadow_vertex(v, scatter_placed(i), SCATTER_RIGID, false, false, FoliageRoot());
+fn vs_shadow(v: ScatterVertexIn, i: ScatterInstance) -> ScatterShadowOut {
+  return scatter_shadow_vertex(scatter_unpacked(v), scatter_placed(i), SCATTER_RIGID, false, false, FoliageRoot());
 }
 
 // A foliage mesh's copy (pipelines.rs FOLIAGE_KIND), its leaves grown and
 // bent as the lit pass draws them (scatter.wgsl scatter_vertex).
 @vertex
-fn vs_shadow_foliage(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage) -> ScatterShadowOut {
-  return scatter_shadow_vertex(v, scatter_placed(i), f, true, false, FoliageRoot());
+fn vs_shadow_foliage(v: ScatterVertexIn, i: ScatterInstance, f: ScatterFoliage) -> ScatterShadowOut {
+  return scatter_shadow_vertex(scatter_unpacked(v), scatter_placed(i), f, true, false, FoliageRoot());
 }
 
 @vertex
-fn vs_shadow_rooted(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, roots: ScatterRoots) -> ScatterShadowOut {
-  return scatter_shadow_vertex(v, scatter_placed(i), f, true, true, FoliageRoot(roots.branch, roots.trunk));
+fn vs_shadow_rooted(v: ScatterVertexIn, i: ScatterInstance, f: ScatterFoliage, roots: ScatterRoots) -> ScatterShadowOut {
+  return scatter_shadow_vertex(scatter_unpacked(v), scatter_placed(i), f, true, true, FoliageRoot(roots.branch, roots.trunk));
 }
 
 fn scatter_shadow_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, foliage: bool, rooted: bool, root: FoliageRoot) -> ScatterShadowOut {

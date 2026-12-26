@@ -38,7 +38,7 @@ impl Renderer {
         mesh_idx: usize,
         mesh: &MeshData,
         compact: bool,
-        pooled: bool,
+        lazy: bool,
     ) -> GpuMesh {
         let compact = compact
             .then(|| compact::encode(mesh))
@@ -58,7 +58,7 @@ impl Renderer {
         let bounds = mesh
             .bounds()
             .map(|(lo, hi)| ((lo + hi) * 0.5, (hi - lo) * 0.5));
-        let full = compact.is_none() && !pooled;
+        let full = compact.is_none() && !lazy;
         let cache = &mut self.rw.cache;
         let alloc = cache
             .mesh_allocator
@@ -83,6 +83,7 @@ impl Renderer {
                 full: a.full,
                 has_positions: a.has_positions,
                 compact: None,
+                scattered: None,
                 indices: a.indices,
                 index_count: a.index_count,
                 bounds,
@@ -108,6 +109,7 @@ impl Renderer {
                 full: false,
                 has_positions: false,
                 compact,
+                scattered: None,
                 indices,
                 index_count: if mesh.vertices.is_empty() {
                     0
@@ -192,6 +194,7 @@ impl Renderer {
             full: true,
             has_positions: false,
             compact: None,
+            scattered: None,
             bounds,
             revision: 0,
             foliage: None,
@@ -633,6 +636,7 @@ impl Renderer {
         scene: &RenderScene,
         i: usize,
         revision: u64,
+        scattered: bool,
     ) -> bool {
         let source = &scene.meshes()[i];
         if let Some(draw) = &scene.mesh_strands[i] {
@@ -641,7 +645,10 @@ impl Renderer {
         self.rw.cache.strands[i] = None;
         let gpu_simulated = self.rw.cache.meshes[i].simulated;
         let gpu_revision = self.rw.cache.meshes[i].revision;
-        let gpu_has_compact = self.rw.cache.meshes[i].compact.is_some();
+        let gpu_lazy = {
+            let gpu = &self.rw.cache.meshes[i];
+            gpu.compact.is_some() || gpu.scattered.is_some()
+        };
         if let Some(kind) = scene.mesh_surfaces[i] {
             let level = surface::subdivisions(scene.objects.cloth_subdivisions);
             if let Some(surface) = self.rw.cache.surfaces[i]
@@ -685,14 +692,14 @@ impl Renderer {
         let compact = scene.mesh_encodings()[i] == VertexEncoding::Compact
             && scene.skins()[i].is_none()
             && scene.morphs()[i].is_none();
-        if compact || gpu_has_compact {
+        if compact || scattered || gpu_lazy {
             let freed = self
                 .rw
                 .cache
                 .mesh_allocator
                 .as_mut()
                 .is_some_and(|alloc| alloc.free(i));
-            let mut fresh = self.upload_mesh(i, source, compact, pooled);
+            let mut fresh = self.upload_mesh(i, source, compact, pooled || scattered);
             fresh.revision = revision;
             self.rw.cache.meshes[i] = fresh;
             return freed;
@@ -743,9 +750,38 @@ impl Renderer {
         freed
     }
 
-    /// Uploads a compact mesh's f32 vertices and lean positions, for a pipeline
-    /// that reads [`Vertex`] or [`POSITION_LAYOUT`] (a material that is not
-    /// plain, a scatter, a skinned instance); nothing for a mesh that has them.
+    /// Uploads what the scattered copies of a mesh draw ([`crate::ScatterVertex`]);
+    /// nothing for a mesh that has it.
+    pub(crate) fn ensure_scattered(&mut self, scene: &RenderScene, mesh: usize) {
+        let Some(gpu) = self.rw.cache.meshes.get_mut(mesh) else {
+            return;
+        };
+        if gpu.scattered.is_some() || gpu.index_count == 0 || gpu.revision == DEFERRED_REVISION {
+            return;
+        }
+        let vertices: Vec<crate::ScatterVertex> = scene.meshes()[mesh]
+            .vertices
+            .iter()
+            .map(Into::into)
+            .collect();
+        if vertices.is_empty() {
+            return;
+        }
+        gpu.scattered = Some(crate::buffer_init(
+            &self.device,
+            &self.queue,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("scattered vertices"),
+                contents: bytemuck::cast_slice(&vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            },
+        ));
+    }
+
+    /// Uploads the f32 vertices and lean positions of a mesh that is compact or
+    /// scattered, for a pipeline that reads [`Vertex`] or [`POSITION_LAYOUT`] (a
+    /// material that is not plain, a skinned instance); nothing for a mesh that
+    /// has them.
     pub(crate) fn ensure_full(&mut self, scene: &RenderScene, mesh: usize) {
         if self
             .rw

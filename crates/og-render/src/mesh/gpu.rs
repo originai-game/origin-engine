@@ -2,7 +2,9 @@
 
 use super::allocator::SlabId;
 use super::{compact, foliage};
+use compact::{oct_encode, snorm16};
 use glam::Vec3;
+use og_core::half::f32_to_f16;
 use og_render_data::meshlet::MeshFoliage;
 use og_render_data::{MeshData, Vertex};
 use std::borrow::Cow;
@@ -82,6 +84,41 @@ pub(crate) const POSITION_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::Vert
     attributes: &wgpu::vertex_attr_array![0 => Float32x3],
 };
 
+/// A vertex as the scattered copies read it (`scatter_common.wgsl`
+/// `ScatterVertexIn`), in half of [`Vertex`]. A plant is mostly triangles
+/// smaller than a pixel, so its passes wait on this fetch: they never read
+/// a tangent, and in [`Vertex`] the colour lies past the first 32 bytes,
+/// which doubled what each vertex loads.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct ScatterVertex {
+    position: [f32; 3],
+    /// Octahedral.
+    normal: [i16; 2],
+    uv: [f32; 2],
+    /// Half floats: a vertex colour may pass 1.
+    color: [u16; 4],
+}
+
+impl From<&Vertex> for ScatterVertex {
+    fn from(v: &Vertex) -> Self {
+        let normal = oct_encode(Vec3::from(v.normal).normalize_or(Vec3::Y));
+        ScatterVertex {
+            position: v.position,
+            normal: normal.to_array().map(snorm16),
+            uv: v.uv,
+            color: v.color.map(f32_to_f16),
+        }
+    }
+}
+
+pub(crate) const SCATTER_VERTEX_LAYOUT: wgpu::VertexBufferLayout<'static> =
+    wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<ScatterVertex>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm16x2, 2 => Float32x2, 3 => Float16x4],
+    };
+
 /// Returns `mesh`'s vertices with tangents populated, borrowing in place when
 /// tangents are already present.
 pub(crate) fn vertices_with_tangents(mesh: &MeshData) -> Cow<'_, [Vertex]> {
@@ -121,6 +158,9 @@ pub(crate) struct GpuMesh {
     /// The compact vertices ([`og_render_data::VertexEncoding::Compact`], `compact.rs`)
     /// and how to undo their positions' quantisation.
     pub(crate) compact: Option<(wgpu::Buffer, compact::Dequant)>,
+    /// The vertices the scattered copies draw ([`ScatterVertex`]), once a
+    /// scatter has the mesh. One that only scatters have holds no others.
+    pub(crate) scattered: Option<wgpu::Buffer>,
     pub(crate) indices: wgpu::Buffer,
     pub(crate) index_count: u32,
     /// The scene's revision of the mesh this holds (`RenderScene::set_mesh`).

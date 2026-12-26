@@ -395,6 +395,13 @@ pub struct ScatterDraw {
     pub instances: Option<ScatterInstances>,
 }
 
+impl ScatterDraw {
+    /// Every mesh its copies may draw: the finest and its coarser levels.
+    pub(crate) fn meshes(&self) -> impl Iterator<Item = MeshHandle> {
+        std::iter::once(self.mesh).chain(self.lods.into_iter().flatten().map(|(mesh, _)| mesh))
+    }
+}
+
 /// A [`ScatterDraw`]'s copies from an instance set: its instances of
 /// `kind`, each its transform in the set (`og_render_data::instances`)
 /// from the set's origin, placed by `transform` in the scene's space. The
