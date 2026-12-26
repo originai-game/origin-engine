@@ -25,36 +25,36 @@
     },
     {
       "path": "assets/characters/detective.glb",
-      "sha256": "84df63ab3752931d41aff33db8da50915d83dc3495f46d036e28e68ae6189707",
-      "size": 2704692,
+      "sha256": "8d6a1fe460e21ea676f1a4ef583e83aee6c2d43a7188def7ca54e27933acab1e",
+      "size": 2728520,
       "visibility": "public",
       "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
     },
     {
       "path": "assets/characters/gao.glb",
-      "sha256": "c0bcd24b1882e77b7264239ef5ce06ff20a1e77e8313cd5bd663d0918c42f12c",
-      "size": 2962284,
+      "sha256": "d648dbfdd517245cc7f333e3a4b218125142699481f637908a27f16fdf753f37",
+      "size": 3064644,
       "visibility": "public",
       "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
     },
     {
       "path": "assets/characters/mei.glb",
-      "sha256": "197c147453bd0acc4f7b665ca5e1ca05c1c6a38cbe2d23c48faba70bf0c7ce6d",
-      "size": 2781888,
+      "sha256": "f403d19577b04ea95226e1bf26c782aacd30585a821fb425d3846937816390c9",
+      "size": 2861612,
       "visibility": "public",
       "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
     },
     {
       "path": "assets/characters/officer.glb",
-      "sha256": "aba7d9df88359dbaaf598da7ee641ffd2611b45afdfe6e6d8734ea5a025d9ea7",
-      "size": 2636892,
+      "sha256": "d9f900c57a06e8be11fa5744793924d3a6dc4947752b3c28e708f41c83f0b943",
+      "size": 2656828,
       "visibility": "public",
       "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
     },
     {
       "path": "assets/characters/song.glb",
-      "sha256": "624e9e2cb51e2326916633b650c1b3535186ef106221b35583316a49f74f17db",
-      "size": 2546056,
+      "sha256": "84055c380ac4fffc2b3e194b35e64ee0b51270a8589f470db6f364823a3aa035",
+      "size": 2583244,
       "visibility": "public",
       "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
     },
