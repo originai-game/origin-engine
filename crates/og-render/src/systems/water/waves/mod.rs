@@ -112,7 +112,7 @@ pub(crate) struct WaveSystem {
     /// A field of no waves, a grid of none and no seabed.
     calm: wgpu::TextureView,
     no_grid: wgpu::TextureView,
-    no_seabed: wgpu::TextureView,
+    pub(super) no_seabed: wgpu::TextureView,
     sampler: wgpu::Sampler,
     /// Per body of the last frame: its field and its block.
     bodies: Vec<(Option<usize>, WavesGpu)>,
