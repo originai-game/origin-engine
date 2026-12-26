@@ -1161,6 +1161,7 @@ fn cliffs(
             lamina: c.lamina,
             etch: c.etch,
             swell: c.swell,
+            contrast: c.contrast,
         },
         strata: laid,
         seed: d.seed,

@@ -364,7 +364,10 @@ pub(super) fn ledges(
                             ))
                         };
                         blocks(
-                            p,
+                            &Cliffs {
+                                joint: leaf.joint,
+                                ..*p
+                            },
                             l,
                             [along, end],
                             stands,
@@ -389,6 +392,29 @@ pub(super) fn ledges(
                 let lies = hill.sunk(middle);
                 for (n, row) in faces.iter().enumerate() {
                     let Leaf { y, thick, bed, .. } = stack[n];
+                    // Each bed parts a little to one side of where the riser
+                    // does, and the panel beside it from the same place.
+                    let [(a, ka), (b, kb)] = [(j - 1, (a, ka)), (j, (b, kb))].map(|(at, own)| {
+                        let off = p.rock.contrast
+                            * 0.7
+                            * (unit([
+                                10 + 64 * u64::from(bed.cast_unsigned()),
+                                riser as u64,
+                                k as u64,
+                                at as u64,
+                            ]) - 0.5);
+                        let beside = if off > 0.0 {
+                            at + 1
+                        } else {
+                            at.wrapping_sub(1)
+                        };
+                        match (joints.get(beside), back.get(beside)) {
+                            (Some(&(q, _)), Some(&(kq, _))) if off != 0.0 => {
+                                (own.0.lerp(q, off.abs()), own.1.lerp(kq, off.abs()))
+                            }
+                            _ => own,
+                        }
+                    });
                     let at = |t: f32, depth: f32, y: f32| {
                         let front = a.lerp(b, t);
                         let back = ka.lerp(kb, t);
@@ -493,7 +519,9 @@ fn leaves(
         let (y, thick, hard, stand) = beds.beds[n];
         let bed = beds.first + n as i64;
         let soft = if hard > 0.0 { 1.0 - stand / 1.7 } else { 1.0 };
-        let count = ((thick / p.rock.lamina).round() as usize).clamp(1, 24);
+        // A massive bed has no more leaves to show.
+        let lamina = p.rock.lamina * (p.within(thick).bed / p.bed);
+        let count = ((thick / lamina).round() as usize).clamp(1, 24);
         let at = |k: usize| match k {
             0 => 0.0,
             k if k == count => 1.0,
@@ -505,6 +533,7 @@ fn leaves(
                 y: y + thick * at(k),
                 thick: thick * (at(k + 1) - at(k)),
                 bed: bed as i32,
+                joint: p.spacing(thick),
                 back: 0.45 * p.relief * soft + p.rock.etch * etched * etched,
             });
         }
@@ -584,6 +613,8 @@ struct Leaf {
     y: f32,
     thick: f32,
     bed: i32,
+    /// How far apart its bed's joints stand (m).
+    joint: f32,
     back: f32,
 }
 

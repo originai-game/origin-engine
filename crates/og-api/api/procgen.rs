@@ -2233,6 +2233,12 @@ pub struct CliffsDesc {
     #[og::max(0.5)]
     #[og::unit(m)]
     pub swell: f32,
+    /// How far its beds part into massive ones and runs of thin ones between them, up a face and on the `ledges` beside it alike. At 0 they are mixed, 0.2 to 2.2 times `bed`; at 1 one in seven is 2 to 4.4 times as thick, now and then another 1.2 to 2.2 times, and the rest a quarter to three quarters. Joints follow: far apart in a massive bed, close in a thin one, and no two beds part at the same places, so ledges do not look like laid masonry. The mean stays `bed`; the thin runs cost triangles.
+    #[og::default(0)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub contrast: f32,
     /// The terrain layer the faces are drawn with (0 to 15), whatever the layers' slope rules lay there; their foot and lip take the ground's; absent: the layers' slope rules decide by the face's slope, and a layer without one shows where the materials stage, which reads that slope too, or paint lays it.
     pub layer: Option<u32>,
     /// The layer painted over the talus aprons at the faces' feet (0 to 15), over the materials, thinning out to their toes; absent paints none. Name `layer` with it: a face without one takes what is painted beside it, so this too.

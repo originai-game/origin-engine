@@ -494,6 +494,7 @@ fn cliff_lips_stop_at_the_local_crest() {
 /// pile does, its ground under the rock; gentler ground keeps its soil.
 #[test]
 fn ledges_follow_their_beds_along_the_hill() {
+    use og_core::glam::Vec3;
     use og_worldgen::cliffs::{Cliffs, Ledges, cliffs};
     let region = Region {
         start: [0, 0],
@@ -516,7 +517,7 @@ fn ledges_follow_their_beds_along_the_hill() {
             ((r as f32 * 0.5 - 8.0 + bend) * rise).max(0.0)
         })
     };
-    let step = |field: &mut og_worldgen::Field<f32>, fallen: f32| {
+    let rocky = |field: &mut og_worldgen::Field<f32>, fallen: f32, contrast: f32| {
         let p = Cliffs {
             strata,
             slope: 80.0,
@@ -537,7 +538,10 @@ fn ledges_follow_their_beds_along_the_hill() {
             talus: 0.2,
             layer: None,
             apron: None,
-            rock: Default::default(),
+            rock: og_worldgen::cliffs::Rock {
+                contrast,
+                ..Default::default()
+            },
             seed: 7,
         };
         cliffs(
@@ -549,6 +553,7 @@ fn ledges_follow_their_beds_along_the_hill() {
         )
         .unwrap()
     };
+    let step = |field: &mut og_worldgen::Field<f32>, fallen: f32| rocky(field, fallen, 0.0);
     let mut gentle = hill(0.4);
     assert!(step(&mut gentle, 0.3).faces.is_empty());
     assert_eq!(gentle, hill(0.4));
@@ -648,6 +653,52 @@ fn ledges_follow_their_beds_along_the_hill() {
     let bare = places.filter(|&(c, r)| over(&built, c, r) == f32::MIN);
     let (bare, all) = (bare.count(), 27 * 38);
     assert!(6 * bare < all, "{bare} of {all} bare");
+
+    // Beds that differ: massive ones hold a good part of the hill, thin runs lie
+    // between them, and a thin bed parts more often than a massive one.
+    let laid = |contrast: f32| {
+        let built = rocky(&mut hill(1.1), 0.0, contrast);
+        // Of each bed: its least and most height in the pile, how much of its
+        // face looks along the hill and how much out of it.
+        let mut beds = std::collections::BTreeMap::new();
+        for m in &built.faces {
+            for t in m.indices.as_chunks::<3>().0 {
+                let v = t.map(|v| Vec3::from(m.positions[v as usize]));
+                let n = 0.5 * (v[1] - v[0]).cross(v[2] - v[0]);
+                let on =
+                    beds.entry(m.beds[t[0] as usize])
+                        .or_insert([f32::MAX, f32::MIN, 0.0, 0.0]);
+                for q in v {
+                    let level = strata.level(f64::from(q.x), f64::from(q.z), q.y) as f32;
+                    (on[0], on[1]) = (on[0].min(level), on[1].max(level));
+                }
+                on[if n.x.abs() > 0.8 * n.length() { 2 } else { 3 }] +=
+                    if n.y.abs() < 0.5 * n.length() {
+                        n.length()
+                    } else {
+                        0.0
+                    };
+            }
+        }
+        let all: f32 = beds.values().map(|b: &[f32; 4]| b[1] - b[0]).sum();
+        // The share of the pile in beds so thick, and how much of their faces
+        // are the sides of joints.
+        let of = |least: f32, most: f32| {
+            let some: Vec<_> = (beds.values())
+                .filter(|b| (least..most).contains(&((b[1] - b[0]) / bed)))
+                .collect();
+            let sum = |f: &dyn Fn(&[f32; 4]) -> f32| some.iter().map(|b| f(b)).sum::<f32>();
+            (
+                sum(&|b| b[1] - b[0]) / all,
+                sum(&|b| b[2]) / sum(&|b| b[3]).max(1e-6),
+            )
+        };
+        [of(2.5, 9.0), of(0.0, 1.0)]
+    };
+    let [[thick, _], [massive, thin]] = [laid(0.0), laid(1.0)];
+    assert!(massive.0 > 2.0 * thick.0, "{thick:?} {massive:?}");
+    assert!(thin.0 > 0.15, "{thin:?}");
+    assert!(thin.1 > 2.0 * massive.1, "{massive:?} {thin:?}");
 }
 
 /// Where a ledge steepens for a few metres a fall line walks on over it and
@@ -946,6 +997,16 @@ fn a_cliffs_rock_follows_its_numbers() {
         m
     };
     let build = |rock: Rock| sized(rock, 1.4, 2.0);
+    // Massive beds and thin ones tile the wall as well.
+    let apart = sized(
+        Rock {
+            contrast: 1.0,
+            ..Default::default()
+        },
+        0.4,
+        2.0,
+    );
+    assert!(apart.beds.len() > 100);
     // The area of the wall, and what of it lies more than a little askew of
     // the way out of it, to either side and up or down.
     let askew = |m: &CliffMesh| {

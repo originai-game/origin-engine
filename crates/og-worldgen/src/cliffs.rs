@@ -108,6 +108,32 @@ pub struct Rock {
     pub etch: f32,
     /// How far a face swells and sinks between its joints (m).
     pub swell: f32,
+    /// How far its beds part into massive ones and runs of thin ones, 0 to 1.
+    pub contrast: f32,
+}
+
+impl Cliffs {
+    /// How far apart the joints of a bed so `thick` stand: the thicker, the
+    /// further (Ladeira & Price 1981), by as much as its beds differ.
+    fn spacing(&self, thick: f32) -> f32 {
+        if self.rock.contrast <= 0.0 {
+            return self.joint;
+        }
+        let much = (thick / self.bed).clamp(0.4, 4.0);
+        self.joint * og_core::math::pow(much, 0.6 * self.rock.contrast)
+    }
+
+    /// The rock a bed so `thick` breaks as: a massive one in larger pieces.
+    fn within(&self, thick: f32) -> Cliffs {
+        if self.rock.contrast <= 0.0 {
+            return *self;
+        }
+        Cliffs {
+            bed: self.bed.max(thick),
+            joint: self.spacing(thick),
+            ..*self
+        }
+    }
 }
 
 impl Default for Rock {
@@ -119,6 +145,7 @@ impl Default for Rock {
             lamina: 0.42,
             etch: 0.3,
             swell: 0.05,
+            contrast: 0.0,
         }
     }
 }
@@ -218,6 +245,7 @@ pub fn cliffs(
             && (0.0..=1.0).contains(&p.talus)
             && (0.0..=1.0).contains(&p.rock.fracture)
             && (0.0..=1.0).contains(&p.rock.disorder)
+            && (0.0..=1.0).contains(&p.rock.contrast)
             && ok(p.rock.wear)
             && ok(p.rock.etch)
             && ok(p.rock.swell)
@@ -225,7 +253,7 @@ pub fn cliffs(
         || p.layer.is_some_and(|l| l >= 16)
         || p.apron.is_some_and(|l| l >= 16)
     {
-        return Err("cliffs: needs a slope under 90, a finite height and relief, a bed, a joint and a step above 0, a batter under 60, a hard share, talus, fracture and disorder of 0 to 1, a lamina above 0 and a layer under 16".into());
+        return Err("cliffs: needs a slope under 90, a finite height and relief, a bed, a joint and a step above 0, a batter under 60, a hard share, talus, fracture, disorder and contrast of 0 to 1, a lamina above 0 and a layer under 16".into());
     }
     let region = field.region;
     let (w, h) = (region.columns(), region.rows());
@@ -445,7 +473,9 @@ pub struct Built {
 /// magnitude), and come in packages: runs of thin flaggy beds between
 /// massive ones, each package its own scale (0.4 to 1.6), each bed 0.2 to
 /// 2.2 times [`Cliffs::bed`] within it. An even spacing drew a cliff as a
-/// stack of pancakes.
+/// stack of pancakes. [`Rock::contrast`] draws that out: in every seven beds
+/// one is massive, 2 to 4.4 times the mean, now and then another thick, and the rest a run of thin
+/// ones, a quarter to three quarters of it, so the mean stays about the same.
 struct Beds {
     /// The bottom of each bed from the first, its thickness, hard share
     /// and stand.
@@ -463,10 +493,28 @@ impl Beds {
         // A package a few beds long: its own scale, the beds in it
         // log-normal about it (`e^(1.5 z)`, z from the sum of two
         // uniforms, so most beds near the scale, a few thin or massive).
+        let contrast = p.rock.contrast;
+        let massive = |k: i64| {
+            let (run, on) = (k.div_euclid(7), k.rem_euclid(7));
+            contrast > 0.0 && on == (3.0 * unit(run, 8)) as i64
+        };
         let thick = |k: i64| {
             let package = 0.4 + 1.2 * unit(k.div_euclid(4), 6);
             let z = unit(k, 1) + unit(k, 7) - 1.0;
-            (p.bed * package * og_core::math::exp(1.5 * z)).clamp(0.2 * p.bed, 2.2 * p.bed)
+            let mixed =
+                (p.bed * package * og_core::math::exp(1.5 * z)).clamp(0.2 * p.bed, 2.2 * p.bed);
+            if contrast <= 0.0 {
+                return mixed;
+            }
+            let (run, on) = (k.div_euclid(7), k.rem_euclid(7));
+            let apart = if massive(k) {
+                2.0 + 2.4 * unit(k, 9)
+            } else if on == 4 + (3.0 * unit(run, 10)) as i64 && unit(run, 11) < 0.4 {
+                1.2 + unit(k, 9)
+            } else {
+                0.25 + 0.5 * unit(k, 9)
+            };
+            mixed * og_core::math::pow(apart * p.bed / mixed, contrast)
         };
         let mut y = Self::ORIGIN;
         let mut k = 0i64;
@@ -485,7 +533,14 @@ impl Beds {
             // A third of the beds weak throughout, the rest a varied
             // resistant cap; none stands out of the pile's soft rock.
             let soft = p.strata.any() && p.strata.hard_at(f64::from(y + 0.5 * thick)) < 0.5;
-            let hard = if soft || unit(k, 2) < 0.3 {
+            // Of beds that differ the massive ones resist and more of the thin
+            // are weak.
+            let weak = if massive(k) {
+                0.3 * (1.0 - contrast)
+            } else {
+                0.3 + 0.25 * contrast
+            };
+            let hard = if soft || unit(k, 2) < weak {
                 0.0
             } else {
                 (p.hard * (0.6 + 0.8 * unit(k, 3))).clamp(0.1, 0.9)

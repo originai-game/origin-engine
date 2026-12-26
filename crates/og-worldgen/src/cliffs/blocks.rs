@@ -1118,7 +1118,8 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
                 let bid = mix64(id ^ (bed as u64).rotate_left(17));
                 let top = fine(bottom + thick + throw).min(roof);
                 // A thin bed goes with the next; so do some of a massive panel's.
-                let whole = unit(mix64(id ^ bed.div_euclid(3) as u64), 6) < 0.45;
+                let whole =
+                    unit(mix64(id ^ bed.div_euclid(3) as u64), 6) < 0.45 * (1.0 - p.rock.contrast);
                 let last = top == roof;
                 if !last
                     && ((top - row) < fine(0.22 * p.bed)
@@ -1148,16 +1149,19 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
                 let over = base - under;
                 under = base;
                 // Rock that hangs breaks at every joint.
-                let long = p.joint * (0.55 + 1.1 * unit(bid, 9));
+                let own = &p.within((top - row) as f32 / FINE);
+                let long = own.joint * (0.55 + 1.1 * unit(bid, 9));
                 let long = if over > 0.15 { 0.45 * long } else { long };
                 let count = (((hi - lo) as f32 / FINE / long).round() as i32).max(1);
+                // The joints of one bed stand between those of the next.
+                let shift = 0.5 * p.rock.contrast * (unit(bid, 16) - 0.5);
                 let mut from = lo;
                 for i in 0..count {
                     let id = mix64(bid ^ mix64(i as u64 ^ 0xb10c));
                     let to = if i + 1 == count {
                         hi
                     } else {
-                        lo + ((hi - lo) as f32 * (i as f32 + 0.75 + 0.5 * unit(id, 10))
+                        lo + ((hi - lo) as f32 * (i as f32 + 0.75 + 0.5 * unit(id, 10) + shift)
                             / count as f32) as i32
                     };
                     // Now and then one has dropped out whole.
@@ -1194,10 +1198,10 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
                         shed.lean = lean(p, shed.id);
                         block.lo[1] = shed.hi[1];
                         let deep = (shed.out - 0.2 * p.relief).max(deepest);
-                        shed.shatter(p, salt, 0, deep, &mut blocks);
+                        shed.shatter(own, salt, 0, deep, &mut blocks);
                     }
                     let deep = (block.out - 0.45 * p.relief).max(deepest);
-                    block.shatter(p, salt, 0, deep, &mut blocks);
+                    block.shatter(own, salt, 0, deep, &mut blocks);
                     from = to;
                 }
                 row = top;
