@@ -159,8 +159,9 @@ pub(crate) struct GpuMesh {
     /// and how to undo their positions' quantisation.
     pub(crate) compact: Option<(wgpu::Buffer, compact::Dequant)>,
     /// The vertices the scattered copies draw ([`ScatterVertex`]), once a
-    /// scatter has the mesh. One that only scatters have holds no others.
-    pub(crate) scattered: Option<wgpu::Buffer>,
+    /// scatter has the mesh. One that only scatters have holds no others
+    /// ([`Self::only_scattered`]).
+    pub(crate) scattered: Option<Scattered>,
     pub(crate) indices: wgpu::Buffer,
     pub(crate) index_count: u32,
     /// The scene's revision of the mesh this holds (`RenderScene::set_mesh`).
@@ -181,13 +182,25 @@ pub(crate) struct FoliageMesh {
     pub(crate) deformation: foliage::FoliageBounds,
     /// The same of its leaves' anchors, which the year draws a leaf in to.
     pub(crate) anchors: (Option<(Vec3, Vec3)>, foliage::FoliageBounds),
-    /// Its vertices' branch pivots and leaf anchors as a vertex stream
-    /// ([`foliage::FoliageVertex`], [`FOLIAGE_LAYOUT`]): what the scattered
-    /// copies of the mesh read their foliage from.
-    pub(crate) vertices: wgpu::Buffer,
 }
 
-/// A foliage mesh's vertex stream ([`FoliageMesh::vertices`]): per vertex
+/// What the scattered copies of a mesh draw it from: the vertices its
+/// indices use, without those only its coarser clusters do.
+pub(crate) struct Scattered {
+    /// As [`ScatterVertex`].
+    pub(crate) vertices: wgpu::Buffer,
+    /// Their branch pivots and leaf anchors ([`FOLIAGE_LAYOUT`]), then from
+    /// this byte their attachments' seeds, and the foliage they are of.
+    pub(crate) foliage: Option<(wgpu::Buffer, u64, std::sync::Arc<MeshFoliage>)>,
+}
+
+impl Scattered {
+    pub(crate) fn bytes(&self) -> u64 {
+        self.vertices.size() + self.foliage.as_ref().map_or(0, |(b, ..)| b.size())
+    }
+}
+
+/// A foliage mesh's vertex stream ([`Scattered::foliage`]): per vertex
 /// its branch pivot and stiffness (location 9) and its leaf anchor and
 /// flutter (location 10), `scatter_common.wgsl` `ScatterFoliage`.
 pub(crate) const FOLIAGE_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
@@ -197,6 +210,12 @@ pub(crate) const FOLIAGE_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::Verte
 };
 
 impl GpuMesh {
+    /// Whether nothing but scatters has drawn the mesh, which read neither
+    /// its f32 vertices nor its clusters.
+    pub(crate) fn only_scattered(&self) -> bool {
+        self.scattered.is_some() && !self.full
+    }
+
     /// What a draw binds: the compact vertices for a compact draw, else f32.
     pub(crate) fn vertex_slice(&self, compact: bool) -> wgpu::BufferSlice<'_> {
         match &self.compact {

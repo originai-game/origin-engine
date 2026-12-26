@@ -463,24 +463,10 @@ impl Renderer {
                 .is_none_or(|f| !std::sync::Arc::ptr_eq(&f.source, source))
             {
                 let data = &scene.meshes()[i];
-                // Separate streams keep the 32-byte attachment fetch aligned.
-                let mut stream = Vec::<[f32; 2]>::with_capacity(source.vertices.len() * 5);
-                stream.extend_from_slice(bytemuck::cast_slice(&source.vertices));
-                stream.extend(source.vertices.iter().map(crate::foliage::attachment_seeds));
                 let half = |(lo, hi)| ((lo + hi) * 0.5, (hi - lo) * 0.5);
                 let anchors =
                     || (source.vertices.iter()).map(|v| Vec3::new(v.leaf[0], v.leaf[1], v.leaf[2]));
-                let vertices = crate::buffer_init(
-                    &self.device,
-                    &self.queue,
-                    &wgpu::util::BufferInitDescriptor {
-                        label: Some("foliage vertices"),
-                        contents: bytemuck::cast_slice(&stream),
-                        usage: wgpu::BufferUsages::VERTEX,
-                    },
-                );
                 mesh.foliage = Some(FoliageMesh {
-                    vertices,
                     source: source.clone(),
                     card_mean: Default::default(),
                     // As its levels draw it: a thinned one's leaves larger.
@@ -702,6 +688,9 @@ impl Renderer {
             let mut fresh = self.upload_mesh(i, source, compact, pooled || scattered);
             fresh.revision = revision;
             self.rw.cache.meshes[i] = fresh;
+            if scattered {
+                self.ensure_scattered(scene, i);
+            }
             return freed;
         }
         if source.vertices.is_empty() && source.indices.is_empty() {
@@ -750,32 +739,54 @@ impl Renderer {
         freed
     }
 
-    /// Uploads what the scattered copies of a mesh draw ([`crate::ScatterVertex`]);
+    /// Uploads what the scattered copies of a mesh draw ([`crate::Scattered`]);
     /// nothing for a mesh that has it.
     pub(crate) fn ensure_scattered(&mut self, scene: &RenderScene, mesh: usize) {
         let Some(gpu) = self.rw.cache.meshes.get_mut(mesh) else {
             return;
         };
-        if gpu.scattered.is_some() || gpu.index_count == 0 || gpu.revision == DEFERRED_REVISION {
+        let foliage = scene.mesh_foliage_all()[mesh].as_ref();
+        let held = gpu.scattered.as_ref().is_some_and(|s| {
+            s.foliage.as_ref().map(|f| std::sync::Arc::as_ptr(&f.2))
+                == foliage.map(std::sync::Arc::as_ptr)
+        });
+        if held || gpu.index_count == 0 || gpu.revision == DEFERRED_REVISION {
             return;
         }
-        let vertices: Vec<crate::ScatterVertex> = scene.meshes()[mesh]
-            .vertices
+        let source = &scene.meshes()[mesh];
+        let used = source.indices.iter().max().map_or(0, |&i| i as usize + 1);
+        let vertices: Vec<crate::ScatterVertex> = source.vertices
+            [..used.min(source.vertices.len())]
             .iter()
             .map(Into::into)
             .collect();
         if vertices.is_empty() {
             return;
         }
-        gpu.scattered = Some(crate::buffer_init(
-            &self.device,
-            &self.queue,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("scattered vertices"),
-                contents: bytemuck::cast_slice(&vertices),
-                usage: wgpu::BufferUsages::VERTEX,
-            },
-        ));
+        let upload = |label, contents: &[u8]| {
+            crate::buffer_init(
+                &self.device,
+                &self.queue,
+                &wgpu::util::BufferInitDescriptor {
+                    label: Some(label),
+                    contents,
+                    usage: wgpu::BufferUsages::VERTEX,
+                },
+            )
+        };
+        gpu.scattered = Some(crate::Scattered {
+            vertices: upload("scattered vertices", bytemuck::cast_slice(&vertices)),
+            foliage: foliage.map(|f| {
+                let own = &f.vertices[..used.min(f.vertices.len())];
+                // Separate streams keep the 32-byte attachment fetch aligned.
+                let mut stream = Vec::<[f32; 2]>::with_capacity(own.len() * 5);
+                stream.extend_from_slice(bytemuck::cast_slice(own));
+                stream.extend(own.iter().map(crate::foliage::attachment_seeds));
+                let seeds = std::mem::size_of_val(own) as u64;
+                let buffer = upload("foliage vertices", bytemuck::cast_slice(&stream));
+                (buffer, seeds, f.clone())
+            }),
+        });
     }
 
     /// Uploads the f32 vertices and lean positions of a mesh that is compact or
@@ -827,7 +838,8 @@ impl Renderer {
 
     /// Whether mesh `i`'s f32 vertices live in the meshlet vertex pool
     /// alone: a clustered mesh no surface simulates, in a scene that draws
-    /// meshlets ([`Self::meshlets`]).
+    /// meshlets ([`Self::meshlets`]). One that only scatters have draws by
+    /// neither ([`crate::GpuMesh::only_scattered`]).
     pub(crate) fn pools_vertices(&self, scene: &RenderScene, i: usize) -> bool {
         self.meshlets(scene)
             && scene

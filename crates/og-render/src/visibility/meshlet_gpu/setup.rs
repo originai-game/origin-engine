@@ -267,7 +267,7 @@ impl MeshletGpu {
                 && scene_meshes.get(i).is_some_and(|s| !s.vertices.is_empty())
                 && meshes
                     .get(i)
-                    .is_some_and(|g| g.revision != crate::DEFERRED_REVISION)
+                    .is_some_and(|g| g.revision != crate::DEFERRED_REVISION && !g.only_scattered())
         };
 
         let eligible_count = clusters_all

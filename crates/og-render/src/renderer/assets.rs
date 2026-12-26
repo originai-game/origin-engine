@@ -1531,7 +1531,7 @@ fn estimate_mesh_upload_bytes(
         let est = v * (std::mem::size_of::<Vertex>() as u64 + 12) + idx * 4 + skin_bytes;
         return (est, 0, 0, 0);
     }
-    // Its copies' vertices, beside the clusters' where it has them.
+    // Its copies' vertices, and no others until something else draws it.
     let copies = match scattered {
         true => v * std::mem::size_of::<crate::ScatterVertex>() as u64,
         false => 0,
@@ -1543,12 +1543,12 @@ fn estimate_mesh_upload_bytes(
         let bytes = v * std::mem::size_of::<crate::mesh::compact::CompactVertex>() as u64 + idx * 4;
         return (bytes + copies, 0, 0, 0);
     }
-    if scattered && !pooled {
+    if scattered {
         return (copies + idx * 4 + skin_bytes, 0, 0, 0);
     }
     if pooled {
         let meshlet = meshlet_pool_estimate(scene, i, true);
-        return (meshlet + copies + idx * 4 + skin_bytes, meshlet, 0, idx);
+        return (meshlet + idx * 4 + skin_bytes, meshlet, 0, idx);
     }
     let full = v * (std::mem::size_of::<Vertex>() as u64 + std::mem::size_of::<[f32; 3]>() as u64)
         + idx * 4
