@@ -1,4 +1,4 @@
-//! The command channel: actions scheduled on simulation time, from `og run --commands "t:action[:args];..."` or the probe's commands().
+//! The command channel: a script of steps, each run once the one before it is done, from `og run --commands "action[:args];..."` or the probe's commands().
 //! Core actions ship with the engine; a module or a game registers more. Unknown actions warn and continue. Not in publish builds.
 //! Outputs are relative to the output directory: an absolute path, a `..` component or a name starting with `.` (kept for the harness, such as a playtest's kept store) is refused. A file an earlier step of the script wrote is never overwritten: the later step's is written as `<stem>-2.<ext>` with a warning naming both steps.
 #![og::module(commands, publish = false, core(CommandDesc))]
@@ -59,7 +59,7 @@ pub enum CoreAction {
     pause,
     /// `resume`: release the clock.
     resume,
-    /// `advance:<ticks>`: take fixed steps; the steps the script schedules for the same time after it run once it has stepped (a time is seconds: `0:advance:300;0:screenshot` shoots tick 300).
+    /// `advance:<ticks>`: take fixed steps, also with the clock held; the script's later steps run once it has stepped (`advance:300;screenshot` shoots tick 300).
     advance,
     /// `quit`: exit.
     quit,
@@ -69,8 +69,10 @@ pub enum CoreAction {
     expect,
     /// `invariant:<what>`: check an expectation (any `expect:` form except `region`, `frame` and `audio`) after every tick: the first failing tick is an assertion violation with the tick and observed value, failing `og run --json` and playtests.
     invariant,
-    /// `wait:<max seconds>:<what>`: hold the script's later steps until an expectation holds (any `expect:` form except `region`, `frame` and `audio`), checked at each tick's start, for at most the seconds given; they then run as far after it as they are written: `3:wait:5:state:ready==1;3:key_down:KeyE;3.1:key_up:KeyE` presses the key the tick the game is ready. For a step that answers the game rather than the clock. Recorded as an `expect:` is: one that runs out fails the run.
+    /// `wait:<max seconds>:<what>`: hold the script's later steps until an expectation holds (any `expect:` form except `region`, `frame` and `audio`), checked at each tick's start, for at most the seconds given: `wait:5:state:ready==1;key_down:KeyE` presses the key the tick the game is ready. Recorded as an `expect:` is: one that runs out fails the run. `wait:<seconds>` alone lets that much simulation time pass.
     wait,
+    /// `on:<what>=><step>`: run one step the first tick an expectation holds (the forms `wait` takes), while the script goes on: `on:state:depth>0=>screenshot:ford.png` before the steps that get there. Recorded as an `expect:` is: one that never held by the script's end fails the run.
+    on,
     /// `help`: list every action the channel knows, core and registered.
     help,
     /// `mouse_move:dx,dy`: move the mouse by relative CSS pixels (movementX/Y, summed in og.Pointers.movement: mouse-look) with the pointer's position held, as a locked pointer moves.
@@ -104,9 +106,6 @@ pub struct CommandDesc {
 
 /// One parsed step of a command script.
 pub struct CommandStep {
-    /// When it runs, in simulation seconds from the start of the script.
-    #[og::unit(s)]
-    pub at: f32,
     /// The action name.
     pub action: String,
     /// The arguments.
@@ -129,7 +128,7 @@ pub struct CommandInfo {
 pub struct CommandsReport {
     /// Steps scheduled.
     pub scheduled: u32,
-    /// The tick of the last step.
+    /// The earliest tick the last step can run on.
     pub untilTick: u32,
     /// Unknown actions and other skipped steps, each naming the fix.
     pub warnings: List<String>,
@@ -152,7 +151,7 @@ pub fn register(
 /// Parse a script without scheduling it.
 #[og::returns("The steps, or the first malformed step.")]
 pub fn parse(
-    /// `t:action[:args];...` with t in simulation seconds.
+    /// `action[:args];...`: each step runs once the one before it is done.
     script: String,
 ) -> Result<List<CommandStep>> {
 }
@@ -164,12 +163,12 @@ pub fn help(
 ) -> List<CommandInfo> {
 }
 
-/// Schedule a script on simulation time, from the current tick; inside a system, from the next tick (it is checked at the call and scheduled at the tick boundary, so its unknown actions are logged as warnings then).
+/// Schedule a script from the current tick, beside the ones that run; inside a system, from the next tick (it is checked at the call and scheduled at the tick boundary, so its unknown actions are logged as warnings then).
 #[og::returns("The report, or the first malformed step.")]
 pub fn schedule(
     /// The world.
     world: World,
-    /// `t:action[:args];...` with t in simulation seconds.
+    /// `action[:args];...`: each step runs once the one before it is done.
     script: String,
 ) -> Result<CommandsReport> {
 }

@@ -22,9 +22,11 @@
 // --all is every breakpoint in the game's locale, the pseudo-locale, a CJK and
 // a right-to-left one.
 //
-// A screen's commands are `t:action[:args];...` from the cell's start (a
-// bare action is at 0); without a screen the game's first screen is the
-// one cell row. The viewport of each breakpoint is set through
+// A screen's commands are a script as `og run --commands` takes it, played
+// from the cell's start; the cell is read `--settle` seconds (0.8) after its
+// last step is done. Without a screen the game's first screen is the one
+// cell row. `--film` plays its commands once the screen has settled, and
+// `--at` counts seconds from there. The viewport of each breakpoint is set through
 // og.ui.previewViewport (the size the kit's `viewport:` command sets), each
 // locale by the engine's locale: `pseudo` is og-i18n's pseudo-locale, which
 // lengthens og.i18n.t's text and a document's t() and i18n keys alike.
@@ -96,11 +98,6 @@ export async function runUi(argv: string[], output: RunOutput = process, control
   }
 }
 
-/** `t:action;action` → each step timed (a bare action at `at`). */
-function timed(commands: string, at = 0): string[] {
-  return commands.split(";").map((s) => s.trim()).filter(Boolean).map((s) => (/^\d+(\.\d+)?:/.test(s) ? s.replace(/^(\d+(?:\.\d+)?)/, (t) => String(Number((Number(t) + at).toFixed(4)))) : `${at}:${s}`));
-}
-
 interface Cell extends UiCell {
   index: number;
   /** Device pixels per CSS pixel the cell was drawn at (its breakpoint's). */
@@ -138,8 +135,8 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   mkdirSync(join(outDir, "cells"), { recursive: true });
   const project = readProject(root!)?.startup;
   const show = opt("--show") ?? "show:{screen}";
-  /** A screen of the matrix: its name, the commands that reach it, and when it is captured (default the settle time). */
-  const screens: Array<{ name: string; commands: string; at?: number }> = opts("--screen").map((s) => {
+  /** A screen of the matrix: its name, the commands that reach it, and the seconds it settles after them (default `--settle`). */
+  const screens: Array<{ name: string; commands: string; settle?: number }> = opts("--screen").map((s) => {
     const eq = s.indexOf("=");
     return eq < 0 ? { name: s, commands: show.replaceAll("{screen}", s) } : { name: s.slice(0, eq), commands: s.slice(eq + 1) };
   });
@@ -223,14 +220,47 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   };
 
   /**
-   * Boots one engine for `(bp, locale, steps)` and runs every text-scale variant
+   * Plays `script` from tick `from` until its last step is done and `seconds` more, a frame a tick; the tick it
+   * got to. A frame that fails and a script that is not done in 6000 frames are warnings.
+   */
+  const play = async (engine: Engine, script: string, seconds: number, warnings: string[], from = 0): Promise<number> => {
+    if (script && !engine.probe.commands(script)) fail(`the script is malformed: ${script}`);
+    let tick = from;
+    let done = from;
+    let left = script ? 1 : 0;
+    for (let n = 0; left > 0 || tick < done + Math.round(seconds * engine.rate); n++) {
+      if (n === 6000) {
+        warnings.push(`${left} step(s) were not done after ${n} frames: ${script}`);
+        break;
+      }
+      if (control.signal && n % 16 === 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        cancelled();
+      }
+      const a = engine.frame(1000 / engine.rate);
+      if (!a.ok) {
+        frameFailure(warnings, a.reason ?? undefined);
+        break;
+      }
+      tick = a.tick ?? tick + 1;
+      if (a.quit) break;
+      if (left > 0) {
+        left = a.pending ?? 0;
+        done = tick;
+      }
+    }
+    return tick;
+  };
+
+  /**
+   * Boots one engine for `(bp, locale, script)` and runs every text-scale variant
    * against the same live engine instance (reusing GPU device, textures, and world state).
    */
   const runSessionVariants = async (
     bp: string,
     locale: string,
-    steps: string[],
-    targetAt: number,
+    script: string,
+    seconds: number,
     variants: ReadonlyArray<{ scale: number }>,
   ): Promise<Array<{ frame: UiFrameSnapshot | null; image: Image | null; plain: string[]; warnings: string[]; tier: string }>> => {
     const vp = BREAKPOINTS[bp]!;
@@ -250,32 +280,8 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
         og.ui.configure(engine.world, { textScale: first.scale / 100 } as never);
       }
 
-      const orderedSteps = [...steps].sort((a, b) => parseFloat(a) - parseFloat(b));
-      let untilTick = 0;
-      if (orderedSteps.length > 0) {
-        const report = engine.probe.commands(orderedSteps.join(";")) as { untilTick: number } | null;
-        if (!report) fail(`the script is malformed: ${orderedSteps.join(";")}`);
-        untilTick = report.untilTick;
-      }
-      const rate = engine.rate;
-      const finalTick = Math.max(untilTick, Math.max(0, Math.round(targetAt * rate)));
-      let currentTick = 0;
       const baseWarnings: string[] = [];
-      for (let n = 0; n < 6000; n++) {
-        if (control.signal && n % 16 === 0) {
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
-          cancelled();
-        }
-        if (currentTick >= finalTick && (orderedSteps.length === 0 || currentTick > 0)) break;
-        const a = engine.frame(1000 / engine.rate);
-        if (!a.ok) {
-          frameFailure(baseWarnings, a.reason ?? undefined);
-          break;
-        }
-        currentTick = a.tick ?? currentTick + 1;
-        if (a.quit) break;
-        if (currentTick >= finalTick && (a.pending ?? 0) === 0) break;
-      }
+      await play(engine, script, seconds, baseWarnings);
 
       const captureSample = (warnings: string[]): { frame: UiFrameSnapshot | null; image: Image | null; plain: string[] } => {
         let image: Image | null = null;
@@ -318,97 +324,42 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     }
   };
 
-  /** Run a cell's script, then read its UI frame and captures (used by --film). */
-  const runCell = async (bp: string, locale: string, steps: string[], shots: Array<{ at: number; name: string }>, scale = 100): Promise<{ frame: UiFrameSnapshot | null; images: Map<string, Image>; warnings: string[]; tier: string }> => {
-    const vp = BREAKPOINTS[bp]!;
-    let engine: Engine | undefined;
+  /** `--film`: plays `script`, then `film` from the settled screen, a frame at each of `at`'s seconds into it. */
+  const runFilm = async (bp: string, locale: string, script: string, film: string, at: number[]): Promise<{ start: number; rate: number; images: Map<number, Image>; warnings: string[]; tier: string }> => {
     const warnings: string[] = [];
-    const images = new Map<string, Image>();
-    let tier = "none";
+    const images = new Map<number, Image>();
+    const { engine, tier, captures } = await boot(BREAKPOINTS[bp]!, bp, locale);
     try {
-      const booted = await boot(vp, bp, locale);
-      engine = booted.engine;
-      tier = booted.tier;
-      const hasL1Capture = booted.captures;
-      // The player's text size: configure keeps it through the game's own configure calls.
-      if (scale !== 100) og.ui.configure(engine.world, { textScale: scale / 100 });
-      // Schedule only non-screenshot steps; screenshots draw via L1 captureRawFrame
-      // at their exact target ticks with zero GPU renders on intermediate ticks.
-      const orderedSteps = [...steps].sort((a, b) => parseFloat(a) - parseFloat(b));
-      let untilTick = 0;
-      if (orderedSteps.length > 0) {
-        const report = engine.probe.commands(orderedSteps.join(";")) as { untilTick: number } | null;
-        if (!report) fail(`the script is malformed: ${orderedSteps.join(";")}`);
-        untilTick = report.untilTick;
-      }
+      const start = await play(engine, script, settle, warnings);
+      if (film && !engine.probe.commands(film)) fail(`the script is malformed: ${film}`);
       const rate = engine.rate;
-      const scheduled = hasL1Capture
-        ? shots
-            .map((s) => ({ name: s.name, targetTick: Math.max(0, Math.round(s.at * rate)) }))
-            .sort((a, b) => a.targetTick - b.targetTick)
-        : [];
-      const finalTick = Math.max(untilTick, scheduled.at(-1)?.targetTick ?? 0);
-      let currentTick = 0;
-      let nextShot = 0;
-      // Shots requested at t = 0 with no step commands capture before stepping.
-      if (hasL1Capture && nextShot < scheduled.length && scheduled[nextShot]!.targetTick === 0 && orderedSteps.length === 0) {
+      let tick = start;
+      for (const t of [...at].sort((a, b) => a - b)) {
+        cancelled();
+        const target = start + Math.round(t * rate);
+        let failed: string | null | undefined;
+        while (tick < target && failed === undefined) {
+          const a = engine.frame(1000 / rate);
+          if (!a.ok) failed = a.reason ?? "the frame failed";
+          else if (a.quit) failed = "the game quit before the frame";
+          else tick = a.tick ?? tick + 1;
+        }
+        if (failed !== undefined) {
+          frameFailure(warnings, failed ?? undefined);
+          break;
+        }
+        if (!captures) continue;
         const shot = captureRawFrame(engine, extras, false);
         if (!shot.ok) {
           frameFailure(warnings, shot.reason);
-        } else {
-          while (nextShot < scheduled.length && scheduled[nextShot]!.targetTick === 0) {
-            images.set(scheduled[nextShot]!.name, shot.image);
-            nextShot++;
-          }
-        }
-      }
-      for (let n = 0; n < 6000; n++) {
-        if (control.signal && n % 16 === 0) {
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
-          cancelled();
-        }
-        if (hasL1Capture && nextShot < scheduled.length && scheduled[nextShot]!.targetTick <= currentTick + 1) {
-          const target = scheduled[nextShot]!.targetTick;
-          const stepTick = target > currentTick || (currentTick === 0 && orderedSteps.length > 0);
-          const shot = captureRawFrame(engine, extras, stepTick);
-          if (!shot.ok) {
-            frameFailure(warnings, shot.reason);
-            break;
-          }
-          if (stepTick) currentTick++;
-          while (nextShot < scheduled.length && scheduled[nextShot]!.targetTick <= currentTick) {
-            images.set(scheduled[nextShot]!.name, shot.image);
-            nextShot++;
-          }
-          if (shot.quit) break;
-          if (nextShot >= scheduled.length && currentTick >= finalTick && orderedSteps.length === 0) break;
-          continue;
-        }
-        const a = engine.frame(1000 / engine.rate);
-        if (!a.ok) {
-          frameFailure(warnings, a.reason ?? undefined);
           break;
         }
-        currentTick = a.tick ?? currentTick + 1;
-        if (a.quit) break;
-        if (nextShot >= scheduled.length && currentTick >= finalTick && (a.pending ?? 0) === 0) break;
+        images.set(t, shot.image);
       }
-      const f = readNativeUiFrame(extras.og_node_ui_frame(engine.id));
-      if (!f.ok) warnings.push(`the UI frame: ${f.reason}`);
-      const overflow = /^'[^']+' is laid out \d+ px past the \d+x\d+ screen/;
-      for (const l of engine.takeLog()) {
-        if (!l.warning) continue;
-        // Layout warnings in the log are deduplicated history, not the
-        // measured frame. Keep other diagnostics even when layout settled.
-        if (f.ok && l.text.startsWith("og.ui: ") && overflow.test(l.text.slice(7))) continue;
-        warnings.push(`tick ${l.tick}: ${l.text}`);
-      }
-      if (f.ok) for (const warning of f.value.warnings) {
-        if (overflow.test(warning)) warnings.push(`og.ui: ${warning}`);
-      }
-      return { frame: f.ok ? f.value : null, images, warnings, tier };
+      for (const l of engine.takeLog()) if (l.warning) warnings.push(`tick ${l.tick}: ${l.text}`);
+      return { start, rate, images, warnings, tier };
     } finally {
-      engine?.destroy();
+      engine.destroy();
     }
   };
 
@@ -420,7 +371,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     try {
       engine.attachPlatform(nativePlatform());
       engine.advance(0);
-      engine.probe.commands("0:help:help.txt");
+      engine.probe.commands("help:help.txt");
       for (let n = 0; n < 4; n++) {
         engine.frame(1000 / engine.rate);
         const help = engine.takeOutputs().find((o) => o.action === "help");
@@ -492,17 +443,14 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     const at = list("--at", "0,0.1,0.2,0.3,0.4,0.5").map(Number);
     const bp = bps[0]!;
     const screen = screens[0]!;
-    const base = timed(screen.commands);
-    const start = Math.max(settle, 0);
-    const steps = [...base, ...timed(film, start)];
-    const r = await runCell(bp, locales[0] ?? "", steps, at.map((t, i) => ({ at: Number((start + t).toFixed(4)), name: `film-${i}` })), 100);
-    const rate = 60;
-    const cells: SheetCell[] = at.map((t, i) => ({ image: r.images.get(`film-${i}`) ?? null, lines: [`+${t}S`, `TICK ${Math.round((start + t) * rate)}`] }));
+    const r = await runFilm(bp, locales[0] ?? "", screen.commands, film, at);
+    const tickOf = (t: number) => r.start + Math.round(t * r.rate);
+    const cells: SheetCell[] = at.map((t) => ({ image: r.images.get(t) ?? null, lines: [`+${t}S`, `TICK ${tickOf(t)}`] }));
     const img = sheet(cells, at.length, 360, `FILM ${screen.name} ${bp}: ${film}`.slice(0, 120));
     const file = join(outDir, "film.png");
     writeFileSync(file, encodePng(img));
-    const uncheckedCount = at.filter((_, i) => !r.images.has(`film-${i}`)).length;
-    const index = { film, screen: screen.name, breakpoint: bp, start, tier: r.tier, uncheckedCount, frames: at.map((t, i) => ({ t, tick: Math.round((start + t) * rate), shown: r.images.has(`film-${i}`) })), warnings: r.warnings };
+    const uncheckedCount = at.filter((t) => !r.images.has(t)).length;
+    const index = { film, screen: screen.name, breakpoint: bp, start: r.start / r.rate, tier: r.tier, uncheckedCount, frames: at.map((t) => ({ t, tick: tickOf(t), shown: r.images.has(t) })), warnings: r.warnings };
     writeFileSync(join(outDir, "film.json"), JSON.stringify(index, null, 1) + "\n");
     process.stdout.write(argv.includes("--json") ? JSON.stringify({ film: file, index: join(outDir, "film.json"), uncheckedCount }) + "\n" : `${command}: filmstrip ${file}\n`);
     if (uncheckedCount > 0) process.stderr.write(`${command}: ${uncheckedCount} GPU captures unchecked\n`);
@@ -522,8 +470,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     const activeScales = scales.filter((scale) => !(scale !== 100 && !scalesGiven && locale !== "" && locale !== "pseudo"));
     const variants: Array<{ scale: number }> = activeScales.map((scale) => ({ scale }));
     if (variants.length === 0) continue;
-    const steps = timed(screen.commands);
-    const results = await runSessionVariants(bp, locale, steps, screen.at ?? settle, variants);
+    const results = await runSessionVariants(bp, locale, screen.commands, screen.settle ?? settle, variants);
     let unscaledFrame: UiFrameSnapshot | null = null;
     for (let vi = 0; vi < variants.length; vi++) {
       const { scale } = variants[vi]!;
@@ -552,7 +499,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
       for (const x of found) x.at = (x.at ?? [{ cell: cellName(cell), viewport: [size.width, size.height], rect: null }]).map((a) => ({ ...a, frame: frame ? join(outDir, frame) : null }));
       for (const w of run.warnings) process.stderr.write(`${command}: ${cellName(cell)}: ${w}\n`);
       all.push(...found);
-      cells.push({ ...cell, index, dpr: BREAKPOINTS[bp]!.dpr, tier: run.tier, commands: steps.join(";"), frame, uiFrame: r.frame ? uiFrame : "", findings: found.length });
+      cells.push({ ...cell, index, dpr: BREAKPOINTS[bp]!.dpr, tier: run.tier, commands: screen.commands, frame, uiFrame: r.frame ? uiFrame : "", findings: found.length });
       images.push(img as Image);
     }
   }
@@ -598,10 +545,10 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
  * from the probe's help), else each screenshot the playtests take (reached
  * by the steps before it, captured at its time), else the start screen.
  */
-async function defaultScreens(help: () => string, show: string, playtests: readonly string[], moduleLoaded?: () => void): Promise<{ screens: Array<{ name: string; commands: string; at?: number }>; from: string }> {
+async function defaultScreens(help: () => string, show: string, playtests: readonly string[], moduleLoaded?: () => void): Promise<{ screens: Array<{ name: string; commands: string; settle?: number }>; from: string }> {
   const listed = screensFromHelp(help(), show);
   if (listed.length > 0) return { screens: listed, from: `the game's ${show.split(":")[0]} command's usage` };
-  const out: Array<{ name: string; commands: string; at: number }> = [];
+  const out: Array<{ name: string; commands: string; settle: number }> = [];
   const seen = new Set<string>();
   for (const file of playtests) {
     moduleLoaded?.();

@@ -327,7 +327,7 @@ fn flow_snapshot_restore_determinism() {
     for removed in ["save_scene", "apply_prefab"] {
         assert!(!commands.iter().any(|c| c.name == removed));
     }
-    og_runtime::og_engine_probe_commands(a, "0:revert_prefab:stage:AudioSource.volume".into());
+    og_runtime::og_engine_probe_commands(a, "revert_prefab:stage:AudioSource.volume".into());
     ticks(a, 1);
     assert_eq!(
         fields(og_world_get(a, stage, "og.AudioSource".into()).unwrap())["volume"],
@@ -343,7 +343,7 @@ fn flow_snapshot_restore_determinism() {
         fields(og_world_get(a, stage, "og.AudioSource".into()).unwrap())["playbackRate"],
         WireValue::Number(1.75)
     );
-    og_runtime::og_engine_probe_commands(a, "0:revert_prefab:stage".into());
+    og_runtime::og_engine_probe_commands(a, "revert_prefab:stage".into());
     ticks(a, 1);
     assert_eq!(
         fields(og_world_get(a, stage, "og.AudioSource".into()).unwrap())["playbackRate"],

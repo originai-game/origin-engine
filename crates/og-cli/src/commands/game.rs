@@ -366,7 +366,7 @@ pub fn stop(root: &Path, port: u16) -> Result<GameStop, String> {
         let _ = probe::call_with_timeout(
             port,
             "commands",
-            json!({ "script": "0:quit" }),
+            json!({ "script": "quit" }),
             Duration::from_secs(2),
         );
         method = "probe-quit".into();

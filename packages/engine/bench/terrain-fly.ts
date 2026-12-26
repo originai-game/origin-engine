@@ -210,7 +210,7 @@ function one(key: string, mode: string, budget: number): Run {
   const attached = decodeWire<{ ok: boolean; value?: string; reason?: string }>(native().og_node_attach_offscreen(engine.id, W, H));
   if (!attached.ok) throw new Error(`no renderer: ${attached.reason}`);
   must(engine.advance(1));
-  engine.probe.commands(`0:terrain_stream:${mode}:${budget}`);
+  engine.probe.commands(`terrain_stream:${mode}:${budget}`);
   const w = engine.world;
   const settings = must(w.resource(og.RenderSettings));
   settings.sky = true;
@@ -252,7 +252,7 @@ function one(key: string, mode: string, budget: number): Run {
     const t2 = performance.now();
     if (i >= 0) { times.push(t2 - t0); cpu.push(t1 - t0); }
     if (sample) {
-      engine.probe.commands("0:dump_stream:s.json");
+      engine.probe.commands("dump_stream:s.json");
       must(engine.advance(1));
       const o = engine.takeOutputs().find((x) => x.action === "dump_stream");
       const s = (JSON.parse(o!.data) as { terrain: Tiles }).terrain;
@@ -267,7 +267,7 @@ function one(key: string, mode: string, budget: number): Run {
     }
   }
   // The last view, captured (a capture settles the tiles first, so after the timing).
-  engine.probe.commands(`0:screenshot:${key}-${mode}-${budget}.png`);
+  engine.probe.commands(`screenshot:${key}-${mode}-${budget}.png`);
   must(engine.advance(1));
   for (const o of engine.takeOutputs()) if (o.kind === "png") writeFileSync(join(out, o.file), Uint8Array.from(atob(o.data), (c) => c.charCodeAt(0)));
   const sorted = [...times].sort((a, b) => a - b), cs = [...cpu].sort((a, b) => a - b);

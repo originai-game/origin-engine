@@ -52,16 +52,17 @@ pub(crate) struct Clock {
     pub(super) replay_until: u64,
 }
 
-/// The script's steps waiting to run, and the screenshot that holds them.
+/// The scripts still running, and the screenshot that holds them.
 #[derive(Clone)]
 pub(crate) struct Schedule {
-    pub(super) queue: BTreeMap<(u64, u64), Queued>,
-    pub(super) seq: u64,
+    pub(super) scripts: Vec<super::steps::Script>,
+    /// How many scripts were scheduled: the next one's id.
+    pub(super) scheduled: u64,
     /// A screenshot waiting on its frame: it holds the clock and later steps.
     pub(super) shot: Option<Shot>,
-    /// The tick the `wait` step at the head of the queue first found its
-    /// expectation not to hold: its limit counts from there.
-    pub(super) waiting_since: Option<u64>,
+    /// The steps done since `steps` last read them, the oldest dropped
+    /// past [`super::steps::MAX_DONE`].
+    pub(super) done: VecDeque<super::steps::Done>,
 }
 
 /// The command channel: the registered actions and the ones modules push.
@@ -209,22 +210,13 @@ impl Clock {
 }
 
 impl Schedule {
-    /// Queues `queued` at `tick`, after what is already queued there.
-    pub(super) fn push(&mut self, tick: u64, queued: Queued) {
-        self.seq += 1;
-        self.queue.insert((tick, self.seq), queued);
-    }
-
     /// [`Probe::shift_schedule`].
     pub(super) fn shift(&mut self, from: u64, to: u64) {
-        if from == to || self.queue.is_empty() {
-            return;
+        if from != to {
+            for script in &mut self.scripts {
+                script.shift(from, to);
+            }
         }
-        let queue = std::mem::take(&mut self.queue);
-        self.queue = og_core::sort::map(queue.into_iter().map(|((tick, seq), step)| {
-            let left = tick.saturating_sub(from);
-            ((to + left, seq), step)
-        }));
     }
 
     /// Polls a screenshot whose frame is in flight and writes it when it
@@ -280,7 +272,7 @@ impl Commands {
         desc: CommandDesc,
         handler: impl Fn(&mut World, &[String]) -> Result<(), String> + 'static,
     ) -> og_core::Result<()> {
-        let valid = command::parse(&format!("0:{name}"))
+        let valid = command::parse(name)
             .is_ok_and(|s| s.len() == 1 && s[0].action == name && s[0].args.is_empty());
         if !valid {
             return Err(Error::new(

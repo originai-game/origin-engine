@@ -4,7 +4,7 @@
 // down the street from the spawn anchor, up the ramp the GLB's art collides
 // as, through the air and down again, while the far block streams in ahead.
 //
-//   og run tests/fixtures/scene-handoff --commands "1.6:screenshot;2.42:screenshot;2.75:screenshot;3.32:screenshot;3.6:quit"
+//   og run tests/fixtures/scene-handoff --commands "wait:1.6;screenshot;wait:0.82;screenshot;wait:0.33;screenshot;wait:0.57;screenshot;wait:0.28;quit"
 import { Asset, bool, defineResource, defineSystem, f32, og, u32 } from "@origingame/engine";
 import type { Vector3, World } from "@origingame/engine";
 import { RIDE_SPEED, RIDER } from "../lib/handoff.ts";

@@ -33,7 +33,7 @@ const game = og.game({
 const engine = must(createEngine(game));
 must(engine.advance(240));
 const hash = engine.hash();
-engine.probe.commands("0:dump_lanes:lanes.json");
+engine.probe.commands("dump_lanes:lanes.json");
 must(engine.advance(1));
 const dump = engine.takeOutputs().find((o) => o.file === "lanes.json");
 engine.destroy();

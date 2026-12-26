@@ -20,9 +20,9 @@ impl Probe {
             | "mouse_move" | "pointer_lock" | "scroll" | "touch" => {
                 self.inject.pointer_step(&mut self.host, world, step)
             }
-            "gamepad" | "intent" | "key_down" | "key_up" | "type" | "compose" | "commit" => self
-                .inject
-                .key_step(&mut self.host, &mut self.schedule, world, step),
+            "gamepad" | "intent" | "key_down" | "key_up" | "type" | "compose" | "commit" => {
+                self.inject.key_step(&mut self.host, world, step)
+            }
             "teleport" | "frame_entity" | "set" | "seed" => self.world_step(world, step),
             "ui" => self.ui_step(world, step),
             #[cfg(not(feature = "publish"))]
@@ -32,18 +32,13 @@ impl Probe {
             "revert_prefab" => self.prefab_step(world, step),
             #[cfg(not(feature = "publish"))]
             "expect" | "invariant" => self.check_step(world, step),
-            // The pump runs a script's `wait`: only there are there later steps to hold.
-            #[cfg(not(feature = "publish"))]
-            "wait" => Err(
-                "`wait` holds the later steps of a script; it runs as a script's step only".into(),
-            ),
             "pause" | "resume" | "advance" | "quit" => self.clock_step(world, step),
             // A publish build runs the actions that change the world (input,
             // set, teleport, the clock, registered commands: what og.ai's
             // commands and a timeline's event keys reach); the ones that only
             // observe it for a tool are not built in.
             #[cfg(feature = "publish")]
-            "screenshot" | "listen" | "describe" | "expect" | "invariant" | "wait"
+            "screenshot" | "listen" | "describe" | "expect" | "invariant" | "on"
             | "revert_prefab" | "dump_world" | "dump_ui" | "dump_entity" | "dump_drawn" | "get"
             | "help" => Err(format!(
                 "`{}` is not built into a publish build",
@@ -350,19 +345,9 @@ impl Probe {
                     .ok_or_else(|| {
                         format!("ticks is a whole number in [0, {PLAYTEST_MAX_TICKS}]")
                     })?;
-                // The script's steps after this one that are already due
-                // wait for the steps: `0:advance:300;0:dump_world;0:quit`
-                // dumps tick 300 and quits there, instead of the nested pump
-                // running them (quit included) before the first step.
-                let now = world.time().tick;
-                let later = self.schedule.queue.split_off(&(now + 1, 0));
-                let due = std::mem::replace(&mut self.schedule.queue, later);
-                let advanced = self.advance(world, ticks);
-                let tick = world.time().tick;
-                for ((_, seq), step) in due {
-                    self.schedule.queue.insert((tick, seq), step);
-                }
-                advanced.map(|_| ()).map_err(|e| e.reason().to_owned())
+                self.advance(world, ticks)
+                    .map(|_| ())
+                    .map_err(|e| e.reason().to_owned())
             }
             "quit" => {
                 self.clock.quit = true;
@@ -618,7 +603,6 @@ impl state::Inject {
     fn key_step(
         &mut self,
         host: &mut state::Host,
-        schedule: &mut state::Schedule,
         world: &mut World,
         step: &CommandStep,
     ) -> Result<(), String> {
@@ -626,7 +610,6 @@ impl state::Inject {
             "gamepad" => self.gamepad(host, world, step),
             "intent" => self.intent(host, world, step),
             "key_down" | "key_up" => self.key(host, world, step),
-            "type" => schedule.type_text(world.time().tick, step),
             "compose" | "commit" => self.text(host, world, step),
             _ => unreachable!("`action` sends this family's names only"),
         }
@@ -810,45 +793,6 @@ impl state::Inject {
         } else {
             Err("the input layer refused the text (no og.TextInput in this world)".into())
         }
-    }
-}
-
-impl state::Schedule {
-    /// `type`: text as its keys and its characters, queued two ticks apart.
-    fn type_text(&mut self, tick: u64, step: &CommandStep) -> Result<(), String> {
-        let joined = step.args.join(":");
-        if joined.is_empty() {
-            return Err("missing argument; write `type:<text>`".into());
-        }
-        // Per character, one tick apart from the next by two: the
-        // key that types it (a press: down one tick, up the next,
-        // Shift for capitals and symbols) and the character itself
-        // as typed text (og.TextInput), which a text field inserts;
-        // a character no key types (é, 中) is typed text alone.
-        let mut at = tick;
-        for c in joined.chars() {
-            if let Some((key, shift)) = key_for_char(c) {
-                let event = InjectedInput::Key {
-                    key,
-                    action: KeyAction::Press,
-                    modifiers: Modifiers {
-                        shift,
-                        ..Modifiers::default()
-                    },
-                    subtick_q15: 0,
-                };
-                self.push(at, Queued::Inject(event));
-            }
-            self.push(
-                at,
-                Queued::Inject(InjectedInput::Text {
-                    text: c.to_string(),
-                    composing: false,
-                }),
-            );
-            at += 2;
-        }
-        Ok(())
     }
 }
 
@@ -1070,8 +1014,18 @@ fn ui_part(args: &[String]) -> (Option<&str>, &[String]) {
 impl state::Commands {
     /// Refuses, before a script runs, a step whose arguments no world could
     /// make right: a pass nothing draws, a path outside the output directory.
-    #[cfg(not(feature = "publish"))]
     pub(super) fn check_args(&self, step: &CommandStep) -> Result<(), String> {
+        if step.action == "wait" {
+            return super::steps::check_wait(step);
+        }
+        #[cfg(not(feature = "publish"))]
+        return self.check_tool_args(step);
+        #[cfg(feature = "publish")]
+        Ok(())
+    }
+
+    #[cfg(not(feature = "publish"))]
+    fn check_tool_args(&self, step: &CommandStep) -> Result<(), String> {
         let args = &step.args;
         let path = match step.action.as_str() {
             "screenshot" => return shot_args(args).map(|_| ()),
@@ -1079,6 +1033,7 @@ impl state::Commands {
             "describe" | "dump_world" | "dump_drawn" | "help" => args.first(),
             "dump_ui" => ui_part(args).1.first(),
             "dump_entity" | "get" => args.get(1),
+            "on" => return self.check_args(&super::steps::Armed::of(step, 0)?.then),
             name => match self.registered.get(name).map(|r| &r.handler) {
                 Some(Handler::Dump(_, path_arg)) => args.get(*path_arg),
                 _ => None,

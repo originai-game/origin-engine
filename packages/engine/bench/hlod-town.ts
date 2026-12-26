@@ -238,17 +238,17 @@ function one(scene: string, view: string): Run {
     if (i >= 0) { times.push(t2 - t0); cpu.push(t1 - t0); }
   }
   // The dump runs as the next tick starts: the frame just timed.
-  engine.probe.commands("0:dump_render:r.json");
+  engine.probe.commands("dump_render:r.json");
   must(engine.advance(1));
   const dump = JSON.parse(engine.takeOutputs().find((x) => x.action === "dump_render")!.data) as { triangles: number; draws: number; renderMs: number; hlod: Run["hlod"] };
   const shot = (name: string) => {
-    engine.probe.commands(`0:screenshot:${name}.png`);
+    engine.probe.commands(`screenshot:${name}.png`);
     must(engine.advance(1));
     for (const o of engine.takeOutputs()) if (o.kind === "png") writeFileSync(join(out, o.file), Uint8Array.from(atob(o.data), (c) => c.charCodeAt(0)));
   };
   shot(`${scene}-${view}`);
   if (scene === "town") {
-    engine.probe.commands("0:debug:lod");
+    engine.probe.commands("debug:lod");
     must(engine.advance(2));
     shot(`${scene}-${view}-lod`);
   }

@@ -30,7 +30,7 @@
 //
 //   describe("the trickster", () => {
 //     test("spins after S", async () => {
-//       const run = await runPlaytest({ commands: "0.5:type:s;2.0:screenshot:spin.png;2.2:dump_entity:trickster:t.json;2.5:quit" });
+//       const run = await runPlaytest({ commands: "wait:0.5;type:s;wait:2;screenshot:spin.png;dump_entity:trickster:t.json;quit" });
 //       expect(run.quit, "the script reached quit").toBe(true);
 //       expect(run.json<{ components: Record<string, { speed: number }> }>("t.json").components.Spin!.speed).toBeGreaterThan(0);
 //       run.frame("spin.png", () => expect(run.png("spin.png").width, "the frame is 1280 wide").toBe(1280));
@@ -284,10 +284,11 @@ export class FrameUnchecked extends Error {
 
 /** What `runPlaytest` plays: the script and the processes it runs in. */
 export interface PlaytestDesc {
-  /** `t:action[:args];...`, as `og run --commands`. End it with `quit`.
-   * A step that answers the game rather than the clock follows a `wait`, which holds the steps
-   * after it until an expectation holds: `3:wait:5:state:ready==1;3:key_down:KeyE;3.1:key_up:KeyE`.
-   * Native local video: `0:record:start:gameplay.mp4:1920x1080:60;10:record:stop;10:quit`.
+  /** `action[:args];...`, as `og run --commands`: each step runs once the one before it is done. End it with `quit`.
+   * `wait:5:state:ready==1` holds the steps after it until the expectation holds, for at most 5 seconds;
+   * `wait:0.5` alone lets half a second pass; `on:state:depth>0=>screenshot:ford.png` runs a step the
+   * tick its expectation holds, beside the steps after it. {@link timeline} writes one from times.
+   * Native local video: `record:start:gameplay.mp4:1920x1080:60;wait:10;record:stop;quit`.
    * One silent H.264 MP4 in run.files (ffmpeg with libx264), even dimensions up to 1920x1080
    * matching size if set, 30 or 60 fps, at most 60 simulation seconds and under 128 MiB. */
   readonly commands: string;
@@ -360,7 +361,7 @@ export interface PlaytestDesc {
    * once `at` seconds of ticks have run the world must be a fresh start's after its first tick:
    * the restart runs in the last of those ticks, the new game's first, so both sides ran exactly one
    * tick. A step at `s` seconds runs at the start of the tick after `s` seconds of ticks, so a
-   * restart step at `s` is checked with `at` one tick later (`s + 1 / rate`: `2.5:menu` with
+   * restart step at `s` is checked with `at` one tick later (`s + 1 / rate`: `wait:2.5;menu` with
    * `at: 2.5 + 1 / 60`). The clock is left out (og.Time and the time scale's elapsed time), and
    * every stamp on it (a field in unit `tick` or `time`) compares by how long ago it was. The
    * comparison is structural: entities paired by name; then an unnamed child (og.Parent) among the
@@ -401,6 +402,33 @@ export interface PlaytestDesc {
    * names one bucket.
    */
   readonly require?: readonly string[];
+}
+
+/** A step and the simulation seconds after the script's start it runs at. */
+export type At = readonly [seconds: number, step: string];
+
+/**
+ * The script that runs each step at its time, those of one time in the order given: for inputs
+ * that overlap or fall on a chosen tick (a combo, a search's trace). A script that plays for a
+ * goal waits for what the game does instead (`wait:5:state:ready==1`).
+ */
+export function timeline(steps: readonly At[]): string {
+  // In whole hundred-millionths of a second, so the waits add up to each step's own time.
+  const whole = 1e8;
+  const out: string[] = [];
+  let at = 0;
+  for (const [seconds, step] of [...steps].sort((a, b) => a[0] - b[0])) {
+    const to = Math.round(seconds * whole);
+    if (to > at) {
+      out.push(`wait:${((to - at) / whole).toFixed(8).replace(/\.?0+$/, "")}`);
+      at = to;
+    }
+    out.push(step);
+    // These take time themselves (a character two ticks), at the default 60 ticks a second.
+    const [, action, args = ""] = /^(advance|type):(.*)$/s.exec(step) ?? [];
+    if (action !== undefined) at += Math.round(((action === "type" ? 2 * [...args.replace(/\\(.)/gs, "$1")].length : Number(args)) / 60) * whole);
+  }
+  return out.join(";");
 }
 
 /** A later process of a playtest (`PlaytestDesc.then`). */

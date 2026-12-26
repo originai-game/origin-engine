@@ -443,6 +443,8 @@ impl Probe {
             #[cfg(not(feature = "publish"))]
             ProbeRequest::Commands(p) => or_null(self.commands(world, &p.script)),
             #[cfg(not(feature = "publish"))]
+            ProbeRequest::Steps(p) => self.steps(world, p.script.as_deref()),
+            #[cfg(not(feature = "publish"))]
             ProbeRequest::Reload(p) => or_null(
                 self.reload_with(world, p.preserve_fields)
                     .map_err(RpcError::invalid)?,

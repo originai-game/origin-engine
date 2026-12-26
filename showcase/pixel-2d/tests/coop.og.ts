@@ -6,8 +6,8 @@ import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 
 test("two peers play two runners in one lockstep world", async () => {
-  const host = "0:show:playing;0.5:key_down:KeyD;2:key_up:KeyD;2.9:screenshot:pair.png;2.9:expect:entity:hero:within:0,0,1280,720;2.9:expect:entity:hero-2:within:0,0,1280,720;3:get:hero.og.Transform:hero.json;3:get:hero-2.og.Transform:hero-2.json;3.1:quit";
-  const guest = "0:show:playing;0.5:key_down:KeyA;1.5:key_up:KeyA;3:get:hero.og.Transform:hero.json;3:get:hero-2.og.Transform:hero-2.json;3.1:quit";
+  const host = "show:playing;wait:0.5;key_down:KeyD;wait:1.5;key_up:KeyD;wait:0.9;screenshot:pair.png;expect:entity:hero:within:0,0,1280,720;expect:entity:hero-2:within:0,0,1280,720;wait:0.1;get:hero.og.Transform:hero.json;get:hero-2.og.Transform:hero-2.json;wait:0.1;quit";
+  const guest = "show:playing;wait:0.5;key_down:KeyA;wait:1;key_up:KeyA;wait:1.5;get:hero.og.Transform:hero.json;get:hero-2.og.Transform:hero-2.json;wait:0.1;quit";
   const run = await runPlaytest({
     commands: host,
     room: { players: 2, commands: [host, guest], name: "coop" },

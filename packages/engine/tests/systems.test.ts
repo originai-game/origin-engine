@@ -406,18 +406,18 @@ test("binds TableRow (auto-loading its table), Collector self, and intra-prefab/
   const run = await runPlaytest({
     runs: 2,
     commands: [
-      "0.2:expect:state:aStartersOk==1",
-      "0.2:expect:state:bStartersOk==1",
-      "0.2:expect:state:aVolumesOk==1",
-      "0.2:expect:state:bVolumesOk==1",
-      "0.2:expect:state:isolated==1",
-      "0.2:expect:state:aLinkOk==1",
-      "0.2:expect:state:bLinkOk==1",
-      "0.2:expect:state:gateToggleOk==1",
-      "0.2:expect:state:pickedUpHerbs==2",
-      "0.2:expect:state:herbMaxStack==5",
-      "0.2:expect:state:missingRows==0",
-      "0.3:quit",
+      "wait:0.2;expect:state:aStartersOk==1",
+      "expect:state:bStartersOk==1",
+      "expect:state:aVolumesOk==1",
+      "expect:state:bVolumesOk==1",
+      "expect:state:isolated==1",
+      "expect:state:aLinkOk==1",
+      "expect:state:bLinkOk==1",
+      "expect:state:gateToggleOk==1",
+      "expect:state:pickedUpHerbs==2",
+      "expect:state:herbMaxStack==5",
+      "expect:state:missingRows==0",
+      "wait:0.1;quit",
     ].join(";"),
   });
   expect(run.quit).toBe(true);
@@ -446,7 +446,7 @@ export default og.game({
       `import { test, expect } from "bun:test";
 import { runPlaytest } from ${JSON.stringify(join(repoRoot, "packages/engine/src/playtest.ts"))};
 test("reports undeclared table component schema on TableRow bind", async () => {
-  const run = await runPlaytest({ commands: "0.2:quit" });
+  const run = await runPlaytest({ commands: "wait:0.2;quit" });
   expect(run.quit).toBe(true);
   expect(run.warnings.some((w) => w.includes("base/items") && w.includes("RefItem")), JSON.stringify(run.warnings)).toBe(true);
 }, 30_000);

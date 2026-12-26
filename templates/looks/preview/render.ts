@@ -252,8 +252,8 @@ async function renderSlot(slot: Slot): Promise<void> {
   const file = `${captureName}.png`;
   rmSync(join(out, file), { force: true });
   const commands = screens
-    ? `0:screen:title;1.5:screenshot:${captureName}.title.png;1.6:screen:play;2.5:screenshot:${captureName}.play.png;2.6:screen:results;4:screenshot:${captureName}.results.png;4.1:quit`
-    : `1.5:screenshot:${file};1.6:quit`;
+    ? `screen:title;wait:1.5;screenshot:${captureName}.title.png;wait:0.1;screen:play;wait:0.9;screenshot:${captureName}.play.png;wait:0.1;screen:results;wait:1.4;screenshot:${captureName}.results.png;wait:0.1;quit`
+    : `wait:1.5;screenshot:${file};wait:0.1;quit`;
   const proc = Bun.spawn(
     [og, "run", dir, "--headless", "--size", size || scene.size || "960x540", "--out", out, "--commands", commands, ...(gpu ? ["--json", "--require-checked"] : [])],
     { env, stdout: "pipe", stderr: "pipe", timeout: 300_000 },

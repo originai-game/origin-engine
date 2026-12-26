@@ -8,9 +8,9 @@ export default defineProject({
   tick: 60,
   seed: 7,
   screens: {
-    title: "0:show:title",
-    playing: "0:show:playing",
-    paused: "0:show:paused",
+    title: "show:title",
+    playing: "show:playing",
+    paused: "show:paused",
   },
   look: ref("base/look"),
   perf: {

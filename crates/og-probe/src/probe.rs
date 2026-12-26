@@ -11,6 +11,7 @@ mod protocol;
 mod run;
 mod semantic;
 pub(crate) mod state;
+mod steps;
 pub(crate) mod timeline;
 
 #[cfg(not(feature = "publish"))]
@@ -94,6 +95,7 @@ pub const MEMBERS: &[&str] = &[
     "restore",
     "dump",
     "commands",
+    "steps",
     "listen",
     "memory",
     "describe",
@@ -201,15 +203,6 @@ struct SweepJob {
     /// The next value's world, patched and advanced, while its frame is in flight.
     waiting: Option<Saved>,
     polls: u32,
-}
-
-#[derive(Clone)]
-enum Queued {
-    /// A step and where in its tick it falls (its time less the tick's, in
-    /// ticks: -0.5 to 0.5), the stamp its input events carry.
-    Step(CommandStep, f32),
-    /// One character of `type`, spread one press per two ticks.
-    Inject(InjectedInput),
 }
 
 struct Registered {
@@ -504,10 +497,10 @@ impl Probe {
                 inbox: Inbox::default(),
             },
             schedule: state::Schedule {
-                queue: BTreeMap::new(),
-                seq: 0,
+                scripts: Vec::new(),
+                scheduled: 0,
                 shot: None,
-                waiting_since: None,
+                done: VecDeque::new(),
             },
             saves: state::Saves {
                 snapshots: VecDeque::new(),
@@ -742,7 +735,7 @@ impl Probe {
 
     /// Steps still scheduled.
     pub fn pending(&self) -> usize {
-        self.schedule.queue.len()
+        self.schedule.scripts.iter().map(steps::Script::left).sum()
     }
 
     /// Steps still to run: those scheduled and a screenshot waiting for
@@ -750,7 +743,7 @@ impl Probe {
     /// `quit`), not at the tick the script's last step was scheduled for,
     /// which a restore moving og.Time ([`Probe::shift_schedule`]) moves.
     pub fn steps_left(&self) -> usize {
-        self.schedule.queue.len() + usize::from(self.schedule.shot.is_some())
+        self.pending() + usize::from(self.schedule.shot.is_some())
     }
 
     /// Files commands produced since the last call, for the host to write.
@@ -817,137 +810,6 @@ impl Probe {
     /// The registered actions' names, for a refusal that lists them.
     pub fn registered(&self) -> Vec<String> {
         self.commands.registered()
-    }
-
-    /// Schedule a script on simulation time from the current tick: a step at
-    /// `t` seconds runs at the start of tick `now + round(t · rate)`. A step
-    /// whose arguments can never work refuses the whole script.
-    pub fn schedule(&mut self, world: &World, script: &str) -> Result<CommandsReport, ParseError> {
-        let steps = command::parse(script)?;
-        #[cfg(not(feature = "publish"))]
-        for (index, step) in steps.iter().enumerate() {
-            self.commands
-                .check_args(step)
-                .map_err(|reason| ParseError {
-                    step: index + 1,
-                    text: step.to_string(),
-                    reason,
-                })?;
-        }
-        let now = world.time().tick;
-        // The events its expectations count, from now.
-        let watched: Vec<String> = steps
-            .iter()
-            .filter_map(|s| match (s.action.as_str(), s.args.as_slice()) {
-                ("expect", [kind, name, ..]) | ("wait", [_, kind, name, ..]) if kind == "event" => {
-                    Some(name.clone())
-                }
-                _ => None,
-            })
-            .collect();
-        self.checks.watch_events(watched.iter().map(String::as_str));
-        // A script's outputs are its own: one names each file once.
-        self.out.written.clear();
-        let rate = f64::from(world.time().rate);
-        let mut report = CommandsReport {
-            scheduled: 0,
-            until_tick: now,
-            warnings: Vec::new(),
-        };
-        for step in steps {
-            let exact = step.at * rate;
-            let tick = now + exact.round() as u64;
-            // Where in its tick the step falls: an input action's events carry it.
-            // A step written at a tick's time (`t/rate` in decimal) is at its
-            // start: the float error of the division is not a time within it.
-            let off = exact - exact.round();
-            let within = if off.abs() < 1e-6 { 0.0 } else { off as f32 };
-            if !self.commands.knows(&step.action) {
-                report.warnings.push(format!(
-                    "{}s: unknown action '{}'; it is skipped unless registered before tick {tick} (`help` lists the actions)",
-                    step.at, step.action
-                ));
-            }
-            self.schedule.push(tick, Queued::Step(step, within));
-            report.scheduled += 1;
-            report.until_tick = tick;
-        }
-        Ok(report)
-    }
-
-    /// Run the steps due at the current tick (and earlier), in order. A
-    /// `screenshot` whose frame lands on a later call (the web) holds the
-    /// steps after it until it lands.
-    pub fn pump(&mut self, world: &mut World) {
-        if self
-            .schedule
-            .shot_waits(world, &mut self.host, &mut self.out)
-        {
-            return;
-        }
-        let mut inbox = self.commands.inbox.take().into_iter();
-        while !self.clock.quit && self.schedule.shot.is_none() {
-            let Some((action, args)) = inbox.next() else {
-                break;
-            };
-            self.execute(
-                world,
-                CommandStep {
-                    at: 0.0,
-                    action,
-                    args,
-                },
-            );
-        }
-        if !self.clock.quit {
-            self.commands.inbox.requeue(inbox.collect());
-        }
-        while !self.clock.quit && self.schedule.shot.is_none() {
-            let now = world.time().tick;
-            let Some((&key, _)) = self.schedule.queue.first_key_value() else {
-                break;
-            };
-            if key.0 > now {
-                if !(self.clock.paused && self.clock.script_paused) {
-                    break;
-                }
-                // Held by the script: the rest of it moves up to now and
-                // keeps its spacing, so the steps after a `resume` keep
-                // their distance from it.
-                let shift = key.0 - now;
-                self.schedule.queue = std::mem::take(&mut self.schedule.queue)
-                    .into_iter()
-                    .map(|((tick, seq), q)| ((tick - shift, seq), q))
-                    .collect();
-                continue;
-            }
-            match self.schedule.queue.remove(&key).expect("present") {
-                #[cfg(not(feature = "publish"))]
-                Queued::Step(step, within) if step.action == "wait" => {
-                    if self.wait_holds(world, &step) {
-                        // It and the steps after it move a tick on, keeping
-                        // their spacing: nothing of the script runs before.
-                        self.schedule.shift(key.0.min(now), now + 1);
-                        self.schedule
-                            .queue
-                            .insert((now + 1, key.1), Queued::Step(step, within));
-                        break;
-                    }
-                }
-                Queued::Step(step, within) => {
-                    // A step run late happened that many ticks earlier.
-                    self.inject.stamp = (within - (now - key.0) as f32).max(-1.0);
-                    self.execute(world, step);
-                    self.inject.stamp = 0.0;
-                }
-                Queued::Inject(event) => {
-                    if !self.inject.deliver(world, &mut *self.host.input, &event) {
-                        self.out
-                            .note(now, true, format!("type: {} was refused", event.to_json()));
-                    }
-                }
-            }
-        }
     }
 
     /// One tick through the probe: due steps, then the world's step, then
@@ -1021,96 +883,6 @@ impl Probe {
             self.timeline.screens(world.time().tick, screens);
         }
         Ok(())
-    }
-
-    /// A `wait` step, due: whether its expectation does not hold yet and its
-    /// limit has not passed. Once it holds, or at the limit, the expectation
-    /// is recorded as an `expect` step's is: a wait that ran out fails the run.
-    #[cfg(not(feature = "publish"))]
-    fn wait_holds(&mut self, world: &mut World, step: &CommandStep) -> bool {
-        let now = world.time().tick;
-        let first = self.schedule.waiting_since.is_none();
-        if first {
-            self.timeline.step(now, step);
-        }
-        let limit = (|| {
-            const USAGE: &str = "wait:<max seconds>:<an expect: form but region, frame and audio>";
-            let seconds: f64 = step
-                .arg(0, USAGE)?
-                .trim()
-                .parse()
-                .ok()
-                .filter(|s: &f64| s.is_finite() && *s >= 0.0)
-                .ok_or_else(|| format!("the limit is seconds ≥ 0; write `{USAGE}`"))?;
-            let what = step.args.get(1..).unwrap_or_default();
-            crate::expect::parse(what)?;
-            if matches!(
-                what.first().map(String::as_str),
-                Some("region" | "frame" | "audio")
-            ) {
-                return Err(format!(
-                    "a region, frame or audio expectation reads a frame or audio buffer, which every tick cannot afford; write `{USAGE}`"
-                ));
-            }
-            if self.clock.paused && self.clock.script_paused {
-                return Err(
-                    "the script holds the clock (`pause`), so nothing it waits for can change; `resume` first".into(),
-                );
-            }
-            Ok((seconds * f64::from(world.time().rate)).round() as u64)
-        })();
-        let limit = match limit {
-            Ok(limit) => limit,
-            Err(reason) => {
-                self.out
-                    .note(now, true, format!("{}s wait: {reason}", step.at));
-                return false;
-            }
-        };
-        let what = &step.args[1..];
-        let since = *self.schedule.waiting_since.get_or_insert(now);
-        let last = now >= since + limit;
-        if !last {
-            self.checks.quiet = true;
-            let holds = self.expect_args(world, what, None);
-            self.checks.quiet = false;
-            if !matches!(holds, Ok(r) if r.status == Status::Pass) {
-                return true;
-            }
-        }
-        self.schedule.waiting_since = None;
-        match self.expect_args(world, what, Some(step.at)) {
-            Ok(r) if r.status == Status::Pass => self.out.note(
-                now,
-                false,
-                format!("wait: {} held after {} tick(s)", r.expect, now - since),
-            ),
-            Ok(r) => self.out.note(
-                now,
-                true,
-                format!(
-                    "wait: {} did not hold within {limit} tick(s); the script goes on",
-                    r.expect
-                ),
-            ),
-            Err(reason) => self
-                .out
-                .note(now, true, format!("{}s wait: {reason}", step.at)),
-        }
-        false
-    }
-
-    fn execute(&mut self, world: &mut World, step: CommandStep) {
-        let tick = world.time().tick;
-        self.timeline.step(tick, &step);
-        let result = self.action(world, &step);
-        if let Err(reason) = result {
-            self.out.note(
-                tick,
-                true,
-                format!("{}s {}: {reason}", step.at, step.action),
-            );
-        }
     }
 
     fn entity_of(&self, world: &World, id: &str) -> Result<Entity, String> {

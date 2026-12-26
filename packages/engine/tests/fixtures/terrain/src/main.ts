@@ -2,10 +2,10 @@
 // own worlds). Run on its own it shows the hill from above, and `hole`
 // cuts a pit into it (R6's holes):
 //   og run packages/engine/tests/fixtures/terrain --size 1280x720 --out og-out \
-//     --commands "0.2:screenshot:hill.png;0.3:hole:20:20:4;0.6:screenshot:hole.png;0.7:quit"
+//     --commands "wait:0.2;screenshot:hill.png;wait:0.1;hole:20:20:4;wait:0.3;screenshot:hole.png;wait:0.1;quit"
 // `grass` grows a default og.GroundCover (blades) over it, and `wind` blows og.Wind (R6's grass):
 //   og run packages/engine/tests/fixtures/terrain --size 1280x720 --out og-out \
-//     --commands "0.2:grass;0.4:screenshot:grass.png;0.5:wind:6;1.0:screenshot:grass-wind.png;1.1:quit"
+//     --commands "wait:0.2;grass;wait:0.2;screenshot:grass.png;wait:0.1;wind:6;wait:0.5;screenshot:grass-wind.png;wait:0.1;quit"
 import { og, type World } from "@origingame/engine";
 
 // The hill and its terrain data live in the world (the entity named "hill"

@@ -143,24 +143,24 @@ pub(super) fn bounds(
         let views = measure_views(half);
         let mut again = Vec::new();
         for chunk in todo.chunks(CHUNK) {
-            let mut commands = vec![format!("0:stage:{mode}")];
+            let mut commands = vec![(0.0, format!("stage:{mode}"))];
             for (v, name) in views.iter().zip(["f", "t"]) {
-                commands.push(format!("0.3:{v}"));
-                commands.push(format!("0.3:screenshot:empty-{name}.png"));
+                commands.push((0.3, (*v).to_string()));
+                commands.push((0.3, format!("screenshot:empty-{name}.png")));
             }
             let mut t = 0.5;
             for &i in chunk {
-                commands.push(format!("{t:.3}:play:{}", effects[i].id));
+                commands.push((t, format!("play:{}", effects[i].id)));
                 let tm = &timing[i];
                 for (k, dt) in tm.samples(SAMPLES, tm.show).into_iter().enumerate() {
                     let at = t + dt;
                     for (v, name) in views.iter().zip(["f", "t"]) {
-                        commands.push(format!("{at:.3}:{v}"));
-                        commands.push(format!("{at:.3}:screenshot:m{i}-{name}{k}.png"));
+                        commands.push((at, v.clone()));
+                        commands.push((at, format!("screenshot:m{i}-{name}{k}.png")));
                     }
                 }
                 t += timing[i].show;
-                commands.push(format!("{t:.3}:clear"));
+                commands.push((t, "clear".into()));
                 t += 0.2;
             }
             let (_, dir) = stage.run(bundle, (MEASURE_PX, MEASURE_PX), commands, t + 0.1, &[])?;
@@ -266,22 +266,22 @@ fn depth(
             .collect();
         for chunk in of.chunks(CHUNK) {
             let mut commands = vec![
-                format!("0:stage:{mode}"),
-                format!("0.3:{top}"),
-                "0.3:screenshot:empty.png".to_string(),
+                (0.0, format!("stage:{mode}")),
+                (0.3, top.clone()),
+                (0.3, "screenshot:empty.png".to_string()),
             ];
             let mut t = 0.5;
             for &i in chunk {
                 let lift = out[i].map_or(0.0, |m| m.lift());
-                commands.push(format!("{t:.3}:lift:{lift:.4}"));
-                commands.push(format!("{t:.3}:play:{}", effects[i].id));
+                commands.push((t, format!("lift:{lift:.4}")));
+                commands.push((t, format!("play:{}", effects[i].id)));
                 let tm = &timing[i];
                 for (k, dt) in tm.samples(SAMPLES, tm.show).into_iter().enumerate() {
                     let at = t + dt;
-                    commands.push(format!("{at:.3}:screenshot:m{i}-{k}.png"));
+                    commands.push((at, format!("screenshot:m{i}-{k}.png")));
                 }
                 t += timing[i].show;
-                commands.push(format!("{t:.3}:clear"));
+                commands.push((t, "clear".into()));
                 t += 0.2;
             }
             let (_, dir) = stage.run(bundle, (MEASURE_PX, MEASURE_PX), commands, t + 0.1, &[])?;
@@ -327,20 +327,20 @@ fn marks(
         let mut again = Vec::new();
         for chunk in todo.chunks(CHUNK) {
             let mut commands = vec![
-                "0:stage:marks".to_string(),
-                format!("0.3:{top}"),
-                "0.3:screenshot:empty.png".to_string(),
+                (0.0, "stage:marks".to_string()),
+                (0.3, top.clone()),
+                (0.3, "screenshot:empty.png".to_string()),
             ];
             let mut t = 0.5;
             for &i in chunk {
-                commands.push(format!("{t:.3}:play:{}", effects[i].id));
+                commands.push((t, format!("play:{}", effects[i].id)));
                 let tm = &timing[i];
                 for (k, dt) in tm.samples(SAMPLES, tm.show).into_iter().enumerate() {
                     let at = t + dt;
-                    commands.push(format!("{at:.3}:screenshot:m{i}-{k}.png"));
+                    commands.push((at, format!("screenshot:m{i}-{k}.png")));
                 }
                 t += timing[i].show;
-                commands.push(format!("{t:.3}:clear"));
+                commands.push((t, "clear".into()));
                 t += 0.2;
             }
             let (_, dir) = stage.run(bundle, (MEASURE_PX, MEASURE_PX), commands, t + 0.1, &[])?;

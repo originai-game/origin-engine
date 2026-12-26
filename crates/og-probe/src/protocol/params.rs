@@ -490,6 +490,23 @@ pub struct CommandsParams {
 }
 
 #[cfg(not(feature = "publish"))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
+#[serde(rename_all = "camelCase")]
+pub struct StepsParams {
+    /// The script to schedule; left out, the call only reads.
+    #[serde(default)]
+    pub script: Option<String>,
+}
+
+#[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(
     feature = "schema",

@@ -131,7 +131,7 @@ async function nativeRun(lanes: string, bodies?: number): Promise<Run> {
   const attached = decodeWire<{ ok: boolean; value?: string; reason?: string }>(native().og_node_attach_offscreen(engine.id, W, H));
   if (!attached.ok) throw new Error(`no renderer: ${attached.reason}`);
   const probe = (cmd: string) => {
-    engine.probe.commands(`0:${cmd}`);
+    engine.probe.commands(cmd);
     must(engine.advance(1));
     return engine.takeOutputs();
   };

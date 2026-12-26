@@ -133,7 +133,7 @@ test.skipIf(STALE_WASM)("web replay delivers time-zero input after initializatio
         must(await e.prepare());
         const commands = ${JSON.stringify(commands)};
         if (commands.length) {
-          const script = commands.map(c => ["0", c.action, ...c.args].join(":")).join(";");
+          const script = commands.map(c => [c.action, ...c.args].join(":")).join(";");
           if (!e.probe.commands(script)) throw new Error("script refused");
           must(e.frame(0));
         }

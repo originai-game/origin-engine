@@ -4,8 +4,8 @@
 // of the east wall) once a swing, in every swing; of the marks in range one
 // stands in sight and one behind a corner column, nearest first.
 import { describe, expect, test } from "bun:test";
-import { runPlaytest } from "@origingame/engine/playtest";
-import { OPEN, script, tap } from "./support.ts";
+import { runPlaytest, timeline } from "@origingame/engine/playtest";
+import { OPEN, tap } from "./support.ts";
 
 interface Get<T> {
   value: T;
@@ -17,22 +17,22 @@ describe("blades", () => {
       runs: 2,
       invariants: ["state:repeats==0", "state:bannerHits<=$knivesThrown"],
       require: ["a knife is thrown", "a knife's sweep alone meets a banner"],
-      commands: script([
+      commands: timeline([
         ...OPEN,
         // The revenant far off; the knight near the NW corner where column-0 hides war-banner-2 and war-banner-0 is in sight.
-        "0.40:teleport:revenant-0:8,0.02,8",
-        "0.40:teleport:knight:-8.4,0.02,-10.0",
-        "0.40:set:knight.Hero.facing=2.0",
+        [0.40, "teleport:revenant-0:8,0.02,8"],
+        [0.40, "teleport:knight:-8.4,0.02,-10.0"],
+        [0.40, "set:knight.Hero.facing=2.0"],
         ...tap(0.6, "KeyR"),
         ...tap(1.0, "KeyR"),
         ...tap(1.4, "KeyR"),
-        "2.00:expect:state:knivesThrown==3",
-        "2.00:expect:state:marksSeen==1",
-        "2.00:expect:state:marksHidden==1",
-        "2.00:expect:state:knifeAimed==war-banner-0",
-        "2.00:expect:state:bannerHits==3",
-        "2.00:expect:state:knifeSweeps==3",
-        "2.05:quit",
+        [2.00, "expect:state:knivesThrown==3"],
+        [2.00, "expect:state:marksSeen==1"],
+        [2.00, "expect:state:marksHidden==1"],
+        [2.00, "expect:state:knifeAimed==war-banner-0"],
+        [2.00, "expect:state:bannerHits==3"],
+        [2.00, "expect:state:knifeSweeps==3"],
+        [2.05, "quit"],
       ]),
     });
     expect(run.quit, "the script reached quit").toBe(true);
@@ -44,21 +44,21 @@ describe("blades", () => {
       runs: 2,
       invariants: ["state:repeats==0", "state:swordOnFoe<=$swings"],
       require: ["the sword rings on stone"],
-      commands: script([
+      commands: timeline([
         ...OPEN,
-        "0.40:teleport:revenant-0:-8,0.02,8",
-        "0.40:teleport:knight:10.9,0.02,0",
-        "0.40:set:knight.Hero.facing=1.5708",
+        [0.40, "teleport:revenant-0:-8,0.02,8"],
+        [0.40, "teleport:knight:10.9,0.02,0"],
+        [0.40, "set:knight.Hero.facing=1.5708"],
         ...tap(0.6, "KeyJ", 0.08),
         ...tap(1.05, "KeyJ", 0.08),
         ...tap(1.65, "KeyK", 0.08),
-        "3.00:expect:state:swings==3",
-        "3.00:expect:state:moves==57",
-        "3.00:get:wall-east.Struck:wall.json",
-        "3.00:expect:state:swordOnStone==3",
-        "3.00:get:strike/stone.og.ContactResponse:answer.json",
-        "3.00:get:strike/stone.og.AudioEvent:sound.json",
-        "3.05:quit",
+        [3.00, "expect:state:swings==3"],
+        [3.00, "expect:state:moves==57"],
+        [3.00, "get:wall-east.Struck:wall.json"],
+        [3.00, "expect:state:swordOnStone==3"],
+        [3.00, "get:strike/stone.og.ContactResponse:answer.json"],
+        [3.00, "get:strike/stone.og.AudioEvent:sound.json"],
+        [3.05, "quit"],
       ]),
     });
     expect(run.quit, "the script reached quit").toBe(true);

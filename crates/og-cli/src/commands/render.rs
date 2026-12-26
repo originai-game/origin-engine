@@ -39,7 +39,7 @@
 //! the probe's timeline events since the frame before. `--keyframe-change`
 //! and `--keyframe-gap` set what counts as a visual change.
 //!
-//! `--timeline <name>` is `--commands "0:timeline:play:<name>"` (before any
+//! `--timeline <name>` is `--commands "timeline:play:<name>"` (before any
 //! `--commands` given too) with the range `--to` defaulting to the
 //! checked TS timeline's `duration`. The name is its canonical content ID.
 
@@ -57,7 +57,7 @@ use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 
-const USAGE: &str = "usage: og render [project] --commands \"t:action[:args];...\" | --commands-file <f> | --timeline <name> [--fps F] [--from S] [--to S] [--size WxH] [--out DIR|out.mp4|out.webm] [--frames png|jpg] [--audio] [--contact-sheet COLS] [--keyframes [--keyframe-change F] [--keyframe-gap S]] [--jobs N] [--seed S] [--json] [--no-check]";
+const USAGE: &str = "usage: og render [project] --commands \"action[:args];...\" | --commands-file <f> | --timeline <name> [--fps F] [--from S] [--to S] [--size WxH] [--out DIR|out.mp4|out.webm] [--frames png|jpg] [--audio] [--contact-sheet COLS] [--keyframes [--keyframe-change F] [--keyframe-gap S]] [--jobs N] [--seed S] [--json] [--no-check]";
 
 /// TAA warm-up frames before a range, unsent.
 const WARMUP: u32 = 8;
@@ -80,7 +80,7 @@ pub struct RenderReq {
     /// Optional project directory.
     #[serde(default)]
     pub input: Option<String>,
-    /// Inline probe command script (`t:action[:args];...`).
+    /// Inline probe command script (`action[:args];...`).
     #[serde(default)]
     pub commands: Option<String>,
     /// File containing probe commands.
@@ -283,7 +283,7 @@ impl Action for RenderAction {
         let mut script = commands.unwrap_or_default();
         let mut to = to_arg;
         if let Some(name) = &req.timeline {
-            let play = format!("0:timeline:play:{name}");
+            let play = format!("timeline:play:{name}");
             script = if script.is_empty() {
                 play
             } else {

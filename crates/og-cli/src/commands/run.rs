@@ -1,4 +1,4 @@
-//! `og run [project|entry] [--headless] [--commands "t:action[:args];..." | --commands-file <f>] [--seed S]
+//! `og run [project|entry] [--headless] [--commands "action[:args];..." | --commands-file <f>] [--seed S]
 //! [--port P] [--ticks N] [--out DIR] [--size WxH] [--setup action[:arg]]...
 //! [--audio null|device|<out.wav>] [--content <dir>] [--platform-store <file.json>] [--platform-fake <file.json>] [--clock <UTC ms>] [--locale <tag>] [--trace <out.json>] [--perf <dir> [--budget <line>=<ms>]...] [--gpu-serial] [--profile <out.cpuprofile|out.md>] [--capture-only] [--forks N] [--restart-at S [--restart-keep Type.field,...]] [--json] [--no-check]`
 //!
@@ -59,7 +59,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::Path;
 
-const USAGE: &str = "usage: og run [project|entry] [--headless] [--commands \"t:action[:args];...\" | --commands-file <f>] [--seed S] [--port P] [--ticks N] [--out DIR] [--size WxH] [--setup action[:arg]]... [--audio null|device|<out.wav>] [--content <dir>] [--platform-store <file.json>] [--platform-fake <file.json>] [--server <url>] [--player <id>] [--clock <UTC ms>] [--locale <tag>] [--trace <out.json>] [--perf <dir> [--budget <line>=<ms>]...] [--gpu-serial] [--profile <out.cpuprofile|out.md>] [--room ws://127.0.0.1:P/<room>|wss://<host>/<room>] [--shared ws://127.0.0.1:P/|wss://<host>/|https://<host>:P/ [--shared-token-file <f>] [--shared-cert-hash <hex>]] [--capture-only] [--forks N] [--restart-at S [--restart-keep Type.field,...]] [--json] [--no-check]\n       og run --device chrome|safari|android[:serial]|iphone[:udid] [project] [--seconds N] [--port P] [--out DIR] [--size WxH] [--headed] [--chrome <path>] [--cert <pem> --key <pem>] [--host <ip>] [--json]";
+const USAGE: &str = "usage: og run [project|entry] [--headless] [--commands \"action[:args];...\" | --commands-file <f>] [--seed S] [--port P] [--ticks N] [--out DIR] [--size WxH] [--setup action[:arg]]... [--audio null|device|<out.wav>] [--content <dir>] [--platform-store <file.json>] [--platform-fake <file.json>] [--server <url>] [--player <id>] [--clock <UTC ms>] [--locale <tag>] [--trace <out.json>] [--perf <dir> [--budget <line>=<ms>]...] [--gpu-serial] [--profile <out.cpuprofile|out.md>] [--room ws://127.0.0.1:P/<room>|wss://<host>/<room>] [--shared ws://127.0.0.1:P/|wss://<host>/|https://<host>:P/ [--shared-token-file <f>] [--shared-cert-hash <hex>]] [--capture-only] [--forks N] [--restart-at S [--restart-keep Type.field,...]] [--json] [--no-check]\n       og run --device chrome|safari|android[:serial]|iphone[:udid] [project] [--seconds N] [--port P] [--out DIR] [--size WxH] [--headed] [--chrome <path>] [--cert <pem> --key <pem>] [--host <ip>] [--json]";
 
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -70,8 +70,8 @@ pub struct RunReq {
     /// Run as fast as possible without wall-clock pacing.
     #[serde(default)]
     pub headless: bool,
-    /// Inline probe command script (`t:action[:args];...`).
-    /// Native fixed-step video: `0:record:start:gameplay.mp4:1920x1080:60;10:record:stop;10:quit`.
+    /// Inline probe command script (`action[:args];...`).
+    /// Native fixed-step video: `record:start:gameplay.mp4:1920x1080:60;wait:10;record:stop;quit`.
     /// One silent MP4 under --out, even dimensions up to 1920x1080, 30 or 60 fps,
     /// at most 60 seconds and under 128 MiB. Requires ffmpeg with libx264 (OG_FFMPEG or PATH).
     #[serde(default)]

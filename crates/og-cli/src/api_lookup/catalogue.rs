@@ -12,10 +12,10 @@ pub fn commands() -> Value {
     let record = (
         "record",
         "record:start:file.mp4:WxH:fps | record:stop",
-        "Native local og run and runPlaytest only: 0:record:start:gameplay.mp4:1920x1080:60;10:record:stop;10:quit. One silent H.264 MP4, even dimensions up to 1920x1080, 30 or 60 fps, at most 60 seconds, under 128 MiB. Requires ffmpeg with libx264.",
+        "Native local og run and runPlaytest only: record:start:gameplay.mp4:1920x1080:60;wait:10;record:stop;quit. One silent H.264 MP4, even dimensions up to 1920x1080, 30 or 60 fps, at most 60 seconds, under 128 MiB. Requires ffmpeg with libx264.",
     );
     json!({
-        "syntax": "t:action[:args];...",
+        "syntax": "action[:args];...",
         "actions": og_probe::command::CORE_ACTIONS.iter().chain([&record]).map(|(name, usage, description)| {
             json!({"name": name, "usage": usage, "description": description})
         }).collect::<Vec<_>>()
@@ -268,7 +268,7 @@ export default file.import({ kind: 'model', source: 'assets/models/knight.glb', 
 ```
 
 `og inspect model` lists `rootJoint` and, per clip, `rootTravel` and the same foot slips, and warns when a root joint that carries the legs makes planted feet slide under `rootMotion: "off"`."#));
-    out.push(data_entry("commands", "commands", "Built-in --commands actions. Times are seconds; separate steps with semicolons. Game-registered actions are listed by the running game's help action.", &commands())?);
+    out.push(data_entry("commands", "commands", "Built-in --commands actions. Separate steps with semicolons; each runs once the one before it is done. Durations are seconds. Game-registered actions are listed by the running game's help action.", &commands())?);
     out.push(data_entry(
         "creation",
         "creation",

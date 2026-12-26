@@ -176,7 +176,12 @@ pub fn member_schema(method: &str) -> Option<ProbeMemberSchema> {
         #[cfg(not(feature = "publish"))]
         "commands" => typed_params::<CommandsParams>(
             "commands",
-            "Run a command channel script string (e.g. `0.1:key:Space;1.0:quit`).",
+            "Run a command channel script string (e.g. `wait:0.5;key_down:Space;wait:0.1;key_up:Space`).",
+        ),
+        #[cfg(not(feature = "publish"))]
+        "steps" => typed_params::<StepsParams>(
+            "steps",
+            "Schedule a script whose first failing step drops the rest, or refuse it with the reason, and read what its steps did since the last call.",
         ),
         #[cfg(not(feature = "publish"))]
         "reload" => typed_params::<ReloadParams>(

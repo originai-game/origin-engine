@@ -8,7 +8,7 @@
 //   clip:walk | clip:jog | clip:jump | clip:idle
 //   portrait_materials after loading: skin diffusion and hair on the named slots
 //
-//   og run tests/fixtures/quality-bench --commands "0:light:rain;0:shot:street;2:screenshot:rain.png;2.1:quit"
+//   og run tests/fixtures/quality-bench --commands "light:rain;shot:street;wait:2;screenshot:rain.png;wait:0.1;quit"
 import { bool, defineResource, defineSystem, f32, og, str, u32 } from "@origingame/engine";
 import type { Entity, Quaternion, Vector3, World } from "@origingame/engine";
 import { mountHud } from "./hud.tsx";

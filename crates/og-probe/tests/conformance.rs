@@ -21,14 +21,14 @@ fn fork_replays_held_input_and_only_the_original_pending_steps() {
     let mut h = build(7, false);
     h.result(
         "commands",
-        json!({"script":"0:key_down:ArrowRight;0.5:key_up:ArrowRight"}),
+        json!({"script":"key_down:ArrowRight;wait:0.5;key_up:ArrowRight"}),
     );
     h.result("advance", json!({"steps":15}));
     let snap = h.result("snapshot", json!({}));
     h.result("advance", json!({"steps":45}));
     let hash = h.world.world_hash();
     assert!((h.player_x() - 4.0).abs() < 0.1);
-    h.result("commands", json!({"script":"0:key_down:ArrowLeft"}));
+    h.result("commands", json!({"script":"key_down:ArrowLeft"}));
     assert_eq!(h.result("restore", json!({"id":snap["id"]})), true);
     assert_eq!(h.result("advance", json!({"steps":45})), 60);
     assert_eq!(h.world.world_hash(), hash);
@@ -141,7 +141,7 @@ fn every_member_answers_the_current_contract() {
     assert_eq!(hello["members"], json!(MEMBERS));
     assert_eq!(
         MEMBERS.len(),
-        54,
+        55,
         "og-probe members (read + 13 Seam 5 facts + 3 table RPCs)"
     );
     t.err("observe", json!({}), METHOD_NOT_FOUND);
@@ -576,19 +576,12 @@ fn every_member_answers_the_current_contract() {
     assert_eq!(
         t.ok(
             "commands",
-            json!({"script": "0:advance:10;0.5:seed:3;1:spawn_wave:4"})
+            json!({"script": "advance:10;wait:0.5;seed:3;spawn_wave:4"})
         ),
-        json!({"scheduled": 3, "untilTick": tick + 60, "warnings": [
-            "1s: unknown action 'spawn_wave'; it is skipped unless registered before tick ".to_owned() + &(tick + 60).to_string() + " (`help` lists the actions)"]})
+        json!({"scheduled": 4, "untilTick": tick + 40, "warnings": [
+            "unknown action 'spawn_wave'; it is skipped unless registered before its step runs (`help` lists the actions)"]})
     );
-    for bad in [
-        "x:advance",
-        "1:Advance",
-        "2:pause;1:resume",
-        "-1:pause",
-        "1.0",
-        "1:",
-    ] {
+    for bad in ["Advance", "0.5:pause", "wait", "wait:-1", "1.0", "1:"] {
         assert_eq!(
             t.ok("commands", json!({"script": bad})),
             Value::Null,
@@ -596,7 +589,7 @@ fn every_member_answers_the_current_contract() {
         );
     }
     t.err("commands", json!({}), INVALID_PARAMS);
-    assert_eq!(t.h.probe.pending(), 3);
+    assert_eq!(t.h.probe.pending(), 4);
 
     // reload without a bundle loader: null, the world keeps running.
     assert_eq!(t.ok("reload", json!({})), Value::Null);

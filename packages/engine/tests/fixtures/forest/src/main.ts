@@ -4,10 +4,10 @@
 // far` reports lod 1, the level after the full mesh), and `bias 0`
 // drawing every one as its full mesh to compare.
 //   og run packages/engine/tests/fixtures/forest --size 1280x720 --out og-out \
-//     --commands "0.2:screenshot:forest.png;0.3:bias:0;0.5:screenshot:forest-meshes.png;0.6:bias:1;0.7:dump_entity:far;0.8:quit"
+//     --commands "wait:0.2;screenshot:forest.png;wait:0.1;bias:0;wait:0.2;screenshot:forest-meshes.png;wait:0.1;bias:1;wait:0.1;dump_entity:far;wait:0.1;quit"
 // `wind` sways every palm in og.Wind (R6's og.Model.sway):
 //   og run packages/engine/tests/fixtures/forest --size 1280x720 --out og-out \
-//     --commands "0.2:screenshot:calm.png;0.3:wind:3;1.0:screenshot:windy.png;1.5:screenshot:windy-later.png;1.6:quit"
+//     --commands "wait:0.2;screenshot:calm.png;wait:0.1;wind:3;wait:0.7;screenshot:windy.png;wait:0.5;screenshot:windy-later.png;wait:0.1;quit"
 import { og } from "@origingame/engine";
 
 export default og.game({

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { runPlaytest } from "@origingame/engine/playtest";
-import { OPEN, drawn, script, type DrawnDump } from "./support.ts";
+import { runPlaytest, timeline, type At } from "@origingame/engine/playtest";
+import { OPEN, drawn, type DrawnDump } from "./support.ts";
 
 interface Get<T> {
   value: T;
@@ -12,11 +12,11 @@ interface UiDump {
 const ALWAYS = ["entity:knight:og.Transform.position.y>-1", "entity:knight:og.Health.value>=0", "state:foeHp>=0"];
 
 /** Sword combos (slash, backslash, heavy) starting at each time. */
-function combos(...starts: number[]): string[] {
-  const steps: string[] = [];
+function combos(...starts: number[]): At[] {
+  const steps: At[] = [];
   for (const base of starts) {
     for (const [dt, key] of [[0, "KeyJ"], [0.45, "KeyJ"], [1.05, "KeyK"]] as const) {
-      steps.push(`${(base + dt).toFixed(2)}:key_down:${key}`, `${(base + dt + 0.08).toFixed(2)}:key_up:${key}`);
+      steps.push([base + dt, `key_down:${key}`], [base + dt + 0.08, `key_up:${key}`]);
     }
   }
   return steps;
@@ -28,24 +28,24 @@ describe("the duel in the courtyard", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the intro hands over the duel", "a footfall sounds", "the knight sees the revenant"],
-      commands: [
+      commands: timeline([
         ...OPEN,
-        "0.50:expect:state:heroGrounded==1",
-        "0.50:expect:state:introDone==1",
-        "0.50:get:knight.og.Transform:start.json",
-        "0.55:key_down:KeyW",
-        "1.30:key_up:KeyW",
-        "1.35:get:knight.og.Transform:moved.json",
-        "1.40:key_down:Space",
-        "1.45:key_up:Space",
-        "1.52:expect:state:heroInvulnerable==1",
-        "1.52:expect:state:heroStamina<100",
-        "1.52:expect:state:heroBusy==1",
-        "1.60:dump_ui:hud.json",
-        "1.60:dump_drawn:run.json",
-        "1.60:screenshot:run.png",
-        "1.70:quit",
-      ].join(";"),
+        [0.50, "expect:state:heroGrounded==1"],
+        [0.50, "expect:state:introDone==1"],
+        [0.50, "get:knight.og.Transform:start.json"],
+        [0.55, "key_down:KeyW"],
+        [1.30, "key_up:KeyW"],
+        [1.35, "get:knight.og.Transform:moved.json"],
+        [1.40, "key_down:Space"],
+        [1.45, "key_up:Space"],
+        [1.52, "expect:state:heroInvulnerable==1"],
+        [1.52, "expect:state:heroStamina<100"],
+        [1.52, "expect:state:heroBusy==1"],
+        [1.60, "dump_ui:hud.json"],
+        [1.60, "dump_drawn:run.json"],
+        [1.60, "screenshot:run.png"],
+        [1.70, "quit"],
+      ]),
     });
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
     expect(run.quit).toBe(true);
@@ -67,22 +67,22 @@ describe("the duel in the courtyard", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the revenant roars", "the camera cuts to the roar", "the revenant strikes", "a parry staggers the revenant", "the sword comes up to guard"],
-      commands: [
+      commands: timeline([
         ...OPEN,
         // Its first cleave falls at about 4.35 s: the guard goes up just before it.
-        "4.20:key_down:KeyF",
-        "4.55:expect:state:heroGuarding==1",
-        "4.55:expect:state:guardUp==1",
-        "4.55:expect:state:foeState==stagger",
-        "4.55:expect:state:foePace==0.45",
-        "4.55:expect:state:heroHp==150",
-        "4.55:get:Arena:parried.json",
-        "4.55:dump_drawn:parry.json",
-        "4.55:screenshot:parry.png",
-        "4.65:key_up:KeyF",
-        "5.85:expect:state:foePace==1",
-        "5.95:quit",
-      ].join(";"),
+        [4.20, "key_down:KeyF"],
+        [4.55, "expect:state:heroGuarding==1"],
+        [4.55, "expect:state:guardUp==1"],
+        [4.55, "expect:state:foeState==stagger"],
+        [4.55, "expect:state:foePace==0.45"],
+        [4.55, "expect:state:heroHp==150"],
+        [4.55, "get:Arena:parried.json"],
+        [4.55, "dump_drawn:parry.json"],
+        [4.55, "screenshot:parry.png"],
+        [4.65, "key_up:KeyF"],
+        [5.85, "expect:state:foePace==1"],
+        [5.95, "quit"],
+      ]),
     });
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
     expect(run.json<Get<{ parries: number; lastDamage: number }>>("parried.json").value.parries, "the axe met the parry").toBe(1);
@@ -100,19 +100,19 @@ describe("the duel in the courtyard", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the revenant's posture breaks", "the revenant dies", "the finisher shot goes live"],
-      commands: script([
+      commands: timeline([
         ...OPEN,
-        "0.50:get:revenant-0.og.Health:before.json",
+        [0.50, "get:revenant-0.og.Health:before.json"],
         ...combos(1.6, 4.0),
-        "3.80:get:revenant-0.og.Health:hit.json",
-        "3.80:dump_ui:damage.json",
-        "4.90:dump_ui:expired.json",
-        "6.00:expect:state:liveShot==cam/finisher",
-        "6.00:expect:state:timeScale<1",
-        "6.00:get:Arena:arena.json",
-        "6.00:dump_drawn:victory.json",
-        "6.00:screenshot:victory.png",
-        "6.10:quit",
+        [3.80, "get:revenant-0.og.Health:hit.json"],
+        [3.80, "dump_ui:damage.json"],
+        [4.90, "dump_ui:expired.json"],
+        [6.00, "expect:state:liveShot==cam/finisher"],
+        [6.00, "expect:state:timeScale<1"],
+        [6.00, "get:Arena:arena.json"],
+        [6.00, "dump_drawn:victory.json"],
+        [6.00, "screenshot:victory.png"],
+        [6.10, "quit"],
       ]),
     });
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);

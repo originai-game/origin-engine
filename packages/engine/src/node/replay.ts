@@ -3,7 +3,7 @@
 // that an engine upgrade does not change it (crates/og-cli/src/replay.rs).
 //
 //   bun src/node/replay.ts --entry <game.native.js> [--root <project>] [--content <dir>] [--project-entry <rel>]
-//       --record <trace.json> --commands "t:action[:args];..." [--ticks N] [--seed S]
+//       --record <trace.json> --commands "action[:args];..." [--ticks N] [--seed S]
 //       [--clock <UTC ms>] [--locale <tag>] [--platform-fake <file.json> | --platform-journal <journal.json>]
 //       [--keyframe-every K] [--loads <journal.json>] [--json]
 //   bun src/node/replay.ts --entry <game.native.js> [--root <project>] [--content <dir>] --compare <trace.json> [--json]

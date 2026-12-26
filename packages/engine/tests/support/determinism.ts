@@ -18,7 +18,7 @@ const created = createEngine(og.game({}));
 if (!created.ok) throw new Error(created.reason);
 const engine = created.value;
 try {
-  engine.probe.commands("0:dump_determinism:digests.json");
+  engine.probe.commands("dump_determinism:digests.json");
   const advanced = engine.advance(1);
   if (!advanced.ok) throw new Error(advanced.reason);
   const output = engine.takeOutputs().find(o => o.file === "digests.json");

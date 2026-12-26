@@ -7,7 +7,7 @@
 // The probe command `ray:x,y,dx,dy` casts og.physics.castRay into the
 // world and stores the hit in the Ray resource, for `get:Ray`:
 //
-//   og run . --headless --commands "0.5:ray:20,60,0,-1;0.55:get:Ray;0.6:quit"
+//   og run . --headless --commands "wait:0.5;ray:20,60,0,-1;wait:0.05;get:Ray;wait:0.05;quit"
 import { og, defineResource, defineSystem, f32, u32 } from "@origingame/engine";
 import type { World } from "@origingame/engine";
 

@@ -1,3 +1,5 @@
+import type { At } from "@origingame/engine/playtest";
+
 export interface UiElement {
   readonly id?: string;
   readonly role?: string;
@@ -15,7 +17,7 @@ export interface UiElement {
 export interface UiDump { readonly elements: readonly UiElement[] }
 
 /** A key pressed and released. */
-export const press = (at: number, key: string) => [`${at.toFixed(2)}:key_down:${key}`, `${(at + 0.04).toFixed(2)}:key_up:${key}`];
+export const press = (at: number, key: string): At[] => [[at, `key_down:${key}`], [at + 0.04, `key_up:${key}`]];
 
 /** Every text and accessible name on the screen. */
 export const texts = (ui: UiDump) => ui.elements.flatMap((e) => [e.text ?? "", e.name ?? ""]).filter((s) => s !== "");

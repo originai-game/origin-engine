@@ -7,7 +7,7 @@ const focused = (ui: UiDump) => ui.elements.find((e) => e.role === "button" && e
 // The title menu answers the gamepad stick, moving focus between rows with sound.
 test("the menus answer a pad, with sound", async () => {
   const run = await runPlaytest({
-    commands: "0.3:dump_ui:before.json;0.4:gamepad:down;0.45:gamepad:-;0.7:listen:move.wav:0.4;0.8:dump_ui:after.json;0.9:quit",
+    commands: "wait:0.3;dump_ui:before.json;wait:0.1;gamepad:down;wait:0.05;gamepad:-;wait:0.25;listen:move.wav:0.4;wait:0.1;dump_ui:after.json;wait:0.1;quit",
   });
   const before = focused(run.json<UiDump>("before.json")), after = focused(run.json<UiDump>("after.json"));
   expect(before, "the menu focuses a row for the pad").not.toBe("");
@@ -17,7 +17,7 @@ test("the menus answer a pad, with sound", async () => {
 
 test("the pointer can focus and open settings through the screen safe area", async () => {
   const run = await runPlaytest({
-    commands: "0:show:paused;0.5:touch_move_to:settings;0.7:dump_ui:hover.json;0.8:touch_start;0.9:touch_end;1.3:dump_ui:settings.json;1.4:quit",
+    commands: "show:paused;wait:0.5;touch_move_to:settings;wait:0.2;dump_ui:hover.json;wait:0.1;touch_start;wait:0.1;touch_end;wait:0.4;dump_ui:settings.json;wait:0.1;quit",
   });
   const hover = run.json<UiDump>("hover.json").elements;
   expect(hover.find((e) => e.id === "settings")?.states).toContain("focused");

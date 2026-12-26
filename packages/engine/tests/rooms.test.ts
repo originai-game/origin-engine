@@ -105,7 +105,7 @@ test("two runs through the relay hash the same at tick 600", async () => {
 test("a scripted peer busy past stallTimeoutMs keeps its seat", async () => {
   const [a, b] = await pair("tests/fixtures/lockstep-room", "busy", [
     ["--ticks", "300", "--setup", "bot:1", "--setup", "stall:200"],
-    ["--ticks", "300", "--setup", "bot:2", "--setup", "stall:200", "--commands", "2:freeze:1000"],
+    ["--ticks", "300", "--setup", "bot:2", "--setup", "stall:200", "--commands", "wait:2;freeze:1000"],
   ]);
   for (const s of [a!, b!]) {
     expect(s.lockstep.running).toBe(true);

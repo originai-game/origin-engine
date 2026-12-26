@@ -267,7 +267,7 @@ function host(): void {
       // of one of them measured by og inspect frame. The default skeleton names no look, so it has no art contract:
       // a game created with one has.
       const looked = scaffold(step, work, "demo-look", "--name", "Demo Look", "--look", "low-poly");
-      const style = run(step, [...ogCmd, "inspect", "art", "--project", ".", "--title", "0.5:screenshot", "--sizes", "desktop,phone", "--json"], looked, { allowFail: true });
+      const style = run(step, [...ogCmd, "inspect", "art", "--project", ".", "--title", "wait:0.5;screenshot", "--sizes", "desktop,phone", "--json"], looked, { allowFail: true });
       const styled = JSON.parse(style.stdout.trim().split("\n").at(-1)!) as { frames: Array<{ label: string; path: string; size: number[] }>; frameErrors?: string[] };
       if (renderer?.[1] === "none") {
         // No GPU (the container, OG_RENDERER=none): og inspect art has no frame to judge, and must say so
@@ -363,7 +363,7 @@ function host(): void {
   `,
       );
       const heard = join(sound, "og-out", "sound");
-      og(step, sound, "run", ".", "--headless", "--commands", "0.5:get:tone.og.AudioPlayback;0.5:listen:tone.wav:0.5;0.6:quit", "--out", heard);
+      og(step, sound, "run", ".", "--headless", "--commands", "wait:0.5;get:tone.og.AudioPlayback;listen:tone.wav:0.5;wait:0.1;quit", "--out", heard);
       const got = join(heard, "get-000030.json");
       if (!existsSync(got)) step.fail(`og run wrote no ${got}`);
       const playback = (JSON.parse(readFileSync(got, "utf8")) as { value?: { cursor: number; loopEnd: number } }).value;

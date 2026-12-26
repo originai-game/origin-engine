@@ -97,7 +97,7 @@ fn a_system_in_the_tick_a_command_restore_lands_reads_the_restored_scope_store()
     assert!(og_engine_advance(e, 2).ok);
     call_rpc(
         e,
-        &json!({ "jsonrpc": "2.0", "id": 1, "method": "commands", "params": { "script": "0:back" } })
+        &json!({ "jsonrpc": "2.0", "id": 1, "method": "commands", "params": { "script": "back" } })
             .to_string(),
     );
     assert!(og_engine_advance(e, 1).ok);

@@ -17,7 +17,7 @@ pub struct ReplayRecordReq {
     pub input: Option<String>,
     /// Output trace JSON path.
     pub out: String,
-    /// Inline command script (`t:action[:args];...`).
+    /// Inline command script (`action[:args];...`).
     #[serde(default)]
     pub commands: Option<String>,
     /// Path to a command script file.

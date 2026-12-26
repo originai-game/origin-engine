@@ -124,7 +124,7 @@ try {
     .catch(() => null);
   result["adapter"] = adapterName(adapterInfo);
   result["software"] = Boolean(adapterInfo?.isFallbackAdapter);
-  const scheduled = await tab.eval<{ scheduled?: number } | null>(`__og_shell__.call("probe", "commands", "0.2:keyed")`);
+  const scheduled = await tab.eval<{ scheduled?: number } | null>(`__og_shell__.call("probe", "commands", "wait:0.2;keyed")`);
   if (!scheduled?.scheduled) throw new Error(`keyed was not scheduled: ${JSON.stringify(scheduled)}`);
   // Captures at ticks 30 and 40 (the native run's screenshot is at 30); the
   // browser's decoder answers asynchronously, so the later one is judged.

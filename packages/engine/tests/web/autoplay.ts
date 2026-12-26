@@ -117,7 +117,7 @@ try {
   const scan = () => t.eval<Control[]>(SCAN);
   const find = (cs: Control[], label: string) => cs.find((c) => c.label === label);
 
-  await commands("0.05:show:settings");
+  await commands("wait:0.05;show:settings");
   await frames(45);
   const controls = await scan();
   // The controls draw nothing: the page looks the same with them as without them.

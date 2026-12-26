@@ -519,7 +519,7 @@ fn a_name_given_again_in_the_tick_after_its_despawn_stays() {
     // The command runs as the next tick starts; the system names the new hoe in it.
     call_rpc(
         e,
-        &json!({ "jsonrpc": "2.0", "id": 1, "method": "commands", "params": { "script": "0:again_hoe" } })
+        &json!({ "jsonrpc": "2.0", "id": 1, "method": "commands", "params": { "script": "again_hoe" } })
             .to_string(),
     );
     assert!(og_engine_advance(e, 1).ok);
