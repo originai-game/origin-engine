@@ -295,7 +295,7 @@ impl Section {
                 h.write_u32(v.to_bits());
             }
             h.write_u32(p.layer.unwrap_or(u32::MAX));
-            h.write_u32(p.on as u32);
+            h.write_u32(p.on as u32 | (p.beside as u32) << 2);
         }
         for v in [self.clearance, self.cut, self.fill, self.reach, self.round] {
             h.write_u32(v.to_bits());
