@@ -13,6 +13,7 @@
 use crate::corridor::{Beside, PARTS, Section, smoothstep};
 use crate::ground::Ground;
 use crate::spline::{Line, inside, smooth};
+use crate::surface::streak;
 use og_core::noise::{Fbm, NoiseKind, simplex2};
 use og_render_data::terrain::MAX_TERRAIN_LAYERS;
 
@@ -135,13 +136,23 @@ impl Vary {
         f64::from(self.ragged) * (0.5 + f64::from(n)).clamp(0.0, 1.0) * share.min(1.0)
     }
 
-    /// How much of the ground at `(x, z)` a rule `strong` there (0 to 1)
-    /// covers: patches that join as it grows.
-    pub(crate) fn patch(&self, [x, z]: [f64; 2], strong: f64, salt: u32) -> f64 {
+    /// How much a rule `strong` there (0 to 1) covers of the sample `along`
+    /// metres along the road and `across` right of its line, samples `cell`
+    /// apart: patches that join as it grows, dragged out along the road as
+    /// its surfaces are.
+    pub(crate) fn patch(
+        &self,
+        [along, across]: [f64; 2],
+        strong: f64,
+        salt: u32,
+        cell: f64,
+    ) -> f64 {
         if strong <= 0.0 {
             return 0.0;
         }
-        let n = f64::from(patches(self.seed ^ salt, 6.0, 3).at_world(x, z));
+        let long = f64::from(self.wavelength) / 4.0;
+        let [u, v] = streak([along, across], long, cell);
+        let n = f64::from(patches(self.seed ^ salt, 1.0, 3).at_world(u, v));
         smoothstep((strong + 0.7 * n - 0.35) / 0.3)
     }
 }

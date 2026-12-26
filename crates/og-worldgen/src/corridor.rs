@@ -791,13 +791,17 @@ impl Bed<'_> {
                     let lie = vary::lie(lies, line, skip, k as usize, t);
                     let rules = [(vary.mud, 0x6d75_6400), (vary.rock, 0x726f_636b)];
                     let (lain, spread) = marks.split_at_mut(rules.len());
+                    let on = [
+                        a.distance + (b.distance - a.distance) * t,
+                        if right { d } else { -d },
+                    ];
                     for (mark, s) in spread.iter_mut().zip(spreads) {
-                        let v = s.cover([x, z], painted, k as usize, t, cell) as f32;
+                        let v = s.cover(on, painted, k as usize, t, cell) as f32;
                         mark.data[at] = mark.data[at].max(v);
                     }
                     for ((mark, lie), (by, salt)) in lain.iter_mut().zip(lie).zip(rules) {
                         let strong = (lie * f64::from(by)).min(1.0);
-                        let v = (cover * vary.patch([x, z], strong, salt)) as f32;
+                        let v = (cover * vary.patch(on, strong, salt, cell)) as f32;
                         mark.data[at] = mark.data[at].max(v);
                     }
                 }

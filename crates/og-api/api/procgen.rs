@@ -3297,7 +3297,7 @@ pub struct RoadSurfaceDesc {
     #[og::min(1)]
     #[og::unit(m)]
     pub length: f32,
-    /// Metres along the road it breaks up over where it starts and stops.
+    /// Metres along the road it breaks up over where it starts and stops, in streaks about as long and a fifth as wide, as wheels drag it out.
     #[og::default(8)]
     #[og::min(0)]
     #[og::unit(m)]
@@ -3309,7 +3309,7 @@ pub struct RoadSurfaceDesc {
 pub struct CorridorVaryDesc {
     /// The variation's seed; each road of the stage has its own stream of it.
     pub seed: u32,
-    /// Metres along the road over which it changes.
+    /// Metres along the road over which it changes; its mud and rock lie in streaks a quarter as long.
     #[og::default(45)]
     #[og::min(1)]
     #[og::unit(m)]

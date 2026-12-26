@@ -60,7 +60,7 @@ fn fs_seam(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
   // (terrain_stamp.wgsl StampGround).
   let along = smoothstep(0.5, 0.9, dot(face, n_ground));
   let n = normalize(mix(face, n_ground, band.share * along));
-  let look = terrain_look(p, n, shading_pick(p, ground_rule(n_ground, maps.control), 0.0), stamp_lay(face, 0.0), n, 0.0, dpx, dpy, 0.0);
+  let look = terrain_look(p, n, shading_pick(p, ground_rule(n_ground, maps.control), 0.0), stamp_lay(face, 0.0), n, 0.0, dpx, dpy);
   // What grows on the ground stands only at the very foot.
   let lush = band.share * band.share;
   let foot = terrain_cover(look.albedo, p, n, footprint);
