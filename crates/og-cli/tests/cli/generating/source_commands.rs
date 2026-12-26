@@ -44,6 +44,11 @@ fn find_and_apply_runnable_hud_control() {
         ("ScreenRule", "defineScreenStack", "`lock?`"),
         ("SliderProps", "Slider", "`onValueChange?`"),
         ("PlaytestDesc", "PlaytestDesc", "`commands`"),
+        (
+            "ScatterField",
+            "file:scatter",
+            "metres to its nearest river",
+        ),
     ] {
         let shown = run(&["api", "show", name]);
         let entries = shown["entries"].as_array().unwrap();

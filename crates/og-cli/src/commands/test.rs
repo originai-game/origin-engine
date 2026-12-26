@@ -108,7 +108,7 @@ impl Action for TestAction {
 
     const NAME: &'static str = "test";
     const CLI_PATH: &'static str = "test";
-    const SUMMARY: &'static str = "Run project tests in parallel or validate the web host";
+    const SUMMARY: &'static str = "Run project tests in parallel or validate the web host. `OG_RENDERER=none og test` plays them without a GPU: the simulation is the same, frame checks go unchecked";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "input",
