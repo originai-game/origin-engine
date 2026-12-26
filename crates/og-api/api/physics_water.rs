@@ -106,7 +106,7 @@ pub struct WaterLine {
 }
 
 /// Floats a rigid body in 2D or 3D, or a limp ragdoll's actual bone volumes; a 3D character swims. Cached collider-volume samples accumulate lift, drag and torque from one substep snapshot. Overlaps lift once at the highest enclosing level. Replaces the pool's automatic lift.
-#[og::aliases("bob on the sea, float on water, floating, buoyant hull")]
+#[og::aliases("bob on the sea, float on water, floating, buoyant hull, boat, ship, keel, hull resistance")]
 #[og::component]
 pub struct Buoyancy {
     /// The water's density, in og.Collider.density's units: the default 2 floats a body of the colliders' default density 1 half under, as wood floats; at 1 the same body hangs just under the surface, under it sinks.
@@ -128,6 +128,13 @@ pub struct Buoyancy {
     #[og::unit(perSecond)]
     #[og::tunable]
     pub drag: f32,
+    /// How much of `drag` acts along each of the entity's own axes: 1 all of it, 0 none. A boat facing +Z takes (1, 1, 0.05): it glides ahead, holds against sliding sideways and settles instead of bobbing.
+    #[og::default(1, 1, 1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub dragAxes: Vector3,
     /// How much of its spin it loses each second when fully under (in part when in part).
     #[og::default(3)]
     #[og::min(0)]

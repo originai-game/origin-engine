@@ -153,6 +153,45 @@ fn a_hull_floats_where_its_water_stands_over_the_waters_place() {
     }
 }
 
+/// Turned a quarter to face +x, so an axis read in the world's frame fails.
+#[test]
+fn a_boat_glides_ahead_and_holds_sideways_by_its_own_axes() {
+    let (mut w, p) = world(1);
+    let turn = og_core::math::quat_from_axis_angle(Vec3::Y, std::f32::consts::FRAC_PI_2);
+    let b = spawn_body(
+        &mut w,
+        Transform {
+            quaternion: turn,
+            ..at(0.0, 0.0, 0.0)
+        },
+        RigidBody::dynamic(),
+        Collider::cuboid(Vec3::splat(0.5)),
+    );
+    let drag_axes = Vec3::new(1.0, 1.0, 0.0);
+    w.insert(
+        b,
+        Buoyancy {
+            drag_axes,
+            ..Buoyancy::default()
+        },
+    )
+    .unwrap();
+    w.insert(
+        b,
+        Velocity {
+            linear: Vec3::new(3.0, 0.0, 3.0),
+            angular: Vec3::ZERO,
+        },
+    )
+    .unwrap();
+    p.set_waters(vec![lake()]);
+    run(&mut w, 60);
+    let v = velocity(&w, b).linear;
+    assert!((v.x - 3.0).abs() < 0.05, "ahead it keeps its way: {v}");
+    // Half under at 4 a second: e^-2 of 3 m/s is 0.41.
+    assert!(v.z > 0.2 && v.z < 0.6, "sideways the water holds it: {v}");
+}
+
 #[test]
 fn water_that_stands_uneven_starts_to_move_when_waves_can_travel() {
     let (mut w, p) = world(1);
