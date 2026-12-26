@@ -443,7 +443,8 @@ fn float(
     let at = *rb.position();
     let size = hull.hi - hull.lo;
     let centre = unv(at.transform_point(v(hull.lo + size * 0.5)));
-    let turned = [Vec3::X, Vec3::Y, Vec3::Z].map(|a| unv(at.rotation * v(a)).abs());
+    let axes = [Vec3::X, Vec3::Y, Vec3::Z].map(|a| unv(at.rotation * v(a)));
+    let turned = axes.map(Vec3::abs);
     let reach = (turned[0] * size.x + turned[1] * size.y + turned[2] * size.z) * 0.5;
     let (low, high) = (centre - reach, centre + reach);
     if !basins
@@ -462,6 +463,7 @@ fn float(
     let share = 1.0 / hull.points.len() as f32;
     let inv_dt = if sub_dt > 0.0 { 1.0 / sub_dt } else { 0.0 };
     let drag_rate = (1.0 - og_core::math::exp(-(b.drag.max(0.0) * sub_dt))) * inv_dt;
+    let dragged = b.drag_axes.clamp(Vec3::ZERO, Vec3::ONE);
     let mut under = 0.0;
     let mut net_force = Vec3::ZERO;
     let mut net_torque = Vec3::ZERO;
@@ -496,7 +498,10 @@ fn float(
         // Distributed drag acts on translation only. Applying explicit
         // point-velocity drag can amplify spin when m*r²/I is large;
         // rotational drag is integrated exponentially once below.
-        let rel_vel = linvel - water.velocity;
+        let through = linvel - water.velocity;
+        let rel_vel = axes[0] * (through.dot(axes[0]) * dragged.x)
+            + axes[1] * (through.dot(axes[1]) * dragged.y)
+            + axes[2] * (through.dot(axes[2]) * dragged.z);
         let drag_force = rel_vel * (drag_rate * mass * share * fraction);
         // The body receives -drag_force. Integrate its opposite at this
         // sample every substep, independently of the final wake readout.
