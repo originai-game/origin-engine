@@ -34,7 +34,7 @@ export const Player = defineSystem(
   "Player",
   {
     reads: [og.Input, og.OrbitCamera, og.Interacted, og.Interactable],
-    writes: [og.Transform, og.CharacterController, og.AnimationGraph, og.PointerLock, Speaking, Case, og.Interactor],
+    writes: [og.Transform, og.CharacterController, og.AnimationGraph, og.PointerLock, Speaking, Case, og.Interactor, og.LensRain],
     after: ["og.interact"],
     state: "session",
     value: "playing",
@@ -76,6 +76,8 @@ export const Player = defineSystem(
     const indoors = Math.abs(t.position.z) > FRONT + 0.2;
     if (indoors) must(world.resource(Case)).entered = true;
     speaking.indoors = indoors;
+    // The street's drops do not follow the view inside.
+    must(world.resource(og.LensRain)).enabled = !indoors;
 
     // The one spoken to turns to him, and back when he leaves.
     for (const [who, post] of Object.entries(POSTS) as [Who, (typeof POSTS)[Who]][]) {
