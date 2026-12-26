@@ -826,6 +826,7 @@ pub struct PointLight {
 
 /// A cone of light along the entity's local -Z, as three.js SpotLight.
 #[og::component]
+#[og::aliases("lighthouse beam, searchlight, floodlight, headlight, torch beam, stage light")]
 pub struct SpotLight {
     /// The light's linear colour.
     #[og::default(1, 1, 1)]
