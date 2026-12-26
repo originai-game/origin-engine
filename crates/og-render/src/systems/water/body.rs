@@ -220,9 +220,8 @@ pub struct WaterWakes {
 /// A body cutting a water (og-physics' `WaterCut`): its entity; its
 /// footprint over the surface's xz relative to its centre, as a box (`min`,
 /// `max`) and as the rectangle it turns with (`centre`, `half` its half
-/// extents along its own axes, `axis` its own x, unit); its depth below the
-/// rest level (on a sea, below the water at its centre) and its vertical
-/// speed.
+/// extents along its own axes, `axis` its own x, unit); the water it pushes
+/// aside under that rectangle and its vertical speed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WaterCut {
     pub entity: u64,
@@ -231,7 +230,7 @@ pub struct WaterCut {
     pub centre: Vec2,
     pub half: Vec2,
     pub axis: Vec2,
-    pub depth: f32,
+    pub draft: og_env::draft::Draft,
     pub speed: f32,
     /// An og.WaterStir's, which is no body: what it does over its footprint.
     pub stir: Option<og_env::stir::StirPush>,

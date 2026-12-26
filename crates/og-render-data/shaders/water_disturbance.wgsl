@@ -7,10 +7,11 @@
 // re-derived here): linear deep water, h'' = -g sqrt(-laplacian) (h + p), solved exactly per Fourier mode over the
 // tick, each wave vector k turning (U, V) by its own omega = sqrt(g |k|), so every wavelength runs at deep water's own
 // speed, a moving hull draws a Kelvin wedge of 19.5 degrees with its transverse and diverging waves (rather than the
-// Mach cone of a plain wave equation), and the step is stable at any tick. A hull is a pressure patch p, its draft
-// under its footprint: a still hull settles in its own dent with no waves, a moving one radiates its bow wave, its wake
-// and its stern's trough. The grid's edge soaks the waves up in real space, so the transform's wrap never shows.
-// Foam is laid where a crest grows steep enough to break and along a moving hull's sides, then spreads and thins.
+// Mach cone of a plain wave equation), and the step is stable at any tick. A hull is a pressure patch p, the head of
+// the water it pushes aside under each part of its footprint, so it weighs on the water what the water bears of it and
+// nothing once it is clear of it: a still hull settles in its own dent with no waves, a moving one radiates its bow
+// wave, its wake and its stern's trough. The grid's edge soaks the waves up in real space, so the transform's wrap
+// never shows. Foam is laid where a crest grows steep enough to break and along a moving hull's sides, then spreads and thins.
 //
 // A step is four passes: `press` moves the grid with the view and writes the hulls' dent and their side foam (state
 // A into B; on the first step from calm water the surface starts resting in the dents); `rows` transforms (h + p, v) along x; `columns` along z, turns each mode, and transforms back along z;
@@ -31,28 +32,34 @@ struct Params {
   // x: the foam laid a step at full steepness, y: the edge's fade (a fraction of the side), z: the hulls' side foam a
   // step, w: the highest crest (m; a trough twice as deep)
   foam: vec4<f32>,
-  // x: the tick's first stir among the cuts, y: its stirs
+  // x: the tick's first stir among the cuts, y: its stirs, z: the tick's first hull among the presses, w: the most
+  // the hulls press with at a point (m)
   stirs: vec4<f32>,
 };
 
 // A hull as it cut the water after the tick: its footprint's centre (frame xz) and own x axis (xz), then its half
-// extents along its axes, its draft (m) and its speed (m/s: negative on entry, horizontal thereafter).
+// extents along its axes and, last, its horizontal speed (m/s).
 struct Cut {
   frame: vec4<f32>,
   extra: vec4<f32>,
-  // An og.WaterStir's. x: 0 a disc, 1 a ring, 2 a strip, y: the ring's band (m), z: the water it throws (0..1)
+  // A hull's xy: its cells along its axes. An og.WaterStir's x: 0 a disc, 1 a ring, 2 a strip, y: the ring's band (m), z: the water it throws (0..1)
   stir: vec4<f32>,
   // xyz: the head of water it bears with (m), along the way it pushes
   press: vec4<f32>,
 };
 
 const G: f32 = 9.81;
+// og_env's Draft::CELLS.
+const PRESS_CELLS: u32 = 48u;
 
 @group(0) @binding(0) var<uniform> params: Params;
 // (height, vertical velocity, foam, the hulls' dent) a point.
 @group(0) @binding(1) var state_in: texture_2d<f32>;
 @group(0) @binding(2) var state_out: texture_storage_2d<rgba32float, write>;
 @group(0) @binding(3) var<storage, read> cuts: array<Cut>;
+// Each hull's cells, PRESS_CELLS to a hull, its first axis fastest: the head it presses with (m) and the speed it strikes
+// the water with (m/s, negative).
+@group(0) @binding(7) var<storage, read> presses: array<vec2<f32>>;
 // The spectrum between the passes: per texel (h + p, v) as two complex values, rows of x.
 @group(0) @binding(4) var<storage, read_write> spectrum: array<vec4<f32>>;
 // What the surfaces draw: (height, d height / dx, d height / dz, foam), faded at the edge and under the hulls.
@@ -95,6 +102,30 @@ fn hull_cover(p: vec2<f32>, c: Cut, grow: f32, soft: f32) -> f32 {
   let q = local - half + vec2<f32>(round_);
   let out = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - round_;
   return 1.0 - smoothstep(-soft, soft, out);
+}
+
+// The place of the point at `p` among a hull's cells, in cells from the first one's centre.
+fn hull_cell(p: vec2<f32>, c: Cut) -> vec2<f32> {
+  let d = p - c.frame.xy;
+  let a = c.frame.zw;
+  let local = vec2<f32>(dot(d, a), dot(d, vec2<f32>(-a.y, a.x)));
+  return (local / (2.0 * c.extra.xy) + 0.5) * c.stir.xy - 0.5;
+}
+
+// What hull `k` of the presses bears on place `g` of its cells with, between their centres; nothing past them, so all of
+// it together is what its cells hold.
+fn hull_press(k: u32, g: vec2<f32>, count: vec2<f32>) -> vec2<f32> {
+  let lo = floor(g);
+  let f = g - lo;
+  var sum = vec2<f32>(0.0);
+  for (var n = 0u; n < 4u; n++) {
+    let o = vec2<f32>(f32(n & 1u), f32(n >> 1u));
+    let i = lo + o;
+    if (any(i < vec2<f32>(0.0)) || any(i >= count)) { continue; }
+    let w = mix(1.0 - f, f, o);
+    sum += presses[k * PRESS_CELLS + u32(i.y * count.x + i.x)] * w.x * w.y;
+  }
+  return sum;
 }
 
 // How much of the point at `p` a stir covers: at least a cell's width, softened like a hull.
@@ -146,14 +177,20 @@ fn press(@builtin(global_invocation_id) id: vec3<u32>) {
   let first = u32(params.shift.z);
   for (var k = 0u; k < u32(params.shift.w); k++) {
     let c = cuts[first + k];
-    let soft = max(1.5 * cell, 0.3 * min(c.extra.x, c.extra.y));
-    let cover = hull_cover(p, c, 0.0, soft);
-    dent = max(dent, c.extra.z * cover);
-    impact = min(impact, c.extra.w * cover);
-    // Contact foam: a band some cell wide along the hull's sides, as it moves.
+    let g = hull_cell(p, c);
+    let hull = u32(params.stirs.z) + k;
+    let bears = hull_press(hull, g, c.stir.xy);
+    dent += bears.x;
+    impact = min(impact, bears.y);
+    // Contact foam: a band some cell wide along the hull's sides, as it moves, where they are in the water.
+    // Asked half way in to its keel: a hull's sides rise out of the water, its bottom does not.
+    let last = c.stir.xy - 1.0;
+    let in_ = select(vec2<f32>(0.0, 0.5), vec2<f32>(0.5, 0.0), c.extra.x < c.extra.y);
+    let wet = hull_press(hull, mix(clamp(g, vec2<f32>(0.0), last), 0.5 * last, in_), c.stir.xy).x;
     let band = hull_cover(p, c, 1.5 * cell, cell) - hull_cover(p, c, 0.0, cell);
-    side_foam = max(side_foam, max(band, 0.0) * smoothstep(0.5, 3.0, abs(c.extra.w)));
+    side_foam = max(side_foam, max(band, 0.0) * smoothstep(0.5, 3.0, c.extra.w) * smoothstep(0.0, 0.01, wet));
   }
+  dent = min(dent, params.stirs.w);
   var s = load(i + vec2<i32>(params.shift.xy));
   if (params.centre.w > 0.5) { s = vec4<f32>(-dent, 0.0, s.zw); }
   s.y += 0.25 * impact;

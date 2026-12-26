@@ -3,15 +3,16 @@
 use super::Floater;
 use crate::schema::WaterSurface;
 use og_core::glam::{Vec2, Vec3};
+use og_env::draft::Draft;
 
 /// A body cutting a surface in one tick, for the renderer: an
 /// og.WaterSurface's ripples, an og.Water's wakes and hull wave suppression. Its
 /// entity; its footprint in the surface's frame (xz relative to the
 /// entity), as a box (`min`, `max`) and as the rectangle it turns with
 /// (`centre`, `half` its half extents along its own axes, `axis` its own x
-/// in xz, unit); how deep it reaches below the rest level (on a sea, below
-/// the water at its centre) and its vertical speed. An og.WaterStir is a cut
-/// too: no body, so no depth and no speed, but what it does (`stir`).
+/// in xz, unit); the water it pushes aside under that rectangle and its
+/// vertical speed (a hull's, over the water's own). An og.WaterStir is a cut
+/// too: no body, so no draft and no speed, but what it does (`stir`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WaterCut {
     pub entity: u64,
@@ -20,13 +21,14 @@ pub struct WaterCut {
     pub centre: Vec2,
     pub half: Vec2,
     pub axis: Vec2,
-    pub depth: f32,
+    pub draft: Draft,
     pub speed: f32,
     pub stir: Option<og_env::stir::StirPush>,
 }
 
 impl WaterCut {
-    /// A cut whose footprint is its box, unturned.
+    /// A cut whose footprint is its box, unturned, `depth` under water all
+    /// over.
     pub fn boxed(entity: u64, min: Vec2, max: Vec2, depth: f32, speed: f32) -> WaterCut {
         WaterCut {
             entity,
@@ -35,7 +37,7 @@ impl WaterCut {
             centre: (min + max) * 0.5,
             half: (max - min) * 0.5,
             axis: Vec2::X,
-            depth,
+            draft: Draft::even(max - min, depth),
             speed,
             stir: None,
         }
@@ -102,7 +104,7 @@ impl Wakes {
                     f.entity,
                     Vec2::new(f.min.x - centre.x, f.min.z - centre.z),
                     Vec2::new(f.max.x - centre.x, f.max.z - centre.z),
-                    centre.y - f.min.y,
+                    f.draft(centre.y),
                     f.velocity.y,
                 )
             })

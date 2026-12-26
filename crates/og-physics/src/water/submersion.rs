@@ -97,7 +97,7 @@ pub(crate) fn step<'a>(
                     f.entity,
                     Vec2::new(f.min.x, f.min.z) - centre,
                     Vec2::new(f.max.x, f.max.z) - centre,
-                    if swept { f.centre.y } else { level } - f.min.y,
+                    f.draft(if swept { f.centre.y } else { level }),
                     f.velocity.y,
                 ));
             }

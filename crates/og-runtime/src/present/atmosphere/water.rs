@@ -105,7 +105,7 @@ fn wakes_of(w: og_physics::Wakes) -> WaterWakes {
                         centre: c.centre,
                         half: c.half,
                         axis: c.axis,
-                        depth: c.depth,
+                        draft: c.draft,
                         speed: c.speed,
                         stir: c.stir,
                     })

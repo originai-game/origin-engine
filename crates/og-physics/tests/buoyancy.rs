@@ -298,6 +298,52 @@ fn river_drag_balances_the_hull_on_the_selected_sub_body_each_substep() {
     assert!(received.lock().unwrap().is_empty());
 }
 
+/// What a hull presses the drawn water with is what the water bears of it,
+/// where it lies in it: its own weight afloat, its low end's alone as it
+/// comes down on a wave, nothing once it is clear.
+#[test]
+fn a_hull_weighs_on_the_water_what_the_water_bears() {
+    let cut = |y: f32, tilt: f32, ticks: u32| {
+        let (mut w, p) = world(3);
+        let turn = og_core::math::quat_from_axis_angle(Vec3::Y, 0.6)
+            * og_core::math::quat_from_axis_angle(Vec3::Z, tilt);
+        let pose = Transform {
+            quaternion: turn,
+            ..at(5.0, y, 0.0)
+        };
+        let body = RigidBody {
+            mass: 3000.0,
+            ..RigidBody::dynamic()
+        };
+        let e = spawn_body(
+            &mut w,
+            pose,
+            body,
+            Collider::cuboid(Vec3::new(8.0, 1.0, 2.0)),
+        );
+        let floats = Buoyancy {
+            water_density: 1000.0,
+            samples: 8,
+            ..Buoyancy::default()
+        };
+        w.insert(e, floats).unwrap();
+        p.set_waters(vec![lake()]);
+        run(&mut w, ticks);
+        let wakes = p.water_wakes(Entity::from_bits(lake().entity)).unwrap();
+        wakes.ticks.back().unwrap().1.first().copied()
+    };
+    let afloat = cut(0.3, 0.0, 600).unwrap();
+    let borne = afloat.draft.volume(afloat.half) * 1000.0;
+    assert!((borne - 3000.0).abs() < 30.0, "{borne}");
+    // Its middle 1.2 m up, the end its own -x points to in the water.
+    let tipped = cut(1.2, 0.3, 1).unwrap();
+    let columns = usize::from(tipped.draft.count()[0]);
+    for row in tipped.draft.heads().chunks(columns) {
+        assert!(row[0] > 0.0 && row[columns / 2..].iter().all(|h| *h == 0.0));
+    }
+    assert_eq!(cut(3.0, 0.3, 1), None);
+}
+
 #[test]
 fn a_fast_drop_crossing_between_ticks_leaves_one_splash_and_one_cut() {
     let (mut w, p) = world(13);

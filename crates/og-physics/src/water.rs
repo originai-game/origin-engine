@@ -91,6 +91,17 @@ impl Floater {
         )
     }
 
+    /// How deep it lies under `level` (world y), evened out over its box: by
+    /// its volume where that is known.
+    pub fn draft(&self, level: f32) -> f32 {
+        let depth = level - self.min.y;
+        let side = self.max - self.min;
+        if self.volume <= 0.0 || side.x * side.z <= 0.0 {
+            return depth;
+        }
+        self.immersed(level, depth, self.min, self.max).0 / (side.x * side.z)
+    }
+
     /// Exact vertical intersection length for planar hulls. A half-open
     /// barycentric rule counts shared triangle edges once.
     pub fn column_depth(&self, x: f32, z: f32, level: f32, depth: f32) -> f32 {
