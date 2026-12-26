@@ -16,7 +16,7 @@ pub(super) struct FarFrame {
     pub view: Option<shadow_fit::FarView>,
     pub lists: [DrawList; 2],
     pub plan: crate::shadow_cache::Plan,
-    pub meshlets: u32,
+    pub meshlets: [u32; 2],
 }
 
 impl FarFrame {

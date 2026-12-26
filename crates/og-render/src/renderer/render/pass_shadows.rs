@@ -254,9 +254,9 @@ impl<'a> Casters<'a> {
     }
 
     /// The two lists of a cascade, local face or the far static view
-    /// seeing `frustum` under its cache `plan`, and its meshlet view (0:
-    /// none): registered as a GPU shadow pass under GPU culling, else
-    /// culled here.
+    /// seeing `frustum` under its cache `plan`, and each one's meshlet view
+    /// (0: none, its clustered casters are in the list): registered as a GPU
+    /// shadow pass under GPU culling, else culled here.
     pub(super) fn layer_lists(
         &self,
         r: &Renderer,
@@ -265,9 +265,9 @@ impl<'a> Casters<'a> {
         view_proj: Mat4,
         shadow_size: u32,
         plan: &crate::shadow_cache::Plan,
-    ) -> ([DrawList; 2], u32) {
+    ) -> ([DrawList; 2], [u32; 2]) {
         if !plan.draw_static && !plan.overlay {
-            return (Default::default(), 0);
+            return Default::default();
         }
         let batches = self.seen.batches;
         if self.seen.gpu_cull {
@@ -278,18 +278,28 @@ impl<'a> Casters<'a> {
                 self.counted(plan),
                 None,
             );
-            let view = if plan.draw_static {
+            // The clustered casters split as the lists do: one that sways is
+            // drawn over the kept layer each frame, never into it.
+            let mut view = |wanted: bool, keep: &dyn Fn(&Batch) -> bool| {
+                if !wanted {
+                    return 0;
+                }
+                let casters: Vec<u32> = (self.meshlet_casters.iter().copied())
+                    .filter(|&b| keep(&batches[b as usize]))
+                    .collect();
                 cull.vis.shadow_view(
                     meshlet_gpu,
                     batches,
-                    self.meshlet_casters,
+                    &casters,
                     frustum,
                     view_proj,
                     shadow_size,
                 )
-            } else {
-                0
             };
+            let views = [
+                view(plan.draw_static, &|b| self.static_keep(plan, b)),
+                view(plan.over_kept(), &|b| self.dynamic_keep(plan, b)),
+            ];
             let want_static = plan.draw_static;
             let want_dynamic = plan.overlay && !plan.single();
             let (static_list, dynamic_list) = match (want_static, want_dynamic) {
@@ -313,11 +323,14 @@ impl<'a> Casters<'a> {
                             continue;
                         }
                         let idx = bi as u32;
-                        if view > 0 && self.meshlet_casters.binary_search(&idx).is_ok() {
+                        let dynamic = self.is_dynamic(b);
+                        if views[usize::from(dynamic)] > 0
+                            && self.meshlet_casters.binary_search(&idx).is_ok()
+                        {
                             continue;
                         }
                         let entry = (idx, b.first, b.count);
-                        if self.is_dynamic(b) {
+                        if dynamic {
                             dy.ranges.push(entry);
                         } else {
                             st.ranges.push(entry);
@@ -326,12 +339,12 @@ impl<'a> Casters<'a> {
                     (st, dy)
                 }
                 (true, false) => (
-                    self.caster_list(g, frustum, view, &|b| self.static_keep(plan, b)),
+                    self.caster_list(g, frustum, views[0], &|b| self.static_keep(plan, b)),
                     DrawList::default(),
                 ),
                 (false, true) => (
                     DrawList::default(),
-                    self.caster_list(g, frustum, view, &|b| self.dynamic_keep(plan, b)),
+                    self.caster_list(g, frustum, views[1], &|b| self.dynamic_keep(plan, b)),
                 ),
                 (false, false) => (DrawList::default(), DrawList::default()),
             };
@@ -339,7 +352,7 @@ impl<'a> Casters<'a> {
             for list in &mut lists {
                 self.pool_casters(r, &mut cull.vis, list);
             }
-            (lists, view)
+            (lists, views)
         } else {
             let mut list = |keep: &dyn Fn(&Batch) -> bool, wanted: bool| {
                 if !wanted {
@@ -365,7 +378,7 @@ impl<'a> Casters<'a> {
                         plan.overlay && !plan.single(),
                     ),
                 ],
-                0,
+                [0; 2],
             )
         }
     }
@@ -398,7 +411,7 @@ fn cache_maps<'p>(
 
 /// A frame's cascades: the point they are nested round and what they were
 /// fitted to (the casters' bounds: center, radius), then each one's view,
-/// casters, cache plan and meshlet view (0: none), by cascade.
+/// casters, cache plan and lists' meshlet views (0: none), by cascade.
 #[derive(Default)]
 pub(super) struct CascadeFrame {
     pub anchor: Vec3,
@@ -406,7 +419,7 @@ pub(super) struct CascadeFrame {
     pub cascades: Vec<Cascade>,
     pub lists: Vec<[DrawList; 2]>,
     pub plans: Vec<crate::shadow_cache::Plan>,
-    pub views: Vec<u32>,
+    pub views: Vec<[u32; 2]>,
 }
 
 /// What the cascades' plan reads: the frame's culling and casters, the
@@ -611,7 +624,7 @@ impl Pass for CascadePass {
             &plan.lists[i as usize],
             plan.plans[i as usize],
             &plan.cascades[i as usize].seen,
-            plan.views.get(i as usize).copied().unwrap_or(0),
+            plan.views.get(i as usize).copied().unwrap_or_default(),
             cx.stats,
             Casting::Every,
             plan.cascades[i as usize].reach,
@@ -620,11 +633,11 @@ impl Pass for CascadePass {
 }
 
 /// A frame's shelter map or ground height map: its casters when it is
-/// drawn again, and its meshlet view (0: none).
+/// drawn again, and their meshlet views (0: none).
 #[derive(Default)]
 pub(super) struct ShelterFrame {
     pub list: Option<[DrawList; 2]>,
-    pub view: u32,
+    pub view: [u32; 2],
 }
 
 /// The shelter map's (or the ground height map's) view, frustum and key,
@@ -636,7 +649,7 @@ type Shelter = Option<(Mat4, Frustum, u64, bool)>;
 pub(super) struct ShelterPlan<'f> {
     pub frustum: &'f Frustum,
     pub list: &'f [DrawList; 2],
-    pub view: u32,
+    pub view: [u32; 2],
 }
 
 pub(super) struct ShelterPass;
@@ -794,7 +807,7 @@ fn map_casters(
     map: &Shelter,
     kept: fn(&Batch) -> bool,
 ) -> ShelterFrame {
-    let mut view = 0;
+    let mut view = [0; 2];
     let list = map.as_ref().filter(|s| s.3).map(|s| {
         let list = if casters.seen.gpu_cull {
             let meshlet_gpu = r.rw.visibility.meshlet.as_ref();
@@ -808,7 +821,7 @@ fn map_casters(
                 .copied()
                 .filter(|&b| kept(&batches[b as usize]))
                 .collect();
-            view = cull.vis.shadow_view(
+            view[0] = cull.vis.shadow_view(
                 meshlet_gpu,
                 batches,
                 &clustered,
@@ -816,7 +829,7 @@ fn map_casters(
                 s.0,
                 r.info.shadow_map_size,
             );
-            let mut list = casters.caster_list(g, &s.1, view, &kept);
+            let mut list = casters.caster_list(g, &s.1, view[0], &kept);
             casters.pool_casters(r, &mut cull.vis, &mut list);
             list
         } else {
@@ -899,12 +912,12 @@ impl Pass for GroundHeightsPass {
 }
 
 /// A frame's shadowed local lights' drawn views: each tile's casters,
-/// cache plan, frustum and meshlet view (0: none), by tile.
+/// cache plan, frustum and lists' meshlet views (0: none), by tile.
 pub(super) struct LocalFaceFrame {
     pub lists: Vec<Option<[DrawList; 2]>>,
     pub plans: Vec<crate::shadow_cache::Plan>,
     pub frustums: Vec<Option<Frustum>>,
-    pub views: Vec<u32>,
+    pub views: Vec<[u32; 2]>,
 }
 
 impl Default for LocalFaceFrame {
@@ -913,7 +926,7 @@ impl Default for LocalFaceFrame {
             lists: (0..SHADOW_TILES).map(|_| None).collect(),
             plans: vec![crate::shadow_cache::Plan::default(); SHADOW_TILES],
             frustums: (0..SHADOW_TILES).map(|_| None).collect(),
-            views: vec![0; SHADOW_TILES],
+            views: vec![[0; 2]; SHADOW_TILES],
         }
     }
 }

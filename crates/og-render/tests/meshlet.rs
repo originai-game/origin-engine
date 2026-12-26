@@ -487,3 +487,128 @@ fn a_thing_wears_its_own_weather_beside_one_of_its_mesh_that_does_not() {
         );
     }
 }
+
+/// A sun's layer keeps what stands still under it and draws what sways over
+/// that each frame. A swaying tree that draws as clusters is shaded where it
+/// stands now, not also where it stood when the layer was kept.
+#[test]
+#[ignore = "requires GPU"]
+fn a_swaying_clustered_tree_casts_one_shadow() {
+    let mut scene = RenderScene::new();
+    // Enough still triangles that its layers are kept.
+    let mut ground = MeshData::default();
+    const SIDE: u32 = 256;
+    for i in 0..(SIDE + 1) * (SIDE + 1) {
+        let at = |v: u32| (v as f32 / SIDE as f32 - 0.5) * 12.0;
+        ground.vertices.push(Vertex {
+            position: [at(i % (SIDE + 1)), 0.0, at(i / (SIDE + 1))],
+            normal: [0.0, 1.0, 0.0],
+            ..Default::default()
+        });
+    }
+    for z in 0..SIDE {
+        for x in 0..SIDE {
+            let a = z * (SIDE + 1) + x;
+            let b = a + SIDE + 1;
+            ground.indices.extend([a, b, a + 1, a + 1, b, b + 1]);
+        }
+    }
+    let mut tree = MeshData::default();
+    for position in [[-0.4, 0.0, 0.0], [0.4, 0.0, 0.0], [0.0, 3.0, 0.0]] {
+        tree.vertices.push(Vertex {
+            position,
+            normal: [0.0, 0.0, 1.0],
+            ..Default::default()
+        });
+    }
+    tree.indices = vec![0, 1, 2];
+    let (ground, tree) = (scene.add_mesh(ground), scene.add_mesh(tree));
+    assert!(scene.set_mesh_clusters(
+        tree,
+        Some(MeshClusters {
+            indices: vec![0, 1 | 1 << 24, 2 | 2 << 24],
+            levels: vec![ClusterLevel {
+                count: 3,
+                clusters: 0..1,
+                ..Default::default()
+            }],
+            clusters: vec![Cluster {
+                triangles: 1,
+                radius: 4.0,
+                cone_cutoff: 1.0,
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+    ));
+    assert!(scene.set_mesh_foliage(
+        tree,
+        Some(og_render::meshlet::MeshFoliage {
+            vertices: vec![
+                og_render::foliage::FoliageVertex {
+                    branch: [0.0, 0.0, 0.0, 1.0],
+                    leaf: [0.0; 4]
+                };
+                3
+            ],
+            top: 3.0,
+            ..Default::default()
+        })
+    ));
+    let material = scene.add_material(Material::default());
+    scene.add_instance(ground, material, Mat4::IDENTITY);
+    scene.add_instance(tree, material, Mat4::IDENTITY);
+    scene.objects.instances[1].sway = 1.0;
+    scene.lighting.light.direction_to_light = Vec3::new(0.3, 0.6, 0.9).normalize();
+    scene.frame.camera.position = Vec3::new(0.0, 9.0, -3.0);
+    scene.frame.camera.target = Vec3::new(0.0, 0.0, -2.0);
+    scene.frame.camera.exposure = Exposure::Manual { ev: 0.0 };
+    scene.look.post.bloom = None;
+    scene.frame.tick_rate = 30.0;
+    let renderer = || {
+        Renderer::new_blocking(&RenderDesc {
+            width: 256,
+            height: 256,
+            antialias: og_render::Antialias::Off,
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    let mut blow = |r: &mut Renderer, tick: u64| {
+        scene.frame.tick = tick;
+        let wind = og_render::Wind {
+            strength: 3.0,
+            ..Default::default()
+        };
+        scene.atmosphere.wind = Some(wind);
+        scene.atmosphere.wind_drift =
+            og_render::WindDrift::steady(&wind, tick, scene.frame.tick_rate);
+        let stats = r.render(&scene, &RenderTarget::Offscreen).unwrap();
+        (r.read_offscreen().unwrap().pixels, stats.shadow_cached)
+    };
+    let (mut long, mut fresh) = (renderer(), renderer());
+    let mut kept = 0;
+    let mut last = Vec::new();
+    for tick in 30..90 {
+        let (pixels, cached) = blow(&mut long, tick);
+        (last, kept) = (pixels, cached);
+    }
+    assert!(kept > 0, "no layer is kept");
+    // (Two frames, for the wind of the frame before.)
+    blow(&mut fresh, 88);
+    let (now, _) = blow(&mut fresh, 89);
+    let apart = |a: &[u8], b: &[u8]| {
+        let pairs = a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0);
+        pairs.filter(|(a, b)| a[1].abs_diff(b[1]) > 24).count()
+    };
+    let (early, _) = blow(&mut fresh, 30);
+    assert!(apart(&early, &now) > 100, "the shadow does not move");
+    // A kept shadow of the tree as it once stood would double what is dark.
+    let dark = |p: &[u8]| p.as_chunks::<4>().0.iter().filter(|p| p[1] < 100).count();
+    let (last, now) = (dark(&last), dark(&now));
+    assert!(now > 500, "no shadow: {now}");
+    assert!(
+        last * 4 < now * 5,
+        "a second shadow: {last} dark, not {now}"
+    );
+}
