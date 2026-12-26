@@ -1,0 +1,529 @@
+{
+  "files": [
+    {
+      "path": "assets/anim/quaternius-ual/UAL1_Standard.glb",
+      "sha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997",
+      "size": 7618436,
+      "visibility": "public",
+      "source": "https://github.com/WaviestSun/atelier-packs/releases/download/characters-1/Universal-Animation-Library-Standard.zip",
+      "licence": "Quaternius, CC0 1.0 Universal"
+    },
+    {
+      "path": "assets/anim/stand.glb",
+      "sha256": "14967038ccb7928cf27ec98b20702edf4ca9563f0bc3fbf7dfd03bc59b432723",
+      "size": 763888,
+      "visibility": "public",
+      "source": "tools/stand.py from Quaternius UAL1_Standard.glb",
+      "licence": "Quaternius, CC0 1.0 Universal"
+    },
+    {
+      "path": "assets/audio/night.mp3",
+      "sha256": "6d96e28f63aa4b0d7df5d8c5f6120ddcd0c8b29eed893aacbc73c47ec1898596",
+      "size": 3073004,
+      "visibility": "public",
+      "source": "origingame-mcp/music_v2"
+    },
+    {
+      "path": "assets/characters/detective.glb",
+      "sha256": "84df63ab3752931d41aff33db8da50915d83dc3495f46d036e28e68ae6189707",
+      "size": 2704692,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
+    },
+    {
+      "path": "assets/characters/gao.glb",
+      "sha256": "c0bcd24b1882e77b7264239ef5ce06ff20a1e77e8313cd5bd663d0918c42f12c",
+      "size": 2962284,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
+    },
+    {
+      "path": "assets/characters/mei.glb",
+      "sha256": "197c147453bd0acc4f7b665ca5e1ca05c1c6a38cbe2d23c48faba70bf0c7ce6d",
+      "size": 2781888,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
+    },
+    {
+      "path": "assets/characters/officer.glb",
+      "sha256": "aba7d9df88359dbaaf598da7ee641ffd2611b45afdfe6e6d8734ea5a025d9ea7",
+      "size": 2636892,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
+    },
+    {
+      "path": "assets/characters/song.glb",
+      "sha256": "624e9e2cb51e2326916633b650c1b3535186ef106221b35583316a49f74f17db",
+      "size": 2546056,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
+    },
+    {
+      "path": "assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf",
+      "sha256": "671bc639ada5e97c376490f374d49b1abe5409ecd1a80ab2881601593812bf3f",
+      "size": 2434928,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/LICENSE-hypher.txt",
+      "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
+      "size": 1036,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/NotoSans-Latin.ttf",
+      "sha256": "91bd512f081c1f8fdd094cc5d3ce5379d6588d663cd93056f5c209adbc3d2f41",
+      "size": 125928,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/af.hyph",
+      "sha256": "b97f20e0edf51c7d67992afb804bc0ae36a83c8c459cfc95952601a73dfa9975",
+      "size": 61243,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/ca.hyph",
+      "sha256": "27a70e94fb14d5c2df252a6df211f69e7df9f4d0de9a014e0466a2ca731ddf5a",
+      "size": 1727,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/cs.hyph",
+      "sha256": "1f7cb32555583658b8bc6daa35d213e856f28b69d47f44322eae2e11c2037557",
+      "size": 40726,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/da.hyph",
+      "sha256": "c69e3d5d43abe2697b2220848a95225a14b292cc4611bf86864a031150084f42",
+      "size": 5759,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/de.hyph",
+      "sha256": "dc057dc24e655a602c6a26ba0bd1532fd143d5d5057c4aec58ce4fe7b30bf96e",
+      "size": 206263,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/en.hyph",
+      "sha256": "be2bcb386cb777a191813f68b995d0c22fbf30783ac52a0ad2489c8ebd7fd354",
+      "size": 26947,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/es.hyph",
+      "sha256": "fdca79005c290d9de18d753df630e5accd78333a3c73f418b9eff4a78499fbff",
+      "size": 13649,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/et.hyph",
+      "sha256": "a1f09425ddead58160e88ae5f55971ee01e51ff3471d35eaad226a4935c4b83c",
+      "size": 18774,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/fi.hyph",
+      "sha256": "365d87c66398e2cdae80eee5114d9fcbf589131cea1b5701c63acb7306011f14",
+      "size": 636,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/fr.hyph",
+      "sha256": "64359f17aeb80371018144eaa1afb638da546dfeb594e17a7e819eb8a39c06c5",
+      "size": 6988,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/gl.hyph",
+      "sha256": "d5d81437dc1d2c91c8999738c6a5836bffc3a7beac4daa65606740e34f842b9d",
+      "size": 7344,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/hr.hyph",
+      "sha256": "813c099f16948243b6159e128cd804ae338d3fe1cab48ff3429fbc4efa20a738",
+      "size": 1990,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/hu.hyph",
+      "sha256": "764dd370cd4fef49a39211ff663adfc185c882ed7dea9bbdfcdf6b08432af372",
+      "size": 353883,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/is.hyph",
+      "sha256": "518be600272fa747b74ea2864644fb88fc95f6690a3816e4bf9420895fc63cca",
+      "size": 21074,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/it.hyph",
+      "sha256": "a9dc16dbaa585c43b6db52e345c8d49bedf3c71df234a487e5d318adea0c24e7",
+      "size": 1555,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/la.hyph",
+      "sha256": "2bdf1055591eaf17fbe9ab10eb7124cbbaf0f1077f911f061aeb6774972c2984",
+      "size": 1003,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/lt.hyph",
+      "sha256": "ec9248f34ce15a0c5e8489c883588880150010f4e2029211fccacadd58b7061e",
+      "size": 6565,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/nl.hyph",
+      "sha256": "1177ef126b31bbb30f080633680fc14cc4cd6f56d1597981c975389b861d978b",
+      "size": 64293,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/no.hyph",
+      "sha256": "5fbd731178eea686a75f4e2febb317bfc91de9a8f100c7696ae7017575f74c18",
+      "size": 156375,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/pl.hyph",
+      "sha256": "cf4e14e2cc9b030b8ef8a1cff037c82bc06ac104d30a3f5f5c58809b3cf30cbd",
+      "size": 15530,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/pt.hyph",
+      "sha256": "4d55b1babb909cd40dd6f359442ddc77350bbca705246b8b020ce81be6e043a3",
+      "size": 1065,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/sk.hyph",
+      "sha256": "312e0c7b01dd0b505c9bcbae436d2874ecad3b7ec7b4f2f635f758f39ca38478",
+      "size": 13069,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/sl.hyph",
+      "sha256": "150615c0734cf7f6366eda2145fee4eaddb8f0a709e4ae70e077e9dde9048b79",
+      "size": 5598,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/sq.hyph",
+      "sha256": "fbeb999c0bef17c1db1e5df0084ff1a0b8344909148e8d43668b2f0bfa051735",
+      "size": 1407,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/sv.hyph",
+      "sha256": "eb9a3be6acbcba9df573a3b1065b0cf8ea2b08da7c2897a965f7280cd1639419",
+      "size": 23595,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/tk.hyph",
+      "sha256": "058eeee13d23d0dd2eacd41fa088b066253a817fea8f0975d03f33883c21a384",
+      "size": 1386,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/tr.hyph",
+      "sha256": "1661448a091060bdee0d923c5489f6b717dc3dd11f00e2eaed364c8e07889c13",
+      "size": 526,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/ac.glb",
+      "sha256": "f94080863fad00a5e4faeb7e563242ee8fe10d19912eec4f1f0664db3f73fc25",
+      "size": 2217892,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/clock.glb",
+      "sha256": "d0667973b0bf91ffb4a5c6dd318a30b90cbc0d91653443f6978d585423df3cdb",
+      "size": 1525588,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/crates.glb",
+      "sha256": "ae7bdfd6e6280078d472fe22c0654ed28f7652cb9c66719d7b5af512e25eec07",
+      "size": 1871672,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/motorbike.glb",
+      "sha256": "878f8a600c278c396b4b67af10487e833466b1934821d02ffc7284eb2fe1cfa9",
+      "size": 3122140,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/register.glb",
+      "sha256": "d81b26780599cbbe10c76b3396b615779aa88e61c199efde3ca8e5df34c330f9",
+      "size": 1831684,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/safe.glb",
+      "sha256": "811fa2d591421e0f6751736c9c7ad5e436200757172c3bcf5c29fe4d97e2cb48",
+      "size": 1561464,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/scale.glb",
+      "sha256": "e87a8c050c0ade4e7d103e38b81e1a3bc63978a28d7d2b4dc7f539a20dc02440",
+      "size": 1407452,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/stand.glb",
+      "sha256": "1d7e6e9d5e23ec60d27096f97531435e89a07b21da3c9f2d4083ad34a0403a63",
+      "size": 1574444,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/stove.glb",
+      "sha256": "dc72233716fb711dc3fa099bad58c15f9b65f6302abc8c8ada6e7452e294d9de",
+      "size": 3653724,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/textures/drawers-n.png",
+      "sha256": "72d0a6b993e8f94e78551a2010df9060d592b9ecef74cb839539cb9bb5436dad",
+      "size": 2130161,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/drawers-orm.jpg",
+      "sha256": "0bd964d615e3de431a81017e2705e9da12ec5aa6a2097000c61dac8fee20441d",
+      "size": 173488,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/drawers.jpg",
+      "sha256": "9a75dddef033563df888c584c84d0b89efaadce90a31ed2b8953ad2f31eba7c4",
+      "size": 533675,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/mosaic-n.png",
+      "sha256": "d5f02eac40bc96bd993c37ccced859ae670158f886398f7e197d76dd0ab7f5c0",
+      "size": 1599980,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/mosaic-orm.jpg",
+      "sha256": "decc68563e7671d0bb1559005937b43334ad39cdba0c0c109700ac8e23bf5d43",
+      "size": 196128,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/mosaic.jpg",
+      "sha256": "2faa53104d018d280c197de3636a683714591e87652c7de2875ada37049c5139",
+      "size": 464046,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/paving-n.png",
+      "sha256": "cb823ed40bf9be74d81532e27083a932877910db7579d8aa4bb3b4f22ad37200",
+      "size": 1852910,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/paving-orm.jpg",
+      "sha256": "60038c4966ed06fddee872f58c15f27debb939d1e7c6fad731b93af24fdad7a3",
+      "size": 123232,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/paving.jpg",
+      "sha256": "10b5a60bc61752382e49a661cf457035ce1fab787079ed1cccca5f4ebbf82685",
+      "size": 462444,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/plaster-n.png",
+      "sha256": "60242c00896e17bb36edd74adc781bbf9b4a28d02ba06ac0911d60457b0e982c",
+      "size": 1189531,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/plaster-orm.jpg",
+      "sha256": "f68a046ce792fc2ddeea1a33141e7e89a324c07d9c9b7c6482e428c43fdccaf1",
+      "size": 69471,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/plaster.jpg",
+      "sha256": "203fe67b2ca1d3435455e7847f8415acd2f1eb4d920cc71e3d8163a22ee5cb58",
+      "size": 357329,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/posters-n.png",
+      "sha256": "d03e1a4ab4146c4ff2e99f822cbe74dcf462cb853dc0f0ec47b238adbefc3b10",
+      "size": 2378681,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/posters-orm.jpg",
+      "sha256": "c881558678a459abdd5951e729ee7837c0bc21b841a201059564817e12eb7fcc",
+      "size": 202179,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/posters.jpg",
+      "sha256": "8f4cce84f6eff6ea733ec778fb28c88cf271a73af95570bf9d9c2edd94c93c3c",
+      "size": 716229,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/shelf.jpg",
+      "sha256": "0afe7db09308e6ad8a7310e25ed5aac420e4914c4b2b18e373fff3dcd6a4bede",
+      "size": 589673,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/shutter-n.png",
+      "sha256": "f28d9a790ce20bef9f94278d1a76169167452774611476a89a51b775c2af919a",
+      "size": 1402191,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/shutter-orm.jpg",
+      "sha256": "d53dca0c22ec3cd737c6058ff70217e29abf7b68fececc4951b631e309b84c5b",
+      "size": 110939,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/shutter.jpg",
+      "sha256": "f6a9b6aad81859bc1fd4caeacbc23622af27734ff7130a59e83b9be83491fa90",
+      "size": 338696,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/sign-billiard.jpg",
+      "sha256": "352970ab89eed4432d6782bd6318676284e0d1cb931681d966f37af08059aa89",
+      "size": 262891,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/sign-hotel.jpg",
+      "sha256": "0d08fcfdb9c90365ce59a55b4ff44d351aeb2da9c386ed239cbb04267c103611",
+      "size": 291813,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/sign-noodle.jpg",
+      "sha256": "b11ab6c95f29873f588b3c2af114fb8c08c7f3eeb44a758aa29808b963570da0",
+      "size": 129346,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/sign-pawn-name.jpg",
+      "sha256": "7b804198a5dedf256e2e7e9d3bbbae1b40904de6d981466490d9271ef106c9bf",
+      "size": 197803,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/sign-pawn.jpg",
+      "sha256": "23d883db770e2b22d53d5e9dfc8607957f60149bb600b0e85c9584beb15fdcbc",
+      "size": 381519,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/sign-pharmacy.jpg",
+      "sha256": "95b4f34390b92004aa46592e4757bdd2bc84109c53a6e98979c4e3d3c1edf455",
+      "size": 89891,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/terrazzo-n.png",
+      "sha256": "47c33b327512c576f3161c57e610679d8f7f67ab4f8033161d04e9a59208da6d",
+      "size": 1018998,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/terrazzo-orm.jpg",
+      "sha256": "7913da9967fd83a32c36e312c1cbdb87596216ceddc82f3b4f5d3df7f0452e39",
+      "size": 183247,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/terrazzo.jpg",
+      "sha256": "9ab037bbc9096b93bc9420a6d9356e45b0a4e4bdd9948551f1cc5f9705be7460",
+      "size": 560142,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/walltile-n.png",
+      "sha256": "ae975e8c9ab047b8b4406510ff466ed20e481cfb6f07d3b6000d3da2d5b10ebf",
+      "size": 1140500,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/walltile-orm.jpg",
+      "sha256": "08eb38b8f15a8927d6d13517d7baabd42ea693227b7845bca082bfb64d6e6f74",
+      "size": 58168,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/walltile.jpg",
+      "sha256": "b7f21e7c8378f79d62c8bde4cd14d6b0feed2a16489917d44fa0f9fe29d63f73",
+      "size": 174403,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/windows.jpg",
+      "sha256": "e6ad2436746b48050c07652c3f1a6073c98286eea10f47ab8cd31986f89b5f9c",
+      "size": 481620,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    }
+  ]
+}
