@@ -354,6 +354,60 @@ test("no river boulder shows a gap under it on a rough slope",()=>{
   }
 });
 
+test("blocks lie along a river's banks, thickest by the water, and none hangs over them",()=>{
+  const columns=81,cell=0.25,water=1.2;
+  const heights=Float32Array.from({length:columns*49},(_,i)=>{
+    const x=i%columns,z=Math.floor(i/columns);
+    return -0.05*x*cell+0.4*Math.max(0,Math.abs(z-24)*cell-water)+0.06*Math.sin(x*1.9)*Math.cos(z*1.3);
+  });
+  const river={stations:new Float32Array([0,0.15,6,2*water,0.2,1,0,1,1, 20,-0.85,6,2*water,0.2,1,0,1,1]),falls:new Uint32Array(),lake:null};
+  const desc={columns,size:{x:20,y:12},heights,seed:14,cliffs:[],rivers:[river]};
+  const blocks={cover:0.8,width:2.4,size:0.6};
+  const {boulders,heights:bed,placement}=must(og.procgen.riverbed({...desc,blocks:{...blocks,splash:0.3}}));
+  const plain=must(og.procgen.riverbed(desc));
+  expect(placement).toEqual(plain.placement);
+  expect(boulders.length).toBeGreaterThan(3*plain.boulders.length);
+  expect(boulders.length).toBeGreaterThan(2*must(og.procgen.riverbed({...desc,blocks:{...blocks,cover:0.2}})).boulders.length);
+  const over=(x:number,z:number)=>{
+    const i=Math.min(Math.max(Math.floor(z/cell),0),47)*columns+Math.min(Math.max(Math.floor(x/cell),0),columns-2);
+    return Math.max(bed[i]!,bed[i+1]!,bed[i+columns]!,bed[i+columns+1]!);
+  };
+  let near=0,far=0;
+  for(const {mesh:{positions:p,normals:n}} of boulders){
+    let z=0;
+    for(let i=0;i<p.length;i+=3){
+      z+=p[i+2]!*3/p.length;
+      if(n[i+1]!<-0.6)expect(p[i+1]!).toBeLessThan(over(p[i]!,p[i+2]!)+0.001);
+    }
+    const bank=Math.abs(z-6)-water;
+    expect(bank).toBeLessThan(blocks.width+0.2);
+    if(bank>0&&bank<0.6)near++;else if(bank>1.8)far++;
+  }
+  expect(near).toBeGreaterThan(3*far);
+  expect(far).toBeGreaterThan(0);
+  expect(og.procgen.riparian({...desc,blocks}).ok).toBe(false);
+  // The splash wets what is near the water's level, and nothing above its reach.
+  let soaked=0;
+  for(const {mesh:{positions:p},aging} of boulders)for(let i=0;i<p.length/3;i++){
+    const over=p[3*i+1]!-(0.15-0.05*p[3*i]!),wet=aging!.amounts[4*i]!;
+    if(over>0.35)expect(wet).toBe(0);
+    if(over<0.05){expect(wet).toBe(255);soaked++;}
+  }
+  expect(soaked).toBeGreaterThan(100);
+  expect(must(og.procgen.riverbed({...desc,blocks:{...blocks,splash:0}})).boulders.every(b=>!b.aging)).toBe(true);
+  // Moss holds on their tops and not on their sides.
+  const {moss,mossColors}=must(og.procgen.riverbed({...desc,blocks,seepage:new Float32Array(heights.length).fill(0.8)}));
+  expect(moss.indices.length).toBeGreaterThan(300);
+  let area=0,upright=0;
+  for(let t=0;t<moss.indices.length;t+=3){
+    const [a,b,c]=[0,1,2].map(k=>[0,1,2].map(j=>moss.positions[3*moss.indices[t+k]!+j]!)) as [number[],number[],number[]];
+    const u=b.map((v,j)=>v-a[j]!),v=c.map((v,j)=>v-a[j]!);
+    const n=[u[1]!*v[2]!-u[2]!*v[1]!,u[2]!*v[0]!-u[0]!*v[2]!,u[0]!*v[1]!-u[1]!*v[0]!],size=Math.hypot(...n)*mossColors[4*moss.indices[t]!+3]!;
+    area+=size;if(Math.abs(n[1]!)<0.35*Math.hypot(...n))upright+=size;
+  }
+  expect(upright).toBeLessThan(0.15*area);
+});
+
 test("moss runs on over the edge between two faces of rock",()=>{
   // A block's level top and upright front, four metres long.
   const mesh={positions:new Float32Array([0,1,0, 0,1,1, 4,1,1, 4,1,0, 0,0,1, 4,0,1]),

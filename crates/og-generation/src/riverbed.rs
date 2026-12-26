@@ -2,7 +2,8 @@
 //! water, collision and shading all receive the same exposed rock triangles.
 use crate::{place::pack, riparian};
 use og_api::wire::{
-    BasinCliff, GroundMesh, GroundSitesDesc, RiparianDesc, RiverbedResult, SplineMesh,
+    BasinCliff, CliffAging, Color, GroundMesh, GroundSitesDesc, RiparianDesc, RiverBlocksDesc,
+    RiverbedResult, SplineMesh,
 };
 use og_core::glam::{Quat, Vec2, Vec3, Vec3Swizzles, Vec4};
 use og_core::math::smoothstep;
@@ -22,20 +23,26 @@ pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String
     let mut sites = riparian::sites(&d, false)?;
     let boulders = {
         let sample = riparian::sampler(d.columns, d.size);
-        deposit(&mut sites, d.seed, |p| sample(p, &d.heights).0)?
+        let ground = |p| sample(p, &d.heights).0;
+        let water = |p| riparian::level_beside(&d, p);
+        deposit(&mut sites, d.seed, d.blocks.as_ref(), ground, water)?
     };
     let mut moss = SplineMesh::default();
     let mut moss_colors = Vec::new();
     if let Some(wet) = &d.seepage {
         let sample = riparian::sampler(d.columns, d.size);
         let (east, south) = og_core::math::sin_cos(d.drying_azimuth.to_radians());
-        for face in d.cliffs.iter().chain(&boulders) {
+        let blocks = d.blocks.as_ref().map_or(0, |_| boulders.len());
+        for (k, face) in d.cliffs.iter().chain(&boulders).enumerate() {
+            // A block is a body of its own: its sides drain, its top holds.
+            let block = k >= d.cliffs.len() + boulders.len() - blocks;
             skin(
                 &face.mesh,
                 &mut moss,
                 &mut moss_colors,
                 d.seed,
                 d.moss_fringe,
+                block,
                 |p, n, hollow| {
                     if p.xz().min_element() < 0.
                         || p.xz().cmpgt(d.size).any()
@@ -59,7 +66,11 @@ pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String
                     } else {
                         0.
                     };
-                    let moisture = 0.39 + 0.5 * n.y + 0.62 * hollow - 0.29 * exposure - drainage;
+                    let moisture = if block {
+                        0.72 - 1.1 * (1. - n.y) - 0.15 * exposure
+                    } else {
+                        0.39 + 0.5 * n.y + 0.62 * hollow - 0.29 * exposure - drainage
+                    };
                     wet * (moisture + 0.7 * streak + 0.6 * grain) - 0.4
                 },
             )?;
@@ -255,25 +266,35 @@ fn grade(d: &mut RiparianDesc) -> Result<Vec<f32>, String> {
 fn deposit(
     sites: &mut Vec<Placed>,
     seed: u32,
+    blocks: Option<&RiverBlocksDesc>,
     ground: impl Fn(Vec2) -> f32,
+    water: impl Fn(Vec2) -> Option<f32>,
 ) -> Result<Vec<BasinCliff>, String> {
     let mut occupied: BTreeMap<[i32; 3], Vec<(Vec3, f32)>> = BTreeMap::new();
     let mut rocks = Vec::new();
     let mut blanks = BTreeMap::new();
     let mut total = 0;
-    for site in sites.iter().filter(|s| s.kind == 1) {
+    let mut beds: Vec<&Placed> = sites.iter().filter(|s| s.kind == 1).collect();
+    // The largest first, the rest between them and against them.
+    let (cell, apart) = blocks.map_or((1.5, 1.), |b| (1.5f32.max(b.size), 0.66));
+    if blocks.is_some() {
+        beds.sort_by(|a, b| b.scale[0].total_cmp(&a.scale[0]));
+    }
+    for site in beds {
         let p = site.at.map(|x| x as f32);
         let centre = Vec3::from(p);
         let scale = Vec3::from(site.scale);
         let radius = scale.max_element() * 0.5;
         // The largest diameter is 0.89*(0.82+0.44+0.38) < 1.5 m.
-        let [x, y, z] = (centre / 1.5).floor().as_ivec3().to_array();
+        let [x, y, z] = (centre / cell).floor().as_ivec3().to_array();
         let mut overlap = false;
         for i in x - 1..=x + 1 {
             for j in y - 1..=y + 1 {
                 for k in z - 1..=z + 1 {
                     if let Some(near) = occupied.get(&[i, j, k]) {
-                        overlap |= near.iter().any(|&(q, r)| centre.distance(q) < radius + r);
+                        overlap |= near
+                            .iter()
+                            .any(|&(q, r)| centre.distance(q) < apart * (radius + r));
                     }
                 }
             }
@@ -282,8 +303,22 @@ fn deposit(
             continue;
         }
         let variant = og_core::hash::hash_words(p.map(|v| u64::from(v.to_bits()))) as u32 % 16;
-        let blank = match blanks.entry(variant) {
+        // A small one needs no more than its corners.
+        let small = blocks.is_some() && site.scale[0] < 0.35;
+        let blank = match blanks.entry((variant, small)) {
             std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::btree_map::Entry::Vacant(e) if blocks.is_some() => {
+                e.insert(rock(&Rock {
+                    seed: seed ^ variant,
+                    size: Vec3::ONE.as_dvec3(),
+                    jointed: 0.75,
+                    anisotropy: 0.3,
+                    ledges: u32::from(!small && variant % 3 == 0),
+                    chips: if small { 3 } else { 7 },
+                    detail: u32::from(!small),
+                    ..Default::default()
+                })?)
+            }
             std::collections::btree_map::Entry::Vacant(e) => e.insert(rock(&Rock {
                 seed: seed ^ variant,
                 size: Vec3::ONE.as_dvec3(),
@@ -313,7 +348,10 @@ fn deposit(
         let origin = (lo + hi) * 0.5;
         // Abrasion pulls a jointed blank towards a rounded envelope. Apply
         // the same radial deformation on both sides of every UV split.
-        let wear = 0.42 + 0.21 * (variant as f32 / 15.);
+        let spread = variant as f32 / 15.;
+        let wear = blocks.map_or(0.42 + 0.21 * spread, |b| {
+            b.wear * (0.7 + 0.6 * spread).min(1.)
+        });
         let worn = |v: [f32; 3]| {
             let p = Vec3::from(v) - origin;
             p.lerp(p.normalize_or_zero() * 0.44, wear) * scale
@@ -335,7 +373,9 @@ fn deposit(
             .extend(blank.uvs.iter().flatten().map(|u| u * scale.x));
         let vertices = mesh.positions.as_chunks_mut::<3>().0;
         // Its sides may bulge; what faces down is what a gap shows under.
-        let under = |n: &[f32; 3]| n[1] < -0.2;
+        // A block's sides lean with it.
+        let down = if blocks.is_some() { -0.6 } else { -0.2 };
+        let under = |n: &[f32; 3]| n[1] < down;
         let gap = (vertices.iter().zip(mesh.normals.as_chunks::<3>().0))
             .filter(|(_, n)| under(n))
             .map(|(&[x, y, z], _)| y - ground(Vec2::new(x, z)))
@@ -356,16 +396,39 @@ fn deposit(
             .entry([x, y, z])
             .or_default()
             .push((centre, radius));
+        let splash = blocks.map_or(0., |b| b.splash);
+        let level = water(centre.xz()).filter(|_| splash > 0.);
+        let aging = level.map(|level| wetted(&mesh, level, splash));
         rocks.push(BasinCliff {
             layer: Some(0),
             bed: 0.,
             mesh,
-            aging: None,
+            aging,
             tint: None,
         });
     }
     sites.retain(|s| s.kind != 1);
     Ok(rocks)
+}
+
+/// What the splash of water at `level` leaves on a block: wet as far up as it
+/// reaches, and darkened by what grows where it never dries.
+fn wetted(mesh: &SplineMesh, level: f32, splash: f32) -> CliffAging {
+    let amounts = (mesh.positions.as_chunks::<3>().0.iter())
+        .flat_map(|p| {
+            let wet = 1. - smoothstep(0.35 * splash, splash, p[1] - level);
+            [255. * wet, 200. * wet, 0., 0.].map(|v| v.round() as u8)
+        })
+        .collect();
+    let color = |r, g, b| Color { r, g, b };
+    CliffAging {
+        amounts,
+        patch: 0.6,
+        patchiness: 0.6,
+        fade: color(1., 1., 1.),
+        stain: color(0.5, 0.49, 0.42),
+        moss: color(1., 1., 1.),
+    }
 }
 
 /// A face's rock as one surface: which point each vertex is, the points and
@@ -504,6 +567,7 @@ fn skin(
     colors: &mut Vec<f32>,
     seed: u32,
     fringe: f32,
+    alone: bool,
     growth: impl Fn(Vec3, Vec3, f32) -> f32,
 ) -> Result<(), String> {
     let Surface {
@@ -540,7 +604,8 @@ fn skin(
     let lie = Lie::new(&points, &triangles, |p| growth(p, Vec3::Y, 1.) > -1.);
     // A seam still draws more moss than the face beside it, but by a share of
     // what the rock about them does.
-    let growth = |p: Vec3, n: Vec3, hollow: f32| match lie.at(p) {
+    // Rock that lies `alone` has none beside it.
+    let growth = |p: Vec3, n: Vec3, hollow: f32| match lie.at(p).filter(|_| !alone) {
         Some((wide, sheltered)) => growth(
             p,
             wide.lerp(n, 0.1).normalize_or(n),

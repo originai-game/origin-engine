@@ -2826,6 +2826,41 @@ pub fn basin(
 ) -> Result<BasinResult> {
 }
 
+/// Blocks that lie along a river's banks, as under a cliff or in a gorge, where the water has not carried them far: thickest at the waterline, thinner up the bank.
+#[og::desc]
+pub struct RiverBlocksDesc {
+    /// How much of the bank they take where they lie thickest. Near 1 they lie against one another.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub cover: f32,
+    /// How far up the bank from the waterline the last of them lie.
+    #[og::default(2)]
+    #[og::min(0.1)]
+    #[og::max(20)]
+    #[og::unit(m)]
+    pub width: f32,
+    /// The longest one's length. A few are near as long, most of them under a third of it.
+    #[og::default(0.9)]
+    #[og::min(0.1)]
+    #[og::max(4)]
+    #[og::unit(m)]
+    pub size: f32,
+    /// How round the water has worn them: 0 the joints' own edges, 1 a cobble.
+    #[og::default(0.12)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub wear: f32,
+    /// How high over the river the splash keeps them wet and dark. 0: as dry as the rest.
+    #[og::default(0.35)]
+    #[og::min(0)]
+    #[og::max(5)]
+    #[og::unit(m)]
+    pub splash: f32,
+}
+
 /// River deposits and attached plants in the basin's corner-relative frame.
 #[og::desc]
 pub struct RiparianDesc {
@@ -2868,6 +2903,8 @@ pub struct RiparianDesc {
     #[og::min(0)]
     #[og::max(20000)]
     pub mossShoots: f32,
+    /// Angular blocks along the banks in place of the few rounded boulders of the bed. They come in RiverbedResult.boulders, collide, and carry moss on what faces up where `seepage` wets them. Only for riverbed.
+    pub blocks: Option<RiverBlocksDesc>,
     /// Placement stream.
     pub seed: u32,
 }

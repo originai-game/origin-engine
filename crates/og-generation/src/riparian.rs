@@ -14,6 +14,9 @@ use std::collections::BTreeSet;
 
 pub fn og_procgen_riparian(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
     let d = validated(desc)?;
+    if d.blocks.is_some() {
+        return Err("blocks need the bed that riverbed grades".into());
+    }
     Ok(pack(&sites(&d, true)?, [0.; 3], 0.))
 }
 
@@ -33,6 +36,18 @@ pub(super) fn validated(desc: Option<&[u8]>) -> Result<RiparianDesc, String> {
     }
     if !(0. ..=20000.).contains(&d.moss_shoots) {
         return Err("mossShoots must be 0..20000 a square metre".into());
+    }
+    if let Some(b) = &d.blocks {
+        let share = |v: f32| (0. ..=1.).contains(&v);
+        if !share(b.cover) || !share(b.wear) {
+            return Err("blocks' cover and wear must be 0..1".into());
+        }
+        if !(0.1..=20.).contains(&b.width)
+            || !(0.1..=4.).contains(&b.size)
+            || !(0. ..=5.).contains(&b.splash)
+        {
+            return Err("blocks' width must be 0.1..20 m, size 0.1..4 m and splash 0..5 m".into());
+        }
     }
     let n = d.columns as usize;
     let h = &d.heights;
@@ -106,10 +121,36 @@ pub(super) fn sampler(columns: u32, size: Vec2) -> impl Fn(Vec2, &[f32]) -> (f32
     }
 }
 
+/// A river at the point of its course nearest to `at`: how far off that is,
+/// half the river's width there, its level and its speed. A fall drops from its
+/// lip to its foot as a thrown body does.
+fn course(river: &BasinRiver, at: Vec2) -> Option<[f32; 4]> {
+    let stations = river.stations.as_chunks::<9>().0;
+    (stations.windows(2).zip(0..))
+        .map(|(w, i)| {
+            let (a, b) = (w[0], w[1]);
+            let start = Vec2::new(a[0], a[2]);
+            let delta = Vec2::new(b[0], b[2]) - start;
+            let t = ((at - start).dot(delta) / delta.length_squared().max(1e-8)).clamp(0., 1.);
+            let lerp = |k: usize| a[k] + t * (b[k] - a[k]);
+            let distance = at.distance(start + t * delta);
+            let down = if river.falls.contains(&i) { t * t } else { t };
+            let level = a[1] + down * (b[1] - a[1]);
+            [distance, 0.5 * lerp(3), level, lerp(5)]
+        })
+        .min_by(|a, b| a[0].total_cmp(&b[0]))
+}
+
+/// The level of the river nearest to `at`.
+pub(super) fn level_beside(d: &RiparianDesc, at: Vec2) -> Option<f32> {
+    (d.rivers.iter().filter_map(|r| course(r, at)))
+        .min_by(|a, b| (a[0] - a[1]).total_cmp(&(b[0] - b[1])))
+        .map(|c| c[2])
+}
+
 /// Is `p` under the sea, a lake or a river? A river's level is that of the
 /// nearest point of the course, as `og_env::river::River` answers physics, and
-/// what its flow climbs where rock stops it: its velocity head, `v² / 2g`. A
-/// fall drops from its lip to its foot as a thrown body does.
+/// what its flow climbs where rock stops it: its velocity head, `v² / 2g`.
 fn submerged(d: &RiparianDesc, p: Vec3) -> bool {
     let sea = d.sea.is_some_and(|level| p.y < level);
     let lake = || {
@@ -128,24 +169,9 @@ fn submerged(d: &RiparianDesc, p: Vec3) -> bool {
     };
     let river = || {
         d.rivers.iter().any(|river| {
-            let stations = river.stations.as_chunks::<9>().0;
-            let nearest = stations
-                .windows(2)
-                .zip(0..)
-                .map(|(w, i)| {
-                    let (a, b) = (w[0], w[1]);
-                    let start = Vec2::new(a[0], a[2]);
-                    let delta = Vec2::new(b[0], b[2]) - start;
-                    let t = ((p.xz() - start).dot(delta) / delta.length_squared().max(1e-8))
-                        .clamp(0., 1.);
-                    let lerp = |k: usize| a[k] + t * (b[k] - a[k]);
-                    let distance = p.xz().distance(start + t * delta);
-                    let down = if river.falls.contains(&i) { t * t } else { t };
-                    let level = a[1] + down * (b[1] - a[1]);
-                    (distance, 0.5 * lerp(3), level + lerp(5) * lerp(5) / 19.62)
-                })
-                .min_by(|a, b| a.0.total_cmp(&b.0));
-            nearest.is_some_and(|(distance, half, level)| distance <= half && p.y < level)
+            course(river, p.xz()).is_some_and(|[distance, half, level, speed]| {
+                distance <= half && p.y < level + speed * speed / 19.62
+            })
         })
     };
     sea || lake() || river()
@@ -193,8 +219,15 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
             let pool = falls.contains(&i);
             let start = if pool { end } else { Vec2::new(a[0], a[2]) };
             let delta = end - start;
-            let reach = a[3].max(b[3]) * 0.5 + if pool { 2.3 } else { 1.1 };
-            for (kind, pitch) in [(1, 0.46), (0, d.gravel_spacing)] {
+            let boulders = d.blocks.as_ref().map_or(0.46, |b| 0.16 * b.size);
+            for (kind, pitch) in [(1, boulders), (0, d.gravel_spacing)] {
+                let blocks = d.blocks.as_ref().filter(|_| kind == 1);
+                let belt = match blocks {
+                    Some(b) => b.width,
+                    None if pool => 2.3,
+                    None => 1.1,
+                };
+                let reach = a[3].max(b[3]) * 0.5 + belt;
                 let lo = ((start.min(end) - Vec2::splat(reach)).max(Vec2::ZERO) / pitch)
                     .floor()
                     .as_ivec2();
@@ -242,13 +275,17 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
                         let lerp = |k: usize| a[k] + t * (b[k] - a[k]);
                         let radius = 0.5 * lerp(3);
                         let bank = dist - radius;
-                        if bank > if pool { 2.3 } else { 1.1 } {
+                        if bank > belt {
                             continue;
                         }
                         let (y, normal) = sample(p, h);
                         let depth = lerp(1) - y;
-                        if normal.y < if kind == 1 { 0.26 } else { 0.46 }
-                            || depth < if pool { -1.4 } else { -0.88 }
+                        let highest = if pool { 1.4f32 } else { 0.88 };
+                        let highest = blocks.map_or(highest, |b| highest.max(b.width));
+                        let steepest = if kind == 1 { 0.26 } else { 0.46 };
+                        // Loose blocks lie no steeper than some fifty degrees.
+                        if normal.y < blocks.map_or(steepest, |_| 0.64)
+                            || depth < -highest
                             || depth > 0.85
                         {
                             continue;
@@ -269,7 +306,12 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
                         let patch = perlin2(d.seed, p.x * 1.7, p.y * 1.7);
                         let toe =
                             (1. - bank.abs() / 0.72).max(0.) * (1. - depth.abs() / 0.85).max(0.);
-                        let chance = if kind == 1 {
+                        let chance = if let Some(b) = blocks {
+                            // The current keeps the middle of the channel clear.
+                            let ashore = smoothstep(-0.35 * radius, 0., bank);
+                            let near = 1. - smoothstep(0.3, 1., bank / b.width);
+                            b.cover * ashore * near * (1. + 0.8 * patch)
+                        } else if kind == 1 {
                             0.04 + 0.5 * rim + 0.21 * shear + 0.56 * toe
                         } else {
                             (0.64 + patch - 0.39 * bank.abs() + 0.55 * rim) * (1. - 0.88 * shear)
@@ -277,7 +319,10 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
                         if rng.range_f32(0., 1.) >= chance {
                             continue;
                         }
-                        let width = if kind == 1 {
+                        let width = if let Some(b) = blocks {
+                            let u = rng.range_f32(0., 1.);
+                            b.size * (0.15 + 0.85 * u * u * u)
+                        } else if kind == 1 {
                             rng.range_f32(0.24, 0.89) * (0.82 + rim * 0.44 + 0.38 * toe)
                         } else if !cushions {
                             // Fine fragments dominate by count. Fast reaches winnow
@@ -327,7 +372,16 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
                                 kind
                             },
                             at,
-                            normal,
+                            // A block lies more level than the bank, bedded
+                            // in it on the uphill side.
+                            blocks.map_or(normal, |_| {
+                                let lean = Vec3::new(
+                                    rng.range_f32(-0.2, 0.2),
+                                    0.,
+                                    rng.range_f32(-0.2, 0.2),
+                                );
+                                (normal.lerp(Vec3::Y, 0.6) + lean).normalize()
+                            }),
                             [width, thick, width * rng.range_f32(0.58, 0.98)],
                             rng.range_f32(0., std::f32::consts::TAU),
                             wetness,
