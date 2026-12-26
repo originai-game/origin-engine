@@ -16,11 +16,11 @@
 //!   `rivers`, `channels`, `preserve`, `materials`, `edit`, `streets`)
 //!   with its time in ms and its `change` from the stage before (net and
 //!   mean metres per sample, the largest, volume in m³); each layer's
-//!   coverage; its `roads`, each with its length and where it fords or bridges
-//!   water (and the flow there, by which `ford` and `deep` choose); its
-//!   `cliffs`' faces, triangles and megabytes; each
-//!   scatter projected onto it (points, per hectare, points
-//!   outside or in holes); and the timings.
+//!   coverage; its `roads`, each with its length, its `steepest` ten metres, its
+//!   height every 25 m (`profile`) and where it fords or bridges water (and
+//!   the flow there, by which `ford` and `deep` choose); its `cliffs`' faces,
+//!   triangles and megabytes; each scatter projected onto it (points, per
+//!   hectare, points outside or in holes); and the timings.
 //! - `hillshade.png` (sun from the top left), `height.png` (low green to
 //!   high white, sea blue, contours about ten over the range), `slope.png`
 //!   (green flat to purple at 60° and over), `layers.png` (the layers'
@@ -265,7 +265,16 @@ impl crate::action::Action for PreviewTerrainAction {
             );
         }
         for (k, road) in report["roads"].as_array().into_iter().flatten().enumerate() {
-            let _ = writeln!(human, "  road {k}: {} m", road["length"]);
+            let steepest = &road["steepest"];
+            let _ = writeln!(
+                human,
+                "  road {k}: {} m, steepest {:.0}% over 10 m from {} m along, at x {} z {}",
+                road["length"],
+                steepest["grade"].as_f64().unwrap_or(0.0) * 100.0,
+                steepest["from"],
+                steepest["x"],
+                steepest["z"],
+            );
             for c in road["crossings"].as_array().into_iter().flatten() {
                 let _ = writeln!(
                     human,
