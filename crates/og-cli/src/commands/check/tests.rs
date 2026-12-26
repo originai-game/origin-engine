@@ -335,3 +335,20 @@ fn a_phone_game_is_told_the_actions_no_thumb_can_reach() {
         None
     );
 }
+
+#[test]
+fn a_design_the_project_lacks_is_an_error_where_it_is_named() {
+    let files = [(
+        "skin.ts".into(),
+        "import type { Skin } from '@origingame/engine/ui';
+export const SKIN: Skin = { parts: {}, designs: { playing: 'design/none.png' } };"
+            .into(),
+    )];
+    let mut report = empty_report();
+    parts::check_files(Path::new("."), &files, &mut report);
+    assert_eq!(report.diagnostics.len(), 1, "{}", report.raw);
+    assert_eq!(
+        (report.diagnostics[0].code, report.diagnostics[0].line),
+        (9112, Some(2))
+    );
+}

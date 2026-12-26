@@ -37,7 +37,7 @@ import { pathToFileURL } from "node:url";
 import { attachRenderer, loadNativeHost, native } from "./index.ts";
 import { readProject, readStringTables } from "./project.ts";
 import { nativePlatform } from "./platform.ts";
-import { encodePng, type Image } from "./png.ts";
+import { decodePng, encodePng, type Image } from "./png.ts";
 import { captureRawFrame } from "./probe-capture.ts";
 import { collectPlaytests } from "./playtest-files.ts";
 import { beginBundle, createEngine, type Engine, type GameToken } from "../runtime.ts";
@@ -45,8 +45,8 @@ import type { RunControl, RunOutput } from "./run.ts";
 import { og } from "../index.ts";
 import { mount, renderers, untrack } from "../ui/index.ts";
 import { skinPages } from "./ui-skin.ts";
-import { cellName, checkFrame, formatText, measureFrame, measureScale, mergeFindings, plainText, RULES, screensFromHelp, screensFromPlaytest, type UiCell, type UiFinding, type UiFrameSnapshot, type UiMeasure } from "./ui-check.ts";
-import { sheet, type SheetCell } from "./ui-sheet.ts";
+import { cellName, checkFrame, formatText, measureFrame, measureScale, mergeFindings, plainText, designText, RULES, screensFromHelp, screensFromPlaytest, type UiCell, type UiFinding, type UiFrameSnapshot, type UiMeasure } from "./ui-check.ts";
+import { compare, sheet, type SheetCell } from "./ui-sheet.ts";
 import { readNativeUiFrame } from "./ui-frame.ts";
 
 /**
@@ -269,10 +269,10 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     script: string,
     seconds: number,
     variants: ReadonlyArray<{ scale: number }>,
-  ): Promise<Array<{ frame: UiFrameSnapshot | null; image: Image | null; plain: string[]; warnings: string[]; tier: string }>> => {
+  ): Promise<Array<{ frame: UiFrameSnapshot | null; image: Image | null; plain: string[]; designs: Readonly<Record<string, string>>; warnings: string[]; tier: string }>> => {
     const vp = BREAKPOINTS[bp]!;
     let engine: Engine | undefined;
-    const out: Array<{ frame: UiFrameSnapshot | null; image: Image | null; plain: string[]; warnings: string[]; tier: string }> = [];
+    const out: Array<{ frame: UiFrameSnapshot | null; image: Image | null; plain: string[]; designs: Readonly<Record<string, string>>; warnings: string[]; tier: string }> = [];
     let tier = "none";
     const overflow = /^'[^']+' is laid out \d+ px past the \d+x\d+ screen/;
     try {
@@ -323,7 +323,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
           }
         }
         const sampled = captureSample(warnings);
-        out.push({ ...sampled, warnings, tier });
+        out.push({ ...sampled, designs: untrack(() => renderers.get(engine!.id)?.skin()?.designs) ?? {}, warnings, tier });
       }
       return out;
     } finally {
@@ -471,6 +471,8 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   const measures: UiMeasure[] = [];
   /** Each screen's parts in the engine's plain look. */
   const plain: Record<string, string[]> = {};
+  /** The picture each screen is made from (`Skin.designs`); null for one without. */
+  const designs: Record<string, string | null> = {};
   const images: Image[] = [];
   const t0 = performance.now();
   for (const screen of screens) for (const bp of bps) for (const locale of locales) {
@@ -483,6 +485,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
       const { scale } = variants[vi]!;
       const run = results[vi]!;
       const r = { frame: run.frame, image: run.image };
+      designs[screen.name] = run.designs[screen.name] ?? null;
       const cell: UiCell = { screen: screen.name, breakpoint: bp, locale, style: "", layout: "", scale, highContrast };
       const index = cells.length;
       const uiFrame = join("cells", `${index}.uiframe.json`);
@@ -534,10 +537,20 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
       const file = join(outDir, `sheet-${screen.name}.png`);
       writeFileSync(file, encodePng(img));
       sheets.push(file);
+      const design = designs[screen.name];
+      const now = mine.map((c) => images[c.index]).find((i) => i);
+      if (!design || !now) continue;
+      const compared = join(outDir, `compare-${screen.name}.png`);
+      try {
+        writeFileSync(compared, encodePng(compare(decodePng(new Uint8Array(readFileSync(resolve(root!, design)))), now)));
+        sheets.push(compared);
+      } catch (e) {
+        process.stderr.write(`${command}: ${design}: ${(e as Error).message}\n`);
+      }
     }
     writeFileSync(join(outDir, "index.json"), JSON.stringify({ project: project_, sheets: sheets.map((s) => basename(s)), axes: { screens: screens.map((s) => s.name), breakpoints: bps, locales: locales.map((l) => l || "game"), scales }, cells: cells.map((c) => ({ ...c, locale: c.locale || "game" })) }, null, 1) + "\n");
     if (argv.includes("--json")) process.stdout.write(JSON.stringify({ sheets, index: join(outDir, "index.json"), cells: cells.length, findings: findings.length, uncheckedCount }) + "\n");
-    else process.stdout.write(`${command}: ${cells.length} cell(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s; ${sheets.map((s) => basename(s)).join(", ")}; ${join(outDir, "index.json")}\n`);
+    else process.stdout.write(`${command}: ${cells.length} cell(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s; ${sheets.map((s) => basename(s)).join(", ")}; ${join(outDir, "index.json")}\n${designText(designs)}\n`);
     return exitCode;
   }
   if (argv.includes("--json")) process.stdout.write(JSON.stringify({ cells: cells.length, findings, measures: measures.length, plainParts: plain, frames, report: join(outDir, "check.json"), uncheckedCount }) + "\n");

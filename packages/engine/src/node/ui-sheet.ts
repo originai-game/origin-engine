@@ -127,3 +127,19 @@ export function sheet(cells: readonly SheetCell[], cols: number, height: number,
   }
   return out;
 }
+
+/** A screen's design over the screen as it is now, both as wide as the narrower. */
+export function compare(design: Image, now: Image): Image {
+  const width = Math.min(design.width, now.width);
+  const [a, b] = [design, now].map((img) => fit(img, Math.max(1, Math.round((img.height * width) / img.width)))) as [Image, Image];
+  const row = LINE + 4;
+  const out = blank(GAP * 2 + Math.max(a.width, b.width), GAP * 3 + row * 2 + a.height + b.height);
+  let y = GAP;
+  for (const [name, img] of [["DESIGN", a], ["NOW", b]] as const) {
+    label(out, GAP, y, name, 2);
+    y += row;
+    for (let v = 0; v < img.height; v++) out.rgba.set(img.rgba.subarray(v * img.width * 4, (v + 1) * img.width * 4), ((y + v) * out.width + GAP) * 4);
+    y += img.height + GAP;
+  }
+  return out;
+}
