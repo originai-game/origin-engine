@@ -278,6 +278,21 @@ impl CommandInfo {
     }
 }
 
+/// The steps that play the game as its player would, which the runtime
+/// registers: name, usage, doc.
+pub const PLAYERS: [(&str, &str, &str); 2] = [
+    (
+        "go",
+        "go:<an entity's name | x,z | road:<ford | bridge | end | metres along it>>",
+        "play the entity GameDesc.go names there, with the player's own actions: a car along the terrain's road, a walker round what stands in its way. It fails, saying where it stopped and what is ahead, when it gets no nearer for 8 seconds",
+    ),
+    (
+        "play",
+        "play:<name>[:args]",
+        "play the game by one of its own GameDesc.play functions until it is done",
+    ),
+];
+
 /// The actions the engine ships: name, usage, doc (IDL
 /// `commands.CoreAction`, plus `help`).
 pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
