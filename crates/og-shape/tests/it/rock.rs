@@ -71,3 +71,44 @@ fn chips_never_expose_the_clipping_box() {
         }
     }
 }
+
+#[test]
+fn a_jointed_rock_stands_on_square_sides() {
+    // How much of its surface lies along its bedding or its two sets of joints, within 11°.
+    let squareness = |jointed: f64, seed: u32| {
+        let mesh = rock(&Rock {
+            seed,
+            size: DVec3::new(1.6, 0.6, 1.1),
+            jointed,
+            dip: 0.0,
+            ledges: 0,
+            relief: 0.0,
+            detail: 0,
+            ..Rock::default()
+        })
+        .unwrap();
+        let (mut all, mut along) = (0.0, 0.0);
+        for tri in mesh.indices.as_chunks::<3>().0 {
+            let [a, b, c] = tri.map(|i| DVec3::from(mesh.positions[i as usize].map(f64::from)));
+            let area = (b - a).cross(c - a);
+            all += area.length();
+            if area.normalize_or_zero().abs().max_element() > 0.98 {
+                along += area.length();
+            }
+        }
+        along / all
+    };
+    for seed in [1, 37, 83, 749] {
+        let [round, half, square] = [0.0, 0.5, 1.0].map(|j| squareness(j, seed));
+        assert!(
+            round < half && half < square,
+            "seed {seed}: {round} {half} {square}"
+        );
+        assert!(square > 0.66, "seed {seed}: {square}");
+    }
+    let wrong = Rock {
+        jointed: 1.1,
+        ..Rock::default()
+    };
+    assert!(rock(&wrong).is_err());
+}
