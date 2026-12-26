@@ -45,12 +45,15 @@ pub struct Bond {
     /// From a towards b.
     pub normal: Vec3,
     pub area: f32,
-    /// Smallest principal second moment of the cooked contact section (m⁴).
-    pub section_inertia: f32,
-    /// Polar second moment of the section (m⁴).
-    pub polar_inertia: f32,
-    /// Furthest contact vertex from its centroid (m).
-    pub section_radius: f32,
+    /// The way across the contact section it spreads least; `normal` ×
+    /// `section_axis` is the way it spreads most.
+    pub section_axis: Vec3,
+    /// The section's principal second moments (m⁴): by its spread along
+    /// `section_axis`, and across it.
+    pub section_inertia: [f32; 2],
+    /// How far the section reaches from its centroid (m), along
+    /// `section_axis` and across it.
+    pub section_reach: [f32; 2],
 }
 
 /// What the cook makes of a source with a `fracture` block: chunks (the

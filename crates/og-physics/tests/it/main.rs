@@ -26,6 +26,8 @@ mod joint_axes;
 mod joints;
 #[path = "../lanes.rs"]
 mod lanes;
+#[path = "../masonry.rs"]
+mod masonry;
 #[path = "../non_finite.rs"]
 mod non_finite;
 #[path = "../parented.rs"]

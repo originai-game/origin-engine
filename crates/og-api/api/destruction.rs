@@ -86,7 +86,7 @@ pub struct Destructible {
     #[og::max(4)]
     #[og::tunable]
     pub friction: f32,
-    /// The stress its bonds hold pulled apart, as a fraction of strength (shear and compression keep strength's); 1 is tension at strength. At 0.1 or below, with strength above 0, a standing block also needs its weight within the middle third of what bears it from below, or it comes loose whole.
+    /// The stress its bonds hold pulled apart, as a fraction of strength (shear and compression keep strength's); 1 is tension at strength. At 0.1 or below, with strength above 0, its joints only press, as masonry's do: they open where they would pull and bear on what stays shut, and a standing block with nothing under it comes loose whole.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(1)]

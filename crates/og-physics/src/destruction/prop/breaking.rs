@@ -127,8 +127,7 @@ pub fn break_masonry(
     cause: &mut Option<u32>,
 ) {
     let (a, s) = (at.a, at.s);
-    let masonry = s.mat.limits.shear_elastic.is_finite()
-        && s.mat.limits.tension_elastic <= 0.1 * s.mat.limits.shear_elastic;
+    let masonry = s.mat.limits.masonry();
     let anchors = p.anchors;
     if anchors && tick.is_multiple_of(REST_EVERY) && masonry {
         let up = -(frame.1.inverse() * gravity).normalize_or_zero();
