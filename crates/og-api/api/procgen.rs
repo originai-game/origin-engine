@@ -2096,7 +2096,7 @@ pub struct CliffWeatheringDesc {
 /// One of the rocks a cliff's beds are of.
 #[og::desc]
 pub struct CliffRockDesc {
-    /// What the layer's colour is multiplied by, linear, 0 to 1.99 each. Sandstone stained by iron over a grey layer: 1.7, 1.05, 0.6; dark shale: 0.45, 0.45, 0.48.
+    /// What the layer's colour is multiplied by, linear, 0 to 1.99 each. Sandstone stained by iron over a grey layer: 1.36, 1.03, 0.76; dark shale: 0.5, 0.5, 0.52.
     #[og::default(1, 1, 1)]
     pub color: Color,
     /// How many of the beds are of it, beside the other rocks' shares.
