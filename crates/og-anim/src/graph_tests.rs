@@ -899,7 +899,7 @@ impl AnimationEnvironment for SlopedGround {
             } else {
                 Some(SurfaceHit {
                     body: self.0,
-                    point: Vec3::new(origin.x, 0.0, origin.z),
+                    point: Vec3::new(origin.x, if origin.z > 0.26 { 0.09 } else { 0. }, origin.z),
                     normal: Vec3::Y,
                 })
             })
@@ -1289,6 +1289,19 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
     world.step().unwrap();
     let toe = anim.output(e).unwrap().nodes[8];
     assert!(toe.transform_point3(Vec3::new(0., -0.02, 0.10)).y.abs() < 0.001);
+    // The heel stays on the lower tread's side of the edge, but the bent
+    // toe extends over it. A rise outside the controller's budget is a wall.
+    for (step_height, expected) in [(0.08, 0.), (0.10, 0.09)] {
+        let mut lock = world.get::<FootLock>(right).unwrap();
+        lock.step_height = step_height;
+        world.insert(right, lock).unwrap();
+        world.step().unwrap();
+        let tip = anim.output(e).unwrap().nodes[8].transform_point3(Vec3::new(0., -0.02, 0.10));
+        assert!(
+            tip.z > 0.2 && (-0.001..0.01).contains(&(tip.y - expected)),
+            "{tip:?}"
+        );
+    }
 }
 
 #[test]

@@ -579,7 +579,45 @@ pub(super) fn prepare_foot_lock(
                     .fold(f32::NEG_INFINITY, f32::max)
             }
         };
-        let penetration = depth + (h.point - goal).dot(h.normal);
+        let mut penetration = depth + (h.point - goal).dot(h.normal);
+        // A pivot on the lower tread can leave the other end of the shoe
+        // inside the riser. Keep the pivot's horizontal anchor and body;
+        // only raise the IK target. Fade in the rise over a shoe's travel.
+        if fl.step_height > 0. && h.normal.y > 0.999 && total > 0. {
+            // Native clips only mark the ankle and toe bones. On a pitched
+            // shoe the heel behind the ankle or the cap beyond the last
+            // joint can reach the tread first. Extend clearance, not locks.
+            if surface.is_none()
+                && !estimated
+                && let Some(tip) = tip
+            {
+                let [heel, ball] = offsets.map(|p| foot_model.rotation * (p / total));
+                let back = (heel - ball).normalize_or_zero() * heel.length() * 0.4;
+                for edge in [heel + back, tip + (tip - ball) * 0.12] {
+                    let point = goal + frame.transform_vector3(tilt * edge);
+                    penetration = penetration.max((h.point - point).dot(h.normal));
+                }
+            }
+            let span = soles[1] - soles[0];
+            let along = span.with_y(0.).normalize_or_zero() * span.length();
+            let mut lift = 0.0f32;
+            for end in [-0.65, 1.85] {
+                let edge = goal + along * end;
+                for i in 0..=4 {
+                    let ahead = i as f32 / 4.;
+                    let probe = edge + along * (end.signum() * ahead);
+                    let Some(step) = cast(probe.with_y(h.point.y))? else {
+                        continue;
+                    };
+                    let rise = step.point.y - h.point.y;
+                    if step.normal.y >= 0.999 && rise > 0.001 && rise <= fl.step_height {
+                        lift = lift.max(rise * (1. - ahead * 0.8));
+                        break;
+                    }
+                }
+            }
+            penetration += lift;
+        }
         if matches!(lock, Lock::Held(..)) {
             // Preserve the anchor in the contact plane as the shoe rolls.
             goal += h.normal * penetration.clamp(0., fl.ground_reach);

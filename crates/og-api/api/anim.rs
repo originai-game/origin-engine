@@ -274,7 +274,7 @@ pub struct AnimationPlayer {
 
 /// Runs a blend-tree graph (og.anim.graph) on a skeleton: its layers' state machines pick motions by up to 32 named parameters (`params` + one-shot `triggers`, set by name with `og.anim.setParams`).
 /// On an og.Flipbook or og.Skeleton2D entity a GraphDesc.sprite graph drives it instead. A flipbook shows the heaviest clip (an upper override layer at weight 0.5 or more wins) at its rate, cutting on frame ends and keeping the phase within a state or sync group; a 2D skeleton blends the two heaviest clips and cross-fades over a transition's `fade`. Additive layers and masks are skeleton-only.
-/// Walking example for `src/main.ts`. Install the pack with `og apply --ops '[{"op":"installPack","kind":"anim","pack":"quaternius-ual"}]'`. W walks, Shift+W runs, A/D turn even at rest. The clip rates match the 1.35 and 4.9 m/s thresholds to the mannequin's stride lengths. The controller sweeps the extracted motion against colliders, so don't also set its `move`. Both feet use automatic support throughout.
+/// Controller example for `src/main.ts`. Install the pack with `og apply --ops '[{"op":"installPack","kind":"anim","pack":"quaternius-ual"}]'`. W walks, Shift+W runs, A/D turn, Space jumps at rest or in motion. The clip rates match the 1.35 and 4.9 m/s thresholds to the mannequin's stride lengths. The controller owns travel and gravity, so leave root motion off. The stride keeps its phase under the jump layer. `air` switches to landing during descent at rest or on contact while running. `blend` restores the stride on descent. `floor` smooths the visual body's height on steps without moving its collider. Set `jumpSpeed` in m/s, `stepHeight` and `snapDistance` in metres. The same walk and foot IK handle both directions on stairs.
 #[doc = r#"```ts
 import { defineSystem, og } from '@origingame/engine';
 
@@ -283,37 +283,64 @@ function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
   return r.value;
 }
 
+const stepHeight = 0.25;
+const feet = ['foot_l', 'foot_r'];
 const drive = defineSystem('Drive', {
-  reads: [og.Input], writes: [og.Transform, og.AnimationGraph],
+  reads: [og.Input], writes: [og.Transform, og.AnimationGraph, og.CharacterController, og.FootLock],
 }, (_, time, w) => {
   const actor = w.find('walker')!;
+  const motor = w.find('motor')!;
+  const tr = must(w.get(motor, og.Transform));
   const down = (name: string) => og.input.action(w, name)?.down === true;
   const turn = Number(down('left')) - Number(down('right'));
+  let yaw = og.transform.heading(tr.quaternion);
   if (turn) {
-    const heading = og.transform.heading(must(w.get(actor, og.Transform)).quaternion);
-    const yaw = heading + turn * time.scaledDt * (down('walk') ? 0.4 : 2.4);
-    must(w.set(actor, og.Transform, { quaternion: og.transform.fromHeading(yaw) }));
+    yaw += turn * time.scaledDt * (down('walk') ? 0.4 : 2.4);
+    must(w.set(motor, og.Transform, { quaternion: og.transform.fromHeading(yaw) }));
   }
   const target = !down('walk') ? 0 : down('run') ? 4.9 : 1.35;
-  const last = must(w.get(actor, og.AnimationGraph)).params[0] ?? 0;
+  const [last = 0, , wasAir, weight = 0, previousY = tr.position.y] = must(w.get(actor, og.AnimationGraph)).params;
   const step = (target === 0 ? 4.2 : 3) * time.scaledDt;
   const speed = Math.max(last - step, Math.min(last + step, target));
-  must(og.anim.setParams(w, actor, { speed, move: speed > 0 }));
+  const body = must(w.get(motor, og.CharacterController));
+  const move = { x: speed * Math.sin(yaw), y: 0, z: speed * Math.cos(yaw) };
+  must(w.set(motor, og.CharacterController, { jump: down('jump'), move }));
+  const flying = !body.grounded && (body.velocity.y !== 0 || wasAir === 1);
+  const run = Math.min(1, speed / 4.9);
+  const descent = Math.min(1, Math.max(0, -body.velocity.y / Math.max(0.01, body.jumpSpeed)));
+  // At rest, unfold the legs before contact. Don't restart launch if input
+  // changes during the landing fade. A running stride already reaches down.
+  const air = flying && (descent === 0 || (wasAir === 1 && (speed > 0 || descent < 0.5)));
+  const limit = 1 - run * 0.28 - (0.6 + 0.05 * run) * descent;
+  const blend = flying ? Math.min(limit, weight + time.scaledDt / 0.16)
+    : Math.max(0, weight - time.scaledDt / 0.4);
+  const y = tr.position.y;
+  const floor = body.grounded && !wasAir ? previousY + (y - previousY) * Math.min(1, time.scaledDt * 10) : y;
+  must(w.set(actor, og.Transform, { position: { x: 0, y: floor - y, z: 0 } }));
+  must(og.anim.setParams(w, actor, { speed, move: speed > 0, air, blend, floor }));
+  const support = speed > 0 ? Number(descent > 0) : Math.min(1, Math.max(0, (descent - 0.65) / 0.3));
+  for (const bone of feet) {
+    must(w.set(w.find(bone)!, og.FootLock, { weight: flying ? support : 1 }));
+  }
 });
 
 const follow = defineSystem('Follow', {
-  phase: 'late', reads: [og.Transform], writes: [og.Camera],
+  phase: 'late', reads: [og.AnimationGraph], writes: [og.Camera, og.Transform],
 }, (_, _time, w) => {
-  const { x, y, z } = must(w.get(w.find('walker')!, og.Transform)).position;
+  // Physics moved the capsule after IK. Keep the pose at the height IK used.
+  const actor = w.find('walker')!;
+  const { x, y, z } = must(w.get(w.find('motor')!, og.Transform)).position;
+  const floor = must(w.get(actor, og.AnimationGraph)).params[4];
+  must(w.set(actor, og.Transform, { position: { x: 0, y: floor - y, z: 0 } }));
   const camera = must(w.resource(og.Camera));
-  camera.position = { x: x + 3, y: y + 1.3, z: z + 3 };
-  camera.quaternion = og.transform.lookAt(camera.position, { x, y: y + 1, z });
+  camera.position = { x: x + 3, y: floor + 1.3, z: z + 3 };
+  camera.quaternion = og.transform.lookAt(camera.position, { x, y: floor + 1, z });
   camera.fov = 34;
 });
 
 export default og.game({ tick: 60, seed: 1, systems: [drive, follow], start(w) {
   for (const [name, control] of Object.entries({
-    walk: 'KeyW', run: 'ShiftLeft', left: 'KeyA', right: 'KeyD',
+    walk: 'KeyW', run: 'ShiftLeft', left: 'KeyA', right: 'KeyD', jump: 'Space',
   })) must(og.input.defineAction(w, { name, bindings: [{ control }] }));
   const ground = must(w.spawn({ position: { x: 0, y: -0.25, z: 0 } }));
   must(w.insert(ground, og.Collider, { shape: 'box', size: { x: 100, y: 0.5, z: 100 } }));
@@ -321,16 +348,19 @@ export default og.game({ tick: 60, seed: 1, systems: [drive, follow], start(w) {
     { x: 0, y: 0, z: 0 }, { x: -0.52, y: -0.85, z: -0.63 }) }));
   must(w.insert(sun, og.DirectionalLight, { intensity: 1.6, castShadow: true }));
   const id = 'base/anim/quaternius-ual/ual1-root-motion';
-  const actor = must(w.instantiate(must(og.load.gltf(w, id)), { name: 'walker' }));
+  const motor = must(w.spawn({ name: 'motor' }));
+  const actor = must(w.instantiate(must(og.load.gltf(w, id)), { name: 'walker', parent: motor }));
   const anim = must(og.load.animation(w, id));
-  must(w.insert(actor, og.Collider, { shape: 'capsule', radius: 0.34,
+  must(w.insert(motor, og.Collider, { shape: 'capsule', radius: 0.34,
     height: 1.1, offset: { x: 0, y: 0.89, z: 0 } }));
-  must(w.insert(actor, og.CharacterController, { stepHeight: 0.25, snapDistance: 0.3 }));
-  must(w.insert(actor, og.Skeleton, { asset: anim.skeleton, rootJoint: 0,
-    rootMotion: 'planar', rootMotionMode: 'controller' }));
+  must(w.insert(motor, og.CharacterController, { stepHeight, snapDistance: 0.3, jumpSpeed: 3.8 }));
+  must(w.insert(actor, og.Skeleton, { asset: anim.skeleton, rootJoint: 0, rootMotion: 'off' }));
   const graph = must(og.anim.graph(w, {
-    clips: anim.clips, params: ['speed', 'move'],
+    clips: anim.clips, params: ['speed', 'move', 'air', 'blend', 'floor'],
     motions: {
+      launch: { kind: 'clip', clip: 'Jump_Start', looping: false },
+      float: { kind: 'clip', clip: 'Jump_Loop' },
+      land: { kind: 'clip', clip: 'Jump_Land', looping: false },
       idle: { kind: 'clip', clip: 'Idle_Loop' },
       walk: { kind: 'clip', clip: 'Walk_Loop', speed: 1.35 / 0.975 },
       run: { kind: 'clip', clip: 'Jog_Fwd_Loop', speed: 4.9 * 14 / 75 },
@@ -345,12 +375,20 @@ export default og.game({ tick: 60, seed: 1, systems: [drive, follow], start(w) {
     ], transitions: [
       { from: 'stand', to: 'move', fade: 0.18, conditions: [{ param: 'move', op: 'eq', value: 1 }] },
       { from: 'move', to: 'stand', fade: 0.22, conditions: [{ param: 'move', op: 'eq', value: 0 }] },
+    ] }, { name: 'jump', entry: 'land', weightParam: 'blend', states: [
+      { name: 'launch', motion: 'launch', duration: 0.44 },
+      { name: 'float', motion: 'float' },
+      { name: 'land', motion: 'land' },
+    ], transitions: [
+      { from: 'land', to: 'launch', fade: 0, conditions: [{ param: 'air', op: 'eq', value: 1 }] },
+      { to: 'land', fade: 0.17, conditions: [{ param: 'air', op: 'eq', value: 0 }] },
+      { from: 'launch', to: 'float', fade: 0.1, exit: 0.65 },
     ] }],
   }));
   must(w.insert(actor, og.AnimationGraph, { asset: graph }));
-  for (const bone of ['foot_l', 'foot_r']) {
+  for (const bone of feet) {
     must(w.insert(must(w.spawn({ parent: actor, name: bone })), og.FootLock, {
-      skeleton: actor, bone, groundReach: 0.35, pelvisDrop: 0.06,
+      skeleton: actor, bone, groundReach: 0.35, stepHeight, pelvisDrop: 0.06,
       maxPlantSpeed: 1.4, maxDistance: 0.55, release: 0.2,
     }));
   }
@@ -688,6 +726,11 @@ pub struct FootLock {
     #[og::unit(m)]
     #[og::tunable]
     pub groundReach: f32,
+    /// With groundReach, probe ahead of the toe and behind the heel for flat steps up to this rise. Set to the controller's stepHeight. Zero uses only the original support ray.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub stepHeight: f32,
     /// Maximum pelvis lowering towards the ground; zero disables it.
     #[og::min(0)]
     #[og::unit(m)]

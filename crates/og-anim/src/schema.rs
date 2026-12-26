@@ -615,6 +615,9 @@ pub struct FootLock {
     /// Ray reach above and below the animated foot; zero disables grounding.
     #[reflect(name = "groundReach", min = 0, unit = "m", tunable)]
     pub ground_reach: f32,
+    /// Maximum tread rise to check under the heel and toe. Zero uses the pivot alone.
+    #[reflect(name = "stepHeight", min = 0, unit = "m", tunable)]
+    pub step_height: f32,
     /// Maximum pelvis lowering to reach the ground; zero disables it.
     #[reflect(name = "pelvisDrop", min = 0, unit = "m", tunable)]
     pub pelvis_drop: f32,
@@ -641,6 +644,7 @@ impl Default for FootLock {
             max_distance: 0.5,
             max_plant_speed: 0.3,
             ground_reach: 0.0,
+            step_height: 0.0,
             pelvis_drop: 0.0,
             ankle_height: 0.0,
             always_ground: false,
