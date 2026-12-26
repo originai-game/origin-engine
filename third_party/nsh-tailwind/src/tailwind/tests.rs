@@ -1767,6 +1767,17 @@ fn font_tokens_are_tailwinds_sans_and_mono() {
             .font_family,
         Some(FontFamily::new("Fira Code"))
     );
+    // A list keeps its names' quotes, which are read with it; one name needs none.
+    assert_eq!(
+        styled_in(&theme, "font-['Big_Shoulders','ZCOOL_XiaoWei']")
+            .text
+            .font_family,
+        Some(FontFamily::new("'Big Shoulders','ZCOOL XiaoWei'"))
+    );
+    assert_eq!(
+        styled_in(&theme, "font-['Fira_Code']").text.font_family,
+        Some(FontFamily::new("Fira Code"))
+    );
     assert_ne!(parse(&theme, "font-sans").deps() & deps::THEME, 0);
 }
 
