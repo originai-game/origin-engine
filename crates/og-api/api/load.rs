@@ -380,7 +380,7 @@ pub fn fontInfo(
 ) -> Result<FontInfo> {
 }
 
-/// Load a cooked sound for the audio module. Sounds are `.wav`, `.mp3`, `.ogg` (Vorbis) and `.flac` files under assets/ (and procedural `file.sfx` declarations): og cook decodes each to 16-bit PCM and encodes it to QOA, so every format plays, streams and loops the same. The asset id keeps the source's extension (`audio/theme.mp3`).
+/// Load a cooked sound for the audio module. Sounds are `.wav`, `.mp3`, `.ogg` (Vorbis) and `.flac` files under assets/, each declared in content/ by `file.import({ kind: "sound", source: "assets/audio/theme.mp3" })`, and procedural `file.sfx` declarations: og cook decodes each to 16-bit PCM and encodes it to QOA, so every format plays, streams and loops the same. The asset id is the declaration's path in content/ (`audio/theme.mp3` from `content/audio/theme.mp3.ts`).
 /// A long sound can be cooked in chunks that follow the playheads (SoundInfo.chunks), so it is never resident whole; it plays sample for sample as the whole file would. A sound cooked in chunks cannot join a streaming group.
 pub fn sound(
     /// The world that owns the sound.

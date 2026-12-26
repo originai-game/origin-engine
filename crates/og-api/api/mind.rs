@@ -129,7 +129,7 @@ pub fn context(
 
 /// Issue an asynchronous `mind.complete` request through `og.platform` carrying `entity`'s assembled context and `desc.prompt`, returning its platform request number.
 ///
-/// The answer is `og.platform.result(world, request)` once og.PlatformAnswered names it: its data is `{ text, actions? }`, or its error is `unavailable` (nothing here answers: no platform's mind and no `mind.complete` action in the game's server, og.mind's module page says how to write one), `timeout` (the server took over 20 s), `offline`, `rate_limited` or the code the server refused with. Ask `og.platform.supports(world, "mind.complete")` first and play written lines when it is false.
+/// The answer is `og.platform.result(world, request)` once og.PlatformAnswered names it: its data is `{ text, actions? }`, each action a `{ action, target?, payload? }` for og.mind.dispatchAction, or its error is `unavailable` (nothing here answers: no platform's mind and no `mind.complete` action in the game's server, og.mind's module page says how to write one), `timeout` (the server took over 20 s), `offline`, `rate_limited` or the code the server refused with. Ask `og.platform.supports(world, "mind.complete")` first and play written lines when it is false.
 pub fn request(
     /// The world.
     world: World,
