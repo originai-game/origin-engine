@@ -441,6 +441,11 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
         "Run one step the first tick the expectation holds, while the script goes on: `on:state:depth>0=>screenshot:ford.png` before the steps that get there. Recorded as an `expect:` is: if the script's last step is done and it never held, it fails the run.",
     ),
     (
+        "replay",
+        "replay:<file.input.json>",
+        "Give the game again exactly what a recording was given, each input on its tick (`og play --save <name>.input.json`, a project path): the first step of a game just opened. While the simulation is the same it is the same run to the bit, so what is drawn can be compared before and after a change of looks: `replay:takes/ford.input.json;screenshot:after.png`. `go` and `play` steps find their way anew in a game that changed; a recording does not, and drives into the new wall.",
+    ),
+    (
         "invariant",
         "invariant:<an expect: form but region, frame and audio>",
         "From now on, check the expectation after every tick: the first tick it fails is an assertion violation (the probe's `assertions`, `og run --json`'s) with the tick and the observed value, which fails `og run` (exit 1) and the playtest.",

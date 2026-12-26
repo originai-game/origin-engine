@@ -66,6 +66,11 @@ pub(crate) struct Schedule {
     /// The steps done since `steps` last read them, the oldest dropped
     /// past [`super::steps::MAX_DONE`].
     pub(super) done: VecDeque<super::steps::Done>,
+    /// What the game was given since `steps` last read it, while it holds
+    /// the clock: each input and each step done at once, with its tick and
+    /// its place in it. `replay` gives it again.
+    #[cfg(not(feature = "publish"))]
+    pub(super) given: Vec<Value>,
 }
 
 /// The command channel: the registered actions and the ones modules push.

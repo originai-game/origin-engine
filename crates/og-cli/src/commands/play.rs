@@ -1,4 +1,4 @@
-//! `og play ["<steps>"] [--save tests/<name>.og.ts | <name>.mp4]`: plays the
+//! `og play ["<steps>"] [--save tests/<name>.og.ts | <name>.mp4 | <name>.input.json]`: plays the
 //! game by steps, a call at a time.
 //!
 //! The first call opens the game: `og run` beside the terminal, its probe
@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -44,8 +44,11 @@ pub struct PlayReq {
     #[serde(default)]
     pub steps: Option<String>,
     /// Keep everything played since the game was opened: a test
-    /// (`tests/<name>.og.ts`), which plays the steps again and so follows a
-    /// game that changed, or a video of them (`<name>.mp4`).
+    /// (`tests/<name>.og.ts`) or a video (`<name>.mp4`), which play the steps
+    /// again and so find their way in a game that changed; or the input
+    /// itself, tick by tick (`<name>.input.json`), which the step
+    /// `replay:<name>.input.json` gives a game just opened: the same run to
+    /// the bit, to compare its pictures before and after a change of looks.
     #[serde(default)]
     pub save: Option<String>,
     /// Frame size `WxH` the game opens at (1280x720).
@@ -121,6 +124,13 @@ struct Open {
     /// The first step that failed after the game had gone on for it: what
     /// was played from there is no script.
     broken: Option<String>,
+    /// What `--save` wrote since: no source of the game.
+    saved: Vec<PathBuf>,
+}
+
+/// What the game was given since it was opened, a JSON line each.
+fn given_path(root: &Path, port: u16) -> PathBuf {
+    root.join(".og").join(format!("play-{port}.given.jsonl"))
 }
 
 fn state_path(root: &Path, port: u16) -> PathBuf {
@@ -191,6 +201,7 @@ impl Open {
             gone(self.pid);
         }
         let _ = fs::remove_file(state_path(root, self.port));
+        let _ = fs::remove_file(given_path(root, self.port));
     }
 }
 
@@ -304,8 +315,10 @@ fn open(root: &Path, port: u16, req: &PlayReq) -> Result<Open, String> {
         ready: false,
         played: Vec::new(),
         broken: None,
+        saved: Vec::new(),
     };
     game.write(root)?;
+    File::create(given_path(root, port)).map_err(|e| e.to_string())?;
     // It outlives this call; one that ends during it is reaped.
     std::thread::spawn(move || child.wait());
     Ok(game)
@@ -313,7 +326,8 @@ fn open(root: &Path, port: u16, req: &PlayReq) -> Result<Open, String> {
 
 /// Waits until a game being opened answers, in this call or a later one when
 /// this is cut short.
-fn wait_open(root: &Path, game: &mut Open) -> Result<(), String> {
+/// `first` is what it plays before the call's own steps, if anything.
+fn wait_open(root: &Path, game: &mut Open, first: Option<&str>) -> Result<(), String> {
     // It waits for silence, not for the whole start: a first cook writes its
     // progress to the log for minutes, and a game that still writes is not stuck.
     let mut seen = 0;
@@ -325,17 +339,18 @@ fn wait_open(root: &Path, game: &mut Open) -> Result<(), String> {
         }
         if answers(game.port) {
             // The hold is the calls' from here on.
-            let script = format!("resume;{FIRST}");
-            let first = ask(game.port, json!({ "script": script, "hold": true }))
-                .and_then(|_| settle(game.port, |_| ()));
-            if let Err(e) = first {
+            let script = std::iter::once("resume").chain(first);
+            let script = script.collect::<Vec<_>>().join(";");
+            let played = ask(game.port, json!({ "script": script, "hold": true }))
+                .and_then(|_| settle(root, game.port, |_| ()));
+            if let Err(e) = played {
                 gone(game.pid);
                 if alive(game.pid) {
                     return Err(e);
                 }
                 break "the game ended as it opened".to_owned();
             }
-            game.played.push(FIRST.into());
+            game.played.extend(first.map(str::to_owned));
             game.ready = true;
             return game.write(root);
         }
@@ -369,9 +384,21 @@ fn ask(port: u16, params: Value) -> Result<Value, String> {
 }
 
 /// Reads until no step is left, telling each as it is done: the last answer.
-fn settle(port: u16, mut tell: impl FnMut(Played)) -> Result<Value, String> {
+/// What the game was given meanwhile is kept for `--save`.
+fn settle(root: &Path, port: u16, mut tell: impl FnMut(Played)) -> Result<Value, String> {
+    let path = given_path(root, port);
+    let mut kept = (OpenOptions::new().append(true).open(&path))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     loop {
         let read = ask(port, json!({}))?;
+        let given = read["given"].as_array().into_iter().flatten();
+        kept.write_all(
+            given
+                .map(|g| format!("{g}\n"))
+                .collect::<String>()
+                .as_bytes(),
+        )
+        .map_err(|e| format!("{}: {e}", path.display()))?;
         for d in read["done"].as_array().into_iter().flatten() {
             tell(serde_json::from_value(d.clone()).map_err(|e| e.to_string())?);
         }
@@ -406,7 +433,7 @@ fn keep(game: &mut Open, texts: &[String], steps: &[CommandStep], done: &[Played
 }
 
 /// The newest file of the project written since the game was opened.
-fn changed(root: &Path, since_ms: u64) -> Option<PathBuf> {
+fn changed(root: &Path, game: &Open) -> Option<PathBuf> {
     const MADE: [&str; 5] = ["node_modules", "cooked", "dist", "og-out", "tests"];
     let mut dirs = vec![root.to_owned()];
     while let Some(dir) = dirs.pop() {
@@ -421,7 +448,8 @@ fn changed(root: &Path, since_ms: u64) -> Option<PathBuf> {
                 dirs.push(entry.path());
             } else if (meta.modified().ok())
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .is_some_and(|t| t.as_millis() as u64 > since_ms)
+                .is_some_and(|t| t.as_millis() as u64 > game.opened_at_ms)
+                && !game.saved.contains(&entry.path())
             {
                 return entry.path().strip_prefix(root).ok().map(Path::to_owned);
             }
@@ -483,9 +511,9 @@ fn film(root: &Path, game: &Open, tick: u64, rate: u32, to: &Path) -> Result<(),
 fn save_path(ctx: &ProjectCtx, to: &str) -> Result<PathBuf, String> {
     let path = ctx.resolve_caller_path(to);
     let test = to.ends_with(".og.ts");
-    if !test && !to.ends_with(".mp4") {
+    if !test && !to.ends_with(".mp4") && !to.ends_with(".input.json") {
         return Err(format!(
-            "--save {to}: name a test (`tests/<name>.og.ts`) or a video (`<name>.mp4`)"
+            "--save {to}: name a test (`tests/<name>.og.ts`), a video (`<name>.mp4`) or the input itself (`<name>.input.json`)"
         ));
     }
     if test && path.exists() {
@@ -497,7 +525,10 @@ fn save_path(ctx: &ProjectCtx, to: &str) -> Result<PathBuf, String> {
 }
 
 fn save(root: &Path, game: &Open, tick: u64, rate: u32, path: &Path) -> Result<(), String> {
-    if let Some(step) = &game.broken {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let input = name.ends_with(".input.json");
+    // Input is what it was, whatever came of the steps.
+    if let Some(step) = game.broken.as_ref().filter(|_| !input) {
         return Err(format!(
             "nothing is saved: `{step}` failed after the game had gone on for it; `og play quit`, then play it again without that step"
         ));
@@ -505,7 +536,13 @@ fn save(root: &Path, game: &Open, tick: u64, rate: u32, path: &Path) -> Result<(
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    if input {
+        let given = given_path(root, game.port);
+        let lines = fs::read_to_string(&given).map_err(|e| format!("{}: {e}", given.display()))?;
+        let given = lines.lines().collect::<Vec<_>>().join(",\n");
+        let take = format!("{{\"ticks\":{tick},\"given\":[\n{given}\n]}}\n");
+        return fs::write(path, take).map_err(|e| format!("{}: {e}", path.display()));
+    }
     match name.strip_suffix(".og.ts") {
         Some(name) => {
             fs::write(path, test_file(game, name)).map_err(|e| format!("{}: {e}", path.display()))
@@ -652,7 +689,10 @@ impl Action for PlayAction {
             None => open(root, port, &req).map_err(failed)?,
         };
         if !game.ready && !(quit && steps.is_empty()) {
-            wait_open(root, &mut game).map_err(failed)?;
+            // A recording begins at the game's first tick.
+            let replays =
+                (steps.iter().find(|s| s.action != "on")).is_some_and(|s| s.action == "replay");
+            wait_open(root, &mut game, (!replays).then_some(FIRST)).map_err(failed)?;
         }
 
         if !game.ready {
@@ -669,7 +709,7 @@ impl Action for PlayAction {
             json!({ "script": texts.join(";"), "hold": true })
         };
         let last = ask(port, asked).and_then(|_| {
-            settle(port, |mut step| {
+            settle(root, port, |mut step| {
                 step.files = (step.files.iter())
                     .map(|f| game.out.join(f))
                     .filter(|f| f.is_file())
@@ -708,13 +748,13 @@ impl Action for PlayAction {
             facts,
             saved: None,
         };
-        let stale = (!opened)
-            .then(|| changed(root, game.opened_at_ms))
-            .flatten();
+        let stale = (!opened).then(|| changed(root, &game)).flatten();
         let unsaved = to.is_some() && !ok;
         if let Some(path) = to.filter(|_| ok) {
             save(root, &game, answer.tick, answer.rate, &path).map_err(failed)?;
             answer.saved = Some(path.display().to_string());
+            game.saved.push(path);
+            game.write(root).map_err(failed)?;
         }
         if quit {
             game.close(root);
