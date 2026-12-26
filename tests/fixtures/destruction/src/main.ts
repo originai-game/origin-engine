@@ -23,6 +23,7 @@ const NAMES = Object.keys(PIECES) as Piece[];
 const QUAKE = { radius: 1.5, innerRadius: 0.8, damage: 6000, impulse: 2500 } as const;
 const BLOW = { radius: 0.5, innerRadius: 0.25, amount: 8000, impulse: 600 } as const;
 const STONE = { mass: 6, radius: 0.15, speed: 14, from: 3 } as const;
+const LOAD = { mass: 30_000, size: 1, top: 2.4 } as const;
 const FLOOR = { top: 0, half: 12 } as const;
 const RUBBLE_PENDING = 28;
 const SCATTERS = { "masonry-rubble": "rubble", "masonry-shards": "glass-shard" } as const;
@@ -60,6 +61,14 @@ function hurl(world: World, name: Piece): void {
   must(world.insert(e, og.Velocity, { linear: { x: 0, y: 1, z: -STONE.speed } }));
   must(world.insert(e, og.Mesh, { geometry: must(og.render.sphereGeometry(world, { radius: STONE.radius })), material: must(og.render.standardMaterial(world, { color: { r: 0.2, g: 0.2, b: 0.22 }, metalness: 1, roughness: 0.4 })), castShadow: true }));
   must(world.resource(Masonry)).stones += 1;
+}
+
+/** Lets a block go from `height` above the brick wall's top. */
+function load(world: World, height: number): void {
+  const p = PIECES["brick-wall"].at;
+  const e = must(world.spawn({ name: "load", position: { x: p.x, y: LOAD.top + LOAD.size / 2 + height, z: p.z } }));
+  must(world.insert(e, og.RigidBody, { kind: "dynamic", mass: LOAD.mass, ccd: true }));
+  must(world.insert(e, og.Collider, { shape: "box", size: { x: LOAD.size, y: LOAD.size, z: LOAD.size }, surfaceTag: SURFACE_STONE }));
 }
 
 const Masonries = defineSystem(
@@ -103,6 +112,7 @@ const Flagstones = defineSystem(
 );
 
 const commands: Record<string, CommandHandler> = {
+  load: (world, [height = "0"]) => load(world, Number(height)),
   quake: (world, [x = "0", z = "0"]) => quake(world, { x: Number(x), y: 0, z: Number(z) }),
   blow: (world, [name = "cast-pillar"]) => {
     if (!(name in PIECES)) throw new Error(`no masonry named ${name}`);

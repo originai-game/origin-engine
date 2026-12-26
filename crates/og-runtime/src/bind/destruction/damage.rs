@@ -42,10 +42,12 @@ pub(super) fn gather_hits(
     for ev in ctx.events_bytes(l.collision.0)? {
         let v: record::CollisionStarted = row(&l.collision.1, &ev)?;
         let point = v.point;
-        // The solver's impulse is that of the step that made the contact,
-        // which for a fast body is a speculative one (rapier opens it
-        // before they touch, and that step barely pushes): the hit is at
-        // least its closing speed times the pair's reduced mass.
+        // Two bodies meeting hand over their closing speed times their
+        // reduced mass. The solver's impulse is another thing: for a fast
+        // body that of a speculative step (rapier opens the contact before
+        // they touch, and that step barely pushes), and for one that bears
+        // a load its weight too, which is the stress solver's to judge. It
+        // stands in only where a mass is not known.
         let (ea, eb) = (v.a, v.b);
         let closing = v.relative_velocity.dot(v.normal).max(0.0);
         let (reduced_a, reduced_b) = (
@@ -53,11 +55,11 @@ pub(super) fn gather_hits(
             mass_of(ctx, l, &st.props, assets, settings, eb),
         );
         let reduced = match (reduced_a, reduced_b) {
-            (Mass::Finite(a), Mass::Finite(b)) => a * b / (a + b),
-            (Mass::Finite(m), Mass::Infinite) | (Mass::Infinite, Mass::Finite(m)) => m,
-            _ => 0.0,
+            (Mass::Finite(a), Mass::Finite(b)) => Some(a * b / (a + b)),
+            (Mass::Finite(m), Mass::Infinite) | (Mass::Infinite, Mass::Finite(m)) => Some(m),
+            _ => None,
         };
-        let impulse = v.impulse.max(closing * reduced);
+        let impulse = reduced.map_or(v.impulse, |m| closing * m);
         let mut seen = None;
         for (side, of) in [("a", ea), ("b", eb)] {
             let Some(&k) = owner.get(&of) else {
