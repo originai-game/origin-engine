@@ -5395,7 +5395,7 @@ pub struct CreatureLimb {
     pub tipEnd: f32,
     /// The separate surface it makes (`antler`); empty: the body's.
     pub part: String,
-    /// The creature stands on its last bone. Such a limb needs three bones or more.
+    /// The creature stands on its last bone. Such a limb needs three bones or more. One whose bones are too short for the ground its longest leg stands on is refused, as when limbs of two animals are put together.
     pub foot: bool,
     /// Which way the coat lies: 1 towards its tip, -1 towards its root. Where the limb is sunk in its parent's flesh the parent's coat runs on over it.
     #[og::default(1)]

@@ -96,6 +96,7 @@ pub struct Grown {
 pub fn creature(c: &Creature) -> Result<Grown, String> {
     c.check()?;
     let mut body = Body::of(c);
+    body.stands(c)?;
     let mut names: Vec<String> = vec![c.limbs[0].part.clone()];
     for s in &body.strands {
         for part in core::iter::once(&s.part).chain(s.blobs.iter().map(|b| &b.mass.part)) {
