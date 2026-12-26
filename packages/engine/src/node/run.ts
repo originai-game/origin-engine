@@ -322,8 +322,8 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     const clip = hashOnly ? undefined : video;
     if (video) {
       cleanup.push(video.dispose);
-      if (!render || realtime || captureOnly || port !== undefined || watchFile || room || shared || forks)
-        fail("record requires a local fixed-step run with rendering, without forks");
+      const clash = Object.entries({ "--no-render": !render, "a paced run (add --headless)": realtime, "--capture-only": captureOnly, "--port": port !== undefined, "watching files": watchFile, "--room": room, "--shared": shared, "--forks": forks }).find(([, on]) => on);
+      if (clash) fail(`record draws every step of one local run: it does not go with ${clash[0]}`);
       if (argv.includes("--size") && (size.width !== video.width || size.height !== video.height)) fail("record dimensions must match --size");
       size = { width: video.width, height: video.height };
     }

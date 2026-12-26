@@ -63,6 +63,7 @@ export function recording(script: string, out: string, encode = true) {
   const width = Number(match?.[1]);
   const height = Number(match?.[2]);
   const fps = Number(frequency);
+  if (steps.length > 2) throw new Error("record: one clip a run; record another in its own run");
   if (steps.length !== 2 || verb !== "start" || start.args.length !== 4 || stop.args.length !== 1 || stop.args[0] !== "stop" ||
       !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.mp4$/.test(name) || !(width >= 2 && width <= 1920 && height >= 2 && height <= 1080) ||
       width % 2 || height % 2 || ![30, 60].includes(fps)) {
