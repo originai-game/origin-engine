@@ -180,6 +180,11 @@ pub(crate) struct Inspector {
     panel: Option<[f32; 4]>,
     /// The pointer as the filter last saw it, in CSS pixels.
     pointer: Vec2,
+    /// A press on the panel is held: it has the pointer until the release,
+    /// also outside it.
+    pressed: bool,
+    /// Paused frames that still present the UI: one more after it closed.
+    presents: bool,
     /// What the panel's controls did since the last frame.
     events: Vec<panel::Event>,
     /// What the last values showed where: the rows the events name.
@@ -235,6 +240,8 @@ impl Inspector {
             panel_node: None,
             panel: None,
             pointer: Vec2::ZERO,
+            pressed: false,
+            presents: false,
             events: Vec::new(),
             shown: panel::Shown::default(),
             values: None,

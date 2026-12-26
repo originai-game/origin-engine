@@ -256,7 +256,12 @@ fn frame_here(
     // The inspector's panel, built between the ticks and the frame: its
     // edits land between ticks (development builds).
     #[cfg(not(feature = "publish"))]
-    crate::author::inspector::frame(eng);
+    {
+        if held {
+            crate::author::inspector::present_paused(eng);
+        }
+        crate::author::inspector::frame(eng);
+    }
     // Drawn between the last two ticks by the accumulator's fraction
     // (RenderSettings.interpolate), or at the tick on a tick boundary.
     let after = eng.state.borrow().accumulator_ms;

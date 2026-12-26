@@ -2,6 +2,52 @@
 
 use super::*;
 
+/// Presents the panel of a paused game, whose UI no tick does, and hands it
+/// the input that is its own: the pointer over it, the keys while one of its
+/// text boxes has them.
+pub(crate) fn present_paused(eng: &Engine) {
+    let own = {
+        let Ok(mut rs) = eng.render.try_borrow_mut_detached() else {
+            return;
+        };
+        let Some(ins) = rs.inspector.as_mut() else {
+            return;
+        };
+        // The panel unmounts in the pump after it closed.
+        let unmounting = ins.last.is_some();
+        if !ins.open && !unmounting && !std::mem::take(&mut ins.presents) {
+            return;
+        }
+        ins.presents |= ins.open || unmounting;
+        let over = ins.over_panel(ins.pointer.x, ins.pointer.y);
+        (ins.open && (over || ins.pressed), ins.open && ins.editing)
+    };
+    let (pointer, keys) = own;
+    let mut released = false;
+    crate::bind::modules::paused_ui(eng, |input| {
+        released = input.released;
+        if !pointer {
+            input.pointer_inside = false;
+            (input.pressed, input.released, input.secondary_pressed) = (false, false, false);
+            input.wheel = Default::default();
+            input.pointers = Default::default();
+        }
+        if !keys {
+            input.keys.clear();
+            input.keys_held.clear();
+            input.keys_pressed.clear();
+            input.text.clear();
+            input.composition = None;
+        }
+    });
+    if released
+        && let Ok(mut rs) = eng.render.try_borrow_mut_detached()
+        && let Some(ins) = rs.inspector.as_mut()
+    {
+        ins.pressed = false;
+    }
+}
+
 /// Builds the panel for this frame and does what it asked: between ticks,
 /// before the frame is drawn.
 pub(crate) fn frame(eng: &Engine) {
@@ -22,6 +68,18 @@ pub(crate) fn frame(eng: &Engine) {
     let layouts = eng.state.borrow().layouts.clone();
     let (sounds, assets) = handle_names(eng);
     let camera = crate::host::api::resource_value(eng, "og.Camera").ok();
+    // Picking reads the scene, so before this holds it.
+    let pick_at = eng
+        .render
+        .try_borrow_mut_detached()
+        .ok()
+        .and_then(|mut rs| rs.inspector.as_mut()?.pick_at.take());
+    let picked = pick_at.map(|(x, y)| {
+        eng.probe
+            .borrow_mut()
+            .pick(&world, x, y)
+            .and_then(|v| v["entity"].as_str().map(str::to_string))
+    });
     let requests = {
         let Ok(mut rs) = eng.render.try_borrow_mut() else {
             return;
@@ -55,14 +113,7 @@ pub(crate) fn frame(eng: &Engine) {
         if ins.selected.is_some_and(|e| !world.is_alive(e)) {
             ins.selected = None;
         }
-        let probe = eng.probe.borrow();
-        if let Some((x, y)) = ins.pick_at.take() {
-            drop(probe);
-            let picked = eng
-                .probe
-                .borrow_mut()
-                .pick(&world, x, y)
-                .and_then(|v| v["entity"].as_str().map(str::to_string));
+        if let Some(picked) = picked {
             let probe = eng.probe.borrow();
             match picked.and_then(|id| probe.names().resolve(&world, &id)) {
                 Some(e) => {
@@ -103,6 +154,8 @@ pub(crate) fn frame(eng: &Engine) {
         drag(ins, &world, probe.names());
         std::mem::take(&mut ins.requests)
     };
+    // They write the world, or tick it.
+    drop(world);
     for r in requests {
         apply(eng, r);
     }

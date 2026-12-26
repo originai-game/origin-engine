@@ -38,30 +38,15 @@ impl Feed {
         d
     }
 
-    /// An entity's world pose by its bits, its parents' transforms and posed
-    /// bone attachment frames applied; `None` for a dead one or one without a transform.
-    pub(crate) fn world_pose(
-        ctx: &og_ecs::SystemContext<'_>,
-        bits: u64,
-    ) -> Option<og_core::math::Pose> {
-        let e = Entity::from_bits(bits);
-        if !ctx.is_alive(e) {
-            return None;
-        }
-        let mat = ctx.matrix_world(e).ok()?;
-        let (scale, quaternion, position) = mat.to_scale_rotation_translation();
-        Some((position, quaternion, scale))
-    }
-
     /// The tick's camera on a `vp` surface, which anchored nodes project
     /// with; none without an og.Camera.
     pub(crate) fn view(
         &self,
-        ctx: &og_ecs::SystemContext<'_>,
+        read: impl FnOnce(og_ecs::SchemaId) -> Option<Vec<u8>>,
         vp: &Viewport,
     ) -> Option<og_ui::view::WorldView> {
         let (id, layout) = self.camera.as_ref()?;
-        let bytes = ctx.resource_bytes(*id).ok()?;
+        let bytes = read(*id)?;
         let cam: crate::host::wire::record::Camera = layout.read(&bytes).ok()?;
         Some(crate::host::api::camera_of(
             &cam,
@@ -69,4 +54,18 @@ impl Feed {
             vp.height.max(1.0),
         ))
     }
+}
+
+/// Where an entity is by its bits, its parents' transforms and posed bone
+/// attachment frames applied (`matrix`); `None` for a dead one or one without
+/// a transform.
+pub(crate) fn position(
+    bits: u64,
+    matrix: impl FnOnce(Entity) -> Option<og_core::glam::Mat4>,
+) -> Option<og_core::glam::Vec3> {
+    Some(
+        matrix(Entity::from_bits(bits))?
+            .to_scale_rotation_translation()
+            .2,
+    )
 }

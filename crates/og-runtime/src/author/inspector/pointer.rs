@@ -71,6 +71,7 @@ pub(crate) fn filter(engine_id: u32, _world: &World, event: &InjectedInput) -> b
                 return true;
             }
             if ins.over_panel(*x, *y) {
+                ins.pressed |= *action == PointerAction::Down;
                 ins.tool.hover = None;
                 return false;
             }

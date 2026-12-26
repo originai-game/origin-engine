@@ -205,109 +205,23 @@ pub(crate) fn mount_back(
         .add_system(
             feed.desc(UI_END).write::<og_input::PauseIntent>(),
             move |ctx| {
-                if let Ok(eng) = engine(engine_id) {
-                    crate::bind::i18n::ensure_packs(&eng);
-                }
-                // Motion's clock: the tick's end, unscaled (a paused game's
-                // menus still move), never the wall clock.
                 let t = ctx.time();
-                let ui_time = t.seconds(t.tick + 1);
-                BUILDING.with(|b| b.set(None));
-                // The pack's images load once the core draws.
-                crate::present::ui::pack_images(engine_id);
-                let (mut warnings, mut missing) = (Vec::new(), Vec::new());
-                if let Some(eng) = engine(engine_id)
-                    .ok()
-                    .filter(|e| e.render.borrow_detached().ui.is_some())
-                    && let rs = &mut *eng.render.borrow_mut()
-                    && let crate::present::extract::RenderState {
-                        ui: Some(next),
-                        ui_draw,
-                        ui_faces,
-                        ui_icons,
-                        textures,
-                        geo,
-                        scene,
-                        models,
-                        geometries,
-                        fx,
-                        ..
-                    } = rs
-                {
-                    // Apply visual-only touch zone feedback from HostInputRouter.
-                    next.sync_materials(ui_draw, scene);
-                    {
-                        let router = crate::host::input_router::lock(&router_back);
-                        next.apply_zone_feedback(router.zone_feedback());
-                    }
-                    // The tick's camera and anchored entities.
-                    let view = feed.view(ctx, &eng.state.borrow().ui_frame.viewport());
-                    let glyphs = scene.ui.glyphs.clone();
-                    let mut atlas = glyphs.lock().unwrap_or_else(|e| e.into_inner());
-                    warnings = next.end(
-                        engine_id,
-                        (ui_faces, &mut atlas, ui_icons),
-                        view,
-                        (textures, &|h| scene.texture_size(h)),
-                        (ui_time, t.tick),
-                        t.rate.max(1),
-                        // What an `<Effect>` plays, by the handle the game
-                        // holds: og.load.vfx's effect, or og.load.emitter's
-                        // emitter as an effect of that one element.
-                        &|handle| {
-                            crate::bind::vfx::ui_effect(
-                                &eng,
-                                handle,
-                                &|h| scene.emitter(h).cloned(),
-                                &|h| scene.effect_material(h).cloned(),
-                                &|i| textures.get(i).map(|t| t.to_bits()),
-                            )
-                            .or_else(|| {
-                                crate::world::assets::index_of(handle)
-                                    .and_then(|i| fx.emitters.get(i))
-                                    .and_then(|h| scene.emitter(*h))
-                                    .map(og_ui::tree::EffectSource::of)
-                            })
-                        },
-                        &crate::author::probe::now_ms,
-                        Some(&|bits| ui_world::Feed::world_pose(ctx, bits).map(|p| p.0)),
-                        // What hides an anchored node with `occlusion`:
-                        // the meshes drawn as the tick started.
-                        &mut |from, to, skip| {
-                            crate::present::geometry::blocked(
-                                geo,
-                                scene,
-                                models,
-                                geometries,
-                                (from, to),
-                                skip,
-                            )
-                        },
-                    );
-                    missing = next.take_missing();
-                    // Export fresh read-only UiInputSnapshot for next frame's
-                    // Pre-Tick HostInputRouter (never touches og-input directly).
-                    let snapshot = next.export_input_snapshot();
-                    next.publish_frame_header(engine_id, &snapshot);
-                    crate::host::input_router::lock(&router_back).update_snapshot(snapshot);
-                }
-                ui_desc::sync_frame_header_revs(engine_id);
-                if !warnings.is_empty() {
-                    note_warnings(engine_id, ctx.time().tick, warnings);
-                }
-                // The characters the frame's texts draw that their faces lack,
-                // found by the core on the CPU: the same with a renderer or none.
-                // A character an installed font pack covers loads that pack
-                // instead: it draws from the next frame.
-                if let Ok(eng) = engine(engine_id) {
-                    crate::bind::i18n::frame_missed(&eng, &missing);
-                }
-                if !missing.is_empty()
-                    && let Ok(eng) = engine(engine_id)
-                {
-                    let missing = crate::bind::i18n::resolve_missing_chars(&eng, missing);
-                    crate::present::faces::warn_undrawn(&eng, ctx.time().tick, &missing);
-                }
+                let end = UiEnd {
+                    seconds: t.seconds(t.tick + 1),
+                    tick: t.tick,
+                    rate: t.rate,
+                };
+                end_ui(
+                    engine_id,
+                    &router_back,
+                    end,
+                    |vp| feed.view(|id| ctx.resource_bytes(id).ok(), vp),
+                    &|bits| {
+                        ui_world::position(bits, |e| {
+                            ctx.is_alive(e).then(|| ctx.matrix_world(e).ok()).flatten()
+                        })
+                    },
+                );
                 Ok(())
             },
         )
@@ -390,6 +304,176 @@ pub(crate) fn mount_back(
         actions,
         input_router,
     })
+}
+
+/// The moment a [`end_ui`] presents.
+struct UiEnd {
+    /// Motion's clock: the tick's end, unscaled (a paused game's menus still
+    /// move), never the wall clock.
+    seconds: f64,
+    tick: u64,
+    rate: u32,
+}
+
+/// The UI takes its frame's input, lays out and paints. `view` answers the
+/// camera anchored elements project with, `position` where an entity is.
+fn end_ui(
+    engine_id: u32,
+    router: &crate::host::input_router::SharedInputRouter,
+    end: UiEnd,
+    view: impl FnOnce(&Viewport) -> Option<og_ui::view::WorldView>,
+    position: &dyn Fn(u64) -> Option<og_core::glam::Vec3>,
+) {
+    if let Ok(eng) = engine(engine_id) {
+        crate::bind::i18n::ensure_packs(&eng);
+    }
+    BUILDING.with(|b| b.set(None));
+    // The pack's images load once the core draws.
+    crate::present::ui::pack_images(engine_id);
+    let (mut warnings, mut missing) = (Vec::new(), Vec::new());
+    if let Some(eng) = engine(engine_id)
+        .ok()
+        .filter(|e| e.render.borrow_detached().ui.is_some())
+        && let rs = &mut *eng.render.borrow_mut()
+        && let crate::present::extract::RenderState {
+            ui: Some(next),
+            ui_draw,
+            ui_faces,
+            ui_icons,
+            textures,
+            geo,
+            scene,
+            models,
+            geometries,
+            fx,
+            ..
+        } = rs
+    {
+        // Apply visual-only touch zone feedback from HostInputRouter.
+        next.sync_materials(ui_draw, scene);
+        {
+            let router = crate::host::input_router::lock(router);
+            next.apply_zone_feedback(router.zone_feedback());
+        }
+        // The tick's camera and anchored entities.
+        let view = view(&eng.state.borrow().ui_frame.viewport());
+        let glyphs = scene.ui.glyphs.clone();
+        let mut atlas = glyphs.lock().unwrap_or_else(|e| e.into_inner());
+        warnings = next.end(
+            engine_id,
+            (ui_faces, &mut atlas, ui_icons),
+            view,
+            (textures, &|h| scene.texture_size(h)),
+            (end.seconds, end.tick),
+            end.rate.max(1),
+            // What an `<Effect>` plays, by the handle the game
+            // holds: og.load.vfx's effect, or og.load.emitter's
+            // emitter as an effect of that one element.
+            &|handle| {
+                crate::bind::vfx::ui_effect(
+                    &eng,
+                    handle,
+                    &|h| scene.emitter(h).cloned(),
+                    &|h| scene.effect_material(h).cloned(),
+                    &|i| textures.get(i).map(|t| t.to_bits()),
+                )
+                .or_else(|| {
+                    crate::world::assets::index_of(handle)
+                        .and_then(|i| fx.emitters.get(i))
+                        .and_then(|h| scene.emitter(*h))
+                        .map(og_ui::tree::EffectSource::of)
+                })
+            },
+            &crate::author::probe::now_ms,
+            Some(position),
+            // What hides an anchored node with `occlusion`:
+            // the meshes drawn as the tick started.
+            &mut |from, to, skip| {
+                crate::present::geometry::blocked(geo, scene, models, geometries, (from, to), skip)
+            },
+        );
+        missing = next.take_missing();
+        // Export fresh read-only UiInputSnapshot for next frame's
+        // Pre-Tick HostInputRouter (never touches og-input directly).
+        let snapshot = next.export_input_snapshot();
+        next.publish_frame_header(engine_id, &snapshot);
+        crate::host::input_router::lock(router).update_snapshot(snapshot);
+    }
+    ui_desc::sync_frame_header_revs(engine_id);
+    if !warnings.is_empty() {
+        note_warnings(engine_id, end.tick, warnings);
+    }
+    // The characters the frame's texts draw that their faces lack,
+    // found by the core on the CPU: the same with a renderer or none.
+    // A character an installed font pack covers loads that pack
+    // instead: it draws from the next frame.
+    if let Ok(eng) = engine(engine_id) {
+        crate::bind::i18n::frame_missed(&eng, &missing);
+    }
+    if !missing.is_empty()
+        && let Ok(eng) = engine(engine_id)
+    {
+        let missing = crate::bind::i18n::resolve_missing_chars(&eng, missing);
+        crate::present::faces::warn_undrawn(&eng, end.tick, &missing);
+    }
+}
+
+/// The UI of a paused game whose inspector is open. No tick ends, so its
+/// panel would neither paint nor take a click: this presents the tree at the
+/// last tick's time with the input `takes` leaves of the frame's. What was
+/// for the game's own UI is dropped, as its clock stands still.
+#[cfg(not(feature = "publish"))]
+pub(crate) fn paused_ui(eng: &Engine, takes: impl FnOnce(&mut og_input::frame::InputFrame)) {
+    let Some(router) = eng.state.borrow().input_router.clone() else {
+        return;
+    };
+    let Ok(world) = eng.world_ref() else { return };
+    let mut input = {
+        let mut router = crate::host::input_router::lock(&router);
+        let input = router.build_ui_frame(None, Vec::new());
+        router.end_tick();
+        input
+    };
+    takes(&mut input);
+    let css = viewport_of(eng.id);
+    let unit = unit_of(eng, &css);
+    {
+        let frame = &mut eng.state.borrow_mut().ui_frame;
+        (frame.css, frame.unit, frame.input) = (css, unit, input.zoomed(unit));
+    }
+    let still = |on: bool| {
+        if let Some(ui) = eng.render.borrow_mut_detached().ui.as_mut() {
+            ui.still = on;
+            if !on {
+                // Played now, or not at all: the next tick's are its own.
+                ui.take_sounds();
+                ui.take_shakes();
+            }
+        }
+    };
+    let t = world.time();
+    let end = UiEnd {
+        seconds: t.seconds(t.tick),
+        tick: t.tick.saturating_sub(1),
+        rate: t.rate,
+    };
+    let feed = ui_world::Feed::of(&world);
+    still(true);
+    end_ui(
+        eng.id,
+        &router,
+        end,
+        |vp| feed.view(|id| world.resource_bytes(id).ok(), vp),
+        &|bits| {
+            ui_world::position(bits, |e| {
+                world
+                    .is_alive(e)
+                    .then(|| world.matrix_world(e).ok())
+                    .flatten()
+            })
+        },
+    );
+    still(false);
 }
 
 /// A tick that failed between begin and end leaves no frame open.

@@ -30,6 +30,9 @@ pub(crate) struct Spans {
 
 pub(crate) struct Ui {
     tree: Option<Tree>,
+    /// Presented between ticks, for a paused game's inspector
+    /// (`modules::paused_ui`).
+    pub(crate) still: bool,
     /// What the tree's class resolver was made for ([`Ui::sized`]): the
     /// font roles, high contrast, the UI box's size class and its exact size
     /// when a class reads it.
@@ -229,6 +232,7 @@ impl Ui {
             spans: Spans::default(),
             font: false,
             device: None,
+            still: false,
             stick: None,
             dpad: None,
             key_nav: None,
@@ -550,7 +554,14 @@ impl Ui {
             .as_ref()
             .map_or(og_input::Device::KeyboardMouse, |m| m.device());
         let rev = map.as_ref().map_or(0, |m| m.bindings_rev());
-        let state = |name: &str| map.as_ref().and_then(|m| m.state(name)).unwrap_or_default();
+        // Between ticks its actions still hold the last tick's edges.
+        let still = self.still;
+        let state = |name: &str| {
+            map.as_ref()
+                .filter(|_| !still)
+                .and_then(|m| m.state(name))
+                .unwrap_or_default()
+        };
         let mut fired: Vec<String> = std::mem::take(&mut self.fired);
         for a in og_input::ui_actions() {
             if state(&a.name).pressed && !fired.contains(&a.name) {
