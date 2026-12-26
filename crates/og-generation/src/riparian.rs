@@ -2,7 +2,7 @@
 //! centre and strands coarse material around the rim. Face cover samples
 //! actual triangle area so a vertical bank can carry several wet ledges.
 use crate::place::pack;
-use og_api::wire::{self, PlaceResult, RiparianDesc};
+use og_api::wire::{self, BasinRiver, PlaceResult, RiparianDesc};
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use og_core::math::{
     heightfield_triangle, quat_from_axis_angle, quat_from_rotation_arc, smoothstep,
@@ -50,21 +50,8 @@ pub(super) fn validated(desc: Option<&[u8]>) -> Result<RiparianDesc, String> {
     {
         return Err("invalid riparian bed or seepage".into());
     }
-    for river in &d.rivers {
-        let (s, tail) = river.stations.as_chunks::<9>();
-        if s.len() < 2
-            || !tail.is_empty()
-            || s.iter().any(|p| {
-                p.iter().any(|v| !v.is_finite() || v.abs() > 1e6)
-                    || p[3] <= 0.
-                    || p[4] <= 0.
-                    || p[5] < 0.
-                    || p[8] < 0.
-            })
-            || river.falls.iter().any(|&i| i as usize >= s.len() - 1)
-        {
-            return Err("invalid riparian river".into());
-        }
+    if !d.rivers.iter().all(sound) {
+        return Err("invalid riparian river".into());
     }
     if d.sea.is_some_and(|y| !y.is_finite())
         || d.lakes.iter().any(|lake| {
@@ -81,6 +68,21 @@ pub(super) fn validated(desc: Option<&[u8]>) -> Result<RiparianDesc, String> {
         return Err("invalid riparian lake or sea".into());
     }
     Ok(d)
+}
+
+/// Whether a river's stations and falls can be read as a channel.
+pub(super) fn sound(river: &BasinRiver) -> bool {
+    let (s, tail) = river.stations.as_chunks::<9>();
+    s.len() >= 2
+        && tail.is_empty()
+        && s.iter().all(|p| {
+            p.iter().all(|v| v.is_finite() && v.abs() <= 1e6)
+                && p[3] > 0.
+                && p[4] > 0.
+                && p[5] >= 0.
+                && p[8] >= 0.
+        })
+        && river.falls.iter().all(|&i| (i as usize) < s.len() - 1)
 }
 
 /// How deep the middle of a river boulder lies under the ground, as a share of

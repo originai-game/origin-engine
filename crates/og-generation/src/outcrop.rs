@@ -2,7 +2,7 @@
 //! one crossing per staggered joint cell, facing down the local gradient.
 use crate::place::pack;
 use og_api::wire::{self, OutcropBlocks, OutcropDesc};
-use og_core::glam::Vec2;
+use og_core::glam::{Vec2, Vec3};
 use og_core::math::{atan2, sin_cos};
 use og_core::rng::Rng;
 use og_worldgen::place::Placed;
@@ -14,6 +14,47 @@ const BLOCK: [[f32; 2]; 3] = [[1.08, 1.86], [1.18, 1.83], [0.66, 1.38]];
 /// The steps that spread points evenly over a cube: the powers of the root of
 /// x⁴ = x + 1 (Roberts 2018, the R3 sequence).
 const SPREAD: [f32; 3] = [0.819_172_5, 0.671_043_6, 0.549_700_5];
+
+/// Whether a block of half extents `half` (across, deep), turned by the sine
+/// and cosine `turn` about `at`, reaches into a channel.
+fn in_channel(channels: &[[Vec3; 2]], at: Vec2, half: Vec2, [s, c]: [f32; 2]) -> bool {
+    let local = |p: Vec3| {
+        let p = p.truncate() - at;
+        Vec2::new(p.x * c - p.y * s, p.x * s + p.y * c)
+    };
+    let outside = |p: Vec2| (p.abs() - half).max(Vec2::ZERO).length();
+    channels.iter().any(|&[a, b]| {
+        let wide = 0.5 * a.z.max(b.z);
+        let (a, b) = (local(a), local(b));
+        let far = half.length() + wide;
+        if a.min(b).cmpgt(Vec2::splat(far)).any() || a.max(b).cmplt(Vec2::splat(-far)).any() {
+            return false;
+        }
+        let along = b - a;
+        let to_segment = |p: Vec2| {
+            let t = ((p - a).dot(along) / along.length_squared().max(1e-8)).clamp(0., 1.);
+            p.distance(a + t * along)
+        };
+        // Where the course enters and leaves the block, if it crosses it.
+        let (mut enter, mut leave) = (0f32, 1f32);
+        for k in 0..2 {
+            if along[k].abs() < 1e-9 {
+                if a[k].abs() > half[k] {
+                    leave = -1.;
+                }
+            } else {
+                let (u, v) = ((-half[k] - a[k]) / along[k], (half[k] - a[k]) / along[k]);
+                enter = enter.max(u.min(v));
+                leave = leave.min(u.max(v));
+            }
+        }
+        enter <= leave
+            || outside(a).min(outside(b)) < wide
+            || [[1., 1.], [1., -1.], [-1., 1.], [-1., -1.]]
+                .iter()
+                .any(|&q| to_segment(half * Vec2::from(q)) < wide)
+    })
+}
 
 pub fn og_procgen_outcrop(desc: Option<&[u8]>) -> Result<OutcropBlocks, String> {
     let d: OutcropDesc = wire::decode(desc, "desc")?;
@@ -36,6 +77,14 @@ pub fn og_procgen_outcrop(desc: Option<&[u8]>) -> Result<OutcropBlocks, String> 
     {
         return Err("invalid outcrop grid, bedding, slope, variants, seepage or buried".into());
     }
+    if !d.rivers.iter().all(crate::riparian::sound) {
+        return Err("invalid outcrop river".into());
+    }
+    // Each stretch of a course: its ends' x, z and width.
+    let channels: Vec<[Vec3; 2]> = (d.rivers.iter())
+        .flat_map(|r| r.stations.as_chunks::<9>().0.windows(2))
+        .map(|w| [w[0], w[1]].map(|p| Vec3::new(p[0], p[2], p[3])))
+        .collect();
     let module = [d.joint, d.bed, d.joint];
     let sizes: Vec<[f32; 3]> = (1..=d.variants)
         .map(|i| {
@@ -117,6 +166,10 @@ pub fn og_procgen_outcrop(desc: Option<&[u8]>) -> Result<OutcropBlocks, String> 
                     let size: [f32; 3] = std::array::from_fn(|k| {
                         module[k] * rng.range_f32(BLOCK[k][0], BLOCK[k][1])
                     });
+                    let half = 0.5 * Vec2::new(size[0], size[2]);
+                    if in_channel(&channels, point, half, sin_cos(angle).into()) {
+                        continue;
+                    }
                     // The prototype it stretches least: its texture stretches with it.
                     let stretch = |k: usize| {
                         let by = |a: usize| (size[a] / sizes[k][a]).max(sizes[k][a] / size[a]);

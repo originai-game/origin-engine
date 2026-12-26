@@ -2665,6 +2665,8 @@ pub struct OutcropDesc {
     pub seepage: Option<Float32Array>,
     /// How far loose ground buries the rock at each sample, 0 bare to 1, such as og.procgen.basin's apron: the fewer blocks stand there, and none at 1.
     pub buried: Option<Float32Array>,
+    /// Channels from basin.water, in the same frame as the heights: no block reaches into one, however wide it is, so none dams a stream or stands in a fall. The others stay where they were.
+    pub rivers: List<BasinRiver>,
 }
 
 /// What og.procgen.outcrop laid.
