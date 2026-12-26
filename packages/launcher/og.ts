@@ -16,7 +16,7 @@
 //   og engine list                   the installed versions
 //   og engine prune [--keep <v>]... [--dry-run]
 //                                    remove installed versions but the newest release, the current project's pin and --keep
-//   og engine path [<v>]             the installed dist of a version (the pinned one by default)
+//   og engine path [<v>]             the installed dist of a version, latest or dev (the pinned one by default)
 //
 // Where <v> names a version, `latest` is the newest signed release and `dev`
 // the newest unsigned development build of engine main (main/latest.json under
@@ -693,7 +693,7 @@ async function engineCommand(c: Config, args: string[], out: { report: Report; s
     }
     case "path": {
       const root = projectOf(projectArgs);
-      const v = positional[0] ?? (await versionFor(c, root, out.report));
+      const v = positional[0] ? await resolveVersion(c, positional[0], out.report) : await versionFor(c, root, out.report);
       checkPin(v);
       if (!isInstalled(c, v)) fail(`engine ${v} is not installed (og engine install ${v})`);
       if (out.stdout) writeResult({ ok: true, command: "engine path", version: v, path: distDir(c, v) });

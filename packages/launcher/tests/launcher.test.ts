@@ -257,6 +257,7 @@ describe.if(unix)("install events", () => {
     expect(await result(["test"])).toMatchObject({ version: "4.0.0" });
     expect(await result(["engine", "install", "dev"])).toMatchObject({ ok: true, version: build, cached: false });
     expect(await result(["engine", "install", "latest"])).toMatchObject({ ok: true, version: "4.0.0", cached: true });
+    expect(await result(["engine", "path", "dev"])).toMatchObject({ ok: true, version: build });
     // An installed development build is still never picked by itself.
     expect(await result(["test"])).toMatchObject({ version: "4.0.0" });
     expect(await result(["create", "game", "--engine", "dev"])).toMatchObject({ version: build, args: ["game", "--json"] });
