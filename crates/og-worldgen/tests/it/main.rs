@@ -977,6 +977,9 @@ fn a_cliffs_rock_follows_its_numbers() {
         set(&mut rock);
         build(rock)
     };
+    // Beds half as thick are twice as many, and cost no more than that.
+    let [thick, thin] = [0.36, 0.18].map(|bed| sized(Rock::default(), bed, 2.0).indices.len() / 3);
+    assert!(thin < 3 * thick, "beds: {thick} triangles to {thin}");
     let [whole, rubble] = [0.0, 1.0].map(|v| sharp(&of(&|r| r.fracture = v)));
     assert!(rubble > 1.5 * whole, "fracture: {whole} to {rubble}");
     let [square, bent] = [0.0, 1.0].map(|v| askew(&of(&|r| r.disorder = v))[0]);

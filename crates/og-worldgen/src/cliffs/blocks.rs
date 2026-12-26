@@ -633,6 +633,11 @@ fn grain(p: &Cliffs) -> f32 {
     p.joint.min(1.6 * p.bed)
 }
 
+/// The size of blocks whose edges are worn one by one (m). In thinner beds the
+/// wear follows several together: it is millimetres there, and edges as short
+/// as such a bed is thick would cost its square in triangles.
+const WORN: f32 = 0.56;
+
 /// How far the rock at `q` has strayed as it weathered. The field is one of
 /// places in the world, so what meets still meets.
 fn strayed(p: &Cliffs, q: Vec3) -> Vec3 {
@@ -644,8 +649,9 @@ fn strayed(p: &Cliffs, q: Vec3) -> Vec3 {
     };
     // Longer than the edges are, or each triangle of a face would turn a
     // way of its own and the face look crumpled.
-    let mut moved = 0.1 * size * wave(q / (1.9 * size));
-    moved += 0.05 * size * wave(q / (0.8 * size) + Vec3::splat(31.7));
+    let broad = size.max(WORN);
+    let mut moved = 0.1 * size * wave(q / (1.9 * broad));
+    moved += 0.05 * size * wave(q / (0.8 * broad) + Vec3::splat(31.7));
     moved * bends(p)
 }
 
@@ -697,7 +703,7 @@ fn weather(
     open: &mut Vec<[u32; 2]>,
 ) {
     let size = grain(p);
-    let long = |_, [a, b]: [Vec3; 2], _| (a.distance(b) > GRAIN * size).then_some(0.5);
+    let long = |_, [a, b]: [Vec3; 2], _| (a.distance(b) > GRAIN * size.max(WORN)).then_some(0.5);
     rest.place = places(&m.positions);
     divide(m, long, sheet, rest, open);
     // By place, so that what meets is worn alike: the way out of the rock
