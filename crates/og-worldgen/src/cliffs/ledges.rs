@@ -315,8 +315,10 @@ pub(super) fn ledges(
                 }
                 // Where soil holds, a riser breaks down bed by bed along the
                 // hill until it lies over all of them, and it sinks into the
-                // soil where the slope eases.
-                let soil = 1.0 - smooth(0.8, 1.05, hill.slopes(middle.lerp(over, 0.5)).length());
+                // soil where the slope eases. None holds on a riser that is
+                // steep anywhere: under a brow only its foot is.
+                let steep = [0.0, 0.25, 0.5].map(|t| hill.slopes(middle.lerp(over, t)).length());
+                let soil = 1.0 - smooth(0.8, 1.05, steep.into_iter().fold(0.0, f32::max));
                 let broken = value(along / (2.5 * p.joint), riser as f32 + 0.5, salt ^ 0xb7);
                 let lost = smooth(
                     0.0,
