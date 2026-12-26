@@ -1,7 +1,7 @@
 //! AST body walker for `OG9120` (`defineSystem` `run` body + 2 hops of helpers).
 
 use super::{
-    AccessFinding, CODE, DETERMINISM_CODE, DeclaredAccess, HelperFn, MAX_HELPER_HOPS, Module,
+    AccessFinding, CLOCK, CLOCK_FIX, CODE, DETERMINISM_CODE, DeclaredAccess, HelperFn, MAX_HELPER_HOPS, Module,
     line_col, origin, static_dotted_ident,
 };
 use oxc_ast::ast::{
@@ -151,7 +151,7 @@ impl<'a, 's> BodyChecker<'a, 's> {
                 if let Some(arg) = call.arguments.first().and_then(|a| a.as_expression())
                     && let Some(res) = self.static_schema(arg)
                     // Every system may read the clock.
-                    && res != "og.Time"
+                    && res != CLOCK
                     && !self.declared.read_res.contains(&res)
                     && !self.declared.write_res.contains(&res)
                 {
@@ -189,13 +189,8 @@ impl<'a, 's> BodyChecker<'a, 's> {
             "setResource" | "insertResource" => {
                 if let Some(arg) = call.arguments.first().and_then(|a| a.as_expression())
                     && let Some(res) = self.static_schema(arg)
-                    && !self.declared.write_res.contains(&res)
                 {
-                    self.emit(
-                        call.span.start,
-                        format!("system '{sys}' writes resource {res} via world.{method} without declaring write access"),
-                        format!("Add {res} to the writes of system '{sys}'"),
-                    );
+                    self.check_resource_write(call.span.start, &res, &format!("writes resource {res} via world.{method}"));
                 }
             }
             _ => {}
@@ -224,13 +219,25 @@ impl<'a, 's> BodyChecker<'a, 's> {
             Expression::CallExpression(call) => extract_world_resource_call(call, self),
             _ => None,
         };
-        if let Some(res) = res_name
-            && !self.declared.write_res.contains(&res)
-        {
-            let sys = &self.declared.system_name;
+        if let Some(res) = res_name {
+            self.check_resource_write(offset, &res, &format!("mutates resource {res}"));
+        }
+    }
+
+    /// A write to a resource, `doing` what: the clock's is refused, any other
+    /// one's must be declared.
+    fn check_resource_write(&mut self, offset: u32, res: &str, doing: &str) {
+        let sys = &self.declared.system_name;
+        if res == CLOCK {
             self.emit(
                 offset,
-                format!("system '{sys}' mutates resource {res} without declaring write access"),
+                format!("system '{sys}' {doing}, which only the engine sets"),
+                CLOCK_FIX.into(),
+            );
+        } else if !self.declared.write_res.contains(res) {
+            self.emit(
+                offset,
+                format!("system '{sys}' {doing} without declaring write access"),
                 format!("Add {res} to the writes of system '{sys}'"),
             );
         }
