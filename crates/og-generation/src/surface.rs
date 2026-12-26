@@ -6,8 +6,12 @@ use og_core::math::{sin, smoothstep};
 use og_core::noise::{perlin2_periodic, worley2_periodic};
 use std::f32::consts::TAU;
 
-/// Crystals of granite and beds of sandstone in a repeat of no given grain.
+/// Crystals of granite in a repeat whose other structure is at its natural
+/// size, and beds of sandstone in one of no given grain.
 const GRANITE: u32 = 83;
+/// Metres across a crystal of granite of no given grain: medium-grained rock
+/// has 1 to 5 mm.
+const CRYSTAL: f32 = 0.004;
 const SANDSTONE: u32 = 9;
 
 #[derive(Default)]
@@ -349,7 +353,11 @@ fn byte(x: f32) -> u8 {
 /// that average what is finer than two texels.
 fn fineness(d: &SurfaceDesc) -> Result<(Fineness, usize), String> {
     let most = d.side / 2;
-    if d.grain == 0. {
+    let mut grain = d.grain;
+    if grain == 0. && d.pattern == SurfacePattern::Granite && d.cut.is_none() {
+        grain = CRYSTAL.min(d.size.min_element());
+    }
+    if grain == 0. {
         return Ok((Fineness { x: 1., y: 1., most }, 1));
     }
     // Cells along a repeat, and the finest part of one to resolve.
@@ -362,12 +370,12 @@ fn fineness(d: &SurfaceDesc) -> Result<(Fineness, usize), String> {
             );
         }
     };
-    if d.cut.is_some() || !d.grain.is_finite() || d.grain < 0. || d.grain > d.size.min_element() {
+    if d.cut.is_some() || !grain.is_finite() || grain < 0. || grain > d.size.min_element() {
         return Err("grain is metres, 0 to the shorter side of size, and not for a cut".into());
     }
     let texel = d.size / d.side as f32;
     // Below half a texel only the mean is left to see.
-    let grain = d.grain.max(0.5 * texel.max_element());
+    let grain = grain.max(0.5 * texel.max_element());
     let k = d.size / (cells as f32 * grain);
     let taps = (2. * texel.max_element() / (grain * part))
         .ceil()

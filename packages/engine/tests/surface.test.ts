@@ -140,6 +140,9 @@ test("granite's crystals and sandstone's beds keep their metres whatever the rep
     expect(large / small).toBeLessThan(1.25);
     expect(reach(pattern, 0.5, grain * 2) / small).toBeGreaterThan(1.35);
   }
+  // None given is no licence to grow with the repeat: granite's are 4 mm.
+  const metre = { pattern: "granite", side: 256, seed: 29, size: { x: 1, y: 1 } } as const;
+  expect(bake(metre)).toEqual(bake({ ...metre, grain: 0.004 }));
 });
 
 test("a grain finer than a texel averages to one colour, and only stone of grains takes one", () => {
