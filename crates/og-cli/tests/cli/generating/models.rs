@@ -472,7 +472,7 @@ fn human_project(prefix: &str) -> TempDir {
 
 fn write_human(root: &TempDir, name: &str, desc: &str) {
     let text = format!(
-        "import {{file}} from '@origingame/engine/author'; export default file.model({{kind:'geometry',desc:{{conform:'off',items:[...['flesh','cloth','enamel'].map(name=>({{name,input:{{kind:'material',desc:{{subsurface:0.6}}}}}})),{{name:'person',input:{{kind:'human',desc:{desc}}}}}]}}}});"
+        "import {{file}} from '@origingame/engine/author'; export default file.model({{kind:'geometry',desc:{{conform:'off',items:[...['flesh','cloth','enamel','tongue'].map(name=>({{name,input:{{kind:'material',desc:{{subsurface:0.6}}}}}})),{{name:'person',input:{{kind:'human',desc:{desc}}}}}]}}}});"
     );
     std::fs::write(root.join(format!("content/{name}.ts")), text).unwrap();
 }
@@ -966,7 +966,7 @@ fn a_seed_changes_a_humans_face_alone_and_its_lips_shut_and_part() {
     use og_anim::cooked::BundleAnim;
 
     let root = human_project("og-human-faces");
-    let who = "height:1.68,sex:1,weight:0.5,skin:{texels:256},materials:{skin:'flesh',suit:'cloth',teeth:'enamel'}";
+    let who = "height:1.68,sex:1,weight:0.5,skin:{texels:256},materials:{skin:'flesh',suit:'cloth',teeth:'enamel',tongue:'tongue'}";
     for (name, own) in [
         ("plain", String::new()),
         ("other", ",features:{seed:5}".into()),
@@ -1060,4 +1060,13 @@ fn a_seed_changes_a_humans_face_alone_and_its_lips_shut_and_part() {
         posed("enamel", &[("lips_part", 1.0)]).0,
         posed("enamel", &[]).0
     );
+    // A dropped jaw clears the whole tongue from the opening, not just its tip.
+    let top = |by: &[(&str, f32)]| {
+        posed("tongue", by)
+            .0
+            .iter()
+            .map(|p| p.y)
+            .fold(f32::MIN, f32::max)
+    };
+    assert!(top(&[("jaw_drop", 1.0)]) < top(&[]) - 0.01);
 }
