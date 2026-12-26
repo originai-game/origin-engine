@@ -659,8 +659,10 @@ impl Probe {
             Expect::Event { name, count } => self.event_count(world, &name, count, r),
             Expect::UiText { query } => self.ui_text(world, &query, r),
             Expect::State { path, op, value } => {
-                let facts = self.host.facts(world);
+                let held = self.checks.facts.take();
+                let facts = held.unwrap_or_else(|| self.host.facts(world));
                 check_path(r, &facts, "state().facts", "facts.", &path, op, &value);
+                self.checks.facts = self.checks.quiet.then_some(facts);
             }
             Expect::Timings { path, op, value } => self.timings(world, &path, op, &value, r),
             Expect::Audio {
@@ -924,6 +926,7 @@ impl Probe {
             self.checks.invariant_checked(ran, r);
         }
         self.checks.quiet = false;
+        self.checks.facts = None;
         self.checks.invariants = invariants;
     }
 

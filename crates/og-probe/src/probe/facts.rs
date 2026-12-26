@@ -457,6 +457,7 @@ impl Probe {
                 self.checks.quiet = true;
                 let res = self.expect(world, expect);
                 self.checks.quiet = prev_quiet;
+                self.checks.facts = None;
                 match res {
                     Ok(r) if r.status == crate::expect::Status::Pass => Ok(Some(r.to_json())),
                     Ok(_) => Ok(None),

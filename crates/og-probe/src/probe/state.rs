@@ -137,6 +137,9 @@ pub(crate) struct Checks {
     pub(crate) invariants: Vec<Vec<String>>,
     /// An invariant is being evaluated: its expectation is not kept or logged.
     pub(crate) quiet: bool,
+    /// The game's facts, read once for expectations quietly evaluated
+    /// together, between which the world stands still.
+    pub(crate) facts: Option<Value>,
     /// Event types an expectation counts, with their counts, and each
     /// one's count when the script that asks began.
     pub(crate) events: BTreeMap<String, Watch>,
