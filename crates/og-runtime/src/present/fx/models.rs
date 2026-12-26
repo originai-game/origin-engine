@@ -160,7 +160,7 @@ pub(crate) fn lip_syncs(world: &World, layout: Option<&Layout>, fx: &mut FxState
             e,
             og_audio::LipSync {
                 named: v.flag(&named).unwrap_or(false),
-                source: v.uint(&source).unwrap_or(0),
+                source: v.uint(&source).filter(|&id| id != 0).unwrap_or(e),
                 jaw_morph: morph(0),
                 oo_morph: morph(1),
                 ee_morph: morph(2),
@@ -188,9 +188,8 @@ fn lip_weights(
     entity: u64,
 ) -> Option<(og_audio::LipSync, [f32; 3])> {
     let ls = *fx.lipsync_configs.get(&entity)?;
-    let source = if ls.source == 0 { entity } else { ls.source };
     let heard = og_audio::link(engine)
-        .map(|l| l.viseme_for_entity(source))
+        .map(|l| l.viseme_for_entity(ls.source))
         .unwrap_or_default();
     let keep = if ls.smoothing.is_finite() {
         ls.smoothing.clamp(0.0, 0.99)
@@ -510,6 +509,18 @@ pub(crate) fn posed_model(
         &palettes,
     );
     let lips = lip_weights(fx, engine, entity);
+    #[cfg(not(feature = "publish"))]
+    if let Some((ls, _)) = lips
+        && ls.named
+        && !world
+            .has::<og_audio::AudioSource>(Entity::from_bits(ls.source))
+            .unwrap_or(false)
+    {
+        notes.push(format!(
+            "og.LipSync.named on {} overrides og.Blendshapes.speech with silence: {} has no og.AudioSource. Add a voice source there or remove og.LipSync for silent dialogue",
+            Entity::from_bits(entity), Entity::from_bits(ls.source),
+        ));
+    }
     let face = (out.mesh != og_anim::NONE)
         .then(|| {
             world
