@@ -50,6 +50,7 @@ fn known(
     files: &[(String, String)],
     components: &[(String, String)],
     behaviors: &[(String, String)],
+    runtime: &[(String, String)],
 ) -> BTreeMap<String, (String, String)> {
     const ORDER: [&str; 6] = ["module", "record", "fn", "value", "type", "const"];
     let mut ranked: BTreeMap<String, (usize, String, String)> = BTreeMap::new();
@@ -75,6 +76,9 @@ fn known(
     }
     for (name, body) in behaviors {
         out.insert(name.clone(), ("behavior".into(), summary(body)));
+    }
+    for (name, body) in runtime {
+        out.insert(name.clone(), ("ui".into(), summary(body)));
     }
     for (name, body) in components {
         let kind = match group(body) {
@@ -105,9 +109,10 @@ pub fn entries(
     files: &[(String, String)],
     components: &[(String, String)],
     behaviors: &[(String, String)],
+    runtime: &[(String, String)],
 ) -> Result<Vec<Entry>, String> {
     let guides = guides(root)?;
-    let known = known(idl, files, components, behaviors);
+    let known = known(idl, files, components, behaviors, runtime);
     let mut groups = BTreeMap::new();
     for (_, body) in components {
         if let Some(group) = group(body) {
@@ -160,7 +165,7 @@ pub fn entries(
             }
         }
         body.push_str(
-            "\n**UI components**\n\nWhat its screens usually show, each imported directly from `import { Name } from \"@origingame/engine/ui/controls\"` or authored in `src/ui/`.\n\n",
+            "\n**UI components**\n\nWhat its screens usually show. A control brings behaviour, not a look: its look is the game's skin (`og api show Skin`). Each is imported directly from `import { Name } from \"@origingame/engine/ui/controls\"` or authored in `src/ui/`.\n\n",
         );
         for name in strings(&guide["ui"], "ui")? {
             if let Some((kind, summary)) = known

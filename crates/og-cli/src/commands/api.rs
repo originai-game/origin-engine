@@ -366,6 +366,7 @@ Re-cook existing GLB and glTF sources with `og cook` when upgrading. Sources wit
         &file_kinds,
         &components,
         &behaviors,
+        &runtime_ui,
     )?);
     for (kind, items) in [
         ("file", file_kinds),

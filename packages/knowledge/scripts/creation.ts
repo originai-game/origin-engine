@@ -157,6 +157,9 @@ const SAVES: GenreNeed = { need: "Saves and progress kept by the platform", use:
 const TALK: GenreNeed = { need: "Dialogue and quests", use: ["story", "file:dialogue", "file:quest"] };
 const USE: GenreNeed = { need: "Things in the world to use: doors, switches, things to carry", use: ["interact", "og.systems.interact"] };
 
+/** Every genre's first need of its interface: a game that starts from controls ends in the engine's plain look. */
+const LOOK: GenreNeed = { need: "An interface designed for this game before its first HUD or menu is written: the whole screen drawn over a frame of play, then its pieces", use: ["Skin", "file:ui-part", "Plate"] };
+
 /** Each genre's guide: `og api show <genre> --kind genre` lists it with every entry's summary. */
 export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
   "interactive-film": {
@@ -310,7 +313,7 @@ export function genrePointers(genre: Genre): GenrePointers {
   const guide = GENRE_GUIDES[genre];
   return {
     genre,
-    needs: guide.needs.map((n) => ({ need: n.need, apiEntries: n.use })),
+    needs: [...guide.needs, LOOK].map((n) => ({ need: n.need, apiEntries: n.use })),
     ui: guide.ui,
   };
 }
@@ -319,7 +322,7 @@ export function genrePointers(genre: Genre): GenrePointers {
 export function genreGuides() {
   return CREATION_CHOICES.genre.map(id => {
     const [label, , description] = CHOICE_LABELS.genre[id];
-    return { id, label, description, views: GENRE_VIEWS[id], ...GENRE_GUIDES[id] };
+    return { id, label, description, views: GENRE_VIEWS[id], ui: GENRE_GUIDES[id].ui, needs: [...GENRE_GUIDES[id].needs, LOOK] };
   });
 }
 

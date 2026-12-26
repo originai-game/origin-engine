@@ -55,6 +55,11 @@ fn find_and_apply_runnable_hud_control() {
             "og api show {name}: {shown}"
         );
     }
+    // Asked how a HUD should look, the answer is where its design starts.
+    for words in ["hud art direction", "game ui look"] {
+        let found = run(&["api", "find", words]);
+        assert_eq!(found["entries"][0]["name"], "Skin", "{found}");
+    }
     let found = run(&["api", "find", "generate", "hud", "controls"]);
     assert!(
         found["entries"]
