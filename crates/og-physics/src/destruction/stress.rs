@@ -1,25 +1,22 @@
-//! The stress solver of NVIDIA Blast, ported to Rust: for a support graph
-//! of nodes (chunks, a static node of mass 0 for the world) joined by
-//! bonds, the bond forces that keep every node from moving relative to its
-//! neighbours under the accelerations it is given (gravity), found by a
-//! conjugate-gradient solve of the normal equations, and from them each
-//! bond's compression, tension and shear.
+//! The stress solver: for a support graph of nodes (chunks, the world)
+//! joined by bonds, the bond forces that hold every node against its load
+//! (its weight), and from them each bond's compression, tension and shear.
 //!
-//! Ported from `blast/source/shared/stress_solver/` (`stress.cpp`,
-//! `bond.h`, `coupling.h`, `math/cgnr.h`) and the bond stress of
-//! `blast/source/sdk/extensions/stress/NvBlastExtStressSolver.cpp`
-//! (`calcSolverBondStresses`, `mapStressToRange`) of NVIDIA-Omniverse/PhysX,
-//! Copyright (c) 2008-2025 NVIDIA Corporation, BSD-3-Clause
-//! (`third_party/blast/LICENSE.md`, `third_party/blast/README.md`).
+//! The model is that of NVIDIA Blast
+//! (`blast/source/shared/stress_solver/` and the bond stress of
+//! `blast/source/sdk/extensions/stress/NvBlastExtStressSolver.cpp` of
+//! NVIDIA-Omniverse/PhysX, Copyright (c) 2008-2025 NVIDIA Corporation,
+//! BSD-3-Clause, `third_party/blast/LICENSE.md`,
+//! `third_party/blast/README.md`): conjugate gradients on the normal
+//! equations, scalar f32 only.
 //!
-//! Differences from the original: scalar f32 only (Blast's SISD path; its
-//! AVX path computes the same), the mass scale is the arithmetic rather
-//! than the geometric mean of the masses (a preconditioning factor; the
-//! geometric mean needs `ln` and `exp`, which are not the same bits on
-//! every host, while `+ - * /` and `sqrt` are), and inertia is a scalar
-//! per node (Blast's `SolverNodeS`). Bilateral bonds use CGNR's normal
-//! residual; unilateral contacts use canonical scalar projected
-//! Gauss–Seidel sweeps, with warm starts in physical force units.
+//! A wall has far more joints than it needs to stand, so endless sets of
+//! forces hold it. Blast answers the one of least force, whatever the joints
+//! are; this one weighs each joint by its section and answers the one of
+//! least strain energy, which is what an elastic wall settles on. And a
+//! contact only presses: masonry's joints and what the world holds a chunk
+//! by. Everything is `+ - * /` and `sqrt` in one order, the same bits on
+//! every host.
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -43,405 +40,361 @@ impl AngLin6 {
     }
 }
 
-/// A node of the support graph: Blast's `SolverNodeS`.
+/// A node of the support graph.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SolverNode {
     /// Its centre of mass.
     pub com: Vec3,
-    /// 0: static (the world, or an anchored node).
-    pub mass: f32,
-    /// A scalar moment of inertia (0: static).
-    pub inertia: f32,
+    /// The world: it takes any force.
+    pub fixed: bool,
 }
 
-/// A bond between two nodes: Blast's `SolverBond`.
+/// How far off a joint's middle, as a share of its reach, a joint that only
+/// presses can bear: past it what is left to press on is a corner.
+const EDGE: f32 = 0.9;
+
+/// The section of a joint: what it is stiff and strong by.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Section {
+    pub normal: Vec3,
+    /// The way across the joint it spreads least; `normal` × `axis` is the
+    /// way it spreads most.
+    pub axis: Vec3,
+    pub area: f32,
+    /// Second moments of area (m⁴) by the spread along `axis` and across it.
+    pub inertia: [f32; 2],
+    /// How far it reaches from its centroid, along `axis` and across it.
+    pub reach: [f32; 2],
+}
+
+impl Section {
+    /// A square of `area`, for a joint whose outline is not known.
+    pub fn square(normal: Vec3, area: f32) -> Section {
+        let i = area * area / 12.0;
+        Section {
+            normal,
+            axis: normal.any_orthonormal_vector(),
+            area,
+            inertia: [i; 2],
+            reach: [area.max(0.0).sqrt() / 2.0; 2],
+        }
+    }
+
+    /// A moment's parts: the twist, and the bending that loads the edges
+    /// along `axis` and across it.
+    fn parts(&self, moment: Vec3) -> [f32; 3] {
+        [
+            moment.dot(self.normal),
+            moment.dot(self.normal.cross(self.axis)),
+            moment.dot(self.axis),
+        ]
+    }
+
+    fn moment(&self, p: [f32; 3]) -> Vec3 {
+        self.normal * p[0] + self.normal.cross(self.axis) * p[1] + self.axis * p[2]
+    }
+}
+
+/// A joint between two nodes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SolverBond {
     pub nodes: [u32; 2],
     pub centroid: Vec3,
+    pub section: Section,
+    /// The friction of a joint that only presses: it takes no pull, slides
+    /// past that share of its pressure, and bends no further than its
+    /// pressure can lie from its middle. None holds every way.
+    pub contact: Option<f32>,
 }
 
+/// A joint in the solver's own measure, where its force and moment are over
+/// the square roots of its area and second moments: the squared length of
+/// that is the strain energy the joint stores, so the shortest answer that
+/// holds every node is the elastic one.
 #[derive(Clone, Copy, Debug, Default)]
 struct Coupling {
-    offset0: Vec3,
-    node0: u32,
-    offset1: Vec3,
-    node1: u32,
+    node: [u32; 2],
+    offset: [Vec3; 2],
+    section: Section,
+    lin: f32,
+    ang: [f32; 3],
+    contact: Option<f32>,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-struct InertiaS {
-    i: f32,
-    m: f32,
+impl Coupling {
+    fn twist(&self, v: Vec3) -> Vec3 {
+        let p = self.section.parts(v);
+        self.section
+            .moment([p[0] * self.ang[0], p[1] * self.ang[1], p[2] * self.ang[2]])
+    }
+
+    fn untwist(&self, v: Vec3) -> Vec3 {
+        let p = self.section.parts(v);
+        let over = |a: f32, b: f32| if b > 0.0 { a / b } else { 0.0 };
+        self.section.moment([
+            over(p[0], self.ang[0]),
+            over(p[1], self.ang[1]),
+            over(p[2], self.ang[2]),
+        ])
+    }
+
+    /// The nearest force a contact can carry.
+    fn press(&self, y: AngLin6) -> AngLin6 {
+        let Some(friction) = self.contact else {
+            return y;
+        };
+        let n = self.section.normal;
+        let pull = y.lin.dot(n);
+        let tangent = y.lin - n * pull;
+        let slide = tangent.length();
+        let turn = self.section.parts(y.ang);
+        let over = |a: f32, b: f32| if b > 0.0 { a * self.lin / b } else { 0.0 };
+        let [along, across] = self.section.reach.map(|r| r * EDGE);
+        // Each part, and the most of it a unit of pressure holds.
+        let parts = [
+            (slide, friction),
+            (
+                turn[0].abs(),
+                over(friction * 0.5 * (along + across), self.ang[0]),
+            ),
+            (turn[1].abs(), over(along, self.ang[1])),
+            (turn[2].abs(), over(across, self.ang[2])),
+        ];
+        // The pressure p that brings (p - p0)² + Σ (part - most·p)²₊ lowest.
+        let mut pressure = (-pull).max(0.0);
+        let mut last = f32::NAN;
+        for _ in 0..8 {
+            if pressure == last {
+                break;
+            }
+            last = pressure;
+            let (mut num, mut den) = (-pull, 1.0);
+            for (x, c) in parts {
+                if x > c * last {
+                    num += c * x;
+                    den += c * c;
+                }
+            }
+            pressure = (num / den).max(0.0);
+        }
+        let hold = |i: usize| {
+            let (x, c) = parts[i];
+            if x > c * pressure {
+                c * pressure / x
+            } else {
+                1.0
+            }
+        };
+        AngLin6 {
+            ang: self
+                .section
+                .moment([turn[0] * hold(1), turn[1] * hold(2), turn[2] * hold(3)]),
+            lin: tangent * hold(0) - n * pressure,
+        }
+    }
 }
 
-/// Blast's `StressProcessor`, prepared once for a graph.
+/// The joints of a support graph, prepared once.
 #[derive(Clone, Debug, Default)]
 pub struct StressProcessor {
-    recip_sqrt_i: Vec<InertiaS>,
+    /// Per node, what its force and moment balance are scaled by (0: fixed),
+    /// one over the root of what its joints put on that balance.
+    scale: Vec<[f32; 2]>,
     couplings: Vec<Coupling>,
-    length_scale: f32,
-    mass_scale: f32,
-    nodes: usize,
 }
 
 impl StressProcessor {
-    /// `StressProcessor::prepare` with `centerBonds` and `equalizeMasses`
-    /// off.
     pub fn prepare(nodes: &[SolverNode], bonds: &[SolverBond]) -> StressProcessor {
+        let mut sum = vec![[0.0f32; 2]; nodes.len()];
         let mut couplings = Vec::with_capacity(bonds.len());
-        let mut offsets_to_scale = 0u32;
-        let mut length_scale = 0.0f32;
         for bond in bonds {
-            let (b0, b1) = (bond.nodes[0] as usize, bond.nodes[1] as usize);
-            let (n0, n1) = (nodes[b0], nodes[b1]);
-            let offset0 = if n0.mass > 0.0 {
-                bond.centroid - n0.com
-            } else {
-                n1.com - bond.centroid
+            let s = bond.section;
+            let [i, k] = s.inertia;
+            let c = Coupling {
+                node: bond.nodes,
+                offset: bond.nodes.map(|n| bond.centroid - nodes[n as usize].com),
+                section: s,
+                lin: s.area.max(0.0).sqrt(),
+                ang: [
+                    (i + k).max(0.0).sqrt(),
+                    i.max(0.0).sqrt(),
+                    k.max(0.0).sqrt(),
+                ],
+                contact: bond.contact,
             };
-            let offset1 = if n1.mass > 0.0 {
-                bond.centroid - n1.com
-            } else {
-                n0.com - bond.centroid
-            };
-            if n0.mass > 0.0 {
-                offsets_to_scale += 1;
-                length_scale += offset0.dot(offset0).sqrt();
+            for (n, o) in c.node.iter().zip(c.offset) {
+                let t = &mut sum[*n as usize];
+                t[0] += s.area;
+                t[1] += (i + k) + s.area * o.length_squared();
             }
-            if n1.mass > 0.0 {
-                offsets_to_scale += 1;
-                length_scale += offset1.dot(offset1).sqrt();
-            }
-            couplings.push(Coupling {
-                offset0,
-                node0: bond.nodes[0],
-                offset1,
-                node1: bond.nodes[1],
-            });
+            couplings.push(c);
         }
-        let length_scale = if offsets_to_scale > 0 && length_scale > 0.0 {
-            length_scale / offsets_to_scale as f32
-        } else {
-            1.0
-        };
-        let recip = 1.0 / length_scale;
-        for c in &mut couplings {
-            c.offset0 *= recip;
-            c.offset1 *= recip;
-        }
-        let (mut sum, mut count) = (0.0f32, 0u32);
-        for n in nodes {
-            if n.mass > 0.0 {
-                sum += n.mass;
-                count += 1;
-            }
-        }
-        let mass_scale = if count > 0 { sum / count as f32 } else { 1.0 };
-        let inertia_scale = mass_scale * length_scale * length_scale;
-        let recip_sqrt_i = nodes
+        let scale = nodes
             .iter()
-            .map(|n| {
-                let i = if n.inertia > 0.0 {
-                    inertia_scale / n.inertia
-                } else {
-                    0.0
-                };
-                let m = if n.mass > 0.0 {
-                    mass_scale / n.mass
-                } else {
-                    0.0
-                };
-                InertiaS {
-                    i: i.sqrt(),
-                    m: m.sqrt(),
-                }
+            .zip(sum)
+            .map(|(n, t)| {
+                t.map(|t| {
+                    if n.fixed || t <= 0.0 {
+                        0.0
+                    } else {
+                        1.0 / t.sqrt()
+                    }
+                })
             })
             .collect();
-        StressProcessor {
-            recip_sqrt_i,
-            couplings,
-            length_scale,
-            mass_scale,
-            nodes: nodes.len(),
-        }
+        StressProcessor { scale, couplings }
     }
 
-    pub fn bond_count(&self) -> usize {
-        self.couplings.len()
-    }
-
-    /// Projected block Gauss–Seidel for graphs with unilateral contacts.
-    /// `contacts` holds a normal, friction and pressure radius in metres;
-    /// None is a bilateral material bond. Canonical bond order, scalar
-    /// arithmetic, and persisted physical forces make capped solves replayable.
-    pub fn solve_contacts(
+    /// The joint forces that hold every node against `loads` (its force and
+    /// moment), started from `forces`: of all that do, the ones an elastic
+    /// structure settles on, by conjugate gradients, then, while a contact
+    /// is asked for what it cannot carry, by turns the nearest the contacts
+    /// can carry and the nearest that holds (Dykstra). Answers the
+    /// iterations taken, negative when they ran out (0: six times the larger
+    /// of the node and joint counts), and then what each contact was asked
+    /// for past what it can carry: where nothing holds the nodes, that grows
+    /// at the joints they come apart by.
+    pub fn solve(
         &self,
-        impulses: &mut [AngLin6],
-        velocities: &[AngLin6],
-        contacts: &[Option<(Vec3, f32, f32)>],
+        forces: &mut [AngLin6],
+        loads: &[AngLin6],
         max_iter: u32,
         tolerance: f32,
-    ) -> i32 {
-        let lin_scale = self.length_scale * self.mass_scale;
-        let ang_scale = self.length_scale * lin_scale;
-        let project = |j: &mut AngLin6, contact: Option<(Vec3, f32, f32)>| {
-            if let Some((normal, friction, radius)) = contact {
-                let pressure = (-j.lin.dot(normal)).max(0.0);
-                let tangent = j.lin - normal * j.lin.dot(normal);
-                let limit = pressure * friction;
-                let len = tangent.length();
-                j.lin = -normal * pressure + tangent * if len > limit { limit / len } else { 1.0 };
-                let moment = j.ang.length();
-                let limit = pressure * radius / self.length_scale;
-                if moment > limit {
-                    j.ang *= limit / moment;
-                }
-            }
-        };
-        for (j, &contact) in impulses.iter_mut().zip(contacts) {
-            j.lin /= lin_scale;
-            j.ang /= ang_scale;
-            project(j, contact);
-        }
-        let mut r: Vec<_> = velocities
-            .iter()
-            .zip(&self.recip_sqrt_i)
-            .map(|(v, s)| AngLin6 {
-                ang: -v.ang / if s.i > 0.0 { s.i } else { 1.0 },
-                lin: -v.lin / (self.length_scale * if s.m > 0.0 { s.m } else { 1.0 }),
-            })
-            .collect();
-        let mut gradient = vec![AngLin6::default(); impulses.len()];
-        let mut scratch = vec![AngLin6::default(); self.nodes];
-        self.lmul(&mut gradient, &r, &mut scratch);
-        let rhs_sq: f32 = gradient.iter().map(|g| g.dot(*g)).sum();
-        let mut ax = vec![AngLin6::default(); self.nodes];
-        self.rmul(&mut ax, impulses);
-        for (r, a) in r.iter_mut().zip(&ax) {
-            r.ang -= a.ang;
-            r.lin -= a.lin;
-        }
+    ) -> (i32, Vec<f32>) {
         let cap = if max_iter > 0 {
             max_iter
         } else {
-            6 * self.nodes.max(impulses.len()) as u32
+            6 * self.scale.len().max(self.couplings.len()) as u32
         };
-        let mut taken = -(cap as i32);
-        for it in 0..cap {
-            for (k, c) in self.couplings.iter().enumerate() {
-                let (a, b) = (c.node0 as usize, c.node1 as usize);
-                let (sa, sb) = (self.recip_sqrt_i[a], self.recip_sqrt_i[b]);
-                // Scalar Gauss–Seidel uses each normal-equation diagonal,
-                // not the block trace: uncoupled pressure is solved exactly
-                // even when the angular axes have very different inertia.
-                for axis in 0..6 {
-                    let (ra, rb) = (r[a], r[b]);
-                    let ga = ra.ang * sa.i - rb.ang * sb.i;
-                    let gl = ra.lin * sa.m - rb.lin * sb.m + c.offset0.cross(ra.ang * sa.i)
-                        - c.offset1.cross(rb.ang * sb.i);
-                    let diagonal = if axis < 3 {
-                        sa.i * sa.i + sb.i * sb.i
-                    } else {
-                        let n = axis - 3;
-                        sa.m * sa.m
-                            + sb.m * sb.m
-                            + sa.i
-                                * sa.i
-                                * (c.offset0.length_squared() - c.offset0[n] * c.offset0[n])
-                            + sb.i
-                                * sb.i
-                                * (c.offset1.length_squared() - c.offset1[n] * c.offset1[n])
-                    };
-                    if diagonal <= 0.0 {
-                        continue;
-                    }
-                    let old = impulses[k];
-                    let mut next = old;
-                    if axis < 3 {
-                        next.ang[axis] += ga[axis] / diagonal;
-                    } else {
-                        next.lin[axis - 3] += gl[axis - 3] / diagonal;
-                    }
-                    project(&mut next, contacts[k]);
-                    let delta = AngLin6 {
-                        ang: next.ang - old.ang,
-                        lin: next.lin - old.lin,
-                    };
-                    impulses[k] = next;
-                    r[a].ang -= (delta.ang - c.offset0.cross(delta.lin)) * sa.i;
-                    r[a].lin -= delta.lin * sa.m;
-                    r[b].ang += (delta.ang - c.offset1.cross(delta.lin)) * sb.i;
-                    r[b].lin += delta.lin * sb.m;
-                }
-            }
-            // Test the projected normal residual, not the update size:
-            // a small preconditioned step need not mean a small force error.
-            self.lmul(&mut gradient, &r, &mut scratch);
-            let mut residual = 0.0;
-            for ((j, g), &contact) in impulses.iter().zip(&gradient).zip(contacts) {
-                let mut trial = j.madd(1.0, *g);
-                project(&mut trial, contact);
-                let delta = AngLin6 {
-                    ang: trial.ang - j.ang,
-                    lin: trial.lin - j.lin,
-                };
-                residual += delta.dot(delta);
-            }
-            if residual <= tolerance * tolerance * rhs_sq {
-                taken = (it + 1) as i32;
-                break;
-            }
-        }
-        for j in impulses {
-            j.lin *= lin_scale;
-            j.ang *= ang_scale;
-        }
-        taken
-    }
-
-    /// y = C x (`CouplingMatrixOps::rmul`), then (I^-1/2) y.
-    fn rmul(&self, y: &mut [AngLin6], x: &[AngLin6]) {
-        y.fill(AngLin6::default());
-        for (c, xj) in self.couplings.iter().zip(x) {
-            let (i0, i1) = (c.node0 as usize, c.node1 as usize);
-            y[i0].ang += xj.ang - c.offset0.cross(xj.lin);
-            y[i0].lin += xj.lin;
-            y[i1].ang -= xj.ang - c.offset1.cross(xj.lin);
-            y[i1].lin -= xj.lin;
-        }
-        for (yi, s) in y.iter_mut().zip(&self.recip_sqrt_i) {
-            yi.ang *= s.i;
-            yi.lin *= s.m;
-        }
-    }
-
-    /// y = (C^T) (I^-1/2) x (`BondMatrixOps::lmul`).
-    fn lmul(&self, y: &mut [AngLin6], x: &[AngLin6], scratch: &mut [AngLin6]) {
-        for ((s, xi), r) in scratch.iter_mut().zip(x).zip(&self.recip_sqrt_i) {
-            *s = AngLin6 {
-                ang: xi.ang * r.i,
-                lin: xi.lin * r.m,
-            };
-        }
-        for (yj, c) in y.iter_mut().zip(&self.couplings) {
-            let (x0, x1) = (scratch[c.node0 as usize], scratch[c.node1 as usize]);
-            *yj = AngLin6 {
-                ang: x0.ang - x1.ang,
-                lin: x0.lin - x1.lin + c.offset0.cross(x0.ang) - c.offset1.cross(x1.ang),
-            };
-        }
-    }
-
-    /// `StressProcessor::solve`: the bond impulses (forces, when the
-    /// velocities are accelerations) that cancel the nodes' `velocities`,
-    /// warm-started from `impulses` when `warm`. Answers the iterations
-    /// taken, negative when it did not converge within `max_iter` (0: six
-    /// times the larger of the node and bond counts).
-    pub fn solve(
-        &self,
-        impulses: &mut [AngLin6],
-        velocities: &[AngLin6],
-        max_iter: u32,
-        tolerance: f32,
-        warm: bool,
-    ) -> i32 {
-        let n_bonds = self.couplings.len();
-        let m = self.nodes;
-        let recip_length_scale = 1.0 / self.length_scale;
-        if warm {
-            let recip_lin = recip_length_scale / self.mass_scale;
-            let recip_ang = recip_length_scale * recip_lin;
-            for j in impulses.iter_mut() {
-                j.ang *= recip_ang;
-                j.lin *= recip_lin;
-            }
-        }
-        // b = -(I^1/2) v
-        let b: Vec<AngLin6> = velocities
+        let b: Vec<AngLin6> = loads
             .iter()
-            .zip(&self.recip_sqrt_i)
-            .map(|(v, s)| AngLin6 {
-                ang: v.ang / -(if s.i > 0.0 { s.i } else { 1.0 }),
-                lin: v.lin * (-recip_length_scale / if s.m > 0.0 { s.m } else { 1.0 }),
+            .zip(&self.scale)
+            .map(|(l, s)| AngLin6 {
+                ang: l.ang * -s[1],
+                lin: l.lin * -s[0],
             })
             .collect();
-        let max_iter = if max_iter > 0 {
-            max_iter
-        } else {
-            6 * (m.max(n_bonds) as u32)
-        };
-        let it = self.cgnr(impulses, &b, tolerance, max_iter, warm);
-        let lin_scale = self.length_scale * self.mass_scale;
-        let ang_scale = self.length_scale * lin_scale;
-        for j in impulses.iter_mut() {
-            j.ang *= ang_scale;
-            j.lin *= lin_scale;
-        }
-        it
-    }
-
-    /// Golub and Van Loan's CGNR (§11.3.9), as `math/cgnr.h`, cold or warm.
-    fn cgnr(&self, x: &mut [AngLin6], b: &[AngLin6], tol: f32, max_it: u32, warm: bool) -> i32 {
-        let (m, n) = (self.nodes, self.couplings.len());
-        let mut z = vec![AngLin6::default(); n];
-        let mut p = vec![AngLin6::default(); n];
-        let mut r = b.to_vec();
-        let mut s = vec![AngLin6::default(); m];
-        let mut scratch = vec![AngLin6::default(); m];
-        self.lmul(&mut z, b, &mut scratch);
-        let b_sq: f32 = z.iter().map(|v| v.dot(*v)).sum();
-        let delta_sq = tol * tol * b_sq;
-        if warm {
-            self.rmul(&mut s, x);
-            for (ri, si) in r.iter_mut().zip(&s) {
-                ri.ang -= si.ang;
-                ri.lin -= si.lin;
-            }
-        } else {
-            x.fill(AngLin6::default());
-        }
-        let mut z_last_sq = 0.0f32;
-        let mut started = false;
-        let mut it = 0u32;
-        let converged = loop {
-            self.lmul(&mut z, &r, &mut scratch);
-            let z_sq: f32 = z.iter().map(|v| v.dot(*v)).sum();
-            if z_sq <= delta_sq {
+        let enough = tolerance * tolerance * b.iter().map(|v| v.dot(*v)).sum::<f32>();
+        let mut y: Vec<AngLin6> = forces
+            .iter()
+            .zip(&self.couplings)
+            .map(|(f, c)| {
+                c.press(AngLin6 {
+                    ang: c.untwist(f.ang),
+                    lin: if c.lin > 0.0 {
+                        f.lin / c.lin
+                    } else {
+                        Vec3::ZERO
+                    },
+                })
+            })
+            .collect();
+        let mut owed = vec![AngLin6::default(); y.len()];
+        let mut residual = vec![AngLin6::default(); self.scale.len()];
+        let mut taken = 0;
+        let held = loop {
+            self.balance(&mut residual, &b, &y);
+            if residual.iter().map(|v| v.dot(*v)).sum::<f32>() <= enough {
                 break true;
             }
-            if it >= max_it {
+            if taken >= cap {
                 break false;
             }
-            if started {
-                let beta = z_sq / z_last_sq;
-                for (pi, zi) in p.iter_mut().zip(&z) {
-                    *pi = zi.madd(beta, *pi);
-                }
-            } else {
-                p.copy_from_slice(&z);
-                started = true;
+            taken += self.descend(&mut y, &mut residual, 1e-4 * enough, cap - taken);
+            for ((y, o), c) in y.iter_mut().zip(&mut owed).zip(&self.couplings) {
+                let asked = y.madd(1.0, *o);
+                *y = c.press(asked);
+                *o = asked.madd(-1.0, *y);
             }
-            z_last_sq = z_sq;
-            self.rmul(&mut s, &p);
+        };
+        for ((f, y), c) in forces.iter_mut().zip(&y).zip(&self.couplings) {
+            *f = AngLin6 {
+                ang: c.twist(y.ang),
+                lin: y.lin * c.lin,
+            };
+        }
+        let owed = owed.iter().map(|o| o.dot(*o).sqrt()).collect();
+        (if held { taken as i32 } else { -(taken as i32) }, owed)
+    }
+
+    /// What the joint forces `y` leave of `b`.
+    fn balance(&self, r: &mut [AngLin6], b: &[AngLin6], y: &[AngLin6]) {
+        self.on_nodes(r, y);
+        for (r, b) in r.iter_mut().zip(b) {
+            *r = b.madd(-1.0, *r);
+        }
+    }
+
+    /// The joint forces' balance on each node.
+    fn on_nodes(&self, out: &mut [AngLin6], y: &[AngLin6]) {
+        out.fill(AngLin6::default());
+        for (c, y) in self.couplings.iter().zip(y) {
+            let (lin, ang) = (y.lin * c.lin, c.twist(y.ang));
+            let [a, b] = c.node.map(|n| n as usize);
+            out[a].lin += lin;
+            out[a].ang += ang + c.offset[0].cross(lin);
+            out[b].lin -= lin;
+            out[b].ang -= ang + c.offset[1].cross(lin);
+        }
+        for (o, s) in out.iter_mut().zip(&self.scale) {
+            o.lin *= s[0];
+            o.ang *= s[1];
+        }
+    }
+
+    /// The transpose of [`Self::on_nodes`].
+    fn on_joints(&self, out: &mut [AngLin6], x: &[AngLin6]) {
+        for (o, c) in out.iter_mut().zip(&self.couplings) {
+            let [a, b] = c.node.map(|n| {
+                let (x, s) = (x[n as usize], self.scale[n as usize]);
+                AngLin6 {
+                    ang: x.ang * s[1],
+                    lin: x.lin * s[0],
+                }
+            });
+            *o = AngLin6 {
+                ang: c.twist(a.ang - b.ang),
+                lin: (a.lin - b.lin + a.ang.cross(c.offset[0]) - b.ang.cross(c.offset[1])) * c.lin,
+            };
+        }
+    }
+
+    /// Moves `y` the least way that takes `r` under `enough`: conjugate
+    /// gradients on the normal equations (Golub and Van Loan §11.3.9, as
+    /// Blast's `math/cgnr.h`). Answers the iterations taken.
+    fn descend(&self, y: &mut [AngLin6], r: &mut [AngLin6], enough: f32, cap: u32) -> u32 {
+        let mut z = vec![AngLin6::default(); y.len()];
+        let mut p = z.clone();
+        let mut s = vec![AngLin6::default(); r.len()];
+        let mut last = 0.0f32;
+        for it in 0..cap {
+            if it > 0 && r.iter().map(|v| v.dot(*v)).sum::<f32>() <= enough {
+                return it;
+            }
+            self.on_joints(&mut z, r);
+            let z_sq: f32 = z.iter().map(|v| v.dot(*v)).sum();
+            if z_sq <= 0.0 {
+                return it.max(1);
+            }
+            let beta = if it > 0 { z_sq / last } else { 0.0 };
+            for (p, z) in p.iter_mut().zip(&z) {
+                *p = z.madd(beta, *p);
+            }
+            last = z_sq;
+            self.on_nodes(&mut s, &p);
             let s_sq: f32 = s.iter().map(|v| v.dot(*v)).sum();
             if s_sq <= 0.0 {
-                break false;
+                return it.max(1);
             }
             let mu = z_sq / s_sq;
-            for (xi, pi) in x.iter_mut().zip(&p) {
-                *xi = xi.madd(mu, *pi);
+            for (y, p) in y.iter_mut().zip(&p) {
+                *y = y.madd(mu, *p);
             }
-            for (ri, si) in r.iter_mut().zip(&s) {
-                *ri = ri.madd(-mu, *si);
+            for (r, s) in r.iter_mut().zip(&s) {
+                *r = r.madd(-mu, *s);
             }
-            it += 1;
-        };
-        if converged {
-            it as i32
-        } else {
-            -(it.max(1) as i32)
         }
+        cap
     }
 }
 
@@ -456,35 +409,51 @@ pub struct BondStress {
     pub shear: f32,
 }
 
-/// A bond's stress from its force (`calcSolverBondStresses`): `normal`
-/// along the bond normal and `shear` over `area`. The cooked section's
-/// second moments convert torque into edge bending and torsional stress.
-pub fn bond_stress(
-    force: AngLin6,
-    normal: Vec3,
-    area: f32,
-    inertia: f32,
-    polar: f32,
-    radius: f32,
-) -> BondStress {
-    if area <= 0.0 {
+/// A bond's stress from its force: `normal` along the bond normal and
+/// `shear` over the area, the twist at the section's far corner, and the
+/// bending each way over that way's own reach and second moment.
+///
+/// One that only presses (`contact`) opens where it would pull, and bears
+/// on what stays shut: its `bend` is what that adds to its pressed edge.
+pub fn bond_stress(force: AngLin6, bond: &SolverBond) -> BondStress {
+    let s = &bond.section;
+    if s.area <= 0.0 {
         return BondStress::default();
     }
-    let n_lin = force.lin.dot(normal);
-    let mut shear = (force.lin.length_squared() - n_lin * n_lin).max(0.0).sqrt() / area;
-    let n_ang = force.ang.dot(normal).abs();
-    if polar > 0.0 {
-        shear += n_ang * radius / polar;
-    }
-    let bend = if inertia > 0.0 {
-        (force.ang.length_squared() - n_ang * n_ang).max(0.0).sqrt() * radius / inertia
+    let normal = force.lin.dot(s.normal);
+    let [twist, along, across] = s.parts(force.ang).map(f32::abs);
+    let over = |a: f32, b: f32| if b > 0.0 { a / b } else { 0.0 };
+    let [i, k] = s.inertia;
+    let corner = (s.reach[0] * s.reach[0] + s.reach[1] * s.reach[1]).sqrt();
+    let edge = [over(along * s.reach[0], i), over(across * s.reach[1], k)];
+    let pressure = (-normal / s.area).max(0.0);
+    let bend = if bond.contact.is_none() {
+        edge[0] + edge[1]
     } else {
-        0.0
+        // Shut all over, its edge bears 1 + b/p of its mean pressure p; from
+        // b = p it opens, and what is left bears more until, bearing at its
+        // very edge (b = p·most), it is nothing.
+        let peak = |axis: usize| {
+            let (b, most) = (
+                over(edge[axis], pressure),
+                over(s.reach[axis] * s.reach[axis] * s.area, s.inertia[axis]),
+            );
+            if b <= 1.0 {
+                1.0 + b
+            } else {
+                2.0 * (most - 1.0).max(0.0) / (most - b).max((1.0 - EDGE) * most)
+            }
+        };
+        pressure * (peak(0) * peak(1) - 1.0)
     };
     BondStress {
-        normal: n_lin / area,
+        normal: normal / s.area,
         bend,
-        shear,
+        shear: (force.lin.length_squared() - normal * normal)
+            .max(0.0)
+            .sqrt()
+            / s.area
+            + over(twist * corner, i + k),
     }
 }
 
@@ -539,16 +508,18 @@ impl StressLimits {
         }
     }
 
+    /// Whether its joints hold next to nothing pulled apart (a tenth of what
+    /// they hold in shear): masonry, which stands by its weight (Heyman).
+    pub fn masonry(&self) -> bool {
+        self.shear_elastic.is_finite() && self.tension_elastic <= 0.1 * self.shear_elastic
+    }
+
     /// The share of a bond's health a stress takes in one evaluation
     /// (`ExtStressSolverImpl::generateFractureCommand`'s multiplier).
     ///
     /// Blast adds the bending to the normal stress in its own sign, so a
     /// joint in compression only ever sees more compression; here each edge
-    /// is judged, `normal` plus and minus `bend`: a compressed joint whose
-    /// load lies far enough off its middle (a block resting on the corner of
-    /// the one below, its weight past the edge) pulls apart at its far edge,
-    /// the eccentricity check of masonry limit analysis, and a joint that
-    /// holds no tension lets the block tip off. Friction holds by the
+    /// is judged, `normal` plus and minus `bend`. Friction holds by the
     /// compression of the whole joint.
     pub fn damage(&self, s: BondStress) -> f32 {
         let excess = |s: f32, e: f32, f: f32| {
@@ -569,7 +540,8 @@ impl StressLimits {
                 self.compression_fatal,
             );
         }
-        if tension > self.tension_elastic {
+        // Masonry's joints open and bear on: they do not break by it.
+        if !self.masonry() && tension > self.tension_elastic {
             m += excess(tension, self.tension_elastic, self.tension_fatal);
         }
         // Compression across the bond holds it against shear (Coulomb).

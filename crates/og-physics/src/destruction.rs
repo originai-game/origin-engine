@@ -16,7 +16,7 @@ pub mod terrain2d;
 use glam::Vec3;
 pub use og_physics_data::fracture::{Bond, Chunk, FractureAsset, NO_MATERIAL, NONE};
 use serde::{Deserialize, Serialize};
-use stress::{AngLin6, SolverBond, SolverNode, StressLimits, StressProcessor};
+use stress::{AngLin6, Section, SolverBond, SolverNode, StressLimits, StressProcessor};
 
 /// How much more damage a chunk takes before it shatters than a bond of
 /// its cross-section before it breaks.
@@ -198,132 +198,45 @@ impl Instance {
         any
     }
 
-    /// The chunks of anchored `islands` that nothing holds from below:
-    /// masonry stands by its weight alone (Heyman's no-tension masonry), so
-    /// a block stays only with its centre of mass within the middle third of
-    /// what bears it (the masonry rule that keeps a joint closed), the
-    /// standing blocks under it across a bed joint (a bond facing down,
+    /// The chunks of anchored `islands` that nothing bears from below:
+    /// no standing block under it across a bed joint (a bond facing down,
     /// within 45° of `-up`: a cracked joint bears as well as a sound one,
-    /// the brick still sits on the brick) or a foundation (an intact anchor
-    /// under it). A block held only from its side, by the blocks beside it
-    /// or a tie-in, or reaching past its bearing (a whole brick over air),
-    /// is listed.
+    /// the brick still sits on the brick) and no foundation (an intact
+    /// anchor under it). Masonry held only from its side, by the blocks
+    /// beside it or a tie-in, falls. What bears a block off its middle, and
+    /// what holds it down there, is [`Instance::stress`]'s to judge.
     pub fn unsupported(&self, a: &FractureAsset, islands: &[Island], up: Vec3) -> Vec<u32> {
-        let (u, v) = up.any_orthonormal_pair();
-        let span = |c: usize| {
-            let ch = &a.chunks[c];
-            let mut r = [f32::MAX, f32::MIN, f32::MAX, f32::MIN];
-            for h in &ch.hull {
-                let p = ch.centroid + *h;
-                r[0] = r[0].min(p.dot(u));
-                r[1] = r[1].max(p.dot(u));
-                r[2] = r[2].min(p.dot(v));
-                r[3] = r[3].max(p.dot(v));
-            }
-            r
-        };
         let mut standing = vec![false; a.support as usize];
-        for c in islands
+        for &c in islands
             .iter()
             .filter(|i| i.anchored)
-            .flat_map(|i| i.chunks.iter())
+            .flat_map(|i| &i.chunks)
         {
-            standing[*c as usize] = true;
+            standing[c as usize] = true;
         }
-        let adj = a.bonds_of();
-        let mut out = Vec::new();
-        for c in islands
-            .iter()
-            .filter(|i| i.anchored)
-            .flat_map(|i| i.chunks.iter())
-        {
-            let c = *c as usize;
-            let ch = &a.chunks[c];
-            // A foundation: an intact anchor lying under the block (one
-            // anchor stands for all of a chunk's faces on the world, so a
-            // corner block's lies under it and to its side).
-            let below = ch.hull.iter().map(|h| -h.dot(up)).fold(0.0f32, f32::max);
-            if self.anchors[c] > 0.0
-                && ch.anchor_area > 0.0
-                && (ch.centroid - ch.anchor_centroid).dot(up) > 0.25 * below
-            {
-                continue;
-            }
-            let own = span(c);
-            // The bearing: the overlap of this block and each block under
-            // it, across both horizontal axes.
-            let mut bearings: Vec<[f32; 4]> = Vec::new();
-            for &bk in &adj[c] {
-                let b = &a.bonds[bk as usize];
-                let (o, down) = if b.a as usize == c {
-                    (b.b as usize, b.normal)
-                } else {
-                    (b.a as usize, -b.normal)
-                };
-                if !standing[o] || down.dot(-up) < 0.7 {
-                    continue;
-                }
-                let s = span(o);
-                let mut patch = [
-                    s[0].max(own[0]),
-                    s[1].min(own[1]),
-                    s[2].max(own[2]),
-                    s[3].min(own[3]),
-                ];
-                if patch[0] > patch[1] || patch[2] > patch[3] {
-                    continue;
-                }
-                // Separate piers are separate bearing patches, never a
-                // fictitious continuous foundation across the air between.
-                // Two blocks laid end to end are one: their faces agree
-                // only as closely as their centroids round, so a gap under
-                // a hundredth of the block's own width is a joint.
-                let joint = 0.01 * (own[1] - own[0]).min(own[3] - own[2]);
-                let mut i = 0;
-                while i < bearings.len() {
-                    let b = bearings[i];
-                    if patch[0] <= b[1] + joint
-                        && b[0] <= patch[1] + joint
-                        && patch[2] <= b[3] + joint
-                        && b[2] <= patch[3] + joint
-                    {
-                        patch = [
-                            patch[0].min(b[0]),
-                            patch[1].max(b[1]),
-                            patch[2].min(b[2]),
-                            patch[3].max(b[3]),
-                        ];
-                        bearings.remove(i);
-                        i = 0;
-                    } else {
-                        i += 1;
-                    }
-                }
-                bearings.push(patch);
-            }
-            // The middle-third rule: its weight within the middle third of
-            // its bearing on both axes (a joint pressed off-centre further
-            // than that opens at its far edge).
-            // Each block's joint its own (mortar laid well or badly, a
-            // brick a little long or short): its tolerance a fixed share of
-            // the middle third's, 0.6 to 1.4 of it, so the piers step back
-            // unevenly, a course holding a brick longer or shorter, rather
-            // than in a drawn staircase. At most 0.23 of the bearing, so no
-            // block reaches half its length past what bears it.
-            let give =
-                0.6 + 0.8 * (og_core::hash::lowbias32(c as u32) >> 8) as f32 / (1u32 << 24) as f32;
-            let (cu, cv) = (ch.centroid.dot(u), ch.centroid.dot(v));
-            let third = |c: f32, lo: f32, hi: f32| {
-                hi >= lo && (c - 0.5 * (lo + hi)).abs() <= give * (hi - lo) / 6.0 + 1e-3
-            };
-            if !bearings
-                .iter()
-                .any(|bear| third(cu, bear[0], bear[1]) && third(cv, bear[2], bear[3]))
-            {
-                out.push(c as u32);
+        // A foundation: an intact anchor lying under the block (one anchor
+        // stands for all of a chunk's faces on the world, so a corner
+        // block's lies under it and to its side).
+        let mut borne: Vec<bool> = (0..a.support as usize)
+            .map(|c| {
+                let ch = &a.chunks[c];
+                let below = ch.hull.iter().map(|h| -h.dot(up)).fold(0.0f32, f32::max);
+                self.anchors[c] > 0.0
+                    && ch.anchor_area > 0.0
+                    && (ch.centroid - ch.anchor_centroid).dot(up) > 0.25 * below
+            })
+            .collect();
+        for b in &a.bonds {
+            let rise = b.normal.dot(up);
+            if rise >= 0.7 {
+                borne[b.b as usize] |= standing[b.a as usize];
+            } else if rise <= -0.7 {
+                borne[b.a as usize] |= standing[b.b as usize];
             }
         }
-        out
+        (0..a.support)
+            .filter(|&c| standing[c as usize] && !borne[c as usize])
+            .collect()
     }
 
     /// Frees chunk `c` from the graph: every bond it has and its anchor
@@ -415,6 +328,7 @@ impl Instance {
         // Every chunk of a held island, then the world under each anchor
         // and support.
         let mut nodes = Vec::new();
+        let mut loads = Vec::new();
         let held = |i: &&Island| i.anchored || supports.iter().any(|s| i.chunks.contains(&s.chunk));
         for isl in islands.iter().filter(held) {
             for &c in &isl.chunks {
@@ -423,10 +337,11 @@ impl Instance {
                 node_of[c as usize] = nodes.len() as u32;
                 nodes.push(SolverNode {
                     com: ch.centroid * scale,
-                    mass,
-                    // A solid sphere's of the same volume: 2/5 m r², r² ≈
-                    // (3V/4π)^(2/3); its cube root by Newton's method.
-                    inertia: 0.4 * mass * sq_cube_root(ch.volume * 0.238_732_4) * s2,
+                    fixed: false,
+                });
+                loads.push(AngLin6 {
+                    ang: Vec3::ZERO,
+                    lin: gravity * mass,
                 });
             }
         }
@@ -435,40 +350,47 @@ impl Instance {
             return 0;
         }
         // (bond kind, index): 0 a bond, 1 an anchor.
-        let mut which: Vec<(u8, u32, Vec3, f32)> = Vec::new();
+        let mut which: Vec<(u8, u32)> = Vec::new();
         let mut bonds: Vec<SolverBond> = Vec::new();
         for (k, b) in a.bonds.iter().enumerate() {
             let (na, nb) = (node_of[b.a as usize], node_of[b.b as usize]);
             if self.bonds[k] <= 0.0 || na == NONE || nb == NONE {
                 continue;
             }
+            let (area, inertia) = (s2 * self.bonds[k], s2 * s2 * self.bonds[k]);
             bonds.push(SolverBond {
                 nodes: [na, nb],
                 centroid: b.centroid * scale,
+                section: Section {
+                    normal: b.normal,
+                    axis: b.section_axis,
+                    area: b.area * area,
+                    inertia: b.section_inertia.map(|i| i * inertia),
+                    reach: b.section_reach.map(|r| r * scale),
+                },
+                contact: m.limits.masonry().then_some(m.limits.friction),
             });
-            which.push((0, k as u32, b.normal, b.area * self.bonds[k] * s2));
+            which.push((0, k as u32));
         }
         for (i, c) in a.chunks[..a.support as usize].iter().enumerate() {
             let n = node_of[i];
             if n == NONE || self.anchors[i] <= 0.0 {
                 continue;
             }
-            // The world, as a static node mirrored through the anchor face
-            // (Blast bonds a chunk to the world; the mirror gives the bond
-            // a length for its bending, as a bond between two chunks has).
             let world = nodes.len() as u32;
             nodes.push(SolverNode {
-                com: (c.anchor_centroid * 2.0 - c.centroid) * scale,
-                mass: 0.0,
-                inertia: 0.0,
+                com: c.anchor_centroid * scale,
+                fixed: true,
             });
+            loads.push(AngLin6::default());
+            // From the world towards the chunk.
             bonds.push(SolverBond {
                 nodes: [world, n],
                 centroid: c.anchor_centroid * scale,
+                section: Section::square(c.anchor_normal, c.anchor_area * self.anchors[i] * s2),
+                contact: Some(m.limits.friction),
             });
-            // From the world towards the chunk.
-            let normal = c.anchor_normal;
-            which.push((1, i as u32, normal, c.anchor_area * self.anchors[i] * s2));
+            which.push((1, i as u32));
         }
         // What a loose island rests on: the world as an anchor that never
         // breaks (kind 2).
@@ -480,25 +402,20 @@ impl Instance {
             let c = &a.chunks[sp.chunk as usize];
             let world = nodes.len() as u32;
             nodes.push(SolverNode {
-                com: (sp.point * 2.0 - c.centroid) * scale,
-                mass: 0.0,
-                inertia: 0.0,
+                com: sp.point * scale,
+                fixed: true,
             });
+            loads.push(AngLin6::default());
+            let normal = (c.centroid - sp.point).normalize_or_zero();
             bonds.push(SolverBond {
                 nodes: [world, n],
                 centroid: sp.point * scale,
+                section: Section::square(normal, sp.area * s2),
+                contact: Some(m.limits.friction),
             });
-            let normal = (c.centroid - sp.point).normalize_or_zero();
-            which.push((2, sp.chunk, normal, sp.area * s2));
+            which.push((2, sp.chunk));
         }
         let sp = StressProcessor::prepare(&nodes, &bonds);
-        let v: Vec<AngLin6> = nodes
-            .iter()
-            .map(|n| AngLin6 {
-                ang: Vec3::ZERO,
-                lin: if n.mass > 0.0 { gravity } else { Vec3::ZERO },
-            })
-            .collect();
         // Sort previous impulses stably by (kind, idx) so warm-start lookup is
         // O(log B) while preserving first-match tie-breaking.
         if !self.impulses.is_sorted_by_key(|&(k, i, _)| (k, i)) {
@@ -506,7 +423,7 @@ impl Instance {
         }
         let mut j: Vec<_> = which
             .iter()
-            .map(|&(kind, idx, _, _)| {
+            .map(|&(kind, idx)| {
                 let pos = self
                     .impulses
                     .partition_point(|&(k, i, _)| (k, i) < (kind, idx));
@@ -516,56 +433,36 @@ impl Instance {
                 }
             })
             .collect();
-        let contacts: Vec<_> = which
-            .iter()
-            .map(|&(kind, idx, normal, area)| {
-                if kind != 0 || m.limits.tension_elastic == 0.0 {
-                    let radius = if kind == 0 {
-                        a.bonds[idx as usize].section_radius * scale
-                    } else {
-                        (area / std::f32::consts::PI).sqrt()
-                    };
-                    Some((normal, m.limits.friction, radius))
-                } else {
-                    None
-                }
-            })
-            .collect();
-        let taken = if contacts.iter().any(Option::is_some) {
-            sp.solve_contacts(&mut j, &v, &contacts, iterations, 1e-3)
-        } else {
-            sp.solve(&mut j, &v, iterations, 1e-3, true)
-        };
+        let (taken, owed) = sp.solve(&mut j, &loads, iterations, 1e-2);
         self.impulses.clear();
-        for (&(kind, idx, _, _), &impulse) in which.iter().zip(&j) {
+        for (&(kind, idx), &impulse) in which.iter().zip(&j) {
             self.impulses.push((kind, idx, impulse));
         }
         *budget = budget.saturating_sub(u64::from(taken.unsigned_abs()) * bonds.len() as u64);
+        // Run to its own end without an answer, there is none: it comes apart
+        // at the joints asked most for what they cannot carry.
+        let most = owed.iter().copied().fold(0.0, f32::max);
+        let parts = |k: usize| taken < 0 && iterations == 0 && most > 0.0 && owed[k] >= 0.5 * most;
         let mut broke = 0;
         let mut damaged = false;
-        for (k, (kind, idx, normal, area)) in which.iter().enumerate() {
+        for (k, (kind, idx)) in which.iter().enumerate() {
+            let section = &bonds[k].section;
             // A foundation is a contact, not glue. A separating load with
             // no compressive reaction opens it instead of suspending a chunk.
-            if *kind == 1 && j[k].lin.dot(*normal) >= 0.0 && gravity.dot(*normal) > 0.0 {
+            if *kind == 1
+                && (parts(k)
+                    || j[k].lin.dot(section.normal) >= 0.0 && gravity.dot(section.normal) > 0.0)
+            {
                 self.anchors[*idx as usize] = 0.0;
                 damaged = true;
                 broke += 1;
                 continue;
             }
-            let (inertia, polar, radius) = if *kind == 0 {
-                let b = a.bonds[*idx as usize];
-                let s4 = s2 * s2 * self.bonds[*idx as usize];
-                (
-                    b.section_inertia * s4,
-                    b.polar_inertia * s4,
-                    b.section_radius * scale,
-                )
+            let mult = if parts(k) {
+                1.0
             } else {
-                (0.0, 0.0, 0.0)
+                m.limits.damage(stress::bond_stress(j[k], &bonds[k]))
             };
-            let mult = m.limits.damage(stress::bond_stress(
-                j[k], *normal, *area, inertia, polar, radius,
-            ));
             if mult <= 0.0 {
                 continue;
             }

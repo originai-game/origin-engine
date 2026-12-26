@@ -823,11 +823,17 @@ fn hull_of(p: &Piece) -> (glam::Vec3, f32, Vec<glam::Vec3>) {
     (centre.as_vec3(), (volume6.abs() / 6.0) as f32, points)
 }
 
-/// Integrate the actual cut triangles about the bond centroid; unlike a
+/// The contact section's shape: its [`Bond::section_axis`],
+/// [`Bond::section_inertia`] and [`Bond::section_reach`], integrated over the
+/// actual cut triangles about the bond centroid; unlike a
 /// centroid-to-centroid lever arm this preserves thin-wall bending strength.
-fn section(triangles: &[[DVec3; 3]], centre: DVec3, normal: DVec3) -> (f32, f32, f32) {
+fn section(
+    triangles: &[[DVec3; 3]],
+    centre: DVec3,
+    normal: DVec3,
+) -> (glam::Vec3, [f32; 2], [f32; 2]) {
     let (u, v) = normal.any_orthonormal_pair();
-    let (mut xx, mut yy, mut xy, mut radius) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut xx, mut yy, mut xy) = (0.0f64, 0.0f64, 0.0f64);
     for tri in triangles {
         let q = tri.map(|p| p - centre);
         let area = (q[1] - q[0]).cross(q[2] - q[0]).length() * 0.5;
@@ -838,12 +844,27 @@ fn section(triangles: &[[DVec3; 3]], centre: DVec3, normal: DVec3) -> (f32, f32,
         xx += area / 12.0 * (x.iter().map(|x| x * x).sum::<f64>() + sx * sx);
         yy += area / 12.0 * (y.iter().map(|y| y * y).sum::<f64>() + sy * sy);
         xy += area / 12.0 * (x.iter().zip(y).map(|(x, y)| x * y).sum::<f64>() + sx * sy);
-        for q in q {
-            radius = radius.max(q.length());
-        }
     }
-    let principal = 0.5 * (xx + yy - ((xx - yy) * (xx - yy) + 4.0 * xy * xy).sqrt());
-    (principal.max(0.0) as f32, (xx + yy) as f32, radius as f32)
+    let least = 0.5 * (xx + yy - ((xx - yy) * (xx - yy) + 4.0 * xy * xy).sqrt());
+    // Its principal direction, from whichever row of the matrix is longer.
+    let (a, b) = if xx > yy {
+        (xy, least - xx)
+    } else {
+        (least - yy, xy)
+    };
+    let axis = (u * a + v * b).try_normalize().unwrap_or(u);
+    let other = normal.cross(axis);
+    let mut reach = [0.0f64; 2];
+    for p in triangles.iter().flatten() {
+        let q = *p - centre;
+        reach[0] = reach[0].max(q.dot(axis).abs());
+        reach[1] = reach[1].max(q.dot(other).abs());
+    }
+    (
+        axis.as_vec3(),
+        [least.max(0.0) as f32, (xx + yy - least) as f32],
+        reach.map(|r| r as f32),
+    )
 }
 
 fn mime(bytes: &[u8]) -> &'static str {
@@ -1096,7 +1117,7 @@ pub(crate) fn fracture_glb(
         .bonds
         .iter()
         .map(|b| {
-            let (section_inertia, polar_inertia, section_radius) =
+            let (section_axis, section_inertia, section_reach) =
                 section(&b.section, b.centroid, b.normal);
             Bond {
                 a: b.a,
@@ -1104,9 +1125,9 @@ pub(crate) fn fracture_glb(
                 centroid: b.centroid.as_vec3(),
                 normal: b.normal.as_vec3(),
                 area: b.area as f32,
+                section_axis,
                 section_inertia,
-                polar_inertia,
-                section_radius,
+                section_reach,
             }
         })
         .collect();

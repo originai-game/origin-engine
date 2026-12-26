@@ -13,11 +13,12 @@ What Origin ports, and where:
 | `stress.rs` `bond_stress`, `StressLimits::damage` | `blast/source/sdk/extensions/stress/NvBlastExtStressSolver.cpp` (`calcSolverBondStresses`, `generateFractureCommand`'s stress multiplier) |
 | `crates/og-physics/src/destruction.rs` the asset model (support chunks, a chunk hierarchy, bonds as centroid, normal and area, bonds to the world), bond health as remaining effective area, radial damage falloff | `blast/docs/api/introduction.rst` (Support Model), `NvBlastExtDamageShaders` (`NvBlastExtRadialDamageDesc`) |
 
-Changes: scalar f32 only (Blast's SISD path); the mass scale is the
-arithmetic mean of the masses instead of the geometric mean (`ln` and `exp`
-are not the same bits on every host); a scalar inertia per node; the world
-is a static node per anchor, mirrored through the anchor face, so an anchor
-bond has a length for its bending as a chunk-to-chunk bond has.
+Changes: scalar f32 only (Blast's SISD path); each joint is weighed by its
+section's area and two second moments, so the forces found are the elastic
+ones and not those of least length; the balance of each node is scaled by
+its joints, not its mass, so no inertia is needed; bending is judged each
+way across a joint by that way's own reach; masonry's joints and the world's
+only press, which the solve holds to by turns with the balance (Dykstra).
 
 No Blast authoring code is used: the cook's Voronoi fracture is
 `crates/og-shape/src/boolean/fracture.rs` (see `../three-pinata/`).
