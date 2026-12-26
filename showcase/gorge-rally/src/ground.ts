@@ -1,5 +1,5 @@
 // The gorge itself: the cooked terrain under it, the river in it, and what
-// grows low on it. The tall trees are the scene's scatter.
+// grows and lies low on it. The trees and boulders are the scene's scatter.
 import { og, type Entity, type World } from "@origingame/engine";
 import { must } from "./must.ts";
 
@@ -50,17 +50,9 @@ export function startGround(world: World): Entity {
   const fern = cover("fern", { layers: bit(WOOD), shadeMin: 0.25, waterDepthMax: 0, seed: 7, patchSize: 9, patchThreshold: 0.5, minScale: 0.5, maxScale: 1.1, align: 0.4 });
   must(world.insert(fern, og.CoverModel, { model: must(og.load.gltf(world, "base/models/fern")), density: 0.7 }));
 
-  const stone = must(og.render.standardMaterial(world, { color: { r: 0.27, g: 0.225, b: 0.175 }, roughness: 0.9 }));
-  const rocks: [string, number, number, number, number, number, number][] = [
-    // name, layers, density, smallest, largest, priority, seed
-    ["cobbles", bit(GRAVEL, SCREE), 2.2, 0.1, 0.42, 1, 21],
-    ["boulders", bit(GRAVEL, SCREE), 0.022, 0.8, 2.6, 6, 22],
-    ["outcrop", bit(MEADOW, WOOD), 0.006, 0.7, 2.4, 5, 23],
-  ];
-  for (const [name, layers, density, minScale, maxScale, priority, seed] of rocks) {
-    const geometry = must(og.render.rockGeometry(world, { seed }));
-    const e = cover(name, { layers, seed, priority, minScale, maxScale, scaleSkew: 1.2, scaleJitter: 0.3, tilt: 25, align: 0.7, sink: 0.22, footprint: minScale });
-    must(world.insert(e, og.CoverMesh, { geometry, material: stone, density }));
-  }
+  const geometry = must(og.render.rockGeometry(world, { seed: 21 }));
+  const material = must(og.render.standardMaterial(world, { color: { r: 0.27, g: 0.225, b: 0.175 }, roughness: 0.9 }));
+  const cobbles = cover("cobbles", { layers: bit(GRAVEL, SCREE), seed: 21, minScale: 0.1, maxScale: 0.42, scaleSkew: 1.2, scaleJitter: 0.3, tilt: 25, align: 0.7, sink: 0.22 });
+  must(world.insert(cobbles, og.CoverMesh, { geometry, material, density: 2.2 }));
   return ground;
 }
