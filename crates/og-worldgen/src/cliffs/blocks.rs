@@ -1766,6 +1766,7 @@ mod tests {
                 hard: 0.5,
                 joint: 2.0,
                 batter: 8.0,
+                ledges: None,
                 talus: 0.0,
                 layer: None,
                 apron: None,

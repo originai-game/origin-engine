@@ -2106,6 +2106,41 @@ pub struct CliffRockDesc {
     pub share: f32,
 }
 
+/// The hillside between and above the cliffs as bedded rock. The beds that stand in the cliffs run on along the slope, a few at a time in a low riser with the next one stepped back on it, broken at joints, so a layer can be followed along the hill. The ground is laid under the treads. Blocks that have come off lie in the gullies and at the foot, where the basin's `apron` says so: strew them there in very different sizes, and grow what roots on the treads with og.procgen.dress on the cliffs. Bed, joint, relief, fracture, disorder, batter, rocks and weathering are the stage's.
+#[og::desc]
+pub struct CliffLedgesDesc {
+    /// The slope from which the rock shows; gentler ground keeps its soil.
+    #[og::default(38)]
+    #[og::min(5)]
+    #[og::max(80)]
+    #[og::unit(deg)]
+    pub slope: f32,
+    /// The mean height of a riser: under one `bed` every bed is a step of its own, at several the hill climbs in low walls.
+    #[og::default(1.2)]
+    #[og::min(0.1)]
+    #[og::max(20)]
+    #[og::unit(m)]
+    pub rise: f32,
+    /// How much of the risers has broken off: at 0 each runs whole along the hill; the more, the more blocks are gone from the upper beds, and the oftener a riser breaks down along its bed until, where the ground is gentle enough for soil, it is lost under it for a stretch.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub fallen: f32,
+    /// How far down from the rock the fallen blocks lie, on `apron` (0: none do).
+    #[og::default(3)]
+    #[og::min(0)]
+    #[og::max(50)]
+    #[og::unit(m)]
+    pub reach: f32,
+    /// How full of them the gullies are: at 1 no rock shows in one, at 0 the beds cross it.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub fill: f32,
+}
+
 /// Cliffs on the ground as it stands: each band steeper than `slope` dropping `height` or more becomes a scarp. The ground is cut to the band's foot in front of it (under a talus apron) and filled to its top behind it, so the collision surface steps where the rock does, and a near-vertical bedded rock face stands over the step: hard beds jutting over recessed soft rock every `bed` metres, cut by joints about `joint` metres apart, drawn with `layer`. The wall a fall comes down is of the same rock, its beds at the same heights. For thin beds that run on across a whole face, as in flagstone, take a `bed` of 0.25 to 0.35, a `joint` of 4 or more, a low `disorder`, and a low `fracture`; thin beds cost triangles, 0.25 some twice as many as 0.35.
 #[og::desc]
 pub struct CliffsDesc {
@@ -2208,6 +2243,8 @@ pub struct CliffsDesc {
     pub mask: Option<EditMaskDesc>,
     /// How its faces have aged in sun and rain, and what water comes out of them; absent, they are as fresh as their layer.
     pub weathering: Option<CliffWeatheringDesc>,
+    /// Steps the slopes that are no cliff by the same beds; absent, they keep their ground.
+    pub ledges: Option<CliffLedgesDesc>,
 }
 
 /// The detail level's noise: fractal noise in the world frame added to the macro heights, its domain warped, faded in by the macro height from `floor` of it on low ground to all of it from fadeTop, so mountains are more rugged than plains and plains keep relief at walking scale.

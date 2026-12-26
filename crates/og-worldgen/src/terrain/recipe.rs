@@ -793,6 +793,10 @@ impl Stage for CliffsStage {
             h,
             &[r.fracture, r.disorder, r.wear, r.lamina, r.etch, r.swell],
         );
+        h.write_u32(u32::from(c.ledges.is_some()));
+        if let Some(l) = &c.ledges {
+            float(h, &[l.slope, l.rise, l.fallen, l.reach, l.fill]);
+        }
         c.strata.params(h);
         h.write_u32(c.layer.unwrap_or(u32::MAX));
         h.write_u32(c.apron.unwrap_or(u32::MAX));

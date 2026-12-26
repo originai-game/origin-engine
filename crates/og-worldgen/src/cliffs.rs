@@ -46,12 +46,15 @@
 
 pub mod ageing;
 mod blocks;
+mod ledges;
 
 use crate::strata::Strata;
 use crate::{Field, Lattice};
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use og_core::hash::{mix64, unit24_of64};
 use std::collections::BTreeMap;
+
+pub use ledges::Ledges;
 
 /// What a cliffs stage finds and builds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,6 +81,8 @@ pub struct Cliffs {
     /// over their talus aprons.
     pub layer: Option<u32>,
     pub apron: Option<u32>,
+    /// How it steps the slopes that are no cliff (`None`: it leaves them).
+    pub ledges: Option<Ledges>,
     pub rock: Rock,
     /// How the beds lie, and which rock of the pile is hard.
     pub strata: Strata,
@@ -328,12 +333,25 @@ pub fn cliffs(
         }
     }
     bare_steps(lattice, field, &out, &mut walls);
-    Ok(Built {
+    let mut built = Built {
         faces: out,
         aprons,
         walls,
         taken,
-    })
+    };
+    if let Some(l) = &p.ledges {
+        let rock = ledges::tops(lattice, field, &built.faces);
+        let open: Vec<bool> = (0..w * h)
+            .map(|i| {
+                !owned[i]
+                    && rock[i] < field.data[i] - 0.15
+                    && share.mask.is_none_or(|m| m[i] >= 0.5)
+                    && share.taken.is_none_or(|t| t[i] == 0.0)
+            })
+            .collect();
+        ledges::ledges(lattice, field, &open, owned, &mut built, p, l);
+    }
+    Ok(built)
 }
 
 /// The ground steps up behind a crest, under the rock laid over it, and its

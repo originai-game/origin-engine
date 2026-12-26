@@ -1146,6 +1146,13 @@ fn cliffs(
         talus: c.talus,
         layer: c.layer,
         apron: c.apron,
+        ledges: c.ledges.as_ref().map(|l| og_worldgen::cliffs::Ledges {
+            slope: l.slope,
+            rise: l.rise,
+            fallen: l.fallen,
+            reach: l.reach,
+            fill: l.fill,
+        }),
         rock: og_worldgen::cliffs::Rock {
             fracture: c.fracture,
             disorder: c.disorder,

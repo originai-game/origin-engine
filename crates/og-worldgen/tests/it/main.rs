@@ -43,6 +43,7 @@ fn fall_rock(seed: u32) -> og_worldgen::cliffs::Cliffs {
         hard: 0.72,
         joint: 1.15,
         batter: 0.,
+        ledges: None,
         talus: 0.,
         layer: None,
         apron: None,
@@ -374,6 +375,7 @@ fn a_bent_wall_reads_steep_ground_and_leaves_its_top_level() {
                 hard: 0.5,
                 joint: 1.5,
                 batter: 6.,
+                ledges: None,
                 talus: 0.,
                 layer: None,
                 apron: None,
@@ -471,6 +473,7 @@ fn cliff_lips_stop_at_the_local_crest() {
             hard: 0.5,
             joint: 3.0,
             batter: 8.0,
+            ledges: None,
             talus: 0.2,
             layer: None,
             apron: None,
@@ -485,6 +488,150 @@ fn cliff_lips_stop_at_the_local_crest() {
             assert!((x - 80.0).abs() < 16.0, "lip at {x}");
         }
     }
+}
+
+/// A hillside is stepped by beds that run on along all of it, dipping as the
+/// pile does, its ground under the rock; gentler ground keeps its soil.
+#[test]
+fn ledges_follow_their_beds_along_the_hill() {
+    use og_worldgen::cliffs::{Cliffs, Ledges, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [129, 97],
+        halo: 0,
+    };
+    let lattice = Lattice {
+        spacing: [0.5, 0.5],
+    };
+    let strata = og_worldgen::strata::Strata {
+        dip: 8.0,
+        azimuth: 0.0,
+        ..Default::default()
+    };
+    let bed = 0.5;
+    // It climbs along z, flat at its foot, and bends in and out along x.
+    let hill = |rise: f32| {
+        og_worldgen::Field::from_fn(region, |c, r| {
+            let bend = 2.0 * og_core::math::sin_cos(c as f32 * 0.08).0;
+            ((r as f32 * 0.5 - 8.0 + bend) * rise).max(0.0)
+        })
+    };
+    let step = |field: &mut og_worldgen::Field<f32>, fallen: f32| {
+        let p = Cliffs {
+            strata,
+            slope: 80.0,
+            height: 100.0,
+            step: 1.0,
+            relief: 0.4,
+            bed,
+            hard: 0.5,
+            joint: 2.0,
+            batter: 5.0,
+            ledges: Some(Ledges {
+                slope: 38.0,
+                rise: 1.0,
+                fallen,
+                reach: 3.0,
+                fill: 1.0,
+            }),
+            talus: 0.2,
+            layer: None,
+            apron: None,
+            rock: Default::default(),
+            seed: 7,
+        };
+        cliffs(
+            &lattice,
+            field,
+            &vec![false; region.len()],
+            Default::default(),
+            &p,
+        )
+        .unwrap()
+    };
+    let mut gentle = hill(0.4);
+    assert!(step(&mut gentle, 0.3).faces.is_empty());
+    assert_eq!(gentle, hill(0.4));
+
+    let mut field = hill(1.1);
+    let built = step(&mut field, 0.3);
+    // Of each bed: the least and most height in the pile, and place along x.
+    let mut beds = std::collections::BTreeMap::new();
+    for m in &built.faces {
+        for (&[x, y, z], &bed) in m.positions.iter().zip(&m.beds) {
+            let level = strata.level(f64::from(x), f64::from(z), y) as f32;
+            let on = beds.entry(bed).or_insert([level, level, x, x]);
+            *on = [
+                on[0].min(level),
+                on[1].max(level),
+                on[2].min(x),
+                on[3].max(x),
+            ];
+        }
+    }
+    assert!(beds.len() > 20, "{} beds", beds.len());
+    // Its thickest is 2.2 of the mean, and a riser's foot reaches 0.35 m down.
+    assert!(beds.values().all(|b| b[1] - b[0] < 2.2 * bed + 0.4));
+    // They leave the hill only where it ends: at its foot, its top and, as
+    // they dip, at its sides.
+    let long = beds.values().filter(|b| b[3] - b[2] > 50.0).count();
+    assert!(
+        2 * long > beds.len(),
+        "{long} of {} beds run on",
+        beds.len()
+    );
+    // Rock over every sample of the slope, and none of the ground through it.
+    let over = |built: &og_worldgen::cliffs::Built, c: usize, r: usize| {
+        let at = [c as f32 * 0.5, r as f32 * 0.5];
+        let mut top = f32::MIN;
+        for m in &built.faces {
+            for t in m.indices.as_chunks::<3>().0 {
+                let [a, b, c] = t.map(|v| m.positions[v as usize]);
+                let cross = |a: [f32; 3], b: [f32; 3], p: [f32; 2]| {
+                    (b[0] - a[0]) * (p[1] - a[2]) - (b[2] - a[2]) * (p[0] - a[0])
+                };
+                let area = cross(a, b, [c[0], c[2]]);
+                let (u, v) = (cross(b, c, at) / area, cross(c, a, at) / area);
+                if area.abs() > 1e-6 && u >= 0.0 && v >= 0.0 && u + v <= 1.0 {
+                    top = top.max(u * a[1] + v * b[1] + (1.0 - u - v) * c[1]);
+                }
+            }
+        }
+        top
+    };
+    let (mut on, mut all) = (0, 0);
+    for r in (32..84).step_by(3) {
+        for c in (8..120).step_by(5) {
+            let top = over(&built, c, r);
+            all += 1;
+            on += usize::from(top > f32::MIN);
+            assert!(
+                top == f32::MIN || field.at(c, r) < top,
+                "ground over rock at {c}, {r}"
+            );
+        }
+    }
+    assert!(10 * on > 9 * all, "rock over {on} of {all}");
+    // What has fallen lies at the foot, below the rock.
+    let loose: Vec<usize> = (0..region.len())
+        .filter(|&i| built.aprons[i] > 0.5)
+        .collect();
+    assert!(loose.len() > 60);
+    let under = (loose.iter()).filter(|&&i| over(&built, i % 129, i / 129) > field.data[i]);
+    assert!(20 * under.count() < loose.len());
+
+    // Where soil holds, the more has fallen the more of the rock it hides.
+    let [whole, broken] = [0.0, 0.6].map(|fallen| {
+        let built = step(&mut hill(0.85), fallen);
+        let places = (32..84)
+            .step_by(3)
+            .flat_map(|r| (8..120).step_by(5).map(move |c| (c, r)));
+        places
+            .filter(|&(c, r)| over(&built, c, r) > f32::MIN)
+            .count()
+    });
+    assert!(4 * broken < 3 * whole, "{broken} of {whole} left");
+    assert!(broken > 0);
 }
 
 /// Where a ledge steepens for a few metres a fall line walks on over it and
@@ -524,6 +671,7 @@ fn a_cliff_grows_no_fin_where_its_ledge_steepens() {
             hard: 0.5,
             joint: 1.4,
             batter: 8.0,
+            ledges: None,
             talus: 0.2,
             layer: None,
             apron: None,
@@ -581,6 +729,7 @@ fn a_narrow_ridge_between_cliffs_stays_whole() {
                 hard: 0.5,
                 joint: 1.4,
                 batter: 8.0,
+                ledges: None,
                 talus: 0.0,
                 layer: None,
                 apron: None,
@@ -637,6 +786,7 @@ fn a_crests_cover_ends_with_the_terrain() {
             hard: 0.5,
             joint: 1.4,
             batter: 8.0,
+            ledges: None,
             talus: 0.0,
             layer: None,
             apron: None,
@@ -688,6 +838,7 @@ fn a_scarp_behind_a_crest_is_not_level() {
             hard: 0.5,
             joint: 1.4,
             batter: 8.0,
+            ledges: None,
             talus: 0.0,
             layer: None,
             apron: None,
@@ -760,6 +911,7 @@ fn a_cliffs_rock_follows_its_numbers() {
                 hard: 0.5,
                 joint,
                 batter: 8.0,
+                ledges: None,
                 talus: 0.0,
                 layer: None,
                 apron: None,
@@ -966,6 +1118,7 @@ fn a_cliffs_beds_lie_as_the_strata_do() {
                 hard: 0.6,
                 joint: 2.,
                 batter: 0.,
+                ledges: None,
                 talus: 0.,
                 layer: None,
                 apron: None,
@@ -1116,6 +1269,7 @@ fn cliffs_stages_share_out_the_cliffs_whole() {
         hard: 0.5,
         joint: 2.0,
         batter: 8.0,
+        ledges: None,
         talus: 0.1,
         layer: None,
         apron: None,
@@ -1217,6 +1371,7 @@ fn a_crest_carries_no_pillar_and_its_hill_no_step() {
                 hard: 0.5,
                 joint: 1.6,
                 batter: 8.0,
+                ledges: None,
                 talus: 0.0,
                 layer: None,
                 apron: None,
@@ -1299,6 +1454,7 @@ fn a_cliff_steps_down_to_its_ends() {
                     hard: 0.5,
                     joint,
                     batter: 8.0,
+                    ledges: None,
                     talus: 0.0,
                     layer: None,
                     apron: None,
@@ -1383,6 +1539,7 @@ fn a_crest_below_the_ground_behind_stays_level() {
                 hard: 0.5,
                 joint: 1.2,
                 batter: 8.0,
+                ledges: None,
                 talus: 0.0,
                 layer: None,
                 apron: None,
