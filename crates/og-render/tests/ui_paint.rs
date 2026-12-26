@@ -4,7 +4,9 @@
 //! output.
 use glam::Vec3;
 use og_render::paint::{PaintEffect, PaintGroup, PaintKind, PaintQuad};
-use og_render::{Background, Overlay, RenderDesc, RenderScene, RenderTarget, Renderer};
+use og_render::{
+    Background, ColorSpace, Overlay, RenderDesc, RenderScene, RenderTarget, Renderer, TextureData,
+};
 
 const W: u32 = 128;
 
@@ -216,4 +218,73 @@ fn a_backdrop_filter_captures_and_composites_the_underlying_paint() {
             );
         }
     }
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn a_filter_group_shows_an_image_replaced_after_it_was_drawn() {
+    // A streamed picture replaces its stand-in with no change in the paint,
+    // and a filter group keeps its result between frames.
+    let picture = |rgb: [u8; 3]| {
+        let rgba = [rgb[0], rgb[1], rgb[2], 255].repeat(16);
+        TextureData {
+            width: 4,
+            height: 4,
+            rgba,
+            color_space: ColorSpace::Srgb,
+            ..Default::default()
+        }
+    };
+    let mut scene = RenderScene::new();
+    scene.ui.overlay = Some(Overlay::new(W as f32, W as f32, 1.0));
+    scene.flat();
+    scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+    let texture = scene.add_texture(picture([128, 128, 128]));
+    let mut group = solid([32.0, 32.0, 64.0, 64.0], WHITE, 1.0);
+    group.kind = PaintKind::Group as u32;
+    let mut image = solid([32.0, 32.0, 64.0, 64.0], WHITE, 1.0);
+    image.kind = PaintKind::Image as u32;
+    image.a = texture.to_bits();
+    image.b = og_render::paint::IMAGE_FILL;
+    image.uv = [0.0, 0.0, 1.0, 1.0];
+    let p = &mut scene.ui.paint;
+    p.clear();
+    (p.width, p.height) = (W as f32, W as f32);
+    p.effects.push(PaintEffect::DropShadow {
+        offset: [0.0, 4.0],
+        sigma: 2.0,
+        color: [0.0, 0.0, 0.0, 1.0],
+    });
+    p.groups.push(PaintGroup {
+        quad: 0,
+        end: 2,
+        first: 0,
+        count: 1,
+        xf: 0,
+        backdrop: false,
+        material: None,
+    });
+    p.quads = vec![group, image];
+    p.generation = 1;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: W,
+        height: W,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut middle = |scene: &RenderScene| {
+        // Twice: the second frame may keep what the first drew.
+        for _ in 0..2 {
+            renderer
+                .render(scene, &RenderTarget::Offscreen)
+                .expect("render");
+        }
+        at(&renderer.read_offscreen().expect("capture").pixels, 64, 64)
+    };
+    let near = |got: [u8; 3], want: [u8; 3]| got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 2);
+    let first = middle(&scene);
+    assert!(near(first, [128, 128, 128]), "the stand-in: {first:?}");
+    assert!(scene.set_texture(texture, picture([200, 40, 70])));
+    let then = middle(&scene);
+    assert!(near(then, [200, 40, 70]), "its picture: {then:?}");
 }
