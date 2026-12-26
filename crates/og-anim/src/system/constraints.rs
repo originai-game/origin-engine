@@ -49,6 +49,7 @@ pub(super) struct PreparedFootLock {
     pub state: LockState,
     pub target: Option<Vec3>,
     pub foot_rot: Quat,
+    shin_pivot: Option<(Vec3, Vec3)>,
     pub local_sole: Option<[Vec3; 2]>,
     pub pelvis: u32,
     pub pelvis_drop: f32,
@@ -673,6 +674,16 @@ pub(super) fn prepare_foot_lock(
         state,
         target,
         foot_rot: unit(tilt * foot_model.rotation),
+        shin_pivot: match lock {
+            Lock::Held(_, i) if rolling && fl.weight >= 1. => {
+                surface.and_then(|s| s.shin_offset(i)).map(|offset| {
+                    let shin = scratch.model[leg[1] as usize];
+                    let local = shin.scale * offset;
+                    (local, tilt * (shin.rotation * local))
+                })
+            }
+            _ => None,
+        },
         local_sole: (fl.weight > 0. && foot_model.scale.abs().min_element() > 1e-8)
             .then(|| sole.map(|s| (foot_model.rotation.conjugate() * s) / foot_model.scale)),
         pelvis,
@@ -714,18 +725,37 @@ pub(super) fn apply_foot_lock(
     let weight = prep.fl.weight.clamp(0.0, 1.0);
     scratch.begin_skeleton(w.entity.to_bits(), w.asset.nodes.len());
     let lim = chain_limits(w, &prep.leg, limits);
-    ik::two_bone_with_scratch(
-        &w.asset,
-        &mut w.pose.nodes,
-        &prep.leg,
-        to,
-        None,
-        weight,
-        &lim,
-        scratch,
-    );
     let parent = w.asset.nodes[prep.foot as usize].parent as usize;
-    scratch.chain_model(&w.asset, &w.pose.nodes, &[parent as u32]);
+    let mut goal = to;
+    for pass in 0..=2 {
+        let result = ik::two_bone_with_scratch(
+            &w.asset,
+            &mut w.pose.nodes,
+            &prep.leg,
+            goal,
+            None,
+            weight,
+            &lim,
+            scratch,
+        );
+        scratch.chain_model(&w.asset, &w.pose.nodes, &[parent as u32]);
+        let Some((local, expected)) = prep.shin_pivot else {
+            break;
+        };
+        if pass == 2 || !result.reachable || result.error > 1e-4 {
+            break;
+        }
+        // Foot and toe will regain their requested rotations below. Only
+        // the shin's contribution to this material point changes with IK.
+        let shin = scratch.model[parent];
+        let next = to + (expected - shin.rotation * local);
+        let hip = scratch.model[prep.leg[0] as usize].translation;
+        let reach = hip.distance(shin.translation) + shin.translation.distance(goal);
+        if next.distance_squared(goal) <= 1e-8 || hip.distance(next) > reach {
+            break;
+        }
+        goal = next;
+    }
     let local = unit(scratch.model[parent].rotation.conjugate() * prep.foot_rot);
     w.pose.nodes[prep.foot as usize].rotation =
         nlerp(w.pose.nodes[prep.foot as usize].rotation, local, weight);

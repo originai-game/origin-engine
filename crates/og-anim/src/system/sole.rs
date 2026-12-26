@@ -136,6 +136,11 @@ impl FootRig {
 }
 
 impl Sole {
+    pub fn shin_offset(&self, pivot: usize) -> Option<Vec3> {
+        let offset = self.points[self.pivots?[pivot]].2;
+        (offset != Vec3::ZERO).then_some(offset)
+    }
+
     pub fn roll(&self, pose: &[Trs]) -> Option<[Vec3; 2]> {
         let foot = pose[self.foot as usize];
         let toe = pose[self.toe as usize];

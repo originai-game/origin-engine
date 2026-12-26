@@ -940,6 +940,7 @@ fn check_walking_support(speed: f32, forefoot_first: bool, skinned: bool) {
     let tip = Vec3::new(0., -0.02, if skinned { 0.14 } else { 0.10 });
     let rig = skinned.then(|| {
         skel.nodes[0].mesh = 0;
+        skel.skins[0].inverse_bind[6] = Mat4::from_translation(skel.nodes[7].rest.translation);
         skel.skins[0].joints.push(8);
         skel.skins[0].inverse_bind.push(Mat4::IDENTITY);
         let mut rig = FootRig::new(HumanoidMap::detect(&skel));
@@ -949,8 +950,8 @@ fn check_walking_support(speed: f32, forefoot_first: bool, skinned: bool) {
             &[cooked::SkinStream {
                 primitive: 0,
                 mesh: 0,
-                joints: vec![[7, 0, 0, 0], [8, 0, 0, 0]],
-                weights: vec![[1., 0., 0., 0.]; 2],
+                joints: vec![[7, 6, 0, 0], [8, 0, 0, 0]],
+                weights: vec![[0.6, 0.4, 0., 0.], [1., 0., 0., 0.]],
             }],
             |_| Some([Vec3::new(0., -0.1, -0.04), tip].into_iter()),
         );
@@ -961,6 +962,8 @@ fn check_walking_support(speed: f32, forefoot_first: bool, skinned: bool) {
     let mut clip = make_dummy_clip("move");
     let pitch = if forefoot_first {
         [0., 0.03, 0.06, 0.06, 0.06, 0.06]
+    } else if skinned {
+        [-0.15, -0.12, -0.10, -0.12, 0., 0.]
     } else {
         [-0.15, -0.12, -0.10, 0., 0., 0.]
     };
@@ -991,7 +994,17 @@ fn check_walking_support(speed: f32, forefoot_first: bool, skinned: bool) {
         lanes: 3,
         samples: Samples::F32(
             (0..clip.frames)
-                .flat_map(|i| [0.2, if i >= 7 { 0.12 } else { 0. }, 0.])
+                .flat_map(|i| {
+                    let y = if i >= 7 {
+                        0.12
+                    } else if skinned && !forefoot_first && i >= 3 {
+                        // Flex the knee after the mixed-weight heel plants.
+                        -0.025
+                    } else {
+                        0.
+                    };
+                    [0.2, y, 0.]
+                })
                 .collect(),
         ),
     });
@@ -1045,6 +1058,14 @@ fn check_walking_support(speed: f32, forefoot_first: bool, skinned: bool) {
             let z = i as f32 * 0.005;
             let contact = step(world, z);
             assert!(i < 3 || contact.forefoot);
+            if skinned && !forefoot_first && i == 2 {
+                assert!(!contact.forefoot);
+                let pose = anim.output(e).unwrap();
+                let heel = pose.nodes[7].transform_point3(Vec3::new(0., -0.1, -0.04)) * 0.6
+                    + pose.nodes[6].transform_point3(Vec3::new(0., -0.55, -0.04)) * 0.4;
+                let error = (heel.z + z - landing.anchor.unwrap().z).abs();
+                assert!(error < 0.0005, "heel drifted {error} m");
+            }
             if contact.forefoot {
                 let tip = anim.output(e).unwrap().nodes[8].transform_point3(tip);
                 assert!(contact.anchor.is_some());
