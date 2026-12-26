@@ -86,10 +86,10 @@ test("a system is refused a component it did not declare, and an og function the
   );
   expect(outcome("CountSeeing", { reads: [og.Container, og.ItemStack] }, (world, bag) => og.inventory.slots(world, bag).length)).toBe("answered 2");
   expect(outcome("GetBlind", {}, (world, bag) => world.get(bag, og.Container).ok)).toMatch(
-    /system 'GetBlind' did not declare read access to 'og\.Container' \(read refused\): add it to the system's reads or writes/,
+    /system 'GetBlind' did not declare read access to 'og\.Container' \(read refused\): add it to the system's access\.read/,
   );
   expect(outcome("SetReading", { reads: [og.Container] }, (world, bag) => world.set(bag, og.Container, { slots: 3 }).ok)).toMatch(
-    /system 'SetReading' did not declare write access to 'og\.Container' \(write refused\): add it to the system's writes/,
+    /system 'SetReading' did not declare write access to 'og\.Container' \(write refused\): add it to the system's access\.write/,
   );
   expect(outcome("SetWriting", { writes: [og.Container] }, (world, bag) => world.set(bag, og.Container, { slots: 3 }).ok)).toBe("answered true");
 });

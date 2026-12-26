@@ -64,6 +64,13 @@ export const Brain = defineSystem(
             .iter()
             .all(|f| f.system == "Brain" && f.code == CODE)
     );
+    // A component goes where the query does not ask it of every entity.
+    let fix = |part: &str| {
+        let found = findings.iter().find(|f| f.message.contains(part));
+        found.map_or("", |f| f.fix.as_str())
+    };
+    assert!(fix("world.get(..., Armor)").starts_with("Add Armor to access.read"));
+    assert!(fix("world.set(..., og.Hurt)").starts_with("Add og.Hurt to access.write"));
 }
 
 #[test]
