@@ -267,7 +267,12 @@ pub(super) fn surface(
     }
     acc.retain(|_, m| !m.indices.is_empty());
     if acc.is_empty() {
-        return Err("scatter roads: its roads laid no surface".into());
+        let bridges: usize = pavement.roads().iter().map(|r| r.bridges.len()).sum();
+        return Err(format!(
+            "scatter roads: its {} road(s) laid no surface: none has a part named {} (a stone bridge's `stone`, `break` and `mortar` need a bridge, and they have {bridges}; `og preview terrain` lists each road's crossings)",
+            pavement.roads().len(),
+            (roads.parts.keys()).cloned().collect::<Vec<_>>().join(", "),
+        ));
     }
     let used: Vec<&district::parse::Material> = materials
         .iter()
