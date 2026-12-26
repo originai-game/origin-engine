@@ -81,7 +81,7 @@ pub struct Viewport {
 
 /// How the UI looks: its fonts, the contrast, motion, its text and unit scales, the player's colour vision, the icon atlas, inline images, the feedback of its events and the theme's values. og.ui.configure takes it in part: a field left out keeps the value the last call gave it, null clears it.
 #[og::aliases(
-    "UI scale, text scale, font size, accessibility, high contrast, reduced motion, UI settings"
+    "UI scale, text scale, font size, accessibility, high contrast, reduced motion, UI settings, custom font, game font, typeface, display font"
 )]
 #[og::desc]
 pub struct UiDesc {

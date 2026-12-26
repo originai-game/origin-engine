@@ -245,6 +245,37 @@ struct Mechanism {
 /// The utilities and variants only this engine has.
 const ENGINE: &[Mechanism] = &[
     Mechanism {
+        name: "class:transform",
+        pattern: "skew-x-<degrees>, rotate-<degrees>, scale-<percent>, translate-x-<step>",
+        about: "Turn, lean, size or move a box as it is drawn, with what is in it; what stands round it keeps its place, and a press follows the shape as drawn. `-` before one turns it the other way, `[…]` takes any value, and `transition` moves between two. A leaning plate with upright lettering: `-skew-x-12` on the plate, `skew-x-12` on the text in it.",
+        rows: &[
+            (
+                "skew-x-12",
+                "leans 12° sideways, its level edges level (`skew-x-[8deg]`); `skew-y-` climbs or falls",
+            ),
+            (
+                "rotate-3",
+                "turned 3° clockwise; `rotate-x-` and `rotate-y-` tip it in depth",
+            ),
+            (
+                "scale-110",
+                "drawn at 110 %; `scale-x-`, `scale-y-` along one side, `-scale-x-100` mirrors it",
+            ),
+            (
+                "translate-x-2",
+                "moved by 2 steps; `translate-y-` down, `translate-x-1/2` by half its own width",
+            ),
+            (
+                "origin-left",
+                "the point it turns and grows about (its middle without one)",
+            ),
+            (
+                "perspective-midrange",
+                "how near a box tipped in depth is seen from",
+            ),
+        ],
+    },
+    Mechanism {
         name: "class:surface",
         pattern: "surface-<finish>",
         about: "Procedural finishes shaded over a box's fill on the GPU, following its corner shape. They add up: `surface-rim surface-grain`. No texture is loaded.",
