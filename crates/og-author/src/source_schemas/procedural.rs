@@ -356,6 +356,12 @@ input! {
         /// all (the default), ground (off bridges) or bridge (only on
         /// bridges, at the road's height).
         on: Option<ScatterRoadOn>,
+        /// Only on the outside of bends that turn tighter than this radius
+        /// in metres.
+        bend: Option<f32>,
+        /// Only where the ground 3 m past the road's edge lies this many
+        /// metres or more under the road, on the copy's own side.
+        drop: Option<f32>,
     }
 }
 impl Cooked for ScatterAlong {}
