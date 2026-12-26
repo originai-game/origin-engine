@@ -3,8 +3,11 @@
 use super::{Model, Part, contact, parts};
 use crate::mesh::tree::closest_on_triangle;
 use glam::{DVec2, DVec3};
-use og_core::math::double::exp;
+use og_core::math::double::{exp, sin};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Radius of the painted iris in the spherical eye UV map.
+pub const IRIS_RADIUS: f64 = 0.151;
 
 /// Bind-pose surface of the source primitive.
 pub struct Surface {
@@ -123,7 +126,7 @@ fn join(
             };
             let [x, y] = uv(p[i as usize]).map(|v| (v * 768.).round() as i32);
             return Err(format!(
-                "crossing face contours on {region} near front pixel ({x},{y}); check landmarks and remove occlusion"
+                "crossing face contours on {region} near front pixel ({x},{y}); the seam must be a single loop in front view. Check landmarks and remove occlusion or overlapping depth layers at the cut"
             ));
         }
     }
@@ -148,7 +151,7 @@ pub fn fit(
     m: &Model,
     s: &Surface,
     a: Marks,
-    opening: f64,
+    visible_iris: [f64; 2],
     depth: impl Fn(DVec3) -> f64,
 ) -> Result<Patch, String> {
     let centre = a[8];
@@ -281,7 +284,7 @@ pub fn fit(
             * 0.98;
         let e = eye[1 - side];
         // Centre the iris just above the middle of the visible opening.
-        let pivot = e.extend(depth(e.extend(0.)) - radius - 0.001) + DVec3::Y * (0.001 * sy);
+        let pivot = e.extend(depth(e.extend(0.)) - radius - 0.0013) + DVec3::Y * (0.001 * sy);
         eyes[side] = pivot;
         radii[side] = radius;
         for i in selected(ball | mask("irises")) {
@@ -292,16 +295,42 @@ pub fn fit(
             eye_uv[i] = coords[i]
         }
     }
+    let mut liner = [Vec::new(), Vec::new()];
     for (side, name) in ["eyes_closed_l", "eyes_closed_r"].into_iter().enumerate() {
-        let k = 4 * (1 - side);
-        // Apply only the missing fraction of the blink. The fitted lid vertices
-        // already span the marked gap, so don't scale a narrow eye twice.
-        let gap = a[k + 2].y - a[k + 3].y;
-        let close = (1. - (gap * opening).min(radii[side] * 0.66) / gap).clamp(-0.2, 0.6);
+        let [upper, lower] = super::lashes::lids(m, &face.at, if side == 0 { 1. } else { -1. });
+        let central = |line: &[usize]| {
+            line.iter()
+                .copied()
+                .min_by(|&a, &b| {
+                    let dist = |i: usize| (face.at[i].x - eyes[side].x).abs();
+                    dist(a).total_cmp(&dist(b))
+                })
+                .ok_or("missing lid margin")
+        };
+        let (u, l) = (central(&upper)?, central(&lower)?);
+        let blink = &face.expressions[index(name)?];
+        let gap = face.at[u].y - face.at[l].y;
+        // Orthographic diameter of the painted iris on the spherical eye.
+        let diameter = 2. * radii[side] * sin(std::f64::consts::PI * IRIS_RADIUS);
+        let target = diameter * visible_iris[1 - side];
+        let close = ((gap - target) / (blink[l].y - blink[u].y).max(0.001)).clamp(-0.3, 0.65);
         for (p, v) in face.at.iter_mut().zip(&mut face.expressions[index(name)?]) {
             *p += *v * close;
             *v *= 1. - close;
         }
+        // The socket border is two rings deep. Follow the front of the
+        // lid rather than burying the roots in the inner wet margin.
+        liner[side] = upper;
+        liner[side].sort_by(|&i, &j| face.at[i].x.abs().total_cmp(&face.at[j].x.abs()));
+        liner[side].dedup_by(|i, j| {
+            if (face.at[*i].x - face.at[*j].x).abs() > 0.00045 {
+                return false;
+            }
+            if face.at[*i].z > face.at[*j].z {
+                *j = *i;
+            }
+            true
+        });
     }
     face.part();
     let mut clearance = f64::INFINITY;
@@ -336,6 +365,57 @@ pub fn fit(
         s.bones[0],
         0.65,
     )];
+    // A strip at the lash roots follows the lid without stretching a painted
+    // line over the entire closed eye when the front UVs collapse.
+    let mut roots = vec![];
+    let mut triangles = vec![];
+    for line in &liner {
+        for (i, &id) in line.iter().enumerate() {
+            let t = i as f64 / (line.len() - 1) as f64;
+            let width = 0.00145 * (t * 5.).min((1. - t) * 8.).clamp(0.04, 1.);
+            let mut p = face.at[id];
+            let front = face
+                .at
+                .iter()
+                .enumerate()
+                .filter(|(i, q)| {
+                    bits[*i] & exterior != 0
+                        && (q.truncate() - p.truncate()).length_squared() < sq(0.0015)
+                })
+                .map(|(_, q)| q.z)
+                .fold(p.z, f64::max);
+            p.z = front + 0.0005;
+            let j = roots.len() as u32;
+            roots.extend([p - DVec3::Y * width * 0.58, p + DVec3::Y * width * 0.42]);
+            if i > 0 {
+                let mut pair = [[j - 2, j, j + 1], [j - 2, j + 1, j - 1]];
+                if p.x < roots[j as usize - 2].x {
+                    for t in &mut pair {
+                        t.swap(0, 1);
+                    }
+                }
+                triangles.extend(pair);
+            }
+        }
+    }
+    let strokes = parts::Cloud {
+        rest: &roots,
+        expressions: face
+            .expressions
+            .iter()
+            .map(|by| liner.iter().flatten().flat_map(|&i| [by[i]; 2]).collect())
+            .collect(),
+        normals: None,
+        whole: None,
+    };
+    let liner_uv = vec![[0.; 2]; triangles.len() * 3];
+    parts.push(parts::part(
+        "liner",
+        &strokes,
+        &triangles,
+        Some(&liner_uv),
+        |_| ([s.bones[0], 0, 0, 0], [1., 0., 0., 0.]),
+    ));
     let n = face.at.len();
     let mut pos = face.at;
     pos.extend(&s.points);

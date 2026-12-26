@@ -6,8 +6,38 @@ pub(super) struct View {
     pub image: RgbaImage,
     z: Vec<f32>,
     owner: Vec<usize>,
+    normals: Vec<Vec3>,
 }
 impl View {
+    // The long triangles across the cut bias the geometric normals, especially
+    // at the jaw. Match the original shading on both sides of the join.
+    pub fn cheeks(&self, patch: &mut graft::Patch, marks: Marks) {
+        let width = (marks[6].x - marks[2].x).abs();
+        for part in &mut patch.parts {
+            if !matches!(part.name, "outer" | "face") {
+                continue;
+            }
+            for (p, n) in part.mesh.positions.iter().zip(&mut part.mesh.normals) {
+                let p = Vec3::from(*p).as_dvec3();
+                let d = (p.truncate() - marks[8]) / width;
+                let blend = ((d.x.abs() - 0.39) / 0.26).clamp(0., 1.)
+                    * ((0.43 - d.y) / 0.22).clamp(0., 1.)
+                    * ((d.y + 1.32) / 0.25).clamp(0., 1.);
+                if blend == 0. || (self.depth(p) - p.z).abs() > 0.012 {
+                    continue;
+                }
+                let [x, y] = graft::uv(p).map(|v| (v * 768.).clamp(0., 767.) as usize);
+                let src = self.normals[y * 768 + x];
+                if src.z > 0. && n[2] > 0. {
+                    *n = Vec3::from(*n)
+                        .lerp(src, blend as f32)
+                        .normalize_or_zero()
+                        .to_array();
+                }
+            }
+        }
+    }
+
     pub fn depth(&self, p: DVec3) -> f64 {
         let [x, y] = graft::uv(p).map(|v| (v * 768.).clamp(0., 767.) as usize);
         f64::from(self.z[y * 768 + x])
@@ -15,6 +45,7 @@ impl View {
 }
 struct Piece {
     p: Vec<Vec3>,
+    normals: Option<Vec<Vec3>>,
     uv: Vec<Vec2>,
     t: Vec<[u32; 3]>,
     tex: RgbaImage,
@@ -54,13 +85,17 @@ fn read(src: &GltfSource, h: &Head, only_face: bool) -> Result<Vec<Piece>, Strin
             } else {
                 RgbaImage::from_pixel(1, 1, Rgba([255; 4]))
             };
-            let [r, g, b, _] = pbr.base_color_factor();
+            let [red, g, b, _] = pbr.base_color_factor();
             pieces.push(Piece {
+                normals: r
+                    .read_normals()
+                    .map(|ns| ns.map(Vec3::from).collect())
+                    .filter(|v: &Vec<Vec3>| v.len() == p.len()),
                 p,
                 uv,
                 t: idx.as_chunks().0.to_vec(),
                 tex,
-                base: Vec3::new(r.sqrt(), g.sqrt(), b.sqrt()),
+                base: Vec3::new(red.sqrt(), g.sqrt(), b.sqrt()),
                 material: mat.index().unwrap_or(usize::MAX),
             });
         }
@@ -72,9 +107,17 @@ fn draw(parts: &[Piece], side: bool, n: usize, shade: bool) -> View {
     let mut image = RgbaImage::from_pixel(n as u32, n as u32, Rgba([77, 80, 86, 255]));
     let mut z = vec![f32::NEG_INFINITY; n * n];
     let mut owner = vec![usize::MAX; n * n];
+    let mut field = if !side && !shade && parts.len() == 1 {
+        vec![Vec3::ZERO; n * n]
+    } else {
+        Vec::new()
+    };
     for part in parts {
-        let mut normals = vec![Vec3::ZERO; part.p.len()];
-        if shade {
+        let mut normals = part
+            .normals
+            .clone()
+            .unwrap_or_else(|| vec![Vec3::ZERO; part.p.len()]);
+        if part.normals.is_none() && (shade || !field.is_empty()) {
             for &t in &part.t {
                 let [a, b, c] = t.map(|i| part.p[i as usize]);
                 let normal = (b - a).cross(c - a);
@@ -135,6 +178,9 @@ fn draw(parts: &[Piece], side: bool, n: usize, shade: bool) -> View {
                     }
                     z[k] = depth;
                     owner[k] = part.material;
+                    if !field.is_empty() {
+                        field[k] = (na + (nb - na) * f + (nc - na) * g).normalize_or_zero();
+                    }
                     let light = if shade {
                         0.6 + 0.4
                             * (na + (nb - na) * f + (nc - na) * g)
@@ -153,7 +199,12 @@ fn draw(parts: &[Piece], side: bool, n: usize, shade: bool) -> View {
             }
         }
     }
-    View { image, z, owner }
+    View {
+        image,
+        z,
+        owner,
+        normals: field,
+    }
 }
 pub(super) fn source(src: &GltfSource, h: &Head) -> Result<View, String> {
     Ok(draw(&read(src, h, true)?, false, 768, false))
@@ -194,7 +245,10 @@ pub(super) fn check(
     let old = read(src, h, false)?;
     let mut pieces = read(result, h, false)?;
     let mut views = vec![draw(&old, false, 384, true).image];
-    let base: Vec<_> = pieces.iter().map(|p| p.p.clone()).collect();
+    let base: Vec<_> = pieces
+        .iter()
+        .map(|p| (p.p.clone(), p.normals.clone()))
+        .collect();
     let material = |name: &str| {
         result
             .doc
@@ -214,9 +268,10 @@ pub(super) fn check(
             .zip(&mut pieces)
             .zip(&base)
         {
-            p.p.clone_from(rest);
+            p.p.clone_from(&rest.0);
+            p.normals.clone_from(&rest.1);
             let reader = prim.reader(|b| Some(&result.buffers[b.index()].0));
-            for (i, (delta, _, _)) in reader.read_morph_targets().enumerate() {
+            for (i, (delta, normal, _)) in reader.read_morph_targets().enumerate() {
                 let w = match (pose, patch.names[i].as_str()) {
                     (1, "eyes_closed_l" | "eyes_closed_r") => 1.,
                     (2, "jaw_drop") => 0.65,
@@ -228,6 +283,11 @@ pub(super) fn check(
                         .zip(delta.ok_or("missing expression deltas")?)
                 {
                     *q += Vec3::from(v) * (w / h.scale as f32)
+                }
+                if let (Some(ns), Some(delta)) = (&mut p.normals, normal) {
+                    for (n, v) in ns.iter_mut().zip(delta) {
+                        *n += Vec3::from(v) * w;
+                    }
                 }
             }
             if p.material == eye && (pose == 3 || pose == 4) {

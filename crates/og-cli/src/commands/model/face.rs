@@ -29,7 +29,8 @@ pub(super) fn run(ctx: &ProjectCtx, req: FaceReq) -> Result<String, Failure> {
         &Local.read(&input)?,
         points.as_deref(),
         ctx.dry_run,
-        req.opening.unwrap_or(0.8),
+        req.opening.unwrap_or(1.),
+        req.iris.as_deref(),
     )
     .map_err(failed)?;
     let mut sheet = RgbaImage::from_pixel(
