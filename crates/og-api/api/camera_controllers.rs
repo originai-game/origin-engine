@@ -117,9 +117,9 @@ pub struct OrbitCamera {
     pub pull: f32,
     /// Optional lock-on target entity: biases orbit look point between owner and lockTarget.
     pub lockTarget: Entity,
-    /// Dither rigid mesh and model parts crossing the sightline from the drawn eye to the orbit pivot. Independent of spring-arm collision. The subject and its children are excluded.
+    /// Dither rigid mesh and model parts crossing the sightline from the drawn eye to the orbit pivot, and fade characters (og.Skeleton, og.CrowdAnimation) in the way whole, to a fifth. Independent of spring-arm collision. The subject and its children are excluded.
     pub occludeFade: bool,
-    /// Radius in metres of the opening at the pivot. Zero fades the whole blocking part. Other cameras and shadows keep the original surface.
+    /// Radius in metres of the opening at the pivot. Zero fades the whole blocking part; a character fades whole, the more the nearer the sightline passes its body, and not at all this far from it. Other cameras and shadows keep the original surface.
     #[og::unit(m)]
     #[og::min(0)]
     pub occludeRadius: f32,
@@ -183,9 +183,9 @@ pub struct FollowCamera {
     pub pull: f32,
     /// Optional lock-on target entity: biases orbit look point between owner and lockTarget.
     pub lockTarget: Entity,
-    /// Dither rigid mesh and model parts crossing the sightline from the drawn eye to the followed entity plus lookOffset and focusOffset. The subject and its children are excluded.
+    /// Dither rigid mesh and model parts crossing the sightline from the drawn eye to the followed entity plus lookOffset and focusOffset, and fade characters (og.Skeleton, og.CrowdAnimation) in the way whole, to a fifth. The subject and its children are excluded.
     pub occludeFade: bool,
-    /// Radius in metres of the opening at the look point. Zero fades the whole blocking part. Other cameras and shadows keep the original surface.
+    /// Radius in metres of the opening at the look point. Zero fades the whole blocking part; a character fades whole, the more the nearer the sightline passes its body, and not at all this far from it. Other cameras and shadows keep the original surface.
     #[og::unit(m)]
     #[og::min(0)]
     pub occludeRadius: f32,
