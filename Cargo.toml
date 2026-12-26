@@ -81,6 +81,19 @@ codegen-units = 1
 incremental = false
 strip = "none"
 
+# Engine work with a GPU between builds (build.sh --iterate): optimised as
+# release, but no crate is linked through another and a rebuild compiles the
+# units an edit touched. Never a performance figure: og run says so.
+[profile.iterate]
+inherits = "release"
+lto = "off"
+codegen-units = 256
+incremental = true
+strip = "none"
+# Compiled once, and never again for an edit of the engine.
+[profile.iterate.package."*"]
+codegen-units = 16
+
 # Functional wasm: no shipping-size work, no debug info or assertions.
 # Level 1 keeps frame and physics loops within browser test timeouts.
 [profile.wasm-test]

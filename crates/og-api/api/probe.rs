@@ -404,6 +404,8 @@ pub enum BuildProfile {
     dev,
     /// An optimised build with every member.
     release,
+    /// The engine's own build between edits (build.sh --iterate): optimised, but its CPU times are not a release build's.
+    iterate,
     /// A published game: hello, tick, state, pick, entity, input and capture only.
     publish,
 }

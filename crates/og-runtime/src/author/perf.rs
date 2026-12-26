@@ -569,7 +569,11 @@ pub fn report(
             .map(|(_, f)| at(&sorted(rows.iter().map(|r| f(r))), 0.5))
             .collect();
         let mut out_lines = Vec::new();
-        let mut text = format!("og perf: {n} frames\n{:<34} {:>9} {:>9} {:>9}  budget\n", "line", "median", "p95", "max");
+        let mut text = match og_probe::BUILD {
+            "dev" | "iterate" => format!("NOT A RELEASE BUILD ({}): these CPU times say nothing of a shipped game's\n", og_probe::BUILD),
+            _ => String::new(),
+        };
+        text += &format!("og perf: {n} frames\n{:<34} {:>9} {:>9} {:>9}  budget\n", "line", "median", "p95", "max");
         let ticks: u64 = rows.iter().map(|r| u64::from(r.ticks)).sum();
         let frame_median = medians[0].max(1e-6);
         for ((name, f), &median) in lines.iter().zip(&medians) {
@@ -706,6 +710,7 @@ pub fn report(
         text += &sites_text;
         let drawn = |f: fn(&Row) -> f32| r2(at(&sorted(rows.iter().map(|r| f(r))), 0.5));
         let json = Some(EnginePerfData {
+            build: og_api::wire::BuildProfile::parse(og_probe::BUILD).expect("BUILD names a BuildProfile"),
             display_frames: pf.display_frames as f64,
             display_samples: pf.display.iter().map(|&(tick, interval)| og_api::wire::DisplaySample {
                 tick: tick as f64, interval: f64::from(interval),
