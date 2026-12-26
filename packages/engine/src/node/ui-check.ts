@@ -122,6 +122,9 @@ function isUiFacts(input: UiFacts | UiFrameSnapshot): input is UiFacts {
   return "textLines" in input && "primarySwatches" in input;
 }
 
+/** A box the probe tells: x, y, width, height. */
+const rect4 = (v: unknown): Rect4 | null => (Array.isArray(v) && v.length === 4 ? (v as unknown as Rect4) : null);
+
 /** Normalizes a `NativeUiFrame` snapshot into canonical `UiFacts` without legacy heuristics. */
 export function normalizeToUiFacts(frame: UiFacts | UiFrameSnapshot): UiFacts {
   if (isUiFacts(frame)) return frame;
@@ -187,9 +190,9 @@ export function normalizeToUiFacts(frame: UiFacts | UiFrameSnapshot): UiFacts {
       name: e.name ?? "",
       agentId: "",
       rect: [e.x, e.y, e.width, e.height],
-      bounds: vis,
+      bounds: rect4(e.detail?.bounds) ?? vis,
       visible: vis,
-      clip: null,
+      clip: rect4(e.detail?.clip),
       clipped: Boolean(e.clipped),
       scrollable: tag === "scroll",
       inFlow: true,
@@ -450,6 +453,30 @@ export function checkUiFacts(facts: UiFacts, cell: UiCell, opts: CheckOptions = 
         fix: "fit within the viewport or place inside <Scroll>",
       });
     }
+  }
+
+  // A picture or a text the screen's edge cuts: its box reaches past the screen, and nothing before the edge clips it.
+  const scrollers = facts.elements.filter((e) => e.scrollable).map((e) => e.path);
+  for (const el of facts.elements) {
+    if (!el.clipped || !el.clip || scrollers.some((p) => within(el.path, p)) || (el.tag !== "image" && el.tag !== "text")) continue;
+    const [x, y, w, h] = el.bounds;
+    const past = [
+      el.clip[0] <= 0 ? -x : 0,
+      el.clip[1] <= 0 ? -y : 0,
+      el.clip[0] + el.clip[2] >= v.width ? x + w - v.width : 0,
+      el.clip[1] + el.clip[3] >= v.height ? y + h - v.height : 0,
+    ];
+    const most = Math.max(...past);
+    if (most <= 2 || el.rect[2] * el.rect[3] >= 0.9 * v.width * v.height) continue;
+    add("offscreen", {
+      paths: [el.path],
+      rect: el.rect,
+      value: r1(most),
+      unit: "CSS px",
+      measured: `${el.tag === "text" ? `"${(el.textRaw ?? "").slice(0, 32)}"` : "a picture"} ${r1(w)}×${r1(h)} CSS px, cut ${r1(most)} px past the ${["left", "top", "right", "bottom"][past.indexOf(most)]} edge of the ${v.width}×${v.height} screen`,
+      prop: `${el.path}: width / place`,
+      fix: "size it for this screen (max-w-full, phone: and phone-portrait: classes)",
+    });
   }
 
   // 4. Safe area & shell covered region: ONLY visual or focusable elements (pure layout <View> ignored).
