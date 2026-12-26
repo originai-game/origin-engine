@@ -543,7 +543,7 @@ impl Action for ApiShowAction {
     const NAME: &'static str = "api.show";
     const CLI_PATH: &'static str = "api show";
     const SUMMARY: &'static str =
-        "Read an API entry, catalogue, creation matrix or command vocabulary";
+        "Read an API entry, a catalogue, `creation` (the options and their matrix) or `commands` (the vocabulary)";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "entry",
