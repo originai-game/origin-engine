@@ -7,9 +7,9 @@
 // under showcase/ is written. The game's look unchanged is the frame named
 // `game`.
 //
-//   bun templates/looks/preview/heroes.ts <hero> [--size WxH] [--settle SECONDS] [--out DIR] [--sheet] [--no-draw] [--keep] [name ...]
+//   bun showcase/heroes.ts <hero> [--size WxH] [--settle SECONDS] [--out DIR] [--sheet] [--no-draw] [--keep] [name ...]
 //
-// <hero> is a project under showcase/ listed in HEROES. A name is a look
+// <hero> is a project beside this file listed in HEROES. A name is a look
 // slug, <slug>:<variant> or `game`; none draws every 3D look of the
 // catalogue and each of its variants. Writes DIR/<name>.png (default
 // target/look-previews/heroes/<hero>/frames); --sheet also writes
@@ -19,11 +19,12 @@
 // frame is drawn before it is taken (default 1 s; a software renderer
 // draws these scenes at many seconds a frame, so give it 0.1). Run the og
 // and addon of the commit under test (OG_ENGINE_PACKAGE, OG_NATIVE_ADDON).
+// ORIGIN_ENGINE names the engine checkout (default: the directory above).
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 
-const repo = resolve(import.meta.dir, "../../..");
+const repo = resolve(process.env.ORIGIN_ENGINE ?? join(import.meta.dir, ".."));
 
 /**
  * A hero's frame: the commands that set it up at tick 0, and the seconds
@@ -61,7 +62,7 @@ if (!hero || !setup) {
   console.error(`heroes.ts: name a hero scene: ${Object.keys(HEROES).join(", ")}`);
   process.exit(2);
 }
-const project = join(repo, "showcase", hero);
+const project = join(import.meta.dir, hero);
 const work = join(repo, "target/look-previews/heroes", hero);
 const out = resolve(outFlag || join(work, "frames"));
 

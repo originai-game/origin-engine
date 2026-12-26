@@ -575,102 +575,10 @@ step_looks() {
   bun templates/looks/preview/render.ts --og "$OG_TARGET_DIR/debug/og" --out "$work/frames" --previews "$work/previews" --slots "$work/slots.json" --jobs "${OG_LOOK_JOBS:-2}"
 }
 
-# A completed project needs no og process. For an interrupted project og
-# continues the exact remaining files in one type check, bundle and cook.
-run_showcase() {
-  local dir="$1" name="${1##*/}" log="$2" key="$3"
-  if [ -n "$key" ] && [ -n "${OG_GATE_RESUME:-}" ]; then
-    if bun scripts/gate/continuation.ts reuse showcase "$name" "$key"; then return 4; fi
-    export OG_GATE_PREVIOUS_PLAYTESTS="${GATE_LOGS%/*}/$OG_GATE_RESUME/showcase-$name-$key"
-  fi
-  export OG_GATE_PLAYTESTS="$GATE_LOGS/showcase-$name-${key:-unkeyed}"
-  "$OG_TARGET_DIR/debug/og" test "$dir" --jobs "${OG_TEST_JOBS:-auto}" --json > "$log.jsonl" || return 1
-  bun scripts/gate/continuation.ts result showcase "$log.jsonl" || return $?
-  if [ -n "$key" ]; then
-    bun scripts/gate/continuation.ts pass showcase "$name" "$key" || og_err "showcase: could not record $name"
-    mkdir -p "$OG_GATE_STATE/green" && printf '%s\n' "$key" > "$OG_GATE_STATE/green/showcase.$name"
-  fi
-}
-
-# og test isolates budget runs within one project. Keep projects serial.
-step_showcase() {
-  local dir name log rc ran="" reused="" unchanged="" unchecked="" bad="" t0 times=""
-  local jobs="${OG_FIXTURE_JOBS:-1}" running=0 key
-  local dirs=() names=() pids=()
-  require_ready showcase native-ready || return 1
-  unset OG_GATE_PREVIOUS_PLAYTESTS OG_GATE_PLAYTESTS
-  [ "${OG_GATE_ASSETS_ENSURED:-}" = 1 ] || bun scripts/assets.ts ensure showcase || return 1
-  key="$(bun scripts/gate/continuation.ts key showcase)" || key=""
-  [ -n "$key" ] || og_say 'showcase: unknown inputs, running without reuse'
-  for dir in showcase/*/; do
-    dir="${dir%/}"
-    name="${dir##*/}"
-    [ -f "$dir/og-project.json" ] && [ -d "$dir/tests" ] || continue
-    if [ "$FORCE_ALL" != 1 ] && [ -n "$key" ] && [ "$(og_green_get "showcase.$name")" = "$key" ]; then
-      unchanged="$unchanged $name"
-      continue
-    fi
-    og_green_clear "showcase.$name"
-    dirs+=("$dir")
-    names+=("$name")
-  done
-  local i=0 total="${#names[@]}"
-  for ((i = 0; i < total; i++)); do
-    dir="${dirs[$i]}"
-    name="${names[$i]}"
-    log="$GATE_LOGS/showcase-$name.txt"
-    (
-      t0="$(date +%s)"
-      run_showcase "$dir" "$log" "$key"; rc=$?
-      printf '%s\n' "$(( $(date +%s) - t0 ))" > "$log.time"
-      printf '%s\n' "$rc" > "$log.rc"
-      exit "$rc"
-    ) > "$log" 2>&1 &
-    pids+=($!)
-    running=$((running + 1))
-    if [ "$running" -ge "$jobs" ]; then
-      wait "${pids[0]}" || true
-      if [ "${#pids[@]}" -gt 1 ]; then pids=("${pids[@]:1}"); else pids=(); fi
-      running=$((running - 1))
-    fi
-  done
-  if [ "${#pids[@]}" -gt 0 ]; then
-    for pid in "${pids[@]}"; do wait "$pid" || true; done
-  fi
-  for ((i = 0; i < total; i++)); do
-    name="${names[$i]}"
-    log="$GATE_LOGS/showcase-$name.txt"
-    rc="$(cat "$log.rc" 2>/dev/null || echo 1)"
-    times="$times $name=$(cat "$log.time" 2>/dev/null || echo 0)s"
-    cat "$log"
-    case "$rc" in
-      0) ran="$ran $name" ;;
-      3) unchecked="$unchecked $name" ;;
-      4) reused="$reused $name" ;;
-      *) bad="$bad $name" ;;
-    esac
-  done
-  SKIP_NOTE=""
-  og_say "showcase:${times:- none run}"
-  if [ -n "$bad" ]; then
-    og_err "showcase: failed:$bad"
-    return 1
-  fi
-  PASS_NOTE="ran${ran:- none}${reused:+; reused$reused}${unchanged:+; unchanged$unchanged}${unchecked:+; unchecked (no renderer)$unchecked}${times:+;$times}"
-  if [ -n "$unchecked" ]; then
-    SKIP_NOTE="GPU checks unchecked:$unchecked (no passing step snapshot)"
-    return $SKIP
-  fi
-  if [ -z "$ran$reused" ]; then
-    SKIP_NOTE="no showcase's inputs changed (${unchanged# }; --all runs them)"
-    return $SKIP
-  fi
-}
-
 # The browser runs in headless Chrome on WebGPU (`make web-reference`): the
 # accessibility mirror and a page's scan of its controls (ui), og-tests' gfx
-# scenes (crates/og-tests-web: gfx), two playtests (the terrain-tiled
-# fixture, showcase/action-3d), a lane's panic (lane-panic) and keyed footage (video). Run
+# scenes (crates/og-tests-web: gfx), two fixtures' playtests (terrain-tiled,
+# scene-handoff), a lane's panic (lane-panic) and keyed footage (video). Run
 # explicitly on any host with Chrome.
 #
 # Groups, each with the projects only it cooks and exports (two
@@ -680,7 +588,7 @@ step_showcase() {
 # at the end; the step fails when any group does. Every run serves on its
 # own port and starts Chrome with its own profile directory (port 0,
 # mkdtemp: tests/web/serve.ts, cdp.ts).
-WEB_GROUPS="ui gfx terrain action-3d lane-panic video"
+WEB_GROUPS="ui gfx terrain scene lane-panic video"
 WEB_JOBS_DEFAULT=3
 
 # Each web_<group> runs in packages/engine; non-zero when any of its runs failed.
@@ -706,8 +614,10 @@ web_gfx() { bun tests/web/reference-gfx.ts; }
 web_terrain() {
   bun tests/web/playtest-frames.ts --project tests/fixtures/terrain-tiled --playtest tests/views.og.ts
 }
-web_action_3d() {
-  bun tests/web/playtest-frames.ts --project showcase/action-3d --playtest tests/intro.og.ts
+# A 3D game the same way: a GLB street under trees, its shadows and lights, a
+# physics rider over its ramp and a block streamed in.
+web_scene() {
+  bun tests/web/playtest-frames.ts --project tests/fixtures/scene-handoff --playtest tests/handoff.og.ts
 }
 # A panic inside a lane reaches the page as a crash within 5 s, not a hang
 #, and the same fault single-threaded.
@@ -718,14 +628,14 @@ web_lane_panic() { bun tests/web/lane-panic.ts; }
 web_video() { bun tests/web/video-alpha.ts; }
 
 # Safari on this Mac over WebDriver: the browser tests'
-# lanes with --safari, then `og run --device safari` on a publish build of a
-# 3D showcase and a 2D game. Safari admits one
+# lanes with --safari (device: a 2D game's publish build), then
+# `og run --device safari` on a 3D game's. Safari admits one
 # WebDriver session at a time, so the runs are serial; each one's output is
 # in $GATE_LOGS/safari/<name>.log and the step fails when any run does.
 # Runs on macOS with safaridriver enabled (`sudo safaridriver --enable`
 # once); anywhere else it fails, never passes.
 SAFARI_LANES="wire player export device motion-ticks"
-SAFARI_PROJECTS="showcase/action-3d showcase/pixel-2d"
+SAFARI_PROJECTS="tests/fixtures/scene-handoff"
 step_safari() {
   local dir="$GATE_LOGS/safari" failed="" name rc p
   if [ "$(uname -s)" != Darwin ] || [ ! -x /usr/bin/safaridriver ]; then
@@ -777,7 +687,7 @@ step_web_reference() {
   # The tests cook each project with packages/engine/native's og and serve
   # dist/web: this checkout's dev og and addon and the gate's wasm, never
   # what a release build or an older gate left there (the measure lane's
-  # 0.3.0 og refused a showcase's newer asset types, 2026-10-24).
+  # 0.3.0 og refused a game's newer asset types, 2026-10-24).
   require_web_ready web-reference || return 1
   rm -rf "$dir"; mkdir -p "$dir"
   og_say "web-reference: $(printf '%s' "$WEB_GROUPS" | og_words), $jobs at a time (OG_WEB_JOBS); logs in ${dir#"$OG_ROOT"/}/"

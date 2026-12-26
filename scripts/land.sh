@@ -9,7 +9,7 @@ clean() {
     echo 'land: commit or remove working-tree changes first' >&2; exit 1;
   }
   # Pinned assets are ignored by Git: a re-recorded reference shows only here.
-  bun scripts/assets.ts status >/dev/null || {
+  bun scripts/assets.ts status crates packages templates tests >/dev/null || {
     echo 'land: pin the changed assets (bun scripts/assets.ts pin) and push them, or restore them (ensure)' >&2; exit 1;
   }
 }

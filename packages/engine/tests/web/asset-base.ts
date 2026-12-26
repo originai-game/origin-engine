@@ -1,5 +1,5 @@
 // A package served from an asset base, in
-// headless Chrome: a showcase is built with an asset base (webBuild's
+// headless Chrome: a fixture is built with an asset base (webBuild's
 // `publish.assets`, as `og build --assets` gives it), its page served from
 // 127.0.0.1 and its cooked/ from a CDN on localhost (another origin, CORS
 // `*`). The Worker's boot (src/web/boot.ts preloadBundle, run here on the
@@ -41,7 +41,7 @@ if (!existsSync(glueFile) || !readFileSync(glueFile, "utf8").includes("og_web_pu
 // The CDN: the build's cooked/, answering any origin. `/tampered/` serves
 // the same package with one byte of `victim` flipped, `/forged/` with the
 // manifest changed.
-const project = join(repo, "showcase", "pixel-2d");
+const project = join(repo, "tests", "fixtures", "scene-handoff");
 cookProject(project, repo);
 let cooked = "";
 let victim = "";
