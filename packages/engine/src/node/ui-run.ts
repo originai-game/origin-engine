@@ -43,7 +43,7 @@ import type { RunControl, RunOutput } from "./run.ts";
 import { og } from "../index.ts";
 import { mount, renderers, untrack } from "../ui/index.ts";
 import { skinPages } from "./ui-skin.ts";
-import { cellName, checkFrame, formatText, measureFrame, measureScale, mergeFindings, plainPartFindings, RULES, screensFromHelp, screensFromPlaytest, type UiCell, type UiFinding, type UiFrameSnapshot, type UiMeasure } from "./ui-check.ts";
+import { cellName, checkFrame, formatText, measureFrame, measureScale, mergeFindings, plainText, RULES, screensFromHelp, screensFromPlaytest, type UiCell, type UiFinding, type UiFrameSnapshot, type UiMeasure } from "./ui-check.ts";
 import { sheet, type SheetCell } from "./ui-sheet.ts";
 import { readNativeUiFrame } from "./ui-frame.ts";
 
@@ -514,6 +514,8 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   const cells: Cell[] = [];
   const all: UiFinding[] = [];
   const measures: UiMeasure[] = [];
+  /** Each screen's parts in the engine's plain look. */
+  const plain: Record<string, string[]> = {};
   const images: Image[] = [];
   const t0 = performance.now();
   for (const screen of screens) for (const bp of bps) for (const locale of locales) {
@@ -539,7 +541,8 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
       let found: UiFinding[] = [];
       if (r.frame) {
         writeFileSync(join(outDir, uiFrame), JSON.stringify(r.frame));
-        found = [...checkFrame(r.frame, cell), ...plainPartFindings(run.plain, cell, r.frame.viewport)];
+        found = checkFrame(r.frame, cell);
+        plain[screen.name] = [...new Set([...(plain[screen.name] ?? []), ...run.plain])].sort();
         measures.push(...measureFrame(r.frame, cell, { image: img }));
         if (scale === 100) unscaledFrame = r.frame;
         else if (unscaledFrame) measures.push(...measureScale(unscaledFrame, r.frame, cell));
@@ -565,8 +568,8 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   const rules = RULES.map((r) => (r.kind === "finding" ? { ...r, findings: findings.filter((f) => f.rule === r.id).length } : { ...r, measures: measures.filter((m) => m.measure === r.id).length }));
   // Every cell's frame, so a reader holds a finding's `at` against the frame it was measured on.
   const frames = cells.map((c) => ({ cell: cellName(c), screen: c.screen, breakpoint: c.breakpoint, viewport: [BREAKPOINTS[c.breakpoint]!.width, BREAKPOINTS[c.breakpoint]!.height], frame: c.frame ? join(outDir, c.frame) : null }));
-  writeFileSync(join(outDir, "check.json"), JSON.stringify({ project: project_, cells: cells.length, uncheckedCount, findings, measures, rules, frames, cellList: cells.map((c) => ({ index: c.index, cell: cellName(c), dpr: c.dpr, frame: c.frame, uiFrame: c.uiFrame })) }, null, 1) + "\n");
-  writeFileSync(join(outDir, "check.txt"), formatText(findings, `og inspect ui: ${project_}, ${cells.length} cell(s) (${screens.length} screen(s) × ${bps.length} breakpoint(s) × ${locales.length} locale(s) × ${scales.length} scale(s)${narrow})`, measures));
+  writeFileSync(join(outDir, "check.json"), JSON.stringify({ project: project_, cells: cells.length, uncheckedCount, plainParts: plain, findings, measures, rules, frames, cellList: cells.map((c) => ({ index: c.index, cell: cellName(c), dpr: c.dpr, frame: c.frame, uiFrame: c.uiFrame })) }, null, 1) + "\n");
+  writeFileSync(join(outDir, "check.txt"), formatText(findings, `og inspect ui: ${project_}, ${cells.length} cell(s) (${screens.length} screen(s) × ${bps.length} breakpoint(s) × ${locales.length} locale(s) × ${scales.length} scale(s)${narrow})\n${plainText(plain)}`, measures));
   if (mode === "preview") {
     // One sheet per screen: a row per breakpoint, a column per locale and scale.
     const sheets: string[] = [];
@@ -583,8 +586,8 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     else process.stdout.write(`${command}: ${cells.length} cell(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s; ${sheets.map((s) => basename(s)).join(", ")}; ${join(outDir, "index.json")}\n`);
     return exitCode;
   }
-  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ cells: cells.length, findings, measures: measures.length, frames, report: join(outDir, "check.json"), uncheckedCount }) + "\n");
-  else process.stdout.write(formatText(findings, `${command}: ${project_}, ${cells.length} cell(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s (${join(outDir, "check.json")})`, measures));
+  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ cells: cells.length, findings, measures: measures.length, plainParts: plain, frames, report: join(outDir, "check.json"), uncheckedCount }) + "\n");
+  else process.stdout.write(formatText(findings, `${command}: ${project_}, ${cells.length} cell(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s (${join(outDir, "check.json")})\n${plainText(plain)}`, measures));
   return exitCode;
 
 }
