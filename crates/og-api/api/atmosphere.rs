@@ -1288,7 +1288,7 @@ pub struct Weather {
     #[og::tunable]
     pub change: f32,
     #[og::group("Overrides", "Each in place of the weather's own at its intensity; 0 takes the weather's.")]
-    /// The share of the sky the low clouds cover.
+    /// The share of the sky the low clouds cover. A storm's or rain's own is 1; from 0.97 up the deck closes, and under it gaps show the sky behind, lighter by day and at dusk.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
