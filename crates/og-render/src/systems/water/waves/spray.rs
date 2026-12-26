@@ -203,12 +203,13 @@ impl Survey {
         }
         sites.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
         let most = BURSTS[0] + (BURSTS[1] - BURSTS[0]) * torn;
-        for (_, pos, heading, strength) in sites.into_iter().take(most.round() as usize) {
+        let sites = sites.into_iter().take(most.round() as usize);
+        for (k, (_, pos, heading, strength)) in sites.enumerate() {
             let count = (96.0 * strength * share * body.foam).round() as u32;
             if count == 0 {
                 continue;
             }
-            let seed = self.index.wrapping_mul(16) | self.bursts.len() as u64;
+            let seed = self.index.wrapping_mul(16) | k as u64;
             let velocity = heading.extend(1.5 + 2.0 * strength.sqrt()).xzy();
             let rotation = Quat::from_rotation_arc(Vec3::Y, velocity.normalize());
             self.bursts.push(InternalSystem {
@@ -265,8 +266,8 @@ fn emitter(time: f32, count: u32, speed: f32, torn: f32) -> ParticleEmitter {
     }
 }
 
-/// The veil a wind of `wind` m/s tears off a crest at `time` of the cycle: `count` faint puffs that
-/// stream along it, spread and sink into the troughs.
+// The veil a wind of `wind` m/s tears off a crest at `time` of the cycle:
+// `count` faint puffs that stream along it, spread and sink into the troughs.
 fn spindrift(time: f32, count: u32, wind: f32) -> ParticleEmitter {
     ParticleEmitter {
         shape: EmitterShape::Cone {
