@@ -46,8 +46,8 @@ export function furnish(world: World, k: Kit): void {
     const shade = must(world.spawn({ name: `${r.name}/shade${i}`, position: r.at(across, y + 0.12, back) }));
     must(world.insert(shade, og.Mesh, { geometry: must(og.render.cylinderGeometry(world, { radiusTop: 0.05, radiusBottom: 0.19, height: 0.15, radialSegments: 28, openEnded: true })), material: must(og.render.standardMaterial(world, { color: c(0.02, 0.09, 0.06), roughness: 0.3, side: "double", weathering: 0 })), castShadow: true }));
     const bulb = must(world.spawn({ name: `${r.name}/bulb${i}`, position: r.at(across, y + 0.05, back) }));
-    must(world.insert(bulb, og.Mesh, { geometry: must(og.render.sphereGeometry(world, { radius: 0.035 })), material: k.glow(c(1, 0.68, 0.36), nits(30000)) }));
-    must(world.insert(bulb, og.PointLight, { color: c(1, 0.66, 0.36), intensity: cd / 28571, distance: 7, radius: 0.04, castShadow: shadow }));
+    must(world.insert(bulb, og.Mesh, { geometry: must(og.render.sphereGeometry(world, { radius: 0.035 })), material: k.glow(c(1, 0.78, 0.52), nits(30000)) }));
+    must(world.insert(bulb, og.PointLight, { color: c(1, 0.76, 0.5), intensity: cd / 28571, distance: 7, radius: 0.04, castShadow: shadow }));
   };
   const stool = (r: Room, i: number, across: number, back: number) => {
     const e = must(world.spawn({ name: `${r.name}/stool${i}`, position: r.at(across, 0.225, back) }));
@@ -80,12 +80,13 @@ export function furnish(world: World, k: Kit): void {
   }
   pendant(n, 0, 2.4, 2.15, 1.3, 75);
   pendant(n, 1, 0.1, 2.15, 1.3, 75, true);
-  pendant(n, 2, -1.7, 2.2, 4.3, 90, true);
-  pendant(n, 3, 0.7, 2.2, 4.3, 90);
-  tube(n, 0, -1.4, 6.2, c(1, 0.9, 0.74), 1.2, 2200);
+  pendant(n, 2, -1.7, 2.2, 4.3, 70, true);
+  pendant(n, 3, 0.7, 2.2, 4.3, 70);
+  // The kitchen's tube is cold, so whoever stands at the counter parts from the wall behind.
+  tube(n, 0, -1.4, 6.2, c(0.74, 0.92, 1), 1.2, 3200);
   const steam = must(world.spawn({ name: "noodle/steam", position: n.at(-1.6, 1.5, 6.2) }));
   must(world.insert(steam, og.Volume, { size: { x: 1.6, y: 1.4, z: 1 }, fade: 0.6 }));
-  must(world.insert(steam, og.FogVolume, { density: 0.12, color: c(1, 1, 1) }));
+  must(world.insert(steam, og.FogVolume, { density: 0.05, color: c(1, 1, 1) }));
 
   // 柏年藥房: the drawers fill the back wall; a glass-topped counter with the scale stands before them.
   const p = room("pharmacy");

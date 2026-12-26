@@ -10,8 +10,8 @@
     },
     {
       "path": "assets/anim/stand.glb",
-      "sha256": "c565db6f09249b718b37b147ce36e4c0fea5bb019462b3a420b3bd6d268e7511",
-      "size": 1023612,
+      "sha256": "96a818974d6b8b618f29909d591148e88027ba7184a7ef422765989933ea27ab",
+      "size": 1110568,
       "visibility": "public",
       "source": "tools/stand.py from Quaternius UAL1_Standard.glb",
       "licence": "Quaternius, CC0 1.0 Universal"
@@ -25,30 +25,30 @@
     },
     {
       "path": "assets/characters/detective.glb",
-      "sha256": "8d6a1fe460e21ea676f1a4ef583e83aee6c2d43a7188def7ca54e27933acab1e",
-      "size": 2728520,
-      "visibility": "public",
+      "sha256": "a88d4c64815bd25789114f15a9934323cd0f853ef4caadd197bd750ba695077b",
+      "size": 41106812,
+      "visibility": "private",
       "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
     },
     {
       "path": "assets/characters/gao.glb",
-      "sha256": "d648dbfdd517245cc7f333e3a4b218125142699481f637908a27f16fdf753f37",
-      "size": 3064644,
-      "visibility": "public",
+      "sha256": "74a7c24db26d4a665221bcaf02a160c59791a8e0c9e7880516893b2025fb5f67",
+      "size": 44176848,
+      "visibility": "private",
       "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
     },
     {
       "path": "assets/characters/mei.glb",
-      "sha256": "f403d19577b04ea95226e1bf26c782aacd30585a821fb425d3846937816390c9",
-      "size": 2861612,
-      "visibility": "public",
+      "sha256": "b37e9a64aa0bc34d67934474df2a1d8e520895b75fd3c92c2fd9442c34c8be4e",
+      "size": 34065688,
+      "visibility": "private",
       "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
     },
     {
       "path": "assets/characters/officer.glb",
-      "sha256": "d9f900c57a06e8be11fa5744793924d3a6dc4947752b3c28e708f41c83f0b943",
-      "size": 2656828,
-      "visibility": "public",
+      "sha256": "b202a75e1aec99b4eea0322f763458496de683c0365b7785d4bd329cc9f9942a",
+      "size": 40878184,
+      "visibility": "private",
       "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
     },
     {

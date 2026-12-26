@@ -1,7 +1,8 @@
 """Makes the street's own standing clips from Quaternius' idles (CC0), whose feet
 stand apart as a fighter's: `Stand`, and a way of speaking for each: `Speak`
 with both hands, `SpeakOne` with one, `SpeakFolded` with the hands laid together
-at the waist, `SpeakBehind` with them behind the back. All straight-legged, with
+at the waist, `SpeakBehind` with them behind the back, `SpeakCounter` with them
+resting on a counter in front. All straight-legged, with
 the feet under the hips.   python stand.py UAL1_Standard.glb stand.glb   (bpy 4.2)
 """
 import math, sys
@@ -54,10 +55,11 @@ V = Vector
 HELD = {
     "SpeakFolded": {"l": (V((0.05, -0.23, 1.0)), V((1, 0.5, -0.3)), V((-1, -0.1, -0.35)), V((0, 1, 0))), "r": (V((-0.06, -0.27, 1.02)), V((-1, 0.5, -0.3)), V((1, -0.1, -0.35)), V((0, 1, 0)))},
     "SpeakBehind": {"l": (V((0.08, 0.19, 0.98)), V((1, 0.6, 0)), V((-1, 0, -0.5)), V((0, 1, 0))), "r": (V((-0.06, 0.23, 1.0)), V((-1, 0.6, 0)), V((1, 0, -0.5)), V((0, 1, 0)))},
+    "SpeakCounter": {"l": (V((0.1, -0.36, 1.1)), V((1, 0.4, -0.5)), V((-0.8, -0.6, 0)), V((0, 0, -1))), "r": (V((-0.17, -0.4, 1.1)), V((-1, 0.4, -0.5)), V((0.6, -0.8, 0)), V((0, 0, -1)))},
 }
 
 made = []
-for clip, name in (("Idle_Loop", "Stand"), ("Idle_Talking_Loop", "Speak"), ("Idle_Talking_Loop", "SpeakOne"), ("Idle_Talking_Loop", "SpeakFolded"), ("Idle_Talking_Loop", "SpeakBehind")):
+for clip, name in (("Idle_Loop", "Stand"), ("Idle_Talking_Loop", "Speak"), ("Idle_Talking_Loop", "SpeakOne"), ("Idle_Talking_Loop", "SpeakFolded"), ("Idle_Talking_Loop", "SpeakBehind"), ("Idle_Talking_Loop", "SpeakCounter")):
     source = next(a for a in bpy.data.actions if a.name.startswith(clip))
     first, last = (int(round(v)) for v in source.frame_range)
     poses = []

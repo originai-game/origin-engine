@@ -23,6 +23,7 @@ export function startPlayer(world: World, doors: readonly DoorSpec[]): void {
   for (const name of Object.keys(THINGS)) must(world.insert(world.find(name)!, og.Interactable, {}));
 
   const e = spawnPerson(world, "detective", { x: 7.4, y: 0.02, z: 1.6 }, -Math.PI / 2);
+  must(world.insert(e, og.Blendshapes, { autoBlink: true }));
   must(world.insert(e, og.CharacterController, { mass: 78, stepHeight: 0.24, snapDistance: 0.25 }));
   must(world.insert(e, og.Interactor, { action: "use", range: 2.1, cone: 1.1, aimMode: "entity", rule: "nearest", eye: { x: 0, y: 1.1, z: 0 }, sight: true, sightMask: LAYER_WORLD }));
   must(og.rig.attach(world, e, { view: VIEW, fov: 52, distance: 3.1, polar: 1.42, azimuth: Math.PI / 2 - 0.25, shoulder: { x: 0.5, y: 0.05 }, eyeHeight: 1.5 }));

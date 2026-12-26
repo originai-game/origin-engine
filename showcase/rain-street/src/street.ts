@@ -46,6 +46,8 @@ export const ROOMS: Record<Shop, { x: number; z: number; side: -1 | 1; width: nu
 
 /** How far along its front a shop's door stands from the middle (`design`). */
 export const DOOR_OFF = 2.3;
+/** And, the other way, its window. */
+export const WINDOW_OFF = 1.2;
 
 /** A door's leaf: how it swings, closed at `yaw`. */
 export interface DoorSpec { name: string; entity: Entity; yaw: number }
