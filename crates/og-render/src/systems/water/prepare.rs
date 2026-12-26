@@ -91,6 +91,7 @@ pub(crate) struct WaterRenderer {
     pub(super) falls: Falls,
     pub(super) falls_frame: FallsFrame,
     pub(super) splashes: super::splash::Splashes,
+    pub(super) parted: super::parted::Parted,
     pub(super) disturbance: Disturbance,
     pub(super) stir: Vec<Stir>,
     /// The caustics' pass, made with the first frame with caustics (none in
@@ -139,6 +140,7 @@ impl WaterRenderer {
             falls: Falls::new(),
             falls_frame: FallsFrame::default(),
             splashes: Default::default(),
+            parted: Default::default(),
             disturbance: Disturbance::new(compute),
             stir: Vec::new(),
             caustics: None,
@@ -284,6 +286,7 @@ impl WaterRenderer {
         self.waves
             .spray(scene, eye, quality.spray, &mut self.falls_frame.spray);
         self.splash(scene, quality.spray);
+        self.part(scene, eye, quality.spray);
         &self.falls_frame.spray
     }
 

@@ -40,6 +40,7 @@ mod fields;
 pub(crate) mod foam;
 mod medium;
 mod mirror_tiles;
+mod parted;
 mod pipelines;
 mod prepare;
 mod quality;
