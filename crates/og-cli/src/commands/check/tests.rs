@@ -305,3 +305,33 @@ export const SKIN: Skin = {{ timelines: {timelines}, parts: {{}} }};"
     // Timelines taken in from elsewhere are not read, so none can be called missing.
     assert!(told("{ ...shared }").is_empty());
 }
+
+#[test]
+fn a_phone_game_is_told_the_actions_no_thumb_can_reach() {
+    let unreached = |hud: &str| {
+        let files = [
+            (
+                "main.ts".into(),
+                "for (const w of [world]) { og.input.defineAction(w, { name: 'attack', bindings: [] }); og.input.defineAction(w, { name: 'dodge', bindings: [] }); og.input.defineAction(w, { name: 'map', bindings: [] }); }".to_owned(),
+            ),
+            (
+                "hud.tsx".into(),
+                format!("import {{ Hud, InputGlyph, KeyHints, TouchButton }} from '@origingame/engine/ui/controls';\n{hud}"),
+            ),
+        ];
+        touch::unreached(&files).map(|f| f["actions"].clone())
+    };
+    // A key shown for an action is no way to do it.
+    assert_eq!(
+        unreached(
+            "const ACTIONS = [{ action: 'attack', label: 'a', icon: 'i' }];
+            const hud = <><Hud actions={ACTIONS} /><InputGlyph action=\"dodge\" /><KeyHints hints={[{ action: 'dodge', label: 'd' }]} /><TouchButton action={'map'} label=\"m\" /></>;"
+        ),
+        Some(serde_json::json!(["dodge"]))
+    );
+    // An action chosen at run time may be any of them.
+    assert_eq!(
+        unreached("const hud = <TouchButton action={pick()} label=\"m\" />;"),
+        None
+    );
+}

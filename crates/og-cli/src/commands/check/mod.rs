@@ -47,6 +47,7 @@ mod fields;
 mod icons;
 mod parts;
 pub mod system_access;
+mod touch;
 mod tsgo;
 mod ui;
 
@@ -384,7 +385,16 @@ fn project_contracts(p: &Project, report: &mut Report) -> Vec<serde_json::Value>
     crate::ui_styles::check_files(&p.root, &cached_sources, report);
     fields::check(p, report);
     system_access::check_files(&p.root, &cached_sources, report);
-    content::content_with(p, source_project.as_ref(), source_index.as_ref(), report)
+    let mut findings =
+        content::content_with(p, source_project.as_ref(), source_index.as_ref(), report);
+    if source_project
+        .as_ref()
+        .and_then(|sp| sp.input.create.as_ref())
+        .is_some_and(touch::on_a_phone)
+    {
+        findings.extend(touch::unreached(&cached_sources));
+    }
+    findings
 }
 
 fn format_findings(findings: &[serde_json::Value]) -> String {
