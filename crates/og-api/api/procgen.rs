@@ -3695,6 +3695,41 @@ pub struct PlantLossDesc {
     pub top: f32,
 }
 
+/// How far plants of one description differ, so that a stand of one model does not repeat one plant. Every copy a file.scatter places of a plant stands taller or lower, wider or narrower, leaning and tinted by `height`, `crown`, `lean` and `color`, which costs no mesh; `density` and unlike limbs take a mesh each (`variants`, `individual`). All 0: copies are alike.
+#[og::desc]
+pub struct PlantVariationDesc {
+    /// How much taller or lower than written, a share either way.
+    #[og::default(0.2)]
+    #[og::min(0)]
+    #[og::max(0.6)]
+    #[og::unit(ratio)]
+    pub height: f32,
+    /// How much wider or narrower the crown is for its height, a share either way.
+    #[og::default(0.18)]
+    #[og::min(0)]
+    #[og::max(0.6)]
+    #[og::unit(ratio)]
+    pub crown: f32,
+    /// The most one leans, at a random bearing; a set's grow lopsided by it too.
+    #[og::default(4)]
+    #[og::min(0)]
+    #[og::max(30)]
+    #[og::unit(deg)]
+    pub lean: f32,
+    /// How bare shade and storms leave the barest of a set (`variants`): limbs broken, dead and shed.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub density: f32,
+    /// How much darker or paler, cooler or warmer each is. A scatter kind's own colorVariation and hueVariation replace it.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub color: f32,
+}
+
 /// The pattern a bark's texture draws.
 pub enum PlantBarkPattern {
     /// Deep ridges along the stem: an oak, a pine's lower trunk.
@@ -4086,6 +4121,8 @@ pub struct PlantDesc {
     pub lean: PlantLeanDesc,
     /// What it lost. Applies to named kinds too.
     pub loss: PlantLossDesc,
+    /// How far plants of this description differ. Applies to named kinds too.
+    pub variation: PlantVariationDesc,
     /// Which of the unlike plants this description grows: 0 as it is written, 1 and on what age, neighbours, light from one side and storms make of the same species, in the same bark and leaves. A `file.model` plant's `variants` cooks them as a set.
     #[og::max(1024)]
     pub individual: u32,

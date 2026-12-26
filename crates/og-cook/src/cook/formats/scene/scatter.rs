@@ -1031,7 +1031,7 @@ fn make(
         .ok_or("scatter needs its checked record context")?
         .as_ref()
         .clone();
-    // A plant's set: its copies are its individuals.
+    // A plant's copies differ, and are its individuals where it has a set.
     let models: Vec<_> = input
         .kinds
         .iter()
@@ -1041,11 +1041,14 @@ fn make(
         })
         .collect();
     let relief = (input.project.as_ref())
-        .filter(|_| models.iter().any(Option::is_some))
+        .filter(|_| models.iter().flatten().any(|m| m.len() > 1))
         .map(|r| terrain::get(s, &graph.outputs[&r.id].asset)?.surface())
         .transpose()?
         .map(crate::cook::systems::terrain::Relief::of);
     let drawn = individuals::settle(&mut placed, &models, relief.as_ref());
+    let varied = |k: usize| models[k].map(|m| m[0].plant.variation);
+    let tone =
+        |k: usize, own: Option<f32>| own.or_else(|| Some(varied(k)?.color as f32)).unwrap_or(0.0);
     let set_ref = json!({"$ogRef": format!("{}#{INSTANCES}", s.rel)});
     for (k, own) in drawn.iter().enumerate() {
         let kind = &input.kinds[own.kind];
@@ -1079,8 +1082,8 @@ fn make(
             "og.GroundCover": {
                 "instances": set_ref,
                 "kind": k,
-                "colorVariation": kind.color_variation.unwrap_or(0.0),
-                "hueVariation": kind.hue_variation.unwrap_or(0.0),
+                "colorVariation": tone(own.kind, kind.color_variation),
+                "hueVariation": tone(own.kind, kind.hue_variation),
             },
             "og.CoverModel": {"model": {"$ogRef": asset}, "sway": kind.sway.unwrap_or(0.0)},
         });
@@ -1114,6 +1117,9 @@ fn make(
             ));
         };
         let map = format!("{}#{}", s.rel, density_output(l.index));
+        let shape = varied(l.kind as usize).map_or((0.0, 0.0), |v| {
+            (v.height.max(v.crown) as f32, v.lean as f32)
+        });
         let components = json!({
             "og.Transform": {"position": [0, 0, 0], "quaternion": [0, 0, 0, 1], "scale": [1, 1, 1]},
             "og.GroundCover": {
@@ -1123,16 +1129,16 @@ fn make(
                 "minScale": l.scale[0],
                 "maxScale": l.scale[1],
                 "scaleSkew": l.scale_skew,
-                "scaleJitter": l.jitter,
-                "tilt": l.tilt.to_degrees(),
+                "scaleJitter": l.jitter.max(shape.0),
+                "tilt": l.tilt.max(shape.1).to_degrees(),
                 "sink": l.sink,
                 "girth": l.girth,
                 "align": l.align,
                 "seed": l.seed,
                 "footprint": l.footprint,
                 "priority": l.priority,
-                "colorVariation": kind.color_variation.unwrap_or(0.0),
-                "hueVariation": kind.hue_variation.unwrap_or(0.0),
+                "colorVariation": tone(l.kind as usize, kind.color_variation),
+                "hueVariation": tone(l.kind as usize, kind.hue_variation),
             },
             "og.CoverModel": {
                 "model": {"$ogRef": graph.outputs[&asset.id].asset},

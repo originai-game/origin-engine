@@ -1,4 +1,6 @@
-//! Which of a plant's individuals (`file.model` plant.variants) each of a
+//! How each of a scatter's copies of a plant differs from the next: which of
+//! its individuals (`file.model` plant.variants) it is, and how tall, wide
+//! and leant it stands (plant.variation). Which individual each of a
 //! scatter's copies is. A copy takes one that grew where it stands: as tall
 //! as the copy is large, as bare-stemmed as its neighbours are near. One
 //! that leans is turned to the light and down the slope. What fits about as
@@ -8,12 +10,12 @@ use super::scatter::Placement;
 use crate::cook::systems::terrain::Relief;
 use glam::{DVec2, Quat, Vec2, Vec3, Vec3Swizzles};
 use og_core::hash::{mix64, unit24_of64};
-use og_core::math::{atan2, exp, ln};
+use og_core::math::{atan2, exp, ln, sin_cos};
 use og_render_data::instances::Instance;
 use og_shape::generators::plant::{Growth, Individual};
 use std::collections::BTreeMap;
 
-/// The plants of every model that grows a set, by the model's id.
+/// The plants of every model that grows one, by the model's id.
 pub(crate) type Sets = BTreeMap<String, Vec<Individual>>;
 
 pub(crate) fn sets(sources: &[Source]) -> Result<Sets, String> {
@@ -21,7 +23,7 @@ pub(crate) fn sets(sources: &[Source]) -> Result<Sets, String> {
     for s in sources.iter().filter(|s| !s.rel.contains('#')) {
         if let Some(m) = &s.authored_model {
             let set = m.set().map_err(|e| format!("{}: {e}", s.rel))?;
-            if set.len() > 1 {
+            if !set.is_empty() {
                 out.insert(s.rel.clone(), set);
             }
         }
@@ -135,9 +137,6 @@ pub(super) fn settle(
             height: i.height as f32,
         }));
     }
-    if drawn.len() == models.len() {
-        return drawn;
-    }
     // A tree's stem, in metres at a scale of 1; none for a bush or a fern.
     let stem = |kind: usize| {
         let p = &models.get(kind).copied().flatten()?[0].plant;
@@ -213,7 +212,20 @@ pub(super) fn settle(
         } else {
             first[kind] + best.1 - 1
         };
-        Some((kind, q, scale / i.height as f32))
+        let mut scale = scale / i.height as f32;
+        let mut q = q;
+        if upright(q) {
+            // Each copy's own height, width and lean, from its place.
+            let own = |k: u64| 2.0 * unit24_of64(mix64(seed ^ k)) - 1.0;
+            let v = &set[0].plant.variation;
+            let tall = 1.0 + v.height as f32 * own(0xa11);
+            let wide = tall * (1.0 + v.crown as f32 * own(0xc20));
+            scale *= Vec3::new(wide, tall, wide);
+            let (sin, cos) = sin_cos(std::f32::consts::PI * own(0xbea));
+            let by = v.lean as f32 * own(0x1ea).abs();
+            q = Quat::from_axis_angle(Vec3::new(cos, 0.0, sin), by) * q;
+        }
+        Some((kind, q, scale))
     };
     for i in &mut placed.set.instances {
         let at = Vec3::from(i.position);
@@ -283,7 +295,7 @@ mod tests {
             assert_eq!((i.position, i.tags), (b.position, b.tags));
             used[of(i)] += 1;
             let whole = i.scale().y * set[of(i)].height as f32;
-            assert!((whole / b.scale().y - 1.0).abs() < 0.01);
+            assert!((whole / b.scale().y - 1.0).abs() < 0.201);
             let [x, _, z] = i.position;
             if x < -1.0 {
                 let edge = usize::from(x < -47.5 || z.abs() > 47.5);
@@ -313,6 +325,42 @@ mod tests {
             }
         }
         assert!(out > 3.0, "{out}");
+    }
+
+    /// Ways this could fail: copies of one model stay alike, stray past the
+    /// plant's variation, or move.
+    #[test]
+    fn copies_of_one_model_differ_by_its_variation() {
+        let (mut set, placed) = wood(|_| 1.0);
+        set.truncate(1);
+        let settled = |set: &Vec<Individual>| {
+            let (_, mut own) = wood(|_| 1.0);
+            assert_eq!(settle(&mut own, &[Some(set)], None).len(), 1);
+            own.set.instances
+        };
+        let grown = settled(&set);
+        let spread = |f: &dyn Fn(&Instance) -> f32| {
+            let v: Vec<f32> = grown.iter().map(f).collect();
+            (
+                v.iter().copied().fold(f32::MAX, f32::min),
+                v.iter().copied().fold(f32::MIN, f32::max),
+            )
+        };
+        let (low, high) = spread(&|i| i.scale().y);
+        assert!(low > 0.799 && low < 0.83 && high < 1.201 && high > 1.17);
+        let (slim, wide) = spread(&|i| i.scale().x / i.scale().y);
+        assert!(slim > 0.819 && slim < 0.85 && wide < 1.181 && wide > 1.15);
+        let (least, _) = spread(&|i| (i.rotation() * Vec3::Y).y);
+        // The cosines of the 4 degrees a plant may lean, and of 3.4.
+        assert!(least > 0.9974 && least < 0.9983, "{least}");
+        for (i, b) in grown.iter().zip(&placed.set.instances) {
+            assert_eq!((i.position, i.kind, i.tags), (b.position, b.kind, b.tags));
+        }
+        let v = &mut set[0].plant.variation;
+        (v.height, v.crown, v.lean) = (0.0, 0.0, 0.0);
+        for (i, b) in settled(&set).iter().zip(&placed.set.instances) {
+            assert!(i.scale() == b.scale() && i.rotation().dot(b.rotation()).abs() > 0.999999);
+        }
     }
 
     #[test]
