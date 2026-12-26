@@ -442,7 +442,12 @@ mod tests {
         let mesh = scene.add_mesh(crate::shapes::cuboid(glam::Vec3::ONE));
         let material = scene.add_standard_material(StandardMaterial::default());
         scene.add_instance(mesh, material, glam::Mat4::IDENTITY);
-        for dissolve in [0.0, 0.5, 0.0] {
+        for (dissolve, grain) in [(0.0, 0.0), (0.5, 0.0), (0.0, 0.0), (0.0, 0.1)] {
+            scene.objects.instances[0].fx = crate::InstanceFx {
+                reveal: 0.5,
+                grain,
+                ..Default::default()
+            };
             scene.set_standard_material(
                 material,
                 StandardMaterial {
@@ -454,7 +459,7 @@ mod tests {
             renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
             assert_eq!(
                 renderer.frame_features.contains(Features::DISSOLVE),
-                dissolve > 0.0
+                dissolve > 0.0 || grain > 0.0
             );
         }
     }

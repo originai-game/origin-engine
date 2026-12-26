@@ -83,7 +83,7 @@ pub(crate) type RenderVariants = Variants<crate::deferred::Deferred<wgpu::Render
 pub(crate) struct Features(u32);
 
 /// Each feature's bit and its override's name.
-const NAMES: [(Features, &str); 21] = [
+const NAMES: [(Features, &str); 22] = [
     (Features::RELIEF, "OG_RELIEF"),
     (Features::SEAM, "OG_SEAM"),
     (Features::WEATHER, "OG_WEATHER"),
@@ -105,6 +105,7 @@ const NAMES: [(Features, &str); 21] = [
     (Features::EFFECTS, "EFFECTS"),
     (Features::WORN, "OG_WORN"),
     (Features::MOVES, "OG_MOVES"),
+    (Features::AFFINE, "OG_AFFINE"),
 ];
 
 impl Features {
@@ -159,11 +160,12 @@ impl Features {
     /// ramp, a metal's bands, the flat ambient): with it, a lit variant
     /// compiled in twice the time.
     pub(crate) const TOON: Features = Features(8192);
-    /// A material's dissolve (`StandardMaterial::dissolve`).
+    /// A material's dissolve (`StandardMaterial::dissolve`), or an instance's
+    /// over its own surface (`InstanceFx::grain`).
     pub(crate) const DISSOLVE: Features = Features(16384);
     const DEPOSITS: Features = Features(32768);
     /// The full variant's: every feature.
-    pub(crate) const ALL: Features = Features((1 << 25) - 1);
+    pub(crate) const ALL: Features = Features((1 << 26) - 1);
     /// Objects whose foot blends into the terrain (`InstanceFx::seam`), or
     /// that blend into each other (`InstanceFx::join`).
     pub(crate) const SEAM: Features = Features(1 << 22);
@@ -173,6 +175,8 @@ impl Features {
     /// frame has it; a batch none of whose instances moved
     /// ([`crate::Batch::moves`]) draws its prepass without.
     pub(crate) const MOVES: Features = Features(1 << 24);
+    /// Retro 3D's affine texturing (`Retro3d::affine`).
+    const AFFINE: Features = Features(1 << 25);
     /// What a prepass pipeline made outside the lit variants takes of a
     /// frame's.
     pub(crate) const PREPASS: Features = Features(Self::SEAM.0 | Self::RELIEF.0 | Self::MOVES.0);
@@ -421,6 +425,11 @@ impl Features {
                 scene.objects.prepare_local_lights
                     || scene.objects.prepare_area_lights
                     || !scene.lighting.lights.is_empty(),
+            )
+            .with(Features::DISSOLVE, scene.has_dissolving())
+            .with(
+                Features::AFFINE,
+                scene.look.stylise.retro.is_some_and(|r| r.affine > 0.0),
             )
             .with(Features::DECALS, !scene.effects.decals.is_empty())
             .with(

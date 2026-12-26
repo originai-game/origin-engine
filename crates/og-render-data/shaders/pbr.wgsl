@@ -252,10 +252,13 @@ fn outline_object(m0: vec3<f32>, m1: vec3<f32>, m2: vec3<f32>, m3: vec3<f32>, lo
   return object_id(m0, m1, m2, m3) | hidden;
 }
 
+// Whether the frame's textures lie affine (retro 3D's `affine`).
+override OG_AFFINE: bool = true;
+
 // The uv a fragment samples with: the interpolated one, or (retro 3D) the
 // affine one, interpolated without perspective as early hardware did.
 fn stylised_uv(uv: vec2<f32>, affine: vec3<f32>) -> vec2<f32> {
-  if (frame.stylise.z <= 0.0 || affine.z <= 0.0) { return uv; }
+  if (!OG_AFFINE || frame.stylise.z <= 0.0 || affine.z <= 0.0) { return uv; }
   return mix(uv, affine.xy / affine.z, frame.stylise.z);
 }
 
