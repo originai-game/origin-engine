@@ -965,7 +965,8 @@ row!(
     /// One generated cliff face (og_worldgen::cliffs): `cliff_vertices`
     /// rows from `vertex_start` and `cliff_indices` u32s from
     /// `index_start`, drawn with terrain layer `layer` (u32::MAX: the
-    /// layers' rules decide), its rock banded every `bed` metres. With
+    /// layers' rules decide), its rock banded every `bed` metres, its faces
+    /// `rise` metres high each (0: it is one, as high as it is). With
     /// `patch` above 0 it has aged, in patches that wide: its look where it
     /// is bleached, stained and overgrown.
     TerrainCliffRow, "og.Terrain.cliff" {
@@ -975,6 +976,7 @@ row!(
         index_count: u32,
         layer: u32,
         bed: f32,
+        rise: f32,
         patch: f32,
         patchiness: f32,
         fade_r: f32,

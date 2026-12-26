@@ -95,6 +95,9 @@ pub struct TerrainCliff {
     pub layer: Option<u32>,
     /// Metres per colour band of its rock.
     pub bed: f32,
+    /// How high each of its faces stands (m), where it holds many up a hill
+    /// (0: it is one).
+    pub rise: f32,
     pub aging: Option<TerrainCliffAging>,
     /// What the rock of each vertex's bed multiplies the layer's colour by,
     /// 128 for one (empty: nothing).
@@ -457,6 +460,7 @@ fn terrain_cliffs(blob: &Blob) -> Result<Vec<TerrainCliff>, LoadError> {
                 indices: i.to_vec(),
                 layer: (c.layer < 16).then_some(c.layer),
                 bed: c.bed,
+                rise: c.rise,
                 tint: (v.iter())
                     .map(|p| p.tint.to_le_bytes())
                     .filter_map(|[r, g, b, some]| (some == 1).then_some([r, g, b]))

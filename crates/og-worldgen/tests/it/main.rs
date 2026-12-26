@@ -555,6 +555,8 @@ fn ledges_follow_their_beds_along_the_hill() {
 
     let mut field = hill(1.1);
     let built = step(&mut field, 0.3);
+    // The renderer blends a face's foot into the ground by how high it stands.
+    assert!(built.faces.iter().all(|m| m.rise == 1.0));
     // Of each bed: the least and most height in the pile, and place along x.
     let mut beds = std::collections::BTreeMap::new();
     for m in &built.faces {

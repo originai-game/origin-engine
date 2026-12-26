@@ -2748,6 +2748,9 @@ pub struct BasinCliff {
     pub layer: Option<u32>,
     /// Mean bed spacing in metres.
     pub bed: f32,
+    /// How high each face stands in metres where the mesh holds many, one above another up a hill, as a cliffs stage's `ledges` do. Over a quarter of it, 0.6 m at most, a face's foot takes the look of the ground. Absent: the mesh is one face, as high as it is.
+    #[og::optional]
+    pub rise: f32,
     /// Indexed rock face, with its generated normals and UVs.
     pub mesh: SplineMesh,
     /// What the rock of each vertex's bed multiplies the layer's colour by: red, green and blue, 128 for one. Absent: nothing.

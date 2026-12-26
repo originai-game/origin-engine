@@ -402,6 +402,7 @@ fn deposit(
         rocks.push(BasinCliff {
             layer: Some(0),
             bed: 0.,
+            rise: None,
             mesh,
             aging,
             tint: None,

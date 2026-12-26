@@ -835,6 +835,7 @@ pub fn og_procgen_basin(
             tint: (!c.tint.is_empty()).then(|| c.tint.into_flattened()),
             layer: c.layer,
             bed: c.bed,
+            rise: (c.rise > 0.0).then_some(c.rise),
             mesh: wire::SplineMesh {
                 positions: c.positions.into_flattened(),
                 normals: c.normals.into_flattened(),

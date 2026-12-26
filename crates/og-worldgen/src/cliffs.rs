@@ -135,6 +135,9 @@ pub struct CliffMesh {
     pub layer: Option<u32>,
     /// Metres per colour band of its rock (its beds' mean thickness).
     pub bed: f32,
+    /// How high each of its faces stands (m), where it holds many up a hill
+    /// (0: it is one).
+    pub rise: f32,
     /// The cliffs stage whose rock it is of, counted from 0, if any.
     pub stage: Option<usize>,
     /// Which bed of the pile each vertex is of, as [`Beds`] counts them (empty:

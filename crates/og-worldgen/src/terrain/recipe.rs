@@ -707,7 +707,9 @@ impl Stage for WaterStage {
     }
 }
 
-const CLIFF_VERTEX_COLUMNS: [&str; 10] = ["face", "x", "y", "z", "nx", "ny", "nz", "u", "v", "bed"];
+const CLIFF_VERTEX_COLUMNS: [&str; 11] = [
+    "face", "x", "y", "z", "nx", "ny", "nz", "u", "v", "bed", "rise",
+];
 const CLIFF_TRIANGLE_COLUMNS: [&str; 4] = ["face", "a", "b", "c"];
 
 /// The larger of two weights at each sample, the one before absent.
@@ -856,7 +858,7 @@ impl Stage for CliffsStage {
                     ]
                     .map(f32::to_bits),
                 );
-                vertices.push(m.beds[j].cast_unsigned());
+                vertices.extend([m.beds[j].cast_unsigned(), m.rise.to_bits()]);
             }
             for t in m.indices.chunks(3) {
                 triangles.extend([k as u32, t[0], t[1], t[2]]);
@@ -902,6 +904,7 @@ fn decode_cliffs(
         m.normals.push([f(r[4]), f(r[5]), f(r[6])]);
         m.uvs.push([f(r[7]), f(r[8])]);
         m.beds.push(r[9].cast_signed());
+        m.rise = f(r[10]);
     }
     for r in triangles
         .data

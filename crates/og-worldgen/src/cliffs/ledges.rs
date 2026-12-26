@@ -381,6 +381,7 @@ pub(super) fn ledges(
                 let m = parts.entry(part.to_array()).or_insert_with(|| CliffMesh {
                     layer: p.layer,
                     bed: p.bed,
+                    rise: l.rise,
                     ..CliffMesh::default()
                 });
                 let lies = hill.sunk(middle);

@@ -877,7 +877,8 @@ fn cliff_meshes(
                 .fold((f32::MAX, f32::MIN), |(lo, hi), p| {
                     (lo.min(p[1]), hi.max(p[1]))
                 });
-            let blend = CLIFF_BLEND.min(CLIFF_BLEND_SHARE * (hi - lo).max(0.0));
+            let stands = if c.rise > 0.0 { c.rise } else { hi - lo };
+            let blend = CLIFF_BLEND.min(CLIFF_BLEND_SHARE * stands.max(0.0));
             let aged = c.aging.as_ref().map(|a| og_render::StampAged {
                 fade: a.fade,
                 stain: a.stain,

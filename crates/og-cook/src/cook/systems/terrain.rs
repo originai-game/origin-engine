@@ -737,6 +737,7 @@ impl Cliffs {
                 index_count: m.indices.len() as u32,
                 layer: m.layer.unwrap_or(u32::MAX),
                 bed: m.bed,
+                rise: m.rise,
                 patch: aging.as_ref().map_or(0.0, |a| a.patch),
                 patchiness: aging.as_ref().map_or(0.0, |a| a.patchiness),
                 fade_r: fade[0],

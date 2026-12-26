@@ -998,6 +998,7 @@ pub fn og_terrain_create(
                 .is_some_and(|l| l as usize >= og_render::MAX_TERRAIN_LAYERS)
             || !c.bed.is_finite()
             || c.bed < 0.0
+            || c.rise.is_some_and(|v| !(v.is_finite() && v > 0.0))
             || (c.tint.as_ref()).is_some_and(|t| t.len() != vertices.len() * 3)
             || c.aging.as_ref().is_some_and(|a| {
                 let looks = [&a.fade, &a.stain, &a.moss].map(|c| [c.r, c.g, c.b]);
@@ -1011,7 +1012,7 @@ pub fn og_terrain_create(
             })
         {
             return Err(format!(
-                "invalid desc.cliffs[{i}] mesh, layer, bedding, tint or aging"
+                "invalid desc.cliffs[{i}] mesh, layer, bedding, rise, tint or aging"
             ));
         }
         cliffs.push(og_bundle::runtime::TerrainCliff {
@@ -1024,6 +1025,7 @@ pub fn og_terrain_create(
             indices: m.indices,
             layer: c.layer,
             bed: c.bed,
+            rise: c.rise.unwrap_or(0.0),
             tint: (c.tint.as_ref()).map_or_else(Vec::new, |t| t.as_chunks::<3>().0.to_vec()),
             aging: c.aging.map(|a| {
                 let color = |c: og_api::wire::Color| [c.r, c.g, c.b];
