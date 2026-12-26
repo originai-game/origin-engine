@@ -354,11 +354,60 @@ pub(in crate::cook) fn repair(
     {
         return Err("relaxSkin needs a skinned mesh: export the character with joints and weights, or remove relaxSkin for a rigid model".into());
     }
-    let (notes, repairs) = inspect(src, rigs, rig, Some(clips), None)?;
+    let relaxed = relax(src, rigs, rig, clips)?;
     src.skin_rig_hash = rig.and_then(|id| rigs.maps.get(id).map(|rig| rig.hash));
-    src.skin_notes
-        .extend(notes.into_iter().filter(|n| n.starts_with("skin relax:")));
-    replace_weights(src, repairs)
+    apply(src, relaxed)
+}
+
+/// What relaxing found: its notes, and the weights that replace a primitive's.
+pub(in crate::cook) struct Relaxed {
+    notes: Vec<String>,
+    repairs: Repairs,
+}
+
+pub(in crate::cook) fn relax(
+    src: &GltfSource,
+    rigs: &Rigs,
+    rig: Option<&str>,
+    clips: &[og_anim::ClipAsset],
+) -> Result<Relaxed, String> {
+    let (mut notes, repairs) = inspect(src, rigs, rig, Some(clips), None)?;
+    notes.retain(|n| n.starts_with("skin relax:"));
+    Ok(Relaxed { notes, repairs })
+}
+
+pub(in crate::cook) fn apply(src: &mut GltfSource, relaxed: Relaxed) -> Result<(), String> {
+    src.skin_notes.extend(relaxed.notes);
+    replace_weights(src, relaxed.repairs)
+}
+
+type Row = ((usize, usize), Vec<[u16; 4]>, Vec<[u32; 4]>);
+
+impl Relaxed {
+    /// For the cook's cache: the weights as their bits, so they come back exact.
+    pub(in crate::cook) fn to_bytes(&self) -> Vec<u8> {
+        let rows: Vec<Row> = self
+            .repairs
+            .iter()
+            .map(|(&at, (j, w))| {
+                (
+                    at,
+                    j.clone(),
+                    w.iter().map(|w| w.map(f32::to_bits)).collect(),
+                )
+            })
+            .collect();
+        serde_json::to_vec(&(&self.notes, rows)).expect("plain rows")
+    }
+
+    pub(in crate::cook) fn from_bytes(bytes: &[u8]) -> Option<Relaxed> {
+        let (notes, rows): (_, Vec<Row>) = serde_json::from_slice(bytes).ok()?;
+        let repairs = rows
+            .into_iter()
+            .map(|(at, j, w)| (at, (j, w.iter().map(|w| w.map(f32::from_bits)).collect())))
+            .collect();
+        Some(Relaxed { notes, repairs })
+    }
 }
 
 /// Private accessors leave shared/interleaved/normalized/sparse originals untouched.

@@ -580,21 +580,31 @@ pub(crate) fn import(
             (i, captured)
         })
         .collect();
+    let mut relaxing = BTreeSet::new();
     for (i, captured) in libraries {
         match captured {
             Ok(libraries) => {
                 let source = &mut sources[i];
                 let _ = source.settings.libraries.set(libraries);
-                if source.gltf.is_some()
-                    && relax_enabled(source)
-                    && let Err(error) = relax_motion(source, rigs)
-                {
-                    source.error = Some(error);
+                if source.gltf.is_some() && relax_enabled(source) {
+                    relaxing.insert(i);
                 }
             }
             Err(error) => sources[i].error = Some(error),
         }
     }
+    let slots: Vec<_> = sources
+        .iter_mut()
+        .enumerate()
+        .filter(|(i, _)| relaxing.contains(i))
+        .map(|(_, s)| Mutex::new(s))
+        .collect();
+    each(&slots, threads, |slot| {
+        let s: &mut Source = &mut slot.lock().expect("no poisoning");
+        if let Err(error) = relax_motion(s, rigs, texture_cache) {
+            s.error = Some(error);
+        }
+    });
     Imported {
         reused_fractures,
         dependencies,
@@ -611,16 +621,42 @@ fn relax_enabled(source: &Source) -> bool {
 
 // Library clips and mirrors become available only after all models have
 // imported. Refine the probe solution before welding or computing LODs.
-fn relax_motion(source: &mut Source, rigs: &anim::Rigs) -> Result<(), String> {
+fn relax_motion(
+    source: &mut Source,
+    rigs: &anim::Rigs,
+    texture_cache: Option<&Path>,
+) -> Result<(), String> {
     let settings = anim_settings(source)?;
     if !settings.adds_clips() {
         return Ok(());
     }
-    let (clips, _) = anim::additional_clips(source, &MeshOptions::default(), &settings, rigs)
-        .map_err(|e| e.0)?;
     let deps = anim::dependencies(&assets_root(source), &settings, rigs, source);
+    let store = texture_cache.map(|p| cache::Store::new(p.to_owned()));
+    let key = cache::key(
+        &[Area::Model, Area::Anim],
+        "relax-motion",
+        &[&source.hash.to_le_bytes(), deps.as_bytes()],
+    );
+    let kept = store
+        .as_ref()
+        .and_then(|s| s.action(&key))
+        .and_then(|(bytes, _)| model::skin_report::Relaxed::from_bytes(&bytes));
+    let relaxed = match kept {
+        Some(relaxed) => relaxed,
+        None => {
+            let (clips, _) =
+                anim::additional_clips(source, &MeshOptions::default(), &settings, rigs)
+                    .map_err(|e| e.0)?;
+            let g = source.gltf.as_ref().expect("imported model");
+            let relaxed = model::skin_report::relax(g, rigs, settings.rig.as_deref(), &clips)?;
+            if let Some(store) = &store {
+                let _ = store.put_action(&key, &relaxed.to_bytes(), &[]);
+            }
+            relaxed
+        }
+    };
     let g = source.gltf.as_mut().expect("imported model");
-    model::skin_report::repair(g, rigs, settings.rig.as_deref(), &clips)?;
+    model::skin_report::apply(g, relaxed)?;
     let mut h = StableHasher::new();
     h.write_str(&deps);
     g.skin_rig_hash = Some(h.finish());
