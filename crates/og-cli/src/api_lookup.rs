@@ -149,17 +149,20 @@ fn match_docs<'a>(ix: &'a SearchIndex, name: &str, kind: Option<&str>) -> Vec<&'
         return last;
     }
     // A type with no entry of its own is tabled in the entry that takes it
-    // (`ScreenRule` in `defineScreenStack`); a component's props are its entry.
-    let (plain, each) = (
+    // (`ScreenRule` in `defineScreenStack`, `ScatterField` in `file:scatter`);
+    // a component's props are its entry.
+    let tables = [
         format!("\n`{trimmed}`:\n"),
         format!("\nEach `{trimmed}`:\n"),
-    );
+        format!("\n{trimmed} — "),
+        format!("\n{trimmed} = "),
+        format!("\n{trimmed}: one of these"),
+    ];
     let props = trimmed.strip_suffix("Props");
     items
         .into_iter()
         .filter(|d| {
-            d.body.contains(&plain)
-                || d.body.contains(&each)
+            tables.iter().any(|t| d.body.contains(t))
                 || (d.kind == "control" || d.kind == "component") && props == Some(d.name.as_str())
         })
         .collect()
