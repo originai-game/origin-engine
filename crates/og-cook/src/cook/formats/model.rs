@@ -1538,16 +1538,21 @@ impl Job for ModelJob<'_> {
         if s.authored_model.is_some() {
             for (what, value, limit, key) in [
                 (
-                    "LOD 0 triangles",
+                    "triangles of LOD 0 alone, what a near copy draws",
                     prepared.triangles,
                     budgets.triangles,
                     "triangles",
                 ),
-                ("vertices", prepared.vertices, budgets.vertices, "vertices"),
+                (
+                    "vertices of every LOD together, what GPU memory holds",
+                    prepared.vertices,
+                    budgets.vertices,
+                    "vertices",
+                ),
             ] {
                 if value as u64 > limit {
                     notes.push(format!(
-                            "warning: over budget: {what}: {value} is over the {key} budget of {limit} (project.ts's budgets.{key}); cooked as written"
+                            "warning: over budget: {value} {what}, is over the {key} budget of {limit} (project.ts's budgets.{key}); cooked as written"
                         ));
                 }
             }
