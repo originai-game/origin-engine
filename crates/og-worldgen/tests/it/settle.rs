@@ -527,11 +527,12 @@ fn a_given_road_fords_and_bridges_the_water_it_meets() {
         halo: 0,
     };
     let lattice = Lattice { spacing: [1.0; 2] };
-    // A shallow river 8 m wide about x = 80; a gorge 10 m deep about x = 200,
+    // A shallow river 8 m wide about x = 80, 1.3 m under its banks; a gorge 10 m deep about x = 200,
     // its river 12 m wide, its banks climbing to the rims 26 m from the middle.
     let ground = Field::from_fn(region, |c, _| {
         let off = (c as f32 - 200.0).abs();
-        50.0 - 10.0 * (1.0 - ((off - 6.0) / 20.0).clamp(0.0, 1.0))
+        let bed = 1.3 * (1.0 - ((c as f32 - 80.0).abs() - 4.0).clamp(0.0, 1.0));
+        50.0 - bed - 10.0 * (1.0 - ((off - 6.0) / 20.0).clamp(0.0, 1.0))
     });
     let standing = Field::from_fn(region, |c, _| match c {
         76..=84 => FORD,
@@ -547,6 +548,7 @@ fn a_given_road_fords_and_bridges_the_water_it_meets() {
             [198.0, 50.0],
             [290.0, 50.0],
         ]],
+        smooth: 26.0,
         ..hillside_roads()
     };
     roads.network.cost.bridge = 70.0;
@@ -563,11 +565,12 @@ fn a_given_road_fords_and_bridges_the_water_it_meets() {
     };
     near(&road.fords, [66.0, 74.0], 2.0);
     near(&road.bridges, [164.0, 216.0], 6.0);
-    // Its deck is level with the rims, and the river's bed as it was.
-    let deck = (road.line.stations.iter())
-        .find(|s| s.at[0] >= 200.0)
-        .unwrap();
-    assert!((deck.at[1] - 50.0).abs() < 1.0, "deck at {}", deck.at[1]);
+    // Its deck is level with the rims; it fords on the river's bed, however
+    // wide the window that smooths it, and is level again past the approach.
+    let at = |x: f64| road.line.stations.iter().find(|s| s.at[0] >= x).unwrap().at[1];
+    assert!((at(200.0) - 50.0).abs() < 1.0, "deck at {}", at(200.0));
+    assert!((at(80.0) - 48.7).abs() < 0.05, "ford at {}", at(80.0));
+    assert!((at(40.0) - 50.0).abs() < 0.05, "road at {}", at(40.0));
     roads.network.cost.bridge = 10.0;
     assert!(run(&roads).err().unwrap().contains("cost.bridge"));
 }
