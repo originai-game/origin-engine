@@ -228,7 +228,7 @@ fn wind_of(sway: Sway, anchor: DVec3, flutter: f32) -> [f32; 8] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::Vec3Swizzles;
+    use glam::{Vec3, Vec3Swizzles};
 
     #[test]
     fn pine_shoots_fill_space_without_changing_the_tree_or_its_wind_anchors() {
@@ -316,13 +316,36 @@ mod tests {
         }
     }
 
+    /// A leaf is lit on the side its triangle is wound to: wound the other
+    /// way, a level's needles are lit from behind and its crown goes dark.
+    #[test]
+    fn a_conifers_needles_are_wound_to_the_side_they_are_lit_on() {
+        for kind in [Kind::Pine, Kind::Fir] {
+            let grown = plant(&kind.plant().0, 1.).unwrap();
+            let needles = grown
+                .levels
+                .iter()
+                .filter(|l| l.leaf_kind == LeafKind::Leaves);
+            for (l, m) in std::iter::once(&grown.full).chain(needles).enumerate() {
+                let m = &m.leaves;
+                let away = m.indices.as_chunks::<3>().0.iter().filter(|t| {
+                    let [a, b, c] = t.map(|v| Vec3::from(m.positions[v as usize]));
+                    let n: Vec3 = t.iter().map(|v| Vec3::from(m.normals[*v as usize])).sum();
+                    (b - a).cross(c - a).dot(n) < 0.
+                });
+                let share = away.count() as f64 / m.triangle_count() as f64;
+                assert!(share < 0.02, "{kind:?} {l}: {share}");
+            }
+        }
+    }
+
     /// Ways this could fail: cards take another cluster's picture at their
     /// own size and thicken the crown, or stand on edge along a frond and
     /// vanish from above, or lie straight where a frond arches.
     #[test]
     fn a_crowns_cards_cover_what_its_leaves_do_from_the_side_and_from_above() {
         const SIDE: usize = 900;
-        for kind in [Kind::Birch, Kind::Palm, Kind::Fern] {
+        for kind in [Kind::Birch, Kind::Palm, Kind::Fern, Kind::Pine, Kind::Fir] {
             let (p, _) = kind.plant();
             let grown = plant(&p, 1.).unwrap();
             let atlas = raster::Cut {

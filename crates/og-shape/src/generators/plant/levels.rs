@@ -2,7 +2,8 @@
 //! fewer triangles than the one before:
 //!
 //! - a realistic crown ([`Canopy::Leaves`]): every leaf; then, of
-//!   botanical ones, every leaf on fewer cells ([`Detail::Bent`]); then near
+//!   botanical ones, every leaf on fewer cells ([`Detail::Bent`]), and of a
+//!   conifer's shoots, fewer and wider needles ([`Detail::Sparse`]); then near
 //!   leaf-cluster cards on all the wood at half its sections and sides;
 //!   then far cards on the trunk and its limbs alone, at a quarter. The
 //!   cook bakes the impostor past them.
@@ -14,7 +15,7 @@ use super::PlantMesh;
 use super::clusters::cards;
 use super::desc::{Bark, Canopy, LeafShape, Plant};
 use super::grow::Skeleton;
-use super::leaves::{Detail, FoliageSpans, grow_leaves};
+use super::leaves::{Detail, FoliageSpans, SPARSE, grow_leaves};
 use super::masses::masses;
 use super::wood::{Wrap, wood};
 use crate::generators::Mesh;
@@ -127,6 +128,24 @@ pub(super) fn chain(
             };
             bent.take_leaves(grown);
             levels.insert(0, bent);
+        }
+    }
+    if (p.leaves.as_ref()).is_some_and(|l| l.shape == LeafShape::Shoot)
+        && !p.botanical
+        && p.leaf_mesh.is_none()
+    {
+        for one_of in SPARSE.into_iter().rev() {
+            // On all its sides: a trunk with half of them stands as far
+            // off as the cards do.
+            let stride = if one_of == SPARSE[0] { 1 } else { 2 };
+            let mut sparse = wood_of(sk, &p.bark, |_| true, stride, 1.0);
+            let mut grown = PlantMesh::default();
+            grow_leaves(&mut grown, p, sk, Detail::Sparse(one_of));
+            sparse.error = grown.error;
+            sparse.take_leaves(grown);
+            if levels.first().is_none_or(|l| sparse.error < l.error) {
+                levels.insert(0, sparse);
+            }
         }
     }
     let mut drawn = tris(full);
