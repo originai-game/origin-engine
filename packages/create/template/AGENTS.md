@@ -25,6 +25,6 @@ Design the HUD and the menus before writing the first of them; `src/skin.ts` sta
 
 Every hit, ability and ultimate the player sees has an effect made for this game, in `content/fx/`. `og api show file:vfx` gives the steps in full; read it before writing one.
 
-1. Draw it first: `og brief effect "<what is seen at this beat>" --reference <screenshot of the game>` prints the prompt for each beat's picture.
+1. Draw it before writing its file: `og brief effect "<what is seen at this beat>" --reference <picture>` prints the prompt for each beat's picture. Any picture of the place or the character will do, so this need not wait for the game to run; until then one `light` stands in for the effect.
 2. Build it as a `file.vfx`, the main shape before anything else, and play it with `og.vfx.spawn`.
 3. Set it beside its pictures with `og preview vfx <id> --keys <folder>` and change what differs, until each beat reads as its picture does.
