@@ -50,7 +50,13 @@ export const ROAD: Flat[] = [
 
 /** The pass the road takes: the ground cut down to these heights, one a point of ROAD, so nowhere is steeper than a loaded truck climbs. */
 const GRADE = [
-  104, 96, 86, 78, 69, 61, 55, 50, 46, 46, 49, 54, 62, 71, 81, 89,
+  58, 62, 66, 68, 66, 60, 55, 50, 46, 46, 49, 54, 62, 71, 81, 89,
   97, 99, 93, 84, 75, 64, 56, 50, 56, 66, 77, 86, 94, 100, 104,
 ];
-export const PASS = smooth(ROAD.map((p, i) => [p.x, p.y, GRADE[i]!]), 4).map((p) => ({ x: p[0]!, y: p[2]!, z: p[1]! }));
+const pass = smooth(ROAD.map((p, i) => [p.x, p.y, GRADE[i]!]), 4);
+export const PASS = pass.map((p) => ({ x: p[0]!, y: p[2]!, z: p[1]! }));
+/** The ditches either side of it that take the streams the pass gathers down to the river. They stop short of each crossing. */
+export const DITCHES = [[1, 7], [10, 17], [18, 22.5], [23.5, 30]].flatMap(([from, to]) => [-20, 20].map((off) => pass.slice(from! * 4, to! * 4 + 1).map((p, i, line) => {
+  const a = line[Math.max(0, i - 1)]!, b = line[Math.min(line.length - 1, i + 1)]!, x = b[0]! - a[0]!, z = b[1]! - a[1]!, l = Math.hypot(x, z);
+  return { x: p[0]! - z / l * off, y: p[2]! - 2.5, z: p[1]! + x / l * off };
+})));

@@ -1,5 +1,5 @@
 import { file } from "@origingame/engine/author";
-import { CHANNEL, PASS, ROAD, SIZE, VALLEY } from "../../lib/route.ts";
+import { CHANNEL, DITCHES, PASS, ROAD, SIZE, VALLEY } from "../../lib/route.ts";
 
 /** The terrain's layers, by what they are. */
 const MEADOW = 0, ROCK = 1, GRAVEL = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6;
@@ -18,13 +18,13 @@ export default file.terrain({
     stages: [
       { kind: "channels", lines: VALLEY },
       // Spurs and gullies down the valley's sides, before the streams work on them.
-      { kind: "gullies", wavelength: 90, octaves: 4, strength: 0.22, fadeBottom: 46, fadeTop: 80 },
+      { kind: "gullies", wavelength: 90, octaves: 4, strength: 0.09, fadeBottom: 46, fadeTop: 80 },
       { kind: "erosion", steps: 40 },
-      { kind: "channels", lines: [{ points: CHANNEL, width: 46, depth: 0 }, { points: PASS, width: 130, depth: 0 }] },
+      { kind: "channels", lines: [{ points: CHANNEL, width: 46, depth: 0 }, { points: PASS, width: 130, depth: 0 }, ...DITCHES.map((points) => ({ points, width: 12, depth: 0 }))] },
       { kind: "thermal", talus: 34, iterations: 14 },
-      { kind: "water", source: 106000, width: 5, maxWidth: 17, depth: 0.45, maxDepth: 1.5, bank: 3, freeboard: 0.8, lakeArea: 1e9 },
+      { kind: "water", source: 230000, width: 7.5, maxWidth: 17, depth: 0.45, maxDepth: 1.5, bank: 3, freeboard: 0.8, lakeArea: 1e9 },
       {
-        kind: "roads", paths: [ROAD], smooth: 26, ford: 60000, deep: 700000, camber: 0.5,
+        kind: "roads", paths: [ROAD], smooth: 26, ford: 230000, deep: 700000, camber: 0.5,
         cost: { bridge: 90 },
         section: {
           under: "shaped", clearance: 0, cutSlope: 1.3, fillSlope: 0.55, reach: 26, round: 2.5,
