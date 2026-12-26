@@ -1692,7 +1692,7 @@ pub struct RoadsDesc {
     pub points: List<Vector2>,
     /// Sites chosen from the terrain and joined with the points; absent chooses none.
     pub sites: Option<SitesDesc>,
-    /// Roads given as the points their spline passes through, terrain-local x and z. They follow the ground's grade, smoothed; `cost.grade` holds only the routed roads.
+    /// Roads given as the points their spline passes through, terrain-local x and z. They follow the ground's grade, smoothed; `cost.grade` holds only the routed roads. They ford and bridge the water they meet as routed roads do; a bridge's ends lie up its banks where those ease under `cost.grade`, and deep water wider than `cost.bridge` is refused.
     #[og::unit(m)]
     pub paths: List<List<Vector2>>,
     /// Ground kept for the game's own buildings. A road in `paths` runs where it is given, over one too.
