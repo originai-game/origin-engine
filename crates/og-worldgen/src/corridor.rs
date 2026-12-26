@@ -770,6 +770,32 @@ pub struct Laid {
     pub fords: Vec<[f64; 2]>,
 }
 
+/// Moves the stations of `line` at the distances of `pins` by their metres.
+/// Between two pins at most `2 * ease` metres apart the correction runs
+/// straight from one's to the other's, elsewhere each eases to none over
+/// `ease` metres; stations on `bridges` stay.
+fn hold(line: &mut Line, pins: &[(f64, f64)], bridges: &[[f64; 2]], ease: f64) {
+    if pins.is_empty() {
+        return;
+    }
+    for s in &mut line.stations {
+        if inside(bridges, s.distance).is_some() {
+            continue;
+        }
+        let next = pins.partition_point(|p| p.0 < s.distance);
+        let after = pins.get(next).copied();
+        let before = next.checked_sub(1).map(|k| pins[k]);
+        let eased = |(at, by): (f64, f64)| by * (1.0 - (at - s.distance).abs() / ease).max(0.0);
+        s.at[1] += match (before, after) {
+            (_, Some((at, by))) if at == s.distance => by,
+            (Some((a, p)), Some((b, q))) if b - a <= 2.0 * ease => {
+                p + (q - p) * (s.distance - a) / (b - a)
+            }
+            _ => before.map_or(0.0, eased) + after.map_or(0.0, eased),
+        };
+    }
+}
+
 /// The corridor grader: lines laid over the ground one after another and
 /// conformed into it ([`conform`]), each later line's banks giving
 /// way to the beds and shoulders before it, two beds meeting halfway.
@@ -839,9 +865,8 @@ impl<'a> Grader<'a> {
     }
 
     /// `line` (off its `bridges`, its bed `half` metres either side) at
-    /// the earlier lines' height wherever its bed overlaps theirs; between two such stations at most `2 *
-    /// ease` metres apart its correction runs straight from one's to the
-    /// other's, elsewhere each eases to none over `ease` metres.
+    /// the earlier lines' height wherever its bed overlaps theirs, eased to
+    /// it as [`hold`] does.
     fn meet(&self, line: &mut Line, half: f64, bridges: &[[f64; 2]], ease: f64) {
         let pins: Vec<(f64, f64)> = line
             .stations
@@ -854,25 +879,7 @@ impl<'a> Grader<'a> {
                 ))
             })
             .collect();
-        if pins.is_empty() {
-            return;
-        }
-        for s in &mut line.stations {
-            if inside(bridges, s.distance).is_some() {
-                continue;
-            }
-            let next = pins.partition_point(|p| p.0 < s.distance);
-            let after = pins.get(next).copied();
-            let before = next.checked_sub(1).map(|k| pins[k]);
-            let eased = |(at, by): (f64, f64)| by * (1.0 - (at - s.distance).abs() / ease).max(0.0);
-            s.at[1] += match (before, after) {
-                (_, Some((at, by))) if at == s.distance => by,
-                (Some((a, p)), Some((b, q))) if b - a <= 2.0 * ease => {
-                    p + (q - p) * (s.distance - a) / (b - a)
-                }
-                _ => before.map_or(0.0, eased) + after.map_or(0.0, eased),
-            };
-        }
+        hold(line, &pins, bridges, ease);
     }
 
     /// Lays `road` as a curve of `kind` through its points, its heights
@@ -919,12 +926,21 @@ impl<'a> Grader<'a> {
             cell,
             &bridges,
         )?;
-        self.meet(
-            &mut line,
-            section.half(),
-            &bridges,
-            f64::from(profile.smooth).max(2.0 * cell),
-        );
+        let ease = f64::from(profile.smooth).max(2.0 * cell);
+        // A ford lies on the river's bed: the window levels the road over the
+        // channel, and would leave the water under a causeway.
+        let ground = Ground::new(lattice, height);
+        let beds: Vec<(f64, f64)> = line
+            .stations
+            .iter()
+            .filter(|s| inside(&fords, s.distance).is_some())
+            .filter_map(|s| {
+                let bed = f64::from(ground.at(s.at[0], s.at[2])?.height);
+                Some((s.distance, (bed - s.at[1]).min(0.0)))
+            })
+            .collect();
+        hold(&mut line, &beds, &bridges, ease);
+        self.meet(&mut line, section.half(), &bridges, ease);
         // Beside an earlier line too, as its bed and its mesh do.
         let (roads, i) = (&self.laid, self.laid.roads().len());
         for s in &mut line.stations {
