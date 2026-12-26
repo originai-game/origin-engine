@@ -7,6 +7,7 @@ import {pigeon,robin} from "./fixtures/creatures/bird.ts";
 import {clownfish} from "./fixtures/creatures/clownfish.ts";
 import {deer} from "./fixtures/creatures/deer.ts";
 import {fox} from "./fixtures/creatures/fox.ts";
+import {bee,dragonfly} from "./fixtures/creatures/insect.ts";
 import {trout} from "./fixtures/creatures/trout.ts";
 
 beforeAll(()=>{loadNativeHost();});
@@ -102,6 +103,16 @@ test("one plan grows a pigeon and a robin, closed, a flight feather on each quil
     const quills=c.bones.map(b=>b.name).filter(n=>/^(tertial|secondary|primary|rectrix)\d+/.test(n));
     expect(quills.length).toBeGreaterThan(40);
     expect(quills.filter(n=>!moved.has(n))).toEqual([]);
+  }
+},60_000);
+
+test("one plan grows a bee and a dragonfly, millimetres thick, closed and standing on six feet",()=>{
+  for(const plan of [bee,dragonfly]){
+    const c=grow(coarse(plan));
+    for(const p of c.parts)expect(openEdges(p)).toBe(0);
+    expect(c.legs.length).toBe(6);
+    const hip=c.bones.find(b=>b.name==="coxa1.L")!.head.y;
+    for(const l of c.legs)expect(Math.abs(l.sole.y)/hip).toBeLessThan(0.05);
   }
 },60_000);
 
