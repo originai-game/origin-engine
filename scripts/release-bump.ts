@@ -27,7 +27,7 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -45,7 +45,7 @@ function walk(dir: string, keep: (name: string) => boolean, out: string[] = []):
   if (!existsSync(full)) return out;
   for (const name of readdirSync(full).sort()) {
     if (["node_modules", "target", "dist", "cooked", "og-out", ".og", "references", "pkg", "scaffold"].includes(name)) continue;
-    const p = join(dir, name);
+    const p = posix.join(dir, name); // as git ls-files names it, on Windows too
     if (statSync(join(ROOT, p)).isDirectory()) walk(p, keep, out);
     else if (keep(name)) out.push(p);
   }
