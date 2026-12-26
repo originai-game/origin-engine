@@ -251,7 +251,10 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
         moments += vec2<f32>(dist, dist * dist) * wd;
         moment_weight += wd;
       }
-      if (t < TEXELS) {
+      // Only the rays that turn: a small lamp one of the others met would
+      // light its probe in every update, as if it filled that ray's share of
+      // the sphere.
+      if (t < TEXELS && base + r >= GI_FIXED_RAYS) {
         let cr = max(dot(radiance_dir, dir), 0.0);
         let wr = cr * cr * cr * cr;
         if (wr > 1e-4) {

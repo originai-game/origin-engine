@@ -277,6 +277,46 @@ fn daylight_stays_out_of_a_closed_room() {
     assert!(brightest < 20, "{brightest} of 255 in the dark");
 }
 
+/// A small lamp far off lights no patch of the ground, though it stands where
+/// a ray of the probe over it goes in every update.
+#[test]
+#[ignore = "requires GPU"]
+fn a_small_far_lamp_does_not_light_a_probe_as_a_wide_one() {
+    let shot = |glow: f32| {
+        let mut scene = RenderScene::new();
+        og_tests::stage::ground::ground(&mut scene, 30.0, 0.5, 0.9);
+        og_tests::contract::room::room_probes(&mut scene);
+        let lamp = scene.add_mesh(og_render::shapes::sphere(16, 12));
+        let material = scene.add_standard_material(og_render::StandardMaterial {
+            emissive: glam::Vec3::splat(glow),
+            ..Default::default()
+        });
+        // The sixth of the sixteen that do not turn (gi_common.wgsl).
+        let z = 1.0 - 11.0 / 16.0_f32;
+        let (y, x) = (std::f32::consts::TAU * (5.0 * 0.618_034_f32).fract()).sin_cos();
+        let ray = glam::Vec3::new(x, y, 0.0) * (1.0 - z * z).sqrt() + glam::Vec3::Z * z;
+        let at = glam::Vec3::Y * 0.75 + 12.0 * ray;
+        scene.add_instance(
+            lamp,
+            material,
+            glam::Mat4::from_translation(at) * glam::Mat4::from_scale(glam::Vec3::splat(0.1)),
+        );
+        scene.frame.camera.position = glam::Vec3::new(0.0, 2.5, 2.5);
+        scene.frame.camera.target = glam::Vec3::ZERO;
+        scene.frame.camera.exposure = og_render::Exposure::Manual { ev: 0.0 };
+        let mut renderer = Renderer::new_blocking(&og_render::RenderDesc {
+            width: 320,
+            height: 180,
+            ..registry::default_desc()
+        })
+        .unwrap();
+        draw(&mut renderer, &scene, 60).pixels
+    };
+    let (lit, dark) = (shot(100.0), shot(0.0));
+    let most = (lit.iter().zip(&dark)).map(|(a, b)| a.abs_diff(*b)).max();
+    assert!(most < Some(12), "{most:?} levels brighter");
+}
+
 /// The light falls and the exposure rises by as much, a little each frame:
 /// what the screen's bounce holds of the brighter frames before does not
 /// pile up.
