@@ -463,8 +463,8 @@ fn a_wait_step_holds_the_script_until_its_expectation_and_keeps_the_spacing_afte
 }
 
 /// A `screenshot` step writes, beside each frame, what the frame is of; the
-/// passes of one step are of one state, a pass no surface draws is refused,
-/// and the inputs' digest follows what the run was given.
+/// passes of one step are of one state, and the inputs' digest follows what
+/// the run was given.
 #[test]
 fn a_screenshot_says_what_its_frame_is_of_and_its_passes_share_one_state() {
     use og_probe::Payload;
@@ -482,14 +482,7 @@ fn a_screenshot_says_what_its_frame_is_of_and_its_passes_share_one_state() {
             .into_iter()
             .map(|o| (o.file_name(), o.payload))
             .collect();
-        let warnings: Vec<String> = h
-            .probe
-            .take_log()
-            .into_iter()
-            .filter(|l| l.warning)
-            .map(|l| l.text)
-            .collect();
-        (files, warnings, hashes)
+        (files, hashes)
     };
     let facts = |files: &[(String, Payload)], name: &str| -> Value {
         match files.iter().find(|(n, _)| n == name) {
@@ -501,8 +494,8 @@ fn a_screenshot_says_what_its_frame_is_of_and_its_passes_share_one_state() {
         }
     };
 
-    let script = "0:key_down:ArrowLeft;0.1:screenshot:shots/a.png:pass=lighting+final;0.1:screenshot:shots/b.png:pass=wireframe";
-    let (files, warnings, hashes) = run(script);
+    let script = "0:key_down:ArrowLeft;0.1:screenshot:shots/a.png:pass=lighting+final";
+    let (files, hashes) = run(script);
     let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
     // The frame as played first, whatever order the passes were named in.
     assert_eq!(
@@ -513,12 +506,6 @@ fn a_screenshot_says_what_its_frame_is_of_and_its_passes_share_one_state() {
             "shots/a.lighting.png",
             "shots/a.lighting.shot.json"
         ]
-    );
-    assert!(
-        warnings
-            .iter()
-            .any(|w| w.contains("no pass 'wireframe' draws")),
-        "{warnings:?}"
     );
     let played = facts(&files, "shots/a.shot.json");
     let lit = facts(&files, "shots/a.lighting.shot.json");
@@ -565,4 +552,38 @@ fn a_screenshot_says_what_its_frame_is_of_and_its_passes_share_one_state() {
     assert_eq!(none["inputs"], 0);
     assert_eq!(none["inputHash"], "cbf29ce484222325");
     assert!(played["inputs"].as_u64().unwrap() >= 1);
+}
+
+/// A step whose arguments no world could make right refuses its script before
+/// any of it runs, naming the step: found at the step's own time, it cost the
+/// author the run up to there.
+#[test]
+fn a_step_that_can_never_work_refuses_its_script() {
+    let mut h = build(7, true);
+    for (step, reason) in [
+        (
+            "60:screenshot:a.png:pass=final+wireframe",
+            "no pass 'wireframe' draws",
+        ),
+        ("60:screenshot:/tmp/a.png", "leaves the output directory"),
+        ("60:dump_world:../w.json", "leaves the output directory"),
+        (
+            "60:dump_ui:layers:/tmp/u.json",
+            "leaves the output directory",
+        ),
+        ("60:get:og.Time:/tmp/t.json", "leaves the output directory"),
+        ("60:listen:1:/tmp/a.wav", "leaves the output directory"),
+    ] {
+        let refused = h
+            .probe
+            .schedule(&h.world, &format!("0:key_down:ArrowLeft;{step}"))
+            .unwrap_err();
+        assert_eq!((refused.step, refused.text.as_str()), (2, step));
+        assert!(
+            refused.reason.contains(reason),
+            "{step}: {}",
+            refused.reason
+        );
+    }
+    assert_eq!(h.probe.pending(), 0);
 }
