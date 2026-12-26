@@ -11,18 +11,20 @@
 //!   terrain's heights at no more than [`TERRAIN_SAMPLES`] a side), under a
 //!   binned surface-area-heuristic BVH. A terrain that joins a world being
 //!   played brings its levels, made away from the frame ([`TracedGround`]).
-//! - The top level is built every frame over the instances (each its
-//!   world-to-local transform, its level's root, and its material's albedo,
-//!   leaf transmission and emission).
+//! - The top level is over the instances (each its world-to-local
+//!   transform, its level's root, and its material's albedo, leaf
+//!   transmission and emission), in two trees: one kept over what stands,
+//!   one built every frame over what does not (top.rs).
 //!
-//! The buffer is `[bottom levels][top level and instances]`. Each bottom
-//! level keeps its own slot of the first part ([`Slot`]): a source that
+//! The buffer is `[bottom levels and the standing tree][the rest of the top
+//! level]`. Each bottom level, and the standing tree, keeps its own slot of
+//! the first part ([`Slot`]): a source that
 //! comes, goes or is revised packs and uploads its slot alone
 //! ([`GiScene::dirty_ranges`]), the others staying where they are, and a
 //! freed slot is given to the next level it fits. The slots are laid out
 //! again from the start only when more than half of the part is free. The
-//! top level follows the last slot and is written every frame the instances
-//! change. Every link is the absolute vec4 index of what it names, so the
+//! rest of the top level follows the last slot and is written every frame an
+//! instance changes. Every link is the absolute vec4 index of what it names, so the
 //! shader adds no bases. Layout, in vec4:
 //!
 //! - a node, two: `(min, link)`, `(max, count)`. With count 0 an interior
@@ -39,6 +41,8 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
+
+mod top;
 
 /// The most triangles a bottom level keeps; a larger mesh is simplified.
 pub(crate) const MAX_BLAS_TRIANGLES: usize = 8192;
@@ -892,8 +896,12 @@ pub(crate) struct GiScene {
     /// The top level's root (its vec4 index), and the instances placed.
     pub root: usize,
     pub instances: usize,
-    /// Last frame's placed instances, so static scenes skip CPU SAH TLAS rebuild and GPU upload.
+    /// The instances traced: the objects, then what stands.
     pub last_placed: Vec<Placed>,
+    /// How many of the instances to be placed, the last, stand whatever the
+    /// objects do.
+    pub standing: usize,
+    top: top::Top,
     /// The mean base colour of each texture (by index and revision).
     texture_means: HashMap<(usize, u64), Vec3>,
     /// How each material's map was first laid: none once it has moved.
@@ -926,6 +934,7 @@ impl GiScene {
                 },
             );
         }
+        self.compact_standing();
         self.dirty_ranges.clear();
         self.static_dirty = true;
     }
@@ -997,6 +1006,8 @@ impl GiScene {
                     kept[i] = true;
                 }
             }
+            let objects = placed.len() - self.standing.min(placed.len());
+            self.standing = kept[objects..].iter().filter(|&&k| k).count();
             let mut kept = kept.into_iter();
             placed.retain(|_| kept.next() == Some(true));
         }
@@ -1012,13 +1023,14 @@ impl GiScene {
     /// source's bottom level) into a slot of its own, frees the slots of the
     /// sources no instance draws any more (a mesh revised is another
     /// source: its old level's slot is freed first, so a level of the same
-    /// size takes it back), and packs the top level after the last slot.
+    /// size takes it back), and brings the top level to `placed`.
     pub fn update(&mut self, placed: &[Placed], level: impl Fn(Source) -> Arc<Level>) {
-        if !self.words.is_empty() && self.last_placed == placed && self.last_colors == self.colors {
+        let same = self.last_placed == placed && self.last_colors == self.colors;
+        if !self.words.is_empty() && same && !self.making() {
             return;
         }
         let sources = sources(placed);
-        // The top level goes: it is packed again below.
+        // What follows the slots goes: it is packed again below.
         self.words.truncate(self.room.end);
         let mut gone: Vec<Source> = self
             .slots
@@ -1047,86 +1059,12 @@ impl GiScene {
             self.levels.insert(*s, level);
             self.slots.insert(*s, slot);
         }
-        let free: usize = self.room.free.iter().map(|f| f.1).sum();
-        let over = (self.limit)
-            .is_some_and(|limit| self.room.end + TOP_STRIDE * placed.len().max(1) > limit);
-        if free > 0 && over || self.room.end > COMPACT_ABOVE && 2 * free > self.room.end {
-            self.compact();
-        }
-        // What was written past the end of the slots is the top level's now.
-        self.static_len = self.room.end;
-        self.words.resize(self.static_len, [0.0; 4]);
-        let end = self.static_len;
-        self.dirty_ranges.retain_mut(|r| {
-            r.end = r.end.min(end);
-            r.start < r.end
-        });
-        self.dirty_ranges.sort_by_key(|r| r.start);
-        self.dirty_ranges.dedup_by(|next, kept| {
-            let joins = next.start <= kept.end;
-            if joins {
-                kept.end = kept.end.max(next.end);
-            }
-            joins
-        });
-        // The top level over the instances' world bounds.
-        let mut boxes = Vec::with_capacity(placed.len());
-        let mut keep = Vec::with_capacity(placed.len());
-        for (i, p) in placed.iter().enumerate() {
-            let level = &self.levels[&p.source];
-            let Some(root) = level.bvh.nodes.first() else {
-                continue;
-            };
-            if root.bounds.min.x > root.bounds.max.x {
-                continue;
-            }
-            boxes.push(transformed(&root.bounds, &p.transform));
-            keep.push((p, self.colors.get(i).copied().unwrap_or(0)));
-        }
-        let top = build(&boxes, LEAF_INSTANCES, TLAS_MAX_DEPTH);
-        let at = self.words.len();
-        let records = at + 2 * top.nodes.len();
-        if keep.is_empty() {
-            // An empty leaf (a box nothing enters).
-            self.words.push(
-                Aabb::EMPTY
-                    .min
-                    .extend(f32::from_bits(records as u32))
-                    .to_array(),
-            );
-            self.words
-                .push(Aabb::EMPTY.max.extend(f32::from_bits(0u32)).to_array());
-        } else {
-            pack_nodes(&top, at, records, INSTANCE_STRIDE, &mut self.words);
-        }
-        for &i in &top.order {
-            let (p, colors) = keep[i as usize];
-            let inv = p.transform.inverse();
-            let rows = [inv.row(0), inv.row(1), inv.row(2)];
-            for r in rows {
-                self.words.push(r.to_array());
-            }
-            let root = self.slots[&p.source].offset;
-            let first = root + 2 * self.levels[&p.source].bvh.nodes.len();
-            self.words.push([
-                f32::from_bits(root as u32),
-                p.two_sided as u32 as f32,
-                f32::from_bits(colors),
-                f32::from_bits(first as u32),
-            ]);
-            let albedo = match p.map {
-                Some(m) if colors != 0 => m.albedo,
-                _ => p.albedo,
-            };
-            self.words.push(albedo.extend(p.foliage).to_array());
-            self.words.push(p.emissive.extend(0.0).to_array());
-        }
-        self.root = at;
-        self.instances = keep.len();
+        let objects = self.last_placed.len().min(self.objects());
+        let before = self.last_placed[..objects].to_vec();
         self.last_placed.clear();
         self.last_placed.extend_from_slice(placed);
         self.last_colors.clone_from(&self.colors);
-        self.tlas_dirty = true;
+        self.lay_top(&before);
     }
 
     /// Whether the map of `material`, laid by `uv`, has always been laid so.

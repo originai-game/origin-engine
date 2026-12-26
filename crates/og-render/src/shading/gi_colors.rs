@@ -16,7 +16,7 @@
 //! surfaces nearest the camera have theirs, the rest their mean.
 
 use crate::gi_probes::Grown;
-use crate::gi_scene::{Level, Placed, Room, Slot, Source};
+use crate::gi_scene::{Level, Map, Placed, Room, Slot, Source};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -188,33 +188,43 @@ impl Colors {
         // distance.
         let mut wants: Vec<(Skin, f32)> = Vec::new();
         let mut at: HashMap<Skin, usize> = HashMap::new();
+        // Copies of one thing stand together: each wears what the last did.
+        let mut last: Option<(Source, Option<Map>, Option<usize>)> = None;
+        let mut wear = |wants: &mut Vec<(Skin, f32)>, p: &Placed| {
+            let map = p.map.filter(|_| !levels[&p.source].uvs().is_empty())?;
+            let uv = map.uv;
+            let key = Skin {
+                source: p.source,
+                texture: map.texture,
+                uv: [
+                    uv.offset.x,
+                    uv.offset.y,
+                    uv.scale.x,
+                    uv.scale.y,
+                    uv.rotation,
+                ]
+                .map(f32::to_bits),
+                scale: 0,
+            };
+            Some(*at.entry(key).or_insert_with(|| {
+                wants.push((
+                    Skin {
+                        scale: i32::MIN,
+                        ..key
+                    },
+                    f32::INFINITY,
+                ));
+                wants.len() - 1
+            }))
+        };
         let worn: Vec<Option<usize>> = (placed.iter())
             .map(|p| {
-                let map = p.map.filter(|_| !levels[&p.source].uvs().is_empty())?;
-                let uv = map.uv;
-                let key = Skin {
-                    source: p.source,
-                    texture: map.texture,
-                    uv: [
-                        uv.offset.x,
-                        uv.offset.y,
-                        uv.scale.x,
-                        uv.scale.y,
-                        uv.rotation,
-                    ]
-                    .map(f32::to_bits),
-                    scale: 0,
+                let i = match last {
+                    Some((source, map, i)) if (source, map) == (p.source, p.map) => i,
+                    _ => wear(&mut wants, p),
                 };
-                let i = *at.entry(key).or_insert_with(|| {
-                    wants.push((
-                        Skin {
-                            scale: i32::MIN,
-                            ..key
-                        },
-                        f32::INFINITY,
-                    ));
-                    wants.len() - 1
-                });
+                last = Some((p.source, p.map, i));
+                let i = i?;
                 let (skin, near) = &mut wants[i];
                 skin.scale = skin.scale.max(crate::gi_scene::scale_of(&p.transform));
                 *near = near.min(p.transform.w_axis.truncate().distance_squared(eye));
