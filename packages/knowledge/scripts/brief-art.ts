@@ -174,7 +174,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
   const lines: string[] = [opening(kind, what, medium, metres)];
   const avoid: string[] = [...(framed ? [] : (style?.artBible.avoid ?? []))];
 
-  if (framed) lines.push(`World: ${style ? `the game is drawn in the style ${style.name}` : "the game is drawn realistically"}, as image 1 shows. The interface belongs to that world and has a design of its own; the light, the haze and the tint of the scene are not on it.`);
+  if (framed) lines.push(`World: ${style ? `the game is drawn in the style ${style.name}, as image 1 shows` : "as image 1 shows it"}. The interface belongs to that world and has a design of its own; the light, the haze and the tint of the scene are not on it.`);
   else if (style) lines.push(`Style: ${style.name}. ${style.descriptor} ${style.artBible.direction}`);
   else if (look.extends === null && Object.keys(art).length === 0) lines.push("Realistic (engine default): natural proportions, materials and surface detail. No stylised art contract, imposed palette, outline or polygon budget.");
   const made = style?.look.authored?.find((a) => a.kind === kind);

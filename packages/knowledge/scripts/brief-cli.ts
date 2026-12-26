@@ -1,7 +1,7 @@
 import { ART_KINDS, MOODS, type ArtKind, type Mood } from "./brief-types.ts";
 import { artBrief } from "./brief-art.ts";
 import { audioBrief, readAudioChoices, type AudioBriefInput } from "./brief-audio.ts";
-import { presetLook, readLook } from "./brief-look.ts";
+import { frameLook, presetLook, readLook } from "./brief-look.ts";
 
 const USAGE = `usage: bun brief.ts <kind> "<subject>" [--project <dir> | --look <slug> [--variant <name>] [--mood <mood>]] [--reference <path>]... [--metres <n>] [--aspect <w:h>] [--pixels <w>x<h>] [--json]
 
@@ -102,7 +102,7 @@ export function main(argv: string[]): number {
   }
   if (projectGiven && preset !== undefined) throw new Error(`--project and --look cannot be used together. ${USAGE}`);
   if (preset === undefined && (mood !== undefined || variant !== undefined)) throw new Error(`--mood and --variant require --look (a project's look sets its own mood and variant). ${USAGE}`);
-  const look = preset !== undefined ? presetLook(preset, { ...(mood !== undefined ? { mood } : {}), ...(variant !== undefined ? { variant } : {}) }) : readLook(project);
+  const look = preset !== undefined ? presetLook(preset, { ...(mood !== undefined ? { mood } : {}), ...(variant !== undefined ? { variant } : {}) }) : kind === "uiScreen" && references.length > 0 ? frameLook(project) : readLook(project);
   const brief = artBrief(look, kind as ArtKind, subject, { references, ...(metres !== undefined ? { metres } : {}), ...(aspect !== undefined ? { aspect } : {}), ...(pixels !== undefined ? { pixels } : {}) });
   if (json) console.log(JSON.stringify(brief, null, 2));
   else {
