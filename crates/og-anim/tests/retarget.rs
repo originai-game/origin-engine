@@ -125,7 +125,7 @@ fn natural_stance_preserves_lean_across_spine_proportions() {
                 "spine",
                 ChannelPath::Rotation,
                 4,
-                Box::new(|t| Quat::from_rotation_x(t * 0.8).to_array().to_vec()),
+                Box::new(|t| quat_from_axis_angle(Vec3::X, t * 0.8).to_array().to_vec()),
             ),
         ],
     );
