@@ -27,7 +27,9 @@ mod voxels;
 mod water;
 #[path = "soft/xpbd.rs"]
 mod xpbd;
-pub use water::{Wakes, WaterAt, WaterBody, WaterCut, WaterMesh, WaterShape};
+pub use water::{
+    Stirred, Track, Wakes, WaterAt, WaterBody, WaterCut, WaterMesh, WaterShape, Waves,
+};
 
 #[cfg(feature = "dim3")]
 #[path = "rigid/articulation.rs"]

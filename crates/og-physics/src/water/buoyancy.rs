@@ -218,7 +218,7 @@ fn hull_cuts(
     entity: u64,
     hull: &Hull,
     at: &rp::Pose,
-    speed: f32,
+    velocity: Vec3,
     wet: &[(Vec3, f32)],
     scene: &Scene,
     waters: &[crate::WaterBody],
@@ -266,7 +266,8 @@ fn hull_cuts(
         {
             continue;
         }
-        let local = Vec2::new(centre.x - w.position.x, centre.z - w.position.z);
+        let local = Vec2::new(centre.x, centre.z) - w.stirred.place;
+        let calm = w.calm(centre.x.into(), centre.z.into(), scene.seconds);
         list.push(crate::water::WaterCut {
             entity,
             min: local - extent,
@@ -275,7 +276,11 @@ fn hull_cuts(
             half: foot,
             axis,
             draft,
-            speed: speed - surface.velocity.y,
+            speed: velocity.y - calm.unwrap_or_default().velocity.y,
+            part: 0,
+            through: flat(velocity - surface.velocity),
+            rim: 0.0,
+            level: w.position.y + surface.height,
             stir: None,
         });
     }
@@ -356,7 +361,7 @@ pub(crate) fn buoyancy_substep(
             .contains(rp::RigidBodyHandle::from_raw_parts(i, g))
     });
     super::surfaces::surface_buoyancy_substep(scene, settings, sub_dt, sim, handles, loads);
-    if scene.floats.is_empty() {
+    if scene.floats.is_empty() && scene.vehicles.is_empty() {
         return;
     }
     let g = -settings.gravity.y;
@@ -398,12 +403,134 @@ pub(crate) fn buoyancy_substep(
             out.floats.push((*e, Buoyancy { submerged, ..*b }));
         }
     }
+    chassis(
+        scene,
+        g,
+        sub_dt,
+        waters,
+        &basins,
+        sim,
+        handles,
+        &mut out.river_drag,
+        cuts,
+        record_out,
+        loads,
+    );
+}
+
+/// The chassis of the vehicles no og.Buoyancy floats, held back by the
+/// og.Water they are in. (A field or a line of water holds back every body.)
+#[allow(clippy::too_many_arguments)]
+fn chassis(
+    scene: &Scene,
+    g: f32,
+    sub_dt: f32,
+    waters: &[crate::WaterBody],
+    basins: &[Basin],
+    sim: &mut Sim,
+    handles: &super::super::sim::Handles<'_>,
+    drag: &mut Vec<crate::RiverDrag>,
+    cuts: &mut BTreeMap<u64, Vec<crate::water::WaterCut>>,
+    record_out: bool,
+    loads: &mut super::super::sim::Loads,
+) {
+    for (e, veh) in &scene.vehicles {
+        let key = e.to_bits();
+        let floats = scene
+            .floats
+            .binary_search_by_key(&key, |f| f.0.to_bits())
+            .is_ok();
+        let Some(&h) = handles.get(&key).filter(|_| !floats && DIM == 3) else {
+            continue;
+        };
+        let samples = Buoyancy::default().samples;
+        let rb = &sim.world.bodies[h];
+        let pool = solid_box(&sim.world, rb).is_some_and(|(lo, hi)| {
+            super::surfaces::overlaps_surface_or_line(scene, lo, hi, false)
+        });
+        let volume = cached_hull(
+            &mut sim.ext.water_hulls,
+            &sim.world.colliders,
+            rb,
+            h,
+            samples,
+        )
+        .map_or(0.0, Hull::volume);
+        let wheels = super::super::wheels(sim, key).unwrap_or_default();
+        let rb = &sim.world.bodies[h];
+        let density = super::wading::density(veh, rb.mass(), wheels.iter().map(|w| w.radius));
+        if let Some(b) = super::wading::chassis_drag(density, rb, volume).filter(|_| !pool) {
+            float(
+                scene, g, sub_dt, waters, basins, sim, h, key, &b, drag, cuts, record_out, loads,
+            );
+        }
+    }
+}
+
+/// Moves the waves of every og.Water on a tick, by what cut it (`cuts`) and what
+/// stirs it, and gives them to `waters`, as they stand now.
+pub(crate) fn raise_waves(
+    sim: &mut Sim,
+    waters: &mut [crate::WaterBody],
+    cuts: &BTreeMap<u64, Vec<crate::water::WaterCut>>,
+    stirs: &[(u64, crate::water::WaterCut)],
+    dt: f32,
+) {
+    let mut now = std::mem::take(&mut sim.ext.waves);
+    // Held by nothing else, a field steps in place.
+    for w in waters.iter_mut() {
+        w.stirred.waves = crate::Waves::default();
+    }
+    now.retain(|e, _| waters.iter().any(|w| w.entity == *e));
+    for i in 0..waters.len() {
+        let entity = waters[i].entity;
+        if waters[..i].iter().any(|w| w.entity == entity) {
+            continue;
+        }
+        // One field over all of a terrain's waters.
+        let own: Vec<_> = waters.iter().filter(|w| w.entity == entity).collect();
+        let shown = own.iter().any(|w| w.stirred.scale > 0.0);
+        let mut waves = now.remove(&entity).unwrap_or_default();
+        if shown && DIM == 3 {
+            let mut list = cuts.get(&entity).cloned().unwrap_or_default();
+            list.extend(stirs.iter().filter(|s| s.0 == entity).map(|s| s.1));
+            let place = waters[i].stirred.place;
+            // A hundredth of a sea's own waves is lost among them.
+            let seas = own.iter().filter_map(|w| match &w.shape {
+                crate::WaterShape::Sea { ocean, .. } => Some(0.01 * ocean.significant_height()),
+                _ => None,
+            });
+            let still = seas.fold(crate::water::waves::STILL, f32::max);
+            waves.step(&list, dt, still, |at| {
+                let (x, z) = (f64::from(place.x + at.x), f64::from(place.y + at.y));
+                let deep = |w: &&crate::WaterBody| {
+                    let level = w.shape.rest(w.position, x, z)?;
+                    Some(w.depth_at(level, x, z))
+                };
+                // Full waves from a hand's breadth of water on.
+                own.iter().filter_map(deep).fold(0.0, f32::max) / 0.15
+            });
+        } else {
+            waves = crate::Waves::default();
+        }
+        for w in waters.iter_mut().filter(|w| w.entity == entity) {
+            w.stirred.waves = waves.clone();
+        }
+        if waves != crate::Waves::default() {
+            sim.ext.waves.insert(entity, waves);
+        }
+    }
 }
 
 /// Records the tick's water surface cuts for the renderer's wakes/ripples
-/// once per tick after the substep loop, and what stirs them (`stirs`, by water).
+/// once per tick after the substep loop, what stirs them (`stirs`, by water)
+/// and which of `floaters` drip.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn record_water_wakes(
     sim: &mut Sim,
+    scene: &Scene,
+    waters: &[crate::WaterBody],
+    floaters: &[Floater],
     dt: f32,
     tick: u64,
     cuts: BTreeMap<u64, Vec<crate::water::WaterCut>>,
@@ -414,6 +541,24 @@ pub(crate) fn record_water_wakes(
             .entry(key)
             .or_default()
             .record_water(dt, tick, list);
+        let (Some(water), Some(wakes)) = (
+            waters.iter().find(|w| w.entity == key),
+            sim.wakes.get_mut(&key),
+        ) else {
+            continue;
+        };
+        wakes.drip(tick, dt, water.stirred.place, floaters, |f| {
+            let half = (f.max.y - f.min.y) * 0.5;
+            crate::water::level(
+                &scene.surfaces,
+                &scene.lines,
+                waters,
+                f.centre,
+                half,
+                scene.seconds,
+            )
+            .is_some_and(|w| w.surface.height > f.min.y)
+        });
     }
     for (key, stir) in stirs {
         if let Some(wakes) = sim.wakes.get_mut(&key) {
@@ -421,6 +566,10 @@ pub(crate) fn record_water_wakes(
         }
     }
 }
+
+/// How early a hull feels the water it pushes aside (s): some tenth of the
+/// damping that stops a boat's heave.
+const EDDIES: f32 = 0.05;
 
 /// One floating body's hull in the water for one substep: computes net lift,
 /// drag force, and torque from a single pre-substep velocity snapshot and
@@ -478,13 +627,18 @@ fn float(
     // A push held through the solver's iterations moves a body less than one
     // given at once by this much of its speed: read where the body is now, a
     // float's would add to its heave each time.
-    let iterations = sim.world.integration_parameters.num_solver_iterations.max(1) as f32;
+    let iterations = sim
+        .world
+        .integration_parameters
+        .num_solver_iterations
+        .max(1) as f32;
     let lead = sub_dt * (iterations - 1.0) / (2.0 * iterations);
     let dragged = b.drag_axes.clamp(Vec3::ZERO, Vec3::ONE);
     let mut under = 0.0;
     let mut wet = Vec::new();
     let mut net_force = Vec3::ZERO;
     let mut net_torque = Vec3::ZERO;
+    let mut pushed = Vec3::ZERO;
     for p in &hull.points {
         let w = unv(at.transform_point(v(*p)));
         let Some(volume) = crate::water::level(
@@ -498,8 +652,27 @@ fn float(
             continue;
         };
         let water = volume.surface;
-        let falls = (linvel + angvel_snap.cross(w - com)).y - water.velocity.y;
-        let level = water.height - falls * lead;
+        let raised = volume.raised;
+        let calm = water.height - raised.height;
+        // How much of the cell is in the water without the waves things raise,
+        // which is what it presses that with.
+        let sunk = |y: f32| {
+            let deep = (calm.min(y + half) - volume.bottom.max(y - half)) / (2.0 * half).max(1e-6);
+            deep.clamp(0.0, 1.0)
+        };
+        // The waves are of the last tick's press: since then the body has come
+        // down on the water and the water risen. Felt late, a push back would
+        // feed the heave it answers; felt early, it takes from it what the
+        // eddies off a hull do.
+        let falls = (linvel + angvel_snap.cross(w - com)).y - (water.velocity.y - raised.speed);
+        let (ahead, early) = if raised.age > 0.0 {
+            (lead, EDDIES)
+        } else {
+            (0.0, 0.0)
+        };
+        let since = sunk(w.y + falls * ahead) - sunk(w.y - falls * (raised.age + early));
+        let level =
+            water.height + 2.0 * half * since - falls * lead + raised.speed * (raised.age + ahead);
         let fraction = if half > 1e-6 {
             ((level.min(w.y + half) - volume.bottom.max(w.y - half)) / (2.0 * half)).clamp(0.0, 1.0)
         } else if w.y < level {
@@ -507,16 +680,20 @@ fn float(
         } else {
             0.0
         };
+        if record_out {
+            let deep = sunk(w.y);
+            if deep > 0.0 {
+                wet.push((w, hull.each * deep));
+            }
+        }
         if fraction <= 0.0 {
             continue;
         }
         under += fraction * share;
-        if record_out {
-            wet.push((w, hull.each * fraction));
-        }
         let held = Vec3::Y * g + water.acceleration;
         let held = Vec3::new(held.x, held.y.max(0.0), held.z);
         let lift_force = held * (b.water_density * hull.each * fraction);
+        pushed += raised.falls() * (b.water_density * hull.each * fraction);
         // Distributed drag acts on translation only. Applying explicit
         // point-velocity drag can amplify spin when m*r²/I is large;
         // rotational drag is integrated exponentially once below.
@@ -544,6 +721,14 @@ fn float(
         net_force += cell_force;
         net_torque += (w - com).cross(cell_force);
     }
+    // A hull climbs the wave it raises before it, which its drag stands for
+    // already: what waves hold it back with along its way is not told twice.
+    let way = Vec3::new(linvel.x, 0.0, linvel.z);
+    let speed = way.length();
+    if speed > 0.0 {
+        let back = (-pushed.dot(way) / speed).max(0.0) * speed.min(1.0);
+        net_force += way * (back / speed);
+    }
     if under > 0.0 {
         loads.add(&mut sim.world.bodies, h, net_force, net_torque);
         let rb = &sim.world.bodies[h];
@@ -554,7 +739,7 @@ fn float(
         }
     }
     if record_out {
-        hull_cuts(entity, hull, &at, linvel.y, &wet, scene, waters, cuts);
+        hull_cuts(entity, hull, &at, linvel, &wet, scene, waters, cuts);
     }
     Some(under)
 }

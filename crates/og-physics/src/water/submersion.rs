@@ -38,7 +38,9 @@ fn level_near(w: &WaterBody, f: &Floater, seconds: f64, dt: f32) -> Option<f32> 
             return None;
         }
     }
-    let at = w.surface(f64::from(f.centre.x), f64::from(f.centre.z), seconds)?;
+    // Without the waves bodies raise: a splash must not carry the surface
+    // back over what made it.
+    let at = w.calm(f64::from(f.centre.x), f64::from(f.centre.z), seconds)?;
     // On a sea with a seabed, dry shore has no surface to cross.
     if w.shape.shore().is_some()
         && w.depth_at(at.height, f64::from(f.centre.x), f64::from(f.centre.z)) <= 0.0
@@ -68,15 +70,23 @@ pub(crate) fn step<'a>(
         let was = under.get(&key);
         let mut seen = IdMap::new();
         let cuts = wet.cuts.entry(w.entity).or_default();
+        let current = |f: &Floater| {
+            let (x, z) = (f64::from(f.centre.x), f64::from(f.centre.z));
+            let v = w.calm(x, z, seconds).unwrap_or_default().velocity;
+            Vec2::new(v.x, v.z)
+        };
         for f in floaters {
             let Some(level) = level_near(w, f, seconds, dt) else {
                 continue;
             };
             let below = f.centre.y < level;
-            seen.insert(f.entity, below);
-            let crossed = was
-                .and_then(|m| m.get(&f.entity))
-                .is_some_and(|b| *b != below);
+            if f.part == 0 {
+                seen.insert(f.entity, below);
+            }
+            let crossed = f.part == 0
+                && was
+                    .and_then(|m| m.get(&f.entity))
+                    .is_some_and(|b| *b != below);
             if crossed {
                 wet.crossings.push((
                     w.entity,
@@ -92,14 +102,11 @@ pub(crate) fn step<'a>(
             // even though neither box (nor a buoyancy hull) straddles it.
             let swept = crossed && below && f.max.y <= level && f.velocity.y < 0.0;
             if swept || (!f.hull && f.min.y < level && f.max.y > level) {
-                let centre = Vec2::new(w.position.x, w.position.z);
-                cuts.push(WaterCut::boxed(
-                    f.entity,
-                    Vec2::new(f.min.x, f.min.z) - centre,
-                    Vec2::new(f.max.x, f.max.z) - centre,
-                    f.draft(if swept { f.centre.y } else { level }),
-                    f.velocity.y,
-                ));
+                let centre = w.stirred.place;
+                let foot = if swept { f.centre.y } else { level };
+                let mut cut = f.cut(centre, level, foot, current(f));
+                cut.level += w.lift(f.centre.x, f.centre.z);
+                cuts.push(cut);
             }
         }
         if !seen.is_empty() {
@@ -152,13 +159,14 @@ pub(crate) fn stirred(waters: &[WaterBody], stirs: &[Stir], seconds: f64) -> Vec
                 continue;
             }
             let share = 1.0 - off * off;
-            let centre = at - Vec2::new(w.position.x, w.position.z);
+            let centre = at - w.stirred.place;
             let cut = WaterCut {
                 centre,
                 half,
                 axis: s.axis,
                 stir: Some(StirPush {
                     press: s.push.press * share,
+                    blow: s.push.blow * share,
                     splash: s.push.splash * share,
                     levels,
                     ..s.push

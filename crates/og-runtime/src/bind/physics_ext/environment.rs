@@ -371,6 +371,7 @@ pub(crate) fn waters_cached(
             position,
             depth,
             shape,
+            stirred: Default::default(),
         };
     // A sea at `position` (its extent, its seabed) as the tick floats bodies on it.
     let sea_shape = |sea: &crate::host::wire::record::Sea,
@@ -409,7 +410,7 @@ pub(crate) fn waters_cached(
         let Some((position, q, scale)) = pose else {
             continue;
         };
-        let (id, depth) = (w.entity, w.water.depth);
+        let (id, depth, first) = (w.entity, w.water.depth, out.len());
         match &w.form {
             Form::Sea(sea) => {
                 let shape = sea_shape(sea, sea.seabed, position, sea.size, water::level(q));
@@ -469,6 +470,10 @@ pub(crate) fn waters_cached(
                     out.push(body(id, sub_id, at, depth, shape));
                 }
             }
+        }
+        for b in &mut out[first..] {
+            b.stirred.place = Vec2::new(position.x, position.z);
+            b.stirred.scale = w.water.disturbance.max(0.0);
         }
     }
     let arc = std::sync::Arc::new(out);
@@ -583,8 +588,9 @@ pub(crate) fn schedule_env(
 }
 
 /// An og.Water's surface world y (the highest matching sub-body over world
-/// `(x, z)` this tick, or `default_y` outside all of the entity's sub-bodies);
-/// `None` for an entity without an og.Water.
+/// `(x, z)` this tick, or `default_y` outside all of the entity's sub-bodies)
+/// without the waves things raise, and how much of those it shows there; `None`
+/// for an entity without an og.Water.
 fn body_height(
     eng: &Engine,
     r: &Reader<'_>,
@@ -592,25 +598,25 @@ fn body_height(
     default_y: f32,
     x: f64,
     z: f64,
-) -> Result<Option<f32>, String> {
+) -> Result<Option<(f32, f32)>, String> {
     let all = waters_cached(eng, r)?;
     let bits = e.to_bits();
     let mut found = false;
-    let mut best: Option<f32> = None;
+    let mut best: Option<(f32, f32)> = None;
     let seconds = r.time().elapsed();
     for b in all.iter().filter(|b| b.entity == bits) {
         found = true;
         if let Some(h) = b.height(x, z, seconds) {
             let y = b.position.y + h;
-            if best.is_none_or(|prev| y > prev) {
-                best = Some(y);
+            if best.is_none_or(|(prev, _)| y > prev) {
+                best = Some((y, b.stirred.scale));
             }
         }
     }
     if !found {
         return Ok(None);
     }
-    Ok(Some(best.unwrap_or(default_y)))
+    Ok(Some(best.unwrap_or((default_y, 0.0))))
 }
 
 /// `og.physics.waterHeight`: the entity's og.Water surface world y (or rest
@@ -629,7 +635,10 @@ pub fn og_physics_water_height(world: u32, e: f64, x: f64, z: f64) -> Result<f32
         })?;
         let body = body_height(&eng, &r, e, at.y, x, z)?;
         let ripple = match (physics(&eng), body) {
-            (Ok(p), _) => p.water_ripple(e, at, x as f32, z as f32),
+            (Ok(p), _) => {
+                let scale = body.map_or(0.0, |b| b.1);
+                p.water_ripple(e, at, scale, x as f32, z as f32)
+            }
             (Err(_), Some(_)) => None,
             (Err(why), None) => return Err(why),
         };
@@ -639,7 +648,7 @@ pub fn og_physics_water_height(world: u32, e: f64, x: f64, z: f64) -> Result<f32
                 e.to_bits()
             ));
         }
-        Ok(body.unwrap_or(at.y) + ripple.unwrap_or(0.0))
+        Ok(body.map_or(at.y, |b| b.0) + ripple.unwrap_or(0.0))
     })()
 }
 

@@ -47,6 +47,7 @@ pub struct RagdollRig {
 pub struct WheelPose {
     pub position: Vec3,
     pub quaternion: Quat,
+    pub radius: f32,
     /// Yaw in the chassis frame, excluding axle spin (radians).
     pub steering: f32,
     /// Whether it touches the ground.
@@ -427,16 +428,38 @@ impl PhysicsSystem {
         with_sim!(self.shared, |s| s.wakes.get(&entity.to_bits()).cloned())
     }
 
-    /// How far the waves bodies raised on `entity`'s og.WaterSurface or
+    /// The waves things raised on the og.Water `entity`, for the picture.
+    pub fn water_waves(&self, entity: Entity) -> Vec<og_env::stir::WaveTile> {
+        let drawn = (|| {
+            with_sim!(self.shared, |s| s
+                .ext
+                .waves
+                .get(&entity.to_bits())
+                .map(|w| w.drawn()))
+        })();
+        drawn.unwrap_or_default()
+    }
+
+    /// How far the waves bodies raised on `entity`'s og.Water, og.WaterSurface or
     /// og.WaterLine stand over its rest level at world point (`x`, `z`),
     /// the entity at `centre` (a line reads `x` alone); 0 outside it.
-    /// `None` for an entity with neither, or before its first step.
-    pub fn water_ripple(&self, entity: Entity, centre: Vec3, x: f32, z: f32) -> Option<f32> {
+    /// `None` for an entity with none of them, or before its first step.
+    /// An og.Water shows `scale` of its waves ([`crate::Stirred::scale`]).
+    pub fn water_ripple(
+        &self,
+        entity: Entity,
+        centre: Vec3,
+        scale: f32,
+        x: f32,
+        z: f32,
+    ) -> Option<f32> {
         with_sim!(self.shared, |s| water::ripple(
+            &s.ext.waves,
             &s.surfaces,
             &s.lines,
             entity.to_bits(),
             centre,
+            scale,
             x,
             z
         ))
@@ -463,7 +486,7 @@ impl PhysicsSystem {
     ) -> Option<WaterAt> {
         let stepped = (|| {
             with_sim!(self.shared, |s| Some(water::at(
-                waters,
+                &water::stirred(waters, &s.ext.waves),
                 &s.surfaces,
                 &s.lines,
                 places,
@@ -686,10 +709,20 @@ impl PhysicsSystem {
     }
 
     /// The og.WaterStirs of the next steps, replacing the last ones: each
-    /// stirs the og.Waters under it for the renderer
-    /// ([`Self::water_wakes`]) and moves nothing the tick simulates.
+    /// stirs the og.Waters under it ([`crate::Waves`]).
     pub fn set_stirs(&self, stirs: Vec<og_env::stir::Stir>) {
         lock(&self.shared).stirs = stirs;
+    }
+
+    /// Strikes the og.Waters within `radius` of `at` in the next step, once: an
+    /// explosion that drives the water down at `speed` (m/s).
+    pub fn blast_water(&self, at: Vec3, radius: f32, speed: f32) {
+        lock(&self.shared).pushes.push(crate::Push {
+            entity: 0,
+            kind: crate::PushKind::Blast,
+            vector: Vec3::new(radius, speed, 0.0),
+            point: Some(at),
+        });
     }
 
     /// How soaked each cloth is that is not dry (0 to 1), for the next steps,

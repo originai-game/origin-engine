@@ -8,7 +8,7 @@ use crate::{
     Burst, ColorCurve, Curve, EmitterShape, FxLook, ParticleAlign, ParticleEmitter, RenderScene,
     SimulationSpace,
 };
-use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles, Vec4Swizzles};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles};
 use og_core::hash::splitmix64;
 use og_env::ocean::GRAVITY;
 use og_env::stir::{PLACES, StirKind, StirPush};
@@ -61,7 +61,7 @@ impl WaterRenderer {
             seen.push((wakes.epoch, newest));
             let last = s.seen.iter().find(|(e, _)| *e == wakes.epoch).map(|p| p.1);
             let every = (EVERY / wakes.dt.max(1e-6)).round().max(1.0) as u64;
-            let centre = body.transform.w_axis.xz();
+            let centre = wakes.place;
             let amount = share * body.foam.min(1.0);
             for (i, (tick, cuts)) in wakes.ticks.iter().enumerate() {
                 if last.is_some_and(|l| *tick <= l) {

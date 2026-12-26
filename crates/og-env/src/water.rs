@@ -198,6 +198,17 @@ impl WaterShape {
         }
     }
 
+    /// [`Self::surface`]'s height with a sea's waves at rest.
+    pub fn rest(&self, position: Vec3, x: f64, z: f64) -> Option<f32> {
+        match self {
+            WaterShape::Sea { extent, .. } => {
+                Self::in_extent(*extent, position, x, z)?;
+                Some(0.0)
+            }
+            _ => self.surface(position, x, z, 0.0).map(|s| s.height),
+        }
+    }
+
     /// Effective column depth (m) beneath the surface at world `(x, z)` given the body's
     /// configured `base_depth` and the local `surface_offset` (relative to `position.y`).
     ///

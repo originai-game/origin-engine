@@ -351,6 +351,8 @@ pub(crate) struct SimExt {
     /// The bodies near each og.Water's surface and which side of it they
     /// were on ([`crate::water::Under`]).
     pub(crate) under: crate::water::Under,
+    /// The waves things raise on each og.Water, by entity.
+    pub(crate) waves: IdMap<u64, crate::water::Waves>,
     /// Derived local hull samples, invalidated by collider geometry, never saved.
     #[serde(skip)]
     pub(crate) water_hulls: super::ext::HullCache,
@@ -374,6 +376,7 @@ impl Clone for SimExt {
             garments: self.garments.clone(),
             fields: self.fields.clone(),
             under: self.under.clone(),
+            waves: self.waves.clone(),
             water_hulls: super::ext::HullCache::default(),
             last_hooks: self.last_hooks.clone(),
             frame_poses: self.frame_poses.clone(),

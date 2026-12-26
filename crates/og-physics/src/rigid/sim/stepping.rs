@@ -593,7 +593,10 @@ fn step_here(
     laps.lap(Phase::Joints);
     super::ragdolls(scene, dt, sim, &handles, shared, &mut out)?;
     laps.lap(Phase::Ragdolls);
-    let mut cuts = ext::water(
+    for w in &mut shared.waters {
+        w.stirred.waves = sim.ext.waves.get(&w.entity).cloned().unwrap_or_default();
+    }
+    let (mut cuts, floaters) = ext::water(
         scene,
         settings,
         dt,
@@ -677,6 +680,9 @@ fn step_here(
         apply_forces(sim, &handles, &pushes, &mut loads.forced);
         ext::air_drag(scene, &shared.air, sub_dt, sim, &handles, &mut loads);
         ext::force_fields(scene, &shared.forces, sim, &handles, &mut loads);
+        for w in &mut shared.waters {
+            w.stirred.age = (k + 1) as f32 * sub_dt;
+        }
         ext::buoyancy_substep(
             scene,
             settings,
@@ -690,7 +696,15 @@ fn step_here(
             &mut loads,
         );
         loads.settle(&mut sim.world);
-        super::vehicles(scene, sub_dt, sim, &handles, &mut out)?;
+        super::vehicles(
+            settings,
+            scene,
+            &shared.waters,
+            sub_dt,
+            sim,
+            &handles,
+            &mut out,
+        )?;
         mark_forced(&mut had_force, &loads.forced);
 
         motions = motions_now(&sim.world);
@@ -709,8 +723,11 @@ fn step_here(
         }
     }
     super::vehicle_readback(scene, sim, &mut out);
-    let stirs = crate::water::submersion::stirred(&shared.waters, &shared.stirs, scene.seconds);
-    ext::record_water_wakes(sim, dt, tick, cuts, stirs);
+    let mut stirs: Vec<_> = pushes.iter().filter_map(crate::Push::blast).collect();
+    stirs.extend_from_slice(&shared.stirs);
+    let stirs = crate::water::submersion::stirred(&shared.waters, &stirs, scene.seconds);
+    ext::raise_waves(sim, &mut shared.waters, &cuts, &stirs, dt);
+    ext::record_water_wakes(sim, scene, &shared.waters, &floaters, dt, tick, cuts, stirs);
     laps.lap(Phase::Rapier);
     if split {
         laps.split(Phase::Rapier);

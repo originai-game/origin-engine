@@ -10,7 +10,7 @@ use crate::host::codec::Rec;
 use crate::host::wire::{self as wire, Color, record};
 use crate::present::extract::{Hierarchy, RenderState, column_rows};
 use crate::present::fx::sorted_column_rows;
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 use og_core::IdMap;
 use og_ecs::{Entity, World};
 use og_render::{
@@ -85,13 +85,16 @@ fn optics(w: &record::Water, medium: WaterMedium) -> WaterOptics {
 
 /// The bodies cutting an og.Water in its last ticks, as the physics keeps
 /// them.
-fn wakes_of(w: og_physics::Wakes) -> WaterWakes {
+fn wakes_of(w: og_physics::Wakes, place: Vec2, waves: Vec<og_env::stir::WaveTile>) -> WaterWakes {
     WaterWakes {
+        place,
         epoch: w.epoch,
         wave_speed: w.wave_speed,
         keep: w.keep,
         splash: w.splash,
         dt: w.dt,
+        waves,
+        drips: w.drips,
         ticks: w
             .ticks
             .into_iter()
@@ -107,6 +110,10 @@ fn wakes_of(w: og_physics::Wakes) -> WaterWakes {
                         axis: c.axis,
                         draft: c.draft,
                         speed: c.speed,
+                        part: c.part,
+                        through: c.through,
+                        rim: c.rim,
+                        level: c.level,
                         stir: c.stir,
                     })
                     .collect();
@@ -114,6 +121,40 @@ fn wakes_of(w: og_physics::Wakes) -> WaterWakes {
             })
             .collect(),
     }
+}
+
+/// The wet tracks of what came out of the water at `place`, drying.
+fn tracks(w: &og_physics::Wakes, place: Vec3, out: &mut Vec<og_render::Decal>) {
+    /// How dark and how smooth soaked ground is, and how deep a mark reaches.
+    const DARK: f32 = 0.5;
+    const SMOOTH: f32 = 0.4;
+    const DEEP: f32 = 0.4;
+    let Some(&(now, _)) = w.ticks.back() else {
+        return;
+    };
+    out.extend(w.tracks.iter().filter_map(|t| {
+        let age = now.saturating_sub(t.tick) as f32 * w.dt / og_physics::Wakes::DRIES;
+        let wet = t.wet * (1.0 - age);
+        if wet <= 0.0 {
+            return None;
+        }
+        // A mark is round and soft: longer and wider than its stretch.
+        let size = t.half * Vec2::new(3.0, 3.4);
+        let along = t.axis.perp();
+        Some(og_render::Decal {
+            transform: Mat4::from_cols(
+                Vec3::new(t.axis.x, 0.0, t.axis.y).extend(0.0) * size.x,
+                Vec3::new(-along.x, 0.0, -along.y).extend(0.0) * size.y,
+                Vec4::Y * DEEP,
+                Vec3::new(place.x + t.foot.x, t.foot.y, place.z + t.foot.z).extend(1.0),
+            ),
+            color: [DARK, DARK, DARK, 0.75 * wet],
+            roughness: SMOOTH,
+            wet: true,
+            angle_fade_degrees: 60.0,
+            ..Default::default()
+        })
+    }));
 }
 
 /// What a frame's water reads besides the water's rows.
@@ -240,10 +281,12 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                     size: w.size,
                     heights: Arc::from(w.heights),
                 });
-            let wakes = physics
-                .and_then(|p| p.water_wakes(entity))
-                .map(|w| Arc::new(wakes_of(w)));
             let m = h.world_of(row.entity);
+            let wakes = physics.and_then(|p| Some((p.water_wakes(entity)?, p.water_waves(entity))));
+            let wakes = wakes.map(|(w, waves)| {
+                tracks(&w, m.w_axis.truncate(), &mut scene.effects.decals);
+                Arc::new(wakes_of(w, Vec2::new(m.w_axis.x, m.w_axis.z), waves))
+            });
             let start = scene.world.water.len();
             bodies(&ctx, row, m, heights, scene, geometries, terrain);
             let state = crate::engine::engine(engine).ok();

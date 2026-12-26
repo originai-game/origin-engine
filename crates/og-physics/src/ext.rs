@@ -47,6 +47,8 @@ mod points;
 mod soft;
 #[path = "water/surfaces.rs"]
 mod surfaces;
+#[path = "water/wading.rs"]
+mod wading;
 
 pub(crate) use air::*;
 pub(crate) use buoyancy::*;
@@ -58,3 +60,4 @@ pub(crate) use joints::*;
 pub(crate) use points::*;
 pub(crate) use soft::*;
 pub(crate) use surfaces::*;
+pub(crate) use wading::*;

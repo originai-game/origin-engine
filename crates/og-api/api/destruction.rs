@@ -345,7 +345,7 @@ pub fn damage(
 ) -> Result<Void> {
 }
 
-/// An explosion: damage to every destructible in reach (as og.destruction.damage), then a push outwards to their loose chunks. Applied by og.destruction this tick, as damage. Push other bodies with og.physics.applyImpulse.
+/// An explosion: damage to every destructible in reach (as og.destruction.damage), then a push outwards to their loose chunks. An og.Water in reach is struck too: it sinks, throws up drops and sends out a wave that rocks what floats. Applied by og.destruction this tick, as damage. Push other bodies with og.physics.applyImpulse.
 #[og::aliases("blast, explosion, shatter, demolish, blow apart")]
 #[og::returns("Refused for a point that is not finite.")]
 pub fn explode(

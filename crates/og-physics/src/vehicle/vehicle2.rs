@@ -80,11 +80,13 @@ fn add_wheel(
 }
 
 pub(crate) fn vehicles(
+    settings: &Physics,
     scene: &Scene,
+    waters: &[crate::WaterBody],
     dt: f32,
     sim: &mut Sim,
     handles: &super::sim::Handles<'_>,
-    _: &mut StepOut,
+    out: &mut StepOut,
 ) -> Result<()> {
     let gone: Vec<_> = sim
         .vehicles
@@ -159,6 +161,11 @@ pub(crate) fn vehicles(
         }
         state.scene_pose = scene_pose;
         state.z = z;
+        let density = super::ext::density(
+            veh,
+            sim.world.bodies[chassis].mass(),
+            layout.iter().map(|s| s.radius),
+        );
         let mut bodies = Vec::new();
         let mut joints = Vec::new();
         for (i, s) in layout.iter().enumerate() {
@@ -181,13 +188,41 @@ pub(crate) fn vehicles(
                 }
             }
             let ch = sim.world.bodies[body].colliders()[0];
+            let wheel = &sim.world.bodies[body];
+            let part = super::ext::Wheel {
+                centre: unv(wheel.translation()),
+                radius: s.radius,
+                forward: unv(*sim.world.bodies[chassis].rotation() * v(Vec3::X)),
+                velocity: unv(wheel.linvel()),
+                spin: -wheel.angvel(),
+                inv_mass: 1.0 / wheel.mass().max(1e-6),
+                inertia: 0.5 * veh.wheel_mass.max(0.01) * s.radius * s.radius,
+            };
+            let g = -settings.gravity.y;
+            let asleep = sim.world.bodies[chassis].is_sleeping();
+            let wade = super::ext::wade(
+                scene,
+                waters,
+                veh,
+                density,
+                g,
+                dt,
+                &part,
+                &mut out.river_drag,
+            );
+            if let Some(w) = wade.as_ref().filter(|_| !asleep) {
+                let rb = &mut sim.world.bodies[body];
+                rb.apply_impulse(v(w.impulse), false);
+                rb.set_angvel(rb.angvel() - w.spin, false);
+            }
+            let wet = wade.map_or(1.0, |w| w.grip);
             let c = &sim.world.colliders[ch];
             let hand = if s.handbrake {
                 1.0 + (veh.handbrake_grip - 1.0) * veh.handbrake.clamp(0.0, 1.0)
             } else {
                 1.0
             };
-            let grip = s.grip * hand.max(0.0);
+            let grip = s.grip * wet * hand.max(0.0);
             let shape_changed = c.shape().as_ball().is_none_or(|b| b.radius != s.radius);
             let mass_changed = c.mass() != veh.wheel_mass.max(0.01);
             if c.friction() != grip
@@ -473,6 +508,7 @@ fn wheels_for(world: &rp::PhysicsWorld, state: &VehicleState) -> Vec<WheelPose> 
             position.z = state.z;
             WheelPose {
                 position,
+                radius: s.radius,
                 quaternion: unrot(*rb.rotation()),
                 steering: 0.0,
                 contact: load > 0.0,

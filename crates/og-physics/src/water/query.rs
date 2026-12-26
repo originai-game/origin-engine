@@ -12,6 +12,8 @@ pub(crate) struct Volume {
     pub surface: SurfacePoint,
     pub bottom: f32,
     pub river: Option<(u64, u32)>,
+    /// The waves things raise that are in it there.
+    pub raised: super::waves::Raised,
 }
 
 /// Highest enclosing level at a world point, expanded by the sample's
@@ -28,25 +30,29 @@ pub(crate) fn level(
     let (x, y, z) = (point.x, point.y, point.z);
     let mut level: Option<Volume> = None;
     let mut selected = (u64::MAX, u32::MAX);
-    let mut take =
-        |key: (u64, u32), height: f32, depth: f32, p: SurfacePoint, body: Option<&WaterBody>| {
-            if depth > 0.0
-                && y + half >= height - depth
-                && y - half <= height
-                && level.as_ref().is_none_or(|l| {
-                    height > l.surface.height || (height == l.surface.height && key < selected)
-                })
-            {
-                selected = key;
-                level = Some(Volume {
-                    surface: SurfacePoint { height, ..p },
-                    bottom: height - depth,
-                    river: body
-                        .filter(|b| matches!(&b.shape, super::WaterShape::River(r) if r.evolves()))
-                        .map(WaterBody::key),
-                });
-            }
-        };
+    let mut take = |key: (u64, u32),
+                    height: f32,
+                    depth: f32,
+                    (p, raised): (SurfacePoint, super::waves::Raised),
+                    body: Option<&WaterBody>| {
+        if depth > 0.0
+            && y + half >= height - depth
+            && y - half <= height
+            && level.as_ref().is_none_or(|l| {
+                height > l.surface.height || (height == l.surface.height && key < selected)
+            })
+        {
+            selected = key;
+            level = Some(Volume {
+                surface: SurfacePoint { height, ..p },
+                bottom: height - depth,
+                river: body
+                    .filter(|b| matches!(&b.shape, super::WaterShape::River(r) if r.evolves()))
+                    .map(WaterBody::key),
+                raised,
+            });
+        }
+    };
     let (x64, z64) = (f64::from(x), f64::from(z));
     for (e, position, surface) in surfaces {
         let half = surface.size * 0.5;
@@ -57,11 +63,11 @@ pub(crate) fn level(
         let sample = waters
             .iter()
             .find(|w| w.entity == key)
-            .and_then(|w| w.surface(x64, z64, seconds).map(|p| (w, p)));
+            .and_then(|w| w.lifted(x64, z64, seconds).map(|p| (w, p)));
         let sea = sample.map(|(_, p)| p).unwrap_or_default();
         take(
             (key, 0),
-            position.y + sea.height,
+            position.y + sea.0.height,
             surface.depth,
             sea,
             sample.map(|(w, _)| w),
@@ -71,9 +77,9 @@ pub(crate) fn level(
         if surfaces.iter().any(|s| s.0.to_bits() == w.entity) {
             continue;
         }
-        if let Some(p) = w.surface(x64, z64, seconds) {
-            let depth = w.depth_at(p.height, x64, z64);
-            take(w.key(), w.position.y + p.height, depth, p, Some(w));
+        if let Some(p) = w.lifted(x64, z64, seconds) {
+            let depth = w.depth_at(p.0.height, x64, z64);
+            take(w.key(), w.position.y + p.0.height, depth, p, Some(w));
         }
     }
     for (e, position, line) in lines {
@@ -82,7 +88,7 @@ pub(crate) fn level(
                 (e.to_bits(), 0),
                 position.y,
                 line.depth,
-                SurfacePoint::default(),
+                Default::default(),
                 None,
             );
         }
@@ -90,24 +96,48 @@ pub(crate) fn level(
     level
 }
 
-/// How far the waves bodies raised on `entity`'s water stand over its rest
-/// level at world point (`x`, `z`): its og.WaterSurface's height field or
-/// its og.WaterLine's springs (`x` alone), the entity at `centre`; 0
-/// outside them. `None` for an entity with neither (or not stepped yet).
+/// How far the waves bodies raised on `entity`'s water stand over its own
+/// surface at world point (`x`, `z`): its og.WaterSurface's height field,
+/// its og.WaterLine's springs (`x` alone) and `scale` of its og.Water's
+/// [`super::Waves`], the entity at `centre`; 0 outside them. `None` for an entity
+/// with none of them (or not stepped yet).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn ripple(
+    waves: &IdMap<u64, super::Waves>,
     surfaces: &IdMap<u64, SurfaceState>,
     lines: &IdMap<u64, LineState>,
     entity: u64,
     centre: Vec3,
+    scale: f32,
     x: f32,
     z: f32,
 ) -> Option<f32> {
-    if let Some(s) = surfaces.get(&entity) {
-        return Some(s.height_at(centre, x, z));
+    let field = surfaces.get(&entity).map(|s| s.height_at(centre, x, z));
+    let line = || {
+        let l = lines.get(&entity)?;
+        Some(l.height_at(Vec2::new(centre.x, centre.y), x))
+    };
+    let at = Vec2::new(x - centre.x, z - centre.z);
+    let raised = waves.get(&entity).map(|w| w.at(at).height * scale);
+    match (field.or_else(line), raised) {
+        (Some(a), Some(b)) => Some(a + b),
+        (a, b) => a.or(b),
     }
-    lines
-        .get(&entity)
-        .map(|l| l.height_at(Vec2::new(centre.x, centre.y), x))
+}
+
+/// `waters` with the `waves` things raised on them.
+pub(crate) fn stirred<'a>(
+    waters: &'a [WaterBody],
+    waves: &IdMap<u64, super::Waves>,
+) -> std::borrow::Cow<'a, [WaterBody]> {
+    if !waters.iter().any(|w| waves.contains_key(&w.entity)) {
+        return waters.into();
+    }
+    let mut waters = waters.to_vec();
+    for w in &mut waters {
+        w.stirred.waves = waves.get(&w.entity).cloned().unwrap_or_default();
+    }
+    waters.into()
 }
 
 /// The water at a point ([`at`]): whose it is, where its surface stands

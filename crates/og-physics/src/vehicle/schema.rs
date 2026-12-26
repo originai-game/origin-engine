@@ -84,6 +84,18 @@ pub struct Vehicle {
     pub aero_downforce: f32,
     #[reflect(name = "rollingResistance", min = 0, tunable)]
     pub rolling_resistance: f32,
+    /// What a cubic metre of water weighs against the wheels and the chassis; 0: it feels no water.
+    #[reflect(
+        name = "waterDensity",
+        min = 0,
+        unit = "kg/m3",
+        default = 1000,
+        tunable
+    )]
+    pub water_density: f32,
+    /// How much of its grip deep and fast water takes from a wheel.
+    #[reflect(name = "waterGrip", min = 0, max = 1, default = 1, tunable)]
+    pub water_grip: f32,
     #[reflect(min = 0, max = 1, tunable)]
     pub ackermann: f32,
     #[reflect(name = "steeringFade", min = 0, tunable)]
@@ -171,6 +183,8 @@ impl Default for Vehicle {
             aero_drag: 0.0,
             aero_downforce: 0.0,
             rolling_resistance: 0.0,
+            water_density: 1000.0,
+            water_grip: 1.0,
             ackermann: 0.0,
             steering_fade: 0.0,
             abs: 0.0,

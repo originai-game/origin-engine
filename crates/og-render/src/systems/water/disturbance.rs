@@ -1,17 +1,16 @@
 //! The disturbance (`shaders/water_disturbance.wgsl`): a view-following
-//! square of dynamic waves (eWave, linear deep water solved per Fourier
-//! mode) over one body of water, stirred by what cuts it ([`WaterWakes`]:
-//! the bodies' footprints, the water they push aside and their motion, and
-//! the og.WaterStirs, which are no body) and by local wind motors, drawn on top of the body's own waves with its foam ([`Stir`]):
-//! a clipmap's vertices are
-//! displaced by it, every surface's normal and foam take its slopes and
-//! foam, whatever its form, an og.WaterSurface's included. Picture only:
-//! the tick floats the bodies on its own waves.
+//! square over one body of water with the waves the tick raises on it
+//! ([`WaterWakes::waves`]: what is in the water, falls in or strikes it), the
+//! ripples local wind motors drive over them (eWave, linear deep water solved
+//! per Fourier mode) and the foam of both, drawn on top of the body's own waves
+//! ([`Stir`]): a clipmap's vertices are displaced by it, every surface's normal
+//! and foam take its slopes and foam, whatever its form, an og.WaterSurface's
+//! included. The waves are the tick's; the ripples and the foam are picture only.
 //!
 //! One square per active wake history, shared by a terrain's sub-bodies.
 //! The history's epoch follows the water across changes in draw order.
 //! Its side is `WaterQuality::disturbance`
-//! points of [`CELL`]; a body nothing cuts costs nothing, the square being
+//! points of [`CELL`]; a body nothing moves costs nothing, the square being
 //! made with the first cut and at rest once its waves are gone. It lies
 //! over the water the view looks at: centred where the view's middle meets
 //! the body's level, no further from the eye than [`AHEAD`] of its side,
@@ -20,9 +19,7 @@
 //!
 //! It steps once per tick of the wakes, never by the wall clock: a frame
 //! steps the ticks the world took since the last; a world that went back,
-//! was restored or jumped further starts from calm water, each hull resting
-//! in its own dent (a floating hull's equilibrium), so a start raises no
-//! splash a hull that was already afloat never made. The square
+//! was restored or jumped further starts with no foam and no ripples. The square
 //! follows the view in whole cells, moving its state with it at the next
 //! step. Without compute (the GL tier) there is none.
 
@@ -37,19 +34,17 @@ use og_env::stir::StirKind;
 
 mod stress;
 
-/// The square's cell (m): the Kelvin wake of a hull at 5 m/s (16 m waves)
-/// at 32 cells a wavelength.
-const CELL: f32 = 0.5;
+/// The square's cell (m), the tick's.
+const CELL: f32 = og_env::stir::WAVE_CELL;
 /// The hulls one tick stirs it with at most.
 const MAX_CUTS: usize = 64;
 /// One uniform slot (the dynamic offset's alignment).
 const SLOT: u64 = 256;
 /// The og.WaterStirs one tick takes besides the hulls.
 const MAX_STIRS: usize = 16;
-/// The waves' own damping (1/s): a wake fades over some 15 s.
+/// The ripples' own damping (1/s): they fade over some 15 s.
 const DAMPING: f32 = 0.07;
-/// The most a hull presses with at a point (m), and the highest crest drawn.
-const MAX_DRAFT: f32 = 1.5;
+/// The highest crest drawn (m).
 const CREST: f32 = 1.2;
 /// The FFT clamps height to [-2 * CREST, CREST] before compose fades it.
 /// Round outwards for the half-float texture sampled by stir_at.
@@ -60,16 +55,16 @@ pub(super) const MAX_LIFT: f32 = (2.0 * CREST).ceil();
 const FOAM_HALF_LIFE: f32 = 0.5;
 /// The fraction of the square over which the waves fade out at its edge.
 const EDGE_FADE: f32 = 0.15;
-/// How long after the last cut the square is at rest (s): [`DAMPING`] has
-/// taken the highest crest under a millimetre, so it is not stepped or
-/// drawn until something cuts the water again.
+/// How long after the last wind the ripples are at rest (s): [`DAMPING`] has
+/// taken the highest crest under a millimetre. Foam alone is gone in [`CLEARS`].
 const QUIET: f32 = 120.0;
+const CLEARS: f32 = 6.0;
 /// How far ahead of the eye the square's centre lies at most, a share of
 /// its side: the eye stays a fifth of the side inside its back edge, past
 /// the [`EDGE_FADE`].
 const AHEAD: f32 = 0.3;
 
-/// The state's format: (height, vertical velocity, foam, the hulls' dent).
+/// The state's format: (the ripples' height and vertical velocity, foam).
 const STATE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 /// What the surfaces draw: (height, its slopes along x and z, foam),
 /// filterable.
@@ -111,7 +106,6 @@ struct CutGpu {
     frame: [f32; 4],
     extra: [f32; 4],
     stir: [f32; 4],
-    press: [f32; 4],
 }
 
 /// What [`Disturbance::prepare`] reads of a frame.
@@ -251,10 +245,11 @@ impl Disturbance {
             };
             let at = body.transform.w_axis;
             let focus = focus(frame.camera, at.y, side as f32 * CELL);
-            let centre = Vec2::new(at.x, at.z);
+            let centre = wakes.place;
             // No GPU allocation for distant traffic outside this view's square.
             let nearby = falls
                 || previous.is_some()
+                || !wakes.waves.is_empty()
                 || wakes.ticks.iter().rev().any(|(_, cuts)| {
                     cuts.iter().any(|c| {
                         (centre + c.centre - focus).abs().max_element()
@@ -378,6 +373,43 @@ fn wind_clock(tick: u64, dt: f32) -> WaterWakes {
     }
 }
 
+/// The tick's waves at the points of a square of `side` whose middle lies
+/// `centre` cells from the water's place: their height and how much of each
+/// breaks, read between the tick's own points.
+fn over(wakes: &WaterWakes, centre: Vec2, side: usize) -> Vec<[f32; 2]> {
+    let n = og_env::stir::WAVE_POINTS;
+    let mut out = vec![[0.0f32; 2]; side * side];
+    let corner = centre - 0.5 * (side as f32 - 1.0);
+    let lo = corner.floor();
+    let f = corner - lo;
+    let lo = lo.as_ivec2();
+    let weights = [
+        (IVec2::ZERO, (1.0 - f.x) * (1.0 - f.y)),
+        (IVec2::X, f.x * (1.0 - f.y)),
+        (IVec2::Y, (1.0 - f.x) * f.y),
+        (IVec2::ONE, f.x * f.y),
+    ];
+    let whole = IVec2::splat(side as i32);
+    for t in &wakes.waves {
+        let at = IVec2::from(t.at) * n as i32 - lo;
+        if at.cmpgt(whole).any() || (at + n as i32).cmplt(IVec2::ZERO).any() {
+            continue;
+        }
+        for (i, p) in t.points.iter().enumerate() {
+            let q = at + IVec2::new((i % n) as i32, (i / n) as i32);
+            for (d, w) in weights {
+                let o = q - d;
+                if o.cmpge(IVec2::ZERO).all() && o.cmplt(whole).all() {
+                    let o = &mut out[o.y as usize * side + o.x as usize];
+                    o[0] += w * p[0];
+                    o[1] += w * p[1];
+                }
+            }
+        }
+    }
+    out
+}
+
 /// What a frame steps: each new tick's cuts with the tick before's.
 struct Plan<'a> {
     reset: bool,
@@ -399,10 +431,12 @@ fn plan(at: Option<(u64, u64)>, wakes: &WaterWakes) -> Plan<'_> {
             .ticks
             .windows(2)
             .find(|pair| {
-                pair[1]
-                    .1
-                    .iter()
-                    .any(|c| !pair[0].1.iter().any(|p| p.entity == c.entity))
+                pair[1].1.iter().any(|c| {
+                    !pair[0]
+                        .1
+                        .iter()
+                        .any(|p| p.entity == c.entity && p.part == c.part)
+                })
             })
             .map(|pair| (wakes.epoch, pair[0].0))
     }) else {
@@ -439,9 +473,17 @@ fn plan(at: Option<(u64, u64)>, wakes: &WaterWakes) -> Plan<'_> {
     }
 }
 
-/// The seconds since a body last cut the water, `quiet` of them before
-/// these `steps` of `dt` each.
-fn unstirred(quiet: f32, steps: &[(Option<&[WaterCut]>, &[WaterCut])], dt: f32) -> f32 {
+/// The seconds since a body last cut the water or a wave ran on it (`waves`),
+/// `quiet` of them before these `steps` of `dt` each.
+fn unstirred(
+    quiet: f32,
+    steps: &[(Option<&[WaterCut]>, &[WaterCut])],
+    waves: bool,
+    dt: f32,
+) -> f32 {
+    if waves {
+        return 0.0;
+    }
     steps.iter().fold(
         quiet,
         |q, (_, now)| {
@@ -465,7 +507,6 @@ fn stir_gpu(c: &WaterCut, at: Vec2) -> Option<CutGpu> {
         frame: [centre.x, centre.y, c.axis.x, c.axis.y],
         extra: [c.half.x, c.half.y, 0.0, 0.0],
         stir: [kind, s.band.min(c.half.x), s.splash * share, 0.0],
-        press: (s.press * share).extend(0.0).to_array(),
     })
 }
 
@@ -487,7 +528,7 @@ fn cuts_gpu(
         // in the water.
         if now[..i]
             .iter()
-            .any(|p| p.entity == c.entity && p.centre == c.centre)
+            .any(|p| p.entity == c.entity && p.part == c.part && p.centre == c.centre)
         {
             continue;
         }
@@ -495,7 +536,7 @@ fn cuts_gpu(
             // A ragdoll's bones are one entity's.
             let far = |p: &&WaterCut| (p.centre - c.centre).length_squared();
             b.iter()
-                .filter(|p| p.entity == c.entity && p.stir.is_none())
+                .filter(|p| p.entity == c.entity && p.part == c.part && p.stir.is_none())
                 .min_by(|p, q| far(p).total_cmp(&far(q)))
         });
         let speed = was.map_or(0.0, |p| (c.centre - p.centre).length() / dt.max(1e-6));
@@ -520,7 +561,6 @@ fn cuts_gpu(
             frame: [centre.x, centre.y, c.axis.x, c.axis.y],
             extra: [half.x, half.y, 0.0, speed],
             stir: [cells.x, cells.y, 0.0, 0.0],
-            press: [0.0; 4],
         });
     }
     (hulls, presses)
@@ -529,6 +569,8 @@ fn cuts_gpu(
 /// What [`Grid::encode`] records of a frame [`Grid::update`] planned.
 struct Pending {
     wind: bool,
+    /// The wind's ripples run: the transforms are worth their while.
+    ripples: bool,
     surfaces: Vec<(wgpu::BindGroup, Shape, Vec<u64>)>,
     /// Both states are set calm first.
     calm: bool,
@@ -553,6 +595,7 @@ struct Grid {
     uniform: wgpu::Buffer,
     cuts: wgpu::Buffer,
     presses: wgpu::Buffer,
+    waves: wgpu::Buffer,
     wind_group: wgpu::BindGroup,
     spectrum: wgpu::Buffer,
     /// The wakes' epoch and the last tick stepped.
@@ -562,11 +605,12 @@ struct Grid {
     cell: Option<IVec2>,
     /// Whether both states were set calm since the last reset.
     cleared: bool,
-    /// Whether the next step starts from calm water: its hulls settle into
-    /// their dents first.
-    settle: bool,
-    /// The seconds stepped since a body last cut the water.
+    /// The seconds stepped since the water last moved, and since the wind last
+    /// drove it.
     quiet: f32,
+    calm_air: f32,
+    /// Which state is the newest.
+    front: usize,
     pending: Option<Pending>,
 }
 
@@ -611,6 +655,7 @@ fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             entry(4, storage(false)),
             entry(5, store(OUT_FORMAT)),
             entry(7, storage(true)),
+            entry(8, storage(true)),
             entry(
                 6,
                 wgpu::BindingType::Texture {
@@ -765,6 +810,15 @@ impl Grid {
                 mapped_at_creation: false,
             },
         );
+        let waves = crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("water waves"),
+                size: 8 * u64::from(side * side),
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        );
         let group = |from: usize| {
             let tex = wgpu::BindingResource::TextureView;
             device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -807,6 +861,10 @@ impl Grid {
                         binding: 7,
                         resource: presses.as_entire_binding(),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 8,
+                        resource: waves.as_entire_binding(),
+                    },
                 ],
             })
         };
@@ -817,13 +875,15 @@ impl Grid {
             uniform,
             cuts,
             presses,
+            waves,
             wind_group,
             spectrum,
             at: None,
             cell: None,
             cleared: false,
-            settle: false,
             quiet: 0.0,
+            calm_air: f32::INFINITY,
+            front: 0,
             pending: None,
         }
     }
@@ -859,12 +919,16 @@ impl Grid {
             }
         }
         self.at = wakes.ticks.last().map(|(t, _)| (wakes.epoch, *t));
-        self.quiet = if stress.is_none() {
-            unstirred(self.quiet, &ticks.steps, wakes.dt)
+        let passed = ticks.steps.len() as f32 * wakes.dt;
+        self.calm_air = if stress.is_none() {
+            self.calm_air + passed
         } else {
             0.0
         };
-        if self.quiet > QUIET {
+        let waves = !wakes.waves.is_empty();
+        self.quiet = unstirred(self.quiet, &ticks.steps, waves, wakes.dt);
+        let ripples = self.calm_air <= QUIET;
+        if !ripples && self.quiet > CLEARS {
             return false;
         }
         // The cells the square moves at the first step (none without one:
@@ -889,14 +953,18 @@ impl Grid {
         let base = Params {
             size: [0.0, CELL, dt, DAMPING],
             shift: [0.0; 4],
-            centre: [centre.x, centre.y, 0.5f32.powf(dt / FOAM_HALF_LIFE), 0.0],
+            centre: [
+                centre.x,
+                centre.y,
+                0.5f32.powf(dt / FOAM_HALF_LIFE),
+                f32::from(u8::from(waves)),
+            ],
             foam: [0.08, EDGE_FADE, 0.05, CREST],
             stirs: [0.0; 4],
         };
         // A frame planned and never recorded keeps its calm.
         let calm = !std::mem::replace(&mut self.cleared, true)
             || self.pending.as_ref().is_some_and(|p| p.calm);
-        self.settle |= calm;
         let mut params: Vec<u8> = Vec::new();
         let mut cuts: Vec<CutGpu> = Vec::new();
         let mut presses: Vec<[f32; 2]> = Vec::new();
@@ -909,7 +977,6 @@ impl Grid {
             cuts.extend(hulls);
             presses.extend(heads);
             let moved = if k == 0 { shift } else { IVec2::ZERO };
-            let settle = k == 0 && std::mem::take(&mut self.settle);
             let mut p = Params {
                 shift: [
                     moved.x as f32,
@@ -917,13 +984,7 @@ impl Grid {
                     (first + stirs) as f32,
                     (cuts.len() - first - stirs) as f32,
                 ],
-                stirs: [first as f32, stirs as f32, pressed as f32, MAX_DRAFT],
-                centre: [
-                    base.centre[0],
-                    base.centre[1],
-                    base.centre[2],
-                    f32::from(u8::from(settle)),
-                ],
+                stirs: [first as f32, stirs as f32, pressed as f32, 0.0],
                 ..base
             };
             // Only the present motor positions are known. Apply their impulse
@@ -946,8 +1007,13 @@ impl Grid {
         if !presses.is_empty() {
             crate::traffic::write_buffer(queue, &self.presses, 0, bytemuck::cast_slice(&presses));
         }
+        if waves && !(ticks.steps.is_empty() && !ticks.reset) {
+            let points = over(wakes, (centre - at) / CELL, self.side as usize);
+            crate::traffic::write_buffer(queue, &self.waves, 0, bytemuck::cast_slice(&points));
+        }
         self.pending = Some(Pending {
             wind: stress.is_some(),
+            ripples,
             surfaces: Vec::new(),
             calm,
             steps: ticks.steps.len(),
@@ -992,18 +1058,20 @@ impl Grid {
         }
         for k in 0..planned.steps {
             let slot = (k as u64 * SLOT) as u32;
-            pass.set_bind_group(0, &self.groups[0], &[slot]);
+            pass.set_bind_group(0, &self.groups[self.front], &[slot]);
             pass.set_pipeline(press);
             pass.dispatch_workgroups(groups, groups, 1);
-            pass.set_bind_group(0, &self.groups[1], &[slot]);
-            pass.set_pipeline(rows);
-            pass.dispatch_workgroups(self.side, 1, 1);
-            pass.set_pipeline(columns);
-            pass.dispatch_workgroups(self.side, 1, 1);
-            pass.set_pipeline(unrows);
-            pass.dispatch_workgroups(self.side, 1, 1);
+            self.front = 1 - self.front;
+            if planned.ripples {
+                pass.set_bind_group(0, &self.groups[self.front], &[slot]);
+                for pipeline in [rows, columns, unrows] {
+                    pass.set_pipeline(pipeline);
+                    pass.dispatch_workgroups(self.side, 1, 1);
+                }
+                self.front = 1 - self.front;
+            }
         }
-        pass.set_bind_group(0, &self.groups[0], &[compose]);
+        pass.set_bind_group(0, &self.groups[self.front], &[compose]);
         pass.set_pipeline(compose_p);
         pass.dispatch_workgroups(groups, groups, 1);
     }
@@ -1020,6 +1088,10 @@ fn entry_stirs_once_even_when_the_first_frame_spans_the_crossing() {
         axis: Vec2::X,
         draft: Draft::even(Vec2::splat(2.0), 0.1),
         speed: -6.0,
+        part: 0,
+        through: Vec2::ZERO,
+        rim: 0.0,
+        level: 0.0,
         stir: None,
     };
     let mut wakes = WaterWakes {

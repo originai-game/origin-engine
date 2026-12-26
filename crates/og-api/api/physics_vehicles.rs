@@ -29,6 +29,8 @@ pub struct VehicleModel;
 /// Independent wheels on a dynamic chassis: forward +z in 3D, +x in 2D. Four implicit wheels in 3D, two physical wheels in 2D, or up to sixteen VehicleWheel children in either profile. Game code copies vehicleWheels poses to its own Transforms; the engine draws no wheels.
 /// Suspension stiffness and damping are per chassis kilogram. Drive and brake are wheel torques in N·m. Grip is the real friction coefficient multiplied by the ground friction. New numeric tuning fields are off at zero.
 /// 3D wheels cast the full suspension droop, skip sensors and honour ContactHook.
+/// Driving through water needs nothing more: the wheels raise the bow wave, side sheets and wake, throw spray, and drip and leave wet tracks after.
+#[og::aliases("car, truck, car splash wake, vehicle drives through water, ford a river, wade, tyre spray, wet tyre tracks, aquaplaning")]
 #[og::component]
 pub struct Vehicle {
     /// The accelerator, -1 (reverse) to 1. Set it every tick.
@@ -159,6 +161,18 @@ pub struct Vehicle {
     #[og::min(0)]
     #[og::tunable]
     pub rollingResistance: f32,
+    /// What a cubic metre of water weighs against it. In og.Water, og.WaterSurface or og.WaterLine each wheel parts the water it stands in, is held back and a little up by it and drives with its tread; the chassis is held back as a hull is. A light vehicle feels less, so that it never floats off its wheels: og.Buoyancy floats one. 0: it feels no water.
+    #[og::default(1000)]
+    #[og::min(0)]
+    #[og::unit(kgPerM3)]
+    #[og::tunable]
+    pub waterDensity: f32,
+    /// How much of its grip water takes from a wheel, more the deeper and the faster; 0 none.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub waterGrip: f32,
     /// 3D steering blend from parallel (zero) to Ackermann (one).
     #[og::min(0)]
     #[og::max(1)]
