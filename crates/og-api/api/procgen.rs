@@ -1719,6 +1719,8 @@ pub struct RoadsDesc {
     pub section: CorridorSection,
     /// How the section changes along each road. On by default; every amount 0 keeps one section from end to end.
     pub vary: CorridorVaryDesc,
+    /// Other surfaces along each road, painted over its parts' layers, a later one over an earlier, and under `vary`'s mud and rock; at most 8.
+    pub surfaces: List<RoadSurfaceDesc>,
     /// Metres the road's height is smoothed over along it.
     #[og::default(40)]
     #[og::min(0)]
@@ -3240,6 +3242,64 @@ pub struct CorridorSection {
     /// It may raise the ground (fills, embankments).
     #[og::default(true)]
     pub raise: bool,
+}
+
+/// What a road's surface lies by.
+pub enum RoadSurfaceNear {
+    /// The whole road.
+    any,
+    /// Its bridges, off their ends: a bridge's own deck is its section's part.
+    bridge,
+    /// Its fords.
+    ford,
+    /// Its own two ends.
+    end,
+}
+
+/// A layer that takes over a road's paint for a stretch: gravel where it climbs, slabs at a bridge's ends, mud here and there. It lies where every rule given has it, and breaks up in patches into what it meets.
+#[og::desc]
+pub struct RoadSurfaceDesc {
+    /// The terrain layer it paints, 0 to 15.
+    #[og::max(15)]
+    pub layer: u32,
+    /// The section's parts it covers, by name; none: the whole section.
+    pub parts: List<String>,
+    /// Metres along the road it starts at.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub from: f32,
+    /// Metres along the road it stops at; 0 its end.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub to: f32,
+    /// What it lies by.
+    pub near: RoadSurfaceNear,
+    /// Metres along the road it reaches from what it lies by.
+    #[og::default(12)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub within: f32,
+    /// Only where the road rises or falls at least this much per metre; 0 anywhere.
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(ratio)]
+    pub climb: f32,
+    /// About how much of the road its rules leave it covers, in stretches by the road's seed.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub share: f32,
+    /// About how long those stretches are.
+    #[og::default(40)]
+    #[og::min(1)]
+    #[og::unit(m)]
+    pub length: f32,
+    /// Metres along the road it breaks up over where it starts and stops.
+    #[og::default(8)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub fade: f32,
 }
 
 /// How a road's section changes along it: its parts' widths and tops from noise by the distance along the road, and from what the road does there (bends, climbs, low ground, rock). Its graded ground, paint, mesh and collider follow it alike, and it comes back to the plain section at a bridge. The section's whole width is the most a road reaches, so the outermost part gives way to the ones inside it. A part lying lower than the parts either side of it is worn: a wheel rut.

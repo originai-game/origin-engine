@@ -21,6 +21,7 @@ use crate::ground::{At, Ground};
 use crate::pavement::{Pavement, Road};
 use crate::region::{Field, Lattice};
 use crate::spline::{Line, Profile, inside, smooth};
+use crate::surface::{Spread, Surface};
 use crate::vary::{self, Lies, Shape, Vary};
 use og_core::glam::Vec3;
 use og_render_data::terrain::MAX_TERRAIN_LAYERS;
@@ -358,6 +359,7 @@ pub fn conform(
         shape: None,
         vary: &Vary::EVEN,
         lies: &[],
+        spreads: &[],
         skip,
         banks: &banks,
         wide: 0.0,
@@ -435,6 +437,8 @@ pub(crate) struct Bed<'a> {
     pub shape: Option<&'a Shape>,
     pub vary: &'a Vary,
     pub lies: &'a [Lies],
+    /// What it is surfaced with along it.
+    pub spreads: &'a [Spread],
     /// Distance ranges it leaves the ground in.
     pub skip: &'a [[f64; 2]],
     pub banks: &'a [Banks],
@@ -459,14 +463,15 @@ impl Bed<'_> {
 
     /// [`conform`], each sample a function of its place, its height and its
     /// weight alone. `distance` takes where in the section each sample lies,
-    /// and `marks` how much of it is mud and how much rock.
+    /// and `marks` how much of it is mud, how much rock and how much each of its
+    /// surfaces.
     pub fn grade(
         &self,
         lattice: &Lattice,
         heights: &mut Field<f32>,
         mut weight: Option<&mut Field<f32>>,
         mut distance: Option<&mut Field<f32>>,
-        mut marks: Option<&mut [Field<f32>; 2]>,
+        mut marks: Option<&mut [Field<f32>]>,
     ) {
         let Bed {
             line,
@@ -474,6 +479,7 @@ impl Bed<'_> {
             shape,
             vary,
             lies,
+            spreads,
             skip,
             banks,
             wide,
@@ -784,7 +790,12 @@ impl Bed<'_> {
                     let cover = ((whole - painted) / cell + 0.5).clamp(0.0, 1.0);
                     let lie = vary::lie(lies, line, skip, k as usize, t);
                     let rules = [(vary.mud, 0x6d75_6400), (vary.rock, 0x726f_636b)];
-                    for ((mark, lie), (by, salt)) in marks.iter_mut().zip(lie).zip(rules) {
+                    let (lain, spread) = marks.split_at_mut(rules.len());
+                    for (mark, s) in spread.iter_mut().zip(spreads) {
+                        let v = s.cover([x, z], painted, k as usize, t, cell) as f32;
+                        mark.data[at] = mark.data[at].max(v);
+                    }
+                    for ((mark, lie), (by, salt)) in lain.iter_mut().zip(lie).zip(rules) {
                         let strong = (lie * f64::from(by)).min(1.0);
                         let v = (cover * vary.patch([x, z], strong, salt)) as f32;
                         mark.data[at] = mark.data[at].max(v);
@@ -909,14 +920,21 @@ pub struct Grader<'a> {
     /// (the nearest line's, within its bed and shoulders; infinite elsewhere
     /// and under bridges with [`HEADROOM`]).
     pub distance: Field<f32>,
-    /// How much of each sample the roads' mud and their bare rock cover.
-    pub marks: [Field<f32>; 2],
+    /// How much of each sample the roads' mud, their bare rock and each of
+    /// their surfaces cover.
+    pub marks: Vec<Field<f32>>,
+    surfaces: &'a [Surface],
     /// The lines laid so far.
     laid: Pavement,
 }
 
 impl<'a> Grader<'a> {
-    pub fn new(lattice: &'a Lattice, region: crate::region::Region) -> Grader<'a> {
+    /// A grader of lines surfaced with `surfaces`.
+    pub fn new(
+        lattice: &'a Lattice,
+        region: crate::region::Region,
+        surfaces: &'a [Surface],
+    ) -> Grader<'a> {
         Grader {
             lattice,
             weight: Field {
@@ -927,10 +945,13 @@ impl<'a> Grader<'a> {
                 region,
                 data: vec![f32::INFINITY; region.len()],
             },
-            marks: [0; 2].map(|_| Field {
-                region,
-                data: vec![0.0; region.len()],
-            }),
+            marks: (0..2 + surfaces.len())
+                .map(|_| Field {
+                    region,
+                    data: vec![0.0; region.len()],
+                })
+                .collect(),
+            surfaces,
             laid: Pavement::default(),
         }
     }
@@ -1068,12 +1089,19 @@ impl<'a> Grader<'a> {
         let shape = Shape::new(section, vary, &line, &bridges, &lies);
         if line.stations.len() >= 2 {
             let banks = banks(Ground::new(lattice, height), &line, section);
+            let spreads = (self.surfaces.iter().enumerate())
+                .map(|(k, s)| {
+                    Spread::new(s, k, section, vary.seed, &line, &bridges, &fords)
+                        .map_err(|e| format!("roads.surfaces[{k}]: {e}"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
             let bed = Bed {
                 line: &line,
                 section,
                 shape: shape.as_ref(),
                 vary,
                 lies: &lies,
+                spreads: &spreads,
                 skip: &bridges,
                 banks: &banks,
                 wide: 0.0,
@@ -1081,7 +1109,7 @@ impl<'a> Grader<'a> {
                 after: Some((&self.laid, self.laid.roads().len())),
             };
             let (weight, distance) = (&mut self.weight, &mut self.distance);
-            let marks = Some(&mut self.marks);
+            let marks = Some(&mut self.marks[..]);
             bed.grade(lattice, height, Some(weight), Some(distance), marks);
         }
         self.laid.add(Road {

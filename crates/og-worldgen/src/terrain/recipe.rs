@@ -1329,6 +1329,12 @@ impl Stage for MaterialsStage {
 }
 
 /// [`crate::road::Roads`] over the region: global (routes cross it).
+/// What a roads stage writes, its surfaces last.
+const ROAD_PORTS: [&str; 8 + crate::surface::SURFACES] = [
+    "heights", "weight", "lines", "blocked", "sites", "distance", "mud", "rock", "surface0",
+    "surface1", "surface2", "surface3", "surface4", "surface5", "surface6", "surface7",
+];
+
 struct RoadsStage {
     roads: crate::road::Roads,
     /// Half the terrain's size: lattice metres minus it are terrain-centred.
@@ -1354,9 +1360,7 @@ impl Stage for RoadsStage {
         }
     }
     fn writes(&self) -> &'static [&'static str] {
-        &[
-            "heights", "weight", "lines", "blocked", "sites", "distance", "mud", "rock",
-        ]
+        &ROAD_PORTS[..8 + self.roads.surfaces.len()]
     }
     fn reach(&self) -> Reach {
         Reach::Global
@@ -1373,6 +1377,7 @@ impl Stage for RoadsStage {
             sea,
             section,
             vary,
+            surfaces,
             smooth,
             camber,
         } = &self.roads;
@@ -1435,6 +1440,10 @@ impl Stage for RoadsStage {
         option(h, *sea);
         section.params(h);
         vary.params(h);
+        h.write_u64(surfaces.len() as u64);
+        for s in surfaces {
+            s.params(h);
+        }
         h.write_u64(self.half[0].to_bits());
         h.write_u64(self.half[1].to_bits());
         match sites {
@@ -1498,8 +1507,7 @@ impl Stage for RoadsStage {
                 s.score.to_bits(),
             ]);
         }
-        let [mud, rock] = done.marks;
-        Ok(vec![
+        let mut out = vec![
             Layer::F32(heights),
             Layer::F32(done.weight),
             Layer::Table(super::Road::table(&done.roads, self.half)),
@@ -1509,9 +1517,9 @@ impl Stage for RoadsStage {
                 data: sites,
             }),
             Layer::F32(done.distance),
-            Layer::F32(mud),
-            Layer::F32(rock),
-        ])
+        ];
+        out.extend(done.marks.into_iter().map(Layer::F32));
+        Ok(out)
     }
 }
 

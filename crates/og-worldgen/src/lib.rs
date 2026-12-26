@@ -39,6 +39,7 @@ mod solid;
 pub mod spline;
 pub mod strata;
 pub mod succession;
+pub mod surface;
 pub mod terrain;
 pub mod vary;
 pub mod volume;

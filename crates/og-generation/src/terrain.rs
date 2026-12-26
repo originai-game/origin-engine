@@ -148,6 +148,7 @@ pub fn terrain_recipe(
                 sea: None,
                 section: corridor_section(&r.section),
                 vary: corridor_vary(&r.vary),
+                surfaces: r.surfaces.iter().map(surface).collect(),
                 smooth: r.smooth,
                 camber: r.camber,
             }),
@@ -927,6 +928,27 @@ fn stone<'a>(
 }
 
 /// A laid road on the wire.
+fn surface(s: &wire::RoadSurfaceDesc) -> og_worldgen::surface::Surface {
+    use og_worldgen::surface::{Near, Surface};
+    Surface {
+        layer: s.layer,
+        parts: s.parts.clone(),
+        from: s.from,
+        to: s.to,
+        near: match s.near {
+            wire::RoadSurfaceNear::Any => Near::Any,
+            wire::RoadSurfaceNear::Bridge => Near::Bridge,
+            wire::RoadSurfaceNear::Ford => Near::Ford,
+            wire::RoadSurfaceNear::End => Near::End,
+        },
+        within: s.within,
+        climb: s.climb,
+        share: s.share,
+        length: s.length,
+        fade: s.fade,
+    }
+}
+
 fn terrain_road(d: &wire::TerrainDesc, r: &og_worldgen::terrain::Road) -> wire::TerrainRoad {
     let range = |v: &[[f32; 2]]| v.iter().map(|&[a, b]| Vec2::new(a, b)).collect();
     wire::TerrainRoad {
