@@ -247,6 +247,15 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
         }),
         "riverLength": field.generated.map(|(_, r)| milli(r as f64)),
         "roads": roads(&field, doc.generate.as_ref(), &g),
+        "cliffs": (!field.cliffs.faces.is_empty()).then(|| {
+            let c = &field.cliffs;
+            let bytes = size_of_val(&c.vertices[..]) + size_of_val(&c.indices[..]);
+            json!({
+                "faces": c.faces.len(),
+                "triangles": c.indices.len() / 3,
+                "megabytes": milli(bytes as f64 / 1e6),
+            })
+        }),
         "histogram": { "bins": histogram, "range": [milli(lo as f64), milli(hi as f64)] },
         "final": stats(&g, &field.heights),
         "stages": records,

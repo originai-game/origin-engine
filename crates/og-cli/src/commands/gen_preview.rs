@@ -17,7 +17,8 @@
 //!   with its time in ms and its `change` from the stage before (net and
 //!   mean metres per sample, the largest, volume in m³); each layer's
 //!   coverage; its `roads`, each with its length and where it fords or bridges
-//!   water (and the flow there, by which `ford` and `deep` choose); each
+//!   water (and the flow there, by which `ford` and `deep` choose); its
+//!   `cliffs`' faces, triangles and megabytes; each
 //!   scatter projected onto it (points, per hectare, points
 //!   outside or in holes); and the timings.
 //! - `hillshade.png` (sun from the top left), `height.png` (low green to
@@ -254,6 +255,13 @@ impl crate::action::Action for PreviewTerrainAction {
                     "net {} m, max {} m",
                     c["net"], c["maxAbs"]
                 )),
+            );
+        }
+        if let Some(c) = report["cliffs"].as_object() {
+            let _ = writeln!(
+                human,
+                "  rock faces (cliffs, falls, river steps): {}, {} triangles, {} MB as cooked",
+                c["faces"], c["triangles"], c["megabytes"]
             );
         }
         for (k, road) in report["roads"].as_array().into_iter().flatten().enumerate() {
