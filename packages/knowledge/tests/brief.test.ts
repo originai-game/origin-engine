@@ -174,6 +174,9 @@ test("a skin's pictures are held to the game's own once it has any", () => {
   expect(screen.avoid.join()).not.toContain("text, letters");
   // 1536 * 6 / 13 is 708.9: the nearest 16 is 704.
   expect([screen.image!.width, screen.image!.height, screen.image!.transparent]).toEqual([1536, 704, false]);
+  // The world's own light is on the frame: a warm interior gives its interface no golden tint.
+  const lit = artBrief(presetLook("realistic-indoor"), "uiScreen", "a depth gauge", { references: ["play.png"] });
+  expect(lit.prompt).not.toMatch(/warm|golden/i);
   // Before the first screen there is only the style to go by.
   const first = artBrief(look, "uiScreen", "a boss bar");
   expect(first.references[0]!.role).toBe("style");

@@ -45,13 +45,13 @@ const SKIN_LINES: Readonly<Partial<Record<ArtKind, (of: boolean, grid: boolean) 
   uiScreen: (of) => [
     ...(of ? ["Scene: image 1 is a frame of the running game. Keep its scene, camera and light exactly as they are; take away any interface it shows and draw this one over it."] : []),
     "Content: exactly the elements and the words named above, spelled so, and nothing else.",
-    "Pieces: each element is an object made for this game, with a silhouette, a material and an edge of its own, all of one set under one light; none is a flat card, a thin-lined box or a web page's panel.",
+    "Design: one idea from this game's world, said by every element: its lettering, its shapes, its colours. It may be an ornate object, cut paper, light on glass, or bare lettering and a few exact lines; whichever it is, all of it is one set, and nobody would take it for another game's or for a web page's cards and thin-lined boxes.",
     "States: what is chosen, recharging, spent or low looks it at a glance.",
     "Layout: every word reads at the size it is played at, nothing overlaps, every piece keeps clear of the screen's edge, and over play the middle stays open.",
   ],
   uiPart: (of, grid) => [
     ...(of ? [`Set: a production sprite of the approved screen in image 1: the same materials, ornament, edges and light, ${grid ? "redrawn on its own pixel grid" : "painted at high resolution"}.`] : []),
-    "View: one object alone, seen perfectly straight on with no perspective or turn, centred with a small even margin, its level edges straight and level.",
+    "View: one object alone, seen perfectly straight on with no perspective, centred with a small even margin, its edges straight, and level unless it is named above as leaning.",
     "Openings: each channel, window or socket named above is a hole cut clean through the object, as clear as the area round it, with nothing painted in it: no liquid, no dark fill, no checkerboard. Each plate, ribbon or board named above is one calm, even, empty surface.",
   ],
   uiState: () => [
@@ -168,16 +168,20 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
   const metres = options.metres ?? (DEFAULT_METRES[kind] ?? 1);
   const surface = kind === "material" || kind === "facade";
   const uiSpec: UiKindSpec | null = isUi(kind) ? UI_KINDS[kind] : null;
+  // A piece of the interface over the game's own frame: the frame shows the world, whose light and tint are not the interface's.
+  const overFrame = uiSpec !== null && SKIN_LINES[kind] !== undefined;
+  const framed = overFrame && (options.references ?? []).length > 0;
   const lines: string[] = [opening(kind, what, medium, metres)];
-  const avoid: string[] = [...(style?.artBible.avoid ?? [])];
+  const avoid: string[] = [...(framed ? [] : (style?.artBible.avoid ?? []))];
 
-  if (style) lines.push(`Style: ${style.name}. ${style.descriptor} ${style.artBible.direction}`);
+  if (framed) lines.push(`World: ${style ? `the game is drawn in the style ${style.name}` : "the game is drawn realistically"}, as image 1 shows. The interface belongs to that world and has a design of its own; the light, the haze and the tint of the scene are not on it.`);
+  else if (style) lines.push(`Style: ${style.name}. ${style.descriptor} ${style.artBible.direction}`);
   else if (look.extends === null && Object.keys(art).length === 0) lines.push("Realistic (engine default): natural proportions, materials and surface detail. No stylised art contract, imposed palette, outline or polygon budget.");
   const made = style?.look.authored?.find((a) => a.kind === kind);
   if (made) lines.push(`Authored: this style's ${kind} art is made for it, not something the engine adds: ${made.what}.`);
   // A mask: the engine colours it.
   const mask = kind === "effectPart";
-  const mood = mask ? null : look.mood ?? style?.look.mood ?? null;
+  const mood = mask || overFrame ? null : look.mood ?? style?.look.mood ?? null;
   if (mood) lines.push(`Mood: ${mood === "high-contrast" ? "high contrast" : mood}: ${MOOD_WORDS[mood]}. The frame's own grading adds the rest, so keep the colours true to the palette rather than tinted.`);
 
   // The palette.
@@ -199,7 +203,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
   const dither = word(palette.dither, "none");
   if (dither !== "none") said.push(`tones between two colours mixed by a ${dither} dither pattern, never a smooth gradient`);
   else if (colours.length > 0) said.push("tones in flat bands of these colours, no dithering");
-  if (style && !mask) said.push(`${style.palette.size}; ${lower(style.palette.rules).replace(/\.$/, "")}`);
+  if (style && !mask && !framed) said.push(`${style.palette.size}; ${lower(style.palette.rules).replace(/\.$/, "")}`);
   if (said.length > 0) lines.push(`Palette: ${said.join("; ")}.`);
 
   // Sizes: a pixel grid for images, texels for surfaces and models.
@@ -463,7 +467,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
       lines.push(`Line: the engine draws a ${width}-pixel ${named} outline round the model; paint none into the texture.`);
       avoid.push("outlines painted into the texture");
     } else lines.push(`Line: a ${named} line about ${width} pixels wide at the size it is seen.`);
-  } else if (style?.assets.outlinePx && !mask) {
+  } else if (style?.assets.outlinePx && !mask && !framed) {
     const spec = style.assets.outlinePx.trim();
     const none = /^0(\s|$)/.exec(spec);
     lines.push(none ? `Line: none${spec.length > 1 ? ` ${spec.slice(1).trim()}` : ", no outline"}.` : `Line: ${spec}.`);
