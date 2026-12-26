@@ -149,8 +149,8 @@ pub(crate) fn library_images(
                 bytes.clone()
             } else {
                 let checked = crate::cook::source_path::checked(module, &asset)
-                    .map_err(|e| format!("{path}: {e}"))?;
-                std::fs::read(checked).map_err(|e| format!("{path}: {e}"))?
+                    .map_err(|e| format!("{asset}: {e}"))?;
+                std::fs::read(checked).map_err(|e| format!("{asset}: {e}"))?
             };
             images.insert(
                 format!("{}{path}", "../".repeat(rel.matches('/').count())),
