@@ -49,3 +49,16 @@ test("density thins them out and leaves the rest where they stood",()=>{
   expect(og.procgen.dress({...step,layers:[{density:new Float32Array(3)}]}).ok).toBe(false);
   expect(og.procgen.dress({...step,layers:[{radius:0.001}]}).ok).toBe(false);
 });
+
+test("clusters gather them into patches and leave those within one where they stood",()=>{
+  const at=(p:{x:number;y:number;z:number})=>`${p.x},${p.y},${p.z}`;
+  const all=put({radius:0.1}),kept=put({radius:0.1,clusterScale:1,clusterThreshold:0.55});
+  const every=new Set(all.map(at));
+  expect(kept.every(p=>every.has(at(p)))).toBe(true);
+  expect(kept.length/all.length).toBeGreaterThan(0.2);
+  expect(kept.length/all.length).toBeLessThan(0.6);
+  // Thinned evenly to as many, one's neighbours within 0.25 m would fall to the same share.
+  const near=(of:typeof all)=>of.reduce((n,p)=>n+of.filter(q=>q!==p&&Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z)<0.25).length,0)/of.length;
+  expect(near(kept)/near(all)).toBeGreaterThan(1.4*kept.length/all.length);
+  expect(og.procgen.dress({...step,layers:[{clusterThreshold:1.1}]}).ok).toBe(false);
+});
