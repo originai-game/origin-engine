@@ -110,6 +110,8 @@ pub struct SeaForm {
     pub size: Vec2,
     /// Its seabed: the waves shoal and break over it and run up the shore.
     pub shore: Option<WaterShore>,
+    /// How much spray and spindrift its breaking crests throw (0: none).
+    pub mist: f32,
 }
 
 /// Still water within an outline: a lake, a pond, a pool. Its waves are

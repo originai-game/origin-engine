@@ -51,7 +51,7 @@ pub struct Water {
     /// The foam's colour.
     #[og::default(0.95, 0.97, 1)]
     pub foam: Color,
-    /// How much foam every source lays down: whitecaps, surf, white water, wakes, falls and where the water meets geometry (0: none, 1: as nature does).
+    /// How much foam every source lays down on the water: whitecaps, surf, white water, wakes, falls and where the water meets geometry (0: none, 1: as nature does).
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(4)]
@@ -142,6 +142,13 @@ pub struct Sea {
     #[og::unit(ratio)]
     #[og::tunable]
     pub shoreWaves: f32,
+    /// How much spray and spindrift its breaking crests throw (0: none, 1: as the wind and the crests' steepness ask), whatever og.Water's foamAmount.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub mist: f32,
 }
 
 /// An og.Water's form: still water within an outline, a lake, a pond or a pool. Its ripples and waves are og.Wind's, as far as the water lies open to it; they are drawn only, so og.physics.waterHeight and og.Buoyancy see its rest level (and an og.WaterSurface's heights). Needs an og.Water on the same entity; og.Water alone is this form at its defaults.

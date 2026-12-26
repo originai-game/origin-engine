@@ -205,6 +205,7 @@ impl Ctx<'_> {
             endless,
             size,
             shore,
+            mist: sea.mist.max(0.0),
         }
     }
 }
