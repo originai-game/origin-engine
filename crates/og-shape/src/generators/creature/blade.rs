@@ -17,6 +17,21 @@ const LOOSE: [f64; STRETCHES + 1] = [0.0, 0.08, 0.25, 0.45, 0.65, 0.8, 0.9, 0.96
 /// How deep its root stands in the limb's flesh, a share of the way to the
 /// limb's middle.
 const SUNK: f64 = 0.2;
+/// Where a loose blade is cut across, a share of half its width from its
+/// shaft, and how thick it is there over the shaft: a stiff quill between two
+/// thin vanes that close at their edges.
+const VANES: [(f64, f64); 7] = [
+    (-1.0, 0.0),
+    (-0.55, 0.16),
+    (-0.14, 0.24),
+    (0.0, 1.0),
+    (0.14, 0.24),
+    (0.55, 0.16),
+    (1.0, 0.0),
+];
+/// How far along it a loose blade has come up out of the flesh it is rooted
+/// in (a share of its length): past that it lies over it.
+const UNDER: f64 = 0.3;
 /// How thick the web is midway between two blades, and a blade at its tip,
 /// over the blade's root.
 const WEB: f64 = 0.35;
@@ -25,7 +40,7 @@ const TIP: f64 = 0.2;
 /// How wide a loose blade is `t` of the way along, a share of its width: a
 /// quill at its root, round at its tip.
 fn wide(t: f64) -> f64 {
-    let quill = (0.3 + 7.0 * t).min(1.0);
+    let quill = (0.2 + 3.2 * t).min(1.0);
     let round = ((t - 0.7) / 0.3).max(0.0);
     quill * (1.0 - 0.96 * round * round).sqrt()
 }
@@ -96,6 +111,8 @@ struct Placed {
     /// How far it turns by its tip (radians): along its row, out of its face.
     bend: f64,
     bow: f64,
+    /// How far it turns from one edge to the other (radians), out of its face.
+    cup: f64,
     bones: Vec<(u16, f64)>,
 }
 
@@ -139,6 +156,7 @@ impl Placed {
             width: key(|b| b.width, at) * strand.girth,
             bend: key(|b| b.bend, at),
             bow: hand * key(|b| b.bow, at),
+            cup: hand * key(|b| b.cup, at),
             bones: held,
         }
     }
@@ -166,6 +184,37 @@ impl Placed {
         let across = self.across * cos(a) - self.run * sin(a);
         (across, self.face * cos(b) - run * sin(b))
     }
+
+    /// `x` of the way from its shaft to an edge (-1..1), `t` along it, and
+    /// out of its face there: an even arc across.
+    fn vane(&self, x: f64, t: f64) -> (DVec3, DVec3) {
+        let (across, face) = self.frame(t);
+        let (off, turn) = (0.5 * self.width * wide(t) * x, 0.5 * self.cup * x);
+        let (on, down) = if turn.abs() < 1e-6 {
+            (1.0, 0.5 * turn)
+        } else {
+            (sin(turn) / turn, (1.0 - cos(turn)) / turn)
+        };
+        let at = self.middle(t) + (across * on - face * down) * off;
+        (at, face * cos(turn) + across * sin(turn))
+    }
+}
+
+/// How far `line` is to move `out` until each of it stands `clear` of the
+/// flesh of `strand`: all of it together, so that it keeps its shape.
+fn lift(strand: &Strand, line: &[DVec3], out: DVec3, clear: f64) -> f64 {
+    let mut up = 0.0;
+    for _ in 0..12 {
+        let short = line
+            .iter()
+            .map(|&p| clear - strand.hit(p + out * up).distance)
+            .fold(0.0, f64::max);
+        if short <= 1e-5 * strand.girth {
+            break;
+        }
+        up += short;
+    }
+    up
 }
 
 /// A part as it is laid, each point with a front and a back.
@@ -195,7 +244,63 @@ impl Sheet {
         self.indices.extend([q, p, r, r, p, s].map(|i: u32| i + 1));
     }
 
-    fn row(&mut self, placed: &[Placed], row: &Blades, girth: f64, band: [f64; 2]) {
+    /// Loose blades: each its own, cupped across, over the flesh of the limb
+    /// they are rooted on.
+    fn loose(&mut self, strand: &Strand, placed: &[Placed], row: &Blades, band: [f64; 2]) {
+        const N: usize = VANES.len();
+        let thick = 0.5 * row.thick * strand.girth;
+        for (k, p) in placed.iter().enumerate() {
+            // Out of the flesh on the side it is rooted on.
+            let ring = strand.ring(root(row, k));
+            let out = p.face
+                * if p.face.dot(p.root - ring.at) < 0.0 {
+                    -1.0
+                } else {
+                    1.0
+                };
+            let deep = strand.hit(p.root).distance.min(0.0);
+            let mut last: Option<[u32; N]> = None;
+            for (j, &t) in LOOSE.iter().enumerate() {
+                let up = (t / UNDER).min(1.0);
+                let laid = VANES.map(|(x, _)| p.vane(x, t));
+                let clear = deep * (1.0 - up) + 2.0 * thick * up;
+                let rise = out * lift(strand, &laid.map(|l| l.0), out, clear);
+                let line = core::array::from_fn(|i| {
+                    let ((x, share), (at, face)) = (VANES[i], laid[i]);
+                    let at = at + rise;
+                    let closed = t == 0.0 || t == 1.0;
+                    let half = if closed {
+                        0.0
+                    } else {
+                        share * thick * (1.0 - (1.0 - TIP) * t)
+                    };
+                    let u = (k as f64 + 0.5 + 0.5 * x) / row.count as f64;
+                    self.point(
+                        at,
+                        face * half,
+                        [u, band[0] + (band[1] - band[0]) * t],
+                        &p.bones,
+                    )
+                });
+                if let Some(before) = last {
+                    for i in 0..N - 1 {
+                        // Not cut between two points where it is closed, or
+                        // its front and its back would share the cut.
+                        let shut = |i: usize, t: f64| t == 0.0 || t == 1.0 || VANES[i].1 == 0.0;
+                        let turned = shut(i, LOOSE[j - 1]) && shut(i + 1, t);
+                        self.quad([before[i], before[i + 1], line[i], line[i + 1]], turned);
+                    }
+                }
+                last = Some(line);
+            }
+        }
+    }
+
+    fn row(&mut self, strand: &Strand, placed: &[Placed], row: &Blades, band: [f64; 2]) {
+        if row.web == 0.0 {
+            return self.loose(strand, placed, row, band);
+        }
+        let girth = strand.girth;
         // Where along a blade: evenly, and where its web ends.
         let mut ts = LOOSE;
         if row.web > 0.0 {
@@ -359,7 +464,7 @@ pub(super) fn parts<'a>(c: &'a Creature, strands: &[Strand]) -> Vec<(Part, Vec<L
                     // A hair in from its neighbours' bands.
                     let inset = 0.004 * (r.band[1] - r.band[0]);
                     let band = [r.band[0] + inset, r.band[1] - inset];
-                    s.row(&placed, r.row, strand.girth, band);
+                    s.row(strand, &placed, r.row, band);
                 }
             }
             let normals = vertex_normals(&s.points, &s.indices);

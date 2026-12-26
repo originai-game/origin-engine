@@ -141,6 +141,7 @@ fn limb(l: wire::CreatureLimb) -> Limb {
                         sweep: degrees(b.sweep),
                         bend: degrees(b.bend),
                         bow: degrees(b.bow),
+                        cup: degrees(b.cup),
                         roll: degrees(b.roll),
                     })
                     .collect(),
@@ -148,6 +149,7 @@ fn limb(l: wire::CreatureLimb) -> Limb {
                 marks: marks(r.marks),
                 shaft: (colour(r.shaft.color), r.shaft.width.into()),
                 margin: (colour(r.margin.color), r.margin.width.into()),
+                edge: r.margin_strength.into(),
                 barbs: r.barbs.into(),
                 barb: degrees(r.barb_angle),
                 relief: r.barb_relief.into(),
