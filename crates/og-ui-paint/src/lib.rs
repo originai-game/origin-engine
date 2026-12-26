@@ -198,6 +198,9 @@ struct Fx {
     /// each was drawn from ([`PaintRenderer::print`]).
     kept: Vec<bool>,
     prints: Vec<u64>,
+    /// The revisions of the images each filter group drew last frame
+    /// ([`PaintRenderer::images_drawn`]).
+    images: Vec<Option<u64>>,
     /// Pre-material subtree/filter cache per filter group so time-animated
     /// custom materials re-run only `materials.record(...)` instead of
     /// re-rasterizing the subtree and filter chain every frame.
@@ -1128,6 +1131,7 @@ impl PaintRenderer {
                 binds: Vec::new(),
                 kept: Vec::new(),
                 prints: Vec::new(),
+                images: Vec::new(),
                 pre_material_kept: Vec::new(),
                 pre_material_views: Vec::new(),
                 captures: Vec::new(),
@@ -1295,9 +1299,7 @@ impl PaintRenderer {
         // A filter group keeps its drawn result when it is drawn from what
         // the last one was: the same layer and filter, the same instances
         // and the same tables they read. Every other is drawn again.
-        let prints: Vec<u64> = (0..self.layers.len())
-            .map(|k| self.print(k, revisions))
-            .collect();
+        let prints: Vec<u64> = (0..self.layers.len()).map(|k| self.print(k)).collect();
         let fx = self.fx.get_mut();
         fx.materials.prune(self.layers.len());
         if self.layers.iter().any(|l| {
@@ -1329,16 +1331,9 @@ impl PaintRenderer {
     /// What filter group `k`'s drawn result is made from, hashed without
     /// allocating: its layer, filter and material, its instances and what they
     /// bind, and only the table entries they reference.
-    fn print(&self, k: usize, revisions: u64) -> u64 {
-        let l = &self.layers[k];
-        let mask_rev = l
-            .filter
-            .primitives
-            .iter()
-            .any(|p| matches!(p.op, UiFilterOp::Image { .. }))
-            .then_some(revisions);
+    fn print(&self, k: usize) -> u64 {
         print_layer(
-            l,
+            &self.layers[k],
             self.scale,
             &self.gpu,
             &self.binds,
@@ -1346,8 +1341,28 @@ impl PaintRenderer {
             &self.gradient_rows,
             &self.stop_rows,
             &self.transform_rows,
-            mask_rev,
         )
+    }
+
+    /// The revisions of the images filter group `k` draws and its filter
+    /// reads, hashed ([`GroupCx::texture_revision`]): they may change with
+    /// no change in the paint. `None` when one is drawn on the GPU.
+    fn images_drawn(&self, k: usize, cx: &GroupCx<'_>) -> Option<u64> {
+        use std::hash::{Hash, Hasher};
+        let l = &self.layers[k];
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for p in &l.filter.primitives {
+            if let UiFilterOp::Image { texture, .. } = p.op {
+                (cx.texture_revision)(texture)?.hash(&mut h);
+            }
+        }
+        let quads = &self.binds[l.quad_inst as usize + 1..l.end_inst as usize];
+        for bind in quads.iter().flatten() {
+            if let PaintBind::Texture(texture) = *bind {
+                (cx.texture_revision)(texture)?.hash(&mut h);
+            }
+        }
+        Some(h.finish())
     }
 
     /// Each main-list backdrop's batch lead ([`Step::Backdrops`]), and
@@ -2749,8 +2764,9 @@ impl PaintRenderer {
     /// group reads that group's layer as drawn so far. Runs every frame
     /// before the main draw (it frees the last frame's filter targets but
     /// the results it keeps). A filter group's result is kept while what
-    /// it holds is as it was drawn (no upload changed its quads or the
-    /// tables they read, and every group in it is kept) and its material,
+    /// it holds is as it was drawn (no upload changed its quads, the
+    /// tables or the images they read, and every group in it is kept) and
+    /// its material,
     /// if any, reads no time and is the shader it was drawn with: its
     /// layer is neither drawn nor filtered again. Returns the draws.
     pub fn record_groups(&self, encoder: &mut dyn Passes, cx: &GroupCx<'_>) -> u32 {
@@ -2760,6 +2776,7 @@ impl PaintRenderer {
         fx.kept.resize(n, false);
         fx.pre_material_kept.resize(n, false);
         fx.pre_material_views.resize(n, None);
+        fx.images.resize(n, None);
         fx.results.resize(n, None);
         fx.views.resize(n, None);
         // Innermost first, so a group sees whether the ones in it keep.
@@ -2781,17 +2798,15 @@ impl PaintRenderer {
                     || !(l.quad_inst < inner.quad_inst && inner.quad_inst < l.end_inst)
                     || fx.kept[j]
             });
-            let filter_images_still = l.filter.primitives.iter().all(|p| match p.op {
-                UiFilterOp::Image { texture, .. } => (cx.texture_revision)(texture).is_some(),
-                _ => true,
-            });
+            let images = (!l.backdrop).then(|| self.images_drawn(k, cx)).flatten();
+            let images_still = images.is_some() && images == fx.images[k];
+            fx.images[k] = images;
             let pre_keep = fx.pre_material_kept[k]
-                && filter_images_still
+                && images_still
                 && inner_kept
                 && fx.pre_material_views[k].is_some();
             fx.pre_material_kept[k] = pre_keep;
-            let keep =
-                fx.kept[k] && still && filter_images_still && inner_kept && fx.results[k].is_some();
+            let keep = fx.kept[k] && still && images_still && inner_kept && fx.results[k].is_some();
             fx.kept[k] = keep;
         }
         // A backdrop lead's capture keeps while it is made from what the
@@ -3763,7 +3778,6 @@ fn print_layer(
     gradient_rows: &[[f32; 4]],
     stop_rows: &[[f32; 4]],
     transform_rows: &[[f32; 8]],
-    mask_rev: Option<u64>,
 ) -> u64 {
     use std::hash::{Hash, Hasher};
     if l.backdrop {
@@ -3772,7 +3786,6 @@ fn print_layer(
     let mut h = std::collections::hash_map::DefaultHasher::new();
     l.rect.hash(&mut h);
     (l.level, l.unit, scale.to_bits()).hash(&mut h);
-    mask_rev.hash(&mut h);
     hash_filter(&l.filter, &mut h);
     hash_material(l.material, &mut h);
     let span = l.quad_inst as usize + 1..l.end_inst as usize;
@@ -4007,7 +4020,6 @@ mod tests {
             &gradients,
             &stops,
             &transforms,
-            None,
         );
 
         // Mutating unrelated transform, gradient, and stops must NOT change print.
@@ -4023,7 +4035,6 @@ mod tests {
             &gradients,
             &stops,
             &transforms,
-            None,
         );
         assert_eq!(base, after_unrelated);
 
@@ -4040,7 +4051,6 @@ mod tests {
                 &gradients,
                 &stops,
                 &transforms,
-                None,
             )
         );
         transforms[1][4] = 10.0;
@@ -4058,7 +4068,6 @@ mod tests {
                 &gradients,
                 &stops,
                 &transforms,
-                None,
             )
         );
         stops[0][0] = 1.0;
@@ -4076,7 +4085,6 @@ mod tests {
                 &gradients,
                 &stops,
                 &transforms,
-                None,
             )
         );
         gradients[10][0] = 1.0;
@@ -4094,7 +4102,6 @@ mod tests {
                 &gradients,
                 &stops,
                 &transforms,
-                None,
             )
         );
     }
