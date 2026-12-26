@@ -3121,6 +3121,7 @@ fn tiles_agree_at_their_edges() {
                         rock: 1.0,
                         ..Default::default()
                     },
+                    surfaces: vec![],
                     network: Network {
                         cost: Cost {
                             step: 2,
@@ -3331,6 +3332,7 @@ fn a_trailing_materials_stage_changes_nothing_an_earlier_stage_laid() {
         paths: vec![],
         landmarks: vec![],
         vary: Default::default(),
+        surfaces: vec![],
         network: Network {
             cost: Cost {
                 step: 2,
@@ -3459,6 +3461,7 @@ fn roads_that_meet_stand_on_the_ground_they_graded() {
         paths: vec![],
         landmarks: vec![],
         vary: Default::default(),
+        surfaces: vec![],
         network: Network {
             cost: Cost {
                 step: 2,

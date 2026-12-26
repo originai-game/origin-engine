@@ -264,7 +264,11 @@ impl Recipe {
                 )?,
                 Step::Roads(r) => {
                     let bands = r.section.bands();
-                    let over = [("mud", r.vary.mud_layer), ("rock", r.vary.rock_layer)];
+                    // Its surfaces over its parts, then its mud and rock.
+                    let over: Vec<_> = (r.surfaces.iter().zip(&ROAD_PORTS[8..]))
+                        .map(|(s, port)| (*port, Some(s.layer)))
+                        .chain([("mud", r.vary.mud_layer), ("rock", r.vary.rock_layer)])
+                        .collect();
                     let half = [f64::from(size[0]) * 0.5, f64::from(size[1]) * 0.5];
                     let shift = |p: &[f64; 2]| [p[0] + half[0], p[1] + half[1]];
                     let mut r = r.clone();
