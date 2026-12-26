@@ -1,8 +1,11 @@
 // A sensor collider (og.Collider sensor: true) checked every tick against
 // og.physics.sensorContents, entity ordering, body positions, and the sum of
 // og.SensorEntered / og.SensorExited events across character, kinematic, and
-// dynamic rigid bodies.
+// dynamic rigid bodies. src/sight.ts is the walker's fog of war, src/lever.ts
+// its use key.
 import { defineComponent, defineResource, defineSystem, f32, og, u32, type Entity, type World } from "@origingame/engine";
+import { leverFacts, LeverLog, Presses, startLever, Use } from "./lever.ts";
+import { sightFacts, startSight } from "./sight.ts";
 
 function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
   if (!r.ok) throw new Error(r.reason);
@@ -93,16 +96,25 @@ function start(world: World): void {
   const barrel = must(world.spawn({ name: "barrel", position: { x: -10.4, y: 0, z: -9.8 } }));
   must(world.insert(barrel, og.RigidBody, { kind: "dynamic", mass: 18, linearDamping: 0.4, angularDamping: 0.6 }));
   must(world.insert(barrel, og.Collider, { shape: "cylinder", radius: 0.32, height: 0.9, offset: { x: 0, y: 0.45, z: 0 }, layers: LAYER_PROPS, mask: LAYER_WORLD | LAYER_BODIES | LAYER_PROPS, friction: 0.7 }));
+
+  startSight(world, walker);
+  startLever(world, walker);
 }
 
 export default og.game({
   tick: 60,
   seed: 1,
-  resources: [Plate],
-  systems: [AlarmPlate],
+  resources: [Plate, LeverLog],
+  systems: [Presses, ...og.systems.interact, Use, AlarmPlate],
   start,
+  commands: {
+    // The screen between the walker and what stands behind it, up or down.
+    screen: (world, [up = "1"]) => { must(world.set(world.find("screen")!, og.SightBlocker, { enabled: up === "1" })); },
+    // From this tick the game takes the jump presses its buffer still holds.
+    ready: (world) => { must(world.resource(LeverLog)).ready = 1; },
+  },
   facts(world: World) {
     const p = must(world.resource(Plate));
-    return { plateInside: p.inside, plateCount: p.count, plateEntered: p.entered, plateExited: p.exited, plateTolls: p.tolls };
+    return { plateInside: p.inside, plateCount: p.count, plateEntered: p.entered, plateExited: p.exited, plateTolls: p.tolls, ...sightFacts(world), ...leverFacts(world) };
   },
 });
