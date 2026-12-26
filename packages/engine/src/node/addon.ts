@@ -27,6 +27,21 @@ export function addonPath(): string {
   }
 }
 
+/** How to rebuild a host built from other sources: og with its native addon, or the web host (`web`, or a publish build's `web-publish`). */
+export function rebuildFix(host: "native" | "web" | "web-publish"): string {
+  const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const checkout = resolve(packageRoot, "..", "..");
+  if (!existsSync(join(checkout, "Cargo.toml"))) return "reinstall the engine (curl -fsSL https://origin-engine-builds.s3.bhs.io.cloud.ovh.net/main/install.sh | sh) and run the og it installs";
+  if (host === "web") return `rebuild the web host: \`RUSTC_WRAPPER= scripts/check.sh full --only web-ready\` in ${checkout}`;
+  if (host === "web-publish") return `rebuild the publish web host: \`RUSTC_WRAPPER= bash scripts/release-wasm.sh --development && RUSTC_WRAPPER= OG_GATE=1 sh packages/engine/scripts/build.sh\` in ${checkout}`;
+  let profile = "release";
+  try {
+    profile = readFileSync(join(packageRoot, "native", "build-profile"), "utf8").trim() || profile;
+  } catch {}
+  const mode = profile === "dev" ? "OG_GATE=1" : "OG_RELEASE=1";
+  return `rebuild og and the host library together: \`RUSTC_WRAPPER= ${mode} sh packages/engine/scripts/build.sh --native\` in ${checkout} (rebuilding og alone leaves the host behind)`;
+}
+
 /** Load and check every native entry point before interpreting its ABI. */
 export function loadAddon(path: string = addonPath()) {
   if (!existsSync(path)) {
@@ -39,19 +54,7 @@ export function loadAddon(path: string = addonPath()) {
   const expected = process.env.OG_ENGINE_BUILD ?? ENGINE_BUILD;
   const actual = addon.og_node_build?.();
   if (actual !== expected) {
-    const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-    const checkout = resolve(packageRoot, "..", "..");
-    let fix: string;
-    if (existsSync(join(checkout, "Cargo.toml"))) {
-      let profile = "release";
-      try {
-        profile = readFileSync(join(packageRoot, "native", "build-profile"), "utf8").trim() || profile;
-      } catch {}
-      const mode = profile === "dev" ? "OG_GATE=1" : "OG_RELEASE=1";
-      fix = `rebuild og and the host library together: \`RUSTC_WRAPPER= ${mode} sh packages/engine/scripts/build.sh --native\` in ${checkout} (rebuilding og alone leaves the host behind)`;
-    } else {
-      fix = "reinstall the engine (curl -fsSL https://origin-engine-builds.s3.bhs.io.cloud.ovh.net/main/install.sh | sh) and run the og it installs";
-    }
+    let fix = rebuildFix("native");
     if (process.env.OG_NATIVE_ADDON) fix += "; point OG_NATIVE_ADDON at that rebuilt host library, or unset it";
     throw new Error(`the native host library ${path} was built from other engine sources than this og: og expects build ${expected}, the library reports ${actual ?? "none (no build identity)"}. Fix: ${fix}`);
   }

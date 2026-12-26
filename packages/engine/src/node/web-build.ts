@@ -51,6 +51,7 @@
 //   { event: "build", ok, out, publish, files: [{ path, bytes, compressed, codec }], total, downloads, probe: { build, members }, manifest }
 
 import { ENGINE_BUILD } from "../build-identity.ts";
+import { rebuildFix } from "./addon.ts";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readProject, readStringTableIndex } from "./project.ts";
@@ -331,6 +332,22 @@ function outRefusal(project: string, out: string): string | null {
 }
 
 /**
+ * Why a host does not belong to this package's sources, or null: the page
+ * refuses to start such an export. A wasm module holds its build identity
+ * as text (og_runtime_probe_get_engine_build answers it).
+ */
+function staleHost(engineDir: string, publish: boolean, isolated: boolean): string | null {
+  const og = process.env.OG_ENGINE_BUILD;
+  if (og !== undefined && og !== ENGINE_BUILD) return `this og was built from other engine sources than its engine package: the package expects build ${ENGINE_BUILD}, og reports ${og}. Fix: ${rebuildFix("native")}`;
+  for (const f of ["origin-engine_bg.wasm", ...(publish && isolated ? ["origin-engine-lanes_bg.wasm"] : [])]) {
+    const file = join(engineDir, f);
+    if (existsSync(file) && !readFileSync(file, "latin1").includes(ENGINE_BUILD))
+      return `${file} was built from other engine sources than this og, so the page would refuse to start: it does not hold build ${ENGINE_BUILD}. Fix: ${rebuildFix(publish ? "web-publish" : "web")}`;
+  }
+  return null;
+}
+
+/**
  * `live`: a development build whose game code `og dev --web` replaces while it runs (build.ts
  * `web-live`: the engine modules the game imports are kept for its `web-code` bundles).
  */
@@ -381,6 +398,8 @@ export async function webBuild(project: string, entry: string, out: string, publ
   for (const f of ["origin-engine.js", "origin-engine_bg.wasm"]) {
     if (!existsSync(join(engineDir, f))) return fail(`${join(engineDir, f)} is missing: a source checkout builds the web host itself: \`scripts/install-tools.sh --web\` once (wasm-bindgen), then \`bun run build\` in packages/engine`);
   }
+  const stale = staleHost(engineDir, publish, p.isolation !== "off");
+  if (stale) return fail(stale);
   const vendor = join(ENGINE_ROOT, "vendor", "basis");
   if (!existsSync(join(vendor, "basis_transcoder.wasm"))) return fail(`${vendor} is missing the Basis transcoder`);
   let projectIcon: { bytes: Uint8Array; size: number } | null = null;
