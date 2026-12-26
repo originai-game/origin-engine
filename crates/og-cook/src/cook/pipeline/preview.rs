@@ -246,6 +246,7 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
             milli(field.heights.iter().filter(|h| **h > s).count() as f64 / g.n() as f64)
         }),
         "riverLength": field.generated.map(|(_, r)| milli(r as f64)),
+        "roads": roads(&field, doc.generate.as_ref(), &g),
         "histogram": { "bins": histogram, "range": [milli(lo as f64), milli(hi as f64)] },
         "final": stats(&g, &field.heights),
         "stages": records,
@@ -263,6 +264,67 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
         report,
         images: main,
     })
+}
+
+/// Each road its roads stages laid: its length and where it crosses water,
+/// with the river there. `flow` counts the samples draining to it, the
+/// measure `RoadsDesc.ford` and `deep` choose a ford or a bridge by.
+fn roads(field: &Field, generate: Option<&og_api::wire::TerrainDesc>, g: &Grid) -> Vec<Value> {
+    let Some(settled) = &field.settled else {
+        return vec![];
+    };
+    // A river carries `width` x `depth` x 2/3 m³/s at `source` (a parabolic
+    // channel at 1 m/s), and in proportion to the ground draining to it.
+    let samples_per_flow = generate
+        .iter()
+        .flat_map(|d| &d.stages)
+        .rev()
+        .find_map(|s| match s {
+            og_api::wire::TerrainStage::Water(w) => Some(
+                w.source / (g.cell[0] * g.cell[1]) / (w.width * w.depth * (2.0 / 3.0)).max(1e-6),
+            ),
+            _ => None,
+        });
+    let rivers = field.water.as_ref().map_or(&[][..], |w| &w.rivers);
+    let crossing = |kind: &str, road: &og_api::wire::TerrainRoad, range: &glam::Vec2| {
+        let middle = (range.x + range.y) * 0.5;
+        let k = road.distances.partition_point(|d| *d < middle);
+        let at = road.stations[k.min(road.stations.len() - 1)];
+        let mut out = json!({
+            "kind": kind,
+            "from": milli(range.x as f64),
+            "to": milli(range.y as f64),
+            "x": milli(at.x as f64),
+            "z": milli(at.z as f64),
+        });
+        let near = |r: &crate::format::TerrainRiverRow| (r.x - at.x).hypot(r.z - at.z);
+        if let Some(r) = rivers.iter().min_by(|a, b| near(a).total_cmp(&near(b)))
+            && near(r) <= (range.y - range.x) + r.width
+        {
+            out["width"] = milli(r.width as f64);
+            out["depth"] = milli(r.depth as f64);
+            out["flow"] = json!(samples_per_flow.map(|s| (s * r.flow).round()));
+        }
+        out
+    };
+    (settled.roads.iter())
+        .map(|road| {
+            let mut crossings: Vec<Value> = (road.fords.iter().map(|r| ("ford", r)))
+                .chain(road.bridges.iter().map(|r| ("bridge", r)))
+                .map(|(kind, r)| crossing(kind, road, r))
+                .collect();
+            crossings.sort_by(|a, b| {
+                a["from"]
+                    .as_f64()
+                    .partial_cmp(&b["from"].as_f64())
+                    .expect("finite")
+            });
+            json!({
+                "length": milli(road.distances.last().copied().unwrap_or(0.0) as f64),
+                "crossings": crossings,
+            })
+        })
+        .collect()
 }
 
 /// A terrain's sample grid: columns, rows and metres between samples.
