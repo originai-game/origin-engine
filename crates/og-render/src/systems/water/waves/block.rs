@@ -115,7 +115,7 @@ pub(super) fn body_block(
     let origin = DVec2::new(frame.origin.x, frame.origin.z);
     if let Some(f) = field {
         g.head[1] = f.cascades.len() as f32;
-        for (c, &(tile, middle, _)) in f.cascades.iter().enumerate() {
+        for (c, &(tile, middle, slopes)) in f.cascades.iter().enumerate() {
             let at = |o: f64| (o / tile).rem_euclid(1.0) as f32;
             g.cascades[c] = [
                 (1.0 / tile) as f32,
@@ -123,7 +123,7 @@ pub(super) fn body_block(
                 at(origin.y),
                 (tile / f64::from(f.texels)) as f32,
             ];
-            g.bands[c][0] = middle as f32;
+            g.bands[c] = [middle as f32, slopes as f32, 0.0, 0.0];
         }
     }
     let field_slopes = field.map_or(0.0, Field::slope_variance);

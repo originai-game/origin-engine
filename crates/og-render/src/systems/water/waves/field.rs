@@ -7,6 +7,7 @@
 use super::fft::{FftField, FftPasses};
 use super::fft_cpu;
 use super::spectrum::{self, FieldSpectrum};
+use crate::systems::water::foam::TEXELS;
 use og_env::ocean::{Ocean, SeaSpectrum, SeaState};
 
 /// The inland field's fetch (m): a lake's or a river's stretch of open
@@ -85,6 +86,9 @@ pub(super) struct Field {
     /// Per cascade: its tile (m), its band's middle wavenumber (rad/m) and
     /// the mean square slope it holds.
     pub cascades: Vec<(f64, f64, f64)>,
+    /// The variance of the Jacobian they give a surface read over each of the
+    /// foam field's texels ([`TEXELS`]).
+    pub held: [f64; TEXELS.len()],
     /// The texels across a cascade.
     pub texels: u32,
     /// The horizontal displacement's scale.
@@ -178,6 +182,13 @@ impl Field {
             })
             .collect();
         let lambda = spectrum.lambda;
+        let held = TEXELS.map(|t| {
+            spectrum
+                .cascades
+                .iter()
+                .map(|c| lambda * lambda * c.held(t))
+                .sum()
+        });
         let drive = match passes {
             Some(p) => Drive::Gpu(FftField::new(device, queue, p, &texture, &spectrum)),
             None => Drive::Cpu(spectrum),
@@ -187,6 +198,7 @@ impl Field {
             texture,
             view,
             cascades,
+            held,
             texels,
             lambda,
             sea,
