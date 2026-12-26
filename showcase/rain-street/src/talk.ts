@@ -6,6 +6,7 @@
 import { bool, defineEvent, defineResource, defineSystem, f64, og, str, u32, type World } from "@origingame/engine";
 import { CHOICES, Case, FACTS, TOPICS, accuse, foundOf, knows, learn, type Fact, type Part, type Who } from "./case.ts";
 import { must } from "./must.ts";
+import { FACED } from "./people.ts";
 import { Speaking } from "./player.ts";
 import { runStore, screens } from "./ui.tsx";
 
@@ -22,6 +23,8 @@ export const Talk = defineResource("Talk", {
   with: str(16, ""),
   /** What he said last, and the answer: words, or a key of the game's strings. */
   asked: str(480, ""), line: str(1600, ""), key: str(64, ""),
+  /** The tick the one who speaks falls silent. */
+  spoken: u32(0),
   request: f64(0), since: u32(0), asks: u32(0), answered: u32(0), written: u32(0),
 });
 
@@ -57,13 +60,15 @@ export const Conversation = defineSystem(
   },
   (_q, _time, world) => {
     const talk = must(world.resource(Talk)), speaking = must(world.resource(Speaking));
-    if (speaking.who !== talk.with) Object.assign(talk, { with: speaking.who, asked: "", line: "", key: speaking.who ? `hello.${speaking.who}` : "", request: 0 });
+    const greeting = speaking.who !== talk.with;
+    if (greeting) Object.assign(talk, { with: speaking.who, asked: "", line: "", key: speaking.who ? `hello.${speaking.who}` : "", request: 0, spoken: 0 });
+    const said = greeting ? "" : talk.line || talk.key;
 
     const who = talk.with as Who | "";
     if (!who) return;
     if (world.events(Leave).length) {
       speaking.who = "";
-      Object.assign(talk, { with: "", request: 0, key: "", line: "" });
+      Object.assign(talk, { with: "", request: 0, key: "", line: "", spoken: 0 });
       must(og.anim.setParams(world, world.find(who)!, { talk: 0 }));
       return;
     }
@@ -99,5 +104,21 @@ export const Conversation = defineSystem(
       } else if (result || world.tick - talk.since > PATIENCE) write(world, who, talk.asked);
     }
     must(og.anim.setParams(world, world.find(who)!, { talk: talk.request ? 0 : 1 }));
+    // A line lasts as long as it takes to say, about five characters a second in Chinese and fifteen in English.
+    if ((talk.line || talk.key) !== said) talk.spoken = talk.request ? 0 : world.tick + (talk.line || og.i18n.t(world, talk.key)).length * (og.i18n.locale(world).active.startsWith("zh") ? 12 : 4);
   },
 );
+
+/** A mouth moves while its line lasts. Head and eyes hold the detective's while they speak, and every few seconds the eyes leave his for a moment. */
+export const Faces = defineSystem("Faces", { reads: [Talk, og.Transform], writes: [og.Blendshapes, og.LookAt], after: ["Conversation"] }, (_q, _time, world) => {
+  const talk = must(world.resource(Talk)), me = must(world.get(world.find("detective")!, og.Transform)).position;
+  const beat = world.tick % 350, away = Math.max(0, Math.min(1, (beat - 280) / 8, (350 - beat) / 8));
+  for (const who of FACED) {
+    const speaking = talk.with === who;
+    must(world.set(world.find(who)!, og.Blendshapes, { speech: speaking && world.tick < talk.spoken ? 0.45 : 0 }));
+    for (const [part, share, wander, height] of [["head", 0.75, 0.12, 1.42], ["eyes", 1, 0.5, 1.62]] as const) {
+      const e = world.find(`${who}/${part}`)!, w = must(world.get(e, og.LookAt)).weight;
+      must(world.set(e, og.LookAt, { target: { x: me.x - away * wander, y: me.y + height - away * wander * 0.3, z: me.z }, weight: w + ((speaking ? share : 0) - w) * 0.1 }));
+    }
+  }
+});

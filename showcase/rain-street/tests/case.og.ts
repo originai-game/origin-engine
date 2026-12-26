@@ -5,11 +5,10 @@ import { runPlaytest } from "@origingame/engine/playtest";
 
 type At = readonly [x: number, z: number, heading: number];
 
-/** Writes a script by hand's order: each call's seconds follow the last's. */
+/** Writes a script by hand's order: each call's seconds follow the last's step. */
 function script() {
-  let t = 0;
   const steps: string[] = [];
-  const at = (dt: number, step: string) => { t += dt; steps.push(`${t.toFixed(2)}:${step}`); };
+  const at = (dt: number, step: string) => { if (dt) steps.push(`wait:${dt}`); steps.push(step); };
   const key = (code: string, held = 0.1) => { at(0.1, `key_down:${code}`); at(held, `key_up:${code}`); };
   return {
     at, key,

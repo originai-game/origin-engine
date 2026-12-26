@@ -12,6 +12,9 @@ export const POSTS: Record<Who, { x: number; z: number; heading: number; /** How
   officer: { x: -7.9, z: -4.5, heading: 0.35, eye: 1.65, view: 1 },
 };
 
+/** Who speaks with a face that moves. */
+export const FACED = ["mei", "gao", "officer"] as const satisfies readonly Who[];
+
 export function spawnPerson(world: World, who: Who | "detective", position: { x: number; y: number; z: number }, heading: number): Entity {
   const e = must(world.instantiate(must(og.load.gltf(world, `base/models/${who}`)), { name: who, position, quaternion: og.transform.fromHeading(heading) }));
   must(world.insert(e, og.Skeleton, { asset: must(og.load.animation(world, `base/models/${who}`)).skeleton, rootMotion: "off" }));
@@ -24,5 +27,17 @@ export function startPeople(world: World): void {
   for (const [who, p] of Object.entries(POSTS) as [Who, (typeof POSTS)[Who]][]) {
     const e = spawnPerson(world, who, { x: p.x, y: KERB + 0.02, z: p.z }, p.heading);
     must(world.insert(e, og.Interactable, { priority: 1 }));
+  }
+  // Their faces blink; Mei's lids rest low, so she holds them up a little.
+  for (const who of FACED) {
+    const e = world.find(who)!, skeleton = must(world.get(e, og.Skeleton)).asset, influences = Array.from({ length: 61 }, () => 0);
+    if (who === "mei") for (const name of ["eyes_look_up_l", "eyes_look_up_r"]) influences[og.anim.morphIndex(world, skeleton, name)! - 8] = 0.45;
+    must(world.insert(e, og.Blendshapes, { autoBlink: true, influences }));
+  }
+  // Head and eyes find whoever they speak to (src/talk.ts, Faces).
+  for (const who of FACED) {
+    const skeleton = world.find(who)!;
+    must(world.insert(must(world.spawn({ name: `${who}/head` })), og.LookAt, { bone: "Head", bones: 2, skeleton, maxYaw: 0.7, maxPitch: 0.5, weight: 0 }));
+    must(world.insert(must(world.spawn({ name: `${who}/eyes` })), og.LookAt, { eyes: true, skeleton, maxYaw: 0.6, maxPitch: 0.4, weight: 0 }));
   }
 }

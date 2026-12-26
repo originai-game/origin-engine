@@ -2,7 +2,7 @@
 // emission and lights the street through an og.RectLight of the same luminance.
 import { math, og, type Color, type World } from "@origingame/engine";
 import { must } from "./must.ts";
-import { DOOR_OFF, FRONT, ROOMS, type Kit } from "./street.ts";
+import { DOOR_OFF, FRONT, KERB, ROOMS, WINDOW_OFF, type Kit } from "./street.ts";
 
 /** cd/m², in the engine's unit of light. */
 const nits = (v: number) => v / 28571;
@@ -55,6 +55,12 @@ export function lightStreet(world: World, k: Kit): void {
     must(world.insert(l, og.PointLight, { color: { r: 1, g: 0.74, b: 0.44 }, intensity: candela(20), distance: 6, radius: 0.06 }));
   }
 
+  // A lit shop throws its light out over the street through its window: the only light on whoever stands between two lamps.
+  for (const [name, luminance, color] of [["noodle", 70, { r: 1, g: 0.8, b: 0.55 }], ["pharmacy", 110, { r: 0.8, g: 1, b: 0.9 }], ["pawn", 45, { r: 1, g: 0.7, b: 0.42 }]] as const) {
+    const r = ROOMS[name], out = r.side < 0 ? 0 : Math.PI;
+    must(world.insert(spawnLight(`${name}/window-light`, { x: r.x + r.side * WINDOW_OFF, y: KERB + 1.62, z: r.side * (FRONT - 0.05) }, out + Math.PI), og.RectLight, { color, intensity: nits(luminance), width: 4.2, height: 2.15 }));
+  }
+
   // The closed fronts keep a light over their shutters, a few of them a cold tube.
   for (const [i, [x, side, cold]] of ([[6, -1, true], [9.6, 1, false], [-8.5, 1, true], [20, -1, false], [-20.5, -1, false], [-19.5, 1, true], [20.5, 1, true]] as const).entries()) {
     const color = cold ? { r: 0.72, g: 0.9, b: 1 } : { r: 1, g: 0.72, b: 0.42 }, z = side * (FRONT - 0.2);
@@ -76,4 +82,13 @@ export function lightStreet(world: World, k: Kit): void {
     const l = must(world.spawn({ name: `lamp${i}/light`, position: at, quaternion: og.transform.lookAt(at, { x: x + 0.01, y: 0, z: z - side * 1.6 }) }));
     must(world.insert(l, og.SpotLight, { color: { r: 1, g: 0.6, b: 0.27 }, intensity: candela(3400), distance: 19, angle: 1.2, penumbra: 0.7, radius: 0.12, castShadow: Math.abs(x) < 20 }));
   }
+
+  // Between two posts that stand far apart, a lamp hangs from a wire over the middle of the street.
+  const hung = { x: 0.6, y: 5.3, z: 0 };
+  k.box("hung/wire", { ...hung, y: 5.72 }, { x: 0.025, y: 0.025, z: FRONT * 2 }, k.black, 0);
+  k.box("hung/stem", { ...hung, y: 5.56 }, { x: 0.03, y: 0.32, z: 0.03 }, k.black, 0);
+  k.box("hung/shade", { ...hung, y: 5.38 }, { x: 0.46, y: 0.07, z: 0.46 }, k.black, 0);
+  k.box("hung/glass", { ...hung, y: 5.32 }, { x: 0.24, y: 0.06, z: 0.24 }, lampGlow, 0);
+  const l = must(world.spawn({ name: "hung/light", position: { ...hung, y: 5.26 }, quaternion: og.transform.lookAt(hung, { x: hung.x + 0.01, y: 0, z: 0 }) }));
+  must(world.insert(l, og.SpotLight, { color: { r: 1, g: 0.66, b: 0.34 }, intensity: candela(2200), distance: 15, angle: 1.25, penumbra: 0.7, radius: 0.12, castShadow: true }));
 }

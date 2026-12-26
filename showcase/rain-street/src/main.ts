@@ -7,7 +7,7 @@ import { furnish } from "./rooms.ts";
 import { lightStreet } from "./signs.ts";
 import { startNight } from "./sky.ts";
 import { buildStreet, kit } from "./street.ts";
-import { Conversation, Talk, Verdict } from "./talk.ts";
+import { Conversation, Faces, Talk, Verdict } from "./talk.ts";
 import { mountTalk } from "./talk-ui.tsx";
 import { must } from "./must.ts";
 import { NewGame, mountUi, screens, startUi } from "./ui.tsx";
@@ -15,7 +15,8 @@ import { NewGame, mountUi, screens, startUi } from "./ui.tsx";
 export default og.game({
   states: screens.states,
   resources: [Case, Speaking, Talk],
-  systems: [screens.router, NewGame, ...og.systems.interact, Player, Doors, TalkView, Conversation, Verdict, ...og.systems.rig],
+  go: { entity: "detective", move: "move" },
+  systems: [screens.router, NewGame, ...og.systems.interact, Player, Doors, TalkView, Conversation, Faces, Verdict, ...og.systems.rig],
   commands: screens.commands,
   commandHelp: screens.commandHelp,
   start(world) {
