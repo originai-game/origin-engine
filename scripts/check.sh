@@ -39,9 +39,11 @@ eval "$og_build_env"
 export OG_GATE_THREADS="$CARGO_BUILD_JOBS"
 # Bootstrap ignored Rust and TS inputs without building an engine host.
 sh scripts/gen-api.sh
-# Formatting is an edit, not a gate step. This virtual workspace's default
-# excludes vendored path dependencies; --all would format them too.
-cargo fmt
+# Only checked: a rewrite would touch files the change does not own, and move
+# the engine's build identity, which leaves hosts already built stale. This
+# virtual workspace's default excludes vendored path dependencies; --all would
+# take them too.
+cargo fmt -- --check -l || { og_err 'the files above are not formatted: run cargo fmt'; exit 1; }
 OG_GATE_TREE="$(og_worktree_tree)"
 export OG_GATE_TREE
 bun scripts/gate/run.ts "$@" &
