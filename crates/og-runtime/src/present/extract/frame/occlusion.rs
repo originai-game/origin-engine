@@ -3,6 +3,8 @@
 use super::*;
 use crate::host::wire::record;
 use crate::present::camera_presentation::shot_blend;
+use crate::present::geometry::mesh_bounds;
+use og_core::math::closest_on_segment;
 
 /// What a frame's passes over the finished list put on an instance: its
 /// sightlines, what lies on it of itself (`weathered::apply`) and what an
@@ -56,6 +58,7 @@ pub(super) fn apply(
     if subjects.is_empty() {
         return;
     }
+    let posed: IdMap<u32, u64> = rs.atmo.palettes.iter().map(|(e, p)| (*p, *e)).collect();
     let (brain, blend) = shot_blend(world);
     let eye = rs.scene.frame.camera.position;
     for s in subjects {
@@ -92,6 +95,24 @@ pub(super) fn apply(
                 }
             }
         }
+        if s.fade {
+            for i in 0..rs.scene.objects.skinned_instances.len() {
+                let inst = &rs.scene.objects.skinned_instances[i];
+                let (mesh, transform) = (inst.mesh, inst.transform);
+                if inst.baked.is_none()
+                    && let Some(&e) = posed.get(&inst.palette)
+                    && h.descends(e, s.entity)
+                {
+                    continue;
+                }
+                let Some(bounds) = mesh_bounds(rs, mesh) else {
+                    continue;
+                };
+                let share = figure_share(eye, s.target, s.radius, transform, bounds) * weight;
+                let fx = &mut rs.scene.objects.skinned_instances[i].fx;
+                fx.reveal = fx.reveal.min(1.0 - FIGURE_FADE * share.min(1.0));
+            }
+        }
         if !near && ray.is_none() {
             continue;
         }
@@ -115,6 +136,42 @@ pub(super) fn apply(
             ));
         }
     }
+}
+
+/// How much of a character in the way goes: it stays a shade of itself, for
+/// whoever is there can still strike.
+const FIGURE_FADE: f32 = 0.8;
+
+/// How far a posed character hides `target` from `eye`, 0 to 1. Its body is
+/// its upright middle at rest, and it goes as one: an opening cut in it would
+/// leave loose limbs. Who stands where the target does hides nothing.
+fn figure_share(
+    eye: Vec3,
+    target: Vec3,
+    opening: f32,
+    transform: Mat4,
+    (lo, hi): (Vec3, Vec3),
+) -> f32 {
+    let (middle, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+    let at = |k: f32| transform.transform_point3(middle + Vec3::Y * half.y * k);
+    let (foot, head) = (at(-1.0), at(1.0));
+    let body = foot.distance(head) * 0.2;
+    if closest_on_segment(target, foot, head).distance(target) < body {
+        return 0.0;
+    }
+    let sight = target - eye;
+    let run = sight.length().max(1e-4);
+    (0..=4)
+        .map(|i| {
+            let p = foot.lerp(head, i as f32 / 4.0);
+            let on = closest_on_segment(p, eye, target);
+            let clear = (opening * (on.distance(eye) / run)).max(body * 0.5);
+            let aside = ((p.distance(on) - body) / clear.max(1e-4)).clamp(0.0, 1.0);
+            // The nearer to the target's own depth, the less of it is in front.
+            let before = (target - p).dot(sight) / run;
+            (1.0 - aside) * (before / body.max(1e-4)).clamp(0.0, 1.0)
+        })
+        .fold(0.0, f32::max)
 }
 
 /// The touches in the instances' order, one an instance.
@@ -277,5 +334,27 @@ mod tests {
         assert_eq!(k.list, 10);
         assert_eq!(k.count, 0);
         assert!(dirty.is_empty());
+    }
+
+    #[test]
+    fn a_figure_on_the_sightline_goes_whole_and_no_other_does() {
+        let (eye, target) = (Vec3::new(0.0, 2.0, 5.0), Vec3::new(0.0, 1.5, 0.0));
+        let man = (Vec3::new(-0.8, 0.0, -0.2), Vec3::new(0.8, 1.9, 0.2));
+        let at = |x: f32, z: f32, opening: f32| {
+            let stands = Mat4::from_translation(Vec3::new(x, 0.0, z));
+            figure_share(eye, target, opening, stands, man)
+        };
+        assert_eq!(at(0.0, 2.0, 0.0), 1.0, "between the eye and the subject");
+        assert_eq!(at(1.2, 2.0, 0.0), 0.0, "an arm's reach to the side");
+        let share = at(0.7, 1.0, 1.0);
+        assert!(share > 0.0 && share < 1.0, "at the opening's edge {share}");
+        assert_eq!(at(0.0, -2.0, 0.0), 0.0, "behind the subject");
+        assert_eq!(at(0.0, 0.1, 0.0), 0.0, "where the subject stands");
+        let giant = (man.0 * 2.5, man.1 * 2.5);
+        let stands = Mat4::from_translation(Vec3::new(0.0, 0.0, -2.0));
+        let share = figure_share(eye, target, 1.0, stands, giant);
+        assert_eq!(share, 0.0, "a giant close behind the subject");
+        let share = at(0.5, 2.0, 0.0);
+        assert!(share > 0.0 && share < 1.0, "{share}");
     }
 }
