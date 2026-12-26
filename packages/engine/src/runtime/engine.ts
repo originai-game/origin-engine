@@ -139,7 +139,7 @@ function dispatchCall(kind: number, engine: number, id: number, query: number, t
       return { ok: true, value: null };
     }
     if (kind === DISPATCH_FACTS) {
-      const facts = fn(world) ?? null;
+      const facts = fn(world, ...(Array.isArray(payload) ? payload : [])) ?? null;
       flushRecords();
       return { ok: true, value: facts };
     }

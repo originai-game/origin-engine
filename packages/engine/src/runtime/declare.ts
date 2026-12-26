@@ -225,6 +225,8 @@ export interface GameDescIn {
   readonly resources?: readonly Token[];
   readonly commands?: Readonly<Record<string, Function>>;
   readonly commandHelp?: Readonly<Record<string, { readonly usage?: string; readonly doc?: string }>>;
+  readonly go?: Readonly<Record<string, string>>;
+  readonly play?: Readonly<Record<string, Function>>;
   readonly maxCatchUpTicks?: number;
   readonly facts?: Function | null;
   readonly start?: Function | null;
@@ -257,6 +259,8 @@ export function defineGame(desc: GameDescIn = {}): GameToken {
   const list = [...(desc.systems ?? [])];
   const commands: Record<string, number> = {};
   for (const [name, fn] of Object.entries(desc.commands ?? {})) commands[name] = callback(fn);
+  const play: Record<string, number> = {};
+  for (const [name, fn] of Object.entries(desc.play ?? {})) play[name] = callback(fn);
   const facts = desc.facts ? callback(desc.facts) : null;
   const start = desc.start ? callback(desc.start) : null;
   const ui = desc.ui ? callback(desc.ui) : null;
@@ -280,6 +284,8 @@ export function defineGame(desc: GameDescIn = {}): GameToken {
       resources: (desc.resources ?? []).map(tokenRef),
       commands,
       commandHelp: desc.commandHelp ?? {},
+      go: desc.go ?? {},
+      play,
       maxCatchUpTicks: desc.maxCatchUpTicks ?? 4,
       facts,
       start,

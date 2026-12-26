@@ -689,3 +689,122 @@ fn each_step_waits_for_the_one_before_it_and_on_runs_beside_them() {
         assert!(refused.contains(why), "{script}: {asked}");
     }
 }
+
+/// Holds ArrowRight until the player is at `to`.
+#[cfg(not(feature = "publish"))]
+#[derive(Clone)]
+struct Walk {
+    to: f32,
+    held: bool,
+}
+
+#[cfg(not(feature = "publish"))]
+impl og_probe::Player for Walk {
+    fn tick(&mut self, world: &mut og_ecs::World) -> og_probe::Played {
+        let player = og_probe::Names.resolve(world, "player").unwrap();
+        let x = world.get::<crate::support::Transform>(player).unwrap();
+        let there = x.position.x >= self.to;
+        let failed = self.to < 0.0;
+        let hold = !there && !failed;
+        let input = (hold != self.held).then(|| og_probe::InjectedInput::Key {
+            key: "ArrowRight".into(),
+            action: if hold {
+                og_input::KeyAction::Down
+            } else {
+                og_input::KeyAction::Up
+            },
+            modifiers: og_input::Modifiers::default(),
+            subtick_q15: 0,
+        });
+        self.held = hold;
+        og_probe::Played {
+            input: input.into_iter().collect(),
+            done: if failed {
+                Some(Err("a wall is ahead".into()))
+            } else {
+                there.then_some(Ok(()))
+            },
+        }
+    }
+    fn copy(&self) -> Box<dyn og_probe::Player> {
+        Box::new(self.clone())
+    }
+}
+
+/// A step that plays holds the script until it is done, through input alone,
+/// lets go of it, and one that fails says why and drops the steps after it.
+#[cfg(not(feature = "publish"))]
+#[test]
+fn a_step_that_plays_the_game_holds_the_script_until_it_is_done() {
+    let mut h = build(7, true);
+    h.probe
+        .register_player(
+            "walk",
+            og_probe::CommandDesc::default(),
+            |args| {
+                args.first()
+                    .and_then(|a| a.parse::<f32>().ok())
+                    .map(|_| ())
+                    .ok_or_else(|| "write `walk:<x>`".into())
+            },
+            |_, args| {
+                Ok(Box::new(Walk {
+                    to: args[0].parse().unwrap(),
+                    held: false,
+                }))
+            },
+        )
+        .unwrap();
+    let play = |h: &mut crate::support::Harness, script: &str| {
+        let asked = h.probe.steps(&h.world, Some(script));
+        assert!(asked.get("refused").is_none(), "{asked}");
+        let mut done = Vec::new();
+        for _ in 0..600 {
+            h.probe.step(&mut h.world).unwrap();
+            let read = h.probe.steps(&h.world, None);
+            for d in read["done"].as_array().unwrap() {
+                let step = d["step"].as_str().unwrap().to_owned();
+                done.push((step, d["ok"].as_bool().unwrap()));
+            }
+            if read["left"] == json!(0) {
+                break;
+            }
+        }
+        done
+    };
+
+    // Held, it goes 6 m/s, let go 2: 3 m take 30 ticks.
+    let start = h.world.time().tick;
+    let done = play(&mut h, "walk:3;teleport:crate:9,0,0");
+    assert_eq!(
+        done,
+        [
+            ("walk:3".to_owned(), true),
+            ("teleport:crate:9,0,0".to_owned(), true)
+        ]
+    );
+    let took = h.world.time().tick - start;
+    assert!((29..=33).contains(&took), "it took {took} ticks");
+    let x = h.player_x();
+    for _ in 0..30 {
+        h.probe.step(&mut h.world).unwrap();
+    }
+    assert!((h.player_x() - x - 1.0).abs() < 0.05, "the key is let go");
+
+    let done = play(&mut h, "walk:-1;teleport:crate:1,0,0");
+    assert_eq!(done, [("walk:-1".to_owned(), false)]);
+    let failed = h.probe.take_expectations();
+    assert!(
+        format!("{failed:?}").contains("a wall is ahead"),
+        "{failed:?}"
+    );
+
+    for (script, why) in [
+        ("walk:far", "write `walk:<x>`"),
+        ("on:state:draws>5=>walk:3", "takes more than its tick"),
+    ] {
+        let asked = h.probe.steps(&h.world, Some(script));
+        let refused = asked["refused"].as_str().unwrap_or_default();
+        assert!(refused.contains(why), "{script}: {asked}");
+    }
+}

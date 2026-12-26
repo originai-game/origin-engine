@@ -22,6 +22,7 @@ pub mod control;
 pub mod event;
 pub mod frame;
 pub mod glyph;
+pub mod hands;
 pub mod keys;
 pub mod padmap;
 pub mod resource;
@@ -42,6 +43,7 @@ pub use event::{
     Modifiers, PointerAction, PointerButton, dequantize_subtick, gamepad_button, quantize_subtick,
 };
 pub use glyph::{Device, Glyph, key_glyph, key_labels, pad_glyph, set_key_labels};
+pub use hands::Hands;
 pub use keys::{KEY_CODES, KEY_SET_BITS, key_for_char, key_index};
 pub use padmap::{PadLayout, RawPad};
 pub use resource::{

@@ -150,7 +150,7 @@ pub(super) fn bounds(
             }
             let mut t = 0.5;
             for &i in chunk {
-                commands.push((t, format!("play:{}", effects[i].id)));
+                commands.push((t, format!("effect:{}", effects[i].id)));
                 let tm = &timing[i];
                 for (k, dt) in tm.samples(SAMPLES, tm.show).into_iter().enumerate() {
                     let at = t + dt;
@@ -274,7 +274,7 @@ fn depth(
             for &i in chunk {
                 let lift = out[i].map_or(0.0, |m| m.lift());
                 commands.push((t, format!("lift:{lift:.4}")));
-                commands.push((t, format!("play:{}", effects[i].id)));
+                commands.push((t, format!("effect:{}", effects[i].id)));
                 let tm = &timing[i];
                 for (k, dt) in tm.samples(SAMPLES, tm.show).into_iter().enumerate() {
                     let at = t + dt;
@@ -333,7 +333,7 @@ fn marks(
             ];
             let mut t = 0.5;
             for &i in chunk {
-                commands.push((t, format!("play:{}", effects[i].id)));
+                commands.push((t, format!("effect:{}", effects[i].id)));
                 let tm = &timing[i];
                 for (k, dt) in tm.samples(SAMPLES, tm.show).into_iter().enumerate() {
                     let at = t + dt;

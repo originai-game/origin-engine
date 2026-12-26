@@ -814,6 +814,8 @@ impl state::Commands {
         };
         match registered.handler.clone() {
             Handler::Act(handler) => handler(world, args),
+            #[cfg(not(feature = "publish"))]
+            Handler::Play(..) => Err(format!("`{name}` is a script's own step")),
             Handler::Dump(handler, path_arg) => {
                 let (head, path) = if args.len() > path_arg {
                     (&args[..path_arg], output_path(args.get(path_arg))?)
@@ -1033,9 +1035,16 @@ impl state::Commands {
             "describe" | "dump_world" | "dump_drawn" | "help" => args.first(),
             "dump_ui" => ui_part(args).1.first(),
             "dump_entity" | "get" => args.get(1),
-            "on" => return self.check_args(&super::steps::Armed::of(step, 0)?.then),
+            "on" => {
+                let then = super::steps::Armed::of(step, 0)?.then;
+                if self.plays(&then.action) {
+                    return Err(super::steps::not_at_once(&then.action));
+                }
+                return self.check_args(&then);
+            }
             name => match self.registered.get(name).map(|r| &r.handler) {
                 Some(Handler::Dump(_, path_arg)) => args.get(*path_arg),
+                Some(Handler::Play(_, check)) => return check(args),
                 _ => None,
             },
         };

@@ -126,6 +126,9 @@ pub(crate) struct State {
     pub max_catch_up_ticks: u32,
     pub accumulator_ms: f64,
     pub facts: Option<u32>,
+    /// GameDesc.go and GameDesc.play.
+    pub go: crate::host::wire::GoDesc,
+    pub play: BTreeMap<String, u32>,
     /// GameDesc.scenes (else project.ts's): scene names to asset paths, for
     /// og.scene's names.
     pub scenes: BTreeMap<String, String>,
