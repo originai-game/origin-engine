@@ -26,6 +26,7 @@ native-audio = ["og-audio/device", "og-runtime/audio-device"]
 [dependencies]
 og-api = { path = "../og-api" }
 og-core = { path = "../og-core" }
+log = { workspace = true }
 og-build-id = { path = "../og-build-id" }
 og-runtime = { path = "../og-runtime", default-features = false, features = ["fetch"] }
 # Not called here: naming og-physics as the workspace's test build selects
