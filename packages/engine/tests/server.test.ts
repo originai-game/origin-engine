@@ -22,6 +22,7 @@ import {
   startGameServer,
 } from "../src/server/index.ts";
 import { createDbProxy } from "../src/server/db/types.ts";
+import { readConfig } from "../shell/page.ts";
 import { httpServerHost } from "../src/server-http.ts";
 import { localPlatform, memoryPersistence } from "../src/platform-local.ts";
 import { PlatformBridge } from "../src/web/shell/platform.ts";
@@ -508,6 +509,12 @@ test("mind.complete is answered by the game server's action of that name, and un
   const silent = await ask(makeServer(25), ["hello"]);
   expect(silent.supported).toBe(false);
   expect(silent.answers).toMatchObject([{ ok: false, error: { code: "unavailable" } }]);
+});
+
+test("an exported page with a game server attaches to it", () => {
+  const page = (config: object) => readConfig({ getElementById: () => ({ textContent: JSON.stringify(config) }) } as unknown as Document);
+  expect(page({ server: true }).server).toBe(true);
+  expect(page({}).server).toBeUndefined();
 });
 
 test("project pipeline: og check generates shared server contract types and dev-server starts cleanly", async () => {

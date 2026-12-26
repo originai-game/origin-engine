@@ -249,6 +249,7 @@ export function readConfig(doc: Document = document): ShellConfig {
     gate: c.gate === "none" ? "none" : "tap",
     madeWith: c.madeWith !== false,
     serviceWorker: c.serviceWorker === true,
+    ...(c.server === true ? { server: true } : {}),
     ...(c.stageLabels && typeof c.stageLabels === "object" ? { stageLabels: c.stageLabels } : {}),
     ...(c.bootScreen === "page" || c.bootScreen === "game" ? { bootScreen: c.bootScreen } : {}),
     ...(c.pipelines === "sync" || c.pipelines === "async" || c.pipelines === "prewarm" ? { pipelines: c.pipelines } : {}),
