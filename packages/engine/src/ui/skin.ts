@@ -109,7 +109,7 @@ export type SkinTimeline = Readonly<Record<string, SkinBeat>>;
  *
  * **2. An idea.** Say in a line what the interface is in this game's world: a co-driver's pace notes, a harbour's painted boards, a thief's cut paper, light on a visor, bare numerals in one fine face. Its lettering, shapes, colours and motion follow from that line; a game of another kind has another.
  *
- * **3. The whole screen.** `og brief uiScreen "<each element and its words>" --reference og-out/play.png` writes the request for an image model, which takes the frame with it. Draw two or three that differ in idea, look at them, and keep one in the project (`design/hud.png`). The pause menu, the title, the settings and the result are drawn the same way, with the kept one as a further `--reference`. With no image model, lay the screen out over the frame as shapes and lettering (an SVG) and look at that.
+ * **3. The whole screen.** `og brief uiScreen "<each element and its words>" --reference og-out/play.png` writes the request for an image model, which takes the frame with it. Draw two or three that differ in idea, look at them, keep one in the project and name it in `designs` (`playing: "design/hud.png"`). The pause menu, the title, the settings and the result are drawn the same way, with the kept one as a further `--reference`, and named there too. With no image model, lay the screen out over the frame as shapes and lettering (an SVG) and look at that.
  *
  * **4. Its pieces.** Take the design apart. Each piece is made in the way that suits it, and one skin mixes them. Painted, for ornament, wear and illustration: `og brief uiPart "<piece>" --reference design/hud.png`, its other states with `og brief uiState`, then `og process cut` trims them alike. Built, for plates, rails, sockets, dials and keys: `file:ui-part` makes them at cook from solids of metal, wood, stone, paper, leather, cloth, glass or enamel, with no image model. Drawn by classes, for flat shapes, gradients, lines and lettering, with `Path` and `file:uiMaterial` for what classes cannot say.
  *
@@ -148,6 +148,13 @@ export interface Skin {
    * engine's plain look shows through it.
    */
   parts: Readonly<Record<string, SkinPart>>;
+  /**
+   * The picture each screen is made from, by the screen's name: `playing:
+   * "design/hud.png"`, a PNG of the project, from its root. The game does not
+   * ship it. `og preview ui` lays each over the screen as it is now
+   * (`compare-playing.png`).
+   */
+  designs?: Readonly<Record<string, string>> | undefined;
 }
 
 /** The part `name` is drawn with: the skin's, else the engine's plain one. */

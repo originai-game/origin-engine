@@ -17,4 +17,6 @@ export const SKIN: Skin = {
     title: { class: "font-display text-5xl font-bold tracking-wider text-fg-strong" },
     "pause-title": { class: "font-display text-4xl font-bold tracking-wider text-fg-strong" },
   },
+  // The picture each screen is made from: `playing: "design/hud.png"`.
+  designs: {},
 };

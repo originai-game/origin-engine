@@ -11,9 +11,9 @@ Edit TypeScript only; never write Rust or touch `.og/`, `cooked/`, `og-out/`, `d
 
 Design the HUD and the menus before writing the first of them; `src/skin.ts` starts as a stand-in that looks the same in every new game. The steps are in `og api show Skin`, for ornate and for minimal styles:
 
-1. Capture a frame of play and have the whole screen drawn over it: `og brief uiScreen` writes the request for an image model. Keep one design.
+1. Capture a frame of play and have the whole screen drawn over it: `og brief uiScreen` writes the request for an image model. Keep one design a screen, in `design/`, named in the skin's `designs`.
 2. Make its pieces: painted (`og brief uiPart`, `og process cut`), built without an image model (`og api show file:ui-part`), or flat, from classes.
-3. Measure where content goes (`og inspect openings`), write the parts in `src/skin.ts`, and compare a new capture with the design until they agree. `og inspect ui` names the parts still in the engine's plain look.
+3. Measure where content goes (`og inspect openings`), write the parts in `src/skin.ts`, and change them until the screen agrees with its design: `og preview ui --screen playing` lays one over the other in `compare-playing.png`. `og inspect ui` names the parts still in the engine's plain look.
 
 ## Commands
 
