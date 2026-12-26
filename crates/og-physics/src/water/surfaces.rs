@@ -191,6 +191,9 @@ fn floaters(
     list
 }
 
+/// What the bodies at its surface cut of each og.Water, by its entity.
+type Cuts = BTreeMap<u64, Vec<crate::water::WaterCut>>;
+
 /// Water before the step: each surface and line is splashed by and pushes
 /// the bodies in it (buoyancy and drag on dynamic bodies), then its waves
 /// travel one tick; each og.Water (`waters`, 3D) is crossed and cut by the
@@ -207,7 +210,7 @@ pub(crate) fn water(
     sim: &mut Sim,
     handles: &super::super::sim::Handles<'_>,
     out: &mut StepOut,
-) -> Result<(BTreeMap<u64, Vec<crate::water::WaterCut>>, Vec<Floater>)> {
+) -> Result<(Cuts, Vec<Floater>)> {
     let waters = if DIM == 3 { waters } else { &[] };
     // The wakes of every surface and og.Water still there.
     let live: BTreeSet<u64> = og_core::sort::set(
