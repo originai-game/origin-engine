@@ -608,12 +608,18 @@ pub struct HumanRest {
 }
 
 impl HumanoidMap {
-    // Measure a planted step from the hip's vertical, independent of the
-    // spread in the bind pose. Keep the rig's own ground calibration.
+    // Remove bind spread only across the hips. A bent rest leg can put
+    // the ankle ahead of the hip; that offset still calibrates the stride.
     fn stance_origin(&self, rest: &[Trs], side: usize, pelvis: Quat) -> Vec3 {
         let root = rest[self.nodes[HIPS] as usize].translation;
         let hip = rest[self.nodes[LEG[side]] as usize].translation;
-        (root + pelvis * (hip - root)).with_y(motion::foot_y(rest, self, side))
+        let ankle = rest[self.nodes[LEG[side] + 2] as usize].translation;
+        let other = rest.get(self.nodes[LEG[1 - side]] as usize);
+        let across = (hip - other.map_or(root, |t| t.translation))
+            .with_y(0.)
+            .normalize_or_zero();
+        let offset = root + pelvis * (hip - root) - ankle;
+        (ankle + across * across.dot(offset)).with_y(motion::foot_y(rest, self, side))
     }
 
     fn palm(&self, rest: &[Trs], hand: usize) -> Option<Vec3> {

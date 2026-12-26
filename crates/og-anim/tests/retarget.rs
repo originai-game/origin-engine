@@ -65,6 +65,7 @@ fn natural_stance_keeps_hip_width_without_the_bind_spread() {
     target.nodes[2].rest.translation.z = -0.08;
     target.nodes[4].rest.translation.x = 0.19;
     target.nodes[5].rest.translation.x = 0.06;
+    target.nodes[5].rest.translation.z = 0.035;
     target.nodes[8].rest.translation.x = -0.04;
     let map = HumanoidMap::detect(&source);
     let hold = clip(
@@ -94,6 +95,7 @@ fn natural_stance_keeps_hip_width_without_the_bind_spread() {
         for (joint, x) in [(6, left), (9, right)] {
             assert!((p[joint].translation.x - x).abs() < 1e-4);
         }
+        assert!((p[6].translation.z - 0.035).abs() < 1e-4);
         assert!((p[2].translation.z - spine).abs() < 1e-5);
     }
 }
