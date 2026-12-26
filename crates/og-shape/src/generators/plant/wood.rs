@@ -75,7 +75,8 @@ pub(super) fn wood(
     let up = q * DVec3::Y;
     match limb.parent {
         // The trunk's foot flares into roots, and starts a little below
-        // the ground so a slope leaves no gap under it.
+        // the ground so a slope leaves no gap under it. A thin stem needs
+        // less, and stands on ledges thinner than a trunk's foot is deep.
         None if limb.level == 0 => {
             rings[0].2 = r * 1.45;
             // A short first internode must not double back over the flare.
@@ -84,7 +85,7 @@ pub(super) fn wood(
             if rise > 0.0 {
                 rings.insert(1, (o + step.normalize() * rise, q, r * 1.12));
             }
-            rings.insert(0, (o - up * (0.25 + r), q, r * 1.6));
+            rings.insert(0, (o - up * (0.25f64.min(4.0 * r) + r), q, r * 1.6));
         }
         // A branch's foot is sunk into its parent and flared at the
         // collar, except a continuation from its parent's end ring.
