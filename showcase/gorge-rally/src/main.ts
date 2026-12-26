@@ -17,8 +17,6 @@ export default og.game({
   systems: [screens.router, NewGame, Driving, WheelPoses, Timing, Ending, Skies, ChaseView, WheelEffects],
   commands: {
     ...screens.commands,
-    // For tests and captures: hand the controls to the test driver.
-    pilot: (world, on) => { must(world.resource(Rally)).auto = Number(on); },
     // Put the truck down along the stage, already racing.
     along: (world, metres) => {
       const r = must(world.resource(Rally));
@@ -26,7 +24,8 @@ export default og.game({
       placeOnRoad(world, Number(metres));
     },
   },
-  commandHelp: { ...screens.commandHelp, pilot: { usage: "<0|1>", doc: "Hand the controls to the test driver, or back." }, along: { usage: "<metres>", doc: "Stand the truck on the road that far along the stage, racing." } },
+  commandHelp: { ...screens.commandHelp, along: { usage: "<metres>", doc: "Stand the truck on the road that far along the stage, racing." } },
+  go: { entity: "truck", steer: "steer", throttle: "throttle", brake: "brake" },
   start(world) {
     must(og.render.applyQuality(world, "high"));
     startGround(world);

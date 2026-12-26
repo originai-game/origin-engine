@@ -2,7 +2,7 @@ import { file } from "@origingame/engine/author";
 import { CHANNEL, DITCHES, PASS, ROAD, SIZE, VALLEY } from "../../lib/route.ts";
 
 /** The terrain's layers, by what they are. */
-const MEADOW = 0, ROCK = 1, GRAVEL = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6;
+const MEADOW = 0, ROCK = 1, GRAVEL = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6, MUD = 7;
 
 const CLIFFS = {
   kind: "cliffs", slope: 50, layer: ROCK, apron: SCREE, talus: 0.22, batter: 9,
@@ -26,6 +26,7 @@ export default file.terrain({
       {
         kind: "roads", paths: [ROAD], smooth: 26, ford: 230000, deep: 700000, camber: 0.5,
         cost: { bridge: 90 },
+        vary: { seed: 4, mudLayer: MUD, rockLayer: ROCK },
         section: {
           under: "shaped", clearance: 0, cutSlope: 1.3, fillSlope: 0.55, reach: 26, round: 2.5,
           parts: [
@@ -33,6 +34,7 @@ export default file.terrain({
             { name: "rut", width: 0.75, top: { x: -0.03, y: -0.03 }, layer: RUT, on: "ground" },
             { name: "deck", width: 1.9, top: { x: 0.03, y: 0 }, layer: TRACK, on: "ground" },
             { name: "verge", width: 1.4, top: { x: 0, y: -0.12 }, layer: GRAVEL, on: "ground" },
+            { name: "ditch", width: 1.1, top: { x: -0.5, y: -0.45 }, layer: SCREE, on: "ground", beside: "cut" },
             { name: "paving", width: 3.2, top: { x: 0.05, y: 0 }, on: "bridge" },
           ],
         },
@@ -71,5 +73,6 @@ export default file.terrain({
     { color: [0.09, 0.07, 0.04], roughness: 0.95, tile: 3, surfaceTag: 1 },
     { color: [0.27, 0.21, 0.15], roughness: 0.92, tile: 3, surfaceTag: 3 },
     { color: [0.16, 0.105, 0.06], roughness: 0.9, tile: 2.5, surfaceTag: 4 },
+    { color: [0.1, 0.068, 0.04], roughness: 0.55, tile: 2.5, surfaceTag: 4 },
   ],
 });

@@ -1,10 +1,9 @@
-// The rally truck: a chassis on four sprung wheels, driven by the player, held
-// back by water, and slower to grip on grass and in the wet.
+// The rally truck: a chassis on four sprung wheels, driven by the player, and
+// slower to grip on grass and in the wet.
 import { defineResource, defineSystem, f32, og, u32, type Entity, type World } from "@origingame/engine";
 import { Course, START, headingAt, pointAt } from "./course.ts";
 import { Surface } from "./ground.ts";
 import { must } from "./must.ts";
-import { pilot } from "./pilot.ts";
 import { Rally } from "./rally.ts";
 
 const MASS = 1950, RADIUS = 0.43, BASE = 2.62, TRACK = 1.58;
@@ -68,8 +67,7 @@ export const Driving = defineSystem(
     const truck = world.find("truck")!, rally = must(world.resource(Rally)), ride = must(world.resource(Ride));
     const v = must(world.get(truck, og.Vehicle)), at = must(world.get(truck, og.Transform)), vel = must(world.get(truck, og.Velocity)).linear;
     const racing = rally.phase === 1;
-    const auto = rally.auto && racing ? pilot(world, v.speed) : null;
-    const axis = (name: "throttle" | "brake" | "steer") => auto?.[name] ?? og.input.action(world, name)?.value ?? 0;
+    const axis = (name: "throttle" | "brake" | "steer") => og.input.action(world, name)?.value ?? 0;
     const gas = racing ? axis("throttle") : 0, slow = racing ? axis("brake") : 1;
     const reversing = v.speed < 1.2 && slow > 0.1 && gas < 0.1 && racing;
 
@@ -79,19 +77,15 @@ export const Driving = defineSystem(
     if (wheels.ok) for (const w of wheels.value) slip = Math.max(slip, w.contact ? w.slip : 0);
     const info = must(og.terrain.load(world, "base/terrain/gorge"));
     const under = og.terrain.sample(world, { data: info.data, x: at.position.x, z: at.position.z });
-    ride.surface = under.ok ? ([1, 2, 3, 4, 1, 3, 4][under.value.layer] ?? 1) : 0;
+    ride.surface = under.ok ? ([1, 2, 3, 4, 1, 3, 4, 4][under.value.layer] ?? 1) : 0;
     const [dry, soaked] = GRIP[ride.surface] ?? [0.8, 0.6];
     const steer = v.steer + Math.max(-1, Math.min(1, axis("steer") * (racing ? 1 : 0) - v.steer)) * Math.min(1, time.dt * 7);
     must(world.set(truck, og.Vehicle, { throttle: reversing ? -slow * 0.6 : gas, brake: reversing ? 0 : slow, steer, handbrake: og.input.action(world, "handbrake")?.down || !racing ? 1 : 0, grip: dry + (soaked - dry) * wet }));
 
-    // The river: how deep the hull stands in it, and how it drags.
-    const keel = { x: at.position.x, y: at.position.y - 0.85, z: at.position.z };
-    const water = og.physics.water(world, keel);
+    // How deep it stands in the river.
+    const water = og.physics.water(world, { x: at.position.x, y: at.position.y - 0.85, z: at.position.z });
     ride.depth = water.ok && water.value ? water.value.depth : 0;
-    if (ride.depth > 0) {
-      const drag = Math.min(1.2, ride.depth) * 900;
-      must(og.physics.applyForce(world, truck, { x: -vel.x * drag, y: 0, z: -vel.z * drag }));
-    }
+    if (ride.depth > 0.1) og.assert.reachable("the truck fords the river");
     ride.slip = slip;
     ride.jolt = Math.max(0, vel.y - ride.lastFall);
     ride.lastFall = vel.y;

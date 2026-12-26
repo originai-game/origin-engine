@@ -5,7 +5,7 @@ import { Course, START, course, locate } from "./course.ts";
 import { must } from "./must.ts";
 
 /** phase: 0 on the line, 1 racing, 2 finished, 3 out of time. */
-export const Rally = defineResource("Rally", { phase: u32(0), countdown: f32(3.5), clock: f32(0), penalty: f32(0), along: f32(START), off: f32(0), split: u32(0), left: f32(0), splitShown: f32(0), splitTime: f32(0), times: list(f32(), 4), ended: f32(0), best: f32(0), record: u32(0), auto: u32(0) });
+export const Rally = defineResource("Rally", { phase: u32(0), countdown: f32(3.5), clock: f32(0), penalty: f32(0), along: f32(START), off: f32(0), split: u32(0), left: f32(0), splitShown: f32(0), splitTime: f32(0), times: list(f32(), 4), ended: f32(0), best: f32(0), record: u32(0) });
 
 /** Seconds allowed from each split to the next, at a steady club driver's pace. */
 const PACE = 11.5, GRACE = 12;

@@ -6,7 +6,7 @@ import { must } from "./must.ts";
 /** What the ground is made of (TerrainLayerDesc.surfaceTag). */
 export const Surface = { Grass: 1, Rock: 2, Gravel: 3, Track: 4 } as const;
 const bit = (...layers: number[]) => layers.reduce((mask, l) => mask | (1 << l), 0);
-const MEADOW = 0, ROCK = 1, GRAVEL = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6;
+const MEADOW = 0, ROCK = 1, GRAVEL = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6, MUD = 7;
 
 type Desc = Parameters<typeof og.procgen.surface>[0];
 /** Each layer's painted surface: its pattern, metres a repeat and relief. */
@@ -18,6 +18,7 @@ const SURFACES: Record<number, { desc: NonNullable<Desc>; tile: number; displace
   [WOOD]: { desc: { pattern: "soil", seed: 13, color: { r: 0.085, g: 0.058, b: 0.032 }, relief: 0.04 }, tile: 1.8, displacement: 0.04 },
   [SCREE]: { desc: { pattern: "alluvium", seed: 15, color: { r: 0.3, g: 0.23, b: 0.16 }, relief: 0.07 }, tile: 2.6, displacement: 0.07 },
   [RUT]: { desc: { pattern: "soil", seed: 17, color: { r: 0.19, g: 0.12, b: 0.068 }, relief: 0.016 }, tile: 1.5, displacement: 0.015 },
+  [MUD]: { desc: { pattern: "soil", seed: 19, color: { r: 0.1, g: 0.066, b: 0.038 }, relief: 0.03 }, tile: 1.7, displacement: 0.03, look: { roughness: 0.55 } },
 };
 
 export function startGround(world: World): Entity {
