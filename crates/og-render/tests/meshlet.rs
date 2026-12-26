@@ -612,3 +612,86 @@ fn a_swaying_clustered_tree_casts_one_shadow() {
         "a second shadow: {last} dark, not {now}"
     );
 }
+
+/// A clustered mesh only scatters have holds its copies' vertices and no
+/// clusters; the first instance of it draws by them, beside its copies.
+#[test]
+#[ignore = "requires GPU"]
+fn a_scattered_mesh_takes_its_clusters_once_an_instance_draws_it() {
+    use og_render::{InstanceSet, ScatterDraw, ScatterInstances, StandardMaterial};
+    use og_render_data::instances::Instance;
+    let mut triangle = MeshData::default();
+    for position in [[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [0.0, 0.5, 0.0]] {
+        triangle.vertices.push(Vertex {
+            position,
+            normal: [0.0, 0.0, 1.0],
+            ..Default::default()
+        });
+    }
+    triangle.indices = vec![0, 1, 2];
+    let mut scene = RenderScene::new();
+    scene.flat();
+    scene.frame.camera.position = Vec3::Z * 4.0;
+    scene.frame.camera.target = Vec3::ZERO;
+    let mesh = scene.add_mesh(triangle);
+    assert!(scene.set_mesh_clusters(
+        mesh,
+        Some(MeshClusters {
+            indices: vec![0, 1 | 1 << 24, 2 | 2 << 24],
+            levels: vec![ClusterLevel {
+                count: 3,
+                clusters: 0..1,
+                ..Default::default()
+            }],
+            clusters: vec![Cluster {
+                triangles: 1,
+                radius: 1.0,
+                cone_cutoff: 1.0,
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+    ));
+    let material = scene.add_standard_material(StandardMaterial::basic(Vec3::ONE));
+    let copy = Instance::new(Vec3::NEG_X, glam::Quat::IDENTITY, Vec3::ONE, 0, 0);
+    let set = InstanceSet {
+        origin: [0.0; 3],
+        instances: vec![copy],
+    };
+    scene.world.instance_sets.insert(0, set.into());
+    scene.world.scatters.push(ScatterDraw {
+        id: 1,
+        terrain: 0,
+        mesh,
+        material,
+        scatter: Default::default(),
+        impostor: None,
+        with: None,
+        lods: Default::default(),
+        lod_materials: Default::default(),
+        instances: Some(ScatterInstances {
+            set: 0,
+            kind: 0,
+            transform: Mat4::IDENTITY,
+        }),
+    });
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 128,
+        height: 128,
+        antialias: og_render::Antialias::Off,
+        ..Default::default()
+    })
+    .unwrap();
+    // Whether the copy and the instance are drawn, and the clusters' bytes.
+    let mut shown = |scene: &RenderScene| {
+        renderer.render(scene, &RenderTarget::Offscreen).unwrap();
+        let image = renderer.read_offscreen().unwrap().pixels;
+        let lit = |left: bool| (0..128 * 128).any(|i| (i % 128 < 64) == left && image[i * 4] > 200);
+        let parts = renderer.gpu_memory().parts;
+        let clusters = parts.iter().find(|p| p.0 == "mesh clusters");
+        (lit(true), lit(false), clusters.map_or(0, |p| p.1) > 0)
+    };
+    assert_eq!(shown(&scene), (true, false, false));
+    scene.add_instance(mesh, material, Mat4::from_translation(Vec3::X));
+    assert_eq!(shown(&scene), (true, true, true));
+}

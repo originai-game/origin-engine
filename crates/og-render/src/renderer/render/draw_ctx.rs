@@ -131,14 +131,13 @@ impl<'f> DrawCtx<'f> {
             .get(m)
             .filter(|g| g.index_count > 0)
             .and_then(|g| {
+                let s = g.scattered.as_ref()?;
                 Some(scatter::ScatterMesh {
-                    vertices: g.scattered.as_ref()?.slice(..),
+                    vertices: s.vertices.slice(..),
                     indices: g.index_slice(),
                     count: g.index_count,
-                    foliage: g.foliage.as_ref().map(|f| {
-                        let split = std::mem::size_of_val(&f.source.vertices[..]) as u64;
-                        (f.vertices.slice(..split), f.vertices.slice(split..))
-                    }),
+                    foliage: (s.foliage.as_ref())
+                        .map(|(b, seeds, _)| (b.slice(..seeds), b.slice(seeds..))),
                 })
             })
     }

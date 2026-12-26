@@ -84,7 +84,7 @@ use mesh::crowd_card;
 pub(crate) use mesh::gpu::{
     FOLIAGE_LAYOUT, FoliageMesh, GpuMesh, LEAN_VERTEX_LAYOUT, POSITION_LAYOUT,
     POSITION_NORMAL_LAYOUT, POSITION_NORMAL_UV_LAYOUT, SCATTER_VERTEX_LAYOUT, ScatterVertex,
-    VERTEX_LAYOUT, vertices_with_tangents,
+    Scattered, VERTEX_LAYOUT, vertices_with_tangents,
 };
 pub use og_draw::{ColorFilter, ColorVision, ColorVisionFilter, RangeLimit};
 use og_render_data::custom;

@@ -178,8 +178,13 @@ impl Renderer {
                 full.push(mesh.index());
             }
         }
+        let more = !full.is_empty();
         for mesh in full {
             self.ensure_full(scene, mesh);
+        }
+        // A scattered mesh drawn another way too takes its clusters.
+        if more {
+            self.sync_meshlet_pool(scene);
         }
         for mesh in scene.world.scatters.iter().flat_map(|s| s.meshes()) {
             self.ensure_scattered(scene, mesh.index());
