@@ -22,7 +22,6 @@ struct ImpostorOut {
   @location(4) @interpolate(flat, either) weights: vec3<f32>,
   // How much of the card the dither cuts (imp_hidden).
   @location(5) @interpolate(flat, either) fade: f32,
-  @location(6) cur_clip: vec4<f32>,
   @location(7) prev_clip: vec4<f32>,
   // The model's inverse transpose, including scale.
   @location(8) @interpolate(flat, either) m0: vec3<f32>,
@@ -67,7 +66,6 @@ fn imp_vertex(vertex: u32, i: ScatterInstance) -> ImpostorOut {
   o.uv2 = card.uv2;
   o.frames = card.frames;
   o.weights = card.weights;
-  o.cur_clip = mul_point(scatter.view_proj, world);
   o.prev_clip = mul_point(scatter.prev_view_proj, previous);
   o.m0 = card.normal_matrix[0];
   o.m1 = card.normal_matrix[1];
@@ -513,7 +511,7 @@ fn imp_prepass(in: ImpostorOut, behind: bool) -> ImpostorPrepass {
   // The marched surface, not the card plane whose depth it replaces.
   // Its offset follows the same sway/terrain translation as the card.
   let offset = vec4<f32>(surface.world - in.world, 0.0);
-  let cur_clip = in.cur_clip + mul_point(scatter.view_proj, offset);
+  let cur_clip = mul_point(scatter.view_proj, vec4<f32>(surface.world, 1.0));
   let prev_clip = in.prev_clip + mul_point(scatter.prev_view_proj, offset);
   let md = pack_motion_depth(cur_clip, prev_clip);
   var o: ImpostorPrepass;

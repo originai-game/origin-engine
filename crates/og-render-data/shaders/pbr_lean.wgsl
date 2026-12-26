@@ -5,8 +5,7 @@
 // lib.rs). Its vertex stages read only the attributes they use from the
 // shared vertex buffer and hand on the fewest varyings: the world
 // position, normal and colour, 10 floats against the full VertexOut's 23
-// (the prepass's: position and normal, and its two motion clips, 14
-// against 23). Positions come from pbr.wgsl's `lit_place`; the fragment
+// (the prepass's: position and normal, and where it was, 10 against 23). Positions come from pbr.wgsl's `lit_place`; the fragment
 // stages shade with pbr_fs.wgsl's and pbr_prepass.wgsl's code, without
 // their discard (a plain material never takes it) unless the fragment
 // takes screen derivatives (`DISCARD`). A plain material's pixels are the
@@ -86,7 +85,6 @@ struct LeanPrepassOut {
   @invariant @builtin(position) clip: vec4<f32>,
   @location(0) world_pos: vec3<f32>,
   @location(1) normal: vec3<f32>,
-  @location(2) cur_clip: vec4<f32>,
   @location(3) prev_clip: vec4<f32>,
   @location(4) @interpolate(flat, either) object: u32,
 };
@@ -102,7 +100,6 @@ fn prepass_lean(position: vec3<f32>, normal: vec3<f32>, i: InstanceIn, prev: Pre
   o.clip = p.clip;
   o.world_pos = p.world;
   o.normal = p.normal;
-  o.cur_clip = fx.view_proj_unjittered * vec4<f32>(p.world, 1.0);
   o.prev_clip = mul_point(fx.prev_view_proj, instance_matrix(prev.p0, prev.p1, prev.p2, prev.p3) * vec4<f32>(position, 1.0));
   o.object = outline_object(i.m0, i.m1, i.m2, i.m3, k.look);
   return o;
@@ -123,7 +120,6 @@ fn fs_prepass_lean(in: LeanPrepassOut, @builtin(front_facing) front: bool) -> Pr
   full.uv = vec2<f32>(0.0);
   full.color = vec4<f32>(1.0);
   full.local_pos = vec3<f32>(0.0);
-  full.cur_clip = in.cur_clip;
   full.prev_clip = in.prev_clip;
   full.object = in.object;
   full.tangent = vec4<f32>(0.0);

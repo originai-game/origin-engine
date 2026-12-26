@@ -132,7 +132,6 @@ struct CustomPrepassOut {
   @location(3) color: vec4<f32>,
   @location(4) local: vec3<f32>,
   @location(5) data: vec4<f32>,
-  @location(6) cur_clip: vec4<f32>,
   @location(7) prev_clip: vec4<f32>,
   @location(8) @interpolate(flat, either) moves: u32,
 };
@@ -154,7 +153,6 @@ fn custom_prepass(o: CustomOut, prev_world: vec3<f32>) -> CustomPrepassOut {
   p.local = o.local;
   p.data = o.data;
   p.moves = o.moves;
-  p.cur_clip = fx.view_proj_unjittered * vec4<f32>(o.world, 1.0);
   p.prev_clip = fx.prev_view_proj * vec4<f32>(prev_world, 1.0);
   return p;
 }
@@ -239,7 +237,7 @@ fn fs_prepass(in: CustomPrepassOut, @builtin(front_facing) front: bool) -> Prepa
     let rough = specular_aa(g.s.roughness, dpdxFine(n), dpdyFine(n));
     reflectivity = reflectivity_bits(rough, g.s.metallic);
   }
-  let md = pack_motion_depth(in.cur_clip, in.prev_clip);
+  let md = pack_motion_depth(fx.view_proj_unjittered * vec4<f32>(in.world, 1.0), in.prev_clip);
   var t: PrepassTargets;
   t.gbuffer = vec4<f32>(oct_encode(n), md.xy);
   t.motion_depth = md.z;

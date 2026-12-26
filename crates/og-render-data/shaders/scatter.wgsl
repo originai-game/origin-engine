@@ -36,7 +36,6 @@ struct ScatterOut {
   // The copy's id in the outline target (clump_id); beside the other
   // scalar, so no vector is packed for it (impostor.wgsl).
   @location(8) @interpolate(flat, either) object: u32,
-  @location(5) cur_clip: vec4<f32>,
   @location(6) prev_clip: vec4<f32>,
   @location(7) local: vec3<f32>,
   // A seasonal leaf's autumn colour (foliage_season.wgsl `season_leaf_color`; 0
@@ -138,7 +137,6 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   var prev_model = model;
   prev_model[3] -= vec4f(scatter.moved.xyz, 0.0);
   let prev_sway = scatter_bend(rest, v.normal, f, prev_model, scatter_wind(1u), true, vec2u(0u), rooted, FoliageRoot(roots.prev_branch, roots.prev_trunk), seeds);
-  o.cur_clip = mul_point(scatter.view_proj, world);
   h.world = (model * vec4<f32>(rest, 1.0)).xyz + prev_sway.offset - scatter.moved.xyz;
   h.normal = world_normal(prev_model, prev_sway.normal);
   h.time = frame.time.w;
@@ -365,7 +363,7 @@ fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> PrepassTarg
   if ((u32(material.flags.w) & 1u) != 0u) { n = -flat_n * face; }
   let geo_n = n * material_face(face);
   n = surface_normal(h, params, geo_n);
-  let md = pack_motion_depth(in.cur_clip, in.prev_clip);
+  let md = pack_motion_depth(mul_point(scatter.view_proj, vec4f(in.world, 1.0)), in.prev_clip);
   var o: PrepassTargets;
   o.gbuffer = vec4<f32>(oct_encode(n), md.xy);
   o.motion_depth = md.z;

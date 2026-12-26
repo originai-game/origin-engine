@@ -53,7 +53,6 @@ struct GrassPrepassIn {
   @location(1) normal: vec3<f32>,
   // Sheen, blade width in pixels and distance fade, as in the lit pass.
   @location(2) shading: vec3<f32>,
-  @location(3) cur_clip: vec4<f32>,
   @location(4) prev_clip: vec4<f32>,
   @location(5) strip: vec3<f32>,
   @location(6) uv: vec3<f32>,
@@ -191,7 +190,6 @@ fn vs_prepass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) 
   o.world = v.world;
   o.normal = v.normal;
   o.shading = vec3f(grass_sheen(v.t, v.resolved), v.resolved, grass_far(r.blade.root));
-  o.cur_clip = grass.view_proj * vec4<f32>(v.world, 1.0);
   o.strip = grass_strip_at(r, v.t);
   o.uv = v.uv;
   if (r.height.y < 0.01) {
@@ -434,7 +432,7 @@ fn fs_prepass(in: GrassPrepassIn, @builtin(front_facing) front: bool) -> Prepass
   if (grass.style.z > 0.5) { cut = grass_card(in.uv).a < 0.5; }
   if (cut) { discard; }
   let n = grass_normal(in.normal, front, in.shading.y, in.shading.z);
-  let md = pack_motion_depth(in.cur_clip, in.prev_clip);
+  let md = pack_motion_depth(grass.view_proj * vec4<f32>(in.world, 1.0), in.prev_clip);
   var o: PrepassTargets;
   let roughness = grass_roughness(in.shading.x, in.shading.y);
   let wet = wet_decal_gloss(in.clip.xy, in.world, n, vec3<f32>(0.0, 1.0, 0.0), roughness);

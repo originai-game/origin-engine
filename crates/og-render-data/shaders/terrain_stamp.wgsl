@@ -29,8 +29,6 @@ struct StampOut {
   @invariant @builtin(position) clip: vec4<f32>,
   @location(0) world: vec3<f32>,
   @location(1) normal: vec3<f32>,
-  @location(2) cur_clip: vec4<f32>,
-  @location(3) prev_clip: vec4<f32>,
   @location(5) tint: vec3<f32>,
 //#hook stamp_aged_out
 };
@@ -42,8 +40,6 @@ fn vs_stamp(v: StampIn) -> StampOut {
   o.clip = frame.view_proj * vec4<f32>(p, 1.0);
   o.world = p;
   o.normal = stamp.normal * v.normal;
-  o.cur_clip = terrain.view_proj * vec4<f32>(p, 1.0);
-  o.prev_clip = terrain.prev_view_proj * vec4<f32>(p, 1.0);
   o.tint = v.tint.xyz;
 //#hook stamp_aged_vertex
   return o;
@@ -249,7 +245,7 @@ fn fs_stamp_prepass(in: StampOut) -> PrepassTargets {
   let g = stamp_ground(p, normalize(in.normal));
 //#hook stamp_aged_gloss
   let roughness = terrain_roughness(g.pick);
-  var o = terrain_prepass_out(in.clip.xy, p, g.normal, g.normal, roughness, in.cur_clip, in.prev_clip);
+  var o = terrain_prepass_out(in.clip.xy, p, g.normal, g.normal, roughness);
   // How it runs into the objects that join (common.wgsl `seam_bytes`), where
   // the style draws no line round the ground. Its id stays the ground's, so
   // two stamps never run into each other: they are one function already.
