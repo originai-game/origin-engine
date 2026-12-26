@@ -22,6 +22,8 @@
 //! `clamp(floor(cpus / 2), 1, 4)`), each one's output printed whole, in the
 //! files' order, once it and the ones before it have ended. A file whose
 //! `runPlaytest` holds a frame budget runs alone, after the others.
+//! The first run of a project on an engine build compiles its shaders: then
+//! the first file runs alone and the rest find them in the driver's cache.
 //!
 //! Without a renderer (the platform's engine and probe sandboxes,
 //! `OG_RENDERER=none`) a playtest's screenshots and `run.frame` checks are
@@ -550,7 +552,25 @@ impl Action for TestAction {
                 }
                 statuses
             } else {
-                parallel(&playtests, jobs, live_stream, &rel, command, finished)
+                let compiled = shaders_compiled(&p.root);
+                let cold = compiled.as_ref().is_some_and(|mark| !mark.exists());
+                if cold {
+                    eprintln!(
+                        "og test: {} runs alone first and compiles the shaders for the rest",
+                        rel(&playtests[0])
+                    );
+                }
+                let statuses =
+                    parallel(&playtests, jobs, cold, live_stream, &rel, command, finished);
+                if cold
+                    && let Some(mark) = compiled
+                    && matches!(statuses.first(), Some(Ok((true, ..))))
+                    && let Some(dir) = mark.parent()
+                {
+                    // Without the mark the next run only compiles alone again.
+                    let _ = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&mark, ""));
+                }
+                statuses
             };
             for (i, status) in statuses.iter().enumerate() {
                 let (suite_ok, worker_id, captured_stdout) = match status {
@@ -728,6 +748,23 @@ pub(crate) fn files(dir: &Path, suffix: &str, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The mark that this engine build has compiled the shaders of the project at
+/// `root` into the driver's cache, or `None` when nothing is drawn. The drivers
+/// do not say what their caches hold; one emptied since costs what it did
+/// before the mark, a compile in every suite.
+fn shaders_compiled(root: &Path) -> Option<PathBuf> {
+    if std::env::var("OG_RENDERER").is_ok_and(|v| v == "none") {
+        return None;
+    }
+    let of = (
+        og_core::build_identity::engine(),
+        root,
+        std::env::var_os("MESA_SHADER_CACHE_DIR"),
+    );
+    let name = og_cook::cook::materials::hash(format!("{of:?}").as_bytes());
+    Some(og_render::user_cache_dir("playtest-shaders")?.join(name))
+}
+
 /// A playtest file's exit code when it measures a frame budget and others play
 /// beside it (`PLAYTEST_ALONE` in `packages/engine/src/node/playtest-files.ts`).
 const ALONE: i32 = 75;
@@ -736,10 +773,12 @@ const ALONE: i32 = 75;
 /// output whole once it and every playtest before it have ended, so the
 /// log reads in the playtests' order. A file that measures a frame budget
 /// ends with [`ALONE`] and runs again after the others, one at a time: no
-/// test waits for another inside its own timeout. Returns `(ok, worker_id, captured_stdout)` per suite.
+/// test waits for another inside its own timeout. With `first_alone` the first
+/// file ends before the rest start. Returns `(ok, worker_id, captured_stdout)` per suite.
 fn parallel(
     playtests: &[PathBuf],
     jobs: usize,
+    first_alone: bool,
     live_stream: bool,
     rel: &dyn Fn(&PathBuf) -> String,
     command: impl Fn(usize, &PathBuf, bool) -> Command + Sync,
@@ -747,7 +786,7 @@ fn parallel(
 ) -> Vec<std::io::Result<(bool, usize, Vec<u8>)>> {
     use std::io::Write;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let next = AtomicUsize::new(0);
+    let next = AtomicUsize::new(usize::from(first_alone));
     let (send, receive) = std::sync::mpsc::channel();
     let mut done: Vec<_> = playtests.iter().map(|_| None).collect();
     let mut statuses = Vec::new();
@@ -766,6 +805,9 @@ fn parallel(
             }));
         }
     };
+    if first_alone {
+        end(0, 0, command(0, &playtests[0], false).output());
+    }
     let mut alone = Vec::new();
     std::thread::scope(|scope| {
         for worker_id in 0..jobs.min(playtests.len()) {
@@ -780,7 +822,7 @@ fn parallel(
             });
         }
         drop(send);
-        let mut playing: Vec<_> = (0..playtests.len()).collect();
+        let mut playing: Vec<_> = (usize::from(first_alone)..playtests.len()).collect();
         for (i, worker_id, output) in receive {
             playing.retain(|&p| p != i);
             if output
