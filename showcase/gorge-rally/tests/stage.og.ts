@@ -11,9 +11,12 @@ test("the stage can be driven from the line to the finish", async () => {
   expect(shown, "the results are up").toContain("retry");
 });
 
-test("a truck left on the line runs out of time", async () => {
+test("a truck left on the line runs out of time, pauses hold the clock, and a retry starts afresh", async () => {
   await runPlaytest({
-    commands: "0.3:ui:activate:#start;1:wait:120:state:phase==3;5:expect:ui:text:Out of time;5.1:quit",
+    commands: [
+      "0.3:ui:activate:#start;6:key_down:Escape;6.1:key_up:Escape;8:expect:state:clock<2.6;8.1:ui:activate:#resume;10:expect:state:clock>3.5",
+      "10.1:wait:120:state:phase==3;14:expect:ui:text:Out of time;14.1:ui:activate:#retry;14.8:expect:state:phase==0;14.8:expect:state:clock==0;19:expect:state:phase==1;19.1:quit",
+    ].join(";"),
     require: ["the time runs out"],
   });
 });
