@@ -117,9 +117,18 @@ export type SkinTimeline = Readonly<Record<string, SkinBeat>>;
  *
  * **6. The parts.** A picture is an asset (`file.import({ kind: "texture", source: "assets/ui/plate.png" })`), named by a part's `art` (drawn whole, for a `Plate`), its `frame` and `states` (stretched round its content) or a piece's `image`. `og preview ui --skin` draws them all at the sizes they stretch to.
  *
- * What there is to draw is said by each control at its `part` prop (`og api show MenuEntry`): its pieces, and the states it tells. A face of the game's own is an asset too (`file.import({ kind: "font", source: "assets/fonts/game.ttf" })`), loaded with `og.load.font` and given its role by `og.ui.configure`: `displayFont` is `font-display`, `titleFont` is `font-title`, `font` is the rest. Shapes that lean, turn or are cut are classes: `class:transform`, `class:corner`.
+ * What there is to draw is said by each control at its `part` prop (`og api show MenuEntry`): its pieces, and the states it tells. Text of the HUD wears a dark halo that keeps it readable over the scene; on a plate of its own `text-shadow-none` takes it off. Shapes that lean, turn or are cut are classes: `class:transform`, `class:corner`.
  *
- * **7. The comparison.** Capture the same moment again, lay it beside the design, and change what differs until they agree; then on a phone's screen. The other screens follow with the same set.
+ * A face of the game's own is an asset, given its role when the game starts: `font-display`, `font-title`, and `font` for the rest.
+ *
+ * ```ts
+ * // content/fonts/game.ts, which makes `base/fonts/game`
+ * export default file.import({ kind: "font", source: "assets/fonts/game.ttf" });
+ * // in the game's start
+ * og.ui.configure(world, { displayFont: must(og.load.font(world, "base/fonts/game")) });
+ * ```
+ *
+ * **7. The comparison.** `og preview ui --screen playing` writes `compare-playing.png`, the design over the screen as it is now (`--screen 'playing=<commands>'` plays to the moment drawn). Look at it and change what differs until they agree: places, sizes, what has a plate and what has none. Then `--breakpoints phoneLandscape,phonePortrait`: a phone draws the parts `touch-pause`, `touch-button` and `stick` too. Do it for every screen, and once more when the game is finished.
  *
  * A modern or minimal interface is designed by the same steps, and needs them more: with few pieces, each one shows. What carries it is lettering (a face chosen for the game, and few sizes far apart: a large figure, a small label), one shape repeated everywhere (a slant, a notch, a ring, a hairline), one colour kept for what matters now, one grid for every edge, and exact motion. Text on a see-through strip is what is left when none of that was chosen.
  *
