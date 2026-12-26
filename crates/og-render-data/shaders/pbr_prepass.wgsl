@@ -98,7 +98,10 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
     }
   }
   n = surface_normal(hook, params, n);
-  let md = pack_motion_depth(fx.view_proj_unjittered * vec4<f32>(in.world_pos, 1.0), in.prev_clip);
+  let at = vec4<f32>(in.world_pos, 1.0);
+  var prev_clip = in.prev_clip;
+  if (!OG_MOVES) { prev_clip = fx.prev_view_proj * at; }
+  let md = pack_motion_depth(fx.view_proj_unjittered * at, prev_clip);
   var o: PrepassTargets;
   o.gbuffer = vec4<f32>(oct_encode(n), md.xy);
   o.motion_depth = md.z;

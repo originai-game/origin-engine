@@ -83,6 +83,16 @@ impl Renderer {
         }
     }
 
+    /// What a rigid batch's prepass draws with: without the previous frame's
+    /// place where it stood still. A material shader moves its vertices by
+    /// the clock and a simulated surface by its solver, so theirs keep it.
+    pub(crate) fn prepass_features(&self, b: &Batch) -> Features {
+        match b.moves {
+            true => self.frame_features,
+            false => self.frame_features.without(Features::MOVES),
+        }
+    }
+
     /// The depth prepass pipeline of a batch (made by `ensure_pipelines`
     /// with its prepass): a material shader's, the lean or array-map
     /// variant, or the standard one; `None` before it is made.
@@ -108,12 +118,16 @@ impl Renderer {
                 .get(&(sh, b.faces, skinned, own))
                 .and_then(|p| p.get(self.frame_features));
         }
+        let features = match skinned {
+            true => self.frame_features,
+            false => self.prepass_features(b),
+        };
         if b.lean && !skinned {
             return self
                 .prepass
                 .lean_prepass_pipelines
                 .get(&(b.faces, b.lit_discard(1), b.compact))
-                .and_then(|p| p.get(self.frame_features));
+                .and_then(|p| p.get(features));
         }
         if b.array {
             return self
@@ -121,12 +135,12 @@ impl Renderer {
                 .array_maps
                 .as_ref()
                 .and_then(|a| a.prepass.get(&(b.faces, skinned, b.lit_discard(1), own)))
-                .and_then(|p| p.get(self.frame_features));
+                .and_then(|p| p.get(features));
         }
         self.prepass
             .prepass_pipelines
             .get(&(b.faces, skinned, b.lit_discard(1)))
-            .and_then(|p| p.get(self.frame_features))
+            .and_then(|p| p.get(features))
     }
 
     /// Makes the lit, shadow and prepass pipelines this frame's batches

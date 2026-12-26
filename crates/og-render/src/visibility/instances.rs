@@ -578,7 +578,7 @@ fn same_bits(a: &Mat4, b: &Mat4) -> bool {
 /// Numeric equality for motion, including signed zero and NaN as Mat4's
 /// equality does. Reduce without an early-exit branch per matrix lane:
 /// the still scene compares all sixteen lanes for every instance.
-fn same_transform(a: &Mat4, b: &Mat4) -> bool {
+pub(crate) fn same_transform(a: &Mat4, b: &Mat4) -> bool {
     a.to_cols_array()
         .into_iter()
         .zip(b.to_cols_array())

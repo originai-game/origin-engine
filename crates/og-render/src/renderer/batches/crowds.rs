@@ -70,6 +70,7 @@ impl Renderer {
                     lean: false,
                     reveal: false,
                     worn: false,
+                    moves: true,
                     compact: false,
                     array: m.array.is_some(),
                     foliage: false,

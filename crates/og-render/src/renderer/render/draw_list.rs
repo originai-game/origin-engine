@@ -44,6 +44,7 @@ impl Bound {
             let next = &batches[id as usize];
             if next.faces != first.faces
                 || (lit && next.effects != first.effects)
+                || (!lit && next.moves != first.moves)
                 || meshes[next.mesh].slab != first_slab
                 || offset(id) != Some(at + u64::from(run) * 20)
             {

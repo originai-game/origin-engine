@@ -67,6 +67,7 @@ impl Renderer {
             objects_moved,
             content: sorted_content,
         } = sorted_instances;
+        Self::note_moves(scene, &mut batches, &submission, objects_moved);
         let debris_instances = crate::debris::instances(scene);
         let mut debris_saved_spheres = Vec::new();
         if !debris_instances.is_empty() {
@@ -86,6 +87,7 @@ impl Renderer {
                     .any(|i| debris_instances.contains_key(i))
                 {
                     b.reach = instances::fold_box(None, spheres[members].iter().copied());
+                    b.moves = true;
                 }
             }
             sphere_box = batches

@@ -100,7 +100,9 @@ fn prepass_lean(position: vec3<f32>, normal: vec3<f32>, i: InstanceIn, prev: Pre
   o.clip = p.clip;
   o.world_pos = p.world;
   o.normal = p.normal;
-  o.prev_clip = mul_point(fx.prev_view_proj, instance_matrix(prev.p0, prev.p1, prev.p2, prev.p3) * vec4<f32>(position, 1.0));
+  if (OG_MOVES) {
+    o.prev_clip = mul_point(fx.prev_view_proj, instance_matrix(prev.p0, prev.p1, prev.p2, prev.p3) * vec4<f32>(position, 1.0));
+  }
   o.object = outline_object(i.m0, i.m1, i.m2, i.m3, k.look);
   return o;
 }

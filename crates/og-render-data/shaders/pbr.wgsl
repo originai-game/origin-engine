@@ -502,6 +502,11 @@ fn prepass_vertex(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn) -> Prepass
   return prepass_vertex_from(model, prev, v, v.position, v.normal);
 }
 
+// Whether the drawn instances may have moved since the frame before
+// (pipeline_features.rs `MOVES`). Of those that stood still a point was
+// where it is, so the fragment works out both from the one.
+override OG_MOVES: bool = true;
+
 // A material can displace along the normal, so replay both the position
 // and the orientation of a swaying leaf in the previous draw.
 fn prepass_vertex_from(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn, before: vec3<f32>, before_normal: vec3f) -> PrepassOut {
@@ -515,6 +520,8 @@ fn prepass_vertex_from(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn, befor
   p.local_pos = o.local_pos;
   p.affine = o.affine;
   p.tangent = o.tangent;
+  p.object = object_id(model[0].xyz, model[1].xyz, model[2].xyz, model[3].xyz);
+  if (!OG_MOVES) { return p; }
   var previous = prev * vec4<f32>(before, 1.0);
   // Where a material shader's vertex_offset put it the frame before, only
   // in a frame whose motion vectors are read (fx.motion.x), as the skinned
@@ -537,7 +544,6 @@ fn prepass_vertex_from(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn, befor
     previous = vec4<f32>(previous.xyz + vertex_offset(h, previous_shader_params()), previous.w);
   }
   p.prev_clip = mul_point(fx.prev_view_proj, previous);
-  p.object = object_id(model[0].xyz, model[1].xyz, model[2].xyz, model[3].xyz);
   return p;
 }
 

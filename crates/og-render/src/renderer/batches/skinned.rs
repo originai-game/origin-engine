@@ -624,6 +624,7 @@ impl Renderer {
             reveal,
             // (A skinned batch says nothing of it: `Batch::own_weather`.)
             worn: false,
+            moves: true,
             compact: false,
             array: m.array.is_some(),
             foliage: false,
