@@ -2,8 +2,9 @@ import { file } from "@origingame/engine/author";
 
 export default file.look({
   // Anamorphic filmic realism: ACES high-contrast roll-off, rich cool shadow /
-  // warm highlight separation, shallow depth of field, restrained lens
-  // aberration, subtle vignette and fine film grain.
+  // warm highlight separation, restrained lens aberration, subtle vignette and
+  // fine film grain. Depth of field is the shot's: og.VirtualCamera.focus turns
+  // it on at its subject's distance, with this look's blur.
   name: "Cinematic",
   mood: "high-contrast",
   RenderSettings: {
@@ -20,9 +21,6 @@ export default file.look({
     ao: true,
     aoMethod: "gtao",
     aoIntensity: 1.1,
-    depthOfField: true,
-    dofFocusDistance: 12,
-    dofFocusRange: 4,
     dofMaxBlur: 0.008,
     contrast: 0.14,
     balanceShadows: [-0.03, 0, 0.04],

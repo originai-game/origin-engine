@@ -194,7 +194,7 @@
       "slug": "cinematic",
       "name": "Cinematic",
       "category": "cinematic",
-      "descriptor": "Anamorphic filmic realism with ACES wide-contrast roll-off, cool shadow / warm highlight separation, shallow depth of field, subtle vignette and fine film grain.",
+      "descriptor": "Anamorphic filmic realism with ACES wide-contrast roll-off, cool shadow / warm highlight separation, a gentle blur for shots that set og.VirtualCamera.focus, subtle vignette and fine film grain.",
       "preview": "previews/cinematic.webp",
       "checks": [
         "Key subjects separate cleanly from deep cool-tinted shadows with warm specular rim highlights.",
