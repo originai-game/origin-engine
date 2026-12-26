@@ -53,8 +53,7 @@ impl Action for BriefAction {
 
     const NAME: &'static str = "brief";
     const CLI_PATH: &'static str = "brief";
-    const SUMMARY: &'static str =
-        "Produce an art, audio or material creation brief from the project look";
+    const SUMMARY: &'static str = "Prompt for drawing a thing before building it: a screen, each beat of an effect, a character, a texture; or a sound";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[
         PositionalArg {

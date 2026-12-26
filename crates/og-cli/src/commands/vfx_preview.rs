@@ -209,8 +209,7 @@ impl Action for PreviewVfxAction {
 
     const NAME: &'static str = "preview.vfx";
     const CLI_PATH: &'static str = "preview vfx";
-    const SUMMARY: &'static str =
-        "Loop one effect on save (--live PORT) or render sheets, extent and cost";
+    const SUMMARY: &'static str = "Set an effect beside the pictures it is made from (--keys), render its frames, extent and cost, or loop it on save (--live PORT)";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "effects",
