@@ -8,8 +8,8 @@
 //!
 //! ```text
 //! budgets {
-//!   triangles 1000000    # per model, LOD 0
-//!   vertices 1000000     # per model
+//!   triangles 1000000    # per model, LOD 0: what a near copy draws
+//!   vertices 1000000     # per model, every LOD: what GPU memory holds
 //!   textureSize 4096     # the longer side of any texture
 //!   bones 512            # joints of a skin
 //!   clips 256            # animation clips of a model
@@ -60,7 +60,8 @@ use std::path::Path;
 pub struct Budgets {
     /// LOD 0 triangles of one model.
     pub triangles: u64,
-    /// Vertices of one model.
+    /// Vertices of one model, every LOD together: all of them are in GPU
+    /// memory.
     pub vertices: u64,
     /// The longer side of a texture: 4096, what every WebGPU device draws
     /// (the Compatibility tier's guaranteed size; core guarantees 8192).
