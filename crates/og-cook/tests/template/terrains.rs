@@ -199,3 +199,55 @@ fn a_scatters_stone_bridge_cooks_with_levels_shaded_as_it_is() {
         );
     }
 }
+
+/// A scatter's density band on `road` reads the metres past the road's edge
+/// as it is laid.
+#[test]
+fn a_scatter_keeps_off_a_road_and_grows_beside_it() {
+    let root = crate::temp::TempDir::new("scatter-road");
+    crate::init_project(&root);
+    for (file, text) in [
+        (
+            "models/post",
+            "file.model({kind:'geometry',desc:{items:[{name:'m',input:{kind:'material',desc:{}}},{name:'post',input:{kind:'part',desc:{material:'m',geometry:{kind:'boxGeometry',desc:{}}}}}]}})",
+        ),
+        (
+            "terrain/land",
+            "file.terrain({source:{kind:'heightfield',field:{columns:121,rows:81,heights:Array(121*81).fill(2)}},\
+            generate:{size:{x:120,y:80},columns:121,rows:81,stages:[{kind:'roads',points:[{x:-52,y:0},{x:52,y:0}],\
+            vary:{width:0,wander:0},section:{parts:[{name:'deck',width:2.5}]}}]},tile:40})",
+        ),
+        (
+            "scatter/kept",
+            "file.scatter({kinds:[0,1].map(()=>({target:{kind:'model',asset:ref('base/models/post')}})),project:ref('base/terrain/land'),layers:[\
+            {kind:0,radius:2,density:[{field:'road',min:4,max:100}]},{kind:1,seed:5,radius:2,density:[{field:'road',min:0,max:3}]}]})",
+        ),
+    ] {
+        let path = root.join(format!("content/{file}.ts"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            path,
+            format!("import {{file,ref}} from '@origingame/engine/author';export default {text};"),
+        )
+        .unwrap();
+    }
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let id = "base/scatter/kept#instances";
+    let set = bundle.instance_set(id, &bundle.read(id).unwrap()).unwrap();
+    // The road runs along x at z 0, 2.5 m either side, on a ground sampled
+    // every metre.
+    let reach = |kind: u16| {
+        (set.instances.iter())
+            .filter(|i| i.kind == kind && i.position[0].abs() < 45.0)
+            .map(|i| i.position[2].abs())
+            .fold([f32::MAX, 0.0], |[a, b], z| [a.min(z), b.max(z)])
+    };
+    let ([clear, far], [_, beside]) = (reach(0), reach(1));
+    assert!(
+        (5.5..9.0).contains(&clear) && far > 20.0,
+        "{clear} to {far} m"
+    );
+    assert!((3.0..6.5).contains(&beside), "{beside} m");
+}

@@ -503,6 +503,7 @@ words!(ScatterField {
     Scree,
     Apron,
     Plots,
+    Road,
     Layer0,
     Layer1,
     Layer2,
@@ -524,8 +525,10 @@ input! {
     /// og.procgen.place's PlaceBand over a ground field named, not indexed:
     /// height (m), slope (degrees), convexity (m above the mean of the 3 × 3
     /// samples around), a generated terrain's water (m to a river or lake),
-    /// scree (m deep, thermal) or apron (a cliff's talus, 0 to 1), or a
-    /// terrain layer's control weight (layer0 to layer15, 0 to 1).
+    /// scree (m deep, thermal), apron (a cliff's talus, 0 to 1) or road (m
+    /// past the edge of the nearest road as laid, 0 on it and 16 at the
+    /// most: `min: 2` keeps clear of the roads, `max: 3` grows beside them),
+    /// or a terrain layer's control weight (layer0 to layer15, 0 to 1).
     ScatterBand {
         field: ScatterField,
     }

@@ -318,6 +318,15 @@ impl Pavement {
             .map(|n| n.at)
     }
 
+    /// Metres from `(x, z)` to the edge of the nearest road off its bridges,
+    /// at any height (0 on one, [`CELL`] at the most).
+    pub fn beside(&self, at: [f64; 2]) -> f64 {
+        self.near(at)
+            .map(|n| n.outside(n.whole))
+            .fold(CELL, f64::min)
+            .max(0.0)
+    }
+
     /// The roads' segments off their bridges about `(x, z)`.
     fn near(&self, [x, z]: [f64; 2]) -> impl Iterator<Item = Near> {
         let key = ((x / CELL).floor() as i64, (z / CELL).floor() as i64);
