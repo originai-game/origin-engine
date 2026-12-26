@@ -19,6 +19,8 @@ export interface Bird {
   arm: [number, number, number]; feathers: { inner: number; outer: number; tip: number; width: number; secondaries: number; primaries: number };
   tail: { length: number; count: number; width: number; notch: number };
   iris: ReturnType<typeof rgb>; eye: number;
+  /** The skin round its eye. */
+  lid: ReturnType<typeof rgb>;
   /** Its plumage from the root of its tail to its head, its legs' skin, and what lies over them. */
   tones: CreatureTone[]; marks: CreatureMark[]; skin: ReturnType<typeof rgb>;
   /** Flight feathers, coverts and tail, from their roots. */
@@ -71,12 +73,13 @@ export function bird(b: Bird): CreatureDesc {
           { at: 5.35, width: 0.0154 * h, height: 0.0178 * h, lift: 0.0014 * h },
           { at: 6, width: 0.0112 * h, height: 0.0132 * h, lift: 0.0014 * h },
         ],
-        masses: both.flatMap(k => [
-          { at: 5.45, offset: { x: k * 0.0168 * h, y: 0.0024 * h, z: 0.0005 * h }, radius: { x: 0.0032 * h, y: 0.0042 * h * b.eye, z: 0.0046 * h * b.eye }, blend: 0.0012 * h, kind: "hollow" as const, rings: [{ color: rgb(0.1, 0.09, 0.09), roughness: 0.6 }] },
+        // The throat runs up to the chin.
+        masses: [{ at: 4.7, offset: { x: 0, y: -0.0125 * h, z: 0.001 * h }, radius: { x: 0.0112 * h, y: 0.0098 * h, z: 0.0145 * h }, blend: 0.009 * h }, ...both.flatMap(k => [
+          { at: 5.45, offset: { x: k * 0.0168 * h, y: 0.0024 * h, z: 0.0005 * h }, radius: { x: 0.0032 * h, y: 0.0041 * h * b.eye, z: 0.0042 * h * b.eye }, blend: 0.0012 * h, kind: "hollow" as const, rings: [{ color: b.lid, roughness: 0.6 }] },
           { at: 5.45, offset: { x: k * 0.0121 * h, y: 0.0024 * h, z: 0.0005 * h }, radius: { x: 0.0036 * h, y: 0.0038 * h * b.eye, z: 0.0038 * h * b.eye }, part: "eye", facing: { x: k, y: 0.05, z: 0.1 }, rings: [
             { around: 34, color: rgb(0.003, 0.003, 0.003), roughness: 0.05 }, { around: 62, color: b.iris, roughness: 0.2 }, { around: 180, color: rgb(0.06, 0.05, 0.05), roughness: 0.4 },
           ] },
-        ]),
+        ])],
         tones: b.tones, marks: b.marks,
         // Smaller and closer from the breast to the face.
         scales: [plumage(56, 0.3, 3.2, 0.9), { ...plumage(72, 2.4, 6, 1.1), relief: 0.00014 * s, glint: 0.2, rim: 0.1 }],
@@ -123,8 +126,8 @@ export function bird(b: Bird): CreatureDesc {
           { name: "hand", reach: on(b.arm[2] * 0.98, 0, -b.arm[2] * 0.19), hinge: { x: 0, y: 1, z: 0 }, min: -160, max: 160, swing: 40 },
         ],
         sections: [
-          { at: 0, width: 0.02 * s, height: 0.011 * s }, { at: 1, width: 0.0165 * s, height: 0.0095 * s }, { at: 2, width: 0.0105 * s, height: 0.0068 * s },
-          { at: 3, width: 0.0072 * s, height: 0.0048 * s }, { at: 4, width: 0.0026 * s, height: 0.002 * s },
+          { at: 0, width: 0.02 * s, height: 0.011 * s }, { at: 1, width: 0.0165 * s, height: 0.0095 * s }, { at: 2, width: 0.0105 * s, height: 0.005 * s },
+          { at: 3, width: 0.0072 * s, height: 0.0034 * s }, { at: 4, width: 0.0026 * s, height: 0.002 * s },
         ],
         tones: [{ at: 0, color: b.covert[0]!.color!, roughness: 0.8 }], scales: [{ ...plumage(22, 0, 4, 0.7), rim: 0.18 }],
         blades: [
@@ -163,7 +166,7 @@ export const pigeon = bird({
   size: 1, pitch: 22, girth: 1, neck: 1, throat: 1, head: 1, leg: [0.036, 0.042, 0.031, 0.026], shank: 0.0024,
   bill: { length: 0.0215, depth: 0.0048, hook: 0.0022, color: rgb(0.05, 0.045, 0.045), cere: 1 },
   arm: [0.043, 0.05, 0.05], feathers: { inner: 0.092, outer: 0.094, tip: 0.158, width: 0.02, secondaries: 11, primaries: 10 },
-  tail: { length: 0.122, count: 12, width: 0.021, notch: 1.02 }, iris: rgb(0.62, 0.12, 0.01), eye: 1.2,
+  tail: { length: 0.122, count: 12, width: 0.021, notch: 1.02 }, iris: rgb(0.62, 0.12, 0.01), eye: 1.2, lid: rgb(0.1, 0.09, 0.09),
   tones: [
     { at: 0, around: 0, color: rgb(0.5, 0.52, 0.56), roughness: 0.8 }, { at: 0, around: 150, color: slate, roughness: 0.8 },
     { at: 0.9, around: 0, color: pale, roughness: 0.78 }, { at: 0.9, around: 150, color: slate, roughness: 0.78 },
@@ -182,14 +185,14 @@ export const pigeon = bird({
   edge: rgb(0.27, 0.285, 0.32), margin: 0.0007,
 });
 
-const olive = rgb(0.12, 0.095, 0.052), rust = rgb(0.52, 0.155, 0.032), ash = rgb(0.36, 0.35, 0.34), cream = rgb(0.6, 0.56, 0.5);
+const olive = rgb(0.12, 0.095, 0.052), rust = rgb(0.52, 0.155, 0.032), ash = rgb(0.25, 0.25, 0.25), cream = rgb(0.6, 0.56, 0.5);
 
 /** A European robin, 0.14 m long: the pigeon's description round, short-tailed and long-legged. */
 export const robin = bird({
   size: 0.44, pitch: 34, girth: 1.34, neck: 0.56, throat: 1.62, head: 1.56, leg: [0.034, 0.05, 0.056, 0.032], shank: 0.0021,
   bill: { length: 0.0245, depth: 0.0046, hook: 0.0006, color: rgb(0.03, 0.026, 0.024), cere: 0 },
   arm: [0.036, 0.044, 0.04], feathers: { inner: 0.1, outer: 0.1, tip: 0.132, width: 0.021, secondaries: 9, primaries: 10 },
-  tail: { length: 0.128, count: 12, width: 0.018, notch: 0.95 }, iris: rgb(0.02, 0.012, 0.008), eye: 1.12,
+  tail: { length: 0.128, count: 12, width: 0.018, notch: 0.95 }, iris: rgb(0.02, 0.012, 0.008), eye: 1.12, lid: rgb(0.3, 0.11, 0.035),
   tones: [
     { at: 0, around: 0, color: olive, roughness: 0.85 }, { at: 0, around: 110, color: ash, roughness: 0.85 }, { at: 0, around: 160, color: cream, roughness: 0.85 },
     { at: 1.1, around: 0, color: olive, roughness: 0.85 }, { at: 1.1, around: 95, color: rgb(0.26, 0.235, 0.2), roughness: 0.85 }, { at: 1.1, around: 135, color: cream, roughness: 0.85 },
