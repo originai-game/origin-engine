@@ -178,6 +178,9 @@ export function recordHandle(world: World, r: RecordCopy): object {
       }
       return (lastValue = decodeField(r.view, r.bytes, field()));
     };
+    const refuse = (): never => {
+      throw new Error(`${name}.${key} is read only`);
+    };
     const set = (value: unknown): void => {
       // Undeclared in a publish build: the engine refuses and logs it once; the game keeps running.
       if (!checkAccess("write", name)) return void abi().og_engine_write_resource(id, name, encodeWire({ [key]: value }));
@@ -198,7 +201,7 @@ export function recordHandle(world: World, r: RecordCopy): object {
         dirtyRecords.push(r);
       }
     };
-    Object.defineProperty(out, key, fields[i]!.readonly ? { enumerable: true, get } : { enumerable: true, get, set });
+    Object.defineProperty(out, key, { enumerable: true, get, set: fields[i]!.readonly ? refuse : set });
   }
   methods(id, name, out);
   return (r.handle = Object.seal(out));
