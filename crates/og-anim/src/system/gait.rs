@@ -825,7 +825,7 @@ pub(super) fn step(
     }
     for (to, from) in w.pose.nodes.iter_mut().zip(found.iter().flatten()) {
         to.translation = from.translation.lerp(to.translation, weight);
-        to.rotation = from.rotation.slerp(to.rotation, weight);
+        to.rotation = og_core::math::quat_slerp(from.rotation, to.rotation, weight);
     }
     w.stride = Some(stride);
 }
