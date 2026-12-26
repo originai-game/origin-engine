@@ -425,24 +425,20 @@ fn near_cell(eye: Vec3) -> Vec3 {
     ((eye / NEAR_CELL).floor() + 0.5) * NEAR_CELL
 }
 
-/// Leaves the nearest [`crate::gi_scene::MAX_INSTANCES`] to `eye`, in the
-/// order they were in; whether any went.
-fn keep_nearest(out: &mut Vec<Placed>, eye: Vec3) -> bool {
-    let most = crate::gi_scene::MAX_INSTANCES;
-    if out.len() <= most {
-        return false;
-    }
-    let mut order: Vec<(f32, u32)> = (out.iter().zip(0..))
+/// The `most` of `all` nearest to `eye`, in the order they are in.
+fn nearest(all: &[Placed], eye: Vec3, most: usize) -> Vec<Placed> {
+    let mut order: Vec<(f32, u32)> = (all.iter().zip(0..))
         .map(|(p, i)| (p.transform.w_axis.truncate().distance_squared(eye), i))
         .collect();
-    order.select_nth_unstable_by(most, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    let mut kept = vec![false; out.len()];
-    for &(_, i) in &order[..most] {
-        kept[i as usize] = true;
+    if most < order.len() {
+        order.select_nth_unstable_by(most, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        order.truncate(most);
     }
-    let mut kept = kept.into_iter();
-    out.retain(|_| kept.next() == Some(true));
-    true
+    let mut kept = vec![false; all.len()];
+    order.iter().for_each(|o| kept[o.1 as usize] = true);
+    (all.iter().zip(kept))
+        .filter_map(|(p, kept)| kept.then_some(*p))
+        .collect()
 }
 
 /// Whether the GI traces less than the whole of mesh `i`.
@@ -503,19 +499,10 @@ fn surface(
     })
 }
 
-/// The instances the GI traces: every opaque mesh instance that casts
-/// shadows, at a level of detail the camera has no say in, and what stands
-/// ([`standing`]), the nearest [`crate::gi_scene::MAX_INSTANCES`] to `eye`.
-/// Returns `(placed, over_limit)`
-/// where `over_limit` is true when truncation by distance to `eye` occurred.
-fn placed(
-    scene: &crate::RenderScene,
-    gi: &mut GiScene,
-    standing: &[Placed],
-    eye: Vec3,
-    held: Held<'_>,
-) -> (Vec<Placed>, bool) {
-    let mut out = Vec::with_capacity(scene.objects.instances.len() + standing.len());
+/// The objects the GI traces: every opaque mesh instance that casts shadows,
+/// at a level of detail the camera has no say in.
+fn objects(scene: &crate::RenderScene, gi: &mut GiScene, held: Held<'_>) -> Vec<Placed> {
+    let mut out = Vec::with_capacity(scene.objects.instances.len());
     for inst in &scene.objects.instances {
         // Of two levels of detail that cross-fade, the one coming in.
         if !inst.cast_shadows || inst.fx.fade_out {
@@ -530,9 +517,14 @@ fn placed(
         }
     }
     crate::gi_scene::set_details(&mut out, |i| simplified(scene, i));
-    out.extend_from_slice(standing);
-    let over_limit = keep_nearest(&mut out, eye);
-    (out, over_limit)
+    out
+}
+
+/// How many of what stands are traced beside `objects` objects: the room
+/// they leave, in steps, so that one more leaves the choice as it was.
+fn beside(objects: usize) -> usize {
+    let most = crate::gi_scene::MAX_INSTANCES;
+    most.saturating_sub(objects.next_multiple_of(most / 64))
 }
 
 /// What stands in the world whatever its objects do: the instance sets'
@@ -686,9 +678,9 @@ struct Standing {
     /// written, and one held here keeps its address its own.
     sets: Vec<std::sync::Arc<og_render_data::instances::InstanceSet>>,
     all: Vec<Placed>,
-    /// The nearest of `all` to the middle of the eye's cell, when they are
-    /// more than are traced.
-    near: Option<(Vec3, Vec<Placed>)>,
+    /// The nearest of `all` to the middle of the eye's cell, as many as are
+    /// traced, when they are more.
+    near: Option<(Vec3, usize, Vec<Placed>)>,
 }
 
 impl Standing {
@@ -714,17 +706,16 @@ impl Standing {
         true
     }
 
-    /// Those the probes about the cell `cell` can trace.
-    fn near(&mut self, cell: Vec3) -> &[Placed] {
-        if self.all.len() <= crate::gi_scene::MAX_INSTANCES {
+    /// The `most` of them the probes about the cell `cell` can trace.
+    fn near(&mut self, cell: Vec3, most: usize) -> &[Placed] {
+        if self.all.len() <= most {
+            self.near = None;
             return &self.all;
         }
-        if self.near.as_ref().is_none_or(|n| n.0 != cell) {
-            let mut near = self.all.clone();
-            keep_nearest(&mut near, cell);
-            self.near = Some((cell, near));
+        if (self.near.as_ref()).is_none_or(|n| (n.0, n.1) != (cell, most)) {
+            self.near = Some((cell, most, nearest(&self.all, cell, most)));
         }
-        &self.near.as_ref().expect("chosen above").1
+        &self.near.as_ref().expect("chosen above").2
     }
 }
 
@@ -733,8 +724,9 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     let mut scene = crate::RenderScene::new();
     let mut gi = GiScene::default();
     let traced = |scene: &crate::RenderScene, gi: &mut GiScene| {
-        let standing = standing(scene, gi, &|_| false);
-        placed(scene, gi, &standing, Vec3::ZERO, &|_| false).0
+        let mut placed = objects(scene, gi, &|_| false);
+        placed.extend(standing(scene, gi, &|_| false));
+        placed
     };
     let leaf = |green| crate::MeshData {
         vertices: [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]
@@ -828,14 +820,14 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     set.instances[1].position = [2., 0., 0.];
     scene.world.instance_sets.insert(0, set.into());
     assert!(kept.update(&scene, &mut gi, (1, 1), &|_| false));
-    assert_eq!(kept.near(Vec3::ZERO)[0].transform.w_axis.x, 14.);
+    assert_eq!(kept.near(Vec3::ZERO, 9)[0].transform.w_axis.x, 14.);
     for draw in &mut scene.world.scatters {
         if let Some(inst) = &mut draw.instances {
             inst.transform.w_axis.x = 1.;
         }
     }
     assert!(kept.update(&scene, &mut gi, (1, 1), &|_| false));
-    assert_eq!(kept.near(Vec3::ZERO)[0].transform.w_axis.x, 15.);
+    assert_eq!(kept.near(Vec3::ZERO, 9)[0].transform.w_axis.x, 15.);
 
     let bark = scene.add_standard_material(crate::StandardMaterial {
         color: Vec3::new(0.5, 0.25, 0.125),
@@ -1233,7 +1225,10 @@ pub(crate) struct GiProbes {
     /// the first frame after restore to the saved scene, not the scratch.
     restored: Option<Vec<Placed>>,
     standing: Standing,
-    /// Key of the last `placed()` + BVH update:
+    /// Whether what is traced is the same however its objects move: none was
+    /// left out for want of room.
+    follows: bool,
+    /// Key of the last BVH update:
     /// `(scene_id, kept_list, instance_count, asset_rev, over_limit, eye's cell)`.
     last_placed_key: Option<PlacedKey>,
     trace_bind: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<[wgpu::Buffer; 4]>>,
@@ -1472,6 +1467,7 @@ impl GiProbes {
             convergence: Convergence::default(),
             restored: None,
             standing: Standing::default(),
+            follows: false,
             last_placed_key: None,
             trace_bind: Default::default(),
             blend_bind: Default::default(),
@@ -1554,6 +1550,7 @@ impl GiProbes {
         let cacheable = kept_inst.list != 0;
         let steady_placed = self.restored.is_none()
             && self.bvh.buffer.is_some()
+            && !self.scene.making()
             && cacheable
             && stands
             && scene.objects.dirty_instances.is_empty()
@@ -1588,53 +1585,74 @@ impl GiProbes {
             self.scene.tlas_dirty = false;
             false
         } else {
-            let near = self.standing.near(cell);
-            let (mut placed, over_limit) = placed(scene, &mut self.scene, near, cell, &held);
-            // A terrain's level is as it was handed over; else built here.
-            let level = |s| -> std::sync::Arc<Level> {
-                match s {
-                    Source::Mesh(i, _, detail) => (scene.mesh_handle(i))
-                        .and_then(|h| scene.mesh(h))
-                        .map(|m| {
-                            Level::textured(crate::gi_scene::mesh_triangles(
-                                m,
-                                crate::gi_scene::MAX_BLAS_TRIANGLES,
-                                crate::gi_scene::mesh_cell(detail),
-                            ))
-                        })
-                        .unwrap_or_else(|| Level::new(Vec::new()))
-                        .into(),
-                    Source::Terrain(i, _, samples) => scene
-                        .traced_terrain(crate::TerrainHandle(i as u32))
-                        .and_then(|ground| ground.level(samples))
-                        .cloned()
-                        .unwrap_or_else(|| {
-                            let field = (scene.world.terrains.iter())
-                                .find(|t| t.terrain.index() == i)
-                                .and_then(|t| scene.terrain(t.terrain));
-                            Level::new(field.map_or_else(Vec::new, |t| {
-                                crate::gi_scene::terrain_triangles(t, samples)
-                            }))
-                            .into()
-                        }),
+            let mut objects = objects(scene, &mut self.scene, &held);
+            // Where they only moved, what stands is not gone over again.
+            let known = self
+                .last_placed_key
+                .is_some_and(|(id, _, _, asset, over, at)| {
+                    (id, asset) == resource_key && (!over || at == cell)
+                });
+            let follows = self.follows && known && stands && self.restored.is_none();
+            let followed = (follows.then(|| self.scene.follow(&objects))).flatten();
+            let moved = if let Some(moved) = followed {
+                moved
+            } else {
+                let most = crate::gi_scene::MAX_INSTANCES;
+                let cut = objects.len() > most;
+                if cut {
+                    objects = nearest(&objects, cell, most);
                 }
+                let near = self.standing.near(cell, beside(objects.len()));
+                let mut placed = objects;
+                placed.extend_from_slice(near);
+                // A terrain's level is as it was handed over; else built here.
+                let level = |s| -> std::sync::Arc<Level> {
+                    match s {
+                        Source::Mesh(i, _, detail) => (scene.mesh_handle(i))
+                            .and_then(|h| scene.mesh(h))
+                            .map(|m| {
+                                Level::textured(crate::gi_scene::mesh_triangles(
+                                    m,
+                                    crate::gi_scene::MAX_BLAS_TRIANGLES,
+                                    crate::gi_scene::mesh_cell(detail),
+                                ))
+                            })
+                            .unwrap_or_else(|| Level::new(Vec::new()))
+                            .into(),
+                        Source::Terrain(i, _, samples) => scene
+                            .traced_terrain(crate::TerrainHandle(i as u32))
+                            .and_then(|ground| ground.level(samples))
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                let field = (scene.world.terrains.iter())
+                                    .find(|t| t.terrain.index() == i)
+                                    .and_then(|t| scene.terrain(t.terrain));
+                                Level::new(field.map_or_else(Vec::new, |t| {
+                                    crate::gi_scene::terrain_triangles(t, samples)
+                                }))
+                                .into()
+                            }),
+                    }
+                };
+                let limit = (storage_limit(device) / 16) as usize;
+                self.scene.standing = near.len();
+                let left_out = self.scene.fit(&mut placed, limit, cell, &level);
+                if left_out && !self.warned {
+                    self.warned = true;
+                    log::warn!(
+                        "og-render: the scene og.GlobalIllumination traces is larger than the \
+                         {} MiB this device binds, so only what is nearest the camera is traced",
+                        limit >> 16
+                    );
+                }
+                let colors = (self.colors).choose(device, &placed, &self.scene.levels, cell);
+                self.follows = !(cut || left_out || colors.over);
+                // Colours that find other room are the same light.
+                let same = self.scene.last_placed == placed;
+                self.scene.colors = colors.starts;
+                self.scene.update(&placed, level);
+                (self.restored.take()).map_or(!same, |saved| saved != placed)
             };
-            let limit = (storage_limit(device) / 16) as usize;
-            let left_out = self.scene.fit(&mut placed, limit, cell, &level);
-            if left_out && !self.warned {
-                self.warned = true;
-                log::warn!(
-                    "og-render: the scene og.GlobalIllumination traces is larger than the \
-                     {} MiB this device binds, so only what is nearest the camera is traced",
-                    limit >> 16
-                );
-            }
-            let colors = (self.colors).choose(device, &placed, &self.scene.levels, cell);
-            let over_limit = over_limit || left_out || colors.over || self.standing.near.is_some();
-            // Colours that find other room are the same light.
-            let same = self.scene.last_placed == placed;
-            self.scene.colors = colors.starts;
-            self.scene.update(&placed, level);
             let words = &self.scene.words;
             // A new buffer, or the bottom levels laid out again: all of it.
             // Else the slots written since, and the top level after them.
@@ -1642,7 +1660,7 @@ impl GiProbes {
                 crate::traffic::write_buffer(queue, self.bvh.get(), 0, bytemuck::cast_slice(words));
             } else {
                 let tail = self.scene.static_len..words.len();
-                let top = self.scene.tlas_dirty.then_some(tail);
+                let top = Some(tail).filter(|t| self.scene.tlas_dirty && !t.is_empty());
                 for span in self.scene.dirty_ranges.iter().cloned().chain(top) {
                     crate::traffic::write_buffer(
                         queue,
@@ -1654,15 +1672,14 @@ impl GiProbes {
             }
             self.scene.dirty_ranges.clear();
             self.scene.static_dirty = false;
-            self.last_placed_key = cacheable.then_some((
+            self.last_placed_key = Some((
                 resource_key.0,
                 kept_inst.list,
                 inst_n,
                 resource_key.1,
-                over_limit,
+                !self.follows || self.standing.near.is_some(),
                 cell,
             ));
-            let moved = (self.restored.take()).map_or(!same, |saved| saved != placed);
             self.scene.tlas_dirty = false;
             moved
         };
