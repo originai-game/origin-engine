@@ -275,10 +275,17 @@ impl Instance {
                 }
                 // Separate piers are separate bearing patches, never a
                 // fictitious continuous foundation across the air between.
+                // Two blocks laid end to end are one: their faces agree
+                // only as closely as their centroids round, so a gap under
+                // a hundredth of the block's own width is a joint.
+                let joint = 0.01 * (own[1] - own[0]).min(own[3] - own[2]);
                 let mut i = 0;
                 while i < bearings.len() {
                     let b = bearings[i];
-                    if patch[0] <= b[1] && b[0] <= patch[1] && patch[2] <= b[3] && b[2] <= patch[3]
+                    if patch[0] <= b[1] + joint
+                        && b[0] <= patch[1] + joint
+                        && patch[2] <= b[3] + joint
+                        && b[2] <= patch[3] + joint
                     {
                         patch = [
                             patch[0].min(b[0]),
