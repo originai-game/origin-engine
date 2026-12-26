@@ -252,3 +252,26 @@ export const Careful = defineSystem(
         ],
     );
 }
+
+/// Every system reads the clock undeclared; none may write it, however it asks to.
+#[test]
+fn a_system_that_writes_the_clock_is_refused() {
+    let src = r#"
+export const Slow = defineSystem("Slow", { writes: [og.TimeScale, og.Time] }, (_q, time, world) => {
+  must(world.resource(og.TimeScale)).scale = 0.5;
+  void must(world.resource(og.Time)).tick;
+});
+export const Stop = defineSystem("Stop", {}, (_q, _time, world) => {
+  must(world.setResource(og.Time, { tick: 0 }));
+});
+"#;
+    let findings = check_source(Path::new("src/slow.ts"), src);
+    assert_eq!(
+        messages(&findings),
+        [
+            "system 'Slow' declares write access to og.Time, which only the engine sets",
+            "system 'Stop' writes resource og.Time via world.setResource, which only the engine sets",
+        ],
+    );
+    assert!(findings.iter().all(|f| f.fix.contains("og.TimeScale")));
+}

@@ -30,6 +30,12 @@ pub const CODE: u32 = 9120;
 /// Diagnostic code for non-deterministic host RNG / wall-clock calls inside `defineSystem`.
 pub const DETERMINISM_CODE: u32 = 9121;
 
+/// The clock: every system may read it and none may write it.
+pub(super) const CLOCK: &str = "og.Time";
+/// What a system that means to change the clock is told.
+pub(super) const CLOCK_FIX: &str =
+    "og.Time is read only: write og.TimeScale, or call og.time.hitStop, to slow or hold time";
+
 /// Maximum helper-function call depth walked from a system's body.
 pub(super) const MAX_HELPER_HOPS: usize = 2;
 
@@ -365,6 +371,8 @@ impl<'a> SystemFinder<'a, '_> {
             commands_allowed: true,
             ..Default::default()
         };
+        // Where the description asks to write the clock, if it does.
+        let mut clock_at = None;
 
         for prop in &desc.properties {
             let ObjectPropertyKind::ObjectProperty(p) = prop else {
@@ -417,6 +425,26 @@ impl<'a> SystemFinder<'a, '_> {
                 }
                 _ => {}
             }
+            if clock_at.is_none() && declared.write_res.contains(CLOCK) {
+                clock_at = Some(p.span.start);
+            }
+        }
+        if let Some(offset) = clock_at {
+            let (line, col) = line_col(self.modules[self.module].source, offset as usize);
+            self.findings.push((
+                self.module,
+                AccessFinding {
+                    code: CODE,
+                    line,
+                    col,
+                    system: declared.system_name.clone(),
+                    message: format!(
+                        "system '{}' declares write access to {CLOCK}, which only the engine sets",
+                        declared.system_name
+                    ),
+                    fix: CLOCK_FIX.into(),
+                },
+            ));
         }
 
         let mut visited_helpers = BTreeSet::new();
