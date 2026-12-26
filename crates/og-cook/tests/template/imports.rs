@@ -243,6 +243,34 @@ fn a_replaced_source_carries_its_licence_and_origin() {
     }
 }
 
+/// A course of bricks laid through the gap between two merlons breaks at the
+/// gap: no chunk holds stone on both sides of the air.
+#[test]
+fn a_brick_across_a_gap_is_a_chunk_on_each_side() {
+    let root = crate::temp::TempDir::new("fracture-gap");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(
+        root.join("content/merlons.ts"),
+        "import {file} from '@origingame/engine/author';const merlon=(name,x)=>({name,input:{kind:'part',desc:{material:'stone',placements:[{transform:{position:[x,0.4,0]}}],geometry:{kind:'boxGeometry',desc:{width:0.9,height:0.8,depth:0.5}}}}});export default file.model({kind:'geometry',desc:{items:[{name:'stone',input:{kind:'material',desc:{color:[0.6,0.6,0.6]}}},merlon('west',-0.65),merlon('east',0.65)],fracture:{style:'brick',brick:[1.2,0.4],chunks:8,seed:5}}});",
+    )
+    .unwrap();
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let blob = bundle.read("base/merlons#fracture").unwrap();
+    let bytes = bundle.fracture("base/merlons#fracture", &blob).unwrap();
+    let asset = og_physics_data::fracture::FractureAsset::from_bytes(&bytes).unwrap();
+    let mut sides = [0, 0];
+    for c in &asset.chunks {
+        let west = c.hull.iter().all(|h| (c.centroid + *h).x < 0.0);
+        let east = c.hull.iter().all(|h| (c.centroid + *h).x > 0.0);
+        assert!(west || east, "a chunk spans the gap about {}", c.centroid);
+        sides[usize::from(east)] += 1;
+    }
+    assert!(sides[0] > 0 && sides[1] > 0, "{sides:?}");
+}
+
 /// A fractured model streams: its meshes go in the group's pack, while its
 /// `#fracture` (the chunks' hulls and bonds) stays in the boot bundle, so an
 /// og.Destructible placed before the group is resident collides as its

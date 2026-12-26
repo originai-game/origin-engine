@@ -596,19 +596,24 @@ fn brick(
                 bricks.entry(brick_of(r, c)).or_default().extend(ps);
             }
         }
-        if members.is_empty() {
-            continue;
+        // Air between its bricks parts a block (a course that runs through
+        // a gap between two merlons): each side is a block of its own.
+        for members in joined(&f, members) {
+            let mut kids: Vec<Vec<u32>> = bricks
+                .values()
+                .map(|b| b.iter().copied().filter(|p| members.contains(p)).collect())
+                .filter(|b: &Vec<u32>| !b.is_empty())
+                .collect();
+            // A block of one brick has no children; past 32 bricks, pairs.
+            while kids.len() > 32 {
+                kids = kids.chunks(2).map(|p| p.concat()).collect();
+            }
+            if kids.len() < 2 || s.children == 0 {
+                kids.clear();
+            }
+            support_groups.push(members);
+            child_groups.push(kids);
         }
-        let mut kids: Vec<Vec<u32>> = bricks.into_values().filter(|b| !b.is_empty()).collect();
-        // A block of one brick has no children; past 32 bricks, pairs.
-        while kids.len() > 32 {
-            kids = kids.chunks(2).map(|p| p.concat()).collect();
-        }
-        if kids.len() < 2 || s.children == 0 {
-            kids.clear();
-        }
-        support_groups.push(members);
-        child_groups.push(kids);
     }
     let level1 = fracture::merge(&f, &support_groups);
     let children = child_groups
@@ -616,6 +621,32 @@ fn brick(
         .map(|g| fracture::merge(&f, g).pieces)
         .collect();
     Ok((level1, children))
+}
+
+/// `pieces` in the groups that touch, by their first piece.
+fn joined(f: &fracture::Fracture, mut pieces: Vec<u32>) -> Vec<Vec<u32>> {
+    let mut groups = Vec::new();
+    while !pieces.is_empty() {
+        let mut group = vec![pieces.remove(0)];
+        let mut next = 0;
+        while next < group.len() {
+            let at = group[next];
+            pieces.retain(|&p| {
+                let touches = f
+                    .bonds
+                    .iter()
+                    .any(|b| (b.a, b.b) == (at, p) || (b.a, b.b) == (p, at));
+                if touches {
+                    group.push(p);
+                }
+                !touches
+            });
+            next += 1;
+        }
+        group.sort_unstable();
+        groups.push(group);
+    }
+    groups
 }
 
 /// The anchor faces of a piece: its outer faces on the planes `anchor`
