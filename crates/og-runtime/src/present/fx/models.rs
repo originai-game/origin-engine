@@ -149,6 +149,7 @@ pub(crate) fn lip_syncs(world: &World, layout: Option<&Layout>, fx: &mut FxState
         return;
     };
     let source = Slot::of(layout, "source");
+    let named = Slot::of(layout, "named");
     let morphs = ["jawMorph", "ooMorph", "eeMorph"].map(|k| Slot::of(layout, k));
     let gain = Slot::of(layout, "gain");
     let smoothing = Slot::of(layout, "smoothing");
@@ -158,6 +159,7 @@ pub(crate) fn lip_syncs(world: &World, layout: Option<&Layout>, fx: &mut FxState
         fx.lipsync_configs.insert(
             e,
             og_audio::LipSync {
+                named: v.flag(&named).unwrap_or(false),
                 source: v.uint(&source).unwrap_or(0),
                 jaw_morph: morph(0),
                 oo_morph: morph(1),
@@ -211,6 +213,111 @@ fn lip_weights(
     }
     fx.lipsync_smoothed.insert(entity, now);
     Some((ls, now))
+}
+
+// Names belong to each primitive, not to a skeleton-wide list: a blink on
+// the face can share its slot number with a corrective shape on the body.
+fn expression(
+    names: &[String],
+    weights: &mut [f32],
+    face: Option<&og_anim::Blendshapes>,
+    voice: Option<[f32; 3]>,
+    seconds: f32,
+    entity: u64,
+) {
+    use og_core::math::sin;
+    let t = seconds + (entity % 97) as f32 * 0.73;
+    let blink = if face.is_some_and(|b| b.auto_blink) {
+        let phase = (t + 0.32 * sin(t * 1.3)) % 3.6 - 1.5;
+        (1.0 - phase.abs() / if phase < 0.0 { 0.075 } else { 0.14 }).max(0.0)
+    } else {
+        0.0
+    };
+    let mood = face.map_or(0.0, |b| b.emotion);
+    let smile = mood.max(0.0);
+    let speech = face.map_or(0.0, |b| b.speech);
+    // Silent dialogue: alternate vowels with short closures. A metered
+    // voice takes precedence, including the pauses between words.
+    let [jaw, round, wide, close, bite] = if let Some([jaw, oo, ee]) = voice {
+        [jaw, oo, ee, 0.0, 0.0]
+    } else {
+        let beat = sin(25.0 * t + 0.8 * sin(9.0 * t));
+        let open = speech * (0.4 + 0.48 * beat).max(0.0);
+        let vowel = sin(10.0 * t);
+        let shut = speech * (-beat).max(0.0);
+        [
+            open * 0.68,
+            open * vowel.max(0.0),
+            open * (-vowel).max(0.0),
+            shut,
+            shut * sin(6.0 * t).max(0.0) * 0.45,
+        ]
+    };
+    for (name, w) in names.iter().zip(weights) {
+        let add = match name.as_str() {
+            "eyes_closed_l" | "eyes_closed_r" | "eyeBlinkLeft" | "eyeBlinkRight" | "blink" => blink,
+            "lip_corner_puller_l"
+            | "lip_corner_puller_r"
+            | "mouthSmileLeft"
+            | "mouthSmileRight"
+            | "smile" => smile,
+            "cheek_raiser_l" | "cheek_raiser_r" | "cheekSquintLeft" | "cheekSquintRight" => {
+                smile * 0.45
+            }
+            "brow_lowerer_l"
+            | "brow_lowerer_r"
+            | "browDownLeft"
+            | "browDownRight"
+            | "lip_corner_depressor_l"
+            | "lip_corner_depressor_r"
+            | "mouthFrownLeft"
+            | "mouthFrownRight" => (-mood).max(0.0),
+            "inner_brow_raiser_l" | "inner_brow_raiser_r" | "browInnerUp" => {
+                smile * 0.25 + jaw * 0.25
+            }
+            "jaw_drop" | "jawOpen" | "viseme_aa" => jaw,
+            "lips_part" => jaw * 0.35,
+            "lip_pucker_l" | "lip_pucker_r" | "mouthPucker" | "viseme_O" => round,
+            "lip_stretcher_l" | "lip_stretcher_r" | "mouthStretchLeft" | "mouthStretchRight"
+            | "viseme_E" => wide,
+            "lip_pressor_l" | "lip_pressor_r" | "mouthClose" | "viseme_PP" => close,
+            "lip_suck_lb" | "lip_suck_rb" | "mouthRollLower" | "viseme_FF" => bite,
+            _ => continue,
+        };
+        if add > 0.0 {
+            *w = (*w + add).min(1.0).max(*w);
+        }
+    }
+}
+
+#[test]
+fn named_speech_respects_each_mesh_and_voice_silence() {
+    let names = [
+        "mouthStretchLeft",
+        "jaw_drop",
+        "knee",
+        "viseme_O",
+        "mouthSmileRight",
+    ]
+    .map(String::from);
+    let face = og_anim::Blendshapes {
+        speech: 1.0,
+        emotion: 0.5,
+        ..Default::default()
+    };
+    let mut weights = [0., 0., 0.75, 0., 0.];
+    expression(
+        &names,
+        &mut weights,
+        Some(&face),
+        Some([0.2, 0.3, 0.4]),
+        0.,
+        0,
+    );
+    assert_eq!(weights, [0.4, 0.2, 0.75, 0.3, 0.5]);
+    let mut silent = [0.; 5];
+    expression(&names, &mut silent, Some(&face), Some([0.; 3]), 0., 0);
+    assert_eq!(silent, [0., 0., 0., 0., 0.5]);
 }
 
 /// One og.Model's own look and shadow flags, carried by each of its
@@ -278,6 +385,7 @@ fn check_skin(
 /// tick before's at `alpha` (`crate::present::interpolate::pose`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn posed_model(
+    world: &World,
     rs: &mut RenderState,
     entity: u64,
     asset: u64,
@@ -401,6 +509,14 @@ pub(crate) fn posed_model(
         &palettes,
     );
     let lips = lip_weights(fx, engine, entity);
+    let face = (out.mesh != og_anim::NONE)
+        .then(|| {
+            world
+                .get::<og_anim::Blendshapes>(Entity::from_bits(entity))
+                .ok()
+        })
+        .flatten()
+        .filter(|b| b.auto_blink || b.emotion != 0.0 || b.speech != 0.0);
     let skin = &fx.skins[&info.id];
     let meshes = skin.meshes.as_deref().unwrap_or(&[]);
     let mut identity = None;
@@ -470,9 +586,25 @@ pub(crate) fn posed_model(
                 }
                 // og.LipSync: the mouth on top of the pose's weights, on the
                 // instance only.
+                let mouth = lips.filter(|(ls, _)| {
+                    ls.mesh < 0 || info.prim_mesh.get(p).copied() == Some(ls.mesh as u32)
+                });
                 if inst.deformed.is_none()
-                    && let Some((ls, weights)) = lips
-                    && (ls.mesh < 0 || info.prim_mesh.get(p).copied() == Some(ls.mesh as u32))
+                    && (face.is_some() || mouth.is_some_and(|(ls, _)| ls.named))
+                    && let Some(targets) = skin.deformation.morphs.iter().find(|m| m.primitive == p)
+                {
+                    expression(
+                        &targets.names,
+                        &mut inst.morph_weights,
+                        face.as_ref(),
+                        mouth.filter(|(ls, _)| ls.named).map(|(_, weights)| weights),
+                        world.time().elapsed() as f32,
+                        entity,
+                    );
+                }
+                if inst.deformed.is_none()
+                    && let Some((ls, weights)) = mouth
+                    && !ls.named
                 {
                     for (target, w) in [ls.jaw_morph, ls.oo_morph, ls.ee_morph]
                         .into_iter()

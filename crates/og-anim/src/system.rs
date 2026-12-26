@@ -2345,7 +2345,30 @@ fn run(
         }
         look.clamped = false;
         if let Some(wi) = wi {
-            aim(&mut work[wi], &mut look, &limits, &mut scratch)?;
+            if look.eyes {
+                // Both eyes shift together. Perturb the local sight line rather
+                // than the target so fixation jitter is independent of distance.
+                let t = ctx.time().elapsed() as f32 + (look.skeleton % 101) as f32;
+                let shift = |f| (og_core::math::sin(t * f) * 6.0).clamp(-1.0, 1.0);
+                let mut eye = LookAt {
+                    bones: 1,
+                    max_yaw: look.max_yaw.min(0.55),
+                    max_pitch: look.max_pitch.min(0.35),
+                    axis: look.axis
+                        + look.up_axis.cross(look.axis) * (0.009 * shift(5.1))
+                        + look.up_axis * (0.005 * shift(3.7)),
+                    ..look
+                };
+                for name in ["LeftEye", "RightEye"] {
+                    if work[wi].asset.node(name).is_some() {
+                        eye.bone = Str64::new(name)?;
+                        aim(&mut work[wi], &mut eye, &limits, &mut scratch)?;
+                        look.clamped |= eye.clamped;
+                    }
+                }
+            } else {
+                aim(&mut work[wi], &mut look, &limits, &mut scratch)?;
+            }
         }
         aimed.push((l, look));
     }
