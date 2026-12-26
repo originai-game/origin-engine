@@ -134,6 +134,11 @@ pub(super) fn along<T>(
     let mut out = Vec::new();
     for (k, Desc(a, cook)) in rules.iter().enumerate() {
         kind(a.kind)?;
+        for (key, v) in [("bend", cook.bend), ("drop", cook.drop)] {
+            if v.is_some_and(|v| !v.is_finite() || v < 0.0) {
+                return Err(format!("roads.along {k}: {key} must be 0 or more"));
+            }
+        }
         let base = og_generation::spline_along(a).map_err(|e| format!("roads.along {k}: {e}"))?;
         for (i, road) in pavement.roads().iter().enumerate() {
             let Road { line, bridges, .. } = road;
@@ -151,7 +156,19 @@ pub(super) fn along<T>(
                     al.on_ground = false;
                 }
             }
-            let mut placed = spline::along(line, &al, Some(laid.ground()))
+            let keep = |d: f64, offset: f64| {
+                let side = if offset < 0.0 { -1.0 } else { 1.0 };
+                let outside = |radius: f32| line.turn(d) * side * f64::from(radius) <= -1.0;
+                let falls = |drop: f32| {
+                    let s = line.at(d);
+                    let out = side * (road.reach(d)[usize::from(side > 0.0)] + 3.0);
+                    let [x, z] = [0, 1].map(|a| s.at[a * 2] + s.right()[a] * out);
+                    (laid.ground().at(x, z))
+                        .is_some_and(|g| s.at[1] - f64::from(g.height) >= f64::from(drop))
+                };
+                cook.bend.is_none_or(outside) && cook.drop.is_none_or(falls)
+            };
+            let mut placed = spline::along(line, &al, Some(laid.ground()), &keep)
                 .map_err(|e| format!("roads.along {k}: {e}"))?;
             // None stands on another road where the two meet.
             placed.retain(|p| pavement.outside(p.at, Band::Carriageway, |j| j != i) >= 0.0);

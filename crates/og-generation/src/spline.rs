@@ -279,6 +279,7 @@ pub fn og_procgen_spline_along(
         ground
             .as_ref()
             .map(|(lattice, height)| Ground::new(lattice, height)),
+        &|_, _| true,
     )?;
     let origin = ground
         .as_ref()

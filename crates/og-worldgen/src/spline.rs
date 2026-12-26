@@ -466,8 +466,14 @@ impl Along {
     }
 }
 
-/// Lays `a` along `line`, on `ground` when it stands on it.
-pub fn along(line: &Line, a: &Along, ground: Option<Ground>) -> Result<Vec<Laid>, String> {
+/// Lays `a` along `line`, on `ground` when it stands on it, each where `keep`
+/// has it: a distance along the line and an offset.
+pub fn along(
+    line: &Line,
+    a: &Along,
+    ground: Option<Ground>,
+    keep: &dyn Fn(f64, f64) -> bool,
+) -> Result<Vec<Laid>, String> {
     a.check()?;
     let length = line.length();
     let to = if a.to > 0.0 {
@@ -516,7 +522,7 @@ pub fn along(line: &Line, a: &Along, ground: Option<Ground>) -> Result<Vec<Laid>
             let (t, s) = (a.scale[0], a.scale[1]);
             let scale = f64::from(t) + f64::from(s - t) * unit(&mut h);
             let d = (d + jit).clamp(from, to);
-            if inside(&a.skip, d).is_some() {
+            if inside(&a.skip, d).is_some() || !keep(d, o) {
                 continue;
             }
             let st = line.at(d);
