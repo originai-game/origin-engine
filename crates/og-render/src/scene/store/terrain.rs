@@ -457,8 +457,8 @@ fn a_set_of_trees_does_not_ask_for_fine_ground_to_the_horizon() {
             },
             impostor: None,
             with: None,
-            lods: [None; 2],
-            lod_materials: [None; 2],
+            lods: Default::default(),
+            lod_materials: Default::default(),
             instances: Some(crate::ScatterInstances {
                 set: 0,
                 kind: 0,

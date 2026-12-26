@@ -465,8 +465,9 @@ impl ScatterRenderer {
             // The mesh, then its coarser levels: each draws its region of
             // the chunks' lists (a chunk drawn whole draws the mesh).
             let levels = std::iter::once(Some(b.mesh)).chain(b.lods).map_while(|m| m);
+            let coarsest = b.lods.iter().flatten().count();
             for (l, m) in levels.enumerate() {
-                if background && l != 2 {
+                if background && (l != coarsest || l < 2) {
                     continue;
                 }
                 let group = match l.checked_sub(1).and_then(|k| b.lod_materials[k]) {
@@ -502,8 +503,9 @@ impl ScatterRenderer {
                     let culled = culled_of(b, n);
                     // Only chunks wholly in the coarsest mesh band are
                     // deferred. Near chunks occlude cards with all levels.
-                    if l == 2 && (foreground || background) {
-                        let far = culled.is_some_and(|(_, at, set)| !at.lists_level(set, 1));
+                    if l > 1 && l == coarsest && (foreground || background) {
+                        let finer = l as u32 - 1;
+                        let far = culled.is_some_and(|(_, at, set)| !at.lists_level(set, finer));
                         if far != background {
                             continue;
                         }

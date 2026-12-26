@@ -46,11 +46,13 @@ struct CullView {
 struct CullItem {
   to_terrain: mat4x4<f32>,  // the terrain's space from the frame's (its density map's uv)
   item: vec4<u32>,          // x: the chunk's first place in the list, y: its copies, z: its draws' row, w: 1 with a density map
-  mesh: vec4<u32>,          // x: the mesh's index count, y: 1 when placed on the GPU (scatter_place.wgsl: its count follows its copies), z, w: its second and third levels' index counts
+  index_count: u32,         // the mesh's
+  placed: u32,              // 1 when placed on the GPU (scatter_place.wgsl: its count follows its copies)
+  extent: vec2<f32>,        // the terrain's size (its space)
   shape: vec4<f32>,         // x: the mesh's radius about its origin, y: how far a copy moves at most (m), z: the scatter's distance (m), w: the distance past which a copy draws as the card (0: never)
-  extent: vec4<f32>,        // xy: the terrain's size (its space), zw: the second and third levels' errors (m, at a copy's scale of 1)
-  bins: vec4<u32>,          // x: places per region, y: mesh levels, z: card bits (general, cascade), w: general sets
-  bands: vec4<u32>,         // x: the first level the main camera's set has a region for, y: how many it has (0: no copy draws its mesh), zw: the second set's
+  counts: vec4<u32>,        // the coarser levels' index counts, finest first
+  errors: vec4<f32>,        // their errors (m, at a copy's scale of 1)
+  bins: vec4<u32>,          // x: places per region, y: mesh levels, z: card bits (general, cascade), then a byte a general set: its first level with a region and, four bits up, how many it has (0: no copy draws its mesh), w: general sets
   source: vec4<u32>,        // x: first vector in `copies`; y: mesh history (0 none, 1 initialise, 2 retain); z: split cascades; w: mesh stride in transforms
   offset: vec4<f32>,        // xyz: terrain offset, w: cube/camera focal ratio (0 for camera)
   root: vec4f,              // fade start, top, sway, recovery
@@ -67,7 +69,7 @@ struct CullRow {
 // The dispatch's chunks, a workgroup each.
 @group(0) @binding(1) var<storage, read> items: array<CullRow>;
 @group(0) @binding(2) var<storage, read_write> list: array<vec4<f32>>;
-// Per chunk two general sets and four cascade sets of 20 words (CULL_SET_WORDS): three indexed indirect
+// Per chunk two general sets and four cascade sets of 30 words (CULL_SET_WORDS): five indexed indirect
 // draws, one per level (index count, instances, first index, base vertex,
 // first instance), then a plain one, the card's (vertices, instances,
 // first vertex, first instance), then a pad holding the chunk's copies.
@@ -86,7 +88,11 @@ struct CullRow {
 // copies: a chunk's 1024 (scatter_cull.rs MAX_CHUNK_COPIES).
 const CULL_LANES: u32 = 128u;
 const CULL_PER_LANE: u32 = 8u;
-const CULL_SET_WORDS: u32 = 20u;
+// The levels a mesh has at most (scatter_cull.rs SCATTER_LEVELS), its draws
+// before the card's, and the bits a set's regions take in a mask.
+const CULL_LEVELS: u32 = 5u;
+const CULL_REGIONS: u32 = CULL_LEVELS + 1u;
+const CULL_SET_WORDS: u32 = CULL_REGIONS * 5u;
 const CULL_SETS: u32 = 6u;
 // How far past a level's switch its finer level still draws, crossfading
 // into it, as a share of the switch's distance (scatter_cull.rs
@@ -135,7 +141,7 @@ fn cull_occluded(c: vec3<f32>, r: f32) -> bool {
 
 // The regions copy `k` of the chunk is listed in, a bit each, and how far
 // into the crossfade from its finer level it is (0: none). The camera
-// occupies x; y packs the general off-camera set then one nibble per light box.
+// occupies x; y packs the general off-camera set then CULL_REGIONS bits per light box.
 struct CullRegions {
   sets: vec2<u32>,
   fade: array<f32, CULL_SETS>,
@@ -178,8 +184,9 @@ fn draw_word(s: u32, level: u32) -> u32 {
 
 // First level, mesh regions, card regions. Match Culled::band.
 fn cull_band(s: u32) -> vec3u {
-  if (s >= 2u) { return vec3u(0u, item.bins.y, item.bins.z >> 1u); }
-  return vec3u(item.bands[s * 2u], item.bands[s * 2u + 1u], item.bins.z & 1u);
+  if (s >= 2u) { return vec3u(0u, item.bins.y, (item.bins.z >> 1u) & 1u); }
+  let band = item.bins.z >> (8u * s + 8u);
+  return vec3u(band & 15u, (band >> 4u) & 15u, item.bins.z & 1u);
 }
 
 fn cull_wind_field(slot: u32) -> WindField {
@@ -208,7 +215,7 @@ fn cull_regions(k: u32) -> CullRegions {
   if (d2 > item.shape.z * item.shape.z) { return none; }
   if (item.item.w == 1u) {
     let local = (item.to_terrain * vec4<f32>(at, 1.0)).xyz;
-    let uv = local.xz / item.extent.xy + 0.5;
+    let uv = local.xz / item.extent + 0.5;
     let q = vec2<i32>(round(local.xz * 64.0));
     let own = hash_to_unit(hash_lowbias(bitcast<u32>(q.x) ^ hash_lowbias(bitcast<u32>(q.y) + 0x9e3779b9u)));
     if (own >= textureSampleLevel(density_map, density_sampler, uv, 0.0).r) { return none; }
@@ -245,7 +252,7 @@ fn cull_regions(k: u32) -> CullRegions {
       var level = 0u;
       var switch_at = 0.0;
       for (var l = 1u; l < item.bins.y; l++) {
-        let at_l = item.extent[l + 1u] * scale * factor;
+        let at_l = item.errors[l - 1u] * scale * factor;
         if (distance > at_l) { level = l; switch_at = at_l; }
       }
       let held = clamp(level, first, first + count - 1u);
@@ -258,7 +265,7 @@ fn cull_regions(k: u32) -> CullRegions {
       }
     }
     if (s == 0u) { sets.x = mask; }
-    else { sets.y |= mask << (4u * (s - 1u)); }
+    else { sets.y |= mask << (CULL_REGIONS * (s - 1u)); }
   }
   if (all(sets == vec2u(0u))) { return none; }
   // The cook encloses the entire tree, not just its trunk. Test this
@@ -303,7 +310,7 @@ fn cull_regions(k: u32) -> CullRegions {
   // The owner may be just the trunk. Only the whole model's swept
   // sphere can reject its card, never the part box below.
   for (var i = 0u; i < item.source.z; i++) {
-    let bit = 1u << (4u * (i + 1u) + item.bins.y);
+    let bit = 1u << (CULL_REGIONS * (i + 1u) + item.bins.y);
     if ((sets.y & bit) == 0u) { continue; }
     for (var p = 0u; p < 12u; p++) {
       if (!plane_keeps(view.cascades[i][p], centre, r)) { sets.y &= ~bit; break; }
@@ -311,15 +318,15 @@ fn cull_regions(k: u32) -> CullRegions {
   }
   // The camera's two passes share this list. Project the part's box onto
   // each plane in model space, including its actual wind and trample.
-  // Keep the card (it represents every part). The upper nibbles of y
+  // Keep the card (it represents every part). The upper bits of y
   // carry the off-camera mesh levels for each cascade independently.
-  let meshes = (1u << item.bands.y) - 1u;
+  let meshes = (1u << cull_band(0u).y) - 1u;
   let casters = (1u << item.bins.y) - 1u;
   if ((!cube || single) && item.rest[0].w > 0.0) {
     let c = at + axes * item.rest[0].xyz * size;
     let margin = item.rest[1].w * length(lean);
     for (var v = 0u; v <= item.source.z; v++) {
-      let bits = casters << (4u * v);
+      let bits = casters << (CULL_REGIONS * v);
       if (select(sets.y & bits, sets.x & meshes, v == 0u) == 0u) { continue; }
       var keep = true;
       if (size >= 1e-4) {
@@ -367,27 +374,32 @@ fn cull_regions(k: u32) -> CullRegions {
   return CullRegions(sets, fade, lean, near, shadow_near, roots, tone);
 }
 
-// Per lane, the copies it lists in each region of the active sets.
+// Per lane, the copies it lists in each region of the active sets: two
+// regions a word, then in w those it lists at all. A chunk's 1024 copies
+// at most cannot carry a prefix sum across the halves.
 var<workgroup> lane_counts: array<array<vec4<u32>, CULL_SETS>, CULL_LANES>;
 
 fn set_mask(bits: vec2u, s: u32) -> u32 {
   if (s == 0u) { return bits.x; }
-  return (bits.y >> (4u * (s - 1u))) & 15u;
+  return (bits.y >> (CULL_REGIONS * (s - 1u))) & ((1u << CULL_REGIONS) - 1u);
 }
 
 fn cull_count(mask: u32) -> vec4<u32> {
-  var counts = (vec4<u32>(mask) >> vec4<u32>(0u, 1u, 2u, 3u)) & vec4<u32>(1u);
-  // Count a fading copy only once. At most 1024 copies contribute to
-  // either half of x, so the prefix scan cannot carry across halves.
-  counts.x |= select(0u, 65536u, mask != 0u);
-  return counts;
+  let low = (vec3u(mask) >> vec3u(0u, 2u, 4u)) & vec3u(1u);
+  let high = (vec3u(mask) >> vec3u(1u, 3u, 5u)) & vec3u(1u);
+  // Count a fading copy only once.
+  return vec4u(low | (high << vec3u(16u)), select(0u, 1u, mask != 0u));
+}
+
+fn region_count(counts: vec4u, region: u32) -> u32 {
+  return (counts[region >> 1u] >> (16u * (region & 1u))) & 65535u;
 }
 
 @compute @workgroup_size(CULL_LANES)
 fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk: vec3<u32>) {
   item = items[chunk.x].item;
   var n = item.item.y;
-  if (item.mesh.y == 1u) {
+  if (item.placed == 1u) {
     // scatter_place.wgsl PLACE_TAIL: its indexed draw's instances.
     n = min(bitcast<u32>(cull_copy(1024u, 0u).y), n);
   }
@@ -435,8 +447,9 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
     let band = cull_band(s);
     let levels = band.y;
     let regions = levels + band.z;
-    var at = lane_counts[lane][s] - mine[s];
-    at.x &= 65535u;
+    let earlier = lane_counts[lane][s] - mine[s];
+    var at: array<u32, CULL_REGIONS>;
+    for (var r = 0u; r < regions; r++) { at[r] = region_count(earlier, r); }
     for (var j = 0u; j < length_here; j++) {
       let k = start + j;
       let t = faded[j][s];
@@ -476,34 +489,32 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
     before += regions + levels * (item.source.w - 1u);
   }
   if (lane == CULL_LANES - 1u) {
-    let counts = vec3<u32>(item.mesh.x, item.mesh.z, item.mesh.w);
     var first_copy = item.item.x;
     for (var s = 0u; s < sets; s++) {
-      var total = lane_counts[lane][s];
-      let kept_count = total.x >> 16u;
-      total.x &= 65535u;
+      let total = lane_counts[lane][s];
       let band = cull_band(s);
       let first = band.x;
       let count = band.y;
-      for (var l = 0u; l < 3u; l++) {
+      for (var l = 0u; l < CULL_LEVELS; l++) {
         let listed = l >= first && l < first + count;
         let row = draw_word(s, l);
-        draws[row] = counts[l];
-        draws[row + 1u] = select(0u, total[min(max(l, first) - first, 3u)], listed);
+        draws[row] = item.index_count;
+        if (l > 0u) { draws[row] = item.counts[l - 1u]; }
+        draws[row + 1u] = select(0u, region_count(total, max(l, first) - first), listed);
         draws[row + 2u] = 0u;
         draws[row + 3u] = 0u;
         draws[row + 4u] = select(0u, first_copy / item.source.w, view.camera.w != 0.0 && listed);
         if (listed) { first_copy += item.source.w * item.bins.x; }
       }
       // The card's vertices (scatter.rs IMPOSTOR_CARD_VERTICES).
-      let card = draw_word(s, 3u);
+      let card = draw_word(s, CULL_LEVELS);
       draws[card] = 10u;
-      draws[card + 1u] = select(0u, total[count], band.z != 0u);
+      draws[card + 1u] = select(0u, region_count(total, count), band.z != 0u);
       draws[card + 2u] = 0u;
       draws[card + 3u] = 0u;
       first_copy += band.z * item.bins.x;
       // ScatterCounts reads the pad; no draw reads it.
-      draws[card + 4u] = n | (kept_count << 16u);
+      draws[card + 4u] = n | (total.w << 16u);
     }
   }
 }

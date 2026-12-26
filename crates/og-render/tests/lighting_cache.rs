@@ -208,8 +208,8 @@ fn shelter_stands_in_the_wind_and_follows_the_crowns() {
         },
         impostor: None,
         with: None,
-        lods: [None; 2],
-        lod_materials: [None; 2],
+        lods: Default::default(),
+        lod_materials: Default::default(),
         instances: Some(ScatterInstances {
             set: 0,
             kind: 0,

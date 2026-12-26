@@ -69,12 +69,12 @@ fn meadow() -> RenderScene {
         terrain: 0,
         mesh: tuft,
         material: grass,
-        lod_materials: [None; 2],
+        lod_materials: Default::default(),
         instances: None,
         scatter: og_render::TerrainScatter { ..grass_scatter() },
         impostor: None,
         with: None,
-        lods: [None; 2],
+        lods: Default::default(),
     });
     crate::stage::light::physical_light_under(&mut scene, Vec3::new(0.62, 0.45, 0.4));
     scene

@@ -319,12 +319,12 @@ pub fn grass(g: &mut GfxScene) -> Result<(), String> {
         terrain: 0,
         mesh: tuft,
         material: blades,
-        lod_materials: [None; 2],
+        lod_materials: Default::default(),
         instances: None,
         scatter: grass_scatter(),
         impostor: None,
         with: None,
-        lods: [None; 2],
+        lods: Default::default(),
     });
     scene.atmosphere.wind = Some(og_render::Wind {
         strength: 0.4,

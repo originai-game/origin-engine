@@ -344,12 +344,12 @@ pub fn hidden(g: &mut GfxScene) -> Result<(), String> {
             terrain: 0,
             mesh,
             material,
-            lod_materials: [None; 2],
+            lod_materials: Default::default(),
             instances: None,
             scatter: grown(scatter),
             impostor: None,
             with: None,
-            lods: [None; 2],
+            lods: Default::default(),
         });
     }
     scene.frame.camera = camera_at(

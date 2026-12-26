@@ -387,7 +387,7 @@ pub struct ScatterDraw {
     /// the copies are culled on the GPU, a copy draws the coarsest level
     /// whose error is under the vegetation budget's `lod_pixels` on screen;
     /// elsewhere the mesh. A level after a `None` is not drawn.
-    pub lods: [Option<(MeshHandle, f32)>; crate::scatter_cull::SCATTER_LEVELS - 1],
+    pub lods: crate::ScatterLevels,
     /// Reparameterised levels' materials, otherwise `material`.
     pub lod_materials: [Option<MaterialHandle>; crate::scatter_cull::SCATTER_LEVELS - 1],
     /// Copies from a cooked instance set in place of a placement over

@@ -318,33 +318,40 @@ pub(super) fn add_gltf(
 }
 
 /// Which of a part's coarser `levels` (finest first) a scattered copy of
-/// `mesh` draws, by index: all when they fit in a scatter's two
-/// (`og_render::scatter_cull::SCATTER_LEVELS`), else the coarsest and the
-/// one whose triangles are nearest the geometric mean of the mesh's and
-/// the coarsest's, so the three stand evenly apart in triangles (a plant's
-/// 48k, 2.6k and a few hundred) and the copies reach the coarsest before
-/// their card.
+/// `mesh` draws, by index: all that fit in a scatter
+/// (`og_render::scatter_cull::SCATTER_LEVELS`), past that without those
+/// that save the fewest triangles over a wood. A level is drawn from its
+/// error's distance to the next one's, and the copies in that ring grow
+/// with the square of it. `card` is the error of the impostor past them;
+/// without one the coarsest is always kept, for all that lies beyond.
 pub(crate) fn scatter_picks(
     geo: &crate::present::geometry::GeoState,
     scene: &og_render::RenderScene,
     mesh: og_render::MeshHandle,
     levels: &[(og_render::MeshHandle, f32)],
+    card: Option<f32>,
 ) -> Vec<usize> {
-    if levels.len() <= 2 {
-        return (0..levels.len()).collect();
+    let mut picks: Vec<usize> = (0..levels.len()).collect();
+    let tris = |m: og_render::MeshHandle| geo.level_triangles(scene, m) as f64;
+    let ring = |error: f32| f64::from(error) * f64::from(error);
+    let from = |k: usize| ring(levels[k].1);
+    while picks.len() > og_render::ScatterLevels::default().len() {
+        let saved = |at: usize| {
+            let k = picks[at];
+            let finer = at.checked_sub(1).map_or(mesh, |f| levels[picks[f]].0);
+            let end = match (picks.get(at + 1), card) {
+                (Some(&next), _) => from(next),
+                (None, Some(card)) => ring(card),
+                (None, None) => f64::INFINITY,
+            };
+            (tris(finer) - tris(levels[k].0)) * (end - from(k)).max(0.0)
+        };
+        let least = (0..picks.len())
+            .min_by(|&a, &b| saved(a).total_cmp(&saved(b)))
+            .expect("more than one level");
+        picks.remove(least);
     }
-    let tris = |m: og_render::MeshHandle| geo.level_triangles(scene, m).max(1) as f64;
-    let last = levels.len() - 1;
-    let mean = (og_core::math::double::ln(tris(mesh))
-        + og_core::math::double::ln(tris(levels[last].0)))
-        * 0.5;
-    let middle = (0..last)
-        .min_by(|&a, &b| {
-            let off = |k: usize| (og_core::math::double::ln(tris(levels[k].0)) - mean).abs();
-            off(a).total_cmp(&off(b))
-        })
-        .unwrap_or(0);
-    vec![middle, last]
+    picks
 }
 
 /// Place each primitive in the same model space used by its impostor bake,
@@ -355,21 +362,24 @@ fn scatter_meshes(
     scene: &mut og_render::RenderScene,
     parts: &crate::present::extract::Parts,
     levels: &[Vec<(og_render::MeshHandle, f32)>],
+    card: Option<f32>,
 ) -> Vec<(
     og_render::MeshHandle,
     og_render::MeshHandle,
-    crate::present::extract::ScatterLods,
+    og_render::ScatterLevels,
 )> {
-    let mut out: Vec<(_, _, crate::present::extract::ScatterLods)> = Vec::new();
+    let mut out: Vec<(_, _, og_render::ScatterLevels)> = Vec::new();
     for &(mesh, _, _) in parts {
         if out.iter().any(|&(source, ..)| source == mesh) {
             continue;
         }
         let placements: Vec<_> = parts.iter().filter(|p| p.0 == mesh).map(|p| p.2).collect();
         // A level's error where the part is placed largest.
-        let mut lods = [None; 2];
+        let mut lods = og_render::ScatterLevels::default();
         let first = parts.iter().zip(levels).find(|(p, _)| p.0 == mesh);
-        let picks = first.map_or(Vec::new(), |(_, l)| scatter_picks(geo, scene, mesh, l));
+        let picks = first.map_or(Vec::new(), |(_, l)| {
+            scatter_picks(geo, scene, mesh, l, card)
+        });
         for (&k, to) in picks.iter().zip(lods.iter_mut()) {
             let placed = parts.iter().zip(levels).filter(|(p, _)| p.0 == mesh);
             let level: Option<Vec<_>> = placed.map(|(_, l)| l.get(k).copied()).collect();
@@ -660,7 +670,8 @@ pub(crate) fn insert_model(
             let scatter_meshes = match scattered {
                 true => {
                     let rs = &mut *rs;
-                    scatter_meshes(&mut rs.geo, &mut rs.scene, model_parts, &parts)
+                    let card = impostor.as_ref().map(|i| i.1);
+                    scatter_meshes(&mut rs.geo, &mut rs.scene, model_parts, &parts, card)
                 }
                 false => Vec::new(),
             };

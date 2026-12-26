@@ -61,11 +61,11 @@ pub struct Plant {
     /// Per part, its mesh's coarser levels ([`ScatterDraw::lods`]): the
     /// cook's thinned leaves and simplified wood.
     pub levels: Vec<Levels>,
-    pub level_materials: Vec<[Option<MaterialHandle>; 2]>,
+    pub level_materials: Vec<[Option<MaterialHandle>; og_render::SCATTER_LEVELS - 1]>,
     pub impostor: Option<Impostor>,
 }
 
-pub type Levels = [Option<(MeshHandle, f32)>; 2];
+pub type Levels = og_render::ScatterLevels;
 
 /// The cooked plant `name` added to `scene` as og-runtime adds a model.
 pub fn plant(scene: &mut RenderScene, bundle: &Bundle, name: &str) -> Result<Plant, String> {
@@ -87,7 +87,7 @@ pub fn plant(scene: &mut RenderScene, bundle: &Bundle, name: &str) -> Result<Pla
     let level_materials = parts
         .iter()
         .map(|&(mesh, ..)| {
-            let mut materials = [None; 2];
+            let mut materials = [None; og_render::SCATTER_LEVELS - 1];
             if let Some(p) = meshes.iter().position(|&m| m == mesh) {
                 for (to, level) in materials
                     .iter_mut()
@@ -105,7 +105,7 @@ pub fn plant(scene: &mut RenderScene, bundle: &Bundle, name: &str) -> Result<Pla
     let levels = parts
         .iter()
         .map(|&(mesh, ..)| {
-            let mut levels = [None; 2];
+            let mut levels = Levels::default();
             let own = meshes.iter().position(|&m| m == mesh);
             for (to, &level) in levels.iter_mut().zip(own.iter().flat_map(|&p| &coarser[p])) {
                 *to = Some(level);

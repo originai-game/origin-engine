@@ -33,9 +33,6 @@ pub(crate) struct QueuedText {
 /// transform within the model.
 pub(crate) type Parts = Vec<(MeshHandle, MaterialHandle, Mat4)>;
 
-/// The coarser levels a scattered mesh draws (`og_render::ScatterDraw::lods`).
-pub(crate) type ScatterLods = [Option<(MeshHandle, f32)>; 2];
-
 /// A model's levels of detail (`og-render`'s `lod.rs` picks them, each
 /// part its own where it stands, `frame/models.rs`): per part, the meshes
 /// of its coarser levels with their errors, the sphere about the model and
@@ -57,7 +54,7 @@ pub(crate) struct ModelLods {
     /// Raw primitive meshes paired with their placed, model-space scatter
     /// mesh and that mesh's coarser levels with their errors, placed alike:
     /// og.GroundCover's, so 3D only.
-    pub scatter_meshes: Vec<(MeshHandle, MeshHandle, ScatterLods)>,
+    pub scatter_meshes: Vec<(MeshHandle, MeshHandle, og_render::ScatterLevels)>,
     /// The model's impostor and its error: the level after the parts'
     /// coarsest (`og_render::Impostor`).
     pub impostor: Option<(og_render::Impostor, f32)>,
@@ -75,7 +72,7 @@ impl ModelLods {
         materials: Vec<Vec<Option<MaterialHandle>>>,
         (center, radius): (Vec3, f32),
         places: Vec<[Vec3; 2]>,
-        scatter_meshes: Vec<(MeshHandle, MeshHandle, ScatterLods)>,
+        scatter_meshes: Vec<(MeshHandle, MeshHandle, og_render::ScatterLevels)>,
         impostor: Option<(og_render::Impostor, f32)>,
     ) -> Self {
         let limit = impostor.map_or(f32::INFINITY, |i| i.1);

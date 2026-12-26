@@ -254,7 +254,7 @@ pub fn steep(g: &mut GfxScene) -> Result<(), String> {
         terrain: 0,
         mesh: rock_mesh,
         material: rock_material,
-        lod_materials: [None; 2],
+        lod_materials: Default::default(),
         instances: None,
         scatter: TerrainScatter {
             layers: 1 << 2,
@@ -267,7 +267,7 @@ pub fn steep(g: &mut GfxScene) -> Result<(), String> {
         },
         impostor: None,
         with: None,
-        lods: [None; 2],
+        lods: Default::default(),
     });
     // The valley: pines in stands clear of the fans.
     let pine = kit::prop(&mut scene, "pine");

@@ -133,8 +133,8 @@ fn way(drawn: Drawn) -> RenderScene {
             scatter: TerrainScatter::default(),
             impostor: None,
             with: None,
-            lods: [None; 2],
-            lod_materials: [None; 2],
+            lods: Default::default(),
+            lod_materials: Default::default(),
             instances: Some(ScatterInstances {
                 set: k,
                 kind: 0,

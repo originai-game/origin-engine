@@ -18,8 +18,8 @@ pub(crate) fn auto_levels(
     rs: &mut RenderState,
     index: usize,
     mesh: MeshHandle,
-) -> crate::present::extract::ScatterLods {
-    let none = [None; 2];
+) -> og_render::ScatterLevels {
+    let none = og_render::ScatterLevels::default();
     if rs.geo.dynamic.contains(&index) || rs.scene.mesh_foliage(mesh).is_some() {
         drop_levels(rs, mesh);
         return none;
