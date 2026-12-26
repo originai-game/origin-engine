@@ -41,9 +41,11 @@ class Compiler {
 
   constructor(device: Device) {
     this.device = device;
-    // NVIDIA can overlap costly fragment compiles. Keep the smaller queue on
-    // other drivers where async constructors can still block synchronous draws.
-    this.limit = device.adapterInfo?.vendor === "nvidia" ? 16 : 3;
+    // NVIDIA can overlap costly fragment compiles, but they slow each other in
+    // Chrome's one GPU process and fill its memory: at 6 and more a cold start
+    // has ended that process. Keep the smaller queue on other drivers, where
+    // async constructors can still block synchronous draws.
+    this.limit = device.adapterInfo?.vendor === "nvidia" ? 4 : 3;
   }
 
   compile(make: Job["make"]): Promise<unknown> {
