@@ -222,7 +222,10 @@ fn comparison(text: &str, form: &str) -> Result<(String, Op, Rhs), String> {
     let path = text[..at].trim().to_owned();
     let raw = text[at + len..].trim();
     if path.is_empty() || raw.is_empty() {
-        return Err(format!("write `expect:{form}<path>{}<value>`", op.text()));
+        return Err(format!(
+            "write `expect:{form}<path>{}<value>` (the empty text is `\"\"`)",
+            op.text()
+        ));
     }
     let value = match raw.strip_prefix('$') {
         Some(other) if !other.trim().is_empty() => Rhs::Path(other.trim().to_owned()),
