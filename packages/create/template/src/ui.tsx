@@ -25,7 +25,8 @@ export const screens = defineScreenStack<string>({
   pause: { from: "playing", open: "paused" },
 });
 
-const defaultSettings = () => ({ volume: 1, music: 1, effects: 1, textScale: 1, reducedMotion: false, language: gameConfig.lang[0]! });
+/** An empty `language` is the one the host asked for (the browser's, the platform's); the settings screen names another. */
+const defaultSettings = () => ({ volume: 1, music: 1, effects: 1, textScale: 1, reducedMotion: false, language: "" });
 
 function uiStores(world: World) {
   const scope = og.ui.scope(world, "ui");
@@ -52,13 +53,12 @@ function applySettings(world: World, value: ReturnType<typeof defaultSettings>) 
   const audio = world.resource(og.Audio);
   if (audio.ok) Object.assign(audio.value, { master: value.volume, music: value.music, sfx: value.effects, ui: value.effects });
   og.ui.configure(world, { textScale: value.textScale, reducedMotion: value.reducedMotion });
-  og.i18n.setLocale(world, value.language);
+  if (value.language) og.i18n.setLocale(world, value.language);
   uiStores(world).settings.set(value);
 }
 
 export function startUi(world: World) {
   og.ui.configure(world, { unitScale: gameConfig.platform.startsWith("phone-") || gameConfig.input === "touch" ? 1 : 0 });
-  og.i18n.setLocale(world, gameConfig.lang[0]!);
   screens.start(world);
   const snap = world.snapshot();
   if (snap.ok) resetSnapshot(world, snap.value);
@@ -155,7 +155,7 @@ export function mountUi(world: World, hud: Omit<HudProps, "stack"> = {}) {
                 <Select
                   class="w-full"
                   label={t("game.language")}
-                  value={settings().language}
+                  value={settings().language || og.i18n.locale(world).active}
                   options={gameConfig.lang.map((l) => ({ value: l, label: names[l] ?? l }))}
                   onValueChange={(v) => applySettings(world, { ...settings(), language: v })}
                 />
