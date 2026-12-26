@@ -13,7 +13,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import { bunTest } from "./playtest-files.ts";
+import { bunTest, PLAYTEST_ALONE } from "./playtest-files.ts";
 import { encodePng } from "./png.ts";
 
 export interface TestFailureLocation {
@@ -264,6 +264,7 @@ if (import.meta.main) {
     stderr: "pipe",
   });
   const [code, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
+  if (code === PLAYTEST_ALONE) process.exit(code);
 
   // The tests, from the junit report: each case and its structured failure.
   const xml = existsSync(junit) ? readFileSync(junit, "utf8") : "";

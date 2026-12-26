@@ -23,6 +23,9 @@ const ENGINE_ROOT = resolve(here, "..", "..");
 /** The default per-test timeout of a playtest file: a test runs whole games, not a unit. */
 export const PLAYTEST_TIMEOUT_MS = 600_000;
 
+/** The exit code of a playtest file that measures a frame budget, played beside others: `og test` (`ALONE`) plays it again alone. */
+export const PLAYTEST_ALONE = 75;
+
 /**
  * A tsconfig for `bun test --tsconfig-override`: `@origingame/engine[/sub]` resolved to this
  * package's exports, as the native bundle resolves them, whatever the game's own paths say.

@@ -22,6 +22,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { FrameUnchecked, PLAYTEST_CLOCK, type PlaytestAssertions, type PlaytestCeiling, type PlaytestDesc, type PlaytestLockstep, type PlaytestRestart, type PlaytestRun, type PlaytestTimings } from "../playtest.ts";
 import { loadNativeHost, native } from "./index.ts";
+import { PLAYTEST_ALONE } from "./playtest-files.ts";
 import { decodePng } from "./png.ts";
 import { readProject } from "./project.ts";
 import { type GameServerDef, type RunningGameServer, startGameServer } from "../server/index.ts";
@@ -141,6 +142,8 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
   if (!entry) throw new Error("runPlaytest plays the game `og test` built: run a playtest file with `og test`, not a bare `bun test`");
   const root = process.env.OG_PLAYTEST_ROOT || undefined;
   const env = process.env.OG_PLAYTEST_ENV ? (JSON.parse(process.env.OG_PLAYTEST_ENV) as Record<string, string | undefined>) : process.env;
+  // Another suite's frames would be in the time measured: og test plays this file again with nothing beside it.
+  if (desc.budget && env.OG_PLAYTEST_BESIDE && env.OG_RENDERER !== "none") process.exit(PLAYTEST_ALONE);
   const out = resolve(process.env.OG_PLAYTEST_OUT ?? "og-out/test", `run-${++calls}`);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
@@ -280,22 +283,10 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
     }
     return summary;
   };
-  // The whole room takes one lease. Waiting must yield to the relay and game server.
-  async function withGpu<T>(play: () => Promise<T>): Promise<T> {
-    const lock = env.OG_PLAYTEST_GPU_LOCK;
-    if (!lock || env.OG_RENDERER === "none") return play();
-    loadNativeHost();
-    let lease;
-    while (!(lease = native().og_node_playtest_gpu(lock, !!desc.budget))) await new Promise((done) => setTimeout(done, 20));
-    try { return await play(); } finally { lease.release(); }
-  }
   const spawn = async (c: string[], what: string, replay = false): Promise<Summary | null> => {
-    const play = async () => {
-      const p = Bun.spawn(c, { env: replay ? { ...env, OG_RENDERER: "none", OG_PLAYTEST_HASH_ONLY: "1" } : env, stdout: "pipe", stderr: "pipe" });
-      const [code, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
-      return summarise(code, stdout, stderr, what, c[c.indexOf("--out") + 1]!, replay);
-    };
-    return replay ? play() : withGpu(play);
+    const p = Bun.spawn(c, { env: replay ? { ...env, OG_RENDERER: "none", OG_PLAYTEST_HASH_ONLY: "1" } : env, stdout: "pipe", stderr: "pipe" });
+    const [code, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    return summarise(code, stdout, stderr, what, c[c.indexOf("--out") + 1]!, replay);
   };
   /**
    * PlaytestDesc.require over every process of the playtest (the script, its `then` steps, the
@@ -370,7 +361,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
     const roomEnv = desc.budget ? { ...env, OG_ROOM_GPU_LOCK: join(out, ".room-gpu.lock") } : env;
     playRoom = async (roomName, scripts, dirOf, at, what) => {
       const url = `ws://127.0.0.1:${relayPort}/${roomName}`;
-      const results = await withGpu(() => Promise.all(
+      const results = await Promise.all(
         Array.from({ length: players }, async (_, i) => {
           const dir = dirOf(i);
           mkdirSync(dir, { recursive: true });
@@ -378,7 +369,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
           const [code, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
           return summarise(code, stdout, stderr, `${what} (peer ${i})`, dir);
         }),
-      ));
+      );
       if (results.some((r) => r === null)) refuse();
       return results as Summary[];
     };

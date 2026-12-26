@@ -20,7 +20,8 @@
 //! substring, after `--filter` (a kit's playtests but its style sheets).
 //! `--jobs auto|N` runs up to N playtest files at once (default `auto` =
 //! `clamp(floor(cpus / 2), 1, 4)`), each one's output printed whole, in the
-//! files' order, once it and the ones before it have ended.
+//! files' order, once it and the ones before it have ended. A file whose
+//! `runPlaytest` holds a frame budget runs alone, after the others.
 //!
 //! Without a renderer (the platform's engine and probe sandboxes,
 //! `OG_RENDERER=none`) a playtest's screenshots and `run.frame` checks are
@@ -476,13 +477,13 @@ impl Action for TestAction {
                             .unwrap_or(1);
                         (cpus / jobs).max(1).to_string()
                     });
-            let command = |i: usize, t: &PathBuf| {
+            let command = |i: usize, t: &PathBuf, beside: bool| {
                 let mut cmd = project::bun(&package, "src/node/playtest-run.ts");
-                if jobs > 1 && playtests.len() > 1 {
-                    cmd.env("OG_PLAYTEST_GPU_LOCK", bundle.with_file_name("gpu.lock"));
-                }
-                if let Some(threads) = &lavapipe_threads {
-                    cmd.env("LP_NUM_THREADS", threads);
+                if beside {
+                    cmd.env("OG_PLAYTEST_BESIDE", "1");
+                    if let Some(threads) = &lavapipe_threads {
+                        cmd.env("LP_NUM_THREADS", threads);
+                    }
                 }
                 cmd.env_remove("OG_GATE_PLAYTESTS")
                     .env_remove("OG_GATE_PREVIOUS_PLAYTESTS");
@@ -530,7 +531,7 @@ impl Action for TestAction {
                 let mut statuses = Vec::new();
                 for (i, t) in playtests.iter().enumerate() {
                     if live_stream {
-                        let status = command(i, t).status();
+                        let status = command(i, t, false).status();
                         let started_ok = status.is_ok();
                         statuses
                             .push(status.map(|s| (finished(i, s.success()), 0usize, Vec::new())));
@@ -538,7 +539,7 @@ impl Action for TestAction {
                             break;
                         }
                     } else {
-                        let out = command(i, t).output();
+                        let out = command(i, t, false).output();
                         let started_ok = out.is_ok();
                         statuses
                             .push(out.map(|o| (finished(i, o.status.success()), 0usize, o.stdout)));
@@ -549,7 +550,7 @@ impl Action for TestAction {
                 }
                 statuses
             } else {
-                parallel(&playtests, jobs, live_stream, command, finished)
+                parallel(&playtests, jobs, live_stream, &rel, command, finished)
             };
             for (i, status) in statuses.iter().enumerate() {
                 let (suite_ok, worker_id, captured_stdout) = match status {
@@ -727,14 +728,21 @@ pub(crate) fn files(dir: &Path, suffix: &str, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// A playtest file's exit code when it measures a frame budget and others play
+/// beside it (`PLAYTEST_ALONE` in `packages/engine/src/node/playtest-files.ts`).
+const ALONE: i32 = 75;
+
 /// Runs each playtest's command, `jobs` at a time, and prints each one's
 /// output whole once it and every playtest before it have ended, so the
-/// log reads in the playtests' order. Returns `(ok, worker_id, captured_stdout)` per suite.
+/// log reads in the playtests' order. A file that measures a frame budget
+/// ends with [`ALONE`] and runs again after the others, one at a time: no
+/// test waits for another inside its own timeout. Returns `(ok, worker_id, captured_stdout)` per suite.
 fn parallel(
     playtests: &[PathBuf],
     jobs: usize,
     live_stream: bool,
-    command: impl Fn(usize, &PathBuf) -> Command + Sync,
+    rel: &dyn Fn(&PathBuf) -> String,
+    command: impl Fn(usize, &PathBuf, bool) -> Command + Sync,
     finished: impl Fn(usize, bool) -> bool,
 ) -> Vec<std::io::Result<(bool, usize, Vec<u8>)>> {
     use std::io::Write;
@@ -743,6 +751,22 @@ fn parallel(
     let (send, receive) = std::sync::mpsc::channel();
     let mut done: Vec<_> = playtests.iter().map(|_| None).collect();
     let mut statuses = Vec::new();
+    let mut end = |i: usize, worker_id: usize, output: std::io::Result<std::process::Output>| {
+        let ok = finished(i, output.as_ref().is_ok_and(|o| o.status.success()));
+        done[i] = Some((worker_id, ok, output));
+        while let Some(Some((wid, ok, output))) = done.get_mut(statuses.len()).map(Option::take) {
+            statuses.push(output.map(|o| {
+                if live_stream {
+                    let _ = std::io::stdout().write_all(&o.stdout);
+                    let _ = std::io::stderr().write_all(&o.stderr);
+                    (ok, wid, Vec::new())
+                } else {
+                    (ok, wid, o.stdout)
+                }
+            }));
+        }
+    };
+    let mut alone = Vec::new();
     std::thread::scope(|scope| {
         for worker_id in 0..jobs.min(playtests.len()) {
             let send = send.clone();
@@ -751,28 +775,37 @@ fn parallel(
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(t) = playtests.get(i) else { break };
-                    let _ = send.send((i, worker_id, command(i, t).output()));
+                    let _ = send.send((i, worker_id, command(i, t, true).output()));
                 }
             });
         }
         drop(send);
+        let mut playing: Vec<_> = (0..playtests.len()).collect();
         for (i, worker_id, output) in receive {
-            let ok = finished(i, output.as_ref().is_ok_and(|o| o.status.success()));
-            done[i] = Some((worker_id, ok, output));
-            while let Some(Some((wid, ok, output))) = done.get_mut(statuses.len()).map(Option::take)
+            playing.retain(|&p| p != i);
+            if output
+                .as_ref()
+                .is_ok_and(|o| o.status.code() == Some(ALONE))
             {
-                statuses.push(output.map(|o| {
-                    if live_stream {
-                        let _ = std::io::stdout().write_all(&o.stdout);
-                        let _ = std::io::stderr().write_all(&o.stderr);
-                        (ok, wid, Vec::new())
+                let others: Vec<_> = playing.iter().map(|&p| rel(&playtests[p])).collect();
+                eprintln!(
+                    "og test: {} measures a frame budget and runs alone, after {}",
+                    rel(&playtests[i]),
+                    if others.is_empty() {
+                        "the others".into()
                     } else {
-                        (ok, wid, o.stdout)
+                        others.join(", ")
                     }
-                }));
+                );
+                alone.push(i);
+            } else {
+                end(i, worker_id, output);
             }
         }
     });
+    for i in alone {
+        end(i, 0, command(i, &playtests[i], false).output());
+    }
     statuses
 }
 
