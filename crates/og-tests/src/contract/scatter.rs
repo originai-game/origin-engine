@@ -54,8 +54,8 @@ impl ScatterCheck {
             scatter,
             impostor: None,
             with: None,
-            lods: [None; 2],
-            lod_materials: [None; 2],
+            lods: Default::default(),
+            lod_materials: Default::default(),
             instances: None,
         });
         scene.frame.camera = Camera {

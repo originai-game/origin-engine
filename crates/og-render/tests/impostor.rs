@@ -63,8 +63,8 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
             error: 10. * pixels / 64.,
         }),
         with: None,
-        lods: [None; 2],
-        lod_materials: [None; 2],
+        lods: Default::default(),
+        lod_materials: Default::default(),
         instances: Some(ScatterInstances {
             set: 0,
             kind: 0,
@@ -74,8 +74,11 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
     let mut stats = renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
     renderer.finish_stats(&mut stats);
     let drawn = renderer.scatter_counts().unwrap().scatters[0].1.camera;
-    assert_eq!((drawn.copies, drawn.levels, drawn.cards), (2, [1, 0, 0], 1));
-    assert_eq!(drawn.indices, [36, 0, 0]);
+    assert_eq!(
+        (drawn.copies, drawn.levels, drawn.cards),
+        (2, [1, 0, 0, 0, 0], 1)
+    );
+    assert_eq!(drawn.indices, [36, 0, 0, 0, 0]);
     assert_eq!((drawn.card_vertices, drawn.triangles), (10, 20));
 
     // Both copies fit inside the first split. Its ~15 mm texels keep
@@ -88,10 +91,22 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
     let lists = renderer.scatter_counts().unwrap().scatters[0].1;
     let near = lists.cascades[0].unwrap();
     let far = lists.cascades[2].unwrap();
-    assert_eq!((near.levels, near.cards), ([1, 1, 0], 0));
-    assert_eq!((far.levels, far.card_vertices), ([0, 1, 0], 10));
+    assert_eq!((near.levels, near.cards), ([1, 1, 0, 0, 0], 0));
+    assert_eq!((far.levels, far.card_vertices), ([0, 1, 0, 0, 0], 10));
     assert_eq!((near.kept, far.kept), (2, 2));
-    scene.world.scatters[0].lods[0] = None;
+
+    // With every level a scatter may have, each cascade still draws each
+    // copy once, at the coarsest that hides in its texels.
+    scene.world.scatters[0].lods =
+        [0.001, 0.002, 0.08, 0.3].map(|error| Some((mesh, error * pixels)));
+    let mut stats = renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+    renderer.finish_stats(&mut stats);
+    let lists = renderer.scatter_counts().unwrap().scatters[0].1;
+    let near = lists.cascades[0].unwrap();
+    let far = lists.cascades[2].unwrap();
+    assert_eq!((near.levels, near.cards), ([0, 0, 1, 1, 0], 0));
+    assert_eq!((far.levels, far.cards), ([0, 0, 0, 0, 1], 1));
+    scene.world.scatters[0].lods = Default::default();
 
     // Same source, different placement. Its short tree stays beyond the
     // retreat band, even while the first tree holds its mesh at z=5.
@@ -119,10 +134,10 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
         let drawn = renderer.scatter_counts().unwrap().scatters[0].1.camera;
         let translated = renderer.scatter_counts().unwrap().scatters[1].1.camera;
         assert_eq!(drawn.kept, 2, "crossfade at z={z}");
-        assert_eq!((translated.levels, translated.cards), ([1, 0, 0], 1));
+        assert_eq!((translated.levels, translated.cards), ([1, 0, 0, 0, 0], 1));
         assert_eq!(
             (drawn.levels, drawn.cards),
-            ([meshes, 0, 0], cards),
+            ([meshes, 0, 0, 0, 0], cards),
             "z={z}"
         );
     }
@@ -156,7 +171,7 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
         renderer.finish_stats(&mut stats);
         let drawn = renderer.scatter_counts().unwrap().scatters[0].1.camera;
         assert_eq!(drawn.kept, visible);
-        assert_eq!(drawn.levels, [visible, 0, 0]);
+        assert_eq!(drawn.levels, [visible, 0, 0, 0, 0]);
     }
     scene.world.scatters[0]
         .instances
@@ -193,7 +208,7 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
         let mut stats = renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
         renderer.finish_stats(&mut stats);
         let drawn = renderer.scatter_counts().unwrap().scatters[0].1.camera;
-        assert_eq!(drawn.levels, [visible, 0, 0], "x={x}");
+        assert_eq!(drawn.levels, [visible, 0, 0, 0, 0], "x={x}");
     }
 }
 

@@ -182,11 +182,11 @@ pub fn shore(g: &mut GfxScene) -> Result<(), String> {
         terrain: 0,
         mesh: tuft,
         material: leaf,
-        lod_materials: [None; 2],
+        lod_materials: Default::default(),
         instances: None,
         impostor: None,
         with: None,
-        lods: [None; 2],
+        lods: Default::default(),
         scatter: TerrainScatter {
             layers: floor,
             density: 1.6,

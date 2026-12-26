@@ -128,7 +128,7 @@ pub fn layers(g: &mut GfxScene) -> Result<(), String> {
             terrain: 0,
             mesh,
             material: bloom,
-            lod_materials: [None; 2],
+            lod_materials: Default::default(),
             instances: None,
             scatter: TerrainScatter {
                 layers: 1 << layer,
@@ -141,7 +141,7 @@ pub fn layers(g: &mut GfxScene) -> Result<(), String> {
             },
             impostor: None,
             with: None,
-            lods: [None; 2],
+            lods: Default::default(),
         });
     }
     let eye = MEADOW_EYE - MEADOW_AHEAD * 14.0;

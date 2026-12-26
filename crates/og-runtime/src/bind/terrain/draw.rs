@@ -553,8 +553,8 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
 type CoverPart = (
     og_render::MeshHandle,
     og_render::MaterialHandle,
-    crate::present::extract::ScatterLods,
-    [Option<og_render::MaterialHandle>; 2],
+    og_render::ScatterLevels,
+    [Option<og_render::MaterialHandle>; og_render::SCATTER_LEVELS - 1],
 );
 
 /// The render placement of an og.GroundCover's copies.
@@ -619,6 +619,7 @@ fn cover_model(
         return;
     };
     let lods = rs.model_lods.get(&m.model);
+    let card = lods.and_then(|l| l.impostor.as_ref()).map(|i| i.1);
     let mut parts: Vec<CoverPart> = Vec::new();
     let mut seen = Vec::new();
     for (k, &(mesh, material, _)) in model.iter().enumerate() {
@@ -628,7 +629,7 @@ fn cover_model(
         seen.push(mesh);
         // The coarser levels it draws (scatter_picks).
         let picks = lods.and_then(|l| l.parts.get(k)).map_or(Vec::new(), |l| {
-            crate::world::assets::models::scatter_picks(&rs.geo, &rs.scene, mesh, l)
+            crate::world::assets::models::scatter_picks(&rs.geo, &rs.scene, mesh, l, card)
         });
         // The part placed where its nodes put it (the load placed every
         // part a node moves), or standing at the model's origin as made,
@@ -637,7 +638,7 @@ fn cover_model(
             .and_then(|l| l.scatter_meshes.iter().find(|p| p.0 == mesh))
             .map_or_else(
                 || {
-                    let mut levels = [None; 2];
+                    let mut levels = og_render::ScatterLevels::default();
                     let own = lods.and_then(|l| l.parts.get(k));
                     for (to, &p) in levels.iter_mut().zip(&picks) {
                         *to = own.map(|o| o[p]);
@@ -707,10 +708,10 @@ fn cover_mesh(
     // Without levels of its own, the engine's: every copy then draws by
     // its size on screen, in the camera's passes and the shadows' alike.
     let levels = match coarse {
-        Some(_) => [coarse, far],
+        Some(_) => [coarse, far, None, None],
         None => crate::present::geometry::auto_levels(rs, index(m.geometry), mesh),
     };
-    let parts = vec![(mesh, material, levels, [None; 2])];
+    let parts = vec![(mesh, material, levels, Default::default())];
     push_parts(rs, e, terrain, scatter, None, instances, parts);
 }
 

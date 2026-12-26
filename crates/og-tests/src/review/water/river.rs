@@ -280,12 +280,12 @@ pub fn river(g: &mut GfxScene) -> Result<(), String> {
         terrain: 0,
         mesh: tuft,
         material: blades,
-        lod_materials: [None; 2],
+        lod_materials: Default::default(),
         instances: None,
         scatter: crate::stage::island::grass_scatter(),
         impostor: None,
         with: None,
-        lods: [None; 2],
+        lods: Default::default(),
     });
     // Pines in the meadows, clear of the banks and of the view of the
     // fall; boulders on the banks, in the pool, at the foot of the gorge's walls

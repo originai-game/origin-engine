@@ -50,15 +50,20 @@ var<workgroup> survivors: array<u32, CULL_LANES>;
 @compute @workgroup_size(CULL_LANES)
 fn behind(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk: vec3u) {
   item = items[chunk.x].item;
-  let card_row = draw_word(0u, 3u);
+  let card_row = draw_word(0u, CULL_LEVELS);
+  // Only copies all in the coarsest of several levels wait for the front
+  // (scatter/draw.rs).
+  let coarsest = item.bins.y - 1u;
+  let band = cull_band(0u);
+  let deferred = coarsest > 1u && band.x == coarsest && band.y == 1u;
   let tree = item.offset.w == 0.0 && item.sphere.w > 0.0 && item.rest[0].w > 0.0;
   for (var i = 0u; i < 2u; i++) {
     let card = i == 1u;
-    let count_at = select(draw_word(0u, 2u), card_row, card) + 1u;
+    let count_at = select(draw_word(0u, coarsest), card_row, card) + 1u;
     let n = draws[count_at];
-    let active_list = tree && select(item.bands.x == 2u && item.bands.y == 1u, item.bins.z != 0u, card) && n <= CULL_LANES;
+    let active_list = tree && select(deferred, band.z != 0u, card) && n <= CULL_LANES;
     let stride = select(item.source.w, 1u, card) * 4u;
-    let first = 4u * (item.item.x + (item.bands.y - select(1u, 0u, card)) * item.bins.x * item.source.w);
+    let first = 4u * (item.item.x + (band.y - select(1u, 0u, card)) * item.bins.x * item.source.w);
     let src = first + lane * stride;
     var record: array<vec4f, 8>;
     var keep = false;

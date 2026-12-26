@@ -37,13 +37,20 @@ use std::collections::{HashMap, HashSet};
 /// Copies a chunk holds at most (cover/place.rs `CHUNK_CELLS` squared):
 /// one workgroup's eight per lane (scatter_cull.wgsl and cover_place.wgsl).
 pub(crate) const MAX_CHUNK_COPIES: u32 = 1024;
-/// Words per set in the draws buffer: three indexed draws (a level
-/// each), a plain one (the card), a pad.
-const SET_WORDS: u64 = 20;
+/// Words per set in the draws buffer: an indexed draw a level, a plain one
+/// (the card), a pad.
+const SET_WORDS: u64 = (SCATTER_LEVELS as u64 + 1) * 5;
 /// Two general sets, then the sun's compacted mesh sets (scatter_cull.wgsl).
 const DRAW_WORDS: u64 = (2 + crate::frame::CASCADES as u64) * SET_WORDS;
-/// The levels of detail a scatter draws at most: the mesh and two coarser.
-pub const SCATTER_LEVELS: usize = 3;
+/// The levels of detail a scatter draws at most: the mesh and four coarser
+/// (`scatter_cull.wgsl` CULL_LEVELS: with the card six bits a set, and the
+/// sets off the camera five to a word).
+pub const SCATTER_LEVELS: usize = 5;
+/// The draws of a set with buffers of their own (WebKit).
+const OWN_DRAWS: usize = SCATTER_LEVELS + 1;
+/// A mesh's coarser levels, finest first: each one's mesh and its error in
+/// the mesh's units.
+pub type ScatterLevels = [Option<(crate::MeshHandle, f32)>; SCATTER_LEVELS - 1];
 /// How far past a level's switch its finer level still draws, as a share
 /// of the switch's distance, the two crossfaded by the dither
 /// (`scatter_cull.wgsl` CULL_LOD_FADE, `scatter_common.wgsl` scatter_cut)
@@ -183,11 +190,13 @@ struct ViewGpu {
 pub(crate) struct ItemGpu {
     to_terrain: [[f32; 4]; 4],
     item: [u32; 4],
-    mesh: [u32; 4],
+    index_count: u32,
+    placed: u32,
+    extent: [f32; 2],
     shape: [f32; 4],
-    extent: [f32; 4],
+    counts: [u32; SCATTER_LEVELS - 1],
+    errors: [f32; SCATTER_LEVELS - 1],
     bins: [u32; 4],
-    bands: [u32; 4],
     source: [u32; 4],
     offset: [f32; 4],
     root: [f32; 4],
@@ -264,6 +273,10 @@ pub(crate) struct Band {
 impl Band {
     fn regions(&self, stride: u32) -> u32 {
         self.count * stride + u32::from(self.card)
+    }
+    /// Its levels as `CullItem.bins` holds them.
+    fn bits(&self) -> u32 {
+        self.first | (self.count << 4)
     }
 }
 
@@ -437,11 +450,12 @@ impl Culled {
         draw_word(self.item, self.camera_items, set.index(), level) * 4
     }
     fn card_draw(&self, set: CullSet) -> u64 {
-        self.level_draw(set, 3)
+        self.level_draw(set, SCATTER_LEVELS as u32)
     }
-    /// Its draw's slot among the per-draw args (`per_draw`): four a set.
+    /// Its draw's slot among the per-draw args (`per_draw`): the levels'
+    /// and the card's, a set ([`OWN_DRAWS`]).
     fn slot(&self, set: CullSet, draw: u32) -> usize {
-        self.item as usize * 8 + set.index() as usize * 4 + draw as usize
+        (self.item as usize * 2 + set.index() as usize) * OWN_DRAWS + draw as usize
     }
 }
 
@@ -1151,7 +1165,7 @@ impl ScatterCull {
         // or not.
         crate::deferred::Start::start(&self.pipeline);
         if let Some(own) = &mut self.per_draw {
-            own.ensure(device, 8 * n as usize);
+            own.ensure(device, 2 * OWN_DRAWS * n as usize);
         }
         let make = |label, size, usage| {
             crate::traffic::create_buffer(
@@ -1253,30 +1267,20 @@ impl ScatterCull {
                     k as u32,
                     u32::from(i.density_map.is_some()),
                 ],
-                mesh: [
-                    i.index_count,
-                    u32::from(i.placed),
-                    i.levels[0].map_or(0, |l| l.0),
-                    i.levels[1].map_or(0, |l| l.0),
-                ],
+                index_count: i.index_count,
+                placed: u32::from(i.placed),
+                extent: i.extent.to_array(),
                 shape: [i.radius, i.moves, i.distance, i.card_from.max(0.0)],
-                extent: [
-                    i.extent.x,
-                    i.extent.y,
-                    i.levels[0].map_or(0.0, |l| l.1),
-                    i.levels[1].map_or(0.0, |l| l.1),
-                ],
+                counts: i.levels.map(|l| l.map_or(0, |l| l.0)),
+                errors: i.levels.map(|l| l.map_or(0.0, |l| l.1)),
                 bins: [
                     i.places(),
                     i.levels(),
-                    u32::from(bands[k][0].card) | (u32::from(i.card) << 1),
+                    u32::from(bands[k][0].card)
+                        | (u32::from(i.card) << 1)
+                        | (bands[k][0].bits() << 8)
+                        | (bands[k][1].bits() << 16),
                     i.sets(),
-                ],
-                bands: [
-                    bands[k][0].first,
-                    bands[k][0].count,
-                    bands[k][1].first,
-                    bands[k][1].count,
                 ],
                 source: [
                     (i.slot.offset() / 16) as u32,
@@ -1607,7 +1611,13 @@ impl ScatterCull {
                     }
                     if at.lists_card(set) {
                         let from = at.card_draw(set);
-                        own.copy(encoder, &self.draws, from, at.slot(set, 3), 16);
+                        own.copy(
+                            encoder,
+                            &self.draws,
+                            from,
+                            at.slot(set, SCATTER_LEVELS as u32),
+                            16,
+                        );
                     }
                 }
             }
@@ -1686,7 +1696,7 @@ impl ScatterCull {
     /// [`Self::level_args`] of `at`'s plain (card) draw.
     pub fn card_args(&self, at: &Culled, set: CullSet) -> (&wgpu::Buffer, u64) {
         match &self.per_draw {
-            Some(own) => (own.get(at.slot(set, 3)), 0),
+            Some(own) => (own.get(at.slot(set, SCATTER_LEVELS as u32)), 0),
             None => (&self.draws, at.card_draw(set)),
         }
     }

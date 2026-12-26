@@ -262,7 +262,9 @@ pub use post::sight::{FogOfWar, SightPlane};
 use systems::cover::place as cover_place;
 use systems::cover::scatter;
 use systems::cover::scatter_cull;
-pub use systems::cover::scatter_cull::{ScatterCounts, ScatterDrawn, ScatterList};
+pub use systems::cover::scatter_cull::{
+    SCATTER_LEVELS, ScatterCounts, ScatterDrawn, ScatterLevels, ScatterList,
+};
 mod scene;
 pub use caps::{Caps, Tier};
 use fields::fluid;

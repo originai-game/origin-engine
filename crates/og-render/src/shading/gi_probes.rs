@@ -797,8 +797,8 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
         scatter: Default::default(),
         impostor: None,
         with: None,
-        lods: [None; 2],
-        lod_materials: [None; 2],
+        lods: Default::default(),
+        lod_materials: Default::default(),
         instances: Some(crate::ScatterInstances {
             set: 0,
             kind: 1,

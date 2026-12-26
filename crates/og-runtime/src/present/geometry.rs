@@ -81,7 +81,7 @@ pub(crate) struct GeoState {
     bounds: HashMap<usize, (u64, Vec3, Vec3)>,
     /// The coarser levels made for a mesh handle index ([`auto_levels`]),
     /// by revision.
-    levels: HashMap<usize, (u64, crate::present::extract::ScatterLods)>,
+    levels: HashMap<usize, (u64, og_render::ScatterLevels)>,
     /// Immediate lines and points of the tick `tick`.
     lines: Vec<Lines>,
     points: Vec<Points>,
