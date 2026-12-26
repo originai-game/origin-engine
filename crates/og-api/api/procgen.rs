@@ -2675,6 +2675,8 @@ pub struct OutcropBlocks {
     pub placement: PlaceResult,
     /// Each variant's width, height and depth in metres, one after another: its rockGeometry's size, whose `jointed` near 0.8 gives the blocks level tops and upright sides. A block takes the variant nearest its own size, so a texture in metres keeps its grain.
     pub sizes: Float32Array,
+    /// How much of each sample of the ground lies under a block, 1 under it to 0 a sample's spacing out. As a mask in a PlaceLayer's exclude it keeps grass and ferns from growing inside the blocks.
+    pub covered: Float32Array,
 }
 
 /// Trace exposed strata along the final relief, with a common bedding height and staggered joints. Draw placement with GroundCover.instances in the frame of landscape placements.

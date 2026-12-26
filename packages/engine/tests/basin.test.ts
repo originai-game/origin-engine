@@ -573,6 +573,31 @@ test("no block of an outcrop reaches into a river, and the rest stay as they wer
   expect(og.procgen.outcrop({ columns, heights, rivers: [{ ...river, stations: new Float32Array(9) }] }).ok).toBe(false);
 });
 
+test("an outcrop marks the ground under its blocks, and a mask of it keeps plants out of them",()=>{
+  // Taller than wide and sparse, on a grid of unlike spacings, so rows and columns or a turn the wrong way would show.
+  const columns=61,rows=31,spacing={x:0.5,y:0.8},heights=new Float32Array(columns*rows).map((_,i)=>i%columns*0.6+Math.floor(i/columns)*0.3);
+  const {placement:{instances,count},sizes,covered}=must(og.procgen.outcrop({columns,heights,spacing,joint:3,bed:4,seed:5,variants:7}));
+  const v=new DataView(instances.buffer,instances.byteOffset),half=(o:number)=>{const b=v.getUint16(o,true);return (1+(b&1023)/1024)*2**((b>>10)-15);};
+  // How far a place on the ground is from the nearest block's plan, 0 inside it.
+  const out=(px:number,pz:number)=>{
+    let near=Infinity;
+    for(let o=0;o<32*count;o+=32){
+      const k=3*v.getUint16(o+26,true),turn=2*Math.atan2(v.getInt16(o+14,true),v.getInt16(o+18,true)),dx=px-v.getFloat32(o,true),dz=pz-v.getFloat32(o+8,true);
+      const x=dx*Math.cos(turn)-dz*Math.sin(turn),z=dx*Math.sin(turn)+dz*Math.cos(turn);
+      near=Math.min(near,Math.hypot(Math.max(0,Math.abs(x)-sizes[k]!*half(o+20)/2),Math.max(0,Math.abs(z)-sizes[k+2]!*half(o+24)/2)));
+    }
+    return near;
+  };
+  expect(covered.length).toBe(heights.length);
+  covered.forEach((c,i)=>expect(Math.abs(c-Math.max(0,1-out(i%columns*spacing.x,Math.floor(i/columns)*spacing.y)/0.8))).toBeLessThan(0.02));
+  const inside=(exclude:NonNullable<NonNullable<NonNullable<Parameters<typeof og.procgen.place>[0]>["layers"]>[number]["exclude"]>)=>{
+    const {instances:b,count:n}=must(og.procgen.place({columns,rows,spacingX:spacing.x,spacingZ:spacing.y,heights,fields:covered,layers:[{radius:0.3,seed:3,exclude}]})),d=new DataView(b.buffer,b.byteOffset);
+    return Array.from({length:n},(_,i)=>out(d.getFloat32(32*i,true),d.getFloat32(32*i+8,true))).filter(o=>o===0).length/n;
+  };
+  expect(inside([])).toBeGreaterThan(0.2);
+  expect(inside([{kind:"mask",field:0,threshold:0.5}])).toBeLessThan(0.01);
+});
+
 test("an outcrop's prototypes come in the sizes its blocks have, so none stretches its texture far",()=>{
   const columns=41, joint=1.5, bed=0.5, variants=7, heights=new Float32Array(columns*columns).map((_,i)=>i%columns*2);
   const {placement:{instances,count},sizes}=must(og.procgen.outcrop({columns,heights,joint,bed,variants,seed:5}));
