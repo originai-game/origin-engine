@@ -4,7 +4,7 @@
 
 use super::constraints::resolve_bone;
 use super::*;
-use og_core::math::quat_from_axis_angle;
+use og_core::math::{quat_from_axis_angle, quat_slerp};
 
 /// How `node` is turned in model space, by what each node is turned in its
 /// parent.
@@ -52,14 +52,14 @@ pub(super) fn step(w: &mut Work, f: &Fan) -> Result<()> {
         .map(|(i, &n)| {
             let t = if row.len() > 1 { i as f32 / last } else { 0.5 };
             let open = quat_from_axis_angle(axis, f.spread * (t - 0.5));
-            let wants = a.slerp(b, t) * open * turned(w, n, rest);
+            let wants = quat_slerp(a, b, t) * open * turned(w, n, rest);
             let parent = w.asset.nodes[n as usize].parent;
             let above = if parent == NONE {
                 Quat::IDENTITY
             } else {
                 turned(w, parent, pose)
             };
-            pose(n).slerp(unit(above.conjugate() * wants), f.weight)
+            quat_slerp(pose(n), unit(above.conjugate() * wants), f.weight)
         })
         .collect();
     for (n, q) in row.into_iter().zip(locals) {
