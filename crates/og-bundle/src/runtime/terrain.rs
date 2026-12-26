@@ -104,6 +104,27 @@ pub struct TerrainCliff {
     pub tint: Vec<[u8; 3]>,
 }
 
+impl TerrainCliff {
+    /// Its triangles for what collides with them or casts rays at them,
+    /// each from its least corner on. The cook orders triangles and turns
+    /// their corners as they compress best, and a hit's last bits hang on
+    /// which corner is first: a cooked cliff is met where a game's own is.
+    pub fn faces(&self) -> impl Iterator<Item = [u32; 3]> {
+        let key = |i: u32| self.positions[i as usize].map(f32::to_bits);
+        self.indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(move |&[a, b, c]| {
+                let turns = [[a, b, c], [b, c, a], [c, a, b]];
+                turns
+                    .into_iter()
+                    .min_by_key(|t| key(t[0]))
+                    .unwrap_or(turns[0])
+            })
+    }
+}
+
 #[derive(Debug, PartialEq)]
 struct TerrainTiles {
     rows: Vec<format::TerrainTileRow>,

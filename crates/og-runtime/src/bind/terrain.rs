@@ -373,8 +373,7 @@ impl LoadedTerrain {
                 let faces = self.cliffs.iter().flat_map(|c| {
                     let base = first;
                     first += c.positions.len() as u32;
-                    let faces = c.indices.as_chunks::<3>().0.iter();
-                    faces.map(move |t| t.map(|i| base + i))
+                    c.faces().map(move |t| t.map(|i| base + i))
                 });
                 SolidMesh::new(positions, faces)
             })
@@ -574,10 +573,7 @@ fn stamps_of(cliffs: &[og_bundle::runtime::TerrainCliff]) -> Stamps {
     cliffs
         .iter()
         .flat_map(|c| {
-            c.indices
-                .as_chunks::<3>()
-                .0
-                .iter()
+            c.faces()
                 .map(|t| t.map(|i| Vec3::from_array(c.positions[i as usize])))
         })
         .collect()
