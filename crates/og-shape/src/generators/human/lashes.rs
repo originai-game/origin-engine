@@ -41,7 +41,7 @@ pub(super) fn strand(out: &mut Strands, way: &[(DVec3, DVec3)], thick: f64) {
 
 /// One eye's lashes on lids at `now`, rooted where `rest` puts them, so every
 /// expression has the same hairs. `side`: 1 the left eye, -1 the right.
-pub(super) fn lashes(m: &Model, rest: &[DVec3], now: &[DVec3], side: f64) -> Strands {
+pub(super) fn lashes(m: &Model, rest: &[DVec3], now: &[DVec3], side: f64, size: f64) -> Strands {
     let group = |n: &str| m.head_groups.mask(n);
     let bits = &m.head_groups.bits;
     let mut out = Strands::default();
@@ -114,7 +114,8 @@ pub(super) fn lashes(m: &Model, rest: &[DVec3], now: &[DVec3], side: f64) -> Str
             let long = if top { 0.0074 } else { 0.0042 }
                 * pow(full, 0.55)
                 * (0.72 + 0.45 * t)
-                * rng.range(0.68, 1.08);
+                * rng.range(0.68, 1.08)
+                * size;
             let start = (away
                 + DVec3::X * (side * fan)
                 + DVec3::new(0.0, if top { -0.12 } else { -0.42 }, 0.12))
@@ -133,7 +134,7 @@ pub(super) fn lashes(m: &Model, rest: &[DVec3], now: &[DVec3], side: f64) -> Str
                     (at, d)
                 })
                 .collect();
-            strand(&mut out, &way, thick);
+            strand(&mut out, &way, thick * size);
         }
     }
     out

@@ -512,6 +512,33 @@ impl Action for GarmentAction {
     }
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FaceReq {
+    /// One neutral human in a self-contained GLB (+Y up, +Z forward). Require UV0 and an embedded base colour image. No masks, flat or vertex colours alone, or existing facial animation.
+    pub input: String,
+    /// Edit the numbered front pixels from top left. Mark each lid at the iris centre, excluding lashes and liner, then the lip corners, seal and chin.
+    pub landmarks: Option<String>,
+    /// Resting eye opening relative to the marked lid gap (0.5 to 1.2, default 0.8). Does not limit blinking.
+    pub opening: Option<f64>,
+    /// New GLB. --dry-run only writes .points.png and .points.json next to this path.
+    pub out: Option<String>,
+}
+
+pub struct FaceAction;
+impl Action for FaceAction {
+    type Req = FaceReq;
+    type Resp = Value;
+    const NAME: &'static str = "process.face";
+    const CLI_PATH: &'static str = "process face";
+    const SUMMARY: &'static str = "Fit expressions and gaze to a textured GLB. Run with --dry-run, then --landmarks actor.points.json --out talking.glb. Compare the source and poses in talking.check.png.";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = ProcessDecimateAction::POSITIONALS;
+    fn run(&self, ctx: &ProjectCtx, req: FaceReq) -> Result<ActionOutput<Value>, OgCliError> {
+        super::execute(ctx, &["/image"], || super::face::run(ctx, req))
+    }
+}
+
 pub struct RelaxSkinAction;
 impl Action for RelaxSkinAction {
     type Req = EditModelReq;
