@@ -98,8 +98,8 @@ fn spawn(engine: u32, at: [f32; 3], components: &[(&str, Value)]) -> String {
     format!("#{}.{}", bits & 0xffff_ffff, bits >> 32)
 }
 
-const SCRIPT: &str = "0.1:seed:7;0.2:screenshot;0.3:screenshot:shot.png;0.35:screenshot:small.png:64;\
-0.4:dump_world:world.json;0.5:dump_entity:{box}:box.json;0.6:dump_ui:ui.json;0.7:quit";
+const SCRIPT: &str = "wait:0.1;seed:7;wait:0.1;screenshot;wait:0.1;screenshot:shot.png;wait:0.05;screenshot:small.png:64;\
+wait:0.05;dump_world:world.json;wait:0.1;dump_entity:{box}:box.json;wait:0.1;dump_ui:ui.json;wait:0.1;quit";
 
 /// What one run of the script left: its world hash and tick, its outputs
 /// by file (dumps as JSON without the systems' wall-clock timings), and its log.
@@ -206,7 +206,7 @@ fn render_dump_distinguishes_the_game_preset_from_the_submitted_frame() {
     og_runtime::og_render_apply_quality(engine, "high".into()).unwrap();
     let dump = || {
         value(og_engine_frame(engine, 1000.0 / 60.0));
-        og_engine_probe_commands(engine, "0:dump_render:frame.json".into()).unwrap();
+        og_engine_probe_commands(engine, "dump_render:frame.json".into()).unwrap();
         value(og_engine_frame(engine, 1000.0 / 60.0));
         let output = og_engine_take_outputs(engine).pop().unwrap();
         serde_json::from_str::<Value>(&output.data).unwrap()["quality"].clone()
@@ -352,7 +352,10 @@ fn without_a_renderer_the_run_is_the_same_and_its_frames_are_unchecked() {
 #[test]
 fn a_world_without_a_renderer_replays_from_its_snapshot() {
     // No quit: the clock keeps going after the script.
-    let r = run(false, "0.1:seed:7;0.2:screenshot;0.5:advance:1");
+    let r = run(
+        false,
+        "wait:0.1;seed:7;wait:0.1;screenshot;wait:0.3;advance:1",
+    );
     let snap = og_engine_probe_snapshot(r.engine).expect("a snapshot");
     let id = snap.id;
     for _ in 0..30 {

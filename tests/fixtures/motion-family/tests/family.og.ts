@@ -3,7 +3,7 @@
 // a walking feline turns with its path and pounces once, the Wolf and Horse
 // drive every bone, and clips play through goals.
 import { expect, test } from "bun:test";
-import { runPlaytest } from "@origingame/engine/playtest";
+import { runPlaytest, timeline, type At } from "@origingame/engine/playtest";
 import { expected } from "../src/case.ts";
 
 interface V { x: number; y: number; z: number }
@@ -31,15 +31,21 @@ const body = (p: Pose) => {
 };
 
 test("families move by their models, turn, pounce once and match og-motion-train's reference", async () => {
-  const steps = STEPS.map((t) => [(t - 0.03) / 30, `dump_motion:step${t}.json`] as const);
-  const pounce = POUNCE.map((t, k) => [t, `dump_motion:p${k}.json`] as const);
-  const script = [...steps, [2, "dump_motion:east.json"] as const, [4.5, "dump_motion:north.json"] as const, ...pounce]
-    .sort((a, b) => a[0] - b[0])
-    .map(([t, c]) => `${t.toFixed(4)}:${c}`);
+  const steps = STEPS.map((t): At => [Number(((t - 0.03) / 30).toFixed(4)), `dump_motion:step${t}.json`]);
+  const pounce = POUNCE.map((t, k): At => [t, `dump_motion:p${k}.json`]);
   const run = await runPlaytest({
     size: "640x360",
-    commands: [...script, "6.5:dump_entity:feline:before.json", "12:dump_motion:end.json", "12:dump_entity:feline:after.json", "12:screenshot:family.png", "12.1:quit"]
-      .sort((a, b) => parseFloat(a) - parseFloat(b)).join(";"),
+    commands: timeline([
+      ...steps,
+      [2, "dump_motion:east.json"],
+      [4.5, "dump_motion:north.json"],
+      ...pounce,
+      [6.5, "dump_entity:feline:before.json"],
+      [12, "dump_motion:end.json"],
+      [12, "dump_entity:feline:after.json"],
+      [12, "screenshot:family.png"],
+      [12.1, "quit"],
+    ]),
   });
   expect(run.quit, "the script reached quit").toBe(true);
   const end = run.json<Dump>("end.json");

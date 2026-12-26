@@ -27,25 +27,22 @@ size=1920x1080
 mkdir -p "$out"
 [ -n "${SMOKE:-}" ] && export OG_RENDERER=none
 
-# name | setup at tick 0 | the case's own steps
-cases='character|light:day;shot:courier;clip:walk|3:clip:jog;5:clip:jump
-city|light:day;shot:street;clip:walk|
-rain|light:rain;shot:street;clip:walk|
-interior|light:interior;shot:room;clip:idle|
-hud|light:rain;shot:courier;clip:walk|2.1:dump_ui:hud.json'
+# name | setup | seconds 2 to 4 | seconds 4 to 6
+cases='character|light:day;shot:courier;clip:walk|wait:1;clip:jog;wait:1|wait:1;clip:jump;wait:1
+city|light:day;shot:street;clip:walk|wait:2|wait:2
+rain|light:rain;shot:street;clip:walk|wait:2|wait:2
+interior|light:interior;shot:room;clip:idle|wait:2|wait:2
+hud|light:rain;shot:courier;clip:walk|wait:0.1;dump_ui:hud.json;wait:1.9|wait:2'
 
-echo "$cases" | while IFS='|' read -r name setup steps; do
+echo "$cases" | while IFS='|' read -r name setup early late; do
   dir=$out/$name
   rm -rf "$dir"; mkdir -p "$dir"
-  pre=$(echo "$setup" | tr ';' '\n' | sed 's/^/0:/' | paste -sd ';' -)
   # Stills at 2 s (idle well before: facts.idleTick), the clip from 2 s to 6 s.
   if [ -n "${SMOKE:-}" ]; then
-    shots="2:expect:state:idle==true"
+    script="$setup;wait:2;expect:state:idle==true;$early;$late;wait:0.1;quit"
   else
-    shots="2:screenshot:$name-a.png;4:screenshot:$name-b.png;2:record:start:$name.mp4:$size:60;6:record:stop"
+    script="$setup;wait:2;screenshot:$name-a.png;record:start:$name.mp4:$size:60;$early;screenshot:$name-b.png;$late;record:stop;wait:0.1;quit"
   fi
-  # og run takes steps in ascending time: a stable sort keeps same-time steps in order.
-  script=$(echo "$pre;$shots${steps:+;$steps};6.1:quit" | tr ';' '\n' | sort -s -t: -k1,1g | paste -sd ';' -)
   start=$(now)
   (cd "$here" && "$og" run . --headless --no-check --size "$size" --json --out "$dir" --commands "$script") > "$dir/run.jsonl" 2> "$dir/run.err" || echo "$name: og run failed (see $dir/run.err)"
   end=$(now)

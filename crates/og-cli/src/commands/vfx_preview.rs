@@ -854,14 +854,14 @@ impl Stage<'_> {
         &self,
         bundle: &Path,
         size: (u32, u32),
-        mut commands: Vec<String>,
+        mut commands: Vec<(f64, String)>,
         seconds: f64,
         extra: &[&str],
     ) -> Result<(Value, PathBuf), String> {
         let n = self.runs.get();
         self.runs.set(n + 1);
         let out = self.scratch.join(format!("run-{n:03}"));
-        commands.push(format!("{seconds:.3}:quit"));
+        commands.push((seconds, "quit".into()));
         let output = project::bun(self.package, "src/node/run.ts")
             .arg("--entry")
             .arg(bundle)
@@ -873,7 +873,7 @@ impl Stage<'_> {
             .arg(format!("{}x{}", size.0, size.1))
             .arg("--json")
             .arg("--commands")
-            .arg(commands.join(";"))
+            .arg(og_probe::command::timeline(commands))
             .arg("--out")
             .arg(&out)
             .args(extra)
@@ -1425,7 +1425,7 @@ fn shots(
     for chunk in all.chunks(if hud { 1 } else { CHUNK }) {
         let mut commands = Vec::new();
         if !hud {
-            commands.push("0:stage:show".to_string());
+            commands.push((0.0, "stage:show".to_string()));
         }
         let mut t = 0.5;
         // Each effect's frame times, in the chunk's order.
@@ -1450,30 +1450,27 @@ fn shots(
                 } else {
                     boxes[i].map_or(0.0, |m| m.lift())
                 };
-                commands.push(format!(
-                    "{:.3}:{}",
-                    t + 0.1,
-                    view_command(
-                        boxes[i].map(|m| m.core),
-                        lift,
-                        stage.context["layered"] == true
-                    )
-                ));
-                commands.push(format!("{:.3}:lift:{lift:.4}", t + 0.1));
+                let view = view_command(
+                    boxes[i].map(|m| m.core),
+                    lift,
+                    stage.context["layered"] == true,
+                );
+                commands.push((t + 0.1, view));
+                commands.push((t + 0.1, format!("lift:{lift:.4}")));
             }
-            commands.push(format!("{start:.3}:play:{}", effects[i].id));
+            commands.push((start, format!("play:{}", effects[i].id)));
             for (n, &tick) in ticks.iter().enumerate() {
                 let at = start + f64::from(tick) / TICK;
-                commands.push(format!("{at:.3}:screenshot:s{i}-{n}.png"));
+                commands.push((at, format!("screenshot:s{i}-{n}.png")));
                 if !hud {
-                    commands.push(format!("{at:.3}:dump_render:s{i}-{n}.json"));
+                    commands.push((at, format!("dump_render:s{i}-{n}.json")));
                 }
             }
             t = start
                 + tm.show
                     .max((f64::from(*ticks.last().unwrap()) + 1.0) / TICK);
             if !hud {
-                commands.push(format!("{t:.3}:clear"));
+                commands.push((t, "clear".into()));
             }
             taken.push(ticks);
         }
@@ -1817,17 +1814,14 @@ fn cost(
     let trace = stage.scratch.join("trace.json");
     let _ = std::fs::remove_file(&trace);
     let mut commands = vec![
-        "0:stage:show".to_string(),
-        format!(
-            "0.1:{}",
-            view_command(b, lift, stage.context["layered"] == true)
-        ),
-        format!("0.1:lift:{lift:.4}"),
+        (0.0, "stage:show".to_string()),
+        (0.1, view_command(b, lift, stage.context["layered"] == true)),
+        (0.1, format!("lift:{lift:.4}")),
     ];
     for play in 0..PLAYS {
         let at = from(play) / TICK;
-        commands.push(format!("{at:.4}:play:{}", effect.id));
-        commands.push(format!("{:.4}:clear", at + timing.show));
+        commands.push((at, format!("play:{}", effect.id)));
+        commands.push((at + timing.show, "clear".into()));
     }
     let trace_arg = trace.to_string_lossy().into_owned();
     let (summary, dir) = stage.run(bundle, size, commands, end + 0.1, &["--trace", &trace_arg])?;
@@ -1918,20 +1912,20 @@ fn together(
         None => [0.1, 0.4, 1.0].map(|t: f64| t.min(show)),
     };
     let mut commands = vec![
-        "0:stage:show".to_string(),
-        format!(
-            "0.1:{}",
-            view_command(Some(grid), 0.0, stage.context["layered"] == true)
+        (0.0, "stage:show".to_string()),
+        (
+            0.1,
+            view_command(Some(grid), 0.0, stage.context["layered"] == true),
         ),
     ];
     for (i, e) in effects.iter().enumerate() {
         let (x, z) = place(i);
-        commands.push(format!("{start:.3}:add:{x}:{z}:{}", e.id));
+        commands.push((start, format!("add:{x}:{z}:{}", e.id)));
     }
     for (k, t) in shots.iter().enumerate() {
-        commands.push(format!("{:.3}:screenshot:together-{k}.png", start + t));
+        commands.push((start + t, format!("screenshot:together-{k}.png")));
     }
-    commands.push(format!("{end:.3}:clear"));
+    commands.push((end, "clear".into()));
     let trace = stage.scratch.join("trace.json");
     let _ = std::fs::remove_file(&trace);
     let trace_arg = trace.to_string_lossy().into_owned();

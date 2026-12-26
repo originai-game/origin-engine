@@ -3,8 +3,7 @@
 //!
 //! ```text
 //! script := step (';' step)*            whitespace around steps is ignored, empty steps too
-//! step   := time ':' action (':' arg)*
-//! time   := seconds of simulation time, a finite decimal ≥ 0, never below the previous step's
+//! step   := action (':' arg)*           it runs once the step before it is done
 //! action := [a-z_][a-z0-9_]*
 //! arg    := any text; '\' escapes the next character, so '\:' and '\;' are literal
 //! ```
@@ -17,7 +16,8 @@ use std::rc::Rc;
 /// One parsed step of a command script.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CommandStep {
-    /// When it runs, in simulation seconds from the moment it is scheduled.
+    /// The simulation seconds from its script's start to the tick it ran
+    /// on; 0 until it runs.
     pub at: f64,
     /// The action name.
     pub action: String,
@@ -44,7 +44,7 @@ impl CommandStep {
 /// The step as a script writes it, but for its escapes.
 impl fmt::Display for CommandStep {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}", self.at, self.action)?;
+        f.write_str(&self.action)?;
         self.args.iter().try_for_each(|arg| write!(f, ":{arg}"))
     }
 }
@@ -118,7 +118,6 @@ pub fn parse(script: &str) -> Result<Vec<CommandStep>, ParseError> {
     flush(&mut text, &mut fields, &mut raw);
 
     let mut steps = Vec::with_capacity(raw.len());
-    let mut previous = 0.0f64;
     for (index, (text, fields)) in raw.into_iter().enumerate() {
         let fail = |reason: String| ParseError {
             step: index + 1,
@@ -126,28 +125,13 @@ pub fn parse(script: &str) -> Result<Vec<CommandStep>, ParseError> {
             reason,
         };
         let mut fields = fields.into_iter();
-        let time = fields.next().unwrap_or_default();
-        let time = time.trim();
-        let at: f64 = time.parse().map_err(|_| {
-            fail(format!(
-                "'{time}' is not a time; start each step with seconds, as `1.5:screenshot`"
-            ))
-        })?;
-        if !at.is_finite() || at < 0.0 {
-            return Err(fail(format!(
-                "time {time} must be a finite number of seconds ≥ 0"
-            )));
-        }
-        if at < previous {
-            return Err(fail(format!(
-                "time {at} is before the previous step's {previous}; times ascend"
-            )));
-        }
-        previous = at;
-        let action = fields
-            .next()
-            .ok_or_else(|| fail("no action after the time; write `t:action[:args]`".into()))?;
+        let action = fields.next().unwrap_or_default();
         let action = action.trim().to_owned();
+        if action.parse::<f64>().is_ok() {
+            return Err(fail(
+                "a step takes no time: it runs once the step before it is done; write `wait:<seconds>` between two steps for time to pass between them".into(),
+            ));
+        }
         if !is_action(&action) {
             return Err(fail(format!(
                 "'{action}' is not an action name (snake_case, such as `dump_world`)"
@@ -165,9 +149,49 @@ pub fn parse(script: &str) -> Result<Vec<CommandStep>, ParseError> {
                 last.truncate(end);
             }
         }
-        steps.push(CommandStep { at, action, args });
+        steps.push(CommandStep {
+            at: 0.0,
+            action,
+            args,
+        });
     }
     Ok(steps)
+}
+
+/// The script that runs each step at its seconds after the script's start,
+/// those of one time in the order given: for a tool that lays steps out in
+/// time. No step takes time itself (`type`, `advance`).
+pub fn timeline(mut steps: Vec<(f64, String)>) -> String {
+    steps.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = Vec::with_capacity(steps.len() * 2);
+    // In whole hundred-millionths of a second, so the waits add up to each
+    // step's own time.
+    let mut at = 0i64;
+    for (seconds, step) in steps {
+        let to = (seconds * 1e8).round() as i64;
+        if to > at {
+            out.push(format!("wait:{}", (to - at) as f64 / 1e8));
+            at = to;
+        }
+        out.push(step);
+    }
+    out.join(";")
+}
+
+/// The fewest ticks from a script's start to its last step: its `wait`s for
+/// time alone and what it types and advances.
+pub fn least_ticks(steps: &[CommandStep], rate: u32) -> u64 {
+    let arg = |s: &CommandStep| s.args.first().and_then(|a| a.trim().parse::<f64>().ok());
+    let ticks: f64 = steps
+        .iter()
+        .map(|s| match s.action.as_str() {
+            "wait" if s.args.len() == 1 => arg(s).unwrap_or(0.0) * f64::from(rate),
+            "advance" => arg(s).unwrap_or(0.0),
+            "type" => 2.0 * s.args.join(":").chars().count() as f64,
+            _ => 0.0,
+        })
+        .sum();
+    ticks.round() as u64
 }
 
 /// How a registered action describes itself in `help` and `og run --help`.
@@ -357,7 +381,7 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "advance",
         "advance:<ticks>",
-        "Take fixed steps now (at most 3600), running the steps scheduled on the way; the script's steps at the same time after it run once it has stepped.",
+        "Take fixed steps now (at most 3600), also with the clock held; the script's later steps run once it has stepped.",
     ),
     (
         "listen",
@@ -376,8 +400,13 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "wait",
-        "wait:<max seconds>:<an expect: form but region, frame and audio>",
-        "Hold the script's later steps until the expectation holds, checked at each tick's start, for at most the seconds given: they then run as far after it as they are written (`3:wait:5:state:ready==1;3:key_down:KeyE;3.1:key_up:KeyE` presses the key the tick the game is ready, for 0.1 s). Use it where a step answers the game rather than the clock. It is recorded as an `expect:` is, so one that runs out fails the run.",
+        "wait:<max seconds>:<an expect: form but region, frame and audio> | wait:<seconds>",
+        "Hold the script's later steps until the expectation holds, checked at each tick's start, for at most the seconds given (`wait:5:state:ready==1;key_down:KeyE`): it is recorded as an `expect:` is, so one that runs out fails the run. `wait:<seconds>` alone lets that much simulation time pass (none while the script holds the clock).",
+    ),
+    (
+        "on",
+        "on:<an expect: form but region, frame and audio>=><step>",
+        "Run one step the first tick the expectation holds, while the script goes on: `on:state:depth>0=>screenshot:ford.png` before the steps that get there. Recorded as an `expect:` is: if the script's last step is done and it never held, it fails the run.",
     ),
     (
         "invariant",
@@ -417,7 +446,7 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
 pub struct CommandsReport {
     /// Steps scheduled.
     pub scheduled: u32,
-    /// The tick of the last step.
+    /// The earliest tick the last step can run on.
     pub until_tick: u64,
     /// Unknown actions and other notes, each naming the fix.
     pub warnings: Vec<String>,

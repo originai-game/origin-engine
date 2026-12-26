@@ -1,38 +1,38 @@
 import { expect, test } from "bun:test";
-import { runPlaytest } from "@origingame/engine/playtest";
+import { runPlaytest, timeline, type At } from "@origingame/engine/playtest";
 import { type UiDump, outside, press, texts } from "./dump.ts";
 
 test("three languages switch at run time, with plurals, formats, a mirrored screen and an open wheel", async () => {
   const run = await runPlaytest({
     runs: 2,
     size: "1280x720",
-    commands: [
-      "0.02:show:playing",
-      "0.20:expect:state:locale==en",
-      "0.20:expect:state:clues==0 clues of 4",
-      "0.20:expect:state:charter==Charter insured for £1,250,000.00 (1.3M)",
-      "0.25:dump_ui:en.json",
+    commands: timeline([
+      [0.02, "show:playing"],
+      [0.20, "expect:state:locale==en"],
+      [0.20, "expect:state:clues==0 clues of 4"],
+      [0.20, "expect:state:charter==Charter insured for £1,250,000.00 (1.3M)"],
+      [0.25, "dump_ui:en.json"],
       ...press(0.3, "KeyL"),
-      "0.40:expect:state:locale==zh-CN",
-      "0.40:expect:state:direction==ltr",
-      "0.45:dump_ui:zh.json",
+      [0.40, "expect:state:locale==zh-CN"],
+      [0.40, "expect:state:direction==ltr"],
+      [0.45, "dump_ui:zh.json"],
       ...press(0.5, "KeyL"),
-      "0.60:expect:state:direction==rtl",
-      "0.60:expect:state:clues==لا أدلة من 4",
+      [0.60, "expect:state:direction==rtl"],
+      [0.60, "expect:state:clues==لا أدلة من 4"],
       ...press(0.7, "Digit1"),
-      "0.80:expect:state:clues==دليل واحد من 4",
+      [0.80, "expect:state:clues==دليل واحد من 4"],
       ...press(0.9, "Digit1"),
-      "1.00:expect:state:clues==دليلان من 4",
-      "1.00:dump_ui:ar.json",
-      "1.00:screenshot:arabic.png",
-      "1.10:key_down:KeyQ",
-      "1.40:dump_ui:wheel.json",
+      [1.00, "expect:state:clues==دليلان من 4"],
+      [1.00, "dump_ui:ar.json"],
+      [1.00, "screenshot:arabic.png"],
+      [1.10, "key_down:KeyQ"],
+      [1.40, "dump_ui:wheel.json"],
       ...press(1.45, "KeyL"),
-      "1.70:expect:state:clues==2 clues of 4",
-      "1.70:dump_ui:english-wheel.json",
-      "1.75:key_up:KeyQ",
-      "1.80:quit",
-    ].join(";"),
+      [1.70, "expect:state:clues==2 clues of 4"],
+      [1.70, "dump_ui:english-wheel.json"],
+      [1.75, "key_up:KeyQ"],
+      [1.80, "quit"],
+    ]),
   });
   expect(run.hashes[0]).toBe(run.hashes[1]);
   const dump = (name: string) => run.json<UiDump>(`${name}.json`);
@@ -50,19 +50,19 @@ test("a long line wraps in every language, on a phone too, and none of it leaves
   for (const [size, width, height] of [["844x390", 844, 390], ["1280x720", 1280, 720]] as const) {
     const run = await runPlaytest({
       size,
-      commands: [
-        "0.02:show:playing",
-        "0.10:ui:activate:#open-journal",
-        ...["en", "zh", "ar"].flatMap((name, i) => [
-          `${(0.3 + i).toFixed(2)}:dump_ui:journal-${name}.json`,
-          `${(0.4 + i).toFixed(2)}:ui:activate:#close-journal`,
-          `${(0.7 + i).toFixed(2)}:dump_ui:line-${name}.json`,
-          `${(0.7 + i).toFixed(2)}:screenshot:line-${name}.png`,
-          `${(0.8 + i).toFixed(2)}:ui:activate:#open-journal`,
+      commands: timeline([
+        [0.02, "show:playing"],
+        [0.10, "ui:activate:#open-journal"],
+        ...["en", "zh", "ar"].flatMap((name, i): At[] => [
+          [0.3 + i, `dump_ui:journal-${name}.json`],
+          [0.4 + i, "ui:activate:#close-journal"],
+          [0.7 + i, `dump_ui:line-${name}.json`],
+          [0.7 + i, `screenshot:line-${name}.png`],
+          [0.8 + i, "ui:activate:#open-journal"],
           ...press(0.95 + i, "KeyL"),
         ]),
-        "3.40:quit",
-      ].join(";"),
+        [3.40, "quit"],
+      ]),
     });
     for (const name of ["en", "zh", "ar"]) {
       const line = run.json<UiDump>(`line-${name}.json`);

@@ -493,40 +493,31 @@ fn portrait(root: &Path) -> bool {
         })
 }
 
-/// `script` with a `screenshot` at its last step's time when it takes none.
-pub fn with_screenshot(script: &str) -> String {
-    let steps: Vec<&str> = script
-        .split(';')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .collect();
-    if steps
-        .iter()
-        .any(|s| s.split(':').nth(1) == Some("screenshot"))
-    {
-        return steps.join(";");
-    }
-    let at = steps
-        .last()
-        .and_then(|s| s.split(':').next())
-        .unwrap_or("0")
-        .to_string();
-    let mut all: Vec<String> = steps.iter().map(|s| s.to_string()).collect();
-    all.push(format!("{at}:screenshot"));
-    all.join(";")
+/// Whether a script's step takes a frame.
+fn shoots(step: &str) -> bool {
+    step.trim().split(':').next() == Some("screenshot")
 }
 
-/// `script` reading the camera (`get:og.Camera`) into `camera.json` at its
-/// first screenshot's time, so the frame's camera is measured with it.
+/// `script` with a `screenshot` after its last step when it takes none.
+pub fn with_screenshot(script: &str) -> String {
+    let script = script.trim().trim_end_matches(';');
+    if script.split(';').any(shoots) {
+        script.to_owned()
+    } else if script.is_empty() {
+        "screenshot".to_owned()
+    } else {
+        format!("{script};screenshot")
+    }
+}
+
+/// `script` reading the camera (`get:og.Camera`) into `camera.json` with its
+/// first screenshot, so the frame's camera is measured with it.
 pub fn with_camera(script: &str) -> String {
-    let at = script
-        .split(';')
-        .map(str::trim)
-        .find(|s| s.split(':').nth(1) == Some("screenshot"))
-        .and_then(|s| s.split(':').next())
-        .unwrap_or("0")
-        .to_string();
-    format!("{script};{at}:get:og.Camera:{CAMERA_FILE}")
+    let mut steps: Vec<&str> = script.split(';').collect();
+    let at = steps.iter().position(|s| shoots(s)).map_or(0, |i| i + 1);
+    let camera = format!("get:og.Camera:{CAMERA_FILE}");
+    steps.insert(at, &camera);
+    steps.join(";")
 }
 
 /// Where a screen's capture writes its camera.

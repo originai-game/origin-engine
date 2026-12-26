@@ -129,7 +129,7 @@ const runTicks = `(async () => {
       shots.push({ tick, png: shot.png });
     }
   }
-  await shell.call("probe", "commands", "0:dump_motion:motion.json");
+  await shell.call("probe", "commands", "dump_motion:motion.json");
   let dump;
   for (let tries = 0; !dump && tries < 5000; tries++) {
     await shell.call("frame", 0);
@@ -143,7 +143,7 @@ const runTicks = `(async () => {
 /** Paced like a page: the frames whose tick the gate held, and for how long. */
 const runRealtime = (seconds: number, backend: string) => `(async () => {
   const shell = globalThis.__og_shell__;
-  await shell.call("probe", "commands", "0:motion_backend:${backend}");
+  await shell.call("probe", "commands", "motion_backend:${backend}");
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const episodes = [];
   let last = performance.now();

@@ -79,9 +79,7 @@ function platformerStep(e: Engine): void {
     ["pillar's face, near the floor", "80,-31.9,1,0", "x", 112],
     ["pillar's top, right edge", "119.9,10,0,-1", "y", -16],
   ];
-  const t = (s: number) => s.toFixed(2);
-  const commands = rays.flatMap(([, ray], i) => [`${t(0.5 + i * 0.05)}:ray:${ray}`, `${t(0.52 + i * 0.05)}:get:Ray:ray-${i}.json`]);
-  commands.push(`${t(0.5 + rays.length * 0.05)}:get:glow.og.Vfx:glow.json`, `${t(0.55 + rays.length * 0.05)}:quit`);
+  const commands = ["wait:0.5", ...rays.flatMap(([, ray], i) => [`ray:${ray}`, "wait:0.02", `get:Ray:ray-${i}.json`, "wait:0.03"]), "get:glow.og.Vfx:glow.json", "quit"];
   const out = join(game, "og-out", "probe");
   run(e, [...e.og, "run", ".", "--headless", "--no-check", "--commands", commands.join(";"), "--out", out], game, { env: { OG_RENDERER: "none" } });
   rays.forEach(([name, ray, axis, want], i) => {

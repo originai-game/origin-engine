@@ -315,7 +315,7 @@ export function createProject(options: CreateOptions): Created {
   entry: "src/main.ts",
   tick: 60,
   seed: 1,
-  screens: ${JSON.stringify(Object.fromEntries(["title", "playing", "paused", "settings"].map(name => [name, `0:show:${name}`])), null, 2)},
+  screens: ${JSON.stringify(Object.fromEntries(["title", "playing", "paused", "settings"].map(name => [name, `show:${name}`])), null, 2)},
 ${choices.look === undefined ? "" : `  look: ref(${JSON.stringify(`base/looks/${id}`)}),\n`}  publish: { probe: "player", out: "dist", gate: "none" },
   create: ${JSON.stringify(choices, null, 2)},
 });\n`);

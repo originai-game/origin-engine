@@ -90,7 +90,7 @@ export default file.strings({base:false,direction:'ltr',fonts:[],locale:'zh-CN',
     let reply: UiPatchReply =
         wire::decode(Some(&og_engine_ui_patch(engine, &patch)), "reply").unwrap();
     assert!(reply.refusal.is_empty(), "{}", reply.refusal);
-    og_engine_probe_commands(engine, "0.2:dump_ui:ui.json;0.3:quit".into()).unwrap();
+    og_engine_probe_commands(engine, "wait:0.2;dump_ui:ui.json;wait:0.1;quit".into()).unwrap();
     for _ in 0..60 {
         if og_engine_frame(engine, 1000.0 / 60.0).quit == Some(true) {
             break;

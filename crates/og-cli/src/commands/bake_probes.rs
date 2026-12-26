@@ -1,4 +1,4 @@
-//! `og bake probes [project] [--commands "t:action[:args];..."] [--at S]
+//! `og bake probes [project] [--commands "action[:args];..."] [--settle S]
 //! [--size WxH]`: renders the project's baked og.ReflectionProbe captures
 //! on the native host and writes them under its cook cache
 //! (`cooked/probes/<key>.ogb`, og-cook's `cook::probes`), where the
@@ -6,8 +6,8 @@
 //!
 //! The project runs headless (`og run`) with the given commands (to reach
 //! the scene or station whose probes are to be baked; none: the start
-//! scene); at `--at` seconds (default 0.5) the `bake_probes` dump reads
-//! back every probe the renderer captured that frame, and each becomes a
+//! scene); `--settle` seconds (default 0.5) after the last of them is done
+//! the `bake_probes` dump reads back every probe the renderer captured that frame, and each becomes a
 //! file. A probe already baked samples its file and is not captured
 //! again: delete `cooked/probes/` to bake every probe anew. A bake is keyed
 //! by the probe's position, box and face size and its room's content (the
@@ -33,12 +33,12 @@ pub struct BakeProbesReq {
     /// Optional project directory.
     #[serde(default)]
     pub input: Option<String>,
-    /// Probe commands to reach the target scene/station (`t:action[:args];...`).
+    /// Probe commands to reach the target scene/station (`action[:args];...`).
     #[serde(default)]
     pub commands: Option<String>,
-    /// Simulation time in seconds at which to capture probes (default 0.5).
+    /// Seconds the scene settles after the commands before its probes are captured (default 0.5).
     #[serde(default)]
-    pub at: Option<f64>,
+    pub settle: Option<f64>,
     /// Capture viewport size `WxH` (default `640x360`).
     #[serde(default)]
     pub size: Option<String>,
@@ -72,9 +72,9 @@ impl Action for BakeProbesAction {
             .unwrap_or("")
             .trim_end_matches(';')
             .to_string();
-        let at = req.at.unwrap_or(0.5);
+        let settle = req.settle.unwrap_or(0.5);
         let size = req.size.as_deref().unwrap_or("640x360");
-        let (n, mut human) = bake(&project, &commands, at, size)
+        let (n, mut human) = bake(&project, &commands, settle, size)
             .map_err(|e| OgCliError::new("CLI_BAKE_ERROR", e))?;
         let payload = serde_json::json!({
             "target": "probes",
@@ -87,16 +87,19 @@ impl Action for BakeProbesAction {
     }
 }
 
-fn bake(project: &Path, commands: &str, at: f64, size: &str) -> Result<(usize, String), String> {
+fn bake(
+    project: &Path,
+    commands: &str,
+    settle: f64,
+    size: &str,
+) -> Result<(usize, String), String> {
     use std::fmt::Write as _;
     let p = Project::open(project)?;
     let out = std::env::temp_dir().join(format!("og-bake-probes-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
     let script = format!(
-        "{}{}{at}:bake_probes:probes.json;{}:quit",
-        commands,
+        "{commands}{}wait:{settle};bake_probes:probes.json;wait:0.05;quit",
         if commands.is_empty() { "" } else { ";" },
-        at + 0.05
     );
     let exe = crate::action::cli::og_executable();
     let status = std::process::Command::new(exe)
@@ -114,7 +117,7 @@ fn bake(project: &Path, commands: &str, at: f64, size: &str) -> Result<(usize, S
     }
     let path = out.join("probes.json");
     let text = std::fs::read_to_string(&path)
-        .map_err(|e| format!("{}: {e} (did the run reach {at} s?)", path.display()))?;
+        .map_err(|e| format!("{}: {e} (did the commands end the run?)", path.display()))?;
     let _ = std::fs::remove_dir_all(&out);
     let dump: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     let probes = dump["probes"].as_array().cloned().unwrap_or_default();

@@ -11,11 +11,11 @@ describe("deformable physics", () => {
         "soft body orb settles",
       ],
       commands: [
-        "0.20:expect:state:clothMotion==0",
-        "0.20:expect:state:softCenterY>1",
-        "3.50:expect:state:clothMotion>0.05",
-        "3.50:expect:state:softCenterY<0.6",
-        "3.55:quit",
+        "wait:0.2;expect:state:clothMotion==0",
+        "expect:state:softCenterY>1",
+        "wait:3.3;expect:state:clothMotion>0.05",
+        "expect:state:softCenterY<0.6",
+        "wait:0.05;quit",
       ].join(";"),
     });
     expect(run.quit, "the script reached quit").toBe(true);

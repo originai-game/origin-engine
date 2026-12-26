@@ -15,7 +15,7 @@ export const HUMAN = 0, CANINE = 1, UNGULATE = 2, FELINE = 3, MIX = 4, RUNNER = 
 /** The ticks dumped: every tick around the human's cut, and a few more. */
 export const TICKS = [...new Set([...Array.from({ length: 50 }, (_, k) => 95 + k), 160, 175, 280])];
 /** A command's time for tick `t`'s dump. */
-export const at = (t: number) => ((t - 0.03) / 30).toFixed(4);
+export const at = (t: number) => (t - 0.03) / 30;
 const index = (e: number) => e % 2 ** 32;
 export const pose = (d: Dump, e: number) => d.model.families.find((f) => index(f.entity) === e)!.pose!;
 export const goal = (d: Dump, e: number) => d.agents.find((a) => index(a.entity) === e)!;

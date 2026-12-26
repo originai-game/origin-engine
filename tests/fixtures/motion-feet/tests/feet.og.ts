@@ -12,7 +12,7 @@ interface Agent {
 }
 
 test("planted feet stay put through walks, a run, jumps, a crouching turn and held poses", async () => {
-  const run = await runPlaytest({ size: "640x360", commands: "14.2:screenshot:course.png;14.2:dump_motion:feet.json;14.25:quit" });
+  const run = await runPlaytest({ size: "640x360", commands: "wait:14.2;screenshot:course.png;dump_motion:feet.json;wait:0.05;quit" });
   // The model runs only with a renderer: without one there is no
   // generated motion to measure.
   run.frame("course.png", () => {

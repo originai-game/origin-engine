@@ -1,0 +1,612 @@
+//! Running scripts: each step once the one before it is done, the `on` steps
+//! beside them, and what each step came to (`steps`).
+
+use super::*;
+
+/// The most done steps kept between two reads of `steps`.
+pub(super) const MAX_DONE: usize = 4096;
+const WAIT: &str =
+    "wait:<max seconds>:<an expect: form but region, frame and audio> or wait:<seconds>";
+
+/// A script running: several run side by side, each at its own step.
+#[derive(Clone, Default)]
+pub(crate) struct Script {
+    id: u64,
+    /// The steps still to do, the one being done first.
+    steps: VecDeque<CommandStep>,
+    /// The tick it was scheduled at.
+    start: u64,
+    /// The tick it has got to, with where in the tick: an input step's
+    /// events carry the part, so `wait:0.02` keeps its fifth of a tick.
+    position: f64,
+    /// The tick the step being done began, for one that takes longer than its tick.
+    since: Option<u64>,
+    /// What `type` still types, each on its tick.
+    typing: VecDeque<(u64, InjectedInput)>,
+    /// The `on` steps whose expectation has not held yet, in order.
+    #[cfg(not(feature = "publish"))]
+    armed: Vec<Armed>,
+    /// The first step that fails drops the ones after it.
+    strict: bool,
+}
+
+/// An `on` step waiting for its expectation.
+#[cfg(not(feature = "publish"))]
+#[derive(Clone)]
+pub(crate) struct Armed {
+    step: CommandStep,
+    when: Vec<String>,
+    /// What it runs the first tick `when` holds.
+    pub(super) then: CommandStep,
+    since: u64,
+}
+
+/// A step that is done.
+#[derive(Clone)]
+pub(crate) struct Done {
+    step: String,
+    from: u64,
+    tick: u64,
+    outcome: Result<(), String>,
+}
+
+impl Script {
+    /// The steps still to do, the `on` steps that wait among them.
+    pub(super) fn left(&self) -> usize {
+        #[cfg(not(feature = "publish"))]
+        let armed = self.armed.len();
+        #[cfg(feature = "publish")]
+        let armed = 0;
+        self.steps.len() + armed
+    }
+
+    /// Moves with `Time`, which a restore moved from tick `from` to `to`:
+    /// the steps keep their remaining delays.
+    pub(super) fn shift(&mut self, from: u64, to: u64) {
+        let moved = |tick: u64| (tick + to).saturating_sub(from);
+        self.start = moved(self.start);
+        self.position += to as f64 - from as f64;
+        self.since = self.since.map(moved);
+        for (tick, _) in &mut self.typing {
+            *tick = moved(*tick);
+        }
+    }
+
+    /// The seconds since it began.
+    fn seconds(&self, world: &World) -> f64 {
+        let time = world.time();
+        (time.tick.saturating_sub(self.start)) as f64 / f64::from(time.rate)
+    }
+
+    fn drop_rest(&mut self) {
+        self.steps.clear();
+        self.typing.clear();
+        #[cfg(not(feature = "publish"))]
+        self.armed.clear();
+    }
+}
+
+/// `wait`'s seconds.
+fn wait_seconds(step: &CommandStep) -> Result<f64, String> {
+    step.arg(0, WAIT)?
+        .trim()
+        .parse()
+        .ok()
+        .filter(|s: &f64| s.is_finite() && *s >= 0.0)
+        .ok_or_else(|| format!("`wait` takes seconds ≥ 0; write `{WAIT}`"))
+}
+
+/// Refuses a `wait` that can never work.
+pub(super) fn check_wait(step: &CommandStep) -> Result<(), String> {
+    wait_seconds(step)?;
+    match &step.args[1..] {
+        [] => Ok(()),
+        #[cfg(not(feature = "publish"))]
+        what => every_tick(what, WAIT),
+        #[cfg(feature = "publish")]
+        _ => Err("a publish build waits for time alone; write `wait:<seconds>`".into()),
+    }
+}
+
+/// Checks an expectation that is evaluated every tick, for the step `usage` writes.
+#[cfg(not(feature = "publish"))]
+fn every_tick(what: &[String], usage: &str) -> Result<(), String> {
+    crate::expect::parse(what)?;
+    if matches!(
+        what.first().map(String::as_str),
+        Some("region" | "frame" | "audio")
+    ) {
+        return Err(format!(
+            "a region, frame or audio expectation reads a frame or audio buffer, which every tick cannot afford; write `{usage}`"
+        ));
+    }
+    Ok(())
+}
+
+impl Probe {
+    /// Schedule a script from the current tick, beside the ones that run:
+    /// each step runs once the one before it is done. A step whose
+    /// arguments can never work refuses the whole script.
+    pub fn schedule(&mut self, world: &World, script: &str) -> Result<CommandsReport, ParseError> {
+        let steps = command::parse(script)?;
+        for (index, step) in steps.iter().enumerate() {
+            self.commands
+                .check_args(step)
+                .map_err(|reason| ParseError {
+                    step: index + 1,
+                    text: step.to_string(),
+                    reason,
+                })?;
+        }
+        // The events its expectations count, from now.
+        let watched = steps
+            .iter()
+            .filter_map(|s| match (s.action.as_str(), s.args.as_slice()) {
+                ("expect" | "on", [kind, name, ..]) | ("wait", [_, kind, name, ..])
+                    if kind == "event" =>
+                {
+                    Some(name.split("=>").next().unwrap_or(name))
+                }
+                _ => None,
+            });
+        self.checks.watch_events(watched);
+        // A script's outputs are its own: one names each file once.
+        self.out.written.clear();
+        let time = world.time();
+        let warnings = steps
+            .iter()
+            .filter(|s| !self.commands.knows(&s.action))
+            .map(|s| {
+                format!(
+                    "unknown action '{}'; it is skipped unless registered before its step runs (`help` lists the actions)",
+                    s.action
+                )
+            })
+            .collect();
+        let report = CommandsReport {
+            scheduled: steps.len() as u32,
+            until_tick: time.tick + command::least_ticks(&steps, time.rate),
+            warnings,
+        };
+        self.schedule.scheduled += 1;
+        self.schedule.scripts.push(Script {
+            id: self.schedule.scheduled,
+            steps: steps.into(),
+            start: time.tick,
+            position: time.tick as f64,
+            ..Script::default()
+        });
+        Ok(report)
+    }
+
+    /// Run the steps due at the current tick, each script's in order. A
+    /// `screenshot` whose frame lands on a later call (the web) holds the
+    /// steps after it until it lands.
+    pub fn pump(&mut self, world: &mut World) {
+        if self
+            .schedule
+            .shot_waits(world, &mut self.host, &mut self.out)
+        {
+            return;
+        }
+        let mut inbox = self.commands.inbox.take().into_iter();
+        while !self.stopped() {
+            let Some((action, args)) = inbox.next() else {
+                break;
+            };
+            let tick = world.time().tick;
+            self.schedule.scheduled += 1;
+            let mut one = Script {
+                id: self.schedule.scheduled,
+                steps: VecDeque::from([CommandStep {
+                    at: 0.0,
+                    action,
+                    args,
+                }]),
+                start: tick,
+                position: tick as f64,
+                ..Script::default()
+            };
+            self.run_script(world, &mut one);
+            if one.left() > 0 {
+                self.schedule.scripts.push(one);
+            }
+        }
+        if !self.clock.quit {
+            self.commands.inbox.requeue(inbox.collect());
+        }
+        // `advance` pumps again inside a step: the script it is a step of is
+        // away meanwhile, and only the others go on.
+        let ids: Vec<u64> = self.schedule.scripts.iter().map(|s| s.id).collect();
+        for id in ids {
+            if self.stopped() {
+                break;
+            }
+            let Some(at) = self.schedule.scripts.iter().position(|s| s.id == id) else {
+                continue;
+            };
+            let mut script = self.schedule.scripts.remove(at);
+            self.run_script(world, &mut script);
+            if script.left() > 0 {
+                let at = self.schedule.scripts.partition_point(|s| s.id < id);
+                self.schedule.scripts.insert(at, script);
+            }
+        }
+    }
+
+    /// Whether no step runs now: the run quit, or a screenshot waits.
+    fn stopped(&self) -> bool {
+        self.clock.quit || self.schedule.shot.is_some()
+    }
+
+    /// Runs `script`'s steps until one takes longer than this tick.
+    fn run_script(&mut self, world: &mut World, script: &mut Script) {
+        #[cfg(not(feature = "publish"))]
+        self.fire_armed(world, script);
+        while !self.stopped() {
+            let Some(mut step) = script.steps.front().cloned() else {
+                break;
+            };
+            step.at = script.seconds(world);
+            let now = world.time().tick;
+            let from = script.since.unwrap_or(now);
+            let ran = match step.action.as_str() {
+                "wait" => self.wait_step(world, script, &step),
+                "type" => self.type_step(world, script, &step),
+                #[cfg(not(feature = "publish"))]
+                "on" => match Armed::of(&step, now) {
+                    Ok(armed) => {
+                        self.timeline.step(now, &step);
+                        script.steps.pop_front();
+                        script.armed.push(armed);
+                        self.fire_armed(world, script);
+                        continue;
+                    }
+                    Err(reason) => Some(Err(reason)),
+                },
+                _ => {
+                    #[cfg(not(feature = "publish"))]
+                    if step.action == "quit" {
+                        self.fail_armed(world, script);
+                    }
+                    self.inject.stamp = script.stamp(now);
+                    let ran = self.execute(world, &step);
+                    self.inject.stamp = 0.0;
+                    let after = world.time().tick;
+                    if after != now {
+                        script.position = after as f64;
+                    }
+                    Some(ran)
+                }
+            };
+            let Some(outcome) = ran else {
+                return;
+            };
+            script.since = None;
+            script.steps.pop_front();
+            self.done(script, &step, from, world.time().tick, outcome);
+        }
+        #[cfg(not(feature = "publish"))]
+        if script.steps.is_empty() && !self.stopped() {
+            self.fail_armed(world, script);
+        }
+    }
+
+    /// Runs one step that is done on its tick. A check it makes that fails
+    /// fails it.
+    fn execute(&mut self, world: &mut World, step: &CommandStep) -> Result<(), String> {
+        let tick = world.time().tick;
+        let checked = self.checks.expectations.len();
+        self.timeline.step(tick, step);
+        if let Err(reason) = self.action(world, step) {
+            self.out.note(
+                tick,
+                true,
+                format!("{}s {}: {reason}", step.at, step.action),
+            );
+            return Err(reason);
+        }
+        let new = self.checks.expectations.get(checked..).unwrap_or_default();
+        match new.iter().find(|r| r.status == Status::Fail) {
+            Some(r) => Err(format!("observed {}; {}", r.observed, r.reason)),
+            None => Ok(()),
+        }
+    }
+
+    /// Keeps what `step`, begun at tick `from`, came to at `tick`.
+    fn done(
+        &mut self,
+        script: &mut Script,
+        step: &CommandStep,
+        from: u64,
+        tick: u64,
+        outcome: Result<(), String>,
+    ) {
+        if script.strict && outcome.is_err() {
+            script.drop_rest();
+        }
+        if self.schedule.done.len() >= MAX_DONE {
+            self.schedule.done.pop_front();
+        }
+        self.schedule.done.push_back(Done {
+            step: step.to_string(),
+            from,
+            tick,
+            outcome,
+        });
+    }
+
+    /// `wait`: `None` while it still holds its script.
+    fn wait_step(
+        &mut self,
+        world: &mut World,
+        script: &mut Script,
+        step: &CommandStep,
+    ) -> Option<Result<(), String>> {
+        let now = world.time().tick;
+        let rate = f64::from(world.time().rate);
+        // Held by the script, the clock lets no time pass.
+        let held = self.clock.paused && self.clock.script_paused;
+        let ticks = match check_wait(step).and_then(|()| wait_seconds(step)) {
+            Ok(seconds) => seconds * rate,
+            Err(reason) => return Some(self.refuse(now, step, reason)),
+        };
+        let first = script.since.is_none();
+        if first {
+            self.timeline.step(now, step);
+        }
+        let since = *script.since.get_or_insert(now);
+        if step.args.len() == 1 {
+            if held {
+                script.position = now as f64;
+                return Some(Ok(()));
+            }
+            if first {
+                let to = script.position + ticks;
+                // Seconds written as a tick's time are the tick: the
+                // division's error is not a part of one.
+                script.position = if (to - to.round()).abs() < 1e-6 {
+                    to.round()
+                } else {
+                    to
+                };
+            }
+            return (now as f64 >= script.position.round()).then_some(Ok(()));
+        }
+        #[cfg(feature = "publish")]
+        return Some(Ok(()));
+        #[cfg(not(feature = "publish"))]
+        {
+            if held {
+                let reason = "the script holds the clock (`pause`), so nothing it waits for can change; `resume` first".into();
+                return Some(self.refuse(now, step, reason));
+            }
+            let what = &step.args[1..];
+            let limit = ticks.round() as u64;
+            if now < since + limit && !self.holds(world, what) {
+                return None;
+            }
+            script.position = now as f64;
+            Some(match self.expect_args(world, what, Some(step.at)) {
+                Ok(r) if r.status == Status::Pass => {
+                    let text = format!("wait: {} held after {} tick(s)", r.expect, now - since);
+                    self.out.note(now, false, text);
+                    Ok(())
+                }
+                Ok(r) => {
+                    let text = format!("wait: {} did not hold within {limit} tick(s)", r.expect);
+                    self.out.note(now, true, text);
+                    Err(format!(
+                        "it did not hold within {} s; observed {}; {}",
+                        limit as f64 / rate,
+                        r.observed,
+                        r.reason
+                    ))
+                }
+                Err(reason) => self.refuse(now, step, reason),
+            })
+        }
+    }
+
+    /// `type`: a character every two ticks, the key that types it (a press:
+    /// down one tick, up the next, Shift for capitals and symbols) and the
+    /// character itself as typed text (og.TextInput), which a text field
+    /// inserts; a character no key types (é, 中) is typed text alone.
+    /// `None` until the last one's two ticks are over.
+    fn type_step(
+        &mut self,
+        world: &mut World,
+        script: &mut Script,
+        step: &CommandStep,
+    ) -> Option<Result<(), String>> {
+        let now = world.time().tick;
+        if script.since.is_none() {
+            let text = step.args.join(":");
+            if text.is_empty() {
+                let reason = "missing argument; write `type:<text>`".to_owned();
+                return Some(self.refuse(now, step, reason));
+            }
+            self.timeline.step(now, step);
+            script.since = Some(now);
+            let mut at = now;
+            for c in text.chars() {
+                if let Some((key, shift)) = key_for_char(c) {
+                    let modifiers = Modifiers {
+                        shift,
+                        ..Modifiers::default()
+                    };
+                    let press = InjectedInput::Key {
+                        key,
+                        action: KeyAction::Press,
+                        modifiers,
+                        subtick_q15: 0,
+                    };
+                    script.typing.push_back((at, press));
+                }
+                let typed = InjectedInput::Text {
+                    text: c.to_string(),
+                    composing: false,
+                };
+                script.typing.push_back((at, typed));
+                at += 2;
+            }
+            script.position = at as f64;
+        }
+        while let Some((_, event)) = script.typing.pop_front_if(|(tick, _)| *tick <= now) {
+            if !self.inject.deliver(world, &mut *self.host.input, &event) {
+                self.out
+                    .note(now, true, format!("type: {} was refused", event.to_json()));
+            }
+        }
+        // A clock the script holds passes no tick: the text goes in whole.
+        if self.clock.paused && self.clock.script_paused {
+            for (tick, _) in &mut script.typing {
+                *tick = now;
+            }
+            script.position = now as f64;
+            if !script.typing.is_empty() {
+                return self.type_step(world, script, step);
+            }
+        }
+        (now as f64 >= script.position).then_some(Ok(()))
+    }
+
+    /// A step refused as it came up: the reason, noted.
+    fn refuse(&mut self, tick: u64, step: &CommandStep, reason: String) -> Result<(), String> {
+        self.out.note(
+            tick,
+            true,
+            format!("{}s {}: {reason}", step.at, step.action),
+        );
+        Err(reason)
+    }
+}
+
+impl Script {
+    /// When its input falls, in ticks from the tick's start: a step run
+    /// late happened that many ticks earlier.
+    fn stamp(&self, now: u64) -> f32 {
+        (self.position - now as f64).clamp(-1.0, 1.0) as f32
+    }
+}
+
+#[cfg(not(feature = "publish"))]
+impl Armed {
+    /// An `on` step's expectation and the step it runs, from tick `since`.
+    pub(super) fn of(step: &CommandStep, since: u64) -> Result<Armed, String> {
+        const USAGE: &str = "on:<an expect: form but region, frame and audio>=><step>";
+        let split = step
+            .args
+            .iter()
+            .enumerate()
+            .find_map(|(i, a)| a.split_once("=>").map(|(when, then)| (i, when, then)));
+        let Some((i, when, then)) = split else {
+            return Err(format!("no `=>` before the step to run; write `{USAGE}`"));
+        };
+        let mut what = step.args[..i].to_vec();
+        what.push(when.trim_end().to_owned());
+        every_tick(&what, USAGE)?;
+        let action = then.trim();
+        if matches!(action, "wait" | "on" | "type") {
+            return Err(format!(
+                "`{action}` takes more than its tick; `on` runs a step that is done at once, such as `screenshot`"
+            ));
+        }
+        let [then] = &command::parse(action).map_err(|e| e.reason)?[..] else {
+            return Err(format!("no step after `=>`; write `{USAGE}`"));
+        };
+        Ok(Armed {
+            step: step.clone(),
+            when: what,
+            then: CommandStep {
+                at: step.at,
+                action: then.action.clone(),
+                args: step.args[i + 1..].to_vec(),
+            },
+            since,
+        })
+    }
+}
+
+#[cfg(not(feature = "publish"))]
+impl Probe {
+    /// Whether an expectation holds now, unrecorded.
+    fn holds(&mut self, world: &mut World, what: &[String]) -> bool {
+        self.checks.quiet = true;
+        let r = self.expect_args(world, what, None);
+        self.checks.quiet = false;
+        matches!(r, Ok(r) if r.status == Status::Pass)
+    }
+
+    /// Runs the `on` steps whose expectation holds now.
+    fn fire_armed(&mut self, world: &mut World, script: &mut Script) {
+        for mut armed in std::mem::take(&mut script.armed) {
+            if self.stopped() || !self.holds(world, &armed.when) {
+                script.armed.push(armed);
+                continue;
+            }
+            // Recorded as an `expect` step's is.
+            armed.then.at = script.seconds(world);
+            let _ = self.expect_args(world, &armed.when, Some(armed.then.at));
+            let outcome = self.execute(world, &armed.then);
+            self.done(script, &armed.step, armed.since, world.time().tick, outcome);
+        }
+    }
+
+    /// The script is over: an `on` step still waiting never held, a failed
+    /// expectation.
+    fn fail_armed(&mut self, world: &mut World, script: &mut Script) {
+        self.fire_armed(world, script);
+        for armed in std::mem::take(&mut script.armed) {
+            const NEVER: &str = "it never held before the script's last step was done; write `on` before the steps that make it hold";
+            self.checks.quiet = true;
+            let last = self.expect_args(world, &armed.when, Some(script.seconds(world)));
+            self.checks.quiet = false;
+            let reason = match last {
+                Ok(mut r) => {
+                    r.status = Status::Fail;
+                    r.reason = NEVER.into();
+                    let observed = r.observed.clone();
+                    self.checks.record(&mut self.out, &mut self.timeline, r);
+                    format!("{NEVER}; observed {observed}")
+                }
+                Err(reason) => reason,
+            };
+            self.done(
+                script,
+                &armed.step,
+                armed.since,
+                world.time().tick,
+                Err(reason),
+            );
+        }
+    }
+
+    /// `steps`: schedules `script`, whose first failing step drops the ones
+    /// after it, and answers the steps left and those done since the last
+    /// call: `{ tick, left, done: [{ step, from, tick, ok, reason }] }`.
+    /// A malformed script is `{ refused }` and schedules nothing.
+    pub fn steps(&mut self, world: &World, script: Option<&str>) -> Value {
+        if let Some(script) = script {
+            if let Err(err) = self.schedule(world, script) {
+                return json!({ "refused": err.to_string() });
+            }
+            if let Some(script) = self.schedule.scripts.last_mut() {
+                script.strict = true;
+            }
+        }
+        let done: Vec<Value> = std::mem::take(&mut self.schedule.done)
+            .into_iter()
+            .map(|d| {
+                json!({
+                    "step": d.step,
+                    "from": d.from,
+                    "tick": d.tick,
+                    "ok": d.outcome.is_ok(),
+                    "reason": d.outcome.err().unwrap_or_default(),
+                })
+            })
+            .collect();
+        json!({ "tick": world.time().tick, "left": self.steps_left(), "done": done })
+    }
+}

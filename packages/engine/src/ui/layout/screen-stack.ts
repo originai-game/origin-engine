@@ -121,7 +121,7 @@ export interface ScreenStack<Name extends string> {
   readonly Request: EventType<{ move: string; screen: string }>;
   /** Asks for the stack to move at the next tick: what a control's handler and a command call, since the UI never moves the world itself (`onPress={() => screens.request(world, "go", "playing")}`). `back` closes the top screen, and at the bottom of the stack goes to `screen` (the initial screen, left out). An unknown screen throws. */
   request(world: World, move: ScreenMove, screen?: Name): void;
-  /** The `show:<screen>` command, for GameDesc.commands (`commands: { ...screens.commands }`): a test or `og run --commands "0:show:playing"` goes to a screen. */
+  /** The `show:<screen>` command, for GameDesc.commands (`commands: { ...screens.commands }`): a test or `og run --commands "show:playing"` goes to a screen. */
   readonly commands: Readonly<Record<"show", CommandHandler>>;
   /** That command's usage and sentence, for GameDesc.commandHelp. */
   readonly commandHelp: Readonly<Record<"show", Required<CommandDesc>>>;

@@ -3,7 +3,7 @@
 // drive the tick.
 //
 //   bun src/node/run.ts --entry <game.js|.ts> [--root <project>] [--content <dir>] [--ticks N] [--seed S]
-//       [--setup action[:arg...]]... [--commands "t:action[:args];..." | --commands-file <f>] [--out <dir>]
+//       [--setup action[:arg...]]... [--commands "action[:args];..." | --commands-file <f>] [--out <dir>]
 //       [--port P] [--size WxH] [--realtime] [--watch <bundle.js>] [--no-render] [--capture-only]
 //       [--audio null|device|<out.wav>] [--platform-store <file.json>] [--platform-fake <file.json>] [--clock <UTC ms>] [--locale <tag>]
 //       [--trace <out.json> [--trace-append]] [--perf <dir> [--budgets <json>]] [--room ws://127.0.0.1:P/<room>]
@@ -995,7 +995,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
           const known = og.commands.help(engine.world).map((c) => c.name);
           const steps = og.commands.parse(commands);
           const wrong = steps.ok ? steps.value.find((s) => !known.includes(s.action)) : undefined;
-          if (wrong) fail(`--commands: no action '${wrong.action}' (the step at ${wrong.at} s); the actions are ${known.join(", ")}`);
+          if (wrong) fail(`--commands: no action '${wrong.action}'; the actions are ${known.join(", ")}`);
         }
         if (restartTick !== undefined && startWorld === null && ticksRun >= 1) startWorld = takeStart();
         if (restartTick !== undefined && restart === null && ticksRun >= restartTick) restart = checkRestart(ticksRun);

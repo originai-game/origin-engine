@@ -176,7 +176,7 @@ else if (mode === "restore") {
     each.push({ tick: t, hash, presentation });
   }
   // og.motion's schedule at the end (dump_motion): the batches' ticks, each agent's frames.
-  probe.commands("0:dump_motion:motion.json");
+  probe.commands("dump_motion:motion.json");
   const f = engine.frame(0);
   if (!f.ok) throw new Error(f.reason);
   const dump = engine.takeOutputs().find((o) => o.action === "dump_motion");

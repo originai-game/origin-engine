@@ -105,7 +105,7 @@ export type SkinTimeline = Readonly<Record<string, SkinBeat>>;
  *
  * Design it before the first HUD or menu is written, from the whole screen down:
  *
- * **1. A frame.** Capture a real moment of play: `og run . --headless --size 1920x1080 --commands "3:screenshot:play.png;3.1:quit"`.
+ * **1. A frame.** Capture a real moment of play: `og run . --headless --size 1920x1080 --commands "wait:3;screenshot:play.png;quit"`.
  *
  * **2. An idea.** Say in a line what the interface is in this game's world: a co-driver's pace notes, a harbour's painted boards, a thief's cut paper, light on a visor, bare numerals in one fine face. Its lettering, shapes, colours and motion follow from that line; a game of another kind has another.
  *

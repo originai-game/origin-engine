@@ -102,7 +102,7 @@ fn probe_refusal_schema_fields_and_game_status_contracts() {
         listed.get("actions").is_none(),
         "--fields must prune actions"
     );
-    assert_eq!(listed["probeMethods"].as_array().unwrap().len(), 54);
+    assert_eq!(listed["probeMethods"].as_array().unwrap().len(), 55);
 
     let one = og()
         .args(["schema", "probe.table_patch", "--json"])

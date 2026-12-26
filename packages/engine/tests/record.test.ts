@@ -24,9 +24,9 @@ function play(commands: string, check: (out: string, status: number | null, text
 
 test("record refuses a path outside the playtest and an unbounded capture before rendering", () => {
   for (const [commands, reason] of [
-    ["0:record:start:../clip.mp4:160x90:30;1:record:stop", "one plain filename"],
-    ["0:record:start:clip.mp4:160x90:60;61:record:stop", "at most 60 seconds"],
-    ["0:record:start:a.mp4:160x90:30;1:record:stop;2:record:start:b.mp4:160x90:30;3:record:stop", "one clip a run"],
+    ["record:start:../clip.mp4:160x90:30;wait:1;record:stop", "one plain filename"],
+    ["record:start:clip.mp4:160x90:60;wait:61;record:stop", "at most 60 seconds"],
+    ["record:start:a.mp4:160x90:30;wait:1;record:stop;wait:1;record:start:b.mp4:160x90:30;wait:1;record:stop", "one clip a run"],
   ]) {
     play(commands, (_, status, text) => {
       expect(status).not.toBe(0);
@@ -37,7 +37,7 @@ test("record refuses a path outside the playtest and an unbounded capture before
 
 const missingTools = [process.env.OG_FFMPEG || "ffmpeg", "ffprobe"].some((bin) => spawnSync(bin, ["-version"], { encoding: "utf8" }).status !== 0);
 test.skipIf(gpuUnavailable || missingTools)("runPlaytest records only the requested interval, ending on the quit tick", () => {
-  play("0.1:record:start:clip.mp4:160x90:30;0.2:screenshot:still.png;0.3:record:stop;0.3:quit", (out, status, text) => {
+  play("wait:0.1;record:start:clip.mp4:160x90:30;wait:0.1;screenshot:still.png;wait:0.1;record:stop;quit", (out, status, text) => {
     expect(status, text).toBe(0);
     const { files, hashes } = JSON.parse(text);
     expect(files.sort()).toEqual(["clip.mp4", "still.png", "still.shot.json"]);

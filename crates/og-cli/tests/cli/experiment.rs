@@ -66,7 +66,7 @@ export default og.game({systems:[sim], resources:[Score],
     let mut plan = json!({
         "seeds":[7], "anchor":{"tick":3}, "maxTicks":4,
         "store":{"level":{"value":{"n":40},"revision":8}}, "track":["facts.n","Score.n"],
-        "variants":[{"name":"pulse","commands":"0:key_down:Space;0.033:key_up:Space"}, {"name":"idle"}]
+        "variants":[{"name":"pulse","commands":"key_down:Space;wait:0.033;key_up:Space"}, {"name":"idle"}]
     });
     let result = run(&plan, true);
     let pulse = &result["variants"][0]["seeds"][0]["evidence"];

@@ -14,7 +14,7 @@ test("cross-fade and blend markers say where they came from and which clip domin
       "a marker of the lighter clip fires too",
       "a blend's tie goes to its later clip",
     ],
-    commands: ["0.5:dump_drawn:actors.json", "0.5:screenshot:actors.png", "2.5:expect:state:markers>10", "2.5:quit"].join(";"),
+    commands: ["wait:0.5;dump_drawn:actors.json", "screenshot:actors.png", "wait:2;expect:state:markers>10", "quit"].join(";"),
   });
   run.frame("actors.png", () => {
     const { entities } = run.json<{ entities: { id: string; reason: string }[] }>("actors.json");

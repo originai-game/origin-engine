@@ -2,10 +2,10 @@
 // title art, running the meadow, throwing the lava lever, kindling the shrine,
 // and waking and breaking the cavern guardian.
 import { expect, test } from "bun:test";
-import { runPlaytest } from "@origingame/engine/playtest";
+import { runPlaytest, timeline, type At } from "@origingame/engine/playtest";
 import { budget } from "./budget.ts";
 
-const press = (t: number, key: string) => [`${t.toFixed(2)}:key_down:${key}`, `${(t + 0.05).toFixed(2)}:key_up:${key}`];
+const press = (t: number, key: string): At[] => [[t, `key_down:${key}`], [t + 0.05, `key_up:${key}`]];
 const slashes = (from: number, count: number, every: number) =>
   Array.from({ length: count }, (_, i) => press(from + i * every, "KeyJ")).flat();
 
@@ -22,35 +22,35 @@ test("Emberwood Cavern vertical slice: title, meadow, lava raft, shrine, and gua
       "the plate wakes the guardian",
       "the guardian breaks and the door opens",
     ],
-    commands: [
-      "0.25:screenshot:title.png",
-      "0.35:show:playing",
+    commands: timeline([
+      [0.25, "screenshot:title.png"],
+      [0.35, "show:playing"],
       // Run across the meadow collecting embers.
-      "0.5:key_down:KeyD",
-      "1.8:key_up:KeyD",
-      "1.85:expect:state:embers>=1",
-      "1.9:screenshot:meadow.png",
+      [0.5, "key_down:KeyD"],
+      [1.8, "key_up:KeyD"],
+      [1.85, "expect:state:embers>=1"],
+      [1.9, "screenshot:meadow.png"],
       // Throw the lever beside the molten lava pool so the raft glides across.
-      "2.0:teleport:hero:84.2,5.3",
+      [2.0, "teleport:hero:84.2,5.3"],
       ...press(2.3, "KeyE"),
-      "2.6:expect:state:leverOn==1",
-      "3.3:expect:state:raftX>89",
-      "3.35:screenshot:lava.png",
+      [2.6, "expect:state:leverOn==1"],
+      [3.3, "expect:state:raftX>89"],
+      [3.35, "screenshot:lava.png"],
       // Kindle the shrine beside the lava pool.
-      "3.45:teleport:hero:99.2,5.3",
-      "3.85:expect:state:kindled==1",
-      "3.85:screenshot:shrine.png",
+      [3.45, "teleport:hero:99.2,5.3"],
+      [3.85, "expect:state:kindled==1"],
+      [3.85, "screenshot:shrine.png"],
       // Wake and defeat the cavern guardian in its arena.
-      "3.95:teleport:hero:112,5.3",
-      "4.25:expect:state:guardian==1",
-      "4.35:teleport:hero:130.4,5.3",
+      [3.95, "teleport:hero:112,5.3"],
+      [4.25, "expect:state:guardian==1"],
+      [4.35, "teleport:hero:130.4,5.3"],
       ...press(4.5, "KeyA"),
       ...slashes(4.7, 16, 0.3),
-      "9.6:expect:state:guardian==3",
-      "9.6:expect:state:doorOpen==1",
-      "9.6:screenshot:arena.png",
-      "9.7:quit",
-    ].join(";"),
+      [9.6, "expect:state:guardian==3"],
+      [9.6, "expect:state:doorOpen==1"],
+      [9.6, "screenshot:arena.png"],
+      [9.7, "quit"],
+    ]),
     budget: budget("wind", "main", "lights-2d", "metaballs", "overlay"),
   });
   expect(run.quit, "the slice reached quit").toBe(true);

@@ -4,8 +4,8 @@
 // and walks through it. The thresholds are the animation guide's
 // (`og api show animation`, §2.1). The motion model runs only with a renderer.
 import { describe, expect, test } from "bun:test";
-import { runPlaytest } from "@origingame/engine/playtest";
-import { OPEN, script } from "./support.ts";
+import { runPlaytest, timeline } from "@origingame/engine/playtest";
+import { OPEN } from "./support.ts";
 
 interface Slides {
   samples: number;
@@ -37,18 +37,18 @@ describe("feet", () => {
   test("planted feet stay put through the cheer and the walk through the gate", async () => {
     const run = await runPlaytest({
       require: ["the knight cheers"],
-      commands: script([
+      commands: timeline([
         ...OPEN,
-        "1.00:kill",
-        "4.50:expect:state:victoryStage==2",
-        "4.60:teleport:knight:0,0.02,-6",
-        "4.60:set:knight.Hero.facing=3.1416",
-        "4.60:set:knight.og.OrbitCamera.azimuth=0",
-        "7.20:key_down:KeyW",
-        "8.20:key_up:KeyW",
-        "8.30:screenshot:lap.png",
-        "8.30:dump_motion:feet.json",
-        "8.35:quit",
+        [1.00, "kill"],
+        [4.50, "expect:state:victoryStage==2"],
+        [4.60, "teleport:knight:0,0.02,-6"],
+        [4.60, "set:knight.Hero.facing=3.1416"],
+        [4.60, "set:knight.og.OrbitCamera.azimuth=0"],
+        [7.20, "key_down:KeyW"],
+        [8.20, "key_up:KeyW"],
+        [8.30, "screenshot:lap.png"],
+        [8.30, "dump_motion:feet.json"],
+        [8.35, "quit"],
       ]),
     });
     expect(run.quit, "the script reached quit").toBe(true);

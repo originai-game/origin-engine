@@ -1,21 +1,14 @@
-// What the playtests share: the opening that skips the intro, key taps, a
-// script put in time order, and what `dump_drawn` says the camera drew.
+// What the playtests share: the opening that skips the intro, key taps and
+// what `dump_drawn` says the camera drew.
+
+import type { At } from "@origingame/engine/playtest";
 
 /** The playing screen with the intro skipped: the duel is the knight's from tick 23. */
-export const OPEN = ["0.05:show:playing", "0.30:key_down:Enter", "0.38:key_up:Enter"];
+export const OPEN: readonly At[] = [[0.05, "show:playing"], [0.30, "key_down:Enter"], [0.38, "key_up:Enter"]];
 
 /** A key pressed at `at` seconds and let go `hold` later. */
-export function tap(at: number, key: string, hold = 0.03): string[] {
-  return [`${at.toFixed(2)}:key_down:${key}`, `${(at + hold).toFixed(2)}:key_up:${key}`];
-}
-
-/** Steps in time order, those at one time as written. */
-export function script(steps: readonly string[]): string {
-  return steps
-    .map((step, i) => ({ step, i, at: Number(step.split(":")[0]) }))
-    .sort((a, b) => a.at - b.at || a.i - b.i)
-    .map((s) => s.step)
-    .join(";");
+export function tap(at: number, key: string, hold = 0.03): At[] {
+  return [[at, `key_down:${key}`], [at + hold, `key_up:${key}`]];
 }
 
 /** A `dump_drawn` output: each entity with something to draw and why it is or is not drawn. */

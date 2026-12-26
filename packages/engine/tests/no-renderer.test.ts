@@ -42,7 +42,7 @@ const result = (stdout: string): Result => stdout.trim().split("\n").map((line) 
 const SURFACE = `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 test("a surface check needs a GPU without changing simulation", async () => {
-  const run = await runPlaytest({ size: "640x480", runs: 2, commands: "0.3:dump_ui:ui.json;0.4:screenshot:surface.png;0.5:dump_world:world.json;0.6:quit" });
+  const run = await runPlaytest({ size: "640x480", runs: 2, commands: "wait:0.3;dump_ui:ui.json;wait:0.1;screenshot:surface.png;wait:0.1;dump_world:world.json;wait:0.1;quit" });
   expect(run.warnings, "no warnings").toEqual([]);
   expect(run.quit, "reached quit").toBe(true);
   expect(run.hashes[1], "repeatable world").toBe(run.hashes[0]);
@@ -100,7 +100,7 @@ test("missing GPU reports unchecked frames, while simulation checks still run an
     ok: false,
     summary: { failed: 0, uncheckedSuites: 1, uncheckedCount: 1 },
   });
-  const runCommand = [ogBin(), "run", game, "--headless", "--no-check", "--json", "--commands", "0.1:screenshot:strict.png;0.2:quit"];
+  const runCommand = [ogBin(), "run", game, "--headless", "--no-check", "--json", "--commands", "wait:0.1;screenshot:strict.png;wait:0.1;quit"];
   expect(run(runCommand, false).code).toBe(0);
   const strictRun = run([...runCommand, "--require-checked"], false);
   expect(strictRun.code).toBe(1);
@@ -116,7 +116,7 @@ test("missing GPU reports unchecked frames, while simulation checks still run an
 
   writeFileSync(join(game, "tests/logic.og.ts"), `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-test("simulation without GPU", async () => { expect((await runPlaytest({ commands: "0.2:quit" })).quit, "quit").toBe(true); });`);
+test("simulation without GPU", async () => { expect((await runPlaytest({ commands: "wait:0.2;quit" })).quit, "quit").toBe(true); });`);
   const logic = run([ogBin(), "test", game, "--filter", "logic.og.ts", "--json", "--no-check", "--require-checked"], false);
   if (logic.code !== 0) throw new Error(logic.out);
   expect(result(logic.stdout).ok).toBeTrue();
@@ -128,7 +128,7 @@ test("simulation without GPU", async () => { expect((await runPlaytest({ command
   writeFileSync(join(game, "tests/surface.og.ts"), `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 test("frames only", async () => {
-  const run = await runPlaytest({ commands: "0.1:screenshot:only.png;0.2:quit" });
+  const run = await runPlaytest({ commands: "wait:0.1;screenshot:only.png;wait:0.1;quit" });
   run.frame("only.png", () => expect(run.png("only.png").width, "width").toBeGreaterThan(0));
 });`);
   const framesOnly = run(command, false);

@@ -8,7 +8,7 @@ pub fn og_commands_register(name: String, handler: u32, desc: Option<&[u8]>) -> 
     if let Some(why) = rprobe::reserved(&name) {
         return Err(why);
     }
-    let valid = og_probe::command::parse(&format!("0:{name}"))
+    let valid = og_probe::command::parse(&name)
         .is_ok_and(|s| s.len() == 1 && s[0].action == name && s[0].args.is_empty());
     if !valid {
         return Err(format!(
@@ -57,7 +57,6 @@ pub fn og_commands_parse(
         Ok(steps) => Ok(steps
             .into_iter()
             .map(|s| wire::CommandStep {
-                at: s.at as f32,
                 action: s.action,
                 args: s.args,
             })
@@ -80,12 +79,10 @@ pub fn og_commands_schedule(
             // context is read only for the tick's clock.
             let time = unsafe { frame.ctx() }.time();
             let next = time.tick + 1;
-            let rate = f64::from(time.rate);
-            let last = steps.iter().map(|s| (s.at * rate).round() as u64).max();
             eng.state.borrow_mut().queued_scripts.push(script);
             return Ok(wire::CommandsReport {
                 scheduled: steps.len() as u32,
-                until_tick: (next + last.unwrap_or(0)) as u32,
+                until_tick: (next + og_probe::command::least_ticks(&steps, time.rate)) as u32,
                 warnings: Vec::new(),
             });
         }

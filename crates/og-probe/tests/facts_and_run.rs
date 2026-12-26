@@ -402,7 +402,7 @@ fn a_wait_step_holds_the_script_until_its_expectation_and_keeps_the_spacing_afte
     h.probe
         .schedule(
             &h.world,
-            "0:wait:5:entity:player:og.Transform.position.x>=0.99;0:teleport:crate:9,0,0;0.5:teleport:crate:7,0,0",
+            "wait:5:entity:player:og.Transform.position.x>=0.99;teleport:crate:9,0,0;wait:0.5;teleport:crate:7,0,0",
         )
         .unwrap();
     let mut held = 0;
@@ -416,7 +416,7 @@ fn a_wait_step_holds_the_script_until_its_expectation_and_keeps_the_spacing_afte
     assert!(h.player_x() >= 0.99);
     let waited = h.world.time().tick - start;
     assert!((29..=31).contains(&waited), "it waited {waited} ticks");
-    // The step written 0.5 s after it runs 30 ticks after it.
+    // The step after a wait of 0.5 s runs 30 ticks after it.
     for _ in 0..29 {
         h.probe.step(&mut h.world).unwrap();
     }
@@ -433,7 +433,7 @@ fn a_wait_step_holds_the_script_until_its_expectation_and_keeps_the_spacing_afte
     h.probe
         .schedule(
             &h.world,
-            "0:wait:0.5:entity:player:og.Transform.position.x<0;0:teleport:crate:1,0,0",
+            "wait:0.5:entity:player:og.Transform.position.x<0;teleport:crate:1,0,0",
         )
         .unwrap();
     for _ in 0..30 {
@@ -451,7 +451,7 @@ fn a_wait_step_holds_the_script_until_its_expectation_and_keeps_the_spacing_afte
     h.probe
         .schedule(
             &h.world,
-            "0:wait:61:entity:player:og.Transform.position.x<0;0:teleport:crate:3,0,0",
+            "wait:61:entity:player:og.Transform.position.x<0;teleport:crate:3,0,0",
         )
         .unwrap();
     for _ in 0..3660 {
@@ -494,7 +494,7 @@ fn a_screenshot_says_what_its_frame_is_of_and_its_passes_share_one_state() {
         }
     };
 
-    let script = "0:key_down:ArrowLeft;0.1:screenshot:shots/a.png:pass=lighting+final";
+    let script = "key_down:ArrowLeft;wait:0.1;screenshot:shots/a.png:pass=lighting+final";
     let (files, hashes) = run(script);
     let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
     // The frame as played first, whatever order the passes were named in.
@@ -543,12 +543,15 @@ fn a_screenshot_says_what_its_frame_is_of_and_its_passes_share_one_state() {
     let again = facts(&run(script).0, "shots/a.shot.json");
     assert_eq!(again, played);
     let other = facts(
-        &run("0:key_down:ArrowRight;0.1:screenshot:shots/a.png").0,
+        &run("key_down:ArrowRight;wait:0.1;screenshot:shots/a.png").0,
         "shots/a.shot.json",
     );
     assert_eq!(other["inputs"], played["inputs"]);
     assert_ne!(other["inputHash"], played["inputHash"]);
-    let none = facts(&run("0.1:screenshot:shots/a.png").0, "shots/a.shot.json");
+    let none = facts(
+        &run("wait:0.1;screenshot:shots/a.png").0,
+        "shots/a.shot.json",
+    );
     assert_eq!(none["inputs"], 0);
     assert_eq!(none["inputHash"], "cbf29ce484222325");
     assert!(played["inputs"].as_u64().unwrap() >= 1);
@@ -562,21 +565,18 @@ fn a_step_that_can_never_work_refuses_its_script() {
     let mut h = build(7, true);
     for (step, reason) in [
         (
-            "60:screenshot:a.png:pass=final+wireframe",
+            "screenshot:a.png:pass=final+wireframe",
             "no pass 'wireframe' draws",
         ),
-        ("60:screenshot:/tmp/a.png", "leaves the output directory"),
-        ("60:dump_world:../w.json", "leaves the output directory"),
-        (
-            "60:dump_ui:layers:/tmp/u.json",
-            "leaves the output directory",
-        ),
-        ("60:get:og.Time:/tmp/t.json", "leaves the output directory"),
-        ("60:listen:1:/tmp/a.wav", "leaves the output directory"),
+        ("screenshot:/tmp/a.png", "leaves the output directory"),
+        ("dump_world:../w.json", "leaves the output directory"),
+        ("dump_ui:layers:/tmp/u.json", "leaves the output directory"),
+        ("get:og.Time:/tmp/t.json", "leaves the output directory"),
+        ("listen:1:/tmp/a.wav", "leaves the output directory"),
     ] {
         let refused = h
             .probe
-            .schedule(&h.world, &format!("0:key_down:ArrowLeft;{step}"))
+            .schedule(&h.world, &format!("key_down:ArrowLeft;{step}"))
             .unwrap_err();
         assert_eq!((refused.step, refused.text.as_str()), (2, step));
         assert!(
@@ -586,4 +586,106 @@ fn a_step_that_can_never_work_refuses_its_script() {
         );
     }
     assert_eq!(h.probe.pending(), 0);
+}
+
+/// Steps run in order, each once the one before it is done: a step that
+/// takes time holds the ones after it, and `on` runs beside them.
+#[test]
+fn each_step_waits_for_the_one_before_it_and_on_runs_beside_them() {
+    let mut h = build(7, true);
+    let run = |h: &mut crate::support::Harness, script: &str| -> Vec<(String, u64, bool)> {
+        let start = h.world.time().tick;
+        let asked = h.probe.steps(&h.world, Some(script));
+        assert!(asked.get("refused").is_none(), "{asked}");
+        let mut done = Vec::new();
+        for _ in 0..600 {
+            h.probe.step(&mut h.world).unwrap();
+            let read = h.probe.steps(&h.world, None);
+            for d in read["done"].as_array().unwrap() {
+                done.push((
+                    d["step"].as_str().unwrap().to_owned(),
+                    d["tick"].as_u64().unwrap() - start,
+                    d["ok"].as_bool().unwrap(),
+                ));
+            }
+            if read["left"] == json!(0) {
+                break;
+            }
+        }
+        done
+    };
+    let at = |step: &str, tick: u64, ok: bool| (step.to_owned(), tick, ok);
+
+    // Three characters take two ticks each; a wait of 1.4 ticks and one of
+    // 1.2 are 2.6 together, not 1 and 1.
+    assert_eq!(
+        run(
+            &mut h,
+            "type:abc;pause;resume;wait:0.0233333;seed:1;wait:0.02;seed:2"
+        ),
+        [
+            at("type:abc", 6, true),
+            at("pause", 6, true),
+            at("resume", 6, true),
+            at("wait:0.0233333", 7, true),
+            at("seed:1", 7, true),
+            at("wait:0.02", 9, true),
+            at("seed:2", 9, true),
+        ]
+    );
+
+    // The player walks 2 m/s. `on` fires on the way, the steps go on.
+    let x = h.player_x();
+    let done = run(
+        &mut h,
+        &format!(
+            "on:entity:player:og.Transform.position.x>={}=>seed:9;wait:1;seed:3",
+            x + 0.99
+        ),
+    );
+    assert_eq!(done.len(), 3, "{done:?}");
+    assert!(done[0].0.starts_with("on:") && done[0].2);
+    assert!((29..=31).contains(&done[0].1), "it fired at {}", done[0].1);
+    assert_eq!(done[2], at("seed:3", 60, true));
+
+    // One that never holds fails when the script is over.
+    let done = run(
+        &mut h,
+        "on:entity:player:og.Transform.position.x<0=>seed:9;wait:0.1",
+    );
+    assert_eq!((done[1].1, done[1].2), (6, false));
+
+    // So it does when the last step is a picture that lands a frame later.
+    h.probe
+        .set_capture(Box::new(crate::support::ReadbackCapture::default()));
+    let done = run(
+        &mut h,
+        "on:entity:player:og.Transform.position.x<0=>seed:9;screenshot:a.png",
+    );
+    assert_eq!(done.len(), 2, "{done:?}");
+    assert!(done[0].2 && !done[1].2, "{done:?}");
+    h.probe.take_expectations();
+
+    // A step that fails drops the ones after it, for the one who plays.
+    let done = run(&mut h, "teleport:nobody:0,0,0;seed:4");
+    assert_eq!(done, [at("teleport:nobody:0,0,0", 0, false)]);
+
+    for (script, why) in [
+        ("0.5:seed:1", "write `wait:<seconds>`"),
+        ("on:state:a==1;seed:1", "no `=>`"),
+        ("on:state:a==1=>wait:1", "takes more than its tick"),
+        (
+            "on:state:a==1=>screenshot:/tmp/a.png",
+            "leaves the output directory",
+        ),
+        ("wait:soon", "takes seconds"),
+        (
+            "wait:1:region:0,0,1,1:color:#000000",
+            "every tick cannot afford",
+        ),
+    ] {
+        let asked = h.probe.steps(&h.world, Some(script));
+        let refused = asked["refused"].as_str().unwrap_or_default();
+        assert!(refused.contains(why), "{script}: {asked}");
+    }
 }

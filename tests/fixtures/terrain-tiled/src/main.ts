@@ -1,7 +1,7 @@
 // The tiled terrain (content/terrain/world.ts) seen from four views, a
 // second each, under one sun at a fixed exposure so views compare:
 //
-//   og run tests/fixtures/terrain-tiled --commands "0.9:screenshot;1.9:screenshot;2.9:screenshot;3.9:screenshot;4:quit"
+//   og run tests/fixtures/terrain-tiled --commands "wait:0.9;screenshot;wait:1;screenshot;wait:1;screenshot;wait:1;screenshot;wait:0.1;quit"
 import { og, defineSystem } from "@origingame/engine";
 import type { Vector3 } from "@origingame/engine";
 

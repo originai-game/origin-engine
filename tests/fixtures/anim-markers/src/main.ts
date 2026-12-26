@@ -5,7 +5,7 @@
 // state faded to); in the three-way fade the wave until the blend outweighs
 // it, then the run (the blend's later clip wins its tie with the walk).
 //
-//   og run tests/fixtures/anim-markers --headless --commands "2:quit"
+//   og run tests/fixtures/anim-markers --headless --commands "wait:2;quit"
 import { Entity, og, defineResource, defineSystem, f64, u32 } from "@origingame/engine";
 import type { GraphAsset, Result, World } from "@origingame/engine";
 

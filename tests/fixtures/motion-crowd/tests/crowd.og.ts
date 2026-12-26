@@ -6,17 +6,17 @@
 // another family's skeleton), and far agents are drawn less often while
 // every model still steps each tick.
 import { expect, test } from "bun:test";
-import { runPlaytest } from "@origingame/engine/playtest";
+import { runPlaytest, timeline, type At } from "@origingame/engine/playtest";
 import { CUT_FELINE, CUT_HUMAN } from "../src/main.ts";
 import { type Dump, FELINE, HUMAN, TICKS, at, goal, presented } from "./presented.ts";
 
 test("humans and animals share the runtime in one scene", async () => {
-  const commands = TICKS.map((t) => `${at(t)}:dump_motion:t${t}.json`);
-  commands.push(`${at(CUT_FELINE + 10)}:dump_motion:pounce.json`, "9.5:dump_motion:end.json", "9.5:screenshot:crowd.png", "9.6:quit");
+  const commands = TICKS.map((t): At => [at(t), `dump_motion:t${t}.json`]);
+  commands.push([at(CUT_FELINE + 10), "dump_motion:pounce.json"], [9.5, "dump_motion:end.json"], [9.5, "screenshot:crowd.png"], [9.6, "quit"]);
   const run = await runPlaytest({
     size: "960x540",
     runs: 2,
-    commands: commands.sort((a, b) => parseFloat(a) - parseFloat(b)).join(";"),
+    commands: timeline(commands),
   });
   expect(run.quit, "the script reached quit").toBe(true);
   expect(new Set(run.hashes).size, "a replay ends on the same world").toBe(1);

@@ -1203,7 +1203,7 @@ pub enum ExpectStatus {
 pub struct ExpectResult {
     /// The tick it was evaluated at.
     pub tick: u32,
-    /// The script step's time, when a script ran it.
+    /// The seconds from its script's start, when a script's step ran it.
     #[og::unit(s)]
     pub at: Option<f32>,
     /// As written after `expect:`.
@@ -1437,10 +1437,10 @@ pub trait EngineProbe: RuntimeProbe {
         #[og::flatten]
         desc: DumpDesc,
     ) -> Option<DumpResult>;
-    /// Schedule a command script on simulation time, as `og run --commands`.
+    /// Run a command script beside the ones that run, as `og run --commands`.
     #[og::returns("Null for a malformed script.")]
     fn commands(
-        /// `t:action[:args];...`.
+        /// `action[:args];...`.
         script: String,
     ) -> Option<CommandsReport>;
     /// The last seconds of audio the host's mixer rendered (a null sink renders too, into a two-second ring), as a WAV with its peak and RMS: what a person would have heard.

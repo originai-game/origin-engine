@@ -95,7 +95,7 @@ test("og test --json prints only JSON Lines: check, one playtest per file in ord
   writeFileSync(join(game, "unit.test.ts"), `import { expect, test } from "bun:test"; test("unit", () => expect(1).toBe(1));`);
   const playtest = (ok: boolean) => `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-test("quits", async () => { expect((await runPlaytest({ commands: "0.1:quit" })).quit, "quit").toBe(${ok}); });`;
+test("quits", async () => { expect((await runPlaytest({ commands: "wait:0.1;quit" })).quit, "quit").toBe(${ok}); });`;
   writeFileSync(join(game, "tests/a.og.ts"), playtest(true));
   writeFileSync(join(game, "tests/b.og.ts"), playtest(false));
   rmSync(join(game, "tests/smoke.og.ts"), { force: true });
@@ -259,13 +259,13 @@ test("a playtest's timings are absent with the reason without a renderer, and a 
   writeFileSync(join(game, "tests/budget.og.ts"), `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 test("frames", async () => {
-  const run = await runPlaytest({ commands: "0.3:quit", budget: { frameMs: { p95: 16.7 }, gpuPasses: { main: { p50: 2 } } } });
+  const run = await runPlaytest({ commands: "wait:0.3;quit", budget: { frameMs: { p95: 16.7 }, gpuPasses: { main: { p50: 2 } } } });
   expect(run.timings.frameMs, "no frame timings").toBeNull();
 });`);
   writeFileSync(join(game, "tests/restart.og.ts"), `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 test("restarts", async () => {
-  const run = await runPlaytest({ commands: "1:quit", restart: { at: 0.5 } });
+  const run = await runPlaytest({ commands: "wait:1;quit", restart: { at: 0.5 } });
   expect(run.restart?.ok, "restarted").toBe(true);
 });`);
   try {
@@ -300,13 +300,13 @@ test("restarts", async () => {
     writeFileSync(join(game, "tests/restart.og.ts"), `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 test("keeps", async () => {
-  const run = await runPlaytest({ commands: "1:quit", restart: { at: 0.5, keep: ["Count.n"] } });
+  const run = await runPlaytest({ commands: "wait:1;quit", restart: { at: 0.5, keep: ["Count.n"] } });
   expect(run.restart?.ok, "restarted").toBe(true);
 });`);
     writeFileSync(join(game, "tests/miskept.og.ts"), `import { test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 test("keeps a field the world lacks", async () => {
-  await runPlaytest({ commands: "1:quit", restart: { at: 0.5, keep: ["Count.m"] } });
+  await runPlaytest({ commands: "wait:1;quit", restart: { at: 0.5, keep: ["Count.m"] } });
 });`);
     const events = lines(og("test", game, "--json").stdout) as Array<Record<string, any>>;
     const kept = events.find((e) => e.playtest === "restart"), wrong = events.find((e) => e.playtest === "miskept");
@@ -320,7 +320,7 @@ test("keeps a field the world lacks", async () => {
     writeFileSync(join(game, "tests/restart.og.ts"), `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 test("restarts by intent", async () => {
-  const run = await runPlaytest({ setup: "start", commands: "0.49:again;1:quit", restart: { at: 0.5 } });
+  const run = await runPlaytest({ setup: "start", commands: "wait:0.49;again;wait:0.51;quit", restart: { at: 0.5 } });
   expect(run.restart?.ok, "restarted").toBe(true);
 });`);
     const byIntent = lines(og("test", game, "--json").stdout).find((e) => e.playtest === "restart") as Record<string, any> | undefined;
@@ -328,7 +328,7 @@ test("restarts by intent", async () => {
     writeFileSync(join(game, "tests/restart.og.ts"), `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 test("restarts", async () => {
-  const run = await runPlaytest({ commands: "1:quit", restart: { at: 0.5 } });
+  const run = await runPlaytest({ commands: "wait:1;quit", restart: { at: 0.5 } });
   expect(run.restart?.ok, "restarted").toBe(true);
 });`);
     rmSync(join(game, "tests/budget.og.ts"));
@@ -389,7 +389,7 @@ export default file.import({ kind: "model", source: "assets/models/walker.glb" }
 gpuTest("a playtest over its frame budget fails, naming the timing and its ceiling", () => {
   writeFileSync(join(game, "tests/over.og.ts"), `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-test("frames", async () => { expect((await runPlaytest({ commands: "0.5:quit", budget: { frameMs: { p95: 0.001 }, gpuPasses: { tonemap: { p95: 0.001 } } } })).quit).toBe(true); });`);
+test("frames", async () => { expect((await runPlaytest({ commands: "wait:0.5;quit", budget: { frameMs: { p95: 0.001 }, gpuPasses: { tonemap: { p95: 0.001 } } } })).quit).toBe(true); });`);
   try {
     const r = Bun.spawnSync([ogBin(), "test", game, "--json"], { cwd: repo, env: { ...env, OG_RENDERER: process.env.OG_RENDERER ?? "hardware" } });
     const over = lines(new TextDecoder().decode(r.stdout)).find((e) => e.playtest === "over") as Record<string, any>;
@@ -433,7 +433,7 @@ test("og probe prints the result as JSON, exits 1 on an error, and --raw prints 
     expect(raw).toMatchObject({ jsonrpc: "2.0", id: 1 });
     expect(typeof raw.result).toBe("number");
     // The game ends through its probe; it then no longer answers.
-    expect(og("probe", "commands", '{"script":"0:quit"}', "--port", port).code).toBe(0);
+    expect(og("probe", "commands", '{"script":"quit"}', "--port", port).code).toBe(0);
     expect(await child.exited).toBe(0);
   } finally {
     child.kill();
@@ -467,7 +467,7 @@ test("og build --json prints check and build events; the build lands in dist/ or
 test("commands files preserve script steps and arguments across run and replay", () => {
   writeFileSync(join(game, "src/main.ts"), `import { og } from "@origingame/engine"; export default og.game({});`);
   const script = join(root, "commands.txt");
-  writeFileSync(script, ["# A CRLF recording", "", "  # Indented comment", "0:dump_world:hash#\\;before.json;0:dump_ui:ui.json", "0.2:quit", "# End"].join("\r\n"));
+  writeFileSync(script, ["# A CRLF recording", "", "  # Indented comment", "dump_world:hash#\\;before.json;dump_ui:ui.json", "wait:0.2;quit", "# End"].join("\r\n"));
   const out = join(root, "command-outputs");
   const r = og("run", game, "--headless", "--commands-file", script, "--out", out, "--json");
   expect(r.code, r.stderr).toBe(0);
@@ -487,7 +487,7 @@ gpuTest("og render keeps the exposure history when a clip starts mid-shot", () =
   expect(made.code, made.stderr).toBe(0);
   const history = (from: number) => {
     const out = join(root, `clip-${from}`);
-    const r = Bun.spawnSync([ogBin(), "render", project, "--commands", "1.2:dump_render:view.json",
+    const r = Bun.spawnSync([ogBin(), "render", project, "--commands", "wait:1.2;dump_render:view.json",
       "--from", String(from), "--to", "1.4", "--fps", "15", "--size", "160x90", "--out", out],
       { cwd: repo, env: { ...env, OG_RENDERER: process.env.OG_RENDERER ?? "hardware" } });
     expect(r.exitCode, new TextDecoder().decode(r.stderr)).toBe(0);
@@ -508,8 +508,8 @@ gpuTest("og render records its whole frame grid through New game's snapshot rewi
   const out = join(root, "render-frames");
   const script = join(root, "render-commands.txt");
   writeFileSync(script, ['# Restore during the recording', '',
-    '1:intent:GameCommand:{"action":"start","value":""}', '  # Commands retain their original recording times',
-    '2:dump_world:after#\\;new.json', '3:quit'].join("\n"));
+    'wait:1;intent:GameCommand:{"action":"start","value":""}', '  # The restore moves the clock, not what is left of a wait',
+    'wait:1;dump_world:after#\\;new.json', 'wait:1;quit'].join("\n"));
   const r = Bun.spawnSync([ogBin(), "render", project, "--commands-file", script,
     "--to", "2.5", "--fps", "30", "--size", "160x90", "--frames", "png", "--out", out, "--json", "--no-check"],
     { cwd: repo, env: { ...env, OG_RENDERER: process.env.OG_RENDERER ?? "hardware" } });

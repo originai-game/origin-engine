@@ -135,7 +135,7 @@ try {
   const elements = async () => (await t.eval<{ elements: Element[] }>(`__og_shell__.probe("dump", { what: "ui" })`)).elements;
 
 
-  await commands("0.05:show:settings");
+  await commands("wait:0.05;show:settings");
   await frames(45);
   const tree = await t.eval<{ nodes: TreeNode[]; focusOrder: string[]; focused: string }>("__og_shell__.a11y.tree");
   const dom = await t.eval<Mirrored[]>(MIRROR);
@@ -217,7 +217,7 @@ try {
   check(/Settings saved/.test(polite), "Done saved, and the toast was written into the polite live region", polite);
 
   // The page's contrast preference reaches the theme, both ways, with no reload.
-  await commands("0.02:show:settings");
+  await commands("wait:0.02;show:settings");
   await frames(40);
   const shoot = async (name: string) => {
     const shot = await t.eval<{ png: string }>(`__og_shell__.probe("capture", { width: ${WIDTH}, height: ${HEIGHT} })`);
@@ -237,9 +237,9 @@ try {
   // Reduced motion: the pause dialog fades in at its full size.
   const pauseWidth = async (reduce: boolean) => {
     await emulate([{ name: "prefers-reduced-motion", value: reduce ? "reduce" : "no-preference" }]);
-    await commands("0.02:show:none");
+    await commands("wait:0.02;show:none");
     await frames(30);
-    await commands("0.02:show:pause");
+    await commands("wait:0.02;show:pause");
     await frames(3);
     // The mirror's dialog, at the box it is drawn in (dump_ui gives roles to controls only).
     const dialog = async () => (await t.eval<{ nodes: TreeNode[] }>("__og_shell__.a11y.tree")).nodes.find((n) => n.role === "dialog");

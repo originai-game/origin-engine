@@ -42,8 +42,8 @@ const games = [
 ];
 const files: string[] = [];
 for (const g of games) {
-  const shots = g.shots.map((s) => `${s}:screenshot:${g.name}-vulkan${g.shots.length > 1 ? `-${s}` : ""}.png`);
-  run(engine, [...engine.og, "run", ".", "--size", "1280x720", "--commands", [...shots, `${Math.max(...g.shots) + 0.2}:quit`].join(";"), "--out", out], g.dir);
+  const shots = g.shots.flatMap((s, i) => [`wait:${s - (g.shots[i - 1] ?? 0)}`, `screenshot:${g.name}-vulkan${g.shots.length > 1 ? `-${s}` : ""}.png`]);
+  run(engine, [...engine.og, "run", ".", "--size", "1280x720", "--commands", [...shots, "quit"].join(";"), "--out", out], g.dir);
   run(engine, [...engine.og, "test", ".", "--host", "web", "--capture", join(out, `${g.name}-webgpu.png`), "--size", "1280x720", "--ticks", String(g.ticks)], g.dir);
   files.push(...g.shots.map((s) => `${g.name}-vulkan${g.shots.length > 1 ? `-${s}` : ""}.png`), `${g.name}-webgpu.png`);
 }

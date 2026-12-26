@@ -8,9 +8,9 @@
 //
 // The script is the playtest's own (--playtest <file>, relative to
 // --project <dir>, itself relative to the repository; one runPlaytest call),
-// so a retimed playtest moves its browser frames with it: its setup at tick
-// 0, its commands without its screenshots, `quit`, `expect:frame` and
-// `dump_*`, and each `<t>:screenshot:<file>` a capture at tick round(60 t).
+// so a changed playtest moves its browser frames with it: its setup first,
+// then its commands without `quit`, `expect:frame` and `dump_*`, a script up
+// to each `screenshot:<file>` and a capture once that script is done.
 // One process of the game's own seed: a playtest with `then`, `room` or
 // `seed` is refused.
 //
@@ -32,7 +32,7 @@
 // src/web/worker/device.ts) or the page threw.
 //
 // --size WxH drives another canvas size (default the playtest's, else
-// 1280x720). --print prints the script and shots it would run and exits,
+// 1280x720). --print prints the shots and the scripts it would run and exits,
 // with no cook, export or browser. --tier compat makes the renderer for its
 // compatibility tier (og-render Tier::Compat, compatibility mode's limits and
 // ceiling) on whatever adapter the browser gives. --time <n> then drives n
@@ -86,7 +86,7 @@ const work = join(pkg, "dist", "test-playtest-frames");
 const out = resolve(opt("--out") ?? join(work, basename(project)));
 const TICK_RATE = 60;
 
-/** The playtest's script and its shots, each captured at the tick its `screenshot` runs at. */
+/** The playtest's shots, each with the script that goes from the shot before to it. */
 const playtest = await (async () => {
   const file = resolve(project, playtestArg);
   // The file's one runPlaytest call: its script, collected without playing it.
@@ -95,24 +95,26 @@ const playtest = await (async () => {
   const desc = descs[0]!;
   // One fresh process on the game's own seed: what the page runs.
   for (const k of ["then", "room", "seed"] as const) if (desc[k] !== undefined) throw new Error(`${playtestArg} sets ${k}: the page runs one process of the game's own seed`);
-  // Its setup (what a host does before the first tick) first, at tick 0.
-  const script: string[] = (desc.setup ?? "").split(";").filter(Boolean).map((s) => `0:${s}`);
-  const shots: Array<{ name: string; tick: number }> = [];
-  for (const step of desc.commands.split(";")) {
-    const [at, action, ...rest] = step.split(":");
-    if (action === "screenshot") shots.push({ name: rest[0]!.replace(/\.png$/, ""), tick: Math.round(Number(at) * TICK_RATE) });
+  // Its setup (what a host does before the first tick) first.
+  let script: string[] = (desc.setup ?? "").split(";").filter(Boolean);
+  const shots: Array<{ name: string; script: string }> = [];
+  for (const step of desc.commands.split(";").map((s) => s.trim()).filter(Boolean)) {
+    const [action, ...rest] = step.split(":");
+    if (action === "screenshot") {
+      shots.push({ name: rest[0]!.replace(/\.png$/, ""), script: script.join(";") });
+      script = [];
+    }
     // An `expect:frame` reads its picture from the project, which a web host has only when it fetched it.
     else if (action !== "quit" && !action!.startsWith("dump_") && !(action === "expect" && rest[0] === "frame")) script.push(step);
   }
   if (shots.length === 0) throw new Error(`${playtestArg} takes no screenshot: the page has no frame to capture`);
-  return { script: script.join(";"), shots, size: desc.size };
+  return { shots, size: desc.size };
 })();
 const [WIDTH, HEIGHT] = (opt("--size") ?? playtest.size ?? "1280x720").split("x").map(Number) as [number, number];
 if (!(WIDTH > 0 && HEIGHT > 0)) throw new Error(`--size ${opt("--size")}: write WIDTHxHEIGHT`);
-const SCRIPT = playtest.script;
 const SHOTS = playtest.shots;
 if (args.includes("--print")) {
-  console.log(JSON.stringify({ project: project.slice(repo.length + 1), size: `${WIDTH}x${HEIGHT}`, script: SCRIPT, shots: SHOTS.map((s) => `${s.name}@${s.tick}`) }, null, 1));
+  console.log(JSON.stringify({ project: project.slice(repo.length + 1), size: `${WIDTH}x${HEIGHT}`, shots: SHOTS }, null, 1));
   process.exit(0);
 }
 const firefox = args.includes("--firefox") ? firefoxPath(args) : undefined;
@@ -138,7 +140,7 @@ const browser = firefox
 const log: string[] = [];
 const dir = join(out, label);
 mkdirSync(dir, { recursive: true });
-const result: Record<string, unknown> = { browser: label, size: `${WIDTH}x${HEIGHT}`, script: SCRIPT, shots: {} as Record<string, unknown> };
+const result: Record<string, unknown> = { browser: label, size: `${WIDTH}x${HEIGHT}`, shots: {} as Record<string, unknown> };
 if (browser instanceof Browser && browser.device) result["device"] = browser.device;
 let failures = 0;
 const t0 = performance.now();
@@ -163,23 +165,28 @@ try {
   result["textures"] = await tab.eval<number>("__og_shell__.ready.textures");
   // A wrong argument through the Worker's call is answered with the probe's
   // error (it used to trap the wasm), and the same Worker runs the script.
-  const refused = await tab.eval<string>(`__og_shell__.call("probe", "commands", { script: ${JSON.stringify(SCRIPT)} }).then((v) => "answered " + JSON.stringify(v), (e) => String(e && e.message || e))`);
+  const refused = await tab.eval<string>(`__og_shell__.call("probe", "commands", { script: "wait:0" }).then((v) => "answered " + JSON.stringify(v), (e) => String(e && e.message || e))`);
   if (refused !== "probe.commands: script must be a string, not object") throw new Error(`commands with an object: ${refused}`);
   result["refused"] = refused;
-  const scheduled = await tab.eval<{ scheduled?: number } | null>(`__og_shell__.call("probe", "commands", ${JSON.stringify(SCRIPT)})`);
-  if (!scheduled?.scheduled) throw new Error(`the playtest's script was not scheduled: ${JSON.stringify(scheduled)}`);
   // One tick and one rendered frame per call, as og run does natively, so
   // TAA, motion blur and particles see every frame a native run sees.
   const frames = await tab.eval<number>(`(async () => {
     const shell = globalThis.__og_shell__;
-    const ticks = ${JSON.stringify(SHOTS.map((s) => s.tick))};
+    const scripts = ${JSON.stringify(SHOTS.map((s) => s.script))};
     const shots = [];
     let tick = 0;
-    for (const want of ticks) {
-      while (tick < want) {
+    for (const script of scripts) {
+      let left = 0;
+      if (script) {
+        const scheduled = await shell.call("probe", "commands", script);
+        if (!scheduled?.scheduled) throw new Error("the playtest's script was not scheduled: " + script + ": " + JSON.stringify(scheduled));
+        left = 1;
+      }
+      while (left > 0) {
         const answer = await shell.call("frame", 1000 / ${TICK_RATE});
         if (!answer || answer.ok === false) throw new Error("frame refused at tick " + tick + ": " + JSON.stringify(answer));
         tick = answer.tick ?? tick + 1;
+        left = answer.pending ?? 0;
       }
       globalThis.__og_shots__ = shots;
       // The web's capture is deferred: null means the frame's readback has

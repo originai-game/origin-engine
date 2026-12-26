@@ -82,7 +82,7 @@ const EMPTY_ASSERTIONS: PlaytestAssertions = { violations: [], uncovered: [], si
 
 /** The desc's own errors, before anything runs. */
 function refusal(desc: PlaytestDesc): string | null {
-  if (!desc || typeof desc.commands !== "string" || desc.commands.trim() === "") return "runPlaytest({ commands }) needs the script: `t:action[:args];...`, ending with quit";
+  if (!desc || typeof desc.commands !== "string" || desc.commands.trim() === "") return "runPlaytest({ commands }) needs the script: `action[:args];...`, ending with quit";
   for (const i of desc.invariants ?? []) {
     if (/^(region|frame):/.test(i)) return `invariant '${i}' reads a frame, which every tick cannot afford: check it with an expect: step at the tick it matters`;
     if (i.includes(";")) return `invariant '${i}' holds a ';': one expectation each`;
@@ -210,7 +210,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
   }
 
   try {
-  const invariantSteps = (desc.invariants ?? []).map((i) => `0:invariant:${i}`);
+  const invariantSteps = (desc.invariants ?? []).map((i) => `invariant:${i}`);
   const command = (commands: string, dir: string, clock: number, room?: { url: string; ticks?: number | undefined; place: number }, replay = 0) => {
     serverClock = (typeof serverOpt === "object" && serverOpt !== null ? serverOpt.clock : undefined) ?? clock;
     const script = [...invariantSteps, commands].join(";");

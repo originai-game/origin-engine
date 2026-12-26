@@ -4,7 +4,7 @@
 // encodes the video and draws the contact sheet. One process of two kinds:
 //
 //   bun src/node/render.ts --entry <game.js> [--root <project>] [--seed S] [--size WxH]
-//       [--commands "t:action[:args];..." | --commands-file <f>] --fps F [--from <seconds>] [--warmup W]
+//       [--commands "action[:args];..." | --commands-file <f>] --fps F [--from <seconds>] [--warmup W]
 //       [--clock <UTC ms>] [--locale <tag>] [--out <dir>]
 //       a range:    --first I --count N [--audio <out.wav>]
 //       the leader: --leader --end N --audio <out.wav>

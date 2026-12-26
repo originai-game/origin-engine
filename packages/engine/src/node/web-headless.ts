@@ -187,11 +187,11 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
       // scripts also have core probe actions (keys, pointers, text, ...):
       // let that same parser and input injector handle them, not a TS copy.
       const escape = (word: string) => word.replace(/[\\:;]/g, "\\$&");
-      const script = replay.commands.map(({ action, args = [] }) => ["0", action, ...args].map(escape).join(":")).join(";");
+      const script = replay.commands.map(({ action, args = [] }) => [action, ...args].map(escape).join(":")).join(";");
       const scheduled = await call("probe", ["commands", script]) as { warnings: string[] } | null;
       if (!scheduled) throw new Error("web replay commands were refused");
       for (const warning of scheduled.warnings) process.stderr.write(`WARN ${warning}\n`);
-      // Pump the ordered zero-time script without consuming a simulation
+      // Pump the ordered script without consuming a simulation
       // tick. Startup/route commands must initialize bindings before raw
       // tick-zero inputs arrive, even with no capture or warm-up frames.
       const pumped = await call("frame", [0]) as { ok: boolean; reason?: string };

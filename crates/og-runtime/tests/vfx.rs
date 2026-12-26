@@ -378,7 +378,7 @@ fn a_spawned_effect_sends_its_events_draws_its_elements_and_ends() {
     // effect's preview and cost sheets read it): at 0.2 s, its sparks and
     // its ring.
     ticks(engine, 12);
-    og_runtime::og_engine_probe_commands(engine, "0:dump_render".into());
+    og_runtime::og_engine_probe_commands(engine, "dump_render".into());
     ticks(engine, 1);
     let outputs = og_runtime::og_engine_take_outputs(engine);
     let dump: Value = outputs
@@ -911,7 +911,7 @@ fn priority_preserves_a_contact_among_looping_effects() {
     )
     .unwrap();
     ticks(engine, 3);
-    og_runtime::og_engine_probe_commands(engine, "0:dump_render".into());
+    og_runtime::og_engine_probe_commands(engine, "dump_render".into());
     ticks(engine, 1);
     let outputs = og_runtime::og_engine_take_outputs(engine);
     let dump: Value =

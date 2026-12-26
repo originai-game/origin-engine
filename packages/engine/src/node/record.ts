@@ -55,7 +55,8 @@ export function recording(script: string, out: string, encode = true) {
   if (!script.includes("record")) return;
   const parsed = decodeWire<Result<CommandStep[]>>(boundHost()!.abi.og_commands_parse(script));
   if (!parsed.ok) throw new Error(parsed.reason);
-  const steps = parsed.value.filter((s) => s.action === "record");
+  const all = parsed.value;
+  const steps = all.filter((s) => s.action === "record");
   if (!steps.length) return;
   const [start, stop] = steps;
   const [verb, name, size, frequency] = start.args;
@@ -67,16 +68,20 @@ export function recording(script: string, out: string, encode = true) {
   if (steps.length !== 2 || verb !== "start" || start.args.length !== 4 || stop.args.length !== 1 || stop.args[0] !== "stop" ||
       !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.mp4$/.test(name) || !(width >= 2 && width <= 1920 && height >= 2 && height <= 1080) ||
       width % 2 || height % 2 || ![30, 60].includes(fps)) {
-    throw new Error("record: use 0:record:start:gameplay.mp4:1920x1080:60;10:record:stop (one plain filename, even dimensions up to 1920x1080, 30 or 60 fps)");
+    throw new Error("record: use record:start:gameplay.mp4:1920x1080:60;wait:10;record:stop (one plain filename, even dimensions up to 1920x1080, 30 or 60 fps)");
   }
-  if (stop.at <= start.at || stop.at - start.at > maxSeconds) throw new Error("record: duration must be positive and at most 60 seconds");
+  // What passes between the two: the waits for time, and at most the waits for something to hold.
+  const waits = all.slice(all.indexOf(start), all.indexOf(stop)).filter((s) => s.action === "wait");
+  const sum = (some: CommandStep[]) => some.reduce((total, s) => total + (Number(s.args[0]) || 0), 0);
+  if (sum(waits.filter((s) => s.args.length === 1)) > maxSeconds) throw new Error("record: a clip is at most 60 seconds; the waits between record:start and record:stop are longer");
+  const longest = Math.min(sum(waits), maxSeconds) || maxSeconds;
   const path = resolve(out, name);
   let active = false;
   let stopped = false;
   let ticks = 0;
   let frames = 0;
   // Started with the run, so ffmpeg's launch is not inside a recorded frame's interval (none without `encode`).
-  const video = encode ? encoder(out, size, fps, stop.at - start.at) : undefined;
+  const video = encode ? encoder(out, size, fps, longest) : undefined;
   // The time frames waited on the encoder: a headless run's frame interval includes it.
   let waitMs = 0;
   let waitMaxMs = 0;

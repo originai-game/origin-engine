@@ -1069,7 +1069,7 @@ impl crate::probe::state::Host {
 }
 
 impl crate::probe::state::Checks {
-    fn record(
+    pub(crate) fn record(
         &mut self,
         out: &mut crate::probe::state::Out,
         timeline: &mut crate::probe::timeline::Recorder,

@@ -99,7 +99,7 @@ fn a_component_id_names_its_element_in_dump_ui_touch_and_the_ui_selector() {
     let reply = og_engine_ui_patch(engine, &og_runtime::wire::encode_value(&patch));
     let reply: UiPatchReply = og_runtime::wire::decode(Some(&reply), "reply").unwrap();
     assert!(reply.refusal.is_empty(), "{}", reply.refusal);
-    let script = "0.1:touch:1:down:stick;0.15:touch:1:up:stick;0.2:ui:focus:#bind;0.25:ui:focus:#say;0.3:dump_ui:ui.json;0.4:quit";
+    let script = "wait:0.1;touch:1:down:stick;wait:0.05;touch:1:up:stick;wait:0.05;ui:focus:#bind;wait:0.05;ui:focus:#say;wait:0.05;dump_ui:ui.json;wait:0.1;quit";
     og_engine_probe_commands(engine, script.into()).unwrap();
     for _ in 0..60 {
         if og_engine_frame(engine, 1000.0 / 60.0).quit == Some(true) {
@@ -171,7 +171,7 @@ fn world_marker_uses_the_ui_frames_aspect_ratio() {
         ..Default::default()
     };
     og_engine_ui_patch(engine, &og_runtime::wire::encode_value(&patch));
-    og_engine_probe_commands(engine, "0.1:dump_ui:marker.json;0.2:quit".into()).unwrap();
+    og_engine_probe_commands(engine, "wait:0.1;dump_ui:marker.json;wait:0.1;quit".into()).unwrap();
     for _ in 0..20 {
         if og_engine_frame(engine, 1000.0 / 60.0).quit == Some(true) {
             break;

@@ -59,7 +59,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createEngine, declaredGameExplore, fixedClock, type Engine, type GameToken } from "../runtime.ts";
 import { localPlatform } from "../platform-local.ts";
 import { readProject } from "./project.ts";
-import { PLAYTEST_CLOCK } from "../playtest.ts";
+import { PLAYTEST_CLOCK, timeline, type At } from "../playtest.ts";
 import { og } from "../index.ts";
 
 declare const Bun: {
@@ -185,12 +185,11 @@ interface Step {
   unit: number;
 }
 
-/** The trace as a command script from tick 0: each step at its tick's time, then quit at `end`. */
+/** The trace as a command script from tick 0: each step on its tick, then quit at `end`. */
 function script(steps: readonly Step[], rate: number, end: number | null): string {
-  const at = (t: number) => String(t / rate);
-  const lines = [...steps].sort((a, b) => a.tick - b.tick).map((s) => `${at(s.tick)}:${s.action}${s.args ? `:${s.args}` : ""}`);
-  if (end !== null) lines.push(`${at(end)}:quit`);
-  return lines.join(";");
+  const at = steps.map((s): At => [s.tick / rate, `${s.action}${s.args ? `:${s.args}` : ""}`]);
+  if (end !== null) at.push([end / rate, "quit"]);
+  return timeline(at);
 }
 
 type Event = { outcome: "fired" | "violated" | "error"; tick: number; kind: string; origin: string; name: string; location: string; key?: string; details?: unknown; entity?: string | null; component?: string | null; field?: string | null; value?: unknown; message?: string };
@@ -372,9 +371,9 @@ function uiInputs(engine: Engine): Input[] {
   return out;
 }
 
-/** Formats one command-channel action at time 0, omitting trailing `:` when `args` is empty. */
+/** Formats one command-channel action, omitting trailing `:` when `args` is empty. */
 function cmd0(action: string, args: string): string {
-  return args ? `0:${action}:${args}` : `0:${action}`;
+  return args ? `${action}:${args}` : action;
 }
 
 /** The payloads of an intent from its reflection: each field's values, the others at defaults, one field varied at a time. */
@@ -691,11 +690,11 @@ async function search(worker: number, seed: number, budget: { ticks: number; ms:
       } else if (input.kind === "ui") {
         steps.push({ tick: at, action: input.action, args: input.args, unit });
         steps.push({ tick: at, action: "touch_start", args: "", unit });
-        engine.probe.commands(`${cmd0(input.action, input.args)};0:touch_start`);
+        engine.probe.commands(`${cmd0(input.action, input.args)};touch_start`);
         pending.push({ tick: at + 1, action: "touch_end", args: "", unit });
       } else {
         steps.push({ tick: at, action: "intent", args: `${input.event}:${input.payload}`, unit });
-        engine.probe.commands(`0:intent:${input.event}:${input.payload}`);
+        engine.probe.commands(`intent:${input.event}:${input.payload}`);
       }
       units++;
       const gap = Math.floor(rng() * 4);

@@ -127,14 +127,14 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     expect(probe("ui_act", { target: "#inv > gridcell/Potion", action: "focus" }).ok).toBe(true);
     probe("advance", { steps: 2 });
     expect(focused()).toBe("Potion");
-    step("0:key_down:ArrowRight;0.02:key_up:ArrowRight");
+    step("key_down:ArrowRight;wait:0.02;key_up:ArrowRight");
     expect(focused()).toBe("Empty bag 1");
-    step("0:gamepad:up;0.05:gamepad:-");
+    step("gamepad:up;wait:0.05;gamepad:-");
     expect(focused()).toBe("Empty equip weapon");
 
     // The pointer: a press on a cell focuses it (the test reads its box; an agent never needs to).
     const bow = ui().nodes.find((n) => n.name === "Longbow")!.rect;
-    step(`0:touch_move:${bow.x + bow.width / 2},${bow.y + bow.height / 2};0.02:touch_start;0.05:touch_end`);
+    step(`touch_move:${bow.x + bow.width / 2},${bow.y + bow.height / 2};wait:0.02;touch_start;wait:0.03;touch_end`);
     expect(focused()).toBe("Longbow");
 
     // The snapshot holds the UI state the semantic drag then changes.
@@ -149,10 +149,10 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     probe("advance", { steps: 3 });
     expect(cells()).toEqual(dragged);
     // The command channel's step and a primitive's agent action.
-    step("0:ui:act:#inv:sort");
+    step("ui:act:#inv:sort");
     expect(cells()).toEqual(["Longbow", "Potion", "Empty bag 1", "Empty bag 2"]);
-    step("0:ui:drag:gridcell/Longbow:gridcell/Empty bag 2");
-    step("0:ui:act:#inv:sort");
+    step("ui:drag:gridcell/Longbow:gridcell/Empty bag 2");
+    step("ui:act:#inv:sort");
     const sorted = cells();
     expect(sorted).toEqual(["Empty equip weapon", "Longbow", "Potion", "Empty bag 2"]);
 
@@ -162,8 +162,8 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     expect(cells()).toEqual(["Empty equip weapon", "Potion", "Empty bag 1", "Longbow"]);
     probe("ui_act", { target: "gridcell/Longbow", action: "drag", to: "gridcell/Empty equip weapon" });
     probe("advance", { steps: 3 });
-    step("0:ui:drag:gridcell/Longbow:gridcell/Empty bag 2");
-    step("0:ui:act:#inv:sort");
+    step("ui:drag:gridcell/Longbow:gridcell/Empty bag 2");
+    step("ui:act:#inv:sort");
     expect(cells()).toEqual(sorted);
 
     // One request shape everywhere: `target` required, `action` `focus` when left out, by the
@@ -174,7 +174,7 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     expect(probe("run", { program: [{ op: "ui_act", target: "gridcell/Longbow" }] }).results[0].ok).toBe(true);
     focusOn("Longbow");
     expect(probe("run", { program: [{ op: "ui_act", action: "focus" }] })).toMatchObject({ refused: 0, results: [{ ok: false }] });
-    step("0:ui::gridcell/Potion", 2);
+    step("ui::gridcell/Potion", 2);
     expect(focused()).toBe("Potion");
     expect(() => probe("ui_act", { action: "focus" })).toThrow(/target/);
 
@@ -264,10 +264,10 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     expect(probe("ui_act", { target: "button/Delete save", action: "activate" }).ok).toBe(false);
     // A semantic release must not cancel a real key's hold.
     act("button/Hold checkpoint", "focus");
-    step("0:key_down:Enter", 12);
+    step("key_down:Enter", 12);
     act("button/Hold checkpoint", "release");
     expect(hold("Hold checkpoint").active).toBe(true);
-    step("0:key_up:Enter", 2);
+    step("key_up:Enter", 2);
     expect(hold("Hold checkpoint").active).toBe(false);
     expect(intent()).toBe("button:2");
 
@@ -296,7 +296,7 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     act("#pilot", "act", "submit");
     expect(intent()).toBe("submit:pilot");
     act("textbox/Pilot", "set", "", "Sol");
-    step("0:key_down:Enter;0.02:key_up:Enter");
+    step("key_down:Enter;wait:0.02;key_up:Enter");
     expect(intent()).toBe("submit:pilot");
     expect(probe("ui_act", { target: "#notes", action: "act", name: "submit" }).ok).toBe(false);
     act("button/Edit account", "activate");
@@ -305,7 +305,7 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     act("#readonly-field", "set", "", "0042");
     expect([field("Account").value, intent()]).toEqual(["0042", "agent:0042"]);
 
-    expect(probe("commands", { script: "0:quit" }).warnings).toEqual([]);
+    expect(probe("commands", { script: "quit" }).warnings).toEqual([]);
     expect(await child.exited).toBe(0);
   } finally {
     child.kill();

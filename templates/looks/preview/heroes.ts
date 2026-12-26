@@ -37,7 +37,7 @@ interface Hero {
 }
 const HEROES: Record<string, Hero> = {
   // The courtyard as the duel opens.
-  "action-3d": { commands: "0:show:playing", hold: 4 },
+  "action-3d": { commands: "show:playing", hold: 4 },
 };
 
 const args = process.argv.slice(2);
@@ -115,8 +115,7 @@ for (const name of todo) {
   }
   const file = fileOf(name);
   rmSync(join(out, file), { force: true });
-  const at = setup.hold + settle;
-  const commands = `${setup.commands ? `${setup.commands};` : ""}0:advance:${setup.hold * 60};${at}:screenshot:${file};${at + 0.05}:quit`;
+  const commands = `${setup.commands ? `${setup.commands};` : ""}advance:${setup.hold * 60};wait:${settle};screenshot:${file};quit`;
   const started = Date.now();
   const run = spawnSync(og, ["run", dir, "--headless", "--size", size, "--out", out, "--commands", commands], { encoding: "utf8", timeout: 3_600_000, maxBuffer: 1 << 28 });
   const log = run.stdout + run.stderr;
