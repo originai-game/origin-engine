@@ -3252,7 +3252,7 @@ pub struct CorridorVaryDesc {
     #[og::min(1)]
     #[og::unit(m)]
     pub wavelength: f32,
-    /// How far each part's width strays from its own, as a share: the ruts, the strip between them, the shoulders, each side a little apart.
+    /// How far each part's width strays from its own, as a share: the strip between the ruts, the shoulders, each side a little apart. A rut only widens.
     #[og::default(0.25)]
     #[og::min(0)]
     #[og::max(1)]
