@@ -7,7 +7,7 @@ contains its licence. It is used through the workspace's
 `[patch.crates-io]`; `Cargo.toml` is the published one without its
 `[[example]]` tables (the examples are not vendored).
 
-Five changes; 3, 4 and 5 are marked `Origin Engine` in place.
+Six changes; 3 to 6 are marked `Origin Engine` in place.
 
 1. `src/compute/flexbox.rs`, `determine_container_main_size` and `determine_flex_base_size`.
 A container with no definite main size under definite available space
@@ -58,3 +58,9 @@ too). A fit-content wrapping row is as wide as its items' max-content
 sum, and the line break summed them back in another order, so it lost a
 few ulps and wrapped its last item onto a second line, while the row kept
 the height of one.
+
+6. `src/compute/flexbox.rs`, `determine_container_main_size`. The definite
+available space is the content box's, but the container's sizes it is
+compared to are the border box's, so a fit-content container inside
+another lost its own padding from its width and its last item wrapped,
+or was squeezed. The insets are added back first.
