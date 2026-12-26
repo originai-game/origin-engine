@@ -88,6 +88,11 @@ pub fn og_destruction_explode(world: u32, desc: Option<&[u8]>) -> Result<(), Str
             impulse: radius(d.impulse, "impulse")?,
             occlusion: d.occlusion,
         };
+        if let Some(p) = physics(&eng.modules.destruction) {
+            // Its push, on as much of the water as a third of its radius is deep.
+            let speed = d.impulse / (1000.0 * (d.radius / 3.0).max(0.3));
+            p.blast_water(d.point, d.radius, speed.min(8.0));
+        }
         // A world with no destructible has nothing to break.
         if eng.modules.destruction.enabled.load(Ordering::Relaxed) {
             lock(&eng.modules.destruction.state).ops.push(op);

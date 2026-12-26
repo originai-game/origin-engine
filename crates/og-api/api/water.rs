@@ -76,7 +76,7 @@ pub struct Water {
     /// With the camera under its surface the frame shows the view from below: the water's fog by its medium, the sun's shafts, Snell's window and the waterline where the camera's near plane crosses the surface. false: the surface's underside is seen as from above.
     #[og::default(true)]
     pub underwater: bool,
-    /// How high the waves and how much the foam drawn where bodies cut it (bow waves, wakes, splashes, within some 64 m of the camera; 0: none). Rendering only: the tick's water is the form's.
+    /// How high the waves things raise on it, and how much foam and spray is drawn with them; 0: none. What moves in the water, falls in, blasts it (og.destruction.explode) or stirs it (og.WaterStir) raises them in the tick: og.Buoyancy, og.Vehicle and og.physics.waterHeight feel them, so a wake rocks the next boat. Foam and spray are drawn within some 64 m of the camera.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(4)]
@@ -221,7 +221,7 @@ pub enum WaterStirKind {
 #[og::column(array = Uint32Array, stride = 1, value = WaterStirKind)]
 pub struct WaterStirKind;
 
-/// Stirs the water at the entity's position without a body in it: a blast, a shot, a dash, a spell. Every og.Water (sea, lake, river) under its footprint and within `radius` of its height (0.5 m at least) is pressed down or raised, sends out waves and throws drops and foam; where there is no water it does nothing. It bears for as long as it is there: remove it, or bring `strength` to 0, and the water springs back. A blow is a few ticks of it; move it for a wake. Rendering only, as og.Water.disturbance, which scales it: no body floats differently and og.physics.waterHeight does not change; push bodies with og.ForceField. Its waves are drawn in 0.5 m cells, so a footprint under that is a faint ring and mostly drops; they reach some 64 m from the camera on the high preset, and the low one draws none. Waves already running do not survive a restore; what still bears starts new ones.
+/// Stirs the water at the entity's position without a body in it: a blast, a shot, a dash, a spell. Every og.Water (sea, lake, river) under its footprint and within `radius` of its height (0.5 m at least) is pressed down or raised, sends out waves and throws drops and foam; where there is no water it does nothing. It bears for as long as it is there: remove it, or bring `strength` to 0, and the water springs back. A blow is a few ticks of it; move it for a wake. Its waves are the tick's, as those of a body in the water: what floats rides them, og.physics.waterHeight tells them and og.Water.disturbance scales them. They run in 0.5 m cells, so a footprint under that is a faint ring and mostly drops; they are drawn some 64 m from the camera on the high preset, and not on the low one.
 #[og::aliases("water ripple, water impact, splash effect, shockwave on water, bullet hitting water, stir water, disturb water, wake")]
 #[og::component]
 #[og::split(world3d)]

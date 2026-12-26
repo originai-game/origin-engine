@@ -302,11 +302,13 @@ fn cast(
 }
 
 pub(crate) fn vehicles(
+    settings: &Physics,
     scene: &Scene,
+    waters: &[crate::WaterBody],
     dt: f32,
     sim: &mut Sim,
     handles: &super::sim::Handles<'_>,
-    _: &mut StepOut,
+    out: &mut StepOut,
 ) -> Result<()> {
     if dt == 0.0 {
         return Ok(());
@@ -391,6 +393,52 @@ pub(crate) fn vehicles(
             wheel.inertia = 0.5 * veh.wheel_mass.max(0.01) * s.radius * s.radius;
             cast(scene, &sim.world, chassis, s, wheel, veh.wheel_cast);
         }
+        // The water each wheel stands in: before the engine and the tyres.
+        let share = state.wheels.len() as f32;
+        let density = super::ext::density(
+            veh,
+            sim.world.bodies[chassis].mass(),
+            state.specs.iter().map(|s| s.radius),
+        );
+        let grips: Vec<f32> = state
+            .specs
+            .iter()
+            .zip(&mut state.wheels)
+            .map(|(s, wheel)| {
+                let rb = &sim.world.bodies[chassis];
+                let centre = unv(rb.position().transform_point(v(s.mount))) - up * wheel.length;
+                let velocity = unv(rb.velocity_at_point(v(centre)));
+                let steer = super::rot(quat_from_axis_angle(Vec3::Y, wheel.steering));
+                let way = velocity.normalize_or(Vec3::Z);
+                let part = super::ext::Wheel {
+                    centre,
+                    radius: s.radius,
+                    forward: unv(rb.rotation() * steer * v(Vec3::Z)),
+                    velocity,
+                    spin: wheel.omega,
+                    // Every wheel is held back at once.
+                    inv_mass: share * effective(rb, centre, way),
+                    inertia: wheel.inertia,
+                };
+                let g = -settings.gravity.y;
+                super::ext::wade(
+                    scene,
+                    waters,
+                    veh,
+                    density,
+                    g,
+                    dt,
+                    &part,
+                    &mut out.river_drag,
+                )
+                .map_or(1.0, |w| {
+                    let rb = &mut sim.world.bodies[chassis];
+                    rb.apply_impulse_at_point(v(w.impulse), v(w.at), false);
+                    wheel.omega += w.spin;
+                    w.grip
+                })
+            })
+            .collect();
         // Pair each right-side wheel with its closest unpaired left-side mirror
         // (-mount.x) on the same axle, independent of child entity order.
         let mut anti_roll = vec![0.0; state.wheels.len()];
@@ -534,7 +582,8 @@ pub(crate) fn vehicles(
                 // At low speed use static friction, continuous at 0.5 m/s.
                 let sliding = 0.75 + 0.25 * exp(-((slip - 0.12).max(0.0)) * 3.0);
                 let blend = (regular - 0.5).clamp(0.0, 1.0);
-                let capacity = s.grip * friction.max(0.0) * hand.max(0.0) * wheel.load * dt;
+                let capacity =
+                    s.grip * grips[i] * friction.max(0.0) * hand.max(0.0) * wheel.load * dt;
                 let limit = capacity * (1.0 + (sliding - 1.0) * blend);
                 let side_point = wheel.point
                     - up * (up.dot(wheel.point - unv(rb.center_of_mass()))
@@ -683,6 +732,7 @@ pub(crate) fn wheels(sim: &Sim, entity: u64) -> Option<Vec<WheelPose>> {
             .zip(&state.wheels)
             .map(|(s, w)| WheelPose {
                 position: unv(rb.position().transform_point(v(s.mount))) - q * Vec3::Y * w.length,
+                radius: s.radius,
                 quaternion: (q
                     * quat_from_axis_angle(Vec3::Y, w.steering)
                     * quat_from_axis_angle(Vec3::X, w.spin_angle))

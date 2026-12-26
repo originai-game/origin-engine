@@ -228,6 +228,10 @@ fn wake_cut(frame: u32) -> og_render::WaterCut {
         axis: Vec2::X,
         draft: og_env::draft::Draft::even(2.0 * half, WAKE_DRAFT),
         speed: 0.0,
+        part: 0,
+        through: -Vec2::Y * WAKE_SPEED,
+        rim: 0.0,
+        level: 0.0,
         stir: None,
     }
 }
@@ -272,17 +276,18 @@ pub fn wake_update(scene: &mut RenderScene, frame: u32) {
             splash: 1.0,
             dt,
             ticks,
+            ..Default::default()
         }));
     }
 }
 
 /// `water-wake`: the disturbance (`WaterBody::wakes`, the bodies cutting
 /// the water in its last ticks: the hull's footprint calms the waves under
-/// it and raises a bow wave, a Kelvin wake and foam). A boat runs at 5 m/s
+/// it and leaves foam; the waves a hull raises are og-physics', which no review
+/// scene runs). A boat runs at 5 m/s
 /// over a light air's sea (2.9 m/s) for 300 ticks ([`wake_update`] moves it
 /// on the sea's waves and records the cuts of its last two ticks), seen
-/// from behind and above: its bow wave, the wake's arms spreading behind
-/// it and the foam along its sides.
+/// from behind and above: the foam behind it and along its sides.
 pub fn wake(g: &mut GfxScene) -> Result<(), String> {
     let scene = &mut g.scene;
     clock(scene);
@@ -309,9 +314,7 @@ pub fn wake(g: &mut GfxScene) -> Result<(), String> {
 
 /// `water-wake@lake`: the same boat on a lake 400 m across (og.Lake) with
 /// an og.WaterSurface's height field (here level) 64 m square round its
-/// run, the field drawn as its surface's displacement: the bodies cutting
-/// it stir the disturbance's grid, so the boat's wake rings out across the
-/// calm surface and bends its reflections.
+/// run, the field drawn as its surface's displacement, with the boat's foam.
 pub fn wake_lake(g: &mut GfxScene) -> Result<(), String> {
     // The field round the boat's run: 64 m at 25 cm, an og.WaterSurface's
     // spacing.

@@ -76,6 +76,32 @@ impl LineState {
         springs[i] + (springs[i + 1] - springs[i]) * f
     }
 
+    /// What goes along through the water heaps it up ahead and lets it down
+    /// behind, as much as it moves aside.
+    fn shove(&mut self, w: &WaterLine, dt: f32, centre: Vec2, f: &Floater) {
+        /// The share of the water that goes ahead rather than round, at the
+        /// default splash.
+        const AHEAD: f32 = 0.25;
+        let n = self.n();
+        let step = self.width / (n - 1) as f32;
+        let left = centre.x - self.width * 0.5;
+        let reach = f.velocity.x * dt * AHEAD * w.splash / WaterLine::default().splash;
+        if reach == 0.0 || f.min.y >= centre.y || f.max.y <= centre.y - w.depth {
+            return;
+        }
+        let cell = |x: f32| ((x - left) / step).clamp(0.0, (n - 1) as f32);
+        let (i0, i1) = (
+            cell(f.min.x).floor() as usize,
+            cell(f.max.x).ceil() as usize,
+        );
+        let thick = |x: f32| f.column_depth(x, f.centre.z, centre.y, w.depth);
+        for i in i0..=i1 {
+            let x = left + i as f32 * step;
+            let rise = (thick(x + step * 0.5) - thick(x - step * 0.5)) / step;
+            self.heights[i] = (self.heights[i] - reach * rise).max(-w.depth);
+        }
+    }
+
     pub fn step(
         &mut self,
         w: &WaterLine,
@@ -114,6 +140,10 @@ impl LineState {
             let level = centre.y + self.height_at(centre, f.centre.x);
             let under = f.centre.y < level;
             let was = self.under.get(&f.entity).copied().unwrap_or(under);
+            self.shove(w, dt, centre, f);
+            if f.part > 0 {
+                continue;
+            }
             seen.insert(f.entity, under);
             if under != was {
                 crossings.push(Crossing {

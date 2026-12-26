@@ -29,6 +29,26 @@ pub struct Stir {
     pub push: StirPush,
 }
 
+impl Stir {
+    /// An explosion's blow: it drives the water within `radius` of `position`
+    /// down at `speed` (m/s) at once.
+    pub fn blast(position: Vec3, radius: f32, speed: f32) -> Stir {
+        let at = position.to_array().map(|v| u64::from(v.to_bits()));
+        Stir {
+            entity: og_core::hash::hash_words(at.into_iter()),
+            position,
+            axis: Vec2::X,
+            radius,
+            length: 0.0,
+            push: StirPush {
+                blow: speed,
+                splash: 1.0,
+                ..Default::default()
+            },
+        }
+    }
+}
+
 /// What it does over its footprint.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StirPush {
@@ -37,11 +57,27 @@ pub struct StirPush {
     pub band: f32,
     /// The head of water it bears with (m), along the way it pushes.
     pub press: Vec3,
+    /// The speed it drives the water down with at once (m/s): a blast's.
+    pub blow: f32,
     /// The water it throws, 0 to 1.
     pub splash: f32,
     /// The water's surface (world y) at each of [`PLACES`]; `None` where
     /// there is none within reach.
     pub levels: [Option<f32>; PLACES],
+}
+
+/// The waves things raise on a water (og-physics' `Waves`): the distance
+/// between two of its points (m) and a tile's points along a side.
+pub const WAVE_CELL: f32 = 0.5;
+pub const WAVE_POINTS: usize = 32;
+
+/// A tile of them for the picture: which it is, counted from the water's place along
+/// x and z, and its points' height (m) and how much of each breaks (0 to 1),
+/// row-major along +z.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WaveTile {
+    pub at: [i32; 2],
+    pub points: Vec<[f32; 2]>,
 }
 
 impl Stir {
@@ -75,4 +111,18 @@ impl StirPush {
             }
         }
     }
+}
+
+/// Something that was in the water and drips from its foot: where it is (xz in
+/// the water's frame, world y), as a cut has its footprint, how it moves
+/// and how wet it still is, 1 to 0.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drip {
+    pub entity: u64,
+    pub part: u8,
+    pub foot: Vec3,
+    pub half: Vec2,
+    pub axis: Vec2,
+    pub velocity: Vec3,
+    pub wet: f32,
 }

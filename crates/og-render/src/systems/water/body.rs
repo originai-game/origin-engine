@@ -207,6 +207,8 @@ pub struct WaterWakes {
     /// A new world (made, restored or gone back) has a new epoch: the
     /// disturbance starts calm again.
     pub epoch: u64,
+    /// The water's place (scene xz), which all below lies by.
+    pub place: Vec2,
     /// og.WaterSurface's wave speed (m/s), the fraction of a wave it keeps
     /// each tick, its splash factor and the tick's length (s).
     pub wave_speed: f32,
@@ -215,6 +217,10 @@ pub struct WaterWakes {
     pub dt: f32,
     /// (tick, the bodies cutting the surface after it), oldest first.
     pub ticks: Vec<(u64, Vec<WaterCut>)>,
+    /// The waves the tick raises on it, by tile.
+    pub waves: Vec<og_env::stir::WaveTile>,
+    /// What was in the water and drips.
+    pub drips: Vec<og_env::stir::Drip>,
 }
 
 /// A body cutting a water (og-physics' `WaterCut`): its entity; its
@@ -232,6 +238,13 @@ pub struct WaterCut {
     pub axis: Vec2,
     pub draft: og_env::draft::Draft,
     pub speed: f32,
+    /// 0 the entity's body, from 1 its wheels.
+    pub part: u8,
+    /// How it moves through the water (m/s, xz), how fast a wheel's rim runs
+    /// and the surface it cuts (frame y).
+    pub through: Vec2,
+    pub rim: f32,
+    pub level: f32,
     /// An og.WaterStir's, which is no body: what it does over its footprint.
     pub stir: Option<og_env::stir::StirPush>,
 }

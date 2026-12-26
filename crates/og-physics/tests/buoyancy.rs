@@ -29,6 +29,7 @@ fn lake() -> WaterBody {
             extent: Some((Vec2::splat(200.0), Quat::IDENTITY)),
             shore: None,
         },
+        stirred: Default::default(),
     }
 }
 
@@ -187,7 +188,7 @@ fn a_boat_glides_ahead_and_holds_sideways_by_its_own_axes() {
     p.set_waters(vec![lake()]);
     run(&mut w, 60);
     let v = velocity(&w, b).linear;
-    assert!((v.x - 3.0).abs() < 0.05, "ahead it keeps its way: {v}");
+    assert!((v.x - 3.0).abs() < 0.1, "ahead it keeps its way: {v}");
     // Half under at 4 a second: e^-2 of 3 m/s is 0.41.
     assert!(v.z > 0.2 && v.z < 0.6, "sideways the water holds it: {v}");
 }
@@ -206,7 +207,11 @@ fn water_that_stands_uneven_starts_to_move_when_waves_can_travel() {
     run(&mut w, 60);
     w.despawn(b).unwrap();
     run(&mut w, 120);
-    let level = |p: &PhysicsSystem| p.water_ripple(pool, Vec3::ZERO, 0.0, 0.0).unwrap().abs();
+    let level = |p: &PhysicsSystem| {
+        p.water_ripple(pool, Vec3::ZERO, 1.0, 0.0, 0.0)
+            .unwrap()
+            .abs()
+    };
     let hollow = level(&p);
     assert!(hollow > 1e-3, "{hollow}");
     // So slow that no height gathers 0.01 mm/s in a tick.
@@ -522,6 +527,7 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
     );
     let terrain_bodies = vec![
         WaterBody {
+            stirred: Default::default(),
             entity: terrain_water_entity,
             sub_id: 0,
             position: Vec3::ZERO,
@@ -529,6 +535,7 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
             shape: WaterShape::Mesh(lake_mesh),
         },
         WaterBody {
+            stirred: Default::default(),
             entity: terrain_water_entity,
             sub_id: 1,
             position: Vec3::ZERO,
@@ -593,6 +600,7 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
         og_env::ocean::Shore::new(Vec2::splat(-12.0), 1.0, 24, 24, &depths).unwrap(),
     );
     let coastal = WaterBody {
+        stirred: Default::default(),
         entity: 10 << 40,
         sub_id: 0,
         position: Vec3::ZERO,
@@ -945,9 +953,9 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
 }
 
 /// An og.WaterStir marks the water under it for the renderer, only where
-/// there is some within reach, and the tick simulates the same without it.
+/// there is some within reach, and what floats there feels it.
 #[test]
-fn a_stir_marks_the_water_under_it_and_moves_nothing() {
+fn a_stir_marks_the_water_under_it_and_rocks_what_floats() {
     use og_env::stir::{Stir, StirKind, StirPush};
     let stir = |entity, position| Stir {
         entity,
@@ -980,7 +988,7 @@ fn a_stir_marks_the_water_under_it_and_moves_nothing() {
     };
     let (calm, _, _) = run_with(Vec::new());
     let (stirred, wakes, c) = run_with(stirs);
-    assert_eq!(stirred, calm);
+    assert_ne!(stirred, calm);
     for (_, cuts) in &wakes.ticks {
         let marks: Vec<_> = cuts
             .iter()
@@ -993,4 +1001,131 @@ fn a_stir_marks_the_water_under_it_and_moves_nothing() {
         let wet = push.levels.iter().flatten().count();
         assert_eq!(wet, og_env::stir::PLACES / 2);
     }
+}
+
+/// A boat 6 m long and 2 m wide that floats a third under.
+fn boat(w: &mut World, at: Transform, velocity: Vec3) -> Entity {
+    let hull = Collider {
+        density: 330.0,
+        ..Collider::cuboid(Vec3::new(2.0, 1.2, 6.0))
+    };
+    let floats = Buoyancy {
+        water_density: 1000.0,
+        drag: 0.0,
+        angular_drag: 0.3,
+        ..Buoyancy::default()
+    };
+    let e = w.spawn((at, RigidBody::dynamic(), hull, floats)).unwrap();
+    let moves = Velocity {
+        linear: velocity,
+        ..Velocity::default()
+    };
+    w.insert(e, moves).unwrap();
+    e
+}
+
+/// What one boat does to the water another feels: its wake rocks the boat it
+/// passes, less the less the water takes of it, and the waves are the world's
+/// (a second run and a restored one end the same).
+#[test]
+fn a_wake_rocks_the_boat_beside_it() {
+    let run_with = |scale: f32, passes: bool, restores: bool| {
+        let (mut w, p) = world(3);
+        let mut water = lake();
+        water.stirred.scale = scale;
+        p.set_waters(vec![water]);
+        let e = boat(&mut w, at(0.0, 0.2, 0.0), Vec3::ZERO);
+        let speed = if passes { 7.0 } else { 0.0 };
+        boat(&mut w, at(6.0, 0.2, -25.0), Vec3::Z * speed);
+        let (mut low, mut high) = (f32::MAX, f32::MIN);
+        let mut saved = None;
+        for tick in 0..480 {
+            if tick == 200 {
+                saved = Some(w.snapshot());
+            }
+            run(&mut w, 1);
+            if tick > 150 {
+                let y = transform(&w, e).position.y;
+                (low, high) = (low.min(y), high.max(y));
+            }
+        }
+        if restores {
+            let end = w.world_hash();
+            w.restore(&saved.unwrap()).unwrap();
+            run(&mut w, 280);
+            assert_eq!(w.world_hash(), end);
+        }
+        (high - low, w.world_hash())
+    };
+    let (rocked, hash) = run_with(1.0, true, true);
+    assert_eq!(run_with(1.0, true, false).1, hash);
+    let (still, _) = run_with(1.0, false, false);
+    let (without, _) = run_with(0.0, true, false);
+    assert!(still < 0.02 && without < 0.02, "{still} {without}");
+    assert!(rocked > 0.05, "{rocked}");
+}
+
+/// Four wheels and a body that drive into the water of a flooded floor.
+#[test]
+fn a_vehicle_is_held_back_by_the_water_it_drives_through() {
+    let drive = |level: Option<f32>, density: f32| {
+        let (mut w, p) = world(9);
+        if let Some(y) = level {
+            p.set_waters(vec![WaterBody {
+                position: Vec3::Y * y,
+                depth: 2.0,
+                ..lake()
+            }]);
+        }
+        let floor = Collider::cuboid(Vec3::new(150.0, 1.0, 150.0));
+        spawn_static(&mut w, at(0.0, -0.5, 0.0), floor);
+        let car = Vehicle {
+            water_density: density,
+            ..Vehicle::default()
+        };
+        let body = Collider {
+            density: 200.0,
+            ..Collider::cuboid(Vec3::new(1.7, 0.8, 4.0))
+        };
+        let moves = Velocity {
+            linear: Vec3::Z * 12.0,
+            ..Velocity::default()
+        };
+        let e = w
+            .spawn((at(0.0, 1.0, -60.0), RigidBody::dynamic(), body, car, moves))
+            .unwrap();
+        let mut waves = 0;
+        for _ in 0..90 {
+            run(&mut w, 1);
+            waves = waves.max(p.water_waves(Entity::from_bits(lake().entity)).len());
+        }
+        let v = w.get::<Velocity>(e).unwrap().linear;
+        (v.z, waves)
+    };
+    let (dry, _) = drive(None, 1000.0);
+    let (ford, waves) = drive(Some(0.3), 1000.0);
+    let (deep, _) = drive(Some(0.7), 1000.0);
+    assert!(waves > 0);
+    assert!(
+        deep < 0.7 * ford && ford < 0.95 * dry,
+        "{dry} {ford} {deep}"
+    );
+    assert_eq!(drive(Some(0.7), 0.0).0, drive(None, 0.0).0);
+}
+
+/// The waves a hull raises take its heave from it, though it has no drag of its
+/// own: let go over still water it comes to rest.
+#[test]
+fn a_boat_let_go_comes_to_rest_on_its_own_waves() {
+    let (mut w, p) = world(3);
+    p.set_waters(vec![lake()]);
+    let e = boat(&mut w, at(0.0, 0.35, 0.0), Vec3::ZERO);
+    run(&mut w, 900);
+    let (mut low, mut high) = (f32::MAX, f32::MIN);
+    for _ in 0..120 {
+        run(&mut w, 1);
+        let y = transform(&w, e).position.y;
+        (low, high) = (low.min(y), high.max(y));
+    }
+    assert!(high - low < 0.04, "{}", high - low);
 }

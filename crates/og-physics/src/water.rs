@@ -21,7 +21,8 @@
 //! exponential approximation); a sea is
 //! og-core's own deterministic function.
 
-use og_core::glam::Vec3;
+use og_core::glam::{Vec2, Vec3};
+use og_env::draft::Draft;
 
 mod body;
 pub(crate) mod clip;
@@ -30,20 +31,24 @@ mod query;
 pub(crate) mod submersion;
 mod surface;
 mod wakes;
+pub(crate) mod waves;
 
-pub use body::WaterBody;
+pub use body::{Stirred, WaterBody};
 pub(crate) use line::LineState;
 pub use og_env::{WaterMesh, WaterShape};
 pub use query::WaterAt;
-pub(crate) use query::{at, level, ripple};
+pub(crate) use query::{at, level, ripple, stirred};
 pub(crate) use submersion::Under;
 pub(crate) use surface::SurfaceState;
-pub use wakes::{Wakes, WaterCut};
+pub use wakes::{Track, Wakes, WaterCut};
+pub use waves::Waves;
 
 /// A body as water sees it: its box, velocity and whether it floats.
 #[derive(Clone, Debug)]
 pub(crate) struct Floater {
     pub entity: u64,
+    /// 0 the body itself, else one of its wheels, from 1.
+    pub part: u8,
     pub min: Vec3,
     pub max: Vec3,
     pub centre: Vec3,
@@ -54,12 +59,68 @@ pub(crate) struct Floater {
     /// It floats by its own hull (og.Buoyancy): the water takes its splash
     /// and leaves its lift and its cut to that.
     pub hull: bool,
+    /// Its shape in the water, for a wheel.
+    pub wheel: Option<Wheel>,
     /// Planar hull triangles in world axes, relative to `centre`.
     pub triangles: Vec<[Vec3; 3]>,
     pub volume: f32,
 }
 
+/// A disc of radius `r` as far as `depth` up from its foot: its area under
+/// water, half the chord the surface cuts it by and half its wetted angle.
+pub(crate) fn disc(r: f32, depth: f32) -> (f32, f32, f32) {
+    let d = depth.clamp(0.0, 2.0 * r);
+    let chord = (d * (2.0 * r - d)).max(0.0).sqrt();
+    let angle = og_core::math::atan2(chord, r - d);
+    (r * r * angle - (r - d) * chord, chord, angle)
+}
+
+/// A wheel's share of its radius in width, as og.Vehicle.wheelCast's cylinder.
+pub(crate) const WHEEL_WIDTH: f32 = 0.5;
+
+/// A wheel as water sees it: its axle in xz (unit), its radius and how fast
+/// its rim runs, forwards.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Wheel {
+    pub axle: Vec2,
+    pub radius: f32,
+    pub rim: f32,
+}
+
 impl Floater {
+    /// Its cut in water standing at `level` whose place is `centre` (xz) and
+    /// that flows at `current`, bearing on it down to `foot`.
+    pub fn cut(&self, centre: Vec2, level: f32, foot: f32, current: Vec2) -> WaterCut {
+        let flat = |p: Vec3| Vec2::new(p.x, p.z);
+        let boxed = WaterCut::boxed(
+            self.entity,
+            flat(self.min) - centre,
+            flat(self.max) - centre,
+            self.draft(foot),
+            self.velocity.y,
+        );
+        let through = flat(self.velocity) - current;
+        let Some(w) = self.wheel else {
+            return WaterCut {
+                through,
+                level,
+                ..boxed
+            };
+        };
+        let (area, chord, _) = disc(w.radius, level - self.min.y);
+        let half = Vec2::new(WHEEL_WIDTH * 0.5 * w.radius, chord.max(0.01));
+        WaterCut {
+            part: self.part,
+            half,
+            axis: w.axle,
+            draft: Draft::even(2.0 * half, area / (2.0 * half.y)),
+            through,
+            rim: w.rim,
+            level,
+            ..boxed
+        }
+    }
+
     /// Displaced volume (area in 2D), its centre, and waterplane area.
     pub fn immersed(&self, level: f32, depth: f32, min: Vec3, max: Vec3) -> (f32, Vec3, f32) {
         if depth <= 0.0 {

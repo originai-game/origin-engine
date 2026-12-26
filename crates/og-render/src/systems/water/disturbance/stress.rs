@@ -167,5 +167,5 @@ fn wind_only_history_ages_by_elapsed_ticks_after_the_motor_stops() {
     assert!(plan(Some((0, 101)), &clock).reset);
     let ticks = plan(Some((0, 97)), &clock);
     assert_eq!(ticks.steps.len(), 3);
-    assert!(unstirred(QUIET - clock.dt, &ticks.steps, clock.dt) > QUIET);
+    assert!(unstirred(QUIET - clock.dt, &ticks.steps, false, clock.dt) > QUIET);
 }

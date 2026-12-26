@@ -2,7 +2,7 @@
 
 use super::*;
 
-fn overlaps_surface_or_line(scene: &Scene, min: Vec3, max: Vec3, check_y: bool) -> bool {
+pub(super) fn overlaps_surface_or_line(scene: &Scene, min: Vec3, max: Vec3, check_y: bool) -> bool {
     scene.surfaces.iter().any(|(_, p, w)| {
         let half = w.size * 0.5;
         min.x <= p.x + half
@@ -31,6 +31,11 @@ fn floaters(
     buoyancy_only: bool,
 ) -> Vec<Floater> {
     let mut list = Vec::new();
+    // A vehicle's chassis is held back and drawn as a hull is ([`super::float`]).
+    let wades = |e: Entity, pool: bool| {
+        let v = scene.vehicles.iter().find(|v| v.0 == e);
+        DIM == 3 && !pool && v.is_some_and(|v| v.1.water_density > 0.0)
+    };
     for b in &scene.bodies {
         let moving = b.body.kind == BODY_DYNAMIC && b.control.is_none();
         if buoyancy_only {
@@ -104,13 +109,15 @@ fn floaters(
         };
         list.push(Floater {
             entity: b.entity.to_bits(),
+            part: 0,
+            wheel: None,
             min,
             max,
             centre,
             velocity: flat(velocity),
             mass: rb.mass(),
             dynamic,
-            hull: moving && floats,
+            hull: moving && (floats || wades(b.entity, near_pool)),
             triangles,
             volume,
         });
@@ -164,6 +171,8 @@ fn floaters(
         }
         list.push(Floater {
             entity: key,
+            part: 0,
+            wheel: None,
             min,
             max,
             centre,
@@ -175,6 +184,7 @@ fn floaters(
             volume,
         });
     }
+    super::wading::wheel_floaters(scene, sim, &mut list);
     if list.len() > bodies {
         og_core::sort::sort_by_key(&mut list, |f| f.entity);
     }
@@ -186,7 +196,7 @@ fn floaters(
 /// travel one tick; each og.Water (`waters`, 3D) is crossed and cut by the
 /// bodies at its surface ([`crate::water::submersion`]). Every crossing is
 /// an og.Splash. Returns the og.Water cuts, for [`buoyancy`] to add its
-/// hulls to and record.
+/// hulls to and record, and the bodies.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn water(
     scene: &Scene,
@@ -197,7 +207,7 @@ pub(crate) fn water(
     sim: &mut Sim,
     handles: &super::super::sim::Handles<'_>,
     out: &mut StepOut,
-) -> Result<BTreeMap<u64, Vec<crate::water::WaterCut>>> {
+) -> Result<(BTreeMap<u64, Vec<crate::water::WaterCut>>, Vec<Floater>)> {
     let waters = if DIM == 3 { waters } else { &[] };
     // The wakes of every surface and og.Water still there.
     let live: BTreeSet<u64> = og_core::sort::set(
@@ -212,7 +222,7 @@ pub(crate) fn water(
         sim.surfaces.clear();
         sim.lines.clear();
         sim.ext.under.clear();
-        return Ok(BTreeMap::new());
+        return Ok(Default::default());
     }
     let list = floaters(scene, sim, handles, false);
     let g = -settings.gravity.y;
@@ -279,10 +289,14 @@ pub(crate) fn water(
         });
     }
     if out.splashes.is_empty() {
-        return Ok(wet.cuts);
+        return Ok((wet.cuts, list));
     }
     let places = scene.water_places();
-    let by_entity: BTreeMap<u64, _> = list.iter().map(|f| (f.entity, f)).collect();
+    let by_entity: BTreeMap<u64, _> = list
+        .iter()
+        .filter(|f| f.part == 0)
+        .map(|f| (f.entity, f))
+        .collect();
     for s in &out.splashes {
         let Some(f) = by_entity.get(&s.entity) else {
             continue;
@@ -308,7 +322,7 @@ pub(crate) fn water(
             ..Default::default()
         });
     }
-    Ok(wet.cuts)
+    Ok((wet.cuts, list))
 }
 
 /// Automatic pool buoyancy shares the substep force lifetime with hull

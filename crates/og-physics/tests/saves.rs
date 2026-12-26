@@ -807,6 +807,7 @@ fn snapshot_roundtrips_with_breakable_joints_and_underwater_state_together() {
             extent: Some((Vec2::splat(100.0), Quat::IDENTITY)),
             shore: None,
         },
+        stirred: Default::default(),
     };
     let build = || {
         let (mut w, p) = world(Physics::default(), 13);

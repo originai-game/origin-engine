@@ -297,6 +297,7 @@ fn river_drag_is_applied_once_to_a_shared_course_and_replays_after_restore() {
             position: Vec3::ZERO,
             depth: 3.,
             shape: WaterShape::River(water.current(&bed)),
+            stirred: Default::default(),
         });
         water.advance(&mut bodies, 1. / 60., 60.);
         let before = water.current(&bed);
@@ -348,6 +349,7 @@ fn a_tributary_ends_as_the_river_it_joins_stands() {
                 position: Vec3::ZERO,
                 depth: 1.,
                 shape: WaterShape::River(water.current(bed)),
+                stirred: Default::default(),
             });
             water.advance(&mut bodies, 1. / 60., 60.);
         }
@@ -409,6 +411,7 @@ fn a_shore_the_tide_leaves_dries_and_a_save_keeps_it_wet() {
                     extent: None,
                     shore: None,
                 },
+                stirred: Default::default(),
             }];
             water.advance(&mut bodies, 1. / 60., 60.);
         }
@@ -450,6 +453,7 @@ fn a_river_given_a_lower_course_leaves_its_banks_wet() {
                 position: Vec3::ZERO,
                 depth: 3.,
                 shape: og_physics::WaterShape::River(water.current(bed)),
+                stirred: Default::default(),
             }];
             water.advance(&mut bodies, 1. / 60., 60.);
         }

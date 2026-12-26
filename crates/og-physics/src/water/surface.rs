@@ -131,8 +131,10 @@ impl SurfaceState {
             let level = centre.y;
             let under = f.centre.y < level;
             let was = self.under.get(&f.entity).copied().unwrap_or(under);
-            seen.insert(f.entity, under);
-            if under != was {
+            if f.part == 0 {
+                seen.insert(f.entity, under);
+            }
+            if f.part == 0 && under != was {
                 crossings.push(Crossing {
                     entity: f.entity,
                     point: Vec3::new(

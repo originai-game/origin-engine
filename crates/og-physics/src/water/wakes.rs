@@ -4,6 +4,8 @@ use super::Floater;
 use crate::schema::WaterSurface;
 use og_core::glam::{Vec2, Vec3};
 use og_env::draft::Draft;
+use og_env::stir::Drip;
+use serde::{Deserialize, Serialize};
 
 /// A body cutting a surface in one tick, for the renderer: an
 /// og.WaterSurface's ripples, an og.Water's wakes and hull wave suppression. Its
@@ -23,6 +25,14 @@ pub struct WaterCut {
     pub axis: Vec2,
     pub draft: Draft,
     pub speed: f32,
+    /// Which of the entity's parts it is: 0 the body, from 1 its wheels.
+    pub part: u8,
+    /// How it moves through the water, over the water's own (m/s, xz).
+    pub through: Vec2,
+    /// How fast a wheel's rim runs, forwards (m/s).
+    pub rim: f32,
+    /// The surface it cuts (world y).
+    pub level: f32,
     pub stir: Option<og_env::stir::StirPush>,
 }
 
@@ -39,10 +49,62 @@ impl WaterCut {
             axis: Vec2::X,
             draft: Draft::even(max - min, depth),
             speed,
+            part: 0,
+            through: Vec2::ZERO,
+            rim: 0.0,
+            level: 0.0,
             stir: None,
         }
     }
 }
+
+/// A body as it was in the water after a step, to tell it from one that has
+/// just come.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct Past {
+    entity: u64,
+    part: u8,
+    centre: Vec2,
+}
+
+impl Past {
+    pub fn of(cuts: &[WaterCut]) -> Vec<Past> {
+        let of = |c: &WaterCut| Past {
+            entity: c.entity,
+            part: c.part,
+            centre: c.centre,
+        };
+        cuts.iter().filter(|c| c.stir.is_none()).map(of).collect()
+    }
+
+    /// Where `c` was, no further than it can have gone in `dt`.
+    pub fn near(past: &[Past], c: &WaterCut, dt: f32) -> Option<Vec2> {
+        let reach = 1.0 + 3.0 * c.through.length() * dt;
+        let same = past
+            .iter()
+            .filter(|p| p.entity == c.entity && p.part == c.part);
+        same.map(|p| p.centre)
+            .find(|at| (*at - c.centre).length() < reach)
+    }
+}
+
+/// The wet a thing out of the water left on its way in a stretch: a rectangle
+/// as [`WaterCut`]'s about `foot`, how wet it was made and when.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Track {
+    pub foot: Vec3,
+    pub half: Vec2,
+    pub axis: Vec2,
+    pub wet: f32,
+    pub tick: u64,
+}
+
+/// How long what was in the water drips (s), and how long the wet it leaves
+/// takes to dry.
+const DRIPS: f32 = 4.0;
+/// A stretch of wet track (m), and the most of them kept.
+const STRETCH: f32 = 1.2;
+const TRACKS: usize = 64;
 
 /// What the renderer reads of the bodies in a water: the bodies that cut
 /// it in each of the last [`Wakes::TICKS`] ticks; of an og.WaterSurface
@@ -65,11 +127,19 @@ pub struct Wakes {
     pub dt: f32,
     /// (tick, the bodies that cut the surface after it), oldest first.
     pub ticks: std::collections::VecDeque<(u64, Vec<WaterCut>)>,
+    /// What drips after the last tick, and the wet it left, oldest first.
+    pub drips: Vec<Drip>,
+    pub tracks: std::collections::VecDeque<Track>,
+    /// What cut the water lately: how wet it is, and where its last stretch
+    /// of track began.
+    soaked: std::collections::BTreeMap<(u64, u8), (f32, Option<Vec3>)>,
 }
 
 impl Wakes {
     /// How many ticks are kept: the most the ripples catch up in one frame.
     pub const TICKS: usize = 8;
+    /// How long a [`Track`] takes to dry (s).
+    pub const DRIES: f32 = 25.0;
 
     /// Records `tick`'s cuts: the floaters that straddle the rest level of
     /// a surface of side `size` at `centre`.
@@ -100,13 +170,8 @@ impl Wakes {
                     && f.min.z <= centre.z + half
             })
             .map(|f| {
-                WaterCut::boxed(
-                    f.entity,
-                    Vec2::new(f.min.x - centre.x, f.min.z - centre.z),
-                    Vec2::new(f.max.x - centre.x, f.max.z - centre.z),
-                    f.draft(centre.y),
-                    f.velocity.y,
-                )
+                let at = Vec2::new(centre.x, centre.z);
+                f.cut(at, centre.y, centre.y, Vec2::ZERO)
             })
             .collect();
         self.push(tick, cuts);
@@ -130,6 +195,85 @@ impl Wakes {
         }
     }
 
+    /// What was in the water and left it drips and wets its way, less and less:
+    /// the floaters of `tick` still soaked, by whether each is `under` water,
+    /// this one's or another's; `place` is the water's.
+    pub(crate) fn drip(
+        &mut self,
+        tick: u64,
+        dt: f32,
+        place: Vec2,
+        floaters: &[Floater],
+        under: impl Fn(&Floater) -> bool,
+    ) {
+        self.drips.clear();
+        let now = self.ticks.back().map_or(&[][..], |(_, cuts)| cuts);
+        for c in now.iter().filter(|c| c.stir.is_none()) {
+            self.soaked.insert((c.entity, c.part), (1.0, None));
+        }
+        let dried = |t: &Track| (tick.saturating_sub(t.tick)) as f32 * dt > Self::DRIES;
+        while self.tracks.front().is_some_and(dried) {
+            self.tracks.pop_front();
+        }
+        if self.soaked.is_empty() {
+            return;
+        }
+        let mut soaked = std::mem::take(&mut self.soaked);
+        soaked.retain(|_, (wet, _)| {
+            *wet -= dt / DRIPS;
+            *wet > 0.0
+        });
+        let place = Vec3::new(place.x, 0.0, place.y);
+        for f in floaters {
+            let Some((wet, from)) = soaked.get_mut(&(f.entity, f.part)) else {
+                continue;
+            };
+            if under(f) {
+                (*wet, *from) = (1.0, None);
+                continue;
+            }
+            let flat = |p: Vec3| Vec2::new(p.x, p.z);
+            let (half, axis) = f.wheel.map_or((flat(f.max - f.min) * 0.5, Vec2::X), |w| {
+                (Vec2::new(super::WHEEL_WIDTH * 0.5, 0.7) * w.radius, w.axle)
+            });
+            let foot = Vec3::new(f.centre.x, f.min.y, f.centre.z) - place + f.velocity * dt;
+            self.drips.push(Drip {
+                entity: f.entity,
+                part: f.part,
+                foot,
+                half,
+                axis,
+                velocity: f.velocity,
+                wet: *wet,
+            });
+            let start = *from.get_or_insert(foot);
+            let gone = foot - start;
+            let far = flat(gone).length();
+            if far < STRETCH {
+                continue;
+            }
+            *from = Some(foot);
+            let way = flat(gone) / far;
+            // As wide as the thing is across its way.
+            let across = Vec2::new(way.y, -way.x);
+            let wide = (axis.dot(across) * half.x).abs() + (axis.perp().dot(across) * half.y).abs();
+            // (A jump leaves nothing on its way.)
+            if far < 4.0 * STRETCH {
+                self.tracks.push_back(Track {
+                    foot: start + gone * 0.5,
+                    half: Vec2::new(wide, far * 0.5),
+                    axis: across,
+                    wet: *wet,
+                    tick,
+                });
+            }
+        }
+        while self.tracks.len() > TRACKS {
+            self.tracks.pop_front();
+        }
+        self.soaked = soaked;
+    }
+
     fn push(&mut self, tick: u64, cuts: Vec<WaterCut>) {
         static EPOCHS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         // A tick that does not follow the last one (the world went back):
@@ -137,6 +281,8 @@ impl Wakes {
         if self.epoch == 0 || self.ticks.back().is_some_and(|(t, _)| *t >= tick) {
             self.epoch = EPOCHS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             self.ticks.clear();
+            self.tracks.clear();
+            self.soaked.clear();
         }
         self.ticks.push_back((tick, cuts));
         while self.ticks.len() > Self::TICKS {

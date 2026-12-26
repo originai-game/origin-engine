@@ -299,6 +299,9 @@ impl Sim {
             r.push(members_but(Record::new(e, "line"), s, "under"));
             sides(r, e, "line under", &s.under);
         }
+        for (&e, s) in self.ext.waves.iter() {
+            r.push(Record::new(e, "waves").members(s, &[]));
+        }
         for (&(e, sub), map) in self.ext.under.iter() {
             for (&body, &under) in map.iter() {
                 r.push(

@@ -78,6 +78,9 @@ pub(crate) enum PushKind {
     Torque,
     /// An angular impulse (N·m·s) at once.
     TorqueImpulse,
+    /// An explosion on the water about its point: `vector` is its radius (m)
+    /// and the speed (m/s) it drives the water down with. On no entity.
+    Blast,
 }
 
 /// A force, impulse or torque game code gave a body, applied by the next
@@ -91,6 +94,14 @@ pub(crate) struct Push {
     pub vector: Vec3,
     /// Where a force or impulse acts (world space); `None` at the centre of mass.
     pub point: Option<Vec3>,
+}
+
+impl Push {
+    /// The stir of a [`PushKind::Blast`].
+    pub(crate) fn blast(&self) -> Option<og_env::stir::Stir> {
+        let at = self.point.filter(|_| self.kind == PushKind::Blast)?;
+        Some(og_env::stir::Stir::blast(at, self.vector.x, self.vector.y))
+    }
 }
 
 /// The host's geometry by handle, for [`PhysicsSystem::set_mesh_source`].

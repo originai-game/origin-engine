@@ -160,7 +160,7 @@ fn run_here(
         }
         state
             .pushes
-            .retain(|p| matches!(p.kind, PushKind::Impulse | PushKind::TorqueImpulse));
+            .retain(|p| !matches!(p.kind, PushKind::Force | PushKind::Torque));
         return Ok(Vec::new());
     }
     let started = stats::now_ms();
@@ -213,7 +213,9 @@ fn run_here(
         // A world with nothing to simulate, and no simulation yet, builds
         // none: a game without physics never runs rapier. Its first body
         // builds the simulation as any first step does.
-        let stirred = !shared.stirs.is_empty() && !shared.waters.is_empty();
+        let blast = |p: &crate::Push| p.kind == PushKind::Blast;
+        let stirs = !shared.stirs.is_empty() || shared.pushes.iter().any(blast);
+        let stirred = stirs && !shared.waters.is_empty();
         if scene.is_empty() && !has_sim(&shared) && !stirred {
             shared.pushes.clear();
             return Ok(Vec::new());
