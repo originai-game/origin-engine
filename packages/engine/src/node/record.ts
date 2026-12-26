@@ -11,13 +11,16 @@ import type { NativeRenderFrame } from "../../types/internal.d.ts";
 const maxBytes = 128 * 1024 * 1024;
 const maxSeconds = 60;
 
-function encoder(out: string, size: string, fps: number) {
+function encoder(out: string, size: string, fps: number, seconds: number) {
+  // The rate at which the whole clip still fits: rain and grain at crf 18 pass it within half a minute. The encoder's
+  // buffer holds two seconds more.
+  const kbits = Math.floor((maxBytes * 8 * 0.9) / 1000 / (seconds + 2));
   mkdirSync(out, { recursive: true });
   const temp = mkdtempSync(join(out, ".record-"));
   const file = join(temp, "clip.mp4");
   const ffmpeg = spawn(process.env.OG_FFMPEG || "ffmpeg", [
     "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", size, "-framerate", String(fps), "-i", "pipe:0",
-    "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-fs", String(maxBytes), file,
+    "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-maxrate", `${kbits}k`, "-bufsize", `${kbits * 2}k`, "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-fs", String(maxBytes), file,
   ], { stdio: ["pipe", "ignore", "inherit"] });
   const input = ffmpeg.stdin!;
   let failure: Error | undefined;
@@ -72,7 +75,7 @@ export function recording(script: string, out: string, encode = true) {
   let ticks = 0;
   let frames = 0;
   // Started with the run, so ffmpeg's launch is not inside a recorded frame's interval (none without `encode`).
-  const video = encode ? encoder(out, size, fps) : undefined;
+  const video = encode ? encoder(out, size, fps, stop.at - start.at) : undefined;
   // The time frames waited on the encoder: a headless run's frame interval includes it.
   let waitMs = 0;
   let waitMaxMs = 0;
