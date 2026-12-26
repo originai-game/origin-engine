@@ -383,6 +383,11 @@ pub fn og_procgen_landscape(
                 (ground::shoots(&input, 1)?, 0.3 * c.size),
                 (ground::shoots(&input, 2)?, 0.6 * c.size),
             ]),
+            // How far a chord lies from the arc of the blade that curls most.
+            _ if c.shape == CoverShape::Grass && c.prototype && !input.sites.is_empty() => Some([
+                (ground::grass(&input, 1)?, 0.05 * c.size),
+                (ground::grass(&input, 2)?, 0.15 * c.size),
+            ]),
             _ => None,
         };
         let mut mesh = if input.sites.is_empty() {
@@ -391,7 +396,7 @@ pub fn og_procgen_landscape(
             ground::needles(&input, s, 1)?
         } else {
             match c.shape {
-                CoverShape::Grass => ground::grass(input)?,
+                CoverShape::Grass => ground::grass(&input, 0)?,
                 CoverShape::Gravel => ground::gravel(input, d.weathering)?,
                 CoverShape::Slab => ground::slabs(input, c.thickness, c.aspect, c.broken, c.age)?,
                 CoverShape::Moss => ground::shoots(&input, 0)?,
