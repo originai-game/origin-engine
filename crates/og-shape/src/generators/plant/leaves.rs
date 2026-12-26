@@ -61,9 +61,18 @@ pub(super) enum Detail {
     /// florets; [`PlantMesh::error`] is how far that lies from the full
     /// one. Any other leaf as in full.
     Bent,
+    /// One of so many of a shoot's needles, as much wider, the rest left
+    /// out; [`PlantMesh::error`] is how far their edges moved. Any other
+    /// leaf as in full.
+    Sparse(u32),
     /// Flat pieces of the leaf's area.
     Outline,
 }
+
+/// Of how many needles a shoot's levels draw one, finest first: a near
+/// shadow map's texels take the first, the next one's the second, which
+/// leaves a tenth of a shoot's triangles before its cards.
+pub(super) const SPARSE: [u32; 2] = [2, 4];
 
 /// A lamina's cells along it and across it.
 const LAMINA: [u32; 2] = [16, 8];
@@ -147,7 +156,11 @@ pub(super) fn grow_leaves(
                     LeafShape::Needles | LeafShape::Shoot => {
                         let f = Frame { dome: None, ..f };
                         if lv.shape == LeafShape::Shoot {
-                            shoot(out, &f, len, width, c, wind);
+                            let one_of = match detail {
+                                Detail::Sparse(n) => n,
+                                _ => 1,
+                            };
+                            shoot(out, &f, [len, width], one_of, c, wind);
                         } else {
                             needles(out, &f, len, width, c, wind);
                         }
@@ -634,23 +647,42 @@ fn needles(
     piece(out, f, &verts, &tris, color, wind);
 }
 
+/// Needles on a shoot, and half of one's width as a share of its length.
+const SHOOT: u32 = 24;
+const SHOOT_NEEDLE: f64 = 0.018;
+
 /// A shoot stays attached as a unit in the wind. Stagger insertion points
 /// along a tapered twig; young needles close around the bud at its tip. Each
-/// needle shows the light one side of its round, the next another.
-fn shoot(out: &mut PlantMesh, f: &Frame, length: f64, width: f64, color: [f32; 3], wind: [f32; 8]) {
+/// needle shows the light one side of its round, the next another. Drawn
+/// `one_of` several, each is a triangle of the area and the mean shade of
+/// those it stands for; they hide the twig.
+fn shoot(
+    out: &mut PlantMesh,
+    f: &Frame,
+    [length, width]: [f64; 2],
+    one_of: u32,
+    color: [f32; 3],
+    wind: [f32; 8],
+) {
     let mut verts = Vec::with_capacity(100);
     let mut tris = Vec::with_capacity(153);
     let y = DVec3::Y * length;
     let uv = [0.5, 0.5];
-    for k in 0..3 {
-        let (s, c) = double::sin_cos(double::TAU * f64::from(k) / 3.0);
-        let radial = DVec3::new(s, 0.0, c);
-        verts.push((radial * length * 0.018, radial, uv, 0.42));
-        tris.extend([k, (k + 1) % 3, 3]);
+    if one_of == 1 {
+        for k in 0..3 {
+            let (s, c) = double::sin_cos(double::TAU * f64::from(k) / 3.0);
+            let radial = DVec3::new(s, 0.0, c);
+            verts.push((radial * length * 0.018, radial, uv, 0.42));
+            tris.extend([k, (k + 1) % 3, 3]);
+        }
+        verts.push((y, DVec3::Y, uv, 0.85));
     }
-    verts.push((y, DVec3::Y, uv, 0.85));
-    for k in 0..24 {
-        let t = (f64::from(k) + 0.5) / 24.0;
+    let few = SHOOT / one_of;
+    for j in 0..few {
+        // One of each few along the twig, a place earlier in every second
+        // few: the same place in each would leave whole sides bare.
+        let k = (j + 1) * one_of - 1 - if one_of > 2 { j / 2 } else { 0 };
+        let t = (f64::from(k) + 0.5) / f64::from(SHOOT);
         let (s, c) = double::sin_cos(f64::from(k) * 2.399963229728653);
         let radial = DVec3::new(s, 0.0, c);
         let root = y * (0.035 + 0.9 * t);
@@ -658,12 +690,29 @@ fn shoot(out: &mut PlantMesh, f: &Frame, length: f64, width: f64, color: [f32; 3
         let ray = radial * width * reach;
         let tip = root + ray + y * (0.34 * (1.0 - t * t));
         let mid = root.lerp(tip, 0.58) + ray * 0.08 - y * (0.045 * (1.0 - t));
-        let side = radial.cross(DVec3::Y) * (length * 0.018);
+        let side = radial.cross(DVec3::Y) * (length * SHOOT_NEEDLE);
         let face = (tip - root).cross(side).normalize_or(DVec3::Y);
-        let round = double::PI * ((f64::from(k) * 0.7548776662466927).fract() - 0.5);
+        // The few left are spread evenly: by chance they would face the light
+        // more, or less, than all of them do.
+        let turn = if one_of == 1 {
+            (f64::from(k) * 0.7548776662466927).fract()
+        } else {
+            (f64::from(j * 7 % few) + 0.5) / f64::from(few)
+        };
+        let round = double::PI * (turn - 0.5);
         let (sin, cos) = double::sin_cos(round);
         let normal = face * cos + side.normalize_or(DVec3::X) * sin;
         let first = verts.len() as u32;
+        if one_of > 1 {
+            let side = side * f64::from(one_of);
+            verts.extend([
+                (root + side, normal, uv, 0.77),
+                (root - side, normal, uv, 0.77),
+                (tip, normal, uv, 1.12),
+            ]);
+            tris.extend([first, first + 1, first + 2]);
+            continue;
+        }
         verts.extend([
             (root, normal, uv, 0.58),
             (mid - side, normal, uv, 0.86),
@@ -672,6 +721,7 @@ fn shoot(out: &mut PlantMesh, f: &Frame, length: f64, width: f64, color: [f32; 3
         ]);
         tris.extend([first, first + 1, first + 2, first + 2, first + 1, first + 3]);
     }
+    out.error = (out.error).max(f64::from(one_of - 1) * SHOOT_NEEDLE * length);
     piece(out, f, &verts, &tris, color, wind);
 }
 
