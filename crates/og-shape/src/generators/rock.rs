@@ -3,7 +3,9 @@
 //! its bedding, so its faces are planes and its edges stay edges.
 //!
 //! 1. Base polyhedron: an ellipsoid of `size`, as the half-spaces tangent
-//!    to it in fifty evenly spread directions (a faceted, convex blank).
+//!    to it in fifty evenly spread directions (a faceted, convex blank);
+//!    `jointed` moves them out towards the box two sets of joints and the
+//!    bedding bound, and cuts it to those joints.
 //! 2. Anisotropic Voronoi: the blank cut to the Voronoi cell of its centre
 //!    among `facets` seeds spread round it, under a metric that stretches
 //!    the cells across the bedding, so joints run long across the layers
@@ -43,6 +45,9 @@ pub struct Rock {
     /// The ellipsoid the blank is cut from: full width, height and depth.
     pub size: DVec3,
     pub seed: u32,
+    /// How square two sets of joints have cut it, 0..1: 0 the ellipsoid, 1
+    /// a box whose sides stand on the bedding.
+    pub jointed: f64,
     /// Voronoi neighbours round the centre (each a candidate joint face).
     pub facets: u32,
     /// How much shorter the cells are through the bedding than across it,
@@ -74,6 +79,7 @@ impl Default for Rock {
         Rock {
             size: DVec3::new(1.0, 0.7, 0.9),
             seed: 1,
+            jointed: 0.0,
             facets: 14,
             anisotropy: 0.5,
             dip: 0.15,
@@ -110,6 +116,7 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
             Err(format!("{what} is a share, 0..1; got {v}"))
         }
     };
+    share(r.jointed, "jointed")?;
     share(r.anisotropy, "anisotropy")?;
     share(r.ledge_depth, "ledgeDepth")?;
     share(r.chip_size, "chipSize")?;
@@ -137,6 +144,17 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
     let along = DVec3::new(-ss, 0.0, sc).cross(up).normalize();
     let across = up.cross(along);
     let (lo, hi) = (-r.size * 1.5, r.size * 1.5);
+    // The joints' own frame: the size's level axes, square to the bedding.
+    let wide = (DVec3::X - up * up.x).normalize();
+    let deep = wide.cross(up);
+    // How much further out than the ellipsoid's its plane facing `n` lies.
+    let square = |n: DVec3| {
+        if r.jointed == 0.0 {
+            return 1.0;
+        }
+        let sides = DVec3::new(n.dot(wide), n.dot(up), n.dot(deep)).abs();
+        1.0 + r.jointed * (sides.dot(half) / (n * half).length() - 1.0)
+    };
 
     // 1. The blank: planes tangent to the ellipsoid, in a Fibonacci spread
     // of directions, each pushed in by up to a tenth for irregular facets.
@@ -149,7 +167,7 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
         let d = DVec3::new(c * ring, y, s * ring);
         // The tangent plane of the ellipsoid where its normal is d.
         let n = (d * half).normalize();
-        let reach = (n * half).length();
+        let reach = (n * half).length() * square(n);
         planes.push(Plane {
             normal: n,
             d: reach * (0.9 + 0.1 * f()),
@@ -176,9 +194,24 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
         let n = w(seed);
         planes.push(Plane {
             normal: n.normalize(),
-            d: 0.5 * seed.dot(n) / n.length(),
+            d: 0.5 * seed.dot(n) / n.length() * square(n.normalize()),
             tag: BOUNDS,
         });
+    }
+    // Its joints: each side a few degrees off square, by a stream of its own.
+    if r.jointed > 0.0 {
+        let mut rng = Rng::new(r.seed ^ 0x2f6b_90c5);
+        let mut off = |by: f64| by * (2.0 * rng.next_f64() - 1.0);
+        for (side, reach) in [(wide, half.x), (deep, half.z)] {
+            for side in [side, -side] {
+                let n = side + up * off(0.08) + up.cross(side) * off(0.12);
+                planes.push(Plane {
+                    normal: n.normalize(),
+                    d: reach * (0.93 + off(0.07)),
+                    tag: BOUNDS,
+                });
+            }
+        }
     }
     // 3. Cleavage: flat beds top and bottom.
     let extent = |n: DVec3| (n * half).length();
