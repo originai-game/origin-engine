@@ -1,10 +1,12 @@
 //! Captured native model inputs, shared by import and face-budget rebuilding.
 use super::*;
 use crate::cook::source_schemas::world::{geometry::Geometry, model as input};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 pub(crate) struct Prepared {
-    input: Box<input::GeometryModel>,
+    input: Arc<input::GeometryModel>,
+    /// Which of its plant's individuals this is; 0 is the plant as written.
+    individual: u32,
     pub operands: OnceLock<BTreeMap<(String, Option<String>), Mesh>>,
     images: BTreeMap<String, Vec<u8>>,
     pub hash: Vec<u8>,
@@ -58,7 +60,8 @@ impl Prepared {
             images.insert(path, bytes);
         }
         Ok(Self {
-            input,
+            input: Arc::from(input),
+            individual: 0,
             operands: OnceLock::new(),
             images,
             hash,
@@ -73,12 +76,53 @@ impl Prepared {
         self.input.conform.as_ref()
     }
 
-    /// Whether it grows a plant (an item of kind plant).
+    /// Its item of kind plant.
+    fn plant(&self) -> Option<&input::plant::Plant> {
+        self.input.items.iter().find_map(|i| match &i.input {
+            input::ItemInput::Plant(p) => Some(&**p),
+            _ => None,
+        })
+    }
+
     pub fn grows_plant(&self) -> bool {
-        self.input
-            .items
-            .iter()
-            .any(|i| matches!(i.input, input::ItemInput::Plant(_)))
+        self.plant().is_some()
+    }
+
+    /// The models its plant's set cooks to besides itself, in order.
+    pub fn others(&self) -> Vec<Self> {
+        let count = self.plant().and_then(|p| p.variants).unwrap_or(1);
+        (1..count)
+            .map(|individual| {
+                let mut hash = self.hash.clone();
+                hash.extend(individual.to_le_bytes());
+                Self {
+                    input: self.input.clone(),
+                    individual,
+                    operands: OnceLock::new(),
+                    images: self.images.clone(),
+                    hash,
+                }
+            })
+            .collect()
+    }
+
+    /// The plants of its set, itself first; none without a set.
+    pub fn set(&self) -> Result<Vec<og_shape::generators::plant::Individual>, String> {
+        let Some((p, count)) = self.plant().and_then(|p| Some((p, p.variants?))) else {
+            return Ok(Vec::new());
+        };
+        let (p, _) = super::plant_input::plant(p, &|id, node| self.operand(id, node))?;
+        Ok((0..count)
+            .map(|at| og_shape::generators::plant::individual(&p, at))
+            .collect())
+    }
+
+    fn operand(&self, id: &str, node: Option<&str>) -> Result<Mesh, String> {
+        self.operands
+            .get()
+            .and_then(|m| m.get(&(id.to_string(), node.map(str::to_string))))
+            .cloned()
+            .ok_or_else(|| format!("{id}: modelGeometry has no imported operand"))
     }
 
     pub fn options(&self) -> Option<&input::ModelOptions> {
@@ -141,21 +185,22 @@ impl Prepared {
         canopy: og_shape::generators::Canopy,
     ) -> Result<(Vec<u8>, f64), String> {
         let input = &self.input;
-        let models = |id: &str, node: Option<&str>| {
-            self.operands
-                .get()
-                .and_then(|m| m.get(&(id.to_string(), node.map(str::to_string))))
-                .cloned()
-                .ok_or_else(|| format!("{id}: modelGeometry has no imported operand"))
-        };
-        let b = native::build(input, 1.0, canopy, &models)?;
+        let models = |id: &str, node: Option<&str>| self.operand(id, node);
+        let b = native::build(input, self.individual, 1.0, canopy, &models)?;
         if budget == 0 || b.drawn <= budget as usize {
             return Ok((b.bin.finish(b.json)?, 1.0));
         }
         let (mut lo, mut hi) = (0u32, 256u32);
         while hi - lo > 1 {
             let mid = (lo + hi) / 2;
-            if native::build(input, f64::from(mid) / 256.0, canopy, &models)?.drawn
+            if native::build(
+                input,
+                self.individual,
+                f64::from(mid) / 256.0,
+                canopy,
+                &models,
+            )?
+            .drawn
                 <= budget as usize
             {
                 lo = mid;
@@ -164,7 +209,7 @@ impl Prepared {
             }
         }
         let detail = f64::from(lo) / 256.0;
-        let b = native::build(input, detail, canopy, &models)?;
+        let b = native::build(input, self.individual, detail, canopy, &models)?;
         Ok((b.bin.finish(b.json)?, detail))
     }
 }

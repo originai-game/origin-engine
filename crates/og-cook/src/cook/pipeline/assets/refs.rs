@@ -101,6 +101,14 @@ pub(super) fn retained(
             .map(|s| format!("{id}{s}"))
             .filter(|s| exists(s)),
     );
+    // A plant's set is drawn whole wherever a cover names its first.
+    if output.ty == "og.Model" {
+        out.extend(
+            (1..)
+                .map(|at| crate::runtime::individual_id(id, at))
+                .take_while(|s| exists(s)),
+        );
+    }
     // Zero-decode streamed mip check via ManifestOutput::flags when set.
     if output.ty == "og.Texture" && (output.flags & format::output_flag::HAS_STREAMED_MIPS != 0) {
         out.insert(crate::runtime::mips_id(id));
