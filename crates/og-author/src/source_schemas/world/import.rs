@@ -33,8 +33,9 @@ macro_rules! vocabulary {
 
 pub mod animation;
 
+/// Brings a file under assets/ into the game by its kind: a model, a texture, a sound, a font or a tilemap. Its asset id is the declaration's own path in content/.
 #[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "file texture, file sound, import an image, import a png, import a glb, import an mp3, image file, audio file, music file, font file"))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ImportInput {
     Model(Box<Model>),

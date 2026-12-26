@@ -1,4 +1,13 @@
 //! Authoritative game server RPC and notices: queries, transactional mutations, external actions and server pushes. Calls return a request number immediately and their answers arrive at the start of a later tick (og.ServerAnswered, og.server.result) so simulation remains deterministic and replayable through og.platform.journal. Game code names methods and payloads, never URLs or credentials.
+//!
+//! The server itself is the module project.ts names in `server.entry`. `defineContract` (`@origingame/engine/schema`) says what may be asked and `defineServer` (`@origingame/engine/server`) answers it; secrets come from the server's environment:
+//!
+//! ```ts
+//! // server/contract.ts
+//! export default defineContract({ actions: { greet: action({ input: { name: s.str({ max: 40 }) }, output: { text: s.str({ max: 200 }) } }) } });
+//! // server/main.ts
+//! export default defineServer({ contract, actions: { greet: async (_ctx, { name }) => ({ text: `Hello, ${name}` }) } });
+//! ```
 #![og::module(
     server,
     core(query, mutate, result, ServerResult, ServerAnswered)
