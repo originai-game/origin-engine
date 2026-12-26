@@ -42,6 +42,14 @@ export function measureExtremes(measures: readonly UiMeasure[], n = 5): Map<stri
   return out;
 }
 
+/** The parts drawn with the engine's plain look, the game's skin having none of their name: how many, then each screen's. */
+export function plainText(plain: Readonly<Record<string, readonly string[]>>): string {
+  const all = new Set(Object.values(plain).flat());
+  if (all.size === 0) return "every part of the interface shown has a look of the game's own";
+  const shown = Object.entries(plain).filter(([, parts]) => parts.length > 0);
+  return [`${all.size} part(s) of the interface shown have the engine's plain look, the game's skin having none of their name (\`og api show Skin\`):`, ...shown.map(([screen, parts]) => `  ${screen}: ${parts.join(", ")}`)].join("\n");
+}
+
 /** The report as text: one block per finding, each measure's extremes, then the rules not checkable yet. */
 export function formatText(findings: readonly UiFinding[], header = "", measures: readonly UiMeasure[] = []): string {
   const L: string[] = [];

@@ -45,7 +45,7 @@ export type {
 } from "./ui-check/schema.ts";
 export { neighbour, padFindings, padGraph } from "./ui-check/navigation.ts";
 export { luminance, median, pct, textBoxes, type TextBox } from "./ui-check/pixels.ts";
-export { cellName, formatText, measureExtremes, mergeFindings } from "./ui-check/report.ts";
+export { cellName, formatText, measureExtremes, mergeFindings, plainText } from "./ui-check/report.ts";
 export { screensFromHelp, screensFromPlaytest } from "./ui-check/screens.ts";
 
 /** Interactive ARIA roles operated by pointer, keyboard, or gamepad. */
@@ -302,19 +302,6 @@ export function normalizeToUiFacts(frame: UiFacts | UiFrameSnapshot): UiFacts {
     },
     warnings: frame.warnings,
   };
-}
-
-/** One finding for each part in `plain`, the ones the frame draws with the engine's plain look (the renderer's `plainParts`). */
-export function plainPartFindings(plain: readonly string[], cell: UiCell, viewport: { readonly width: number; readonly height: number }): UiFinding[] {
-  return plain.map((part) => ({
-    rule: "plain-part",
-    paths: [part],
-    measured: `the part "${part}" has the engine's plain look, not the game's`,
-    prop: `parts["${part}"] of the skin given to setSkin`,
-    fix: "give the skin a part of this name, or name one of its own on the control (part=)",
-    cells: [cellName(cell)],
-    at: [{ cell: cellName(cell), viewport: [viewport.width, viewport.height], rect: null }],
-  }));
 }
 
 /** Zero-guesswork v2 findings checker over canonical `UiFacts` (deriving all `fix` hints here). */
