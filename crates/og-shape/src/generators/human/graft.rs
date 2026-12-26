@@ -623,6 +623,11 @@ pub fn fit(
     parts.push(parts::part("outer", &cloud, &outer, Some(&outer_uv), bound));
     cloud.whole = None;
     for (name, ts) in organs {
+        let front = ts
+            .as_flattened()
+            .iter()
+            .map(|&i| pos[i as usize].z)
+            .fold(f64::NEG_INFINITY, f64::max);
         let uv: Vec<_> = ts
             .as_flattened()
             .iter()
@@ -630,6 +635,11 @@ pub fn fit(
                 let p = template[i as usize];
                 if name == "eyes" {
                     eye_uv[i as usize]
+                } else if matches!(name, "upper" | "lower") {
+                    [
+                        ((front - pos[i as usize].z) / (0.03 * sx)).clamp(0.01, 0.99),
+                        0.5,
+                    ]
                 } else {
                     [
                         ((p.z + 0.09) / if name == "tongue" { 0.06 } else { 0.09 })

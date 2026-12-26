@@ -101,10 +101,24 @@ fn material(
             let [r, g, b] = c.map(|x| (x * k) as u8);
             Rgba([r, g, b, 255])
         })),
+        "upper" | "lower" => {
+            // The lips shelter molars from direct light even when a scene
+            // uses shadowless fill. Attenuate enamel along the dental arch.
+            pbr["roughnessFactor"] = json!(0.74);
+            let enamel = if name == "upper" {
+                [197., 184., 167.]
+            } else {
+                [145., 128., 113.]
+            };
+            Some(RgbaImage::from_fn(128, 4, |x, _| {
+                let depth = x as f64 / 127.;
+                let shade = 0.15 + 0.85 * (-(depth / 0.46).powi(2)).exp();
+                let [r, g, b] = enamel.map(|c| (c * shade) as u8);
+                Rgba([r, g, b, 255])
+            }))
+        }
         _ => {
             pbr["baseColorFactor"] = match name {
-                "upper" => json!([0.31, 0.25, 0.2, 1]),
-                "lower" => json!([0.114, 0.09, 0.071, 1]),
                 "gums" => json!([0.08, 0.017, 0.016, 1]),
                 _ => json!([0.015, 0.009, 0.007, 1]),
             };
@@ -123,11 +137,7 @@ fn material(
         );
         pbr["baseColorTexture"] = json!({"index":append(out,"textures",json!({"source":image}))});
     }
-    let mut mat = json!({"name":format!("face.{name}"),"pbrMetallicRoughness":pbr,"extras":{"ogMaterial":extra}});
-    if matches!(name, "lining" | "tongue") {
-        mat["emissiveTexture"] = pbr["baseColorTexture"].clone();
-        mat["emissiveFactor"] = json!([0.083, 0.073, 0.073]);
-    }
+    let mat = json!({"name":format!("face.{name}"),"pbrMetallicRoughness":pbr,"extras":{"ogMaterial":extra}});
     Ok(append(out, "materials", mat))
 }
 
