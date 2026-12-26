@@ -43,7 +43,8 @@ impl DrawCtx<'_> {
         lists: &[DrawList; 2],
         plan: crate::shadow_cache::Plan,
         frustum: &Frustum,
-        view: u32,
+        // Each list's meshlet view (0: none).
+        views: [u32; 2],
         stats: &mut FrameStats,
         casting: Casting,
         // How far from the camera the pass's receivers lie (a cascade's
@@ -68,17 +69,21 @@ impl DrawCtx<'_> {
         stats.shadow_cached += plan.cached() as u32;
         // The sun's cascade this pass draws (`None`: a local light's face).
         let cascade = (slot < crate::frame::CASCADES).then_some(slot as u32);
-        // Static geometry cached in `KeptLayer`: clustered meshlets and
-        // terrain levels (drawn during `plan.draw_static` and NOT redrawn in
-        // dynamic overlay passes).
+        // A list's clustered casters.
+        let draw_clusters =
+            |pass: &mut crate::gpu::bundle::Draws, view: u32, stats: &mut FrameStats| {
+                if view > 0
+                    && let Some(m) = r.rw.visibility.meshlet.as_ref()
+                {
+                    stats.draw_calls += m.draw_shadow(pass, batches, view, |b| {
+                        &r.rw.cache.materials[b.material].bind_group
+                    });
+                }
+            };
+        // Static geometry cached in `KeptLayer`: still covers and terrain
+        // levels (drawn during `plan.draw_static` and NOT redrawn in dynamic
+        // overlay passes).
         let draw_static_rest = |pass: &mut crate::gpu::bundle::Draws, stats: &mut FrameStats| {
-            if view > 0
-                && let Some(m) = r.rw.visibility.meshlet.as_ref()
-            {
-                stats.draw_calls += m.draw_shadow(pass, batches, view, |b| {
-                    &r.rw.cache.materials[b.material].bind_group
-                });
-            }
             // The still covers' copies: static casters, kept with the terrain.
             if matches!(casting, Casting::Every | Casting::Shelter) {
                 let (n, _) = r.world.scatter.get().map_or(Default::default(), |x| {
@@ -160,7 +165,7 @@ impl DrawCtx<'_> {
         // casters put back, `over_kept`), then `list`, static rest
         // (`draw_static_rest`) and/or dynamic rest (`draw_dynamic_rest`).
         let draw = |encoder: &mut crate::Encoder,
-                    list: Option<&DrawList>,
+                    list: Option<(&DrawList, u32)>,
                     static_rest: bool,
                     dynamic_rest: bool,
                     over_kept: bool,
@@ -195,7 +200,7 @@ impl DrawCtx<'_> {
                     } else if target.square.is_some() {
                         keep.clear(d);
                     }
-                    let Some(list) = list else { return };
+                    let Some((list, view)) = list else { return };
                     d.set_bind_group(
                         0,
                         &r.shadows.shadow_bind_group,
@@ -215,6 +220,7 @@ impl DrawCtx<'_> {
                         oit: None,
                         diffused: false,
                     });
+                    draw_clusters(d, view, stats);
                     if static_rest {
                         draw_static_rest(d, stats);
                     }
@@ -229,7 +235,14 @@ impl DrawCtx<'_> {
         if plan.draw_static {
             // Static pass: includes static instances, static meshlets, and
             // terrain (plus dynamic casters when uncached `plan.single()`).
-            draw(encoder, Some(&lists[0]), true, plan.single(), false, stats);
+            draw(
+                encoder,
+                Some((&lists[0], views[0])),
+                true,
+                plan.single(),
+                false,
+                stats,
+            );
         }
         if plan.save {
             keep.save(encoder, kept());
@@ -237,7 +250,14 @@ impl DrawCtx<'_> {
         // Dynamic overlay pass: restores kept static shadow (which already
         // contains static meshlets & terrain) and draws ONLY dynamic casters.
         if plan.over_kept() {
-            draw(encoder, Some(&lists[1]), false, true, true, stats);
+            draw(
+                encoder,
+                Some((&lists[1], views[1])),
+                false,
+                true,
+                true,
+                stats,
+            );
         } else if plan.restore {
             draw(encoder, None, false, false, true, stats);
         }
