@@ -176,7 +176,10 @@ fn lightning_and_surfaces(
         puddles: st.puddles,
         snow: st.snow_depth / st.snow_cover.max(1e-3),
         shelter: st.shelter_size,
-        dust: st.dust,
+        // (Thinner than this it moves one pixel in two hundred by two levels
+        // of 255, and would cost what a storm's does until rain washes the
+        // last of it off.)
+        dust: if st.dust < 1.0 / 256.0 { 0.0 } else { st.dust },
         dust_color: rgb(&st.dust_color),
         snow_depth: st.snow_depth,
         ..Default::default()
