@@ -237,6 +237,7 @@ impl MeshAllocator {
             full: false,
             has_positions: false,
             compact: None,
+            scattered: None,
             indices: self.empty_indices.clone(),
             index_count: 0,
             revision,

@@ -81,7 +81,7 @@ fn unorm16(x: f32) -> u16 {
     (x.clamp(0.0, 1.0) * 65535.0).round() as u16
 }
 
-fn snorm16(x: f32) -> i16 {
+pub(crate) fn snorm16(x: f32) -> i16 {
     (x.clamp(-1.0, 1.0) * 32767.0).round() as i16
 }
 
