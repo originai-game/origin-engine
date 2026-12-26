@@ -723,6 +723,58 @@ fn inv7_scroll_flex_row_text_wraps_inside_viewport() {
     );
 }
 
+/// A padded row that wraps, as wide as its content inside another box as wide as
+/// its own, keeps its padding: its items stay on one line.
+#[test]
+fn a_nested_fit_content_row_keeps_its_padding() {
+    let pack = Pack::default_pack();
+    let mut tree = Tree::new();
+    tree.resize(360.0, 240.0);
+    tree.set_resolver(Box::new(ClassesResolver::new(
+        Classes::from_compiled(&pack.compiled_theme(false)),
+        Env {
+            window: [360.0, 240.0],
+            ..Env::default()
+        },
+    )));
+    let nested = [
+        (1, 0, "w-[360px] flex-col items-end"),
+        (2, 1, "flex-col items-end"),
+        (3, 2, "flex-row flex-wrap gap-x-5 px-4 py-1"),
+        (4, 3, "w-[92px] h-8"),
+        (5, 3, "w-[74px] h-8"),
+    ];
+    let ops: Vec<UiOp> = nested
+        .into_iter()
+        .flat_map(|(id, parent, class)| {
+            [
+                UiOp::Create(UiCreateOp {
+                    id,
+                    tag: UiHostTag::View,
+                }),
+                UiOp::SetClass(UiTextOp {
+                    id,
+                    text: class.into(),
+                }),
+                UiOp::Insert(UiInsertOp {
+                    parent,
+                    child: id,
+                    before: u32::MAX,
+                }),
+            ]
+        })
+        .collect();
+    tree.apply(&ops).unwrap();
+    tree.present(
+        &mut Collection::new(),
+        &mut Atlas::default(),
+        &IconAtlas::default(),
+    );
+    let row = tree.op_box(3).expect("row bounds");
+    // 92 + 20 + 74, and 16 on each side.
+    assert_eq!([row[2], row[3]], [218.0, 40.0], "row={row:?}");
+}
+
 /// A positive `z-index` descendant (e.g. a `z-10` nameplate or corner badge)
 /// inside a framed element with `FrameLayer::Over` must escape above its
 /// ancestor's bezel while normal `z-auto` children stay underneath the bezel:

@@ -1442,6 +1442,9 @@ fn determine_container_main_size(
     let outer_main_size: f32 = constants.node_outer_size.main(constants.dir).unwrap_or_else(|| {
         match available_space.main(dir) {
             AvailableSpace::Definite(main_axis_available_space) => {
+                // Origin Engine: the space came without the container's insets, and every size
+                // compared to it below has them.
+                let main_axis_available_space = main_axis_available_space + main_content_box_inset;
                 let main_axis_gap = constants.gap.main(constants.dir);
                 let item_main_length = |child: &FlexItem| {
                     let padding_border_sum = (child.padding + child.border).main_axis_sum(constants.dir);
