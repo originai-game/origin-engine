@@ -339,6 +339,7 @@ impl Renderer {
                     |_| 0,
                 )
                 + m.compact.as_ref().map_or(0, |(b, _)| b.size())
+                + m.scattered.as_ref().map_or(0, wgpu::Buffer::size)
         };
         let cache = &self.rw.cache;
         let visibility = &self.rw.visibility;

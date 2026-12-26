@@ -53,12 +53,24 @@ struct ScatterUniform {
 // The trample map (trample.rs; wind_lean.wgsl vegetation_trample).
 @group(2) @binding(4) var scatter_trample_tex: texture_2d<f32>;
 
-struct ScatterVertex {
+// A scattered mesh's vertex (gpu.rs `ScatterVertex`), its normal octahedral.
+struct ScatterVertexIn {
   @location(0) position: vec3<f32>,
-  @location(1) normal: vec3<f32>,
+  @location(1) normal: vec2<f32>,
   @location(2) uv: vec2<f32>,
   @location(3) color: vec4<f32>,
 };
+
+struct ScatterVertex {
+  position: vec3<f32>,
+  normal: vec3<f32>,
+  uv: vec2<f32>,
+  color: vec4<f32>,
+};
+
+fn scatter_unpacked(v: ScatterVertexIn) -> ScatterVertex {
+  return ScatterVertex(v.position, oct_decode(v.normal), v.uv, v.color);
+}
 
 // A copy's transform: its columns' xyz (instance.wgsl).
 struct ScatterInstance {

@@ -328,6 +328,10 @@ impl Renderer {
         let mut estimated_meshlet_bytes = 0u64;
         let mut deferred_meshes = 0;
         if !pending_meshes.is_empty() {
+            let mut scattered = vec![false; mesh_count];
+            for mesh in scene.world.scatters.iter().flat_map(|s| s.meshes()) {
+                scattered[mesh.index()] = true;
+            }
             let mut any_freed = false;
             let mut remaining = Vec::with_capacity(pending_meshes.len());
             for i in pending_meshes {
@@ -335,7 +339,7 @@ impl Renderer {
                 if mesh.vertices.is_empty() && mesh.indices.is_empty() && !scene.mesh_simulated(i) {
                     let prev_rev = self.rw.cache.meshes[i].revision;
                     let rev = revisions[i];
-                    any_freed |= self.upload_mesh_slot(scene, i, rev);
+                    any_freed |= self.upload_mesh_slot(scene, i, rev, false);
                     if prev_rev != rev {
                         let source = skin_source(scene, i)?;
                         morphs_moved |= self.set_skin(scene, i, source.as_deref());
@@ -379,7 +383,7 @@ impl Renderer {
                 let (estimate, meshlet_est, slab_verts, slab_indices) = estimate_mesh_upload_bytes(
                     scene,
                     i,
-                    pooled,
+                    (pooled, scattered[i]),
                     self.rw.cache.surfaces[i].as_ref(),
                     self.rw.cache.strands[i].as_ref(),
                     level,
@@ -423,7 +427,7 @@ impl Renderer {
             for &i in &to_upload {
                 let prev_rev = self.rw.cache.meshes[i].revision;
                 let rev = revisions[i];
-                any_freed |= self.upload_mesh_slot(scene, i, rev);
+                any_freed |= self.upload_mesh_slot(scene, i, rev, scattered[i]);
                 if prev_rev != rev {
                     let source = skin_source(scene, i)?;
                     morphs_moved |= self.set_skin(scene, i, source.as_deref());
@@ -1492,7 +1496,7 @@ fn meshlet_pool_estimate(scene: &RenderScene, i: usize, pooled: bool) -> u64 {
 fn estimate_mesh_upload_bytes(
     scene: &RenderScene,
     i: usize,
-    pooled: bool,
+    (pooled, scattered): (bool, bool),
     existing_surface: Option<&surface::SurfaceMesh>,
     existing_strands: Option<&strands::StrandMesh>,
     level: u32,
@@ -1526,16 +1530,24 @@ fn estimate_mesh_upload_bytes(
         let est = v * (std::mem::size_of::<Vertex>() as u64 + 12) + idx * 4 + skin_bytes;
         return (est, 0, 0, 0);
     }
+    // Its copies' vertices, beside the clusters' where it has them.
+    let copies = match scattered {
+        true => v * std::mem::size_of::<crate::ScatterVertex>() as u64,
+        false => 0,
+    };
     let compact = scene.mesh_encodings()[i] == VertexEncoding::Compact
         && scene.skins()[i].is_none()
         && scene.morphs()[i].is_none();
     if compact {
         let bytes = v * std::mem::size_of::<crate::mesh::compact::CompactVertex>() as u64 + idx * 4;
-        return (bytes, 0, 0, 0);
+        return (bytes + copies, 0, 0, 0);
+    }
+    if scattered && !pooled {
+        return (copies + idx * 4 + skin_bytes, 0, 0, 0);
     }
     if pooled {
         let meshlet = meshlet_pool_estimate(scene, i, true);
-        return (meshlet + idx * 4 + skin_bytes, meshlet, 0, idx);
+        return (meshlet + copies + idx * 4 + skin_bytes, meshlet, 0, idx);
     }
     let full = v * (std::mem::size_of::<Vertex>() as u64 + std::mem::size_of::<[f32; 3]>() as u64)
         + idx * 4

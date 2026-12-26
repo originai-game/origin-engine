@@ -135,7 +135,8 @@ impl Renderer {
 
     pub(super) fn prepare_full_meshes(&mut self, scene: &RenderScene, batches: &[Batch]) {
         // The f32 vertices of compact meshes drawn without their compact
-        // ones: by a material that is not plain, skinned or scattered.
+        // ones, and of scattered meshes drawn otherwise: by a material that
+        // is not plain, or skinned.
         let full_key = (
             scene.id(),
             self.rw.instances.sorted.revisions().structure,
@@ -166,12 +167,6 @@ impl Renderer {
                 full.push(m);
             }
         }
-        for s in &scene.world.scatters {
-            let m = s.mesh.index();
-            if needs_full(m) {
-                full.push(m);
-            }
-        }
         // A lake drawn over its outline's mesh reads its f32 vertices.
         for w in &scene.world.water {
             if let crate::WaterForm::Lake(crate::LakeForm {
@@ -185,6 +180,9 @@ impl Renderer {
         }
         for mesh in full {
             self.ensure_full(scene, mesh);
+        }
+        for mesh in scene.world.scatters.iter().flat_map(|s| s.meshes()) {
+            self.ensure_scattered(scene, mesh.index());
         }
         // Non-compact meshes drawn in standard batches (including pooled
         // meshlet meshes falling back to a non-meshlet shadow/occluder pass)

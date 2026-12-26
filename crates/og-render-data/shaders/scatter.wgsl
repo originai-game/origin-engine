@@ -68,19 +68,19 @@ fn scatter_hook(in: ScatterOut, front: bool) -> Hook {
 override SCATTER_PREPASS: bool = false;
 
 @vertex
-fn vs(v: ScatterVertex, i: ScatterInstance) -> ScatterOut {
-  return scatter_vertex(v, scatter_placed(i), SCATTER_RIGID, false, false, ScatterRoots(), vec2f(0.0));
+fn vs(v: ScatterVertexIn, i: ScatterInstance) -> ScatterOut {
+  return scatter_vertex(scatter_unpacked(v), scatter_placed(i), SCATTER_RIGID, false, false, ScatterRoots(), vec2f(0.0));
 }
 
 // A foliage mesh's copy (pipelines.rs FOLIAGE_KIND).
 @vertex
-fn vs_foliage(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage) -> ScatterOut {
-  return scatter_vertex(v, scatter_placed(i), f, true, false, ScatterRoots(), vec2f(0.0));
+fn vs_foliage(v: ScatterVertexIn, i: ScatterInstance, f: ScatterFoliage) -> ScatterOut {
+  return scatter_vertex(scatter_unpacked(v), scatter_placed(i), f, true, false, ScatterRoots(), vec2f(0.0));
 }
 
 @vertex
-fn vs_rooted(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, roots: ScatterRoots, @location(15) seeds: vec2f) -> ScatterOut {
-  return scatter_vertex(v, scatter_placed(i), f, true, true, roots, seeds);
+fn vs_rooted(v: ScatterVertexIn, i: ScatterInstance, f: ScatterFoliage, roots: ScatterRoots, @location(15) seeds: vec2f) -> ScatterOut {
+  return scatter_vertex(scatter_unpacked(v), scatter_placed(i), f, true, true, roots, seeds);
 }
 
 fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, foliage: bool, rooted: bool, roots: ScatterRoots, seeds: vec2f) -> ScatterOut {

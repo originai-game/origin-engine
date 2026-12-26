@@ -347,21 +347,18 @@ fn card_shadow(
 }
 
 /// The scattered meshes', impostors' and crowd cards' vertex buffers.
-const MESH_BUFFERS: &[Option<wgpu::VertexBufferLayout<'static>>] =
-    &[Some(crate::VERTEX_LAYOUT), Some(crate::INSTANCE_LAYOUT)];
+const MESH_BUFFERS: &[Option<wgpu::VertexBufferLayout<'static>>] = &[
+    Some(crate::SCATTER_VERTEX_LAYOUT),
+    Some(crate::INSTANCE_LAYOUT),
+];
 /// A foliage mesh's: its foliage stream third ([`FOLIAGE_KIND`]).
 const FOLIAGE_BUFFERS: &[Option<wgpu::VertexBufferLayout<'static>>] = &[
-    Some(crate::VERTEX_LAYOUT),
+    Some(crate::SCATTER_VERTEX_LAYOUT),
     Some(crate::INSTANCE_LAYOUT),
     Some(crate::FOLIAGE_LAYOUT),
 ];
 const ROOTED_BUFFERS: &[Option<wgpu::VertexBufferLayout<'static>>] = &[
-    // Scatter derives its tangent from derivatives. Bind the attachment
-    // phases instead at location 15, keeping the shared vertex stride.
-    Some(wgpu::VertexBufferLayout {
-        attributes: crate::VERTEX_LAYOUT.attributes.split_at(4).0,
-        ..crate::VERTEX_LAYOUT
-    }),
+    Some(crate::SCATTER_VERTEX_LAYOUT),
     Some(wgpu::VertexBufferLayout {
         array_stride: 2 * crate::INSTANCE_STRIDE,
         step_mode: wgpu::VertexStepMode::Instance,
