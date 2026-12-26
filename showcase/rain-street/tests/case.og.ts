@@ -50,7 +50,7 @@ test("the case can be solved with no model, after a wrong and a thin accusation"
 
   s.talk("officer", [-7.7, -2.9, NORTH]);
   s.pick(3, "officer.rule");
-  s.accuse("小高", "梅姨看见的人影", "面家的小票", "面家的小票"); s.at(0.2, "wait:2:state:ending==wrong"); s.at(0.8, "ui:activate:#again");
+  s.accuse("gao", "mei.saw", "register", "register"); s.at(0.2, "wait:2:state:ending==wrong"); s.at(0.8, "ui:activate:#again");
 
   s.look("umbrella", [-9.2, -6.0, EAST]);
   s.look("safe", [-8.6, -10.6, NORTH]);
@@ -61,9 +61,9 @@ test("the case can be solved with no model, after a wrong and a thin accusation"
   s.talk("gao", [1.9, 2.9, SOUTH]); s.pick(3, "gao.tape"); s.leave();
 
   s.talk("officer", [-7.7, -2.9, NORTH]);
-  s.accuse("宋柏年", "梅姨看见的人影", "药秤的打印记录", "押出去的处方章"); s.at(0.2, "wait:2:state:ending==thin"); s.at(0.8, "ui:activate:#again");
+  s.accuse("song", "mei.saw", "scale", "song.pledge"); s.at(0.2, "wait:2:state:ending==thin"); s.at(0.8, "ui:activate:#again");
   s.talk("officer", [-7.7, -2.9, NORTH]);
-  s.accuse("宋柏年", "小高认出了伞", "药秤的打印记录", "撕下的当票"); s.at(0.2, "wait:2:state:ending==solved");
+  s.accuse("song", "gao.tape", "scale", "pledge"); s.at(0.2, "wait:2:state:ending==solved");
   // Over again: nothing is known.
   s.at(1, "ui:activate:#restart"); s.at(1, "expect:state:found==0"); s.at(0, "expect:state:ending==none"); s.at(0.1, "quit");
 
