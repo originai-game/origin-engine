@@ -975,7 +975,7 @@ pub fn settlement(
     }
 }
 
-/// The weathering of the cliffs stage a face is of, if it says any.
+/// The cliffs stage a face is of.
 fn cliffs_stage(d: &wire::TerrainDesc, stage: Option<usize>) -> Option<&wire::CliffsDesc> {
     (d.stages.iter())
         .filter_map(|s| match s {
@@ -985,6 +985,7 @@ fn cliffs_stage(d: &wire::TerrainDesc, stage: Option<usize>) -> Option<&wire::Cl
         .nth(stage?)
 }
 
+/// The weathering of the cliffs stage a face is of, if it says any.
 fn weathered(d: &wire::TerrainDesc, stage: Option<usize>) -> Option<&wire::CliffWeatheringDesc> {
     cliffs_stage(d, stage)?.weathering.as_ref()
 }
