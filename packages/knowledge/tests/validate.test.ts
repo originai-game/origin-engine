@@ -34,7 +34,7 @@ test("the platform payload is valid and hashes only the pack whose bytes changed
   const hashes = packs(files);
   expect(Object.keys(hashes)).toEqual(["game", "scaffold:origin-engine-ts"]);
   expect(files.filter(f => f.path.startsWith("game/")).map(f => f.path)).toEqual(["game/vfx/catalogue.json"]);
-  const changed = packs(files.map(f => f.path === "game/vfx/catalogue.json" ? { ...f, bytes: new TextEncoder().encode("[]\n") } : f));
+  const changed = packs(files.map(f => f.path === "game/vfx/catalogue.json" ? { ...f, bytes: new TextEncoder().encode("[{}]\n") } : f));
   expect(changed.game).not.toBe(hashes.game);
   expect(changed["scaffold:origin-engine-ts"]).toBe(hashes["scaffold:origin-engine-ts"]);
   const roots = copy();
