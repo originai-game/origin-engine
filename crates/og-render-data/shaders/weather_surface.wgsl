@@ -343,12 +343,20 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   // Under a roof: dry, no puddles, no snow (the drip line softened). Dust
   // is blown in under it, thinner. The shore's wet reaches under one.
   var open = 1.0;
-  if (max(max(max(w.x, w.y), w.z), dust) > 0.0) { open = weather_open(p_frame, geo); }
+  let wetted = max(max(w.x, w.y), w.z);
+  if (wetted > 0.0) { open = weather_open(p_frame, geo); }
   // (How much snow the weather has laid, open to the sky or not: how much
   // of it reaches here is snow_layer's.)
   let fall = w.z;
   w *= open;
-  dust *= mix(0.45, 1.0, open);
+  if (dust > 0.0) {
+    // (Where the ground is wet its answer is at hand, and serves the dust too:
+    // the one gives way to the other before the wet shows.)
+    let damp = smoothstep(0.0, 0.05, wetted);
+    var under = open;
+    if (damp < 1.0) { under = mix(dust_open(p_frame, geo), open, damp); }
+    dust *= mix(0.45, 1.0, under);
+  }
   // (Water stands on it as on the ground, once it is as wet.)
   if (own) {
     w = vec4<f32>(weather_own * amount, w.y * weather_own, lies.x, w.w);
