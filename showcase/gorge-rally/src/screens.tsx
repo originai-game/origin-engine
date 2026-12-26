@@ -66,12 +66,14 @@ export const Logo = () => (
   </View>
 );
 
-/** The pause menu's ground: a black door panel in from the edge, striped along its lean. */
+/** The pause menu's ground: a black door panel in from the edge, striped along its lean. Each stripe is a wider panel under it, so all of them bleed off the screen. */
 export const PausePanel = () => (
-  <View part="panel-dark" class="absolute inset-y-0 -left-28 w-[42rem] phone:w-[27rem] -skew-x-12 pointer-events-none">
-    <View part="stripe-orange" class="absolute inset-y-0 -right-4 w-4 phone:-right-2 phone:w-2" />
-    <View part="stripe-cream" class="absolute inset-y-0 -right-7 w-1.5 phone:-right-4 phone:w-1" />
-  </View>
+  <>
+    <View part="stripe-cream" class="absolute inset-y-0 -left-28 w-[43.75rem] phone:w-[28rem] -skew-x-12 pointer-events-none" />
+    <View part="stripe-dark" class="absolute inset-y-0 -left-28 w-[43.375rem] phone:w-[27.75rem] -skew-x-12 pointer-events-none" />
+    <View part="stripe-orange" class="absolute inset-y-0 -left-28 w-[43rem] phone:w-[27.5rem] -skew-x-12 pointer-events-none" />
+    <View part="panel-dark" class="absolute inset-y-0 -left-28 w-[42rem] phone:w-[27rem] -skew-x-12 pointer-events-none" />
+  </>
 );
 
 /** The clock as it stands while the game is held. */

@@ -2,7 +2,7 @@
 // left, the co-driver's next calls, the speed, and how far along the stage the
 // truck is. The road and the truck keep the middle of the screen.
 import { og } from "@origingame/engine";
-import { Show, Text, View, t, useRead, useRecord, useResource } from "@origingame/engine/ui";
+import { Show, Text, View, t, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
 import { START, course } from "./course.ts";
 import { Rally } from "./rally.ts";
 import { NotePlate, Plate, Strip, Symbol } from "./roadbook.tsx";
@@ -43,6 +43,7 @@ export const Notes = () => {
   const next = note(0), after = Array.from({ length: AFTER }, (_, k) => note(k + 1));
   return (
     <View class="flex-col items-center gap-2 mt-1">
+      <Progress under />
       <Show when={r()?.phase === 0}>
         <Plate class="size-40 phone:size-24"><Text part="count" class="-skew-x-12">{String(Math.max(1, Math.ceil((r()?.countdown ?? 3) - 0.5)))}</Text></Plate>
       </Show>
@@ -89,7 +90,13 @@ export const Dash = () => {
   );
 };
 
-export const Progress = () => {
+/** Over the notes on a narrow screen, where the speed takes the bottom; else along the bottom. */
+export const Progress = (props: { under?: boolean }) => {
+  const viewport = useViewport();
+  return <Show when={(viewport().width < 600) === (props.under === true)}><Stage /></Show>;
+};
+
+const Stage = () => {
   const done = useRead((world) => { const r = world.resource(Rally), c = course(world); return r.ok ? Math.max(0, Math.min(1, (r.value.along - START) / (c.finish - START))) : 0; });
   return (
     <View part="stage" class="relative w-[34rem] phone:w-64 h-2.5 phone:h-1.5 mb-3 -skew-x-12" label={t("hud.stage")}>

@@ -38,7 +38,7 @@ export default og.game({
     must(world.insert(score, og.AudioSource, { sound: must(og.load.sound(world, "base/sounds/score")), bus: "music", loop: true, volume: 0.5 }));
     startUi(world);
   },
-  ui: (world) => mountUi(world, { topStart: Clock, top: Notes, bottom: Progress, bottomEnd: Dash }),
+  ui: (world) => mountUi(world, { topStart: Clock, top: Notes, bottom: () => Progress({}), bottomEnd: Dash }),
   facts: (world) => {
     const r = must(world.resource(Rally)), ride = must(world.resource(Ride));
     return { phase: r.phase, along: r.along, off: r.off, split: r.split, clock: r.clock, left: r.left, penalty: r.penalty, depth: ride.depth, surface: ride.surface };

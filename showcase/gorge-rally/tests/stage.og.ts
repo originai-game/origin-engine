@@ -4,18 +4,17 @@ import { runPlaytest } from "@origingame/engine/playtest";
 // The test driver steers, brakes and accelerates as a player does.
 test("the stage can be driven from the line to the finish", async () => {
   const run = await runPlaytest({
-    commands: "0.3:ui:activate:#start;0.4:pilot:1;1:wait:260:state:phase==2;5:dump_ui:end.json;5.1:quit",
+    commands: "wait:5:ui:text:Start;ui:activate:#start;wait:10:state:phase==1;pilot:1;wait:260:state:phase==2;wait:10:ui:text:Run it again;quit",
     require: ["the truck finishes the stage", "the truck passes a split", "the truck fords the river"],
   });
-  const shown = run.json<{ elements: { id: string }[] }>("end.json").elements.map((e) => e.id);
-  expect(shown, "the results are up").toContain("retry");
+  expect(run.quit, "the results are up").toBe(true);
 });
 
 test("a truck left on the line runs out of time, pauses hold the clock, and a retry starts afresh", async () => {
   await runPlaytest({
     commands: [
-      "0.3:ui:activate:#start;6:key_down:Escape;6.1:key_up:Escape;8:expect:state:clock<2.6;8.1:ui:activate:#resume;10:expect:state:clock>3.5",
-      "10.1:wait:120:state:phase==3;14:expect:ui:text:Out of time;14.1:ui:activate:#retry;14.8:expect:state:phase==0;14.8:expect:state:clock==0;19:expect:state:phase==1;19.1:quit",
+      "wait:5:ui:text:Start;ui:activate:#start;wait:20:state:clock>2;key_down:Escape;wait:0.1;key_up:Escape;wait:2;expect:state:clock<2.3;ui:activate:#resume;wait:5:state:clock>2.5",
+      "wait:120:state:phase==3;wait:10:ui:text:Out of time;ui:activate:#retry;wait:5:state:phase==0;expect:state:clock==0;wait:20:state:phase==1;quit",
     ].join(";"),
     require: ["the time runs out"],
   });
