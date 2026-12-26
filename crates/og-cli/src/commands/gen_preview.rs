@@ -260,7 +260,7 @@ impl crate::action::Action for PreviewTerrainAction {
         if let Some(c) = report["cliffs"].as_object() {
             let _ = writeln!(
                 human,
-                "  rock faces (cliffs, falls, river steps): {}, {} triangles, {} MB as cooked",
+                "  rock faces (cliffs, falls, river steps): {}, {} triangles, {} MB as cooked; a lower `fracture` and a larger `bed` and `joint` in the `cliffs` stage make fewer",
                 c["faces"], c["triangles"], c["megabytes"]
             );
         }
