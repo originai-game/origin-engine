@@ -278,6 +278,13 @@ impl Ui {
                                 "clip".into(),
                                 json!([cx0, cy0, cx1 - cx0, cy1 - cy0].map(|v| v * unit)),
                             );
+                            if n.clipped {
+                                let [x0, y0, x1, y1] = n.bounds;
+                                d.insert(
+                                    "bounds".into(),
+                                    json!([x0, y0, x1 - x0, y1 - y0].map(|v| v * unit)),
+                                );
+                            }
                         }
                         // Its text as drawn, for reading its ground in a
                         // frame: the ink as sRGB 0-255 with alpha 0-1, the
