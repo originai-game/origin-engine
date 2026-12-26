@@ -36,6 +36,8 @@ export function startPlayer(world: World, doors: readonly DoorSpec[]): void {
   must(world.insert(talk, og.VirtualCamera, { enabled: false, priority: 1, fov: 33, blendTime: 0.7, focus: 1.35, focusRange: 0.55 }));
   // A soft lamp from over his shoulder, so a face against the light is still read.
   must(world.insert(must(world.spawn({ name: "view/key" })), og.PointLight, { color: { r: 1, g: 0.86, b: 0.7 }, intensity: 0, distance: 3.2, radius: 0.3 }));
+  // What the street would send back into the shadowed side of a face, cold and a seventh as strong.
+  must(world.insert(must(world.spawn({ name: "view/fill" })), og.PointLight, { color: { r: 0.62, g: 0.78, b: 1 }, intensity: 0, distance: 3.2, radius: 0.5 }));
 }
 
 /** While someone speaks, the view stands beside the two of them at the speaker's eyes: head and chest, clear of his back, to the left of the questions. */
@@ -43,8 +45,10 @@ export const TalkView = defineSystem("TalkView", { reads: [Speaking, og.Transfor
   const who = must(world.resource(Speaking)).who as Who | "", view = world.find("view/talk")!;
   if (must(world.get(view, og.VirtualCamera)).enabled === (who !== "")) return;
   must(world.set(view, og.VirtualCamera, { enabled: who !== "" }));
-  const key = world.find("view/key")!, outside = !must(world.resource(Speaking)).indoors;
-  must(world.set(key, og.PointLight, { intensity: who ? (outside ? 200 : 9) / 28571 : 0 }));
+  const key = world.find("view/key")!, fill = world.find("view/fill")!, outside = !must(world.resource(Speaking)).indoors;
+  const strength = who ? (outside ? 200 : 9) / 28571 : 0;
+  must(world.set(key, og.PointLight, { intensity: strength }));
+  must(world.set(fill, og.PointLight, { intensity: strength / 7 }));
   if (!who) return;
   const at = must(world.get(world.find(who)!, og.Transform)).position, me = must(world.get(world.find("detective")!, og.Transform)).position;
   const { eye, view: side } = POSTS[who];
@@ -55,6 +59,8 @@ export const TalkView = defineSystem("TalkView", { reads: [Speaking, og.Transfor
   must(world.set(view, og.Transform, { position: from, quaternion: og.transform.lookAt(from, to) }));
   const lit = turned + side * 0.5;
   must(world.set(key, og.Transform, { position: { x: at.x + math.sin(lit) * 1.5, y: at.y + eye + 0.45, z: at.z + math.cos(lit) * 1.5 } }));
+  const dark = turned - side * 1.1;
+  must(world.set(fill, og.Transform, { position: { x: at.x + math.sin(dark) * 1.5, y: at.y + eye, z: at.z + math.cos(dark) * 1.5 } }));
 });
 
 export const Player = defineSystem(
