@@ -5,7 +5,8 @@
 use og_api::wire;
 use og_shape::generators::plant::{
     self, Bark, BarkPattern, Branch, Canopy, CrownShape, Flowers, Growth, Kind, LEVELS, LeafKind,
-    LeafOutline, LeafShape, Leaves, Level, Plant, PlantLook, PlantMesh, UpperBark, Veteran,
+    LeafOutline, LeafShape, Lean, Leaves, Level, Loss, Plant, PlantLook, PlantMesh, UpperBark,
+    Veteran,
 };
 
 fn flatten_plant_part(mesh: &og_shape::generators::Mesh, wind: &[[f32; 8]]) -> wire::PlantMeshPart {
@@ -92,6 +93,17 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         snags: f64::from(d.veteran.snags),
         snag_length: f64::from(d.veteran.snag_length),
     };
+    let lean = Lean {
+        bearing: f64::from(d.lean.bearing).to_radians(),
+        crown: f64::from(d.lean.crown),
+        sweep: f64::from(d.lean.sweep).to_radians(),
+    };
+    let loss = Loss {
+        broken: f64::from(d.loss.broken),
+        dead: f64::from(d.loss.dead),
+        top: f64::from(d.loss.top),
+    };
+    let own = |p: Plant| plant::individual(&p, d.individual).plant;
     if let Some(k) = d.kind {
         if d.leaves.as_ref().is_some_and(|l| l.area_index.is_some()) {
             return Err("plant leaves area index is not read with a kind, whose leaves are its own: leave it out or describe the plant by levels".into());
@@ -102,14 +114,16 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         let (p, look): (Plant, PlantLook) = kind(k).plant();
         let fallback = wire::LeafSeason::default();
         return Ok((
-            Plant {
+            own(Plant {
                 botanical: d.botanical,
                 seed: d.seed,
                 stand: f64::from(d.stand),
                 veteran,
+                lean,
+                loss,
                 canopy,
                 ..p
-            },
+            }),
             Look {
                 translucency: look.translucency,
                 season: wire::LeafSeason {
@@ -174,6 +188,8 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         },
         stand: f64::from(d.stand),
         veteran,
+        lean,
+        loss,
         levels: d.levels,
         level,
         force_direction: d.force_direction.as_dvec3(),
@@ -267,7 +283,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         leaf_mesh: foliage_mesh(d.leaf_mesh)?,
         flower_mesh: foliage_mesh(d.flower_mesh)?,
     };
-    Ok((p, look))
+    Ok((own(p), look))
 }
 
 /// What `d` sheds.

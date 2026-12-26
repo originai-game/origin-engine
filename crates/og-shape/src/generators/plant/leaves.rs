@@ -13,6 +13,7 @@ use super::{PlantMesh, wind_of};
 use crate::generators::Mesh;
 
 use glam::{DQuat, DVec3};
+use og_core::hash::{mix64, unit24_of64};
 use og_core::math::double;
 use og_core::rng::Rng;
 
@@ -81,6 +82,33 @@ const LAMINA: [u32; 2] = [16, 8];
 // that covers a pixel.
 const BENT: [u32; 2] = [7, 2];
 
+/// How the leaves of each limb of `sk` differ from the crown's: all that
+/// grow on one of the trunk's limbs share its share of light, water and age,
+/// so it is darker or paler, and yellower where paler, than its neighbours.
+/// The mean over limbs is 1.
+fn limb_tints(p: &Plant, sk: &Skeleton) -> Vec<[f32; 3]> {
+    let by = (p.leaves).map_or(0.0, |l| l.color_variation.clamp(0.0, 1.0));
+    let mut out: Vec<[f32; 3]> = Vec::with_capacity(sk.limbs.len());
+    // A limb follows the one it leaves.
+    for (i, limb) in sk.limbs.iter().enumerate() {
+        out.push(match limb.parent {
+            None => [1.0; 3],
+            Some((from, _)) if sk.limbs[from].parent.is_some() => out[from],
+            Some(_) => {
+                let h = mix64(u64::from(p.seed) << 32 | i as u64);
+                let light = by * (unit24_of64(h) - 0.5);
+                let warm = by * (unit24_of64(mix64(h)) - 0.5) + light;
+                [
+                    1.0 + light + 0.4 * warm,
+                    1.0 + light,
+                    1.0 + light - 0.4 * warm,
+                ]
+            }
+        });
+    }
+    out
+}
+
 /// Every detail uses the same turns, colours and wind attachments.
 pub(super) fn grow_leaves(
     out: &mut PlantMesh,
@@ -98,6 +126,7 @@ pub(super) fn grow_leaves(
     let mut angles = rng.fork("petal angles");
     let mut variant = rng.fork("leaf variant");
     let env = sk.envelope.as_ref();
+    let limbs = limb_tints(p, sk);
     let mut spans = FoliageSpans::default();
     // Broad leaves are cut by their texture, so what grows beside them on
     // the same material reads one opaque spot of it.
@@ -118,8 +147,11 @@ pub(super) fn grow_leaves(
             let u = colour.next_f64() as f32;
             let shade =
                 1.0 + lv.color_variation.clamp(0.0, 1.0) * (colour.next_f64() as f32 - 0.5) * 0.6;
-            let c: [f32; 3] =
-                std::array::from_fn(|k| (lv.color[k] + (lv.color2[k] - lv.color[k]) * u) * shade);
+            // A leaf drawn alone, for its picture, grows on none.
+            let limb = limbs.get(leaf.limb).copied().unwrap_or([1.0; 3]);
+            let c: [f32; 3] = std::array::from_fn(|k| {
+                (lv.color[k] + (lv.color2[k] - lv.color[k]) * u) * shade * limb[k]
+            });
             let wind = wind_of(leaf.sway, leaf.origin, 1.0);
             let (len, width) = (leaf.size, leaf.size * lv.width);
             // A leaf turns to the light it sees: the sky, and in a crown

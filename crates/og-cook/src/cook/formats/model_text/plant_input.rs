@@ -3,8 +3,8 @@
 use super::*;
 use crate::cook::{formats::geometry, source_schemas::world::model::plant as input};
 use og_shape::generators::plant::{
-    Bark, BarkPattern, Branch, CrownShape, Flowers, Growth, Kind, LeafOutline, LeafShape, Leaves,
-    Level, Plant, UpperBark, Veteran,
+    Bark, BarkPattern, Branch, CrownShape, Flowers, Growth, Kind, LeafOutline, LeafShape, Lean,
+    Leaves, Level, Loss, Plant, UpperBark, Veteran,
 };
 
 pub(super) struct Look {
@@ -235,6 +235,20 @@ pub(super) fn plant(
             rounding: v.rounding.unwrap_or(p.veteran.rounding),
             snags: v.snags.unwrap_or(p.veteran.snags),
             snag_length: v.snag_length.unwrap_or(p.veteran.snag_length),
+        };
+    }
+    if let Some(l) = &d.lean {
+        p.lean = Lean {
+            bearing: l.bearing.unwrap_or(0.0).to_radians(),
+            crown: l.crown.unwrap_or(0.0),
+            sweep: l.sweep.unwrap_or(0.0).to_radians(),
+        };
+    }
+    if let Some(l) = &d.loss {
+        p.loss = Loss {
+            broken: l.broken.unwrap_or(0.0),
+            dead: l.dead.unwrap_or(0.0),
+            top: l.top.unwrap_or(0.0),
         };
     }
     p.levels = d.levels.unwrap_or(p.levels);

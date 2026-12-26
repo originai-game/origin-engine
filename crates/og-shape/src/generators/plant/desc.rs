@@ -112,6 +112,32 @@ pub struct Veteran {
     pub snag_length: f64,
 }
 
+/// What grew on one side of a tree and the slope under it made of its shape.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lean {
+    /// The way it leans, about +Y from +Z towards +X (radians).
+    pub bearing: f64,
+    /// How one-sided its crown is (0..1): at 1 the limbs on the far side
+    /// are three tenths as long as they would be, those on the near side a
+    /// third longer.
+    pub crown: f64,
+    /// How far its foot leans before the stem rights itself, over the lower
+    /// third of it (radians): a tree on a creeping slope.
+    pub sweep: f64,
+}
+
+/// What storms, shade and age took off a tree.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Loss {
+    /// The share of the limbs on its stem broken off short (0..1).
+    pub broken: f64,
+    /// The share of those left that are dead (0..1), the lower more often:
+    /// bare, most of their twigs gone. 1: the whole tree is.
+    pub dead: f64,
+    /// The share of its height snapped off the top (0..0.9).
+    pub top: f64,
+}
+
 /// The pattern a bark's texture draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarkPattern {
@@ -279,6 +305,8 @@ pub struct Plant {
     /// which shaded its lower limbs away; 0: it stood alone.
     pub stand: f64,
     pub veteran: Veteran,
+    pub lean: Lean,
+    pub loss: Loss,
     /// Levels of branches past the trunk, 0 to 3.
     pub levels: u32,
     pub level: [Level; LEVELS],
@@ -431,6 +459,8 @@ impl Default for Plant {
             growth: Growth::Deciduous,
             stand: 0.0,
             veteran: Veteran::default(),
+            lean: Lean::default(),
+            loss: Loss::default(),
             levels: 3,
             level: [
                 level(4.2, 0.2, 8, 8, 0.05, 6, 0.0, 0.0),
@@ -525,6 +555,27 @@ impl Plant {
         if v.snags > 0.0 && v.opening == 0.0 && self.stand == 0.0 {
             return Err(
                 "plant veteran snags needs limbs that died: give an opening or a stand".into(),
+            );
+        }
+        let (lean, loss) = (&self.lean, &self.loss);
+        if !lean.bearing.is_finite() {
+            return Err("plant lean bearing must be finite".into());
+        }
+        range("lean crown", lean.crown, 0.0, 1.0)?;
+        range("lean sweep", lean.sweep, 0.0, 1.2)?;
+        range("loss broken", loss.broken, 0.0, 1.0)?;
+        range("loss dead", loss.dead, 0.0, 1.0)?;
+        range("loss top", loss.top, 0.0, 0.9)?;
+        if lean.sweep > 0.0 && !(self.path.is_empty() && self.branches.is_empty()) {
+            return Err("plant lean sweep bends a stem of its own: leave it out with an authored path or branches".into());
+        }
+        let limbs = lean.crown > 0.0 || *loss != Loss::default();
+        if limbs
+            && (self.growth == Growth::Rosette || !self.branches.is_empty() || self.levels == 0)
+        {
+            return Err(
+                "plant lean crown and loss need limbs that grow from a stem: leave them out of a rosette, authored branches or a plant of no levels"
+                    .into(),
             );
         }
         range("force strength", self.force_strength, -2.0, 2.0)?;

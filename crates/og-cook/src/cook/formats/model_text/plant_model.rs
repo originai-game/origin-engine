@@ -50,18 +50,20 @@ pub(super) fn png(
 }
 
 /// Cooks plant `name` (described by `p`, materials by name in
-/// `material_index`) at `detail`, its crown as `canopy`: answers its root
-/// node (its levels its `MSFT_lod`) and the triangles it draws.
+/// `material_index`), the `individual`th of its set, at `detail`, its
+/// crown as `canopy`: answers its root node (its levels its `MSFT_lod`)
+/// and the triangles it draws.
 pub(super) fn cook(
     name: &str,
-    p: &input::Plant,
+    (p, individual): (&input::Plant, u32),
     models: &geometry::Models<'_>,
     material_index: &BTreeMap<String, usize>,
     detail: f64,
     canopy: Canopy,
     mut out: Out<'_>,
 ) -> Result<(serde_json::Value, usize), String> {
-    let (mut desc, look) = super::plant_input::plant(p, models)?;
+    let (desc, look) = super::plant_input::plant(p, models)?;
+    let mut desc = plant::individual(&desc, individual).plant;
     desc.canopy = canopy;
     let grown = plant(&desc, detail).map_err(|e| format!("plant '{name}': {e}"))?;
     let named = |m: &Option<String>| -> Result<Option<usize>, String> {

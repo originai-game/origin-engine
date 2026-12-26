@@ -9,6 +9,7 @@ use crate::cook::source_schemas::world::model as input;
 
 pub(crate) fn build(
     input: &input::GeometryModel,
+    individual: u32,
     detail: f64,
     canopy: og_shape::generators::Canopy,
     models: &geometry::Models<'_>,
@@ -171,7 +172,7 @@ pub(crate) fn build(
                 planted = true;
                 let (n, d) = super::plant_model::cook(
                     name,
-                    p,
+                    (p, individual),
                     models,
                     &material_index,
                     detail,

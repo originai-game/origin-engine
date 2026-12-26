@@ -3657,6 +3657,44 @@ pub struct PlantVeteranDesc {
     pub snagLength: f32,
 }
 
+/// What light from one side and the slope under it made of a tree's shape. Refused for authored branches; its crown also for a rosette.
+#[og::desc]
+pub struct PlantLeanDesc {
+    /// The way it leans, about +Y from +Z towards +X.
+    #[og::unit(deg)]
+    pub bearing: f32,
+    /// How one-sided its crown is (0..1): at 1 the limbs on the far side are three tenths as long as they would be, those on the near side a third longer. A tree at a wood's edge, or one in the wind.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub crown: f32,
+    /// How far its foot leans before the stem rights itself over its lower third: a tree on a creeping slope.
+    #[og::min(0)]
+    #[og::max(68)]
+    #[og::unit(deg)]
+    pub sweep: f32,
+}
+
+/// What storms, shade and age took off a tree. Refused for a rosette, authored branches and a plant of no levels.
+#[og::desc]
+pub struct PlantLossDesc {
+    /// The share of the limbs on its stem broken off short.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub broken: f32,
+    /// The share of those left that are dead, the lower more often: bare, most of their twigs gone. 1: the whole tree is dead.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub dead: f32,
+    /// The share of its height snapped off the top.
+    #[og::min(0)]
+    #[og::max(0.9)]
+    #[og::unit(ratio)]
+    pub top: f32,
+}
+
 /// The pattern a bark's texture draws.
 pub enum PlantBarkPattern {
     /// Deep ridges along the stem: an oak, a pine's lower trunk.
@@ -4044,6 +4082,13 @@ pub struct PlantDesc {
     pub stand: f32,
     /// What a long life did to it. Applies to named kinds too; refused for a rosette and authored branches.
     pub veteran: PlantVeteranDesc,
+    /// Which way it grew. Applies to named kinds too.
+    pub lean: PlantLeanDesc,
+    /// What it lost. Applies to named kinds too.
+    pub loss: PlantLossDesc,
+    /// Which of the unlike plants this description grows: 0 as it is written, 1 and on what age, neighbours, light from one side and storms make of the same species, in the same bark and leaves. A `file.model` plant's `variants` cooks them as a set.
+    #[og::max(1024)]
+    pub individual: u32,
     /// Branching levels beyond the trunk (0 to 3).
     #[og::default(3)]
     #[og::max(3)]
