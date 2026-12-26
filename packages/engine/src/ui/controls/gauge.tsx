@@ -1,4 +1,4 @@
-import { Show, Text, View, formatNumber, usePart, type UiChild } from "@origingame/engine/ui";
+import { Image, Show, Text, View, formatNumber, usePart, type UiChild } from "@origingame/engine/ui";
 
 /** Props accepted by `Gauge`. */
 export interface GaugeProps {
@@ -26,7 +26,7 @@ export interface GaugeProps {
   format?: ((value: number) => string) | undefined;
   /** Draws the dark disc behind the dial that keeps it readable over a bright scene (default `true`). */
   plate?: boolean | undefined;
-  /** The skin's part it is drawn with (default `gauge`): its class and frame are behind the dial; its pieces are `face`, `track`, `redline`, `fill`, `over` (the fill past the red line), `value`, `unit`, `detail` and `detail-label`. */
+  /** The skin's part it is drawn with (default `gauge`): its class and frame are behind the dial; its pieces are `face`, `track`, `redline`, `fill`, `over` (the fill past the red line), `value`, `unit`, `detail`, `detail-label` and `needle` (a picture as large as the dial, its pointer straight up and its pivot in the middle: it turns to the value). */
   part?: string | undefined;
   /** Additional Tailwind utility classes applied to the dial (its diameter is `size-36`). */
   class?: string | undefined;
@@ -56,6 +56,7 @@ export function Gauge(props: GaugeProps): UiChild {
   const turn = () => sweep() / 360;
   // The clock angle the arc starts at: 12 o'clock is 0 and it runs clockwise, so the opening sits at the bottom.
   const start = () => ((180 + (360 - sweep()) / 2) * Math.PI) / 180;
+  const pointer = () => ((share() - 0.5) * sweep() * Math.PI) / 180;
   const thickness = () => (Number.isFinite(props.thickness) && (props.thickness ?? 0) > 0 ? props.thickness! : 6);
   const limit = () => (props.redline === undefined ? 1 : Math.min(1, Math.max(0, props.redline / max())));
   const over = () => props.redline !== undefined && share() >= limit();
@@ -112,6 +113,11 @@ export function Gauge(props: GaugeProps): UiChild {
           <Show when={props.detailLabel}>
             <Text class={`text-trim ${look().piece("detail-label")}`}>{props.detailLabel}</Text>
           </Show>
+        </View>
+      </Show>
+      <Show when={look().image("needle")}>
+        <View class="absolute inset-0 pointer-events-none" rotateRad={pointer()}>
+          <Image hidden src={look().image("needle")!} class={`size-full object-contain ${look().piece("needle")}`} />
         </View>
       </Show>
     </View>
