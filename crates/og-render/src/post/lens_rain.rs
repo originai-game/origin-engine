@@ -24,6 +24,64 @@ const DROP: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
 };
 
+/// What each of the step's entry points binds (lens_rain_step.wgsl), the
+/// frame and its shelter map at their places in frame.wgsl.
+fn step_layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 3] {
+    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty,
+        count: None,
+    };
+    let buffer = |binding, ty| {
+        entry(
+            binding,
+            wgpu::BindingType::Buffer {
+                ty,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+        )
+    };
+    let uniform = |binding| buffer(binding, wgpu::BufferBindingType::Uniform);
+    let written = |binding| {
+        buffer(
+            binding,
+            wgpu::BufferBindingType::Storage { read_only: false },
+        )
+    };
+    let shelter = entry(
+        1,
+        wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Depth,
+            view_dimension: wgpu::TextureViewDimension::D2Array,
+            multisampled: false,
+        },
+    );
+    let compare = entry(
+        2,
+        wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+    );
+    [
+        vec![
+            uniform(0),
+            shelter,
+            compare,
+            written(24),
+            written(25),
+            uniform(27),
+        ],
+        vec![written(25), written(26)],
+        vec![written(24), written(25), written(26)],
+    ]
+    .map(|entries| {
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("lens rain step"),
+            entries: &entries,
+        })
+    })
+}
+
 /// The step's module, for validation too.
 pub(crate) fn step_source() -> String {
     let shading = crate::Shading::lit().rain();
@@ -57,7 +115,9 @@ pub(crate) struct LensRainPasses {
     joins: wgpu::Buffer,
     lens: wgpu::Buffer,
     /// Made when a frame first asks for them.
-    step: Option<[wgpu::ComputePipeline; 3]>,
+    step: Deferred<[wgpu::ComputePipeline; 3]>,
+    /// The groups of the step's three passes.
+    step_layouts: [wgpu::BindGroupLayout; 3],
     /// The tick the drops stand at (`None`: a dry lens).
     tick: Option<u64>,
     /// The step this frame takes.
@@ -147,6 +207,36 @@ impl LensRainPasses {
             )
         };
         let storage = wgpu::BufferUsages::STORAGE;
+        let step_layouts = step_layouts(device);
+        let step = {
+            let (device, layouts) = (device.clone(), step_layouts.clone());
+            Deferred::anywhere(move || {
+                let module = crate::shader(&device, "lens rain step", step_source());
+                let made = [
+                    ("run", &layouts[0]),
+                    ("touch", &layouts[1]),
+                    ("join", &layouts[2]),
+                ];
+                made.map(|(entry, layout)| {
+                    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some("lens rain step"),
+                        bind_group_layouts: &[Some(layout)],
+                        immediate_size: 0,
+                    });
+                    crate::traffic::create_compute_pipeline(
+                        &device,
+                        &wgpu::ComputePipelineDescriptor {
+                            label: Some("lens rain step"),
+                            layout: Some(&layout),
+                            module: &module,
+                            entry_point: Some(entry),
+                            compilation_options: Default::default(),
+                            cache: crate::pipeline_cache::of(&device).as_ref(),
+                        },
+                    )
+                })
+            })
+        };
         LensRainPasses {
             layout,
             glass,
@@ -163,7 +253,8 @@ impl LensRainPasses {
                 size_of::<LensGpu>() as u64,
                 wgpu::BufferUsages::UNIFORM,
             ),
-            step: None,
+            step,
+            step_layouts,
             tick: None,
             due: None,
         }
@@ -208,26 +299,10 @@ impl LensRainPasses {
     }
 
     fn passes(
-        &mut self,
+        &self,
         device: &wgpu::Device,
         rain: &LensFrame,
     ) -> [(wgpu::ComputePipeline, wgpu::BindGroup); 3] {
-        let pipelines = self.step.get_or_insert_with(|| {
-            let module = crate::shader(device, "lens rain step", step_source());
-            ["run", "touch", "join"].map(|entry| {
-                crate::traffic::create_compute_pipeline(
-                    device,
-                    &wgpu::ComputePipelineDescriptor {
-                        label: Some("lens rain step"),
-                        layout: None,
-                        module: &module,
-                        entry_point: Some(entry),
-                        compilation_options: Default::default(),
-                        cache: crate::pipeline_cache::of(device).as_ref(),
-                    },
-                )
-            })
-        });
         let frame = (0, rain.frame.as_entire_binding());
         let shelter = (1, wgpu::BindingResource::TextureView(rain.shelter.0));
         let compare = (2, wgpu::BindingResource::Sampler(rain.shelter.1));
@@ -241,17 +316,16 @@ impl LensRainPasses {
             vec![moved.clone(), joins.clone()],
             vec![drops, moved, joins],
         ];
-        let mut reads = reads.into_iter();
-        pipelines.each_ref().map(|pipeline| {
-            let entries: Vec<_> = reads
-                .next()
-                .expect("one list an entry point")
+        let mut reads = reads.into_iter().zip(&self.step_layouts);
+        self.step.wait().each_ref().map(|pipeline| {
+            let (entries, layout) = reads.next().expect("one list an entry point");
+            let entries: Vec<_> = entries
                 .into_iter()
                 .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
                 .collect();
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("lens rain step"),
-                layout: &pipeline.get_bind_group_layout(0),
+                layout,
                 entries: &entries,
             });
             (pipeline.clone(), group)
@@ -320,7 +394,19 @@ impl LensRainPasses {
         2
     }
 
-    pub fn warm(&self) -> [&dyn crate::deferred::Warm; 2] {
-        [&self.glass, &self.drop]
+    /// Asks for the step's pipelines; whether they are made.
+    #[cfg(target_arch = "wasm32")]
+    pub fn ahead(&self) -> bool {
+        self.step.ahead()
+    }
+
+    pub fn start(&self) {
+        use crate::deferred::Start;
+        self.glass.start();
+        self.drop.start();
+    }
+
+    pub fn warm(&self) -> [&dyn crate::deferred::Warm; 3] {
+        [&self.step, &self.glass, &self.drop]
     }
 }

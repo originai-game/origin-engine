@@ -254,6 +254,18 @@ impl Renderer {
         #[cfg(target_arch = "wasm32")]
         if blocked {
             self.planned_display = true;
+            // What the frame's later stages would ask for only once these
+            // are made: a second wait as long as its slowest pipeline.
+            self.upload_paint(scene, target);
+            PuffDepthPass::plan(
+                self,
+                PuffDepthInputs {
+                    scene,
+                    particles: &fx.particle_frame,
+                    to_light: cw.to_light,
+                    shadows: !frames.cascade.cascades.is_empty(),
+                },
+            );
             self.leave_planned(prep, fx, cw);
             crate::deferred::skip();
             return Ok(FrameStats::default());
@@ -335,15 +347,16 @@ impl Renderer {
                 .gi_probes
                 .get_or_insert_with(|| crate::gi_probes::GiProbes::new(&self.device))
                 .ahead();
+        let orthographic = matches!(
+            scene.frame.camera.projection,
+            crate::Projection::Orthographic { .. }
+        );
         // A perspective aerial volume requires a linear-depth prepass,
         // so the incident meter will sample linear rather than hardware depth.
         let air = crate::aerial::wanted(scene)
             && self.runs(FramePass::Aerial)
             && self.runs(FramePass::Prepass)
-            && !matches!(
-                scene.frame.camera.projection,
-                crate::Projection::Orthographic { .. }
-            )
+            && !orthographic
             && !self.has_opaque_plate_over(scene);
         let auto = matches!(scene.frame.camera.exposure, Exposure::Auto { .. });
         let post = &scene.look.post;
@@ -356,6 +369,10 @@ impl Renderer {
                 || self.frame_ssr(scene).is_some()
                 || self.info.antialias.temporal()
                 || post.motion_blur.is_some());
+        let ssgi = quality.global_illumination
+            && quality.ssgi
+            && post.gi.is_some_and(|g| g.intensity > 0.0)
+            && self.runs(FramePass::GiDenoise);
         let incident_hardware = !prepass_likely;
         let incident_msaa = incident_hardware && self.samples > 1;
         let made = [
@@ -385,6 +402,13 @@ impl Renderer {
                 || self.post.water_light.ahead(),
             self.frame_ssr(scene).is_none() || self.ssr.ahead(),
             self.particles.gpu.ahead(scene),
+            self.post.exposure.pre.pipeline.ahead(),
+            !auto || self.post.exposure.incident.cells(&self.device).0.ahead(),
+            !ssgi || (self.post.color_mips.ahead() & self.post.gi_denoise.ahead()),
+            self.frame_lens_rain(scene, orthographic).is_none() || self.post.lens_rain.ahead(),
+            !self.will_use_fsr(scene, self.info.antialias.temporal()) || self.post.fsr.ahead(),
+            scene.objects.skinned_instances.is_empty()
+                || self.world.pre_skin.as_ref().is_none_or(|p| p.ahead()),
         ];
         // Ground kernels only need the terrain layout. Queue them behind
         // the required passes, without waiting for the first resident tile.

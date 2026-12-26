@@ -130,7 +130,6 @@ impl Renderer {
                 );
             }
             self.post.exposure.pre.encode(
-                &self.device,
                 encoder,
                 slot,
                 std::iter::once(&self.lights.frame_buffer)

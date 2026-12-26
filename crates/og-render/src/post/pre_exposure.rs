@@ -19,7 +19,7 @@
 //! the two together.
 
 use super::{FULLSCREEN_WGSL, UNIFORM, float_texture, layout_entry};
-use std::cell::{Cell, OnceCell};
+use std::cell::Cell;
 
 /// The texel: x the scale, y its inverse, z the inverse of the frame
 /// before's, w the scale in EV.
@@ -50,11 +50,10 @@ pub(crate) struct PreExposure {
     pub view: wgpu::TextureView,
     staging: wgpu::Buffer,
     uniform: wgpu::Buffer,
-    layout: wgpu::BindGroupLayout,
     /// By the frame's slot: the adapted exposure the frame before left
     /// (the other slot's) and the incident meter's grid.
     groups: [wgpu::BindGroup; 2],
-    pipeline: OnceCell<wgpu::RenderPipeline>,
+    pub(crate) pipeline: crate::deferred::Deferred<wgpu::RenderPipeline>,
     /// The manual EV of the frame before, when it was drawn with one.
     manual: Cell<Option<f32>>,
 }
@@ -122,14 +121,26 @@ impl PreExposure {
                 ],
             })
         });
+        let pipeline = super::deferred_fullscreen(
+            device,
+            "pre-exposure",
+            &crate::deferred::module(device, "pre-exposure", source()),
+            "fs_pre_exposure",
+            &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("pre-exposure"),
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
+            }),
+            FORMAT,
+            None,
+        );
         PreExposure {
             view: texture.create_view(&Default::default()),
             texture,
             staging: buffer(wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST),
             uniform,
-            layout,
             groups,
-            pipeline: OnceCell::new(),
+            pipeline,
             manual: Cell::new(None),
         }
     }
@@ -188,40 +199,16 @@ impl PreExposure {
     /// them.
     pub fn encode<'a>(
         &self,
-        device: &wgpu::Device,
         encoder: &mut crate::Encoder,
         slot: usize,
         rows: impl IntoIterator<Item = (&'a wgpu::Buffer, u64)>,
     ) {
-        let pipeline = self.pipeline.get_or_init(|| {
-            let module = crate::gpu::shader_module(
-                device,
-                wgpu::ShaderModuleDescriptor {
-                    label: Some("pre-exposure"),
-                    source: wgpu::ShaderSource::Wgsl(source().into()),
-                },
-            );
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("pre-exposure"),
-                bind_group_layouts: &[Some(&self.layout)],
-                immediate_size: 0,
-            });
-            super::fullscreen_pipeline(
-                device,
-                "pre-exposure",
-                &module,
-                "fs_pre_exposure",
-                &layout,
-                FORMAT,
-                None,
-            )
-        });
         super::fullscreen_pass(
             encoder,
             "pre-exposure",
             &self.view,
             wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-            Some(pipeline),
+            Some(self.pipeline.wait()),
             &self.groups[slot],
         );
         // Through a buffer of its own: a texel copied straight to an

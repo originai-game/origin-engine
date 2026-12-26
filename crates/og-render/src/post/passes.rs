@@ -10,6 +10,25 @@ impl PostPasses {
         crate::deferred::Start::start(&self.adapt);
     }
 
+    /// The motion blur's passes (post/graph/motion.rs).
+    pub(crate) fn start_motion(&self) {
+        for entry in [
+            "fs_motion_tile_x",
+            "fs_motion_tile_y",
+            "fs_motion_neighbor",
+            "fs_motion_blur",
+        ] {
+            crate::deferred::Start::start(&self.fx[entry]);
+        }
+    }
+
+    /// The view depth TAA resolves for the passes after it.
+    pub(crate) fn start_resolved_depth(&self) {
+        if let Some(p) = &self.taa_depth {
+            crate::deferred::Start::start(p);
+        }
+    }
+
     /// Starts compiling the passes every frame of a camera draws, the
     /// tonemap and TAA with its sharpening, on worker threads before the
     /// scene's passes are encoded (deferred.rs).

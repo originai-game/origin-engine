@@ -75,6 +75,8 @@ impl TerrainRenderer {
                 .iter()
                 .filter(|s| s.terrain == index)
             {
+                // One outside the view can throw its shadow into it.
+                stamp_shadow |= stamp.cast_shadows;
                 if cfg!(target_arch = "wasm32") {
                     let Some((lo, hi)) = scene.mesh(stamp.mesh).and_then(|mesh| mesh.bounds())
                     else {
@@ -87,8 +89,6 @@ impl TerrainRenderer {
                     {
                         continue;
                     }
-                } else {
-                    stamp_shadow |= stamp.cast_shadows;
                 }
                 let m = usize::from(crate::mirrors(&stamp.transform));
                 stamps[usize::from(stamp.aged.is_some())][m] = true;

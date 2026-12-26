@@ -78,6 +78,21 @@ impl FrameEffects {
 }
 
 impl Renderer {
+    /// The rain on the frame's lens: its drops land where the weather's rain
+    /// does (post/lens_rain.rs).
+    pub(super) fn frame_lens_rain(
+        &self,
+        scene: &RenderScene,
+        orthographic: bool,
+    ) -> Option<crate::LensRain> {
+        scene.look.post.lens_rain.filter(|l| {
+            l.amount > 0.0
+                && !orthographic
+                && self.info.tier == Tier::Full
+                && self.info.caps.contains(Caps::COMPUTE)
+        })
+    }
+
     /// Decides the frame's effects and its depth prepass.
     #[allow(clippy::too_many_lines)]
     pub(super) fn decide_effects(
@@ -237,13 +252,7 @@ impl Renderer {
         let dof = post_fx.depth_of_field.filter(|_| has_3d_geometry);
         let motion_blur = post_fx.motion_blur;
         let screen_blur = post_fx.screen_blur.filter(|b| b.strength != 0.0);
-        // Its drops land where the weather's rain does (post/lens_rain.rs).
-        let lens_rain = post_fx.lens_rain.filter(|l| {
-            l.amount > 0.0
-                && !cam.orthographic
-                && self.info.tier == Tier::Full
-                && self.info.caps.contains(Caps::COMPUTE)
-        });
+        let lens_rain = self.frame_lens_rain(scene, cam.orthographic);
         // Lens flare (post/flare.rs), after bloom. The sun's and the
         // lights' own flares, seen by a perspective 3D camera, read the
         // prepass depth for their occlusion.

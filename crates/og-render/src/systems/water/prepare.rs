@@ -174,6 +174,12 @@ impl WaterRenderer {
                 .waves
                 .ahead(device, quality.fft_size, bodies.iter().any(clip_drawn))
             & self.foam.ahead(device, queue, &quality)
+            & self.disturbance.ahead(
+                device,
+                bodies,
+                quality.disturbance,
+                !scene.atmosphere.wind_motors.is_empty(),
+            )
     }
 
     /// Starts compiling the pipelines `bodies` draw with on worker threads

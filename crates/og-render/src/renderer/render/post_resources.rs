@@ -50,7 +50,7 @@ impl Renderer {
         // mip chain: the main pass splits for it, as for water.
         let transmission = water_blur || refracts(batches, blended_list, skinned_visible);
         if transmission {
-            self.mips.prepare(&self.device, HDR_FORMAT);
+            crate::deferred::Start::start(self.mips.prepare(&self.device, HDR_FORMAT));
             let stale = self
                 .transmission
                 .as_ref()

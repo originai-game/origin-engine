@@ -61,8 +61,6 @@ pub(super) struct Field {
     pub size: u32,
     states: [State; 2],
     layout: wgpu::BindGroupLayout,
-    pub(super) step: crate::water::Compute,
-    pub(super) mips: crate::water::Compute,
     repeat: wgpu::Sampler,
     clamp: wgpu::Sampler,
     ring: Option<(wgpu::Buffer, usize)>,
@@ -155,10 +153,16 @@ pub(super) fn whole(texture: &wgpu::Texture) -> wgpu::TextureView {
     })
 }
 
-impl Field {
-    /// A field of `levels` levels of `size`² texels (its micro-structure's
-    /// layers after them, still to be drawn: [`Field::textures`]).
-    pub fn new(device: &wgpu::Device, levels: u32, size: u32) -> Field {
+/// What steps a field, of any size.
+pub(super) struct Kernels {
+    layout: wgpu::BindGroupLayout,
+    mips_layout: wgpu::BindGroupLayout,
+    pub step: crate::water::Compute,
+    pub mips: crate::water::Compute,
+}
+
+impl Kernels {
+    pub fn new(device: &wgpu::Device) -> Kernels {
         use wgpu::TextureViewDimension::{D2, D2Array};
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("water foam step"),
@@ -195,6 +199,20 @@ impl Field {
             label: Some("water foam mips"),
             entries: &[entry(0, texture(false, D2Array)), entry(1, storage())],
         });
+        Kernels {
+            step: pipeline(device, "water foam step", &layout, STEP_WGSL, "advance"),
+            mips: pipeline(device, "water foam mips", &mips_layout, MIPS_WGSL, "halve"),
+            layout,
+            mips_layout,
+        }
+    }
+}
+
+impl Field {
+    /// A field of `levels` levels of `size`² texels (its micro-structure's
+    /// layers after them, still to be drawn: [`Field::textures`]).
+    pub fn new(device: &wgpu::Device, kernels: &Kernels, levels: u32, size: u32) -> Field {
+        use wgpu::TextureViewDimension::D2Array;
         let layers = levels + 1 + super::micro::LAYERS;
         let states = [0, 1].map(|_| {
             let texture = field_texture(device, size, layers, true);
@@ -212,7 +230,7 @@ impl Field {
                 .map(|m| {
                     device.create_bind_group(&wgpu::BindGroupDescriptor {
                         label: Some("water foam mips"),
-                        layout: &mips_layout,
+                        layout: &kernels.mips_layout,
                         entries: &[
                             wgpu::BindGroupEntry {
                                 binding: 0,
@@ -247,10 +265,8 @@ impl Field {
         Field {
             levels,
             size,
-            step: pipeline(device, "water foam step", &layout, STEP_WGSL, "advance"),
-            mips: pipeline(device, "water foam mips", &mips_layout, MIPS_WGSL, "halve"),
             states,
-            layout,
+            layout: kernels.layout.clone(),
             repeat: sampler("water foam repeat", wgpu::AddressMode::Repeat),
             clamp: sampler("water foam clamp", wgpu::AddressMode::ClampToEdge),
             ring: None,
@@ -392,7 +408,7 @@ impl Field {
 
     /// Records the planned steps, then the mips of the levels of the state
     /// the last writes. Nothing without a plan.
-    pub fn encode(&mut self, encoder: &mut crate::Encoder) {
+    pub fn encode(&mut self, encoder: &mut crate::Encoder, kernels: &Kernels) {
         let Some(plan) = self.plan.take() else {
             return;
         };
@@ -400,7 +416,7 @@ impl Field {
             label: Some("water foam step"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(self.step.wait());
+        pass.set_pipeline(kernels.step.wait());
         let groups = self.size.div_ceil(8);
         for i in 0..plan.steps {
             let from = (plan.from + i) % 2;
@@ -408,7 +424,7 @@ impl Field {
             pass.dispatch_workgroups(groups, groups, self.levels);
         }
         let last = (plan.from + plan.steps) % 2;
-        pass.set_pipeline(self.mips.wait());
+        pass.set_pipeline(kernels.mips.wait());
         for (m, group) in self.states[last].mips.iter().enumerate() {
             let side = (self.size >> (m + 1)).max(1);
             pass.set_bind_group(0, group, &[]);

@@ -99,8 +99,7 @@ impl MipGenerator {
         };
         if !cfg!(target_arch = "wasm32") {
             for format in UPLOAD_FORMATS {
-                mips.prepare(device, format);
-                crate::deferred::Start::start(&mips.pipelines[&format]);
+                crate::deferred::Start::start(mips.prepare(device, format));
             }
         }
         mips
@@ -120,19 +119,19 @@ impl MipGenerator {
     /// Asks for the pipeline for `format` ([`MipGenerator::record`] needs
     /// it): made when a chain of the format is first recorded, and waited
     /// for there if it was started.
-    pub(crate) fn prepare(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
-        if self.pipelines.contains_key(&format) {
-            return;
-        }
-        let (device, layout, shader) = (
-            device.clone(),
-            self.pipeline_layout.clone(),
-            self.shader.clone(),
-        );
-        self.pipelines.insert(
-            format,
-            Deferred::anywhere(move || pipeline(&device, &layout, &shader, format)),
-        );
+    pub(crate) fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+    ) -> &Deferred<wgpu::RenderPipeline> {
+        self.pipelines.entry(format).or_insert_with(|| {
+            let (device, layout, shader) = (
+                device.clone(),
+                self.pipeline_layout.clone(),
+                self.shader.clone(),
+            );
+            Deferred::anywhere(move || pipeline(&device, &layout, &shader, format))
+        })
     }
 
     /// [`MipGenerator::generate`] for a format made with [`MipGenerator::prepare`].

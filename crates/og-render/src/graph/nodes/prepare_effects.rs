@@ -242,6 +242,28 @@ impl Renderer {
             if matches!(prep.camera.exposure, Exposure::Auto { .. }) {
                 self.post.start_adapt();
             }
+            if effects.motion_blur.is_some() {
+                self.post.start_motion();
+            }
+            if prep.temporal
+                && effects.prepass
+                && (effects.motion_blur.is_some()
+                    || effects.dof.is_some()
+                    || effects.screen_blur.is_some())
+            {
+                self.post.start_resolved_depth();
+            }
+            if effects.lens_rain.is_some() {
+                self.post.lens_rain.start();
+            }
+            if CloudsPass::runs(scene) && effects.prepass {
+                use crate::deferred::Start;
+                let over = &self.sky.clouds_low.over_opaque;
+                over.cell().start();
+                if prep.water_visible && self.marking.attached() {
+                    over.extra().start();
+                }
+            }
         }
         // The offscreen warm-up seeds history before the first surface draw.
         if self.awaiting_display && prep.temporal && self.temporal.history.taa_history.is_none() {

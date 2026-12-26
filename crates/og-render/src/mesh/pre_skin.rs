@@ -166,6 +166,12 @@ impl PreSkinPipelines {
         }
     }
 
+    /// Asks for its pipeline; whether it is made.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn ahead(&self) -> bool {
+        self.pipeline.ahead()
+    }
+
     /// Uploads the frame's compact CPU joint/weight matrices (zero GPU output
     /// padding) and per-job uniforms, then dispatches single-pass compute
     /// pre-skinning for all active jobs into `palette_out`.

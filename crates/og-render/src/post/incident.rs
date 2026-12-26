@@ -60,12 +60,14 @@ fn slot_index(hardware: bool, msaa: bool) -> usize {
     (usize::from(hardware) << 1) | usize::from(msaa)
 }
 
+type Cells = crate::deferred::Deferred<wgpu::RenderPipeline>;
+
 /// The meter's samples, their sums by cell (`view`) and its pipelines (made
 /// on its first frame, over the renderer's frame layout).
 pub(crate) struct IncidentMeter {
     pub view: wgpu::TextureView,
     samples: wgpu::TextureView,
-    cells: OnceCell<(wgpu::RenderPipeline, wgpu::BindGroup)>,
+    cells: OnceCell<(Cells, wgpu::BindGroup)>,
     pipelines: [OnceCell<crate::deferred::Deferred<wgpu::RenderPipeline>>; 4],
     surfaces: [wgpu::BindGroupLayout; 2],
     groups: [RefCell<crate::gpu::bind_cache::SingleBindCache<[wgpu::TextureView; 2]>>; 4],
@@ -205,18 +207,23 @@ impl IncidentMeter {
         pass.set_bind_group(1, group, &[]);
         pass.draw(0..3, 0..1);
         drop(pass);
-        let (pipeline, group) = self.cells.get_or_init(|| self.cells(device));
+        let (pipeline, group) = self.cells(device);
         super::fullscreen_pass(
             encoder,
             "incident cells",
             &self.view,
             wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-            Some(pipeline),
+            Some(pipeline.wait()),
             group,
         );
     }
 
-    fn cells(&self, device: &wgpu::Device) -> (wgpu::RenderPipeline, wgpu::BindGroup) {
+    /// The sums' pipeline and what it reads.
+    pub(crate) fn cells(&self, device: &wgpu::Device) -> &(Cells, wgpu::BindGroup) {
+        self.cells.get_or_init(|| self.make_cells(device))
+    }
+
+    fn make_cells(&self, device: &wgpu::Device) -> (Cells, wgpu::BindGroup) {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("incident cells"),
             entries: &[super::layout_entry(0, super::float_texture(false))],
@@ -229,22 +236,15 @@ impl IncidentMeter {
                 resource: wgpu::BindingResource::TextureView(&self.samples),
             }],
         });
-        let module = crate::gpu::shader_module(
-            device,
-            wgpu::ShaderModuleDescriptor {
-                label: Some("incident cells"),
-                source: wgpu::ShaderSource::Wgsl(cells_source().into()),
-            },
-        );
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("incident cells"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = super::fullscreen_pipeline(
+        let pipeline = super::deferred_fullscreen(
             device,
             "incident cells",
-            &module,
+            &crate::deferred::module(device, "incident cells", cells_source()),
             "fs_incident_cells",
             &layout,
             super::INCIDENT_CELLS_FORMAT,

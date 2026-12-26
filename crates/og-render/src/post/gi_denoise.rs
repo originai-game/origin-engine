@@ -417,6 +417,12 @@ impl GiDenoisePasses {
         }
     }
 
+    /// Asks for its pipelines; whether both are made.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn ahead(&self) -> bool {
+        self.temporal.ahead() & self.atrous.ahead()
+    }
+
     /// Records the accumulation and the filter for history slot `slot`;
     /// returns the dispatches.
     pub fn encode(&self, encoder: &mut crate::Encoder, bind: &GiDenoiseBind, slot: usize) -> u32 {

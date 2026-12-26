@@ -179,6 +179,37 @@ impl Disturbance {
         }
     }
 
+    /// Asks for the kernels a frame over `bodies` may step with: the first
+    /// hull or motor to cut the water makes no pipeline then.
+    #[cfg(target_arch = "wasm32")]
+    pub fn ahead(
+        &mut self,
+        device: &wgpu::Device,
+        bodies: &[WaterBody],
+        side: u32,
+        motors: bool,
+    ) -> bool {
+        let cut = |b: &WaterBody| {
+            b.disturbance > 0.0
+                && (motors
+                    || b.wakes.is_some()
+                    || matches!(&b.form, super::body::WaterForm::River(r) if !r.course.falls().is_empty()))
+        };
+        !self.compute
+            || side == 0
+            || !bodies.iter().any(cut)
+            || self.kernels(device, side).pipelines.ahead()
+    }
+
+    fn kernels(&mut self, device: &wgpu::Device, side: u32) -> &Kernels {
+        let side = side.clamp(64, 256).next_power_of_two();
+        if self.kernels.as_ref().is_none_or(|k| k.side != side) {
+            self.grids.clear();
+            self.kernels = Some(Kernels::new(device, side));
+        }
+        self.kernels.as_ref().expect("made above")
+    }
+
     /// Step each history once, even if several surfaces draw it. A hull
     /// already afloat in one lake must not hide entries in another.
     pub fn prepare(
@@ -192,12 +223,9 @@ impl Disturbance {
             self.grids.clear();
             return Vec::new();
         }
-        let side = frame.side.clamp(64, 256).next_power_of_two();
-        if self.kernels.as_ref().is_none_or(|k| k.side != side) {
-            self.grids.clear();
-            self.kernels = Some(Kernels::new(device, side));
-        }
+        self.kernels(device, frame.side);
         let kernels = self.kernels.as_ref().expect("made above");
+        let side = kernels.side;
         let world = |v: Vec2| DVec2::new(f64::from(v.x), f64::from(v.y));
         let origin = world(frame.origin.xz());
         let mut active = Vec::new();

@@ -206,6 +206,7 @@ pub(crate) struct FoamSystem {
     compute: bool,
     micro: micro::Micro,
     /// With compute: the field and its sources' raster.
+    kernels: Option<field::Kernels>,
     field: Option<field::Field>,
     sources: Option<sources::Sources>,
     /// Without compute: the micro-structure alone.
@@ -230,6 +231,7 @@ impl FoamSystem {
         FoamSystem {
             compute,
             micro: micro::Micro::new(device),
+            kernels: compute.then(|| field::Kernels::new(device)),
             field: None,
             sources: compute.then(|| sources::Sources::new(device)),
             still: None,
@@ -250,15 +252,12 @@ impl FoamSystem {
         quality: &WaterQuality,
     ) -> bool {
         let micro = self.micro.draw.ahead() & self.micro.halve.ahead();
-        let Some(sources) = &self.sources else {
-            return micro;
-        };
-        let sources = sources.ahead();
-        if !micro {
-            return false;
+        let sources = self.sources.as_ref().is_none_or(|s| s.ahead());
+        let kernels = (self.kernels.as_ref()).is_none_or(|k| k.step.ahead() & k.mips.ahead());
+        if micro && self.compute {
+            self.field_for(device, queue, quality);
         }
-        let field = self.field_for(device, queue, quality);
-        sources & field.step.ahead() & field.mips.ahead()
+        micro & sources & kernels
     }
 
     /// Brings the field to the frame's tick (planning its steps, recorded
@@ -364,8 +363,8 @@ impl FoamSystem {
         if let Some(s) = self.sources.as_mut() {
             s.encode(encoder, fluids);
         }
-        if let Some(f) = self.field.as_mut() {
-            f.encode(encoder);
+        if let (Some(f), Some(k)) = (self.field.as_mut(), &self.kernels) {
+            f.encode(encoder, k);
         }
         self.last = Some(p.last);
         self.state = p.state;
@@ -386,7 +385,8 @@ impl FoamSystem {
             .as_ref()
             .is_some_and(|f| (f.levels, f.size) == (levels, size))
         {
-            let made = field::Field::new(device, levels, size);
+            let kernels = self.kernels.as_ref().expect("made with compute");
+            let made = field::Field::new(device, kernels, levels, size);
             let [a, b] = made.textures();
             self.micro.make(device, queue, a, levels + 1, &[b]);
             self.field = Some(made);

@@ -1148,12 +1148,16 @@ impl PaintRenderer {
 
     /// Asks for the pipelines of `materials` (the scene's UI materials) it
     /// has not made, in the background: a pack loads its materials before
-    /// a page draws through them.
+    /// a page draws through them. A material is drawn over a layer, so the
+    /// layers' paint pipeline is asked for with them.
     pub fn warm_materials(
         &self,
         device: &wgpu::Device,
         materials: &[og_render_data::ui::UiMaterialShader],
     ) {
+        if !materials.is_empty() {
+            og_gpu::deferred::Start::start(&self.layer_pipelines[0]);
+        }
         self.fx.borrow_mut().materials.warm(device, materials);
     }
 
