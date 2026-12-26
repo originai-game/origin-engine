@@ -12,7 +12,9 @@ export const LAYER_LOW = 4;
 /** Where the shop fronts stand, either side of the street (z), and the pavement's height. */
 export const FRONT = 5.2;
 export const KERB = 0.14;
-const HALF = 26;
+/** How far he can walk either way, and how far the street is built. */
+export const HALF = 26;
+export const FAR = 62;
 const DEPTH = 7.6;
 
 export type Shop = "pawn" | "pharmacy" | "noodle";
@@ -30,6 +32,11 @@ const PLOTS: readonly Plot[] = [
   { name: "noodle", side: 1, x0: -4, x1: 4, shop: "noodle", floors: 3, wall: "mosaic", tint: c(0.72, 0.62, 0.56) },
   { name: "flats-e", side: 1, x0: 4, x1: 15, floors: 4, wall: "plaster", tint: c(0.62, 0.6, 0.52) },
   { name: "tower", side: 1, x0: 15, x1: 26, floors: 6, wall: "mosaic", tint: c(0.5, 0.54, 0.56) },
+  // Past the barriers, only to be seen.
+  ...([-1, 1] as const).flatMap((end) => ([-1, 1] as const).flatMap((side) => [26, 38, 51].map((x, i): Plot => {
+    const to = [38, 51, FAR][i]!, n = i * 4 + (end + 1) + (side + 1) / 2;
+    return { name: `far${n}`, side, x0: end < 0 ? -to : x, x1: end < 0 ? -x : to, floors: 3 + ((n * 7) % 4), wall: n % 3 ? "plaster" : "mosaic", tint: [c(0.6, 0.58, 0.52), c(0.52, 0.56, 0.6), c(0.64, 0.55, 0.48)][n % 3]! };
+  }))),
 ];
 
 /** Each open shop's floor: its middle, its size, and the heading its door faces the street with. */
@@ -145,7 +152,9 @@ function design(p: Plot): BuildingDesc {
   };
 }
 
-export function buildStreet(world: World, k: Kit): DoorSpec[] {
+/** The shops' doors, and the lips of the canopies that rain runs off. */
+export function buildStreet(world: World, k: Kit): { doors: DoorSpec[]; lips: Vector3[] } {
+  const lips: Vector3[] = [];
   const mesh = (name: string, geometry: Parameters<typeof og.render.bufferGeometry>[1], material: Material, solid = false): Entity => {
     const e = must(world.spawn({ name }));
     const g = must(og.render.bufferGeometry(world, { ...geometry, physics: solid }));
@@ -154,8 +163,8 @@ export function buildStreet(world: World, k: Kit): DoorSpec[] {
   };
 
   // The ground.
-  const asphalt = surface(world, "asphalt", "asphalt", 2.4, c(0.05, 0.05, 0.053), 0.012, { stochastic: 1, aoMap: null });
-  const paving = painted(world, "paving", 1.6, { color: c(0.62, 0.62, 0.64), aoMap: null });
+  const asphalt = surface(world, "asphalt", "asphalt", 2.4, c(0.05, 0.05, 0.053), 0.012, { stochastic: 1 });
+  const paving = painted(world, "paving", 1.6, { color: c(0.62, 0.62, 0.64) });
   const kerb = surface(world, "concrete", "kerb", 1.5, c(0.2, 0.2, 0.195), 0.004);
   const slab = (name: string, x0: number, x1: number, z0: number, z1: number, y: number, material: Material) => {
     const [w, d] = [x1 - x0, z1 - z0];
@@ -171,10 +180,10 @@ export function buildStreet(world: World, k: Kit): DoorSpec[] {
     must(world.insert(e, og.Mesh, { geometry: must(og.render.bufferGeometry(world, { positions: new Float32Array(positions), uvs: new Float32Array(uvs), indices: new Uint32Array(indices), physics: false })), material }));
     must(world.insert(e, og.Collider, { shape: "box", size: { x: w, y: 0.5, z: d }, offset: { x: 0, y: y - 0.25, z: 0 }, layers: LAYER_WORLD }));
   };
-  slab("road", -HALF - 6, HALF + 6, -3, 3, 0, asphalt);
+  slab("road", -FAR - 14, FAR + 14, -3, 3, 0, asphalt);
   for (const s of [-1, 1]) {
-    slab(`pavement${s}`, -HALF, HALF, Math.min(s * 3.18, s * FRONT), Math.max(s * 3.18, s * FRONT), KERB, paving);
-    k.box(`kerb${s}`, { x: 0, y: KERB / 2 - 0.05, z: s * 3.09 }, { x: HALF * 2, y: KERB + 0.1, z: 0.18 }, kerb);
+    slab(`pavement${s}`, -FAR, FAR, Math.min(s * 3.18, s * FRONT), Math.max(s * 3.18, s * FRONT), KERB, paving);
+    k.box(`kerb${s}`, { x: 0, y: KERB / 2 - 0.05, z: s * 3.09 }, { x: FAR * 2, y: KERB + 0.1, z: 0.18 }, kerb);
   }
 
   // The buildings.
@@ -196,15 +205,18 @@ export function buildStreet(world: World, k: Kit): DoorSpec[] {
   for (const p of PLOTS) {
     const b = must(og.procgen.building(design(p)));
     let wall = render[p.wall]!.get(p.name);
-    if (!wall) render[p.wall]!.set(p.name, (wall = painted(world, p.wall, p.wall === "mosaic" ? 1.6 : 3.4, { color: p.tint, stains: 0.6, grime: 0.7, grimeColor: c(0.03, 0.032, 0.026), grimeHeight: 1.2 })));
+    if (!wall) render[p.wall]!.set(p.name, (wall = painted(world, p.wall, p.wall === "mosaic" ? 1.15 : 3.4, { normalScale: p.wall === "mosaic" ? { x: 0.3, y: 0.3 } : { x: 1, y: 1 }, color: p.tint, stains: 0.6, grime: 0.7, grimeColor: c(0.03, 0.032, 0.026), grimeHeight: 1.2 })));
     const by: Record<string, Material> = {
       wall, reveal: wall, foundation: kerb, coping: kerb, roof: kerb, band: kerb, sill: kerb, canopy: kerb, lintel: kerb, frame, glass,
       interior: p.shop ? inside[p.shop].wall : ceiling, floor: p.shop ? inside[p.shop].floor : ceiling, ceiling,
     };
     for (const part of b.parts) mesh(`${p.name}/${part.label}`, part.mesh, by[part.label] ?? kerb);
-    const solid = must(world.spawn({ name: `${p.name}/solid` }));
-    const shape = must(og.render.bufferGeometry(world, { positions: b.collision.positions, indices: b.collision.indices }));
-    must(world.insert(solid, og.Collider, { shape: "trimesh", mesh: shape, layers: LAYER_WORLD }));
+    const near = Math.abs(p.x0 + p.x1) < HALF * 2;
+    if (near) {
+      const solid = must(world.spawn({ name: `${p.name}/solid` }));
+      const shape = must(og.render.bufferGeometry(world, { positions: b.collision.positions, indices: b.collision.indices }));
+      must(world.insert(solid, og.Collider, { shape: "trimesh", mesh: shape, layers: LAYER_WORLD }));
+    }
 
     // Behind each upper window a room, lit or not; in each closed front a shutter.
     const quads = { lit: { positions: [] as number[], uvs: [] as number[], indices: [] as number[] }, dark: { positions: [] as number[], uvs: [] as number[], indices: [] as number[] }, shut: { positions: [] as number[], uvs: [] as number[], indices: [] as number[] } };
@@ -215,6 +227,7 @@ export function buildStreet(world: World, k: Kit): DoorSpec[] {
       const q = shut ? quads.shut : roll % 100 < 42 ? quads.lit : quads.dark;
       const cell = (roll >>> 8) % 8, u0 = (cell % 4) / 4 + 0.008, v0 = Math.floor(cell / 4) / 2 + 0.02;
       const out = { x: math.sin(piece.yaw), z: math.cos(piece.yaw) }, back = shut ? 0 : 0.12;
+      if (!shut && near && piece.position.y < 6) lips.push({ x: piece.position.x + out.x * 0.55, y: piece.position.y + piece.height, z: piece.position.z + out.z * 0.55 });
       const right = { x: out.z, z: -out.x }, n = q.positions.length / 3;
       for (const [a, h] of [[-0.5, 0], [0.5, 0], [0.5, 1], [-0.5, 1]] as const) {
         q.positions.push(piece.position.x + right.x * a * piece.width - out.x * back, piece.position.y + h * piece.height, piece.position.z + right.z * a * piece.width - out.z * back);
@@ -226,7 +239,7 @@ export function buildStreet(world: World, k: Kit): DoorSpec[] {
     for (const [name, q] of Object.entries(quads)) {
       if (!q.indices.length) continue;
       mesh(`${p.name}/${name}`, { positions: new Float32Array(q.positions), uvs: new Float32Array(q.uvs), indices: new Uint32Array(q.indices) }, name === "lit" ? lit : name === "dark" ? dark : shutter);
-      if (name === "shut") {
+      if (name === "shut" && near) {
         const e = must(world.spawn({ name: `${p.name}/shut-solid`, position: { x: (p.x0 + p.x1) / 2, y: 1.4, z: p.side * (FRONT + 0.25) } }));
         must(world.insert(e, og.Collider, { shape: "box", size: { x: p.x1 - p.x0, y: 2.8, z: 0.1 }, layers: LAYER_WORLD }));
       }
@@ -248,9 +261,5 @@ export function buildStreet(world: World, k: Kit): DoorSpec[] {
     }
   }
 
-  const hazard = must(og.render.standardMaterial(world, { color: c(0.5, 0.16, 0.02), roughness: 0.4 }));
-  // The street's two ends: a cross street's houses, dark in the rain.
-  for (const s of [-1, 1]) k.box(`end${s}`, { x: s * (HALF + 7), y: 7, z: 0 }, { x: 2, y: 14, z: 24 }, painted(world, "mosaic", 1.6, { color: c(0.4, 0.42, 0.46) }));
-  for (const s of [-1, 1]) for (const z of [-1.8, 0, 1.8]) k.box(`barrier${s}${z}`, { x: s * (HALF - 1.5), y: 0.75, z }, { x: 0.06, y: 0.28, z: 1.5 }, hazard);
-  return doors;
+  return { doors, lips };
 }
