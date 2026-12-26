@@ -265,7 +265,12 @@ mod tests {
         };
         let mut choice = crate::FallFluids::default();
         let f = choice
-            .draw(&mut [body], (-Vec3::Y * 9.81, &air), Vec3::ZERO, (0, 60.0))
+            .draw(
+                &mut [body],
+                (-Vec3::Y * 9.81, &air),
+                (&crate::Camera::default(), 1080),
+                (0, 60.0),
+            )
             .remove(0);
         let mut slot = crate::fluid3d::VisualSlot {
             fluid: f.visual.unwrap(),

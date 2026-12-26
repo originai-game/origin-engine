@@ -22,6 +22,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         draw,
         ids,
         atmo,
+        backend,
         ..
     } = rs;
     scene.sprite.metaballs.clear();
@@ -34,10 +35,11 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         .as_ref()
         .and_then(|p| p.gravity())
         .unwrap_or(Vec3::new(0.0, -9.81, 0.0));
-    let eye = scene.frame.camera.position;
+    let height = backend.as_ref().map_or(1080, |b| b.size().1);
+    let view = (&scene.frame.camera, height);
     let clock = (scene.frame.tick, scene.frame.tick_rate);
     let air = scene.atmosphere.air(scene.frame.origin);
-    scene.world.fluids_3d = (atmo.falls).draw(&mut scene.world.water, (gravity, &air), eye, clock);
+    scene.world.fluids_3d = (atmo.falls).draw(&mut scene.world.water, (gravity, &air), view, clock);
     let Some(physics) = layouts.physics.as_ref() else {
         return;
     };

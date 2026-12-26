@@ -15,7 +15,7 @@
 use super::jet::Jet;
 use crate::fluid::{FluidLip, Grid, LIP_THREADS, MAX_PARTICLES};
 use crate::systems::water::body::{FallAir, FallFluid, WaterBody, WaterForm};
-use crate::{Fluid3d, SceneCollider, VisualFluid};
+use crate::{Camera, Fluid3d, SceneCollider, VisualFluid};
 use glam::{Vec3, Vec3Swizzles};
 use og_env::river::River;
 use std::sync::Arc;
@@ -55,6 +55,10 @@ const FALL_WORK: f32 = 0.5 * WORK;
 /// not trade places as the eye moves.
 const KEEP: f32 = 1.25;
 
+/// The pixels a cell of a fall's water covers before it is a fluid: under
+/// half of one its particles draw nothing the curtain does not.
+const CELL_PIXELS: f32 = 0.5;
+
 /// A fall that is a fluid.
 #[derive(Debug)]
 struct Drawn {
@@ -72,7 +76,8 @@ struct Drawn {
 
 /// Which of the scene's falls are fluids: those that look largest from the
 /// eye, wherever it looks, so that turning round restarts none, as many as
-/// [`WORK`] has room for.
+/// [`WORK`] has room for, of those near enough to show a cell of their water
+/// ([`CELL_PIXELS`]).
 #[derive(Debug, Default)]
 pub struct FallFluids {
     drawn: Vec<Drawn>,
@@ -83,15 +88,16 @@ pub struct FallFluids {
 
 impl FallFluids {
     /// The falls of `bodies` (their rivers') to draw as fluids with the
-    /// scene's for an `eye` in the bodies' frame, under the world's
-    /// `gravity` and in its `air`, at a `tick` of so many a second, each told
+    /// scene's for a `camera` in the bodies' frame drawn so many pixels
+    /// tall, under the world's `gravity` and in its `air`, at a `tick` of so
+    /// many a second, each told
     /// to its river ([`super::super::body::RiverForm::fluids`]) with how the
     /// air blows over every fall.
     pub fn draw(
         &mut self,
         bodies: &mut [WaterBody],
         (gravity, air): (Vec3, &og_env::air::Air),
-        eye: Vec3,
+        (camera, height): (&Camera, u32),
         (tick, rate): (u64, f32),
     ) -> Vec<Fluid3d> {
         if tick < self.tick {
@@ -100,6 +106,10 @@ impl FallFluids {
         self.tick = tick;
         let g = gravity.length();
         let falling = g.is_finite() && g > 1e-3 && gravity.y < 0.0;
+        let eye = camera.position;
+        let view = (camera.projection).matrix(1.0, camera.near, camera.far);
+        // How far off a metre covers one pixel.
+        let pixel = crate::scatter_cull::lod_distance(view, height);
         let mut falls = Vec::new();
         for (i, body) in bodies.iter_mut().enumerate() {
             let WaterForm::River(river) = &mut body.form else {
@@ -120,21 +130,26 @@ impl FallFluids {
                 let down = fall.foot - fall.lip;
                 let near = (eye - fall.lip).dot(down) / down.length_squared().max(1e-6);
                 let away = eye.distance(fall.lip + down * near.clamp(0.0, 1.0));
-                let looks = jet.drop().max(fall.width) / away.max(1.0);
                 let drawn = |d: &Drawn| d.key == jet.hash && d.ended.is_none();
                 let kept = self.drawn.iter().any(drawn);
-                falls.push((looks * if kept { KEEP } else { 1.0 }, i, jet));
+                // How large a metre of it looks.
+                let looks = if kept { KEEP } else { 1.0 } / away.max(1.0);
+                falls.push((looks, i, jet));
             }
         }
-        falls.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let size = |(looks, _, jet): &(f32, usize, Jet)| looks * jet.drop().max(jet.fall.width);
+        falls.sort_by(|a, b| size(b).total_cmp(&size(a)));
         let course = |i: usize| match &bodies[i].form {
             WaterForm::River(river) => &river.course,
             _ => unreachable!("only a river falls"),
         };
         let mut room = WORK;
         let mut wanted = Vec::new();
-        for (_, i, jet) in &falls {
+        for (looks, i, jet) in &falls {
             if let Some(shape) = shape(jet, course(*i), gravity) {
+                if shape.cell * looks * pixel < CELL_PIXELS {
+                    continue;
+                }
                 room -= shape.work;
                 if room < 0.0 {
                     break;
@@ -543,7 +558,8 @@ mod tests {
 
     fn fluids(body: &WaterBody, gravity: Vec3) -> Vec<Fluid3d> {
         let air = Default::default();
-        FallFluids::default().draw(&mut [body.clone()], (gravity, &air), Vec3::ZERO, (0, 60.0))
+        let view = (&Camera::default(), 1080);
+        FallFluids::default().draw(&mut [body.clone()], (gravity, &air), view, (0, 60.0))
     }
 
     /// A stream with more falls than the device keeps up with gives the room
@@ -569,9 +585,12 @@ mod tests {
         // The fall of each fluid drawn at tick `t` by an eye at `z`, and the
         // seconds since its curtain's part of it left the lip.
         let mut at = |t: u64, z: f32| -> Vec<(usize, [f32; 2])> {
-            let eye = Vec3::new(8.0, 0.0, z);
+            let camera = Camera {
+                position: Vec3::new(8.0, 0.0, z),
+                ..Camera::default()
+            };
             let world = (-Vec3::Y * 9.81, &Default::default());
-            let drawn = choice.draw(&mut bodies, world, eye, (t, 60.0));
+            let drawn = choice.draw(&mut bodies, world, (&camera, 1080), (t, 60.0));
             let shapes = drawn.iter().map(|f| f.visual.as_ref().unwrap());
             let work: f32 = shapes.clone().map(|v| work(v)).sum();
             assert!(work <= WORK);
@@ -609,6 +628,35 @@ mod tests {
         assert!(next.iter().map(|f| f.0).eq(1..many + 1));
         assert!(next[many - 1].1[0] > 0.4 && next[many - 1].1[1] == f32::INFINITY);
         assert_eq!(next[..many - 1], first[1..]);
+    }
+
+    /// A fall too far to show its water's cells is its curtain alone, until
+    /// a longer lens or a nearer eye shows them; then its curtain falls away
+    /// ahead of the fluid, and the fluid behind the curtain on the way back.
+    #[test]
+    fn a_fall_too_small_to_see_is_no_fluid() {
+        let mut bodies = [river()];
+        let mut choice = FallFluids::default();
+        let mut at = |t: u64, z: f32, fov_y_degrees: f32| {
+            let camera = Camera {
+                position: Vec3::new(0.0, 6.0, z),
+                projection: crate::Projection::Perspective { fov_y_degrees },
+                ..Camera::default()
+            };
+            let world = (-Vec3::Y * 9.81, &Default::default());
+            let drawn = choice.draw(&mut bodies, world, (&camera, 1080), (t, 60.0));
+            let WaterForm::River(r) = &bodies[0].form else {
+                unreachable!()
+            };
+            assert_eq!(drawn.len(), r.fluids.len());
+            r.fluids.first().map(|f| f.mesh)
+        };
+        assert_eq!(at(0, 700.0, 60.0), None);
+        let zoomed = at(1, 700.0, 5.0).expect("a fluid through a long lens");
+        assert!(zoomed[0] < 0.1 && zoomed[1] == f32::INFINITY);
+        assert_eq!(at(60, 700.0, 60.0), Some([0.0, 0.0]));
+        assert_eq!(at(400, 700.0, 60.0), None);
+        assert!(at(401, 20.0, 60.0).is_some());
     }
 
     /// A fall's fluid carries the water its lip does: its particles a second
