@@ -11,6 +11,7 @@ struct CoverChunk {
   model: mat4x4<f32>,  // the terrain's space to the frame's, less its place
   origin: vec4<f32>,   // xz: the job's own.lo in the terrain's space (m)
   counts: vec4<u32>,   // rule in placement order, rule cells, mesh indices, all job cells
+  individual: vec4<u32>,  // which of how many unlike plants this draws
 };
 
 // The chunk's copies (instances.rs GpuTransform, four vectors each), then
@@ -55,6 +56,12 @@ const COVER_MAX_COPIES: u32 = 1024u;
 
 var<workgroup> lane_counts: array<u32, COVER_LANES>;
 
+// Whether a cell's record is a copy this draws.
+fn cover_mine(rec: vec4<u32>) -> bool {
+  return rec.z != 0u
+    && (cover_draw16(rec.w, 70u) * chunk.individual.y) >> 16u == chunk.individual.x;
+}
+
 // A kept record's transform columns in the frame.
 fn cover_columns(k: u32, rec: vec4<u32>) -> array<vec3<f32>, 4> {
   let s = cover_shape(k, rec);
@@ -93,7 +100,7 @@ fn cover_chunk(@builtin(local_invocation_index) lane: u32) {
     var mine = 0u;
     for (var j = 0u; j < COVER_PER_LANE; j++) {
       let slot = (w * COVER_LANES + lane) * COVER_PER_LANE + j;
-      if (slot < n && cover_copies[first + slot].z != 0u) { mine += 1u; }
+      if (slot < n && cover_mine(cover_copies[first + slot])) { mine += 1u; }
     }
     lane_counts[lane] = mine;
     workgroupBarrier();
@@ -110,7 +117,7 @@ fn cover_chunk(@builtin(local_invocation_index) lane: u32) {
       let slot = (w * COVER_LANES + lane) * COVER_PER_LANE + j;
       if (slot >= n) { break; }
       let rec = cover_copies[first + slot];
-      if (rec.z == 0u) { continue; }
+      if (!cover_mine(rec)) { continue; }
       if (at < COVER_MAX_COPIES) {
         let c = cover_columns(k, rec);
         // instances.rs GpuTransform: the columns' xyz, layer 0, no look.

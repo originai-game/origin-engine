@@ -540,6 +540,7 @@ impl ScatterRenderer {
                 params.extend([clear.key as u32, (clear.key >> 32) as u32]);
                 // So does the canopy the covers before it hold.
                 params.extend(&ctx.canopies);
+                params.extend(owner.scatter.individual);
                 // And how damp the ground is.
                 let damp = t.moisture;
                 params.extend([damp.open, damp.slope, damp.canopy, damp.patches]);
@@ -763,7 +764,7 @@ impl ScatterRenderer {
                         queue,
                         placement,
                         self.placed_chunks.len(),
-                        index_count,
+                        (index_count, owner.scatter.individual),
                         (&buffer, slot.offset()),
                     );
                     // Only the samples of the cells beneath these roots can set

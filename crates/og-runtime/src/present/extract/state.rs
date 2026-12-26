@@ -236,6 +236,9 @@ pub(crate) struct RenderState {
     /// The models' levels of detail by asset handle bits (models with one
     /// level have none).
     pub model_lods: IdMap<u64, ModelLods>,
+    /// The other plants of a plant model's set, in order, by the asset
+    /// handle bits of its first.
+    pub individuals: IdMap<u64, Vec<u64>>,
     /// Per bundle, the textures and meshes loaded models share, and the
     /// materials theirs draw in the batches of (assets.rs `insert_model`).
     pub shared: IdMap<usize, og_bundle::runtime::GeometryCache>,
@@ -667,6 +670,7 @@ impl RenderState {
             models: IdMap::new(),
             merged_models: IdMap::new(),
             model_lods: IdMap::new(),
+            individuals: IdMap::new(),
             shared: Default::default(),
             lod_drawn: IdMap::new(),
             lod_parts: IdMap::new(),
