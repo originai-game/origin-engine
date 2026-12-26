@@ -7,7 +7,7 @@ import { POSTS, spawnPerson } from "./people.ts";
 import { FRONT, LAYER_WORLD, type DoorSpec } from "./street.ts";
 
 export const VIEW = "third-person-3d";
-const WALK = 1.7, RUN = 3.6;
+const WALK = 1.4, RUN = 3.6;
 
 export const Swing = defineComponent("Swing", { yaw: f32(0), at: f32(0) });
 /** Who he speaks to ("" nobody). src/talk.ts holds what is said. */
