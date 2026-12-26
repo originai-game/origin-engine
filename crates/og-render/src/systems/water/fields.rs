@@ -189,9 +189,11 @@ impl WaterRenderer {
         pass.prepare(
             device,
             queue,
-            (view, seabed.unwrap_or(&self.waves.no_seabed)),
-            &gpu,
-            super::shore::sea_shore(&bodies[i]).filter(|_| seabed.is_some()),
+            (view, &gpu),
+            (
+                seabed.unwrap_or(&self.waves.no_seabed),
+                super::shore::sea_shore(&bodies[i]).filter(|_| seabed.is_some()),
+            ),
             caustic_grid(eye, frame.scene.frame.origin),
             frame.caustic_grid,
         );

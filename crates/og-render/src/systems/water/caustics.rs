@@ -263,9 +263,8 @@ impl CausticsPass {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        (field, seabed): (&wgpu::TextureView, &wgpu::TextureView),
-        waves: &WavesGpu,
-        shore: Option<&super::body::WaterShore>,
+        (field, waves): (&wgpu::TextureView, &WavesGpu),
+        (seabed, shore): (&wgpu::TextureView, Option<&super::body::WaterShore>),
         grid: [f32; 4],
         out: &wgpu::Buffer,
     ) {
