@@ -120,6 +120,16 @@ impl Action for TestAction {
             Some(p) => ctx.resolve_caller_path(p),
             None => ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone()),
         };
+        // A suite taken for the game's entry would run every suite against a file that is no game.
+        if let Some(name) = project_path
+            .to_str()
+            .filter(|p| p.ends_with(".og.ts") || p.ends_with(".test.ts"))
+        {
+            let stem = name.rsplit('/').next().unwrap_or(name);
+            return Err(invalid(&format!(
+                "og test takes a project, not a suite: og test --filter {stem}"
+            )));
+        }
 
         // Web replays are TS tooling, use no GPU, and run the same Worker in
         // JSC and V8. Dispatch before selecting the native hardware harness.
