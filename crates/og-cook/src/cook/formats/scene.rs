@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+mod individuals;
 mod input;
 mod roads;
 mod scatter;
