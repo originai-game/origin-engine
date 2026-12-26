@@ -388,6 +388,47 @@ fn ik_chain_world_space_respects_parent_transform() {
 }
 
 #[test]
+fn eyes_converge_on_a_near_target_without_turning_the_head() {
+    let (mut world, anim) = new_world();
+    let mut asset = make_chain_skeleton(1.0);
+    for (node, (name, x)) in asset.nodes[1..]
+        .iter_mut()
+        .zip([("LeftEye", 0.03), ("RightEye", -0.03)])
+    {
+        node.name = name.into();
+        node.parent = 0;
+        node.rest.translation = Vec3::X * x;
+    }
+    anim.add_skeleton(1, asset).unwrap();
+    let actor = world
+        .spawn((
+            Skeleton {
+                asset: 1,
+                ..Default::default()
+            },
+            Transform::default(),
+        ))
+        .unwrap();
+    world
+        .spawn((LookAt {
+            skeleton: actor.to_bits(),
+            eyes: true,
+            target: Vec3::Z * 0.4,
+            ..Default::default()
+        },))
+        .unwrap();
+    world.step().unwrap();
+    let first = anim.output(actor).unwrap().nodes;
+    assert_eq!(first[0], Mat4::IDENTITY);
+    assert!(first[1].z_axis.x < -0.06 && first[2].z_axis.x > 0.06);
+    for _ in 0..40 {
+        world.step().unwrap();
+    }
+    let next = anim.output(actor).unwrap().nodes;
+    assert!(next[1].z_axis.distance(first[1].z_axis) > 0.001);
+}
+
+#[test]
 fn look_at_world_space_respects_parent_transform() {
     let (mut world, anim) = new_world();
     anim.add_skeleton(1, make_chain_skeleton(1.0)).unwrap();

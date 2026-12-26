@@ -1060,6 +1060,8 @@ impl Default for AudioMix {
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(name = "og.LipSync")]
 pub struct LipSync {
+    /// Match mouth shapes on each primitive by name instead of index.
+    pub named: bool,
     /// Entity carrying the `og.AudioSource` to meter (0 = this entity).
     pub source: u64,
     /// Morph target index for jaw/open mouth (`u32::MAX` disables).
@@ -1085,6 +1087,7 @@ pub struct LipSync {
 impl Default for LipSync {
     fn default() -> Self {
         LipSync {
+            named: false,
             source: 0,
             jaw_morph: u32::MAX,
             oo_morph: u32::MAX,

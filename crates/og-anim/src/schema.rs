@@ -292,6 +292,12 @@ pub struct PoseMorph {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
 #[reflect(name = "og.Blendshapes")]
 pub struct Blendshapes {
+    #[reflect(name = "autoBlink")]
+    pub auto_blink: bool,
+    #[reflect(min = -1, max = 1)]
+    pub emotion: f32,
+    #[reflect(min = 0, max = 1)]
+    pub speech: f32,
     /// Who decides the weights: component (game code writes w0…w7) or clips (the animation writes them).
     #[reflect(variants = ["component", "clips"])]
     pub source: u32,
@@ -456,6 +462,7 @@ impl Default for IkChain {
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(name = "og.LookAt")]
 pub struct LookAt {
+    pub eyes: bool,
     /// The entity with the og.Skeleton this constraint turns.
     pub skeleton: u64,
     /// The joint that aims (an index into the skin's joints, used when `bone` is empty): the head, an eye.
@@ -517,6 +524,7 @@ pub struct LookAt {
 impl Default for LookAt {
     fn default() -> Self {
         LookAt {
+            eyes: false,
             skeleton: 0,
             joint: 0,
             bone: Str64::default(),

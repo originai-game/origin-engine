@@ -788,6 +788,8 @@ pub struct ReverbZone {
 /// Presentation-only audio-driven lip sync: maps real-time 3-band speech viseme energy from an entity's `og.AudioSource` (on `AudioBus.voice`) onto blendshape morph targets during render extraction without mutating simulation state.
 #[og::component]
 pub struct LipSync {
+    /// Match jaw, round and wide mouth targets by name on each primitive (GNM, jawOpen/mouthPucker/mouthStretchLeft/Right or viseme_aa/O/E). Replaces numeric indices. Three bands approximate vowels, not phoneme recognition.
+    pub named: bool,
     /// Entity carrying the `og.AudioSource` to meter (0 = this entity).
     pub source: Entity,
     /// Morph target index for jaw/open mouth (`4294967295` disables).

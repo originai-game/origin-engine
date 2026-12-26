@@ -421,6 +421,16 @@ pub struct PoseMorph {
 )]
 #[og::component]
 pub struct Blendshapes {
+    /// Blink at irregular intervals on named eyelids (eyes_closed_l/r, eyeBlinkLeft/Right or blink). Like emotion and speech, this is a draw-only layer on matching shapes across all primitives, independent of the indexed weights' mesh.
+    pub autoBlink: bool,
+    /// Signed expression: -1 frowns, 0 rests, 1 smiles. Uses named GNM or ARKit targets where present.
+    #[og::min(-1)]
+    #[og::max(1)]
+    pub emotion: f32,
+    /// Speech intensity for dialogue without audio. Set to zero at rest. Use og.LipSync.named for a voice instead.
+    #[og::min(0)]
+    #[og::max(1)]
+    pub speech: f32,
     /// Who decides the weights: component (game code writes w0...w7) or clips (the animation writes them).
     pub source: BlendshapeSource,
     /// The glTF mesh index whose targets the weights drive (0 is the first mesh; -1 broadcasts to all morph meshes on the model).
@@ -542,6 +552,8 @@ pub struct IkChain {
 )]
 #[og::component]
 pub struct LookAt {
+    /// Aim both LeftEye and RightEye at target with small shared eye movements. Ignores joint, bone and bones. Missing eyes are skipped; use separate bone constraints for other names.
+    pub eyes: bool,
     /// The entity with the og.Skeleton this constraint turns.
     pub skeleton: Entity,
     /// The joint that aims (an index into the skin's joints, used when `bone` is empty): the head, an eye.
