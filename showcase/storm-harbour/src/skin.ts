@@ -37,8 +37,8 @@ export const SKIN: Skin = {
   theme: {},
   parts: {
     // At sea.
-    job: { class: "h-11 flex-row items-center", frame: plate("plate", 0.8) },
-    "job-words": { class: `${STENCIL} text-xl whitespace-nowrap` },
+    job: { class: "flex-row items-center", frame: plate("plate", 0.8) },
+    "job-words": { class: `${STENCIL} whitespace-nowrap` },
     tape: { class: "h-6 flex-row items-center justify-center", frame: tape },
     "tape-words": { class: `${BLACK} text-lg tabular-nums whitespace-nowrap` },
     buoy: picture("ring", [192, 189]),
@@ -50,7 +50,8 @@ export const SKIN: Skin = {
       class: "relative h-12 justify-center",
       frame: { src: art("compass"), slice: [30, 90, 30, 90], width: [10, 30, 10, 30], contentInset: [4, 36, 5, 36], fill: true, layer: "under" },
       pieces: {
-        caret: "absolute z-10 inset-x-0 mx-auto bottom-1.5 w-1 h-5 bg-[#ff5410]",
+        // On the brass under the card, clear of a mark that lies dead ahead.
+        caret: "absolute z-10 inset-x-0 mx-auto bottom-0 w-2 h-1.5 bg-[#ff5410]",
         strip: "overflow-hidden",
         letter: `${STENCIL} text-base leading-none`,
         "letter-minor": `${STENCIL} text-sm leading-none text-[#f3ead6]/80`,
@@ -76,6 +77,8 @@ export const SKIN: Skin = {
     man: picture("mark-man", [100, 100]),
     key: { class: "min-w-7 h-7 px-2", frame: { src: art("keycap"), slice: 16, width: 5, contentInset: 0, fill: true, layer: "under" }, pieces: { label: "font-sans text-sm text-[#1b1916] text-shadow-none" } },
     "key-hints": { pieces: { label: `${PLAIN} text-base` } },
+
+    "touch-pause": { class: "rounded-none bg-transparent border-0 shadow-none", frame: { ...enamel, contentInset: 0 }, pieces: { bar: "w-2 h-6 bg-[#1b1916]" } },
 
     // The title.
     "title-ground": { class: "bg-linear-to-r from-[#0a0d11]/75 via-[#0a0d11]/25 to-transparent" },

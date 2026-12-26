@@ -65,11 +65,12 @@ export function hudPlaces(): Omit<HudProps, "stack"> {
   return {
     topStart: () => {
       const m = useRead(read);
+      const small = useSmall();
       const short = () => (m()?.cold ?? 99) < 45;
       return (
         <View class="flex-col items-start">
           <Show when={m() && m()!.phase !== "over"}>
-            <View part="job"><Text part="job-words">{t(`game.work.${m()!.phase}`)}</Text></View>
+            <View part="job" class={small() ? "h-9" : "h-11"}><Text part="job-words" class={small() ? "text-base" : "text-xl"}>{t(`game.work.${m()!.phase}`)}</Text></View>
             <View part="tape" class="ms-4 min-w-32"><Text part="tape-words">{t("game.metres", { distance: m()!.distance })}</Text></View>
           </Show>
           <View class="flex-row items-center gap-5 ms-4 mt-2">
@@ -142,7 +143,7 @@ export function Men() {
   return (
     <For each={m() ?? []}>
       {(man) => (
-        <WorldAnchor target={man().entity} offset={[0, 2.9, 0]} clamp="edge">
+        <WorldAnchor target={man().entity} offset={[0, 2.9, 0]} clamp="edge" declutter="stack">
           <View class="flex-col items-center gap-1">
             <Plate part="man" width={34} />
             <View part="tape" class="min-w-14"><Text part="tape-words">{t("game.metres", { distance: man().distance })}</Text></View>
