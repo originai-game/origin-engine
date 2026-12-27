@@ -136,7 +136,7 @@ fn a_warmed_display_fades_its_first_character_without_a_new_pipeline() {
 
 #[test]
 #[ignore = "requires GPU"]
-fn a_warmed_display_throws_its_first_debris_without_a_new_pipeline() {
+fn a_warmed_display_throws_and_dissolves_its_first_debris_without_a_new_pipeline() {
     let mut scene = RenderScene::new();
     let stone = scene.add_mesh(shapes::cuboid(Vec3::ONE));
     let grey = scene.add_material(Material::default());
@@ -180,4 +180,11 @@ fn a_warmed_display_throws_its_first_debris_without_a_new_pipeline() {
     });
     draw(&mut renderer, &mut scene);
     assert_eq!(pipeline_counts().0, made, "thrown");
+    let fx = &mut scene.objects.instances[piece as usize].fx;
+    fx.reveal = 0.5;
+    draw(&mut renderer, &mut scene);
+    assert_eq!(pipeline_counts().0, made, "fading");
+    scene.objects.instances[piece as usize].fx.grain = 0.2;
+    draw(&mut renderer, &mut scene);
+    assert_eq!(pipeline_counts().0, made, "dissolving");
 }
