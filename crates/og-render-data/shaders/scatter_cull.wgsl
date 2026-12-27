@@ -40,6 +40,7 @@ struct CullView {
   trample: vec4f,
   shadow_error: vec4f,          // metres per cascade texel times the biased vegetation tolerance
   cascades: array<array<vec4f, 12>, 4>, // receiver volumes swept towards the sun
+  across: vec4f,                // how far across the sun from its box's middle each cascade shades (m)
 };
 
 // scatter_cull.rs ItemGpu: one chunk.
@@ -98,6 +99,10 @@ const CULL_SETS: u32 = 6u;
 // into it, as a share of the switch's distance (scatter_cull.rs
 // LOD_FADE): the card's crossfade is the last tenth before it.
 const CULL_LOD_FADE: f32 = 0.15;
+
+// The farthest the lit shaders read the sun's map across it from a point
+// (m; shadow_sun.wgsl FILL_STEPS: its filter reads nearer).
+const SUN_ASIDE: f32 = 2.5;
 
 // The workgroup's chunk, and the sets it can list a copy in, a bit each.
 var<private> item: CullItem;
@@ -189,6 +194,15 @@ fn cull_band(s: u32) -> vec3u {
   return vec3u(band & 15u, (band >> 4u) & 15u, item.bins.z & 1u);
 }
 
+// Whether a caster's sphere can shade what cascade `i` does, a ball inside
+// its box (planes 0 to 3 its sides): no point reads the box's corners.
+fn cull_shades(i: u32, c: vec3f, r: f32) -> bool {
+  let p = &view.cascades[i];
+  let at = vec4f(c, 1.0);
+  let off = 0.5 * vec2f(dot((*p)[0], at) - dot((*p)[1], at), dot((*p)[2], at) - dot((*p)[3], at));
+  return length(off) <= view.across[i] + r + SUN_ASIDE;
+}
+
 fn cull_wind_field(slot: u32) -> WindField {
   let f = &view.wind[slot].field;
   return WindField((*f).dir, (*f).travel, (*f).time, (*f).grid, (*f).grid_outer);
@@ -223,6 +237,21 @@ fn cull_regions(k: u32) -> CullRegions {
   let size = scatter_size(d, item.root.x, item.shape.z, at.xz - item.offset.xz);
   if (size <= 0.0) { return none; }
   let card = select(0u, item.bins.z & 1u, near < 1.0);
+  // The cook encloses the entire tree, not just its trunk. Test this
+  // sphere about the crown rather than a tree-height ball at ground level.
+  var centre = at;
+  let axes = mat3x3f(v0.xyz, up, vec3f(v1.zw, v2.x));
+  // A rotated copy under nonuniform scale can shear. The largest absolute
+  // row sum of A^T A bounds its squared stretch, exact for orthogonal axes.
+  let gram = transpose(axes) * axes;
+  let sums = abs(gram[0]) + abs(gram[1]) + abs(gram[2]);
+  let stretch = sqrt(max(sums.x, max(sums.y, sums.z)));
+  var r = item.shape.x * stretch;
+  if (item.sphere.w > 0.0) {
+    let shrink = max(size, 1e-4);
+    centre += axes * item.sphere.xyz * shrink;
+    r = item.sphere.w * stretch * shrink;
+  }
   var sets = vec2<u32>(0u);
   var fade: array<f32, CULL_SETS>;
   var shadow_near = vec4f(near);
@@ -241,6 +270,7 @@ fn cull_regions(k: u32) -> CullRegions {
       // The baked atlas uses the stricter camera tolerance. All parts use
       // the same error and share, but only the owner emits the whole tree.
       let error = view.shadow_error[s - 2u];
+      if (!cull_shades(s - 2u, centre, r + item.shape.y)) { continue; }
       distance = error * view.lod.w;
       let atlas = item.shape.w * scale / view.lod.x;
       // A card in the camera can still throw a fine mesh shadow.
@@ -257,9 +287,10 @@ fn cull_regions(k: u32) -> CullRegions {
       }
       let held = clamp(level, first, first + count - 1u);
       mask |= 1u << (held - first);
-      // Within the band past its switch, the finer level too.
+      // Within the band past its switch, the finer level too. A cascade's
+      // error is its texel's, whatever the camera does: nothing to fade.
       let t = (distance - switch_at) / max(CULL_LOD_FADE * switch_at, 1e-6);
-      if (held == level && level > first && t < 1.0) {
+      if (held == level && level > first && t < 1.0 && s < 2u) {
         mask |= 1u << (level - 1u - first);
         fade[s] = max(smoothstep(0.0, 1.0, t), 1e-3);
       }
@@ -268,21 +299,6 @@ fn cull_regions(k: u32) -> CullRegions {
     else { sets.y |= mask << (CULL_REGIONS * (s - 1u)); }
   }
   if (all(sets == vec2u(0u))) { return none; }
-  // The cook encloses the entire tree, not just its trunk. Test this
-  // sphere about the crown rather than a tree-height ball at ground level.
-  var centre = at;
-  let axes = mat3x3f(v0.xyz, up, vec3f(v1.zw, v2.x));
-  // A rotated copy under nonuniform scale can shear. The largest absolute
-  // row sum of A^T A bounds its squared stretch, exact for orthogonal axes.
-  let gram = transpose(axes) * axes;
-  let sums = abs(gram[0]) + abs(gram[1]) + abs(gram[2]);
-  let stretch = sqrt(max(sums.x, max(sums.y, sums.z)));
-  var r = item.shape.x * stretch;
-  if (item.sphere.w > 0.0) {
-    let shrink = max(size, 1e-4);
-    centre += axes * item.sphere.xyz * shrink;
-    r = item.sphere.w * stretch * shrink;
-  }
   var lean = vec2f(0.0);
   var margin = item.shape.y;
   // Cards clamp their scale for invertibility. Leave that tiny tail to

@@ -16,9 +16,11 @@ impl ChunkRun<'_> {
 }
 
 impl ScatterBatch {
-    fn pipeline_key(&self, pass: ScatterPass) -> (Option<usize>, Side, u8) {
+    /// Its level `l`'s: a shadow alone differs between them, by whether the
+    /// level's own material is cut.
+    fn pipeline_key(&self, pass: ScatterPass, l: usize) -> (Option<usize>, Side, u8) {
         let mut kind = pass as u8 + self.stream as u8;
-        if pass == ScatterPass::Shadow && self.opaque_shadow {
+        if pass == ScatterPass::Shadow && self.opaque[l] {
             kind += OPAQUE_SHADOW_KIND;
         }
         (self.shader, self.side, kind)
@@ -85,7 +87,7 @@ impl ScatterRenderer {
             }
         }
         for batch in batches.iter().filter(|b| !b.chunks.is_empty()) {
-            start(batch.pipeline_key(ScatterPass::Lit));
+            start(batch.pipeline_key(ScatterPass::Lit, 0));
         }
     }
 
@@ -444,7 +446,7 @@ impl ScatterRenderer {
                 continue;
             }
             let equal = kind == ScatterPass::Lit && camera && prepass_depth;
-            let lit = b.pipeline_key(kind);
+            let lit = b.pipeline_key(kind, 0);
             let p = if equal
                 && self.share_mesh_lit()
                 && let Some(twin) = self.pipelines.get(&(lit.0, lit.1, lit.2 + EQUAL_KIND))
@@ -476,6 +478,10 @@ impl ScatterRenderer {
                         None => continue,
                     },
                     None => group,
+                };
+                let own = b.pipeline_key(kind, l);
+                let Some(p) = (if own == lit { Some(p) } else { pipeline(&own) }) else {
+                    continue;
                 };
                 let mut bound = false;
                 let Some(ScatterMesh {

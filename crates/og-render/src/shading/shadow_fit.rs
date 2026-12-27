@@ -63,6 +63,9 @@ pub(crate) struct Cascade {
     pub depth_bias: f32,
     /// How far from the anchor it shades (m).
     pub split_far: f32,
+    /// How far across the light from its box's middle a point it shades lies,
+    /// from wherever in its cell the anchor stands (m).
+    pub across: f32,
     /// Where it starts to fade into the next cascade (from the anchor;
     /// equal to `split_far` without blending).
     pub blend_start: f32,
@@ -271,6 +274,7 @@ pub(crate) fn fit_cascades(
             normal_offset: texel,
             depth_bias: texel / depth_range,
             split_far: shaded,
+            across: shaded + cell * std::f32::consts::FRAC_1_SQRT_2,
             blend_start: shaded - (shaded - splits[i]) * BLEND,
             reach: if frame.orthographic {
                 f32::INFINITY
