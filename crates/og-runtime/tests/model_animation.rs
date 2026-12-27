@@ -1148,6 +1148,140 @@ fn incompatible_palette_and_unknown_crowd_clip_draw_the_static_model() {
     assert!(og_engine_destroy(engine));
 }
 
+/// A crowd's layers as the renderer gets them: each crowd's triangles, posed
+/// in the world, with the member's tint.
+type Layers = Vec<Vec<(Vec<og_core::glam::Vec3>, og_core::glam::Vec3)>>;
+struct Crowds(Rc<RefCell<Layers>>);
+impl RenderBackend for Crowds {
+    fn tier(&self) -> String {
+        "none".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        let objects = &scene.objects;
+        let posed = |c: &og_render::Crowd, m: &og_render::CrowdMember| {
+            let mesh = c.parts[0].levels[0];
+            let joints = &scene.skin(mesh).unwrap().joints;
+            let clip = &objects.baked_clips[m.pose.clip as usize];
+            let frame = &clip.frames[m.pose.frame as usize * clip.joints as usize..];
+            let vertices = scene.mesh(mesh).unwrap().vertices.iter().zip(joints);
+            let at = vertices.map(|(v, j)| {
+                (m.transform * frame[j[0] as usize]).transform_point3(v.position.into())
+            });
+            (at.collect(), m.fx.tint)
+        };
+        *self.0.borrow_mut() = (objects.crowds.iter())
+            .map(|c| c.members.iter().map(|m| posed(c, m)).collect())
+            .collect();
+        Ok(())
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
+        None
+    }
+}
+
+/// Ways og.anim.crowdMakeup could fail: a piece hangs off its bone, or stays
+/// behind when the bone turns; a coloured material's colour is another's; a
+/// member is dealt other things in the next run; a mistake goes unsaid.
+#[test]
+fn a_crowds_makeup_dresses_each_by_its_seed_on_the_bones_it_names() {
+    use og_core::glam::Vec3;
+    let root = super::temp::TempDir::new("crowd-makeup");
+    turning_triangle(&root);
+    let path = root.join("assets/body.gltf");
+    let mut doc: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    doc["materials"] = json!([{"name":"cloth"}]);
+    doc["meshes"][0]["primitives"][0]["material"] = json!(0);
+    std::fs::write(&path, doc.to_string()).unwrap();
+    std::fs::write(root.join("content/sword.ts"), "import {file} from '@origingame/engine/author';export default file.model({kind:'geometry',desc:{conform:'off',items:[{name:'blade',input:{kind:'part',desc:{geometry:{kind:'boxGeometry',desc:{width:0.2,height:2,depth:0.2}}}}}]}});").unwrap();
+    let cooked = og_cook::cook_project(&root, &Default::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    let night = || {
+        set_hooks(Rc::new(Fetched::default()));
+        og_host_begin_bundle();
+        let game = og_game_game(Some(&encode(json!({"seed": 5}))));
+        let engine = og_engine_create(game, &encode(json!({"root": &*root}))).unwrap();
+        let drawn = Rc::new(RefCell::new(Vec::new()));
+        set_render_backend(engine, Some(Box::new(Crowds(drawn.clone())))).unwrap();
+        let body = og_load_gltf(engine, "base/body".into(), None).unwrap();
+        let sword = og_load_gltf(engine, "base/sword".into(), None).unwrap();
+        let rig = og_load_animation(engine, "base/body".into()).unwrap();
+        let desc = |bone: &str, material: &str| {
+            encode(json!({
+                "bodies": [{"model": body}],
+                "slots": [{"name": "hand", "none": 1, "pieces": [
+                    {"model": sword, "bone": bone, "position": {"x": 0, "y": 3, "z": 0}}]}],
+                "colours": [{"material": material, "colours": [
+                    {"r": 1, "g": 0.5, "b": 0.5}, {"r": 0.5, "g": 0.5, "b": 1}]}],
+                "height": {"x": 1, "y": 1}, "girth": {"x": 1, "y": 1},
+            }))
+        };
+        let refused = |d: &[u8]| og_anim_crowd_makeup(engine, Some(d)).unwrap_err();
+        assert!(refused(&desc("tail", "cloth")).contains("no bone 'tail'"));
+        assert!(refused(&desc("bone", "silk")).contains("named 'silk'"));
+        let makeup = og_anim_crowd_makeup(engine, Some(&desc("bone", "cloth"))).unwrap();
+        let again = og_anim_crowd_makeup(engine, Some(&desc("bone", "cloth"))).unwrap();
+        assert_eq!(makeup, again);
+        for seed in 1..=40 {
+            let e = og_world_spawn(engine, None).unwrap() as f64;
+            let insert = |name: &str, fields| {
+                og_world_insert(engine, e, name.into(), Some(&encode(fields))).unwrap()
+            };
+            insert("og.Model", json!({"asset": body}));
+            // Held at the clip's end: the bone a quarter turn about y.
+            insert(
+                "og.CrowdAnimation",
+                json!({"clip": rig.clips[0].clip, "loop": false,
+                "offset": 9, "variation": 0, "makeup": makeup, "seed": seed}),
+            );
+        }
+        assert!(og_engine_advance(engine, 30).ok);
+        assert!(og_engine_frame(engine, 0.0).ok);
+        assert!(og_engine_destroy(engine));
+        drawn.take()
+    };
+    let drawn = night();
+    assert_eq!(
+        drawn.len(),
+        2,
+        "one layer for the bodies, one for the swords"
+    );
+    let (bodies, swords) = (&drawn[0], &drawn[1]);
+    assert_eq!(bodies.len(), 40);
+    assert!((10..30).contains(&swords.len()), "{} swords", swords.len());
+    let red = bodies
+        .iter()
+        .filter(|b| b.1 == Vec3::new(1.0, 0.5, 0.5))
+        .count();
+    let blue = bodies
+        .iter()
+        .filter(|b| b.1 == Vec3::new(0.5, 0.5, 1.0))
+        .count();
+    assert!(
+        red > 8 && blue > 8 && red + blue == 40,
+        "{red} red, {blue} blue"
+    );
+    for (at, tint) in swords {
+        assert_eq!(*tint, Vec3::ONE);
+        // The bone turns about its own length: the blade stays 3 m along it.
+        let (lo, hi) = at
+            .iter()
+            .fold((Vec3::MAX, Vec3::MIN), |(a, b), &p| (a.min(p), b.max(p)));
+        assert!(
+            (lo.y - 2.0).abs() < 1e-3 && (hi.y - 4.0).abs() < 1e-3,
+            "{lo} to {hi}"
+        );
+        assert!(
+            (lo + hi).x.abs() < 1e-3 && (lo + hi).z.abs() < 1e-3,
+            "{lo} to {hi}"
+        );
+    }
+    assert_eq!(night(), drawn);
+}
+
 #[test]
 fn shared_mesh_uses_each_nodes_skin_even_with_equal_joint_counts() {
     use wire::ToJson;

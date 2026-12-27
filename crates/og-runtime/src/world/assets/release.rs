@@ -353,6 +353,7 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
         skeleton_handles: BTreeSet<u64>,
         clip_handles: BTreeSet<u64>,
         graph_handles: BTreeSet<u64>,
+        makeup_handles: BTreeSet<u64>,
         rig_handles: BTreeSet<u64>,
         nav_handles: BTreeSet<u64>,
         behaviour_handles: BTreeSet<u64>,
@@ -561,6 +562,10 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
                     .collect(),
             )
         };
+        let makeup_handles = (rs.fx.makeups.iter())
+            .filter(|(_, m)| m.models().any(|a| handles.contains(&a)))
+            .map(|(&h, _)| h)
+            .collect();
         let timeline_handles = crate::bind::timeline::bundle_handles(eng.id, bundle);
 
         let videos: BTreeSet<usize> = rs
@@ -683,6 +688,7 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
             skeleton_handles,
             clip_handles,
             graph_handles,
+            makeup_handles,
             rig_handles,
             nav_handles,
             behaviour_handles,
@@ -729,6 +735,7 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
                         Some("SkeletonAsset") => &ba.skeleton_handles,
                         Some("ClipAsset") => &ba.clip_handles,
                         Some("GraphAsset") => &ba.graph_handles,
+                        Some("CrowdMakeup") => &ba.makeup_handles,
                         Some("Rig") => &ba.rig_handles,
                         Some("Navigation") => &ba.nav_handles,
                         Some("Behaviour") => &ba.behaviour_handles,
@@ -1050,6 +1057,7 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
             .retain(|_, i| !ba.instance_sets.contains(i));
 
         crate::present::fx::release_bakes(&mut rs, &ba.skeleton_handles, &ba.clip_handles);
+        rs.fx.makeups.retain(|h, _| !ba.makeup_handles.contains(h));
         let skin_keys: Vec<String> = rs
             .fx
             .skin_bundles
@@ -1108,6 +1116,7 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
             }
         }
         let released_graphs = state.anim_assets.release_bundle(bundle);
+        state.anim_assets.forget_makeups(&ba.makeup_handles);
         for h in &released_graphs {
             state.feel_assets.graphs.remove(h);
         }

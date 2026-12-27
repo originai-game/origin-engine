@@ -434,7 +434,20 @@ fn placed_mesh(
     if placements == [glam::Mat4::IDENTITY] {
         return mesh;
     }
-    let source = scene.mesh(mesh).expect("loaded model mesh");
+    let placed = placed_data(scene.mesh(mesh).expect("loaded model mesh"), placements);
+    let foliage = scene.mesh_foliage(mesh).map(|f| f.placed(placements));
+    let placed = scene.add_mesh(placed);
+    if foliage.is_some() {
+        scene.set_mesh_foliage(placed, foliage);
+    }
+    placed
+}
+
+/// `source` once at each of `placements`, as one mesh.
+pub(crate) fn placed_data(
+    source: &og_render::MeshData,
+    placements: &[glam::Mat4],
+) -> og_render::MeshData {
     let mut placed = og_render::MeshData {
         vertices: Vec::new(),
         indices: Vec::new(),
@@ -461,11 +474,6 @@ fn placed_mesh(
             let triangle = if mirrored { [a, c, b] } else { [a, b, c] };
             placed.indices.extend(triangle.map(|i| i + base));
         }
-    }
-    let foliage = scene.mesh_foliage(mesh).map(|f| f.placed(placements));
-    let placed = scene.add_mesh(placed);
-    if foliage.is_some() {
-        scene.set_mesh_foliage(placed, foliage);
     }
     placed
 }

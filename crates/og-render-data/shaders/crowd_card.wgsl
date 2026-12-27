@@ -7,6 +7,9 @@
 // the image-based and local lights, fog and the member's flash. Its edge
 // is alpha to coverage under MSAA, the cut without.
 
+// What lies on the members of themselves (pbr.wgsl `worn_things`).
+@group(0) @binding(5) var worn_things: texture_2d<f32>;
+
 struct CardOut {
   @builtin(position) clip: vec4<f32>,
   @location(0) world: vec3<f32>,
@@ -25,6 +28,11 @@ struct CardOut {
   @location(10) @interpolate(flat, either) look: vec4<u32>,
   @location(11) previous: vec3<f32>,
   @location(12) @interpolate(flat, either) previous_axis: vec3<f32>,
+  // The member's record, if it has one (`look_worn`), as pbr.wgsl
+  // `worn_vertex` reads it: wet by the rain and the water, the water's
+  // line and the mud's; then its snow, its dust, its mud and how wet that is.
+  @location(13) @interpolate(flat, either) wet: vec4<f32>,
+  @location(14) @interpolate(flat, either) lies: vec4<f32>,
 };
 
 @vertex
@@ -52,7 +60,21 @@ fn vs_crowd_card(@builtin(vertex_index) vertex: u32, i: CardIn) -> CardOut {
   let prev = instance_matrix(i.p0, i.p1, i.p2, i.p3);
   o.previous = mul_point(prev, vec4<f32>(scatter.impostor.xyz + card.local * scatter.impostor.w, 1.0)).xyz;
   o.previous_axis = mat3x3<f32>(i.p0, i.p1, i.p2) * card.depth_axis;
+  let k = look_worn(i.look);
+  if (OG_WORN && k != 0u) {
+    o.wet = textureLoad(worn_things, data_at(2u * k - 2u), 0);
+    o.lies = saturate(textureLoad(worn_things, data_at(2u * k - 1u), 0));
+  }
   return o;
+}
+
+// What the member carries of itself, before the place's weather: as pbr.wgsl
+// `wear_own`, its patterns laid by the metres of the pose the card shows.
+fn card_wear(in: CardOut, s: CardSample, world: vec3<f32>) {
+  if (!OG_WORN || look_worn(in.look) == 0u) { return; }
+  let at = in.local + card_basis(in.cols.x + in.blend.x)[2] * s.depth;
+  let mud = weather_mud(in.lies.z, world.y - in.wet.w);
+  weather_carry(saturate(in.wet.x), saturate(in.wet.y), world.y - in.wet.z, in.lies.xy, vec2<f32>(mud, in.lies.w), at * in.blend.z);
 }
 
 // The pixel's surface point: the card's moved along its facing by the depth.
@@ -84,7 +106,7 @@ fn fs_crowd_card(in: CardOut) -> CardLit {
   o.depth = card_depth(world);
   let part = card_part(s);
   var albedo = part.rgb * s.detail;
-  if (in.look.w != 0u) { albedo *= vec3<f32>(1.0) - card_rgb(in.look.w); }
+  if ((in.look.w & 0xffffffu) != 0u) { albedo *= vec3<f32>(1.0) - card_rgb(in.look.w); }
   if (frame.light_color.w > 0.5) {
     o.color = debug_unsupported(in.clip.xy);
     if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { o.color = vec4<f32>(albedo, 1.0); }
@@ -103,6 +125,7 @@ fn fs_crowd_card(in: CardOut) -> CardLit {
   // the members drawn as meshes (decals.wgsl, weather_surface.wgsl); no
   // water stands on a card.
   let decaled = surface_decals(surface, n, n, in.clip.xy, world, dpdxFine(in.world), dpdyFine(in.world));
+  card_wear(in, s, world);
   let weathered = weather_surface_at(decaled.s, decaled.n, n, world, 0.5, material.uv[3].w, WEATHER_RUNS_OFF);
   surface = weathered.s;
   n = weathered.n;

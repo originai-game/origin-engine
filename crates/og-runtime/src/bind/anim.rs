@@ -21,8 +21,11 @@
 //! weights; the skinned copies of the primitives are made from the
 //! `#anim` blob's streams the first time such an entity is drawn.
 
+mod makeup;
 mod refresh;
 pub(crate) use refresh::Revision;
+
+pub use makeup::og_anim_crowd_makeup;
 
 use crate::engine::{Engine, engine};
 use crate::host::wire::{
@@ -78,6 +81,8 @@ pub(crate) struct AnimAssets {
     retargeted: BTreeMap<(u64, u64, u64, u64, u64, og_anim::RetargetOptions), ClipInfo>,
     solved: IdMap<u64, (u64, Arc<og_anim::FootRig>)>,
     foot_rigs: BTreeMap<(u64, u64), Arc<og_anim::FootRig>>,
+    /// What og.anim.crowdMakeup answered per desc, as it was given.
+    makeups: BTreeMap<Vec<u8>, u64>,
     /// What og.anim.mirror answered per (clip, skeleton).
     mirrored: BTreeMap<(u64, u64), ClipInfo>,
     /// Source bundle index for cooked animation assets, graphs, and rigs.
@@ -147,6 +152,11 @@ impl AnimAssets {
             }
         }
         (skeletons, clips, graphs, rigs)
+    }
+
+    /// Drops the crowd makeups `gone`, made of a released bundle's models.
+    pub(crate) fn forget_makeups(&mut self, gone: &std::collections::BTreeSet<u64>) {
+        self.makeups.retain(|_, h| !gone.contains(h));
     }
 
     /// Removes cached animation assets owned by `bundle`, returning released graph handles.
