@@ -213,7 +213,7 @@ pub struct Destruction {
     #[og::min(0)]
     #[og::max(1000)]
     pub stressIterations: u32,
-    /// The stress solver's work in one tick, across every destructible, in bond-iterations (one solver iteration over one bond). A solve that would start past it waits for the next tick, in the destructibles' entity order, so a tick's worst case is this plus one solve. 0 sets no limit.
+    /// The stress solver's work in one tick, across every destructible in entity order, in bond-iterations (one solver iteration over one bond or support). Finish the current iteration, then resume next tick. Stress damages surviving joints only after the solve finishes. Further hits take effect immediately and the next solve takes the new load. Lower budgets spread a collapse over more ticks; 0 sets no limit.
     #[og::default(200000)]
     #[og::min(0)]
     #[og::tunable]
