@@ -77,7 +77,8 @@ pub(crate) fn busy(eng: &Engine) -> bool {
                 .is_some_and(|s| s.placement_pending || s.snow_pending)
             || rs.terrain.streamer.any_arriving()
             || rs.reveal.active(now)
-            || rs.compile
+            // Taken after a drawn frame, which these runs have none of.
+            || (rs.compile && rs.backend.is_some() && !rs.display.capture_only)
             || crate::present::loading::compiling(&rs)
             || rs.probe_bakes.pending
     };
