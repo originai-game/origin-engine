@@ -33,6 +33,53 @@ pub struct CheckPaint {
     pub draws: u32,
 }
 
+/// What two boxes are compared by for an overlap ([`meet`]), in CSS px.
+struct Outline {
+    /// The box, x0, y0, x1, y1, and its corner radii from the top left on.
+    rect: [f32; 4],
+    radius: [f32; 4],
+    /// What of it shows.
+    visible: [f32; 4],
+}
+
+impl Outline {
+    /// Where it lies at the height `y`: what of its corners is cut there is not it.
+    fn across(&self, y: f32) -> [f32; 2] {
+        let ([x0, y0, x1, y1], [tl, tr, br, bl]) = (self.rect, self.radius);
+        let cut = |r: f32, from: f32| {
+            let up = (r - from).clamp(0.0, r);
+            r - (r * r - up * up).sqrt()
+        };
+        [
+            (x0 + cut(tl, y - y0).max(cut(bl, y1 - y))).max(self.visible[0]),
+            (x1 - cut(tr, y - y0).max(cut(br, y1 - y))).min(self.visible[2]),
+        ]
+    }
+}
+
+/// The box (x, y, width, height) about where two outlines lie over each other,
+/// read a CSS px of height at a time; `None` where that is a pixel's touch.
+fn meet(a: &Outline, b: &Outline) -> Option<[f32; 4]> {
+    let top = a.visible[1].max(b.visible[1]);
+    let high = a.visible[3].min(b.visible[3]) - top;
+    if high <= 1.0 {
+        return None;
+    }
+    let rows = high.ceil();
+    let row = high / rows;
+    let mut o = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for i in 0..rows as u32 {
+        let y = top + i as f32 * row;
+        let ([a0, a1], [b0, b1]) = (a.across(y + 0.5 * row), b.across(y + 0.5 * row));
+        let (x0, x1) = (a0.max(b0), a1.min(b1));
+        if x1 > x0 {
+            o = [o[0].min(x0), o[1].min(y), o[2].max(x1), o[3].max(y + row)];
+        }
+    }
+    let (w, h) = (o[2] - o[0], o[3] - o[1]);
+    (w > 1.0 && h > 1.0 && w * h > 2.0).then_some([o[0], o[1], w, h])
+}
+
 impl Ui {
     /// The focused `Input` for the host shell's text-entry overlay
     /// (`packages/engine/src/web/text-input.ts`), in CSS px, or `Value::Null`.
@@ -434,8 +481,12 @@ impl Ui {
 
         struct BoxEntry<'a> {
             path: &'a str,
-            rect: [f32; 4],
+            outline: Outline,
             in_flow: bool,
+            control: bool,
+            /// It or something in it draws. A zone that only takes touches does not.
+            draws: bool,
+            rank: usize,
         }
         let mut texts = Vec::new();
         let mut boxes: Vec<BoxEntry<'_>> = Vec::new();
@@ -509,12 +560,31 @@ impl Ui {
             if surface_area > 0.0 && w * h >= 0.85 * surface_area {
                 continue;
             }
+            // As large as it is drawn; turned, the box about it has no corners of its own.
+            let scale = match n.transform {
+                None => 1.0,
+                Some([a, b, c, d, ..]) if b == 0.0 && c == 0.0 => a.abs().min(d.abs()),
+                Some(_) => 0.0,
+            };
             boxes.push(BoxEntry {
                 path: p.as_str(),
-                rect: r,
+                outline: Outline {
+                    rect: n.bounds.map(|v| v * unit),
+                    radius: n.radius.map(|v| v * scale * unit),
+                    visible: r,
+                },
                 in_flow: n.in_flow,
+                control,
+                draws: (ops.iter().zip(&paths)).any(|(o, q)| o.shown && o.draws && within(q, p)),
+                rank: n.rank,
             });
         }
+        // One that draws nothing hides nothing: it is in the way of the controls it
+        // lies on, whose touches it takes, and of nothing else.
+        let clash = |a: &BoxEntry<'_>, b: &BoxEntry<'_>| {
+            let (over, under) = if a.rank > b.rank { (a, b) } else { (b, a) };
+            (over.draws && under.draws) || (!over.draws && under.control)
+        };
 
         let mut overlaps = Vec::new();
         for i in 0..boxes.len() {
@@ -523,17 +593,14 @@ impl Ui {
                 if within(a.path, b.path) || within(b.path, a.path) {
                     continue;
                 }
-                let ix0 = a.rect[0].max(b.rect[0]);
-                let iy0 = a.rect[1].max(b.rect[1]);
-                let ix1 = a.rect[2].min(b.rect[2]);
-                let iy1 = a.rect[3].min(b.rect[3]);
-                let iw = ix1 - ix0;
-                let ih = iy1 - iy0;
-                if iw > 1.0 && ih > 1.0 && iw * ih > 2.0 {
+                if !clash(a, b) {
+                    continue;
+                }
+                if let Some(rect) = meet(&a.outline, &b.outline) {
                     overlaps.push(og_api::wire::NativeUiOverlap {
                         path: a.path.to_owned(),
                         other: b.path.to_owned(),
-                        rect: vec![ix0, iy0, iw, ih],
+                        rect: rect.to_vec(),
                         in_flow: a.in_flow && b.in_flow,
                     });
                 }
