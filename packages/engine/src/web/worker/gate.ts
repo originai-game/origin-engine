@@ -12,8 +12,7 @@ declare const self: WorkerScope;
 
 export class Gate {
   readonly #run: Run;
-  /** Fork s70: the page's loading screen covers the canvas; the pipelines warmed meanwhile, and whether any is left. */
-  covered = false;
+  /** The pipelines warmed while the canvas is covered ({@link Run.covered}), and whether any is left. */
   #coveredWarm = 0;
   #coveredWarmLeft = true;
   /** While the first frame waits for the platform's first answers (settle.ts): a resize then draws nothing yet. */
@@ -37,7 +36,7 @@ export class Gate {
   warmCovered(): void {
     const glue = this.#run.glue;
     const warm = glue?.og_web_warm;
-    if (this.covered && this.#coveredWarmLeft && !warmBusy() && warm && compiling(glue) < WARM_COMPILING) {
+    if (this.#run.covered && this.#coveredWarmLeft && !warmBusy() && warm && compiling(glue) < WARM_COMPILING) {
       const engine = this.#run.engine;
       this.#coveredWarmLeft = warmPaced(() => warm(engine!.id));
       if (this.#coveredWarmLeft) this.#coveredWarm++;
@@ -108,7 +107,7 @@ export class Gate {
  // the page's loading screen hides the canvas until the game calls its loading done, so the
     // frames until then prepare without drawing (and make the pipelines a pass would make, warm above).
     if (cover) {
-      this.covered = true;
+      this.#run.covered = true;
       this.#run.glue?.og_web_covered?.(true);
     }
     g.ogBootStage = (id, fraction = 0) => this.report(id, fraction, "");
@@ -117,8 +116,8 @@ export class Gate {
 
   /** A loading stage the game reported (og.loading.stage), or its done: told to the page. */
   report(id: string, fraction: number, label: string): void {
-    if (id === "done" && this.covered) {
-      this.covered = false;
+    if (id === "done" && this.#run.covered) {
+      this.#run.covered = false;
       this.#run.glue?.og_web_covered?.(false);
       console.info(`renderer: the page uncovered the canvas at ${Math.round(performance.now())} ms (${this.#coveredWarm} pipelines warmed meanwhile)`);
     }

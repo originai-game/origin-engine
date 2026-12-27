@@ -6,10 +6,10 @@ import { beginBundle, boundHost, type Engine } from "../../runtime.ts";
 import { decodeWire, encodeWire } from "../../runtime/wire.ts";
 import type { Result } from "../../runtime/result.ts";
 import type { EnginePerfReport, ProbeMemory } from "../../../types/index.d.ts";
-import type { HostDevRefresh, WebLanesReport, WebPipelineCompile } from "../../../types/internal.d.ts";
+import type { HostDevRefresh, WebLanesReport } from "../../../types/internal.d.ts";
 import { deviceReport } from "../boot.ts";
 import { adapterName } from "../webgpu.ts";
-import { compiling, currentDevice, GPU_STALL_MS } from "./device.ts";
+import { compiling, currentDevice, GPU_STALL_MS, pipelineCompiles } from "./device.ts";
 import { pumpRoom } from "./platform.ts";
 import { pumpShared } from "./shared.ts";
 import type { Run } from "./run.ts";
@@ -27,11 +27,6 @@ function adapterOf(run: Run): string {
 
 /** Display frames at most before an engine's first scripted frame, each after the pipelines the last one started. */
 const PREPARE_FRAMES = 8;
-
-function pipelineCompiles(run: Run): WebPipelineCompile[] {
-  const bytes = run.glue?.og_web_pipeline_compiles?.();
-  return bytes ? decodeWire<WebPipelineCompile[]>(bytes) : [];
-}
 
 /** The calls `run` answers. */
 export function callsOf(run: Run): Calls {
@@ -166,7 +161,7 @@ export function callsOf(run: Run): Calls {
       }
       if (a === "stop") return run.trace.turn(run.engine, false);
       if (!run.trace.active) return null;
-      return run.trace.document(run.engine, { tier: run.lastTier, adapter: adapterOf(run), lanes: run.lanes }, pipelineCompiles(run));
+      return run.trace.document(run.engine, { tier: run.lastTier, adapter: adapterOf(run), lanes: run.lanes }, pipelineCompiles(run.glue));
     },
     /**
      * The performance record (guide perf): `start` begins a fresh one, `stop` ends it, `report`
@@ -190,7 +185,7 @@ export function callsOf(run: Run): Calls {
       report.text = report.text.replace(/^og perf: .*$/m, (head) => `${head} on ${adapter}`);
       // The pipelines asked for asynchronously and when each was made (og_web_pipeline_compiles):
       // the UI's and the overlay's by name, so one still compiling at Play shows.
-      const all = pipelineCompiles(run);
+      const all = pipelineCompiles(run.glue);
       report.json["pipelines"] = all;
       const ui = all.filter((c) => /^(ui|overlay)\b/.test(c.label));
       if (ui.length) {

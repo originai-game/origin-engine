@@ -271,6 +271,8 @@ export interface WebExtras {
   og_web_pipeline_compiles?(): Uint8Array;
   /** The draws the last frame skipped and the work it left for a later frame. */
   og_web_frame_skipped(): number;
+  /** Whether the last display frame drew the whole scene: false for one that presents an opaque UI alone or that a covered canvas skips. */
+  og_web_scene_whole(): boolean;
   /** Fork s63: the texture bytes a frame uploads at most (0: no limit). */
   og_web_upload_budget?(bytes: number): void;
   /** Fork s63: the textures still drawn from their stand-ins after the last frame. */
