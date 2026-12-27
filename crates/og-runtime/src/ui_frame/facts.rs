@@ -345,6 +345,7 @@ pub fn ui_facts(engine: u32, params: &UiFactsParams) -> Result<UiFacts, String> 
                 is_visual: is_visual_element(
                     &e.kind, &e.text, class, style_str, has_frame, e.opaque,
                 ),
+                draws: !e.detail.contains_key("draws"),
                 is_touch_control,
                 has_interactive_feedback: has_interactive_classes(class, press),
                 has_tooltip: !e.name.is_empty() && e.name != e.text,

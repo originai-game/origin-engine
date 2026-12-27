@@ -80,6 +80,20 @@ fn meet(a: &Outline, b: &Outline) -> Option<[f32; 4]> {
     (w > 1.0 && h > 1.0 && w * h > 2.0).then_some([o[0], o[1], w, h])
 }
 
+/// Of op nodes, each its id, its parent's and whether it draws on screen: those that
+/// do, or that something in them does. A zone that only takes touches is not one.
+fn drawing(ops: impl Iterator<Item = (u32, u32, bool)> + Clone) -> std::collections::HashSet<u32> {
+    let parents: std::collections::HashMap<_, _> = ops.clone().map(|n| (n.0, n.1)).collect();
+    let mut found = std::collections::HashSet::new();
+    for (id, _, _) in ops.filter(|n| n.2) {
+        let mut at = Some(id);
+        while let Some(id) = at.filter(|&id| id != 0 && found.insert(id)) {
+            at = parents.get(&id).copied();
+        }
+    }
+    found
+}
+
 impl Ui {
     /// The focused `Input` for the host shell's text-entry overlay
     /// (`packages/engine/src/web/text-input.ts`), in CSS px, or `Value::Null`.
@@ -215,6 +229,7 @@ impl Ui {
         const STATES: &[&str] = &["disabled", "checked", "focused"];
         let (facts, order) = tree.a11y_snapshot();
         let ops = tree.dump_ops();
+        let drawing = drawing(ops.iter().map(|n| (n.id, n.parent, n.shown && n.draws)));
         let (vw, vh) = tree.size();
         let (vw, vh) = (vw * unit, vh * unit);
         let names = element_names(ops.iter().map(|n| (n.id, n.parent, n.agent_id)));
@@ -305,6 +320,10 @@ impl Ui {
                         .copied()
                         .unwrap_or("hud");
                         d.insert("layer".into(), json!(layer));
+                        // Neither it nor anything in it draws.
+                        if !drawing.contains(&n.id) {
+                            d.insert("draws".into(), json!(false));
+                        }
                         d.insert("class".into(), json!(n.class));
                         d.insert("style".into(), json!(n.style));
                         d.insert("padding".into(), json!(n.padding.map(|v| v * unit)));
@@ -444,6 +463,7 @@ impl Ui {
         };
         let (facts, _) = tree.a11y_snapshot();
         let ops = tree.dump_ops();
+        let drawing = drawing(ops.iter().map(|n| (n.id, n.parent, n.shown && n.draws)));
         let (vw, vh) = tree.size();
         let (vw, vh) = (vw * unit, vh * unit);
         let parent: std::collections::HashMap<u32, u32> =
@@ -484,7 +504,6 @@ impl Ui {
             outline: Outline,
             in_flow: bool,
             control: bool,
-            /// It or something in it draws. A zone that only takes touches does not.
             draws: bool,
             rank: usize,
         }
@@ -575,7 +594,7 @@ impl Ui {
                 },
                 in_flow: n.in_flow,
                 control,
-                draws: (ops.iter().zip(&paths)).any(|(o, q)| o.shown && o.draws && within(q, p)),
+                draws: drawing.contains(&n.id),
                 rank: n.rank,
             });
         }
