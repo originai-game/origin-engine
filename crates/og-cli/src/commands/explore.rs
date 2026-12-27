@@ -1,5 +1,5 @@
 //! `og explore [project] [--seconds S] [--ticks N] [--memory MB] [--jobs N]
-//! [--seed S] [--horizon T] [--out DIR] [--web auto|on|off] [--first] [--no-shrink] [--json]`
+//! [--seed S] [--horizon T] [--out DIR] [--web auto|on|off] [--first] [--no-shrink] [--no-check] [--json]`
 
 use crate::action::subprocess::run_bun_action;
 use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
@@ -45,6 +45,9 @@ pub struct ExploreReq {
     /// Disable counterexample shrinking.
     #[serde(default)]
     pub no_shrink: bool,
+    /// Search without the type check.
+    #[serde(default)]
+    pub no_check: bool,
 }
 
 pub struct ExploreAction;
@@ -76,7 +79,7 @@ impl Action for ExploreAction {
             eprintln!("og explore: {n}");
         }
         let mut events = Vec::new();
-        let bundle = crate::run::prepare_with_ctx(&p, &package, true, ctx, &mut events)
+        let bundle = crate::run::prepare_with_ctx(&p, &package, !req.no_check, ctx, &mut events)
             .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
         let out = req.out.as_deref().map_or_else(
             || p.root.join("og-out").join("explore"),

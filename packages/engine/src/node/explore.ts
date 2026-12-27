@@ -4,7 +4,7 @@
 //   bun src/node/explore.ts --entry <game.native.js> [--root <project>] --out <dir>
 //       [--ticks N] [--seconds S] [--memory MB] [--jobs N] [--seed S] [--horizon T]
 //       [--first] [--no-shrink] [--web auto|on|off] [--json] [--project <og run's argument>]
-//   bun src/node/explore.ts --entry <bundle> [--root <project>] --replay <repro.json> --host node|web
+//   bun src/node/explore.ts --entry <bundle> [--root <project>] --replay <id.input.json> --host node|web
 //
 // The method is Go-Explore's (Ecoffet et al. 2019, "Go-Explore: a New
 // Approach for Hard-Exploration Problems", and the 2021 Nature paper "First
@@ -190,6 +190,27 @@ function script(steps: readonly Step[], rate: number, end: number | null): strin
   const at = steps.map((s): At => [s.tick / rate, `${s.action}${s.args ? `:${s.args}` : ""}`]);
   if (end !== null) at.push([end / rate, "quit"]);
   return timeline(at);
+}
+
+/** What `og play "replay:<file>"` gives a game just opened: each step's parts, on its tick. */
+interface Recording {
+  ticks: number;
+  given: { tick: number; at: number; step: string[] }[];
+}
+
+/** The trace as a recording: the script's `:`-separated parts, their escapes taken. */
+function recording(steps: readonly Step[], ticks: number): Recording {
+  const parts = (text: string) => {
+    const out = [""];
+    for (const [c] of text.matchAll(/\\.|[^]/gsu)) c === ":" ? out.push("") : (out[out.length - 1] += c.length > 1 && c[0] === "\\" ? c.slice(1) : c);
+    return out;
+  };
+  return { ticks, given: steps.map((s) => ({ tick: s.tick, at: 0, step: [s.action, ...(s.args ? parts(s.args) : [])] })) };
+}
+
+/** A recording's trace, for this file's own replay. */
+function trace(r: Recording): Step[] {
+  return r.given.map(({ tick, step: [action, ...args] }, unit) => ({ tick, action: action!, args: args.map((a) => a.replace(/[\\:;]/g, "\\$&")).join(":"), unit }));
 }
 
 type Event = { outcome: "fired" | "violated" | "error"; tick: number; kind: string; origin: string; name: string; location: string; key?: string; details?: unknown; entity?: string | null; component?: string | null; field?: string | null; value?: unknown; message?: string };
@@ -825,9 +846,9 @@ async function webModule(): Promise<string | null> {
   return missing.length > 0 ? `dist/web lacks ${missing.length} of this tree's bindings (build it: scripts/check.sh --only wasm-bindgen)` : null;
 }
 
-function playtestFile(name: string, finding: { kind: string; script: string; tick: number; hash: string; site: { name: string; kind: string; location: string } }): string {
+function playtestFile(name: string, finding: { kind: string; script: string; recording: string; tick: number; hash: string; site: { name: string; kind: string; location: string } }): string {
   const what = finding.kind === "error" ? `the system '${finding.site.location}' throws (${finding.site.name})` : `${finding.site.kind} '${finding.site.name}'`;
-  const head = `// ${name}: written by og explore, a minimal input script that ${finding.kind === "reached" ? "reaches" : finding.kind === "error" ? "makes" : "violates"} ${what}\n// at tick ${finding.tick}; it replayed to world hash ${finding.hash}. Copy it into the game's tests/ to keep it.\nimport { expect, test } from "bun:test";\nimport { runPlaytest } from "@origingame/engine/playtest";\n\n`;
+  const head = `// ${name}: written by og explore, a minimal input script that ${finding.kind === "reached" ? "reaches" : finding.kind === "error" ? "makes" : "violates"} ${what}\n// at tick ${finding.tick}; it replayed to world hash ${finding.hash}. Copy it into the game's tests/ to keep it;\n// og play "replay:${finding.recording}" gives a game just opened the same, to look at it.\nimport { expect, test } from "bun:test";\nimport { runPlaytest } from "@origingame/engine/playtest";\n\n`;
   const body =
     finding.kind === "reached"
       ? `test(${JSON.stringify(`the script reaches ${what}`)}, async () => {\n  const run = await runPlaytest({ commands: ${JSON.stringify(finding.script)}, require: [${JSON.stringify(finding.site.name)}] });\n  expect(run.quit).toBe(true);\n});\n`
@@ -840,11 +861,11 @@ function playtestFile(name: string, finding: { kind: string; script: string; tic
 if (opt["--replay"]) {
   // One repro on one host: its hash and what it fired, as a JSON line.
   await loadHost(opt["--host"] ?? "node");
-  const repro = JSON.parse(readFileSync(opt["--replay"], "utf8")) as { steps: Step[]; end: number };
+  const repro = JSON.parse(readFileSync(opt["--replay"], "utf8")) as Recording;
   const { engine } = await boot();
   const save = engine.world.snapshot();
   if (!save.ok) fail(save.reason);
-  const r = await replay(engine, save.value, repro.steps, repro.end);
+  const r = await replay(engine, save.value, trace(repro), repro.ticks);
   process.stdout.write(JSON.stringify({ host: opt["--host"] ?? "node", hash: r.hash, tick: r.tick, events: r.events }) + "\n");
   process.exit(0);
 }
@@ -945,8 +966,8 @@ for (const f of toReport.sort((a, b) => (a.event.outcome === b.event.outcome ? a
   const second = await replay(engine, start.value, small.steps, end);
   const event = first.events.find((e) => siteOf(e) === f.site) ?? f.event;
   const commands = script(small.steps, rate, end);
-  const reproFile = join(out, `${id}.repro.json`);
-  writeFileSync(reproFile, JSON.stringify({ steps: small.steps, end, commands }) + "\n");
+  const reproFile = join(out, `${id}.input.json`);
+  writeFileSync(reproFile, JSON.stringify(recording(small.steps, end)) + "\n");
   const hashes: Record<string, string | null> = { explore: first.hash, again: second.hash };
   const notes: string[] = [];
   // og run in a fresh process: the script as a playtest plays it.
@@ -996,9 +1017,11 @@ for (const f of toReport.sort((a, b) => (a.event.outcome === b.event.outcome ? a
     notes,
     playtest: relative(process.cwd(), join(out, `${id}.og.ts`)),
   };
-  writeFileSync(join(out, `${id}.og.ts`), playtestFile(`${id}.og.ts`, { kind: finding.kind, script: commands, tick: finding.tick, hash: first.hash, site: finding.site }));
+  writeFileSync(join(out, `${id}.og.ts`), playtestFile(`${id}.og.ts`, { kind: finding.kind, script: commands, recording: finding.repro.file, tick: finding.tick, hash: first.hash, site: finding.site }));
   findings.push(finding);
   log(`${id}: ${finding.site.kind} '${finding.site.name}' at tick ${finding.tick}, ${finding.shrunk.presses.from} → ${finding.shrunk.presses.to} presses; hashes ${deterministic ? "equal" : "DIFFER"} (${Object.entries(hashes).map(([k, v]) => `${k} ${v}`).join(", ")})`);
+  // A system that threw ended the game: nothing is left to picture.
+  log(`  see it: og play "replay:${finding.repro.file}${finding.kind === "error" ? "" : `;screenshot:${id}.png`}"`);
 }
 
 // Coverage: what every worker fired, and the sites none did.
