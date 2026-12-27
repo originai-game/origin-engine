@@ -196,7 +196,7 @@ pub enum SpriteFacing {
 #[og::column(array = Uint32Array, stride = 1, value = SpriteFacing)]
 pub struct SpriteFacing;
 
-/// The post stack beyond RenderSettings, and camera shake. Half-resolution GTAO is on initially in 3D, off in 2D; low quality disables it. Other effects default off and record no pass. Read after each tick; never feeds back into simulation.
+/// The post stack beyond RenderSettings, and camera shake. Half-resolution GTAO and screen-space reflections are on by default, initially off in 2D; low quality disables them. Other effects default off and record no pass. Read after each tick; never feeds back into simulation.
 /// AO, outlines, depth of field and motion blur turn on the depth-normal prepass. Grading, the colour adjustments, vignette, aberration, grain and the flash apply to the display colour after tone mapping, lens distortion bends the result, and the overlay comes after all of it.
 #[og::resource]
 pub struct PostEffects {
@@ -467,7 +467,8 @@ pub struct PostEffects {
     #[og::default(1, 1, 1)]
     pub flashColor: Color,
     #[og::group("Screen-space reflections")]
-    /// Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On by default in 3D; an authored false turns it off, and a look keeps it unless the look names it.
+    /// Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On by default; false turns it off. Initially false in a 2D project.
+    #[og::default(true)]
     pub ssr: bool,
     /// How far a reflected ray marches, in world units; the last fifth fades into the probes'. The march's cost is set by ssrSteps, not by the distance.
     #[og::default(1000)]
