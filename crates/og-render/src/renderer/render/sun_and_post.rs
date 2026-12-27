@@ -94,9 +94,11 @@ impl Renderer {
             );
         }
         let driven = self.world.water.get().map_or(Vec3::ZERO, |w| w.driven());
+        let struck = self.lens_struck(scene);
         let rain = lens_rain.map(|rain| post::lens_rain::LensFrame {
             amount: rain.amount,
             mist: (-driven.dot(cam.forward)).max(0.0),
+            struck,
             tick: scene.frame.tick,
             tick_rate: scene.frame.tick_rate,
             view: cam.view,
