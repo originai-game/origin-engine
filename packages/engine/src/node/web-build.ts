@@ -710,29 +710,24 @@ export async function webBuild(project: string, entry: string, out: string, publ
   if (publish) {
     const sw = await bundleScript(join(SHELL_DIR, "sw.ts"), true);
     if (typeof sw !== "string") return fail(`bundling sw.js: ${sw.error}`);
-    // The first group and every split module the build carries are precached; a streaming
-    // group's pack, a sound's chunks, a texture's mip chain and a video's stream are cached
-    // when the engine fetches them, and so is a CDN module the game does not reference.
+    // The first group is precached, and the capability modules where they can be fetched; a
+    // streaming group's pack, a sound's chunks, a texture's mip chain and a video's stream are
+    // cached when the engine fetches them, and so is a CDN module the game does not reference.
     const rows = fileRows();
     const lists = serviceWorkerLists(rows.map((f) => f.path), packs, preloads);
     // Each file's content, so a new build's worker carries what did not change over from the old cache.
-    const known = new Set([...lists.files, ...lists.single, ...lists.lanes, ...lists.lazy]);
+    const known = new Set([...lists.files, ...lists.single, ...lists.lanes, ...lists.optional, ...lists.lazy]);
     const hashes: Record<string, string> = Object.fromEntries(rows.filter((f) => known.has(f.path)).map((f) => [f.path, f.sha256.slice(0, 16)]));
-    const addCdn = (m: CapabilitySpec | null, target: string[]) => {
-      if (!m || m.base === "") return;
-      const refSet = new Set(m.required);
-      const dir = m.base.endsWith("/") ? m.base : `${m.base}/`;
-      for (const [name, file] of Object.entries(m.files)) {
-        if (!file) continue;
+    if (capabilitiesSpec && capabilitiesSpec.base !== "") {
+      const { base, files, required, hashes: pins } = capabilitiesSpec;
+      const dir = base.endsWith("/") ? base : `${base}/`;
+      for (const [name, file] of Object.entries(files) as Array<[CapabilityName, string]>) {
         const url = new URL(file, dir).href;
-        if (refSet.has(name as CapabilityName)) target.push(url);
-        else lists.lazy.push(url);
-        const h = m.hashes?.[name as CapabilityName];
+        (required.includes(name) ? lists.optional : lists.lazy).push(url);
+        const h = pins?.[name];
         if (h) hashes[url] = h.slice(0, 16);
       }
-    };
-    addCdn(capabilitiesSpec, lists.single);
-    if (lanes) addCdn(capabilitiesSpec, lists.lanes);
+    }
     lists.lazy = [...new Set(lists.lazy)].sort();
     writeFileSync(join(out, "sw.js"), `const OG_SW=${JSON.stringify({ version: version.slice(0, 16), ...lists, hashes, ...(p.assets ? { assets: p.assets } : {}) })};\n${sw}`);
     version = identity(fileRows());

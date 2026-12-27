@@ -142,28 +142,28 @@ export function downloadsOf(files: readonly SizeRow[], preloads: ReadonlySet<str
 /**
  * The service worker's lists (`OG_SW` without its version) for a publish
  * build's file paths: `files`, precached at install, and each engine
- * variant's (`single`, `lanes`: its primary and every split module the
- * build carries, `modules/` or `modules-lanes/`, so an offline or
- * self-hosted page has each module its game may call); `lazy`, cached when
+ * variant's (`single`, `lanes`); `optional`, the capability modules the
+ * build carries, cached at install too, which goes on without one that is
+ * missing; `lazy`, cached when
  * the engine first fetches them: the streaming groups' packs, a long
  * sound's chunks, a streamed texture's whole chain (`<id>#mips`, read when
  * it is big on screen), a streamed video's index and chunks (a page fetches
  * the main stream or one rendition: HEVC or H.264 where WebCodecs decodes
  * no AV1, else the 720p one on the AV1 fallback; of it only the chunks its
  * players reach), the default UI's icons, input glyphs and sounds, font packs' faces and word dictionaries and the
- * fallback decoder. A CDN build's modules are no
+ * fallback decoder. A CDN build's capability modules are no
  * file of the build: webBuild adds them by URL.
  */
-export function serviceWorkerLists(paths: readonly string[], packs: ReadonlySet<string>, preloads: ReadonlySet<string> = new Set()): { files: string[]; lazy: string[]; single: string[]; lanes: string[] } {
+export function serviceWorkerLists(paths: readonly string[], packs: ReadonlySet<string>, preloads: ReadonlySet<string> = new Set()): { files: string[]; lazy: string[]; optional: string[]; single: string[]; lanes: string[] } {
   const onDemand = (f: string) => packs.has(f) || SOUND_CHUNK.test(f) || TEXTURE_MIPS.test(f) || (AFTER_BOOT.test(f) && !preloads.has(f)) || WORD_DICTIONARY.test(f) || (f.startsWith("cooked/") && VIDEO_STREAM.test(f)) || f.startsWith("av1/");
   const precache = paths.filter((f) => !NOT_PRECACHED.test(f) && !onDemand(f));
-  const isSingle = (f: string) => SINGLE_ENGINE.test(f) || CAPABILITY_MODULE.test(f);
-  const isLanes = (f: string) => LANES_ENGINE.test(f) || CAPABILITY_MODULE.test(f);
+  const own = [SINGLE_ENGINE, LANES_ENGINE, CAPABILITY_MODULE];
   return {
-    files: ["./", ...precache.filter((f) => !isSingle(f) && !isLanes(f))],
+    files: ["./", ...precache.filter((f) => !own.some((r) => r.test(f)))],
     lazy: paths.filter(onDemand).sort(),
-    single: precache.filter(isSingle),
-    lanes: precache.filter(isLanes),
+    optional: precache.filter((f) => CAPABILITY_MODULE.test(f)),
+    single: precache.filter((f) => SINGLE_ENGINE.test(f)),
+    lanes: precache.filter((f) => LANES_ENGINE.test(f)),
   };
 }
 
