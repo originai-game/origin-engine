@@ -16,7 +16,7 @@ export default file.terrain({
     size: SIZE, columns: SIZE.x + 1, rows: SIZE.y + 1, seed: 27,
     stages: [
       { kind: "edit", edits: [
-        ...WOODS.map((w) => ({ kind: "paint", layer: WOOD, falloff: 26, area: { kind: "circle", centre: w.centre, radius: w.radius * 0.84 } }) as const),
+        ...WOODS.map((w) => ({ kind: "paint", layer: WOOD, falloff: w.falloff, area: { kind: "circle", centre: w.centre, radius: w.radius } }) as const),
         { kind: "paint", layer: COBBLE, falloff: 14, area: { kind: "path", points: STREAM, width: STAGE.streamWidth * 3.4 } },
         { kind: "paint", layer: COBBLE, falloff: 5, area: { kind: "polygon", points: LAKE } },
       ] },

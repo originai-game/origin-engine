@@ -20,4 +20,11 @@ export const MOUNTAINS = { size: { x: 16000, y: 20000 }, at: { x: -1500, z: -550
 
 export const STREAM = flat(STAGE.stream);
 export const LAKE = flat(SHORE);
-export const WOODS = STAGE.wood.map(([x, y, radius]) => ({ centre: { x: x!, y: y! }, radius: radius! }));
+/** The woods: each a round of trees with others run into its edge, so that none is a round from outside. */
+export const WOODS = STAGE.wood.flatMap(([x, y, radius], i) => [
+  { centre: { x: x!, y: y! }, radius: radius! * 0.62, falloff: 24 },
+  ...Array.from({ length: 11 }, (_, k) => {
+    const turn = (k + 0.35 * Math.sin(5 * k + i)) * 0.571, out = 0.55 + 0.17 * Math.sin(9.1 * k + 2.3 * i), wide = 0.2 + 0.1 * Math.sin(4.7 * k + 1.7 * i);
+    return { centre: { x: x! + Math.cos(turn) * out * radius!, y: y! + Math.sin(turn) * out * radius! }, radius: radius! * wide, falloff: 16 };
+  }),
+]);
