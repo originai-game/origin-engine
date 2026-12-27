@@ -205,6 +205,8 @@ pub struct Bark {
     /// ([`BarkPattern::Plates`]; 0.5..8): 1 a spruce's scales, 3 the long
     /// slabs of an old pine.
     pub plate_length: f64,
+    /// How much of it pale crusts of lichen cover (0..1).
+    pub lichen: f64,
     /// The bark of its younger wood; `None`: as below.
     pub upper: Option<UpperBark>,
 }
@@ -349,6 +351,9 @@ pub struct Plant {
     pub lean: Lean,
     pub loss: Loss,
     pub roots: Roots,
+    /// How far moss has grown over its wood (0..1): over what looks up,
+    /// round the foot of its stem, and higher up the side that faces -Z.
+    pub moss: f64,
     pub variation: Variation,
     /// Levels of branches past the trunk, 0 to 3.
     pub levels: u32,
@@ -421,6 +426,7 @@ impl Default for Bark {
             roughness: 0.9,
             pattern: BarkPattern::Furrowed,
             plate_length: 3.0,
+            lichen: 0.0,
             upper: None,
         }
     }
@@ -505,6 +511,7 @@ impl Default for Plant {
             lean: Lean::default(),
             loss: Loss::default(),
             roots: Roots::default(),
+            moss: 0.0,
             variation: Variation::default(),
             levels: 3,
             level: [
@@ -620,6 +627,7 @@ impl Plant {
         range("roots count", f64::from(self.roots.count), 0.0, 16.0)?;
         range("roots reach", self.roots.reach, 0.0, 20.0)?;
         range("roots bare", self.roots.bare, 0.0, 1.0)?;
+        range("moss", self.moss, 0.0, 1.0)?;
         if lean.sweep > 0.0 && !(self.path.is_empty() && self.branches.is_empty()) {
             return Err("plant lean sweep bends a stem of its own: leave it out with an authored path or branches".into());
         }
@@ -661,6 +669,7 @@ impl Plant {
         {
             return Err("plant bark plate length is read by plates alone: leave it out".into());
         }
+        range("bark lichen", self.bark.lichen, 0.0, 1.0)?;
         if let Some(u) = &self.bark.upper {
             colour("upper bark colour", u.color)?;
             range("upper bark from", u.from, 0.0, 1.0)?;
