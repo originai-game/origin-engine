@@ -634,13 +634,13 @@ pub struct FootLock {
     #[reflect(name = "maxPlantSpeed", unit = "m/s", min = 0, default = 0.3, tunable)]
     pub max_plant_speed: f32,
     /// Ray reach above and below the animated foot; zero disables grounding.
-    #[reflect(name = "groundReach", min = 0, unit = "m", tunable)]
+    #[reflect(name = "groundReach", min = 0, unit = "m", default = 0.35, tunable)]
     pub ground_reach: f32,
     /// Maximum tread rise to check under the heel and toe. Zero uses the pivot alone.
     #[reflect(name = "stepHeight", min = 0, unit = "m", tunable)]
     pub step_height: f32,
     /// Maximum pelvis lowering to reach the ground; zero disables it.
-    #[reflect(name = "pelvisDrop", min = 0, unit = "m", tunable)]
+    #[reflect(name = "pelvisDrop", min = 0, unit = "m", default = 0.12, tunable)]
     pub pelvis_drop: f32,
     /// Ankle-to-sole distance in metres. Zero uses the humanoid rig's rest height.
     #[reflect(name = "ankleHeight", min = 0, unit = "m", tunable)]
@@ -664,9 +664,9 @@ impl Default for FootLock {
             release: 0.15,
             max_distance: 0.5,
             max_plant_speed: 0.3,
-            ground_reach: 0.0,
+            ground_reach: 0.35,
             step_height: 0.0,
-            pelvis_drop: 0.0,
+            pelvis_drop: 0.12,
             ankle_height: 0.0,
             always_ground: false,
             planted: false,
