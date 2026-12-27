@@ -935,7 +935,7 @@ fn run(
                     sections,
                     child_count,
                     (start, 1.0),
-                    if lateral { 2 } else { 0 },
+                    if lateral { 2 } else { c.rows },
                     &mut rng,
                 )
             };
@@ -1053,6 +1053,9 @@ fn run(
                             span = span.min(0.4 / per_whorl as f64);
                         } else if lateral {
                             span = span.min(0.25);
+                        } else if c.rows > 0 {
+                            // Its spray stays flat.
+                            span = span.min(0.08);
                         }
                         let mut best = (f64::NEG_INFINITY, leaving(s.q, round, angle));
                         // Keep the seeded direction when scores tie.
