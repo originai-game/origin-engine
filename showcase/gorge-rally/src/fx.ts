@@ -1,11 +1,13 @@
-// What the wheels throw off the ground: dust while it is dry, clods once it is
-// soaked. The water throws its own spray.
-import { defineSystem, og, type World } from "@origingame/engine";
+// What the wheels throw off the ground: dust and stones while it is dry, clods
+// once it is soaked. The water throws its own spray.
+import { defineSystem, og, quat, type World } from "@origingame/engine";
 import { Surface } from "./ground.ts";
 import { must } from "./must.ts";
 import { Ride, WHEELS } from "./car.ts";
 
-const KINDS = ["dust", "mud"] as const;
+const KINDS = ["dust", "stones", "mud"] as const;
+/** Turns an emitter's way, +Y, up and back from the wheel. */
+const BACK = quat.fromEuler({ x: -0.95, y: 0, z: 0 });
 
 export function startEffects(world: World): void {
   for (const kind of KINDS) {
@@ -19,21 +21,22 @@ export function startEffects(world: World): void {
 
 export const WheelEffects = defineSystem(
   "WheelEffects",
-  { reads: [og.Vehicle, og.Water, og.TerrainWater, og.Terrain, og.WeatherState, Ride], writes: [og.Transform, og.ParticleSystem], after: ["Driving"] },
+  { reads: [og.Vehicle, og.Water, og.Lake, og.River, og.Terrain, og.WeatherState, Ride], writes: [og.Transform, og.ParticleSystem], phase: "late" },
   (_q, _t, world) => {
-    const truck = world.find("truck")!, wheels = og.physics.vehicleWheels(world, truck);
+    const car = world.find("car")!, wheels = og.physics.vehicleWheels(world, car);
     if (!wheels.ok) return;
-    const ride = must(world.resource(Ride)), wet = must(world.resource(og.WeatherState)).wetness, speed = Math.abs(must(world.get(truck, og.Vehicle)).speed);
+    const ride = must(world.resource(Ride)), wet = Math.max(must(world.resource(og.WeatherState)).wetness, ride.surface === Surface.Mud ? 1 : 0), speed = Math.abs(must(world.get(car, og.Vehicle)).speed);
     const loose = ride.surface === Surface.Rock ? 0.15 : ride.surface === Surface.Grass ? 0.35 : 1;
+    const thrown = quat.multiply(must(world.get(car, og.Transform)).quaternion, BACK);
     wheels.value.forEach((w, i) => {
-      const water = og.physics.water(world, { x: w.position.x, y: w.position.y - 0.38, z: w.position.z });
-      const depth = water.ok && water.value ? water.value.depth : 0;
+      const depth = must(og.physics.water(world, { x: w.position.x, y: w.position.y - 0.3, z: w.position.z }))?.depth ?? 0;
       const effort = Math.min(1, speed / 16 + w.slip * 0.6) * (i < 2 ? 0.45 : 1);
-      const amounts = { dust: w.contact && depth === 0 ? effort * loose * Math.max(0, 1 - wet * 2.2) : 0, mud: w.contact && depth === 0 ? effort * loose * Math.max(0, wet * 1.4 - 0.4) : 0 };
+      const off = w.contact && depth < 0.08 ? effort * loose : 0, dry = Math.max(0, 1 - wet * 2.2);
+      const amounts = { dust: off * dry, stones: off * dry * Math.min(1, 0.25 + w.slip), mud: off * Math.max(0, wet * 1.4 - 0.4) };
       const foot = { x: w.position.x, y: w.position.y - 0.33, z: w.position.z };
       for (const kind of KINDS) {
         const e = world.find(`fx/${kind}/${WHEELS[i]!}`)!;
-        must(world.set(e, og.Transform, { position: foot }));
+        must(world.set(e, og.Transform, { position: foot, quaternion: thrown }));
         must(world.set(e, og.ParticleSystem, { emission: amounts[kind] }));
       }
     });

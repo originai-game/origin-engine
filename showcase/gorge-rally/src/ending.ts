@@ -1,4 +1,4 @@
-// Once the run is over and the truck has rolled to a stop, the results.
+// Once the run is over and the car has rolled to a stop, the results.
 import { defineSystem } from "@origingame/engine";
 import { must } from "./must.ts";
 import { Rally } from "./rally.ts";

@@ -1,5 +1,5 @@
 // The co-driver's roadbook in drawn symbols: a bend by how far it turns, the
-// ford, the bridge, the finish; and the round door plate they stand on.
+// ford, the finish; and the round door plate they stand on.
 import { Path, Show, Text, View, type UiChild } from "@origingame/engine/ui";
 import { Call } from "./course.ts";
 
@@ -27,7 +27,6 @@ const wave = (y: number) => `M4 ${y}C14 ${y - 13} 24 ${y - 13} 34 ${y}S54 ${y + 
 const squares = [0, 1, 2, 3].flatMap((x) => [0, 1, 2].filter((y) => (x + y) % 2 === 0).map((y) => `M${24 + x * 18} ${12 + y * 16}h18v16h-18Z`));
 const SYMBOLS: Record<number, string> = {
   [Call.Ford]: wave(22) + wave(46) + wave(70),
-  [Call.Bridge]: "M2 24H98V38H92V80H76V72A26 26 0 0 0 24 72V80H8V38H2Z",
   [Call.Finish]: `M12 8H20V94H12Z${squares.join("")}`,
 };
 
@@ -36,7 +35,7 @@ export const Symbol = (props: { call: number; grade: number; part: string; class
   <Path part={props.part} d={SYMBOLS[props.call] ?? BENDS[props.grade - 1] ?? BENDS[3]!} viewBox={[100, 100]} fit="contain" class={`${props.call === Call.Left ? "-scale-x-100" : ""} ${props.class ?? ""}`} />
 );
 
-/** The round number plate of the truck's door. */
+/** The round number plate of the car's door. */
 export const Plate = (props: { class?: string; children?: UiChild }) => (
   <View part="plate" class={`flex-none relative items-center justify-center ${props.class ?? ""}`}>{props.children}</View>
 );

@@ -1,6 +1,6 @@
 // Creation choices configure the project here; changing project.ts alone does not regenerate code.
 export const gameConfig = {
-  "name": "Gorge Rally",
+  "name": "Alpine Rally",
   "platform": "desktop",
   "input": "keyboard-mouse",
   "lang": [

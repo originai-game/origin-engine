@@ -1,49 +1,64 @@
 import { file, ref } from "@origingame/engine/author";
+import { ROAD_LINE } from "../../lib/route.ts";
 
-const trunk = (radius: number) => ({ shape: "cylinder", radius, height: 7, offset: [0, 3.5, 0] }) as const;
+const trunk = (radius: number) => ({ shape: "cylinder", radius, height: 9, offset: [0, 4.5, 0] }) as const;
 const tree = (name: string, radius: number) => ({
   target: { kind: "model", asset: ref(`base/models/${name}`) }, role: "collide", collider: trunk(radius),
-  colorVariation: 0.25, hueVariation: 0.25, sway: 1,
+  colorVariation: 0.22, hueVariation: 0.16, sway: 1,
 }) as const;
-const rock = (name: string) => ({
-  target: { kind: "model", asset: ref(`base/models/${name}`) }, role: "collide", collider: { shape: "sphere", radius: 0.42 }, colorVariation: 0.2,
+const rock = (name: string, radius: number) => ({
+  target: { kind: "model", asset: ref(`base/nature/${name}`) }, role: "collide", collider: { shape: "sphere", radius }, colorVariation: 0.15,
 }) as const;
 /** Off the road: at least `min` metres from its edge as it was laid. */
 const off = (min: number) => ({ field: "road", min, max: 100, fade: 0.5 }) as const;
-/** Up out of the river, in metres from its water. */
-const DRY = { field: "water", min: 1.5, max: 5000, fade: 1 } as const;
 const WOOD = { field: "layer4", min: 0.45, max: 1, fade: 0.25 } as const;
 
-const FALLEN = { radius: 8, priority: 1, footprint: 1.4, clusterScale: 40, clusterThreshold: 0.45, minScale: 0.7, maxScale: 2.8, scaleSkew: 1.3, scaleJitter: 0.3, tilt: 20, align: 0.7, sink: 0.2 } as const;
+// A beech wood 260 years old, grown and not laid out: saplings crowd where an old tree fell and
+// let the light in, and its trunk lies among them. Storms opened gaps the road runs past. In it
+// mossed rock, coprosma and shield fern; bushes along its edge; grey boulders out on the flats.
+// Every grown trunk and boulder is solid.
+const KINDS = [
+  tree("beech-old", 0.36), tree("beech-tall", 0.24),
+  { target: { kind: "model", asset: ref("base/models/beech-young") }, sway: 1 },
+  { target: { kind: "model", asset: ref("base/nature/bush-a") }, colorVariation: 0.3, hueVariation: 0.2, sway: 1 },
+  { target: { kind: "model", asset: ref("base/nature/bush-b") }, colorVariation: 0.3, hueVariation: 0.2, sway: 1 },
+  rock("moss-rock-a", 1.1), rock("moss-rock-b", 0.85), rock("moss-rock-c", 0.75), rock("boulder", 0.6), rock("slab", 0.4),
+  { target: { kind: "model", asset: ref("base/nature/log") }, colorVariation: 0.2 },
+  { target: { kind: "model", asset: ref("base/nature/stump") }, colorVariation: 0.2 },
+  { target: { kind: "model", asset: ref("base/models/coprosma") }, sway: 1 },
+  { target: { kind: "model", asset: ref("base/models/shield-fern") }, sway: 1 },
+] as const;
+const OLD = 0, TALL = 1, YOUNG = 2, BUSH_A = 3, BUSH_B = 4, MOSS_A = 5, MOSS_B = 6, MOSS_C = 7, BOULDER = 8, SLAB = 9, LOG = 10, STUMP = 11, COPROSMA = 12, FERN = 13;
+const MOSS = { radius: 7, priority: 1, clusterScale: 30, clusterThreshold: 0.5, minScale: 0.25, maxScale: 1, scaleSkew: 1.1, scaleJitter: 0.2, tilt: 14, align: 0.6, sink: 0.18 } as const;
+const GREY = { radius: 9, priority: 1, clusterScale: 45, clusterThreshold: 0.5, minScale: 0.3, maxScale: 2, scaleSkew: 1.5, scaleJitter: 0.25, tilt: 18, align: 0.6, sink: 0.15 } as const;
+/** Where a storm felled the wood beside the road: x and z, how far round, and the year. */
+const GAPS = [[335, 577, 13, 216], [335, 512, 16, 238], [281, 458, 15, 205], [332, 375, 14, 226], [275, 343, 17, 244], [233, 279, 14, 212], [172, 256, 16, 232], [189, 192, 18, 220]] as const;
 
-// The woods over the gorge: tall pines and firs in stands, young ones at their
-// edges, bushes out on the slopes, and fallen rock where the walls shed it.
-// Every trunk and boulder is solid.
 export default file.scatter({
-  kinds: [
-    tree("pine-old", 0.3), tree("pine-tall", 0.26), tree("fir", 0.24),
-    { target: { kind: "model", asset: ref("base/models/pine-young") }, colorVariation: 0.25, hueVariation: 0.3, sway: 1 },
-    { target: { kind: "model", asset: ref("base/models/shrub") }, colorVariation: 0.3, hueVariation: 0.35, sway: 1 },
-    rock("boulder"), rock("slab"),
-    { target: { kind: "model", asset: ref("base/models/post") }, role: "collide", collider: { shape: "cylinder", radius: 0.07, height: 1.1, offset: [0, 0.55, 0] } },
-  ],
-  project: ref("base/terrain/gorge"),
-  layers: [
-    { kind: 0, seed: 3, radius: 7.5, maxRadius: 13, priority: 4, footprint: 2.4, density: [off(2.4), WOOD, { field: "slope", min: 0, max: 30, fade: 8 }], clusterScale: 90, clusterThreshold: 0.42, minScale: 0.75, maxScale: 1.25, scaleSkew: 0.4, tilt: 3 },
-    { kind: 1, seed: 4, radius: 7, priority: 3, footprint: 2.2, density: [off(1.9), WOOD, { field: "slope", min: 0, max: 34, fade: 8 }], clusterScale: 70, clusterThreshold: 0.45, minScale: 0.7, maxScale: 1.2, scaleSkew: 0.5, tilt: 3 },
-    { kind: 2, seed: 5, radius: 7, priority: 3, footprint: 2.2, density: [off(1.9), WOOD, { field: "height", min: 85, max: 220, fade: 14 }, { field: "slope", min: 0, max: 36, fade: 6 }], clusterScale: 60, clusterThreshold: 0.45, minScale: 0.6, maxScale: 1.2, scaleSkew: 0.6 },
-    { kind: 3, seed: 6, radius: 4, priority: 2, footprint: 1.3, density: [off(0.9), DRY, { field: "layer4", min: 0.2, max: 1, fade: 0.2 }, { field: "slope", min: 0, max: 38, fade: 8 }], clusterScale: 28, clusterThreshold: 0.58, minScale: 0.35, maxScale: 1, scaleSkew: 0.8 },
-    { kind: 4, seed: 7, radius: 4.5, priority: 1, footprint: 0.9, density: [off(0.6), DRY, { field: "slope", min: 0, max: 40, fade: 6 }], clusterScale: 34, clusterThreshold: 0.6, minScale: 0.4, maxScale: 1.1, scaleSkew: 0.6 },
-    ...[5, 6].map((kind) => ({ ...FALLEN, kind, seed: 8 + kind, density: [off(1.5), { field: "layer8", min: 0.4, max: 1, fade: 0.3 }] }) as const),
-    ...[5, 6].map((kind) => ({ ...FALLEN, kind, seed: 18 + kind, radius: 13, density: [off(1.5), { field: "layer2", min: 0.5, max: 1, fade: 0.2 }] }) as const),
-    ...[5, 6].map((kind) => ({ ...FALLEN, kind, seed: 28 + kind, radius: 26, density: [off(1.5), { field: "slope", min: 0, max: 24, fade: 4 }] }) as const),
-  ],
-  roads: {
-    materials: ref("base/materials/road"), parts: { paving: "paving", stone: "stone", break: "stone", mortar: "mortar" },
-    // Marker posts where a driver must not run wide: outside the tight bends and along the drops.
-    along: [
-      { kind: 7, seed: 41, on: "ground", bend: 80, spacing: 7, offsets: [-6, 6], jitter: 0.6, lateralJitter: 0.25 },
-      { kind: 7, seed: 42, on: "ground", drop: 1.6, spacing: 11, offsets: [-6, 6], jitter: 1, lateralJitter: 0.25 },
+  kinds: [...KINDS],
+  project: ref("base/terrain/valley"),
+  stands: [{
+    years: 260, seed: 7, step: 4, decay: 40,
+    species: [{
+      forms: [{ kind: YOUNG, from: 0 }, { kind: TALL, from: 0.42 }, { kind: OLD, from: 0.86 }], log: LOG, stump: STUMP,
+      habitat: [off(2.8), WOOD], height: 15, crown: 3.4, growth: 34, life: 240, shade: 0.62, seeds: 0.35, arrival: 0.12, spread: 9, minScale: 0.8, maxScale: 1.25, tilt: 5, sink: 0.03,
+    }],
+    disturbances: [
+      { year: 150, share: 0.22, minSize: 0.5, leaves: "nothing" },
+      ...GAPS.map(([x, y, radius, year]) => ({ year, share: 0.9, minSize: 0.2, leaves: "fallen", azimuth: 60, area: { kind: "circle", centre: { x, y }, radius } }) as const),
     ],
-  },
+  }],
+  layers: [
+    ...[BUSH_A, BUSH_B].map((kind) => ({ kind, seed: 4 + kind, radius: 5, priority: 1, footprint: 0.7, density: [off(1.2), { field: "layer0", min: 0.4, max: 1, fade: 0.3 }], clusterScale: 38, clusterThreshold: 0.62, minScale: 0.5, maxScale: 1.2, scaleSkew: 0.6 }) as const),
+    // The wood's edge, where its layer gives way to tussock, is a thicket of them.
+    ...[BUSH_A, COPROSMA].map((kind) => ({ kind, seed: 60 + kind, radius: 2.4, priority: 1, footprint: 0.5, density: [off(0.9), { field: "layer4", min: 0.2, max: 0.6, fade: 0.12 }], clusterScale: 14, clusterThreshold: 0.45, minScale: 0.6, maxScale: 1.5, scaleSkew: 0.5 }) as const),
+    ...[MOSS_A, MOSS_B, MOSS_C].map((kind) => ({ ...MOSS, kind, seed: 10 + kind, density: [off(1.1), WOOD] }) as const),
+    ...[BOULDER, SLAB].map((kind) => ({ ...GREY, kind, seed: 18 + kind, density: [off(1.4), { field: "layer2", min: 0.4, max: 1, fade: 0.2 }] }) as const),
+    ...[BOULDER, SLAB].map((kind) => ({ ...GREY, kind, seed: 28 + kind, radius: 22, density: [off(1.4), { field: "layer0", min: 0.4, max: 1, fade: 0.2 }] }) as const),
+    { kind: LOG, seed: 40, radius: 14, priority: 1, density: [off(1.6), WOOD], minScale: 1.6, maxScale: 3.4, align: 0.95, sink: 0.05 },
+    { kind: COPROSMA, seed: 44, radius: 2.6, footprint: 0.4, density: [off(0.7), WOOD], clusterScale: 17, clusterThreshold: 0.56, minScale: 0.5, maxScale: 1.4, scaleSkew: 0.4 },
+    { kind: FERN, seed: 46, radius: 1.5, footprint: 0.3, density: [off(0.4), WOOD], clusterScale: 11, clusterThreshold: 0.54, minScale: 0.35, maxScale: 0.8, tilt: 8, align: 0.6 },
+  ],
+  // The start is cleared for its arch, and what fell across the road the crews have sawn away.
+  edits: [{ kind: "exclude", area: { kind: "path", points: [{ x: 386, y: 627 }, { x: 370, y: 601 }], width: 17 } }, { kind: "exclude", kinds: [LOG], area: { kind: "path", points: ROAD_LINE, width: 17 } }],
 });

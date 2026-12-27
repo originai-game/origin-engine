@@ -4,7 +4,7 @@ export default file.strings({
   "entries": {
     "title.stage": "Stage 1 · {km} km",
     "title.second": "Rally",
-    "title.first": "Gorge",
+    "title.first": "Alpine",
     "hud.time": "Stage",
     "hud.left": "Left",
     "hud.penalty": "+{s} s",

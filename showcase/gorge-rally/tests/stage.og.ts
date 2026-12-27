@@ -4,13 +4,13 @@ import { runPlaytest } from "@origingame/engine/playtest";
 // The script holds the keys a player would.
 test("the stage can be driven from the line to the finish", async () => {
   const run = await runPlaytest({
-    commands: "wait:5:ui:text:Start;ui:activate:#start;wait:10:state:phase==1;go:road:2290;wait:30:state:phase==2;wait:10:ui:text:Run it again;quit",
-    require: ["the truck finishes the stage", "the truck passes a split", "the truck fords the river"],
+    commands: "wait:5:ui:text:Start;ui:activate:#start;wait:10:state:phase==1;go:road:1564;wait:30:state:phase==2;wait:10:ui:text:Run it again;quit",
+    require: ["the car finishes the stage", "the car passes a split", "the car fords the stream"],
   });
   expect(run.quit, "the results are up").toBe(true);
 });
 
-test("a truck left on the line runs out of time, pauses hold the clock, and a retry starts afresh", async () => {
+test("a car left on the line runs out of time, pauses hold the clock, and a retry starts afresh", async () => {
   await runPlaytest({
     commands: [
       "wait:5:ui:text:Start;ui:activate:#start;wait:20:state:clock>2;key_down:Escape;wait:0.1;key_up:Escape;wait:5:ui:text:Resume;wait:2;expect:state:clock<2.3;ui:activate:#resume;wait:5:state:clock>2.5",

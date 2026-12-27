@@ -4,7 +4,7 @@ export default file.strings({
   "entries": {
     "title.stage": "第 1 赛段 · {km} km",
     "title.second": "拉力",
-    "title.first": "峡谷",
+    "title.first": "高山",
     "hud.time": "赛段",
     "hud.left": "剩余",
     "hud.penalty": "罚时 +{s} 秒",

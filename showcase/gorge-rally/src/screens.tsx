@@ -57,7 +57,7 @@ const Result = () => {
 export const Logo = () => (
   <View class="relative flex-col items-start" role="heading" level={1} label={`${t("title.first")} ${t("title.second")}`}>
     <View class="absolute -left-60 w-80 top-[42%] flex-col gap-1.5 phone:gap-1">
-      <View part="stripe-cream" class="h-3 phone:h-1.5" /><View part="stripe-orange" class="h-3 phone:h-1.5" /><View part="stripe-dark" class="h-3 phone:h-1.5" />
+      <View part="stripe-white" class="h-3 phone:h-1.5" /><View part="stripe-acid" class="h-3 phone:h-1.5" /><View part="stripe-dark" class="h-3 phone:h-1.5" />
     </View>
     <View class="flex-col items-start -skew-x-12">
       <View part="strip-dark" class="h-24 phone:h-14 px-7 phone:px-4 flex-row items-center"><Text part="logo-light" class="text-trim whitespace-nowrap">{t("title.first")}</Text></View>
@@ -69,9 +69,9 @@ export const Logo = () => (
 /** The pause menu's ground: a black door panel in from the edge, striped along its lean. Each stripe is a wider panel under it, so all of them bleed off the screen. */
 export const PausePanel = () => (
   <>
-    <View part="stripe-cream" class="absolute inset-y-0 -left-28 w-[43.75rem] phone:w-[28rem] -skew-x-12 pointer-events-none" />
+    <View part="stripe-white" class="absolute inset-y-0 -left-28 w-[43.75rem] phone:w-[28rem] -skew-x-12 pointer-events-none" />
     <View part="stripe-dark" class="absolute inset-y-0 -left-28 w-[43.375rem] phone:w-[27.75rem] -skew-x-12 pointer-events-none" />
-    <View part="stripe-orange" class="absolute inset-y-0 -left-28 w-[43rem] phone:w-[27.5rem] -skew-x-12 pointer-events-none" />
+    <View part="stripe-acid" class="absolute inset-y-0 -left-28 w-[43rem] phone:w-[27.5rem] -skew-x-12 pointer-events-none" />
     <View part="panel-dark" class="absolute inset-y-0 -left-28 w-[42rem] phone:w-[27rem] -skew-x-12 pointer-events-none" />
   </>
 );
