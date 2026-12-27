@@ -782,7 +782,8 @@ pub fn execute_apply(
                     };
                     if let Some(role_val) = role.as_deref() {
                         if import_kind == "texture"
-                            && ["color", "normal", "linear", "single", "pixel"].contains(&role_val)
+                            && ["color", "cutout", "normal", "linear", "single", "pixel"]
+                                .contains(&role_val)
                         {
                             data["usage"] = json!(role_val);
                         } else if import_kind == "flipbook"
@@ -796,7 +797,7 @@ pub fn execute_apply(
                         } else {
                             return Err(OgCliError::new(
                                 "CLI_INVALID_ARGS",
-                                "role accepts texture usage: color/normal/linear/single/pixel; GIF accepts color/linear/pixel",
+                                "role accepts texture usage: color/cutout/normal/linear/single/pixel; GIF accepts color/linear/pixel",
                             ));
                         }
                     }

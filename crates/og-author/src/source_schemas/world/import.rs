@@ -123,7 +123,7 @@ input!(VoxClip {
 input!(Texture {
     #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
     source: String,
-    /// Distinct from the root import kind discriminant.
+    /// What its texels hold: a `color` picture (the default), a `cutout` (a colour picture whose alpha cuts leaves, grass or a fence out of it: its small levels keep the share of the picture the first shows, where a plain colour's thin stems and flowers fade away with distance; the sheet of an og.CoverBlades.texture is one), a `normal` map, `linear` data, a `single` channel or `pixel` art.
     usage: Option<TextureUsage>,
     /// Pixel textures have no mip chain and cannot stream (domain validation).
     stream: Option<bool>,
@@ -133,7 +133,7 @@ input!(Texture {
     /// Licence and origin of the file; `og inspect assets` lists them for everything cooked from it.
     provenance: Option<Provenance>,
 });
-vocabulary!(TextureUsage { Color => "color", Normal => "normal", Linear => "linear", Single => "single", Pixel => "pixel" });
+vocabulary!(TextureUsage { Color => "color", Cutout => "cutout", Normal => "normal", Linear => "linear", Single => "single", Pixel => "pixel" });
 
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]

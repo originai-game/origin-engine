@@ -398,12 +398,20 @@ pub(crate) fn texture_kind(s: &Source) -> Result<u32, String> {
         return Ok(format::kind::PIXEL);
     }
     Ok(match s.settings.texture().and_then(|d| d.usage.as_ref()) {
-        None | Some(TextureUsage::Color) => format::kind::COLOR,
+        None | Some(TextureUsage::Color | TextureUsage::Cutout) => format::kind::COLOR,
         Some(TextureUsage::Normal) => format::kind::NORMAL,
         Some(TextureUsage::Linear) => format::kind::LINEAR,
         Some(TextureUsage::Single) => format::kind::SINGLE,
         Some(TextureUsage::Pixel) => format::kind::PIXEL,
     })
+}
+
+/// The least alpha byte kept of a texture file cut out by its alpha
+/// (`usage: "cutout"`), what an alpha test at half keeps.
+pub(crate) fn texture_cutout(s: &Source) -> Option<u8> {
+    use super::super::source_schemas::world::import::TextureUsage;
+    let usage = s.settings.texture().and_then(|d| d.usage.as_ref());
+    matches!(usage, Some(TextureUsage::Cutout)).then_some(128)
 }
 
 /// A texture file's `texture { stream true }`: its levels above
