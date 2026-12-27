@@ -1,7 +1,7 @@
-//! Project content contract validation (`OG9115`–`OG9118`, `OG9122`): prefabs,
+//! Project content contract validation (`OG9115`–`OG9118`, `OG9122`, `OG9124`): prefabs,
 //! translations, flow cuts, and tables, with clickable source locations.
 
-use super::codes::{BAD_FLOW_CUT, BAD_PREFAB, BAD_STRINGS, BAD_TABLE};
+use super::codes::{BAD_FLOW_CUT, BAD_PREFAB, BAD_STRINGS, BAD_TABLE, UNREADABLE_CONTENT};
 use super::{Diagnostic, Report};
 use crate::project::Project;
 use std::path::Path;
@@ -185,7 +185,8 @@ pub(super) fn content_with(
                 }
             }
         }
-        Err(message) => error_at(&p.root, report, BAD_FLOW_CUT, None, None, message),
+        // Reading the flows reads every declaration: no cut has been looked at.
+        Err(message) => error_at(&p.root, report, UNREADABLE_CONTENT, None, None, message),
     }
     validate_tables(&p.root, source_project, source_index, report);
     findings

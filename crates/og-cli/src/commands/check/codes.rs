@@ -107,7 +107,7 @@ A key the code uses has no text in a language, a text takes an argument no use g
 
     BAD_FLOW_CUT = 9118: r#"A cut between two pieces of footage in a story's flow could not be measured.
 
-A timeline or video the flow names is missing or cannot be decoded. The message names the two nodes; correct the file they name."#;
+The video on one side of it is missing or cannot be decoded. The message names the two nodes; correct the file their video declares as its `source`."#;
 
     UNDECLARED_ACCESS = 9120: r#"A system reads or writes something its description does not list.
 
@@ -130,6 +130,16 @@ A row's id is empty or used twice, a `TableRow` field names a row its table does
     NO_SUCH_NAME = 9123: r#"A name written in the code that nothing answers to: an input binding's control, or the content id given to a loader.
 
 Controls are listed by `og api show InputBinding`. A loader takes the id of a declaration under `content/`, not a file under `assets/`: `content/audio/night.ts` is `base/audio/night`."#;
+
+    UNREADABLE_CONTENT = 9124: r#"A file under `content/` cannot be read, so what the project holds is not known.
+
+The message says why at the file and the line: a file it names is not there, it imports what content may not, or a value is refused.
+
+For a missing file, put it at the path the message gives, from the project's root, or correct the path. When the project has an `og-assets.json` that lists the file, it is kept outside Git and has to be installed first. In a checkout of the engine:
+
+```sh
+bun scripts/assets.ts ensure <project>
+```"#;
 }
 
 /// The code and what it says, for the reference: its entry's name and body.
