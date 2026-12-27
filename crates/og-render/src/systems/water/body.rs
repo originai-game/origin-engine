@@ -40,6 +40,8 @@ pub struct WaterBody {
     /// How strongly the bodies cutting it raise waves and foam that are
     /// drawn (bow waves, wakes, splashes; 0: none).
     pub disturbance: f32,
+    /// How high what falls in throws it up (1: as nature does; 0: not at all).
+    pub splash: f32,
     /// How high over its level its shore is still wet from when it stood
     /// higher (m); a river's course has its own.
     pub soaked: f32,
@@ -66,6 +68,7 @@ impl Default for WaterBody {
             reflection: WaterReflection::Auto,
             underwater: true,
             disturbance: 1.0,
+            splash: 1.0,
             soaked: 0.0,
             form: WaterForm::Lake(LakeForm::default()),
             heights: None,
@@ -224,6 +227,8 @@ pub struct WaterWakes {
     pub waves: Vec<og_env::stir::WaveTile>,
     /// What was in the water and drips.
     pub drips: Vec<og_env::stir::Drip>,
+    /// What came down into it lately, oldest first.
+    pub plunges: Vec<og_env::stir::Plunge>,
 }
 
 /// A body cutting a water (og-physics' `WaterCut`): its entity; its

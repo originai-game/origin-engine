@@ -42,6 +42,7 @@ mod medium;
 mod mirror_tiles;
 mod parted;
 mod pipelines;
+mod plunge;
 mod prepare;
 mod quality;
 mod reflection;
