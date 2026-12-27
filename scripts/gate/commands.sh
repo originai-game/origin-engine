@@ -576,10 +576,10 @@ step_looks() {
 }
 
 # The browser runs in headless Chrome on WebGPU (`make web-reference`): the
-# accessibility mirror and a page's scan of its controls (ui), og-tests' gfx
-# scenes (crates/og-tests-web: gfx), two fixtures' playtests (terrain-tiled,
-# scene-handoff), a lane's panic (lane-panic) and keyed footage (video). Run
-# explicitly on any host with Chrome.
+# accessibility mirror and a page's scan of its controls (ui), the renderer's
+# shaders and two contracts (crates/og-tests-web: gfx), two fixtures'
+# playtests (terrain-tiled, scene-handoff), a lane's panic (lane-panic) and
+# keyed footage (video). Run explicitly on any host with Chrome.
 #
 # Groups, each with the projects only it cooks and exports (two
 # runs of one project in parallel would cook and export into the same
@@ -602,9 +602,8 @@ web_ui() {
   bun tests/web/autoplay.ts || rc=1
   return "$rc"
 }
-# og-tests' scenes, each beside its tier's reference, else the recording
-# tier's: a moved frame is reported for review; a missing, blank or wrongly
-# sized one fails.
+# The renderer's shaders through the browser's own compiler, and og-tests'
+# scatter and TAAU contracts.
 web_gfx() { bun tests/web/reference-gfx.ts; }
 # The terrain-tiled fixture's tests/views.og.ts played by its web export
 # (playtest-frames.ts: its commands without its screenshots and quit, each
@@ -624,7 +623,7 @@ web_scene() {
 web_lane_panic() { bun tests/web/lane-panic.ts; }
 # Keyed footage (`alpha true`): the video fixture's packed-alpha stream
 # through copyExternalImageToTexture and the fold, its ramp against the
-# host's own blend and the native frame's.
+# host's own blend.
 web_video() { bun tests/web/video-alpha.ts; }
 
 # Safari on this Mac over WebDriver: the browser tests'

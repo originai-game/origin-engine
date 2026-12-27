@@ -20,8 +20,8 @@ export function decodeCapture(frame: unknown): Image {
   return decodePng(Uint8Array.from(atob(f.png), (c) => c.charCodeAt(0)));
 }
 
-// The tolerances and the recording tier are og-tests' (crates/og-tests/src/
-// harness/compare.rs), parsed from it, so the two cannot drift apart.
+// The tolerances are og-tests' (crates/og-tests/src/harness/compare.rs),
+// parsed from it, so the two cannot drift apart.
 const compareSource = readFileSync(
   new URL("../../../../crates/og-tests/src/harness/compare.rs", import.meta.url),
   "utf8",
@@ -49,9 +49,6 @@ export const TOLERANCE = {
   bias: field(defaultBlock, "max_bias"),
 } as const;
 
-/** The tier reference frames are recorded on (compare.rs `RECORDING_TIER`), parsed from it: Metal. A tier without its own frame is judged against this one. */
-export const RECORDING = parse("RECORDING_TIER", /pub const RECORDING_TIER: &str = "([^"]+)"/);
-
 export type Tolerance = { readonly channel: number; readonly outliers: number; readonly rmse: number; readonly bias: number };
 
 /** The standard deviation of a frame's luminance (Rec. 709, 0 to 1), og-tests' `luma_stats`. */
@@ -74,13 +71,6 @@ export function blankFrame(actual: Image): string | undefined {
   if (actual.width * actual.height === 0) return "the frame has no pixels";
   const sd = deviation(actual);
   return sd < BLANK ? `the frame is effectively blank/one colour (luminance deviation ${sd.toFixed(5)})` : undefined;
-}
-
-/** The native gfx harness's broken-frame rule (compare.rs `broken`), not a quality score. */
-export function frameProblem(actual: Image, reference: Image): string | undefined {
-  if (actual.width !== reference.width || actual.height !== reference.height) return "frame dimensions do not match the reference";
-  if (deviation(actual) < BLANK && deviation(reference) >= BLANK) return "frame is effectively blank/one colour where its reference is not";
-  return undefined;
 }
 
 /**
