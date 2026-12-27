@@ -52,7 +52,8 @@ export const SKIN: Skin = {
       pieces: {
         // On the brass under the card, clear of a mark that lies dead ahead.
         caret: "absolute z-10 inset-x-0 mx-auto bottom-0 w-2 h-1.5 bg-[#ff5410]",
-        strip: "overflow-hidden",
+        // A letter fades out before the frame would cut it.
+        strip: "mask-[linear-gradient(90deg,transparent_5%,black_22%,black_78%,transparent_95%)]",
         letter: `${STENCIL} text-base leading-none`,
         "letter-minor": `${STENCIL} text-sm leading-none text-[#f3ead6]/80`,
         tick: "w-px h-1.5 bg-[#f3ead6]/70",
