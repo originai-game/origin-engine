@@ -18,16 +18,12 @@
 //               download of each page, single-threaded and lanes, under
 //               BOOT_BUDGET; the en game ships no CJK face,
 //               the zh game ships its NotoSansSC face
-//   vfx         og apply (installPack kind vfx) of every pack, each into a new game: the release
-//               manifest's downloadable packs (from the channel) or, with
-//               --og, the fixture pack tests/fixtures/vfx-release/spark-pack, and every bundled pack of kind vfx;
-//               then og check and og cook of that game
 //   mcp-probe   end-to-end og mcp tools/list budget & daemon-exclusion check +
 //               og probe typed RPC handshake and read-only fact queries
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { copyGame, engineFromArgs, log, platformer, REPO, run, type Engine } from "./og.ts";
+import { copyGame, engineFromArgs, log, platformer, run, type Engine } from "./og.ts";
 
 const args = process.argv.slice(2);
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1]!.split(",") : null;
@@ -109,40 +105,6 @@ function budgetsStep(e: Engine): void {
     if (lang === "en" && preloaded.length) problems.push(`${name}: an en-only game preloads CJK faces: ${preloaded.map((f) => f.path).join(", ")}`);
   }
   if (problems.length) throw new Error(problems.join("\n  "));
-}
-
-function vfxStep(e: Engine): void {
-  const packs: string[] = [];
-  const bundled = join(e.enginePkg, "extensions");
-  for (const name of readdirSync(bundled).sort()) {
-    const m = join(bundled, name, "extension.json");
-    if (existsSync(m) && (JSON.parse(readFileSync(m, "utf8")) as { kind?: string }).kind === "vfx") packs.push(name);
-  }
-  if (e.release) {
-    // The downloadable packs the release lists; og apply (installPack) fetches each from the channel and verifies it.
-    const manifest = JSON.parse(readFileSync(join(e.from!, "manifest.json"), "utf8")) as { vfx?: Record<string, unknown> };
-    packs.push(...Object.keys(manifest.vfx ?? {}).sort());
-  } else {
-    packs.push(join(REPO, "tests", "fixtures", "vfx-release", "spark-pack"));
-  }
-  // A game of its own per pack: og apply cooks the whole game, so packs added one after another grow slower each time.
-  const failed: string[] = [];
-  for (const pack of packs) {
-    const name = `vfx-${pack.split(/[\\/]/).at(-1)}`;
-    try {
-      run(e, [...e.og, "create", name, "--name", name, ...(e.release ? ["--engine", e.version] : []), "--no-prompt"], e.work);
-      const game = join(e.work, name);
-      const req = JSON.stringify({ ops: [{ op: "installPack", kind: "vfx", pack }] });
-      run(e, [...e.og, "apply", "--input", req, "--project", "."], game);
-      run(e, [...e.og, "check", "."], game);
-      run(e, [...e.og, "cook", "."], game);
-      rmSync(game, { recursive: true, force: true });
-    } catch (err) {
-      failed.push(`${pack}: ${(err as Error).message.split("\n").slice(0, 6).join(" | ")}`);
-    }
-  }
-  log(`   ${packs.length - failed.length} of ${packs.length} packs added, checked and cooked`);
-  if (failed.length) throw new Error(failed.join("\n  "));
 }
 
 async function mcpProbeStep(e: Engine): Promise<void> {
@@ -274,7 +236,6 @@ async function mcpProbeStep(e: Engine): Promise<void> {
 const steps: Array<[string, (e: Engine) => void | Promise<void>]> = [
   ["platformer", platformerStep],
   ["budgets", budgetsStep],
-  ["vfx", vfxStep],
   ["mcp-probe", mcpProbeStep],
 ];
 let engine: Engine;

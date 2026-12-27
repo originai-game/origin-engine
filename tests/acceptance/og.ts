@@ -18,8 +18,6 @@ export interface Engine {
   /** The command that runs og. */
   readonly og: string[];
   readonly version: string;
-  /** The engine package games link to (the dist's engine/, or OG_ENGINE_PACKAGE). */
-  readonly enginePkg: string;
   /** A fresh directory for the run's games. */
   readonly work: string;
   readonly env: NodeJS.ProcessEnv;
@@ -53,7 +51,7 @@ export function engineFromArgs(args: string[], purpose: string): Engine {
     const printed = run({ env }, [...og, "--version"], work).stdout;
     const version = /^og (\d+\.\d+\.\d+)/m.exec(printed)?.[1];
     if (!version) throw new Error(`og --version printed ${JSON.stringify(printed)}`);
-    return { og, version, enginePkg, work, env, release: false };
+    return { og, version, work, env, release: false };
   }
   const from = opt("--from") && resolve(opt("--from")!);
   const version = opt("--version");
@@ -72,7 +70,7 @@ export function engineFromArgs(args: string[], purpose: string): Engine {
   run({ env }, [...og, "engine", "install", version], work);
   const enginePkg = join(work, "cache", "engines", version, triple, "engine");
   if (!existsSync(enginePkg)) throw new Error(`og engine install ${version} left no ${enginePkg}`);
-  return { og, version, enginePkg, work, env, release: true, from };
+  return { og, version, work, env, release: true, from };
 }
 
 /** A copy of a repository project in the work directory, pinned to the engine's version; build output left behind. */
