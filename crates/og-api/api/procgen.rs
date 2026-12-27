@@ -6413,7 +6413,7 @@ pub struct SuccessionSpecies {
     pub stump: Option<u32>,
     /// Bits every one of its instances carries.
     pub tags: u32,
-    /// How well a place suits it, the product of these bands (none: 1 everywhere): it comes up as often and grows by it.
+    /// How well a place suits it, the product of these bands (none: 1 everywhere): it comes up as often and grows by it. Where it is 0 no trunk of its lies either: none falls across a road it keeps off.
     pub habitat: List<PlaceBand>,
     /// Its crown's radius full grown: what it shades.
     #[og::default(3)]

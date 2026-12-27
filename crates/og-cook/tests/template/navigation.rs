@@ -381,7 +381,7 @@ fn a_door_over_a_landing_and_side_steps_links_onto_the_mesh_for_its_agent() {
 
 /// Ways this could fail: a plant's others are not cooked, the scatter names
 /// models that do not exist or draws one tree for all, a felled wood leaves
-/// no trunks, trees come up where they are kept out, or a published game
+/// no trunks, trees come up or fall where they are kept out, or a published game
 /// that names a set's first plant is left without the rest.
 #[test]
 fn a_stand_grows_a_wood_of_a_plants_individuals() {
@@ -457,7 +457,21 @@ fn a_stand_grows_a_wood_of_a_plants_individuals() {
     let set = b.instance_set("base/wood#instances", &bytes).unwrap();
     assert!(set.instances.len() > 60, "{}", set.instances.len());
     assert!(set.instances.iter().all(|i| i.position[2].abs() >= 3.9));
-    let fallen =
-        |i: &&og_render_data::instances::Instance| (i.rotation() * og_core::glam::Vec3::Y).y < 0.2;
-    assert!(set.instances.iter().filter(fallen).count() > 2);
+    let lying: Vec<_> = (set.instances.iter())
+        .map(|i| {
+            (
+                i.position[2],
+                (i.rotation() * og_core::glam::Vec3::Y) * i.scale().y,
+            )
+        })
+        .filter(|(_, way)| way.y < 0.2 * way.length())
+        .collect();
+    assert!(lying.len() > 2);
+    // Nor does a trunk of the wood lie across the path it keeps off.
+    assert!(
+        lying
+            .iter()
+            .all(|(z, way)| (z + 6.0 * way.z) * z.signum() >= 3.9),
+        "{lying:?}"
+    );
 }
