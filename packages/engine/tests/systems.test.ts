@@ -13,7 +13,8 @@ import { og, defineResource, defineSystem, f32, u32 } from "@origingame/engine";
 import type { Entity, World } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
-import { ogBin } from "./support/og-bin.ts";
+import { cookProject, ogBin } from "./support/og-bin.ts";
+import { testTempDir } from "./support/temp.ts";
 
 beforeAll(() => {
   loadNativeHost();
@@ -356,6 +357,25 @@ export default file.scene({
         "og.Pickup": { partial: false },
       },
     },
+    {
+      name: "porter",
+      components: {
+        "og.Transform": { position: [20, 0, 0] },
+        "og.Container": { slots: 1, stack: "maxStack" },
+        "og.Collector": {},
+        "og.RigidBody": { kind: "kinematic" },
+        "og.Collider": { shape: "box", size: [0.5, 0.5, 0.5] },
+      },
+    },
+    {
+      name: "herb-pile",
+      components: {
+        "og.Transform": { position: [20, 0, 0] },
+        "og.Collider": { shape: "box", size: [0.5, 0.5, 0.5], sensor: true },
+        "og.ItemStack": { item: { table: ref("base/items"), row: "herb" }, count: 7 },
+        "og.Pickup": { partial: true },
+      },
+    },
     { name: "gate", components: { "og.Door": { toggle: { entity: "plate" } } } },
     { name: "plate", components: { "og.Toggle": { on: true } } },
   ],
@@ -364,12 +384,28 @@ export default file.scene({
     );
     writeFileSync(
       join(dir, "src/main.ts"),
-      `import { og } from "@origingame/engine";
+      `import { og, defineResource, defineSystem, u32 } from "@origingame/engine";
 import { RefItem } from "./schema/items.ts";
 export { RefItem } from "./schema/items.ts";
+export const Taken = defineResource("Taken", { events: u32(), herbs: u32(), byHero: u32(), byPorter: u32(), fromPile: u32() });
+export const WatchPickups = defineSystem("WatchPickups", { reads: [og.PickedUp], writes: [Taken] }, (_q, _t, world) => {
+  const taken = world.resource(Taken);
+  const herb = og.table.row(world, "base/items", "herb");
+  if (!taken.ok || !herb.ok) throw new Error("no tally or no herb");
+  for (const ev of world.events(og.PickedUp)) {
+    taken.value.events += 1;
+    if (ev.item === herb.value) taken.value.herbs += 1;
+    if (ev.collector === world.find("hero")) taken.value.byHero += ev.count;
+    if (ev.collector === world.find("porter")) taken.value.byPorter += ev.count;
+    if (ev.pickup === world.find("herb-pile")) taken.value.fromPile += ev.count;
+  }
+});
 export default og.game({
-  systems: [...og.systems.combat, ...og.systems.inventory, ...og.systems.interact],
+  resources: [Taken],
+  systems: [...og.systems.combat, ...og.systems.inventory, ...og.systems.interact, WatchPickups],
   facts(world) {
+    const taken = world.resource(Taken);
+    if (!taken.ok) throw new Error("missing Taken");
     const fa = world.find("fighter-a")!, fb = world.find("fighter-b")!;
     const aa = world.get(fa, og.Attack), ab = world.get(fb, og.Attack);
     if (!aa.ok || !ab.ok) throw new Error("missing Attack");
@@ -393,6 +429,11 @@ export default og.game({
       pickedUpHerbs: herb.ok ? og.inventory.count(world, hero, herb.value) : 0,
       herbMaxStack: herbRow && herbRow.ok ? herbRow.value.maxStack : 0,
       missingRows: og.table.missing(world).length,
+      pickups: taken.value.events,
+      pickupsOfHerbs: taken.value.herbs,
+      takenByHero: taken.value.byHero,
+      takenByPorter: taken.value.byPorter,
+      takenFromPile: taken.value.fromPile,
     };
   },
 });
@@ -416,6 +457,12 @@ test("binds TableRow (auto-loading its table), Collector self, and intra-prefab/
       "expect:state:gateToggleOk==1",
       "expect:state:pickedUpHerbs==2",
       "expect:state:herbMaxStack==5",
+      // og.PickedUp: once a pickup, with what was moved: 5 of the pile's 7 fit the porter's one slot.
+      "expect:state:pickups==2",
+      "expect:state:pickupsOfHerbs==2",
+      "expect:state:takenByHero==2",
+      "expect:state:takenByPorter==5",
+      "expect:state:takenFromPile==5",
       "expect:state:missingRows==0",
       "wait:0.1;quit",
     ].join(";"),
@@ -888,4 +935,116 @@ test("Wave 3: og.play tags/attrs/smart-objects/EQS/tickets/facts/rules and og.in
   expect(w.restore(snap).ok).toBeTrue();
   expect(og.play.ruleMatch(w, hero, "bark_hurt")?.response).toBe("hurt_critical_rain");
   engine.destroy();
+});
+
+test("og.PathFollower goes along a path by its length, wraps or finishes at an end, and faces along it", () => {
+  const engine = start(
+    og.game({
+      start(world: World) {
+        // An L of a 3 m and a 4 m leg: even steps of distance are not even steps of its points.
+        const path = must(og.path.create(world, { kind: "linear", points: [{ x: 0, y: 0, z: 0 }, { x: 3, y: 0, z: 0 }, { x: 3, y: 0, z: 4 }] }));
+        const follow = (name: string, desc: object) =>
+          must(world.insert(must(world.spawn({ name })), og.PathFollower, { path, speed: 6, ...desc }));
+        follow("loops", { distance: 6.5 });
+        follow("ends", { distance: 6.5, loop: false });
+        follow("returns", { distance: 0.5, loop: false, speed: -6 });
+        follow("holds", { distance: 2, playing: false });
+        follow("shifted", { distance: 3.5, offset: { x: 1, y: 0, z: 0 } });
+        follow("aligned", { distance: 0.5, offset: { x: 1, y: 0, z: 0 }, align: true });
+      },
+    }),
+  );
+  const w = engine.world;
+  const at = (name: string) => {
+    const e = w.find(name) as Entity;
+    const { position, quaternion } = must(w.get(e, og.Transform));
+    return { x: position.x, z: position.z, yaw: 2 * Math.atan2(quaternion.y, quaternion.w), ...must(w.get(e, og.PathFollower)) };
+  };
+  // 6 m/s at 60 ticks a second: 0.1 m a tick.
+  expect(engine.advance(4).ok).toBeTrue();
+  expect(at("ends").z).toBeCloseTo(3.9, 3);
+  expect(at("ends").finished).toBeFalse();
+  expect(at("returns").x).toBeCloseTo(0.1, 3);
+  expect(at("returns").finished).toBeFalse();
+  expect(engine.advance(6).ok).toBeTrue();
+  expect(at("loops").distance).toBeCloseTo(0.5, 3);
+  expect(at("loops").x).toBeCloseTo(0.5, 3);
+  expect(at("loops").z).toBeCloseTo(0, 3);
+  expect(at("loops").finished).toBeFalse();
+  expect(at("ends")).toMatchObject({ x: 3, z: 4, distance: 7, finished: true });
+  expect(at("returns")).toMatchObject({ x: 0, z: 0, distance: 0, finished: true });
+  expect(at("holds")).toMatchObject({ x: 0, z: 0, distance: 2 });
+  // The offset is in world axes, or with align in the path's: its right is world +Z on the first leg, -X on the second.
+  expect(at("shifted").x).toBeCloseTo(4, 3);
+  expect(at("shifted").z).toBeCloseTo(1.5, 3);
+  expect(at("shifted").yaw).toBeCloseTo(0, 3);
+  expect(at("aligned").x).toBeCloseTo(1.5, 3);
+  expect(at("aligned").z).toBeCloseTo(1, 3);
+  expect(at("aligned").yaw).toBeCloseTo(Math.PI / 2, 3);
+  expect(engine.advance(30).ok).toBeTrue();
+  expect(at("aligned").x).toBeCloseTo(2, 3);
+  expect(at("aligned").z).toBeCloseTo(1.5, 3);
+  expect(at("aligned").yaw).toBeCloseTo(0, 3);
+  // Writing the distance moves it there.
+  must(w.set(w.find("ends") as Entity, og.PathFollower, { distance: 2 }));
+  expect(engine.advance(1).ok).toBeTrue();
+  expect(at("ends").x).toBeCloseTo(2.1, 3);
+  expect(at("ends").finished).toBeFalse();
+  engine.destroy();
+});
+
+test("a timeline sends each marker it plays over and its end once; a seek passes markers in silence", () => {
+  const root = testTempDir("og-timeline-events-");
+  try {
+    const write = (path: string, text: string) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    };
+    write("og-project.json", '{ "engine": "0.1.1" }\n');
+    write("project.ts", `import { defineProject } from "@origingame/engine/author";
+export default defineProject({ name: "Timeline events", id: "timeline-events", entry: "main.ts", create: { form: "3d" }, tick: 60 });
+`);
+    write("main.ts", 'import { og } from "@origingame/engine";\nexport default og.game({ start(world) { og.load.timeline(world, "base/cutscene"); } });\n');
+    write("content/cutscene.ts", `import { file } from "@origingame/engine/author";
+export default file.timeline({ name: "Cutscene", duration: 0.5, tracks: [
+  { kind: "marker", keys: [{ time: 0.125, value: { name: "door" } }, { time: 0.375, value: { name: "bell" } }] },
+] });
+`);
+    cookProject(root, resolve(dirname(fileURLToPath(import.meta.url)), "../../.."));
+
+    // What each timeline sent, by the entity its events name.
+    const sent: Record<string, string[]> = { once: [], loops: [], jumps: [] };
+    const Watch = defineSystem("WatchTimelines", { reads: [og.TimelineMarker, og.TimelineEnded] }, (_q, _t, world) => {
+      const names = new Map(Object.keys(sent).map((name) => [world.find(name), name]));
+      for (const m of world.events(og.TimelineMarker)) sent[names.get(m.entity)!]!.push(`${m.name}@${m.time}`);
+      for (const end of world.events(og.TimelineEnded)) sent[names.get(end.entity)!]!.push("end");
+    });
+    const engine = must(createEngine(og.game({
+      systems: [Watch],
+      start(world: World) {
+        const asset = must(og.load.timeline(world, "base/cutscene"));
+        for (const name of Object.keys(sent)) {
+          const e = must(world.spawn({ name }));
+          must(world.insert(e, og.Timeline, { asset, loop: name === "loops" }));
+          must(og.timeline.play(world, e));
+        }
+        must(og.timeline.seek(world, world.find("jumps") as Entity, 0.25));
+      },
+    }) as unknown as GameToken, { root }));
+    try {
+      // Every one has played its first 0.2 s: `jumps` from 0.25 s on.
+      expect(engine.advance(12).ok).toBeTrue();
+      expect(sent).toEqual({ once: ["door@0.125"], loops: ["door@0.125"], jumps: ["bell@0.375"] });
+      // 75 ticks are two and a half passes: past the third's first marker, short of its second.
+      expect(engine.advance(63).ok).toBeTrue();
+      const pass = ["door@0.125", "bell@0.375"];
+      expect(sent).toEqual({ once: [...pass, "end"], loops: [...pass, ...pass, "door@0.125"], jumps: ["bell@0.375", "end"] });
+      expect(must(engine.world.get(engine.world.find("once") as Entity, og.Timeline)).playing).toBeFalse();
+      expect(must(engine.world.get(engine.world.find("loops") as Entity, og.Timeline)).playing).toBeTrue();
+    } finally {
+      engine.destroy();
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
