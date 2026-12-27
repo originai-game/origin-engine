@@ -617,7 +617,7 @@ input! {
     ScatterSpecies {
         /// How well a place suits it: the product of these bands.
         habitat: Option<Vec<Desc<wire::PlaceBand, ScatterBand>>>,
-        /// Where none comes up.
+        /// Where none comes up and no trunk of its lies.
         exclude: Option<Vec<Desc<wire::PlaceExclusion, ScatterExclusion>>>,
     }
 }

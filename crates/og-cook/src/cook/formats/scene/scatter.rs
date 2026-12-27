@@ -687,10 +687,14 @@ fn stand(ground: &Ground2, s: &ScatterStand) -> Result<Vec<place::Placed>, Strin
         ..g
     };
     let plants = og_worldgen::succession::grow(&g, &species, &disturbances, &run)?;
-    // Between two samples a seed can still fall inside an exclusion.
+    // Between two samples a seed or a trunk can still fall inside an
+    // exclusion.
     Ok(plants
         .into_iter()
-        .filter(|p| kernel.chance(p.species as usize, p.placed.at[0], p.placed.at[2]) > 0.0)
+        .filter(|p| {
+            p.over()
+                .all(|[x, z]| kernel.chance(p.species as usize, x, z) > 0.0)
+        })
         .map(|p| p.placed)
         .collect())
 }
