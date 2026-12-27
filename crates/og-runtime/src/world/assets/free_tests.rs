@@ -528,6 +528,7 @@ fn restart_check(world: u32, start: &[u8]) -> og_net::state::RestartDiff {
     let mut ignore = og_net::state::Ignore::new();
     ignore.insert("og.Time".into(), Vec::new());
     ignore.insert("og.TimeScale".into(), vec!["elapsed".into()]);
+    ignore.insert("og.WindState".into(), Vec::new());
     for name in crate::world_input_events(world) {
         ignore.insert(name, Vec::new());
     }
