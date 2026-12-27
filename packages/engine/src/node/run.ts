@@ -70,8 +70,9 @@
 //   among its paired parent's children and the rest among the rest, in
 //   spawn order within their component set, handle fields and every module's state
 //   block (its per-entity form) read through that pairing (an asset
-//   handle by what it names), the allocator and the clock left out (og.Time
-//   and og.TimeScale.elapsed: a restart cannot turn it back; a stamp on it,
+//   handle by what it names), the allocator and the clock left out (og.Time,
+//   og.TimeScale.elapsed and how far the wind has blown, og.WindState: the
+//   engine carries them on across a restart; a stamp on the clock,
 //   unit `tick` or `time`, compares by how long ago it was), as are og.audio's
 //   own counters (the mixer's command log and voice ids, the audio events'
 //   random stream and play counts), and of each event queue only what the
@@ -690,12 +691,13 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       return save.value;
     };
     let startWorld: string | null = null;
-    // The clock: og.Time and og.TimeScale's elapsed (its scaled elapsed time); scale and hitStop are the game's.
+    // The clock: og.Time, og.TimeScale's elapsed (its scaled elapsed time) and how far the wind has blown; scale and hitStop are the game's.
     // The mixer's own counters, as the allocator: og.audio's command log and voice ids, the audio events'
     // random stream and play counts. og.audio writes them and keeps them across a restart; no game can turn them back.
     const restartIgnore = {
       "og.Time": [],
       "og.TimeScale": ["elapsed"],
+      "og.WindState": [],
       "og.AudioStream": ["hash", "commands"],
       "og.AudioMix": ["rng"],
       "og.AudioPlayback": ["voice"],
