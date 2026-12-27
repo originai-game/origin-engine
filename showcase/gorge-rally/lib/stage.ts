@@ -9,5 +9,6 @@ export const STAGE = {
   "streamWidth": 13,
   "ford": [-57, -39],
   "bog": [300, 445, 30, 738.3],
-  "along": { "ford": [838, 893], "mud": [168, 276] }
+  "snow": -372,
+  "along": { "ford": [838, 893], "mud": [168, 276], "slush": [1296, 1640] }
 };

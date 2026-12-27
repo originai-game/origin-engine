@@ -1,9 +1,9 @@
 import { file, ref } from "@origingame/engine/author";
-import { LAKE, ROAD, SIZE, STREAM, WOODS } from "../../lib/route.ts";
+import { CRUST, DRIFTS, LAKE, ROAD, SIZE, SNOW, STREAM, WOODS } from "../../lib/route.ts";
 import { STAGE } from "../../lib/stage.ts";
 
 /** The terrain's layers, by what they are. */
-const TUSSOCK = 0, ROCK = 1, COBBLE = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6, MUD = 7, LOOSE = 8;
+const TUSSOCK = 0, ROCK = 1, COBBLE = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6, MUD = 7, LOOSE = 8, FIRN = 9, THAW = 10, SLUSH = 11;
 /** A layer of photographed ground, its height in its colour's alpha. */
 const ground = (name: string) => ({ albedo: ref(`base/ground/${name}`), normal: ref(`base/ground/${name}-normal`) });
 
@@ -19,6 +19,11 @@ export default file.terrain({
         ...WOODS.map((w) => ({ kind: "paint", layer: WOOD, falloff: w.falloff, area: { kind: "circle", centre: w.centre, radius: w.radius } }) as const),
         { kind: "paint", layer: COBBLE, falloff: 14, area: { kind: "path", points: STREAM, width: STAGE.streamWidth * 3.4 } },
         { kind: "paint", layer: COBBLE, falloff: 5, area: { kind: "polygon", points: LAKE } },
+        // Snow lies whole over the valley's head, thaws to stones and turf along its edge and lingers in drifts.
+        { kind: "paint", layer: THAW, falloff: 12, area: { kind: "polygon", points: CRUST } },
+        ...DRIFTS.map((d) => ({ kind: "paint", layer: THAW, falloff: 2.5, area: { kind: "circle", centre: d.centre, radius: d.radius + 1.5 } }) as const),
+        ...DRIFTS.map((d) => ({ kind: "paint", layer: FIRN, falloff: 1, area: { kind: "circle", centre: d.centre, radius: d.radius * 0.7 } }) as const),
+        { kind: "paint", layer: FIRN, falloff: 7, area: { kind: "polygon", points: SNOW } },
       ] },
       {
         kind: "roads", paths: [ROAD], smooth: 8,
@@ -26,6 +31,7 @@ export default file.terrain({
         surfaces: [
           { layer: MUD, from: STAGE.along.mud[0], to: STAGE.along.mud[1], fade: 14 },
           { layer: COBBLE, from: STAGE.along.ford[0], to: STAGE.along.ford[1], fade: 8 },
+          { layer: SLUSH, from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 26 },
         ],
         section: {
           under: "shaped", clearance: 0, cutSlope: 0.9, fillSlope: 0.4, reach: 12, round: 2.5,
@@ -61,5 +67,8 @@ export default file.terrain({
     { ...ground("rut"), roughness: 0.9, tile: 2.5, displacement: 0.012, surfaceTag: 4 },
     { ...ground("mud"), roughness: 0.6, tile: 2.6, displacement: 0.08, surfaceTag: 5 },
     { ...ground("loose"), roughness: 0.96, tile: 1.3, displacement: 0.05, surfaceTag: 4 },
+    { ...ground("firn"), roughness: 0.62, tile: 5, macroRelief: 0.4, macroTint: 0.08, displacement: 0.03, surfaceTag: 6 },
+    { ...ground("thaw"), roughness: 0.8, tile: 2.4, displacement: 0.05, surfaceTag: 6 },
+    { ...ground("slush"), roughness: 0.45, macroTint: 0.3, tile: 3.7, displacement: 0.02, surfaceTag: 7 },
   ],
 });

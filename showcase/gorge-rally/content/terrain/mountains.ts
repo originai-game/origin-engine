@@ -12,6 +12,8 @@ export default file.terrain({
   generate: {
     size: MOUNTAINS.size, columns: 1281, rows: 1601, seed: 9,
     stages: [
+      // The snow the stage ends on runs on up the valley's head.
+      { kind: "edit", mask: { maxSlope: 36, slopeFade: 9 }, edits: [{ kind: "paint", layer: SNOW, falloff: 420, area: { kind: "circle", centre: { x: -150 - MOUNTAINS.at.x, y: -1290 - MOUNTAINS.at.z }, radius: 520 } }] },
       {
         kind: "materials", convexity: 90, breakup: { wavelength: 420, octaves: 7 },
         rules: [

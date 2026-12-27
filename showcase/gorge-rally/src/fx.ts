@@ -5,7 +5,7 @@ import { Surface } from "./ground.ts";
 import { must } from "./must.ts";
 import { Ride, WHEELS } from "./car.ts";
 
-const KINDS = ["dust", "stones", "mud", "slurry"] as const;
+const KINDS = ["dust", "stones", "mud", "slurry", "snow"] as const;
 /** Turns an emitter's way, +Y, up and back from the wheel. */
 const BACK = quat.fromEuler({ x: -0.95, y: 0, z: 0 });
 
@@ -38,7 +38,9 @@ export const WheelEffects = defineSystem(
       const mire = ride.surface === Surface.Mud, off = w.contact && depth < (mire ? 0.4 : 0.08) ? effort * loose : 0, dry = Math.max(0, 1 - Math.max(wet * 2.2, ride.damp * 1.5));
       // Leaf litter and turf hold their dust.
       const dusty = ride.surface === Surface.Grass ? 0.05 : 1;
-      const amounts = { dust: off * dry * dusty, stones: off * dry * Math.min(1, 0.25 + w.slip), mud: off * Math.max(0, wet * 1.4 - 0.4), slurry: off * (mire ? 0.7 + Math.min(0.3, depth * 4) : Math.max(0, wet - 0.6)) };
+      // Snow lays the dust, and slush is half mud.
+      const snowy = ride.surface === Surface.Snow ? 1 : ride.surface === Surface.Slush ? 0.75 : 0, bare = snowy > 0 ? 0 : 1, half = ride.surface === Surface.Slush ? off * 0.4 : 0;
+      const amounts = { snow: off * snowy, dust: off * dry * dusty * bare, stones: off * dry * bare * Math.min(1, 0.25 + w.slip), mud: half + off * Math.max(0, wet * 1.4 - 0.4), slurry: half + off * (mire ? 0.7 + Math.min(0.3, depth * 4) : Math.max(0, wet - 0.6)) };
       const foot = { x: w.position.x, y: w.position.y - 0.33, z: w.position.z };
       for (const kind of KINDS) {
         const e = world.find(`fx/${kind}/${WHEELS[i]!}`)!;

@@ -482,8 +482,8 @@
     },
     {
       "path": "assets/terrain/valley.png",
-      "sha256": "2da3b2fe074f2ea34d209d6fdff5038b103d312063b19d0c166d3a8fc036fcbd",
-      "size": 1253222,
+      "sha256": "5ed6a7acf056cf4bb3f28be859ae5891a87d12990bb9c5b016db8c3af7a12c3b",
+      "size": 1264260,
       "visibility": "public",
       "source": "tools/heights.py from the open Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/); in New Zealand from Toitu Te Whenua LINZ data",
       "licence": "CC-BY-4.0"
@@ -558,6 +558,22 @@
       "size": 2300296,
       "visibility": "public",
       "source": "https://polyhaven.com/a/ganges_river_pebbles by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/firn-normal.jpg",
+      "sha256": "7191146b4731fc1d9ff209afa97dce1c2b5f903c937396314fe40b6ff601cda9",
+      "size": 3614351,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/snow_02 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/firn.webp",
+      "sha256": "bd08b920a3506affa360a3e412fe195a29567c30a24324caff45c63b953372af",
+      "size": 1736284,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/snow_02 by Poly Haven, through tools/ground.py",
       "licence": "CC0-1.0"
     },
     {
@@ -638,6 +654,54 @@
       "size": 670794,
       "visibility": "public",
       "source": "https://polyhaven.com/a/river_small_rocks by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/slush-normal.jpg",
+      "sha256": "f2e50c8dc7e6f7019fd83bdc7b4208cdbd5fba068cbb757ec1c0c628463c0684",
+      "size": 1938690,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/brown_mud_03 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/slush-rut-normal.jpg",
+      "sha256": "8084bd7c187f3399cd5298c27442a2cb97389219ee53af0a5b38bcc5910e5897",
+      "size": 547216,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/brown_mud_03 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/slush-rut.webp",
+      "sha256": "7828cc06965a843970921f84b0fab1fe56547cefbb651d03bc0bb22ffa980f65",
+      "size": 462432,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/brown_mud_03 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/slush.webp",
+      "sha256": "6858d2c288d2f1daf428be5fbc372b8c8604b13c91ac4035a2cc3a64a88dca74",
+      "size": 1748942,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/brown_mud_03 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/thaw-normal.jpg",
+      "sha256": "515a24a138e1dc79550616985e87673ba4e032d90b3a9132ac6313ee5150898a",
+      "size": 4614647,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/snow_03 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/thaw.webp",
+      "sha256": "abfd3f0688512bf7b22d726e2d65d1354b6bed5fab3143bd916be1194d61122c",
+      "size": 2574816,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/snow_03 by Poly Haven, through tools/ground.py",
       "licence": "CC0-1.0"
     },
     {
