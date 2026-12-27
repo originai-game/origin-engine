@@ -474,6 +474,12 @@ impl RenderScene {
         self.textures.get(handle.index())?.mean_rgb
     }
 
+    /// The share of a texture an alpha test at half keeps; `None` where its
+    /// texels were never held (an encoded one, a render target).
+    pub(crate) fn texture_kept(&self, handle: TextureHandle) -> Option<f32> {
+        self.textures.get(handle.index())?.kept
+    }
+
     /// A pre-encoded texture (`None` for an RGBA8 one or a foreign handle).
     pub fn texture_upload(&self, handle: TextureHandle) -> Option<&TextureUpload> {
         match self.textures.get(handle.index())?.cpu_source()? {
