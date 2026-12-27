@@ -227,7 +227,12 @@ pub(crate) fn schedule(
                     };
                     let query = physics.tick_query()?;
                     let rolls = time.dt() * WATER_EVERY as f32 / wheels.len().max(1) as f32;
-                    for w in wheels.iter().filter(|w| w.contact) {
+                    let rolling: Vec<_> = wheels.iter().filter(|w| w.contact).collect();
+                    // (A rut holds water its crown does not: each wheel asks for itself.)
+                    let over =
+                        water_over(&eng, &r, &physics, rolling.iter().map(|w| w.contact_point))
+                            .map_err(invalid)?;
+                    for (w, over) in rolling.into_iter().zip(over) {
                         let ground_there = query.raycast(&og_physics::RaycastDesc {
                             origin: w.contact_point + w.contact_normal * 0.1,
                             direction: -w.contact_normal,
@@ -246,8 +251,7 @@ pub(crate) fn schedule(
                             .map_or(0.0, Vec3::length);
                         trod[i].push(Tread {
                             wet: ground,
-                            water: stood[i]
-                                .map_or(0.0, |s| (s - (w.contact_point.y - at.y)).max(0.0)),
+                            water: over.map_or(0.0, |s| (s - w.contact_point.y).max(0.0)),
                             metres: speed * rolls,
                             speed,
                             at: w.contact_point.y - at.y,
