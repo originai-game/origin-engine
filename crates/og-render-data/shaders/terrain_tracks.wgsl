@@ -65,7 +65,8 @@ fn terrain_ruts(first: Resident, s: vec2<f32>, p: vec3<f32>, dpx: vec3<f32>, dpy
   return o;
 }
 
-// `look` as wheels left it: a rut's bed brighter and flat, or dark and slick
+// `look` as wheels left it: a rut's bed brighter, its stones pressed flat into
+// it (their relief goes, their colours stay as sharp), or dark and slick
 // on soft ground, and lower in the ground's relief, so that water stands in
 // it first; the ground beside it loose and darker.
 fn rutted(look: TerrainLook, ruts: Ruts, n: vec3<f32>) -> TerrainLook {
@@ -73,7 +74,7 @@ fn rutted(look: TerrainLook, ruts: Ruts, n: vec3<f32>) -> TerrainLook {
   let slick = ruts.pressed * ruts.soft * terrain.track_edge.y;
   let dry = ruts.pressed * (1.0 - ruts.soft);
   o.albedo *= max(1.0 + terrain.track.x * dry - terrain.track.w * ruts.loose, 0.0) * (1.0 - 0.5 * slick);
-  o.normal = normalize(mix(o.normal, n, 0.6 * terrain.track.y * ruts.pressed));
+  o.normal = normalize(mix(o.normal, n, terrain.track.y * ruts.pressed));
   o.roughness = mix(o.roughness, 0.4, slick);
   o.height = o.height * (1.0 - 0.7 * ruts.pressed);
   return o;
