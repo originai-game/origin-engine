@@ -5,7 +5,8 @@
 use serde_json::Value;
 use std::fmt::Write;
 
-/// A tagged union of this many or more is a page a variant.
+/// A tagged union of this many or more is a page a variant, and so is one with
+/// a variant asked for by words of its own (`x-og-aliases`).
 const PAGED: usize = 8;
 /// A type this short is written where it is used, not named.
 const SHORT: usize = 90;
@@ -110,9 +111,13 @@ impl<'a> Outline<'a> {
         let doc = said(schema);
         if let Some(variants) = variants(schema) {
             let tag = variants[0].0.split(':').next().unwrap_or_default();
+            let paged = variants.len() >= PAGED
+                || variants
+                    .iter()
+                    .any(|(_, v)| v.get("x-og-aliases").is_some());
             let _ = writeln!(out, "{name}: one of these, by its `{tag}`.{doc}");
             for (tag, variant) in variants.iter().cloned() {
-                if variants.len() < PAGED {
+                if !paged {
                     self.variant(out, &tag, variant);
                     continue;
                 }
@@ -123,7 +128,7 @@ impl<'a> Outline<'a> {
                     self.paged.push((name.to_owned(), tag, variant));
                 }
             }
-            if variants.len() >= PAGED {
+            if paged {
                 let _ = writeln!(
                     out,
                     "The fields of one: `og api show {}/{}`.",

@@ -6,11 +6,19 @@ use crate::source_schemas::desc::Desc;
 use og_api::wire::{TerrainDesc, TerrainTrackLook};
 use serde::Deserialize;
 
-/// A terrain's source, generation (with its edit layers) and material
-/// declarations. Sample counts, ascending bands, channels and layer indices
-/// remain domain validation; this does not run the terrain cooker.
+/// The land of a scene: its heights, grown in stages from noise or taken from an image, and the
+/// materials that lie on it.
+///
+/// Say what the place is and list the stages that make it, in this order: relief (`gullies`,
+/// `erosion`, `thermal`), then `water` for its rivers and lakes with their beds and banks, `roads`
+/// and `plots`, `cliffs` where it is steep, `slopes`, and `materials` last. The materials stage paints
+/// `layers` by what the ground is (slope, height, nearness to water, drainage, talus), three or more
+/// of them with a `breakup`, so that no edge follows a contour.
+///
+/// On it stand og.Terrain (the ground), og.TerrainWater (the water its stages made), file.scatter
+/// (trees, rocks), og.GroundCover (grass, flowers, litter) and file.buildings.
 #[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "generate terrain, river generation, drainage, procedural terrain, heightmap, mountains, valleys, hills, island, fluvial erosion, stream power, hydraulic erosion, thermal erosion, rivers, lakes, sea, shore, biomes, materials, terrain texturing, landscape, world generation, Unity Terrain, Gaea, World Machine, terrain edit layer, sculpt, flatten a building pad, paint terrain, hand edits that survive regeneration"))]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-order" = ["generate", "layers", "tracks", "source", "size"], "x-og-aliases" = "generate terrain, river generation, drainage, procedural terrain, heightmap, mountains, valleys, hills, island, fluvial erosion, stream power, hydraulic erosion, thermal erosion, rivers, lakes, sea, shore, biomes, materials, terrain texturing, landscape, world generation, Unity Terrain, Gaea, World Machine, terrain edit layer, sculpt, flatten a building pad, paint terrain, hand edits that survive regeneration"))]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct TerrainInput {
     /// The heightfield og.procgen.heightmap makes: samples, size, seed, sea,
@@ -20,6 +28,11 @@ pub struct TerrainInput {
     /// kept when the seed or an earlier stage changes). Absent, `source`'s
     /// samples are the terrain as they are.
     pub generate: Option<Desc<TerrainDesc>>,
+    /// Up to sixteen material layers, painted by `generate`'s materials stage: og.terrain.create's TerrainLayerDesc says what each field does. One without textures is its colour under a procedural grain.
+    #[schemars(length(max = 16))]
+    pub layers: Option<Vec<TerrainLayerInput>>,
+    /// How the wheel ruts of its roads are drawn.
+    pub tracks: Option<Desc<TerrainTrackLook>>,
     /// An image or an evaluated TS heightfield: `generate`'s source when it
     /// has no noise (its columns and rows then equal `generate`'s).
     pub source: Option<TerrainSource>,
@@ -40,14 +53,9 @@ pub struct TerrainInput {
     pub tile: Option<u32>,
     #[schemars(range(min = 0))]
     pub height_blend: Option<f32>,
-    /// How the wheel ruts of its roads are drawn.
-    pub tracks: Option<Desc<TerrainTrackLook>>,
     pub cast_shadows: Option<bool>,
     pub collision: Option<bool>,
     pub lod: Option<TerrainLod>,
-    /// Up to sixteen material layers, each naming its own textures.
-    #[schemars(length(max = 16))]
-    pub layers: Option<Vec<TerrainLayerInput>>,
 }
 
 impl TerrainInput {
@@ -90,44 +98,63 @@ input! {
 }
 input! {
     TerrainLayerInput {
+        /// Its colour texture (sRGB; its alpha is the height `heightBlend` reads).
         #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
         albedo: Option<ContentRef>,
+        /// Its normal map.
         #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
         normal: Option<ContentRef>,
+        /// Linear; multiplies the texture. A layer without one is this colour under a grain of clods and grit.
         color: Option<[f32; 3]>,
+        /// 0.9 when absent.
         #[schemars(range(min = 0, max = 1))]
         roughness: Option<f32>,
+        /// Metres per repeat of its textures (4).
         #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "m"))]
         tile: Option<f32>,
+        /// For rock on steep ground: projected from the sides as well, so it does not stretch.
         triplanar: Option<bool>,
+        /// How strongly its normal map bends the surface (1).
         #[schemars(range(min = 0, max = 4))]
         normal_strength: Option<f32>,
+        /// The flattest and steepest slope it shows on.
         #[schemars(extend("x-og-unit" = "degrees"))]
         slope: Option<[f32; 2]>,
         #[schemars(range(min = 0), extend("x-og-unit" = "degrees"))]
         slope_fade: Option<f32>,
+        /// The lowest and highest height it shows at.
         #[schemars(extend("x-og-unit" = "m"))]
         altitude: Option<[f32; 2]>,
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         altitude_fade: Option<f32>,
+        /// How far the texture's repeat is broken (0.7).
         #[schemars(range(min = 0, max = 1))]
         anti_tiling: Option<f32>,
+        /// How crisp its edge with the next layer is where `heightBlend` blends them.
         #[schemars(range(min = 0, max = 1))]
         height_contrast: Option<f32>,
+        /// How far it settles into the hollows of the layers under it: snow, sand, silt.
         #[schemars(range(min = 0, max = 1))]
         cover: Option<f32>,
+        /// A slow drift of tone over the ground, so that a field of it is not one tint (0.35).
         #[schemars(range(min = 0, max = 1))]
         macro_tint: Option<f32>,
+        /// What the drift's patches multiply its colour by: a drier, yellower grass among green.
         macro_color: Option<[f32; 3]>,
+        /// Gullies and spurs shaded on its slopes (0.35).
         #[schemars(range(min = 0, max = 1))]
         macro_relief: Option<f32>,
+        /// Metres its height map moves the ground near the camera: stones that stand up.
         #[schemars(range(min = 0, max = 4), extend("x-og-unit" = "m"))]
         displacement: Option<f32>,
+        /// How much each stone of its pattern takes its own tone.
         #[schemars(range(min = 0, max = 1))]
         cell_variation: Option<f32>,
+        /// Metres from one bed of rock to the next, drawn on its slopes.
         #[schemars(range(min = 0, max = 1000), extend("x-og-unit" = "m"))]
         bedding: Option<f32>,
         surface_only: Option<bool>,
+        /// Times finer its normal map is read again near the camera: grain underfoot.
         #[schemars(range(min = 0, max = 64))]
         detail: Option<f32>,
         #[schemars(range(min = 0, max = 4))]
