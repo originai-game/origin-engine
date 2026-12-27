@@ -644,7 +644,8 @@ fn lane() -> (Roads, NoiseSource) {
 
 /// Two roads that end at a place run on into one another there, by no
 /// tighter a bend than `cost.radius`, whichever way each comes to it; where
-/// that leaves no room, the place is named. Roads already in line stay so.
+/// that leaves no room they are laid all the same, and the place and the bend
+/// it has are told. Roads already in line stay so.
 #[test]
 fn roads_run_on_through_the_places_they_join() {
     let run = |(roads, noise): (Roads, NoiseSource)| {
@@ -670,11 +671,14 @@ fn roads_run_on_through_the_places_they_join() {
 
     let (mut wide, hills) = lane();
     wide.network.cost.radius = 300.0;
-    let refused = run((wide, hills)).unwrap_err();
-    assert!(
-        refused.contains("(40.0, 10.0)") && refused.contains("300.0 m"),
-        "{refused}"
-    );
+    let roads = run((wide, hills)).unwrap();
+    assert_eq!(roads.len(), 2);
+    let tight: Vec<_> = roads.iter().flat_map(|r| &r.tight).collect();
+    let [[x, z, radius]] = tight[..] else {
+        panic!("{tight:?}")
+    };
+    assert!(hypot(f64::from(*x) - 40.0, f64::from(*z) - 10.0) < 2.0);
+    assert!((0.0..291.0).contains(radius), "{radius} m");
 
     let (mut straight, mut flat) = lane();
     straight.points = vec![[-200.0, 20.0], [0.0, 20.0], [200.0, 20.0]];

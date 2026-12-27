@@ -883,6 +883,9 @@ pub struct Laid {
     pub fords: Vec<[f64; 2]>,
     /// The ground at each station before it was laid.
     pub lies: Vec<Lies>,
+    /// Where a routed one bends tighter than its `cost.radius`, for want of
+    /// room, and the radius it has there.
+    pub tight: Vec<([f64; 2], f64)>,
 }
 
 /// Moves the stations of `line` at the distances of `pins` by their metres.
@@ -1141,6 +1144,7 @@ impl<'a> Grader<'a> {
             bridges,
             fords,
             lies,
+            tight: Vec::new(),
         }))
     }
 }

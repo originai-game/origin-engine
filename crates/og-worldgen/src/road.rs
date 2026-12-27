@@ -841,15 +841,19 @@ pub struct Network {
 
 /// Roads joining `points` (world x, z) over the terrain.
 pub fn network(t: Terrain, n: &Network, points: &[[f64; 2]]) -> Result<Vec<Road>, String> {
-    route_network(t, n, points, 0.0)
+    Ok(route_network(t, n, points, 0.0)?.0)
 }
+
+/// Where a road bends tighter than `cost.radius`, for want of room, and the
+/// radius it has there.
+type Tight = Vec<([f64; 2], f64)>;
 
 fn route_network(
     t: Terrain,
     n: &Network,
     points: &[[f64; 2]],
     width: f64,
-) -> Result<Vec<Road>, String> {
+) -> Result<(Vec<Road>, Vec<Tight>), String> {
     n.cost.check()?;
     if !(n.loops.is_finite() && (0.0..=8.0).contains(&n.loops)) {
         return Err(format!("loops must be 0 to 8, got {}", n.loops));
@@ -964,7 +968,7 @@ fn route_network(
     let places: Vec<usize> = (points_at.iter().copied())
         .filter(|n| !entrances.contains(n))
         .collect();
-    through::through(&g, n, &places, &mut roads)?;
+    let mut tight = through::through(&g, n, &places, &mut roads)?;
     // The first road at an entrance's node runs on to its door; where all
     // that came to it ran along others, it has a road of its own.
     if !roads.is_empty() {
@@ -987,13 +991,14 @@ fn route_network(
                     fords: vec![],
                     ends: [place, u32::MAX],
                 });
+                tight.push(Vec::new());
             }
         }
         for r in &mut roads {
             clear(&g, r)?;
         }
     }
-    Ok(roads)
+    Ok((roads, tight))
 }
 
 /// Puts points on `road`'s straight stretches until the spline through them
@@ -1262,7 +1267,8 @@ impl Roads {
             water: water.as_ref(),
             landmarks: &self.landmarks,
         };
-        let mut routed = route_network(terrain, &self.network, &points, 2.0 * self.section.half())?;
+        let width = 2.0 * self.section.half();
+        let (mut routed, tight) = route_network(terrain, &self.network, &points, width)?;
         // The roads given in `paths` follow the ground's grade: the grade
         // is the router's, and holding a laid road to it would cut it into
         // the hills it was laid over.
@@ -1295,7 +1301,7 @@ impl Roads {
                 lift: 0.0,
                 camber: self.camber,
             };
-            laid.extend(grader.lay(
+            let mut road = grader.lay(
                 height,
                 road,
                 PathKind::CatmullRom,
@@ -1303,7 +1309,11 @@ impl Roads {
                 &self.section,
                 // The road's place among the laid, as its table counts it.
                 &self.vary.road(laid.len()),
-            )?);
+            )?;
+            if let Some(road) = &mut road {
+                road.tight = tight.get(k).cloned().unwrap_or_default();
+            }
+            laid.extend(road);
         }
         let Grader {
             weight,

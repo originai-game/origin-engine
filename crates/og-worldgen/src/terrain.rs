@@ -335,13 +335,16 @@ pub struct Road {
     /// station.
     pub vary: crate::vary::Vary,
     pub lies: Vec<crate::vary::Lies>,
+    /// Its stations where it bends tighter than its `cost.radius`, for want of
+    /// room: x, z and the radius it has there.
+    pub tight: Vec<[f32; 3]>,
     /// The recipe's step that laid it.
     pub step: usize,
 }
 
 /// A roads stage's table's columns.
-const ROAD_COLUMNS: [&str; 10] = [
-    "road", "x", "y", "z", "distance", "crossing", "low", "rock", "left", "right",
+const ROAD_COLUMNS: [&str; 11] = [
+    "road", "x", "y", "z", "distance", "crossing", "low", "rock", "left", "right", "tight",
 ];
 
 impl Road {
@@ -351,6 +354,20 @@ impl Road {
         let mut data = Vec::new();
         for (k, l) in laid.iter().enumerate() {
             let within = |r: &[[f64; 2]], d: f64| r.iter().any(|[a, b]| d >= *a && d <= *b);
+            // Each tight bend's radius at the station nearest it, 0 elsewhere.
+            let mut tight = vec![0.0f32; l.line.stations.len()];
+            for ([x, z], radius) in &l.tight {
+                let off = |s: &crate::spline::Station| {
+                    let (dx, dz) = (s.at[0] - x, s.at[2] - z);
+                    dx * dx + dz * dz
+                };
+                let near = (l.line.stations.iter().enumerate())
+                    .min_by(|a, b| off(a.1).total_cmp(&off(b.1)));
+                if let Some((i, _)) = near {
+                    // On the spot it is still one.
+                    tight[i] = radius.max(1e-3) as f32;
+                }
+            }
             for (i, s) in l.line.stations.iter().enumerate() {
                 let lies = l.lies.get(i).copied().unwrap_or_default();
                 let crossing = if within(&l.bridges, s.distance) {
@@ -369,6 +386,7 @@ impl Road {
                     crossing,
                 ]);
                 data.extend(lies.map(f32::to_bits));
+                data.push(tight[i].to_bits());
             }
         }
         crate::graph::Table {
@@ -452,6 +470,9 @@ impl Road {
             let d = f(4);
             road.stations.push([f(1), f(2), f(3), d]);
             road.lies.push([6, 7, 8, 9].map(f));
+            if f(10) > 0.0 {
+                road.tight.push([f(1), f(3), f(10)]);
+            }
             let crossing = row[5];
             let list = match crossing {
                 2 => Some(&mut road.bridges),

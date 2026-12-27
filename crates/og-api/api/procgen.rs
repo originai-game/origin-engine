@@ -1501,7 +1501,7 @@ pub struct RoadCostDesc {
     #[og::default(8)]
     #[og::min(1)]
     pub bridgeCost: f32,
-    /// The tightest bend, by its line's radius, in which the roads either side of a place in `points` or a site run on into one another there; half the section's width where that is more. A place with no room for it under `grade`, on dry ground and off the landmarks is refused, with the bend it has room for. Where more than two roads meet, two run on and the others join them. Bends elsewhere are `hairpinCost`'s.
+    /// The tightest bend, by its line's radius, in which the roads either side of a place in `points` or a site run on into one another there; half the section's width where that is more. A place with no room for it under `grade`, on dry ground and off the landmarks, or that a road reaches by a ford or a bridge, keeps the widest that fits, and the cook warns where and how wide. Where more than two roads meet, two run on and the others join them. Bends elsewhere are `hairpinCost`'s.
     #[og::default(6)]
     #[og::min(0)]
     #[og::max(1000)]
