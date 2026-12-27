@@ -14,8 +14,9 @@
 //               casts og.physics.castRay at the edges of floor, step and
 //               pillar cells, each hitting the cell's full face; its og.Vfx
 //               is layered at sprite layer 20, in front of the backdrop and tiles
-//   budgets     og build --publish of new en and zh games: each boot
-//               download under BOOT_BUDGET; the en game ships no CJK face,
+//   budgets     og build --publish of new en and zh games: the boot
+//               download of each page, single-threaded and lanes, under
+//               BOOT_BUDGET; the en game ships no CJK face,
 //               the zh game ships its NotoSansSC face
 //   vfx         og apply (installPack kind vfx) of every pack, each into a new game: the release
 //               manifest's downloadable packs (from the channel) or, with
@@ -36,7 +37,7 @@ const MCP_MAX_TOOLS = 24;
 const MCP_MAX_BYTES = 49_152;
 const MCP_BLOCKED_DAEMONS = ["dev", "serve", "ui", "mcp"] as const;
 
-/** The single-threaded page's boot download, brotli -q 11 (og build --json's downloads.boot.single.compressed). */
+/** What a page downloads to boot, brotli -q 11 (og build --json's downloads.boot), on either engine variant. */
 const BOOT_BUDGET = 10_000_000;
 /** A CJK face in a build: a theme's @styles/cjk/ fallback or a game's CJK font pack. */
 const CJK_FACE = /^cooked\/(@styles\/cjk\/|.*(SC|TC|JP|KR|zhHans|zhHant|CJK)[-.[]).*\.face\.ogb$/;
@@ -93,12 +94,15 @@ function budgetsStep(e: Engine): void {
     run(e, [...e.og, "create", name, "--name", name, ...(e.release ? ["--engine", e.version] : []), "--lang", lang, "--no-prompt"], e.work);
     const game = join(e.work, name);
     const built = run(e, [...e.og, "build", ".", "--publish", "--json"], game).stdout.trim().split("\n").at(-1)!;
-    const b = JSON.parse(built) as { files: Array<{ path: string; bytes: number }>; fontPreloads?: Array<{ path: string }>; downloads: { boot: { single: { compressed: number } } } };
-    const boot = b.downloads.boot.single.compressed;
+    const b = JSON.parse(built) as { files: Array<{ path: string; bytes: number }>; fontPreloads?: Array<{ path: string }>; downloads: { boot: { single: { compressed: number }; lanes: { compressed: number } | null } } };
+    const { single, lanes } = b.downloads.boot;
     const isCjk = (path: string) => CJK_FACE.test(path);
     const cjk = b.files.filter((f) => isCjk(f.path));
-    log(`   ${name}: boot ${boot} B (brotli-11), CJK faces ${cjk.map((f) => `${f.path} ${f.bytes} B`).join(", ") || "none"}`);
-    if (boot > BOOT_BUDGET) problems.push(`${name}: the boot download is ${boot} B, over ${BOOT_BUDGET}`);
+    log(`   ${name}: boot ${single.compressed} B single-threaded, ${lanes?.compressed ?? "no"} B lanes (brotli-11), CJK faces ${cjk.map((f) => `${f.path} ${f.bytes} B`).join(", ") || "none"}`);
+    if (!lanes) problems.push(`${name}: the build carries no lanes page`);
+    for (const [page, boot] of [["single-threaded", single], ["lanes", lanes]] as const) {
+      if (boot && boot.compressed > BOOT_BUDGET) problems.push(`${name}: the ${page} page's boot download is ${boot.compressed} B, over ${BOOT_BUDGET}`);
+    }
     if (lang === "en" && cjk.length) problems.push(`${name}: an en-only game ships CJK faces: ${cjk.map((f) => f.path).join(", ")}`);
     if (lang === "zh" && !cjk.some((f) => /NotoSansSC/.test(f.path))) problems.push(`${name}: a zh game ships no NotoSansSC face`);
     const preloaded = (b.fontPreloads ?? []).filter((f) => isCjk(f.path));
