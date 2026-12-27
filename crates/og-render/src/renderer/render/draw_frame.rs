@@ -70,7 +70,10 @@ impl Renderer {
             !planning && (!scene.frame.display || self.capturing || self.uploads_whole || first),
         );
         let visible = matches!(target, RenderTarget::Surface) && !self.awaiting_display;
-        crate::pipeline_features::begin_frame(visible && crate::deferred::compiler_idle());
+        crate::pipeline_features::begin_frame(
+            visible && crate::deferred::compiler_idle(),
+            !scene.frame.awaited,
+        );
         let mut stages = Stages::start(self.timing.clock);
         crate::deferred::take_waited_us();
         self.timing.surface_wait_ms.set(0.0);
@@ -309,7 +312,7 @@ impl Renderer {
         }
         if scene.frame.display && crate::deferred::skipped_now() == 0 {
             self.awaiting_display = false;
-            if visible && aurora == 0 && crate::deferred::compiler_idle() {
+            if visible && aurora == 0 && !scene.frame.awaited && crate::deferred::compiler_idle() {
                 let sky = &self.sky.sky_look_pipeline;
                 let clouds = &self.sky.clouds_low.sky;
                 let full = sky.variant_cell(2 + usize::from(scene.atmosphere.clouds.is_some()));

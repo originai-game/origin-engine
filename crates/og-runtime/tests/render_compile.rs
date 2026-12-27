@@ -10,11 +10,16 @@
 //! backwards or never fills). Natively a pipeline is a render or compute
 //! pipeline the device holds, so the compute a dispatch would make at its
 //! use is covered too.
+//!
+//! Where few compile at once (a browser), idle leaves out the lit variants
+//! for features not in use, which og.loading.done then makes one at a time:
+//! those could be made while the game still waits, turn idle false once it
+//! plays, or never be made.
 
 use og_render::{RenderDesc, RenderScene, RenderTarget, Renderer, RgbaImage, wgpu};
 use og_runtime::{
     Dispatch, Fetch, Hooks, RenderBackend, og_engine_create, og_engine_frame,
-    og_engine_write_resource, og_game_game, og_host_begin_bundle, og_loading_idle,
+    og_engine_write_resource, og_game_game, og_host_begin_bundle, og_loading_done, og_loading_idle,
     og_loading_status, og_render_box_geometry, og_render_compile, og_render_standard_material,
     og_world_insert, og_world_spawn, render_desc, set_hooks, set_render_backend,
 };
@@ -32,27 +37,40 @@ impl Hooks for NoAssets {
     }
 }
 
-/// A renderer drawing offscreen, as the native hosts' backends do.
-struct Offscreen(Renderer);
+/// A renderer drawing offscreen, as the native hosts' backends do; `few`:
+/// compiling as a browser's.
+struct Offscreen {
+    renderer: Renderer,
+    few: bool,
+}
 
 impl RenderBackend for Offscreen {
     fn tier(&self) -> String {
-        self.0.info().backend_tier()
+        self.renderer.info().backend_tier()
     }
     fn size(&self) -> (u32, u32) {
-        self.0.size()
+        self.renderer.size()
     }
     fn info(&self) -> Option<og_render::RenderInfo> {
-        Some(self.0.info().clone())
+        Some(self.renderer.info().clone())
     }
     fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
-        self.0
+        self.renderer
             .render(scene, &RenderTarget::Offscreen)
             .map(|_| ())
             .map_err(|e| e.to_string())
     }
-    fn warm(&mut self) -> bool {
-        self.0.warm()
+    fn compiles_few(&self) -> bool {
+        self.few
+    }
+    fn warm(&mut self, full: bool) -> bool {
+        let made = self.renderer.warm(full);
+        // A browser's are asked for behind a frame's own, so none is
+        // pending as one: here, once a compile worker has it.
+        while self.few && og_render::frame_pipelines_pending() > 0 {
+            std::thread::yield_now();
+        }
+        made
     }
     fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
         None
@@ -97,6 +115,12 @@ fn held(device: &wgpu::Device) -> (isize, isize) {
 #[test]
 #[ignore = "requires GPU"]
 fn compile_makes_every_pipeline_before_play_and_counts_them() {
+    for few in [false, true] {
+        level(few);
+    }
+}
+
+fn level(few: bool) {
     set_hooks(Rc::new(NoAssets));
     og_host_begin_bundle();
     let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
@@ -111,7 +135,7 @@ fn compile_makes_every_pipeline_before_play_and_counts_them() {
     );
     let renderer = Renderer::new_blocking(&desc).expect("a headless adapter");
     let device = renderer.device().clone();
-    set_render_backend(engine, Some(Box::new(Offscreen(renderer)))).unwrap();
+    set_render_backend(engine, Some(Box::new(Offscreen { renderer, few }))).unwrap();
 
     let geometry = og_render_box_geometry(engine, Some(&wire(json!({})))).unwrap();
     let material = |m: Value| og_render_standard_material(engine, Some(&wire(m))).unwrap();
@@ -184,6 +208,21 @@ fn compile_makes_every_pipeline_before_play_and_counts_them() {
         compiled.0 > drawn.0,
         "compile made no render pipeline the frames had not: {drawn:?} then {compiled:?}"
     );
+
+    if few {
+        for _ in 0..6 {
+            frame(engine);
+        }
+        og_render::settle_pipelines();
+        assert_eq!(held(&device), compiled, "made while the game still waits");
+        og_loading_done(engine).unwrap();
+        for _ in 0..600 {
+            frame(engine);
+            assert!(og_loading_idle(engine), "idle waits for what play makes");
+            og_render::settle_pipelines();
+        }
+        assert!(held(&device).0 > compiled.0, "play made none of the rest");
+    }
 
     // Play: the camera turns around and a lamp (a lit feature the frames
     // so far did not use) switches on. Nothing new compiles.

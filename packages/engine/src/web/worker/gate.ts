@@ -125,9 +125,9 @@ export class Gate {
     self.postMessage({ type: "og-stage", id, fraction, label });
   }
 
-  /** og.loading.idle: no pipelines compiling and no textures or font faces waiting. */
+  /** The page's part of og.loading.idle, whose engine counts the pipelines made ahead: none a frame waits for, and no textures or font faces waiting. */
   idle(): boolean {
-    return compiling(this.#run.glue) === 0 && !this.#run.assetsWaiting();
+    return pipelineStats(this.#run.glue).framePending === 0 && !this.#run.assetsWaiting();
   }
 
   /** One rendered frame without a tick: the first frame behind the play gate. */
