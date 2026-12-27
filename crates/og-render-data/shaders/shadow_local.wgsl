@@ -143,13 +143,31 @@ fn light_open_beyond(source: ShadowLight, p: vec3f, l: vec3f, metres: f32) -> f3
   return shadow_read(tile_rect(t), a.uv, a.depth);
 }
 
+// How much of a light of the sky's that casts no shadows reaches `p` (normal
+// `n`): none under what keeps the rain off, by one comparison with the
+// weather's shelter map. `p` is raised off its own slope, and a wall looked
+// up in the air before it, as it lies under its own top (weather_rain.wgsl
+// shelter_at).
+fn sheltered(p: vec3f, n: vec3f) -> f32 {
+  let map = u32(frame.weather_shelter.x);
+  let far = shelter_far(p);
+  if (map == 0u || far <= 0.0) { return 1.0; }
+  let at = (frame.weather_view_proj * vec4f(p + vec3f(0.8 * n.x, 0.3, 0.8 * n.z), 1.0)).xyz;
+  let near = shelter_weight(p) > 0.5;
+  let uv = at.xy * select(0.25, 1.0, near) * vec2f(0.5, -0.5) + 0.5;
+  return mix(1.0, textureSampleCompareLevel(shadow_atlas, shadow_compare, uv, select(map, map - 1u, near), min(at.z, 1.0)), far);
+}
+
 fn light_visibility(source: ShadowLight, p: vec3f, n: vec3f, receiver: ShadowReceiver) -> f32 {
   let light = source.light;
   var contact = 1.0;
   if (receiver.pixel.x >= 0.0) { contact = contact_visibility(light.direction_slot.w, source.sun, receiver.pixel); }
   if (source.sun) { return contact * sun_visibility(p, n, receiver.wide); }
   let tile = local_tile(light, p);
-  if (tile < 0) { return 1.0; }
+  if (tile < 0) {
+    if (light.source.z > 0.0) { return sheltered(p, n); }
+    return 1.0;
+  }
   var size = light.source.x;
   if (light.color_kind.w < -0.5) { size = max(length(light.direction_slot.xyz), length(light.cone.xyz)); }
   return contact * tile_shadow(shadow_tile(u32(tile)), light.position_range.xyz, size, p, n, receiver, light.color_kind.w != 0.0);

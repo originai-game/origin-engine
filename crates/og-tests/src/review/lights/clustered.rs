@@ -86,6 +86,7 @@ fn lights() -> Vec<LightDesc> {
                     range: 6.0,
                     radius: 0.0,
                     cast_shadows: false,
+                    sheltered: false,
                     mobility: og_render::LightMobility::Movable,
                 }
             } else {

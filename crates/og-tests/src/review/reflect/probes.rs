@@ -124,6 +124,7 @@ pub(super) fn reflect_probes(g: &mut GfxScene) -> Result<(), String> {
             range: 9.0,
             radius: 0.0,
             cast_shadows: false,
+            sheltered: false,
             mobility: og_render::LightMobility::Movable,
         });
         let mut p = ReflectionProbe::new(1 + k as u64, at(0.0, 1.6, 0.0), Vec3::new(6.0, 4.2, 6.0));
