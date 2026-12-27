@@ -1,0 +1,796 @@
+{
+  "files": [
+    {
+      "path": "assets/anim/quaternius-ual/UAL1_Standard.glb",
+      "sha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997",
+      "size": 7618436,
+      "visibility": "public",
+      "source": "https://github.com/WaviestSun/atelier-packs/releases/download/characters-1/Universal-Animation-Library-Standard.zip",
+      "licence": "Quaternius, CC0 1.0 Universal"
+    },
+    {
+      "path": "assets/anim/stand.glb",
+      "sha256": "d24b413c945b75064ef0a23b9eb0c7189688e62c4d7668ce263b9db69aa33ce3",
+      "size": 1224116,
+      "visibility": "public",
+      "source": "tools/stand.py from Quaternius UAL1_Standard.glb",
+      "licence": "Quaternius, CC0 1.0 Universal"
+    },
+    {
+      "path": "assets/audio/night.mp3",
+      "sha256": "6d96e28f63aa4b0d7df5d8c5f6120ddcd0c8b29eed893aacbc73c47ec1898596",
+      "size": 3073004,
+      "visibility": "public",
+      "source": "origingame-mcp/music_v2"
+    },
+    {
+      "path": "assets/characters/detective.glb",
+      "sha256": "3e67145854bc090b9af882eade7c3a5ec599da1eba8370a0a49521df961e19fb",
+      "size": 41820732,
+      "visibility": "private",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py; gait clips from The 100STYLE Dataset - Ian Mason (https://www.ianxmason.com/100style/), selected, retimed, blended, retargeted, feet and forearms corrected, the run (Neutral_FR, arms from CrowdAvoidance_FR) adjusted in rhythm, stride, support and pelvis",
+      "licence": "gait clips: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)"
+    },
+    {
+      "path": "assets/characters/gao.glb",
+      "sha256": "74a7c24db26d4a665221bcaf02a160c59791a8e0c9e7880516893b2025fb5f67",
+      "size": 44176848,
+      "visibility": "private",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
+    },
+    {
+      "path": "assets/characters/mei.glb",
+      "sha256": "1897cd548dbeb3359e88f6ae8efaffbfe0c1cedb8671c52c0df9f6379966b962",
+      "size": 34671512,
+      "visibility": "private",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py; gait clips from The 100STYLE Dataset - Ian Mason (https://www.ianxmason.com/100style/), selected, retimed, blended, retargeted, feet and forearms corrected, the run (Neutral_FR, arms from CrowdAvoidance_FR) adjusted in rhythm, stride, support and pelvis",
+      "licence": "gait clips: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)"
+    },
+    {
+      "path": "assets/characters/officer.glb",
+      "sha256": "b202a75e1aec99b4eea0322f763458496de683c0365b7785d4bd329cc9f9942a",
+      "size": 40878184,
+      "visibility": "private",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
+    },
+    {
+      "path": "assets/characters/song.glb",
+      "sha256": "84055c380ac4fffc2b3e194b35e64ee0b51270a8589f470db6f364823a3aa035",
+      "size": 2583244,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
+    },
+    {
+      "path": "assets/fonts/hand/RainBrush.ttf",
+      "sha256": "45e28650f029d007ea8e3eae0554dc42160ae4652d88048c347c71dfc02d6bab",
+      "size": 331088,
+      "visibility": "public",
+      "source": "https://github.com/google/fonts/tree/main/ofl/mashanzheng MaShanZheng-Regular.ttf, cut and renamed by tools/fonts.py",
+      "licence": "SIL OFL 1.1, the notice in OFL-mashanzheng.txt"
+    },
+    {
+      "path": "assets/fonts/hand/RainHand.ttf",
+      "sha256": "2a109314e5ab900f72dd0f553b9799c5ebbfa4a9ea14a6bdff1d8eb31e34c3cd",
+      "size": 3612652,
+      "visibility": "public",
+      "source": "https://github.com/lxgw/LxgwWenKai-Lite LXGWWenKaiLite-Medium.ttf, cut and renamed by tools/fonts.py",
+      "licence": "SIL OFL 1.1, Copyright 2021-2026 LXGW, 2020 The Klee Project Authors"
+    },
+    {
+      "path": "assets/fonts/latin/LICENSE-hypher.txt",
+      "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
+      "size": 1036,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 LICENSE-MIT",
+      "licence": "hypher's licence text, MIT"
+    },
+    {
+      "path": "assets/fonts/latin/NotoSans-Latin.ttf",
+      "sha256": "91bd512f081c1f8fdd094cc5d3ce5379d6588d663cd93056f5c209adbc3d2f41",
+      "size": 125928,
+      "visibility": "public",
+      "source": "https://github.com/google/fonts/tree/main/ofl/notosans NotoSans[wdth,wght].ttf 2.015, cut by templates/fonts/make-packs.ts",
+      "licence": "SIL OFL 1.1, Copyright 2022 The Noto Project Authors"
+    },
+    {
+      "path": "assets/fonts/latin/af.hyph",
+      "sha256": "b97f20e0edf51c7d67992afb804bc0ae36a83c8c459cfc95952601a73dfa9975",
+      "size": 61243,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/af.bin, compiled from patterns/hyph-af.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.3+, Copyright (C) 2013 Tilla Fick and Chris Swanepoel"
+    },
+    {
+      "path": "assets/fonts/latin/ca.hyph",
+      "sha256": "27a70e94fb14d5c2df252a6df211f69e7df9f4d0de9a014e0466a2ca731ddf5a",
+      "size": 1727,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/ca.bin, compiled from patterns/hyph-ca.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.0+, Copyright (C) 1991-2003 Gonçal Badenes"
+    },
+    {
+      "path": "assets/fonts/latin/cs.hyph",
+      "sha256": "1f7cb32555583658b8bc6daa35d213e856f28b69d47f44322eae2e11c2037557",
+      "size": 40726,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/cs.bin, compiled from patterns/hyph-cs-sojka.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (c) 2019 Sojka"
+    },
+    {
+      "path": "assets/fonts/latin/da.hyph",
+      "sha256": "c69e3d5d43abe2697b2220848a95225a14b292cc4611bf86864a031150084f42",
+      "size": 5759,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/da.bin, compiled from patterns/hyph-da.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.3+ or MIT, Copyright (C) 1994 Frank Jensen"
+    },
+    {
+      "path": "assets/fonts/latin/de.hyph",
+      "sha256": "dc057dc24e655a602c6a26ba0bd1532fd143d5d5057c4aec58ce4fe7b30bf96e",
+      "size": 206263,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/de.bin, compiled from patterns/hyph-de-1996.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (c) 2013-2024 Stephan Hennig, Werner Lemberg, Günter Milde, Sander van Geloven, Georg Pfeiffer, Gisbert W. Selke, Tobias Wendorf, Keno Wehr"
+    },
+    {
+      "path": "assets/fonts/latin/en.hyph",
+      "sha256": "be2bcb386cb777a191813f68b995d0c22fbf30783ac52a0ad2489c8ebd7fd354",
+      "size": 26947,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/en.bin, compiled from patterns/hyph-en-us.tex of https://github.com/typst/hypher",
+      "licence": "permissive: copying and distribution with the notice kept, Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken"
+    },
+    {
+      "path": "assets/fonts/latin/es.hyph",
+      "sha256": "fdca79005c290d9de18d753df630e5accd78333a3c73f418b9eff4a78499fbff",
+      "size": 13649,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/es.bin, compiled from patterns/hyph-es.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (C) 1993, 1997 Javier Bezos, 2001-2019 Javier Bezos, CervanTeX"
+    },
+    {
+      "path": "assets/fonts/latin/et.hyph",
+      "sha256": "a1f09425ddead58160e88ae5f55971ee01e51ff3471d35eaad226a4935c4b83c",
+      "size": 18774,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/et.bin, compiled from patterns/hyph-et.tex of https://github.com/typst/hypher",
+      "licence": "MIT or LPPL-1.3+, Copyright (C) 2004-2015 Enn Saar"
+    },
+    {
+      "path": "assets/fonts/latin/fi.hyph",
+      "sha256": "365d87c66398e2cdae80eee5114d9fcbf589131cea1b5701c63acb7306011f14",
+      "size": 636,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/fi.bin, compiled from patterns/hyph-fi-x-school.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (C) 2020 Teemu Likonen, Arthur Rosendahl"
+    },
+    {
+      "path": "assets/fonts/latin/fr.hyph",
+      "sha256": "64359f17aeb80371018144eaa1afb638da546dfeb594e17a7e819eb8a39c06c5",
+      "size": 6988,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/fr.bin, compiled from patterns/hyph-fr.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (C) 1994-2002 Daniel Flipo, Bernard Gaulle, 2016 Arthur Reutenauer"
+    },
+    {
+      "path": "assets/fonts/latin/gl.hyph",
+      "sha256": "d5d81437dc1d2c91c8999738c6a5836bffc3a7beac4daa65606740e34f842b9d",
+      "size": 7344,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/gl.bin, compiled from patterns/hyph-gl.tex of https://github.com/typst/hypher",
+      "licence": "Unlicense, Copyright (C) 2006, 2007, 2008, 2010 Javier A. Múgica"
+    },
+    {
+      "path": "assets/fonts/latin/hr.hyph",
+      "sha256": "813c099f16948243b6159e128cd804ae338d3fe1cab48ff3429fbc4efa20a738",
+      "size": 1990,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/hr.bin, compiled from patterns/hyph-hr.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.0+ or a permissive notice, Copyright (C) 1994, 1996, 2011, 2015 Igor Marinović"
+    },
+    {
+      "path": "assets/fonts/latin/hu.hyph",
+      "sha256": "764dd370cd4fef49a39211ff663adfc185c882ed7dea9bbdfcdf6b08432af372",
+      "size": 353883,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/hu.bin, compiled from patterns/hyph-hu.tex of https://github.com/typst/hypher",
+      "licence": "MPL-1.1, GPL-2.0 or LGPL-2.1, Copyright (C) 2003 Bence Nagy"
+    },
+    {
+      "path": "assets/fonts/latin/is.hyph",
+      "sha256": "518be600272fa747b74ea2864644fb88fc95f6690a3816e4bf9420895fc63cca",
+      "size": 21074,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/is.bin, compiled from patterns/hyph-is.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.2+, Copyright (C) 1988, 2004 Jörgen Pind"
+    },
+    {
+      "path": "assets/fonts/latin/it.hyph",
+      "sha256": "a9dc16dbaa585c43b6db52e345c8d49bedf3c71df234a487e5d318adea0c24e7",
+      "size": 1555,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/it.bin, compiled from patterns/hyph-it.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.3+ or MIT, Copyright (C) 2008-2011 Claudio Beccari"
+    },
+    {
+      "path": "assets/fonts/latin/la.hyph",
+      "sha256": "2bdf1055591eaf17fbe9ab10eb7124cbbaf0f1077f911f061aeb6774972c2984",
+      "size": 1003,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/la.bin, compiled from patterns/hyph-la.tex of https://github.com/typst/hypher",
+      "licence": "MIT or LPPL-1.0+, Copyright (C) 1999-2016 Claudio Beccari"
+    },
+    {
+      "path": "assets/fonts/latin/lt.hyph",
+      "sha256": "ec9248f34ce15a0c5e8489c883588880150010f4e2029211fccacadd58b7061e",
+      "size": 6565,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/lt.bin, compiled from patterns/hyph-lt.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (C) 1992 Sigitas Tolušis, Yannis Haralambous"
+    },
+    {
+      "path": "assets/fonts/latin/nl.hyph",
+      "sha256": "1177ef126b31bbb30f080633680fc14cc4cd6f56d1597981c975389b861d978b",
+      "size": 64293,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/nl.bin, compiled from patterns/hyph-nl.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.0+, Copyright (C) 1996 Piet Tutelaers"
+    },
+    {
+      "path": "assets/fonts/latin/no.hyph",
+      "sha256": "5fbd731178eea686a75f4e2febb317bfc91de9a8f100c7696ae7017575f74c18",
+      "size": 156375,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/no.bin, compiled from patterns/hyph-no.tex of https://github.com/typst/hypher",
+      "licence": "permissive: copying and distribution with the notice kept, Copyright (C) 2004, 2005 Rune Kleveland, Ole Michael Selberg"
+    },
+    {
+      "path": "assets/fonts/latin/pl.hyph",
+      "sha256": "cf4e14e2cc9b030b8ef8a1cff037c82bc06ac104d30a3f5f5c58809b3cf30cbd",
+      "size": 15530,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/pl.bin, compiled from patterns/hyph-pl.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (C) 1987-1995 Hanna Kołodziejska, Bogusław Jackowski, Marek Ryćko"
+    },
+    {
+      "path": "assets/fonts/latin/pt.hyph",
+      "sha256": "4d55b1babb909cd40dd6f359442ddc77350bbca705246b8b020ce81be6e043a3",
+      "size": 1065,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/pt.bin, compiled from patterns/hyph-pt.tex of https://github.com/typst/hypher",
+      "licence": "BSD-3-Clause, Copyright (C) 1987, 1994, 1996, 2015 Pedro J. de Rezende, 1996, 2015 J. Joao Dias Almeida, 2024 Leonardo Araujo and Aline Benevides"
+    },
+    {
+      "path": "assets/fonts/latin/sl.hyph",
+      "sha256": "150615c0734cf7f6366eda2145fee4eaddb8f0a709e4ae70e077e9dde9048b79",
+      "size": 5598,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/sl.bin, compiled from patterns/hyph-sl.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.0+ or MIT, Copyright (C) 1990 Matjaž Vrečko"
+    },
+    {
+      "path": "assets/fonts/latin/sq.hyph",
+      "sha256": "fbeb999c0bef17c1db1e5df0084ff1a0b8344909148e8d43668b2f0bfa051735",
+      "size": 1407,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/sq.bin, compiled from patterns/hyph-sq.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (C) 2020 Claudio Beccari, Sabina Koliqi, 2025 Arthur Rosendahl"
+    },
+    {
+      "path": "assets/fonts/latin/sv.hyph",
+      "sha256": "eb9a3be6acbcba9df573a3b1065b0cf8ea2b08da7c2897a965f7280cd1639419",
+      "size": 23595,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/sv.bin, compiled from patterns/hyph-sv.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.2+, Copyright (C) 1994 Jan Michael Rynning"
+    },
+    {
+      "path": "assets/fonts/latin/tk.hyph",
+      "sha256": "058eeee13d23d0dd2eacd41fa088b066253a817fea8f0975d03f33883c21a384",
+      "size": 1386,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/tk.bin, compiled from patterns/hyph-tk.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (C) 2010-2015 Nazar Annagurban"
+    },
+    {
+      "path": "assets/fonts/latin/tr.hyph",
+      "sha256": "1661448a091060bdee0d923c5489f6b717dc3dd11f00e2eaed364c8e07889c13",
+      "size": 526,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/tr.bin, compiled from patterns/hyph-tr.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.0+, Copyright (C) 1987 Pierre A. MacKay, 2008, 2011 TUG"
+    },
+    {
+      "path": "assets/props/ac.glb",
+      "sha256": "f94080863fad00a5e4faeb7e563242ee8fe10d19912eec4f1f0664db3f73fc25",
+      "size": 2217892,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/bags.glb",
+      "sha256": "dfd3136c17889392c05c08c8d237ccf7c854f587fecf5a7f0316ab1f67ef7f95",
+      "size": 1362344,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/bin.glb",
+      "sha256": "e9a77cb4a92bba017e0f1d57365f8e7770d0d0c084a2c0daed888f29c5454f12",
+      "size": 1827372,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/car.glb",
+      "sha256": "5e61157405446a7f7c1f279a99a89a7e9e3bf94d60d86a29a10bfe6e5b1646c9",
+      "size": 1769080,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/clock.glb",
+      "sha256": "d0667973b0bf91ffb4a5c6dd318a30b90cbc0d91653443f6978d585423df3cdb",
+      "size": 1525588,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/crates.glb",
+      "sha256": "ae7bdfd6e6280078d472fe22c0654ed28f7652cb9c66719d7b5af512e25eec07",
+      "size": 1871672,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/motorbike.glb",
+      "sha256": "878f8a600c278c396b4b67af10487e833466b1934821d02ffc7284eb2fe1cfa9",
+      "size": 3122140,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/register.glb",
+      "sha256": "d81b26780599cbbe10c76b3396b615779aa88e61c199efde3ca8e5df34c330f9",
+      "size": 1831684,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/safe.glb",
+      "sha256": "811fa2d591421e0f6751736c9c7ad5e436200757172c3bcf5c29fe4d97e2cb48",
+      "size": 1561464,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/scale.glb",
+      "sha256": "e87a8c050c0ade4e7d103e38b81e1a3bc63978a28d7d2b4dc7f539a20dc02440",
+      "size": 1407452,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/stand.glb",
+      "sha256": "1d7e6e9d5e23ec60d27096f97531435e89a07b21da3c9f2d4083ad34a0403a63",
+      "size": 1574444,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/stove.glb",
+      "sha256": "dc72233716fb711dc3fa099bad58c15f9b65f6302abc8c8ada6e7452e294d9de",
+      "size": 3653724,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/textures/asphalt-n.png",
+      "sha256": "1e5f4b93dfe5f3a74b4a565bb96f6328b469b2a80c2558225d10cbef33556a0e",
+      "size": 2101726,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/asphalt-orm.png",
+      "sha256": "24111402724a7089c8c55b96e2e1b7e608462d74715efcfd183339e196d73c44",
+      "size": 1582364,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/asphalt.png",
+      "sha256": "898d90ac7827a43377d5c71bb9b32d0ddf57efe955fc8bbb7e6df10f75bb9d3c",
+      "size": 1115518,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/concrete-n.png",
+      "sha256": "33183e878796ce5d9d0a8d59889d770f307a4d27be2a7f3d259adf2b9fc15176",
+      "size": 1563065,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/concrete-orm.png",
+      "sha256": "82087e22e7fd30b8f98f968ebfd156b93d15d4dd699b3ed6537eba824b764b49",
+      "size": 1357210,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/concrete.png",
+      "sha256": "51ecc9058018705a7c2583ba9396bf2f04db29b32dc997bd39e1f1de4dd6a25e",
+      "size": 1197394,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/dark-wood.png",
+      "sha256": "fc5c486a943b5e264be3f240ca17b92705a331b37a9e645fe1d4d39bc6352c7a",
+      "size": 469482,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/drawers-n.png",
+      "sha256": "72d0a6b993e8f94e78551a2010df9060d592b9ecef74cb839539cb9bb5436dad",
+      "size": 2130161,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/drawers-orm.jpg",
+      "sha256": "0bd964d615e3de431a81017e2705e9da12ec5aa6a2097000c61dac8fee20441d",
+      "size": 173488,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/drawers.jpg",
+      "sha256": "9a75dddef033563df888c584c84d0b89efaadce90a31ed2b8953ad2f31eba7c4",
+      "size": 533675,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/mosaic-n.png",
+      "sha256": "d5f02eac40bc96bd993c37ccced859ae670158f886398f7e197d76dd0ab7f5c0",
+      "size": 1599980,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/mosaic-orm.jpg",
+      "sha256": "decc68563e7671d0bb1559005937b43334ad39cdba0c0c109700ac8e23bf5d43",
+      "size": 196128,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/mosaic.jpg",
+      "sha256": "22aef5a9ef7f29388b237299c00889df165558fd0f05b0b1b25192de1b24478b",
+      "size": 478525,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/paving-n.png",
+      "sha256": "cb823ed40bf9be74d81532e27083a932877910db7579d8aa4bb3b4f22ad37200",
+      "size": 1852910,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/paving-orm.jpg",
+      "sha256": "60038c4966ed06fddee872f58c15f27debb939d1e7c6fad731b93af24fdad7a3",
+      "size": 123232,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/paving.jpg",
+      "sha256": "10b5a60bc61752382e49a661cf457035ce1fab787079ed1cccca5f4ebbf82685",
+      "size": 462444,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/plaster-n.png",
+      "sha256": "60242c00896e17bb36edd74adc781bbf9b4a28d02ba06ac0911d60457b0e982c",
+      "size": 1189531,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/plaster-orm.jpg",
+      "sha256": "f68a046ce792fc2ddeea1a33141e7e89a324c07d9c9b7c6482e428c43fdccaf1",
+      "size": 69471,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/plaster.jpg",
+      "sha256": "203fe67b2ca1d3435455e7847f8415acd2f1eb4d920cc71e3d8163a22ee5cb58",
+      "size": 357329,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/posters-n.png",
+      "sha256": "d03e1a4ab4146c4ff2e99f822cbe74dcf462cb853dc0f0ec47b238adbefc3b10",
+      "size": 2378681,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/posters-orm.jpg",
+      "sha256": "c881558678a459abdd5951e729ee7837c0bc21b841a201059564817e12eb7fcc",
+      "size": 202179,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/posters.jpg",
+      "sha256": "8f4cce84f6eff6ea733ec778fb28c88cf271a73af95570bf9d9c2edd94c93c3c",
+      "size": 716229,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/shelf.jpg",
+      "sha256": "0afe7db09308e6ad8a7310e25ed5aac420e4914c4b2b18e373fff3dcd6a4bede",
+      "size": 589673,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/shutter-n.png",
+      "sha256": "f28d9a790ce20bef9f94278d1a76169167452774611476a89a51b775c2af919a",
+      "size": 1402191,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/shutter-orm.jpg",
+      "sha256": "d53dca0c22ec3cd737c6058ff70217e29abf7b68fececc4951b631e309b84c5b",
+      "size": 110939,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/shutter.jpg",
+      "sha256": "f6a9b6aad81859bc1fd4caeacbc23622af27734ff7130a59e83b9be83491fa90",
+      "size": 338696,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/sign-billiard.jpg",
+      "sha256": "352970ab89eed4432d6782bd6318676284e0d1cb931681d966f37af08059aa89",
+      "size": 262891,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/sign-hotel.jpg",
+      "sha256": "0d08fcfdb9c90365ce59a55b4ff44d351aeb2da9c386ed239cbb04267c103611",
+      "size": 291813,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/sign-noodle.jpg",
+      "sha256": "b11ab6c95f29873f588b3c2af114fb8c08c7f3eeb44a758aa29808b963570da0",
+      "size": 129346,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/sign-pawn-name.jpg",
+      "sha256": "7b804198a5dedf256e2e7e9d3bbbae1b40904de6d981466490d9271ef106c9bf",
+      "size": 197803,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/sign-pawn.jpg",
+      "sha256": "23d883db770e2b22d53d5e9dfc8607957f60149bb600b0e85c9584beb15fdcbc",
+      "size": 381519,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/sign-pharmacy.jpg",
+      "sha256": "95b4f34390b92004aa46592e4757bdd2bc84109c53a6e98979c4e3d3c1edf455",
+      "size": 89891,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/terrazzo-n.png",
+      "sha256": "47c33b327512c576f3161c57e610679d8f7f67ab4f8033161d04e9a59208da6d",
+      "size": 1018998,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/terrazzo-orm.jpg",
+      "sha256": "7913da9967fd83a32c36e312c1cbdb87596216ceddc82f3b4f5d3df7f0452e39",
+      "size": 183247,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/terrazzo.jpg",
+      "sha256": "9ab037bbc9096b93bc9420a6d9356e45b0a4e4bdd9948551f1cc5f9705be7460",
+      "size": 560142,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/walltile-n.png",
+      "sha256": "ae975e8c9ab047b8b4406510ff466ed20e481cfb6f07d3b6000d3da2d5b10ebf",
+      "size": 1140500,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/walltile-orm.jpg",
+      "sha256": "08eb38b8f15a8927d6d13517d7baabd42ea693227b7845bca082bfb64d6e6f74",
+      "size": 58168,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/walltile.jpg",
+      "sha256": "b7f21e7c8378f79d62c8bde4cd14d6b0feed2a16489917d44fa0f9fe29d63f73",
+      "size": 174403,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/windows.jpg",
+      "sha256": "e6ad2436746b48050c07652c3f1a6073c98286eea10f47ab8cd31986f89b5f9c",
+      "size": 481620,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/wood-n.png",
+      "sha256": "c1af3f2a0b3e3360376bb0928452dff73288d5ac3d2c94155d0e62a7043b2251",
+      "size": 581255,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/wood-orm.png",
+      "sha256": "a9e49cae8e7adc16998cf35b4b846f385e1678a3e7d943578fdbda4c83491a38",
+      "size": 437511,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/wood.png",
+      "sha256": "32c0e1d3179c36814a11610e3d409053625ff60450f5870c3323cab52e8c4968",
+      "size": 573070,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/ui/arrow.png",
+      "sha256": "10a59f2a8b1ce35b1e7b5633b8483a0d20beb0742465d02bf322224b0e45eab8",
+      "size": 6578,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/chalk.png",
+      "sha256": "db7a9e88832129a1cab74089b916500887c091d156ab133fe2c184eea1be00a1",
+      "size": 9965,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/clip.png",
+      "sha256": "bd4b3bc38bed0c27341b080b96bab9bce4d3f603b3965480cfd6c4e08b68d2f5",
+      "size": 45861,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/dot.png",
+      "sha256": "9328b946ea8d102c64f3c1bc7aa840892bed39c8cc1ab1e34064a100e1cc99fa",
+      "size": 63511,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/face-gao.png",
+      "sha256": "50d6dc09255de58faf2ee040cc78b3d02d89b12eb63e09098ce1c6070f02db8a",
+      "size": 140736,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/face-mei.png",
+      "sha256": "da2ba0018778b5ee3f5c93cb00781633e6611709e146d0d6303802194c57a39e",
+      "size": 126813,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/face-song.png",
+      "sha256": "7da4080a684e5c7c0b7b7b217d7d93ad55d719489518586ab290907b348b0bfd",
+      "size": 137008,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/form.png",
+      "sha256": "c086ee15b7f244f9380b5114c4f80c1d56f066c707256295fb8e743f8d7648f1",
+      "size": 1965906,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/line.png",
+      "sha256": "5d05534b54434fc8eb9e0a25bfad5d199b64e999ba7b413261253b68822501a9",
+      "size": 32866,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/neon.png",
+      "sha256": "9455424ec90d1ab90566290f7bf5ded6ca44472d634e2563a92b8a472b2966e2",
+      "size": 584482,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/pen.png",
+      "sha256": "c9b2367684c82869cb7d17d5b03204ccb5c080ff7b2d15ad0c74f816ffd8270d",
+      "size": 86019,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/pin.png",
+      "sha256": "6d360adff946777cbdc8f137a65399926c894c4cf9a13418857a4a3530fd0da2",
+      "size": 6962,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/ring.png",
+      "sha256": "cd100ca67bb7c2315677016ca59634885336d4928ef2f4b137ef216de3db552f",
+      "size": 80338,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/sheet.png",
+      "sha256": "5f8bc1b8a2854c50c5faae264cce03a454818f395ba2f61810f506abfec4587b",
+      "size": 1692352,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/slip.png",
+      "sha256": "8941f64c2436fd85a86b764ee428eb2c7eed9c893a6d2c5dcc4cb19c8250dfd4",
+      "size": 1121227,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/spread.png",
+      "sha256": "3dc368bec7299c1df3a195be96b14130fdf682be67a9d213f2336f1158963a5d",
+      "size": 2038833,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/stamp.png",
+      "sha256": "0d035645e497bad8243cb46b6d70f28232f606ed89d2563b8f214068dd80c804",
+      "size": 117137,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/strip.png",
+      "sha256": "f476d934a5c0e5acc6d588da2b98487c11c98bf02d1a2c2cd84ab58566701d10",
+      "size": 365796,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/tag.png",
+      "sha256": "b03d1b6918216d367e5b660b21729d1e51f07e3eec1e6c8bd88f73b899dabe96",
+      "size": 205390,
+      "visibility": "public"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+Rain Street (雨夜街区) carries the work of others under these licences.
+
+The 100STYLE Dataset - Ian Mason
+  Source:  https://www.ianxmason.com/100style/
+  Licence: Creative Commons Attribution 4.0 International (CC BY 4.0)
+           https://creativecommons.org/licenses/by/4.0/
+  Used:    how the detective and Mei stand, walk and run: the clips inside
+           assets/characters/detective.glb and assets/characters/mei.glb,
+           adapted from Neutral_ID, Neutral_FW, Proud_FW, GracefulArms_FW,
+           Neutral_FR and CrowdAvoidance_FR.
+  Changed: passages selected, retimed, phase-aligned, blended, mirrored and
+           retargeted to the game's characters; stride and foot contacts
+           adjusted, forearms turned, hands relaxed; for the run also the
+           rhythm, the shoulder and forearm swing and the pelvis height.
+  The skeleton's conversion comes from
+  https://huggingface.co/datasets/codepawl/100style-glb/tree/main/skeleton
+  The licence covers the movement only, not the character models. Ian Mason
+  does not endorse this game.
+
+Universal Animation Library - Quaternius
+  Source:  https://quaternius.com
+  Licence: CC0 1.0 Universal
+           https://creativecommons.org/publicdomain/zero/1.0/
+  Used:    everyone else's movement, and the speaking gestures made from it.
+
+LXGW WenKai Lite, cut down to the characters the game writes (RainHand)
+  Licence: SIL Open Font License 1.1, OFL-lxgwwenkai.txt
+Ma Shan Zheng, cut down to the characters the game writes (RainBrush)
+  Licence: SIL Open Font License 1.1, OFL-mashanzheng.txt
+Noto Sans
+  Licence: SIL Open Font License 1.1, OFL-notosans.txt
+
+Hyphenation patterns from hypher
+  Source:  https://github.com/typst/hypher
+  Licence: MIT, LICENSE-hypher.txt; each language's patterns keep their own.
