@@ -206,7 +206,7 @@ function Thumbs(props: { actions: readonly HudAction[]; move?: string | undefine
                   </TouchButton>
                 }>
                 <TouchPrimitive.Root id={`touch-${a().action}`} kind="button" action={a().action} label={a().label} feedback={a().button ?? props.part ?? a().part ?? "slot"}
-                  class="pointer-events-auto active:scale-95 transition duration-100">
+                  class="rounded-full pointer-events-auto active:scale-95 transition duration-100">
                   <ActionSocket of={a()} part={a().button ?? props.part} width={spot().size} />
                 </TouchPrimitive.Root>
               </Show>
