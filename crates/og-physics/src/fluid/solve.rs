@@ -172,6 +172,7 @@ pub(crate) struct Body<'a, V> {
     pub rule: Rule<V>,
     pub positions: &'a mut Vec<V>,
     pub velocities: &'a mut Vec<V>,
+    pub inverse: &'a mut Vec<f32>,
     pub mix: &'a mut Vec<[f32; GROUP_SIZE]>,
     pub centre: V,
 }
@@ -739,6 +740,8 @@ pub(crate) fn step<V: Point>(
         let end = at + b.positions.len();
         b.positions.copy_from_slice(&positions[at..end]);
         b.velocities.copy_from_slice(&velocities[at..end]);
+        b.inverse.clear();
+        b.inverse.extend(weight[at..end].iter().map(|m| 1.0 / m));
         if grouped {
             b.mix.copy_from_slice(&mix[at..end]);
         }

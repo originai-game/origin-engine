@@ -19,6 +19,8 @@ pub(crate) struct Fluid3State {
     pub size: Vec3,
     pub positions: Vec<Vec3>,
     pub velocities: Vec<Vec3>,
+    #[serde(skip)]
+    pub inverse: crate::xpbd::ScratchCell<Vec<f32>>,
     /// The fluid's lane in its group (`u32::MAX`: in none).
     pub slot: u32,
     /// In a group, each particle's mix over the group's lanes (summing to
@@ -84,6 +86,7 @@ impl Fluid3State {
             seed: fluid.seed,
             size: fluid.size,
             velocities: vec![Vec3::ZERO; positions.len()],
+            inverse: Default::default(),
             positions,
             slot: u32::MAX,
             mix: Vec::new(),
@@ -189,6 +192,7 @@ impl Fluid3State {
             }
             self.positions[keep] = self.positions[i];
             self.velocities[keep] = self.velocities[i];
+            self.inverse.0[keep] = self.inverse.0[i];
             if mixed {
                 self.mix[keep] = self.mix[i];
             }
@@ -196,6 +200,7 @@ impl Fluid3State {
         }
         self.positions.truncate(keep);
         self.velocities.truncate(keep);
+        self.inverse.0.truncate(keep);
         if mixed {
             self.mix.truncate(keep);
         }
@@ -220,6 +225,7 @@ impl Fluid3State {
             },
             positions: &mut self.positions,
             velocities: &mut self.velocities,
+            inverse: &mut self.inverse.0,
             mix: &mut self.mix,
             centre,
         }

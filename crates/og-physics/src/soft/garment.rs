@@ -119,6 +119,24 @@ impl GarmentState {
             scratch: xpbd::ScratchCell::default(),
         }
     }
+    pub fn surface<'a>(
+        &'a mut self,
+        id: u64,
+        radius: f32,
+        triangles: &'a [[u32; 3]],
+    ) -> Option<crate::flex::Surface<'a>> {
+        if self.scratch.0.w.len() != self.points.len() {
+            return None;
+        }
+        Some(crate::flex::Surface {
+            id,
+            radius,
+            points: &mut self.points,
+            velocities: &mut self.velocities,
+            weights: &self.scratch.0.w,
+            faces: crate::flex::Faces::Garment(triangles),
+        })
+    }
     pub fn hold(&mut self, pose: &GarmentPose) {
         self.scratch.0.w.clear();
         self.points.clone_from(&pose.targets);
@@ -376,7 +394,7 @@ pub(crate) type Job<'a> = (
 
 /// Parallel solves join here. Only overlapping gameplay panels with contact
 /// enabled take part; the same panel must not receive a second self solve.
-pub(crate) fn separate(jobs: &mut [Job<'_>], dt: f32) {
+pub(crate) fn separate(jobs: &mut [Job<'_>], dt: f32, scene: &crate::gather::Scene) {
     if jobs.len() < 2 || dt <= 0. {
         return;
     }
@@ -385,7 +403,7 @@ pub(crate) fn separate(jobs: &mut [Job<'_>], dt: f32) {
         .enumerate()
         .filter_map(|(i, (s, (g, pose, _), _))| {
             let gap = g.thickness * pose.scale.abs();
-            if gap <= 0. || s.scratch.0.w.len() != s.points.len() {
+            if g.substeps == 0 || gap <= 0. || s.scratch.0.w.len() != s.points.len() {
                 return None;
             }
             let min = s.points.iter().copied().fold(Vec3::INFINITY, Vec3::min);
@@ -396,7 +414,9 @@ pub(crate) fn separate(jobs: &mut [Job<'_>], dt: f32) {
     for (k, &(i, lo, hi, gap)) in bounds.iter().enumerate() {
         for &(j, other_lo, other_hi, other_gap) in &bounds[k + 1..] {
             let thickness = (gap + other_gap) * 0.5;
-            if (lo - other_hi).max(other_lo - hi).max_element() >= thickness {
+            if (lo - other_hi).max(other_lo - hi).max_element() >= thickness
+                || crate::flex::ignored(scene, jobs[i].2, jobs[j].2)
+            {
                 continue;
             }
             let (left, right) = jobs.split_at_mut(j);
