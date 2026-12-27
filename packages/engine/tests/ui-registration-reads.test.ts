@@ -1,6 +1,6 @@
 // GameDesc.ui's registration reads the world: a component's useRead of a
 // story variable, a dialogue view, a flow's transcript or chart, an input
-// glyph or a table row passes; a write is still refused.
+// glyph, a table row or how far loading is passes; a write is still refused.
 
 import { afterEach, expect, it } from "bun:test";
 import { abi, bindHost, boundHost, registeringUi, type HostBinding } from "../src/runtime/host.ts";
@@ -33,7 +33,7 @@ function bindMock(): void {
   };
 }
 
-it("GameDesc.ui registration reads story, flow, input glyphs and tables, and is refused a write", () => {
+it("GameDesc.ui registration reads story, flow, input glyphs, tables and loading, and is refused a write", () => {
   bindMock();
   const errors: string[] = [];
   registeringUi(errors, () => {
@@ -42,6 +42,7 @@ it("GameDesc.ui registration reads story, flow, input glyphs and tables, and is 
       "og_story_get", "og_story_view", "og_flow_history", "og_flow_chart",
       "og_input_glyph", "og_input_glyphs", "og_input_device",
       "og_table_get", "og_table_name", "og_table_row", "og_table_rows", "og_table_missing",
+      "og_loading_status", "og_loading_idle",
     ]) {
       a[read](1, 1, "x");
     }
