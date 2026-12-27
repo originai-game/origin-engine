@@ -344,7 +344,7 @@ pub struct CoverBlades {
     /// Grows each blade as two crossed at a right angle, so broad leaves and textured tufts keep their volume from every side. Twice the triangles.
     #[og::default(false)]
     pub crossed: bool,
-    /// The picture each blade is a card of, its root along the bottom edge: its colour multiplies the blade's own (`baseColor` to `tipColor`; keep both white to show it as painted) and its alpha cuts the blade out. `variants` pictures stand side by side in it, each as wide as the others. 0: none, a plain blade.
+    /// The picture each blade is a card of, its root along the bottom edge: its colour multiplies the blade's own (`baseColor` to `tipColor`; keep both white to show it as painted) and its alpha cuts the blade out (import a sheet from a file with `usage: "cutout"`, or its thin stems fade away with distance). `variants` pictures stand side by side in it, each as wide as the others. 0: none, a plain blade.
     pub texture: Texture,
     /// How many pictures `texture` holds side by side; each blade grows as one of them.
     #[og::default(1)]

@@ -306,3 +306,43 @@ fn fractured_model_streams_with_its_chunks_in_boot() {
         "base/pillar#fracture is in boot"
     );
 }
+
+/// Ways this could fail: the sheet's thin stems fade out of its small levels,
+/// as a plain picture's do, or a change of usage alone keeps the old cook.
+#[test]
+fn a_cutout_sheets_thin_stems_stand_on_its_small_levels() {
+    let root = crate::temp::TempDir::new("cutout-sheet");
+    crate::init_project(&root);
+    for dir in ["assets", "content"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    // Stems two texels wide and seven apart.
+    image::RgbaImage::from_fn(128, 128, |x, y| {
+        let stem = (8..120).contains(&x) && x % 7 < 2 && y >= 16;
+        image::Rgba([150, 160, 60, if stem { 255 } else { 0 }])
+    })
+    .save(root.join("assets/sheet.png"))
+    .unwrap();
+    let shown = |usage: &str| {
+        std::fs::write(root.join("content/sheet.ts"), format!("import {{file}} from '@origingame/engine/author';export default file.import({{kind:'texture',source:'assets/sheet.png',conform:{{kind:'off'}},usage:'{usage}'}});")).unwrap();
+        let report = cook_project(&root, &CookOptions::default()).unwrap();
+        assert!(report.ok(), "{:?}", report.errors());
+        let bundle = Bundle::open(&root.join("cooked")).unwrap();
+        let sheet = bundle.load_texture("base/sheet").unwrap();
+        let source = sheet.to_texture_source(None).unwrap();
+        let og_render_data::TextureSource::Encoded(chain) = source else {
+            panic!("a sheet has levels");
+        };
+        let kept = |level: usize| {
+            let bytes = chain.levels[level].bytes();
+            let texels = bytes.as_chunks::<4>().0;
+            texels.iter().filter(|t| t[3] >= 128).count() as f32 / texels.len() as f32
+        };
+        // 16 texels a side: a card a metre tall seen across a field.
+        kept(3) / kept(0)
+    };
+    let plain = shown("color");
+    assert!(plain < 0.1, "{plain}: the stems are thin");
+    let cut = shown("cutout");
+    assert!(cut > 0.7, "{cut}");
+}

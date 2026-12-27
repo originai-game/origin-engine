@@ -5,7 +5,7 @@
 use super::{
     ActionKey, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, Split,
     TextureOptions, conform, ktx2_source, mesh_texture, normal2d, not_split, stamp, sway2d,
-    texture_kind, texture_stream,
+    texture_cutout, texture_kind, texture_stream,
 };
 use crate::format::{self, *};
 use crate::ktx2;
@@ -789,6 +789,9 @@ fn plan_texture<'a>(
                 if !word.is_empty() {
                     parts.push(word);
                 }
+                if texture_cutout(s).is_some() {
+                    parts.push(b"cutout");
+                }
                 stamp(&[Area::Texture], &parts)
             };
             let source = s.conformed.as_deref().map_or(&s.bytes[..], |b| &b[..]);
@@ -913,8 +916,9 @@ impl Job for TextureJob<'_> {
         split_texture(s, 0, split, p, |stamp| {
             let bytes = s.conformed.as_deref().unwrap_or(&s.bytes);
             let img = decode(bytes).map_err(CookError)?;
+            let mut t = options.texture.clone();
+            t.cutout = texture_cutout(s);
             if let Some(c) = mesh_texture(s, options) {
-                let mut t = options.texture.clone();
                 let (img, k, mips, note) = conform::mesh::texture(&c, None, img, *k, t.mipmaps);
                 t.mipmaps = mips;
                 // Sampled across its uv square: whole 4x4 blocks.
@@ -941,8 +945,7 @@ impl Job for TextureJob<'_> {
                     _ => "colour (ETC1S)",
                 }
             );
-            cook_oriented(&img, *k, &options.texture, stamp, orientation(bytes))
-                .map(|b| (b, vec![note]))
+            cook_oriented(&img, *k, &t, stamp, orientation(bytes)).map(|b| (b, vec![note]))
         })
     }
 

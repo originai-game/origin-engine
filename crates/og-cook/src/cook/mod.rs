@@ -64,7 +64,7 @@ pub use graph::CodeGraph;
 pub use options::{CookOptions, FontSettings, MeshOptions, TextureOptions};
 use options::{
     anim_settings, conform_off, font_settings, mesh_for, mesh_texture, model_stream_textures,
-    own_conform_off, texture_kind, texture_stream,
+    own_conform_off, texture_cutout, texture_kind, texture_stream,
 };
 pub use report::{AssetReport, COOK_TIMES, CookTimes, KindTotals, OutputReport, Report, StageTime};
 use report::{CONFORM_LOG, ConformLog, conform_log_bytes, conform_note, read_conform_log};
