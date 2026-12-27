@@ -45,6 +45,7 @@ pub(super) fn sprays(jet: &Jet, share: f32) -> Vec<InternalSystem> {
     if let Some(drops) = drops(jet, share) {
         out.push(InternalSystem {
             start: 0,
+            points: None,
             id: id(1),
             seed: jet.hash ^ 1,
             transform: drops.1,
@@ -54,6 +55,7 @@ pub(super) fn sprays(jet: &Jet, share: f32) -> Vec<InternalSystem> {
     if let Some(spray) = spray(jet, share) {
         out.push(InternalSystem {
             start: 0,
+            points: None,
             id: id(2),
             seed: jet.hash ^ 2,
             transform: Mat4::from_translation(jet.fall.foot),

@@ -416,7 +416,7 @@ pub(super) fn plan_cpu_system(
             cx.kind,
             cx.fx,
             cx.look,
-            e.align,
+            e,
             cover(cx.scene, e, sys.transform, cx.depth, alive),
             cx.main_oit_capable,
         );

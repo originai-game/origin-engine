@@ -26,6 +26,9 @@ pub(super) fn billboard_crop(
 /// in squares of the view's height: below it the full-resolution fill
 /// costs too little to be worth the pass.
 const HALF_RES_COVER: f32 = 0.15;
+/// The least share of the view's height a splash's mist draws there from: its drops
+/// are far under it.
+const MIST_SIZE: f32 = 0.015;
 
 /// How much of the view a system's particles cover: one particle's largest
 /// side as a share of the view's height at the emitter's depth, and how
@@ -78,26 +81,35 @@ pub(super) fn cover(
 /// hidden behind the half-resolution depth outright (`particle_soft`).
 /// Uses `main_oit_capable` (not `oit_order_free`) so alpha billboards do not
 /// double-draw in both OIT and half-res when reflection probes or secondary views exist.
+/// The mist a splash throws up ([`EmitterShape::Points`]) is too fine to tell its
+/// streaks apart and fills the view where it is near, so it goes there at every
+/// quality, over whatever else is blended.
 pub(super) fn qualifies_half_res(
     scene: &RenderScene,
     kind: DrawKind,
     fx: FxLook,
     look: Look,
-    align: ParticleAlign,
+    e: &ParticleEmitter,
     cover: Cover,
     main_oit_capable: bool,
 ) -> bool {
     let budget = crate::particles::budget::FxBudget::of(scene.frame.quality.effects);
+    let mist = matches!(e.shape, EmitterShape::Points { .. });
+    let least = if mist {
+        MIST_SIZE
+    } else {
+        budget.half_res_size
+    };
     scene.frame.debug == crate::DebugView::None
         && kind == DrawKind::Billboard
         && look.hook.is_none()
-        && !matches!(align, ParticleAlign::Velocity { .. })
-        && cover.share >= budget.half_res_size
+        && (mist || !matches!(e.align, ParticleAlign::Velocity { .. }))
+        && cover.share >= least
         && cover.count as f32 * cover.share * cover.share >= HALF_RES_COVER
         // A pure glow hides nothing, but smoke can hide it. Compositing
         // it after OIT would put it in front of every full-size layer.
         && fx.blend() == FxBlend::Ordered
-        && (budget.half_res_ordered || !main_oit_capable)
+        && (mist || budget.half_res_ordered || !main_oit_capable)
 }
 
 /// The box a system's particles are drawn in, from `b`, the box they stay
@@ -318,7 +330,7 @@ pub(super) fn push_child_draw(
             ckind,
             cfx,
             clook,
-            ce.align,
+            ce,
             cover(scene, ce, args.sys.transform, args.depth, args.count),
             args.main_oit_capable,
         ),

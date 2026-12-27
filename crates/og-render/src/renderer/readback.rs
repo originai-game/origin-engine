@@ -170,6 +170,7 @@ impl Renderer {
                     .as_ref()
                     .is_some_and(|g| deferred::warm_one(&g.pipelines.each_ref().map(|p| p as _))))
             || (r.particles && self.particles.gpu.warm())
+            || (r.water && self.particles.gpu.warm_half(&self.device))
             || self.warm_loaded_effects()
             || (r.lights_2d
                 && self

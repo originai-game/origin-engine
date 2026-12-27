@@ -7,6 +7,17 @@ use super::draw_build::*;
 use super::gpu_plan::*;
 use super::*;
 
+/// Where the points an emitter emits from come from.
+#[derive(Clone, Copy)]
+enum PointsFrom<'a> {
+    /// Its shape.
+    Shape,
+    /// A skinned surface as it is posed now, and what takes the world to the system.
+    Surface(&'a crate::SkinnedInstance, &'a crate::MeshData, Mat4),
+    /// The renderer, for a system of its own.
+    Laid(&'a [[f32; 4]]),
+}
+
 /// Ensures emitter `key`'s surface/spline points and grid field live in
 /// `points` + `pool.points_shadow`, returning `(shape_len, shape_radius, pool_offset)`.
 fn ensure_points(
@@ -16,7 +27,7 @@ fn ensure_points(
     key: EmitterKey,
     e: &ParticleEmitter,
     frame: u64,
-    surface: Option<(&crate::SkinnedInstance, &crate::MeshData, Mat4)>,
+    from: PointsFrom,
 ) -> Result<(usize, f32, Option<u32>), RenderError> {
     let fresh = match points.get(&key) {
         Some(t) => t.shape != e.shape || t.field != e.field,
@@ -30,7 +41,7 @@ fn ensure_points(
                 .release(u64::from(offset), old.table.len() as u64);
         }
         let mesh = match e.shape {
-            _ if surface.is_some() => None,
+            _ if matches!(from, PointsFrom::Surface(..)) => None,
             EmitterShape::Mesh { mesh } => Some(scene.mesh(mesh).ok_or_else(|| {
                 RenderError::InvalidHandle(format!("{key}: mesh {}", mesh.index()))
             })?),
@@ -42,11 +53,13 @@ fn ensure_points(
                 .map(|v| Vec3::from(v.position).length())
                 .fold(0.0_f32, f32::max)
         });
-        let samples = surface.map(|(_, data, _)| crate::particles::MeshSamples::new(data));
-        let mut table = if samples.is_some() {
-            vec![[0.0; 4]; crate::particles::MESH_SAMPLE_POINTS * 2]
-        } else {
-            crate::particles::shape_points(&e.shape, mesh)
+        let (samples, mut table) = match from {
+            PointsFrom::Surface(_, data, _) => (
+                Some(crate::particles::MeshSamples::new(data)),
+                vec![[0.0; 4]; crate::particles::MESH_SAMPLE_POINTS * 2],
+            ),
+            PointsFrom::Laid(points) => (None, points.to_vec()),
+            PointsFrom::Shape => (None, crate::particles::shape_points(&e.shape, mesh)),
         };
         let shape_len = table.len();
         if let Some(crate::particles::VectorField::Grid { vectors, .. }) = &e.field {
@@ -83,7 +96,7 @@ fn ensure_points(
         );
     }
     let pt = points.get_mut(&key).expect("inserted above");
-    if let (Some((inst, data, local)), Some(samples)) = (surface, &pt.samples) {
+    if let (PointsFrom::Surface(inst, data, local), Some(samples)) = (from, &pt.samples) {
         let vertex = crate::mesh::skin::world_vertex(scene, inst, data);
         let positions = &mut pt.table[..pt.shape_len];
         pt.shape_radius = samples.write(positions, |k| local.transform_point3(vertex(k)));
@@ -106,6 +119,8 @@ struct SystemRun<'a> {
     emitter: &'a ParticleEmitter,
     layers: u32,
     history: Option<&'a crate::particles::ParticleHistory>,
+    /// The points it emits from, where the renderer lays them out.
+    points: Option<&'a [[f32; 4]]>,
 }
 
 /// Only GPU-eligible systems compete for storage. Once spilled, keep their
@@ -237,6 +252,7 @@ impl ParticleRenderer {
                 emitter,
                 layers: crate::views::layer_of(&scene.effects.particle_layers, i),
                 history: scene.effects.particle_history.get(&sys.id).map(|h| &**h),
+                points: None,
             });
         }
         let mut internal_air = None;
@@ -262,6 +278,7 @@ impl ParticleRenderer {
                 // The default layer (views::layer_of's).
                 layers: 1,
                 history: None,
+                points: s.points.as_deref(),
             });
         }
         let budget = crate::particles::budget::FxBudget::of(scene.frame.quality.effects);
@@ -343,7 +360,11 @@ impl ParticleRenderer {
                 point_key,
                 e,
                 self.frame,
-                surface,
+                match (surface, run.points) {
+                    (Some((inst, data, local)), _) => PointsFrom::Surface(inst, data, local),
+                    (None, Some(points)) => PointsFrom::Laid(points),
+                    (None, None) => PointsFrom::Shape,
+                },
             )?;
             let mut points_fit = points_base.is_some();
             let points_base = points_base.unwrap_or_default();
@@ -413,7 +434,7 @@ impl ParticleRenderer {
                         EmitterKey::Scene(c_idx),
                         ce,
                         self.frame,
-                        None,
+                        PointsFrom::Shape,
                     )?;
                     points_fit &= c_pbase.is_some();
                     let c_pbase = c_pbase.unwrap_or_default();

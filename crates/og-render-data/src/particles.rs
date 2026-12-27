@@ -193,6 +193,11 @@ pub enum EmitterShape {
         count: u32,
         closed: bool,
     },
+    /// From between one and the next of the points the renderer lays out for a
+    /// system of its own, all within `radius` of the origin, each with its velocity
+    /// as a share of the speed.
+    #[serde(skip)]
+    Points { radius: f32 },
 }
 
 /// The most control points of an [`EmitterShape::Spline`].
@@ -1096,7 +1101,7 @@ impl ParticleEmitter {
         let size = |v: f32| v.is_finite() && v >= 0.0;
         let shape = match self.shape {
             EmitterShape::Point | EmitterShape::Mesh { .. } => true,
-            EmitterShape::Sphere { radius, .. } => size(radius),
+            EmitterShape::Sphere { radius, .. } | EmitterShape::Points { radius } => size(radius),
             EmitterShape::Cone {
                 angle_degrees,
                 radius,

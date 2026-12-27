@@ -181,6 +181,17 @@ fn shape_sample(shape: &EmitterShape, r: [f32; 4], points: &[[f32; 4]]) -> (Vec3
                 Vec4::from(points[i * 2 + 1]).truncate(),
             )
         }
+        EmitterShape::Points { .. } => {
+            let count = (points.len() / 2).max(1);
+            let i = ((r[0] * count as f32) as usize).min(count - 1);
+            let next = (i + 1) % count;
+            let between = |a: usize, b: usize| {
+                Vec4::from(points[a])
+                    .lerp(Vec4::from(points[b]), r[1])
+                    .truncate()
+            };
+            (between(i * 2, next * 2), between(i * 2 + 1, next * 2 + 1))
+        }
     }
 }
 
@@ -1942,7 +1953,9 @@ fn spawn_child(
     let rot = lerp(e.rotation_degrees, r(3)).to_radians();
     let spin = lerp(e.angular_velocity_degrees, r(4)).to_radians();
     let shape = match e.shape {
-        EmitterShape::Mesh { .. } | EmitterShape::Spline { .. } => EmitterShape::Point,
+        EmitterShape::Mesh { .. } | EmitterShape::Spline { .. } | EmitterShape::Points { .. } => {
+            EmitterShape::Point
+        }
         s => s,
     };
     let (offset, dir) = shape_sample(&shape, [r(6), r(7), r(8), r(11)], &[]);

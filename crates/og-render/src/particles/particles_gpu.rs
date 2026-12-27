@@ -185,6 +185,9 @@ pub(crate) struct InternalSystem {
     pub seed: u64,
     /// The tick it began at: one seen for the first time has run since then.
     pub start: u64,
+    /// The table of an [`EmitterShape::Points`]: a point and a velocity in turn.
+    /// It stays as it is for as long as the system runs.
+    pub points: Option<std::sync::Arc<[[f32; 4]]>>,
 }
 
 /// Which emitter a system runs: one of the scene's (its index in
@@ -843,7 +846,7 @@ fn reach(
         .max_element();
     let shape = match e.shape {
         EmitterShape::Point => 0.0,
-        EmitterShape::Sphere { radius, .. } => radius,
+        EmitterShape::Sphere { radius, .. } | EmitterShape::Points { radius } => radius,
         EmitterShape::Cone { radius, .. } | EmitterShape::Ring { radius, .. } => radius,
         EmitterShape::Box { half_extents } => half_extents.length(),
         EmitterShape::Mesh { .. } => shape_radius.max(0.5),

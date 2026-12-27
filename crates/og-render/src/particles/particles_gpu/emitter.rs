@@ -207,11 +207,12 @@ pub(super) fn emitter_draw_gpu(
             align,
             stretch,
             soft,
-            // fx_light.wgsl AROUND_*: the sky alone, distant rain's open
-            // air, or the whole field.
+            // fx_light.wgsl AROUND_*: the sky alone, the open air distant rain
+            // and what a splash throws up are in, or the whole field.
             match e.precipitation {
                 _ if cheap_light => 1.0,
                 og_render_data::PrecipitationLayer::DistantRain => 2.0,
+                _ if matches!(e.shape, EmitterShape::Points { .. }) => 2.0,
                 _ => 0.0,
             },
         ],
@@ -264,7 +265,9 @@ pub(super) fn emitter_sim_gpu(
 ) -> EmitterSimGpu {
     let shape = if world_child {
         match e.shape {
-            EmitterShape::Mesh { .. } | EmitterShape::Spline { .. } => EmitterShape::Point,
+            EmitterShape::Mesh { .. }
+            | EmitterShape::Spline { .. }
+            | EmitterShape::Points { .. } => EmitterShape::Point,
             s => s,
         }
     } else {
@@ -282,6 +285,7 @@ pub(super) fn emitter_sim_gpu(
         EmitterShape::Box { .. } => (3.0, 0.0, 0.0),
         EmitterShape::Mesh { .. } => (4.0, points_count as f32, 0.0),
         EmitterShape::Spline { .. } => (5.0, points_count as f32, 0.0),
+        EmitterShape::Points { .. } => (7.0, points_count as f32, 0.0),
     };
     let half = match shape {
         EmitterShape::Box { half_extents } => half_extents * child_s,
