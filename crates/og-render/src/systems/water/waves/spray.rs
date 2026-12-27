@@ -172,6 +172,22 @@ impl Survey {
             .shore
             .as_ref()
             .map_or(0.0, |s| Ocean::train_phase(&s.trains, seconds));
+        // No crest breaks where a hull lies in the water.
+        let cuts = body
+            .wakes
+            .iter()
+            .filter_map(|w| Some((w.place, &w.ticks.last()?.1)));
+        let hulls: Vec<_> = cuts
+            .flat_map(|(place, cuts)| cuts.iter().map(move |c| (place + c.centre, c)))
+            .filter(|(_, c)| c.stir.is_none())
+            .map(|(centre, c)| {
+                move |at: Vec2| {
+                    let off = at - centre;
+                    let off = Vec2::new(off.dot(c.axis), off.dot(c.axis.perp()));
+                    off.abs().cmplt(c.half + 0.6).all()
+                }
+            })
+            .collect();
         let mut sites = Vec::new();
         for i in 0..24 * 24 {
             let h = pcg(i ^ pcg(self.index as u32));
@@ -199,6 +215,9 @@ impl Survey {
                 continue;
             };
             let pos = at.extend(level + d.y).xzy();
+            if hulls.iter().any(|h| h(at)) {
+                continue;
+            }
             let score = strength / (100.0 + pos.distance_squared(eye));
             let heading = wind * (0.18 + 0.27 * torn) + sh.inshore * (sh.breaking * 1.5);
             sites.push((score, pos, heading, strength));
@@ -222,7 +241,7 @@ impl Survey {
                 emitter: emitter((seconds % CYCLE) as f32, count, velocity.length(), torn),
             });
             // Off a crest torn by the wind streams a veil of drops too fine to tell apart.
-            let veil = (8.0 * torn * strength.sqrt() * share * sea.mist).round() as u32;
+            let veil = (220.0 * torn * strength.sqrt() * share * sea.mist).round() as u32;
             if k < VEILS && veil > 0 {
                 let seed = seed | 8;
                 self.bursts.push(InternalSystem {
@@ -273,22 +292,22 @@ fn emitter(time: f32, count: u32, speed: f32, torn: f32) -> ParticleEmitter {
     }
 }
 
-// The veil a wind of `wind` m/s tears off a crest at `time` of the cycle:
-// `count` faint puffs that stream along it, spread and sink into the troughs.
+// The veil a wind of `wind` m/s tears off a crest at `time` of the cycle: `count`
+// fine drops that stream along it in streaks and sink into the troughs. Each is a
+// drop, not a puff of them: a cloud a metre wide is smoke.
 fn spindrift(time: f32, count: u32, wind: f32) -> ParticleEmitter {
     ParticleEmitter {
         shape: EmitterShape::Cone {
-            angle_degrees: 14.0,
-            radius: 1.2,
+            angle_degrees: 16.0,
+            radius: 1.1,
         },
-        speed: [0.15 * wind, 0.4 * wind],
-        size: [0.6, 1.3],
-        size_over_life: Curve::new(&[(0.0, 0.5), (1.0, 2.5)]),
-        color: [0.92, 0.96, 1.0, 0.3],
-        gravity: -Vec3::Y * (0.12 * GRAVITY),
+        speed: [0.12 * wind, 0.55 * wind],
+        size: [0.012, 0.075],
+        size_over_life: Curve::new(&[(0.0, 0.7), (1.0, 1.8)]),
+        color: [0.92, 0.96, 1.0, 0.32],
+        gravity: -Vec3::Y * (0.2 * GRAVITY),
         wind: 0.9,
-        align: ParticleAlign::Camera,
-        soft_distance: 0.6,
+        align: ParticleAlign::Velocity { stretch: 0.03 },
         ..emitter(time, count, 0.0, 1.0)
     }
 }
