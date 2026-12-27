@@ -948,6 +948,15 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
         read_counts(&eng);
         eng.state.try_borrow().ok().map(|st| st.frame.triangles)
     });
+    // The performance record's lines for what a test run alone pays.
+    probe.set_timer(Rc::new(move |part, run| {
+        use crate::author::perf;
+        let line = match part {
+            og_probe::Part::Script => perf::SCRIPT,
+            og_probe::Part::Invariants => perf::INVARIANTS,
+        };
+        perf::timed(id, line, run);
+    }));
     // A world.restore a system asked for applies as its tick ends.
     probe.set_after_tick(Box::new(move |world| {
         crate::author::trace::after_tick(id, world);
@@ -960,7 +969,10 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
         // The default invariants from reflection, last: they read the tick's end.
         #[cfg(not(feature = "publish"))]
         if let Ok(eng) = engine(id) {
-            crate::engine::invariants::after_tick(&eng, world);
+            use crate::author::perf;
+            perf::timed(id, perf::INVARIANTS, || {
+                crate::engine::invariants::after_tick(&eng, world);
+            });
         }
         // Seam 5 dev-only diagnostic mirrors (ChangeTick diff + 4096-entry
         // event ring buffer). Strictly outside StateScope::Sim and never

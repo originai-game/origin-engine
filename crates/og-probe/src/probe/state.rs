@@ -42,6 +42,8 @@ pub(crate) struct Clock {
     /// where in its tick the last script ended: the next goes on from there.
     pub(super) between: Option<f64>,
     pub(super) quit: bool,
+    /// The host's timer ([`Probe::set_timer`]).
+    pub(super) timer: Option<TimerFn>,
     /// The host's end-of-tick work ([`Probe::set_after_tick`]).
     pub(super) after_tick: Option<AfterTickFn>,
     /// The host's start-of-tick work ([`Probe::set_before_tick`]).

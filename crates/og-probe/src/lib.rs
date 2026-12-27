@@ -61,8 +61,8 @@ pub use names::Names;
 pub use probe::{
     AfterTickFn, BUILD, DeriveFn, ENGINE_VERSION, FRAME_UNCHECKED, GateFn, Heard, InputFilterFn,
     ListenFn, MAX_CAPTURE_EDGE, MAX_CAPTURE_VIEWS, MAX_SNAPSHOTS, MAX_SWEEP_VALUES, MEMBERS,
-    PLAYTEST_MAX_TICKS, PROBE_PROGRAM_MAX_OPERATIONS, PUBLISH_MEMBERS, Probe, ReaderFn, SweepDesc,
-    UiAct, resource_json, served_members, time_json,
+    PLAYTEST_MAX_TICKS, PROBE_PROGRAM_MAX_OPERATIONS, PUBLISH_MEMBERS, Part, Probe, ReaderFn,
+    SweepDesc, TimerFn, UiAct, resource_json, served_members, time_json,
 };
 #[cfg(not(feature = "publish"))]
 pub use probe::{Played, Player, RUN_OPS};

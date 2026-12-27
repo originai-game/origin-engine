@@ -1,4 +1,5 @@
 use super::*;
+use crate::author::perf;
 use og_api::wire::{
     EngineA11yNode, EngineA11yUpdate, EngineAdvanceAnswer, EngineCommandOutput, EngineCursorImage,
     EngineFrameAnswer, EngineLogLine, EngineTextTarget,
@@ -293,7 +294,7 @@ fn frame_here(
             let _ = drain_completed_frame(eng);
         }
         let tick = eng.world_ref().map(|w| w.time().tick).unwrap_or(0);
-        crate::author::perf::frame(
+        perf::frame(
             id,
             tick,
             interval_ms,
@@ -634,7 +635,7 @@ fn finish_completed_frame(eng: &Engine, mut completed: CompletedFrame) {
     }
     let mut st = eng.state.borrow_mut();
     st.render_ms = completed.render_ms;
-    st.render_serial = crate::author::perf::sampled_serial(&completed.frame);
+    st.render_serial = perf::sampled_serial(&completed.frame);
     super::trace::frame(
         eng.id,
         completed.tick,
@@ -643,7 +644,7 @@ fn finish_completed_frame(eng: &Engine, mut completed: CompletedFrame) {
         &completed.passes,
     );
     super::trace::gpu_frames(eng.id, &completed.gpu);
-    crate::author::perf::frame(
+    perf::frame(
         eng.id,
         completed.tick,
         completed.interval_ms,
@@ -729,7 +730,9 @@ fn render(
     {
         eng.render.borrow_mut().drawn_frame = None;
     }
-    extract_frame(eng, &*eng.world_ref()?, alpha, true)?;
+    perf::timed(eng.id, perf::EXTRACT, || {
+        extract_frame(eng, &*eng.world_ref()?, alpha, true)
+    })?;
     let pending = PendingFrame {
         tick,
         interval_ms,
@@ -740,7 +743,7 @@ fn render(
     let completed = {
         let mut rs = eng.render.borrow_mut();
         let rs = &mut *rs;
-        if crate::author::perf::recording(eng.id)
+        if perf::recording(eng.id)
             && let Some(b) = rs.backend.as_mut()
         {
             b.count_frames();
@@ -1018,5 +1021,7 @@ fn pump_platform(eng: &Engine, undrawn: bool) -> Result<(), String> {
     };
     publish_pending_mask(eng);
     let time = eng.world_ref()?.time();
-    host.pump_platform(&Dispatch::platform_pump(eng.id, &time, undrawn))
+    perf::timed(eng.id, perf::HOST, || {
+        host.pump_platform(&Dispatch::platform_pump(eng.id, &time, undrawn))
+    })
 }
