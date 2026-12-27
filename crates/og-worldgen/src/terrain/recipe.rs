@@ -131,6 +131,10 @@ pub enum Step {
     /// the corridors, before the materials. With a mask, those that lie in it;
     /// one an earlier step has taken stays that step's.
     Cliffs(crate::cliffs::Cliffs, Option<crate::edit::Mask>),
+    /// The ground steeper than loose earth lies cut by gullies and stepped
+    /// by its beds ([`crate::steep`]). After the corridors and the cliffs,
+    /// whose ground it keeps, as it does the water's.
+    Slopes(crate::steep::Steep),
     /// Signed-distance 3D volumes (caves, tunnels, arches, overhangs) carved
     /// into or added onto the ground ([`crate::volume::Volumes`]). Points are
     /// terrain-centred metres; cuts terrain holes and extracts watertight meshes.
@@ -156,6 +160,7 @@ impl Step {
             Step::Edit(_) => "edit",
             Step::Streets(_) => "streets",
             Step::Cliffs(..) => "cliffs",
+            Step::Slopes(_) => "slopes",
             Step::Volumes(_) => "volumes",
         }
     }
@@ -922,6 +927,68 @@ fn decode_cliffs(
     Ok(out)
 }
 
+/// [`crate::steep`] round what the steps before it built: the ground the
+/// cliffs took, the water and the corridors, each when it was made.
+struct SlopesStage {
+    steep: crate::steep::Steep,
+    taken: bool,
+    water: bool,
+    corridor: bool,
+}
+
+impl Stage for SlopesStage {
+    fn kind(&self) -> &'static str {
+        "slopes"
+    }
+    fn reads(&self) -> &'static [&'static str] {
+        match (self.taken, self.water, self.corridor) {
+            (false, false, false) => &["heights"],
+            (false, true, false) => &["heights", "shore"],
+            (true, false, false) | (false, false, true) => &["heights", "weight"],
+            (true, true, false) => &["heights", "weight", "shore"],
+            (true, false, true) => &["heights", "weight", "weight"],
+            (false, true, true) => &["heights", "shore", "weight"],
+            (true, true, true) => &["heights", "weight", "shore", "weight"],
+        }
+    }
+    fn writes(&self) -> &'static [&'static str] {
+        &["heights", "bare", "coarse"]
+    }
+    fn reach(&self) -> Reach {
+        Reach::Global
+    }
+    fn params(&self, h: &mut StableHasher) {
+        let s = &self.steep;
+        let given = [self.taken, self.water, self.corridor];
+        h.write_u32(given.iter().fold(0, |n, &g| n << 1 | u32::from(g)));
+        float(h, &[s.repose, s.gully, s.cut, s.bed, s.ledge]);
+        s.strata.params(h);
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let field = i[0].f32()?;
+        let mut held = vec![false; field.data.len()];
+        let mut k = 1;
+        for (given, below) in [
+            (self.taken, None),
+            (self.water, Some(crate::cliffs::WATER_CLEAR)),
+            (self.corridor, None),
+        ] {
+            if given {
+                for (held, &v) in held.iter_mut().zip(&i[k].f32()?.data) {
+                    *held |= below.map_or(v > 0.0, |b| v < b);
+                }
+                k += 1;
+            }
+        }
+        let made = crate::steep::steep(cx.lattice, field, &held, &self.steep, cx.seed);
+        Ok(vec![
+            heights(cx, made.heights),
+            heights(cx, made.bare),
+            heights(cx, made.coarse),
+        ])
+    }
+}
+
 /// The distance to water where no water stage ran: everywhere far.
 struct DryStage;
 
@@ -1202,6 +1269,10 @@ pub(super) struct MaterialsStage {
     /// Whether a band reads the latest thermal step's scree.
     pub(super) talus: bool,
     pub(super) ridges: bool,
+    /// Whether a band reads the latest slopes step's bare rock, and how
+    /// coarse its scree lies.
+    pub(super) rock: bool,
+    pub(super) rubble: bool,
     /// Whether a band reads the slope where cliffs are drawn over the ground.
     pub(super) walls: bool,
     /// The terrain's longer extent in metres: moisture's noise scale.
@@ -1218,11 +1289,13 @@ impl Stage for MaterialsStage {
     }
     fn reads(&self) -> &'static [&'static str] {
         // heights, then each of these when read, in this order.
-        const GIVEN: [&str; 5] = ["gathered", "shore", "scree", "ridges", "wall"];
-        static READS: [[&str; 6]; 32] = {
-            let mut reads = [["heights"; 6]; 32];
+        const GIVEN: [&str; 7] = [
+            "gathered", "shore", "scree", "ridges", "wall", "bare", "coarse",
+        ];
+        static READS: [[&str; 8]; 128] = {
+            let mut reads = [["heights"; 8]; 128];
             let mut set = 0;
-            while set < 32 {
+            while set < 128 {
                 let (mut n, mut k) = (1, 0);
                 while k < GIVEN.len() {
                     if set >> k & 1 == 1 {
@@ -1239,7 +1312,9 @@ impl Stage for MaterialsStage {
             | usize::from(self.water) << 1
             | usize::from(self.talus) << 2
             | usize::from(self.ridges) << 3
-            | usize::from(self.walls) << 4;
+            | usize::from(self.walls) << 4
+            | usize::from(self.rock) << 5
+            | usize::from(self.rubble) << 6;
         &READS[set][..=set.count_ones() as usize]
     }
     fn writes(&self) -> &'static [&'static str] {
@@ -1306,6 +1381,8 @@ impl Stage for MaterialsStage {
                 talus,
                 read(self.ridges)?,
                 read(self.walls)?,
+                read(self.rock)?,
+                read(self.rubble)?,
             ],
             self.longer,
             cx.seed,
@@ -1851,4 +1928,19 @@ impl Stage for EditStage {
         out.extend(surface.overlay.into_iter().map(Layer::Rgba8));
         Ok(out)
     }
+}
+
+/// The spurs (1) and gullies (-1) water leaves down a hillside that climbs by
+/// `slope` at `at`, `apart` metres from one to the next and `deep` metres
+/// deep, then `scales` times finer.
+pub(crate) fn spurs(
+    at: [f32; 2],
+    slope: [f32; 2],
+    seed: u32,
+    [apart, deep]: [f32; 2],
+    scales: u32,
+) -> f32 {
+    let strength = 0.5 * deep / apart;
+    let (delta, _) = erosion_filter::sample(at.into(), slope.into(), seed, apart, strength, scales);
+    delta / (0.5 * deep)
 }

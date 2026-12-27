@@ -3570,3 +3570,93 @@ fn roads_that_meet_stand_on_the_ground_they_graded() {
         "stations where roads meet off their ground (road, x, z, metres above): {off:?}"
     );
 }
+
+/// A smooth hillside of 50 degrees over an apron of 30 comes out gullied and
+/// ledged on the steep part alone. Rock shows there, and the scree under it
+/// coarsens towards the toe.
+#[test]
+fn a_steep_hillside_is_gullied_and_ledged_and_its_scree_coarsens_downhill() {
+    use og_worldgen::steep::{Steep, steep};
+    let region = Region {
+        start: [0, 0],
+        size: [181, 241],
+        halo: 0,
+    };
+    // Down +z: 40 m of flat top, 80 m at 50 degrees, 60 m at 30, then flat.
+    let [cliff, apron] = [1.1918, 0.5774];
+    let down = |z: f32| cliff * (z - 40.0).clamp(0.0, 80.0) + apron * (z - 120.0).clamp(0.0, 60.0);
+    let field = og_worldgen::Field::from_fn(region, |_, r| 200.0 - down(r as f32));
+    let held: Vec<bool> = (0..region.len()).map(|i| i % 181 < 30).collect();
+    let p = Steep {
+        repose: 36.0,
+        gully: 28.0,
+        cut: 0.6,
+        bed: 8.0,
+        ledge: 0.9,
+        strata: Default::default(),
+    };
+    let lattice = Lattice { spacing: [1.0; 2] };
+    let run = |p: &Steep| steep(&lattice, &field, &held, p, 5);
+    let made = run(&p);
+    let at = |c: usize, r: usize| r * 181 + c;
+    for r in (0..241).filter(|r| !(30..=130).contains(r)) {
+        for c in 0..181 {
+            assert_eq!(
+                made.heights[at(c, r)],
+                field.data[at(c, r)],
+                "gentle ground at {c}, {r}"
+            );
+        }
+    }
+    assert!((0..region.len()).all(|i| !held[i] || made.heights[i] == field.data[i]));
+    // Along a contour the ground rises and falls by metres; without gullies
+    // it is the ledges' alone.
+    let across = |of: &[f32]| {
+        let row = |r: usize| (50..170).map(move |c| of[at(c, r)]);
+        let spread = |r| row(r).fold(f32::MIN, f32::max) - row(r).fold(f32::MAX, f32::min);
+        (60..100).map(spread).sum::<f32>() / 40.0
+    };
+    assert!(
+        across(&made.heights) > 3.0,
+        "gullies {}",
+        across(&made.heights)
+    );
+    // Down the fall line treads lie far gentler than the hill and risers far
+    // steeper.
+    let ledged = run(&Steep { cut: 0.0, ..p }).heights;
+    let falls: Vec<f32> = (50..170)
+        .flat_map(|c| (60..100).map(move |r| (c, r)))
+        .map(|(c, r)| ledged[at(c, r)] - ledged[at(c, r + 1)])
+        .collect();
+    let share = |is: &dyn Fn(f32) -> bool| {
+        falls.iter().filter(|f| is(**f)).count() as f32 / falls.len() as f32
+    };
+    assert!(
+        share(&|f| f < 0.6 * cliff) > 0.2,
+        "treads {}",
+        share(&|f| f < 0.6 * cliff)
+    );
+    assert!(
+        share(&|f| f > 1.4 * cliff) > 0.1,
+        "risers {}",
+        share(&|f| f > 1.4 * cliff)
+    );
+
+    let mean = |of: &[f32], rows: std::ops::Range<usize>| {
+        let n = (rows.len() * 120) as f32;
+        rows.flat_map(|r| (50..170).map(move |c| of[at(c, r)]))
+            .sum::<f32>()
+            / n
+    };
+    assert!(
+        mean(&made.bare, 60..100) > 0.5,
+        "rock {}",
+        mean(&made.bare, 60..100)
+    );
+    assert_eq!(mean(&made.bare, 135..175), 0.0);
+    let [top, middle, toe] = [130..140, 145..155, 165..175].map(|r| mean(&made.coarse, r));
+    assert!(
+        top + 0.2 < middle && middle + 0.2 < toe,
+        "{top} {middle} {toe}"
+    );
+}
