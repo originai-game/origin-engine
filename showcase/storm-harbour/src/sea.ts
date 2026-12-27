@@ -33,7 +33,7 @@ export function startSea(world: World): void {
   must(world.insert(sun, og.DirectionalLight, { shadowDistance: 900 }));
 
   const sea = must(world.spawn({ name: SEA }));
-  must(world.insert(sea, og.Water, { medium: "coastal", depth: 60, foamAmount: 3 }));
+  must(world.insert(sea, og.Water, { medium: "coastal", depth: 60, foamAmount: 1 }));
   must(world.insert(sea, og.Sea, { wind: { x: DOWNWIND.x * 25, y: DOWNWIND.z * 25 }, fetch: 60000, swellHeight: SWELL.height, swellPeriod: SWELL.period, swellDirection: { x: 0.05, y: -1 }, choppiness: 1 }));
 }
 
