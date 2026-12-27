@@ -193,6 +193,10 @@ pub(crate) struct SkinnedModel {
     /// The skinned copies of each primitive's coarser levels, made with
     /// `meshes` (`ModelInfo::lod_sources`): what a crowd draws far away.
     pub levels: Vec<Vec<MeshHandle>>,
+    /// The sphere that holds its skinned meshes through each baked clip
+    /// (its index), which a crowd's impostor covers
+    /// (og.CrowdAnimation.impostorRadius -1).
+    pub spheres: IdMap<u32, Option<(Vec3, f32)>>,
 }
 
 /// The effect side of a render state.
