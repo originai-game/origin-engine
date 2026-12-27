@@ -477,7 +477,8 @@ pub struct TerrainLayerDesc {
     #[og::max(4)]
     #[og::unit(m)]
     pub displacement: f32,
-    /// How much each cell of the layer's pattern takes its own tone: its normal map's alpha names the cell (0 to 1; opaque for none), and at 1 each cell's brightness and warmth move by up to 25 % and 20 %. 0: none.
+    /// How much each cell of the layer's pattern takes its own tone: its normal map's alpha names the cell (0 to 1; opaque for none), and at 1 each cell's brightness and warmth move by up to 25 % and 20 %. 0: none, every cell the same.
+    #[og::default(0.5)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
@@ -492,11 +493,13 @@ pub struct TerrainLayerDesc {
     #[og::min(0)]
     #[og::max(4)]
     pub normalStrength: f32,
-    /// Close to the camera its normal map is read again this many times finer and the two reads' slopes added, so the ground keeps grain where one repeat spans metres (a detail normal; its mips flatten it with distance, and it is not read past 64 of its repeats). 0 or 1: none.
+    /// Close to the camera its normal map is read again this many times finer and the two reads' slopes added, so the ground keeps grain where one repeat spans metres (a detail normal; its mips flatten it with distance, it is not read past 64 of its repeats, nor below high terrainQuality). A layer without a normal map has none. 0 or 1: none.
+    #[og::default(6)]
     #[og::min(0)]
     #[og::max(64)]
     pub detail: f32,
     /// How strongly the detail read bends the surface. 0: not read.
+    #[og::default(0.35)]
     #[og::min(0)]
     #[og::max(4)]
     pub detailStrength: f32,
