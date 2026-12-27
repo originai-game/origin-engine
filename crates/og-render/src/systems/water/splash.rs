@@ -163,6 +163,7 @@ fn throw(
         let system = move |(k, emitter)| {
             let id = splitmix64(id ^ k);
             InternalSystem {
+                start: 0,
                 id: ID_TAG | (id & 0x0000_ffff_ffff_ffff),
                 seed: id,
                 transform,

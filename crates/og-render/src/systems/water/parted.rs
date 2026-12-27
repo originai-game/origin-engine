@@ -78,7 +78,7 @@ impl WaterRenderer {
             let Some(wakes) = body.wakes.as_deref() else {
                 continue;
             };
-            let Some((_, cuts)) = wakes.ticks.last() else {
+            let Some((tick, cuts)) = wakes.ticks.last() else {
                 continue;
             };
             let before = wakes.ticks.iter().rev().nth(1).map(|t| t.1.as_slice());
@@ -97,14 +97,14 @@ impl WaterRenderer {
                     let emitter = sheet(&t, share, white);
                     let at = Mat4::from_rotation_translation(up, from);
                     let fine = veil(&emitter, &t, share, white);
-                    s.throw((c.entity, c.part, t.kind), emitter, at, now);
-                    s.throw((c.entity, c.part, t.kind + VEIL), fine, at, now);
+                    s.throw((c.entity, c.part, t.kind), emitter, at, (now, *tick));
+                    s.throw((c.entity, c.part, t.kind + VEIL), fine, at, (now, *tick));
                 }
             }
             for d in wakes.drips.iter().filter(|d| near(d.foot.xz())) {
                 let (emitter, at) = drip(d, share);
                 let at = Mat4::from_translation(place.extend(0.0).xzy()) * at;
-                s.throw((d.entity, d.part, DRIP), emitter, at, now);
+                s.throw((d.entity, d.part, DRIP), emitter, at, (now, *tick));
             }
         }
         // One that throws no more stays until its last drops have fallen.
@@ -126,21 +126,24 @@ impl Parted {
         (entity, part, kind): (u64, u8, u64),
         emitter: ParticleEmitter,
         transform: Mat4,
-        at: f64,
+        (at, tick): (f64, u64),
     ) {
         if emitter.emission < 0.01 {
             return;
         }
         let seed = splitmix64(entity ^ (u64::from(part) << 40 | kind << 56));
         let id = ID_TAG | (seed & 0x0000_ffff_ffff_ffff);
+        let known = self.jets.iter_mut().find(|j| j.system.id == id);
         let system = InternalSystem {
             id,
             seed,
             transform,
             emitter,
+            // It has thrown nothing before the tick it first throws in.
+            start: known.as_ref().map_or(tick, |j| j.system.start),
         };
         let jet = Jet { at, system };
-        if let Some(j) = self.jets.iter_mut().find(|j| j.system.id == id) {
+        if let Some(j) = known {
             *j = jet;
         } else if self.jets.len() < MOST {
             self.jets.push(jet);
