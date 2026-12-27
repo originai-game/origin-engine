@@ -243,9 +243,17 @@ pub trait RenderBackend {
     fn restore_state(&mut self, state: u64) {
         let _ = state;
     }
+    /// Whether this host compiles few pipelines at once (a browser): what a
+    /// loading game waits for then leaves out the lit variants with every
+    /// feature.
+    fn compiles_few(&self) -> bool {
+        false
+    }
     /// og-render's `Renderer::warm`: make one pipeline no frame has used
-    /// yet, in the host's idle time; false when there is none left.
-    fn warm(&mut self) -> bool {
+    /// yet, in the host's idle time; false when there is none left. Without
+    /// `full`, none of the lit variants with every feature.
+    fn warm(&mut self, full: bool) -> bool {
+        let _ = full;
         false
     }
     /// The last frame `render` drew, read back without drawing it again

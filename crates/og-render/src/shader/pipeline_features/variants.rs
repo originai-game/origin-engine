@@ -76,10 +76,12 @@ mod clock {
 
     static CLOCK: AtomicU64 = AtomicU64::new(0);
     static IDLE: AtomicBool = AtomicBool::new(false);
+    static AHEAD: AtomicBool = AtomicBool::new(false);
 
-    pub(super) fn begin(idle: bool) {
+    pub(super) fn begin(idle: bool, ahead: bool) {
         CLOCK.fetch_add(1, Ordering::Relaxed);
         IDLE.store(idle, Ordering::Relaxed);
+        AHEAD.store(idle && ahead, Ordering::Relaxed);
     }
 
     pub(super) fn now() -> u64 {
@@ -90,8 +92,9 @@ mod clock {
         IDLE.load(Ordering::Relaxed)
     }
 
-    pub(super) fn set_idle(idle: bool) {
-        IDLE.store(idle, Ordering::Relaxed);
+    /// Whether this frame may still ask for a full variant; asks once.
+    pub(super) fn take_ahead() -> bool {
+        AHEAD.swap(false, Ordering::Relaxed)
     }
 }
 
@@ -102,11 +105,13 @@ mod clock {
     thread_local! {
         static CLOCK: Shared<u64> = const { Shared::new(0) };
         static IDLE: Shared<bool> = const { Shared::new(false) };
+        static AHEAD: Shared<bool> = const { Shared::new(false) };
     }
 
-    pub(super) fn begin(idle: bool) {
+    pub(super) fn begin(idle: bool, ahead: bool) {
         CLOCK.with(|c| c.set(c.get() + 1));
         IDLE.set(idle);
+        AHEAD.set(idle && ahead);
     }
 
     pub(super) fn now() -> u64 {
@@ -117,14 +122,16 @@ mod clock {
         IDLE.get()
     }
 
-    pub(super) fn set_idle(idle: bool) {
-        IDLE.set(idle);
+    /// Whether this frame may still ask for a full variant; asks once.
+    pub(super) fn take_ahead() -> bool {
+        AHEAD.replace(false)
     }
 }
 
-/// Counts a frame begun (`Renderer::render`).
-pub(crate) fn begin_frame(idle: bool) {
-    clock::begin(idle);
+/// Counts a frame begun (`Renderer::render`): whether it is an idle display
+/// frame, and whether such a frame asks for a full variant ahead of its use.
+pub(crate) fn begin_frame(idle: bool, ahead: bool) {
+    clock::begin(idle, ahead);
 }
 
 fn now() -> u64 {
@@ -398,11 +405,10 @@ impl<C: Cell> Variants<C> {
                 // Warm at most one fallback per idle display frame, only for
                 // pipelines actually drawn with the deposit-free variant.
                 if !wanted.contains(Features::DEPOSITS)
-                    && clock::is_idle()
                     && !full.asked()
                     && crate::deferred::compiler_idle()
+                    && clock::take_ahead()
                 {
-                    clock::set_idle(false);
                     full.start_at(Priority::Background);
                 }
                 return Some(v);
@@ -440,24 +446,9 @@ impl<C: Cell> Variants<C> {
             }
             return cell.poll();
         }
-        // Nothing made covers it in the active filter bucket: draw without
-        // what the variant lacks in this bucket first, then any ready variant
-        // from another filter bucket while the new filter compiles.
-        if let Some(lean) = self.leans_in(wanted).find(|l| l.cell.poll().is_some()) {
-            lean.used.set(now);
-            return lean.cell.poll();
-        }
-        let active = self.bucket_index(wanted);
-        for (idx, bucket) in self.buckets.iter().enumerate() {
-            if idx == active {
-                continue;
-            }
-            if let Some(lean) = bucket.leans().find(|l| l.cell.poll().is_some()) {
-                return lean.cell.poll();
-            }
-            if let Some(v) = self.full[idx].poll() {
-                return Some(v);
-            }
+        // Nothing made covers it: draw without what the nearest one lacks.
+        if let Some(v) = self.stand_in(wanted) {
+            return Some(v);
         }
         asked.unwrap_or(full).get()
     }
@@ -485,23 +476,31 @@ impl<C: Cell> Variants<C> {
             }
             return cell.poll();
         }
-        if let Some(lean) = self.leans_in(wanted).find(|l| l.cell.poll().is_some()) {
-            lean.used.set(now);
+        self.stand_in(wanted)
+    }
+
+    /// What draws while nothing made covers `wanted`: the ready lean variant
+    /// with the most of its features (the last drawn of equals), so a
+    /// feature that turns on takes none already shown off the picture.
+    /// Another filter bucket's when the active one has none, so switching
+    /// `shadow_filter` never hitches or drops draws.
+    fn stand_in(&self, wanted: Features) -> Option<&C::Value> {
+        let nearest = |bucket: usize| {
+            (self.buckets[bucket].leans())
+                .filter(|l| l.cell.poll().is_some())
+                .max_by_key(|l| ((l.features & wanted).0.count_ones(), l.used.get()))
+        };
+        let active = self.bucket_index(wanted);
+        if let Some(lean) = nearest(active) {
+            lean.used.set(now());
             return lean.cell.poll();
         }
-        let active = self.bucket_index(wanted);
-        for (idx, bucket) in self.buckets.iter().enumerate() {
-            if idx == active {
-                continue;
-            }
-            if let Some(lean) = bucket.leans().find(|l| l.cell.poll().is_some()) {
-                return lean.cell.poll();
-            }
-            if let Some(v) = self.full[idx].poll() {
-                return Some(v);
-            }
-        }
-        None
+        (0..self.buckets.len())
+            .filter(|&b| b != active)
+            .find_map(|b| match nearest(b) {
+                Some(lean) => lean.cell.poll(),
+                None => self.full[b].poll(),
+            })
     }
 
     /// Whether what a frame with `features` asked for is still compiling,
@@ -607,7 +606,7 @@ mod tests {
     #[test]
     fn sharing_waits_for_the_requested_pass_then_switches_only_when_ready() {
         let _display = crate::deferred::FramePolicy::open(false);
-        begin_frame(false);
+        begin_frame(false, false);
         let make = || {
             Variants::new(Features::ALL, |id| StubCell {
                 id,
@@ -629,6 +628,25 @@ mod tests {
         assert!(std::ptr::eq(choose(), &shared));
         fast.exact(features).unwrap().cell.ready.set(true);
         assert!(std::ptr::eq(choose(), &fast));
+    }
+
+    #[test]
+    fn a_feature_that_turns_on_draws_meanwhile_with_every_one_already_shown() {
+        let _display = crate::deferred::FramePolicy::open(false);
+        begin_frame(false, false);
+        let variants = Variants::new(Features::ALL, |id| StubCell {
+            id,
+            ready: Shared::new(!id.contains(Features::LOCAL_LIGHTS)),
+            asked: Shared::new(false),
+        });
+        let bare = Features::NONE.with_filter(crate::ShadowFilter::Hard);
+        let rain = bare | Features::WEATHER;
+        assert_eq!(variants.get(bare), Some(&bare));
+        assert_eq!(variants.get(rain), Some(&rain));
+        let lamp = rain | Features::LOCAL_LIGHTS;
+        assert_eq!(variants.get(lamp), Some(&rain));
+        assert_eq!(variants.poll(lamp), Some(&rain));
+        assert!(variants.exact(lamp).unwrap().cell.asked());
     }
 
     #[test]
