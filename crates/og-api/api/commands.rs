@@ -1,4 +1,4 @@
-//! The command channel: a script of steps, each run once the one before it is done, from `og run --commands "action[:args];..."` or the probe's commands().
+//! The command channel: a script of steps, each run once the one before it is done, from `og play "action[:args];..."` (the game stays open between calls, its clock standing), `og run --commands`, a playtest or the probe's commands(). To play as a player would, say where to go and what to do there: `go:<where>` moves the player (GameDesc.go) and `play:<name>` is a way to play the game has itself (GameDesc.play).
 //! Core actions ship with the engine; a module or a game registers more. Unknown actions warn and continue. Not in publish builds.
 //! Outputs are relative to the output directory: an absolute path, a `..` component or a name starting with `.` (kept for the harness, such as a playtest's kept store) is refused. A file an earlier step of the script wrote is never overwritten: the later step's is written as `<stem>-2.<ext>` with a warning naming both steps.
 #![og::module(commands, publish = false, core(CommandDesc))]
@@ -73,6 +73,8 @@ pub enum CoreAction {
     wait,
     /// `on:<what>=><step>`: run one step the first tick an expectation holds (the forms `wait` takes), while the script goes on: `on:state:depth>0=>screenshot:ford.png` before the steps that get there. Recorded as an `expect:` is: one that never held by the script's end fails the run.
     on,
+    /// `replay:<file.input.json>`: give a game just opened exactly what a recording was given, each input on its tick (`og play --save <name>.input.json` writes one, a project path). While the simulation is the same it is the same run to the bit, so pictures of it compare a look before and after a change. In a game that plays otherwise since, `go` and `play` steps find their way anew; a recording does not.
+    replay,
     /// `help`: list every action the channel knows, core and registered.
     help,
     /// `mouse_move:dx,dy`: move the mouse by relative CSS pixels (movementX/Y, summed in og.Pointers.movement: mouse-look) with the pointer's position held, as a locked pointer moves.

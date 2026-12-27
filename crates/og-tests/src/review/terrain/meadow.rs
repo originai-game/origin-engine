@@ -145,6 +145,7 @@ fn clearings(scene: &mut RenderScene) {
         width: w,
         height: h,
         rgba: Arc::from(rgba),
+        tracks: false,
     });
     assert!(scene.set_terrain(handle, data));
 }

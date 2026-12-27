@@ -1633,15 +1633,16 @@ pub(super) fn build(
 const ROWS: u32 = 5;
 pub(super) const COVER: usize = 2 * ROWS as usize + 2;
 
-/// Runs a wall's open edges `back` to the `ground` behind (as it lies now,
-/// and as the hill lay before any face was cut; `None` past the terrain's
-/// end), so many metres and down no further than so many, and then into it.
+/// Runs a wall's open edges `back` to the `ground` behind (as it lies now, as
+/// the hill lay before any face was cut, and as this face alone has cut it;
+/// `None` past the terrain's end), so many metres and down no further than so
+/// many, and then into it.
 pub(super) fn cover(
     m: &mut CliffMesh,
     p: &Cliffs,
     rest: &Rest,
     back: &impl Fn(f32) -> [f32; 2],
-    ground: &impl Fn(Vec3) -> Option<[f32; 2]>,
+    ground: &impl Fn(Vec3, f32) -> Option<[f32; 3]>,
 ) {
     let inward = &rest.inward;
     let brows = brows(m, inward, &rest.place, &rest.open);
@@ -1670,30 +1671,54 @@ pub(super) fn cover(
                 // Over the hill as it was, to where the ground still lies so
                 // or the hill begins to fall away: a face on its far side may
                 // have cut the ground between the two.
-                let (mut run, mut on, mut high, mut past) = (far, at.y, f32::MIN, 1.0);
-                for k in 0..=(far / 0.2) as u32 {
-                    let step = (0.4 + 0.2 * k as f32).min(far);
-                    let Some([now, was]) = ground(at + inward[v as usize] * step) else {
-                        // Nothing lies past the end of the terrain.
-                        if high == f32::MIN {
-                            run = 0.0;
+                // Where that hangs in the air because the face's own hill has
+                // come down, it runs down to where that lies now.
+                let mut past = 1.0;
+                let mut over = |down_hill: bool| {
+                    let (mut run, mut on, mut high, mut hangs) = (far, at.y, f32::MIN, false);
+                    for k in 0..=(far / 0.2) as u32 {
+                        let step = (0.4 + 0.2 * k as f32).min(far);
+                        let Some([now, was, down]) = ground(at + inward[v as usize] * step, s)
+                        else {
+                            // Nothing lies past the end of the terrain.
+                            if high == f32::MIN {
+                                run = 0.0;
+                            }
+                            past = 0.0;
+                            return (run, on, false);
+                        };
+                        let hill = now.max(if down_hill { down } else { was }).min(at.y);
+                        // By a cut that is half its own at least, not another's.
+                        let own = hill - down;
+                        hangs |= own > 4.0 * p.bed && hill - now < 2.0 * own;
+                        if hill > high + 0.02 {
+                            (run, on, high) = (step, hill, hill);
                         }
-                        past = 0.0;
-                        break;
-                    };
-                    let hill = now.max(was).min(at.y);
-                    if hill > high + 0.02 {
-                        (run, on, high) = (step, hill, hill);
-                    }
-                    if now > hill - 0.1 {
-                        // Not down the far side of a narrow ridge.
-                        if high - hill <= 1.5 * (step - run) {
-                            (run, on) = (step, hill);
+                        if now > hill - 0.1 {
+                            // Not down the far side of a narrow ridge.
+                            if high - hill <= 1.5 * (step - run) {
+                                (run, on) = (step, hill);
+                            }
+                            return (run, on, hangs);
                         }
-                        break;
                     }
+                    (run, on, hangs)
+                };
+                let (mut run, mut on, hangs) = over(false);
+                if hangs {
+                    (run, on, _) = over(true);
                 }
-                if ground(at + inward[v as usize] * (run + past)).is_none() {
+                // Nor on over the hill's top just to end level: it slopes down
+                // to it where that is some metres nearer.
+                let slopes = (0..=(run / 0.2) as u32).find_map(|k| {
+                    let step = 0.4 + 0.2 * k as f32;
+                    let [now, ..] = ground(at + inward[v as usize] * step, s)?;
+                    (now > at.y - step).then_some((step, now.min(at.y)))
+                });
+                if let Some(nearer) = slopes.filter(|&(step, _)| run > step + 2.0) {
+                    (run, on) = nearer;
+                }
+                if ground(at + inward[v as usize] * (run + past), s).is_none() {
                     past = 0.0;
                 }
                 let first = m.positions.len() as u32;

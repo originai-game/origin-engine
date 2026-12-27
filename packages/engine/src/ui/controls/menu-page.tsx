@@ -69,7 +69,7 @@ export interface MenuPageProps {
   hints?: readonly KeyHint[] | undefined;
   /** Stable agent/probe identifier (`agentId`); its Back is `<id>-back`. Agents call `close` and `section`. */
   id?: string | undefined;
-  /** The skin's part it is drawn with (default `page`): its class and frame are the page's ground; its pieces are `veil` (behind a page opened over the scene), `kicker`, `title`, `note-title`, `note`, `back` and `back-label`. Its sections are the parts `page-tabs` and `page-tab`, its hints `page-hints`. */
+  /** The skin's part it is drawn with (default `page`): its class and frame are the page's ground, without margins, which the page has, less on a phone; its pieces are `veil` (behind a page opened over the scene), `kicker`, `title`, `note-title`, `note`, `back` and `back-label`. Its sections are the parts `page-tabs` and `page-tab`, its hints `page-hints`. */
   part?: string | undefined;
   /** Additional Tailwind utility classes applied to the page. */
   class?: string | undefined;
@@ -350,6 +350,8 @@ export function SettingRow(props: SettingRowProps): UiChild {
   const look = usePart("row", () => props.part);
   const page = useMenuPage();
   const viewport = useViewport();
+  // On a phone held upright the control goes under a name it leaves no room for, and the row grows to hold both.
+  const upright = () => viewport().width < 600;
   const tell = () => page?.describe(props.label, props.description);
   const states = useLit({ onFocus: tell, onPointerEnter: tell });
   return (
@@ -363,17 +365,17 @@ export function SettingRow(props: SettingRowProps): UiChild {
       focusCursor
       {...states.handlers}
       data-lit={states.lit() || undefined}
-      class={`group/part relative flex-none flex-row items-center gap-x-3 ps-5 pe-2 ${viewport().height < 550 ? "min-h-10" : "min-h-12 py-1"} ${look().class} ${props.class ?? ""}`}
+      class={`group/part relative flex-none flex-row items-center gap-x-3 ps-5 pe-2 ${viewport().height < 550 ? "min-h-10" : "min-h-12 py-1"} ${look().class} ${upright() ? "flex-wrap gap-y-1 h-auto" : ""} ${props.class ?? ""}`}
     >
       <StateFrames look={look()} />
       <RowFocus look={look()} />
-      <View class="flex-1 min-w-0 flex-col gap-y-1">
+      <View class={`${upright() ? "flex-auto" : "flex-1"} min-w-0 flex-col gap-y-1`}>
         <Text class={`text-trim ${look().piece("label")}`}>{props.label}</Text>
         <Show when={page === null && props.description}>
           <Text class={look().piece("line")}>{props.description}</Text>
         </Show>
       </View>
-      <View class={`flex-none w-72 max-w-[60%] flex-row items-center justify-end ${props.controlClass ?? ""}`}>
+      <View class={`${upright() ? "grow shrink basis-40 min-w-0" : "flex-none w-72 max-w-[60%]"} flex-row items-center justify-end ${props.controlClass ?? ""}`}>
         <Show when={props.value !== undefined}>
           <Text class={`text-trim ${look().piece("value")}`}>{props.value}</Text>
         </Show>

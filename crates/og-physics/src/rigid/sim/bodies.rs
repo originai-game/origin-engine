@@ -56,6 +56,9 @@ pub(super) fn moves_itself(b: &Body) -> bool {
     if b.body.kind != BODY_KINEMATIC || b.control.is_some() {
         return false;
     }
+    if b.body.use_target {
+        return true;
+    }
     let Some(v) = b.velocity else {
         return false;
     };
@@ -138,7 +141,10 @@ fn compare_children(b: &Body, built: Option<&Vec<TrackedChild>>) -> (bool, bool)
 /// dominance, enabled, gyroscopic and additional_solver_iterations are
 /// patched in place without losing warm starts or rebuilding joints.
 fn same_body_topology(a: &RigidBody, b: &RigidBody) -> bool {
-    a.kind == b.kind && a.mass == b.mass && a.center_of_mass == b.center_of_mass
+    a.kind == b.kind
+        && a.mass == b.mass
+        && a.center_of_mass == b.center_of_mass
+        && a.inertia == b.inertia
 }
 
 fn body_params_differ(a: &RigidBody, b: &RigidBody) -> bool {
@@ -173,7 +179,9 @@ fn plan(
         Some(t)
             if same_body_topology(&t.body, &b.body)
                 && t.scale == b.scale
-                && walked(built, t.handle) == b.control.is_some() =>
+                && walked(built, t.handle)
+                    == (b.control.is_some()
+                        || (b.body.kind == BODY_KINEMATIC && b.body.use_target)) =>
         {
             let own_ok = match (&t.collider, &b.collider) {
                 (None, None) => true,
@@ -218,7 +226,9 @@ fn plan(
             let vel_needed = b.control.is_none()
                 && match kind {
                     BODY_DYNAMIC => t.velocity != b.velocity,
-                    BODY_KINEMATIC => t.velocity != b.velocity || moves_itself(b),
+                    BODY_KINEMATIC => {
+                        !b.body.use_target && (t.velocity != b.velocity || moves_itself(b))
+                    }
                     _ => false,
                 };
             let velocity = vel_needed.then(|| {

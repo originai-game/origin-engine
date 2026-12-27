@@ -2,6 +2,7 @@
 //! the engine's plain look has. OG9109: an `Opening` in a `Plate` whose
 //! part's picture has no opening of that name. OG9110: a `Timeline` the skin
 //! does not have, or a `Beat` in one that its timeline does not have.
+//! OG9112: a screen's design the skin names that is no PNG of the project.
 
 use super::icons::{imported, literal, resolve};
 use super::{Diagnostic, Path, PathBuf, Report, typescript_path};
@@ -15,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const NO_PART: u32 = 9108;
 const NO_OPENING: u32 = 9109;
 const NO_BEAT: u32 = 9110;
+const NO_DESIGN: u32 = 9112;
 
 /// The openings of a part's picture, or the beats of a timeline; none when
 /// they are not written where the check can read them.
@@ -276,6 +278,7 @@ pub(super) fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut
             let mut placed = Vec::new();
             let mut lines = Some(Vec::new());
             let mut played = Vec::new();
+            let mut designs = Vec::new();
             for node in sem.nodes().iter() {
                 match node.kind() {
                     AstKind::ObjectProperty(p)
@@ -301,6 +304,17 @@ pub(super) fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut
                             all
                         });
                     }
+                    AstKind::ObjectProperty(p)
+                        if skin
+                            && p.key
+                                .static_name()
+                                .is_some_and(|k| k.as_str() == Some("designs")) =>
+                    {
+                        let named = properties(&p.value, sem).unwrap_or_default();
+                        designs.extend(named.into_iter().filter_map(|(_, file)| {
+                            literal(resolve(file, sem)?).map(|(at, f)| (at, f.to_owned()))
+                        }));
+                    }
                     AstKind::JSXOpeningElement(tag) => {
                         played.extend(beat(node, tag, sem));
                         asked(tag, sem, &mut found);
@@ -309,13 +323,24 @@ pub(super) fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut
                     _ => {}
                 }
             }
-            Some((own, found, placed, lines, played))
+            Some((own, found, placed, lines, played, designs))
         });
         match read {
             None => {}
             // A skin built out of the check's sight.
             Some(None) => return,
-            Some(Some((own, found, placed, lines, played))) => {
+            Some(Some((own, found, placed, lines, played, designs))) => {
+                let file = typescript_path(path.strip_prefix(root).unwrap_or(path));
+                for (at, design) in designs {
+                    let png = std::fs::read(root.join(&design))
+                        .is_ok_and(|b| b.starts_with(b"\x89PNG\r\n\x1a\n"));
+                    if !png {
+                        let message = format!(
+                            "`{design}` is no PNG of the project: name the screen's design by its path from the project's root"
+                        );
+                        tell(report, &file, text, at, NO_DESIGN, message);
+                    }
+                }
                 lines_known &= lines.is_some();
                 own_lines.extend(lines.into_iter().flatten());
                 for (name, openings) in own {

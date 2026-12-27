@@ -8,7 +8,9 @@
 //! copies on every device, whatever the camera did before. The kernel's
 //! darts and resolve run for the rules whose cells can affect this chunk.
 //! Only its own rule emits. Each mesh part then runs `cover_chunk` over
-//! those same copies, in cell order, writing its own draws.
+//! those same copies, in cell order, writing its own draws: all of them, or
+//! those of the individual it is a part of
+//! ([`TerrainScatter::individual`]).
 
 use crate::scatter::TerrainScatter;
 use crate::scatter_cull::{COPY_BYTES, MAX_CHUNK_COPIES};
@@ -39,6 +41,7 @@ struct ChunkGpu {
     model: [[f32; 4]; 4],
     origin: [f32; 4],
     counts: [u32; 4],
+    individual: [u32; 4],
 }
 
 /// The inputs common to one scatter's new chunks.
@@ -390,6 +393,7 @@ impl CoverPlace {
                         model: input.model.to_cols_array_2d(),
                         origin: [origin.x, 0., origin.y, 0.],
                         counts: [p.target as u32, cells, 0, p.job.cells as u32],
+                        individual: [0, 1, 0, 0],
                     };
                     // Only the first chunk clears and resolves the shared grid.
                     // Emit and shape read just the header, not water or clearings.
@@ -448,7 +452,7 @@ impl CoverPlace {
         queue: &wgpu::Queue,
         placement: usize,
         slot_idx: usize,
-        index_count: u32,
+        (index_count, [which, of]): (u32, [u32; 2]),
         (buffer, offset): (&wgpu::Buffer, u64),
     ) {
         if self.chunk_slots.len() <= slot_idx {
@@ -467,6 +471,7 @@ impl CoverPlace {
         let pending = &mut self.pending[placement];
         let mut data = pending.chunk;
         data.counts[2] = index_count;
+        data.individual = [which, of, 0, 0];
         crate::traffic::write_buffer(queue, uniform, 0, bytemuck::bytes_of(&data));
         let chunk_layout = &self.chunk_layout;
         let chunk = cache

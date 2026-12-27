@@ -343,7 +343,7 @@ pub struct CoverMesh {
 /// The og.GroundCover on the same entity grows copies of a whole glTF (og.load.gltf): every part with its own material as one copy, a tree's wood and its leaves together. Near copies draw as the model's levels (its trunk, branches and leaves swaying by their stiffness), then its leaf cards and its octahedral impostor where it was cooked with one, then a wood's canopy and the ground's colour. Drawn only: no colliders, and the copies are not entities.
 #[og::component]
 pub struct CoverModel {
-    /// The glTF.
+    /// The glTF. A plant grown as a set (file.model plant.variants) loads whole with its first, and the copies are shared out evenly between its plants; GroundCover.instances name each copy's own.
     pub model: Asset,
     /// Copies per square metre where its layers' presence is 1 (0.02: a tree every 50 m², a wood). Not read with GroundCover.instances.
     #[og::default(0.02)]

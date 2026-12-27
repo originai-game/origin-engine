@@ -132,6 +132,10 @@ pub struct TerrainScatter {
     /// terrain's extent as its control map, by each copy's own hash (the
     /// GPU cull, `scatter_cull.rs`).
     pub density_map: Option<crate::TextureHandle>,
+    /// Which of how many unlike plants it draws, the copies dealt between
+    /// them evenly by each copy's own hash. The first (0) places them all;
+    /// the others follow it in the scene's list with its rules.
+    pub individual: [u32; 2],
 }
 
 /// Rounds of the kernel's thinning a cover's placement runs: each fills
@@ -253,6 +257,7 @@ impl Default for TerrainScatter {
             moisture: [0.0, 1.0],
             moisture_fade: 0.0,
             density_map: None,
+            individual: [0, 1],
         }
     }
 }
@@ -427,13 +432,18 @@ impl ScatterDraw {
 
     /// The scatters of `all` that place copies, each with its terrain's
     /// index (what [`ScatterContext::of`] orders), and for every scatter
-    /// of `all` its place in that list: a part's is its first part's, so
-    /// it is placed as one with it and clears no footprint of its own.
+    /// of `all` its place in that list: a part's is its first part's and an
+    /// individual's its set's first's, so it is placed as one with it and
+    /// clears no footprint of its own.
     pub(crate) fn placing(all: &[ScatterDraw]) -> (Vec<(usize, TerrainScatter)>, Vec<usize>) {
         let mut placing = Vec::new();
         let mut slot = vec![usize::MAX; all.len()];
         for (i, d) in all.iter().enumerate() {
             if Self::placed_by(all, i) == i {
+                if d.scatter.individual[0] > 0 && !placing.is_empty() {
+                    slot[i] = placing.len() - 1;
+                    continue;
+                }
                 slot[i] = placing.len();
                 // A set's copies keep no footprint with a terrain's.
                 let terrain = if d.instances.is_some() {
@@ -448,6 +458,20 @@ impl ScatterDraw {
             slot[i] = slot[Self::placed_by(all, i)];
         }
         (placing, slot)
+    }
+
+    /// The parts of one plant placed at `slot` of [`Self::placing`]: its
+    /// set's first.
+    pub(crate) fn plant<'a>(
+        all: &'a [ScatterDraw],
+        slots: &[usize],
+        slot: usize,
+    ) -> Vec<&'a ScatterDraw> {
+        all.iter()
+            .zip(slots)
+            .filter(|&(d, &s)| s == slot && d.scatter.individual[0] == 0)
+            .map(|(d, _)| d)
+            .collect()
     }
 
     /// The rules of the scatters of `all` that hold a canopy over terrain

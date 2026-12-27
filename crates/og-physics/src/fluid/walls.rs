@@ -45,27 +45,36 @@ impl Wall {
 /// Finds every wall within `reach` of each particle, in particle order.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn find<V: Point>(
+    previous: &[V],
     positions: &[V],
     depth: f32,
     reach: f32,
     dt: f32,
     sides: impl Fn(usize) -> (V, V) + Sync + Send,
-    solids: &dyn Solids,
+    colliders: &[impl Solids],
+    owner: &[usize],
     movers: &mut Vec<Mover>,
     walls: &mut Vec<Wall>,
 ) {
     walls.clear();
     let found = crate::lanes::map_ranges(positions.len(), V::grain(), |range| {
         let mut out = Vec::new();
-        solids.surfaces(
-            &mut range.clone().map(|i| positions[i].world(depth)),
-            reach,
-            &mut |k, s| out.push((range.start + k, s)),
-        );
+        let mut start = range.start;
+        for group in owner[range].chunk_by(|a, b| a == b) {
+            let end = start + group.len();
+            colliders[group[0]].surfaces(
+                &mut (start..end).map(|i| (previous[i].world(depth), positions[i].world(depth))),
+                reach,
+                &mut |k, s| out.push((start + k, s)),
+            );
+            start = end;
+        }
         out
     });
     for (particle, s) in found.into_iter().flatten() {
-        let mover = s.body.and_then(|e| Mover::of(e, movers, solids));
+        let mover = s
+            .body
+            .and_then(|e| Mover::of(e, movers, &colliders[owner[particle]]));
         let give = mover.map_or(0.0, |m| movers[m].give(s.point, s.normal));
         walls.push(Wall {
             particle,

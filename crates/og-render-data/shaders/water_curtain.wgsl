@@ -18,8 +18,8 @@
 //
 // The turbulence is noise fixed in the water: read across the jet (m) and at the time its parcel left the lip, so it
 // falls with the water at the water's own speed, stretched down the jet as it speeds up, and tumbling slowly on the
-// water's clock. Past its break-up length the sheet tears into strands along the same field (jet.rs torn), and its
-// edges fray as the air widens them.
+// water's clock. Past its break-up length the sheet tears into strands along the same field (jet.rs torn). Its sides
+// thin out over the bank in tongues as uneven as that field, and fray as the air widens them.
 
 // The bubbles' scattering per metre of aerated water (1/m): a void fraction of 0.08 in bubbles 1.5 mm across (3 alpha
 // / (2 r), r 0.75 mm).
@@ -149,7 +149,7 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   let above_pool = mix(1.0, smoothstep(-0.15, 1.0, in.fall.y / mixing_depth + 0.45 * core), smoothstep(0.0, 0.1, in.sheet.w));
   let gaps = mix(0.12, 1.0 - smoothstep(-0.62, -0.26, core), strands_held);
   let sheet_cover = (1.0 - air * air * gaps) * clamp(1.0 - torn * (1.6 - 2.4 * strand), 0.0, 1.0);
-  let fray = 0.02 + (0.12 * half_width + 0.1) * air;
+  let fray = 0.02 + 0.08 * half_width + (0.04 * half_width + 0.1) * air;
   let side = clamp((half_width - abs(x) + (streak - 0.5) * fray) / fray, 0.0, 1.0);
   // And none where the lip's rock let no water over (jet.rs share). A film holds down to a few millimetres over the
   // glassy brink; once it takes air the turbulence tears one of a few centimetres, sooner between its streaks, so
@@ -197,7 +197,7 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   // strand crosses its whole thickness, at the angle *inside* the water (Snell on the mean face).
   let nv = dot(ng, v);
   let path = thick * inverseSqrt(1.0 - (1.0 - nv * nv) / (WATER_IOR * WATER_IOR));
-  let rim = (1.0 - smoothstep(0.0, 3.0 * fray, half_width - abs(x))) * min(0.3 + 2.0 * air, 1.0);
+  let rim = (1.0 - smoothstep(0.0, 1.5 * fray, half_width - abs(x))) * min(4.0 * air, 1.0);
   // The clear channels between ropes carry fewer bubbles; avoid the
   // uniform opaque slab from clamping the aeration of every parcel to 1.
   let aerated = max(air * smoothstep(-0.55, 0.25, core), max(torn, rim));

@@ -78,6 +78,7 @@ impl WaterRenderer {
             Some(FoamSea {
                 waves: view,
                 gpu,
+                held: self.waves.held(i),
                 level: bodies[i].transform.w_axis.y,
                 stirred: self.stir.first().is_some_and(|s| s.covers(i, &bodies[i])),
                 seabed: shore_view(&self.shores, &bodies[i]),

@@ -77,6 +77,23 @@ fn is_action(name: &str) -> bool {
 /// Actions whose last argument is typed text: kept to the `;` exactly.
 const TEXT_ACTIONS: [&str; 3] = ["type", "compose", "commit"];
 
+/// Each step of a script as it is written, its escapes kept.
+pub fn texts(script: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut escaped = false;
+    for c in script.chars() {
+        if c == ';' && !escaped {
+            out.push(String::new());
+            continue;
+        }
+        escaped = c == '\\' && !escaped;
+        out.last_mut().expect("a step").push(c);
+    }
+    out.retain(|s| !s.trim().is_empty());
+    out.iter_mut().for_each(|s| *s = s.trim_start().to_owned());
+    out
+}
+
 /// Parse a script without scheduling it.
 pub fn parse(script: &str) -> Result<Vec<CommandStep>, ParseError> {
     // Split into steps and fields in one pass, honouring escapes.
@@ -261,6 +278,21 @@ impl CommandInfo {
     }
 }
 
+/// The steps that play the game as its player would, which the runtime
+/// registers: name, usage, doc.
+pub const PLAYERS: [(&str, &str, &str); 2] = [
+    (
+        "go",
+        "go:<an entity's name | x,z | road:<ford | bridge | end | metres along it>>",
+        "play the entity GameDesc.go names there, with the player's own actions: a car along the terrain's road, a walker round what stands in its way. It fails, saying where it stopped and what is ahead, when it gets no nearer for 8 seconds",
+    ),
+    (
+        "play",
+        "play:<name>[:args]",
+        "play the game by one of its own GameDesc.play functions until it is done",
+    ),
+];
+
 /// The actions the engine ships: name, usage, doc (IDL
 /// `commands.CoreAction`, plus `help`).
 pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
@@ -407,6 +439,11 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
         "on",
         "on:<an expect: form but region, frame and audio>=><step>",
         "Run one step the first tick the expectation holds, while the script goes on: `on:state:depth>0=>screenshot:ford.png` before the steps that get there. Recorded as an `expect:` is: if the script's last step is done and it never held, it fails the run.",
+    ),
+    (
+        "replay",
+        "replay:<file.input.json>",
+        "Give the game again exactly what a recording was given, each input on its tick (`og play --save <name>.input.json`, a project path): the first step of a game just opened. While the simulation is the same it is the same run to the bit, so what is drawn can be compared before and after a change of looks: `replay:takes/ford.input.json;screenshot:after.png`. `go` and `play` steps find their way anew in a game that changed; a recording does not, and drives into the new wall.",
     ),
     (
         "invariant",

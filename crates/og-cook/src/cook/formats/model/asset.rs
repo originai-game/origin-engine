@@ -6,6 +6,7 @@ use og_bake::transfer::Pages;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+pub mod face;
 mod garment;
 pub use garment::GarmentRig;
 

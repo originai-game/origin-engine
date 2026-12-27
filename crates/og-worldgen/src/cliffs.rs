@@ -194,8 +194,11 @@ const ROW: f32 = 0.2;
 const REACH: f32 = 60.0;
 /// How steeply a wall's top climbs along the strike at most (m per m).
 const CREST_CLIMB: f32 = 2.0;
-/// And how steeply it falls to an end where the ground eases.
-const CREST_FALL: f32 = 1.6;
+/// How steeply the rock comes down to its ends, and the hill that has come
+/// down behind it climbs along the strike, at least (m per m): a face tall for
+/// its length takes more. The two go together, or the rock's back would stand
+/// clear of the hill.
+const END_FALL: f32 = 1.0;
 /// How much steeper than [`Cliffs::slope`] ground is where a cliff stands at
 /// its full height (as a share of the tangent).
 const EASED: f32 = 1.3;
@@ -843,6 +846,8 @@ fn face(
     // where that eases, and by length alone where it does not.
     let eases = [0, n - 1].map(|end| stations[end].2 <= EASED * tan);
     let from_end = |i: usize| stations[i].3.min(length - stations[i].3);
+    let tallest = ends.iter().map(|e| e[3] - e[1]).fold(0.0, f32::max);
+    let fall = (tallest / (0.35 * length)).max(END_FALL);
     let mut steep = vec![0.0f32; n];
     let halves: [Vec<usize>; 2] = [(0..n / 2).collect(), (n / 2..n).rev().collect()];
     for (half, _) in halves.iter().zip(eases).filter(|(_, eases)| *eases) {
@@ -850,7 +855,7 @@ fn face(
         for &i in half {
             most = most.max((stations[i].2 / tan - 1.0) / (EASED - 1.0));
             let high = ends[i][3] - ends[i][1];
-            steep[i] = most.min(CREST_FALL * from_end(i) / high.max(1e-3));
+            steep[i] = most.min(fall * from_end(i) / high.max(1e-3));
         }
     }
     let tops: Vec<f32> = (0..n)
@@ -862,7 +867,7 @@ fn face(
             let near = (from_end(i) / run).max(steep[i]).min(1.0);
             let gone = 0.35 + 0.9 * value(s / (2.6 * p.joint), 0.5, salt ^ 0xc4e5);
             let gone = (gone.clamp(0.0, 1.0) * 1.6 * p.bed).min(0.35 * high);
-            (hi - gone).min(lo + high * near)
+            (hi - gone).min(lo + (high * near).min(fall * from_end(i)))
         })
         .collect();
     let top_at = |s: f32| {
@@ -942,20 +947,27 @@ fn face(
     };
     let rest = blocks::build(&mut m, p, &rock, &sheet);
     let [sx, sz] = lattice.spacing;
-    // How high the rock reaches by each station.
+    // How high the rock reaches by each station: its outline's highest place
+    // nearer to that than to the next. A station that read none, or its foot,
+    // would bring the hill down for as far to either side as that climbs back
+    // to the rock.
     let mut crest = vec![f32::MIN; n];
     let apart = length / (n - 1) as f32;
-    let reach = (p.joint / apart).ceil() as usize + 1;
     for edge in &rest.open {
-        let [a, b] = edge.map(|v| Vec3::from(m.positions[v as usize]));
-        let [i, j] = edge.map(|v| station(m.uvs[v as usize][0]).0);
-        let near = i.min(j).saturating_sub(reach)..(i.max(j) + reach + 2).min(n);
-        let cuts = (2.0 * a.distance(b) / apart).ceil().max(1.0) as usize;
-        for k in 0..=cuts {
-            let on = a.lerp(b, k as f32 / cuts as f32);
-            let from = |i: usize| dist([on.x, on.z], stations[i].0);
-            if let Some(i) = near.clone().min_by(|&a, &b| from(a).total_cmp(&from(b))) {
-                crest[i] = crest[i].max(on.y);
+        let [a, b] = edge.map(|v| {
+            let v = v as usize;
+            (m.uvs[v][0] / apart, m.positions[v][1])
+        });
+        let [a, b] = if a.0 <= b.0 { [a, b] } else { [b, a] };
+        let from = (a.0 - 0.5).ceil().max(0.0) as usize;
+        for (i, top) in crest.iter_mut().enumerate().skip(from) {
+            let i = i as f32;
+            if i - 0.5 > b.0 {
+                break;
+            }
+            for at in [i - 0.5, i + 0.5] {
+                let t = (at.clamp(a.0, b.0) - a.0) / (b.0 - a.0).max(1e-6);
+                *top = top.max(a.1 + (b.1 - a.1) * t);
             }
         }
     }
@@ -965,10 +977,10 @@ fn face(
         *top = top.max(e[1]);
     }
     for i in 1..n {
-        crest[i] = crest[i].min(crest[i - 1] + apart);
+        crest[i] = crest[i].min(crest[i - 1] + fall * apart);
     }
     for i in (0..n - 1).rev() {
-        crest[i] = crest[i].min(crest[i + 1] + apart);
+        crest[i] = crest[i].min(crest[i + 1] + fall * apart);
     }
 
     // The ground: cut to the foot in front of the step, under the apron,
@@ -991,6 +1003,8 @@ fn face(
     let level = |e: &[f32; 4]| -setback(e) - 1.5 * cell;
     // What was filled to the top falls back to the hill as gently.
     let filled = |e: &[f32; 4], d: f32| e[3] - (e[2].min(-setback(e)) - d).max(0.0);
+    // Where a ridge falls away behind, faster than that, it ends over so far.
+    let fade = 2.0 * cell + 2.0 * p.bed;
     let fallen: Vec<f32> = (0..n)
         .map(|i| {
             let (o, out, _, _) = stations[i];
@@ -1003,7 +1017,7 @@ fn face(
         let [df, lo, top, hi] = *e;
         let apron = p.talus * (hi - lo);
         let front = df.max(0.5 * (hi - lo) * lean + apron / repose) + cell;
-        let behind = (top.min(-setback(e)) - 2.0 * cell - 2.0 * p.bed).min(level(e) - fallen);
+        let behind = (top.min(-setback(e)) - fade).min(level(e) - fallen);
         (apron, front, behind)
     };
     let (mut min, mut max, mut margin) = ([f32::MAX; 2], [f32::MIN; 2], 0.0f32);
@@ -1045,12 +1059,19 @@ fn face(
             let first = (0..near.len()).min_by(|&a, &b| near[a].0.total_cmp(&near[b].0));
             let k = first.unwrap_or(0);
             let (away, t) = near[k];
-            // None past an end, whatever still stands farther in.
-            let most = 2.0 * (weight[k] + (weight[k + 1] - weight[k]) * t);
+            let blend = cell + WIDEN * away;
+            // None past an end, whatever still stands farther in; and where a
+            // face bends round, no more than an end about as near allows, or
+            // the ground would step where one gives way to the other.
+            let most = (near.iter().enumerate())
+                .map(|(k, &(far, t))| {
+                    let hold = weight[k] + (weight[k + 1] - weight[k]) * t;
+                    2.0 * hold + (far - away) / blend
+                })
+                .fold(f32::MAX, f32::min);
             if most <= 0.0 {
                 continue;
             }
-            let blend = cell + WIDEN * away;
             let (mut e, mut crest_at, mut fell, mut hold) = ([0.0f32; 4], 0.0f32, 0.0f32, 0.0f32);
             let mut sum = 0.0f32;
             for (k, &(far, t)) in near.iter().enumerate() {
@@ -1090,7 +1111,8 @@ fn face(
                 aprons[i] = aprons[i].max(weight * share);
                 now.min(lo + (apron - (d - foot).max(0.0) * repose).max(0.0))
             } else if d <= -back && d >= behind {
-                let hill = now.max(filled(&e, d));
+                let past = (e[2].min(-back) - d).max(0.0) / fade;
+                let hill = now + (filled(&e, d) - now).max(0.0) * (1.0 - past).max(0.0);
                 if d > level(&e) {
                     hill.min(crest)
                 } else {
@@ -1115,11 +1137,29 @@ fn face(
             let run = 0.4 + hold * (setback(&ends[i]).max(setback(&ends[i + 1])) + 0.6 + deepest);
             [run, f32::MAX]
         },
-        &|q| {
+        &|q, s| {
             // `value` reads on for a cell past the last sample.
             let last = lattice.position(region.index(w - 1, h - 1));
             let within = f64::from(q.x) <= last[0] && f64::from(q.z) <= last[1];
-            within.then_some([ground(q.x, q.z)?, natural(q.x, q.z)?.0])
+            if !within {
+                return None;
+            }
+            let was = natural(q.x, q.z)?.0;
+            let (i, t) = station(s);
+            let mix = |a: f32, b: f32| a + (b - a) * t;
+            let out = |i: usize| {
+                let (o, out, _, _) = stations[i];
+                (q.x - o[0]) * out[0] + (q.z - o[1]) * out[1]
+            };
+            let d = mix(out(i), out(i + 1));
+            let flat = mix(level(&ends[i]), level(&ends[i + 1]));
+            let down = if d > flat {
+                was.min(mix(crest[i], crest[i + 1]))
+            } else {
+                was - (mix(fallen[i], fallen[i + 1]) - (flat - d)).max(0.0)
+            };
+            let hold = mix(weight[i], weight[i + 1]);
+            Some([ground(q.x, q.z)?, was, was + (down - was) * hold])
         },
     );
     let mut facing = 0.0;
@@ -1595,11 +1635,11 @@ pub fn headwall(
             let run = if s.abs() < half { 0.5 } else { 1.6 };
             [run, 0.4 * run]
         },
-        &|q| {
+        &|q, _| {
             // The bed over the lip is the water's.
             let q = Vec2::new(q.x, q.z);
             let bank = (q - Vec2::new(a.x, a.z)).dot(along).abs() > core;
-            Some([if bank { ground(q) } else { f32::MIN }; 2])
+            Some([if bank { ground(q) } else { f32::MIN }; 3])
         },
     );
     // The rock of the banks, and no lower than the ground at its foot.

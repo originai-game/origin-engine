@@ -485,6 +485,7 @@ impl Probe {
                 assertions: Rc::default(),
                 invariants: Vec::new(),
                 quiet: false,
+                facts: None,
                 events: BTreeMap::new(),
                 event_base: BTreeMap::new(),
             },
@@ -513,6 +514,8 @@ impl Probe {
                 scheduled: 0,
                 shot: None,
                 done: VecDeque::new(),
+                #[cfg(not(feature = "publish"))]
+                given: Vec::new(),
             },
             saves: state::Saves {
                 snapshots: VecDeque::new(),
@@ -525,6 +528,7 @@ impl Probe {
             clock: state::Clock {
                 paused: false,
                 script_paused: false,
+                between: None,
                 quit: false,
                 after_tick: None,
                 before_tick: None,
@@ -538,6 +542,7 @@ impl Probe {
                 dropped_logs: 0,
                 gets: (u64::MAX, 0),
                 written: BTreeMap::new(),
+                fresh: Vec::new(),
             },
         })
     }

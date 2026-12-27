@@ -3,6 +3,7 @@
 
 const ROOTS: &[&str] = &[
     "TerrainDesc",
+    "TerrainTrackLook",
     "BufferGeometryDesc",
     "BoxGeometryDesc",
     "PlaneGeometryDesc",
@@ -33,6 +34,8 @@ const ROOTS: &[&str] = &[
     "CorridorSection",
     "CreatureDesc",
     "PlaceEdit",
+    "SuccessionSpecies",
+    "SuccessionDisturbance",
 ];
 
 fn main() {

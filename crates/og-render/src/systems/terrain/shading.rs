@@ -157,6 +157,7 @@ pub(crate) fn terrain_lit_source(vertex_storage: bool) -> String {
             wgsl!("terrain_macro.wgsl"),
             wgsl!("terrain_weather.wgsl"),
             wgsl!("terrain_look.wgsl"),
+            wgsl!("terrain_tracks.wgsl"),
             wgsl!("terrain_far.wgsl"),
             &crate::fields::cover_field::reader_wgsl(3, crate::terrain::fx::COVER_BINDING),
             wgsl!("terrain_cover.wgsl"),

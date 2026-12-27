@@ -33,8 +33,6 @@ pub const INSPECT_TARGETS: &[&str] = &[
     "preview_vfx",
     "preview_terrain",
     "preview_model",
-    "game_status",
-    "game_logs",
 ];
 
 /// Canonical verification modes accepted by MCP `verify` (includes `"experiment"`).
@@ -215,7 +213,7 @@ pub fn dispatch_verify(
     dispatch_action_json(action_name, ctx, inner, confine)
 }
 
-/// Dispatch `inspect` across all canonical read-only targets (including `game_status` & `game_logs`).
+/// Dispatch `inspect` across all canonical read-only targets.
 pub fn dispatch_inspect(
     ctx: &ProjectCtx,
     target: &str,
@@ -232,8 +230,6 @@ pub fn dispatch_inspect(
         ));
     }
     let action_name = match target {
-        "game_status" => "game.status".to_string(),
-        "game_logs" => "game.logs".to_string(),
         "doctor" => "doctor".to_string(),
         "brief" => "brief".to_string(),
         t if t.starts_with("preview_") => format!("preview.{}", &t["preview_".len()..]),

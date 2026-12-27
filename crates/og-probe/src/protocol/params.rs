@@ -504,6 +504,10 @@ pub struct StepsParams {
     /// The script to schedule; left out, the call only reads.
     #[serde(default)]
     pub script: Option<String>,
+    /// From this call on the clock stands whenever no step is left, so no
+    /// time passes between two calls.
+    #[serde(default)]
+    pub hold: bool,
 }
 
 #[cfg(not(feature = "publish"))]

@@ -60,7 +60,7 @@ impl WaveSystem {
         let WaterForm::Sea(sea) = &body.form else {
             return;
         };
-        let Some((ocean, _)) = self.ocean(&sea.state).filter(|_| body.foam > 0.0) else {
+        let Some((ocean, _)) = self.ocean(&sea.state).filter(|_| sea.mist > 0.0) else {
             self.spray = Spray::default();
             return;
         };
@@ -207,7 +207,7 @@ impl Survey {
         let most = BURSTS[0] + (BURSTS[1] - BURSTS[0]) * torn;
         let sites = sites.into_iter().take(most.round() as usize);
         for (k, (_, pos, heading, strength)) in sites.enumerate() {
-            let count = (96.0 * strength * share * body.foam).round() as u32;
+            let count = (96.0 * strength * share * sea.mist).round() as u32;
             if count == 0 {
                 continue;
             }
@@ -221,7 +221,7 @@ impl Survey {
                 emitter: emitter((seconds % CYCLE) as f32, count, velocity.length(), torn),
             });
             // Off a crest torn by the wind streams a veil of drops too fine to tell apart.
-            let veil = (8.0 * torn * strength.sqrt() * share * body.foam).round() as u32;
+            let veil = (8.0 * torn * strength.sqrt() * share * sea.mist).round() as u32;
             if k < VEILS && veil > 0 {
                 let seed = seed | 8;
                 self.bursts.push(InternalSystem {

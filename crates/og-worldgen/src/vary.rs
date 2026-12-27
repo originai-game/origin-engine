@@ -247,6 +247,8 @@ pub(crate) struct Cut {
     tops: [[[f64; 2]; PARTS]; 2],
     /// How far each part is laid by the ground beside it, 0 filled in.
     laid: [[f64; PARTS]; 2],
+    /// How far low ground softens it.
+    soft: f64,
 }
 
 /// Metres a road takes to come to its section's own shape before a bridge.
@@ -316,6 +318,7 @@ impl Shape {
                     edges: [[0.0; PARTS]; 2],
                     tops: [[[0.0; 2]; PARTS]; 2],
                     laid: [[1.0; PARTS]; 2],
+                    soft: (free * mud).min(1.0),
                 };
                 for side in 0..2 {
                     let sign = if side == 0 { -1.0 } else { 1.0 };
@@ -375,6 +378,7 @@ impl Shape {
         let mix = |a: f64, b: f64| a + (b - a) * t;
         let mut out = *a;
         out.shift = mix(a.shift, b.shift);
+        out.soft = mix(a.soft, b.soft);
         for side in 0..2 {
             for p in 0..self.plain.len() {
                 out.edges[side][p] = mix(a.edges[side][p], b.edges[side][p]);
@@ -433,6 +437,33 @@ impl Shape {
         }
         let last = self.plain.len() - 1;
         (plain + m - from, cut.tops[side][last][1])
+    }
+
+    /// Where a point `x` metres right of the road's line lies across its
+    /// section, below 0 left of the wheels' line; how deep part `part`, a
+    /// rut, is worn on that side, 1 the section's own depth or more; and how
+    /// soft the ground is.
+    pub(crate) fn wheels(
+        &self,
+        section: &Section,
+        cut: &Cut,
+        x: f64,
+        part: usize,
+    ) -> (f64, f64, f64) {
+        let side = usize::from(x >= cut.shift);
+        let place = self.place(cut, x).0;
+        let own = section
+            .graded()
+            .nth(part)
+            .map(|(p, _)| p.top.map(f64::from));
+        let worn = match (section.rim(part), own) {
+            (Some(rim), Some(own)) => {
+                let depth = |top: [f64; 2]| rim - 0.5 * (top[0] + top[1]);
+                (depth(cut.tops[side][part]) / depth(own).max(1e-9)).clamp(0.0, 1.0)
+            }
+            _ => 0.0,
+        };
+        (if side == 0 { -place } else { place }, worn, cut.soft)
     }
 
     /// Where a sample at `place` in the section is painted as, `t` of the way

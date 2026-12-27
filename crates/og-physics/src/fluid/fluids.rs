@@ -29,7 +29,10 @@ pub(super) fn fluid_set(
             z = position.z;
         }
     }
-    let near = Near::new(colliders);
+    let near: Vec<_> = taken
+        .iter()
+        .map(|(e, _)| Near::new(colliders, *e))
+        .collect();
     let mut scratch = taken
         .first_mut()
         .map(|(_, s)| std::mem::take(&mut s.scratch.0))
@@ -73,6 +76,7 @@ pub(super) fn fluids3(
     sim.fluids3.retain(|e, _| live.contains(e));
     let point_world = PointWorld {
         world: &sim.world,
+        hooks: (!scene.hooks.is_empty()).then_some(&scene.hooks),
         handles: Some(handles),
         forces,
         air,
@@ -83,7 +87,6 @@ pub(super) fn fluids3(
         reactions,
     };
     let colliders = &point_world;
-    let near = Near::new(colliders);
     // Each fluid's set: its group's first four (entity order), or itself.
     let mut sets: BTreeMap<(u32, u64), Vec<usize>> = BTreeMap::new();
     let mut groups: IdMap<u32, Vec<usize>> = IdMap::new();
@@ -112,6 +115,7 @@ pub(super) fn fluids3(
             .get(&key)
             .is_none_or(|s| s.count != fluid.count || s.seed != fluid.seed || s.size != fluid.size);
         if rebuild {
+            let near = Near::new(colliders, key);
             let contact = crate::fluid::contact_radius(fluid.radius);
             sim.fluids3.insert(
                 key,
@@ -186,7 +190,10 @@ pub(super) fn fluids3(
             // Truncation must run even for an empty, disabled emitter.
             state.emit(fluid, *position, rotation, dt);
         }
-        let near = Near::new(colliders);
+        let near: Vec<_> = taken
+            .iter()
+            .map(|(e, _)| Near::new(colliders, *e))
+            .collect();
         let mut scratch = taken
             .first_mut()
             .map(|(_, s)| std::mem::take(&mut s.scratch.0))

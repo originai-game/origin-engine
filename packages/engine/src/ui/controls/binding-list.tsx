@@ -1,4 +1,5 @@
-import { For, Show, Text, View, createSignal, t, usePart, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { og } from "@origingame/engine";
+import { For, Show, Text, View, createSignal, t, usePart, useRead, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { KeybindCapture } from "./keybind-capture";
 import { RowFocus, useMenuPage } from "./menu-page";
@@ -59,6 +60,7 @@ export interface BindingListProps {
 export function BindingList(props: BindingListProps): UiChild {
   const look = usePart("row", () => props.part);
   const page = useMenuPage();
+  const touch = useRead((world) => og.input.device(world) === "touch");
   const clash = createSignal<{ action: string; control: string; was: string; holder: string } | null>(null);
   const capture = (entry: BindingEntry, control: string, e?: UiEvent) => {
     const holder = control === "" ? undefined : props.bindings.find((b) => b.action !== entry.action && b.control === control);
@@ -84,7 +86,7 @@ export function BindingList(props: BindingListProps): UiChild {
                 <Text class={`flex-1 min-w-0 text-trim ${look().piece("label")}`}>{b().label}</Text>
                 <Show
                   when={!b().locked}
-                  fallback={<InputGlyph action={b().action} keyLabel={b().control} size="sm" class="me-3" />}
+                  fallback={<InputGlyph action={touch() ? undefined : b().action} keyLabel={b().control} size="sm" class="me-3" />}
                 >
                   <KeybindCapture
                     id={props.id === undefined ? undefined : `${props.id}-${b().action}`}

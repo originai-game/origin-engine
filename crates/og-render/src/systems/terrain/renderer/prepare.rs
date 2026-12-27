@@ -308,6 +308,13 @@ impl TerrainRenderer {
                     lay.ring_channels(),
                     0,
                 ],
+                track: [
+                    t.tracks.bright,
+                    t.tracks.smooth,
+                    t.tracks.depth,
+                    t.tracks.loose,
+                ],
+                track_edge: [t.tracks.ragged, t.tracks.wet, f32::from(lay.tracks), 0.0],
             };
             let slot = &mut self.slots[ti];
             let uniform_bytes = bytemuck::bytes_of(&gpu);

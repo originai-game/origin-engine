@@ -1,5 +1,5 @@
 import { og } from "@origingame/engine";
-import { Show, Text, View, createEffect, createSignal, t, untrack, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
+import { Show, Text, View, createEffect, createSignal, t, untrack, useRead, useRecord, useResource, useStore, useViewport, useWorld } from "@origingame/engine/ui";
 import { DamageNumbers, Hud, Opening, Plate, Progress, StatusGrid, Subtitles, TouchButton, WorldAnchor, type HudAction } from "@origingame/engine/ui/controls";
 import { Arena } from "./duel.ts";
 import { HERO_TUNING, Hero } from "./hero.ts";
@@ -39,6 +39,7 @@ const STATUS_ICONS: Record<string, string> = {
 
 /** The duel's HUD, read straight from the world: health, stamina, the flask and knives, the revenant's posture and phase, the combo, the intro's captions and the outcome. */
 export function CombatHud() {
+  const names = useStore(screens.stores(useWorld()).stack);
   const touch = useRead((world) => og.input.device(world) === "touch");
   const viewport = useViewport();
   const narrow = () => viewport().width < 600;
@@ -105,83 +106,90 @@ export function CombatHud() {
   const told = () => decided() && (victory()?.stage ?? 0) < 2;
 
   return (
-    <Hud stack={screens} hidden={!dueling() || told() || casting()} pause={t("shell.pause")} move="rig.move" look="rig.look" thumb={{ part: "sign" }}
-      actions={() => ACTIONS.map((a) => ({ ...a, label: t(a.label) }))}
-      top={() => (
-        <Show when={foeVal() > 0 && foe() && !foe()?.dead && foe()?.phase !== "dormant"}>
-          <Plate part="boss" width={bossWidth()} data-anchor-obstacle cue="recoil" cueKey={foeVal()} class={sighted()?.foeVisible ? "opacity-100" : "opacity-65"}>
-            <Opening name="health"><Progress part="blood" label={t("arena.foe.name")} value={foeVal()} max={foeMax()} segments={4} trail /></Opening>
-            <Opening name="posture"><Progress part="posture" label={t("arena.posture")} value={staggerPct()} /></Opening>
-            <Opening name="name" class="place-items-center">
-              <Text part="boss-name" class={`text-trim text-fit whitespace-nowrap ${short() || narrow() ? "text-xs" : "text-base"}`}>{t("arena.foe.name")}</Text>
-            </Opening>
-            {/* What it is about to do; nothing while it only circles. */}
-            <Opening name="phase" class="justify-items-center items-start">
-              <Text part="phase" live="polite" class={`text-trim ${foePhase() === "" ? "opacity-0" : "opacity-100"}`}>{foePhase()}</Text>
-            </Opening>
-          </Plate>
-        </Show>
-      )}
-      bottomStart={() => (
-        <View class={touch() ? "flex-col" : "flex-col-reverse"}>
-          <Plate part="vitals" width={vitalsWidth()} cue="shake" cueKey={hits()}>
-            <Opening name="portrait"><Plate part="portrait" class="size-full" /></Opening>
-            <Opening name="health"><Progress part="blood" label={t("arena.health")} value={heroVal()} max={heroMax()} trail /></Opening>
-            <Opening name="health" class="items-center justify-items-end pe-2">
-              <Text part="figure" class={`text-trim ${touch() ? "text-xs" : "text-sm"}`}>{`${heroVal()} / ${heroMax()}`}</Text>
-            </Opening>
-            <Opening name="stamina">
-              <Show
-                when={hero()?.guarding}
-                fallback={<Progress part="breath" label={t("arena.stamina")} value={staminaVal()} max={HERO_TUNING.stamina} />}
-              >
-                <Progress part="posture" label={t("arena.guard")} value={guard()?.poise ?? 0} max={guard()?.maxPoise ?? 1} trail />
-              </Show>
-            </Opening>
-          </Plate>
-          <StatusGrid class="gap-x-1 ps-4" size={46}
-            effects={(effects() ?? []).map(({ id, kind, remaining }) => ({ id, icon: STATUS_ICONS[kind] ?? ICON.portrait, name: t(`arena.status.${kind}`), stacks: Math.ceil(remaining) }))} />
-        </View>
-      )}
-      topEnd={() => (
-        <Show when={!decided() && (hero()?.combo ?? 0) > 0}>
-          <Plate part="combo" width={96} cue="stamp" cueKey={hero()?.combo ?? 0}>
-            <Opening name="count" class="place-items-center"><Text part="combo-count" class="text-trim">{`${hero()?.combo ?? 0}×`}</Text></Opening>
-            <Opening name="word" class="place-items-center"><Text part="combo-word" class="text-trim">{t("arena.combo")}</Text></Opening>
-          </Plate>
-        </Show>
-      )}
-    >
-      <DamageNumbers target={target()} value={foeHp()?.value} offset={[0, 2.55, 0]}
-        emphasize={(amount) => amount >= 25 || (hero()?.combo ?? 0) >= 3} />
-
-      {/* The wake marker precedes the end of the final line. Leave that line alone. */}
-      <Subtitles captions={captions()} />
-      <Show when={dueling() && !told()}>
-        <View part="scene-top" class="absolute inset-x-0 top-0 h-32" />
-        <View part="scene-bottom" class="absolute inset-x-0 bottom-0 h-44" />
-        <Show when={heroLow()}>
-          <View part="dying" class="absolute inset-0" />
-        </Show>
-        <Show when={!casting() && foeVal() > 0 && foe() && !foe()?.dead && sighted()?.foeVisible && foe()?.phase !== "dormant" && foe()?.phase !== "roar"}>
-          <WorldAnchor target={target()} offset={[0, 2.55, 0]} declutter="hide" class="size-2 -translate-x-1/2 -translate-y-1/2">
-            <View part="foe-mark" class="size-full" />
-          </WorldAnchor>
-        </Show>
-      </Show>
-
-      {/* A held skip finger must not land on a newly mounted combat button. */}
-      <Show when={touch() && !intro()?.done}>
-        <TouchButton action="skip" label={t("arena.hint.skip")} class="absolute start-4 top-4 w-40 h-14" />
-      </Show>
-      {/* Gate-open objective cue while the player walks through the raised portcullis */}
-      <Show when={(arena()?.victory ?? false) && victory()?.stage === 2}>
-        <View part="cue" class="absolute top-6 self-center">
-          <Text part="cue-text" class="text-trim">{t("arena.gate.prompt")}</Text>
+    <>
+      {/* To the glass's edge, under a notch too: the HUD itself keeps clear of one. */}
+      <Show when={dueling() && !told() && screens.hud(names()) !== "hidden"}>
+        <View class="absolute inset-0 pointer-events-none">
+          <View part="scene-top" class="absolute inset-x-0 top-0 h-32" />
+          <View part="scene-bottom" class="absolute inset-x-0 bottom-0 h-44" />
+          <Show when={heroLow()}>
+            <View part="dying" class="absolute inset-0" />
+          </Show>
         </View>
       </Show>
+      <Hud stack={screens} hidden={!dueling() || told() || casting()} pause={t("shell.pause")} move="rig.move" look="rig.look" thumb={{ part: "sign" }}
+        actions={() => ACTIONS.map((a) => ({ ...a, label: t(a.label) }))}
+        top={() => (
+          <Show when={foeVal() > 0 && foe() && !foe()?.dead && foe()?.phase !== "dormant"}>
+            <Plate part="boss" width={bossWidth()} data-anchor-obstacle cue="recoil" cueKey={foeVal()} class={sighted()?.foeVisible ? "opacity-100" : "opacity-65"}>
+              <Opening name="health"><Progress part="blood" label={t("arena.foe.name")} value={foeVal()} max={foeMax()} segments={4} trail /></Opening>
+              <Opening name="posture"><Progress part="posture" label={t("arena.posture")} value={staggerPct()} /></Opening>
+              <Opening name="name" class="place-items-center">
+                <Text part="boss-name" class={`text-trim text-fit whitespace-nowrap ${short() || narrow() ? "text-xs" : "text-base"}`}>{t("arena.foe.name")}</Text>
+              </Opening>
+              {/* What it is about to do; nothing while it only circles. */}
+              <Opening name="phase" class="justify-items-center items-start">
+                <Text part="phase" live="polite" class={`text-trim ${foePhase() === "" ? "opacity-0" : "opacity-100"}`}>{foePhase()}</Text>
+              </Opening>
+            </Plate>
+          </Show>
+        )}
+        bottomStart={() => (
+          <View class={touch() ? "flex-col" : "flex-col-reverse"}>
+            <Plate part="vitals" width={vitalsWidth()} cue="shake" cueKey={hits()}>
+              <Opening name="portrait"><Plate part="portrait" class="size-full" /></Opening>
+              <Opening name="health"><Progress part="blood" label={t("arena.health")} value={heroVal()} max={heroMax()} trail /></Opening>
+              <Opening name="health" class="items-center justify-items-end pe-2">
+                <Text part="figure" class={`text-trim ${touch() ? "text-xs" : "text-sm"}`}>{`${heroVal()} / ${heroMax()}`}</Text>
+              </Opening>
+              <Opening name="stamina">
+                <Show
+                  when={hero()?.guarding}
+                  fallback={<Progress part="breath" label={t("arena.stamina")} value={staminaVal()} max={HERO_TUNING.stamina} />}
+                >
+                  <Progress part="posture" label={t("arena.guard")} value={guard()?.poise ?? 0} max={guard()?.maxPoise ?? 1} trail />
+                </Show>
+              </Opening>
+            </Plate>
+            <StatusGrid class="gap-x-1 ps-4" size={46}
+              effects={(effects() ?? []).map(({ id, kind, remaining }) => ({ id, icon: STATUS_ICONS[kind] ?? ICON.portrait, name: t(`arena.status.${kind}`), stacks: Math.ceil(remaining) }))} />
+          </View>
+        )}
+        topEnd={() => (
+          <Show when={!decided() && (hero()?.combo ?? 0) > 0}>
+            <Plate part="combo" width={96} cue="stamp" cueKey={hero()?.combo ?? 0}>
+              <Opening name="count" class="place-items-center"><Text part="combo-count" class="text-trim">{`${hero()?.combo ?? 0}×`}</Text></Opening>
+              <Opening name="word" class="place-items-center"><Text part="combo-word" class="text-trim">{t("arena.combo")}</Text></Opening>
+            </Plate>
+          </Show>
+        )}
+      >
+        <DamageNumbers target={target()} value={foeHp()?.value} offset={[0, 2.55, 0]}
+          emphasize={(amount) => amount >= 25 || (hero()?.combo ?? 0) >= 3} />
 
-      <Show when={told()}><Outcome /></Show>
-    </Hud>
+        {/* The wake marker precedes the end of the final line. Leave that line alone. */}
+        <Subtitles captions={captions()} />
+        <Show when={dueling() && !told()}>
+          <Show when={!casting() && foeVal() > 0 && foe() && !foe()?.dead && sighted()?.foeVisible && foe()?.phase !== "dormant" && foe()?.phase !== "roar"}>
+            <WorldAnchor target={target()} offset={[0, 2.55, 0]} declutter="hide" class="size-2 -translate-x-1/2 -translate-y-1/2">
+              <View part="foe-mark" class="size-full" />
+            </WorldAnchor>
+          </Show>
+        </Show>
+
+        {/* A held skip finger must not land on a newly mounted combat button. */}
+        <Show when={touch() && !intro()?.done}>
+          <TouchButton action="skip" label={t("arena.hint.skip")} class="absolute start-4 top-4 w-40 h-14" />
+        </Show>
+        {/* Gate-open objective cue while the player walks through the raised portcullis */}
+        <Show when={(arena()?.victory ?? false) && victory()?.stage === 2}>
+          <View part="cue" class="absolute top-6 self-center">
+            <Text part="cue-text" class="text-trim">{t("arena.gate.prompt")}</Text>
+          </View>
+        </Show>
+
+        <Show when={told()}><Outcome /></Show>
+      </Hud>
+    </>
   );
 }

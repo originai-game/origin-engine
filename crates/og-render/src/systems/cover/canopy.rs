@@ -87,12 +87,7 @@ pub(crate) fn shares(scene: &crate::RenderScene, looks: &mut MeshLooks) -> Vec<u
             if *terrain == usize::MAX {
                 return 0;
             }
-            let parts: Vec<&ScatterDraw> = all
-                .iter()
-                .zip(&slots)
-                .filter(|&(_, &slot)| slot == p)
-                .map(|(d, _)| d)
-                .collect();
+            let parts = ScatterDraw::plant(all, &slots, p);
             crown_of(scene, s, &parts, looks).map_or(0, |c| c.share())
         })
         .collect()

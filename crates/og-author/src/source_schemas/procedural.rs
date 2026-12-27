@@ -285,6 +285,11 @@ input! {
         points: Option<Vec<ScatterPoints>>,
         /// Copies placed by rules over the terrain (`project`) or `area`.
         layers: Option<Vec<Desc<wire::PlaceLayer, ScatterLayer>>>,
+        /// Woods grown through the years instead of laid out: young trees
+        /// come up in thickets where light falls, crowd and shade each other
+        /// out, die, stand dead, fall and leave gaps. The way to a wood that
+        /// does not look planted; layers, for what grows among it.
+        stands: Option<Vec<ScatterStand>>,
         /// Without `project`, the ground layers place over: x and z from
         /// -area / 2 to area / 2 at y 0.
         #[schemars(extend("x-og-unit" = "m"))]
@@ -444,11 +449,13 @@ input! {
         /// The shape a collide kind's copies stand, in the model's space.
         collider: Option<ScatterCollider>,
         /// How much each drawn copy's brightness varies, as
-        /// og.GroundCover.colorVariation (default 0).
+        /// og.GroundCover.colorVariation (default 0; a plant's, its
+        /// variation.color).
         #[schemars(range(min = 0, max = 1))]
         color_variation: Option<f32>,
         /// How far each drawn copy's colour turns warmer or cooler, as
-        /// og.GroundCover.hueVariation (default 0).
+        /// og.GroundCover.hueVariation (default 0; a plant's, its
+        /// variation.color).
         #[schemars(range(min = 0, max = 1))]
         hue_variation: Option<f32>,
         /// How much og.Wind sways drawn copies, as og.CoverModel.sway:
@@ -528,6 +535,7 @@ words!(ScatterField {
     Layer15,
 });
 input! {
+    #[derive(Clone)]
     /// og.procgen.place's PlaceBand over a ground field named, not indexed.
     ScatterBand {
         /// What it reads of the ground: height (m), slope (degrees),
@@ -543,6 +551,7 @@ input! {
 }
 impl Cooked for ScatterBand {}
 input! {
+    #[derive(Clone)]
     /// og.procgen.place's PlaceExclusion, its points about the scatter's
     /// centre (x and z) and a mask kind's field named.
     ScatterExclusion {
@@ -550,6 +559,39 @@ input! {
     }
 }
 impl Cooked for ScatterExclusion {}
+input! {
+    /// A wood, a thicket or a meadow as og.procgen.succession grows it, over
+    /// the terrain (or the area).
+    ScatterStand {
+        /// What grows here, each a kind (or a kind by size) of the scatter's.
+        /// Its dead stand, lie and leave stumps as the kinds it names.
+        #[schemars(length(min = 1, max = 64))]
+        species: Vec<Desc<wire::SuccessionSpecies, ScatterSpecies>>,
+        /// Fellings, storms and fires; places are metres about the
+        /// terrain's centre.
+        disturbances: Option<Vec<Desc<wire::SuccessionDisturbance>>>,
+        seed: Option<u32>,
+        /// How long it has grown since bare soil (default 60).
+        #[schemars(range(min = 0, max = 2000))]
+        years: Option<f32>,
+        /// Years between two looks at who shades whom (default 2).
+        #[schemars(range(min = 0.1, max = 50))]
+        step: Option<f32>,
+        /// Years a full-grown trunk takes to rot away (default 25).
+        #[schemars(range(min = 0, max = 1000))]
+        decay: Option<f32>,
+    }
+}
+input! {
+    /// og.procgen.succession's SuccessionSpecies, its habitat's fields named.
+    ScatterSpecies {
+        /// How well a place suits it: the product of these bands.
+        habitat: Option<Vec<Desc<wire::PlaceBand, ScatterBand>>>,
+        /// Where none comes up.
+        exclude: Option<Vec<Desc<wire::PlaceExclusion, ScatterExclusion>>>,
+    }
+}
+impl Cooked for ScatterSpecies {}
 input! {
     /// One species placed by rules: og.procgen.place's PlaceLayer with its
     /// fields named.

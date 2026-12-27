@@ -6,13 +6,14 @@
 //! (og.Collider); an entity kind's copies are scene entities. A `gpu`
 //! layer cooks instead to a density map over the terrain (`<id>#density-<n>`)
 //! that an og.GroundCover places from on the GPU near the camera.
+use super::individuals::{self, Sets};
 use super::{Document, Source};
 use crate::cook::{
     source_content::Graph,
     source_schemas::desc::Desc,
     source_schemas::procedural::{
         ScatterCollider, ScatterField, ScatterInput, ScatterLayer, ScatterRole, ScatterShape,
-        ScatterTarget,
+        ScatterStand, ScatterTarget,
     },
     systems::{district, terrain},
 };
@@ -539,6 +540,70 @@ fn layers<'g>(
     Ok((out, made, named))
 }
 
+/// The plants of `s` over `ground`.
+fn stand(ground: &Ground2, s: &ScatterStand) -> Result<Vec<place::Placed>, String> {
+    let default = wire::SuccessionDesc::default();
+    let desc = wire::SuccessionDesc {
+        species: s.species.iter().map(|s| s.0.clone()).collect(),
+        disturbances: (s.disturbances.iter().flatten())
+            .map(|d| d.0.clone())
+            .collect(),
+        seed: s.seed.unwrap_or(default.seed),
+        years: s.years.unwrap_or(default.years),
+        step: s.step.unwrap_or(default.step),
+        decay: s.decay.unwrap_or(default.decay),
+        ..default
+    };
+    let (mut species, disturbances, run) = og_generation::succession(&desc, ground.half)?;
+    // How well each place suits a species is what a layer of its bands and
+    // exclusions keeps there.
+    let rules: Vec<_> = (s.species.iter())
+        .map(|Desc(_, cook)| {
+            Desc(
+                wire::PlaceLayer::default(),
+                ScatterLayer {
+                    density: cook.habitat.clone(),
+                    radius_field: None,
+                    scale_field: None,
+                    exclude: cook.exclude.clone(),
+                    gpu: None,
+                },
+            )
+        })
+        .collect();
+    let (rules, made, named) = layers(ground, &rules)?;
+    let fields: Vec<&Field<f32>> = named.into_iter().chain(made.iter()).collect();
+    let g = Ground {
+        lattice: ground.lattice,
+        region: ground.region,
+        height: Some(&ground.height),
+        fields: &fields,
+    };
+    let kernel = place::Kernel::new(&g, &rules)?;
+    let [sx, sz] = ground.lattice.spacing;
+    let habitats: Vec<Field<f32>> = (0..rules.len())
+        .map(|k| {
+            Field::from_fn(ground.region, |c, r| {
+                kernel.chance(k, c as f64 * sx, r as f64 * sz)
+            })
+        })
+        .collect();
+    for (k, s) in species.iter_mut().enumerate() {
+        s.habitat = Some(k);
+    }
+    let g = Ground {
+        fields: &habitats.iter().collect::<Vec<_>>(),
+        ..g
+    };
+    let plants = og_worldgen::succession::grow(&g, &species, &disturbances, &run)?;
+    // Between two samples a seed can still fall inside an exclusion.
+    Ok(plants
+        .into_iter()
+        .filter(|p| kernel.chance(p.species as usize, p.placed.at[0], p.placed.at[2]) > 0.0)
+        .map(|p| p.placed)
+        .collect())
+}
+
 /// Where `s`'s copies are (see [`Placement`]).
 pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> {
     let input: ScatterInput = s.input()?;
@@ -636,10 +701,12 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
     }
     // Copies placed by rules.
     let rules = input.layers.as_deref().unwrap_or_default();
-    if rules.is_empty() && input.edits.as_ref().is_some_and(|e| !e.is_empty()) {
-        return Err("scatter edits act on the copies layers place; give layers (copies at given places are points)".into());
+    let stands = input.stands.as_deref().unwrap_or_default();
+    let grown = !rules.is_empty() || !stands.is_empty();
+    if !grown && input.edits.as_ref().is_some_and(|e| !e.is_empty()) {
+        return Err("scatter edits act on the copies layers and stands place; give one (copies at given places are points)".into());
     }
-    if !rules.is_empty() {
+    if grown {
         let ground = match (surface, input.area) {
             (Some(f), _) => {
                 let mut ground = Ground2::of(f);
@@ -652,7 +719,7 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
             (None, Some(area)) if area.iter().all(|a| a.is_finite() && *a > 0.0) => {
                 Ground2::flat(area, input.spacing.unwrap_or(1.0))
             }
-            _ => return Err("scatter layers need project or an area above 0".into()),
+            _ => return Err("scatter layers and stands need project or an area above 0".into()),
         };
         for (i, Desc(l, cook)) in rules.iter().enumerate() {
             let role = kind_of(l.kind, "layer")?;
@@ -728,7 +795,15 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
             .filter(|&i| !on_gpu(i))
             .map(|i| layers[i].clone())
             .collect();
-        let placed = place::edit(&g, place::place(&g, &cpu)?, &edits)?;
+        let mut placed = place::place(&g, &cpu)?;
+        for (i, s) in stands.iter().enumerate() {
+            let grown = stand(&ground, s).map_err(|e| format!("scatter stand {i}: {e}"))?;
+            for p in &grown {
+                kind_of(u32::from(p.kind), &format!("stand {i}"))?;
+            }
+            placed.extend(grown);
+        }
+        let placed = place::edit(&g, placed, &edits)?;
         for (i, map) in maps {
             out.gpu
                 .push(gpu_layer(&ground, i, &layers[i], map, &cpu, &placed)?);
@@ -915,6 +990,18 @@ fn gpu_layer(
     })
 }
 
+/// `c`, given for a set's first plant, about the stem of another.
+fn fitted(c: &ScatterCollider, own: &individuals::Drawn) -> ScatterCollider {
+    let (girth, height) = (own.girth, own.height);
+    ScatterCollider {
+        shape: c.shape,
+        size: c.size.map(|[x, y, z]| [x * girth, y * height, z * girth]),
+        radius: c.radius.map(|r| r * girth),
+        height: c.height.map(|h| h * height),
+        offset: c.offset.map(|[x, y, z]| [x * girth, y * height, z * girth]),
+    }
+}
+
 pub(crate) fn collider(c: &ScatterCollider) -> serde_json::Value {
     let shape = match c.shape {
         ScatterShape::Box => "box",
@@ -944,10 +1031,11 @@ fn make(
     root: &std::path::Path,
     s: &Source,
     graph: &Graph,
+    sets: &Sets,
     libraries: &Result<district::Libraries, String>,
 ) -> Result<(Document, Vec<Source>), String> {
     let input: ScatterInput = s.input()?;
-    let placed = placement(s, graph)?;
+    let mut placed = placement(s, graph)?;
     if let Some(i) = placed.outside.first() {
         return Err(format!("scatter point {i}: outside projected terrain"));
     }
@@ -960,12 +1048,32 @@ fn make(
         .ok_or("scatter needs its checked record context")?
         .as_ref()
         .clone();
+    // A plant's copies differ, and are its individuals where it has a set.
+    let models: Vec<_> = input
+        .kinds
+        .iter()
+        .map(|k| match &k.target {
+            ScatterTarget::Model { asset } => sets.get(&graph.outputs[&asset.id].asset),
+            ScatterTarget::Prefab { .. } => None,
+        })
+        .collect();
+    let relief = (input.project.as_ref())
+        .filter(|_| models.iter().flatten().any(|m| m.len() > 1))
+        .map(|r| terrain::get(s, &graph.outputs[&r.id].asset)?.surface())
+        .transpose()?
+        .map(crate::cook::systems::terrain::Relief::of);
+    let drawn = individuals::settle(&mut placed, &models, relief.as_ref());
+    let varied = |k: usize| models[k].map(|m| m[0].plant.variation);
+    let tone =
+        |k: usize, own: Option<f32>| own.or_else(|| Some(varied(k)?.color as f32)).unwrap_or(0.0);
     let set_ref = json!({"$ogRef": format!("{}#{INSTANCES}", s.rel)});
-    for (k, kind) in input.kinds.iter().enumerate() {
+    for (k, own) in drawn.iter().enumerate() {
+        let kind = &input.kinds[own.kind];
         let (model, asset) = match &kind.target {
             ScatterTarget::Model { asset } => (true, &graph.outputs[&asset.id].asset),
             ScatterTarget::Prefab { asset } => (false, &graph.outputs[&asset.id].asset),
         };
+        let asset = og_bundle::runtime::individual_id(asset, own.individual);
         let role = kind.role.unwrap_or(ScatterRole::Draw);
         if role != ScatterRole::Entity && !model {
             return Err(format!(
@@ -991,19 +1099,23 @@ fn make(
             "og.GroundCover": {
                 "instances": set_ref,
                 "kind": k,
-                "colorVariation": kind.color_variation.unwrap_or(0.0),
-                "hueVariation": kind.hue_variation.unwrap_or(0.0),
+                "colorVariation": tone(own.kind, kind.color_variation),
+                "hueVariation": tone(own.kind, kind.hue_variation),
             },
             "og.CoverModel": {"model": {"$ogRef": asset}, "sway": kind.sway.unwrap_or(0.0)},
         });
         if let Some(c) = &kind.collider {
-            let mut c = collider(c);
+            let mut c = collider(&fitted(c, own));
             c["instances"] = set_ref.clone();
             c["instanceKind"] = json!(k);
             components["og.Collider"] = c;
         }
+        let name = match own.individual {
+            0 => format!("kind-{k}"),
+            at => format!("kind-{}-{at}", own.kind),
+        };
         doc.scene.entities.push(
-            serde_json::from_value(json!({"name": format!("kind-{k}"), "components": components}))
+            serde_json::from_value(json!({"name": name, "components": components}))
                 .map_err(|e| e.to_string())?,
         );
     }
@@ -1022,6 +1134,9 @@ fn make(
             ));
         };
         let map = format!("{}#{}", s.rel, density_output(l.index));
+        let shape = varied(l.kind as usize).map_or((0.0, 0.0), |v| {
+            (v.height.max(v.crown) as f32, v.lean as f32)
+        });
         let components = json!({
             "og.Transform": {"position": [0, 0, 0], "quaternion": [0, 0, 0, 1], "scale": [1, 1, 1]},
             "og.GroundCover": {
@@ -1031,16 +1146,16 @@ fn make(
                 "minScale": l.scale[0],
                 "maxScale": l.scale[1],
                 "scaleSkew": l.scale_skew,
-                "scaleJitter": l.jitter,
-                "tilt": l.tilt.to_degrees(),
+                "scaleJitter": l.jitter.max(shape.0),
+                "tilt": l.tilt.max(shape.1).to_degrees(),
                 "sink": l.sink,
                 "girth": l.girth,
                 "align": l.align,
                 "seed": l.seed,
                 "footprint": l.footprint,
                 "priority": l.priority,
-                "colorVariation": kind.color_variation.unwrap_or(0.0),
-                "hueVariation": kind.hue_variation.unwrap_or(0.0),
+                "colorVariation": tone(l.kind as usize, kind.color_variation),
+                "hueVariation": tone(l.kind as usize, kind.hue_variation),
             },
             "og.CoverModel": {
                 "model": {"$ogRef": graph.outputs[&asset.id].asset},
@@ -1061,10 +1176,12 @@ fn make(
         ));
     }
     for (i, (k, p, q, scale)) in placed.entities.iter().enumerate() {
-        let (model, asset) = match &input.kinds[*k as usize].target {
+        let own = &drawn[*k as usize];
+        let (model, asset) = match &input.kinds[own.kind].target {
             ScatterTarget::Model { asset } => (true, &graph.outputs[&asset.id].asset),
             ScatterTarget::Prefab { asset } => (false, &graph.outputs[&asset.id].asset),
         };
+        let asset = og_bundle::runtime::individual_id(asset, own.individual);
         doc.scene.entities.push(serde_json::from_value(json!({
             "name": format!("point-{i}"),
             "model": model.then(|| json!({"$ogRef": asset})),
@@ -1158,6 +1275,7 @@ fn make(
 
 pub(crate) fn expand(root: &std::path::Path, sources: &mut Vec<Source>, graph: &Graph) {
     let libraries = district::libraries(sources);
+    let sets = individuals::sets(sources);
     let mut models = Vec::new();
     for source in sources.iter_mut() {
         if source.scene.as_ref().is_none()
@@ -1169,7 +1287,11 @@ pub(crate) fn expand(root: &std::path::Path, sources: &mut Vec<Source>, graph: &
         {
             continue;
         }
-        match make(root, source, graph, &libraries) {
+        let made = match &sets {
+            Ok(sets) => make(root, source, graph, sets, &libraries),
+            Err(e) => Err(e.clone()),
+        };
+        match made {
             Ok((doc, model)) => {
                 source.scene = Some(std::sync::Arc::new(doc));
                 models.extend(model);

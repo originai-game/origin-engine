@@ -336,6 +336,25 @@ impl Mesh {
         og_shape_tools::join_clips(&self.imported.parts).map_err(failed)
     }
 
+    /// The parts' materials, each with the names of the parts that have it,
+    /// names aside, in the order of their first parts.
+    pub fn materials(&self) -> Vec<(Material, Vec<&str>)> {
+        let mut out: Vec<(Material, Vec<&str>)> = Vec::new();
+        for p in &self.imported.parts {
+            let same = |m: &Material| {
+                *m == Material {
+                    name: m.name.clone(),
+                    ..p.material.clone()
+                }
+            };
+            match out.iter_mut().find(|(m, _)| same(m)) {
+                Some((_, parts)) => parts.push(&p.name),
+                None => out.push((p.material.clone(), vec![&p.name])),
+            }
+        }
+        out
+    }
+
     /// The material the joined solid is written with, the glTF factors
     /// its file left unset (glTF's defaults), and what could not be kept.
     /// Parts whose materials agree (names aside) give theirs; parts that

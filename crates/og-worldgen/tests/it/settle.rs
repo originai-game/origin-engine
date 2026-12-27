@@ -46,6 +46,7 @@ fn hillside_roads() -> Roads {
         deep_at: 0.0,
         sea: None,
         vary: Default::default(),
+        surfaces: vec![],
         section: Section {
             parts: [("deck", 2.5), ("shoulder", 1.0)]
                 .map(|(name, width)| Part {
@@ -495,7 +496,7 @@ fn a_bridge_keeps_its_place_past_points_given_twice() {
         fords: vec![[1, 3], [5, 6]],
         ends: [0, 1],
     };
-    let laid = Grader::new(&lattice, region)
+    let laid = Grader::new(&lattice, region, &[])
         .lay(
             &mut field,
             &road,

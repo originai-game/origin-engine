@@ -55,6 +55,44 @@ pub(super) struct Cascade {
     pub variance: f64,
 }
 
+impl Cascade {
+    /// The mean square slope left of it in a surface read over `texel` metres:
+    /// each wave as the mean over a texel (the mips') keeps it, read between
+    /// texels anywhere (the bilinear filter's).
+    pub fn held(&self, texel: f64) -> f64 {
+        let n = (self.amplitudes.len() as f64).sqrt() as usize;
+        let own = self.tile / n as f64;
+        let level = (texel / own).log2().clamp(0.0, (n as f64).log2());
+        let mips = [level.floor(), level.ceil()].map(|l| l.exp2());
+        // Along an axis, by the wave's turn over one of the tile's own texels.
+        let along: Vec<[f64; 2]> = (0..n)
+            .map(|i| {
+                let half = PI * f64::from(signed(i, n)) / n as f64;
+                mips.map(|across| {
+                    let mean = match half.sin() {
+                        0.0 => 1.0,
+                        sin => (half * across).sin() / (across * sin),
+                    };
+                    mean * ((2.0 + (2.0 * half * across).cos()) / 3.0).sqrt()
+                })
+            })
+            .collect();
+        let dk = 2.0 * PI / self.tile;
+        let mut held = 0.0;
+        for (i, a) in self.amplitudes.iter().enumerate() {
+            let e = f64::from(a[0]).powi(2) + f64::from(a[1]).powi(2);
+            if e > 0.0 {
+                let (x, z) = (i % n, i / n);
+                let [low, high] = [0, 1].map(|m| along[x][m] * along[z][m]);
+                let keep = low + (high - low) * level.fract();
+                let turns = f64::from(signed(x, n)).powi(2) + f64::from(signed(z, n)).powi(2);
+                held += e * turns * (dk * keep).powi(2);
+            }
+        }
+        held
+    }
+}
+
 /// A field's spectrum: its cascades and the horizontal displacement's
 /// scale λ.
 #[derive(Clone, Debug)]
@@ -272,5 +310,45 @@ pub(super) fn build(
         texels,
         cascades,
         lambda,
+    }
+}
+
+/// What a surface read over a texel moves by, off the very mips it reads, is
+/// what a cascade is said to hold over it.
+#[test]
+fn a_texel_holds_the_slopes_its_mips_do() {
+    use og_core::half::f16_to_f32;
+    let state = og_env::ocean::SeaState {
+        wind: glam::Vec2::new(5.0, -18.0),
+        fetch: 60_000.0,
+        swell: None,
+        choppiness: 0.85,
+    };
+    let sea = SeaSpectrum::of(&state);
+    let n = 64;
+    let spectrum = build(&sea, 1.5, 4.0, 1.0, n, 1, 1.0);
+    let cascade = &spectrum.cascades[0];
+    let mips = super::fft_cpu::transform(&spectrum, 0.3);
+    for level in [0, 2, 3] {
+        let side = (n >> level) as usize;
+        // The displacement's divergence: with λ 1, as much as the slope.
+        let texel = |x: usize, z: usize| {
+            let read = |layer: usize, channel: usize| {
+                let at = (layer * side + z % side) * side + x % side;
+                f64::from(f16_to_f32(mips[level][4 * at + channel]))
+            };
+            read(0, 3) + read(1, 2)
+        };
+        let mut sum = 0.0;
+        for i in 0..20_000 {
+            let [x, z] =
+                [0.7548776662, 0.5698402910].map(|r| (f64::from(i) * r).fract() * side as f64);
+            let (ix, iz, fx, fz) = (x as usize, z as usize, x.fract(), z.fract());
+            let row = |z| texel(ix, z) * (1.0 - fx) + texel(ix + 1, z) * fx;
+            sum += (row(iz) * (1.0 - fz) + row(iz + 1) * fz).powi(2);
+        }
+        let read = sum / 20_000.0;
+        let held = cascade.held(cascade.tile / side as f64);
+        assert!((held / read - 1.0).abs() < 0.05, "{level}: {held} {read}");
     }
 }

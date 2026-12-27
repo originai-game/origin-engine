@@ -103,6 +103,7 @@ fn placed(
         transform,
         layers: t.layers.clone(),
         height_blend: t.height_blend,
+        tracks: t.tracks,
         cast_shadows: v.cast_shadows && t.cast_shadows,
         lod: TerrainLod {
             spacing: if v.lod_spacing > 0.0 {
@@ -589,11 +590,14 @@ fn cover_placement(
         moisture: [v.moisture_min, v.moisture_max],
         moisture_fade: v.moisture_fade,
         density_map,
+        individual: [0, 1],
     }
 }
 
 /// An og.GroundCover with an og.CoverModel into the scene's scattered
-/// copies: the model's parts as one copy, the first placing it.
+/// copies: the model's parts as one copy, the first placing it. A plant's
+/// set shares out the copies the cover places; an instance set's copies
+/// each name their own plant.
 fn cover_model(
     rs: &mut RenderState,
     e: u64,
@@ -603,22 +607,52 @@ fn cover_model(
     instances: Option<og_render::ScatterInstances>,
     density_map: Option<og_render::TextureHandle>,
 ) {
-    let skip = |rs: &mut RenderState, issue: String| {
-        rs.notes
-            .push(format!("og.CoverModel on entity {e}: {issue}"));
-        rs.terrain.scatter_issues.insert(e, issue);
-    };
-    // Hidden as its og.Model entities are (its streaming group not resident).
+    let mut models = vec![m.model];
+    if instances.is_none() {
+        models.extend(rs.individuals.get(&m.model).into_iter().flatten());
+    }
+    // Hidden as its og.Model entities are (its streaming group, which a set
+    // shares, not resident).
     let mut waiting = std::collections::BTreeSet::new();
-    if crate::world::stream::model_hidden(&rs.decoded, &rs.fx.models, m.model, &mut waiting) {
+    let hidden = models.iter().any(|&model| {
+        crate::world::stream::model_hidden(&rs.decoded, &rs.fx.models, model, &mut waiting)
+    });
+    if hidden {
         crate::world::stream::say_waiting(&mut rs.waiting_groups, waiting);
         return;
     }
-    let Some(model) = rs.models.get(&m.model) else {
-        skip(rs, "model names no loaded glTF (og.load.gltf)".into());
-        return;
+    let made: Result<Vec<_>, &str> = models.iter().map(|&m| model_parts(rs, m)).collect();
+    let made = match made {
+        Ok(made) => made,
+        Err(issue) => {
+            rs.notes
+                .push(format!("og.CoverModel on entity {e}: {issue}"));
+            rs.terrain.scatter_issues.insert(e, issue.into());
+            return;
+        }
     };
-    let lods = rs.model_lods.get(&m.model);
+    let of = made.len() as u32;
+    for (which, (parts, impostor)) in (0..).zip(made) {
+        for (level, _) in parts.iter().flat_map(|p| p.2.into_iter().flatten()) {
+            rs.geo.make_level(&mut rs.scene, level);
+        }
+        let scatter = og_render::TerrainScatter {
+            individual: [which, of],
+            ..cover_placement(v, m.sway, m.density, density_map)
+        };
+        push_parts(rs, e, terrain, scatter, impostor, instances, parts);
+    }
+}
+
+/// What a copy of model `asset` draws, and its impostor.
+fn model_parts(
+    rs: &RenderState,
+    asset: u64,
+) -> Result<(Vec<CoverPart>, Option<og_render::Impostor>), &'static str> {
+    let Some(model) = rs.models.get(&asset) else {
+        return Err("model names no loaded glTF (og.load.gltf)");
+    };
+    let lods = rs.model_lods.get(&asset);
     let card = lods.and_then(|l| l.impostor.as_ref()).map(|i| i.1);
     let mut parts: Vec<CoverPart> = Vec::new();
     let mut seen = Vec::new();
@@ -658,15 +692,9 @@ fn cover_model(
         ));
     }
     if parts.is_empty() {
-        skip(rs, "model has no mesh".into());
-        return;
+        return Err("model has no mesh");
     }
-    let impostor = lods.and_then(|l| l.impostor.map(|i| i.0));
-    for (level, _) in parts.iter().flat_map(|p| p.2.into_iter().flatten()) {
-        rs.geo.make_level(&mut rs.scene, level);
-    }
-    let scatter = cover_placement(v, m.sway, m.density, density_map);
-    push_parts(rs, e, terrain, scatter, impostor, instances, parts);
+    Ok((parts, lods.and_then(|l| l.impostor.map(|i| i.0))))
 }
 
 /// An og.GroundCover with an og.CoverMesh into the scene's scattered

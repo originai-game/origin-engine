@@ -86,6 +86,13 @@ impl Envelope {
         })
     }
 
+    /// Itself moved `by` of its radius along the level `ahead`.
+    pub fn shifted(mut self, by: f64, ahead: DVec3) -> Self {
+        self.axis[0] += by * self.radius * ahead.x;
+        self.axis[1] += by * self.radius * ahead.z;
+        self
+    }
+
     pub fn height(&self) -> f64 {
         self.top - self.base
     }

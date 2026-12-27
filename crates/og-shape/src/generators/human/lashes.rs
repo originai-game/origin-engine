@@ -39,12 +39,9 @@ pub(super) fn strand(out: &mut Strands, way: &[(DVec3, DVec3)], thick: f64) {
     }
 }
 
-/// One eye's lashes on lids at `now`, rooted where `rest` puts them, so every
-/// expression has the same hairs. `side`: 1 the left eye, -1 the right.
-pub(super) fn lashes(m: &Model, rest: &[DVec3], now: &[DVec3], side: f64) -> Strands {
+pub(super) fn lids(m: &Model, rest: &[DVec3], side: f64) -> [Vec<usize>; 2] {
     let group = |n: &str| m.head_groups.mask(n);
     let bits = &m.head_groups.bits;
-    let mut out = Strands::default();
     // The outer skin and the socket's lining share the lids' edge.
     let mut ring: Vec<usize> = (0..rest.len())
         .filter(|&i| {
@@ -54,7 +51,7 @@ pub(super) fn lashes(m: &Model, rest: &[DVec3], now: &[DVec3], side: f64) -> Str
         })
         .collect();
     if ring.len() < 4 {
-        return out;
+        return Default::default();
     }
     let middle = ring.iter().map(|&i| rest[i]).sum::<DVec3>() / ring.len() as f64;
     let turn = |i: usize| atan2(rest[i].y - middle.y, rest[i].x - middle.x);
@@ -77,6 +74,19 @@ pub(super) fn lashes(m: &Model, rest: &[DVec3], now: &[DVec3], side: f64) -> Str
     let height = |l: &[usize]| l.iter().map(|&i| rest[i].y).sum::<f64>() / l.len() as f64;
     if height(&upper) < height(&lower) {
         core::mem::swap(&mut upper, &mut lower);
+    }
+    [upper, lower]
+}
+
+/// One eye's lashes on lids at `now`, rooted where `rest` puts them, so every
+/// expression has the same hairs. `side`: 1 the left eye, -1 the right.
+pub(super) fn lashes(m: &Model, rest: &[DVec3], now: &[DVec3], side: f64, size: f64) -> Strands {
+    let group = |n: &str| m.head_groups.mask(n);
+    let bits = &m.head_groups.bits;
+    let mut out = Strands::default();
+    let [upper, lower] = lids(m, rest, side);
+    if upper.is_empty() {
+        return out;
     }
     let ball = group(if side > 0.0 { "left_eye" } else { "right_eye" });
     let eye: Vec<DVec3> = (0..now.len())
@@ -114,7 +124,8 @@ pub(super) fn lashes(m: &Model, rest: &[DVec3], now: &[DVec3], side: f64) -> Str
             let long = if top { 0.0074 } else { 0.0042 }
                 * pow(full, 0.55)
                 * (0.72 + 0.45 * t)
-                * rng.range(0.68, 1.08);
+                * rng.range(0.68, 1.08)
+                * size;
             let start = (away
                 + DVec3::X * (side * fan)
                 + DVec3::new(0.0, if top { -0.12 } else { -0.42 }, 0.12))
@@ -133,7 +144,7 @@ pub(super) fn lashes(m: &Model, rest: &[DVec3], now: &[DVec3], side: f64) -> Str
                     (at, d)
                 })
                 .collect();
-            strand(&mut out, &way, thick);
+            strand(&mut out, &way, thick * size);
         }
     }
     out

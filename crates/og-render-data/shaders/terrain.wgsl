@@ -43,7 +43,7 @@ struct TerrainUniform {
   origin: vec4<f32>,    // xyz: the terrain's centre in the world, w: layers
   extent: vec4<f32>,    // xy: size along x and z (m), zw: samples along x and z
   params: vec4<f32>,    // x: height blend, y: 1 with a control map, z: 1 with holes, w: 1 with horizon shadows
-  tiles: vec4<f32>,     // x: quads per tile, y: control texels per tile, z: pyramid levels, w: control pages (four layers each)
+  tiles: vec4<f32>,     // x: quads per tile, y: control texels per tile, z: pyramid levels, w: control pages (four layers each, then the tracks')
   displace: vec4<f32>,  // x: the displacement's reach (the terrain's horizontal metres, 0: none), y: world metres per unit of the terrain's y, z: the terrain's y in its horizontal metres, w: lying snow's lift (world m, terrain.rs snow_lift)
   view_proj: mat4x4<f32>,       // unjittered (prepass velocity)
   prev_view_proj: mat4x4<f32>,
@@ -62,6 +62,13 @@ struct TerrainUniform {
   // its first word, y how many samples wide (0: none), z the control
   // channels each of its cells holds (cover_ground.wgsl).
   ring: vec4<u32>,
+  // How its roads' ruts are drawn (terrain_tracks.wgsl; TrackLook): x
+  // brighter, y smoother, z the depth they are shaded (m), w the loose
+  // ground's darkening.
+  track: vec4<f32>,
+  // x: how far their edges stray, y: how slick soft ground is, z: 1 where
+  // the control map's last page is its tracks.
+  track_edge: vec4<f32>,
 };
 
 // A terrain stamp's draw (terrain.rs TerrainStampDraw; bound as group 2
@@ -338,7 +345,7 @@ fn tile_maps(lvl: u32, r: TileRef, u: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -
     // Page p of slot s is layer s · pages + p; only the pages the layers use.
     let pages = u32(terrain.tiles.w);
     let used = (u32(terrain.origin.w) + 3u) / 4u;
-    for (var p = 0u; p < min(pages, used); p++) {
+    for (var p = 0u; p < min(pages - u32(terrain.track_edge.z), used); p++) {
       m.control[p] = textureSampleGrad(control_map, map_sampler, uv, i32(r.slot * f32(pages) + f32(p)), gx * ck, gy * ck);
     }
   }

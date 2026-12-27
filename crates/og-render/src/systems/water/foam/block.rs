@@ -30,13 +30,17 @@ const CELLS_LENGTH: f64 = 6.0;
 const CELLS_PERIOD: f64 = 256.0;
 const CELLS_SPEED: f32 = 0.01;
 
+/// The texels a field's levels have (m).
+pub(crate) const TEXELS: [f64; 3] = [FINEST, FINEST * RATIO, SINGLE];
+
+/// Which of [`TEXELS`] level `level` of a field of `levels` has.
+pub(super) fn size(levels: u32, level: usize) -> usize {
+    if levels <= 1 { 2 } else { level }
+}
+
 /// Level `level`'s texel (m) in a field of `levels` levels.
 pub(super) fn texel(levels: u32, level: usize) -> f64 {
-    if levels <= 1 {
-        SINGLE
-    } else {
-        FINEST * RATIO.powi(level as i32)
-    }
+    TEXELS[size(levels, level)]
 }
 
 /// The camera's texel on each level (absolute world xz over the texel).

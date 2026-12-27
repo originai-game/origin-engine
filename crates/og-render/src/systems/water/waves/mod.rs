@@ -315,6 +315,15 @@ impl WaveSystem {
         Some((slot.map_or(&self.calm, |s| &self.fields[s].view), *g))
     }
 
+    /// The variance of the Jacobian that field gives a surface read over each
+    /// of the foam's [`TEXELS`](super::foam::TEXELS).
+    pub fn held(&self, body: usize) -> [f32; super::foam::TEXELS.len()] {
+        let slot = self.bodies.get(body).and_then(|(slot, _)| *slot);
+        slot.map_or(Default::default(), |s| {
+            self.fields[s].held.map(|h| h as f32)
+        })
+    }
+
     /// Each body's field: a sea's state among the nearest
     /// [`MAX_SEA_FIELDS`] distinct ones in view, the inland field for a
     /// lake or a river.

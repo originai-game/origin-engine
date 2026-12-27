@@ -98,6 +98,16 @@ pub struct RigidBody {
     #[og::unit(m)]
     #[og::tunable]
     pub centerOfMass: Vector3,
+    /// Principal moments about the body's local axes in kg m², independent of scale. Zero vector uses collider inertia. Otherwise supply positive x, y, z (2D uses only z).
+    pub inertia: Vector3,
+    /// On a kinematic body without a character controller, move to the target in one tick, pushing dynamic bodies. Overrides Velocity until cleared. Writing Transform still teleports.
+    pub useTarget: bool,
+    /// World position to reach this tick when useTarget is true.
+    #[og::worldspace(world)]
+    #[og::unit(m)]
+    pub targetPosition: Vector3,
+    /// World rotation to reach this tick, along the shortest arc.
+    pub targetQuaternion: Quaternion,
     /// How fast the air carries the body (0: not at all): its velocity closes on the air's where it is, og.Wind and every og.WindMotor reaching it. In still air it slows the body like linearDamping.
     #[og::min(0)]
     #[og::max(100)]
@@ -456,6 +466,7 @@ pub struct JointBroken {
 }
 
 /// What a collider's contacts do beyond its og.Collider: a one-way platform, a conveyor belt, friction and restitution of its own, entities it passes through. Put it on the collider's entity (a static collider, a body, or a compound child). The solver reads a table of the hooks frozen at the start of the step, on its worker threads: hooks are data, not game callbacks, and run the same on both hosts and in every replay.
+/// Rope, cloth, garment, soft-body and fluid points meet colliders as layer 1 with all layers accepted, in both collision and solver groups. They respect oneWay and surfaceVelocity on the collider (or its parent body), and ignore on either entity. They keep their own friction and bounce rules.
 #[og::component]
 pub struct ContactHook {
     /// A one-way surface: solid only to what is on this side of it, within 45° (world space; up for a platform jumped through from below). What came in from elsewhere passes until it is clear of it. Zero is off.

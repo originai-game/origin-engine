@@ -362,6 +362,7 @@ pub enum SoftBodyShape {
 pub struct SoftBodyShape;
 
 /// An XPBD soft volume with explicit velocities, area-lumped masses, edge constraints and centroid-relative signed volume (2D: area). tetraStiffness enables local hydrostatic volume constraints on a centroid fan. Solid contacts exchange momentum with dynamic bodies. Built at the entity's world pose when its shape or mesh revision changes. Points are world state; og.physics.softBodyPoints reads them and material draws the surface.
+/// Gameplay volumes also contact other volumes, cloth, garments, rope links and fluid particles once per tick. Set thickness to zero to disable contact or put the other entity in og.ContactHook.ignore. This is discrete contact: keep motion per tick below the combined contact radii for thin or fast surfaces.
 #[og::component]
 pub struct SoftBody {
     /// sphere, box or mesh.

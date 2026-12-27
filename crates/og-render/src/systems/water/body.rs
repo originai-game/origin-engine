@@ -110,6 +110,8 @@ pub struct SeaForm {
     pub size: Vec2,
     /// Its seabed: the waves shoal and break over it and run up the shore.
     pub shore: Option<WaterShore>,
+    /// How much spray and spindrift its breaking crests throw (0: none).
+    pub mist: f32,
 }
 
 /// Still water within an outline: a lake, a pond, a pool. Its waves are
@@ -150,8 +152,9 @@ pub enum LakeOutline {
 /// A river along a course (`og_env::river`: its centreline in the scene's
 /// frame, its width, speed and whiteness along it; the record the tick
 /// drifts floaters with). Where the course
-/// drops steeper than 45 degrees the water falls: the renderer draws the
-/// curtain, the pool, the mist and the spray.
+/// drops steeper than 45 degrees, and farther than the water over the lip
+/// is deep, the water falls: the renderer draws the curtain, the pool, the
+/// mist and the spray.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RiverForm {
     pub course: Arc<og_env::river::River>,

@@ -5,6 +5,7 @@ use crate::schema::*;
 use crate::{ShapeKey, Shared};
 use og_core::glam::{Quat, Vec3};
 use og_core::{Error, ErrorKind, Result};
+use rapier3d::control::PidController;
 use rapier3d::parry;
 use rapier3d::parry::partitioning::{Bvh, BvhBuildStrategy};
 use rapier3d::parry::query::{Contact, ShapeCastOptions, contact};
@@ -12,6 +13,16 @@ use rapier3d::prelude as rp;
 use std::collections::BTreeMap;
 
 pub(crate) const PROFILE_NAME: &str = "3D";
+
+fn feature(f: parry::shape::FeatureId) -> (u32, u32) {
+    use parry::shape::FeatureId::*;
+    match f {
+        Unknown => (0, 0),
+        Vertex(i) => (1, i),
+        Edge(i) => (2, i),
+        Face(i) => (3, i),
+    }
+}
 
 impl crate::PhysicsSystem {
     /// Bound the actual solid pieces separately, so a gap under a branch or
@@ -930,6 +941,7 @@ mod tests {
     ) -> ext::PointWorld<'a> {
         ext::PointWorld {
             world,
+            hooks: None,
             handles: None,
             forces,
             air,
@@ -1020,7 +1032,7 @@ mod tests {
         let air = og_env::air::Air::default();
         let reactions = Mutex::new(Vec::new());
         let pw = point_world(&w, &forces, &air, &reactions);
-        let near = ext::Near::new(&pw);
+        let near = ext::Near::new(&pw, 0);
 
         // Resting right on top of the tilted subshape (len == 0): must return
         // the tilted face normal, not the fallback Vec3::Y.
@@ -1112,7 +1124,7 @@ mod tests {
         let air = og_env::air::Air::default();
         let reactions = Mutex::new(Vec::new());
         let pw = point_world(&w, &forces, &air, &reactions);
-        let near = ext::Near::new(&pw);
+        let near = ext::Near::new(&pw, 0);
 
         // Resting directly on the sloped heightfield at (2.0, 1.0, 0.0): len == 0
         // must prefer heightfield_surface normal (-0.5, 1, 0).normalize().

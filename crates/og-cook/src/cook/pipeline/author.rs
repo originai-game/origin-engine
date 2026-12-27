@@ -366,15 +366,22 @@ pub(crate) fn models(
                 crate::cook::source_path::checked(&module_root, path).map_err(|e| e.to_string())?;
             std::fs::read(checked).map_err(|e| format!("{path}: {e}"))
         };
-        source.authored_model = Some(std::sync::Arc::new(
-            model_text::Prepared::new(input, source.bytes.clone(), &read).map_err(|e| {
-                CookError(
-                    source_content::diagnostic(content.source(), &entry.file, "", e).to_string(),
-                )
-            })?,
-        ));
+        let model = model_text::Prepared::new(input, source.bytes.clone(), &read).map_err(|e| {
+            CookError(source_content::diagnostic(content.source(), &entry.file, "", e).to_string())
+        })?;
+        // A plant's other individuals: models beside its own.
+        let others: Vec<Source> = (model.others().into_iter().enumerate())
+            .map(|(i, other)| {
+                let mut s = declaration(root, entry, &model::MODEL, source.bytes.clone());
+                s.rel = og_bundle::runtime::individual_id(&entry.id, i + 1);
+                s.authored_model = Some(std::sync::Arc::new(other));
+                s
+            })
+            .collect();
+        source.authored_model = Some(std::sync::Arc::new(model));
         prepared.insert(entry.id.clone(), content);
         sources.push(source);
+        sources.extend(others);
     }
     Ok(())
 }
@@ -458,7 +465,7 @@ pub(crate) fn sources(
             "model" | "materials" | "look" | "pack" | "theme" | "layout"
         ) {
             let prefix = format!("{}#", entry.id);
-            let outputs = if matches!(entry.factory.as_str(), "materials" | "theme") {
+            let outputs = if matches!(entry.factory.as_str(), "materials" | "theme" | "model") {
                 sources
                     .iter()
                     .filter_map(|s| {

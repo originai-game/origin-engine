@@ -145,12 +145,7 @@ pub(crate) fn covers_of(
         if !grown.contains(&Grown::Copies(p)) {
             continue;
         }
-        let parts: Vec<&crate::scatter::ScatterDraw> = all
-            .iter()
-            .zip(&slots)
-            .filter(|&(_, &slot)| slot == p)
-            .map(|(d, _)| d)
-            .collect();
+        let parts = crate::scatter::ScatterDraw::plant(all, &slots, p);
         if let Some(mut c) = cover_of(scene, &s, &parts, focal, &budget, looks) {
             if c.reach == Reach::Canopy {
                 // Its job's reach is its chain's radii and footprints,

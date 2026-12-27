@@ -38,6 +38,7 @@ pub mod collide;
 pub mod compare;
 pub mod decimate;
 pub mod export;
+mod face;
 pub mod measure;
 pub mod place;
 pub mod preview;

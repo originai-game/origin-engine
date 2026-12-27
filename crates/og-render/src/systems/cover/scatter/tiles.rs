@@ -57,6 +57,7 @@ pub(super) fn ground(c0: i64, r0: i64, n: i64, halo: i64, field: Field) -> Terra
             width: side,
             height: side,
             rgba: texels.concat().into(),
+            tracks: false,
         }),
         holes: Some(cut(0)),
         halo: (halo > 0).then(|| TerrainHalo {
@@ -160,6 +161,12 @@ pub(super) fn scene(parts: Vec<(TerrainData, Vec2)>, cell: f32) -> RenderScene {
 /// Every copy placed for `scene` on the GPU, as its pool holds it: its
 /// cover, then its place in the frame.
 pub(super) fn placed(renderer: &mut Renderer, scene: &RenderScene) -> Vec<(u64, Vec3)> {
+    let id = |(d, at): (usize, Vec3)| (scene.world.scatters[d].id, at);
+    drawn(renderer, scene).into_iter().map(id).collect()
+}
+
+/// [`placed`], each copy with the scatter that draws it.
+fn drawn(renderer: &mut Renderer, scene: &RenderScene) -> Vec<(usize, Vec3)> {
     // The placement's pipelines are made beside the first frames.
     let mut held = (0, 0);
     while held.1 < 4 {
@@ -177,14 +184,14 @@ pub(super) fn placed(renderer: &mut Renderer, scene: &RenderScene) -> Vec<(u64, 
     let mut out = Vec::new();
     for (key, chunk) in &r.chunks {
         // Chunks of a scene drawn before are kept a while.
-        let Some(d) = r
+        let Some(index) = r
             .shared
             .iter()
             .position(|k| k.as_ref() == Some(&key.scatter))
-            .map(|i| &scene.world.scatters[i])
         else {
             continue;
         };
+        let d = &scene.world.scatters[index];
         let at = scene.world.terrains[d.terrain].transform.w_axis.truncate();
         let Some(buffer) = &chunk.buffer else {
             continue;
@@ -208,7 +215,7 @@ pub(super) fn placed(renderer: &mut Renderer, scene: &RenderScene) -> Vec<(u64, 
         let words: &[f32] = bytemuck::cast_slice(&bytes);
         let count = words[crate::cover_place::TAIL as usize / 4 + 1].to_bits() as usize;
         for c in words.as_chunks::<16>().0.iter().take(count) {
-            out.push((d.id, at + Vec3::new(c[9], c[10], c[11])));
+            out.push((index, at + Vec3::new(c[9], c[10], c[11])));
         }
     }
     out
@@ -317,6 +324,64 @@ fn tiles_grow_the_copies_the_whole_grows() {
                 extra.len(),
                 missing.first(),
                 extra.first()
+            );
+        }
+    }
+}
+
+/// Ways this could fail: a copy is drawn by two of a set's plants or by
+/// none, one plant takes most, or the set clears its own footprint and moves
+/// the copies of the covers placed after it.
+#[test]
+#[ignore = "requires GPU; skipped under OG_RENDERER=none"]
+fn a_set_of_plants_shares_out_the_copies_one_plant_draws() {
+    let field = Field {
+        start: [0, 0],
+        cell: 1.0,
+    };
+    let mut renderer = Renderer::new_blocking(&crate::RenderDesc {
+        width: 64,
+        height: 64,
+        ..Default::default()
+    })
+    .unwrap();
+    let one = scene(whole(field), 1.0);
+    let mut set = scene(whole(field), 1.0);
+    let covers = std::mem::take(&mut set.world.scatters);
+    for d in covers {
+        for which in 0..3 {
+            let mesh = set.add_mesh(og_render_data::shapes::cuboid(Vec3::splat(6.0)));
+            set.world.scatters.push(ScatterDraw {
+                mesh,
+                scatter: TerrainScatter {
+                    individual: [which, 3],
+                    ..d.scatter
+                },
+                ..d
+            });
+        }
+    }
+    let a = placed(&mut renderer, &one);
+    let b = drawn(&mut renderer, &set);
+    let ids: Vec<_> = b
+        .iter()
+        .map(|&(d, at)| (set.world.scatters[d].id, at))
+        .collect();
+    assert!(
+        a.len() > 1000 && a.len() == b.len(),
+        "{} {}",
+        a.len(),
+        b.len()
+    );
+    assert!(missing(&a, &ids).is_empty() && missing(&ids, &a).is_empty());
+    for cover in [1, 2] {
+        let of = |d: usize| b.iter().filter(|c| c.0 == cover * 3 + d).count() as f32;
+        let all = of(0) + of(1) + of(2);
+        for d in 0..3 {
+            assert!(
+                (of(d) / all - 1.0 / 3.0).abs() < 0.08,
+                "{cover} {d}: {}",
+                of(d)
             );
         }
     }

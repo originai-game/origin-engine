@@ -303,7 +303,7 @@ impl RenderScene {
                 d.columns,
                 d.rows,
                 d.holes.is_some(),
-                d.control.as_ref().map(|c| (c.width, c.height, c.pages())),
+                (d.control.as_ref()).map(|c| (c.width, c.height, c.stored(), c.tracks)),
             )
         };
         let in_place = match self.terrain_data.get_mut(i) {

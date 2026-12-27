@@ -445,15 +445,14 @@ fn decimate_solid_meshopt(solid: &Solid, d: &Decimate) -> Result<(Solid, Decimat
     let mut out_uvs: Vec<[DVec2; 3]> = Vec::new();
     let mut out_colors: Vec<CornerColors> = Vec::new();
 
-    // Map each source position to its first surviving face_tags for tag retention.
-    let mut pos_tags: Vec<og_shape::mesh::Tags> = vec![Default::default(); solid.positions.len()];
+    // The names a triangle takes: those the first face of its surface at its
+    // first corner had. (Another surface that meets it there has its own.)
+    let mut tags_at: BTreeMap<(u32, u32), &og_shape::mesh::Tags> = BTreeMap::new();
     for (ti, tri) in solid.triangles.iter().enumerate() {
         let tags = &solid.face_tags[ti];
         if !tags.is_empty() {
             for &vi in tri {
-                if pos_tags[vi as usize].is_empty() {
-                    pos_tags[vi as usize] = tags.clone();
-                }
+                tags_at.entry((vi, solid.surfaces[ti])).or_insert(tags);
             }
         }
     }
@@ -481,7 +480,9 @@ fn decimate_solid_meshopt(solid: &Solid, d: &Decimate) -> Result<(Solid, Decimat
         let nc = map_pos(vc.src_pos);
         out.triangles.push([na, nb, nc]);
         out.surfaces.push(va.surface);
-        out.face_tags.push(pos_tags[va.src_pos as usize].clone());
+        let tags = tags_at.get(&(va.src_pos, va.surface));
+        out.face_tags
+            .push(tags.map_or_else(Default::default, |t| (*t).clone()));
         if has_uvs {
             out_uvs.push([va.uv, vb.uv, vc.uv]);
         }

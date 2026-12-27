@@ -8,6 +8,8 @@
 
 #[path = "vehicle/drivetrain.rs"]
 mod drivetrain;
+#[path = "soft/flex.rs"]
+mod flex;
 mod fluid;
 #[path = "soft/garment.rs"]
 mod garment;

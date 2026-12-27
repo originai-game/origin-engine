@@ -245,6 +245,7 @@ impl RoadBeds {
                     // The macro level paints them.
                     vary: &Vary::EVEN,
                     lies: &[],
+                    spreads: &[],
                     skip: &road.bridges,
                     banks,
                     wide: (dx * dx + dz * dz).sqrt(),
