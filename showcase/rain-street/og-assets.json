@@ -329,6 +329,55 @@
       "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
     },
     {
+      "path": "assets/textures/asphalt-n.png",
+      "sha256": "1e5f4b93dfe5f3a74b4a565bb96f6328b469b2a80c2558225d10cbef33556a0e",
+      "size": 2101726,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/asphalt-orm.png",
+      "sha256": "24111402724a7089c8c55b96e2e1b7e608462d74715efcfd183339e196d73c44",
+      "size": 1582364,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/asphalt.png",
+      "sha256": "898d90ac7827a43377d5c71bb9b32d0ddf57efe955fc8bbb7e6df10f75bb9d3c",
+      "size": 1115518,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/concrete-n.png",
+      "sha256": "33183e878796ce5d9d0a8d59889d770f307a4d27be2a7f3d259adf2b9fc15176",
+      "size": 1563065,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/concrete-orm.png",
+      "sha256": "82087e22e7fd30b8f98f968ebfd156b93d15d4dd699b3ed6537eba824b764b49",
+      "size": 1357210,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/concrete.png",
+      "sha256": "51ecc9058018705a7c2583ba9396bf2f04db29b32dc997bd39e1f1de4dd6a25e",
+      "size": 1197394,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/dark-wood.png",
+      "sha256": "fc5c486a943b5e264be3f240ca17b92705a331b37a9e645fe1d4d39bc6352c7a",
+      "size": 469482,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
       "path": "assets/textures/drawers-n.png",
       "sha256": "72d0a6b993e8f94e78551a2010df9060d592b9ecef74cb839539cb9bb5436dad",
       "size": 2130161,
@@ -551,6 +600,27 @@
       "size": 481620,
       "visibility": "public",
       "source": "origingame-mcp/gpt-image-2.6"
+    },
+    {
+      "path": "assets/textures/wood-n.png",
+      "sha256": "c1af3f2a0b3e3360376bb0928452dff73288d5ac3d2c94155d0e62a7043b2251",
+      "size": 581255,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/wood-orm.png",
+      "sha256": "a9e49cae8e7adc16998cf35b4b846f385e1678a3e7d943578fdbda4c83491a38",
+      "size": 437511,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
+    },
+    {
+      "path": "assets/textures/wood.png",
+      "sha256": "32c0e1d3179c36814a11610e3d409053625ff60450f5870c3323cab52e8c4968",
+      "size": 573070,
+      "visibility": "public",
+      "source": "tools/surfaces.ts (og.procgen.surface)"
     },
     {
       "path": "assets/ui/arrow.png",

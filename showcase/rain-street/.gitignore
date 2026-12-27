@@ -56,6 +56,13 @@ node_modules/
 /assets/props/scale.glb
 /assets/props/stand.glb
 /assets/props/stove.glb
+/assets/textures/asphalt-n.png
+/assets/textures/asphalt-orm.png
+/assets/textures/asphalt.png
+/assets/textures/concrete-n.png
+/assets/textures/concrete-orm.png
+/assets/textures/concrete.png
+/assets/textures/dark-wood.png
 /assets/textures/drawers-n.png
 /assets/textures/drawers-orm.jpg
 /assets/textures/drawers.jpg
@@ -88,6 +95,9 @@ node_modules/
 /assets/textures/walltile-orm.jpg
 /assets/textures/walltile.jpg
 /assets/textures/windows.jpg
+/assets/textures/wood-n.png
+/assets/textures/wood-orm.png
+/assets/textures/wood.png
 /assets/ui/arrow.png
 /assets/ui/chalk.png
 /assets/ui/clip.png

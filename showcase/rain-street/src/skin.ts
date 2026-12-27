@@ -101,6 +101,10 @@ export const SKIN: Skin = {
     menu: { class: "bg-[#e6d7b5] border border-[#8d7a55] shadow-lg p-1 transition duration-150 starting:opacity-0 exit:opacity-0" },
     "menu-item": { class: "px-3 py-1.5 text-lg short:text-base text-fg hover:bg-accent/12 focus-visible:bg-accent/12 selected:text-accent-ink", pieces: { check: "size-4 text-accent-ink" } },
 
+    loading: { class: "h-1 rounded-full bg-white/15", pieces: { fill: "bg-[#ff4a43] rounded-full" } },
+    "loading-night": { class: "bg-[#07090d]" },
+    "loading-line": { class: "text-shadow-none text-[#cfd3cc]" },
+
     "touch-pause": { class: "rounded-full bg-black/45", pieces: { bar: "w-1.5 h-5 rounded-sm bg-[#eef0ea]" } },
   },
 };

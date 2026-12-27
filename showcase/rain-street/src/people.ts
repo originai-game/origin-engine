@@ -28,6 +28,10 @@ export function startPeople(world: World): void {
     const e = spawnPerson(world, who, { x: p.x, y: KERB + 0.02, z: p.z }, p.heading);
     must(world.insert(e, og.Interactable, { priority: 1 }));
   }
+}
+
+/** What moves their faces, once they stand. */
+export function startFaces(world: World): void {
   // Their faces blink; Mei's lids rest low, so she holds them up a little.
   for (const who of FACED) {
     const e = world.find(who)!, skeleton = must(world.get(e, og.Skeleton)).asset, influences = Array.from({ length: 61 }, () => 0);
