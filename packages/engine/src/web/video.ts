@@ -700,7 +700,7 @@ export class VideoStreams {
           const bytes = await r.arrayBuffer();
           w.postMessage({ type: "load", bytes, url: this.fallbackUrl }, [bytes]);
         }).catch((e: unknown) => {
-          this.failure = String(e);
+          this.failure = `this browser decodes no AV1, and the decoder that stands in for it is missing: ${e instanceof Error ? e.message : String(e)}`;
           console.warn(`og.video: ${this.failure}`);
           resolve(false);
         });

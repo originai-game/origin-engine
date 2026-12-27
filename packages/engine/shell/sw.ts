@@ -4,10 +4,10 @@
 // build replaces the old one atomically. A streaming group's pack is not
 // precached: it is cached in the same cache when the engine first fetches it,
 // so a place the player has been plays offline too. `og build` prepends
-// `const OG_SW = { version, files, lazy, single, lanes }` (the hash, the
-// precached relative paths, the packs and long sounds' chunks, and the two
-// engine variants' files)
-// to this file's bundle.
+// `const OG_SW = { version, files, lazy, optional, single, lanes }` (the hash,
+// the precached relative paths, the packs and long sounds' chunks, the
+// capability modules, and the two engine variants' files) to this file's
+// bundle.
 //
 // The engine comes in two variants and a page
 // boots one by the shell's rule (src/web/lanes.ts `laneChoice`: the build
@@ -28,6 +28,9 @@
 // - install: copy into `og-<scope>-<version>` every precached or lazy file whose
 //   content (`OG_SW.hashes`) an older cache of this scope holds (its index,
 //   `og-sw-index.json`), fetch the rest of the precache; a failure keeps the old build.
+//   A capability module (`optional`: a decoder most browsers never load) that cannot be
+//   fetched is reported and left out: what needs it says so when it is used, and it is
+//   cached then if it can be fetched.
 //   CacheStorage is per origin, so the name carries a hash of the registration's scope:
 //   builds served side by side on one origin keep their own caches.
 // - activate: delete this scope's other caches (`og-<scope>-*`, and an older build's
@@ -53,6 +56,7 @@ declare const OG_SW: {
   readonly version: string;
   readonly files: readonly string[];
   readonly lazy?: readonly string[];
+  readonly optional?: readonly string[];
   readonly single?: readonly string[];
   readonly lanes?: readonly string[];
   /** Each file's content (the first 16 hex digits of its sha256), by its relative path. */
@@ -108,7 +112,8 @@ const [mine, other] = "threads" in choice ? [variants.lanes, variants.single] : 
 const packageBase = OG_SW.assets ? new URL(`${OG_SW.assets.replace(/\/$/, "")}/`) : base;
 const href = (f: string) => (/^https?:\/\//.test(f) ? f : new URL(f.replaceAll("#", "%23"), f.startsWith("cooked/") ? packageBase : base).href);
 const urls = new Set([...OG_SW.files, ...mine].map(href));
-const lazy = new Set([...(OG_SW.lazy ?? []), ...other].map(href));
+const optional = (OG_SW.optional ?? []).map(href);
+const lazy = new Set([...[...(OG_SW.lazy ?? []), ...other].map(href), ...optional]);
 const index = new URL("index.html", base).href;
 
 // Each cached file's content by its absolute URL, kept in the cache under
@@ -156,6 +161,10 @@ scope.addEventListener("install", (e) => {
         const left = await carryOver(cache, [...urls]);
         await carryOver(cache, [...lazy]);
         await precache(cache, left);
+        for (const url of optional) {
+          if (await cache.match(url)) continue;
+          await precache(cache, [url]).catch((e: unknown) => console.warn(`the game installs without ${url}, which offline play lacks: ${String(e)}`));
+        }
         await cache.put(INDEX, new Response(JSON.stringify(Object.fromEntries(hashes)), { headers: { "Content-Type": "application/json" } }));
       })
       .then(() => scope.skipWaiting()),
