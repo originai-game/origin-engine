@@ -824,7 +824,7 @@ pub(super) fn named_by(
 /// from the camera: orthographic 3D still needs HDR light.
 pub(crate) fn initial(profile: u32, schema: &str) -> Option<Value> {
     if profile != og_physics::PROFILE_2D {
-        return (schema == "og.PostEffects").then(|| json!({ "ssr": true }));
+        return None;
     }
     match schema {
         "og.RenderSettings" => Some(json!({
@@ -833,7 +833,7 @@ pub(crate) fn initial(profile: u32, schema: &str) -> Option<Value> {
             "autoExposure": false,
             "toneMapping": "none",
         })),
-        "og.PostEffects" => Some(json!({ "ao": false })),
+        "og.PostEffects" => Some(json!({ "ao": false, "ssr": false })),
         "og.GlobalIllumination" => Some(json!({ "enabled": false })),
         _ => None,
     }
