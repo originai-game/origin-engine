@@ -35,7 +35,7 @@ const NORTH = Math.PI, SOUTH = 0, EAST = Math.PI / 2;
 
 test("the case can be solved with no model, after a wrong and a thin accusation", async () => {
   const s = script();
-  s.at(0.5, "ui:activate:#start");
+  s.at(0, "wait:2:state:built==true"); s.at(0, "show:playing");
   s.at(0.5, "expect:state:found==0");
 
   // Through the noodle shop's door on foot, then to the counter.

@@ -8,7 +8,8 @@ import { CHOICES, Case, FACTS, TOPICS, accuse, foundOf, knows, learn, type Fact,
 import { must } from "./must.ts";
 import { FACED } from "./people.ts";
 import { Speaking } from "./player.ts";
-import { runStore, screens } from "./ui.tsx";
+import { runStore } from "./restart.ts";
+import { screens } from "./ui.tsx";
 
 export const Say = defineEvent("Say", { text: str(480) });
 export const Ask = defineEvent("Ask", { fact: str(32) });
@@ -111,7 +112,9 @@ export const Conversation = defineSystem(
 
 /** A mouth moves while its line lasts. Head and eyes hold the detective's while they speak, and every few seconds the eyes leave his for a moment. */
 export const Faces = defineSystem("Faces", { reads: [Talk, og.Transform], writes: [og.Blendshapes, og.LookAt], after: ["Conversation"] }, (_q, _time, world) => {
-  const talk = must(world.resource(Talk)), me = must(world.get(world.find("detective")!, og.Transform)).position;
+  const him = world.find("detective");
+  if (him === null) return;
+  const talk = must(world.resource(Talk)), me = must(world.get(him, og.Transform)).position;
   const beat = world.tick % 350, away = Math.max(0, Math.min(1, (beat - 280) / 8, (350 - beat) / 8));
   for (const who of FACED) {
     const speaking = talk.with === who;

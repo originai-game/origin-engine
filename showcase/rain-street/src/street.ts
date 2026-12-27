@@ -1,7 +1,7 @@
 // The block: one street along x, 6 m of asphalt between two pavements, five
 // buildings a side. Three of them are open at the ground floor, and
 // src/rooms.ts fills those.
-import { math, og, type BuildingDesc, type Color, type Entity, type Geometry, type Material, type Quaternion, type SurfacePattern, type Vector3, type World } from "@origingame/engine";
+import { math, og, type BuildingDesc, type Color, type Entity, type Geometry, type Material, type Quaternion, type Vector3, type World } from "@origingame/engine";
 import { must } from "./must.ts";
 
 export const LAYER_WORLD = 1;
@@ -52,7 +52,7 @@ export const WINDOW_OFF = 1.2;
 /** A door's leaf: how it swings, closed at `yaw`. */
 export interface DoorSpec { name: string; entity: Entity; yaw: number }
 
-type Painted = "mosaic" | "paving" | "plaster" | "shutter" | "terrazzo" | "walltile" | "drawers" | "posters";
+type Painted = "wood" | "asphalt" | "concrete" | "mosaic" | "paving" | "plaster" | "shutter" | "terrazzo" | "walltile" | "drawers" | "posters";
 /** A material of one of the game's own textures, one repeat covering `metres`. */
 export function painted(world: World, name: Painted, metres: number, more: Parameters<typeof og.render.standardMaterial>[1] = {}): Material {
   const repeat = { x: 1 / metres, y: 1 / metres };
@@ -62,18 +62,6 @@ export function painted(world: World, name: Painted, metres: number, more: Param
     normalMap: must(og.load.texture(world, `base/textures/${name}-n`)), normalMapRepeat: repeat,
     roughnessMap: orm, metalnessMapRepeat: repeat, aoMap: orm, aoMapRepeat: repeat,
     ...more,
-  }));
-}
-
-/** A material of the engine's own microstructures. */
-export function surface(world: World, pattern: SurfacePattern, name: string, metres: number, color: Color, relief: number, more: Parameters<typeof og.render.standardMaterial>[1] = {}): Material {
-  const s = must(og.procgen.surface({ pattern, side: 1024, size: { x: metres, y: metres }, relief, color, weathering: 0.4, seed: 7 }));
-  const tex = (kind: "color" | "linear", rgba: Uint8Array, map: string) => must(og.load.imagePixels(world, `rain/${name}-${map}`, { width: s.side, height: s.side, rgba, kind })).texture;
-  const repeat = { x: 1 / metres, y: 1 / metres };
-  const orm = tex("linear", s.orm, "orm");
-  return must(og.render.standardMaterial(world, {
-    map: tex("color", s.albedo, "albedo"), mapRepeat: repeat, normalMap: tex("linear", s.normal, "normal"), normalMapRepeat: repeat,
-    roughnessMap: orm, metalnessMap: orm, metalness: 1, metalnessMapRepeat: repeat, aoMap: orm, aoMapRepeat: repeat, ...more,
   }));
 }
 
@@ -102,8 +90,8 @@ export function kit(world: World): Kit {
     return g;
   };
   return {
-    wood: surface(world, "wood", "wood", 1.2, c(0.2, 0.1, 0.045), 0.002, { weathering: 0, clearcoat: 0.35, clearcoatRoughness: 0.35 }),
-    darkWood: surface(world, "wood", "dark-wood", 1.2, c(0.075, 0.032, 0.018), 0.002, { weathering: 0, clearcoat: 0.5, clearcoatRoughness: 0.28 }),
+    wood: painted(world, "wood", 1.2, { weathering: 0, clearcoat: 0.35, clearcoatRoughness: 0.35 }),
+    darkWood: painted(world, "wood", 1.2, { map: must(og.load.texture(world, "base/textures/dark-wood")), weathering: 0, clearcoat: 0.5, clearcoatRoughness: 0.28 }),
     steel: must(og.render.standardMaterial(world, { color: c(0.5, 0.5, 0.5), metalness: 1, roughness: 0.32 })),
     black: must(og.render.standardMaterial(world, { color: c(0.025, 0.026, 0.028), metalness: 0.4, roughness: 0.45 })),
     box(name, at, size, material, layer = LAYER_WORLD, quaternion) {
@@ -165,9 +153,9 @@ export function buildStreet(world: World, k: Kit): { doors: DoorSpec[]; lips: Ve
   };
 
   // The ground.
-  const asphalt = surface(world, "asphalt", "asphalt", 2.4, c(0.05, 0.05, 0.053), 0.012, { stochastic: 1 });
+  const asphalt = painted(world, "asphalt", 2.4, { stochastic: 1 });
   const paving = painted(world, "paving", 1.6, { color: c(0.62, 0.62, 0.64) });
-  const kerb = surface(world, "concrete", "kerb", 1.5, c(0.2, 0.2, 0.195), 0.004);
+  const kerb = painted(world, "concrete", 1.5);
   const slab = (name: string, x0: number, x1: number, z0: number, z1: number, y: number, material: Material) => {
     const [w, d] = [x1 - x0, z1 - z0];
     const e = must(world.spawn({ name, position: { x: (x0 + x1) / 2, y: 0, z: (z0 + z1) / 2 } }));

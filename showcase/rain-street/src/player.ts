@@ -13,32 +13,45 @@ export const Swing = defineComponent("Swing", { yaw: f32(0), at: f32(0) });
 /** Who he speaks to ("" nobody). src/talk.ts holds what is said. */
 export const Speaking = defineResource("Speaking", { who: str(16, ""), indoors: bool(false) });
 
-export function startPlayer(world: World, doors: readonly DoorSpec[]): void {
+/** His keys and the cameras, which the title already looks through. */
+export function startPlayer(world: World): void {
   must(og.rig.defineInput(world, VIEW));
   const action = (name: string, label: string, controls: string[]) => must(og.input.defineAction(world, { name, label, actionMap: "gameplay", bindings: controls.map((control) => ({ control })) }));
   action("use", "Use", ["KeyE", "pad.x"]);
   CHOICES.forEach((name, i) => action(name, `Question ${i + 1}`, [`Digit${i + 1}`]));
   action("run", "Run", ["ShiftLeft", "pad.leftStick"]);
-  for (const d of doors) must(world.insert(d.entity, Swing, { yaw: d.yaw }));
-  for (const name of Object.keys(THINGS)) must(world.insert(world.find(name)!, og.Interactable, {}));
-
-  const e = spawnPerson(world, "detective", { x: 7.4, y: 0.02, z: 1.6 }, -Math.PI / 2);
-  must(world.insert(e, og.Blendshapes, { autoBlink: true }));
-  must(world.insert(e, og.CharacterController, { mass: 78, stepHeight: 0.24, snapDistance: 0.25 }));
-  must(world.insert(e, og.Interactor, { action: "use", range: 2.1, cone: 1.1, aimMode: "entity", rule: "nearest", eye: { x: 0, y: 1.1, z: 0 }, sight: true, sightMask: LAYER_WORLD }));
-  must(og.rig.attach(world, e, { view: VIEW, fov: 52, distance: 3.1, polar: 1.42, azimuth: Math.PI / 2 - 0.25, shoulder: { x: 0.5, y: 0.05 }, eyeHeight: 1.5 }));
-  must(world.set(e, og.OrbitCamera, { minDistance: 1.4, maxDistance: 4.2, minPolarAngle: 0.8, maxPolarAngle: 1.8, smoothTime: 0.08, collide: true, radius: 0.18, recoverTime: 0.45, collisionMask: LAYER_WORLD, hideWithin: 0.45 }));
   must(world.resource(og.Camera)).near = 0.05;
   // His own view, and the one that frames whoever speaks to him.
-  const walk = must(world.spawn({ name: "view/walk" }));
-  must(world.insert(walk, og.VirtualCamera, { fov: 52, blendTime: 0.6 }));
-  must(world.set(e, og.OrbitCamera, { vcam: walk }));
-  const talk = must(world.spawn({ name: "view/talk" }));
-  must(world.insert(talk, og.VirtualCamera, { enabled: false, priority: 1, fov: 33, blendTime: 0.7, focus: 1.35, focusRange: 0.55 }));
+  must(world.insert(must(world.spawn({ name: "view/walk" })), og.VirtualCamera, { fov: 52, blendTime: 0.6 }));
+  must(world.insert(must(world.spawn({ name: "view/talk" })), og.VirtualCamera, { enabled: false, priority: 1, fov: 33, blendTime: 0.7, focus: 1.35, focusRange: 0.55 }));
   // A soft lamp from over his shoulder, so a face against the light is still read.
   must(world.insert(must(world.spawn({ name: "view/key" })), og.PointLight, { color: { r: 1, g: 0.86, b: 0.7 }, intensity: 0, distance: 3.2, radius: 0.3 }));
   // What the street would send back into the shadowed side of a face, cold and a seventh as strong.
   must(world.insert(must(world.spawn({ name: "view/fill" })), og.PointLight, { color: { r: 0.62, g: 0.78, b: 1 }, intensity: 0, distance: 3.2, radius: 0.5 }));
+}
+
+/** What he can open and look at. */
+export function startThings(world: World, doors: readonly DoorSpec[]): void {
+  for (const d of doors) must(world.insert(d.entity, Swing, { yaw: d.yaw }));
+  for (const name of Object.keys(THINGS)) must(world.insert(world.find(name)!, og.Interactable, {}));
+}
+
+export function spawnDetective(world: World): void {
+  const e = spawnPerson(world, "detective", { x: 7.4, y: 0.02, z: 1.6 }, -Math.PI / 2);
+  must(world.insert(e, og.Blendshapes, { autoBlink: true }));
+  must(world.insert(e, og.CharacterController, { mass: 78, stepHeight: 0.24, snapDistance: 0.25 }));
+  must(world.insert(e, og.Interactor, { action: "use", range: 2.1, cone: 1.1, aimMode: "entity", rule: "nearest", eye: { x: 0, y: 1.1, z: 0 }, sight: true, sightMask: LAYER_WORLD }));
+}
+
+/** The view over his shoulder, once he stands. */
+export function followDetective(world: World): void {
+  const e = world.find("detective")!;
+  must(og.rig.attach(world, e, { view: VIEW, fov: 52, distance: 3.1, polar: 1.42, azimuth: Math.PI / 2 - 0.25, shoulder: { x: 0.5, y: 0.05 }, eyeHeight: 1.5 }));
+}
+
+/** How that view keeps out of walls. */
+export function keepView(world: World): void {
+  must(world.set(world.find("detective")!, og.OrbitCamera, { vcam: world.find("view/walk")!, minDistance: 1.4, maxDistance: 4.2, minPolarAngle: 0.8, maxPolarAngle: 1.8, smoothTime: 0.08, collide: true, radius: 0.18, recoverTime: 0.45, collisionMask: LAYER_WORLD, hideWithin: 0.45 }));
 }
 
 /** While someone speaks, the view stands beside the two of them at the speaker's eyes: head and chest, clear of his back, to the left of the questions. */
