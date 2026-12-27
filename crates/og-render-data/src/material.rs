@@ -795,16 +795,28 @@ impl StandardMaterial {
     /// any lobe or map [`StandardMaterial::is_physical`] draws through the
     /// physical pipelines but the reflectance.
     pub fn has_layers(&self) -> bool {
-        self.clearcoat > 0.0
+        self.layers() != 0
             || self.physical_textures().iter().any(Option::is_some)
-            || self.sheen > 0.0
-            || self.transmission > 0.0
-            || self.iridescence > 0.0
-            || self.anisotropy > 0.0
-            || self.subsurface > 0.0
-            || self.hair > 0.0
-            || self.irisRadius > 0.0
             || self.dispersion > 0.0
+    }
+
+    /// The layers that shade: a bit each, physical.wgsl's `LAYER_*` in turn.
+    /// A map or a dispersion of a layer whose factor is 0 changes nothing.
+    pub fn layers(&self) -> u32 {
+        [
+            self.clearcoat,
+            self.sheen,
+            self.transmission,
+            self.iridescence,
+            self.anisotropy,
+            self.subsurface,
+            self.hair,
+            self.irisRadius,
+        ]
+        .iter()
+        .enumerate()
+        .map(|(bit, &factor)| u32::from(factor > 0.0) << bit)
+        .sum()
     }
 
     /// Whether it refracts the scene behind it (drawn after the opaque
