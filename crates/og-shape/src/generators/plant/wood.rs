@@ -3,13 +3,15 @@
 //! rather than pushed in), the trunk's root flare, bark coordinates that
 //! keep the bark's texels square on every limb.
 
-use super::desc::Bark;
+use super::desc::{Bark, Plant};
 use super::grow::{Limb, Skeleton};
-use super::textures::bark_size;
+use super::textures::{LICHEN, bark_size};
 use super::{PlantMesh, wind_of};
+use crate::generators::Mesh;
 
 use glam::{DQuat, DVec3};
-use og_core::math::double;
+use og_core::math::{double, smoothstep};
+use og_core::noise::perlin3;
 
 /// The side of the bark texture on the wood, in metres: a trunk wraps it
 /// as many whole times as this fits round it.
@@ -203,6 +205,31 @@ pub(super) fn wood(
             let a = first + i * n + j;
             let (b, c, d) = (a + 1, a + n, a + n + 1);
             m.indices.extend([a, c, b, b, c, d]);
+        }
+    }
+}
+
+/// Moss over the wood of `p`: on what looks up, round its stem's foot, and
+/// further up the stem's damp side, which faces -Z.
+pub(super) fn moss(p: &Plant, wood: &mut Mesh) {
+    // Of moss in shade, over the bark it tints. The tint takes the bark's
+    // mean, its lichen counted, so pale crusts under moss are moss too.
+    const MOSS: [f64; 3] = [0.038, 0.052, 0.017];
+    let crust = 0.7 * p.bark.lichen;
+    let tint: [f32; 3] = std::array::from_fn(|k| {
+        let bark = f64::from(p.bark.color[k]);
+        (MOSS[k] / (bark + (LICHEN[k] - bark) * crust).max(1e-3)).min(1.0) as f32
+    });
+    let grown = p.moss as f32;
+    for ((at, n), c) in (wood.positions.iter().zip(&wood.normals)).zip(&mut wood.colors) {
+        let [x, y, z] = at.map(|v| 2.3 * v);
+        let patch = 0.7 * perlin3(p.seed, x, y, z);
+        let damp = (0.25 - 1.25 * n[2]).clamp(0.0, 1.0);
+        let up = 1.0 - at[1] / (0.3 + (1.6 + 6.0 * damp) * grown);
+        let held = (n[1].max(-0.4) + 0.35).max((0.8 + 0.55 * damp) * up.max(-1.0));
+        let share = smoothstep(0.35, 0.95, 1.3 * grown * held + patch * grown);
+        for k in 0..3 {
+            c[k] *= 1.0 + (tint[k] - 1.0) * share;
         }
     }
 }
