@@ -160,9 +160,11 @@ fn grass_curve(height: f32, offset: vec2<f32>, droop_wanted: f32) -> array<vec3<
   let slope = lean * (1.0 + 0.55 * droop_wanted);
   let chord = vec2f(slope, 1.0) * inverseSqrt(1.0 + slope * slope);
   let curl = droop_wanted * chord.x;
-  let stem = vec2f(0.04 * chord.x, 0.34);
-  let arch = vec2f(0.43 * chord.x, 0.68 + 0.25 * curl);
-  let tip = vec2f(chord.x, max(chord.y - 0.62 * curl, 0.0));
+  // What leans past any wind lies along the ground, straight from its root.
+  let lying = smoothstep(1.6, 3.0, slope);
+  let stem = mix(vec2f(0.04 * chord.x, 0.34), chord / 3.0, lying);
+  let arch = mix(vec2f(0.43 * chord.x, 0.68 + 0.25 * curl), chord / 1.5, lying);
+  let tip = vec2f(chord.x, max(chord.y - 0.62 * curl * (1.0 - lying), 0.0));
   let polygon = length(stem) + distance(arch, stem) + distance(tip, arch);
   let scale = 2.0 * height / (length(tip) + polygon);
   let axis = vec3f(dir.x, 1.0, dir.y) * scale;

@@ -116,7 +116,8 @@ impl VegetationBudget {
     /// where no field has blades. Orthographic views have effectively
     /// infinite focal length.
     pub(crate) fn meadow_reach(&self, scene: &crate::RenderScene, focal: f32) -> f32 {
-        let fields = || scene.world.grass.iter().map(|d| &d.grass);
+        let all = scene.world.grass.iter().map(|d| &d.grass);
+        let fields = || all.clone().filter(|g| !g.undergrowth);
         let blades = fields().any(|g| g.texture.is_none());
         fields()
             .filter(|g| g.texture.is_none() == blades)
@@ -128,6 +129,13 @@ impl VegetationBudget {
     /// How far a field of cards is drawn where the meadow ends at `meadow`.
     pub(crate) fn cards_reach(&self, g: &super::blades::Grass, focal: f32, meadow: f32) -> f32 {
         self.stands_to(g, focal).max(40.0).min(meadow)
+    }
+
+    /// How far a field under the meadow's taller ones is drawn: while it
+    /// stands two pixels high.
+    pub(crate) fn undergrowth_reach(&self, g: &super::blades::Grass, focal: f32) -> f32 {
+        let mean = g.tallest() * (1.0 - 0.5 * g.height_variation.clamp(0.0, 1.0));
+        (0.5 * mean * focal).min(45.0).min(self.blade_reach)
     }
 
     /// The distance to which a field's tallest stand averages over four

@@ -255,7 +255,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     }
     // og.GroundCover: what grows over the drawn terrain of the same data,
     // placed and drawn by the renderer; its form is the og.CoverBlades,
-    // og.CoverMesh or og.CoverModel beside it (none: the default blades).
+    // og.CoverMesh or og.CoverModel beside it (none: a meadow's community).
     rs.scene.world.scatters.clear();
     rs.scene.world.grass.clear();
     rs.ids.grass.clear();
@@ -329,18 +329,15 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         } else if let Some(m) = meshes.get(&e) {
             cover_mesh(rs, e, &v, m, terrain, instances, density_map);
         } else if terrain != usize::MAX {
-            let b = blades.get(&e).cloned().unwrap_or_default();
-            let texture = |h: u64| {
-                crate::world::assets::index_of(h as f64).and_then(|i| rs.textures.get(i).copied())
-            };
-            let (blade_tex, height_map) = (texture(b.texture), texture(b.height_map));
-            rs.scene.world.grass.push(og_render::GrassDraw {
-                terrain,
-                grass: og_render::Grass {
-                    layers: v.layers,
-                    edge: v.edge,
-                    noise_scale: v.patch_size,
-                    noise_threshold: v.patch_threshold,
+            let rules = cover_grass(&v, density_map);
+            // A stylised look keeps the one plain grass.
+            let plain = rs.scene.look.stylise.is_active().then(Default::default);
+            let fields = if let Some(b) = blades.get(&e).cloned().or(plain) {
+                let texture = |h: u64| {
+                    crate::world::assets::index_of(h as f64)
+                        .and_then(|i| rs.textures.get(i).copied())
+                };
+                vec![og_render::Grass {
                     density: b.density,
                     height: b.height,
                     height_variation: b.height_variation,
@@ -355,34 +352,33 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                     base_color: rgb(&b.base_color),
                     tip_color: rgb(&b.tip_color),
                     dry_color: rgb(&b.dry_color),
-                    color_variation: v.color_variation,
                     dryness: b.dryness,
                     translucency: b.translucency,
                     roughness: b.roughness,
                     sway: b.sway,
                     stiffness: b.stiffness,
                     flutter: b.flutter,
-                    seasonal: v.seasonal,
-                    seed: v.seed,
                     recovery: b.recovery,
-                    water_depth: [v.water_depth_min, v.water_depth_max],
-                    water_depth_fade: v.water_depth_fade,
-                    shade: [v.shade_min, v.shade_max],
-                    shade_fade: v.shade_fade,
-                    moisture: [v.moisture_min, v.moisture_max],
-                    moisture_fade: v.moisture_fade,
-                    road: [v.road_min, v.road_max],
-                    road_fade: v.road_fade,
-                    slope: [v.slope_min, v.slope_max],
-                    slope_fade: v.slope_fade,
-                    texture: blade_tex,
+                    texture: texture(b.texture),
                     variants: b.variants,
                     variant_by_clump: b.variant_by_clump,
-                    density_map,
-                    height_map,
-                },
-            });
-            rs.ids.grass.push(e);
+                    height_map: texture(b.height_map),
+                    ..rules
+                }]
+            } else {
+                let pictures = *rs
+                    .terrain
+                    .meadow
+                    .get_or_insert_with(|| community::Pictures::draw(&mut rs.scene));
+                community::fields(&v, rules, pictures)
+            };
+            for grass in fields {
+                rs.scene
+                    .world
+                    .grass
+                    .push(og_render::GrassDraw { terrain, grass });
+                rs.ids.grass.push(e);
+            }
         }
     }
     // og.TerrainStamp: meshes drawn with the drawn terrain of the same
@@ -563,6 +559,34 @@ type CoverPart = (
     og_render::ScatterLevels,
     [Option<og_render::MaterialHandle>; og_render::SCATTER_LEVELS - 1],
 );
+
+/// The rules of an og.GroundCover as a field of blades keeps them.
+fn cover_grass(
+    v: &record::GroundCover,
+    density_map: Option<og_render::TextureHandle>,
+) -> og_render::Grass {
+    og_render::Grass {
+        layers: v.layers,
+        edge: v.edge,
+        noise_scale: v.patch_size,
+        noise_threshold: v.patch_threshold,
+        color_variation: v.color_variation,
+        seasonal: v.seasonal,
+        seed: v.seed,
+        water_depth: [v.water_depth_min, v.water_depth_max],
+        water_depth_fade: v.water_depth_fade,
+        shade: [v.shade_min, v.shade_max],
+        shade_fade: v.shade_fade,
+        moisture: [v.moisture_min, v.moisture_max],
+        moisture_fade: v.moisture_fade,
+        road: [v.road_min, v.road_max],
+        road_fade: v.road_fade,
+        slope: [v.slope_min, v.slope_max],
+        slope_fade: v.slope_fade,
+        density_map,
+        ..og_render::Grass::default()
+    }
+}
 
 /// The render placement of an og.GroundCover's copies.
 fn cover_placement(

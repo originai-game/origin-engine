@@ -508,7 +508,9 @@ impl crate::RenderBackend for Watch {
         let t = &scene.world.terrains;
         let shown = t.iter().filter(|t| t.visible).map(|t| t.terrain).collect();
         let grown = scene.world.grass.iter().map(|g| &t[g.terrain]);
-        let grown = grown.filter(|t| t.visible).map(|t| t.terrain).collect();
+        let mut grown: Vec<_> = grown.filter(|t| t.visible).map(|t| t.terrain).collect();
+        // A meadow is several fields.
+        grown.dedup();
         *self.0.borrow_mut() = (shown, grown);
         Ok(())
     }
@@ -523,6 +525,38 @@ impl crate::RenderBackend for Watch {
     ) -> Option<og_render::RgbaImage> {
         None
     }
+}
+
+/// A game drawn in a style of its own keeps the grass it was drawn with.
+#[test]
+fn a_cover_without_a_form_is_a_meadow_but_plain_grass_under_a_stylised_look() {
+    let world = make_engine();
+    crate::set_render_backend(world, Some(Box::new(Watch(Shown::default(), None)))).unwrap();
+    let data = flat(world).data;
+    for component in ["og.Terrain", "og.GroundCover"] {
+        let bare = wire(json!({ "name": component, "bare": true }));
+        let e = og_world_spawn(world, Some(&bare)).unwrap() as f64;
+        og_world_insert(
+            world,
+            e,
+            component.into(),
+            Some(&wire(json!({ "data": data }))),
+        )
+        .unwrap();
+    }
+    let fields = || {
+        tick(world);
+        assert!(crate::og_engine_frame(world, 0.0).ok);
+        let eng = engine(world).unwrap();
+        let grass = eng.render.borrow().scene.world.grass.clone();
+        grass.into_iter().map(|g| g.grass).collect::<Vec<_>>()
+    };
+    assert!(fields().len() > 4);
+    let toon = wire(json!({ "toon": true }));
+    crate::og_engine_write_resource(world, "og.MaterialStyle".into(), &toon).unwrap();
+    let plain = fields();
+    assert_eq!(plain.len(), 1);
+    assert!(plain[0].texture.is_none() && plain[0].height == og_render::Grass::default().height);
 }
 
 #[test]

@@ -85,8 +85,9 @@ fn grass_pose(b: GrassBlade, lod: u32) -> GrassPose {
   let flow = wind_lean(grass_wind_tex, grass_wind(0u), b.root.xz, false, false);
   let last_flow = wind_lean(grass_wind_tex, grass_wind(1u), b.root.xz, true, false);
   r.tones = grass_tones(b, flow);
-  r.bend = clamp((rest + grass_sway(b, face, flow, grass.wind[0].time.x)) * free.x + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
-  r.previous_bend = clamp((rest + grass_sway(b, face, last_flow, grass.wind[1].time.x)) * free.y + prev.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
+  let furthest = max(grass.motion.w, 1.0);
+  r.bend = clamp((rest + grass_sway(b, face, flow, grass.wind[0].time.x)) * free.x + tr.xy, vec2<f32>(-furthest), vec2<f32>(furthest));
+  r.previous_bend = clamp((rest + grass_sway(b, face, last_flow, grass.wind[1].time.x)) * free.y + prev.xy, vec2<f32>(-furthest), vec2<f32>(furthest));
   r.height = vec2f(tall, old_tall) * (1.0 - 0.65 * crushed);
   return r;
 }
