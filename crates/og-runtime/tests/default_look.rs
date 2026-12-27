@@ -14,8 +14,9 @@
 
 use og_render::{RenderDesc, RenderScene};
 use og_runtime::{
-    Dispatch, Fetch, Hooks, RenderBackend, og_engine_create, og_engine_frame, og_game_game,
-    og_host_begin_bundle, render_desc, set_hooks, set_render_backend,
+    Dispatch, Fetch, Hooks, RenderBackend, og_engine_create, og_engine_frame,
+    og_engine_write_resource, og_game_game, og_host_begin_bundle, render_desc, set_hooks,
+    set_render_backend,
 };
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -83,10 +84,18 @@ fn wire(v: Value) -> Vec<u8> {
 /// The look an engine created with `options` draws on its second frame,
 /// and the renderer description it asks for.
 fn drawn(options: Value) -> (Look, RenderDesc) {
+    drawn_with(options, None)
+}
+
+/// [`drawn`] by a game that writes `resource`'s fields first.
+fn drawn_with(options: Value, resource: Option<(&str, Value)>) -> (Look, RenderDesc) {
     set_hooks(Rc::new(NoAssets));
     og_host_begin_bundle();
     let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
     let engine = og_engine_create(game, &wire(options)).unwrap();
+    if let Some((name, fields)) = resource {
+        og_engine_write_resource(engine, name.into(), &wire(fields)).unwrap();
+    }
     let look = Rc::new(RefCell::new(None));
     set_render_backend(engine, Some(Box::new(Recorder(look.clone())))).unwrap();
     for _ in 0..2 {
@@ -111,4 +120,13 @@ fn a_2d_game_that_sets_nothing_draws_the_flat_frame() {
     flat.flat();
     assert_eq!(look, Look::of(&flat));
     assert_eq!(desc.antialias, og_render::Antialias::FLAT);
+}
+
+#[test]
+fn a_game_that_only_sets_the_bounce_s_strength_keeps_it_on_in_3d_and_off_in_2d() {
+    let stronger = || Some(("og.GlobalIllumination", json!({ "intensity": 1.5 })));
+    let (look, _) = drawn_with(json!({}), stronger());
+    assert_eq!(look.post.gi.map(|gi| gi.intensity), Some(1.5));
+    let (look, _) = drawn_with(json!({ "project": { "profile": "2d" } }), stronger());
+    assert_eq!(look.post.gi, None);
 }
