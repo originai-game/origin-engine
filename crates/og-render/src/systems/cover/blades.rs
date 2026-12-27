@@ -408,6 +408,9 @@ pub(crate) enum GrassPass {
     Shadow,
     /// The lit pass over the depth the prepass laid (`post::shares_prepass_depth`).
     LitOver,
+    /// Its depth alone, in a lit pass no prepass laid any for: `LitOver`
+    /// follows it there, so a blade behind others is not lit.
+    Depth,
 }
 
 /// What [`GrassRenderer::new`] builds its pipelines from.
@@ -483,7 +486,7 @@ pub(crate) struct GrassRenderer {
     pcss: bool,
     /// The lit, prepass and shadow pipelines, asked for the first frame a
     /// field is in the scene (gpu/deferred.rs).
-    pipelines: Option<[crate::deferred::Deferred<wgpu::RenderPipeline>; 4]>,
+    pipelines: Option<[crate::deferred::Deferred<wgpu::RenderPipeline>; 5]>,
     /// The fill pipelines (sites, growth, evaluate, scan, compact) over the terrain
     /// layout, the shown blades' (mark, place, list) and the light
     /// grid's, asked for as the draw pipelines are.
