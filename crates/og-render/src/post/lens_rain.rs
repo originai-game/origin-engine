@@ -7,7 +7,8 @@
 //! The drops fall where the drawn rain strikes the glass: none under a roof
 //! (the weather's shelter map), few on a lens held away from the rain's
 //! slant. A fall's mist wets it too, where the wind drives it at the glass
-//! (`FallsFrame::driven`). Presentation only: nothing reads them back.
+//! (`FallsFrame::driven`). Presentation only: nothing reads them back. Glass
+//! no water has struck for [`DRIES`] costs nothing: its pass is not drawn.
 
 use super::{HDR_FORMAT, deferred_fullscreen, float_texture, fullscreen_source, layout_entry};
 use crate::deferred::Deferred;
@@ -15,6 +16,9 @@ use glam::Vec3;
 
 /// As many as a heavy rain keeps on the glass.
 const DROPS: u64 = 1024;
+/// The seconds after which the largest drop (lens_rain_step.wgsl `join`'s
+/// 0.032) has dried to nothing (`run`: 0.00025 a second, to 0.0012).
+const DRIES: f32 = 124.0;
 /// `Drop` in the shaders.
 const DROP_BYTES: u64 = 32;
 
@@ -120,6 +124,8 @@ pub(crate) struct LensRainPasses {
     step_layouts: [wgpu::BindGroupLayout; 3],
     /// The tick the drops stand at (`None`: a dry lens).
     tick: Option<u64>,
+    /// The last tick water struck it.
+    struck: Option<u64>,
     /// The step this frame takes.
     due: Option<Step>,
 }
@@ -136,6 +142,8 @@ pub(crate) struct LensFrame<'a> {
     /// The water of the falls' mist that strikes the glass (m³ to each m²
     /// and second).
     pub mist: f32,
+    /// Whether any water may strike the glass in this frame.
+    pub struck: bool,
     pub tick: u64,
     pub tick_rate: f32,
     pub view: glam::Mat4,
@@ -256,6 +264,7 @@ impl LensRainPasses {
             step,
             step_layouts,
             tick: None,
+            struck: None,
             due: None,
         }
     }
@@ -270,9 +279,12 @@ impl LensRainPasses {
     ) {
         self.due = None;
         let Some(rain) = rain else {
-            self.tick = None;
+            (self.tick, self.struck) = (None, None);
             return;
         };
+        if rain.struck {
+            self.struck = Some(rain.tick);
+        }
         // First seen, or the world went back: a dry lens.
         let last = self.tick.filter(|&last| last <= rain.tick);
         let since = last.map_or(1, |last| rain.tick - last);
@@ -392,6 +404,13 @@ impl LensRainPasses {
         pass.set_vertex_buffer(0, self.drops.slice(..));
         pass.draw(0..6, 0..DROPS as u32);
         2
+    }
+
+    /// Whether the glass may still hold a drop at `tick`.
+    pub fn wet(&self, tick: u64, tick_rate: f32) -> bool {
+        self.struck.is_some_and(|struck| {
+            tick >= struck && (tick - struck) as f32 <= DRIES * tick_rate.max(1.0)
+        })
     }
 
     /// Asks for the step's pipelines; whether they are made.
