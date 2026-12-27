@@ -4014,6 +4014,11 @@ pub struct PlantBarkDesc {
     #[og::min(0.5)]
     #[og::max(8)]
     pub plateLength: f32,
+    /// How much of it pale crusts of lichen cover (0..1).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub lichen: f32,
     /// The bark of the younger wood. None: as below.
     pub upper: Option<PlantUpperBarkDesc>,
 }
@@ -4355,6 +4360,11 @@ pub struct PlantDesc {
     pub loss: PlantLossDesc,
     /// The roots that show at its foot. Applies to named kinds too.
     pub roots: PlantRootsDesc,
+    /// How far moss has grown over its wood (0..1): over what looks up, round the foot of its stem, and higher up the side of it that faces -Z, where it hides the bark's lichen. Applies to named kinds too.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub moss: f32,
     /// How far plants of this description differ. Applies to named kinds too.
     pub variation: PlantVariationDesc,
     /// Which of the unlike plants this description grows: 0 as it is written, 1 and on what age, neighbours, light from one side and storms make of the same species, in the same bark and leaves. A `file.model` plant's `variants` cooks them as a set.

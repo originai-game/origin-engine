@@ -177,6 +177,11 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
         }
     }
     let (mut levels, atlas) = levels::chain(p, &sk, &full, &grown.leaves, &spans);
+    if p.moss > 0.0 {
+        for m in std::iter::once(&mut full).chain(&mut levels) {
+            wood::moss(p, &mut m.wood);
+        }
+    }
     // With cards, the leaves drawn as leaves read the atlas too (its own
     // tile: a blade, needles or white), so one material draws them all.
     let atlas = atlas.map(
@@ -427,6 +432,55 @@ mod tests {
             .iter()
             .filter(|p| Vec2::new(p[0], p[2]).length() > 0.9 * reach);
         assert!(end.map(|p| p[1]).fold(f32::MIN, f32::max) < 0.0);
+    }
+
+    /// Ways this could fail: moss moves the wood, rings the stem evenly or
+    /// grows under limbs, or a far level drops it; lichen covers another share
+    /// of the bark than it is told to.
+    #[test]
+    fn moss_keeps_to_the_damp_side_and_lichen_to_its_share() {
+        let mut p = Kind::Oak.plant().0;
+        let bare = plant(&p, 1.0).unwrap();
+        p.moss = 0.6;
+        let mossy = plant(&p, 1.0).unwrap();
+        assert_eq!(mossy.full.wood.positions, bare.full.wood.positions);
+        let models = (std::iter::once(&mossy.full).chain(&mossy.levels))
+            .zip(std::iter::once(&bare.full).chain(&bare.levels));
+        for (m, b) in models.filter(|(m, _)| !m.wood.positions.is_empty()) {
+            let (m, b) = (&m.wood, &b.wood);
+            // The share of red moss leaves of the bark where `of` holds.
+            let left = |of: &dyn Fn([f32; 3], [f32; 3]) -> bool| {
+                let kept: Vec<f32> = (0..m.positions.len())
+                    .filter(|&i| of(m.positions[i], m.normals[i]))
+                    .map(|i| m.colors[i][0] / b.colors[i][0])
+                    .collect();
+                kept.iter().sum::<f32>() / kept.len() as f32
+            };
+            let stem =
+                |p: [f32; 3]| Vec2::new(p[0], p[2]).length() < 0.6 && (1.0..2.5).contains(&p[1]);
+            let damp = left(&|p, n| stem(p) && n[2] < -0.7);
+            let dry = left(&|p, n| stem(p) && n[2] > 0.7);
+            let above = left(&|p, n| p[1] > 5.0 && n[1] > 0.7);
+            let below = left(&|p, n| p[1] > 5.0 && n[1] < -0.7);
+            assert!(damp < dry - 0.15, "{damp} damp, {dry} dry");
+            assert!(above < below - 0.15, "{above} above, {below} below");
+        }
+
+        let mut bark = p.bark;
+        let clean = bark_texture(&bark).0;
+        for share in [0.2, 0.6] {
+            bark.lichen = share;
+            let crusted = bark_texture(&bark).0;
+            let covered = (crusted
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(clean.as_chunks::<4>().0))
+            .filter(|(a, b)| a != b)
+            .count();
+            let covered = covered as f64 / (clean.len() / 4) as f64;
+            assert!((covered - share).abs() < 0.12, "{covered} of {share}");
+        }
     }
 
     /// Ways this could fail: a face reads both halves of the texture, the

@@ -18,6 +18,9 @@ pub const TUFT_TEXELS: u32 = 256;
 /// The side of the texture broad leaves are cut by, in texels.
 pub const LEAF_TEXELS: u32 = 256;
 
+/// The grey green of a crust of lichen (linear).
+pub(super) const LICHEN: [f64; 3] = [0.3, 0.33, 0.25];
+
 /// A bark texture's texels to a [`super::BARK_TILE`] of wood.
 const BARK_TEXELS: u32 = 256;
 
@@ -534,6 +537,46 @@ fn flakes(x: f64, y: f64) -> Scale {
     }
 }
 
+/// Round spots over the unit square, one to a cell `n` to a side for `share`
+/// of the cells: how far inside the deepest `(u, v)` lies, in cells, negative
+/// off them all.
+fn spots(seed: u32, u: f64, v: f64, n: i64, share: f64) -> f64 {
+    let (x, y) = (u * n as f64, v * n as f64);
+    let (cx, cy) = (x.floor() as i64, y.floor() as i64);
+    let near = (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (cx + dx, cy + dy)));
+    near.fold(-1.0, |deepest, (i, j)| {
+        let (wi, wj) = (i.rem_euclid(n) as u64, j.rem_euclid(n) as u64);
+        let h =
+            og_core::hash::mix64(og_core::hash::mix64(u64::from(seed) ^ wi) ^ wj.rotate_left(23));
+        let mut r = Rng::new((h >> 32) as u32 ^ h as u32);
+        if r.next_f64() >= share {
+            return deepest;
+        }
+        let (dx, dy) = (x - i as f64 - r.next_f64(), y - j as f64 - r.next_f64());
+        let size = r.range(0.2, 0.62);
+        deepest.max(size - (dx * dx + dy * dy).sqrt())
+    })
+}
+
+/// How thickly lichen covers a point of a bark it covers `share` of (0..1),
+/// and its own shade: crusts from a lentil's size to a palm's, run together
+/// where there is much of it, thin at their edges.
+fn lichen(share: f64, u: f64, v: f64) -> (f64, f64) {
+    let push = |k| 0.05 * (fbm(k, u, v, [14, 14], 3) - 0.5);
+    let (x, y) = (u + push(71), v + push(72));
+    // Three sizes, each covering half of what cells it has.
+    let cells = 2.0 * (1.0 - double::pow(1.0 - share, 1.0 / 3.0));
+    let thick = [(73, 6), (74, 14), (75, 31)]
+        .map(|(seed, n)| (spots(seed, x, y, n, cells) / 0.14).clamp(0.0, 1.0))
+        .into_iter()
+        .fold(0.0, f64::max);
+    let grain = fbm(76, u, v, [70, 70], 2);
+    (
+        thick * (0.55 + 0.9 * (grain - 0.2)).clamp(0.0, 1.0),
+        0.8 + 0.5 * (grain - 0.5),
+    )
+}
+
 /// The bark of `b` as two RGBA8 images that tile, and their width and height:
 /// its colour (sRGB, opaque; `b.color` times the pattern's shade) and its
 /// tangent-space normal map (linear; red towards +u round the stem, green
@@ -582,8 +625,15 @@ pub fn bark_texture(b: &Bark) -> (Vec<u8>, Vec<u8>, [u32; 2]) {
                 1.0 - 0.1 * s.fresh,
                 1.0 - 0.4 * s.fresh,
             ];
-            for (c, red) in of.into_iter().zip(red) {
-                colour.push(unorm(srgb(f64::from(c) * s.shade.clamp(0.0, 2.0) * red)));
+            let (crust, tone) = if b.lichen > 0.0 {
+                let [u, v] = [x % n, y].map(|k| (k as f64 + 0.5) / n as f64);
+                lichen(b.lichen, u, v.fract())
+            } else {
+                (0.0, 0.0)
+            };
+            for ((c, red), pale) in of.into_iter().zip(red).zip(LICHEN) {
+                let wood = f64::from(c) * s.shade.clamp(0.0, 2.0) * red;
+                colour.push(unorm(srgb(wood + (pale * tone - wood) * crust)));
             }
             colour.push(255);
             // Each half wraps round on itself.
