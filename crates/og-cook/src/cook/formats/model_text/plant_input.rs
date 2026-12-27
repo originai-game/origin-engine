@@ -138,6 +138,7 @@ pub(super) fn plant(
                 input::BarkPattern::Ringed => BarkPattern::Ringed,
             }),
             plate_length: b.plate_length.unwrap_or(p.bark.plate_length),
+            lichen: b.lichen.unwrap_or(p.bark.lichen),
             upper: match &b.upper {
                 Some(u) => Some(UpperBark {
                     color: u.color,
@@ -258,6 +259,7 @@ pub(super) fn plant(
             bare: r.bare.unwrap_or(0.4),
         };
     }
+    p.moss = d.moss.unwrap_or(0.0);
     if let Some(v) = &d.variation {
         let usual = Variation::default();
         p.variation = Variation {

@@ -108,6 +108,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         reach: f64::from(d.roots.reach),
         bare: f64::from(d.roots.bare),
     };
+    let moss = f64::from(d.moss);
     let variation = Variation {
         height: f64::from(d.variation.height),
         crown: f64::from(d.variation.crown),
@@ -134,6 +135,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
                 lean,
                 loss,
                 roots,
+                moss,
                 variation,
                 canopy,
                 ..p
@@ -205,6 +207,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         lean,
         loss,
         roots,
+        moss,
         variation,
         levels: d.levels,
         level,
@@ -234,6 +237,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
                 wire::PlantBarkPattern::Ringed => BarkPattern::Ringed,
             },
             plate_length: f64::from(d.bark.plate_length),
+            lichen: f64::from(d.bark.lichen),
             upper: d.bark.upper.map(|u| UpperBark {
                 color: [u.color.r, u.color.g, u.color.b],
                 from: f64::from(u.from),

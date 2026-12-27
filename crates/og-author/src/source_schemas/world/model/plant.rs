@@ -20,6 +20,9 @@ input!(Plant {
     loss: Option<Loss>,
     /// Roots that run out from its foot over the ground and into it.
     roots: Option<Roots>,
+    /// How far moss has grown over its wood (0..1): over what looks up, round the foot of its stem, and higher up the side of it that faces -Z, where it hides the bark's lichen.
+    #[schemars(range(min = 0, max = 1))]
+    moss: Option<f64>,
     /// How far plants of this description differ. A file.scatter's copies differ in height, crown width, lean and colour by it, at no mesh of their own; all 0: they are alike.
     variation: Option<Variation>,
     growth: Option<Growth>,
@@ -214,6 +217,9 @@ input!(Bark {
     /// How many times longer up the stem than across it a plate is; plates alone.
     #[schemars(range(min = 0.5, max = 8))]
     plate_length: Option<f64>,
+    /// How much of it pale crusts of lichen cover.
+    #[schemars(range(min = 0, max = 1))]
+    lichen: Option<f64>,
     /// Thin young flakes over the top of the trunk and on every limb.
     upper: Option<UpperBark>,
 });
