@@ -10,7 +10,7 @@
 
 import * as gpuErrors from "../gpu-errors.ts";
 import { decodeWire } from "../../runtime/wire.ts";
-import type { WebPipelineStats } from "../../../types/internal.d.ts";
+import type { WebPipelineCompile, WebPipelineStats } from "../../../types/internal.d.ts";
 import type { Glue } from "./run.ts";
 
 type Adapter = { info?: { vendor?: string; architecture?: string } };
@@ -24,7 +24,14 @@ let onLost: (() => void) | null = null;
 // Bound a stall, not the total cold compile time of a scene.
 export const GPU_STALL_MS = 60_000;
 type Device = { adapterInfo?: Adapter["info"]; lost: Promise<{ reason: string; message: string }>; queue: GpuQueue; destroy(): void };
-type Job = { make: () => Promise<unknown>; resolve(value: unknown): void; reject(error: unknown): void };
+type Job = { label: string; make: () => Promise<unknown>; resolve(value: unknown): void; reject(error: unknown): void };
+
+/** `: a, b and 3 more`, or nothing without a label. */
+export function named(labels: readonly string[]): string {
+  const known = labels.filter(Boolean);
+  if (!known.length) return "";
+  return `: ${known.slice(0, 8).join(", ")}${known.length > 8 ? ` and ${known.length - 8} more` : ""}`;
+}
 
 class Compiler {
   readonly device: Device;
@@ -48,10 +55,10 @@ class Compiler {
     this.limit = device.adapterInfo?.vendor === "nvidia" ? 6 : 3;
   }
 
-  compile(make: Job["make"]): Promise<unknown> {
+  compile(make: Job["make"], label = ""): Promise<unknown> {
     if (this.#closed) return Promise.reject(this.#closed);
     return new Promise((resolve, reject) => {
-      this.#waiting.push({ make, resolve, reject });
+      this.#waiting.push({ label, make, resolve, reject });
       if (this.#running.size < this.limit) this.#start();
     });
   }
@@ -82,7 +89,7 @@ class Compiler {
     this.#timer = setTimeout(() => {
       // WebGPU cannot abort an individual constructor. Retire this device rather
       // than starting more work behind it or replaying the backlog synchronously.
-      const error = new Error("WebGPU pipeline compilation stalled");
+      const error = new Error(`WebGPU pipeline compilation stalled${named([...this.#running].map((job) => job.label))}`);
       this.cancel(error);
       this.device.destroy();
       onStall?.(error.message);
@@ -175,7 +182,7 @@ export function onDeviceAdapter(heard: (adapter: Adapter) => void, stalled: (mes
           pending.push(Promise.resolve(now));
           return now;
         }
-        const promise = compilers.get(this)!.compile(() => this[started]!(desc) as Promise<unknown>);
+        const promise = compilers.get(this)!.compile(() => this[started]!(desc) as Promise<unknown>, desc.label ?? "");
         pending.push(promise);
         return promise;
       };
@@ -255,6 +262,12 @@ export function pipelineStats(glue: Glue | null | undefined): PipelineStats & Pa
   const raw = glue?.og_web_pipeline_stats?.();
   const s = raw ? decodeWire<WebPipelineStats>(raw) : { requested: 0, settled: 0, framePending: 0, sync: 0, waited: 0, asks: 0 };
   return { async: s.requested, settled: s.settled, framePending: s.framePending, sync: s.sync, waited: s.waited, asks: s.asks, ...(chosen ?? {}) };
+}
+
+/** Every pipeline asked for asynchronously so far, and when it was made. */
+export function pipelineCompiles(glue: Glue | null | undefined): WebPipelineCompile[] {
+  const bytes = glue?.og_web_pipeline_compiles?.();
+  return bytes ? decodeWire<WebPipelineCompile[]>(bytes) : [];
 }
 
 /** Pipelines asked for asynchronously and not compiled yet. */

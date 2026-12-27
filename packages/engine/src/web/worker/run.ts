@@ -12,7 +12,7 @@ import type { WebExtras, WebGlue } from "../host.ts";
 import { drainRing, stampAt, takeRingSlots, type InjectedInput } from "../input.ts";
 import { PlatformCounter } from "../settle.ts";
 import type { HostError } from "../shell.ts";
-import { type currentDevice, pipelineStats, stopDevice } from "./device.ts";
+import { currentDevice, pipelineCompiles, pipelineStats, stopDevice } from "./device.ts";
 import type { WorkerScope } from "./messages.ts";
 import { BootClock, EngineTrace, PageRelay, ProbeRequests } from "./state.ts";
 
@@ -91,12 +91,32 @@ export class Run {
 
   /** `schedule` asks for a display frame (the frame loop's). */
   constructor(schedule: () => void) {
-    this.probes = new ProbeRequests({ engine: () => this.engine, call: (frame) => this.probeCall(() => this.engine!.call(frame)), rendering: () => this.rendering, crash: (message) => this.crash(message), schedule }, post);
+    this.probes = new ProbeRequests({ engine: () => this.engine, call: (frame) => this.probeCall(() => this.engine!.call(frame)), rendering: () => this.rendering, captureReady: () => this.captureReady(), unmade: () => pipelineCompiles(this.glue).filter((c) => c.made === null).map((c) => c.label), crash: (message) => this.crash(message), schedule }, post);
   }
 
   /** A playing page captures its display history; a harness captures a settled reference, on every request and retry. */
   probeCall<T>(call: () => T): T {
     return this.playing ? call() : this.withFrameKind("scripted", call);
+  }
+
+  /**
+   * Whether the pipelines a capture draws with are made. A capture waits for every one it meets, and a wait compiles
+   * on the GPU process's main task: while a game loads that held up every compile in flight until the watchdog
+   * retired the device. So until they are, frames that do not tick start them on the browser's asynchronous constructors.
+   */
+  captureReady(): boolean {
+    const engine = this.engine!;
+    const device = currentDevice();
+    const whole = () => pipelineStats(this.glue).framePending === 0 && this.glue!.og_web_frame_skipped() === 0;
+    const ready = () => (this.playing ? whole() : this.prepared?.engine === engine && this.prepared.device === device);
+    if (ready()) return true;
+    if (pipelineStats(this.glue).framePending > 0 || this.presentBusy()) return false;
+    const draw = () => engine.frame(0);
+    const answered = this.playing ? draw() : this.withFrameKind("prepare", draw);
+    if (!answered.ok) throw new Error(answered.reason ?? "the engine refused a frame");
+    this.relay(answered);
+    if (!this.playing && whole()) this.prepared = { engine, device };
+    return ready();
   }
 
   /** A gate retry can interleave with a harness waiting on GPU promises. */
