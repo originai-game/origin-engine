@@ -1,6 +1,7 @@
 // A night from the title to its end: held, when the captain fights it out
 // (src/plays.ts) and the Bellbreaker falls; lost, when he only watches, and
-// then stood again with the wall and the host as they were.
+// then stood again with the wall and the host as they were. On a debug build of
+// the engine a whole night takes some 13 minutes, so each may run for 30.
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 
@@ -15,7 +16,7 @@ describe("the night", () => {
       commands: `${START};wait:1;play:night;expect:state:stage==2;expect:state:warlordHp==0;quit`,
     });
     expect(run.quit, "the script reached quit").toBe(true);
-  }, 600_000);
+  }, 1_800_000);
 
   test("one who does not lift his shield loses it, and stands again", async () => {
     const run = await runPlaytest({
@@ -25,5 +26,5 @@ describe("the night", () => {
         + "expect:state:captainHp==340;expect:state:bell==1000;expect:state:gateHealth==6000;expect:state:breaches==0;expect:state:hordeAlive==150;quit",
     });
     expect(run.quit, "the script reached quit").toBe(true);
-  }, 600_000);
+  }, 1_800_000);
 });
