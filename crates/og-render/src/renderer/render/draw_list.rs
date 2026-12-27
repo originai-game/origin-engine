@@ -304,21 +304,7 @@ impl Renderer {
                     batch.array,
                 );
                 if shadow_key != Some(key) {
-                    let Some(set) = match batch.shader {
-                        Some(sh) => {
-                            &self.rw.cache.hook_shadow_pipelines
-                                [&(sh, batch.faces, false, batch.coat.is_some())]
-                        }
-                        None if batch.array => {
-                            &self.lit.array_maps.as_ref().expect("an array batch").shadow
-                                [&(batch.faces, batch.shadow_cut())]
-                        }
-                        None if batch.compact => {
-                            &self.shadows.compact_shadow_pipelines[&batch.faces]
-                        }
-                        None => &self.shadows.shadow_pipelines[&key.0],
-                    }
-                    .get() else {
+                    let Some(set) = self.shadow_pipeline_of(batch) else {
                         idx += 1;
                         continue;
                     };

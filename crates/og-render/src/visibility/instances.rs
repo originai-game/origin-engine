@@ -217,12 +217,22 @@ fn run_transform(m: &Mat4, inst: &Instance, run: &Run) -> GpuTransform {
         Some(d) => gpu_transform(&(*m * d)),
         None => gpu_transform(m),
     };
-    let [fx_packed, flash_rgb, tint_rgb] = fx_bits(&inst.fx, metres(&inst.transform));
+    let [fx_packed, flash_rgb, tint_rgb] = run_look(inst, run);
     t.meta_bits = run_meta(inst, run);
     t.fx_packed = fx_packed;
     t.flash_rgb = flash_rgb;
     t.tint_rgb = tint_rgb;
     t
+}
+
+/// An instance's look ([`fx_bits`]) in `run`: whole where the run is, though
+/// it is fading ([`SortedInstances::held`]).
+fn run_look(inst: &Instance, run: &Run) -> [u32; 3] {
+    let mut fx = inst.fx;
+    if !run.reveal {
+        (fx.reveal, fx.sightlines) = (1.0, 0);
+    }
+    fx_bits(&fx, metres(&inst.transform))
 }
 
 /// An instance's [`GpuTransform::meta_bits`] in `run`.
@@ -301,6 +311,11 @@ pub(crate) struct SortedInstances {
     /// Per submitted instance, its (mesh, material) indices, its caster
     /// and fading flags ([`run_flags`]) and layer mask.
     keys: Vec<(u32, u32, u8, u32)>,
+    /// The instances drawn whole though they are fading, ascending: what
+    /// they fade with is not made yet, and they were whole before.
+    held: Vec<u32>,
+    /// What those will fade with, once each ([`SortedInstances::fades`]).
+    fades: Vec<Fade>,
     /// Per drawn mesh the runs were built with: its index, local bounds
     /// and whether it was empty (an empty mesh's instances are dropped).
     meshes: Vec<(usize, MeshInfo)>,
@@ -541,17 +556,33 @@ fn hidden(inst: &Instance) -> bool {
     inst.fx.hidden_steps() >= 255
 }
 
+/// In an instance's flags: it draws in a fading run ([`Run::reveal`]).
+const FADING: u8 = 1 << 1;
+/// In an instance's flags: it is still hidden.
+const HIDDEN: u8 = 1 << 2;
+/// In an instance's flags: it draws in a run of its own place ([`Run::worn`]).
+const OWN_PLACE: u8 = 1 << 4;
+
 /// What an instance's key holds of its flags: bit 0 that it casts
-/// shadows, bit 1 that it is fading in, bit 2 that it is still hidden,
-/// bit 3 that it sits in the leading static partition (`i < static_count`),
-/// bit 4 that what the weather left on it is its own.
-fn run_flags(inst: &Instance, is_static: bool) -> u8 {
+/// shadows, [`FADING`], [`HIDDEN`], bit 3 that it sits in the leading static
+/// partition (`i < static_count`), [`OWN_PLACE`]. `held`: it is fading and
+/// drawn whole ([`SortedInstances::held`]).
+fn run_flags(inst: &Instance, is_static: bool, held: bool) -> u8 {
+    let own = if held {
+        inst.fx.worn != 0
+    } else {
+        inst.fx.own_place()
+    };
     u8::from(inst.cast_shadows)
-        | (u8::from(revealing(inst)) << 1)
-        | (u8::from(hidden(inst)) << 2)
+        | if revealing(inst) && !held { FADING } else { 0 }
+        | if hidden(inst) { HIDDEN } else { 0 }
         | (u8::from(is_static) << 3)
-        | (u8::from(inst.fx.own_place()) << 4)
+        | if own { OWN_PLACE } else { 0 }
 }
+
+/// What a fading instance draws with, and whether by its own place
+/// ([`Run::worn`]).
+pub(crate) type Fade = (Ahead, bool);
 
 /// What a still hidden instance will draw with once its fade starts: the
 /// frame starts the pipelines of its run, fading in and whole, without
@@ -636,7 +667,9 @@ impl SortedInstances {
     /// `mesh` describes the mesh at an index below `meshes`, `dequant` a
     /// (mesh, material) run's [`Run::dequant`], `array` whether a material
     /// samples texture arrays ([`Run::array`]), `skip` whether a material's
-    /// instances are left out (a wireframe material, `lines.rs`).
+    /// instances are left out (a wireframe material, `lines.rs`), `fades`
+    /// whether what a fading run draws with is made: until it is, an
+    /// instance that was whole when its fade began stays so.
     #[allow(clippy::too_many_arguments)]
     pub fn update(
         &mut self,
@@ -647,6 +680,7 @@ impl SortedInstances {
         dequant: impl Fn(usize, usize) -> Option<Mat4>,
         array: impl Fn(usize) -> bool,
         skip: impl Fn(usize) -> bool,
+        fades: impl Fn(&Fade) -> bool,
     ) -> Result<Sorted, RenderError> {
         let instances = &scene.objects.instances;
         let n = instances.len();
@@ -833,9 +867,22 @@ impl SortedInstances {
         self.last_prev_len = prev_len;
         // The submission's keys against the last frame's (and kept for the
         // next), each checked against the scene's resources on the way.
+        let known = if same_scene { self.keys.len() } else { 0 };
         self.keys.resize(n, (u32::MAX, u32::MAX, 1, 1));
+        // One held whole changes its key when its pipelines are made, not
+        // when it changes itself.
+        if (keyed || tail_delta || layer_delta) && !self.held.is_empty() {
+            let common = old_n.min(n) as u32;
+            differ.extend(self.held.iter().filter(|&&i| i < common));
+            og_core::sort::sort(&mut differ);
+            differ.dedup();
+        }
+        self.held.clear();
+        self.fades.clear();
         let key_result = {
             let (keys, table) = (&mut self.keys, &self.keyed.0);
+            let (held, waiting) = (&mut self.held, &mut self.fades);
+            let mut made: Vec<Fade> = Vec::new();
             let mut check_one = |i: usize| -> Result<(), RenderError> {
                 let (key, inst) = (&mut keys[i], &instances[i]);
                 let k = (inst.mesh.index(), inst.material.index());
@@ -848,10 +895,34 @@ impl SortedInstances {
                 }
                 // A material batches under the one it is an alias of
                 // (RenderScene::alias_material): its instances join that run.
+                let whole = i < known
+                    && ((key.0, key.1) != (k.0 as u32, table[k.1])
+                        || key.2 & (FADING | HIDDEN) == 0);
+                // Bit 2 of its sightlines keeps it from the camera altogether.
+                let hold =
+                    whole && revealing(inst) && !hidden(inst) && inst.fx.sightlines & 4 == 0 && {
+                        let ahead = Ahead {
+                            mesh: k.0,
+                            material: table[k.1] as usize,
+                            cast: inst.cast_shadows,
+                            mirrored: mirrors(&inst.transform),
+                        };
+                        let fade = (ahead, inst.fx.own_place());
+                        let waits = waiting.contains(&fade)
+                            || (!made.contains(&fade) && {
+                                let ready = fades(&fade);
+                                if ready { &mut made } else { &mut *waiting }.push(fade);
+                                !ready
+                            });
+                        if waits {
+                            held.push(i as u32);
+                        }
+                        waits
+                    };
                 let k = (
                     k.0 as u32,
                     table[k.1],
-                    run_flags(inst, i < static_count),
+                    run_flags(inst, i < static_count, hold),
                     crate::views::layer_of(layers, i),
                 );
                 if *key != k {
@@ -1000,6 +1071,11 @@ impl SortedInstances {
         &self.matrices[first as usize..(first + count) as usize]
     }
 
+    /// What the instances held whole will fade with, not made yet.
+    pub fn fades(&self) -> &[Fade] {
+        &self.fades
+    }
+
     /// Hidden instances whose pipelines are warmed ahead.
     pub fn ahead(&self) -> &[Ahead] {
         &self.ahead
@@ -1061,7 +1137,7 @@ impl SortedInstances {
                 inst.mesh,
                 drawn(scene, &self.params_moved, inst.material.index()),
                 !inst.cast_shadows,
-                (revealing(inst), inst.fx.own_place()),
+                (self.keys[i].2 & FADING, self.keys[i].2 & OWN_PLACE),
                 layers(i),
                 mirrors(&inst.transform),
                 !(i < static_count),
@@ -1087,8 +1163,8 @@ impl SortedInstances {
                 inst.mesh.index(),
                 drawn(scene, &self.params_moved, inst.material.index()),
                 inst.cast_shadows,
-                revealing(inst),
-                inst.fx.own_place(),
+                self.keys[i].2 & FADING != 0,
+                self.keys[i].2 & OWN_PLACE != 0,
                 layers(i),
                 mirrors(&inst.transform),
                 i < static_count,
@@ -1463,8 +1539,8 @@ impl SortedInstances {
                 mesh,
                 material: new_mat,
                 cast: inst.cast_shadows,
-                reveal: revealing(inst),
-                worn: inst.fx.own_place(),
+                reveal: self.keys[i].2 & FADING != 0,
+                worn: self.keys[i].2 & OWN_PLACE != 0,
                 layers: crate::views::layer_of(layers, i),
                 mirrored: mirrors(&inst.transform),
                 is_static: i < static_count,
@@ -1479,7 +1555,7 @@ impl SortedInstances {
             if same_bin {
                 let k = cur_k as usize;
                 let run_idx = self.bin_of_key[&new_key];
-                let fx = fx_bits(&inst.fx, metres(&inst.transform));
+                let fx = run_look(inst, &self.runs[run_idx]);
                 let meta = run_meta(inst, &self.runs[run_idx]);
                 let seen_look = look(inst);
                 if !same_bits(&inst.transform, &self.matrices[k]) {
@@ -1533,6 +1609,7 @@ impl SortedInstances {
                 if cur_k != u32::MAX {
                     self.remove_slot(i, &mut dirty_reach, &mut box_may_shrink);
                     any_moved = true;
+                    any_look = true;
                     any_bounds = true;
                 }
                 if drawable {
@@ -1578,8 +1655,8 @@ impl SortedInstances {
                     mesh,
                     material: new_mat,
                     cast: inst.cast_shadows,
-                    reveal: revealing(inst),
-                    worn: inst.fx.own_place(),
+                    reveal: self.keys[i].2 & FADING != 0,
+                    worn: self.keys[i].2 & OWN_PLACE != 0,
                     layers: crate::views::layer_of(layers, i),
                     mirrored: mirrors(&inst.transform),
                     is_static: i < static_count,
@@ -1755,7 +1832,7 @@ impl SortedInstances {
                         let t = &self.transforms[k];
                         [t.fx_packed, t.flash_rgb, t.tint_rgb]
                     } else {
-                        fx_bits(&inst.fx, metres(&inst.transform))
+                        run_look(inst, run)
                     };
                     if prev_seen.sway.to_bits() != inst.sway.to_bits() {
                         sway_changed = true;
@@ -1971,6 +2048,7 @@ mod tests {
                     |_, _| None,
                     |_| false,
                     |_| false,
+                    |_| true,
                 )
                 .expect("valid update");
             let t = s.transforms[0];
@@ -2038,6 +2116,7 @@ mod tests {
                     |_, _| None,
                     |_| false,
                     |_| false,
+                    |_| true,
                 )
                 .expect("valid update");
             let revs = s.revisions;
@@ -2113,6 +2192,7 @@ mod tests {
                 |_, _| None,
                 |_| false,
                 |_| false,
+                |_| true,
             )
             .expect("valid update");
         let saved = (0usize, s.spheres[0]);
@@ -2164,6 +2244,7 @@ mod tests {
                 |_, _| None,
                 |_| false,
                 |_| false,
+                |_| true,
             )
             .unwrap();
         assert!(s1.changed.is_none(), "initial frame rebuilds");
@@ -2192,6 +2273,7 @@ mod tests {
                 |_, _| None,
                 |_| false,
                 |_| false,
+                |_| true,
             )
             .unwrap();
         assert!(s2.changed.is_some(), "tail add must patch incrementally");
@@ -2224,6 +2306,7 @@ mod tests {
                 |_, _| None,
                 |_| false,
                 |_| false,
+                |_| true,
             )
             .unwrap();
         assert!(s3.changed.is_some(), "tail remove must patch incrementally");
@@ -2268,6 +2351,7 @@ mod tests {
                     |_, _| None,
                     |_| false,
                     |_| false,
+                    |_| true,
                 )
                 .unwrap();
             let was_inc = s.changed.is_some();
@@ -2308,6 +2392,72 @@ mod tests {
         scene.objects.instances[995].fx.reveal = 1.0;
         assert!(run_step(&mut sorted, &scene));
         assert!(sorted.ahead().is_empty());
+    }
+
+    #[test]
+    fn what_was_whole_stays_whole_until_its_fade_is_made() {
+        let mut scene = RenderScene::new();
+        let material = scene.add_material(crate::Material::default());
+        let inst = Instance {
+            mesh: crate::MeshHandle::from_index(0),
+            material,
+            transform: Mat4::IDENTITY,
+            material_layer: None,
+            fx: crate::InstanceFx::NONE,
+            cast_shadows: true,
+            receive_shadows: true,
+            sway: 0.0,
+        };
+        scene.objects.instances = vec![inst; 40];
+        let hide = |i: &mut Instance, reveal: f32| i.fx.reveal = reveal;
+        hide(&mut scene.objects.instances[1], 0.0);
+        let mut sorted = SortedInstances::default();
+        // The hidden steps each of the first instances is drawn with, by
+        // whether its run fades; none where it is not drawn.
+        let mut step = |scene: &RenderScene, made: bool| {
+            let s = sorted
+                .update(
+                    scene,
+                    1,
+                    |_| (Some((Vec3::ZERO, Vec3::ONE)), false),
+                    1,
+                    |_, _| None,
+                    |_| false,
+                    |_| false,
+                    |_| made,
+                )
+                .unwrap();
+            let seen = [0, 1, 2].map(|i| {
+                let k = s.submission.iter().position(|&s| s == i)? as u32;
+                let run = (sorted.runs().iter())
+                    .find(|r| (r.first..r.first + r.count).contains(&k))
+                    .unwrap();
+                Some((
+                    run.reveal,
+                    (s.transforms[k as usize].fx_packed >> 16) & 0xFF,
+                ))
+            });
+            let fades = sorted.fades().len();
+            sorted.restore(s.transforms, s.spheres, s.submission);
+            (seen, fades)
+        };
+        let whole = Some((false, 0));
+        assert_eq!(step(&scene, false), ([whole, None, whole], 0));
+        // The second was not in the picture: whole, it would jump into it.
+        hide(&mut scene.objects.instances[0], 0.8);
+        hide(&mut scene.objects.instances[1], 0.2);
+        let hidden = Some((true, 204));
+        assert_eq!(step(&scene, false), ([whole, hidden, whole], 1));
+        hide(&mut scene.objects.instances[0], 0.6);
+        assert_eq!(step(&scene, false), ([whole, hidden, whole], 1));
+        // Made, though the instance itself did not change.
+        let part = Some((true, 102));
+        assert_eq!(step(&scene, true), ([part, hidden, whole], 0));
+        // Faded out while it was held, it is not drawn.
+        hide(&mut scene.objects.instances[2], 0.5);
+        assert_eq!(step(&scene, false), ([part, hidden, whole], 1));
+        hide(&mut scene.objects.instances[2], 0.0);
+        assert_eq!(step(&scene, false), ([part, hidden, None], 0));
     }
 
     #[test]
@@ -2357,6 +2507,7 @@ mod tests {
                 |_, _| None,
                 |_| false,
                 |_| false,
+                |_| true,
             )
             .unwrap();
         sorted.restore(s1.transforms, s1.spheres, s1.submission);
@@ -2385,6 +2536,7 @@ mod tests {
                     |_, _| None,
                     |_| false,
                     |_| false,
+                    |_| true,
                 )
                 .unwrap();
             if scene.objects.instances.len() == 10 {

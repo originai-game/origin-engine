@@ -25,8 +25,9 @@ impl Renderer {
         &mut self,
         scene: &RenderScene,
     ) -> Result<(Vec<Batch>, instances::Sorted), RenderError> {
+        let mut sort = std::mem::take(&mut self.rw.instances.sorted);
         let (meshes, materials) = (&self.rw.cache.meshes, &self.rw.cache.materials);
-        let sorted = self.rw.instances.sorted.update(
+        let sorted = sort.update(
             scene,
             meshes.len(),
             |m| (meshes[m].bounds, meshes[m].index_count == 0),
@@ -34,7 +35,10 @@ impl Renderer {
             |mesh, material| Self::dequant(meshes, materials, mesh, material),
             |material| materials[material].array.is_some(),
             |material| materials[material].wire_only,
-        )?;
+            |fade| self.fade_made(scene, fade),
+        );
+        self.rw.instances.sorted = sort;
+        let sorted = sorted?;
         let runs = self.rw.instances.sorted.runs();
         let key = crate::renderer::phases::BatchesKey {
             scene_id: scene.id(),
@@ -160,6 +164,28 @@ impl Renderer {
             let members = b.first as usize..(b.first + b.count) as usize;
             b.moves = objects_moved && compared && submission[members].iter().any(moved);
         }
+    }
+
+    /// The batch `fade` draws in.
+    pub(crate) fn fade_batch(&self, scene: &RenderScene, (a, worn): &instances::Fade) -> Batch {
+        let materials = &self.rw.cache.materials;
+        let run = instances::Run {
+            mesh: a.mesh,
+            material: a.material,
+            cast: a.cast,
+            reveal: true,
+            worn: *worn,
+            layers: 1,
+            first: 0,
+            count: 0,
+            capacity: 0,
+            dequant: None,
+            array: materials[a.material].array.is_some(),
+            mirrored: a.mirrored,
+            is_static: false,
+            reach: None,
+        };
+        Self::batch_of(materials, scene, &run)
     }
 
     /// The batches a frame makes pipelines for without drawing them: of
