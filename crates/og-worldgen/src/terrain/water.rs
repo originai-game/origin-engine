@@ -1009,6 +1009,41 @@ fn falls(line: &[Vertex], p: &Water) -> Vec<Vertex> {
     out
 }
 
+/// Whether the water of `line` reaches to within `gap` metres of `lip` and
+/// stands lower there.
+fn lies_by(line: &[Vertex], lip: &Vertex, gap: f32) -> bool {
+    line.windows(2).any(|w| {
+        let [a, b] = [w[0].at, w[1].at];
+        let run = [b[0] - a[0], b[1] - a[1]];
+        let along = (lip.at[0] - a[0]) * run[0] + (lip.at[1] - a[1]) * run[1];
+        let long = (run[0] * run[0] + run[1] * run[1]).max(1e-6);
+        let v = Vertex::lerp(&w[0], &w[1], (along / long).clamp(0.0, 1.0));
+        v.level < lip.level && dist(v.at, lip.at) <= v.half + gap
+    })
+}
+
+/// River `k`, beginning with a fall into lower water already round its lip,
+/// another river's within `gap` metres or a lake's (`lakes_by`), begins at the
+/// foot: no water comes to that lip. With none by it, it is a spring that
+/// leaves the rock there and keeps its fall.
+fn begin_in_water(
+    lines: &mut [Vec<Vertex>],
+    k: usize,
+    gap: f32,
+    lakes_by: impl Fn(&Vertex) -> bool,
+) {
+    let [lip, foot, _, ..] = lines[k][..] else {
+        return;
+    };
+    let mut others = lines.iter().enumerate().filter(|(j, _)| *j != k);
+    if lip.fall && foot.fall && (others.any(|(_, l)| lies_by(l, &lip, gap)) || lakes_by(&lip)) {
+        let line = &mut lines[k];
+        line.remove(0);
+        line[0].depth = line[1].depth;
+        remeasure(line);
+    }
+}
+
 /// Lowers the levels within `run` metres of the line's start (`from`) or
 /// end toward `level - UNDER`, so the river slips under the body it leaves
 /// or enters: level with it `run` metres off, under it at the end.
@@ -1856,6 +1891,16 @@ pub(super) fn water(
         *line = falls(&step_pools(line, k as u64), p);
         ease_bends(line);
     }
+    let lakes_by = |v: &Vertex| {
+        (0..n)
+            .filter_map(|i| lake(i).map(|l| (position(i), lakes[l].level)))
+            .any(|(at, level)| level < v.level && dist(at, v.at) <= small)
+    };
+    for k in 0..lines.len() {
+        if routes[k].from.is_none() {
+            begin_in_water(&mut lines, k, small, lakes_by);
+        }
+    }
     // Eased round their falls' pools, a river's stations may have moved:
     // each tributary's end goes back onto its river's centreline.
     for (k, r) in routes.iter().enumerate() {
@@ -2219,6 +2264,41 @@ mod tests {
             let below = laid.iter().filter(|v| v.along >= fall[1]);
             assert!(below.clone().count() > 20 && below.clone().all(|v| v.level == 35.0));
         }
+    }
+
+    #[test]
+    fn a_river_begins_with_a_fall_only_where_no_lower_water_is_by_its_lip() {
+        let vertex = |x: f32, z: f32, level: f32| Vertex {
+            at: [x, z],
+            half: 1.0,
+            depth: 0.5,
+            level,
+            ..Vertex::default()
+        };
+        let river = || {
+            let mut line = vec![
+                vertex(0.0, 0.0, 12.0),
+                vertex(1.0, 0.0, 10.0),
+                vertex(5.0, 0.0, 9.8),
+            ];
+            line[0].fall = true;
+            line[1].fall = true;
+            line[1].depth = 1.5;
+            remeasure(&mut line);
+            line
+        };
+        // Another river's end `off` metres to the side of the lip, its water
+        // 1 m wide to either side, and a sample's width let between them.
+        let begins = |off: f32, level: f32, lake: bool| {
+            let other = vec![vertex(0.0, off + 20.0, level), vertex(0.0, off, level)];
+            let mut lines = [river(), other];
+            begin_in_water(&mut lines, 0, 1.0, |_| lake);
+            (lines[0][0].level, lines[0][0].depth)
+        };
+        assert_eq!(begins(1.8, 10.5, false), (10.0, 0.5));
+        assert_eq!(begins(2.2, 10.5, false), (12.0, 0.5));
+        assert_eq!(begins(1.8, 12.5, false), (12.0, 0.5));
+        assert_eq!(begins(50.0, 10.5, true), (10.0, 0.5));
     }
 
     #[test]
