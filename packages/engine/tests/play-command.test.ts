@@ -41,6 +41,13 @@ export default og.game({
 });
 `;
 
+// It breaks its rule once the hero is past 0.1 with KeyA and KeyD both down.
+const BROKEN = MAIN.replace("  if (t.ok) world.set", `  const both = ["left", "right"].every((name) => og.input.actionValue(world, name) > 0);
+  og.assert.always(!(t.ok && t.value.position.x > 0.1 && both), "never both ways");
+  if (t.ok) world.set`).replace("    world.spawn", `    og.input.defineAction(world, { name: "left", kind: "button", bindings: [{ control: "KeyA" }] });
+    og.input.defineAction(world, { name: "right", kind: "button", bindings: [{ control: "KeyD" }] });
+    world.spawn`);
+
 const freePort = () => {
   const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("") });
   const { port } = probe;
@@ -98,4 +105,24 @@ test("calls play as one script, and what is saved plays it again", () => {
     const closed = play("quit");
     expect(closed.answer.open, closed.out).toBe(false);
   }
+}, 180_000);
+
+test("what og explore finds, og play shows", () => {
+  const found = join(dirname(game), "found");
+  rmSync(found, { recursive: true, force: true });
+  const created = run(["bun", join(repo, "packages/create/bin/create.ts"), found, "--name", "Found"]);
+  expect(created.code, created.out).toBe(0);
+  writeFileSync(join(found, "src/main.ts"), BROKEN);
+  const search = run([ogBin(), "explore", found, "--first", "--seconds", "60", "--web", "off", "--no-check", "--json"]);
+  expect(search.code, search.out).toBe(0);
+  const [finding] = JSON.parse(search.stdout.trim().split("\n").at(-1)!).findings;
+  expect(finding?.site.name, search.out).toBe("never both ways");
+
+  const port = String(freePort());
+  const shown = run([ogBin(), "play", `replay:${finding.repro.file};dump_world:shown.json;quit`, "--project", found, "--port", port, "--no-check", "--json"]);
+  expect(shown.code, shown.out).toBe(0);
+  const { steps, violations } = JSON.parse(shown.stdout.trim().split("\n").at(-1)!);
+  expect(JSON.parse(readFileSync(steps.at(-1).files[0], "utf8")).hash).toBe(finding.repro.hash);
+  expect(violations).toHaveLength(1);
+  expect(violations[0]).toStartWith(`tick ${finding.tick}: never both ways`);
 }, 180_000);

@@ -104,6 +104,9 @@ pub struct PlayAnswer {
     pub not_played: Vec<String>,
     /// GameDesc.facts now.
     pub facts: Value,
+    /// What the game asserts (og.assert, the default invariants) and was
+    /// first broken meanwhile: a saved test fails on it.
+    pub violations: Vec<String>,
     /// What the game logged meanwhile, but for the steps' own lines.
     pub log: Vec<String>,
     pub log_file: String,
@@ -560,6 +563,28 @@ fn save(root: &Path, game: &Open, tick: u64, rate: u32, path: &Path) -> Result<(
     }
 }
 
+/// The assertions first violated since the last call.
+fn violations(port: u16) -> Vec<String> {
+    let answer = probe::call_with_timeout(port, "assertion_events", json!({}), SILENT);
+    let events = answer.map(|mut a| a["result"]["events"].take());
+    (events.unwrap_or_default().as_array().into_iter().flatten())
+        .filter(|e| e["outcome"] == "violated")
+        .map(|e| {
+            let text = |key: &str| e[key].as_str().unwrap_or_default();
+            let on = match text("entity") {
+                "" => String::new(),
+                entity => format!(" on {entity}"),
+            };
+            let seen = match &e["value"] {
+                Value::Null => &e["details"],
+                value => value,
+            };
+            let (name, message) = (text("name"), text("message"));
+            format!("tick {}: {name}{on}: {message} ({seen})", e["tick"])
+        })
+        .collect()
+}
+
 /// The lines the steps' own report does not already say.
 fn told(log: &str, steps: &[Played]) -> Vec<String> {
     let said = |line: &str| {
@@ -604,6 +629,9 @@ fn human(a: &PlayAnswer, opened: bool, unsaved: bool, stale: Option<&Path>) -> S
     }
     if !a.not_played.is_empty() {
         let _ = writeln!(out, "not played: {}", a.not_played.join("; "));
+    }
+    for v in &a.violations {
+        let _ = writeln!(out, "assertion failed at {v}");
     }
     for l in &a.log {
         let _ = writeln!(out, "log: {l}");
@@ -755,6 +783,7 @@ impl Action for PlayAction {
             steps: done,
             not_played,
             facts,
+            violations: violations(port),
             saved: None,
         };
         let stale = (!opened).then(|| changed(root, &game)).flatten();
