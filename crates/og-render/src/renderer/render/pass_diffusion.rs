@@ -67,6 +67,8 @@ impl Renderer {
         };
         let spread = Spread::new(rect, 3.0 * widest / (metres * depth))?;
         let over = post::shares_prepass_depth(prepass, self.samples);
+        // A frame on display lights them whole until every one is made.
+        let _skipping = crate::deferred::Skipping::open();
         let made = (rigid.iter()).all(|b| {
             let over = self.over_prepass(b, over) && self.prepass_pipeline_of(b, false).is_some();
             let over = over && b.lit_discard(self.samples);
