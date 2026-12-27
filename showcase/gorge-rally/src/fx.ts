@@ -21,18 +21,21 @@ export function startEffects(world: World): void {
 
 export const WheelEffects = defineSystem(
   "WheelEffects",
-  { reads: [og.Vehicle, og.Water, og.Lake, og.River, og.Terrain, og.WeatherState, Ride], writes: [og.Transform, og.ParticleSystem], phase: "late" },
-  (_q, _t, world) => {
+  { reads: [og.Vehicle, og.Water, og.Lake, og.River, og.Terrain, og.WeatherState], writes: [Ride, og.Transform, og.ParticleSystem], phase: "late" },
+  (_q, time, world) => {
     const car = world.find("car")!, wheels = og.physics.vehicleWheels(world, car);
     if (!wheels.ok) return;
     const ride = must(world.resource(Ride)), wet = Math.max(must(world.resource(og.WeatherState)).wetness, ride.surface === Surface.Mud ? 1 : 0), speed = Math.abs(must(world.get(car, og.Vehicle)).speed);
     const loose = ride.surface === Surface.Rock ? 0.15 : ride.surface === Surface.Grass ? 0.35 : 1;
     const thrown = quat.multiply(must(world.get(car, og.Transform)).quaternion, BACK);
+    // Tyres out of the water lay the dust for as long as they drip.
+    ride.damp = Math.max(0, ride.damp - time.dt / 3);
     wheels.value.forEach((w, i) => {
       const depth = must(og.physics.water(world, { x: w.position.x, y: w.position.y - 0.3, z: w.position.z }))?.depth ?? 0;
+      if (depth > 0.02) ride.damp = 1;
       const effort = Math.min(1, speed / 16 + w.slip * 0.6) * (i < 2 ? 0.45 : 1);
       // The bog's water is half mud: the wheels throw it as they throw the ground.
-      const mire = ride.surface === Surface.Mud, off = w.contact && depth < (mire ? 0.4 : 0.08) ? effort * loose : 0, dry = Math.max(0, 1 - wet * 2.2);
+      const mire = ride.surface === Surface.Mud, off = w.contact && depth < (mire ? 0.4 : 0.08) ? effort * loose : 0, dry = Math.max(0, 1 - Math.max(wet * 2.2, ride.damp * 1.5));
       // Leaf litter and turf hold their dust.
       const dusty = ride.surface === Surface.Grass ? 0.05 : 1;
       const amounts = { dust: off * dry * dusty, stones: off * dry * Math.min(1, 0.25 + w.slip), mud: off * Math.max(0, wet * 1.4 - 0.4), slurry: off * (mire ? 0.7 + Math.min(0.3, depth * 4) : Math.max(0, wet - 0.6)) };
