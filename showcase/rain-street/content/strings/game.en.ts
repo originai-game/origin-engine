@@ -3,6 +3,13 @@ export default file.strings({
   "locale": "en",
   "entries": {
     "game.back": "Back",
+    "game.credits": "Credits",
+    "credits.walk": "How the detective and Mei stand and walk",
+    "credits.walk.about": "The 100STYLE Dataset - Ian Mason\nianxmason.com/100style\nCC BY 4.0: creativecommons.org/licenses/by/4.0\nChanged: passages selected, retimed, blended, retargeted, and the feet and forearms corrected.",
+    "credits.motion": "Other movement",
+    "credits.motion.about": "Universal Animation Library - Quaternius, CC0 1.0. The speaking gestures are made from it.",
+    "credits.fonts": "Lettering",
+    "credits.fonts.about": "LXGW WenKai Lite, Ma Shan Zheng and Noto Sans, SIL Open Font License 1.1. The first two are cut down to what the game writes.",
     "game.defaults": "Defaults",
     "game.effects": "Effects volume",
     "game.effects.about": "Effects and UI sounds.",

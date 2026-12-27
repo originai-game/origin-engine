@@ -1,6 +1,7 @@
 // The detective: walks relative to the camera, runs with Shift, opens doors,
 // looks at things and speaks to people. While he speaks or reads, he stands.
 import { bool, defineComponent, defineResource, defineSystem, f32, math, og, str, type World } from "@origingame/engine";
+import { Takeoff, giveFace, steer } from "./body.ts";
 import { CHOICES, Case, THINGS, learn, type Who } from "./case.ts";
 import { must } from "./must.ts";
 import { POSTS, spawnPerson } from "./people.ts";
@@ -38,7 +39,7 @@ export function startThings(world: World, doors: readonly DoorSpec[]): void {
 
 export function spawnDetective(world: World): void {
   const e = spawnPerson(world, "detective", { x: 7.4, y: 0.02, z: 1.6 }, -Math.PI / 2);
-  must(world.insert(e, og.Blendshapes, { autoBlink: true }));
+  giveFace(world, e, "base/models/detective");
   must(world.insert(e, og.CharacterController, { mass: 78, stepHeight: 0.24, snapDistance: 0.25 }));
   must(world.insert(e, og.Interactor, { action: "use", range: 2.1, cone: 1.1, aimMode: "entity", rule: "nearest", eye: { x: 0, y: 1.1, z: 0 }, sight: true, sightMask: LAYER_WORLD }));
 }
@@ -81,7 +82,7 @@ export const Player = defineSystem(
   "Player",
   {
     reads: [og.Input, og.OrbitCamera, og.Interacted, og.Interactable],
-    writes: [og.Transform, og.CharacterController, og.AnimationGraph, og.PointerLock, Speaking, Case, og.Interactor, og.LensRain],
+    writes: [og.Transform, og.CharacterController, og.AnimationGraph, og.PointerLock, Speaking, Case, og.Interactor, og.LensRain, og.FootLock, Takeoff],
     after: ["og.interact"],
     state: "session",
     value: "playing",
@@ -118,7 +119,7 @@ export const Player = defineSystem(
     must(world.set(me, og.CharacterController, { move: { x: v.x + (dir.x * pace - v.x) * ease, y: 0, z: v.z + (dir.z * pace - v.z) * ease } }));
     if (facing > -1000) must(world.set(me, og.Transform, { quaternion: turn(t.quaternion, facing, 9 * time.scaledDt) }));
     const speed = math.sqrt(body.velocity.x ** 2 + body.velocity.z ** 2);
-    must(og.anim.setParams(world, me, { speed: speed < 0.05 ? 0 : speed }));
+    steer(world, me, "detective", speed < 0.05 ? 0 : speed, dir.x * dir.x + dir.z * dir.z < 0.02);
 
     const indoors = Math.abs(t.position.z) > FRONT + 0.2;
     if (indoors) must(world.resource(Case)).entered = true;

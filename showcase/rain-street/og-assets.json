@@ -25,10 +25,11 @@
     },
     {
       "path": "assets/characters/detective.glb",
-      "sha256": "a88d4c64815bd25789114f15a9934323cd0f853ef4caadd197bd750ba695077b",
-      "size": 41106812,
+      "sha256": "7dab080d21dc68388e88e374de55ede49c1e563972a41c1778bb88662aeeb69c",
+      "size": 41800264,
       "visibility": "private",
-      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py; gait clips from The 100STYLE Dataset - Ian Mason (https://www.ianxmason.com/100style/), selected, retimed, blended, retargeted, feet and forearms corrected",
+      "licence": "gait clips: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)"
     },
     {
       "path": "assets/characters/gao.glb",
@@ -39,10 +40,11 @@
     },
     {
       "path": "assets/characters/mei.glb",
-      "sha256": "b37e9a64aa0bc34d67934474df2a1d8e520895b75fd3c92c2fd9442c34c8be4e",
-      "size": 34065688,
+      "sha256": "822455824f21cd1b2ea3278b4779ca3c114865ab78ea4ed9a1a0c332ad3d68b4",
+      "size": 34651048,
       "visibility": "private",
-      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py"
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py; gait clips from The 100STYLE Dataset - Ian Mason (https://www.ianxmason.com/100style/), selected, retimed, blended, retargeted, feet and forearms corrected",
+      "licence": "gait clips: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)"
     },
     {
       "path": "assets/characters/officer.glb",
@@ -60,8 +62,8 @@
     },
     {
       "path": "assets/fonts/hand/RainBrush.ttf",
-      "sha256": "faa7403a4d4083d1760b7bd7bdcf0b6ef935834159dc29fd9d1119438ff73f84",
-      "size": 307760,
+      "sha256": "45e28650f029d007ea8e3eae0554dc42160ae4652d88048c347c71dfc02d6bab",
+      "size": 331088,
       "visibility": "public"
     },
     {
