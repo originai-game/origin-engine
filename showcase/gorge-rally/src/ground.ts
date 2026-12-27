@@ -44,13 +44,24 @@ export function startGround(world: World): Entity {
     must(world.insert(e, og.GroundCover, { data: info.data, ...common }));
     return e;
   };
-  const grass = cover("grass", { layers: bit(MEADOW), waterDepthMax: 0, seed: 2, shadeMax: 0.55, shadeFade: 0.3 });
+  const grass = cover("grass", { layers: bit(MEADOW), waterDepthMax: -3, waterDepthFade: 0.8, seed: 2, shadeMax: 0.55, shadeFade: 0.3 });
   must(world.insert(grass, og.CoverBlades, { density: 420, height: 0.5, heightVariation: 0.7, dryness: 0.5, tufts: 0.35 }));
   const wood = cover("wood-grass", { layers: bit(WOOD), waterDepthMax: 0, seed: 5, patchSize: 5, patchThreshold: 0.45 });
   must(world.insert(wood, og.CoverBlades, { density: 170, height: 0.36, heightVariation: 0.7, dryness: 0.25, tufts: 0.5 }));
 
   const fern = cover("fern", { layers: bit(WOOD), shadeMin: 0.25, waterDepthMax: 0, seed: 7, patchSize: 9, patchThreshold: 0.5, minScale: 0.5, maxScale: 1.1, align: 0.4 });
   must(world.insert(fern, og.CoverModel, { model: must(og.load.gltf(world, "base/models/fern")), density: 0.7 }));
+
+  // The river's banks, closed over in bands by height above the water: sedge at its edge, herbs over that, taller ones up to the wood.
+  const BANK = bit(MEADOW, GRAVEL, WOOD);
+  const herbs = (name: string, desc: Parameters<typeof og.procgen.herbCards>[0]) => must(og.load.imagePixels(world, `herbs/${name}`, must(og.procgen.herbCards(desc)))).texture;
+  const green = { baseColor: { r: 0.055, g: 0.1, b: 0.018 }, tipColor: { r: 0.1, g: 0.17, b: 0.032 }, dryness: 0, curve: 0.35, lean: 0.35, stiffness: 0.7, crossed: true, variants: 6 };
+  const sedge = cover("bank-sedge", { layers: BANK, waterDepthMin: -0.75, waterDepthMax: -0.1, waterDepthFade: 0.25, patchSize: 1.6, patchThreshold: 0.4, seed: 31 });
+  must(world.insert(sedge, og.CoverBlades, { density: 480, height: 0.46, width: 0.007, dryness: 0.15, tufts: 0.45, clumpSize: 0.6, baseColor: { r: 0.03, g: 0.05, b: 0.01 }, tipColor: { r: 0.09, g: 0.14, b: 0.02 } }));
+  const low = cover("bank-low", { layers: BANK, waterDepthMin: -3.5, waterDepthMax: -0.45, waterDepthFade: 0.6, seed: 37 });
+  must(world.insert(low, og.CoverBlades, { ...green, texture: herbs("low", { seed: 3, leaves: 18, leafLength: 0.6, leafWidth: 0.7, droop: 0.8 }), density: 34, height: 0.24, width: 0.26, heightVariation: 0.45, clumpSize: 0.8 }));
+  const tall = cover("bank-tall", { layers: BANK, waterDepthMin: -3.5, waterDepthMax: -0.9, waterDepthFade: 0.8, patchSize: 3, patchThreshold: 0.45, seed: 41 });
+  must(world.insert(tall, og.CoverBlades, { ...green, texture: herbs("tall", { seed: 11, leaves: 20, leafLength: 0.42, leafWidth: 0.42 }), density: 8, height: 0.6, width: 0.44, heightVariation: 0.5, clumpSize: 1.2 }));
 
   const geometry = must(og.render.rockGeometry(world, { seed: 21 }));
   const material = must(og.render.standardMaterial(world, { color: { r: 0.27, g: 0.225, b: 0.175 }, roughness: 0.9 }));
