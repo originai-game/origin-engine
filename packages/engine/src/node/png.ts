@@ -1,5 +1,5 @@
-// PNG frames: the probe's captures decoded (8-bit RGB or RGBA,
-// non-interlaced, any filter) and RGBA images encoded (`encodePngBest`
+// PNG frames: the probe's captures and a game's designs decoded (8-bit RGB or
+// RGBA, or a palette, non-interlaced, any filter) and RGBA images encoded (`encodePngBest`
 // writes the frames kept in git, every reference).
 
 /** node:zlib, reached when a PNG is coded (bun and node both answer it) rather than imported: `@origingame/engine/playtest` reads this module, and a game type-checks its playtests without node's declarations. */
@@ -19,13 +19,18 @@ export interface Image {
   rgba: Uint8Array;
 }
 
-/** An 8-bit RGB or RGBA, non-interlaced PNG, unfiltered. */
+/** An 8-bit RGB or RGBA PNG, or one of a palette (what image optimisers write), non-interlaced, unfiltered. */
 export function decodePng(bytes: Uint8Array): Image {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let at = 8;
   let width = 0;
   let height = 0;
   let channels = 4;
+  /** Bits of a pixel's index into `palette`; 0 without one. */
+  let index = 0;
+  let palette: Uint8Array = new Uint8Array(0);
+  /** Each palette entry's alpha; those past its end are opaque. */
+  let alpha: Uint8Array = new Uint8Array(0);
   const idat: Uint8Array[] = [];
   while (at < bytes.length) {
     const len = view.getUint32(at);
@@ -36,16 +41,19 @@ export function decodePng(bytes: Uint8Array): Image {
       height = view.getUint32(at + 12);
       const depth = data[8]!;
       const color = data[9]!;
-      if (depth !== 8 || (color !== 6 && color !== 2) || data[12] !== 0) throw new Error(`unsupported PNG (depth ${depth}, colour ${color}, interlace ${data[12]})`);
-      channels = color === 6 ? 4 : 3;
-    } else if (type === "IDAT") idat.push(data);
+      if ((color === 3 ? ![1, 2, 4, 8].includes(depth) : depth !== 8 || (color !== 6 && color !== 2)) || data[12] !== 0) throw new Error(`unsupported PNG (depth ${depth}, colour ${color}, interlace ${data[12]})`);
+      channels = color === 6 ? 4 : color === 2 ? 3 : 1;
+      index = color === 3 ? depth : 0;
+    } else if (type === "PLTE") palette = data;
+    else if (type === "tRNS") alpha = data;
+    else if (type === "IDAT") idat.push(data);
     else if (type === "IEND") break;
     at += 12 + len;
   }
   const joined = new Uint8Array(idat.reduce((n, d) => n + d.length, 0));
   idat.reduce((at, d) => (joined.set(d, at), at + d.length), 0);
   const raw = zlib().inflateSync(joined);
-  const stride = width * channels;
+  const stride = index > 0 ? Math.ceil((width * index) / 8) : width * channels;
   const out = new Uint8Array(width * height * 4);
   const prev = new Uint8Array(stride);
   const cur = new Uint8Array(stride);
@@ -68,7 +76,12 @@ export function decodePng(bytes: Uint8Array): Image {
       cur[i] = v & 255;
     }
     for (let x = 0; x < width; x++) {
-      for (let k = 0; k < 4; k++) out[(y * width + x) * 4 + k] = k < channels ? cur[x * channels + k]! : 255;
+      if (index > 0) {
+        const bit = x * index;
+        const entry = (cur[bit >> 3]! >> (8 - index - (bit & 7))) & ((1 << index) - 1);
+        out.set(palette.subarray(entry * 3, entry * 3 + 3), (y * width + x) * 4);
+        out[(y * width + x) * 4 + 3] = alpha[entry] ?? 255;
+      } else for (let k = 0; k < 4; k++) out[(y * width + x) * 4 + k] = k < channels ? cur[x * channels + k]! : 255;
     }
     prev.set(cur);
   }
