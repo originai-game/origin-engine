@@ -129,6 +129,19 @@ export class Gate {
     return pipelineStats(this.#run.glue).framePending === 0 && !this.#run.assetsWaiting();
   }
 
+  /**
+   * The files the engine asked for are in. The first screen already drawn
+   * is drawn again: the default UI's icons and input glyphs come after the
+   * boot, and no tick paints them until play begins.
+   */
+  landed(): void {
+    const run = this.#run;
+    if (!run.firstFrame || run.playing || run.driven || run.crashed) return;
+    this.present();
+    // The pictures among them, uploaded over the next frames.
+    if (run.uploadsPending() > 0) setTimeout(() => this.landed(), 50);
+  }
+
   /** One rendered frame without a tick: the first frame behind the play gate. */
   present(): void {
     const run = this.#run;
