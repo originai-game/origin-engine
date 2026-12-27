@@ -230,33 +230,39 @@ impl CookedAnimation {
                 m.target_count as usize,
                 m.moved as usize,
             );
-            let stride = if m.normals != 0 { 24 } else { 12 };
-            let decode = |o: u32, l: u32, stride: usize| -> Result<Vec<u8>, LoadError> {
-                if moved == 0 {
-                    return Ok(Vec::new());
-                }
-                meshopt_codec::decode_vertex_buffer(
-                    &morph_data[slice(morph_data, o, l)?],
-                    moved,
-                    stride,
-                )
-                .map_err(|e| bad(format!("morph stream: {e}")))
-            };
-            let raw = decode(m.data_offset, m.data_size, stride)?;
-            let index = decode(m.index_offset, m.index_size, 4)?;
-            let f: Vec<f32> = raw
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-                .collect();
+            let stride = if m.normals != 0 { 12 } else { 8 };
+            let decode =
+                |o: u32, l: u32, count: usize, stride: usize| -> Result<Vec<u8>, LoadError> {
+                    if count == 0 {
+                        return Ok(Vec::new());
+                    }
+                    meshopt_codec::decode_vertex_buffer(
+                        &morph_data[slice(morph_data, o, l)?],
+                        count,
+                        stride,
+                    )
+                    .map_err(|e| bad(format!("morph stream: {e}")))
+                };
+            let raw = decode(m.data_offset, m.data_size, moved, stride)?;
+            let count = (m.copies as usize)
+                .checked_mul(2)
+                .and_then(|c| moved.checked_add(c))
+                .ok_or_else(|| bad("morph index count overflow".into()))?;
+            let index = decode(m.index_offset, m.index_size, count, 4)?;
             let index: Vec<usize> = index
                 .as_chunks::<4>()
                 .0
                 .iter()
                 .map(|b| u32::from_le_bytes(*b) as usize)
                 .collect();
-            let lanes = stride / 4;
+            let (index, copies) = index.split_at(moved);
+            if copies.iter().any(|&i| i >= n) {
+                return Err(bad("morph copy out of range".into()));
+            }
+            let delta = |at: usize, step: f32| {
+                let read = |i: usize| i16::from_le_bytes([raw[i], raw[i + 1]]) as f32;
+                Vec3::new(read(at), read(at + 2), read(at + 4)) * step
+            };
             let rows = targets
                 .get(m.target_first as usize..m.target_first as usize + k)
                 .ok_or_else(|| bad("morph targets out of range".into()))?;
@@ -271,10 +277,18 @@ impl CookedAnimation {
                     if v >= n {
                         return Err(bad(format!("morph vertex {v} of {n}")));
                     }
-                    let at = e * lanes;
-                    positions[t][v] = Vec3::new(f[at], f[at + 1], f[at + 2]);
+                    let at = e * stride;
+                    positions[t][v] = delta(at, row.position_step);
                     if let Some(normals) = normals.as_mut() {
-                        normals[t][v] = Vec3::new(f[at + 3], f[at + 4], f[at + 5]);
+                        normals[t][v] = delta(at + 6, row.normal_step);
+                    }
+                }
+                if count != 0 {
+                    for &[to, from] in copies.as_chunks::<2>().0 {
+                        positions[t][to] = positions[t][from];
+                        if let Some(normals) = normals.as_mut() {
+                            normals[t][to] = normals[t][from];
+                        }
                     }
                 }
             }

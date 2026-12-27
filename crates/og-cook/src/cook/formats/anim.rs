@@ -1485,6 +1485,7 @@ fn cook_with(
         // exactly that address space for every deformation attribute too.
         let mut skin = Vec::new();
         let mut morph: Vec<(Deltas, Option<Deltas>)> = Vec::new();
+        let mut span = 0f32;
         let mut base = 0;
         for (level, &mi) in source.meshes.iter().enumerate() {
             let prim = doc
@@ -1514,6 +1515,15 @@ fn cook_with(
             }
             if level == 0 {
                 morph.resize_with(prim.morph_targets().count(), Default::default);
+                if !morph.is_empty() {
+                    use og_core::glam::Vec3;
+                    let (lo, hi) = positions
+                        .map(Vec3::from)
+                        .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| {
+                            (lo.min(p), hi.max(p))
+                        });
+                    span = (hi - lo).max_element();
+                }
             } else if prim.morph_targets().count() != morph.len() {
                 notes.push(format!("{what}: MSFT_lod level {level} has {} morph targets, expected {}; missing deltas are zero, extra targets ignored",prim.morph_targets().count(),morph.len()));
             }
@@ -1570,34 +1580,67 @@ fn cook_with(
             ));
         }
         if !morph.is_empty() {
+            use og_core::glam::Vec3;
             let normals = morph.iter().any(|t| t.1.is_some());
-            let stride = if normals { 24 } else { 12 };
-            // Sparse: per target only the vertices it moves (any bit
-            // of a delta set), with their indices.
+            let stride = if normals { 12 } else { 8 };
+            // One target may lose 1/16 px across a 4096 px primitive, at
+            // most 2.5 µm in glTF metres. For a mix with sum |weights| <= 4
+            // this bounds dropped motion by 1/4 px and the change in a unit
+            // light's normal dot by half an 8-bit level. Both bounds scale
+            // linearly with the weights; neither depends on target order.
+            let position_limit = (span / 65536.).min(2.5e-6);
+            let normal_limit = 0.125 / 255.;
+            // Split vertices (including generated LODs) share their source's
+            // complete set of deltas. Keep the first cooked index as owner.
+            let mut owner = vec![u32::MAX; base];
+            let mut unique = Vec::new();
+            let mut copies = Vec::new();
+            for (v, &s) in sources.iter().enumerate() {
+                let first = &mut owner[s as usize];
+                if *first == u32::MAX {
+                    *first = v as u32;
+                    unique.push((v as u32, s as usize));
+                } else {
+                    copies.push([v as u32, *first]);
+                }
+            }
             let mut packed = Vec::new();
             let mut indices: Vec<u8> = Vec::new();
             let mut moved = 0u32;
             let target_first = targets.len() as u32;
             for (t, (p, n)) in morph.iter().enumerate() {
                 let first = moved;
-                for (v, &s) in sources.iter().enumerate() {
-                    let dp = p.get(s as usize).copied().unwrap_or_default();
-                    let dn = n
-                        .as_ref()
-                        .and_then(|n| n.get(s as usize))
-                        .copied()
-                        .unwrap_or_default();
-                    let nonzero = |d: &[f32; 3]| d.iter().any(|x| x.to_bits() != 0);
-                    if !nonzero(&dp) && !(normals && nonzero(&dn)) {
+                let n = n.as_deref().unwrap_or_default();
+                // Span the target exactly. Use only as many codes as its
+                // error budget needs, up to the full signed 16-bit range.
+                let step = |values: &[[f32; 3]], limit: f32| {
+                    let peak = values.iter().flatten().fold(0f32, |a, x| a.max(x.abs()));
+                    if peak == 0. {
+                        return 1.;
+                    }
+                    peak / (peak / limit).ceil().min(i16::MAX as f32)
+                };
+                let position_step = step(p, position_limit);
+                let normal_step = step(n, normal_limit);
+                for &(v, s) in &unique {
+                    let dp = Vec3::from(p.get(s).copied().unwrap_or_default());
+                    let dn = Vec3::from(n.get(s).copied().unwrap_or_default());
+                    if dp.length() <= position_limit && dn.length() <= normal_limit {
                         continue;
                     }
-                    dp.iter()
-                        .for_each(|x| packed.extend_from_slice(&x.to_le_bytes()));
+                    let mut write = |delta: Vec3, step: f32| {
+                        for x in delta.to_array() {
+                            let q = (x / step).round() as i16;
+                            packed.extend_from_slice(&q.to_le_bytes());
+                        }
+                    };
+                    write(dp, position_step);
                     if normals {
-                        dn.iter()
-                            .for_each(|x| packed.extend_from_slice(&x.to_le_bytes()));
+                        write(dn, normal_step);
+                    } else {
+                        packed.extend_from_slice(&[0; 2]);
                     }
-                    indices.extend_from_slice(&(v as u32).to_le_bytes());
+                    indices.extend_from_slice(&v.to_le_bytes());
                     moved += 1;
                 }
                 let (name_offset, name_len) =
@@ -1608,13 +1651,21 @@ fn cook_with(
                     default_weight: default_weights.get(t).copied().unwrap_or(0.0),
                     moved_first: first,
                     moved_count: moved - first,
+                    position_step,
+                    normal_step,
                 });
             }
+            if moved == 0 {
+                copies.clear();
+            }
+            for &v in copies.iter().flatten() {
+                indices.extend_from_slice(&v.to_le_bytes());
+            }
             let mut put = |bytes: &[u8], stride: usize| -> Result<(u32, u32), CookError> {
-                if moved == 0 {
+                if bytes.is_empty() {
                     return Ok((morph_data.len() as u32, 0));
                 }
-                let enc = model::encode_vertices(bytes, moved as usize, stride)
+                let enc = model::encode_vertices(bytes, bytes.len() / stride, stride)
                     .map_err(|e| CookError(format!("{what}: {e}")))?;
                 while !morph_data.len().is_multiple_of(4) {
                     morph_data.push(0);
@@ -1637,6 +1688,7 @@ fn cook_with(
                 moved,
                 index_offset,
                 index_size,
+                copies: copies.len() as u32,
             });
         }
     }

@@ -315,14 +315,15 @@ row!(
 
 row!(
     /// The morph targets of one model primitive, sparse: per target (in
-    /// glTF order) only the cooked vertices it moves (a position or normal
-    /// delta with any bit set), each the position delta `f32 x 3` then,
-    /// when `normals` is 1, the normal delta `f32 x 3`; one meshopt stream
+    /// glTF order) only the vertices it moves, each a position delta `i16 x 3`
+    /// then a normal delta `i16 x 3` or two padding bytes if `normals` is 0.
+    /// One meshopt stream
     /// of every target's moved vertices in `morph_data`
     /// (`data_offset`/`data_size`, `moved` elements), and their vertex
     /// indices (u32, ascending per target) as one meshopt stream at stride
-    /// 4 (`index_offset`/`index_size`). A vertex a target does not list
-    /// has a zero delta.
+    /// 4 (`index_offset`/`index_size`). The index stream ends with `copies`
+    /// pairs (destination, source) sharing all targets across split vertices.
+    /// Unlisted vertices have zero deltas.
     MorphRow, "og.AnimMorph" {
         primitive: u32,
         mesh: u32,
@@ -336,6 +337,7 @@ row!(
         moved: u32,
         index_offset: u32,
         index_size: u32,
+        copies: u32,
     }
 );
 
@@ -349,6 +351,9 @@ row!(
         default_weight: f32,
         moved_first: u32,
         moved_count: u32,
+        /// Multiply signed codes by the corresponding step to recover deltas.
+        position_step: f32,
+        normal_step: f32,
     }
 );
 
