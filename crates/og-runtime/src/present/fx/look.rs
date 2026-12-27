@@ -6,6 +6,15 @@ use super::*;
 /// of a tenth of the display's range is where WCAG 2.2 begins to count a flash.
 pub(crate) const CALM: f32 = 0.1;
 
+/// Whether neither og.Stylise nor og.MaterialStyle restyles the frame.
+pub(crate) fn unstyled(
+    restyled: Option<&record::Stylise>,
+    surfaces: Option<&record::MaterialStyle>,
+) -> bool {
+    restyled.is_none_or(|s| *s == Default::default())
+        && surfaces.is_none_or(|m| *m == Default::default())
+}
+
 /// `PostEffects` and `Lighting2D` into the scene's post stack, shake and 2D lighting.
 pub(crate) fn settings(world: &World, rs: &mut RenderState) {
     let RenderState {
@@ -195,9 +204,7 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
     }
     let restyled = read_resource::<record::Stylise>(world, layouts.stylise.as_ref());
     let surfaces = read_resource::<record::MaterialStyle>(world, layouts.material_style.as_ref());
-    fx.lifelike = fx.realistic
-        && restyled.as_ref().is_none_or(|s| *s == Default::default())
-        && surfaces.as_ref().is_none_or(|m| *m == Default::default());
+    fx.lifelike = fx.realistic && unstyled(restyled.as_ref(), surfaces.as_ref());
     scene.look.stylise = stylise(
         restyled.as_ref(),
         surfaces.as_ref(),

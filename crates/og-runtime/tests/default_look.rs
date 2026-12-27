@@ -44,6 +44,8 @@ struct Look {
     quality: og_render::RenderQuality,
     /// Whether each mesh casts shadows, in the order they were spawned.
     casts: Vec<bool>,
+    /// Whether the weather lies on its surfaces (og.WeatherState).
+    lies: bool,
 }
 
 impl Look {
@@ -60,6 +62,7 @@ impl Look {
             casts: (scene.objects.instances.iter())
                 .map(|i| i.cast_shadows)
                 .collect(),
+            lies: scene.atmosphere.surface_weather.is_some(),
         }
     }
 }
@@ -157,6 +160,31 @@ fn rain_wets_the_lens_of_a_lifelike_3d_frame_alone() {
     assert_eq!(lens(json!({}), Some(("og.MaterialStyle", toon))), None);
     let flat = json!({ "project": { "profile": "2d" } });
     assert_eq!(lens(flat, None), None);
+}
+
+#[test]
+fn weather_lies_on_a_lifelike_3d_world_alone_and_only_once_it_falls() {
+    let soaked = |options: Value, writes: &[(&str, Value)]| {
+        let (look, _) = drawn_after(options, |engine| {
+            for (name, fields) in writes {
+                og_engine_write_resource(engine, (*name).into(), &wire(fields.clone())).unwrap();
+            }
+        });
+        look.lies
+    };
+    let weather = |fields: Value| ("og.Weather", fields);
+    let rain = || weather(json!({ "kind": "rain" }));
+    let flat = || json!({ "project": { "profile": "2d" } });
+    assert!(soaked(json!({}), &[rain()]));
+    assert!(soaked(json!({}), &[weather(json!({ "kind": "snow" }))]));
+    assert!(soaked(json!({}), &[weather(json!({ "lightning": 600 }))]));
+    assert!(!soaked(json!({}), &[]));
+    assert!(!soaked(json!({}), &[weather(json!({ "kind": "fog" }))]));
+    let off = json!({ "kind": "rain", "settles": false });
+    assert!(!soaked(json!({}), &[weather(off)]));
+    let toon = ("og.MaterialStyle", json!({ "toon": true }));
+    assert!(!soaked(json!({}), &[rain(), toon]));
+    assert!(!soaked(flat(), &[rain()]));
 }
 
 #[test]
