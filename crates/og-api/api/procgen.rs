@@ -4397,11 +4397,11 @@ pub struct PlantMeshLevel {
     pub leafKind: PlantLeafKind,
 }
 
-/// A square RGBA8 image the generator painted. It is what og.load.imagePixels takes: give it one as it is.
+/// An RGBA8 image the generator painted. It is what og.load.imagePixels takes: give it one as it is.
 pub struct PlantImage {
     /// Its width in texels.
     pub width: u32,
-    /// Its height in texels, as many as its width.
+    /// Its height in texels.
     pub height: u32,
     /// width × height texels, r g b a each, rows from the top.
     pub rgba: Uint8Array,
@@ -4795,6 +4795,57 @@ pub fn grassTufts(
     /// Root positions, blade lengths and dryness.
     desc: GroundSitesDesc,
 ) -> Result<GroundMesh> {
+}
+
+/// Low broad-leaved herbs, as pictures a field of blades wears.
+#[og::desc]
+pub struct HerbCardsDesc {
+    /// Random stream for how each plant grows.
+    pub seed: u32,
+    /// How many plants, side by side: og.CoverBlades.variants takes the same.
+    #[og::default(6)]
+    #[og::min(1)]
+    #[og::max(16)]
+    pub variants: u32,
+    /// Each picture's side, in texels.
+    #[og::default(256)]
+    #[og::min(32)]
+    #[og::max(512)]
+    pub texels: u32,
+    /// Leaves to a plant.
+    #[og::default(16)]
+    #[og::min(1)]
+    #[og::max(64)]
+    pub leaves: u32,
+    /// A leaf's length, as a share of the plant's height.
+    #[og::default(0.52)]
+    #[og::min(0.05)]
+    #[og::max(1.5)]
+    #[og::unit(ratio)]
+    pub leafLength: f32,
+    /// A leaf's width, as a share of its length.
+    #[og::default(0.55)]
+    #[og::min(0.05)]
+    #[og::max(1.5)]
+    #[og::unit(ratio)]
+    pub leafWidth: f32,
+    /// How far leaves bend over towards their tips: 0 straight, 1 arching to the ground.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub droop: f32,
+    /// A leaf's outline.
+    pub outline: PlantLeafOutlineDesc,
+}
+
+/// Pictures of low broad-leaved herbs, `variants` side by side with their roots along the bottom edge, near white for a field's own colours to tint: the closed green floor of a damp bank or a wood. og.load.imagePixels takes the image as it is; give the texture to og.CoverBlades.texture, with `crossed` and a `width` about its height, a few tens to the square metre.
+#[og::aliases("undergrowth, forest floor plants, ground cover texture, weeds, billboard plants")]
+#[og::returns("Refused for a number outside its range.")]
+pub fn herbCards(
+    /// How the plants grow.
+    desc: HerbCardsDesc,
+) -> Result<PlantImage> {
 }
 
 /// Make closed, irregular gravel and soil clods straddling the supplied surface points.
