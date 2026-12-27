@@ -7,7 +7,7 @@ import { START, course } from "./course.ts";
 import { Rally } from "./rally.ts";
 import { NotePlate, Plate, Strip, Symbol } from "./roadbook.tsx";
 
-const stopwatch = (seconds: number) => { const m = Math.floor(seconds / 60), s = seconds - m * 60; return `${m}:${s < 10 ? "0" : ""}${s.toFixed(1)}`; };
+const stopwatch = (seconds: number) => { const tenths = Math.round(seconds * 10); return `${Math.floor(tenths / 600)}:${(tenths % 600 / 10).toFixed(1).padStart(4, "0")}`; };
 export { stopwatch };
 
 /** Seconds left at which the clock starts to press. */
