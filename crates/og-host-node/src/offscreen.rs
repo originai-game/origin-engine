@@ -10,6 +10,7 @@ use napi::bindgen_prelude::Buffer;
 use napi_derive::napi;
 use og_runtime::RenderBackend;
 use std::cell::RefCell;
+use std::io::Write as _;
 
 struct OffscreenBackend {
     engine: u32,
@@ -85,7 +86,11 @@ impl OffscreenBackend {
         let Some(why) = self.renderer.lost() else {
             return Ok(());
         };
-        eprintln!("og-host-node: the GPU device was {why}; making the renderer again");
+        // Lost, not a panic, when stderr is full (`EngineLog`).
+        let _ = writeln!(
+            std::io::stderr(),
+            "og-host-node: the GPU device was {why}; making the renderer again"
+        );
         let renderer = self
             .renderer
             .recreate_blocking()

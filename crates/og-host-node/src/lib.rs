@@ -61,6 +61,7 @@ mod wire;
 pub(crate) use hooks::NodeHooks;
 use offscreen::DEVICES;
 use probe::SERVERS;
+use std::io::Write as _;
 pub use wire::{EnvScope, NodeBytes, NodeFunction, NodeShared, NodeViews};
 
 /// The engine's heap, counted for the probe's `memory` (og-core's `alloc`).
@@ -78,7 +79,9 @@ fn init_build_identity() {
 }
 
 /// What the engine's own crates warn of (work left out for a device's or a
-/// frame's limits), on stderr.
+/// frame's limits), on stderr. A line that cannot be written is lost:
+/// `eprintln!` would panic, and stderr is a pipe that is full while its reader
+/// falls behind.
 struct EngineLog;
 
 impl log::Log for EngineLog {
@@ -88,7 +91,7 @@ impl log::Log for EngineLog {
 
     fn log(&self, r: &log::Record) {
         if self.enabled(r.metadata()) {
-            eprintln!("{} {}", r.level(), r.args());
+            let _ = writeln!(std::io::stderr(), "{} {}", r.level(), r.args());
         }
     }
 

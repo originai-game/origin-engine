@@ -11,6 +11,7 @@ use crate::mixer::RT_MAX_BLOCK;
 use crate::rt::{AudioDecodeWorker, AudioRtBus, AudioRtTelemetry};
 use crate::{AudioLink, Clock, MixStats, Mixer};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use std::io::Write as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -94,7 +95,10 @@ impl DeviceSink {
             rt_ep,
         );
         let device_latency = Arc::new(AtomicU64::new(0f64.to_bits()));
-        let err = |e: cpal::StreamError| eprintln!("og-audio: output stream error: {e}");
+        // A full stderr loses the line; `eprintln!` would panic.
+        let err = |e: cpal::StreamError| {
+            let _ = writeln!(std::io::stderr(), "og-audio: output stream error: {e}");
+        };
         let mut scratch = vec![0.0f32; RT_MAX_BLOCK * 2].into_boxed_slice();
         macro_rules! build_stream {
             ($ty:ty) => {{
@@ -226,7 +230,9 @@ impl DeviceInput {
         let (mut prod, cons) = rtrb::RingBuffer::<f32>::new((sample_rate as usize * 2).max(4096));
         let voice_active = Arc::new(AtomicBool::new(false));
         let vad = voice_active.clone();
-        let err = |e: cpal::StreamError| eprintln!("og-audio: input stream error: {e}");
+        let err = |e: cpal::StreamError| {
+            let _ = writeln!(std::io::stderr(), "og-audio: input stream error: {e}");
+        };
         macro_rules! build_in {
             ($ty:ty) => {{
                 let vad = vad.clone();

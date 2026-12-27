@@ -723,7 +723,9 @@ fn link_thread(
             match export(&device, &writer, generation, width, height) {
                 Ok((adapter, textures)) => {
                     if generation == 0 {
-                        eprintln!(
+                        // A full stderr loses the line; `eprintln!` would panic.
+                        let _ = writeln!(
+                            std::io::stderr(),
                             "og: frames shared with {} ({SLOTS} slots of {width}x{height} on {adapter})",
                             path.display()
                         );
@@ -738,7 +740,8 @@ fn link_thread(
                 Err(e) => {
                     // A device whose memory cannot be shared stays offscreen.
                     if !said_failure {
-                        eprintln!(
+                        let _ = writeln!(
+                            std::io::stderr(),
                             "og: frames not shared with {}: {e}; drawing offscreen only",
                             path.display()
                         );
