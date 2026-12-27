@@ -1,5 +1,6 @@
 //! Posed and crowd models: their skinned meshes, skeletons and baked clips.
 
+use super::individuals::{Individual, strides, swing};
 use super::*;
 
 /// Ensures the skinned copies of a model's primitives exist the first time it
@@ -674,6 +675,8 @@ pub(crate) struct CrowdPlay {
     pub speed: f32,
     pub looping: bool,
     pub rate: f32,
+    pub variation: f32,
+    own: Individual,
     impostor: Option<(Vec3, f32, og_render::CrowdImpostor)>,
     fade: f32,
     tick_start: f64,
@@ -779,6 +782,7 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
     let (size, elevation) = (slot("impostorSize"), slot("impostorElevation"));
     let (offset, speed, looping, rate) =
         (slot("offset"), slot("speed"), slot("loop"), slot("rate"));
+    let (variation, seed) = (slot("variation"), slot("seed"));
     let time = world.time();
     let tick_start = time.tick.saturating_sub(1) as f64 / f64::from(time.rate);
     crate::present::extract::column_rows(world, layout)
@@ -787,6 +791,17 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
             let num = |s: &Slot, d: f64| v.num(s).unwrap_or(d);
             let radius = num(&radius, 0.0) as f32;
             let looping = v.flag(&looping).unwrap_or(true);
+            let variation = num(&variation, 1.0) as f32;
+            let seed = match v.uint(&seed) {
+                Some(0) | None => u64::from(Entity::from_bits(e).index()),
+                Some(seed) => seed,
+            };
+            let mut own = Individual::of(seed, variation);
+            if !looping {
+                // A blow lands when the game says: only a loop has a pace
+                // and a stride of its own.
+                (own.stride, own.pace, own.phase) = (1.0, 1.0, 0.0);
+            }
             (
                 e,
                 CrowdPlay {
@@ -794,8 +809,10 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
                     skin: num(&skin, 0.0) as u32,
                     clip: num(&clip, 0.0) as u64,
                     offset: num(&offset, 0.0) as f32,
-                    speed: num(&speed, 1.0) as f32,
+                    speed: num(&speed, 1.0) as f32 * own.pace,
                     looping,
+                    variation,
+                    own,
                     impostor: (looping && radius > 0.0).then(|| {
                         (
                             col_vec3(&v, &center, Vec3::ZERO),
@@ -818,7 +835,23 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
         .collect()
 }
 
+/// Bakes `clip` ahead of its first draw, in every stride a crowd of
+/// `variation` that loops it takes.
+pub(crate) fn bake_ahead(
+    fx: &mut FxState,
+    scene: &mut og_render::RenderScene,
+    (skeleton, skin, clip, rate): (u64, u32, u64, f32),
+    looping: bool,
+    variation: f32,
+) {
+    for stride in strides(if looping { variation } else { 0.0 }) {
+        baked_clip(fx, scene, skeleton, skin, clip, rate, stride);
+    }
+}
+
 /// Scene preparation and dynamic spawns share a single resident palette.
+/// `stride`: how far the joints of a clip that loops swing against its own
+/// (`individuals::swing`), 1 as it is.
 pub(crate) fn baked_clip(
     fx: &mut FxState,
     scene: &mut og_render::RenderScene,
@@ -826,16 +859,21 @@ pub(crate) fn baked_clip(
     skin: u32,
     clip: u64,
     rate: f32,
+    stride: f32,
 ) -> Option<Baked> {
     let rate = if rate.is_finite() {
         rate.clamp(1.0, 120.0)
     } else {
         30.0
     };
-    let key = (skeleton, skin, clip, rate.to_bits());
+    let key = (skeleton, skin, clip, rate.to_bits(), stride.to_bits());
     if let Some(&b) = fx.baked.get(&key) {
         return Some(b);
     }
+    let of = match stride == 1.0 {
+        true => None,
+        false => Some(baked_clip(fx, scene, skeleton, skin, clip, rate, 1.0)?.index),
+    };
     let anim = fx.anim.as_ref()?;
     let skel = anim.skeleton(skeleton)?;
     let joints = skel.skins.get(skin as usize)?.joints.len();
@@ -852,12 +890,20 @@ pub(crate) fn baked_clip(
     let binding = clip.as_ref().map(|c| og_anim::bind(&skel, c));
     let mut frames = Vec::with_capacity(count * joints);
     let mut palette = Vec::with_capacity(joints);
-    for k in 0..count {
-        let mut pose = og_anim::Pose::rest(&skel);
-        if let (Some(c), Some(b)) = (&clip, &binding) {
-            let t = seconds * k as f32 / (count - 1) as f32;
-            og_anim::sample(&skel, c, b, t, og_anim::NONE, &mut pose);
-        }
+    let mut poses: Vec<og_anim::Pose> = (0..count)
+        .map(|k| {
+            let mut pose = og_anim::Pose::rest(&skel);
+            if let (Some(c), Some(b)) = (&clip, &binding) {
+                let t = seconds * k as f32 / (count - 1) as f32;
+                og_anim::sample(&skel, c, b, t, og_anim::NONE, &mut pose);
+            }
+            pose
+        })
+        .collect();
+    if of.is_some() {
+        swing(&mut poses, stride);
+    }
+    for mut pose in poses {
         skel.follow(&mut pose.nodes);
         skel.apply_node_constraints(&mut pose.nodes);
         skel.palette(skin, &pose.nodes, &mut palette);
@@ -871,7 +917,8 @@ pub(crate) fn baked_clip(
     let index = slot as u32;
     let baked = og_render::BakedClip {
         joints: joints as u32,
-        frames,
+        frames: frames.into(),
+        of,
     };
     if slot == clips.len() {
         clips.push(baked);
@@ -894,7 +941,7 @@ pub(crate) fn release_bakes(
     clips: &std::collections::BTreeSet<u64>,
 ) {
     let slots = &mut rs.scene.objects.baked_clips;
-    rs.fx.baked.retain(|&(s, _, c, _), b| {
+    rs.fx.baked.retain(|&(s, _, c, ..), b| {
         let retire = skeletons.contains(&s) || clips.contains(&c);
         if retire {
             slots[b.index as usize] = Default::default();
@@ -981,6 +1028,9 @@ pub(crate) fn crowd_model(
     look: ModelLook,
     keys: &mut Vec<(u64, u32)>,
 ) -> bool {
+    let world_matrix = world_matrix * Mat4::from_scale(crowd.own.scale);
+    let mut look = look;
+    look.fx.tint *= crowd.own.tint;
     let RenderState { scene, fx, .. } = rs;
     if crowd.skeleton == 0 || !fx.models.contains_key(&asset) {
         return false;
@@ -1005,6 +1055,7 @@ pub(crate) fn crowd_model(
         crowd.skin,
         crowd.clip,
         crowd.rate,
+        crowd.own.stride,
     )
     else {
         let reason = format!(
@@ -1034,7 +1085,7 @@ pub(crate) fn crowd_model(
         crowd,
         length,
     );
-    let t = clock.sample(seconds);
+    let t = clock.sample(seconds) + f64::from(crowd.own.phase) * length;
     let t = if length <= 0.0 {
         0.0
     } else if crowd.looping {
@@ -1101,12 +1152,14 @@ pub(crate) fn crowd_model(
             Some(_) if transition.is_some() => Err("cross-fading"),
             Some((_, _, settings)) => Ok(settings.resolved()),
         };
+        // Every stride of a clip shares the cards of the clip's own.
+        let shown = scene.objects.baked_clips[clip as usize].of.unwrap_or(clip);
         let at = scene.objects.crowds.iter().position(|c| {
             c.cast_shadows == look.cast
                 && c.mirrored() == mirrored
                 && c.impostor
                     .map(|i| (i.clip, c.center, c.radius, i.resolved()))
-                    == sphere.map(|(center, radius, i)| (clip, center, radius, i.resolved()))
+                    == sphere.map(|(center, radius, i)| (shown, center, radius, i.resolved()))
                 && crowd_parts_match(&c.parts, parts, info, meshes, skin_levels, lods)
         });
         let row = match at {
@@ -1155,7 +1208,7 @@ pub(crate) fn crowd_model(
                     errors,
                     center,
                     radius,
-                    impostor: sphere.map(|(_, _, i)| og_render::CrowdImpostor { clip, ..i }),
+                    impostor: sphere.map(|(_, _, i)| og_render::CrowdImpostor { clip: shown, ..i }),
                     cast_shadows: look.cast,
                     ..Default::default()
                 });
@@ -1226,7 +1279,7 @@ mod tests {
         anim.add_skeleton(2, skeleton).unwrap();
         rs.fx.anim = Some(anim);
         let bake = |rs: &mut super::RenderState, s| {
-            super::baked_clip(&mut rs.fx, &mut rs.scene, s, 0, 0, 30.)
+            super::baked_clip(&mut rs.fx, &mut rs.scene, s, 0, 0, 30., 1.)
                 .unwrap()
                 .index
         };
@@ -1295,7 +1348,7 @@ mod tests {
         anim.add_clip(2, clip).unwrap();
         let mut rs = super::RenderState::new(serde_json::json!({}));
         rs.fx.anim = Some(anim);
-        super::baked_clip(&mut rs.fx, &mut rs.scene, 1, 0, 2, 30.).unwrap();
+        super::baked_clip(&mut rs.fx, &mut rs.scene, 1, 0, 2, 30., 1.).unwrap();
         for frame in rs.scene.objects.baked_clips[0].frames.chunks(2) {
             let turn = |m: &Mat4| Quat::from_mat4(m).to_scaled_axis().z;
             assert!((turn(&frame[0]) - 0.33 * 1.2).abs() < 1e-3, "{}", frame[0]);
@@ -1313,6 +1366,8 @@ mod tests {
             speed: 1.0,
             looping: true,
             rate: 30.0,
+            variation: 0.0,
+            own: super::Individual::NONE,
             impostor: None,
             fade: 0.25,
             tick_start: 12.0,
@@ -1350,6 +1405,8 @@ mod tests {
             speed: 1.0,
             looping: true,
             rate: 30.0,
+            variation: 0.0,
+            own: super::Individual::NONE,
             impostor: None,
             fade: 0.0,
             tick_start: 3600.0,

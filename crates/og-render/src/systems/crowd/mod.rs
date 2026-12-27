@@ -289,11 +289,28 @@ pub fn member_level(
     view_height: f32,
     bias: f32,
 ) -> usize {
-    let levels = crowd.levels();
-    if levels < 2 {
+    level_at(
+        crowd,
+        &crowd.level_errors(),
+        transform,
+        camera,
+        view_height,
+        bias,
+    )
+}
+
+/// [`member_level`], with the crowd's [`Crowd::level_errors`] at hand.
+fn level_at(
+    crowd: &Crowd,
+    errors: &[f32],
+    transform: &Mat4,
+    camera: &Camera,
+    view_height: f32,
+    bias: f32,
+) -> usize {
+    if errors.len() < 2 {
         return 0;
     }
-    let errors = crowd.level_errors();
     let scale = max_scale(transform);
     let per_unit = crate::lod::pixels_per_unit(
         camera,
@@ -301,22 +318,33 @@ pub fn member_level(
         crowd.radius * scale,
         view_height,
     );
-    crate::lod::select(&errors, per_unit * scale, bias * crowd.lod_bias, None)
+    crate::lod::select(errors, per_unit * scale, bias * crowd.lod_bias, None)
 }
 
 /// The level `member` of `crowd` draws at the camera's level `level`
-/// ([`member_level`]): a member playing a clip other than the impostor's
-/// keeps the coarsest mesh in the card's place.
-pub fn drawn_level(crowd: &Crowd, member: &CrowdMember, level: usize) -> usize {
+/// ([`member_level`]): a member playing a clip other than the impostor's,
+/// or another stride of it ([`BakedClip::of`]), keeps the coarsest mesh in
+/// the card's place.
+pub fn drawn_level(
+    crowd: &Crowd,
+    member: &CrowdMember,
+    level: usize,
+    clips: &[BakedClip],
+) -> usize {
     match &crowd.impostor {
         Some(i)
             if level == crowd.mesh_levels()
-                && (member.pose.clip != i.clip || member.fade.is_some()) =>
+                && (shown_as(clips, member.pose.clip) != i.clip || member.fade.is_some()) =>
         {
             level - 1
         }
         _ => level,
     }
+}
+
+/// The clip whose cards show `clip`: the one it is another stride of, or itself.
+fn shown_as(clips: &[BakedClip], clip: u32) -> u32 {
+    clips.get(clip as usize).and_then(|c| c.of).unwrap_or(clip)
 }
 
 /// The largest scale of `m`'s axes.
@@ -330,8 +358,8 @@ pub(crate) fn max_scale(m: &Mat4) -> f32 {
 
 /// A member as the cull reads it (`crowd_cull.wgsl` `Member`): its
 /// transform's columns, its pose (clip, frame, previous clip, previous
-/// frame; the clips exact in an f32) and its look (the skinned record's
-/// `look`).
+/// frame; a clip its row among its crowd's, exact in an f32) and its look
+/// (the skinned record's `look`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct MemberGpu {
@@ -349,7 +377,7 @@ pub(crate) struct CrowdGpu {
     /// first draw.
     pub members: [u32; 4],
     /// Its parts, whether it casts shadows, may be occluded (no material
-    /// vertex hook), its first clip box (`clip_base + clip`).
+    /// vertex hook), the first of its clips' rows.
     pub info: [u32; 4],
     /// x: its layers; y: its card's draw plus one (0: no impostor), z: the
     /// impostor's clip, w: the frames of the clip it holds.
@@ -365,7 +393,8 @@ pub(crate) struct CrowdGpu {
 
 /// A baked clip as a crowd plays it (`crowd_cull.wgsl` `ClipGpu`): its
 /// first slot in the baked buffer, its joints, frames and current-use flag, and the crowd's
-/// box over it (min, max), per (crowd, clip).
+/// box over it (min and, in its w, the scene's clip whose cards show it;
+/// max), per (crowd, clip it plays).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct ClipGpu {
@@ -386,6 +415,8 @@ pub(crate) struct CrowdDraw {
     pub index_count: u32,
     /// A member of it fades: drawn with the discard.
     pub reveal: bool,
+    /// Whether a member may stand at its level: no pass draws one none does.
+    pub stood: bool,
 }
 
 /// One crowd's cards (its impostor level): drawn as a quad of 6 indices,
@@ -420,8 +451,23 @@ pub(crate) struct CrowdFrame {
     /// Whether any member moved or played on since the frame before.
     pub moved: bool,
     /// Per baked clip of the scene, whether a member plays it now or the
-    /// frame before: the bakes the palette holds for the crowds.
+    /// frame before, or another stride of it: the bakes the palette holds
+    /// for the crowds.
     pub played: Vec<bool>,
+    /// Which of the scene's baked clips each of `clips` is.
+    pub clip_ids: Vec<u32>,
+    /// Kept from frame to frame: a mesh's box over a clip, by both.
+    boxes: std::collections::HashMap<(usize, u32), ClipBox>,
+    /// The position frames the last `vat::plan` placed.
+    vat: crate::skin::VertexBakes,
+}
+
+/// A mesh's box over a clip, and what it was measured from: the mesh's
+/// revision and the bake, held so no other takes its storage.
+struct ClipBox {
+    revision: u64,
+    clip: BakedClip,
+    at: Option<(Vec3, Vec3)>,
 }
 
 impl CrowdFrame {
@@ -431,13 +477,10 @@ impl CrowdFrame {
 
     /// Writes each clip box row's first slot in the baked buffer
     /// (`ClipGpu::info.x`), once the palette has placed the clips
-    /// [`Self::played`] names (`offset`). A row no member plays stays empty.
+    /// [`Self::played`] names (`offset`).
     pub fn place_clips(&mut self, offset: &dyn Fn(u32) -> usize) {
-        let n = self.played.len().max(1);
-        for (row, c) in self.clips.iter_mut().enumerate() {
-            if c.info[1] > 0 {
-                c.info[0] = offset((row % n) as u32) as u32;
-            }
+        for (c, &id) in self.clips.iter_mut().zip(&self.clip_ids) {
+            c.info[0] = offset(id) as u32;
         }
     }
 
@@ -460,6 +503,7 @@ impl CrowdFrame {
 /// What `build` reads of the renderer's mesh cache, per mesh: whether it
 /// is skinned, its index count and its joints' bind boxes.
 pub(crate) struct MeshInfo<'a> {
+    pub revision: u64,
     pub deferred: bool,
     pub skinned: bool,
     pub index_count: u32,
@@ -470,7 +514,9 @@ pub(crate) struct MeshInfo<'a> {
 /// last contents cleared): their members' records (TAA's previous
 /// transforms with them, when `motion`), each (crowd, clip)'s box over its
 /// parts and levels, each (crowd, part, level) draw, at the scene's
-/// `lod_bias`, and the clips the members play ([`CrowdFrame::played`]).
+/// `lod_bias`, whether a member seen by `view` (the camera and its height in
+/// pixels) may stand at it, and the clips the members play
+/// ([`CrowdFrame::played`]).
 /// The one pass a frame over the members. Each clip box row's first slot
 /// in the baked buffer is written afterwards ([`CrowdFrame::place_clips`]).
 /// `hooked`: whether a material moves its vertices (a vertex hook: its
@@ -485,17 +531,25 @@ pub(crate) fn build<'m>(
     hooked: &dyn Fn(usize) -> bool,
     motion: bool,
     lod_bias: f32,
+    view: (&Camera, f32),
 ) -> Result<(), crate::RenderError> {
     use crate::RenderError;
     f.members.clear();
     f.crowds.clear();
     f.clips.clear();
+    f.clip_ids.clear();
     f.draws.clear();
     f.cards.clear();
     f.previous.clear();
     f.moved = false;
     f.played.clear();
     f.played.resize(clips.len(), false);
+    if f.boxes.len() > 4096 {
+        f.boxes.clear();
+    }
+    // The crowd's row of each of the scene's clips, for those it plays.
+    const NO_ROW: u32 = u32::MAX;
+    let mut row_of = vec![NO_ROW; clips.len()];
     let n: usize = crowds.iter().map(|c| c.members.len()).sum();
     f.members.reserve(n);
     if motion {
@@ -553,15 +607,15 @@ pub(crate) fn build<'m>(
                     material: material.index(),
                     index_count: info.index_count,
                     reveal,
+                    stood: true,
                 });
             }
         }
-        // Every clip's box over the crowd's meshes, for the clips its
-        // members play (the others stay empty: never read).
+        // Each clip's box over the crowd's meshes, for the clips its members play.
         let clip_base = f.clips.len() as u32;
-        f.clips
-            .resize(f.clips.len() + clips.len(), ClipGpu::default());
-        let boxed = &mut f.clips[clip_base as usize..];
+        for &id in &f.clip_ids {
+            row_of[id as usize] = NO_ROW;
+        }
         let first = f.members.len() as u32;
         let mut last_clip = None;
         for (mi, m) in c.members.iter().enumerate() {
@@ -581,27 +635,36 @@ pub(crate) fn build<'m>(
                         clips.len()
                     )));
                 };
-                // A row is boxed once (its joints, at least one, mark it).
-                if boxed[clip as usize].info[1] == 0 {
+                if row_of[clip as usize] == NO_ROW {
+                    row_of[clip as usize] = f.clips.len() as u32 - clip_base;
                     f.played[clip as usize] = true;
-                    let (lo, hi) = crowd_clip_box(c, k, mesh).unwrap_or((Vec3::ZERO, Vec3::ZERO));
-                    boxed[clip as usize] = ClipGpu {
+                    let (lo, hi) = crowd_clip_box(&mut f.boxes, c, clip, k, mesh)
+                        .unwrap_or((Vec3::ZERO, Vec3::ZERO));
+                    f.clip_ids.push(clip);
+                    f.clips.push(ClipGpu {
                         info: [0, k.joints, k.frame_count() as u32, 0],
-                        lo: lo.extend(0.0).to_array(),
+                        lo: lo.extend(shown_as(clips, clip) as f32).to_array(),
                         hi: hi.extend(0.0).to_array(),
                         vat: [0; 4],
-                    };
+                    });
                 }
             }
             last_clip = Some(b.clip);
-            boxed[b.clip as usize].info[3] = 1;
-            let mut fade = m.fade.map_or([b.clip as f32, b.frame, 0.0, 0.0], |s| {
-                [s.clip as f32, s.frame, s.weight, s.previous_weight.max(0.0)]
+            let boxed = &mut f.clips[clip_base as usize..];
+            let row = |clip: u32| row_of[clip as usize] as usize;
+            boxed[row(b.clip)].info[3] = 1;
+            let mut fade = m.fade.map_or([row(b.clip) as f32, b.frame, 0.0, 0.0], |s| {
+                [
+                    row(s.clip) as f32,
+                    s.frame,
+                    s.weight,
+                    s.previous_weight.max(0.0),
+                ]
             });
-            let joints = boxed[b.clip as usize].info[1];
-            let previous_joints = boxed[b.previous_clip as usize].info[1];
+            let joints = boxed[row(b.clip)].info[1];
+            let previous_joints = boxed[row(b.previous_clip)].info[1];
             if let Some(s) = m.fade
-                && (boxed[s.clip as usize].info[1] != joints
+                && (boxed[row(s.clip)].info[1] != joints
                     || (s.previous_weight > 0.0 && joints != previous_joints))
             {
                 return Err(RenderError::InvalidData(format!(
@@ -621,9 +684,9 @@ pub(crate) fn build<'m>(
                 columns: crate::instances::gpu_columns(&m.transform),
                 fade,
                 pose: [
-                    b.clip as f32,
+                    row(b.clip) as f32,
                     b.frame,
-                    b.previous_clip as f32,
+                    row(b.previous_clip) as f32,
                     b.previous_frame,
                 ],
                 look: [
@@ -643,8 +706,22 @@ pub(crate) fn build<'m>(
         }
         // Errors only rise along a chain (lod::select's rule).
         let mut errors = [0.0f32; 4];
-        for (slot, e) in errors.iter_mut().zip(c.level_errors()) {
+        let chain = c.level_errors();
+        for (slot, &e) in errors.iter_mut().zip(&chain) {
             *slot = e;
+        }
+        // The levels a member may stand at: the camera's, with room for the
+        // cull's rounding, and the one before a card no clip of its own has.
+        let mut stood = [false; MAX_CROWD_LEVELS];
+        for m in &c.members {
+            for room in [0.999, 1.001] {
+                let l = level_at(c, &chain, &m.transform, view.0, view.1, lod_bias * room);
+                stood[l] = true;
+                stood[drawn_level(c, m, l, clips)] = true;
+            }
+        }
+        for d in &mut f.draws[draw_base as usize..] {
+            d.stood = stood[d.level as usize];
         }
         let hooked = f.draws[draw_base as usize..]
             .iter()
@@ -698,6 +775,18 @@ pub(crate) fn build<'m>(
             vertices: [0; 4],
         });
     }
+    // One stride of a clip brings the others: which of them are drawn turns
+    // with who is in the frame, and must not move the bakes about each time.
+    for (i, k) in clips.iter().enumerate() {
+        if let Some(of) = k.of.filter(|_| f.played[i]) {
+            f.played[of as usize] = true;
+        }
+    }
+    for (i, k) in clips.iter().enumerate() {
+        if let Some(of) = k.of {
+            f.played[i] |= f.played[of as usize];
+        }
+    }
     // Each card's draw after the mesh draws (`layers.y`: its draw plus one).
     let meshes = f.draws.len() as u32;
     for g in &mut f.crowds {
@@ -709,9 +798,12 @@ pub(crate) fn build<'m>(
 }
 
 /// The box (min, max) of every vertex of `crowd`'s meshes posed by any
-/// frame of `clip`, in the model's space.
+/// frame of `clip` (the scene's `id`), in the model's space, from what
+/// `boxes` keeps of each mesh.
 fn crowd_clip_box<'m>(
+    boxes: &mut std::collections::HashMap<(usize, u32), ClipBox>,
     crowd: &Crowd,
+    id: u32,
     clip: &BakedClip,
     mesh: &dyn Fn(usize) -> Option<MeshInfo<'m>>,
 ) -> Option<(Vec3, Vec3)> {
@@ -726,7 +818,17 @@ fn crowd_clip_box<'m>(
             let Some(info) = mesh(m.index()) else {
                 continue;
             };
-            if let Some((lo, hi)) = crate::skin::clip_box(info.joints, clip) {
+            let kept = boxes
+                .get(&(m.index(), id))
+                .filter(|b| b.revision == info.revision && b.clip.same(clip))
+                .map(|b| b.at);
+            let at = kept.unwrap_or_else(|| {
+                let (revision, clip) = (info.revision, clip.clone());
+                let at = crate::skin::clip_box(info.joints, &clip);
+                boxes.insert((m.index(), id), ClipBox { revision, clip, at });
+                at
+            });
+            if let Some((lo, hi)) = at {
                 out = Some(match out {
                     Some((a, b)) => (a.min(lo), b.max(hi)),
                     None => (lo, hi),
@@ -850,6 +952,7 @@ pub(crate) struct CpuCrowds {
 /// member's previous transform (0: none).
 pub(crate) fn cpu_records(
     crowds: &[Crowd],
+    clips: &[BakedClip],
     frame: &CrowdFrame,
     camera: &Camera,
     view_height: f32,
@@ -876,7 +979,7 @@ pub(crate) fn cpu_records(
             .iter()
             .map(|m| {
                 let l = member_level(c, &m.transform, camera, view_height, bias);
-                drawn_level(c, m, l) as u32
+                drawn_level(c, m, l, clips) as u32
             })
             .collect();
         let mesh_levels = c.mesh_levels() as u32;

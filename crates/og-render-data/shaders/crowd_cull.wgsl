@@ -68,6 +68,7 @@ struct CrowdGpu {
 struct ClipGpu {
   // x: first slot in the baked buffer, y: joints, z: frames
   info: vec4<u32>,
+  // w: the clip whose cards show it
   lo: vec4<f32>,
   hi: vec4<f32>,
   vat: vec4<u32>,
@@ -149,10 +150,11 @@ fn member_level(c: CrowdGpu, m: mat4x4<f32>) -> u32 {
 }
 
 // crowd.rs `drawn_level`: a member playing a clip other than the
-// impostor's keeps the coarsest mesh in the card's place.
+// impostor's, or another stride of it, keeps the coarsest mesh in the
+// card's place.
 fn drawn_level(c: CrowdGpu, k: u32, level: u32) -> u32 {
   let a = k * MEMBER_FLOATS;
-  let clip = u32(member_f32(a + 12u));
+  let clip = u32(clips[c.info.w + u32(member_f32(a + 12u))].lo.w);
   let fading = member_f32(a + 22u) > 0.0 || member_f32(a + 23u) > 0.0;
   if (c.layers.y > 0u && level == u32(c.lod.y) && (clip != c.layers.z || fading)) { return level - 1u; }
   return level;

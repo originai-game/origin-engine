@@ -163,6 +163,10 @@ pub struct BoneAttachment {
 
 /// Plays a clip on a model on the GPU, for crowds: on an entity with og.Model and no og.Skeleton (which og.anim would pose on the CPU), the model is drawn skinned by `clip` baked into joint palettes, shared by every entity playing that clip on that skeleton. Nothing reads the pose (no markers, root motion, IK, blendshapes or joint attachments).
 /// On first draw or a clip cut, time is `offset` plus `speed` times world time. While drawn, speed changes apply from the start of the current tick without jumping, and offset changes shift playback by the difference. Only drawn ticks supply speed samples. Drawn only, never fed back; TAA takes its motion vectors from the frame before.
+/// No two that share a model look quite alike: each has its own height, build, shade, stride, pace and place in a looping clip (`variation`).
+#[og::aliases(
+    "crowd, soldiers, army, troops, horde, villagers, townspeople, zombies, different soldiers in a crowd, crowd variety, individual variation, unlike people, identical clones, marching in step, animation offset per instance"
+)]
 #[og::component]
 #[og::split(render3d)]
 pub struct CrowdAnimation {
@@ -204,6 +208,15 @@ pub struct CrowdAnimation {
     #[og::unit(m)]
     #[og::worldspace(none)]
     pub impostorCenter: Vector3,
+    /// How far this one is drawn from the model and the clip as they are. At 1 it stands up to 2.5% taller or shorter and 4% broader or slimmer, is up to 8% darker with next to no change of hue, and in a looping clip strides up to 6% longer or shorter, at the pace that keeps its feet where they land, from its own place in the clip. A clip that does not loop keeps the time and speed it is given. 0 draws all alike, in step where `offset` agrees: robots on parade. Drawn only: colliders, hits and every other part of the simulation keep the size og.Transform gives.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub variation: f32,
+    /// Which individual this is: the same seed is the same one in every run. 0 takes the entity's own index, which a replay repeats; give a seed to one that is spawned again and must look the same.
+    #[og::min(0)]
+    pub seed: u32,
     /// Horizontal camera directions in the atlas.
     #[og::default(16)]
     #[og::min(4)]
