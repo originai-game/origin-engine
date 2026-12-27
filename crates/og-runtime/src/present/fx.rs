@@ -261,6 +261,10 @@ pub(crate) struct FxState {
     /// The 3D profile's unauthored GI, only while no look or GI resource
     /// supplies it. Explicit settings always replace these defaults.
     pub realistic: bool,
+    /// Whether the last frame was a 3D one no og.Stylise or
+    /// og.MaterialStyle restyles: what a world draws without naming it
+    /// (og.LensRain) is drawn in no other.
+    pub lifelike: bool,
     /// The GI switch of the last quality preset applied while the world
     /// had no og.GlobalIllumination to write it to (og.render.applyQuality;
     /// `None` once a preset is written there): presentation state, never

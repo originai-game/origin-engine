@@ -24,9 +24,7 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
     post.depth_of_field = None;
     post.motion_blur = None;
     post.lens_flare = None;
-    post.lens_rain = read_resource::<record::LensRain>(world, layouts.lens_rain.as_ref())
-        .filter(|p| p.enabled)
-        .map(|p| og_render::LensRain { amount: p.amount });
+    post.lens_rain = None;
     post.ssr = None;
     post.gi = None;
     post.glow = None;
@@ -195,12 +193,21 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
             });
         }
     }
+    let restyled = read_resource::<record::Stylise>(world, layouts.stylise.as_ref());
+    let surfaces = read_resource::<record::MaterialStyle>(world, layouts.material_style.as_ref());
+    fx.lifelike = fx.realistic
+        && restyled.as_ref().is_none_or(|s| *s == Default::default())
+        && surfaces.as_ref().is_none_or(|m| *m == Default::default());
     scene.look.stylise = stylise(
-        read_resource::<record::Stylise>(world, layouts.stylise.as_ref()).as_ref(),
-        read_resource::<record::MaterialStyle>(world, layouts.material_style.as_ref()).as_ref(),
+        restyled.as_ref(),
+        surfaces.as_ref(),
         &fx.look.palettes,
         textures,
     );
+    post.lens_rain = read_resource::<record::LensRain>(world, layouts.lens_rain.as_ref())
+        .or_else(|| fx.lifelike.then(record::LensRain::default))
+        .filter(|p| p.enabled)
+        .map(|p| og_render::LensRain { amount: p.amount });
     // Painted 2D (crate::present::art::texel_paint): the cook painted and washed
     // each texture in its own texels, so sprites draw without the fullscreen paint
     // pass; video plates are uncooked footage and still keep the look's paint pass.
