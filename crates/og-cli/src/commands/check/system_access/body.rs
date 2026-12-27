@@ -106,17 +106,41 @@ impl<'a, 's> BodyChecker<'a, 's> {
         if path.contains('.') {
             return None;
         }
-        let declaration = origin(self.modules, self.module, &path)?;
+        origin(self.modules, self.module, &path).map(|declaration| self.home_name(declaration))
+    }
+
+    /// What the system's file calls a declaration, or the declaration's own name: a file
+    /// without it in scope cannot have listed it.
+    fn home_name(&self, declaration: (usize, String)) -> String {
         let home = &self.modules[self.home];
-        Some(
-            home.imports
-                .keys()
-                .chain(&home.declared)
-                .find(|name| origin(self.modules, self.home, name).as_ref() == Some(&declaration))
-                .cloned()
-                // The system's file does not have it in scope, so cannot have declared it.
-                .unwrap_or(declaration.1),
-        )
+        home.imports
+            .keys()
+            .chain(&home.declared)
+            .find(|name| origin(self.modules, self.home, name).as_ref() == Some(&declaration))
+            .cloned()
+            .unwrap_or(declaration.1)
+    }
+
+    /// `screens.request(world, ...)` sends the stack's event, `screens.Request`.
+    fn check_screen_request(&mut self, call: &CallExpression<'a>, stack: &str) {
+        if self.dynamic_locals.contains(stack) {
+            return;
+        }
+        let Some(declaration) = origin(self.modules, self.module, stack)
+            .filter(|(module, name)| self.modules[*module].screen_stacks.contains(name))
+        else {
+            return;
+        };
+        let event = format!("{}.Request", self.home_name(declaration));
+        if self.declared.write_comps.contains(&event) {
+            return;
+        }
+        let sys = &self.declared.system_name;
+        self.emit(
+            call.span.start,
+            format!("system '{sys}' calls {stack}.request without declaring write access to the event it sends"),
+            format!("Add {event} to the writes of system '{sys}'"),
+        );
     }
 
     fn check_world_call(&mut self, call: &CallExpression<'a>, method: &str) {
@@ -332,6 +356,8 @@ impl<'a> Visit<'a> for BodyChecker<'a, '_> {
                         self.check_world_call(call, m.property.name.as_str());
                     } else if obj.name == "commands" {
                         self.check_commands_call(call, m.property.name.as_str());
+                    } else if m.property.name == "request" {
+                        self.check_screen_request(call, obj.name.as_str());
                     } else if obj.name == "Math" && m.property.name == "random" {
                         let sys = &self.declared.system_name;
                         self.emit_code(

@@ -27,6 +27,8 @@ pub struct Computed {
 #[derive(Default)]
 pub struct References {
     pub literals: Vec<Literal>,
+    /// The literals a known loader is given as its path.
+    pub loads: Vec<Literal>,
     pub computed: Vec<Computed>,
     /// Every name the code reads: identifiers it references and the
     /// properties it reads by name (`og.render.raycast` reads `raycast`).
@@ -123,6 +125,20 @@ fn literals_only(expr: &Expression<'_>) -> bool {
             literals_only(&c.consequent) && literals_only(&c.alternate)
         }
         e => literal(e).is_some(),
+    }
+}
+
+/// The literals a path is one of.
+fn path_literals(expr: &Expression<'_>, out: &mut Vec<Literal>) {
+    if let Expression::ConditionalExpression(c) = expr.get_inner_expression() {
+        path_literals(&c.consequent, out);
+        path_literals(&c.alternate, out);
+    } else if let Some(value) = literal(expr) {
+        let span = expr.span();
+        out.push(Literal {
+            value,
+            range: span.start as usize..span.end as usize,
+        });
     }
 }
 
@@ -307,6 +323,9 @@ impl<'a> Visit<'a> for Visitor<'_> {
         }
         if let Some(Some(argument)) = known {
             let path = call.arguments.get(argument).and_then(|a| a.as_expression());
+            if let Some(path) = path {
+                path_literals(path, &mut self.refs.loads);
+            }
             if path.is_none_or(|e| !literals_only(e)) {
                 let start = path.map_or(call.span.start, |e| e.span().start) as usize;
                 self.refs.computed.push(Computed {

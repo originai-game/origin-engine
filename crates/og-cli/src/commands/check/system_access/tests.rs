@@ -282,3 +282,50 @@ export const Stop = defineSystem("Stop", {}, (_q, _time, world) => {
     );
     assert!(findings.iter().all(|f| f.fix.contains("og.TimeScale")));
 }
+
+/// `screens.request` sends an event no call names: a system that does not list it passed the
+/// check and stopped the game at the first request, minutes into a run.
+#[test]
+fn a_system_that_asks_for_a_screen_declares_the_stacks_event() {
+    let screens = r#"
+import { defineScreenStack } from "@origingame/engine/ui";
+export const screens = defineScreenStack({ id: "ui", state: "screen", screens: {}, initial: "title" });
+export const http = { request(..._: unknown[]) {} };
+"#;
+    let ending = |writes: &str| {
+        format!(
+            r#"
+import {{ defineSystem }} from "@origingame/engine";
+import {{ http, screens as stack }} from "./screens.ts";
+import {{ finish }} from "./finish.ts";
+export const Ending = defineSystem("Ending", {{ reads: [], writes: [{writes}] }}, (_q, _t, world) => {{
+  http.request(world);
+  stack.request(world, "go", "results");
+  finish(world);
+}});
+"#
+        )
+    };
+    let finish = r#"
+import { screens } from "./screens.ts";
+export function finish(world: World) { screens.request(world, "go", "title"); }
+"#;
+    let check = |writes: &str| {
+        let ending = ending(writes);
+        check_sources(
+            Path::new(""),
+            &[
+                (Path::new("src/screens.ts"), screens),
+                (Path::new("src/ending.ts"), &ending),
+                (Path::new("src/finish.ts"), finish),
+            ],
+        )
+    };
+    let found: Vec<(usize, u32, String)> = check("")
+        .into_iter()
+        .map(|(file, f)| (file, f.line, f.fix))
+        .collect();
+    let fix = "Add stack.Request to the writes of system 'Ending'".to_string();
+    assert_eq!(found, [(1, 7, fix.clone()), (2, 3, fix)]);
+    assert_eq!(check("stack.Request"), []);
+}

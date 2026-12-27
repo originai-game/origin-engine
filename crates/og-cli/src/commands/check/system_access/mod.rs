@@ -131,6 +131,7 @@ pub fn check_sources(root: &Path, files: &[(&Path, &str)]) -> Vec<(usize, Access
                 helpers: BTreeMap::new(),
                 imports: BTreeMap::new(),
                 declared: BTreeSet::new(),
+                screen_stacks: BTreeSet::new(),
             };
             let Some(parsed) = parsed else { return module };
             for stmt in &parsed.program.body {
@@ -193,6 +194,8 @@ pub(super) struct Module<'a> {
     pub(super) imports: BTreeMap<String, (usize, String)>,
     /// The names it declares at its top level.
     pub(super) declared: BTreeSet<String>,
+    /// Those that are a `defineScreenStack(...)`, whose `request` sends its `Request` event.
+    pub(super) screen_stacks: BTreeSet<String>,
 }
 
 /// Where a name written in a module is declared: the module, and its name there. A re-export
@@ -265,6 +268,12 @@ fn collect_var_decl<'a>(var: &'a oxc_ast::ast::VariableDeclaration<'a>, module: 
             continue;
         };
         match init.get_inner_expression() {
+            Expression::CallExpression(call)
+                if static_dotted_ident(&call.callee)
+                    .is_some_and(|f| f.rsplit('.').next() == Some("defineScreenStack")) =>
+            {
+                module.screen_stacks.insert(id.name.to_string());
+            }
             Expression::ArrayExpression(arr) => {
                 let mut names = Vec::new();
                 collect_array_idents(arr, const_arrays, &mut names);
@@ -647,7 +656,7 @@ pub(super) fn static_dotted_ident(expr: &Expression<'_>) -> Option<String> {
     }
 }
 
-pub(super) fn line_col(source: &str, byte_offset: usize) -> (u32, u32) {
+pub(crate) fn line_col(source: &str, byte_offset: usize) -> (u32, u32) {
     let clamped = byte_offset.min(source.len());
     let prefix = &source[..clamped];
     let line = prefix.bytes().filter(|&b| b == b'\n').count() as u32 + 1;
