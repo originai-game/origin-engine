@@ -667,6 +667,13 @@ impl Channel {
         }
     }
 
+    /// The cells beside `i` whose water goes into what it reads as: none where
+    /// it stands deep enough to have a surface all its own.
+    pub(super) fn reads_beside(&self, i: usize) -> impl Iterator<Item = usize> + '_ {
+        let own = !self.grid.is_outfall(i) && surfaced(self.grid.cells[i].depth) == 1.0;
+        self.mesh.beside(i, if own { 0 } else { 8 })
+    }
+
     /// What every cell reads as.
     pub(super) fn readings(&self) -> Vec<Reading> {
         (0..self.grid.cells.len())

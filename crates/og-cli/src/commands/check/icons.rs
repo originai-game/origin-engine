@@ -33,16 +33,24 @@ pub(super) fn imported<'a>(
     name: &JSXElementName<'a>,
     sem: &Semantic<'a>,
 ) -> Option<(&'a str, &'a str)> {
-    let (id, member) = match name {
-        JSXElementName::IdentifierReference(id) => (id, None),
+    match name {
+        JSXElementName::IdentifierReference(id) => import_of(id, None, sem),
         JSXElementName::MemberExpression(m) => {
             let JSXMemberExpressionObject::IdentifierReference(id) = &m.object else {
                 return None;
             };
-            (id, Some(m.property.name.as_str()))
+            import_of(id, Some(m.property.name.as_str()), sem)
         }
-        _ => return None,
-    };
+        _ => None,
+    }
+}
+
+/// The module and the export `id`, or its `member`, was imported from.
+pub(super) fn import_of<'a>(
+    id: &IdentifierReference<'a>,
+    member: Option<&'a str>,
+    sem: &Semantic<'a>,
+) -> Option<(&'a str, &'a str)> {
     let symbol = sem
         .scoping()
         .get_reference(id.reference_id.get()?)

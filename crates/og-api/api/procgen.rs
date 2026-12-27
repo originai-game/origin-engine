@@ -1501,6 +1501,12 @@ pub struct RoadCostDesc {
     #[og::default(8)]
     #[og::min(1)]
     pub bridgeCost: f32,
+    /// The tightest bend, by its line's radius, in which the roads either side of a place in `points` or a site run on into one another there; half the section's width where that is more. A place with no room for it under `grade`, on dry ground and off the landmarks is refused, with the bend it has room for. Where more than two roads meet, two run on and the others join them. Bends elsewhere are `hairpinCost`'s.
+    #[og::default(6)]
+    #[og::min(0)]
+    #[og::max(1000)]
+    #[og::unit(m)]
+    pub radius: f32,
 }
 
 /// A band of one terrain measure for site scoring: 1 from `min` to `max`, falling to 0 over `fade` past either end along a smoothstep.
@@ -3297,7 +3303,7 @@ pub struct RoadSurfaceDesc {
     #[og::min(1)]
     #[og::unit(m)]
     pub length: f32,
-    /// Metres along the road it breaks up over where it starts and stops.
+    /// Metres along the road it breaks up over where it starts and stops, in streaks about as long and a fifth as wide, as wheels drag it out.
     #[og::default(8)]
     #[og::min(0)]
     #[og::unit(m)]
@@ -3309,7 +3315,7 @@ pub struct RoadSurfaceDesc {
 pub struct CorridorVaryDesc {
     /// The variation's seed; each road of the stage has its own stream of it.
     pub seed: u32,
-    /// Metres along the road over which it changes.
+    /// Metres along the road over which it changes; its mud and rock lie in streaks a quarter as long.
     #[og::default(45)]
     #[og::min(1)]
     #[og::unit(m)]
@@ -3366,6 +3372,23 @@ pub struct CorridorVaryDesc {
     pub rock: f32,
     /// The terrain layer its bare rock paints, 0 to 15; absent paints none.
     pub rockLayer: Option<u32>,
+    /// Potholes: about how many each rut has in 100 m on the lowest ground, half as many on dry. A hole is a stretch of the rut worn wider and deeper, its bed soft: wheels drop into it, the ground's `tracks` draw it dark and the weather's water stands in it first. 0 has none, nor has a road without a rut.
+    #[og::default(0)]
+    #[og::min(0)]
+    #[og::max(20)]
+    pub holes: f32,
+    /// About how long a hole is, 0.7 to 1.3 times this. The ground holds one no finer than its samples: from three of them long it comes out whole.
+    #[og::default(3)]
+    #[og::min(0.5)]
+    #[og::max(20)]
+    #[og::unit(m)]
+    pub holeLength: f32,
+    /// How deep a hole is under the rut.
+    #[og::default(0.12)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(m)]
+    pub holeDepth: f32,
 }
 
 /// The ground after a conform, and where it lies under the line.

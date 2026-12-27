@@ -517,6 +517,7 @@ words!(ScatterField {
     Apron,
     Plots,
     Road,
+    Rut,
     Layer0,
     Layer1,
     Layer2,
@@ -544,8 +545,14 @@ input! {
         /// 0 in it), scree (m deep, thermal), apron (a cliff's talus, 0 to
         /// 1), road (m past the edge of the nearest road as laid, 0 on it
         /// and 16 at the most: `min: 2` keeps clear of the roads, `max: 3`
-        /// grows beside them), plots (1 inside a settlement's, 0 outside)
-        /// or a terrain layer's control weight (layer0 to layer15, 0 to 1).
+        /// grows beside them), rut (m past the edge of the nearest wheel rut
+        /// the terrain's `tracks` draw, 0 in it and 16 at the most, so 16
+        /// everywhere when its roads have no rut), plots (1 inside a
+        /// settlement's, 0 outside) or a terrain layer's control weight (layer0
+        /// to layer15, 0 to 1).
+        /// Read at the terrain's samples, straight between them: a rut
+        /// narrower than they lie apart can fall between, so keep out of
+        /// ruts by `exclude`.
         field: ScatterField,
     }
 }
@@ -556,6 +563,13 @@ input! {
     /// centre (x and z) and a mask kind's field named.
     ScatterExclusion {
         field: Option<ScatterField>,
+        /// mask: clear where the field is at most this, in the field's own
+        /// unit, in place of `threshold`. `{kind: 'mask', field: 'rut',
+        /// within: 0.2}` keeps out of the wheel ruts and 0.2 m round them,
+        /// `within: 0` out of the ruts alone, by the ruts' own edges however
+        /// far apart the terrain's samples lie; a `gpu` layer, whose map has
+        /// a value a sample, and every other field are read at the samples.
+        within: Option<f32>,
     }
 }
 impl Cooked for ScatterExclusion {}

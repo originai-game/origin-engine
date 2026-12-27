@@ -182,10 +182,6 @@ impl Tree {
         });
         let mut focused = ROOT;
         self.stack.clear();
-        // Before the layout gives the elements their boxes, the root alone.
-        if !arena.settled() {
-            return focused;
-        }
         for &c in arena.children(0).iter().rev() {
             self.stack.push(Walk {
                 id: c,
@@ -196,7 +192,7 @@ impl Tree {
         }
         while let Some(w) = self.stack.pop() {
             let s = sem.get(w.id);
-            if s.hidden || s.exiting || s.away || !arena.shown(w.id) {
+            if absent(arena, s, w.id) {
                 continue;
             }
             let in_modal = w.in_modal || modal == Some(w.id);
@@ -301,6 +297,13 @@ impl Tree {
     }
 }
 
+/// Whether a reader finds neither `id` nor what is in it: it is hidden, on
+/// its way out, or new since the last layout, which has yet to give it a box.
+/// Those that were there keep theirs while others come and go.
+fn absent(arena: &Arena, s: &Sem, id: Id) -> bool {
+    s.hidden || s.exiting || s.away || !arena.shown(id) || !arena.placed(id)
+}
+
 /// The last shown modal in tree order (the one drawn over the others).
 fn topmost_modal(arena: &Arena, sem: &Semantics, stack: &mut Vec<Walk>) -> Option<Id> {
     let mut found = None;
@@ -313,7 +316,7 @@ fn topmost_modal(arena: &Arena, sem: &Semantics, stack: &mut Vec<Walk>) -> Optio
     });
     while let Some(w) = stack.pop() {
         let s = sem.get(w.id);
-        if s.hidden || s.exiting || s.away || !arena.shown(w.id) {
+        if absent(arena, s, w.id) {
             continue;
         }
         if s.modal {

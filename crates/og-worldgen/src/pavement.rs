@@ -116,7 +116,7 @@ impl Road {
     }
 
     /// `[from, to]` from station to station.
-    fn steps(&self, [from, to]: [f64; 2]) -> Vec<[f64; 2]> {
+    pub(crate) fn steps(&self, [from, to]: [f64; 2]) -> Vec<[f64; 2]> {
         let mut at = vec![from];
         let within = |d: &f64| *d > from && *d < to;
         at.extend(self.line.stations.iter().map(|s| s.distance).filter(within));
@@ -175,7 +175,7 @@ pub struct Pavement {
     cells: BTreeMap<(i64, i64), Vec<(usize, usize)>>,
 }
 
-const CELL: f64 = 16.0;
+pub(crate) const CELL: f64 = 16.0;
 
 /// A segment of a road about a point.
 struct Near {
@@ -200,6 +200,22 @@ impl Near {
     fn outside(&self, radius: f64) -> f64 {
         (self.off - radius).max(if self.past > 0.0 { self.past } else { f64::MIN })
     }
+}
+
+/// The height a road takes beside `legs`, each the metres off it and its
+/// height: where two at two heights are about as near, one between them; the
+/// nearest's alone along its own edge.
+pub(crate) fn between(legs: &[(f64, f64)]) -> Option<f64> {
+    let &(best, first) = legs.iter().min_by(|a, b| a.0.total_cmp(&b.0))?;
+    let ease = 0.01 + 0.2 * best.max(0.0);
+    let (mut sum, mut weight) = (0.0, 0.0);
+    for (off, level) in legs {
+        let k = (off - best) / ease;
+        let w = 1.0 / (1.0 + k * k * k * k);
+        sum += (level - first) * w;
+        weight += w;
+    }
+    Some(first + sum / weight)
 }
 
 /// Two roads further apart in height than this pass over one another.
@@ -305,21 +321,11 @@ impl Pavement {
         if best >= over {
             return None;
         }
-        // Where two legs of a road at two heights are about as near, a height
-        // between them: the nearest's alone along its own edge.
-        let ease = 0.01 + 0.2 * best.max(0.0);
-        let (mut sum, mut weight) = (0.0, 0.0);
-        for (off, n) in all().filter(|n| n.0 < over) {
-            let k = (off - best) / ease;
-            let w = 1.0 / (1.0 + k * k * k * k);
-            sum += (n.level - first.level) * w;
-            weight += w;
-        }
-        Some([
-            smoothstep(1.0 - best.max(0.0) / over),
-            first.level + sum / weight,
-            first.kerb,
-        ])
+        let legs: Vec<(f64, f64)> = (all().filter(|n| n.0 < over))
+            .map(|(off, n)| (off, n.level))
+            .collect();
+        let level = between(&legs)?;
+        Some([smoothstep(1.0 - best.max(0.0) / over), level, first.kerb])
     }
 
     /// The place on the lines nearest `(x, z)` whose carriageway it lies on.

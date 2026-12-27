@@ -3,7 +3,8 @@
 //! `#id` of `ui` when the component carries it on a wrapper around its
 //! control.
 use og_runtime::wire::{
-    UiCreateOp, UiHostTag, UiInsertOp, UiOp, UiPatch, UiPatchReply, UiPropOp, UiTextOp, Viewport,
+    UiCreateOp, UiHostTag, UiInsertOp, UiNodeOp, UiOp, UiPatch, UiPatchReply, UiPropOp, UiRemoveOp,
+    UiTextOp, Viewport,
 };
 use og_runtime::{
     Dispatch, Fetch, Hooks, og_engine_create, og_engine_frame, og_engine_probe_commands,
@@ -136,6 +137,93 @@ fn a_component_id_names_its_element_in_dump_ui_touch_and_the_ui_selector() {
         .find(|e| e["role"] == "button")
         .expect("the button");
     assert_eq!(button["path"], "bind/3");
+}
+
+#[test]
+fn a_text_waited_for_has_its_button_that_frame_while_other_elements_come_and_go() {
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
+    let engine = og_engine_create(game, &wire(json!({}))).unwrap();
+    set_viewport(
+        engine,
+        Viewport {
+            width: 320.0,
+            height: 180.0,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let patch = |ops: Vec<UiOp>| {
+        let patch = UiPatch {
+            ops,
+            ..Default::default()
+        };
+        let reply = og_engine_ui_patch(engine, &og_runtime::wire::encode_value(&patch));
+        let reply: UiPatchReply = og_runtime::wire::decode(Some(&reply), "reply").unwrap();
+        assert!(reply.refusal.is_empty(), "{}", reply.refusal);
+    };
+    let script = "wait:1:ui:text:Out of time;ui:activate:#retry;wait:0.1;quit";
+    og_engine_probe_commands(engine, script.into()).unwrap();
+    for frame in 0..60 {
+        if frame == 5 {
+            let mut page = view(1, 0, "w-40 h-20", &[]);
+            page.extend([
+                UiOp::Create(UiCreateOp {
+                    id: 2,
+                    tag: UiHostTag::Text,
+                }),
+                UiOp::CreateText(UiTextOp {
+                    id: 3,
+                    text: "Out of time".into(),
+                }),
+            ]);
+            page.extend([(2, 3), (1, 2)].map(|(parent, child)| {
+                UiOp::Insert(UiInsertOp {
+                    parent,
+                    child,
+                    before: u32::MAX,
+                })
+            }));
+            page.extend(view(
+                4,
+                1,
+                "w-24 h-10",
+                &[
+                    ("agentId", "retry"),
+                    ("role", "button"),
+                    ("tabIndex", "0"),
+                    ("label", "Retry"),
+                ],
+            ));
+            patch(page);
+        }
+        // A spark of its own every frame, as a page that celebrates has.
+        let mut spark = view(100 + frame, 0, "size-4", &[]);
+        if frame > 0 {
+            spark.push(UiOp::Remove(UiRemoveOp {
+                parent: 0,
+                child: 99 + frame,
+            }));
+            spark.push(UiOp::Release(UiNodeOp { id: 99 + frame }));
+        }
+        patch(spark);
+        if og_engine_frame(engine, 1000.0 / 60.0).quit == Some(true) {
+            break;
+        }
+    }
+    let log: Vec<_> = og_engine_take_log(engine)
+        .into_iter()
+        .map(|l| l.text)
+        .filter(|l| !l.starts_with("og.ui: built-in"))
+        .collect();
+    assert!(
+        log.iter().any(|l| l.contains("held after")),
+        "the text never showed: {log:?}"
+    );
+    assert!(
+        !log.iter().any(|l| l.contains("no UI node")),
+        "the button beside it was not there: {log:?}"
+    );
 }
 
 #[test]

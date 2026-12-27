@@ -13,6 +13,7 @@
 use crate::corridor::{Beside, PARTS, Section, smoothstep};
 use crate::ground::Ground;
 use crate::spline::{Line, inside, smooth};
+use crate::surface::streak;
 use og_core::noise::{Fbm, NoiseKind, simplex2};
 use og_render_data::terrain::MAX_TERRAIN_LAYERS;
 
@@ -41,6 +42,11 @@ pub struct Vary {
     /// How much rock shows through on steep ground, and its layer.
     pub rock: f32,
     pub rock_layer: Option<u32>,
+    /// About how many holes each rut has in 100 m of the lowest ground, half
+    /// as many on dry; how many metres long they are, and how deep.
+    pub holes: f32,
+    pub hole_length: f32,
+    pub hole_depth: f32,
 }
 
 impl Default for Vary {
@@ -63,9 +69,12 @@ impl Vary {
         mud_layer: None,
         rock: 0.0,
         rock_layer: None,
+        holes: 0.0,
+        hole_length: 3.0,
+        hole_depth: 0.12,
     };
 
-    fn amounts(&self) -> [(&'static str, f32, f32); 8] {
+    fn amounts(&self) -> [(&'static str, f32, f32); 9] {
         [
             ("width", self.width, 1.0),
             ("height", self.height, 4.0),
@@ -75,6 +84,7 @@ impl Vary {
             ("climb", self.climb, 10.0),
             ("mud", self.mud, 10.0),
             ("rock", self.rock, 1.0),
+            ("holes", self.holes, 20.0),
         ]
     }
 
@@ -104,6 +114,16 @@ impl Vary {
                 return Err(format!("roads.vary.{key} must be 0 to {most}, got {v}"));
             }
         }
+        for (key, v, least, most) in [
+            ("holeLength", self.hole_length, 0.5, 20.0),
+            ("holeDepth", self.hole_depth, 0.0, 1.0),
+        ] {
+            if !(v.is_finite() && (least..=most).contains(&v)) {
+                return Err(format!(
+                    "roads.vary.{key} must be {least} to {most}, got {v}"
+                ));
+            }
+        }
         for (key, l) in [("mudLayer", self.mud_layer), ("rockLayer", self.rock_layer)] {
             if l.is_some_and(|l| l >= MAX_TERRAIN_LAYERS as u32) {
                 return Err(format!(
@@ -123,6 +143,34 @@ impl Vary {
         }
         h.write_u32(self.mud_layer.unwrap_or(u32::MAX));
         h.write_u32(self.rock_layer.unwrap_or(u32::MAX));
+        h.write_u32(self.hole_length.to_bits());
+        h.write_u32(self.hole_depth.to_bits());
+    }
+
+    /// The holes of a road's ruts, left and right: the metres along it of
+    /// each one's middle, and half its length.
+    fn pits(&self, line: &Line, lies: &[Lies]) -> [Vec<[f64; 2]>; 2] {
+        let long = f64::from(self.hole_length);
+        // Room for the longest. Every place holds one on the lowest ground.
+        let apart = (100.0 / f64::from(self.holes)).max(1.5 * long);
+        [0u64, 1].map(|side| {
+            // None without holes: no place is infinitely far apart.
+            (0..(line.length() / apart) as u64)
+                .filter_map(|k| {
+                    let key = og_core::hash::mix64(
+                        u64::from(self.seed) << 32 ^ k << 1 ^ side ^ 0x686f_6c65 << 24,
+                    );
+                    let any = |i: u64| {
+                        f64::from(og_core::hash::unit24_of64(og_core::hash::mix64(key ^ i)))
+                    };
+                    let half = long * (0.35 + 0.3 * any(1));
+                    let at = k as f64 * apart + half + (apart - 2.0 * half) * any(2);
+                    let s = line.stations.partition_point(|s| s.distance < at);
+                    let low = lies.get(s).map_or(0.0, |l| f64::from(l[0]));
+                    (any(3) < 0.5 + 0.5 * low).then_some([at, half])
+                })
+                .collect()
+        })
     }
 
     /// Metres past its place in the section `(x, z)` is painted as, `share`
@@ -135,13 +183,23 @@ impl Vary {
         f64::from(self.ragged) * (0.5 + f64::from(n)).clamp(0.0, 1.0) * share.min(1.0)
     }
 
-    /// How much of the ground at `(x, z)` a rule `strong` there (0 to 1)
-    /// covers: patches that join as it grows.
-    pub(crate) fn patch(&self, [x, z]: [f64; 2], strong: f64, salt: u32) -> f64 {
+    /// How much a rule `strong` there (0 to 1) covers of the sample `along`
+    /// metres along the road and `across` right of its line, samples `cell`
+    /// apart: patches that join as it grows, dragged out along the road as
+    /// its surfaces are.
+    pub(crate) fn patch(
+        &self,
+        [along, across]: [f64; 2],
+        strong: f64,
+        salt: u32,
+        cell: f64,
+    ) -> f64 {
         if strong <= 0.0 {
             return 0.0;
         }
-        let n = f64::from(patches(self.seed ^ salt, 6.0, 3).at_world(x, z));
+        let long = f64::from(self.wavelength) / 4.0;
+        let [u, v] = streak([along, across], long, cell);
+        let n = f64::from(patches(self.seed ^ salt, 1.0, 3).at_world(u, v));
         smoothstep((strong + 0.7 * n - 0.35) / 0.3)
     }
 }
@@ -247,8 +305,8 @@ pub(crate) struct Cut {
     tops: [[[f64; 2]; PARTS]; 2],
     /// How far each part is laid by the ground beside it, 0 filled in.
     laid: [[f64; PARTS]; 2],
-    /// How far low ground softens it.
-    soft: f64,
+    /// How far low ground, or a hole, softens it on each side.
+    soft: [f64; 2],
 }
 
 /// Metres a road takes to come to its section's own shape before a bridge.
@@ -293,6 +351,13 @@ impl Shape {
             };
             (at(wave, 0) + 0.45 * at(wave * 0.31, 1)).clamp(-1.0, 1.0)
         };
+        let pits = vary.pits(line, lies);
+        // How far into a hole of a side's rut a place is, 0 to 1.
+        let pit = |side: usize, d: f64| {
+            (pits[side].iter())
+                .map(|[at, half]| smoothstep((1.0 - (d - at).abs() / half) / 0.6))
+                .fold(0.0, f64::max)
+        };
         let [width, height, wander] = [vary.width, vary.height, vary.wander].map(f64::from);
         let cuts = (line.stations.iter().enumerate())
             .map(|(i, s)| {
@@ -318,12 +383,14 @@ impl Shape {
                     edges: [[0.0; PARTS]; 2],
                     tops: [[[0.0; 2]; PARTS]; 2],
                     laid: [[1.0; PARTS]; 2],
-                    soft: (free * mud).min(1.0),
+                    soft: [(free * mud).min(1.0); 2],
                 };
                 for side in 0..2 {
                     let sign = if side == 0 { -1.0 } else { 1.0 };
                     let within = half - sign * shift;
                     let inner = (turn * sign).max(0.0) * f64::from(vary.bend);
+                    let hole = free * pit(side, d);
+                    cut.soft[side] = cut.soft[side].max(hole);
                     let mut edge = 0.0;
                     for (k, &(wide, top)) in parts.iter().enumerate() {
                         let stream = |v: u32| 8 + (k as u32) * 8 + v;
@@ -349,10 +416,19 @@ impl Shape {
                             Some(rim) => {
                                 let worn = free * (inner + climb + 0.8 * mud);
                                 let depth = (stray.max(0.0) + worn) * (1.0 - 0.7 * free * rock);
-                                top.map(|t| rim - (rim - t) * depth)
+                                let hole = hole * f64::from(vary.hole_depth);
+                                top.map(|t| rim - (rim - t) * depth - hole)
                             }
                             None => top.map(|t| t * stray.max(0.0)),
                         };
+                    }
+                    // A hole takes its width from the part outside it: the
+                    // road's edge stays where it is.
+                    for k in 0..parts.len() - 1 {
+                        if section.rim(k).is_some() {
+                            let room = cut.edges[side][k + 1] - cut.edges[side][k];
+                            cut.edges[side][k] += (0.8 * hole * parts[k].0).min(0.5 * room);
+                        }
                     }
                     let rise = rises[side];
                     for (laid, beside) in cut.laid[side].iter_mut().zip(&beside) {
@@ -378,8 +454,8 @@ impl Shape {
         let mix = |a: f64, b: f64| a + (b - a) * t;
         let mut out = *a;
         out.shift = mix(a.shift, b.shift);
-        out.soft = mix(a.soft, b.soft);
         for side in 0..2 {
+            out.soft[side] = mix(a.soft[side], b.soft[side]);
             for p in 0..self.plain.len() {
                 out.edges[side][p] = mix(a.edges[side][p], b.edges[side][p]);
                 out.laid[side][p] = mix(a.laid[side][p], b.laid[side][p]);
@@ -463,7 +539,7 @@ impl Shape {
             }
             _ => 0.0,
         };
-        (if side == 0 { -place } else { place }, worn, cut.soft)
+        (if side == 0 { -place } else { place }, worn, cut.soft[side])
     }
 
     /// Where a sample at `place` in the section is painted as, `t` of the way
@@ -664,6 +740,47 @@ mod tests {
             (left + 0.04).abs() < 1e-6 && right < -0.06,
             "{left} {right}"
         );
+    }
+
+    /// Holes lie in the ruts alone, each side its own, as many as asked for
+    /// on low ground, and none by a bridge.
+    #[test]
+    fn a_hole_is_a_deeper_stretch_of_one_rut() {
+        let (section, line) = (section(), bend());
+        let vary = Vary {
+            seed: 5,
+            holes: 8.0,
+            hole_length: 4.0,
+            hole_depth: 0.2,
+            ..Vary::EVEN
+        };
+        let lies = vec![[1.0, 0.0, 0.0, 0.0]; line.stations.len()];
+        let bridge = [[140.0, 160.0]];
+        let shape = Shape::new(&section, &vary, &line, &bridge, &lies).unwrap();
+        // How far under the plain section each side's rut lies, a metre a step.
+        let rut = [-0.95, 0.95].map(|x| {
+            let sunk = |d: i32| -0.04 - shape.place(&shape.at(&line, f64::from(d)), x).1;
+            (0..=300).map(sunk).collect::<Vec<_>>()
+        });
+        for side in &rut {
+            let holes = side
+                .windows(2)
+                .filter(|w| w[0] <= 0.1 && w[1] > 0.1)
+                .count();
+            assert!((18..=24).contains(&holes), "{holes} holes in 300 m");
+            let deepest = side.iter().copied().fold(0.0, f64::max);
+            assert!((0.19..0.201).contains(&deepest), "{deepest} m deep");
+            assert!(side[140..=160].iter().all(|v| v.abs() < 1e-9));
+        }
+        assert!(rut[0] != rut[1]);
+        // The part outside the rut gives way; the shoulder past it does not.
+        for d in 0..300 {
+            let (place, top) = shape.place(&shape.at(&line, f64::from(d)), 3.2);
+            assert!(
+                (place - 3.2).abs() < 1e-9 && top >= -0.1,
+                "3.2 m out lies at {place} m, {top} m high, {d} m along"
+            );
+        }
     }
 
     /// A ditch beside the hill alone: on the side that falls away its band is

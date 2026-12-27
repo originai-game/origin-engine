@@ -30,12 +30,15 @@
 //! shortest first, skipping pairs no road reaches, plus the shortest
 //! further pairs that route (`loops`); each
 //! route keeps only the stretches off the roads before it, so roads meet at
-//! junctions instead of running twice. Each road is simplified
+//! junctions instead of running twice. Two roads ending at one place run on
+//! into one another there ([`through`]). Each road is simplified
 //! (Douglas–Peucker, keeping bridge and ford ends) into the points of a
 //! Catmull-Rom spline for [`crate::spline::Line`].
 //!
 //! Integer state order breaks every tie and costs are f64 sums in a fixed
 //! order, so the same inputs give the same roads on every host.
+
+mod through;
 
 use crate::landmark::{Entrance, Landmark};
 use crate::region::{Field, Lattice};
@@ -71,6 +74,9 @@ pub struct Cost {
     pub bridge: f32,
     /// Cost per metre of bridge.
     pub bridge_cost: f32,
+    /// Metres of the tightest bend two roads run on into one another by at a
+    /// place they join; half the road's width if that is more.
+    pub radius: f32,
 }
 
 impl Cost {
@@ -90,6 +96,7 @@ impl Cost {
             ("fordCost", self.ford, 1.0, 1e6),
             ("bridge", self.bridge, 0.0, 1e5),
             ("bridgeCost", self.bridge_cost, 1.0, 1e6),
+            ("radius", self.radius, 0.0, 1e3),
         ] {
             if !(v.is_finite() && v >= lo && v <= hi) {
                 return Err(format!("{key} must be {lo} to {hi}, got {v}"));
@@ -952,6 +959,12 @@ fn route_network(
             extra -= 1;
         }
     }
+    // An entrance's roads come to it as its approach has them.
+    let (points_at, entrances) = nodes.split_at(given);
+    let places: Vec<usize> = (points_at.iter().copied())
+        .filter(|n| !entrances.contains(n))
+        .collect();
+    through::through(&g, n, &places, &mut roads)?;
     // The first road at an entrance's node runs on to its door; where all
     // that came to it ran along others, it has a road of its own.
     if !roads.is_empty() {

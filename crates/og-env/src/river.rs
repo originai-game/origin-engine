@@ -170,17 +170,104 @@ pub struct Place {
     cells: Option<(usize, Vec<channel::Share>)>,
 }
 
-/// A river's water at one tick, each cell of it read once
-/// ([`River::surface`]).
-pub struct Surface<'a> {
-    river: &'a River,
-    cells: Vec<Vec<channel::Reading>>,
+/// A river's water as it was last looked at, to be read at many places: each
+/// cell read once ([`River::surface`]), and again only when its water has
+/// moved as far as an eye can see from where it is ([`Surface::follow`]).
+pub struct Surface {
+    channels: Vec<Looked>,
 }
 
-impl Surface<'_> {
+/// A channel as last looked at.
+struct Looked {
+    /// Its cells' water when each was last read, and what it read as.
+    water: Vec<shallow::Cell>,
+    cells: Vec<channel::Reading>,
+    /// The first of its [`BLOCK`]s among the river's.
+    first: u32,
+    /// The middle of each and how far its cells reach from there (m).
+    blocks: Vec<(Vec3, f32)>,
+    /// Its blocks the last look read anew.
+    moved: Vec<bool>,
+}
+
+/// The cells, one beside the other, whose moving is told together.
+const BLOCK: usize = 8;
+
+/// How far the water in a cell goes from what it was read as before it is read
+/// again (m, and m/s of its current): too little to see close by.
+const SEEN: [f32; 2] = [5e-4, 1e-2];
+
+impl Surface {
+    /// Look at `river` again, the one this is of, its water a while on, from
+    /// `eye`, which sees all there is from `near` metres and as many times less
+    /// as it is farther. Whether any of it has moved.
+    pub fn follow(&mut self, river: &River, eye: Vec3, near: f32) -> bool {
+        let mut any = false;
+        for (look, channel) in self.channels.iter_mut().zip(&river.channels) {
+            look.moved.fill(false);
+            let cells = &channel.grid.cells;
+            let mut moved = vec![false; cells.len()];
+            let mut some = false;
+            let far =
+                |&(middle, reach): &(Vec3, f32)| ((middle.distance(eye) - reach) / near).max(1.0);
+            for (((was, cells), moved), far) in (look.water.chunks_mut(BLOCK))
+                .zip(cells.chunks(BLOCK))
+                .zip(moved.chunks_mut(BLOCK))
+                .zip(look.blocks.iter().map(far))
+            {
+                for ((was, cell), moved) in was.iter_mut().zip(cells).zip(moved) {
+                    // A film is a surface by how thick it is: told more finely.
+                    let film = 0.05 * was.depth.max(cell.depth).max(1e-3);
+                    let level = far * SEEN[0].min(film);
+                    let flow = far * SEEN[1] * was.depth.max(0.05);
+                    if (was.depth - cell.depth).abs() > level
+                        || (was.momentum - cell.momentum).abs().max_element() > flow
+                    {
+                        *was = *cell;
+                        *moved = true;
+                        some = true;
+                    }
+                }
+            }
+            if !some {
+                continue;
+            }
+            any = true;
+            for (i, cell) in look.cells.iter_mut().enumerate() {
+                if moved[i] || channel.reads_beside(i).any(|j| moved[j]) {
+                    *cell = channel.reading(i);
+                    look.moved[i / BLOCK] = true;
+                }
+            }
+        }
+        any
+    }
+
     /// The river at `place`, as [`River::on_reach`] gives it.
-    pub fn at(&self, place: &Place) -> RiverPoint {
-        self.river.read(place, |c, i| self.cells[c][i])
+    pub fn at(&self, river: &River, place: &Place) -> RiverPoint {
+        river.read(place, |c, i| self.channels[c].cells[i])
+    }
+
+    /// The parts of the water read at `place`, put with those in `parts`.
+    pub fn parts(&self, place: &Place, parts: &mut Vec<u32>) {
+        if let Some((c, among)) = &place.cells {
+            let first = self.channels[*c].first;
+            for &(i, ..) in among {
+                let part = first + (i / BLOCK) as u32;
+                if !parts.contains(&part) {
+                    parts.push(part);
+                }
+            }
+        }
+    }
+
+    /// Whether the last look read any of `parts` ([`Surface::parts`]) anew.
+    pub fn moved(&self, parts: &[u32]) -> bool {
+        parts.iter().any(|&part| {
+            let c = self.channels.partition_point(|look| look.first <= part) - 1;
+            let look = &self.channels[c];
+            look.moved[(part - look.first) as usize]
+        })
     }
 }
 
@@ -796,10 +883,33 @@ impl River {
     }
 
     /// The water as it stands, to be read at many places.
-    pub fn surface(&self) -> Surface<'_> {
+    pub fn surface(&self) -> Surface {
+        let mut first = 0;
+        let look = |channel: &channel::Channel| {
+            let water = channel.grid.cells.clone();
+            let moved = vec![true; water.len().div_ceil(BLOCK)];
+            first += moved.len() as u32;
+            let y = self.points[channel.segments.start].y;
+            let at = |i| (self.grid_origin + channel.grid.middle(i)).extend(y).xzy();
+            let blocks = (0..water.len()).step_by(BLOCK).map(|from| {
+                let cells = from..(from + BLOCK).min(water.len());
+                let n = cells.len() as f32;
+                let level = |i: usize| Vec3::Y * (water[i].bed + water[i].depth);
+                let middle = cells.clone().map(|i| at(i) + level(i)).sum::<Vec3>() / n;
+                let reach = cells.map(|i| at(i).xz().distance(middle.xz()));
+                (middle, reach.fold(0.0, f32::max))
+            });
+            let blocks = blocks.collect();
+            Looked {
+                water,
+                cells: channel.readings(),
+                first: first - moved.len() as u32,
+                blocks,
+                moved,
+            }
+        };
         Surface {
-            river: self,
-            cells: self.channels.iter().map(|c| c.readings()).collect(),
+            channels: self.channels.iter().map(look).collect(),
         }
     }
 
