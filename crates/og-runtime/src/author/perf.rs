@@ -13,9 +13,12 @@
 //! run's elapsed time is one tick whatever it took), the frame's work (the
 //! engine's time from the frame call to the end of its render submission),
 //! whether it is a hitch ([`hitch`]), its CPU time per engine stage (ticks, physics, UI, the game's systems,
-//! the engine's other systems; the render's wait for the GPU, its sync, its
-//! build, its passes' encoding and its submit, from og-render's frame
-//! stages), its GPU time (the frame's span, each pass's time alone,
+//! the engine's other systems; between the ticks, the host's pump, which
+//! runs the TSX UI, and what only a test run pays, its script's steps and
+//! the invariants ([`timed`]); the scene's extraction; the render's wait
+//! for the GPU, its sync, its build, its passes' encoding and its submit,
+//! from og-render's frame stages; and the rest of the frame's work, which
+//! no line names), its GPU time (the frame's span, each pass's time alone,
 //! [`og_render::GpuPass::alone`], and the time passes overlapped or the GPU
 //! idled), what moved between the CPU and the GPU
 //! ([`og_render::traffic`]: bytes uploaded, buffers made, readbacks
@@ -60,28 +63,44 @@ const PASSES: usize = 64;
 const SERIAL_EVERY: u32 = 30;
 
 /// The CPU lines of a row, in report order.
-const CPU: [&str; 10] = [
+const CPU: [&str; 15] = [
     "cpu ticks",
     "cpu physics",
     "cpu ui",
     "cpu game systems",
     "cpu engine systems",
+    "cpu host and tsx ui",
+    "cpu script (test only)",
+    "cpu invariants (test only)",
+    "cpu scene extraction",
     "cpu wait for gpu",
     "cpu render sync",
     "cpu render build",
     "cpu render encode",
     "cpu render submit",
+    "cpu rest",
 ];
 const TICKS: usize = 0;
 const PHYSICS: usize = 1;
 const UI: usize = 2;
 const GAME: usize = 3;
 const ENGINE: usize = 4;
-const WAIT: usize = 5;
-const SYNC: usize = 6;
-const BUILD: usize = 7;
-const ENCODE: usize = 8;
-const SUBMIT: usize = 9;
+/// The host's pump at a tick boundary: its answers and the TSX UI.
+pub(crate) const HOST: usize = 5;
+/// The command channel's steps (`--commands`, a `play:` action's callback).
+pub(crate) const SCRIPT: usize = 6;
+/// The game's and the engine's invariants after a tick, which a published
+/// game does not check.
+pub(crate) const INVARIANTS: usize = 7;
+pub(crate) const EXTRACT: usize = 8;
+const WAIT: usize = 9;
+const SYNC: usize = 10;
+const BUILD: usize = 11;
+const ENCODE: usize = 12;
+const SUBMIT: usize = 13;
+const REST: usize = 14;
+/// The lines that are part of [`TICKS`].
+const IN_TICKS: std::ops::RangeInclusive<usize> = PHYSICS..=ENGINE;
 
 #[derive(Clone, Copy)]
 struct Row {
@@ -113,6 +132,17 @@ struct Row {
     traffic: og_render::traffic::Traffic,
     draws: u32,
     triangles: u64,
+}
+
+impl Row {
+    /// The CPU time the lines name, each moment once.
+    fn counted(&self) -> f32 {
+        let named = self.cpu.iter().enumerate();
+        named
+            .filter(|(i, _)| !IN_TICKS.contains(i) && *i != REST)
+            .map(|(_, ms)| ms)
+            .sum()
+    }
 }
 
 const EMPTY: Row = Row {
@@ -279,6 +309,24 @@ pub(crate) fn before_tick(engine: u32) {
     });
 }
 
+/// Runs `f` and adds its time to `line` of the engine's open row, less what
+/// the other lines took within it, so no two lines count the same time.
+pub(crate) fn timed<T>(engine: u32, line: usize, f: impl FnOnce() -> T) -> T {
+    if !recording(engine) {
+        return f();
+    }
+    let counted = || PERF.with(|p| p.borrow().get(&engine).map_or(0.0, |pf| pf.open.counted()));
+    let (start, before) = (now(), counted());
+    let out = f();
+    let own = (now() - start) as f32 - (counted() - before);
+    PERF.with(|p| {
+        if let Some(pf) = p.borrow_mut().get_mut(&engine) {
+            pf.open.cpu[line] += own.max(0.0);
+        }
+    });
+    out
+}
+
 /// The tick that just ran: its whole time, and its systems' by stage.
 pub(crate) fn after_tick(engine: u32, world: &World) {
     if !on() {
@@ -423,6 +471,7 @@ pub(crate) fn frame(
             row.cpu[ENCODE] = encode as f32;
             row.cpu[BUILD] = (render_ms - encode).max(0.0) as f32;
         }
+        row.cpu[REST] = (row.work - row.counted()).max(0.0);
         row.compile_us = stats.compile_wait_us;
         row.traffic = stats.traffic;
         row.draws = stats.draw_calls;
@@ -526,6 +575,10 @@ pub fn report(
         let mut lines: Vec<Line> = vec![
             ("frame interval".into(), Box::new(|r: &Row| r.interval)),
             ("frame work".into(), Box::new(|r: &Row| r.work)),
+            (
+                "frame work without tests".into(),
+                Box::new(|r: &Row| r.work - r.cpu[SCRIPT] - r.cpu[INVARIANTS]),
+            ),
             ("gpu frame".into(), Box::new(|r: &Row| r.gpu_frame)),
             ("gpu overlapped".into(), Box::new(|r: &Row| r.gpu_overlapped)),
             ("gpu idle".into(), Box::new(|r: &Row| r.gpu_idle)),
@@ -566,7 +619,7 @@ pub fn report(
         // so the encode is the GPU's time too.
         let serial = whole_run_serial();
         let effect = |name: &str| {
-            matches!(name, "frame interval" | "frame work" | "gpu frame" | "gpu overlapped" | "cpu wait for gpu")
+            matches!(name, "frame interval" | "frame work" | "frame work without tests" | "gpu frame" | "gpu overlapped" | "cpu wait for gpu")
                 || (serial && name == "cpu render encode")
         };
         let medians: Vec<f64> = lines
@@ -646,7 +699,7 @@ pub fn report(
                 }
             }
             costs.sort_by(|a, b| b.1.total_cmp(&a.1));
-            let gpu_frame = medians[1];
+            let gpu_frame = medians[lines.iter().position(|(name, _)| name == "gpu frame").unwrap_or(0)];
             text += &format!(
                 "gpu cost per pass, alone ({} serial frames, one in {SERIAL_EVERY}): {total:.2} ms in all, the real frame {gpu_frame:.2} ms\n",
                 serial_rows.len()
