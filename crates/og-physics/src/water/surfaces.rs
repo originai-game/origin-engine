@@ -197,7 +197,7 @@ fn floaters(
 /// bodies at its surface ([`crate::water::submersion`]). Every crossing is
 /// an og.Splash. Returns the og.Water cuts, for [`buoyancy`] to add its
 /// hulls to and record, and the bodies.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(crate) fn water(
     scene: &Scene,
     settings: &Physics,

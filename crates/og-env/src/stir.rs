@@ -35,7 +35,7 @@ impl Stir {
     pub fn blast(position: Vec3, radius: f32, speed: f32) -> Stir {
         let at = position.to_array().map(|v| u64::from(v.to_bits()));
         Stir {
-            entity: og_core::hash::hash_words(at.into_iter()),
+            entity: og_core::hash::hash_words(at),
             position,
             axis: Vec2::X,
             radius,
