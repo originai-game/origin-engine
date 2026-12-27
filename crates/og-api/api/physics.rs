@@ -456,6 +456,7 @@ pub struct JointBroken {
 }
 
 /// What a collider's contacts do beyond its og.Collider: a one-way platform, a conveyor belt, friction and restitution of its own, entities it passes through. Put it on the collider's entity (a static collider, a body, or a compound child). The solver reads a table of the hooks frozen at the start of the step, on its worker threads: hooks are data, not game callbacks, and run the same on both hosts and in every replay.
+/// Rope, cloth, garment, soft-body and fluid points meet colliders as layer 1 with all layers accepted, in both collision and solver groups. They respect oneWay and surfaceVelocity on the collider (or its parent body), and ignore on either entity. They keep their own friction and bounce rules.
 #[og::component]
 pub struct ContactHook {
     /// A one-way surface: solid only to what is on this side of it, within 45° (world space; up for a platform jumped through from below). What came in from elsewhere passes until it is clear of it. Zero is off.

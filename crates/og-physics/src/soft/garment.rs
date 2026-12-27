@@ -371,6 +371,7 @@ impl GarmentState {
 pub(crate) type Job<'a> = (
     &'a mut GarmentState,
     (&'a Garment, &'a GarmentPose, &'a [[u32; 3]]),
+    u64,
 );
 
 /// Parallel solves join here. Only overlapping gameplay panels with contact
@@ -382,7 +383,7 @@ pub(crate) fn separate(jobs: &mut [Job<'_>], dt: f32) {
     let bounds: Vec<_> = jobs
         .iter()
         .enumerate()
-        .filter_map(|(i, (s, (g, pose, _)))| {
+        .filter_map(|(i, (s, (g, pose, _), _))| {
             let gap = g.thickness * pose.scale.abs();
             if gap <= 0. || s.scratch.0.w.len() != s.points.len() {
                 return None;
@@ -399,8 +400,8 @@ pub(crate) fn separate(jobs: &mut [Job<'_>], dt: f32) {
                 continue;
             }
             let (left, right) = jobs.split_at_mut(j);
-            let (a, (_, _, ta)) = &mut left[i];
-            let (b, (_, _, tb)) = &mut right[0];
+            let (a, (_, _, ta), _) = &mut left[i];
+            let (b, (_, _, tb), _) = &mut right[0];
             let split = a.points.len();
             let mut points = a.points.clone();
             points.extend_from_slice(&b.points);

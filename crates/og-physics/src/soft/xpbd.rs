@@ -50,7 +50,7 @@ pub(crate) trait Solids: Sync {
     /// the sequence.
     fn surfaces(
         &self,
-        _points: &mut dyn Iterator<Item = Vec3>,
+        _points: &mut dyn Iterator<Item = (Vec3, Vec3)>,
         _reach: f32,
         _each: &mut dyn FnMut(usize, Surface),
     ) {

@@ -252,12 +252,13 @@ pub(crate) fn step<V: Point>(
     dt: f32,
     gravity: V,
     depth: f32,
-    solids: &dyn Solids,
+    colliders: &[impl Solids],
     scratch: &mut FluidScratch<V>,
 ) {
-    if dt <= 0.0 {
+    if dt <= 0.0 || bodies.is_empty() {
         return;
     }
+    let solids = &colliders[0];
     let substeps = bodies
         .iter()
         .map(|b| b.rule.substeps.clamp(1, 8))
@@ -391,12 +392,14 @@ pub(crate) fn step<V: Point>(
             (b.centre, b.rule.bounds * 0.5)
         };
         walls::find(
+            previous,
             positions,
             depth,
             h_skin,
             ds,
             sides,
-            solids,
+            colliders,
+            owner,
             &mut movers,
             walls,
         );
@@ -675,7 +678,8 @@ pub(crate) fn step<V: Point>(
                         || (previous[i] - sought[i]).length_squared() >= safe * safe
                 })
                 .collect();
-            if !near.is_empty() {
+            for near in near.chunk_by(|&a, &b| owner[at + a] == owner[at + b]) {
+                let solids = &colliders[owner[at + near[0]]];
                 let mut world_p: Vec<Vec3> = near.iter().map(|&k| ps[k].world(depth)).collect();
                 let mut world_v: Vec<Vec3> = near.iter().map(|&k| vs[k].world(0.0)).collect();
                 let of = |f: &dyn Fn(usize) -> f32| -> Vec<f32> {

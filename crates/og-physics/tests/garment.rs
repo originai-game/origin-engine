@@ -258,6 +258,15 @@ fn a_garment_drives_a_body_no_faster_than_it_falls() {
         ..Garment::default()
     };
     let e = w.spawn((garment,)).unwrap();
+    // The cape must pass its excluded plate to reach the light one.
+    let excluded = support::spawn_static(
+        &mut w,
+        support::at(0.3, -0.2, 0.35),
+        Collider::cuboid(Vec3::new(4.0, 0.01, 4.0)),
+    );
+    let mut hook = ContactHook::default();
+    hook.ignore.push(excluded.to_bits()).unwrap();
+    w.insert(e, hook).unwrap();
     let rig = GarmentRig {
         rest: targets.clone(),
         ..rig

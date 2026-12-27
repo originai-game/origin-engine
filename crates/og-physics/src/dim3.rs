@@ -930,6 +930,7 @@ mod tests {
     ) -> ext::PointWorld<'a> {
         ext::PointWorld {
             world,
+            hooks: None,
             handles: None,
             forces,
             air,
@@ -1020,7 +1021,7 @@ mod tests {
         let air = og_env::air::Air::default();
         let reactions = Mutex::new(Vec::new());
         let pw = point_world(&w, &forces, &air, &reactions);
-        let near = ext::Near::new(&pw);
+        let near = ext::Near::new(&pw, 0);
 
         // Resting right on top of the tilted subshape (len == 0): must return
         // the tilted face normal, not the fallback Vec3::Y.
@@ -1112,7 +1113,7 @@ mod tests {
         let air = og_env::air::Air::default();
         let reactions = Mutex::new(Vec::new());
         let pw = point_world(&w, &forces, &air, &reactions);
-        let near = ext::Near::new(&pw);
+        let near = ext::Near::new(&pw, 0);
 
         // Resting directly on the sloped heightfield at (2.0, 1.0, 0.0): len == 0
         // must prefer heightfield_surface normal (-0.5, 1, 0).normalize().

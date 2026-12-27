@@ -64,6 +64,7 @@ pub(crate) fn soft(
     let reactions = Reactions::default();
     let point_world = PointWorld {
         world: &sim.world,
+        hooks: (!scene.hooks.is_empty()).then_some(&scene.hooks),
         handles: Some(handles),
         forces,
         air,
@@ -119,8 +120,7 @@ pub(crate) fn soft(
     soft_each(Soft::Ropes, &mut jobs, work, grains.rope_work, |job| {
         let (rope, start, end) = *job.1;
         let state = &mut *job.0;
-        let ends = [Some((job.2, start)), end.map(|end| (rope.end, end))];
-        let near = Near::tied(colliders, ends);
+        let near = Near::tied(colliders, (job.2, start), end.map(|end| (rope.end, end)));
         let sharing = [sharing(job.2), sharing(rope.end)];
         state.step(rope, dt, gravity, job.2, start, end, sharing, flat2, &near);
     });
@@ -155,11 +155,11 @@ pub(crate) fn soft(
     let mut jobs: Vec<_> = sim
         .cloths
         .iter_mut()
-        .filter_map(|(k, s)| cloths.get(k).map(|c| (s, c)))
+        .filter_map(|(k, s)| cloths.get(k).map(|c| (s, c, *k)))
         .collect();
     let work = jobs
         .iter()
-        .map(|(s, (cloth, ..))| {
+        .map(|(s, (cloth, ..), _)| {
             s.points.len()
                 * cloth.iterations.clamp(1, 64) as usize
                 * cloth.substeps.clamp(1, 16) as usize
@@ -168,7 +168,7 @@ pub(crate) fn soft(
     soft_each(Soft::Cloths, &mut jobs, work, grains.cloth_work, |job| {
         let (cloth, position, rotation, water) = *job.1;
         let state = &mut *job.0;
-        let near = Near::new(colliders);
+        let near = Near::new(colliders, job.2);
         let cloth = Cloth {
             density: crate::soaked_density(cloth.density, water),
             ..*cloth
@@ -217,11 +217,11 @@ pub(crate) fn soft(
         .ext
         .softs
         .iter_mut()
-        .filter_map(|(k, s)| softs.get(k).map(|b| (s, b)))
+        .filter_map(|(k, s)| softs.get(k).map(|b| (s, b, *k)))
         .collect();
     let work = jobs
         .iter()
-        .map(|(s, (body, ..))| {
+        .map(|(s, (body, ..), _)| {
             s.points.len()
                 * body.iterations.clamp(1, 64) as usize
                 * body.substeps.clamp(1, 16) as usize
@@ -230,7 +230,7 @@ pub(crate) fn soft(
     soft_each(Soft::Cloths, &mut jobs, work, grains.cloth_work, |job| {
         let (body, position, rotation) = *job.1;
         let state = &mut *job.0;
-        let near = Near::new(colliders);
+        let near = Near::new(colliders, job.2);
         state.step(body, dt, gravity, position, rotation, &near);
     });
     for (e, _, _, body) in &scene.softs {
@@ -301,11 +301,11 @@ pub(crate) fn soft(
             .ext
             .garments
             .iter_mut()
-            .filter_map(|(k, s)| garments.get(k).map(|g| (s, *g)))
+            .filter_map(|(k, s)| garments.get(k).map(|g| (s, *g, *k)))
             .collect();
         let work = jobs
             .iter()
-            .map(|(s, (g, _, _))| {
+            .map(|(s, (g, _, _), _)| {
                 s.points.len()
                     * g.iterations.clamp(1, 64) as usize
                     * g.substeps.clamp(1, 16) as usize
@@ -314,7 +314,7 @@ pub(crate) fn soft(
         soft_each(Soft::Cloths, &mut jobs, work, grains.cloth_work, |job| {
             let (garment, pose, triangles) = job.1;
             let state = &mut *job.0;
-            let near = Near::new(colliders);
+            let near = Near::new(colliders, job.2);
             state.step(garment, pose, dt, triangles, gravity, &near);
         });
         crate::garment::separate(&mut jobs, dt);
@@ -334,7 +334,7 @@ pub(crate) fn soft(
             .get(&key)
             .is_none_or(|s| s.count != fluid.count || s.seed != fluid.seed || s.size != fluid.size);
         if rebuild {
-            let near = Near::new(colliders);
+            let near = Near::new(colliders, key);
             let contact = crate::fluid::contact_radius(fluid.radius);
             let clear = |p: Vec2| near.clear(Vec3::new(p.x, p.y, position.z), contact);
             sim.fluids
