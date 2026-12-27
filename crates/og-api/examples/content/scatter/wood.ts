@@ -1,12 +1,12 @@
 import { file, ref } from "@origingame/engine/author";
 
-/** A model kind with a trunk to bump into; the wind sways it. */
+/** A model kind with a trunk to bump into. */
 const tree = (asset: string, radius: number) => ({
   target: { kind: "model", asset: ref(asset) },
-  role: "collide", sway: 1,
+  role: "collide",
   collider: { shape: "cylinder", radius, height: 6, offset: [0, 3, 0] },
 } as const);
-const plant = (asset: string) => ({ target: { kind: "model", asset: ref(asset) }, sway: 1 } as const);
+const plant = (asset: string) => ({ target: { kind: "model", asset: ref(asset) } } as const);
 
 /** The ground trees and what grows under them take: not too steep, above the shore. */
 const GROUND = [
@@ -18,13 +18,13 @@ const GROUND = [
 // every tree, so the young stand in the gaps the old left and the dead stand
 // and lie among them. Birches come first and die first, pines close over them,
 // a storm opened the wood twenty years ago, and bushes and ferns live in the
-// shade. No two trees are alike: each plant model cooks to a set of unlike
-// ones. Stones know the ground alone, so they are a layer.
+// shade. No two trees are alike and the wind moves them all: that is what a
+// plant model does unless told otherwise. Stones know the ground alone, so they are a layer.
 export default file.scatter({
   kinds: [
     tree("base/models/pine", 0.25),
     tree("base/models/pine-young", 0.2),
-    { ...tree("base/models/pine-dead", 0.22), sway: 0.2 },
+    tree("base/models/pine-dead", 0.22),
     tree("base/models/birch", 0.14),
     plant("base/models/shrub"),
     plant("base/models/fern"),

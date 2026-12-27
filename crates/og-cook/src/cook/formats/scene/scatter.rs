@@ -1164,6 +1164,12 @@ fn make(
     let varied = |k: usize| models[k].map(|m| m[0].plant.variation);
     let tone =
         |k: usize, own: Option<f32>| own.or_else(|| Some(varied(k)?.color as f32)).unwrap_or(0.0);
+    // The wind blows in what grows; dead wood has no leaves to catch it.
+    let sway = |k: usize| {
+        input.kinds[k]
+            .sway
+            .unwrap_or_else(|| models[k].map_or(0.0, |m| 1.0 - 0.9 * m[0].plant.loss.dead as f32))
+    };
     let set_ref = json!({"$ogRef": format!("{}#{INSTANCES}", s.rel)});
     for (k, own) in drawn.iter().enumerate() {
         let kind = &input.kinds[own.kind];
@@ -1200,7 +1206,7 @@ fn make(
                 "colorVariation": tone(own.kind, kind.color_variation),
                 "hueVariation": tone(own.kind, kind.hue_variation),
             },
-            "og.CoverModel": {"model": {"$ogRef": asset}, "sway": kind.sway.unwrap_or(0.0)},
+            "og.CoverModel": {"model": {"$ogRef": asset}, "sway": sway(own.kind)},
         });
         if let Some(c) = &kind.collider {
             let mut c = collider(&fitted(c, own));
@@ -1258,7 +1264,7 @@ fn make(
             "og.CoverModel": {
                 "model": {"$ogRef": graph.outputs[&asset.id].asset},
                 "density": l.density,
-                "sway": kind.sway.unwrap_or(0.0),
+                "sway": sway(l.kind as usize),
             },
         });
         doc.scene.entities.push(
