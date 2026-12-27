@@ -57,10 +57,13 @@ impl WaterRenderer {
                     .push(RiverMesh::new(device, queue, (*c).clone(), lips.clone()));
             }
         }
-        for mesh in &mut self.rivers {
-            if let Some((course, _)) = courses.iter().find(|(c, _)| mesh.fits(c)) {
-                mesh.follow(course, eye, near);
+        let mut layings: Vec<_> = self.rivers.iter_mut().map(|m| &mut m.laying).collect();
+        og_lanes::for_each_mut(og_lanes::Site::Water, &mut layings, 1, |laying| {
+            if let Some((course, _)) = courses.iter().find(|(c, _)| laying.fits(c)) {
+                laying.follow(course, eye, near);
             }
+        });
+        for mesh in &mut self.rivers {
             mesh.upload(queue);
         }
     }

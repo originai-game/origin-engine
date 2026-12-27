@@ -1102,15 +1102,22 @@ fn extend_banks(
     }
 }
 
-/// A river's ribbon and flow map on the GPU, made once for its course.
-pub(crate) struct RiverMesh {
-    pub course: Arc<River>,
+/// A river's ribbon and flow map as laid, with nothing of the GPU's: a
+/// browser's buffers stay on the thread that made them, and rivers are laid
+/// side by side.
+pub(crate) struct Laying {
+    course: Arc<River>,
     sweep: Sweep,
     /// The water it was made from, and what was made.
     surface: Surface,
     made: Ribbon,
     /// The rows yet to be uploaded.
     laid: Vec<Range<usize>>,
+}
+
+/// A river's ribbon and flow map on the GPU, made once for its course.
+pub(crate) struct RiverMesh {
+    pub laying: Laying,
     /// The falls it runs to the lip of, its water solved to there and no
     /// curtain taking it.
     pub lips: Vec<usize>,
@@ -1126,6 +1133,32 @@ pub(crate) struct RiverMesh {
     /// flow map's rg and a are over.
     pub top_speed: f32,
     pub deepest: f32,
+}
+
+impl Laying {
+    /// Whether this is `course`'s ribbon.
+    pub fn fits(&self, course: &Arc<River>) -> bool {
+        Arc::ptr_eq(&self.course, course) || self.course.same_course(course)
+    }
+
+    /// A tick changes the stage and current, never the sweep's topology, and
+    /// those only where the water has moved as far as `eye` can see, which sees
+    /// all there is from `near` metres.
+    pub fn follow(&mut self, course: &Arc<River>, eye: Vec3, near: f32) {
+        if Arc::ptr_eq(&self.course, course) {
+            return;
+        }
+        self.course = course.clone();
+        if self.surface.follow(course, eye, near) {
+            self.laid = lay(
+                course,
+                &self.surface,
+                false,
+                &mut self.sweep,
+                &mut self.made,
+            );
+        }
+    }
 }
 
 impl RiverMesh {
@@ -1184,49 +1217,33 @@ impl RiverMesh {
             count: sweep.indices.len() as u32,
             flow: texture.create_view(&Default::default()),
             flow_size: [ACROSS, rows],
-            surface: course.surface(),
-            made,
-            laid: Vec::new(),
-            sweep,
-            course,
+            laying: Laying {
+                surface: course.surface(),
+                made,
+                laid: Vec::new(),
+                sweep,
+                course,
+            },
             lips,
         }
     }
 
     /// Whether this is `course`'s ribbon.
     pub fn fits(&self, course: &Arc<River>) -> bool {
-        Arc::ptr_eq(&self.course, course) || self.course.same_course(course)
+        self.laying.fits(course)
     }
 
-    /// A tick changes the stage and current, never the sweep's topology, and
-    /// those only where the water has moved as far as `eye` can see, which sees
-    /// all there is from `near` metres.
-    pub fn follow(&mut self, course: &Arc<River>, eye: Vec3, near: f32) {
-        if Arc::ptr_eq(&self.course, course) {
-            return;
-        }
-        self.course = course.clone();
-        if self.surface.follow(course, eye, near) {
-            self.laid = lay(
-                course,
-                &self.surface,
-                false,
-                &mut self.sweep,
-                &mut self.made,
-            );
-        }
-    }
-
-    /// Uploads what [`RiverMesh::follow`] laid.
+    /// Uploads what [`Laying::follow`] laid.
     pub fn upload(&mut self, queue: &wgpu::Queue) {
         const VERTICES: usize = SECTION * std::mem::size_of::<Vertex>();
         const TEXELS: usize = ACROSS as usize * std::mem::size_of::<[u16; 4]>();
         let texture = self.flow.texture();
-        for rows in self.laid.drain(..) {
-            let vertices: &[u8] = bytemuck::cast_slice(&self.made.vertices);
+        let Laying { made, laid, .. } = &mut self.laying;
+        for rows in laid.drain(..) {
+            let vertices: &[u8] = bytemuck::cast_slice(&made.vertices);
             let (from, to) = (rows.start * VERTICES, rows.end * VERTICES);
             crate::traffic::write_buffer(queue, &self.vertices, from as u64, &vertices[from..to]);
-            let flow: &[u8] = bytemuck::cast_slice(&self.made.flow);
+            let flow: &[u8] = bytemuck::cast_slice(&made.flow);
             crate::traffic::write_texture(
                 queue,
                 wgpu::TexelCopyTextureInfo {

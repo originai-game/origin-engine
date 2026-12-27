@@ -318,7 +318,7 @@ impl ModuleState {
             .map(|body| (body.key(), body.position.y))
             .collect();
         self.currents.soak(&levels, dt, dry_time);
-        let mut next: Vec<Arc<River>> = Vec::new();
+        let mut next: Vec<(Arc<River>, Option<f32>)> = Vec::new();
         let mut targets = std::collections::BTreeMap::new();
         // Where one runs into another it ends as that stood a tick ago,
         // whichever of them comes first.
@@ -334,26 +334,33 @@ impl ModuleState {
                     .find_map(|other| course.joins(other))
             })
             .collect();
-        for (body, end) in bodies.iter_mut().zip(ends) {
-            let key = body.key();
-            let og_physics::WaterShape::River(course) = &mut body.shape else {
+        for (body, end) in bodies.iter().zip(ends) {
+            let og_physics::WaterShape::River(course) = &body.shape else {
                 continue;
             };
             if !course.evolves() {
                 continue;
             }
-            if let Some(i) = next.iter().position(|r| r.same_course(course)) {
-                targets.insert(key, i);
+            let same = next.iter().position(|(r, _)| r.same_course(course));
+            targets.insert(body.key(), same.unwrap_or(next.len()));
+            if same.is_none() {
+                next.push((course.clone(), end));
+            }
+        }
+        og_lanes::for_each_mut(og_lanes::Site::Water, &mut next, 1, |(river, end)| {
+            let river = Arc::make_mut(river);
+            if let Some(level) = end {
+                river.end_at(*level);
+            }
+            river.advance(dt);
+            river.soak(dt, dry_time);
+        });
+        let next: Vec<_> = next.into_iter().map(|(river, _)| river).collect();
+        for body in bodies {
+            if let Some(&i) = targets.get(&body.key())
+                && let og_physics::WaterShape::River(course) = &mut body.shape
+            {
                 *course = next[i].clone();
-            } else {
-                targets.insert(key, next.len());
-                let river = Arc::make_mut(course);
-                if let Some(level) = end {
-                    river.end_at(level);
-                }
-                river.advance(dt);
-                river.soak(dt, dry_time);
-                next.push(course.clone());
             }
         }
         if self.currents.publish(next, targets) {
