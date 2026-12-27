@@ -302,6 +302,12 @@ impl World {
         }
     }
 
+    /// Whether the next [`World::step`] completes a tick a snapshot was taken
+    /// in: that tick has started already.
+    pub fn resumes(&self) -> bool {
+        self.resume.is_some()
+    }
+
     /// Runs one fixed tick: delivers pending events, runs every system in
     /// order (applying each system's commands when it returns), then advances
     /// `Time`. A system error stops the tick and is returned with the tick and
