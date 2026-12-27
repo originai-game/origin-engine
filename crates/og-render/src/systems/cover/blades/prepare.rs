@@ -111,7 +111,7 @@ impl GrassRenderer {
         let (sources, revisions) = scene.terrain_sources();
         let budget = crate::VegetationBudget::of(scene.frame.quality.vegetation);
         let focal = crate::lod::pixel_distance(view.frame.view_proj, view.height);
-        let distance = budget.meadow_reach(scene, focal);
+        let meadow = budget.meadow_reach(scene, focal);
         // Inverse clip Z is the perspective eye in homogeneous coordinates,
         // or the direction towards an orthographic eye (reverse Z). Use the
         // motion matrix so cuts, origin shifts and explicit motion agree.
@@ -130,6 +130,11 @@ impl GrassRenderer {
         ];
         for (gi, d) in scene.world.grass.iter().enumerate() {
             let g = d.grass;
+            let distance = if g.texture.is_some() {
+                budget.cards_reach(&g, focal, meadow)
+            } else {
+                meadow
+            };
             let Some(t) = scene.world.terrains.get(d.terrain) else {
                 continue;
             };

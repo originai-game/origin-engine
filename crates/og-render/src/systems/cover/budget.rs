@@ -111,18 +111,33 @@ impl VegetationBudget {
         }
     }
 
-    /// A single handoff for the terrain's composite meadow. Keep geometry
-    /// until even its tallest stand averages under four pixels high and
-    /// its broadest blades are below a quarter pixel wide. Orthographic
-    /// views have effectively infinite focal length.
+    /// A single handoff for the terrain's composite meadow, its blades'. A
+    /// field of cards ends within it ([`Self::cards_reach`]) and sets it only
+    /// where no field has blades. Orthographic views have effectively
+    /// infinite focal length.
     pub(crate) fn meadow_reach(&self, scene: &crate::RenderScene, focal: f32) -> f32 {
-        let mut reach = 40.0_f32;
-        for field in &scene.world.grass {
-            let g = &field.grass;
-            let mean = g.tallest() * (1.0 - 0.5 * g.height_variation.clamp(0.0, 1.0));
-            reach = reach.max(focal * (0.25 * mean).max(4.0 * g.widest()));
-        }
-        reach.min(self.blade_reach)
+        let fields = || scene.world.grass.iter().map(|d| &d.grass);
+        let blades = fields().any(|g| g.texture.is_none());
+        fields()
+            .filter(|g| g.texture.is_none() == blades)
+            .map(|g| self.stands_to(g, focal))
+            .fold(40.0_f32, f32::max)
+            .min(self.blade_reach)
+    }
+
+    /// How far a field of cards is drawn where the meadow ends at `meadow`.
+    pub(crate) fn cards_reach(&self, g: &super::blades::Grass, focal: f32, meadow: f32) -> f32 {
+        self.stands_to(g, focal).max(40.0).min(meadow)
+    }
+
+    /// The distance to which a field's tallest stand averages over four
+    /// pixels high or its broadest blades are over a quarter pixel wide. A
+    /// card's width is its whole picture's, not a leaf's, so its height
+    /// alone counts.
+    fn stands_to(&self, g: &super::blades::Grass, focal: f32) -> f32 {
+        let mean = g.tallest() * (1.0 - 0.5 * g.height_variation.clamp(0.0, 1.0));
+        let wide = if g.texture.is_none() { g.widest() } else { 0.0 };
+        focal * (0.25 * mean).max(4.0 * wide)
     }
 
     /// How far a copy of bounding radius `radius` (metres) stands before
