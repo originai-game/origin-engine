@@ -262,10 +262,13 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, pick: LayerPick, lay: Lay, face:
   var albedo = vec3<f32>(0.0);
   var normal = vec3<f32>(0.0);
   var relief_share = 0.0;
+  var beds = vec3<f32>(0.0);
   for (var k = 0u; k < pick.n; k++) {
     if (w[k] > 0.0) {
       let l = pick.ids[k];
-      albedo += samples[k].albedo.rgb * terrain.layers[l].color.rgb * macro_tint(l, mat, footprint) * w[k];
+      let bed = bedding(l, mat, n_geo, footprint, lay.ground);
+      beds += bed.bend * w[k];
+      albedo += samples[k].albedo.rgb * terrain.layers[l].color.rgb * macro_tint(l, mat, footprint) * bed.tint * w[k];
       normal += samples[k].normal * w[k];
       relief_share += terrain.layers[l].macro_color.w * w[k];
     }
@@ -273,7 +276,7 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, pick: LayerPick, lay: Lay, face:
   let relief = macro_relief(mat, n_geo, footprint, relief_share, toward_eye(p));
   return TerrainLook(
     albedo * relief.shade,
-    normalize(normalize(normal) + relief.bend),
+    normalize(normalize(normal) + relief.bend + beds),
     blended_roughness(pick, w),
     layers_height(pick, w, heights_of),
   );

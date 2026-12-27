@@ -435,6 +435,11 @@ pub struct TerrainLayerDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub cellVariation: f32,
+    /// Metres from one bed of the layer's rock to the next, drawn where it lies on a slope: level beds, each its own tone, lit on top and in shade where it is worn back under the next, parted by joints, so rock still reads as rock where its maps have filtered down to their mean. Four together show from farther off. Shading alone: the ground keeps its shape, and cliffs have beds of their own. 0: none.
+    #[og::min(0)]
+    #[og::max(1000)]
+    #[og::unit(m)]
+    pub bedding: f32,
     /// How strongly its normal map bends the surface.
     #[og::default(1)]
     #[og::min(0)]

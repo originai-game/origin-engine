@@ -708,7 +708,6 @@ pub(super) fn far_look_hash(
             detail,
             macro_color,
             shape,
-            pad: _,
         } = layer;
         bytemuck::bytes_of(&color).hash(&mut h);
         bytemuck::bytes_of(&mapping).hash(&mut h);
@@ -876,8 +875,7 @@ mod tests {
             hex_base: [[0; 4]; 2],
             detail: [0.0, 0.0, 0.0, 0.25],
             macro_color: [0.2, 0.3, 0.4, 0.1],
-            shape: [4.0, 0.15],
-            pad: [0.0, 0.0],
+            shape: [4.0, 0.15, 0.0, 0.0],
         };
         let params = [0.2, 0.0, 0.0, 0.0];
         let quality = [1.0, 0.5, 0.0, 0.0];

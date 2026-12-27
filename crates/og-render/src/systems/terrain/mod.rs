@@ -173,10 +173,9 @@ struct LayerGpu {
     /// rgb: the colour the macro tint's patches lean towards, w: the macro
     /// relief.
     macro_color: [f32; 4],
-    /// How many times finer than the layer's repeat the detail read is,
-    /// and the cell variation (then the struct's padding to 16 bytes).
-    shape: [f32; 2],
-    pad: [f32; 2],
+    /// How many times finer than the layer's repeat the detail read is, the
+    /// cell variation and the metres from one bed to the next.
+    shape: [f32; 4],
 }
 
 /// `TerrainUniform` in terrain.wgsl.

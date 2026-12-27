@@ -206,6 +206,96 @@ fn macro_relief(at: MacroAt, n: vec3<f32>, footprint: f32, m: f32, eye: vec3<f32
   return o;
 }
 
+// ── Bedding ─────────────────────────────────────────────────────────────
+// Far off a layer's maps are one mean colour, and rock on a slope reads as
+// sand. A layer with beds (TerrainLayer::bedding) is laid in near level
+// ones, thick and thin: hard ones broken into blocks, each turned its own
+// way, their tops catching the sky; soft ones worn back, in the shade of
+// the hard one above. Four beds together make a bank of the same kind,
+// which still shows where a pixel no longer resolves one. None on ground
+// gentle enough for soil.
+
+struct Bedded {
+  tint: vec3<f32>,
+  // What turns the normal (across it).
+  bend: vec3<f32>,
+};
+
+struct BedRow {
+  tint: vec3<f32>,
+  // How far the surface turns up, and along the slope.
+  turn: vec2<f32>,
+};
+
+// The uneven cell `x` falls in, its bounds the whole numbers each moved on
+// by up to `sway` of a hash of `row`: its number, and how far `x` is past
+// its start and short of its end.
+fn uneven_cell(x: f32, sway: f32, row: i32) -> vec3<f32> {
+  let c = i32(floor(x));
+  let f = x - floor(x);
+  let own = sway * hex_hash(vec2<i32>(c, row)).x;
+  let side = select(1, -1, f < own);
+  let other = sway * hex_hash(vec2<i32>(c + side, row)).x + f32(side);
+  return vec3<f32>(f32(c + min(side, 0)), f - min(own, other), max(own, other) - f);
+}
+
+// The beds about `thick` metres apart at `at` (macro_at) under a pixel
+// spanning `px` of them.
+fn bed_row(at: MacroAt, thick: f32, px: f32, seed: i32) -> BedRow {
+  let s = at.side / thick;
+  let salt = f32(seed);
+  // Rough edges, a step at each great joint, and a slow dip.
+  let rough = (value_noise(s / 0.6 + vec2<f32>(0.0, salt * 3.1)) - 0.5) * (1.0 - smoothstep(0.15, 0.5, px));
+  let step = hex_hash(vec2<i32>(i32(floor(s.x / 3.3)), 51 + seed)).x - 0.5;
+  let dip = value_noise(at.top / (45.0 * thick) + vec2<f32>(salt * 7.3, 2.9));
+  let cell = uneven_cell(s.y + 1.5 * dip + 0.45 * step + 0.34 * rough, 0.75, 911 + seed);
+  let bed = i32(cell.x);
+  let h = hex_hash(vec2<i32>(bed, 477 + seed));
+  let hard = smoothstep(0.3, 0.5, h.y);
+  let over = smoothstep(0.3, 0.5, hex_hash(vec2<i32>(bed + 1, 477 + seed)).y);
+  // Its blocks.
+  let wide = (1.2 + 2.8 * h.z) * max(cell.y + cell.z, 0.6);
+  let across = uneven_cell(s.x / wide + h.w * 13.0 + 0.3 * rough, 0.7, bed * 31 + 7 + seed);
+  let block = hex_hash(vec2<i32>(i32(across.x), bed * 31 + seed));
+  // No bed stands out all along.
+  let stands = smoothstep(0.12, 0.34, value_noise(at.top / (5.0 * thick) + h.zw * 97.0) + 0.5 * (block.z - 0.5));
+  let e = max(0.04, 0.5 * px);
+  let shade = over * (1.0 - 0.3 * hard) * (1.0 - smoothstep(0.0, 0.16 + 0.3 * block.w + e, cell.z));
+  let lip = hard * (1.0 - smoothstep(0.1, 0.1 + 2.0 * e, cell.y));
+  let bench = hard * (1.0 - smoothstep(0.1, 0.22 + e, cell.z));
+  let joint = hard * block.w * block.w * (1.0 - smoothstep(0.02, 0.02 + 1.6 * e, min(across.y, across.z) * wide));
+  let bright = (1.0 + 0.5 * (h.y - 0.5) + stands * (0.34 * hard * (block.x - 0.5) - 0.3 * (1.0 - hard)))
+    * (1.0 - 0.75 * stands * shade) * (1.0 - 0.5 * stands * joint) * (1.0 - 0.25 * stands * lip);
+  let warm = 0.12 * (h.w - 0.5);
+  return BedRow(
+    bright * vec3<f32>(1.0 + warm, 1.0, 1.0 - warm),
+    stands * vec2<f32>(bench - shade + 0.7 * hard * (block.y - 0.5), 1.3 * hard * (block.z - 0.5)),
+  );
+}
+
+// Layer `li`'s beds at `at` (macro_at) on ground of normal `n`, a pixel
+// spanning `footprint` metres, `share` of them.
+fn bedding(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32, share: f32) -> Bedded {
+  var o = Bedded(vec3<f32>(1.0), vec3<f32>(0.0));
+  let thick = terrain.layers[li].shape.z;
+  let k = share * smoothstep(0.06, 0.24, 1.0 - abs(n.y));
+  if (thick <= 0.0 || k <= 0.0) { return o; }
+  var turn = vec2<f32>(0.0);
+  var each = thick;
+  for (var j = 0; j < 2; j++) {
+    let seen = k * octave_seen(each, footprint);
+    if (seen > 0.0) {
+      let row = bed_row(at, each, footprint / each, j);
+      o.tint *= mix(vec3<f32>(1.0), row.tint, seen);
+      turn += seen * row.turn;
+    }
+    each *= 4.0;
+  }
+  let along = select(vec3<f32>(turn.y, turn.x, 0.0), vec3<f32>(0.0, turn.x, turn.y), at.axis == 1u);
+  o.bend = 0.7 * (along - n * dot(along, n));
+  return o;
+}
+
 // ── A layer without maps ────────────────────────────────────────────────
 // Its colour alone would read as paint: it takes a grain instead, a value
 // noise in four octaves at two, a half, a sixth and a twentieth of its

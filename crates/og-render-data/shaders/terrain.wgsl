@@ -34,7 +34,7 @@ struct TerrainLayerGpu {
   hex_base: array<vec4<i32>, 2>,  // the origin cell's ids: xz.xy, zy.xy | xy.xy, -, -
   detail: vec4<f32>,    // xyz: the detail read's uv at the frame's origin, whole repeats dropped, w: its strength (0: none)
   macro_color: vec4<f32>,  // rgb: the colour the macro tint's patches lean towards (macroColor), w: macro relief
-  shape: vec2<f32>,     // x: how many times finer than the layer's repeat the detail read is, y: cell variation
+  shape: vec4<f32>,     // x: how many times finer than the layer's repeat the detail read is, y: cell variation, z: metres from one bed of its rock to the next (0: none)
 };
 
 struct TerrainUniform {
