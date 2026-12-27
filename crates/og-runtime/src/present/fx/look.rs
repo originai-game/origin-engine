@@ -15,6 +15,21 @@ pub(crate) fn unstyled(
         && surfaces.is_none_or(|m| *m == Default::default())
 }
 
+/// Whether the world is a 3D one nothing restyles: what the engine gives a
+/// lifelike world unasked keys on it.
+pub(crate) fn lifelike(
+    eng: &crate::engine::Engine,
+    r: &crate::bind::physics_ext::Reader<'_>,
+) -> Result<bool, String> {
+    let st = eng.state.borrow();
+    Ok(st.profile != og_physics::PROFILE_2D
+        && unstyled(
+            r.declared_resource(st.layouts.get("og.Stylise"))?.as_ref(),
+            r.declared_resource(st.layouts.get("og.MaterialStyle"))?
+                .as_ref(),
+        ))
+}
+
 /// `PostEffects` and `Lighting2D` into the scene's post stack, shake and 2D lighting.
 pub(crate) fn settings(world: &World, rs: &mut RenderState) {
     let RenderState {

@@ -5,8 +5,8 @@
 //! `RenderScene::default()`'s post stack, camera exposure, environment
 //! light, background and quality, and its RenderOptions' antialiasing to
 //! `RenderDesc::default()`'s; a 2D project's to `RenderScene::flat` over
-//! them and `Antialias::FLAT`. The clouds alone are the game's: og-render
-//! draws none a scene does not give it.
+//! them and `Antialias::FLAT`. The clouds and the wind alone are the game's:
+//! og-render draws none a scene does not give it.
 //!
 //! Ways this could fail: an IDL default literal, or a profile's initial
 //! settings, changed without og-render's default (or the reverse); an
@@ -38,6 +38,9 @@ impl Hooks for NoAssets {
 /// The clouds of a world that names none ([`Look::clouds`]).
 const FAIR: Option<(f32, f32)> = Some((0.4, 0.0));
 
+/// The wind of a world that names none ([`Look::wind`]).
+const BREEZE: Option<f32> = Some(3.0);
+
 /// What of a drawn scene the defaults decide.
 #[derive(Clone, Debug, PartialEq)]
 struct Look {
@@ -52,6 +55,8 @@ struct Look {
     clouds: Option<(f32, f32)>,
     /// Whether the weather lies on its surfaces (og.WeatherState).
     lies: bool,
+    /// How fast the wind its vegetation sways in blows.
+    wind: Option<f32>,
 }
 
 impl Look {
@@ -70,6 +75,7 @@ impl Look {
                 .collect(),
             clouds: (scene.atmosphere.clouds).map(|c| (c.low.coverage, c.shadows)),
             lies: scene.atmosphere.surface_weather.is_some(),
+            wind: scene.atmosphere.wind.map(|w| w.speed),
         }
     }
 }
@@ -134,6 +140,7 @@ fn a_game_that_sets_nothing_draws_og_renders_default_frame() {
     let (look, desc) = drawn(json!({}));
     let mut expected = Look::of(&RenderScene::default());
     expected.clouds = FAIR;
+    expected.wind = BREEZE;
     assert_eq!(look, expected);
     assert_eq!(desc.antialias, RenderDesc::default().antialias);
 }
@@ -224,6 +231,32 @@ fn weather_lies_on_a_lifelike_3d_world_alone_and_only_once_it_falls() {
     let toon = ("og.MaterialStyle", json!({ "toon": true }));
     assert!(!soaked(json!({}), &[rain(), toon]));
     assert!(!soaked(flat(), &[rain()]));
+}
+
+#[test]
+fn a_breeze_blows_over_a_lifelike_3d_world_alone_until_a_game_stills_it() {
+    let wind = |options: Value, writes: &[(&str, Value)]| {
+        let (look, _) = drawn_after(options, |engine| {
+            for (name, fields) in writes {
+                og_engine_write_resource(engine, (*name).into(), &wire(fields.clone())).unwrap();
+            }
+        });
+        look.wind
+    };
+    let flat = || json!({ "project": { "profile": "2d" } });
+    let turned = || {
+        (
+            "og.Wind",
+            json!({ "direction": { "x": 0, "y": 0, "z": 1 } }),
+        )
+    };
+    assert_eq!(wind(json!({}), &[]), BREEZE);
+    assert_eq!(wind(json!({}), &[turned()]), BREEZE);
+    assert_eq!(wind(json!({}), &[("og.Wind", json!({ "speed": 0 }))]), None);
+    let toon = ("og.MaterialStyle", json!({ "toon": true }));
+    assert_eq!(wind(json!({}), &[toon]), None);
+    assert_eq!(wind(flat(), &[]), None);
+    assert_eq!(wind(flat(), &[turned()]), None);
 }
 
 #[test]

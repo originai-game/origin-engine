@@ -448,13 +448,7 @@ fn settles(eng: &crate::engine::Engine, r: &Reader<'_>) -> Result<bool, String> 
     }
     let st = eng.state.borrow();
     let weather = r.declared_resource::<record::Weather>(st.layouts.get(WEATHER))?;
-    Ok(st.profile != og_physics::PROFILE_2D
-        && weather.is_some_and(|w| w.settles)
-        && crate::present::fx::look::unstyled(
-            r.declared_resource(st.layouts.get("og.Stylise"))?.as_ref(),
-            r.declared_resource(st.layouts.get("og.MaterialStyle"))?
-                .as_ref(),
-        ))
+    Ok(weather.is_some_and(|w| w.settles) && crate::present::fx::look::lifelike(eng, r)?)
 }
 
 /// One tick of og.Weather's drawn weather towards the game's: written back
