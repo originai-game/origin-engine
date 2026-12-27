@@ -13,7 +13,10 @@
 //! corners, the middles of its sides and its centre), then the highest of
 //! its eight neighbours': a surface reaches a texel past its own, and the
 //! ground's height, which the kernel compares the level with, draws the
-//! shore. A river is its course's level at each point (its slope
+//! shore. The dry texels within [`REACH`] of those take the nearest one's
+//! level, [`FALL`] lower for each metre from it and marked as beside the
+//! water: a bank's plants stand by their height over a brook as by a sea.
+//! A river is its course's level at each point (its slope
 //! followed), a lake its outline's, a pond or a bounded sea its plane; the
 //! water running in a river, an og.WaterSurface's moving heights and a
 //! sea's waves are not read, so a cover is placed once.
@@ -26,11 +29,17 @@ use crate::terrain_tiles::TerrainLayout;
 use glam::{Mat4, Vec2, Vec3};
 use og_cover::fixed::UNITS;
 use og_cover::raster::{FORMAT_HEIGHT, Raster, height_of};
-use og_cover::rules::{Box, DRY, Water};
+use og_cover::rules::{BESIDE, Box, DRY, Water};
 use std::sync::{Arc, Mutex};
 
 /// The most texels a terrain's water raster holds.
 pub(crate) const MAX_TEXELS: u64 = 512 * 512;
+
+/// How far beside a water its level is told (m), and how much lower each
+/// metre from it counts: past it the ground has no water, 3 m above it by
+/// then at least, so the bands a bank grows in run out before it ends.
+const REACH: f32 = 24.0;
+const FALL: f32 = 0.125;
 
 /// What clears one terrain of its cover, in its cover frame.
 #[derive(Debug, PartialEq)]
@@ -223,7 +232,7 @@ fn water(i: &Inputs) -> Water {
     let size = i.layout.size;
     // A frame height over terrain point (x, z) in the terrain's heights.
     let rise = i.model.transform_vector3(Vec3::Y).y;
-    let height = |p: Vec3, y: f32| height_of((y - p.y) / rise.max(1e-6));
+    let height = |p: Vec3, y: f32| height_of((y - p.y) / rise.max(1e-6)) & !BESIDE;
     let mut out = Water::default();
     for (m, form) in &i.waters {
         if matches!(form, RestingWater::Plane(None))
@@ -243,16 +252,18 @@ fn water(i: &Inputs) -> Water {
         for c in [a, Vec2::new(b.x, a.y), Vec2::new(a.x, b.y), b] {
             let t = to_terrain.transform_point3(Vec3::new(c.x, 0.0, c.y));
             let at = Vec2::new(t.x, t.z) + size * 0.5;
-            lo = lo.min(at);
-            hi = hi.max(at);
+            lo = lo.min(at - REACH);
+            hi = hi.max(at + REACH);
         }
     }
     let mut step = i.layout.cell().max_element().max(0.25);
-    // Its halo's levels are dilated like the field's own: two texels more.
-    let past = match i.layout.halo {
-        0 => Vec2::ZERO,
-        h => i.layout.cell() * h as f32 + 2.0 * step,
-    };
+    // Its halo's levels are dilated like the field's own, two texels more,
+    // and both know the waters beside them.
+    let past = REACH
+        + match i.layout.halo {
+            0 => Vec2::ZERO,
+            h => i.layout.cell() * h as f32 + 2.0 * step,
+        };
     let lo = lo.max(-past);
     let hi = hi.min(size + past);
     if !(lo.x < hi.x && lo.y < hi.y) {
@@ -326,6 +337,7 @@ fn water(i: &Inputs) -> Water {
     if levels.iter().all(|&l| l == DRY) {
         return out;
     }
+    beside(&mut levels, w, step);
     out.raster = Raster::new(
         [square[0] + first[0], square[1] + first[1]],
         texels,
@@ -335,6 +347,55 @@ fn water(i: &Inputs) -> Water {
     );
     out.levels = levels.into();
     out
+}
+
+/// Gives each dry texel within [`REACH`] of a wet one the nearest's level,
+/// [`FALL`] lower a metre (`w` texels a row, `step` metres each).
+fn beside(levels: &mut [i32], w: usize, step: f32) {
+    let wet = levels.to_vec();
+    let d = wet.len() / w;
+    let reach = (REACH / step) as usize;
+    // Each texel's nearest wet one in its row, then the nearest of those
+    // over the rows in reach.
+    let mut row = vec![usize::MAX; wet.len()];
+    for r in 0..d {
+        let near = |cs: &mut dyn Iterator<Item = usize>, row: &mut [usize]| {
+            let mut last = usize::MAX;
+            for c in cs {
+                if wet[r * w + c] != DRY {
+                    last = c;
+                }
+                let kept = row[r * w + c];
+                if last != usize::MAX && (kept == usize::MAX || last.abs_diff(c) < kept.abs_diff(c))
+                {
+                    row[r * w + c] = last;
+                }
+            }
+        };
+        near(&mut (0..w), &mut row);
+        near(&mut (0..w).rev(), &mut row);
+    }
+    for r in 0..d {
+        for c in 0..w {
+            if wet[r * w + c] != DRY {
+                continue;
+            }
+            let nearest = (r.saturating_sub(reach)..(r + reach + 1).min(d))
+                .filter(|rr| row[rr * w + c] != usize::MAX)
+                .map(|rr| {
+                    let cc = row[rr * w + c];
+                    let (x, z) = (cc.abs_diff(c), rr.abs_diff(r));
+                    (x * x + z * z, rr * w + cc)
+                })
+                .min();
+            if let Some((far, from)) = nearest
+                && far <= reach * reach
+            {
+                let fall = height_of(FALL * step * (far as f32).sqrt());
+                levels[r * w + c] = (wet[from] - fall) | BESIDE;
+            }
+        }
+    }
 }
 
 /// A river runs on every tick, and the cover beside it stays as it is.
@@ -371,5 +432,19 @@ fn a_running_river_clears_what_its_course_does() {
     assert_eq!(first, second);
     let clear = build(&first);
     assert!(clear.water.levels.iter().any(|l| *l != DRY));
+    // The bank knows the river past its edge, and stands above it: the
+    // river is 3 m wide along x here.
+    let water = &clear.water;
+    // The kernel counts from the terrain's corner.
+    let at = |v: f32| ((v + 16.) * UNITS as f32) as i32;
+    let (over, bank, far) = (
+        water.depth(at(4.), height_of(-1.), at(0.)),
+        water.depth(at(4.), height_of(1.), at(-10.)),
+        water.depth(at(4.), height_of(-9.), at(-10.)),
+    );
+    assert!(over > 0, "{over}");
+    assert!((height_of(-2.5)..height_of(-1.5)).contains(&bank), "{bank}");
+    // Low ground beside the river is dry all the same.
+    assert_eq!(far, -1);
     assert_eq!(clear, build(&second));
 }

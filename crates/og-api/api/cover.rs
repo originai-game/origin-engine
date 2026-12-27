@@ -40,7 +40,7 @@ pub struct GroundCover {
     pub footprint: f32,
     /// Covers of a higher priority over the same terrain are placed first, their footprints cleared in the ones after; equal priorities are placed in entity order.
     pub priority: u32,
-    /// The shallowest water it grows in: the resting level of the og.Water surface over its ground (an endless sea everywhere) less the ground's height, negative where the ground stands above the water. -0.3 with waterDepthMax 0.5: reeds from the bank's foot into the shallows; 0.5 with waterDepthMax 4: a lake's bed. A cover in water stands on the ground under it. At -1000000 it has no least depth and grows on ground no water lies over too; above it, only by the water.
+    /// The shallowest water it grows in: the resting level of the og.Water surface over its ground (an endless sea everywhere) less the ground's height, negative where the ground stands above the water. Ground within 24 m of a surface is measured from the nearest of it, each metre away counting as 0.125 m higher, and is never under it. -0.3 with waterDepthMax 0.5: reeds from the bank's foot into the shallows; 0.5 with waterDepthMax 4: a lake's bed. A cover in water stands on the ground under it. At -1000000 it has no least depth and grows on ground no water lies over too; above it, only by the water.
     #[og::default(-1000000)]
     #[og::unit(m)]
     #[og::tunable]
