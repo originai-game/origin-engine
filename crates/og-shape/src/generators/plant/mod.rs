@@ -330,7 +330,7 @@ mod tests {
     /// way, a level's needles are lit from behind and its crown goes dark.
     #[test]
     fn a_conifers_needles_are_wound_to_the_side_they_are_lit_on() {
-        for kind in [Kind::Pine, Kind::Fir] {
+        for kind in [Kind::Pine, Kind::Fir, Kind::Spruce] {
             let grown = plant(&kind.plant().0, 1.).unwrap();
             let needles = grown
                 .levels
@@ -355,7 +355,14 @@ mod tests {
     #[test]
     fn a_crowns_cards_cover_what_its_leaves_do_from_the_side_and_from_above() {
         const SIDE: usize = 900;
-        for kind in [Kind::Birch, Kind::Palm, Kind::Fern, Kind::Pine, Kind::Fir] {
+        for kind in [
+            Kind::Birch,
+            Kind::Palm,
+            Kind::Fern,
+            Kind::Pine,
+            Kind::Fir,
+            Kind::Spruce,
+        ] {
             let (p, _) = kind.plant();
             let grown = plant(&p, 1.).unwrap();
             let atlas = raster::Cut {
@@ -518,6 +525,49 @@ mod tests {
         }
     }
 
+    /// Ways this could fail: the last whorl spreads nearly as wide as those
+    /// under it and the crown stops flat, or the stem ends bare above it.
+    #[test]
+    fn a_conifers_crown_ends_in_a_leader() {
+        for kind in [Kind::Pine, Kind::Fir, Kind::Spruce] {
+            let m = plant(&kind.plant().0, 1.).unwrap().full;
+            let top = m.leaves.positions.iter().fold(0f32, |t, p| t.max(p[1]));
+            let stem = m.wood.positions.iter().fold(0f32, |t, p| t.max(p[1]));
+            let tip =
+                (m.wood.positions.iter()).fold([0f32; 3], |t, p| if p[1] > t[1] { *p } else { t });
+            // The widest its needles reach from the stem in a slice of its
+            // height, near enough straight over its upper half.
+            let foot = (m
+                .wood
+                .positions
+                .iter()
+                .filter(|p| (p[1] / top - 0.5).abs() < 0.03))
+            .fold(([0f32; 2], f32::MAX), |b, p| {
+                let far = Vec2::new(p[0] - tip[0], p[2] - tip[2]).length();
+                if far < b.1 { ([p[0], p[2]], far) } else { b }
+            })
+            .0;
+            let wide = |from: f32, to: f32| {
+                let within = m
+                    .leaves
+                    .positions
+                    .iter()
+                    .filter(|p| (from..to).contains(&(p[1] / top)));
+                within.fold(0f32, |w, p| {
+                    let t = 2. * (p[1] / top - 0.5);
+                    let at = [
+                        foot[0] + (tip[0] - foot[0]) * t,
+                        foot[1] + (tip[2] - foot[1]) * t,
+                    ];
+                    w.max(Vec2::new(p[0] - at[0], p[2] - at[1]).length())
+                })
+            };
+            let (end, whole) = (wide(0.975, 1.1), wide(0., 1.1));
+            assert!(end < 0.125 * whole, "{kind:?}: {end} of {whole}");
+            assert!(top > stem, "{kind:?}: bare from {top} to {stem}");
+        }
+    }
+
     /// Ways this could fail: a face reads both halves of the texture, the
     /// young bark starts at another height than it is told to, a limb wears
     /// the old, or the strips leave a gap in the stem.
@@ -619,7 +669,7 @@ mod tests {
     /// A tuft whose needles all face its crown's way shines white at once.
     #[test]
     fn a_conifers_tuft_never_shines_as_one() {
-        for kind in [Kind::Pine, Kind::Fir] {
+        for kind in [Kind::Pine, Kind::Fir, Kind::Spruce] {
             let grown = plant(&kind.plant().0, 1.0).unwrap().full;
             // Four vertices of the twig, then four of each needle.
             for tuft in grown.leaves.normals.chunks(100) {
