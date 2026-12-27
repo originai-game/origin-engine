@@ -25,7 +25,7 @@ pub enum CoreAction {
     gamepad,
     /// `intent:<Event>[:<fields as JSON>]`: send a gameplay intent through og.input.intent's recorded input path for the next tick, its fields from the JSON object and the rest at their defaults (`intent:Buy:{"item":3}`).
     intent,
-    /// `key_down:[Mod+]<Key>`: hold a key by its code, with the modifiers named before it (`Shift+ArrowLeft`, `Meta+ArrowLeft` for Command, apart from Ctrl).
+    /// `key_down:[Mod+]<Key>`: hold a key by its code, with the modifiers named before it (`Shift+ArrowLeft`, `Meta+ArrowLeft` for Command, apart from Ctrl). A key already down when a screen turns its action's map on reads nothing until it is let go: after `ui:activate:#start`, `wait:0.1` first.
     key_down,
     /// `key_up:[Mod+]<Key>`: release a key, then the modifiers named before it.
     key_up,
@@ -51,7 +51,7 @@ pub enum CoreAction {
     dump_ui,
     /// `set:<entity>.<component>.<field>=<value>` or `set:<Resource>.<field>=<value>`: a Tune write through the schema: a number, `true` or `false` for a bool, `x,y,z` for a vector, an enum's variant name or its index; refused outside the field's FieldOptions min/max, never clamped.
     set,
-    /// `get:<Resource>[.<field>]` or `get:<entity>[.<component>[.<field>]][:path]`: read through the schema as game code sees it (enums by variant name, og.Time whole, lights as drawn), logged and written as JSON to `get-<tick>.json` (more unnamed ones on one tick: `get-<tick>-2.json`, ...).
+    /// `get:<Resource>[.<field>]` or `get:<entity>[.<component>[.<field>[.<part>]]][:path]`: read through the schema as game code sees it (enums by variant name, og.Time whole, lights as drawn), logged and written as JSON to `get-<tick>.json` (more unnamed ones on one tick: `get-<tick>-2.json`, ...).
     get,
     /// `seed:<n>`: reseed the Rng resource.
     seed,

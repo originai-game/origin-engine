@@ -539,12 +539,6 @@ fn save_path(ctx: &ProjectCtx, to: &str) -> Result<PathBuf, String> {
 fn save(root: &Path, game: &Open, tick: u64, rate: u32, path: &Path) -> Result<(), String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let input = name.ends_with(".input.json");
-    // Input is what it was, whatever came of the steps.
-    if let Some(step) = game.broken.as_ref().filter(|_| !input) {
-        return Err(format!(
-            "nothing is saved: `{step}` failed after the game had gone on for it; `og play quit`, then play it again without that step"
-        ));
-    }
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -610,7 +604,13 @@ fn told(log: &str, steps: &[Played]) -> Vec<String> {
     lines[first..].iter().map(|l| (*l).to_owned()).collect()
 }
 
-fn human(a: &PlayAnswer, opened: bool, unsaved: bool, stale: Option<&Path>) -> String {
+fn human(
+    a: &PlayAnswer,
+    opened: bool,
+    unsaved: bool,
+    unchecked: bool,
+    stale: Option<&Path>,
+) -> String {
     let rate = f64::from(a.rate.max(1));
     let mut out = String::new();
     for s in &a.steps {
@@ -638,6 +638,9 @@ fn human(a: &PlayAnswer, opened: bool, unsaved: bool, stale: Option<&Path>) -> S
     }
     if let Some(f) = &a.saved {
         let _ = writeln!(out, "saved {f}");
+        if unchecked {
+            out.push_str("it checks that every step is done, not what came of them: play a step such as `expect:state:<fact>==<value>` before saving, and it checks that too\n");
+        }
     }
     if unsaved {
         out.push_str("not saved: a step failed\n");
@@ -660,7 +663,7 @@ fn human(a: &PlayAnswer, opened: bool, unsaved: bool, stale: Option<&Path>) -> S
             );
         }
     } else {
-        let _ = writeln!(out, "the game is closed, at {at}");
+        let _ = writeln!(out, "the game is closed, at {at}; facts {}", a.facts);
     }
     out
 }
@@ -725,6 +728,16 @@ impl Action for PlayAction {
             }
             None => open(root, port, &req).map_err(failed)?,
         };
+        // Input is what it was, whatever came of the steps.
+        if let Some(step) = game.broken.as_ref()
+            && to
+                .as_ref()
+                .is_some_and(|p| !p.to_string_lossy().ends_with(".input.json"))
+        {
+            return Err(failed(format!(
+                "nothing is played or saved: `{step}` failed after the game had gone on for it; `og play quit`, then play it again without that step"
+            )));
+        }
         if !game.ready && !(quit && steps.is_empty()) {
             // A recording begins at the game's first tick.
             let replays =
@@ -788,6 +801,11 @@ impl Action for PlayAction {
         };
         let stale = (!opened).then(|| changed(root, &game)).flatten();
         let unsaved = to.is_some() && !ok;
+        let unchecked = to
+            .as_ref()
+            .is_some_and(|p| p.extension().is_some_and(|e| e == "ts"))
+            && !(game.played.iter())
+                .any(|s| s.starts_with("expect:") || s.starts_with("invariant:"));
         if let Some(path) = to.filter(|_| ok) {
             save(root, &game, answer.tick, answer.rate, &path).map_err(failed)?;
             answer.saved = Some(path.display().to_string());
@@ -798,7 +816,7 @@ impl Action for PlayAction {
             game.close(root);
             answer.open = false;
         }
-        let text = human(&answer, opened, unsaved, stale.as_deref());
+        let text = human(&answer, opened, unsaved, unchecked, stale.as_deref());
         let images: Vec<PathBuf> = (answer.steps.iter())
             .flat_map(|s| &s.files)
             .filter(|f| f.ends_with(".png"))

@@ -193,17 +193,26 @@ impl Probe {
             }
             Some(fields)
         };
-        if let Some(fields) = read(rest) {
-            return Ok(Value::Object(fields));
-        }
-        let (component, field) = rest
-            .rsplit_once('.')
-            .ok_or_else(|| format!("'{entity}' has no component '{rest}'"))?;
-        let mut fields =
-            read(component).ok_or_else(|| format!("'{entity}' has no component '{component}'"))?;
-        fields
-            .remove(field)
-            .ok_or_else(|| format!("'{component}' has no field '{field}'"))
+        // The longest name that is a component's; a path into its value follows.
+        let found = std::iter::once(rest.len())
+            .chain(rest.rmatch_indices('.').map(|(at, _)| at))
+            .find_map(|end| Some((&rest[..end], read(&rest[..end])?)));
+        let Some((component, fields)) = found else {
+            let has: Vec<String> = (Self::components(world, e).into_iter())
+                .map(|(schema, _)| schema.name)
+                .collect();
+            return Err(format!(
+                "'{entity}' has no component '{rest}'; it has {}",
+                has.join(", ")
+            ));
+        };
+        let fields = Value::Object(fields);
+        let Some(path) = rest[component.len()..].strip_prefix('.') else {
+            return Ok(fields);
+        };
+        crate::expect::at_path(&fields, path)
+            .cloned()
+            .ok_or_else(|| format!("'{component}' has no field '{path}'"))
     }
 
     /// Each component of an entity with its schema and packed value.
