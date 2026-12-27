@@ -177,6 +177,16 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
         }
     }
     let (mut levels, atlas) = levels::chain(p, &sk, &full, &grown.leaves, &spans);
+    if p.loss.fallen {
+        for m in std::iter::once(&mut full).chain(&mut levels) {
+            wood::lay(m, &sk.limbs[0]);
+        }
+    }
+    if p.moss > 0.0 {
+        for m in std::iter::once(&mut full).chain(&mut levels) {
+            wood::moss(p, &mut m.wood);
+        }
+    }
     // With cards, the leaves drawn as leaves read the atlas too (its own
     // tile: a blade, needles or white), so one material draws them all.
     let atlas = atlas.map(
@@ -449,6 +459,107 @@ mod tests {
             assert!(end < 0.125 * whole, "{kind:?}: {end} of {whole}");
             assert!(top > stem, "{kind:?}: bare from {top} to {stem}");
         }
+    }
+
+    /// Ways this could fail: a log stands, floats or is longer than what is
+    /// left of its stem, its broken ends gape, roots stop short or hang over
+    /// the ground, or moss moves the wood or grows on its under side.
+    #[test]
+    fn a_dead_stem_lies_or_stands_on_roots_under_its_moss() {
+        let mut log = Kind::Pine.plant().0;
+        log.stand = 2.0;
+        log.loss = Loss {
+            fallen: true,
+            top: 0.5,
+            ..Loss::default()
+        };
+        let bare = plant(&log, 1.0).unwrap();
+        assert!(bare.full.leaves.indices.is_empty());
+        let r = log.level[0].radius as f32;
+        let span = |w: &Mesh, k: usize| {
+            let at = w.positions.iter().map(|p| p[k]);
+            (
+                at.clone().fold(f32::MAX, f32::min),
+                at.fold(f32::MIN, f32::max),
+            )
+        };
+        let left = 0.5 * log.level[0].length as f32;
+        for m in std::iter::once(&bare.full).chain(&bare.levels) {
+            let ((lo, hi), (from, to)) = (span(&m.wood, 1), span(&m.wood, 2));
+            assert!(lo > -r && lo < 0.05 && hi < 4.0 * r, "{lo} to {hi}");
+            assert!(((to - from) / left - 1.0).abs() < 0.2, "{from} to {to}");
+            // A torn face closes each end.
+            let torn = |way: f32, end: f32| {
+                let faces = m.wood.normals.iter().zip(&m.wood.positions);
+                faces
+                    .filter(|(n, p)| way * n[2] > 0.9 && (p[2] - end).abs() < 2.0 * r)
+                    .count()
+            };
+            assert!(torn(-1.0, from) > 5 && torn(1.0, to) > 5);
+        }
+        log.moss = 0.8;
+        let mossy = plant(&log, 1.0).unwrap().full.wood;
+        assert_eq!(mossy.positions, bare.full.wood.positions);
+        let green = |up: bool| {
+            let of = (mossy.normals.iter().zip(&mossy.colors))
+                .filter(|(n, _)| (n[1] > 0.6) == up && n[1].abs() > 0.6);
+            let of: Vec<f32> = of.map(|(_, c)| c[1] / c[0]).collect();
+            of.iter().sum::<f32>() / of.len() as f32
+        };
+        assert!(
+            green(true) > 1.5 && green(false) < 1.05,
+            "{} {}",
+            green(true),
+            green(false)
+        );
+
+        let mut tree = Kind::Pine.plant().0;
+        tree.roots = Roots {
+            count: 7,
+            reach: 2.0,
+            bare: 0.5,
+        };
+        let wood = plant(&tree, 1.0).unwrap().full.wood;
+        let out: Vec<_> = (wood.positions.iter())
+            .filter(|p| p[1] < 0.5 && p[0].hypot(p[2]) > 3.0 * r)
+            .collect();
+        let reach = out.iter().map(|p| p[0].hypot(p[2])).fold(0.0, f32::max);
+        assert!((1.3..2.2).contains(&reach), "{reach}");
+        assert!(out.iter().all(|p| p[1] < 0.6 * r));
+        assert!(out.iter().any(|p| p[1] > 0.0));
+        let end = out.iter().filter(|p| p[0].hypot(p[2]) > 0.9 * reach);
+        assert!(end.map(|p| p[1]).fold(f32::MIN, f32::max) < 0.0);
+        tree.loss.fallen = true;
+        assert!(plant(&tree, 1.0).is_err());
+    }
+
+    /// Ways this could fail: snow makes another tree of it, lifts boughs, bends
+    /// the stem with them, or hangs every bough straight down.
+    #[test]
+    fn a_load_of_snow_bends_boughs_and_not_the_stem() {
+        let mut p = Kind::Spruce.plant().0;
+        let grown = |p: &Plant| {
+            let m = plant(p, 1.0).unwrap().full;
+            let top = m.wood.positions.iter().map(|p| p[1]).fold(0.0, f32::max);
+            // How far leaves hang on average, and how far out they reach.
+            let (mut hang, mut out) = (0.0, 0.0f32);
+            for q in &m.leaves.positions {
+                hang += q[1] / m.leaves.positions.len() as f32;
+                out = out.max(q[0].hypot(q[2]));
+            }
+            (top, hang, out, m.leaf_count)
+        };
+        let (top, hang, out, leaves) = grown(&p);
+        p.laden = 0.8;
+        let snowy = grown(&p);
+        assert_eq!(snowy.3, leaves);
+        assert!((snowy.0 / top - 1.0).abs() < 0.02, "{top} to {}", snowy.0);
+        assert!(snowy.1 < hang - 0.15, "{hang} to {}", snowy.1);
+        assert!(
+            (0.6..1.0).contains(&(snowy.2 / out)),
+            "{out} to {}",
+            snowy.2
+        );
     }
 
     /// Ways this could fail: a face reads both halves of the texture, the

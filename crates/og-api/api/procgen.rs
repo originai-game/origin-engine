@@ -3908,6 +3908,29 @@ pub struct PlantLossDesc {
     #[og::max(0.9)]
     #[og::unit(ratio)]
     pub top: f32,
+    /// Whether it lies on the ground, broken off at its foot and bare: its stem level along +Z, its middle over the origin. A log is { kind: 'pine', stand: 3, loss: { fallen: true, top: 0.5, broken: 0.6 }, moss: 0.6 }; a stump stands: { kind: 'pine', stand: 2, loss: { top: 0.9, dead: 1 }, roots: { count: 7 } }.
+    pub fallen: bool,
+}
+
+/// Roots that run out from a stem's foot over the ground and into it, later down a slope than up it. Refused for a fallen one.
+#[og::desc]
+#[og::aliases("exposed roots, root flare, buttress, surface roots, tree stump roots")]
+pub struct PlantRootsDesc {
+    /// How many. 0: none.
+    #[og::max(16)]
+    pub count: u32,
+    /// How far out the longest go.
+    #[og::default(1.2)]
+    #[og::min(0)]
+    #[og::max(20)]
+    #[og::unit(m)]
+    pub reach: f32,
+    /// How far soil has washed off them (0..1): 0 they dive at the foot, 1 they lie bare most of their way.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub bare: f32,
 }
 
 /// How far plants of one description differ, so that a stand of one model does not repeat one plant. Every copy a file.scatter places of a plant stands taller or lower, wider or narrower, leaning and tinted by `height`, `crown`, `lean` and `color`, which costs no mesh; `density` and unlike limbs take a mesh each (`variants`, `individual`). All 0: copies are alike.
@@ -4336,6 +4359,18 @@ pub struct PlantDesc {
     pub lean: PlantLeanDesc,
     /// What it lost. Applies to named kinds too.
     pub loss: PlantLossDesc,
+    /// The roots that show at its foot. Applies to named kinds too.
+    pub roots: PlantRootsDesc,
+    /// How far moss has grown over its wood (0..1): over what looks up, and up the foot of its stem. Applies to named kinds too.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub moss: f32,
+    /// How far a load of snow bends its boughs down (0..1): the snow itself is og.WeatherState's. Applies to named kinds too.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub laden: f32,
     /// How far plants of this description differ. Applies to named kinds too.
     pub variation: PlantVariationDesc,
     /// Which of the unlike plants this description grows: 0 as it is written, 1 and on what age, neighbours, light from one side and storms make of the same species, in the same bark and leaves. A `file.model` plant's `variants` cooks them as a set.

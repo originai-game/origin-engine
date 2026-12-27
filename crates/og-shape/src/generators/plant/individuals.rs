@@ -76,7 +76,12 @@ const fn life(
         spread,
         lean,
         sweep,
-        loss: Loss { broken, dead, top },
+        loss: Loss {
+            broken,
+            dead,
+            top,
+            fallen: false,
+        },
         aged,
     }
 }
@@ -184,6 +189,7 @@ pub fn individual(p: &Plant, at: u32) -> Individual {
             .max(p.loss.broken),
         dead: about(life.loss.dead * bare, 0.3).min(1.0).max(p.loss.dead),
         top: about(life.loss.top * bare, 0.3).min(0.6).max(p.loss.top),
+        fallen: p.loss.fallen,
     };
     let v = &mut q.veteran;
     v.opening = (v.opening + life.aged).min(1.0);

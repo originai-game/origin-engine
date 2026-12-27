@@ -4,7 +4,7 @@ use super::*;
 use crate::cook::{formats::geometry, source_schemas::world::model::plant as input};
 use og_shape::generators::plant::{
     Bark, BarkPattern, Branch, CrownShape, Flowers, Growth, Kind, LeafOutline, LeafShape, Lean,
-    Leaves, Level, Loss, Plant, UpperBark, Variation, Veteran,
+    Leaves, Level, Loss, Plant, Roots, UpperBark, Variation, Veteran,
 };
 
 pub(super) struct Look {
@@ -250,8 +250,18 @@ pub(super) fn plant(
             broken: l.broken.unwrap_or(0.0),
             dead: l.dead.unwrap_or(0.0),
             top: l.top.unwrap_or(0.0),
+            fallen: l.fallen.unwrap_or(false),
         };
     }
+    if let Some(r) = &d.roots {
+        p.roots = Roots {
+            count: r.count.unwrap_or(6),
+            reach: r.reach.unwrap_or(1.2),
+            bare: r.bare.unwrap_or(0.4),
+        };
+    }
+    p.moss = d.moss.unwrap_or(0.0);
+    p.laden = d.laden.unwrap_or(0.0);
     if let Some(v) = &d.variation {
         let usual = Variation::default();
         p.variation = Variation {

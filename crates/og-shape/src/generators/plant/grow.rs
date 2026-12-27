@@ -56,8 +56,10 @@ pub(super) struct Limb {
     /// The limb it leaves and that limb's radius where it leaves it
     /// (`None` for the trunk).
     pub parent: Option<(usize, f64)>,
-    /// One that died, or a stub of one: no part of the crown.
+    /// One that died, or a stub of one, or a root: no part of the crown.
     pub dead: bool,
+    /// Whether its foot and its end are broken across.
+    pub broken: [bool; 2],
 }
 
 /// A leaf or a flower: where it grows, its orientation and size, what it
@@ -77,6 +79,8 @@ pub(super) struct Skeleton {
     pub limbs: Vec<Limb>,
     pub leaves: Vec<Leaf>,
     pub flowers: Vec<Leaf>,
+    /// How high its stem grew, before any of it broke off.
+    pub height: f64,
     pub envelope: Option<Envelope>,
     /// [`super::CrownStats`]'s.
     pub ground_area: f64,
@@ -180,6 +184,7 @@ fn unit_leaf(p: &Plant, lv: &Leaves) -> f64 {
             })
             .collect(),
         flowers: Vec::new(),
+        height: 0.0,
         envelope: None,
         ground_area: 0.0,
         leaf_area: 0.0,
@@ -404,6 +409,58 @@ fn stub(s: &Section, round: f64, angle: f64, length: f64, radius: f64) -> Vec<Se
     .into()
 }
 
+/// The roots of `p` round the foot of `stem`: ridges off its flare that come
+/// down to the ground and go into it, sooner where the ground is level or
+/// rises and later down a slope.
+fn roots(p: &Plant, stem: &Limb, rng: &mut Rng) -> Vec<Limb> {
+    const SECTIONS: u32 = 8;
+    let (foot, r) = (stem.sections[0].origin, stem.sections[0].radius);
+    let first = rng.next_f64();
+    (0..p.roots.count)
+        .map(|i| {
+            let slot = first + (f64::from(i) + rng.range(-0.3, 0.3)) / f64::from(p.roots.count);
+            let mut round = double::TAU * slot;
+            let reach = p.roots.reach.max(r) * rng.range(0.55, 1.0);
+            let thick = r * rng.range(0.2, 0.42);
+            let step = reach / f64::from(SECTIONS);
+            // How far along it goes under level ground.
+            let under = 0.25 + 0.6 * p.roots.bare;
+            let mut at = foot + bearing(round) * (0.55 * r);
+            let mut points = Vec::with_capacity(SECTIONS as usize + 1);
+            for k in 0..=SECTIONS {
+                let t = f64::from(k) / f64::from(SECTIONS);
+                let flare = 1.1 * r * (1.0 - (2.2 * t).min(1.0)) * (1.0 - (2.2 * t).min(1.0));
+                let radius = thick * (1.0 - 0.8 * t);
+                let dive = 0.4 * reach * (t * t - under * under * t.min(under) / under);
+                points.push((at.with_y(foot.y + flare - dive), radius));
+                round += rng.range(-0.42, 0.42);
+                at += bearing(round) * step;
+            }
+            let last = points.len() - 1;
+            let sections = (0..=last)
+                .map(|k| {
+                    let ahead = points[(k + 1).min(last)].0 - points[k.saturating_sub(1)].0;
+                    Section {
+                        origin: points[k].0,
+                        q: arc(DVec3::Y, ahead.normalize_or(DVec3::NEG_Y)),
+                        radius: points[k].1,
+                    }
+                })
+                .collect();
+            Limb {
+                sections,
+                segments: 6,
+                base_radius: thick,
+                sway: stem.sway,
+                level: 1,
+                parent: None,
+                dead: true,
+                broken: [false; 2],
+            }
+        })
+        .collect()
+}
+
 /// How many branches and leaves `p` grows at most.
 fn counts(p: &Plant, topo: &Topology) -> (u64, u64) {
     let levels = (p.levels as usize).min(LEVELS - 1);
@@ -426,8 +483,17 @@ fn counts(p: &Plant, topo: &Topology) -> (u64, u64) {
     (branches, at.saturating_mul(per))
 }
 
-/// Grows `p`'s skeleton (see the module's doc).
+/// `p` grown, then bowed under its load.
 pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
+    let mut sk = unladen(p, topo)?;
+    if p.laden > 0.0 {
+        bow(p.laden, &mut sk);
+    }
+    Ok(sk)
+}
+
+/// Grows `p`'s skeleton (see the module's doc).
+fn unladen(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
     let (branches, leaves) = counts(p, topo);
     if branches > MAX_BRANCHES || leaves > MAX_LEAVES {
         return Err(format!(
@@ -592,9 +658,10 @@ fn run(
         authored: authored.map(|_| 0),
         parent: None,
         leads: false,
-        dead: loss.dead >= 1.0,
+        dead: loss.dead >= 1.0 || loss.fallen,
     });
     let mut limbs: Vec<Limb> = Vec::new();
+    let mut height = 0.0;
     let mut stubs: Vec<Limb> = Vec::new();
     let mut twigs: Vec<Twig> = Vec::new();
     let mut leaves: Vec<Leaf> = Vec::new();
@@ -728,6 +795,9 @@ fn run(
         }
         // How much of the stem still stands.
         let mut whole = 1.0;
+        if bud.level == 0 {
+            height = sections[sections.len() - 1].origin.y;
+        }
         if bud.level == 0 && loss.top > 0.0 {
             let all = sections.len() - 1;
             let left = (((1.0 - loss.top) * all as f64).round() as usize).clamp(1, all);
@@ -768,6 +838,7 @@ fn run(
             level: bud.level,
             parent: bud.parent,
             dead: bud.dead && bud.level > 0,
+            broken: [bud.level == 0 && loss.fallen, whole < 1.0],
         });
         let sections = &limbs[me].sections;
         let shade = Shade {
@@ -948,6 +1019,7 @@ fn run(
                             level: 1,
                             parent: Some((me, s.radius)),
                             dead: true,
+                            broken: [false; 2],
                         });
                     }
                     continue;
@@ -974,6 +1046,7 @@ fn run(
                                 level: 1,
                                 parent: Some((me, s.radius)),
                                 dead: true,
+                                broken: [false; 2],
                             });
                         }
                     }
@@ -1095,15 +1168,6 @@ fn run(
                     dead,
                 });
             }
-            // A snapped stem ends in a splinter.
-            if whole < 1.0 {
-                let ahead = end.1 * DVec3::new(0.35, 1.0, 0.2);
-                limbs[me].sections.push(Section {
-                    origin: end.0 + ahead * (2.5 * end.2),
-                    q: end.1,
-                    radius: 1e-4,
-                });
-            }
             // Nothing grows on from a rosette's stem: a bud closes it.
             if p.growth == Growth::Rosette && bud.level == 0 {
                 limbs[me].sections.push(Section {
@@ -1115,6 +1179,9 @@ fn run(
         }
     }
     limbs.extend(stubs);
+    if p.roots.count > 0 {
+        limbs.extend(roots(p, &limbs[0], &mut rng.fork("plant roots")));
+    }
     let (mut leaf_area, mut ground_area) = (0.0, 0.0);
     if let Some(lv) = &p.leaves {
         // How far a leaf reaches out from its twig.
@@ -1176,10 +1243,71 @@ fn run(
         limbs,
         leaves,
         flowers,
+        height,
         envelope: env.copied(),
         ground_area,
         leaf_area,
     })
+}
+
+/// Bends every bough off the stem down under a load, with all it carries: the
+/// more the further out, and never as far as hanging. A tree is loaded once
+/// it has grown, so it is the same tree under any load.
+fn bow(laden: f64, sk: &mut Skeleton) {
+    struct Bough {
+        foot: DVec3,
+        length: f64,
+        /// What it turns about, and how far at its end.
+        axis: DVec3,
+        by: f64,
+    }
+    // Each limb's bough: a limb is listed after the one it leaves.
+    let mut boughs: Vec<Bough> = Vec::new();
+    let mut of: Vec<Option<usize>> = Vec::with_capacity(sk.limbs.len());
+    for limb in &sk.limbs {
+        let bough = limb.parent.and_then(|(on, _)| {
+            of[on].or_else(|| {
+                let (foot, end) = (limb.sections[0].origin, limb.sections.last()?.origin);
+                let out = end - foot;
+                let axis = out.cross(DVec3::NEG_Y).normalize_or_zero();
+                let left = double::atan2(out.with_y(0.0).length(), -out.y) - 0.5;
+                boughs.push(Bough {
+                    foot,
+                    length: out.length().max(1e-6),
+                    axis,
+                    by: laden * left.clamp(0.0, 0.9),
+                });
+                Some(boughs.len() - 1)
+            })
+        });
+        of.push(bough);
+    }
+    let bent = |limb: usize, at: DVec3| {
+        let b = &boughs[of[limb]?];
+        let from = at - b.foot;
+        let share = (from.length() / b.length).min(1.0);
+        let q = turn(b.axis, b.by * share.sqrt());
+        (b.by > 0.0).then_some((b.foot + q * from, q))
+    };
+    let sway = |limb: usize, s: &mut Sway| {
+        if let Some((at, _)) = bent(limb, s.pivot) {
+            s.pivot = at;
+        }
+    };
+    for (k, limb) in sk.limbs.iter_mut().enumerate() {
+        sway(k, &mut limb.sway);
+        for s in &mut limb.sections {
+            if let Some((at, q)) = bent(k, s.origin) {
+                (s.origin, s.q) = (at, (q * s.q).normalize());
+            }
+        }
+    }
+    for leaf in sk.leaves.iter_mut().chain(&mut sk.flowers) {
+        sway(leaf.limb, &mut leaf.sway);
+        if let Some((at, q)) = bent(leaf.limb, leaf.origin) {
+            (leaf.origin, leaf.q) = (at, (q * leaf.q).normalize());
+        }
+    }
 }
 
 /// How many leaves each of `twigs` sets out for `wanted` of them, counted

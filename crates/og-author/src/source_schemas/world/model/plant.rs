@@ -18,6 +18,14 @@ input!(Plant {
     lean: Option<Lean>,
     /// What storms, shade and age took off it.
     loss: Option<Loss>,
+    /// Roots that run out from its foot over the ground and into it.
+    roots: Option<Roots>,
+    /// How far moss has grown over its wood: over what looks up, and up the foot of its stem.
+    #[schemars(range(min = 0, max = 1))]
+    moss: Option<f64>,
+    /// How far a load of snow bends its boughs down.
+    #[schemars(range(min = 0, max = 1))]
+    laden: Option<f64>,
     /// How far plants of this description differ. A file.scatter's copies differ in height, crown width, lean and colour by it, at no mesh of their own; all 0: they are alike.
     variation: Option<Variation>,
     growth: Option<Growth>,
@@ -158,6 +166,20 @@ input!(Loss {
     /// The share of its height snapped off the top.
     #[schemars(range(min = 0, max = 0.9))]
     top: Option<f64>,
+    /// Whether it lies on the ground, broken off at its foot and bare: its stem level along +Z, its middle over the origin.
+    fallen: Option<bool>,
+});
+
+input!(Roots {
+    /// How many (default 6).
+    #[schemars(range(max = 16))]
+    count: Option<u32>,
+    /// How far out the longest go (default 1.2).
+    #[schemars(range(min = 0, max = 20), extend("x-og-unit" = "m"))]
+    reach: Option<f64>,
+    /// How far soil has washed off them: 0 they dive at the foot, 1 they lie bare most of their way (default 0.4).
+    #[schemars(range(min = 0, max = 1))]
+    bare: Option<f64>,
 });
 
 input!(Variation {

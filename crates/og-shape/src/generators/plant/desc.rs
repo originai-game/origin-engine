@@ -136,6 +136,21 @@ pub struct Loss {
     pub dead: f64,
     /// The share of its height snapped off the top (0..0.9).
     pub top: f64,
+    /// Whether it lies on the ground, broken off at its foot: bare, its
+    /// stem level along +Z and its middle over the origin.
+    pub fallen: bool,
+}
+
+/// The roots that run out from a stem's foot over the ground and into it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Roots {
+    /// How many (0..16).
+    pub count: u32,
+    /// How far out the longest go (m).
+    pub reach: f64,
+    /// How far soil has washed off them (0..1): 0 they dive at the foot, 1
+    /// they lie bare most of their way.
+    pub bare: f64,
 }
 
 /// How far plants of one description differ. `height`, `crown`, `lean` and
@@ -336,6 +351,12 @@ pub struct Plant {
     pub veteran: Veteran,
     pub lean: Lean,
     pub loss: Loss,
+    pub roots: Roots,
+    /// How far moss has grown over its wood (0..1): over what looks up, and
+    /// up the foot of its stem.
+    pub moss: f64,
+    /// How far a load of snow bends its boughs down (0..1).
+    pub laden: f64,
     pub variation: Variation,
     /// Levels of branches past the trunk, 0 to 3.
     pub levels: u32,
@@ -491,6 +512,9 @@ impl Default for Plant {
             veteran: Veteran::default(),
             lean: Lean::default(),
             loss: Loss::default(),
+            roots: Roots::default(),
+            moss: 0.0,
+            laden: 0.0,
             variation: Variation::default(),
             levels: 3,
             level: [
@@ -603,6 +627,16 @@ impl Plant {
         range("loss broken", loss.broken, 0.0, 1.0)?;
         range("loss dead", loss.dead, 0.0, 1.0)?;
         range("loss top", loss.top, 0.0, 0.9)?;
+        range("roots count", f64::from(self.roots.count), 0.0, 16.0)?;
+        range("roots reach", self.roots.reach, 0.0, 20.0)?;
+        range("roots bare", self.roots.bare, 0.0, 1.0)?;
+        range("moss", self.moss, 0.0, 1.0)?;
+        range("laden", self.laden, 0.0, 1.0)?;
+        if self.roots.count > 0 && loss.fallen {
+            return Err(
+                "plant roots stay in the ground a fallen stem broke from: leave them out".into(),
+            );
+        }
         if lean.sweep > 0.0 && !(self.path.is_empty() && self.branches.is_empty()) {
             return Err("plant lean sweep bends a stem of its own: leave it out with an authored path or branches".into());
         }
