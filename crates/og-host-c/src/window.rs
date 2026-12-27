@@ -730,8 +730,8 @@ impl RenderBackend for WindowBackend {
             .then(|| self.renderer.read_offscreen().ok())
             .flatten()
     }
-    fn warm(&mut self) -> bool {
-        self.renderer.warm()
+    fn warm(&mut self, full: bool) -> bool {
+        self.renderer.warm(full)
     }
     fn presents(&self) -> bool {
         true

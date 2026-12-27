@@ -54,14 +54,14 @@ pub fn stage(
 ) -> Result<Void> {
 }
 
-/// The game's loading is done: a `page` screen uncovers the canvas, the page hears `og:loaded`, and with `game` the play gate (if any) shows. Call it once og.loading.idle is true, so the first frame shown draws the whole scene. Calling it again does nothing.
+/// The game's loading is done: a `page` screen uncovers the canvas, the page hears `og:loaded`, and with `game` the play gate (if any) shows. Call it once og.loading.idle is true, so the first frame shown draws the whole scene. On the web og.render.compile then goes on, one pipeline at a time. Calling it again does nothing.
 pub fn done(
     /// The world.
     world: World,
 ) -> Result<Void> {
 }
 
-/// Whether the renderer has nothing left that would make a frame draw less than the scene: no pipelines compiling, no textures waiting to upload, no font faces fetched for the locale, no streamed model still fading in (og.render.reveal). False natively too while og.render.compile's pipelines compile on the compile workers; always true without a renderer. Presentation only: a tick that waits for it differs between hosts, so gate play on og.load.progress.
+/// Whether the renderer has nothing left that would make a frame draw less than the scene: no pipelines compiling, no textures waiting to upload, no font faces fetched for the locale, no streamed model still fading in (og.render.reveal). False natively too while og.render.compile's pipelines compile on the compile workers. True on the web while og.render.compile makes, after og.loading.done, the variants for lit features not in use: no frame draws less without them. Always true without a renderer. Presentation only: a tick that waits for it differs between hosts, so gate play on og.load.progress.
 pub fn idle(
     /// The world.
     world: World,
