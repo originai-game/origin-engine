@@ -50,6 +50,12 @@ pub struct GroundCover {
     #[og::unit(m)]
     #[og::tunable]
     pub waterDepthMax: f32,
+    /// How far past waterDepthMin and waterDepthMax it fades out, thinning and its copies and blades shrinking as at a layer's edge. waterDepthMax -1.6 with 1.2 here: herbs whole from 1.6 m above the water up, thinning down the bank to 0.4 m above it. 0: a hard line.
+    #[og::min(0)]
+    #[og::max(1000)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub waterDepthFade: f32,
     /// The least canopy it grows under: the share of the sky the crowns of the trees (og.CoverModel covers 3 m tall or more) placed before it over the same terrain shut over the place, 0 in the open to about 1 under a closed wood. The canopy is where those covers grow by their own rules, the same at every distance and on every device. Blades are placed after every such cover; copies after those of a higher priority. 0.4: ferns of the wood's floor.
     #[og::min(0)]
     #[og::max(1)]
