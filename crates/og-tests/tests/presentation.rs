@@ -102,10 +102,12 @@ fn recovery_uploads_in_slices_before_presenting_and_new_streams_cannot_starve_it
         mips: og_render::Mips::None,
         ..Default::default()
     };
-    // The first frame is planned once before it is drawn, and each of the
-    // two uploads a slice: `middle` is the second.
+    // Until a frame is drawn each is planned once beforehand, and the plan
+    // and the frame upload a slice apiece: `first` and `second` in the first
+    // call, `third` and `last` in the next.
     let first = scene.add_texture(texture(4));
-    let middle = scene.add_texture(texture(2048));
+    let second = scene.add_texture(texture(2048));
+    let third = scene.add_texture(texture(2048));
     let last = scene.add_texture(texture(2048));
     let target = RenderTarget::Offscreen;
     let mut renderer = Renderer::new_blocking(&registry::default_desc()).unwrap();
@@ -115,13 +117,14 @@ fn recovery_uploads_in_slices_before_presenting_and_new_streams_cannot_starve_it
     scene.frame.display = true;
     next.render(&scene, &target).unwrap();
     assert!(next.texture_uploaded(&scene, first));
-    assert!(next.texture_uploaded(&scene, middle));
-    assert!(!next.texture_uploaded(&scene, last));
+    assert!(next.texture_uploaded(&scene, second));
+    assert!(!next.texture_uploaded(&scene, third));
     assert_eq!(next.history().0, 0);
     assert_ne!(og_render::frame_skipped(), 0);
 
     let streamed = scene.add_texture(texture(4));
     next.render(&scene, &target).unwrap();
+    assert!(next.texture_uploaded(&scene, third));
     assert!(next.texture_uploaded(&scene, last));
     assert!(!next.texture_uploaded(&scene, streamed));
     assert_eq!(next.history().0, 1);
