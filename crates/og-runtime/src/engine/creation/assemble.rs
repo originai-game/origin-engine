@@ -817,7 +817,7 @@ pub(super) fn named_by(
 }
 
 /// The fields of resource `schema` whose default under `profile` differs
-/// from its record's. A record's defaults are the realistic 3D frame, so
+/// from its record's. A record's defaults are the realistic 3D world, so
 /// only the flat 2D one differs. A world starts with them, a resource
 /// registered later starts with them, and a look takes them for each field
 /// it does not name, so a look overrides only what it names. Never inferred
@@ -835,6 +835,7 @@ pub(crate) fn initial(profile: u32, schema: &str) -> Option<Value> {
         })),
         "og.PostEffects" => Some(json!({ "ao": false, "ssr": false })),
         "og.GlobalIllumination" | "og.LensRain" | "og.Clouds" => Some(json!({ "enabled": false })),
+        "og.Wind" => Some(json!({ "speed": 0 })),
         _ => None,
     }
 }

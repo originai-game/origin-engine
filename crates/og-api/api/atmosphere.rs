@@ -1397,7 +1397,8 @@ pub struct Wind {
     #[og::default(1, 0, 0)]
     #[og::tunable]
     pub direction: Vector3,
-    /// How fast the air moves, and the gusts travel downwind (3: a light breeze, 8: fresh, branches move; 20: a gale); 0 is still.
+    /// How fast the air moves, and the gusts travel downwind (3: a light breeze, 8: fresh, branches move; 20: a gale); 0 is still. A 3D world that names no og.Wind has this breeze too, unless og.Stylise or og.MaterialStyle restyles it; a 2D world's is 0.
+    #[og::default(3)]
     #[og::min(0)]
     #[og::max(50)]
     #[og::unit(mps)]

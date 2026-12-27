@@ -37,6 +37,8 @@ impl ModuleState {
     }
 }
 
+const WIND: &str = "og.Wind";
+
 /// How far the wind has come, registered once a wind blows, so a world in
 /// still air keeps its type table and hash.
 pub(crate) const STATE: &str = "og.WindState";
@@ -54,7 +56,7 @@ pub(crate) struct AirLayouts {
 impl AirLayouts {
     pub(crate) fn from(get: impl Fn(&str) -> Option<Layout>) -> AirLayouts {
         AirLayouts {
-            wind: get("og.Wind"),
+            wind: get(WIND),
             weather: get("og.Weather"),
             motors: get("og.WindMotor"),
             state: get(STATE),
@@ -108,9 +110,16 @@ impl AirLayouts {
     }
 }
 
-/// Carries the gusts on by this tick's wind (og.WindState): before anything
-/// reads the air, and only once a wind blows.
+/// Gives a 3D world nothing restyles the breeze of og.Wind's defaults when it
+/// names none, then carries the gusts on by this tick's wind (og.WindState):
+/// before anything reads the air, and only once a wind blows.
 pub(crate) fn before_tick(eng: &crate::engine::Engine, world: &mut World) {
+    if world.id_by_name(WIND).is_err()
+        && crate::present::fx::look::lifelike(eng, &Reader::World(world)).unwrap_or(false)
+    {
+        // (A record without a layout stays unregistered, as og.WindState.)
+        let _ = crate::engine::lazy::ensure(eng, world, WIND);
+    }
     // The tick a save was taken in carried them on before it was.
     if world.resumes() {
         return;
