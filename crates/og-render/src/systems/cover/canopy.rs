@@ -59,16 +59,21 @@ impl Shade {
     }
 }
 
+/// What a [`Stood`] is read from: its set, its kind and its crown's bits.
+type Source = (usize, u16, [u32; 6]);
+
 /// The trees the scene's instance sets stand, read again when one of them
 /// changes: thousands of sets stand for minutes, and every frame asks.
 #[derive(Default)]
 pub(crate) struct Standing {
     /// A digest of the draws they were read from.
     read: Option<u64>,
-    /// The sets then: held, so that one at the same address is the same one.
-    sets: Vec<Arc<InstanceSet>>,
-    /// Every leafy plant's crowns in each set, those of no tree too.
-    stood: Vec<Arc<Stood>>,
+    /// The sets' addresses then. One that stands a leafy plant is held in
+    /// `stood`, so another there is another's.
+    sets: Vec<usize>,
+    /// Every leafy plant's crowns in each set, those of no tree too, by
+    /// what they were read from.
+    stood: Vec<(Source, Arc<Stood>)>,
     trees: Arc<[Trees]>,
 }
 
@@ -76,11 +81,12 @@ impl Standing {
     pub(crate) fn of(&mut self, scene: &crate::RenderScene, looks: &mut MeshLooks) -> Arc<[Trees]> {
         let sets = &scene.world.instance_sets;
         let same = self.sets.len() == sets.len()
-            && (self.sets.iter().zip(sets.values())).all(|(a, b)| Arc::ptr_eq(a, b));
+            && (self.sets.iter().zip(sets.values())).all(|(a, b)| *a == address(b));
         let read = Some(digest(scene));
         if !same || self.read != read {
             self.read = read;
-            self.sets = sets.values().cloned().collect();
+            self.sets.clear();
+            self.sets.extend(sets.values().map(address));
             self.look(scene, looks);
         }
         self.trees.clone()
@@ -88,52 +94,92 @@ impl Standing {
 
     fn look(&mut self, scene: &crate::RenderScene, looks: &mut MeshLooks) {
         let all = &scene.world.scatters;
-        // The first part of each plant whose leaves make a crown.
-        let mut leafy = vec![None; all.len()];
+        // Each mesh's crown, if its leaves make one: thousands of draws
+        // share a few dozen meshes.
+        let mut crowns: Vec<Option<Option<Shade>>> = Vec::new();
+        let mut crown_of = |mesh: crate::MeshHandle| {
+            let at = mesh.index();
+            if crowns.len() <= at {
+                crowns.resize(at + 1, None);
+            }
+            *crowns[at].get_or_insert_with(|| {
+                let f = scene.mesh_foliage(mesh)?;
+                if !f.leaves || f.albedo.max_element() <= 0.0 {
+                    return None;
+                }
+                let look = looks.of(scene, mesh)?;
+                let (radius, depth, opacity) = filled(f, &look);
+                Some(Shade {
+                    middle: Vec3::Y * (look.top - depth),
+                    radius,
+                    top: look.top,
+                    opacity,
+                })
+            })
+        };
+        // That of the first part of each plant with one.
+        let mut leafy: Vec<Option<Shade>> = vec![None; all.len()];
         for (k, d) in all.iter().enumerate() {
             let i = ScatterDraw::placed_by(all, k);
-            if leafy[i].is_none()
-                && all[i].instances.is_some()
-                && let Some(f) = scene.mesh_foliage(d.mesh)
-                && f.leaves
-                && f.albedo.max_element() > 0.0
-            {
-                leafy[i] = Some((d.mesh, f));
+            if leafy[i].is_none() && all[i].instances.is_some() {
+                leafy[i] = crown_of(d.mesh);
             }
         }
-        let known: HashMap<_, _> = (self.stood.drain(..))
-            .map(|s| ((Arc::as_ptr(&s.set), s.kind, s.crown.bits()), s))
-            .collect();
-        let mut trees = Vec::new();
-        for (d, leaves) in all.iter().zip(leafy) {
-            let Some(((mesh, f), from)) = leaves.zip(d.instances) else {
+        // They stand in the order they did but for what came or went, so
+        // each is looked for after the last. What stays is moved over: one
+        // set in thousands arrives, and to count the others up and down
+        // again is most of a frame's cost.
+        let mut was: Vec<_> = (self.stood.drain(..)).map(Some).collect();
+        let mut at = 0;
+        let mut known: Option<HashMap<Source, usize>> = None;
+        let mut find = |k: Source| {
+            if was
+                .get(at)
+                .is_none_or(|s| !matches!(s, Some((o, _)) if *o == k))
+            {
+                let all = || {
+                    let left = was.iter().enumerate();
+                    left.filter_map(|(i, s)| Some((s.as_ref()?.0, i))).collect()
+                };
+                at = *known.get_or_insert_with(all).get(&k)?;
+            }
+            at += 1;
+            was[at - 1].take()
+        };
+        let sets: Vec<_> = scene.world.instance_sets.iter().collect();
+        let mut next = 0;
+        let mut trees = Vec::with_capacity(self.trees.len() + 1);
+        for (d, crown) in all.iter().zip(leafy) {
+            let Some((crown, from)) = crown.zip(d.instances) else {
                 continue;
             };
-            let Some((set, look)) =
-                (scene.world.instance_sets.get(&from.set)).zip(looks.of(scene, mesh))
-            else {
-                continue;
-            };
-            let (radius, depth, opacity) = filled(f, &look);
-            let crown = Shade {
-                middle: Vec3::Y * (look.top - depth),
-                radius,
-                top: look.top,
-                opacity,
-            };
-            let stood = (known.get(&(Arc::as_ptr(set), from.kind, crown.bits())))
-                .cloned()
-                .unwrap_or_else(|| Arc::new(Stood::of(set.clone(), from.kind, crown)));
-            if !stood.crowns.is_empty() {
+            if sets.get(next).is_none_or(|s| *s.0 != from.set) {
+                let Ok(i) = sets.binary_search_by_key(&from.set, |s| *s.0) else {
+                    continue;
+                };
+                next = i;
+            }
+            let set = sets[next].1;
+            next += 1;
+            let source = (address(set), from.kind, crown.bits());
+            let stood = find(source).unwrap_or_else(|| {
+                let stood = Stood::of(set.clone(), from.kind, crown);
+                (source, Arc::new(stood))
+            });
+            if !stood.1.crowns.is_empty() {
                 trees.push(Trees {
                     transform: from.transform,
-                    stood: stood.clone(),
+                    stood: stood.1.clone(),
                 });
             }
             self.stood.push(stood);
         }
         self.trees = trees.into();
     }
+}
+
+fn address(set: &Arc<InstanceSet>) -> usize {
+    Arc::as_ptr(set) as usize
 }
 
 /// What the scene's draws say of the trees its sets stand.
@@ -162,8 +208,8 @@ fn digest(scene: &crate::RenderScene) -> u64 {
 /// The trees of one kind an instance set stands.
 #[derive(Debug)]
 pub(crate) struct Stood {
-    set: Arc<InstanceSet>,
-    kind: u16,
+    /// Held, so that no other comes to its address.
+    _set: Arc<InstanceSet>,
     pub crown: Shade,
     /// Each one's middle and radius, in the set's space.
     pub crowns: Vec<(Vec3, f32)>,
@@ -194,8 +240,7 @@ impl Stood {
             hi = hi.max(*at + *r);
         }
         Stood {
-            set,
-            kind,
+            _set: set,
             crown,
             crowns,
             lo,
@@ -282,4 +327,44 @@ pub(crate) fn shares(scene: &crate::RenderScene, looks: &mut MeshLooks) -> Vec<u
             crown_of(scene, s, &parts, looks).map_or(0, |c| c.share())
         })
         .collect()
+}
+
+/// A stand of nine trees about `at` as instance set `set` of `s`.
+#[cfg(test)]
+pub(crate) fn stand(s: &mut crate::RenderScene, set: usize, at: Vec3) {
+    let mut crown = og_render_data::shapes::cuboid(Vec3::new(6.0, 10.0, 6.0));
+    for v in &mut crown.vertices {
+        v.position[1] += 6.0;
+    }
+    let mut foliage = crate::meshlet::MeshFoliage::trunk(crown.vertices.len(), 11.0);
+    (foliage.leaves, foliage.albedo) = (true, Vec3::splat(0.1));
+    (foliage.crown, foliage.extinction) = (Vec3::new(3.0, 5.0, 3.0), 1.0);
+    let mesh = s.add_mesh(crown);
+    assert!(s.set_mesh_foliage(mesh, Some(foliage)));
+    let material = s.add_material(Default::default());
+    let instances = (0..9).map(|i| {
+        let at = Vec3::new((i % 3 * 4) as f32, 0.0, (i / 3 * 4) as f32);
+        og_render_data::instances::Instance::new(at, glam::Quat::IDENTITY, Vec3::ONE, 0, 0)
+    });
+    let instances = InstanceSet {
+        origin: [0.0; 3],
+        instances: instances.collect(),
+    };
+    s.world.instance_sets.insert(set, Arc::new(instances));
+    s.world.scatters.push(ScatterDraw {
+        id: 100 + set as u64,
+        terrain: usize::MAX,
+        mesh,
+        material,
+        scatter: Default::default(),
+        impostor: None,
+        with: None,
+        lods: Default::default(),
+        lod_materials: Default::default(),
+        instances: Some(crate::ScatterInstances {
+            set,
+            kind: 0,
+            transform: Mat4::from_translation(at),
+        }),
+    });
 }

@@ -19,6 +19,8 @@ pub(super) struct Chunk {
     /// was filled; `None` once an edit of its terrain away from it kept it:
     /// it takes those the GPU holds when it is next drawn.
     pub(super) tiles: Option<u64>,
+    /// The shade over it changed since it was filled.
+    pub(super) shaded: bool,
     /// The last frame it was drawn.
     pub(super) seen: u64,
 }
@@ -47,6 +49,8 @@ pub(super) struct FieldCache {
     /// data's revision then.
     pub(super) key: u64,
     pub(super) revision: u64,
+    /// The trees' shade its job holds.
+    pub(super) shade: crate::systems::cover::edits::Uploaded,
     pub(super) chunks: BTreeMap<[u32; 2], Chunk>,
     /// Which pages hold a chunk's blades.
     pub(super) used: Vec<bool>,
@@ -524,6 +528,7 @@ impl GrassRenderer {
             buffer_bytes,
             key: 0,
             revision: 0,
+            shade: Default::default(),
             chunks: BTreeMap::new(),
             used: vec![false; pages as usize],
             free_tables: (0..MAX_CHUNKS).rev().collect(),

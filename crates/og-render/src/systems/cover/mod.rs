@@ -29,6 +29,7 @@ pub(crate) mod limits;
 pub(crate) mod place;
 pub(crate) mod scatter;
 pub(crate) mod scatter_cull;
+pub(crate) mod shade;
 
 /// The lit features the scene's cover asks for (`pipeline_features.rs`):
 /// the cover field on the ground, with anything growing.

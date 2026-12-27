@@ -536,7 +536,7 @@ impl ScatterRenderer {
                     .flat_map(|o| o.placement_bits())
                     .collect();
                 // The water and the clearings move the copies: a changed one
-                // places the chunks again.
+                // places the chunks again (the shade those it changed for).
                 params.extend([clear.key as u32, (clear.key >> 32) as u32]);
                 // So does the canopy the covers before it hold.
                 params.extend(&ctx.canopies);
@@ -616,6 +616,11 @@ impl ScatterRenderer {
                     super::super::super::cover::ground::ground_of(&layout, &t.layers, t.moisture);
                 let rules = ctx.rules(&s);
                 let halo = og_cover::grid::reach(&rules) as i32 + 1;
+                // Trees that come or go place again the chunks they shade,
+                // of the rules that read it.
+                let shaded = crate::systems::cover::edits::shaded(&rules);
+                let shade = if shaded { clear.shade.id } else { 0 };
+                let mut told = HashMap::new();
                 // How far around a point its decisions read the ground.
                 let margin = crate::systems::cover::edits::read_margin(
                     &rules,
@@ -670,11 +675,29 @@ impl ScatterRenderer {
                         scatter: shared.clone(),
                         chunk: (cx, cz),
                     };
+                    // Same terrain draw, placing scatter and chunk this frame:
+                    // the mesh changes reach and bounds, not the roots. Cache
+                    // and draw each part independently, but bring a model's
+                    // parts in together: the first pays for the placement.
+                    let placed = placements.contains_key(&(k, slots[si], cx, cz));
                     // Held, over the tiles it was placed on (or, kept
                     // through an edit away from it, over those held now).
+                    // A copy whose shade changed is no flaw to see: it stays
+                    // until the frame's budget reaches its chunk.
+                    let stale = shaded
+                        && (self.chunks.get_mut(&key))
+                            .is_some_and(|c| !c.shade_holds(&clear.shade, &mut told));
+                    let again = stale
+                        && (settle
+                            || placed
+                            || self
+                                .arrivals
+                                .admit(distance * along, crate::cover_place::work(&rules, own)));
                     if let Some(c) = self.chunks.get_mut(&key)
+                        && !again
                         && *c.under.get_or_insert_with(|| under.clone()) == under
                     {
+                        self.placement_pending |= stale;
                         c.used = self.frame;
                         if c.placed.as_ref().is_some_and(|p| {
                             p.copies.load(std::sync::atomic::Ordering::Relaxed) == 0
@@ -700,12 +723,8 @@ impl ScatterRenderer {
                     if !place.ready(device, terrain_layout) {
                         continue;
                     }
-                    // Same terrain draw, placing scatter and chunk this frame:
-                    // the mesh changes reach and bounds, not the roots. Cache
-                    // and draw each part independently, but bring a model's
-                    // parts in together: the first pays for the placement.
-                    let placed = placements.contains_key(&(k, slots[si], cx, cz));
-                    let replaces = self.uprooted.contains(&key)
+                    let replaces = again
+                        || self.uprooted.contains(&key)
                         || (!streamed && self.chunks.contains_key(&key));
                     if !settle
                         && !placed
@@ -811,6 +830,8 @@ impl ScatterRenderer {
                             used: self.frame,
                             under: Some(under),
                             reads,
+                            shade,
+                            shade_read: shade,
                         },
                     );
                 }

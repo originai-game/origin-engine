@@ -386,3 +386,79 @@ fn a_set_of_plants_shares_out_the_copies_one_plant_draws() {
         }
     }
 }
+
+/// Ways this could fail: copies stay where a tree now shades them or keep
+/// out of where one stood, every chunk is placed again for one stand, or one
+/// that waits for the frame's budget is forgotten.
+#[test]
+#[ignore = "requires GPU; skipped under OG_RENDERER=none"]
+fn trees_that_come_and_go_move_only_the_copies_they_shade() {
+    use crate::systems::cover::canopy::stand;
+    let field = Field {
+        start: [0, 0],
+        cell: 1.0,
+    };
+    let renderer = || {
+        Renderer::new_blocking(&crate::RenderDesc {
+            width: 64,
+            height: 64,
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    let bare = || {
+        let mut s = scene(whole(field), 1.0);
+        s.world.terrains[0].fade_in = true;
+        // One keeps out of the shade, one keeps to it, one reads none.
+        s.world.scatters[1].scatter.shade = [0.0, 0.3];
+        s.world.scatters[2].scatter.shade = [0.3, 1.0];
+        s
+    };
+    let copies = |r: &mut Renderer, s: &RenderScene| {
+        // The placement's pipelines are made beside the first frames.
+        for _ in 0..3000 {
+            r.render(s, &crate::RenderTarget::Offscreen).unwrap();
+            let held = r.world.scatter.get().unwrap();
+            if held.chunks.len() > s.world.instance_sets.len() && !held.placement_pending {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let mut c = placed(r, s);
+        c.retain(|(cover, _)| *cover < 100);
+        c
+    };
+    let (a, b) = (Vec3::new(-40.0, 0.0, -40.0), Vec3::new(24.0, 0.0, 12.0));
+    let mut r = renderer();
+    let mut s = bare();
+    stand(&mut s, 1, a);
+    let first = copies(&mut r, &s);
+    // A second stand comes, then the first goes.
+    stand(&mut s, 2, b);
+    r.render(&s, &crate::RenderTarget::Offscreen).unwrap();
+    let held = r.world.scatter.get().unwrap();
+    let (built, all) = (held.built as usize, held.chunks.len());
+    assert!(
+        built > 0 && built * 4 < all,
+        "{built} of {all} placed again"
+    );
+    let both = copies(&mut r, &s);
+    let gone = s.world.scatters.len() - 2;
+    s.world.scatters.remove(gone);
+    s.world.instance_sets.remove(&1);
+    let last = copies(&mut r, &s);
+    // Away from both nothing moved, and under them all is as if they had
+    // always stood there.
+    let away = |c: &[(u64, Vec3)]| {
+        let mut c = c.to_vec();
+        c.retain(|(_, p)| p.distance(a) > 40.0 && p.distance(b) > 40.0);
+        c
+    };
+    assert!(away(&first).len() > 300 && away(&first).len() == away(&last).len());
+    let mut fresh = bare();
+    stand(&mut fresh, 2, b);
+    let anew = copies(&mut renderer(), &fresh);
+    let (lost, extra) = (missing(&anew, &last), missing(&last, &anew));
+    assert!(lost.is_empty() && extra.is_empty(), "{lost:?} {extra:?}");
+    assert!(!missing(&both, &last).is_empty() && !missing(&first, &both).is_empty());
+}

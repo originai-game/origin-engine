@@ -237,6 +237,8 @@ impl ScatterRenderer {
                     used: self.frame,
                     under: Some(Vec::new()),
                     reads: (Vec2::ZERO, Vec2::ZERO),
+                    shade: 0,
+                    shade_read: 0,
                 },
             );
             keys.push(key);

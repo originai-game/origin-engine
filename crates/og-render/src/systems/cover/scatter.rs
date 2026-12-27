@@ -813,6 +813,33 @@ struct Chunk {
     /// again: the ground it read, grown by how far a decision reads around
     /// a point (`edits.rs`).
     reads: (Vec2, Vec2),
+    /// The shade of its terrain's trees it was placed under (`shade.rs`; 0:
+    /// it reads none) and the last known to be the same over it.
+    shade: u64,
+    shade_read: u64,
+}
+
+impl Chunk {
+    /// Whether `shade` lies over it as it did when it was placed; `told`
+    /// holds the ground each older one differs over.
+    fn shade_holds(
+        &mut self,
+        shade: &crate::systems::cover::shade::Changes,
+        told: &mut HashMap<u64, Option<Vec<(Vec2, Vec2)>>>,
+    ) -> bool {
+        if self.shade_read == shade.id {
+            return true;
+        }
+        let regions = (told.entry(self.shade_read))
+            .or_insert_with(|| shade.ground_since(self.shade_read, 0.0));
+        let holds = regions
+            .as_ref()
+            .is_some_and(|r| !crate::systems::cover::edits::touches(r, self.reads.0, self.reads.1));
+        if holds {
+            self.shade_read = shade.id;
+        }
+        holds
+    }
 }
 
 /// A chunk placed on the GPU (`cover/place.rs`): the index count its draw

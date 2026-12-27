@@ -169,6 +169,29 @@ impl Job {
         out
     }
 
+    /// The rows `rows` of its standing trees' shares as [`Self::bytes`]
+    /// holds them, whole words, and the byte they begin at: what a change
+    /// of the shade alone writes again.
+    pub fn standing_rows(&self, rows: std::ops::RangeInclusive<u32>) -> (u64, Vec<u8>) {
+        let wide = self.gpu.standing.size[0] as usize;
+        let from = *rows.start() as usize * wide / 4 * 4;
+        let to = ((*rows.end() as usize + 1) * wide).min(self.standing.len());
+        let mut out = self.standing[from..to.next_multiple_of(4).min(self.standing.len())].to_vec();
+        out.resize(out.len().next_multiple_of(4), 0);
+        let head = size_of::<JobGpu>() + (self.clearings.len() + self.water.len()) * 4;
+        ((head + from) as u64, out)
+    }
+
+    /// Its header but for where the standing trees' shares lie: what every
+    /// root reads that no tree's coming or going changes.
+    pub fn still(&self) -> JobGpu {
+        let mut gpu = self.gpu;
+        gpu.standing = Raster::default();
+        gpu.ground[3] = NONE;
+        gpu.damp[3] = if self.road.is_empty() { NONE } else { 0 };
+        gpu
+    }
+
     /// Its dispatches in order: per rule, per round, the darts then the
     /// resolve pass; then the rule's emit pass. Each covers
     /// `ceil(cells / WORKGROUP)` workgroups; the cell buffer starts zeroed.
