@@ -277,6 +277,10 @@ impl Box {
 /// the water's depth there: below every depth.
 pub const DRY: i32 = i32::MIN;
 
+/// A level's lowest bit: its texel lies beside the water it is the level
+/// of, not under it.
+pub const BESIDE: i32 = 1;
+
 /// The depth range of a rule the water does not bound.
 pub const ANY_DEPTH: [i32; 4] = [DRY, DRY, i32::MAX, i32::MAX];
 
@@ -308,7 +312,9 @@ pub fn depths(metres: [f32; 2], fade: f32) -> [i32; 4] {
 /// surface's resting level on a raster (height units at each texel, read
 /// at the texel under a point; [`DRY`] where none lies), the higher at a
 /// point. A rasterising host widens each surface by a texel, so the
-/// ground's own height (which the rules compare it with) draws the shore.
+/// ground's own height (which the rules compare it with) draws the shore,
+/// and gives the ground beside a surface its level marked [`BESIDE`], so a
+/// bank stands so far above its water however narrow that runs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Water {
     pub sea: i32,
@@ -340,11 +346,13 @@ impl Water {
     }
 
     /// How deep it stands over ground of height `y` at `(x, z)`: its level
-    /// less `y` ([`DRY`]: none lies over it).
+    /// less `y` ([`DRY`]: none lies over or beside it). Ground beside it is
+    /// never under it, however low it lies.
     pub fn depth(&self, x: i32, y: i32, z: i32) -> i32 {
         match self.level(x, z) {
             DRY => DRY,
-            level => level.wrapping_sub(y),
+            level if level & BESIDE == 0 => level.wrapping_sub(y),
+            level => level.wrapping_sub(y).min(-1),
         }
     }
 
