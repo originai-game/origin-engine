@@ -28,6 +28,7 @@ mod driven_tests;
 mod individuals;
 mod loading;
 mod look;
+pub(crate) mod makeup;
 mod models;
 mod motion_history;
 
@@ -312,6 +313,10 @@ pub(crate) struct FxState {
     /// bits, stride bits): their index in `RenderScene::baked_clips`, its
     /// frames and the clip's seconds.
     pub baked: BTreeMap<(u64, u32, u64, u32, u32), Baked>,
+    /// What og.anim.crowdMakeup declared, by handle, and the layers crowds
+    /// are dressed in.
+    pub makeups: IdMap<u64, Arc<makeup::Makeup>>,
+    pub layers: makeup::Layers,
     /// Each crowd entity's playback clock and pose for TAA, last frame and this one.
     pub drawn_baked: IdMap<u64, DrawnBaked>,
     pub baked_now: IdMap<u64, DrawnBaked>,

@@ -357,7 +357,13 @@ fn content_kinds(column: &str) -> Option<&'static [&'static str]> {
 fn runtime_handle(column: &str) -> bool {
     matches!(
         column,
-        "Material" | "RenderTarget" | "Path" | "Tween" | "SharedState" | "Simulation"
+        "Material"
+            | "RenderTarget"
+            | "Path"
+            | "Tween"
+            | "SharedState"
+            | "Simulation"
+            | "CrowdMakeup"
     )
 }
 

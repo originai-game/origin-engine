@@ -1,12 +1,13 @@
 //! Posed and crowd models: their skinned meshes, skeletons and baked clips.
 
 use super::individuals::{Individual, strides, swing};
+use super::makeup::{Dealt, Makeup, Models, Standing, dress};
 use super::*;
 
 /// Ensures the skinned copies of a model's primitives exist the first time it
 /// is drawn posed (both og.load.gltf and og.load.animation of it are needed),
 /// returning borrowed slices of its full meshes and coarser LOD levels.
-fn ensure_skinned_meshes<'a>(
+pub(super) fn ensure_skinned_meshes<'a>(
     scene: &mut og_render::RenderScene,
     info: &ModelInfo,
     skin: &'a mut SkinnedModel,
@@ -95,6 +96,7 @@ fn ensure_skinned_meshes<'a>(
 /// swapped (a streaming group's model made resident or sent back to its
 /// stand-in), and the next posed draw copies the meshes in place now.
 pub(crate) fn forget_skinned(scene: &mut og_render::RenderScene, fx: &mut FxState, id: &str) {
+    fx.layers.forget(scene);
     fx.garments.welds.retain(|(asset, ..), weld| {
         if fx.models.get(asset).is_some_and(|m| m.id == id) {
             for &mesh in weld.zero.iter().flatten() {
@@ -666,7 +668,7 @@ pub(crate) struct Baked {
 }
 
 /// One og.CrowdAnimation's fields.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone)]
 pub(crate) struct CrowdPlay {
     pub skeleton: u64,
     pub skin: u32,
@@ -677,6 +679,9 @@ pub(crate) struct CrowdPlay {
     pub rate: f32,
     pub variation: f32,
     own: Individual,
+    /// The makeup it is dealt from and what it was dealt; `skeleton` and
+    /// `clip` are then its body's.
+    pub made: Option<(u64, Arc<Makeup>, Dealt)>,
     impostor: Option<(Vec3, f32, og_render::CrowdImpostor)>,
     fade: f32,
     tick_start: f64,
@@ -782,7 +787,7 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
     let (size, elevation) = (slot("impostorSize"), slot("impostorElevation"));
     let (offset, speed, looping, rate) =
         (slot("offset"), slot("speed"), slot("loop"), slot("rate"));
-    let (variation, seed) = (slot("variation"), slot("seed"));
+    let (variation, seed, makeup) = (slot("variation"), slot("seed"), slot("makeup"));
     let time = world.time();
     let tick_start = time.tick.saturating_sub(1) as f64 / f64::from(time.rate);
     crate::present::extract::column_rows(world, layout)
@@ -796,7 +801,29 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
                 Some(0) | None => u64::from(Entity::from_bits(e).index()),
                 Some(seed) => seed,
             };
-            let mut own = Individual::of(seed, variation);
+            let mut skeleton = num(&skeleton, 0.0) as u64;
+            let mut clip = num(&clip, 0.0) as u64;
+            let made = v
+                .uint(&makeup)
+                .and_then(|h| Some((h, rs.fx.makeups.get(&h)?.clone())));
+            let made = made.map(|(h, m)| {
+                let dealt = m.deal(seed);
+                let body = &m.bodies[dealt.body];
+                skeleton = body.skeleton;
+                // Its own clip of the name; without one, the clip as it is,
+                // on the bones of the same names.
+                let asked = rs.fx.anim.as_ref().and_then(|a| a.clip(clip));
+                if let Some(c) = asked
+                    && let Some(own) = body.clips.iter().find(|(n, _)| *n == c.name)
+                {
+                    clip = own.1;
+                }
+                (h, m, dealt)
+            });
+            let mut own = match &made {
+                Some((_, m, _)) => m.individual(seed, variation),
+                None => Individual::of(seed, variation),
+            };
             if !looping {
                 // A blow lands when the game says: only a loop has a pace
                 // and a stride of its own.
@@ -805,14 +832,15 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
             (
                 e,
                 CrowdPlay {
-                    skeleton: num(&skeleton, 0.0) as u64,
+                    skeleton,
                     skin: num(&skin, 0.0) as u32,
-                    clip: num(&clip, 0.0) as u64,
+                    clip,
                     offset: num(&offset, 0.0) as f32,
                     speed: num(&speed, 1.0) as f32 * own.pace,
                     looping,
                     variation,
                     own,
+                    made,
                     impostor: (looping && radius > 0.0).then(|| {
                         (
                             col_vec3(&v, &center, Vec3::ZERO),
@@ -940,6 +968,7 @@ pub(crate) fn release_bakes(
     skeletons: &std::collections::BTreeSet<u64>,
     clips: &std::collections::BTreeSet<u64>,
 ) {
+    rs.fx.layers.forget(&mut rs.scene);
     let slots = &mut rs.scene.objects.baked_clips;
     rs.fx.baked.retain(|&(s, _, c, ..), b| {
         let retire = skeletons.contains(&s) || clips.contains(&c);
@@ -962,6 +991,44 @@ pub(crate) fn release_bakes(
     while slots.last().is_some_and(|c| c.frames.is_empty()) {
         slots.pop();
     }
+}
+
+/// Part `k` of a model, `p`, as a crowd draws it, with the model's coarser
+/// levels where it has any. `None`: it is not skinned.
+pub(super) fn crowd_part(
+    info: &ModelInfo,
+    meshes: &[Option<MeshHandle>],
+    skin_levels: &[Vec<MeshHandle>],
+    lods: Option<&crate::present::extract::ModelLods>,
+    k: usize,
+    &(mesh, material, _): &(MeshHandle, og_render::MaterialHandle, Mat4),
+) -> Option<og_render::CrowdPart> {
+    let p = info.primitive(mesh);
+    let full = meshes.get(p).copied().flatten()?;
+    let coarser = skin_levels.get(p).map_or(&[][..], |l| l.as_slice());
+    let most = lods.map_or(1, |_| og_render::MAX_CROWD_LEVELS);
+    let level = |l| lods.map_or(material, |m| m.material(k, l, material));
+    Some(og_render::CrowdPart {
+        levels: std::iter::once(full)
+            .chain(coarser.iter().copied())
+            .take(most)
+            .collect(),
+        material,
+        level_materials: (0..=coarser.len()).take(most).map(level).collect(),
+    })
+}
+
+/// Whether cards can be baked of parts of `materials`.
+pub(super) fn carded(
+    scene: &og_render::RenderScene,
+    mut materials: impl Iterator<Item = og_render::MaterialHandle>,
+) -> bool {
+    materials.all(|material| {
+        scene.material_shader(material).is_none()
+            && scene
+                .standard_material(material)
+                .is_some_and(|m| m.transparent == 0 && m.transmission == 0.0 && m.dissolve == 0.0)
+    })
 }
 
 fn crowd_parts_match(
@@ -1026,6 +1093,7 @@ pub(crate) fn crowd_model(
     parts: &[(MeshHandle, og_render::MaterialHandle, Mat4)],
     lods: Option<&crate::present::extract::ModelLods>,
     look: ModelLook,
+    models: Models,
     keys: &mut Vec<(u64, u32)>,
 ) -> bool {
     let world_matrix = world_matrix * Mat4::from_scale(crowd.own.scale);
@@ -1121,6 +1189,7 @@ pub(crate) fn crowd_model(
             .is_some()
     });
     let mut atlas = Err("no skinned parts");
+    let mut dressed = None;
     if has_skinned {
         let mut member = og_render::CrowdMember::new(world_matrix, clip, frame);
         member.pose = pose;
@@ -1135,15 +1204,10 @@ pub(crate) fn crowd_model(
         member.fx = look.fx;
         member.receive_shadows = look.receive;
         let mirrored = og_render::mirrors(&world_matrix);
-        let sphere = crowd.impostor.filter(|_| {
-            parts.len() <= og_render::MAX_SHADER_PARAMS
-                && parts.iter().all(|&(_, material, _)| {
-                    scene.material_shader(material).is_none()
-                        && scene.standard_material(material).is_some_and(|m| {
-                            m.transparent == 0 && m.transmission == 0.0 && m.dissolve == 0.0
-                        })
-                })
-        });
+        let materials = parts.iter().map(|p| p.1);
+        let sphere = crowd
+            .impostor
+            .filter(|_| parts.len() <= og_render::MAX_SHADER_PARAMS && carded(scene, materials));
         atlas = match sphere {
             _ if !crowd.looping => Err("non-looping clip"),
             _ if crowd.impostor.is_none() => Err("impostorRadius is zero"),
@@ -1154,68 +1218,57 @@ pub(crate) fn crowd_model(
         };
         // Every stride of a clip shares the cards of the clip's own.
         let shown = scene.objects.baked_clips[clip as usize].of.unwrap_or(clip);
-        let at = scene.objects.crowds.iter().position(|c| {
-            c.cast_shadows == look.cast
-                && c.mirrored() == mirrored
-                && c.impostor
-                    .map(|i| (i.clip, c.center, c.radius, i.resolved()))
-                    == sphere.map(|(center, radius, i)| (shown, center, radius, i.resolved()))
-                && crowd_parts_match(&c.parts, parts, info, meshes, skin_levels, lods)
-        });
-        let row = match at {
-            Some(i) => &mut scene.objects.crowds[i],
-            None => {
-                let most = og_render::MAX_CROWD_LEVELS;
-                let skinned: Vec<og_render::CrowdPart> = parts
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(part, &(mesh, material, _))| {
-                        let p = info.primitive(mesh);
-                        let coarser = skin_levels.get(p).map_or(&[][..], |l| l.as_slice());
-                        meshes
-                            .get(p)
-                            .copied()
-                            .flatten()
-                            .map(|m| og_render::CrowdPart {
-                                levels: std::iter::once(m)
-                                    .chain(coarser.iter().copied())
-                                    .take(if lods.is_some() { most } else { 1 })
-                                    .collect(),
-                                material,
-                                level_materials: (0..=coarser.len())
-                                    .take(if lods.is_some() { most } else { 1 })
-                                    .map(|k| {
-                                        lods.map_or(material, |l| l.material(part, k, material))
-                                    })
-                                    .collect(),
-                            })
-                    })
-                    .collect();
-                // The levels' errors and the sphere they are measured
-                // from: the model's, as its unposed instances draw by.
-                let levels = skinned.iter().map(|p| p.levels.len()).max().unwrap_or(1);
-                let (errors, center, radius) = match lods {
-                    Some(l) if levels > 1 => (
-                        (0..levels).map(|k| l.mesh_error(k)).collect(),
-                        l.center,
-                        l.radius,
-                    ),
-                    _ => (vec![0.0], Vec3::ZERO, 0.0),
-                };
-                let (center, radius) = sphere.map_or((center, radius), |(c, r, _)| (c, r));
-                scene.objects.crowds.push(og_render::Crowd {
-                    parts: skinned,
-                    errors,
-                    center,
-                    radius,
-                    impostor: sphere.map(|(_, _, i)| og_render::CrowdImpostor { clip: shown, ..i }),
-                    cast_shadows: look.cast,
-                    ..Default::default()
-                });
-                scene.objects.crowds.last_mut().expect("just pushed")
-            }
-        };
-        row.members.push(member);
+        if let Some((handle, makeup, dealt)) = &crowd.made {
+            let stands = Standing {
+                member,
+                shown,
+                cast: look.cast,
+            };
+            dressed = Some((*handle, makeup, dealt, stands));
+        } else {
+            let at = scene.objects.crowds.iter().position(|c| {
+                c.cast_shadows == look.cast
+                    && c.mirrored() == mirrored
+                    && c.impostor
+                        .map(|i| (i.clip, c.center, c.radius, i.resolved()))
+                        == sphere.map(|(center, radius, i)| (shown, center, radius, i.resolved()))
+                    && crowd_parts_match(&c.parts, parts, info, meshes, skin_levels, lods)
+            });
+            let row = match at {
+                Some(i) => &mut scene.objects.crowds[i],
+                None => {
+                    let skinned: Vec<og_render::CrowdPart> = parts
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(k, p)| crowd_part(info, meshes, skin_levels, lods, k, p))
+                        .collect();
+                    // The levels' errors and the sphere they are measured
+                    // from: the model's, as its unposed instances draw by.
+                    let levels = skinned.iter().map(|p| p.levels.len()).max().unwrap_or(1);
+                    let (errors, center, radius) = match lods {
+                        Some(l) if levels > 1 => (
+                            (0..levels).map(|k| l.mesh_error(k)).collect(),
+                            l.center,
+                            l.radius,
+                        ),
+                        _ => (vec![0.0], Vec3::ZERO, 0.0),
+                    };
+                    let (center, radius) = sphere.map_or((center, radius), |(c, r, _)| (c, r));
+                    scene.objects.crowds.push(og_render::Crowd {
+                        parts: skinned,
+                        errors,
+                        center,
+                        radius,
+                        impostor: sphere
+                            .map(|(_, _, i)| og_render::CrowdImpostor { clip: shown, ..i }),
+                        cast_shadows: look.cast,
+                        ..Default::default()
+                    });
+                    scene.objects.crowds.last_mut().expect("just pushed")
+                }
+            };
+            row.members.push(member);
+        }
     }
     fx.baked_now.insert(
         entity,
@@ -1249,7 +1302,34 @@ pub(crate) fn crowd_model(
             }
         }
     }
+    if let Some((handle, makeup, dealt, mut stands)) = dressed {
+        lay_dirt(&mut rs.scene, &mut stands.member, dealt);
+        dress(rs, (handle, makeup, dealt), models, &stands, crowd.impostor);
+    }
     true
+}
+
+/// The mud and dust a member was dealt, as og.Weathered's on it.
+fn lay_dirt(scene: &mut og_render::RenderScene, member: &mut og_render::CrowdMember, d: &Dealt) {
+    let worn = &mut scene.objects.worn;
+    // (An instance names its record in 16 bits.)
+    if d.mud.max(d.dust) <= 0.0 || worn.len() >= usize::from(u16::MAX) {
+        return;
+    }
+    let (feet, tall) = (
+        member.transform.w_axis.y,
+        member.transform.y_axis.truncate().length(),
+    );
+    worn.push(og_render::Worn {
+        // From the soles to over the knee.
+        mud_line: feet + (0.1 + 0.55 * d.mud) * tall,
+        mud: d.mud,
+        mud_wet: 0.35,
+        dust: d.dust,
+        line: feet,
+        ..Default::default()
+    });
+    member.fx.worn = worn.len() as u16;
 }
 
 #[cfg(test)]
@@ -1368,6 +1448,7 @@ mod tests {
             rate: 30.0,
             variation: 0.0,
             own: super::Individual::NONE,
+            made: None,
             impostor: None,
             fade: 0.25,
             tick_start: 12.0,
@@ -1407,6 +1488,7 @@ mod tests {
             rate: 30.0,
             variation: 0.0,
             own: super::Individual::NONE,
+            made: None,
             impostor: None,
             fade: 0.0,
             tick_start: 3600.0,

@@ -42,6 +42,7 @@ pub(super) fn models(
     // Models: posed by og-anim when the entity has a Skeleton.
     let posed = super::fx::skeletons(world, rs.draw.fx.skeleton.as_ref(), &mut rs.fx);
     super::fx::lip_syncs(world, rs.draw.fx.lip_sync.as_ref(), &mut rs.fx);
+    rs.fx.layers.rows.clear();
     // GPU crowds (og.CrowdAnimation): the world's time of this frame,
     // between ticks on a frame drawn between them.
     let crowds = super::fx::crowds(world, rs);
@@ -606,12 +607,24 @@ pub(super) fn models(
                 && let Some(crowd) = crowds.get(&e)
             {
                 let seconds = crowd_time(h.blend_alpha(e));
+                // One dealt a body is drawn as it, not as og.Model's.
+                let body = crowd
+                    .made
+                    .as_ref()
+                    .map(|(_, m, d)| m.bodies[d.body].model.asset);
+                let own = body.and_then(|b| Some((b, models.get(&b)?)));
+                let (asset, parts) = own.map_or((asset, &*parts), |(b, p)| (b, p));
                 let lods = model_lods.get(&asset);
+                let every = super::fx::makeup::Models {
+                    parts: &models,
+                    lods: &model_lods,
+                };
                 // A crowd draws whole: its cards read the look's flash word as is.
                 let mut look = look;
                 look.fx.reveal = 1.0;
-                if super::fx::crowd_model(rs, e, asset, m, seconds, crowd, &parts, lods, look, keys)
-                {
+                if super::fx::crowd_model(
+                    rs, e, asset, m, seconds, crowd, parts, lods, look, every, keys,
+                ) {
                     rs.fx.drawn_poses.insert(e, ("crowd", h.blend_alpha(e)));
                     continue;
                 }
