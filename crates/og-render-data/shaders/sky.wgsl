@@ -47,13 +47,19 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
   let near = frame.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
   let eye = near.xyz / near.w;
   let dir = pixel_ray(in.ndc);
-  return vec4<f32>(sky_held(transmitted(sky_background(eye, dir) * (1.0 - frame.view_up.w), sky_media(dir, SKY_FOG_DISTANCE, CLEAR_AIR))), sky_stored_alpha(sky_tone_fraction()));
+  let held = sky_held(sky_background(eye, dir) * (1.0 - frame.view_up.w), dir);
+  return vec4<f32>(held.rgb, sky_stored_alpha(held.a));
 }
-// A background's colour as the HDR target holds it: its tone-mapped share
-// in the frame's exposure (frame.wgsl `exposed`), the rest (an authored LDR
-// sky's) as given.
-fn sky_held(color: vec3<f32>) -> vec3<f32> {
-  return mix(color, exposed(color), sky_tone_fraction());
+// A background's colour behind the fog as the HDR target holds it, and its
+// tone-mapped share (a): that share in the frame's exposure (frame.wgsl
+// `exposed`), the rest (an authored LDR sky's) as given. The fog over it is
+// the scene's light, exposed and tone mapped as over the land and the sea; the
+// volume's near part, blended over this later, keeps the alpha it finds.
+fn sky_held(color: vec3<f32>, dir: vec3<f32>) -> vec4<f32> {
+  let m = sky_media(dir, SKY_FOG_DISTANCE, CLEAR_AIR);
+  let tone = sky_tone_fraction();
+  let own = mix(color, exposed(color), tone) * m.through;
+  return vec4<f32>(own + exposed(m.light), 1.0 - (1.0 - tone) * dot(m.through, vec3<f32>(1.0 / 3.0)) * sky_volume_through(dir));
 }
 // The HDR target's alpha already carries the tone-mapped share for camera
 // plates and untonemapped sprites. An authored LDR sky uses that same path.
@@ -312,9 +318,9 @@ fn sky_procedural_behind(dir: vec3<f32>, pixel: vec2<f32>, pixel_angle: f32) -> 
   // their own view fog at each scattering sample, never a second time here.
   return transmitted(sky * (1.0 - frame.view_up.w), sky_media(dir, SKY_FOG_DISTANCE, CLEAR_AIR));
 }
-// Authored / cubemap sky behind clouds (may use textureSampleBias: call only in uniform control flow).
-fn sky_background_behind(dir: vec3<f32>) -> vec3<f32> {
-  return transmitted(sky_background(frame.view_pos.xyz, dir) * (1.0 - frame.view_up.w), sky_media(dir, SKY_FOG_DISTANCE, CLEAR_AIR));
+// Authored / cubemap sky behind clouds, as `sky_held` (may use textureSampleBias: call only in uniform control flow).
+fn sky_background_behind(dir: vec3<f32>) -> vec4<f32> {
+  return sky_held(sky_background(frame.view_pos.xyz, dir) * (1.0 - frame.view_up.w), dir);
 }
 // The sky's radiance as the HDR target holds it (frame.wgsl `exposed`,
 // which bounds it too: no half-float infinity before bloom; the tone
@@ -332,13 +338,11 @@ fn sky_stored(color: vec3<f32>) -> vec4<f32> {
 fn sky_stored_alpha(tone: f32) -> f32 {
   return select(tone, sqrt(frame.exposure.y), frame.drawn.z == 1u);
 }
-// The same cloud layer over a procedural, HDR, authored LDR or colour
-// background. Clear authored pixels retain their untonemapped share;
+// The same cloud layer over an HDR, authored LDR or colour background
+// (`sky_held`). Clear authored pixels retain their untonemapped share;
 // cloud scattering uses the HDR share, like the scene's other light.
-fn sky_clouds_stored(clouds: vec4<f32>, background: vec3<f32>, dir: vec3<f32>) -> vec4<f32> {
-  if (frame.sky_sun_dir.w > 0.5) { return sky_stored(cloud_layer_over(clouds, background)); }
-  let stored = sky_stored(clouds.rgb);
-  return vec4<f32>(stored.rgb + clouds.a * sky_held(background), sky_stored_alpha(mix(1.0, sky_tone_fraction(), clouds.a)));
+fn sky_clouds_stored(clouds: vec4<f32>, background: vec4<f32>) -> vec4<f32> {
+  return vec4<f32>(sky_stored(clouds.rgb).rgb + clouds.a * background.rgb, sky_stored_alpha(mix(1.0, background.a, clouds.a)));
 }
 fn sky_pixel(in: SkyOut) -> vec2<f32> {
   // Cube faces can share a target. Keep jitter and light shafts in face
@@ -349,13 +353,10 @@ fn sky_pixel(in: SkyOut) -> vec2<f32> {
 // Keep the march out of the clear entry's call graph entirely.
 fn sky_look(dir: vec3<f32>, pixel: vec2<f32>, clouds: vec4<f32>) -> vec4<f32> {
   let pixel_angle = max(max(length(dpdxFine(dir)), length(dpdyFine(dir))), 1e-7);
+  if (frame.sky_sun_dir.w < 0.5) { return sky_clouds_stored(clouds, sky_background_behind(dir)); }
   var bg = vec3<f32>(0.0);
-  if (frame.sky_sun_dir.w < 0.5) {
-    bg = sky_background_behind(dir);
-  } else if (clouds.a > 1e-4) {
-    bg = sky_procedural_behind(dir, pixel, pixel_angle);
-  }
-  return sky_clouds_stored(clouds, bg, dir);
+  if (clouds.a > 1e-4) { bg = sky_procedural_behind(dir, pixel, pixel_angle); }
+  return sky_stored(cloud_layer_over(clouds, bg));
 }
 @fragment
 fn fs_sky_clear(in: SkyOut) -> @location(0) vec4<f32> {

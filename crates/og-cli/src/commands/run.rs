@@ -151,7 +151,8 @@ pub struct RunReq {
     /// Skip rendering passes.
     #[serde(default)]
     pub no_render: bool,
-    /// Render only capture frames.
+    /// Draw what screenshots and frame checks show, and between them only
+    /// the frames that keep those whole.
     #[serde(default)]
     pub capture_only: bool,
     /// Number of deterministic fork processes.

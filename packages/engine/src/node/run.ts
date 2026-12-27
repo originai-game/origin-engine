@@ -251,7 +251,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     if (restartAt !== undefined && (!(Number.isFinite(restartAt) && restartAt > 0) || commands === undefined))
       fail("--restart-at takes the seconds by which --commands has restarted the game, above 0");
     if (restartKeep.length > 0 && restartAt === undefined) fail("--restart-keep names what a restart keeps: it takes --restart-at");
-    if (captureOnly && (realtime || watchFile !== undefined)) fail("--capture-only draws no display frame: it is for a script's or probe's run, not --realtime or --watch");
+    if (captureOnly && (realtime || watchFile !== undefined)) fail("--capture-only leaves frames out: it is for a script's or probe's run, not --realtime or --watch");
 
     // --trace: the Chrome trace (src/trace.ts), continuing og's prelude (the cook) when appending.
     const trace = tracePath
@@ -382,15 +382,14 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       const snapshot = engine.world.snapshot();
       if (snapshot.ok) writeFileSync(join(failureCapture, "world.ogsave"), snapshot.value);
       // Read the frame that actually ran, without another draw or replay
-      // (capture-only draws none: the tick's capture, the frame a run
-      // drawing every frame captures). The harness encodes it only if its
+      // (capture-only may not have drawn it: the tick's capture). The harness encodes it only if its
       // later assertions fail.
       if (tier !== "none" && (render || captureOnly)) writeFileSync(join(failureCapture, "frame.rgba"), captureRgba());
     };
     // Without --realtime every frame is the script's (elapsed is one tick): its time is the machine's load, not a
     // display's, so automatic quality must not read it, or the same script draws at another render scale per run.
     if (!realtime) extras.og_node_frame_kind(engine.id, clip ? "recorded" : "scripted");
-    // --capture-only: the frames step the ticks and draw nothing; screenshots and frame checks are captures.
+    // --capture-only: screenshots and frame checks are captures, and only the frames those need are drawn between them.
     if (captureOnly) extras.og_node_capture_only(engine.id, true);
     if (tracePath) {
       const abi = boundHost()!.abi;

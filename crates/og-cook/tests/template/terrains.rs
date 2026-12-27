@@ -320,3 +320,36 @@ fn a_scatter_keeps_out_of_ruts_narrower_than_the_samples() {
     assert_eq!(count("even", 2, 0.0, 3.3), 0);
     assert!(count("even", 2, 3.4, 5.0) > 5);
 }
+
+/// Roads with no room for `cost.radius` through a place they join cook with
+/// the widest bend that fits, and the cook warns where it is and how wide.
+#[test]
+fn roads_without_room_for_their_bends_cook_and_warn() {
+    let root = crate::temp::TempDir::new("tight-road");
+    crate::init_project(&root);
+    let cook = |radius: f32| {
+        let path = root.join("content/terrain/hills.ts");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            path,
+            format!(
+                "import {{file}} from '@origingame/engine/author';export default file.terrain({{generate:{{\
+                size:{{x:480,y:480}},columns:121,rows:121,seed:11,noise:{{maxHeight:42,frequency:2,octaves:5,gain:0.42}},\
+                stages:[{{kind:'roads',points:[{{x:-215,y:-190}},{{x:40,y:10}},{{x:215,y:180}}],\
+                cost:{{step:1,reach:4,grade:0.13,radius:{radius}}},section:{{parts:[{{name:'deck',width:1.5}}]}}}}]}},tile:32}});"
+            ),
+        )
+        .unwrap();
+        let report = cook_project(&root, &CookOptions::default()).unwrap();
+        assert!(report.ok(), "{:?}", report.errors());
+        let said = report.warnings.iter().filter(|w| w.contains("cost.radius"));
+        said.cloned().collect::<Vec<_>>()
+    };
+    let said = cook(300.0);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("terrain/hills") && said[0].contains(" m at (4"),
+        "{said:?}"
+    );
+    assert_eq!(cook(6.0), [""; 0]);
+}

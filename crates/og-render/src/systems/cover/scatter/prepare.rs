@@ -927,11 +927,10 @@ impl ScatterRenderer {
                     .iter()
                     .map_while(|l| *l)
                     .all(|(m, _)| scene.mesh_foliage(m).is_some());
-            let opaque_shadow = occluder
-                && d.lod_materials
-                    .iter()
-                    .flatten()
-                    .all(|m| side_of(m.index()).is_some_and(|(_, occ)| occ));
+            let opaque = std::array::from_fn(|l| {
+                let own = l.checked_sub(1).and_then(|k| d.lod_materials[k]);
+                own.map_or(occluder, |m| side_of(m.index()).is_some_and(|(_, occ)| occ))
+            });
             let shader = shader_of(d.material.index());
             if let Some(sh) = shader
                 && !self.hooked.contains_key(&sh)
@@ -1019,8 +1018,12 @@ impl ScatterRenderer {
             } else {
                 MeshStream::Foliage
             };
-            for pass in [ScatterPass::Lit, ScatterPass::Prepass, ScatterPass::Shadow] {
-                self.pipeline(device, shader, side, pass, false, stream, opaque_shadow);
+            for pass in [ScatterPass::Lit, ScatterPass::Prepass] {
+                self.pipeline(device, shader, side, pass, false, stream, false);
+            }
+            for opaque in &opaque[..=lods.iter().flatten().count()] {
+                let pass = ScatterPass::Shadow;
+                self.pipeline(device, shader, side, pass, false, stream, *opaque);
             }
             let mut culled = Vec::with_capacity(keys.len());
             let to_terrain = frame.inverse();
@@ -1116,7 +1119,7 @@ impl ScatterRenderer {
                     && impostor.is_none()
                     && (lods[0].is_none() || (split && listed > 0)),
                 cascades,
-                opaque_shadow,
+                opaque,
                 side,
                 offset: (si as u64 * SLOT) as u32,
                 chunks: keys,

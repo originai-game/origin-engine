@@ -7,7 +7,7 @@
 //! Broken before this test: worldToScreen projected from og.Camera.position
 //! as written, so a camera left of its zone (a follow catching up after a
 //! teleport, or one held at a room's edge) put what the frame drew at
-//! the centre hundreds of pixels to the side (showcase/pixel-2d: x 1057
+//! the centre hundreds of pixels to the side (in one game, x 1057
 //! for a runner drawn at x 715).
 use og_render::{RenderScene, RgbaImage};
 use og_runtime::wire::{Viewport, WireValue};

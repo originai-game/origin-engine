@@ -18,6 +18,20 @@ pub(crate) const KEEP_ALPHA: wgpu::BlendComponent = wgpu::BlendComponent {
     operation: wgpu::BlendOperation::Add,
 };
 
+/// A composite's second draw where the scene behind it kept its authored
+/// colour (an LDR sky, a plate): the HDR target's alpha, the share of the
+/// pixel the tone curve takes, moved towards 1 by the fragment's
+/// (color.wgsl `tone_share`), the colour kept. The share is not the
+/// coverage its colour blends by: light added covers nothing.
+pub(crate) const TONE_SHARE: wgpu::BlendState = wgpu::BlendState {
+    color: KEEP_ALPHA,
+    alpha: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        operation: wgpu::BlendOperation::Add,
+    },
+};
+
 /// What an effect of `blend` does to the HDR target, its alpha kept
 /// (fx_look.wgsl `fx_target` writes for it): premultiplied light over
 /// what it hides (the ordered looks and a distortion's shifted scene),

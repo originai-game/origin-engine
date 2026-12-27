@@ -57,6 +57,12 @@ pub struct PlayReq {
     /// Open it in a window, at the pace of the clock, for someone to watch.
     #[serde(default)]
     pub headed: bool,
+    /// Open it drawing every frame. Otherwise only the frames a picture
+    /// needs are drawn: its own, and before it one every tenth of a second,
+    /// or every tick while cloth, a fluid or thrown water moves. The ticks
+    /// are the same, and so is what the pictures show.
+    #[serde(default)]
+    pub every_frame: bool,
     /// Open it without the type check.
     #[serde(default)]
     pub no_check: bool,
@@ -287,6 +293,9 @@ fn open(root: &Path, port: u16, req: &PlayReq) -> Result<Open, String> {
     cmd.args(["--port", &port.to_string(), "--commands", "pause"]);
     if !req.headed {
         cmd.arg("--headless");
+        if !req.every_frame {
+            cmd.arg("--capture-only");
+        }
     }
     if req.no_check {
         cmd.arg("--no-check");

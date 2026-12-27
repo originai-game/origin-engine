@@ -13,6 +13,7 @@ pub(crate) use clock::MotionClock;
 #[derive(Clone, Default)]
 pub(crate) struct MotionCheckpoint {
     tick: u64,
+    previous_tick: u64,
     clock: MotionClock,
     current: Vec<((u64, u32), Mat4)>,
     previous: Vec<((u64, u32), Mat4)>,
@@ -27,6 +28,7 @@ impl FxState {
     pub(crate) fn motion_checkpoint(&self) -> MotionCheckpoint {
         MotionCheckpoint {
             tick: self.tick,
+            previous_tick: self.previous_tick,
             clock: self.motion_clock.clone(),
             current: self.current.clone(),
             previous: self.previous.clone(),
@@ -40,6 +42,7 @@ impl FxState {
 
     pub(crate) fn restore_motion(&mut self, c: &MotionCheckpoint) {
         self.tick = c.tick;
+        self.previous_tick = c.previous_tick;
         self.motion_clock = c.clock.clone();
         self.current.clone_from(&c.current);
         self.previous.clone_from(&c.previous);
@@ -98,8 +101,18 @@ pub(crate) fn motion(
             }
         }
     }
-    let fixed = (physical && !rs.interp.display && rs.scene.look.post.motion_blur.is_some())
-        .then(|| fixed::capture(rs, h, keys, world));
+    if rs.fx.tick != tick {
+        let fx = &mut rs.fx;
+        std::mem::swap(&mut fx.previous, &mut fx.current);
+        fx.previous_by_key = None;
+        fx.previous_tick = std::mem::replace(&mut fx.tick, tick);
+    }
+    // Ticks no frame was extracted at left none to move from: a capture
+    // after them takes the tick before from what the ticks keep.
+    let skipped = rs.fx.previous_tick + 1 != tick;
+    let fixed =
+        ((physical || skipped) && !rs.interp.display && rs.scene.look.post.motion_blur.is_some())
+            .then(|| fixed::capture(rs, h, keys, world));
     let RenderState {
         scene,
         fx,
@@ -107,11 +120,6 @@ pub(crate) fn motion(
         atmo,
         ..
     } = rs;
-    if fx.tick != tick {
-        std::mem::swap(&mut fx.previous, &mut fx.current);
-        fx.previous_by_key = None;
-        fx.tick = tick;
-    }
     fx.current.clear();
     fx.current.extend(
         keys.iter()

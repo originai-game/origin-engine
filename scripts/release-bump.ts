@@ -3,19 +3,16 @@
 //
 //   bun scripts/release-bump.ts --next      print the version selected from unreleased changes
 //   bun scripts/release-bump.ts             collect commits and write that version everywhere
-//   bun scripts/release-bump.ts --check     exit 1 naming every occurrence that differs from packages/engine's, every
-//                                           tracked og-project.json that is no occurrence, and every minimum engine above
-//                                           it (extension.json minEngine, a vfx pack's assets.json engine.version, a
-//                                           scripts/ generator's minEngine)
+//   bun scripts/release-bump.ts --check     exit 1 naming every occurrence that differs from packages/engine's, and
+//                                           every minimum engine above it (extension.json minEngine, a vfx pack's
+//                                           assets.json engine.version, a scripts/ generator's minEngine)
 //   bun scripts/release-bump.ts --print     print the current version
 //
 // What carries the version: the three package.json of packages/ (and
 // @origingame/engine's optionalDependencies on its platform packages), the
 // scaffold's origin-engine.json (engine.version and template.version), every
-// project's og-project.json engine and `"@origingame/engine": "<v>"` dependency
-// (templates/, showcase/, the fixtures of tests/, scripts/ and crates/, and the benches),
-// and the workspace
-// crates' Cargo.toml (og --version prints og-cli's). Cargo.lock
+// tracked project's og-project.json engine and `"@origingame/engine": "<v>"`
+// dependency, and the workspace crates' Cargo.toml (og --version prints og-cli's). Cargo.lock
 // follows through `cargo update --workspace --offline`, run by release.sh.
 //
 // packages/engine/changelog.json (the platform contract): collect commits since
@@ -66,13 +63,10 @@ function sites(): Site[] {
   s.push({ path: "packages/engine/package.json", re: /("@origingame\/engine-(?:darwin-arm64|linux-x64|win32-x64)":\s*")([^"]+)(")/g });
   s.push({ path: "packages/engine/package.json", re: /("@origingame\/create-game":\s*")([^"]+)(")/g });
   s.push({ path: "packages/knowledge/scaffold/origin-engine.json", re: /("version":\s*")([^"]+)(")/g });
-  // Projects: the authoritative JSON pin and package.json's dependency.
-  const projectDirs = ["packages/create/template", "packages/engine/sheets", "templates", "tests/fixtures", "tests/acceptance", "crates/og-tests/reference-scene", "crates/og-api/examples", "packages/engine/tests/fixtures", "showcase", "scripts"];
-  for (const d of projectDirs) {
-    for (const p of walk(d, (n) => n === "og-project.json")) s.push({ path: p, re: /("engine":\s*")([^"]+)(")/g });
-    for (const p of walk(d, (n) => n === "package.json")) {
-      if (read(p).includes('"@origingame/engine"')) s.push({ path: p, re: /("@origingame\/engine":\s*")([^"]+)(")/g });
-    }
+  // Every tracked project: the authoritative JSON pin and package.json's dependency.
+  for (const p of tracked("*og-project.json")) s.push({ path: p, re: /("engine":\s*")([^"]+)(")/g });
+  for (const p of tracked("*package.json")) {
+    if (read(p).includes('"@origingame/engine":')) s.push({ path: p, re: /("@origingame\/engine":\s*")([^"]+)(")/g });
   }
   // The workspace crates.
   for (const p of walk("crates", (n) => n === "Cargo.toml")) {
@@ -84,7 +78,7 @@ function sites(): Site[] {
 import { type Changelog, type Entry as ChangeEntry, CHANGELOG, collect, readLog, writeLog } from "./changelog.ts";
 
 const tracked = (...globs: string[]): string[] =>
-  execFileSync("git", ["ls-files", "-z", "--", ...globs], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
+  execFileSync("git", ["ls-files", "-z", "--", ...globs], { cwd: ROOT, encoding: "utf8" }).split("\0").filter((p) => p && existsSync(join(ROOT, p)));
 const semver = (v: string) => v.split(".").map(Number) as [number, number, number];
 const above = (v: string, version: string) => {
   const [a, b] = [semver(v), semver(version)];
@@ -92,16 +86,14 @@ const above = (v: string, version: string) => {
 };
 
 /**
- * What would refuse or misdescribe `version` once released: a tracked
- * og-project.json that is no version site above (its pin would go stale),
- * and a minimum engine above it: an extension's `minEngine` (`og apply` refuses
+ * What would refuse or misdescribe `version` once released: a minimum engine
+ * above it: an extension's `minEngine` (`og apply` refuses
  * the version), a vfx pack's assets.json `engine.version` (written from the
  * same spec field by scripts/vfx-pack.ts) and a script's literal `minEngine`
  * or `engine` pin (the next pack or scratch project it writes).
  */
-function minimumProblems(version: string, siteFiles: ReadonlySet<string>): string[] {
+function minimumProblems(version: string): string[] {
   const out: string[] = [];
-  for (const p of tracked("*og-project.json")) if (!siteFiles.has(p)) out.push(`${p}: an engine pin release-bump does not write (add its directory to sites())`);
   for (const p of tracked("*extension.json")) {
     const m = JSON.parse(read(p)) as { kind?: string; minEngine?: string };
     if (m.minEngine !== undefined && (!/^\d+\.\d+\.\d+$/.test(m.minEngine) || above(m.minEngine, version))) out.push(`${p}: minEngine ${m.minEngine}`);
@@ -178,7 +170,7 @@ function main(args: string[]): number {
   }
   if (check) {
     wrong.push(...changelogProblems(readLog(), now));
-    wrong.push(...minimumProblems(now, new Set(sites().map((s) => s.path))));
+    wrong.push(...minimumProblems(now));
     if (wrong.length) {
       process.stderr.write(`release-bump --check: ${wrong.length} occurrence(s) differ from or exceed packages/engine's ${now}:\n${wrong.map((w) => `  ${w}`).join("\n")}\n`);
       return 1;

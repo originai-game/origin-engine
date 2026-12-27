@@ -74,9 +74,9 @@ fn fs_sky_ground(in: SkyOut) -> @location(0) vec4<f32> {
       color *= ground_kept(eye + dir * tg);
     }
   }
-  let background = transmitted(color, sky_media(dir, SKY_FOG_DISTANCE, CLEAR_AIR));
+  let background = sky_held(color, dir);
   if (clouds_on()) {
-    return sky_clouds_stored(clouds_low_layer(dir, in.ndc), background, dir);
+    return sky_clouds_stored(clouds_low_layer(dir, in.ndc), background);
   }
-  return vec4<f32>(sky_held(background), sky_stored_alpha(sky_tone_fraction()));
+  return vec4<f32>(background.rgb, sky_stored_alpha(background.a));
 }

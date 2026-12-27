@@ -35,6 +35,8 @@ while [ -f "$CONTROL/$name.allow" ] && [ "$(wc -l < "$CONTROL/$name.allow")" -lt
 [ ! -f breaks-c ] || [ ! -f scripts/c ]
 `);
     chmodSync(join(this.a, "scripts/check.sh"), 0o755);
+    // The directories whose pinned assets land.sh asks after.
+    for (const dir of ["crates", "packages", "templates", "tests"]) write(join(this.a, dir, "kept"));
     write(join(this.a, "shared"), "start\n" + "context\n".repeat(20) + "end\n");
     this.commit(this.a, "seed");
     this.git(this.a, "remote", "add", "origin", this.remote);

@@ -19,6 +19,8 @@ repository holds no manuals.
     `og create --look --premise --no-prompt`, outputs in `dist/` and `og-out/`,
     and the launcher's install events.
 - Author documentation is `og api` and command help; add no manuals or skills.
+- `showcase/` stands apart: no command, check or release reads it, and it is
+  no example to copy. `showcase/check.sh` runs its games by hand.
 
 ## Principles
 

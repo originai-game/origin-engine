@@ -25,10 +25,12 @@ use og_runtime::{
     Dispatch, Fetch, Hooks, RenderBackend, og_engine_create, og_engine_frame,
     og_engine_probe_capture, og_engine_probe_commands, og_engine_probe_dump, og_engine_probe_hello,
     og_engine_probe_restore, og_engine_probe_snapshot, og_engine_take_log, og_engine_take_outputs,
-    og_game_game, og_host_begin_bundle, og_ui_viewport, og_world_insert, og_world_spawn, set_hooks,
+    og_engine_write_resource, og_game_game, og_host_begin_bundle, og_render_box_geometry,
+    og_render_standard_material, og_ui_viewport, og_world_insert, og_world_spawn, set_hooks,
     set_render_backend, set_viewport,
 };
 use serde_json::{Value, json};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 struct NoAssets;
@@ -43,7 +45,14 @@ impl Hooks for NoAssets {
 }
 
 /// A renderer that draws nothing and captures a 2x2 grey frame.
-struct Blank;
+#[derive(Default)]
+struct Blank {
+    /// The ticks of the frames it was given.
+    drawn: Rc<RefCell<Vec<u64>>>,
+    /// How far the first mesh of each capture fell since the tick before, as
+    /// its motion blur is told.
+    fell: Rc<RefCell<Vec<f32>>>,
+}
 
 impl RenderBackend for Blank {
     fn tier(&self) -> String {
@@ -52,10 +61,16 @@ impl RenderBackend for Blank {
     fn size(&self) -> (u32, u32) {
         (320, 180)
     }
-    fn render(&mut self, _: &RenderScene) -> Result<(), String> {
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        self.drawn.borrow_mut().push(scene.frame.tick);
         Ok(())
     }
-    fn capture(&mut self, _: &RenderScene, width: u32, height: u32) -> Option<RgbaImage> {
+    fn capture(&mut self, scene: &RenderScene, width: u32, height: u32) -> Option<RgbaImage> {
+        let o = &scene.objects;
+        if let (Some(now), Some(before)) = (o.instances.first(), o.previous_transforms.first()) {
+            let fell = before.w_axis.y - now.transform.w_axis.y;
+            self.fell.borrow_mut().push(fell);
+        }
         let (w, h) = if width == 0 { (2, 2) } else { (width, height) };
         Some(RgbaImage {
             width: w,
@@ -117,7 +132,7 @@ fn run(renderer: bool, script: &str) -> Run {
     let game = og_game_game(Some(&wire(json!({ "seed": 3 }))));
     let engine = og_engine_create(game, &wire(json!({}))).unwrap();
     if renderer {
-        set_render_backend(engine, Some(Box::new(Blank))).unwrap();
+        set_render_backend(engine, Some(Box::new(Blank::default()))).unwrap();
     } else {
         // What og-host-node's og_node_attach_offscreen does when it finds no adapter.
         set_viewport(
@@ -202,7 +217,7 @@ fn render_dump_distinguishes_the_game_preset_from_the_submitted_frame() {
     og_host_begin_bundle();
     let game = og_game_game(Some(&wire(json!({ "seed": 3 }))));
     let engine = og_engine_create(game, &wire(json!({}))).unwrap();
-    set_render_backend(engine, Some(Box::new(Blank))).unwrap();
+    set_render_backend(engine, Some(Box::new(Blank::default()))).unwrap();
     og_runtime::og_render_apply_quality(engine, "high".into()).unwrap();
     let dump = || {
         value(og_engine_frame(engine, 1000.0 / 60.0));
@@ -397,4 +412,90 @@ fn a_world_without_a_renderer_replays_from_its_snapshot() {
     );
     og_runtime::og_world_restore(r.engine, other, None).unwrap();
     og_runtime::og_world_restore(r.engine, save, None).unwrap();
+}
+
+/// A run of `script`, up to a hold or its end.
+struct Frames {
+    /// The ticks drawn.
+    ticks: Vec<u64>,
+    /// [`Blank::fell`].
+    fell: Vec<f32>,
+    end: u64,
+    hash: String,
+}
+
+fn frames(capture_only: bool, cloth: bool, script: &str) -> Frames {
+    set_hooks(Rc::new(NoAssets));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&wire(json!({ "seed": 3 }))));
+    let engine = og_engine_create(game, &wire(json!({}))).unwrap();
+    let blank = Blank::default();
+    let (ticks, fell) = (blank.drawn.clone(), blank.fell.clone());
+    set_render_backend(engine, Some(Box::new(blank))).unwrap();
+    og_runtime::set_frame_kind(engine, og_runtime::FrameKind::Scripted);
+    og_runtime::set_capture_only(engine, capture_only);
+    og_engine_write_resource(
+        engine,
+        "og.PostEffects".into(),
+        &wire(json!({ "motionBlur": true })),
+    )
+    .unwrap();
+    let cube = json!({ "width": 1, "height": 1, "depth": 1 });
+    let cube = og_render_box_geometry(engine, Some(&wire(cube))).unwrap() as f64;
+    let paint = og_render_standard_material(engine, Some(&wire(json!({})))).unwrap() as f64;
+    spawn(
+        engine,
+        [0.0, 40.0, 0.0],
+        &[
+            ("og.RigidBody", json!({})),
+            ("og.Collider", json!({ "shape": "sphere", "radius": 0.5 })),
+            ("og.Mesh", json!({ "geometry": cube, "material": paint })),
+        ],
+    );
+    if cloth {
+        let cloth = json!({ "simulation": "visual" });
+        spawn(engine, [5.0, 5.0, 0.0], &[("og.Cloth", cloth)]);
+    }
+    og_engine_probe_commands(engine, script.into()).unwrap();
+    for _ in 0..80 {
+        value(og_engine_frame(engine, 1000.0 / 60.0));
+    }
+    let world = world_dump(engine);
+    Frames {
+        ticks: ticks.take(),
+        fell: fell.take(),
+        end: u64::from(world.tick),
+        hash: world.hash,
+    }
+}
+
+#[test]
+fn a_capture_only_run_draws_what_keeps_its_captures_whole() {
+    // Stands at a tick no multiple of the frames between.
+    let script = "wait:0.35;screenshot;wait:0.4;screenshot;pause";
+    let (all, some) = (frames(false, false, script), frames(true, false, script));
+    assert_eq!((some.end, &some.hash), (all.end, &all.hash));
+    assert!(all.ticks.len() >= 45, "{:?}", all.ticks);
+    let ticks = &some.ticks;
+    assert!(ticks.len() <= 10, "{ticks:?}");
+    assert!(ticks.windows(2).all(|w| w[1] - w[0] <= 6), "{ticks:?}");
+    assert_eq!(ticks.last(), Some(&some.end), "drawn as it stands");
+
+    // What falls is blurred by its last tick's way, not by its way since a frame.
+    assert_eq!(all.fell.len(), 2);
+    assert!(
+        all.fell[1] > all.fell[0] && all.fell[0] > 0.02,
+        "{:?}",
+        all.fell
+    );
+    for (a, b) in all.fell.iter().zip(&some.fell) {
+        assert!((a - b).abs() < 1e-3, "{:?} {:?}", all.fell, some.fell);
+    }
+
+    // A step that reads the last frame drawn finds the tick before its own,
+    // and what the renderer simulates is given every tick.
+    let read = frames(true, false, "wait:0.75;dump_render:frame.json;pause").ticks;
+    assert!((1..45).all(|t| read.contains(&t)), "{read:?}");
+    let blown = frames(true, true, script).ticks;
+    assert!((1..45).all(|t| blown.contains(&t)), "{blown:?}");
 }

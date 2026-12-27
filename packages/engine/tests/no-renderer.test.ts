@@ -60,7 +60,7 @@ function prepare() {
   mkdirSync(evidence, { recursive: true });
   const created = run(["bun", join(repo, "packages/create/bin/create.ts"), game, "--name", "No Renderer"], true);
   if (created.code !== 0) throw new Error(created.out);
-  writeFileSync(join(game, "src/main.ts"), `import { og } from "@origingame/engine"; export default og.game({});`);
+  writeFileSync(join(game, "src/main.ts"), `import { og } from "@origingame/engine"; export default og.game({ start: og.render.compile, facts: (world) => ({ idle: og.loading.idle(world) }) });`);
   writeFileSync(join(game, "tests/surface.og.ts"), SURFACE);
   return [ogBin(), "test", game, "--filter", "surface.og.ts", "--json", "--no-check"];
 }
@@ -116,7 +116,11 @@ test("missing GPU reports unchecked frames, while simulation checks still run an
 
   writeFileSync(join(game, "tests/logic.og.ts"), `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-test("simulation without GPU", async () => { expect((await runPlaytest({ commands: "wait:0.2;quit" })).quit, "quit").toBe(true); });`);
+test("simulation without GPU, whose loading screen has no pipelines to wait for", async () => {
+  const run = await runPlaytest({ commands: "wait:0.2;expect:state:idle==true;quit" });
+  expect(run.warnings, "no warnings").toEqual([]);
+  expect(run.quit, "quit").toBe(true);
+});`);
   const logic = run([ogBin(), "test", game, "--filter", "logic.og.ts", "--json", "--no-check", "--require-checked"], false);
   if (logic.code !== 0) throw new Error(logic.out);
   expect(result(logic.stdout).ok).toBeTrue();

@@ -859,6 +859,7 @@ fn layer_from_desc(rs: &RenderState, v: &TerrainLayerDesc) -> Result<TerrainLaye
         macro_relief: v.macro_relief.clamp(0.0, 1.0),
         displacement: v.displacement.clamp(0.0, 4.0),
         cell_variation: v.cell_variation.clamp(0.0, 1.0),
+        bedding: v.bedding.clamp(0.0, 1000.0),
         surface_only: v.surface_only,
         detail: v.detail.clamp(0.0, 64.0),
         detail_strength: v.detail_strength.clamp(0.0, 4.0),

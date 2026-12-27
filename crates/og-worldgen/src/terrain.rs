@@ -20,6 +20,7 @@ mod water;
 pub use crate::road::Roads;
 mod tiled;
 pub use constraints::Channel;
+pub(crate) use recipe::spurs;
 pub use recipe::{Edge, Gullies, Outputs, Recipe, Source, Step};
 pub use tiled::{Detail, DetailBreakup, DetailNoise, DetailStep, Ground, Macro, Tile, Tiled};
 pub use water::{Bank, Lake, Reach, RiverPoint, Water, Waters, is_fall};
@@ -124,11 +125,15 @@ pub enum Input {
     Talus,
     Ridge,
     Drainage,
+    /// How much of the sample the latest slopes step left bare rock, and on
+    /// its scree how coarse it lies (0 to 1, [`crate::steep::Made`]).
+    Rock,
+    Rubble,
 }
 
 impl Input {
     /// Every input, in the order their breakup noises are seeded.
-    pub const ALL: [Input; 12] = [
+    pub const ALL: [Input; 14] = [
         Input::Height,
         Input::Slope,
         Input::Convexity,
@@ -141,6 +146,8 @@ impl Input {
         Input::Talus,
         Input::Ridge,
         Input::Drainage,
+        Input::Rock,
+        Input::Rubble,
     ];
 
     fn index(self) -> usize {
@@ -335,13 +342,16 @@ pub struct Road {
     /// station.
     pub vary: crate::vary::Vary,
     pub lies: Vec<crate::vary::Lies>,
+    /// Its stations where it bends tighter than its `cost.radius`, for want of
+    /// room: x, z and the radius it has there.
+    pub tight: Vec<[f32; 3]>,
     /// The recipe's step that laid it.
     pub step: usize,
 }
 
 /// A roads stage's table's columns.
-const ROAD_COLUMNS: [&str; 10] = [
-    "road", "x", "y", "z", "distance", "crossing", "low", "rock", "left", "right",
+const ROAD_COLUMNS: [&str; 11] = [
+    "road", "x", "y", "z", "distance", "crossing", "low", "rock", "left", "right", "tight",
 ];
 
 impl Road {
@@ -351,6 +361,20 @@ impl Road {
         let mut data = Vec::new();
         for (k, l) in laid.iter().enumerate() {
             let within = |r: &[[f64; 2]], d: f64| r.iter().any(|[a, b]| d >= *a && d <= *b);
+            // Each tight bend's radius at the station nearest it, 0 elsewhere.
+            let mut tight = vec![0.0f32; l.line.stations.len()];
+            for ([x, z], radius) in &l.tight {
+                let off = |s: &crate::spline::Station| {
+                    let (dx, dz) = (s.at[0] - x, s.at[2] - z);
+                    dx * dx + dz * dz
+                };
+                let near = (l.line.stations.iter().enumerate())
+                    .min_by(|a, b| off(a.1).total_cmp(&off(b.1)));
+                if let Some((i, _)) = near {
+                    // On the spot it is still one.
+                    tight[i] = radius.max(1e-3) as f32;
+                }
+            }
             for (i, s) in l.line.stations.iter().enumerate() {
                 let lies = l.lies.get(i).copied().unwrap_or_default();
                 let crossing = if within(&l.bridges, s.distance) {
@@ -369,6 +393,7 @@ impl Road {
                     crossing,
                 ]);
                 data.extend(lies.map(f32::to_bits));
+                data.push(tight[i].to_bits());
             }
         }
         crate::graph::Table {
@@ -452,6 +477,9 @@ impl Road {
             let d = f(4);
             road.stations.push([f(1), f(2), f(3), d]);
             road.lies.push([6, 7, 8, 9].map(f));
+            if f(10) > 0.0 {
+                road.tight.push([f(1), f(3), f(10)]);
+            }
             let crossing = row[5];
             let list = match crossing {
                 2 => Some(&mut road.bridges),
@@ -705,20 +733,21 @@ fn moisture(
 /// The inputs of a materials step over the final heights: each one a band
 /// reads, as a field (None for the rest). `given` holds, when a band reads
 /// them, the latest flow's samples gathered through each sample, the
-/// distance to water, scree, signed ridge map and the slope of the cliffs
-/// drawn over the ground, which stands for the ground's own; `longer` the
+/// distance to water, scree, signed ridge map, the slope of the cliffs
+/// drawn over the ground, which stands for the ground's own, and the slopes
+/// step's bare rock and coarseness; `longer` the
 /// terrain's longer
 /// extent in metres (moisture's noise scale).
 pub(crate) fn material_inputs(
     m: &Materials,
     lattice: &Lattice,
     height: &Field<f32>,
-    given: [Option<&Field<f32>>; 5],
+    given: [Option<&Field<f32>>; 7],
     longer: f32,
     seed: u32,
 ) -> Result<[Option<Field<f32>>; Input::ALL.len()], String> {
     use crate::analyse;
-    let [gathered, water, talus, ridges, walls] = given;
+    let [gathered, water, talus, ridges, walls, rock, rubble] = given;
     let region = height.region;
     let cell = [lattice.spacing[0] as f32, lattice.spacing[1] as f32];
     let flow = |what: &str| {
@@ -758,6 +787,9 @@ pub(crate) fn material_inputs(
                 .clone(),
             Input::Talus => talus
                 .ok_or("talus reads the scree of a thermal step; list one before the materials")?
+                .clone(),
+            Input::Rock | Input::Rubble => if input == Input::Rock { rock } else { rubble }
+                .ok_or("rock and rubble require a slopes stage")?
                 .clone(),
             Input::Ridge | Input::Drainage => {
                 let map = ridges.ok_or("ridge and drainage require a gullies stage")?;

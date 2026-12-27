@@ -55,7 +55,7 @@ impl SceneAtmosphere {
             fall: w.fall,
             reach: SHELTER_REACH,
             // (Rain runs off a moving roof; dust round it hardly shows.)
-            still: self.weather().is_none(),
+            still: self.falling.is_none() && w.dry(),
         })
     }
 
@@ -163,7 +163,38 @@ pub(crate) fn shelter_view(
 
 #[cfg(test)]
 mod tests {
+    use super::super::SurfaceWeather;
     use super::*;
+
+    #[test]
+    fn a_moving_roof_is_followed_only_where_something_wet_lies_or_falls() {
+        let still = |surface, falling| {
+            let mut scene = crate::RenderScene::new();
+            scene.atmosphere.surface_weather = Some(surface);
+            scene.atmosphere.falling = falling;
+            scene.atmosphere.shelter().expect("a shelter").still
+        };
+        let dusty = SurfaceWeather {
+            dust: 0.5,
+            ..Default::default()
+        };
+        assert!(still(dusty, None));
+        for wet in [
+            SurfaceWeather {
+                wetness: 0.1,
+                ..dusty
+            },
+            SurfaceWeather {
+                puddles: 0.1,
+                ..dusty
+            },
+            SurfaceWeather { snow: 0.1, ..dusty },
+            SurfaceWeather { rain: 0.1, ..dusty },
+        ] {
+            assert!(!still(wet, None));
+        }
+        assert!(!still(dusty, Some(Default::default())));
+    }
 
     #[test]
     fn outer_map_covers_distant_roofs_at_the_same_depth_across_a_snap() {

@@ -392,6 +392,10 @@ pub struct TerrainLayer {
     /// each cell's brightness (up to ±25 %) and warmth (±20 %) move by it
     /// (`cell_tone`, terrain_layers.wgsl).
     pub cell_variation: f32,
+    /// Metres from one bed of its rock to the next where it lies on a slope
+    /// (0: none): each bed its own tone, shaded where it is worn back under
+    /// the next (terrain_macro.wgsl `bedding`). Never on a stamp's own rock.
+    pub bedding: f32,
     /// Shown only on the ground and on what stands above it: never on a
     /// terrain stamp's faces under the ground's surface (a cave's floor
     /// and walls), where the other layers' own rules decide.
@@ -430,6 +434,7 @@ impl Default for TerrainLayer {
             macro_relief: 0.35,
             displacement: 0.0,
             cell_variation: 0.0,
+            bedding: 0.0,
             surface_only: false,
             detail: 0.0,
             detail_strength: 0.0,

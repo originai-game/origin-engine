@@ -1134,15 +1134,26 @@ fn cut_banks(
             let rock = smoothstep((ground - soil) / (ROCK_GROUND - soil));
             soil + (ROCK_RISE - soil) * rock
         };
-        let rises: Vec<f32> = (0..m)
-            .map(|j| {
-                let (run, up) = meet(line, j, side, &natural);
-                up / (run - 0.5 * small)
-            })
+        let met: Vec<(f32, f32)> = (0..m).map(|j| meet(line, j, side, &natural)).collect();
+        let rises: Vec<f32> = (met.iter())
+            .map(|(run, up)| up / (run - 0.5 * small))
             .collect();
         let rises: Vec<f32> = near
             .iter()
             .map(|r| rises[r.clone()].iter().sum::<f32>() / r.len() as f32)
+            .collect();
+        // Under a valley side about as steep as that mean, a bank would run on
+        // and on just below the ground and plane the hill off: it stands
+        // steeper the more it cuts past where it met the ground.
+        let rises: Vec<f32> = (0..m)
+            .map(|j| {
+                let up = meet(line, j, side, &|_| rises[j]).1;
+                let past = smoothstep(up / met[j].1.max(small) - 1.0);
+                rises[j] + (ROCK_RISE - rises[j]).max(0.0) * past
+            })
+            .collect();
+        let rises: Vec<f32> = (near.iter())
+            .map(|r| rises[r.clone()].iter().copied().fold(0.0, f32::max))
             .collect();
         let runs: Vec<f32> = (0..m)
             .map(|j| meet(line, j, side, &|_| rises[j]).0.max(least(&line[j])))
@@ -2356,6 +2367,34 @@ mod tests {
         for off in [-12.0, -4.0, 4.0, 12.0] {
             assert!(at(98.0, off) > 100.0, "{off} m off: {}", at(98.0, off));
             assert!(at(103.0, off) < 95.0, "{off} m off: {}", at(103.0, off));
+        }
+    }
+
+    #[test]
+    fn a_bank_does_not_run_on_under_a_valley_side_as_steep() {
+        // A valley side that climbs 70 m, steeply at first and then as a bank
+        // does; some of the bank meets it by the water, some farther up.
+        for climb in [0.7, 0.75, 0.8] {
+            let mut line: Vec<Vertex> = (0..60)
+                .map(|k| Vertex {
+                    at: [2.0 * k as f32, 0.0],
+                    along: 2.0 * k as f32,
+                    half: 3.0,
+                    level: 100.0,
+                    ..Vertex::default()
+                })
+                .collect();
+            let ground = |x: f32, z: f32| {
+                let off = z.abs() - 3.0;
+                let foot = if (x / 8.0).fract() < 0.7 { 0.3 } else { 0.8 };
+                let up = foot * off.min(4.0) + 1.4 * (off - 4.0).clamp(0.0, 10.0);
+                100.0 + (up + climb * (off - 14.0).max(0.0)).min(70.0)
+            };
+            cut_banks(&mut line, 1.0, ground, |_| 3.0);
+            for v in &line {
+                let run = v.banks.map(|b| b.run);
+                assert!(run.iter().all(|&r| r < 25.0), "{run:?} at {climb}");
+            }
         }
     }
 }

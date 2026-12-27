@@ -644,7 +644,8 @@ fn lane() -> (Roads, NoiseSource) {
 
 /// Two roads that end at a place run on into one another there, by no
 /// tighter a bend than `cost.radius`, whichever way each comes to it; where
-/// that leaves no room, the place is named. Roads already in line stay so.
+/// that leaves no room they are laid all the same, and the place and the bend
+/// it has are told. Roads already in line stay so.
 #[test]
 fn roads_run_on_through_the_places_they_join() {
     let run = |(roads, noise): (Roads, NoiseSource)| {
@@ -670,10 +671,14 @@ fn roads_run_on_through_the_places_they_join() {
 
     let (mut wide, hills) = lane();
     wide.network.cost.radius = 300.0;
-    let refused = run((wide, hills)).unwrap_err();
+    let roads = run((wide, hills)).unwrap();
+    assert_eq!(roads.len(), 2);
+    let tight: Vec<_> = roads.iter().flat_map(|r| &r.tight).collect();
+    let there = |t: &&&[f32; 3]| hypot(f64::from(t[0]) - 40.0, f64::from(t[1]) - 10.0) < 2.5;
+    let at = tight.iter().find(there);
     assert!(
-        refused.contains("(40.0, 10.0)") && refused.contains("300.0 m"),
-        "{refused}"
+        at.is_some_and(|t| (0.0..291.0).contains(&t[2])),
+        "{tight:?}"
     );
 
     let (mut straight, mut flat) = lane();
@@ -683,5 +688,89 @@ fn roads_run_on_through_the_places_they_join() {
     assert_eq!(roads.len(), 2);
     for s in roads.iter().flat_map(|r| &r.stations) {
         assert!((s[2] - 20.0).abs() < 1e-3, "{s:?} off the line");
+    }
+}
+
+/// A routed road bends no tighter than `cost.radius` anywhere along it, a
+/// place other roads join it at too; where there is no room for that it is
+/// laid all the same, and says where and how wide.
+#[test]
+fn roads_bend_no_tighter_than_asked_anywhere() {
+    let run = |seed: u32, points: &[[f64; 2]], radius: f32| {
+        let (mut roads, hills) = lane();
+        roads.points = points.to_vec();
+        roads.network.cost.bridge = 40.0;
+        roads.network.cost.radius = radius;
+        let recipe = Recipe {
+            columns: 121,
+            rows: 121,
+            size: [480.0, 480.0],
+            seed,
+            sea: None,
+            control: None,
+            holes: None,
+            source: Source::Noise(hills),
+            steps: vec![Step::Roads(roads)],
+        };
+        recipe.run(&mut NoStore, &mut |_, _| {}).unwrap().roads
+    };
+    // Its tightest bend over steps of a metre, clear of its ends.
+    let tightest = |road: &Road| {
+        let mut line: Vec<[f64; 2]> = Vec::new();
+        for w in road.stations.windows(2) {
+            while (line.len() as f32) < w[1][3] {
+                let t = f64::from((line.len() as f32 - w[0][3]) / (w[1][3] - w[0][3]));
+                let at = |k: usize| f64::from(w[0][k]) + f64::from(w[1][k] - w[0][k]) * t;
+                line.push([at(0), at(2)]);
+            }
+        }
+        (line.windows(3))
+            .map(|w| {
+                let side = |i: usize, j: usize| hypot(w[j][0] - w[i][0], w[j][1] - w[i][1]);
+                let twice = (w[1][0] - w[0][0]) * (w[2][1] - w[0][1])
+                    - (w[1][1] - w[0][1]) * (w[2][0] - w[0][0]);
+                side(0, 1) * side(1, 2) * side(0, 2) / (2.0 * twice.abs()).max(1e-9)
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    // One that turned back midway, one where another road joins it.
+    let networks: [(u32, &[[f64; 2]]); 2] = [
+        (
+            14,
+            &[
+                [-42.0, 127.0],
+                [37.0, 193.0],
+                [24.0, 184.0],
+                [209.0, -125.0],
+                [149.0, 209.0],
+            ],
+        ),
+        (
+            47,
+            &[
+                [3.0, 199.0],
+                [183.0, -127.0],
+                [-36.0, 164.0],
+                [186.0, 105.0],
+                [-74.0, 79.0],
+            ],
+        ),
+    ];
+    for (seed, points) in networks {
+        for (k, road) in run(seed, points, 6.0).iter().enumerate() {
+            let bend = tightest(road);
+            assert!(bend > 5.0, "seed {seed}, road {k}: a bend of {bend:.2} m");
+            assert!(road.tight.is_empty(), "seed {seed}, road {k}");
+        }
+    }
+
+    let roads = run(14, &[[100.0, -100.0], [100.0, -20.0]], 60.0);
+    let tight: Vec<_> = roads.iter().flat_map(|r| &r.tight).collect();
+    assert!(!tight.is_empty());
+    for [x, z, radius] in tight {
+        assert!(
+            *radius > 0.0 && *radius < 0.97 * 60.0,
+            "{radius} m at ({x}, {z})"
+        );
     }
 }

@@ -1,11 +1,11 @@
-// og api list --json | bun -i scripts/showcase-api.ts [showcase directory]
+// og api list --json | bun -i showcase/api.ts [directory of games]
 // Direct references only. A hit does not prove execution; indirect uses can be missed.
 import ts from "typescript@5.9.3";
 import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import * as engine from "@origingame/engine";
 
-const root = resolve(process.argv[2] ?? "showcase");
+const root = resolve(process.argv[2] ?? import.meta.dir);
 const api = await Bun.stdin.json();
 const games = readdirSync(root).filter(g => Bun.file(join(root, g, "project.ts")).size > 0).sort();
 if (!games.length) throw Error(`No projects in ${root}`);

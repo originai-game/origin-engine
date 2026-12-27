@@ -450,9 +450,10 @@ pub(crate) fn groups(a: &Assets, scene: &LoadedScene) -> BTreeSet<String> {
 
 pub(crate) fn prepared(a: &Assets, rs: &RenderState, scene: &LoadedScene) -> Prepared {
     // Pipelines: the pairs loaded ahead stay listed until a frame finds
-    // them made (`crate::engine::tick`). No frame is drawn where only
-    // captures are, and a capture waits for what it draws: none waits there.
-    let compiling = !rs.scene.objects.prepare.is_empty() && !rs.display.capture_only;
+    // them made (`crate::engine::tick`). Where no frame
+    // is drawn but captures, which wait for what they draw, none waits.
+    let compiling =
+        !rs.scene.objects.prepare.is_empty() && !crate::present::display::draws_none(rs);
     let mut busy = a.closure_fetching(scene) || (rs.backend.is_some() && compiling);
     let mut no = None;
     let boot = |owner: usize, id: &str| a.source(id, Some(owner)).ok() == a.default_bundle;

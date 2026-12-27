@@ -14,7 +14,7 @@
 // - anything else (another `og`, another engine build, not a call, a foreign source or
 //   origin) gets no result and no error.
 //
-// A publish build serves the 7 player members (hello, tick, state, pick,
+// A publish build serves the 8 player members (hello, tick, state, pick, pick_ui,
 // entity, input, capture): `pause`, `resume`, `advance`, `bounds`, `patch`,
 // `ui` and `uiAct` answer `unsupported` there; a dev (Stage) build serves them all.
 
