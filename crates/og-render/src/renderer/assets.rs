@@ -873,7 +873,7 @@ impl Renderer {
                 hair: material.hair > 0.0,
                 only_hair: material.is_only_hair(),
                 eye: material.irisRadius > 0.0,
-                layered: material.has_layers(),
+                layers: material.layers(),
                 scatter: if material.subsurface > 0.0
                     && material.hair <= 0.0
                     && !material.is_transparent()
