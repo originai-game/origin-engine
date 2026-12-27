@@ -760,7 +760,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   color = look_flash(color, in.look);
 
   if (debug_normals) { return vec4<f32>(n * 0.5 + 0.5, 1.0); }
-  if (debug_clay) { return vec4<f32>(shaded.direct + shaded.diffuse, 1.0); }
+  if (debug_clay) { return vec4<f32>(exposed(shaded.direct + shaded.diffuse), 1.0); }
   if (frame.light_color.w > 2.5) {
     return vec4<f32>(shaded_debug(shaded, s.albedo, u32(frame.light_color.w + 0.5)), 1.0);
   }

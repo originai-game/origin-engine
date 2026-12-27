@@ -2,12 +2,13 @@
 //! `MaterialStyle.surface`): off at zero, and where it is on a lit ball
 //! takes its bumps (its normal bent in the mesh's own space) instead of
 //! drawing as the plain material. And a physical material's maps, bound as
-//! they came or packed, with near detail over them or none.
+//! they came or packed, with near detail over them or none. And the debug
+//! views of a surface's light, in the frame's exposure.
 
 use glam::{Mat4, Vec3};
 use og_render::{
-    Camera, ColorSpace, Material, MaterialStyle, MaterialSurface, Mips, RenderDesc, RenderScene,
-    StandardMaterial, TextureData, render_to_rgba, shapes,
+    Camera, ColorSpace, DebugView, Exposure, Material, MaterialStyle, MaterialSurface, Mips,
+    RenderDesc, RenderScene, StandardMaterial, TextureData, render_to_rgba, shapes,
 };
 
 fn ball(style: MaterialStyle) -> RenderScene {
@@ -122,4 +123,51 @@ fn one_map_bound_as_it_came_draws_as_its_pack_with_near_detail_and_without() {
     );
     let shown = apart(&flat, &near);
     assert!(shown > 20, "the near detail is not drawn: {shown}");
+}
+
+/// The mean of a debug view of the ball's light, under a light `stops` darker
+/// and an exposure as much higher.
+fn light_view(view: DebugView, stops: f32) -> f32 {
+    let mut scene = ball(MaterialStyle::default());
+    // Half a metal: as much for the reflections as for the diffuse light.
+    scene.objects.instances[0].material = scene.add_material(Material {
+        metallic: 0.5,
+        ..Default::default()
+    });
+    // From the camera's side.
+    scene.lighting.light.direction_to_light = Vec3::new(0.4, 0.6, 1.0);
+    scene.lighting.light.intensity *= (-stops).exp2();
+    scene.lighting.environment.intensity *= (-stops).exp2();
+    scene.frame.camera.exposure = Exposure::Manual { ev: stops };
+    scene.frame.debug = view;
+    let desc = RenderDesc {
+        width: 192,
+        height: 144,
+        ..Default::default()
+    };
+    let image = render_to_rgba(&desc, &scene).expect("renders");
+    // The ball alone: the background has no light to show.
+    let ball = (60..84).flat_map(|y| (84..108).map(move |x| (y * 192 + x) * 4));
+    let sum: u32 = (ball.flat_map(|at| &image.pixels[at..at + 3]))
+        .map(|&v| u32::from(v))
+        .sum();
+    sum as f32 / (24 * 24 * 3) as f32
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn the_light_views_show_a_night_as_the_exposure_does() {
+    for view in [
+        DebugView::DirectLight,
+        DebugView::IblDiffuse,
+        DebugView::IblSpecular,
+        DebugView::Clay,
+    ] {
+        let (day, night) = (light_view(view, 0.0), light_view(view, 8.0));
+        assert!(day > 4.0, "{view:?} shows no light by day: {day}");
+        assert!(
+            (day - night).abs() < 2.0,
+            "{view:?} is {day} by day and {night} by night"
+        );
+    }
 }
