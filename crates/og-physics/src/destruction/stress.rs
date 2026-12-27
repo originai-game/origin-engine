@@ -326,10 +326,7 @@ impl StressProcessor {
             }
             *budget = budget.saturating_sub(forces.len() as u64);
             work.taken += 1;
-            if self.descend(&mut work, &mut z, &mut s)
-                && work.taken < cap
-                && work.residual.iter().map(|v| v.dot(*v)).sum::<f32>() > 1e-4 * enough
-            {
+            if self.descend(&mut work, &mut z, &mut s) > 1e-4 * enough && work.taken < cap {
                 continue;
             }
             work.last = 0.0;
@@ -357,8 +354,9 @@ impl StressProcessor {
         }
     }
 
-    /// The joint forces' balance on each node.
-    fn on_nodes(&self, out: &mut [AngLin6], y: &[AngLin6]) {
+    /// The joint forces' balance on each node. Accumulate squared norms
+    /// as we write the vectors, in the same order as a separate dot pass.
+    fn on_nodes(&self, out: &mut [AngLin6], y: &[AngLin6]) -> f32 {
         out.fill(AngLin6::default());
         for (c, y) in self.couplings.iter().zip(y) {
             let (lin, ang) = (y.lin * c.lin, c.twist * y.ang);
@@ -368,34 +366,40 @@ impl StressProcessor {
             out[b].lin -= lin;
             out[b].ang -= ang + c.offset[1].cross(lin);
         }
+        let mut norm = 0.0;
         for (o, s) in out.iter_mut().zip(&self.scale) {
             o.lin *= s[0];
             o.ang *= s[1];
+            norm += o.dot(*o);
         }
+        norm
     }
 
     /// The transpose of [`Self::on_nodes`].
-    fn on_joints(&self, out: &mut [AngLin6], x: &[AngLin6], scaled: &mut [AngLin6]) {
+    fn on_joints(&self, out: &mut [AngLin6], x: &[AngLin6], scaled: &mut [AngLin6]) -> f32 {
         for ((v, x), s) in scaled.iter_mut().zip(x).zip(&self.scale) {
             v.ang = x.ang * s[1];
             v.lin = x.lin * s[0];
         }
+        let mut norm = 0.0;
         for (o, c) in out.iter_mut().zip(&self.couplings) {
             let [a, b] = c.node.map(|n| scaled[n as usize]);
             *o = AngLin6 {
                 ang: c.twist.transpose() * (a.ang - b.ang),
                 lin: (a.lin - b.lin + a.ang.cross(c.offset[0]) - b.ang.cross(c.offset[1])) * c.lin,
             };
+            norm += o.dot(*o);
         }
+        norm
     }
 
     /// One conjugate gradient step on the normal equations (Golub and
-    /// Van Loan §11.3.9, as Blast's `math/cgnr.h`).
-    fn descend(&self, work: &mut Progress, z: &mut [AngLin6], s: &mut [AngLin6]) -> bool {
-        self.on_joints(z, &work.residual, s);
-        let z_sq: f32 = z.iter().map(|v| v.dot(*v)).sum();
+    /// Van Loan §11.3.9, as Blast's `math/cgnr.h`). Returns the squared
+    /// residual, or zero when the direction cannot advance the solve.
+    fn descend(&self, work: &mut Progress, z: &mut [AngLin6], s: &mut [AngLin6]) -> f32 {
+        let z_sq = self.on_joints(z, &work.residual, s);
         if z_sq <= 0.0 {
-            return false;
+            return 0.0;
         }
         if work.last == 0.0 {
             work.direction.copy_from_slice(z);
@@ -406,19 +410,20 @@ impl StressProcessor {
             }
         }
         work.last = z_sq;
-        self.on_nodes(s, &work.direction);
-        let s_sq: f32 = s.iter().map(|v| v.dot(*v)).sum();
+        let s_sq = self.on_nodes(s, &work.direction);
         if s_sq <= 0.0 {
-            return false;
+            return 0.0;
         }
         let mu = z_sq / s_sq;
         for (y, p) in work.y.iter_mut().zip(&work.direction) {
             *y = y.madd(mu, *p);
         }
+        let mut norm = 0.0;
         for (r, s) in work.residual.iter_mut().zip(s) {
             *r = r.madd(-mu, *s);
+            norm += r.dot(*r);
         }
-        true
+        norm
     }
 }
 
