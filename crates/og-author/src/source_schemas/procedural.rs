@@ -292,6 +292,11 @@ input! {
     /// instance set of 32 bytes a copy (`<id>#instances`), drawn, collided
     /// with or spawned per kind. Array counts, field names, terrain
     /// surface and holes are checked when the scatter is expanded.
+    /// A wood is one of its `stands`: trees of every age, the young in the
+    /// gaps, the dead standing and lying among them, bushes and ferns in
+    /// their shade, all grown from each other. Layers know the ground and
+    /// not each other, so trees, saplings and logs laid a layer each stand
+    /// as strangers.
     #[schemars(extend("x-og-aliases" = "place trees, scatter objects, foliage placement, forest, rocks on terrain, instances on the ground, procedural placement, populate a world, Poisson scatter, rule-based placement, species, density by slope, exclusion zones, Unreal PCG, Houdini scatter, erase trees in an area, pin an instance, hand-placed props"))]
     ScatterInput {
         /// What the copies are, by index (a point's or layer's `kind`).
@@ -299,12 +304,20 @@ input! {
         kinds: Vec<ScatterKind>,
         /// Copies at given places.
         points: Option<Vec<ScatterPoints>>,
-        /// Copies placed by rules over the terrain (`project`) or `area`.
+        /// Copies placed by rules over the terrain (`project`) or `area`,
+        /// each layer by itself: of the others it knows only their
+        /// footprints. For what lives by the ground and not by its
+        /// neighbours: stones, posts, props. Trees, their young, their dead
+        /// and what grows under them are `stands`.
         layers: Option<Vec<Desc<wire::PlaceLayer, ScatterLayer>>>,
         /// Woods grown through the years instead of laid out: young trees
         /// come up in thickets where light falls, crowd and shade each other
         /// out, die, stand dead, fall and leave gaps. The way to a wood that
-        /// does not look planted; layers, for what grows among it.
+        /// does not look planted, one stand for all that grows there: a
+        /// species' `forms` are its young and its grown plant, `snag`,
+        /// `log` and `stump` its dead. `years` sets its age, from thicket to
+        /// old wood; a disturbance fells or blows down a part and the young
+        /// come up in it.
         stands: Option<Vec<ScatterStand>>,
         /// Without `project`, the ground layers place over: x and z from
         /// -area / 2 to area / 2 at y 0.

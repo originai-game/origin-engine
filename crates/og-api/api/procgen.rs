@@ -477,7 +477,7 @@ pub struct PlaceResult {
     pub reach: f64,
 }
 
-/// Instances placed by rules (density from fields, variable-radius Poisson, species by priority and footprint, clusters, exclusions, alignment to the ground), seamless across tiles with a halo. The placement kernel the renderer's ground cover grows by: integer arithmetic, the same instances on every host.
+/// Instances placed by rules (density from fields, variable-radius Poisson, species by priority and footprint, clusters, exclusions, alignment to the ground), seamless across tiles with a halo. The placement kernel the renderer's ground cover grows by: integer arithmetic, the same instances on every host. Layers know the ground and each other's footprints alone: a wood whose young stand in its gaps and whose dead lie among it is og.procgen.succession's.
 #[og::aliases(
     "place trees, scatter by rules, procedural placement, foliage placement, species, biome scatter, PCG, Houdini scatter, density map, exclusion zones, forest, erase trees, pin instance, hand placed, clearing"
 )]
@@ -4334,7 +4334,7 @@ pub struct PlantDesc {
     pub loss: PlantLossDesc,
     /// How far plants of this description differ. Applies to named kinds too.
     pub variation: PlantVariationDesc,
-    /// Which of the unlike plants this description grows: 0 as it is written, 1 and on what age, neighbours, light from one side and storms make of the same species, in the same bark and leaves. A `file.model` plant's `variants` cooks them as a set.
+    /// Which of the unlike plants this description grows: 0 as it is written, 1 and on what age, neighbours, light from one side and storms make of the same species, in the same bark and leaves. A `file.model` plant cooks several as a set by itself (its `variants`).
     #[og::max(1024)]
     pub individual: u32,
     /// Branching levels beyond the trunk (0 to 3).
@@ -4469,7 +4469,7 @@ pub struct PlantMeshResult {
     pub levels: List<PlantMeshLevel>,
 }
 
-/// Grow a deterministic procedural tree, shrub or flower into GPU-ready TypedArray mesh buffers (pass directly to og.render.bufferGeometry).
+/// Grow one tree, shrub or flower while the game runs, into GPU-ready TypedArray mesh buffers (pass directly to og.render.bufferGeometry); the same desc grows the same plant. Plants a level is built with are content instead: a `file.model` plant cooks to a set of unlike individuals with their levels and impostors, and a `file.scatter` whose `stands` name those models grows them into a wood of old, young and dead trees with its undergrowth. `og api show file:scatter` has such a wood to copy.
 #[og::aliases("procedural tree, generate plant, foliage mesh, ez-tree, bush")]
 #[og::returns("Refused if parameters are invalid or exceed branch/leaf limits.")]
 pub fn plant(

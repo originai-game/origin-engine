@@ -17,7 +17,7 @@ const crate = (name: string, position: [number, number, number], kind: "fixed" |
 export default file.scene({
   name: "Camp",
   entities: [
-    { name: "woods", scene: ref("base/scatter/pines") },
+    { name: "woods", scene: ref("base/scatter/wood") },
     crate("stores", [-20, 8, 10], "dynamic"),
     {
       ...crate("table", [-18, 8, 10], "fixed"),
