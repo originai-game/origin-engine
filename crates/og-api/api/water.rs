@@ -177,6 +177,12 @@ pub struct Lake {
     #[og::unit(ratio)]
     #[og::tunable]
     pub exposure: f32,
+    /// How far over its level the ground round it draws its water up: dark to there, and glossy with it in the lowest tenth. Rock and gravel 0, sand 0.05, mud, clay and peat 0.1 to 0.4. Drawn only.
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub seep: f32,
 }
 
 /// An og.Water's form: a river along a path (og.path; its heights the water's level), width across, its current speed mid-stream slowing to nothing at the banks; og.Buoyancy bodies drift with it in the tick. Where the path drops steeper than 45 degrees, and farther than the water is deep (1/10 of the width), the water falls: the renderer draws the curtain, the plunge pool, the mist and the spray. A dam or a sill in its bed holds it back wherever it is thicker than 1/32 of the width there (down to 1/128 where the river is short enough to be solved finer); a thinner one may leak. Needs an og.Water on the same entity.

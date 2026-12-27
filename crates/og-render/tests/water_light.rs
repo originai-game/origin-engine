@@ -201,6 +201,7 @@ fn water_is_lit_as_itself_and_not_as_the_water_behind_it() {
             form: WaterForm::Lake(LakeForm {
                 outline: LakeOutline::Rect(size),
                 exposure: 0.0,
+                seep: 0.0,
             }),
             ..Default::default()
         };
@@ -278,6 +279,7 @@ fn a_lake_mirrors_the_same_where_only_what_it_reads_is_drawn() {
             form: WaterForm::Lake(LakeForm {
                 outline: LakeOutline::Rect(Vec2::new(12.0, 14.0)),
                 exposure: 1.0,
+                seep: 0.0,
             }),
             ..Default::default()
         }];
