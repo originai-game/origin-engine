@@ -451,8 +451,11 @@ fn wave_add(a: WaveSum, b: WaveSum) -> WaveSum {
   return WaveSum(a.s + b.s, a.cov + b.cov, a.j + b.j, a.h + b.h, a.bend + b.bend);
 }
 
-// How far apart a current's ripple packets stand (m).
-const RIPPLE_PACKET = 0.7;
+// How far apart a current's ripple packets stand (m), and how many there are to the
+// render origin's 8192 m grid (og-runtime's RENDER_GRID): numbered over it, a packet
+// is the same one when the origin moves.
+const RIPPLE_PACKET = 0.5;
+const RIPPLE_PACKETS = 16384;
 
 // The field carried along a river's `flow` (m/s, frame xz) at p: two phases of the flow map a half period apart, each
 // the field moved downstream by the flow over its age, crossfaded so each
@@ -495,7 +498,7 @@ fn river_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, river: vec4<f32>, d
       var power = 0.0;
       for (var c = 0u; c < 4u; c++) {
         let corner = vec2f(f32(c & 1u), f32(c >> 1u));
-        let at = vec3i(vec2i(cell + corner), 29);
+        let at = vec3i(vec2i(cell + corner) & vec2i(RIPPLE_PACKETS - 1), 29);
         let weight = mix(1.0 - f, f, corner);
         let share = weight.x * weight.y;
         let turn = 1.4 * (lattice3(at, 1u) - 0.5);
