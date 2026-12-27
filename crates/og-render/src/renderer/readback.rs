@@ -123,7 +123,9 @@ impl Renderer {
     /// calls it until it answers false. The frames are the same either way.
     /// Without `full`, the lit variants with every feature are left out: the
     /// ones frames draw with get theirs in idle frames
-    /// (pipeline_features/variants.rs `Variants::get`).
+    /// (pipeline_features/variants.rs `Variants::get`). So is what a still
+    /// object fades or dissolves with, made before them once `full`: until
+    /// then a frame leaves such an object out, not only a feature of it.
     pub fn warm(&mut self, full: bool) -> bool {
         let r = self.reach;
         let world = r.world;
@@ -135,12 +137,12 @@ impl Renderer {
                 .as_ref()
                 .is_some_and(|g| deferred::warm_one(&[&g.pipeline])))
             || (r.debris && self.rw.instances.debris.warm(&self.device))
+            || self.warm_loaded_materials(full)
             || (full && self.warm_full_lit())
             || (r.terrain && self.world.terrain.get().is_some_and(|t| t.warm(full)))
             || (full && r.scatter && self.world.scatter.get().is_some_and(|s| s.warm()))
             || (r.terrain && r.scatter && self.warm_cover_field())
             || (world && self.warm_plain_lit())
-            || self.warm_loaded_materials()
             || self.warm_loaded_oit()
             || (r.sprites
                 && deferred::warm_one(&[

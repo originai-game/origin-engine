@@ -220,10 +220,11 @@ impl Renderer {
     /// order-independent one in the mode a frame of this size runs. The
     /// prepass ones whether or not the last frame had a depth prepass: a
     /// still menu has none, and the first frame of play, where something
-    /// moves, does. False when none is left ([`Renderer::warm`]): something
+    /// moves, does. The plain ones of a fade only with `fades`. False when
+    /// none is left ([`Renderer::warm`]): something
     /// spawned with a material the game loaded at start then draws its
     /// first frame without compiling.
-    pub(crate) fn warm_loaded_materials(&mut self) -> bool {
+    pub(crate) fn warm_loaded_materials(&mut self, fades: bool) -> bool {
         let (read, loaded, skinned) = std::mem::take(&mut self.rw.loaded);
         let samples = self.samples;
         let oit = self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND);
@@ -244,7 +245,7 @@ impl Renderer {
             })
             .flatten();
         let mut made = false;
-        for b in &loaded {
+        for b in loaded.iter().filter(|b| fades || !b.reveal) {
             let lit = !self
                 .pipeline_jobs(std::slice::from_ref(b), &[], true, true)
                 .is_empty();
