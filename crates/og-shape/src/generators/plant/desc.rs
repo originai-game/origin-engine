@@ -56,6 +56,10 @@ pub struct Level {
     /// Where along its parent the first of them may grow (0..1; unused
     /// for the trunk).
     pub start: f64,
+    /// The rows they stand in round their parent, as [`Leaves::rows`]: 2 a
+    /// flat spray, level with the ground. An evergreen's branchlets stand
+    /// in two whatever this says, its boughs in whorls.
+    pub rows: u32,
 }
 
 /// The volume a crown fills: its limbs bend back into it and stop past it.
@@ -393,6 +397,7 @@ impl Default for Level {
             children: 3,
             angle: 50.0,
             start: 0.3,
+            rows: 0,
         }
     }
 }
@@ -545,6 +550,13 @@ impl Plant {
         })
     }
 
+    /// Whether a level of its branches stands in rows of its own
+    /// ([`Level::rows`]), which a force bends out of level: told none, such
+    /// a plant takes none.
+    pub fn in_rows(&self) -> bool {
+        self.growth != Growth::Evergreen && self.level[1..].iter().any(|l| l.rows > 0)
+    }
+
     /// The limits every plant is held to, whoever describes it: refuses
     /// the first number outside them, naming it.
     pub fn check(&self) -> Result<(), String> {
@@ -582,6 +594,7 @@ impl Plant {
             range(&at("children"), f64::from(l.children), 0.0, 400.0)?;
             range(&at("angle"), l.angle, 0.0, 175.0)?;
             range(&at("start"), l.start, 0.0, 1.0)?;
+            range(&at("rows"), f64::from(l.rows), 0.0, 16.0)?;
         }
         if !self.force_direction.is_finite() {
             return Err("plant force direction must be finite".into());

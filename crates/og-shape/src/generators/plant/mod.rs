@@ -406,6 +406,41 @@ mod tests {
         }
     }
 
+    /// Ways this could fail: a branch's rows are read and its twigs still
+    /// leave it all round, or their turns to the light tilt the spray.
+    #[test]
+    fn a_branch_in_two_rows_grows_a_level_spray() {
+        let mut p = Kind::Oak.plant().0;
+        // How far off the level plane through its parent a twig leaves it,
+        // for its length.
+        let off = |p: &Plant| {
+            let sk = grow::grow(p, &skeleton::check(p).unwrap()).unwrap();
+            let way = |l: &grow::Limb, k: usize| {
+                (l.sections[k + 1].origin - l.sections[k].origin).normalize()
+            };
+            let (mut sum, mut n) = (0.0, 0.0);
+            for l in sk.limbs.iter().filter(|l| l.level >= 2 && !l.dead) {
+                let on = &sk.limbs[l.parent.unwrap().0];
+                let near = |k: &usize| on.sections[*k].origin.distance(l.sections[0].origin);
+                let k = (0..on.sections.len() - 1)
+                    .min_by(|a, b| near(a).total_cmp(&near(b)))
+                    .unwrap();
+                let along = way(on, k);
+                if along.y.abs() < 0.8 {
+                    let above = along.cross(DVec3::Y).normalize().cross(along);
+                    sum += way(l, 0).dot(above).abs();
+                    n += 1.0;
+                }
+            }
+            sum / n
+        };
+        let round = off(&p);
+        p.level[2].rows = 2;
+        p.level[3].rows = 2;
+        let flat = off(&p);
+        assert!(flat < 0.5 * round, "{flat} of {round}");
+    }
+
     /// Ways this could fail: roots stop short, run out over the ground instead
     /// of into it, stand higher than the foot they leave, or never show.
     #[test]

@@ -32,7 +32,7 @@ input!(Plant {
     branch1: Option<Level>,
     branch2: Option<Level>,
     branch3: Option<Level>,
-    /// Direction xyz and bending strength.
+    /// Direction xyz and bending strength. Absent: the kind's own, or a slight pull up; none where a branch level stands in rows, which it would bend out of level.
     force: Option<[f64; 4]>,
     crown: Option<Crown>,
     bark: Option<Bark>,
@@ -115,6 +115,9 @@ input!(Level {
     angle: Option<f64>,
     #[schemars(range(min = 0, max = 1))]
     start: Option<f64>,
+    /// The rows they stand in round their parent: 2 a flat spray, level with the ground, so that boughs near level stand in tiers with the sky between them; 0 anywhere round it. A plant with rows takes no force unless told one. An evergreen's boughs stand in whorls and their branchlets in two rows whatever this says.
+    #[schemars(range(max = 16))]
+    rows: Option<u32>,
 });
 
 input!(Crown {
