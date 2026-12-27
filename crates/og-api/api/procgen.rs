@@ -1065,6 +1065,41 @@ pub struct GulliesDesc {
     pub fadeTop: f32,
 }
 
+/// How ground steeper than loose earth lies weathers: water cuts gullies down it, deeper where more ground drains through them, and the rock between shows its beds (TerrainDesc.strata) as ledges. Gentler ground keeps its height, as do the cliffs, the water and the roads of the stages before. A smooth hillside takes it with the defaults. Material bands read `rock`, where rock shows, and `rubble`, how coarse the scree below it lies. A tiled world takes it at its macro level.
+#[og::desc]
+pub struct SlopesDesc {
+    /// The steepest loose earth lies. Rock shows from here on, all of it 9 degrees steeper.
+    #[og::default(36)]
+    #[og::min(20)]
+    #[og::max(60)]
+    #[og::unit(deg)]
+    pub repose: f32,
+    /// From one gully to the next. Smaller ones branch between them, down to four samples across.
+    #[og::default(28)]
+    #[og::min(1)]
+    #[og::max(10000)]
+    #[og::unit(m)]
+    pub gully: f32,
+    /// How deep the gullies are cut: at 1, two fifths of the way from one to the next. 0: none.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub cut: f32,
+    /// From one ledge up to the next. Where the ground is too steep for its samples to show them, two or more stand as one.
+    #[og::default(8)]
+    #[og::min(0.1)]
+    #[og::max(1000)]
+    #[og::unit(m)]
+    pub bed: f32,
+    /// How far the ledges stand out. 0: none.
+    #[og::default(0.9)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub ledge: f32,
+}
+
 /// CFL-stable mass-conserving talus thermal erosion pass. The ground slumps as loose earth but where TerrainDesc.strata has a hard bed. The scree it lays (what slumps onto a sample and stays) is the materials' `talus` input.
 #[og::desc]
 pub struct ThermalErosionDesc {
@@ -1219,6 +1254,10 @@ pub enum MaterialInput {
     ridge,
     /// Gully floor weight (0 to 1) from that filter, a visual drainage line, not upstream area (`flow`).
     drainage,
+    /// How much of the sample is bare rock (0 to 1), from the slopes stage before: none where loose earth lies, less on a gully's floor than on its spurs.
+    rock,
+    /// How coarse the scree under that rock lies (0 to 1): fine near the rock it fell from, blocks at its toe, 0 where none lies. Paint fine and coarse layers on it, and strew stones on the coarse one.
+    rubble,
 }
 
 /// One condition of a material rule: its input inside [min, max], fading to nothing over `fade` beyond each end. `breakup` (in the input's unit) adds that input's own world-space noise first, so the edge wanders instead of tracing the field's contour; every band on one input shares its noise, so two rules meeting there move together.
@@ -2034,6 +2073,8 @@ pub enum TerrainStage {
     edit(TerrainEditDesc),
     /// Cliffs: each steep band of the ground as it stands cut into a scarp, the ground stepped and a bedded rock face standing over the step, drawn with the terrain. After the corridors, before the materials.
     cliffs(CliffsDesc),
+    /// Hillsides too steep for loose earth cut by gullies, their beds standing out as ledges. After the cliffs, before the materials.
+    slopes(SlopesDesc),
 }
 
 /// How a cliff has aged: og.procgen.weathering's sun, rain and running water over its faces, and water that seeps out between its beds. Streaks and patches are cut finer than its triangles. A cliff takes a few tenths of a second longer to generate, by its area rather than its triangles, and a little longer to draw.
@@ -2447,7 +2488,7 @@ pub struct TerrainDesc {
     pub noise: Option<TerrainNoiseDesc>,
     /// The bedrock its thermal and cliffs stages cut, at both levels of a tiled world (by default level beds and none of them hard).
     pub strata: StrataDesc,
-    /// The steps, in order, in phases: relief (gullies, erosion, thermal, terraces, shore, clamp, channels, preserve), then water, then roads and plots, then materials; edit layers stand anywhere before the materials (after them, only paint).
+    /// The steps, in order, in phases: relief (gullies, erosion, thermal, terraces, shore, clamp, channels, preserve), then water, then roads and plots, then cliffs, then slopes, then materials; edit layers stand anywhere before the materials (after them, only paint).
     pub stages: List<TerrainStage>,
     /// A tiled world: the source and stages above are its macro level over the whole size, and these its detail tiles. Absent, the terrain is one field of columns × rows.
     pub detail: Option<TerrainDetailDesc>,

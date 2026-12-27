@@ -102,6 +102,8 @@ impl Recipe {
         let mut masked: Vec<Port> = Vec::new();
         // The slope of the cliffs whose look the materials decide.
         let mut walls: Option<Port> = None;
+        // The latest slopes step's bare rock and how coarse its scree lies.
+        let mut weathered: Option<[Port; 2]> = None;
         let sea = self.sea;
         let lattice = self.lattice();
         // Edits are metres about the terrain's centre.
@@ -244,6 +246,22 @@ impl Recipe {
                     }
                     at
                 }
+                Step::Slopes(s) => {
+                    let taken = cut.map(|c| c[2]);
+                    let mut inputs = vec![heights];
+                    inputs.extend(taken);
+                    inputs.extend(shore);
+                    inputs.extend(corridor);
+                    let stage = SlopesStage {
+                        steep: *s,
+                        taken: taken.is_some(),
+                        water: shore.is_some(),
+                        corridor: corridor.is_some(),
+                    };
+                    let at = g.add(stage, &inputs)?;
+                    weathered = Some([g.port(at, "bare")?, g.port(at, "coarse")?]);
+                    at
+                }
                 Step::Channels(c) => {
                     let at = g.add(
                         ChannelsStage {
@@ -352,6 +370,8 @@ impl Recipe {
                         water: m.reads(Input::Water),
                         talus: m.reads(Input::Talus),
                         ridges: m.reads_gullies(),
+                        rock: m.reads(Input::Rock),
+                        rubble: m.reads(Input::Rubble),
                         walls: walls.is_some() && m.reads(Input::Slope),
                         longer: size[0].max(size[1]),
                         reach: {
@@ -391,6 +411,13 @@ impl Recipe {
                     }
                     if stage.walls {
                         inputs.extend(walls);
+                    }
+                    for (reads, slot) in [(stage.rock, 0), (stage.rubble, 1)] {
+                        if reads {
+                            let made = weathered
+                                .ok_or("materials: rock and rubble require a slopes stage")?;
+                            inputs.push(made[slot]);
+                        }
                     }
                     let at = g.add(stage, &inputs)?;
                     for port in &PAGES[..pages] {
