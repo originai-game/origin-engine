@@ -126,10 +126,11 @@ pub(super) fn cook(
     } else {
         None
     };
-    // With cards the plant's own leaf material reads their atlas (the full
-    // level's leaves its own tile: broad leaves, needles or white) and draws
-    // every level, cut at half coverage; of a named leaf material a copy
-    // reads it, and the full level keeps the material unless broad.
+    // With cards the plant's own leaf material reads their atlas and draws
+    // every level, cut at half coverage, where a texture cuts its leaves
+    // too (they read the atlas's tile of them). Needles are solid: they keep
+    // the material without it, which needs no fragment to draw their depth,
+    // and a copy reads the atlas, as of a named leaf material unless broad.
     // Material `m` reading the atlas, as `at` (`m` itself, or a new one).
     let atlas_material =
         |m: usize, out: &mut Out<'_>, copy: Option<String>| -> Result<usize, String> {
@@ -173,7 +174,7 @@ pub(super) fn cook(
         ));
     }
     let (full_leaf, cards) = match (leaf, grown.atlas.is_some()) {
-        (Some(m), true) if look.leaf.is_none() => {
+        (Some(m), true) if look.leaf.is_none() && plant::leaf_texture(&desc).is_some() => {
             let own = atlas_material(m, &mut out, None)?;
             (Some(own), Some(own))
         }

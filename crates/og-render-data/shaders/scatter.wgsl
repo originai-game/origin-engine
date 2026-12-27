@@ -288,7 +288,7 @@ fn scatter_shaded(in: ScatterOut, h: Hook, params: Params, base: vec3f, emissive
   let weathered = weather_surface_at(decaled.s, decaled.n, n_geo, in.world, scatter_cavity(in.uv), material.uv[3].w, WEATHER_STANDS);
   s = weathered.s;
   n = weathered.n;
-  if (leaf_cutout()) {
+  if (leaf_lit()) {
     s.roughness = specular_aa(s.roughness, dpdxFine(n_geo), dpdyFine(n_geo));
   }
   let styled = (mode & 8u) == 0u;

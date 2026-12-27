@@ -51,7 +51,12 @@ fn material_face(front: f32) -> f32 {
 }
 
 fn leaf_cutout() -> bool {
-  return material.coat.z > 0.0 && material.emissive.w >= 0.0 && (u32(material.flags.w) & 4u) == 0u;
+  return material.emissive.w >= 0.0 && leaf_lit();
+}
+
+// Whether light passes through the surface, a leaf's, cut or solid.
+fn leaf_lit() -> bool {
+  return material.coat.z > 0.0 && (u32(material.flags.w) & 4u) == 0u;
 }
 
 // Imported masked leaves opt in only with real multisampling. At one
