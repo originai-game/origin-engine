@@ -119,7 +119,10 @@ pub(super) fn wood(
         for strip in 0..wraps as usize {
             // Its strips change over apart, or a line would ring the stem.
             let apart = (strip as f64 * 0.618).fract() * 0.5 * (upper.to - upper.from);
-            let changes = if limb.level > 0 {
+            let changes = if limb.level > 0 && limb.parent.is_none() {
+                // A root wears the bark of the stem's foot.
+                rings.len() - 1
+            } else if limb.level > 0 {
                 0
             } else {
                 rings
