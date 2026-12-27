@@ -595,6 +595,12 @@ impl Arena {
         !self.structure
     }
 
+    /// Whether the last layout that reached `id` gave it a box
+    /// ([`Arena::box_of`]).
+    pub fn placed(&self, id: Id) -> bool {
+        self.nodes[id as usize].slot != DETACHED
+    }
+
     /// Lays out what changed, in a `width` by `height` viewport. Answers
     /// whether anything was laid out; a clean arena returns at once.
     pub fn layout(&mut self, width: f32, height: f32, measure: &mut Measure<'_>) -> bool {
