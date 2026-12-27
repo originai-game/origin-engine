@@ -459,7 +459,8 @@ pub struct PoseMorph {
 )]
 #[og::component]
 pub struct Blendshapes {
-    /// Blink at irregular intervals on named eyelids (eyes_closed_l/r, eyeBlinkLeft/Right or blink). Like emotion and speech, this is a draw-only layer on matching shapes across all primitives, independent of the indexed weights' mesh.
+    /// Blink at irregular intervals on named eyelids (eyes_closed_l/r, eyeBlinkLeft/Right or blink). On by default, and in a posed model without this component too: insert it with autoBlink false for eyes that stay as they are posed, as a corpse's or a sleeper's. Like emotion and speech, this is a draw-only layer on matching shapes across all primitives, independent of the indexed weights' mesh.
+    #[og::default(true)]
     pub autoBlink: bool,
     /// Signed expression: -1 frowns, 0 rests, 1 smiles. Uses named GNM or ARKit targets where present.
     #[og::min(-1)]

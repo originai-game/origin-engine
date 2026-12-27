@@ -521,13 +521,12 @@ pub(crate) fn posed_model(
             Entity::from_bits(entity), Entity::from_bits(ls.source),
         ));
     }
-    let face = (out.mesh != og_anim::NONE)
-        .then(|| {
-            world
-                .get::<og_anim::Blendshapes>(Entity::from_bits(entity))
-                .ok()
-        })
-        .flatten()
+    // (A model without og.Blendshapes blinks by its defaults.)
+    let face = Some(
+        world
+            .get::<og_anim::Blendshapes>(Entity::from_bits(entity))
+            .unwrap_or_default(),
+    )
         .filter(|b| b.auto_blink || b.emotion != 0.0 || b.speech != 0.0);
     let skin = &fx.skins[&info.id];
     let meshes = skin.meshes.as_deref().unwrap_or(&[]);
