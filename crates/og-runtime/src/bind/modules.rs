@@ -427,7 +427,6 @@ pub(crate) fn paused_ui(eng: &Engine, takes: impl FnOnce(&mut og_input::frame::I
     let Some(router) = eng.state.borrow().input_router.clone() else {
         return;
     };
-    let Ok(world) = eng.world_ref() else { return };
     let mut input = {
         let mut router = crate::host::input_router::lock(&router);
         let input = router.build_ui_frame(None, Vec::new());
@@ -435,6 +434,31 @@ pub(crate) fn paused_ui(eng: &Engine, takes: impl FnOnce(&mut og_input::frame::I
         input
     };
     takes(&mut input);
+    still_ui(eng, input);
+}
+
+/// A frame drawn while the clock stands before play began (the page's play
+/// gate): no tick ends to paint the UI again, so what of the default UI
+/// landed since the last one (its icons, the input glyphs) is painted here.
+pub(crate) fn landed_ui(eng: &Engine) {
+    crate::present::ui::pack_images(eng.id);
+    let outdated = eng
+        .render
+        .borrow_detached()
+        .ui
+        .as_ref()
+        .is_some_and(|ui| ui.outdated());
+    if outdated {
+        still_ui(eng, Default::default());
+    }
+}
+
+/// The UI presented between ticks, at the last tick's time, with `input`.
+fn still_ui(eng: &Engine, input: og_input::frame::InputFrame) {
+    let Some(router) = eng.state.borrow().input_router.clone() else {
+        return;
+    };
+    let Ok(world) = eng.world_ref() else { return };
     let css = viewport_of(eng.id);
     let unit = unit_of(eng, &css);
     {

@@ -264,6 +264,10 @@ fn frame_here(
     if ticks > 0 {
         eng.state.borrow_mut().step_ms = step_ms(eng, t0) / f64::from(ticks);
     }
+    // Handed no time, the page's first screen is drawn again behind the play gate.
+    if elapsed_ms == 0.0 && interval_ms.is_none() && ticks == 0 {
+        super::modules::landed_ui(eng);
+    }
     // The inspector's panel, built between the ticks and the frame: its
     // edits land between ticks (development builds).
     #[cfg(not(feature = "publish"))]
