@@ -433,11 +433,11 @@ impl Default for TerrainLayer {
             macro_color: Vec3::ONE,
             macro_relief: 0.35,
             displacement: 0.0,
-            cell_variation: 0.0,
+            cell_variation: 0.5,
             bedding: 0.0,
             surface_only: false,
-            detail: 0.0,
-            detail_strength: 0.0,
+            detail: 6.0,
+            detail_strength: 0.35,
             surface_tag: 0,
         }
     }
