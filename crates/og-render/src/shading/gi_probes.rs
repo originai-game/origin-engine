@@ -31,8 +31,9 @@
 //! apart, centred [`AHEAD`] of their extent ahead of the camera: on the
 //! world's cells of their spacing, so a camera moving or turning through
 //! a cell's width moves the grid by one plane of probes and the rest keep
-//! what they hold. Cascade `c` updates a `2^c`-th of its probes a frame
-//! (all of them on the first frame). The live regions need no cascades: a
+//! what they hold. Cascade `c` updates a `2^c`-th of its probes a frame, and
+//! all of them in the frame the light leaps ([`leapt`]: a lightning strike).
+//! The live regions need no cascades: a
 //! scene with them and no [`crate::PostEffects::gi`] traces its regions
 //! alone.
 
@@ -190,6 +191,14 @@ impl Settling {
     }
 }
 
+/// Makes `slices` update every probe of the cascades. The live regions keep
+/// their pace: they may hold many times the probes of a frame's budget.
+fn leap(entries: &[Entry], slices: &mut [Slice]) {
+    for s in slices.iter_mut().filter(|s| !entries[s.entry].region) {
+        (s.period, s.phase) = (1, 0);
+    }
+}
+
 /// Keeps of `slices` what a frame has to trace: what each entry's probes
 /// need to settle and, while any settles or the light stirs, a share of one
 /// settled entry's, which take turns. Nothing once every entry has settled
@@ -336,7 +345,7 @@ pub(crate) fn plan(
     let mut slices = Vec::with_capacity(entries.len());
     for (k, e) in entries.iter().enumerate() {
         // After a restart too: a probe starts from its first update's
-        // rays whenever that comes, so nothing traces them all at once.
+        // rays whenever that comes.
         let period = if e.region {
             region_period
         } else if trace.capture {
@@ -1089,16 +1098,31 @@ fn reaching(lights: &[LightDesc], entries: &[Entry], eye: Vec3) -> Vec<LightDesc
     near
 }
 
+fn luma(c: Vec3) -> f32 {
+    c.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(0.0)
+}
+
+/// What the local lights lend a surface two metres off.
+fn power(lights: &[LightDesc]) -> f32 {
+    (lights.iter())
+        .map(|l| 0.25 * luma(l.color) * l.intensity.max(0.0))
+        .sum()
+}
+
+/// Whether the sun and the local lights rose fourfold in a frame: as far as
+/// a probe starts again for (gi_blend.wgsl). The exposure answers at once, so
+/// the planes of probes whose turn comes some frames later would stand in
+/// the picture as black bands.
+fn leapt(was: &[LightDesc], was_sun: Vec3, now: &[LightDesc], sun: Vec3) -> bool {
+    power(now) + luma(sun) > 4.0 * (power(was) + luma(was_sun))
+}
+
 /// How far the local lights went from `was` to `now` under a sun of radiance
 /// `sun`: 1 where half the light there is changed. A lamp in a dark room
 /// goes that far when it is switched; one flash among many lamps, a flame's
 /// flicker or a lantern carried past go a small part of it.
 fn stride(was: &[LightDesc], now: &[LightDesc], sun: Vec3) -> f32 {
-    let luma = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(0.0);
-    // What it lends a surface two metres off.
-    let power = |l: &LightDesc| 0.25 * luma(l.color) * l.intensity.max(0.0);
-    let sum = |of: &[LightDesc]| of.iter().map(power).sum::<f32>();
-    let total = luma(sun) + sum(was).max(sum(now));
+    let total = luma(sun) + power(was).max(power(now));
     let first = (was.iter().zip(now)).take_while(|(a, b)| a == b).count();
     let (was, now) = (&was[first..], &now[first..]);
     let last = (was.iter().rev().zip(now.iter().rev()))
@@ -1117,11 +1141,12 @@ fn stride(was: &[LightDesc], now: &[LightDesc], sun: Vec3) -> f32 {
                     (a, b) => f32::from(u8::from(a != b)),
                 };
                 let share = (moved + turned).min(1.0);
-                (power(a) - power(b)).abs() + share * power(a).min(power(b))
+                let (a, b) = (power(&[*a]), power(&[*b]));
+                (a - b).abs() + share * a.min(b)
             })
             .sum()
     } else {
-        sum(was) + sum(now)
+        power(was) + power(now)
     };
     2.0 * changed / total.max(1e-12)
 }
@@ -1721,7 +1746,11 @@ impl GiProbes {
         let most = |s: &Slice| entries[s.entry].grid.probes().div_ceil(s.period as usize);
         // And one more for the refresh, never past the slice of its entry.
         let refresh = slices.iter().map(most).max().unwrap_or(0);
-        let traced = slices.iter().map(most).sum::<usize>() + refresh;
+        let usual = slices.iter().map(most).sum::<usize>() + refresh;
+        // Or, where the light leaps, every probe of the cascades.
+        let mut whole = slices.clone();
+        leap(&entries, &mut whole);
+        let traced = usual.max(whole.iter().map(most).sum());
         self.rays.fit(device, (traced * rays as usize * 16) as u64);
         self.slots.fit(device, (traced * 4) as u64);
         self.estimator.fit(
@@ -1785,6 +1814,10 @@ impl GiProbes {
             }),
             _ => 1.0,
         };
+        let color = |l: &Illumination| Vec3::from_slice(&l.color);
+        if (c.now.as_ref()).is_some_and(|before| leapt(&was, color(before), &near, color(&light))) {
+            leap(&self.entries, &mut self.slices);
+        }
         for (e, s) in c.entries.iter_mut().zip(&self.slices) {
             e.follow(pace, s.period);
         }

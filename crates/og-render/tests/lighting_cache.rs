@@ -1,8 +1,8 @@
 //! Observe scheduled passes, not the pixels produced by different adapters.
 use glam::{Mat4, Vec3};
 use og_render::{
-    Fog, Material, ReflectionProbe, RenderDesc, RenderScene, RenderTarget, Renderer,
-    SurfaceWeather, shapes,
+    Background, Camera, Exposure, Fog, LightDesc, LightKind, Material, Projection, ReflectionProbe,
+    RenderDesc, RenderScene, RenderTarget, Renderer, SurfaceWeather, Tonemap, shapes,
 };
 
 #[test]
@@ -534,4 +534,72 @@ fn realtime_faces_restore_the_background_without_redrawing_it() {
     scene.objects.instances[0].transform = Mat4::from_translation(Vec3::Z * 4.);
     let moving = draw(&mut scene);
     assert!(moving > held, "the wall must leave the cached draws");
+}
+
+/// The face of a long wall away from a strike behind it, which the ground
+/// before it alone lights, in the strike's first frame: the far probes take
+/// turns, and those whose turn had not come stood as dark bands along it.
+#[test]
+#[ignore = "requires GPU"]
+fn a_strike_lights_the_far_probes_in_its_first_frame() {
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 256,
+        height: 64,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut scene = RenderScene::new();
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 5.0, 0.0),
+        target: Vec3::new(0.0, 5.0, -40.0),
+        projection: Projection::Perspective {
+            fov_y_degrees: 20.0,
+        },
+        exposure: Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+    scene.lighting.environment.intensity = 0.0;
+    scene.lighting.light.intensity = 0.0;
+    scene.look.post.tonemap = Tonemap::None;
+    scene.look.post.bloom = None;
+    scene.look.post.ssr = None;
+    scene.look.post.ao = None;
+    let white = scene.add_material(Material {
+        base_color: [0.8, 0.8, 0.8, 1.0],
+        roughness: 1.0,
+        ..Default::default()
+    });
+    for (size, middle) in [
+        (Vec3::new(200.0, 1.0, 200.0), Vec3::new(0.0, -0.5, 0.0)),
+        (Vec3::new(160.0, 10.0, 1.0), Vec3::new(0.0, 5.0, -40.0)),
+    ] {
+        let block = scene.add_mesh(shapes::cuboid(size));
+        scene.add_instance(block, white, Mat4::from_translation(middle));
+    }
+    scene.lighting.lights.push(LightDesc {
+        kind: LightKind::Point,
+        position: Vec3::new(0.0, 80.0, -60.0),
+        intensity: 10.0,
+        range: 1000.0,
+        ..Default::default()
+    });
+    let mut draw = |scene: &mut RenderScene| {
+        scene.frame.tick += 1;
+        renderer
+            .render(scene, &RenderTarget::Offscreen)
+            .expect("render");
+    };
+    (0..48).for_each(|_| draw(&mut scene));
+    scene.lighting.lights[0].intensity = 40_000.0;
+    draw(&mut scene);
+    let image = renderer.read_offscreen().expect("frame");
+    // The light at half the wall's height, eight columns at a time, short of
+    // the view's sides, where the last cascade ends.
+    let row = &image.pixels.as_chunks::<4>().0[32 * 256 + 32..33 * 256 - 32];
+    let light: Vec<u32> = (row.chunks(8))
+        .map(|c| c.iter().map(|p| u32::from(p[1])).sum::<u32>() / 8)
+        .collect();
+    let (least, most) = (light.iter().min().unwrap(), light.iter().max().unwrap());
+    assert!(*most > 20 && *least * 2 > *most, "{light:?}");
 }
