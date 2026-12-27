@@ -3,7 +3,7 @@
 // crowd's grid lies over the whole field; where stone or oak stands its cells
 // are shut, and where a breach has opened they open, so the flow field turns
 // the whole horde through it.
-import { MATERIAL_BRICK, MATERIAL_WOOD, bool, defineResource, defineSystem, f32, og, u32, type Entity, Navigation, type Vector3, type World } from "@origingame/engine";
+import { Geometry, MATERIAL_BRICK, MATERIAL_WOOD, bool, defineResource, defineSystem, f32, list, og, u32, type Entity, Navigation, type Vector3, type World } from "@origingame/engine";
 import { PASS, outside, pass } from "../lib/ground.ts";
 import { BAYS, BELL, GATE, KEEP, TOWERS, TRESTLE, WALL } from "../lib/plan.ts";
 import { ATTACKER, Blow } from "./blows.ts";
@@ -29,6 +29,8 @@ const YARD = 6;
 
 export const Rampart = defineResource("Rampart", {
   grid: Navigation(), flow: Navigation(),
+  /** The stones a fallen bay lies in, made before the fight. */
+  heap: list(Geometry(), 4),
   gate: f32(GATE_HEALTH), gateDown: bool(false),
   /** Bays open, a bit each in WEAK's order, and the tick to look at them again. */
   open: u32(0), look: u32(0), breaches: u32(0),
@@ -89,6 +91,7 @@ export function startWalls(world: World): void {
   // One bay's worth of stone lies about: what fell before goes under the dust of what falls next.
   budget.maxChunks = 140;
   budget.debrisLifetime = 6;
+  r.heap = [0, 1, 2, 3].map((seed) => must(og.render.rockGeometry(world, { size: { x: 1, y: 0.7, z: 0.8 }, seed: seed + 21, ledges: 0, chips: 18, physics: false })));
   const mortared = must(og.destruction.material(world, MATERIAL_BRICK));
   const asset = must(og.load.gltf(world, "base/models/bay"));
   const dust = must(og.load.vfx(world, "base/fx/stone-dust"));
@@ -138,7 +141,7 @@ function bringDown(world: World, x: number): void {
   must(og.vfx.spawn(world, { asset: must(og.load.vfx(world, "base/fx/wall-fall")), position: { x, y: 0, z: 0 }, seed: world.tick, priority: 4 }));
   // What it was lies in heaps on both sides of the way in, broken small.
   const material = ashlar(world);
-  const heap = [0, 1, 2, 3].map((seed) => must(og.render.rockGeometry(world, { size: { x: 1, y: 0.7, z: 0.8 }, seed: seed + 21, ledges: 0, chips: 18, physics: false })));
+  const { heap } = must(world.resource(Rampart));
   for (let i = 0; i < 46; i++) {
     const r = (k: number) => { const v = Math.sin((i + x) * 37.7 + k * 91.3) * 43758.5; return v - Math.floor(v); };
     const side = i % 2 === 0 ? -1 : 1, size = 0.22 + 0.75 * r(1) * r(2);
