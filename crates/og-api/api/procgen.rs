@@ -4094,6 +4094,9 @@ pub struct PlantLevelDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub start: f32,
+    /// The rows they stand in round their parent: 2 a flat spray, level with the ground, so that boughs near level stand in tiers with the sky between them; 0 anywhere round it. A plant with rows takes no force unless told one. An evergreen's boughs stand in whorls and their branchlets in two rows whatever this says.
+    #[og::max(16)]
+    pub rows: u32,
 }
 
 /// A broad leaf's outline: its lobes, teeth, tip and base. A plant paints four leaves by it, each a little unlike the others. An oak's is {lobes: 4, lobeDepth: 0.42, lobeRound: 0.9, veinAngle: 48, teeth: 0, widest: 0.62, tip: 0.15, base: 0.55}, a birch's {teeth: 14, toothDepth: 0.16, widest: 0.3, tip: 0.65}.
@@ -4389,11 +4392,8 @@ pub struct PlantDesc {
     /// Tropism / gravity bend direction.
     #[og::default(0, 1, 0)]
     pub forceDirection: Vector3,
-    /// Tropism bend strength (negative droops boughs downward).
-    #[og::default(0.015)]
-    #[og::min(-2)]
-    #[og::max(2)]
-    pub forceStrength: f32,
+    /// Tropism bend strength, -2 to 2 (negative droops boughs downward). None: 0.015, or 0 where a branch level stands in rows, which it would bend out of level.
+    pub forceStrength: Option<f32>,
     /// Optional foliage leaves (pass {} for standard broadleaf leaves; omit or null for bare winter wood).
     pub leaves: Option<PlantLeavesDesc>,
     /// Optional flowers on terminal shoots.

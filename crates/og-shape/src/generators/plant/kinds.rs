@@ -78,6 +78,7 @@ fn lv(
         children,
         angle,
         start,
+        rows: 0,
     }
 }
 
