@@ -2,6 +2,8 @@
 // and its waters. The trees and boulders are the scene's scatter.
 import { og, type Entity, type World } from "@origingame/engine";
 import { MOUNTAINS } from "../lib/route.ts";
+import { STAGE } from "../lib/stage.ts";
+import { headingAt, pointAt } from "./course.ts";
 import { must } from "./must.ts";
 import { startWaters } from "./waters.ts";
 
@@ -69,4 +71,38 @@ export function startGround(world: World): Entity {
   const stones = cover("stones", { layers: bit(TRACK, LOOSE), seed: 23, minScale: 0.012, maxScale: 0.065, scaleSkew: 1.7, scaleJitter: 0.3, tilt: 40, align: 0.5, sink: 0.2, colorVariation: 0.45 });
   must(world.insert(stones, og.CoverMesh, { geometry, material: pebble, density: 20 }));
   return ground;
+}
+
+/** The two lines the cars before this one have worn, either side of the road's middle, and how wide they are. */
+const RUTS = [-0.875, 0.875], RUT = 0.62;
+
+/** Once the road is known: the mud those cars squeezed out of their ruts, in broken, slumped banks along both sides of each. */
+export function startRutBanks(world: World): void {
+  const data = must(og.terrain.load(world, "base/terrain/valley")).data;
+  const [from, to] = [STAGE.along.mud[0]! + 2, STAGE.along.mud[1]! - 2], middle = pointAt(world, (from + to) / 2), STEP = 0.14, ACROSS = 10;
+  const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
+  const at = (x: number, z: number, wave: number) => must(og.procgen.noise({ seed: 19, frequency: 1 / wave }, x, 0, z));
+  for (const rut of RUTS) for (const side of [-1, 1]) {
+    const first = positions.length / 3, rows = Math.floor((to - from) / STEP);
+    for (let r = 0; r <= rows; r++) {
+      const d = from + r * STEP, p = pointAt(world, d), h = headingAt(world, d), cos = Math.cos(h), sin = Math.sin(h);
+      const swell = Math.max(0, 0.55 + 0.9 * at(p.x + rut * 31, p.z + side * 17, 2.6)) * Math.min(1, (d - from) / 5, (to - d) / 5);
+      const wander = 0.09 * at(p.x + side * 9, p.z + rut * 13, 1.7), wide = 0.3 + 0.22 * swell;
+      for (let a = 0; a <= ACROSS; a++) {
+        // Steep towards the wheel that pushed it up, falling away outside.
+        const t = a / ACROSS, off = rut + wander + side * (RUT / 2 + t * wide), x = p.x - cos * off, z = p.z + sin * off;
+        const lump = 0.75 + 0.5 * at(x, z, 0.3), rise = 0.1 * swell * lump * Math.sin(Math.PI * t ** 0.7) ** 2;
+        positions.push(x - middle.x, must(og.terrain.sample(world, { data, x, z })).height + rise - 0.02 - middle.y, z - middle.z);
+        uvs.push(x / 1.3, z / 1.3);
+        if (r < rows && a < ACROSS) {
+          const k = first + r * (ACROSS + 1) + a, l = k + ACROSS + 1;
+          indices.push(...(side > 0 ? [k, k + 1, l, k + 1, l + 1, l] : [k, l, k + 1, k + 1, l, l + 1]));
+        }
+      }
+    }
+  }
+  const geometry = must(og.render.bufferGeometry(world, { positions: new Float32Array(positions), uvs: new Float32Array(uvs), indices: new Uint32Array(indices), physics: false }));
+  const material = must(og.render.standardMaterial(world, { map: must(og.load.texture(world, "base/ground/mud")), normalMap: must(og.load.texture(world, "base/ground/mud-normal")), color: { r: 0.8, g: 0.78, b: 0.76 }, roughness: 0.42 }));
+  const banks = must(world.spawn({ name: "rut-banks", position: middle }));
+  must(world.insert(banks, og.Mesh, { geometry, material, castShadow: true }));
 }

@@ -1,11 +1,11 @@
 // What the wheels throw off the ground: dust and stones while it is dry, clods
-// once it is soaked. The water throws its own spray.
+// and brown water once it is soaked. Clear water throws its own spray.
 import { defineSystem, og, quat, type World } from "@origingame/engine";
 import { Surface } from "./ground.ts";
 import { must } from "./must.ts";
 import { Ride, WHEELS } from "./car.ts";
 
-const KINDS = ["dust", "stones", "mud"] as const;
+const KINDS = ["dust", "stones", "mud", "slurry"] as const;
 /** Turns an emitter's way, +Y, up and back from the wheel. */
 const BACK = quat.fromEuler({ x: -0.95, y: 0, z: 0 });
 
@@ -31,8 +31,11 @@ export const WheelEffects = defineSystem(
     wheels.value.forEach((w, i) => {
       const depth = must(og.physics.water(world, { x: w.position.x, y: w.position.y - 0.3, z: w.position.z }))?.depth ?? 0;
       const effort = Math.min(1, speed / 16 + w.slip * 0.6) * (i < 2 ? 0.45 : 1);
-      const off = w.contact && depth < 0.08 ? effort * loose : 0, dry = Math.max(0, 1 - wet * 2.2);
-      const amounts = { dust: off * dry, stones: off * dry * Math.min(1, 0.25 + w.slip), mud: off * Math.max(0, wet * 1.4 - 0.4) };
+      // The bog's water is half mud: the wheels throw it as they throw the ground.
+      const mire = ride.surface === Surface.Mud, off = w.contact && depth < (mire ? 0.4 : 0.08) ? effort * loose : 0, dry = Math.max(0, 1 - wet * 2.2);
+      // Leaf litter and turf hold their dust.
+      const dusty = ride.surface === Surface.Grass ? 0.05 : 1;
+      const amounts = { dust: off * dry * dusty, stones: off * dry * Math.min(1, 0.25 + w.slip), mud: off * Math.max(0, wet * 1.4 - 0.4), slurry: off * (mire ? 0.7 + Math.min(0.3, depth * 4) : Math.max(0, wet - 0.6)) };
       const foot = { x: w.position.x, y: w.position.y - 0.33, z: w.position.z };
       for (const kind of KINDS) {
         const e = world.find(`fx/${kind}/${WHEELS[i]!}`)!;
