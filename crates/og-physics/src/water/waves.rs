@@ -361,11 +361,8 @@ impl Pressed {
         let half = c.half.max(0.5 * CELL * cells);
         let share = c.half.x * c.half.y / (half.x * half.y);
         let heads = c.draft.heads();
-        let mean = heads.iter().sum::<f32>() / heads.len() as f32;
-        // One that was not there, deeper in than it can have come in a tick,
-        // was put there: the water has made room for it.
-        let came = Past::near(past, c, dt).is_none();
-        let rests = came && mean > 3.0 * c.speed.abs() * dt + 0.03;
+        // For one that was put there the water has made room.
+        let rests = Past::near(past, c, dt).is_none() && c.lay_there(dt);
         let strike = c.speed.clamp(-8.0, 0.0) * share;
         let axis = c.axis;
         self.over(c.centre, (half + CELL).length(), |s, cell, d| {
