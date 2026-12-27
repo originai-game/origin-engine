@@ -76,6 +76,7 @@ fn rutted(look: TerrainLook, ruts: Ruts, n: vec3<f32>) -> TerrainLook {
   o.albedo *= max(1.0 + terrain.track.x * dry - terrain.track.w * ruts.loose, 0.0) * (1.0 - 0.5 * slick);
   o.normal = normalize(mix(o.normal, n, terrain.track.y * ruts.pressed));
   o.roughness = mix(o.roughness, 0.4, slick);
-  o.height = o.height * (1.0 - 0.7 * ruts.pressed);
+  // Soft ground lies lowest: a hole fills before the rut it is in.
+  o.height = o.height * (1.0 - mix(0.7, 0.97, ruts.soft) * ruts.pressed);
   return o;
 }

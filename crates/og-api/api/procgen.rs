@@ -3366,6 +3366,23 @@ pub struct CorridorVaryDesc {
     pub rock: f32,
     /// The terrain layer its bare rock paints, 0 to 15; absent paints none.
     pub rockLayer: Option<u32>,
+    /// Potholes: about how many each rut has in 100 m on the lowest ground, half as many on dry. A hole is a stretch of the rut worn wider and deeper, its bed soft: wheels drop into it, the ground's `tracks` draw it dark and the weather's water stands in it first. 0 has none, nor has a road without a rut.
+    #[og::default(0)]
+    #[og::min(0)]
+    #[og::max(20)]
+    pub holes: f32,
+    /// About how long a hole is, 0.7 to 1.3 times this. The ground holds one no finer than its samples: from three of them long it comes out whole.
+    #[og::default(3)]
+    #[og::min(0.5)]
+    #[og::max(20)]
+    #[og::unit(m)]
+    pub holeLength: f32,
+    /// How deep a hole is under the rut.
+    #[og::default(0.12)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(m)]
+    pub holeDepth: f32,
 }
 
 /// The ground after a conform, and where it lies under the line.
