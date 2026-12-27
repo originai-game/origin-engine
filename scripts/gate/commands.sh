@@ -280,8 +280,12 @@ wasm_bindgen_one() {
   rm -rf "$dir"
   wasm_product bindgen "$name" "$raw" "$dir" \
     wasm-bindgen --target web --out-dir "$dir" --out-name "$out" "$raw" || return 1
+  # Release modules only: ordered, and their glue minified as play.js and game.js are.
   case "${OG_WASM_PROFILE:-}:$name" in
-    wasm:*-publish|wasm:*-lanes) wasm_order "$dir/${out}_bg.wasm" || return 1 ;;
+    wasm:*-publish|wasm:*-lanes)
+      wasm_order "$dir/${out}_bg.wasm" || return 1
+      bun build --minify --target browser --external '*' "$dir/$out.js" --outfile "$dir/$out.min.js" >/dev/null \
+        && mv -f "$dir/$out.min.js" "$dir/$out.js" || return 1 ;;
   esac
   # Keep the named output for symbolication; measure and run the player bytes.
   case "$name" in
