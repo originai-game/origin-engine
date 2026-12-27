@@ -433,6 +433,7 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
         leaf_kind: leaf_kind(full.leaf_kind),
         translucency: look.translucency,
         leaf_season: look.season,
+        moss: plant::moss_tint(&spec).map(colour),
         textures: wire::PlantTextures {
             leaf_normal,
             finish,

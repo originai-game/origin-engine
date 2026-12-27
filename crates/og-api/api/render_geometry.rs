@@ -142,6 +142,8 @@ pub struct GeometryFoliageDesc {
     pub crown: Option<PlantCrown>,
     /// How its leaves follow the year (PlantMeshResult.leafSeason).
     pub season: LeafSeason,
+    /// Of a mossy plant's wood, what moss makes of its vertex colour on the side away from the noon sun, over as much as their alpha says (PlantMeshResult.moss). Null: none.
+    pub moss: Option<Color>,
 }
 
 /// Give a geometry foliage (desc), or take it away (null): copies an og.CoverMesh draws of it then sway with og.Wind and their leaves follow og.Season, as a cooked plant model's copies do. An og.Mesh draws it as before: only cooked models' clustered meshes sway and turn as og.Mesh. og.render.updateGeometry takes it away: set it again after.

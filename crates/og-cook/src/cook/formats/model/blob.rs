@@ -587,6 +587,7 @@ pub fn cook(
                             } else {
                                 (1.0, [0.0; 3])
                             };
+                            let [moss_r, moss_g, moss_b] = super::primitive::wood_moss(&prim);
                             foliage_rows.push(FoliageRow {
                                 primitive: prims.len() as u32,
                                 stream_offset: foliage.len() as u32,
@@ -596,6 +597,9 @@ pub fn cook(
                                 albedo_r,
                                 albedo_g,
                                 albedo_b,
+                                moss_r,
+                                moss_g,
+                                moss_b,
                             });
                             foliage.extend_from_slice(&stream);
                         }

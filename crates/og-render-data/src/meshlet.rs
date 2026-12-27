@@ -373,6 +373,11 @@ pub struct MeshFoliage {
     /// for a model without leaf cards (a trunk's foliage, a sway-only
     /// mesh): read it as "no leaves", not as black leaves.
     pub albedo: Vec3,
+    /// The wood of a mossy plant (`leaves` false): what moss makes of its
+    /// vertex colour, by their alpha on the side away from the sun
+    /// (foliage_canopy.wgsl `wood_moss`). Zero: none, and their alpha is
+    /// opacity.
+    pub moss: Vec3,
     /// Per level of the mesh (its [`MeshClusters`] levels, in order), how
     /// much larger that level draws each leaf about its anchor: a thinned
     /// level of leaf cards keeps fewer leaves, each larger, over the full
@@ -413,7 +418,8 @@ pub const FOLIAGE_LEVEL_SCALES: usize = 8;
 /// vec4 rows of a foliage mesh's header in the vertex pool (meshlet_gpu.rs
 /// `pool_foliage`), before its two rows per vertex: (canopy centre, top),
 /// (flags: 1 leaves, its season, its season shift; the crown's reach,
-/// [`crate::crown::CrownReach::packed`]), (autumn colour, 0),
+/// [`crate::crown::CrownReach::packed`]), (autumn colour, 0; a mossy wood's
+/// moss, 1),
 /// (the second autumn colour, 0), (the crown's half-extents, its
 /// extinction), then the leaf scales of levels 0 to 3 and of 4 to 7.
 pub const FOLIAGE_HEADER_ROWS: u32 = 7;
@@ -456,8 +462,9 @@ impl MeshFoliage {
             || !(self.extinction.is_finite() && self.extinction >= 0.0)
             || !self.crown_reach.0.iter().all(|r| r.is_finite() && *r > 0.0)
             || !(self.albedo.is_finite() && self.albedo.min_element() >= 0.0)
+            || !(self.moss.is_finite() && self.moss.min_element() >= 0.0)
         {
-            return Err("its crown and albedo must be finite and not negative".into());
+            return Err("its crown, albedo and moss must be finite and not negative".into());
         }
         if self.level_scales.len() > FOLIAGE_LEVEL_SCALES
             || !self.level_scales.iter().all(|s| s.is_finite() && *s >= 1.0)
@@ -524,7 +531,12 @@ impl MeshFoliage {
                 s.shift,
                 self.crown_reach.packed(),
             ],
-            Vec3::from(s.autumn_color).extend(0.0).to_array(),
+            // Wood turns to no colour in autumn: its row holds its moss.
+            if self.moss != Vec3::ZERO && !self.leaves {
+                self.moss.extend(1.0).to_array()
+            } else {
+                Vec3::from(s.autumn_color).extend(0.0).to_array()
+            },
             Vec3::from(s.autumn_color2).extend(0.0).to_array(),
             self.crown.extend(self.extinction).to_array(),
         ]

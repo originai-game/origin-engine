@@ -771,3 +771,105 @@ fn a_scattered_mesh_takes_its_clusters_once_an_instance_draws_it() {
     scene.add_instance(mesh, material, Mat4::from_translation(Vec3::X));
     assert_eq!(shown(&scene), (true, true, true));
 }
+
+/// Moss lies on the side of a stem away from the noon sun, whichever way a
+/// copy or an instance is turned.
+#[test]
+#[ignore = "requires GPU"]
+fn moss_keeps_to_the_worlds_shaded_side() {
+    use og_render::{InstanceSet, ScatterDraw, ScatterInstances, StandardMaterial};
+    use og_render_data::instances::Instance;
+    let mut bark = MeshData::default();
+    for position in [[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [0.0, 0.5, 0.0]] {
+        bark.vertices.push(Vertex {
+            position,
+            normal: [0.0, 0.0, 1.0],
+            ..Default::default()
+        });
+    }
+    bark.indices = vec![0, 1, 2];
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 128,
+        height: 128,
+        antialias: og_render::Antialias::Off,
+        ..Default::default()
+    })
+    .unwrap();
+    // The red of the copy and of the instance beside it, both facing `z`.
+    let mut red = |z: f32, shade: glam::Vec2| {
+        let mut scene = RenderScene::new();
+        scene.flat();
+        scene.atmosphere.shade = shade;
+        scene.frame.camera.position = Vec3::Z * 4.0 * z;
+        scene.frame.camera.target = Vec3::ZERO;
+        let mesh = scene.add_mesh(bark.clone());
+        assert!(scene.set_mesh_clusters(
+            mesh,
+            Some(MeshClusters {
+                indices: vec![0, 1 | 1 << 24, 2 | 2 << 24],
+                levels: vec![ClusterLevel {
+                    count: 3,
+                    clusters: 0..1,
+                    ..Default::default()
+                }],
+                clusters: vec![Cluster {
+                    triangles: 1,
+                    radius: 1.0,
+                    cone_cutoff: 1.0,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            })
+        ));
+        assert!(scene.set_mesh_foliage(
+            mesh,
+            Some(og_render::meshlet::MeshFoliage {
+                moss: Vec3::new(0.0, 1.0, 0.0),
+                ..og_render::meshlet::MeshFoliage::trunk(3, 1.0)
+            })
+        ));
+        let material = scene.add_standard_material(StandardMaterial::basic(Vec3::ONE));
+        let turn = glam::Quat::from_rotation_y(if z < 0.0 { std::f32::consts::PI } else { 0.0 });
+        let copy = Instance::new(Vec3::NEG_X * z, turn, Vec3::ONE, 0, 0);
+        let set = InstanceSet::new([0.0; 3], vec![copy]);
+        scene.world.instance_sets.insert(0, set.into());
+        scene.world.scatters.push(ScatterDraw {
+            id: 1,
+            terrain: 0,
+            mesh,
+            material,
+            scatter: Default::default(),
+            impostor: None,
+            with: None,
+            lods: Default::default(),
+            lod_materials: Default::default(),
+            instances: Some(ScatterInstances {
+                set: 0,
+                kind: 0,
+                transform: Mat4::IDENTITY,
+            }),
+        });
+        let place = Mat4::from_translation(Vec3::X * z) * Mat4::from_quat(turn);
+        scene.add_instance(mesh, material, place);
+        renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+        let image = renderer.read_offscreen().unwrap().pixels;
+        [true, false].map(|left| {
+            let own = (0..128 * 128).filter(|i| (i % 128 < 64) == left && image[i * 4 + 1] > 200);
+            let reds: Vec<u8> = own.map(|i| image[i * 4]).collect();
+            assert!(!reds.is_empty(), "nothing is drawn, left: {left}");
+            reds[reds.len() / 2]
+        })
+    };
+    for (z, shade, mossy) in [
+        (1.0, glam::Vec2::NEG_Y, false),
+        (-1.0, glam::Vec2::NEG_Y, true),
+        (1.0, glam::Vec2::Y, true),
+        (-1.0, glam::Vec2::Y, false),
+    ] {
+        let red = red(z, shade);
+        assert!(
+            red.iter().all(|&r| if mossy { r < 60 } else { r > 200 }),
+            "facing {z}, shade {shade}: {red:?}"
+        );
+    }
+}

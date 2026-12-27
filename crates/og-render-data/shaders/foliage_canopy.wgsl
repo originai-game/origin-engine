@@ -107,6 +107,17 @@ fn meshlet_crown(p: vec3<f32>, axis: vec3<f32>, sun: vec3<f32>, h0: vec4<f32>, h
   return vec3<f32>(1.0 - seen, 1.0 - 1.0 / (1.0 + h4.w * sun_path.x), sun_path.y);
 }
 
+// A mossy wood's vertex colour `c` where its surface faces `n` in the world:
+// what moss makes of it (`h2`, the third row of the foliage header, its w 1
+// for such wood) over as much as its alpha says grows on the shaded side.
+// `shade`: the way that side faces, x and z (frame.weather_depth.zw).
+// Any other mesh's colour is left as it is.
+fn wood_moss(c: vec4<f32>, h2: vec4<f32>, n: vec3<f32>, shade: vec2<f32>) -> vec4<f32> {
+  if (h2.w < 0.5) { return c; }
+  let damp = clamp(0.25 + 1.25 * dot(n.xz, shade), 0.0, 1.0);
+  return vec4<f32>(mix(c.rgb, h2.xyz, c.a * damp), 1.0);
+}
+
 // `meshlet_crown`'s axis for a vertex of normal `n` (the mesh's own
 // space): a leaf card's, the canopy dome at its anchor `f1` about the
 // centre in the region's first row `h0`, with `h1` its second (x: 1 for a

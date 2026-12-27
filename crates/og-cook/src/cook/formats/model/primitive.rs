@@ -239,6 +239,17 @@ pub(in crate::cook) fn leaf_cards(prim: &gltf::Primitive) -> bool {
         .unwrap_or(false)
 }
 
+/// What moss makes of a primitive's vertex colour where it faces away from
+/// the sun, over as much as their alpha says: its glTF `extras`
+/// `{ "ogFoliage": { "moss": [r, g, b] } }`; zero without.
+pub(in crate::cook) fn wood_moss(prim: &gltf::Primitive) -> [f32; 3] {
+    prim.extras()
+        .as_ref()
+        .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
+        .and_then(|v| serde_json::from_value(v["ogFoliage"]["moss"].clone()).ok())
+        .unwrap_or_default()
+}
+
 /// The error an authored level states for itself (`extras.ogLevelError`,
 /// metres): a grown plant's levels say how far their drawing differs
 /// from the full one (a twig's width, a leaf's), where measuring their

@@ -132,7 +132,9 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   o.world = world.xyz;
   o.local = rest;
   o.uv = v.uv;
-  o.color = vec4<f32>(v.color.rgb * scatter_mesh_tint(i, rooted), v.color.a);
+  var own = v.color;
+  if (foliage) { own = wood_moss(own, scatter.foliage[2], o.normal, frame.weather_depth.zw); }
+  o.color = vec4<f32>(own.rgb * scatter_mesh_tint(i, rooted), own.a);
   if (!SCATTER_PREPASS) { return o; }
   // The camera and the wind move the copies on screen: where the vertex
   // was swayed to the previous frame.

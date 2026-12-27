@@ -90,6 +90,9 @@ pub struct SceneAtmosphere {
     /// modelled): each leaf of a species that follows it grows, turns and
     /// falls on its own day (`foliage::LeafCalendar`).
     pub leaves: Option<crate::foliage::LeafCalendar>,
+    /// The way from the noon sun over the ground, x and z, a unit vector:
+    /// moss keeps to the side of a stem that faces it.
+    pub shade: glam::Vec2,
     /// Local pushes on the simulated wind field (og.WindMotor,
     /// `wind_field.rs`): the nearest [`crate::wind_field::MAX_MOTORS`] drive it.
     pub wind_motors: Vec<crate::WindMotor>,

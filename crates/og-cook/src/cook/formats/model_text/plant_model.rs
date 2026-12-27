@@ -221,6 +221,9 @@ pub(super) fn cook(
             wood,
             Some((&l.wood_wind, false)),
         )];
+        if let Some(moss) = og_shape::generators::plant::moss_tint(&desc) {
+            prims[0]["extras"]["ogFoliage"]["moss"] = moss.to_vec().into();
+        }
         let material = match l.leaf_kind {
             LeafKind::Leaves => full_leaf,
             LeafKind::Cards => cards,

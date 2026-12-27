@@ -249,6 +249,7 @@ impl AtmosphereGpu {
     /// (RenderScene::sky_captured) and the quality they are drawn at.
     /// `drift`: how far the wind has carried them.
     /// `worn`: whether something carries its own weather.
+    /// `shade`: `SceneAtmosphere::shade`.
     /// `eye`: the camera's x and z in the world, which the clouds stand over.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
@@ -258,6 +259,7 @@ impl AtmosphereGpu {
         drift: Option<&crate::clouds::CloudDrift>,
         aurora: Option<&crate::Aurora>,
         (weather, worn): (Option<&crate::SurfaceWeather>, bool),
+        shade: glam::Vec2,
         tick: u64,
         rate: f32,
         render_time_s: f64,
@@ -276,6 +278,7 @@ impl AtmosphereGpu {
         // carry its own, `SceneObjects::worn`.)
         a.weather = weather.copied().unwrap_or_default().gpu();
         a.weather[3][1] = f32::from(worn);
+        [a.weather[3][2], a.weather[3][3]] = shade.to_array();
         let air = sky.map_or(crate::PhysicalAtmosphere::EARTH, |p| p.sky.air);
         let radius = air.planet_radius.clamp(10.0, 1.0e5) * 1000.0;
         if let Some((c, live, quality)) = clouds {

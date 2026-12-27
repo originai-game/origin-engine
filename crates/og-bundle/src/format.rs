@@ -541,6 +541,11 @@ row!(
         albedo_r: f32,
         albedo_g: f32,
         albedo_b: f32,
+        /// What moss makes of its wood's vertex colour, by their alpha on
+        /// the side away from the sun (`extras.ogFoliage.moss`). Zero: none.
+        moss_r: f32,
+        moss_g: f32,
+        moss_b: f32,
     }
 );
 

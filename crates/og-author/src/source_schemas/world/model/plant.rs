@@ -20,7 +20,7 @@ input!(Plant {
     loss: Option<Loss>,
     /// Roots that run out from its foot over the ground and into it.
     roots: Option<Roots>,
-    /// How far moss has grown over its wood (0..1): over what looks up, round the foot of its stem, and higher up the side of it that faces -Z, where it hides the bark's lichen.
+    /// How far moss has grown over its wood (0..1): over what looks up, round the foot of its stem, and higher up the side of it that faces away from the noon sun, where it hides the bark's lichen: +Z, or -Z where og.Season's latitude is south, turned with og.DayNight's azimuth, whichever way each copy is turned.
     #[schemars(range(min = 0, max = 1))]
     moss: Option<f64>,
     /// How far plants of this description differ. A file.scatter's copies differ in height, crown width, lean and colour by it, at no mesh of their own; all 0: they are alike.

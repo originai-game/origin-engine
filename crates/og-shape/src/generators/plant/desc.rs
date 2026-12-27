@@ -356,7 +356,8 @@ pub struct Plant {
     pub loss: Loss,
     pub roots: Roots,
     /// How far moss has grown over its wood (0..1): over what looks up,
-    /// round the foot of its stem, and higher up the side that faces -Z.
+    /// round the foot of its stem, and higher up the side that faces away
+    /// from the sun where it stands.
     pub moss: f64,
     pub variation: Variation,
     /// Levels of branches past the trunk, 0 to 3.
