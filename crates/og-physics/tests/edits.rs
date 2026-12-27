@@ -10,6 +10,46 @@ use og_core::glam::{Quat, Vec3};
 use og_physics::*;
 use support::*;
 
+#[test]
+fn bodies_keep_their_motion_when_missing_velocities_are_added() {
+    let (mut w, _) = world(
+        Physics {
+            gravity: Vec3::ZERO,
+            ..Default::default()
+        },
+        1,
+    );
+    let body = RigidBody::dynamic();
+    let shape = Collider::cuboid(Vec3::ONE);
+    let speed = |x| Velocity {
+        linear: Vec3::X * x,
+        angular: Vec3::ZERO,
+    };
+    let unplaced = w
+        .spawn((body, shape, speed(17.), CharacterController::default()))
+        .unwrap();
+    let still = spawn_body(&mut w, at(0., 0., 0.), body, shape);
+    let left = w.spawn((at(-5., 0., 0.), body, shape, speed(-6.))).unwrap();
+    let right = w.spawn((at(5., 0., 0.), body, shape, speed(3.))).unwrap();
+    let walker = w
+        .spawn((
+            at(0., 4., 0.),
+            body,
+            shape,
+            CharacterController {
+                movement: Vec3::X * 9.,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    run(&mut w, 2);
+    assert_eq!(velocity(&w, unplaced).linear.x, 17.);
+    assert_eq!(velocity(&w, still).linear, Vec3::ZERO);
+    for (e, x) in [(left, -5.2), (right, 5.1), (walker, 0.3)] {
+        assert!((transform(&w, e).position.x - x).abs() < 0.001);
+    }
+}
+
 /// One vehicle path per profile: explicit multi-axle mounts, live visual
 /// updates, torque/braking, teleport and bit-exact save/resume telemetry.
 #[test]

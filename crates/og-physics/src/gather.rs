@@ -378,6 +378,17 @@ fn ancestor_body(
     None
 }
 
+// Queries visit archetypes in creation order, with identical row order in
+// each. An optional component query may also see bodies without transforms.
+fn matching<'w>(
+    query: &mut std::iter::Peekable<QueryIter<'w>>,
+    body: &ArchetypeView<'_>,
+) -> Option<ArchetypeView<'w>> {
+    let index = body.archetype_index();
+    while query.next_if(|a| a.archetype_index() < index).is_some() {}
+    query.next_if(|a| a.archetype_index() == index)
+}
+
 /// Reads the scene through the system's queries (`q(i)` is query `i` of
 /// [`QUERIES`]); `get` reads the transforms of the parents soft bodies
 /// hang from. `kept` is what the last gather decoded, reused where the
@@ -390,40 +401,10 @@ pub(crate) fn gather<'w>(
     frames: &og_core::IdMap<u64, Mat4>,
     synced_statics: Option<&[StaticRun]>,
 ) -> Result<Scene> {
-    let mut colliders = ByEntity::new();
-    for (at, a) in q(Q_BODY_COLLIDERS)?.enumerate() {
-        let rows = ids.colliders(&mut kept.body_colliders, at, &a)?;
-        for (e, c) in a.entities().iter().zip(rows) {
-            colliders.insert(*e, *c);
-        }
-    }
-    let mut velocities = ByEntity::new();
-    for a in q(Q_BODY_VELOCITIES)? {
-        let linear = a.read::<Vec3>(ids.v_linear)?;
-        let angular = a.read::<Vec3>(ids.v_angular)?;
-        for (row, e) in a.entities().iter().enumerate() {
-            velocities.insert(
-                *e,
-                Velocity {
-                    linear: linear[row],
-                    angular: angular[row],
-                },
-            );
-        }
-    }
-    let mut controls = ByEntityControl::default();
-    for a in q(Q_BODY_CHARACTERS)? {
-        let rows: Vec<CharacterController> = ids.character.read(&a)?;
-        for (e, c) in a.entities().iter().zip(rows) {
-            controls.insert(*e, Control::Character(c));
-        }
-    }
-    for a in q(Q_BODY_PLATFORMERS)? {
-        let rows: Vec<PlatformerController> = ids.platformer.read(&a)?;
-        for (e, c) in a.entities().iter().zip(rows) {
-            controls.insert(*e, Control::Platformer(c));
-        }
-    }
+    let mut colliders = q(Q_BODY_COLLIDERS)?.peekable();
+    let mut velocities = q(Q_BODY_VELOCITIES)?.peekable();
+    let mut characters = q(Q_BODY_CHARACTERS)?.peekable();
+    let mut platformers = q(Q_BODY_PLATFORMERS)?.peekable();
     let mut scene = Scene::default();
     for (at, a) in q(Q_BODIES)?.enumerate() {
         scene.bodies.reserve(a.len());
@@ -438,8 +419,28 @@ pub(crate) fn gather<'w>(
             &ids.body_fields,
             &ids.body_layout,
         )?;
+        let shapes = matching(&mut colliders, &a)
+            .map(|view| ids.colliders(&mut kept.body_colliders, at, &view))
+            .transpose()?;
+        let motion = if let Some(view) = matching(&mut velocities, &a) {
+            Some((
+                view.read::<Vec3>(ids.v_linear)?,
+                view.read::<Vec3>(ids.v_angular)?,
+            ))
+        } else {
+            None
+        };
+        let walkers = matching(&mut characters, &a)
+            .map(|view| ids.character.read(&view))
+            .transpose()?;
+        let jumpers = matching(&mut platformers, &a)
+            .map(|view| ids.platformer.read(&view))
+            .transpose()?;
         for (row, (e, body)) in a.entities().iter().zip(bodies.iter().copied()).enumerate() {
-            let control = controls.get(*e);
+            let control = walkers
+                .as_ref()
+                .map(|rows| Control::Character(rows[row]))
+                .or_else(|| jumpers.as_ref().map(|rows| Control::Platformer(rows[row])));
             scene.bodies.push(Body {
                 entity: *e,
                 position: position[row],
@@ -453,11 +454,14 @@ pub(crate) fn gather<'w>(
                 } else {
                     body
                 },
-                collider: colliders.get(*e),
+                collider: shapes.map(|rows| rows[row]),
                 velocity: if control.is_some() {
                     None
                 } else {
-                    velocities.get(*e)
+                    motion.as_ref().map(|(linear, angular)| Velocity {
+                        linear: linear[row],
+                        angular: angular[row],
+                    })
                 },
                 control,
                 children: Vec::new(),
@@ -841,24 +845,6 @@ pub(crate) fn gather<'w>(
     Ok(scene)
 }
 
-/// Controllers by entity index with generation check, valid for one tick.
-#[derive(Default)]
-struct ByEntityControl(Vec<Option<(u32, Control)>>);
-
-impl ByEntityControl {
-    fn insert(&mut self, e: Entity, value: Control) {
-        let i = e.index() as usize;
-        if i >= self.0.len() {
-            self.0.resize(i + 1, None);
-        }
-        self.0[i] = Some((e.generation(), value));
-    }
-    fn get(&self, e: Entity) -> Option<Control> {
-        let (eg, c) = self.0.get(e.index() as usize).copied().flatten()?;
-        (eg == e.generation()).then_some(c)
-    }
-}
-
 /// Writes the moved bodies' poses back (dynamic bodies and controllers)
 /// and the dynamic bodies' velocities; a dynamic body without an
 /// `og.Velocity` gets one (applied when the system returns).
@@ -869,42 +855,40 @@ pub(crate) fn write_back(
     out: &StepOut,
 ) -> Result<()> {
     let mut k = 0;
-    let mut velocities = ByEntity::new();
     for index in [Q_BODIES, Q_CHARACTERS, Q_PLATFORMERS] {
         for a in ctx.query(index)? {
             let n = a.len();
-            if !out.moved[k..k + n].iter().any(Option::is_some) {
+            let moved = &out.moved[k..k + n];
+            if !moved.iter().any(Option::is_some) {
                 k += n;
                 continue;
+            }
+            if index == Q_BODIES
+                && a.has(ids.v_linear.component)
+                && moved.iter().any(|m| matches!(m, Some((_, _, Some(_)))))
+            {
+                let view = ctx.archetype_at(Q_BODY_VELOCITIES, a.archetype_index())?;
+                let mut linear = view.write::<Vec3>(ids.v_linear)?;
+                let mut angular = view.write::<Vec3>(ids.v_angular)?;
+                for (row, m) in moved.iter().enumerate() {
+                    if let Some((_, _, Some(v))) = m {
+                        linear[row] = v.linear;
+                        angular[row] = v.angular;
+                    }
+                }
             }
             let mut position = a.write::<Vec3>(ids.t_position)?;
             let mut quaternion = a.write::<Quat>(ids.t_quaternion)?;
             for row in 0..n {
                 debug_assert_eq!(scene.bodies[k].entity, a.entities()[row]);
-                if let Some((p, q, v)) = out.moved[k] {
+                if let Some((p, q, _)) = out.moved[k] {
                     let (p, q) = scene.bodies[k]
                         .local_of(p, q)
                         .unwrap_or((position[row], quaternion[row]));
                     position[row] = p;
                     quaternion[row] = q;
-                    if let Some(v) = v {
-                        velocities.insert(scene.bodies[k].entity, v);
-                    }
                 }
                 k += 1;
-            }
-        }
-    }
-    for a in ctx.query(Q_BODY_VELOCITIES)? {
-        if !a.entities().iter().any(|e| velocities.get(*e).is_some()) {
-            continue;
-        }
-        let mut linear = a.write::<Vec3>(ids.v_linear)?;
-        let mut angular = a.write::<Vec3>(ids.v_angular)?;
-        for (row, e) in a.entities().iter().enumerate() {
-            if let Some(v) = velocities.get(*e) {
-                linear[row] = v.linear;
-                angular[row] = v.angular;
             }
         }
     }
