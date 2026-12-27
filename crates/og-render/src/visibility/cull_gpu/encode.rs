@@ -236,6 +236,8 @@ impl GpuCulling {
                 bytes,
                 std::slice::from_ref(&(0..bytes.len())),
             );
+            // The passes' kept records are written from here on.
+            self.skinned_upload.invalidate_from(bytes.len());
         }
         debug_assert!(
             passes
@@ -309,6 +311,9 @@ impl GpuCulling {
                 0
             }
         };
+        // The camera pass's kept ones are written from here on.
+        let base_bytes = u64::from(base) * INSTANCE_STRIDE;
+        self.previous_upload.invalidate_from(base_bytes as usize);
         if Self::grow(
             device,
             &mut self.batches,
@@ -435,12 +440,13 @@ impl GpuCulling {
         self.uploaded_content = Some(content);
         self.uploaded_serial = Some(update_serial);
         if ns > 0 {
-            let base_bytes = u64::from(base) * INSTANCE_STRIDE;
             let skinned_bytes: &[u8] = bytemuck::cast_slice(&self.skinned_boxes);
             crate::traffic::write_buffer(queue, &self.instances, base_bytes, skinned_bytes);
-            self.upload.invalidate_from(base_bytes as usize);
             uploaded += skinned_bytes.len() as u64;
         }
+        // The skinned boxes and every pass's kept copies are written from here
+        // on: a longer frame after this one uploads what they covered.
+        self.upload.invalidate_from(base_bytes as usize);
         self.uploaded = uploaded;
         let sb_key = (
             batch_key.0,

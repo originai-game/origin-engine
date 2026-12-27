@@ -497,3 +497,49 @@ fn hooked_vfx_survives_scene_switch_and_samples_toggle_and_non_uniform_effect_me
         .render(&scene_b, &RenderTarget::Offscreen)
         .expect("frame recovers cleanly after invalid trail style error");
 }
+
+/// Hiding an instance shortens the culling's input, and the culled copies
+/// written after it take the freed slots: shown again, what those slots held
+/// is uploaded anew.
+#[test]
+#[ignore = "requires GPU"]
+fn an_instance_survives_another_hidden_while_the_camera_looks_away() {
+    use glam::{Mat4, Vec3};
+    use og_render::{Background, Camera, Material, shapes};
+    let mut scene = RenderScene::new();
+    scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+    let mesh = scene.add_mesh(shapes::cuboid(Vec3::splat(4.0)));
+    let material = scene.add_material(Material {
+        emissive: [4.0; 3],
+        ..Default::default()
+    });
+    // One more than the 64 instances an upload block holds: the last, the
+    // only one in front of the camera, has a block of its own.
+    let (far, near) = (Vec3::X * 400.0, Vec3::NEG_Z * 10.0);
+    for i in 0..65 {
+        let at = if i == 64 { near } else { far };
+        scene.add_instance(mesh, material, Mat4::from_translation(at));
+    }
+    let mut renderer = Renderer::new_blocking(&small()).unwrap();
+    let mut lit = |scene: &mut RenderScene, target: Vec3| {
+        scene.frame.camera = Camera {
+            position: Vec3::ZERO,
+            target,
+            ..Default::default()
+        };
+        for _ in 0..3 {
+            renderer
+                .render_capture(scene, &RenderTarget::Offscreen)
+                .unwrap();
+        }
+        let image = renderer.read_offscreen().unwrap();
+        let pixels = image.pixels.as_chunks::<4>().0;
+        pixels.iter().filter(|p| p[1] > 128).count()
+    };
+    let before = lit(&mut scene, near);
+    assert!(before > 1000, "the near box covers {before} pixels");
+    let hidden = scene.objects.instances.remove(0);
+    lit(&mut scene, far);
+    scene.objects.instances.insert(0, hidden);
+    assert_eq!(lit(&mut scene, near), before);
+}

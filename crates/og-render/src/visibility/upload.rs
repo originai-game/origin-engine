@@ -254,7 +254,7 @@ impl DirtyUpload {
     }
 
     /// Marks every block at or after `byte_offset` unknown so subsequent
-    /// static writes cannot skip bytes overwritten by a separate upload.
+    /// writes cannot skip bytes a separate upload or a shader wrote over.
     pub(crate) fn invalidate_from(&mut self, byte_offset: usize) {
         let first = byte_offset / BLOCK;
         if first < self.known.len() {
