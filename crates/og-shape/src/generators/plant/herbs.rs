@@ -1,6 +1,6 @@
 //! Low broad-leaved herbs as cards for a field of blades: each picture one
 //! plant seen from the side and a little above, its leaves on stalks round
-//! its root, cut by the outline trees' leaves are cut by
+//! its root or along upright stems, cut by the outline trees' leaves are cut by
 //! ([`super::outline`]). Near white, for the field's colours to tint.
 
 use super::clusters::dilate;
@@ -18,6 +18,9 @@ pub struct Herbs {
     /// Plants, side by side, each a square of `texels`.
     pub variants: u32,
     pub texels: u32,
+    /// Upright stems the leaves stand along; 0 a rosette, each leaf on its
+    /// own stalk from the root.
+    pub stems: u32,
     /// Leaves to a plant.
     pub leaves: u32,
     /// A leaf's length as a share of the plant's height, its width as a
@@ -88,36 +91,66 @@ pub fn herb_cards(d: &Herbs) -> Vec<u8> {
     out
 }
 
+/// Half a stalk's width at its foot, and half a stem's, as shares of the plant's height.
+const STALK: f64 = 0.008;
+const STEM: f64 = 0.009;
+
 /// Its corners, their places in the leaf texture, and how bright its first
 /// two corners and its last two are.
 type Quad = ([DVec3; 4], [[f64; 2]; 4], [f64; 2]);
 
 fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
     let mut quads: Vec<Quad> = Vec::new();
+    // A stalk faces the eye whichever way it runs, thinner to its end, and
+    // is of a leaf's midrib.
+    let (tip, level) = double::sin_cos(ABOVE);
+    let stalk = |from: DVec3, to: DVec3, half: f64, picture: u32, shade: f64| -> Quad {
+        let run = to - from;
+        let (x, y) = (run.x, run.y * level - run.z * tip);
+        let long = double::hypot(x, y).max(1e-6);
+        let side = DVec3::new(-y, x * level, -x * tip) * (half / long);
+        let rib = variant_uv(picture, [0.5, 0.5]).map(f64::from);
+        (
+            [from + side, from - side, to - side * 0.4, to + side * 0.4],
+            [rib; 4],
+            [0.6 * shade, 0.75 * shade],
+        )
+    };
     let turn = rng.range(0.0, double::TAU);
+    let stems: Vec<(DVec3, DVec3)> = (0..d.stems)
+        .map(|i| {
+            let (sin, cos) = double::sin_cos(turn + 2.4 * f64::from(i) + rng.range(-0.5, 0.5));
+            let out = DVec3::new(cos, 0.0, sin);
+            let high = rng.range(0.7, 1.0);
+            let foot = out * rng.range(0.0, 0.08);
+            (foot, foot + DVec3::Y * high + out * rng.range(0.03, 0.25))
+        })
+        .collect();
+    for &(foot, top) in &stems {
+        quads.push(stalk(foot, top, STEM, 0, 0.9));
+    }
     for i in 0..d.leaves {
         // Old leaves low and spread, young ones high and upright.
         let young = (f64::from(i) + rng.next_f64()) / f64::from(d.leaves);
         let (sin, cos) = double::sin_cos(turn + 2.4 * f64::from(i) + rng.range(-0.4, 0.4));
         let out = DVec3::new(cos, 0.0, sin);
         let across = DVec3::new(-sin, 0.0, cos);
-        let long = d.length * rng.range(0.75, 1.15) * (1.1 - 0.35 * young);
-        let stalk = DVec3::Y * (0.08 + 0.75 * young) + out * (0.12 + 0.2 * (1.0 - young));
+        let (foot, at, smaller) = if stems.is_empty() {
+            let at = DVec3::Y * (0.08 + 0.75 * young) + out * (0.12 + 0.2 * (1.0 - young));
+            (DVec3::ZERO, at, 1.1 - 0.35 * young)
+        } else {
+            let (foot, top) = stems[i as usize % stems.len()];
+            let node = foot.lerp(top, 0.1 + 0.9 * young);
+            (node, node + (out + DVec3::Y) * 0.03, 1.1 - 0.7 * young)
+        };
+        let long = d.length * rng.range(0.75, 1.15) * smaller;
         // From its stalk up and out, bending over to the tip.
         let mut pitch = 0.25 + 0.75 * young + rng.range(-0.15, 0.15);
         let bend = d.droop * rng.range(1.0, 1.9) / f64::from(STEPS);
         let shade = rng.range(0.7, 1.0);
         let picture = rng.next_u32() % 4;
-        let stem = 0.007;
-        let ends = [DVec3::ZERO, stalk].map(|p| [p - DVec3::X * stem, p + DVec3::X * stem]);
-        // The stalk is of the leaf's own midrib.
-        let rib = variant_uv(picture, [0.5, 0.5]).map(f64::from);
-        quads.push((
-            [ends[0][0], ends[0][1], ends[1][1], ends[1][0]],
-            [rib; 4],
-            [0.6 * shade, 0.75 * shade],
-        ));
-        let mut at = stalk;
+        quads.push(stalk(foot, at, STALK, picture, shade));
+        let mut at = at;
         for s in 0..STEPS {
             let (up, flat) = double::sin_cos(pitch);
             let next = at + (out * flat + DVec3::Y * up) * (long / f64::from(STEPS));
@@ -136,8 +169,7 @@ fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
             pitch -= bend;
         }
     }
-    let (sin, cos) = double::sin_cos(ABOVE);
-    let seen = |p: DVec3| DVec3::new(p.x, p.y * cos - p.z * sin, p.y * sin + p.z * cos);
+    let seen = |p: DVec3| DVec3::new(p.x, p.y * level - p.z * tip, p.y * tip + p.z * level);
     // Fitted to the card: its height to the card's, its foot at the middle.
     let (mut lo, mut hi, mut wide) = (0.0f64, 0.0f64, 0.0f64);
     for p in quads.iter().flat_map(|q| q.0).map(seen) {
@@ -177,6 +209,7 @@ mod tests {
             seed: 5,
             variants: 4,
             texels: 96,
+            stems: 0,
             leaves: 16,
             length: 0.52,
             width: 0.55,
@@ -198,5 +231,55 @@ mod tests {
             assert!((0..n).all(|y| !card[y * n] && !card[y * n + n - 1]));
         }
         assert_ne!(cards[0], cards[1]);
+    }
+
+    /// A leaf held by nothing shows as a plant in pieces.
+    #[test]
+    fn every_leaf_hangs_on_its_plant() {
+        for stems in [0, 3] {
+            let d = Herbs {
+                seed: 5,
+                variants: 6,
+                texels: 256,
+                stems,
+                leaves: 9,
+                length: 0.4,
+                width: 0.6,
+                droop: 0.5,
+                outline: Leaves::default().outline,
+            };
+            let rgba = herb_cards(&d);
+            let (n, row) = (256usize, 256 * 6);
+            for v in 0..6 {
+                let mut left: Vec<bool> = (0..n * n)
+                    .map(|i| rgba[4 * (i / n * row + v * n + i % n) + 3] >= 64)
+                    .collect();
+                let all = left.iter().filter(|c| **c).count();
+                let mut pieces = Vec::new();
+                for start in 0..n * n {
+                    let (mut open, mut size) = (vec![start], 0);
+                    while let Some(i) = open.pop() {
+                        if !std::mem::take(&mut left[i]) {
+                            continue;
+                        }
+                        size += 1;
+                        let (x, y) = (i % n, i / n);
+                        for (x, y) in (y.saturating_sub(1)..(y + 2).min(n)).flat_map(|y| {
+                            (x.saturating_sub(1)..(x + 2).min(n)).map(move |x| (x, y))
+                        }) {
+                            open.push(y * n + x);
+                        }
+                    }
+                    pieces.push(size);
+                }
+                // Stems stand apart, each a piece with its leaves.
+                pieces.sort_unstable_by(|a, b| b.cmp(a));
+                let held: usize = pieces.iter().take(stems.max(1) as usize).sum();
+                assert!(
+                    held * 100 >= all * 97,
+                    "{stems} stems, plant {v}: {held} of {all}"
+                );
+            }
+        }
     }
 }
