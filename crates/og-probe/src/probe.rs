@@ -289,6 +289,18 @@ pub type InputFilterFn = Box<dyn FnMut(&World, &InjectedInput) -> bool>;
 /// with the world between ticks (a game's deferred restore lands here).
 pub type AfterTickFn = Box<dyn FnMut(&mut World)>;
 
+/// What a test run alone pays, for the host to time ([`Probe::set_timer`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// The command channel's steps due before a tick.
+    Script,
+    /// The game's invariants after a tick.
+    Invariants,
+}
+
+/// The host's timer: runs the part it is handed, once.
+pub type TimerFn = Rc<dyn Fn(Part, &mut dyn FnMut())>;
+
 /// The host's `derive` hook: what `get` answers for a record whose value the
 /// engine derives each frame from other state (a light og.DayNight drives).
 /// It is called with the entity (`None` for a resource), the record's name
@@ -530,6 +542,7 @@ impl Probe {
                 script_paused: false,
                 between: None,
                 quit: false,
+                timer: None,
                 after_tick: None,
                 before_tick: None,
                 gate: None,
@@ -640,6 +653,23 @@ impl Probe {
     /// restore's og.WorldRestored).
     pub fn set_before_tick(&mut self, before: AfterTickFn) {
         self.clock.before_tick = Some(before);
+    }
+
+    /// How the host times a [`Part`] of a run.
+    pub fn set_timer(&mut self, timer: TimerFn) {
+        self.clock.timer = Some(timer);
+    }
+
+    fn timed(&mut self, part: Part, run: impl FnOnce(&mut Self)) {
+        let Some(timer) = self.clock.timer.clone() else {
+            return run(self);
+        };
+        let mut run = Some(run);
+        timer(part, &mut || {
+            if let Some(run) = run.take() {
+                run(self);
+            }
+        });
     }
 
     /// The host's tick gate ([`GateFn`]): a frame takes no further tick, and
@@ -929,7 +959,7 @@ impl Probe {
             self.shift_schedule(next, now);
         }
         #[cfg(not(feature = "publish"))]
-        self.check_invariants(world, ran);
+        self.timed(Part::Invariants, |p| p.check_invariants(world, ran));
         #[cfg(not(feature = "publish"))]
         if let Some(ui) = self.host.ui.as_ref() {
             let screens = ui.screens(world);

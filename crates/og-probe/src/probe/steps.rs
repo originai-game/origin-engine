@@ -281,6 +281,10 @@ impl Probe {
     /// `screenshot` whose frame lands on a later call (the web) holds the
     /// steps after it until it lands.
     pub fn pump(&mut self, world: &mut World) {
+        self.timed(Part::Script, |p| p.run_due(world));
+    }
+
+    fn run_due(&mut self, world: &mut World) {
         if self
             .schedule
             .shot_waits(world, &mut self.host, &mut self.out)
