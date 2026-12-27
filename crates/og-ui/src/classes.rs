@@ -87,6 +87,11 @@ struct ClassesCore {
     images: std::collections::BTreeMap<String, Slice>,
     materials: std::collections::BTreeMap<String, Option<og_draw::paint::PaintMaterial>>,
     effects: std::collections::BTreeMap<String, Option<u64>>,
+    /// The classes whose picture or effect the game's bundle does not hold
+    /// ([`Classes::set_left_out`]).
+    left_out: std::collections::BTreeSet<String>,
+    /// Why a class it resolved draws nothing ([`Classes::take_missed`]).
+    missed: Vec<String>,
     /// Pack-authored custom `@keyframes` names mapped to their table indices.
     keyframes: std::collections::BTreeMap<String, u32>,
     /// A class string it parsed reads the window's exact size.
@@ -607,6 +612,8 @@ impl Classes {
                 images: Default::default(),
                 materials: Default::default(),
                 effects: Default::default(),
+                left_out: Default::default(),
+                missed: Vec::new(),
                 keyframes: Default::default(),
                 sized: false,
                 widths: Vec::new(),
@@ -644,6 +651,30 @@ impl Classes {
             .iter()
             .map(|(name, src)| (name.clone(), effect(src)))
             .collect();
+    }
+
+    /// Which of the pack's images, materials and effects, by `src`, the
+    /// game's bundle does not hold: the cook keeps those the code names.
+    pub fn set_left_out(
+        &mut self,
+        pack: &crate::pack::Pack,
+        left_out: &std::collections::BTreeSet<String>,
+    ) {
+        let images = pack.images().iter().map(|(n, i)| ("nine-", n, &i.src));
+        let materials = pack.materials.iter().map(|(n, s)| ("material-", n, s));
+        let effects = pack.effects.iter().map(|(n, s)| ("effect-", n, s));
+        self.core.left_out = images
+            .chain(materials)
+            .chain(effects)
+            .filter(|(_, _, src)| left_out.contains(*src))
+            .map(|(prefix, name, _)| format!("{prefix}{name}"))
+            .collect();
+    }
+
+    /// Why the classes resolved since the last call draw nothing: an effect,
+    /// a material or an image that is not in the bundle or is none.
+    pub fn take_missed(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.core.missed)
     }
 
     /// Registers pack-authored custom `@keyframes` names (mapping name -> table index)
@@ -1288,6 +1319,7 @@ impl Classes {
             record.text.set |= Text::FIT;
         }
         record.deps = parsed.meta.deps;
+        let mut missed = Vec::new();
         for (kind, (names, list)) in parsed.resources.iter().enumerate() {
             let Some(list) = list else { continue };
             let mut stand = Style::default();
@@ -1307,6 +1339,16 @@ impl Classes {
                 .and_then(|i| names.get(i))
                 .filter(|n| &***n != "none");
             if let Some(name) = held {
+                let missing = match kind {
+                    0 | 5 => core.missing("nine-", name, true),
+                    1 if builtin_material(name).is_none() => {
+                        core.missing("material-", name, core.materials.contains_key(&**name))
+                    }
+                    2 => core.missing("effect-", name, core.effects.contains_key(&**name)),
+                    7 => parse_bg_tex(name).and_then(|(img, _)| core.missing("nine-", img, true)),
+                    _ => None,
+                };
+                missed.extend(missing);
                 match kind {
                     0 => {
                         if let Some(image) = core.images.get(&**name) {
@@ -1362,6 +1404,7 @@ impl Classes {
         if record.skin.placeholder.is_none() {
             record.skin.placeholder = placeholder;
         }
+        self.core.missed.append(&mut missed);
         record
     }
 
@@ -1374,6 +1417,20 @@ impl Classes {
         let c = self.core.theme.color("fg-subtle").map(record::linear);
         self.core.placeholder = Some(c);
         c
+    }
+}
+
+impl ClassesCore {
+    /// Why `<prefix><name>` draws nothing, if it does: the bundle left it
+    /// out, or (not `known`) no pack has it.
+    fn missing(&self, prefix: &str, name: &str, known: bool) -> Option<String> {
+        let class = format!("{prefix}{name}");
+        if self.left_out.contains(&class) {
+            return Some(format!(
+                "`{class}` draws nothing: this build left it out, because no code writes the class. Write `{class}` in code, or `{prefix}${{kind}}` to keep every one"
+            ));
+        }
+        (!known).then(|| format!("`{class}` draws nothing: there is no such class"))
     }
 }
 

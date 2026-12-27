@@ -12,7 +12,7 @@ use crate::tree::Resolve;
 use og_draw::paint::PaintMaterial;
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// The text roles, as a theme's `fontFamily` names them.
@@ -37,6 +37,11 @@ pub struct ResolverDesc<'a> {
     /// The pack's loaded materials and effects by `src`.
     pub materials: BTreeMap<String, PaintMaterial>,
     pub effects: BTreeMap<String, u64>,
+    /// The pack's images, materials and effects the game's bundle does not
+    /// hold, by `src`.
+    pub left_out: &'a BTreeSet<String>,
+    /// Why a class the resolver resolved draws nothing, for the host to log.
+    pub missed: Rc<RefCell<Vec<String>>>,
     /// Set when a class the resolver resolved reads the window's exact
     /// size (`w-screen`, `h-[16vh]`): then every resize resolves again.
     /// Never cleared by the resolver: one set already stays set.
@@ -110,6 +115,7 @@ struct PackStyleResolver {
     classes: RefCell<Classes>,
     env: Env,
     sized: Rc<Cell<bool>>,
+    missed: Rc<RefCell<Vec<String>>>,
     dynamic_widths: Rc<RefCell<Vec<f32>>>,
     container_widths: Rc<RefCell<Vec<f32>>>,
 }
@@ -119,6 +125,7 @@ impl StyleResolver for PackStyleResolver {
         let env = Env { states, ..self.env };
         let mut c = self.classes.borrow_mut();
         let record = c.record_data(class, style, &env, data);
+        self.missed.borrow_mut().extend(c.take_missed());
         self.sized.set(self.sized.get() || c.sized());
         sync_thresholds(&self.dynamic_widths, c.widths());
         sync_thresholds(&self.container_widths, c.container_widths());
@@ -153,6 +160,8 @@ pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
         slots,
         materials,
         effects,
+        left_out,
+        missed,
         sized,
         dynamic_widths,
         container_widths,
@@ -183,6 +192,7 @@ pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
             |src| materials.get(src).copied(),
             |src| effects.get(src).copied(),
         );
+        classes.set_left_out(&pack, left_out);
         let (kf_indices, _) = pack.keyframe_tables();
         classes.set_keyframes(kf_indices);
         classes
@@ -199,6 +209,7 @@ pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
         classes,
         env,
         sized,
+        missed,
         dynamic_widths,
         container_widths,
     });

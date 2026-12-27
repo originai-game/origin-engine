@@ -44,8 +44,13 @@ pub(crate) fn pack_images(engine: u32) {
     let mut warnings = Vec::new();
     let mut materials = BTreeMap::new();
     let mut effects = BTreeMap::new();
+    let mut left_out = std::collections::BTreeSet::new();
     for src in all.materials.values() {
-        if materials.contains_key(src) || eng.assets.borrow().lacks(src) {
+        if materials.contains_key(src) {
+            continue;
+        }
+        if eng.assets.borrow().lacks(src) {
+            left_out.insert(src.clone());
             continue;
         }
         match super::super::ui_draw::load_material(&eng, src) {
@@ -60,6 +65,7 @@ pub(crate) fn pack_images(engine: u32) {
             continue;
         }
         if default_effects.contains(src.as_str()) && eng.assets.borrow().lacks(src) {
+            left_out.insert(src.clone());
             continue;
         }
         if src.ends_with(".vfx.ts") || src.ends_with(".vfx") {
@@ -101,6 +107,7 @@ pub(crate) fn pack_images(engine: u32) {
         }
         if defaults.contains(image.src.as_str()) && eng.assets.borrow().lacks(&image.src) {
             slots.insert(image.src.clone(), 0);
+            left_out.insert(image.src.clone());
             continue;
         }
         let slot = match crate::world::assets::load_texture(&eng, &image.src) {
@@ -268,6 +275,7 @@ pub(crate) fn pack_images(engine: u32) {
         next.images = slots;
         next.pack_materials = materials;
         next.pack_effects = effects;
+        next.left_out = left_out;
         next.icons = icons;
         next.device = None;
         next.images_for = Some(given);
@@ -438,6 +446,8 @@ impl Ui {
             slots: &self.images,
             materials,
             effects: self.pack_effects.clone(),
+            left_out: &self.left_out,
+            missed: self.missed.clone(),
             sized: sized.clone(),
             dynamic_widths: self.dynamic_widths.clone(),
             container_widths: self.container_widths.clone(),

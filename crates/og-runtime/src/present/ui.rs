@@ -101,6 +101,10 @@ pub(crate) struct Ui {
     /// Pack resources by canonical ID; scheme and state selection lives in classes.
     pack_materials: BTreeMap<String, u64>,
     pack_effects: BTreeMap<String, u64>,
+    /// The pack's images, materials and effects the bundle does not hold,
+    /// by canonical ID, and why the classes that name one draw nothing.
+    left_out: std::collections::BTreeSet<String>,
+    missed: Rc<RefCell<Vec<String>>>,
     /// Unscaled UI clock, also advanced when the retained paint is unchanged.
     pub(crate) time: f32,
     /// Monotonic revision bumped whenever `textures` or any texture dimension changes.
@@ -252,6 +256,8 @@ impl Ui {
             materials: Rc::default(),
             pack_materials: BTreeMap::new(),
             pack_effects: BTreeMap::new(),
+            left_out: Default::default(),
+            missed: Rc::default(),
             time: 0.0,
             texture_sizes_rev: 0,
             control_zones_rev: 0,
@@ -814,6 +820,7 @@ impl Ui {
                 .into_iter()
                 .map(|w| format!("og.ui: {w}")),
         );
+        warnings.append(&mut self.missed.borrow_mut());
         // The atlas's frame: a plot no text read for long enough empties.
         atlas.advance();
         let t2 = now();
