@@ -1,0 +1,39 @@
+// The valley's waters: the glacial lake, the stream it feeds, and the pools that
+// stand in the bog's ruts.
+import { og, type Geometry, type World } from "@origingame/engine";
+import { SHORE } from "../lib/shore.ts";
+import { STAGE } from "../lib/stage.ts";
+import { must } from "./must.ts";
+import { headingAt, pointAt } from "./course.ts";
+
+/** A level sheet over an outline, in metres about its first point's middle. */
+function sheet(world: World, positions: number[], indices: number[]): Geometry {
+  return must(og.render.bufferGeometry(world, { positions: new Float32Array(positions), indices: new Uint32Array(indices), physics: false }));
+}
+
+export function startWaters(world: World): void {
+  const [cx, cz] = STAGE.lake.at as [number, number];
+  const lake = must(world.spawn({ name: "lake", position: { x: cx, y: STAGE.lake.level, z: cz } }));
+  must(world.insert(lake, og.Water, { medium: "glacial", depth: 12 }));
+  const rim = SHORE.flatMap(([x, z]) => [x! - cx, 0, z! - cz]), n = SHORE.length;
+  must(world.insert(lake, og.Lake, { exposure: 0.35, geometry: sheet(world, [0, 0, 0, ...rim], SHORE.flatMap((_, i) => [0, 1 + ((i + 1) % n), 1 + i])) }));
+
+  const stream = must(world.spawn({ name: "stream" }));
+  must(world.insert(stream, og.Water, { medium: "glacial", depth: 1 }));
+  const path = must(og.path.create(world, { kind: "catmullRom", points: STAGE.stream.map(([x, z, y]) => ({ x: x!, y: y! - 0.25, z: z! })) }));
+  must(world.insert(stream, og.River, { path, width: STAGE.streamWidth * 1.24, speed: 1.9 }));
+}
+
+/** Once the road is known: a ribbon of standing water along the bog, which its ruts and hollows break into pools. */
+export function startPools(world: World): void {
+  const [from, to] = [STAGE.along.mud[0]! + 14, STAGE.along.mud[1]! - 14], middle = pointAt(world, (from + to) / 2), level = STAGE.bog[3]! - 0.015;
+  const positions: number[] = [], indices: number[] = [];
+  for (let d = from; d <= to; d += 4) {
+    const p = pointAt(world, d), h = headingAt(world, d), k = positions.length / 3;
+    for (const side of [-6, 6]) positions.push(p.x + Math.cos(h) * side - middle.x, 0, p.z - Math.sin(h) * side - middle.z);
+    if (d + 4 <= to) indices.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
+  }
+  const pools = must(world.spawn({ name: "pools", position: { x: middle.x, y: level, z: middle.z } }));
+  must(world.insert(pools, og.Water, { medium: "murky", depth: 0.2, caustics: 0 }));
+  must(world.insert(pools, og.Lake, { exposure: 0, geometry: sheet(world, positions, indices) }));
+}

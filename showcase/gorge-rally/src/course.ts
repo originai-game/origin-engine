@@ -1,12 +1,13 @@
 // The stage as the driver knows it: the graded road as a path, its split lines
 // and the co-driver's notes, all read once from the terrain's own road.
 import { defineResource, f32, list, og, u32, Path, type Vector3, type World } from "@origingame/engine";
+import { STAGE } from "../lib/stage.ts";
 import { must } from "./must.ts";
 
 /** Where the clock starts and stops, in metres from the road's ends. */
 export const START = 30, RUN_OUT = 70;
 /** What a note calls. */
-export const Call = { Left: 1, Right: 2, Ford: 3, Bridge: 4, Finish: 5 } as const;
+export const Call = { Left: 1, Right: 2, Ford: 3, Finish: 4 } as const;
 
 /** `path` runs along the road's stations; notes lie in order along it. */
 export const Course = defineResource("Course", {
@@ -17,7 +18,7 @@ export const Course = defineResource("Course", {
 export const course = (world: World) => must(world.resource(Course));
 
 export function startCourse(world: World): void {
-  const c = course(world), info = must(og.terrain.load(world, "base/terrain/gorge")), road = must(og.terrain.roads(world, info.data))[0]!;
+  const c = course(world), info = must(og.terrain.load(world, "base/terrain/valley")), road = must(og.terrain.roads(world, info.data))[0]!;
   const path = must(og.path.create(world, { kind: "linear", points: road.stations.map((s) => s.position) }));
   c.path = path;
   c.whole = must(og.path.length(world, path));
@@ -25,11 +26,7 @@ export function startCourse(world: World): void {
   c.splits = [0.25, 0.5, 0.75, 1].map((s) => START + (c.finish - START) * s);
 
   const notes: { at: number; call: number; grade: number }[] = [{ at: c.finish, call: Call.Finish, grade: 0 }];
-  let last = "ground";
-  for (const s of road.stations) {
-    if (s.crossing !== last && s.crossing !== "ground") notes.push({ at: s.distance, call: s.crossing === "ford" ? Call.Ford : Call.Bridge, grade: 0 });
-    last = s.crossing;
-  }
+  notes.push({ at: locate(world, { x: STAGE.ford[0]!, y: STAGE.lake.level, z: STAGE.ford[1]! }).along - 12, call: Call.Ford, grade: 0 });
   // A bend is a stretch that keeps turning one way; its grade runs from 1, tight, to 6.
   let from = START, turned = 0;
   for (let d = START; d < c.finish; d += 6) {

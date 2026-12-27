@@ -281,52 +281,380 @@
       "licence": "LPPL-1.0+, Copyright (C) 1987 Pierre A. MacKay, 2008, 2011 TUG"
     },
     {
-      "path": "assets/models/truck.glb",
-      "sha256": "096d18738eefc9fd9ac109896df30c54fc6fce2db8b4676449684224b05f0243",
-      "size": 36429812,
+      "path": "assets/models/car-body.glb",
+      "sha256": "18131fd222057885538a16e73b068b8cebdc4cbe70642f2e8b5f1fc2d6d34b2e",
+      "size": 10303956,
       "visibility": "public",
-      "source": "origingame gateway: GPT Image, Hunyuan 3D",
-      "licence": "generated"
+      "source": "Made in Blender for this game; the shell and the crew from GPT Image and Hunyuan 3D through the Origin gateway",
+      "licence": "Origin Engine showcase"
+    },
+    {
+      "path": "assets/models/car-cabin.glb",
+      "sha256": "f23853c8eafa5d0c315209bce3e1c0efd4efee8ac91b64036041994e5052e33e",
+      "size": 2929708,
+      "visibility": "public",
+      "source": "Made in Blender for this game; the shell and the crew from GPT Image and Hunyuan 3D through the Origin gateway",
+      "licence": "Origin Engine showcase"
+    },
+    {
+      "path": "assets/models/car-driver.glb",
+      "sha256": "d6cbe106c1a86c38cbbb3668d444ffd3fbbce65406bbc7e012d3252e4989bd2b",
+      "size": 2752100,
+      "visibility": "public",
+      "source": "Made in Blender for this game; the shell and the crew from GPT Image and Hunyuan 3D through the Origin gateway",
+      "licence": "Origin Engine showcase"
+    },
+    {
+      "path": "assets/models/car-steering.glb",
+      "sha256": "1bab320d6128f0488294ccd8bfdd5845fd722e1aaa6ad5a845c081413fb9fe38",
+      "size": 64168,
+      "visibility": "public",
+      "source": "Made in Blender for this game; the shell and the crew from GPT Image and Hunyuan 3D through the Origin gateway",
+      "licence": "Origin Engine showcase"
+    },
+    {
+      "path": "assets/models/dress/arch-finish.glb",
+      "sha256": "4fabce0f9074ec6b93e27dbf9f3a1fefa022014b451f419784b502e4a7863aaa",
+      "size": 382176,
+      "visibility": "public",
+      "source": "tools/dress.py",
+      "licence": "Origin Engine showcase"
+    },
+    {
+      "path": "assets/models/dress/arch-start.glb",
+      "sha256": "8af0aa4975d0914a67e61e999ce947425618d55f2e80cab9cef325204bd4fed3",
+      "size": 391280,
+      "visibility": "public",
+      "source": "tools/dress.py",
+      "licence": "Origin Engine showcase"
+    },
+    {
+      "path": "assets/models/dress/bend-left.glb",
+      "sha256": "fa08defacdaa2b59cce3d9cad19bf3d3ab85bfa8f4d52d8b1bf6e5a7afa8093c",
+      "size": 4944,
+      "visibility": "public",
+      "source": "tools/dress.py",
+      "licence": "Origin Engine showcase"
+    },
+    {
+      "path": "assets/models/dress/bend-right.glb",
+      "sha256": "c23d71d85bbe6b8f828ef08433d9720ef3660e8eb2a57ce69b5d8bee3858ffbf",
+      "size": 4944,
+      "visibility": "public",
+      "source": "tools/dress.py",
+      "licence": "Origin Engine showcase"
+    },
+    {
+      "path": "assets/models/dress/tape.glb",
+      "sha256": "d29b43cb4a6e88118837df5cfab078bbfa5c0d765b5f3af58965b1e26b76406b",
+      "size": 12536,
+      "visibility": "public",
+      "source": "tools/dress.py",
+      "licence": "Origin Engine showcase"
+    },
+    {
+      "path": "assets/models/knuckle.glb",
+      "sha256": "b2cc2caa906663a4c0fd408a66669ac178a3e338dc466e01c265a7bdf84c7348",
+      "size": 182920,
+      "visibility": "public",
+      "source": "Made in Blender for this game; the shell and the crew from GPT Image and Hunyuan 3D through the Origin gateway",
+      "licence": "Origin Engine showcase"
+    },
+    {
+      "path": "assets/models/nature/boulder.glb",
+      "sha256": "e790740e8424a9d4151e53215446b56fdecb7534f5b34ce2edb98d286cad8728",
+      "size": 4027648,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/boulder_01 by Poly Haven, through tools/nature.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/nature/bush-a.glb",
+      "sha256": "0916e37c29dca3265c453fa1cc95582d516d7f52712c165202597abe5735de94",
+      "size": 2063976,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/shrub_02 by Poly Haven, through Blender (one object to a file)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/nature/bush-b.glb",
+      "sha256": "ad7643d0620b7046337df5022786d8d8396a446d15750156231ee9d857a09357",
+      "size": 2112908,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/shrub_02 by Poly Haven, through Blender (one object to a file)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/nature/fern-a.glb",
+      "sha256": "5fba14812384da6d2c9ef46c5c45a2ea668b5172dfdb4e5afd463199b0a224c6",
+      "size": 1648356,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/fern_02 by Poly Haven, through Blender (one object to a file)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/nature/fern-b.glb",
+      "sha256": "095e6a821ec42391050b59d53ec279ef2adfa8762164f7fab2645c7aa71f1d78",
+      "size": 1644436,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/fern_02 by Poly Haven, through Blender (one object to a file)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/nature/log.glb",
+      "sha256": "57290e17af90e9fc1ca81304ff51fb18e973e1a470f78b84146124c3f8b6f32a",
+      "size": 2256184,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/dead_tree_trunk by Poly Haven, through tools/nature.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/nature/moss-rock-a.glb",
+      "sha256": "57cf41aa689ccf2a90d7bfa7d6e9585cf41f9acd33b0c6af3b5c98dadca0a133",
+      "size": 598392,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/rock_moss_set_01 by Poly Haven, through tools/nature.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/nature/moss-rock-b.glb",
+      "sha256": "bfbdf2a6594f4c685ba988881b43b66f686dda1152449da23b3b85209a8efdbb",
+      "size": 592608,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/rock_moss_set_01 by Poly Haven, through tools/nature.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/nature/moss-rock-c.glb",
+      "sha256": "c03b1aa46b0747e710aff92a49f5a7eef76e2f68876213e0d1a1a1e8a340cc45",
+      "size": 707904,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/rock_moss_set_02 by Poly Haven, through tools/nature.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/nature/slab.glb",
+      "sha256": "3be2ecf9d7031cdba4e272b1e6ad256fc352c9423290fdcfa5eb49dba9322d74",
+      "size": 2312636,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/namaqualand_boulder_05 by Poly Haven, through tools/nature.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/nature/stump.glb",
+      "sha256": "4b647c34334b1a8166185cdb90beaf4fb45846e04c8157841d15bf7001e970a5",
+      "size": 2556232,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/tree_stump_01 by Poly Haven, through tools/nature.py",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/models/wheel.glb",
-      "sha256": "1e2f6ba21ccd3c2b4909ace07bc9c4d98157127ea91533877c67e4729a060fa7",
-      "size": 19384168,
+      "sha256": "f5d2ffb9dd15e2fcb63edeedbdb24d9b15369c185e4147976637464925f2300c",
+      "size": 1068444,
       "visibility": "public",
-      "source": "origingame gateway: GPT Image, Hunyuan 3D",
-      "licence": "generated"
+      "source": "Made in Blender for this game; the shell and the crew from GPT Image and Hunyuan 3D through the Origin gateway",
+      "licence": "Origin Engine showcase"
     },
     {
-      "path": "assets/textures/paving-normal.png",
-      "sha256": "31b2ad00945b2a313031b411dca347775250149b57a571982b991c8e4d40b077",
-      "size": 1708724,
+      "path": "assets/terrain/grows.png",
+      "sha256": "9049c44c56117267c864fd9d4ea061e19fe20527c2bca69f7476f082e615a4cb",
+      "size": 23118,
       "visibility": "public",
-      "source": "origingame gateway: GPT Image",
-      "licence": "generated"
+      "source": "tools/heights.py from the open Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/); in New Zealand from Toitu Te Whenua LINZ data",
+      "licence": "CC-BY-4.0"
     },
     {
-      "path": "assets/textures/paving.jpg",
-      "sha256": "cd9c79e294f1be6c32ea88894549f5a7f57d0f176b36e7e866c6a4b59f8241df",
-      "size": 417915,
+      "path": "assets/terrain/mountains.png",
+      "sha256": "b38053067138677cfa955bfb3d7a9f3a6b3121aa140b3279b54878cf61f19137",
+      "size": 2567615,
       "visibility": "public",
-      "source": "origingame gateway: GPT Image",
-      "licence": "generated"
+      "source": "tools/heights.py from the open Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/); in New Zealand from Toitu Te Whenua LINZ data",
+      "licence": "CC-BY-4.0"
     },
     {
-      "path": "assets/textures/stone-normal.png",
-      "sha256": "484809f99d42ebe0c74eb4c317f8b715c826644c2cab45a73284a38b904e9f99",
-      "size": 1330352,
+      "path": "assets/terrain/stands.png",
+      "sha256": "3b4a0f43bab48a4d6e1fecf24208e0a64b3cf5f6944588ce527558113fa7c396",
+      "size": 463289,
       "visibility": "public",
-      "source": "origingame gateway: GPT Image",
-      "licence": "generated"
+      "source": "tools/heights.py from the open Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/); in New Zealand from Toitu Te Whenua LINZ data",
+      "licence": "CC-BY-4.0"
     },
     {
-      "path": "assets/textures/stone.jpg",
-      "sha256": "352e49651987090dae3313983f21098feaea3dcb58373e459737a9de971ae7a5",
-      "size": 422110,
+      "path": "assets/terrain/valley.png",
+      "sha256": "2da3b2fe074f2ea34d209d6fdff5038b103d312063b19d0c166d3a8fc036fcbd",
+      "size": 1253222,
       "visibility": "public",
-      "source": "origingame gateway: GPT Image",
-      "licence": "generated"
+      "source": "tools/heights.py from the open Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/); in New Zealand from Toitu Te Whenua LINZ data",
+      "licence": "CC-BY-4.0"
+    },
+    {
+      "path": "assets/textures/flora/herbs.png",
+      "sha256": "c64a5f7d0390317d3c39840e232d44bc5dcc73892c4307792457414cea3e3738",
+      "size": 1330978,
+      "visibility": "public",
+      "source": "Seedream 5.5 through the Origin gateway, cut and packed by tools/flora.py",
+      "licence": "Origin Engine showcase"
+    },
+    {
+      "path": "assets/textures/flora/lupin.png",
+      "sha256": "dcaa5dfa443fadd4f745773c7a0687c359dc28c6a689adbadc15b0debdede5ca",
+      "size": 1312764,
+      "visibility": "public",
+      "source": "Seedream 5.5 through the Origin gateway, cut and packed by tools/flora.py",
+      "licence": "Origin Engine showcase"
+    },
+    {
+      "path": "assets/textures/flora/seedgrass.png",
+      "sha256": "6a4ccccaa7d2847e6491395be462d0248316118616298f7055b620881637c649",
+      "size": 264783,
+      "visibility": "public",
+      "source": "tools/flora.py",
+      "licence": "Origin Engine showcase"
+    },
+    {
+      "path": "assets/textures/ground/cobble-normal.jpg",
+      "sha256": "1b2c457ea61b398b389d3582db45fa6e82d6763f378893c413f2a2759c26e583",
+      "size": 2419046,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/ganges_river_pebbles by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/cobble.webp",
+      "sha256": "383fe8b7ef69aeadb6de2f4ab31d4dadae729726e3d4c00d4dd7b1fcf45e01c3",
+      "size": 2300296,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/ganges_river_pebbles by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/loose-normal.jpg",
+      "sha256": "c8e0bd783695c3ccca8a629299c933b0369555a3036088847cd271795e7a3b51",
+      "size": 1249491,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/brown_mud_dry by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/loose.webp",
+      "sha256": "5dc1345e1132890eb15f67b6150713fb3615e01b7c9aaa694cb8ce072e6a835d",
+      "size": 971660,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/brown_mud_dry by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/mud-normal.jpg",
+      "sha256": "bfe1a2fe7e5fbd6835b1638037c3b71ba5a1423799839bd1eb9e528fdc817ef0",
+      "size": 1562199,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/brown_mud_03 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/mud.webp",
+      "sha256": "ae7e9fb32b1404f3593aa396d558d26aaa4b2ea57407a4d41037948da0459921",
+      "size": 2182850,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/brown_mud_03 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/rock-normal.jpg",
+      "sha256": "10b644a0641dde74d3b8ff7de4fe20299dac2433271b6c825ae24ae197f9b228",
+      "size": 587146,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/rock_face_03 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/rock.webp",
+      "sha256": "341af34061ee9a6a88a3118d8235bc3dd67092853f3e1c53d06ac5a136ada84f",
+      "size": 597732,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/rock_face_03 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/rut-normal.jpg",
+      "sha256": "a94d34d86e3a99b7c7520ea69136aa481689f77c0ed639a46af7a90b5a24f420",
+      "size": 3378794,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/gravelly_sand by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/rut.webp",
+      "sha256": "bcfc9e16390190da23650bf8607a9ad6c2bfef449613d53769d436f6b1409cc0",
+      "size": 3073184,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/gravelly_sand by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/scree-normal.jpg",
+      "sha256": "088569be77697d5944201ec2f0c8411b4304d6b48faeb4b7157d464e3b5c7def",
+      "size": 768087,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/river_small_rocks by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/scree.webp",
+      "sha256": "f8eec934f52841b6efe2b1b0194f7657d3e46e68b2a87f532c8a484d123921f4",
+      "size": 670794,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/river_small_rocks by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/track-normal.jpg",
+      "sha256": "c557347cb43e16fa3871090b5a123114a55cbf8a0319ba3bc28dc84b11f934f5",
+      "size": 4266881,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/dry_ground_rocks by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/track.webp",
+      "sha256": "0b86b7ca7ff3bb83501455a495f821c2dbc27f171a600811dbdca82d340f7fd7",
+      "size": 3521676,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/dry_ground_rocks by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/tussock-normal.jpg",
+      "sha256": "6671368b2211a5552aefd51f7c0701a11164bf1440a8bf02482944bd72557140",
+      "size": 634778,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/grass_path_3 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/tussock.webp",
+      "sha256": "8eeb0aa4df5f289fb77c99ffdb50082ee4d5f801887010c51e773b12fafc8547",
+      "size": 746580,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/grass_path_3 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/wood-normal.jpg",
+      "sha256": "2ff093564d8eb25f072e933386a98caffb2e5a8e5eda0bee7cd3909e4ce1f0ba",
+      "size": 3483641,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/forest_leaves_02 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/wood.webp",
+      "sha256": "e445629a794f97dd7590b0c99b6315823f120b47981f75180a67ef06d748ccd4",
+      "size": 2774974,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/forest_leaves_02 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
     }
   ]
 }

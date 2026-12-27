@@ -24,7 +24,7 @@ export const Timing = defineSystem(
   { reads: [og.Transform, Course], writes: [Rally], after: ["Driving"], state: "session", value: "playing" },
   (_q, time, world) => {
     const r = must(world.resource(Rally)), splits = course(world).splits;
-    const at = must(world.get(world.find("truck")!, og.Transform)).position;
+    const at = must(world.get(world.find("car")!, og.Transform)).position;
     if (r.phase === 0) {
       r.countdown -= time.dt;
       r.left = allowance(world, 0);
@@ -48,11 +48,11 @@ export const Timing = defineSystem(
         r.phase = 2;
         const best = og.platform.submitBest(world, "stage-time", r.splitTime, { lowerIsBetter: true });
         Object.assign(r, { best: best.best, record: best.isNewBest ? 1 : 0 });
-        og.assert.reachable("the truck finishes the stage");
+        og.assert.reachable("the car finishes the stage");
         return;
       }
       r.left += allowance(world, r.split);
-      og.assert.reachable("the truck passes a split");
+      og.assert.reachable("the car passes a split");
     }
     if (r.left <= 0) { r.phase = 3; og.assert.reachable("the time runs out"); }
   },

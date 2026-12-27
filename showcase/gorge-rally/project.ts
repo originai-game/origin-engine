@@ -1,13 +1,13 @@
 import { defineProject, ref } from "@origingame/engine/author";
 
 export default defineProject({
-  name: "Gorge Rally",
+  name: "Alpine Rally",
   id: "gorge-rally",
   entry: "src/main.ts",
   tick: 60,
   seed: 1,
-  scene: "gorge",
-  scenes: { gorge: ref("base/scenes/gorge") },
+  scene: "valley",
+  scenes: { valley: ref("base/scenes/valley") },
   screens: {
   "title": "0:show:title",
   "playing": "0:show:playing",
