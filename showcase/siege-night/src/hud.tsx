@@ -22,7 +22,7 @@ const ACTIONS = [
 /** What the city does at his word stands apart. */
 const ORDERS = [
   { action: "volley", icon: ICON.volley, label: "siege.volley", at: "bottom", part: "move", size: 88, ability: "captain/volley" },
-  { action: "barrage", icon: ICON.loaded, label: "siege.barrage", at: "bottom", part: "engine", size: 116, ability: "captain/barrage" },
+  { action: "barrage", icon: ICON.loaded, spentIcon: ICON.spent, label: "siege.barrage", at: "bottom", part: "engine", size: 116, ability: "captain/barrage" },
   { action: "standard", icon: ICON.standard, label: "siege.standard", at: "bottom", part: "move", size: 88, ability: "captain/standard" },
 ] as const satisfies readonly HudAction[];
 
@@ -48,7 +48,6 @@ export function SiegeHud() {
   const life = () => Math.round(hp()?.value ?? CAPTAIN.health);
   const open = () => (wall()?.gateDown ?? false) || (wall()?.open ?? 0) !== 0;
   const left = () => WAVE.total - (horde()?.slain ?? 0);
-  const loaded = useRead((world) => { const a = world.get(world.find("captain/barrage")!, og.Ability); return a.ok && a.value.charges > 0; });
   /** What the host must still get through, 0 to 1. */
   const stands = () => open() ? (horde()?.bell ?? BELL_HEALTH) / BELL_HEALTH : (wall()?.gate ?? GATE_HEALTH) / GATE_HEALTH;
   const ward = () => open() ? (stands() > 0.5 ? "bell-whole" : "bell-cracked") : stands() > 0.66 ? "gate-whole" : stands() > 0.33 ? "gate-split" : "gate-broken";
@@ -81,7 +80,7 @@ export function SiegeHud() {
     <>
     <Show when={!over() && life() > 0 && life() <= CAPTAIN.health * 0.25}><View part="dying" class="absolute inset-0" /></Show>
     <Hud stack={screens} hidden={over() || casting()} pause={t("shell.pause")} move="rig.move" look="rig.look" thumb={{ part: "thumb" }}
-      actions={() => [...ACTIONS, ...ORDERS].map((a) => ({ ...a, size: roomy() ? a.size : Math.round(a.size * 0.56), showName: roomy(), icon: a.action === "shield" && setting() ? ICON.set : a.action === "barrage" && !loaded() ? ICON.spent : a.icon, label: t(a.label) }))}
+      actions={() => [...ACTIONS, ...ORDERS].map((a) => ({ ...a, size: roomy() ? a.size : Math.round(a.size * 0.56), showName: roomy(), icon: a.action === "shield" && setting() ? ICON.set : a.icon, label: t(a.label) }))}
       topStart={() => (
         <View class="flex-row items-center gap-x-2">
           <Plate part={ward()} height={small() ? 46 : 72} />
