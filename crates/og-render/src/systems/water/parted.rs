@@ -149,7 +149,9 @@ impl Parted {
 }
 
 /// What the edges of `c` drive out as they come down into the water, each by how
-/// fast it goes under: from the tick `before` to this.
+/// fast it goes under: from the tick `before` to this. One the tick before knew
+/// nothing of has come from over the water, unless it is deeper in than a tick
+/// takes it: a wave bared it, and it strikes nothing.
 fn slams(
     c: &WaterCut,
     before: Option<&[WaterCut]>,
@@ -180,6 +182,7 @@ fn slams(
             let now = edge(&c.draft, k);
             let falls = match &was {
                 Some(d) => (now - edge(d, k)) / dt.max(1e-6),
+                None if now > 1.5 * -c.speed * dt + 0.03 => 0.0,
                 None => (now / dt.max(1e-6)).min(-c.speed),
             };
             let (reach, wide) = if k < 2 {
@@ -374,5 +377,41 @@ fn drops() -> ParticleEmitter {
         },
         soft_distance: 0.1,
         ..ParticleEmitter::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 0.6 m thick mast at 9 m/s, `head` deep all over, that the tick before
+    /// knew nothing of.
+    fn throws_up(head: f32) -> usize {
+        let half = Vec2::new(1.85, 0.3);
+        let mut draft = Draft::dry(2.0 * half);
+        let area = 4.0 * half.x * half.y;
+        draft.push(half, Vec2::ZERO, half, head * area);
+        let cut = WaterCut {
+            entity: 1,
+            min: -half,
+            max: half,
+            centre: Vec2::ZERO,
+            half,
+            axis: Vec2::X,
+            draft,
+            speed: -9.0,
+            part: 0,
+            through: Vec2::ZERO,
+            rim: 0.0,
+            level: 0.0,
+            stir: None,
+        };
+        slams(&cut, Some(&[]), 1.0 / 60.0).count()
+    }
+
+    #[test]
+    fn water_is_struck_by_what_comes_into_it_not_by_what_a_wave_bares() {
+        assert_eq!(throws_up(0.1), 4);
+        assert_eq!(throws_up(0.46), 0);
     }
 }
