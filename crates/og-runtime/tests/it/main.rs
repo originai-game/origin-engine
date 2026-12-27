@@ -41,6 +41,8 @@ mod contact_response;
 mod declared_weather;
 #[path = "../default_look.rs"]
 mod default_look;
+#[path = "../default_ui.rs"]
+mod default_ui;
 #[path = "../determinism_firewall.rs"]
 mod determinism_firewall;
 #[path = "../drawn_2d.rs"]
