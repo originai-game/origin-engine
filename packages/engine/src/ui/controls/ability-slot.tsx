@@ -12,6 +12,8 @@ export interface AbilitySlotProps {
   pressed?: boolean | undefined;
   /** The ability's picture: a texture or an asset id. */
   icon: Texture | string;
+  /** Its picture while it has no charge left, until one is back: a catapult unloaded, an empty flask (default `icon`). */
+  spentIcon?: Texture | string | undefined;
   /** Its name in the player's language, read by screen readers and probes, and drawn under the slot with `showName`. */
   name: string;
   /** The input action that uses it; its key shows under the slot, and none on touch, which has no key. Empty or absent shows none. */
@@ -66,6 +68,7 @@ export function AbilitySlot(props: AbilitySlotProps) {
   };
   const ready = () => props.ready !== false && !props.unaffordable && left() === 0;
   const dim = () => props.pressed === false || props.unaffordable === true || (props.ready === false && left() <= 0);
+  const icon = () => (props.charges === 0 ? props.spentIcon : undefined) ?? props.icon;
   const look = usePart("slot", () => props.part);
   // One more each time it is back from its wait.
   const returns = createSignal(0);
@@ -79,7 +82,7 @@ export function AbilitySlot(props: AbilitySlotProps) {
     <View class="absolute inset-0 items-center justify-center">
       {/* Back from its wait, the picture kicks once; the part's `feedback` may answer the `pop`. */}
       <View class="absolute inset-0 items-center justify-center" cue="pop" cueKey={returns()}>
-        <Image hidden src={props.icon} class={look().piece("icon")} />
+        <Image hidden src={icon()} class={look().piece("icon")} />
       </View>
       <Show when={left() > 0}>
         <View wipe={share()} wipeCcw class={`absolute inset-0 ${look().piece("shade")}`} />
