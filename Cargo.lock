@@ -3832,6 +3832,7 @@ dependencies = [
  "rapier2d",
  "rapier3d",
  "serde",
+ "wide 1.7.1",
 ]
 
 [[package]]
