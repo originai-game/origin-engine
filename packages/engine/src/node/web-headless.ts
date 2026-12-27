@@ -75,7 +75,11 @@ export async function installDawn(module: string) {
   const devices = new Set<{ queue: { onSubmittedWorkDone(): Promise<unknown> }; destroy(): void; lost: Promise<unknown> }>();
   const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   const savedWorker = Object.getOwnPropertyDescriptor(globalThis, "WorkerGlobalScope");
-  const { create, globals } = await import(module);
+  const { create, globals } = await import(module).catch((e: unknown) => {
+    const why = e instanceof Error ? e.message : String(e);
+    const needs = /GLIBC/.test(why) ? "; Dawn needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, Fedora 35)" : "";
+    throw new Error(`a web capture draws with Dawn, which does not load on this system${needs}: ${why}`);
+  });
   Object.assign(globalThis, globals);
   // Dawn's feature set iterates but lacks the set's own values(), which wgpu reads it with.
   globals.GPUSupportedFeatures.prototype.values ??= function (this: Iterable<string>) { return this[Symbol.iterator](); };
