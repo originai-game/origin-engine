@@ -396,7 +396,7 @@ fn run(
         Ok(other) => return Err(format!("OG_GFX_CLOUDS={other}: off")),
     }
     if std::env::var_os("OG_GFX_DEBUG_AO").is_some() {
-        built.scene.frame.debug = og_render::DebugView::AmbientOcclusion;
+        built.scene.frame.debug = og_render::DebugView::Ao;
     }
     if std::env::var_os("OG_GFX_AO_HALF").is_some()
         && let Some(ao) = &mut built.scene.look.post.ao

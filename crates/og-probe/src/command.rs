@@ -299,7 +299,7 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "screenshot",
         "screenshot[:path][:full|:N][:pass=final+<view>...]",
-        "Capture the frame at this tick: the render target's size, `full` the same, `N` a long edge of N pixels. `pass=` names what to draw of the same tick, each its own file `<stem>.<pass>.png`: `final` (the default), `normal`, `lighting`, `clay`, or another debug view that draws by name. `<stem>.shot.json` beside each frame says what it is of.",
+        "Capture the frame at this tick: the render target's size, `full` the same, `N` a long edge of N pixels. `pass=` names what to draw of the same tick, each its own file `<stem>.<pass>.png`: `final` (the default), or a debug view (render.DebugView) in place of the lit image: `direct`, `ao`, `normals`, `clay`, ... `<stem>.shot.json` beside each frame says what it is of.",
     ),
     (
         "touch_move_to",

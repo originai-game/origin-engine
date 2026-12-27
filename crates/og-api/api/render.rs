@@ -183,7 +183,7 @@ pub enum Upscaler {
 #[og::column(array = Uint32Array, stride = 1, value = Upscaler)]
 pub struct Upscaler;
 
-/// What the debug overlay shows besides og.debug's draws (og.debug.setView, RenderOptions.debugView, `debug:<view>`), drawn over the finished frame; the lit image's views (cascades, ao, albedo, iblDiffuse, iblSpecular, direct, aoDepth, aoRaw) draw in place of the lit image instead, for looking at one term of the lighting. Streams add views as they add what to show.
+/// What the debug overlay shows besides og.debug's draws (og.debug.setView, RenderOptions.debugView, `debug:<view>`, and by the same names all but physics, nav and bounds as a `screenshot` step's `pass=`), drawn over the finished frame; the lit image's views (cascades, ao, albedo, iblDiffuse, iblSpecular, direct, aoDepth, aoRaw, normals, clay) draw in place of the lit image instead, for looking at one term of the lighting. Streams add views as they add what to show.
 pub enum DebugView {
     /// Only og.debug's draws.
     none,
@@ -221,6 +221,10 @@ pub enum DebugView {
     terrainProjection,
     /// Dominant raw terrain layer's vertical albedo texel footprints for X/Y/Z projections as RGB, each linear channel d/(1+d) for d base-level texels per vertical screen pixel (0.5: one texel per pixel), measured before projection weighting; a missing albedo shows the unsupported checker.
     terrainDensity,
+    /// In place of the lit image: the world-space normal the lights read, after normal maps, as N * 0.5 + 0.5.
+    normals,
+    /// In place of the lit image: the light on one pale matte material instead of each surface's own, showing form and lighting without colour, maps or gloss.
+    clay,
 }
 
 /// How the main camera's blended surfaces (transparent materials, alpha billboards, alpha particles and trails) are composited, as og-render's Transparency: in any order, never sorted. Additive effects stay additive and drawn after them; 2D sprites, text and the UI keep their layer order; secondary cameras, reflections and probe faces still sort back to front. RenderCapabilities.transparency reports what the device resolved.
