@@ -20,12 +20,14 @@
 // and prints the restored world's hash instead of stepping.
 
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Entity, og, defineComponent, defineResource, defineSystem, u32 } from "@origingame/engine";
 import type { World } from "@origingame/engine";
 import { createEngine, type GameToken } from "../../src/runtime.ts";
 import { decodeWire } from "../../src/runtime/wire.ts";
+import { interactions, sampleInteractions } from "./physics-interactions.ts";
 
 const argv = process.argv.slice(2);
 const opt = (name: string, fallback: string) => {
@@ -38,7 +40,16 @@ const profile = opt("--profile", "3d") as "2d" | "3d";
 const threads = argv.includes("--threads") ? Number(opt("--threads", "0")) : undefined;
 const restore = argv.includes("--restore") ? opt("--restore", "") : "";
 const bodies = Number(opt("--bodies", "64"));
+const mixed = argv.includes("--interactions");
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const root = mixed && profile === "3d" ? join(pkg, "tests/fixtures/lane-panic") : "";
+function mount(glue: { og_web_put_file(path: string, data: Uint8Array): void }) {
+  if (!root) return;
+  for (const file of ["bundle.ogb", "base/models/walker.ogb", "base/models/walker.anim.ogb"]) {
+    const path = join(root, "cooked", file);
+    glue.og_web_put_file(path.replaceAll("\\", "/"), readFileSync(path));
+  }
+}
 let lanesReport: ((engine: number) => Uint8Array) | null = null;
 
 if (which === "node") {
@@ -49,6 +60,7 @@ if (which === "node") {
   const { loadWebHost } = await import("../../src/web/host.ts");
   const glue = await import(join(dir, "origin-engine-lanes.js"));
   await loadWebHost(glue, readFileSync(join(dir, "origin-engine-lanes_bg.wasm")), threads);
+  mount(glue);
   lanesReport = glue.og_web_lanes;
 } else {
   const { loadWebHost } = await import("../../src/web/host.ts");
@@ -56,6 +68,7 @@ if (which === "node") {
   const dir = argv.includes("--dir") ? opt("--dir", "") : join(pkg, "dist", directory);
   const glue = await import(join(dir, "origin-engine.js"));
   await loadWebHost(glue, readFileSync(join(dir, "origin-engine_bg.wasm")));
+  mount(glue);
 }
 
 const Tally = defineResource("PhTally", { entered: u32(), started: u32(), contacts: u32(), inside: u32(), sensor: Entity() });
@@ -96,6 +109,7 @@ const Count = defineSystem("PhCount", { reads: [og.SensorEntered, og.CollisionSt
 });
 
 function scene(world: World): void {
+  if (mixed) interactions(world, profile === "2d");
   const floor = world.spawn({ name: "floor", position: { x: 0, y: -0.5, z: 0 } });
   if (!floor.ok) throw new Error(floor.reason);
   // 200 m across: the paddle really sweeps since the kinematic rule (a
@@ -151,7 +165,7 @@ function scene(world: World): void {
 }
 
 const game = og.game({ tick: 60, seed: 11, resources: [Tally], systems: [Paddle, LetGo, Count], start: scene }) as unknown as GameToken;
-const created = createEngine(game, profile === "2d" ? { project: { profile: "2d" } } : {});
+const created = createEngine(game, profile === "2d" ? { project: { profile: "2d" } } : root ? { root } : {});
 if (!created.ok) {
   // The refusal itself is the answer when the module lacks the profile.
   console.log(JSON.stringify({ host: which, profile, refused: created.reason }));
@@ -167,9 +181,52 @@ if (restore) {
 const publish = which === "lanes" || which === "publish";
 const hashAtLoad = publish ? "" : engine.hash();
 const t0 = performance.now();
-const advanced = engine.advance(ticks);
+let samples;
+if (mixed) {
+  const world = engine.world;
+  const advanceTo = (until: number) => {
+    const hashes: string[] = [];
+    while (world.tick < until) {
+      const next = engine.advance(1);
+      if (!next.ok) throw new Error(next.reason);
+      const state = world.snapshot();
+      if (!state.ok) throw new Error(state.reason);
+      hashes.push(createHash("sha256").update(state.value).digest("hex"));
+    }
+    return hashes;
+  };
+  const first = advanceTo(24);
+  const ground = world.get(world.find("ground")!, og.Collider);
+  if (!ground.ok) throw new Error(ground.reason);
+  const edit = og.voxels.set(world, ground.value.mesh, { x: 16, y: 0, z: 0, value: 7 });
+  if (!edit.ok) throw new Error(edit.reason);
+  // Save before the dirty chunk has been rebuilt, during active contacts.
+  const save = world.snapshot();
+  if (!save.ok) throw new Error(save.reason);
+  const finish = () => {
+    // Only the replay snapshot carries og.WorldRestored for this one tick.
+    // Compare its physics here and both snapshot digests across hosts.
+    const [next] = advanceTo(25);
+    const immediate = sampleInteractions(world, profile === "2d");
+    const contact = advanceTo(28);
+    // A 3D droplet can roll off a taut line after it first lands.
+    const landing = sampleInteractions(world, profile === "2d").drops;
+    const hashes = [...contact, ...advanceTo(ticks)];
+    return { next, state: { immediate, hashes, landing, ...sampleInteractions(world, profile === "2d") } };
+  };
+  const original = finish();
+  const resumed = world.restore(save.value);
+  if (!resumed.ok) throw new Error(resumed.reason);
+  const replay = finish();
+  if (JSON.stringify(original.state) !== JSON.stringify(replay.state)) {
+    throw new Error(`${which} ${profile} diverged after restoring tick 24`);
+  }
+  samples = { ...original.state, hashes: [...first, original.next, ...original.state.hashes], restoredNext: replay.next };
+} else {
+  const advanced = engine.advance(ticks);
+  if (!advanced.ok) throw new Error(advanced.reason);
+}
 const ms = performance.now() - t0;
-if (!advanced.ok) throw new Error(advanced.reason);
 const dump = publish ? { hash: "", entities: 0 } : (engine.probe.dump({ what: "world" }) as { hash: string; entities: number });
 const snapshot = argv.includes("--snapshot") ? engine.world.snapshot() : null;
 if (snapshot && !snapshot.ok) throw new Error(snapshot.reason);
@@ -185,7 +242,8 @@ console.log(
   JSON.stringify({
     host: which,
     profile,
-    tick: advanced.value,
+    samples,
+    tick: engine.world.tick,
     hash: dump.hash,
     hashAtLoad,
     entities: dump.entities,
