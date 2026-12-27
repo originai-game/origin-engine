@@ -53,7 +53,7 @@ struct CullItem {
   shape: vec4<f32>,         // x: the mesh's radius about its origin, y: how far a copy moves at most (m), z: the scatter's distance (m), w: the distance past which a copy draws as the card (0: never)
   counts: vec4<u32>,        // the coarser levels' index counts, finest first
   errors: vec4<f32>,        // their errors (m, at a copy's scale of 1)
-  bins: vec4<u32>,          // x: places per region, y: mesh levels, z: card bits (general, cascade), then a byte a general set: its first level with a region and, four bits up, how many it has (0: no copy draws its mesh), w: general sets
+  bins: vec4<u32>,          // x: places per region, y: mesh levels, z: 1 when the general sets have a card, then a byte a general set: its first level with a region and, four bits up, how many it has (0: no copy draws its mesh), w: general sets, then from bit 4 seven bits a cascade: its first level, how many (three bits each) and its card
   source: vec4<u32>,        // x: first vector in `copies`; y: mesh history (0 none, 1 initialise, 2 retain); z: split cascades; w: mesh stride in transforms
   offset: vec4<f32>,        // xyz: terrain offset, w: cube/camera focal ratio (0 for camera)
   root: vec4f,              // fade start, top, sway, recovery
@@ -112,7 +112,7 @@ var<private> chunk_sets: u32;
 // has no copy to test for that set. One with a card is left to its copies:
 // the card's sphere is the whole model's, the chunk's only this part's.
 fn cull_chunk_sets() -> u32 {
-  var sets = (1u << (item.bins.w + item.source.z)) - 1u;
+  var sets = (1u << cull_sets()) - 1u;
   if (item.offset.w > 0.0 || item.sphere.w > 0.0) { return sets; }
   let bounds = transpose(item.to_terrain)[1];
   if (cull_outside(bounds.xyz, bounds.w) || cull_occluded(bounds.xyz, bounds.w)) { sets &= ~1u; }
@@ -187,9 +187,17 @@ fn draw_word(s: u32, level: u32) -> u32 {
   return (i * CULL_SETS + s) * CULL_SET_WORDS + level * 5u;
 }
 
+// The general sets and the cascades'.
+fn cull_sets() -> u32 {
+  return (item.bins.w & 15u) + item.source.z;
+}
+
 // First level, mesh regions, card regions. Match Culled::band.
 fn cull_band(s: u32) -> vec3u {
-  if (s >= 2u) { return vec3u(0u, item.bins.y, (item.bins.z >> 1u) & 1u); }
+  if (s >= 2u) {
+    let own = item.bins.w >> (4u + 7u * (s - 2u));
+    return vec3u(own & 7u, (own >> 3u) & 7u, (own >> 6u) & 1u);
+  }
   let band = item.bins.z >> (8u * s + 8u);
   return vec3u(band & 15u, (band >> 4u) & 15u, item.bins.z & 1u);
 }
@@ -255,7 +263,7 @@ fn cull_regions(k: u32) -> CullRegions {
   var sets = vec2<u32>(0u);
   var fade: array<f32, CULL_SETS>;
   var shadow_near = vec4f(near);
-  for (var s = 0u; s < item.bins.w + item.source.z; s++) {
+  for (var s = 0u; s < cull_sets(); s++) {
     if ((chunk_sets & (1u << s)) == 0u) { continue; }
     let band = cull_band(s);
     let first = band.x;
@@ -326,7 +334,7 @@ fn cull_regions(k: u32) -> CullRegions {
   // The owner may be just the trunk. Only the whole model's swept
   // sphere can reject its card, never the part box below.
   for (var i = 0u; i < item.source.z; i++) {
-    let bit = 1u << (CULL_REGIONS * (i + 1u) + item.bins.y);
+    let bit = 1u << (CULL_REGIONS * (i + 1u) + cull_band(i + 2u).y);
     if ((sets.y & bit) == 0u) { continue; }
     for (var p = 0u; p < 12u; p++) {
       if (!plane_keeps(view.cascades[i][p], centre, r)) { sets.y &= ~bit; break; }
@@ -337,12 +345,11 @@ fn cull_regions(k: u32) -> CullRegions {
   // Keep the card (it represents every part). The upper bits of y
   // carry the off-camera mesh levels for each cascade independently.
   let meshes = (1u << cull_band(0u).y) - 1u;
-  let casters = (1u << item.bins.y) - 1u;
   if ((!cube || single) && item.rest[0].w > 0.0) {
     let c = at + axes * item.rest[0].xyz * size;
     let margin = item.rest[1].w * length(lean);
     for (var v = 0u; v <= item.source.z; v++) {
-      let bits = casters << (CULL_REGIONS * v);
+      let bits = ((1u << cull_band(v + 1u).y) - 1u) << (CULL_REGIONS * v);
       if (select(sets.y & bits, sets.x & meshes, v == 0u) == 0u) { continue; }
       var keep = true;
       if (size >= 1e-4) {
@@ -425,7 +432,7 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
   var looks: array<vec4f, CULL_PER_LANE>;
   var tones: array<vec2f, CULL_PER_LANE>;
   var roots: array<array<FoliageRoot, 2>, CULL_PER_LANE>;
-  let sets = item.bins.w + item.source.z;
+  let sets = cull_sets();
   var mine: array<vec4<u32>, CULL_SETS>;
   // Spread sparse buckets across lanes without changing source order.
   let stride = (n + CULL_LANES - 1u) / CULL_LANES;
@@ -457,7 +464,6 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
     for (var s = 0u; s < sets; s++) { lane_counts[lane][s] += add[s]; }
     workgroupBarrier();
   }
-  // Cascade bands start at level zero and include the owner's card.
   var before = 0u;
   for (var s = 0u; s < sets; s++) {
     let band = cull_band(s);

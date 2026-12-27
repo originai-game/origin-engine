@@ -279,6 +279,10 @@ impl Band {
     fn bits(&self) -> u32 {
         self.first | (self.count << 4)
     }
+    /// A cascade's.
+    fn cascade_bits(&self) -> u32 {
+        self.first | (self.count << 3) | (u32::from(self.card) << 6)
+    }
 }
 
 impl CullItem {
@@ -317,29 +321,61 @@ impl CullItem {
                 ..Band::default()
             };
         }
-        let level = |d: f32, scale: f32| {
-            let coarser = self.levels.iter().map_while(|l| *l);
-            coarser
-                .enumerate()
-                .filter(|(_, (_, error))| d > error * scale * lod)
-                .map(|(l, _)| l as u32 + 1)
-                .last()
-                .unwrap_or(0)
-        };
         // A copy past a switch draws its finer level too through the
         // crossfade (LOD_FADE).
-        let first = level(near / (1.0 + LOD_FADE), large);
+        let first = self.level(near / (1.0 + LOD_FADE), large * lod);
         let mesh_far = if mesh_end > 0.0 {
             far.min(mesh_end)
         } else {
             far
         };
-        let last = level(mesh_far, small).max(first);
+        let last = self.level(mesh_far, small * lod).max(first);
         Band {
             first,
             count: last - first + 1,
             card,
         }
+    }
+    /// The regions a cascade has places for whose texel is `error` metres
+    /// ([`ScatterCull::shadow_error`]), the camera's levels switching at
+    /// `lod`: what a copy of any of its scales may draw there, as the
+    /// shader picks it. Every level and the card without an `error`.
+    fn cascade_band(&self, error: Option<f32>, lod: f32) -> Band {
+        let Some(error) = error else {
+            return Band {
+                first: 0,
+                count: self.levels(),
+                card: self.card,
+            };
+        };
+        // A copy's scale is read back from its axes: past the ends by a
+        // rounding at most.
+        let (small, large) = (self.scale.0 * 0.99, self.scale.1 * 1.01);
+        let card_at = self.card_from.max(0.0) / lod;
+        let card = self.card && card_at > 0.0 && error > 0.9 * card_at * small;
+        if card_at > 0.0 && error >= card_at * large {
+            return Band {
+                card,
+                ..Band::default()
+            };
+        }
+        let first = self.level(error * OFF_CAMERA_COARSER, large);
+        let last = self.level(error * OFF_CAMERA_COARSER, small).max(first);
+        Band {
+            first,
+            count: last - first + 1,
+            card,
+        }
+    }
+    /// The coarsest level whose error on a copy of `scale` is under `error`.
+    fn level(&self, error: f32, scale: f32) -> u32 {
+        let coarser = self.levels.iter().map_while(|l| *l);
+        coarser
+            .enumerate()
+            .filter(|(_, (_, own))| error > own * scale)
+            .map(|(l, _)| l as u32 + 1)
+            .last()
+            .unwrap_or(0)
     }
     /// Its two sets' regions; the second's are empty when it lists none.
     fn bands(&self, lod: [f32; 2]) -> [Band; 2] {
@@ -389,7 +425,7 @@ pub(crate) struct Culled {
     stride: u32,
     /// Each set's regions (the second's empty when it lists none).
     bands: [Band; 2],
-    shadow: Band,
+    shadow: [Band; crate::frame::CASCADES],
     sets: u32,
     cascades: u32,
 }
@@ -412,7 +448,7 @@ impl Culled {
     }
     fn band(&self, set: CullSet) -> Band {
         match set {
-            CullSet::Cascade(_) => self.shadow,
+            CullSet::Cascade(i) => self.shadow[i as usize],
             _ => self.bands[set.index() as usize],
         }
     }
@@ -432,7 +468,9 @@ impl Culled {
             CullSet::Cascade(i) => {
                 self.bands[0].regions(self.stride)
                     + self.bands[1].regions(self.stride)
-                    + i * self.shadow.regions(self.stride)
+                    + (self.shadow[..i as usize].iter())
+                        .map(|b| b.regions(self.stride))
+                        .sum::<u32>()
             }
         };
         u64::from(self.first + (before + region * self.stride) * self.places) * COPY_BYTES
@@ -1135,6 +1173,7 @@ impl ScatterCull {
         queue: &wgpu::Queue,
         items: &[CullItem],
         (view_proj, height, bias, pixels): (Mat4, u32, f32, f32),
+        texels: Option<[f32; crate::frame::CASCADES]>,
     ) -> Vec<Culled> {
         self.frame.clear();
         self.dispatches.clear();
@@ -1200,20 +1239,24 @@ impl ScatterCull {
         // Retain its shared off-camera list rather than multiplying those.
         let split = self.splits_cascades();
         let cascades = |k: usize| if split { items[k].cascades } else { 0 };
-        // The fitted light boxes arrive at encode time. A camera band can
-        // exclude a mesh level (or the card) that the light needs.
-        let shadow = |k: usize| Band {
-            first: 0,
-            count: items[k].levels(),
-            card: items[k].card,
-        };
+        // The light boxes are fitted after this, their texels known before.
+        let errors: [Option<f32>; crate::frame::CASCADES] =
+            std::array::from_fn(|c| texels.map(|t| t[c] * self.shadow_texels));
+        let shadow: Vec<[Band; crate::frame::CASCADES]> = (items.iter().enumerate())
+            .map(|(k, i)| {
+                std::array::from_fn(|c| match (c as u32) < cascades(k) {
+                    true => i.cascade_band(errors[c], self.lod[0]),
+                    false => Band::default(),
+                })
+            })
+            .collect();
         let stride = |k: usize| 1 + u32::from(items[k].root_motion.is_some());
         let span = |k: usize| {
             let step = stride(k);
             items[k].places()
                 * (bands[k][0].regions(step)
                     + bands[k][1].regions(step)
-                    + cascades(k) * shadow(k).regions(step))
+                    + shadow[k].iter().map(|b| b.regions(step)).sum::<u32>())
         };
         let limit = page_copies(&device.limits());
         let (placed, used) = paginate((0..items.len()).map(|k| u64::from(span(k))), limit);
@@ -1278,10 +1321,10 @@ impl ScatterCull {
                     i.places(),
                     i.levels(),
                     u32::from(bands[k][0].card)
-                        | (u32::from(i.card) << 1)
                         | (bands[k][0].bits() << 8)
                         | (bands[k][1].bits() << 16),
-                    i.sets(),
+                    (shadow[k].iter().enumerate())
+                        .fold(i.sets(), |w, (c, b)| w | (b.cascade_bits() << (4 + 7 * c))),
                 ],
                 source: [
                     (i.slot.offset() / 16) as u32,
@@ -1304,7 +1347,7 @@ impl ScatterCull {
                 places: i.places(),
                 stride: stride(k),
                 bands: bands[k],
-                shadow: shadow(k),
+                shadow: shadow[k],
                 sets: i.sets(),
                 cascades: cascades(k),
             };

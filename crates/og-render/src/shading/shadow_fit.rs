@@ -135,6 +135,73 @@ fn round_up(d: f32) -> f32 {
     (d / step).ceil() * step
 }
 
+/// How far from a perspective camera its cascades shade (m). Fixed solely by
+/// its frustum and `max_distance` (never by the scene's bounds), so walking
+/// does not resize cascades or jump texels.
+fn perspective_reach(cam: &Camera, fov_y_degrees: f32, aspect: f32, max_distance: f32) -> f32 {
+    // A far corner's distance from the camera over its view depth.
+    let t = (fov_y_degrees.to_radians() * 0.5).tan();
+    let k2 = match cam.projection {
+        Projection::PerspectiveShifted { shift, .. } => {
+            let shift = shift.abs() * 2.0;
+            let x = t * aspect * (1.0 + shift.x);
+            let y = t * (1.0 + shift.y);
+            x * x + y * y
+        }
+        _ => t * t * (1.0 + aspect * aspect),
+    };
+    (cam.far * (1.0 + k2).sqrt()).min(max_distance)
+}
+
+/// Where each of `count` cascades between `near` and `far` ends, from
+/// `near` itself on.
+fn splits(near: f32, far: f32, lambda: f32, count: usize) -> [f32; CASCADES + 1] {
+    let log_near = near.max(far * 1e-4);
+    let mut splits = [near; CASCADES + 1];
+    for (i, split) in splits.iter_mut().enumerate().take(count + 1).skip(1) {
+        let t = i as f32 / count as f32;
+        let log = log_near * (far / log_near).powf(t);
+        let uniform = near + (far - near) * t;
+        *split = lambda * log + (1.0 - lambda) * uniform;
+    }
+    splits[count] = far;
+    splits
+}
+
+fn cell_texels(map_size: u32) -> u32 {
+    (map_size / GRID).max(1)
+}
+
+/// The half width (m) of the map of a cascade that shades out to `shaded`:
+/// half a cell wider (the anchor is that far from the snapped centre at
+/// most), and the edge.
+fn map_radius(shaded: f32, map_size: u32) -> f32 {
+    let spare = (cell_texels(map_size) + 2 * EDGE).min(map_size / 2);
+    shaded / (1.0 - spare as f32 / map_size as f32)
+}
+
+/// The texel (m) of each cascade [`fit_cascades`] will fit, before the
+/// scene's bounds are known. None for an orthographic view, whose cascades
+/// reach as far as those.
+pub(crate) fn cascade_texels(
+    cam: &Camera,
+    aspect: f32,
+    count: usize,
+    max_distance: f32,
+    map_size: u32,
+) -> Option<[f32; CASCADES]> {
+    let (Projection::Perspective { fov_y_degrees }
+    | Projection::PerspectiveShifted { fov_y_degrees, .. }) = cam.projection
+    else {
+        return None;
+    };
+    let far = perspective_reach(cam, fov_y_degrees, aspect, max_distance);
+    let ends = splits(cam.near.max(0.0), far, SPLIT_LAMBDA, count);
+    Some(std::array::from_fn(|i| {
+        2.0 * map_radius(ends[i + 1], map_size) / map_size as f32
+    }))
+}
+
 /// Fits `count` (1 to [`CASCADES`]) cascades round the camera, out to the
 /// shadow distance `max_distance` or the far side of `bounds` (center,
 /// radius) if that is nearer: the anchor they are nested round, then the
@@ -164,21 +231,7 @@ pub(crate) fn fit_cascades(
     let (anchor, near, far, lambda) = match cam.projection {
         Projection::Perspective { fov_y_degrees }
         | Projection::PerspectiveShifted { fov_y_degrees, .. } => {
-            // A far corner's distance from the camera over its view depth.
-            let t = (fov_y_degrees.to_radians() * 0.5).tan();
-            let k2 = match cam.projection {
-                Projection::PerspectiveShifted { shift, .. } => {
-                    let shift = shift.abs() * 2.0;
-                    let x = t * aspect * (1.0 + shift.x);
-                    let y = t * (1.0 + shift.y);
-                    x * x + y * y
-                }
-                _ => t * t * (1.0 + aspect * aspect),
-            };
-            let corner = (1.0 + k2).sqrt();
-            // Fixed solely by camera frustum and max_distance (never `bounds.0`
-            // distance) so walking does not resize cascades or jump texels.
-            let far = (cam.far * corner).min(max_distance);
+            let far = perspective_reach(cam, fov_y_degrees, aspect, max_distance);
             (cam.position, near_depth, far, SPLIT_LAMBDA)
         }
         Projection::Orthographic { height } => {
@@ -203,18 +256,10 @@ pub(crate) fn fit_cascades(
     if far <= near + 1e-4 {
         return (anchor, Vec::new());
     }
-    let log_near = near.max(far * 1e-4);
-    let mut splits = [near; CASCADES + 1];
-    for (i, split) in splits.iter_mut().enumerate().take(count + 1).skip(1) {
-        let t = i as f32 / count as f32;
-        let log = log_near * (far / log_near).powf(t);
-        let uniform = near + (far - near) * t;
-        *split = lambda * log + (1.0 - lambda) * uniform;
-    }
-    splits[count] = far;
+    let splits = splits(near, far, lambda, count);
 
     let anchor_depth = (anchor - cam.position).dot(forward);
-    let cell_texels = (map_size / GRID).max(1);
+    let cell_texels = cell_texels(map_size);
     let mut cascades = Vec::with_capacity(count);
     for (i, &to_light) in directions.iter().enumerate() {
         let up = if to_light.y.abs() > 0.99 {
@@ -226,10 +271,7 @@ pub(crate) fn fit_cascades(
         let bounds_top = rotation.transform_point3(bounds.0).z + bounds.1;
         let anchor_ls = rotation.transform_point3(anchor);
         let shaded = splits[i + 1];
-        // Half a cell wider than what it shades (the anchor is that far
-        // from the snapped centre at most), and the edge.
-        let spare = (cell_texels + 2 * EDGE).min(map_size / 2);
-        let radius = shaded / (1.0 - spare as f32 / map_size as f32);
+        let radius = map_radius(shaded, map_size);
         let texel = 2.0 * radius / map_size as f32;
         let cell = cell_texels as f32 * texel;
         let c_ls = snap_cell(anchor_ls, cell, rotation, origin);
