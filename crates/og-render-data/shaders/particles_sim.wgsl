@@ -137,6 +137,15 @@ fn shape_sample(ei: u32, r: vec4<f32>) -> Sample {
       s.pos = points_pool[base + i * 2u].xyz;
       s.dir = points_pool[base + i * 2u + 1u].xyz;
     }
+  } else if (kind == 7u) {
+    // Anywhere between a point and the next, the last's next the first.
+    let count = max(u32(sh.y), 1u);
+    let base = sim_entries[ei].info.w;
+    let i = min(u32(r.x * f32(count)), count - 1u);
+    let a = base + i * 2u;
+    let b = base + ((i + 1u) % count) * 2u;
+    s.pos = mix(points_pool[a].xyz, points_pool[b].xyz, r.y);
+    s.dir = mix(points_pool[a + 1u].xyz, points_pool[b + 1u].xyz, r.y);
   }
   return s;
 }

@@ -794,7 +794,7 @@ pub(super) fn plan_gpu_system(
             actual_kind,
             cx.fx,
             head_look,
-            e.align,
+            e,
             cover(cx.scene, e, sys.transform, cx.depth, live_count),
             cx.main_oit_capable,
         );

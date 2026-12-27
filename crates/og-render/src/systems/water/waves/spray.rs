@@ -235,6 +235,7 @@ impl Survey {
             let rotation = Quat::from_rotation_arc(Vec3::Y, velocity.normalize());
             self.bursts.push(InternalSystem {
                 start: 0,
+                points: None,
                 id: ID_TAG | (seed & 0x0000_ffff_ffff_ffff),
                 seed,
                 transform: Mat4::from_rotation_translation(rotation, pos),
@@ -246,6 +247,7 @@ impl Survey {
                 let seed = seed | 8;
                 self.bursts.push(InternalSystem {
                     start: 0,
+                    points: None,
                     id: ID_TAG | (seed & 0x0000_ffff_ffff_ffff),
                     seed,
                     transform: Mat4::from_rotation_translation(rotation, pos),

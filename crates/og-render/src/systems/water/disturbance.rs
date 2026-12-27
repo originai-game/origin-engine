@@ -279,7 +279,14 @@ impl Disturbance {
                 .grids
                 .entry(history)
                 .or_insert_with(|| Grid::new(device, kernels, &pipelines.stress_layout));
-            if !grid.update(queue, wakes, target, centre, origin, stress.as_ref()) {
+            if !grid.update(
+                queue,
+                (wakes, body),
+                target,
+                centre,
+                origin,
+                stress.as_ref(),
+            ) {
                 continue;
             }
             active.push(Stir {
@@ -506,6 +513,32 @@ fn stir_gpu(c: &WaterCut, at: Vec2) -> Option<CutGpu> {
         frame: [centre.x, centre.y, c.axis.x, c.axis.y],
         extra: [c.half.x, c.half.y, 0.0, 0.0],
         stir: [kind, s.band.min(c.half.x), s.splash * share, 0.0],
+    })
+}
+
+/// Where what fell in lays foam at `tick`, as stirs that only do that.
+fn plunged<'a>(
+    wakes: &'a WaterWakes,
+    body: &'a WaterBody,
+    tick: u64,
+    at: Vec2,
+) -> impl Iterator<Item = CutGpu> + 'a {
+    let thrown = wakes
+        .plunges
+        .iter()
+        .filter(move |p| p.tick <= tick && body.splash > 0.0);
+    thrown.flat_map(move |p| {
+        let age = (tick - p.tick) as f32 * wakes.dt;
+        let lay = super::plunge::foam(p, wakes, body, age).into_iter();
+        lay.map(move |(off, half, band, much)| {
+            let centre = at + p.foot.xz() + off;
+            let kind = if band > 0.0 { 1.0 } else { 2.0 };
+            CutGpu {
+                frame: [centre.x, centre.y, p.axis.x, p.axis.y],
+                extra: [half.x, half.y, 0.0, 0.0],
+                stir: [kind, band, much, 0.0],
+            }
+        })
     })
 }
 
@@ -902,7 +935,7 @@ impl Grid {
     fn update(
         &mut self,
         queue: &wgpu::Queue,
-        wakes: &WaterWakes,
+        (wakes, body): (&WaterWakes, &WaterBody),
         target: IVec2,
         at: Vec2,
         origin: DVec2,
@@ -969,7 +1002,14 @@ impl Grid {
         let mut presses: Vec<[f32; 2]> = Vec::new();
         for (k, (before, now)) in ticks.steps.iter().enumerate() {
             let first = cuts.len();
-            cuts.extend(now.iter().filter_map(|c| stir_gpu(c, at)).take(MAX_STIRS));
+            let ago = (ticks.steps.len() - 1 - k) as u64;
+            let tick = self.at.map_or(0, |(_, t)| t.saturating_sub(ago));
+            let stirred = now.iter().filter_map(|c| stir_gpu(c, at));
+            cuts.extend(
+                stirred
+                    .chain(plunged(wakes, body, tick, at))
+                    .take(MAX_STIRS),
+            );
             let stirs = cuts.len() - first;
             let pressed = presses.len() / Draft::CELLS;
             let (hulls, heads) = cuts_gpu(*before, now, at, dt);

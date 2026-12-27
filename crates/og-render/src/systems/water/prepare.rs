@@ -91,6 +91,7 @@ pub(crate) struct WaterRenderer {
     pub(super) falls: Falls,
     pub(super) falls_frame: FallsFrame,
     pub(super) splashes: super::splash::Splashes,
+    pub(super) plunges: super::plunge::Plunges,
     pub(super) parted: super::parted::Parted,
     pub(super) disturbance: Disturbance,
     pub(super) stir: Vec<Stir>,
@@ -140,6 +141,7 @@ impl WaterRenderer {
             falls: Falls::new(),
             falls_frame: FallsFrame::default(),
             splashes: Default::default(),
+            plunges: Default::default(),
             parted: Default::default(),
             disturbance: Disturbance::new(compute),
             stir: Vec::new(),
@@ -286,6 +288,7 @@ impl WaterRenderer {
             .spray(scene, eye, quality.spray, &mut self.falls_frame.spray);
         self.splash(scene, quality.spray);
         self.part(scene, eye, quality.spray);
+        self.plunge(scene, eye, quality.spray);
         &self.falls_frame.spray
     }
 

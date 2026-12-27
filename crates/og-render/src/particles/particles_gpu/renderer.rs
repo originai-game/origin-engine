@@ -65,6 +65,17 @@ impl ParticleRenderer {
         crate::deferred::warm_one(&[&self.sim, &self.compact_pipeline, &self.sprites_pipeline])
     }
 
+    /// Makes what the half-resolution pass draws with, which the first splash
+    /// reaches; false when it is made ([`crate::Renderer::warm`]).
+    pub(crate) fn warm_half(&mut self, device: &wgpu::Device) -> bool {
+        let missing = self.half_draw.is_none();
+        if missing {
+            self.make_half_draw(device);
+            self.half_res.start();
+        }
+        missing
+    }
+
     /// Reads what the scene's loaded emitters and effect materials can draw
     /// ([`reachable_draws`]), again only when either count changed.
     pub(crate) fn note_loaded(&mut self, scene: &crate::RenderScene) {
