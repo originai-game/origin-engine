@@ -117,6 +117,7 @@ fn cookies(scene: &mut RenderScene) {
             range: 14.0,
             radius: 0.0,
             cast_shadows: false,
+            sheltered: false,
             mobility: og_render::LightMobility::Movable,
         },
         LightDesc {
@@ -127,6 +128,7 @@ fn cookies(scene: &mut RenderScene) {
             range: 8.0,
             radius: 0.0,
             cast_shadows: false,
+            sheltered: false,
             mobility: og_render::LightMobility::Movable,
         },
     ]);

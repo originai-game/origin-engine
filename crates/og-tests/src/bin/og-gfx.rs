@@ -677,6 +677,7 @@ fn local_lights(g: &mut GfxScene, shadowed: bool) {
             range: 12.0,
             radius: 0.0,
             cast_shadows: shadowed && i < 2,
+            sheltered: false,
             mobility: og_render::LightMobility::Movable,
         });
     }

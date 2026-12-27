@@ -54,6 +54,7 @@ pub(super) fn volumetric_fog(g: &mut GfxScene) -> Result<(), String> {
         range: 10.0,
         radius: 0.0,
         cast_shadows: true,
+        sheltered: false,
         mobility: og_render::LightMobility::Movable,
     }];
     put(

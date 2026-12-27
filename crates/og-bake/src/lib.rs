@@ -488,6 +488,7 @@ mod tests {
                 range: 10.0,
                 radius: 0.1,
                 cast_shadows: false,
+                sheltered: false,
                 mobility: LightMobility::Static,
             }],
             sky: SkyModel::Constant(Vec3::new(0.25, 0.35, 0.5)),
