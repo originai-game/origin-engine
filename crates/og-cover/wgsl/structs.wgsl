@@ -1,4 +1,5 @@
 // og-cover gpu.rs: the job a placement uploads (JobGpu and its parts).
+// COVER_RULES is its MAX_RULES.
 
 struct CoverRaster {
   first: vec2<i32>,
@@ -40,7 +41,7 @@ struct CoverJob {
   moisture: vec4<u32>, // the ground's moisture: open, slope, canopy, the patches' swing (Q16)
   damp: vec4<u32>,     // its patches' reciprocal (inv, shift), the wet bank's height
   water: CoverRaster,  // the water levels' raster
-  rules: array<CoverRule, 8>,
+  rules: array<CoverRule, COVER_RULES>,
   layers: array<CoverLayer, 16>,
   rasters: array<CoverRaster, 32>,
   data: array<u32>,    // the carried words (gpu.rs Job::data)
