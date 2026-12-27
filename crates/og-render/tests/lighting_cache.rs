@@ -193,10 +193,7 @@ fn shelter_stands_in_the_wind_and_follows_the_crowns() {
     let once = [true, false, false];
     assert_eq!(drawn(&mut scene), once);
     let tree = Instance::new(Vec3::ZERO, glam::Quat::IDENTITY, Vec3::ONE, 0, 0);
-    let set = InstanceSet {
-        origin: [0.0; 3],
-        instances: vec![tree],
-    };
+    let set = InstanceSet::new([0.0; 3], vec![tree]);
     scene.world.instance_sets.insert(0, set.into());
     scene.world.scatters.push(ScatterDraw {
         id: 1,

@@ -10,6 +10,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Quat, Vec3};
 use og_core::half::{f16_to_f32, f32_to_f16};
+use std::sync::OnceLock;
 
 /// What a kind of instance is at run time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -79,20 +80,46 @@ impl Instance {
 }
 
 /// Instances placed about an origin.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Debug, Default)]
 pub struct InstanceSet {
     /// Where its instances' positions are measured from, in metres.
     pub origin: [f64; 3],
     pub instances: Vec<Instance>,
+    extent: OnceLock<Option<(Vec3, Vec3)>>,
+}
+
+/// A copy is often made to be changed: it measures its own extent.
+impl Clone for InstanceSet {
+    fn clone(&self) -> Self {
+        InstanceSet::new(self.origin, self.instances.clone())
+    }
+}
+
+impl PartialEq for InstanceSet {
+    fn eq(&self, other: &Self) -> bool {
+        self.origin == other.origin && self.instances == other.instances
+    }
 }
 
 impl InstanceSet {
+    pub fn new(origin: [f64; 3], instances: Vec<Instance>) -> InstanceSet {
+        InstanceSet {
+            origin,
+            instances,
+            extent: OnceLock::new(),
+        }
+    }
+
     /// The box its instances' positions span, from its origin; `None`
-    /// without instances.
+    /// without instances. Measured once, when first asked for: a frame asks
+    /// for every plant drawn from the set, and a set in use is shared, so it
+    /// no longer changes.
     pub fn extent(&self) -> Option<(Vec3, Vec3)> {
-        self.instances.iter().fold(None, |b, i| {
-            let p = Vec3::from_array(i.position);
-            Some(b.map_or((p, p), |(lo, hi): (Vec3, Vec3)| (lo.min(p), hi.max(p))))
+        *self.extent.get_or_init(|| {
+            self.instances.iter().fold(None, |b, i| {
+                let p = Vec3::from_array(i.position);
+                Some(b.map_or((p, p), |(lo, hi): (Vec3, Vec3)| (lo.min(p), hi.max(p))))
+            })
         })
     }
 
@@ -150,6 +177,6 @@ impl InstanceSet {
                 }
             })
             .collect();
-        Ok(InstanceSet { origin, instances })
+        Ok(InstanceSet::new(origin, instances))
     }
 }

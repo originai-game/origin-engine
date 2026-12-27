@@ -271,7 +271,7 @@ mod tests {
         let (radius, focal) = (7.0, 1400.0);
         let reach = |instances| {
             let origin = [0.0; 3];
-            bucket(&InstanceSet { origin, instances }, 0).reach(&budget, radius, focal)
+            bucket(&InstanceSet::new(origin, instances), 0).reach(&budget, radius, focal)
         };
         let lone = reach(grid(10.0, 10.0, 0));
         assert!((lone * budget.min_pixels / (2.0 * radius * focal) - 1.0).abs() < 1e-3);
@@ -293,10 +293,7 @@ mod tests {
         let mut instances = grid(512.0, 6.5, 0);
         instances.extend(grid(512.0, 1.0, 1));
         instances.extend(grid(64.0, 0.25, 2));
-        let set = InstanceSet {
-            origin: [0.0; 3],
-            instances,
-        };
+        let set = InstanceSet::new([0.0; 3], instances);
         for (kind, copies, least, widest) in [
             (0, 78 * 78, 300, 128.0),
             (1, 512 * 512, 500, 32.0),

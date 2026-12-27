@@ -789,12 +789,12 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     use og_render_data::instances::{Instance, InstanceSet};
     scene.world.instance_sets.insert(
         0,
-        InstanceSet {
-            origin: [5., 0., -2.],
-            instances: [0, 1]
+        InstanceSet::new(
+            [5., 0., -2.],
+            [0, 1]
                 .map(|kind| Instance::new(Vec3::X, glam::Quat::IDENTITY, Vec3::ONE, kind, 0))
                 .to_vec(),
-        }
+        )
         .into(),
     );
     let draw = crate::ScatterDraw {

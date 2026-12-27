@@ -26,9 +26,9 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
     let material = scene.add_standard_material(StandardMaterial::basic(Vec3::ONE));
     scene.world.instance_sets.insert(
         0,
-        InstanceSet {
-            origin: [0.; 3],
-            instances: [(1., 0.5), (3., 2.)]
+        InstanceSet::new(
+            [0.; 3],
+            [(1., 0.5), (3., 2.)]
                 .into_iter()
                 .map(|(x, height)| {
                     Instance::new(
@@ -40,7 +40,7 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
                     )
                 })
                 .collect(),
-        }
+        )
         .into(),
     );
     // 64 px focal length: the two switches are at 5 and 20 m, both trees at ~10 m.
@@ -155,11 +155,7 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
             ..Default::default()
         })
     ));
-    let set = InstanceSet {
-        origin: [0.; 3],
-        instances: vec![tall],
-    }
-    .into();
+    let set = InstanceSet::new([0.; 3], vec![tall]).into();
     scene.world.instance_sets.insert(0, set);
     for (x, visible) in [(4.4, 1), (4.6, 0), (4.4, 1)] {
         scene.world.scatters[0]
@@ -181,11 +177,7 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
     assert!(scene.set_mesh_foliage(mesh, None));
 
     // One spatial cell, one more copy than a workgroup can compact.
-    let set = InstanceSet {
-        origin: [0.; 3],
-        instances: vec![short; 1025],
-    }
-    .into();
+    let set = InstanceSet::new([0.; 3], vec![short; 1025]).into();
     scene.world.instance_sets.insert(0, set);
     scene.frame.camera.position.z = 10.;
     let mut stats = renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
