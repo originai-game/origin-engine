@@ -52,6 +52,40 @@ export function startGround(world: World): Entity {
   const fern = cover("fern", { layers: bit(WOOD), shadeMin: 0.25, waterDepthMax: 0, seed: 7, patchSize: 9, patchThreshold: 0.5, minScale: 0.5, maxScale: 1.1, align: 0.4 });
   must(world.insert(fern, og.CoverModel, { model: must(og.load.gltf(world, "base/models/fern")), density: 0.7 }));
 
+  // The river's banks, in drifts over ground left bare: butterbur, sedge and low rosettes out on the cobbles, nettles and
+  // willowherb standing where they meet the grass. A field's herbs share its picture, a clump each: the ground's far look holds 8 covers.
+  type Herb = Parameters<typeof og.procgen.herbCards>[0];
+  const herbs = (name: string, where: object, kinds: Herb[], field: object) => {
+    const each = kinds.map((k) => must(og.procgen.herbCards({ variants: 3, ...k }))), { width, height } = each[0]!, row = width * 4;
+    const rgba = new Uint8Array(row * height * each.length);
+    each.forEach((e, k) => { for (let y = 0; y < height; y++) rgba.set(e.rgba.subarray(y * row, (y + 1) * row), (y * each.length + k) * row); });
+    const texture = must(og.load.imagePixels(world, `herbs/${name}`, { ...each[0]!, width: width * each.length, rgba })).texture;
+    must(world.insert(cover(`bank-${name}`, where), og.CoverBlades, { texture, variants: 3 * each.length, variantByClump: each.length > 1, crossed: true, curve: 0.3, lean: 0.3, stiffness: 0.7, heightVariation: 0.5, dryness: 0, ...field }));
+  };
+  const butterbur = { seed: 3, leaves: 7, leafLength: 0.7, leafWidth: 1.1, droop: 0.5, outline: { teeth: 14, toothDepth: 0.1, tip: 0, base: 0 } };
+  const creeping = { seed: 5, leaves: 34, leafLength: 0.24, leafWidth: 0.95, droop: 0.3, outline: { teeth: 0, tip: 0, base: 0.2, widest: 0.6 } };
+  const silverweed = { seed: 7, leaves: 14, leafLength: 0.85, leafWidth: 0.5, droop: 0.7, outline: { lobes: 7, lobeDepth: 0.8, lobeRound: 0.3, teeth: 0, veinAngle: 60 } };
+  const nettle = { seed: 9, stems: 4, leaves: 44, leafLength: 0.32, leafWidth: 0.6, droop: 0.7, outline: { teeth: 12, toothDepth: 0.25, tip: 0.8, base: 0 } };
+  const willowherb = { seed: 11, stems: 4, leaves: 64, leafLength: 0.34, leafWidth: 0.22, droop: 0.6, outline: { teeth: 0, tip: 0.8, base: 0.6 } };
+  const BEACH = bit(MEADOW, GRAVEL);
+  herbs("butterbur", { layers: BEACH, waterDepthMin: -1.7, waterDepthMax: -0.3, waterDepthFade: 0.3, patchSize: 5, patchThreshold: 0.62, seed: 31 }, [butterbur],
+    { density: 10, height: 0.42, width: 0.48, clumpSize: 1.4, baseColor: { r: 0.045, g: 0.08, b: 0.025 }, tipColor: { r: 0.15, g: 0.235, b: 0.07 } });
+  herbs("low", { layers: BEACH, waterDepthMin: -2, waterDepthMax: -0.15, waterDepthFade: 0.25, patchSize: 2.6, patchThreshold: 0.6, seed: 33 }, [creeping, silverweed],
+    { density: 24, height: 0.22, width: 0.27, clumpSize: 0.8, baseColor: { r: 0.05, g: 0.08, b: 0.025 }, tipColor: { r: 0.18, g: 0.265, b: 0.075 } });
+  herbs("tall", { layers: BEACH, waterDepthMin: -2.9, waterDepthMax: -0.65, waterDepthFade: 0.4, patchSize: 6, patchThreshold: 0.57, seed: 37 }, [nettle, willowherb],
+    { density: 12, height: 0.8, width: 0.5, clumpSize: 1.8, baseColor: { r: 0.045, g: 0.075, b: 0.02 }, tipColor: { r: 0.155, g: 0.235, b: 0.06 } });
+  const sedge = cover("bank-sedge", { layers: BEACH, waterDepthMin: -0.9, waterDepthMax: -0.08, waterDepthFade: 0.2, patchSize: 2.6, patchThreshold: 0.6, seed: 41 });
+  must(world.insert(sedge, og.CoverBlades, { density: 420, height: 0.46, width: 0.007, dryness: 0.12, tufts: 0.6, clumpSize: 0.7, baseColor: { r: 0.04, g: 0.065, b: 0.018 }, tipColor: { r: 0.16, g: 0.24, b: 0.055 } }));
+
+  // Gravel shows through the road by its fords: nothing grows there, where the wheels go.
+  const stations = must(og.terrain.roads(world, info.data))[0]!.stations, fords = stations.filter((s) => s.crossing === "ford");
+  for (let i = 0; i + 6 < stations.length; i += 6) {
+    const a = stations[i]!, b = stations[i + 6]!, p = a.position, q = b.position;
+    if (!fords.some((f) => Math.abs(f.distance - a.distance) < 45)) continue;
+    const clear = must(world.spawn({ name: `road/clear/${i}`, position: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, z: (p.z + q.z) / 2 }, quaternion: og.transform.lookAt(p, q) }));
+    must(world.insert(clear, og.CoverClearing, { size: { x: 6, y: 4, z: b.distance - a.distance + 1 } }));
+  }
+
   const geometry = must(og.render.rockGeometry(world, { seed: 21 }));
   const material = must(og.render.standardMaterial(world, { color: { r: 0.27, g: 0.225, b: 0.175 }, roughness: 0.9 }));
   const cobbles = cover("cobbles", { layers: bit(GRAVEL, SCREE, TALUS), seed: 21, minScale: 0.1, maxScale: 0.42, scaleSkew: 1.2, scaleJitter: 0.3, tilt: 25, align: 0.7, sink: 0.22 });
