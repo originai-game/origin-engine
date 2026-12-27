@@ -158,8 +158,8 @@ pub(super) fn body_block(
         WaterForm::River(r) => {
             let deepest = r.course.depths().iter().copied().fold(0.0f32, f32::max);
             g.clock[2] = deepest;
-            // River ripple phases at the frame origin. Deep water dispersion
-            // with surface tension, folded in double precision like the sea.
+            // Its ripples: their wave vectors and how far their phases have run,
+            // folded in double precision like the sea's.
             for (band, k) in g
                 .bands
                 .iter_mut()
@@ -168,8 +168,7 @@ pub(super) fn body_block(
                 let (omega, _) = super::spectrum::dispersion(k.length());
                 band[1] = k.x as f32;
                 band[2] = k.y as f32;
-                band[3] = (origin.dot(k) - omega * frame.seconds).rem_euclid(std::f64::consts::TAU)
-                    as f32;
+                band[3] = (-omega * frame.seconds).rem_euclid(std::f64::consts::TAU) as f32;
             }
             let sea = field.map_or_else(
                 || SeaSpectrum::of(&FieldKey::inland(frame.wind).state()),
