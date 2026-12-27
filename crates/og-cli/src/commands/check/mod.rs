@@ -45,6 +45,7 @@ use std::time::Instant;
 mod content;
 mod fields;
 mod icons;
+mod names;
 mod parts;
 pub mod system_access;
 mod touch;
@@ -345,7 +346,7 @@ fn read_project_sources(dirs: &[PathBuf]) -> Vec<(PathBuf, String)> {
 
 /// Full project code + content contract suite shared by `og check`, `og dev`,
 /// `og run`, `og test` and `og build` so dev reloads never silently diverge
-/// from the static gate (`OG9101`–`OG9122`).
+/// from the static gate (`OG9101`–`OG9123`).
 pub fn run_incremental(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
     project_contracts(p, report)
 }
@@ -385,6 +386,14 @@ fn project_contracts(p: &Project, report: &mut Report) -> Vec<serde_json::Value>
     crate::ui_styles::check_files(&p.root, &cached_sources, report);
     fields::check(p, report);
     system_access::check_files(&p.root, &cached_sources, report);
+    let uses = |sp: &og_cook::cook::source_project::Project| {
+        (sp.input.cook.as_ref()).is_some_and(|c| !c.uses.is_empty())
+    };
+    // What another bundle provides is not declared here.
+    let declared = source_index
+        .as_ref()
+        .filter(|_| !source_project.as_ref().is_some_and(uses));
+    names::check_files(&p.root, &cached_sources, declared, report);
     let mut findings =
         content::content_with(p, source_project.as_ref(), source_index.as_ref(), report);
     if source_project

@@ -90,7 +90,7 @@ fn find_and_apply_runnable_hud_control() {
 
 /// End-to-end transactional authoring via `og apply`, `og set`, `og mv`, `og rm`,
 /// semantic `file.table` row addressing, dry-run, rollback, structured
-/// `computed-source` diagnostics, and `og check` `OG9122` table integrity checks.
+/// `computed-source` diagnostics, and `og check` `OG9122` table integrity and `OG9123` name checks.
 #[test]
 fn apply_and_source_commands_handle_tables_scenes_assets_and_rollback() {
     let root = TempDir::new("og-source-commands");
@@ -313,4 +313,16 @@ fn apply_and_source_commands_handle_tables_scenes_assets_and_rollback() {
         table_diags.len() >= 2,
         "expected duplicate row id + dangling TableRow OG9122 diagnostics, got: {report}"
     );
+
+    // 10. ... and `OG9123` on a loader given an id no content declares.
+    write(
+        "src/main.ts",
+        "import {og,type World} from '@origingame/engine';\nexport const load=(world: World)=>[og.load.scene(world,'base/room#part'),\nog.load.scene(world,'base/lobby')];\n",
+    );
+    let report = terminal_json(&call(&["check", "--json"]));
+    let lost: Vec<_> = (report["diagnostics"].as_array().unwrap().iter())
+        .filter(|d| d["code"] == 9123)
+        .collect();
+    assert_eq!(lost.len(), 1, "{report}");
+    assert_eq!(lost[0]["line"], 3);
 }
