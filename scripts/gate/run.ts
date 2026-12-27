@@ -12,7 +12,7 @@ export const NEEDS: Record<string, string[]> = {
   "bun-quick": ["native-ready"], "bun-native": ["native-ready", "engine-typecheck"],
   "engine-typecheck": [], "wasm-check": [], "publish-check": [],
   "wasm-build": ["preflight"], "wasm-bindgen": ["wasm-build"], "size-gate": ["wasm-bindgen"],
-  "web-ready": ["native-ready", "wasm-bindgen"], budgets: ["native-ready"],
+  "web-ready": ["native-ready", "wasm-bindgen"], budgets: ["native-ready"], "api-check": ["native-ready"],
   "bun-web": ["web-ready", "engine-typecheck"],
   fixtures: ["native-ready"], looks: ["native-ready"],
   browser: ["web-ready", "engine-typecheck"], "web-reference": ["web-ready"],
@@ -20,7 +20,7 @@ export const NEEDS: Record<string, string[]> = {
   miri: [], kani: [],
 };
 export const QUICK = ["clippy", "publish-check", "engine-typecheck", "docrefs", "sim-deps", "gate-config", "single-source"];
-export const FULL = [...QUICK, "rust-cpu", "rust-gpu", "bun-quick", "bun-native", "budgets", "wasm-check", "bun-web", "fixtures", "looks", "browser", "shape-wasm32"];
+export const FULL = [...QUICK, "rust-cpu", "rust-gpu", "bun-quick", "bun-native", "budgets", "api-check", "wasm-check", "bun-web", "fixtures", "looks", "browser", "shape-wasm32"];
 // These consumers may cook the same projects: serialize only when selected.
 export const PROJECT_STEPS = new Set(["fixtures", "browser", "web-reference"]);
 // Heavy Cargo compilations use full gate threads; run at most one at a time while lightweight steps run beside it.
