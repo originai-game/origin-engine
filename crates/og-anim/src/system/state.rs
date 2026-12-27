@@ -23,6 +23,8 @@ fn read_phase(r: &mut ByteReader<'_>) -> Result<Phase> {
 /// when they hold something (so a world without them saves, and hashes, as
 /// before they existed).
 const SECTION_LOCKS: u32 = 1;
+/// Set in a lock's mode where a controller's foot was down ([`LockState`]).
+const DOWN: u8 = 0x80;
 /// Graph layers whose fade a transition's `interrupt` guards.
 const SECTION_GUARDS: u32 = 2;
 /// Spring bones' tails.
@@ -126,7 +128,7 @@ fn encode(
                 Lock::Held(at, point) => (if point == 0 { 1 } else { 3 }, at, l.gait_speed),
                 Lock::Releasing(from, t) => (2, from, t),
             };
-            w.u8(mode);
+            w.u8(mode | if l.down { DOWN } else { 0 });
             w.vec3(at);
             w.f32(t);
             if let Lock::Turning(_, _, _, delta) | Lock::Stepping(_, _, _, delta) = l.lock {
@@ -407,6 +409,7 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                     let e = r.u64()?;
                     let skeleton = r.u64()?;
                     let mode = r.u8()?;
+                    let (mode, down) = (mode & !DOWN, mode & DOWN != 0);
                     let at = r.vec3()?;
                     let t = r.f32()?;
                     let lock = match mode {
@@ -440,6 +443,7 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                             roll_offset: matches!(mode, 9 | 10).then(|| r.vec3()).transpose()?,
                             body: None,
                             sample: None,
+                            down,
                         },
                     );
                 }
@@ -712,8 +716,10 @@ impl StateBlock for AnimState {
             if let Some(s) = sh.states.get(&k) {
                 states.insert(k, s.clone());
             }
-            if let Some(l) = sh.locks.get(&k) {
-                locks.insert(k, *l);
+            for key in [k, k | FEET[0], k | FEET[1]] {
+                if let Some(l) = sh.locks.get(&key) {
+                    locks.insert(key, *l);
+                }
             }
             if let Some(sp) = sh.springs.get(&k) {
                 springs.insert(k, sp.clone());
@@ -741,11 +747,11 @@ impl StateBlock for AnimState {
                 sh.states.insert(k, s);
                 changed = true;
             }
-            for (_, mut l) in saved.locks {
+            for (key, mut l) in saved.locks {
                 if l.skeleton != 0 && sh.states.contains_key(&k) {
                     l.skeleton = k;
                 }
-                sh.locks.insert(k, l);
+                sh.locks.insert(k | (key & !lock_entity(key)), l);
                 changed = true;
             }
             for (_, mut sp) in saved.springs {
@@ -833,7 +839,12 @@ impl StateBlock for AnimState {
                 }
                 Lock::Releasing(from, t) => ("releasing", from, t),
             };
-            let mut record = Record::new(e, "lock")
+            let kind = match e & !lock_entity(e) {
+                0 => "lock",
+                s if s == FEET[0] => "left foot",
+                _ => "right foot",
+            };
+            let mut record = Record::new(lock_entity(e), kind)
                 .field("skeleton", Field::Entity(l.skeleton))
                 .field("mode", Field::of(&mode))
                 .field("at", Field::of(&at.to_array()))
@@ -843,6 +854,9 @@ impl StateBlock for AnimState {
             }
             if let Some(offset) = l.roll_offset {
                 record = record.field("roll_offset", Field::of(&offset.to_array()));
+            }
+            if l.down {
+                record = record.field("down", Field::of(&true));
             }
             if l.gait_speed != 0. {
                 record = record.field("gait_speed", Field::of(&l.gait_speed));

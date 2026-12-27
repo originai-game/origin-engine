@@ -42,7 +42,8 @@ fn gait_speed(w: &Work, asset: &GraphAsset) -> Option<Gait> {
 /// Prepared Pass-1 state for one `og.FootLock`, before shared pelvis lowering
 /// and Pass-2 leg IK solve.
 pub(super) struct PreparedFootLock {
-    pub entity: Entity,
+    /// What its state is kept by: [`LockState`].
+    pub key: u64,
     pub fl: FootLock,
     pub foot: u32,
     pub leg: [u32; 3],
@@ -78,6 +79,37 @@ pub(super) fn body_frame(
     (m.determinant().abs() > 1e-10).then_some(m)
 }
 
+/// The foot joints, left and right, of a skeleton whose bones are named as a
+/// humanoid's, each under a leg an og.FootLock can bend.
+pub(super) fn humanoid_feet(asset: &SkeletonAsset, skin: u32) -> Option<[u32; 2]> {
+    let map = HumanoidMap::detect(asset);
+    if matches!(map.scheme.as_str(), "none" | "topology") {
+        return None;
+    }
+    let foot = |bone| {
+        map.node(bone).filter(|&n| {
+            Str64::new(&asset.nodes[n as usize].name).is_ok()
+                && (asset.skins.get(skin as usize)).is_some_and(|s| s.joints.contains(&n))
+                && ik::chain(asset, n, 2).is_some()
+        })
+    };
+    Some([foot("leftFoot")?, foot("rightFoot")?])
+}
+
+/// The lock of a controller's foot: as og.FootLock's defaults, let go as a
+/// walker's stride asks.
+pub(super) fn walking(skeleton: u64, bone: Str64, step_height: f32) -> FootLock {
+    FootLock {
+        skeleton,
+        bone,
+        step_height,
+        max_plant_speed: 1.4,
+        max_distance: 0.55,
+        release: 0.2,
+        ..FootLock::default()
+    }
+}
+
 /// Pass 1 of two-pass `FootLock`: resolves plant/ground raycasts and computes
 /// the needed pelvis drop without mutating the skeleton pose yet so all feet
 /// on the same skeleton share a single maximum pelvis drop.
@@ -87,7 +119,7 @@ pub(super) fn prepare_foot_lock(
     frames: &IdMap<u64, Mat4>,
     sh: &Shared,
     w: &Work,
-    entity: Entity,
+    key: u64,
     mut fl: FootLock,
     prev: LockState,
     turn: Option<Turn>,
@@ -696,6 +728,7 @@ pub(super) fn prepare_foot_lock(
         },
         sample: Some((foot, points)),
         body: None,
+        down: false,
     };
     if let Some(body) = ground.and_then(|h| h.body)
         && let Some(m) = body_frame(ctx, frames, body)
@@ -704,7 +737,7 @@ pub(super) fn prepare_foot_lock(
         state.transform(m.inverse());
     }
     Ok(PreparedFootLock {
-        entity,
+        key,
         fl,
         foot,
         leg: [leg[0], leg[1], leg[2]],

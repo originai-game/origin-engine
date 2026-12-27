@@ -33,7 +33,7 @@ fn standing(w: &Work, sh: &Shared) -> bool {
 pub(super) fn plan(
     w: &Work,
     sh: &Shared,
-    feet: &[(Entity, FootLock, LockState)],
+    feet: &[(u64, FootLock, LockState)],
 ) -> [Option<Turn>; 2] {
     let [a, b] = feet else { return [None; 2] };
     if !standing(w, sh)

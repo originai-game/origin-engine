@@ -5,6 +5,7 @@ use og_core::Str64;
 use og_core::glam::{Mat4, Quat, Vec3};
 use og_ecs::transform::Parent;
 use og_ecs::{Entity, SystemContext, World, WorldDesc};
+use std::sync::{Arc, Mutex};
 
 #[test]
 fn cooked_graph_tracks_blended_distance_and_fixed_action_window() {
@@ -879,6 +880,53 @@ fn morph_index_lookup_resolves_names() {
     assert_eq!(anim.morph_index(77, "missing"), None);
 }
 
+/// [`SlopedGround`] under a skeleton, whether its controller walks it, and
+/// the prints told.
+struct Walked(SlopedGround, bool, Arc<Mutex<Vec<Footprint>>>);
+
+impl AnimationEnvironment for Walked {
+    fn with_rays(
+        &self,
+        ctx: &SystemContext<'_>,
+        run: &mut dyn FnMut(&GroundRay<'_>),
+    ) -> og_core::Result<()> {
+        self.0.with_rays(ctx, run)
+    }
+    fn walks(&self, _: &SystemContext<'_>, _: Entity) -> og_core::Result<Option<f32>> {
+        Ok(self.1.then_some(0.3))
+    }
+    fn tell_prints(
+        &self,
+        _: &SystemContext<'_>,
+        _: &[Entity],
+        prints: &[Footprint],
+    ) -> og_core::Result<()> {
+        self.2.lock().unwrap().extend(prints);
+        Ok(())
+    }
+    fn cast_sphere(
+        &self,
+        from: Vec3,
+        to: Vec3,
+        radius: f32,
+        mask: u32,
+        exclude: Entity,
+    ) -> og_core::Result<Option<SurfaceHit>> {
+        self.0.cast_sphere(from, to, radius, mask, exclude)
+    }
+    fn wind_at(&self, point: Vec3) -> Vec3 {
+        self.0.wind_at(point)
+    }
+    fn move_controller(
+        &self,
+        ctx: &mut SystemContext<'_>,
+        entity: Entity,
+        displacement: Vec3,
+    ) -> og_core::Result<()> {
+        self.0.move_controller(ctx, entity, displacement)
+    }
+}
+
 struct SlopedGround(Option<Entity>);
 impl AnimationEnvironment for SlopedGround {
     fn with_rays(
@@ -1101,6 +1149,64 @@ fn check_walking_support(speed: f32, forefoot_first: bool, skinned: bool) {
     let after = roll(&mut world);
     world.restore(&snap).unwrap();
     assert_eq!(roll(&mut world), after);
+}
+
+/// A walked humanoid's feet are held as by an og.FootLock on each, one named
+/// lock takes both over, and a restore goes on alike.
+#[test]
+fn a_controller_locks_its_humanoid_s_feet_unless_a_foot_lock_names_them() {
+    let lock = |e: Entity, foot: u32| FootLock {
+        skeleton: e.to_bits(),
+        foot,
+        step_height: 0.3,
+        max_plant_speed: 1.4,
+        max_distance: 0.55,
+        release: 0.2,
+        ..FootLock::default()
+    };
+    let steps = |walked: bool, named: &[u32], restored: bool| {
+        let (mut world, anim) = new_world();
+        let prints = Arc::new(Mutex::new(Vec::new()));
+        anim.set_environment(Walked(SlopedGround(None), walked, prints.clone()));
+        anim.add_skeleton(1, shoe_skeleton()).unwrap();
+        anim.add_clip(2, make_dummy_clip("stand")).unwrap();
+        let player = AnimationPlayer {
+            clip: 2,
+            ..Default::default()
+        };
+        let skeleton = Skeleton {
+            asset: 1,
+            ..Skeleton::default()
+        };
+        let e = world
+            .spawn((Transform::default(), player, skeleton))
+            .unwrap();
+        for &foot in named {
+            world.spawn((lock(e, foot),)).unwrap();
+        }
+        let poses = (0..12)
+            .map(|k| {
+                let at = Transform::at(Vec3::Z * (0.004 * k as f32));
+                world.insert(e, at).unwrap();
+                world.step().unwrap();
+                if restored && k == 5 {
+                    let held = world.snapshot();
+                    world.step().unwrap();
+                    world.restore(&held).unwrap();
+                }
+                anim.output(e).unwrap().nodes
+            })
+            .collect::<Vec<_>>();
+        let prints = prints.lock().unwrap().clone();
+        (poses, prints)
+    };
+    let walked = steps(true, &[], false);
+    assert_eq!(walked.1.len(), 2, "each foot comes down once");
+    assert_eq!(walked, steps(false, &[4, 7], false));
+    assert_ne!(walked, steps(false, &[], false));
+    assert_eq!(walked, steps(true, &[], true));
+    assert_eq!(steps(true, &[4], false), steps(false, &[4], false));
+    assert_ne!(walked, steps(true, &[4], false));
 }
 
 #[test]

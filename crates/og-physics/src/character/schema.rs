@@ -153,6 +153,9 @@ pub struct CharacterController {
     /// Metres along the support per footfall, zero to disable.
     #[reflect(name = "stepLength", min = 0, unit = "m")]
     pub step_length: f32,
+    /// Its humanoid's feet hold the ground though no og.FootLock names them.
+    #[reflect(name = "footLock", default = 1)]
+    pub foot_lock: bool,
     /// Fraction of the current step completed.
     #[reflect(name = "stepPhase", min = 0, max = 1)]
     pub step_phase: f32,
@@ -206,6 +209,7 @@ impl Default for CharacterController {
             push_strength: DEFAULT_PUSH_STRENGTH,
             water_speed: 0.5,
             step_length: 0.0,
+            foot_lock: true,
             step_phase: 0.0,
             grounded: false,
             sliding: false,

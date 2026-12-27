@@ -146,6 +146,9 @@ pub struct CharacterController {
     #[og::min(0)]
     #[og::unit(m)]
     pub stepLength: f32,
+    /// Hold the feet of its humanoid (the og.Skeleton on it or on its child) on the ground, as an og.FootLock on each foot with this `stepHeight` does: planted feet do not slide, and bend to slopes and steps. An og.FootLock on that skeleton takes over both feet; bones not named as a humanoid's, or an og.Gait, are left alone. false: the feet stay where the clips put them.
+    #[og::default(true)]
+    pub footLock: bool,
     /// Written: fraction of the step completed. Resets in the air or when disabled.
     #[og::readonly]
     #[og::min(0)]
