@@ -274,6 +274,22 @@ fn cloud_baked_soft(map: u32, xz: vec2<f32>, r: f32) -> vec4<f32> {
     + cloud_baked(map, xz + vec2<f32>(r, -r)) + cloud_baked(map, xz - vec2<f32>(r, -r)));
 }
 
+// The column's moments `m` at the field's point `xz` as the sky and the
+// ground light it: under a whole cover never of less depth than the cloud
+// round it, read a sixth of the layer's height out each way. The sky's light
+// comes down a column from all round it, so the edge of a thin place stands in
+// the shade of the towers beside it, and the middle of one kilometres wide
+// is still lit through its own depth. (By its own depth alone, rain cloud between a
+// storm's towers, a quarter as deep as they are, shone low over the horizon
+// as a bright slit, as if the sky showed through.)
+fn cloud_shaded(layer: u32, xz: vec2<f32>, m: vec4<f32>) -> vec4<f32> {
+  let l0 = cloud_row(layer, 0u);
+  let whole = cloud_whole(l0.x);
+  if (whole <= 0.0) { return m; }
+  let round = cloud_baked_soft(layer + 2u, xz, (cloud_row(layer, 3u).x - l0.z) / 6.0).r;
+  return m * max(1.0, whole * round / max(m.r, 1e-2));
+}
+
 // The key light reaching `p` (planet-centred metres) at exact altitude `h_p`:
 // under the physical sky the key above the air (cloud_key) through its
 // transmittance at that height, else the scene's `light`.
