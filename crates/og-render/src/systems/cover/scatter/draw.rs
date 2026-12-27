@@ -443,6 +443,9 @@ impl ScatterRenderer {
                 pipeline(&(None, Side::Double, key)).map(|p| (p, &self.group))
             })
         };
+        // Each chunk of a batch, where its copies are listed and whether the
+        // view may see it: asked once, for all its levels and its card.
+        let mut chunks = Vec::new();
         for b in &all.scatters {
             if b.chunks.is_empty() || (kind == ScatterPass::Shadow && !b.cast_shadows) || !keep(b) {
                 continue;
@@ -466,6 +469,13 @@ impl ScatterRenderer {
             if mesh(b.mesh).is_none() {
                 continue;
             }
+            chunks.clear();
+            chunks.extend(b.chunks.iter().enumerate().filter_map(|(n, k)| {
+                let c = self.chunks.get(k)?;
+                let buffer = c.buffer.as_ref()?;
+                let shown = visible(c.center + b.at, c.radius + b.sway);
+                Some((c, buffer, culled_of(b, n), shown))
+            }));
             // The mesh, then its coarser levels: each draws its region of
             // the chunks' lists (a chunk drawn whole draws the mesh).
             let levels = std::iter::once(Some(b.mesh)).chain(b.lods).map_while(|m| m);
@@ -503,12 +513,7 @@ impl ScatterRenderer {
                 // Coalesce only contiguous arguments with the same instance
                 // binding. A culled chunk may leave a hole in the run.
                 let mut run: Option<ChunkRun> = None;
-                for (n, k) in b.chunks.iter().enumerate() {
-                    let Some(c) = self.chunks.get(k) else {
-                        continue;
-                    };
-                    let Some(buffer) = &c.buffer else { continue };
-                    let culled = culled_of(b, n);
+                for &(c, buffer, culled, shown) in &chunks {
                     // Only chunks wholly in the coarsest mesh band are
                     // deferred. Near chunks occlude cards with all levels.
                     if l > 1 && l == coarsest && (foreground || background) {
@@ -522,7 +527,7 @@ impl ScatterRenderer {
                         Some((_, at, set)) => at.lists_level(set, l as u32),
                         None => l == 0,
                     };
-                    if !drawn || !visible(c.center + b.at, c.radius + b.sway) {
+                    if !drawn || !shown {
                         continue;
                     }
                     if !bound {
@@ -602,15 +607,10 @@ impl ScatterRenderer {
                 continue;
             };
             let mut bound = false;
-            for (n, k) in b.chunks.iter().enumerate() {
-                let Some(c) = self.chunks.get(k) else {
-                    continue;
-                };
-                let Some(buffer) = &c.buffer else { continue };
-                if !visible(c.center + b.at, c.radius + b.sway) {
+            for &(c, buffer, culled, shown) in &chunks {
+                if !shown {
                     continue;
                 }
-                let culled = culled_of(b, n);
                 if culled.is_some_and(|(_, at, set)| !at.lists_card(set)) {
                     continue;
                 }
