@@ -1135,10 +1135,11 @@ pub(crate) fn diagnose(
         }
     }
     // A scene's warnings: a prefab override whose target is gone (dropped;
-    // a publish's cook refuses it), a plot its building rules leave empty.
+    // a publish's cook refuses it), a plot its building rules leave empty. A
+    // terrain's: bends its roads have no room for, more rock than a game holds.
     for r in reports
         .iter()
-        .filter(|r| r.kind == "scene" || r.kind == "prefab")
+        .filter(|r| ["scene", "prefab", "terrain"].contains(&r.kind.as_str()))
     {
         for n in r.notes.iter().filter(|n| n.starts_with("warning: ")) {
             warnings.push(format!("assets/{}: {n}", r.source));

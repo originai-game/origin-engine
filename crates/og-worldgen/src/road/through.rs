@@ -8,7 +8,7 @@
 //! costs over the ground. Nothing else of them moves, nor any road that
 //! already runs through.
 
-use super::{Cost, DRY, Grid, Network, Road, distance};
+use super::{Cost, DRY, Grid, Network, Road, Tight, distance};
 use crate::corridor::{curve, distances};
 use og_core::glam::Vec3;
 use og_core::math::double::{atan2, sin_cos};
@@ -386,7 +386,13 @@ impl Joiner<'_> {
 
     /// The radius of the tightest bend from one arm through to the other.
     fn bend(&self, a: &Arm, b: &Arm) -> f64 {
-        let [a, b] = [a, b].map(|arm| self.walk(&arm.curve, self.radius));
+        // Within the shorter of them: fewer steps than these show no bend.
+        let reach = [a, b].map(|arm| f64::from(arm.curve.length()));
+        let step = reach[0].min(reach[1]).min(self.radius) / 8.0;
+        let [a, b] = [a, b].map(|arm| {
+            let along = (0..=8).map(|k| pose(&arm.curve, f64::from(k) * step).at);
+            along.collect::<Vec<V>>()
+        });
         let line: Vec<V> = a.into_iter().rev().chain(b.into_iter().skip(1)).collect();
         tightest(&line)
     }
@@ -430,13 +436,16 @@ impl Joiner<'_> {
 }
 
 /// Bends the ends of `roads` at each of the `places` (router nodes) two or
-/// more of them end at, so that two run on into one another there.
+/// more of them end at, so that two run on into one another there: by the
+/// radius, or the widest there is room for. Answers for each road the places
+/// it comes to tighter than the radius, and the bend it has there.
 pub(super) fn through(
     g: &Grid,
     n: &Network,
     places: &[usize],
     roads: &mut [Road],
-) -> Result<(), String> {
+) -> Result<Vec<Tight>, String> {
+    let mut left = vec![Tight::new(); roads.len()];
     let mut joiner = Joiner {
         g,
         cost: &n.cost,
@@ -444,7 +453,7 @@ pub(super) fn through(
     };
     let radius = joiner.radius;
     if radius <= 0.0 {
-        return Ok(());
+        return Ok(left);
     }
     // How far off its line a road's junctions lie: what its points strayed.
     let near = f64::from(n.simplify) + g.half + 0.1;
@@ -462,12 +471,12 @@ pub(super) fn through(
         if met.len() < 2 {
             continue;
         }
-        let arms = |joiner: &Joiner| {
+        let arms = |joiner: &Joiner, roads: &[Road]| {
             met.iter()
                 .map(|&(i, end)| joiner.arm(roads, i, end, near))
                 .collect::<Result<Vec<_>, _>>()
         };
-        let found = arms(&joiner)?;
+        let mut found = arms(&joiner, roads)?;
         // The straightest two first; the rest meet them there.
         let mut pairs: Vec<(f64, usize, usize)> = (0..found.len())
             .flat_map(|a| (a + 1..found.len()).map(move |b| (a, b)))
@@ -483,39 +492,36 @@ pub(super) fn through(
             continue;
         }
         let mut joined = None;
-        for &(_, a, b) in &pairs {
-            if let Some(ways) = joiner.join(&found[a], &found[b])? {
-                let [p, q] = ways;
-                joined = Some([(a, p), (b, q)]);
-                break;
+        for tenths in (1..=10).rev() {
+            joiner.radius = radius * f64::from(tenths) / 10.0;
+            if tenths < 10 {
+                found = arms(&joiner, roads)?;
             }
-        }
-        let Some(joined) = joined else {
-            // The widest that does fit.
-            let mut widest = 0.0;
-            for tenths in (1..10).rev() {
-                joiner.radius = radius * f64::from(tenths) / 10.0;
-                let found = arms(&joiner)?;
-                let mut fits = false;
-                for &(_, a, b) in &pairs {
-                    fits = fits || joiner.join(&found[a], &found[b])?.is_some();
-                }
-                if fits {
-                    widest = joiner.radius;
+            for &(_, a, b) in &pairs {
+                if let Some([p, q]) = joiner.join(&found[a], &found[b])? {
+                    joined = Some([(a, p), (b, q)]);
                     break;
                 }
             }
-            let [x, z] = g.t.local(g.position(node));
-            return Err(format!(
-                "the roads at ({x:.1}, {z:.1}) cannot run on through it: they need a bend of {radius:.1} m (cost.radius, or half the section's width if more) and have room for {widest:.1} m (move the point, lower cost.radius or raise cost.grade)"
-            ));
-        };
-        for (arm, way) in joined {
+            if joined.is_some() {
+                break;
+            }
+        }
+        for (arm, way) in joined.into_iter().flatten() {
             if let Some(road) = way.road {
                 let Arm { road: i, end, .. } = found[arm];
                 roads[i] = if end { reversed(&road) } else { road };
             }
         }
+        // Told by the bend it has, not by the radius it was laid for.
+        joiner.radius = radius;
+        let found = arms(&joiner, roads)?;
+        let bend = (pairs.iter())
+            .map(|&(_, a, b)| joiner.bend(&found[a], &found[b]))
+            .fold(0.0, f64::max);
+        if bend < 0.97 * radius {
+            left[met[0].0].push((at, bend));
+        }
     }
-    Ok(())
+    Ok(left)
 }

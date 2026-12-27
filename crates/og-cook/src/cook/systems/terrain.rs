@@ -539,6 +539,9 @@ pub(crate) struct Field {
     /// `terrain::get(s, id)?.surface()?.settled` (the cooked surface, so its
     /// edits never regenerate the terrain).
     pub settled: Option<og_api::wire::TerrainSettlement>,
+    /// Where its roads bend tighter than their `cost.radius`, for want of
+    /// room: x, z and the radius there.
+    pub tight: Vec<[f32; 3]>,
     /// Its water stage's rivers and lakes, about the terrain's centre.
     pub water: Option<Water>,
     /// Its cliffs stages' faces, about the terrain's centre.
@@ -1018,6 +1021,14 @@ impl Field {
                 Some(b) => Some(og_api::wire::decode(Some(b), "settled").ok()?),
                 None => None,
             },
+            tight: (blob.raw_opt("tight").unwrap_or_default())
+                .as_chunks::<12>()
+                .0
+                .iter()
+                .map(|b| {
+                    [0, 4, 8].map(|k| f32::from_le_bytes([b[k], b[k + 1], b[k + 2], b[k + 3]]))
+                })
+                .collect(),
             size,
             exr,
             generated,
@@ -1072,6 +1083,10 @@ impl Field {
         }
         if let Some(t) = &self.settled {
             blob.raw("settled", og_api::wire::encode_value(t), 16);
+        }
+        if !self.tight.is_empty() {
+            let bytes = self.tight.iter().flatten().flat_map(|v| v.to_le_bytes());
+            blob.raw("tight", bytes.collect::<Vec<u8>>(), 16);
         }
         if let Some(w) = &self.water {
             w.write(&mut blob);
@@ -1292,6 +1307,7 @@ pub(crate) fn field(
             exr: false,
             generated: Some((d.sea, made.river_length)),
             settled,
+            tight: made.roads.iter().flat_map(|r| r.tight.clone()).collect(),
             water: made.water.as_ref().map(|w| Water::of(w, size)),
             cliffs: Cliffs::of(d, &made.cliffs)?,
             shore: made.shore,
@@ -1360,6 +1376,7 @@ pub(crate) fn field(
         exr: map.exr,
         generated: None,
         settled: None,
+        tight: Vec::new(),
         water: None,
         cliffs: Cliffs::default(),
         shore: None,
@@ -1671,6 +1688,16 @@ pub(crate) fn cook_terrain(
             t.sites.len(),
             t.roads.len(),
             t.plots.len()
+        ));
+    }
+    if !source.tight.is_empty() {
+        let bends: Vec<String> = (source.tight.iter())
+            .map(|[x, z, radius]| format!("{radius:.1} m at ({x:.1}, {z:.1})"))
+            .collect();
+        notes.push(format!(
+            "warning: roads: {} bend(s) are tighter than cost.radius, for want of room or because a ford or bridge there stays: {} (move a point or site near one, lower cost.radius or raise cost.grade)",
+            bends.len(),
+            bends.join(", "),
         ));
     }
     Ok((w.finish(), notes))
