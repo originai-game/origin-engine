@@ -10,6 +10,9 @@ use super::*;
 /// it runs at 4 and at 3.9 at 6.
 const FALLS: f32 = 0.55;
 
+/// How fast a walker settles into the ground its feet press (1/s).
+const SETTLES: f32 = 10.0;
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn characters(
     scene: &Scene,
@@ -54,7 +57,15 @@ pub(crate) fn characters(
         })
         .normalize_or_zero();
         let walking = c.gravity_scale > 0.0 && up != Vec3::ZERO;
-        let centre = unv(at.translation);
+        // It moves over the ground's surface and stands as deep in it as its
+        // feet have pressed it.
+        let key = b.entity.to_bits();
+        let settled = if controller_teleported(sim, b) {
+            0.0
+        } else {
+            sim.ext.settled.remove(&key).unwrap_or(0.0)
+        };
+        let centre = unv(at.translation) + up * settled;
         let was_grounded = c.grounded;
         let (mut ride, yaw) = if c.grounded {
             support_pose(sim, handles, c.ground_body, c.ground).map_or(
@@ -275,8 +286,13 @@ pub(crate) fn characters(
             }
         }
         c.jump_was_held = c.jump;
-        let new_body =
-            rp::Pose::from_parts(v(centre + moved.translation), at.rotation) * local.inverse();
+        let sunk = sim.ext.sunk.get(&key).copied().filter(|_| grounded);
+        let settled = settled + (sunk.unwrap_or(0.0) - settled) * (SETTLES * dt).min(1.0);
+        if sunk.is_some() || settled > 1e-4 {
+            sim.ext.settled.insert(key, settled);
+        }
+        let stands = centre + moved.translation - up * settled;
+        let new_body = rp::Pose::from_parts(v(stands), at.rotation) * local.inverse();
         let (position, quaternion) = unpose(&new_body, b.position);
         out.moved[k] = Some((position, quaternion, None));
         write_controller_pose(sim, handle, new_body);
@@ -322,7 +338,7 @@ pub(crate) fn characters(
             None
         };
         let treads = treads && !scene.footed.contains(&b.entity);
-        if shared.contacts_heard
+        if (shared.contacts_heard || shared.grounds.values().any(|g| g.soft))
             && (treads || transition == Some(CHARACTER_LANDED))
             && let Some(hit) = moved.ground
         {

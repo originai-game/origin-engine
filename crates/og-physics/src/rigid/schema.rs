@@ -682,6 +682,39 @@ impl Default for ContactHook {
     }
 }
 
+/// What a mover prints in soft ground, in place of its own guess.
+#[derive(Clone, Copy, Debug, PartialEq, Reflect)]
+#[reflect(name = "og.GroundTread")]
+pub struct GroundTread {
+    /// The pattern.
+    #[reflect(variants = ["smooth", "lugs", "bars", "sole"])]
+    pub pattern: u32,
+    /// How wide it bears on the ground (0: as the mover is).
+    #[reflect(min = 0, max = 20, unit = "m", tunable)]
+    pub width: f32,
+    /// How long, along the way it faces (0: as the mover is).
+    #[reflect(min = 0, max = 20, unit = "m", tunable)]
+    pub length: f32,
+    /// From one bar to the next.
+    #[reflect(min = 0.01, max = 1, default = 0.09, unit = "m", tunable)]
+    pub pitch: f32,
+    /// How deep it is cut.
+    #[reflect(min = 0, max = 0.2, default = 0.012, unit = "m", tunable)]
+    pub depth: f32,
+}
+
+impl Default for GroundTread {
+    fn default() -> Self {
+        GroundTread {
+            pattern: 0,
+            width: 0.0,
+            length: 0.0,
+            pitch: 0.09,
+            depth: 0.012,
+        }
+    }
+}
+
 /// Inertial reference frame binding: carries an entity (including airborne
 /// controllers and dynamic rigid bodies) with a moving or rotating frame entity
 /// (ship deck, elevator, moving train) while preserving local relative motion.

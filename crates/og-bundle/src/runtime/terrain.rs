@@ -665,6 +665,18 @@ impl Bundle {
                     detail: l.detail,
                     detail_strength: l.detail_strength,
                     surface_tag: l.surface_tag,
+                    soft: og_render_data::SoftGround {
+                        depth: l.soft_depth,
+                        firmness: l.soft_firmness,
+                        rim: l.soft_rim,
+                        recovery: l.soft_recovery,
+                        print: l.soft_print,
+                        clods: l.soft_clods,
+                    },
+                    pressed: og_render_data::PressedLook {
+                        dark: l.pressed_dark,
+                        gloss: l.pressed_gloss,
+                    },
                 },
             });
         }

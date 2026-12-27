@@ -64,12 +64,13 @@ pub(super) const Q_GARMENTS: usize = 21;
 pub(super) const Q_FLOATS: usize = 22;
 pub(super) const Q_LOCAL_FRAMES: usize = 23;
 pub(super) const Q_JOINT_AXES: usize = 24;
+pub(super) const Q_TREADS: usize = 25;
 
 pub(super) const CHARACTER: &str = CharacterController::NAME;
 pub(super) const PLATFORMER: &str = PlatformerController::NAME;
 
 /// The system's queries, by index.
-pub(crate) const QUERIES: [QuerySpec; 25] = [
+pub(crate) const QUERIES: [QuerySpec; 26] = [
     // Q_BODIES: every body, its transform written back.
     QuerySpec {
         read: &[RigidBody::NAME],
@@ -221,6 +222,12 @@ pub(crate) const QUERIES: [QuerySpec; 25] = [
         write: &[],
         without: &[],
     },
+    // Q_TREADS: what movers print in soft ground.
+    QuerySpec {
+        read: &[GroundTread::NAME],
+        write: &[],
+        without: &[],
+    },
 ];
 
 /// The components a step writes back besides transforms and velocities
@@ -238,7 +245,7 @@ pub(crate) const WRITTEN: [&str; 8] = [
 ];
 
 /// Every component of physics beyond rigid bodies, which its systems read.
-pub(crate) const READ: [&str; 19] = [
+pub(crate) const READ: [&str; 20] = [
     CHARACTER,
     PLATFORMER,
     Joint::NAME,
@@ -258,6 +265,7 @@ pub(crate) const READ: [&str; 19] = [
     Garment::NAME,
     Buoyancy::NAME,
     LocalFrame::NAME,
+    GroundTread::NAME,
 ];
 
 /// The fields and layout of one reflected component, for decoding rows.
@@ -310,6 +318,7 @@ pub(crate) struct Ids {
     pub(super) garment: Rows,
     pub(super) buoyancy: Rows,
     pub(super) local_frame: Rows,
+    pub(super) tread: Rows,
     /// What the gathers of the tick keep from one to the next.
     pub(super) kept: Mutex<Kept>,
 }
@@ -361,6 +370,7 @@ impl Ids {
         world.register::<Garment>()?;
         world.register::<Buoyancy>()?;
         world.register::<LocalFrame>()?;
+        world.register::<GroundTread>()?;
         let (body_fields, body_layout) = fields_of::<RigidBody>(world)?;
         let (collider_fields, collider_layout) = fields_of::<Collider>(world)?;
         Ok(Ids {
@@ -396,6 +406,7 @@ impl Ids {
             garment: Rows::of::<Garment>(world)?,
             buoyancy: Rows::of::<Buoyancy>(world)?,
             local_frame: Rows::of::<LocalFrame>(world)?,
+            tread: Rows::of::<GroundTread>(world)?,
             kept: Mutex::default(),
         })
     }

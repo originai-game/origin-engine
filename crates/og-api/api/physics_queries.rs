@@ -635,6 +635,9 @@ pub struct WheelPose {
     pub groundEntity: Entity,
     /// Wheel angular speed in rad/s, positive forwards in either profile.
     pub angularVelocity: f32,
+    /// How deep it has pressed the soft ground under it (TerrainSoftDesc); 0 on hard ground and in 2D.
+    #[og::unit(m)]
+    pub sunk: f32,
 }
 
 /// The collider fitted along a ragdoll bone.
@@ -810,6 +813,26 @@ pub fn vehicleWheels(
     /// The vehicle's entity.
     entity: Entity,
 ) -> Result<List<WheelPose>> {
+}
+
+/// How deep an entity stands in soft ground (TerrainSoftDesc) after the last step, in metres: an og.Vehicle's deepest wheel, an og.CharacterController's last print, a body's own mark. For grip, drag and slower steps.
+#[og::returns("0 on hard ground.")]
+pub fn sunk(
+    /// The world.
+    world: World,
+    /// The entity.
+    entity: Entity,
+) -> Result<f32> {
+}
+
+/// How deep the soft ground at a point on its surface is pressed after the last step, in metres: whether something came this way.
+#[og::returns("0 where nothing pressed it.")]
+pub fn pressed(
+    /// The world.
+    world: World,
+    /// The point, in world space, within 0.75 m of the ground's surface.
+    point: Vector3,
+) -> Result<f32> {
 }
 
 /// Skin selection for a rest-pose ragdoll.

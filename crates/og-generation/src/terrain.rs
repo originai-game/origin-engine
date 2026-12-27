@@ -1512,6 +1512,25 @@ pub fn sills(
 const SILL_DROP: f32 = 0.1;
 const SILL_SLOPE: f32 = 0.25;
 
+/// How a terrain layer's ground gives, and how what is pressed is drawn.
+pub fn soft_ground(
+    d: &wire::TerrainSoftDesc,
+) -> (og_render_data::SoftGround, og_render_data::PressedLook) {
+    let soft = og_render_data::SoftGround {
+        depth: d.depth.clamp(0.0, 2.0),
+        firmness: d.firmness.max(0.1),
+        rim: d.rim.clamp(0.0, 2.0),
+        recovery: d.recovery.max(0.0),
+        print: d.print.clamp(0.0, 1.0),
+        clods: d.clods.clamp(0.0, 0.25),
+    };
+    let pressed = og_render_data::PressedLook {
+        dark: d.dark.clamp(-1.0, 1.0),
+        gloss: d.gloss.clamp(0.0, 1.0),
+    };
+    (soft, pressed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

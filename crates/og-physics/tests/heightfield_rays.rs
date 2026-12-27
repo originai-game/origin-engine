@@ -152,10 +152,16 @@ fn a_contact_and_a_ray_on_a_height_field_answer_its_material_at_the_point() {
     let seen = normals.clone();
     p.set_ground(
         7,
-        Some(Arc::new(move |g| {
-            seen.lock().unwrap().push(g.normal);
-            if g.at.x < 0.0 { 5 } else { 0 }
-        })),
+        Some(GroundKind {
+            at: Arc::new(move |g| {
+                seen.lock().unwrap().push(g.normal);
+                Ground {
+                    tag: if g.at.x < 0.0 { 5 } else { 0 },
+                    ..Ground::default()
+                }
+            }),
+            soft: false,
+        }),
     );
     let (turn, scale) = (
         og_core::math::quat_from_axis_angle(Vec3::Y, std::f32::consts::FRAC_PI_2),

@@ -9,3 +9,4 @@ autotests = false
 
 [dependencies]
 og-core = { path = "../og-core" }
+serde = { version = "1", features = ["derive"] }

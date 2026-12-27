@@ -491,6 +491,55 @@ pub struct ContactHook {
     pub ignore: List<Entity, 8>,
 }
 
+/// What a mover's underside prints.
+pub enum GroundTreadPattern {
+    /// Nothing: a runner, a hull, a sledge.
+    smooth,
+    /// Staggered blocks: an off-road tyre.
+    lugs,
+    /// Bars across the way: a tractor's tyre, a tank's track.
+    bars,
+    /// A boot: heel, waist and a sole with bars.
+    sole,
+}
+
+/// A GroundTreadPattern field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = GroundTreadPattern)]
+pub struct GroundTreadPattern;
+
+/// What a mover prints in soft ground (TerrainSoftDesc), in place of the engine's own: an og.Vehicle's wheels lugs as wide as the wheel, an og.CharacterController's feet boots (where an og.FootLock or og.Gait puts them down, else at its strides), a body what it touches the ground with, smooth. Put it on the body, or on an og.VehicleWheel for that wheel alone.
+#[og::component]
+pub struct GroundTread {
+    /// Its pattern.
+    pub pattern: GroundTreadPattern,
+    /// How wide it bears on the ground; 0: as the mover is.
+    #[og::min(0)]
+    #[og::max(20)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub width: f32,
+    /// How long it bears along the way it faces; 0: as the mover is.
+    #[og::min(0)]
+    #[og::max(20)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub length: f32,
+    /// From one bar to the next.
+    #[og::default(0.09)]
+    #[og::min(0.01)]
+    #[og::max(1)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub pitch: f32,
+    /// How deep it is cut.
+    #[og::default(0.012)]
+    #[og::min(0)]
+    #[og::max(0.2)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub depth: f32,
+}
+
 /// A body fell asleep during the tick (Physics.sleepTicks), with every dynamic body it touches; sent in entity order. Stop a rolling sound, settle a pile's debris.
 #[og::event]
 pub struct BodySlept {

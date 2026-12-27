@@ -266,6 +266,9 @@ pub fn connect_animation_physics(
     Ok(())
 }
 
+/// How far over or under the ground a sole put down on it may be (m).
+const SOLE: f32 = 0.25;
+
 struct PhysicsEnvironment(og_physics::PhysicsSystem);
 
 impl og_anim::AnimationEnvironment for PhysicsEnvironment {
@@ -288,7 +291,8 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
                 })?;
                 Ok(hit.map(|hit| og_anim::SurfaceHit {
                     body: Some(hit.body),
-                    point: hit.point,
+                    // A foot stands in the print it pressed, not over it.
+                    point: hit.point - glam::Vec3::Y * rays.pressed(&hit),
                     normal: hit.normal,
                 }))
             });
@@ -319,6 +323,42 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
         Ok(skeleton)
     }
 
+    fn tell_prints(
+        &self,
+        ctx: &og_ecs::SystemContext<'_>,
+        walkers: &[og_ecs::Entity],
+        prints: &[og_anim::Footprint],
+    ) -> og_core::Result<()> {
+        if !self.0.soft_ground() {
+            return Ok(());
+        }
+        let query = self.0.tick_query()?;
+        let mut told = Vec::with_capacity(prints.len());
+        for p in prints {
+            let body = self.body(ctx, p.walker)?;
+            let ground = query.raycast(&og_physics::RaycastDesc {
+                origin: p.point + glam::Vec3::Y * SOLE,
+                direction: glam::Vec3::NEG_Y,
+                max_distance: 2.0 * SOLE,
+                filter: og_physics::QueryFilter {
+                    exclude: Some(body),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })?;
+            told.extend(ground.map(|g| og_physics::FootPrint {
+                body,
+                foot: p.foot,
+                point: g.point,
+                ahead: p.ahead,
+                ground: g.body,
+            }));
+        }
+        let printed: og_core::Result<_> = walkers.iter().map(|&w| self.body(ctx, w)).collect();
+        self.0.tell_prints(printed?, told);
+        Ok(())
+    }
+
     /// The feet as the steps of og.SurfaceContact, each on the ground under it;
     /// a controller that walks on them tells no strides of its own.
     fn tell_steps(
@@ -327,7 +367,7 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
         walkers: &[og_ecs::Entity],
         steps: &[og_anim::Footfall],
     ) -> og_core::Result<()> {
-        if !og_physics::surface_contacts_wanted(ctx) {
+        if !og_physics::surface_contacts_wanted(ctx) && !self.0.soft_ground() {
             return Ok(());
         }
         let query = self.0.tick_query()?;
@@ -347,7 +387,7 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
             // Over nothing it stands on no surface.
             let Some(ground) = ground else { continue };
             let along = s.velocity.dot(s.normal);
-            told.push(og_physics::SurfaceContact {
+            let step = og_physics::SurfaceContact {
                 kind: og_physics::SURFACE_STEP,
                 entity: s.walker.to_bits(),
                 other: ground.body.to_bits(),
@@ -359,7 +399,8 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
                 surface_tag: query.surface_tag(body),
                 other_surface_tag: ground.surface_tag,
                 ..Default::default()
-            });
+            };
+            told.push((body, step));
         }
         let footed: og_core::Result<_> = walkers.iter().map(|&w| self.body(ctx, w)).collect();
         self.0.tell_steps(footed?, told);

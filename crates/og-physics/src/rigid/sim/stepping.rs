@@ -489,7 +489,7 @@ fn compound_masses(b: &Body, shared: &mut Shared) -> Result<Option<Vec<f32>>> {
 
 /// The entity of the body a collider belongs to: a compound child's body
 /// (the user data's high bits), else the collider's own entity.
-pub(super) fn body_of(c: &rp::Collider) -> Entity {
+pub(crate) fn body_of(c: &rp::Collider) -> Entity {
     match ((c.user_data & !USER_DATA_HEIGHTFIELD_BIT) >> 64) as u64 {
         0 => entity_of(c),
         body => Entity::from_bits(body),

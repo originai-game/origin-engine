@@ -430,6 +430,9 @@ pub(crate) fn declaration(
             detail_strength,
             surface_tag
         );
+        if let Some(soft) = v.soft {
+            (layer.soft, layer.pressed) = og_generation::soft_ground(&soft.0);
+        }
         layers.push((v.albedo.map(|r| r.id), v.normal.map(|r| r.id), layer));
     }
     let control = input.control.unwrap_or_default();
@@ -1574,6 +1577,14 @@ pub(crate) fn cook_terrain(
                 detail: l.detail,
                 detail_strength: l.detail_strength,
                 surface_tag: l.surface_tag,
+                soft_depth: l.soft.depth,
+                soft_firmness: l.soft.firmness,
+                soft_rim: l.soft.rim,
+                soft_recovery: l.soft.recovery,
+                soft_print: l.soft.print,
+                soft_clods: l.soft.clods,
+                pressed_dark: l.pressed.dark,
+                pressed_gloss: l.pressed.gloss,
             }
         })
         .collect();

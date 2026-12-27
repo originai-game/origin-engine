@@ -74,6 +74,12 @@ macro_rules! __og_host_bindings_simulation {
                     world, entity,
                 ))
             }
+            fn og_physics_sunk(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_sunk(world, entity))
+            }
+            fn og_physics_pressed(&self, world: u32, point: Self::Bytes) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_pressed(world, &point))
+            }
             fn og_physics_resize_character(
                 &self,
                 world: u32,

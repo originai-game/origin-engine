@@ -371,6 +371,53 @@ pub struct TerrainStampDesc {
     pub depth: f32,
 }
 
+/// Ground that gives: snow, mud, sand, loose dirt. Wheels, feet and bodies press it down by their weight over what they bear with, push a rim up beside them and leave a track that stays. An og.Vehicle's wheels stand in it as deep as they press, og.physics.sunk tells how deep a thing stands, og.physics.pressed how deep a point is; grip and drag are the game's. The marks are part of the world, saved and rolled back with it. The ground's collision surface stays where it is; the marks are drawn within og.Terrain's `displacementDistance` as ground really pressed down, and shaded beyond.
+#[og::desc]
+pub struct TerrainSoftDesc {
+    /// How thick the soft ground lies on hard ground: the deepest it is pressed. 0: it does not give.
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::unit(m)]
+    pub depth: f32,
+    /// The pressure that presses it all the way down, in kPa: fresh snow 20 to 60, mud 60 to 200, loose dirt 200 to 600. A boot bears with about 30 (standing on it whole), a car's tyre with 150 to 250. Less presses it by its share, sliding presses it up to twice as hard and digs on where it spins on the spot, and each further pass a little more.
+    #[og::default(150)]
+    #[og::min(0.1)]
+    pub firmness: f32,
+    /// How high the rim beside a mark stands, as a share of its depth. It stands unevenly, broken in places, and higher on the side a tread slides to.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::unit(ratio)]
+    pub rim: f32,
+    /// How long a mark takes to close again; 0: it stays. A world keeps 16384 marks (a wheel makes one about every 4 m), and the oldest fade as new ones need their room.
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub recovery: f32,
+    /// How clearly it takes a tread's print: packed snow and damp silt 1, wet mud about 0.4 (blurred), loose dirt and gravel near 0 (two plain packed grooves, the stones shoved aside). A tread that slides smears its print whatever this is.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub print: f32,
+    /// How large the lumps are that it breaks into, which make the rim: powder 0.02, gravel 0.05, wet mud 0.12.
+    #[og::default(0.04)]
+    #[og::min(0)]
+    #[og::max(0.25)]
+    #[og::unit(m)]
+    pub clods: f32,
+    /// How much darker pressed ground is than the ground beside it, as a share; below 0 brighter.
+    #[og::default(0.25)]
+    #[og::min(-1)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub dark: f32,
+    /// How slick pressed ground is, most where it is pressed deep: 0 as the layer, 1 wet.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub gloss: f32,
+}
+
 /// One material layer of a terrain: its look and the rules that place it. A layer shows where its control-map channel (1 without a map) times its slope band times its altitude band is high; the layers' weights are normalised.
 #[og::desc]
 pub struct TerrainLayerDesc {
@@ -487,6 +534,8 @@ pub struct TerrainLayerDesc {
     pub altitudeFade: f32,
     /// What the ground is made of where this layer weighs most: a contact, ray or shape cast that touches the terrain there answers this `surfaceTag` instead of the og.Collider's own. Where layers blend, the one og.terrain.sample's `layer` names, never a mix; a cliff drawn with a layer of its own answers that layer's. Paint, stamps and setLayer change it from the next tick. 0: the og.Collider's surfaceTag.
     pub surfaceTag: u32,
+    /// Whether the ground gives where this layer weighs most, and how.
+    pub soft: TerrainSoftDesc,
 }
 
 /// How a terrain draws the wheel ruts of its roads: each pixel by where across the road it lies, so a rut narrower than the distance between two samples keeps its edges. Its roads' `section` and `vary` say where the ruts lie and how deep they are worn; this, how they look. Shading alone: heights, collision and driving keep the ground as it is graded.
