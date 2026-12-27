@@ -211,7 +211,7 @@ pub struct Model {
     /// The flash's linear colour.
     #[og::default(1, 1, 1)]
     pub flashColor: Color,
-    /// Every mesh of the model casts shadows, as Mesh.castShadow: drawn into the sun's cascades and the shadowed lights' maps. On by default, unlike Mesh's; false takes this instance out of every shadow pass. Set from GltfDesc.castShadow unless the scene gives the entity a `Model` table.
+    /// Every mesh of the model casts shadows, as Mesh.castShadow: drawn into the sun's cascades and the shadowed lights' maps. On by default, its blended and transmissive parts letting through their share of the light; false takes this instance out of every shadow pass. Set from GltfDesc.castShadow unless the scene gives the entity a `Model` table.
     #[og::default(true)]
     pub castShadow: bool,
     /// Every mesh of the model receives shadows, as Mesh.receiveShadow; false lights this instance as if unshadowed by every light. On by default. Set as castShadow is, from GltfDesc.receiveShadow or the scene's `Model` table.

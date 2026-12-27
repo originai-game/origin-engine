@@ -15,7 +15,8 @@
 use og_render::{RenderDesc, RenderScene};
 use og_runtime::{
     Dispatch, Fetch, Hooks, RenderBackend, og_engine_create, og_engine_frame,
-    og_engine_write_resource, og_game_game, og_host_begin_bundle, render_desc, set_hooks,
+    og_engine_write_resource, og_game_game, og_host_begin_bundle, og_render_box_geometry,
+    og_render_standard_material, og_world_insert, og_world_spawn, render_desc, set_hooks,
     set_render_backend,
 };
 use serde_json::{Value, json};
@@ -41,6 +42,8 @@ struct Look {
     environment_intensity: f32,
     background: og_render::Background,
     quality: og_render::RenderQuality,
+    /// Whether each mesh casts shadows, in the order they were spawned.
+    casts: Vec<bool>,
 }
 
 impl Look {
@@ -54,6 +57,9 @@ impl Look {
             // (Background::Sky) resolves to it.
             background: scene.lighting.background(),
             quality: scene.frame.quality,
+            casts: (scene.objects.instances.iter())
+                .map(|i| i.cast_shadows)
+                .collect(),
         }
     }
 }
@@ -89,13 +95,20 @@ fn drawn(options: Value) -> (Look, RenderDesc) {
 
 /// [`drawn`] by a game that writes `resource`'s fields first.
 fn drawn_with(options: Value, resource: Option<(&str, Value)>) -> (Look, RenderDesc) {
+    drawn_after(options, |engine| {
+        if let Some((name, fields)) = resource {
+            og_engine_write_resource(engine, name.into(), &wire(fields)).unwrap();
+        }
+    })
+}
+
+/// [`drawn`] by a game that starts with `start`.
+fn drawn_after(options: Value, start: impl FnOnce(u32)) -> (Look, RenderDesc) {
     set_hooks(Rc::new(NoAssets));
     og_host_begin_bundle();
     let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
     let engine = og_engine_create(game, &wire(options)).unwrap();
-    if let Some((name, fields)) = resource {
-        og_engine_write_resource(engine, name.into(), &wire(fields)).unwrap();
-    }
+    start(engine);
     let look = Rc::new(RefCell::new(None));
     set_render_backend(engine, Some(Box::new(Recorder(look.clone())))).unwrap();
     for _ in 0..2 {
@@ -144,4 +157,32 @@ fn rain_wets_the_lens_of_a_lifelike_3d_frame_alone() {
     assert_eq!(lens(json!({}), Some(("og.MaterialStyle", toon))), None);
     let flat = json!({ "project": { "profile": "2d" } });
     assert_eq!(lens(flat, None), None);
+}
+
+#[test]
+fn a_mesh_casts_shadows_unless_told_not_to_or_light_passes_its_material() {
+    let glass = json!({ "transparent": true, "opacity": 0.3 });
+    let leaf = json!({ "transparent": true, "alphaTest": 0.5 });
+    let meshes = [
+        (json!({}), json!({}), true),
+        (json!({}), json!({ "castShadow": false }), false),
+        (glass, json!({}), false),
+        (leaf, json!({}), true),
+        (json!({ "transmission": 1.0 }), json!({}), false),
+        (json!({ "unlit": true }), json!({}), false),
+    ];
+    let (look, _) = drawn_after(json!({}), |engine| {
+        for (material, mesh, _) in &meshes {
+            let geometry = og_render_box_geometry(engine, None).unwrap() as f64;
+            let material =
+                og_render_standard_material(engine, Some(&wire(material.clone()))).unwrap() as f64;
+            let mut mesh = mesh.clone();
+            mesh["geometry"] = json!(geometry);
+            mesh["material"] = json!(material);
+            let e = og_world_spawn(engine, Some(&wire(json!({})))).unwrap() as f64;
+            og_world_insert(engine, e, "og.Mesh".into(), Some(&wire(mesh))).unwrap();
+        }
+    });
+    let expected: Vec<bool> = meshes.iter().map(|m| m.2).collect();
+    assert_eq!(look.casts, expected);
 }
