@@ -43,6 +43,7 @@ export default file.look({
     paintCanvasSpace: "screen",
   },
   RenderSettings: {
+    screenSpaceGi: false,
     toneMapping: "agx",
     agxContrast: 1.35,
     agxSaturation: 1.4,

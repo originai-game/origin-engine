@@ -13,6 +13,7 @@ export default file.look({
     wireframeAngle: 30,
   },
   RenderSettings: {
+    screenSpaceGi: false,
     // A black field must not be lifted towards middle grey by exposure.
     autoExposure: false,
     bloom: true,
