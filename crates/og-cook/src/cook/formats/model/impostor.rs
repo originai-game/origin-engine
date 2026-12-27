@@ -131,6 +131,10 @@ fn triangles(
                     .map(|t| t.texture().source().index());
                 let (roughness, metallic) = (pbr.roughness_factor(), pbr.metallic_factor());
                 let translucent = translucency(&m);
+                // A card is one picture for every heading: the moss of a
+                // stem's shaded side lies evenly round it, as much in all.
+                const ROUND: f32 = 0.43;
+                let moss = Vec3::from(super::primitive::wood_moss(&prim));
                 for xf in &at {
                     let normal_m =
                         Mat4::from_mat3(glam::Mat3::from_mat4(*xf).inverse().transpose());
@@ -155,11 +159,13 @@ fn triangles(
                                 .unwrap_or_default()
                         });
                         let color = [0, 1, 2].map(|j| {
-                            colors
-                                .as_ref()
-                                .and_then(|c| c.get(v(j)))
-                                .copied()
-                                .unwrap_or(Vec4::ONE)
+                            colors.as_ref().and_then(|c| c.get(v(j))).copied().map_or(
+                                Vec4::ONE,
+                                |c| match moss {
+                                    Vec3::ZERO => c,
+                                    _ => c.truncate().lerp(moss, ROUND * c.w).extend(1.0),
+                                },
+                            )
                         });
                         out.push(Tri {
                             p,

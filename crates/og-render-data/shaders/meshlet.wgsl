@@ -133,6 +133,7 @@ fn vs_meshlet(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) 
   o.look = p.look;
   if (p.region != 0u) {
     o.season = meshlet_leaf_color(meshlet_foliage[p.region + 1u], meshlet_foliage[p.region + 2u], p.leaf);
+    o.color = wood_moss(o.color, meshlet_foliage[p.region + 1u], o.normal, frame.weather_depth.zw);
     let f = meshlet_rows(p.region, p.index);
     let axis = meshlet_crown_axis(p.v.normal, f[2], f[0], meshlet_foliage[p.region]);
     let sun = meshlet_model_ray(p.model, frame.light_dir.xyz);
@@ -348,14 +349,16 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
     affine += vb.zw * l[j];
     daff_x += vb.zw * (lx[j] - l[j]);
     daff_y += vb.zw * (ly[j] - l[j]);
-    color += meshlet_foliage[vi * 4u + 2u] * b[j];
     tangent += vt * b[j];
+    var own = meshlet_foliage[vi * 4u + 2u];
     if (c.w != 0u) {
       let fr = meshlet_rows(c.w, locals[j]);
+      own = wood_moss(own, meshlet_foliage[c.w + 1u], world_normal(model, vn), frame.weather_depth.zw);
       season += meshlet_leaf_color(meshlet_foliage[c.w + 1u], meshlet_foliage[c.w + 2u], vis_leaf(locals[j], c.w, model)) * b[j];
       let axis = meshlet_crown_axis(vn, fr[2], fr[0], meshlet_foliage[c.w]);
       crown += meshlet_crown(rest[j], axis, sun.xyz, fr[0], meshlet_foliage[c.w + 3u], meshlet_foliage[c.w].w) * b[j];
     }
+    color += own * b[j];
   }
 
   let world = (model * vec4<f32>(position, 1.0)).xyz;

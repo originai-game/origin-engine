@@ -86,6 +86,8 @@ pub struct CookedPrimitive {
 pub struct LeafSurface {
     pub coverage: f32,
     pub albedo: Vec3,
+    /// A mossy wood's ([`og_render_data::meshlet::MeshFoliage::moss`]).
+    pub moss: Vec3,
 }
 
 /// A leaf card's one-sided area.
@@ -942,6 +944,7 @@ impl CookedModel {
                     let surface = LeafSurface {
                         coverage: f.coverage,
                         albedo: Vec3::new(f.albedo_r, f.albedo_g, f.albedo_b),
+                        moss: Vec3::new(f.moss_r, f.moss_g, f.moss_b),
                     };
                     Some((vertices, f.flags & 1 != 0, surface))
                 }
@@ -1527,7 +1530,7 @@ impl CookedModel {
     /// Primitive `i`'s pivots and anchors, its material's season and the
     /// shared canopy that makes bark and leaves bend and shade as one tree.
     pub fn mesh_foliage(&self, i: usize) -> Option<og_render_data::meshlet::MeshFoliage> {
-        let (vertices, leaves, _) = self.primitives.get(i)?.foliage.as_ref()?;
+        let (vertices, leaves, surface) = self.primitives.get(i)?.foliage.as_ref()?;
         let Canopy {
             crown,
             center,
@@ -1543,6 +1546,7 @@ impl CookedModel {
             extinction: crown.extinction,
             crown_reach: crown.reach,
             albedo,
+            moss: surface.moss,
             level_scales: self.primitives[i]
                 .lods
                 .iter()

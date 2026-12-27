@@ -259,6 +259,10 @@ fn foliage_of(
             ),
         },
         albedo: crown.map_or(glam::Vec3::ZERO, |c| colour(&c.albedo).into()),
+        moss: d
+            .moss
+            .as_ref()
+            .map_or(glam::Vec3::ZERO, |c| colour(c).into()),
         level_scales: Vec::new(),
     };
     f.validate(vertices)?;

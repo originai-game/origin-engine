@@ -512,8 +512,12 @@ pub fn to_glb(
                 }
                 prim["targets"] = list.into();
             }
-            if p.foliage.as_ref().is_some_and(|(_, leaves, _)| *leaves) {
-                prim["extras"] = json!({ "ogFoliage": { "leaves": true } });
+            if let Some((_, leaves, surface)) = &p.foliage {
+                if *leaves {
+                    prim["extras"] = json!({ "ogFoliage": { "leaves": true } });
+                } else if surface.moss != glam::Vec3::ZERO {
+                    prim["extras"] = json!({ "ogFoliage": { "moss": surface.moss.to_array() } });
+                }
             }
             prims.push(prim);
         }

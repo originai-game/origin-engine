@@ -209,27 +209,39 @@ pub(super) fn wood(
     }
 }
 
-/// Moss over the wood of `p`: on what looks up, round its stem's foot, and
-/// further up the stem's damp side, which faces -Z.
-pub(super) fn moss(p: &Plant, wood: &mut Mesh) {
-    // Of moss in shade, over the bark it tints. The tint takes the bark's
-    // mean, its lichen counted, so pale crusts under moss are moss too.
+/// What moss makes of the wood's vertex colour, over the bark of `p`; `None`
+/// where none grows. The tint takes the bark's mean, its lichen counted, so
+/// pale crusts under moss are moss too.
+pub fn moss_tint(p: &Plant) -> Option<[f32; 3]> {
+    // Of moss in shade.
     const MOSS: [f64; 3] = [0.038, 0.052, 0.017];
     let crust = 0.7 * p.bark.lichen;
-    let tint: [f32; 3] = std::array::from_fn(|k| {
-        let bark = f64::from(p.bark.color[k]);
-        (MOSS[k] / (bark + (LICHEN[k] - bark) * crust).max(1e-3)).min(1.0) as f32
-    });
+    (p.moss > 0.0).then(|| {
+        std::array::from_fn(|k| {
+            let bark = f64::from(p.bark.color[k]);
+            (MOSS[k] / (bark + (LICHEN[k] - bark) * crust).max(1e-3)).min(1.0) as f32
+        })
+    })
+}
+
+/// Moss over the wood of `p`: in the colours, what grows whichever way it
+/// is turned, on what looks up and round its stem's foot; in their alpha,
+/// how much of the rest it covers where it faces away from the sun, which
+/// is known once the plant stands (foliage_canopy.wgsl `wood_moss`).
+pub(super) fn moss(p: &Plant, tint: [f32; 3], wood: &mut Mesh) {
     let grown = p.moss as f32;
     for ((at, n), c) in (wood.positions.iter().zip(&wood.normals)).zip(&mut wood.colors) {
         let [x, y, z] = at.map(|v| 2.3 * v);
         let patch = 0.7 * perlin3(p.seed, x, y, z);
-        let damp = (0.25 - 1.25 * n[2]).clamp(0.0, 1.0);
-        let up = 1.0 - at[1] / (0.3 + (1.6 + 6.0 * damp) * grown);
-        let held = (n[1].max(-0.4) + 0.35).max((0.8 + 0.55 * damp) * up.max(-1.0));
-        let share = smoothstep(0.35, 0.95, 1.3 * grown * held + patch * grown);
+        let share = |damp: f32| {
+            let up = 1.0 - at[1] / (0.3 + (1.6 + 6.0 * damp) * grown);
+            let held = (n[1].max(-0.4) + 0.35).max((0.8 + 0.55 * damp) * up.max(-1.0));
+            smoothstep(0.35, 0.95, 1.3 * grown * held + patch * grown)
+        };
+        let (dry, damp) = (share(0.0), share(1.0));
         for k in 0..3 {
-            c[k] *= 1.0 + (tint[k] - 1.0) * share;
+            c[k] *= 1.0 + (tint[k] - 1.0) * dry;
         }
+        c[3] = (damp - dry) / (1.0 - dry).max(1e-3);
     }
 }

@@ -49,7 +49,7 @@ pub use individuals::{Individual, individual};
 pub use kinds::{Kind, PlantLook};
 pub use outline::leaf_margin;
 pub use textures::{bark_texture, botanical_maps, leaf_texture};
-pub use wood::BARK_TILE;
+pub use wood::{BARK_TILE, moss_tint};
 
 use crate::generators::Mesh;
 use grow::Sway;
@@ -177,9 +177,9 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
         }
     }
     let (mut levels, atlas) = levels::chain(p, &sk, &full, &grown.leaves, &spans);
-    if p.moss > 0.0 {
+    if let Some(tint) = wood::moss_tint(p) {
         for m in std::iter::once(&mut full).chain(&mut levels) {
-            wood::moss(p, &mut m.wood);
+            wood::moss(p, tint, &mut m.wood);
         }
     }
     // With cards, the leaves drawn as leaves read the atlas too (its own
@@ -537,11 +537,11 @@ mod tests {
         assert!(end.map(|p| p[1]).fold(f32::MIN, f32::max) < 0.0);
     }
 
-    /// Ways this could fail: moss moves the wood, rings the stem evenly or
+    /// Ways this could fail: moss moves the wood, keeps to one side of it or
     /// grows under limbs, or a far level drops it; lichen covers another share
     /// of the bark than it is told to.
     #[test]
-    fn moss_keeps_to_the_damp_side_and_lichen_to_its_share() {
+    fn moss_leaves_room_on_the_stem_and_lichen_keeps_to_its_share() {
         let mut p = Kind::Oak.plant().0;
         let bare = plant(&p, 1.0).unwrap();
         p.moss = 0.6;
@@ -551,21 +551,27 @@ mod tests {
             .zip(std::iter::once(&bare.full).chain(&bare.levels));
         for (m, b) in models.filter(|(m, _)| !m.wood.positions.is_empty()) {
             let (m, b) = (&m.wood, &b.wood);
-            // The share of red moss leaves of the bark where `of` holds.
-            let left = |of: &dyn Fn([f32; 3], [f32; 3]) -> bool| {
+            // The share of red moss leaves of the bark where `of` holds, and
+            // how much more of it the shade may cover there.
+            let mean = |of: &dyn Fn([f32; 3], [f32; 3]) -> bool, v: &dyn Fn(usize) -> f32| {
                 let kept: Vec<f32> = (0..m.positions.len())
                     .filter(|&i| of(m.positions[i], m.normals[i]))
-                    .map(|i| m.colors[i][0] / b.colors[i][0])
+                    .map(v)
                     .collect();
                 kept.iter().sum::<f32>() / kept.len() as f32
             };
+            let left = |of: &dyn Fn([f32; 3], [f32; 3]) -> bool| {
+                mean(of, &|i| m.colors[i][0] / b.colors[i][0])
+            };
+            let room = |of: &dyn Fn([f32; 3], [f32; 3]) -> bool| mean(of, &|i| m.colors[i][3]);
             let stem =
                 |p: [f32; 3]| Vec2::new(p[0], p[2]).length() < 0.6 && (1.0..2.5).contains(&p[1]);
-            let damp = left(&|p, n| stem(p) && n[2] < -0.7);
-            let dry = left(&|p, n| stem(p) && n[2] > 0.7);
+            let north = room(&|p, n| stem(p) && n[2] < -0.7);
+            let south = room(&|p, n| stem(p) && n[2] > 0.7);
             let above = left(&|p, n| p[1] > 5.0 && n[1] > 0.7);
             let below = left(&|p, n| p[1] > 5.0 && n[1] < -0.7);
-            assert!(damp < dry - 0.15, "{damp} damp, {dry} dry");
+            // Which side is damp shows once the plant stands, not here.
+            assert!(north > 0.15 && south > 0.15, "{north} north, {south} south");
             assert!(above < below - 0.15, "{above} above, {below} below");
         }
 

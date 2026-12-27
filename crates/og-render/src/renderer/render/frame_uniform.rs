@@ -129,6 +129,7 @@ impl Renderer {
                     scene.atmosphere.weather().as_ref(),
                     !scene.objects.worn.is_empty(),
                 ),
+                scene.atmosphere.shade,
                 scene.frame.tick,
                 scene.frame.tick_rate,
                 scene.frame.render_time_s(),

@@ -4397,7 +4397,7 @@ pub struct PlantDesc {
     pub loss: PlantLossDesc,
     /// The roots that show at its foot. Applies to named kinds too.
     pub roots: PlantRootsDesc,
-    /// How far moss has grown over its wood (0..1): over what looks up, round the foot of its stem, and higher up the side of it that faces -Z, where it hides the bark's lichen. Applies to named kinds too.
+    /// How far moss has grown over its wood (0..1): over what looks up, round the foot of its stem, and higher up the side of it that faces away from the noon sun, where it hides the bark's lichen: +Z, or -Z where og.Season's latitude is south, turned with og.DayNight's azimuth, whichever way each copy is turned. Applies to named kinds too.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
@@ -4522,6 +4522,8 @@ pub struct PlantMeshResult {
     pub translucency: f32,
     /// How the leaves follow the year, for their geometry's foliage (GeometryFoliageDesc.season): the kind's, else PlantLeavesDesc's.
     pub leafSeason: LeafSeason,
+    /// What moss makes of the wood's vertex colour on the side away from the sun, over as much as their alpha says, for its geometry's foliage (GeometryFoliageDesc.moss); null for a plant without moss.
+    pub moss: Option<Color>,
     /// The textures the materials read.
     pub textures: PlantTextures,
     /// The crown, or null for a plant without one (a flower, a reed).

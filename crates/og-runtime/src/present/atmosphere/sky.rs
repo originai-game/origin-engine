@@ -124,6 +124,14 @@ fn sun_at(d: &record::DayNight, season: Option<&SeasonNow>, hours: f64) -> Vec3 
     }
 }
 
+/// The way from the noon sun over the ground, x and z: that sun stands at
+/// the heading `azimuth` + 90 ([`sun_at`]), south of the equator opposite.
+fn away_from_noon(azimuth: f32, southern: bool) -> glam::Vec2 {
+    let turn = og_core::math::quat_from_axis_angle(Vec3::Y, (azimuth - 90.0).to_radians());
+    let away = turn * if southern { Vec3::NEG_Z } else { Vec3::Z };
+    glam::Vec2::new(away.x, away.z)
+}
+
 /// The sky's clouds and aurora into `scene` (`crate::present::extract::
 /// frame::lights` put the sky and its sun in place with the key light).
 pub(super) fn extract(
@@ -133,6 +141,13 @@ pub(super) fn extract(
     world_wind: WorldWind,
 ) {
     scene.atmosphere.leaves = leaf_calendar(world, layouts.season.as_ref());
+    scene.atmosphere.shade = away_from_noon(
+        read_resource::<record::DayNight>(world, layouts.day_night.as_ref())
+            .filter(|d| d.enabled)
+            .map_or(90.0, |d| d.azimuth),
+        read_resource::<record::Season>(world, layouts.season.as_ref())
+            .is_some_and(|s| s.enabled && s.latitude < 0.0),
+    );
 
     // The clouds in the sky (or over an environment map), dimming the light
     // by their cover.
@@ -367,4 +382,22 @@ pub fn og_atmosphere_time_of_day(world: u32) -> f64 {
     };
     let time = w.time();
     read_resource::<record::DayNight>(&w, Some(&layout)).map_or(9.0, |d| hours(&d, &time))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Moss on the sunny side is the mistake: the shaded side is judged by
+    /// the sun's own path, on any heading of it.
+    #[test]
+    fn the_shaded_side_faces_away_from_the_noon_sun() {
+        for azimuth in [90.0, 0.0, 285.0] {
+            let noon = og_render::sun_at_hour(12.0, 40.0, azimuth);
+            let noon = glam::Vec2::new(noon.x, noon.z).normalize();
+            let north = noon.dot(away_from_noon(azimuth, false));
+            let south = noon.dot(away_from_noon(azimuth, true));
+            assert!(north < -0.99 && south > 0.99, "{azimuth}: {north}, {south}");
+        }
+    }
 }
