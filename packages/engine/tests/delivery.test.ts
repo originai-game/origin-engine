@@ -7,7 +7,7 @@ import type { WebExtras } from "../src/web/host.ts";
 import { downloadsOf } from "../src/node/web-build.ts";
 
 declare const Bun: {
-  serve(options: { port: number; fetch(request: Request): Response }): { port: number; stop(force: boolean): void };
+  serve(options: { port: number; fetch(request: Request): Response | Promise<Response> }): { port: number; stop(force: boolean): void };
   build(options: { entrypoints: string[]; target: string; format: string }): Promise<{ outputs: Array<{ text(): Promise<string> }> }>;
 };
 
@@ -151,6 +151,38 @@ test("web boot and lazy fonts share body slots and recover Retry-After refusals"
     server.stop(true);
   }
 }, 15_000);
+
+test("a font face passes the default UI's pictures still on their way", async () => {
+  let open = () => {};
+  const held = new Promise<void>((resolve) => { open = resolve; });
+  const server = Bun.serve({ port: 0, fetch: async (req) => {
+    if (req.url.endsWith(".later.ogb")) await held;
+    return new Response("bytes");
+  } });
+  try {
+    const got: string[] = [];
+    let ask!: (path: string) => void;
+    let face = () => {}, all = () => {};
+    const faceIn = new Promise<void>((resolve) => { face = resolve; });
+    const allIn = new Promise<void>((resolve) => { all = resolve; });
+    const glue = {
+      og_web_set_fetcher: (fetch: (path: string) => void) => { ask = fetch; },
+      og_web_put_file: (path: string) => { got.push(path); if (path.includes("face")) face(); },
+      og_web_fail_file: (path: string, why: string) => { throw new Error(`${path}: ${why}`); },
+    } as unknown as WebExtras;
+    installFetcher(glue, null, {}, () => all());
+    const root = `http://localhost:${server.port}/cooked/`;
+    for (let i = 0; i < 9; i++) ask(`${root}icon${i}.later.ogb`);
+    ask(`${root}sans.face.ogb`);
+    await faceIn;
+    expect(got).toEqual([`${root}sans.face.ogb`]);
+    open();
+    await allIn;
+    expect(got.length).toBe(10);
+  } finally {
+    server.stop(true);
+  }
+});
 
 test("the service worker installs without a capability module, never without an engine file", async () => {
   const built = await Bun.build({ entrypoints: [new URL("../shell/sw.ts", import.meta.url).pathname], target: "browser", format: "iife" });
