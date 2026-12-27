@@ -174,6 +174,40 @@ impl PhysicsQuery {
         query_sim!(self, |q, shape = (&desc.shape)| q.shape_cast_with(desc, max, &shape))
     }
 
+    pub fn motion_cast(&self, desc: &MotionCastDesc) -> Result<Option<MotionCastHit>> {
+        if !desc.position.is_finite()
+            || !desc.rotation.is_finite()
+            || !desc.pivot.is_finite()
+            || !desc.linear.is_finite()
+            || !desc.angular.is_finite()
+        {
+            return Err(Error::new(ErrorKind::Invalid, "Motion must be finite"));
+        }
+        query_sim!(self, |q, shape = (&desc.shape)| Ok(q.motion_cast(desc, &shape)))
+    }
+
+    pub fn pid_correction(&self, entity: Entity, d: &PidDesc) -> Result<Option<PidCorrection>> {
+        if !d.rotation.is_finite()
+            || ![
+                d.position,
+                d.linear,
+                d.angular,
+                d.linear_integral,
+                d.angular_integral,
+            ]
+            .into_iter()
+            .all(Vec3::is_finite)
+            || ![d.dt, d.kp, d.ki, d.kd].into_iter().all(f32::is_finite)
+            || d.dt <= 0.0
+        {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                "PID needs finite values and positive dt",
+            ));
+        }
+        query_sim!(self, |q| Ok(q.pid_correction(entity.to_bits(), d)))
+    }
+
     /// Every collider a shape meets when swept along a direction, nearest first,
     /// at most `max_hits` (0: [`MAX_RAYCAST_HITS`]).
     pub fn shape_cast_all(&self, desc: &ShapeCastAllDesc) -> Result<Vec<ShapeCastHit>> {

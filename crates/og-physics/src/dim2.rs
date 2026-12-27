@@ -6,6 +6,7 @@ use crate::schema::*;
 use crate::{ShapeKey, Shared};
 use og_core::glam::{Quat, Vec3};
 use og_core::{Error, ErrorKind, Result};
+use rapier2d::control::PidController;
 use rapier2d::parry;
 use rapier2d::parry::partitioning::{Bvh, BvhBuildStrategy};
 use rapier2d::parry::query::{Contact, ShapeCastOptions, contact};
@@ -13,6 +14,15 @@ use rapier2d::prelude as rp;
 use std::collections::BTreeMap;
 
 pub(crate) const PROFILE_NAME: &str = "2D";
+
+fn feature(f: parry::shape::FeatureId) -> (u32, u32) {
+    use parry::shape::FeatureId::*;
+    match f {
+        Unknown => (0, 0),
+        Vertex(i) => (1, i),
+        Face(i) => (3, i),
+    }
+}
 
 #[path = "water/geometry2.rs"]
 pub(crate) mod water_geometry;

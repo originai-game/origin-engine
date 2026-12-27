@@ -44,6 +44,10 @@ pub struct RaycastDesc {
 
 /// The nearest collider a ray meets.
 pub struct RaycastHit {
+    /// Local feature kind: 0 unknown, 1 vertex, 2 edge, 3 face.
+    pub featureKind: u32,
+    /// Rapier feature index within this shape, not stable across geometry edits.
+    pub featureIndex: u32,
     /// The collider's entity.
     pub entity: Entity,
     /// The body the collider belongs to: its own entity, or for a compound child collider (an og.Collider on a child of an og.RigidBody) the ancestor body it is part of.
@@ -139,6 +143,78 @@ pub struct ShapeDesc {
     pub height: f32,
     /// The geometry of a convex, triangle-mesh or polyline shape.
     pub mesh: Geometry,
+}
+
+/// A shape turning and translating over the interval [0, 1].
+#[og::desc]
+pub struct MotionCastDesc {
+    /// Moving shape.
+    pub shape: ShapeDesc,
+    /// Starting world position.
+    pub position: Vector3,
+    /// Starting world rotation.
+    pub quaternion: Quaternion,
+    /// Centre of rotation in the shape's local frame.
+    pub pivot: Vector3,
+    /// World displacement of the pivot in metres.
+    pub linear: Vector3,
+    /// World rotation vector (axis times radians, z in 2D).
+    pub angular: Vector3,
+    /// Which colliders count.
+    pub filter: QueryFilter,
+}
+
+/// First contact along a motion.
+pub struct MotionCastHit {
+    /// Collider entity.
+    pub entity: Entity,
+    /// Owning rigid body.
+    pub body: Entity,
+    /// Fraction of the motion completed, zero for initial overlap.
+    pub fraction: f32,
+    /// World point on the collider.
+    pub point: Vector3,
+    /// Outward world normal.
+    pub normal: Vector3,
+    /// Surface material at the hit.
+    pub surfaceTag: u32,
+}
+
+/// Target and controller state for one velocity correction.
+#[og::desc]
+pub struct PidDesc {
+    /// Target world position.
+    pub position: Vector3,
+    /// Target world rotation.
+    pub quaternion: Quaternion,
+    /// Target linear velocity.
+    pub linear: Vector3,
+    /// Target angular velocity.
+    pub angular: Vector3,
+    /// Elapsed seconds, positive.
+    pub dt: f32,
+    /// Proportional gain.
+    pub kp: f32,
+    /// Integral gain, zero for PD.
+    pub ki: f32,
+    /// Derivative gain.
+    pub kd: f32,
+    /// Previous accumulated position error, initially zero.
+    pub linearIntegral: Vector3,
+    /// Previous accumulated rotation error, initially zero.
+    pub angularIntegral: Vector3,
+}
+
+/// Velocity changes and the integrals to keep in world state for the next call.
+pub struct PidCorrection {
+    /// Add to Velocity.linear.
+    pub linear: Vector3,
+    /// Add to Velocity.angular.
+    pub angular: Vector3,
+    /// Updated position integral.
+    pub linearIntegral: Vector3,
+    /// Updated rotation integral.
+    pub angularIntegral: Vector3,
 }
 
 /// A shape swept along a direction for og.physics.castShape.
@@ -324,6 +400,28 @@ pub fn projectPoint(
     /// The point, its reach, solid or surface, and the filter.
     desc: ProjectPointDesc,
 ) -> Result<Option<PointProjection>> {
+}
+
+/// Sweep with translation and rotation against the current scene.
+#[og::returns("First hit or null.")]
+pub fn castMotion(
+    /// The world.
+    world: World,
+    /// Motion and filter.
+    desc: MotionCastDesc,
+) -> Result<Option<MotionCastHit>> {
+}
+
+/// Compute a Rapier PID correction from the last simulated body pose without applying it.
+#[og::returns("Correction and next integrals, or null without a simulated body.")]
+pub fn pidCorrection(
+    /// The world.
+    world: World,
+    /// The controlled body.
+    entity: Entity,
+    /// Target, gains and prior integrals.
+    desc: PidDesc,
+) -> Result<Option<PidCorrection>> {
 }
 
 /// The first collider a shape meets when swept along a direction; the same view of the colliders as castRay.

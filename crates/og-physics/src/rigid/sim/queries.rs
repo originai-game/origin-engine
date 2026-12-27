@@ -1,5 +1,6 @@
 use super::super::contact;
 use super::super::sweep::sweeps;
+use super::super::{PidController, feature, parry};
 use super::*;
 
 fn hook_ignores(hooks: &IdMap<u64, ContactHook>, a: u64, b: u64) -> bool {
@@ -333,6 +334,7 @@ impl Sim {
             let c = &self.world.colliders[h];
             let point = unv(ray.point_at(hit.time_of_impact));
             RaycastHit {
+                feature: feature(hit.feature),
                 entity: entity_of(c),
                 body: body_of(c),
                 distance: hit.time_of_impact,
@@ -417,6 +419,7 @@ impl Sim {
         let hit_of = |c: &rp::Collider, hit: rp::RayIntersection| {
             let point = unv(ray.point_at(hit.time_of_impact));
             RaycastHit {
+                feature: feature(hit.feature),
                 entity: entity_of(c),
                 body: body_of(c),
                 distance: hit.time_of_impact,
@@ -496,6 +499,59 @@ impl Sim {
                 surface_tag: self.surface_tag_at(c, point, normal),
             })
         }))
+    }
+
+    pub(crate) fn motion_cast(
+        &self,
+        d: &crate::MotionCastDesc,
+        shape: &rp::SharedShape,
+    ) -> Option<crate::MotionCastHit> {
+        let motion = parry::query::NonlinearRigidMotion::new(
+            pose(d.position, d.rotation),
+            v(d.pivot),
+            v(d.linear),
+            angvel(d.angular),
+        );
+        let (h, hit) = self.with(&d.filter, |p| {
+            p.cast_shape_nonlinear(&motion, shape.as_ref(), 0.0, 1.0, true)
+        })?;
+        let c = &self.world.colliders[h];
+        let point = unv(hit.witness1);
+        let normal = unv(hit.normal1);
+        Some(crate::MotionCastHit {
+            entity: entity_of(c),
+            body: body_of(c),
+            fraction: hit.time_of_impact,
+            point,
+            normal,
+            surface_tag: self.surface_tag_at(c, point, normal),
+        })
+    }
+
+    pub(crate) fn pid_correction(
+        &self,
+        entity: u64,
+        d: &crate::PidDesc,
+    ) -> Option<crate::PidCorrection> {
+        let rb = self.world.bodies.get(self.bodies.get(&entity)?.handle)?;
+        let mut pid = PidController::new(d.kp, d.ki, d.kd, rp::AxesMask::all());
+        pid.lin_integral = v(d.linear_integral);
+        pid.ang_integral = angvel(d.angular_integral);
+        let correction = pid.rigid_body_correction(
+            d.dt,
+            rb,
+            pose(d.position, d.rotation),
+            rp::RigidBodyVelocity {
+                linvel: v(d.linear),
+                angvel: angvel(d.angular),
+            },
+        );
+        Some(crate::PidCorrection {
+            linear: unv(correction.linvel),
+            angular: unangvel(correction.angvel),
+            linear_integral: unv(pid.lin_integral),
+            angular_integral: unangvel(pid.ang_integral),
+        })
     }
 
     pub(crate) fn shape_cast_with(
