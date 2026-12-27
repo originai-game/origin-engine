@@ -26,7 +26,7 @@ export default file.terrain({
       {
         kind: "roads", paths: [ROAD], smooth: 26, ford: 230000, deep: 700000, camber: 0.5,
         cost: { bridge: 90 },
-        vary: { seed: 4, mudLayer: MUD, rockLayer: ROCK },
+        vary: { seed: 4, mudLayer: MUD, rockLayer: ROCK, holes: 2, holeLength: 3, holeDepth: 0.12 },
         section: {
           under: "shaped", clearance: 0, cutSlope: 1.3, fillSlope: 0.55, reach: 26, round: 2.5,
           parts: [
