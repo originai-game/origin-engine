@@ -46,13 +46,13 @@ impl Renderer {
             batches: &prep.batches,
         };
         if super::super::settings::gpu_serial(self.temporal.frame_index) {
-            self.queue.submit(
+            self.queue.submit(crate::timing::finish_all(
                 ug.instance_uploads
                     .debris_commands
                     .take()
                     .into_iter()
                     .chain(std::mem::take(&mut ug.instance_uploads.cull_commands)),
-            );
+            ));
         }
         self.execute_pre_graph(&mut encoder, &pre_graph, &mut pass_queries);
         stages.end("compute before the graph");

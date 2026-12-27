@@ -212,7 +212,7 @@ impl Device {
             };
             let (device, queue) = (self.0.device(), self.0.queue());
             if let Some(b) = self.1.encode(device, queue, &scene, &[target]) {
-                self.0.queue().submit([b]);
+                self.0.queue().submit([b.finish()]);
             }
         }
         let rows = self.read(&instances);

@@ -56,7 +56,10 @@ impl Renderer {
             copy_counts,
             content,
         }: GpuCullInputs<'_>,
-    ) -> (Vec<wgpu::CommandBuffer>, (Option<cull_gpu::GpuCounts>, u32)) {
+    ) -> (
+        Vec<wgpu::CommandEncoder>,
+        (Option<cull_gpu::GpuCounts>, u32),
+    ) {
         let sway_matches = self.rw.instances.sway_serial
             == Some(sorted_revisions.update.wrapping_sub(1))
             && self.rw.instances.sway_rev == Some(sorted_revisions.sway)

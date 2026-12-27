@@ -17,8 +17,8 @@ pub(super) struct SubmitFrameInputs<'a> {
         wgpu::TextureView,
         Option<wgpu::TextureView>,
     )>,
-    pub debris_commands: Option<wgpu::CommandBuffer>,
-    pub cull_commands: Vec<wgpu::CommandBuffer>,
+    pub debris_commands: Option<wgpu::CommandEncoder>,
+    pub cull_commands: Vec<wgpu::CommandEncoder>,
     pub pass_ms: Vec<PassTiming>,
     pub pass_queries: Vec<(String, std::ops::Range<u32>)>,
     pub oit_mode: Option<oit::Oit>,
@@ -95,8 +95,9 @@ impl Renderer {
         #[cfg(not(feature = "publish"))]
         let (debris_commands, cull_commands) =
             if super::settings::DEBUG_CULL_APART.load(std::sync::atomic::Ordering::Relaxed) {
-                self.queue
-                    .submit(debris_commands.into_iter().chain(cull_commands));
+                self.queue.submit(crate::timing::finish_all(
+                    debris_commands.into_iter().chain(cull_commands),
+                ));
                 (Vec::new(), Vec::new())
             } else {
                 (
@@ -116,13 +117,13 @@ impl Renderer {
             .as_ref()
             .filter(|_| gpu_cull)
             .and_then(|gc| gc.draw_copies(&self.device));
-        let _submission = self.queue.submit(
+        let _submission = self.queue.submit(crate::timing::finish_all(
             debris_commands
                 .into_iter()
                 .chain(cull_commands)
                 .chain(draw_copies)
-                .chain(Some(encoder.finish())),
-        );
+                .chain(encoder.into_parts()),
+        ));
         // The web cannot wait on the device: each frame's completion is
         // kept for the Worker, whose harness frames the display does not
         // pace (`frames_in_flight`).

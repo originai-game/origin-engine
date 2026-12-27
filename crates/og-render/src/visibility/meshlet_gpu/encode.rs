@@ -63,7 +63,7 @@ impl MeshletGpu {
         vertices: impl Fn(usize) -> wgpu::BufferBinding<'a>,
         occluder: impl Fn(&Batch) -> bool,
         visibility_buffer: bool,
-    ) -> Option<wgpu::CommandBuffer> {
+    ) -> Option<wgpu::CommandEncoder> {
         self.frame.clear();
         let pools = self.pools.as_mut()?;
         // Direct-pull tile-classified VisBuffer uses 9 fragment storage buffers
@@ -543,6 +543,6 @@ impl MeshletGpu {
                 },
             );
         }
-        Some(encoder.finish())
+        Some(encoder)
     }
 }

@@ -119,7 +119,7 @@ impl GpuCulling {
         batch_key: (u64, u64, u64, u64),
         clusters_occlude: bool,
         eager_copies: bool,
-    ) -> (wgpu::CommandBuffer, u32) {
+    ) -> (wgpu::CommandEncoder, u32) {
         // The skinned instances' boxes after the sorted instances, their
         // batches after the instances' (each `first` moved past them).
         let base = transforms.len() as u32;
@@ -856,6 +856,6 @@ impl GpuCulling {
         self.copy = copy_counts;
         self.last = Some((layout, stats_given));
         self.all_batches_scratch = all_batches;
-        (encoder.finish(), occluder_draws)
+        (encoder, occluder_draws)
     }
 }

@@ -124,7 +124,11 @@ impl DrawnArgs {
 
     /// The copies of the noted slots, slot `s`'s from `s * 20` in `src`;
     /// `None` when no draw asked for one.
-    pub fn copies(&self, device: &wgpu::Device, src: &wgpu::Buffer) -> Option<wgpu::CommandBuffer> {
+    pub fn copies(
+        &self,
+        device: &wgpu::Device,
+        src: &wgpu::Buffer,
+    ) -> Option<wgpu::CommandEncoder> {
         let mut noted = self.noted.lock().expect("never poisoned");
         if noted.slots.is_empty() {
             return None;
@@ -139,6 +143,6 @@ impl DrawnArgs {
         let Noted { bits, slots } = &mut *noted;
         bits.iter_mut().for_each(|w| *w = 0);
         slots.clear();
-        Some(encoder.finish())
+        Some(encoder)
     }
 }

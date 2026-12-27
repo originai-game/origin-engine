@@ -494,7 +494,7 @@ impl DebrisLayer {
         queue: &wgpu::Queue,
         scene: &RenderScene,
         targets: &[Target<'_>],
-    ) -> Option<wgpu::CommandBuffer> {
+    ) -> Option<wgpu::CommandEncoder> {
         if scene.objects.debris.is_empty() {
             self.slots.clear();
             self.free.clear();
@@ -827,6 +827,6 @@ impl DebrisLayer {
                 }
             }
         }
-        Some(encoder.finish())
+        Some(encoder)
     }
 }

@@ -212,6 +212,10 @@ impl FrameMarks {
 /// through `Deref`.
 pub(crate) struct Encoder {
     raw: wgpu::CommandEncoder,
+    /// The frame's earlier command buffers ([`Encoder::split`]), in order.
+    earlier: Vec<wgpu::CommandEncoder>,
+    /// The passes begun since the last split.
+    passes: u32,
     marks: Option<FrameMarks>,
     /// Debug builds: the device's capabilities and what the pass being
     /// encoded declared it needs ([`Encoder::expect`]).
@@ -223,6 +227,11 @@ pub(crate) struct Encoder {
     /// labelled so, so other frames keep none.
     parts: Vec<(u32, String)>,
 }
+
+/// What makes a stretch of the frame worth a command buffer of its own
+/// ([`Encoder::split`]).
+const SPLIT_PASSES: u32 = 16;
+const SPLIT_DRAWS: u32 = 96;
 
 impl std::ops::Deref for Encoder {
     type Target = wgpu::CommandEncoder;
@@ -242,6 +251,8 @@ impl Encoder {
     pub fn new(raw: wgpu::CommandEncoder, marks: Option<FrameMarks>) -> Encoder {
         Encoder {
             raw,
+            earlier: Vec::new(),
+            passes: 0,
             marks,
             #[cfg(all(debug_assertions, not(feature = "publish")))]
             expected: None,
@@ -339,6 +350,7 @@ impl Encoder {
             crate::Caps::NONE
         };
         self.uses(desc.label, mrt, desc.timestamp_writes.is_some());
+        self.passes += 1;
         let Encoder {
             raw, marks, parts, ..
         } = self;
@@ -384,6 +396,7 @@ impl Encoder {
             crate::Caps::COMPUTE,
             desc.timestamp_writes.is_some(),
         );
+        self.passes += 1;
         let Encoder { raw, marks, .. } = self;
         let pair = match desc.timestamp_writes {
             Some(_) => None,
@@ -417,15 +430,62 @@ impl Encoder {
         let next = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("frame (serial)"),
         });
-        queue.submit(Some(std::mem::replace(&mut self.raw, next).finish()));
+        let mut parts = std::mem::take(&mut self.earlier);
+        parts.push(std::mem::replace(&mut self.raw, next));
+        queue.submit(finish_all(parts));
         #[cfg(not(target_arch = "wasm32"))]
         let _ = crate::traffic::poll(device, wgpu::PollType::wait_indefinitely());
     }
 
-    /// `wgpu::CommandEncoder::finish`.
+    /// Goes on in a command buffer of its own once what was encoded since
+    /// the last split is worth a lane: [`SPLIT_PASSES`] passes, or `draws`
+    /// of them reaching [`SPLIT_DRAWS`]. Whether it did. A browser writes
+    /// its commands as they come, so there it never does ([`finish_all`]).
+    pub fn split(&mut self, device: &wgpu::Device, draws: u32) -> bool {
+        let worth = cfg!(not(target_arch = "wasm32"))
+            && (self.passes >= SPLIT_PASSES || draws >= SPLIT_DRAWS);
+        if worth {
+            let next = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("frame"),
+            });
+            self.earlier.push(std::mem::replace(&mut self.raw, next));
+            self.passes = 0;
+        }
+        worth
+    }
+
+    /// `wgpu::CommandEncoder::finish`, of an encoder never split.
     pub fn finish(self) -> wgpu::CommandBuffer {
+        debug_assert!(self.earlier.is_empty(), "split: it has several buffers");
         self.raw.finish()
     }
+
+    /// The frame's command encoders, in order ([`finish_all`]).
+    pub fn into_parts(self) -> impl Iterator<Item = wgpu::CommandEncoder> {
+        self.earlier.into_iter().chain([self.raw])
+    }
+}
+
+/// The command buffers of `encoders`, in their order. Natively wgpu only
+/// keeps a pass as it is encoded and writes the driver's commands in
+/// `finish`, most of what a frame's submit costs: they are finished side by
+/// side on the lanes.
+pub(crate) fn finish_all(
+    encoders: impl IntoIterator<Item = wgpu::CommandEncoder>,
+) -> Vec<wgpu::CommandBuffer> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut parts: Vec<_> = (encoders.into_iter().map(|e| (Some(e), None))).collect();
+        og_lanes::for_each_mut(og_lanes::Site::Encode, &mut parts, 1, |(encoder, done)| {
+            *done = encoder.take().map(wgpu::CommandEncoder::finish);
+        });
+        parts.into_iter().filter_map(|(_, done)| done).collect()
+    }
+    #[cfg(target_arch = "wasm32")]
+    encoders
+        .into_iter()
+        .map(wgpu::CommandEncoder::finish)
+        .collect()
 }
 
 impl og_ui_paint::Passes for Encoder {

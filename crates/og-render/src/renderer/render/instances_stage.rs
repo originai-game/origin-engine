@@ -40,10 +40,10 @@ pub(super) struct UploadInstancesInputs<'a> {
 }
 
 pub(super) struct UploadInstancesOutputs {
-    pub cull_commands: Vec<wgpu::CommandBuffer>,
+    pub cull_commands: Vec<wgpu::CommandEncoder>,
     pub gpu_counts: Option<(Option<cull_gpu::GpuCounts>, u32)>,
     pub instance_upload_bytes: u64,
-    pub debris_commands: Option<wgpu::CommandBuffer>,
+    pub debris_commands: Option<wgpu::CommandEncoder>,
 }
 
 impl Renderer {

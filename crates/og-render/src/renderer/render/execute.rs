@@ -77,6 +77,7 @@ impl Renderer {
             }
             pass_queries.extend(named);
             encoder.expect(caps, caps);
+            encoder.split(&self.device, 0);
         }
     }
 
@@ -155,6 +156,7 @@ impl Renderer {
         // The passes over the finished frame are drawn again each frame:
         // they may skip a draw whose pipeline is not ready (deferred.rs).
         let mut tail = None;
+        let mut split_at = stats.draw_calls;
         for &pass in self.graph.order() {
             let timed = pass.timed();
             if timed != Timed::OwnQueries {
@@ -260,6 +262,9 @@ impl Renderer {
                     [self.graph.view(GraphTarget::Depth), &self.post.white],
                     true,
                 );
+            }
+            if encoder.split(&self.device, stats.draw_calls - split_at) {
+                split_at = stats.draw_calls;
             }
             // A pass over the finished frame is listed in a frame where it
             // drew, so the UI's budget reads it from

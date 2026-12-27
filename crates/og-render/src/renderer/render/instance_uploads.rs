@@ -33,7 +33,7 @@ impl Renderer {
             auxiliary_instances,
             previous_valid,
         }: InstanceUploadInputs<'_>,
-    ) -> (u64, Option<wgpu::CommandBuffer>) {
+    ) -> (u64, Option<wgpu::CommandEncoder>) {
         let previous_sway =
             if self.rw.instances.previous_sway.len() == scene.objects.instances.len() {
                 self.rw.instances.previous_sway.as_slice()

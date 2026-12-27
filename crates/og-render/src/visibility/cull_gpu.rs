@@ -843,7 +843,7 @@ impl GpuCulling {
     /// The copies of the draw args the frame's draws read
     /// ([`Self::per_draw`]), to submit after the cull's commands and
     /// before the draws'; `None` without per-draw args or such draws.
-    pub fn draw_copies(&self, device: &wgpu::Device) -> Option<wgpu::CommandBuffer> {
+    pub fn draw_copies(&self, device: &wgpu::Device) -> Option<wgpu::CommandEncoder> {
         self.per_draw.as_ref()?.copies(device, &self.args)
     }
 
