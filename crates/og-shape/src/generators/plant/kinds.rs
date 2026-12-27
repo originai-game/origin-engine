@@ -444,29 +444,31 @@ impl Kind {
                 let mut p = base(
                     11,
                     3,
-                    -0.008,
+                    -0.005,
                     bark([0.16, 0.115, 0.08], BarkPattern::Smooth),
                     [
-                        lv(0.08, 0.06, 2, 4, 0.6, 0.11, 0.3, 9, 0.0, 0.0),
-                        lv(1.25, 0.45, 6, 4, 0.6, 0.14, 0.0, 4, 48.0, 0.15),
-                        lv(0.65, 0.7, 4, 3, 0.6, 0.08, 0.0, 3, 55.0, 0.2),
-                        lv(0.42, 0.65, 3, 3, 0.6, 0.09, 0.0, 0, 52.0, 0.05),
+                        lv(0.08, 0.06, 2, 4, 0.6, 0.11, 0.3, 11, 0.0, 0.0),
+                        // Stems from the ground, some up and some arching
+                        // over, no two as long.
+                        lv(1.3, 0.4, 7, 4, 0.6, 0.17, 0.0, 6, 36.0, 0.15),
+                        lv(0.55, 0.6, 4, 3, 0.6, 0.14, 0.0, 5, 46.0, 0.2),
+                        lv(0.26, 0.6, 3, 3, 0.6, 0.12, 0.0, 0, 48.0, 0.1),
                     ],
                 );
-                p.crown.density = 0.85;
-                p.crown.competition = 0.3;
+                p.crown.density = 0.7;
+                p.crown.competition = 0.12;
                 p.leaves = Some(Leaves {
                     start: 0.0,
-                    angle: 55.0,
-                    size_variance: 0.45,
-                    ..leaves(32, 0.13, 0.62, [0.034, 0.069, 0.008], [0.064, 0.097, 0.01])
+                    angle: 52.0,
+                    size_variance: 0.4,
+                    ..leaves(11, 0.062, 0.58, [0.03, 0.058, 0.01], [0.056, 0.084, 0.014])
                 });
                 p.flowers = Some(Flowers {
-                    share: 0.55,
-                    count: 1,
+                    share: 0.5,
+                    count: 0,
                     petals: 5,
-                    size: 0.06,
-                    width: 0.75,
+                    size: 0.024,
+                    width: 0.95,
                     cup: 25.0,
                     color: [0.9, 0.25, 0.4],
                     color2: [1.0, 0.6, 0.7],
