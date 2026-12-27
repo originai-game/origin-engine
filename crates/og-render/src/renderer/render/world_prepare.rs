@@ -125,7 +125,7 @@ impl Renderer {
             &self.queue,
             scene,
             camera.position,
-            crate::scatter_cull::lod_distance(cam.view_proj, self.height),
+            crate::lod::pixel_distance(cam.view_proj, self.height),
             ground,
             &terrain_draws,
             &uploaded,

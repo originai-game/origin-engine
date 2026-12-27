@@ -110,7 +110,7 @@ impl GrassRenderer {
         let reach = Vec3::new(-l.x, -l.y, -l.z) / l.y.max(0.2);
         let (sources, revisions) = scene.terrain_sources();
         let budget = crate::VegetationBudget::of(scene.frame.quality.vegetation);
-        let focal = crate::scatter_cull::lod_distance(view.frame.view_proj, view.height);
+        let focal = crate::lod::pixel_distance(view.frame.view_proj, view.height);
         let distance = budget.meadow_reach(scene, focal);
         // Inverse clip Z is the perspective eye in homogeneous coordinates,
         // or the direction towards an orthographic eye (reverse Z). Use the

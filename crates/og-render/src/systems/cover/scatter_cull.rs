@@ -1702,7 +1702,7 @@ impl ScatterCull {
     }
 }
 
-/// [`lod_distance`] over each set's pixels of error: the metres of
+/// [`crate::lod::pixel_distance`] over each set's pixels of error: the metres of
 /// distance per metre of a level's error past which the set draws it.
 /// `pixels` is the error the main camera's passes may show (the
 /// vegetation budget's `lod_pixels`, as the impostor's switch), the
@@ -1713,28 +1713,9 @@ fn lod_distances(view_proj: Mat4, height: u32, bias: f32, pixels: f32) -> [f32; 
     if bias <= 0.0 {
         return [1e30; 2];
     }
-    let d = lod_distance(view_proj, height) * bias;
+    let d = crate::lod::pixel_distance(view_proj, height) * bias;
     let pixels = pixels.max(1e-3);
     [d / pixels, d / (pixels * OFF_CAMERA_COARSER)]
-}
-
-/// The distance, in metres per metre of error, at which an error covers
-/// one pixel of a frame `height` pixels tall drawn with `view_proj`: its
-/// projection's vertical scale times half the height. An orthographic
-/// view draws an error the same size at any distance: no level but the
-/// mesh.
-pub(crate) fn lod_distance(view_proj: Mat4, height: u32) -> f32 {
-    let row = |r: usize| {
-        Vec3::new(
-            view_proj.x_axis[r],
-            view_proj.y_axis[r],
-            view_proj.z_axis[r],
-        )
-    };
-    if row(3).length_squared() < 1e-12 {
-        return 1e30;
-    }
-    row(1).length() * height.max(1) as f32 * 0.5
 }
 
 #[cfg(test)]
