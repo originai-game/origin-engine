@@ -9,8 +9,9 @@
 //! and kept in the state, so a replay, a restore and every host strike
 //! alike, each strike telling how far from og.Camera it landed and how late
 //! its thunder comes. og.WeatherState and og.LightningStrike are lazy
-//! (crate::engine::lazy): until a game names one, this system draws the
-//! weather alone and the world keeps its type table. A weather of the game's
+//! (crate::engine::lazy): until a game names one, or its weather would
+//! leave something on the ground or strike ([`before_tick`]), this system
+//! draws the weather alone and the world keeps its type table. A weather of the game's
 //! own (og.Weather.form: an og.WeatherForm on an entity, lazy as well) is
 //! drawn in a kind's place, as the weather after the kinds' by its entity's
 //! index. The records are
@@ -424,6 +425,38 @@ pub(crate) fn install(world: &mut World, layouts: &BTreeMap<String, Layout>) -> 
 /// reads the weathers a game declares.
 pub(crate) fn enable(world: &mut World, name: &str) -> og_core::Result<()> {
     world.grant(SYSTEM, &[name])
+}
+
+/// As a tick starts: a 3D world nothing restyles takes og.WeatherState once
+/// its weather would leave something on dry ground or strike
+/// (og.Weather.settles).
+pub(crate) fn before_tick(eng: &crate::engine::Engine, world: &mut World) {
+    if world.id_by_name(STATE).is_err()
+        && settles(eng, &Reader::World(world)).unwrap_or(false)
+    {
+        // (A record without a layout stays unregistered, as og.WindState.)
+        let _ = crate::engine::lazy::ensure(eng, world, STATE);
+    }
+}
+
+fn settles(eng: &crate::engine::Engine, r: &Reader<'_>) -> Result<bool, String> {
+    let Some(drawn) = drawn_now(eng, r)? else {
+        return Ok(false);
+    };
+    let dry = Ground::default();
+    let left = step(dry, &rates(&Default::default()), &drawn, 1.0);
+    if left == dry && drawn.facts.lightning <= 0.0 {
+        return Ok(false);
+    }
+    let st = eng.state.borrow();
+    let weather = r.declared_resource::<record::Weather>(st.layouts.get(WEATHER))?;
+    Ok(st.profile != og_physics::PROFILE_2D
+        && weather.is_some_and(|w| w.settles)
+        && crate::present::fx::look::unstyled(
+            r.declared_resource(st.layouts.get("og.Stylise"))?.as_ref(),
+            r.declared_resource(st.layouts.get("og.MaterialStyle"))?
+                .as_ref(),
+        ))
 }
 
 /// One tick of og.Weather's drawn weather towards the game's: written back
