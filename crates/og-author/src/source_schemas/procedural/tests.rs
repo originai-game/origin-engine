@@ -89,6 +89,11 @@ fn procedural_inputs_share_their_registry_value_and_typescript_contracts() {
         ),
         ("effect-texture", "EffectTextureInput", texture()),
         (
+            "surface",
+            "SurfaceInput",
+            json!({"pattern": "wood", "side": 1024, "size": {"x": 1.2, "y": 1.2}, "color": {"r": 0.2, "g": 0.1, "b": 0.045}}),
+        ),
+        (
             "ui-part",
             "UiPartInput",
             json!({
@@ -204,6 +209,8 @@ fn procedural_inputs_share_their_registry_value_and_typescript_contracts() {
         ("effect-texture", "/dt", json!(0)),
         ("effect-texture", "/seed", json!(4294967296u64)),
         ("effect-texture", "/mode", json!("cloud")),
+        ("surface", "/pattern", json!("mahogany")),
+        ("surface", "/size", json!(1.2)),
         ("ui-part", "/size", json!([640, 4096])),
         ("ui-part", "/solids/0/material/color", json!("gold")),
         ("ui-part", "/solids/0/material/kind", json!("gold")),

@@ -36,6 +36,7 @@ const ROOTS: &[&str] = &[
     "PlaceEdit",
     "SuccessionSpecies",
     "SuccessionDisturbance",
+    "SurfaceDesc",
 ];
 
 fn main() {

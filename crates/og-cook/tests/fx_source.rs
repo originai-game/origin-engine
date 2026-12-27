@@ -800,3 +800,64 @@ fn inline_vfx_nodes_curve_easing_and_effect_shader_validation() {
         "expected hooks-mode refusal error, got: {err2}"
     );
 }
+
+/// `file.surface` gives the maps `og.procgen.surface` makes from the same parameters, each under
+/// its own id, as close as block compression keeps them. Height is in the colour's alpha, so the
+/// colour of the deepest texels, alpha 0, is the generator's too.
+#[test]
+fn a_surface_cooks_to_the_maps_the_runtime_makes() {
+    use og_api::wire;
+    let temp = crate::temp::TempDir::new("og-cook-surface");
+    let root = temp.as_path();
+    crate::init_project(root);
+    let write = |file: &str, text: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let desc = json!({
+        "pattern": "soil", "side": 128, "size": {"x": 1.2, "y": 0.8}, "relief": 0.02,
+        "color": {"r": 0.4, "g": 0.15, "b": 0.08}, "moisture": 0.5, "weathering": 1, "seed": 5
+    });
+    write(
+        "project.ts",
+        "import {defineProject} from '@origingame/engine/author';\n\
+         export default defineProject({id:'surface',name:'surface',entry:'src/main.ts'});\n",
+    );
+    write("src/main.ts", "export {};\n");
+    write(
+        "content/wall.ts",
+        &format!(
+            "import {{file}} from '@origingame/engine/author';\nexport default file.surface({desc});\n"
+        ),
+    );
+    let report = og_cook::cook_project(root, &og_cook::CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = og_bundle::runtime::Bundle::open(&root.join("cooked")).unwrap();
+
+    let made =
+        og_generation::og_procgen_surface(Some(&wire::encode_value(&wire::WireValue::from(desc))))
+            .unwrap();
+    let deep: Vec<bool> = made.albedo.chunks(4).map(|p| p[3] == 0).collect();
+    assert!(deep.contains(&true) && deep.contains(&false));
+    for (id, rgba, channels) in [
+        ("base/wall", &made.albedo, 4),
+        ("base/wall#normal", &made.normal, 2),
+        ("base/wall#orm", &made.orm, 3),
+    ] {
+        let cooked = bundle.load_texture(id).unwrap().to_texture_data().unwrap();
+        assert_eq!(
+            (cooked.width, cooked.height),
+            (made.side, made.side),
+            "{id}"
+        );
+        for of in [true, false] {
+            let off: Vec<u32> = (cooked.rgba.chunks(4).zip(rgba.chunks(4)).zip(&deep))
+                .filter(|(_, deep)| **deep == of)
+                .flat_map(|((a, b), _)| (0..channels).map(|i| u32::from(a[i].abs_diff(b[i]))))
+                .collect();
+            let mean = f64::from(off.iter().sum::<u32>()) / off.len() as f64;
+            assert!(mean < 8.0, "{id}, deepest {of}: {mean} of 255 off");
+        }
+    }
+}

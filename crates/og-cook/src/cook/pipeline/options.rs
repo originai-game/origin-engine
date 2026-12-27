@@ -208,6 +208,9 @@ pub struct TextureOptions {
     pub cutout: Option<u8>,
     /// Independent masks per axis in a generated leaf atlas.
     pub cutout_tiles: u32,
+    /// This colour texture's alpha is a height, not coverage: its colour is seen where the height is
+    /// 0 and stays as it is there. Set by the cook, as `cutout` is.
+    pub height_alpha: bool,
 }
 
 impl Default for TextureOptions {
@@ -224,6 +227,7 @@ impl Default for TextureOptions {
             data_etc1s: false,
             cutout: None,
             cutout_tiles: 1,
+            height_alpha: false,
         }
     }
 }

@@ -28,6 +28,7 @@ pub(super) mod story;
 pub(super) mod story_functions;
 pub(super) mod strings;
 pub mod strings_extract;
+pub(super) mod surface;
 pub(super) mod table;
 pub(super) mod terrain;
 pub mod tilemap;

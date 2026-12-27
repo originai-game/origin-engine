@@ -60,6 +60,7 @@ idl_types!(
     CreatureDesc,
     SuccessionSpecies,
     SuccessionDisturbance,
+    SurfaceDesc,
 );
 
 /// The fields a cook struct supplies in place of an IDL desc's, by their
