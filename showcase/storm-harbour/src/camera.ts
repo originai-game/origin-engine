@@ -8,6 +8,9 @@ import { SEA, SEA_READS, waterAt } from "./sea.ts";
 
 export const CAMERA_TUNING = { back: 16, side: 5.5, height: 2.3, clear: 0.9, ahead: 16, fov: 54, turn: 1.6, heave: 1.1 } as const;
 
+/** On an upright screen it stands nearly astern, farther back, through a wider lens: the boat is whole and what she heads for shows past her. */
+const UPRIGHT = { back: 20, side: 2.2, fov: 76 } as const;
+
 export const Chase = defineResource("Chase", { yaw: f32(0), y: f32(0) });
 
 export function startCamera(world: World): void {
@@ -21,7 +24,7 @@ export function startCamera(world: World): void {
 
 export const ChaseCamera = defineSystem(
   "ChaseCamera",
-  { reads: [...SEA_READS, Slam], writes: [Chase, og.Transform], after: ["Helm"] },
+  { reads: [...SEA_READS, Slam], writes: [Chase, og.Transform, og.VirtualCamera], after: ["Helm"] },
   (_q, time, world) => {
     const chase = must(world.resource(Chase));
     const boat = must(world.get(world.find(BOAT)!, og.Transform));
@@ -33,16 +36,19 @@ export const ChaseCamera = defineSystem(
     if (turn < -Math.PI) turn += 2 * Math.PI;
     chase.yaw += turn * Math.min(1, CAMERA_TUNING.turn * time.dt);
     const way = { x: math.sin(chase.yaw), y: 0, z: math.cos(chase.yaw) };
+    const screen = og.ui.viewport(world);
+    const { back, side, fov } = screen.width < screen.height ? UPRIGHT : CAMERA_TUNING;
     const eye = {
-      x: boat.position.x - way.x * CAMERA_TUNING.back - way.z * CAMERA_TUNING.side,
+      x: boat.position.x - way.x * back - way.z * side,
       y: 0,
-      z: boat.position.z - way.z * CAMERA_TUNING.back + way.x * CAMERA_TUNING.side,
+      z: boat.position.z - way.z * back + way.x * side,
     };
     const swell = waterAt(world, sea, eye.x, eye.z);
     chase.y += (swell - chase.y) * Math.min(1, CAMERA_TUNING.heave * time.dt);
     eye.y = Math.max(chase.y + CAMERA_TUNING.height, swell + CAMERA_TUNING.clear);
     const target = { x: boat.position.x + way.x * CAMERA_TUNING.ahead, y: chase.y * 0.2 + boat.position.y * 0.8 + 2.6, z: boat.position.z + way.z * CAMERA_TUNING.ahead };
     must(world.set(world.find("cam/chase")!, og.Transform, { position: eye, quaternion: og.transform.lookAt(eye, target) }));
+    must(world.set(world.find("cam/chase")!, og.VirtualCamera, { fov }));
     // The title camera floats: it rides the swell a little less than the boat does.
     const float = { x: boat.position.x - 17, y: 0, z: boat.position.z + 21 };
     float.y = Math.max(chase.y * 0.4 + 2.4, waterAt(world, sea, float.x, float.z) + 1);
