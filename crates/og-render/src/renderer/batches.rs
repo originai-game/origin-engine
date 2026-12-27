@@ -216,9 +216,9 @@ impl Renderer {
     /// that first draws it with an instance would make it: its lit,
     /// prepass, shadow and blended pipelines are those a frame reaches as
     /// soon as the game spawns something with it. The second list is its
-    /// skinned batch, when a skinned mesh is loaded: a character's
-    /// pipelines, which no frame makes while it stands still off screen
-    /// or is yet to spawn.
+    /// skinned batches, whole and fading, when a skinned mesh is loaded: a
+    /// character's pipelines, which no frame makes while it stands still
+    /// off screen, is yet to spawn, or has not yet stood before the camera.
     pub(crate) fn loaded_batches(&self, scene: &RenderScene) -> (Vec<Batch>, Vec<Batch>) {
         let meshes = &self.rw.cache.meshes;
         let plain = |m: &&GpuMesh| m.index_count > 0 && m.foliage.is_none() && !m.simulated;
@@ -263,7 +263,10 @@ impl Renderer {
             .filter(|&mesh| meshes[mesh].index_count > 0)
             .map_or(Vec::new(), |mesh| {
                 (0..materials.len())
-                    .map(|material| self.skinned_batch_of(mesh, material, true, false, 1, false))
+                    .flat_map(|material| [(material, false), (material, true)])
+                    .map(|(material, reveal)| {
+                        self.skinned_batch_of(mesh, material, true, reveal, 1, false)
+                    })
                     .collect()
             });
         (plain, skinned)
