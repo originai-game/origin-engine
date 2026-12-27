@@ -107,7 +107,7 @@ impl Push {
 /// The host's geometry by handle, for [`PhysicsSystem::set_mesh_source`].
 pub type MeshSource = Arc<dyn Fn(u64) -> Option<MeshDesc> + Send + Sync>;
 
-/// Where a height field is touched, for its [`GroundTag`].
+/// Where a height field is touched, for its [`GroundKind`].
 #[derive(Clone, Copy, Debug)]
 pub struct GroundPoint {
     /// The point in the field's own space, as [`HeightfieldDesc`] has it
@@ -121,22 +121,54 @@ pub struct GroundPoint {
     pub scale: Vec3,
 }
 
-/// The surface tag of a height field where it is touched; 0 leaves it to
-/// og.Collider.surfaceTag ([`PhysicsSystem::set_ground`]).
-pub type GroundTag = Arc<dyn Fn(&GroundPoint) -> u32 + Send + Sync>;
+/// What a height field is made of where it is touched.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Ground {
+    /// Its surface tag; 0 leaves it to og.Collider.surfaceTag.
+    pub tag: u32,
+    /// How it gives under what bears on it.
+    pub soft: og_env::marks::Soft,
+}
+
+/// What a height field is made of from place to place
+/// ([`PhysicsSystem::set_ground`]).
+#[derive(Clone)]
+pub struct GroundKind {
+    pub at: Arc<dyn Fn(&GroundPoint) -> Ground + Send + Sync>,
+    /// Whether it is soft anywhere.
+    pub soft: bool,
+}
 
 /// What walks on feet of its own this tick, and those that came down.
 #[derive(Default)]
 pub(crate) struct Footfalls {
     pub footed: Vec<Entity>,
-    pub steps: Vec<crate::SurfaceContact>,
+    /// Each with the body whose foot it is.
+    pub steps: Vec<(Entity, crate::SurfaceContact)>,
+    /// Whose feet tell where they come down ([`FootPrint`]), and where they
+    /// did.
+    pub printed: Vec<Entity>,
+    pub prints: Vec<FootPrint>,
+}
+
+/// A foot that an animation put down on the ground.
+#[derive(Clone, Copy, Debug)]
+pub struct FootPrint {
+    /// The body whose foot it is, and which of its feet.
+    pub body: Entity,
+    pub foot: u32,
+    /// The middle of its sole on the ground, and which way it points.
+    pub point: Vec3,
+    pub ahead: Vec3,
+    /// The body of the ground it stands on.
+    pub ground: Entity,
 }
 
 /// What the ground is made of from place to place, as colliders have it.
 #[derive(Clone, Default)]
 pub(crate) struct Grounds {
     /// [`Shared::grounds`].
-    pub fields: Arc<IdMap<u64, GroundTag>>,
+    pub fields: Arc<IdMap<u64, GroundKind>>,
     pub voxels: voxels::Voxels,
 }
 
@@ -198,7 +230,7 @@ pub(crate) struct Shared {
     pub heightfields: IdMap<u64, Arc<HeightfieldDesc>>,
     /// The materials of the height fields that have more than one, by the
     /// same handles ([`PhysicsSystem::set_ground`]).
-    pub grounds: Arc<IdMap<u64, GroundTag>>,
+    pub grounds: Arc<IdMap<u64, GroundKind>>,
     /// The world's voxel grids (world state, saved with the simulation).
     pub voxels: voxels::Voxels,
     /// Whether the world has og.SurfaceContact, so that a step says which pairs
@@ -275,6 +307,10 @@ pub(crate) struct Shared {
     /// ([`PhysicsSystem::set_air`]; derived from the world's components,
     /// not world state here).
     pub air: og_env::air::Air,
+    /// How deep the snow lies that has fallen on the ground (m), as the host
+    /// read og.WeatherState when the tick started
+    /// ([`PhysicsSystem::set_snow`]; not world state here).
+    pub snow: f32,
     /// The world's force fields the next steps accelerate things by: the
     /// og.ForceFields as the host read them when the tick started
     /// ([`PhysicsSystem::set_forces`]; derived from the world's

@@ -907,6 +907,15 @@ row!(
         detail_strength: f32,
         /// og-render's `TerrainLayer::surface_tag`.
         surface_tag: u32,
+        /// og-render's `TerrainLayer::soft` and `pressed`.
+        soft_depth: f32,
+        soft_firmness: f32,
+        soft_rim: f32,
+        soft_recovery: f32,
+        soft_print: f32,
+        soft_clods: f32,
+        pressed_dark: f32,
+        pressed_gloss: f32,
     }
 );
 

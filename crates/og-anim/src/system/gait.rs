@@ -247,7 +247,7 @@ fn pace(fr: f32, l: f32, speed: f32, gait: f32, pairs: usize, half: f32) -> Pace
 }
 
 /// The model-space transform of `w`'s node `n`, or of the model above it all.
-fn model(w: &Work, n: u32) -> Trs {
+pub(super) fn model(w: &Work, n: u32) -> Trs {
     if n == NONE {
         return Trs::IDENTITY;
     }

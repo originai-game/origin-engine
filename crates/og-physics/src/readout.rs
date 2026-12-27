@@ -69,6 +69,8 @@ pub struct WheelPose {
     pub ground_entity: u64,
     /// Wheel speed in radians/second, positive forwards.
     pub angular_velocity: f32,
+    /// How deep it stands in soft ground (m).
+    pub sunk: f32,
 }
 
 /// A cloth's points as the last step left them, row-major.
@@ -757,8 +759,61 @@ impl PhysicsSystem {
     /// this tick's own contacts, their water depth filled in. The controllers
     /// among `footed` walk on feet told here, and tell no strides of their own, only their
     /// landing from the air.
-    pub fn tell_steps(&self, footed: Vec<Entity>, steps: Vec<crate::SurfaceContact>) {
-        lock(&self.shared).footfalls = crate::shared::Footfalls { footed, steps };
+    /// Each step comes with the body whose foot it is.
+    pub fn tell_steps(&self, footed: Vec<Entity>, steps: Vec<(Entity, crate::SurfaceContact)>) {
+        let falls = &mut lock(&self.shared).footfalls;
+        (falls.footed, falls.steps) = (footed, steps);
+    }
+
+    /// Tells `prints`, where the feet of the bodies among `printed` came down
+    /// this tick before physics runs: these press soft ground there, in place
+    /// of their controllers' strides.
+    pub fn tell_prints(&self, printed: Vec<Entity>, prints: Vec<crate::FootPrint>) {
+        let falls = &mut lock(&self.shared).footfalls;
+        (falls.printed, falls.prints) = (printed, prints);
+    }
+
+    /// Whether any height field gives under what bears on it
+    /// ([`PhysicsSystem::set_ground`]).
+    pub fn soft_ground(&self) -> bool {
+        lock(&self.shared).grounds.values().any(|g| g.soft)
+    }
+
+    /// How deep `entity` stands in soft ground (m): a vehicle's deepest wheel,
+    /// a character's last print, a body's own; 0 on hard ground.
+    pub fn sunk(&self, entity: Entity) -> f32 {
+        let deep = || with_sim!(self.shared, |s| s.ext.sunk.get(&entity.to_bits()).copied());
+        deep().unwrap_or(0.0)
+    }
+
+    /// How deep the ground at `p`, on its surface, is pressed as of the last
+    /// step (m).
+    pub fn pressed(&self, p: Vec3) -> f32 {
+        let deep = || {
+            with_sim!(self.shared, |s| Some(
+                s.ext.marks.sunk(p, s.ext.marks.now())
+            ))
+        };
+        deep().unwrap_or(0.0)
+    }
+
+    /// The marks in soft ground within `reach` of `at` (xz, m), oldest first,
+    /// and what is left of each as of the last step.
+    pub fn marks(&self, at: Vec2, reach: f32) -> Vec<(og_env::marks::Mark, f32)> {
+        let near = || {
+            with_sim!(self.shared, |s| Some(s.ext.marks.near(
+                at,
+                reach,
+                s.ext.marks.now()
+            )))
+        };
+        near().unwrap_or_default()
+    }
+
+    /// How deep snow lies on the ground (m, the host reads og.WeatherState as
+    /// each tick starts): what falls fills the marks in soft ground.
+    pub fn set_snow(&self, lying: f32) {
+        lock(&self.shared).snow = lying;
     }
 
     /// The world's air (the host reads og.Wind and the og.WindMotors as

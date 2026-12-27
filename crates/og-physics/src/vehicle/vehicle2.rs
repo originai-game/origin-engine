@@ -525,6 +525,7 @@ fn wheels_for(world: &rp::PhysicsWorld, state: &VehicleState) -> Vec<WheelPose> 
                 contact_normal: if load > 0.0 { normal } else { Vec3::ZERO },
                 ground_entity: if load > 0.0 { ground_entity } else { 0 },
                 angular_velocity: omega,
+                sunk: 0.0,
             }
         })
         .collect()

@@ -139,7 +139,7 @@ fn run_here(
     let footfalls = std::mem::take(&mut lock(shared).footfalls);
     if dt <= 0.0 {
         // A creature posed every few ticks may step now for those before.
-        let mut steps = footfalls.steps;
+        let mut steps: Vec<_> = footfalls.steps.into_iter().map(|(_, s)| s).collect();
         wade_stopped(ctx, shared, &mut steps);
         send_surface_contacts(ctx, steps)?;
         for c in ctx.events::<Contact>()? {
@@ -413,7 +413,24 @@ fn run_here(
         hits.extend(bearing.filter(new));
     }
     let mut contacts = out.contacts;
-    contacts.extend(footfalls.steps);
+    #[cfg(feature = "dim3")]
+    let snow = lock(shared).snow;
+    #[cfg(feature = "dim3")]
+    if let Some(sim) = lock(shared).sim3.as_deref() {
+        // A controller's own strides, then the feet the animation told.
+        let step = |c: &&SurfaceContact| c.kind == SURFACE_STEP;
+        let own = contacts.iter().filter(step).map(|c| (c.entity, *c));
+        let told = footfalls.steps.iter().map(|(e, c)| (e.to_bits(), *c));
+        let steps: Vec<_> = own.chain(told).collect();
+        let gravity = settings.gravity.length();
+        let feet = crate::dim3::Feet {
+            steps: &steps,
+            printed: &footfalls.printed,
+            prints: &footfalls.prints,
+        };
+        lock(sim).press_ground(&scene, &feet, gravity, dt, scene.seconds, snow);
+    }
+    contacts.extend(footfalls.steps.into_iter().map(|(_, s)| s));
     if !began.is_empty() || !hits.is_empty() || !contacts.is_empty() {
         let shared = lock(shared);
         #[cfg(feature = "dim3")]

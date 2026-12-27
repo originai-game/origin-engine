@@ -69,6 +69,18 @@ pub struct Footfall {
     pub reach: f32,
 }
 
+/// A foot of an og.FootLock that its clips put down on the ground this tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Footprint {
+    /// The entity with the og.Skeleton.
+    pub walker: Entity,
+    /// Which of its feet, from 1.
+    pub foot: u32,
+    /// The middle of its sole, and which way it points.
+    pub point: Vec3,
+    pub ahead: Vec3,
+}
+
 /// Casts a ray from an origin along a direction, so far, past the colliders
 /// of an entity: the nearest ground surface it meets.
 pub type GroundRay<'a> = dyn Fn(Vec3, Vec3, f32, Entity) -> Result<Option<SurfaceHit>> + Sync + 'a;
@@ -91,6 +103,16 @@ pub trait AnimationEnvironment: Send + Sync {
         _ctx: &SystemContext<'_>,
         _walkers: &[Entity],
         _steps: &[Footfall],
+    ) -> Result<()> {
+        Ok(())
+    }
+    /// The feet that came down this tick of the skeletons whose og.FootLocks
+    /// tell when they do.
+    fn tell_prints(
+        &self,
+        _ctx: &SystemContext<'_>,
+        _walkers: &[Entity],
+        _prints: &[Footprint],
     ) -> Result<()> {
         Ok(())
     }
@@ -2247,11 +2269,16 @@ fn run(
     let mut locks: IdMap<u64, LockState> = IdMap::new();
     let mut held: Vec<(Entity, FootLock)> = Vec::with_capacity(foot_locks.len());
     let mut by_skel: BTreeMap<usize, Vec<(Entity, FootLock, LockState)>> = BTreeMap::new();
+    // The feet that were down as the tick began.
+    let mut stand: BTreeSet<u64> = BTreeSet::new();
     for w in &mut work {
         w.output.soles.clear();
     }
     for &f in &foot_locks {
         let mut fl: FootLock = ctx.get(f)?;
+        if fl.planted || fl.locked {
+            stand.insert(f.to_bits());
+        }
         fl.planted = false;
         fl.locked = false;
         if let Some(&wi) = work_index.get(&fl.skeleton) {
@@ -2280,6 +2307,7 @@ fn run(
         }
     }
     let mut preps: Vec<PreparedFootLock> = Vec::new();
+    let (mut treads, mut prints) = (Vec::new(), Vec::new());
     for (wi, feet) in by_skel {
         let w = &mut work[wi];
         let turns = turn::plan(w, &sh, &feet);
@@ -2307,13 +2335,33 @@ fn run(
             preps.push(p);
         }
         apply_pelvis_drop(w, pelvis, max_drop, &mut scratch);
-        for p in preps.drain(..) {
+        for (foot_no, p) in preps.drain(..).enumerate() {
             apply_foot_lock(w, &p, &limits, &mut scratch);
             if let Some(local) = p.local_sole {
+                let down = p.fl.planted || p.fl.locked;
+                if down && !stand.contains(&p.entity.to_bits()) {
+                    let (frame, foot) = (w.world_matrix(), gait::model(w, p.foot));
+                    let sole = |s| frame.transform_point3(foot.transform_point(s));
+                    let [heel, ball] = local.map(sole);
+                    prints.push(Footprint {
+                        walker: w.entity,
+                        foot: foot_no as u32 + 1,
+                        point: (heel + ball) * 0.5,
+                        ahead: ball - heel,
+                    });
+                }
+                treads.push(w.entity);
                 w.output.soles.push((p.entity.to_bits(), p.foot, local));
             }
             held.push((p.entity, p.fl));
         }
+    }
+
+    treads.dedup();
+    if let Some(env) = &sh.environment
+        && !treads.is_empty()
+    {
+        env.tell_prints(ctx, &treads, &prints)?;
     }
 
     // IK, after every skeleton's clips and graph, in chain query order.

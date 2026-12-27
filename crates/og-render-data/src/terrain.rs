@@ -410,6 +410,19 @@ pub struct TerrainLayer {
     /// What physics answers for the ground where this layer shows most
     /// (og.Collider.surfaceTag; 0: the collider's own). Never drawn.
     pub surface_tag: u32,
+    /// How the ground gives under what bears on it where this layer shows
+    /// most (depth 0: not at all), and how what is pressed looks.
+    pub soft: og_env::marks::Soft,
+    pub pressed: PressedLook,
+}
+
+/// How the pressed ground of a [`TerrainLayer`] is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PressedLook {
+    /// How much darker it is than the ground beside it, as a share.
+    pub dark: f32,
+    /// How slick, 0 (the layer's own roughness) to 1 (wet).
+    pub gloss: f32,
 }
 
 impl Default for TerrainLayer {
@@ -439,6 +452,8 @@ impl Default for TerrainLayer {
             detail: 0.0,
             detail_strength: 0.0,
             surface_tag: 0,
+            soft: og_env::marks::Soft::default(),
+            pressed: PressedLook::default(),
         }
     }
 }

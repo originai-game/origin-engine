@@ -67,6 +67,16 @@ impl Rays<'_> {
         Ok(None)
     }
 
+    /// How deep the soft ground `hit` found is pressed there (m): what stands
+    /// in a mark stands that far below the surface rays meet.
+    pub fn pressed(&self, hit: &RaycastHit) -> f32 {
+        #[cfg(feature = "dim3")]
+        if let Some(q) = self.sim3 {
+            return q.pressed_at(hit.body.to_bits(), hit.point);
+        }
+        0.0
+    }
+
     /// Where the way from `from` to `to` first enters a collider `filter`
     /// keeps: how far along it (0 to 1) and the normal out of the surface.
     /// One that `from` is inside of is left freely.

@@ -559,16 +559,17 @@ pub(crate) fn schedule_env(
                 return Ok(());
             };
             let r = Reader::System(ctx);
+            let weather = eng
+                .state
+                .borrow()
+                .layouts
+                .get(crate::bind::weather::STATE)
+                .cloned();
+            let ground = r.declared_resource::<record::WeatherState>(weather.as_ref());
+            let ground = ground.unwrap_or_default().unwrap_or_default();
+            physics.set_snow(ground.snow_depth);
             if ctx.id_by_name("og.Water").is_ok() {
                 let mut bodies = waters(&eng, &r).unwrap_or_default();
-                let weather = eng
-                    .state
-                    .borrow()
-                    .layouts
-                    .get(crate::bind::weather::STATE)
-                    .cloned();
-                let ground = r.declared_resource::<record::WeatherState>(weather.as_ref());
-                let ground = ground.unwrap_or_default().unwrap_or_default();
                 let dry_time = ground.dry_time;
                 let dt = ctx.scaled_dt();
                 eng.modules.water.advance(&mut bodies, dt, dry_time);

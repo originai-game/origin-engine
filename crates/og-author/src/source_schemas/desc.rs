@@ -28,6 +28,7 @@ macro_rules! idl_types {
 
 idl_types!(
     TerrainDesc,
+    TerrainSoftDesc,
     TerrainTrackLook,
     BufferGeometryDesc,
     BoxGeometryDesc,

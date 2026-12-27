@@ -161,6 +161,7 @@ fn physics_audio_animation_and_input_records_have_the_idl_layouts() {
     check::<og_physics::JointAxes>(&mut failures);
     check::<og_physics::JointBroken>(&mut failures);
     check::<og_physics::ContactHook>(&mut failures);
+    check::<og_physics::GroundTread>(&mut failures);
     check::<og_physics::Vehicle>(&mut failures);
     check::<og_physics::VehicleWheel>(&mut failures);
     check::<og_physics::CharacterController>(&mut failures);

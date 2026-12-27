@@ -141,9 +141,32 @@ impl Sim {
         ))
     }
 
+    /// What the height field of `e` on `body` is made of at a world point of
+    /// it, `normal` out of it ([`crate::PhysicsSystem::set_ground`]).
+    pub(crate) fn ground_at(
+        &self,
+        e: u64,
+        body: u64,
+        point: Vec3,
+        normal: Vec3,
+    ) -> Option<crate::Ground> {
+        let (col, at, turn, scale) = self.placed(e, body)?;
+        if col.shape != SHAPE_HEIGHTFIELD {
+            return None;
+        }
+        let kind = self.grounds.fields.get(&col.mesh)?;
+        let rotation = turn * col.quaternion;
+        let local = rotation.conjugate() * (point - at - turn * (col.offset * scale));
+        Some((kind.at)(&crate::GroundPoint {
+            at: local / scale,
+            normal,
+            rotation,
+            scale,
+        }))
+    }
+
     /// The surface tag of the collider of `e` on `body` at a world point of
-    /// it, `normal` out of it: its ground's there
-    /// ([`crate::PhysicsSystem::set_ground`]), else its own.
+    /// it, `normal` out of it: its ground's there, else its own.
     fn tag(&self, e: u64, body: u64, point: Vec3, normal: Vec3) -> u32 {
         let Some((col, at, turn, scale)) = self.placed(e, body) else {
             return 0;
@@ -151,13 +174,8 @@ impl Sim {
         if matches!(col.shape, SHAPE_HEIGHTFIELD | SHAPE_VOXELS) {
             let rotation = turn * col.quaternion;
             let local = rotation.conjugate() * (point - at - turn * (col.offset * scale));
-            let tag = if let Some(ground) = self.grounds.fields.get(&col.mesh) {
-                ground(&crate::GroundPoint {
-                    at: local / scale,
-                    normal,
-                    rotation,
-                    scale,
-                })
+            let tag = if let Some(ground) = self.ground_at(e, body, point, normal) {
+                ground.tag
             } else if let Ok(grid) = self.grounds.voxels.get(col.mesh) {
                 let normal = rotation.conjugate() * normal;
                 voxels::material(grid, local / scale.abs(), normal)
@@ -293,7 +311,7 @@ pub(crate) struct Tracked {
     body: RigidBody,
     collider: Option<Collider>,
     scale: Vec3,
-    position: Vec3,
+    pub(crate) position: Vec3,
     quaternion: Quat,
     velocity: Option<Velocity>,
 }
@@ -363,6 +381,13 @@ pub(crate) struct SimExt {
     /// Previous-tick world poses of active `og.LocalFrame` reference frame
     /// entities, persisted so inertial carry is deterministic across snapshots.
     pub(crate) frame_poses: BTreeMap<u64, (Vec3, Quat)>,
+    /// What has been pressed into the soft ground, how deep each thing stands
+    /// in it, and who trod last with the left foot.
+    pub(crate) marks: og_env::marks::Marks,
+    pub(crate) sunk: IdMap<u64, f32>,
+    /// How far each character has settled into it.
+    pub(crate) settled: IdMap<u64, f32>,
+    pub(crate) left: BTreeSet<u64>,
 }
 
 impl Clone for SimExt {
@@ -380,6 +405,10 @@ impl Clone for SimExt {
             water_hulls: super::ext::HullCache::default(),
             last_hooks: self.last_hooks.clone(),
             frame_poses: self.frame_poses.clone(),
+            marks: self.marks.clone(),
+            sunk: self.sunk.clone(),
+            settled: self.settled.clone(),
+            left: self.left.clone(),
         }
     }
 }
@@ -402,9 +431,9 @@ pub(crate) fn controls(v: &Vehicle) -> [f32; 4] {
 
 /// A static collider (no body) as the last tick left it.
 #[derive(Clone, Serialize, Deserialize)]
-struct TrackedStatic {
-    handle: rp::ColliderHandle,
-    collider: Collider,
+pub(crate) struct TrackedStatic {
+    pub(crate) handle: rp::ColliderHandle,
+    pub(crate) collider: Collider,
     scale: Vec3,
     position: Vec3,
     quaternion: Quat,
@@ -417,7 +446,7 @@ struct TrackedStatic {
 pub(crate) struct Sim {
     pub(crate) world: rp::PhysicsWorld,
     pub(crate) bodies: IdMap<u64, Tracked>,
-    statics: IdMap<u64, TrackedStatic>,
+    pub(crate) statics: IdMap<u64, TrackedStatic>,
     /// The fixed body world-anchored joints attach to.
     pub(crate) ground: Option<rp::RigidBodyHandle>,
     pub(crate) joints: IdMap<u64, ext::TrackedJoint>,
@@ -672,6 +701,9 @@ impl Sim {
         }
         for (p, _) in self.ext.frame_poses.values_mut() {
             *p = moved(*p);
+        }
+        if !self.ext.marks.is_empty() {
+            self.ext.marks.shift(moved);
         }
     }
 

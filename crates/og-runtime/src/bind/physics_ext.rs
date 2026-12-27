@@ -285,10 +285,22 @@ pub fn og_physics_vehicle_wheels(
                     contact_normal: w.contact_normal,
                     ground_entity: w.ground_entity,
                     angular_velocity: w.angular_velocity,
+                    sunk: w.sunk,
                 })
                 .collect::<Vec<_>>()
         },
     )
+}
+
+pub fn og_physics_sunk(world: u32, e: f64) -> Result<f32, String> {
+    (|| Ok(physics(&*engine(world)?)?.sunk(entity(e)?)))()
+}
+
+pub fn og_physics_pressed(world: u32, point: &[u8]) -> Result<f32, String> {
+    (|| {
+        let point: Vec3 = wire::decode(Some(point), "point")?;
+        Ok(physics(&*engine(world)?)?.pressed(point))
+    })()
 }
 
 pub fn og_physics_ragdoll_pose(

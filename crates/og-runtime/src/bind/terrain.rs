@@ -845,7 +845,10 @@ fn layer_texture(
 }
 
 fn layer_from_desc(rs: &RenderState, v: &TerrainLayerDesc) -> Result<TerrainLayer, String> {
+    let (soft, pressed) = og_generation::soft_ground(&v.soft);
     Ok(TerrainLayer {
+        soft,
+        pressed,
         albedo: layer_texture(rs, v.albedo, "albedo")?,
         normal: layer_texture(rs, v.normal, "normal")?,
         color: Vec3::new(v.color.r, v.color.g, v.color.b),

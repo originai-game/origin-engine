@@ -3,7 +3,7 @@
 use super::{ContentRef, InputSchema, JsonSchema, OnceLock};
 use crate::generator::Heightfield;
 use crate::source_schemas::desc::Desc;
-use og_api::wire::{TerrainDesc, TerrainTrackLook};
+use og_api::wire::{TerrainDesc, TerrainSoftDesc, TerrainTrackLook};
 use serde::Deserialize;
 
 /// The land of a scene: its heights, grown in stages from noise or taken from an image, and the
@@ -161,5 +161,7 @@ input! {
         detail_strength: Option<f32>,
         /// Contacts' and physics queries' `surfaceTag` where this layer weighs most.
         surface_tag: Option<u32>,
+        /// Ground that gives under what bears on it and keeps its marks.
+        soft: Option<Desc<TerrainSoftDesc>>,
     }
 }

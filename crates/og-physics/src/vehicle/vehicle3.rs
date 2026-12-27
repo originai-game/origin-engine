@@ -30,6 +30,10 @@ struct Wheel {
     slip: f32,
     side_speed: f32,
     tyre_force: Vec3,
+    /// How deep the soft ground under it is pressed (m), and how far it has
+    /// settled into that.
+    sunk: f32,
+    bed: f32,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -40,6 +44,11 @@ pub(crate) struct VehicleState {
 }
 
 impl VehicleState {
+    /// Each wheel's [`Wheel::sunk`] and [`Wheel::bed`].
+    pub(crate) fn beds(&mut self) -> impl Iterator<Item = (&mut f32, &mut f32)> {
+        self.wheels.iter_mut().map(|w| (&mut w.sunk, &mut w.bed))
+    }
+
     pub(crate) fn shift(&mut self, s: &og_ecs::Shift) {
         for w in &mut self.wheels {
             w.point = s.moved(w.point);
@@ -289,7 +298,7 @@ fn cast(
             continue;
         }
         closest = length;
-        wheel.length = length.clamp((s.rest - s.travel).max(0.0), max);
+        wheel.length = (length + wheel.bed).clamp((s.rest - s.travel).max(0.0), max);
         wheel.ground = Some(handle);
         wheel.point = unv(point);
         wheel.normal = normal;
@@ -751,6 +760,7 @@ pub(crate) fn wheels(sim: &Sim, entity: u64) -> Option<Vec<WheelPose>> {
                     .and_then(|h| sim.world.colliders.get(h))
                     .map_or(0, |c| c.user_data as u64),
                 angular_velocity: w.omega,
+                sunk: w.sunk,
             })
             .collect(),
     )

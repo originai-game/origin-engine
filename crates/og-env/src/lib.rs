@@ -12,6 +12,7 @@
 //! | [`volume`] | [`volume::Volume`], the one shape of a region: a box or a sphere on its entity, with a fade |
 //! | [`draft`] | [`draft::Draft`], the water a body pushes aside under its footprint |
 //! | [`force`] | [`force::Forces`], the world's force fields: an acceleration inside a region, as one function of a point |
+//! | [`marks`] | [`marks::Marks`], what wheels, feet and dragged bodies left in soft ground |
 //! | [`weather`] | the kinds of weather as physical facts (cover, visibility, precipitation, wind, lightning), the weather drawn following the game's, and what it leaves on the ground: wetness, puddles, snow and dust |
 //! | [`day`] | the time of day at a tick |
 //! | [`season`] | the time of year at a tick, and what a date, a latitude and a climate make of it: the sun's place, the day's length, the temperature, the leaves' year |
@@ -25,6 +26,7 @@ pub mod air;
 pub mod day;
 pub mod draft;
 pub mod force;
+pub mod marks;
 pub mod ocean;
 pub mod river;
 pub mod season;

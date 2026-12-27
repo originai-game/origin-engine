@@ -453,14 +453,15 @@ impl PhysicsSystem {
     }
 
     /// What height field `handle` is made of from place to place, for every
-    /// surface tag a contact or a query answers on it (`None`: one material,
-    /// its collider's). Like the heights, an asset to register again in a
-    /// fresh engine; no collider is rebuilt.
-    pub fn set_ground(&self, handle: u64, tag: Option<GroundTag>) {
+    /// surface tag a contact or a query answers on it and for the marks what
+    /// bears on it leaves (`None`: one hard material, its collider's). Like
+    /// the heights, an asset to register again in a fresh engine; no collider
+    /// is rebuilt.
+    pub fn set_ground(&self, handle: u64, kind: Option<GroundKind>) {
         let mut shared = lock(&self.shared);
         let grounds = Arc::make_mut(&mut shared.grounds);
-        match tag {
-            Some(tag) => grounds.insert(handle, tag),
+        match kind {
+            Some(kind) => grounds.insert(handle, kind),
             None => grounds.remove(&handle),
         };
     }

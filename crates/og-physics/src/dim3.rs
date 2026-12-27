@@ -914,6 +914,10 @@ mod voxels;
 #[path = "character/mover.rs"]
 mod mover;
 
+#[path = "rigid/soft_ground.rs"]
+mod soft_ground;
+pub(crate) use soft_ground::Feet;
+
 #[path = "vehicle/vehicle3.rs"]
 mod vehicle;
 pub(crate) use vehicle::{

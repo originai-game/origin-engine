@@ -9,8 +9,8 @@
 use crate::StepOut;
 use crate::schema::{
     BODY_KINEMATIC, Buoyancy, CharacterController, Cloth, Collider, ContactHook, Fluid2D, Fluid3D,
-    Garment, Joint, JointAxes, LocalFrame, Parent, PlatformerController, Ragdoll, RigidBody, Rope,
-    SoftBody, Transform, Vehicle, VehicleWheel, Velocity, WaterLine, WaterSurface,
+    Garment, GroundTread, Joint, JointAxes, LocalFrame, Parent, PlatformerController, Ragdoll,
+    RigidBody, Rope, SoftBody, Transform, Vehicle, VehicleWheel, Velocity, WaterLine, WaterSurface,
 };
 use og_core::glam::{Mat4, Quat, Vec3};
 use og_core::{Layout, Reflect, Result};
@@ -177,6 +177,8 @@ pub(crate) struct Scene {
     pub fluids3: Vec<(Entity, Vec3, Fluid3D)>,
     /// The contact hooks, by entity (ascending).
     pub hooks: og_core::IdMap<u64, ContactHook>,
+    /// What movers print in soft ground, by entity (ascending).
+    pub treads: og_core::IdMap<u64, GroundTread>,
     /// Each vehicle's og.VehicleWheel children, by vehicle entity, in
     /// entity order (at most [`MAX_WHEELS`]).
     pub wheels: og_core::IdMap<u64, Vec<WheelChild>>,
@@ -676,6 +678,12 @@ pub(crate) fn gather<'w>(
             if b.children.len() > 1 {
                 b.children.sort_unstable_by_key(|c| c.entity.to_bits());
             }
+        }
+    }
+    for a in q(Q_TREADS)? {
+        let rows: Vec<GroundTread> = ids.tread.read(&a)?;
+        for (e, tread) in a.entities().iter().zip(rows) {
+            scene.treads.insert(e.to_bits(), tread);
         }
     }
     // og.ContactHook: read directly from its pre-declared query.

@@ -3,6 +3,7 @@
 
 const ROOTS: &[&str] = &[
     "TerrainDesc",
+    "TerrainSoftDesc",
     "TerrainTrackLook",
     "BufferGeometryDesc",
     "BoxGeometryDesc",

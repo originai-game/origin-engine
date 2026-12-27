@@ -241,6 +241,16 @@ fn layer_desc(rs: &RenderState, l: &TerrainLayer) -> TerrainLayerDesc {
         detail: l.detail,
         detail_strength: l.detail_strength,
         surface_tag: l.surface_tag,
+        soft: crate::host::wire::TerrainSoftDesc {
+            depth: l.soft.depth,
+            firmness: l.soft.firmness,
+            rim: l.soft.rim,
+            recovery: l.soft.recovery,
+            print: l.soft.print,
+            clods: l.soft.clods,
+            dark: l.pressed.dark,
+            gloss: l.pressed.gloss,
+        },
     }
 }
 

@@ -1,9 +1,10 @@
 //! What a terrain is made of at a point: the layer og.terrain.sample names,
-//! and the surface tag physics answers for a contact or query there.
+//! and what physics answers for a contact or query there: the surface tag,
+//! and how the ground gives.
 
 use super::*;
 use og_core::bvh::{TraversalStack, slab, triangle};
-use og_physics::{GroundPoint, GroundTag};
+use og_physics::{Ground, GroundKind, GroundPoint};
 
 /// How far from a cliff's face (m) a point still touches it.
 const REACH: f32 = 0.25;
@@ -124,13 +125,15 @@ impl Cliffs {
     }
 }
 
-/// The surface tags of `t`'s ground for physics, as its layers, paint and
-/// heights are now; `None`: no layer names one, or nothing collides with it.
-fn tags(t: &LoadedTerrain) -> Result<Option<GroundTag>, String> {
+/// What `t`'s ground is made of for physics, as its layers, paint and
+/// heights are now; `None`: every layer is hard ground without a surface
+/// tag, or nothing collides with it.
+fn kind(t: &LoadedTerrain) -> Result<Option<GroundKind>, String> {
     let Some(field) = t.field.clone().filter(|_| t.collision) else {
         return Ok(None);
     };
-    if t.layers.iter().all(|l| l.surface_tag == 0) {
+    let soft = t.layers.iter().any(|l| l.soft.depth > 0.0);
+    if !soft && t.layers.iter().all(|l| l.surface_tag == 0) {
         return Ok(None);
     }
     let (layout, layers) = (t.layout, t.layers.clone());
@@ -150,7 +153,7 @@ fn tags(t: &LoadedTerrain) -> Result<Option<GroundTag>, String> {
                 solid,
             }
         });
-    Ok(Some(Arc::new(move |g: &GroundPoint| {
+    let at = Arc::new(move |g: &GroundPoint| {
         let p = g.at.xz();
         let (height, own) = (field.height(p), field.normal(p));
         let normal = (g.rotation * (own / g.scale)).normalize_or(Vec3::Y);
@@ -166,27 +169,32 @@ fn tags(t: &LoadedTerrain) -> Result<Option<GroundTag>, String> {
                 let slope = og_core::math::acos(normal.y.clamp(-1.0, 1.0)).to_degrees();
                 layer_at(&layout, control.as_ref(), &layers, p, height, slope)
             });
-        layers.get(layer as usize).map_or(0, |l| l.surface_tag)
-    })))
+        (layers.get(layer as usize)).map_or(Ground::default(), |l| Ground {
+            tag: l.surface_tag,
+            soft: l.soft,
+        })
+    });
+    Ok(Some(GroundKind { at, soft }))
 }
 
 /// Tells physics what terrain `i`'s ground is made of now.
 pub(super) fn set(eng: &Engine, i: usize) -> Result<(), String> {
-    let tags = tags(&eng.render.borrow().terrain.loaded[i])?;
+    let kind = kind(&eng.render.borrow().terrain.loaded[i])?;
     if let Some(physics) = &eng.state.borrow().physics {
-        physics.set_ground(GEOMETRY_BASE + i as u64, tags);
+        physics.set_ground(GEOMETRY_BASE + i as u64, kind);
     }
     Ok(())
 }
 
-/// The surface tags of every terrain that has some, by geometry handle: for
-/// a hot reload's new physics.
-pub(crate) fn all(eng: &Engine) -> Result<Vec<(u64, GroundTag)>, String> {
+/// What every terrain with more to it than hard ground is made of, by
+/// geometry handle: for a hot reload's new physics.
+#[cfg(not(feature = "publish"))]
+pub(crate) fn all(eng: &Engine) -> Result<Vec<(u64, GroundKind)>, String> {
     let rs = eng.render.borrow();
     let mut out = Vec::new();
     for (i, t) in rs.terrain.loaded.iter() {
-        if let Some(tags) = tags(t)? {
-            out.push((GEOMETRY_BASE + i as u64, tags));
+        if let Some(kind) = kind(t)? {
+            out.push((GEOMETRY_BASE + i as u64, kind));
         }
     }
     Ok(out)

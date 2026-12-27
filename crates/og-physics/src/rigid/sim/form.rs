@@ -312,6 +312,19 @@ impl Sim {
                 );
             }
         }
+        for (i, mark) in self.ext.marks.iter().enumerate() {
+            r.push(
+                Record::new(0, "ground mark")
+                    .key(Field::of(&i))
+                    .members(mark, &[]),
+            );
+        }
+        for (&e, sunk) in self.ext.sunk.iter() {
+            r.push(Record::new(e, "sunk").field("depth", Field::of(sunk)));
+        }
+        for (&e, settled) in self.ext.settled.iter() {
+            r.push(Record::new(e, "settled").field("depth", Field::of(settled)));
+        }
         contact_records(w, r);
     }
 }
