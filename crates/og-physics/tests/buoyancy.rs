@@ -430,6 +430,63 @@ fn a_fast_drop_crossing_between_ticks_leaves_one_splash_and_one_cut() {
     );
 }
 
+/// What the renderer throws up by: how a thing went in, not what it is. A heavy
+/// one goes on down where the water stops a light one of the same size.
+#[test]
+fn what_falls_in_is_told_once_by_how_it_went_down() {
+    let radius = 0.5;
+    let whole = 4.0 / 3.0 * std::f32::consts::PI * radius * radius * radius;
+    let plunge = |mass: f32| {
+        let (mut w, p) = world(13);
+        p.set_waters(vec![lake()]);
+        let ball = w
+            .spawn((
+                at(3.0, 2.0, -4.0),
+                RigidBody {
+                    mass,
+                    ..RigidBody::dynamic()
+                },
+                Collider::sphere(radius),
+                Velocity {
+                    linear: Vec3::new(2.0, -8.0, 0.0),
+                    angular: Vec3::ZERO,
+                },
+                Buoyancy {
+                    water_density: 1000.0,
+                    samples: 6,
+                    ..Default::default()
+                },
+            ))
+            .unwrap();
+        // Long enough for the light one to come up and lie there bobbing.
+        run(&mut w, 150);
+        let wakes = p.water_wakes(Entity::from_bits(lake().entity)).unwrap();
+        assert_eq!(wakes.plunges.len(), 1);
+        let told = wakes.plunges[0].clone();
+        assert_eq!(told.entity, ball.to_bits());
+        assert!(told.foot.y.abs() < 0.05, "{told:?}");
+        assert!((told.through.x - 2.0).abs() < 0.3, "{told:?}");
+        told
+    };
+    let (heavy, light) = (plunge(4000.0 * whole), plunge(150.0 * whole));
+    let speeds = |p: &og_env::stir::Plunge| {
+        let last = p.strokes.last().unwrap().speed;
+        (p.strokes[0].speed, last)
+    };
+    let ((first, last), (_, stopped)) = (speeds(&heavy), speeds(&light));
+    assert!(
+        (8.0..11.0).contains(&first) && last > 0.8 * first,
+        "{first} {last}"
+    );
+    // Its lift is some seven times its weight, over the tenth of a second it
+    // takes to go under.
+    assert!(stopped < last - 1.0, "{last} {stopped}");
+    assert!(heavy.under && heavy.back.is_none());
+    assert!(!light.under || light.back.is_some(), "{light:?}");
+    let aside: f32 = heavy.strokes.iter().map(|s| s.volume).sum();
+    assert!((0.6..1.1).contains(&(aside / whole)), "{aside} of {whole}");
+}
+
 #[test]
 fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
     let build = || {

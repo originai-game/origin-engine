@@ -126,3 +126,42 @@ pub struct Drip {
     pub velocity: Vec3,
     pub wet: f32,
 }
+
+/// A thing that came down into water from over it, as the water felt it: the
+/// renderer throws up by it what it drives out, and what comes back up where
+/// the hole it made closes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plunge {
+    pub entity: u64,
+    /// The tick it was first in the water.
+    pub tick: u64,
+    /// Where it went in (xz in the water's frame, world y the surface), and its
+    /// footprint there, as a cut's.
+    pub foot: Vec3,
+    pub half: Vec2,
+    pub axis: Vec2,
+    /// How it went over the water (m/s, xz).
+    pub through: Vec2,
+    /// What it did in each tick from then on, until it was under or stopped.
+    pub strokes: Vec<Stroke>,
+    /// It went under: the water closed over it.
+    pub under: bool,
+    /// The tick it first came up again after that.
+    pub back: Option<u64>,
+}
+
+/// A tick of a [`Plunge`]: how fast the thing went down (m/s) and how much more
+/// water it pushed aside (m³).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stroke {
+    pub speed: f32,
+    pub volume: f32,
+}
+
+impl Plunge {
+    /// The slowest thing that throws any up (m/s), and the slowest it goes on at.
+    pub const LEAST: f32 = 1.5;
+    pub const STOPS: f32 = 0.3;
+    /// The most ticks of one.
+    pub const STROKES: usize = 24;
+}

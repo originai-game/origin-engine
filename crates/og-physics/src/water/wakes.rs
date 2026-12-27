@@ -4,7 +4,7 @@ use super::Floater;
 use crate::schema::WaterSurface;
 use og_core::glam::{Vec2, Vec3};
 use og_env::draft::Draft;
-use og_env::stir::Drip;
+use og_env::stir::{Drip, Plunge, Stroke};
 use serde::{Deserialize, Serialize};
 
 /// A body cutting a surface in one tick, for the renderer: an
@@ -56,6 +56,14 @@ impl WaterCut {
             stir: None,
         }
     }
+
+    /// Whether a body the tick before knew nothing of is deeper in than it can
+    /// have come in `dt`: it was put there, or came up from under.
+    pub(super) fn lay_there(&self, dt: f32) -> bool {
+        let heads = self.draft.heads();
+        let mean = heads.iter().sum::<f32>() / heads.len() as f32;
+        mean > 3.0 * self.speed.abs() * dt + 0.03
+    }
 }
 
 /// A body as it was in the water after a step, to tell it from one that has
@@ -106,6 +114,11 @@ const DRIPS: f32 = 4.0;
 const STRETCH: f32 = 1.2;
 const TRACKS: usize = 64;
 
+/// How long a [`Plunge`] is kept (s): past the last of its water to come down.
+/// And the most of them.
+const PLUNGED: f32 = 5.0;
+const PLUNGES: usize = 16;
+
 /// What the renderer reads of the bodies in a water: the bodies that cut
 /// it in each of the last [`Wakes::TICKS`] ticks; of an og.WaterSurface
 /// (its ripple layer) with the wave settings they travel at, of an og.Water
@@ -130,6 +143,8 @@ pub struct Wakes {
     /// What drips after the last tick, and the wet it left, oldest first.
     pub drips: Vec<Drip>,
     pub tracks: std::collections::VecDeque<Track>,
+    /// What came down into it lately, oldest first.
+    pub plunges: std::collections::VecDeque<Plunge>,
     /// What cut the water lately: how wet it is, and where its last stretch
     /// of track began.
     soaked: std::collections::BTreeMap<(u64, u8), (f32, Option<Vec3>)>,
@@ -274,6 +289,68 @@ impl Wakes {
         self.soaked = soaked;
     }
 
+    /// Follows what comes down into the water in `tick`, by its `cuts` and the
+    /// last tick's.
+    fn plunge(&mut self, tick: u64, cuts: &[WaterCut]) {
+        let kept = (PLUNGED / self.dt.max(1e-6)) as u64;
+        while (self.plunges.front()).is_some_and(|p| tick.saturating_sub(p.tick) > kept) {
+            self.plunges.pop_front();
+        }
+        // With no tick before there is none to have come from.
+        let Some((last, before)) = self.ticks.back() else {
+            return;
+        };
+        for p in &mut self.plunges {
+            let open = p.tick + p.strokes.len() as u64 == tick;
+            let of = |c: &WaterCut| c.entity == p.entity && c.part == 0 && c.stir.is_none();
+            let here = cuts.iter().find(|c| of(c));
+            // The waves may bare one that is still going down.
+            if p.under && here.is_some_and(|c| c.speed > 0.0) {
+                p.back.get_or_insert(tick);
+            }
+            p.under |= open && here.is_none();
+        }
+        for (i, c) in cuts.iter().enumerate() {
+            // A wheel comes with its vehicle, and over two of a terrain's waters
+            // a thing is once in the water.
+            let same = |p: &WaterCut| p.entity == c.entity && p.part == 0 && p.stir.is_none();
+            if c.stir.is_some() || c.part != 0 || cuts[..i].iter().any(same) {
+                continue;
+            }
+            let speed = -c.speed;
+            let volume = c.draft.volume(c.half);
+            if before.iter().any(same) {
+                let open = self.plunges.iter_mut().rev().find(|p| {
+                    p.entity == c.entity
+                        && p.tick + p.strokes.len() as u64 == tick
+                        && p.strokes.len() < Plunge::STROKES
+                });
+                if let Some(p) = open.filter(|_| speed > Plunge::STOPS && last + 1 == tick) {
+                    let so_far: f32 = p.strokes.iter().map(|s| s.volume).sum();
+                    p.strokes.push(Stroke {
+                        speed,
+                        volume: (volume - so_far).max(0.0),
+                    });
+                }
+            } else if speed > Plunge::LEAST && c.half.min_element() > 0.0 && !c.lay_there(self.dt) {
+                self.plunges.push_back(Plunge {
+                    entity: c.entity,
+                    tick,
+                    foot: Vec3::new(c.centre.x, c.level, c.centre.y),
+                    half: c.half,
+                    axis: c.axis,
+                    through: c.through,
+                    strokes: vec![Stroke { speed, volume }],
+                    under: false,
+                    back: None,
+                });
+            }
+        }
+        while self.plunges.len() > PLUNGES {
+            self.plunges.pop_front();
+        }
+    }
+
     fn push(&mut self, tick: u64, cuts: Vec<WaterCut>) {
         static EPOCHS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         // A tick that does not follow the last one (the world went back):
@@ -283,7 +360,9 @@ impl Wakes {
             self.ticks.clear();
             self.tracks.clear();
             self.soaked.clear();
+            self.plunges.clear();
         }
+        self.plunge(tick, &cuts);
         self.ticks.push_back((tick, cuts));
         while self.ticks.len() > Self::TICKS {
             self.ticks.pop_front();
