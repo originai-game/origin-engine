@@ -33,6 +33,12 @@ pub struct Neighbour {
     pub distance: f64,
 }
 
+fn by_distance(a: &Neighbour, b: &Neighbour) -> std::cmp::Ordering {
+    a.distance
+        .total_cmp(&b.distance)
+        .then(a.entity.cmp(&b.entity))
+}
+
 /// A built index. See the module docs.
 #[derive(Clone, Debug)]
 pub struct SpatialHash {
@@ -131,21 +137,47 @@ impl SpatialHash {
     /// Reuses `out` to return every entity at most `radius` from `center`,
     /// nearest first (equal distances in entity order).
     pub fn within_into(&self, center: [f32; 3], radius: f32, out: &mut Vec<Neighbour>) {
-        out.clear();
-        if radius.is_nan() || radius < 0.0 || !center.iter().all(|v| v.is_finite()) {
-            return;
-        }
         self.ball_into(center.map(f64::from), f64::from(radius), out);
+        Self::finish(out);
+    }
+
+    /// Same order as `within`, but defer ordering the tail until the caller
+    /// needs more than `first` neighbours (e.g. after rejecting other floors).
+    pub fn within_iter<'a>(
+        &self,
+        center: [f32; 3],
+        radius: f32,
+        first: usize,
+        scratch: &'a mut Vec<Neighbour>,
+    ) -> impl Iterator<Item = Neighbour> + 'a {
+        self.ball_into(center.map(f64::from), f64::from(radius), scratch);
+        let split = first.min(scratch.len());
+        if split < scratch.len() {
+            scratch.select_nth_unstable_by(split, by_distance);
+        }
+        let (head, tail) = scratch.split_at_mut(split);
+        Self::finish(head);
+        head.iter().copied().chain(
+            std::iter::once_with(move || {
+                Self::finish(tail);
+                tail.iter().copied()
+            })
+            .flatten(),
+        )
     }
 
     fn ball(&self, c: [f64; 3], r: f64) -> Vec<Neighbour> {
         let mut out = Vec::new();
         self.ball_into(c, r, &mut out);
+        Self::finish(&mut out);
         out
     }
 
     fn ball_into(&self, c: [f64; 3], r: f64, out: &mut Vec<Neighbour>) {
         out.clear();
+        if r.is_nan() || r < 0.0 || !c.iter().all(|v| v.is_finite()) {
+            return;
+        }
         let lo = key(&[c[0] - r, c[1] - r, c[2] - r], self.cell);
         let hi = key(&[c[0] + r, c[1] + r, c[2] + r], self.cell);
         let (max_span, volume) = if r.is_finite() {
@@ -171,7 +203,24 @@ impl SpatialHash {
                 });
             }
         };
-        if max_span > MAX_SPAN || volume > self.cells.len() as u128 {
+        if self.bounds.0[2] == self.bounds.1[2]
+            && max_span <= MAX_SPAN
+            && max_span as usize <= self.cells.len()
+        {
+            // In a plane, every y in one x column is a contiguous run.
+            // The distance test also rejects a plane outside the ball.
+            for x in lo[0]..=hi[0] {
+                let from = self
+                    .cells
+                    .partition_point(|(k, _)| *k < [x, lo[1], i64::MIN]);
+                for &(k, i) in &self.cells[from..] {
+                    if k[0] != x || k[1] > hi[1] {
+                        break;
+                    }
+                    take(i);
+                }
+            }
+        } else if max_span > MAX_SPAN || volume > self.cells.len() as u128 {
             // A box of more cells than points: a scan is cheaper.
             for i in 0..self.points.len() {
                 take(i as u32);
@@ -187,11 +236,10 @@ impl SpatialHash {
                 }
             }
         }
-        out.sort_by(|a, b| {
-            a.distance
-                .total_cmp(&b.distance)
-                .then(a.entity.cmp(&b.entity))
-        });
+    }
+
+    fn finish(out: &mut [Neighbour]) {
+        out.sort_unstable_by(by_distance);
         for n in out.iter_mut() {
             n.distance = n.distance.sqrt();
         }
@@ -244,5 +292,29 @@ pub(crate) fn position(ty: FieldType, bytes: &[u8]) -> Option<[f32; 3]> {
         FieldType::Vec3 => Some([f(0), f(1), f(2)]),
         FieldType::Vec2 => Some([f(0), f(1), 0.0]),
         _ => None,
+    }
+}
+
+#[test]
+fn neighbours_past_the_first_batch_keep_distance_and_tie_order() {
+    let index = SpatialHash::new(
+        [3., -1., 2., 1., 0., -2., 4.]
+            .into_iter()
+            .enumerate()
+            .map(|(i, x)| (Entity::from_bits(1 + i as u64), [x, 0., 0.]))
+            .collect(),
+        1.,
+    )
+    .unwrap();
+    let mut scratch = Vec::new();
+    for first in [0, 2, 4, 8] {
+        let found: Vec<_> = index
+            .within_iter([0.; 3], 3., first, &mut scratch)
+            .map(|n| (n.entity.to_bits(), n.distance))
+            .collect();
+        assert_eq!(
+            found,
+            [(5, 0.), (2, 1.), (4, 1.), (3, 2.), (6, 2.), (1, 3.)]
+        );
     }
 }
