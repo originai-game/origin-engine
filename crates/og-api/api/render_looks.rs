@@ -1346,7 +1346,12 @@ pub struct BoxGeometryDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub depth: f32,
-    /// How many times a texture repeats across it, along u and v: its UVs run 0 to uvRepeat instead of 0 to 1 (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). A ground grid every 10 m on a 1,600 m plane is uvRepeat 160 160.
+    /// Metres per repeat of its textures: each face shows them by its own size, unstretched, a 6 x 3 m wall with `tile: 1.5` four across and two up. 0 (the default) fits one picture to every face, whatever its size.
+    #[og::default(0)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub tile: f32,
+    /// How many times a texture repeats across it, along u and v: the same on every face (`tile` sizes them by face, and uvRepeat multiplies that): its UVs run 0 to uvRepeat instead of 0 to 1 (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). A ground grid every 10 m on a 1,600 m plane is uvRepeat 160 160.
     #[og::default(1, 1)]
     pub uvRepeat: Vector2,
 }
