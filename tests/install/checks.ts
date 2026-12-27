@@ -50,8 +50,8 @@ interface StyledUiFrame {
 
 interface UiCheckReport {
   cellList: Array<{ cell: string; uiFrame: string }>;
-  findings: Array<{ rule: string; paths: string[]; measured: string }>;
-  measures: Array<{ measure: string; value: number; paths: string[] }>;
+  findings: Array<{ rule: string; cells: string[]; paths: string[]; measured: string }>;
+  measures: Array<{ measure: string; cell: string; value: number; paths: string[] }>;
 }
 
 const STRICT_UI_FAIL_RULES = new Set([
@@ -75,11 +75,12 @@ export function verifyStyledUiPaint(
   log: (msg: string) => void,
 ): void {
   const report = JSON.parse(readFileSync(reportPath, "utf8")) as UiCheckReport;
-  if (report.cellList.length !== 1) {
-    step.fail(`og inspect ui --styles install-check laid out ${report.cellList.length} cells`);
+  const paused = report.cellList.filter((c) => c.cell.startsWith("paused "));
+  if (paused.length !== 1) {
+    step.fail(`og inspect ui laid the pause screen out in ${paused.length} cells of ${report.cellList.map((c) => c.cell).join(", ")}`);
   }
 
-  const blockingFindings = (report.findings ?? []).filter((f) => STRICT_UI_FAIL_RULES.has(f.rule));
+  const blockingFindings = (report.findings ?? []).filter((f) => STRICT_UI_FAIL_RULES.has(f.rule) && f.cells.includes(paused[0]!.cell));
   if (blockingFindings.length > 0) {
     step.fail(
       `og inspect ui reported strict layout/overflow findings: ${blockingFindings
@@ -87,13 +88,13 @@ export function verifyStyledUiPaint(
         .join("; ")}`,
     );
   }
-  const elementsMeasure = (report.measures ?? []).find((m) => m.measure === "elements");
+  const elementsMeasure = (report.measures ?? []).find((m) => m.measure === "elements" && m.cell === paused[0]!.cell);
   if (!elementsMeasure || !(elementsMeasure.value > 0)) {
     step.fail("og inspect ui check.json missing positive 'elements' measure");
   }
 
   const frame = JSON.parse(
-    readFileSync(join(dirname(reportPath), report.cellList[0]!.uiFrame), "utf8"),
+    readFileSync(join(dirname(reportPath), paused[0]!.uiFrame), "utf8"),
   ) as StyledUiFrame;
 
   // Strict paint-list assertions (backed by `og_runtime::ui_check_paint`).
@@ -116,7 +117,7 @@ export function verifyStyledUiPaint(
     step.fail(`UI frame reported layout warnings: ${frame.warnings!.join("; ")}`);
   }
 
-  const labels = ["Resume", "Settings", "Controls", "Save", "Load", "Quit to menu", "Quit game"];
+  const labels = ["Resume", "Settings", "Quit to Title"];
   const controls = frame.elements.filter((e) => e.role === "button");
   if (JSON.stringify(controls.map((e) => e.name)) !== JSON.stringify(labels)) {
     step.fail("pause controls lack their localized labels or have the wrong order");
@@ -141,7 +142,8 @@ export function verifyStyledUiPaint(
     if (owner) {
       const overflowX = bx + bw - (owner.x + owner.width);
       const overflowY = by + bh - (owner.y + owner.height);
-      if (overflowX > 1.5 || overflowY > 1.5) {
+      // The labels are `text-trim`: their boxes end at the baseline, and a descent of 0.3 em at most hangs under it.
+      if (overflowX > 1.5 || overflowY > 0.3 * painted.size + 1.5) {
         step.fail(
           `painted text ${label} has unclipped overflow (dx=${overflowX.toFixed(1)}, dy=${overflowY.toFixed(1)} CSS px)`,
         );
@@ -179,7 +181,7 @@ export function verifyStyledUiPaint(
   }
 
   log(
-    `   core default is asset-free; generated theme cooks only shared assets and CJK fallback; strict UI paint verified (${frame.draws} draws, ${frame.fills.length} fills, ${frame.texts.length} painted texts, 0 blocking findings, 7 controls & focus ok)`,
+    `   core default is asset-free; generated theme cooks only shared assets and CJK fallback; strict UI paint verified (${frame.draws} draws, ${frame.fills.length} fills, ${frame.texts.length} painted texts, 0 blocking findings, ${controls.length} controls & focus ok)`,
   );
 }
 

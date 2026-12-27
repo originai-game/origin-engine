@@ -302,7 +302,11 @@ function host(): void {
       const { readOgJson } = require(join(enginePkg, "knowledge/scripts/project-output.ts"));
       const manifest2d = readOgJson(og(step, flat, "inspect", "project", "--project", ".", "--json"));
       if (manifest2d.input.create?.view !== "side-2d" || "profile" in manifest2d.input) step.fail("the 2D view must appear only in create");
-      if (readFileSync(join(flat, "src/main.ts"), "utf8") !== readFileSync(join(demo, "src/main.ts"), "utf8")) step.fail("the view changed the skeleton's code");
+      // Its code is the 3D one's without `go`, which goes over the ground.
+      const solid = readFileSync(join(demo, "src/main.ts"), "utf8");
+      const grounded = solid.replace(/^.*`og play "go:.*\n  go: \{.*\},\n/m, "");
+      if (grounded === solid) step.fail("the 3D skeleton names nobody for `go`");
+      if (readFileSync(join(flat, "src/main.ts"), "utf8") !== grounded) step.fail("the view changed more of the skeleton's code than `go`");
       const pinned2d = manifest2d.engine;
       if (pinned2d !== VERSION) step.fail(`the 2D scaffold's og-project.json pins engine "${pinned2d}", expected "${VERSION}"`);
       og(step, flat, "check", ".");
