@@ -1,0 +1,508 @@
+{
+  "files": [
+    {
+      "path": "assets/anim/quaternius-ual/UAL1_Standard.glb",
+      "sha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997",
+      "size": 7618436,
+      "visibility": "public",
+      "source": "https://github.com/WaviestSun/atelier-packs/releases/download/characters-1/Universal-Animation-Library-Standard.zip",
+      "licence": "Quaternius, CC0 1.0 Universal"
+    },
+    {
+      "path": "assets/audio/storm.mp3",
+      "sha256": "c5bb7381d365ae3fca2f84802074685465d0dbea8377ee90308b4a3dbbfdb7b5",
+      "size": 3600620,
+      "visibility": "public",
+      "source": "origingame gateway music",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/characters/crew.glb",
+      "sha256": "517abf6504fd3086efb9a18d861a47ae0b7281db6215efb89994849531d3d463",
+      "size": 2987340,
+      "visibility": "public",
+      "source": "origingame gateway: gpt-image-2.6-sunburst, hy-3d-3.6",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/characters/fisher.glb",
+      "sha256": "ba25362f7a03559be7e5db863f2ab46343c1ce2c57007d59b24c323f67db78fb",
+      "size": 3048524,
+      "visibility": "public",
+      "source": "origingame gateway: gpt-image-2.6-sunburst, hy-3d-3.6",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/fonts/boat/BarlowCondensed-SemiBold.ttf",
+      "sha256": "7b619d14bc2327509a9ef32b0890f709626f7ecc9ff61191c2a4314c5499d2d9",
+      "size": 109428,
+      "visibility": "public",
+      "source": "https://github.com/google/fonts/tree/main/ofl/barlowcondensed",
+      "licence": "SIL Open Font License 1.1"
+    },
+    {
+      "path": "assets/fonts/boat/BigShouldersStencil-ExtraBold.ttf",
+      "sha256": "9a35755ecf11f4ab123d07fc3e4517ed18d6c2ed66483ddc726f5c4fee13fc44",
+      "size": 97580,
+      "visibility": "public",
+      "source": "https://github.com/google/fonts/tree/main/ofl/bigshouldersstencil",
+      "licence": "SIL Open Font License 1.1 (static instance wght 800, opsz 28, with the L of Big Shoulders)"
+    },
+    {
+      "path": "assets/fonts/boat/OFL-barlowcondensed.txt",
+      "sha256": "186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f",
+      "size": 4377,
+      "visibility": "public",
+      "source": "https://github.com/google/fonts/tree/main/ofl/barlowcondensed OFL.txt",
+      "licence": "the licence text of BarlowCondensed-SemiBold.ttf, SIL OFL 1.1"
+    },
+    {
+      "path": "assets/fonts/boat/OFL-bigshouldersstencil.txt",
+      "sha256": "fbc746aabf0eb1847dfd92e2efc4596d79fa897d60b8e64062a22f585508fb3f",
+      "size": 4397,
+      "visibility": "public",
+      "source": "https://github.com/google/fonts/tree/main/ofl/bigshouldersstencil OFL.txt",
+      "licence": "the licence text of BigShouldersStencil-ExtraBold.ttf, SIL OFL 1.1"
+    },
+    {
+      "path": "assets/fonts/boat/OFL-zcoolqingkehuangyou.txt",
+      "sha256": "f1bce31b817dee01c1e4ef8bc45d8ecb95f01f4abbf0a985007cb3cd0fd8123d",
+      "size": 4419,
+      "visibility": "public",
+      "source": "https://github.com/google/fonts/tree/main/ofl/zcoolqingkehuangyou OFL.txt",
+      "licence": "the licence text of ZCOOLQingKeHuangYou-Regular.ttf, SIL OFL 1.1"
+    },
+    {
+      "path": "assets/fonts/boat/ZCOOLQingKeHuangYou-Regular.ttf",
+      "sha256": "d2fd98fdce8caac0cbe524377f95e64d18c8b7816056ff4e1b4e9619e9d51b0a",
+      "size": 5521112,
+      "visibility": "public",
+      "source": "https://github.com/google/fonts/tree/main/ofl/zcoolqingkehuangyou",
+      "licence": "SIL Open Font License 1.1 (subset)"
+    },
+    {
+      "path": "assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf",
+      "sha256": "671bc639ada5e97c376490f374d49b1abe5409ecd1a80ab2881601593812bf3f",
+      "size": 2434928,
+      "visibility": "public",
+      "source": "https://github.com/google/fonts/tree/main/ofl/notosanssc NotoSansSC[wght].ttf 2.004, cut by templates/fonts/make-packs.ts",
+      "licence": "SIL OFL 1.1, Copyright 2014-2021 Adobe, with Reserved Font Name 'Source'"
+    },
+    {
+      "path": "assets/fonts/chinese-simplified/OFL-notosanssc.txt",
+      "sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9",
+      "size": 4388,
+      "visibility": "public",
+      "source": "https://github.com/google/fonts/tree/main/ofl/notosanssc OFL.txt",
+      "licence": "the licence text of NotoSansSC-Regular.ttf, SIL OFL 1.1"
+    },
+    {
+      "path": "assets/fonts/latin/LICENSE-hypher.txt",
+      "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
+      "size": 1036,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 LICENSE-MIT",
+      "licence": "hypher's licence text, MIT"
+    },
+    {
+      "path": "assets/fonts/latin/NotoSans-Latin.ttf",
+      "sha256": "91bd512f081c1f8fdd094cc5d3ce5379d6588d663cd93056f5c209adbc3d2f41",
+      "size": 125928,
+      "visibility": "public",
+      "source": "https://github.com/google/fonts/tree/main/ofl/notosans NotoSans[wdth,wght].ttf 2.015, cut by templates/fonts/make-packs.ts",
+      "licence": "SIL OFL 1.1, Copyright 2022 The Noto Project Authors"
+    },
+    {
+      "path": "assets/fonts/latin/OFL-notosans.txt",
+      "sha256": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a",
+      "size": 4396,
+      "visibility": "public",
+      "source": "https://github.com/google/fonts/tree/main/ofl/notosans OFL.txt",
+      "licence": "the licence text of NotoSans-Latin.ttf, SIL OFL 1.1"
+    },
+    {
+      "path": "assets/fonts/latin/af.hyph",
+      "sha256": "b97f20e0edf51c7d67992afb804bc0ae36a83c8c459cfc95952601a73dfa9975",
+      "size": 61243,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/af.bin, compiled from patterns/hyph-af.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.3+, Copyright (C) 2013 Tilla Fick and Chris Swanepoel"
+    },
+    {
+      "path": "assets/fonts/latin/ca.hyph",
+      "sha256": "27a70e94fb14d5c2df252a6df211f69e7df9f4d0de9a014e0466a2ca731ddf5a",
+      "size": 1727,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/ca.bin, compiled from patterns/hyph-ca.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.0+, Copyright (C) 1991-2003 Gonçal Badenes"
+    },
+    {
+      "path": "assets/fonts/latin/cs.hyph",
+      "sha256": "1f7cb32555583658b8bc6daa35d213e856f28b69d47f44322eae2e11c2037557",
+      "size": 40726,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/cs.bin, compiled from patterns/hyph-cs-sojka.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (c) 2019 Sojka"
+    },
+    {
+      "path": "assets/fonts/latin/da.hyph",
+      "sha256": "c69e3d5d43abe2697b2220848a95225a14b292cc4611bf86864a031150084f42",
+      "size": 5759,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/da.bin, compiled from patterns/hyph-da.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.3+ or MIT, Copyright (C) 1994 Frank Jensen"
+    },
+    {
+      "path": "assets/fonts/latin/de.hyph",
+      "sha256": "dc057dc24e655a602c6a26ba0bd1532fd143d5d5057c4aec58ce4fe7b30bf96e",
+      "size": 206263,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/de.bin, compiled from patterns/hyph-de-1996.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (c) 2013-2024 Stephan Hennig, Werner Lemberg, Günter Milde, Sander van Geloven, Georg Pfeiffer, Gisbert W. Selke, Tobias Wendorf, Keno Wehr"
+    },
+    {
+      "path": "assets/fonts/latin/en.hyph",
+      "sha256": "be2bcb386cb777a191813f68b995d0c22fbf30783ac52a0ad2489c8ebd7fd354",
+      "size": 26947,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/en.bin, compiled from patterns/hyph-en-us.tex of https://github.com/typst/hypher",
+      "licence": "permissive: copying and distribution with the notice kept, Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken"
+    },
+    {
+      "path": "assets/fonts/latin/es.hyph",
+      "sha256": "fdca79005c290d9de18d753df630e5accd78333a3c73f418b9eff4a78499fbff",
+      "size": 13649,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/es.bin, compiled from patterns/hyph-es.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (C) 1993, 1997 Javier Bezos, 2001-2019 Javier Bezos, CervanTeX"
+    },
+    {
+      "path": "assets/fonts/latin/et.hyph",
+      "sha256": "a1f09425ddead58160e88ae5f55971ee01e51ff3471d35eaad226a4935c4b83c",
+      "size": 18774,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/et.bin, compiled from patterns/hyph-et.tex of https://github.com/typst/hypher",
+      "licence": "MIT or LPPL-1.3+, Copyright (C) 2004-2015 Enn Saar"
+    },
+    {
+      "path": "assets/fonts/latin/fi.hyph",
+      "sha256": "365d87c66398e2cdae80eee5114d9fcbf589131cea1b5701c63acb7306011f14",
+      "size": 636,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/fi.bin, compiled from patterns/hyph-fi-x-school.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (C) 2020 Teemu Likonen, Arthur Rosendahl"
+    },
+    {
+      "path": "assets/fonts/latin/fr.hyph",
+      "sha256": "64359f17aeb80371018144eaa1afb638da546dfeb594e17a7e819eb8a39c06c5",
+      "size": 6988,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/fr.bin, compiled from patterns/hyph-fr.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (C) 1994-2002 Daniel Flipo, Bernard Gaulle, 2016 Arthur Reutenauer"
+    },
+    {
+      "path": "assets/fonts/latin/gl.hyph",
+      "sha256": "d5d81437dc1d2c91c8999738c6a5836bffc3a7beac4daa65606740e34f842b9d",
+      "size": 7344,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/gl.bin, compiled from patterns/hyph-gl.tex of https://github.com/typst/hypher",
+      "licence": "Unlicense, Copyright (C) 2006, 2007, 2008, 2010 Javier A. Múgica"
+    },
+    {
+      "path": "assets/fonts/latin/hr.hyph",
+      "sha256": "813c099f16948243b6159e128cd804ae338d3fe1cab48ff3429fbc4efa20a738",
+      "size": 1990,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/hr.bin, compiled from patterns/hyph-hr.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.0+ or a permissive notice, Copyright (C) 1994, 1996, 2011, 2015 Igor Marinović"
+    },
+    {
+      "path": "assets/fonts/latin/hu.hyph",
+      "sha256": "764dd370cd4fef49a39211ff663adfc185c882ed7dea9bbdfcdf6b08432af372",
+      "size": 353883,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/hu.bin, compiled from patterns/hyph-hu.tex of https://github.com/typst/hypher",
+      "licence": "MPL-1.1, GPL-2.0 or LGPL-2.1, Copyright (C) 2003 Bence Nagy"
+    },
+    {
+      "path": "assets/fonts/latin/is.hyph",
+      "sha256": "518be600272fa747b74ea2864644fb88fc95f6690a3816e4bf9420895fc63cca",
+      "size": 21074,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/is.bin, compiled from patterns/hyph-is.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.2+, Copyright (C) 1988, 2004 Jörgen Pind"
+    },
+    {
+      "path": "assets/fonts/latin/it.hyph",
+      "sha256": "a9dc16dbaa585c43b6db52e345c8d49bedf3c71df234a487e5d318adea0c24e7",
+      "size": 1555,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/it.bin, compiled from patterns/hyph-it.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.3+ or MIT, Copyright (C) 2008-2011 Claudio Beccari"
+    },
+    {
+      "path": "assets/fonts/latin/la.hyph",
+      "sha256": "2bdf1055591eaf17fbe9ab10eb7124cbbaf0f1077f911f061aeb6774972c2984",
+      "size": 1003,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/la.bin, compiled from patterns/hyph-la.tex of https://github.com/typst/hypher",
+      "licence": "MIT or LPPL-1.0+, Copyright (C) 1999-2016 Claudio Beccari"
+    },
+    {
+      "path": "assets/fonts/latin/lt.hyph",
+      "sha256": "ec9248f34ce15a0c5e8489c883588880150010f4e2029211fccacadd58b7061e",
+      "size": 6565,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/lt.bin, compiled from patterns/hyph-lt.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (C) 1992 Sigitas Tolušis, Yannis Haralambous"
+    },
+    {
+      "path": "assets/fonts/latin/nl.hyph",
+      "sha256": "1177ef126b31bbb30f080633680fc14cc4cd6f56d1597981c975389b861d978b",
+      "size": 64293,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/nl.bin, compiled from patterns/hyph-nl.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.0+, Copyright (C) 1996 Piet Tutelaers"
+    },
+    {
+      "path": "assets/fonts/latin/no.hyph",
+      "sha256": "5fbd731178eea686a75f4e2febb317bfc91de9a8f100c7696ae7017575f74c18",
+      "size": 156375,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/no.bin, compiled from patterns/hyph-no.tex of https://github.com/typst/hypher",
+      "licence": "permissive: copying and distribution with the notice kept, Copyright (C) 2004, 2005 Rune Kleveland, Ole Michael Selberg"
+    },
+    {
+      "path": "assets/fonts/latin/pl.hyph",
+      "sha256": "cf4e14e2cc9b030b8ef8a1cff037c82bc06ac104d30a3f5f5c58809b3cf30cbd",
+      "size": 15530,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/pl.bin, compiled from patterns/hyph-pl.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (C) 1987-1995 Hanna Kołodziejska, Bogusław Jackowski, Marek Ryćko"
+    },
+    {
+      "path": "assets/fonts/latin/pt.hyph",
+      "sha256": "4d55b1babb909cd40dd6f359442ddc77350bbca705246b8b020ce81be6e043a3",
+      "size": 1065,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/pt.bin, compiled from patterns/hyph-pt.tex of https://github.com/typst/hypher",
+      "licence": "BSD-3-Clause, Copyright (C) 1987, 1994, 1996, 2015 Pedro J. de Rezende, 1996, 2015 J. Joao Dias Almeida, 2024 Leonardo Araujo and Aline Benevides"
+    },
+    {
+      "path": "assets/fonts/latin/sl.hyph",
+      "sha256": "150615c0734cf7f6366eda2145fee4eaddb8f0a709e4ae70e077e9dde9048b79",
+      "size": 5598,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/sl.bin, compiled from patterns/hyph-sl.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.0+ or MIT, Copyright (C) 1990 Matjaž Vrečko"
+    },
+    {
+      "path": "assets/fonts/latin/sq.hyph",
+      "sha256": "fbeb999c0bef17c1db1e5df0084ff1a0b8344909148e8d43668b2f0bfa051735",
+      "size": 1407,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/sq.bin, compiled from patterns/hyph-sq.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (C) 2020 Claudio Beccari, Sabina Koliqi, 2025 Arthur Rosendahl"
+    },
+    {
+      "path": "assets/fonts/latin/sv.hyph",
+      "sha256": "eb9a3be6acbcba9df573a3b1065b0cf8ea2b08da7c2897a965f7280cd1639419",
+      "size": 23595,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/sv.bin, compiled from patterns/hyph-sv.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.2+, Copyright (C) 1994 Jan Michael Rynning"
+    },
+    {
+      "path": "assets/fonts/latin/tk.hyph",
+      "sha256": "058eeee13d23d0dd2eacd41fa088b066253a817fea8f0975d03f33883c21a384",
+      "size": 1386,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/tk.bin, compiled from patterns/hyph-tk.tex of https://github.com/typst/hypher",
+      "licence": "MIT, Copyright (C) 2010-2015 Nazar Annagurban"
+    },
+    {
+      "path": "assets/fonts/latin/tr.hyph",
+      "sha256": "1661448a091060bdee0d923c5489f6b717dc3dd11f00e2eaed364c8e07889c13",
+      "size": 526,
+      "visibility": "public",
+      "source": "https://crates.io/crates/hypher/0.1.8 tries/tr.bin, compiled from patterns/hyph-tr.tex of https://github.com/typst/hypher",
+      "licence": "LPPL-1.0+, Copyright (C) 1987 Pierre A. MacKay, 2008, 2011 TUG"
+    },
+    {
+      "path": "assets/models/lifeboat.glb",
+      "sha256": "5cdc340c167eab71868b58c9b7f11eecd714078686b7267a62153f156951c2dd",
+      "size": 17090384,
+      "visibility": "public",
+      "source": "origingame gateway: gpt-image-2.6-sunburst, hy-3d-3.6",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/models/trawler.glb",
+      "sha256": "e953eeedde20929e1f874743ea4b093a0016130d0f34713f200a7da454a8c6f3",
+      "size": 19856316,
+      "visibility": "public",
+      "source": "origingame gateway: gpt-image-2.6-sunburst, hy-3d-3.6",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/textures/container.jpg",
+      "sha256": "1eac342ec9b8e0e9417394e424e045ea543aef05f187e36163c063769cb519d1",
+      "size": 355502,
+      "visibility": "public",
+      "source": "Amp Painter image model",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/band.png",
+      "sha256": "eb29936150895cd8bf3a12c4e2cf44dab9aa6c90c65a59c7f39d84efe44c94b0",
+      "size": 457641,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/compass.png",
+      "sha256": "e0c7883decb11658e8722508cb1fa1eee075b0a3ff875fb092e7b96f7e367cb3",
+      "size": 305016,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/dial.png",
+      "sha256": "84342dc80c78bd13d4d6effb08080adcd0376e5fa3c160762e180f56f01792d8",
+      "size": 791816,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/door.png",
+      "sha256": "9ddf9a1c8c503cfbf19fbe05636e7e63bbb2a07e397ee31c462ce77216410718",
+      "size": 3672122,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/enamel.png",
+      "sha256": "737c1f95a5aca82d54d8272f52a70ea8aac4c0a7c693ff87fb06d8503fdfcc42",
+      "size": 459730,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/keycap.png",
+      "sha256": "71b5d760fa10c00319cb97848913b1962c2e062676aa0e86958dbf8a5aae9d05",
+      "size": 12371,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/logo.png",
+      "sha256": "953edb5c5180be783df2f2c44fb79d23c6af7ca66af164d68f3941e1d926a052",
+      "size": 483158,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/logozh.png",
+      "sha256": "dfa2941580e47a43436d079852df576d91e8c3eff4ead8cba33017a1a892f9d4",
+      "size": 431770,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/mark-home.png",
+      "sha256": "2f892dcdfbde0b2e734b47e6e57ff5800467bc5fa0c44c7c146a24ac0dd7c4e4",
+      "size": 7375,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/mark-light.png",
+      "sha256": "9860a333a3013057935223e76612e6edb0e6cf48001f0e7f6facece685020a56",
+      "size": 6801,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/mark-man.png",
+      "sha256": "b66efeb6917db037a6cb7e5bb0838c6caac2844155cd838319f4044a901a4a3c",
+      "size": 10387,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/mark-wreck.png",
+      "sha256": "0b5da5237e2534fd378918324a2b87ff697b7d0005dfb125b7c16f3ce2c0a556",
+      "size": 15317,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/needle.png",
+      "sha256": "a2e7cd0050a5b89f116dd9618e96e3780bd52b2e584f84c78ab69eccd38ef67b",
+      "size": 13942,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/plate.png",
+      "sha256": "5d3f2fec9ddcaf7d2e0e81dc8ae81b132be2f936c37699dae48a3b030d71ccdb",
+      "size": 320427,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/radio.png",
+      "sha256": "e6e7dea4e58a998e48a249f7883d761dfb2d17659a80557213476366f548248d",
+      "size": 394148,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/ring-empty.png",
+      "sha256": "f902aa8983af6c69036e5d1309f6cc57cf19a45cb41455bf1232c62071114556",
+      "size": 41051,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/ring.png",
+      "sha256": "762e0259cd42d83f577f73fec7efe3f13a10a9684ff097f7d8dde2c8f49ebee6",
+      "size": 56044,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/steel.png",
+      "sha256": "e9941f35a80e3e9fc864ac68988a6f765f9029ea0455d7a5327d31c021fbd621",
+      "size": 331621,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/tape.png",
+      "sha256": "345ea5b665bff7bf892c70f6b0640f3af41d685cf942bd4397585cc87b41a154",
+      "size": 258074,
+      "visibility": "public",
+      "source": "origingame gateway: gemini-nano-banana-3",
+      "licence": "generated"
+    }
+  ]
+}
