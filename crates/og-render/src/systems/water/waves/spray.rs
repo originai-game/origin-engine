@@ -89,7 +89,7 @@ impl WaveSystem {
                 let flying = s.bursts.iter().filter(|b| b.emitter.lifetime[1] > age);
                 out.extend(flying.cloned().map(|mut b| {
                     b.transform.w_axis += (s.origin - origin).extend(0.0);
-                    b
+                    body.throws(b)
                 }));
             }
         }
@@ -275,7 +275,7 @@ fn emitter(time: f32, count: u32, speed: f32, torn: f32) -> ParticleEmitter {
         speed: [speed * 0.65, speed * 1.25],
         size: [0.045 - 0.015 * torn, 0.21 - 0.09 * torn],
         size_over_life: Curve::new(&[(0.0, 0.55), (1.0, 2.2)]),
-        color: [0.92, 0.96, 1.0, 0.38],
+        color: [1.0, 1.0, 1.0, 0.38],
         color_over_life: ColorCurve::new(&[
             (0.0, [1.0, 1.0, 1.0, 0.0]),
             (0.12, [1.0; 4]),
@@ -306,7 +306,7 @@ fn spindrift(time: f32, count: u32, wind: f32) -> ParticleEmitter {
         speed: [0.12 * wind, 0.55 * wind],
         size: [0.012, 0.075],
         size_over_life: Curve::new(&[(0.0, 0.7), (1.0, 1.8)]),
-        color: [0.92, 0.96, 1.0, 0.32],
+        color: [1.0, 1.0, 1.0, 0.32],
         gravity: -Vec3::Y * (0.2 * GRAVITY),
         wind: 0.9,
         align: ParticleAlign::Velocity { stretch: 0.03 },

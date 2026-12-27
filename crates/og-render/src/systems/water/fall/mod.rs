@@ -390,7 +390,7 @@ impl Falls {
                 let span = size * focal;
                 let to_eye = eye - s.transform.w_axis.truncate();
                 if to_eye.length_squared() * quality.spray_pixels.powi(2) <= span * span {
-                    frame.spray.push(s.clone());
+                    frame.spray.push(bodies[body].throws(s.clone()));
                 }
             }
             if let Some(buffer) = &c.blob_buffer {

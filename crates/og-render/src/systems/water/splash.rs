@@ -84,7 +84,7 @@ impl WaterRenderer {
                         .extend(throw(push, foot, amount, seed, at).map(|system| Thrown {
                             at,
                             origin,
-                            system,
+                            system: body.throws(system),
                         }));
                 }
             }
@@ -194,7 +194,7 @@ fn emitter(time: f32, count: u32, speed: f32, radius: f32, coarse: f32) -> Parti
         speed: [0.25 * speed, speed],
         size: [0.03 * size, 0.13 * size],
         size_over_life: Curve::new(&[(0.0, 0.6), (1.0, 2.0)]),
-        color: [0.92, 0.96, 1.0, 0.45],
+        color: [1.0, 1.0, 1.0, 0.45],
         color_over_life: ColorCurve::new(&[
             (0.0, [1.0, 1.0, 1.0, 0.0]),
             (0.06, [1.0; 4]),
@@ -225,7 +225,7 @@ fn veil(drops: &ParticleEmitter, radius: f32) -> ParticleEmitter {
         speed: [0.1 * drops.speed[1], 0.8 * drops.speed[1]],
         size: [0.35 * radius.max(0.5), 0.9 * radius.max(0.5)],
         size_over_life: Curve::new(&[(0.0, 0.5), (1.0, 2.4)]),
-        color: [0.92, 0.96, 1.0, 0.25],
+        color: [1.0, 1.0, 1.0, 0.25],
         gravity: -Vec3::Y * (0.6 * GRAVITY),
         drag: 0.9,
         align: ParticleAlign::Camera,
