@@ -1,7 +1,8 @@
 //! A TSX UI with a Chinese string table and no font pack of its own draws
 //! the table's Han with the engine's bundled `chinese-simplified` pack.
 use og_runtime::wire::{
-    self, UiCreateOp, UiHostTag, UiInsertOp, UiOp, UiPatch, UiPatchReply, UiTextOp, WireValue,
+    self, UiCreateOp, UiHostTag, UiInsertOp, UiOp, UiPatch, UiPatchReply, UiPropOp, UiTextOp,
+    WireValue,
 };
 use og_runtime::*;
 use serde_json::{Value, json};
@@ -71,6 +72,11 @@ export default file.strings({base:false,direction:'ltr',fonts:[],locale:'zh-CN',
             id: 1,
             tag: UiHostTag::View,
         }),
+        UiOp::SetProp(UiPropOp {
+            id: 1,
+            name: "agentId".into(),
+            value: "today".into(),
+        }),
         UiOp::CreateText(UiTextOp { id: 2, text }),
         UiOp::Insert(UiInsertOp {
             parent: 1,
@@ -128,4 +134,13 @@ export default file.strings({base:false,direction:'ltr',fonts:[],locale:'zh-CN',
         day["text"],
         info.fonts
     );
+    // A check finds a drawn line's element by its path, a component's `id` in it.
+    let frame = ui_frame(engine).unwrap();
+    let sources: Vec<_> = frame
+        .texts
+        .iter()
+        .map(|t| t.source.as_ref().and_then(|s| s.path.as_deref()))
+        .collect();
+    assert_eq!(sources, [Some("today/2")]);
+    assert_eq!(day["path"], "today/2");
 }

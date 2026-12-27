@@ -304,6 +304,11 @@ fn controls_overlap_where_what_they_draw_meets_or_one_unseen_lies_on_another() {
             &[("role", "button"), ("tabIndex", "0"), ("label", "Act")],
         )
     };
+    let named = UiOp::SetProp(UiPropOp {
+        id: 5,
+        name: "agentId".into(),
+        value: "act".into(),
+    });
     let ops = [
         // An unseen zone under two that are seen.
         button(1, "left-0 top-0 w-[300px] h-[200px]"),
@@ -319,6 +324,7 @@ fn controls_overlap_where_what_they_draw_meets_or_one_unseen_lies_on_another() {
         // The same places, square.
         button(4, "left-[410px] top-[10px] size-[100px] bg-white"),
         button(5, "left-[490px] top-[90px] size-[100px] bg-white"),
+        vec![named],
         // One that is seen, and an unseen one on top of it.
         button(6, "left-[10px] top-[250px] size-[100px] bg-white"),
         button(7, "left-[60px] top-[250px] size-[100px]"),
@@ -342,7 +348,7 @@ fn controls_overlap_where_what_they_draw_meets_or_one_unseen_lies_on_another() {
     assert_eq!(
         found,
         [
-            pair("4", "5", [490.0, 90.0, 20.0, 20.0]),
+            pair("4", "act", [490.0, 90.0, 20.0, 20.0]),
             pair("6", "7", [60.0, 250.0, 50.0, 100.0]),
         ]
     );

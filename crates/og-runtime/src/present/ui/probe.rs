@@ -466,37 +466,24 @@ impl Ui {
         let drawing = drawing(ops.iter().map(|n| (n.id, n.parent, n.shown && n.draws)));
         let (vw, vh) = tree.size();
         let (vw, vh) = (vw * unit, vh * unit);
-        let parent: std::collections::HashMap<u32, u32> =
-            ops.iter().map(|n| (n.id, n.parent)).collect();
-        let path = |mut id: u32| {
-            let mut ids = vec![id];
-            while let Some(&p) = parent.get(&id).filter(|&&p| p != 0) {
-                ids.push(p);
-                id = p;
-            }
-            ids.iter()
-                .rev()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join("/")
-        };
+        let names = element_names(ops.iter().map(|n| (n.id, n.parent, n.agent_id)));
         let within = |p: &str, anc: &str| {
             p == anc
                 || p.strip_prefix(anc)
                     .is_some_and(|rest| rest.starts_with('/'))
         };
-        let paths: Vec<String> = ops.iter().map(|n| path(n.id)).collect();
+        let paths: Vec<&str> = ops.iter().map(|n| names[&n.id].1.as_str()).collect();
         let top_modal: Option<&str> = ops
             .iter()
             .zip(&paths)
             .filter(|(n, _)| n.shown && n.modal)
-            .map(|(_, p)| p.as_str())
+            .map(|(_, p)| *p)
             .next_back();
         let allow_overlap_paths: Vec<&str> = ops
             .iter()
             .zip(&paths)
             .filter(|(n, _)| n.allow_overlap)
-            .map(|(_, p)| p.as_str())
+            .map(|(_, p)| *p)
             .collect();
 
         struct BoxEntry<'a> {
@@ -511,7 +498,7 @@ impl Ui {
         let mut boxes: Vec<BoxEntry<'_>> = Vec::new();
         let surface_area = vw * vh;
 
-        for (n, p) in ops.iter().zip(&paths) {
+        for (n, &p) in ops.iter().zip(&paths) {
             if !n.shown {
                 continue;
             }
@@ -550,7 +537,7 @@ impl Ui {
                         clip: clip_rect.to_vec(),
                         color: n.ink.to_vec(),
                         source: Some(og_api::wire::NativeUiTextSource {
-                            path: Some(p.clone()),
+                            path: Some(p.to_owned()),
                             clipped: n.clipped,
                         }),
                     });
@@ -586,7 +573,7 @@ impl Ui {
                 Some(_) => 0.0,
             };
             boxes.push(BoxEntry {
-                path: p.as_str(),
+                path: p,
                 outline: Outline {
                     rect: n.bounds.map(|v| v * unit),
                     radius: n.radius.map(|v| v * scale * unit),
