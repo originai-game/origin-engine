@@ -83,6 +83,17 @@ struct Point {
     thick: f32,
 }
 
+/// What drives the sheet out at one moment.
+struct Moment {
+    /// Seconds after the thing touched the water.
+    s: f32,
+    /// How fast it goes down then, and the water it pushes aside (m³/s).
+    speed: f32,
+    flow: f32,
+    /// The speed that water leaves at.
+    up: f32,
+}
+
 impl<'a> Thrown<'a> {
     fn of(p: &'a Plunge, wakes: &WaterWakes, body: &WaterBody) -> Thrown<'a> {
         let half = p.half.max(Vec2::splat(0.01));
@@ -145,30 +156,35 @@ impl<'a> Thrown<'a> {
         v / (1.0 + v * v / (2.0 * GRAVITY * REACH * self.radius)).sqrt()
     }
 
-    /// The sheet's water at share `s` of its seconds, `age` seconds after the
-    /// thing touched the water, that left the outline's `edge`.
+    fn moment(&self, s: f32) -> Moment {
+        let (speed, flow) = self.stroke(s);
+        let up = self.leaves(speed);
+        Moment { s, speed, flow, up }
+    }
+
+    /// The sheet's water of moment `m`, `age` seconds after the thing touched
+    /// the water, that left the outline's `edge`.
     fn crown(
         &self,
-        s: f32,
+        m: &Moment,
         age: f32,
         (edge, out): (Vec2, Vec2),
         (finger, lean): (f32, f32),
     ) -> Point {
-        let (speed, flow) = self.stroke(s);
         // What goes in aslant throws most before it.
         let aslant = self.through / self.p.strokes[0].speed.max(1.0);
         let more = (1.0 + 0.45 * aslant.clamp_length_max(1.0).dot(out)).max(0.4);
-        let up = self.leaves(speed) * more * finger;
-        let v = (out * (LEAN * lean * up) + self.through * (0.25 * up / speed.max(1.0)))
+        let up = m.up * more * finger;
+        let v = (out * (LEAN * lean * up) + self.through * (0.25 * up / m.speed.max(1.0)))
             .extend(up)
             .xzy();
-        let flown = (age - s).max(0.0);
+        let flown = (age - m.s).max(0.0);
         let at = self.at + edge.extend(0.0).xzy() + v * flown
             - Vec3::Y * (0.5 * GRAVITY * flown * flown);
         Point {
             at,
             moves: v - Vec3::Y * (GRAVITY * flown),
-            thick: (THROWN * flow / (self.round * up.max(0.5))).min(0.3 * self.radius),
+            thick: (THROWN * m.flow / (self.round * up.max(0.5))).min(0.3 * self.radius),
         }
     }
 
@@ -248,13 +264,27 @@ fn finger(a: f32, round: f32, seed: u64) -> f32 {
         + 0.02 * wave(5, (fingers * 1.6).round())
 }
 
-/// How far the sheet leans out, over its mean, at share `a` of its way round and
-/// `s` seconds into it: no wall of water flies straight.
-fn waver(a: f32, s: f32, seed: u64) -> f32 {
-    let phase = |i: u32| (splitmix64(seed ^ u64::from(i)) & 0xffff) as f32 / 65536.0 * TAU;
-    let wave = |i: u32, times: f32, runs: f32| (TAU * a * times + phase(i) + runs * s).sin();
-    // Slow in `s`: rows bunch at the top of their flight, where quick ones cross.
-    1.0 + 0.16 * wave(11, 3.0, 5.0) + 0.12 * wave(12, 7.0, -8.0) + 0.06 * wave(13, 13.0, 11.0)
+/// The swings of the sheet's lean about its mean: how far, how many to a round,
+/// and how fast they run round it (rad/s). Slow: rows bunch at the top of their
+/// flight, where quick ones cross.
+const SWINGS: [(f32, f32, f32); 3] = [(0.16, 3.0, 5.0), (0.12, 7.0, -8.0), (0.06, 13.0, 11.0)];
+
+/// Where each swing stands at share `a` of the way round, as (cos, sin), and how
+/// far it has run `s` seconds into the sheet.
+fn swings_at(a: f32, seed: u64) -> [Vec2; 3] {
+    std::array::from_fn(|i| {
+        let phase = (splitmix64(seed ^ (11 + i as u64)) & 0xffff) as f32 / 65536.0;
+        Vec2::from_angle(TAU * (a * SWINGS[i].1 + phase))
+    })
+}
+fn swings_run(s: f32) -> [Vec2; 3] {
+    SWINGS.map(|(_, _, runs)| Vec2::from_angle(runs * s))
+}
+
+/// How far the sheet leans out, over its mean: no wall of water flies straight.
+fn waver(at: &[Vec2; 3], run: &[Vec2; 3]) -> f32 {
+    let swing = |i: usize| SWINGS[i].0 * at[i].rotate(run[i]).y;
+    1.0 + swing(0) + swing(1) + swing(2)
 }
 
 /// What a frame draws of them, and with what.
@@ -450,7 +480,7 @@ impl Thrown<'_> {
         let count = |n: f32| (n * share) as u32;
         for (k, edge) in self.edge(self.p.half, sites).into_iter().enumerate() {
             let more = finger(k as f32 / sites as f32, self.round, self.seed);
-            let rim = self.crown(0.0, 0.0, edge, (more, 1.0));
+            let rim = self.crown(&self.moment(0.0), 0.0, edge, (more, 1.0));
             let speed = rim.moves.length();
             let flies = 2.0 * rim.moves.y / GRAVITY;
             let n = count(
@@ -548,20 +578,20 @@ struct Look {
 }
 
 impl Lay<'_> {
-    fn vertex(&mut self, at: Vec3, normal: Vec3, p: &Point, look: &Look) {
+    fn vertex(&self, at: Vec3, normal: Vec3, p: &Point, look: &Look) -> CurtainVertex {
         let turn = |v: Vec3| self.into.transform_vector3(v).normalize_or(Vec3::Y);
         let level = self
             .into
             .transform_point3(Vec3::new(at.x, self.level, at.z))
             .y;
-        self.vertices.push(CurtainVertex {
+        CurtainVertex {
             position: self.into.transform_point3(at).to_array(),
             normal: turn(normal).to_array(),
             flow: turn(p.moves).extend(p.moves.length()).to_array(),
             sheet: [look.across, look.along, look.drawn, look.fallen],
             jet: [(ROUGH * p.thick).min(WHITE), ENDLESS, look.air, look.torn],
             fall: [self.seed, level],
-        });
+        }
     }
 
     /// The quads between `rows` rings of `n`, wound anticlockwise seen from
@@ -584,10 +614,16 @@ impl Lay<'_> {
 
     fn crown(&mut self, t: &Thrown<'_>, age: f32, far: f32) {
         let step = 0.05f32.max(0.004 * far);
-        let n = (t.round / step).clamp(48.0, 256.0) as usize;
+        let n = (t.round / step).clamp(48.0, 160.0) as usize;
         let edges = t.edge(t.p.half, n);
-        let fingers: Vec<f32> = (0..n)
-            .map(|k| finger(k as f32 / n as f32, t.round, t.seed))
+        let share = |k: usize| k as f32 / n as f32;
+        let round: Vec<(f32, [Vec2; 3])> = (0..n)
+            .map(|k| {
+                (
+                    finger(share(k), t.round, t.seed),
+                    swings_at(share(k), t.seed),
+                )
+            })
             .collect();
         let (down, after) = t.lasts();
         let born = age.min(down + after);
@@ -595,53 +631,60 @@ impl Lay<'_> {
         let when = |r: usize| born * (r as f32 / (ROWS - 1) as f32).powf(1.4);
         let grid: Vec<Vec<Point>> = (0..ROWS)
             .map(|r| {
-                let point = |(k, e): (usize, &(Vec2, Vec2))| {
-                    let lean = waver(k as f32 / n as f32, when(r), t.seed);
-                    t.crown(when(r), age, *e, (fingers[k], lean))
+                let (m, run) = (t.moment(when(r)), swings_run(when(r)));
+                let point = |(e, (finger, at)): (&(Vec2, Vec2), &(f32, [Vec2; 3]))| {
+                    t.crown(&m, age, *e, (*finger, waver(at, &run)))
                 };
-                edges.iter().enumerate().map(point).collect()
+                edges.iter().zip(&round).map(point).collect()
             })
             .collect();
         let holds = t.holds();
         let base = self.vertices.len() as u32;
-        for side in [1.0f32, -1.0] {
-            for (r, row) in grid.iter().enumerate() {
-                let (up, low) = (r.saturating_sub(1), (r + 1).min(ROWS - 1));
-                let (left, off) = (when(r), (when(low) - when(up)).max(1e-5));
-                let since = age - left;
-                let life = since / holds;
-                let rim = 1.0 - r as f32 / (ROWS - 1) as f32;
-                // It thins to nothing as its water goes over to drops, and it
-                // comes to nothing at its rim, which the turbulence frays.
-                let left_whole = (1.0 - smoothstep(0.75, 1.5, life)) * (r as f32 / 5.0).min(1.0);
-                for k in 0..n {
-                    let mut p = row[k];
-                    let (next, last) = (row[(k + 1) % n].at, row[(k + n - 1) % n].at);
-                    let (along, around) = (grid[low][k].at - grid[up][k].at, next - last);
-                    // Drawn out along its flight and round it, it thins.
-                    let left_at = p.moves + Vec3::Y * (GRAVITY * since);
-                    let long = (left_at.length() * off / along.length().max(1e-4)).min(1.5);
-                    let round = 2.0 * t.round / n as f32 / around.length().max(1e-4);
-                    p.thick *= long * round.min(1.0) * left_whole;
-                    let normal = around.cross(along).normalize_or(Vec3::Y) * side;
-                    // The rim is one edge, not two.
-                    let deep = p.thick * (r as f32 / 3.0).min(1.0);
-                    let round = (k as f32 / n as f32 * 2.0 - 1.0).abs();
-                    let look = Look {
-                        across: round * 0.5 * t.round,
-                        along: since * left_at.length(),
-                        drawn: age - left * QUICK,
-                        fallen: (-p.moves.y / GRAVITY).max(0.0).powi(2) * 0.5 * GRAVITY,
-                        air: (0.22 + 0.65 * life).min(1.0),
-                        torn: (0.8 * (life - 0.2)
-                            + 0.5 * rim * rim * (3.0 * life).min(1.0)
-                            + 0.6 * (1.0 - smoothstep(0.2 * HOLES, HOLES, p.thick)))
-                        .clamp(0.0, 1.0),
-                    };
-                    self.vertex(p.at + normal * (0.5 * deep), normal, &p, &look);
-                }
+        let mut inner = Vec::with_capacity(ROWS * n);
+        for (r, row) in grid.iter().enumerate() {
+            let (up, low) = (r.saturating_sub(1), (r + 1).min(ROWS - 1));
+            let (left, off) = (when(r), (when(low) - when(up)).max(1e-5));
+            let since = age - left;
+            let life = since / holds;
+            let rim = 1.0 - r as f32 / (ROWS - 1) as f32;
+            // It thins to nothing as its water goes over to drops, and it comes
+            // to nothing at its rim, which the turbulence frays.
+            let whole = (1.0 - smoothstep(0.75, 1.5, life)) * (r as f32 / 5.0).min(1.0);
+            for k in 0..n {
+                let mut p = row[k];
+                let (next, last) = (row[(k + 1) % n].at, row[(k + n - 1) % n].at);
+                let (along, around) = (grid[low][k].at - grid[up][k].at, next - last);
+                // Drawn out along its flight and round it, it thins.
+                let left_at = (p.moves + Vec3::Y * (GRAVITY * since)).length();
+                let long = (left_at * off / along.length().max(1e-4)).min(1.5);
+                let wide = 2.0 * t.round / n as f32 / around.length().max(1e-4);
+                p.thick *= long * wide.min(1.0) * whole;
+                let normal = around.cross(along).normalize_or(Vec3::Y);
+                let look = Look {
+                    across: (share(k) * 2.0 - 1.0).abs() * 0.5 * t.round,
+                    along: since * left_at,
+                    drawn: age - left * QUICK,
+                    fallen: (-p.moves.y / GRAVITY).max(0.0).powi(2) * 0.5 * GRAVITY,
+                    air: (0.22 + 0.65 * life).min(1.0),
+                    torn: (0.8 * (life - 0.2)
+                        + 0.5 * rim * rim * (3.0 * life).min(1.0)
+                        + 0.6 * (1.0 - smoothstep(0.2 * HOLES, HOLES, p.thick)))
+                    .clamp(0.0, 1.0),
+                };
+                // Its two faces, one edge at the rim.
+                let outer = self.vertex(p.at, normal, &p, &look);
+                let deep = 0.5 * p.thick * (r as f32 / 3.0).min(1.0);
+                let deep = self.into.transform_vector3(normal * deep);
+                let face = |side: f32| CurtainVertex {
+                    position: (Vec3::from(outer.position) + deep * side).to_array(),
+                    normal: (Vec3::from(outer.normal) * side).to_array(),
+                    ..outer
+                };
+                self.vertices.push(face(1.0));
+                inner.push(face(-1.0));
             }
         }
+        self.vertices.append(&mut inner);
         self.quads(base, ROWS, n, false);
         self.quads(base + (ROWS * n) as u32, ROWS, n, true);
     }
@@ -708,7 +751,8 @@ impl Lay<'_> {
                     torn: (0.3 + 0.4 * (1.0 - top) + 0.6 * (flown / breaks - 0.3)).clamp(0.0, 1.0),
                 };
                 let out = (*o).extend(if r < 3 { 0.6 } else { 0.0 }).xzy();
-                self.vertex(point.at, out.normalize_or(Vec3::Y), &point, &look);
+                let v = self.vertex(point.at, out.normalize_or(Vec3::Y), &point, &look);
+                self.vertices.push(v);
             }
         }
         self.quads(base, COLUMN_ROWS, n, false);
