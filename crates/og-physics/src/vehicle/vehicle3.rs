@@ -5,7 +5,7 @@ use super::sweep::Sweeps;
 use super::{rp, unv, v};
 use crate::gather::Scene;
 use crate::schema::*;
-use crate::vehicle_wheels::{Spec, specs};
+use crate::vehicle_wheels::{Spec, on_chassis, specs};
 use crate::{StepOut, WheelPose};
 use og_core::Result;
 use og_core::glam::{Quat, Vec2, Vec3};
@@ -378,6 +378,7 @@ pub(crate) fn vehicles(
         let speed = unv(rb.linvel()).dot(unv(rb.rotation() * v(Vec3::Z)));
         let velocity = unv(rb.linvel());
         let mass = rb.mass();
+        let veh = &on_chassis(veh, mass, -settings.gravity.y, &state.specs);
         // Implicit quadratic drag: v' = v / (1 + aero_drag * |v| * dt / mass),
         // never overshooting or reversing velocity at high speed or large dt.
         let drag_k = veh.aero_drag.max(0.0) * velocity.length() * dt / mass.max(1.0e-6);
