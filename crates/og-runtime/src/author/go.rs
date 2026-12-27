@@ -493,7 +493,7 @@ impl Go {
                 name_of(world, hit.body),
                 hit.distance
             ),
-            None => "nothing stands within 5 m ahead".into(),
+            None => "no collider stands within 5 m ahead, so if a wall of the game's own code does, `go` cannot see it: go round it by places, `go:<x>,<z>`".into(),
         };
         let actions = engine(self.engine)
             .ok()

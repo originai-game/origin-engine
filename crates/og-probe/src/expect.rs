@@ -499,7 +499,7 @@ fn dump_path<'v>(value: &'v Value, path: &str) -> Option<&'v Value> {
 }
 
 /// A fact by dotted path (`a.b.0`).
-fn at_path<'v>(value: &'v Value, path: &str) -> Option<&'v Value> {
+pub(crate) fn at_path<'v>(value: &'v Value, path: &str) -> Option<&'v Value> {
     path.split('.').try_fold(value, |v, key| match v {
         Value::Object(m) => m.get(key),
         // A vector's lane by name, as the API writes it (`position.y`): dumps hold vectors as arrays.

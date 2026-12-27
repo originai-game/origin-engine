@@ -340,7 +340,7 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "key_down",
         "key_down:[Mod+]<Key>",
-        "Hold a key by its KeyboardEvent.code, such as `KeyW` or `Space`, with the modifiers named before it held too (`Shift+ArrowLeft`, `Meta+ArrowLeft` for Command, `Ctrl+Shift+KeyZ`; Shift, Ctrl, Alt or Option, Meta or Cmd).",
+        "Hold a key by its KeyboardEvent.code, such as `KeyW` or `Space`, with the modifiers named before it held too (`Shift+ArrowLeft`, `Meta+ArrowLeft` for Command, `Ctrl+Shift+KeyZ`; Shift, Ctrl, Alt or Option, Meta or Cmd). A key already down when a screen turns its action's map on reads nothing until it is let go: after `ui:activate:#start`, `wait:0.1` first.",
     ),
     (
         "key_up",
@@ -404,7 +404,7 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "get",
-        "get:<Resource>[.<field>] | get:<entity>[.<component>[.<field>]][:path]",
+        "get:<Resource>[.<field>] | get:<entity>[.<component>[.<field>[.<part>]]][:path]",
         "Read a resource, an entity, a component or one field as game code sees it (og.Time whole, a light og.DayNight drives as drawn): logged and written as JSON (`get-<tick>.json`, then `get-<tick>-2.json`, ... on one tick).",
     ),
     ("seed", "seed:<n>", "Reseed the world's Rng resource."),

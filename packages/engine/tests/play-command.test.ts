@@ -76,6 +76,11 @@ test("calls play as one script, and what is saved plays it again", () => {
     expect(failed.answer.tick).toBe(first.answer.tick);
     expect(failed.answer.notPlayed).toEqual(["play:past:9"]);
 
+    // `get` reads down to one number, and names what an entity has when it lacks what was asked.
+    const read = play("get:hero.og.Transform.position.x;get:hero.Transform.position");
+    expect(JSON.parse(readFileSync(read.answer.steps[0].files[0], "utf8")).value).toBeGreaterThan(1);
+    expect(read.answer.steps[1].reason).toContain("it has og.Transform");
+
     const saved = join(game, "tests/walked.og.ts");
     const last = play("key_down:KeyA;wait:0.31;key_up:KeyA;dump_world:end.json", "--save", saved);
     const input = play("", "--save", join(game, "takes/walked.input.json"));
