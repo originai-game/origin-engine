@@ -144,6 +144,9 @@ impl Renderer {
             && post_resources::refracts(batches, blended_list, skinned_visible);
         let split = water_copy || (transmission_view.is_some() && !glass_waits);
         let distort = particle_frame.distortion;
+        // Part of the scene keeps its authored colour: what is composited
+        // over it brings its own share of the tone curve.
+        let authored = self.has_plate(scene) || self.authored_environment(scene);
         let fog_depth = self.graph.try_view(GraphTarget::FogDepth);
         let resolve_depth = |encoder: &mut crate::Encoder, target: &wgpu::TextureView| {
             self.view_depth
@@ -1017,7 +1020,7 @@ impl Renderer {
                         .filter(|_| marked)
                         .map(|view| (view, !reactive_written.replace(true)));
                     stats.draw_calls +=
-                        self.encode_oit_resolve(encoder, mode, reactive, Some(rect));
+                        self.encode_oit_resolve(encoder, mode, reactive, Some(rect), authored);
                     if msaa {
                         // Resolves the samples the copy below reads.
                         drop(begin(encoder, false, true, "main (behind glass)", config));
@@ -1026,7 +1029,7 @@ impl Renderer {
                     let mut pass = begin(encoder, false, true, "main (behind glass)", config);
                     let [x, y, w, h] = rect;
                     pass.set_scissor_rect(x, y, w, h);
-                    stats.draw_calls += self.draw_oit_resolve(&mut pass, mode, marked);
+                    stats.draw_calls += self.draw_oit_resolve(&mut pass, mode, marked, authored);
                 }
             }
             copy_refracted(encoder);
@@ -1189,14 +1192,19 @@ impl Renderer {
             ) else {
                 return 0;
             };
-            self.particles.gpu.half_res.composite(
+            let half_res = &self.particles.gpu.half_res;
+            let mut draws = half_res.composite(
                 &self.device,
                 pass,
                 full_depth,
                 half_view,
                 half_depth,
                 marked,
-            )
+            );
+            if authored && draws > 0 {
+                draws += half_res.draw_share(pass, marked);
+            }
+            draws
         };
         if let Some(water) = overlays {
             if reactive_attached && !marked {
@@ -1367,14 +1375,15 @@ impl Renderer {
                     let reactive = reactive_view
                         .filter(|_| marked)
                         .map(|view| (view, !reactive_written.replace(true)));
-                    stats.draw_calls += self.encode_oit_resolve(encoder, mode, reactive, None);
+                    stats.draw_calls +=
+                        self.encode_oit_resolve(encoder, mode, reactive, None, authored);
                 }
                 // Over the resolved scene: the billboards the OIT pass
                 // cannot take, back to front, then half-res soft clouds,
                 // then what adds light (never weighted down).
                 pass = begin(encoder, false, distort, "main (after oit)", target_config);
                 if mode != oit::Oit::List {
-                    stats.draw_calls += self.draw_oit_resolve(&mut pass, mode, marked);
+                    stats.draw_calls += self.draw_oit_resolve(&mut pass, mode, marked, authored);
                 }
                 pass.set_bind_group(0, frame_bind_group, &[]);
                 pass.set_bind_group(2, fx_group, &[]);

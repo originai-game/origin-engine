@@ -34,6 +34,16 @@ fn luma(c: vec3<f32>) -> f32 {
   return dot(c, LUMA);
 }
 
+// How much of a pixel that keeps its colour as authored (post.wgsl
+// `tonemapped`) the tone curve takes once light `c` (premultiplied, in the
+// frame's exposure) covering `cover` of it lies over it: what it covers, and
+// of the rest the share `c` has in the light, against a middle grey behind.
+// A glow or steam covers little and adds much: taken by its cover alone it
+// was brighter over a painted sky than over the sea below.
+fn tone_share(c: vec3<f32>, cover: f32) -> f32 {
+  return 1.0 - (1.0 - clamp(cover, 0.0, 1.0)) * 0.18 / (0.18 + luma(max(c, vec3<f32>(0.0))));
+}
+
 // Linear RGB to YCoCg and back (TAA, FSR, GI denoise).
 fn rgb_to_ycocg(c: vec3<f32>) -> vec3<f32> {
   return vec3<f32>(
