@@ -77,6 +77,7 @@ pub(super) fn layer_look(l: &TerrainLayer, origin: Vec3) -> LayerGpu {
             l.bedding.max(0.0),
             0.0,
         ],
+        pressed: [l.pressed.dark, l.pressed.gloss, 0.0, 0.0],
         ..LayerGpu::default()
     }
 }
@@ -163,6 +164,7 @@ pub(crate) fn terrain_lit_source(vertex_storage: bool) -> String {
             wgsl!("terrain_weather.wgsl"),
             wgsl!("terrain_look.wgsl"),
             wgsl!("terrain_tracks.wgsl"),
+            &super::marks::lit_wgsl(),
             wgsl!("terrain_far.wgsl"),
             &crate::fields::cover_field::reader_wgsl(3, crate::terrain::fx::COVER_BINDING),
             wgsl!("terrain_cover.wgsl"),
@@ -284,9 +286,10 @@ pub(crate) fn terrain_corners_source(vertex_storage: bool) -> String {
     })
     .expect("valid terrain_corners WGSL composition");
     format!(
-        "{}{}{TERRAIN_WGSL}{TERRAIN_LAYERS_WGSL}{vertex}{corners}",
+        "{}{}{TERRAIN_WGSL}{TERRAIN_LAYERS_WGSL}{vertex}{}{corners}",
         crate::LIBRARY_WGSL,
         crate::wind::WIND_COMMON_WGSL,
+        super::marks::corners_wgsl(0, 1),
     )
 }
 

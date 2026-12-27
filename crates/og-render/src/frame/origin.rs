@@ -405,6 +405,10 @@ impl RenderScene {
                 moved(&mut i.transform, d);
             }
         }
+        for m in &mut self.world.ground_marks {
+            m.mark.from += d;
+            m.mark.to += d;
+        }
         for c in &mut self.world.scatter_clearings {
             moved(&mut c.transform, d);
         }

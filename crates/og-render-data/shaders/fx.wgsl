@@ -25,5 +25,6 @@ struct Fx {
 // table a view (frame.view_right.w), one word per cluster (first reference,
 // counted from word 4, 24 bits; count, 8 bits), then the references, one
 // record index a word (clusters.rs `DecalBins`); then the records,
-// DECAL_VEC4S vec4s each.
+// DECAL_VEC4S vec4s each. z of the first vec4: where the marks in the
+// terrains' soft ground begin after them (terrain_marks.wgsl; 0: none).
 @group(FX_GROUP) @binding(5) var<storage, read> decal_data: array<vec4<u32>>;

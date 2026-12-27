@@ -29,6 +29,18 @@ impl TerrainRenderer {
         }
     }
 
+    /// The features the ground is drawn with where nothing has pressed it,
+    /// and where something has. A frame without marks has one set for both.
+    fn features_of(&self, scene: &crate::RenderScene) -> [Features; 2] {
+        let marked = !scene.world.ground_marks.is_empty();
+        let without = if marked {
+            self.features.without(Features::MARKS)
+        } else {
+            self.features
+        };
+        [without, self.features]
+    }
+
     /// Start the frame's longest compiles before tile upload: those of the
     /// terrains still waiting to be drawn too.
     pub(crate) fn start_passes(
@@ -39,12 +51,13 @@ impl TerrainRenderer {
     ) {
         use crate::deferred::Start;
         let passes = &self.passes;
+        let ground = self.features_of(scene);
         if prepass
             && self
                 .features
                 .contains(crate::pipeline_features::Features::SEAM)
         {
-            passes.seam.start(self.features);
+            passes.seam.start(ground[0]);
             self.seam.start();
         }
         for (index, t) in scene.world.terrains.iter().enumerate() {
@@ -53,9 +66,11 @@ impl TerrainRenderer {
             };
             let h = usize::from(lay.holes);
             let m = usize::from(crate::mirrors(&t.transform));
-            passes.lit_for(lay.holes, m).start(self.features);
-            if prepass {
-                passes.prepass[h][m].start(self.features);
+            for features in ground {
+                passes.lit_for(lay.holes, m).start(features);
+                if prepass {
+                    passes.prepass[h][m].start(features);
+                }
             }
             passes.corners.start();
             self.far.pipeline.start();
@@ -100,9 +115,9 @@ impl TerrainRenderer {
                 if !stamps[a][m] {
                     continue;
                 }
-                passes.stamp_lit[a][m].start(self.features);
+                passes.stamp_lit[a][m].start(ground[0]);
                 if prepass {
-                    passes.stamp_prepass[a][m].start(self.features);
+                    passes.stamp_prepass[a][m].start(ground[0]);
                 }
             }
         }

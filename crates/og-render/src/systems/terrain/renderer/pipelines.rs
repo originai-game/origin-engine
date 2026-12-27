@@ -88,16 +88,16 @@ impl TerrainRenderer {
                 count: None,
             }],
         });
-        let corners = |entry| {
+        let corners = |entries: &[wgpu::BindGroupLayoutEntry]| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("terrain corners"),
-                entries: &[entry],
+                entries,
             })
         };
         // Linear storage buffer on Tier::Full (`Caps::VERTEX_STORAGE`), or a
         // data texture on Compat: read at binding 1 (the stamps' passes have
         // their uniform at 0 of group 2), written at 0 of the writer's group 0.
-        let corners_layout = corners(if p.vertex_storage {
+        let corners_layout = corners(&[if p.vertex_storage {
             wgpu::BindGroupLayoutEntry {
                 binding: 1,
                 visibility: wgpu::ShaderStages::VERTEX,
@@ -110,8 +110,8 @@ impl TerrainRenderer {
             }
         } else {
             crate::gpu::data_texture::data_entry(1, wgpu::ShaderStages::VERTEX, true)
-        });
-        let corners_write_layout = corners(if p.vertex_storage {
+        }]);
+        let corners_out = if p.vertex_storage {
             wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::COMPUTE,
@@ -133,7 +133,14 @@ impl TerrainRenderer {
                 },
                 count: None,
             }
-        });
+        };
+        // The marks in the ground (`marks.rs`) beside it.
+        let marks_entry = wgpu::BindGroupLayoutEntry {
+            binding: 1,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ..heights_entry()
+        };
+        let corners_write_layout = corners(&[corners_out, marks_entry]);
         let seam = seam::SeamGround::new(device, &layout, p.vertex_storage);
         let lit_sources = [
             terrain_lit_source(p.vertex_storage),
@@ -248,6 +255,7 @@ impl TerrainRenderer {
             stamp_meshes: Default::default(),
             seam,
             seams: false,
+            marks: marks::MarksBuffer::new(device),
         }
     }
 }

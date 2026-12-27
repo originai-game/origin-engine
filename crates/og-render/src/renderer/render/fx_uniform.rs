@@ -112,6 +112,7 @@ impl Renderer {
             },
             &mirrors,
             scene.effects.decals.len() as u32,
+            self.world.terrain.get().map_or(&[][..], |t| &t.marks.words),
         );
         // The previous joints' section (`skin::append_previous`).
         if skinned_motion.is_some() {

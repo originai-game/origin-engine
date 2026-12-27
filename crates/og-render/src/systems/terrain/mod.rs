@@ -73,6 +73,7 @@
 //! whatever the layer count, each layer's slices in its uniform.
 
 pub(crate) mod fx;
+pub(crate) mod marks;
 mod renderer;
 pub(crate) use renderer::*;
 
@@ -176,6 +177,8 @@ struct LayerGpu {
     /// How many times finer than the layer's repeat the detail read is, the
     /// cell variation and the metres from one bed to the next.
     shape: [f32; 4],
+    /// Its [`crate::PressedLook`].
+    pressed: [f32; 4],
 }
 
 /// `TerrainUniform` in terrain.wgsl.
@@ -240,8 +243,9 @@ pub(crate) struct LevelDraw {
     pub offset: u32,
     pub center: Vec3,
     pub radius: f32,
-    /// Each block's index range and its world box (min, max).
-    pub blocks: Vec<(std::ops::Range<u32>, Vec3, Vec3)>,
+    /// Each block's index range and its world box (min, max): those without
+    /// a mark in their ground (`marks.rs`), and those with one.
+    pub blocks: [Vec<(std::ops::Range<u32>, Vec3, Vec3)>; 2],
     /// What it draws of its skirt ([`RingRanges::skirt_of`]), with any of
     /// its blocks.
     pub skirt: Vec<std::ops::Range<u32>>,
@@ -282,7 +286,8 @@ pub(crate) struct TerrainDraw {
     /// Whether this terrain shares the prepass depth attachment (MRT + 1x).
     pub shares_prepass_depth: bool,
     /// The features its lit passes draw with this frame (pipeline_features.rs).
-    pub features: Features,
+    /// Its blocks without a mark, and those with one.
+    pub features: [Features; 2],
     pub levels: Vec<LevelDraw>,
     pub cast_shadows: bool,
     /// What its shadow is drawn from, by part (each level, each stamp that
@@ -532,6 +537,8 @@ pub(crate) struct TerrainRenderer {
     /// frame's scene has any.
     seam: seam::SeamGround,
     pub seams: bool,
+    /// What has been pressed into the ground (`marks.rs`).
+    pub marks: marks::MarksBuffer,
 }
 
 /// A stamp's mesh on the GPU.

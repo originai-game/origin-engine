@@ -297,7 +297,7 @@ impl TerrainRenderer {
         let sets = self.seam.sets.borrow();
         let mut calls = 0;
         for (d, s) in draws.iter().zip(sets.iter()) {
-            let Some(pipeline) = self.passes.seam.get(d.features) else {
+            let Some(pipeline) = self.passes.seam.get(d.features[0]) else {
                 continue;
             };
             pass.set_pipeline(pipeline);

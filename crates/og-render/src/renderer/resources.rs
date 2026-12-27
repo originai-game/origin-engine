@@ -799,8 +799,9 @@ impl Lights {
 
     /// The decals' records, and the clusters they reach of the main `view`
     /// and of each of `mirrors` (a planar reflection's, with the builder of
-    /// its lights' clusters), written for the lit passes. Answers the decals drawn, and those dropped of
-    /// the scene's `total` (with the references the bins had no room for).
+    /// its lights' clusters), written for the lit passes with the terrains'
+    /// `marks`. Answers the decals drawn, and those dropped of the scene's
+    /// `total` (with the references the bins had no room for).
     pub(crate) fn prepare_decals(
         &mut self,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
@@ -808,6 +809,7 @@ impl Lights {
         view: &clusters::ClusterView,
         mirrors: &[(&clusters::ClusterBuilder, clusters::ClusterView)],
         total: u32,
+        marks: &[u32],
     ) -> (u32, u32) {
         crate::decals::pack_decals(
             decals,
@@ -816,15 +818,22 @@ impl Lights {
             &mut self.decal_spheres,
         );
         let drawn = self.decal_records.len() as u32;
+        self.decal_bins.clear(1 + mirrors.len());
         if drawn > 0 {
             let (spheres, bins) = (&self.decal_spheres, &mut self.decal_bins);
-            bins.clear(1 + mirrors.len());
             self.clusters.bin_decals(spheres, view, 0, bins);
             for (k, (builder, view)) in mirrors.iter().enumerate() {
                 builder.bin_decals(spheres, view, 1 + k, bins);
             }
-            self.decal_buffers
-                .write(device, queue, &self.decal_records, &self.decal_bins.cells);
+        }
+        if drawn > 0 || !marks.is_empty() || self.decal_buffers.marked {
+            self.decal_buffers.write(
+                device,
+                queue,
+                &self.decal_records,
+                &self.decal_bins.cells,
+                marks,
+            );
         }
         let dropped = total - drawn
             + if drawn > 0 {

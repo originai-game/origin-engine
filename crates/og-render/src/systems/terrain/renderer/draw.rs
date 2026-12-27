@@ -105,28 +105,41 @@ pub(crate) fn draw_levels(
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
         let h = usize::from(d.has_holes);
         let m = usize::from(d.mirrored);
-        let Some(pipeline) = (match which {
-            TerrainPass::Lit => passes.lit_for(d.has_holes, m).get(d.features),
-            TerrainPass::Prepass => passes.prepass[h][m].get(d.features),
+        let [Some(plain), Some(marked)] = d.features.map(|features| match which {
+            TerrainPass::Lit => passes.lit_for(d.has_holes, m).get(features),
+            TerrainPass::Prepass => passes.prepass[h][m].get(features),
             TerrainPass::Shadow => passes.shadow[h].get(),
         }) else {
             continue;
         };
-        pass.set_pipeline(pipeline);
+        pass.set_pipeline(plain);
         pass.set_bind_group(2, &d.corners, &[]);
         for l in &d.levels {
             if !frustum.intersects_sphere(l.center, l.radius) {
                 continue;
             }
-            let runs = visible_ranges(&l.blocks, |lo, hi| frustum.intersects_box(lo, hi));
-            if runs.is_empty() {
+            let [runs, pressed] = l
+                .blocks
+                .each_ref()
+                .map(|blocks| visible_ranges(blocks, |lo, hi| frustum.intersects_box(lo, hi)));
+            if runs.is_empty() && pressed.is_empty() {
                 continue;
             }
             pass.set_bind_group(1, &d.group, &[l.offset]);
-            for r in runs.into_iter().chain(l.skirt.clone()) {
+            let mut draw = |pass: &mut _, r: std::ops::Range<u32>| {
                 triangles += (r.len() / 3) as u64;
-                pass.draw_indexed(r, 0, 0..1);
+                Encode::draw_indexed(pass, r, 0, 0..1);
                 calls += 1;
+            };
+            for r in runs.into_iter().chain(l.skirt.clone()) {
+                draw(pass, r);
+            }
+            if !pressed.is_empty() {
+                pass.set_pipeline(marked);
+                for r in pressed {
+                    draw(pass, r);
+                }
+                pass.set_pipeline(plain);
             }
         }
         // Its stamps, with its group (the level slot unread) and theirs.
@@ -145,8 +158,8 @@ pub(crate) fn draw_levels(
             if bound != Some(kind) {
                 let [a, m] = kind;
                 let Some(pipeline) = (match which {
-                    TerrainPass::Lit => passes.stamp_lit[a][m].get(d.features),
-                    TerrainPass::Prepass => passes.stamp_prepass[a][m].get(d.features),
+                    TerrainPass::Lit => passes.stamp_lit[a][m].get(d.features[0]),
+                    TerrainPass::Prepass => passes.stamp_prepass[a][m].get(d.features[0]),
                     TerrainPass::Shadow => passes.stamp_shadow.get(),
                 }) else {
                     continue;
