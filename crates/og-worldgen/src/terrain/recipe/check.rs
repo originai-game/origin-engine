@@ -81,6 +81,8 @@ impl Recipe {
         let mut reached = 0usize;
         let mut slumped = false;
         let mut gullies = false;
+        // The latest slopes step.
+        let mut weathered: Option<usize> = None;
         // The latest materials step: it reads the final ground, so no
         // later step may move it.
         let mut laid: Option<usize> = None;
@@ -105,6 +107,7 @@ impl Recipe {
                         | Step::Plots { .. }
                         | Step::Streets(_)
                         | Step::Cliffs(..)
+                        | Step::Slopes(_)
                 );
             if watered && ground {
                 return Err(format!(
@@ -121,7 +124,7 @@ impl Recipe {
             let phase = match step {
                 Step::Water(_) => Some(1),
                 Step::Roads(_) | Step::Plots { .. } | Step::Streets(_) => Some(2),
-                Step::Cliffs(..) | Step::Volumes(_) => Some(3),
+                Step::Cliffs(..) | Step::Slopes(_) | Step::Volumes(_) => Some(3),
                 Step::Materials(_) | Step::Edit(_) => None,
                 _ => Some(0),
             };
@@ -138,7 +141,25 @@ impl Recipe {
                 reached = p;
             }
             match step {
+                Step::Slopes(s) => {
+                    weathered = Some(i);
+                    for (k, v, lo, hi) in [
+                        ("repose", s.repose, 20.0, 60.0),
+                        ("gully", s.gully, 1.0, 1e4),
+                        ("cut", s.cut, 0.0, 1.0),
+                        ("bed", s.bed, 0.1, 1e3),
+                        ("ledge", s.ledge, 0.0, 1.0),
+                    ] {
+                        number(&at(k), v, lo, hi)?;
+                    }
+                    s.strata.check(0.0)?;
+                }
                 Step::Cliffs(c, mask) => {
+                    if let Some(w) = weathered {
+                        return Err(format!(
+                            "stages[{i}]: the slopes of stages[{w}] weather round the cliffs; list the cliffs before them"
+                        ));
+                    }
                     if let Some(m) = mask {
                         m.check().map_err(|e| format!("stages[{i}]: {e}"))?;
                     }
@@ -272,6 +293,11 @@ impl Recipe {
                     if m.reads_gullies() && !gullies {
                         return Err(format!(
                             "stages[{i}]: ridge and drainage require a gullies stage before materials"
+                        ));
+                    }
+                    if (m.reads(Input::Rock) || m.reads(Input::Rubble)) && weathered.is_none() {
+                        return Err(format!(
+                            "stages[{i}]: rock and rubble require a slopes stage before materials"
                         ));
                     }
                     if m.reads(Input::Talus) && !slumped {

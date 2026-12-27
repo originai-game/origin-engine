@@ -83,6 +83,14 @@ pub fn terrain_recipe(
                 cliffs(d, c, laid),
                 c.mask.as_ref().map(crate::edit::edit_mask),
             ),
+            wire::TerrainStage::Slopes(s) => Step::Slopes(og_worldgen::steep::Steep {
+                repose: s.repose,
+                gully: s.gully,
+                cut: s.cut,
+                bed: s.bed,
+                ledge: s.ledge,
+                strata: laid,
+            }),
             wire::TerrainStage::Channels(c) => Step::Channels(
                 c.lines
                     .iter()
@@ -303,6 +311,8 @@ fn materials(m: &wire::MaterialsDesc) -> og_worldgen::terrain::Materials {
                             wire::MaterialInput::Talus => Input::Talus,
                             wire::MaterialInput::Ridge => Input::Ridge,
                             wire::MaterialInput::Drainage => Input::Drainage,
+                            wire::MaterialInput::Rock => Input::Rock,
+                            wire::MaterialInput::Rubble => Input::Rubble,
                         },
                         range: [b.min, b.max],
                         fade: b.fade,

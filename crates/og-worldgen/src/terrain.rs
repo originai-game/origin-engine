@@ -20,6 +20,7 @@ mod water;
 pub use crate::road::Roads;
 mod tiled;
 pub use constraints::Channel;
+pub(crate) use recipe::spurs;
 pub use recipe::{Edge, Gullies, Outputs, Recipe, Source, Step};
 pub use tiled::{Detail, DetailBreakup, DetailNoise, DetailStep, Ground, Macro, Tile, Tiled};
 pub use water::{Bank, Lake, Reach, RiverPoint, Water, Waters, is_fall};
@@ -124,11 +125,15 @@ pub enum Input {
     Talus,
     Ridge,
     Drainage,
+    /// How much of the sample the latest slopes step left bare rock, and on
+    /// its scree how coarse it lies (0 to 1, [`crate::steep::Made`]).
+    Rock,
+    Rubble,
 }
 
 impl Input {
     /// Every input, in the order their breakup noises are seeded.
-    pub const ALL: [Input; 12] = [
+    pub const ALL: [Input; 14] = [
         Input::Height,
         Input::Slope,
         Input::Convexity,
@@ -141,6 +146,8 @@ impl Input {
         Input::Talus,
         Input::Ridge,
         Input::Drainage,
+        Input::Rock,
+        Input::Rubble,
     ];
 
     fn index(self) -> usize {
@@ -705,20 +712,21 @@ fn moisture(
 /// The inputs of a materials step over the final heights: each one a band
 /// reads, as a field (None for the rest). `given` holds, when a band reads
 /// them, the latest flow's samples gathered through each sample, the
-/// distance to water, scree, signed ridge map and the slope of the cliffs
-/// drawn over the ground, which stands for the ground's own; `longer` the
+/// distance to water, scree, signed ridge map, the slope of the cliffs
+/// drawn over the ground, which stands for the ground's own, and the slopes
+/// step's bare rock and coarseness; `longer` the
 /// terrain's longer
 /// extent in metres (moisture's noise scale).
 pub(crate) fn material_inputs(
     m: &Materials,
     lattice: &Lattice,
     height: &Field<f32>,
-    given: [Option<&Field<f32>>; 5],
+    given: [Option<&Field<f32>>; 7],
     longer: f32,
     seed: u32,
 ) -> Result<[Option<Field<f32>>; Input::ALL.len()], String> {
     use crate::analyse;
-    let [gathered, water, talus, ridges, walls] = given;
+    let [gathered, water, talus, ridges, walls, rock, rubble] = given;
     let region = height.region;
     let cell = [lattice.spacing[0] as f32, lattice.spacing[1] as f32];
     let flow = |what: &str| {
@@ -758,6 +766,9 @@ pub(crate) fn material_inputs(
                 .clone(),
             Input::Talus => talus
                 .ok_or("talus reads the scree of a thermal step; list one before the materials")?
+                .clone(),
+            Input::Rock | Input::Rubble => if input == Input::Rock { rock } else { rubble }
+                .ok_or("rock and rubble require a slopes stage")?
                 .clone(),
             Input::Ridge | Input::Drainage => {
                 let map = ridges.ok_or("ridge and drainage require a gullies stage")?;
