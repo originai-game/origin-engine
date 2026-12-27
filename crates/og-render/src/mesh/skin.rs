@@ -353,7 +353,7 @@ pub(crate) fn weight_slots(weights: &[f32], targets: usize) -> Vec<[[f32; 4]; 4]
 /// [`JointPalette`]), evenly spaced in time; at least two. A clip that
 /// loops ends on a copy of its first frame. Kept by the scene and shared
 /// by every instance that plays it. It occupies `frames.len()` × 64 bytes
-/// in the persistent baked buffer, uploaded when the active bakes change,
+/// in the persistent baked buffer, each uploaded once, when first played,
 /// not when their playback advances. TAA takes only a dynamic previous
 /// transform per instance, not a second copy of the clip.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -563,6 +563,27 @@ impl Vec4Array {
         true
     }
 
+    /// [`Self::reserve`], with what it held copied into the new one.
+    fn grow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, count: usize) -> bool {
+        let old = self.texture.take();
+        if !self.reserve(device, count) {
+            self.texture = old;
+            return false;
+        }
+        if let (Some(old), Some(new)) = (old, &self.texture) {
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("vertex vec4 array"),
+            });
+            encoder.copy_texture_to_texture(
+                old.texture.as_image_copy(),
+                new.texture.as_image_copy(),
+                old.texture.size(),
+            );
+            queue.submit([encoder.finish()]);
+        }
+        true
+    }
+
     /// Writes `data` at texel offset `first`.
     fn upload_at(&self, queue: &wgpu::Queue, first: u32, data: &[[f32; 4]]) {
         if !data.is_empty() {
@@ -588,148 +609,179 @@ impl Vec4Array {
     }
 }
 
-/// Position frames appended to the joint texture, shared by mesh and clip,
-/// each with the bake it poses.
-#[derive(Clone, Default)]
-pub(crate) struct VertexBakes {
+/// A mesh, its revision and the clip whose frames pose its vertices.
+type VertexKey = (usize, u64, u32);
+
+/// A bake's first texel in the baked texture, and what lies there.
+struct Placed {
+    at: usize,
+    clip: BakedClip,
+    /// A clip's content hash; 0 for a mesh's position frames.
+    hash: u64,
+    /// The texels it takes: whole slots of three.
+    size: usize,
+}
+
+/// The most texels the baked texture holds: [`MAX_JOINTS`] joints of three,
+/// and as many texels of position frames as [`MAX_JOINTS`].
+const MAX_BAKED: usize = 4 * MAX_JOINTS;
+
+/// Where each baked clip, and each mesh's position frames over one, lies in
+/// the baked texture. Each is made and written once and stays where it is:
+/// who plays what turns from frame to frame in a crowd, and a layout that
+/// followed would skin and send all of them again. All are placed anew only
+/// when the texture is full and those in use fill at most half of it.
+#[derive(Default)]
+pub(crate) struct BakeCache {
     scene: u64,
-    offsets: std::collections::BTreeMap<(usize, u64, usize), (usize, BakedClip)>,
-    len: usize,
+    clips: std::collections::BTreeMap<u32, Placed>,
+    vertices: std::collections::BTreeMap<VertexKey, Placed>,
+    /// The first texel nothing was placed at.
+    end: usize,
+    /// Placed and not yet written.
+    fresh_clips: Vec<u32>,
+    fresh_vertices: Vec<VertexKey>,
+    /// The joints of the clips in use.
+    drawn: usize,
 }
 
-impl PartialEq for VertexBakes {
-    fn eq(&self, other: &Self) -> bool {
-        (self.scene, self.len) == (other.scene, other.len)
-            && self.offsets.len() == other.offsets.len()
-            && (self.offsets.iter().zip(&other.offsets))
-                .all(|((a, (at, clip)), (b, (to, bake)))| a == b && at == to && clip.same(bake))
-    }
-}
-
-impl VertexBakes {
-    /// It, while every mesh and bake it holds is still `scene`'s; else none.
-    pub fn kept(self, scene: &crate::RenderScene) -> Self {
+impl BakeCache {
+    /// Places the clips in `used` that have no place yet, in a texture of
+    /// `capacity` texels, and forgets what `scene` no longer holds.
+    pub fn place(
+        &mut self,
+        scene: &crate::RenderScene,
+        used: &std::collections::BTreeSet<u32>,
+        capacity: usize,
+    ) {
         let clips = &scene.objects.baked_clips;
-        let holds = self.scene == scene.id()
-            && self
-                .offsets
-                .iter()
-                .all(|(&(mesh, revision, id), (_, bake))| {
-                    scene.skins().get(mesh).is_some_and(Option::is_some)
-                        && scene.mesh_revision(mesh) == revision
-                        && clips.get(id).is_some_and(|c| c.same(bake))
-                });
-        if holds { self } else { Self::default() }
+        if self.scene != scene.id() {
+            *self = Self {
+                scene: scene.id(),
+                ..Self::default()
+            };
+        }
+        let holds = |id: u32, p: &Placed| clips.get(id as usize).is_some_and(|c| c.same(&p.clip));
+        self.clips.retain(|&id, p| holds(id, p));
+        self.vertices.retain(|&(mesh, revision, id), p| {
+            scene.skins().get(mesh).is_some_and(Option::is_some)
+                && scene.mesh_revision(mesh) == revision
+                && holds(id, p)
+        });
+        let size = |id: &u32| clips[*id as usize].frames.len() * 3;
+        let all: usize = used.iter().map(size).sum();
+        let missing = used.iter().filter(|id| !self.clips.contains_key(id));
+        let end = self.end + missing.map(size).sum::<usize>();
+        let full = end + (MAX_JOINTS - self.posed()) > MAX_BAKED;
+        let posed = self.vertices.iter().filter(|(k, _)| used.contains(&k.2));
+        let live = all + posed.map(|(_, p)| p.size).sum::<usize>();
+        if full || (end > capacity && live * 2 <= capacity) {
+            self.clips.clear();
+            self.vertices.clear();
+            self.end = 0;
+        }
+        self.drawn = all / 3;
+        for &id in used {
+            if self.clips.contains_key(&id) {
+                continue;
+            }
+            let clip = clips[id as usize].clone();
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            std::hash::Hash::hash(&clip.joints, &mut hasher);
+            std::hash::Hash::hash(bytemuck::cast_slice::<_, u8>(&clip.frames), &mut hasher);
+            let placed = Placed {
+                at: self.end,
+                hash: std::hash::Hasher::finish(&hasher),
+                size: size(&id),
+                clip,
+            };
+            self.end += placed.size;
+            self.clips.insert(id, placed);
+            self.fresh_clips.push(id);
+        }
     }
 
+    /// The texels its position frames take.
+    fn posed(&self) -> usize {
+        self.vertices.values().map(|p| p.size).sum()
+    }
+
+    /// The first texel of `mesh`'s position frames over `clip`, `count`
+    /// texels, placed now where they have no place. `None`: no room.
     pub fn reserve(
         &mut self,
         scene: &crate::RenderScene,
         mesh: usize,
-        clip: usize,
+        clip: u32,
         count: usize,
     ) -> Option<usize> {
         let key = (mesh, scene.mesh_revision(mesh), clip);
-        if let Some(&(offset, _)) = self.offsets.get(&key) {
-            return Some(offset);
+        if let Some(p) = self.vertices.get(&key) {
+            return Some(p.at);
         }
         // At most 16 MiB of optional RGBA32F texels beyond the joint data.
-        if count > MAX_JOINTS - self.len {
+        let size = count.next_multiple_of(3);
+        if size > MAX_JOINTS - self.posed() {
             return None;
         }
-        let offset = self.len;
-        let bake = scene.objects.baked_clips[clip].clone();
-        self.offsets.insert(key, (offset, bake));
-        self.scene = scene.id();
-        self.len += count;
-        Some(offset)
+        let placed = Placed {
+            at: self.end,
+            clip: scene.objects.baked_clips[clip as usize].clone(),
+            hash: 0,
+            size,
+        };
+        self.end += size;
+        self.fresh_vertices.push(key);
+        Some(self.vertices.entry(key).or_insert(placed).at)
     }
 
-    pub fn positions(&self, scene: &crate::RenderScene) -> Vec<[f32; 4]> {
-        let mut data = vec![[0.0; 4]; self.len];
-        for (&(mesh, ..), &(offset, ref clip)) in &self.offsets {
-            let vertices = &scene.meshes()[mesh].vertices;
-            let skin = scene.skins()[mesh].as_ref().unwrap();
-            let frames = clip.frames.chunks_exact(clip.joints as usize);
-            for (palette, row) in frames.zip(data[offset..].chunks_exact_mut(vertices.len())) {
-                for (i, vertex) in vertices.iter().enumerate() {
-                    let p = Vec3::from(vertex.position);
-                    let weights = skin.weights[i];
-                    let total: f32 = weights.iter().sum();
-                    let mut posed = Vec3::ZERO;
-                    if total < 1e-6 {
-                        posed = p;
-                    } else {
-                        for (j, w) in skin.joints[i].into_iter().zip(weights) {
-                            if w != 0.0 {
-                                posed += palette[(j as usize).min(palette.len() - 1)]
-                                    .transform_point3(p)
-                                    * (w / total);
-                            }
-                        }
-                    }
-                    row[i] = posed.extend(1.0).to_array();
-                }
-            }
-        }
-        data
-    }
-}
-
-/// Active bakes and their stable offsets until the set or its contents change.
-#[derive(Default)]
-struct BakeCache {
-    vat: VertexBakes,
-    clips: Vec<(u32, BakedClip)>,
-    offsets: std::collections::BTreeMap<u32, usize>,
-    hashes: std::collections::BTreeMap<u32, u64>,
-    len: usize,
-}
-
-impl BakeCache {
-    fn update(
-        &mut self,
-        clips: &[BakedClip],
-        used: &std::collections::BTreeSet<u32>,
-        vat: VertexBakes,
-    ) -> Option<Vec<[[f32; 4]; 3]>> {
-        if self.vat == vat
-            && self.clips.len() == used.len()
-            && self
-                .clips
-                .iter()
-                .zip(used)
-                .all(|((id, clip), next)| id == next && clip.same(&clips[*next as usize]))
-        {
-            return None;
-        }
-        self.vat = vat;
-        self.clips.clear();
-        self.offsets.clear();
-        self.hashes.clear();
-        let mut matrices = Vec::new();
-        for &id in used {
-            let clip = &clips[id as usize];
-            self.offsets.insert(id, matrices.len());
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            std::hash::Hash::hash(&clip.joints, &mut hasher);
-            std::hash::Hash::hash(bytemuck::cast_slice::<_, u8>(&clip.frames), &mut hasher);
-            self.hashes.insert(id, std::hash::Hasher::finish(&hasher));
+    /// The first texel and the texels of each bake placed and not yet written.
+    pub fn take_fresh(&mut self, scene: &crate::RenderScene) -> Vec<(usize, Vec<[f32; 4]>)> {
+        let clips = std::mem::take(&mut self.fresh_clips).into_iter();
+        let vertices = std::mem::take(&mut self.fresh_vertices).into_iter();
+        let clips = clips.filter_map(|id| {
+            let p = self.clips.get(&id)?;
             // Pack affine 4x4 joint matrices as 3 transposed rows (48 B vs 64 B),
             // cutting baked clip VRAM and crowd vertex texture loads by 25%.
-            matrices.extend(clip.frames.iter().map(|m| {
+            let rows = p.clip.frames.iter().flat_map(|m| {
                 let c = m.to_cols_array_2d();
-                [
-                    [c[0][0], c[1][0], c[2][0], c[3][0]],
-                    [c[0][1], c[1][1], c[2][1], c[3][1]],
-                    [c[0][2], c[1][2], c[2][2], c[3][2]],
-                ]
-            }));
-            self.clips.push((id, clip.clone()));
-        }
-        self.len = matrices.len();
-        Some(matrices)
+                [0, 1, 2].map(|r| [c[0][r], c[1][r], c[2][r], c[3][r]])
+            });
+            Some((p.at, rows.collect()))
+        });
+        let vertices = vertices.filter_map(|key| {
+            let p = self.vertices.get(&key)?;
+            Some((p.at, posed_frames(scene, key.0, &p.clip)))
+        });
+        clips.chain(vertices).collect()
     }
+}
+
+/// `mesh`'s vertices posed by each frame of `clip`, one frame after another.
+fn posed_frames(scene: &crate::RenderScene, mesh: usize, clip: &BakedClip) -> Vec<[f32; 4]> {
+    let vertices = &scene.meshes()[mesh].vertices;
+    let skin = scene.skins()[mesh].as_ref().unwrap();
+    let mut data = Vec::with_capacity(clip.frame_count() * vertices.len());
+    for palette in clip.frames.chunks_exact(clip.joints as usize) {
+        for (i, vertex) in vertices.iter().enumerate() {
+            let p = Vec3::from(vertex.position);
+            let weights = skin.weights[i];
+            let total: f32 = weights.iter().sum();
+            let mut posed = Vec3::ZERO;
+            if total < 1e-6 {
+                posed = p;
+            } else {
+                for (j, w) in skin.joints[i].into_iter().zip(weights) {
+                    if w != 0.0 {
+                        posed += palette[(j as usize).min(palette.len() - 1)].transform_point3(p)
+                            * (w / total);
+                    }
+                }
+            }
+            data.push(posed.extend(1.0).to_array());
+        }
+    }
+    data
 }
 
 /// Dynamic joints, morph deltas and persistent baked clips on the GPU.
@@ -737,7 +789,7 @@ pub(crate) struct GpuPalette {
     palette: Vec4Array,
     morphs: Vec4Array,
     baked: Vec4Array,
-    bakes: BakeCache,
+    pub bakes: BakeCache,
     pub bind_group: Option<wgpu::BindGroup>,
 }
 
@@ -766,49 +818,48 @@ impl GpuPalette {
         GpuPalette {
             palette: Vec4Array::new(wgpu::TextureUsages::STORAGE_BINDING),
             morphs: Vec4Array::new(wgpu::TextureUsages::empty()),
-            baked: Vec4Array::new(wgpu::TextureUsages::empty()),
+            baked: Vec4Array::new(wgpu::TextureUsages::COPY_SRC),
             bakes: BakeCache::default(),
             bind_group: None,
         }
     }
 
-    /// Upload immutable data only when its active set changes. Recreated
-    /// storage invalidates the group, which `write` binds with the dynamic data.
-    pub fn prepare_bakes(
+    /// Places the clips in `used` in the baked texture ([`BakeCache::place`]).
+    pub fn place_bakes(
+        &mut self,
+        scene: &crate::RenderScene,
+        used: &std::collections::BTreeSet<u32>,
+    ) {
+        self.bakes.place(scene, used, self.baked.capacity as usize);
+    }
+
+    /// Writes the bakes placed since the last time. Recreated storage
+    /// invalidates the group, which `write` binds with the dynamic data.
+    pub fn write_bakes(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         scene: &crate::RenderScene,
-        used: &std::collections::BTreeSet<u32>,
-        vat: VertexBakes,
     ) {
-        if let Some(matrices) = self.bakes.update(&scene.objects.baked_clips, used, vat) {
-            let positions = self.bakes.vat.positions(scene);
-            if self
-                .baked
-                .reserve(device, matrices.len() * 3 + positions.len())
-            {
-                self.bind_group = None;
-            }
-            self.baked
-                .upload(queue, bytemuck::cast_slice(&matrices), &positions);
-        }
-        if self.baked.reserve(device, 0) {
+        if self.baked.grow(device, queue, self.bakes.end) {
             self.bind_group = None;
+        }
+        for (at, texels) in self.bakes.take_fresh(scene) {
+            self.baked.upload_at(queue, at as u32, &texels);
         }
     }
 
     pub fn baked_offset(&self, clip: u32) -> usize {
-        self.bakes.offsets[&clip]
+        self.bakes.clips[&clip].at / 3
     }
 
-    /// Cached content hash for baked `clip` (computed only when active bakes change).
+    /// Content hash of baked `clip`, computed once as it is placed.
     pub fn baked_hash(&self, clip: u32) -> u64 {
-        self.bakes.hashes.get(&clip).copied().unwrap_or(0)
+        self.bakes.clips.get(&clip).map_or(0, |p| p.hash)
     }
 
     pub fn baked_len(&self) -> usize {
-        self.bakes.len
+        self.bakes.drawn
     }
 
     /// Uploads only the CPU-populated joint/weight slots (skipping GPU-only
@@ -1135,4 +1186,63 @@ fn a_morphing_instances_box_follows_its_pose() {
     }
     // As small as the eye it holds, or it would never be culled.
     assert!((hi - lo).max_element() < 0.08, "{lo}..{hi}");
+}
+
+/// Ways this could fail: one man changing clip writes every bake again, a
+/// bake moves under those who play it, two in use overlap, a clip changed in
+/// place keeps its old frames, or the dead are never cleared away.
+#[test]
+fn a_bake_is_written_once_and_stays_while_others_come_and_go() {
+    use std::collections::BTreeSet;
+    let mut scene = crate::RenderScene::new();
+    let clip = |frames: usize| BakedClip {
+        joints: 2,
+        frames: vec![Mat4::from_scale(Vec3::splat(frames as f32)); 2 * frames].into(),
+        of: None,
+    };
+    scene.objects.baked_clips = (2..8).map(clip).collect();
+    let vertex = crate::Vertex::default();
+    let mesh = scene.add_skinned_mesh(
+        crate::MeshData {
+            vertices: vec![vertex; 4],
+            indices: vec![0, 1, 2],
+        },
+        SkinData {
+            joints: vec![[0; 4]; 4],
+            weights: vec![[1.0, 0.0, 0.0, 0.0]; 4],
+        },
+    );
+    let mut bakes = BakeCache::default();
+    let mut play = |scene: &crate::RenderScene, used: &[u32], posed: &[u32], capacity| {
+        bakes.place(scene, &BTreeSet::from_iter(used.iter().copied()), capacity);
+        for &id in posed {
+            let count = 4 * scene.objects.baked_clips[id as usize].frame_count();
+            bakes.reserve(scene, mesh.index(), id, count).unwrap();
+        }
+        let mut spans: Vec<_> = (bakes.clips.values().chain(bakes.vertices.values()))
+            .map(|p| (p.at, p.at + p.size))
+            .collect();
+        spans.sort_unstable();
+        assert!(spans.windows(2).all(|w| w[0].1 <= w[1].0), "{spans:?}");
+        assert!(spans.iter().all(|s| s.0 % 3 == 0));
+        let at: Vec<usize> = used.iter().map(|id| bakes.clips[id].at).collect();
+        (at, bakes.take_fresh(scene))
+    };
+    let (first, written) = play(&scene, &[1, 3], &[1], 1000);
+    assert_eq!(written.len(), 3);
+    assert!(play(&scene, &[1, 3], &[1], 1000).1.is_empty());
+    // One comes that sorts before both; then he goes, and comes again.
+    let (at, written) = play(&scene, &[0, 1, 3], &[1], 1000);
+    assert_eq!((&at[1..], written.len()), (&first[..], 1));
+    assert_eq!((written[0].0, written[0].1.len()), (at[0], 2 * 2 * 3));
+    assert!(play(&scene, &[3], &[], 1000).1.is_empty());
+    assert!(play(&scene, &[0, 1, 3], &[1], 1000).1.is_empty());
+    // A clip changed in place is written again, with what it poses.
+    scene.objects.baked_clips[1] = clip(9);
+    let (_, written) = play(&scene, &[1, 3], &[1], 1000);
+    assert_eq!(written.len(), 2);
+    assert_eq!(written[0].1[0][0], 9.0);
+    // Full of the dead: those in use alone are placed anew.
+    let (at, written) = play(&scene, &[3, 5], &[], 180);
+    assert_eq!((at, written.len()), (vec![0, 30], 2));
 }

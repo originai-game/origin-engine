@@ -5,17 +5,16 @@
 
 use super::CrowdFrame;
 use crate::RenderScene;
-use crate::skin::VertexBakes;
+use crate::skin::BakeCache;
 
+/// Gives each clip row of `frame` its position frames' place in `bakes`,
+/// which has placed the clips.
 pub(crate) fn plan(
     scene: &RenderScene,
     frame: &mut CrowdFrame,
-    first: usize,
+    bakes: &mut BakeCache,
     eligible: impl Fn(usize) -> bool,
-) -> VertexBakes {
-    // What the last plan placed stays where it is: who plays what turns from
-    // frame to frame, and a plan that followed would skin the frames again.
-    let mut plan = std::mem::take(&mut frame.vat).kept(scene);
+) {
     let ends: Vec<usize> = (frame.crowds.iter().skip(1))
         .map(|c| c.info[3] as usize)
         .chain([frame.clips.len()])
@@ -36,25 +35,23 @@ pub(crate) fn plan(
             let mesh = draw.mesh;
             let skin = scene.skins()[mesh].as_ref().unwrap();
             let stride = skin.weights.len();
-            let ids = frame.clip_ids[base..end].iter().map(|&id| id as usize);
-            for (id, row) in ids.zip(&mut frame.clips[base..end]) {
+            let ids = frame.clip_ids[base..end].iter();
+            for (&id, row) in ids.zip(&mut frame.clips[base..end]) {
                 let frames = row.info[2] as usize;
                 // A clip used only as a previous or outgoing pose goes
                 // through joint skinning, never through the VAT fetch.
                 if row.info[3] == 0 || stride == 0 {
                     continue;
                 }
-                let Some(offset) = plan.reserve(scene, mesh, id, stride.saturating_mul(frames))
+                let Some(offset) = bakes.reserve(scene, mesh, id, stride.saturating_mul(frames))
                 else {
                     continue;
                 };
-                row.vat[level] = (first + offset) as u32;
+                row.vat[level] = offset as u32;
                 c.vertices[level] = stride as u32;
             }
         }
     }
-    frame.vat = plan.clone();
-    plan
 }
 
 #[test]
@@ -139,8 +136,12 @@ fn shared_frames_keep_fractional_phase_and_unweighted_vertices() {
     frame.place_clips(&|id| [0, 4][id as usize]);
     let cut = super::record(&frame.members[0], &frame.clips, 0, 1);
     assert_eq!(cut.morph1, [1., 7., 0.75, -3.]);
-    let data = plan(&scene, &mut frame, 39, |_| true).positions(&scene);
-    assert_eq!(data.len(), 6);
+    let mut bakes = BakeCache::default();
+    bakes.place(&scene, &[0, 1].into(), 0);
+    plan(&scene, &mut frame, &mut bakes, |_| true);
+    let written = bakes.take_fresh(&scene);
+    let (at, data) = written.last().unwrap();
+    assert_eq!((written.len(), *at, data.len()), (3, 39, 6));
     assert_eq!(frame.clips[0].vat[0], 39);
     assert_eq!(frame.clips[1].vat[0], 0);
     assert_eq!(frame.clips[2].vat[0], 39);

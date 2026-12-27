@@ -458,8 +458,6 @@ pub(crate) struct CrowdFrame {
     pub clip_ids: Vec<u32>,
     /// Kept from frame to frame: a mesh's box over a clip, by both.
     boxes: std::collections::HashMap<(usize, u32), ClipBox>,
-    /// The position frames the last `vat::plan` placed.
-    vat: crate::skin::VertexBakes,
 }
 
 /// A mesh's box over a clip, and what it was measured from: the mesh's
