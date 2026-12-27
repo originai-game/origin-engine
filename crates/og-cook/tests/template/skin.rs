@@ -37,6 +37,20 @@ fn authored_levels_keep_their_own_skin_and_all_weight_sets_participate() {
         "VEC4",
     );
     attr(bytemuck::cast_slice(&[[0f32, 0., 0.25]; 3]), 5126, "VEC3");
+    // Two individually tiny movements can add up. The larger target in
+    // slot zero must not determine the precision of the other slots.
+    attr(
+        bytemuck::cast_slice(&[[0f32, -0.000007, 0.]; 3]),
+        5126,
+        "VEC3",
+    );
+    attr(
+        bytemuck::cast_slice(&[[0.04f32, 0., -0.012]; 3]),
+        5126,
+        "VEC3",
+    );
+    accessors[8]["min"] = json!([0, -0.000007, 0]);
+    accessors[8]["max"] = json!([0, -0.000007, 0]);
     accessors[7]["min"] = json!([0, 0, 0.25]);
     accessors[7]["max"] = json!([0, 0, 0.25]);
     accessors[0]["min"] = json!([0, 0, 0]);
@@ -44,8 +58,8 @@ fn authored_levels_keep_their_own_skin_and_all_weight_sets_participate() {
     let source = json!({
         "asset":{"version":"2.0"},"extensionsUsed":["MSFT_lod"],
         "buffers":[{"uri":"mesh.bin","byteLength":bytes.len()}],"bufferViews":views,"accessors":accessors,
-        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},"targets":[{"POSITION":0}]}]},
-                  {"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":3,"WEIGHTS_0":4,"JOINTS_1":5,"WEIGHTS_1":6},"targets":[{"POSITION":7}]}]}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},"targets":[{"POSITION":0},{"POSITION":8},{"POSITION":8},{"NORMAL":9}]}]},
+                  {"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":3,"WEIGHTS_0":4,"JOINTS_1":5,"WEIGHTS_1":6},"targets":[{"POSITION":7},{"POSITION":8},{"POSITION":8},{"NORMAL":9}]}]}],
         "nodes":[{"children":[1,2,3,4,5]},{},{},{},{},{},
                  {"mesh":0,"skin":0,"extensions":{"MSFT_lod":{"ids":[7]}}},{"mesh":1,"skin":0},
                  {"name":"unused"},{"name":"rig-root","children":[0]}],
@@ -77,7 +91,19 @@ fn authored_levels_keep_their_own_skin_and_all_weight_sets_participate() {
     assert_eq!(stream.joints.len(), 6);
     assert_eq!(stream.joints.iter().filter(|j| j[0] == 0).count(), 3);
     for (j, delta) in stream.joints.iter().zip(&animation.morphs[0].positions[0]) {
-        assert_eq!(delta.z, if j[0] == 0 { 0.0 } else { 0.25 });
+        if j[0] == 0 {
+            assert_eq!(delta.z, 0.0);
+        } else {
+            // The full and coarse levels share a one-metre signed range.
+            assert!((delta.z - 0.25).abs() <= 0.5 / 32767.);
+        }
+    }
+    let morph = &animation.morphs[0];
+    for v in 0..6 {
+        let combined = morph.positions[1][v].y + morph.positions[2][v].y;
+        assert!((combined + 0.000014).abs() < 1e-9);
+        let n = morph.normals.as_ref().unwrap()[3][v];
+        assert!((n.x - 0.04).abs() < 1e-6 && (n.z + 0.012).abs() < 0.00025);
     }
     for (j, w) in stream
         .joints
