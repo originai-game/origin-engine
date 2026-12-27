@@ -13,6 +13,7 @@ pub(super) struct PrepareWorldInputs<'a> {
     pub probes: &'a probes::ProbeFrame,
     pub camera: &'a Camera,
     pub cam: &'a frame::CameraFrame,
+    pub aspect: f32,
     pub view_frustum: &'a Frustum,
     pub crowd_frame: &'a crate::crowd::CrowdFrame,
     pub cpu_cards: &'a (Vec<(u32, u32, u32)>, Vec<crate::skin::SkinnedInstanceGpu>),
@@ -39,6 +40,7 @@ impl Renderer {
             probes,
             camera,
             cam,
+            aspect,
             view_frustum,
             crowd_frame,
             cpu_cards,
@@ -87,6 +89,14 @@ impl Renderer {
         // The canopy each cover holds: the covers after it, the blades and
         // the cover field grow by it.
         let canopies = self.world.cover_field.canopies(scene);
+        let cascades = self.frame_cascades(scene).clamp(1, crate::MAX_CASCADES);
+        let texels = crate::shadow_fit::cascade_texels(
+            camera,
+            aspect,
+            cascades as usize,
+            scene.lighting.light.max_shadow_distance,
+            self.info.shadow_map_size,
+        );
         let scatter_batches = match self.world.scatter.get_mut() {
             Some(scatter) => {
                 let materials = &self.rw.cache.materials;
@@ -98,6 +108,7 @@ impl Renderer {
                     probes,
                     camera.position,
                     (cam.view_proj, self.height, scene.objects.lod_bias),
+                    texels,
                     prev_view_proj,
                     (self.world.wind_field.lean_cap(), self.world.trample.grid()),
                     |m| materials.get(m).map(|g| (g.side, g.occluder)),

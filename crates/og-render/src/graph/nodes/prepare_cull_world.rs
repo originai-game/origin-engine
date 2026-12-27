@@ -160,6 +160,7 @@ impl Renderer {
             probes: &prep.probe_frame,
             camera: &prep.camera,
             cam: &prep.cam,
+            aspect: prep.aspect,
             view_frustum: &prep.view_frustum,
             crowd_frame: &prep.crowd_frame,
             cpu_cards: &prep.cpu_cards,
