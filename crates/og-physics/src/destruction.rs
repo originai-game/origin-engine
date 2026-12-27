@@ -111,6 +111,23 @@ pub struct Instance {
     /// Saved with the instance so a capped solve resumes identically after restore.
     pub impulses: Vec<(u8, u32, AngLin6)>,
     pub supports: Vec<Support>,
+    pending: Option<Box<(Problem, stress::Progress)>>,
+}
+
+/// Only one solve can exhaust a tick's budget. A new hit, a change of
+/// supports or different loads invalidate its search direction, even when
+/// the number of joints hasn't changed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Problem {
+    nodes: Vec<u32>,
+    joints: Vec<(u8, u32, f32)>,
+    gravity: Vec3,
+    scale: f32,
+    density: f32,
+    friction: f32,
+    masonry: bool,
+    iterations: u32,
+    supports: Vec<Support>,
 }
 
 impl Instance {
@@ -126,6 +143,7 @@ impl Instance {
             dirty: false,
             impulses: Vec::new(),
             supports: Vec::new(),
+            pending: None,
         }
     }
 
@@ -303,10 +321,8 @@ impl Instance {
     /// took damage (the graph is at rest).
     ///
     /// `budget` is the tick's solver work left, in bond-iterations (one
-    /// iteration over one bond): a solve takes what it used, and none
-    /// starts once it is spent, leaving `dirty` for the next tick. A tick's
-    /// stress work is so at most its budget plus one solve's cap (six
-    /// iterations a bond), whatever breaks.
+    /// iteration over one bond). Finish the current iteration, then resume
+    /// next tick. Never apply damage from a half-finished solve.
     #[allow(clippy::too_many_arguments)]
     pub fn stress(
         &mut self,
@@ -346,6 +362,7 @@ impl Instance {
             }
         }
         if nodes.is_empty() {
+            self.pending.take_if(|p| p.0.supports.is_empty());
             self.dirty = false;
             return 0;
         }
@@ -433,16 +450,53 @@ impl Instance {
                 }
             })
             .collect();
-        let (taken, owed) = sp.solve(&mut j, &loads, iterations, 1e-2);
+        let graph = Problem {
+            nodes: node_of,
+            joints: which
+                .iter()
+                .map(|&(k, i)| {
+                    (
+                        k,
+                        i,
+                        match k {
+                            0 => self.bonds[i as usize],
+                            1 => self.anchors[i as usize],
+                            _ => 1.0,
+                        },
+                    )
+                })
+                .collect(),
+            gravity,
+            scale,
+            density: m.density,
+            friction: m.limits.friction,
+            masonry: m.limits.masonry(),
+            iterations,
+            supports: supports.to_vec(),
+        };
+        let resume = self
+            .pending
+            .take_if(|p| {
+                p.0.nodes == graph.nodes || (supports.is_empty() && p.0.supports.is_empty())
+            })
+            .filter(|p| p.0 == graph)
+            .map(|p| p.1);
+        let (held, owed) = match sp.solve(&mut j, &loads, iterations, budget, resume) {
+            Ok(answer) => answer,
+            Err(work) => {
+                self.pending = Some(Box::new((graph, work)));
+                self.dirty = true;
+                return 0;
+            }
+        };
         self.impulses.clear();
         for (&(kind, idx), &impulse) in which.iter().zip(&j) {
             self.impulses.push((kind, idx, impulse));
         }
-        *budget = budget.saturating_sub(u64::from(taken.unsigned_abs()) * bonds.len() as u64);
         // Run to its own end without an answer, there is none: it comes apart
         // at the joints asked most for what they cannot carry.
         let most = owed.iter().copied().fold(0.0, f32::max);
-        let parts = |k: usize| taken < 0 && iterations == 0 && most > 0.0 && owed[k] >= 0.5 * most;
+        let parts = |k: usize| !held && iterations == 0 && most > 0.0 && owed[k] >= 0.5 * most;
         let mut broke = 0;
         let mut damaged = false;
         for (k, (kind, idx)) in which.iter().enumerate() {
@@ -487,7 +541,7 @@ impl Instance {
                 broke += 1;
             }
         }
-        self.dirty = damaged || taken < 0;
+        self.dirty = damaged || !held;
         broke
     }
 }
