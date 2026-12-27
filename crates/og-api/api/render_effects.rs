@@ -591,7 +591,7 @@ pub struct LensFlare {
     pub lights: f32,
 }
 
-/// Bounced diffuse light: a grid of probes ahead of the camera in cascades (RenderSettings.giCascades, each twice as coarse and far as the one before), each casting rays (RenderSettings.giRays) through a simplified copy of the scene (meshes and terrains) every few frames, gathers light from every side, the sky included, so every lit surface takes the light the scene around it sends and the sky it sees, its shadowed sides and rooms dark. Where RenderSettings.screenSpaceGi draws (the high preset), screen-space rays add the near detail the probes are too coarse for. An IrradianceRegion's probes win inside its box. Read after each tick; never affects simulation.
+/// Bounced diffuse light: a grid of probes ahead of the camera in cascades (RenderSettings.giCascades, each twice as coarse and far as the one before), each casting rays (RenderSettings.giRays) through a simplified copy of the scene (meshes and terrains) every few frames, gathers light from every side, the sky included, so every lit surface takes the light the scene around it sends and the sky it sees, its shadowed sides and rooms dark. Where RenderSettings.screenSpaceGi draws (by default and in the high preset), screen-space rays add the near detail the probes are too coarse for. An IrradianceRegion's probes win inside its box. Read after each tick; never affects simulation.
 /// On by default: a 3D world that never names it draws it at these defaults, with no world or save state; `enabled: false` turns it off. Initially off in a 2D project. Past the cascades, without it, and where the quality or the device draws none, surfaces take the sky's light occluded by ambient occlusion alone.
 #[og::resource]
 #[og::split(render3d)]

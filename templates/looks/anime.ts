@@ -16,6 +16,7 @@ export default file.look({
     outlineColor: "#141028",
   },
   RenderSettings: {
+    screenSpaceGi: false,
     toneMapping: "agx",
     agxContrast: 1.35,
     agxSaturation: 1.4,
