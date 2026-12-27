@@ -160,11 +160,12 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         draw,
         atmo,
         notes,
+        fx,
         ..
     } = rs;
     let layouts = &draw.atmo;
     let world_wind = crate::bind::wind::extract(world, scene, &layouts.air, h);
-    sky::extract(world, scene, layouts, world_wind);
+    sky::extract(world, scene, layouts, world_wind, fx.lifelike);
     weather::extract(world, scene, layouts, atmo, world_wind);
     fog_volumes(world, scene, layouts, h, notes);
 

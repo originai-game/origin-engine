@@ -67,6 +67,10 @@ pub struct Clouds {
     /// How dark their shadow falls on the world: 1 the shadow they cast, 0
     /// none (`clouds/shadow.rs`).
     pub shadows: f32,
+    /// Fair-weather clouds no game asked for: seen in the sky alone, they
+    /// neither shade nor dim the world until a weather closes them
+    /// ([`crate::WeatherLook::close`]).
+    pub unasked: bool,
     /// How long a heap lives, from forming to gone, in seconds of the clock
     /// (0: the clouds never change).
     pub lifetime: f32,
@@ -199,6 +203,7 @@ impl Default for Clouds {
             color: Vec3::ONE,
             detail: 0.35,
             shadows: 1.0,
+            unasked: false,
             lifetime: 900.0,
             seed: 1,
             flash: glam::Vec4::ZERO,

@@ -38,7 +38,11 @@ impl Clouds {
         let k = 1.0 - open;
         // (What the clouds passing over the sun hide is their shadow on
         // the world where they cast one, not a dimmer sun everywhere.)
-        let passing = 0.8 * k * (1.0 - self.shadows.clamp(0.0, 1.0));
+        let passing = if self.unasked {
+            0.0
+        } else {
+            0.8 * k * (1.0 - self.shadows.clamp(0.0, 1.0))
+        };
         let hidden = passing.max(self.closed()).min(1.0 - DECK_BEAM);
         (1.0 - hidden, self.under())
     }

@@ -5,7 +5,8 @@
 //! `RenderScene::default()`'s post stack, camera exposure, environment
 //! light, background and quality, and its RenderOptions' antialiasing to
 //! `RenderDesc::default()`'s; a 2D project's to `RenderScene::flat` over
-//! them and `Antialias::FLAT`.
+//! them and `Antialias::FLAT`. The clouds alone are the game's: og-render
+//! draws none a scene does not give it.
 //!
 //! Ways this could fail: an IDL default literal, or a profile's initial
 //! settings, changed without og-render's default (or the reverse); an
@@ -34,6 +35,9 @@ impl Hooks for NoAssets {
     }
 }
 
+/// The clouds of a world that names none ([`Look::clouds`]).
+const FAIR: Option<(f32, f32)> = Some((0.4, 0.0));
+
 /// What of a drawn scene the defaults decide.
 #[derive(Clone, Debug, PartialEq)]
 struct Look {
@@ -44,6 +48,8 @@ struct Look {
     quality: og_render::RenderQuality,
     /// Whether each mesh casts shadows, in the order they were spawned.
     casts: Vec<bool>,
+    /// The low clouds' cover and how dark their shadows fall.
+    clouds: Option<(f32, f32)>,
     /// Whether the weather lies on its surfaces (og.WeatherState).
     lies: bool,
 }
@@ -62,6 +68,7 @@ impl Look {
             casts: (scene.objects.instances.iter())
                 .map(|i| i.cast_shadows)
                 .collect(),
+            clouds: (scene.atmosphere.clouds).map(|c| (c.low.coverage, c.shadows)),
             lies: scene.atmosphere.surface_weather.is_some(),
         }
     }
@@ -125,7 +132,9 @@ fn drawn_after(options: Value, start: impl FnOnce(u32)) -> (Look, RenderDesc) {
 #[test]
 fn a_game_that_sets_nothing_draws_og_renders_default_frame() {
     let (look, desc) = drawn(json!({}));
-    assert_eq!(look, Look::of(&RenderScene::default()));
+    let mut expected = Look::of(&RenderScene::default());
+    expected.clouds = FAIR;
+    assert_eq!(look, expected);
     assert_eq!(desc.antialias, RenderDesc::default().antialias);
 }
 
@@ -160,6 +169,36 @@ fn rain_wets_the_lens_of_a_lifelike_3d_frame_alone() {
     assert_eq!(lens(json!({}), Some(("og.MaterialStyle", toon))), None);
     let flat = json!({ "project": { "profile": "2d" } });
     assert_eq!(lens(flat, None), None);
+}
+
+#[test]
+fn a_drawn_sky_has_fair_clouds_by_day_that_shade_nothing_until_a_game_names_them() {
+    let clouds = |options, writes: &[(&str, Value)]| {
+        let (look, _) = drawn_after(options, |engine| {
+            for (name, fields) in writes {
+                og_engine_write_resource(engine, (*name).into(), &wire(fields.clone())).unwrap();
+            }
+        });
+        look.clouds
+    };
+    let at = |hour: f64| {
+        let clock = json!({ "enabled": true, "speed": 0, "start": hour });
+        ("og.DayNight", clock)
+    };
+    let flat = json!({ "project": { "profile": "2d" } });
+    assert_eq!(clouds(json!({}), &[]), FAIR);
+    assert_eq!(clouds(json!({}), &[at(12.0)]), FAIR);
+    assert_eq!(clouds(json!({}), &[at(0.0)]), None);
+    let named = |fields: Value| ("og.Clouds", fields);
+    let night = clouds(json!({}), &[at(0.0), named(json!({ "lowCoverage": 0.6 }))]);
+    assert_eq!(night, Some((0.6, 1.0)));
+    let off = named(json!({ "enabled": false }));
+    assert_eq!(clouds(json!({}), &[off]), None);
+    let plain = ("og.RenderSettings", json!({ "sky": false }));
+    assert_eq!(clouds(json!({}), &[plain]), None);
+    let toon = ("og.MaterialStyle", json!({ "toon": true }));
+    assert_eq!(clouds(json!({}), &[toon]), None);
+    assert_eq!(clouds(flat, &[]), None);
 }
 
 #[test]
