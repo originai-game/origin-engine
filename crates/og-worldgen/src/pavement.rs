@@ -116,7 +116,7 @@ impl Road {
     }
 
     /// `[from, to]` from station to station.
-    fn steps(&self, [from, to]: [f64; 2]) -> Vec<[f64; 2]> {
+    pub(crate) fn steps(&self, [from, to]: [f64; 2]) -> Vec<[f64; 2]> {
         let mut at = vec![from];
         let within = |d: &f64| *d > from && *d < to;
         at.extend(self.line.stations.iter().map(|s| s.distance).filter(within));
@@ -175,7 +175,7 @@ pub struct Pavement {
     cells: BTreeMap<(i64, i64), Vec<(usize, usize)>>,
 }
 
-const CELL: f64 = 16.0;
+pub(crate) const CELL: f64 = 16.0;
 
 /// A segment of a road about a point.
 struct Near {

@@ -21,6 +21,7 @@ use glam::{Quat, Vec2, Vec3};
 use og_api::wire;
 use og_render_data::instances::{Instance, InstanceSet};
 use og_worldgen::place::{self, Band, Cluster, Exclusion, Ground, Layer};
+use og_worldgen::tracks::Rut;
 use og_worldgen::{Field, Lattice, Region};
 use serde_json::json;
 
@@ -179,6 +180,8 @@ struct Ground2 {
     /// Metres past the edge of the nearest road, when its stages laid one and
     /// a layer reads it.
     road: Option<Field<f32>>,
+    /// The same roads' wheel ruts, when a layer reads them.
+    ruts: Option<super::roads::Ruts>,
     holes: Option<(u32, Vec<u8>)>,
     /// True when projected onto a tiled generated terrain (`generate.tiles`).
     tiled: bool,
@@ -337,6 +340,7 @@ impl Ground2 {
             weights,
             plots: None,
             road: None,
+            ruts: None,
             holes,
             tiled: false,
         }
@@ -355,6 +359,12 @@ impl Ground2 {
             ScatterField::Road => {
                 return self.road.as_ref().ok_or_else(|| {
                     "scatter: field road needs a projected generated terrain whose roads stage laid a road"
+                        .to_string()
+                });
+            }
+            ScatterField::Rut => {
+                return self.ruts.as_ref().map(|(_, field)| field).ok_or_else(|| {
+                    "scatter: field rut needs a projected generated terrain whose roads stage laid a road"
                         .to_string()
                 });
             }
@@ -419,6 +429,60 @@ impl Ground2 {
 /// ground fields they name.
 type Layers<'g> = (Vec<Layer>, Vec<Field<f32>>, Vec<&'g Field<f32>>);
 
+/// Every field `l` names.
+fn reads(l: &ScatterLayer) -> impl Iterator<Item = &ScatterField> {
+    (l.density.iter().flatten().map(|b| &b.1.field))
+        .chain(
+            l.exclude
+                .iter()
+                .flatten()
+                .filter_map(|e| e.1.field.as_ref()),
+        )
+        .chain(&l.radius_field)
+        .chain(&l.scale_field)
+}
+
+/// Above 0.5 where `field` is under `within` and 0.5 where it is that, on a
+/// straight scale over all it holds: between samples it is read as the field
+/// is.
+fn at_most(field: &Field<f32>, within: f32) -> Field<f32> {
+    let most = (field.data.iter()).fold(f32::MIN_POSITIVE, |m, v| m.max((v - within).abs()));
+    Field {
+        region: field.region,
+        data: (field.data.iter())
+            .map(|v| 0.5 + 0.5 * (within - v) / most)
+            .collect(),
+    }
+}
+
+/// What lies within `within` metres of `ruts`: each a length of the bed, and
+/// of the ground either side of it.
+fn within_ruts(ruts: &[Rut], within: f32) -> Vec<Exclusion> {
+    /// Steps a length, so a copy is held only against those about it.
+    const STEPS: usize = 32;
+    let mut out = Vec::new();
+    if within < 0.0 {
+        return out;
+    }
+    for rut in ruts {
+        let last = rut.inner.len() - 1;
+        for from in (0..last).step_by(STEPS) {
+            let [inner, outer] =
+                [&rut.inner, &rut.outer].map(|edge| &edge[from..=(from + STEPS).min(last)]);
+            out.push(Exclusion::Polygon {
+                points: inner.iter().chain(outer.iter().rev()).copied().collect(),
+            });
+            if within > 0.0 {
+                out.extend([inner, outer].map(|edge| Exclusion::Path {
+                    points: edge.to_vec(),
+                    width: 2.0 * f64::from(within),
+                }));
+            }
+        }
+    }
+    out
+}
+
 /// `layers` as the place stage takes them, with the fields they read.
 fn layers<'g>(
     ground: &'g Ground2,
@@ -437,8 +501,10 @@ fn layers<'g>(
         })
     };
     let mut out = Vec::new();
-    // Densities are made after every named field, so their indices follow.
+    // Densities and masks are made after every named field, so their indices
+    // follow.
     let mut densities = Vec::new();
+    let mut masks = Vec::new();
     for (i, Desc(l, cook)) in layers.iter().enumerate() {
         let kind =
             u16::try_from(l.kind).map_err(|_| format!("scatter layer {i}: kind past 65535"))?;
@@ -462,6 +528,23 @@ fn layers<'g>(
                     f64::from(p.y) + ground.half[1],
                 ]
             };
+            if let Some(within) = field.within {
+                let of = field
+                    .field
+                    .as_ref()
+                    .filter(|_| e.kind == wire::PlaceExclusionKind::Mask && within.is_finite())
+                    .ok_or_else(|| {
+                        format!("scatter layer {i}: exclusion {j}: within, a finite number, is for a mask and its field")
+                    })?;
+                let index = index_of(of, &mut named)?;
+                match (&ground.ruts, of) {
+                    (Some((ruts, _)), ScatterField::Rut) if cook.gpu != Some(true) => {
+                        exclude.extend(within_ruts(ruts, within));
+                    }
+                    _ => masks.push((i, index, within)),
+                }
+                continue;
+            }
             exclude.push(match e.kind {
                 wire::PlaceExclusionKind::Mask => Exclusion::Mask {
                     field: index_of(
@@ -536,6 +619,14 @@ fn layers<'g>(
         let terms: Vec<(&Field<f32>, Band)> = terms.iter().map(|(f, b)| (named[*f], *b)).collect();
         made.push(place::density(ground.region, &terms)?);
         l.density = Some(named.len() + made.len() - 1);
+    }
+    for (layer, field, within) in masks {
+        made.push(at_most(named[field], within));
+        out[layer].exclude.push(Exclusion::Mask {
+            field: named.len() + made.len() - 1,
+            // The kernel's rounding between equal samples is no way off it.
+            threshold: 0.5 - 4.0 / 65_536.0,
+        });
     }
     Ok((out, made, named))
 }
@@ -710,9 +801,12 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
         let ground = match (surface, input.area) {
             (Some(f), _) => {
                 let mut ground = Ground2::of(f);
-                let mut bands = rules.iter().flat_map(|l| l.1.density.iter().flatten());
-                if bands.any(|b| b.1.field == ScatterField::Road) {
+                let read = |f| rules.iter().any(|l| reads(&l.1).any(|r| *r == f));
+                if read(ScatterField::Road) {
                     ground.road = super::roads::beside(f)?;
+                }
+                if read(ScatterField::Rut) {
+                    ground.ruts = super::roads::ruts(f)?;
                 }
                 ground
             }
