@@ -256,7 +256,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     let layouts = &draw.atmo;
     let physics = layouts.physics.as_ref();
     let reader = Reader::World(world);
-    let rows = water::rows(&reader, &layouts.water).unwrap_or_default();
+    let mut rows = water::rows(&reader, &layouts.water).unwrap_or_default();
     #[cfg(not(feature = "publish"))]
     for (e, _) in crate::present::fx::read_rows::<record::TerrainWater>(
         world,
@@ -276,7 +276,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
             reader,
             terrain_layout: draw.terrain.as_ref(),
         };
-        for row in &rows {
+        for row in &mut rows {
             let entity = Entity::from_bits(row.entity);
             let heights = physics
                 .and_then(|p| p.water_heights(entity))
@@ -286,6 +286,12 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                     heights: Arc::from(w.heights),
                 });
             let m = h.world_of(row.entity);
+            if let Form::Sea(sea) = &mut row.form {
+                let at = m.w_axis.truncate();
+                sea.seabed =
+                    crate::bind::seabed::under(terrain, ctx.terrain_layout, &ctx.reader, sea, at)
+                        .unwrap_or(0);
+            }
             let wakes = physics.and_then(|p| Some((p.water_wakes(entity)?, p.water_waves(entity))));
             let wakes = wakes.map(|(w, waves)| {
                 tracks(&w, m.w_axis.truncate(), &mut scene.effects.decals);

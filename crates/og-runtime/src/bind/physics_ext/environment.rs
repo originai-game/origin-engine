@@ -330,8 +330,11 @@ pub(crate) fn waters_cached(
         }
     };
     let mut parsed = Vec::with_capacity(rows.len());
-    for w in rows {
+    for mut w in rows {
         let pose = r.pose(Entity::from_bits(w.entity));
+        if let (Form::Sea(sea), Some((at, ..))) = (&mut w.form, pose) {
+            sea.seabed = crate::bind::seabed::under(terrains, terrain.as_ref(), r, sea, at)?;
+        }
         hash.write_u64(w.entity);
         hash.write_u64(w.key);
         hash_pose(&mut hash, pose);

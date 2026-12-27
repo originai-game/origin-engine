@@ -142,8 +142,11 @@ pub struct Sea {
     #[og::unit(m)]
     #[og::tunable]
     pub size: Vector2,
-    /// The og.Terrain whose heights are the sea's floor (0: none): the waves shoal and break over it, trains roll in on its shores and run up them, and the surf foams.
+    /// The og.Terrain whose heights are the sea's floor: the waves shoal and break over it, trains roll in on its shores and run up them, and the surf foams. 0: the terrain the sea lies on, of those whose ground reaches under it the one with the most ground there; a system asking og.physics of such a sea reads og.Terrain.
     pub seabed: Entity,
+    /// Whether it has a floor at all. false: the open sea, whatever terrain lies under it.
+    #[og::default(true)]
+    pub shoals: bool,
     /// How high the trains rolling in on the seabed's shores are, times a quarter of the sea's significant height (0: none; the waves still shoal).
     #[og::default(1)]
     #[og::min(0)]

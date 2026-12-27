@@ -28,6 +28,34 @@ pub(crate) struct Shores(RefCell<Vec<(u64, f32, Arc<Shore>)>>);
 /// How many fields are kept (a world rarely has more than one sea).
 const KEEP: usize = 4;
 
+/// The og.Terrain under a sea at `position`: the one it names, else, of those
+/// whose ground reaches below it, the one with the most ground in its extent
+/// (the first of equals). 0 without one, or for a sea that never shoals.
+pub(crate) fn under(
+    terrains: &TerrainState,
+    terrain_layout: Option<&Layout>,
+    r: &Reader<'_>,
+    sea: &crate::host::wire::record::Sea,
+    position: Vec3,
+) -> Result<u64, String> {
+    if !sea.shoals || sea.seabed != 0 {
+        return Ok(if sea.shoals { sea.seabed } else { 0 });
+    }
+    let mut widest = (0, 0.0);
+    for (e, bytes) in r.raw_rows(terrain_layout)? {
+        let grid = terrain_layout
+            .and_then(|l| grid_of(terrains, l, r, e, &bytes, position, sea.size, sea.endless));
+        let Some(grid) = grid.filter(|g| g.lowest(terrains) < position.y) else {
+            continue;
+        };
+        let ground = (grid.columns - 1) as f32 * (grid.rows - 1) as f32 * grid.cell * grid.cell;
+        if ground > widest.1 {
+            widest = (e, ground);
+        }
+    }
+    Ok(widest.0)
+}
+
 /// The seabed `Shore` field under a water surface at `position` (its rest
 /// level's world point) with horizontal extent (`size`, `endless`), backed by
 /// the `og.Terrain` entity `seabed_entity`. Zero JSON decoding: reads packed
@@ -45,11 +73,36 @@ pub(crate) fn shore_of(
         return None;
     }
     let layout = terrain_layout?;
-    let e = Entity::from_bits(seabed_entity);
-    let bytes = r.row_bytes(Some(layout), e)?;
-    let data = Row::new(layout, &bytes).uint("data")?;
+    let bytes = r.row_bytes(Some(layout), Entity::from_bits(seabed_entity))?;
+    let grid = grid_of(
+        terrains,
+        layout,
+        r,
+        seabed_entity,
+        &bytes,
+        position,
+        size,
+        endless,
+    )?;
+    shore(terrains, &grid, position.y)
+}
+
+/// The part of og.Terrain `terrain` (its component's `bytes`) in the extent of
+/// a sea at `position`.
+#[allow(clippy::too_many_arguments)]
+fn grid_of(
+    terrains: &TerrainState,
+    layout: &Layout,
+    r: &Reader<'_>,
+    terrain: u64,
+    bytes: &[u8],
+    position: Vec3,
+    size: Vec2,
+    endless: bool,
+) -> Option<SeabedGrid> {
+    let data = Row::new(layout, bytes).uint("data")?;
     let index = crate::world::assets::index_of(data as f64)?;
-    let (at, q, scale) = r.pose(e)?;
+    let (at, q, scale) = r.pose(Entity::from_bits(terrain))?;
     let m = Mat4::from_scale_rotation_translation(scale, q, at);
     let (lo, hi) = if endless {
         (Vec2::splat(-1e9), Vec2::splat(1e9))
@@ -57,8 +110,7 @@ pub(crate) fn shore_of(
         let centre = Vec2::new(position.x, position.z);
         (centre - size * 0.5, centre + size * 0.5)
     };
-    let grid = crate::bind::terrain::seabed_grid(terrains, index, m, lo, hi)?;
-    shore(terrains, &grid, position.y)
+    crate::bind::terrain::seabed_grid(terrains, index, m, lo, hi)
 }
 
 /// The seabed's field under a rest level of `level`: cached, or made from
