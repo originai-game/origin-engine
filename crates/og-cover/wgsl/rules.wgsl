@@ -91,11 +91,15 @@ fn cover_grows(k: u32, x: i32, z: i32, height: u32) -> vec2<u32> {
   var y = 0;
   if (height != COVER_NONE) { y = cover_sample(height, x, z); }
   if (cover_cleared(x, y, z)) { return vec2<u32>(0u); }
+  var shore = COVER_ONE;
   if ((rule.rules.w & 2u) != 0u) {
     let level = cover_water_level(x, z);
     var depth = COVER_DRY;
     if (level != COVER_DRY) { depth = level - y; }
-    if (depth < rule.depth.x || depth > rule.depth.y) { return vec2<u32>(0u); }
+    if (depth < rule.depth.y || depth > rule.depth.z) {
+      shore = cover_band(depth, rule.depth);
+      if (shore == 0u) { return vec2<u32>(0u); }
+    }
   }
   var edge = COVER_ONE;
   let layers = rule.rules.z;
@@ -123,6 +127,7 @@ fn cover_grows(k: u32, x: i32, z: i32, height: u32) -> vec2<u32> {
     edge = u32(clamp(a + cover_smul_shr(b - a, i32(cover_linear(max(f.x, f.y), 0, w)), 16u)
       + cover_smul_shr(c - b, i32(cover_linear(min(f.x, f.y), 0, w)), 16u), 0, p[0]));
   }
+  edge = cover_qmul(edge, shore);
   if ((rule.rules.w & 1u) != 0u) {
     let n = i32(cover_fbm(cover_mix(rule.edge.x, 0x632be5abu), rule.cluster.z, rule.cluster.w, x, z));
     let t = i32(rule.cluster.x);
