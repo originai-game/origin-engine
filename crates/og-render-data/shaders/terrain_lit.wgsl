@@ -54,15 +54,14 @@ fn vs(@builtin(vertex_index) vi: u32) -> TerrainOut {
 // resident tile `first` and maps `point`, its drawn face `n_face` lifted
 // `lift` over the field): its layers near the eye (terrain_look), their
 // baked far albedo where a pixel spans a tile's texel (terrain_far), the
-// two blended between; the macro relief over both; its layers pressed in by
-// `press` (terrain_look).
-fn ground_look(first: Resident, s: vec2<f32>, p: vec3<f32>, point: TerrainPoint, n_face: vec3<f32>, lift: f32, dpx: vec3<f32>, dpy: vec3<f32>, press: f32) -> TerrainLook {
+// two blended between; the macro relief over both.
+fn ground_look(first: Resident, s: vec2<f32>, p: vec3<f32>, point: TerrainPoint, n_face: vec3<f32>, lift: f32, dpx: vec3<f32>, dpy: vec3<f32>) -> TerrainLook {
   let n = point.normal;
   let footprint = max(length(dpx), length(dpy));
   let far = terrain_far_from(first, s, dpdxFine(s), dpdyFine(s), footprint);
   var look = TerrainLook(vec3<f32>(0.0), n, 0.0, 0.5);
   if (far.share < 1.0) {
-    look = terrain_look(p, n, shading_pick(p, ground_rule(n, point.control), 0.0), ground_lay(n), n_face, lift, dpx, dpy, press);
+    look = terrain_look(p, n, shading_pick(p, ground_rule(n, point.control), 0.0), ground_lay(n), n_face, lift, dpx, dpy);
   }
   if (far.share > 0.0) {
     let relief = macro_relief(macro_at(p + frame.origin.xyz, n), n, footprint, terrain.far.x, toward_eye(p));
@@ -115,7 +114,7 @@ fn ground_lit(in: TerrainOut, s: vec2<f32>, first: Resident) -> vec4<f32> {
     let near = 1.0 - smoothstep(0.6 * reach, reach, distance(p, frame.view_pos.xyz));
     n_face = normalize(mix(n_geo, facet, near));
   }
-  let look = rutted(ground_look(first, s, p, point, n_face, lift, dpx, dpy, ruts.pressed * terrain.track.y), ruts, n_geo);
+  let look = rutted(ground_look(first, s, p, point, n_face, lift, dpx, dpy), ruts, n_geo);
   let cover = terrain_cover(look.albedo, p, n_geo, max(length(dpx), length(dpy)));
   let roughness = toksvig_roughness(look.roughness, point.variance);
   // A displaced ground's shading takes the relief no normal map draws.

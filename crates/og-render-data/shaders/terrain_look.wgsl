@@ -244,14 +244,11 @@ fn shading_pick(p: vec3<f32>, rule: Rule, under: f32) -> LayerPick {
 // as `lay` says, its drawn face's normal `face` and its lift over the
 // field (`sample_layer`). `dx`, `dy`: the pixel's change of `p`, which the
 // layers' reads take scaled by the frame's texture_grad_scale
-// (frame.wgsl), as a mesh's maps do. `press`: how far wheels have pressed
-// its stones in, 0 to 1: the layers read as from further off, their grain and
-// relief gone into the mean of the ground.
-fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, pick: LayerPick, lay: Lay, face: vec3<f32>, lift: f32, dx: vec3<f32>, dy: vec3<f32>, press: f32) -> TerrainLook {
-  let coarser = exp2(2.0 * press);
-  let dpx = dx * texture_grad_scale() * coarser;
-  let dpy = dy * texture_grad_scale() * coarser;
-  let footprint = max(length(dx), length(dy)) * coarser;
+// (frame.wgsl), as a mesh's maps do.
+fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, pick: LayerPick, lay: Lay, face: vec3<f32>, lift: f32, dx: vec3<f32>, dy: vec3<f32>) -> TerrainLook {
+  let dpx = dx * texture_grad_scale();
+  let dpy = dy * texture_grad_scale();
+  let footprint = max(length(dx), length(dy));
   let mat = macro_at(p + frame.origin.xyz, n_geo);
   // The picked layers' colours and normals.
   var samples: array<LayerSample, 4>;

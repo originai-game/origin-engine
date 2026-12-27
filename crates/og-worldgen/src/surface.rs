@@ -43,7 +43,8 @@ pub struct Surface {
     /// `length` metres.
     pub share: f32,
     pub length: f32,
-    /// Metres along the road it breaks up over at its ends.
+    /// Metres along the road it breaks up over at its ends, in streaks about
+    /// as long.
     pub fade: f32,
 }
 
@@ -101,7 +102,20 @@ pub(crate) struct Spread {
     strong: Vec<f64>,
     /// The bands of the section it covers.
     bands: Vec<[f64; 2]>,
-    seed: u32,
+    /// The streaks it breaks up in, each about this long along the road.
+    streaks: Fbm,
+    long: f64,
+}
+
+/// How many times longer than wide the streaks are that wheels drag a
+/// surface out in.
+const DRAG: f64 = 5.0;
+
+/// The place `along` a road and `across` it in streaks about `long` metres
+/// long, none thinner than samples `cell` apart show.
+pub(crate) fn streak([along, across]: [f64; 2], long: f64, cell: f64) -> [f64; 2] {
+    let long = long.max(cell);
+    [along / long, across / (long / DRAG).max(2.0 * cell)]
 }
 
 impl Spread {
@@ -182,14 +196,21 @@ impl Spread {
         Ok(Spread {
             strong,
             bands,
-            seed,
+            streaks: Fbm {
+                seed,
+                kind: NoiseKind::Simplex,
+                octaves: 2,
+                frequency: 1.0,
+                ..Fbm::default()
+            },
+            long: fade,
         })
     }
 
-    /// How much of the sample at `(x, z)` it covers, `place` metres from the
-    /// section's line and `t` of the way from station `k`, samples `cell`
-    /// apart.
-    pub fn cover(&self, [x, z]: [f64; 2], place: f64, k: usize, t: f64, cell: f64) -> f64 {
+    /// How much it covers of the sample `along` metres along the road and
+    /// `across` right of its line, `place` metres from the section's line and
+    /// `t` of the way from station `k`, samples `cell` apart.
+    pub fn cover(&self, [along, across]: [f64; 2], place: f64, k: usize, t: f64, cell: f64) -> f64 {
         let strong = self.strong[k] + (self.strong[k + 1] - self.strong[k]) * t;
         let band = (self.bands.iter())
             .map(|[a, b]| ((place - a).min(b - place) / cell + 0.5).clamp(0.0, 1.0))
@@ -197,17 +218,12 @@ impl Spread {
         if strong <= 0.0 || band <= 0.0 {
             return 0.0;
         }
-        let n = Fbm {
-            seed: self.seed,
-            kind: NoiseKind::Simplex,
-            octaves: 3,
-            frequency: 1.0 / 5.0,
-            ..Fbm::default()
-        }
-        .at_world(x, z);
-        // Whole where it is strong and none where it is not, whatever the noise.
-        let n = f64::from(n).clamp(-1.0, 1.0) * 0.45;
-        band * smoothstep((strong * 1.9 - 0.95 + n) / 0.3 + 0.5)
+        let [u, v] = streak([along, across], self.long, cell);
+        let n = self.streaks.at_world(u, v);
+        // Whole where it is strong and none where it is not, whatever the
+        // noise; between, the streaks reach over all it breaks up over.
+        let n = (1.6 * f64::from(n)).clamp(-1.0, 1.0) * 0.45;
+        band * smoothstep((strong * 1.1 - 0.55 + n) / 0.2 + 0.5)
     }
 }
 
