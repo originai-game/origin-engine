@@ -809,6 +809,38 @@ fn a_step_that_plays_the_game_holds_the_script_until_it_is_done() {
     }
 }
 
+/// A player's step and a recording give input alone, so the UI need not be
+/// drawn on each of their ticks, unless a later step looks at it: that one may
+/// run on the tick they end.
+#[cfg(not(feature = "publish"))]
+#[test]
+fn a_step_that_gives_input_alone_does_not_look_at_the_ui() {
+    for (script, looks) in [
+        ("walk:3;expect:state:draws>5;quit", false),
+        ("walk:3;expect:ui:text:Won;quit", true),
+        ("replay:night.input.json;quit", false),
+        ("replay:night.input.json;screenshot:end.png", true),
+    ] {
+        let mut h = build(7, true);
+        h.probe
+            .register_player(
+                "walk",
+                og_probe::CommandDesc::default(),
+                |_| Ok(()),
+                |_, _| {
+                    Ok(Box::new(Walk {
+                        to: 3.0,
+                        held: false,
+                    }))
+                },
+            )
+            .unwrap();
+        let asked = h.probe.steps(&h.world, Some(script), false);
+        assert!(asked.get("refused").is_none(), "{asked}");
+        assert_eq!(h.probe.looks_at_ui(&h.world), looks, "{script}");
+    }
+}
+
 /// Scripts given one after another with `hold` play as the one they make up:
 /// the clock stands between them, however many frames the host draws.
 #[cfg(not(feature = "publish"))]

@@ -134,7 +134,7 @@ impl Script {
     /// Whether the steps the pump of tick `now` may run look at the UI. A
     /// plain `wait` that still holds runs none after it; anything else may
     /// end on this tick.
-    fn looks_at_ui(&self, now: u64, rate: u32) -> bool {
+    fn looks_at_ui(&self, commands: &state::Commands, now: u64, rate: u32) -> bool {
         #[cfg(not(feature = "publish"))]
         let armed = !self.armed.is_empty();
         #[cfg(feature = "publish")]
@@ -146,7 +146,7 @@ impl Script {
             };
             step.action == "wait" && step.args.len() == 1 && (now as f64) < to.round()
         });
-        (armed || !holds) && self.upcoming().any(looks_at_ui)
+        (armed || !holds) && self.upcoming().any(|step| commands.looks_at_ui(step))
     }
 
     /// Moves with `Time`, which a restore moved from tick `from` to `to`:
@@ -179,6 +179,24 @@ impl Script {
     }
 }
 
+impl state::Commands {
+    /// Whether `step` may look at the UI: all but those known to read the
+    /// world or give input alone, as a [`Player`] and a recording do.
+    fn looks_at_ui(&self, step: &CommandStep) -> bool {
+        let kind = match step.action.as_str() {
+            "wait" => step.args.get(1),
+            "expect" | "invariant" | "on" => step.args.first(),
+            "key_down" | "key_up" | "gamepad" | "intent" | "mouse_move" | "quit" => None,
+            #[cfg(not(feature = "publish"))]
+            "replay" => None,
+            #[cfg(not(feature = "publish"))]
+            name if self.plays(name) => None,
+            _ => return true,
+        };
+        kind.is_some_and(|kind| !matches!(kind.as_str(), "state" | "entity" | "event" | "timings"))
+    }
+}
+
 #[cfg(not(feature = "publish"))]
 impl state::Commands {
     /// Whether a [`Player`] plays the action.
@@ -199,18 +217,6 @@ impl state::Commands {
             _ => Err(format!("`{}` is no longer registered", step.action)),
         }
     }
-}
-
-/// Whether `step` may look at the UI: all but those known to read the world
-/// or give input alone.
-fn looks_at_ui(step: &CommandStep) -> bool {
-    let kind = match step.action.as_str() {
-        "wait" => step.args.get(1),
-        "expect" | "invariant" | "on" => step.args.first(),
-        "key_down" | "key_up" | "gamepad" | "intent" | "mouse_move" | "quit" => None,
-        _ => return true,
-    };
-    kind.is_some_and(|kind| !matches!(kind.as_str(), "state" | "entity" | "event" | "timings"))
 }
 
 /// `wait`'s seconds.
@@ -384,7 +390,7 @@ impl Probe {
             .schedule
             .scripts
             .iter()
-            .any(|s| s.looks_at_ui(time.tick, time.rate))
+            .any(|s| s.looks_at_ui(&self.commands, time.tick, time.rate))
     }
 
     /// Whether no step runs now: the run quit, or a screenshot waits.
