@@ -512,13 +512,14 @@ impl Thrown<'_> {
                 wind: 0.2,
                 ..drops()
             };
-            // Finer water hangs about them.
+            // Finer water hangs about them: few, for each covers much of the frame
+            // to an eye close by.
             let fine = ParticleEmitter {
-                max_particles: n.div_ceil(9),
+                max_particles: count(5.0),
                 speed: [0.35 * speed, 0.8 * speed],
-                size: [0.35 * size, 0.8 * size],
+                size: [0.18 * size, 0.42 * size],
                 size_over_life: Curve::new(&[(0.0, 0.4), (1.0, 2.6)]),
-                color: [0.92, 0.96, 1.0, 0.045 * white],
+                color: [0.92, 0.96, 1.0, 0.12 * white],
                 color_over_life: fades(),
                 gravity: -Vec3::Y * (0.8 * GRAVITY),
                 drag: 0.8,
