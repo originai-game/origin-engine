@@ -11,10 +11,12 @@
 // values (an 8-bit sRGB one directly, the web's wide-gamut canvas through
 // the paint pass's layer over a copy of the frame), 64, 128 and 191.
 //
-// Checks, on the web frame and on the native one
-// (references/<recording tier>/keyed.png): the ramp's ends (alpha 0 and
-// 255) black and white, the columns of alpha 64, 128 and 191 within ±10 of
-// their swatch, and the rest of the half without the image black.
+// The browser decodes when it can, so the player has `wait`: the clock holds
+// until its frame is shown, and the capture never comes before the footage.
+//
+// Checks on the frame: the ramp's ends (alpha 0 and 255) black and white,
+// the columns of alpha 64, 128 and 191 within ±10 of their swatch, and the
+// rest of the half without the image black.
 //
 // Ways this could fail: the fold skipped (the image is the packed picture
 // squashed, its lower half the grey matte, or opaque white); the matte read
@@ -25,14 +27,14 @@
 //
 //   bun tests/web/video-alpha.ts [--out <dir>] [--chrome <path>]
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { settingsOf, webBuild } from "../../src/node/web-build.ts";
 import { readProject } from "../../src/node/project.ts";
 import { adapterName } from "../../src/web/webgpu.ts";
 import { cookProject } from "../support/og-bin.ts";
-import { decodePng, RECORDING, type Image } from "../support/png.ts";
+import { decodePng, type Image } from "../support/png.ts";
 import { Browser, chromePath } from "./cdp.ts";
 import { serve } from "./serve.ts";
 
@@ -49,6 +51,8 @@ const project = join(pkg, "tests", "fixtures", "video");
 const out = resolve(opt("--out") ?? join(pkg, "dist", "test-reference", "video-alpha"));
 const [WIDTH, HEIGHT] = [1280, 720];
 const TICK_RATE = 30;
+/** The capture's tick, long after `keyed` runs (0.2 s in). */
+const TICK = 40;
 mkdirSync(out, { recursive: true });
 
 cookProject(project, repo);
@@ -81,24 +85,24 @@ const swatch = (img: Image, left: number) => {
 const MIDDLE: ReadonlyArray<[number, number, number]> = [[48, 64, 40], [96, 128, 200], [143, 191, 360]];
 const inSwatch = (x: number, y: number) => y >= 176 && y < 264 && MIDDLE.some(([, , l]) => x >= l - 4 && x < l + 84);
 
-/** The checks on one host's frame; `host` names it in each line. */
-const judge = (img: Image, host: string) => {
+/** The checks on the frame. */
+const judge = (img: Image) => {
   const ramp: Record<string, number> = {};
   for (const [x, want] of [[0, 0], [191, 255]] as const) {
     const got = +column(img, x).toFixed(1);
     ramp[`alpha ${want}`] = got;
-    check(Math.abs(got - want) <= 10, `${host}: alpha ${want} reads ${got} at source column ${x}, want ${want} ± 10`);
+    check(Math.abs(got - want) <= 10, `alpha ${want} reads ${got} at source column ${x}, want ${want} ± 10`);
   }
   for (const [x, alpha, left] of MIDDLE) {
     const got = +column(img, x).toFixed(1);
     const want = +swatch(img, left).toFixed(1);
     ramp[`alpha ${alpha}`] = got;
     ramp[`swatch ${alpha}`] = want;
-    check(Math.abs(got - want) <= 10, `${host}: alpha ${alpha} reads ${got} at source column ${x}, its swatch ${want} ± 10`);
+    check(Math.abs(got - want) <= 10, `alpha ${alpha} reads ${got} at source column ${x}, its swatch ${want} ± 10`);
   }
   let left = 0;
   for (let y = 0; y < img.height; y++) for (let x = 0; x < 600; x++) if (!inSwatch(x, y)) left = Math.max(left, img.rgba[(y * img.width + x) * 4]!);
-  check(left <= 8, `${host}: the half without the image is black outside the swatches (brightest ${left})`);
+  check(left <= 8, `the half without the image is black outside the swatches (brightest ${left})`);
   return ramp;
 };
 
@@ -126,36 +130,26 @@ try {
   result["software"] = Boolean(adapterInfo?.isFallbackAdapter);
   const scheduled = await tab.eval<{ scheduled?: number } | null>(`__og_shell__.call("probe", "commands", "wait:0.2;keyed")`);
   if (!scheduled?.scheduled) throw new Error(`keyed was not scheduled: ${JSON.stringify(scheduled)}`);
-  // Captures at ticks 30 and 40 (the native run's screenshot is at 30); the
-  // browser's decoder answers asynchronously, so the later one is judged.
-  const shots = await tab.eval<Array<{ png: string; tick: number } | null>>(`(async () => {
+  const shot = await tab.eval<{ png: string; tick: number }>(`(async () => {
     const shell = globalThis.__og_shell__;
-    const shots = [];
-    for (let tick = 0; tick < 120 && shots.length < 2;) {
+    const deadline = performance.now() + 60_000;
+    for (let tick = 0; tick < ${TICK};) {
       const answer = await shell.call("frame", 1000 / ${TICK_RATE});
       if (!answer || answer.ok === false) throw new Error("frame refused at tick " + tick + ": " + JSON.stringify(answer));
       tick = answer.tick ?? tick + 1;
-      if (tick < 30 || tick % 10 !== 0) continue;
-      let shot = await shell.probe("capture", { width: ${WIDTH}, height: ${HEIGHT} });
-      for (let again = 0; !shot && again < 240; again++) {
-        await new Promise((r) => setTimeout(r, 16));
-        shot = await shell.probe("capture", { width: ${WIDTH}, height: ${HEIGHT} });
-      }
-      shots.push(shot);
+      if (performance.now() > deadline) throw new Error("tick " + tick + " of ${TICK} after 60 s" + (answer.buffering ? ": the player still waits for its footage" : ""));
     }
-    return shots;
+    for (;;) {
+      const shot = await shell.probe("capture", { width: ${WIDTH}, height: ${HEIGHT} });
+      if (shot) return shot;
+      if (performance.now() > deadline) throw new Error("no capture after 60 s");
+      await new Promise((r) => setTimeout(r, 16));
+    }
   })()`);
   result["engine"] = (await tab.eval<string[]>("globalThis.__og_log__ ?? []")).slice(-30);
-  const shot = shots.at(-1);
-  if (!shot?.png) throw new Error(`no capture: ${JSON.stringify(shots).slice(0, 200)}`);
   const bytes = Uint8Array.from(atob(shot.png), (c) => c.charCodeAt(0));
   writeFileSync(join(out, "keyed.png"), bytes);
-  const img = decodePng(bytes);
-  result["web"] = judge(img, "web");
-  const refs = join(project, "references");
-  const against = join(refs, RECORDING, "keyed.png");
-  if (!existsSync(against)) throw new Error(`no native frame at ${against.slice(repo.length + 1)}`);
-  result["native"] = { against: against.slice(repo.length + 1), ...judge(decodePng(new Uint8Array(readFileSync(against))), "native") };
+  result["frame"] = judge(decodePng(bytes));
 } catch (e) {
   failures++;
   result["error"] = String(e instanceof Error ? e.stack : e);

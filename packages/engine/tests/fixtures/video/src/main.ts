@@ -7,7 +7,8 @@
 // AV1 decoded as it plays) on the screen from its current time.
 // `keyed` shows base/clips/keyed (white, its alpha a ramp, streamed with
 // `alpha true`) on the UI image over a black background, the sprite gone,
-// beside the host's own blend of the same alphas (Frame's swatches).
+// beside the host's own blend of the same alphas (Frame's swatches), the
+// clock held until each frame is decoded (`wait`).
 // `surfaces` takes the sprite away and shows the player's texture twice:
 // as the map of an unlit og.Mesh plane on the left half of the view, and
 // on a UI image on the right half (Surfaces binds it every tick).
@@ -92,7 +93,7 @@ export default og.game({
       must(world.resource(og.Camera)).background = { r: 0, g: 0, b: 0 };
       const keyed = must(og.load.video(world, "base/clips/keyed"));
       const player = must(world.spawn({ name: "keyed" }));
-      must(world.insert(player, og.VideoPlayer, { video: keyed.video, loop: true }));
+      must(world.insert(player, og.VideoPlayer, { video: keyed.video, loop: true, wait: true }));
       must(og.ui.scope(world, "video").writable("texture", 0).set(keyed.texture as number));
       must(og.ui.scope(world, "video").writable("swatches", false).set(true));
     },
