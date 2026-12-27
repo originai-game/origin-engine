@@ -150,7 +150,7 @@ impl CloudNoise {
         }
         if self.seed != seed {
             if let Some(draw) = &self.draw {
-                let data = [seed, 0u32, 0u32, 0u32];
+                let data = [seed, 1, 0u32, 0u32];
                 crate::traffic::write_buffer(queue, &draw.params, 0, bytemuck::cast_slice(&data));
             }
             self.seed = seed;
@@ -176,7 +176,7 @@ impl CloudNoise {
                 mapped_at_creation: false,
             },
         );
-        let seed_data = [seed, 0u32, 0u32, 0u32];
+        let seed_data = [seed, 1, 0u32, 0u32];
         crate::traffic::write_buffer(queue, &params, 0, bytemuck::cast_slice(&seed_data));
 
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {

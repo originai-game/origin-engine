@@ -514,6 +514,8 @@ impl Probe {
                 scheduled: 0,
                 shot: None,
                 done: VecDeque::new(),
+                #[cfg(not(feature = "publish"))]
+                given: Vec::new(),
             },
             saves: state::Saves {
                 snapshots: VecDeque::new(),

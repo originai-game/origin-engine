@@ -10,7 +10,7 @@ import { ENGINE_BUILD } from "../src/build-identity.ts";
 import { bundleGame } from "../src/node/build.ts";
 import { DETERMINISM_DOMAINS, tsMathDigest } from "../src/node/determinism.ts";
 import type { WebReplay } from "../src/node/web-headless.ts";
-import { ogBin } from "./support/og-bin.ts";
+import { cookProject, ogBin } from "./support/og-bin.ts";
 import { webBuildReason } from "./support/web-build.ts";
 
 // Compare compiled identities, not an environment flag or only ABI names.
@@ -219,13 +219,17 @@ test.skipIf(STALE_WASM)("the native and the web host agree on the world hash aft
 }, 240_000);
 
 function physics(host: string, ...extra: string[]) {
-  const r = Bun.spawnSync(["bun", "tests/support/physics-hash.ts", "--host", host, ...extra], { cwd: pkg });
+  const env = host === "node" && extra.includes("--threads")
+    ? { ...process.env, OG_LANES: extra[extra.indexOf("--threads") + 1] }
+    : process.env;
+  const r = Bun.spawnSync(["bun", "tests/support/physics-hash.ts", "--host", host, ...extra], { cwd: pkg, env });
   const out = new TextDecoder().decode(r.stdout);
   if (r.exitCode !== 0) throw new Error(`${host} host: ${new TextDecoder().decode(r.stderr)}${out}`);
   return JSON.parse(out.trim().split("\n").pop()!) as {
     tick: number; hash: string; hashAtLoad: string; body63: { y: number } | null; tally: { entered: number; started: number; contacts: number; inside: number } | null;
     wheels: { value: number; broken: boolean }[];
     touching: { force: number }[];
+    samples?: ReturnType<typeof import("./support/physics-interactions.ts").sampleInteractions> & { hashes: string[]; landing: number[] };
     snapshot?: string; refused?: string; restored?: { tick: number; hash: string };
     lanes?: { threads: number; pool: string; parallelCalls: number; sites: Record<string, { calls: number }> };
     modules?: string[];
@@ -264,6 +268,50 @@ for (const profile of ["3d", "2d"]) {
 // snapshots, which every host writes alike. The bodies are enough for the
 // step to go to the pool (og-physics's `pool_bodies` for four Workers).
 for (const [profile, bodies] of [["3d", "512"], ["2d", "1024"]] as const) {
+  test.skipIf(STALE_WASM)(`${profile} flexible contacts, controls, wading and pending voxel edits survive restore across hosts`, () => {
+    if (profile === "3d") cookProject("tests/fixtures/lane-panic", pkg);
+    const scene = ["--profile", profile, "--bodies", bodies, "--ticks", "60", "--snapshot", "--interactions"];
+    const node = physics("node", ...scene, "--threads", "off");
+    expect(node.tick).toBe(60);
+    const sample = node.samples!;
+    expect(sample.upper).toBeGreaterThan(0.8);
+    expect(sample.ghost).toBeLessThan(-1.5);
+    expect(sample.fabric).toBeGreaterThan(0);
+    expect(sample.drape).toBeGreaterThan(-0.5);
+    expect(sample.hashes.length).toBe(60);
+    for (const y of sample.landing) expect(y).toBeGreaterThan(0);
+    expect(sample.drops[0]).toBeGreaterThan(0);
+    expect(sample.belt.slice(0, 3).every(p => p.y < -1)).toBe(true);
+    expect(sample.belt[3]!.x).toBeGreaterThan(263.2);
+    expect(sample.belt[3]!.y).toBeGreaterThan(0);
+    expect(sample.motion?.fraction).toBeCloseTo(0.468, 2);
+    expect(sample.ray?.featureKind).toBe(3);
+    expect(sample.pid).not.toBeNull();
+    expect(sample.mass?.inertia.z).toBeCloseTo(800, 2);
+    expect(sample.wheels.some(w => w.position.y - 0.4 < sample.pool!.height && w.angularVelocity !== 0)).toBe(true);
+    expect(sample.ground?.surfaceTag).toBe(7);
+    if (profile === "3d") {
+      const low = Math.min(...sample.garment.map(p => p.y));
+      expect(low).toBeGreaterThan(0);
+      expect(low).toBeLessThan(0.2);
+    }
+    const compare = (other: ReturnType<typeof physics>) => {
+      expect(other.samples).toEqual(sample);
+      expect(other.snapshot === node.snapshot).toBe(true);
+    };
+    compare(physics("node", ...scene, "--threads", "4"));
+    compare(physics("web", ...scene));
+    if (!NO_LANES_WASM) {
+      compare(physics("lanes", ...scene));
+      for (const threads of [2, 4]) {
+        const pooled = physics("lanes", ...scene, "--threads", String(threads));
+        expect(pooled.lanes!.threads).toBe(threads);
+        expect(pooled.lanes!.sites.physics!.calls).toBeGreaterThan(0);
+        compare(pooled);
+      }
+    }
+  }, 240_000);
+
   test.skipIf(NO_LANES_WASM)(`a ${profile} physics scene ends in the same world in the lanes module, on Workers and alone, as natively`, () => {
     const scene = ["--profile", profile, "--bodies", bodies, "--ticks", "240", "--snapshot"];
     const node = physics("node", ...scene);

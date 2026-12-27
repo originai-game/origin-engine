@@ -31,7 +31,7 @@ mod schedule;
 mod sea;
 mod sources;
 
-pub(crate) use block::FoamGpu;
+pub(crate) use block::{FoamGpu, TEXELS};
 
 use super::quality::WaterQuality;
 use super::waves::WavesGpu;
@@ -123,6 +123,8 @@ pub(crate) struct FoamFrame<'a> {
 pub(crate) struct FoamSea<'a> {
     pub waves: &'a wgpu::TextureView,
     pub gpu: WavesGpu,
+    /// The variance of the Jacobian its field gives over each of [`TEXELS`].
+    pub held: [f32; TEXELS.len()],
     pub level: f32,
     pub stirred: bool,
     pub seabed: Option<&'a wgpu::TextureView>,
@@ -475,7 +477,7 @@ fn step_uniforms(
                 .map_or_else(WavesGpu::zeroed, |s| sea::rephased(&s.gpu, ago));
             let sigma = std::array::from_fn(|l| {
                 frame.sea.as_ref().map_or(0.0, |s| {
-                    sea::resolved_sigma(&s.gpu, block::texel(at.levels, l) as f32, weight)
+                    sea::resolved_sigma(&s.gpu, block::size(at.levels, l), &s.held, weight)
                 })
             });
             let input = StepInput {

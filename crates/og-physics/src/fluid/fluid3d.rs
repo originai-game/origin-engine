@@ -19,6 +19,8 @@ pub(crate) struct Fluid3State {
     pub size: Vec3,
     pub positions: Vec<Vec3>,
     pub velocities: Vec<Vec3>,
+    #[serde(skip)]
+    pub inverse: crate::xpbd::ScratchCell<Vec<f32>>,
     /// The fluid's lane in its group (`u32::MAX`: in none).
     pub slot: u32,
     /// In a group, each particle's mix over the group's lanes (summing to
@@ -84,6 +86,7 @@ impl Fluid3State {
             seed: fluid.seed,
             size: fluid.size,
             velocities: vec![Vec3::ZERO; positions.len()],
+            inverse: Default::default(),
             positions,
             slot: u32::MAX,
             mix: Vec::new(),
@@ -182,6 +185,7 @@ impl Fluid3State {
             return;
         }
         let mixed = self.mix.len() == self.positions.len();
+        let weighted = self.inverse.0.len() == self.positions.len();
         let mut keep = 0;
         for i in 0..self.positions.len() {
             if inside(&self.positions[i]) {
@@ -189,6 +193,9 @@ impl Fluid3State {
             }
             self.positions[keep] = self.positions[i];
             self.velocities[keep] = self.velocities[i];
+            if weighted {
+                self.inverse.0[keep] = self.inverse.0[i];
+            }
             if mixed {
                 self.mix[keep] = self.mix[i];
             }
@@ -196,6 +203,7 @@ impl Fluid3State {
         }
         self.positions.truncate(keep);
         self.velocities.truncate(keep);
+        self.inverse.0.truncate(keep);
         if mixed {
             self.mix.truncate(keep);
         }
@@ -220,8 +228,41 @@ impl Fluid3State {
             },
             positions: &mut self.positions,
             velocities: &mut self.velocities,
+            inverse: &mut self.inverse.0,
             mix: &mut self.mix,
             centre,
         }
     }
+}
+
+#[test]
+fn restored_sink_removes_only_inside_particles_without_a_time_step() {
+    struct Empty;
+    impl crate::xpbd::Solids for Empty {
+        fn push_out(&self, _: Vec3, _: f32) -> Option<(Vec3, Vec3)> {
+            None
+        }
+    }
+    let fluid = Fluid3D {
+        count: 2,
+        sink_size: Vec3::ONE,
+        ..Default::default()
+    };
+    let mut s = Fluid3State::new(&fluid, Vec3::ZERO, |_| true);
+    s.positions = vec![Vec3::ZERO, Vec3::X];
+    s.velocities = vec![Vec3::Y, Vec3::Z];
+    s.inverse.0 = vec![1., 2.];
+    let mut restored: Fluid3State = bincode::deserialize(&bincode::serialize(&s).unwrap()).unwrap();
+    solve::step(
+        &mut [restored.body(&fluid, Vec3::ZERO)],
+        0.,
+        Vec3::ZERO,
+        0.,
+        &[Empty],
+        &mut Default::default(),
+    );
+    restored.sink(&fluid, Vec3::ZERO, Quat::IDENTITY);
+    assert_eq!(restored.positions, [Vec3::X]);
+    assert_eq!(restored.velocities, [Vec3::Z]);
+    assert!(restored.inverse.0.is_empty());
 }

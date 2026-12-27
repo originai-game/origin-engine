@@ -50,7 +50,7 @@ pub(crate) trait Solids: Sync {
     /// the sequence.
     fn surfaces(
         &self,
-        _points: &mut dyn Iterator<Item = Vec3>,
+        _points: &mut dyn Iterator<Item = (Vec3, Vec3)>,
         _reach: f32,
         _each: &mut dyn FnMut(usize, Surface),
     ) {
@@ -272,6 +272,16 @@ pub(crate) struct RopeState {
     scratch: ScratchCell<RopeScratch>,
 }
 impl RopeState {
+    pub fn surface(&mut self, id: u64, radius: f32) -> crate::flex::Surface<'_> {
+        crate::flex::Surface {
+            id,
+            radius,
+            points: &mut self.points,
+            velocities: &mut self.velocities,
+            weights: &self.scratch.0.meets,
+            faces: crate::flex::Faces::Links(&self.broken),
+        }
+    }
     pub fn new(rope: &Rope, start: Vec3, end: Option<Vec3>) -> Self {
         let n = rope.segments.clamp(1, 256) as usize;
         let to = end.unwrap_or(start - Vec3::Y * rope.length.max(0.0));
@@ -674,6 +684,16 @@ pub(crate) struct ClothState {
     scratch: ScratchCell<ClothScratch>,
 }
 impl ClothState {
+    pub fn surface(&mut self, id: u64, radius: f32) -> crate::flex::Surface<'_> {
+        crate::flex::Surface {
+            id,
+            radius,
+            points: &mut self.points,
+            velocities: &mut self.velocities,
+            weights: &self.scratch.0.w,
+            faces: crate::flex::Faces::Sheet(&self.triangles),
+        }
+    }
     pub fn rest(cloth: &Cloth, origin: Vec3, rotation: Quat, x: u32, y: u32) -> Vec3 {
         origin + rotation * Vec3::new(x as f32 * cloth.spacing, -(y as f32) * cloth.spacing, 0.0)
     }

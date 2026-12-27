@@ -2,6 +2,7 @@
 //! ([`WavesGpu`]): the waves at a step's time, the deviation of the
 //! Jacobian a level's texels resolve, and the surface's drift.
 
+use super::TEXELS;
 use crate::systems::water::waves::WavesGpu;
 use glam::Vec2;
 
@@ -26,30 +27,19 @@ fn kept(k: f32, texel: f32) -> f32 {
 }
 
 /// The deviation of the Jacobian the sea's waves give a surface read over
-/// texels `texel` metres across, its field weighed by `field` (water_waves
-/// wgsl `stats.y` is its whole): each Gerstner wave's divergence's
-/// variance `(k l)² / 2`, the field's shared over its cascades by the slope
-/// variance each holds, every wave's kept as a texel holds it.
-pub(super) fn resolved_sigma(waves: &WavesGpu, texel: f32, field: f32) -> f32 {
-    let mut whole = 0.0;
-    let mut held = 0.0;
-    for i in 0..waves.head[0] as usize {
-        let a = waves.waves[2 * i];
-        let b = waves.waves[2 * i + 1];
-        let k = Vec2::new(a[0], a[1]).length();
-        let v = (k * Vec2::new(b[0], b[1]).length()).powi(2) * 0.5;
-        whole += v;
-        held += v * kept(k, texel);
-    }
-    let cascades = &waves.bands[..waves.head[1] as usize];
-    let slopes: f32 = cascades.iter().map(|b| b[1]).sum();
-    let field_whole = (waves.stats[1].powi(2) - whole).max(0.0);
-    if slopes > 0.0 {
-        for b in cascades {
-            held += field_whole * b[1] / slopes * kept(b[0], texel) * field * field;
-        }
-    }
-    held.sqrt()
+/// texels of size `size` of [`TEXELS`], its field weighed by `field`: each
+/// Gerstner wave's divergence's variance `(k l)² / 2` as a texel holds it, and
+/// what the field has `held` of its own there.
+pub(super) fn resolved_sigma(waves: &WavesGpu, size: usize, held: &[f32], field: f32) -> f32 {
+    let gerstner: f32 = (0..waves.head[0] as usize)
+        .map(|i| {
+            let (a, b) = (waves.waves[2 * i], waves.waves[2 * i + 1]);
+            let k = Vec2::new(a[0], a[1]).length();
+            let v = (k * Vec2::new(b[0], b[1]).length()).powi(2) * 0.5;
+            v * kept(k, TEXELS[size] as f32)
+        })
+        .sum();
+    (gerstner + held[size] * field * field).sqrt()
 }
 
 /// The sea's wind (m/s, frame xz).

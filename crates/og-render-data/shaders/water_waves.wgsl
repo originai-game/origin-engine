@@ -58,7 +58,8 @@ struct WavesBlock {
   levels: array<vec4<f32>, 12>,
   // Per cascade: x one over its tile (1/m), yz the frame origin's uv in it, w its texel (m).
   cascades: array<vec4<f32>, 4>,
-  // Per cascade: x its middle wavenumber (rad/m). First two rows' yzw: river ripple k and phase at the origin.
+  // Per cascade: x its middle wavenumber (rad/m), y its mean square slope (the foam drifts by it). First two rows' yzw on a river: ripple k and phase at
+  // the origin.
   bands: array<vec4<f32>, 4>,
   // The Gerstner waves, two rows each: (k x, k z, amplitude, phase at the frame's origin now), (lean x, lean z,
   // angular frequency, unused).

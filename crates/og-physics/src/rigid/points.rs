@@ -1,5 +1,6 @@
 //! Deterministic point/solid manifolds and deferred two-way impulses.
 use super::super::ShapeCastOptions;
+use super::super::mover::{collider_body, collider_entity};
 use super::super::sweep::sweeps;
 use super::*;
 use crate::xpbd::{SolidBody, Surface};
@@ -55,6 +56,7 @@ pub(crate) fn apply_reactions(reactions: Reactions, bodies: &mut rp::RigidBodySe
 
 pub(crate) struct PointWorld<'a> {
     pub world: &'a rp::PhysicsWorld,
+    pub hooks: Option<&'a IdMap<u64, ContactHook>>,
     pub handles: Option<&'a Handles<'a>>,
     pub forces: &'a og_env::force::Forces,
     pub air: &'a og_env::air::Air,
@@ -66,6 +68,7 @@ pub(crate) struct PointWorld<'a> {
 }
 pub(crate) struct Near<'a> {
     world: &'a PointWorld<'a>,
+    owner: u64,
     /// The dynamic bodies a rope is tied inside: they do not stop it. It has
     /// to leave through them, and pushing it out as its tie pulled it back in
     /// shook a light one without end.
@@ -87,15 +90,19 @@ pub(crate) struct PointContact {
     pub entity: u64,
 }
 impl<'a> Near<'a> {
-    pub fn new(world: &'a PointWorld<'a>) -> Self {
+    pub fn new(world: &'a PointWorld<'a>, owner: u64) -> Self {
         let inside = [None; 2];
-        Self { world, inside }
+        Self {
+            world,
+            inside,
+            owner,
+        }
     }
     /// For a rope tied to each of these entities at the point with it.
-    pub fn tied(world: &'a PointWorld<'a>, ends: [Option<(u64, Vec3)>; 2]) -> Self {
+    pub fn tied(world: &'a PointWorld<'a>, start: (u64, Vec3), end: Option<(u64, Vec3)>) -> Self {
         let colliders = &world.world.colliders;
-        let near = Self::new(world);
-        let inside = ends.map(|end| {
+        let near = Self::new(world, start.0);
+        let inside = [Some(start), end].map(|end| {
             let (entity, at) = end?;
             let (handle, body) = near.dynamic_body(entity)?;
             let holds = |c: &rp::Collider| {
@@ -104,12 +111,35 @@ impl<'a> Near<'a> {
             let mut own = body.colliders().iter();
             own.any(|&c| holds(&colliders[c])).then_some(handle)
         });
-        Self { world, inside }
+        Self { inside, ..near }
+    }
+    fn hook(&self, c: &rp::Collider) -> Option<&ContactHook> {
+        let hooks = self.world.hooks?;
+        hooks
+            .get(&collider_entity(c))
+            .or_else(|| hooks.get(&collider_body(c)))
     }
     /// Whether a point can meet this collider at all.
     fn solid(&self, c: &rp::Collider) -> bool {
-        c.collision_groups().memberships.bits() != 0
-            && (c.parent().is_none() || !self.inside.contains(&c.parent()))
+        let point = rp::InteractionGroups::default();
+        if !point.test(c.collision_groups())
+            || !point.test(c.solver_groups())
+            || (c.parent().is_some() && self.inside.contains(&c.parent()))
+        {
+            return false;
+        }
+        let Some(hooks) = self.world.hooks else {
+            return true;
+        };
+        !self
+            .hook(c)
+            .is_some_and(|h| h.ignore.as_slice().contains(&self.owner))
+            && !hooks.get(&self.owner).is_some_and(|h| {
+                h.ignore
+                    .as_slice()
+                    .iter()
+                    .any(|&e| e != 0 && (e == collider_entity(c) || e == collider_body(c)))
+            })
     }
     #[inline]
     fn query_pipeline(&self) -> rp::QueryPipeline<'a> {
@@ -126,7 +156,7 @@ impl<'a> Near<'a> {
     pub fn clear(&self, p: Vec3, radius: f32) -> bool {
         let pipeline = self.query_pipeline();
         let mut scratch = PointScratch::default();
-        self.manifold_into(&pipeline, p, radius, &mut scratch);
+        self.manifold_into(&pipeline, p, p, radius, &mut scratch);
         scratch.contacts.iter().all(|c| c.depth <= 0.0)
     }
 
@@ -135,13 +165,14 @@ impl<'a> Near<'a> {
     pub fn manifold(&self, p: Vec3, radius: f32) -> Vec<PointContact> {
         let pipeline = self.query_pipeline();
         let mut scratch = PointScratch::default();
-        self.manifold_into(&pipeline, p, radius, &mut scratch);
+        self.manifold_into(&pipeline, p, p, radius, &mut scratch);
         scratch.contacts
     }
 
     fn manifold_into(
         &self,
         pipeline: &rp::QueryPipeline<'_>,
+        from: Vec3,
         p: Vec3,
         radius: f32,
         scratch: &mut PointScratch,
@@ -182,16 +213,54 @@ impl<'a> Near<'a> {
         for i in 0..scratch.near.len() {
             let h = scratch.near[i];
             let c = &w.colliders[h];
+            let first = scratch.contacts.len();
+            // The predicted point can already be nearer the back of a thin
+            // plate. Pick the face from the side the point came from.
+            let hook = self.hook(c);
+            let side = hook.map_or(Vec3::ZERO, |h| flat(h.one_way).normalize_or_zero());
+            let (sample, reach) = if side == Vec3::ZERO {
+                (p, radius)
+            } else {
+                if flat(p - from).dot(side) > 0.0 {
+                    continue;
+                }
+                (from, radius + flat(p - from).length())
+            };
             self.project_shape(
                 c.shape(),
                 c.position(),
-                p,
-                radius,
+                sample,
+                reach,
                 &bounds,
                 c.parent(),
-                c.user_data as u64,
+                collider_body(c),
                 &mut scratch.contacts,
             );
+            if let Some(hook) = hook {
+                let belt = flat(hook.surface_velocity);
+                let mut keep = first;
+                for j in first..scratch.contacts.len() {
+                    let mut hit = scratch.contacts[j];
+                    // A point inside the platform entered through its open face.
+                    if side != Vec3::ZERO {
+                        if hit.depth > reach
+                            || hit.normal.dot(side) < std::f32::consts::FRAC_1_SQRT_2
+                        {
+                            continue;
+                        }
+                        hit.depth = radius - flat(p - hit.point).dot(hit.normal);
+                        if hit.depth < -1e-6 {
+                            continue;
+                        }
+                    }
+                    if belt.is_finite() && belt != Vec3::ZERO {
+                        hit.velocity += belt - hit.normal * belt.dot(hit.normal);
+                    }
+                    scratch.contacts[keep] = hit;
+                    keep += 1;
+                }
+                scratch.contacts.truncate(keep);
+            }
         }
     }
 
@@ -211,7 +280,7 @@ impl<'a> Near<'a> {
         }
         // Re-query after each projection to retain every wall in a corner.
         for _ in 0..4 {
-            self.manifold_into(pipeline, *p, radius, scratch);
+            self.manifold_into(pipeline, *p, *p, radius, scratch);
             if scratch.contacts.is_empty() {
                 break;
             }
@@ -455,15 +524,15 @@ impl Solids for Near<'_> {
     }
     fn surfaces(
         &self,
-        points: &mut dyn Iterator<Item = Vec3>,
+        points: &mut dyn Iterator<Item = (Vec3, Vec3)>,
         reach: f32,
         each: &mut dyn FnMut(usize, Surface),
     ) {
         let pipeline = self.query_pipeline();
         let bodies = &self.world.world.bodies;
         let mut scratch = PointScratch::default();
-        for (k, p) in points.enumerate() {
-            self.manifold_into(&pipeline, p, reach, &mut scratch);
+        for (k, (from, p)) in points.enumerate() {
+            self.manifold_into(&pipeline, from, p, reach, &mut scratch);
             for c in &scratch.contacts {
                 let surface = Surface {
                     normal: c.normal,
@@ -550,7 +619,25 @@ impl Solids for Near<'_> {
                 continue;
             }
             let meets = |_: rp::ColliderHandle, c: &rp::Collider| {
-                self.solid(c) && !(leaving && surface_around(c.shape(), c.position(), a))
+                if !self.solid(c) || (leaving && surface_around(c.shape(), c.position(), a)) {
+                    return false;
+                }
+                let Some(hook) = self.hook(c) else {
+                    return true;
+                };
+                let side = flat(hook.one_way).normalize_or_zero();
+                side == Vec3::ZERO
+                    || (d.dot(side) < 0.0
+                        && c.shape()
+                            .cast_ray_and_get_normal(
+                                c.position(),
+                                &rp::Ray::new(v(a), v(d)),
+                                1.0,
+                                false,
+                            )
+                            .is_some_and(|hit| {
+                                unv(hit.normal).dot(side) >= std::f32::consts::FRAC_1_SQRT_2
+                            }))
             };
             let filter = rp::QueryFilter::default().exclude_sensors();
             let hit = sweeps(w, filter.predicate(&meets)).cast_shape(
@@ -580,7 +667,7 @@ impl Solids for Near<'_> {
         let mut normal = Vec3::ZERO;
         let mut scratch = PointScratch::default();
         for _ in 0..4 {
-            self.manifold_into(&pipeline, at, radius, &mut scratch);
+            self.manifold_into(&pipeline, at, at, radius, &mut scratch);
             let mut moved = false;
             for &c in &scratch.contacts {
                 if c.depth > 0.0 {

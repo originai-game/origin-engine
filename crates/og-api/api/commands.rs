@@ -73,6 +73,8 @@ pub enum CoreAction {
     wait,
     /// `on:<what>=><step>`: run one step the first tick an expectation holds (the forms `wait` takes), while the script goes on: `on:state:depth>0=>screenshot:ford.png` before the steps that get there. Recorded as an `expect:` is: one that never held by the script's end fails the run.
     on,
+    /// `replay:<file.input.json>`: give a game just opened exactly what a recording was given, each input on its tick (`og play --save <name>.input.json` writes one, a project path). While the simulation is the same it is the same run to the bit, so pictures of it compare a look before and after a change. In a game that plays otherwise since, `go` and `play` steps find their way anew; a recording does not.
+    replay,
     /// `help`: list every action the channel knows, core and registered.
     help,
     /// `mouse_move:dx,dy`: move the mouse by relative CSS pixels (movementX/Y, summed in og.Pointers.movement: mouse-look) with the pointer's position held, as a locked pointer moves.

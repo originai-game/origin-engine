@@ -536,14 +536,16 @@ words!(ScatterField {
 });
 input! {
     #[derive(Clone)]
-    /// og.procgen.place's PlaceBand over a ground field named, not indexed:
-    /// height (m), slope (degrees), convexity (m above the mean of the 3 × 3
-    /// samples around), a generated terrain's water (m to a river or lake),
-    /// scree (m deep, thermal), apron (a cliff's talus, 0 to 1) or road (m
-    /// past the edge of the nearest road as laid, 0 on it and 16 at the
-    /// most: `min: 2` keeps clear of the roads, `max: 3` grows beside them),
-    /// or a terrain layer's control weight (layer0 to layer15, 0 to 1).
+    /// og.procgen.place's PlaceBand over a ground field named, not indexed.
     ScatterBand {
+        /// What it reads of the ground: height (m), slope (degrees),
+        /// convexity (m above the mean of the 3 × 3 samples around), water
+        /// (a generated terrain's metres to its nearest river, lake or sea,
+        /// 0 in it), scree (m deep, thermal), apron (a cliff's talus, 0 to
+        /// 1), road (m past the edge of the nearest road as laid, 0 on it
+        /// and 16 at the most: `min: 2` keeps clear of the roads, `max: 3`
+        /// grows beside them), plots (1 inside a settlement's, 0 outside)
+        /// or a terrain layer's control weight (layer0 to layer15, 0 to 1).
         field: ScatterField,
     }
 }

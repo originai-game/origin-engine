@@ -8,6 +8,8 @@ mod buoyancy;
 mod contact_settings;
 #[path = "../contacts.rs"]
 mod contacts;
+#[path = "../controls.rs"]
+mod controls;
 #[path = "../edits.rs"]
 mod edits;
 #[path = "../fast_motion.rs"]

@@ -237,6 +237,7 @@ fn body_kind(b: &Body) -> Result<rp::RigidBodyType> {
         _ if b.control.is_some() => rp::RigidBodyType::KinematicPositionBased,
         BODY_DYNAMIC => rp::RigidBodyType::Dynamic,
         BODY_STATIC => rp::RigidBodyType::Fixed,
+        BODY_KINEMATIC if b.body.use_target => rp::RigidBodyType::KinematicPositionBased,
         BODY_KINEMATIC => rp::RigidBodyType::KinematicVelocityBased,
         other => {
             return Err(Error::new(
@@ -313,7 +314,17 @@ pub(super) fn insert_body(
     // A compound body's mass is shared among its non-sensor colliders by
     // their density-weighted volume; sensor colliders never add mass.
     let masses = compound_masses(b, shared)?;
-    let custom_com = body.center_of_mass != Vec3::ZERO;
+    let custom_com = body.center_of_mass != Vec3::ZERO || body.inertia != Vec3::ZERO;
+    if body.inertia != Vec3::ZERO
+        && (!body.inertia.is_finite()
+            || body.inertia.z <= 0.0
+            || (DIM == 3 && body.inertia.min_element() <= 0.0))
+    {
+        return Err(Error::new(
+            ErrorKind::Invalid,
+            "RigidBody.inertia needs positive principal moments or the zero vector",
+        ));
+    }
     let mut total_mp = rp::MassProperties::default();
     let mut solid_count = 0usize;
 
@@ -399,7 +410,7 @@ pub(super) fn insert_body(
             .angvel(angvel(vel.angular));
     }
     if kind == rp::RigidBodyType::Dynamic {
-        if solid_count == 0 {
+        if solid_count == 0 && body.inertia == Vec3::ZERO {
             builder = builder.additional_mass(if body.mass > 0.0 { body.mass } else { 1.0 });
         } else if custom_com {
             if total_mp.mass() <= 0.0 {
@@ -407,6 +418,13 @@ pub(super) fn insert_body(
                 total_mp.set_mass(m, false);
             }
             total_mp.local_com += v(flat(body.center_of_mass * b.scale));
+            if body.inertia != Vec3::ZERO {
+                total_mp = rp::MassProperties::new(
+                    total_mp.local_com,
+                    total_mp.mass(),
+                    angvel(body.inertia),
+                );
+            }
             builder = builder.additional_mass_properties(total_mp);
         }
     }
@@ -659,6 +677,24 @@ fn step_here(
         &mut controller_paths,
         &mut out,
     );
+    for b in &scene.bodies {
+        if b.body.kind == BODY_KINEMATIC && b.body.use_target && b.control.is_none() {
+            let Some(&h) = handles.get(&b.entity.to_bits()) else {
+                continue;
+            };
+            if !b.body.target_position.is_finite() || !b.body.target_quaternion.is_finite() {
+                return Err(Error::new(
+                    ErrorKind::Invalid,
+                    "Kinematic target must be finite",
+                ));
+            }
+            controller_paths.push((
+                h,
+                *sim.world.bodies[h].position(),
+                pose(b.body.target_position, b.body.target_quaternion),
+            ));
+        }
+    }
     // Controller impulses are already applied; preserve gentle pushes through
     // the rest rule, just like the game's explicit impulses.
     for e in &out.controller_impulses {

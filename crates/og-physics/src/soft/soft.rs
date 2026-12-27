@@ -64,6 +64,7 @@ pub(crate) fn soft(
     let reactions = Reactions::default();
     let point_world = PointWorld {
         world: &sim.world,
+        hooks: (!scene.hooks.is_empty()).then_some(&scene.hooks),
         handles: Some(handles),
         forces,
         air,
@@ -119,8 +120,7 @@ pub(crate) fn soft(
     soft_each(Soft::Ropes, &mut jobs, work, grains.rope_work, |job| {
         let (rope, start, end) = *job.1;
         let state = &mut *job.0;
-        let ends = [Some((job.2, start)), end.map(|end| (rope.end, end))];
-        let near = Near::tied(colliders, ends);
+        let near = Near::tied(colliders, (job.2, start), end.map(|end| (rope.end, end)));
         let sharing = [sharing(job.2), sharing(rope.end)];
         state.step(rope, dt, gravity, job.2, start, end, sharing, flat2, &near);
     });
@@ -155,11 +155,11 @@ pub(crate) fn soft(
     let mut jobs: Vec<_> = sim
         .cloths
         .iter_mut()
-        .filter_map(|(k, s)| cloths.get(k).map(|c| (s, c)))
+        .filter_map(|(k, s)| cloths.get(k).map(|c| (s, c, *k)))
         .collect();
     let work = jobs
         .iter()
-        .map(|(s, (cloth, ..))| {
+        .map(|(s, (cloth, ..), _)| {
             s.points.len()
                 * cloth.iterations.clamp(1, 64) as usize
                 * cloth.substeps.clamp(1, 16) as usize
@@ -168,7 +168,7 @@ pub(crate) fn soft(
     soft_each(Soft::Cloths, &mut jobs, work, grains.cloth_work, |job| {
         let (cloth, position, rotation, water) = *job.1;
         let state = &mut *job.0;
-        let near = Near::new(colliders);
+        let near = Near::new(colliders, job.2);
         let cloth = Cloth {
             density: crate::soaked_density(cloth.density, water),
             ..*cloth
@@ -217,11 +217,11 @@ pub(crate) fn soft(
         .ext
         .softs
         .iter_mut()
-        .filter_map(|(k, s)| softs.get(k).map(|b| (s, b)))
+        .filter_map(|(k, s)| softs.get(k).map(|b| (s, b, *k)))
         .collect();
     let work = jobs
         .iter()
-        .map(|(s, (body, ..))| {
+        .map(|(s, (body, ..), _)| {
             s.points.len()
                 * body.iterations.clamp(1, 64) as usize
                 * body.substeps.clamp(1, 16) as usize
@@ -230,34 +230,16 @@ pub(crate) fn soft(
     soft_each(Soft::Cloths, &mut jobs, work, grains.cloth_work, |job| {
         let (body, position, rotation) = *job.1;
         let state = &mut *job.0;
-        let near = Near::new(colliders);
+        let near = Near::new(colliders, job.2);
         state.step(body, dt, gravity, position, rotation, &near);
     });
-    for (e, _, _, body) in &scene.softs {
-        let s = &sim.ext.softs[&e.to_bits()];
-        let volume = if body.simulation == SIMULATION_VISUAL {
-            1.0
-        } else if s.rest_volume > 0.0 {
-            s.volume() / s.rest_volume
-        } else {
-            1.0
-        };
-        out.softs.push((
-            *e,
-            SoftBody {
-                volume,
-                center: s.center(),
-                ..*body
-            },
-        ));
-    }
     // Garments (og.Garment, 3D), each towards the pose the host gave it
     // this tick; one given none keeps its points.
     let live: BTreeSet<u64> = og_core::sort::set(scene.garments.iter().map(|g| g.0.to_bits()));
     sim.ext.garments.retain(|e, _| live.contains(e));
     let poses = std::mem::take(&mut shared.garment_poses);
+    let mut garments = IdMap::new();
     if !flat2 {
-        let mut garments = IdMap::new();
         for (e, garment) in &scene.garments {
             let key = e.to_bits();
             let (Some((rig_key, rig)), Some(pose)) =
@@ -301,11 +283,11 @@ pub(crate) fn soft(
             .ext
             .garments
             .iter_mut()
-            .filter_map(|(k, s)| garments.get(k).map(|g| (s, *g)))
+            .filter_map(|(k, s)| garments.get(k).map(|g| (s, *g, *k)))
             .collect();
         let work = jobs
             .iter()
-            .map(|(s, (g, _, _))| {
+            .map(|(s, (g, _, _), _)| {
                 s.points.len()
                     * g.iterations.clamp(1, 64) as usize
                     * g.substeps.clamp(1, 16) as usize
@@ -314,10 +296,10 @@ pub(crate) fn soft(
         soft_each(Soft::Cloths, &mut jobs, work, grains.cloth_work, |job| {
             let (garment, pose, triangles) = job.1;
             let state = &mut *job.0;
-            let near = Near::new(colliders);
+            let near = Near::new(colliders, job.2);
             state.step(garment, pose, dt, triangles, gravity, &near);
         });
-        crate::garment::separate(&mut jobs, dt);
+        crate::garment::separate(&mut jobs, dt, scene);
     }
     laps.lap(Phase::Soft);
     // Fluids: each alone, or with the others of its group (the first four
@@ -334,7 +316,7 @@ pub(crate) fn soft(
             .get(&key)
             .is_none_or(|s| s.count != fluid.count || s.seed != fluid.seed || s.size != fluid.size);
         if rebuild {
-            let near = Near::new(colliders);
+            let near = Near::new(colliders, key);
             let contact = crate::fluid::contact_radius(fluid.radius);
             let clear = |p: Vec2| near.clear(Vec3::new(p.x, p.y, position.z), contact);
             sim.fluids
@@ -394,6 +376,98 @@ pub(crate) fn soft(
     }
     laps.lap(Phase::Fluids);
     fluids3(scene, settings, forces, air, dt, &reactions, handles, sim);
+    let count = ropes.len() + cloths.len() + softs.len() + garments.len();
+    if dt > 0. && count > 0 && count + sim.fluids.len() + sim.fluids3.len() > 1 {
+        let mut surfaces = Vec::new();
+        for (&id, s) in sim.ropes.iter_mut() {
+            let r = ropes[&id].0;
+            if r.radius > 0. && r.substeps > 0 {
+                surfaces.push(s.surface(id, r.radius));
+            }
+        }
+        for (&id, s) in sim.cloths.iter_mut() {
+            if let Some(&(c, ..)) = cloths.get(&id)
+                && c.radius > 0.
+                && c.substeps > 0
+            {
+                surfaces.push(s.surface(id, c.radius));
+            }
+        }
+        for (&id, s) in sim.ext.softs.iter_mut() {
+            if let Some(&(b, ..)) = softs.get(&id)
+                && b.thickness > 0.
+                && b.substeps > 0
+            {
+                surfaces.push(s.surface(id, b.thickness));
+            }
+        }
+        for (&id, s) in sim.ext.garments.iter_mut() {
+            if let Some(&(g, pose, tris)) = garments.get(&id)
+                && g.radius > 0.
+                && g.substeps > 0
+                && pose.scale != 0.
+                && let Some(surface) = s.surface(id, g.radius * pose.scale.abs(), tris)
+            {
+                surfaces.push(surface);
+            }
+        }
+        crate::flex::meet(&mut surfaces, scene, flat2, dt);
+        for (e, at, f) in &scene.fluids {
+            let id = e.to_bits();
+            let s = sim.fluids.get_mut(&id).unwrap();
+            let mut points: Vec<_> = s.positions.iter().map(|v| v.extend(at.z)).collect();
+            let mut velocities: Vec<_> = s.velocities.iter().map(|v| v.extend(0.)).collect();
+            let mut water = crate::flex::Surface {
+                id,
+                radius: crate::fluid::contact_radius(f.radius),
+                points: &mut points,
+                velocities: &mut velocities,
+                weights: &s.inverse.0,
+                faces: crate::flex::Faces::Particles,
+            };
+            crate::flex::water(&mut water, &mut surfaces, scene, flat2, dt);
+            for (i, p) in points.iter().enumerate() {
+                s.positions[i] = p.truncate();
+                s.velocities[i] = velocities[i].truncate();
+            }
+        }
+        for (e, _, f) in &scene.fluids3 {
+            let id = e.to_bits();
+            let Some(s) = sim.fluids3.get_mut(&id) else {
+                continue;
+            };
+            if s.positions.is_empty() {
+                continue;
+            }
+            let mut water = crate::flex::Surface {
+                id,
+                radius: crate::fluid::contact_radius(f.radius),
+                points: &mut s.positions,
+                velocities: &mut s.velocities,
+                weights: &s.inverse.0,
+                faces: crate::flex::Faces::Particles,
+            };
+            crate::flex::water(&mut water, &mut surfaces, scene, false, dt);
+        }
+    }
+    for (e, _, _, body) in &scene.softs {
+        let s = &sim.ext.softs[&e.to_bits()];
+        let volume = if body.simulation == SIMULATION_VISUAL {
+            1.0
+        } else if s.rest_volume > 0.0 {
+            s.volume() / s.rest_volume
+        } else {
+            1.0
+        };
+        out.softs.push((
+            *e,
+            SoftBody {
+                volume,
+                center: s.center(),
+                ..*body
+            },
+        ));
+    }
     apply_reactions(reactions, &mut sim.world.bodies, dt);
     sim.world
         .bodies

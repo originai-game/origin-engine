@@ -41,10 +41,19 @@
 @group(0) @binding(1) var map_out: texture_storage_2d_array<rgba16float, write>;
 @group(0) @binding(4) var map_src: texture_2d_array<f32>;
 @group(0) @binding(2) var mip_src: texture_3d<f32>;
+// x the seed, y 1.
 @group(0) @binding(3) var<uniform> noise_params: vec4<u32>;
 
 fn cloud_seed(salt: u32) -> u32 {
   return pcg(noise_params.x ^ (salt * 0x9e3779b9u));
+}
+
+// `n`, as a loop's count the compiler cannot know. The map draws each of its
+// noises by one loop over a list, and a loop of a known count is written out
+// whole: 27 gradient noises written out took NVIDIA's compiler 7.9 GB and 14 s,
+// the loops take 0.2 GB and half a second.
+fn times(n: i32) -> i32 {
+  return n * i32(noise_params.y);
 }
 
 fn hash_cell(c: vec3<i32>, salt: u32) -> f32 {
@@ -153,8 +162,14 @@ fn perlin2(p: vec2<f32>, f: i32, salt: u32) -> f32 {
 // Periodic divergence-free 2D curl displacement for organic weather fronts.
 fn curl2_periodic(p: vec2<f32>, f: i32, salt: u32) -> vec2<f32> {
   let e = 0.004;
-  let dx = (perlin2(p + vec2<f32>(e, 0.0), f, salt) - perlin2(p - vec2<f32>(e, 0.0), f, salt)) / (2.0 * e);
-  let dy = (perlin2(p + vec2<f32>(0.0, e), f, salt) - perlin2(p - vec2<f32>(0.0, e), f, salt)) / (2.0 * e);
+  var at = array<vec2<f32>, 4>(vec2<f32>(e, 0.0), vec2<f32>(-e, 0.0), vec2<f32>(0.0, e), vec2<f32>(0.0, -e));
+  var n: array<f32, 4>;
+  for (var i = 0; i < times(4); i++) {
+    // (Fused: the differences magnify the last bit of where they are taken.)
+    n[i] = grad_noise2_periodic(fma(p, vec2<f32>(f32(f)), at[i] * f32(f)), vec2<i32>(f), cloud_seed(salt));
+  }
+  let dx = (n[0] - n[1]) / (2.0 * e);
+  let dy = (n[2] - n[3]) / (2.0 * e);
   return vec2<f32>(dy, -dx) / f32(f);
 }
 
@@ -311,24 +326,43 @@ fn map(@builtin(global_invocation_id) id: vec3<u32>) {
 
   // Synoptic domain warp: bends cloud fronts and banks organically without
   // circular cookie-cutter stamps.
-  let warp_lo = curl2_periodic(p, 3, 70u);
-  let warp_hi = curl2_periodic(p, 6, 72u);
+  var bends = array<vec2<i32>, 3>(vec2<i32>(3, 70), vec2<i32>(6, 72), vec2<i32>(64, 124));
+  var warps: array<vec2<f32>, 3>;
+  for (var i = 0; i < times(3); i++) { warps[i] = curl2_periodic(p, bends[i].x, u32(bends[i].y)); }
+  let warp_lo = warps[0];
+  let warp_hi = warps[1];
   let pw = fract(p + warp_lo * 0.075 + warp_hi * 0.025);
+  let pw_sc = fract(p + warp_hi * 0.0125);
+  // The point a noise is drawn at (0 `pw`, 1 `pw_sc`, 2 `p`), its cells and its salt.
+  var points = array<vec2<f32>, 3>(pw, pw_sc, p);
+  var gradients = array<vec3<i32>, 15>(
+    vec3<i32>(0, 2, 80), vec3<i32>(0, 4, 81), vec3<i32>(0, 8, 82), // the regions
+    vec3<i32>(0, 4, 84), vec3<i32>(0, 8, 85), vec3<i32>(0, 16, 86), // the broad field
+    vec3<i32>(2, 3, 88), // its cells' scale
+    vec3<i32>(0, 6, 140), vec3<i32>(0, 12, 141), // the kinds
+    vec3<i32>(1, 20, 108), vec3<i32>(1, 40, 109), // the rolls
+    vec3<i32>(0, 8, 150), vec3<i32>(0, 16, 151), // the rain
+    vec3<i32>(0, 4, 160), vec3<i32>(0, 8, 161), // the phase
+  );
+  var g: array<f32, 15>;
+  for (var i = 0; i < times(15); i++) { g[i] = perlin2(points[gradients[i].x], gradients[i].y, u32(gradients[i].z)); }
+  var cellular = array<vec3<i32>, 6>(
+    vec3<i32>(0, 12, 90), vec3<i32>(0, 24, 92), vec3<i32>(0, 6, 94), vec3<i32>(0, 12, 96), // the broad field
+    vec3<i32>(1, 40, 104), vec3<i32>(1, 80, 106), // the rolls
+  );
+  var c: array<f32, 6>;
+  for (var i = 0; i < times(6); i++) { c[i] = cell2_inv(points[cellular[i].x], f32(cellular[i].y), u32(cellular[i].z)); }
 
   // Broad synoptic regions: clear skies and cloud streets / banks across the sky.
-  let region = 0.55 * perlin2(pw, 2, 80u)
-    + 0.30 * perlin2(pw, 4, 81u)
-    + 0.15 * perlin2(pw, 8, 82u);
+  let region = 0.55 * g[0] + 0.30 * g[1] + 0.15 * g[2];
 
   // The broad field: continuous C2 gradient fBm blended with curl-warped
   // cellular clusters of two natural scales, uniform-ish across (0, 1) via
   // smooth_cdf so a cover corresponds to the sky's share for any seed.
-  let fbm_macro = 0.50 * perlin2(pw, 4, 84u)
-    + 0.30 * perlin2(pw, 8, 85u)
-    + 0.20 * perlin2(pw, 16, 86u);
-  let cell_scale = smooth_cdf(perlin2(p, 3, 88u), 2.0);
-  let small_cells = 0.65 * cell2_inv(pw, 12.0, 90u) + 0.35 * cell2_inv(pw, 24.0, 92u);
-  let large_cells = 0.65 * cell2_inv(pw, 6.0, 94u) + 0.35 * cell2_inv(pw, 12.0, 96u);
+  let fbm_macro = 0.50 * g[3] + 0.30 * g[4] + 0.20 * g[5];
+  let cell_scale = smooth_cdf(g[6], 2.0);
+  let small_cells = 0.65 * c[0] + 0.35 * c[1];
+  let large_cells = 0.65 * c[2] + 0.35 * c[3];
   let clusters = (mix(small_cells, large_cells, cell_scale) - 0.45) * 1.4;
   let broad = smooth_cdf(0.48 * region + 0.34 * fbm_macro + 0.28 * clusters, 2.55);
 
@@ -336,17 +370,21 @@ fn map(@builtin(global_invocation_id) id: vec3<u32>) {
   // broad regions are cloudy: fair-weather cumulus stand apart at a low
   // cover and in clusters and streets at a higher one.
   let gather = smooth_cdf(region, 0.9);
-  let pw_h = fract(p + warp_hi * 0.01 + curl2_periodic(p, 64, 124u) * 0.005);
-  let small = heaps(pw_h, 32.0, vec2<f32>(0.45, 0.85), 120u);
+  var heap_at = array<vec2<f32>, 3>(fract(p + warp_hi * 0.01 + warps[2] * 0.005), fract(p + warp_lo * 0.02), fract(p + warp_lo * 0.03));
+  // Each one's cells, the span of its heaps' sizes and its salt: the heaps, the great heaps, the storm cells.
+  var heap_of = array<vec4<f32>, 3>(vec4<f32>(32.0, 0.45, 0.85, 120.0), vec4<f32>(6.0, 0.5, 0.95, 130.0), vec4<f32>(3.0, 0.55, 0.9, 170.0));
+  var heaped_by: array<vec3<f32>, 3>;
+  for (var i = 0; i < times(3); i++) { heaped_by[i] = heaps(heap_at[i], heap_of[i].x, heap_of[i].yz, u32(heap_of[i].w)); }
+  let small = heaped_by[0];
   let heaped = equalise(clamp(small.x * (0.35 + gather), 0.0, 1.0),
     array<f32, 11>(0.0, 0.224, 0.355, 0.502, 0.624, 0.745, 0.837, 0.903, 0.945, 0.967, 1.0));
-  let great = heaps(fract(p + warp_lo * 0.02), 6.0, vec2<f32>(0.5, 0.95), 130u);
+  let great = heaped_by[1];
   let towers = equalise(clamp(great.x * (0.35 + gather), 0.0, 1.0),
     array<f32, 11>(0.0, 0.152, 0.253, 0.396, 0.566, 0.683, 0.777, 0.854, 0.913, 0.956, 1.0));
 
   // Which of a layer's two kinds a column takes: patches some kilometres
   // across, even over (0, 1).
-  let kinds = smooth_cdf(0.6 * perlin2(pw, 6, 140u) + 0.4 * perlin2(pw, 12, 141u), 2.4);
+  let kinds = smooth_cdf(0.6 * g[7] + 0.4 * g[8], 2.4);
   // Each heap's vigour, with the region's: a cluster's heaps grow tall together.
   let vigour = clamp(0.65 * small.z + 0.35 * gather, 0.0, 1.0);
 
@@ -356,24 +394,23 @@ fn map(@builtin(global_invocation_id) id: vec3<u32>) {
   // width, the cells were dragged into long swirls: the deck seen from over
   // it parted by winding channels, and from under it by narrow slits.
   // Unbent, a gap was a polygon with straight sides.)
-  let pw_sc = fract(p + warp_hi * 0.0125);
-  let sc_cells = 0.6 * cell2_inv(pw_sc, 40.0, 104u) + 0.4 * cell2_inv(pw_sc, 80.0, 106u);
-  let sc_rolls = 0.55 * perlin2(pw_sc, 20, 108u) + 0.45 * perlin2(pw_sc, 40, 109u);
+  let sc_cells = 0.6 * c[4] + 0.4 * c[5];
+  let sc_rolls = 0.55 * g[9] + 0.45 * g[10];
   let rolls = smooth_cdf((sc_cells - 0.46) * 2.4 + 0.25 * sc_rolls + 0.2 * region, 2.3);
 
   // Where under a cloud the rain falls: cores some kilometres across.
-  let rain = smooth_cdf(0.6 * perlin2(pw, 8, 150u) + 0.4 * perlin2(pw, 16, 151u), 2.0);
+  let rain = smooth_cdf(0.6 * g[11] + 0.4 * g[12], 2.0);
 
   textureStore(map_out, vec2<i32>(id.xy), 0, vec4<f32>(broad, heaped, kinds, vigour));
   // Where the clouds are in their life: a smooth field, so neighbouring heaps
   // are at nearby phases and a region of the sky grows or dissolves while
   // another stands (a phase of each heap, averaged where heaps merge, drew
   // a full-grown ridge along the seam of two dying ones).
-  let phase = smooth_cdf(0.6 * perlin2(pw, 4, 160u) + 0.4 * perlin2(pw, 8, 161u), 2.0);
+  let phase = smooth_cdf(0.6 * g[13] + 0.4 * g[14], 2.0);
   textureStore(map_out, vec2<i32>(id.xy), 1, vec4<f32>(phase, rolls, towers, rain));
   // The storm cells: heaps three to the period, gathered by the broad
   // regions as the great heaps are and spread over (0, 1) by the same curve.
-  let cells = heaps(fract(p + warp_lo * 0.03), 3.0, vec2<f32>(0.55, 0.9), 170u);
+  let cells = heaped_by[2];
   let storms = equalise(clamp(cells.x * (0.35 + gather), 0.0, 1.0),
     array<f32, 11>(0.0, 0.152, 0.253, 0.396, 0.566, 0.683, 0.777, 0.854, 0.913, 0.956, 1.0));
   textureStore(map_out, vec2<i32>(id.xy), 2, vec4<f32>(storms, 0.0, 0.0, 0.0));

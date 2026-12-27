@@ -26,7 +26,7 @@ const FAR: f32 = 140.0;
 /// either flies (s).
 const SHEET: f32 = 900.0;
 const SLAM: f32 = 2600.0;
-const VEILS: f32 = 170.0;
+const VEILS: f32 = 320.0;
 const DRIPS: f32 = 120.0;
 const FLIGHT: f32 = 1.3;
 const FALL: f32 = 0.45;
@@ -234,7 +234,8 @@ fn throws(c: &WaterCut, middle: Vec2) -> impl Iterator<Item = Throw> + use<> {
     // Slower than waves go in water so deep, it is let by; faster, it is
     // thrown.
     let froude = speed / (GRAVITY * deep.max(0.02)).sqrt();
-    let full = (deep * wide / 0.12).sqrt().min(1.0);
+    // A wheel hub-deep parts all a sheet holds.
+    let full = (deep * wide / 0.04).sqrt().min(1.0);
     let share = ((froude - 0.8) / 1.6).clamp(0.0, 1.0) * full;
     let size = (deep / 0.25).sqrt().clamp(0.4, 1.6);
     let out = speed.min(18.0) * 0.5;
@@ -278,16 +279,19 @@ fn sheet(t: &Throw, share: f32, white: f32) -> ParticleEmitter {
     let speed = t.velocity.length().max(0.1);
     let rate = share * if t.kind >= SLAMS { SLAM } else { SHEET };
     let flight = (2.2 * t.velocity.y / GRAVITY).clamp(0.2, FLIGHT);
+    // What parts at an edge leaves it all one way and as fast, so it hangs
+    // together as a sheet; what is flung or driven out scatters.
+    let (angle_degrees, slowest) = if t.kind < 2 { (7.0, 0.7) } else { (20.0, 0.35) };
     ParticleEmitter {
         max_particles: (rate * FLIGHT).ceil() as u32,
         rate,
         emission: t.share,
         shape: EmitterShape::Cone {
-            angle_degrees: 20.0,
+            angle_degrees,
             radius: t.radius,
         },
         lifetime: [0.4 * flight, flight],
-        speed: [0.35 * speed, 1.05 * speed],
+        speed: [slowest * speed, 1.05 * speed],
         size: [0.03 * t.size, 0.14 * t.size],
         size_over_life: Curve::new(&[(0.0, 0.6), (1.0, 2.4)]),
         color: [0.92, 0.96, 1.0, 0.45 * white],
@@ -299,21 +303,22 @@ fn sheet(t: &Throw, share: f32, white: f32) -> ParticleEmitter {
     }
 }
 
-/// The water too fine to see its drops, thrown with those of `drops`: soft puffs
-/// that thin as they spread, which make a sheet of them.
+/// The water too fine to see its drops, thrown with those of `drops`: soft
+/// strokes along its way that overlap and thin as they spread, which make one
+/// sheet of them that opens outwards.
 fn veil(drops: &ParticleEmitter, t: &Throw, share: f32, white: f32) -> ParticleEmitter {
     let rate = VEILS * share;
     ParticleEmitter {
         max_particles: (rate * FLIGHT).ceil() as u32,
         rate,
-        speed: [0.3 * drops.speed[1], 0.85 * drops.speed[1]],
+        speed: [0.9 * drops.speed[0], 0.85 * drops.speed[1]],
         size: [0.22 * t.size, 0.5 * t.size],
-        size_over_life: Curve::new(&[(0.0, 0.5), (1.0, 2.6)]),
+        size_over_life: Curve::new(&[(0.0, 0.5), (1.0, 2.2)]),
         color: [0.92, 0.96, 1.0, 0.2 * white],
         gravity: -Vec3::Y * (0.75 * GRAVITY),
         drag: 1.0,
         wind: 0.6,
-        align: ParticleAlign::Camera,
+        align: ParticleAlign::Velocity { stretch: 0.06 },
         soft_distance: 0.4,
         ..drops.clone()
     }

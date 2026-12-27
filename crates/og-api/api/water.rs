@@ -51,7 +51,7 @@ pub struct Water {
     /// The foam's colour.
     #[og::default(0.95, 0.97, 1)]
     pub foam: Color,
-    /// How much foam every source lays down: whitecaps, surf, white water, wakes, falls and where the water meets geometry (0: none, 1: as nature does).
+    /// How much foam every source lays down on the water: whitecaps, surf, white water, wakes, falls and where the water meets geometry (0: none, 1: as nature does).
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(4)]
@@ -142,6 +142,13 @@ pub struct Sea {
     #[og::unit(ratio)]
     #[og::tunable]
     pub shoreWaves: f32,
+    /// How much spray and spindrift its breaking crests throw (0: none, 1: as the wind and the crests' steepness ask), whatever og.Water's foamAmount.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub mist: f32,
 }
 
 /// An og.Water's form: still water within an outline, a lake, a pond or a pool. Its ripples and waves are og.Wind's, as far as the water lies open to it; they are drawn only, so og.physics.waterHeight and og.Buoyancy see its rest level (and an og.WaterSurface's heights). Needs an og.Water on the same entity; og.Water alone is this form at its defaults.
@@ -165,7 +172,7 @@ pub struct Lake {
     pub exposure: f32,
 }
 
-/// An og.Water's form: a river along a path (og.path; its heights the water's level), width across, its current speed mid-stream slowing to nothing at the banks; og.Buoyancy bodies drift with it in the tick. Where the path drops steeper than 45 degrees the water falls: the renderer draws the curtain, the plunge pool, the mist and the spray. A dam or a sill in its bed holds it back wherever it is thicker than 1/32 of the width there (down to 1/128 where the river is short enough to be solved finer); a thinner one may leak. Needs an og.Water on the same entity.
+/// An og.Water's form: a river along a path (og.path; its heights the water's level), width across, its current speed mid-stream slowing to nothing at the banks; og.Buoyancy bodies drift with it in the tick. Where the path drops steeper than 45 degrees, and farther than the water is deep (1/10 of the width), the water falls: the renderer draws the curtain, the plunge pool, the mist and the spray. A dam or a sill in its bed holds it back wherever it is thicker than 1/32 of the width there (down to 1/128 where the river is short enough to be solved finer); a thinner one may leak. Needs an og.Water on the same entity.
 #[og::aliases("stream, creek, waterfall, rapids, canal")]
 #[og::component]
 #[og::split(world3d)]

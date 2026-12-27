@@ -363,6 +363,7 @@ fn a_board_dry_in_a_trough_has_no_caustics() {
                 endless: true,
                 size: Vec2::ZERO,
                 shore: None,
+                mist: 1.0,
             }),
             ..Default::default()
         }];

@@ -111,7 +111,7 @@ impl Touch {
         self.contacts.clear();
         let free = || (0..w.len()).filter(|&i| w[i] > 0.0);
         let found = &mut self.found;
-        let mut places = free().map(|i| points[i]);
+        let mut places = free().map(|i| (before[i], points[i]));
         solids.surfaces(&mut places, radius, &mut |k, s| found.push((k, s)));
         let mut at = 0;
         for (k, i) in free().enumerate() {
@@ -177,7 +177,9 @@ impl Touch {
             }
             self.corner.clear();
             let corner = &mut self.corner;
-            solids.surfaces(&mut std::iter::once(*p), radius, &mut |_, s| corner.push(s));
+            solids.surfaces(&mut std::iter::once((free, *p)), radius, &mut |_, s| {
+                corner.push(s)
+            });
         }
         // Pushed out of one solid, it does not pass through another.
         *p = passable(solids, free, *p, radius, true);

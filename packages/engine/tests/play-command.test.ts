@@ -71,6 +71,8 @@ test("calls play as one script, and what is saved plays it again", () => {
 
     const saved = join(game, "tests/walked.og.ts");
     const last = play("key_down:KeyA;wait:0.31;key_up:KeyA;dump_world:end.json", "--save", saved);
+    const input = play("", "--save", join(game, "takes/walked.input.json"));
+    expect(input.code, input.out).toBe(0);
     expect(last.code, last.out).toBe(0);
     const world = JSON.parse(readFileSync(last.answer.steps.at(-1).files[0], "utf8"));
 
@@ -78,6 +80,20 @@ test("calls play as one script, and what is saved plays it again", () => {
     const result = test.stdout.trim().split("\n").map((l) => JSON.parse(l)).find((e) => e.event === "playtest");
     expect(result?.ok, test.out).toBe(true);
     expect(result.hash).toBe(world.hash);
+
+    // The input itself plays from the first tick only, and is the same run: `play:past` as the
+    // actions it held, not the way it would find now.
+    expect(play("replay:takes/walked.input.json").answer.steps[0].reason).toContain("og play quit");
+    play("quit");
+    writeFileSync(join(game, "src/main.ts"), MAIN.replace("> Number(x) ?", "> 0 ?"));
+    const again = play("on:entity:hero:og.Transform.position.x>0.5=>get:og.Time;replay:takes/walked.input.json;dump_world:again.json");
+    expect(again.code, again.out).toBe(0);
+    expect(JSON.parse(readFileSync(again.answer.steps.at(-1).files[0], "utf8")).hash).toBe(world.hash);
+    // It gives what the recording holds and no more: what it once wrote is not written over.
+    const take = (name: string) => readFileSync(join(game, "takes", name), "utf8");
+    play("", "--save", join(game, "takes/again.input.json"));
+    expect(take("again.input.json")).toBe(take("walked.input.json"));
+    expect(take("walked.input.json")).not.toContain("end.json");
   } finally {
     const closed = play("quit");
     expect(closed.answer.open, closed.out).toBe(false);

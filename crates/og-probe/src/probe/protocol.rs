@@ -292,6 +292,8 @@ impl Probe {
     /// the host's event timestamp.
     pub fn input_at(&mut self, world: &mut World, event: &InjectedInput, at: f32) -> bool {
         self.inject.stamp = at;
+        #[cfg(not(feature = "publish"))]
+        self.given(world.time().tick, "input", event.to_json());
         let accepted = self.inject.deliver(world, &mut *self.host.input, event);
         self.inject.stamp = 0.0;
         self.timeline
