@@ -38,9 +38,12 @@ fn medium_around(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, around: u32) -> ve
 // medium) gives `toward` (-1 to 1), how far towards the sun the point lies
 // across it, `chord`, the depth of the ball along the view there, and
 // `radius`, the ball's (each 0 where it has no shape of its own):
-// - the sun through the cascades, at two points along the chord (one
-//   bilinear comparison each), so a shadow's edge across a column of puffs
-//   falls through their depth instead of slicing every puff at one line,
+// - the sun through the cascades, at four points about it (one bilinear
+//   comparison each), two nearer along the chord and two farther, each pair
+//   a third of the ball's radius to either side: a shadow's edge falls
+//   through the puffs' depth instead of slicing each at one line, and the
+//   sun a wood lets through in spots lights the dust softly, as light the
+//   medium scatters on does, instead of printing the leaves on every puff,
 //   the clouds and the other puffs before it (frame.wgsl `puff_depth`);
 //   scattered forwards by Henyey-Greenstein's `g` where
 //   the medium is thin (single scattering), and where it is dense as a
@@ -79,7 +82,10 @@ fn medium_ends(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, g: f32, own: f32, to
   if (frame.light_dir.w > 0.5) {
     if (chord > 0.0 && around == AROUND_FIELD) {
       let d = v * (0.25 * chord);
-      shadow = 0.5 * (sun_past_casters(p + d, l, false) + sun_past_casters(p - d, l, false));
+      let x = normalize(cross(v, select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(v.y) > 0.9))) * (0.35 * radius);
+      let y = cross(v, x);
+      shadow = 0.25 * (sun_past_casters(p + d + x, l, false) + sun_past_casters(p + d - x, l, false)
+        + sun_past_casters(p - d + y, l, false) + sun_past_casters(p - d - y, l, false));
     } else {
       shadow = sun_past_casters(p, l, false);
     }
