@@ -16,6 +16,8 @@ export interface HudAction {
   icon: Texture | string;
   /** The name of its og.Ability entity: its wait, its charges and whether it can be paid are read from it. */
   ability?: string | undefined;
+  /** Its picture while its `ability` has no charge left, until one is back: a catapult unloaded, an empty flask (default `icon`). */
+  spentIcon?: Texture | string | undefined;
   /** Where its socket stands with a keyboard or gamepad (default `bottomEnd`). */
   at?: "bottomStart" | "bottom" | "bottomEnd" | undefined;
   /** Which row of its place its socket stands in, from the edge (default 0). */
@@ -178,7 +180,7 @@ function ActionSocket(props: { of: HudAction; width: number; part?: string | und
     const ability = props.of.ability === undefined ? null : world.find(props.of.ability);
     return ability === null ? null : og.abilities.view(world, ability);
   });
-  return <AbilitySlot part={props.part ?? props.of.part} size={props.width} {...view()} action={props.glyph ? props.of.action : undefined} showName={props.glyph && props.of.showName} icon={props.of.icon} name={props.of.label} />;
+  return <AbilitySlot part={props.part ?? props.of.part} size={props.width} {...view()} action={props.glyph ? props.of.action : undefined} showName={props.glyph && props.of.showName} icon={props.of.icon} spentIcon={props.of.spentIcon} name={props.of.label} />;
 }
 
 /** The thumbs' half of the HUD: the stick, the camera's drag and the actions in arcs round the first. */
