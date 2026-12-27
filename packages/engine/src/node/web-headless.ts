@@ -77,6 +77,8 @@ export async function installDawn(module: string) {
   const savedWorker = Object.getOwnPropertyDescriptor(globalThis, "WorkerGlobalScope");
   const { create, globals } = await import(module);
   Object.assign(globalThis, globals);
+  // Dawn's feature set iterates but lacks the set's own values(), which wgpu reads it with.
+  globals.GPUSupportedFeatures.prototype.values ??= function (this: Iterable<string>) { return this[Symbol.iterator](); };
   const proto = globals.GPUAdapter.prototype;
   const requestDevice = proto.requestDevice;
   proto.requestDevice = async function (...args: unknown[]) {

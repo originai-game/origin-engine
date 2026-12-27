@@ -27,7 +27,9 @@
 // integrity there, so a backfilled archive carries the bytes that version
 // shipped with. tsrs (`og check`'s checker, a third-party npm package) comes
 // from the registry at the version the engine package's optionalDependencies
-// name, integrity-checked too.
+// name, integrity-checked too. So does Dawn (npm's webgpu, what
+// `og test --host web --capture` draws with) at the version its
+// devDependencies name: an archive carries its own platform's build alone.
 //
 // An archive is made for every target whose platform tarball is in <dir>
 // (`--targets` restricts them). Its root directory
@@ -42,6 +44,7 @@
 //   bin/og, bin/og.exe   the og tool
 //   engine/              @origingame/engine as packed, with native/origin-engine.<platform>.node
 //   create/              @origingame/create-game as packed (`og create` runs its bin/create.ts, which reads engine/knowledge's brief.ts)
+//   engine/vendor/webgpu/<platform>/      Dawn for this platform, with its licence (web-headless.ts's resolveBundledWebgpu finds it)
 //   node_modules/@tsrs/<tsrs platform>/   the type checker og check and og api gen find beside the engine
 //
 // Beside the target archives, one archive per downloadable vfx or anim pack:
@@ -89,9 +92,9 @@ import { checkPacks, recordName, type PackRecord } from "./release-stage.ts";
 import { CAPABILITY_NAMES, type CapabilityName, type WasmManifest } from "../packages/engine/src/web/capabilities.ts";
 
 export const TARGETS = {
-  "x86_64-unknown-linux-gnu": { platform: "linux-x64", tsrs: "linux-x64-gnu", exe: "og" },
-  "aarch64-apple-darwin": { platform: "darwin-arm64", tsrs: "darwin-arm64", exe: "og" },
-  "x86_64-pc-windows-msvc": { platform: "win32-x64", tsrs: "win32-x64", exe: "og.exe" },
+  "x86_64-unknown-linux-gnu": { platform: "linux-x64", tsrs: "linux-x64-gnu", dawn: "linux-x64", exe: "og" },
+  "aarch64-apple-darwin": { platform: "darwin-arm64", tsrs: "darwin-arm64", dawn: "darwin-universal", exe: "og" },
+  "x86_64-pc-windows-msvc": { platform: "win32-x64", tsrs: "win32-x64", dawn: "win32-x64", exe: "og.exe" },
 } as const;
 export type Target = keyof typeof TARGETS;
 /** A concrete x.y.z publication. */
@@ -383,8 +386,8 @@ function packSource(revision: string, work: string, kind: PackKind): string {
 }
 
 /** Assembles one target's layout under `work` and packs it into `<dir>/<archive>`. */
-async function assemble(o: { dir: string; work: string; version: string; revision: string; t: Target; common: string; platformTgz: string; tsrsTgz: string | null; downloadable: string[] }): Promise<Layout> {
-  const { platform, tsrs, exe } = TARGETS[o.t];
+async function assemble(o: { dir: string; work: string; version: string; revision: string; t: Target; common: string; platformTgz: string; tsrsTgz: string | null; dawnTgz: string | null; downloadable: string[] }): Promise<Layout> {
+  const { platform, tsrs, dawn, exe } = TARGETS[o.t];
   const name = `origin-engine-${o.version}-${o.t}`;
   const root = join(o.work, name);
   rmSync(root, { recursive: true, force: true });
@@ -404,6 +407,13 @@ async function assemble(o: { dir: string; work: string; version: string; revisio
   rmSync(plat, { recursive: true, force: true });
 
   if (tsrs && o.tsrsTgz) unpackTgz(o.tsrsTgz, join(root, "node_modules/@tsrs", tsrs));
+
+  if (o.dawnTgz) {
+    const all = join(o.work, "webgpu");
+    unpackTgz(o.dawnTgz, all);
+    for (const part of ["package.json", "index.js", "LICENSE.md", `dist/${dawn}`]) cpSync(join(all, part), join(root, "engine/vendor/webgpu", platform, part), { recursive: true });
+    rmSync(all, { recursive: true, force: true });
+  }
 
   const build: Layout = {
     package: "@origingame/engine",
@@ -778,7 +788,7 @@ async function main() {
     const common = join(work, "common");
     mkdirSync(common, { recursive: true });
     unpackTgz(tgz("engine"), join(common, "engine"));
-    const engineJson = JSON.parse(readFileSync(join(common, "engine/package.json"), "utf8")) as { version: string; optionalDependencies?: Record<string, string> };
+    const engineJson = JSON.parse(readFileSync(join(common, "engine/package.json"), "utf8")) as { version: string; optionalDependencies?: Record<string, string>; devDependencies?: Record<string, string> };
     if (engineJson.version !== base) die(`${tgz("engine")} is version ${engineJson.version}`);
     unpackTgz(tgz("create-game"), join(common, "create"));
     if (commit) pinDevelopment(common, version);
@@ -802,6 +812,11 @@ async function main() {
     if (wasmPack.files.length) say(`${wasmPack.files.length} modular wasm file(s) under wasm/`);
     const downloadable = Object.values(packs).flatMap(section => Object.keys(section));
 
+    const dawnVersion = engineJson.devDependencies?.webgpu;
+    const dawnTgz = dawnVersion ? join(dir, ".webgpu", `webgpu-${dawnVersion}.tgz`) : null;
+    if (dawnTgz) await fetchTarball("webgpu", dawnVersion!, dawnTgz);
+    else say(`@origingame/engine@${version} names no webgpu: the archives have no Dawn, and og test --host web takes no captures`);
+
     const builds: Partial<Record<Target, Layout>> = {};
     for (const t of targets) {
       const tsrs = TARGETS[t].tsrs;
@@ -811,7 +826,7 @@ async function main() {
         tsrsTgz = join(dir, ".tsrs", `tsrs-${tsrs}-${tsrsVersion}.tgz`);
         await fetchTarball(`@tsrs/${tsrs}`, tsrsVersion, tsrsTgz);
       } else if (tsrs) say(`@origingame/engine@${version} names no @tsrs/${tsrs}: the ${t} archive has no tsrs`);
-      builds[t] = await assemble({ dir, work, version, revision, t, common, platformTgz: tgz(`engine-${TARGETS[t].platform}`), tsrsTgz, downloadable });
+      builds[t] = await assemble({ dir, work, version, revision, t, common, platformTgz: tgz(`engine-${TARGETS[t].platform}`), tsrsTgz, dawnTgz, downloadable });
     }
 
     if (commit) {

@@ -3,9 +3,9 @@
 // and the check that keeps packages/vfx-packs/ out of the engine archives.
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { finish, writeCreation, writeLooks, writePackArchives, writeWasmCapabilities, type Slot } from "./release-dist.ts";
 import { checkPacks, packFiles } from "./release-stage.ts";
 import { createHash } from "node:crypto";
@@ -171,11 +171,12 @@ test("archive pins a clean pack without modifying it or using the production key
     execFileSync("tar", ["-czf", file, "-C", root, "package"]);
     rmSync(join(root, "package"), { recursive: true });
   };
-  // Supply the third-party checker locally rather than depending on npm.
-  pack(join(root, "checker.tgz"), { tsrs: "checker" });
+  // Supply the third-party checker and Dawn locally, as one package, rather than depending on npm.
+  const dawn = ["LICENSE.md", "dist/darwin-universal/dawn.node", "dist/linux-x64/dawn.node", "dist/win32-x64/dawn.node", "index.js", "package.json"];
+  pack(join(root, "npm.tgz"), { tsrs: "checker", ...Object.fromEntries(dawn.map(file => [file, file])) });
   writeFileSync(join(root, "bunfig.toml"), 'preload = ["./registry.ts"]\n');
   writeFileSync(join(root, "registry.ts"), `
-    const bytes = await Bun.file("checker.tgz").bytes();
+    const bytes = await Bun.file("npm.tgz").bytes();
     const integrity = "sha256-" + new Bun.CryptoHasher("sha256").update(bytes).digest("base64");
     globalThis.fetch = async url => url === "fixture" ? new Response(bytes) : Response.json({versions: {test: {dist: {integrity, tarball: "fixture"}}}});
   `);
@@ -183,7 +184,7 @@ test("archive pins a clean pack without modifying it or using the production key
   const metadata = JSON.stringify({ engine: base });
   const knowledge = (file: string) => readFileSync(join(import.meta.dir, "../packages/knowledge", file), "utf8");
   pack(join(packs, `origingame-engine-${base}.tgz`), {
-    "package.json": JSON.stringify({ name: "@origingame/engine", version: base, optionalDependencies: { "@tsrs/linux-x64-gnu": "test" } }),
+    "package.json": JSON.stringify({ name: "@origingame/engine", version: base, optionalDependencies: { "@tsrs/linux-x64-gnu": "test" }, devDependencies: { webgpu: "test" } }),
     "knowledge/scripts/lib.ts": knowledge("scripts/lib.ts"), "knowledge/knowledge.json": knowledge("knowledge.json"),
     "knowledge/api.tsv": [
       "# og api index 7: fixture",
@@ -236,6 +237,10 @@ test("archive pins a clean pack without modifying it or using the production key
   for (const file of ["types/index.d.ts", "dist/web/origin-engine_bg.wasm", "dist/web-publish/origin-engine_bg.wasm"]) {
     expect(readFileSync(join(root, name, "engine", file), "utf8")).toBe(file);
   }
+  // Dawn with its licence, for this platform and no other.
+  const bundled = readdirSync(join(root, name, "engine/vendor/webgpu"), { recursive: true, withFileTypes: true }).filter(e => e.isFile());
+  expect(bundled.map(e => relative(join(root, name, "engine/vendor/webgpu"), join(e.parentPath, e.name))).sort())
+    .toEqual(dawn.filter(file => !/darwin|win32/.test(file)).map(file => `linux-x64/${file}`));
   for (const dir of ["overlay", "create/template", "engine/knowledge/scaffold/template"]) expect(json(`${dir}/og-project.json`)).toEqual({ engine: version });
   const entry = (file: string) => ({ url: `https://origin-engine-builds.s3.bhs.io.cloud.ovh.net/${file}`, sha256: sha(readFileSync(join(out, file))) });
   const build = readFileSync(join(out, revision, "build.json"), "utf8");
