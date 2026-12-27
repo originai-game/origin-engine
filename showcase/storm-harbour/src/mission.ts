@@ -2,6 +2,7 @@
 // harbour lights before the cold, the sea or the rocks take anyone.
 import { defineSystem, og, vec3, type World } from "@origingame/engine";
 import { MOUTH } from "../lib/coast.ts";
+import { MASS } from "../lib/hull.ts";
 import { BOAT, Boat, Slam } from "./boat.ts";
 import { Mission, Survivor } from "./mission-state.ts";
 import { must } from "./must.ts";
@@ -16,7 +17,7 @@ export const MISSION_TUNING = {
   /** Within this of the wreck the search begins (m), and lightning behind her shows where she lies. */
   near: 190,
   shows: 80,
-  /** A blow slower than this does nothing; each m/s over it costs this much hull. */
+  /** A blow slower than this does nothing; each m/s over it costs this much hull, less from what weighs less than she does. */
   blow: { from: 1.2, costs: 9 },
   /** Falling on the bow: the same. */
   slam: { from: 9, costs: 1.2 },
@@ -41,7 +42,7 @@ function showWreck(world: World, from: { x: number; z: number }): void {
 export const Work = defineSystem(
   "Work",
   {
-    reads: [Boat, Slam, og.CollisionStarted, og.LightningStrike, og.Transform, og.Velocity],
+    reads: [Boat, Slam, og.CollisionStarted, og.LightningStrike, og.Transform, og.Velocity, og.RigidBody],
     writes: [Mission, Survivor, og.Weather, og.WeatherState, og.Audio, og.AudioSource, og.AudioSnapshot, og.PointerLock],
     after: ["Helm", "People"], state: "session", value: "playing",
   },
@@ -78,9 +79,12 @@ export const Work = defineSystem(
       if (hit.a !== boat && hit.b !== boat) continue;
       const speed = Math.abs(vec3.dot(hit.relativeVelocity, hit.normal));
       if (speed <= MISSION_TUNING.blow.from) continue;
-      m.hull -= (speed - MISSION_TUNING.blow.from) * MISSION_TUNING.blow.costs;
-      must(og.camera.shake(world, Math.min(1, speed * 0.15)));
-      cue(world, "strike", Math.min(1, speed * 0.15));
+      const other = world.get(hit.a === boat ? hit.b : hit.a, og.RigidBody);
+      const weight = other.ok && other.value.kind === "dynamic" ? Math.min(1, other.value.mass / MASS) : 1;
+      if (weight < 0.007) continue;
+      m.hull -= (speed - MISSION_TUNING.blow.from) * MISSION_TUNING.blow.costs * weight;
+      must(og.camera.shake(world, Math.min(1, speed * 0.15) * weight));
+      cue(world, "strike", Math.min(1, speed * 0.15) * Math.sqrt(weight));
     }
     for (const slam of world.events(Slam)) m.hull -= Math.max(0, slam.speed - MISSION_TUNING.slam.from) * MISSION_TUNING.slam.costs;
     m.hull = Math.max(0, m.hull);
@@ -97,6 +101,12 @@ export const Work = defineSystem(
     if (m.phase === "rescue" && !m.shown && off < MISSION_TUNING.shows) {
       m.shown = true;
       showWreck(world, t.position);
+    }
+
+    if (m.dismasted && !m.warned) {
+      m.warned = true;
+      say("mast", 5);
+      cue(world, "strike", 0.8);
     }
 
     if (m.phase !== "home") {
@@ -142,5 +152,5 @@ export const Work = defineSystem(
 
 export function missionFacts(world: World) {
   const m = must(world.resource(Mission));
-  return { phase: m.phase, aboard: m.aboard, hull: m.hull, cold: m.cold, ending: m.ending };
+  return { dismasted: m.dismasted, phase: m.phase, aboard: m.aboard, hull: m.hull, cold: m.cold, ending: m.ending };
 }

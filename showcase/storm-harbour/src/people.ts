@@ -1,15 +1,15 @@
-// The people: three fishermen afloat with a lamp on each lifejacket, and the
-// crewman who goes to the rail on the side they lie and brings them in.
+// The people: three fishermen afloat in lifejackets, a lamp on each, bodies in
+// the same water as the boats, and the crewman who goes to the rail on the side they lie and brings them in.
 import { defineSystem, math, og, quat, vec3, type Entity, type Vector3, type World } from "@origingame/engine";
 import { BOAT } from "./boat.ts";
 import { Survivor } from "./mission-state.ts";
 import { must } from "./must.ts";
-import { SEA, SEA_READS, waterAt } from "./sea.ts";
+import { SEA, waterAt } from "./sea.ts";
 import { WRECK_AT } from "./wreck.ts";
 
 export const PEOPLE = {
   /** Where they float, from the wreck. */
-  adrift: [{ x: -24, z: -34 }, { x: 10, z: -44 }, { x: -34, z: 2 }],
+  adrift: [{ x: -26, z: -52 }, { x: -10, z: -46 }, { x: 0, z: -13 }],
   /** Where they sit on the after deck (boat frame), and the crewman's line across it. */
   seats: [{ x: -1.1, z: -1.3 }, { x: 1.1, z: -1.3 }, { x: -1.1, z: -3.4 }],
   deck: 1.13,
@@ -20,6 +20,9 @@ export const PEOPLE = {
   way: 3.2,
   haul: 2.6,
   lift: 1.1,
+  /** The pull on the heaving line (N), and how hard he turns to face the boat (N·m). */
+  line: 420,
+  turns: 8,
 } as const;
 
 export const survivorName = (i: number) => `survivor-${i}`;
@@ -40,7 +43,12 @@ function play(world: World, e: Entity, name: string, speed = 1): void {
 
 export function startPeople(world: World): void {
   for (const [i, at] of PEOPLE.adrift.entries()) {
-    const e = person(world, "fisher", survivorName(i), { position: { x: WRECK_AT.x + at.x, y: 0, z: WRECK_AT.z + at.z } });
+    const e = person(world, "fisher", survivorName(i), { position: { x: WRECK_AT.x + at.x, y: waterAt(world, world.find(SEA)!, WRECK_AT.x + at.x, WRECK_AT.z + at.z) - 1.38, z: WRECK_AT.z + at.z } });
+    // His jacket holds him upright, shoulders out: four fifths of him under, his weight below the middle.
+    must(world.insert(e, og.RigidBody, { kind: "dynamic", mass: 85, centerOfMass: { x: 0, y: -0.35, z: 0 }, canSleep: false }));
+    must(world.insert(e, og.Collider, { shape: "capsule", radius: 0.25, height: 1.2, offset: { x: 0, y: 0.9, z: 0 }, friction: 0.1 }));
+    must(world.insert(e, og.Velocity, {}));
+    must(world.insert(e, og.Buoyancy, { waterDensity: 357, samples: 3, drag: 4, angularDrag: 2 }));
     must(world.insert(e, Survivor, { index: i }));
     play(world, e, "Swim_Idle_Loop", 0.9 + i * 0.12);
     const lamp = must(world.spawn({ name: `${survivorName(i)}/lamp`, parent: e, position: { x: 0.12, y: 1.72, z: 0.2 } }));
@@ -51,10 +59,9 @@ export function startPeople(world: World): void {
 
 export const People = defineSystem(
   "People",
-  { reads: [...SEA_READS, og.Skeleton], writes: [Survivor, og.Transform, og.Parent, og.PointLight, og.AnimationPlayer], after: ["Helm"] },
+  { reads: [og.Skeleton], writes: [Survivor, og.Transform, og.Velocity, og.RigidBody, og.Collider, og.Buoyancy, og.Parent, og.PointLight, og.AnimationPlayer], after: ["Helm"] },
   (_q, time, world) => {
     if (time.dt === 0) return;
-    const sea = world.find(SEA)!;
     const boat = world.find(BOAT)!;
     const hull = must(world.get(boat, og.Transform));
     const into = quat.invert(hull.quaternion);
@@ -72,26 +79,18 @@ export const People = defineSystem(
       must(world.set(world.find(`${survivorName(i)}/lamp`)!, og.PointLight, { intensity: s.state === 2 ? 0 : blink ? 0.5 : 0.01 }));
       if (s.state === 2) continue;
       if (s.state === 0) {
-        // The wind sets them slowly down; the hull shoulders them aside; a heaving line draws them to the rail.
-        const p = { ...must(world.get(e, og.Transform)).position };
-        p.x += 0.1 * time.dt;
-        p.z -= 0.22 * time.dt;
-        const local = inBoat(p);
+        const { position, quaternion } = must(world.get(e, og.Transform));
+        const local = inBoat(position);
         const flat = Math.hypot(local.x, local.z - PEOPLE.station);
         const to = local.x < 0 ? -1 : 1;
-        if (flat < 20) {
-          if (Math.abs(local.x) < 2.8 && Math.abs(local.z) < 7.4) local.x = to * 2.8;
-          if (s.haul > 0) {
-            local.x += Math.max(-1, Math.min(1, to * 2.8 - local.x)) * time.dt * 1.4;
-            local.z += Math.max(-1, Math.min(1, PEOPLE.station - local.z)) * time.dt * 1.4;
-          }
-          const w = outOf(local);
-          p.x = w.x;
-          p.z = w.z;
+        if (s.haul > 0) {
+          // The line draws him to the rail.
+          const way = vec3.sub(outOf({ x: to * 2.6, y: local.y, z: PEOPLE.station }), position);
+          must(og.physics.applyForce(world, e, vec3.scale(way, PEOPLE.line / Math.max(1, vec3.length(way)))));
         }
-        // Shoulders out of the water.
-        p.y = waterAt(world, sea, p.x, p.z) - 1.38;
-        must(world.set(e, og.Transform, { position: p, quaternion: og.transform.fromHeading(math.atan2(hull.position.x - p.x, hull.position.z - p.z)) }));
+        const facing = vec3.applyQuaternion({ x: 0, y: 0, z: 1 }, quaternion);
+        const x = hull.position.x - position.x, z = hull.position.z - position.z;
+        must(og.physics.applyTorque(world, e, { x: 0, y: PEOPLE.turns * (facing.z * x - facing.x * z) / Math.max(1, Math.hypot(x, z)), z: 0 }));
         if (flat < nearest) {
           nearest = flat;
           side = to;
@@ -99,6 +98,7 @@ export const People = defineSystem(
         }
         if (s.haul >= 1) {
           must(world.set(e, Survivor, { state: 1, since: time.elapsed }));
+          for (const part of [og.Buoyancy, og.Collider, og.RigidBody, og.Velocity]) must(world.remove(e, part));
           play(world, e, "Jump_Loop", 0.6);
         }
       } else {

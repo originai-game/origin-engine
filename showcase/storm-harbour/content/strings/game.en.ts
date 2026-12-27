@@ -17,6 +17,7 @@ export default file.strings({
     "game.work.over": "",
     "game.radio.start": "Coastguard to lifeboat. Morning Star is sinking off the light, three men in the water. Take the big ones slowly.",
     "game.radio.near": "There, under the flare. Three lights in the water. Bring her in gently.",
+    "game.radio.mast": "Her mast is going! Stand clear of it.",
     "game.radio.one": "I have him. Two to go.",
     "game.radio.two": "Two aboard. One more light out there.",
     "game.radio.all": "That is all three. Turn for the lighthouse, red to port and green to starboard.",
