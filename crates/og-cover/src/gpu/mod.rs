@@ -44,7 +44,7 @@ pub struct RuleGpu {
     /// Its first cell in the cell buffer, its canopy (Q16), its edge scale
     /// and its girth (f32 bits).
     pub place: [u32; 4],
-    /// The depths of water it grows in, least and most (height units).
+    /// The band of the depths of water it grows in (height units).
     pub depth: [i32; 4],
     /// The bands of the canopy and of the moisture it grows in (Q16).
     pub shade: [i32; 4],
@@ -365,7 +365,7 @@ pub fn job(
                 r.shape.edge_scale.clamp(0.0, 1.0).to_bits(),
                 r.shape.girth.to_bits(),
             ],
-            depth: [r.depth[0], r.depth[1], 0, 0],
+            depth: r.depth,
             shade: r.shade.unwrap_or_default(),
             moisture: r.moisture.unwrap_or_default(),
             shape: [

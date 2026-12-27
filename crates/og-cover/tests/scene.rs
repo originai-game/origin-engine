@@ -169,7 +169,7 @@ impl Scene {
                     threshold: 29_491,
                     band: 6_554,
                 }),
-                depth: [DRY, -512],
+                depth: [DRY, DRY, -512, -512],
                 // A wood: it shuts two thirds of the sky where it is whole.
                 canopy: 43_690,
                 shape: Shape {
@@ -201,7 +201,7 @@ impl Scene {
                     raster: mask,
                     threshold: 45_875,
                 }],
-                depth: [DRY, 0],
+                depth: [DRY, DRY, 0, 0],
                 // An understorey: out from under the wood's closed canopy,
                 // on ground damp enough, with a little canopy of its own.
                 shade: Some([i32::MIN, i32::MIN, 13_107, 39_322]),
@@ -231,13 +231,13 @@ impl Scene {
                 shade: Some([3_277, 16_384, i32::MAX, i32::MAX]),
                 ..Rule::default()
             },
-            // Reeds: from half a metre up the pond's bank to 2 m deep.
+            // Reeds: from half a metre up the pond's bank to 2 m deep, thinning past both.
             Rule {
                 kind: 4,
                 seed: 11,
                 radius: [200, 200],
                 rounds: 2,
-                depth: [-512, 2048],
+                depth: [-1024, -512, 2048, 2560],
                 ..Rule::default()
             },
         ];
