@@ -312,7 +312,7 @@ pub fn process(
     let mut garment = None;
     match edit {
         Edit::Garment(rig) => garment = Some(rig),
-        Edit::RelaxSkin => skin_report::repair(&mut src, &Default::default(), None, &[])?,
+        Edit::RelaxSkin => skin_report::repair(&mut src, &Default::default(), None, None)?,
         Edit::SmoothNormals => opts.smooth_normals = true,
         Edit::Lods {
             mut ratios,
