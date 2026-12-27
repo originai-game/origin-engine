@@ -141,11 +141,9 @@ impl Renderer {
             }
             FramePass::Visual => {
                 if let Some(pipelines) = &self.world.visual {
-                    for surface in self.rw.cache.surfaces.iter_mut().flatten() {
-                        if let Some(v) = surface.visual.as_mut() {
-                            pipelines.encode(encoder, v, false);
-                        }
-                    }
+                    let surfaces = self.rw.cache.surfaces.iter_mut().flatten();
+                    let bodies = surfaces.filter_map(|s| s.visual.as_mut());
+                    pipelines.encode(encoder, bodies, false);
                 }
                 if let Some(fluids) = &self.world.visual_fluids {
                     fluids.encode(encoder);

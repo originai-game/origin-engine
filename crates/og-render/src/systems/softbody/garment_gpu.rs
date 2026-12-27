@@ -198,7 +198,7 @@ impl Pipelines {
             let solver = visual.filter(|v| simulate(device, queue, v, mesh, g, scene).is_some());
             if let Some(v) = solver {
                 let sim = mesh.visual.as_mut().expect("simulated");
-                v.encode(encoder, sim, true);
+                v.encode(encoder, [&mut *sim], true);
                 if g.visual.as_ref().is_some_and(|b| b.thickness > 0.) {
                     contacts.push((g.key, sim.bounds, sim.plan.steps > 0));
                 }

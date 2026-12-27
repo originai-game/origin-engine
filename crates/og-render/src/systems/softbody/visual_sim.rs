@@ -1144,22 +1144,28 @@ impl VisualPipelines {
         pass.dispatch_workgroups(mesh.topology.points.div_ceil(128), 1, 1);
     }
 
-    /// Records `mesh`'s frame (nothing when it steps no tick).
-    pub(crate) fn encode(
+    /// Records the frames of `meshes` (nothing for one that steps no tick) in
+    /// one pass: a body writes only buffers of its own, so the GPU steps them
+    /// side by side.
+    pub(crate) fn encode<'m>(
         &self,
         encoder: &mut crate::Encoder,
-        mesh: &mut VisualMesh,
+        meshes: impl IntoIterator<Item = &'m mut VisualMesh>,
         garment: bool,
     ) {
-        mesh.pending = false;
-        let Some((_, group)) = &mesh.group else {
-            return;
-        };
-        if mesh.plan.steps == 0 && !mesh.plan.reset && !mesh.shifted {
+        let groups: Vec<&wgpu::BindGroup> = meshes
+            .into_iter()
+            .filter_map(|mesh| {
+                mesh.pending = false;
+                let steps = mesh.plan.steps > 0 || mesh.plan.reset || mesh.shifted;
+                mesh.group.as_ref().filter(|_| steps).map(|(_, g)| g)
+            })
+            .collect();
+        if groups.is_empty() {
             return;
         }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("visual body"),
+            label: Some("visual bodies"),
             timestamp_writes: None,
         });
         pass.set_pipeline(if garment {
@@ -1167,8 +1173,10 @@ impl VisualPipelines {
         } else {
             self.surface.wait()
         });
-        pass.set_bind_group(0, group, &[]);
-        pass.dispatch_workgroups(1, 1, 1);
+        for group in groups {
+            pass.set_bind_group(0, group, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+        }
     }
 }
 
