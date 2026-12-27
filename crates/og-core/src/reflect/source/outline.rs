@@ -5,7 +5,8 @@
 use serde_json::Value;
 use std::fmt::Write;
 
-/// A tagged union of this many or more is a page a variant.
+/// A tagged union of this many or more is a page a variant, and so is one with
+/// a variant asked for by words of its own (`x-og-aliases`).
 const PAGED: usize = 8;
 /// A type this short is written where it is used, not named.
 const SHORT: usize = 90;
@@ -99,7 +100,7 @@ impl<'a> Outline<'a> {
             }
             if let Some(schema) = self.root["$defs"].get(&name) {
                 out.push('\n');
-                self.section(out, &name, schema);
+                self.section(out, called(&name), schema);
             }
             written.push(name);
         }
@@ -110,9 +111,13 @@ impl<'a> Outline<'a> {
         let doc = said(schema);
         if let Some(variants) = variants(schema) {
             let tag = variants[0].0.split(':').next().unwrap_or_default();
+            let paged = variants.len() >= PAGED
+                || variants
+                    .iter()
+                    .any(|(_, v)| v.get("x-og-aliases").is_some());
             let _ = writeln!(out, "{name}: one of these, by its `{tag}`.{doc}");
             for (tag, variant) in variants.iter().cloned() {
-                if variants.len() < PAGED {
+                if !paged {
                     self.variant(out, &tag, variant);
                     continue;
                 }
@@ -123,7 +128,7 @@ impl<'a> Outline<'a> {
                     self.paged.push((name.to_owned(), tag, variant));
                 }
             }
-            if variants.len() >= PAGED {
+            if paged {
                 let _ = writeln!(
                     out,
                     "The fields of one: `og api show {}/{}`.",
@@ -157,7 +162,19 @@ impl<'a> Outline<'a> {
         let mut fields: Vec<_> = (fields.into_iter().flatten())
             .filter(|(name, _)| *name != tag)
             .collect();
-        fields.sort_by_key(|(name, _)| !needed(name));
+        // Then in the order they are declared in, which says the main ones first:
+        // Rust's names or the author's.
+        let order = schema.get("x-og-order").and_then(Value::as_array);
+        let plain = |name: &str| {
+            name.trim_start_matches("r#")
+                .replace('_', "")
+                .to_lowercase()
+        };
+        let place = |name: &str| {
+            let same = |v: &Value| v.as_str().is_some_and(|v| plain(v) == plain(name));
+            order.and_then(|o| o.iter().position(same))
+        };
+        fields.sort_by_key(|(name, _)| (!needed(name), place(name).unwrap_or(usize::MAX)));
         for (name, field) in fields {
             let sign = if needed(name) { "" } else { "?" };
             let _ = writeln!(
@@ -182,7 +199,7 @@ impl<'a> Outline<'a> {
                 return "ref(\"base/…\")".to_owned();
             }
             let Some(target) = self.root["$defs"].get(name) else {
-                return name.to_owned();
+                return called(name).to_owned();
             };
             if variants(target).is_none() && target.get("properties").is_none() {
                 let before = self.waiting.len();
@@ -195,7 +212,7 @@ impl<'a> Outline<'a> {
             if !self.waiting.iter().any(|w| w == name) {
                 self.waiting.push(name.to_owned());
             }
-            return name.to_owned();
+            return called(name).to_owned();
         }
         if let Some(word) = schema.get("const") {
             return word.to_string();
@@ -270,6 +287,11 @@ fn variants(schema: &Value) -> Option<Vec<(String, &Value)>> {
     };
     (of.len() > 1).then_some(())?;
     of.iter().map(|v| Some((tag(v)?, v))).collect()
+}
+
+/// A definition's name without the path a reflected one carries.
+fn called(name: &str) -> &str {
+    name.rsplit("::").next().unwrap_or(name)
 }
 
 /// The word of a tag as `variants` writes it.

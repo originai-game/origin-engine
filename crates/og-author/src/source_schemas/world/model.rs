@@ -19,7 +19,7 @@ macro_rules! input {
     ($(#[$doc:meta])* $name:ident { $($(#[$attr:meta])* $field:ident: $ty:ty),* $(,)? }) => {
         $(#[$doc])*
         #[derive(Deserialize, JsonSchema)]
-        #[schemars(crate = "og_core::reflect::source::schemars")]
+        #[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-order" = [$(stringify!($field)),*]))]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         pub struct $name { $($(#[$attr])* pub $field: $ty,)* }
     };
@@ -37,13 +37,17 @@ pub mod wear;
     rename_all = "camelCase",
     deny_unknown_fields
 )]
-#[schemars(extend("x-og-aliases" = "procedural tree, plant, foliage, vegetation, generated model, mesh asset"))]
+#[schemars(extend("x-og-aliases" = "generated model, procedural model, mesh asset"))]
+/// A model the cook makes from numbers: a list of items, each of one kind. A `plant`, a `human` or a
+/// `creature` is grown whole, with its bark and leaves, or its skeleton and skin; a `part` is a
+/// shape in a `material`, many of which make a thing. The page of a kind has its fields and an
+/// example: `og api show file:model/plant`. A model file under assets/ is brought in with `file.import`.
 pub enum ModelInput {
     Geometry(Box<GeometryModel>),
 }
 
 input!(GeometryModel {
-    /// Ordered declarations: a named dependency must precede its consumer.
+    /// What it is made of, in order: a material or a pivot stands before the items that name it.
     items: Vec<Item>,
     conform: Option<Conform>,
     process: Option<process::Process>,
@@ -52,13 +56,14 @@ input!(GeometryModel {
 });
 
 input!(ModelOptions {
+    /// What it collides with: `convex` hull, hulls of its parts (`vhacd`, `coacd`) or its triangles (true).
+    collider: Option<super::import::Collider>,
     /// At most eight strictly decreasing fractions beginning at one.
     #[schemars(length(min = 1, max = 8), extend("items" = {"type":"number","format":"float","exclusiveMinimum":0,"maximum":1}))]
     lods: Option<Vec<f32>>,
     #[schemars(range(max = 1), extend("exclusiveMinimum" = 0))]
     lod_error: Option<f32>,
     raycast: Option<bool>,
-    collider: Option<super::import::Collider>,
     impostor: Option<bool>,
     #[schemars(range(min = 2, max = 32))]
     impostor_grid: Option<u32>,
@@ -97,12 +102,21 @@ input!(Item {
     deny_unknown_fields
 )]
 pub enum ItemInput {
+    /// What the items after it are made of: colour, maps, wear and grime, leaves that let light through, skin.
+    #[schemars(extend("x-og-aliases" = "model material, pbr material of a generated model, grime, stains"))]
     Material(Box<Material>),
+    /// A named frame parts turn about: a door's hinge, a crane's arm.
     Pivot(Pivot),
+    /// A shape in a material, once or at many `placements`: a crate, a bollard, a lamp post, a hull of several.
+    #[schemars(extend("x-og-aliases" = "prop, crate, lamp post, furniture, box model, primitive shapes, hard surface model"))]
     Part(Box<Part>),
+    /// A tree, a shrub, a fern, a reed or a flower, grown from its kind and a seed with its bark and leaves.
+    #[schemars(extend("x-og-aliases" = "procedural tree, tree, plant, foliage, vegetation, pine, fir, oak, birch, willow, palm, bamboo, shrub, bush, fern, reed, flower, dead tree, old tree, snag"))]
     Plant(Box<plant::Plant>),
+    #[schemars(extend("x-og-aliases" = "animal, monster, beast, quadruped, bird, fish, insect, fur"))]
     /// og.procgen.creature's body plan, grown, skinned and bound to its skeleton: og.load.animation reads its joints by their bone names.
     Creature(Box<Desc<og_api::wire::CreatureDesc, CreatureLook>>),
+    #[schemars(extend("x-og-aliases" = "person, people, character, npc, villager, worker, soldier, clothes, clothed character, human body, face"))]
     /// A person shaped from measurements, with a face, a close-fitting suit, a skeleton on the humanoid bone names (og.load.animation, og.anim.retarget) and all 68 GNM OpenXR expressions plus lips_part. Look up each name with og.anim.morphIndex and mix weights on og.Blendshapes (w0...w7, then influences[index - 8]). lip_corner_puller_l and _r smile with closed lips; lips_part with them bares the upper teeth, jaw_drop opens the mouth. eyes_look_* move the lids; og.LookAt with eyes turns the eyeballs. Its shoulders, elbows, hips and knees keep their fullness as they bend, by shapes of its own that follow the pose drawn. An arm raised level or higher turns its collarbone by a third of its own turn from rest, where the clip turns it less: the arm keeps its direction, and the hand goes up with the shoulder unless an og.IkChain holds it. og.CrowdAnimation draws the collarbones, not the shapes.
     Human(Box<Human>),
 }

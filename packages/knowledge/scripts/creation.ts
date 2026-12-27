@@ -5,6 +5,7 @@
 // (`packages/create/bin/knowledge.ts`) without copying it.
 
 import { MUSIC_STYLES } from "./brief.ts";
+import { sceneThings, type SceneName } from "./scene.ts";
 
 /** Creation vocabulary, defaults and inference rules. */
 export const CREATION_CHOICES = {
@@ -138,6 +139,8 @@ export interface GenreNeed {
 
 /** What a genre's games usually reach for. It installs nothing and requires nothing: the game decides its rules. */
 export interface GenreGuide {
+  /** What a picture of a realistic 3D one may hold, of `SCENE_3D`'s things. */
+  readonly scene: readonly SceneName[];
   /** In the order a game usually stands them up. */
   readonly needs: readonly GenreNeed[];
   /** The built-in UI components its screens usually show, by name; every other one is as free to use. */
@@ -161,12 +164,16 @@ const USE: GenreNeed = { need: "Things in the world to use: doors, switches, thi
 /** Every genre's first need of its interface: a game that starts from controls ends in the engine's plain look. */
 const LOOK: GenreNeed = { need: "An interface designed for this game before its first HUD or menu is written: the whole screen drawn over a frame of play, then its pieces", use: ["Skin", "file:ui-part", "Plate"] };
 
+/** Every genre's first need of its world: what is not in the picture is not built. */
+const SCENE: GenreNeed = { need: "A picture of the scene drawn before its first model: `og brief scene` writes the request and lists what a picture in this game's look may hold with the entries that draw it, and `og inspect scene` sets the game's frame beside it", use: ["file:look", "file:scene"] };
+
 /** Every genre's way to be tried: `og play` then says where to go, not which keys to hold for how long. */
 const PLAYED: GenreNeed = { need: "A way for `og play` and the tests to play it, written with its controls: who `go:<where>` moves (GameDesc.go), and its own moves as `play:<name>` (GameDesc.play)", use: ["GoDesc", "PlayFn", "commands"] };
 
 /** Each genre's guide: `og api show <genre> --kind genre` lists it with every entry's summary. */
 export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
   "interactive-film": {
+    scene: ["person", "acts", "rooms", "lamps", "bounce", "mirrors", "falls", "lies", "soaked", "lens"],
     needs: [
       { need: "The story as a flow of segments: footage, cutscenes, levels and minigames", use: ["flow", "file:dialogue"] },
       { need: "Footage and cutscenes", use: ["video", "file:video", "timeline", "file:timeline"] },
@@ -177,6 +184,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "DialogueBox", "ChoiceList", "Subtitles", "Backlog", "RichText", "InputGlyph", "MenuPage", "Confirm"],
   },
   "action-platformer": {
+    scene: ["land", "far", "soils", "loose", "trees", "under", "climbing", "age", "falls", "wind", "beams"],
     needs: [
       HERO,
       { need: "Running, jumping and ground", use: ["physics", "og.PlatformerController", "og.CharacterController", "og.CharacterEvent"] },
@@ -188,6 +196,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["Hud", "IconMeter", "BossBar", "DamageNumbers", "AbilitySlot", "Progress", "WorldAnchor", "KeyHints", "MenuList"],
   },
   shooter: {
+    scene: ["land", "paving", "loose", "under", "street", "building", "rooms", "age", "acts", "smoke", "beams", "mirrors", "falls", "lies", "soaked"],
     needs: [
       HERO,
       { need: "Aiming and mouse look", use: ["og.rig.aim", "og.rig.pointerLock", "og.PointerLock"] },
@@ -198,11 +207,13 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["Hud", "Readout", "Compass", "Minimap", "Progress", "WorldAnchor", "Prompt", "MenuPage", "Confirm"],
   },
   rpg: {
+    scene: ["land", "far", "soils", "river", "trees", "under", "climbing", "street", "building", "rooms", "age", "person", "many", "animals", "hour", "falls", "lies", "soaked", "wind", "beams"],
     needs: [HERO, POWERS, FIGHT, { need: "Items, loot and equipment", use: ["inventory", "og.systems.inventory", "table", "file:table"] }, TALK, USE, MINDS,
       { need: "Places", use: ["file:scene", "tilemap", "procgen"] }, SAVES, EFFECTS, FEEL],
     ui: ["Hud", "InventoryGrid", "ItemDetail", "Currency", "QuestTracker", "StatusGrid", "DialogueBox", "ChoiceList", "WorldAnchor", "MenuPage", "Confirm", "Viewport3D"],
   },
   "puzzle-match": {
+    scene: ["far", "clouds", "wind", "beams", "lens"],
     needs: [
       { need: "A board that stays in view on any screen", use: ["camera", "og.Camera"] },
       { need: "Picking and dragging cells", use: ["input", "og.Pointers"] },
@@ -214,6 +225,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "Button", "Progress", "MenuPage", "Confirm", "Tooltip"],
   },
   "strategy-tower-defense": {
+    scene: ["land", "soils", "tracks", "river", "trees", "under", "street", "many", "hour", "falls", "lies"],
     needs: [
       { need: "A camera that pans and zooms over the field", use: ["og.PanCamera", "og.systems.cameras"] },
       { need: "Routes over the field", use: ["nav", "og.nav.gridFromBoxes", "og.NavAgent", "path"] },
@@ -228,6 +240,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "Button", "Progress", "Tabs", "Tooltip", "WorldAnchor", "Pressable", "AbilitySlot", "InputGlyph"],
   },
   racing: {
+    scene: ["land", "far", "soils", "paving", "tracks", "loose", "trees", "under", "street", "many", "hour", "clouds", "falls", "lies", "soaked", "lens", "lamps", "mirrors", "smoke"],
     needs: [
       { need: "A car and what it hits", use: ["physics", "og.Vehicle", "og.Collider"] },
       { need: "A camera that chases it", use: ["rig", "og.systems.rig", "og.FollowCamera"] },
@@ -239,6 +252,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["Hud", "Gauge", "Readout", "Standings", "KeyHints", "MenuList"],
   },
   runner: {
+    scene: ["land", "far", "loose", "trees", "under", "street", "many", "falls", "lies", "soaked", "wind"],
     needs: [
       HERO,
       { need: "Running, jumping and ground", use: ["physics", "og.PlatformerController", "og.CharacterController"] },
@@ -248,6 +262,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "Progress", "InputGlyph", "MenuList"],
   },
   "roguelike-card": {
+    scene: ["far", "person", "lamps", "beams", "smoke", "lens"],
     needs: [
       { need: "Cards, relics and encounters as data", use: ["table", "file:table"] },
       { need: "Shuffles and a run's map, the same from a seed", use: ["rng", "procgen"] },
@@ -260,6 +275,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "Pressable", "Tooltip", "Progress", "RichText", "MenuPage", "Confirm"],
   },
   idle: {
+    scene: ["far", "trees", "under", "street", "many", "hour", "clouds", "wind"],
     needs: [
       { need: "Generators and upgrades as data", use: ["table", "file:table"] },
       { need: "Numbers that grow, and what multiplies them", use: ["og.Stat", "og.Modifier", "og.systems.abilities"] },
@@ -270,6 +286,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "Button", "Progress", "Tabs", "Tooltip", "MenuPage", "Confirm"],
   },
   rhythm: {
+    scene: ["far", "lamps", "beams", "mirrors", "smoke", "lens"],
     needs: [
       { need: "The song's clock and its beats", use: ["audio", "og.Music", "og.MusicBeat"] },
       { need: "Charts as data", use: ["table", "file:table"] },
@@ -280,6 +297,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "Progress", "Slider", "InputGlyph", "MenuList"],
   },
   arena: {
+    scene: ["paving", "loose", "climbing", "age", "many", "hung", "lamps", "beams", "mirrors", "falls", "lies", "soaked", "smoke"],
     needs: [
       HERO, BODIES, FIGHT, POWERS, MINDS,
       { need: "Rounds between players on one room", use: ["net", "og.Lockstep"] },
@@ -289,11 +307,10 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["Hud", "Progress", "BossBar", "DamageNumbers", "AbilitySlot", "StatusGrid", "WorldAnchor", "InputGlyph", "MenuPage", "Confirm"],
   },
   "open-world": {
+    scene: ["land", "far", "soils", "loose", "tracks", "river", "sea", "bank", "trees", "under", "climbing", "street", "building", "rooms", "age", "hung", "person", "many", "animals", "hour", "clouds", "falls", "lies", "soaked", "lens", "wind", "lamps", "beams", "mirrors", "smoke"],
     needs: [
       HERO,
-      { need: "Land, what grows on it, water and sky", use: ["terrain", "file:terrain", "cover", "water", "atmosphere"] },
       { need: "A large world loaded in pieces", use: ["stream", "scene"] },
-      { need: "Characters and vehicles the weather wets, snows on and dusts, and wet ground muddies", use: ["og.Weathered", "og.Weather"] },
       BODIES, USE, ITEMS, TALK, MINDS, SAVES, EFFECTS, FEEL,
     ],
     ui: ["Hud", "QuestTracker", "Compass", "Minimap", "Prompt", "Progress", "WorldAnchor", "Toaster", "KeyHints", "MenuPage", "Confirm"],
@@ -317,7 +334,7 @@ export function genrePointers(genre: Genre): GenrePointers {
   const guide = GENRE_GUIDES[genre];
   return {
     genre,
-    needs: [...guide.needs, LOOK, PLAYED].map((n) => ({ need: n.need, apiEntries: n.use })),
+    needs: [...guide.needs, SCENE, LOOK, PLAYED].map((n) => ({ need: n.need, apiEntries: n.use })),
     ui: guide.ui,
   };
 }
@@ -326,7 +343,7 @@ export function genrePointers(genre: Genre): GenrePointers {
 export function genreGuides() {
   return CREATION_CHOICES.genre.map(id => {
     const [label, , description] = CHOICE_LABELS.genre[id];
-    return { id, label, description, views: GENRE_VIEWS[id], ui: GENRE_GUIDES[id].ui, needs: [...GENRE_GUIDES[id].needs, LOOK, PLAYED] };
+    return { id, label, description, views: GENRE_VIEWS[id], ui: GENRE_GUIDES[id].ui, scene: sceneThings(GENRE_GUIDES[id].scene), needs: [...GENRE_GUIDES[id].needs, LOOK, PLAYED] };
   });
 }
 

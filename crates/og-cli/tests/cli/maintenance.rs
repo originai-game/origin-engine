@@ -440,3 +440,55 @@ fn template_api_show_examples_name_real_entries() {
         );
     }
 }
+
+/// A long page is short unless `--all` asks for it, and names what it leaves
+/// out: no field of the whole entry goes unnamed, and each can be asked for.
+#[test]
+fn a_short_api_page_names_every_field_it_leaves_out() {
+    let show = |args: &[&str]| {
+        let out = og()
+            .args(["api", "show"])
+            .args(args)
+            .current_dir(repo())
+            .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
+            .env_remove("OG_API_INDEX")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {}", text(&out));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let field = |line: &str| {
+        // `| `name` | ...` of a table, `  name?: type` of an outline.
+        let name = (line.strip_prefix("| `").and_then(|l| l.split('`').next())).or_else(|| {
+            line.strip_prefix("  ")
+                .and_then(|l| l.split([':', '?']).next())
+        })?;
+        let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric());
+        plain.then(|| name.to_owned())
+    };
+    for name in [
+        "file:look",
+        "file:terrain",
+        "file:model",
+        "og.RenderSettings",
+    ] {
+        let whole = show(&[name, "--all"]);
+        let short = show(&[name]);
+        assert!(short.len() < 8000 && short.len() < whole.len(), "{name}");
+        let said: std::collections::HashSet<_> =
+            short.split(|c: char| !c.is_ascii_alphanumeric()).collect();
+        // An example's own lines are code, not fields.
+        let code = whole.split("```ts").skip(1);
+        let code: String = code.filter_map(|c| c.split("```").next()).collect();
+        let fields: Vec<_> = (whole.lines())
+            .filter(|line| !code.contains(line))
+            .filter_map(field)
+            .collect();
+        assert!(fields.len() > 20, "{name}: {}", fields.len());
+        for field in &fields {
+            assert!(said.contains(field.as_str()), "{name} hides {field}");
+        }
+        let last = fields.last().unwrap();
+        assert!(show(&[&format!("{name}/{last}")]).contains(last.as_str()));
+    }
+}

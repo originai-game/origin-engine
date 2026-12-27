@@ -7,6 +7,15 @@ Edit TypeScript only; never write Rust or touch `.og/`, `cooked/`, `og-out/`, `d
 - `project.ts` (`defineProject`), `og-project.json`, `content/**/*.ts` (`file.<type>`, referenced via `ref("base/...")`), `assets/`, `src/main.ts`, `src/screens.tsx` (optional routes via `showScreen`), `src/skin.ts` (what every UI piece looks like; the screens hold content and places), `tests/*.og.ts`.
 - Look up APIs via `og api find <words>`, `og api show <name>` (e.g. `og api show physics`, `og api show file:terrain`, `og api show useRecord`), `og api show <genre> --kind genre`, and `og api list --kind <kind>`.
 
+## Scenes
+
+Design each place before writing the first of its models: what the picture shows is what gets built.
+
+1. Draw it as the player will see it: `og brief scene "<the place, the hour, who is there and what they do>"` writes the request for an image model. Keep the picture in `design/`. Without an image model, write in `design/<scene>.md` what each line of the request would show there.
+2. Write under it a list of everything the picture shows, near to far, the small and the worn things too, and beside each the entry that draws it. The same command prints what such a picture may hold, with its entries: go down it for what this place has too, and read each entry you take before writing it (`og api show <entry>`).
+3. Build it from the ground up: land and water, what is built, what grows, who is there, then weather, light and air. Give each surface its own material.
+4. Take a frame from the same place and set it beside the design: `og inspect scene <frame>.png --design design/<scene>.png` (without `--design` for one in words). It also lists, from the code, which entries the game uses and which it does not. Build what the design shows and the frame does not, and look again until they agree.
+
 ## Interface
 
 Design the HUD and the menus before writing the first of them; `src/skin.ts` starts as a stand-in that looks the same in every new game. The steps are in `og api show Skin`, for ornate and for minimal styles:
