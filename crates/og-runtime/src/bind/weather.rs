@@ -431,9 +431,7 @@ pub(crate) fn enable(world: &mut World, name: &str) -> og_core::Result<()> {
 /// its weather would leave something on dry ground or strike
 /// (og.Weather.settles).
 pub(crate) fn before_tick(eng: &crate::engine::Engine, world: &mut World) {
-    if world.id_by_name(STATE).is_err()
-        && settles(eng, &Reader::World(world)).unwrap_or(false)
-    {
+    if world.id_by_name(STATE).is_err() && settles(eng, &Reader::World(world)).unwrap_or(false) {
         // (A record without a layout stays unregistered, as og.WindState.)
         let _ = crate::engine::lazy::ensure(eng, world, STATE);
     }

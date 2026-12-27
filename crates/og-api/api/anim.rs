@@ -195,12 +195,13 @@ pub struct CrowdAnimation {
     #[og::min(1)]
     #[og::max(120)]
     pub rate: f32,
-    /// Opt into animated distant impostors with a positive model-space radius enclosing the whole walk cycle. Zero keeps mesh LODs. Looping clips share an atlas per model, clip and bake settings, drawn when one atlas texel projects below a pixel. Fades, non-looping clips, models over eight parts and transparent, transmissive, dissolving or custom-shaded surfaces keep meshes.
+    /// The model-space radius, about impostorCenter, of a sphere that holds the whole cycle: distant copies draw as animated impostors of it. -1, the default: the engine takes the sphere from the clip's own bounds (impostorCenter is not read), for copies far enough away to draw one. 0: none, mesh LODs at every distance. Looping clips share an atlas per model, clip and bake settings, drawn when one atlas texel projects below a pixel. Fades, non-looping clips, models over eight parts and transparent, transmissive, dissolving or custom-shaded surfaces keep meshes.
+    #[og::default(-1)]
     #[og::unit(m)]
-    #[og::min(0)]
+    #[og::min(-1)]
     #[og::tunable]
     pub impostorRadius: f32,
-    /// Centre of that sphere in model space, for example (0, 1, 0) for a two-metre walker rooted at the feet.
+    /// Centre of that sphere in model space where impostorRadius is above 0, for example (0, 1, 0) for a two-metre walker rooted at the feet.
     #[og::unit(m)]
     #[og::worldspace(none)]
     pub impostorCenter: Vector3,
