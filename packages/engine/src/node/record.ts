@@ -71,10 +71,13 @@ export function recording(script: string, out: string, encode = true) {
     throw new Error("record: use record:start:gameplay.mp4:1920x1080:60;wait:10;record:stop (one plain filename, even dimensions up to 1920x1080, 30 or 60 fps)");
   }
   // What passes between the two: the waits for time, and at most the waits for something to hold.
-  const waits = all.slice(all.indexOf(start), all.indexOf(stop)).filter((s) => s.action === "wait");
+  const between = all.slice(all.indexOf(start), all.indexOf(stop));
+  const waits = between.filter((s) => s.action === "wait");
   const sum = (some: CommandStep[]) => some.reduce((total, s) => total + (Number(s.args[0]) || 0), 0);
   if (sum(waits.filter((s) => s.args.length === 1)) > maxSeconds) throw new Error("record: a clip is at most 60 seconds; the waits between record:start and record:stop are longer");
-  const longest = Math.min(sum(waits), maxSeconds) || maxSeconds;
+  // How long a step that plays takes is not known before it is done: the clip may be as long as any.
+  const open = between.some((s) => ["play", "go"].includes(s.action));
+  const longest = open ? maxSeconds : Math.min(sum(waits), maxSeconds) || maxSeconds;
   const path = resolve(out, name);
   let active = false;
   let stopped = false;
