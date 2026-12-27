@@ -1166,6 +1166,30 @@ mod tests {
         s
     }
 
+    /// Cards that show a quarter of themselves dim the light under them,
+    /// and hide the ground, a quarter as much as whole ones.
+    #[test]
+    fn a_field_of_cards_counts_what_their_picture_keeps() {
+        let mut s = RenderScene::new();
+        let mut canopy = |kept: usize| {
+            let texture = s.add_texture(crate::TextureData {
+                width: 8,
+                height: 8,
+                rgba: (0..64)
+                    .flat_map(|i| [255, 255, 255, if i % 4 < kept { 255 } else { 0 }])
+                    .collect(),
+                ..Default::default()
+            });
+            let g = Grass {
+                texture: Some(texture),
+                ..Default::default()
+            };
+            crate::systems::cover::blades::canopy(&g, &s)[0]
+        };
+        let (quarter, whole) = (canopy(1), canopy(4));
+        assert!((whole / quarter - 4.0).abs() < 1e-4, "{quarter} {whole}");
+    }
+
     fn add(s: &mut RenderScene, at: Vec3, height: f32) {
         let h = s.add_terrain(field(height));
         s.world.grass.push(GrassDraw {

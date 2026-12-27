@@ -119,14 +119,15 @@ pub(crate) fn covers_of(
         Grown::Copies(_) => None,
     }) {
         let g = &d.grass;
+        let picture = (g.texture.and_then(|t| scene.texture_mean(t))).unwrap_or(crate::Vec3::ONE);
         // The blades from afar: their tips over their roots, the ground
         // between them hidden as they thicken.
-        let cover = g.density.max(0.0) * g.width.max(0.0) * g.area() * g.height.max(0.0);
-        let [extinction, height] = super::blades::canopy(g);
+        let cover = g.density.max(0.0) * g.width.max(0.0) * g.area(scene) * g.height.max(0.0);
+        let [extinction, height] = super::blades::canopy(g, scene);
         out.push(FieldCover {
             reach: Reach::Blades,
             rule: g.rule(),
-            color: g.base_color.lerp(g.tip_color, 0.6),
+            color: g.base_color.lerp(g.tip_color, 0.6) * picture,
             fill: 1.0 - (-2.0 * cover).exp(),
             root_sky: (1.0 + 0.75 * extinction * height).powi(-2),
             dry: g.dry_color,
