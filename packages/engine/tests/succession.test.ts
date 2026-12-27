@@ -81,6 +81,22 @@ test("a tile whose halo spans the reach grows what the whole does",()=>{
   for(const [i,p] of parts.entries())expect(Math.hypot(p.x-all[i].x,p.z-all[i].z)).toBeLessThan(1e-4);
 });
 
+test("a young plant's own model stands at its own size",()=>{
+  const heights=(size:number)=>{
+    const r=og.procgen.succession({...wood,years:40,species:species.map(s=>({...s,forms:[{...s.forms[0],size},s.forms[1]]}))});
+    if(!r.ok)throw Error(r.reason);
+    const {instances,count}=r.value,view=new DataView(instances.buffer,instances.byteOffset);
+    // A normal positive half float.
+    const half=(at:number)=>{const h=view.getUint16(at,true);return 2**((h>>10)-15)*(1+(h&1023)/1024);};
+    return Array.from({length:count},(_,i)=>({kind:view.getUint16(32*i+26,true),scale:half(32*i+22)}));
+  };
+  const [grown,own]=[heights(1),heights(0.25)];
+  expect(own.map(p=>p.kind)).toEqual(grown.map(p=>p.kind));
+  const young=(k:number)=>k===0||k===10;
+  expect(grown.some(p=>young(p.kind))&&grown.some(p=>!young(p.kind))).toBe(true);
+  for(const [i,p] of own.entries())expect(p.scale/grown[i].scale).toBeCloseTo(young(p.kind)?4:1,2);
+});
+
 test("what cannot grow is refused with the reason",()=>{
   const why=(desc:Partial<Desc>)=>{const r=og.procgen.succession({...wood,years:4,...desc});return r.ok?"":r.reason;};
   expect(why({})).toBe("");
