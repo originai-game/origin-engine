@@ -50,14 +50,25 @@ impl Layer {
     }
 
     pub fn assets(&self) -> Vec<&str> {
-        let mut out: Vec<&str> = self.fonts.iter().map(String::as_str).collect();
-        out.extend(self.icons.values().map(String::as_str));
-        out.extend(self.icon_set.as_deref());
-        out.extend(self.icon_sheet.as_ref().map(|s| s.src.as_str()));
+        let mut out = self.unnamed_assets();
+        out.extend(self.fonts.iter().map(String::as_str));
         for resources in [&self.materials, &self.effects] {
             out.extend(resources.values().map(String::as_str));
         }
         out.extend(self.images.values().map(|n| n.src.as_str()));
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// The assets no class names: the icon sets, the input glyphs (the
+    /// player's device picks one) and the interaction sounds. Whether a
+    /// game draws or plays one is known only as it runs, so the web reads
+    /// them after its boot.
+    pub fn unnamed_assets(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = self.icons.values().map(String::as_str).collect();
+        out.extend(self.icon_set.as_deref());
+        out.extend(self.icon_sheet.as_ref().map(|s| s.src.as_str()));
         for sounds in self.sounds.values() {
             out.extend(
                 sounds

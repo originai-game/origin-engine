@@ -805,6 +805,7 @@ pub(crate) fn finish(
             }
         }
         index.roots.extend(previous.roots);
+        index.later.extend(previous.later);
         index.users.extend(previous.users);
         index.computed.extend(previous.computed);
     } else {
@@ -819,7 +820,7 @@ pub(crate) fn finish(
     if !partial {
         assets::add_code(root, &manifest, &mut index, &cx.options.code)?;
     }
-    manifest.preload.extend(index.font_preloads());
+    manifest.preload.extend(index.preloads());
     manifest.preload.sort();
     manifest.preload.dedup();
     index.populate_manifest_refs(&mut manifest);
@@ -942,11 +943,12 @@ pub(crate) fn cook_code(
     let mut index = assets::Index {
         assets: last.assets,
         roots: before.roots.clone(),
+        later: BTreeSet::new(),
         users: before.users.clone(),
         computed: before.computed.clone(),
     };
     assets::add_code(root, &manifest, &mut index, code)?;
-    let preload = index.font_preloads();
+    let preload = index.preloads();
     if manifest.preload != preload {
         manifest.preload = preload;
         let path = cooked_dir.join(MANIFEST);

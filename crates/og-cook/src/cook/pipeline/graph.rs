@@ -39,10 +39,15 @@ pub struct CodeGraph {
     /// variant): its text hyphenates, so its locales' hyphenation
     /// dictionaries ship ([`hyphens_auto`]).
     pub hyphens: bool,
-    /// The images the code's `nine-<name>` classes name, by name: the
-    /// default pack's images that join the bundle ([`nine_names`]).
+    /// The classes the code writes that name something of the default pack
+    /// (`nine-<image>`, `effect-<name>`, `material-<name>`, `font-<role>`):
+    /// what of it joins the bundle, and which faces boot ([`CodeGraph::names`]).
     #[serde(default)]
-    pub nine: BTreeSet<String>,
+    pub classes: BTreeSet<String>,
+    /// The game's own code draws icons ([`ts_refs::References::icons`]): the
+    /// default icon set boots, so its first screen has them.
+    #[serde(default)]
+    pub icons: bool,
     /// The game's own code the bundle holds (its modules outside the
     /// engine), by absolute path: what the asset index reads for the
     /// assets the code loads ([`super::assets::add_code`]).
@@ -53,7 +58,21 @@ pub struct CodeGraph {
 /// the engine's `src/ui/`, as build.ts names it.
 const TABLE_PREFIX: &str = "@ui/";
 
+/// The classes that name something of the default pack.
+const PACK_CLASSES: [&str; 4] = ["nine-", "effect-", "material-", "font-"];
+
 impl CodeGraph {
+    /// Whether a class the code writes with `prefix` may name `name`. What
+    /// follows the prefix is matched as a prefix itself, so a class cut
+    /// short by a substitution (`effect-${kind}` writes `effect-`) names
+    /// everything it may write.
+    pub fn names(&self, prefix: &str, name: &str) -> bool {
+        self.classes
+            .iter()
+            .filter_map(|class| class.strip_prefix(prefix))
+            .any(|written| name.starts_with(written))
+    }
+
     /// The graph the bundler wrote at `path` for the project at `project`.
     pub fn read(path: &Path, project: &Path) -> Result<CodeGraph, String> {
         #[derive(serde::Deserialize)]
@@ -211,7 +230,7 @@ impl CodeGraph {
                 {
                     // The engine's components write classes too.
                     graph.hyphens |= hyphens_auto(&refs);
-                    graph.nine.extend(nine_names(strings(&refs)));
+                    graph.classes.extend(pack_classes(strings(&refs)));
                     graph.text.extend(strings(&refs).map(str::to_owned));
                 }
                 continue;
@@ -235,7 +254,8 @@ impl CodeGraph {
             graph.raycast |= refs.names.contains("raycast")
                 || refs.literals.iter().any(|l| l.value == "raycast");
             graph.hyphens |= hyphens_auto(&refs);
-            graph.nine.extend(nine_names(strings(&refs)));
+            graph.icons |= refs.icons;
+            graph.classes.extend(pack_classes(strings(&refs)));
             graph.text.extend(strings(&refs).map(str::to_owned));
             graph
                 .prefixes
@@ -466,27 +486,15 @@ fn strings(refs: &ts_refs::References) -> impl Iterator<Item = &str> {
         .chain(refs.fragments.iter().map(String::as_str))
 }
 
-/// The image names of the `nine-<name>` classes in `texts` (code's strings
-/// or a pack.json), after a class's variants (`hover:nine-plate`) and
-/// important mark. A name is matched as a prefix ([`names_image`]), so a
-/// class cut short by a substitution (`nine-${art}` writes `nine-`) keeps
-/// every image it may name.
-pub fn nine_names<'a>(texts: impl Iterator<Item = &'a str>) -> BTreeSet<String> {
+/// The [`PACK_CLASSES`] in the code's strings, without a class's variants
+/// (`hover:nine-plate`) and important mark.
+fn pack_classes<'a>(texts: impl Iterator<Item = &'a str>) -> BTreeSet<String> {
     texts
         .flat_map(|t| t.split(|c: char| c.is_ascii_whitespace() || c == '"'))
-        .filter_map(|class| {
-            let utility = class.rsplit(':').next().unwrap_or(class);
-            utility
-                .trim_matches('!')
-                .strip_prefix("nine-")
-                .map(str::to_owned)
-        })
+        .map(|class| class.rsplit(':').next().unwrap_or(class).trim_matches('!'))
+        .filter(|class| PACK_CLASSES.iter().any(|prefix| class.starts_with(prefix)))
+        .map(str::to_owned)
         .collect()
-}
-
-/// Whether the image `name` may be what one of `nine` names.
-pub fn names_image(nine: &BTreeSet<String>, name: &str) -> bool {
-    nine.iter().any(|n| name.starts_with(n.as_str()))
 }
 
 #[cfg(test)]

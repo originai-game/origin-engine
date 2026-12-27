@@ -5,20 +5,34 @@ use super::*;
 use og_ui::resolver::{SizeClass, size_class};
 
 /// Loads the textures, icons, sounds, and haptics of the built-in default UI
-/// pack (merged with configured `UiDesc.feedback`) once on first draw or when
-/// it changes.
+/// pack (merged with configured `UiDesc.feedback`) once on first draw, when
+/// it changes, and when what was still on its way then has landed.
 pub(crate) fn pack_images(engine: u32) {
     let Ok(eng) = crate::engine::engine(engine) else {
         return;
     };
     {
         let st = eng.state.borrow();
-        let given = &st.ui_desc.feedback;
-        match &eng.render.borrow_detached().ui {
-            Some(next) if next.draws && next.images_for.as_ref().is_none_or(|s| s != given) => {}
-            _ => return,
+        let rs = eng.render.borrow_detached();
+        let Some(next) = rs.ui.as_ref().filter(|next| next.draws) else {
+            return;
+        };
+        if next.images_for.as_ref() == Some(&st.ui_desc.feedback) {
+            let assets = eng.assets.borrow();
+            if next.awaited.is_empty() || next.awaited.iter().any(|id| assets.pending(id)) {
+                return;
+            }
         }
     }
+    let mut awaited = Vec::new();
+    let mut on_its_way = |src: &str| {
+        let id = og_bundle::runtime::asset_id(src);
+        let pending = eng.assets.borrow().pending(id);
+        if pending {
+            awaited.push(id.to_owned());
+        }
+        pending
+    };
     let given = eng.state.borrow().ui_desc.feedback.clone();
     let default_layer = og_ui::pack::Layer::default_pack();
     let all = Pack::new(&[default_layer]);
@@ -31,7 +45,7 @@ pub(crate) fn pack_images(engine: u32) {
     let mut materials = BTreeMap::new();
     let mut effects = BTreeMap::new();
     for src in all.materials.values() {
-        if materials.contains_key(src) {
+        if materials.contains_key(src) || eng.assets.borrow().lacks(src) {
             continue;
         }
         match super::super::ui_draw::load_material(&eng, src) {
@@ -100,6 +114,9 @@ pub(crate) fn pack_images(engine: u32) {
     }
     let mut icons = BTreeMap::new();
     for (name, src) in &all.icons {
+        if on_its_way(src) {
+            continue;
+        }
         let slot = *slots.entry(src.clone()).or_insert_with(|| {
             match crate::world::assets::load_texture(&eng, src) {
                 Ok(i) => eng.render.borrow().textures.get(i).map_or(0, |t| t.slot()),
@@ -119,6 +136,9 @@ pub(crate) fn pack_images(engine: u32) {
         for (event, s) in events {
             let mut handles = Vec::new();
             for clip in &s.clips {
+                if on_its_way(clip) {
+                    continue;
+                }
                 let h = *clips.entry(clip.clone()).or_insert_with(|| {
                     match crate::world::assets::load_sound(&eng, clip) {
                         Ok(i) => eng
@@ -173,6 +193,9 @@ pub(crate) fn pack_images(engine: u32) {
     }
     let mut under: Option<std::sync::Arc<og_ui::icons::IconAtlas>> = None;
     for src in all.icon_sets.iter().rev() {
+        if on_its_way(src) {
+            continue;
+        }
         match crate::world::assets::load_font(&eng, src) {
             Ok(i) => {
                 let assets = eng.assets.borrow();
@@ -248,6 +271,7 @@ pub(crate) fn pack_images(engine: u32) {
         next.icons = icons;
         next.device = None;
         next.images_for = Some(given);
+        next.awaited = awaited;
         next.resolved = None;
         next.held.extend(warnings);
     }

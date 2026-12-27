@@ -1322,11 +1322,12 @@ pub(crate) fn contract(
     })
 }
 
-/// Streaming groups and the font packs' faces: where outputs go.
+/// Streaming groups and what the web reads after its boot: where outputs go.
 pub(crate) struct Grouped {
     pub(crate) groups: BTreeMap<String, stream::GroupDecl>,
     pub(crate) group_of: BTreeMap<String, String>,
     pub(crate) pack_faces: BTreeSet<String>,
+    pub(crate) ui_later: BTreeSet<String>,
 }
 
 pub(crate) fn group(
@@ -1371,9 +1372,15 @@ pub(crate) fn group(
             pack_faces.insert(face.to_string());
         }
     }
+    let ui_later = og_ui::pack::Layer::default_pack()
+        .unnamed_assets()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     Grouped {
         groups,
         group_of,
         pack_faces,
+        ui_later,
     }
 }

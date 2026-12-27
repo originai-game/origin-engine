@@ -115,43 +115,36 @@ pub(crate) fn scan_with(
     }
     // The default pack's fonts, icons and sounds join a project with a TSX
     // UI, with their import settings, read from the built-in styles. Of its
-    // images, only those a `nine-<name>` class or the code names join here.
+    // images, effects and materials, only those a class (`nine-<name>`,
+    // `effect-<name>`, `material-<name>`) or the code names join here.
     // Evaluated declarations add their own resource closure below.
     {
         let pack = og_ui::pack::Layer::default_pack();
-        // A TSX UI can name only a default pack slot. Its effects are roots
-        // whose evaluated declarations select the resources they draw.
-        let drawn: BTreeSet<&str> = [&pack.materials, &pack.effects]
-            .into_iter()
-            .filter(|_| code.tsx)
-            .flat_map(|resources| resources.values().map(String::as_str))
-            .collect();
-        for f in look::styles().iter().filter(|f| drawn.contains(f.id())) {
-            builtins.insert(f.id().to_owned(), std::borrow::Cow::Borrowed(f.bytes()));
-        }
-        let nine = code.nine.clone();
         // A class whose image the default pack lacks draws nothing:
         // the cook says so, rather than leave the art missing silently.
         let have: BTreeSet<&str> = pack.images.keys().map(String::as_str).collect();
-        for name in &nine {
+        for name in code.classes.iter().filter_map(|c| c.strip_prefix("nine-")) {
             if !name.is_empty()
                 && name != og_ui::pack::NINE_NONE
-                && !have.iter().any(|image| image.starts_with(name.as_str()))
+                && !have.iter().any(|image| image.starts_with(name))
             {
                 warnings.push(format!(
                     "`nine-{name}` names no built-in shape image: use `<View frame={{ ... }} />` for custom frame art"
                 ));
             }
         }
-        let images = || pack.images.iter();
-        let kept: BTreeSet<&str> = images()
-            .filter(|(name, image)| {
-                super::graph::names_image(&nine, name) || code.ids.contains(&image.src)
-            })
-            .map(|(_, image)| image.src.as_str())
+        let drawn = || {
+            let images = pack.images.iter().map(|(n, i)| ("nine-", n, &i.src));
+            let materials = pack.materials.iter().map(|(n, s)| ("material-", n, s));
+            let effects = pack.effects.iter().map(|(n, s)| ("effect-", n, s));
+            images.chain(materials).chain(effects)
+        };
+        let kept: BTreeSet<&str> = drawn()
+            .filter(|(prefix, name, src)| code.names(prefix, name) || code.ids.contains(*src))
+            .map(|(_, _, src)| src.as_str())
             .collect();
-        let left_out: BTreeSet<&str> = images()
-            .map(|(_, image)| image.src.as_str())
+        let left_out: BTreeSet<&str> = drawn()
+            .map(|(_, _, src)| src.as_str())
             .filter(|src| !kept.contains(src))
             .collect();
         let wanted: Vec<&str> = pack

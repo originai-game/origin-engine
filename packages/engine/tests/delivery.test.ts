@@ -81,7 +81,8 @@ test("web boot and lazy fonts share body slots and recover Retry-After refusals"
   const boot = Array.from({ length: 12 }, (_, i) => ({ id: `asset${i}`, file: `asset${i}.ogb`, type: "og.Scene" }));
   const face = "required.ttf.face.ogb";
   const manifest = encodeBundleManifest({
-    outputs: [...boot, { id: "required", file: face, type: "og.Font" }],
+    // The default UI's icons, which no code names here: not a boot file.
+    outputs: [...boot, { id: "required", file: face, type: "og.Font" }, { id: "icons", file: "icons.ts.later.ogb", type: "og.Font" }],
     preload: [face],
   });
   const seen = new Map<string, number[]>();
