@@ -213,7 +213,9 @@ fn macro_relief(at: MacroAt, n: vec3<f32>, footprint: f32, m: f32, eye: vec3<f32
 // way, their tops catching the sky; soft ones worn back, in the shade of
 // the hard one above. Four beds together make a bank of the same kind,
 // which still shows where a pixel no longer resolves one. None on ground
-// gentle enough for soil.
+// gentle enough for soil, and none near the eye, where the layer's maps are
+// its rock: a bed there, metres thick on ground that has no such ledge, is a
+// patch with a hard edge. They fade in as one shrinks from 110 pixels to 60.
 
 struct Bedded {
   tint: vec3<f32>,
@@ -281,11 +283,13 @@ fn bed_row(at: MacroAt, n: vec3<f32>, thick: f32, px: f32, seed: i32) -> BedRow 
 }
 
 // Layer `li`'s beds at `at` (macro_at) on ground of normal `n`, a pixel
-// spanning `footprint` metres, `share` of them.
-fn bedding(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32, share: f32) -> Bedded {
+// spanning `footprint` metres on the ground and `across` metres across the
+// view (how near the eye is, whichever way a face turns), `share` of them.
+fn bedding(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32, across: f32, share: f32) -> Bedded {
   var o = Bedded(vec3<f32>(1.0), vec3<f32>(0.0));
   let thick = terrain.layers[li].shape.z;
-  let k = share * smoothstep(0.06, 0.24, 1.0 - abs(n.y));
+  let off = 1.0 - smoothstep(60.0, 110.0, thick / max(across, 1e-4));
+  let k = share * off * smoothstep(0.06, 0.24, 1.0 - abs(n.y));
   if (thick <= 0.0 || k <= 0.0) { return o; }
   var turn = vec3<f32>(0.0);
   var each = thick;

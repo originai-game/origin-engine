@@ -66,7 +66,7 @@ fn bake_far(@builtin(global_invocation_id) id: vec3<u32>) {
           a += plane_taps(i, proj.planes[j], p, dpx, dpy, true, false, vec2<f32>(0.0)).albedo * proj.w[j];
         }
       }
-      albedos[k] = a.rgb * terrain.layers[i].color.rgb * macro_tint(i, mat, footprint) * bedding(i, mat, n, footprint, 1.0).tint;
+      albedos[k] = a.rgb * terrain.layers[i].color.rgb * macro_tint(i, mat, footprint) * bedding(i, mat, n, footprint, footprint, 1.0).tint;
       heights_of[k] = a.a;
     }
   }
