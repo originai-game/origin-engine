@@ -135,6 +135,48 @@ impl Renderer {
         (self.prepass.prepass_pipelines).get(&(b.faces, skinned, discard))
     }
 
+    /// The cascade shadow pipeline of a rigid batch that casts (made by
+    /// `ensure_pipelines`).
+    pub(crate) fn shadow_pipeline_of(&self, b: &Batch) -> Option<&wgpu::RenderPipeline> {
+        let surface = b.simulated && self.rw.cache.meshes[b.mesh].simulated;
+        let coat = b.coat.is_some();
+        match b.shader {
+            Some(sh) => &self.rw.cache.hook_shadow_pipelines[&(sh, b.faces, false, coat)],
+            None if b.array => {
+                &self.lit.array_maps.as_ref().expect("an array batch").shadow
+                    [&(b.faces, b.shadow_cut())]
+            }
+            None if b.compact => &self.shadows.compact_shadow_pipelines[&b.faces],
+            None => {
+                &self.shadows.shadow_pipelines[&(b.faces, false, b.shadow_cut() || surface, coat)]
+            }
+        }
+        .get()
+    }
+
+    /// Whether every pass can draw `fade` now. In a frame that waits it can:
+    /// the passes wait for what is not made. A blended batch fades with the
+    /// pipelines it is whole with.
+    pub(crate) fn fade_made(&self, scene: &RenderScene, fade: &instances::Fade) -> bool {
+        let b = self.fade_batch(scene, fade);
+        if crate::deferred::waits() || (b.transparent && b.blend) {
+            return true;
+        }
+        // As the last frame's: this one's passes are not planned yet.
+        let prepass = (self.rw.phases.pipelines_key).is_some_and(|k| k.need_prepass);
+        if !(self.pipeline_jobs(std::slice::from_ref(&b), &[], prepass, false)).is_empty() {
+            return false;
+        }
+        let _asks = crate::deferred::Skipping::staged();
+        let physical = b.physical && self.lit.physical.is_some();
+        let shared = crate::post::shares_prepass_depth(prepass, self.samples);
+        let over = b.lit_discard(self.samples) && self.over_prepass(&b, shared);
+        let lit = self.lit_pipeline_of(&b, false, physical, over, false);
+        let depth = !prepass || b.transparent || self.prepass_pipeline_of(&b, false).is_some();
+        let shadow = !b.cast || self.shadow_pipeline_of(&b).is_some();
+        lit.is_some() && depth && shadow
+    }
+
     /// Makes the lit, shadow and prepass pipelines this frame's batches
     /// need. A caster's shadow set is made whole: its cascade pipeline and,
     /// where the renderer draws local lights' shadows
