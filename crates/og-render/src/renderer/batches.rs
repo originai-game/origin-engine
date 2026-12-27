@@ -213,9 +213,10 @@ impl Renderer {
 
     /// A batch for every loaded material on each kind of mesh it can
     /// draw (the first plain mesh, the first compact one), as a frame
-    /// that first draws it with an instance would make it: its lit,
-    /// prepass, shadow and blended pipelines are those a frame reaches as
-    /// soon as the game spawns something with it. The second list is its
+    /// that first draws it with an instance would make it, whole, fading
+    /// and dissolving: its lit, prepass, shadow and blended pipelines are
+    /// those a frame reaches as soon as the game spawns something with it,
+    /// or it stands before the camera. The second list is its
     /// skinned batches, whole and fading, when a skinned mesh is loaded: a
     /// character's pipelines, which no frame makes while it stands still
     /// off screen, is yet to spawn, or has not yet stood before the camera.
@@ -226,31 +227,29 @@ impl Renderer {
             (meshes.iter()).position(|m| plain(&m) && m.compact.is_some() == compact)
         };
         let kinds: Vec<usize> = [first(false), first(true)].into_iter().flatten().collect();
-        let pairs: Vec<instances::Ahead> = (0..self.rw.cache.materials.len())
-            .flat_map(|material| {
-                kinds.iter().map(move |&mesh| instances::Ahead {
+        let (meshes, materials) = (&self.rw.cache.meshes, &self.rw.cache.materials);
+        let plain: Vec<Batch> = (0..materials.len())
+            .flat_map(|material| kinds.iter().map(move |&mesh| (mesh, material)))
+            .flat_map(|(mesh, material)| {
+                [(false, false), (true, false), (true, true)]
+                    .map(|(reveal, worn)| (mesh, material, reveal, worn))
+            })
+            .map(|(mesh, material, reveal, worn)| {
+                let run = instances::Run {
                     mesh,
                     material,
                     cast: true,
-                    mirrored: false,
-                })
-            })
-            .collect();
-        let (meshes, materials) = (&self.rw.cache.meshes, &self.rw.cache.materials);
-        let plain: Vec<Batch> = (pairs.iter())
-            .map(|a| {
-                let run = instances::Run {
-                    mesh: a.mesh,
-                    material: a.material,
-                    cast: true,
-                    reveal: false,
-                    worn: false,
+                    reveal,
+                    worn,
                     layers: 1,
                     first: 0,
                     count: 0,
                     capacity: 0,
-                    dequant: Self::dequant(meshes, materials, a.mesh, a.material),
-                    array: materials[a.material].array.is_some(),
+                    dequant: match reveal {
+                        true => None,
+                        false => Self::dequant(meshes, materials, mesh, material),
+                    },
+                    array: materials[material].array.is_some(),
                     mirrored: false,
                     is_static: false,
                     reach: None,
