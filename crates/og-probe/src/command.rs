@@ -304,7 +304,7 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "touch_move_to",
         "touch_move_to:<ui id>",
-        "Move the pointer to the centre of a UI element by its id, or a `Parent/Child` path of ids.",
+        "Move the pointer to the centre of a UI element by its id, or a `Parent/Child` path of ids. An id the screen does not show fails the run.",
     ),
     (
         "touch_move",
@@ -325,7 +325,7 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "touch",
         "touch:<id>:<down|move|up>:<x,y | ui id>",
-        "A further touch (pointer 1 to 4, og.Pointers) while the pointer is held elsewhere: press, move or lift it at CSS pixel coordinates or a UI element's centre.",
+        "A further touch (pointer 1 to 4, og.Pointers) while the pointer is held elsewhere: press, move or lift it at CSS pixel coordinates or a UI element's centre. An element the screen does not show fails the run.",
     ),
     (
         "gamepad",
@@ -365,7 +365,7 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "move_to_text",
         "move_to_text:[=]text[@N]",
-        "Move the pointer to the UI element showing the text: a substring, exactly with `=`, the Nth match (0-based, negative from the end) with `@N`; topmost first.",
+        "Move the pointer to the UI element showing the text: a substring, exactly with `=`, the Nth match (0-based, negative from the end) with `@N`; topmost first. A text the screen does not show fails the run.",
     ),
     (
         "teleport",
@@ -474,7 +474,7 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "ui",
         "ui:<action>:<selector>[:<value>]",
-        "Act on a UI node by role and name, as the probe's ui_act: focus, activate (starts a timed hold when set), release (cancels that hold), increment, decrement, set, type, select, expand, collapse, scroll, drag (`ui:drag:<selector>:<to>`) or act (`ui:act:<selector>:<agent action>[:<value>]`). A selector is `role/name`, `#id` or `@ref`, scoped with ` > `; a refusal warns with the candidates. It applies at the start of the next frame.",
+        "Act on a UI node by role and name, as the probe's ui_act: focus, activate (starts a timed hold when set), release (cancels that hold), increment, decrement, set, type, select, expand, collapse, scroll, drag (`ui:drag:<selector>:<to>`) or act (`ui:act:<selector>:<agent action>[:<value>]`). A selector is `role/name`, `#id` or `@ref`, scoped with ` > `; a refusal names what the screen has instead and fails the run: wait for a screen that comes later (`wait:5:ui:text:Start`). It applies at the start of the next frame.",
     ),
 ];
 

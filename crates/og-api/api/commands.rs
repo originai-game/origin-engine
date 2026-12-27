@@ -9,7 +9,7 @@ pub enum CoreAction {
     screenshot,
     /// `listen[:path][:seconds]`: write the last seconds of rendered audio as a WAV.
     listen,
-    /// `touch_move_to:<ui id>`: move the pointer to a UI element.
+    /// `touch_move_to:<ui id>`: move the pointer to a UI element. One the screen does not show fails the run.
     touch_move_to,
     /// `touch_move:x,y`: move the pointer to CSS pixel coordinates.
     touch_move,
@@ -83,7 +83,7 @@ pub enum CoreAction {
     pointer_lock,
     /// `revert_prefab:<entity>[:<Component>[.<field>]]`: reset selected live fields to the cooked prefab's values in memory only; authored overrides and source files remain unchanged.
     revert_prefab,
-    /// `ui:<action>:<selector>[:<value>]`: the probe's uiAct as a step (probe.UiActRequest): `ui:activate:button/Resume`, `ui:set:slider/Music volume:40`, `ui:drag:gridcell/Sword:gridcell/Slot 3`, `ui:act:#inv:sort`. A refusal warns with the candidates.
+    /// `ui:<action>:<selector>[:<value>]`: the probe's uiAct as a step (probe.UiActRequest): `ui:activate:button/Resume`, `ui:set:slider/Music volume:40`, `ui:drag:gridcell/Sword:gridcell/Slot 3`, `ui:act:#inv:sort`. A refusal names what the screen has instead and fails the run (`og run`, a playtest): wait for a screen that comes later (`wait:5:ui:text:Start`).
     ui,
 }
 

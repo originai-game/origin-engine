@@ -26,6 +26,11 @@ const NOT_GIVEN: [&str; 16] = [
     "help",
 ];
 
+/// Steps that act on what the screen shows: one that finds nothing there, or
+/// that its target refuses, fails the run.
+#[cfg(not(feature = "publish"))]
+const ON_SCREEN: [&str; 4] = ["ui", "touch_move_to", "move_to_text", "touch"];
+
 /// The most done steps kept between two reads of `steps`.
 pub(super) const MAX_DONE: usize = 4096;
 const WAIT: &str =
@@ -413,6 +418,12 @@ impl Probe {
             self.schedule.given.truncate(given);
         }
         if let Err(reason) = acted {
+            // What a player could not have done: the run fails as `go`'s does.
+            #[cfg(not(feature = "publish"))]
+            if ON_SCREEN.contains(&step.action.as_str()) {
+                self.fail_step(tick, step, &reason);
+                return Err(reason);
+            }
             self.out.note(
                 tick,
                 true,
@@ -549,18 +560,7 @@ impl Probe {
         };
         script.player = None;
         if let Err(reason) = &outcome {
-            let failed = ExpectResult {
-                tick: now,
-                at: Some(step.at),
-                expect: step.to_string(),
-                kind: step.action.clone(),
-                status: Status::Fail,
-                expected: json!("done"),
-                observed: Value::Null,
-                reason: reason.clone(),
-            };
-            self.checks
-                .record(&mut self.out, &mut self.timeline, failed);
+            self.fail_step(now, step, reason);
             if self.host.capture.as_ref().is_some_and(|c| c.has_renderer()) {
                 let shot = CommandStep {
                     at: step.at,
@@ -571,6 +571,23 @@ impl Probe {
             }
         }
         Some(outcome)
+    }
+
+    /// Records a step that could not be done as a failed expectation.
+    #[cfg(not(feature = "publish"))]
+    fn fail_step(&mut self, tick: u64, step: &CommandStep, reason: &str) {
+        let failed = ExpectResult {
+            tick,
+            at: Some(step.at),
+            expect: step.to_string(),
+            kind: step.action.clone(),
+            status: Status::Fail,
+            expected: json!("done"),
+            observed: Value::Null,
+            reason: reason.to_owned(),
+        };
+        self.checks
+            .record(&mut self.out, &mut self.timeline, failed);
     }
 
     /// One tick of the step's player, which its first tick starts.
