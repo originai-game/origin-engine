@@ -32,7 +32,8 @@ use std::collections::BTreeMap;
 use glam::DVec3;
 use og_core::Rng;
 use og_core::math::crease::{crease_cos, crease_groups};
-use og_core::math::double;
+use og_core::math::{double, smoothstep};
+use og_core::noise::perlin3;
 
 use crate::boolean::csg::{CsgOp, csg};
 use crate::boolean::fracture::{self, BOUNDS, Plane, box_uv};
@@ -72,6 +73,9 @@ pub struct Rock {
     pub detail: u32,
     /// Normals split where faces meet at more than this, radians.
     pub crease: f64,
+    /// How far moss has grown over it, 0..1: over what looks up first, in
+    /// patches, as vertex colours that tint its stone.
+    pub moss: f64,
 }
 
 impl Default for Rock {
@@ -91,6 +95,7 @@ impl Default for Rock {
             relief: 0.025,
             detail: 3,
             crease: 0.6,
+            moss: 0.0,
         }
     }
 }
@@ -121,6 +126,7 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
     share(r.ledge_depth, "ledgeDepth")?;
     share(r.chip_size, "chipSize")?;
     share(r.relief, "relief")?;
+    share(r.moss, "moss")?;
     if r.facets > MAX_FACETS
         || r.ledges > MAX_LEDGES
         || r.chips > MAX_CHIPS
@@ -300,8 +306,31 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
     for p in &mut fine.positions {
         p[1] -= base;
     }
-    Ok(shade(&fine, r.crease, r.detail))
+    let mut out = shade(&fine, r.crease, r.detail);
+    if r.moss > 0.0 {
+        // Patches a quarter of the rock across, whatever its size.
+        let scale = (4.0 / r.size.max_element()) as f32;
+        let grown = r.moss as f32;
+        out.colors = (out.positions.iter().zip(&out.normals))
+            .map(|(p, n)| {
+                let [x, y, z] = p.map(|v| v * scale);
+                let patch =
+                    perlin3(r.seed, x, y, z) + 0.5 * perlin3(r.seed, 2.7 * x, 2.7 * y, 2.7 * z);
+                let share = smoothstep(
+                    0.4,
+                    0.85,
+                    1.5 * grown * (n[1] + 0.25).max(0.0) + 0.6 * patch * grown,
+                );
+                let [r, g, b] = MOSS.map(|t| 1.0 + (t - 1.0) * share);
+                [r, g, b, 1.0]
+            })
+            .collect();
+    }
+    Ok(out)
 }
+
+/// What moss leaves of a stone's colour.
+const MOSS: [f32; 3] = [0.24, 0.36, 0.13];
 
 fn subtract(a: &Mesh, b: &Mesh) -> Result<Mesh, String> {
     csg(

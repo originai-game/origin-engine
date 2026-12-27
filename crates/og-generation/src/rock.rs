@@ -18,5 +18,6 @@ pub fn rock(d: &wire::RockGeometryDesc) -> og_shape::generators::Rock {
         relief: f64::from(d.relief),
         detail: d.detail,
         crease: f64::from(d.crease),
+        moss: f64::from(d.moss),
     }
 }

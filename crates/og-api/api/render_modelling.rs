@@ -190,6 +190,11 @@ pub struct RockGeometryDesc {
     #[og::max(3.1416)]
     #[og::unit(rad)]
     pub crease: f32,
+    /// How far moss has grown over it (0..1): over what looks up first, in patches, as vertex colours that darken and green its material's. 0.6: a stone of a wood's floor.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub moss: f32,
     /// How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping).
     #[og::default(1, 1)]
     pub uvRepeat: Vector2,

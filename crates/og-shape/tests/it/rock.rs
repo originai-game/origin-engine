@@ -112,3 +112,29 @@ fn a_jointed_rock_stands_on_square_sides() {
     };
     assert!(rock(&wrong).is_err());
 }
+
+/// Ways this could fail: moss moves the stone, grows on its under side, or
+/// covers all of it alike.
+#[test]
+fn moss_grows_over_what_looks_up_and_leaves_the_stone_its_shape() {
+    let bare = rock(&Rock::default()).unwrap();
+    assert!(bare.colors.is_empty());
+    let mossy = rock(&Rock {
+        moss: 0.6,
+        ..Rock::default()
+    })
+    .unwrap();
+    assert_eq!(mossy.positions, bare.positions);
+    assert_eq!(mossy.indices, bare.indices);
+    let green = |up: bool| {
+        let of: Vec<f32> = (mossy.normals.iter().zip(&mossy.colors))
+            .filter(|(n, _)| if up { n[1] > 0.7 } else { n[1] < -0.3 })
+            .map(|(_, c)| c[1] / c[0])
+            .collect();
+        of.iter().sum::<f32>() / of.len() as f32
+    };
+    assert!(green(true) > 1.25, "{}", green(true));
+    assert_eq!(green(false), 1.0);
+    let stone = mossy.colors.iter().filter(|c| c[0] == 1.0).count();
+    assert!(stone * 5 > mossy.colors.len());
+}
