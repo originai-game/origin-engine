@@ -322,6 +322,12 @@ step_budgets() {
   bun "$OG_ROOT/scripts/gate/budgets.ts" --mcp "$OG_TARGET_DIR/debug/og"
 }
 
+# The IDL, the author declarations and every example of `og api`: each cooks.
+step_api_check() {
+  require_ready api-check native-ready || return 1
+  "$OG_TARGET_DIR/debug/og" api check
+}
+
 # tsrs (og check) against tsgo on the engine's configs, every template, the
 # test fixtures and scripts/tsrs-corpus (scripts/tsrs-diff.sh): a diagnostic tsgo
 # reports and tsrs does not fails; every other difference is logged, not
