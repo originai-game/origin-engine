@@ -117,7 +117,7 @@ export type SkinTimeline = Readonly<Record<string, SkinBeat>>;
  *
  * **6. The parts.** A picture is an asset (`file.import({ kind: "texture", source: "assets/ui/plate.png" })`), named by a part's `art` (drawn whole, for a `Plate`), its `frame` and `states` (stretched round its content) or a piece's `image`. `og preview ui --skin` draws them all at the sizes they stretch to.
  *
- * What there is to draw is said by each control at its `part` prop (`og api show MenuEntry`): its pieces, and the states it tells. Text of the HUD wears a dark halo that keeps it readable over the scene; on a plate of its own `text-shadow-none` takes it off. Shapes that lean, turn or are cut are classes: `class:transform`, `class:corner`.
+ * Write the pause menu's and the settings' parts with the HUD's: `scrim`, `menu-entry`, `page`, `row`, `slider`, `switch`, `select` (its open list is `menu` and `menu-item`) and `key`. Without them those screens take the theme's colours and keep the engine's own shapes. Each control says at its `part` prop what there is to draw (`og api show MenuEntry`): its pieces, and the states it tells. Text of the HUD wears a dark halo that keeps it readable over the scene; on a plate of its own `text-shadow-none` takes it off. Shapes that lean, turn or are cut are classes: `class:transform`, `class:corner`.
  *
  * A face of the game's own is an asset, given its role when the game starts: `font-display`, `font-title`, and `font` for the rest.
  *
