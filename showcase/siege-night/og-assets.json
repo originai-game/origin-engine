@@ -73,6 +73,46 @@
       "licence": "generated"
     },
     {
+      "path": "assets/characters/city-old.glb",
+      "sha256": "83574029d4e55cc5cf6f56c67c89604a3338de00b4389060efa6b85a31f6dfd3",
+      "size": 1506152,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d, rigged",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/characters/city-young.glb",
+      "sha256": "ced8b86c3214b012c703d8b2c782d2fdcdfe2a06b830a15a7ea7204bf0b9a214",
+      "size": 1335088,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d, rigged",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/characters/horde-lean.glb",
+      "sha256": "06152219cad63cab8f23406af0a446ffd49178aa80377395c4a5d4df0c1a6235",
+      "size": 1414032,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d, rigged",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/characters/horde-stocky.glb",
+      "sha256": "2db8c0d5915c11025dd0e4f3b73f9f4a61eba246cab2fbfdd41467bc350cff1a",
+      "size": 1534656,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d, rigged",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/characters/horde-tall.glb",
+      "sha256": "b36916e71d3912f7c3812d0af8aba98e3877c33264023a2e89dbc4e6a3d85f5d",
+      "size": 1528436,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d, rigged",
+      "licence": "generated"
+    },
+    {
       "path": "assets/characters/raider.glb",
       "sha256": "c6eb7bc8fc22ffe9c79ab3f42590682a44288d1002f248f2d38383820998265f",
       "size": 2179760,
@@ -335,6 +375,86 @@
       "visibility": "public",
       "source": "https://crates.io/crates/hypher/0.1.8 tries/tr.bin, compiled from patterns/hyph-tr.tex of https://github.com/typst/hypher",
       "licence": "LPPL-1.0+, Copyright (C) 1987 Pierre A. MacKay, 2008, 2011 TUG"
+    },
+    {
+      "path": "assets/gear/arm-axe.glb",
+      "sha256": "d41a179b152d6ca2a5bb93966215670bb4c89dfb2a0f37b64d7e6ef1119c88e0",
+      "size": 145276,
+      "visibility": "public",
+      "source": "cut from raider.glb's hand",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/gear/arm-cleaver.glb",
+      "sha256": "f46d8b299a2fb7ac57cf60557ba58e914995a984a88056c18a70b622df3eaad5",
+      "size": 386596,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/gear/arm-mace.glb",
+      "sha256": "b3ae9e3ef43d3c02a4cf84e4854def7afab800858433e47350160e2916681ba2",
+      "size": 21808,
+      "visibility": "public",
+      "source": "modelled in Blender",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/gear/arm-spear.glb",
+      "sha256": "b779e541b708acb18a8c2741ec070f95f7253e7dd3dcca00b75172a42f1490c9",
+      "size": 465400,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/gear/helm-hood.glb",
+      "sha256": "33730d6a5442b09b06c6b14899a5c09586641e2925fa793cbbdbf3ad681fccde",
+      "size": 1432300,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/gear/helm-kettle.glb",
+      "sha256": "91de272c2cd5cad5c174b98a1f4a1897e45db3d6487de44bbe1cf587cf9267d2",
+      "size": 421716,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/gear/helm-sallet.glb",
+      "sha256": "f1aecc8471fa601c8f65ef100e9dc7d67023a17cbfc07f5b3a1d00a69edd0d25",
+      "size": 362072,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/gear/helm-skull.glb",
+      "sha256": "01bbfa0c0a665ea5bfb1beff986c86097a1992f089693cf1d6725dc5a80d11d6",
+      "size": 906532,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/gear/helm-spiked.glb",
+      "sha256": "8dae24ffa716519bc23c899c7de330a53f4e9a2a3342839e61b1de6a5d3a8ec1",
+      "size": 745324,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/gear/shield-round.glb",
+      "sha256": "c29a5aaf217caabe1d41f79b36645af3a39d29be41c0fd9ba0c7ed2f62e50419",
+      "size": 950332,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d",
+      "licence": "generated"
     },
     {
       "path": "assets/props/hammer.glb",

@@ -10,6 +10,7 @@ import { Blow, LINE_HALF, Stand, strike } from "./blows.ts";
 import { solid } from "./field.ts";
 import { wood } from "./fortress.ts";
 import { VIEW_FAR, VIEW_NEAR } from "./layers.ts";
+import { Muster } from "./muster.ts";
 import { must } from "./must.ts";
 import { Rampart, WEAK } from "./walls.ts";
 import { Warlord, warlordAt } from "./warlord.ts";
@@ -34,12 +35,12 @@ function pose(world: World, what: keyof typeof CLIP, seed: number) {
   const now = must(world.resource(og.Time)).elapsed;
   return { skeleton: rig.skeleton, clip: clip.clip, loop: what !== "loose", speed: 1, offset: what === "loose" ? -now : (seed * 0.37) % clip.duration, fade: 0.12 };
 }
-/** One of the city's men: the captain's harness, without his colours. */
+/** One of the city's men. */
 function man(world: World, name: string, at: Vector3, heading: number, what: keyof typeof CLIP, seed: number): Entity {
-  const shade = 0.5 + 0.22 * (((seed * 3571) % 1000) / 1000), size = 0.96 + 0.07 * (((seed * 6151) % 1000) / 1000);
+  const size = 0.96 + 0.07 * (((seed * 6151) % 1000) / 1000);
   const e = must(world.spawn({ name, position: at, quaternion: og.transform.fromHeading(heading), scale: { x: size, y: size, z: size } }));
-  must(world.insert(e, og.Model, { asset: must(og.load.gltf(world, "base/models/captain")), tint: { r: shade * 0.8, g: shade * 0.92, b: shade * 1.15 } }));
-  must(world.insert(e, og.CrowdAnimation, pose(world, what, seed)));
+  must(world.insert(e, og.Model, { asset: must(og.load.gltf(world, "base/models/captain")) }));
+  must(world.insert(e, og.CrowdAnimation, { ...pose(world, what, seed), makeup: must(world.resource(Muster)).watch, seed: seed + 1 }));
   return e;
 }
 /** Something he holds, where the pose has his hands. */
@@ -126,7 +127,7 @@ function standard(world: World, x: number, z: number, heading: number): void {
 export const GarrisonOrders = defineSystem(
   "Garrison",
   {
-    reads: [og.AbilityUsed, og.Camera, og.Time], writes: [Garrison, Stand, Rampart, Blow, og.Camera],
+    reads: [og.AbilityUsed, og.Camera, og.Time, Muster], writes: [Garrison, Stand, Rampart, Blow, og.Camera],
     access: { write: [Bowman, Spearman, Bolt, og.Transform, og.CrowdAnimation, og.Model, og.Mesh, og.Vfx, og.Parent, og.Health, og.Cloth], read: [og.Hurt, Warlord] },
     after: ["Captain"], state: "session", value: "playing",
   },
