@@ -80,9 +80,13 @@ impl AtmoLayouts {
     }
 
     /// The air a frame draws: og.Wind, its gusts and the og.WindMotors where
-    /// `h` places them (`wind::frame_air`).
-    pub(crate) fn air(&self, world: &World, h: &mut Hierarchy) -> og_env::air::Air {
-        crate::bind::wind::frame_air(world, &self.air, h).2
+    /// the tick or the interpolated frame places them (`wind::frame_air`).
+    pub(crate) fn air(
+        &self,
+        world: &World,
+        matrix: impl FnMut(u64) -> glam::Mat4,
+    ) -> og_env::air::Air {
+        crate::bind::wind::frame_air(world, &self.air, matrix).2
     }
 
     pub fn from(

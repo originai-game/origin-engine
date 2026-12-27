@@ -551,7 +551,7 @@ pub(crate) fn fx_look(index: u64) -> og_render::FxLook {
 pub(crate) fn extract_particles(
     world: &World,
     rs: &mut RenderState,
-    h: &mut Hierarchy,
+    frames: &IdMap<u64, Mat4>,
     tick: u64,
     out: &mut Vec<ParticleSystem>,
 ) {
@@ -582,12 +582,11 @@ pub(crate) fn extract_particles(
     let mut air = None;
     let visible_s = Slot::of(layout, "visible");
     let emitter_s = Slot::of(layout, "emitter");
-    let seed_s = Slot::of(layout, "seed");
     let start_s = Slot::of(layout, "startTick");
     let stop_s = Slot::of(layout, "stopTick");
-    let tint_s = Slot::of(layout, "tint");
     let emission_s = Slot::of(layout, "emission");
-    let hue_s = Slot::of(layout, "hue");
+    let matrix = |e| world.matrix_world_with_frames(Entity::from_bits(e), frames);
+    let time = world.time_scale();
     for (e, v) in sorted_column_rows(&rows) {
         if !v.flag(&visible_s).unwrap_or(true) {
             continue;
@@ -614,34 +613,24 @@ pub(crate) fn extract_particles(
             t => t,
         };
         let stop = v.uint(&stop_s).map_or(0, |x| x as u32);
-        let seed = v.uint(&seed_s).map_or(0, |x| x as u32);
-        let tint = col_rgb(&v, &tint_s, Vec3::ONE);
         let emission = v.num(&emission_s).map_or(1.0, |x| x as f32).clamp(0.0, 1.0);
-        let hue = v.num(&hue_s).map_or(0.0, |x| x as f32);
-        let hue = if hue.is_finite() { hue } else { 0.0 };
-        let transform = h.tick_world_of(e);
-        let air = air.get_or_insert_with(|| Arc::new(draw.atmo.air(world, h)));
+        let air = air.get_or_insert_with(|| Arc::new(draw.atmo.air(world, matrix)));
         out.push(ParticleSystem {
             id: e,
             emitter,
-            transform,
+            transform: matrix(e),
             drawn: Mat4::IDENTITY,
             behind: 0.0,
             air: air.clone(),
             target: Vec3::ZERO,
-            seed: u64::from(seed),
+            seed: 0,
             start_tick: u64::from(start),
             stop_tick: (stop > 0).then_some(u64::from(stop)),
             tick,
-            time_scale: world.effect_pace(
-                &world.time_scale(),
-                groups.as_ref(),
-                Entity::from_bits(e),
-                false,
-            ),
-            tint,
+            time_scale: world.effect_pace(&time, groups.as_ref(), Entity::from_bits(e), false),
+            tint: Vec3::ONE,
             emission,
-            hue,
+            hue: 0.0,
             layer: None,
         });
     }
@@ -919,7 +908,8 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                 // its entity is drawn.
                 let transform = h.tick_world_of(e);
                 let (drawn, behind) = drawn_emitter(h, e, transform);
-                let air = air.get_or_insert_with(|| Arc::new(draw.atmo.air(world, h)));
+                let air =
+                    air.get_or_insert_with(|| Arc::new(draw.atmo.air(world, |e| h.world_of(e))));
                 ids.particles
                     .push((scene.effects.particles.len() as u32, e));
                 scene.effects.particles.push(ParticleSystem {

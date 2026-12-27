@@ -338,22 +338,24 @@ pub(crate) fn before_tick(eng: &crate::engine::Engine, world: &World) {
     // The models that appeared in the world the last tick left start
     // fading in, unless a frame of it saw them first.
     crate::present::reveal::step(rs, world);
-    let mut h = std::mem::take(&mut rs.hierarchy);
-    h.refresh(world);
+    // Only a drawn frame needs the full hierarchy. Between frames follow
+    // the chains of the emitters, their sockets, targets and wind motors.
+    let mut frames = world.parent_frames_arc().unwrap_or_default();
     let overrides = rs
         .motion
         .attachment_frames(world, rs.fx.anim.as_ref(), |_| None);
-    h.set_frame_overrides(overrides);
+    if !overrides.is_empty() {
+        Arc::make_mut(&mut frames).extend(overrides);
+    }
     // Extract ONLY particle emitters (og.ParticleSystem and composed VFX
     // emitters) into a scratch list so before_tick never touches unrelated
     // scene lists (lights, trails, trail_layers, beams, decals, effect_meshes)
     // or reads stale tick_rate before frame 1.
-    let mut systems = Vec::new();
-    crate::present::fx::extract_particles(world, rs, &mut h, tick, &mut systems);
+    let mut systems = Vec::with_capacity(rs.particle_history.len());
+    crate::present::fx::extract_particles(world, rs, &frames, tick, &mut systems);
     if rs.effects.vfx.is_some() {
-        crate::present::vfx::extract_particles(world, rs, &mut h, tick, rate, &mut systems);
+        crate::present::vfx::extract_particles(world, rs, &frames, tick, rate, &mut systems);
     }
-    rs.hierarchy = h;
     let RenderState {
         scene,
         backend,
@@ -375,7 +377,7 @@ pub(crate) fn before_tick(eng: &crate::engine::Engine, world: &World) {
         &*scene
     };
     origin_memo.clear_particle_histories();
-    let mut live = og_core::IdMap::new();
+    let mut live = Vec::with_capacity(systems.len());
     // A system may come more than once (a composed effect's emitter, for
     // each tick its clock took): its ticks join in order.
     for sys in &systems {
@@ -387,12 +389,15 @@ pub(crate) fn before_tick(eng: &crate::engine::Engine, world: &World) {
             .iter()
             .map(|s| scene.emitter(s.emitter))
             .collect();
-        let mut history = live
-            .remove(&sys.id)
-            .or_else(|| particle_history.remove(&sys.id))
-            .unwrap_or_default();
-        Arc::make_mut(&mut history).record(e, &subs, sys, rate);
-        live.insert(sys.id, history);
+        let history = particle_history.entry(sys.id).or_default();
+        Arc::make_mut(history).record(e, &subs, sys, rate);
+        live.push(sys.id);
     }
-    *particle_history = live;
+    // The map now contains every live id. Only prune it when at least
+    // one system disappeared; most ticks keep the same set.
+    live.sort_unstable();
+    live.dedup();
+    if live.len() != particle_history.len() {
+        particle_history.retain(|id, _| live.binary_search(id).is_ok());
+    }
 }

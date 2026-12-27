@@ -233,8 +233,13 @@ fn kept(
     kept
 }
 
+enum Poses<'a> {
+    Tick(&'a IdMap<u64, Mat4>),
+    Frame(&'a mut Hierarchy),
+}
+
 /// Collects playing `og.Vfx` instances directly from packed columns.
-/// When `separate_sim_transforms` is true and display interpolation is active,
+/// When drawing a frame and display interpolation is active,
 /// simulation-state elements (`Emitter`, `Trail`) evaluate against the
 /// uninterpolated tick transform, with where the frame draws them beside
 /// ([`Playing::drawn`]), while single-frame visuals use the blended world
@@ -242,11 +247,10 @@ fn kept(
 fn collect_playing<'a>(
     world: &World,
     rs: &RenderState,
-    h: &mut Hierarchy,
+    mut poses: Poses<'_>,
     loaded: &'a [std::sync::Arc<crate::bind::vfx::Loaded>],
     tick: u64,
     rate: f32,
-    separate_sim_transforms: bool,
 ) -> Vec<Playing<'a>> {
     let Some(layout) = rs.draw.fx.vfx.as_ref() else {
         return Vec::new();
@@ -284,7 +288,8 @@ fn collect_playing<'a>(
     let elapsed_s = Slot::of(layout, "elapsed");
     let stopped_s = Slot::of(layout, "stoppedAt");
     let ended_s = Slot::of(layout, "ended");
-    let interpolated = separate_sim_transforms && h.frame_alpha().is_some();
+    let drawing = matches!(poses, Poses::Frame(_));
+    let interpolated = matches!(&poses, Poses::Frame(h) if h.frame_alpha().is_some());
     // Resolve from the current world, never a cache of pre-restore ids.
     static PART: std::sync::LazyLock<Layout> = std::sync::LazyLock::new(|| {
         Layout::from_decl(
@@ -305,8 +310,9 @@ fn collect_playing<'a>(
         }
     }
     let mut params_buf = Vec::new();
-    let mut playing = Vec::new();
-    for (e, v) in crate::present::fx::sorted_column_rows(&rows) {
+    let rows = crate::present::fx::sorted_column_rows(&rows);
+    let mut playing = Vec::with_capacity(rows.len());
+    for (e, v) in rows {
         let asset = v.uint(&asset_s).unwrap_or(0);
         let Some(l) = index(asset).and_then(|i| loaded.get(i)) else {
             continue;
@@ -357,27 +363,34 @@ fn collect_playing<'a>(
         values.amount = v.num(&amount_s).map_or(1.0, |x| x as f32);
         let scale_m = Mat4::from_scale(Vec3::splat(scale));
         // The entity's one alpha for every part (none: drawn at the tick).
-        let alpha = if interpolated { h.blend_alpha(e) } else { None };
+        let alpha = match &mut poses {
+            Poses::Frame(h) if interpolated => h.blend_alpha(e),
+            _ => None,
+        };
+        let mut matrix = |id, drawn| match &mut poses {
+            Poses::Tick(frames) => {
+                world.matrix_world_with_frames(og_ecs::Entity::from_bits(id), frames)
+            }
+            Poses::Frame(h) if drawn => h.world_of(id),
+            Poses::Frame(h) => h.tick_world_of(id),
+        };
+        let at_tick = matrix(e, false);
         let local = crate::present::fx::col_vec3(&v, &axis_s, Vec3::ZERO);
         let target = v.uint(&edge_s).unwrap_or(0);
         let edge = if layer.is_some() {
             Edge::Camera
         } else if target != 0 {
             if world.is_alive(og_ecs::Entity::from_bits(target)) {
-                let transform = if interpolated {
-                    h.world_of(target)
-                } else {
-                    h.tick_world_of(target)
-                };
+                let transform = matrix(target, interpolated);
                 Edge::Socket(transform.w_axis.truncate())
             } else {
                 Edge::Missing
             }
         } else if local != Vec3::ZERO {
             let transform = if interpolated {
-                h.world_of(e)
+                matrix(e, true)
             } else {
-                h.tick_world_of(e)
+                at_tick
             };
             Edge::Axis(transform.transform_vector3(local).normalize_or_zero())
         } else {
@@ -386,17 +399,10 @@ fn collect_playing<'a>(
         let sockets = anchors.get(&e);
         let mut anchored_edges = IdMap::new();
         let mut evaluate = |frame: bool| {
-            let mut matrix = |entity| {
-                if frame {
-                    h.world_of(entity)
-                } else {
-                    h.tick_world_of(entity)
-                }
-            };
             let instance = VfxInstance {
                 id: e,
                 seed,
-                transform: matrix(e) * scale_m,
+                transform: (if frame { matrix(e, true) } else { at_tick }) * scale_m,
                 scale,
                 tint,
                 hue,
@@ -407,7 +413,7 @@ fn collect_playing<'a>(
                     let Some(&socket) = sockets.and_then(|s| s.get(&i)) else {
                         return instance.transform;
                     };
-                    let m = matrix(socket);
+                    let m = matrix(socket, frame);
                     if matches!(edge, Edge::Axis(_))
                         && matches!(
                             l.vfx.elements[i].kind,
@@ -456,7 +462,8 @@ fn collect_playing<'a>(
         if draws.is_empty() {
             continue;
         }
-        if rs.display.settings.reduce_flashing {
+        // Flash reduction resamples lights, never emission or trail poses.
+        if drawing && rs.display.settings.reduce_flashing {
             let instance = VfxInstance {
                 id: e,
                 seed,
@@ -499,7 +506,7 @@ fn collect_playing<'a>(
             priority: v.int(&priority_s).unwrap_or(0) as i32,
             significance: significance(
                 &rs.scene.frame.camera,
-                h.tick_world_of(e).w_axis.truncate(),
+                at_tick.w_axis.truncate(),
                 match v.num(&radius_s) {
                     Some(r) if r > 0.0 => r as f32,
                     _ => USUAL_RADIUS * scale,
@@ -508,7 +515,7 @@ fn collect_playing<'a>(
             beam_target: v.uint(&target_s).unwrap_or(0),
             particle_target: (v.uint(&sought_s))
                 .filter(|&t| t != 0 && world.is_alive(og_ecs::Entity::from_bits(t)))
-                .map(|t| h.tick_world_of(t).w_axis.truncate()),
+                .map(|t| matrix(t, false).w_axis.truncate()),
             source: v.uint(&source_s).unwrap_or(0),
             body: v.uint(&body_s).unwrap_or(0),
             edge,
@@ -590,7 +597,7 @@ fn sought_from(target: Option<Vec3>, transform: Mat4) -> Vec3 {
 pub(crate) fn extract_particles(
     world: &World,
     rs: &mut RenderState,
-    h: &mut Hierarchy,
+    frames: &IdMap<u64, Mat4>,
     tick: u64,
     rate: f32,
     out: &mut Vec<ParticleSystem>,
@@ -603,7 +610,7 @@ pub(crate) fn extract_particles(
         return;
     }
     let rate = rate.max(1.0);
-    let playing = collect_playing(world, rs, h, &loaded, tick, rate, false);
+    let playing = collect_playing(world, rs, Poses::Tick(frames), &loaded, tick, rate);
     let physics = rs.draw.atmo.physics.clone();
     rs.sweeps.record(&playing, rate, |p, at, reach| {
         let own = crate::bind::vfx::contact::lineage(p.source, p.entity, |e| world.parent_of(e));
@@ -643,8 +650,20 @@ pub(crate) fn extract_particles(
                 ) {
                     continue;
                 }
-                let air = air.get_or_insert_with(|| Arc::new(rs.draw.atmo.air(world, h)));
+                let air = air.get_or_insert_with(|| {
+                    Arc::new(rs.draw.atmo.air(world, |e| {
+                        world.matrix_world_with_frames(og_ecs::Entity::from_bits(e), frames)
+                    }))
+                });
                 let sys = ParticleSystem {
+                    id: d.id,
+                    emitter: *handle,
+                    transform,
+                    drawn: Mat4::IDENTITY,
+                    behind: 0.0,
+                    seed,
+                    tick: p.clock,
+                    time_scale: 1.0,
                     stop_tick,
                     start_tick,
                     air: air.clone(),
@@ -653,7 +672,6 @@ pub(crate) fn extract_particles(
                     emission: (p.emission * amount * share).clamp(0.0, 1.0),
                     hue: p.hue,
                     layer: p.layer,
-                    ..ParticleSystem::new(d.id, *handle, transform, seed, p.clock)
                 };
                 for t in skipped(rs, d.id, start_tick, p.clock) {
                     out.push(ParticleSystem {
@@ -685,7 +703,7 @@ pub(crate) fn extract(
     };
     let loaded = lock(&registry).clone();
     let rate = rs.scene.frame.tick_rate.max(1.0);
-    let playing = collect_playing(world, rs, h, &loaded, tick, rate, true);
+    let playing = collect_playing(world, rs, Poses::Frame(h), &loaded, tick, rate);
     let reaches = crate::bind::vfx::contact::reaches(world);
     #[cfg(not(feature = "publish"))]
     if frame {
@@ -884,7 +902,9 @@ pub(crate) fn extract(
                         rs.scene.effects.particle_layers.push(layers);
                     }
                     // The frame's air, read once for the first emitter it carries.
-                    let air = air.get_or_insert_with(|| Arc::new(rs.draw.atmo.air(world, h)));
+                    let air = air.get_or_insert_with(|| {
+                        Arc::new(rs.draw.atmo.air(world, |e| h.world_of(e)))
+                    });
                     let at = rs.scene.effects.particles.len() as u32;
                     rs.ids.particles.push((at, entity));
                     rs.scene.effects.particles.push(ParticleSystem {
