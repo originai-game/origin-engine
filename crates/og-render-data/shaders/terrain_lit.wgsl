@@ -279,7 +279,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, step: ShadeStep, reads: Resident
   let kept = cover.light.y * mix(sky, 1.0, around.gi.w);
   let lit = surface_sum(s, direct, around, decal_emissive, 1.0, kept * sun.keep);
   let view = u32(frame.light_color.w);
-  if (debug_clay) { return vec4<f32>(lit.direct + lit.diffuse, 1.0); }
+  if (debug_clay) { return vec4<f32>(exposed(lit.direct + lit.diffuse), 1.0); }
   if (view > 3u) { return vec4<f32>(shaded_debug(lit, s.albedo, view), 1.0); }
   if (view == 1u) { return vec4<f32>(cascade_tint(cascade_index(p)) * 4.0, 1.0); }
   return vec4<f32>(apply_fog(shaded_color(lit), p), 1.0);

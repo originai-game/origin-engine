@@ -383,10 +383,11 @@ fn shaded_color(o: Shaded) -> vec3<f32> {
 
 // The lit debug views of a shaded surface (DebugView::lit_code `m`): 3
 // albedo, 4 diffuse image-based light, 5 specular image-based light, 6
-// direct light.
+// direct light. The light is in the frame's exposure, as the lit image is:
+// a night's shows as bright as it does there.
 fn shaded_debug(o: Shaded, albedo: vec3<f32>, m: u32) -> vec3<f32> {
   if (m == 3u) { return albedo; }
-  if (m == 4u) { return o.diffuse; }
-  if (m == 5u) { return o.specular; }
-  return o.direct;
+  if (m == 4u) { return exposed(o.diffuse); }
+  if (m == 5u) { return exposed(o.specular); }
+  return exposed(o.direct);
 }
