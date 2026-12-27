@@ -60,6 +60,8 @@ pub(crate) struct Colors {
     held: FxHashMap<Skin, Held>,
     /// The words of each skin wanted.
     sizes: FxHashMap<Skin, usize>,
+    /// How the skins that fit were found; none where all do.
+    ranking: Option<Ranking>,
 }
 
 /// The bake's module (`crate::shaders` validates it).
@@ -90,6 +92,53 @@ fn heads(level: &Level, scale: f32) -> (Vec<u32>, usize) {
         }
         step *= 2.0;
     }
+}
+
+/// Which skins have their colours where not all do, and what that hangs on.
+struct Ranking {
+    /// The skin each object wears, by its place among the skins.
+    worn: Vec<Option<usize>>,
+    /// Each skin's nearest copy among what stands, as a squared distance.
+    standing: Vec<f32>,
+    /// The words of each skin.
+    sizes: Vec<usize>,
+    /// The skins that fit, sorted.
+    kept: Vec<usize>,
+}
+
+impl Ranking {
+    /// Whether the same skins fit with the objects where they are now.
+    fn holds(&self, objects: &[Placed], eye: glam::Vec3) -> bool {
+        if objects.len() != self.worn.len() {
+            return false;
+        }
+        let mut near = self.standing.clone();
+        for (p, worn) in objects.iter().zip(&self.worn) {
+            if let Some(i) = *worn {
+                near[i] = near[i].min(distance(p, eye));
+            }
+        }
+        let mut kept = fitting(&near, &self.sizes);
+        kept.sort_unstable();
+        kept == self.kept
+    }
+}
+
+fn distance(p: &Placed, eye: glam::Vec3) -> f32 {
+    p.transform.w_axis.truncate().distance_squared(eye)
+}
+
+/// The skins that fit in [`MOST`] words, the nearest first.
+fn fitting(near: &[f32], sizes: &[usize]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..near.len()).collect();
+    order.sort_by(|&a, &b| near[a].total_cmp(&near[b]).then(a.cmp(&b)));
+    let mut room = MOST;
+    order.retain(|&i| {
+        let fits = sizes[i] <= room;
+        room -= if fits { sizes[i] } else { 0 };
+        fits
+    });
+    order
 }
 
 /// What the traced surfaces' colours are: a start for each of `placed`, one
@@ -149,6 +198,7 @@ impl Colors {
             room: Room::default(),
             held: FxHashMap::default(),
             sizes: FxHashMap::default(),
+            ranking: None,
         }
     }
 
@@ -169,17 +219,25 @@ impl Colors {
     pub fn clear(&mut self) {
         self.held.clear();
         self.sizes.clear();
+        self.ranking = None;
         self.room = Room::default();
+    }
+
+    /// Whether [`Colors::choose`] would give the same surfaces their colours
+    /// with its objects, which only moved, where `objects` has them.
+    pub fn holds(&self, objects: &[Placed], eye: glam::Vec3) -> bool {
+        (self.ranking.as_ref()).is_none_or(|r| r.holds(objects, eye))
     }
 
     /// Makes room for the colours of what `placed` wears, whose bottom levels
     /// are in `levels`: every one, or those nearest `eye` that fit in
-    /// [`MOST`]. A function of its arguments but for where each starts, so a
-    /// replay reads the same colours.
+    /// [`MOST`]. The last `standing` of `placed` stand still. A function of its
+    /// arguments but for where each starts, so a replay reads the same colours.
     pub fn choose(
         &mut self,
         device: &wgpu::Device,
         placed: &[Placed],
+        standing: usize,
         levels: &FxHashMap<Source, Arc<Level>>,
         eye: glam::Vec3,
     ) -> Chosen {
@@ -226,7 +284,7 @@ impl Colors {
                 let i = i?;
                 let (skin, near) = &mut wants[i];
                 skin.scale = skin.scale.max(crate::gi_scene::scale_of(&p.transform));
-                *near = near.min(p.transform.w_axis.truncate().distance_squared(eye));
+                *near = near.min(distance(p, eye));
                 Some(i)
             })
             .collect();
@@ -240,14 +298,25 @@ impl Colors {
         self.sizes = wanted;
         let mut order: Vec<usize> = (0..wants.len()).collect();
         let over = self.sizes.values().sum::<usize>() > MOST;
+        self.ranking = None;
         if over {
-            order.sort_by(|&a, &b| wants[a].1.total_cmp(&wants[b].1).then(a.cmp(&b)));
-            let mut room = MOST;
-            order.retain(|&i| {
-                let words = self.sizes[&wants[i].0];
-                let fits = words <= room;
-                room -= if fits { words } else { 0 };
-                fits
+            let near: Vec<f32> = wants.iter().map(|w| w.1).collect();
+            let sizes: Vec<usize> = wants.iter().map(|w| self.sizes[&w.0]).collect();
+            order = fitting(&near, &sizes);
+            let objects = placed.len() - standing;
+            let mut still = vec![f32::INFINITY; wants.len()];
+            for (p, worn) in placed.iter().zip(&worn).skip(objects) {
+                if let Some(i) = *worn {
+                    still[i] = still[i].min(distance(p, eye));
+                }
+            }
+            let mut kept = order.clone();
+            kept.sort_unstable();
+            self.ranking = Some(Ranking {
+                worn: worn[..objects].to_vec(),
+                standing: still,
+                sizes,
+                kept,
             });
         }
         let kept: rustc_hash::FxHashSet<Skin> = order.iter().map(|&i| wants[i].0).collect();
@@ -370,5 +439,41 @@ impl Colors {
         drop(pass);
         queue.submit([encoder.finish()]);
         written
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::{Mat4, Vec3};
+
+    /// Where not every surface has room for its colours, objects that move
+    /// leave the choice as it is until one brings a surface nearer than one
+    /// that has them, or takes the last near copy of one away.
+    #[test]
+    fn a_choice_holds_until_another_surface_is_nearer() {
+        let at = |x: f32| Placed {
+            source: Source::Mesh(0, 0, 0),
+            transform: Mat4::from_translation(Vec3::X * x),
+            albedo: Vec3::ONE,
+            map: None,
+            foliage: 0.0,
+            emissive: Vec3::ZERO,
+            two_sided: false,
+        };
+        // Three skins of which two fit: the first two objects wear the
+        // first and the second, what stands at 20 m wears the third.
+        let sizes = vec![MOST / 2; 3];
+        let ranking = Ranking {
+            worn: vec![Some(0), Some(1), None],
+            standing: vec![f32::INFINITY, f32::INFINITY, 400.0],
+            sizes,
+            kept: vec![0, 1],
+        };
+        let holds = |a, b, c| ranking.holds(&[at(a), at(b), at(c)], Vec3::ZERO);
+        assert!(holds(5.0, 10.0, 1.0));
+        assert!(holds(19.0, 2.0, 90.0));
+        assert!(!holds(5.0, 21.0, 1.0));
+        assert!(!ranking.holds(&[at(5.0), at(10.0)], Vec3::ZERO));
     }
 }

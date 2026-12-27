@@ -1288,6 +1288,9 @@ pub(crate) struct GiProbes {
     /// Whether what is traced is the same however its objects move: none was
     /// left out for want of room.
     follows: bool,
+    /// Whether some surface had no room for its colours: another may have
+    /// them where the camera goes.
+    colors_over: bool,
     /// Key of the last BVH update:
     /// `(scene_id, kept_list, instance_count, asset_rev, over_limit, eye's cell)`.
     last_placed_key: Option<PlacedKey>,
@@ -1530,6 +1533,7 @@ impl GiProbes {
             restored: None,
             standing: Standing::default(),
             follows: false,
+            colors_over: false,
             last_placed_key: None,
             trace_bind: Default::default(),
             blend_bind: Default::default(),
@@ -1699,7 +1703,11 @@ impl GiProbes {
                 .is_some_and(|(id, _, _, asset, over, at)| {
                     (id, asset) == resource_key && (!over || at == cell)
                 });
-            let follows = self.follows && known && stands && self.restored.is_none();
+            let follows = self.follows
+                && known
+                && stands
+                && self.restored.is_none()
+                && self.colors.holds(&objects, cell);
             let followed = follows
                 .then(|| {
                     let spacing = regions
@@ -1761,8 +1769,12 @@ impl GiProbes {
                         limit >> 16
                     );
                 }
-                let colors = (self.colors).choose(device, &placed, &self.scene.levels, cell);
-                self.follows = !(cut || left_out || colors.over);
+                // As many as `fit` left of them.
+                let standing = self.scene.standing;
+                let colors =
+                    (self.colors).choose(device, &placed, standing, &self.scene.levels, cell);
+                self.follows = !(cut || left_out);
+                self.colors_over = colors.over;
                 // Colours that find other room are the same light.
                 let same = self.scene.last_placed == placed;
                 self.scene.colors = colors.starts;
@@ -1793,7 +1805,7 @@ impl GiProbes {
                 kept_inst.list,
                 inst_n,
                 resource_key.1,
-                !self.follows || self.standing.near.is_some(),
+                !self.follows || self.colors_over || self.standing.near.is_some(),
                 cell,
             ));
             self.scene.tlas_dirty = false;
