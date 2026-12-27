@@ -145,7 +145,6 @@ impl FftPasses {
         self.texels
     }
 
-    #[cfg(target_arch = "wasm32")]
     pub fn ahead(&self) -> bool {
         self.rows.ahead() & self.columns.ahead() & self.mips.ahead()
     }

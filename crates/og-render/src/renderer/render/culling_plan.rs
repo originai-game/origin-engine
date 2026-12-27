@@ -214,47 +214,48 @@ impl Renderer {
                 || (self.rw.visibility.gpu_cull.as_ref().is_some_and(|gc| gc.ready())
                     && (meshlet_taken.is_empty()
                         || self.rw.visibility.meshlet.as_ref().is_none_or(|m| m.ready()))));
+        // The dispatch needs the cull kernels; the render descriptors
+        // only need the batches that fit. Start them as the first frame
+        // is planned, with the rest of its pipelines and not once those
+        // are made.
+        if self.awaiting_display
+            && fits
+            && !meshlet_taken.is_empty()
+            && let Some(m) = self.rw.visibility.meshlet.as_mut()
+            && m.frame.is_empty()
+        {
+            let ahead: Vec<_> = meshlet_taken
+                .iter()
+                .map(|&i| &batches[i as usize])
+                .filter(|b| b.count != 0)
+                .collect();
+            m.ensure_pipelines(
+                &self.device,
+                [
+                    &self.shared.frame_layout,
+                    &self.shared.material_layout,
+                    &self.shared.fx_layout,
+                ],
+                planar_slot(self.info.planar_reflections),
+                &self.info,
+                &self.lit.pbr_shader,
+                batches,
+                &ahead,
+                prepass,
+                self.samples,
+                self.frame_features,
+            );
+            m.ensure_shadow_pipelines(
+                &self.device,
+                (
+                    &self.shared.shadow_bind_layout,
+                    &self.shared.material_layout,
+                ),
+                batches,
+                &ahead,
+            );
+        }
         if !gpu_cull {
-            // The dispatch needs the cull kernels; the render descriptors
-            // only need the batches that fit. Start them on the first web
-            // attempt, before the retry waits for the entire compile queue.
-            if self.awaiting_display
-                && fits
-                && !meshlet_taken.is_empty()
-                && let Some(m) = self.rw.visibility.meshlet.as_mut()
-                && m.frame.is_empty()
-            {
-                let ahead: Vec<_> = meshlet_taken
-                    .iter()
-                    .map(|&i| &batches[i as usize])
-                    .filter(|b| b.count != 0)
-                    .collect();
-                m.ensure_pipelines(
-                    &self.device,
-                    [
-                        &self.shared.frame_layout,
-                        &self.shared.material_layout,
-                        &self.shared.fx_layout,
-                    ],
-                    planar_slot(self.info.planar_reflections),
-                    &self.info,
-                    &self.lit.pbr_shader,
-                    batches,
-                    &ahead,
-                    prepass,
-                    self.samples,
-                    self.frame_features,
-                );
-                m.ensure_shadow_pipelines(
-                    &self.device,
-                    (
-                        &self.shared.shadow_bind_layout,
-                        &self.shared.material_layout,
-                    ),
-                    batches,
-                    &ahead,
-                );
-            }
             meshlet_taken.clear();
         }
         self.plan_cluster_occlusion(

@@ -358,6 +358,10 @@ fn mesh_uploads_defer_under_display_budget_and_upload_whole_offscreen() {
         ..Default::default()
     };
     let mut r = Renderer::new_blocking(&desc).unwrap();
+    // (A renderer's first frame is planned before it is drawn, and uploads
+    // in both.)
+    r.render(&RenderScene::new(), &RenderTarget::Offscreen)
+        .unwrap();
     r.render(&scene, &RenderTarget::Offscreen).unwrap();
     assert!(
         r.mesh_uploaded(&scene, small),

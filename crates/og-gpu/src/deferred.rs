@@ -49,17 +49,13 @@ pub trait AnywhereOnce {}
 impl<T> AnywhereOnce for T {}
 
 #[cfg(not(target_arch = "wasm32"))]
-type MakeHere<T> = Box<dyn FnOnce() -> T + Send>;
-#[cfg(not(target_arch = "wasm32"))]
 type MakeEntry<T> = MakeAnywhere<T>;
 #[cfg(not(target_arch = "wasm32"))]
 type SubmitFn<T> = Box<dyn FnOnce(Option<Priority>) -> SubmitResult<T> + Send>;
 // On the web a value is made twice when its pipelines compile asynchronously
 // (pipeline_pool/web.rs `submit`), so its closure is kept, with its name.
 #[cfg(target_arch = "wasm32")]
-type MakeHere<T> = (std::rc::Rc<dyn Fn() -> T>, &'static str);
-#[cfg(target_arch = "wasm32")]
-type MakeEntry<T> = MakeHere<T>;
+type MakeEntry<T> = (std::rc::Rc<dyn Fn() -> T>, &'static str);
 #[cfg(target_arch = "wasm32")]
 type SubmitFn<T> = Box<dyn FnOnce(Option<Priority>) -> SubmitResult<T>>;
 
@@ -80,7 +76,6 @@ enum SubmitResult<T> {
 }
 
 enum Make<T> {
-    Here(MakeHere<T>),
     Anywhere(MakeEntry<T>),
     Ticket(PipelineTicket<T>),
     #[cfg(not(target_arch = "wasm32"))]
@@ -323,17 +318,6 @@ impl<T> Deferred<T> {
         }
     }
 
-    pub fn new<F: Maker<T> + 'static>(make: F) -> Deferred<T> {
-        let asker = std::any::type_name::<F>();
-        #[cfg(not(target_arch = "wasm32"))]
-        return Deferred::with(Make::Here(Box::new(move || logged(asker, make))));
-        #[cfg(target_arch = "wasm32")]
-        Deferred::with(Make::Here((
-            std::rc::Rc::new(move || logged(asker, &make)),
-            asker,
-        )))
-    }
-
     pub fn anywhere<F: Maker<T> + AnywhereOnce + 'static>(make: F) -> Deferred<T> {
         let asker = std::any::type_name::<F>();
         #[cfg(not(target_arch = "wasm32"))]
@@ -478,10 +462,6 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
                 let _ = self.ticket.set(ticket);
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Some(Make::Here(make)) => {
-                let _ = self.value.set(made_here(make));
-            }
-            #[cfg(not(target_arch = "wasm32"))]
             Some(Make::Anywhere(make)) => {
                 let once = crate::pipeline_pool::global_pool().submit_once(priority, make);
                 self.make.set(Some(Make::Once(once)));
@@ -494,7 +474,7 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
                 self.make.set(Some(Make::Once(once)));
             }
             #[cfg(target_arch = "wasm32")]
-            Some(Make::Here((make, asker)) | Make::Anywhere((make, asker))) => {
+            Some(Make::Anywhere((make, asker))) => {
                 let ticket = crate::pipeline_pool::web::submit(asker.to_string(), priority, make);
                 if ticket.try_get().is_some() {
                     MADE_HERE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -553,13 +533,9 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
             #[cfg(not(target_arch = "wasm32"))]
             Some(Make::Once(once)) => self.value.get_or_init(|| once.wait_take()),
             #[cfg(not(target_arch = "wasm32"))]
-            Some(Make::Here(make)) => self.value.get_or_init(|| made_here(make)),
-            #[cfg(not(target_arch = "wasm32"))]
             Some(Make::Anywhere(make)) => self.value.get_or_init(|| made_here(make)),
             #[cfg(target_arch = "wasm32")]
-            Some(Make::Here((make, _)) | Make::Anywhere((make, _))) => {
-                self.value.get_or_init(|| made_here(|| make()))
-            }
+            Some(Make::Anywhere((make, _))) => self.value.get_or_init(|| made_here(|| make())),
             Some(Make::Submit(submit)) => match submit(None) {
                 SubmitResult::Ready(value) => self.value.get_or_init(|| value),
                 SubmitResult::Ticket(ticket) => {
@@ -634,10 +610,8 @@ pub struct Sampled<T> {
 pub const EXTRA_TARGET: u32 = 1 << 16;
 
 enum SampledMake<T> {
-    #[cfg(not(target_arch = "wasm32"))]
-    Here(Arc<dyn Fn(u32, usize) -> T + Send + Sync>, &'static str),
     #[cfg(target_arch = "wasm32")]
-    Here(std::rc::Rc<dyn Fn(u32, usize) -> T>, &'static str),
+    Anywhere(std::rc::Rc<dyn Fn(u32, usize) -> T>, &'static str),
     #[cfg(not(target_arch = "wasm32"))]
     Anywhere(Arc<dyn Fn(u32, usize) -> T + Send + Sync>, &'static str),
     #[cfg(not(target_arch = "wasm32"))]
@@ -647,28 +621,8 @@ enum SampledMake<T> {
 }
 
 impl<T: AnywhereOnce + 'static> Sampled<T> {
-    pub fn new<F: Fn(u32) -> T + Anywhere + 'static>(samples: u32, make: F) -> Sampled<T> {
-        let asker = std::any::type_name::<F>();
-        #[cfg(not(target_arch = "wasm32"))]
-        let here = SampledMake::Here(Arc::new(move |s, _| make(s)), asker);
-        #[cfg(target_arch = "wasm32")]
-        let here = SampledMake::Here(std::rc::Rc::new(move |s, _| make(s)), asker);
-        Sampled::with(samples, 1, here)
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn anywhere<F: Fn(u32) -> T + Anywhere + 'static>(samples: u32, make: F) -> Sampled<T> {
-        let asker = std::any::type_name::<F>();
-        Sampled::with(
-            samples,
-            1,
-            SampledMake::Anywhere(Arc::new(move |s, _| make(s)), asker),
-        )
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub fn anywhere(samples: u32, make: impl Fn(u32) -> T + 'static) -> Sampled<T> {
-        Sampled::new(samples, make)
+        Sampled::variants(samples, 1, move |samples, _| make(samples))
     }
 
     pub fn variants<F: Fn(u32, usize) -> T + Anywhere + 'static>(
@@ -680,7 +634,7 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
         #[cfg(not(target_arch = "wasm32"))]
         let make = SampledMake::Anywhere(Arc::new(make), asker);
         #[cfg(target_arch = "wasm32")]
-        let make = SampledMake::Here(std::rc::Rc::new(make), asker);
+        let make = SampledMake::Anywhere(std::rc::Rc::new(make), asker);
         Self::with(samples, variants, make)
     }
 
@@ -718,24 +672,13 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
 
     fn cell_at(&self, samples: u32, slot: usize, variant: usize) -> &Deferred<T> {
         self.cells[variant][slot].get_or_init(|| match &self.make {
-            SampledMake::Here(make, asker) => {
-                let (make, asker) = (make.clone(), *asker);
-                #[cfg(not(target_arch = "wasm32"))]
-                return Deferred::with(Make::Here(Box::new(move || {
-                    logged(asker, || make(samples, variant))
-                })));
-                #[cfg(target_arch = "wasm32")]
-                Deferred::with(Make::Here((
-                    std::rc::Rc::new(move || logged(asker, || make(samples, variant))),
-                    asker,
-                )))
-            }
-            #[cfg(not(target_arch = "wasm32"))]
             SampledMake::Anywhere(make, asker) => {
                 let (make, asker) = (make.clone(), *asker);
-                Deferred::with(Make::Anywhere(Box::new(move || {
-                    logged(asker, || make(samples, variant))
-                })))
+                let make = move || logged(asker, || make(samples, variant));
+                #[cfg(not(target_arch = "wasm32"))]
+                return Deferred::with(Make::Anywhere(Box::new(make)));
+                #[cfg(target_arch = "wasm32")]
+                Deferred::with(Make::Anywhere((std::rc::Rc::new(make), asker)))
             }
             SampledMake::Deferred(make) => make(samples, variant),
         })

@@ -19,6 +19,8 @@ pub(super) struct PrepareFramePipelinesInputs<'a> {
     pub(super) fluids_3d: bool,
     pub(super) scene_water: &'a [crate::WaterBody],
     pub(super) prepass: bool,
+    /// A mirror, a view or a probe is drawn, now or as soon as the world shows.
+    pub(super) secondary: bool,
 }
 
 impl Renderer {
@@ -39,6 +41,7 @@ impl Renderer {
             fluids_3d,
             scene_water,
             prepass,
+            secondary,
         }: PrepareFramePipelinesInputs<'_>,
     ) -> (bool, bool, bool) {
         #[cfg(not(target_arch = "wasm32"))]
@@ -184,9 +187,9 @@ impl Renderer {
         let check_static_pipelines =
             self.rw.phases.pipelines_pending || self.rw.phases.pipelines_key != Some(pipe_key);
         if check_static_pipelines {
-            self.ensure_pipelines(batches, skinned_batches, need_prepass);
+            self.ensure_pipelines(batches, skinned_batches, need_prepass, secondary);
         } else if !skinned_batches.is_empty() {
-            self.ensure_pipelines(&[], skinned_batches, need_prepass);
+            self.ensure_pipelines(&[], skinned_batches, need_prepass, secondary);
         }
         if let Some(bt) = &mut self.lit.bindless {
             let instance_count = batches
@@ -223,10 +226,10 @@ impl Renderer {
         self.ensure_ahead(ahead, need_prepass);
         // A view may draw a skinned batch the main camera culled or hides.
         for v in &*view_skinned {
-            self.ensure_pipelines(&[], v, view_depth);
+            self.ensure_pipelines(&[], v, view_depth, true);
         }
         for v in &*probe_skinned {
-            self.ensure_pipelines(&[], v, face_depth);
+            self.ensure_pipelines(&[], v, face_depth, true);
         }
         // Lightmapped batches (lightmap.rs): their family's pipeline, and a
         // physical one's standard family too (passes without the physical
