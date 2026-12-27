@@ -149,7 +149,8 @@ pub fn warm_tick(id: u32) {
         let crowds = super::fx::crowds(&world, &rs);
         let super::extract::RenderState { fx, scene, .. } = &mut *rs;
         for c in crowds.values() {
-            super::fx::baked_clip(fx, scene, c.skeleton, c.skin, c.clip, c.rate);
+            let clip = (c.skeleton, c.skin, c.clip, c.rate);
+            super::fx::bake_ahead(fx, scene, clip, c.looping, c.variation);
         }
     }
     if let (Some(physics), Ok(world)) = (physics, eng.world_ref()) {

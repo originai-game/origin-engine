@@ -13,9 +13,14 @@ pub(crate) fn plan(
     first: usize,
     eligible: impl Fn(usize) -> bool,
 ) -> VertexBakes {
-    let mut plan = VertexBakes::default();
-    let n = frame.played.len();
-    for c in &mut frame.crowds {
+    // What the last plan placed stays where it is: who plays what turns from
+    // frame to frame, and a plan that followed would skin the frames again.
+    let mut plan = std::mem::take(&mut frame.vat).kept(scene);
+    let ends: Vec<usize> = (frame.crowds.iter().skip(1))
+        .map(|c| c.info[3] as usize)
+        .chain([frame.clips.len()])
+        .collect();
+    for (c, end) in frame.crowds.iter_mut().zip(ends) {
         // One indirect instance record serves every part of a level.
         // Only a single part can name its own position stream. A hook
         // also needs the original local position and previous normal.
@@ -31,7 +36,8 @@ pub(crate) fn plan(
             let mesh = draw.mesh;
             let skin = scene.skins()[mesh].as_ref().unwrap();
             let stride = skin.weights.len();
-            for (id, row) in frame.clips[base..base + n].iter_mut().enumerate() {
+            let ids = frame.clip_ids[base..end].iter().map(|&id| id as usize);
+            for (id, row) in ids.zip(&mut frame.clips[base..end]) {
                 let frames = row.info[2] as usize;
                 // A clip used only as a previous or outgoing pose goes
                 // through joint skinning, never through the VAT fetch.
@@ -47,6 +53,7 @@ pub(crate) fn plan(
             }
         }
     }
+    frame.vat = plan.clone();
     plan
 }
 
@@ -73,16 +80,19 @@ fn shared_frames_keep_fractional_phase_and_unweighted_vertices() {
     let material = scene.add_material(Default::default());
     scene.objects.baked_clips.push(BakedClip {
         joints: 2,
-        frames: vec![
+        frames: [
             Mat4::IDENTITY,
             Mat4::IDENTITY,
             Mat4::from_translation(Vec3::X * 4.),
             Mat4::from_translation(Vec3::Y * 8.),
-        ],
+        ]
+        .into(),
+        of: None,
     });
     scene.objects.baked_clips.push(BakedClip {
         joints: 3,
-        frames: vec![Mat4::IDENTITY; 9],
+        frames: [Mat4::IDENTITY; 9].into(),
+        of: None,
     });
     let mut crowd = Crowd {
         parts: vec![CrowdPart {
@@ -109,6 +119,7 @@ fn shared_frames_keep_fractional_phase_and_unweighted_vertices() {
         &scene.objects.baked_clips,
         &|m| {
             Some(super::MeshInfo {
+                revision: 0,
                 deferred: m == pending.index(),
                 skinned: m != pending.index(),
                 index_count: 3,
@@ -119,6 +130,7 @@ fn shared_frames_keep_fractional_phase_and_unweighted_vertices() {
         &|_| false,
         true,
         1.,
+        (&Default::default(), 1080.),
     )
     .unwrap();
     assert_eq!(frame.draws.len(), 2);

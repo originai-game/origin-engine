@@ -171,8 +171,12 @@ impl Renderer {
         let mut skinned_batches = std::mem::take(&mut skinned.batches);
         let skinned_plain = skinned_batches.len();
         if crowd_gpu {
-            skinned_batches.extend(crowd_batches.iter().map(|b| Batch { ..*b }));
-            skinned_visible.extend(crowd_batches.iter().map(|b| Batch { ..*b }));
+            let stood = || {
+                let drawn = crowd_batches.iter().zip(&crowd_frame.draws);
+                drawn.filter(|(_, d)| d.stood).map(|(b, _)| Batch { ..*b })
+            };
+            skinned_batches.extend(stood());
+            skinned_visible.extend(stood());
         }
         let skinned_data = std::mem::take(&mut skinned.data);
         let joint_matrices = std::mem::take(&mut skinned.matrices);

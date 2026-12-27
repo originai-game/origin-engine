@@ -25,6 +25,7 @@ use std::sync::Arc;
 
 #[cfg(test)]
 mod driven_tests;
+mod individuals;
 mod loading;
 mod look;
 mod models;
@@ -308,9 +309,9 @@ pub(crate) struct FxState {
     /// Last frame's draw inputs and transform, retained without CPU re-skinning.
     pub drawn_deformed: BTreeMap<(u64, usize), (Mat4, og_render::DeformedVertices)>,
     /// Clips baked for og.CrowdAnimation, by (skeleton, skin, clip, rate
-    /// bits): their index in `RenderScene::baked_clips`, its frames and
-    /// the clip's seconds.
-    pub baked: BTreeMap<(u64, u32, u64, u32), Baked>,
+    /// bits, stride bits): their index in `RenderScene::baked_clips`, its
+    /// frames and the clip's seconds.
+    pub baked: BTreeMap<(u64, u32, u64, u32, u32), Baked>,
     /// Each crowd entity's playback clock and pose for TAA, last frame and this one.
     pub drawn_baked: IdMap<u64, DrawnBaked>,
     pub baked_now: IdMap<u64, DrawnBaked>,
