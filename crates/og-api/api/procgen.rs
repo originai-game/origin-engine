@@ -4394,7 +4394,7 @@ pub struct PlantDesc {
     /// Tropism / gravity bend direction.
     #[og::default(0, 1, 0)]
     pub forceDirection: Vector3,
-    /// Tropism bend strength, -2 to 2 (negative droops boughs downward). None: 0.015, or 0 where a branch level stands in rows, which it would bend out of level.
+    /// Tropism bend strength, -2 to 2. Upwards it turns a branch most at its tip, 15 degrees in all by 0.015; downwards (negative) the thinner the wood the further it hangs. None: 0.015, or 0 where a branch level stands in rows, which it would bend out of level.
     pub forceStrength: Option<f32>,
     /// Optional foliage leaves (pass {} for standard broadleaf leaves; omit or null for bare winter wood).
     pub leaves: Option<PlantLeavesDesc>,

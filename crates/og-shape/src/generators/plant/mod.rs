@@ -434,6 +434,45 @@ mod tests {
         assert!((slight - stout).abs() < 0.02, "{slight}, {stout}");
     }
 
+    /// Ways this could fail: a tree that says nothing of force has its thin
+    /// twigs stood on end by it, a curtain in place of a crown, or they no
+    /// longer turn to the light at all.
+    #[test]
+    fn a_trees_twigs_keep_their_angle_and_turn_a_little_to_the_light() {
+        // A low broadleaf in three levels, as a game writes one.
+        let mut p = Plant::default();
+        for (l, (length, radius, children)) in (p.level.iter_mut()).zip([
+            (5.6, 0.1, 20),
+            (2.5, 0.55, 8),
+            (1.2, 0.55, 9),
+            (0.7, 0.55, 0),
+        ]) {
+            (l.length, l.radius, l.children) = (length, radius, children);
+        }
+        // How far off upright its last twigs end, in degrees, in order.
+        let ends = |p: &Plant| {
+            let sk = grow::grow(p, &skeleton::check(p).unwrap()).unwrap();
+            let mut off: Vec<f64> = (sk.limbs.iter().filter(|l| l.level == 3))
+                .map(|l| {
+                    let [.., a, b] = &l.sections[..] else {
+                        panic!("a twig of one section");
+                    };
+                    (b.origin - a.origin).angle_between(DVec3::Y).to_degrees()
+                })
+                .collect();
+            off.sort_by(f64::total_cmp);
+            off
+        };
+        let usual = ends(&p);
+        p.force_strength = 0.0;
+        let free = ends(&p);
+        let upright = usual.iter().filter(|a| **a < 20.0).count() as f64 / usual.len() as f64;
+        assert!(upright < 0.15, "{upright} of its twigs stand on end");
+        let middle = |v: &[f64]| v[v.len() / 2];
+        let lift = middle(&free) - middle(&usual);
+        assert!((3.0..30.0).contains(&lift), "they turn {lift} degrees up");
+    }
+
     /// Ways this could fail: a branch's rows are read and its twigs still
     /// leave it all round, or their turns to the light tilt the spray.
     #[test]
