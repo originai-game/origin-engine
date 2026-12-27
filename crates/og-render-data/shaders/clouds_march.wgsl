@@ -172,13 +172,15 @@ fn cloud_shell_bounds(viewer: f32, d: vec3<f32>, radius: f32) -> vec2<f32> {
 // share of its light): the deck drawn on over it lit every overcast from
 // below as from above, and stood for the ground in a mirror. A map's lower
 // half knows no cover: there the deck goes on over it.
-fn clouds_over(d: vec3<f32>, pixel: vec2<f32>, ndc: vec2<f32>, temporal_dither: bool, max_dist: f32) -> CloudMarch {
+// `sky_fog`: the fog over the sky along `d` (`sky_media` in clear air), which
+// lies over the deck too.
+fn clouds_over(d: vec3<f32>, pixel: vec2<f32>, ndc: vec2<f32>, temporal_dither: bool, max_dist: f32, sky_fog: MediaPath) -> CloudMarch {
   let clear = vec4<f32>(0.0, 0.0, 0.0, 1.0);
   if (!clouds_on()) { return CloudMarch(clear, 0.0, 1e9, clear); }
   let ortho = cloud_ortho_offset(ndc);
   let viewer = cloud_viewer() + ortho.y;
-  let own = clouds_march(d, pixel, ortho, temporal_dither, max_dist);
   let dk = cloud_deck(d);
+  let own = clouds_march(d, pixel, ortho, temporal_dither, max_dist, vec4<f32>(cloud_view_light(dk.rgb, sky_fog), dk.a));
   let cover = dk.a;
   let base = cloud_low_base();
   let lowest = clamp((base - viewer) / 24000.0, 0.002, 0.2);
@@ -192,7 +194,8 @@ fn clouds_over(d: vec3<f32>, pixel: vec2<f32>, ndc: vec2<f32>, temporal_dither: 
   let marched = smoothstep(0.05, 0.5, 1.0 - own.own.a);
   let light = mix(dk.rgb, own.own.rgb / max(1.0 - own.own.a, 1e-3), marched);
   let filled = own.layer.a * seen;
-  return CloudMarch(vec4<f32>(own.layer.rgb + filled * cloud_view_light(light, d, 60000.0), own.layer.a - filled), mix(own.depth, 60000.0, filled), own.limit, own.own);
+  let far = media_in_air(sky_fog, cloud_view_air(d, 60000.0));
+  return CloudMarch(vec4<f32>(own.layer.rgb + filled * cloud_view_light(light, far), own.layer.a - filled), mix(own.depth, 60000.0, filled), own.limit, own.own);
 }
 
 // The volumetric layers' bounds (clouds/bounds.rs, cloud_bounds.wgsl): over
@@ -634,7 +637,7 @@ fn cloud_sheet(ray: CloudRay, t: f32, lit: CloudLit) -> CloudSpan {
 fn cloud_composite(behind: vec4<f32>, span: CloudSpan, start: f32, ray: CloudRay, lit: CloudLit, deck: vec3<f32>, deck_cover: f32, plain: bool) -> vec4<f32> {
   if (span.through >= 0.9999) { return behind; }
   let alpha = 1.0 - span.through;
-  let light = cloud_view_light(span.scattered / alpha, ray.d, max(span.at, start));
+  let light = cloud_view_light(span.scattered / alpha, cloud_view_path(ray.d, max(span.at, start)));
   let marched = vec4<f32>(behind.rgb * span.through + light * alpha, behind.a * span.through);
   if (plain || lit.physical) { return marched; }
   let base = cloud_low_base();
@@ -649,8 +652,9 @@ fn cloud_composite(behind: vec4<f32>, span: CloudSpan, start: f32, ray: CloudRay
 // the planetary horizon for high-altitude down-views. Each span is marched
 // front to back and stops once the ones in front hide what is behind
 // (CLOUD_OPAQUE); then they are drawn back to front over the far deck,
-// each through the air in front of it.
-fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dither: bool, max_dist: f32) -> CloudMarch {
+// each through the air in front of it. `deck`: the far deck's light behind the
+// fog, and its cover: spans fade into it only without the physical sky's air.
+fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dither: bool, max_dist: f32, deck: vec4<f32>) -> CloudMarch {
   let empty = CloudMarch(vec4<f32>(0.0, 0.0, 0.0, 1.0), 0.0, 1e9, vec4<f32>(0.0, 0.0, 0.0, 1.0));
   if (!clouds_on()) { return empty; }
   let radius = cloud_radius();
@@ -690,9 +694,6 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
   let lit_ground = cloud_ground(sky_up, cloud_sun(vec3<f32>(0.0, radius + low_base, 0.0), low_base, to_light, light, physical), to_light.y);
   let sky_low = mix(lit_ground, sky_side * cloud_under(), cloud_air_share());
   let lit = CloudLit(to_light, light, phase, cos_t, sky_up, sky_low, clear_top + aurora_top, aurora_top, aurora_side, physical);
-  let dk = cloud_deck(d);
-  let deck_cover = dk.a;
-  let deck = cloud_view_light(dk.rgb, d, 60000.0);
 
   var spread = vec2<f32>(length(frame.view_rays[1].xyz) / 270.0, 0.0);
   if (frame.view_pos.w > 0.5) {
@@ -802,7 +803,7 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
   var layer = vec4<f32>(0.0, 0.0, 0.0, 1.0);
   for (var k = 0u; k < drawn; k++) {
     let i = drawn - 1u - k;
-    layer = cloud_composite(layer, marched[i], spans[i].x, ray, lit, deck, deck_cover, u32(spans[i].z) == 2u);
+    layer = cloud_composite(layer, marched[i], spans[i].x, ray, lit, deck.rgb, deck.a, u32(spans[i].z) == 2u);
   }
   var at = 0.0;
   if (through < 0.999) { at = depth / (1.0 - through); }

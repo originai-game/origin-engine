@@ -47,7 +47,7 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
   let near = frame.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
   let eye = near.xyz / near.w;
   let dir = pixel_ray(in.ndc);
-  let held = sky_held(sky_background(eye, dir) * (1.0 - frame.view_up.w), dir);
+  let held = sky_held(sky_background(eye, dir) * (1.0 - frame.view_up.w), dir, sky_media(dir, SKY_FOG_DISTANCE, CLEAR_AIR));
   return vec4<f32>(held.rgb, sky_stored_alpha(held.a));
 }
 // A background's colour behind the fog as the HDR target holds it, and its
@@ -55,8 +55,8 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
 // `exposed`), the rest (an authored LDR sky's) as given. The fog over it is
 // the scene's light, exposed and tone mapped as over the land and the sea; the
 // volume's near part, blended over this later, keeps the alpha it finds.
-fn sky_held(color: vec3<f32>, dir: vec3<f32>) -> vec4<f32> {
-  let m = sky_media(dir, SKY_FOG_DISTANCE, CLEAR_AIR);
+// `m`: the fog along `dir` (`sky_media`).
+fn sky_held(color: vec3<f32>, dir: vec3<f32>, m: MediaPath) -> vec4<f32> {
   let tone = sky_tone_fraction();
   let own = mix(color, exposed(color), tone) * m.through;
   return vec4<f32>(own + exposed(m.light), 1.0 - (1.0 - tone) * dot(m.through, vec3<f32>(1.0 / 3.0)) * sky_volume_through(dir));
@@ -312,15 +312,15 @@ fn sky_physical_look(d: vec3<f32>, pixel: vec2<f32>, pixel_angle: f32) -> vec3<f
 }
 // Procedural sky + aurora behind clouds: takes no screen derivatives or
 // implicit-level texture samples, so it can safely be skipped under opaque clouds.
-fn sky_procedural_behind(dir: vec3<f32>, pixel: vec2<f32>, pixel_angle: f32) -> vec3<f32> {
+fn sky_procedural_behind(dir: vec3<f32>, pixel: vec2<f32>, pixel_angle: f32, fog: MediaPath) -> vec3<f32> {
   let sky = aurora_over(sky_physical_look(dir, pixel, pixel_angle), dir, pixel_angle);
   // Fog.sky applies to the distant background alone; clouds integrate
   // their own view fog at each scattering sample, never a second time here.
-  return transmitted(sky * (1.0 - frame.view_up.w), sky_media(dir, SKY_FOG_DISTANCE, CLEAR_AIR));
+  return transmitted(sky * (1.0 - frame.view_up.w), fog);
 }
 // Authored / cubemap sky behind clouds, as `sky_held` (may use textureSampleBias: call only in uniform control flow).
-fn sky_background_behind(dir: vec3<f32>) -> vec4<f32> {
-  return sky_held(sky_background(frame.view_pos.xyz, dir) * (1.0 - frame.view_up.w), dir);
+fn sky_background_behind(dir: vec3<f32>, fog: MediaPath) -> vec4<f32> {
+  return sky_held(sky_background(frame.view_pos.xyz, dir) * (1.0 - frame.view_up.w), dir, fog);
 }
 // The sky's radiance as the HDR target holds it (frame.wgsl `exposed`,
 // which bounds it too: no half-float infinity before bloom; the tone
@@ -351,28 +351,30 @@ fn sky_pixel(in: SkyOut) -> vec2<f32> {
   return select(in.pos.xy, face_pixel, frame.drawn.z == 1u);
 }
 // Keep the march out of the clear entry's call graph entirely.
-fn sky_look(dir: vec3<f32>, pixel: vec2<f32>, clouds: vec4<f32>) -> vec4<f32> {
+fn sky_look(dir: vec3<f32>, pixel: vec2<f32>, clouds: vec4<f32>, fog: MediaPath) -> vec4<f32> {
   let pixel_angle = max(max(length(dpdxFine(dir)), length(dpdyFine(dir))), 1e-7);
-  if (frame.sky_sun_dir.w < 0.5) { return sky_clouds_stored(clouds, sky_background_behind(dir)); }
+  if (frame.sky_sun_dir.w < 0.5) { return sky_clouds_stored(clouds, sky_background_behind(dir, fog)); }
   var bg = vec3<f32>(0.0);
-  if (clouds.a > 1e-4) { bg = sky_procedural_behind(dir, pixel, pixel_angle); }
+  if (clouds.a > 1e-4) { bg = sky_procedural_behind(dir, pixel, pixel_angle, fog); }
   return sky_stored(cloud_layer_over(clouds, bg));
 }
 @fragment
 fn fs_sky_clear(in: SkyOut) -> @location(0) vec4<f32> {
   if (frame.light_color.w > 0.5) { return debug_unsupported(in.pos.xy); }
-  return sky_look(pixel_ray(in.ndc), sky_pixel(in), vec4<f32>(0.0, 0.0, 0.0, 1.0));
+  let dir = pixel_ray(in.ndc);
+  return sky_look(dir, sky_pixel(in), vec4<f32>(0.0, 0.0, 0.0, 1.0), sky_media(dir, SKY_FOG_DISTANCE, CLEAR_AIR));
 }
 @fragment
 fn fs_sky_look(in: SkyOut) -> @location(0) vec4<f32> {
   if (frame.light_color.w > 0.5) { return debug_unsupported(in.pos.xy); }
   let dir = pixel_ray(in.ndc);
   let pixel = sky_pixel(in);
-  return sky_look(dir, pixel, clouds_over(dir, pixel, in.ndc, false, 1e9).layer);
+  let fog = sky_media(dir, SKY_FOG_DISTANCE, CLEAR_AIR);
+  return sky_look(dir, pixel, clouds_over(dir, pixel, in.ndc, false, 1e9, fog).layer, fog);
 }
 @fragment
 fn fs_sky_look_low(in: SkyOut) -> @location(0) vec4<f32> {
   if (frame.light_color.w > 0.5) { return debug_unsupported(in.pos.xy); }
   let dir = pixel_ray(in.ndc);
-  return sky_look(dir, in.pos.xy, clouds_low_layer(dir, in.ndc));
+  return sky_look(dir, in.pos.xy, clouds_low_layer(dir, in.ndc), sky_media(dir, SKY_FOG_DISTANCE, CLEAR_AIR));
 }

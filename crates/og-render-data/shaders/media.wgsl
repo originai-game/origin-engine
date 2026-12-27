@@ -146,6 +146,11 @@ fn sky_share(dir: vec3<f32>) -> f32 {
 fn sky_media(dir: vec3<f32>, distance: f32, air: vec4<f32>) -> MediaPath {
   return media_between(FogRay(frame.view_pos.xyz, dir, min(distance, SKY_FOG_DISTANCE)), volume_end(dir), sky_share(dir), air);
 }
+// `far`, a path through clear air (`CLEAR_AIR`), with the air `air` instead: water has none.
+fn media_in_air(far: MediaPath, air: vec4<f32>) -> MediaPath {
+  if (frame.fog_color.w > 1.5) { return far; }
+  return MediaPath(air.rgb * far.through + far.light, air.a * far.through);
+}
 // What the main view's volume leaves of the sky it is drawn over later (volumetric.wgsl `volume_result`), by the
 // analytic fog it stands for.
 fn sky_volume_through(dir: vec3<f32>) -> f32 {

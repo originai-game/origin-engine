@@ -332,12 +332,18 @@ fn cloud_key() -> CloudKey {
 // distance while it is nearer than that. Fogged as a mesh at its distance,
 // a cloud some kilometres off was the fog's one colour against a sky the
 // fog had hardly touched: a flat cut-out with no light or shade of its
-// own, and a bright washed-out band of them at the horizon. Scale its
-// light before fog, just as the background/probe capture does.
-fn cloud_view_light(color: vec3<f32>, d: vec3<f32>, distance: f32) -> vec3<f32> {
-  var air = CLEAR_AIR;
-  if (air_on()) { air = air_along(d, distance, air_steps(distance, frame.aerial.y)); }
-  return transmitted(color * (1.0 - frame.view_up.w), sky_media(d, distance, air));
+// own, and a bright washed-out band of them at the horizon.
+fn cloud_view_path(d: vec3<f32>, distance: f32) -> MediaPath {
+  return sky_media(d, distance, cloud_view_air(d, distance));
+}
+fn cloud_view_air(d: vec3<f32>, distance: f32) -> vec4<f32> {
+  if (!air_on()) { return CLEAR_AIR; }
+  return air_along(d, distance, air_steps(distance, frame.aerial.y));
+}
+// A cloud's light through `path`: scaled before fog, just as the
+// background/probe capture does.
+fn cloud_view_light(color: vec3<f32>, path: MediaPath) -> vec3<f32> {
+  return transmitted(color * (1.0 - frame.view_up.w), path);
 }
 
 // Energy-conserving diffuse back-scatter term (~1/pi minus multi-scatter

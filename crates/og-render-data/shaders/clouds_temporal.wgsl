@@ -110,7 +110,7 @@ fn clouds_low_texel(ndc: vec2<f32>, pos: vec2<f32>, texel: vec2<f32>, temporal_d
   }
   // A cut has no history to integrate the dither. Use the centred, finer
   // march instead.
-  let res = clouds_over(d, select(vec2<f32>(-1.0), pos, temporal_dither), ndc, temporal_dither, max_dist);
+  let res = clouds_over(d, select(vec2<f32>(-1.0), pos, temporal_dither), ndc, temporal_dither, max_dist, sky_media(d, SKY_FOG_DISTANCE, CLEAR_AIR));
   // Kept exposed, as the HDR target is (frame.wgsl `exposed`): a night's clouds, a thousandth of a noon's, held raw
   // in a half float kept a few steps of it, and the resolve's history blended and clamped them into blocks.
   return CloudsOut(
