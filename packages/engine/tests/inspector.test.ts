@@ -66,7 +66,7 @@ test("a paused game's inspector opens, steps, picks, edits, resumes and closes",
   engine.probe.pause();
   frames(2);
   const tick = engine.probe.tick();
-  engine.probe.commands("0:inspect:on");
+  engine.probe.commands("inspect:on");
   frames(6);
   expect(element("Step")).toBeDefined();
   expect(engine.probe.tick()).toBe(tick);
