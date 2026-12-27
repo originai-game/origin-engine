@@ -19,8 +19,8 @@ const GRID = { x: -128, z: -106, width: 170, height: 144 } as const;
 export const WEAK = BAYS.filter((b) => b.weak);
 /** What the wall's stone bears, in pascals: enough to stand seven metres high round a hole a boulder makes. */
 const STRENGTH = 24000;
-/** A bay goes down once this many of its hundred and seventy stones hang loose, and leaves a gap this many metres to either side of its middle. */
-const SHAKEN = 60;
+/** A broken bay goes down once no more than this many of its STONES stand, and leaves a gap this many metres to either side of its middle. */
+const STONES = 161, SHAKEN = STONES - 60;
 const GAP = 2.6;
 /** When, in ticks after a way in opens, what has fallen in it is trodden away: under its dust, and again when the last of it has come down. */
 const TRODDEN = [36, 90, 200] as const;
@@ -91,6 +91,7 @@ export function startWalls(world: World): void {
   // One bay's worth of stone lies about: what fell before goes under the dust of what falls next.
   budget.maxChunks = 140;
   budget.debrisLifetime = 6;
+  budget.settledLifetime = 4;
   r.heap = [0, 1, 2, 3].map((seed) => must(og.render.rockGeometry(world, { size: { x: 1, y: 0.7, z: 0.8 }, seed: seed + 21, ledges: 0, chips: 18, physics: false })));
   const mortared = must(og.destruction.material(world, MATERIAL_BRICK));
   const asset = must(og.load.gltf(world, "base/models/bay"));
@@ -213,9 +214,19 @@ export const Breaching = defineSystem(
     for (const b of world.events(Blow)) if ((b.side & ATTACKER) !== 0 && b.y > 0 && Math.abs(b.z) < b.radius + 1.2 && b.damage >= 60) r.look = Math.max(r.look, time.tick + 25);
     if (r.look === 0 || time.tick < r.look) return;
     r.look = 0;
+    // What still stands is counted, not what lies loose: fallen stone goes away.
+    const standing = new Map<Entity, number>();
+    for (const a of q.archetypes()) {
+      for (let i = 0; i < a.count; i++) {
+        const c = must(world.get(a.entity(i), og.Chunk));
+        if (c.body === 0) standing.set(c.destructible, (standing.get(c.destructible) ?? 0) + 1);
+      }
+      a.release();
+    }
     for (const [i, bay] of WEAK.entries()) {
       if ((r.open & (1 << i)) !== 0) continue;
-      if (must(world.get(world.find(bayName(bay.id))!, og.Destructible)).loose < SHAKEN) continue;
+      const e = world.find(bayName(bay.id))!;
+      if (!must(world.get(e, og.Destructible)).fractured || (standing.get(e) ?? 0) > SHAKEN) continue;
       breach(world, i);
     }
   },
