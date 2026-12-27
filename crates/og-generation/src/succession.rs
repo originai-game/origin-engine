@@ -2,7 +2,7 @@ use crate::edit::edit_shape;
 use crate::place::{index, pack};
 use og_api::wire::{self, SuccessionDesc, SuccessionLeaves, SuccessionResult};
 use og_worldgen::place::{Band, Ground, density};
-use og_worldgen::succession::{Disturbance, Leaves, Species, Stand, grow, reach};
+use og_worldgen::succession::{Disturbance, Form, Leaves, Species, Stand, grow, reach};
 use og_worldgen::{Field, Lattice, Region};
 
 pub fn og_procgen_succession(desc: Option<&[u8]>) -> Result<SuccessionResult, String> {
@@ -108,7 +108,13 @@ pub fn succession(
         }
         species.push(Species {
             forms: (s.forms.iter())
-                .map(|f| Ok((f.from, kind(of("forms"), f.kind)?)))
+                .map(|f| {
+                    Ok(Form {
+                        from: f.from,
+                        kind: kind(of("forms"), f.kind)?,
+                        size: within(&of("forms size"), f.size, 0.01, 1.0)?,
+                    })
+                })
                 .collect::<Result<_, String>>()?,
             snag: s.snag.map(|k| kind(of("snag"), k)).transpose()?,
             log: s.log.map(|k| kind(of("log"), k)).transpose()?,
