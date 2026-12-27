@@ -17,6 +17,7 @@ pub enum Kind {
     Willow,
     Pine,
     Fir,
+    Spruce,
     Palm,
     Bamboo,
     Cactus,
@@ -331,6 +332,32 @@ impl Kind {
                     ..leaves(15, 0.36, 0.71, [0.012, 0.03, 0.014], [0.028, 0.052, 0.018])
                 });
                 look.translucency = 0.24;
+                (p, look)
+            }
+            Kind::Spruce => {
+                // Narrow and close-tiered: the boughs come down off the stem
+                // and lift at their ends, their branchlets hanging.
+                let (mut p, mut look) = Kind::Fir.plant();
+                p.bark = Bark {
+                    plate_length: 1.0,
+                    ..bark([0.15, 0.105, 0.085], BarkPattern::Plates)
+                };
+                p.force_strength = -0.004;
+                p.level[0] = lv(16.0, 0.23, 14, 9, 0.93, 0.008, 0., 95, 0., 0.);
+                p.level[1] = lv(3.3, 0.28, 8, 4, 0.78, 0.05, 0., 16, 106., 0.1);
+                p.level[2] = lv(1.2, 0.36, 4, 3, 0.75, 0.05, 0., 0, 68., 0.16);
+                p.crown.competition = 0.1;
+                p.crown.density = 0.8;
+                p.leaves = Some(Leaves {
+                    shape: LeafShape::Shoot,
+                    rows: 0,
+                    start: 0.06,
+                    angle: 48.,
+                    facing: 0.2,
+                    size_variance: 0.3,
+                    ..leaves(11, 0.42, 0.66, [0.014, 0.033, 0.016], [0.03, 0.054, 0.022])
+                });
+                look.translucency = 0.26;
                 (p, look)
             }
             Kind::Palm => {

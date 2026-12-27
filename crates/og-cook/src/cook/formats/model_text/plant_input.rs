@@ -53,6 +53,7 @@ pub(super) fn plant(
                 input::PlantKind::Willow => Kind::Willow,
                 input::PlantKind::Pine => Kind::Pine,
                 input::PlantKind::Fir => Kind::Fir,
+                input::PlantKind::Spruce => Kind::Spruce,
                 input::PlantKind::Palm => Kind::Palm,
                 input::PlantKind::Bamboo => Kind::Bamboo,
                 input::PlantKind::Cactus => Kind::Cactus,

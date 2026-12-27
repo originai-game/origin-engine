@@ -209,13 +209,14 @@ mod tests {
         for kind in [
             Kind::Pine,
             Kind::Fir,
+            Kind::Spruce,
             Kind::Oak,
             Kind::Shrub,
             Kind::Fern,
             Kind::Palm,
         ] {
             let mut p = kind.plant().0;
-            if matches!(kind, Kind::Pine | Kind::Fir) {
+            if matches!(kind, Kind::Pine | Kind::Fir | Kind::Spruce) {
                 p.stand = 6.0;
             }
             assert_eq!(individual(&p, 0).plant, p);

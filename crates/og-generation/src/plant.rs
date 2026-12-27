@@ -64,6 +64,7 @@ fn kind(k: wire::PlantKind) -> Kind {
         wire::PlantKind::Willow => Kind::Willow,
         wire::PlantKind::Pine => Kind::Pine,
         wire::PlantKind::Fir => Kind::Fir,
+        wire::PlantKind::Spruce => Kind::Spruce,
         wire::PlantKind::Palm => Kind::Palm,
         wire::PlantKind::Bamboo => Kind::Bamboo,
         wire::PlantKind::Cactus => Kind::Cactus,
