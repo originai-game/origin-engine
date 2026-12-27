@@ -2,13 +2,13 @@
 //! action no touch control drives. Reported, and no error: the game may do the
 //! same thing another way (a press on the world, a button of its own).
 
-use super::PathBuf;
-use super::icons::{imported, literal, resolve};
+use super::icons::{import_of, imported, literal, resolve};
+use super::{Path, PathBuf};
 use og_cook::cook::source_schemas::project::{Controls, Creation, Platform};
 use oxc_allocator::Allocator;
 use oxc_ast::{AstKind, ast::*};
 use oxc_parser::Parser;
-use oxc_semantic::{Semantic, SemanticBuilder};
+use oxc_semantic::{Semantic, SemanticBuilder, SymbolId};
 use oxc_span::SourceType;
 use std::collections::BTreeSet;
 
@@ -33,19 +33,221 @@ fn property<'a>(o: &'a ObjectExpression<'a>, name: &str) -> Option<&'a Expressio
     })
 }
 
+/// A function of the game's that declares the action its argument `arg` names,
+/// or the one that argument's `field` does: `def("jet", …)`, `def({ name })`.
+#[derive(PartialEq)]
+struct Maker {
+    file: usize,
+    function: SymbolId,
+    arg: usize,
+    field: Option<String>,
+}
+
+/// The parameter `e` is, or is taken out of, as the function that has it.
+fn parameter<'a>(
+    file: usize,
+    e: &Expression<'a>,
+    field: Option<&str>,
+    sem: &Semantic<'a>,
+) -> Option<Maker> {
+    let Expression::Identifier(id) = e.get_inner_expression() else {
+        return None;
+    };
+    let symbol = sem
+        .scoping()
+        .get_reference(id.reference_id.get()?)
+        .symbol_id()?;
+    let nodes = sem.nodes();
+    let decl = sem.scoping().symbol_declaration(symbol);
+    let AstKind::FormalParameter(parameter) = nodes.kind(decl) else {
+        return None;
+    };
+    let field = match (&parameter.pattern, field) {
+        (BindingPattern::BindingIdentifier(_), field) => field.map(str::to_owned),
+        (BindingPattern::ObjectPattern(o), None) => {
+            let taken = o.properties.iter().find(|p| {
+                p.value
+                    .get_binding_identifier()
+                    .is_some_and(|b| b.symbol_id.get() == Some(symbol))
+            })?;
+            Some(taken.key.static_name()?.as_str()?.to_owned())
+        }
+        _ => return None,
+    };
+    let list = nodes.parent_id(decl);
+    let AstKind::FormalParameters(all) = nodes.kind(list) else {
+        return None;
+    };
+    let function = nodes.parent_id(list);
+    let named = match nodes.kind(function) {
+        AstKind::Function(f) if f.id.is_some() => f.id.as_ref(),
+        _ => match nodes.parent_kind(function) {
+            AstKind::VariableDeclarator(d) => d.id.get_binding_identifier(),
+            _ => None,
+        },
+    }?;
+    Some(Maker {
+        file,
+        function: named.symbol_id.get()?,
+        arg: all.items.iter().position(|p| p.span == parameter.span)?,
+        field,
+    })
+}
+
+/// Whether a phone's player needs a control for the action `call` declares:
+/// not for one a touch does, nor for an extra of the gamepad's, which a
+/// keyboard has no key for either.
+fn needs_a_thumb<'a>(call: &'a CallExpression<'a>, sem: &Semantic<'a>) -> bool {
+    let bindings = call
+        .arguments
+        .iter()
+        .filter_map(|a| resolve(a.as_expression()?, sem))
+        .find_map(|a| match a {
+            Expression::ObjectExpression(o) => resolve(property(o, "bindings")?, sem),
+            Expression::ArrayExpression(_) => Some(a),
+            _ => None,
+        });
+    let Some(Expression::ArrayExpression(list)) = bindings else {
+        return true;
+    };
+    let read: Option<Vec<_>> = list
+        .elements
+        .iter()
+        .map(|b| match resolve(b.as_expression()?, sem)? {
+            Expression::ObjectExpression(o) => Some(o),
+            _ => None,
+        })
+        .collect();
+    let Some(read) = read else {
+        return true;
+    };
+    let controls: Vec<_> = read
+        .iter()
+        .flat_map(|o| &o.properties)
+        .filter_map(|p| match p {
+            ObjectPropertyKind::ObjectProperty(p) => Some(literal(resolve(&p.value, sem)?)?.1),
+            ObjectPropertyKind::SpreadProperty(_) => None,
+        })
+        .collect();
+    !controls.contains(&"touch")
+        && (controls.is_empty() || controls.iter().any(|c| !c.starts_with("pad.")))
+}
+
+/// A game's sources as they parsed, by their paths.
+type Sources<'a> = [(&'a Path, Semantic<'a>)];
+
+/// The actions the game declares, itself or through functions of its own.
 #[derive(Default)]
-struct Actions {
-    declared: BTreeSet<String>,
-    driven: BTreeSet<String>,
+struct Declared {
+    names: BTreeSet<String>,
+    makers: Vec<Maker>,
+}
+
+impl Declared {
+    fn of(sources: &Sources<'_>) -> BTreeSet<String> {
+        let mut out = Declared::default();
+        out.calls(sources, 1, Some("name"), |_, call, _| {
+            call.callee
+                .get_member_expr()
+                .and_then(|m| m.static_property_name()?.as_str())
+                == Some("defineAction")
+        });
+        let mut next = 0;
+        while let Some(m) = out.makers.get(next) {
+            let (file, function, arg, field) = (m.file, m.function, m.arg, m.field.clone());
+            let (path, home) = &sources[file];
+            let name = home.scoping().symbol_name(function);
+            out.calls(sources, arg, field.as_deref(), |at, call, sem| {
+                let Expression::Identifier(id) = &call.callee else {
+                    return false;
+                };
+                let symbol = id
+                    .reference_id
+                    .get()
+                    .and_then(|r| sem.scoping().get_reference(r).symbol_id());
+                if at == file {
+                    return symbol == Some(function);
+                }
+                import_of(id, None, sem).is_some_and(|(module, export)| {
+                    module.starts_with('.')
+                        && export == name
+                        && Path::new(module).file_stem() == path.file_stem()
+                })
+            });
+            next += 1;
+        }
+        out.names
+    }
+
+    /// Reads argument `arg` of every call that `is` one of a maker.
+    fn calls<'a>(
+        &mut self,
+        sources: &Sources<'a>,
+        arg: usize,
+        field: Option<&str>,
+        is: impl Fn(usize, &CallExpression<'a>, &Semantic<'a>) -> bool,
+    ) {
+        for (file, (_, sem)) in sources.iter().enumerate() {
+            for node in sem.nodes().iter() {
+                if let AstKind::CallExpression(call) = node.kind()
+                    && is(file, call, sem)
+                    && let Some(e) = call.arguments.get(arg).and_then(Argument::as_expression)
+                {
+                    self.read(file, e, field, call, sem);
+                }
+            }
+        }
+    }
+
+    fn read<'a>(
+        &mut self,
+        file: usize,
+        e: &'a Expression<'a>,
+        field: Option<&str>,
+        call: &'a CallExpression<'a>,
+        sem: &Semantic<'a>,
+    ) {
+        if let Some(maker) = parameter(file, e, field, sem) {
+            if !self.makers.contains(&maker) {
+                self.makers.push(maker);
+            }
+            return;
+        }
+        match (resolve(e, sem), field) {
+            (Some(Expression::ObjectExpression(o)), Some(name)) => {
+                if let Some(value) = property(o, name) {
+                    return self.read(file, value, None, call, sem);
+                }
+                for p in &o.properties {
+                    if let ObjectPropertyKind::SpreadProperty(s) = p {
+                        self.read(file, &s.argument, field, call, sem);
+                    }
+                }
+            }
+            (Some(e), None) => {
+                if let Some((_, name)) = literal(e)
+                    && needs_a_thumb(call, sem)
+                {
+                    self.names.insert(name.to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[derive(Default)]
+struct Driven {
+    names: BTreeSet<String>,
     /// A touch control's action is made at run time, so none can be called missing.
     open: bool,
 }
 
-impl Actions {
+impl Driven {
     fn drive<'a>(&mut self, e: &'a Expression<'a>, sem: &Semantic<'a>) {
         match resolve(e, sem).and_then(literal) {
             Some((_, name)) => {
-                self.driven.insert(name.to_owned());
+                self.names.insert(name.to_owned());
             }
             None => self.open = true,
         }
@@ -54,23 +256,14 @@ impl Actions {
     fn read<'a>(&mut self, sem: &Semantic<'a>) {
         for node in sem.nodes().iter() {
             match node.kind() {
-                AstKind::CallExpression(call)
-                    if call
-                        .callee
-                        .get_member_expr()
-                        .and_then(|m| m.static_property_name()?.as_str())
-                        == Some("defineAction") =>
-                {
-                    let desc = call.arguments.get(1).and_then(Argument::as_expression);
-                    if let Some(Expression::ObjectExpression(desc)) =
-                        desc.and_then(|d| resolve(d, sem))
-                        && let Some((_, name)) = property(desc, "name").and_then(literal)
-                    {
-                        self.declared.insert(name.to_owned());
-                    }
-                }
                 // One of a `Hud`'s actions: what a hint of a key has no picture for.
-                AstKind::ObjectExpression(o) if property(o, "icon").is_some() => {
+                // With `only: "keys"` it is on no phone.
+                AstKind::ObjectExpression(o)
+                    if property(o, "icon").is_some()
+                        && property(o, "only")
+                            .and_then(|e| literal(resolve(e, sem)?))
+                            .is_none_or(|(_, only)| only != "keys") =>
+                {
                     if let Some(action) = property(o, "action") {
                         self.drive(action, sem);
                     }
@@ -94,7 +287,7 @@ impl Actions {
                         }
                         match &a.value {
                             Some(JSXAttributeValue::StringLiteral(s)) => {
-                                self.driven.extend(s.value.as_str().map(str::to_owned));
+                                self.names.extend(s.value.as_str().map(str::to_owned));
                             }
                             Some(JSXAttributeValue::ExpressionContainer(c)) => {
                                 if let Some(e) = c.expression.as_expression() {
@@ -112,24 +305,35 @@ impl Actions {
 }
 
 pub(super) fn unreached(files: &[(PathBuf, String)]) -> Option<serde_json::Value> {
-    let mut actions = Actions::default();
-    for (path, text) in files {
-        let Ok(kind) = SourceType::from_path(path) else {
-            continue;
-        };
-        let alloc = Allocator::default();
-        let parsed = Parser::new(&alloc, text, kind).parse();
-        if !parsed.diagnostics.is_empty() {
-            continue;
-        }
-        let sem = SemanticBuilder::new()
-            .with_build_nodes(true)
-            .build(&parsed.program)
-            .semantic;
-        actions.read(&sem);
+    let allocs: Vec<_> = files.iter().map(|_| Allocator::default()).collect();
+    let parsed: Vec<_> = files
+        .iter()
+        .zip(&allocs)
+        .filter_map(|((path, text), alloc)| {
+            let parsed = Parser::new(alloc, text, SourceType::from_path(path).ok()?).parse();
+            parsed
+                .diagnostics
+                .is_empty()
+                .then_some((path.as_path(), parsed.program))
+        })
+        .collect();
+    let sources: Vec<_> = parsed
+        .iter()
+        .map(|(path, program)| {
+            let built = SemanticBuilder::new().with_build_nodes(true).build(program);
+            (*path, built.semantic)
+        })
+        .collect();
+    let mut driven = Driven::default();
+    for (_, sem) in &sources {
+        driven.read(sem);
     }
-    let missing: Vec<_> = actions.declared.difference(&actions.driven).collect();
-    if actions.open || missing.is_empty() {
+    if driven.open {
+        return None;
+    }
+    let declared = Declared::of(&sources);
+    let missing: Vec<_> = declared.difference(&driven.names).collect();
+    if missing.is_empty() {
         return None;
     }
     let names = missing

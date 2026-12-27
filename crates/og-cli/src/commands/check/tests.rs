@@ -337,6 +337,43 @@ fn a_phone_game_is_told_the_actions_no_thumb_can_reach() {
 }
 
 #[test]
+fn a_phone_game_is_told_of_actions_its_own_functions_declare() {
+    let unreached = |hud: &str| {
+        let files = [
+            (
+                "src/input.ts".into(),
+                "const def = (name: string, kind: string, bindings: object[]) => must(og.input.defineAction(world, { name, kind: kind as never, bindings: bindings as never }));
+                def('jet', 'button', [{ control: 'Space' }, { control: 'pad.a' }]);
+                def('gas', 'axis', [{ negative: 'pad.leftTrigger', positive: 'pad.rightTrigger' }]);
+                def('point', 'button', [{ control: 'mouse.left' }, { control: 'touch' }]);
+                export function button({ id, key }: { id: string; key: string }) { act({ name: id, bindings: [{ control: key }] }); }
+                function act(desc: object) { og.input.defineAction(world, { actionMap: 'play', ...desc }); }"
+                    .to_owned(),
+            ),
+            (
+                "src/main.ts".into(),
+                "import { button as add } from './input.ts';\nadd({ id: 'winch', key: 'KeyE' });".to_owned(),
+            ),
+            (
+                "src/hud.tsx".into(),
+                format!("import {{ Hud, TouchButton }} from '@origingame/engine/ui/controls';\n{hud}"),
+            ),
+        ];
+        touch::unreached(&files).map(|f| f["actions"].clone())
+    };
+    // A socket that shows a key is on no phone.
+    let hud =
+        "const hud = <Hud actions={[{ action: 'jet', label: 'j', icon: 'i', only: 'keys' }]} />;";
+    assert_eq!(unreached(hud), Some(serde_json::json!(["jet", "winch"])));
+    assert_eq!(
+        unreached(
+            "const hud = <><Hud actions={[{ action: 'jet', label: 'j', icon: 'i' }]} /><TouchButton action=\"winch\" label=\"w\" /></>;"
+        ),
+        None
+    );
+}
+
+#[test]
 fn a_design_the_project_lacks_is_an_error_where_it_is_named() {
     let files = [(
         "skin.ts".into(),
