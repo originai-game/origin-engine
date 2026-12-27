@@ -1,6 +1,6 @@
 import { file } from "@origingame/engine/author";
 
-// The Morning Star, 16 m over all: her keel's lowest point on y 0, her bow +z. Her mast is a model of its own (mast.ts).
+// The Morning Star, 16 m over all: her keel's lowest point on y 0, her bow +z. Her mast is cut off: the container (container.ts) stands there.
 export default file.import({
   kind: "model",
   source: "assets/models/trawler.glb",

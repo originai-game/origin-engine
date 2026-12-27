@@ -9,7 +9,7 @@ import { WRECK_AT } from "./wreck.ts";
 
 export const PEOPLE = {
   /** Where they float, from the wreck. */
-  adrift: [{ x: -26, z: -52 }, { x: -10, z: -46 }, { x: 0, z: -13 }],
+  adrift: [{ x: -26, z: -52 }, { x: -10, z: -46 }, { x: 5, z: -10 }],
   /** Where they sit on the after deck (boat frame), and the crewman's line across it. */
   seats: [{ x: -1.1, z: -1.3 }, { x: 1.1, z: -1.3 }, { x: -1.1, z: -3.4 }],
   deck: 1.13,

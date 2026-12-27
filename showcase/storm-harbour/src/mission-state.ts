@@ -15,8 +15,8 @@ export const Mission = defineResource("Mission", {
   haul: f32(0),
   /** Someone is within reach of the crew, but she moves too fast. */
   tooFast: bool(false),
-  /** Her mast has gone over the side. */
-  dismasted: bool(false),
+  /** The container on the wreck has broken loose. */
+  unlashed: bool(false),
   warned: bool(false),
   founders: bool(false),
   /** Lightning has shown her up close. */

@@ -17,7 +17,7 @@ export default file.strings({
     "game.work.over": "",
     "game.radio.start": "海岸警卫队呼叫救援船。晨星号在灯塔外六百米处下沉，三人落水。遇到大浪慢一点。",
     "game.radio.near": "在那儿，照明弹下面。水里有三盏灯，慢慢靠过去。",
-    "game.radio.mast": "她的桅杆断了！别靠近。",
+    "game.radio.container": "她甲板上的集装箱要滑下来了！别靠近。",
     "game.radio.one": "拉住他了，还有两个。",
     "game.radio.two": "救上来两个了，外面还有一盏灯。",
     "game.radio.all": "三个人都上来了。掉头朝灯塔走，红灯在左，绿灯在右。",

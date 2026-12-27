@@ -103,9 +103,9 @@ export const Work = defineSystem(
       showWreck(world, t.position);
     }
 
-    if (m.dismasted && !m.warned) {
+    if (m.unlashed && !m.warned) {
       m.warned = true;
-      say("mast", 5);
+      say("container", 5);
       cue(world, "strike", 0.8);
     }
 
@@ -152,5 +152,5 @@ export const Work = defineSystem(
 
 export function missionFacts(world: World) {
   const m = must(world.resource(Mission));
-  return { dismasted: m.dismasted, phase: m.phase, aboard: m.aboard, hull: m.hull, cold: m.cold, ending: m.ending };
+  return { unlashed: m.unlashed, phase: m.phase, aboard: m.aboard, hull: m.hull, cold: m.cold, ending: m.ending };
 }

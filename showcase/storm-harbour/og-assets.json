@@ -267,12 +267,6 @@
       "visibility": "public"
     },
     {
-      "path": "assets/models/mast.glb",
-      "sha256": "5d8127871732f6772ad314c5eeefc11cb61a4902547e4897b0253e2e639b98f0",
-      "size": 1666856,
-      "visibility": "public"
-    },
-    {
       "path": "assets/models/trawler.glb",
       "sha256": "e953eeedde20929e1f874743ea4b093a0016130d0f34713f200a7da454a8c6f3",
       "size": 19856316,

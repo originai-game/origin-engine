@@ -3,7 +3,7 @@ import { runPlaytest } from "@origingame/engine/playtest";
 
 test("one night: out to the wreck, three men aboard, home between the lights", async () => {
   const run = await runPlaytest({
-    commands: "wait:0.2;ui:activate:#start;wait:0.1;play:night;expect:state:aboard==3;expect:state:dismasted==true;expect:state:ending==home;wait:1;expect:ui:text:All Home;dump_entity:survivor-2:aboard.json;quit",
+    commands: "wait:0.2;ui:activate:#start;wait:0.1;play:night;expect:state:aboard==3;expect:state:unlashed==true;expect:state:ending==home;wait:1;expect:ui:text:All Home;dump_entity:survivor-2:aboard.json;quit",
   });
   expect(run.quit, "the night ended").toBe(true);
   // The last man taken in sits in the boat, a few metres from her middle, wherever the sea has carried her.
