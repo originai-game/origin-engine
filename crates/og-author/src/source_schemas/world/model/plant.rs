@@ -6,7 +6,7 @@ use super::*;
 input!(Plant {
     kind: Option<PlantKind>,
     seed: Option<u32>,
-    /// How many unlike plants of its kind this grows, for a wood that does not repeat one tree: the first is as written here, the rest what age, neighbours, light from one side and storms make of it (taller or shorter, bare-stemmed or limbed to the ground, lopsided, with dead and broken limbs), in the same bark and leaves. A file.scatter kind of this model takes them all and stands each where it would have grown: those with low limbs at the edge, leaning to the light and down the slope, thin bare ones where the wood is dense, young ones where a copy is small. They cook as `<id>#individual-1` and on, each with meshes of its own: count a tree's memory again for every one.
+    /// How many unlike plants of its kind this grows, so that no wood repeats one tree. Left out: 4 of a tree, 3 of a shrub, fern, reed or flower, 1 of a plant whose stem or limbs are laid out by hand (`path`, `branches`). 1: this plant alone, for one that stands by itself or is met once. The first is as written here, the rest what age, neighbours, light from one side and storms make of it (taller or shorter, bare-stemmed or limbed to the ground, lopsided, with dead and broken limbs), in the same bark and leaves. A file.scatter kind of this model (its `stands` grow a wood; `og api show file:scatter` has one to copy) takes them all and stands each where it would have grown: those with low limbs at the edge, leaning to the light and down the slope, thin bare ones where the wood is dense, young ones where a copy is small. They cook as `<id>#individual-1` and on, each with meshes of its own: count a tree's memory again for every one.
     #[schemars(range(min = 1, max = 16))]
     variants: Option<u32>,
     /// Metres to its neighbours in the stand it grew up in, whose shade cleared its lower stem; 0: it stood alone.
@@ -45,6 +45,20 @@ input!(Plant {
     leaf_geometry: Option<Geometry>,
     flower_geometry: Option<Geometry>,
 });
+
+impl Plant {
+    /// How many plants it grows: `variants`, or as many as pass for a wood of
+    /// its kind. A tree's outline is told at a glance and its meshes are the
+    /// largest of a set; what grows at its foot is read by the mass.
+    pub fn individuals(&self) -> u32 {
+        use PlantKind::*;
+        self.variants.unwrap_or(match self.kind {
+            _ if !self.path.is_empty() || !self.branches.is_empty() => 1,
+            Some(Shrub | Fern | Reed | Daisy | Tulip) => 3,
+            _ => 4,
+        })
+    }
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
@@ -268,8 +282,10 @@ input!(Leaves {
     outline: Option<LeafOutline>,
     #[schemars(range(min = 0, max = 1))]
     size_variance: Option<f64>,
+    /// Their colour, linear RGB, over the kind's own: a fern's is [0.03, 0.075, 0.012] to [0.055, 0.1, 0.016], a shrub's [0.034, 0.069, 0.008] to [0.064, 0.097, 0.01]. Its coarser levels and impostor take it too.
     #[schemars(inner(range(min = 0)))]
     color: Option<[f32; 3]>,
+    /// The other end of the range each leaf's colour is drawn from. Left out with `color` written: `color`.
     #[schemars(inner(range(min = 0)))]
     color2: Option<[f32; 3]>,
     #[schemars(range(min = 0, max = 1))]
