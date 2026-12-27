@@ -592,6 +592,7 @@ pub(crate) fn extract_frame(
     let mut rs = eng.render.borrow_mut();
     rs.loaded |= display && !loading;
     rs.scene.frame.loading = loading;
+    rs.scene.frame.awaited = rs.loading && crate::present::loading::few(&rs);
     rs.art.contract = super::art::contract(eng);
     rs.art.texel_paint = texel_paint;
     rs.interp.alpha = alpha;

@@ -48,22 +48,30 @@ fn pipelines(rs: &crate::present::extract::RenderState) -> (u32, u32) {
     }
 }
 
+/// Whether pipelines are compiling, but for the ones [`compile_step`] makes
+/// while the game is played: no frame draws less without them.
 pub(crate) fn compiling(rs: &crate::present::extract::RenderState) -> bool {
+    if rs.compile_rest {
+        return og_render::frame_pipelines_pending() > 0;
+    }
     let (requested, ready) = pipelines(rs);
     ready < requested
+}
+
+/// Whether the backend compiles few pipelines at once (a browser). A full
+/// lit variant takes as long as the one a game draws with, so there they are
+/// made once it is played.
+pub(crate) fn few(rs: &crate::present::extract::RenderState) -> bool {
+    rs.backend.as_ref().is_some_and(|b| b.compiles_few())
 }
 
 /// At most this many pipelines compile at once for og.render.compile, so
 /// the ones a frame needs are not queued behind all of them.
 const COMPILING: u32 = 8;
-/// The same on the web once the game is played. Chrome's threads share the
+/// The same once the game is played on a host that compiles few ([`few`]): Chrome's threads share the
 /// driver's locks with the one that runs every frame's commands: with 8
 /// compiling, a frame took that thread three times as long.
-const COMPILING_IN_PLAY: u32 = if cfg!(target_arch = "wasm32") {
-    1
-} else {
-    COMPILING
-};
+const COMPILING_IN_PLAY: u32 = 1;
 /// At most this many asked for a frame (one the renderer makes on its own
 /// thread is made there), so the loading screen keeps drawing.
 const MADE_A_FRAME: u32 = 4;
@@ -71,27 +79,38 @@ const MADE_A_FRAME: u32 = 4;
 /// After a frame was drawn: what og.render.compile asked for, a few
 /// pipelines a frame, until the renderer has none left to make. A frame
 /// that left draws out still waits for its own pipelines (a web page's
-/// first ones), and those come first.
+/// first ones), and those come first. Natively that is every pipeline;
+/// where few compile at once first those without the full lit variants
+/// ([`RenderState::compile`](crate::present::extract::RenderState), which
+/// og.loading.idle waits for), then, once the game no longer waits, those.
 pub(crate) fn compile_step(rs: &mut crate::present::extract::RenderState) {
-    if !rs.compile || og_render::frame_skipped() != 0 {
+    let rest = !rs.compile;
+    if rest && (!rs.compile_rest || rs.loading) || og_render::frame_skipped() != 0 {
         return;
     }
+    let few = few(rs);
     let Some(backend) = rs.backend.as_mut() else {
-        rs.compile = false;
+        (rs.compile, rs.compile_rest) = (false, false);
         return;
     };
-    let most = if rs.loading {
-        COMPILING
-    } else {
+    let most = if few && !rs.loading {
         COMPILING_IN_PLAY
+    } else {
+        COMPILING
     };
     for _ in 0..MADE_A_FRAME {
         let (requested, ready) = og_render::pipeline_counts();
         if requested - ready >= most {
             return;
         }
-        if !backend.warm() {
-            rs.compile = false;
+        if !backend.warm(rest || !few) {
+            if rest {
+                rs.compile_rest = false;
+            } else if !few {
+                rs.compile = false;
+            } else if requested == ready {
+                (rs.compile, rs.compile_rest) = (false, true);
+            }
             return;
         }
     }

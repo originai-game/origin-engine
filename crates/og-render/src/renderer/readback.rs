@@ -119,7 +119,10 @@ impl Renderer {
     /// (deferred.rs), so this is only what a later frame may reach. A host
     /// with idle time (the web page behind its play gate, og.render.compile)
     /// calls it until it answers false. The frames are the same either way.
-    pub fn warm(&mut self) -> bool {
+    /// Without `full`, the lit variants with every feature are left out: the
+    /// ones frames draw with get theirs in idle frames
+    /// (pipeline_features/variants.rs `Variants::get`).
+    pub fn warm(&mut self, full: bool) -> bool {
         let r = self.reach;
         let world = r.world;
         let marked = self.plays_marked();
@@ -129,9 +132,9 @@ impl Renderer {
                 .gpu_trails
                 .as_ref()
                 .is_some_and(|g| deferred::warm_one(&[&g.pipeline])))
-            || self.warm_full_lit()
-            || (r.terrain && self.world.terrain.get().is_some_and(|t| t.warm()))
-            || (r.scatter && self.world.scatter.get().is_some_and(|s| s.warm()))
+            || (full && self.warm_full_lit())
+            || (r.terrain && self.world.terrain.get().is_some_and(|t| t.warm(full)))
+            || (full && r.scatter && self.world.scatter.get().is_some_and(|s| s.warm()))
             || (r.terrain && r.scatter && self.warm_cover_field())
             || (world && self.warm_plain_lit())
             || self.warm_loaded_materials()

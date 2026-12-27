@@ -548,6 +548,9 @@ pub struct SceneFrame {
     /// instead of adapting from one that drew less of it, so the first
     /// whole frame starts from its own light, as a capture does.
     pub loading: bool,
+    /// The game waits for the pipelines it draws with, on a host that
+    /// compiles few at once: a frame asks for none ahead of its use.
+    pub awaited: bool,
     /// og.GlobalIllumination's probes do not start yet: the ground they
     /// trace is being made ([`RenderScene::trace_terrain`]).
     pub probes_wait: bool,
