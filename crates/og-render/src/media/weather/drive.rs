@@ -258,6 +258,10 @@ impl WeatherLook {
     /// their albedo: a rain cloud is dark by its depth.
     pub fn close(&self, clouds: &mut Clouds) {
         let cover = self.cover.clamp(0.0, 1.0);
+        if clouds.unasked {
+            // They shade the world as the weather takes them for its own.
+            clouds.shadows = (cover / 0.4).min(1.0);
+        }
         if let Some(deck) = self.deck.filter(|_| cover > 0.0) {
             let low = &mut clouds.low;
             low.coverage = low.coverage.max(cover);
@@ -325,6 +329,27 @@ mod tests {
             assert_eq!(look(kind, 1.0, None).blown(), wind, "{kind:?}");
             assert_eq!(look(kind, 1.0, Some(3)).blown(), None);
         }
+    }
+
+    #[test]
+    fn clouds_no_game_asked_for_leave_the_sun_alone_until_a_weather_closes_them() {
+        let unasked = Clouds {
+            shadows: 0.0,
+            unasked: true,
+            ..Clouds::default()
+        };
+        let closed = |kind: WeatherKind, mut clouds: Clouds| {
+            let now = DrawnWeather::now(&kind.form(), 1.0, &WeatherFacts::default());
+            let bodies = [&WeatherBody::of(kind), &WeatherBody::CLEAR];
+            weather(&now, bodies, Vec3::ZERO, Vec3::ZERO, 20.0, None).close(&mut clouds);
+            clouds
+        };
+        let clear = closed(WeatherKind::Clear, unasked);
+        assert_eq!((clear.light().0, clear.shadow()), (1.0, 0.0));
+        let asked = closed(WeatherKind::Overcast, Clouds::default());
+        let taken = closed(WeatherKind::Overcast, unasked);
+        assert_eq!(taken.light(), asked.light());
+        assert_eq!(taken.shadow(), asked.shadow());
     }
 
     /// The clouds a weather that changes from `from` to `to` closes, tick by

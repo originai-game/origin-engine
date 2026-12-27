@@ -124,6 +124,28 @@ fn sun_at(d: &record::DayNight, season: Option<&SeasonNow>, hours: f64) -> Vec3 
     }
 }
 
+/// The clouds of a lifelike world that never names og.Clouds: the record's,
+/// where the sky is drawn and no environment map lights the scene. They
+/// neither shade nor dim anything (`og_render::Clouds::unasked`), so a
+/// room's sunlight stays as it was lit, and dissolve
+/// over the 6 degrees the sun sinks under the horizon, as heaps do without
+/// its warmth: a night sky keeps its stars.
+fn fair(lighting: &og_render::SceneLighting) -> Option<record::Clouds> {
+    if lighting.background() != Background::Procedural || lighting.environment_map.is_some() {
+        return None;
+    }
+    let up = lighting.environment.sky.sun_direction.y;
+    let share = (1.0 + up / 0.105).clamp(0.0, 1.0);
+    let c = record::Clouds::default();
+    (share > 0.0).then_some(record::Clouds {
+        shadows: 0.0,
+        low_coverage: c.low_coverage * share,
+        middle_coverage: c.middle_coverage * share,
+        high_coverage: c.high_coverage * share,
+        ..c
+    })
+}
+
 /// The sky's clouds and aurora into `scene` (`crate::present::extract::
 /// frame::lights` put the sky and its sun in place with the key light).
 pub(super) fn extract(
@@ -131,12 +153,16 @@ pub(super) fn extract(
     scene: &mut og_render::RenderScene,
     layouts: &AtmoLayouts,
     world_wind: WorldWind,
+    lifelike: bool,
 ) {
     scene.atmosphere.leaves = leaf_calendar(world, layouts.season.as_ref());
 
     // The clouds in the sky (or over an environment map), dimming the light
     // by their cover.
-    scene.atmosphere.clouds = read_resource::<record::Clouds>(world, layouts.clouds.as_ref())
+    let asked = read_resource::<record::Clouds>(world, layouts.clouds.as_ref());
+    let unasked = asked.is_none();
+    scene.atmosphere.clouds = asked
+        .or_else(|| lifelike.then(|| fair(&scene.lighting)).flatten())
         .filter(|c| c.enabled)
         .map(|c| {
             // og.Wind carries each layer the faster the higher it stands.
@@ -189,6 +215,7 @@ pub(super) fn extract(
                 color: rgb(&c.color),
                 detail: c.detail,
                 shadows: c.shadows,
+                unasked,
                 lifetime: c.lifetime,
                 seed: c.seed,
                 // A strike's flash, set by lightning_and_surfaces.
