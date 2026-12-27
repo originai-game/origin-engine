@@ -199,13 +199,7 @@ impl Renderer {
                 pass.set_bind_group(2, fx, &[]);
             }
             let n = n + self.world.grass.get().map_or(Default::default(), |x| {
-                x.draw(
-                    &mut pass,
-                    blades::GrassPass::Lit,
-                    grass_frame,
-                    Some(fx),
-                    f32::INFINITY,
-                )
+                x.draw_alone(&mut pass, grass_frame, Some(fx))
             });
             stats.draw_calls += n;
             stats.reflection_draws += n;

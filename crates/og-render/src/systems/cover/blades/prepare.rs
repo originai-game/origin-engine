@@ -32,7 +32,7 @@ impl GrassRenderer {
         let pipelines = self.pipelines.as_ref().unwrap();
         pipelines[self.lit_pass(prepass) as usize].start();
         if cfg!(not(target_arch = "wasm32")) {
-            for pass in [GrassPass::Lit, GrassPass::LitOver] {
+            for pass in [GrassPass::Lit, GrassPass::LitOver, GrassPass::Depth] {
                 pipelines[pass as usize].start_at(crate::deferred::Priority::Background);
             }
         }
