@@ -95,7 +95,7 @@ for (const game of ["runner", "match3"]) {
     return bytes.length !== f.bytes || h.digest("hex") !== f.sha256;
   });
   check(bad.length === 0 && m.files.length > 10, `${game}: og-build.json lists every file with its bytes and sha256`, bad.map((f) => f.path));
-  check(m.build === "publish" && m.probe.build === "publish" && m.probe.members.join(",") === "hello,tick,state,pick,entity,input,capture", `${game}: a publish build with the 7 player probe members`, m.probe);
+  check(m.build === "publish" && m.probe.build === "publish" && m.probe.members.join(",") === "hello,tick,state,pick,pick_ui,entity,input,capture", `${game}: a publish build with the 8 player probe members`, m.probe);
   // Both archetypes are 2D: the page boots the lanes module beside the one
   // publish module every game ships.
   const engineDir = join(pkg, "dist", "web-publish");
