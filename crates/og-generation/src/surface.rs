@@ -2,7 +2,8 @@
 mod solid;
 use og_api::wire::{self, SurfaceDesc, SurfaceMaps, SurfacePattern};
 use og_core::color::{linear_to_srgb8, srgb8_to_linear};
-use og_core::math::{sin, smoothstep};
+use og_core::hash::{mix64, unit24_of64};
+use og_core::math::{sin, sin_cos, smoothstep};
 use og_core::noise::{perlin2_periodic, worley2_periodic};
 use std::f32::consts::TAU;
 
@@ -39,6 +40,39 @@ impl Fineness {
     fn cells(self, nx: u32, ny: u32) -> [u32; 2] {
         [(nx, self.x), (ny, self.y)].map(|(n, k)| ((n as f32 * k).round() as u32).max(1))
     }
+}
+
+/// What lies uppermost at (u, v) of `each` straight pieces strewn over every
+/// one of `n` × `n` cells of a repeat, up to `long` cells long and `wide`
+/// half across: how round its back is there (0 past its edge) and its own
+/// draws, for its colour and what it lies over.
+fn strewn(seed: u32, (u, v): (f32, f32), n: i32, each: u64, long: f32, wide: f32) -> (f32, u64) {
+    let (x, y) = (u * n as f32, v * n as f32);
+    let (cx, cy) = (x.floor() as i32, y.floor() as i32);
+    let mut top = (0., 0);
+    for (i, j) in (-1..=1).flat_map(|j| (-1..=1).map(move |i| (cx + i, cy + j))) {
+        let cell = (i.rem_euclid(n) as u64) << 32 | j.rem_euclid(n) as u64;
+        for k in 0..each {
+            let id = mix64(mix64(u64::from(seed) << 8 | k) ^ cell);
+            if id <= top.1 {
+                continue;
+            }
+            let of = |k: u64| unit24_of64(mix64(id ^ k));
+            let (sin, cos) = sin_cos(TAU * of(1));
+            let (dx, dy) = (x - i as f32 - of(2), y - j as f32 - of(3));
+            let half = 0.5 * long * (0.55 + 0.45 * of(4));
+            let along = dx * cos + dy * sin;
+            // Few lie straight.
+            let bow = 0.22 * (of(5) - 0.5) * (along * along / half - half);
+            let past = (along.abs() - half).max(0.);
+            let wide = wide * (0.55 + 0.45 * of(10));
+            let off = ((dy * cos - dx * sin - bow).powi(2) + past * past).sqrt() / wide;
+            if off < 1. {
+                top = (1. - off * off, id);
+            }
+        }
+    }
+    top
 }
 
 fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Fineness) -> Grain {
@@ -123,6 +157,53 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Finen
                 [light + 0.1 * over, light, light - 0.1 * over],
                 0.86 + fuzz,
             );
+        }
+        SurfacePattern::Needles => {
+            let humus = noise(87, x, y, 23, 23) + 0.6 * noise(88, x, y, 61, 61);
+            let deep = smoothstep(-0.55, 0.35, drift + 0.5 * noise(89, u, v, 9, 9));
+            let mut height = 0.16 + 0.12 * humus + 0.06 * fine;
+            let value = 0.34 + 0.2 * humus + 0.24 * fine;
+            let mut tint = [value * 0.92, value, value];
+            let mut roughness = 0.95;
+            let mut lay = |(back, id): (f32, u64), over: f32, color: [f32; 3], rough: f32| {
+                if back > 0. {
+                    let own = 0.62 + 0.76 * unit24_of64(mix64(id ^ 6));
+                    // Its edges sink into the shade between it and the next.
+                    let lit = own * (0.62 + 0.38 * back.sqrt());
+                    tint = color.map(|c| c * lit);
+                    height = over + 0.12 * back;
+                    roughness = rough;
+                }
+            };
+            // Older ones under, broken and dark; the last years' over them.
+            for (key, over, tone) in [(90, 0.3, 0.62), (91, 0.45, 0.95), (92, 0.58, 1.3)] {
+                let each = strewn(seed ^ key, (u, v), 36, 5, 1.05, 0.03);
+                let draw = |k: u64| unit24_of64(mix64(each.1 ^ k));
+                if draw(7) > 0.35 + 0.65 * deep {
+                    continue;
+                }
+                let green = f32::from(draw(8) > 0.93 && key == 92) * (1. - age);
+                let red = 0.3 * draw(9);
+                let tone = tone * (1. - 0.3 * age);
+                let color = [
+                    tone * (1.05 + red - 0.55 * green),
+                    tone * (1. + 0.25 * green),
+                    tone * (0.95 - red - 0.3 * green),
+                ];
+                lay(each, over, color, 0.72);
+            }
+            let flake = worley2_periodic(seed ^ 93, x * 31., y * 31., 31, 31);
+            // Bark flakes, no two as large.
+            let large = 1. - (1. - (flake.cell >> 16) as f32 / 65535.) / 0.07;
+            let edge = 0.14 + 0.22 * large + 0.12 * fine;
+            if large > 0. && flake.f1 < edge {
+                let back = 1. - (flake.f1 / edge).powi(4);
+                let flake = (back.max(0.01), u64::from(flake.cell));
+                lay(flake, 0.62, [0.92, 0.8, 0.74], 0.85);
+            }
+            let twig = strewn(seed ^ 94, (u, v), 7, 2, 1.05, 0.013);
+            lay(twig, 0.74, [0.95, 0.98, 1.05], 0.88);
+            return matte(height, tint, roughness);
         }
         SurfacePattern::Snow => {
             let ridge = noise(78, x, y, 4, 23) + 0.55 * noise(79, x, y, 7, 55);

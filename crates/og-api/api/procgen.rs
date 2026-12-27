@@ -4551,6 +4551,8 @@ pub enum SurfacePattern {
     alluvium,
     /// Cushions of moss with clustered shoots and dry tips.
     moss,
+    /// The floor of a conifer wood: needles fallen across each other over dark humus, with flakes of bark and a few twigs. A pine's are their natural 5 cm at a repeat of about 1.8 m. weathering browns the last green ones and rots them darker.
+    needles,
 }
 
 /// Absolute metres, including WorldOrigin. Keep both points in double precision until subtraction.
