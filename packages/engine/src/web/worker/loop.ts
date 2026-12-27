@@ -27,6 +27,8 @@ export class FrameLoop {
   readonly #run: Run;
   readonly #gate: Gate;
   #scheduled = false;
+  /** The Worker's own display frame is asked for and has not come: a timer may have run a frame meanwhile, and asking again would run two loops. */
+  #asked = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #lastBeat = 0;
   /** The page answers this Worker's `vsync` asks (it has no requestAnimationFrame): its display frames pace the loop. */
@@ -34,6 +36,10 @@ export class FrameLoop {
   readonly #onFrame = (t: number) => {
     if (!this.#scheduled) return;
     this.#frame(t);
+  };
+  readonly #onDisplay = (t: number) => {
+    this.#asked = false;
+    this.#onFrame(t);
   };
   readonly #onTimer = () => {
     if (!this.#scheduled) return;
@@ -116,8 +122,11 @@ export class FrameLoop {
     const display = own || this.#pageFrames;
     if (!this.#scheduled) {
       this.#scheduled = true;
-      if (own) self.requestAnimationFrame!(this.#onFrame);
-      else self.postMessage({ type: "vsync" });
+      if (!own) self.postMessage({ type: "vsync" });
+      else if (!this.#asked) {
+        this.#asked = true;
+        self.requestAnimationFrame!(this.#onDisplay);
+      }
     }
     // Also arm an already scheduled display callback: a capture may arrive
     // after it was requested, and a hidden/loaded canvas need not deliver it.
