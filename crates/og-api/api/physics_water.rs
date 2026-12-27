@@ -116,7 +116,7 @@ pub struct Buoyancy {
     #[og::unit(kgPerM3)]
     #[og::tunable]
     pub waterDensity: f32,
-    /// Cells along each side of its colliders' box (1: one point at its centre; up to 12³ points): more follow its shape and the waves more closely.
+    /// Cells along each side of its colliders' box (1: one point at its centre; up to 12³ points): more follow its shape and the waves more closely. Each step costs about as much as there are points: 6 a side is over three times the work of 4.
     #[og::default(4)]
     #[og::min(1)]
     #[og::max(12)]
