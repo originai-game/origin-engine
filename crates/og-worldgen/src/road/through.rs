@@ -7,8 +7,12 @@
 //! arcs and a straight that takes no tighter a turn (Dubins 1957), by what it
 //! costs over the ground. Nothing else of them moves, nor any road that
 //! already runs through.
+//!
+//! [`bends`] holds the rest of each road to the same bend, by the same
+//! lines, laid from one place on it to another. Its crossings, its places
+//! and what joins it stay; a bend with no room keeps the widest that fits.
 
-use super::{Cost, DRY, Grid, Network, Road, Tight, distance};
+use super::{Approach, CLOSE, Cost, DRY, Grid, Network, Road, SLACK, Tight, distance};
 use crate::corridor::{curve, distances};
 use og_core::glam::Vec3;
 use og_core::math::double::{atan2, sin_cos};
@@ -173,9 +177,20 @@ struct Joiner<'a> {
     g: &'a Grid<'a>,
     cost: &'a Cost,
     radius: f64,
+    /// The network's places, which stay on their roads.
+    places: Vec<V>,
 }
 
-impl Joiner<'_> {
+impl<'a> Joiner<'a> {
+    fn new(g: &'a Grid<'a>, n: &'a Network, places: &[usize]) -> Joiner<'a> {
+        Joiner {
+            g,
+            cost: &n.cost,
+            radius: f64::from(n.cost.radius).max(g.half),
+            places: places.iter().map(|&p| g.position(p)).collect(),
+        }
+    }
+
     fn height(&self, p: V) -> Option<f64> {
         crate::ground::value(self.g.t.lattice, self.g.t.height, p[0], p[1])
             .map(|s| f64::from(s.height))
@@ -198,26 +213,15 @@ impl Joiner<'_> {
         let curve = curve(&out, PathKind::CatmullRom)?;
         let along = distances(&curve, &out.points);
         // Half of it is its other end's to bend, where a road comes there too.
-        let [here, there] = ends(&out);
+        let there = ends(&out)[1];
         let shared = (roads.iter().enumerate())
             .any(|(k, r)| k != road && ends(r).iter().any(|&p| distance(p, there) < SAME));
         let mut free = f64::from(curve.length()) * if shared { 0.5 } else { 1.0 };
         for r in out.bridges.iter().chain(&out.fords) {
             free = free.min(along[r[0]] - self.radius);
         }
-        // Where another road joins it, it stays.
-        for (_, other) in roads.iter().enumerate().filter(|(k, _)| *k != road) {
-            for (p, place) in ends(other).into_iter().zip(other.ends) {
-                if place != u32::MAX || [here, there].iter().any(|&e| distance(p, e) < SAME) {
-                    continue;
-                }
-                let y = self.height(p).unwrap_or(0.0);
-                let at = Vec3::new(p[0] as f32, y as f32, p[1] as f32);
-                let d = f64::from(curve.nearest(at).t) * f64::from(curve.length());
-                if distance(pose(&curve, d).at, p) < near {
-                    free = free.min(d);
-                }
-            }
+        for d in self.joined(roads, road, &curve, near) {
+            free = free.min(d);
         }
         Ok(Arm {
             road,
@@ -226,6 +230,27 @@ impl Joiner<'_> {
             curve,
             free,
         })
+    }
+
+    /// How far along `curve`, road `road`'s, `p` lies.
+    fn along(&self, curve: &Curve, p: V) -> f64 {
+        let y = self.height(p).unwrap_or(0.0);
+        let at = Vec3::new(p[0] as f32, y as f32, p[1] as f32);
+        f64::from(curve.nearest(at).t) * f64::from(curve.length())
+    }
+
+    /// Where along road `road` between its ends places lie and others join
+    /// it, up to `near` metres off its line: there it stays.
+    fn joined(&self, roads: &[Road], road: usize, curve: &Curve, near: f64) -> Vec<f64> {
+        let own = ends(&roads[road]);
+        let others = (roads.iter().enumerate()).filter(|(k, _)| *k != road);
+        (others.flat_map(|(_, r)| ends(r)))
+            .chain(self.places.iter().copied())
+            .filter(|&p| own.iter().all(|&e| distance(p, e) >= SAME))
+            .map(|p| (self.along(curve, p), p))
+            .filter(|&(d, p)| distance(pose(curve, d).at, p) < near)
+            .map(|(d, _)| d)
+            .collect()
     }
 
     /// What a road along `line` costs, as the router counts it; none where
@@ -435,6 +460,11 @@ impl Joiner<'_> {
     }
 }
 
+/// How far off its line a road's junctions lie: what its points strayed.
+fn near(g: &Grid, n: &Network) -> f64 {
+    f64::from(n.simplify) + g.half + 0.1
+}
+
 /// Bends the ends of `roads` at each of the `places` (router nodes) two or
 /// more of them end at, so that two run on into one another there: by the
 /// radius, or the widest there is room for. Answers for each road the places
@@ -446,17 +476,12 @@ pub(super) fn through(
     roads: &mut [Road],
 ) -> Result<Vec<Tight>, String> {
     let mut left = vec![Tight::new(); roads.len()];
-    let mut joiner = Joiner {
-        g,
-        cost: &n.cost,
-        radius: f64::from(n.cost.radius).max(g.half),
-    };
+    let mut joiner = Joiner::new(g, n, places);
     let radius = joiner.radius;
     if radius <= 0.0 {
         return Ok(left);
     }
-    // How far off its line a road's junctions lie: what its points strayed.
-    let near = f64::from(n.simplify) + g.half + 0.1;
+    let near = near(g, n);
     for (k, &node) in places.iter().enumerate() {
         if places[..k].contains(&node) {
             continue;
@@ -522,6 +547,486 @@ pub(super) fn through(
         if bend < 0.97 * radius {
             left[met[0].0].push((at, bend));
         }
+    }
+    Ok(left)
+}
+
+/// A stretch of a road that bends tighter than it may.
+struct Kink {
+    from: f64,
+    to: f64,
+    /// Where it bends the tightest, and the radius there.
+    at: f64,
+    radius: f64,
+}
+
+/// Metres between two of a curve's samples its bends are read from: where it
+/// is far from the lattice's zero, f32 leaves closer ones no bend of their own.
+fn fine(radius: f64) -> f64 {
+    (radius / 8.0).max(0.25)
+}
+
+/// The stretches of `curve` between `from` and `to` that bend tighter than
+/// `least`, read every `step` metres from its start on: a part of it reads as
+/// the whole does.
+fn tight(curve: &Curve, [from, to]: [f64; 2], step: f64, least: f64) -> Vec<Kink> {
+    let from = (from / step).floor().max(0.0) * step;
+    let n = ((to - from) / step) as usize;
+    let line: Vec<V> = (0..=n)
+        .map(|k| pose(curve, from + k as f64 * step).at)
+        .collect();
+    let mut found: Vec<Kink> = Vec::new();
+    for (k, w) in line.windows(3).enumerate() {
+        let (at, radius) = (from + (k + 1) as f64 * step, tightest(w));
+        if radius >= least {
+            continue;
+        }
+        match found.last_mut() {
+            Some(t) if at - t.to < 1.5 * step => {
+                t.to = at;
+                if radius < t.radius {
+                    (t.at, t.radius) = (at, radius);
+                }
+            }
+            _ => found.push(Kink {
+                from: at,
+                to: at,
+                at,
+                radius,
+            }),
+        }
+    }
+    found
+}
+
+/// How often the lines `a` and `b` cross.
+fn crossings(a: &[V], b: &[V]) -> usize {
+    let side = |p: V, q: V, r: V| dot(right(add(q, p, -1.0)), add(r, p, -1.0)) > 0.0;
+    let cross = |p: &[V], q: &[V]| {
+        side(p[0], p[1], q[0]) != side(p[0], p[1], q[1])
+            && side(q[0], q[1], p[0]) != side(q[0], q[1], p[1])
+    };
+    (a.windows(2))
+        .map(|p| b.windows(2).filter(|q| cross(p, q)).count())
+        .sum()
+}
+
+/// A stretch of a road between two places on it that stay, and the road's
+/// heading at each.
+struct Span {
+    ends: [f64; 2],
+    poses: [Pose; 2],
+    /// How far along a road joins it between them, and where: it runs on
+    /// through there, under any heading.
+    via: Option<(f64, V)>,
+}
+
+/// A line laid round a bend.
+struct Line {
+    cost: f64,
+    /// Where along the road it leaves it and comes back.
+    ends: [f64; 2],
+    /// Whether the road is held there.
+    held: [bool; 2],
+    points: Vec<V>,
+}
+
+/// More ways a bend may be left than [`CUTS`]: a slight one takes little.
+const SLIGHT: [f64; 2] = [0.25, 0.5];
+/// Of the lines round one bend, how many are tried.
+const ROUND: usize = 200;
+/// Of the lines from one side to a road that joins it, under one heading.
+const SIDE: usize = 3;
+
+impl Joiner<'_> {
+    /// The stretches of road `i` that may be laid again: between its ends,
+    /// its approaches, its crossings, its places and the roads that join it.
+    fn spans(
+        &self,
+        roads: &[Road],
+        i: usize,
+        curve: &Curve,
+        along: &[f64],
+        approaches: &[Approach],
+        near: f64,
+    ) -> Vec<Span> {
+        let road = &roads[i];
+        let length = f64::from(curve.length());
+        let joined = self.joined(roads, i, curve, near);
+        let mut stay: Vec<(f64, Pose)> = ([0.0, length].iter().chain(&joined))
+            .map(|&d| (d, pose(curve, d)))
+            .collect();
+        let mut keep = Vec::new();
+        for &[a, b] in road.bridges.iter().chain(&road.fords) {
+            keep.push([along[a], along[b]]);
+            stay.extend([a, b].map(|k| (along[k], pose(curve, along[k]))));
+        }
+        for (end, at) in ends(road).into_iter().enumerate() {
+            for a in approaches {
+                let [door, clear] =
+                    [0, a.points.len() - 1].map(|k| [a.points[k][0], a.points[k][2]]);
+                if distance(at, door) >= SAME {
+                    continue;
+                }
+                // Straight from the door, and to it at the road's end.
+                let out = add(clear, door, -1.0);
+                let run = distance(clear, door) * if end == 0 { 1.0 } else { -1.0 };
+                let d = self.along(curve, clear);
+                keep.push(if end == 0 { [0.0, d] } else { [d, length] });
+                if run != 0.0 {
+                    let to = out.map(|v| v / run);
+                    stay.push((d, Pose { at: clear, to }));
+                }
+            }
+        }
+        stay.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut spans: Vec<Span> = (stay.windows(2))
+            .map(|w| Span {
+                ends: [w[0].0, w[1].0],
+                poses: [w[0].1, w[1].1],
+                via: None,
+            })
+            .filter(|s| {
+                let mid = (s.ends[0] + s.ends[1]) * 0.5;
+                s.ends[1] - s.ends[0] > 0.05 * self.radius
+                    && !keep.iter().any(|k| k[0] < mid && mid < k[1])
+            })
+            .collect();
+        let over: Vec<Span> = (spans.windows(2))
+            .filter(|w| w[1].ends[0] - w[0].ends[1] < 0.05 * self.radius)
+            .filter_map(|w| {
+                let d = w[0].ends[1];
+                let free = joined.contains(&d) && !keep.iter().any(|k| k[0] <= d && d <= k[1]);
+                free.then(|| Span {
+                    ends: [w[0].ends[0], w[1].ends[1]],
+                    poses: [w[0].poses[0], w[1].poses[1]],
+                    via: Some((d, w[0].poses[1].at)),
+                })
+            })
+            .collect();
+        spans.extend(over);
+        spans
+    }
+
+    /// Road `i` laid again round `bend`, within `span`: how far along it that
+    /// line ends, and the radius it holds. The cheapest line that bends no
+    /// tighter than the radius, or the widest where none does.
+    fn round(
+        &self,
+        roads: &[Road],
+        i: usize,
+        curve: &Curve,
+        along: &[f64],
+        span: &Span,
+        bend: &Kink,
+    ) -> Result<Option<(Road, f64, f64)>, String> {
+        let (road, radius) = (&roads[i], self.radius);
+        let [low, high] = span.ends;
+        let lead = radius / 3.0;
+        // Where the line may leave the road and come back to it, and whether
+        // the road is held there: from that on it runs straight a little.
+        let cuts = |from: f64, by: f64, end: usize| {
+            let open = (SLIGHT.iter().chain(&CUTS))
+                .map(move |c| from + by * c * radius)
+                .filter(|d| *d > low + 0.5 * radius && *d < high - 0.5 * radius)
+                .map(|d| (d, pose(curve, d), false));
+            let Pose { at, to } = span.poses[end];
+            let held = Pose {
+                at: add(at, to, -by * lead),
+                to,
+            };
+            open.chain([(span.ends[end], held, true)])
+                .collect::<Vec<_>>()
+        };
+        let (from, to) = match span.via {
+            Some((d, _)) if d < bend.from - radius || d > bend.to + radius => return Ok(None),
+            Some((d, _)) => (bend.from.min(d), bend.to.max(d)),
+            None => (bend.from, bend.to),
+        };
+        let (starts, stops) = (cuts(from, -1.0, 0), cuts(to, 1.0, 1));
+        let step = fine(radius);
+        let walk = |from: f64, to: f64| -> Vec<V> {
+            let n = ((to - from) / step).ceil().max(1.0) as usize;
+            (0..=n)
+                .map(|k| pose(curve, from + (to - from) * k as f64 / n as f64).at)
+                .collect()
+        };
+        let was_tight = tight(curve, [0.0, curve.length().into()], step, 0.97 * radius);
+        // What a line costs over the road it is laid for.
+        let over = |[from, to]: [f64; 2], points: &[V]| {
+            // A spline may swing off the terrain it is laid on.
+            let was = self.over(&walk(from, to)).unwrap_or(to - from);
+            Some(self.over(points)? - was + to - from)
+        };
+        let mut tried = Vec::new();
+        let first = |held: bool| held.then_some(span.poses[0].at);
+        let last = |held: bool| held.then_some(span.poses[1].at);
+        if let Some((d, at)) = span.via {
+            let own = pose(curve, d).to;
+            for k in 0..HEADINGS {
+                let to = turned(own, TAU * k as f64 / HEADINGS as f64);
+                let mid = Pose { at, to };
+                let side = |cuts: &[(f64, Pose, bool)], end: usize| {
+                    let mut found = Vec::new();
+                    for &(cut, p, held) in cuts {
+                        let ends = if end == 0 { [cut, d] } else { [d, cut] };
+                        let (a, b) = if end == 0 { (p, mid) } else { (mid, p) };
+                        for line in EASE.iter().flat_map(|e| lines(a, b, e * radius)) {
+                            let first = first(held && end == 0).into_iter();
+                            let last = last(held && end == 1);
+                            let points: Vec<V> = first.chain(line).chain(last).collect();
+                            if let Some(cost) = over(ends, &points) {
+                                found.push((cost, cut, held, points));
+                            }
+                        }
+                    }
+                    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    let may = found.into_iter().filter(|f| self.may(&f.3));
+                    may.take(SIDE).collect::<Vec<_>>()
+                };
+                let before = side(&starts, 0);
+                let after = if before.is_empty() {
+                    Vec::new()
+                } else {
+                    side(&stops, 1)
+                };
+                for a in &before {
+                    tried.extend(after.iter().map(|b| Line {
+                        cost: a.0 + b.0,
+                        ends: [a.1, b.1],
+                        held: [a.2, b.2],
+                        points: a.3.iter().chain(&b.3[1..]).copied().collect(),
+                    }));
+                }
+            }
+        } else {
+            for &(from, a, held_a) in &starts {
+                for &(to, b, held_b) in stops.iter().filter(|s| s.0 - from >= 0.5 * radius) {
+                    for line in EASE.iter().flat_map(|e| lines(a, b, e * radius)) {
+                        let first = first(held_a).into_iter();
+                        let points: Vec<V> = first.chain(line).chain(last(held_b)).collect();
+                        if let Some(cost) = over([from, to], &points) {
+                            tried.push(Line {
+                                cost,
+                                ends: [from, to],
+                                held: [held_a, held_b],
+                                points,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        tried.sort_by(|a, b| a.cost.total_cmp(&b.cost));
+        let last = along.len() - 1;
+        let mut widest: Option<(Road, f64, f64)> = None;
+        let may = tried
+            .into_iter()
+            .filter(|t| self.may(&t.points))
+            .take(ROUND);
+        for Line {
+            ends: [from, to],
+            held,
+            points: line,
+            ..
+        } in may
+        {
+            // The road's own points up to there and from there on. One it is
+            // held at is the line's own, but where a crossing ends there.
+            let crosses = |k: usize| {
+                let mut all = road.bridges.iter().chain(&road.fords);
+                all.any(|c| c.contains(&k))
+            };
+            let up_to = if held[0] {
+                from + 10.0 * SAME
+            } else {
+                from - 0.5 * radius
+            };
+            let mut head = along.partition_point(|&d| d <= up_to);
+            if held[0] && head > 1 && along[head - 1] > from - 0.05 * radius && !crosses(head - 1) {
+                head -= 1;
+            }
+            let on_from = if held[1] {
+                to - 10.0 * SAME
+            } else {
+                to + 0.5 * radius
+            };
+            let mut tail = along.partition_point(|&d| d < on_from);
+            if held[1] && tail < last && along[tail] < to + 0.05 * radius && !crosses(tail) {
+                tail += 1;
+            }
+            let (head, tail) = (head.max(1), tail.min(last));
+            // Between them and the line it runs where it ran, held there by
+            // ever wider steps: beside a long one a short one bends it.
+            let on = |by: f64| {
+                let clear = 0.25 * radius;
+                let steps = (0..16).map(move |k| 0.5 * radius * f64::from(1u32 << k));
+                let start = if by < 0.0 { from } else { to };
+                let (a, b) = (along[head - 1] + clear, along[tail] - clear);
+                (steps.map(move |d| start + by * d))
+                    .take_while(move |d| *d > a && *d < b)
+                    .map(|d| pose(curve, d).at)
+                    .collect::<Vec<V>>()
+            };
+            let mut points = road.points[..head].to_vec();
+            let new = (on(-1.0).into_iter().rev()).chain(line).chain(on(1.0));
+            for p in new {
+                // Two closer than their arc's own steps have no heading.
+                if points
+                    .last()
+                    .is_some_and(|q| distance([q[0], q[2]], p) < 0.05 * radius)
+                {
+                    continue;
+                }
+                let Some(y) = self.height(p) else { break };
+                points.push([p[0], y, p[1]]);
+            }
+            let next = road.points[tail];
+            while points.len() > head
+                && points
+                    .last()
+                    .is_some_and(|p| distance([p[0], p[2]], [next[0], next[2]]) < 0.05 * radius)
+            {
+                points.pop();
+            }
+            let by = points.len();
+            points.extend_from_slice(&road.points[tail..]);
+            let moved = |r: &[usize; 2]| r.map(|k| if k < head { k } else { k + by - tail });
+            let laid = Road {
+                points,
+                bridges: road.bridges.iter().map(moved).collect(),
+                fords: road.fords.iter().map(moved).collect(),
+                ends: road.ends,
+            };
+            let new = self::curve(&laid, PathKind::CatmullRom)?;
+            let longer = f64::from(new.length()) - f64::from(curve.length());
+            // Nor does it bend the road beside it tighter than it was.
+            let within = [(from - radius).max(low), (to + radius).min(high) + longer];
+            let least = 0.97 * radius;
+            let beside = [
+                along[head.saturating_sub(2)],
+                along[(tail + 1).min(last)] + longer,
+            ];
+            let held_to = (tight(&new, beside, step, least).into_iter())
+                .filter(|t| {
+                    let at = if t.at > to { t.at - longer } else { t.at };
+                    let was = |o: &Kink| {
+                        (o.at < from - radius || o.at > to + radius)
+                            && (o.at - at).abs() < radius
+                            && o.radius < 1.05 * t.radius
+                    };
+                    (t.to > within[0] && t.from < within[1]) || !was_tight.iter().any(was)
+                })
+                .fold(least, |r, t| r.min(t.radius));
+            if held_to <= widest.as_ref().map_or(bend.radius, |w| w.2) {
+                continue;
+            }
+            // Clear of the landmarks, and across no road it was not across.
+            let n = ((to + longer - from) / step).ceil().max(1.0);
+            let line: Vec<V> = (0..=n as usize)
+                .map(|k| pose(&new, from + (to + longer - from) * k as f64 / n).at)
+                .collect();
+            let clear = |p: &V| {
+                self.g.t.landmarks.iter().all(|m| {
+                    let room = self.g.half + (f64::from(m.clearance) - CLOSE).max(0.0);
+                    m.distance(*p) >= room - SLACK
+                })
+            };
+            if !line.iter().all(clear) {
+                continue;
+            }
+            let old = walk(from, to);
+            let flat = |r: &[[f64; 3]]| r.iter().map(|p| [p[0], p[2]]).collect::<Vec<V>>();
+            let more = |other: &[V]| crossings(&line, other) > crossings(&old, other);
+            let others = (roads.iter().enumerate()).filter(|(k, _)| *k != i);
+            if [flat(&road.points[..head]), flat(&road.points[tail..])]
+                .into_iter()
+                .chain(others.map(|(_, r)| flat(&r.points)))
+                .any(|other| more(&other))
+            {
+                continue;
+            }
+            widest = Some((laid, to + longer, held_to));
+            if held_to >= least {
+                break;
+            }
+        }
+        Ok(widest)
+    }
+}
+
+/// Lays the bends of `roads` that are tighter than they may be again, and
+/// answers for each road where it still is, and the radius there.
+pub(super) fn bends(
+    g: &Grid,
+    n: &Network,
+    places: &[usize],
+    approaches: &[Approach],
+    roads: &mut [Road],
+) -> Result<Vec<Tight>, String> {
+    let mut joiner = Joiner::new(g, n, places);
+    let radius = joiner.radius;
+    if radius <= 0.0 {
+        return Ok(vec![Vec::new(); roads.len()]);
+    }
+    let near = near(g, n);
+    let least = 0.97 * radius;
+    let whole = |curve: &Curve| tight(curve, [0.0, curve.length().into()], fine(radius), least);
+    let mut left = Vec::with_capacity(roads.len());
+    for i in 0..roads.len() {
+        roads[i].join_repeats();
+        if roads[i].points.len() < 2 {
+            left.push(Vec::new());
+            continue;
+        }
+        let mut done = 0.0;
+        // A road laid again may be shorter, and a bend come up twice: no more
+        // of them than there is room for along it.
+        let most = f64::from(curve(&roads[i], PathKind::CatmullRom)?.length()) / radius;
+        for _ in 0..=most as usize {
+            let curve = curve(&roads[i], PathKind::CatmullRom)?;
+            let Some(bend) = whole(&curve).into_iter().find(|t| t.at > done) else {
+                break;
+            };
+            done = bend.to;
+            let along = distances(&curve, &roads[i].points);
+            if !along.is_sorted() {
+                break;
+            }
+            let mut widest: Option<(Road, f64, f64)> = None;
+            for tenths in (1..=10).rev() {
+                joiner.radius = radius * f64::from(tenths) / 10.0;
+                for span in joiner.spans(roads, i, &curve, &along, approaches, near) {
+                    let has = widest.as_ref().map_or(bend.radius, |w| w.2);
+                    if span.ends[0] > bend.to
+                        || span.ends[1] < bend.from
+                        || 0.97 * joiner.radius <= has
+                    {
+                        continue;
+                    }
+                    let laid = joiner.round(roads, i, &curve, &along, &span, &bend)?;
+                    widest = laid.filter(|l| l.2 > has).or(widest);
+                }
+            }
+            if let Some((road, end, _)) = widest {
+                (roads[i], done) = (road, end);
+            }
+        }
+        let curve = curve(&roads[i], PathKind::CatmullRom)?;
+        // Two of them as near as one bend are one, as tight as the tighter.
+        let mut still: Vec<Kink> = Vec::new();
+        for t in whole(&curve) {
+            match still.last_mut() {
+                Some(l) if t.from - l.to < 2.0 * radius => {
+                    l.to = t.to;
+                    if t.radius < l.radius {
+                        (l.at, l.radius) = (t.at, t.radius);
+                    }
+                }
+                _ => still.push(t),
+            }
+        }
+        left.push((still.iter().map(|t| (pose(&curve, t.at).at, t.radius))).collect());
     }
     Ok(left)
 }
