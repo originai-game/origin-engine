@@ -75,6 +75,8 @@ node_modules/
 /assets/textures/flora/seedgrass.png
 /assets/textures/ground/cobble-normal.jpg
 /assets/textures/ground/cobble.webp
+/assets/textures/ground/firn-normal.jpg
+/assets/textures/ground/firn.webp
 /assets/textures/ground/loose-normal.jpg
 /assets/textures/ground/loose.webp
 /assets/textures/ground/mud-normal.jpg
@@ -85,6 +87,12 @@ node_modules/
 /assets/textures/ground/rut.webp
 /assets/textures/ground/scree-normal.jpg
 /assets/textures/ground/scree.webp
+/assets/textures/ground/slush-normal.jpg
+/assets/textures/ground/slush-rut-normal.jpg
+/assets/textures/ground/slush-rut.webp
+/assets/textures/ground/slush.webp
+/assets/textures/ground/thaw-normal.jpg
+/assets/textures/ground/thaw.webp
 /assets/textures/ground/track-normal.jpg
 /assets/textures/ground/track.webp
 /assets/textures/ground/tussock-normal.jpg

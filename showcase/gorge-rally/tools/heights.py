@@ -139,6 +139,10 @@ sag = ease(70, br, np.abs(steps - at_bog)); grade = grade * (1 - sag) + blevel *
 near_road, along = line_field(np.column_stack([line[::4], grade[::4]]), X, Z)
 bank = ease(15, 4.8, near_road + 2.2 * noise(X.shape, 26, 15, 3, 0.5) * ease(4, 9, near_road)) * inside
 h = h * (1 - bank) + along * bank
+# The snow at the valley's head: a pack as deep as a knee in drifts, cut down to the road and banked along it.
+lies = ease(stage["snow"] + 22, stage["snow"] - 30, Z + 16 * noise(X.shape, 70, 21, 4, 0.5)) * inside
+off_road = near_road + 0.7 * noise(X.shape, 9, 22, 3, 0.5)
+h += lies * (ease(4.0, 6.0, off_road) * (0.42 + 0.22 * noise(X.shape, 26, 23, 4, 0.5)) + 0.34 * np.exp(-((off_road - 5.4) / 0.95) ** 2) * (1 + 0.6 * noise(X.shape, 7, 24, 2)))
 # Its rim goes down through the far map's ground, which carries on past it.
 h -= 7 * ease(48, 0, edge)
 
