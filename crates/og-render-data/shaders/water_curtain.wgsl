@@ -108,6 +108,22 @@ fn vs_curtain(in: CurtainIn) -> CurtainOut {
   return o;
 }
 
+// The local lights on broken water at `p` seen along `v`, as a matte piece of albedo 1 that lets half through would
+// send them on.
+fn spray_lamps(pixel: vec2<f32>, p: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
+  var sum = vec3<f32>(0.0);
+  if (OG_LOCAL_LIGHTS) {
+    let lights = frame_lights(pixel, p);
+    for (var k = 0u; k < lights.y; k++) {
+      let one = frame_light(lights, k);
+      let r = local_reach(one, 1.0, p, v);
+      if (!r.lit) { continue; }
+      sum += r.radiance * light_visibility(ShadowLight(one, false), p, r.l, INTEGRATED) * (0.75 + 0.25 * dot(r.l, v));
+    }
+  }
+  return sum / PI;
+}
+
 @fragment
 fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   // The water's own coordinates, and how much of them a pixel covers (every derivative here, before any branch).
@@ -212,7 +228,7 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   let near_side = max((toward + 0.35) / 1.35, 0.0) * back_share;
   let far_side = max(-dot(ng, l), 0.0) * through_share;
   let hollow = mix(0.7, 1.0, clamp(streak + air * (0.45 * thread * thread_resolved + 0.6 * packet), 0.0, 1.0));
-  let white = water.body.foam_color.rgb * hollow * (sun_e * ((near_side + far_side) / PI) + around * (1.0 - direct));
+  let white = water.body.foam_color.rgb * hollow * (sun_e * ((near_side + far_side) / PI) + (around + spray_lamps(px, p, v)) * (1.0 - direct));
 
   // The clear water: what lies behind, bent by the face and seen through the water's path; the light it scatters;
   // its reflection and the key light's highlight.
