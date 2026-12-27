@@ -1145,19 +1145,19 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   // ── PWA ──────────────────────────────────────────────────────────────
   // The shared Stage origin installs no service worker.
   if (config.serviceWorker && !harness && !stageSelf) {
-    // The variant the engine booted, which the service worker caches whole (sw.ts `og-cache`).
+    // The variant the engine booted, which the service worker caches whole (sw.ts `og-cache`), and what it fetched since.
     const booted = lanes.on ? ["origin-engine-lanes.js", "origin-engine-lanes_bg.wasm"] : ["origin-engine.js", "origin-engine_bg.wasm"];
-    void installPwa(player.framed, log, booted.map(at));
+    void installPwa(player.framed, log, async () => [...booted.map(at), ...((await shell.call("fetched")) as string[])]);
   }
   return { shell, config };
 }
 
 /**
- * Register the service worker and, once it is active, have it cache the
- * engine variant this page booted (`booted`: its files' URLs), whatever it
- * guessed when it installed; show the install hint only when the criteria hold.
+ * Register the service worker and, once it is active, have it cache what this
+ * page `used` (URLs): the engine variant it booted, whatever the worker
+ * guessed when it installed, and the files fetched before it was there; show the install hint only when the criteria hold.
  */
-async function installPwa(framed: boolean, log: LogTail, booted: readonly string[]): Promise<void> {
+async function installPwa(framed: boolean, log: LogTail, used: () => Promise<string[]>): Promise<void> {
   if (!("serviceWorker" in navigator) || !isSecureContext) return;
   try {
     await navigator.serviceWorker.register("./sw.js", { scope: "./" });
@@ -1166,7 +1166,7 @@ async function installPwa(framed: boolean, log: LogTail, booted: readonly string
     return;
   }
   void navigator.serviceWorker.ready
-    .then((reg) => reg.active?.postMessage({ type: "og-cache", files: booted }))
+    .then(async (reg) => reg.active?.postMessage({ type: "og-cache", files: await used() }))
     .catch((e) => log.push([`warn: service worker: ${e instanceof Error ? e.message : String(e)}`]));
   const standalone = matchMedia?.("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
   const manifest = document.querySelector('link[rel="manifest"]');
