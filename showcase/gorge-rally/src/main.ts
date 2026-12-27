@@ -49,6 +49,6 @@ export default og.game({
   ui: (world) => mountUi(world, { topStart: Clock, top: Notes, bottom: () => Progress({}), bottomEnd: Dash }),
   facts: (world) => {
     const r = must(world.resource(Rally)), ride = must(world.resource(Ride));
-    return { phase: r.phase, along: r.along, off: r.off, split: r.split, clock: r.clock, left: r.left, penalty: r.penalty, depth: ride.depth, surface: ride.surface };
+    return { phase: r.phase, along: r.along, off: r.off, split: r.split, clock: r.clock, left: r.left, penalty: r.penalty, depth: ride.depth, surface: ride.surface, mud: must(world.get(world.find("car")!, og.Weathered)).mud };
   },
 });
