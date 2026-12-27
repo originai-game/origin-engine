@@ -494,7 +494,9 @@ impl crate::RenderBackend for Watch {
         let t = &scene.world.terrains;
         let shown = t.iter().filter(|t| t.visible).map(|t| t.terrain).collect();
         let grown = scene.world.grass.iter().map(|g| &t[g.terrain]);
-        let grown = grown.filter(|t| t.visible).map(|t| t.terrain).collect();
+        let mut grown: Vec<_> = grown.filter(|t| t.visible).map(|t| t.terrain).collect();
+        // A meadow is several fields.
+        grown.dedup();
         *self.0.borrow_mut() = (shown, grown);
         Ok(())
     }
