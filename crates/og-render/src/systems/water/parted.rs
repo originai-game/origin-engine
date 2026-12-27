@@ -1,8 +1,9 @@
 //! The water that what goes through it throws ([`WaterCut::through`]): a sheet
-//! to either side of a bow, one out from under each wheel and what its tread
-//! flings up behind, what an edge that comes down on it drives out (a hull that
-//! slams; what falls in from over it is [`super::plunge`]'s), and the drips of
-//! what came out ([`WaterWakes::drips`]).
+//! to either side of a bow, one out from under each wheel, what the wheels that
+//! go first push up before them and what a tread flings up behind, what an edge
+//! that comes down on it drives out (a hull that slams; what falls in from over
+//! it is [`super::plunge`]'s), and the drips of what came out
+//! ([`WaterWakes::drips`]).
 //! Each is one emitter that goes along with the thing, thrown by the cut
 //! alone: how fast it goes, how deep and how wide, whatever it is.
 
@@ -32,6 +33,10 @@ const VEILS: f32 = 320.0;
 const DRIPS: f32 = 120.0;
 const FLIGHT: f32 = 1.3;
 const FALL: f32 = 0.45;
+/// The water a wheel drives out in a second (m³) that makes one full sheet, and
+/// the most sheets' worth of drops it throws.
+const DRIVES: f32 = 0.05;
+const FULLEST: f32 = 4.0;
 /// Nothing comes down faster than this (m/s).
 const CLOSES: f32 = 30.0;
 
@@ -40,6 +45,8 @@ const DRIP: u64 = 3;
 const SLAMS: u64 = 4;
 /// Added to one of those for the veil of finer water round its drops.
 const VEIL: u64 = 8;
+/// What the first wheels push up before them, past all of those with their veils.
+const BOW: u64 = 16;
 
 #[derive(Default)]
 pub(super) struct Parted {
@@ -62,6 +69,17 @@ struct Throw {
     share: f32,
     radius: f32,
     size: f32,
+}
+
+impl Throw {
+    fn slams(&self) -> bool {
+        (SLAMS..VEIL).contains(&self.kind)
+    }
+
+    /// The largest `share` of its kind.
+    fn fullest(&self) -> f32 {
+        if self.slams() { 1.0 } else { FULLEST }
+    }
 }
 
 impl WaterRenderer {
@@ -267,8 +285,13 @@ fn throws(c: &WaterCut, middle: Vec2) -> impl Iterator<Item = Throw> + use<> {
     // Slower than waves go in water so deep, it is let by; faster, it is
     // thrown.
     let froude = speed / (GRAVITY * deep.max(0.02)).sqrt();
-    // A wheel hub-deep parts all a sheet holds.
-    let full = (deep * wide / 0.04).sqrt().min(1.0);
+    // A hull parts all a sheet holds soon; a wheel, narrow as it is, by how
+    // much water it runs through.
+    let full = if c.part > 0 {
+        (2.0 * wide * deep * speed / DRIVES).min(FULLEST)
+    } else {
+        (deep * wide / 0.04).sqrt().min(1.0)
+    };
     // Nor does an edge that is out of the water.
     let sides = [c.axis, -c.axis, c.axis.perp(), -c.axis.perp()];
     let ahead = (0..4).max_by(|a, b| sides[*a].dot(way).total_cmp(&sides[*b].dot(way)));
@@ -276,7 +299,9 @@ fn throws(c: &WaterCut, middle: Vec2) -> impl Iterator<Item = Throw> + use<> {
     let wet = if c.part > 0 { 1.0 } else { wet };
     let share = ((froude - 0.8) / 1.6).clamp(0.0, 1.0) * full * wet;
     let size = (deep / 0.25).sqrt().clamp(0.4, 1.6);
-    let out = speed.min(18.0) * 0.5;
+    // What a narrow wheel drives out at speed tears finer than off a hull.
+    let size = if c.part > 0 { 0.6 * size } else { size };
+    let out = speed.min(18.0) * if c.part > 0 { 0.6 } else { 0.5 };
     let (level, front) = (c.level, c.centre + way * long);
     let sheet = move |kind: u64, side: f32| Throw {
         kind,
@@ -295,6 +320,17 @@ fn throws(c: &WaterCut, middle: Vec2) -> impl Iterator<Item = Throw> + use<> {
     } else {
         [Some(sheet(0, -1.0)), Some(sheet(1, 1.0))]
     };
+    // The wheels that go first shove a roll of it along before them; those
+    // behind run where they have parted it.
+    let leads = wheel && way.dot(c.centre - middle) > -0.1;
+    let bow = leads.then(|| Throw {
+        kind: BOW,
+        from: front.extend(level).xzy(),
+        velocity: (way * 1.35).extend(0.28).xzy() * speed.min(18.0),
+        share,
+        radius: 1.6 * wide,
+        size,
+    });
     // What the tread carries leaves it some 40 degrees past the ground.
     let tail = (wheel && c.rim.abs() > 2.0).then(|| {
         let forward = c.axis.perp() * c.rim.signum();
@@ -310,20 +346,26 @@ fn throws(c: &WaterCut, middle: Vec2) -> impl Iterator<Item = Throw> + use<> {
             size: 0.8 * size,
         }
     });
-    sheets.into_iter().flatten().chain(tail)
+    sheets.into_iter().flatten().chain(bow).chain(tail)
 }
 
 fn sheet(t: &Throw, share: f32, white: f32) -> ParticleEmitter {
     let speed = t.velocity.length().max(0.1);
-    let rate = share * if t.kind >= SLAMS { SLAM } else { SHEET };
+    let rate = share * if t.slams() { SLAM } else { SHEET } * t.fullest();
     let flight = (2.2 * t.velocity.y / GRAVITY).clamp(0.2, FLIGHT);
     // What parts at an edge leaves it all one way and as fast, so it hangs
     // together as a sheet; what is flung or driven out scatters.
-    let (angle_degrees, slowest) = if t.kind < 2 { (7.0, 0.7) } else { (20.0, 0.35) };
+    let (angle_degrees, slowest) = if t.kind < 2 {
+        (7.0, 0.7)
+    } else if t.kind == BOW {
+        (24.0, 0.6)
+    } else {
+        (20.0, 0.35)
+    };
     ParticleEmitter {
         max_particles: (rate * FLIGHT).ceil() as u32,
         rate,
-        emission: t.share,
+        emission: t.share / t.fullest(),
         shape: EmitterShape::Cone {
             angle_degrees,
             radius: t.radius,
@@ -345,14 +387,15 @@ fn sheet(t: &Throw, share: f32, white: f32) -> ParticleEmitter {
 /// strokes along its way that overlap and thin as they spread, which make one
 /// sheet of them that opens outwards.
 fn veil(drops: &ParticleEmitter, t: &Throw, share: f32, white: f32) -> ParticleEmitter {
-    let rate = VEILS * share;
+    let rate = VEILS * share * t.fullest();
+    let size = t.size.max(0.8);
     ParticleEmitter {
         max_particles: (rate * FLIGHT).ceil() as u32,
         rate,
         speed: [0.9 * drops.speed[0], 0.85 * drops.speed[1]],
-        size: [0.22 * t.size, 0.5 * t.size],
+        size: [0.22 * size, 0.5 * size],
         size_over_life: Curve::new(&[(0.0, 0.5), (1.0, 2.2)]),
-        color: [1.0, 1.0, 1.0, 0.2 * white],
+        color: [1.0, 1.0, 1.0, 0.25 * white],
         gravity: -Vec3::Y * (0.75 * GRAVITY),
         drag: 1.0,
         wind: 0.6,
