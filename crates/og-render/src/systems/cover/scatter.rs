@@ -118,6 +118,8 @@ pub struct TerrainScatter {
     /// stands above it (og-cover's `depths`: open from a million either
     /// way, the least then taking ground no water lies over).
     pub water_depth: [f32; 2],
+    /// How far past either depth it fades out (m).
+    pub water_depth_fade: f32,
     /// The canopy it grows under, least and most (shares, 0 to 1), and
     /// how far past them it fades out: the share of the sky the crowns of
     /// the covers placed before it shut over a place (og-cover's
@@ -252,6 +254,7 @@ impl Default for TerrainScatter {
             footprint: 0.0,
             priority: 0,
             water_depth: [-og_cover::rules::OPEN_DEPTH, og_cover::rules::OPEN_DEPTH],
+            water_depth_fade: 0.0,
             shade: [0.0, 1.0],
             shade_fade: 0.0,
             moisture: [0.0, 1.0],
@@ -281,6 +284,7 @@ impl TerrainScatter {
             self.footprint,
             self.water_depth[0],
             self.water_depth[1],
+            self.water_depth_fade,
             self.shade[0],
             self.shade[1],
             self.shade_fade,
@@ -342,7 +346,7 @@ impl TerrainScatter {
                 threshold: q16(self.noise_threshold),
                 band: ONE / 10,
             }),
-            depth: og_cover::rules::depths(self.water_depth),
+            depth: og_cover::rules::depths(self.water_depth, self.water_depth_fade),
             shade: og_cover::rules::shares(self.shade, self.shade_fade),
             moisture: og_cover::rules::shares(self.moisture, self.moisture_fade),
             shape: Shape {

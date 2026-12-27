@@ -46,11 +46,12 @@ pub struct Rule {
     pub masks: Vec<Mask>,
     /// Circles, polygons and paths it grows nowhere in (CPU only).
     pub exclude: Vec<Exclusion>,
-    /// The depths of water it grows in, least and most (height units): the
-    /// water's level over its ground less the ground's height, negative
-    /// where the ground stands above it, [`DRY`] where no water lies over
-    /// it. [`ANY_DEPTH`]: everywhere.
-    pub depth: [i32; 2],
+    /// The depths of water it grows in, a band ([`crate::fixed::band`],
+    /// both its inner ends in it; height units): the water's level over its
+    /// ground less the ground's height, negative where the ground stands
+    /// above it, [`DRY`] where no water lies over it. Its fade is an edge,
+    /// as a layer's. [`ANY_DEPTH`]: everywhere.
+    pub depth: [i32; 4],
     /// The canopy it grows under: a band ([`crate::fixed::band`]) of the
     /// share of the sky the rules placed before it shut over the point
     /// ([`canopy`], Q16). `None`: any.
@@ -277,28 +278,30 @@ impl Box {
 pub const DRY: i32 = i32::MIN;
 
 /// The depth range of a rule the water does not bound.
-pub const ANY_DEPTH: [i32; 2] = [DRY, i32::MAX];
+pub const ANY_DEPTH: [i32; 4] = [DRY, DRY, i32::MAX, i32::MAX];
 
 /// The depth (m) a range given in metres is open from: a least depth of
 /// `-OPEN_DEPTH` or under takes dry ground too, a most of `OPEN_DEPTH` or
 /// over any depth.
 pub const OPEN_DEPTH: f32 = 1_000_000.0;
 
-/// A range of depths in metres as a rule keeps it (the host's, once).
-pub fn depths(metres: [f32; 2]) -> [i32; 2] {
+/// A range of depths and how far past it its band fades, in metres, as a
+/// rule keeps it (the host's, once).
+pub fn depths(metres: [f32; 2], fade: f32) -> [i32; 4] {
+    use crate::raster::height_of;
     let [lo, hi] = metres;
-    [
-        if lo > -OPEN_DEPTH {
-            crate::raster::height_of(lo)
-        } else {
-            DRY
-        },
-        if hi < OPEN_DEPTH {
-            crate::raster::height_of(hi)
-        } else {
-            i32::MAX
-        },
-    ]
+    let fade = fade.max(0.0);
+    let [a, b] = if lo > -OPEN_DEPTH {
+        [height_of(lo - fade), height_of(lo)]
+    } else {
+        [DRY; 2]
+    };
+    let [c, d] = if hi < OPEN_DEPTH {
+        [height_of(hi), height_of(hi + fade)]
+    } else {
+        [i32::MAX; 2]
+    };
+    [a, b, c, d]
 }
 
 /// The water over a ground: an endless sea's level and every other
@@ -622,9 +625,8 @@ fn suits(rule: &Rule, ground: &Ground, r: &Rasters, x: i32, z: i32, canopy: u32)
 /// edge there (Q16 both): zero in a hole, a mask, a clearing or water
 /// outside its depths; else its layer's presence (read on a triangular
 /// grid one edge width apart, at the warped point, capped at the root's
-/// own presence) times its cluster's,
-/// times its density. The edge is the presence times the cluster: a copy
-/// there grows that share of the way along its scale range.
+/// own presence) times its depths' fade and its cluster's, times its
+/// density. The edge is all but the density: a copy there grows that share of the way along its scale range.
 pub fn grows(
     rule: &Rule,
     prep: &Prepared,
@@ -649,10 +651,14 @@ pub fn grows(
     if ground.clearings.iter().any(|b| b.clears(x, y, z)) {
         return [0, 0];
     }
+    let mut shore = ONE;
     if rule.depth != ANY_DEPTH {
         let depth = ground.water.depth(x, y, z);
-        if depth < rule.depth[0] || depth > rule.depth[1] {
-            return [0, 0];
+        if depth < rule.depth[1] || depth > rule.depth[2] {
+            shore = band(depth, rule.depth);
+            if shore == 0 {
+                return [0, 0];
+            }
         }
     }
     let mut edge = match rule.presence {
@@ -688,6 +694,7 @@ pub fn grows(
             .clamp(0, local as i32) as u32
         }
     };
+    edge = qmul(edge, shore);
     if let Some(c) = rule.cluster {
         let n = noise::fbm(mix(prep.seed, 0x632b_e5ab), prep.cluster, x, z) as i32;
         let t = c.threshold as i32;
