@@ -19,7 +19,7 @@ macro_rules! input {
     ($(#[$doc:meta])* $name:ident { $($(#[$attr:meta])* $field:ident: $ty:ty),* $(,)? }) => {
         $(#[$doc])*
         #[derive(Deserialize, JsonSchema)]
-        #[schemars(crate = "og_core::reflect::source::schemars")]
+        #[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-order" = [$(stringify!($field)),*]))]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         pub struct $name { $($(#[$attr])* pub $field: $ty,)* }
     };
