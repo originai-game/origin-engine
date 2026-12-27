@@ -737,6 +737,15 @@ impl StandardMaterial {
         self.transparent != 0 || self.minWidth > 0.0
     }
 
+    /// Whether it is a surface light stops at: not one that blends (unless
+    /// `alphaTest` cuts it, as a leaf), refracts, or is drawn unlit as a
+    /// glow or a backdrop is.
+    pub fn is_solid(&self) -> bool {
+        self.unlit == 0
+            && !self.is_transmissive()
+            && (self.transparent == 0 || self.alphaTest > 0.0)
+    }
+
     /// Whether the dissolve discards pixels (shadows and the prepass must
     /// draw it with the material's shader too).
     pub fn dissolves(&self) -> bool {

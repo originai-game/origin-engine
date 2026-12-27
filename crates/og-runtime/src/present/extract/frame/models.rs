@@ -894,7 +894,9 @@ pub(super) fn meshes(
                     join,
                     ..og_render::InstanceFx::NONE
                 },
-                cast_shadows: r.cast,
+                cast_shadows: r.cast
+                    && (scene.standard_material(m))
+                        .is_some_and(og_render::StandardMaterial::is_solid),
                 receive_shadows: r.receive,
                 sway: 0.0,
             });
