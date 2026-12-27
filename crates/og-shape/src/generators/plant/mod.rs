@@ -30,6 +30,7 @@ mod clusters;
 mod crown;
 pub mod desc;
 mod grow;
+mod herbs;
 mod individuals;
 mod kinds;
 mod leaves;
@@ -43,6 +44,7 @@ mod wood;
 
 pub use clusters::{ATLAS_TEXELS, ATLAS_TILE, ATLAS_TILES};
 pub use desc::*;
+pub use herbs::{Herbs, herb_cards};
 pub use individuals::{Individual, individual};
 pub use kinds::{Kind, PlantLook};
 pub use outline::leaf_margin;
