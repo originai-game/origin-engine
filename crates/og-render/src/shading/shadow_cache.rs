@@ -313,7 +313,7 @@ pub(crate) fn hash_words(words: impl IntoIterator<Item = u32>) -> u64 {
 }
 
 /// The hash of an instance that casts no shadow.
-const NO_SHADOW: u64 = 0;
+pub(crate) const NO_SHADOW: u64 = 0;
 
 /// What a sorted instance's shadow is drawn from, as [`ShadowCache::split`]
 /// reads it: its GPU transform, sway, mesh and material, and the mesh's and

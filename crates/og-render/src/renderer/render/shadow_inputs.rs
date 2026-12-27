@@ -174,11 +174,6 @@ impl Renderer {
             for b in batches.iter().filter(|b| b.cast && kept(b)) {
                 inside[b.first as usize..(b.first + b.count) as usize].fill(true);
             }
-            if still {
-                for &k in unquiet {
-                    inside[k as usize] = false;
-                }
-            }
             frustum.test_spheres(&mut inside, spheres);
             let moves = |(b, &moving): (&Batch, &bool)| {
                 moving
@@ -190,11 +185,20 @@ impl Renderer {
             // Whatever their order: a fade moves its instances to runs of
             // their own and back. And whatever their levels of detail, which
             // the camera switches as it moves: each covers the same ground.
-            let casters = inside
+            let surfaces = self.shadows.shadow_hashes.surfaces();
+            let mut casters = inside
                 .iter()
-                .zip(self.shadows.shadow_hashes.surfaces())
+                .zip(surfaces)
                 .filter(|&(&visible, _)| visible)
                 .fold(0u64, |sum, (_, &h)| sum.wrapping_add(h));
+            // One held counts as there, wherever: gone, it leaves the map.
+            if still {
+                for &k in unquiet.iter().filter(|&&k| inside[k as usize]) {
+                    let h = surfaces[k as usize];
+                    let there = u64::from(h != shadow_cache::NO_SHADOW);
+                    casters = casters.wrapping_sub(h).wrapping_add(there);
+                }
+            }
             let terrains = scene
                 .world
                 .terrains

@@ -71,6 +71,11 @@ impl SurfaceWeather {
         }
     }
 
+    /// Whether no rain or snow lies on them or falls: dust may.
+    pub(crate) fn dry(&self) -> bool {
+        self.wetness.max(self.puddles).max(self.snow).max(self.rain) <= 0.0
+    }
+
     /// The frame uniform's rows (`frame.weather`, `frame.weather_look`,
     /// `frame.weather_dust`, `frame.weather_depth`).
     pub(crate) fn gpu(&self) -> [[f32; 4]; 4] {
