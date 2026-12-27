@@ -373,15 +373,22 @@ fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> PrepassTarg
   // the copy (none unlit).
   var reflectivity = 0.0;
   // Wet copies and the puddles on them as the lit pass shades them
-  // (weather_surface.wgsl weather_gloss), so reflections see them.
+  // (weather_surface.wgsl weather_gloss), so reflections see them. Not a
+  // leaf's: it is too small and rough for a reflection to show its wet.
   let unlit = (u32(material.flags.w) & 2u) != 0u;
   if (!unlit) {
     let mr = scatter_mr(h, params);
     let wet = wet_decal_gloss(in.clip.xy, in.world, n, geo_n, mr.y);
-    let g = weather_gloss(wet.w, mr.x, wet.xyz, geo_n, in.world, scatter_cavity(in.uv), material.uv[3].w, WEATHER_STANDS);
-    let roughness = specular_aa(g.s.roughness, dpdxFine(geo_n), dpdyFine(geo_n));
-    reflectivity = reflectivity_bits(roughness, g.s.metallic);
-    o.gbuffer = vec4<f32>(oct_encode(g.n), md.xy);
+    var gloss = vec2<f32>(wet.w, mr.x);
+    n = wet.xyz;
+    if (!leaf_lit()) {
+      let g = weather_gloss(gloss.x, gloss.y, n, geo_n, in.world, scatter_cavity(in.uv), material.uv[3].w, WEATHER_STANDS);
+      gloss = vec2<f32>(g.s.roughness, g.s.metallic);
+      n = g.n;
+    }
+    let roughness = specular_aa(gloss.x, dpdxFine(geo_n), dpdyFine(geo_n));
+    reflectivity = reflectivity_bits(roughness, gloss.y);
+    o.gbuffer = vec4<f32>(oct_encode(n), md.xy);
   }
   o.depth = vec4<f32>(dot(in.world - frame.view_pos.xyz, frame.view_forward.xyz), prepass_material(reflectivity), 0.0, 1.0);
   // The material's outline (the style's, material.rs), as a clump: round
