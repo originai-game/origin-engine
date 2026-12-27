@@ -78,8 +78,18 @@ impl FrameEffects {
 }
 
 impl Renderer {
+    /// Whether water may strike the lens: it rains, or the wind drove a
+    /// fall's mist at it in the last frame.
+    pub(super) fn lens_struck(&self, scene: &RenderScene) -> bool {
+        let sky = &scene.atmosphere;
+        sky.surface_weather
+            .or(sky.falling)
+            .is_some_and(|w| w.rain > 0.0)
+            || (self.world.water.get()).is_some_and(|w| w.driven() != glam::Vec3::ZERO)
+    }
+
     /// The rain on the frame's lens: its drops land where the weather's rain
-    /// does (post/lens_rain.rs).
+    /// does (post/lens_rain.rs). None on a dry one.
     pub(super) fn frame_lens_rain(
         &self,
         scene: &RenderScene,
@@ -90,6 +100,8 @@ impl Renderer {
                 && !orthographic
                 && self.info.tier == Tier::Full
                 && self.info.caps.contains(Caps::COMPUTE)
+                && (self.lens_struck(scene)
+                    || (self.post.lens_rain).wet(scene.frame.tick, scene.frame.tick_rate))
         })
     }
 
