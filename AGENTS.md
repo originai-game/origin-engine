@@ -20,7 +20,8 @@ repository holds no manuals.
     and the launcher's install events.
 - Author documentation is `og api` and command help; add no manuals or skills.
 - `showcase/` stands apart: no command, check or release reads it, and it is
-  no example to copy. `showcase/check.sh` runs its games by hand.
+  no example to copy. A landing never runs its games or waits for them:
+  whoever changes a game runs `showcase/check.sh` on it by hand.
 
 ## Principles
 
