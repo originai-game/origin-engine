@@ -109,6 +109,10 @@ const DAMP_OVER_FILM: f32 = 2.0;
 /// A still body's meniscus and lap (m): the least wet height of a shore.
 const LAP: f32 = 0.03;
 
+/// How far up what a lake's ground draws up of it (`LakeForm::seep`) still
+/// lies on it as a film.
+const SEEP_FILM: f32 = 0.1;
+
 /// Side resolution of the seabed sea's mask (`FrameUniform::shore_mask`:
 /// 64 × 64 × 16 bits).
 const MASK_RES: usize = 64;
@@ -140,6 +144,11 @@ pub(crate) fn shores(
         .filter(|(_, b)| !matches!(b.form, WaterForm::River(_)))
         .map(|(i, b)| {
             let (_, at, mut lo, mut hi) = super::extent::surface(b);
+            // What the ground draws up glosses the lowest of it alone.
+            let seep = match &b.form {
+                WaterForm::Lake(l) => l.seep,
+                _ => 0.0,
+            };
             let (gate, film) = match masked {
                 Some((m, s)) if m == i => {
                     (lo, hi) = seabed_rect(s);
@@ -147,7 +156,7 @@ pub(crate) fn shores(
                 }
                 _ => {
                     let h = super::waves::significant_height(b, wind);
-                    (GATE_RECT, 0.5 * (LAP + 0.5 * h))
+                    (GATE_RECT, 0.5 * (LAP + 0.5 * h) + SEEP_FILM * seep)
                 }
             };
             let p = Vec2::new(eye.x, eye.z);
@@ -155,7 +164,14 @@ pub(crate) fn shores(
             (
                 off,
                 [
-                    [at.y, film * DAMP_OVER_FILM + b.soaked, film, gate],
+                    [
+                        at.y,
+                        film * DAMP_OVER_FILM
+                            + b.soaked
+                            + (1.0 - SEEP_FILM * DAMP_OVER_FILM) * seep,
+                        film,
+                        gate,
+                    ],
                     [lo.x, lo.y, hi.x, hi.y],
                 ],
             )
