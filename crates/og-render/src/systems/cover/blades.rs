@@ -241,19 +241,17 @@ impl Grass {
 
     /// A blade's area over a pointed blade's as wide at its root: its
     /// taper (cover_blades_vertex.wgsl `grass_vertex`: its width falls to
-    /// `tip_width` by t^1.4 up it), and a crossed pair shows about 1.4 of
-    /// one blade from any side. A textured blade's outline is its
-    /// texture's, which is not known here: it is taken to hide what a
-    /// pointed blade as wide does. What the field's canopy and its cover of
-    /// the ground scale by.
-    pub(crate) fn area(&self) -> f32 {
-        let tip = if self.texture.is_some() {
-            0.0
-        } else {
-            self.tip_width.clamp(0.0, 1.0)
+    /// `tip_width` by t^1.4 up it) or, textured, the share of its card its
+    /// picture keeps (a pointed blade's where the scene does not know it),
+    /// and a crossed pair shows about 1.4 of one blade from any side. What
+    /// the field's canopy and its cover of the ground scale by.
+    pub(crate) fn area(&self, scene: &crate::RenderScene) -> f32 {
+        let taper = |tip: f32| 1.0 - (1.0 - tip) / 2.4;
+        let own = match self.texture {
+            Some(t) => scene.texture_kept(t).unwrap_or(taper(0.0)),
+            None => taper(self.tip_width.clamp(0.0, 1.0)),
         };
-        let pointed = 1.0 - 1.0 / 2.4;
-        (1.0 - (1.0 - tip) / 2.4) / pointed * if self.crossed { 1.4 } else { 1.0 }
+        own / taper(0.0) * if self.crossed { 1.4 } else { 1.0 }
     }
 
     /// The size (m) of the patches its tone varies in: six clumps, as the

@@ -375,7 +375,11 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
         + contact_visibility(0.0, true, pixel - d)
         + contact_visibility(0.0, true, pixel + vec2f(d.x, -d.y))
         + contact_visibility(0.0, true, pixel + vec2f(-d.x, d.y)));
-      shadow = contact * sun_visibility(p, n, true) * canopy;
+      shadow = contact * sun_visibility(p, n, true);
+      // A blade is narrower than a cascade's texel, so the canopy stands in
+      // for those over it. A card is not: the cascades it casts into hold
+      // the field, and it is not counted twice.
+      if (grass.style.z < 0.5 || cascade_index(p) >= grass.rows.w) { shadow *= canopy; }
     }
   }
   // The sun under the frame's material style (lighting.wgsl style_sun), as
