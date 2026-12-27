@@ -593,9 +593,9 @@ pub fn og_node_frame_kind(engine: u32, kind: String) -> napi::Result<()> {
     Ok(())
 }
 
-/// `og run --capture-only`: frames step the ticks and draw nothing; the
-/// script's screenshots and frame checks are probe captures, the PNGs a
-/// run drawing every frame takes (og-runtime's `set_capture_only`).
+/// `og run --capture-only`: the script's screenshots and frame checks are
+/// probe captures, and between them only the frames those need are drawn
+/// (og-runtime's `set_capture_only`).
 #[napi(js_name = "og_node_capture_only")]
 pub fn og_node_capture_only(engine: u32, on: bool) {
     og_runtime::set_capture_only(engine, on);

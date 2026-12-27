@@ -224,7 +224,7 @@ const tick = (): number => engine.probe.tick();
 // its tick in either direction; neither recording time nor commands rewind.
 let elapsed = 0;
 
-/** Simulate to recording step `t` without drawing. */
+/** Simulate to recording step `t`, drawing only what its picture needs. */
 function simulate(t: number): void {
   extras.og_node_capture_only(engine.id, true);
   try {

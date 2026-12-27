@@ -19,6 +19,17 @@ pub(crate) fn visual(simulation: crate::host::wire::Simulation) -> bool {
     simulation == crate::host::wire::Simulation::Visual
 }
 
+/// Whether the renderer simulates a body of the world.
+pub(super) fn any_visual(world: &World, l: &super::AtmoLayouts) -> bool {
+    (read_rows::<record::Cloth>(world, l.cloth.as_ref()).iter()).any(|(_, r)| visual(r.simulation))
+        || (read_rows::<record::SoftBody>(world, l.soft.as_ref()).iter())
+            .any(|(_, r)| visual(r.simulation))
+        || (read_rows::<record::Garment>(world, l.garment.as_ref()).iter())
+            .any(|(_, r)| visual(r.simulation))
+        || (read_rows::<record::Fluid3D>(world, l.fluid3d.as_ref()).iter())
+            .any(|(_, r)| visual(r.simulation))
+}
+
 /// The GPU solver's small steps per tick for a row's `substeps` and
 /// `iterations`: twice their product, so its one pass a step converges as
 /// the tick's iterations would (Macklin et al. 2019).
