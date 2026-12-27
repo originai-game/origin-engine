@@ -86,7 +86,7 @@ export function startRutBanks(world: World): void {
     const first = positions.length / 3, rows = Math.floor((to - from) / STEP);
     for (let r = 0; r <= rows; r++) {
       const d = from + r * STEP, p = pointAt(world, d), h = headingAt(world, d), cos = Math.cos(h), sin = Math.sin(h);
-      const swell = Math.max(0, 0.55 + 0.9 * at(p.x + rut * 31, p.z + side * 17, 2.6)) * Math.min(1, (d - from) / 5, (to - d) / 5);
+      const swell = Math.max(0, 0.3 + 1.3 * at(p.x + rut * 31, p.z + side * 17, 2.6)) * Math.min(1, (d - from) / 5, (to - d) / 5);
       const wander = 0.09 * at(p.x + side * 9, p.z + rut * 13, 1.7), wide = 0.3 + 0.22 * swell;
       for (let a = 0; a <= ACROSS; a++) {
         // Steep towards the wheel that pushed it up, falling away outside.
