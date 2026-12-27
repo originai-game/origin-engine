@@ -17,8 +17,8 @@ use og_render::{RenderDesc, RenderScene};
 use og_runtime::{
     Dispatch, Fetch, Hooks, RenderBackend, og_engine_create, og_engine_frame,
     og_engine_write_resource, og_game_game, og_host_begin_bundle, og_render_box_geometry,
-    og_render_standard_material, og_world_insert, og_world_spawn, render_desc, set_hooks,
-    set_render_backend,
+    og_render_standard_material, og_terrain_create, og_world_insert, og_world_spawn, render_desc,
+    set_hooks, set_render_backend,
 };
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -57,6 +57,8 @@ struct Look {
     lies: bool,
     /// How fast the wind its vegetation sways in blows.
     wind: Option<f32>,
+    /// Whether each sea has a floor its waves shoal over.
+    floors: Vec<bool>,
 }
 
 impl Look {
@@ -76,6 +78,12 @@ impl Look {
             clouds: (scene.atmosphere.clouds).map(|c| (c.low.coverage, c.shadows)),
             lies: scene.atmosphere.surface_weather.is_some(),
             wind: scene.atmosphere.wind.map(|w| w.speed),
+            floors: (scene.world.water.iter())
+                .filter_map(|w| match &w.form {
+                    og_render::WaterForm::Sea(sea) => Some(sea.shore.is_some()),
+                    _ => None,
+                })
+                .collect(),
         }
     }
 }
@@ -257,6 +265,35 @@ fn a_breeze_blows_over_a_lifelike_3d_world_alone_until_a_game_stills_it() {
     assert_eq!(wind(json!({}), &[toon]), None);
     assert_eq!(wind(flat(), &[]), None);
     assert_eq!(wind(flat(), &[turned()]), None);
+}
+
+#[test]
+fn a_sea_lies_on_the_terrain_that_reaches_under_it_unless_told_not_to() {
+    let floor = |level: f64, sea: Value| {
+        let (look, _) = drawn_after(json!({}), |engine| {
+            let land = json!({
+                "size": { "x": 8, "y": 8 }, "columns": 3, "rows": 3,
+                "heights": [-2.0, -2.0, -2.0, 0.0, 0.0, 0.0, 2.0, 2.0, 2.0],
+            });
+            let data = og_terrain_create(engine, Some(&wire(land))).unwrap().data;
+            let spawn = |y: f64, components: &[(&str, Value)]| {
+                let at = json!({ "position": { "x": 0, "y": y, "z": 0 } });
+                let e = og_world_spawn(engine, Some(&wire(at))).unwrap() as f64;
+                for (name, fields) in components {
+                    og_world_insert(engine, e, (*name).into(), Some(&wire(fields.clone())))
+                        .unwrap();
+                }
+            };
+            spawn(0.0, &[("og.Terrain", json!({ "data": data }))]);
+            spawn(level, &[("og.Water", json!({})), ("og.Sea", sea)]);
+        });
+        look.floors
+    };
+    assert_eq!(floor(0.0, json!({})), [true]);
+    // The ground's lowest point is 2 m down.
+    assert_eq!(floor(-1.9, json!({})), [true]);
+    assert_eq!(floor(-2.1, json!({})), [false]);
+    assert_eq!(floor(0.0, json!({ "shoals": false })), [false]);
 }
 
 #[test]

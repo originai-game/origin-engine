@@ -837,6 +837,12 @@ pub(crate) fn seabed_grid(
 }
 
 impl SeabedGrid {
+    /// The world height of its terrain's lowest ground.
+    pub(crate) fn lowest(&self, t: &TerrainState) -> f32 {
+        let low = t.loaded.get(self.index).map_or(0.0, |l| l.range().0);
+        self.m.transform_point3(Vec3::Y * low).y
+    }
+
     /// The world heights of its samples, row-major from `origin`.
     pub(crate) fn heights(&self, t: &TerrainState) -> Vec<f32> {
         let Some(terrain) = t.loaded.get(self.index) else {
