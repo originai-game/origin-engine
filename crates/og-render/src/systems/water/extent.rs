@@ -82,10 +82,16 @@ pub(crate) fn surface_near(body: &WaterBody, eye: Vec3) -> (f32, Vec2, Vec2) {
     (at.y, lo, hi)
 }
 
+/// How far a stream's level may stand from the one plane its reach is taken
+/// for (m). Taken for one plane, a whole sloping course stood metres over the
+/// land beside its lower end, and a dry road there was lit as a bed.
+const REACH_DROP: f32 = 0.5;
+
 /// The reach of `course` nearest `eye`: the water's level at its nearest
 /// point and the reach's xz extent, half its width about its points. A
-/// reach runs from the course's start or a fall's foot to the next fall's
-/// lip or the course's end. `None` for a course that is falls alone.
+/// reach runs both ways from there to a fall, to where the water stands
+/// [`REACH_DROP`] higher or lower, or to the course's end. `None` for a
+/// course that is falls alone.
 fn reach(course: &og_env::river::River, eye: Vec3) -> Option<(f32, Vec2, Vec2)> {
     let (points, widths) = (course.points(), course.widths());
     let lips: Vec<usize> = course.falls().iter().map(|f| f.point).collect();
@@ -101,17 +107,17 @@ fn reach(course: &og_env::river::River, eye: Vec3) -> Option<(f32, Vec2, Vec2)> 
         })
         .min_by(|a, b| a.2.total_cmp(&b.2))
         .map(|(i, level, _)| (i, level))?;
-    let first = lips
-        .iter()
-        .filter(|&&lip| lip < segment)
-        .max()
-        .map_or(0, |lip| lip + 1);
-    let last = lips
-        .iter()
-        .filter(|&&lip| lip > segment)
-        .min()
-        .copied()
-        .unwrap_or(points.len() - 1);
+    // On from the nearest stretch, to a fall or to where the water stands at another level.
+    let level_with = |i: &usize| (points[*i].y - level).abs() <= REACH_DROP;
+    let first = (0..segment)
+        .rev()
+        .take_while(|i| !lips.contains(i) && level_with(i))
+        .last()
+        .unwrap_or(segment);
+    let last = (segment + 2..points.len())
+        .take_while(|i| !lips.contains(&(i - 1)) && level_with(i))
+        .last()
+        .unwrap_or(segment + 1);
     let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
     for i in first..=last {
         let (at, half) = (
@@ -143,6 +149,19 @@ fn a_river_with_a_fall_is_the_reach_by_the_eye() {
     // Over the lip, as near the foot across the ground as the eye below was.
     let above = reach(&course, Vec3::new(1.0, 13.5, -31.0)).unwrap();
     assert_eq!(above, (12.0, Vec2::new(-2.0, -72.0), Vec2::new(2.0, -28.0)));
+}
+
+#[test]
+fn a_sloping_stream_is_level_only_near_the_eye() {
+    // A metre down in every 20, bending east on its way.
+    let points: Vec<Vec3> = (0..=20)
+        .map(|i| Vec3::new((i * i) as f32, 20.0 - i as f32 * 0.25, i as f32 * 5.0))
+        .collect();
+    let course = og_env::river::River::new(&points, 4.0, 1.5).unwrap();
+    let (level, lo, hi) = reach(&course, Vec3::new(0.0, 21.0, 0.0)).unwrap();
+    assert_eq!(level, 20.0);
+    // Two points down it stands half a metre lower; the land past that is not under it.
+    assert_eq!((lo, hi), (Vec2::splat(-2.0), Vec2::new(6.0, 12.0)));
 }
 
 /// The waterline finds the river it cuts where the tick has it, all over the
