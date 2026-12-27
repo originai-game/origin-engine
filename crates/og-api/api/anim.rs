@@ -7,6 +7,8 @@
         SkeletonAsset,
         ClipAsset,
         GraphAsset,
+        CrowdMakeup,
+        CrowdAnimation,
         Skeleton,
         BoneAttachment,
         AnimationPlayer,
@@ -14,6 +16,7 @@
         Flipbook,
         FlipbookEvent,
         graph,
+        crowdMakeup,
         setParams,
         gaitSpeed,
         turn,
@@ -23,6 +26,7 @@
         ClipInfo,
         Animation,
         GraphDesc,
+        CrowdMakeupDesc,
         FlipbookInfo
     )
 )]
@@ -39,6 +43,10 @@ pub struct ClipAsset;
 #[og::handle]
 pub struct GraphAsset;
 
+/// What a crowd is made of, from og.anim.crowdMakeup: og.CrowdAnimation.makeup.
+#[og::handle]
+pub struct CrowdMakeup;
+
 /// A SkeletonAsset handle field.
 #[og::column(array = Uint32Array, stride = 2, value = SkeletonAsset)]
 pub struct SkeletonAsset;
@@ -50,6 +58,10 @@ pub struct ClipAsset;
 /// A GraphAsset handle field.
 #[og::column(array = Uint32Array, stride = 2, value = GraphAsset)]
 pub struct GraphAsset;
+
+/// A CrowdMakeup handle field.
+#[og::column(array = Uint32Array, stride = 2, value = CrowdMakeup)]
+pub struct CrowdMakeup;
 
 /// What the root joint's motion does to the entity.
 pub enum RootMotion {
@@ -214,6 +226,8 @@ pub struct CrowdAnimation {
     #[og::max(2)]
     #[og::tunable]
     pub variation: f32,
+    /// What this one is dealt a body, helmet, armour, weapon, colours and dirt from (og.anim.crowdMakeup), by `seed`. 0: og.Model's own model as it is.
+    pub makeup: CrowdMakeup,
     /// Which individual this is: the same seed is the same one in every run. 0 takes the entity's own index, which a replay repeats; give a seed to one that is spawned again and must look the same.
     #[og::min(0)]
     pub seed: u32,
@@ -1505,6 +1519,99 @@ pub fn destroyGraph(
     /// The graph og.anim.graph answered.
     graph: GraphAsset,
 ) -> Result<Void> {
+}
+
+/// One body of a crowd: a skinned model.
+pub struct CrowdBody {
+    /// The model (og.load.gltf), with its own skeleton: a clip plays on it by name, its own clip of the name of og.CrowdAnimation.clip's, else that clip on its bones of the same names.
+    pub model: Asset,
+    /// How often it is dealt against the others; omitted is one.
+    #[og::optional]
+    pub weight: f32,
+}
+
+/// One thing a slot may hold: a helmet, a pauldron, a cloak, an axe.
+pub struct CrowdPiece {
+    /// The model (og.load.gltf). Without `bone` it is skinned to the body's own skeleton (the same joints and bind pose) and bends with it.
+    pub model: Asset,
+    /// The bone of the body it is fixed to, by name (Animation.nodes), as an og.BoneAttachment: a helmet to the head, a weapon to a hand.
+    #[og::optional]
+    pub bone: String,
+    /// Its place in the bone's frame (m); omitted is the bone itself.
+    #[og::optional]
+    pub position: Vector3,
+    /// Its turn in the bone's frame.
+    #[og::optional]
+    pub quaternion: Quaternion,
+    /// Its size; omitted is one.
+    #[og::optional]
+    pub scale: f32,
+    /// How often it is dealt against the slot's others that fit the body; omitted is one.
+    #[og::optional]
+    pub weight: f32,
+    /// The bodies it fits, by their place in `bodies`; omitted is all. List a piece again with another place for a body of another size.
+    #[og::optional]
+    pub bodies: List<u32>,
+    /// The body's materials it covers, by name, which are not drawn under it: the hair under a helmet, the axe a body was modelled with.
+    #[og::optional]
+    pub hides: List<String>,
+}
+
+/// One place on a body that differs from one of the crowd to the next: head, shoulders, back, right hand.
+pub struct CrowdSlot {
+    /// What it is, for messages.
+    pub name: String,
+    /// What it may hold: each of the crowd is dealt one that fits its body.
+    pub pieces: List<CrowdPiece>,
+    /// How often it holds nothing, against the pieces' weights; omitted is never.
+    #[og::optional]
+    pub none: f32,
+}
+
+/// The colours one material is dealt: skin tones, cloth dyes, hair, paint.
+pub struct CrowdColour {
+    /// The material's glTF name. All that has it on one body and its pieces takes the one colour.
+    pub material: String,
+    /// The colours (linear, 0 to 1 a channel), each multiplied with the material's own: paint what is to be coloured in a light grey.
+    pub colours: List<Color>,
+}
+
+/// What a crowd is made of.
+#[og::desc]
+pub struct CrowdMakeupDesc {
+    /// The bodies, one dealt to each: builds, faces, sexes, ages.
+    pub bodies: List<CrowdBody>,
+    /// What is put on them, a piece a slot.
+    pub slots: List<CrowdSlot>,
+    /// The colours dealt to materials by name.
+    pub colours: List<CrowdColour>,
+    /// The least and most a body's height is scaled by. The colliders do not follow.
+    #[og::default(0.975, 1.025)]
+    pub height: Vector2,
+    /// The least and most its breadth is scaled by, over its height.
+    #[og::default(0.96, 1.04)]
+    pub girth: Vector2,
+    /// The least and most mud on its feet and legs, 0 to 1: the more, the higher up it reaches.
+    pub mud: Vector2,
+    /// The least and most dust on all of it, 0 to 1.
+    pub dust: Vector2,
+}
+
+/// Declare once what a crowd is made of, for og.CrowdAnimation.makeup: some bodies, and slots of helmets, armour, clothes and weapons, colours for skin and cloth, and ranges of height, build and dirt. Each member is dealt its own by og.CrowdAnimation.seed, the same in every run, and keeps it at every distance: its cards far off show what it wears near by. Hundreds of unlike soldiers or villagers come of a few models: four bodies, five helmets and five weapons are a hundred.
+/// It is drawn in layers, one for its body and one for each piece it has on, and each layer with every other member's of the same model in one draw: what a frame costs grows with the models in the makeup, not with the ways they combine. Split a body's materials only where they need colours of their own: each coloured material is a layer more. Mud and dust turn on what og.Weathered draws with, for the whole frame.
+/// og.Model still names a model: what is drawn until the bodies are loaded, and what bounds and picking read.
+#[og::aliases(
+    "crowd, soldiers, army, troops, horde, mob, villagers, townspeople, different soldiers in a crowd, crowd variety, random outfits, modular characters, mix and match armour, helmets, weapons for a crowd, skin tones, character randomizer, NPC variation"
+)]
+#[og::returns(
+    "The makeup; the same desc again answers the same one. Refused without a body, for a model that is not loaded or has no skeleton, a bone or material a body lacks, or a skinned piece whose skeleton is not a body's."
+)]
+pub fn crowdMakeup(
+    /// The world whose crowds it is for.
+    world: World,
+    /// Bodies, slots, colours and ranges.
+    desc: CrowdMakeupDesc,
+) -> Result<CrowdMakeup> {
 }
 
 /// Set named `AnimationGraph` parameters on an entity, resolving each name to its 0..32 slot in the entity's graph asset. Numbers write `f32`, booleans write `0`/`1`, and `"trigger"` arms the slot's one-shot trigger bit (auto-consumed after transition evaluation).
