@@ -40,6 +40,7 @@ export interface UiElementFact {
   allowOverlap: boolean;
   opening: string;
   isVisual: boolean;
+  draws: boolean;
   isTouchControl: boolean;
   hasInteractiveFeedback: boolean;
   hasTooltip: boolean;

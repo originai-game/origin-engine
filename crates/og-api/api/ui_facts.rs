@@ -86,6 +86,8 @@ pub struct UiElementFact {
     pub opening: String,
     /// True when the element draws visible ink, fill, border, image, icon, line, or effect.
     pub isVisual: bool,
+    /// True when it or something in it draws: false for a zone that only takes touches.
+    pub draws: bool,
     /// True when this element is a touch control zone.
     pub isTouchControl: bool,
     /// True when interactive hover/press visual feedback is declared.

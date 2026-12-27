@@ -199,6 +199,7 @@ export function normalizeToUiFacts(frame: UiFacts | UiFrameSnapshot): UiFacts {
       allowOverlap: false,
       opening: typeof e.detail?.opening === "string" ? e.detail.opening : "",
       isVisual,
+      draws: e.detail?.draws !== false,
       isTouchControl,
       hasInteractiveFeedback,
       hasTooltip,
@@ -597,7 +598,8 @@ export function checkUiFacts(facts: UiFacts, cell: UiCell, opts: CheckOptions = 
   }
   for (const el of facts.elements) {
     if (el.modalDepth < topModalDepth) continue;
-    if (!el.focusable || el.disabled || el.isTouchControl || el.hasInteractiveFeedback) continue;
+    // What draws nothing has nothing to answer a press with.
+    if (!el.focusable || el.disabled || !el.draws || el.isTouchControl || el.hasInteractiveFeedback) continue;
     add("feedback", {
       paths: [el.path],
       rect: el.rect,
