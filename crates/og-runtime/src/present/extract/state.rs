@@ -268,6 +268,10 @@ pub(crate) struct RenderState {
     /// og.render.compile asked for the renderer's pipelines, and some are
     /// still to make: each frame makes a few ([`crate::present::loading`]).
     pub compile: bool,
+    /// Where few compile at once ([`RenderBackend::compiles_few`]), once
+    /// those are made and the game is played: the lit variants with every
+    /// feature, one at a time.
+    pub compile_rest: bool,
     /// The game waits for its loading ([`crate::present::loading`]).
     pub loading: bool,
     /// og.render.compile also asked for the work a played tick first
@@ -681,6 +685,7 @@ impl RenderState {
             origin_memo: og_render::OriginMemo::default(),
             reveal: Default::default(),
             compile: false,
+            compile_rest: false,
             loading: false,
             warm_tick: false,
             loaded: false,

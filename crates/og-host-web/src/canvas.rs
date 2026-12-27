@@ -614,10 +614,13 @@ impl RenderBackend for CanvasBackend {
         self.renderer
             .restore_state(og_render::RendererState::from_id(state));
     }
+    fn compiles_few(&self) -> bool {
+        true
+    }
     /// Asynchronous under `prewarm` too, and behind what a frame needs: the
     /// first frame is shown once the pipelines it asked for are made.
-    fn warm(&mut self) -> bool {
-        og_render::warming(|| self.renderer.warm())
+    fn warm(&mut self, full: bool) -> bool {
+        og_render::warming(|| self.renderer.warm(full))
     }
     fn presents(&self) -> bool {
         true

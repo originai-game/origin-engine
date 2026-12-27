@@ -19,6 +19,64 @@ fn draw(renderer: &mut Renderer, scene: &mut RenderScene) -> f32 {
     sum as f32 / (SIZE * SIZE) as f32
 }
 
+#[test]
+#[ignore = "requires GPU"]
+fn a_first_lamp_leaves_what_is_drawn_in_place_until_its_pipelines_are_made() {
+    let mut scene = RenderScene::new();
+    let slab = scene.add_mesh(shapes::cuboid(Vec3::new(40.0, 0.2, 40.0)));
+    let white = scene.add_material(Material::default());
+    scene.add_instance(slab, white, Mat4::from_translation(Vec3::Y * -2.0));
+    scene.lighting.light.intensity = 0.0;
+    scene.lighting.environment.intensity = 0.2;
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 1.5, 4.0),
+        ..Default::default()
+    };
+    scene.frame.display = true;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    scene.frame.awaited = true;
+    for _ in 0..3 {
+        // More than one: what is compiled ahead starts after the second frame.
+        for _ in 0..4 {
+            draw(&mut renderer, &mut scene);
+        }
+        settle();
+    }
+    while renderer.warm(false) {}
+    settle();
+    for _ in 0..8 {
+        draw(&mut renderer, &mut scene);
+    }
+    let before = draw(&mut renderer, &mut scene);
+    scene.lighting.lights.push(LightDesc {
+        position: Vec3::new(0.0, 0.5, 1.0),
+        intensity: 40.0,
+        range: 10.0,
+        ..Default::default()
+    });
+    let asked = pipeline_counts().0;
+    for _ in 0..4 {
+        let now = draw(&mut renderer, &mut scene);
+        assert_eq!(frame_skipped(), 0, "a draw was left out");
+        assert!(now > before - 1.0, "the slab went dark: {before} to {now}");
+    }
+    assert!(
+        pipeline_counts().0 > asked,
+        "the lamp's own were made ahead"
+    );
+    settle();
+    let mut lit = 0.0;
+    for _ in 0..8 {
+        lit = draw(&mut renderer, &mut scene);
+    }
+    assert!(lit > before + 4.0, "the lamp shows: {before} to {lit}");
+}
+
 /// Waits for every pipeline asked for so far.
 fn settle() {
     while pipeline_counts().0 != pipeline_counts().1 {
@@ -64,7 +122,7 @@ fn a_warmed_display_draws_the_first_lamp_on_water_and_the_first_waterline_at_onc
         }
         settle();
     }
-    while renderer.warm() {}
+    while renderer.warm(true) {}
     settle();
     let dark = draw(&mut renderer, &mut scene);
     scene.lighting.lights.push(LightDesc {
@@ -121,7 +179,7 @@ fn a_warmed_display_fades_its_first_character_without_a_new_pipeline() {
     for _ in 0..4 {
         draw(&mut renderer, &mut scene);
     }
-    while renderer.warm() {}
+    while renderer.warm(true) {}
     settle();
     draw(&mut renderer, &mut scene);
     settle();
