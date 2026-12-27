@@ -1190,6 +1190,28 @@ mod tests {
         assert!((whole / quarter - 4.0).abs() < 1e-4, "{quarter} {whole}");
     }
 
+    /// Wide cards among a meadow's blades leave it where it ended, and end
+    /// no farther themselves.
+    #[test]
+    fn a_field_of_cards_does_not_draw_the_meadow_farther() {
+        let budget = crate::VegetationBudget::of(crate::QualityPreset::High);
+        let mut s = scene(&[(Vec3::ZERO, 0.0)], Vec3::Y);
+        let alone = budget.meadow_reach(&s, 1000.0);
+        let texture = Some(s.add_texture(crate::TextureData::default()));
+        let cards = Grass {
+            texture,
+            width: 0.5,
+            ..Default::default()
+        };
+        s.world.grass.push(GrassDraw {
+            terrain: 0,
+            grass: cards,
+        });
+        assert!(alone < budget.blade_reach);
+        assert_eq!(budget.meadow_reach(&s, 1000.0), alone);
+        assert!(budget.cards_reach(&cards, 1000.0, alone) <= alone);
+    }
+
     fn add(s: &mut RenderScene, at: Vec3, height: f32) {
         let h = s.add_terrain(field(height));
         s.world.grass.push(GrassDraw {
