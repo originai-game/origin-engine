@@ -45,15 +45,27 @@ impl Individual {
     };
 
     pub fn of(seed: u64, variation: f32) -> Individual {
-        if variation.is_nan() || variation <= 0.0 {
+        Self::sized(seed, variation, None)
+    }
+
+    /// The same, its height and girth from `size` (the least and the most of
+    /// each: a makeup's) in the place of `variation`'s.
+    pub fn sized(seed: u64, variation: f32, size: Option<[[f32; 2]; 2]>) -> Individual {
+        let v = if variation > 0.0 {
+            variation.min(2.0)
+        } else {
+            0.0
+        };
+        if v == 0.0 && size.is_none() {
             return Self::NONE;
         }
-        let v = variation.min(2.0);
         let seed = mix64(seed.wrapping_add(1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
         let unit = |k: u64| unit24_of64(mix64(seed ^ k));
         let own = |k: u64| 2.0 * unit(k) - 1.0;
-        let height = 1.0 + v * HEIGHT * own(0xa11);
-        let girth = height * (1.0 + v * GIRTH * own(0xc20));
+        let [tall, broad] = size.unwrap_or([HEIGHT, GIRTH].map(|a| [1.0 - v * a, 1.0 + v * a]));
+        let within = |k: u64, [lo, hi]: [f32; 2]| lo + (hi - lo) * unit(k);
+        let height = within(0xa11, tall);
+        let girth = height * within(0xc20, broad);
         let shade = 1.0 - v * SHADE * unit(0x5ad);
         let warm = v * HUE * own(0x4e0);
         let [short, _, long] = strides(variation);
@@ -66,7 +78,7 @@ impl Individual {
             // A longer leg and a wider swing cover the same ground in fewer
             // steps: the feet stay where they land.
             pace: 1.0 / (height * stride),
-            phase: unit(0x9a5),
+            phase: if v > 0.0 { unit(0x9a5) } else { 0.0 },
         }
     }
 }

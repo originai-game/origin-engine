@@ -208,6 +208,13 @@ macro_rules! __og_host_bindings_animation {
                 $crate::host_impl::answer::<Self, _>($crate::og_anim_graph(world, desc.as_deref()))
             }
 
+            fn og_anim_crowd_makeup(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_anim_crowd_makeup(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
+
             fn og_anim_destroy_graph(&self, world: u32, graph: f64) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_anim_destroy_graph(world, graph))
             }

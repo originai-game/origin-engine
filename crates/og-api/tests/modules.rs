@@ -29,10 +29,9 @@ fn idl_schema(decl: &RecordDecl) -> Schema {
                         "Quaternion" => FieldType::Quat,
                         "Matrix4" => FieldType::Mat4,
                         "Entity" | "Geometry" | "Material" | "Asset" | "Sound"
-                        | "SkeletonAsset" | "ClipAsset" | "GraphAsset" | "FlipbookSheet"
-                        | "Tween" | "VfxAsset" | "TilemapAsset" | "Rig2D" | "InstanceSet" => {
-                            FieldType::U64
-                        }
+                        | "SkeletonAsset" | "ClipAsset" | "GraphAsset" | "CrowdMakeup"
+                        | "FlipbookSheet" | "Tween" | "VfxAsset" | "TilemapAsset" | "Rig2D"
+                        | "InstanceSet" => FieldType::U64,
                         // Event text: og-anim's marker names and bone names are str64.
                         "String" | "str" => FieldType::Str(64),
                         other => panic!(
