@@ -193,6 +193,28 @@ test("a canvas the browser lost is replaced, and the page's display frames then 
   }
 });
 
+test("timer frames run while the display sends none leave one frame a display frame once it is back", () => {
+  jest.useFakeTimers();
+  const run = new Run(() => {});
+  run.engine = { id: 1, presentResume() {} } as unknown as Engine;
+  run.pumpInput = run.flushLog = () => {};
+  Object.defineProperty(run.probes, "waiting", { get: () => 1 });
+  run.probes.retry = run.probes.drain = () => {};
+  const loop = new FrameLoop(run, { warmCovered() {} } as unknown as Gate);
+  const scope = globalThis as unknown as { requestAnimationFrame?: unknown };
+  const own = scope.requestAnimationFrame;
+  const asked: Array<(t: number) => void> = [];
+  scope.requestAnimationFrame = (fn: (t: number) => void) => asked.push(fn);
+  try {
+    loop.schedule();
+    jest.advanceTimersByTime(1000);
+    for (let i = 0; i < 3; i++) for (const fn of asked.splice(0)) fn(1000 + i * 16);
+    expect(asked).toHaveLength(1);
+  } finally {
+    scope.requestAnimationFrame = own;
+  }
+});
+
 test("only a stall retires the device, not a long batch making progress", async () => {
   jest.useFakeTimers();
   const lost = jest.fn();
