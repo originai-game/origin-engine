@@ -86,6 +86,59 @@ fn settle() {
 
 #[test]
 #[ignore = "requires GPU"]
+fn what_starts_to_fade_stays_whole_until_its_pipelines_are_made() {
+    let mut scene = RenderScene::new();
+    let cube = scene.add_mesh(shapes::cuboid(Vec3::splat(2.0)));
+    let black = scene.add_material(Material {
+        base_color: [0.0, 0.0, 0.0, 1.0],
+        ..Default::default()
+    });
+    scene.add_instance(cube, black, Mat4::IDENTITY);
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 0.0, 4.0),
+        ..Default::default()
+    };
+    scene.frame.display = true;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    scene.frame.awaited = true;
+    for _ in 0..3 {
+        for _ in 0..4 {
+            draw(&mut renderer, &mut scene);
+        }
+        settle();
+    }
+    while renderer.warm(false) {}
+    settle();
+    let shown = |renderer: &mut Renderer, scene: &mut RenderScene, reveal: f32| {
+        scene.objects.instances[0].fx.reveal = reveal;
+        let mut mean = 0.0;
+        for _ in 0..12 {
+            mean = draw(renderer, scene);
+        }
+        mean
+    };
+    let whole = shown(&mut renderer, &mut scene, 1.0);
+    let asked = pipeline_counts().0;
+    scene.objects.instances[0].fx.reveal = 0.5;
+    let first = draw(&mut renderer, &mut scene);
+    assert!(pipeline_counts().0 > asked, "its fade was made before");
+    assert_eq!(frame_skipped(), 0, "a draw was left out");
+    settle();
+    let half = shown(&mut renderer, &mut scene, 0.5);
+    let none = shown(&mut renderer, &mut scene, 0.0);
+    let part = |v: f32| (v - none) / (whole - none);
+    assert!((whole - none).abs() > 20.0, "{whole}, {none}");
+    assert!(part(first) > 0.95, "{whole}, {first}, {none}");
+    assert!((0.1..0.9).contains(&part(half)), "{whole}, {half}, {none}");
+}
+
+#[test]
+#[ignore = "requires GPU"]
 fn a_warmed_display_draws_the_first_lamp_on_water_and_the_first_waterline_at_once() {
     let mut scene = RenderScene::new();
     let slab = scene.add_mesh(shapes::cuboid(Vec3::new(40.0, 0.2, 40.0)));
