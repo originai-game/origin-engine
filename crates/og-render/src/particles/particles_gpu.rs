@@ -183,6 +183,8 @@ pub(crate) struct InternalSystem {
     pub emitter: ParticleEmitter,
     pub transform: Mat4,
     pub seed: u64,
+    /// The tick it began at: one seen for the first time has run since then.
+    pub start: u64,
 }
 
 /// Which emitter a system runs: one of the scene's (its index in

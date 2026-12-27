@@ -31,6 +31,8 @@ const VEILS: f32 = 320.0;
 const DRIPS: f32 = 120.0;
 const FLIGHT: f32 = 1.3;
 const FALL: f32 = 0.45;
+/// Nothing comes down faster than this (m/s).
+const CLOSES: f32 = 30.0;
 
 /// What throws it, of one thing: 0 and 1 its sides, 2 its tread, then these.
 const DRIP: u64 = 3;
@@ -79,7 +81,7 @@ impl WaterRenderer {
             let Some(wakes) = body.wakes.as_deref() else {
                 continue;
             };
-            let Some((_, cuts)) = wakes.ticks.last() else {
+            let Some((tick, cuts)) = wakes.ticks.last() else {
                 continue;
             };
             let before = wakes.ticks.iter().rev().nth(1).map(|t| t.1.as_slice());
@@ -104,14 +106,14 @@ impl WaterRenderer {
                     let emitter = sheet(&t, share, white);
                     let at = Mat4::from_rotation_translation(up, from);
                     let fine = veil(&emitter, &t, share, white);
-                    s.throw((c.entity, c.part, t.kind), emitter, at, now);
-                    s.throw((c.entity, c.part, t.kind + VEIL), fine, at, now);
+                    s.throw((c.entity, c.part, t.kind), emitter, at, (now, *tick));
+                    s.throw((c.entity, c.part, t.kind + VEIL), fine, at, (now, *tick));
                 }
             }
             for d in wakes.drips.iter().filter(|d| near(d.foot.xz())) {
                 let (emitter, at) = drip(d, share);
                 let at = Mat4::from_translation(place.extend(0.0).xzy()) * at;
-                s.throw((d.entity, d.part, DRIP), emitter, at, now);
+                s.throw((d.entity, d.part, DRIP), emitter, at, (now, *tick));
             }
         }
         // One that throws no more stays until its last drops have fallen.
@@ -133,21 +135,24 @@ impl Parted {
         (entity, part, kind): (u64, u8, u64),
         emitter: ParticleEmitter,
         transform: Mat4,
-        at: f64,
+        (at, tick): (f64, u64),
     ) {
         if emitter.emission < 0.01 {
             return;
         }
         let seed = splitmix64(entity ^ (u64::from(part) << 40 | kind << 56));
         let id = ID_TAG | (seed & 0x0000_ffff_ffff_ffff);
+        let known = self.jets.iter_mut().find(|j| j.system.id == id);
         let system = InternalSystem {
             id,
             seed,
             transform,
             emitter,
+            // It has thrown nothing before the tick it first throws in.
+            start: known.as_ref().map_or(tick, |j| j.system.start),
         };
         let jet = Jet { at, system };
-        if let Some(j) = self.jets.iter_mut().find(|j| j.system.id == id) {
+        if let Some(j) = known {
             *j = jet;
         } else if self.jets.len() < MOST {
             self.jets.push(jet);
@@ -188,6 +193,8 @@ fn slams(
         .filter_map(move |(out, k)| {
             let now = edge(&c.draft, k);
             let falls = match &was {
+                // Deeper by more than anything falls: the water closed over it.
+                Some(d) if now - edge(d, k) > CLOSES * dt => 0.0,
                 Some(d) => (now - edge(d, k)) / dt.max(1e-6),
                 None if now > 1.5 * -c.speed * dt + 0.03 => 0.0,
                 None => (now / dt.max(1e-6)).min(-c.speed),
@@ -396,21 +403,23 @@ fn drops() -> ParticleEmitter {
 mod tests {
     use super::*;
 
-    /// A 0.6 m thick mast at 9 m/s, `head` deep all over, that the tick before
-    /// knew nothing of.
-    fn throws_up(head: f32) -> usize {
+    /// A 0.6 m thick mast at 9 m/s, `head` deep all over, `was` in the tick
+    /// before, if that knew of it.
+    fn throws_up(was: Option<f32>, head: f32) -> usize {
         let half = Vec2::new(1.85, 0.3);
-        let mut draft = Draft::dry(2.0 * half);
-        let area = 4.0 * half.x * half.y;
-        draft.push(half, Vec2::ZERO, half, head * area);
-        let cut = WaterCut {
+        let deep = |head: f32| {
+            let mut draft = Draft::dry(2.0 * half);
+            draft.push(half, Vec2::ZERO, half, head * 4.0 * half.x * half.y);
+            draft
+        };
+        let cut = |head: f32| WaterCut {
             entity: 1,
             min: -half,
             max: half,
             centre: Vec2::ZERO,
             half,
             axis: Vec2::X,
-            draft,
+            draft: deep(head),
             speed: -9.0,
             part: 0,
             through: Vec2::ZERO,
@@ -418,12 +427,16 @@ mod tests {
             level: 0.0,
             stir: None,
         };
-        slams(&cut, Some(&[]), 1.0 / 60.0).count()
+        let before: Vec<_> = was.map(cut).into_iter().collect();
+        slams(&cut(head), Some(&before), 1.0 / 60.0).count()
     }
 
     #[test]
     fn water_is_struck_by_what_comes_into_it_not_by_what_a_wave_bares() {
-        assert_eq!(throws_up(0.1), 4);
-        assert_eq!(throws_up(0.46), 0);
+        assert_eq!(throws_up(None, 0.1), 4);
+        assert_eq!(throws_up(None, 0.46), 0);
+        // It goes on striking as it goes in, not when the hole closes over it.
+        assert_eq!(throws_up(Some(0.1), 0.25), 4);
+        assert_eq!(throws_up(Some(1.1), 2.3), 0);
     }
 }
