@@ -11,6 +11,8 @@ use std::fmt::Write as _;
 const ROOM: usize = 6000;
 /// Of them, the most what leads the entry takes: what it is, and its steps.
 const LEAD: usize = 4000;
+/// The most a page takes with its head: the more there is to name, the fewer fields it prints.
+const PAGE: usize = 7000;
 /// The characters a line of prose is wrapped at.
 const WIDTH: usize = 110;
 
@@ -55,6 +57,18 @@ pub fn brief(body: &str, name: &str) -> String {
     if body.len() <= ROOM || entry.parts.is_empty() {
         return body.trim_end().to_owned();
     }
+    let mut room = ROOM;
+    loop {
+        let page = page(&entry, name, body.len(), room);
+        if page.len() <= PAGE || room == 0 {
+            return page;
+        }
+        room = room.saturating_sub((page.len() - PAGE).max(100));
+    }
+}
+
+/// The page of an entry of `whole` characters, its fields in `room` of them.
+fn page(entry: &Entry, name: &str, whole: usize, room: usize) -> String {
     let mut out = String::new();
     let mut left_out = Vec::new();
     for block in &entry.lead {
@@ -75,14 +89,14 @@ pub fn brief(body: &str, name: &str) -> String {
     let others: Vec<_> = (0..entry.parts.len())
         .filter(|i| !from.contains(i))
         .collect();
-    left_out.extend(parts(&mut out, &entry, from, others));
+    left_out.extend(parts(&mut out, entry, from, others, room));
     let clipped = format!(
         "Of each field below, its first sentence: `og api show {name}/<field>` says all of it."
     );
     format!(
         "{}\n{}\n{}\n{out}",
         entry.title,
-        head(name, &left_out, Some(body.len())),
+        head(name, &left_out, Some(whole)),
         wrap(&clipped)
     )
     .trim_end()
@@ -124,7 +138,7 @@ pub fn part(body: &str, name: &str, path: &str) -> Option<String> {
         && let Some(at) = found(want)
     {
         let mut out = String::new();
-        let left_out = parts(&mut out, &entry, vec![at], Vec::new());
+        let left_out = parts(&mut out, &entry, vec![at], Vec::new(), ROOM);
         let of = &entry.parts[at];
         // `Name = "a" | "b"` that says nothing of itself: the fields that take it say what each is.
         if of.is == Is::Type
@@ -179,10 +193,16 @@ pub fn part(body: &str, name: &str, path: &str) -> Option<String> {
     (out.len() > before).then(|| out.trim_end().to_owned())
 }
 
-/// Prints the parts `from`, then those they name, while there is room, and
+/// Prints the parts `from`, then those they name, while `out` is within `room`, and
 /// answers what of them and of `others` it left out: a line a part, with its
-/// fields. The first one, and the first with fields, are always printed.
-fn parts(out: &mut String, entry: &Entry, from: Vec<usize>, others: Vec<usize>) -> Vec<String> {
+/// fields. The first one is always printed, and of the first with fields a quarter of `room`.
+fn parts(
+    out: &mut String,
+    entry: &Entry,
+    from: Vec<usize>,
+    others: Vec<usize>,
+    room: usize,
+) -> Vec<String> {
     let mut order = from;
     let mut next = 0;
     while next < order.len() {
@@ -206,10 +226,10 @@ fn parts(out: &mut String, entry: &Entry, from: Vec<usize>, others: Vec<usize>) 
         let part = &entry.parts[at];
         let must = nth == 0 || !fields && !matches!(part.is, Is::Example(_));
         fields |= !matches!(part.is, Is::Example(_));
-        let room = ROOM.saturating_sub(out.len());
+        let left = room.saturating_sub(out.len());
         // Types are read in the order they are named: none is skipped for a shorter one.
         let full = part.is == Is::Type && rest.iter().any(|&i| entry.parts[i].is == Is::Type);
-        match written(part, if must { room.max(1500) } else { room }, must) {
+        match written(part, if must { left.max(room / 4) } else { left }, must) {
             Some((text, shown)) if !full => {
                 let _ = write!(out, "\n{text}");
                 if shown < part.fields.len() {
