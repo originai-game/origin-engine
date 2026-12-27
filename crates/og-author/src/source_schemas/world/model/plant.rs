@@ -101,6 +101,9 @@ input!(Level {
     angle: Option<f64>,
     #[schemars(range(min = 0, max = 1))]
     start: Option<f64>,
+    /// The rows they stand in round their parent: 2 a flat spray, level with the ground, so that boughs near level stand in tiers with the sky between them; 0 anywhere round it. Thin twigs give way to the plant's force first, so level ones want its strength 0. An evergreen's boughs stand in whorls and their branchlets in two rows whatever this says.
+    #[schemars(range(max = 16))]
+    rows: Option<u32>,
 });
 
 input!(Crown {

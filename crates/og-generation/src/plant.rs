@@ -176,6 +176,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
                 children: l.children,
                 angle: f64::from(l.angle),
                 start: f64::from(l.start),
+                rows: l.rows,
             };
         }
     }

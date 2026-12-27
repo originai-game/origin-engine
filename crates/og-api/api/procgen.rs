@@ -4094,6 +4094,9 @@ pub struct PlantLevelDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub start: f32,
+    /// The rows they stand in round their parent: 2 a flat spray, level with the ground, so that boughs near level stand in tiers with the sky between them; 0 anywhere round it. Thin twigs give way to the plant's force first, so level ones want its strength 0. An evergreen's boughs stand in whorls and their branchlets in two rows whatever this says.
+    #[og::max(16)]
+    pub rows: u32,
 }
 
 /// A broad leaf's outline: its lobes, teeth, tip and base. A plant paints four leaves by it, each a little unlike the others. An oak's is {lobes: 4, lobeDepth: 0.42, lobeRound: 0.9, veinAngle: 48, teeth: 0, widest: 0.62, tip: 0.15, base: 0.55}, a birch's {teeth: 14, toothDepth: 0.16, widest: 0.3, tip: 0.65}.

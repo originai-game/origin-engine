@@ -25,6 +25,7 @@ fn level(d: &input::Level, l: &mut Level) {
     l.children = d.children.unwrap_or(l.children);
     l.angle = d.angle.unwrap_or(l.angle);
     l.start = d.start.unwrap_or(l.start);
+    l.rows = d.rows.unwrap_or(l.rows);
 }
 
 fn outline(d: &input::LeafOutline, o: LeafOutline) -> LeafOutline {
