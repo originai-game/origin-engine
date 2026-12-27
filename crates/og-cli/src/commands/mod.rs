@@ -38,6 +38,7 @@ pub(super) mod probe;
 pub(super) mod render;
 pub(super) mod replay;
 pub(super) mod run;
+pub(super) mod scene;
 pub(super) mod script;
 pub(super) mod serve;
 pub(super) mod serve_relay;
