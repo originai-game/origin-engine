@@ -10,6 +10,7 @@ use og_idl::search::{Doc, Hit, SearchIndex, bare};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+pub mod brief;
 pub mod catalogue;
 pub mod genres;
 
@@ -168,15 +169,33 @@ fn match_docs<'a>(ix: &'a SearchIndex, name: &str, kind: Option<&str>) -> Vec<&'
         .collect()
 }
 
-/// An entry as `show` prints it.
-pub fn render(doc: &Doc) -> String {
+/// An entry as `show` prints it: what is read first, or all of it.
+pub fn render(doc: &Doc, all: bool) -> String {
+    let body = if all {
+        doc.body.trim_end().to_owned()
+    } else {
+        brief::brief(&doc.body, &doc.name)
+    };
+    signed(&body, doc)
+}
+
+/// `text` with the entry it is of under it.
+fn signed(text: &str, doc: &Doc) -> String {
     format!(
-        "{}\n\n({} · {}; module {})\n",
-        doc.body.trim_end(),
-        doc.name,
-        doc.kind,
-        doc.module
+        "{text}\n\n({} · {}; module {})\n",
+        doc.name, doc.kind, doc.module
     )
+}
+
+/// The part or field of an entry `name` asks for: `file:terrain/TerrainLod`,
+/// `file:model/Plant/variants`, `og.Weather/kind`.
+fn named_part(ix: &SearchIndex, name: &str, kind: Option<&str>) -> Option<(usize, String)> {
+    name.rmatch_indices('/').find_map(|(slash, _)| {
+        let doc = match_docs(ix, &name[..slash], kind).into_iter().next()?;
+        let text = brief::part(&doc.body, &doc.name, &name[slash + 1..])?;
+        let at = ix.docs.iter().position(|d| std::ptr::eq(d, doc))?;
+        Some((at, signed(&text, doc)))
+    })
 }
 
 fn show_data(
@@ -194,6 +213,19 @@ fn show_data(
     } else {
         match_docs(ix, query, kind)
     };
+    if matched.is_empty()
+        && let Some((at, text)) = named_part(ix, query, kind)
+    {
+        let doc = &ix.docs[at];
+        let row = json!({
+            "name": doc.name,
+            "kind": doc.kind,
+            "module": doc.module,
+            "summary": doc.summary,
+            "text": text,
+        });
+        return Ok((json!({ "query": query, "entries": [row] }), text));
+    }
     if matched.is_empty() {
         let near = find(ix, query, kind);
         let mut msg = format!("og api show: no entry named `{query}`.");
@@ -208,7 +240,14 @@ fn show_data(
     let mut text_out = String::new();
     let mut json_entries = Vec::with_capacity(matched.len());
     for (i, doc) in matched.iter().enumerate() {
-        let rendered = render(doc);
+        // A type with no entry of its own is the part of the entry that holds it.
+        let part = (bare(&doc.name) != bare(query) && !every)
+            .then(|| brief::part(&doc.body, &doc.name, query))
+            .flatten();
+        let rendered = match part {
+            Some(part) => signed(&part, doc),
+            None => render(doc, every),
+        };
         let module_members = if doc.kind == "module" {
             Some(members(ix, &doc.module, &doc.body, every))
         } else {
@@ -516,7 +555,7 @@ impl Action for ApiFindAction {
                     hits.len() - limit
                 );
             }
-            let _ = writeln!(human, "`og api show <name>` prints one in full.");
+            let _ = writeln!(human, "`og api show <name>` prints one.");
         }
         Ok(ActionOutput::new(data)
             .with_human(human)
@@ -532,7 +571,7 @@ pub struct ApiShowReq {
     /// Optional entry kind filter.
     #[serde(default)]
     pub kind: Option<String>,
-    /// Include advanced/non-core members for modules.
+    /// Print a long entry whole, and a module's advanced members too.
     #[serde(default)]
     pub all: bool,
 }

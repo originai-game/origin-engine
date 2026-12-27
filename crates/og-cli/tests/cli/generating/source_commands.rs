@@ -41,9 +41,9 @@ fn find_and_apply_runnable_hud_control() {
     assert!(body.contains("Listbox.Item") && body.contains("`onValueChange?`"));
     // A type tabled in another entry, and a control's props, are found by name.
     for (name, holder, field) in [
-        ("ScreenRule", "defineScreenStack", "`lock?`"),
-        ("SliderProps", "Slider", "`onValueChange?`"),
-        ("PlaytestDesc", "PlaytestDesc", "`commands`"),
+        ("ScreenRule", "defineScreenStack", "lock?"),
+        ("SliderProps", "Slider", "onValueChange?"),
+        ("PlaytestDesc", "PlaytestDesc", "commands"),
         (
             "ScatterField",
             "file:scatter",
