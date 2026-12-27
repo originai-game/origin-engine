@@ -1,6 +1,7 @@
 // A sparse field over the exact sites of one job. One vec4 per root or
 // dart, overwritten in place. A field texel needs all rules, so it has
-// four more planes, two Q16 (chance, edge) pairs each, in job order.
+// a further plane for every two, two Q16 (chance, edge) pairs each, in
+// job order.
 @group(0) @binding(1) var<storage, read_write> sites: array<vec4<u32>>;
 
 fn cover_texel_extra(raster: u32, c: u32, r: u32) -> u32 {
@@ -25,7 +26,7 @@ fn cover_growth(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workg
   let stride = n.x * n.y * 64u;
   for (var k = 0u; k <= end; k++) {
     let finish = all_rules && k == end;
-    let j = min(k, 7u);
+    let j = min(k, COVER_RULES - 1u);
     let share = cover_job.rules[j].place.y;
     if (!all_rules && k < end && (share == 0u || (cover_job.rules[end].rules.w & 12u) == 0u)) { continue; }
     var g = vec2<u32>(0u);

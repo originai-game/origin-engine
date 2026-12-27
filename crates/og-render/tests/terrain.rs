@@ -664,3 +664,60 @@ fn a_displaced_grounds_triangles_do_not_stand_out_under_a_low_sun() {
     assert!(away < 0.002, "{away} on a slope turned from the sun");
     assert!(foot < 0.002, "{foot} at the foot of a step");
 }
+
+#[test]
+#[ignore = "requires GPU"]
+fn the_ground_takes_the_colour_of_each_of_fifteen_covers_from_afar() {
+    use og_render::{Camera, RenderTarget};
+    let mut renderer = og_render::Renderer::new_blocking(&og_render::RenderDesc {
+        width: 64,
+        height: 64,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut scene = RenderScene::new();
+    let ground = scene.add_terrain(TerrainData::flat(glam::Vec2::splat(1024.0), 129, 129));
+    scene.world.terrains.push(Terrain::new(ground));
+    // Far over where any blade is drawn.
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 700.0, 0.0),
+        target: Vec3::ZERO,
+        up: Vec3::Z,
+        ..Default::default()
+    };
+    scene.atmosphere.fog = None;
+    let mut red_over_green = |thin: usize| {
+        // What is thin hides nothing; the one after them all, red, does.
+        scene.world.grass = (0..=thin)
+            .map(|k| og_render::GrassDraw {
+                terrain: 0,
+                grass: og_render::Grass {
+                    layers: 0,
+                    density: if k == thin { 800.0 } else { 0.001 },
+                    base_color: Vec3::new(0.5, 0.01, 0.01),
+                    tip_color: Vec3::new(0.5, 0.01, 0.01),
+                    dryness: 0.0,
+                    seasonal: false,
+                    seed: k as u32 + 1,
+                    ..Default::default()
+                },
+            })
+            .collect();
+        for _ in 0..12 {
+            scene.frame.tick += 1;
+            renderer
+                .render_capture(&scene, &RenderTarget::Offscreen)
+                .expect("render");
+        }
+        let image = renderer.read_offscreen().expect("capture");
+        let sum = |c: usize| -> f32 {
+            let of = image.pixels.as_chunks::<4>().0.iter();
+            of.map(|p| f32::from(p[c])).sum()
+        };
+        sum(0) / sum(1)
+    };
+    let (alone, last) = (red_over_green(0), red_over_green(14));
+    println!("alone {alone:.3}, the fifteenth {last:.3}");
+    assert!(alone > 1.5, "{alone}: a red meadow colours its ground");
+    assert!((last / alone - 1.0).abs() < 0.03, "{last} against {alone}");
+}
