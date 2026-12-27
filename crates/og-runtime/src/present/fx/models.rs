@@ -530,7 +530,7 @@ pub(crate) fn posed_model(
             .get::<og_anim::Blendshapes>(Entity::from_bits(entity))
             .unwrap_or_default(),
     )
-        .filter(|b| b.auto_blink || b.emotion != 0.0 || b.speech != 0.0);
+    .filter(|b| b.auto_blink || b.emotion != 0.0 || b.speech != 0.0);
     let skin = &fx.skins[&info.id];
     let meshes = skin.meshes.as_deref().unwrap_or(&[]);
     let mut identity = None;
@@ -681,7 +681,8 @@ pub(crate) struct CrowdPlay {
     /// The makeup it is dealt from and what it was dealt; `skeleton` and
     /// `clip` are then its body's.
     pub made: Option<(u64, Arc<Makeup>, Dealt)>,
-    impostor: Option<(Vec3, f32, og_render::CrowdImpostor)>,
+    /// The sphere it covers (none: its clip's own) and how it is baked.
+    impostor: Option<(Option<(Vec3, f32)>, og_render::CrowdImpostor)>,
     fade: f32,
     tick_start: f64,
 }
@@ -793,7 +794,7 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
         .iter()
         .map(|(e, v)| {
             let num = |s: &Slot, d: f64| v.num(s).unwrap_or(d);
-            let radius = num(&radius, 0.0) as f32;
+            let radius = num(&radius, -1.0) as f32;
             let looping = v.flag(&looping).unwrap_or(true);
             let variation = num(&variation, 1.0) as f32;
             let seed = match v.uint(&seed) {
@@ -840,10 +841,9 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
                     variation,
                     own,
                     made,
-                    impostor: (looping && radius > 0.0).then(|| {
+                    impostor: (looping && radius != 0.0).then(|| {
                         (
-                            col_vec3(&v, &center, Vec3::ZERO),
-                            radius,
+                            (radius > 0.0).then(|| (col_vec3(&v, &center, Vec3::ZERO), radius)),
                             og_render::CrowdImpostor {
                                 clip: 0,
                                 views: num(&views, 16.) as u32,
@@ -973,6 +973,9 @@ pub(crate) fn release_bakes(
         let retire = skeletons.contains(&s) || clips.contains(&c);
         if retire {
             slots[b.index as usize] = Default::default();
+            for skin in rs.fx.skins.values_mut() {
+                skin.spheres.remove(&b.index);
+            }
         }
         !retire
     });
@@ -1095,6 +1098,7 @@ pub(crate) fn crowd_model(
     models: Models,
     keys: &mut Vec<(u64, u32)>,
 ) -> bool {
+    let height = rs.backend.as_ref().map_or(1, |b| b.size().1) as f32;
     let world_matrix = world_matrix * Mat4::from_scale(crowd.own.scale);
     let mut look = look;
     look.fx.tint *= crowd.own.tint;
@@ -1140,6 +1144,28 @@ pub(crate) fn crowd_model(
     let Some(skin) = fx.skins.get_mut(&info.id) else {
         return false;
     };
+    ensure_skinned_meshes(scene, info, skin, info.prim_mesh.len());
+    // Every stride of a clip shares the cards of the clip's own.
+    let shown = scene.objects.baked_clips[clip as usize].of.unwrap_or(clip);
+    let covered = crowd.impostor.and_then(|(sphere, settings)| {
+        if let Some((center, radius)) = sphere {
+            return Some((center, radius, settings));
+        }
+        let posed = skin.meshes.iter().flatten().copied().flatten();
+        let held = skin.spheres.entry(shown);
+        let (center, radius) = (*held.or_insert_with(|| scene.clip_sphere(posed, shown)))?;
+        // Only the copies whose texel covers under two pixels: a crowd that
+        // stays close bakes no atlas.
+        let scale = world_matrix.x_axis.truncate().length();
+        let per_unit = og_render::lod::pixels_per_unit(
+            &scene.frame.camera,
+            world_matrix.transform_point3(center),
+            radius * scale,
+            height,
+        );
+        let texel = 2.0 * radius / settings.resolved().2 as f32;
+        (texel * scale * per_unit < 2.0).then_some((center, radius, settings))
+    });
     let (meshes, skin_levels) = ensure_skinned_meshes(scene, info, skin, info.prim_mesh.len());
     // The clip's time, then its frame (in f64: a world hours old keeps
     // its sub-frame precision).
@@ -1204,19 +1230,17 @@ pub(crate) fn crowd_model(
         member.receive_shadows = look.receive;
         let mirrored = og_render::mirrors(&world_matrix);
         let materials = parts.iter().map(|p| p.1);
-        let sphere = crowd
-            .impostor
+        let sphere = covered
             .filter(|_| parts.len() <= og_render::MAX_SHADER_PARAMS && carded(scene, materials));
         atlas = match sphere {
             _ if !crowd.looping => Err("non-looping clip"),
             _ if crowd.impostor.is_none() => Err("impostorRadius is zero"),
             None if parts.len() > og_render::MAX_SHADER_PARAMS => Err("too many parts"),
+            None if covered.is_none() => Err("near the camera"),
             None => Err("unsupported material"),
             Some(_) if transition.is_some() => Err("cross-fading"),
             Some((_, _, settings)) => Ok(settings.resolved()),
         };
-        // Every stride of a clip shares the cards of the clip's own.
-        let shown = scene.objects.baked_clips[clip as usize].of.unwrap_or(clip);
         if let Some((handle, makeup, dealt)) = &crowd.made {
             let stands = Standing {
                 member,
@@ -1303,7 +1327,7 @@ pub(crate) fn crowd_model(
     }
     if let Some((handle, makeup, dealt, mut stands)) = dressed {
         lay_dirt(&mut rs.scene, &mut stands.member, makeup, dealt);
-        dress(rs, (handle, makeup, dealt), models, &stands, crowd.impostor);
+        dress(rs, (handle, makeup, dealt), models, &stands, covered);
     }
     true
 }

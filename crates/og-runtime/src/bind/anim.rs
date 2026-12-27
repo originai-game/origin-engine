@@ -691,6 +691,7 @@ pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Arc<Animation>,
                 deformation: deformation.clone(),
                 meshes: None,
                 levels: Vec::new(),
+                spheres: Default::default(),
             },
         );
         if let Some(b) = owner {
