@@ -253,6 +253,24 @@ wasm_product() {
   return "$rc"
 }
 
+# Shares one copy of identical functions and sorts them all by name, so that
+# generic code and each crate's lie together and brotli finds the repeats:
+# about 200 kB less to download per module. No optimiser pass runs; the
+# compiler's instructions ship. Release modules only (release-wasm.sh).
+wasm_order() {
+  local wasm="$1" lock have
+  lock="$(sed -n 's/^BINARYEN_VERSION="${BINARYEN_VERSION:-\([0-9]*\)}"$/\1/p' scripts/install-tools.sh)"
+  have="$(wasm-opt --version 2>/dev/null | awk '{print $3}')"
+  [ -n "$lock" ] && [ "$lock" = "$have" ] || { og_err "wasm-opt ${have:-(none)} is not Binaryen $lock; run scripts/install-tools.sh"; return 1; }
+  # What rustc and wasm-bindgen emit; -all would let newer encodings in.
+  # At -ol 3 the search for duplicates repeats until it finds none.
+  wasm-opt --enable-simd --enable-bulk-memory --enable-bulk-memory-opt --enable-threads \
+    --enable-sign-ext --enable-nontrapping-float-to-int --enable-mutable-globals \
+    --enable-reference-types --enable-multivalue \
+    -g -ol 3 --duplicate-function-elimination --reorder-functions-by-name \
+    "$wasm" -o "$wasm.ordered" && mv -f "$wasm.ordered" "$wasm"
+}
+
 # Bind once per variant; the same bytes go to tests, packaging and size checks.
 wasm_bindgen_one() {
   local raw="$1" name="$2" out=origin-engine dir
@@ -262,7 +280,10 @@ wasm_bindgen_one() {
   rm -rf "$dir"
   wasm_product bindgen "$name" "$raw" "$dir" \
     wasm-bindgen --target web --out-dir "$dir" --out-name "$out" "$raw" || return 1
-  # Keep the named bindgen output for symbolication; measure and run the player bytes.
+  case "${OG_WASM_PROFILE:-}:$name" in
+    wasm:*-publish|wasm:*-lanes) wasm_order "$dir/${out}_bg.wasm" || return 1 ;;
+  esac
+  # Keep the named output for symbolication; measure and run the player bytes.
   case "$name" in
     *-publish|*-lanes) bun "$OG_ROOT/packages/engine/scripts/wasm-symbols.ts" --strip "$dir/${out}_bg.wasm" "$OG_WASM_OUT/dev/$name.wasm" ;;
     *) cp "$dir/${out}_bg.wasm" "$OG_WASM_OUT/dev/$name.wasm" ;;

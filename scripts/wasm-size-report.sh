@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Where a wasm module's bytes are, per crate and per function, measured on
-# the module that ships (wasm-bindgen's output)
-# rather than on the raw cargo output; the former test sample
-# has a report and what it led to.
+# wasm-bindgen's output rather than on the raw cargo output.
 #
 #   scripts/wasm-size-report.sh [-n N] [--keep DIR] MODULE.wasm
 #
@@ -12,7 +10,8 @@
 # wrote. A module with wasm atomics (the lanes variant: it exports
 # __wasm_init_tls) is bound as origin-engine-lanes.
 #
-# Brotli -q 11 printed first is scripts/size-gate.sh's number for this module.
+# Brotli -q 11 printed first is scripts/size-gate.sh's number only for a
+# release module already bound: release-wasm.sh also orders its functions.
 # The tables read bindgen's retained name section (per crate with each
 # crate's brotli alone, then the top N functions, 30 by default).
 # --keep DIR keeps the bound module there;

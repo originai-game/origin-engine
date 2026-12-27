@@ -7,6 +7,9 @@
 #                     the raw wasm's functions as wasm-bindgen does, so
 #                     wasm-split.ts moves each module's data with it
 #   cargo-sweep       removes unused artifacts through clean-targets.sh
+#   wasm-opt          Binaryen's, pinned by BINARYEN_VERSION and each release
+#                     archive's sha256: orders the shipping modules' functions
+#                     (gate/commands.sh, wasm_order)
 #   brotli            the size gate's compressor
 #   bun               the TypeScript packages' test runner, pinned by BUN_VERSION
 #   ShellCheck        the gate scripts' linter, pinned by SHELLCHECK_VERSION (an
@@ -84,6 +87,7 @@ ZIG_VERSION="${ZIG_VERSION:-0.17.0}"
 ZIG_SHA256=1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026
 CARGO_ZIGBUILD_VERSION="${CARGO_ZIGBUILD_VERSION:-0.23.4}"
 CARGO_ZIGBUILD_SHA256=6b69963040818ca1ef573d8135a95aa902e17cf7f873c32c6426642dadfe7f59
+BINARYEN_VERSION="${BINARYEN_VERSION:-133}"
 CARGO_SWEEP_VERSION="${CARGO_SWEEP_VERSION:-0.8.0}"
 CARGO_NEXTEST_VERSION="${CARGO_NEXTEST_VERSION:-0.9.148}"
 WASMTIME_VERSION="${WASMTIME_VERSION:-51.0.0}"
@@ -187,6 +191,37 @@ else
   rustfilt --version
 fi
 fi # need_web
+
+# wasm-opt (release): Binaryen's release archive, checked against its sha256
+# (the release's own .sha256 files). The macOS binaries need the companion dylib.
+if [ "$need_release" = 1 ]; then
+if command -v wasm-opt >/dev/null && [ "$(wasm-opt --version | awk '{print $3}')" = "$BINARYEN_VERSION" ]; then
+  og_say "wasm-opt $BINARYEN_VERSION: present"
+else
+  case "$os-$arch" in
+    Linux-x86_64)   b=x86_64-linux;  bsum=2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489 ;;
+    Linux-aarch64)  b=aarch64-linux; bsum=89c07ea56faf38d0fbecf36ca8ec0721756716185f265b568e133d427f299bf8 ;;
+    Darwin-aarch64) b=arm64-macos;   bsum=ad66da82ac13f163e424b1643f16c6dfcccc98b5966296b43e52d3cab04f84a8 ;;
+    Darwin-x86_64)  b=x86_64-macos;  bsum=13a9b90be775c6389ce3d1f879cb8627bea56708ba8c122983941d53a8199b95 ;;
+    *) b="" ;;
+  esac
+  if [ -z "$b" ]; then
+    og_say "wasm-opt: no Binaryen release for $os-$arch; release wasm needs it"
+  else
+    og_say "wasm-opt $BINARYEN_VERSION: installing"
+    a="binaryen-version_$BINARYEN_VERSION-$b.tar.gz"
+    fetch "https://github.com/WebAssembly/binaryen/releases/download/version_$BINARYEN_VERSION/$a" "$tmp/$a"
+    [ "$( (sha256sum "$tmp/$a" 2>/dev/null || shasum -a 256 "$tmp/$a") | awk '{print $1}')" = "$bsum" ] || { og_err "$a: sha256 is not the pinned $bsum"; exit 1; }
+    tar -xzf "$tmp/$a" -C "$tmp"
+    if [ "$os" = Darwin ]; then
+      mkdir -p "$BIN/../lib"
+      cp "$tmp/binaryen-version_$BINARYEN_VERSION/lib/libbinaryen.dylib" "$BIN/../lib/"
+    fi
+    cp "$tmp/binaryen-version_$BINARYEN_VERSION/bin/wasm-opt" "$BIN/"
+    wasm-opt --version
+  fi
+fi
+fi # need_release
 
 # brotli (release)
 if [ "$need_release" = 1 ]; then
