@@ -131,16 +131,27 @@ fn media_between(ray: FogRay, start: f32, share: f32, air: vec4<f32>) -> MediaPa
 
 // What the fog hides of the sky: its own share high up, all of it on the horizon and under it, where a ray runs
 // through as much fog as one to the farthest land or sea and must meet that in one tone. A fog of no share leaves
-// the sky above the horizon clear; over a cloud sea it keeps its share.
+// the sky above the horizon clear; over a cloud sea it keeps its share. A map's lower half shows a ground of its own,
+// which clears again below the horizon as its sky does above.
 fn sky_share(dir: vec3<f32>) -> f32 {
   let share = frame.fog_height.w;
-  if (frame.drawn.z == 1u || frame.sky_sun_dir.w <= 0.5) { return share; }
-  let low = select(0.0, pow(max(share, 1e-6), clamp(dir.y / 0.25, 0.0, 1.0)), share > 0.0);
+  if (frame.drawn.z == 1u) { return share; }
+  let map = frame.sky_sun_dir.w <= 0.5;
+  let rise = select(dir.y, abs(dir.y), map);
+  let low = select(0.0, pow(max(share, 1e-6), clamp(rise / 0.25, 0.0, 1.0)), share > 0.0);
+  if (map) { return mix(low, share, cloud_above_factor()); }
   let level = max(low, mix(share, 1.0, smoothstep(0.0, 0.05, -dir.y)));
   return mix(level, share, cloud_above_factor());
 }
 fn sky_media(dir: vec3<f32>, distance: f32, air: vec4<f32>) -> MediaPath {
   return media_between(FogRay(frame.view_pos.xyz, dir, min(distance, SKY_FOG_DISTANCE)), volume_end(dir), sky_share(dir), air);
+}
+// What the main view's volume leaves of the sky it is drawn over later (volumetric.wgsl `volume_result`), by the
+// analytic fog it stands for.
+fn sky_volume_through(dir: vec3<f32>) -> f32 {
+  let end = volume_end(dir);
+  if (end <= 0.0 || frame.fog_color.w < 0.5 || frame.fog_color.w > 1.5) { return 1.0; }
+  return mix(1.0, exp(-global_depth(frame.view_pos.y, dir.y, end)), sky_share(dir));
 }
 fn transmitted(color: vec3<f32>, m: MediaPath) -> vec3<f32> {
   return color * m.through + m.light;

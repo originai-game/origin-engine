@@ -112,6 +112,14 @@ fn fs_upsample(in: VsOut) -> Composite {
   return Composite(c, half_mark(c));
 }
 
+// What the tone curve takes of a pixel that kept its authored colour behind
+// the effects (color.wgsl `tone_share`), over the HDR target's alpha.
+@fragment
+fn fs_share(in: VsOut) -> @location(0) vec4<f32> {
+  let c = sample_bilateral(in.pos.xy);
+  return vec4<f32>(0.0, 0.0, 0.0, tone_share(c.rgb, 1.0 - c.a));
+}
+
 // What the effects leave: the share of the pixel they cover (one minus
 // the transmittance) and the light they add (Rec. 709 luminance, as
 // reactive.wgsl weighs it).

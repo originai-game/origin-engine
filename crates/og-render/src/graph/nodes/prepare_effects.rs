@@ -335,6 +335,12 @@ impl Renderer {
                 main_oit_capable,
             );
         }
+        if (self.has_plate(scene) || self.authored_environment(scene))
+            && particle_frame.has_half_res(u32::MAX)
+        {
+            let marked = self.marking.attached();
+            self.particles.gpu.half_res.start_share(marked);
+        }
         let arrays = &self.rw.cache.texture_arrays;
         let array_layers = |a: TextureArrayHandle| {
             scene

@@ -975,6 +975,11 @@ fn oit_depth_at(p: vec2<i32>, s: u32) -> f32 {{ return textureLoad(oit_depth, p,
 fn fs_resolve(@builtin(position) pos: vec4<f32>, @builtin(sample_index) s: u32) -> @location(0) vec4<f32> {
   return oit_resolve(vec2<i32>(pos.xy), s);
 }
+@fragment
+fn fs_resolve_share(@builtin(position) pos: vec4<f32>, @builtin(sample_index) s: u32) -> @location(0) vec4<f32> {
+  let c = oit_resolve(vec2<i32>(pos.xy), s);
+  return vec4<f32>(0.0, 0.0, 0.0, tone_share(c.rgb, c.a));
+}
 "
     } else {
         "@fragment
@@ -985,18 +990,28 @@ fn fs_resolve(@builtin(position) pos: vec4<f32>) -> Resolved {
   let emit_luma = max(luma(emit), select(0.0, luma(max(c.rgb, vec3<f32>(0.0))), c.a <= 1e-4));
   return Resolved(c, vec4<f32>(c.a, emit_luma, 0.0, 0.0));
 }
+@fragment
+fn fs_resolve_share(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  let c = oit_resolve(vec2<i32>(pos.xy), 0u);
+  return vec4<f32>(0.0, 0.0, 0.0, tone_share(c.rgb, c.a));
+}
 "
     });
     s
 }
 
-/// The resolve's pipelines, by (samples, optional specialized list limit),
-/// made at first use; at `1 | MARKED` (post/reactive.rs) with the reactive
-/// target beside the HDR one, where it marks its surfaces' coverage.
+/// A resolve pipeline's samples, specialized list limit and whether it draws
+/// the tone-mapped share ([`TONE_SHARE`](crate::particles::blend::TONE_SHARE),
+/// over a scene part of which keeps its authored colour), not the colour.
+type ResolveKey = (u32, Option<u32>, bool);
+
+/// The resolve's pipelines, made at first use; at `1 | MARKED`
+/// (post/reactive.rs) with the reactive target beside the HDR one, where it
+/// marks its surfaces' coverage.
 #[derive(Default)]
 pub(crate) struct Resolver {
     pipelines: std::collections::HashMap<
-        (u32, Option<u32>),
+        ResolveKey,
         (
             wgpu::BindGroupLayout,
             crate::deferred::Deferred<wgpu::RenderPipeline>,
@@ -1006,12 +1021,19 @@ pub(crate) struct Resolver {
 
 impl Resolver {
     /// The resolve's layout and pipeline into the HDR target at `samples`.
-    pub fn ensure(&mut self, device: &wgpu::Device, samples: u32, list_limit: Option<u32>) {
+    pub fn ensure(
+        &mut self,
+        device: &wgpu::Device,
+        samples: u32,
+        list_limit: Option<u32>,
+        share: bool,
+    ) {
         use crate::deferred::{Deferred, OwnedFragmentState, OwnedRenderPipelineDesc, Start};
         let list_limit = list_limit.map(|n| n.clamp(1, MAX_TRANSPARENCY_LAYERS));
         self.pipelines
-            .entry((samples, list_limit))
+            .entry((samples, list_limit, share))
             .or_insert_with(|| {
+                use crate::particles::blend::{TONE_SHARE, blend_state};
                 use crate::post::reactive::MARKED;
                 let (samples, marked) = (samples & !MARKED, samples & MARKED != 0);
                 let msaa = samples > 1;
@@ -1085,32 +1107,32 @@ impl Resolver {
                         },
                         fragment: Some(OwnedFragmentState {
                             module,
-                            entry_point: "fs_resolve".into(),
+                            entry_point: if share {
+                                "fs_resolve_share"
+                            } else {
+                                "fs_resolve"
+                            }
+                            .into(),
                             overrides: Vec::new(),
                             // Premultiplied over the scene; the HDR alpha (the
-                            // untonemapped sprites' cover) is left as it was.
+                            // tone-mapped share) is the share's own draw.
                             // Marked: the coverage into the reactive target.
                             targets: [
                                 Some(wgpu::ColorTargetState {
                                     format: crate::HDR_FORMAT,
-                                    blend: Some(wgpu::BlendState {
-                                        color: wgpu::BlendComponent {
-                                            src_factor: wgpu::BlendFactor::One,
-                                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                                            operation: wgpu::BlendOperation::Add,
-                                        },
-                                        alpha: wgpu::BlendComponent {
-                                            src_factor: wgpu::BlendFactor::Zero,
-                                            dst_factor: wgpu::BlendFactor::One,
-                                            operation: wgpu::BlendOperation::Add,
-                                        },
+                                    blend: Some(if share {
+                                        TONE_SHARE
+                                    } else {
+                                        blend_state(crate::FxBlend::Ordered)
                                     }),
                                     write_mask: wgpu::ColorWrites::ALL,
                                 }),
                                 marked.then(|| {
-                                    crate::post::reactive::marked_as(
-                                        wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN,
-                                    )
+                                    crate::post::reactive::marked_as(if share {
+                                        wgpu::ColorWrites::empty()
+                                    } else {
+                                        wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN
+                                    })
                                 }),
                             ][..1 + usize::from(marked)]
                                 .to_vec(),
@@ -1129,9 +1151,10 @@ impl Resolver {
         &self,
         samples: u32,
         list_limit: Option<u32>,
+        share: bool,
     ) -> Option<(&wgpu::BindGroupLayout, &wgpu::RenderPipeline)> {
         let list_limit = list_limit.map(|n| n.clamp(1, MAX_TRANSPARENCY_LAYERS));
-        let (layout, pipeline) = self.pipelines.get(&(samples, list_limit))?;
+        let (layout, pipeline) = self.pipelines.get(&(samples, list_limit, share))?;
         Some((layout, pipeline.get()?))
     }
 }

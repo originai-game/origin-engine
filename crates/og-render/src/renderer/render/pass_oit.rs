@@ -91,11 +91,15 @@ impl Renderer {
                 .as_ref()
                 .map_or(oit::DEFAULT_TRANSPARENCY_LAYERS, |a| a.size.nodes_per_pixel)
         });
-        self.oit.resolver.ensure(&self.device, samples, list_limit);
+        self.oit
+            .resolver
+            .ensure(&self.device, samples, list_limit, false);
         // And its twin with the reactive target (post/reactive.rs).
         if self.marking.attached() {
             let marked = self.marking.samples(samples);
-            self.oit.resolver.ensure(&self.device, marked, list_limit);
+            self.oit
+                .resolver
+                .ensure(&self.device, marked, list_limit, false);
         }
         // The weighted mode's front layer is marked by a pass of its own.
         let modes: &[Oit] = if mode == Oit::Front {
@@ -578,14 +582,33 @@ impl Renderer {
         draws
     }
 
+    /// Makes the resolve's tone-mapped share pipelines (oit.rs `Resolver`) for
+    /// a scene part of which keeps its authored colour.
+    pub(super) fn ensure_oit_share(&mut self, mode: Oit) {
+        let list_limit = (mode == Oit::List).then(|| {
+            self.oit
+                .arena
+                .as_ref()
+                .map_or(oit::DEFAULT_TRANSPARENCY_LAYERS, |a| a.size.nodes_per_pixel)
+        });
+        let marked = (self.marking.attached()).then(|| self.marking.samples(self.samples));
+        for samples in [Some(self.samples), marked].into_iter().flatten() {
+            self.oit
+                .resolver
+                .ensure(&self.device, samples, list_limit, true);
+        }
+    }
+
     /// Draws Weighted/Front OIT resolve directly inside the open Main render
     /// pass (avoiding a separate MSAA HDR load/store spill); `marked`: the
-    /// pass carries the reactive target, where it marks its coverage.
+    /// pass carries the reactive target, where it marks its coverage;
+    /// `authored`: some of the scene behind keeps its authored colour.
     pub(super) fn draw_oit_resolve(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         mode: Oit,
         marked: bool,
+        authored: bool,
     ) -> u32 {
         debug_assert!(
             mode != Oit::List,
@@ -596,7 +619,7 @@ impl Renderer {
         } else {
             self.samples
         };
-        let Some((layout, pipeline)) = self.oit.resolver.get(samples, None) else {
+        let Some((layout, pipeline)) = self.oit.resolver.get(samples, None, false) else {
             return 0;
         };
         let accum = self.graph.view(GraphTarget::OitAccum);
@@ -621,6 +644,11 @@ impl Renderer {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
+        if authored && let Some((_, share)) = self.oit.resolver.get(samples, None, true) {
+            pass.set_pipeline(share);
+            pass.draw(0..3, 0..1);
+            return 2;
+        }
         1
     }
 
@@ -628,13 +656,14 @@ impl Renderer {
     /// under MSAA, into `hdr-msaa`): its own pass, which reads the depth the
     /// linked lists test their nodes against. With `reactive`, the reactive
     /// target (post/reactive.rs) beside it, cleared and marked with the
-    /// coverage.
+    /// coverage; `authored`: as [`Renderer::draw_oit_resolve`].
     pub(super) fn encode_oit_resolve(
         &self,
         encoder: &mut crate::Encoder,
         mode: Oit,
         reactive: Option<(&wgpu::TextureView, bool)>,
         rect: Option<[u32; 4]>,
+        authored: bool,
     ) -> u32 {
         let list = mode == Oit::List;
         let list_limit = list.then(|| {
@@ -648,7 +677,7 @@ impl Renderer {
         } else {
             self.samples
         };
-        let Some((layout, pipeline)) = self.oit.resolver.get(samples, list_limit) else {
+        let Some((layout, pipeline)) = self.oit.resolver.get(samples, list_limit, false) else {
             return 0;
         };
         let accum = self.graph.view(GraphTarget::OitAccum);
@@ -722,6 +751,11 @@ impl Renderer {
             pass.set_scissor_rect(x, y, w, h);
         }
         pass.draw(0..3, 0..1);
+        if authored && let Some((_, share)) = self.oit.resolver.get(samples, list_limit, true) {
+            pass.set_pipeline(share);
+            pass.draw(0..3, 0..1);
+            return 2;
+        }
         1
     }
 }

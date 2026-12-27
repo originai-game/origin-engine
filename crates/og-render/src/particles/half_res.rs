@@ -8,7 +8,7 @@
 //! silhouettes on composite onto the full-resolution HDR target.
 
 use crate::deferred::{Deferred, Sampled};
-use crate::particles::blend::KEEP_ALPHA;
+use crate::particles::blend::{KEEP_ALPHA, TONE_SHARE};
 use std::sync::Mutex;
 
 pub(crate) const FX_UPSAMPLE_WGSL: &str = wgsl_library!("fx_upsample.wgsl");
@@ -33,6 +33,8 @@ pub(crate) struct HalfResFx {
     pub(crate) upsample: Sampled<wgpu::RenderPipeline>,
     /// The composite with the reactive target beside the HDR one.
     upsample_marked: Deferred<wgpu::RenderPipeline>,
+    /// The composite's tone-mapped share ([`TONE_SHARE`]).
+    share: Sampled<wgpu::RenderPipeline>,
     /// Their mark in the reactive target (post/reactive.rs).
     reactive: Deferred<wgpu::RenderPipeline>,
     downsample_cache: Mutex<Option<(DownsampleKey, wgpu::BindGroup)>>,
@@ -107,27 +109,31 @@ impl HalfResFx {
             bind_group_layouts: &[Some(&upsample_layout)],
             immediate_size: 0,
         });
-        let upsample = {
+        let composite = |label: &'static str, fs: &'static str, blend: wgpu::BlendState| {
             let (device, pl, module) = (device.clone(), upsample_pl.clone(), module.clone());
-            let make = move |samples| {
+            move |samples| {
                 crate::hdr_pipeline(
                     &device,
                     crate::HdrPipeline {
                         alpha_to_coverage: false,
-                        label: "fx half bilateral upsample",
+                        label,
                         layout: &pl,
                         module: module.get(),
                         vs: "vs",
-                        fs: "fs_upsample",
+                        fs,
                         buffers: &[],
                         cull: None,
                         depth_write: false,
                         depth_compare: wgpu::CompareFunction::Always,
-                        blend: Some(COMPOSITE_BLEND),
+                        blend: Some(blend),
                         samples,
                     },
                 )
-            };
+            }
+        };
+        let share = Sampled::anywhere(samples, composite("fx half share", "fs_share", TONE_SHARE));
+        let upsample = {
+            let make = composite("fx half bilateral upsample", "fs_upsample", COMPOSITE_BLEND);
             let marked = make.clone();
             (
                 Sampled::anywhere(samples, make),
@@ -177,6 +183,7 @@ impl HalfResFx {
             downsample,
             upsample,
             upsample_marked,
+            share,
             reactive,
             downsample_cache: Mutex::new(None),
             upsample_cache: Mutex::new(None),
@@ -190,8 +197,19 @@ impl HalfResFx {
         crate::deferred::Start::start(&self.reactive);
     }
 
+    /// Asks for the share's pipelines (`marked`: the twin beside the
+    /// reactive target too), for a scene part of which keeps its authored
+    /// colour.
+    pub(crate) fn start_share(&self, marked: bool) {
+        crate::deferred::Start::start(self.share.cell());
+        if marked {
+            crate::deferred::Start::start(self.share.extra());
+        }
+    }
+
     pub(crate) fn set_samples(&self, samples: u32) {
         self.upsample.set_samples(samples);
+        self.share.set_samples(samples);
     }
 
     fn upsample_group(
@@ -307,6 +325,18 @@ impl HalfResFx {
         let group = self.upsample_group(device, full_depth, fx_half, half_depth);
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+        1
+    }
+
+    /// Right after [`HalfResFx::composite`], with its group: the effects'
+    /// tone-mapped share, over a scene part of which keeps its authored
+    /// colour.
+    pub(crate) fn draw_share(&self, pass: &mut wgpu::RenderPass<'_>, marked: bool) -> u32 {
+        let Some(pipeline) = crate::post::reactive::pick(&self.share, marked) else {
+            return 0;
+        };
+        pass.set_pipeline(pipeline);
         pass.draw(0..3, 0..1);
         1
     }
