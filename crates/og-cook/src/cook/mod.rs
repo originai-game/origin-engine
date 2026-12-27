@@ -702,6 +702,32 @@ fn cook_locked(
     Ok(report)
 }
 
+/// Prepares the project's look alone and writes its report
+/// ([`look::REPORT`]), for a reader of it that needs nothing cooked.
+pub fn prepare_look(root: &Path) -> Result<(), CookError> {
+    use source_schemas::procedural::LookBase;
+    let project = Project::read(root)?;
+    let roots = match &project.source.input.look {
+        None => return Ok(()),
+        Some(LookBase::Preset(_)) => Vec::new(),
+        Some(LookBase::Asset(look)) => vec![look.id.clone()],
+    };
+    let options = CookOptions {
+        roots: Some(roots),
+        ..CookOptions::default()
+    };
+    let cook_index = index::Index::open(root, &options);
+    let mut laps = Laps::new(Instant::now(), false);
+    let made = authored(root, &options, &cook_index, None, &mut laps)?;
+    if let Some(e) = made.sources.iter().find_map(|s| s.error.as_ref()) {
+        return Err(CookError(e.to_string()));
+    }
+    look::write_report(root, &project.source, &made.content, &made.sources, &|id| {
+        made.sources.iter().any(|s| s.rel == id)
+            || made.content.outputs.values().any(|o| o.asset == id)
+    })
+}
+
 /// The cook's sources through authoring: the project read (only
 /// `options.roots`' closure when given), its sources scanned and imported
 /// and its content evaluated: what the cook plans from, and what a
