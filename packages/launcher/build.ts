@@ -5,7 +5,8 @@
 //
 //   bun packages/launcher/build.ts <out dir>
 //
-// Refuses a launcher whose text would end an installer's here-document early.
+// Refuses a launcher whose text would end an installer's here-document early,
+// and an install.ps1 that is not plain ASCII.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -32,7 +33,10 @@ export function installers(): { sh: string; ps1: string } {
       .replace("__OG_LAUNCHER__\n", () => launcherBody)
       .replace("__OG_MINISIGN__\n", () => minisignBody)
       .replace("__OG_PROJECT__\n", () => projectBody);
-  return { sh: fill("install.sh"), ps1: fill("install.ps1") };
+  const ps1 = fill("install.ps1");
+  // It carries no byte order mark (`irm | iex` would run it as a command), and without one Windows PowerShell reads a saved file in the PC's own code page.
+  if (/[^\x00-\x7f]/.test(ps1)) throw new Error("install.ps1 must be plain ASCII");
+  return { sh: fill("install.sh"), ps1 };
 }
 
 if (import.meta.main) {

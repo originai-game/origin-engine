@@ -1,4 +1,4 @@
-﻿# Installs og, Origin Engine's launcher, into
+# Installs og, Origin Engine's launcher, into
 # ~\.origin\bin\og.cmd ($env:ORIGIN_HOME\bin\og.cmd):
 #
 #   irm https://origin-engine-builds.s3.bhs.io.cloud.ovh.net/main/install.ps1 | iex
