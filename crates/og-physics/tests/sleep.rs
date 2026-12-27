@@ -569,8 +569,7 @@ fn a_car_held_by_its_brakes_sleeps_until_its_controls_change() {
         for (name, held) in [("brake", braked), ("handbrake", parked), ("steer", turned)] {
             let (mut w, _p) = sleepy(profile);
             let e = car(&mut w, 1.2, held);
-            // In 2D its springs swing for a thousand ticks, brakes or none.
-            assert!(settles(&mut w, e, 1500), "profile {profile}: {name}");
+            assert!(settles(&mut w, e, 300), "profile {profile}: {name}");
             let released = Vehicle {
                 brake: 0.0,
                 handbrake: 0.0,

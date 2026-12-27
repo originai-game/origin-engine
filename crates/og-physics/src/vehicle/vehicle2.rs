@@ -3,7 +3,7 @@ use super::sim::{Sim, contact_point, in_touch};
 use super::{rp, unrot, unv, v};
 use crate::gather::Scene;
 use crate::schema::*;
-use crate::vehicle_wheels::{Spec, specs};
+use crate::vehicle_wheels::{Spec, on_chassis, specs};
 use crate::{StepOut, WheelPose};
 use og_core::{Result, glam::Vec3};
 use serde::{Deserialize, Serialize};
@@ -302,6 +302,7 @@ pub(crate) fn vehicles(
         }
         let rb = &mut sim.world.bodies[chassis];
         let mass = rb.mass();
+        let veh = &on_chassis(veh, mass, -settings.gravity.y, &state.specs);
         let forward = unv(*rb.rotation() * v(Vec3::X));
         let speed = unv(rb.linvel()).dot(forward);
         let velocity = unv(rb.linvel());

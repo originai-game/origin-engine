@@ -27,7 +27,7 @@ pub enum VehicleModel {
 pub struct VehicleModel;
 
 /// Independent wheels on a dynamic chassis: forward +z in 3D, +x in 2D. Four implicit wheels in 3D, two physical wheels in 2D, or up to sixteen VehicleWheel children in either profile. Game code copies vehicleWheels poses to its own Transforms; the engine draws no wheels.
-/// Suspension stiffness and damping are per chassis kilogram. Drive and brake are wheel torques in N·m. Grip is the real friction coefficient multiplied by the ground friction. New numeric tuning fields are off at zero.
+/// Suspension stiffness and damping are per chassis kilogram. Drive and brake are wheel torques in N·m. Grip is the real friction coefficient multiplied by the ground friction. Left alone it has a passenger car's damping, anti-roll bars, air drag and rolling resistance, the last three by its own mass and size; each is off at 0.
 /// 3D wheels cast the full suspension droop, skip sensors and honour ContactHook.
 /// Driving through water needs nothing more: the wheels raise the bow wave, side sheets and wake, throw spray, and drip and leave wet tracks after.
 #[og::aliases("car, truck, car splash wake, vehicle drives through water, ford a river, wade, tyre spray, wet tyre tracks, aquaplaning")]
@@ -85,11 +85,13 @@ pub struct Vehicle {
     #[og::min(0)]
     #[og::tunable]
     pub suspensionStiffness: f32,
-    /// Compression damping per chassis kilogram; zero disables it.
+    /// Compression damping per chassis kilogram: a passenger car's, a quarter of critical on the default springs. 0 disables it.
+    #[og::default(1.4)]
     #[og::min(0)]
     #[og::tunable]
     pub compressionDamping: f32,
-    /// Rebound damping per chassis kilogram; zero disables it.
+    /// Rebound damping per chassis kilogram: a passenger car's, stiffer than in compression. 0 disables it.
+    #[og::default(2.5)]
     #[og::min(0)]
     #[og::tunable]
     pub reboundDamping: f32,
@@ -97,8 +99,9 @@ pub struct Vehicle {
     #[og::min(0)]
     #[og::tunable]
     pub bumpStopStiffness: f32,
-    /// Opposite wheels on the same axle exchange this many N per metre of compression difference; zero disables it (3D).
-    #[og::min(0)]
+    /// Opposite wheels on the same axle exchange this many N per metre of compression difference (3D). -1, the default: a third of a wheel's spring, as a passenger car's bars (15000 on 1500 kg). 0 disables it.
+    #[og::default(-1)]
+    #[og::min(-1)]
     #[og::tunable]
     pub antiRollStiffness: f32,
     /// The real tyre friction coefficient, multiplied by the ground friction; no hidden scale.
@@ -149,16 +152,18 @@ pub struct Vehicle {
     #[og::max(1)]
     #[og::tunable]
     pub brakeBias: f32,
-    /// Quadratic drag coefficient in kg/m; zero disables drag.
-    #[og::min(0)]
+    /// Quadratic drag coefficient in kg/m. -1, the default: a passenger car's for its track (0.4 at 1.6 m, by the square of the track). 0 disables drag.
+    #[og::default(-1)]
+    #[og::min(-1)]
     #[og::tunable]
     pub aeroDrag: f32,
     /// Downforce coefficient in kg/m along chassis down, times forward speed squared; zero disables it.
     #[og::min(0)]
     #[og::tunable]
     pub aeroDownforce: f32,
-    /// Rolling resistance force per wheel, N; zero disables it.
-    #[og::min(0)]
+    /// Rolling resistance force per wheel, N. -1, the default: road tyres', 1.2 % of the weight, shared by its wheels (44 each on 1500 kg). 0 disables it.
+    #[og::default(-1)]
+    #[og::min(-1)]
     #[og::tunable]
     pub rollingResistance: f32,
     /// What a cubic metre of water weighs against it. In og.Water, og.WaterSurface or og.WaterLine each wheel parts the water it stands in, is held back and a little up by it and drives with its tread; the chassis is held back as a hull is. A light vehicle feels less, so that it never floats off its wheels: og.Buoyancy floats one. 0: it feels no water.
@@ -325,11 +330,13 @@ pub struct VehicleWheel {
     #[og::min(0)]
     #[og::tunable]
     pub suspensionStiffness: f32,
-    /// Compression damping per chassis kilogram; zero disables it.
+    /// Compression damping per chassis kilogram: a passenger car's, a quarter of critical on the default springs. 0 disables it.
+    #[og::default(1.4)]
     #[og::min(0)]
     #[og::tunable]
     pub compressionDamping: f32,
-    /// Rebound damping per chassis kilogram; zero disables it.
+    /// Rebound damping per chassis kilogram: a passenger car's, stiffer than in compression. 0 disables it.
+    #[og::default(2.5)]
     #[og::min(0)]
     #[og::tunable]
     pub reboundDamping: f32,

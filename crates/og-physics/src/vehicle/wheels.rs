@@ -95,6 +95,17 @@ pub(crate) fn specs(v: &Vehicle, children: &[WheelChild], old: &[Spec], flat: bo
         .collect()
 }
 
+/// `v` as it is on a chassis of `mass` kg standing on `specs`.
+pub(crate) fn on_chassis(v: &Vehicle, mass: f32, gravity: f32, specs: &[Spec]) -> Vehicle {
+    let springs: f32 = specs.iter().map(|s| s.stiffness).sum();
+    v.on_chassis(
+        mass,
+        gravity,
+        specs.len(),
+        springs / specs.len().max(1) as f32,
+    )
+}
+
 impl Spec {
     pub(crate) fn drive(
         self,
