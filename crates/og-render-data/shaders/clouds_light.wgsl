@@ -243,6 +243,24 @@ fn cloud_slab(m: vec4<f32>, hf: f32) -> vec2<f32> {
   return vec2<f32>(m.r, m.a) * clamp((mean + half - (hf - 0.5)) / (2.0 * half), 0.0, 1.0);
 }
 
+// A column's moments `m` as the sky and the ground light it: under a whole
+// cover never of less depth than the layer's mean (its two kinds' depths by
+// their shares, seven tenths of each solid, as og-render
+// `CloudLayer::through`). The sky's light comes down a column from all round
+// it, so a thin place in a closed deck stands in the shade of the cloud
+// about it. (By its own depth alone, rain cloud between the towers of a
+// storm, a quarter as deep as they are, shone under them as a bright slit,
+// as if the sky showed through.)
+fn cloud_closed(layer: u32, m: vec4<f32>) -> vec4<f32> {
+  let l0 = cloud_row(layer, 0u);
+  let whole = cloud_whole(l0.x);
+  if (whole <= 0.0) { return m; }
+  let first = min(cloud_row(layer, 5u).y, l0.w) * cloud_row(layer, 8u).z;
+  let second = min(cloud_row(layer, 10u).y, l0.w) * cloud_row(layer, 13u).z;
+  let mean = 0.7 * l0.y * mix(first, second, cloud_row(layer, 2u).z);
+  return m * max(1.0, whole * mean / max(m.r, 1e-2));
+}
+
 // Volumetric layer `layer`'s cloud along its Beer map's ray (the key's,
 // baked) from `hf` of the way up it to its top, at the field's point `xz`
 // where that ray leaves its base: the depth at the eighths of its height
