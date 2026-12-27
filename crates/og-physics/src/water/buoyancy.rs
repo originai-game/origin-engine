@@ -400,6 +400,8 @@ pub(crate) fn buoyancy_substep(
             loads,
         );
         if record_out && let Some(submerged) = bones.or(hull) {
+            // The cells' shares of a hull wholly under may add up to a bit over 1.
+            let submerged = submerged.min(1.0);
             out.floats.push((*e, Buoyancy { submerged, ..*b }));
         }
     }

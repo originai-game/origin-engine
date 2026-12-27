@@ -754,6 +754,14 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
     run(&mut w, 1);
     assert!((velocity(&w, e).linear.y - 9.81 / 60.0).abs() < 1e-4);
     assert_eq!(w.get::<Buoyancy>(e).unwrap().submerged, 1.0);
+    // However many cells it is cut into, it is never more than all under.
+    for samples in 1..=12 {
+        let b = w.get::<Buoyancy>(e).unwrap();
+        w.insert(e, Buoyancy { samples, ..b }).unwrap();
+        run(&mut w, 1);
+        let submerged = w.get::<Buoyancy>(e).unwrap().submerged;
+        assert!((0.999..=1.0).contains(&submerged), "{samples}: {submerged}");
+    }
 
     // The same finite pool clips at both its side and its floor. Only
     // one quarter of this collider is inside; counting its whole box or
