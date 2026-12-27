@@ -106,7 +106,7 @@ fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
         // From its stalk up and out, bending over to the tip.
         let mut pitch = 0.25 + 0.75 * young + rng.range(-0.15, 0.15);
         let bend = d.droop * rng.range(1.0, 1.9) / f64::from(STEPS);
-        let shade = rng.range(0.66, 1.0);
+        let shade = rng.range(0.7, 1.0);
         let picture = rng.next_u32() % 4;
         let stem = 0.007;
         let ends = [DVec3::ZERO, stalk].map(|p| [p - DVec3::X * stem, p + DVec3::X * stem]);
@@ -115,7 +115,7 @@ fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
         quads.push((
             [ends[0][0], ends[0][1], ends[1][1], ends[1][0]],
             [rib; 4],
-            [0.28 * shade, 0.5 * shade],
+            [0.6 * shade, 0.75 * shade],
         ));
         let mut at = stalk;
         for s in 0..STEPS {
@@ -124,14 +124,13 @@ fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
             let half = across * (0.5 * d.width * long);
             let t = [s, s + 1].map(|s| f64::from(s) / f64::from(STEPS));
             let uv = |x: f64, t: f64| variant_uv(picture, [x, t]).map(f64::from);
-            // Lit from above: a leaf's face by how level it lies, and less
-            // light down between the others.
-            let lit =
-                |y: f64| shade * (0.34 + 0.66 * y.clamp(0.0, 1.0)) * (0.82 + 0.18 * flat.abs());
+            // One leaf from the next, and a leaf's face by how level it
+            // lies. The light lost down between them is the field's own.
+            let lit = shade * (0.82 + 0.18 * flat.abs());
             quads.push((
                 [at - half, at + half, next + half, next - half],
                 [uv(0.0, t[0]), uv(1.0, t[0]), uv(1.0, t[1]), uv(0.0, t[1])],
-                [lit(at.y), lit(next.y)],
+                [lit; 2],
             ));
             at = next;
             pitch -= bend;
