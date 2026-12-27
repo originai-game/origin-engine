@@ -134,6 +134,7 @@ pub fn individual(p: &Plant, at: u32) -> Individual {
             }
         }
         q.level[0].radius *= height;
+        q.unit *= height;
         if p.levels > 0 && p.growth != Growth::Rosette {
             let by = [0.5, 0.15, 0.7, 0.3, 0.6][(at as usize - 1) % 5];
             q.lean = Lean {
@@ -148,7 +149,9 @@ pub fn individual(p: &Plant, at: u32) -> Individual {
     let spread = about(strayed(life.spread, wide), 0.08);
     q.level[0].length *= height;
     // A stem thickens faster than it grows tall, and slower in the shade.
-    q.level[0].radius *= height * height.sqrt() * spread.sqrt();
+    let stout = height * height.sqrt() * spread.sqrt();
+    q.level[0].radius *= stout;
+    q.unit *= stout;
     q.level[0].gnarliness = about(q.level[0].gnarliness, 0.4);
     for l in &mut q.level[1..] {
         l.length *= double::pow(height, 0.85) * spread;

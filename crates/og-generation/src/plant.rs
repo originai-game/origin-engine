@@ -215,6 +215,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         level,
         force_direction: d.force_direction.as_dvec3(),
         force_strength: f64::from(d.force_strength.unwrap_or(0.015)),
+        unit: plant::UNIT,
         crown: plant::Crown {
             shape: match d.crown.shape {
                 wire::PlantCrownShape::Auto => None,
