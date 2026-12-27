@@ -122,6 +122,12 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     expect(missing.candidates.map((c: { name: string }) => c.name)).toContain("Longbow");
     const several = probe("ui_act", { target: "gridcell/Empty", action: "focus" });
     expect([several.ok, several.candidates.length]).toEqual([false, 2]);
+    // The same in a script fails the run, saying what the screen has.
+    probe("expectations");
+    step("ui:activate:#nowhere;touch_move_to:nowhere;ui:focus:gridcell/Potion", 2);
+    const { failed, results } = probe("expectations");
+    expect([failed, results.map((r: { expect: string }) => r.expect)]).toEqual([2, ["ui:activate:#nowhere", "touch_move_to:nowhere"]]);
+    for (const r of results) expect(r.reason).toMatch(/nowhere.*the screen has .*gridcell\/Longbow/);
 
     // Role and name: focus a cell, then the keys and the pad move from it over the grid.
     expect(probe("ui_act", { target: "#inv > gridcell/Potion", action: "focus" }).ok).toBe(true);

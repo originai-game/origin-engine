@@ -404,8 +404,9 @@ impl state::Inject {
         let Some(element) = found else {
             self.target_missed = true;
             return Err(format!(
-                "target not found: '{target}' ({} UI elements; `dump_ui` lists them); the next touch_start/touch_end are skipped",
-                elements.len()
+                "target not found: '{target}' ({} UI elements; `dump_ui` lists them), so the next touch_start/touch_end are skipped{}",
+                elements.len(),
+                host.to_act_on(world)
             ));
         };
         self.target_missed = false;
@@ -573,7 +574,10 @@ impl state::Inject {
             _ => {
                 let elements = host.elements(world);
                 let element = find_by_id(&elements, &target).ok_or_else(|| {
-                    format!("touch target not found: '{target}' (x,y or a UI id)")
+                    format!(
+                        "touch target not found: '{target}' (x,y or a UI id){}",
+                        host.to_act_on(world)
+                    )
                 })?;
                 element.center()
             }

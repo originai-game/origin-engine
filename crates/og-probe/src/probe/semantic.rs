@@ -275,6 +275,27 @@ impl Semantic {
         json!({"ref": n.r#ref, "role": n.role, "name": n.name})
     }
 
+    /// What a step could have meant, for the refusal of one that found nothing.
+    fn to_act_on(&self) -> String {
+        let nodes: Vec<String> = (0..self.nodes.len())
+            .filter(|&i| self.verbs(i).iter().any(|v| *v != "scroll"))
+            .take(32)
+            .map(|i| {
+                let n = &self.nodes[i];
+                let id = match n.id.as_str() {
+                    "" => String::new(),
+                    id => format!(" (#{id})"),
+                };
+                format!("@{} {}/{}{id}", n.r#ref, n.role, n.name)
+            })
+            .collect();
+        if nodes.is_empty() {
+            "; the screen has nothing to act on now".into()
+        } else {
+            format!("; the screen has {}", nodes.join(", "))
+        }
+    }
+
     /// The node `selector` names.
     pub fn resolve(&self, selector: &str) -> Result<usize, Refusal> {
         let parts: Vec<&str> = selector
@@ -289,7 +310,12 @@ impl Semantic {
         }
         let mut scope: Option<usize> = None;
         for part in parts {
-            scope = Some(self.part(part, scope)?);
+            scope = Some(self.part(part, scope).map_err(|mut r| {
+                if r.candidates.is_empty() {
+                    r.error.push_str(&self.to_act_on());
+                }
+                r
+            })?);
         }
         Ok(scope.expect("a part"))
     }
@@ -561,6 +587,15 @@ impl Semantic {
             _ => unreachable!("checked against VERBS"),
         };
         Ok((i, events))
+    }
+}
+
+impl super::state::Host {
+    /// [`Semantic::to_act_on`] now; empty without a UI.
+    pub(super) fn to_act_on(&self, world: &World) -> String {
+        self.ui.as_ref().map_or(String::new(), |ui| {
+            Semantic::new(ui.semantic(world)).to_act_on()
+        })
     }
 }
 
