@@ -177,11 +177,11 @@ impl Renderer {
                 if b.coat == Coat::Hair {
                     coat.push(("OG_ONLY_HAIR", 1.0));
                 }
-                if b.coat == Coat::Eye {
+                if matches!(b.coat, Coat::Eye(_)) {
                     coat.push(("OG_EYE", 1.0));
                 }
-                if b.coat == Coat::Bare {
-                    coat.push(("OG_LAYERS", 0.0));
+                if let Coat::Eye(layers) | Coat::No(layers) = b.coat {
+                    coat.push(("OG_LAYERS", f64::from(layers)));
                 }
                 // Where the camera spreads the light under it, the pipeline that
                 // leaves it that light besides the one that does not.

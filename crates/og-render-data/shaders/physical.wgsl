@@ -17,19 +17,28 @@
 @group(2) @binding(7) var volume_tex: texture_2d<u32>;
 
 override OG_LEAF_DEPTH: bool = true;
-// Whether the material has a layer over, in or under its surface (Coat::Bare):
-// without, what is physical about it is its reflectance (its `ior`, its
-// specular factors), and the layers' code and what only they read fold away.
-override OG_LAYERS: bool = true;
+// The layers over, in and under the material's surface
+// (StandardMaterial::layers): the code of those it is without, and what only
+// they read, folds away. With none, what is physical about it is its
+// reflectance (its `ior`, its specular factors).
+const LAYER_COAT = 1u;
+const LAYER_SHEEN = 2u;
+const LAYER_TRANSMISSION = 4u;
+const LAYER_FILM = 8u;
+const LAYER_STRETCH = 16u;
+const LAYER_UNDER = 32u;
+const LAYER_HAIR = 64u;
+const LAYER_IRIS = 128u;
+override OG_LAYERS: u32 = 255u;
 
-// What a layer's factor is in such a pipeline: 0.
-fn layer(factor: f32) -> f32 {
-  return select(0.0, factor, OG_LAYERS);
+// A factor of the layer `which`: 0 in a pipeline without it.
+fn layer(which: u32, factor: f32) -> f32 {
+  return select(0.0, factor, (OG_LAYERS & which) != 0u);
 }
 
-// A layer's maps, as `pack_sample`.
-fn layer_sample(at: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
-  if (!OG_LAYERS) { return vec4<f32>(1.0); }
+// The maps of the layers `which`, as `pack_sample`.
+fn layer_sample(which: u32, at: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+  if ((OG_LAYERS & which) == 0u) { return vec4<f32>(1.0); }
   return pack_sample(at, uv, dx, dy, false);
 }
 
@@ -826,7 +835,7 @@ fn physical_alpha_mark(in: PhysicalOut) -> f32 {
     let base_dx = dpdxFine(base_uv_ref);
     let base_dy = dpdyFine(base_uv_ref);
     var base_at = uv;
-    if (layer(physical.layers2.y) > 0.0) {
+    if (layer(LAYER_IRIS, physical.layers2.y) > 0.0) {
       var t = in.tangent.xyz - n_vertex * dot(n_vertex, in.tangent.xyz);
       let framed = dot(t, t) > 1e-12;
       t = select(normalize(cross(select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n_vertex.y) > 0.9), n_vertex)), normalize(t), framed);
@@ -921,7 +930,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     let base_uv_ref = relief_flat(UV_MAP, uv);
     let base_dx = dpdxFine(base_uv_ref);
     let base_dy = dpdyFine(base_uv_ref);
-    if (layer(physical.layers2.y) > 0.0) {
+    if (layer(LAYER_IRIS, physical.layers2.y) > 0.0) {
       base_at = iris_uv(uv, t, bt, geo_n, v, physical.transmission.z, physical.layers2.y, physical.layers2.z);
     }
     let base_uv = material_uv(UV_MAP, base_at);
@@ -970,10 +979,10 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   let pack_dx = dpdxFine(pack_flat);
   let pack_dy = dpdyFine(pack_flat);
   let maps = pack_sample(physical.layers.x, pack_uv, pack_dx, pack_dy, true);       // metalness, roughness, ao, dissolve
-  let coat_maps = layer_sample(physical.layers.y, pack_uv, pack_dx, pack_dy); // clearcoat, its roughness, transmission, thickness
-  let sheen_maps = layer_sample(physical.layers.z, pack_uv, pack_dx, pack_dy); // sheen colour (sRGB), its roughness
-  let film_maps = layer_sample(physical.layers.w, pack_uv, pack_dx, pack_dy);  // the coat's normal, iridescence
-  let aniso_maps = layer_sample(physical.layers2.x, pack_uv, pack_dx, pack_dy); // anisotropy, the film's thickness
+  let coat_maps = layer_sample(LAYER_COAT | LAYER_TRANSMISSION | LAYER_UNDER | LAYER_HAIR, physical.layers.y, pack_uv, pack_dx, pack_dy); // clearcoat, its roughness, transmission, thickness
+  let sheen_maps = layer_sample(LAYER_SHEEN, physical.layers.z, pack_uv, pack_dx, pack_dy); // sheen colour (sRGB), its roughness
+  let film_maps = layer_sample(LAYER_COAT | LAYER_FILM, physical.layers.w, pack_uv, pack_dx, pack_dy);  // the coat's normal, iridescence
+  let aniso_maps = layer_sample(LAYER_STRETCH | LAYER_HAIR | LAYER_FILM, physical.layers2.x, pack_uv, pack_dx, pack_dy); // anisotropy, the film's thickness
   var s: Surface;
   s.metallic = clamp(surface_metalness(hook, params, material.mr.x * maps.r), 0.0, 1.0);
   s.roughness = clamp(surface_roughness(hook, params, material.mr.y * maps.g), 0.04, 1.0);
@@ -1032,7 +1041,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   let dnx = select(dpdxFine(n_vertex), vec3<f32>(0.0), flat_face);
   let dny = select(dpdyFine(n_vertex), vec3<f32>(0.0), flat_face);
   s.roughness = specular_aa(s.roughness, dnx, dny);
-  s.coat = layer(material.coat.x * coat_maps.r);
+  s.coat = layer(LAYER_COAT, material.coat.x * coat_maps.r);
   s.coat_roughness = clamp(material.coat.y * coat_maps.g, 0.04, 1.0);
   s.coat_normal = geo_n;
   s.translucency = material.coat.z;
@@ -1040,7 +1049,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     let leaf_depth = pack_sample(physical.layers2.w, pack_uv, pack_dx, pack_dy, false).r;
     s.translucency *= exp(-material.coat.w * leaf_depth);
   }
-  if (layer(physical.coat.z) > 0.5 && framed) {
+  if (layer(LAYER_COAT, physical.coat.z) > 0.5 && framed) {
     var map = film_maps.xyz * 2.0 - 1.0;
     map = vec3<f32>(map.xy * physical.coat.xy, map.z);
     s.coat_normal = normalize(tbn * map) * face;
@@ -1049,15 +1058,15 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   let n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
 
   var k: Lobes;
-  k.sheen_color = select(vec3f(0.0), clamp(physical.sheen.rgb * sheen_maps.rgb, vec3f(0.0), vec3f(1.0)), OG_LAYERS);
+  k.sheen_color = select(vec3f(0.0), clamp(physical.sheen.rgb * sheen_maps.rgb, vec3f(0.0), vec3f(1.0)), (OG_LAYERS & LAYER_SHEEN) != 0u);
   k.sheen_roughness = clamp(physical.sheen.w * sheen_maps.a, 0.07, 1.0);
   k.sheen_albedo = sheen_albedo(n_dot_v, k.sheen_roughness);
-  k.iridescence = layer(physical.iridescence.x * film_maps.a);
+  k.iridescence = layer(LAYER_FILM, physical.iridescence.x * film_maps.a);
   k.iridescence_ior = physical.iridescence.y;
   k.iridescence_thickness = mix(physical.iridescence.z, physical.iridescence.w, aniso_maps.a);
   k.iridescence_fresnel = vec3<f32>(0.0);
   var f0_ibl = s.f0;
-  if (!OG_ONLY_HAIR && layer(physical.iridescence.x) > 0.0) {
+  if (!OG_ONLY_HAIR && layer(LAYER_FILM, physical.iridescence.x) > 0.0) {
     let outside_ior = mix(1.0, 1.5, s.coat);
     k.iridescence_fresnel = eval_iridescence(outside_ior, k.iridescence_ior, n_dot_v, k.iridescence_thickness, s.f0);
     f0_ibl = mix(s.f0, schlick_to_f0(k.iridescence_fresnel, n_dot_v), k.iridescence);
@@ -1066,9 +1075,9 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   k.alpha_t = s.roughness * s.roughness;
   k.aniso_t = t;
   k.aniso_b = bt;
-  k.hair = layer(select(physical.anisotropy.w, 1.0, OG_ONLY_HAIR));
+  k.hair = layer(LAYER_HAIR, select(physical.anisotropy.w, 1.0, OG_ONLY_HAIR));
   k.strand = -bt;
-  if (layer(physical.anisotropy.x) > 0.0 || k.hair > 0.0) {
+  if (layer(LAYER_STRETCH, physical.anisotropy.x) > 0.0 || k.hair > 0.0) {
     var dir = physical.anisotropy.yz;
     var strength = physical.anisotropy.x;
     if (physical.coat.w > 0.5) {
@@ -1092,7 +1101,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   }
 
   // Light that spreads under the surface (subsurface.wgsl).
-  k.subsurface = layer(select(physical.subsurface.w, 0.0, OG_ONLY_HAIR));
+  k.subsurface = layer(LAYER_UNDER, select(physical.subsurface.w, 0.0, OG_ONLY_HAIR));
   k.scatter = physical.subsurface.rgb;
   // (None where the screen spreads the light: every blur by it is then the identity.)
   k.curvature = select(curvature, 0.0, OG_DIFFUSED);
@@ -1175,7 +1184,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
 
   // For fibres the cylinder normal faces the eye across the strand.
   var bent = n;
-  if (layer(physical.anisotropy.x) > 0.0 || k.hair > 0.0) {
+  if (layer(LAYER_STRETCH, physical.anisotropy.x) > 0.0 || k.hair > 0.0) {
     let axis = select(k.aniso_b, k.strand, k.hair > 0.0);
     let across = cross(cross(axis, v), axis);
     let w = 1.0 - mix(k.anisotropy, 1.0, k.hair) * (1.0 - s.roughness);
@@ -1213,7 +1222,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   var coat_keep = 1.0;
   var coat_ibl = vec3<f32>(0.0);
   var coat_spec_scale = spec_scale;
-  if (!OG_ONLY_HAIR && layer(material.coat.x) > 0.0) {
+  if (!OG_ONLY_HAIR && layer(LAYER_COAT, material.coat.x) > 0.0) {
     let c_dot_v = max(dot(s.coat_normal, v), 1e-4);
     let rc = normalize(mix(reflect(-v, s.coat_normal), s.coat_normal, s.coat_roughness * s.coat_roughness));
     // The base's gather, evaluated along the coat's ray.
@@ -1285,7 +1294,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   // takes the diffuse light's place.
   var behind = vec3<f32>(0.0);
   var passed = vec3<f32>(0.0);
-  if (!OG_ONLY_HAIR && layer(physical.transmission.x) > 0.0) {
+  if (!OG_ONLY_HAIR && layer(LAYER_TRANSMISSION, physical.transmission.x) > 0.0) {
     let amount = physical.transmission.x * coat_maps.b;
     let thickness = physical.transmission.y * coat_maps.a;
     let refr_in = refract(-v, n, 1.0 / ior);
@@ -1440,7 +1449,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     return vec4<f32>(cascade_tint(cascade_index(in.world_pos)) * 4.0, 1.0);
   }
   var seen: vec3<f32>;
-  if (!OG_ONLY_HAIR && layer(physical.transmission.x) > 0.0) {
+  if (!OG_ONLY_HAIR && layer(LAYER_TRANSMISSION, physical.transmission.x) > 0.0) {
     seen = apply_fog_through(color, in.world_pos, behind, passed);
   } else {
     seen = apply_fog_as(color, in.world_pos, (mode & 4u) != 0u);
