@@ -6,7 +6,9 @@ use og_cover::raster::{
     FORMAT_BYTE, FORMAT_HEIGHT, FORMAT_SHARE, Raster, Rasters, Texels, height_of,
     steepness_of_degrees,
 };
-use og_cover::rules::{Box, Cluster, DRY, Ground, Layer, Mask, Presence, Rule, Shape, Water};
+use og_cover::rules::{
+    BESIDE, Box, Cluster, DRY, Ground, Layer, Mask, Presence, Rule, Shape, Water,
+};
 
 pub struct Scene {
     pub table: Vec<Raster>,
@@ -133,14 +135,20 @@ impl Scene {
                 half: [M, 100 * 1024, M / 2],
             }))
             .collect(),
-            // A pond 3 m down over a 40 m square, on a 2 m raster.
+            // A pond 3 m down over a 40 m square, on a 2 m raster, and the
+            // ground beside it.
             water: {
                 let raster = Raster::new([-5, -5], [40, 40], [2.0, 2.0], [0.0, 0.0], FORMAT_HEIGHT);
                 let levels: Vec<i32> = (0..40 * 40)
                     .map(|i| {
                         let (c, r) = (i % 40 - 5, i / 40 - 5);
                         let inside = (3..23).contains(&c) && (3..23).contains(&r);
-                        if inside { -3 * 1024 } else { DRY }
+                        let beside = (0..28).contains(&c) && (0..28).contains(&r);
+                        match (inside, beside) {
+                            (true, _) => -3 * 1024,
+                            (_, true) => (-3 * 1024 - 300) | BESIDE,
+                            _ => DRY,
+                        }
                     })
                     .collect();
                 Water {
