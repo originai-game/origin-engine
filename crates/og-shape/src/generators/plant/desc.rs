@@ -138,6 +138,18 @@ pub struct Loss {
     pub top: f64,
 }
 
+/// The roots that run out from a stem's foot over the ground and into it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Roots {
+    /// How many (0..16).
+    pub count: u32,
+    /// How far out the longest go (m).
+    pub reach: f64,
+    /// How far soil has washed off them (0..1): 0 they dive at the foot, 1
+    /// they lie bare most of their way.
+    pub bare: f64,
+}
+
 /// How far plants of one description differ. `height`, `crown`, `lean` and
 /// `color` are what each copy a scatter places differs by, at no mesh of
 /// its own; all five are what a set's [`super::individual`]s differ by.
@@ -336,6 +348,7 @@ pub struct Plant {
     pub veteran: Veteran,
     pub lean: Lean,
     pub loss: Loss,
+    pub roots: Roots,
     pub variation: Variation,
     /// Levels of branches past the trunk, 0 to 3.
     pub levels: u32,
@@ -491,6 +504,7 @@ impl Default for Plant {
             veteran: Veteran::default(),
             lean: Lean::default(),
             loss: Loss::default(),
+            roots: Roots::default(),
             variation: Variation::default(),
             levels: 3,
             level: [
@@ -603,6 +617,9 @@ impl Plant {
         range("loss broken", loss.broken, 0.0, 1.0)?;
         range("loss dead", loss.dead, 0.0, 1.0)?;
         range("loss top", loss.top, 0.0, 0.9)?;
+        range("roots count", f64::from(self.roots.count), 0.0, 16.0)?;
+        range("roots reach", self.roots.reach, 0.0, 20.0)?;
+        range("roots bare", self.roots.bare, 0.0, 1.0)?;
         if lean.sweep > 0.0 && !(self.path.is_empty() && self.branches.is_empty()) {
             return Err("plant lean sweep bends a stem of its own: leave it out with an authored path or branches".into());
         }
