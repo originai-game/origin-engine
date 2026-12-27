@@ -399,14 +399,15 @@ fn a_stand_grows_a_wood_of_a_plants_individuals() {
                 levels:1,trunk:{{length:6,radius:0.12,children:8}},{more}}}}}}}]}}}})"
         )
     };
-    write("tree", &tree("variants:4"));
+    // A tree that says nothing of `variants` is a set of four.
+    write("tree", &tree("seed:1"));
     write("bush", &tree("variants:2"));
     std::fs::write(
         root.join("project.ts"),
         "import {defineProject,ref} from '@origingame/engine/author';export default defineProject({name:'stand',id:'stand',entry:'src/main.ts',roots:[ref('base/bush')]});",
     )
     .unwrap();
-    write("dead", &tree("loss:{dead:1,top:0.2}"));
+    write("dead", &tree("variants:1,loss:{dead:1,top:0.2}"));
     write(
         "wood",
         "scatter({area:[60,60],kinds:[

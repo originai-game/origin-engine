@@ -90,8 +90,7 @@ impl Prepared {
 
     /// The models its plant's set cooks to besides itself, in order.
     pub fn others(&self) -> Vec<Self> {
-        let count = self.plant().and_then(|p| p.variants).unwrap_or(1);
-        (1..count)
+        (1..self.plant().map_or(1, input::plant::Plant::individuals))
             .map(|individual| {
                 let mut hash = self.hash.clone();
                 hash.extend(individual.to_le_bytes());
@@ -109,11 +108,11 @@ impl Prepared {
     /// The plants its description grows as models, itself first; none when it
     /// grows no plant.
     pub fn set(&self) -> Result<Vec<og_shape::generators::plant::Individual>, String> {
-        let Some((p, count)) = self.plant().map(|p| (p, p.variants.unwrap_or(1))) else {
+        let Some(input) = self.plant() else {
             return Ok(Vec::new());
         };
-        let (p, _) = super::plant_input::plant(p, &|id, node| self.operand(id, node))?;
-        Ok((0..count)
+        let (p, _) = super::plant_input::plant(input, &|id, node| self.operand(id, node))?;
+        Ok((0..input.individuals())
             .map(|at| og_shape::generators::plant::individual(&p, at))
             .collect())
     }
