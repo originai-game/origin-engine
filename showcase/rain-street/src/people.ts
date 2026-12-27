@@ -1,5 +1,6 @@
-// The street's people: rigged bodies on one animation graph (lib/person-graph.ts).
+// The street's people: Mei and the detective on bodies of their own (src/body.ts), the others on one animation graph (lib/person-graph.ts).
 import { og, type Entity, type World } from "@origingame/engine";
+import { giveBody, giveFace } from "./body.ts";
 import type { Who } from "./case.ts";
 import { must } from "./must.ts";
 import { KERB, LAYER_BODIES } from "./street.ts";
@@ -18,7 +19,8 @@ export const FACED = ["mei", "gao", "officer"] as const satisfies readonly Who[]
 export function spawnPerson(world: World, who: Who | "detective", position: { x: number; y: number; z: number }, heading: number): Entity {
   const e = must(world.instantiate(must(og.load.gltf(world, `base/models/${who}`)), { name: who, position, quaternion: og.transform.fromHeading(heading) }));
   must(world.insert(e, og.Skeleton, { asset: must(og.load.animation(world, `base/models/${who}`)).skeleton, rootMotion: "off" }));
-  must(world.insert(e, og.AnimationGraph, { asset: must(og.load.animgraph(world, `base/anim/${who}`)) }));
+  if (who === "mei" || who === "detective") giveBody(world, e, who, `base/models/${who}`, who === "mei" ? "SpeakCounter" : "Speak");
+  else must(world.insert(e, og.AnimationGraph, { asset: must(og.load.animgraph(world, `base/anim/${who}`)) }));
   must(world.insert(e, og.Collider, { shape: "capsule", radius: 0.27, height: 1.16, offset: { x: 0, y: 0.86, z: 0 }, layers: LAYER_BODIES }));
   return e;
 }
@@ -33,11 +35,8 @@ export function startPeople(world: World): void {
 /** What moves their faces, once they stand. */
 export function startFaces(world: World): void {
   // Their faces blink; Mei's lids rest low, so she holds them up a little.
-  for (const who of FACED) {
-    const e = world.find(who)!, skeleton = must(world.get(e, og.Skeleton)).asset, influences = Array.from({ length: 61 }, () => 0);
-    if (who === "mei") for (const name of ["eyes_look_up_l", "eyes_look_up_r"]) influences[og.anim.morphIndex(world, skeleton, name)! - 8] = 0.45;
-    must(world.insert(e, og.Blendshapes, { autoBlink: true, influences }));
-  }
+  giveFace(world, world.find("mei")!, "base/models/mei", { eyes_look_up_l: 0.45, eyes_look_up_r: 0.45 });
+  for (const who of ["gao", "officer"]) must(world.insert(world.find(who)!, og.Blendshapes, { autoBlink: true }));
   // Head and eyes find whoever they speak to (src/talk.ts, Faces).
   for (const who of FACED) {
     const skeleton = world.find(who)!;

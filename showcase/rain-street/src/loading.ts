@@ -3,6 +3,7 @@
 // the first frame and its bar moves.
 import { defineResource, defineSystem, og, u32, type AnyComponent, type AnyResource, type World } from "@origingame/engine";
 import { beyond } from "./beyond.ts";
+import { Takeoff } from "./body.ts";
 import { must } from "./must.ts";
 import { startFaces, startPeople } from "./people.ts";
 import { Swing, followDetective, keepView, spawnDetective, startThings } from "./player.ts";
@@ -40,7 +41,7 @@ const EVERY = 4;
 
 const BUILT: readonly (AnyComponent | AnyResource)[] = [
   Swing, og.Mesh, og.Collider, og.RigidBody, og.Transform, og.Parent, og.PointLight, og.RectLight, og.SpotLight, og.Volume, og.FogVolume, og.ReflectionProbe, og.IrradianceRegion,
-  og.ParticleSystem, og.Model, og.Skeleton, og.AnimationGraph, og.Blendshapes, og.LookAt, og.Interactable, og.Interactor, og.Door, og.CharacterController, og.OrbitCamera, og.VirtualCamera,
+  og.ParticleSystem, og.Model, og.Skeleton, og.AnimationGraph, og.Blendshapes, og.LookAt, og.FootLock, Takeoff, og.Interactable, og.Interactor, og.Door, og.CharacterController, og.OrbitCamera, og.VirtualCamera,
   og.RenderSettings, og.Weather, og.WeatherState, og.LensRain, og.GlobalIllumination, og.Camera,
 ];
 

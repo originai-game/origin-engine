@@ -1,5 +1,5 @@
 // The game's own screens, opened with showScreen(world, name): his notebook,
-// the accusation and how it ended.
+// the accusation, how it ended, and the credits.
 import { og, type World } from "@origingame/engine";
 import { Image, Scroll, Show, Text, View, t, useRead, useStore, useWorld, type UiChild } from "@origingame/engine/ui";
 import { Button, MenuEntry, MenuList, RadioGroup, RadioItem, Select } from "@origingame/engine/ui/controls";
@@ -117,4 +117,25 @@ function Ending() {
   );
 }
 
-export default { notebook: Notebook, accuse: AccuseScreen, ending: Ending } as Record<string, () => UiChild>;
+/** Whose work the game carries, as their licences ask. */
+function Credits() {
+  const world = useWorld();
+  return (
+    <View class="size-full flex-col items-center justify-center">
+      <Paper part="form" width={865} height={620} class="flex-col gap-3 short:gap-1">
+        <Heading>{t("game.credits")}</Heading>
+        <Scroll class="flex-1 min-h-0" contentClass="flex-col gap-5 short:gap-3 pt-3 pe-2">
+          {["walk", "motion", "fonts"].map((id) => (
+            <View class="flex-col gap-1">
+              <Text role="heading" level={2} part="subheading" class="self-start text-2xl short:text-xl">{t(`credits.${id}`)}</Text>
+              <Text part="words" class="text-lg leading-snug short:text-base">{t(`credits.${id}.about`)}</Text>
+            </View>
+          ))}
+        </Scroll>
+        <Button id="back" class="flex-none self-end" label={t("game.back")} onPress={() => back(world)}>{t("game.back")}</Button>
+      </Paper>
+    </View>
+  );
+}
+
+export default { credits: Credits, notebook: Notebook, accuse: AccuseScreen, ending: Ending } as Record<string, () => UiChild>;

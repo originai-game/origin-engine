@@ -125,16 +125,17 @@ export function mountUi(world: World, hud: Omit<HudProps, "stack"> = {}) {
         <Show when={shown()} fallback={<LoadingCover />}>
           <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label={gameConfig.name}>
             {Object.entries(screenRoutes).map(([name, Route]) => (
-              <Screen stack={screens} name={name} scrim={name === "notebook"} onBack={back}>
+              <Screen stack={screens} name={name} scrim={name === "notebook" || name === "credits"} onBack={back}>
                 <Route />
               </Screen>
             ))}
             <Screen stack={screens} name="title" class="flex-col justify-center items-start px-14 gap-6 short:px-6 short:gap-3 phone:px-6">
               <Neon />
-              <Paper part="slip" width={300} height={270} class="flex-col justify-center">
+              <Paper part="slip" width={300} height={340} class="flex-col justify-center">
                 <MenuList label={gameConfig.name} wrap>
                   <MenuEntry id="start" label={t("game.start")} autofocus onPress={() => sendCommand(world, "start")} />
                   <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
+                  <MenuEntry id="credits" label={t("game.credits")} minor onPress={() => showScreen(world, "credits")} />
                 </MenuList>
               </Paper>
             </Screen>

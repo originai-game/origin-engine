@@ -3,6 +3,13 @@ export default file.strings({
   "locale": "zh-CN",
   "entries": {
     "game.back": "返回",
+    "game.credits": "制作名单",
+    "credits.walk": "侦探和梅姨的站姿与步态",
+    "credits.walk.about": "The 100STYLE Dataset - Ian Mason\nianxmason.com/100style\nCC BY 4.0：creativecommons.org/licenses/by/4.0\n改动：选段、时间调整、混合、重定向、足部与前臂校正。",
+    "credits.motion": "其他动作",
+    "credits.motion.about": "Universal Animation Library - Quaternius，CC0 1.0。说话的手势由它改成。",
+    "credits.fonts": "字体",
+    "credits.fonts.about": "霞鹜文楷 Lite、马善政楷书、Noto Sans，SIL Open Font License 1.1。前两种只裁出游戏用到的字。",
     "game.defaults": "恢复默认",
     "game.effects": "音效音量",
     "game.effects.about": "音效和菜单提示音的音量。",
