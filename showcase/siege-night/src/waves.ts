@@ -5,6 +5,7 @@
 import { defineResource, defineSystem, math, og, u32, type World } from "@origingame/engine";
 import { PASS, pass } from "../lib/ground.ts";
 import { Horde, Raider, march, spawnRaider, startHorde } from "./horde.ts";
+import { Muster } from "./muster.ts";
 import { must } from "./must.ts";
 import { NewNight } from "./session.ts";
 import { Rampart } from "./walls.ts";
@@ -35,7 +36,7 @@ export function startWaves(world: World): void {
 
 export const Waves = defineSystem(
   "Waves",
-  { reads: [og.Health, og.Input, og.Time, Warlord], writes: [NewNight, Siege, Horde, Rampart, Raider, og.Transform, og.Model, og.CrowdAnimation, og.NavAgent, og.Crowd, og.Vfx, og.PointLight, og.Parent, og.Mesh], after: ["HordeMind"], state: "session", value: "playing" },
+  { reads: [og.Health, og.Input, og.Time, Warlord, Muster], writes: [NewNight, Siege, Horde, Rampart, Raider, og.Transform, og.Model, og.CrowdAnimation, og.NavAgent, og.Crowd, og.Vfx, og.PointLight, og.Parent, og.Mesh], after: ["HordeMind"], state: "session", value: "playing" },
   (_q, time, world) => {
     const siege = must(world.resource(Siege));
     const horde = must(world.resource(Horde));
