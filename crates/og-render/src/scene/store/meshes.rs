@@ -50,6 +50,29 @@ impl RenderScene {
         self.skins.get(handle.index())?.as_ref()
     }
 
+    /// The sphere (centre, radius) that holds skinned `meshes` at every
+    /// frame of baked clip `clip` ([`crate::BakedClip`]), in the model's
+    /// space; `None` without a skinned mesh or a frame.
+    pub fn clip_sphere(
+        &self,
+        meshes: impl IntoIterator<Item = MeshHandle>,
+        clip: u32,
+    ) -> Option<(Vec3, f32)> {
+        let clip = self.objects.baked_clips.get(clip as usize)?;
+        let mut held: Option<(Vec3, Vec3)> = None;
+        for handle in meshes {
+            let (Some(mesh), Some(skin)) = (self.mesh(handle), self.skin(handle)) else {
+                continue;
+            };
+            let positions: Vec<[f32; 3]> = mesh.vertices.iter().map(|v| v.position).collect();
+            let boxes = crate::skin::joint_boxes(&positions, skin);
+            if let Some((lo, hi)) = crate::skin::clip_box(&boxes, clip) {
+                held = Some(held.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+            }
+        }
+        held.map(|(lo, hi)| ((lo + hi) * 0.5, (hi - lo).length() * 0.5))
+    }
+
     pub(crate) fn skins(&self) -> &[Option<SkinData>] {
         &self.skins
     }
