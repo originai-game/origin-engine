@@ -688,14 +688,19 @@ pub(super) fn deliver(eng: &Engine, id: &str, slot: u32, bytes: Result<Vec<u8>, 
     eng.assets.borrow_mut().stream.mips = m;
 }
 
-/// A texture the renderer replaced with its tail (a lost device decoded it
-/// again): it draws its tail now.
+/// A texture the renderer replaced with its tail (it was decoded after the
+/// model drew a stand-in for it, or again for a new device): it draws its
+/// tail now, and goes back to this one.
 pub(crate) fn reset(eng: &Engine, handle: TextureHandle) {
+    let tail = eng.render.borrow().scene.cached_texture_source(handle);
     let mut a = eng.assets.borrow_mut();
     for e in &mut a.stream.mips.entries {
-        if e.handle == handle && e.state != State::Failed {
-            e.state = State::Tail;
-            e.pending = None;
+        if e.handle == handle {
+            e.tail_source = tail.clone();
+            if e.state != State::Failed {
+                e.state = State::Tail;
+                e.pending = None;
+            }
         }
     }
 }

@@ -61,6 +61,8 @@ mod lines_color;
 mod machine;
 #[path = "../mid_tick_save.rs"]
 mod mid_tick_save;
+#[path = "../mip_tail.rs"]
+mod mip_tail;
 #[path = "../model_animation.rs"]
 mod model_animation;
 #[path = "../motion_goals.rs"]
