@@ -250,17 +250,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
             rows: l.rows,
             size: f64::from(l.size),
             width: f64::from(l.width),
-            outline: LeafOutline {
-                lobes: l.outline.lobes,
-                lobe_depth: f64::from(l.outline.lobe_depth),
-                lobe_round: f64::from(l.outline.lobe_round),
-                vein_angle: f64::from(l.outline.vein_angle),
-                teeth: l.outline.teeth,
-                tooth_depth: f64::from(l.outline.tooth_depth),
-                widest: f64::from(l.outline.widest),
-                tip: f64::from(l.outline.tip),
-                base: f64::from(l.outline.base),
-            },
+            outline: outline(&l.outline),
             size_variance: f64::from(l.size_variance),
             color: [l.color.r, l.color.g, l.color.b],
             color2: [l.color2.r, l.color2.g, l.color2.b],
@@ -453,5 +443,40 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
                 leaf_kind: leaf_kind(l.leaf_kind),
             })
             .collect(),
+    })
+}
+
+fn outline(o: &wire::PlantLeafOutlineDesc) -> LeafOutline {
+    LeafOutline {
+        lobes: o.lobes,
+        lobe_depth: f64::from(o.lobe_depth),
+        lobe_round: f64::from(o.lobe_round),
+        vein_angle: f64::from(o.vein_angle),
+        teeth: o.teeth,
+        tooth_depth: f64::from(o.tooth_depth),
+        widest: f64::from(o.widest),
+        tip: f64::from(o.tip),
+        base: f64::from(o.base),
+    }
+}
+
+pub fn og_procgen_herb_cards(desc: Option<&[u8]>) -> Result<wire::PlantImage, String> {
+    let d: wire::HerbCardsDesc = wire::decode(desc, "desc")?;
+    let rgba = plant::herb_cards(&plant::Herbs {
+        seed: d.seed,
+        variants: d.variants,
+        texels: d.texels,
+        leaves: d.leaves,
+        length: f64::from(d.leaf_length),
+        width: f64::from(d.leaf_width),
+        droop: f64::from(d.droop),
+        outline: outline(&d.outline),
+    });
+    Ok(wire::PlantImage {
+        width: d.variants * d.texels,
+        height: d.texels,
+        rgba,
+        kind: wire::ImageKind::Color,
+        cutout: 1,
     })
 }

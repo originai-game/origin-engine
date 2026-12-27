@@ -558,6 +558,9 @@ macro_rules! __og_host_bindings_assets {
                     desc.as_deref(),
                 ))
             }
+            fn og_procgen_herb_cards(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_herb_cards(desc.as_deref()))
+            }
             fn og_procgen_gravel(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_gravel(desc.as_deref()))
             }
