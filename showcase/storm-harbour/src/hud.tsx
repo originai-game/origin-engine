@@ -152,16 +152,21 @@ export function RadioBelow() {
   );
 }
 
-/** A mark over each man still in the water. */
+/** Nearer than this (m) a man shows for himself: his mark is small, and how far he is stands under the work in hand. */
+const NEAR = 25;
+
+/** A mark over each man still in the water: it stands on the point over his head, clear of him. */
 export function Men() {
   const m = useRead((world) => (read(world)?.men ?? []).map((man) => ({ ...man, entity: world.find(man.id) })));
   return (
     <For each={m() ?? []}>
       {(man) => (
-        <WorldAnchor target={man().entity} offset={[0, 2.9, 0]} clamp="edge" declutter="stack">
+        <WorldAnchor target={man().entity} offset={[0, 2.4, 0]} clamp="edge" declutter="stack" class="-translate-x-1/2 -translate-y-full">
           <View class="flex-col items-center gap-1">
-            <Plate part="man" width={34} />
-            <View part="tape" class="min-w-14"><Text part="tape-words">{t("game.metres", { distance: man().distance })}</Text></View>
+            <Plate part="man" width={man().distance < NEAR ? 24 : 34} />
+            <Show when={man().distance >= NEAR}>
+              <View part="tape" class="min-w-14"><Text part="tape-words">{t("game.metres", { distance: man().distance })}</Text></View>
+            </Show>
           </View>
         </WorldAnchor>
       )}
