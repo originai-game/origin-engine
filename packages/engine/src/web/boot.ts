@@ -574,6 +574,11 @@ export function installFetcher(
 ): void {
   const put = (path: string, bytes: Uint8Array, pin?: string) => glue.og_web_put_file(path, bytes, pin);
   let fetching = 0;
+  // The default UI's pictures and sounds, dozens asked for at once, come one
+  // after another in half the transport's slots: a font face the first frame
+  // waits for finds one free.
+  const ui = Array.from({ length: FETCH_CONCURRENCY / 2 }, () => Promise.resolve());
+  let turn = 0;
   // Each bundle og.load.bundle opened (plus every dependency bundle preloaded
   // at boot), by its directory: its files' integrity, from its manifest.
   const opened = new Map<string, Readonly<Record<string, string>>>(Object.entries(preloadedByDir));
@@ -593,7 +598,9 @@ export function installFetcher(
     // after transient HTTP failures have been retried by the loader.
     const pin = given ?? sriOf(path);
     fetching++;
-    bytesOf(path, got, progress, pin)
+    const lane = path.endsWith(".later.ogb") ? turn++ % ui.length : -1;
+    const done = (ui[lane] ?? Promise.resolve())
+      .then(() => bytesOf(path, got, progress, pin))
       .then((bytes) => {
         const suffix = `/${MANIFEST_FILE}`;
         if (path.endsWith(suffix)) {
@@ -612,6 +619,7 @@ export function installFetcher(
       .finally(() => {
         if (--fetching === 0) landed();
       });
+    if (lane >= 0) ui[lane] = done;
   });
 }
 
