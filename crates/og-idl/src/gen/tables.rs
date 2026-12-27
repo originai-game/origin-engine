@@ -434,6 +434,11 @@ fn object_body(
         }
     }
     o.set("properties", props);
+    // An object's keys are read back sorted: the order they are declared in.
+    o.set(
+        "x-og-order",
+        strings(fields.iter().map(|f| f.name.as_str())),
+    );
     if !req.is_empty() {
         o.set("required", strings(req.iter().map(String::as_str)));
     }
