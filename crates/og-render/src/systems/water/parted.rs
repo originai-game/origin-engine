@@ -7,6 +7,7 @@
 //! alone: how fast it goes, how deep and how wide, whatever it is.
 
 use super::body::WaterCut;
+use super::extent::surface_height;
 use super::prepare::WaterRenderer;
 use crate::particles::InternalSystem;
 use crate::{
@@ -101,7 +102,13 @@ impl WaterRenderer {
                 let slams = slams(c, before, wakes.dt).filter(|_| !falls_in);
                 for t in throws(c, middle).chain(slams) {
                     let up = Quat::from_rotation_arc(Vec3::Y, t.velocity.normalize_or(Vec3::Y));
-                    let from = t.from + place.extend(0.0).xzy();
+                    let mut from = t.from + place.extend(0.0).xzy();
+                    // A hull is long among waves: its bow is where the water
+                    // there is, not at its middle.
+                    if c.part == 0 {
+                        let level = surface_height(body, from.xz(), now, scene.frame.origin);
+                        from.y = level.unwrap_or(from.y);
+                    }
                     let emitter = sheet(&t, share, white);
                     let at = Mat4::from_rotation_translation(up, from);
                     let fine = veil(&emitter, &t, share, white);
@@ -247,7 +254,12 @@ fn throws(c: &WaterCut, middle: Vec2) -> impl Iterator<Item = Throw> + use<> {
     let froude = speed / (GRAVITY * deep.max(0.02)).sqrt();
     // A wheel hub-deep parts all a sheet holds.
     let full = (deep * wide / 0.04).sqrt().min(1.0);
-    let share = ((froude - 0.8) / 1.6).clamp(0.0, 1.0) * full;
+    // Nor does an edge that is out of the water.
+    let sides = [c.axis, -c.axis, c.axis.perp(), -c.axis.perp()];
+    let ahead = (0..4).max_by(|a, b| sides[*a].dot(way).total_cmp(&sides[*b].dot(way)));
+    let wet = ahead.map_or(0.0, |k| (edge(&c.draft, k) / 0.15).clamp(0.0, 1.0));
+    let wet = if c.part > 0 { 1.0 } else { wet };
+    let share = ((froude - 0.8) / 1.6).clamp(0.0, 1.0) * full * wet;
     let size = (deep / 0.25).sqrt().clamp(0.4, 1.6);
     let out = speed.min(18.0) * 0.5;
     let (level, front) = (c.level, c.centre + way * long);
