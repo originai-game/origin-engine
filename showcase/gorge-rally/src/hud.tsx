@@ -1,6 +1,6 @@
 // The driver's instruments, as livery decals: the stage clock and the time
 // left, the co-driver's next calls, the speed, and how far along the stage the
-// truck is. The road and the truck keep the middle of the screen.
+// car is. The road and the car keep the middle of the screen.
 import { og } from "@origingame/engine";
 import { Show, Text, View, t, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
 import { START, course } from "./course.ts";
@@ -74,7 +74,7 @@ export const Notes = () => {
 const TICKS = 10, FULL = 100;
 
 export const Dash = () => {
-  const v = useRecord("truck", og.Vehicle), speed = () => Math.abs(v()?.speed ?? 0) * 3.6;
+  const v = useRecord("car", og.Vehicle), speed = () => Math.abs(v()?.speed ?? 0) * 3.6;
   return (
     <View part="speed" class="-skew-x-12 me-6 mb-1 px-5 pt-3 pb-3 phone:px-3 phone:py-2 flex-col gap-2 phone:gap-1" label={t("hud.speed")}>
       <View class="flex-row items-baseline justify-end gap-2">
