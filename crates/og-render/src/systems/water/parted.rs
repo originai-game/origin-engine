@@ -1,7 +1,8 @@
 //! The water that what goes through it throws ([`WaterCut::through`]): a sheet
 //! to either side of a bow, one out from under each wheel and what its tread
 //! flings up behind, what an edge that comes down on it drives out (a hull that
-//! slams, a rock that falls in), and the drips of what came out ([`WaterWakes::drips`]).
+//! slams; what falls in from over it is [`super::plunge`]'s), and the drips of
+//! what came out ([`WaterWakes::drips`]).
 //! Each is one emitter that goes along with the thing, thrown by the cut
 //! alone: how fast it goes, how deep and how wide, whatever it is.
 
@@ -78,7 +79,7 @@ impl WaterRenderer {
             let Some(wakes) = body.wakes.as_deref() else {
                 continue;
             };
-            let Some((_, cuts)) = wakes.ticks.last() else {
+            let Some((tick, cuts)) = wakes.ticks.last() else {
                 continue;
             };
             let before = wakes.ticks.iter().rev().nth(1).map(|t| t.1.as_slice());
@@ -91,7 +92,14 @@ impl WaterRenderer {
             let white = body.foam.min(1.0);
             for c in cuts.iter().filter(|c| c.stir.is_none() && near(c.centre)) {
                 let middle = middle(cuts, c);
-                for t in throws(c, middle).chain(slams(c, before, wakes.dt)) {
+                // One still on its way in is a plunge, and one that is under and
+                // has not come up is only bared by the water it moved.
+                let falls_in = wakes.plunges.iter().any(|p| {
+                    let open = p.tick + p.strokes.len() as u64 > *tick;
+                    p.entity == c.entity && (open || p.under && p.back.is_none())
+                });
+                let slams = slams(c, before, wakes.dt).filter(|_| !falls_in);
+                for t in throws(c, middle).chain(slams) {
                     let up = Quat::from_rotation_arc(Vec3::Y, t.velocity.normalize_or(Vec3::Y));
                     let from = t.from + place.extend(0.0).xzy();
                     let emitter = sheet(&t, share, white);
@@ -358,7 +366,7 @@ fn drip(d: &Drip, share: f32) -> (ParticleEmitter, Mat4) {
     (emitter, at)
 }
 
-fn fades() -> ColorCurve {
+pub(super) fn fades() -> ColorCurve {
     ColorCurve::new(&[
         (0.0, [1.0, 1.0, 1.0, 0.0]),
         (0.06, [1.0; 4]),
@@ -368,7 +376,7 @@ fn fades() -> ColorCurve {
 }
 
 /// Drops drawn as the streaks a film camera's exposure makes of them (1/48 s).
-fn drops() -> ParticleEmitter {
+pub(super) fn drops() -> ParticleEmitter {
     ParticleEmitter {
         look: Some(FxLook::MEDIUM),
         space: SimulationSpace::World,

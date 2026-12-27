@@ -36,7 +36,7 @@ pub enum WaterReflection {
 pub struct WaterReflection;
 
 /// A body of water at the entity's rest level (its surface on the entity's xz plane): what it is made of, its foam, caustics, reflections, its view from below and how what moves in it disturbs it. Its form is the og.TerrainWater, og.Sea, og.Lake or og.River on the same entity (with several, the first of those in that order: beside an og.TerrainWater the others set its bodies' parameters); alone it is the default og.Lake, 16 m square. Every form is shaded alike: light through the water by its medium (absorbed along the path, and sending back the light of the sun, the sky and the lamps, scattered once and more), Fresnel reflection of the scene, the probes and the sky over its waves' slopes, the sun's highlight, the sun's and the clouds' shadows, foam where waves break, currents churn, water meets geometry and bodies stir it, and the air's aerial perspective. Bodies crossing it are og.Splash events, og.physics.waterHeight answers its surface and an og.Buoyancy hull floats on it. With an og.WaterSurface on the same entity its wave heights displace a rectangular lake (centred on the entity, unrotated). Its surface is drawn wherever nothing stands before it, inside a hull too: give a boat a deck or a floor over the waterline, for no field keeps water out of a hold.
-#[og::aliases("water, pond, pool, ocean surface, water body, water inside a boat, dry hold, keep water out of a hull")]
+#[og::aliases("water, pond, pool, ocean surface, water body, water inside a boat, dry hold, keep water out of a hull, splash, water entry, thing falls in the sea")]
 #[og::component]
 #[og::split(world3d)]
 pub struct Water {
@@ -83,6 +83,13 @@ pub struct Water {
     #[og::unit(ratio)]
     #[og::tunable]
     pub disturbance: f32,
+    /// How high what falls in throws the water up: 1 as nature does, 0 not at all. A body that comes down into the water faster than 1.5 m/s drives it out all round its footprint in jets that come apart into clots and drops and fall back as foam, and a column rises where the hole it leaves closes: as fast as it goes under, as much as the water it pushes aside, more where it was in first and to the side it moves, tick by tick, so a heavy thing that goes deep throws more than a light one that stops. It is thrown from the surface as the waves have it then. Drawn within 140 m of the camera, not with `disturbance` 0; nothing floats on it.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(4)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub splash: f32,
 }
 
 /// An og.Water's form: an open sea, drawn to the horizon about the camera. Its waves are a wind sea of the wind over it (JONSWAP, limited by fetch) and an optional swell from elsewhere; og.physics.waterHeight, og.Buoyancy and og.Splash read the same waves the frame draws (the renderer adds finer waves of the same spectrum, at most 0.25 m high, that the tick does not feel). Over a seabed the waves slow, steepen and break, trains roll in on the shore and run up it. Needs an og.Water on the same entity.

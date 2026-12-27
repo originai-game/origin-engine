@@ -9,6 +9,7 @@ use super::fall::{
     curtain::{CURTAIN_LAYOUT, PART_LAYOUT},
     mist::MIST_LAYOUT,
 };
+use super::strand::STRAND_LAYOUT;
 use crate::deferred::{AsModule, Deferred, Sampled};
 use crate::pipeline_features::{Features, Variants};
 use crate::post::reactive::MARKED;
@@ -54,6 +55,7 @@ fn surface_parts() -> String {
         wgsl!("wind_motor.wgsl"),
         wgsl!("water_stress.wgsl"),
         wgsl!("water_curtain.wgsl"),
+        wgsl!("water_strand.wgsl"),
         wgsl!("water_mist.wgsl"),
         wgsl!("water_waterline.wgsl"),
     ]
@@ -113,6 +115,8 @@ pub(crate) struct WaterPipelines {
     /// premultiplied over the frame, writing no depth.
     pub curtain: Sampled<wgpu::RenderPipeline>,
     pub mist: Sampled<wgpu::RenderPipeline>,
+    /// The strands of what is thrown up ([`super::strand`]), as those are drawn.
+    pub strand: Sampled<wgpu::RenderPipeline>,
     /// The waterline (a full-screen triangle, untested): what it takes from
     /// the frame, then what it adds.
     pub waterline: [Sampled<wgpu::RenderPipeline>; 2],
@@ -292,6 +296,15 @@ impl WaterPipelines {
                 wgpu::CompareFunction::Greater,
                 wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
             ),
+            strand: over(
+                "water strand",
+                "vs_strand",
+                "fs_strand",
+                &[Some(STRAND_LAYOUT)],
+                None,
+                wgpu::CompareFunction::Greater,
+                wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+            ),
             waterline: [
                 (
                     "fs_waterline_through",
@@ -346,7 +359,7 @@ impl WaterPipelines {
         {
             p.set_samples(samples);
         }
-        for p in [&self.curtain, &self.mist]
+        for p in [&self.curtain, &self.mist, &self.strand]
             .into_iter()
             .chain(&self.waterline)
         {
