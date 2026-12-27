@@ -181,3 +181,50 @@ fn typed_terrains_load_module_images_noise_and_ordered_edit_stages() {
         text(&out)
     );
 }
+
+/// A preview that fails leaves no earlier one behind to be read as its result.
+#[test]
+fn a_terrain_preview_that_fails_removes_the_one_before() {
+    let root = TempDir::new("og-terrain-preview");
+    let source = |seed: &str| {
+        format!(
+            "import {{file}} from '@origingame/engine/author'; export default file.terrain({{generate:{{columns:33,rows:33,seed:{seed},noise:{{minHeight:0,maxHeight:6}}}},tile:16}});"
+        )
+    };
+    for (file, text) in [
+        ("og-project.json", r#"{"engine":"0.9.0"}"#.to_owned()),
+        ("src/main.ts", "export default {};".to_owned()),
+        ("project.ts", "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'t',id:'t',entry:'src/main.ts'});".to_owned()),
+        ("content/hill.ts", source("7")),
+        ("content/dale.ts", source("8")),
+    ] {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let preview = |args: &[&str]| {
+        og().args(["preview", "terrain"])
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    let report = |id: &str| root.join(format!("og-out/gen-preview/base_{id}/preview.json"));
+    for id in ["base/hill", "base/dale"] {
+        let out = preview(&[id]);
+        assert!(out.status.success(), "{}", text(&out));
+    }
+    // By its file, with the content no longer readable; and with a stage it lacks.
+    std::fs::write(root.join("content/hill.ts"), "export default 3;").unwrap();
+    assert!(!preview(&["content/hill.ts"]).status.success());
+    assert!(!report("hill").exists());
+    assert!(!report("hill").with_file_name("sheet.png").exists());
+    assert!(report("dale").exists());
+    std::fs::write(root.join("content/hill.ts"), source("7")).unwrap();
+    assert!(
+        !preview(&["base/dale", "--stage", "nosuch"])
+            .status
+            .success()
+    );
+    assert!(!report("dale").exists());
+}

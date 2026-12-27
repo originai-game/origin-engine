@@ -9,12 +9,16 @@
 //! shares, the density of the scatters projected onto it, and each road
 //! straightened, close enough to see its ruts and its edge.
 //!
+//! Stderr says which part is done and which runs, once one takes long.
+//!
 //! The generator is reached only through [`terrain::Prepared::staged`],
 //! a named heights snapshot per stage, so a stage graph can feed the same
 //! report by its stage names.
 
 use std::path::Path;
-use std::time::Instant;
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use image::{Rgba, RgbaImage, imageops};
 use serde_json::{Value, json};
@@ -57,11 +61,54 @@ const STEEP: f32 = 35.0;
 /// Bins of the final heights' histogram.
 const HISTOGRAM: usize = 16;
 
+/// Says on stderr how far a preview is: each part that took a second as it
+/// ends, and every ten seconds what it is still at.
+struct Progress {
+    at: Arc<Mutex<(String, Instant)>>,
+    /// Dropped with the preview, which ends the ticker.
+    _alive: Sender<()>,
+}
+
+impl Progress {
+    const TICK: Duration = Duration::from_secs(10);
+
+    fn new(first: &str) -> Progress {
+        let at = Arc::new(Mutex::new((first.to_owned(), Instant::now())));
+        let (alive, ended) = channel::<()>();
+        let shown = at.clone();
+        std::thread::spawn(move || {
+            while let Err(RecvTimeoutError::Timeout) = ended.recv_timeout(Self::TICK) {
+                let (doing, since) = shown.lock().expect("no poisoning").clone();
+                eprintln!(
+                    "og preview terrain: {doing}, {:.0} s so far",
+                    since.elapsed().as_secs_f64()
+                );
+            }
+        });
+        Progress { at, _alive: alive }
+    }
+
+    /// `part` ended; `next` is what runs now. The milliseconds it took.
+    fn done(&self, part: &str, next: &str) -> f64 {
+        let mut at = self.at.lock().expect("no poisoning");
+        let took = at.1.elapsed();
+        if took >= Duration::from_secs(1) {
+            eprintln!(
+                "og preview terrain: {part} took {:.1} s",
+                took.as_secs_f64()
+            );
+        }
+        *at = (next.to_owned(), Instant::now());
+        took.as_secs_f64() * 1000.0
+    }
+}
+
 /// The terrain `asset` (a content ID, or the path of its `.ts` file under
 /// `root`) made stage by stage. `stages` names the stages whose own
 /// hillshade and change images are drawn too (`all`: every stage).
 pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview, String> {
     let started = Instant::now();
+    let progress = Progress::new("evaluating the content");
     let project = Project::open(root).map_err(|e| e.to_string())?;
     let entries =
         crate::cook::source_index::Index::open(root, &project).map_err(|e| e.to_string())?;
@@ -106,17 +153,16 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
         return Err(format!("{id}: {e}"));
     }
     let prepared = terrain::get(source, &id)?;
-    let evaluate_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let evaluate_ms = progress.done("evaluating the content", "the first stage");
 
     // Each stage's heights as it finishes, timed from the one before (the
     // first from the start, reading its inputs).
     let mut snapshots: Vec<(String, f64, Vec<f32>)> = Vec::new();
-    let mut last = Instant::now();
     let field = prepared.staged(&mut |name, heights| {
-        let ms = last.elapsed().as_secs_f64() * 1000.0;
+        let ms = progress.done(&format!("stage {name}"), &format!("after stage {name}"));
         snapshots.push((name.to_owned(), ms, heights.to_vec()));
-        last = Instant::now();
     })?;
+    progress.done("what follows the stages", "measuring and drawing");
     let g = Grid::of(&field);
     if let Some(s) = stages
         && s != "all"
@@ -252,6 +298,7 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
     }
     let mut report = json!({
         "terrain": id,
+        "file": entry.file,
         "samples": [field.columns, field.rows],
         "size": field.size.map(|v| milli(v as f64)),
         "cell": [milli(g.cell[0] as f64), milli(g.cell[1] as f64)],
@@ -281,6 +328,7 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
             "totalMs": milli(started.elapsed().as_secs_f64() * 1000.0),
         },
     });
+    progress.done("measuring and drawing", "");
     main.extend(images);
     report["images"] = json!(main.iter().map(|i| i.file.clone()).collect::<Vec<_>>());
     Ok(Preview {
