@@ -325,7 +325,7 @@ impl WaterRenderer {
         let origin = scene.frame.origin;
         // Half a millimetre is an eighth of a pixel from this far.
         let near = if scene.frame.views.is_empty() {
-            crate::scatter_cull::lod_distance(frame.motion[0], frame.screen.1) * 8.0 * 5e-4
+            crate::lod::pixel_distance(frame.motion[0], frame.screen.1) * 8.0 * 5e-4
         } else {
             f32::INFINITY
         };

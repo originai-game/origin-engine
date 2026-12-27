@@ -23,7 +23,7 @@ impl Renderer {
         let simulate_particles = self.particles.simulation == ParticleSimulation::Auto
             && self.runs(FramePass::Particles);
         let focal = if one_eye {
-            crate::scatter_cull::lod_distance(prep.cam.view_proj, self.height)
+            crate::lod::pixel_distance(prep.cam.view_proj, self.height)
         } else {
             f32::INFINITY
         };

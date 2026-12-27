@@ -33,7 +33,7 @@
 //! simulation, and nothing it decides feeds back.
 
 use crate::scene::{Camera, Projection};
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 pub use og_render_data::lod::*;
 
 /// How many pixels of a view `view_height` pixels tall one unit of length
@@ -53,6 +53,25 @@ pub fn pixels_per_unit(camera: &Camera, center: Vec3, radius: f32, view_height: 
             view_height / (2.0 * d * half)
         }
     }
+}
+
+/// The distance, in metres per metre of error, at which an error covers
+/// one pixel of a frame `height` pixels tall drawn with `view_proj`: its
+/// projection's vertical scale times half the height. An orthographic
+/// view draws an error the same size at any distance: no level but the
+/// mesh.
+pub(crate) fn pixel_distance(view_proj: Mat4, height: u32) -> f32 {
+    let row = |r: usize| {
+        Vec3::new(
+            view_proj.x_axis[r],
+            view_proj.y_axis[r],
+            view_proj.z_axis[r],
+        )
+    };
+    if row(3).length_squared() < 1e-12 {
+        return 1e30;
+    }
+    row(1).length() * height.max(1) as f32 * 0.5
 }
 
 /// The level to draw of a chain whose levels stand `errors` from the full

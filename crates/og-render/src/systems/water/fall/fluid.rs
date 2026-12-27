@@ -109,7 +109,7 @@ impl FallFluids {
         let eye = camera.position;
         let view = (camera.projection).matrix(1.0, camera.near, camera.far);
         // How far off a metre covers one pixel.
-        let pixel = crate::scatter_cull::lod_distance(view, height);
+        let pixel = crate::lod::pixel_distance(view, height);
         let mut falls = Vec::new();
         for (i, body) in bodies.iter_mut().enumerate() {
             let WaterForm::River(river) = &mut body.form else {

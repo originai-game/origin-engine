@@ -398,7 +398,7 @@ impl ScatterRenderer {
             cull.start();
         }
         let (sources, revisions) = scene.terrain_sources();
-        let focal = crate::scatter_cull::lod_distance(view_proj, height);
+        let focal = crate::lod::pixel_distance(view_proj, height);
         let mut placements = HashMap::new();
         self.shared.resize(scene.world.scatters.len(), None);
         self.stood.resize(scene.world.scatters.len(), None);
