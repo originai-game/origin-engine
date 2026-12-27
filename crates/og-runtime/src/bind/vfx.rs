@@ -470,6 +470,7 @@ fn link(eng: &crate::engine::Engine, kind: &VfxKind) -> Result<Link, String> {
             solid(eng, vec![(solid_mesh(eng, shape)?, Vec::new())], surface)?
         }
         VfxKind::Debris(d) => {
+            eng.render.borrow_mut().scene.objects.prepare_debris = true;
             let meshes = match &d.shape {
                 Some(shape) => {
                     let mesh = solid_mesh(eng, shape)?;

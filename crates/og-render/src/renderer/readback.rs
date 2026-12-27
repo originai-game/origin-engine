@@ -19,6 +19,7 @@ pub(crate) struct Reach {
     pub lights_2d: bool,
     pub ribbons: bool,
     pub trails: bool,
+    pub debris: bool,
     pub particles: bool,
     pub water: bool,
     pub terrain: bool,
@@ -48,6 +49,7 @@ impl Reach {
             lights_2d: !s.lights_2d.is_empty() || s.lighting_2d.is_some(),
             ribbons: !e.ribbons.is_empty() || !e.trails.is_empty() || !e.beams.is_empty(),
             trails: e.prepare_trails || !e.trails.is_empty(),
+            debris: o.prepare_debris || !o.debris.is_empty(),
             particles: !e.particles.is_empty() || !e.hosted_particles.is_empty(),
             water: !w.water.is_empty(),
             terrain: !w.terrains.is_empty(),
@@ -129,6 +131,7 @@ impl Renderer {
                 .gpu_trails
                 .as_ref()
                 .is_some_and(|g| deferred::warm_one(&[&g.pipeline])))
+            || (r.debris && self.rw.instances.debris.warm(&self.device))
             || self.warm_full_lit()
             || (r.terrain && self.world.terrain.get().is_some_and(|t| t.warm()))
             || (r.scatter && self.world.scatter.get().is_some_and(|s| s.warm()))

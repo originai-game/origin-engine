@@ -1,11 +1,11 @@
 //! What a warmed renderer (`Renderer::warm`) has ready for the display
 //! frames after it.
 
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Quat, Vec2, Vec3};
 use og_render::{
-    Camera, InstanceFx, LakeForm, LakeOutline, LightDesc, Material, RenderDesc, RenderScene,
-    RenderTarget, Renderer, SkinData, SkinnedInstance, WaterBody, WaterForm, frame_skipped,
-    pipeline_counts, shapes,
+    Camera, DebrisPiece, InstanceFx, LakeForm, LakeOutline, LightDesc, Material, RenderDesc,
+    RenderScene, RenderTarget, Renderer, SkinData, SkinnedInstance, WaterBody, WaterForm,
+    frame_skipped, pipeline_counts, shapes,
 };
 
 const SIZE: u32 = 128;
@@ -132,4 +132,52 @@ fn a_warmed_display_fades_its_first_character_without_a_new_pipeline() {
     };
     draw(&mut renderer, &mut scene);
     assert_eq!(pipeline_counts().0, made);
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn a_warmed_display_throws_its_first_debris_without_a_new_pipeline() {
+    let mut scene = RenderScene::new();
+    let stone = scene.add_mesh(shapes::cuboid(Vec3::ONE));
+    let grey = scene.add_material(Material::default());
+    scene.add_instance(stone, grey, Mat4::IDENTITY);
+    scene.objects.prepare_debris = true;
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 0.5, 4.0),
+        ..Default::default()
+    };
+    scene.frame.display = true;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    for _ in 0..4 {
+        draw(&mut renderer, &mut scene);
+    }
+    while renderer.warm() {}
+    settle();
+    draw(&mut renderer, &mut scene);
+    settle();
+    let made = pipeline_counts().0;
+    let piece = scene.objects.instances.len() as u32;
+    scene.add_instance(stone, grey, Mat4::from_translation(Vec3::X));
+    scene.objects.debris.push(DebrisPiece {
+        id: 1,
+        tick: scene.frame.tick,
+        clock: None,
+        position: Vec3::X,
+        rotation: Quat::IDENTITY,
+        scale: Vec3::ONE,
+        velocity: Vec3::Y,
+        angular_velocity: Vec3::ZERO,
+        points: vec![Vec3::splat(-0.5), Vec3::splat(0.5)],
+        friction: 0.6,
+        restitution: 0.1,
+        reach: 4.0,
+        instances: vec![(piece, Mat4::IDENTITY)],
+    });
+    draw(&mut renderer, &mut scene);
+    assert_eq!(pipeline_counts().0, made, "thrown");
 }
