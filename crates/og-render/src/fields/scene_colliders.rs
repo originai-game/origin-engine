@@ -186,6 +186,8 @@ pub(crate) struct ColliderBuffer {
     /// The last write held too many for a buffer, and said so: its crops
     /// are kept, so they are not taken again, but are not in the buffer.
     over: bool,
+    /// What the last write laid before the crops.
+    front: Vec<[f32; 4]>,
 }
 
 impl ColliderBuffer {
@@ -198,6 +200,7 @@ impl ColliderBuffer {
             crops_at: 0,
             crops_written: 0,
             over: false,
+            front: Vec::new(),
         }
     }
 
@@ -219,9 +222,9 @@ impl ColliderBuffer {
 
     /// Writes `colliders` near each of `bounds` (world boxes, min and max)
     /// as the module docs say; each box's list (`u32::MAX` when nothing is
-    /// near it) and a hash of all that is in the buffer. More than one of
-    /// the device's buffers holds are not written, and nothing is near any. `motion` names the
-    /// colliders that move, in their order.
+    /// near it). More than one of the device's buffers holds are not written,
+    /// and nothing is near any. `motion` names the colliders that move, in
+    /// their order.
     pub(crate) fn write<'a>(
         &mut self,
         device: &wgpu::Device,
@@ -229,7 +232,7 @@ impl ColliderBuffer {
         colliders: impl IntoIterator<Item = &'a SceneCollider>,
         motion: &[ColliderMotion],
         bounds: &[(Vec3, Vec3)],
-    ) -> (Vec<u32>, u64) {
+    ) -> Vec<u32> {
         let Packed {
             words: mut front,
             lists,
@@ -269,7 +272,8 @@ impl ColliderBuffer {
                         self.label
                     );
                 }
-                return (vec![u32::MAX; bounds.len()], 0);
+                self.front.clear();
+                return vec![u32::MAX; bounds.len()];
             }
             self.buffer = Self::make(device, self.label, bytes.next_power_of_two().min(limit));
             self.generation += 1;
@@ -288,11 +292,16 @@ impl ColliderBuffer {
                 );
             }
         }
-        let stamp = og_core::hash::hash_words([
-            og_core::hash::hash_bytes(bytemuck::cast_slice(&front)),
+        self.front = front;
+        lists
+    }
+
+    /// A hash of all that is in the buffer.
+    pub(crate) fn stamp(&self) -> u64 {
+        og_core::hash::hash_words([
+            og_core::hash::hash_bytes(bytemuck::cast_slice(&self.front)),
             self.crops_written,
-        ]);
-        (lists, stamp)
+        ])
     }
 }
 
@@ -960,8 +969,10 @@ fn the_cpu_and_the_kernels_agree_on_what_is_inside_a_mesh() {
     let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
     let (device, queue) = (renderer.device(), renderer.queue());
     let mut packed = ColliderBuffer::new(device, "collider test");
-    let (lists, first) = packed.write(device, queue, &solids, &[], &boxes);
-    let (again, second) = packed.write(device, queue, &solids, &[], &boxes);
+    let lists = packed.write(device, queue, &solids, &[], &boxes);
+    let first = packed.stamp();
+    let again = packed.write(device, queue, &solids, &[], &boxes);
+    let second = packed.stamp();
     assert_eq!((&lists, first), (&again, second), "nothing moved");
     assert_eq!(lists.last(), Some(&u32::MAX));
     let faces: u32 = packed.crops.iter().map(|c| c.faces).max().unwrap();

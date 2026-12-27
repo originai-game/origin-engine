@@ -859,7 +859,7 @@ impl ParticleRenderer {
                         crate::scene_colliders::swept(*b, motion, came.fold(0.0, f32::max))
                     })
                     .collect();
-                let (lists, _) = self.colliders.write(
+                let lists = self.colliders.write(
                     device,
                     queue,
                     &scene.world.colliders,

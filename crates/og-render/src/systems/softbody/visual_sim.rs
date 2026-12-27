@@ -834,9 +834,7 @@ impl VisualPipelines {
         colliders: &[SceneCollider],
         bounds: &[(Vec3, Vec3)],
     ) -> Vec<u32> {
-        self.colliders
-            .write(device, queue, colliders, &[], bounds)
-            .0
+        self.colliders.write(device, queue, colliders, &[], bounds)
     }
 
     fn body_buffer(device: &wgpu::Device, bytes: u64) -> wgpu::Buffer {

@@ -670,7 +670,8 @@ impl VisualFluids {
             let solids = colliders
                 .iter()
                 .chain(slots.iter().flat_map(|slot| &slot.fluid.solids));
-            self.colliders.write(device, queue, solids, motion, &bounds)
+            let lists = self.colliders.write(device, queue, solids, motion, &bounds);
+            (lists, self.colliders.stamp())
         } else {
             (vec![u32::MAX; slots.len()], 0)
         };

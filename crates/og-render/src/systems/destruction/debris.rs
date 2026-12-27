@@ -671,7 +671,7 @@ impl DebrisLayer {
                 }
             }
             let gpu = self.gpu.as_mut().expect("made above");
-            let (lists, _) = gpu.colliders.write(
+            let lists = gpu.colliders.write(
                 device,
                 queue,
                 &scene.world.colliders,
