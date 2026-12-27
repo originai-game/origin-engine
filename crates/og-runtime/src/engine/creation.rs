@@ -347,6 +347,8 @@ pub fn destroy(id: u32) -> bool {
     }
     before_structural(&eng);
     og_audio::retire_link(id);
+    #[cfg(not(feature = "publish"))]
+    crate::author::seam5::clear_engine(id);
     HANDLES.with(|t| {
         t.borrow_mut().streams.retain(|_, (w, _)| *w != id);
     });

@@ -679,11 +679,11 @@ impl Ui {
                 let pressed_nav = NAV_KEYS
                     .iter()
                     .copied()
-                    .find(|&code| !claimed(code) && input.keys_pressed.contains(&code));
+                    .find(|&code| input.keys_pressed.contains(&code) && !claimed(code));
                 if let Some(code) = pressed_nav {
                     self.key_nav = Some((code, time + slow_s));
                 } else if let Some((code, next)) = self.key_nav {
-                    if !claimed(code) && input.keys_held.contains(&code) {
+                    if input.keys_held.contains(&code) && !claimed(code) {
                         if time >= next {
                             tree.key(code, input.shift, input.ctrl, input.alt, input.meta);
                             self.key_nav = Some((code, next + fast_s));

@@ -191,13 +191,29 @@ thread_local! {
     static SEAM5: RefCell<IdMap<u32, EngineSeam5>> = const { RefCell::new(IdMap::new()) };
 }
 
+/// Starts recording `engine_id`'s events and changes, from its world as it
+/// is now. A host calls it for whoever may ask for them (a probe's socket, a
+/// JSON-RPC call): a run nobody can ask records nothing.
+pub fn watch(engine_id: u32) {
+    if SEAM5.with(|cell| cell.borrow().contains_key(&engine_id)) {
+        return;
+    }
+    let mut st = EngineSeam5::default();
+    if let Ok(eng) = engine(engine_id)
+        && let Ok(world) = eng.world_ref()
+    {
+        st.diff.record(&world);
+    }
+    SEAM5.with(|cell| cell.borrow_mut().insert(engine_id, st));
+}
+
 /// Called from `author::probe`'s `after_tick` hook in dev builds only.
 pub(crate) fn after_tick(engine_id: u32, world: &World) {
     SEAM5.with(|cell| {
-        let mut map = cell.borrow_mut();
-        let st = map.entry(engine_id).or_default();
-        st.events.mirror_world_events(world);
-        st.diff.record(world);
+        if let Some(st) = cell.borrow_mut().get_mut(&engine_id) {
+            st.events.mirror_world_events(world);
+            st.diff.record(world);
+        }
     });
 }
 

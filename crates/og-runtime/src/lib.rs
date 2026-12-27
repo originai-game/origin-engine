@@ -74,6 +74,8 @@ pub use author::perf::{report as perf_report, set as perf_set, take_frames as pe
 pub use author::probe::dev_refresh;
 #[cfg(not(feature = "publish"))]
 pub use author::record::render_frame;
+#[cfg(not(feature = "publish"))]
+pub use author::seam5::watch;
 pub use author::trace::{
     BEFORE_ENGINE as TRACE_BEFORE_ENGINE, set as trace_set, take as trace_take,
 };
