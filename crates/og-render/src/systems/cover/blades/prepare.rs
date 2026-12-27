@@ -252,7 +252,7 @@ impl GrassRenderer {
                 maps: [
                     f32::from(u8::from(g.density_map.is_some())),
                     f32::from(u8::from(g.height_map.is_some())),
-                    0.0,
+                    f32::from(u8::from(!scene.look.stylise.is_active())),
                     0.0,
                 ],
                 first: [first[0], first[1], corner[0], corner[1]],

@@ -114,6 +114,7 @@ struct ViewGpu {
     info: [f32; 4],
     level: [[f32; 4]; MAX_LEVELS],
     wrap: [[f32; 4]; MAX_LEVELS],
+    look: [f32; 4],
 }
 
 /// `CoverFieldUpdate` in cover_field_update.wgsl.
@@ -482,6 +483,8 @@ impl CoverField {
     ) -> CoverFieldFrame {
         let want = self.size;
         let mut view = ViewGpu::default();
+        let natural = f32::from(u8::from(!scene.look.stylise.is_active()));
+        view.look[0] = natural;
         let mut frame = CoverFieldFrame::default();
         let origin = scene.frame.origin;
         let reach = super::budget::VegetationBudget::of(scene.frame.quality.vegetation)
@@ -683,6 +686,7 @@ impl CoverField {
         let year = crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves);
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         bytemuck::bytes_of(&year).hash(&mut hasher);
+        natural.to_bits().hash(&mut hasher);
         let key = hasher.finish();
         // A terrain's tiles that came or faded: of those drawn before, what
         // they lie over. One that came is written whole.
@@ -821,7 +825,7 @@ impl CoverField {
                             p.covers,
                         ],
                         corner: [corner[0], corner[1], p.size.x, p.size.y],
-                        ground: [lod, 0.0, p.cell.x, p.cell.y],
+                        ground: [lod, natural, p.cell.x, p.cell.y],
                         start: [p.corner[0], p.corner[1], 0, 0],
                         part: match part {
                             true => [reach.lo[0], reach.lo[1], across as i32, lines as i32],

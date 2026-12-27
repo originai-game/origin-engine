@@ -47,7 +47,7 @@ struct GrassFill {
   chunk: vec4<f32>,     // x: a chunk's side (the terrain's space), y: the layers it grows on (a bit each, 0: every one), z: the seed (24 bits), w: the root width (m)
   shape: vec4<f32>,     // x: the tallest blade (m), y: height variation, z: variant count (1..16), w: 1 variant by clump
   clump: vec4<f32>,     // x: clump size (the terrain's space), y: tufts, z: the lowest root height stored (the terrain's space), w: the range above it
-  maps: vec4<f32>,      // 1 where the field has x a density map, y a height map
+  maps: vec4<f32>,      // 1 where the field has x a density map, y a height map; z: 1 but under a stylised look, whose edges stay clean
   // The world's grids at the terrain's corner (cover_ground.rs CoverFrame):
   // what is drawn from a hash counts from the world's first sample.
   first: vec4<i32>,     // xy: the world's chunk the terrain's first is, zw: its corner in the cover frame (units)
@@ -133,6 +133,10 @@ fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
   // stays opaque until it stops.
   let edge = f32(chance.y) / 65536.0;
   if (hash_to_unit(clump_hash) >= edge) { return none; }
+  // One that grows there draws in round its middle, each blade its own way,
+  // so what is left of the sward stands in tufts with bare ground between.
+  let ragged = fill.maps.z > 0.5;
+  if (ragged && length(radial) > grass_tuft(edge) * (0.75 + 0.5 * hash_to_unit(pcg(seed ^ 0x91u)))) { return none; }
   let samples = rel / terrain_cell();
   let height = terrain_height_zigzag(samples);
   let uv = rel / terrain.extent.xy;
@@ -146,9 +150,11 @@ fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
 
   let variants = max(u32(fill.shape.z), 1u);
   let variant_hash = select(pcg(seed ^ 0x45u), pcg(clump_hash ^ 0x45u), fill.shape.w > 0.5);
-  // Blades shorten towards the edge to the rule's edge scale, so the
-  // fringe is short grass (og-cover copy.wgsl `cover_edge_scale`).
-  var scaled = fill.shape.x * cover_edge_scale(rule, chance.y);
+  // Blades shorten towards the edge to the rule's edge scale (og-cover
+  // copy.wgsl `cover_edge_scale`), a tuft by a share of its own: low ones
+  // beside full ones.
+  let own = select(1.0, hash_to_unit(pcg(clump_hash ^ 0xd7u)), ragged);
+  var scaled = fill.shape.x * mix(1.0, cover_edge_scale(rule, chance.y), own);
   if (fill.maps.y > 0.5) { scaled *= textureSampleLevel(grass_height_map, grass_map_sampler, uv, 0.0).r; }
   // What the height variation shortens a blade by: its own share, its
   // clump's, and the swales the field lies in (six clumps and two across),

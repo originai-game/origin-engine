@@ -111,3 +111,9 @@ fn cover_texel(raster: u32, c: u32, r: u32) -> u32 {
   }
   return cover_texel_extra(raster - 2u - layers, c, r);
 }
+
+// How far from its clump's middle a field's blades stand where the clump
+// grows with chance `edge` (1: over all of its cell), in half clump sizes.
+fn grass_tuft(edge: f32) -> f32 {
+  return 0.45 + 3.55 * edge * edge * edge;
+}

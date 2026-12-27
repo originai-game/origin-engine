@@ -19,7 +19,7 @@ struct CoverFieldUpdate {
   shape: vec4<f32>,         // x: texel (m), y: texels per side, z: level, w: 0
   rows: vec4<u32>,          // x: the refresh band's first row, y: its rows, z: 1 for the frame's first terrain (it clears what no terrain covers), w: covers
   corner: vec4<f32>,        // xy: the window's -x, -z corner in the frame (m), zw: the terrain's size (m)
-  ground: vec4<f32>,        // x: the pyramid level read, zw: the terrain's sample spacing (m)
+  ground: vec4<f32>,        // x: the pyramid level read, y: 1 but under a stylised look, zw: the terrain's sample spacing (m)
   start: vec4<i32>,         // xy: the terrain's corner in the cover frame (units)
   part: vec4<i32>,          // the rectangle written: xy its first world texel, zw its texels (z 0: the entering ones and the band's)
   stale: vec4<i32>,         // the world texels the band writes: xy the first, zw past the last
@@ -188,6 +188,11 @@ fn field_texel(id: vec3<u32>, groups: vec2<u32>, locate: bool) {
     // area at the actual density before accounting for overlapping crowns.
     if (c.shape.x >= 0.5) { share = 1.0 - exp(-share * scale * scale); }
     if (c.shape.x < 0.5) {
+      // Across the edge they stand in tufts (cover_blades_fill.wgsl).
+      if (update.ground.y > 0.5) {
+        let tuft = grass_tuft(f32(habitat.y) / 65536.0);
+        share *= min(0.25 * PI * tuft * tuft, 1.0);
+      }
       // Blades: in their patches' tones (cover_blades.wgsl grass_color)
       // while a texel resolves a patch, cured by the year and, over a dry
       // ground, by their own dryness.

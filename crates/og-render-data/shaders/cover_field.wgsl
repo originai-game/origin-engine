@@ -13,6 +13,7 @@ struct CoverFieldView {
   info: vec4<f32>,             // x: levels (0: no field), y: texels per side, z: blade reach, w: far canopy start (m)
   level: array<vec4<f32>, 4>,  // xy: the window's centre (frame m), z: its half side (m), w: its uv per metre
   wrap: array<vec4<f32>, 4>,   // xy: the frame origin's uv on the torus
+  look: vec4<f32>,             // x: 1 but under a stylised look
 };
 
 // What covers the ground at a point, un-premultiplied: `ground` the low
