@@ -71,6 +71,8 @@ mod no_renderer;
 mod pipes;
 #[path = "../play_candidates.rs"]
 mod play_candidates;
+#[path = "../probe_record.rs"]
+mod probe_record;
 #[path = "../query_after_restore.rs"]
 mod query_after_restore;
 #[path = "../render_compile.rs"]

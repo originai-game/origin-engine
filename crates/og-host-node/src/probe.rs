@@ -23,6 +23,8 @@ pub fn og_node_probe_listen(engine: u32, port: u32) -> Buffer {
         Ok(server) => {
             let port = server.port();
             SERVERS.with(|s| s.borrow_mut().insert(engine, server));
+            #[cfg(not(feature = "publish"))]
+            og_runtime::watch(engine);
             og_api::wire::encode_result(Ok(u32::from(port))).into()
         }
         Err(e) => og_api::wire::encode_result::<u32>(Err(format!(

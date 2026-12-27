@@ -136,8 +136,11 @@ fn member_json(probe: u32, method: &str, params: Value) -> Value {
 /// Only the external probe retains JSON. Its answers use the generated IDL
 /// reader, never a second hand-written reader for each probe result.
 fn member<T: wire::FromWire + Default>(probe: u32, method: &str, params: Value) -> T {
-    let value = wire::WireValue::from(member_json(probe, method, params));
-    let bytes = wire::encode_value(&value);
+    answer(method, member_json(probe, method, params))
+}
+
+fn answer<T: wire::FromWire + Default>(method: &str, value: Value) -> T {
+    let bytes = wire::encode_value(&wire::WireValue::from(value));
     wire::decode(Some(&bytes), method).expect("probe answer must match its IDL")
 }
 
@@ -717,7 +720,17 @@ pub fn og_engine_probe_observe(
 }
 
 pub fn og_engine_probe_assertion_events(probe: u32) -> wire::AssertEvents {
-    member(probe, "assertion_events", json!({}))
+    // A run's host reads these after every tick, so the read touches the
+    // assertions alone: a probe call also rebuilds the names of the world.
+    crate::engine::engine(probe).map_or_else(
+        |_| Default::default(),
+        |eng| {
+            answer(
+                "assertion_events",
+                eng.assertions.borrow_mut().take_events(),
+            )
+        },
+    )
 }
 
 pub fn og_engine_probe_logs(probe: u32, take: Option<bool>) -> wire::ProbeLogs {

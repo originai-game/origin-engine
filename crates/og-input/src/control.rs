@@ -175,6 +175,10 @@ const TRIGGER_BUTTONS: [usize; 2] = [6, 7];
 impl Control {
     /// The control a name names; `None` for a name that names none.
     pub fn parse(name: &str) -> Option<Control> {
+        // A binding's unused parts, asked every tick.
+        if name.is_empty() {
+            return None;
+        }
         if let Some(i) = key_index(name) {
             return Some(Control::Key(i as u16));
         }

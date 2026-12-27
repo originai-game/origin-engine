@@ -918,6 +918,8 @@ pub fn call_value(id: u32, method: &str, params: Value) -> Result<Value, og_prob
 /// Answers one parsed JSON-RPC call (a host's own transport: the native
 /// WebSocket server's `Pending::call`), exactly as [`call_rpc`] does.
 pub fn answer_call(id: u32, call: &og_probe::rpc::Call) -> String {
+    #[cfg(not(feature = "publish"))]
+    crate::author::seam5::watch(id);
     match call_value(id, &call.method, call.params.clone()) {
         Ok(value) => og_probe::rpc::result_frame(&call.id, value),
         Err(err) => og_probe::rpc::error_frame(&call.id, err.code, &err.message),
