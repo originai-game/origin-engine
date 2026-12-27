@@ -266,10 +266,7 @@ mod tests {
             }
         }
         let placed = Placement {
-            set: InstanceSet {
-                origin: [0.0; 3],
-                instances,
-            },
+            set: InstanceSet::new([0.0; 3], instances),
             entities: Vec::new(),
             outside: Vec::new(),
             holes: Vec::new(),

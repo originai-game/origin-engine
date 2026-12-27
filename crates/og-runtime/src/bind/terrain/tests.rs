@@ -252,8 +252,18 @@ fn instances_made_at_run_time_are_replaced_and_freed() {
             .get(&(set as u64))
             .cloned()
     };
+    // The box the renderer finds its ground by, asked for before and after.
+    let extent = || {
+        let rs = eng.render.borrow();
+        let set = rs.terrain.instance_sets[crate::world::assets::index_of(set).unwrap()].clone();
+        set.unwrap().extent().unwrap()
+    };
     let stands = placed(set).unwrap();
     assert_eq!(stands.len(), 2);
+    assert_eq!(
+        extent(),
+        (Vec3::new(-4.0, 0.0, 0.5), Vec3::new(1.0, 0.0, 2.0))
+    );
     assert_eq!(stands[1].0, 3);
     assert_eq!(stands[1].1, Vec3::new(-4.0, 0.0, 0.5));
 
@@ -267,6 +277,10 @@ fn instances_made_at_run_time_are_replaced_and_freed() {
 
     og_terrain_update_instances(world, set, &wire(json!(instance(7.0, 7.0, 1)))).unwrap();
     assert_eq!(placed(set).unwrap().len(), 1);
+    assert_eq!(
+        extent(),
+        (Vec3::new(7.0, 0.0, 7.0), Vec3::new(7.0, 0.0, 7.0))
+    );
 
     // A collider standing shapes at its instances keeps the set.
     let trees =

@@ -579,16 +579,15 @@ pub fn along(
 
 /// `laid` stored about `origin` (metres), 32 bytes each.
 pub fn pack(laid: &[Laid], origin: [f64; 3]) -> InstanceSet {
-    InstanceSet {
+    InstanceSet::new(
         origin,
-        instances: laid
-            .iter()
+        laid.iter()
             .map(|p| {
                 let local = [0, 1, 2].map(|k| (p.at[k] - origin[k]) as f32);
                 Instance::new(local.into(), p.rotation, p.scale, p.kind, p.tags)
             })
             .collect(),
-    }
+    )
 }
 
 // ── ribbon ───────────────────────────────────────────────────────────────

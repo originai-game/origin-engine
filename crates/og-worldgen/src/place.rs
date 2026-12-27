@@ -722,9 +722,9 @@ pub fn skewed(t: f32, skew: f32) -> f32 {
 
 /// `placed` stored about `origin` (metres), 32 bytes each.
 pub fn pack(placed: &[Placed], origin: [f64; 3]) -> InstanceSet {
-    InstanceSet {
+    InstanceSet::new(
         origin,
-        instances: placed
+        placed
             .iter()
             .map(|p| {
                 let local = [0, 1, 2].map(|k| (p.at[k] - origin[k]) as f32);
@@ -737,7 +737,7 @@ pub fn pack(placed: &[Placed], origin: [f64; 3]) -> InstanceSet {
                 )
             })
             .collect(),
-    }
+    )
 }
 
 // ── stages ──────────────────────────────────────────────────────────────────

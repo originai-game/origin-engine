@@ -117,14 +117,10 @@ fn way(drawn: Drawn) -> RenderScene {
             continue;
         }
         let instances = at.map(|p| Instance::new(p, Quat::IDENTITY, Vec3::ONE, 0, 0));
-        scene.world.instance_sets.insert(
-            k,
-            InstanceSet {
-                origin: [0.0; 3],
-                instances: instances.to_vec(),
-            }
-            .into(),
-        );
+        scene
+            .world
+            .instance_sets
+            .insert(k, InstanceSet::new([0.0; 3], instances.to_vec()).into());
         scene.world.scatters.push(ScatterDraw {
             id: k as u64,
             terrain: 0,

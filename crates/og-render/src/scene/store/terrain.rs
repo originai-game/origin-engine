@@ -438,10 +438,7 @@ fn a_set_of_trees_does_not_ask_for_fine_ground_to_the_horizon() {
     );
     scene.world.instance_sets.insert(
         0,
-        std::sync::Arc::new(crate::InstanceSet {
-            origin: [0.0; 3],
-            instances: vec![tree],
-        }),
+        std::sync::Arc::new(crate::InstanceSet::new([0.0; 3], vec![tree])),
     );
     let mesh = scene.add_mesh(crate::MeshData::default());
     let material = scene.add_standard_material(Default::default());

@@ -658,10 +658,7 @@ fn a_scattered_mesh_takes_its_clusters_once_an_instance_draws_it() {
     ));
     let material = scene.add_standard_material(StandardMaterial::basic(Vec3::ONE));
     let copy = Instance::new(Vec3::NEG_X, glam::Quat::IDENTITY, Vec3::ONE, 0, 0);
-    let set = InstanceSet {
-        origin: [0.0; 3],
-        instances: vec![copy],
-    };
+    let set = InstanceSet::new([0.0; 3], vec![copy]);
     scene.world.instance_sets.insert(0, set.into());
     scene.world.scatters.push(ScatterDraw {
         id: 1,
