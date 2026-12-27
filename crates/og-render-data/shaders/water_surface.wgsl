@@ -564,7 +564,7 @@ fn water_shade(in: WaterOut, below: bool) -> WaterShade {
     water.body.clock.x,
   );
   let s = Surface(vec3<f32>(0.0), 0.0, max(rough, 0.02), vec3<f32>(WATER_F0), 0.0, 0.0, n, 0.0);
-  spec += local_lights_on(px, s, p, n, up, v, false, false, 1.0);
+  spec += local_lights_on(px, s, p, n, up, up, v, false, false, 1.0);
 
   // 6. The foam: the field's (or its sources' of the moment) and the band where the water meets what stands in it,
   // wider the more the water moves; a still pond has none.

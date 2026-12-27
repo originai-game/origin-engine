@@ -188,7 +188,10 @@ fn hole_cell(c: vec2<u32>, slot: i32) -> bool {
 
 // The height at level coordinates `u` from a resident tile: bilinear
 // between its four samples (the tile's border holds the neighbours').
-fn slot_height(r: TileRef, u: vec2<f32>) -> f32 {
+fn slot_height(r: TileRef, u: vec2<f32>) -> f32 { return slot_surface(r, u).x; }
+
+// slot_height, and its change over a sample's spacing along x and z there.
+fn slot_surface(r: TileRef, u: vec2<f32>) -> vec3<f32> {
   let t = terrain.tiles.x;
   let l = u - r.tile * t + 1.0;
   let i = clamp(floor(l), vec2<f32>(0.0), vec2<f32>(t + 1.0));
@@ -200,7 +203,9 @@ fn slot_height(r: TileRef, u: vec2<f32>) -> f32 {
   let h10 = height_word(vec2<i32>(b.x, a.y), s);
   let h01 = height_word(vec2<i32>(a.x, b.y), s);
   let h11 = height_word(b, s);
-  return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+  let near = mix(h00, h10, f.x);
+  let next = mix(h01, h11, f.x);
+  return vec3<f32>(mix(near, next, f.y), mix(h10 - h00, h11 - h01, f.y), next - near);
 }
 
 // Level-0 triangle height using the same shortest-height-difference diagonal
@@ -312,6 +317,9 @@ struct TerrainMaps {
   control: array<vec4<f32>, 4>,
   // The height there (terrain_height_at), when asked for (else 0).
   height: f32,
+  // With the height: how far the drawn face departs from `normal` over a
+  // sample's spacing along x and z (the terrain's y).
+  bend: vec2<f32>,
 };
 
 fn no_control() -> array<vec4<f32>, 4> {
@@ -380,9 +388,14 @@ fn terrain_maps_from(first: Resident, s: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>
       break;
     }
     var q = tile_maps(o.lvl, o.r, o.u, gx, gy);
-    if (with_height) { q.height = slot_height(o.r, o.u); }
+    if (with_height) {
+      let face = slot_surface(o.r, o.u);
+      q.height = face.x;
+      q.bend = face.yz + q.normal.xz / max(q.normal.y, 0.05) * terrain_cell() * f32(1u << o.lvl);
+    }
     if (k == 1u) {
       m.height = mix(q.height, m.height, fade);
+      m.bend = mix(q.bend, m.bend, fade);
       m.normal = mix(q.normal, m.normal, fade);
       m.variance = mix(q.variance, m.variance, fade);
       for (var p = 0u; p < 4u; p++) {

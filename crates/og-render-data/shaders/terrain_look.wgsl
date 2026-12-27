@@ -13,8 +13,9 @@ struct TerrainPoint {
   control: array<vec4<f32>, 4>,
   // The normal map's spread there (TerrainMaps.variance).
   variance: f32,
-  // The height there, when asked for (TerrainMaps.height).
+  // The height there and its face's bend, when asked for (TerrainMaps).
   height: f32,
+  bend: vec2<f32>,
 };
 
 // World normal `n` turned by a displaced surface's `slope` (its height's
@@ -38,6 +39,7 @@ fn terrain_point_from(first: Resident, s: vec2<f32>, with_height: bool) -> Terra
   o.control = m.control;
   o.variance = m.variance;
   o.height = m.height;
+  o.bend = m.bend;
   return o;
 }
 

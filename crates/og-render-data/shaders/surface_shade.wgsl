@@ -15,9 +15,9 @@
 
 // Where and how a surface is shaded.
 struct ShadeAt {
-  // The world point, the shading normal, the geometric normal (what its
-  // shadows are looked up along: an offset along a normal map's bumps
-  // shadows the bumps) and the unit vector to the eye.
+  // The world point, the shading normal, the surface's own smooth normal
+  // (what the light's terminator is taken by) and the unit vector to the
+  // eye.
   p: vec3<f32>,
   n: vec3<f32>,
   geo: vec3<f32>,
@@ -339,15 +339,17 @@ fn surface_sum(s: Surface, direct: vec3<f32>, a: Ambient, emissive: vec3<f32>, i
 
 // The direct light on `s` at `at`: `sun` (its sun term), the caustics at
 // `sunlit` (its n.l times its shadow, their share of the sun) and the
-// local lights.
-fn surface_direct(s: Surface, at: ShadeAt, sun: vec3<f32>, sunlit: f32, ao: f32) -> vec3<f32> {
+// local lights, their shadows looked up along `face`: the geometric normal
+// (an offset along a normal map's bumps shadows the bumps), or the drawn
+// triangle's own.
+fn surface_direct(s: Surface, at: ShadeAt, face: vec3<f32>, sun: vec3<f32>, sunlit: f32, ao: f32) -> vec3<f32> {
   let restore = sun_cloud_restore(at.p);
   var direct = sun * restore;
   // Caustics where the surface lies under the frame's water (0 without).
   direct += s.albedo * frame.light_color.rgb * restore * sunlit * caustics(at.p);
   // Point, spot and rect lights: this fragment's cluster's, or every light
   // in a reflection probe's face.
-  direct += local_lights_on(at.frag, s, at.p, at.n, at.geo, at.v, at.styled, at.screen && at.opaque, ao);
+  direct += local_lights_on(at.frag, s, at.p, at.n, at.geo, face, at.v, at.styled, at.screen && at.opaque, ao);
   return direct;
 }
 
@@ -356,14 +358,14 @@ fn surface_direct(s: Surface, at: ShadeAt, sun: vec3<f32>, sunlit: f32, ao: f32)
 // `emissive`, `intensity` and `keep` as surface_sum's; the style's shadow
 // darkness takes its share of the light around the surface as of the sun's.
 fn surface_shade(s: Surface, at: ShadeAt, sun: StyleSun, sunlit: f32, emissive: vec3<f32>, intensity: f32, keep: f32) -> Shaded {
-  let direct = surface_direct(s, at, sun.direct, sunlit, 1.0);
+  let direct = surface_direct(s, at, at.geo, sun.direct, sunlit, 1.0);
   return surface_sum(s, direct, surface_ambient(s, at, at.n, 0.0), emissive, intensity, keep * sun.keep);
 }
 
 // surface_shade with the field's gather at the surface given (`gi`:
 // surface_gather_from).
 fn surface_shade_from(s: Surface, at: ShadeAt, sun: StyleSun, sunlit: f32, emissive: vec3<f32>, intensity: f32, keep: f32, gi: GiSample) -> Shaded {
-  let direct = surface_direct(s, at, sun.direct, sunlit, 1.0);
+  let direct = surface_direct(s, at, at.geo, sun.direct, sunlit, 1.0);
   let g = surface_gather_from(at, surface_open(at, vec2<f32>(0.0)), at.n, at.n, s.roughness, gi);
   return surface_sum(s, direct, surface_ambient_from(s, at, at.n, g), emissive, intensity, keep * sun.keep);
 }
@@ -374,7 +376,7 @@ fn surface_shade_from(s: Surface, at: ShadeAt, sun: StyleSun, sunlit: f32, emiss
 // surfaces those were made for).
 fn surface_matte(s: Surface, at: ShadeAt, sun: vec3<f32>, sunlit: f32) -> vec3<f32> {
   let irradiance = surface_irradiance(at, at.n, gi_sample_at(at.p, at.n));
-  return surface_direct(s, at, sun, sunlit, 1.0) + irradiance * s.albedo;
+  return surface_direct(s, at, at.geo, sun, sunlit, 1.0) + irradiance * s.albedo;
 }
 
 fn shaded_color(o: Shaded) -> vec3<f32> {
