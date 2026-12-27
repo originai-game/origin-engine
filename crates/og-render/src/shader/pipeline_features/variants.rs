@@ -294,7 +294,11 @@ impl<C: Cell> Variants<C> {
         let _ = slot.set(Lean {
             features: wanted,
             cell,
-            used: Shared::new(now()),
+            // One no pass is about to draw with is not [`Variants::drawn`].
+            used: Shared::new(match priority {
+                Priority::Frame => now(),
+                Priority::Background => now().saturating_sub(2),
+            }),
         });
         slot.get()
     }
@@ -316,17 +320,22 @@ impl<C: Cell> Variants<C> {
     /// variant if that is what it needs, else the lean variant for
     /// `features` (the full one when every slot is taken).
     pub(crate) fn start(&self, features: Features) {
+        self.start_at(features, Priority::Frame);
+    }
+
+    /// [`Variants::start`] at `priority`.
+    pub(crate) fn start_at(&self, features: Features, priority: Priority) {
         let wanted = self.wanted(features & Features::ALL);
         if wanted | Features::FILTERS == Features::ALL {
-            self.full_for(wanted).start_at(Priority::Frame);
+            self.full_for(wanted).start_at(priority);
         } else if let Some(lean) = self.exact(wanted) {
-            lean.cell.start_at(Priority::Frame);
+            lean.cell.start_at(priority);
         } else if !crate::deferred::waits() && self.cover(wanted).is_some() {
             // Already covered by a ready variant (e.g. warmed full variant from
             // `og.render.compile`); a display frame's `get()` draws with it
             // without hitching. A frame that waits waits for its own.
-        } else if self.insert_lean(wanted, Priority::Frame).is_none() {
-            self.full_for(wanted).start_at(Priority::Frame);
+        } else if self.insert_lean(wanted, priority).is_none() {
+            self.full_for(wanted).start_at(priority);
         }
     }
 

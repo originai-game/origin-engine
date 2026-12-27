@@ -495,7 +495,7 @@ impl Light2dRenderer {
         });
         let pipeline_with = |fs: &'static str, dir: bool| {
             let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
-            Deferred::new(move || {
+            Deferred::anywhere(move || {
                 let module = module.module();
                 let target = |blend| {
                     Some(wgpu::ColorTargetState {
@@ -909,7 +909,7 @@ impl Shadows {
         });
         let pipeline = {
             let device = device.clone();
-            Deferred::new(move || {
+            Deferred::anywhere(move || {
                 let module = module.module();
                 crate::traffic::create_render_pipeline(
                     &device,

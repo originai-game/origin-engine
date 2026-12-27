@@ -395,7 +395,6 @@ impl LensRainPasses {
     }
 
     /// Asks for the step's pipelines; whether they are made.
-    #[cfg(target_arch = "wasm32")]
     pub fn ahead(&self) -> bool {
         self.step.ahead()
     }

@@ -788,7 +788,7 @@ impl VisualPipelines {
         let pipeline = |label: &'static str, source: String, entry: &'static str| {
             let device = device.clone();
             let layout = layout.clone();
-            Deferred::new(move || {
+            Deferred::anywhere(move || {
                 crate::traffic::create_compute_pipeline(
                     &device,
                     &wgpu::ComputePipelineDescriptor {

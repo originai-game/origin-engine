@@ -161,6 +161,8 @@ impl Renderer {
                 &prep.skinned_visible,
                 &prep.skinned_batches,
                 fx.effects.prepass,
+                !prep.reflections.is_empty(),
+                ug.diffusion.is_some(),
             );
             let culled_gpu = self
                 .rw

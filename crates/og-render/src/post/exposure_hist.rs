@@ -224,7 +224,6 @@ pub(crate) struct ExposureHistPass {
 
 impl ExposureHistPass {
     /// Asks for its pipelines; whether they are made.
-    #[cfg(target_arch = "wasm32")]
     pub(crate) fn ahead(&self) -> bool {
         let made = [self.histogram.ahead(), self.average.ahead()];
         made.iter().all(|&m| m)

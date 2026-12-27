@@ -525,7 +525,12 @@ impl Renderer {
                     (filter, job)
                 }
             };
-            let pipeline = variants(&self.device, declared.lit(), Some(self.frame_features), job);
+            let pipeline = variants(
+                &self.device,
+                declared.lit(),
+                Some((self.frame_features, crate::deferred::Priority::Frame)),
+                job,
+            );
             self.oit.pipelines.insert((source, mode, samples), pipeline);
         }
     }

@@ -98,7 +98,7 @@ impl Pipelines {
         let pipeline = |entry: &'static str| {
             let device = device.clone();
             let layout = layout.clone();
-            Deferred::new(move || {
+            Deferred::anywhere(move || {
                 crate::traffic::create_compute_pipeline(
                     &device,
                     &wgpu::ComputePipelineDescriptor {

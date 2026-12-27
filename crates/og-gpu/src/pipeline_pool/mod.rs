@@ -69,7 +69,7 @@ pub fn take_waited_us() -> u64 {
 }
 
 /// Overrides the worker thread count used when the global pool starts
-/// (`0` = `min(available_parallelism - 1, 6).max(1)`).
+/// (`0` = `min(available_parallelism - 1, 12).max(1)`).
 pub fn set_compile_workers(workers: usize) {
     #[cfg(not(target_arch = "wasm32"))]
     CONFIGURED_WORKERS.store(workers, Ordering::Relaxed);
@@ -144,6 +144,11 @@ impl<F: FnOnce()> Drop for CancelOnDrop<F> {
     }
 }
 
+/// Background jobs run at once: they compile while frames are drawn, so they
+/// leave cores to the game that a waiting first frame has no use for.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_BACKGROUND: usize = 6;
+
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Default)]
 struct Queues {
@@ -152,6 +157,7 @@ struct Queues {
     held: Vec<(u64, Job)>,
     next_id: u64,
     running: usize,
+    running_background: usize,
     background_released: bool,
     shutting_down: bool,
     in_flight_render: HashMap<RenderPipelineKey, (u64, Weak<TicketSlot<wgpu::RenderPipeline>>)>,
@@ -303,7 +309,7 @@ impl PipelinePool {
     fn new_inner(workers: usize, count_global: bool) -> (Self, ShutdownGuard) {
         let count = if workers == 0 {
             std::thread::available_parallelism()
-                .map_or(2, |n| n.get().saturating_sub(1).clamp(1, 6))
+                .map_or(2, |n| n.get().saturating_sub(1).clamp(1, 12))
         } else {
             workers.max(1)
         };
@@ -835,12 +841,19 @@ impl PipelinePool {
 #[cfg(not(target_arch = "wasm32"))]
 fn worker_loop(pool: Arc<PoolInner>) {
     loop {
-        let job = {
+        let (job, background) = {
             let mut q = pool.queues.lock().unwrap_or_else(|e| e.into_inner());
             loop {
-                if let Some((_, job)) = q.frame.pop_front().or_else(|| q.background.pop_front()) {
+                if let Some((_, job)) = q.frame.pop_front() {
                     q.running += 1;
-                    break job;
+                    break (job, 0);
+                }
+                if q.running_background < MAX_BACKGROUND
+                    && let Some((_, job)) = q.background.pop_front()
+                {
+                    q.running += 1;
+                    q.running_background += 1;
+                    break (job, 1);
                 }
                 if q.shutting_down {
                     return;
@@ -851,6 +864,7 @@ fn worker_loop(pool: Arc<PoolInner>) {
         job();
         let mut q = pool.queues.lock().unwrap_or_else(|e| e.into_inner());
         q.running -= 1;
+        q.running_background -= background;
         if q.running == 0 && q.idle() {
             pool.idle_cv.notify_all();
         }
