@@ -14,13 +14,16 @@ import { hasPendingUiEvents, isFrameHeaderActive, pushUiPatchToCommandBuffer } f
 import { decodeWire } from "../runtime/wire.ts";
 import {
   type Accessor,
+  type Deferred,
   createMemo,
   createRenderEffect,
   createRoot,
   createContext,
   createSignal,
+  deferring,
   getOwner,
   onCleanup,
+  resume,
   runWithOwner,
   untrack,
   useContext,
@@ -172,6 +175,11 @@ export class Renderer {
    * clock, so a replay reveals the same characters on the same tick.
    */
   readonly clock = createSignal({ tick: 0, dt: 0 }, { equals: (a, b) => a.tick === b.tick && a.dt === b.dt });
+  /** Moves when the world may have, at a tick boundary: what the reads of it (`useRead`) follow. */
+  readonly worldMoved = createSignal(0);
+  private readonly deferred: Deferred = new Set();
+  /** Whether the last boundary left what draws the world for a later one. */
+  private behind = false;
   /**
    * The world's active locale and its loaded locales, set at each tick
    * boundary before the flush: what `t()` and the formatters read, so a
@@ -190,6 +198,25 @@ export class Renderer {
     this.world = world;
     this.useFrameHeaderGate = options?.useFrameHeaderGate ?? false;
     renderers.add(this);
+  }
+
+  /**
+   * A tick boundary: the clock and the reads of the world move on. When it is
+   * `undrawn`, another boundary comes before the UI is next shown, and what
+   * only draws a read waits for that one: a frame that catches up on several
+   * ticks draws the world once. Effects, and what follows the clock, have
+   * every tick.
+   */
+  boundary(at: { tick: number; dt: number }, undrawn: boolean): void {
+    const moved = this.behind || untrack(this.clock).tick !== at.tick;
+    const advance = () => {
+      if (!undrawn) resume(this.deferred);
+      this.clock.set(at);
+      if (moved) this.worldMoved.update((n) => n + 1);
+    };
+    if (undrawn) deferring(this.deferred, advance);
+    else batch(advance);
+    this.behind = undrawn && moved;
   }
 
   refresh(begin: boolean): void {
@@ -372,6 +399,7 @@ export class Renderer {
   /** Tears down all JS-side tables when the owning engine is destroyed. */
   disposeAll(): void {
     renderers.delete(this);
+    resume(this.deferred);
     this.handlers.clear();
     this.owners.clear();
     this.baseClass.clear();

@@ -131,6 +131,24 @@ impl Script {
         self.steps.iter().chain(armed)
     }
 
+    /// Whether the steps the pump of tick `now` may run look at the UI. A
+    /// plain `wait` that still holds runs none after it; anything else may
+    /// end on this tick.
+    fn looks_at_ui(&self, now: u64, rate: u32) -> bool {
+        #[cfg(not(feature = "publish"))]
+        let armed = !self.armed.is_empty();
+        #[cfg(feature = "publish")]
+        let armed = false;
+        let holds = self.steps.front().is_some_and(|step| {
+            let to = match self.since {
+                Some(_) => self.position,
+                None => self.position + wait_seconds(step).unwrap_or(0.0) * f64::from(rate),
+            };
+            step.action == "wait" && step.args.len() == 1 && (now as f64) < to.round()
+        });
+        (armed || !holds) && self.upcoming().any(looks_at_ui)
+    }
+
     /// Moves with `Time`, which a restore moved from tick `from` to `to`:
     /// the steps keep their remaining delays.
     pub(super) fn shift(&mut self, from: u64, to: u64) {
@@ -181,6 +199,18 @@ impl state::Commands {
             _ => Err(format!("`{}` is no longer registered", step.action)),
         }
     }
+}
+
+/// Whether `step` may look at the UI: all but those known to read the world
+/// or give input alone.
+fn looks_at_ui(step: &CommandStep) -> bool {
+    let kind = match step.action.as_str() {
+        "wait" => step.args.get(1),
+        "expect" | "invariant" | "on" => step.args.first(),
+        "key_down" | "key_up" | "gamepad" | "intent" | "mouse_move" | "quit" => None,
+        _ => return true,
+    };
+    kind.is_some_and(|kind| !matches!(kind.as_str(), "state" | "entity" | "event" | "timings"))
 }
 
 /// `wait`'s seconds.
@@ -335,6 +365,22 @@ impl Probe {
         if self.clock.between.is_some() && self.steps_left() == 0 {
             self.clock.paused = true;
         }
+    }
+
+    /// Whether a check of every tick, or a step the pump of `world`'s tick
+    /// may run, looks at the UI: it has to be drawn by then.
+    pub fn looks_at_ui(&self, world: &World) -> bool {
+        let time = world.time();
+        self.checks.invariants.iter().any(|what| {
+            !matches!(
+                what.first().map(String::as_str),
+                Some("state" | "entity" | "event")
+            )
+        }) || self
+            .schedule
+            .scripts
+            .iter()
+            .any(|s| s.looks_at_ui(time.tick, time.rate))
     }
 
     /// Whether no step runs now: the run quit, or a screenshot waits.

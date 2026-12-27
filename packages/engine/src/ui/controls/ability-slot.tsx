@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { Image, Show, Text, View, createEffect, createSignal, formatNumber, untrack, usePart, type UiEvent } from "@origingame/engine/ui";
+import { Image, Show, Text, View, createRenderEffect, createSignal, formatNumber, untrack, usePart, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { Socket } from "./plate";
 
@@ -70,10 +70,11 @@ export function AbilitySlot(props: AbilitySlotProps) {
   const dim = () => props.pressed === false || props.unaffordable === true || (props.ready === false && left() <= 0);
   const icon = () => (props.charges === 0 ? props.spentIcon : undefined) ?? props.icon;
   const look = usePart("slot", () => props.part);
-  // One more each time it is back from its wait.
+  // One more each time it is back from its wait. Only drawing follows this,
+  // so it may skip a value no frame shows.
   const returns = createSignal(0);
   let waited = false;
-  createEffect(() => {
+  createRenderEffect(() => {
     const waits = left() > 0;
     if (waited && !waits) returns.set(untrack(returns) + 1);
     waited = waits;

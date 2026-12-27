@@ -2,15 +2,15 @@
 // - og.rig: each view's camera controller and projection, and where `rig.move` moves a hero
 // - og.nav.gridFromBoxes and og.nav.slideBox
 // - og.abilities.statValue, og.abilities.view and og.abilities.statuses
-// - useRecord, useResource and useRead: the world as a component reads it at each tick boundary
+// - useRecord, useResource and useRead: the world as a component reads it for each frame drawn
 // - og.platform.submitBest's improvement rule, and that it never replaces a better stored best
 import { beforeAll, expect, test } from "bun:test";
-import { og } from "@origingame/engine";
+import { defineResource, defineSystem, f64, og } from "@origingame/engine";
 import type { Entity, RigView, World } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
 import { localPlatform, memoryPersistence } from "../src/platform-local.ts";
-import { mount, useRead, useRecord, useResource } from "../src/ui/index.ts";
+import { createRenderEffect, mount, useRead, useRecord, useResource } from "../src/ui/index.ts";
 
 beforeAll(() => {
   loadNativeHost();
@@ -279,5 +279,38 @@ test("og.platform.submitBest keeps the better score, higher or lower as the game
   await settle();
   expect(og.platform.best(world, "late")).toEqual({ best: 30, ready: true });
   expect(await stored("late")).toBe(30);
+  engine.destroy();
+});
+
+test("a frame of several ticks draws the world its last tick lays out; a play step that looks at the UI finds each tick drawn", () => {
+  const drawn: (number | undefined)[] = [];
+  const Count = defineResource("Count", { ticks: f64(0) });
+  const engine = start(og.game({
+    tick: 60,
+    seed: 1,
+    resources: [Count],
+    systems: [defineSystem("Counts", { writes: [Count] }, (_q, _time, world) => { must(world.resource(Count)).ticks++; })],
+    ui(world: World) {
+      mount(world, () => {
+        const count = useResource(Count);
+        createRenderEffect(() => { drawn.push(count()?.ticks); });
+        return null;
+      }, {});
+    },
+  }));
+  const frame = (ticks: number): number => {
+    drawn.length = 0;
+    const answer = engine.frame((ticks * 1000) / 60 + 0.01);
+    expect(answer.ticks).toBe(ticks);
+    return answer.tick!;
+  };
+  frame(1);
+  const four = frame(4);
+  expect(drawn).toEqual([four - 1]);
+  const one = frame(1);
+  expect(drawn).toEqual([one - 1, one]);
+  expect(engine.probe.commands("wait:1:ui:text:never")).not.toBeNull();
+  const watched = frame(4);
+  expect(drawn).toEqual([watched - 3, watched - 2, watched - 1, watched]);
   engine.destroy();
 });

@@ -20,9 +20,9 @@ import {
 import { bindHost, boundHost, type HostBinding } from "../src/runtime/host.ts";
 import { rt } from "../src/runtime/state.ts";
 import { encodeWire } from "../src/runtime/wire.ts";
-import { disposeRenderer, mount, rendererFor, useRecord, useResource } from "../src/ui/index.ts";
-import { bindProp, element } from "../src/ui/rt.ts";
-import { createRenderEffect, createSignal } from "../src/ui/signals.ts";
+import { disposeRenderer, mount, rendererFor, useClock, useRecord, useResource } from "../src/ui/index.ts";
+import { bindProp, cond, each, element, insert, type UiNode } from "../src/ui/rt.ts";
+import { createEffect, createRenderEffect, createSignal } from "../src/ui/signals.ts";
 
 const EMPTY_REPLY = encodeUiPatchReply({ events: [], refusal: "", checkpoint: null });
 
@@ -30,6 +30,9 @@ interface HealthData {
   readonly value: number;
   readonly max: number;
 }
+
+interface Row { readonly id: string }
+type Rows = readonly Row[];
 
 interface ScoreData {
   readonly points: number;
@@ -46,7 +49,8 @@ interface MockEnv {
   components: Map<string, unknown>;
   resources: Map<string, Record<string, unknown>>;
   reads: { find: number; get: number; resource: number };
-  tickTo: (tick: number) => void;
+  /** A tick boundary; `undrawn` when another tick of the same frame follows. */
+  tickTo: (tick: number, undrawn?: boolean) => void;
   restore: () => void;
 }
 
@@ -124,8 +128,8 @@ function createMockEnv(worldId: number): MockEnv {
     components,
     resources,
     reads,
-    tickTo(tick: number) {
-      rendererFor(world).clock.set({ tick, dt: 1 / 60 });
+    tickTo(tick, undrawn = false) {
+      rendererFor(world).boundary({ tick, dt: 1 / 60 }, undrawn);
     },
     restore() {
       disposeRenderer(worldId);
@@ -304,4 +308,97 @@ describe("useRecord / useResource v2", () => {
 
     unmount();
   });
+
+  it("reads the world once for a frame of several ticks, on the boundary that draws it", () => {
+    const env = createMockEnv(9205);
+    cleanup = env.restore;
+    env.entitiesByName.set("hero", 7 as unknown as Entity);
+    const hurt = (value: number) => {
+      env.components.set("7:test.Health", { value, max: 100 });
+      env.words[FH_WORLD_CHANGE_REV]!++;
+    };
+    hurt(100);
+    const drawn: unknown[] = [];
+    let hp!: () => HealthData | undefined;
+    const unmount = mount(env.world, () => {
+      hp = useRecord("hero", Health) as typeof hp;
+      createRenderEffect(() => { drawn.push(hp()?.value); });
+      return element("view");
+    }, {});
+    drawn.length = 0;
+    env.reads.get = 0;
+
+    hurt(90); env.tickTo(1, true);
+    hurt(80); env.tickTo(2, true);
+    hurt(70); env.tickTo(3, false);
+    expect(drawn).toEqual([70]);
+    expect(env.reads.get).toBe(1);
+
+    // The boundary after the last tick waits too; the next frame's first has
+    // the same tick, and draws what waited.
+    hurt(60); env.tickTo(4, true);
+    expect(drawn).toEqual([70]);
+    env.tickTo(4, false);
+    expect(drawn).toEqual([70, 60]);
+
+    // What a handler reads between ticks is the last boundary's.
+    hurt(50); env.tickTo(5, true);
+    expect(hp()?.value).toBe(50);
+    unmount();
+  });
+
+  it("gives an effect every tick of such a frame", () => {
+    const env = createMockEnv(9206);
+    cleanup = env.restore;
+    env.entitiesByName.set("hero", 7 as unknown as Entity);
+    const values: (number | undefined)[] = [], ticks: number[] = [];
+    const unmount = mount(env.world, () => {
+      const hp = useRecord("hero", Health) as () => HealthData | undefined;
+      const clock = useClock();
+      createEffect(() => { values.push(hp()?.value); });
+      createEffect(() => { ticks.push(clock().tick); });
+      return element("view");
+    }, {});
+    values.length = ticks.length = 0;
+    for (const [tick, value] of [90, 95, 80].entries()) {
+      env.components.set("7:test.Health", { value, max: 100 });
+      env.words[FH_WORLD_CHANGE_REV]!++;
+      env.tickTo(tick + 1, tick < 2);
+    }
+    expect(values).toEqual([90, 95, 80]);
+    expect(ticks).toEqual([1, 2, 3]);
+    unmount();
+  });
+
+  for (const [under, branch] of [
+    ["a Show", (rows: () => Rows, body: (row: () => Row) => UiNode) => cond(() => rows().length > 0, () => body(() => rows()[0]!))],
+    ["a For's row", (rows: () => Rows, body: (row: () => Row) => UiNode) => each(rows, (_row, index) => body(() => rows()[index()]!))],
+  ] as const) {
+    it(`runs no effect under ${under} that such a frame's tick took away`, () => {
+      const env = createMockEnv(9207);
+      cleanup = env.restore;
+      env.entitiesByName.set("hero", 7 as unknown as Entity);
+      const rows = (...ids: string[]) => {
+        env.components.set("7:test.Health", ids.map((id) => ({ id })));
+        env.words[FH_WORLD_CHANGE_REV]!++;
+      };
+      rows("a");
+      const seen: string[] = [];
+      const unmount = mount(env.world, () => {
+        const list = useRecord("hero", Health) as unknown as () => Rows;
+        const clock = useClock();
+        const root = element("view");
+        insert(root, branch(list, (row) => {
+          createEffect(() => { clock(); seen.push(row().id); });
+          return element("view");
+        }));
+        return root;
+      }, {});
+      expect(seen).toEqual(["a"]);
+      rows(); env.tickTo(1, true);
+      rows("b"); env.tickTo(2, false);
+      expect(seen).toEqual(["a", "b"]);
+      unmount();
+    });
+  }
 });

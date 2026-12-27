@@ -22,6 +22,8 @@ interface Owner {
   cleanups: (() => void)[] | null;
   context: Map<symbol, unknown> | null;
   depth: number;
+  /** The computation that made this root, which may dispose it (a `<For>`'s row). */
+  maker?: Computation | null;
   onError?: (error: unknown) => void;
 }
 
@@ -38,7 +40,12 @@ interface Computation extends Owner, Source {
   /** A memo has observers to tell; an effect runs after the render effects. */
   kind: "memo" | "render" | "effect";
   equals: ((a: unknown, b: unknown) => boolean) | false;
+  /** A read of the world, which may wait for the boundary that draws it (`deferring`). */
+  worldRead: boolean;
 }
+
+/** Computations left for the boundary that draws them (`deferring`). */
+export type Deferred = Set<object>;
 
 const CLEAN: number = 0, STALE: number = 1, PENDING: number = 2, DISPOSED: number = 3;
 
@@ -53,6 +60,10 @@ let queuedCount = 0;
 const effects: Computation[] = [];
 let effectHead = 0;
 let runs = 0;
+let deferred: Set<Computation> | null = null;
+/** How many computations wait in some `Deferred`. */
+let waiting = 0;
+let running: Computation | null = null;
 
 function enqueue(c: Computation): void {
   if (c.queued || c.state === DISPOSED) return;
@@ -119,6 +130,18 @@ function dispose(c: Computation): void {
   clean(c);
 }
 
+// An owner left waiting may be about to dispose `c`: it goes first, as depth
+// orders the queue.
+function settleOwners(c: Computation): void {
+  const above: Owner[] = [];
+  for (let o = c.owner; o; o = o.owner) above.push(o);
+  for (let i = above.length - 1; i >= 0; i--) {
+    const o = above[i]!;
+    if (o.maker) run(o.maker);
+    if ("fn" in o) run(o as Computation);
+  }
+}
+
 function run(c: Computation): void {
   if (c.state === DISPOSED || c.state === CLEAN) return;
   if (c.state === PENDING) {
@@ -131,9 +154,10 @@ function run(c: Computation): void {
     if ((c.state as number) === PENDING) { c.state = CLEAN; return; }
   }
   c.state = CLEAN;
-  const [prevOwner, prevListener] = [owner, listener];
+  const [prevOwner, prevListener, prevRunning] = [owner, listener, running];
   owner = c;
   listener = c;
+  running = c;
   let value: unknown;
   try {
     clean(c);
@@ -147,6 +171,7 @@ function run(c: Computation): void {
   } finally {
     owner = prevOwner;
     listener = prevListener;
+    running = prevRunning;
   }
   if ((c.state as number) === DISPOSED) return;
   const same = c.kind === "memo" && c.equals !== false && c.equals(c.value, value);
@@ -187,7 +212,13 @@ function flush(): void {
         const c = nextQueued();
         if (c.state === DISPOSED || c.state === CLEAN) continue;
         if (c.kind === "effect") effects.push(c);
-        else run(c);
+        else if (deferred && (c.worldRead || c.state === PENDING)) {
+          if (!deferred.has(c)) waiting++;
+          deferred.add(c);
+        } else {
+          if (waiting > 0) settleOwners(c);
+          run(c);
+        }
       }
       if (effectHead < effects.length) {
         const effect = effects[effectHead++]!;
@@ -195,6 +226,7 @@ function flush(): void {
           effects.length = 0;
           effectHead = 0;
         }
+        if (waiting > 0) settleOwners(effect);
         run(effect);
       }
     }
@@ -225,7 +257,7 @@ function flush(): void {
 
 function computation(fn: (prev: unknown) => unknown, value: unknown, kind: Computation["kind"], equals: Computation["equals"] = Object.is): Computation {
   const depth = owner ? owner.depth + 1 : 0;
-  const c: Computation = { fn, value, kind, equals, sources: new Set(), observers: new Set(), state: STALE, queued: false, owner, owned: null, cleanups: null, context: null, depth };
+  const c: Computation = { fn, value, kind, equals, sources: new Set(), observers: new Set(), state: STALE, queued: false, owner, owned: null, cleanups: null, context: null, depth, worldRead: false };
   if (owner) (owner.owned ??= []).push(c);
   return c;
 }
@@ -269,7 +301,17 @@ function signal<T>(value: T, options?: { equals?: false | ((a: T, b: T) => boole
 
 /** A value computed from others, cached until one of them changes. */
 export function createMemo<T>(fn: (prev: T | undefined) => T, initial?: T, options?: { equals?: false | ((a: T, b: T) => boolean) }): Accessor<T> {
-  const c = computation(fn as (p: unknown) => unknown, initial, "memo", (options?.equals ?? Object.is) as Computation["equals"]);
+  return memo(fn, initial, false, options?.equals);
+}
+
+/** A memo over the world, whose drawing `deferring` may leave for later. */
+export function createWorldRead<T>(fn: (prev: T | undefined) => T): Accessor<T> {
+  return memo(fn, undefined, true);
+}
+
+function memo<T>(fn: (prev: T | undefined) => T, initial: T | undefined, worldRead: boolean, equals?: false | ((a: T, b: T) => boolean)): Accessor<T> {
+  const c = computation(fn as (p: unknown) => unknown, initial, "memo", (equals ?? Object.is) as Computation["equals"]);
+  c.worldRead = worldRead;
   run(c);
   return () => {
     if (c.state === STALE || c.state === PENDING) run(c);
@@ -303,9 +345,27 @@ export function batch<T>(fn: () => T): T {
   try { return fn(); } finally { batching--; flush(); }
 }
 
+/**
+ * `batch`, but a world read and what only draws it are left in `into` rather
+ * than run. An effect still runs, and it or anything else that reads one of
+ * them meanwhile brings that one up to date.
+ */
+export function deferring(into: Deferred, fn: () => void): void {
+  const outer = deferred;
+  deferred = into as Set<Computation>;
+  try { batch(fn); } finally { deferred = outer; }
+}
+
+/** Queues what `deferring` left in `from`: inside a `batch`, it runs with the rest. */
+export function resume(from: Deferred): void {
+  waiting -= from.size;
+  for (const c of from as Set<Computation>) enqueue(c);
+  from.clear();
+}
+
 /** An owner nothing disposes but the `dispose` it is handed. */
 export function createRoot<T>(fn: (dispose: () => void) => T): T {
-  const root: Owner = { owner, owned: null, cleanups: null, context: null, depth: owner ? owner.depth + 1 : 0 };
+  const root: Owner = { owner, owned: null, cleanups: null, context: null, depth: owner ? owner.depth + 1 : 0, maker: running };
   const [prevOwner, prevListener] = [owner, listener];
   owner = root;
   listener = null;

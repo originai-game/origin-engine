@@ -87,8 +87,9 @@ pub struct Dispatch {
 impl Dispatch {
     /// The platform pump (kind 5) of `engine` at a tick boundary, with its
     /// world's time (the TSX UI's clock): what [`Hooks::pump_platform`]
-    /// dispatches.
-    pub fn platform_pump(engine: u32, time: &og_core::Time) -> Self {
+    /// dispatches. `undrawn`: nothing drawn or asked shows the UI as this
+    /// boundary leaves it, so what only draws it may wait for a later one.
+    pub fn platform_pump(engine: u32, time: &og_core::Time, undrawn: bool) -> Self {
         Self {
             kind: DISPATCH_PLATFORM,
             engine,
@@ -97,7 +98,7 @@ impl Dispatch {
             tick: time.tick as f64,
             dt: time.seconds(1),
             elapsed: time.elapsed(),
-            payload: og_api::wire::encode_value(&og_api::wire::WireValue::Null),
+            payload: og_api::wire::encode_value(&og_api::wire::WireValue::Bool(undrawn)),
         }
     }
 

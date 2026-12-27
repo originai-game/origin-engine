@@ -8,7 +8,7 @@ import { type ServerAnswer, type ServerCall, type ServerHost, type ServerLink, t
 import { type GameToken, callbacks, conditions, engineGames, engineRoots, gameHandles, hookEntries, systems } from "./declare.ts";
 import { abi, registeringUi } from "./host.ts";
 import { PENDING_PLATFORM, PENDING_SERVER, pendingBits, readSystemTimeScale } from "./frame-header.ts";
-import { isFrameHeaderActive } from "./ui-sync.ts";
+import { hasPendingUiEvents, isFrameHeaderActive } from "./ui-sync.ts";
 import { checkedProbe } from "./probe-params.ts";
 import { dirtyRecords, flushRecords, forgetRecords } from "./resources.ts";
 import { type CursorImage, type Result, refused } from "./result.ts";
@@ -65,7 +65,8 @@ function dispatchCall(kind: number, engine: number, id: number, query: number, t
       // The TSX UI's ops since the last boundary, and its events back.
       const ui = renderers.get(engine);
       if (ui) {
-        ui.clock.set({ tick, dt });
+        // An event waiting for its handler finds the UI drawn.
+        ui.boundary({ tick, dt }, payload === true && !hasPendingUiEvents());
         readUiState(ui, engine);
         ui.flush();
         uiReactors.get(engine)?.flush();
