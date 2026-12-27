@@ -22,8 +22,9 @@ pub const FACE_LISTS: usize = 96;
 /// `LocalLight`).
 pub const LIGHT_VEC4S: usize = 5;
 /// The local lights' shadow views one frame lists (og-render's
-/// shadow_atlas.rs): six cube faces for each of the most shadowed lights.
-pub const SHADOW_TILES: usize = 96;
+/// shadow_atlas.rs): six cube faces and a close view for each of the most
+/// shadowed lights.
+pub const SHADOW_TILES: usize = 112;
 /// A shadow view's record in the light tables: its view and projection, its
 /// square in the atlas and its lens (`ShadowTile` below).
 pub const SHADOW_TILE_VEC4S: usize = 6;

@@ -35,7 +35,7 @@ impl Renderer {
             .iter()
             .filter(|l| l.cast_shadows && self.kept_kind(l))
             .map(|l| match l.kind {
-                LightKind::Point => 6,
+                LightKind::Point => 6 + usize::from(l.range > crate::frame::CLOSE_FROM),
                 LightKind::Spot { .. } => 1,
                 LightKind::Rect { two_sided, .. } => 1 + two_sided as usize,
             })

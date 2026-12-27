@@ -692,3 +692,68 @@ fn a_strikes_glow_stays_out_from_under_a_roof() {
         "under the roof {roofed}, in the open {open}, on the wall {wall}"
     );
 }
+
+/// A strike's channel far off: a cube face's texel is most of a metre wide
+/// there, and its light came in between a roof and the wall under it.
+#[test]
+#[ignore = "requires GPU"]
+fn a_far_light_stays_out_from_between_a_roof_and_its_wall() {
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 256,
+        height: 256,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut scene = RenderScene::new();
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 2.0, -14.0),
+        target: Vec3::new(0.0, 2.0, 8.0),
+        projection: Projection::Perspective {
+            fov_y_degrees: 60.0,
+        },
+        exposure: Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+    scene.lighting.environment.intensity = 0.0;
+    scene.lighting.light.intensity = 0.0;
+    scene.look.post.tonemap = Tonemap::None;
+    scene.look.post.bloom = None;
+    scene.look.post.ssr = None;
+    scene.look.post.ao = None;
+    scene.look.post.gi = None;
+    let white = scene.add_material(Material {
+        base_color: [0.8, 0.8, 0.8, 1.0],
+        roughness: 1.0,
+        ..Default::default()
+    });
+    for (size, middle) in [
+        (Vec3::new(200.0, 1.0, 200.0), Vec3::new(0.0, -0.5, 0.0)),
+        (Vec3::new(24.0, 0.4, 16.8), Vec3::new(0.0, 5.2, 0.0)),
+        (Vec3::new(24.0, 5.0, 0.4), Vec3::new(0.0, 2.5, 8.2)),
+    ] {
+        let block = scene.add_mesh(shapes::cuboid(size));
+        scene.add_instance(block, white, Mat4::from_translation(middle));
+    }
+    scene.lighting.lights.push(LightDesc {
+        kind: LightKind::Point,
+        position: Vec3::new(-60.0, 100.0, -160.0),
+        intensity: 200_000.0,
+        range: 600.0,
+        cast_shadows: true,
+        ..Default::default()
+    });
+    renderer
+        .render(&scene, &RenderTarget::Offscreen)
+        .expect("render");
+    let image = renderer.read_offscreen().expect("frame");
+    // Down the wall's middle from the roof, 22 m off, and the ground before it.
+    let row = |up: f32, off: f32| (128.0 - 128.0 * up / off / 30f32.to_radians().tan()) as usize;
+    let at = |y: usize| image.pixels.as_chunks::<4>().0[y * 256 + 128][1];
+    let wall = (row(2.9, 22.0)..row(0.0, 22.0)).map(at).max().unwrap();
+    let open = at(row(-2.0, 4.0));
+    assert!(
+        wall < 5 && open > 50,
+        "on the wall {wall}, in the open {open}"
+    );
+}
