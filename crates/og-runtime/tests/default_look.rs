@@ -130,3 +130,18 @@ fn a_game_that_only_sets_the_bounce_s_strength_keeps_it_on_in_3d_and_off_in_2d()
     let (look, _) = drawn_with(json!({ "project": { "profile": "2d" } }), stronger());
     assert_eq!(look.post.gi, None);
 }
+
+#[test]
+fn rain_wets_the_lens_of_a_lifelike_3d_frame_alone() {
+    let lens = |options, resource| drawn_with(options, resource).0.post.lens_rain;
+    assert_eq!(
+        lens(json!({}), None),
+        Some(og_render::LensRain { amount: 1.0 })
+    );
+    let off = json!({ "enabled": false });
+    assert_eq!(lens(json!({}), Some(("og.LensRain", off))), None);
+    let toon = json!({ "toon": true });
+    assert_eq!(lens(json!({}), Some(("og.MaterialStyle", toon))), None);
+    let flat = json!({ "project": { "profile": "2d" } });
+    assert_eq!(lens(flat, None), None);
+}

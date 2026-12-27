@@ -805,7 +805,7 @@ impl Default for PostEffects {
             chromatic_aberration: None,
             lens_distortion: None,
             screen_blur: None,
-            lens_rain: None,
+            lens_rain: Some(crate::LensRain { amount: 1.0 }),
             film_grain: None,
             sharpen: None,
             flash: None,

@@ -515,10 +515,11 @@ pub struct PostEffects {
 }
 
 /// Rain on the camera's lens: where the weather's rain reaches the camera, its drops land on the front glass, sit until they are too heavy, join and run down it, each showing the scene upside down as the small lens it is. None land under a roof, few on a lens turned from the rain; they dry in minutes. Where the wind blows the mist of an og.River's fall at the camera, that wets it too, under a clear sky as in rain. A perspective 3D camera's, on a full renderer.
-/// Off by default. Read after each tick; it never feeds back into the simulation, and a world that never names this resource keeps the type table, saves and hash it had without it.
+/// On by default: a 3D world that never names it draws it at these defaults, unless og.Stylise or og.MaterialStyle restyles its frame, with no world or save state; `enabled: false` turns it off. A dry lens costs nothing. Initially off in a 2D project. Read after each tick; it never feeds back into the simulation.
 #[og::resource]
 pub struct LensRain {
-    /// Let the rain wet the lens. Turning it off dries the glass at once.
+    /// Let the rain wet the lens. Turning it off dries the glass at once. Initially false in a 2D project.
+    #[og::default(true)]
     pub enabled: bool,
     /// How much of the rain falling at the lens lands on it: 1 a bare lens, less one under a hood.
     #[og::default(1)]
