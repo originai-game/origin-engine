@@ -74,6 +74,7 @@ pub enum PlantKind {
     Willow,
     Pine,
     Fir,
+    Spruce,
     Palm,
     Bamboo,
     Cactus,
