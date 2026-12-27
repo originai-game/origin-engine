@@ -246,7 +246,6 @@ impl FoamSystem {
         }
     }
 
-    #[cfg(target_arch = "wasm32")]
     pub fn ahead(
         &mut self,
         device: &wgpu::Device,

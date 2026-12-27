@@ -161,7 +161,6 @@ impl Colors {
         self.buffer.bytes()
     }
 
-    #[cfg(target_arch = "wasm32")]
     pub fn ahead(&self) -> bool {
         self.bake.ahead()
     }

@@ -247,7 +247,8 @@ impl Renderer {
                     && let (Some(g), Some(gc)) = (main_list.indirect, culled_gpu)
                     && let Some(at) = gc.scene_offset(g, b)
                     && let Some(bt) = &self.lit.bindless
-                    && let Some(pipe) = bt.prepass(batch.faces, self.prepass_features(batch))
+                    && let Some(pipe) =
+                        bt.prepass(batch.faces, batch.prepass_features(self.frame_features))
                 {
                     p.set_pipeline(pipe);
                     current = None;

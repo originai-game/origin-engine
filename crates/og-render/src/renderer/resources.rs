@@ -553,6 +553,20 @@ impl Batch {
         }
     }
 
+    /// What its prepass draws with where it is rigid, in a frame with
+    /// `frame`'s features: without the previous frame's place where it stood
+    /// still. A material shader moves its vertices by the clock and a
+    /// simulated surface by its solver, so theirs keep it.
+    pub(crate) fn prepass_features(
+        &self,
+        frame: crate::pipeline_features::Features,
+    ) -> crate::pipeline_features::Features {
+        match self.moves {
+            true => frame,
+            false => frame.without(crate::pipeline_features::Features::MOVES),
+        }
+    }
+
     /// Whether its draws need the code of weather of their own: a batch says
     /// so of its instances ([`Self::worn`]), a skinned one not, and may.
     pub(crate) fn own_weather(&self, skinned: bool) -> bool {

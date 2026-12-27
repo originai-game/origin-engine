@@ -39,7 +39,6 @@ pub(crate) fn planar_auto(bodies: &[WaterBody], visible: &[bool]) -> Option<usiz
 
 /// Whether any of `bodies` may take the planar reflection from some view;
 /// `auto`: the quality picks one by itself.
-#[cfg(target_arch = "wasm32")]
 pub(crate) fn may_mirror(bodies: &[WaterBody], auto: bool) -> bool {
     bodies
         .iter()

@@ -191,7 +191,6 @@ impl WaveSystem {
         }
     }
 
-    #[cfg(target_arch = "wasm32")]
     pub fn ahead(&mut self, device: &wgpu::Device, texels: u32, clip: bool) -> bool {
         self.ensure_passes(device, texels);
         self.passes.as_ref().is_none_or(fft::FftPasses::ahead)

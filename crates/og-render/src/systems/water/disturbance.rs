@@ -175,7 +175,6 @@ impl Disturbance {
 
     /// Asks for the kernels a frame over `bodies` may step with: the first
     /// hull or motor to cut the water makes no pipeline then.
-    #[cfg(target_arch = "wasm32")]
     pub fn ahead(
         &mut self,
         device: &wgpu::Device,

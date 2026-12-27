@@ -73,7 +73,6 @@ pub(super) struct Sources {
 }
 
 impl Sources {
-    #[cfg(target_arch = "wasm32")]
     pub fn ahead(&self) -> bool {
         self.body.ahead()
             & self.impact.ahead()

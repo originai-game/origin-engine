@@ -67,9 +67,7 @@ pub(crate) use extent::{in_view, seconds, surface};
 pub(crate) use mirror_tiles::{MirrorTiles, MirrorTilesInputs};
 pub(crate) use prepare::{Face, WaterFrame, WaterRenderer};
 pub(crate) use quality::WaterQuality;
-#[cfg(target_arch = "wasm32")]
-pub(crate) use reflection::may_mirror;
-pub(crate) use reflection::{asks_planar, mirrored_camera, oblique, planar_auto};
+pub(crate) use reflection::{asks_planar, may_mirror, mirrored_camera, oblique, planar_auto};
 pub(crate) use shore::{river_shores, shore_mask, shore_trains, shores};
 pub(crate) use two_d::water_2d_strips;
 pub(crate) use under_depth::UnderDepth;
