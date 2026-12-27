@@ -58,8 +58,8 @@ struct WavesBlock {
   levels: array<vec4<f32>, 12>,
   // Per cascade: x one over its tile (1/m), yz the frame origin's uv in it, w its texel (m).
   cascades: array<vec4<f32>, 4>,
-  // Per cascade: x its middle wavenumber (rad/m), y its mean square slope (the foam drifts by it). First two rows' yzw on a river: ripple k and phase at
-  // the origin.
+  // Per cascade: x its middle wavenumber (rad/m), y its mean square slope (the foam drifts by it). First two rows' yzw on a river: a ripple's k
+  // (rad/m) and how far its phase has run.
   bands: array<vec4<f32>, 4>,
   // The Gerstner waves, two rows each: (k x, k z, amplitude, phase at the frame's origin now), (lean x, lean z,
   // angular frequency, unused).
@@ -451,6 +451,9 @@ fn wave_add(a: WaveSum, b: WaveSum) -> WaveSum {
   return WaveSum(a.s + b.s, a.cov + b.cov, a.j + b.j, a.h + b.h, a.bend + b.bend);
 }
 
+// How far apart a current's ripple packets stand (m).
+const RIPPLE_PACKET = 0.7;
+
 // The field carried along a river's `flow` (m/s, frame xz) at p: two phases of the flow map a half period apart, each
 // the field moved downstream by the flow over its age, crossfaded so each
 // resets at its weight's zero (Vlachos 2010); the slope variance the crossfade averages away is kept as roughness.
@@ -481,13 +484,34 @@ fn river_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, river: vec4<f32>, d
     // Short current ripples survive a wind lull. Two oblique bands (23 and
     // 9 cm); as a pixel spans their crests transfer their power to LEAN.
     let strength = smoothstep(0.0, 2.5, speed);
+    let steep = strength * vec2f(0.036, 0.021);
+    let keep = vec2f(pixel_keep(water.waves.bands[0].yz, qx, qy), pixel_keep(water.waves.bands[1].yz, qx, qy));
+    if (max(keep.x, keep.y) > 1e-3) {
+      // In packets a few crests long, each with its own phase and up to 40 degrees
+      // off the band's bearing: one endless wave of each rules the water with parallel lines.
+      let cell = floor(q / RIPPLE_PACKET);
+      let f = smoothstep(vec2f(0), vec2f(1), q / RIPPLE_PACKET - cell);
+      var ripple = vec2f(0.0);
+      var power = 0.0;
+      for (var c = 0u; c < 4u; c++) {
+        let corner = vec2f(f32(c & 1u), f32(c >> 1u));
+        let at = vec3i(vec2i(cell + corner), 29);
+        let weight = mix(1.0 - f, f, corner);
+        let share = weight.x * weight.y;
+        let turn = 1.4 * (lattice3(at, 1u) - 0.5);
+        let from_anchor = q - (cell + corner) * RIPPLE_PACKET;
+        let start = TAU * lattice3(at, 0u);
+        for (var j = 0u; j < 2u; j++) {
+          let band = water.waves.bands[j].yz;
+          let k = vec2f(band.x * cos(turn) - band.y * sin(turn), band.x * sin(turn) + band.y * cos(turn));
+          ripple += normalize(k) * (share * steep[j] * keep[j] * cos(dot(k, from_anchor) + start * f32(j + 1u) + water.waves.bands[j].w));
+        }
+        power += share * share;
+      }
+      a.s += ripple * inverseSqrt(power);
+    }
     for (var j = 0u; j < 2u; j++) {
-      let k = water.waves.bands[j].yz;
-      let dir = normalize(k);
-      let steep = strength * select(0.036, 0.021, j == 1u);
-      let keep = pixel_keep(k, qx, qy);
-      a.s += dir * (steep * keep * cos(dot(k, q) + water.waves.bands[j].w));
-      a.cov += along(dir, 0.5 * steep * steep * (1.0 - keep * keep));
+      a.cov += along(normalize(water.waves.bands[j].yz), 0.5 * steep[j] * steep[j] * (1.0 - keep[j] * keep[j]));
     }
     let w = weights[i];
     // Mix second moments, not roughness: coincident phases lose no energy.
