@@ -6,7 +6,7 @@ import { must } from "./must.ts";
 /** What the ground is made of (TerrainLayerDesc.surfaceTag). */
 export const Surface = { Grass: 1, Rock: 2, Gravel: 3, Track: 4 } as const;
 const bit = (...layers: number[]) => layers.reduce((mask, l) => mask | (1 << l), 0);
-const MEADOW = 0, ROCK = 1, GRAVEL = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6, MUD = 7;
+const MEADOW = 0, ROCK = 1, GRAVEL = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6, MUD = 7, TALUS = 8;
 
 type Desc = Parameters<typeof og.procgen.surface>[0];
 /** Each layer's painted surface: its pattern, metres a repeat and relief. */
@@ -19,6 +19,7 @@ const SURFACES: Record<number, { desc: NonNullable<Desc>; tile: number; displace
   [SCREE]: { desc: { pattern: "alluvium", seed: 15, color: { r: 0.3, g: 0.23, b: 0.16 }, relief: 0.07 }, tile: 2.6, displacement: 0.07 },
   [RUT]: { desc: { pattern: "soil", seed: 17, color: { r: 0.19, g: 0.12, b: 0.068 }, relief: 0.016 }, tile: 1.5, displacement: 0.015 },
   [MUD]: { desc: { pattern: "soil", seed: 19, color: { r: 0.1, g: 0.066, b: 0.038 }, relief: 0.03 }, tile: 1.7, displacement: 0.03, look: { roughness: 0.55 } },
+  [TALUS]: { desc: { pattern: "alluvium", seed: 23, color: { r: 0.27, g: 0.21, b: 0.15 }, relief: 0.16 }, tile: 5.2, displacement: 0.14 },
 };
 
 export function startGround(world: World): Entity {
@@ -53,7 +54,7 @@ export function startGround(world: World): Entity {
 
   const geometry = must(og.render.rockGeometry(world, { seed: 21 }));
   const material = must(og.render.standardMaterial(world, { color: { r: 0.27, g: 0.225, b: 0.175 }, roughness: 0.9 }));
-  const cobbles = cover("cobbles", { layers: bit(GRAVEL, SCREE), seed: 21, minScale: 0.1, maxScale: 0.42, scaleSkew: 1.2, scaleJitter: 0.3, tilt: 25, align: 0.7, sink: 0.22 });
+  const cobbles = cover("cobbles", { layers: bit(GRAVEL, SCREE, TALUS), seed: 21, minScale: 0.1, maxScale: 0.42, scaleSkew: 1.2, scaleJitter: 0.3, tilt: 25, align: 0.7, sink: 0.22 });
   must(world.insert(cobbles, og.CoverMesh, { geometry, material, density: 2.2 }));
   return ground;
 }

@@ -2,7 +2,7 @@ import { file } from "@origingame/engine/author";
 import { CHANNEL, DITCHES, PASS, ROAD, SIZE, VALLEY } from "../../lib/route.ts";
 
 /** The terrain's layers, by what they are. */
-const MEADOW = 0, ROCK = 1, GRAVEL = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6, MUD = 7;
+const MEADOW = 0, ROCK = 1, GRAVEL = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6, MUD = 7, TALUS = 8;
 
 const CLIFFS = {
   kind: "cliffs", slope: 50, layer: ROCK, apron: SCREE, talus: 0.22, batter: 9,
@@ -50,15 +50,18 @@ export default file.terrain({
         ...CLIFFS, step: 6, height: 16, bed: 6, joint: 12, fracture: 0, disorder: 0.35, relief: 1.1, lamina: 6, etch: 0, wear: 0, swell: 0,
         mask: { areas: [{ kind: "path", points: ROAD, width: 280 }] },
       },
+      // The hillsides past what loose earth lies on: gullies, and ledges between them.
+      { kind: "slopes" },
       {
         kind: "materials",
         moisture: { flow: 0.6, noise: 0.5 },
         breakup: { wavelength: 34, octaves: 5 },
         rules: [
-          { layer: MEADOW, bands: [{ input: "slope", max: 27, fade: 6, breakup: 5 }] },
-          { layer: WOOD, weight: 1.6, bands: [{ input: "slope", max: 34, fade: 6, breakup: 5 }, { input: "height", min: 64, max: 150, fade: 12, breakup: 14 }] },
-          { layer: SCREE, bands: [{ input: "slope", min: 27, max: 41, fade: 5, breakup: 5 }] },
-          { layer: ROCK, bands: [{ input: "slope", min: 40, max: 90, fade: 5, breakup: 4 }] },
+          { layer: MEADOW, bands: [{ input: "slope", max: 27, fade: 6, breakup: 5 }, { input: "rock", max: 0.3, fade: 0.3 }] },
+          { layer: WOOD, weight: 1.6, bands: [{ input: "slope", max: 34, fade: 6, breakup: 5 }, { input: "height", min: 64, max: 150, fade: 12, breakup: 14 }, { input: "rock", max: 0.3, fade: 0.3 }] },
+          { layer: SCREE, bands: [{ input: "slope", min: 27, max: 41, fade: 5, breakup: 5 }, { input: "rock", max: 0.4, fade: 0.3 }, { input: "rubble", max: 0.4, fade: 0.25 }] },
+          { layer: TALUS, bands: [{ input: "rubble", min: 0.6, fade: 0.25 }, { input: "slope", min: 20, max: 41, fade: 6, breakup: 5 }] },
+          { layer: ROCK, weight: 2, bands: [{ input: "rock", min: 0.6, fade: 0.35 }] },
           { layer: GRAVEL, weight: 4, bands: [{ input: "water", max: 5, fade: 5, breakup: 3 }] },
         ],
       },
@@ -67,12 +70,13 @@ export default file.terrain({
   heightBlend: 0.25,
   layers: [
     { color: [0.13, 0.12, 0.05], roughness: 0.95, tile: 3, surfaceTag: 1 },
-    { color: [0.24, 0.19, 0.14], roughness: 0.88, tile: 4, triplanar: true, surfaceTag: 2 },
+    { color: [0.24, 0.19, 0.14], roughness: 0.88, tile: 4, triplanar: true, bedding: 2.4, surfaceTag: 2 },
     { color: [0.2, 0.18, 0.15], roughness: 0.85, tile: 2.4, surfaceTag: 3 },
     { color: [0.22, 0.15, 0.09], roughness: 0.93, tile: 3, surfaceTag: 4 },
     { color: [0.09, 0.07, 0.04], roughness: 0.95, tile: 3, surfaceTag: 1 },
     { color: [0.27, 0.21, 0.15], roughness: 0.92, tile: 3, surfaceTag: 3 },
     { color: [0.16, 0.105, 0.06], roughness: 0.9, tile: 2.5, surfaceTag: 4 },
     { color: [0.1, 0.068, 0.04], roughness: 0.55, tile: 2.5, surfaceTag: 4 },
+    { color: [0.25, 0.2, 0.15], roughness: 0.9, tile: 4.5, surfaceTag: 3 },
   ],
 });
