@@ -14,19 +14,24 @@ pub(super) struct Texture {
     /// Linear mean RGB computed at cook time (for encoded textures) or from
     /// RGBA texels at insertion, preserved even after CPU bytes are released.
     pub mean_rgb: Option<Vec3>,
+    /// The share of it an alpha test at half keeps (`None`: not known, an
+    /// encoded texture's or a target's).
+    pub kept: Option<f32>,
     /// A bounded journal lets independent renderers catch up on sub-image
     /// edits. A renderer behind the journal uploads the complete source.
     updates: Vec<(u64, [u32; 4])>,
 }
 
-fn rgba_mean_linear(t: &TextureData) -> Option<Vec3> {
+/// Its linear mean RGB and the share of its texels an alpha test at half
+/// keeps, of at most some 4096 texels evenly through it.
+fn rgba_means(t: &TextureData) -> (Option<Vec3>, Option<f32>) {
     if t.rgba.is_empty() {
-        return None;
+        return (None, None);
     }
     let srgb = t.color_space == ColorSpace::Srgb;
     let texels = t.rgba.len() / 4;
     let step = (texels / 4096).max(1);
-    let (mut sum, mut n) = (Vec3::ZERO, 0.0f32);
+    let (mut sum, mut kept, mut n) = (Vec3::ZERO, 0.0f32, 0.0f32);
     for i in (0..texels).step_by(step) {
         let p = &t.rgba[4 * i..4 * i + 4];
         let rgb = if srgb {
@@ -43,9 +48,10 @@ fn rgba_mean_linear(t: &TextureData) -> Option<Vec3> {
             )
         };
         sum += rgb;
+        kept += f32::from(u8::from(p[3] >= 128));
         n += 1.0;
     }
-    (n > 0.0).then_some(sum / n)
+    (Some(sum / n), Some(kept / n))
 }
 
 impl std::fmt::Debug for Texture {
@@ -60,17 +66,19 @@ impl std::fmt::Debug for Texture {
 
 impl Texture {
     pub fn new(source: TextureSource) -> Self {
-        let (color_space, mean_rgb) = match &source {
-            TextureSource::Rgba(t) => (t.color_space, rgba_mean_linear(t)),
-            TextureSource::Encoded(t) => {
-                (t.desc.color_space, t.mean_linear_rgb.map(Vec3::from_array))
-            }
-            TextureSource::Target(_) => (ColorSpace::Linear, None),
+        let (color_space, (mean_rgb, kept)) = match &source {
+            TextureSource::Rgba(t) => (t.color_space, rgba_means(t)),
+            TextureSource::Encoded(t) => (
+                t.desc.color_space,
+                (t.mean_linear_rgb.map(Vec3::from_array), None),
+            ),
+            TextureSource::Target(_) => (ColorSpace::Linear, (None, None)),
         };
         Self {
             size: source.size(),
             color_space,
             mean_rgb,
+            kept,
             source: OnceLock::from(Ok(source)),
             reload: None,
             cpu_read: AtomicBool::new(false),
@@ -102,7 +110,7 @@ impl Texture {
             let from = row * w as usize * 4;
             data.rgba[to..to + w as usize * 4].copy_from_slice(&rgba[from..from + w as usize * 4]);
         }
-        self.mean_rgb = rgba_mean_linear(data);
+        (self.mean_rgb, self.kept) = rgba_means(data);
         // A released source's reconstruction closure predates these pixels.
         self.reload = None;
         if self.updates.len() == 64 {
