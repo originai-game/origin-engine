@@ -40,7 +40,7 @@ og_temp_prepare() {
 og_gpu_root="${OG_GPU_ROOT:-$HOME/.cache/og-gate}"
 og_gpu_impl() {
   cat <<'OG_GPU_IMPL'
-og_gpu_lock_version=12
+og_gpu_lock_version=13
 og_self_identity=""
 
 # Process birth, not command text, identifies an owner after PID reuse.
@@ -179,7 +179,8 @@ og_queue_turn() {
     og_queue_position=$((og_queue_position + 1))
     [ "$og_queue_file" != "$og_queue_ticket" ] || break
   done
-  if [ "$og_queue_said" != "$og_queue_position" ]; then
+  # First in line is no wait: og_lock_acquire says who holds the lock, if anyone.
+  if [ "$og_queue_position" -gt 1 ] && [ "$og_queue_said" != "$og_queue_position" ]; then
     printf 'lock queue: position %s (%s)\n' "$og_queue_position" "$og_queue_ticket" >&2
     og_queue_said="$og_queue_position"
   fi
@@ -210,7 +211,10 @@ og_lock_acquire() {
       trap 'og_lock_release' EXIT
       trap 'exit 130' INT
       trap 'exit 143' TERM
-      if [ "${og_queue_internal:-0}" != 1 ]; then og_queue_leave; fi
+      if [ "${og_queue_internal:-0}" != 1 ]; then
+        og_queue_leave
+        [ -z "$og_queue_said$og_lock_said" ] || printf 'gate lock: taken, %s runs\n' "$2" >&2
+      fi
       return 0
     fi
     og_lock_holder="$(cat "$og_lock_dir/owner" 2>/dev/null || true)"
