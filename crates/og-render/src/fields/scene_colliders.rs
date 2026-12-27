@@ -25,8 +25,8 @@
 //! A triangle mesh is written as the part of its tree about a box
 //! ([`Crop`]): a terrain's cliffs and boulders are most of a million
 //! faces, of which a body meets a few. The crops stand after everything
-//! else and stay there: a frame that meets the same ones writes only what
-//! comes before them.
+//! else, each where it was first written: a frame writes what comes before
+//! them and the crops the last one did not meet.
 //!
 //! A stand (one shape at many places) is written as a record for each place
 //! near a box; hulls that share their planes share the words.
@@ -75,6 +75,8 @@ struct Crop {
     nodes: u32,
     faces: u32,
     words: Vec<f32>,
+    /// The word it stands at in the buffer, once it is there.
+    at: Option<usize>,
 }
 
 impl Crop {
@@ -122,7 +124,34 @@ impl Crop {
             nodes: kept.len() as u32,
             faces: faces.len() as u32,
             words,
+            at: None,
         }
+    }
+
+    /// Gives each of `crops` that stands nowhere the first gap that holds it
+    /// between the words `first` and `end`. Whether each found one.
+    fn place(crops: &mut [Crop], first: usize, end: usize) -> bool {
+        let mut taken: Vec<_> = (crops.iter())
+            .filter_map(|c| c.at.map(|at| (at, at + c.words.len())))
+            .collect();
+        taken.sort_unstable();
+        for c in crops.iter_mut().filter(|c| c.at.is_none()) {
+            if c.words.is_empty() {
+                c.at = Some(first);
+                continue;
+            }
+            let (mut at, mut k) = (first, 0);
+            while k < taken.len() && taken[k].0 < at + c.words.len() {
+                at = at.max(taken[k].1);
+                k += 1;
+            }
+            if at + c.words.len() > end {
+                return false;
+            }
+            c.at = Some(at);
+            taken.insert(k, (at, at + c.words.len()));
+        }
+        true
     }
 }
 
@@ -177,14 +206,13 @@ pub(crate) struct ColliderBuffer {
     /// Bumped when `buffer` is made again (its bind groups with it).
     pub generation: u64,
     /// The crops of the last write's bodies (one may be empty, so that it is
-    /// not looked for again), in their order in the buffer, and the
-    /// vec4 the first stands at (0: none written yet).
+    /// not looked for again), and the vec4 from which they stand (0: none
+    /// written yet).
     crops: Vec<Crop>,
     crops_at: usize,
-    /// Bumped when the crops are written again.
+    /// Bumped when a crop is written.
     crops_written: u64,
-    /// The last write held too many for a buffer, and said so: its crops
-    /// are kept, so they are not taken again, but are not in the buffer.
+    /// The last write held too many for a buffer, and said so.
     over: bool,
     /// What the last write laid before the crops.
     front: Vec<[f32; 4]>,
@@ -237,60 +265,60 @@ impl ColliderBuffer {
             words: mut front,
             lists,
             meshes,
-            changed,
         } = pack(&mut self.crops, colliders, motion, bounds);
         let cropped: usize = self.crops.iter().map(|c| c.words.len()).sum();
         // Room for the front to grow without moving the crops.
-        let moved = front.len() > self.crops_at;
-        if moved {
+        if front.len() > self.crops_at {
             self.crops_at = front.len().next_power_of_two();
+            self.crops.iter_mut().for_each(|c| c.at = None);
         }
-        let mut starts = Vec::with_capacity(self.crops.len());
-        let mut at = self.crops_at * 4;
-        for c in &self.crops {
-            starts.push(at as u32);
-            at += c.words.len();
-        }
-        for (record, crop) in meshes {
-            let head = &mut front[1 + record as usize * 8];
-            let nodes = starts[crop];
-            head[1] = f32::from_bits(nodes);
-            head[2] = f32::from_bits(nodes + self.crops[crop].nodes * 8);
-        }
+        let first = self.crops_at * 4;
         let bytes = if cropped == 0 {
             front.len() * 16
         } else {
-            (self.crops_at * 4 + cropped).next_multiple_of(4) * 4
+            (first + cropped).next_multiple_of(4) * 4
         } as u64;
-        let mut stale = changed || moved || self.over;
-        if bytes > self.buffer.size() {
-            let limit = device.limits().max_storage_buffer_binding_size;
-            if bytes > limit {
-                if !std::mem::replace(&mut self.over, true) {
-                    log::warn!(
-                        "og-render: the {} take {bytes} bytes and one of this device's buffers holds {limit}: nothing meets them until fewer are near",
-                        self.label
-                    );
-                }
-                self.front.clear();
-                return vec![u32::MAX; bounds.len()];
-            }
-            self.buffer = Self::make(device, self.label, bytes.next_power_of_two().min(limit));
-            self.generation += 1;
-            stale = true;
-        }
-        self.over = false;
-        crate::traffic::write_buffer(queue, &self.buffer, 0, bytemuck::cast_slice(&front));
-        if stale && cropped > 0 {
-            self.crops_written += 1;
-            for (c, at) in self.crops.iter().zip(starts) {
-                crate::traffic::write_buffer(
-                    queue,
-                    &self.buffer,
-                    u64::from(at) * 4,
-                    bytemuck::cast_slice(&c.words),
+        let limit = device.limits().max_storage_buffer_binding_size;
+        if bytes > limit {
+            if !std::mem::replace(&mut self.over, true) {
+                log::warn!(
+                    "og-render: the {} take {bytes} bytes and one of this device's buffers holds {limit}: nothing meets them until fewer are near",
+                    self.label
                 );
             }
+            self.front.clear();
+            return vec![u32::MAX; bounds.len()];
+        }
+        self.over = false;
+        let grown = bytes > self.buffer.size();
+        if grown {
+            self.buffer = Self::make(device, self.label, bytes.next_power_of_two().min(limit));
+            self.generation += 1;
+        }
+        let end = (self.buffer.size() / 4) as usize;
+        let mut fresh: Vec<bool> = self.crops.iter().map(|c| c.at.is_none()).collect();
+        if grown || !Crop::place(&mut self.crops, first, end) {
+            // Closed up, they fit.
+            fresh.fill(true);
+            self.crops.iter_mut().for_each(|c| c.at = None);
+            Crop::place(&mut self.crops, first, end);
+        }
+        for (record, crop) in meshes {
+            let head = &mut front[1 + record as usize * 8];
+            let nodes = self.crops[crop].at.expect("placed above") as u32;
+            head[1] = f32::from_bits(nodes);
+            head[2] = f32::from_bits(nodes + self.crops[crop].nodes * 8);
+        }
+        crate::traffic::write_buffer(queue, &self.buffer, 0, bytemuck::cast_slice(&front));
+        let fresh = self.crops.iter().zip(fresh).filter(|(_, fresh)| *fresh);
+        for (c, _) in fresh.filter(|(c, _)| !c.words.is_empty()) {
+            self.crops_written += 1;
+            crate::traffic::write_buffer(
+                queue,
+                &self.buffer,
+                c.at.expect("placed above") as u64 * 4,
+                bytemuck::cast_slice(&c.words),
+            );
         }
         self.front = front;
         lists
@@ -311,8 +339,6 @@ struct Packed {
     lists: Vec<u32>,
     /// The records of triangle meshes, and which crop each reads.
     meshes: Vec<(u32, usize)>,
-    /// The crops are not the last write's.
-    changed: bool,
 }
 
 /// The world box of a collider whose shape has one of its own.
@@ -423,8 +449,7 @@ fn pack<'a>(
     let mut moving: Vec<Option<&ColliderMotion>> = Vec::new();
     let mut heights: Vec<f32> = Vec::new();
     let mut members: Vec<Vec<u32>> = vec![Vec::new(); bounds.len()];
-    let held = crops.len();
-    let mut met = vec![false; held];
+    let mut met = vec![false; crops.len()];
     let mut meshes: Vec<(u32, usize)> = Vec::new();
     // Where the planes of each hull stand: the copies of a stand share theirs.
     let mut hulls: BTreeMap<*const glam::Vec4, u32> = BTreeMap::new();
@@ -698,8 +723,7 @@ fn pack<'a>(
         }
     }
     // The crops no body is about go; the others close up in their order.
-    let changed = crops.len() != held || met.contains(&false);
-    if changed {
+    if met.contains(&false) {
         let to: Vec<usize> = met
             .iter()
             .scan(0, |n, &m| {
@@ -717,7 +741,6 @@ fn pack<'a>(
         words: out,
         lists,
         meshes,
-        changed,
     }
 }
 
@@ -784,6 +807,30 @@ fn a_stand_is_written_as_the_places_near_a_box() {
         "{records}: {}",
         c.words.len()
     );
+}
+
+/// A crop that comes takes a gap that holds it and moves no other; one that
+/// finds none is told so.
+#[test]
+fn a_crop_that_comes_moves_no_other() {
+    let crop = |words: usize| Crop {
+        mesh: Vec::new().into(),
+        about: (Vec3::ZERO, Vec3::ZERO),
+        nodes: 0,
+        faces: 0,
+        words: vec![0.0; words],
+        at: None,
+    };
+    let mut crops: Vec<Crop> = [30, 10, 0, 50, 7].map(crop).into();
+    let at = |crops: &[Crop]| crops.iter().map(|c| c.at.unwrap()).collect::<Vec<_>>();
+    assert!(Crop::place(&mut crops, 100, 200));
+    assert_eq!(at(&crops), [100, 130, 100, 140, 190]);
+    // The gap of 10 is too small for the first to come, and holds the second.
+    crops.remove(1);
+    crops.extend([crop(11), crop(9)]);
+    assert!(!Crop::place(&mut crops, 100, 207));
+    assert!(Crop::place(&mut crops, 100, 208));
+    assert_eq!(at(&crops), [100, 100, 140, 190, 197, 130]);
 }
 
 /// Pieces that lie about one place read one patch of the ground, with the
