@@ -46,7 +46,7 @@ export function startGround(world: World): Entity {
   blades("seedgrass", { ...open, densityMap: stands, seed: 8, patchSize: 9, patchThreshold: 0.46 }, cards("seedgrass", 0.85, 0.5, { density: 12, heightVariation: 0.5 }));
   // Under the beeches: moss over the litter, a thin shade grass where light falls, fern in the damp.
   const shade = { layers: bit(WOOD), densityMap: grows, waterDepthMax: 0 };
-  blades("moss", { ...shade, seed: 13, patchSize: 4, patchThreshold: 0.48 }, { density: 1800, height: 0.024, heightVariation: 0.7, width: 0.01, tufts: 0.3, clumpSize: 0.3, dryness: 0, stiffness: 1, sway: 0, baseColor: { r: 0.025, g: 0.036, b: 0.006 }, tipColor: { r: 0.06, g: 0.085, b: 0.014 } });
+  blades("moss", { ...shade, seed: 13, patchSize: 5, patchThreshold: 0.36 }, { density: 1800, height: 0.024, heightVariation: 0.7, width: 0.01, tufts: 0.3, clumpSize: 0.3, dryness: 0, stiffness: 1, sway: 0, baseColor: { r: 0.025, g: 0.036, b: 0.006 }, tipColor: { r: 0.06, g: 0.085, b: 0.014 } });
   blades("wood-grass", { ...shade, seed: 5, patchSize: 5, patchThreshold: 0.5 }, { density: 130, height: 0.3, heightVariation: 0.8, width: 0.007, curve: 0.85, dryness: 0.25, tufts: 0.5, baseColor: { r: 0.015, g: 0.028, b: 0.007 }, tipColor: { r: 0.08, g: 0.125, b: 0.03 } });
   const fern = { ...shade, patchSize: 9, patchThreshold: 0.56, minScale: 0.6, maxScale: 1.7, align: 0.5, tilt: 8, colorVariation: 0.3, hueVariation: 0.15 };
   model("fern-a", "base/nature/fern-a", 0.8, { ...fern, seed: 7 });
@@ -54,7 +54,7 @@ export function startGround(world: World): Entity {
 
   const herb = must(og.load.imagePixels(world, "plants/herbs", must(og.procgen.herbCards({ seed: 3, variants: 6, leaves: 18, leafLength: 0.5, leafWidth: 0.6, droop: 0.6 }))));
   blades("wood-herbs", { ...shade, seed: 11, patchSize: 6, patchThreshold: 0.56 }, { texture: herb.texture, variants: 6, crossed: true, density: 26, height: 0.2, heightVariation: 0.6, width: 0.2, lean: 0.2, curve: 0.3, baseColor: { r: 0.03, g: 0.055, b: 0.015 }, tipColor: { r: 0.075, g: 0.13, b: 0.03 } });
-  model("fallen-branches", "base/models/fallen-branch", 0.16, { ...shade, seed: 17, patchSize: 6, patchThreshold: 0.35, minScale: 0.35, maxScale: 1.5, scaleSkew: 0.8, align: 1, tilt: 4 });
+  model("fallen-branches", "base/models/fallen-branch", 0.34, { ...shade, seed: 17, patchSize: 6, patchThreshold: 0.35, minScale: 0.35, maxScale: 1.5, scaleSkew: 0.8, align: 1, tilt: 4 });
   blades("meadow-herbs", { ...open, seed: 9, patchSize: 6, patchThreshold: 0.5 }, cards("herbs", 0.26, 0.67, { density: 6 }));
   // Lupins stand in the cobbles by the stream and the lake, where the floods have cleared the grass.
   blades("lupins", { layers: bit(COBBLE), densityMap: grows, waterDepthMax: -0.15, seed: 12, patchSize: 13, patchThreshold: 0.64 }, cards("lupin", 0.95, 0.5, { density: 3, heightVariation: 0.5 }));

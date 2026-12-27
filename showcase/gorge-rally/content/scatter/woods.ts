@@ -64,7 +64,9 @@ export default file.scatter({
     ...[MOSS_A, MOSS_B, MOSS_C].map((kind) => ({ ...MOSS, kind, seed: 10 + kind, density: [off(1.1), WOOD] }) as const),
     ...[BOULDER, SLAB].map((kind) => ({ ...GREY, kind, seed: 18 + kind, density: [off(1.4), { field: "layer2", min: 0.4, max: 1, fade: 0.2 }] }) as const),
     ...[BOULDER, SLAB].map((kind) => ({ ...GREY, kind, seed: 28 + kind, radius: 22, density: [off(1.4), { field: "layer0", min: 0.4, max: 1, fade: 0.2 }] }) as const),
-    { kind: LOG, seed: 40, radius: 14, priority: 1, density: [off(1.6), WOOD], minScale: 1.6, maxScale: 3.4, align: 0.95, sink: 0.05 },
+    { kind: LOG, seed: 40, radius: 9, priority: 1, density: [off(1.6), WOOD], minScale: 1.6, maxScale: 3.4, align: 0.95, sink: 0.05 },
+    // Beech seedlings, knee-high thickets of them where the floor is not already taken.
+    { kind: YOUNG, seed: 48, radius: 0.9, footprint: 0.15, density: [off(0.9), WOOD], clusterScale: 9, clusterThreshold: 0.52, minScale: 0.025, maxScale: 0.1, scaleSkew: 0.8, tilt: 8 },
     { kind: COPROSMA, seed: 44, radius: 2.6, footprint: 0.4, density: [off(0.7), WOOD], clusterScale: 17, clusterThreshold: 0.56, minScale: 0.5, maxScale: 1.4, scaleSkew: 0.4 },
     { kind: FERN, seed: 46, radius: 1.5, footprint: 0.3, density: [off(0.4), WOOD], clusterScale: 11, clusterThreshold: 0.54, minScale: 0.35, maxScale: 0.8, tilt: 8, align: 0.6 },
   ],
