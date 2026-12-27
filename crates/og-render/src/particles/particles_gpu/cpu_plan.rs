@@ -2,6 +2,7 @@
 //! and 2D CPU sprite emission.
 
 use super::draw_build::*;
+use super::gpu_plan::finest_eye;
 use super::*;
 
 /// Appends the rows of `ranges`' slots (`per` items a slot) to the
@@ -19,6 +20,86 @@ pub(super) fn pack<T: bytemuck::Pod>(
         bytes.extend_from_slice(&all[r.start as usize * row..r.end as usize * row]);
         at
     })
+}
+
+/// The main camera as distant rain is gathered for it ([`rain_shows`]).
+#[derive(Clone, Copy)]
+pub(crate) struct RainView {
+    pub view_proj: Mat4,
+    pub up: Vec3,
+    pub at: Vec3,
+    /// The height it draws at (pixels).
+    pub height: f32,
+}
+
+/// Whom distant rain is gathered for.
+#[derive(Clone, Copy)]
+enum RainEye<'a> {
+    Main(&'a RainView),
+    /// The views and probes, by [`finest_eye`].
+    Others(f32),
+}
+
+// particle_common.wgsl's.
+const RAIN_NEAR: f32 = 7.0;
+const RAIN_FAR: f32 = 92.0;
+const RAIN_SCATTER: f32 = 4.0;
+const RAIN_FAINT: f32 = 0.1;
+
+/// Whether a distant rain particle is drawn: `shows` in
+/// particles_compact.wgsl, for a device without compute. Its vertex shader
+/// tests each again, so this may keep one too many and never one too few.
+fn rain_shows(p: &ParticleState, eye: RainEye) -> bool {
+    if !p.alive() || p.misc[0] <= 0.0 {
+        return false;
+    }
+    let [x, y, z, _] = p.pos_age;
+    let at = Vec3::new(x, y, z);
+    let (depth, lens) = match eye {
+        RainEye::Others(lens) => (0.0, lens),
+        RainEye::Main(v) => (
+            v.view_proj.row(3).dot(at.extend(1.0)),
+            0.5 * v.height * v.view_proj.row(1).truncate().dot(v.up).abs(),
+        ),
+    };
+    let kept = (p.misc[0] * lens / (RAIN_FAINT * depth.max(RAIN_NEAR))).clamp(0.1, 1.0);
+    let h = p.misc[3].to_bits().wrapping_mul(747_796_405);
+    // The margin is the shader's rounding.
+    if ((h ^ (h >> 15)) & 0xff_ffff) as f32 >= kept * 1.0001 * 16_777_216.0 {
+        return false;
+    }
+    let RainEye::Main(v) = eye else {
+        return true;
+    };
+    let [x, y, z, _] = p.vel_life;
+    let reach = 1.74 * RAIN_SCATTER + 0.1 * Vec3::new(x, y, z).length();
+    if at.distance(v.at) > RAIN_FAR + reach {
+        return false;
+    }
+    let [x, y, w] = [0, 1, 3].map(|i| v.view_proj.row(i));
+    [w + x, w - x, w + y, w - y]
+        .iter()
+        .all(|side| side.dot(at.extend(1.0)) >= -reach * side.truncate().length())
+}
+
+/// Appends the distant rain of `ranges`' slots that `eye` draws, in slot
+/// order; where it starts (bytes) and how many there are.
+fn pack_rain(
+    bytes: &mut Vec<u8>,
+    slots: &[ParticleState],
+    ranges: &[std::ops::Range<u32>; 2],
+    eye: RainEye,
+) -> (u64, u32) {
+    let (at, mut count) = (bytes.len() as u64, 0);
+    for r in ranges {
+        for p in &slots[r.start as usize..r.end as usize] {
+            if rain_shows(p, eye) {
+                bytes.extend_from_slice(bytemuck::bytes_of(p));
+                count += 1;
+            }
+        }
+    }
+    (at, count)
 }
 
 /// A sub-emitter's living particles and the births they are among.
@@ -328,6 +409,7 @@ pub(super) struct CpuSystemCtx<'a> {
     pub mesh: Option<crate::MeshHandle>,
     pub invisible_parent: bool,
     pub main_oit_capable: bool,
+    pub rain_view: &'a RainView,
 }
 
 /// Steps and packs a 3D CPU-simulated particle system (and its sub-emitters).
@@ -386,12 +468,25 @@ pub(super) fn plan_cpu_system(
         )
     });
     if !cx.invisible_parent {
-        let packed = Packed {
-            particles: pack(cpu_bytes, &state.cpu.slots, 1, &slots),
-            trails: match state.cpu.trail.is_empty() {
-                true => [0; 2],
-                false => pack(cpu_bytes, &state.cpu.trail, TRAIL_POINTS, &slots),
-            },
+        let packed = if e.precipitation == og_render_data::PrecipitationLayer::DistantRain {
+            // A million particles, most of them beside or behind the eye:
+            // gathered here as the compaction gathers them on the GPU.
+            let mut gather = |eye| pack_rain(cpu_bytes, &state.cpu.slots, &slots, eye);
+            let main = gather(RainEye::Main(cx.rain_view));
+            let others = finest_eye(cx.scene).map(|lens| gather(RainEye::Others(lens)));
+            Packed {
+                rain: Some([main, others.unwrap_or_default()]),
+                ..Packed::default()
+            }
+        } else {
+            Packed {
+                particles: pack(cpu_bytes, &state.cpu.slots, 1, &slots),
+                trails: match state.cpu.trail.is_empty() {
+                    true => [0; 2],
+                    false => pack(cpu_bytes, &state.cpu.trail, TRAIL_POINTS, &slots),
+                },
+                rain: None,
+            }
         };
         let draw_entry = draw_entries.len() as u32;
         let mut draw = emitter_draw_gpu(
@@ -466,6 +561,7 @@ pub(super) fn plan_cpu_system(
         let packed = Packed {
             particles: pack(cpu_bytes, &c.slots, 1, &cslots),
             trails: [0; 2],
+            rain: None,
         };
         let cbound = child_bound(
             ce,
@@ -621,6 +717,12 @@ fn billboard_parent_routes_sprite_child_to_its_array_and_layer() {
             mesh: None,
             invisible_parent: false,
             main_oit_capable: false,
+            rain_view: &RainView {
+                view_proj: Mat4::IDENTITY,
+                up: Vec3::Y,
+                at: Vec3::ZERO,
+                height: 1.0,
+            },
         },
         &mut SystemState::new(key, parent.max_particles),
         &mut bytes,
@@ -637,4 +739,55 @@ fn billboard_parent_routes_sprite_child_to_its_array_and_layer() {
     assert_eq!(sprite.layers, 4);
     assert_eq!(sprite.sprite.layer, 7);
     assert_eq!(sprite.sprite.position, Vec3::new(2.0, 3.5, 30.0));
+}
+
+#[test]
+fn distant_rain_is_gathered_as_the_compaction_gathers_it() {
+    for (name, v) in [
+        ("RAIN_NEAR", RAIN_NEAR),
+        ("RAIN_FAR", RAIN_FAR),
+        ("RAIN_SCATTER", RAIN_SCATTER),
+        ("RAIN_FAINT", RAIN_FAINT),
+    ] {
+        assert!(COMMON_WGSL.contains(&format!("const {name}: f32 = {v:?};")));
+    }
+    // Looking down -z, 90 degrees high and wide.
+    let view = RainView {
+        view_proj: Mat4::from_cols_array(&[
+            1.0, 0.0, 0.0, 0.0, // x
+            0.0, 1.0, 0.0, 0.0, // y
+            0.0, 0.0, 0.0, -1.0, // z
+            0.0, 0.0, 0.1, 0.0,
+        ]),
+        up: Vec3::Y,
+        at: Vec3::ZERO,
+        height: 1080.0,
+    };
+    // Random 0 is of every share, however few are drawn.
+    let drop = |at: [f32; 3], age: f32, random: f32| ParticleState {
+        pos_age: [at[0], at[1], at[2], age],
+        vel_life: [0.0, -10.0, 0.0, 1.0],
+        misc: [0.001, 0.0, 0.0, random],
+    };
+    let slots = [
+        drop([0.0, 0.0, -20.0], 0.5, 0.0),
+        // Dead, behind, beside, and past the rain.
+        drop([0.0, 0.0, -20.0], 1.0, 0.0),
+        drop([0.0, 0.0, 30.0], 0.5, 0.0),
+        drop([60.0, 0.0, -20.0], 0.5, 0.0),
+        drop([0.0, 0.0, -110.0], 0.5, 0.0),
+        // Outside the view by less than its drops scatter.
+        drop([25.0, 0.0, -20.0], 0.5, 0.0),
+    ];
+    let gather = |eye| {
+        let mut bytes = vec![0; 48];
+        let (at, count) = pack_rain(&mut bytes, &slots, &[4..6, 0..4], eye);
+        assert_eq!(at, 48);
+        let kept = bytemuck::cast_slice::<u8, ParticleState>(&bytes[48..]).to_vec();
+        assert_eq!(kept.len(), count as usize);
+        kept
+    };
+    assert_eq!(gather(RainEye::Main(&view)), [slots[5], slots[0]]);
+    let others = [slots[4], slots[5], slots[0], slots[2], slots[3]];
+    assert_eq!(gather(RainEye::Others(128.0)), others);
 }
