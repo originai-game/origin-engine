@@ -3,8 +3,6 @@
 // keel holds it to its course; the seas do the rest.
 import { bool, defineComponent, defineEvent, defineSystem, f32, og, u32, vec3, type World } from "@origingame/engine";
 import { DRAFT, LENGTH, LIFEBOAT, MASS, PROPELLER, hullIndices, hullPoints } from "../lib/hull.ts";
-import { Mission, Survivor } from "./mission-state.ts";
-import { Pilot, pilotWish } from "./pilot.ts";
 import { must } from "./must.ts";
 import { SEA, SEA_READS, waterAt } from "./sea.ts";
 
@@ -22,8 +20,6 @@ export const BOAT_TUNING = {
   /** Throttle and helm move this much a second. */
   throttleRate: 0.7,
   helmRate: 2.4,
-  /** Resistance ahead (N per (m/s)²): what tops its speed out. */
-  resistance: 780,
 } as const;
 
 export const Boat = defineComponent("Boat", {
@@ -55,7 +51,8 @@ export function startBoat(world: World): void {
   must(world.insert(boat, og.RigidBody, { kind: "dynamic", mass: MASS, centerOfMass: { x: 0, y: -0.45, z: -0.9 }, canSleep: false }));
   must(world.insert(boat, og.Collider, { shape: "convex", mesh: geometry, friction: 0.3, restitution: 0.1 }));
   // Rising or falling through the water at 3 m/s, 45 m² of bottom meets about 200 kN: 14 a second at her draft.
-  must(world.insert(boat, og.Buoyancy, { waterDensity: 1025, samples: 7, drag: 14, dragAxes: { x: 0.5, y: 1, z: 0.01 }, angularDrag: 0 }));
+  // A sixth of that ahead, the waves she makes among it, tops her out at 13 m/s.
+  must(world.insert(boat, og.Buoyancy, { waterDensity: 1025, samples: 7, drag: 14, dragAxes: { x: 0.5, y: 1, z: 0.17 }, angularDrag: 0 }));
 
   must(world.instantiate(must(og.load.gltf(world, "base/models/lifeboat")), { name: `${BOAT}/body`, parent: boat, position: { x: 0, y: -DRAFT, z: 0 } }));
 
@@ -73,7 +70,7 @@ export function startBoat(world: World): void {
 
 export const Helm = defineSystem(
   "Helm",
-  { reads: [...SEA_READS, Pilot, Mission, Survivor, og.Input, og.Velocity, og.RigidBody, og.Collider, og.Buoyancy], writes: [Boat, Slam, og.Transform, og.Vfx, og.Parent], state: "session", value: "playing" },
+  { reads: [...SEA_READS, og.Input, og.Velocity, og.RigidBody, og.Collider, og.Buoyancy], writes: [Boat, Slam], state: "session", value: "playing" },
   (_q, time, world) => {
     if (time.dt === 0) return;
     const e = world.find(BOAT)!;
@@ -87,8 +84,7 @@ export const Helm = defineSystem(
     const ahead = vec3.applyQuaternion({ x: 0, y: 0, z: 1 }, t.quaternion);
     const up = vec3.applyQuaternion({ x: 0, y: 1, z: 0 }, t.quaternion);
     const speed = vec3.dot(velocity.linear, ahead);
-    const wish = must(world.resource(Pilot)).on ? pilotWish(world, t, speed, velocity.angular.y) : og.input.actionVector(world, "drive");
-    const wet = must(world.get(e, og.Buoyancy)).submerged > 0.02 ? 1 : 0;
+    const wish = og.input.actionVector(world, "drive");
 
     const throttle = toward(boat.throttle, wish.y, BOAT_TUNING.throttleRate * time.dt);
     const helm = toward(boat.helm, wish.x, BOAT_TUNING.helmRate * time.dt);
@@ -99,7 +95,6 @@ export const Helm = defineSystem(
     const push = throttle * (throttle < 0 ? BOAT_TUNING.astern : 1) * BOAT_TUNING.thrust * bite;
     const swivel = og.transform.fromAxisAngle(up, helm * BOAT_TUNING.steer);
     must(og.physics.applyForce(world, e, vec3.scale(vec3.applyQuaternion(ahead, swivel), push), screw));
-    must(og.physics.applyForce(world, e, vec3.scale(ahead, -BOAT_TUNING.resistance * speed * Math.abs(speed) * wet)));
 
     // The bow's meeting with the water.
     const bow = point(BOW);
@@ -113,12 +108,6 @@ export const Helm = defineSystem(
       if (fall > 2) {
         slams += 1;
         must(world.emit(Slam, { speed: fall }));
-        must(og.vfx.spawn(world, {
-          asset: must(og.load.vfx(world, "base/vfx/bow-spray")),
-          // On the boat, so that the water it throws leaves the bow with her way on it.
-          parent: e, position: BOW,
-          scale: Math.min(1.5, 0.6 + fall * 0.11), amount: Math.min(1.4, 0.3 + fall * 0.14), significanceRadius: 6,
-        }));
       }
     }
     must(world.set(e, Boat, { throttle, helm, speed, bite, bowOut, slams }));

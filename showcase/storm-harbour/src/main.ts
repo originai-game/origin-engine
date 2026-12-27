@@ -6,7 +6,7 @@ import { Work, missionFacts, startMission } from "./mission.ts";
 import { Mission } from "./mission-state.ts";
 import { must } from "./must.ts";
 import { People, startPeople } from "./people.ts";
-import { Pilot } from "./pilot.ts";
+import { night } from "./pilot.ts";
 import { startScore } from "./score.ts";
 import { startSea } from "./sea.ts";
 import { NewGame, mountUi, screens, startUi } from "./ui.tsx";
@@ -14,10 +14,11 @@ import { Wreck, startWreck } from "./wreck.ts";
 
 export default og.game({
   states: screens.states,
-  resources: [Chase, Mission, Pilot],
+  resources: [Chase, Mission],
   systems: [screens.router, NewGame, LampTurns, Helm, People, Wreck, Work, ChaseCamera, ...og.systems.cameras],
-  commands: { ...screens.commands, pilot: (world, args) => { must(world.resource(Pilot)).on = args[0] !== "off"; } },
-  commandHelp: { ...screens.commandHelp, pilot: { usage: "[off]", doc: "Let the pilot steer: out, alongside each man, and home." } },
+  commands: screens.commands,
+  commandHelp: screens.commandHelp,
+  play: { night },
   start(world: World) {
     must(og.render.applyQuality(world, "high"));
     startSea(world);
