@@ -14,9 +14,13 @@ impl Tree {
     /// through to underlying controls.
     fn blocks_hit(&self, e: usize) -> bool {
         let el = &self.els[e];
-        if el.clickable || el.listens != 0 {
-            return true;
-        }
+        el.clickable || el.listens != 0 || self.has_ground(e)
+    }
+
+    /// Whether element `e` draws a ground of its own: a fill, a picture, a
+    /// border or a blur of what is behind it.
+    pub(super) fn has_ground(&self, e: usize) -> bool {
+        let el = &self.els[e];
         let s = self.motion.skin(el.node, &el.record.skin);
         let has_image = el.image.as_ref().is_some_and(|i| !i.handle.is_nan())
             || s.image.texture != 0

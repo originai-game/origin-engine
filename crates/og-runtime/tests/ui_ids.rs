@@ -280,3 +280,70 @@ fn world_marker_uses_the_ui_frames_aspect_ratio() {
     assert_eq!(marker["x"], 578.0);
     assert_eq!(marker["y"], 156.0);
 }
+
+#[test]
+fn controls_overlap_where_what_they_draw_meets_or_one_unseen_lies_on_another() {
+    set_hooks(Rc::new(NoAssets));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
+    let engine = og_engine_create(game, &wire(json!({}))).unwrap();
+    set_viewport(
+        engine,
+        Viewport {
+            width: 800.0,
+            height: 400.0,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let button = |id, class: &str| {
+        view(
+            id,
+            0,
+            &format!("absolute {class}"),
+            &[("role", "button"), ("tabIndex", "0"), ("label", "Act")],
+        )
+    };
+    let ops = [
+        // An unseen zone under two that are seen.
+        button(1, "left-0 top-0 w-[300px] h-[200px]"),
+        // Two discs 100 px across, 113 px apart: their boxes meet by 20 px, they do not.
+        button(
+            2,
+            "left-[10px] top-[10px] size-[100px] rounded-full bg-white",
+        ),
+        button(
+            3,
+            "left-[90px] top-[90px] size-[100px] rounded-full bg-white",
+        ),
+        // The same places, square.
+        button(4, "left-[410px] top-[10px] size-[100px] bg-white"),
+        button(5, "left-[490px] top-[90px] size-[100px] bg-white"),
+        // One that is seen, and an unseen one on top of it.
+        button(6, "left-[10px] top-[250px] size-[100px] bg-white"),
+        button(7, "left-[60px] top-[250px] size-[100px]"),
+    ];
+    let patch = UiPatch {
+        ops: ops.concat(),
+        ..Default::default()
+    };
+    let reply = og_engine_ui_patch(engine, &og_runtime::wire::encode_value(&patch));
+    let reply: UiPatchReply = og_runtime::wire::decode(Some(&reply), "reply").unwrap();
+    assert!(reply.refusal.is_empty(), "{}", reply.refusal);
+    for _ in 0..3 {
+        og_engine_frame(engine, 1000.0 / 60.0);
+    }
+    let found: Vec<_> = og_runtime::ui_check_paint(engine)
+        .overlaps
+        .into_iter()
+        .map(|o| (o.path, o.other, o.rect))
+        .collect();
+    let pair = |a: &str, b: &str, rect: [f32; 4]| (a.to_owned(), b.to_owned(), rect.to_vec());
+    assert_eq!(
+        found,
+        [
+            pair("4", "5", [490.0, 90.0, 20.0, 20.0]),
+            pair("6", "7", [60.0, 250.0, 50.0, 100.0]),
+        ]
+    );
+}

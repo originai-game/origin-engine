@@ -86,6 +86,13 @@ pub struct OpNode<'a> {
     pub allow_overlap: bool,
     /// The opening of a painted picture it is (`data-opening`): empty for none.
     pub opening: &'a str,
+    /// Its corner radii as they fit its box (top left, top right, bottom right,
+    /// bottom left), which cut what it draws and where a press reaches it.
+    pub radius: [f32; 4],
+    /// It draws something itself: a ground, a text, a picture, a line.
+    pub draws: bool,
+    /// Its place in the order the tree is painted in: a higher one is on top.
+    pub rank: usize,
 }
 
 impl Tree {
@@ -113,6 +120,10 @@ impl Tree {
     /// height) as last painted, whether it shows, and its text. What is on
     /// its way out (an exit playing) is gone already, as for a reader.
     pub fn dump_ops(&self) -> Vec<OpNode<'_>> {
+        let mut ranks = vec![0; self.els.len()];
+        for (rank, &e) in self.stacking.order.iter().enumerate() {
+            ranks[e as usize] = rank;
+        }
         self.els
             .iter()
             .enumerate()
@@ -273,6 +284,20 @@ impl Tree {
                         .iter()
                         .find_map(|a| a.strip_prefix("[opening=")?.strip_suffix(']'))
                         .unwrap_or(""),
+                    radius: super::super::paint::radii(
+                        self.motion.skin(el.node, &el.record.skin).radius,
+                        b.w,
+                        b.h,
+                    ),
+                    draws: self.has_ground(e)
+                        || match self.sem.get(el.node).kind {
+                            a11y::Kind::View | a11y::Kind::Scroll | a11y::Kind::Placeholder => {
+                                false
+                            }
+                            a11y::Kind::Text => !el.text.is_empty(),
+                            _ => true,
+                        },
+                    rank: ranks[e],
                 })
             })
             .collect()
