@@ -128,14 +128,7 @@ fn placed(scatter: &TerrainScatter, side: f32) -> Vec<Vec2> {
         }
     }
     let rules = [scatter.rule()];
-    let ground = og_cover::rules::Ground {
-        height: None,
-        hole: None,
-        layers: Vec::new(),
-        clearings: Vec::new(),
-        water: og_cover::rules::Water::default(),
-        moisture: og_cover::rules::Moisture::default(),
-    };
+    let ground = og_cover::rules::Ground::default();
     let own = Area {
         lo: [0, 0],
         hi: [(side * UNITS as f32) as i32; 2],

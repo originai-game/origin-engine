@@ -70,6 +70,17 @@ pub struct Terrain {
     /// How damp its ground is: what the covers over it grow by
     /// (`TerrainScatter::moisture`) and the cover field stores.
     pub moisture: GroundMoisture,
+    /// Its roads off their bridges: what the covers over it grow beside.
+    pub roads: Arc<[TerrainRoad]>,
+}
+
+/// A stretch of road over a terrain's ground.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TerrainRoad {
+    /// Metres across.
+    pub width: f32,
+    /// Its middle in the terrain's space (x, z).
+    pub line: Arc<[Vec2]>,
 }
 
 impl Terrain {
@@ -88,6 +99,7 @@ impl Terrain {
             expose_soil: false,
             displacement_distance: DEFAULT_DISPLACEMENT_DISTANCE,
             moisture: GroundMoisture::default(),
+            roads: Arc::from([]),
         }
     }
 

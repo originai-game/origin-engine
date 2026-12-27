@@ -2,7 +2,7 @@
 //! The renderer places every form by one kernel, the same bits on every device and after any camera path; it draws each from near detail out to the horizon (blades, then strips, then the ground's colour; a mesh, then its impostor, then the ground's colour; a tree, then its leaf cards, its impostor, the canopy and the ground's colour) by its size on screen and RenderQuality.vegetation, never by an authored distance. Wind (og.Wind), seasons (og.Season), pushers (og.CoverPusher) and clearings (og.CoverClearing) reach every form. Visual only: nothing in the simulation reads it; for copies that collide or are entities, place them with og.procgen.place (the same kernel) and draw that set here (`instances`).
 #![og::module(cover, split(world3d), core(GroundCover, CoverBlades, CoverPusher, CoverClearing))]
 
-/// Grows over a loaded terrain where its layers show, by rules every form shares: on a grid fixed to the world, each copy kept with the chance of its layers' presence there, its density map and its patches, clear of holes, clearings, water deeper or shallower than it grows in (waterDepthMin, waterDepthMax), within the canopy and the moisture it grows by (shadeMin to shadeMax, moistureMin to moistureMax) and clear of the footprints of the covers placed before it. Across a layer's edge the cover thins out and its copies shrink towards minScale over `edge` spacings, in uneven tongues. What grows is its form on the same entity (og.CoverBlades, og.CoverMesh or og.CoverModel; none: the default blades). It grows over the og.Terrain drawing the same data, placed as it is, and the terrain takes its colour under and past it, so the cover meets the ground without a seam and reaches the horizon.
+/// Grows over a loaded terrain where its layers show, by rules every form shares: on a grid fixed to the world, each copy kept with the chance of its layers' presence there, its density map and its patches, clear of holes, clearings, water deeper or shallower than it grows in (waterDepthMin, waterDepthMax), within the canopy, the moisture, the distance from a road and the slope it grows by (shadeMin to shadeMax, moistureMin to moistureMax, roadMin to roadMax, slopeMin to slopeMax) and clear of the footprints of the covers placed before it. Across a layer's edge the cover thins out and its copies shrink towards minScale over `edge` spacings, in uneven tongues. What grows is its form on the same entity (og.CoverBlades, og.CoverMesh or og.CoverModel; none: the default blades). It grows over the og.Terrain drawing the same data, placed as it is, and the terrain takes its colour under and past it, so the cover meets the ground without a seam and reaches the horizon.
 #[og::component]
 pub struct GroundCover {
     /// Draw this cover independently of the ground. Hiding it keeps its instance set and colliders in place.
@@ -56,7 +56,7 @@ pub struct GroundCover {
     #[og::unit(m)]
     #[og::tunable]
     pub waterDepthFade: f32,
-    /// The least canopy it grows under: the share of the sky the crowns of the trees (og.CoverModel covers 3 m tall or more) placed before it over the same terrain shut over the place, 0 in the open to about 1 under a closed wood. The canopy is where those covers grow by their own rules, the same at every distance and on every device. Blades are placed after every such cover; copies after those of a higher priority. 0.4: ferns of the wood's floor.
+    /// The least canopy it grows under: the share of the sky the crowns of trees 3 m tall or more shut over the place, 0 in the open to about 1 under a closed wood: those of the og.CoverModel covers placed before it over the same terrain, and those that stand in an instance set (a file.scatter's wood). The canopy is where those covers grow by their own rules, the same at every distance and on every device. Blades are placed after every such cover; copies after those of a higher priority. 0.4: ferns of the wood's floor.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
@@ -96,6 +96,47 @@ pub struct GroundCover {
     #[og::unit(ratio)]
     #[og::tunable]
     pub moistureFade: f32,
+    /// The least it grows past the edge of the nearest road of a cooked terrain (its og.terrain.roads, off their bridges): 0 on the edge, below 0 on the road, 16 and more where none is near and on a terrain without roads. 0.3: nothing on the road. -4: any.
+    #[og::default(-4)]
+    #[og::min(-4)]
+    #[og::max(16)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub roadMin: f32,
+    /// The most it grows past a road's edge, as roadMin. 3 with roadFade 2: weeds along the verge. 16: any.
+    #[og::default(16)]
+    #[og::min(-4)]
+    #[og::max(16)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub roadMax: f32,
+    /// How far past roadMin and roadMax it fades out, thinning and its copies and blades shrinking as at a layer's edge.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(16)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub roadFade: f32,
+    /// The gentlest ground it grows on. 25: only on slopes.
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    #[og::tunable]
+    pub slopeMin: f32,
+    /// The steepest ground it grows on. 90: any.
+    #[og::default(90)]
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    #[og::tunable]
+    pub slopeMax: f32,
+    /// How far past slopeMin and slopeMax it fades out, as roadFade.
+    #[og::default(8)]
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    #[og::tunable]
+    pub slopeFade: f32,
     /// Multiplies its density over the terrain's extent (its red channel, the top row along the terrain's -z edge as the control map; loaded linear): black grows none, a path through the meadow. 0: none.
     pub densityMap: Texture,
     /// The smallest copy's uniform scale (copies of a mesh or model).

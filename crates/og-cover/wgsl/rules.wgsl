@@ -86,6 +86,29 @@ fn cover_depth(x: i32, y: i32, z: i32) -> i32 {
   return select(level - y, min(level - y, -1), (level & 1) != 0);
 }
 
+// The share of the sky standing trees shut over (x, z), Q16.
+fn cover_standing(x: i32, z: i32) -> u32 {
+  return cover_laid(cover_job.ground.w, cover_job.standing, x, z);
+}
+
+// The share at (x, z) of those carried from word `at` on, Q16
+// (rules.rs Laid::at).
+fn cover_laid(at: u32, ra: CoverRaster, x: i32, z: i32) -> u32 {
+  if (at == COVER_NONE) { return 0u; }
+  let p = vec2<i32>(cover_coordinate(ra, x, 0u), cover_coordinate(ra, z, 1u));
+  let last = vec2<i32>(ra.size) - 1;
+  let a = vec2<u32>(clamp((p >> vec2<u32>(8u)) - ra.first, vec2<i32>(0), last));
+  let b = vec2<u32>(clamp((p >> vec2<u32>(8u)) + 1 - ra.first, vec2<i32>(0), last));
+  let f = vec2<u32>(p & vec2<i32>(255));
+  let top = cover_laid_texel(at, a.y * ra.size.x + a.x) * (256u - f.x) + cover_laid_texel(at, a.y * ra.size.x + b.x) * f.x;
+  let foot = cover_laid_texel(at, b.y * ra.size.x + a.x) * (256u - f.x) + cover_laid_texel(at, b.y * ra.size.x + b.x) * f.x;
+  return (((top * (256u - f.y) + foot * f.y) >> 8u) * 257u) >> 8u;
+}
+
+fn cover_laid_texel(at: u32, texel: u32) -> u32 {
+  return (cover_job.data[at + (texel >> 2u)] >> ((texel & 3u) * 8u)) & 255u;
+}
+
 // Where rule `k` (its place in the job) grows whatever its site: its
 // chance and edge at (x, z), Q16 both (rules.rs `grows`).
 fn cover_grows(k: u32, x: i32, z: i32, height: u32) -> vec2<u32> {
@@ -107,6 +130,15 @@ fn cover_grows(k: u32, x: i32, z: i32, height: u32) -> vec2<u32> {
       if (shore == 0u) { return vec2<u32>(0u); }
     }
   }
+  if ((rule.rules.w & 16u) != 0u) {
+    shore = cover_qmul(shore, cover_band(i32(cover_laid(cover_job.damp.w, cover_job.road, x, z)), rule.road));
+  }
+  if ((rule.rules.w & 32u) != 0u) {
+    var steep = 0;
+    if (height != COVER_NONE) { steep = cover_steepness(cover_gradient(height, x, z)); }
+    shore = cover_qmul(shore, cover_band(steep, rule.slope));
+  }
+  if (shore == 0u) { return vec2<u32>(0u); }
   var edge = COVER_ONE;
   let layers = rule.rules.z;
   if (layers != 0u) {
@@ -180,13 +212,14 @@ fn cover_suits(k: u32, x: i32, z: i32, canopy: u32) -> u32 {
 }
 
 // Rule `k`'s chance and edge at (x, z) and the share of the sky over it
-// the job's first `k` rules shut, Q16 each (rules.rs `chance` and
-// `canopy`); with `canopy_only` just the share. One loop calls
+// standing trees and the job's first `k` rules shut, Q16 each (rules.rs
+// `chance` and `canopy`); with `canopy_only` just the share. One loop calls
 // cover_grows and cover_suits once each for the rule and the rules
 // before it: a driver inlines every call site, and both are large.
 fn cover_rule(k: u32, x: i32, z: i32, canopy_only: bool) -> vec3<u32> {
   var base = vec2<u32>(0u);
   var over = 0u;
+  if (canopy_only) { over = cover_standing(x, z); }
   // Step 0 is the rule itself (its chance before any canopy is read),
   // steps 1 to k the rules before it, in order, and step k + 1 how the
   // site suits the rule under the canopy they make.
@@ -204,6 +237,7 @@ fn cover_rule(k: u32, x: i32, z: i32, canopy_only: bool) -> vec3<u32> {
       if (t == 0u) {
         base = g;
         if (base.x == 0u || flags == 0u) { return vec3<u32>(base, 0u); }
+        over = cover_standing(x, z);
         continue;
       }
       c = g.x;

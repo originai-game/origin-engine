@@ -99,7 +99,7 @@ fn a_rules_whole_seed_places_and_small_seeds_keep_their_copies() {
     };
     assert_eq!(
         [0, 7, 65_535].map(placed),
-        [3_167_488_225, 3_330_681_123, 3_645_267_317]
+        [3_460_266_579, 1_975_676_018, 3_320_995_957]
     );
     assert_ne!(placed(0x1234_0007), placed(0xabcd_0007));
     assert_ne!(placed(0x1234_0007), placed(7));

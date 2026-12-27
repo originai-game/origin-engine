@@ -120,6 +120,8 @@ pub(crate) struct LoadedTerrain {
     pub generation: u64,
     /// Persisted world semantics (`<id>#semantics`, `og.WorldSemantics`) if cooked.
     pub semantics: Option<Arc<og_bundle::format::CookedWorldSemantics>>,
+    /// Its roads over the ground, as its covers read them.
+    pub(super) roads: Arc<[og_render::TerrainRoad]>,
     /// The runtime bundle it was loaded from (an asset entry index); `None`
     /// for the boot bundle's or runtime-created terrains.
     pub bundle: Option<usize>,
@@ -802,6 +804,10 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
         cast_shadows: cooked.cast_shadows,
         collision: cooked.collision,
         generation: next_generation(),
+        roads: semantics
+            .as_deref()
+            .map(semantics::ground_roads)
+            .unwrap_or_default(),
         semantics,
         bundle: bundle_of(eng, &id),
         owned,
@@ -1249,6 +1255,7 @@ pub fn og_terrain_create(
         collision: d.collision,
         generation: next_generation(),
         semantics: None,
+        roads: Arc::from([]),
         bundle: None,
         owned: Vec::new(),
     };

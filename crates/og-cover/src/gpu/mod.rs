@@ -10,7 +10,7 @@
 use crate::fixed::NONE;
 use crate::grid::{Area, Grid, order, rule_seed};
 use crate::raster::Raster;
-use crate::rules::{ANY_DEPTH, Box, Ground, MAX_LAYERS, Rule, prepare};
+use crate::rules::{ANY_DEPTH, Box, Ground, Laid, MAX_LAYERS, Rule, prepare};
 use bytemuck::{Pod, Zeroable};
 
 /// The most rules and rasters one job holds.
@@ -28,7 +28,8 @@ pub struct RuleGpu {
     /// radius[0], radius[1], radius raster, cell (units).
     pub radius: [u32; 4],
     /// footprint, density raster, presence layer mask (0: none), flags
-    /// (1: cluster, 2: its depths bound it, 4: its shade, 8: its moisture).
+    /// (1: cluster, 2: its depths bound it, 4: its shade, 8: its moisture,
+    /// 16: how near a road is, 32: its slope).
     pub rules: [u32; 4],
     /// The prepared seed, edge width, edge wander's inv and shift.
     pub edge: [u32; 4],
@@ -46,6 +47,10 @@ pub struct RuleGpu {
     /// The bands of the canopy and of the moisture it grows in (Q16).
     pub shade: [i32; 4],
     pub moisture: [i32; 4],
+    /// The bands of how near a road is (Q16) and of the slopes
+    /// (steepness) it grows in.
+    pub road: [i32; 4],
+    pub slope: [i32; 4],
     /// Scale range, align, tilt.
     pub shape: [f32; 4],
     /// Skew (Q8, an i32's bits), grade raster, jitter (Q16), sink (f32 bits).
@@ -76,15 +81,21 @@ pub struct JobGpu {
     /// positions from.
     pub own: [i32; 4],
     /// Height raster, hole raster (NONE: none), the sea's level (an i32's
-    /// bits, [`crate::rules::DRY`]: none).
+    /// bits, [`crate::rules::DRY`]: none), the standing trees' first
+    /// carried word (NONE: none), four texels a word.
     pub ground: [u32; 4],
     /// The ground's [`crate::rules::Moisture`]: open, slope, canopy and
     /// the patches' swing.
     pub moisture: [u32; 4],
-    /// Its patches' reciprocal (inv, shift) and the wet bank's height.
+    /// Its patches' reciprocal (inv, shift), the wet bank's height and the
+    /// roads' first carried word (NONE: none), four texels a word.
     pub damp: [u32; 4],
     /// The water levels' raster.
     pub water: Raster,
+    /// The standing trees' ([`Ground::standing`]).
+    pub standing: Raster,
+    /// The roads' ([`Ground::road`]).
+    pub road: Raster,
     pub rules: [RuleGpu; MAX_RULES],
     pub layers: [LayerGpu; MAX_LAYERS],
     pub rasters: [Raster; MAX_RASTERS],
@@ -119,6 +130,8 @@ pub struct Job {
     pub gpu: JobGpu,
     clearings: Vec<u32>,
     water: std::sync::Arc<[i32]>,
+    standing: std::sync::Arc<[u8]>,
+    road: std::sync::Arc<[u8]>,
     pub order: Vec<usize>,
     pub grids: Vec<Grid>,
     pub cells: usize,
@@ -133,9 +146,12 @@ const _: () = assert!(std::mem::size_of::<JobGpu>() % 16 == 0);
 impl Job {
     /// The binding size, without copying the water raster to measure it.
     pub fn byte_len(&self) -> usize {
-        (size_of::<JobGpu>() + (self.clearings.len() + self.water.len()) * 4)
-            .next_multiple_of(16)
-            .max(JOB_MIN_BYTES as usize)
+        (size_of::<JobGpu>()
+            + (self.clearings.len() + self.water.len()) * 4
+            + self.standing.len().next_multiple_of(4)
+            + self.road.len())
+        .next_multiple_of(16)
+        .max(JOB_MIN_BYTES as usize)
     }
 
     /// Its buffer: the header, then the carried words, to
@@ -146,6 +162,9 @@ impl Job {
         out.extend_from_slice(bytemuck::bytes_of(&self.gpu));
         out.extend_from_slice(bytemuck::cast_slice(&self.clearings));
         out.extend_from_slice(bytemuck::cast_slice(&self.water));
+        out.extend_from_slice(&self.standing);
+        out.resize(out.len().next_multiple_of(4), 0);
+        out.extend_from_slice(&self.road);
         out.resize(len, 0);
         out
     }
@@ -279,6 +298,12 @@ pub fn job(
     } else {
         data.len() as u32
     };
+    // Where a carried share's words begin, past the water's and `more`.
+    let carried = data.len() + water.levels.len();
+    let first = |l: &Laid, more: usize| match l.shares.is_empty() {
+        true => NONE,
+        false => (carried + more) as u32,
+    };
     let mut gpu = JobGpu {
         counts: [
             rules.len() as u32,
@@ -292,7 +317,7 @@ pub fn job(
             ground.height.unwrap_or(NONE),
             ground.hole.unwrap_or(NONE),
             water.sea as u32,
-            0,
+            first(&ground.standing, 0),
         ],
         moisture: [
             ground.moisture.open,
@@ -304,9 +329,11 @@ pub fn job(
             ground.moisture.patch.inv,
             ground.moisture.patch.shift,
             ground.moisture.bank as u32,
-            0,
+            first(&ground.road, ground.standing.shares.len().div_ceil(4)),
         ],
         water: water.raster,
+        standing: ground.standing.raster,
+        road: ground.road.raster,
         rules: [RuleGpu::default(); MAX_RULES],
         layers: [LayerGpu::default(); MAX_LAYERS],
         rasters: [Raster::default(); MAX_RASTERS],
@@ -341,7 +368,9 @@ pub fn job(
         let flags = u32::from(r.cluster.is_some())
             | (u32::from(r.depth != ANY_DEPTH) << 1)
             | (u32::from(r.shade.is_some()) << 2)
-            | (u32::from(r.moisture.is_some()) << 3);
+            | (u32::from(r.moisture.is_some()) << 3)
+            | (u32::from(r.road.is_some()) << 4)
+            | (u32::from(r.slope.is_some()) << 5);
         let cluster = r.cluster.map_or([0; 2], |c| [c.threshold, c.band]);
         gpu.rules[k] = RuleGpu {
             ident: [u32::from(r.kind), r.tags, rule_seed(r), r.rounds],
@@ -365,6 +394,8 @@ pub fn job(
             depth: r.depth,
             shade: r.shade.unwrap_or_default(),
             moisture: r.moisture.unwrap_or_default(),
+            road: r.road.unwrap_or_default(),
+            slope: r.slope.unwrap_or_default(),
             shape: [
                 r.shape.scale[0],
                 r.shape.scale[1],
@@ -385,6 +416,8 @@ pub fn job(
         gpu,
         clearings: data,
         water: water.levels.clone(),
+        standing: ground.standing.shares.clone(),
+        road: ground.road.shares.clone(),
         order,
         grids,
         cells,
