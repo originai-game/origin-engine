@@ -90,7 +90,8 @@ fn find_and_apply_runnable_hud_control() {
 
 /// End-to-end transactional authoring via `og apply`, `og set`, `og mv`, `og rm`,
 /// semantic `file.table` row addressing, dry-run, rollback, structured
-/// `computed-source` diagnostics, and `og check` `OG9122` table integrity and `OG9123` name checks.
+/// `computed-source` diagnostics, and `og check` `OG9122` table integrity, `OG9123` name checks and
+/// `OG9124` unreadable content.
 #[test]
 fn apply_and_source_commands_handle_tables_scenes_assets_and_rollback() {
     let root = TempDir::new("og-source-commands");
@@ -325,4 +326,20 @@ fn apply_and_source_commands_handle_tables_scenes_assets_and_rollback() {
         .collect();
     assert_eq!(lost.len(), 1, "{report}");
     assert_eq!(lost[0]["line"], 3);
+
+    // 11. ... and `OG9124`, not a story's cut, on a declaration whose file is not there.
+    write(
+        "content/gone.ts",
+        "import {file} from '@origingame/engine/author';\nexport default file.import({kind:'model',\nsource:'assets/gone.glb'});\n",
+    );
+    let report = terminal_json(&call(&["check", "--json"]));
+    let told: Vec<_> = (report["diagnostics"].as_array().unwrap().iter())
+        .filter(|d| d["message"].as_str().unwrap().contains("assets/gone.glb"))
+        .map(|d| (&d["code"], &d["file"]))
+        .collect();
+    assert_eq!(
+        told,
+        [(&json!(9124), &json!("content/gone.ts"))],
+        "{report}"
+    );
 }
