@@ -553,6 +553,7 @@ pub(super) fn showcase_interior(g: &mut GfxScene) -> Result<(), String> {
             range: 20.0,
             radius: 0.25,
             cast_shadows: true,
+            sheltered: false,
             mobility: og_render::LightMobility::Stationary,
         });
         // Emissive window sky plane outside the clerestory aperture.
@@ -587,6 +588,7 @@ pub(super) fn showcase_interior(g: &mut GfxScene) -> Result<(), String> {
             range: 10.0,
             radius: 0.12,
             cast_shadows: false,
+            sheltered: false,
             mobility: og_render::LightMobility::Stationary,
         });
     }
@@ -635,6 +637,7 @@ pub(super) fn showcase_interior(g: &mut GfxScene) -> Result<(), String> {
         range: 14.0,
         radius: 0.25,
         cast_shadows: true,
+        sheltered: false,
         mobility: og_render::LightMobility::Stationary,
     });
 

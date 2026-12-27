@@ -148,6 +148,7 @@ pub(super) fn gi_baked(g: &mut GfxScene) -> Result<(), String> {
         range: 8.0,
         radius: 0.0,
         cast_shadows: true,
+        sheltered: false,
         mobility: og_render::LightMobility::Stationary,
     };
     scene.lighting.lights.push(spot);

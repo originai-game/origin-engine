@@ -3,7 +3,7 @@ use glam::{Mat4, Vec3};
 use og_render::{
     Background, Camera, Exposure, Fog, IrradianceRegion, LightDesc, LightKind, Material,
     Projection, ReflectionProbe, RenderDesc, RenderScene, RenderTarget, Renderer, SurfaceWeather,
-    Tonemap, shapes,
+    Tonemap, add_lightning, shapes,
 };
 
 #[test]
@@ -621,4 +621,74 @@ fn strike_on_a_wall(regions: Vec<IrradianceRegion>) {
         .collect();
     let (least, most) = (light.iter().min().unwrap(), light.iter().max().unwrap());
     assert!(*most > 20 && *least * 2 > *most, "{light:?}");
+}
+
+/// The glow a strike leaves in the clouds, too far off for the channel's own
+/// light: it comes through no roof, and lights the open ground and the wall
+/// that faces it, though the wall stands under its own top.
+#[test]
+#[ignore = "requires GPU"]
+fn a_strikes_glow_stays_out_from_under_a_roof() {
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 256,
+        height: 256,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut scene = RenderScene::new();
+    let (eye, target) = (Vec3::new(0.0, 3.0, -20.0), Vec3::new(0.0, 1.0, 0.0));
+    scene.frame.camera = Camera {
+        position: eye,
+        target,
+        projection: Projection::Perspective {
+            fov_y_degrees: 60.0,
+        },
+        exposure: Exposure::Manual { ev: 8.0 },
+        ..Default::default()
+    };
+    scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+    scene.lighting.environment.intensity = 0.0;
+    scene.lighting.light.intensity = 0.0;
+    scene.look.post.tonemap = Tonemap::None;
+    scene.look.post.bloom = None;
+    scene.look.post.ssr = None;
+    scene.look.post.ao = None;
+    scene.look.post.gi = None;
+    scene.atmosphere.surface_weather = Some(SurfaceWeather::default());
+    let white = scene.add_material(Material {
+        base_color: [0.8, 0.8, 0.8, 1.0],
+        roughness: 1.0,
+        ..Default::default()
+    });
+    for (size, middle) in [
+        (Vec3::new(200.0, 1.0, 200.0), Vec3::new(0.0, -0.5, 0.0)),
+        (Vec3::new(12.0, 0.5, 12.0), Vec3::new(-7.0, 4.0, 0.0)),
+        (Vec3::new(8.0, 6.0, 8.0), Vec3::new(7.0, 3.0, 4.0)),
+    ] {
+        let block = scene.add_mesh(shapes::cuboid(size));
+        scene.add_instance(block, white, Mat4::from_translation(middle));
+    }
+    add_lightning(&mut scene, Vec3::new(0.0, 0.0, -700.0), 600.0, 1, 0.03);
+    renderer
+        .render(&scene, &RenderTarget::Offscreen)
+        .expect("render");
+    let image = renderer.read_offscreen().expect("frame");
+    let ahead = (target - eye).normalize();
+    let right = ahead.cross(Vec3::Y).normalize();
+    let [roofed, open, wall] = [
+        Vec3::new(-7.0, 0.0, 0.0),
+        Vec3::new(0.0, 0.0, -8.0),
+        Vec3::new(7.0, 2.0, 0.0),
+    ]
+    .map(|p| {
+        let to = p - eye;
+        let span = to.dot(ahead) * 30f32.to_radians().tan();
+        let x = 128.0 * (1.0 + to.dot(right) / span);
+        let y = 128.0 * (1.0 - to.dot(right.cross(ahead)) / span);
+        image.pixels.as_chunks::<4>().0[y as usize * 256 + x as usize][1]
+    });
+    assert!(
+        roofed < 5 && open > 50 && wall > 50,
+        "under the roof {roofed}, in the open {open}, on the wall {wall}"
+    );
 }

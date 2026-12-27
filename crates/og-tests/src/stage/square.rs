@@ -129,6 +129,7 @@ pub fn light_lanterns(
             range: 16.0,
             radius: 0.0,
             cast_shadows: i < shadowed,
+            sheltered: false,
             mobility: og_render::LightMobility::Movable,
         });
     }
@@ -232,6 +233,7 @@ pub fn car_with_headlights(
             range: 30.0,
             radius: 0.0,
             cast_shadows: false,
+            sheltered: false,
             mobility: og_render::LightMobility::Movable,
         });
     }

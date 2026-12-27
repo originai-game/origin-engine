@@ -712,7 +712,7 @@ pub(crate) fn local_lights(
             color_kind: radiance.extend(kind).to_array(),
             direction_slot: direction.extend(slot).to_array(),
             cone: [cone[0], cone[1], 0.0, 0.0],
-            source: [light.radius.max(0.0), 0.0, 0.0, 0.0],
+            source: [light.radius.max(0.0), 0.0, f32::from(light.sheltered), 0.0],
         });
     }
     (gpu, shadows, dropped)

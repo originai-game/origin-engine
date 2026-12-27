@@ -467,6 +467,7 @@ pub(super) fn showcase(g: &mut GfxScene) -> Result<(), String> {
         range: 24.0,
         radius: 0.2,
         cast_shadows: true,
+        sheltered: false,
         mobility: og_render::LightMobility::Movable,
     });
 

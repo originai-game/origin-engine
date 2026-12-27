@@ -190,6 +190,11 @@ pub struct LightDesc {
     /// counted in
     /// `og_render::FrameStats::shadowed_lights_dropped`.
     pub cast_shadows: bool,
+    /// Whether what keeps the rain off a place keeps this light off it too
+    /// (shadow_local.wgsl `sheltered`): for a light of the sky's too wide
+    /// for shadows of its own. Without the weather's shelter map, or past
+    /// it, the light goes through roofs.
+    pub sheltered: bool,
     pub mobility: LightMobility,
 }
 
@@ -203,6 +208,7 @@ impl Default for LightDesc {
             range: 10.0,
             radius: 0.0,
             cast_shadows: false,
+            sheltered: false,
             mobility: LightMobility::Stationary,
         }
     }
@@ -241,6 +247,7 @@ impl LightDesc {
                 .max(0.1),
             radius: 0.0,
             cast_shadows,
+            sheltered: false,
             mobility,
         }
     }

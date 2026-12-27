@@ -103,8 +103,9 @@ fn lightning_branches_from(
 /// from inside 40 m over the cloud base above the strike
 /// ([`crate::Clouds::flash`]), and that glowing underside lights the land
 /// for kilometres round ([`GLOW`], from a patch of cloud [`GLOW_RADIUS`]
-/// across, no shadows); the channel lights the ground near it from 100 m
-/// up, casting hard shadows away from it ([`CHANNEL`]); and for 0.35 s the
+/// across, kept off by roofs alone: `LightDesc::sheltered`); the channel
+/// lights the ground near it from 100 m up, casting hard shadows away from
+/// it ([`CHANNEL`]); and for 0.35 s the
 /// bolt of strike number `strike` ([`lightning_bolt`], with its
 /// [`lightning_branches`]) is drawn as glowing strips
 /// ([`FxLook::EMISSIVE`]): a white core of the channel's radiance spread
@@ -147,6 +148,7 @@ pub fn add_lightning(
         range: GLOW_RANGE,
         radius: GLOW_RADIUS,
         cast_shadows: false,
+        sheltered: true,
         mobility: crate::LightMobility::Movable,
     });
     // The channel: a light 100 m up it, falling off with distance.
@@ -158,6 +160,7 @@ pub fn add_lightning(
         range: 600.0,
         radius: 0.0,
         cast_shadows: true,
+        sheltered: false,
         mobility: crate::LightMobility::Movable,
     });
     if seconds < 0.35 {

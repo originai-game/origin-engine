@@ -106,6 +106,7 @@ fn lantern_night_scene() -> RenderScene {
             range: 10.0,
             radius: 0.0,
             cast_shadows: false,
+            sheltered: false,
             mobility: og_render::LightMobility::Movable,
         });
     }

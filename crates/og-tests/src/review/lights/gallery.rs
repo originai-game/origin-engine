@@ -174,6 +174,7 @@ fn rect(
         range: 12.0,
         radius: 0.0,
         cast_shadows: false,
+        sheltered: false,
         mobility: og_render::LightMobility::Movable,
     }
 }
@@ -237,6 +238,7 @@ fn spot_corner(scene: &mut RenderScene, at: Vec3) {
         range: 12.0,
         radius: 0.0,
         cast_shadows: true,
+        sheltered: false,
         mobility: og_render::LightMobility::Movable,
     });
 }
