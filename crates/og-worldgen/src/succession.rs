@@ -103,6 +103,24 @@ pub struct Plant {
     pub light: f32,
     /// Years since it died; `None`: it lives.
     pub dead: Option<f32>,
+    /// How far its trunk lies along the ground from where it stood (m); 0:
+    /// it stands, or its stump does.
+    pub lies: f32,
+}
+
+impl Plant {
+    /// Where it touches the ground, along world x and z: its foot, and every
+    /// half metre of a trunk that lies.
+    pub fn over(&self) -> impl Iterator<Item = [f64; 2]> + use<> {
+        let way = Quat::from_array(self.placed.rotation) * Vec3::Y;
+        let [x, _, z] = self.placed.at;
+        let steps = (2.0 * self.lies).ceil() as u32;
+        let far = f64::from(self.lies) / f64::from(steps.max(1));
+        (0..=steps).map(move |k| {
+            let d = f64::from(k) * far;
+            [x + d * f64::from(way.x), z + d * f64::from(way.z)]
+        })
+    }
 }
 
 /// The most plants a stand holds.
@@ -360,6 +378,9 @@ pub fn grow(
     Ok(trees
         .iter()
         .filter_map(|t| stand(ground, species, s, t))
+        // A trunk that would lie where its kind cannot live, over a road or
+        // in a river, has been cleared away.
+        .filter(|p| p.lies == 0.0 || p.over().all(|[x, z]| habitat(p.species, x, z) > 0.0))
         .collect())
 }
 
@@ -431,5 +452,6 @@ fn stand(ground: &Ground, species: &[Species], s: &Stand, t: &Tree) -> Option<Pl
         size: t.size,
         light: t.light,
         dead: died.map(|year| s.years - year),
+        lies: if lies { of.height * scale } else { 0.0 },
     })
 }
