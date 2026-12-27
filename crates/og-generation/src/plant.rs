@@ -5,8 +5,8 @@
 use og_api::wire;
 use og_shape::generators::plant::{
     self, Bark, BarkPattern, Branch, Canopy, CrownShape, Flowers, Growth, Kind, LEVELS, LeafKind,
-    LeafOutline, LeafShape, Lean, Leaves, Level, Loss, Plant, PlantLook, PlantMesh, UpperBark,
-    Variation, Veteran,
+    LeafOutline, LeafShape, Lean, Leaves, Level, Loss, Plant, PlantLook, PlantMesh, Roots,
+    UpperBark, Variation, Veteran,
 };
 
 fn flatten_plant_part(mesh: &og_shape::generators::Mesh, wind: &[[f32; 8]]) -> wire::PlantMeshPart {
@@ -103,6 +103,11 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         dead: f64::from(d.loss.dead),
         top: f64::from(d.loss.top),
     };
+    let roots = Roots {
+        count: d.roots.count,
+        reach: f64::from(d.roots.reach),
+        bare: f64::from(d.roots.bare),
+    };
     let variation = Variation {
         height: f64::from(d.variation.height),
         crown: f64::from(d.variation.crown),
@@ -128,6 +133,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
                 veteran,
                 lean,
                 loss,
+                roots,
                 variation,
                 canopy,
                 ..p
@@ -198,6 +204,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         veteran,
         lean,
         loss,
+        roots,
         variation,
         levels: d.levels,
         level,
