@@ -105,6 +105,63 @@ fn settle(a: &FractureAsset, inst: &mut Instance, m: &Material) -> usize {
 }
 
 #[test]
+fn a_budget_pause_neither_breaks_a_joint_nor_loses_the_solve_on_restore() {
+    let a = wall();
+    let mut wall = Instance::new(&a);
+    wall.dirty = true;
+    wall.free(&a, 32);
+    let m = stone(14e3, 0.0);
+    let solve = |inst: &mut Instance, mut budget| {
+        inst.stress(
+            &a,
+            &inst.islands(&a),
+            &[],
+            -Vec3::Y * G,
+            1.0,
+            &m,
+            0,
+            &mut budget,
+        );
+    };
+    let mut reference = wall.clone();
+    solve(&mut reference, u64::MAX);
+    let mut sliced = wall.clone();
+    solve(&mut sliced, 30000);
+    assert!(sliced.dirty && sliced.impulses.is_empty());
+    assert_eq!(sliced.bonds, wall.bonds);
+    let mut restored: Instance =
+        bincode::deserialize(&bincode::serialize(&sliced).unwrap()).unwrap();
+    for _ in 0..100 {
+        solve(&mut restored, 30000);
+        if !restored.impulses.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(restored, reference);
+    // Keep hitting a bed joint faster than a solve can finish. The first
+    // load must still settle, without rolling back any of the later blows.
+    let mut replay = sliced.clone();
+    let mut first = None;
+    for tick in 1..120 {
+        for inst in [&mut sliced, &mut replay] {
+            if tick % 3 == 0 {
+                inst.bonds[0] *= 0.99;
+                inst.dirty = true;
+            }
+            solve(inst, 30000);
+        }
+        assert_eq!(sliced, replay);
+        replay = bincode::deserialize(&bincode::serialize(&replay).unwrap()).unwrap();
+        if first.is_none() && !sliced.impulses.is_empty() {
+            assert_eq!(sliced.impulses, reference.impulses);
+            assert!(sliced.dirty && sliced.bonds[0] < wall.bonds[0]);
+            first = Some(tick);
+        }
+    }
+    assert!(first.is_some_and(|t| t < 30), "first result: {first:?}");
+}
+
+#[test]
 fn a_walls_bed_joints_carry_the_weight_above_them() {
     let a = wall();
     for tension in [0.0, 0.1, 1.0] {
