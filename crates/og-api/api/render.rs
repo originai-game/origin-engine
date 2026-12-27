@@ -718,7 +718,8 @@ pub struct Mesh {
     pub geometry: Geometry,
     /// The material.
     pub material: Material,
-    /// Cast shadows, as three.js Object3D.castShadow: drawn into the sun's cascades and the shadowed lights' maps. Off by default: a lamp's own glass around its light, a glow card or a decal-like slab casts none.
+    /// Cast shadows, as three.js Object3D.castShadow: drawn into the sun's cascades and the shadowed lights' maps. On by default. A mesh whose material blends (transparent without alphaTest), transmits or is unlit casts none, even where this says true: light passes it, or it is a glow or a backdrop. A solid mesh round a light, such as a lampshade no light should be shut in by, or a slab laid flat as a decal, says false.
+    #[og::default(true)]
     pub castShadow: bool,
     /// Receive shadows, as three.js Object3D.receiveShadow: darkened where the sun's cascades and the shadowed lights' maps say something stands between it and the light. On by default (three.js's is off). false lights it as if unshadowed by every light, while it still casts as castShadow says.
     #[og::default(true)]
