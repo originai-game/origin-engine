@@ -488,8 +488,9 @@ input! {
         #[schemars(range(min = 0, max = 1))]
         hue_variation: Option<f32>,
         /// How much og.Wind sways drawn copies, as og.CoverModel.sway:
-        /// 0 still (the default: rocks, lamps, furniture), 1 as it blows
-        /// (trees, grass, leaves).
+        /// 0 still, 1 as it blows. Left out: a file.model plant sways as it
+        /// blows, a dead one a tenth as far, and anything else stands still.
+        /// For a tree of another making, write 1.
         #[schemars(range(min = 0, max = 2))]
         sway: Option<f32>,
     }
