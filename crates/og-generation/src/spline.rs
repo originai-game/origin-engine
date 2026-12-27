@@ -93,6 +93,9 @@ pub fn corridor_vary(v: &wire::CorridorVaryDesc) -> og_worldgen::vary::Vary {
         mud_layer: v.mud_layer,
         rock: v.rock,
         rock_layer: v.rock_layer,
+        holes: v.holes,
+        hole_length: v.hole_length,
+        hole_depth: v.hole_depth,
     }
 }
 
@@ -111,6 +114,9 @@ pub(super) fn vary_wire(v: &og_worldgen::vary::Vary) -> wire::CorridorVaryDesc {
         mud_layer: v.mud_layer,
         rock: v.rock,
         rock_layer: v.rock_layer,
+        holes: v.holes,
+        hole_length: v.hole_length,
+        hole_depth: v.hole_depth,
     }
 }
 
