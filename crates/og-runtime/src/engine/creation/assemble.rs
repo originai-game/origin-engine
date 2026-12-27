@@ -834,7 +834,7 @@ pub(crate) fn initial(profile: u32, schema: &str) -> Option<Value> {
             "toneMapping": "none",
         })),
         "og.PostEffects" => Some(json!({ "ao": false, "ssr": false })),
-        "og.GlobalIllumination" => Some(json!({ "enabled": false })),
+        "og.GlobalIllumination" | "og.LensRain" => Some(json!({ "enabled": false })),
         _ => None,
     }
 }
