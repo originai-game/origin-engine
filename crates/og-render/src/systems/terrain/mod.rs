@@ -214,6 +214,9 @@ struct TerrainGpu {
     /// Its halo after the tiles' slots: its first word, its samples and
     /// the control channels its cells hold (`cover_ground.wgsl`).
     ring: [u32; 4],
+    /// [`crate::TrackLook`], and whether it has tracks (terrain_tracks.wgsl).
+    track: [f32; 4],
+    track_edge: [f32; 4],
 }
 
 /// `TerrainLevel` in terrain.wgsl.

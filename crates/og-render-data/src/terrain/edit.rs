@@ -224,10 +224,13 @@ fn paint(d: &mut TerrainData, b: &Brush, pages: usize) -> u32 {
             width,
             height,
             rgba: [255, 0, 0, 0].repeat((width * height) as usize).into(),
+            tracks: false,
         }
     });
     let mut rgba = control.rgba.to_vec();
     let page = (control.width * control.height * 4) as usize;
+    // Its tracks stay the last page, whatever layers are added.
+    let tracks = rgba.split_off(page * control.pages() as usize);
     let pages = pages.max(control.pages() as usize);
     rgba.resize(page * pages, 0);
     let (per, first) = control.placed(columns, rows, past);
@@ -257,6 +260,7 @@ fn paint(d: &mut TerrainData, b: &Brush, pages: usize) -> u32 {
                 u32::from(in_own.cmpge(own * -1e-6).all() && in_own.cmple(own * 1.000001).all());
         }
     }
+    rgba.extend(tracks);
     control.rgba = rgba.into();
     touched
 }

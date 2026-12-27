@@ -81,6 +81,7 @@ fn basins(scene: &mut RenderScene, pools: &[Vec2], radius: f32) {
             width: 2,
             height: 2,
             rgba: Arc::from([0u8, 255, 255, 0].repeat(4)),
+            tracks: false,
         }),
         holes: None,
         halo: None,

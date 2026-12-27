@@ -3,7 +3,7 @@
 use super::{ContentRef, InputSchema, JsonSchema, OnceLock};
 use crate::generator::Heightfield;
 use crate::source_schemas::desc::Desc;
-use og_api::wire::TerrainDesc;
+use og_api::wire::{TerrainDesc, TerrainTrackLook};
 use serde::Deserialize;
 
 /// A terrain's source, generation (with its edit layers) and material
@@ -40,6 +40,8 @@ pub struct TerrainInput {
     pub tile: Option<u32>,
     #[schemars(range(min = 0))]
     pub height_blend: Option<f32>,
+    /// How the wheel ruts of its roads are drawn.
+    pub tracks: Option<Desc<TerrainTrackLook>>,
     pub cast_shadows: Option<bool>,
     pub collision: Option<bool>,
     pub lod: Option<TerrainLod>,

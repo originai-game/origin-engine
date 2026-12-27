@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::Duration;
 
-// ── Native Typed Actions: Probe, Game, Eval, Experiment ──────────────────────
+// ── Native Typed Actions: Probe ──────────────────────
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -157,120 +157,6 @@ impl Action for ProbeAction {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct GameStartReq {
-    #[serde(default)]
-    pub port: Option<u16>,
-    /// Seconds the starting game may write nothing to its log before the
-    /// start gives up (30). A cook that is still reporting progress is waited for.
-    #[serde(default)]
-    pub timeout: Option<u64>,
-    #[serde(default)]
-    pub headed: bool,
-    #[serde(default)]
-    pub no_check: bool,
-}
-
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct GamePortReq {
-    #[serde(default)]
-    pub port: Option<u16>,
-}
-
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct GameLogsReq {
-    #[serde(default)]
-    pub port: Option<u16>,
-    #[serde(default)]
-    pub tail: Option<usize>,
-}
-
-pub struct GameStartAction;
-impl Action for GameStartAction {
-    type Req = GameStartReq;
-    type Resp = game::GameStatus;
-    const NAME: &'static str = "game.start";
-    const CLI_PATH: &'static str = "game start";
-    const SUMMARY: &'static str = "Start a detached probe-enabled game process";
-    fn run(
-        &self,
-        ctx: &ProjectCtx,
-        req: GameStartReq,
-    ) -> Result<ActionOutput<game::GameStatus>, OgCliError> {
-        let root = ctx.require_root()?;
-        let status = game::start(
-            root,
-            req.port.unwrap_or(probe::DEFAULT_PORT),
-            req.timeout.unwrap_or(game::DEFAULT_START_TIMEOUT_SECS),
-            !req.headed,
-            req.no_check,
-        )
-        .map_err(|e| OgCliError::new("GAME_START_FAILED", e))?;
-        Ok(ActionOutput::new(status))
-    }
-}
-
-pub struct GameStatusAction;
-impl Action for GameStatusAction {
-    type Req = GamePortReq;
-    type Resp = game::GameStatus;
-    const NAME: &'static str = "game.status";
-    const CLI_PATH: &'static str = "game status";
-    const SUMMARY: &'static str = "Check status and probe readiness of a managed background game";
-    fn run(
-        &self,
-        ctx: &ProjectCtx,
-        req: GamePortReq,
-    ) -> Result<ActionOutput<game::GameStatus>, OgCliError> {
-        let root = ctx.require_root()?;
-        let status = game::status(root, req.port.unwrap_or(probe::DEFAULT_PORT))
-            .map_err(|e| OgCliError::new("GAME_STATUS_FAILED", e))?;
-        Ok(ActionOutput::new(status))
-    }
-}
-
-pub struct GameLogsAction;
-impl Action for GameLogsAction {
-    type Req = GameLogsReq;
-    type Resp = game::GameLogs;
-    const NAME: &'static str = "game.logs";
-    const CLI_PATH: &'static str = "game logs";
-    const SUMMARY: &'static str =
-        "Read bounded log tail (up to 64 KiB) of a managed background game";
-    fn run(
-        &self,
-        ctx: &ProjectCtx,
-        req: GameLogsReq,
-    ) -> Result<ActionOutput<game::GameLogs>, OgCliError> {
-        let root = ctx.require_root()?;
-        let logs = game::logs(root, req.port.unwrap_or(probe::DEFAULT_PORT), req.tail)
-            .map_err(|e| OgCliError::new("GAME_LOGS_FAILED", e))?;
-        Ok(ActionOutput::new(logs))
-    }
-}
-
-pub struct GameStopAction;
-impl Action for GameStopAction {
-    type Req = GamePortReq;
-    type Resp = game::GameStop;
-    const NAME: &'static str = "game.stop";
-    const CLI_PATH: &'static str = "game stop";
-    const SUMMARY: &'static str = "Stop a managed background game owned by `og game start`";
-    fn run(
-        &self,
-        ctx: &ProjectCtx,
-        req: GamePortReq,
-    ) -> Result<ActionOutput<game::GameStop>, OgCliError> {
-        let root = ctx.require_root()?;
-        let stopped = game::stop(root, req.port.unwrap_or(probe::DEFAULT_PORT))
-            .map_err(|e| OgCliError::new("GAME_STOP_FAILED", e))?;
-        Ok(ActionOutput::new(stopped))
-    }
-}
-
 // ── Static Instances ─────────────────────────────────────────────────────────
 
 static SCHEMA_ACTION: TypedAction<SchemaAction> = TypedAction::new(SchemaAction);
@@ -279,10 +165,7 @@ static SET_ACTION: TypedAction<SetAction> = TypedAction::new(SetAction);
 static MV_ACTION: TypedAction<MvAction> = TypedAction::new(MvAction);
 static RM_ACTION: TypedAction<RmAction> = TypedAction::new(RmAction);
 static PROBE_ACTION: TypedAction<ProbeAction> = TypedAction::new(ProbeAction);
-static GAME_START_ACTION: TypedAction<GameStartAction> = TypedAction::new(GameStartAction);
-static GAME_STATUS_ACTION: TypedAction<GameStatusAction> = TypedAction::new(GameStatusAction);
-static GAME_LOGS_ACTION: TypedAction<GameLogsAction> = TypedAction::new(GameLogsAction);
-static GAME_STOP_ACTION: TypedAction<GameStopAction> = TypedAction::new(GameStopAction);
+static PLAY_ACTION: TypedAction<play::PlayAction> = TypedAction::new(play::PlayAction);
 static EVAL_ACTION: TypedAction<crate::codemode::EvalAction> =
     TypedAction::new(crate::codemode::EvalAction);
 static EXPERIMENT_ACTION: TypedAction<crate::commands::experiment::ExperimentAction> =
@@ -367,6 +250,8 @@ static SMOOTH_NORMALS_ACTION: TypedAction<model::actions::SmoothNormalsAction> =
     TypedAction::new(model::actions::SmoothNormalsAction);
 static RELAX_SKIN_ACTION: TypedAction<model::actions::RelaxSkinAction> =
     TypedAction::new(model::actions::RelaxSkinAction);
+static FACE_ACTION: TypedAction<model::actions::FaceAction> =
+    TypedAction::new(model::actions::FaceAction);
 static GARMENT_ACTION: TypedAction<model::actions::GarmentAction> =
     TypedAction::new(model::actions::GarmentAction);
 static PROCESS_UNWRAP_ACTION: TypedAction<model::actions::ProcessUnwrapAction> =
@@ -414,10 +299,7 @@ pub fn all_actions() -> Vec<&'static dyn ErasedAction> {
         &MV_ACTION,
         &RM_ACTION,
         &PROBE_ACTION,
-        &GAME_START_ACTION,
-        &GAME_STATUS_ACTION,
-        &GAME_LOGS_ACTION,
-        &GAME_STOP_ACTION,
+        &PLAY_ACTION,
         &EVAL_ACTION,
         &EXPERIMENT_ACTION,
         &DOCTOR_ACTION,
@@ -467,6 +349,7 @@ pub fn all_actions() -> Vec<&'static dyn ErasedAction> {
         &PROCESS_DECIMATE_ACTION,
         &SMOOTH_NORMALS_ACTION,
         &RELAX_SKIN_ACTION,
+        &FACE_ACTION,
         &GARMENT_ACTION,
         &PROCESS_UNWRAP_ACTION,
         &PROCESS_PLACE_ACTION,

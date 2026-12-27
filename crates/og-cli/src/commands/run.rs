@@ -73,7 +73,7 @@ pub struct RunReq {
     /// Inline probe command script (`action[:args];...`).
     /// Native fixed-step video: `record:start:gameplay.mp4:1920x1080:60;wait:10;record:stop;quit`.
     /// One silent MP4 under --out, even dimensions up to 1920x1080, 30 or 60 fps,
-    /// at most 60 seconds and under 128 MiB. Requires ffmpeg with libx264 (OG_FFMPEG or PATH).
+    /// at most 60 seconds (a fifth part, `:<seconds>`, allows up to 600) and under 128 MiB. Requires ffmpeg with libx264 (OG_FFMPEG or PATH).
     #[serde(default)]
     pub commands: Option<String>,
     /// File containing probe commands.

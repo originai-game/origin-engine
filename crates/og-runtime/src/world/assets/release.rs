@@ -842,6 +842,7 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
                 render_materials.extend(ms);
             }
             rs.sway.tops.remove(&key);
+            rs.individuals.remove(&key);
         }
 
         // Scrub unreferenced FX caches that belonged to or pointed into the

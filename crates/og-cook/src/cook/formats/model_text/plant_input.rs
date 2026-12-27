@@ -3,8 +3,8 @@
 use super::*;
 use crate::cook::{formats::geometry, source_schemas::world::model::plant as input};
 use og_shape::generators::plant::{
-    Bark, BarkPattern, Branch, CrownShape, Flowers, Growth, Kind, LeafOutline, LeafShape, Leaves,
-    Level, Plant, UpperBark, Veteran,
+    Bark, BarkPattern, Branch, CrownShape, Flowers, Growth, Kind, LeafOutline, LeafShape, Lean,
+    Leaves, Level, Loss, Plant, UpperBark, Variation, Veteran,
 };
 
 pub(super) struct Look {
@@ -235,6 +235,30 @@ pub(super) fn plant(
             rounding: v.rounding.unwrap_or(p.veteran.rounding),
             snags: v.snags.unwrap_or(p.veteran.snags),
             snag_length: v.snag_length.unwrap_or(p.veteran.snag_length),
+        };
+    }
+    if let Some(l) = &d.lean {
+        p.lean = Lean {
+            bearing: l.bearing.unwrap_or(0.0).to_radians(),
+            crown: l.crown.unwrap_or(0.0),
+            sweep: l.sweep.unwrap_or(0.0).to_radians(),
+        };
+    }
+    if let Some(l) = &d.loss {
+        p.loss = Loss {
+            broken: l.broken.unwrap_or(0.0),
+            dead: l.dead.unwrap_or(0.0),
+            top: l.top.unwrap_or(0.0),
+        };
+    }
+    if let Some(v) = &d.variation {
+        let usual = Variation::default();
+        p.variation = Variation {
+            height: v.height.unwrap_or(usual.height),
+            crown: v.crown.unwrap_or(usual.crown),
+            lean: v.lean.map_or(usual.lean, f64::to_radians),
+            density: v.density.unwrap_or(usual.density),
+            color: v.color.unwrap_or(usual.color),
         };
     }
     p.levels = d.levels.unwrap_or(p.levels);

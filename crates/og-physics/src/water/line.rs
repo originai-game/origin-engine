@@ -95,10 +95,10 @@ impl LineState {
             cell(f.max.x).ceil() as usize,
         );
         let thick = |x: f32| f.column_depth(x, f.centre.z, centre.y, w.depth);
-        for i in i0..=i1 {
+        for (i, h) in self.heights.iter_mut().enumerate().take(i1 + 1).skip(i0) {
             let x = left + i as f32 * step;
             let rise = (thick(x + step * 0.5) - thick(x - step * 0.5)) / step;
-            self.heights[i] = (self.heights[i] - reach * rise).max(-w.depth);
+            *h = (*h - reach * rise).max(-w.depth);
         }
     }
 

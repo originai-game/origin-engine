@@ -260,8 +260,11 @@ impl crate::action::Action for PreviewTerrainAction {
         if let Some(c) = report["cliffs"].as_object() {
             let _ = writeln!(
                 human,
-                "  rock faces (cliffs, falls, river steps): {}, {} triangles, {} MB as cooked; a lower `fracture` and a larger `bed` and `joint` in the `cliffs` stage make fewer",
-                c["faces"], c["triangles"], c["megabytes"]
+                "  rock faces (cliffs, falls, river steps): {}, {} triangles, {} MB as cooked; {}",
+                c["faces"],
+                c["triangles"],
+                c["megabytes"],
+                og_cook::cook::preview::FEWER_CLIFFS
             );
         }
         for (k, road) in report["roads"].as_array().into_iter().flatten().enumerate() {

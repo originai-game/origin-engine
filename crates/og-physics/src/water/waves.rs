@@ -481,11 +481,11 @@ impl Grid {
                     m | ((h + p).abs() > least) | (v.abs() * RISE > least)
                 })
             };
-            let rows = t.height.chunks_exact(N).zip(t.press.chunks_exact(N));
+            let rows = (t.height.as_chunks::<N>().0.iter()).zip(t.press.as_chunks::<N>().0);
             let borne = stirred.get(at).is_some_and(|b| b.iter().any(|b| *b != 0.0));
             !borne
                 && !rows
-                    .zip(t.speed.chunks_exact(N))
+                    .zip(t.speed.as_chunks::<N>().0)
                     .any(|((h, p), v)| moves(h, p, v))
         });
         Grid {

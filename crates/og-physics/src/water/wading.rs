@@ -59,6 +59,7 @@ fn wheel_volume(r: f32) -> f32 {
 
 /// The wheel in the water it stands in, if any. Drag is integrated so that it
 /// never turns a wheel back on its way.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn wade(
     scene: &Scene,
     waters: &[crate::WaterBody],

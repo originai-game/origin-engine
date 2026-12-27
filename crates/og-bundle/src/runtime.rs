@@ -140,6 +140,16 @@ pub fn asset_id(path: &str) -> &str {
     path.strip_prefix("assets/").unwrap_or(path)
 }
 
+/// The model that holds individual `at` of plant model `id`'s set
+/// (`plant.variants`); 0 is the model itself.
+pub fn individual_id(id: &str, at: usize) -> String {
+    if at == 0 {
+        id.to_string()
+    } else {
+        format!("{id}#individual-{at}")
+    }
+}
+
 /// The animation blob id of a model id (`models/x.glb` → `models/x.glb#anim`).
 pub fn anim_id(id: &str) -> String {
     let id = asset_id(id);

@@ -1311,6 +1311,11 @@ fn sets(key: StyleKey, s: &str) -> Decl {
     checked(key, key.parse_value(StyleValue::Str(s)))
 }
 
+/// A family's name without its quotes; a list of them as it is written, whose quotes the text's layout reads.
+fn family_list(s: &str) -> &str {
+    if s.contains(',') { s } else { s.trim_matches(['"', '\'']) }
+}
+
 /// An arbitrary value (`[…]`), parsed once when the class compiles: a
 /// value the property rejects makes the class unknown.
 fn arb(key: StyleKey, s: &str) -> Option<Decl> {
@@ -2791,11 +2796,11 @@ static PREFIXES: &[(&str, Handler)] = &[
         }
         let a = arbitrary(v)?;
         if let Some(family) = arbitrary_hinted(&a, "family-name") {
-            return one(sets(K::FontFamily, family.trim_matches(['"', '\''])));
+            return one(sets(K::FontFamily, family_list(family)));
         }
         match arbitrary_num(&a) {
             Some(w) => one(setn(K::FontWeight, w)),
-            None => one(sets(K::FontFamily, a.trim_matches(['"', '\'']))),
+            None => one(sets(K::FontFamily, family_list(&a))),
         }
     }),
     ("text-shadow", |t, v, _| {

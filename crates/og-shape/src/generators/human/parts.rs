@@ -32,20 +32,20 @@ pub struct Part {
 }
 
 /// Vertices at rest and in each expression.
-struct Cloud<'a> {
-    rest: &'a [DVec3],
-    expressions: Vec<Vec<DVec3>>,
+pub(super) struct Cloud<'a> {
+    pub(super) rest: &'a [DVec3],
+    pub(super) expressions: Vec<Vec<DVec3>>,
     /// What each adds to the normals, where that is not read off the rest
     /// surface it moves.
-    normals: Option<Vec<Vec<DVec3>>>,
+    pub(super) normals: Option<Vec<Vec<DVec3>>>,
     /// The whole surface, which lights the faces, where they are only what
     /// shows of it.
-    whole: Option<&'a [[u32; 3]]>,
+    pub(super) whole: Option<&'a [[u32; 3]]>,
 }
 
 /// Faces of a cloud with a uv per corner as an indexed mesh: a vertex splits
 /// where its corners' uvs differ.
-fn part(
+pub(super) fn part(
     name: &'static str,
     of: &Cloud<'_>,
     faces: &[[u32; 3]],
@@ -181,7 +181,7 @@ fn subdivide(faces: &[[u32; 3]], uvs: &[[f64; 2]]) -> (Vec<[u32; 3]>, Vec<[f64; 
 
 /// An eyeball's uvs, the pupil at the centre and the equator at the edge of
 /// the unit square.
-fn eye_uvs(at: &[DVec3], ball: &[usize], iris: &[usize]) -> Vec<[f64; 2]> {
+pub(super) fn eye_uvs(at: &[DVec3], ball: &[usize], iris: &[usize]) -> Vec<[f64; 2]> {
     let mean = |v: &[usize]| v.iter().map(|&i| at[i]).sum::<DVec3>() / v.len().max(1) as f64;
     let points: Vec<DVec3> = ball.iter().map(|&i| at[i]).collect();
     let centre = super::contact::sphere(&points);
@@ -281,7 +281,7 @@ pub(super) fn parts(
     out.push(part("gums", &cloud, &faces, Some(&uvs), bound));
     let (faces, uvs) = take(&|t| whole(t, tongue));
     out.push(part("tongue", &cloud, &faces, Some(&uvs), bound));
-    out.push(brush(m, s, &head));
+    out.push(brush(m, &s.expressions, &head, m.joint("head") as u16, 1.));
     // Of faces below the head, those no garment covers.
     let shown = |t: &[u32; 3]| !t.iter().all(|&i| covered[suit.on(i as usize)]);
     let split = |shapes: Vec<Shape>| -> (Vec<Vec<DVec3>>, Vec<Vec<DVec3>>) {
@@ -324,11 +324,11 @@ pub(super) fn parts(
 }
 
 /// Both eyes' lashes, which follow the lids through every expression.
-fn brush(m: &Model, s: &Shaped, head: &[DVec3]) -> Part {
+pub(super) fn brush(m: &Model, moves: &[Vec<DVec3>], head: &[DVec3], bone: u16, size: f64) -> Part {
     let grow = |now: &[DVec3]| {
         let mut all = Strands::default();
         for side in [1.0, -1.0] {
-            let (p, n, uv, f) = lashes(m, head, now, side);
+            let (p, n, uv, f) = lashes(m, head, now, side, size);
             let first = all.0.len() as u32;
             all.0.extend(p);
             all.1.extend(n);
@@ -338,8 +338,7 @@ fn brush(m: &Model, s: &Shaped, head: &[DVec3]) -> Part {
         all
     };
     let (positions, normals, uvs, faces) = grow(head);
-    let expressions = s
-        .expressions
+    let expressions = moves
         .iter()
         .map(|by| {
             let posed: Vec<DVec3> = head.iter().zip(by).map(|(p, d)| *p + *d).collect();
@@ -356,7 +355,6 @@ fn brush(m: &Model, s: &Shaped, head: &[DVec3]) -> Part {
             }
         })
         .collect();
-    let bone = m.joint("head") as u16;
     Part {
         name: "lashes",
         joints: vec![[bone, 0, 0, 0]; positions.len()],

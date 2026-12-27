@@ -1653,6 +1653,102 @@ fn a_cliff_steps_down_to_its_ends() {
     }
 }
 
+/// Round the bends of a tall face and to its ends the hill comes down with the
+/// rock: hardly any of it stands clear of the ground behind, as a wall would.
+#[test]
+fn a_tall_winding_face_keeps_its_hill_behind_it() {
+    use og_core::glam::{Vec3, Vec3Swizzles};
+    use og_worldgen::cliffs::{Cliffs, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [121, 161],
+        halo: 0,
+    };
+    // Forty metres of winding scarp, which eases past either end.
+    let bare = |c: i32, r: i32| {
+        let gentle = (((r as f32 - 80.0).abs() - 45.0) / 10.0).clamp(0.0, 1.0);
+        let brow = 50.0 + 12.0 * og_core::math::sin_cos(r as f32 * 0.12).0;
+        100.0 - 40.0 * ((c as f32 - brow) / (12.0 + 50.0 * gentle)).clamp(0.0, 1.0)
+    };
+    let mut clear = Vec::new();
+    for seed in 0..6 {
+        let mut field = og_worldgen::Field::from_fn(region, |c, r| bare(c as i32, r as i32));
+        let built = cliffs(
+            &Lattice { spacing: [1.0; 2] },
+            &mut field,
+            &vec![false; region.len()],
+            Default::default(),
+            &Cliffs {
+                strata: Default::default(),
+                slope: 50.0,
+                height: 8.0,
+                step: 1.0,
+                relief: 1.0,
+                bed: 2.0,
+                hard: 0.5,
+                joint: 4.0,
+                batter: 8.0,
+                ledges: None,
+                talus: 0.0,
+                layer: None,
+                apron: None,
+                rock: Default::default(),
+                seed,
+            },
+        )
+        .unwrap();
+        // The highest rock over each sample.
+        let mut top = vec![f32::MIN; region.len()];
+        for face in &built.faces {
+            for t in face.indices.as_chunks::<3>().0 {
+                let q = t.map(|v| Vec3::from(face.positions[v as usize]));
+                let long = q[0]
+                    .distance(q[1])
+                    .max(q[1].distance(q[2]))
+                    .max(q[2].distance(q[0]));
+                let cuts = (long / 0.4).ceil().max(1.0) as usize;
+                for (u, v) in (0..=cuts).flat_map(|u| (0..=cuts - u).map(move |v| (u, v))) {
+                    let on = Vec3::new(u as f32, v as f32, (cuts - u - v) as f32) / cuts as f32;
+                    let on = q[0] * on.x + q[1] * on.y + q[2] * on.z;
+                    let at = on
+                        .xz()
+                        .round()
+                        .clamp([0.0; 2].into(), [120.0, 160.0].into());
+                    let top = &mut top[at.y as usize * 121 + at.x as usize];
+                    *top = top.max(on.y);
+                }
+            }
+        }
+        // Beside the rock, where the hill had stood as high, how far below it
+        // the ground lies now.
+        for (r, c) in (1..160).flat_map(|r| (1..120).map(move |c| (r, c))) {
+            let at = r * 121 + c;
+            let rock = |at: usize| top[at] > field.data[at] + 0.3;
+            let beside = [
+                at - 122,
+                at - 121,
+                at - 120,
+                at - 1,
+                at + 1,
+                at + 120,
+                at + 121,
+                at + 122,
+            ];
+            let near = beside.into_iter().filter(|&at| rock(at));
+            let near = near.map(|at| top[at]).fold(f32::MIN, f32::max);
+            if !rock(at) && near > f32::MIN && bare(c as i32, r as i32) >= near - 1.0 {
+                clear.push(near - field.data[at]);
+            }
+        }
+    }
+    let far = clear.iter().filter(|&&down| down > 4.0).count();
+    let share = far as f32 / clear.len() as f32;
+    assert!(
+        share < 0.15,
+        "{share} of the hill beside the rock lies 4 m below it"
+    );
+}
+
 /// A crest a little lower than the ground behind it is level all the same.
 #[test]
 fn a_crest_below_the_ground_behind_stays_level() {
@@ -3025,6 +3121,7 @@ fn tiles_agree_at_their_edges() {
                         rock: 1.0,
                         ..Default::default()
                     },
+                    surfaces: vec![],
                     network: Network {
                         cost: Cost {
                             step: 2,
@@ -3204,6 +3301,7 @@ fn agree(world: &og_worldgen::terrain::Tiled, m: &og_worldgen::terrain::Macro, a
     }
 }
 
+mod tracks;
 mod volume;
 
 /// A materials stage appended after the roads and plots (painting their
@@ -3235,6 +3333,7 @@ fn a_trailing_materials_stage_changes_nothing_an_earlier_stage_laid() {
         paths: vec![],
         landmarks: vec![],
         vary: Default::default(),
+        surfaces: vec![],
         network: Network {
             cost: Cost {
                 step: 2,
@@ -3363,6 +3462,7 @@ fn roads_that_meet_stand_on_the_ground_they_graded() {
         paths: vec![],
         landmarks: vec![],
         vary: Default::default(),
+        surfaces: vec![],
         network: Network {
             cost: Cost {
                 step: 2,

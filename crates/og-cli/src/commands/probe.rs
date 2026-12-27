@@ -83,12 +83,12 @@ fn connect_ws(port: u16, timeout: Duration) -> Result<WebSocket<TcpStream>, Stri
     let url = format!("ws://127.0.0.1:{port}/probe");
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let stream = TcpStream::connect_timeout(&addr, timeout).map_err(|e| {
-        format!("cannot reach the probe at {url} ({e}); start the game with `og game start --port {port}` or `og run --port {port}`")
+        format!("cannot reach the probe at {url} ({e}); open the game with `og play --port {port}` or `og run --port {port}`")
     })?;
     let _ = stream.set_read_timeout(Some(timeout));
     let _ = stream.set_write_timeout(Some(timeout));
     let (socket, _) = tungstenite::client(&url, stream).map_err(|e| {
-        format!("cannot reach the probe at {url} ({e}); start the game with `og game start --port {port}` or `og run --port {port}`")
+        format!("cannot reach the probe at {url} ({e}); open the game with `og play --port {port}` or `og run --port {port}`")
     })?;
     Ok(socket)
 }

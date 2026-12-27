@@ -207,6 +207,7 @@ pub fn river(g: &mut GfxScene) -> Result<(), String> {
             width: n,
             height: n,
             rgba: Arc::from(control),
+            tracks: false,
         }),
         holes: None,
         halo: None,

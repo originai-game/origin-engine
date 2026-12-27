@@ -248,6 +248,11 @@ export function createProject(options: CreateOptions): Created {
     cpSync(join(template, file), target);
     written.push(relative(dir, target));
   }
+  if (choices.form === "2d") {
+    // `go` goes over the ground of a 3D game.
+    const main = join(dir, "src", "main.ts");
+    writeFileSync(main, readFileSync(main, "utf8").replace(/ *\/\/ Who `og play[^\n]*\n *go: [^\n]*\n/, ""));
+  }
   // The font packs its languages are written in, matching `og apply` (`installPack`);
   // og.i18n puts them in the fallback chain.
   const available = readPacks(packs);
@@ -416,7 +421,7 @@ function main(argv: string[]): number {
   }
   const made = createProject({ dir: dir ?? id ?? (name ? slug(name) : "origin-game"), ...(name === undefined ? {} : { name }), ...(id === undefined ? {} : { id }), ...(premise === undefined ? {} : { premise }), choices: parseCreationInput(choices), force });
   if (asJson) { console.log(JSON.stringify({ ok: true, ...made })); return 0; }
-  console.log(`Created ${made.name} (${made.id}) in ${relative(process.cwd(), made.dir) || "."}: ${made.files.length} files.\nThe engine pin is in og-project.json; name, look and creation choices are in project.ts. Build the game with the engine API (og api show ${made.choices.genre} --kind genre lists what its genre usually needs), then run og check and og run .`);
+  console.log(`Created ${made.name} (${made.id}) in ${relative(process.cwd(), made.dir) || "."}: ${made.files.length} files.\nThe engine pin is in og-project.json; name, look and creation choices are in project.ts. Build the game with the engine API (og api show ${made.choices.genre} --kind genre lists what its genre usually needs), then run og check and play it with og play.`);
   return 0;
 }
 

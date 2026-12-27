@@ -119,6 +119,7 @@ fn build_terrain_data() -> (TerrainData, Vec<f32>, Vec<u8>) {
             width: m,
             height: m,
             rgba: Arc::from(rgba.as_slice()),
+            tracks: false,
         }),
         ..TerrainData::flat(Vec2::splat(TERRAIN_SIZE), n, n)
     };

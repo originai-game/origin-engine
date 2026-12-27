@@ -149,7 +149,7 @@ impl HostState {
                     .and_then(|p| u16::try_from(p).ok());
                 self.probe.call(method, params, port)
             }
-            "game.start" | "game.status" | "game.logs" | "game.stop" => {
+            "play" => {
                 let out =
                     dispatch_action_json(op, &sub_ctx, args, confine).map_err(|e| e.message)?;
                 Ok(self.collect_output(out))
@@ -451,12 +451,7 @@ const BOOTSTRAP_JS: &str = r#"
   });
   globalThis.og = Object.freeze({
     probe: probeProxy,
-    game: Object.freeze({
-      start: function (opts) { return invoke("game.start", opts || {}); },
-      status: function (opts) { return invoke("game.status", opts || {}); },
-      logs: function (opts) { return invoke("game.logs", opts || {}); },
-      stop: function (opts) { return invoke("game.stop", opts || {}); }
-    }),
+    play: function (req) { return invoke("play", typeof req === "string" ? { steps: req } : req || {}); },
     apply: function (req) { return invoke("apply", req || {}); },
     inspect: function (target, args) { return invoke("inspect", { target: target, args: args || {} }); },
     verify: function (mode, args) { return invoke("verify", { mode: mode, args: args || {} }); },

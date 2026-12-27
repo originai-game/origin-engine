@@ -413,6 +413,8 @@ fn sand_layer(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, pw: vec3<f32>, dus
   if (depth <= 0.0) { return no_deposit(s_in, n_in); }
   var o: Deposit;
   let hides = deposit_cover(depth * (0.75 + 0.6 * dust + low * 0.15), pw, footprint);
+  // (Most of a thinly dusted view lies between the flecks: no ripples there.)
+  if (hides.x <= 0.0) { return no_deposit(s_in, n_in); }
   o.cover = hides.x;
   o.thick = hides.y;
   let relief = sand_relief(pw.xz, footprint);

@@ -6,11 +6,20 @@ use super::*;
 input!(Plant {
     kind: Option<PlantKind>,
     seed: Option<u32>,
+    /// How many unlike plants of its kind this grows, for a wood that does not repeat one tree: the first is as written here, the rest what age, neighbours, light from one side and storms make of it (taller or shorter, bare-stemmed or limbed to the ground, lopsided, with dead and broken limbs), in the same bark and leaves. A file.scatter kind of this model takes them all and stands each where it would have grown: those with low limbs at the edge, leaning to the light and down the slope, thin bare ones where the wood is dense, young ones where a copy is small. They cook as `<id>#individual-1` and on, each with meshes of its own: count a tree's memory again for every one.
+    #[schemars(range(min = 1, max = 16))]
+    variants: Option<u32>,
     /// Metres to its neighbours in the stand it grew up in, whose shade cleared its lower stem; 0: it stood alone.
     #[schemars(range(min = 0, max = 200), extend("x-og-unit" = "m"))]
     stand: Option<f64>,
     /// What a long life did to it.
     veteran: Option<Veteran>,
+    /// What light from one side and a slope made of its shape.
+    lean: Option<Lean>,
+    /// What storms, shade and age took off it.
+    loss: Option<Loss>,
+    /// How far plants of this description differ. A file.scatter's copies differ in height, crown width, lean and colour by it, at no mesh of their own; all 0: they are alike.
+    variation: Option<Variation>,
     growth: Option<Growth>,
     #[schemars(range(max = 3))]
     levels: Option<u32>,
@@ -124,6 +133,48 @@ input!(Veteran {
     /// The longest stub.
     #[schemars(range(min = 0.02, max = 10), extend("x-og-unit" = "m"))]
     snag_length: Option<f64>,
+});
+
+input!(Lean {
+    /// The way it leans, about +Y from +Z towards +X.
+    #[schemars(extend("x-og-unit" = "deg"))]
+    bearing: Option<f64>,
+    /// How one-sided its crown is.
+    #[schemars(range(min = 0, max = 1))]
+    crown: Option<f64>,
+    /// How far its foot leans before the stem rights itself.
+    #[schemars(range(min = 0, max = 68), extend("x-og-unit" = "deg"))]
+    sweep: Option<f64>,
+});
+
+input!(Loss {
+    /// The share of the limbs on its stem broken off short.
+    #[schemars(range(min = 0, max = 1))]
+    broken: Option<f64>,
+    /// The share of those left that are dead and bare; 1: the whole tree is.
+    #[schemars(range(min = 0, max = 1))]
+    dead: Option<f64>,
+    /// The share of its height snapped off the top.
+    #[schemars(range(min = 0, max = 0.9))]
+    top: Option<f64>,
+});
+
+input!(Variation {
+    /// How much taller or lower than written, a share either way (default 0.2).
+    #[schemars(range(min = 0, max = 0.6))]
+    height: Option<f64>,
+    /// How much wider or narrower the crown is for its height, a share either way (default 0.18).
+    #[schemars(range(min = 0, max = 0.6))]
+    crown: Option<f64>,
+    /// The most one leans, at a random bearing (default 4).
+    #[schemars(range(min = 0, max = 30), extend("x-og-unit" = "deg"))]
+    lean: Option<f64>,
+    /// How bare shade and storms leave the barest of its `variants` (default 0.3).
+    #[schemars(range(min = 0, max = 1))]
+    density: Option<f64>,
+    /// How much darker or paler, cooler or warmer each is (default 0.3). A scatter kind's own colorVariation and hueVariation replace it.
+    #[schemars(range(min = 0, max = 1))]
+    color: Option<f64>,
 });
 
 input!(Bark {

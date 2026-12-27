@@ -299,7 +299,13 @@ fn shelter_compare(s: ShelterAt, at: vec2f, layer: u32) -> f32 {
 // far, and never a dither. The lookup is pushed about by noise of the
 // world position, up to half the edge, so the dry patch's rim wanders
 // rather than following the roof's straight outline.
-fn weather_open(p: vec3<f32>, geo: vec3<f32>) -> f32 {
+fn weather_open(p: vec3<f32>, geo: vec3<f32>) -> f32 { return shelter_open(p, geo, true); }
+
+// The same to dust, which thins out under a roof and leaves no drip line:
+// no wandering rim, and four comparisons for nine.
+fn dust_open(p: vec3<f32>, geo: vec3<f32>) -> f32 { return shelter_open(p, geo, false); }
+
+fn shelter_open(p: vec3<f32>, geo: vec3<f32>, drips: bool) -> f32 {
   if (frame.weather_shelter.x < 0.5) { return 1.0; }
   let s = shelter_at(p, geo);
   if (s.depth < 0.0 || s.depth > 1.0) { return 1.0; }
@@ -307,18 +313,32 @@ fn weather_open(p: vec3<f32>, geo: vec3<f32>) -> f32 {
   let far = shelter_far(p);
   if (far <= 0.0) { return 1.0; }
   let edge = frame.weather_shelter.y;
-  let pw = p + frame.origin.xyz;
-  let wander = vec2<f32>(weather_noise(pw.xz * 1.7 + 3.0), weather_noise(pw.xz * 1.7 + 29.0))
-    + 0.4 * vec2<f32>(weather_noise(pw.xz * 5.3 + 11.0), weather_noise(pw.xz * 5.3 + 47.0)) - 0.7;
+  var wander = vec2<f32>(0.0);
+  if (drips) {
+    let pw = p + frame.origin.xyz;
+    wander = vec2<f32>(weather_noise(pw.xz * 1.7 + 3.0), weather_noise(pw.xz * 1.7 + 29.0))
+      + 0.4 * vec2<f32>(weather_noise(pw.xz * 5.3 + 11.0), weather_noise(pw.xz * 5.3 + 47.0)) - 0.7;
+  }
   var open = 0.0;
-  if (near > 0.0) { open = near * shelter_tent(s, edge, wander, 0u); }
+  if (near > 0.0) { open = near * shelter_rim(s, edge, wander, 0u, drips); }
   if (near < 1.0) {
     var outer = s;
     outer.texel = s.texel * 0.25 + frame.weather_shelter.z * 0.375;
     outer.slope *= 4.0;
-    open += (1.0 - near) * shelter_tent(outer, max(3.0, edge * 0.25), wander, 1u);
+    open += (1.0 - near) * shelter_rim(outer, max(3.0, edge * 0.25), wander, 1u, drips);
   }
   return mix(1.0, open, far);
+}
+
+fn shelter_rim(s: ShelterAt, edge: f32, wander: vec2f, layer: u32, drips: bool) -> f32 {
+  if (drips) { return shelter_tent(s, edge, wander, layer); }
+  let lattice = edge * 0.5;
+  let q = s.texel / lattice;
+  let base = floor(q);
+  let f = smoothstep(vec2f(0.0), vec2f(1.0), q - base);
+  let near = mix(shelter_compare(s, base * lattice, layer), shelter_compare(s, (base + vec2f(1.0, 0.0)) * lattice, layer), f.x);
+  let next = mix(shelter_compare(s, (base + vec2f(0.0, 1.0)) * lattice, layer), shelter_compare(s, (base + 1.0) * lattice, layer), f.x);
+  return mix(near, next, f.y);
 }
 
 fn shelter_tent(s: ShelterAt, edge: f32, wander: vec2f, layer: u32) -> f32 {

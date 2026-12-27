@@ -220,7 +220,7 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
   let dpx = dpdxFine(p);
   let dpy = dpdyFine(p);
   let g = stamp_ground(p, normalize(in.normal));
-  var look = terrain_look(p, g.normal, g.pick, stamp_lay(in.normal, g.under), g.normal, 0.0, dpx, dpy);
+  var look = terrain_look(p, g.normal, g.pick, stamp_lay(in.normal, g.under), g.normal, 0.0, dpx, dpy, 0.0);
   look.albedo *= stamp_strata(g.local, in.tint, 1.0 - g.ground);
 //#hook stamp_aged_look
   // What grows on the ground stands only at the very foot: it fades out

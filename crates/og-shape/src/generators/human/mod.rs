@@ -10,6 +10,7 @@
 mod bend;
 mod brows;
 mod contact;
+pub mod graft;
 mod hair;
 mod lashes;
 mod measure;

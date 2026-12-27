@@ -499,7 +499,7 @@ pub fn FactsFn(
 ) -> WireValue {
 }
 
-/// Who `go:` moves and the actions that move it (GameDesc.go). A car has `steer`, a walker `move`.
+/// Who `go:` moves and the actions that move it (GameDesc.go). A car has `steer`, a walker `move`. It goes over the ground of a 3D game; a 2D one writes GameDesc.play.
 #[og::desc]
 pub struct GoDesc {
     /// The entity's name.
@@ -581,9 +581,9 @@ pub struct GameDesc {
     pub commands: Map<CommandHandler>,
     /// Each game action's argument form and one sentence, by its name in commands, for `help`: `{ place: { usage: "<x>:<y>", doc: "Move the hero there." } }`. An action without an entry is listed by name alone.
     pub commandHelp: Map<CommandDesc>,
-    /// Who the script step `go:<where>` moves, and with which actions.
+    /// Who the script step `go:<where>` moves, and with which actions: `{ entity: "hero", move: "move" }`, or for a car `{ entity: "truck", steer: "steer", throttle: "throttle", brake: "brake" }`. Then `og play "go:door;screenshot:door.png"` walks to the entity `door` as a player would, and a test written so holds when the way there changes.
     pub go: GoDesc,
-    /// The game's own ways to play, each run by the script step `play:<name>[:args]`: for what `go` cannot do, such as sailing or a fight.
+    /// The game's own ways to play, each run by the script step `play:<name>[:args]`: for what `go` cannot do, such as sailing or a fight: `{ fight: (world, ticks, [foe]) => ({ actions: { attack: ticks % 20 === 0 } }) }`.
     pub play: Map<PlayFn>,
     /// The most ticks one frame may run to catch up with the clock; the accumulator drops the rest.
     #[og::default(4)]

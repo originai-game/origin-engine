@@ -26,11 +26,19 @@ pub struct TerrainControl {
     pub width: u32,
     pub height: u32,
     pub rgba: Arc<[u8]>,
+    /// Its last page is no layers' but where wheels run
+    /// (og-worldgen's `Pavement::tracks`), drawn as [`TrackLook`] says.
+    pub tracks: bool,
 }
 
 impl TerrainControl {
-    /// Its pages of four channels (1 to 4).
+    /// Its layers' pages of four channels (1 to 4).
     pub fn pages(&self) -> u32 {
+        (self.stored() - u32::from(self.tracks)).max(1)
+    }
+
+    /// Every page it holds, its tracks' after its layers'.
+    pub fn stored(&self) -> u32 {
         let page = (self.width as usize * self.height as usize * 4).max(1);
         (self.rgba.len() / page).max(1) as u32
     }
@@ -65,6 +73,7 @@ impl TerrainControl {
             width: self.width,
             height: self.height,
             rgba: Arc::from(&self.rgba[at..(at + n).min(self.rgba.len())]),
+            tracks: false,
         }
     }
 }
@@ -245,7 +254,7 @@ impl TerrainData {
         }
         if let Some(c) = &self.control {
             let page = (c.width * c.height * 4) as usize;
-            let pages = MAX_TERRAIN_LAYERS / 4;
+            let pages = MAX_TERRAIN_LAYERS / 4 + usize::from(c.tracks);
             if c.width == 0
                 || c.height == 0
                 || c.rgba.len() % page != 0
@@ -288,6 +297,38 @@ impl TerrainData {
 /// `blend_weights` in terrain_layers.wgsl) a terrain takes when it names
 /// none: a cooked terrain's, og.terrain.create's and a render-only one's.
 pub const DEFAULT_HEIGHT_BLEND: f32 = 0.15;
+
+/// How a terrain draws the ruts its [`TerrainControl::tracks`] place, each
+/// pixel by where across the road it lies. Shading alone: the ground and what
+/// drives on it keep their own heights.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrackLook {
+    /// How much brighter a dry rut's packed ground is (a share).
+    pub bright: f32,
+    /// How far a rut's stones are pressed in and its ground flattened, 0 to 1.
+    pub smooth: f32,
+    /// Metres deep a rut is shaded.
+    pub depth: f32,
+    /// How much darker the loose ground beside a rut is (a share).
+    pub loose: f32,
+    /// How far a rut's edges stray, a share of its half width.
+    pub ragged: f32,
+    /// How dark and slick a rut is on soft low ground, 0 to 1.
+    pub wet: f32,
+}
+
+impl Default for TrackLook {
+    fn default() -> TrackLook {
+        TrackLook {
+            bright: 0.25,
+            smooth: 0.6,
+            depth: 0.05,
+            loose: 0.25,
+            ragged: 0.35,
+            wet: 0.6,
+        }
+    }
+}
 
 /// One material layer of a [`Terrain`]. The default is a white layer
 /// everywhere (its colour multiplies its maps; [`TerrainLayer::defaults`]

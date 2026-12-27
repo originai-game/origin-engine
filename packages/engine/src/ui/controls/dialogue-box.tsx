@@ -1,5 +1,5 @@
-import type { TextSpan } from "@origingame/engine";
-import { Image, Show, Text, View, createEffect, createSignal, useViewport, usePart, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { og, type TextSpan } from "@origingame/engine";
+import { Icon, Image, Show, Text, View, createEffect, createSignal, useRead, useViewport, usePart, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { RichText } from "./rich-text";
 
@@ -64,6 +64,7 @@ export interface DialogueBoxProps {
 export function DialogueBox(props: DialogueBoxProps): UiChild {
   const look = usePart("dialogue", () => props.part ?? (props.form === "plate" ? "dialogue-plate" : undefined));
   const viewport = useViewport();
+  const touch = useRead((world) => og.input.device(world) === "touch");
   const short = () => viewport().height < 550;
   const narrow = () => viewport().width < 600;
   // Whole once the typewriter ends or a press cuts it short; a new line types again.
@@ -94,7 +95,9 @@ export function DialogueBox(props: DialogueBoxProps): UiChild {
   const key = () => (
     <View class="h-6 flex-none items-center justify-center">
       <Show when={props.advance !== undefined && whole()}>
-        <InputGlyph action={props.advance} size="sm" class="animate-pulse" />
+        <Show when={touch()} fallback={<InputGlyph action={props.advance} size="sm" class="animate-pulse" />}>
+          <Icon name="chevronDown" class={`size-5 animate-pulse ${look().piece("text")}`} />
+        </Show>
       </Show>
     </View>
   );

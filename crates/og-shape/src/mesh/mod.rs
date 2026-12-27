@@ -134,6 +134,24 @@ impl Solid {
         }
     }
 
+    /// Keeps the triangles `keep` answers true for, by index, with all they
+    /// carry. The vertices stay, used or not.
+    pub fn retain_triangles(&mut self, mut keep: impl FnMut(usize) -> bool) {
+        let kept: Vec<usize> = (0..self.triangles.len()).filter(|&i| keep(i)).collect();
+        fn pick<T: Clone>(from: &mut Vec<T>, kept: &[usize]) {
+            *from = kept.iter().map(|&i| from[i].clone()).collect();
+        }
+        pick(&mut self.triangles, &kept);
+        pick(&mut self.surfaces, &kept);
+        pick(&mut self.face_tags, &kept);
+        if let Some(uvs) = &mut self.uvs {
+            pick(uvs, &kept);
+        }
+        if let Some(colors) = &mut self.colors {
+            pick(colors, &kept);
+        }
+    }
+
     /// Sets triangle `i`'s corner colours. On a solid with no colours
     /// yet, every other triangle gets [`WHITE`] at its corners.
     pub fn set_colors(&mut self, i: usize, c: CornerColors) {

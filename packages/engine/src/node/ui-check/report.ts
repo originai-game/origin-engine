@@ -50,6 +50,13 @@ export function plainText(plain: Readonly<Record<string, readonly string[]>>): s
   return [`${all.size} part(s) of the interface shown have the engine's plain look, the game's skin having none of their name (\`og api show Skin\`):`, ...shown.map(([screen, parts]) => `  ${screen}: ${parts.join(", ")}`)].join("\n");
 }
 
+/** The screens shown that the skin names no design of. */
+export function designText(designs: Readonly<Record<string, string | null>>): string {
+  const without = Object.entries(designs).filter(([, d]) => d === null).map(([screen]) => screen);
+  if (without.length === 0) return "each screen's design is laid over it in compare-<screen>.png: look at both and change what differs";
+  return `no design to compare with: ${without.join(", ")}. A screen drawn whole before it is written, and named in the skin's \`designs\`, is laid over what the game shows (\`og api show Skin\`)`;
+}
+
 /** The report as text: one block per finding, each measure's extremes, then the rules not checkable yet. */
 export function formatText(findings: readonly UiFinding[], header = "", measures: readonly UiMeasure[] = []): string {
   const L: string[] = [];

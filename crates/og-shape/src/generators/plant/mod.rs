@@ -8,6 +8,7 @@
 //! - `skeleton`: an authored trunk path or skeleton's checks.
 //! - `grow`: the limbs (ez-tree's rules, competing for the crown's space
 //!   and light) and where leaves and flowers grow.
+//! - `individuals`: the unlike plants one description grows.
 //! - `crown`: the crown's envelope and the space its limbs compete for.
 //! - `wood`: each limb as a tube with a collar, root flare and bark
 //!   coordinates.
@@ -29,6 +30,7 @@ mod clusters;
 mod crown;
 pub mod desc;
 mod grow;
+mod individuals;
 mod kinds;
 mod leaves;
 mod levels;
@@ -41,6 +43,7 @@ mod wood;
 
 pub use clusters::{ATLAS_TEXELS, ATLAS_TILE, ATLAS_TILES};
 pub use desc::*;
+pub use individuals::{Individual, individual};
 pub use kinds::{Kind, PlantLook};
 pub use outline::leaf_margin;
 pub use textures::{bark_texture, botanical_maps, leaf_texture};

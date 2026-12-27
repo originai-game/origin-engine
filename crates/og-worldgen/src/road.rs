@@ -1078,6 +1078,7 @@ fn pairs(points: &[[f64; 2]]) -> Vec<(usize, usize)> {
 
 use crate::corridor::{Grader, Laid, Section, curve, distances};
 use crate::spline::{Height, Profile};
+use crate::surface::{SURFACES, Surface};
 use crate::vary::Vary;
 use og_timeline::PathKind;
 
@@ -1104,6 +1105,8 @@ pub struct Roads {
     pub section: Section,
     /// How the section changes along each road.
     pub vary: Vary,
+    /// What it is surfaced with along each road, a later one over an earlier.
+    pub surfaces: Vec<Surface>,
     /// The profile's smoothing window in metres.
     pub smooth: f32,
     /// Metres a bridge's deck rises at its middle.
@@ -1119,8 +1122,9 @@ pub struct Done {
     /// section's line (infinite off it and under bridges): what a road's parts
     /// paint by.
     pub distance: Field<f32>,
-    /// How much of each sample the roads' mud and their bare rock cover.
-    pub marks: [Field<f32>; 2],
+    /// How much of each sample the roads' mud, their bare rock and each of
+    /// their surfaces cover.
+    pub marks: Vec<Field<f32>>,
     /// Where a road, water or a landmark lies.
     pub blocked: Field<bool>,
     /// The sites it chose.
@@ -1135,6 +1139,12 @@ impl Roads {
         }
         self.section.check()?;
         self.vary.check()?;
+        if self.surfaces.len() > SURFACES {
+            return Err(format!("roads.surfaces takes at most {SURFACES}"));
+        }
+        for (k, s) in self.surfaces.iter().enumerate() {
+            s.check().map_err(|e| format!("roads.surfaces[{k}]: {e}"))?;
+        }
         for (k, m) in self.landmarks.iter().enumerate() {
             m.check()
                 .map_err(|e| format!("roads.landmarks[{k}]: {e}"))?;
@@ -1258,7 +1268,7 @@ impl Roads {
             let held = crate::landmark::held(lattice, height.region, &self.landmarks);
             (held, height.data.clone())
         });
-        let mut grader = Grader::new(lattice, height.region);
+        let mut grader = Grader::new(lattice, height.region, &self.surfaces);
         let mut laid = Vec::with_capacity(routed.len());
         for (k, road) in routed.iter().enumerate() {
             let profile = Profile {
@@ -1566,7 +1576,7 @@ impl Streets {
             smooth: self.smooth,
             ..Profile::default()
         };
-        let mut grader = Grader::new(lattice, height.region);
+        let mut grader = Grader::new(lattice, height.region, &[]);
         for s in &self.streets {
             let road = given(lattice, height, &s.points);
             grader.lay(

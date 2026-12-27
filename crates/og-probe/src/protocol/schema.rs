@@ -175,7 +175,7 @@ pub fn member_schema(method: &str) -> Option<ProbeMemberSchema> {
         #[cfg(not(feature = "publish"))]
         "commands" => typed_params::<CommandsParams>(
             "commands",
-            "Run a command channel script string (e.g. `wait:0.5;key_down:Space;wait:0.1;key_up:Space`).",
+            "Run a command channel script string (e.g. `go:door;ui:activate:#open;wait:5:state:open==1;screenshot`).",
         ),
         #[cfg(not(feature = "publish"))]
         "steps" => typed_params::<StepsParams>(

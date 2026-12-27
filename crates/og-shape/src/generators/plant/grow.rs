@@ -23,7 +23,7 @@
 use super::PlantMesh;
 use super::crown::{Envelope, Space, ground};
 use super::desc::{
-    CrownShape, Growth, LEVELS, LeafShape, Leaves, MAX_BRANCHES, MAX_LEAVES, Plant, UNIT,
+    CrownShape, Growth, LEVELS, LeafShape, Lean, Leaves, MAX_BRANCHES, MAX_LEAVES, Plant, UNIT,
 };
 use super::leaves::{Detail, grow_leaves};
 use super::outline::{Outline, VARIANTS, hull};
@@ -56,7 +56,7 @@ pub(super) struct Limb {
     /// The limb it leaves and that limb's radius where it leaves it
     /// (`None` for the trunk).
     pub parent: Option<(usize, f64)>,
-    /// A stub of one that died: no part of the crown.
+    /// One that died, or a stub of one: no part of the crown.
     pub dead: bool,
 }
 
@@ -222,6 +222,8 @@ struct Bud {
     sway: Sway,
     authored: Option<usize>,
     parent: Option<(usize, f64)>,
+    /// It and all it bears are dead.
+    dead: bool,
 }
 
 /// A turn of `angle` round the unit `axis`.
@@ -359,11 +361,27 @@ fn spread_whorls(
 /// The share of the stem of `p` that stands bare under its crown: its
 /// neighbours' shade has killed the limbs there. A conifer 13 m tall keeps
 /// a crown some 45% of its height where trees stand 3 m apart, 70% at 6 m.
-fn bole(p: &Plant) -> f64 {
+pub(super) fn bole(p: &Plant) -> f64 {
     if p.stand <= 0.0 {
         return 0.0;
     }
     double::exp(-2.6 * p.stand / p.level[0].length.max(1e-6)).min(0.95)
+}
+
+/// The level direction of a bearing about +Y from +Z towards +X.
+fn bearing(b: f64) -> DVec3 {
+    let (sin, cos) = double::sin_cos(b);
+    DVec3::new(sin, 0.0, cos)
+}
+
+/// How many times its length a limb leaving the stem along `ahead` grows
+/// in a crown leaning as `lean`.
+fn sided(lean: &Lean, ahead: DVec3) -> f64 {
+    let c = ahead
+        .with_y(0.0)
+        .normalize_or_zero()
+        .dot(bearing(lean.bearing));
+    1.0 + lean.crown * if c > 0.0 { 0.35 * c } else { 0.7 * c }
 }
 
 /// What is left of a limb that died, leaving its stem at `s`: bent once,
@@ -443,6 +461,12 @@ pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
     let Some(Some(env)) = envelope else {
         return Ok(free);
     };
+    // A one-sided crown stands off its stem; a spire's tip stays over it.
+    let env = if p.lean.crown > 0.0 && p.crown_shape() != CrownShape::Cone {
+        env.shifted(0.3 * p.lean.crown, bearing(p.lean.bearing))
+    } else {
+        env
+    };
     let procedural = p.branches.is_empty();
     if procedural && p.crown.competition > 0.0 {
         // Approximate each blade's projected area by half its bounding
@@ -521,7 +545,9 @@ fn run(
     let mut vigour = rng.fork("conifer vigour");
     let mut ageing = rng.fork("plant veteran");
     let mut breaking = rng.fork("plant snags");
+    let mut losing = rng.fork("plant loss");
     let old = p.veteran;
+    let (lean, loss) = (p.lean, p.loss);
     // The part of the stem the crown stands on.
     let foot = bole(p).max(p.level[1].start).min(0.95);
     let target = p.force_direction.normalize_or(DVec3::Y);
@@ -532,9 +558,16 @@ fn run(
         |b| b.path[0],
     );
     let mut queue = std::collections::VecDeque::new();
+    // The axis a leaning foot turns about, and the sections it rights over.
+    let tipping = DVec3::Y.cross(bearing(lean.bearing));
+    let righting = trunk.sections.max(1).div_ceil(3);
     queue.push_back(Bud {
         origin: root,
-        q: DQuat::IDENTITY,
+        q: if lean.sweep > 0.0 {
+            turn(tipping, lean.sweep)
+        } else {
+            DQuat::IDENTITY
+        },
         length: trunk.length.max(0.0) * (1.0 - old.rounding * ageing.range(0.0, 0.16)),
         radius: authored.map_or(trunk.radius.max(1e-4), |b| b.radii[0]),
         level: 0,
@@ -552,6 +585,7 @@ fn run(
         },
         authored: authored.map(|_| 0),
         parent: None,
+        dead: loss.dead >= 1.0,
     });
     let mut limbs: Vec<Limb> = Vec::new();
     let mut stubs: Vec<Limb> = Vec::new();
@@ -637,6 +671,9 @@ fn run(
                 let by = (p.force_strength / units).clamp(-(std::f64::consts::PI - full), full);
                 q = turn(axis / sin_full, by) * q;
             }
+            if bud.level == 0 && lean.sweep > 0.0 && i < righting {
+                q = turn(tipping, -lean.sweep / f64::from(righting)) * q;
+            }
             // Mature conifer limbs sag under the load of their sprays,
             // but the growing tips turn back toward the sky.
             if p.growth == Growth::Evergreen && bud.level == 1 && levels > 1 {
@@ -682,6 +719,14 @@ fn run(
         if sections.len() < 2 {
             continue;
         }
+        // How much of the stem still stands.
+        let mut whole = 1.0;
+        if bud.level == 0 && loss.top > 0.0 {
+            let all = sections.len() - 1;
+            let left = (((1.0 - loss.top) * all as f64).round() as usize).clamp(1, all);
+            sections.truncate(left + 1);
+            whole = left as f64 / all as f64;
+        }
         if clipped && let Some(s) = sections.last_mut() {
             s.radius = 1e-4;
         }
@@ -715,7 +760,7 @@ fn run(
             sway: bud.sway,
             level: bud.level,
             parent: bud.parent,
-            dead: false,
+            dead: bud.dead && bud.level > 0,
         });
         let sections = &limbs[me].sections;
         let shade = Shade {
@@ -724,7 +769,7 @@ fn run(
             shell,
             competition,
         };
-        if p.growth == Growth::Deciduous && !last_level && authored.is_none() {
+        if p.growth == Growth::Deciduous && !last_level && authored.is_none() && whole == 1.0 {
             let length = p.level[bud.level + 1].length.max(0.0);
             let onward = (end.0, end.1 * DVec3::Y);
             let length =
@@ -741,6 +786,7 @@ fn run(
                 sway: child_sway(end.0, end.2),
                 authored: None,
                 parent: Some((me, end.2)),
+                dead: bud.dead,
             });
         }
         let parent_scale = if bud.level == 0 || l.length <= 1e-6 {
@@ -748,7 +794,9 @@ fn run(
         } else {
             (bud.length / l.length).clamp(0.08, 1.0)
         };
-        if last_level {
+        if last_level && bud.dead {
+            // Bare.
+        } else if last_level {
             let twig = Twig {
                 limb: me,
                 scale: if p.growth == Growth::Evergreen {
@@ -802,6 +850,7 @@ fn run(
                     sway: child_sway(b.path[0], b.radii[0]),
                     authored: Some(child),
                     parent: Some((me, at_parent)),
+                    dead: false,
                 });
             }
         } else {
@@ -811,6 +860,11 @@ fn run(
                     .clamp(3.min(l.children), l.children)
             } else {
                 l.children
+            };
+            let child_count = if whole < 1.0 {
+                (f64::from(child_count) * whole).round() as u32
+            } else {
+                child_count
             };
             let whorled = p.growth == Growth::Evergreen && bud.level == 0 && child_count >= 8;
             let per_whorl = if child_count < 16 { 4 } else { 5 };
@@ -837,6 +891,25 @@ fn run(
             // Those the stand's shade has killed are gone from the stem.
             let bole = if bud.level == 0 { bole(p) } else { 0.0 };
             for (at, s, round) in places {
+                // Of the stem as it stood whole.
+                let at = at * whole;
+                if bud.level == 0 && loss.broken > 0.0 && losing.next_f64() < loss.broken {
+                    let length = c.length * losing.range(0.06, 0.3);
+                    let sway = child_sway(s.origin, c.radius * s.radius);
+                    let stub = stub(&s, round, c.angle, length, c.radius * s.radius);
+                    if at >= bole && stub.iter().all(|s| inside(p, s.origin)) {
+                        stubs.push(Limb {
+                            sections: stub,
+                            segments: c.segments.clamp(3, 5),
+                            base_radius: c.radius * s.radius,
+                            sway,
+                            level: 1,
+                            parent: Some((me, s.radius)),
+                            dead: true,
+                        });
+                    }
+                    continue;
+                }
                 let lost = bud.level == 0 && ageing.next_f64() < 0.75 * old.opening;
                 if lost || at < bole {
                     let left = old.snags
@@ -866,6 +939,15 @@ fn run(
                 }
                 // How far up the crown.
                 let up = ((at - foot) / (1.0 - foot)).clamp(0.0, 1.0);
+                let dead = bud.dead
+                    || bud.level == 0 && loss.dead > 0.0 && {
+                        let low = 1.5 * loss.dead * (1.0 - loss.dead) * (0.4 - 0.8 * up);
+                        losing.next_f64() < loss.dead + low
+                    };
+                // The twigs of a dead bough go first.
+                if bud.dead && bud.level + 1 == levels && losing.next_f64() < 0.6 {
+                    continue;
+                }
                 let angle = if whorled {
                     (c.angle + 11.0 - 30.0 * at + vigour.range(-7.0, 7.0)
                         - 35.0 * old.rounding * up * up)
@@ -905,6 +987,11 @@ fn run(
                 // Competing, the child leaves at the best of a few turns
                 // round its parent: towards light and away from limbs
                 // already there.
+                let length = if bud.level == 0 && lean.crown > 0.0 {
+                    length * sided(&lean, leaving(s.q, round, angle) * DVec3::Y)
+                } else {
+                    length
+                };
                 let (q, length) = match (env, &mut space) {
                     (Some(env), Some(space)) => {
                         // Centre the search on the seeded turn. Siblings share
@@ -958,6 +1045,16 @@ fn run(
                     sway: child_sway(s.origin, radius),
                     authored: None,
                     parent: Some((me, s.radius)),
+                    dead,
+                });
+            }
+            // A snapped stem ends in a splinter.
+            if whole < 1.0 {
+                let ahead = end.1 * DVec3::new(0.35, 1.0, 0.2);
+                limbs[me].sections.push(Section {
+                    origin: end.0 + ahead * (2.5 * end.2),
+                    q: end.1,
+                    radius: 1e-4,
                 });
             }
             // Nothing grows on from a rosette's stem: a bud closes it.
@@ -1308,6 +1405,59 @@ mod tests {
         assert!(refused(
             |p| (p.veteran.opening, p.growth) = (0.5, Growth::Rosette)
         ));
+    }
+
+    /// Ways this could fail: the crown leans away from its bearing or turns
+    /// with the seed, the foot leans and never rights, the lost limbs still
+    /// bear leaves, or what a snapped stem keeps is shorter-limbed than it was.
+    #[test]
+    fn a_tree_leans_to_its_side_and_loses_limbs_and_its_top() {
+        let tree = |kind: Kind, change: &dyn Fn(&mut Plant)| {
+            let mut p = kind.plant().0;
+            change(&mut p);
+            p.check().unwrap();
+            grow(&p, &skeleton::check(&p).unwrap()).unwrap()
+        };
+        for kind in [Kind::Pine, Kind::Oak] {
+            for bearing in [0.0, 2.0] {
+                let ahead = super::bearing(bearing);
+                // How far its leaves' middle lies that way, in crown radii.
+                let off = |s: &Skeleton| {
+                    let [lo, hi] = s.envelope.unwrap().bounds();
+                    let mean: DVec3 =
+                        s.leaves.iter().map(|l| l.origin).sum::<DVec3>() / s.leaves.len() as f64;
+                    mean.dot(ahead) / (0.5 * (hi.x - lo.x))
+                };
+                let even = tree(kind, &|_| ());
+                let leaning = tree(kind, &|p| (p.lean.crown, p.lean.bearing) = (0.8, bearing));
+                assert!(
+                    off(&leaning) > off(&even) + 0.06,
+                    "{kind:?} {bearing}: {} {}",
+                    off(&leaning),
+                    off(&even)
+                );
+                let swept = tree(kind, &|p| (p.lean.sweep, p.lean.bearing) = (0.4, bearing));
+                let stem = &swept.limbs[0].sections;
+                let up = |s: &Section| (s.q * DVec3::Y).y;
+                assert!((stem[0].q * DVec3::Y).dot(ahead) > 0.35);
+                assert!(
+                    up(stem.last().unwrap()) > 0.97,
+                    "{}",
+                    up(stem.last().unwrap())
+                );
+            }
+            let whole = tree(kind, &|_| ());
+            let hurt = tree(kind, &|p| {
+                (p.loss.broken, p.loss.dead, p.loss.top) = (0.2, 0.3, 0.3);
+            });
+            assert!(hurt.leaves.iter().all(|l| !hurt.limbs[l.limb].dead));
+            assert!(hurt.limbs.iter().any(|l| l.dead && l.level == 1));
+            let height = |s: &Skeleton| s.limbs[0].sections.last().unwrap().origin.y;
+            let kept = height(&hurt) / height(&whole);
+            assert!((0.6..0.85).contains(&kept), "{kept}");
+            let bare = tree(kind, &|p| p.loss.dead = 1.0);
+            assert!(bare.leaves.is_empty() && bare.limbs.len() > 20);
+        }
     }
 
     /// Ways this could fail: a frond grows on from the stem's end, or the

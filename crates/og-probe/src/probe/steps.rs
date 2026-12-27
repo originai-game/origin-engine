@@ -77,6 +77,8 @@ pub(crate) struct Done {
     from: u64,
     tick: u64,
     outcome: Result<(), String>,
+    /// The files it wrote.
+    wrote: Vec<String>,
 }
 
 impl Script {
@@ -207,6 +209,7 @@ impl Probe {
         self.checks.watch_events(watched);
         // A script's outputs are its own: one names each file once.
         self.out.written.clear();
+        self.out.fresh.clear();
         let time = world.time();
         let warnings = steps
             .iter()
@@ -285,7 +288,12 @@ impl Probe {
             if script.left() > 0 {
                 let at = self.schedule.scripts.partition_point(|s| s.id < id);
                 self.schedule.scripts.insert(at, script);
+            } else if let Some(ended) = &mut self.clock.between {
+                *ended = script.position;
             }
+        }
+        if self.clock.between.is_some() && self.steps_left() == 0 {
+            self.clock.paused = true;
         }
     }
 
@@ -390,6 +398,7 @@ impl Probe {
             from,
             tick,
             outcome,
+            wrote: std::mem::take(&mut self.out.fresh),
         });
     }
 
@@ -681,7 +690,8 @@ impl Probe {
         matches!(r, Ok(r) if r.status == Status::Pass)
     }
 
-    /// Runs the `on` steps whose expectation holds now.
+    /// Runs the `on` steps whose expectation holds now. The game's facts are
+    /// read once for all of them, and again after a step that ran.
     fn fire_armed(&mut self, world: &mut World, script: &mut Script) {
         for mut armed in std::mem::take(&mut script.armed) {
             if self.stopped() || !self.holds(world, &armed.when) {
@@ -692,8 +702,10 @@ impl Probe {
             armed.then.at = script.seconds(world);
             let _ = self.expect_args(world, &armed.when, Some(armed.then.at));
             let outcome = self.execute(world, &armed.then);
+            self.checks.facts = None;
             self.done(script, &armed.step, armed.since, world.time().tick, outcome);
         }
+        self.checks.facts = None;
     }
 
     /// The script is over: an `on` step still waiting never held, a failed
@@ -705,6 +717,7 @@ impl Probe {
             self.checks.quiet = true;
             let last = self.expect_args(world, &armed.when, Some(script.seconds(world)));
             self.checks.quiet = false;
+            self.checks.facts = None;
             let reason = match last {
                 Ok(mut r) => {
                     r.status = Status::Fail;
@@ -727,15 +740,27 @@ impl Probe {
 
     /// `steps`: schedules `script`, whose first failing step drops the ones
     /// after it, and answers the steps left and those done since the last
-    /// call: `{ tick, left, done: [{ step, from, tick, ok, reason }] }`.
-    /// A malformed script is `{ refused }` and schedules nothing.
-    pub fn steps(&mut self, world: &World, script: Option<&str>) -> Value {
+    /// call: `{ tick, rate, left, done: [{ step, from, tick, ok, reason, wrote }] }`,
+    /// `wrote` the names of the files it wrote. With `hold` the clock stands
+    /// from then on whenever no step is left: scripts given one after
+    /// another play as one. A malformed script is `{ refused }` and
+    /// schedules nothing.
+    pub fn steps(&mut self, world: &World, script: Option<&str>, hold: bool) -> Value {
+        if hold && self.clock.between.is_none() {
+            self.clock.between = Some(world.time().tick as f64);
+        }
         if let Some(script) = script {
             if let Err(err) = self.schedule(world, script) {
                 return json!({ "refused": err.to_string() });
             }
             if let Some(script) = self.schedule.scripts.last_mut() {
                 script.strict = true;
+                if let Some(ended) = self.clock.between {
+                    if (ended - script.position).abs() < 1.0 {
+                        script.position = ended;
+                    }
+                    self.clock.paused = self.clock.script_paused;
+                }
             }
         }
         let done: Vec<Value> = std::mem::take(&mut self.schedule.done)
@@ -747,9 +772,11 @@ impl Probe {
                     "tick": d.tick,
                     "ok": d.outcome.is_ok(),
                     "reason": d.outcome.err().unwrap_or_default(),
+                    "wrote": d.wrote,
                 })
             })
             .collect();
-        json!({ "tick": world.time().tick, "left": self.steps_left(), "done": done })
+        let time = world.time();
+        json!({ "tick": time.tick, "rate": time.rate, "left": self.steps_left(), "done": done })
     }
 }

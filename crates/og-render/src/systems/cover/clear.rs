@@ -359,6 +359,7 @@ fn a_running_river_clears_what_its_course_does() {
             levels: 1,
             holes: false,
             pages: 1,
+            tracks: false,
             halo: 0,
             halo_control: false,
             start: [0, 0],

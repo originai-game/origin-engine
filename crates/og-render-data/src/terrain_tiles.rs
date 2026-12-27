@@ -84,9 +84,12 @@ pub struct TerrainLayout {
     /// The terrain has holes: each tile carries its hole mask
     /// ([`TerrainTile::holes`], [`HoleCounts::tile_mask`]).
     pub holes: bool,
-    /// The control map's pages of four channels (1 to 4; one per four
-    /// layers): each tile's control texels hold them one after the other.
+    /// The control map's pages of four channels (one per four layers, then
+    /// its tracks'): each tile's control texels hold them one after the
+    /// other.
     pub pages: u32,
+    /// The last page is [`TerrainControl::tracks`].
+    pub tracks: bool,
     /// Field samples known beyond every edge ([`TerrainData::halo`]).
     pub halo: u32,
     /// The control map holds the halo's texels too, a texel per sample.
@@ -143,6 +146,7 @@ impl TerrainLayout {
             levels: levels.min(MAX_TERRAIN_PYRAMID),
             holes: false,
             pages: 1,
+            tracks: false,
             halo: 0,
             halo_control: false,
             start: [0, 0],
@@ -730,7 +734,8 @@ impl TerrainData {
             }),
         )?;
         layout.holes = self.has_holes();
-        layout.pages = self.control.as_ref().map_or(1, TerrainControl::pages);
+        layout.pages = self.control.as_ref().map_or(1, TerrainControl::stored);
+        layout.tracks = self.control.as_ref().is_some_and(|c| c.tracks);
         layout.halo = self.halo_samples();
         layout.halo_control = layout.halo > 0
             && layout.control == layout.tile

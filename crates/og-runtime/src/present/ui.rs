@@ -791,7 +791,13 @@ impl Ui {
                 let icons = &self.icons;
                 tree.set_glyphs(&|action| {
                     let g = map.as_ref().and_then(|m| glyph_of(m, action, device))?;
-                    Some((g.text, icons.get(&g.icon).copied().unwrap_or(0)))
+                    // On touch it is the action's label, which may be a string's id.
+                    let text = if device == og_input::Device::Touch {
+                        crate::bind::i18n::label(engine, &g.text)
+                    } else {
+                        g.text
+                    };
+                    Some((text, icons.get(&g.icon).copied().unwrap_or(0)))
                 });
             }
         }

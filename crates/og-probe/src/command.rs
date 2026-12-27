@@ -77,6 +77,23 @@ fn is_action(name: &str) -> bool {
 /// Actions whose last argument is typed text: kept to the `;` exactly.
 const TEXT_ACTIONS: [&str; 3] = ["type", "compose", "commit"];
 
+/// Each step of a script as it is written, its escapes kept.
+pub fn texts(script: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut escaped = false;
+    for c in script.chars() {
+        if c == ';' && !escaped {
+            out.push(String::new());
+            continue;
+        }
+        escaped = c == '\\' && !escaped;
+        out.last_mut().expect("a step").push(c);
+    }
+    out.retain(|s| !s.trim().is_empty());
+    out.iter_mut().for_each(|s| *s = s.trim_start().to_owned());
+    out
+}
+
 /// Parse a script without scheduling it.
 pub fn parse(script: &str) -> Result<Vec<CommandStep>, ParseError> {
     // Split into steps and fields in one pass, honouring escapes.
@@ -260,6 +277,21 @@ impl CommandInfo {
         json!({"name": self.name, "usage": self.usage, "doc": self.doc, "core": self.core})
     }
 }
+
+/// The steps that play the game as its player would, which the runtime
+/// registers: name, usage, doc.
+pub const PLAYERS: [(&str, &str, &str); 2] = [
+    (
+        "go",
+        "go:<an entity's name | x,z | road:<ford | bridge | end | metres along it>>",
+        "play the entity GameDesc.go names there, with the player's own actions: a car along the terrain's road, a walker round what stands in its way. It fails, saying where it stopped and what is ahead, when it gets no nearer for 8 seconds",
+    ),
+    (
+        "play",
+        "play:<name>[:args]",
+        "play the game by one of its own GameDesc.play functions until it is done",
+    ),
+];
 
 /// The actions the engine ships: name, usage, doc (IDL
 /// `commands.CoreAction`, plus `help`).

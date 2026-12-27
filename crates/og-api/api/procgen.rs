@@ -1719,6 +1719,8 @@ pub struct RoadsDesc {
     pub section: CorridorSection,
     /// How the section changes along each road. On by default; every amount 0 keeps one section from end to end.
     pub vary: CorridorVaryDesc,
+    /// Other surfaces along each road, painted over its parts' layers, a later one over an earlier, and under `vary`'s mud and rock; at most 8.
+    pub surfaces: List<RoadSurfaceDesc>,
     /// Metres the road's height is smoothed over along it.
     #[og::default(40)]
     #[og::min(0)]
@@ -2466,6 +2468,8 @@ pub struct HeightmapResult {
     pub heights: Float32Array,
     /// RGBA8 material control-map pages (four bytes a sample of `heights`, page after page) from the materials stage with the roads', plots' and edits' paint over it, or null when no stage wrote one.
     pub control: Option<Uint8Array>,
+    /// Where wheels run on its roads (RGBA8 a sample of `heights`): og.terrain.create's tracks, which draws ruts finer than its samples. Null without a control map or a road whose section has a rut, a part lying lower than the parts either side of it.
+    pub tracks: Option<Uint8Array>,
     /// What its roads and plots stages laid; empty lists without them.
     pub settlement: TerrainSettlement,
     /// One byte per cell (`(columns - 1) * (rows - 1)`, 1 cut out) from hole and fill edits, or null when no edit cut one: og.terrain.create's holes.
@@ -3242,6 +3246,64 @@ pub struct CorridorSection {
     pub raise: bool,
 }
 
+/// What a road's surface lies by.
+pub enum RoadSurfaceNear {
+    /// The whole road.
+    any,
+    /// Its bridges, off their ends: a bridge's own deck is its section's part.
+    bridge,
+    /// Its fords.
+    ford,
+    /// Its own two ends.
+    end,
+}
+
+/// A layer that takes over a road's paint for a stretch: gravel where it climbs, slabs at a bridge's ends, mud here and there. It lies where every rule given has it, and breaks up in patches into what it meets.
+#[og::desc]
+pub struct RoadSurfaceDesc {
+    /// The terrain layer it paints, 0 to 15.
+    #[og::max(15)]
+    pub layer: u32,
+    /// The section's parts it covers, by name; none: the whole section.
+    pub parts: List<String>,
+    /// Metres along the road it starts at.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub from: f32,
+    /// Metres along the road it stops at; 0 its end.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub to: f32,
+    /// What it lies by.
+    pub near: RoadSurfaceNear,
+    /// Metres along the road it reaches from what it lies by.
+    #[og::default(12)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub within: f32,
+    /// Only where the road rises or falls at least this much per metre; 0 anywhere.
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(ratio)]
+    pub climb: f32,
+    /// About how much of the road its rules leave it covers, in stretches by the road's seed.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub share: f32,
+    /// About how long those stretches are.
+    #[og::default(40)]
+    #[og::min(1)]
+    #[og::unit(m)]
+    pub length: f32,
+    /// Metres along the road it breaks up over where it starts and stops.
+    #[og::default(8)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub fade: f32,
+}
+
 /// How a road's section changes along it: its parts' widths and tops from noise by the distance along the road, and from what the road does there (bends, climbs, low ground, rock). Its graded ground, paint, mesh and collider follow it alike, and it comes back to the plain section at a bridge. The section's whole width is the most a road reaches, so the outermost part gives way to the ones inside it. A part lying lower than the parts either side of it is worn: a wheel rut.
 #[og::desc]
 pub struct CorridorVaryDesc {
@@ -3742,6 +3804,79 @@ pub struct PlantVeteranDesc {
     pub snagLength: f32,
 }
 
+/// What light from one side and the slope under it made of a tree's shape. Refused for authored branches; its crown also for a rosette.
+#[og::desc]
+pub struct PlantLeanDesc {
+    /// The way it leans, about +Y from +Z towards +X.
+    #[og::unit(deg)]
+    pub bearing: f32,
+    /// How one-sided its crown is (0..1): at 1 the limbs on the far side are three tenths as long as they would be, those on the near side a third longer. A tree at a wood's edge, or one in the wind.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub crown: f32,
+    /// How far its foot leans before the stem rights itself over its lower third: a tree on a creeping slope.
+    #[og::min(0)]
+    #[og::max(68)]
+    #[og::unit(deg)]
+    pub sweep: f32,
+}
+
+/// What storms, shade and age took off a tree. Refused for a rosette, authored branches and a plant of no levels.
+#[og::desc]
+pub struct PlantLossDesc {
+    /// The share of the limbs on its stem broken off short.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub broken: f32,
+    /// The share of those left that are dead, the lower more often: bare, most of their twigs gone. 1: the whole tree is dead.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub dead: f32,
+    /// The share of its height snapped off the top.
+    #[og::min(0)]
+    #[og::max(0.9)]
+    #[og::unit(ratio)]
+    pub top: f32,
+}
+
+/// How far plants of one description differ, so that a stand of one model does not repeat one plant. Every copy a file.scatter places of a plant stands taller or lower, wider or narrower, leaning and tinted by `height`, `crown`, `lean` and `color`, which costs no mesh; `density` and unlike limbs take a mesh each (`variants`, `individual`). All 0: copies are alike.
+#[og::desc]
+pub struct PlantVariationDesc {
+    /// How much taller or lower than written, a share either way.
+    #[og::default(0.2)]
+    #[og::min(0)]
+    #[og::max(0.6)]
+    #[og::unit(ratio)]
+    pub height: f32,
+    /// How much wider or narrower the crown is for its height, a share either way.
+    #[og::default(0.18)]
+    #[og::min(0)]
+    #[og::max(0.6)]
+    #[og::unit(ratio)]
+    pub crown: f32,
+    /// The most one leans, at a random bearing; a set's grow lopsided by it too.
+    #[og::default(4)]
+    #[og::min(0)]
+    #[og::max(30)]
+    #[og::unit(deg)]
+    pub lean: f32,
+    /// How bare shade and storms leave the barest of a set (`variants`): limbs broken, dead and shed.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub density: f32,
+    /// How much darker or paler, cooler or warmer each is. A scatter kind's own colorVariation and hueVariation replace it.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub color: f32,
+}
+
 /// The pattern a bark's texture draws.
 pub enum PlantBarkPattern {
     /// Deep ridges along the stem: an oak, a pine's lower trunk.
@@ -4129,6 +4264,15 @@ pub struct PlantDesc {
     pub stand: f32,
     /// What a long life did to it. Applies to named kinds too; refused for a rosette and authored branches.
     pub veteran: PlantVeteranDesc,
+    /// Which way it grew. Applies to named kinds too.
+    pub lean: PlantLeanDesc,
+    /// What it lost. Applies to named kinds too.
+    pub loss: PlantLossDesc,
+    /// How far plants of this description differ. Applies to named kinds too.
+    pub variation: PlantVariationDesc,
+    /// Which of the unlike plants this description grows: 0 as it is written, 1 and on what age, neighbours, light from one side and storms make of the same species, in the same bark and leaves. A `file.model` plant's `variants` cooks them as a set.
+    #[og::max(1024)]
+    pub individual: u32,
     /// Branching levels beyond the trunk (0 to 3).
     #[og::default(3)]
     #[og::max(3)]

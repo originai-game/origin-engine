@@ -314,7 +314,33 @@ pub(super) fn add_gltf(
     }
     forget_prepared(eng, &prepared);
     crate::author::trace::preparation(&format!("model {id}"), start);
+    if shared {
+        load_individuals(eng, &id, owner, index)?;
+    }
     Ok(index)
+}
+
+/// Loads the other plants of model `id`'s set (`plant.variants`) with it,
+/// for the covers that grow it.
+fn load_individuals(eng: &Engine, id: &str, owner: usize, index: usize) -> Result<(), String> {
+    let mut others = Vec::new();
+    for at in 1.. {
+        let other = og_bundle::runtime::individual_id(id, at);
+        let cooked = (eng.assets.borrow())
+            .bundle_from(id, Some(owner))
+            .is_ok_and(|(b, _)| b.output(&other).is_ok());
+        if !cooked {
+            break;
+        }
+        others.push(handle(load_gltf_from(eng, &other, Some(owner))?));
+    }
+    let rs = &mut *eng.render.borrow_mut();
+    if others.is_empty() {
+        rs.individuals.remove(&handle(index));
+    } else {
+        rs.individuals.insert(handle(index), others);
+    }
+    Ok(())
 }
 
 /// Which of a part's coarser `levels` (finest first) a scattered copy of

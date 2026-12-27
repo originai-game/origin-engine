@@ -48,6 +48,10 @@ var<private> gi_slice: u32;
 const GI_MISS: f32 = 1.0e9;
 // Shared TLAS + BLAS traversal stack (`TLAS_MAX_DEPTH + BLAS_MAX_DEPTH = 20 + 20 = 40`).
 const GI_STACK: u32 = 40u;
+// The share of a light that leaves let through and a shadow ray gives up at:
+// a crown is dozens of leaves deep, and all but the first few are walked for
+// light no eye sees.
+const GI_DARK: f32 = 0.001;
 
 struct GiHit {
   t: f32,
@@ -118,8 +122,9 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, shadow: bool) -> GiHit {
   best.visibility = vec3f(1.0);
   if (gi_params[gi_slice].trace.y < 0.5) { return best; }
   let inv = gi_safe_inverse(d);
+  // The links alone: a node behind the hit is told by its children's boxes,
+  // for less than a second array in the threads' memory costs.
   var stack: array<u32, GI_STACK>;
-  var stack_t: array<f32, GI_STACK>;
   let root = bitcast<u32>(gi_params[gi_slice].trace.x);
   if (gi_slab(gi_bvh[root].xyz, gi_bvh[root + 1u].xyz, o, inv, best.t) > best.t) { return best; }
   var sp = 0u;
@@ -151,7 +156,6 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, shadow: bool) -> GiHit {
         let l_near = hit_l && (!hit_r || tl <= tr);
         if (hit_l && hit_r && sp < GI_STACK) {
           stack[sp] = select(link, link + 2u, l_near);
-          stack_t[sp] = select(tl, tr, l_near);
           sp += 1u;
         }
         link = bitcast<u32>(select(r0.w, l0.w, l_near));
@@ -169,7 +173,10 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, shadow: bool) -> GiHit {
             let leaf = gi_bvh[rec + 4u];
             // Do not shorten the segment: an opaque blocker may lie beyond this leaf.
             best.visibility *= foliage_pigment(leaf.rgb * color, leaf.w).transmitted;
-            if (all(best.visibility == vec3f(0.0))) { return best; }
+            if (all(best.visibility < vec3f(GI_DARK))) {
+              best.visibility = vec3f(0.0);
+              return best;
+            }
             continue;
           }
           best.t = tuv.x;
@@ -219,12 +226,10 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, shadow: bool) -> GiHit {
       }
       if (sp == 0u) { done = true; break; }
       sp -= 1u;
-      if (stack_t[sp] <= best.t) {
-        let n = stack[sp];
-        link = bitcast<u32>(gi_bvh[n].w);
-        count = bitcast<u32>(gi_bvh[n + 1u].w);
-        break;
-      }
+      let n = stack[sp];
+      link = bitcast<u32>(gi_bvh[n].w);
+      count = bitcast<u32>(gi_bvh[n + 1u].w);
+      break;
     }
     if (done) { break; }
   }
