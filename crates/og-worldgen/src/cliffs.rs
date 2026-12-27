@@ -196,9 +196,12 @@ const REACH: f32 = 60.0;
 const CREST_CLIMB: f32 = 2.0;
 /// How steeply the rock comes down to its ends, and the hill that has come
 /// down behind it climbs along the strike, at least (m per m): a face tall for
-/// its length takes more. The two go together, or the rock's back would stand
-/// clear of the hill.
+/// its length takes more. The hill climbs no slower than the rock, or the
+/// rock's back would stand clear of it.
 const END_FALL: f32 = 1.0;
+/// The steepest that rock comes down where the ground eases. A face tall for
+/// its length would keep a few blocks standing alone in the hill above it.
+const ROCK_FALL: f32 = 1.6;
 /// How much steeper than [`Cliffs::slope`] ground is where a cliff stands at
 /// its full height (as a share of the tangent).
 const EASED: f32 = 1.3;
@@ -855,7 +858,7 @@ fn face(
         for &i in half {
             most = most.max((stations[i].2 / tan - 1.0) / (EASED - 1.0));
             let high = ends[i][3] - ends[i][1];
-            steep[i] = most.min(fall * from_end(i) / high.max(1e-3));
+            steep[i] = most.min(fall.min(ROCK_FALL) * from_end(i) / high.max(1e-3));
         }
     }
     let tops: Vec<f32> = (0..n)
