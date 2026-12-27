@@ -112,6 +112,8 @@ impl Default for RaycastDesc {
 /// The nearest collider a ray meets.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RaycastHit {
+    /// Kind (unknown, vertex, edge, face) and shape-local index.
+    pub feature: (u32, u32),
     pub entity: Entity,
     /// The body the collider belongs to: the entity itself, or for a
     /// compound child collider the ancestor body it is part of.
@@ -175,6 +177,50 @@ pub struct PointProjection {
     pub inside: bool,
     /// Surface material tag of the nearest collider.
     pub surface_tag: u32,
+}
+
+/// A rigid motion over the unit interval, about a local pivot.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MotionCastDesc {
+    pub shape: ShapeDesc,
+    pub position: Vec3,
+    pub rotation: Quat,
+    pub pivot: Vec3,
+    pub linear: Vec3,
+    pub angular: Vec3,
+    pub filter: QueryFilter,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct MotionCastHit {
+    pub entity: Entity,
+    pub body: Entity,
+    pub fraction: f32,
+    pub point: Vec3,
+    pub normal: Vec3,
+    pub surface_tag: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PidDesc {
+    pub position: Vec3,
+    pub rotation: Quat,
+    pub linear: Vec3,
+    pub angular: Vec3,
+    pub dt: f32,
+    pub kp: f32,
+    pub ki: f32,
+    pub kd: f32,
+    pub linear_integral: Vec3,
+    pub angular_integral: Vec3,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PidCorrection {
+    pub linear: Vec3,
+    pub angular: Vec3,
+    pub linear_integral: Vec3,
+    pub angular_integral: Vec3,
 }
 
 /// A shape swept along a direction. `max_distance` 0 means unbounded.

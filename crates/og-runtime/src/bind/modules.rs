@@ -658,6 +658,8 @@ pub(crate) fn query(world: u32) -> Result<PhysicsQuery, String> {
 
 fn raycast_hit(h: og_physics::RaycastHit) -> wire::RaycastHit {
     wire::RaycastHit {
+        feature_kind: h.feature.0,
+        feature_index: h.feature.1,
         entity: h.entity.to_bits(),
         body: h.body.to_bits(),
         point: h.point,
@@ -752,6 +754,66 @@ pub fn og_physics_project_point(
             surface_tag: p.surface_tag,
         }))
     })()
+}
+
+pub fn og_physics_cast_motion(
+    world: u32,
+    desc: Option<&[u8]>,
+) -> Result<Option<wire::MotionCastHit>, String> {
+    let d: wire::MotionCastDesc = wire::decode(desc, "desc")?;
+    let hit = query(world)?
+        .motion_cast(&og_physics::MotionCastDesc {
+            shape: shape(d.shape),
+            position: d.position,
+            rotation: d.quaternion,
+            pivot: d.pivot,
+            linear: d.linear,
+            angular: d.angular,
+            filter: filter(d.filter)?,
+        })
+        .map_err(err)?;
+    Ok(hit.map(|h| wire::MotionCastHit {
+        entity: h.entity.to_bits(),
+        body: h.body.to_bits(),
+        fraction: h.fraction,
+        point: h.point,
+        normal: h.normal,
+        surface_tag: h.surface_tag,
+    }))
+}
+
+pub fn og_physics_pid_correction(
+    world: u32,
+    entity: f64,
+    desc: Option<&[u8]>,
+) -> Result<Option<wire::PidCorrection>, String> {
+    if entity.fract() != 0.0 || !(0.0..9_007_199_254_740_992.0).contains(&entity) {
+        return Err(format!("{entity} is not an entity"));
+    }
+    let d: wire::PidDesc = wire::decode(desc, "desc")?;
+    let result = query(world)?
+        .pid_correction(
+            Entity::from_bits(entity as u64),
+            &og_physics::PidDesc {
+                position: d.position,
+                rotation: d.quaternion,
+                linear: d.linear,
+                angular: d.angular,
+                dt: d.dt,
+                kp: d.kp,
+                ki: d.ki,
+                kd: d.kd,
+                linear_integral: d.linear_integral,
+                angular_integral: d.angular_integral,
+            },
+        )
+        .map_err(err)?;
+    Ok(result.map(|r| wire::PidCorrection {
+        linear: r.linear,
+        angular: r.angular,
+        linear_integral: r.linear_integral,
+        angular_integral: r.angular_integral,
+    }))
 }
 
 fn shape_cast_hit(h: og_physics::ShapeCastHit) -> wire::ShapeCastHit {

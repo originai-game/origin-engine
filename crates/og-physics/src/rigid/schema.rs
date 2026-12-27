@@ -74,6 +74,17 @@ pub struct RigidBody {
     /// og.Collider (a body without one has its mass at its origin).
     #[reflect(name = "centerOfMass", unit = "m", tunable)]
     pub center_of_mass: Vec3,
+    /// Principal moments about the local axes, kg m². Zero derives them from the shape.
+    pub inertia: Vec3,
+    /// Move a kinematic body to the target pose over one tick instead of integrating Velocity.
+    #[reflect(name = "useTarget")]
+    pub use_target: bool,
+    /// World position at the end of the tick.
+    #[reflect(name = "targetPosition", unit = "m")]
+    pub target_position: Vec3,
+    /// World rotation at the end of the tick.
+    #[reflect(name = "targetQuaternion", default = [0, 0, 0, 1])]
+    pub target_quaternion: Quat,
     /// How fast the air carries the body, per second (0 = not at all): its
     /// velocity closes on the air's where it is (og.Wind and every
     /// og.WindMotor reaching it), so a leaf, a balloon or a sail blows
@@ -116,6 +127,10 @@ impl Default for RigidBody {
             lock: 0,
             ccd: false,
             center_of_mass: Vec3::ZERO,
+            inertia: Vec3::ZERO,
+            use_target: false,
+            target_position: Vec3::ZERO,
+            target_quaternion: Quat::IDENTITY,
             can_sleep: true,
             sleeping: false,
             dominance: 0,

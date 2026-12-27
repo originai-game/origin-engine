@@ -206,6 +206,24 @@ macro_rules! __og_host_bindings_simulation {
                     desc.as_deref(),
                 ))
             }
+            fn og_physics_cast_motion(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_cast_motion(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_physics_pid_correction(
+                &self,
+                world: u32,
+                entity: f64,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_pid_correction(
+                    world,
+                    entity,
+                    desc.as_deref(),
+                ))
+            }
             fn og_physics_cast_shape(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_physics_shape_cast(
                     world,

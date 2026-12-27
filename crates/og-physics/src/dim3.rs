@@ -5,6 +5,7 @@ use crate::schema::*;
 use crate::{ShapeKey, Shared};
 use og_core::glam::{Quat, Vec3};
 use og_core::{Error, ErrorKind, Result};
+use rapier3d::control::PidController;
 use rapier3d::parry;
 use rapier3d::parry::partitioning::{Bvh, BvhBuildStrategy};
 use rapier3d::parry::query::{Contact, ShapeCastOptions, contact};
@@ -12,6 +13,16 @@ use rapier3d::prelude as rp;
 use std::collections::BTreeMap;
 
 pub(crate) const PROFILE_NAME: &str = "3D";
+
+fn feature(f: parry::shape::FeatureId) -> (u32, u32) {
+    use parry::shape::FeatureId::*;
+    match f {
+        Unknown => (0, 0),
+        Vertex(i) => (1, i),
+        Edge(i) => (2, i),
+        Face(i) => (3, i),
+    }
+}
 
 impl crate::PhysicsSystem {
     /// Bound the actual solid pieces separately, so a gap under a branch or

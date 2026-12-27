@@ -98,6 +98,16 @@ pub struct RigidBody {
     #[og::unit(m)]
     #[og::tunable]
     pub centerOfMass: Vector3,
+    /// Principal moments about the body's local axes in kg m², independent of scale. Zero vector uses collider inertia. Otherwise supply positive x, y, z (2D uses only z).
+    pub inertia: Vector3,
+    /// On a kinematic body without a character controller, move to the target in one tick, pushing dynamic bodies. Overrides Velocity until cleared. Writing Transform still teleports.
+    pub useTarget: bool,
+    /// World position to reach this tick when useTarget is true.
+    #[og::worldspace(world)]
+    #[og::unit(m)]
+    pub targetPosition: Vector3,
+    /// World rotation to reach this tick, along the shortest arc.
+    pub targetQuaternion: Quaternion,
     /// How fast the air carries the body (0: not at all): its velocity closes on the air's where it is, og.Wind and every og.WindMotor reaching it. In still air it slows the body like linearDamping.
     #[og::min(0)]
     #[og::max(100)]
