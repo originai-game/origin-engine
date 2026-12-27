@@ -655,33 +655,31 @@ impl StagedIslandSolver {
 
         let ctx_ref = &ctx;
 
-        // Parallel build: spawn workers `1..num_workers` into a rayon scope, run worker 0
-        // inline. Non-parallel/wasm build: `num_workers == 1`, worker 0 runs inline and
-        // `StageSync` advances every stage immediately (no spawning/stealing/spinning).
-        #[cfg(feature = "parallel")]
-        rayon::in_place_scope(|scope| {
-            for worker_id in 1..num_workers {
-                scope.spawn(move |_| {
-                    // SAFETY: see `SharedCtx` and the per-stage comments in `run_worker`.
-                    unsafe {
-                        run_worker(ctx_ref, worker_id);
-                    }
-                });
-            }
-
-            // SAFETY: see `SharedCtx` and the per-stage comments in `run_worker`.
-            unsafe {
-                run_worker(ctx_ref, 0);
-            }
-        });
-
-        #[cfg(not(feature = "parallel"))]
-        {
-            debug_assert_eq!(num_workers, 1);
+        // og (PATCHED.md): a small island needs no Rayon scope even on a pool.
+        if num_workers == 1 {
             // SAFETY: single worker, so no concurrent access to the shared context.
             unsafe {
                 run_worker(ctx_ref, 0);
             }
+        } else {
+            #[cfg(not(feature = "parallel"))]
+            unreachable!("multiple workers require parallel support");
+            #[cfg(feature = "parallel")]
+            rayon::in_place_scope(|scope| {
+                for worker_id in 1..num_workers {
+                    scope.spawn(move |_| {
+                        // SAFETY: see `SharedCtx` and the per-stage comments in `run_worker`.
+                        unsafe {
+                            run_worker(ctx_ref, worker_id);
+                        }
+                    });
+                }
+
+                // SAFETY: see `SharedCtx` and the per-stage comments in `run_worker`.
+                unsafe {
+                    run_worker(ctx_ref, 0);
+                }
+            });
         }
 
         counters.solver.velocity_resolution_time.pause();

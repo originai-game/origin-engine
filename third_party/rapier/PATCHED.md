@@ -5,7 +5,7 @@ crates.io, Apache-2.0), used through the workspace's `[patch.crates-io]`. The
 two crates publish the same `src`, kept here once; their `Cargo.toml` point
 at it and leave out the examples, tests and dev-dependencies.
 
-Fourteen changes, each marked `og (PATCHED.md)` in place, the first three under
+Fifteen changes, each marked `og (PATCHED.md)` in place, the first three under
 `src/dynamics/solver/joint_constraint/`. The second and third are in
 `generic_joint_constraint_builder.rs`, whose rows solve a joint with a
 multibody's link at either end; the world counts as one as soon as a
@@ -93,6 +93,9 @@ multibody hangs from it.
   ball toward the cube beside it. Unpatched, a ball that lies on an edge of
   several cubes is pushed along it from their seam: one that lay still on steps
   for a minute rolled 7 m down them.
+- `src/dynamics/solver/staged_island_solver/{init,sync}.rs`: a single worker
+  takes each stage's range in order, without a Rayon scope, stealing cursors
+  or atomic read-modify-write operations. The multi-worker stages are unchanged.
 
 We keep this copy ourselves; nothing is sent upstream. Drop it when a release
-has all fourteen.
+has all fifteen.
