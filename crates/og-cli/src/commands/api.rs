@@ -389,7 +389,13 @@ Re-cook existing GLB and glTF sources with `og cook` when upgrading. Sources wit
                     .filter(|e| e.factory == name)
                     .map(|e| e.text.as_str())
                     .collect();
-                body = body.replacen("Checked `file[", &format!("{shown}Checked `file["), 1);
+                // Before the declaration; a scene, prefab or table prints its schema.
+                let at = ["Checked `file[", "```json"]
+                    .iter()
+                    .find_map(|t| body.find(t));
+                if let Some(at) = at {
+                    body.insert_str(at, &shown);
+                }
             }
             let query = if kind == "file" {
                 format!("file:{name}")
