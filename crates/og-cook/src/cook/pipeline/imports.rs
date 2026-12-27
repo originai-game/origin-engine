@@ -25,6 +25,10 @@ pub(crate) struct Settings {
     pub streets: Vec<crate::cook::systems::district::terrain::DistrictStreets>,
     /// Imported animation libraries share the same captured model boundary.
     pub libraries: Arc<std::sync::OnceLock<BTreeMap<String, crate::cook::anim::Library>>>,
+    /// A sound file's rate, channels and samples, read once ([`Source::sound_shape`]).
+    ///
+    /// [`Source::sound_shape`]: crate::cook::Source::sound_shape
+    pub sound_shape: std::sync::OnceLock<Result<(u32, u32, u64), String>>,
 }
 
 impl Settings {
@@ -268,8 +272,7 @@ pub(crate) fn outputs(s: &crate::cook::Source) -> Result<BTreeMap<String, String
             }
         }
     } else if s.kind == &audio::SOUND {
-        let (rate, channels, frames) =
-            audio::shape(s.settings.source().expect("import input"), &s.bytes)?;
+        let (rate, channels, frames) = s.sound_shape()?;
         let settings = audio::SoundSettings::from_input(s.settings.sound())?;
         out.extend(
             settings

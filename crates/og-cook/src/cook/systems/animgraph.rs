@@ -2,6 +2,7 @@
 use super::*;
 use og_anim::GraphSource;
 use og_blob::BlobWriter;
+use std::collections::btree_map::Entry;
 
 pub(crate) static GRAPH: KindDef = KindDef {
     name: "animgraph",
@@ -52,6 +53,8 @@ fn plan<'a>(
             .as_ref()
             .ok_or("animation graph requires file.animgraph")?;
         let mut deps = Vec::new();
+        // A model binds many clips: its names and stamp are read once.
+        let mut read = BTreeMap::new();
         for b in &graph.bindings {
             let source = cx
                 .sources
@@ -69,14 +72,24 @@ fn plan<'a>(
                     b.name, b.source
                 )
             })?;
-            let settings = anim_settings(source)?;
-            let names = anim::clip_names(
-                g,
-                &settings,
-                cx.assets_dir,
-                source.settings.libraries.get(),
-                cx.rigs,
-            )?;
+            let (names, stamp) = match read.entry(&b.source) {
+                Entry::Occupied(e) => e.into_mut(),
+                Entry::Vacant(e) => {
+                    let settings = anim_settings(source)?;
+                    let names = anim::clip_names(
+                        g,
+                        &settings,
+                        cx.assets_dir,
+                        source.settings.libraries.get(),
+                        cx.rigs,
+                    )?;
+                    let mut stamp = source.hash.to_le_bytes().to_vec();
+                    stamp.extend_from_slice(
+                        anim::dependencies(cx.assets_dir, &settings, cx.rigs, source).as_bytes(),
+                    );
+                    e.insert((names, stamp))
+                }
+            };
             if !names.contains(&b.clip) {
                 return Err(format!(
                     "bind '{}': '{}' has no clip '{}'; available: {}",
@@ -86,10 +99,7 @@ fn plan<'a>(
                     names.join(", ")
                 ));
             }
-            deps.extend_from_slice(&source.hash.to_le_bytes());
-            deps.extend_from_slice(
-                anim::dependencies(cx.assets_dir, &settings, cx.rigs, source).as_bytes(),
-            );
+            deps.extend_from_slice(stamp);
         }
         Ok((graph.to_bytes(), deps))
     })();

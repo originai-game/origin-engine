@@ -241,6 +241,12 @@ impl Source {
 type WholeTexture = std::sync::OnceLock<Result<(Vec<u8>, Vec<String>), CookError>>;
 
 impl Source {
+    /// A sound file's shape ([`audio::shape`]): a compressed one is decoded for it.
+    pub(crate) fn sound_shape(&self) -> Result<(u32, u32, u64), String> {
+        let read = || audio::shape(&self.path.to_string_lossy(), &self.bytes);
+        self.settings.sound_shape.get_or_init(read).clone()
+    }
+
     /// The whole chain of a streamed texture, cooked by `cook` once per
     /// image and stamp however many outputs ask (the tail and `#mips`).
     fn whole_texture(

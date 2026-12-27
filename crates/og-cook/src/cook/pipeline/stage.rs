@@ -631,30 +631,18 @@ fn relax_motion(
         return Ok(());
     }
     let deps = anim::dependencies(&assets_root(source), &settings, rigs, source);
-    let store = texture_cache.map(|p| cache::Store::new(p.to_owned()));
-    let key = cache::key(
-        &[Area::Model, Area::Anim],
+    let relaxed = model::skin_report::kept(
+        texture_cache,
         "relax-motion",
         &[&source.hash.to_le_bytes(), deps.as_bytes()],
-    );
-    let kept = store
-        .as_ref()
-        .and_then(|s| s.action(&key))
-        .and_then(|(bytes, _)| model::skin_report::Relaxed::from_bytes(&bytes));
-    let relaxed = match kept {
-        Some(relaxed) => relaxed,
-        None => {
+        || {
             let (clips, _) =
                 anim::additional_clips(source, &MeshOptions::default(), &settings, rigs)
                     .map_err(|e| e.0)?;
             let g = source.gltf.as_ref().expect("imported model");
-            let relaxed = model::skin_report::relax(g, rigs, settings.rig.as_deref(), &clips)?;
-            if let Some(store) = &store {
-                let _ = store.put_action(&key, &relaxed.to_bytes(), &[]);
-            }
-            relaxed
-        }
-    };
+            model::skin_report::relax(g, rigs, settings.rig.as_deref(), &clips)
+        },
+    )?;
     let g = source.gltf.as_mut().expect("imported model");
     model::skin_report::apply(g, relaxed)?;
     let mut h = StableHasher::new();
@@ -698,6 +686,10 @@ fn import_source(
     files: &model::ModelFiles,
 ) -> Option<Made> {
     let mut made = Made::default();
+    // Read here, beside the other sources, for the author and plan stages.
+    if s.kind == &audio::SOUND && s.settings.input.is_some() {
+        let _ = s.sound_shape();
+    }
     let assets = assets_root(s);
     let base = s
         .rel
@@ -942,7 +934,12 @@ fn import_source(
                 let relaxed = (|| {
                     if relax_enabled(s) {
                         let settings = anim_settings(s)?;
-                        model::skin_report::repair(&mut g, rigs, settings.rig.as_deref(), &[])?;
+                        model::skin_report::repair(
+                            &mut g,
+                            rigs,
+                            settings.rig.as_deref(),
+                            texture_cache,
+                        )?;
                     }
                     Ok::<_, String>(())
                 })();

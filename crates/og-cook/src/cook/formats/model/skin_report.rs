@@ -4,9 +4,14 @@
 //! down the hierarchy. They are stress tests, not animations.
 
 use super::{GltfSource, Mat4, Quat, Vec3, node_order};
-use crate::cook::anim::Rigs;
+use crate::cook::{
+    anim::Rigs,
+    cache::{self, Store},
+};
 use og_anim::{HumanoidMap, NONE, SkeletonAsset, SkeletonNode, Trs};
+use og_bundle::format::Area;
 use std::collections::BTreeMap;
+use std::path::Path;
 
 mod relax;
 
@@ -401,7 +406,7 @@ pub(in crate::cook) fn repair(
     src: &mut GltfSource,
     rigs: &Rigs,
     rig: Option<&str>,
-    clips: &[og_anim::ClipAsset],
+    cache: Option<&Path>,
 ) -> Result<(), String> {
     if !src
         .doc
@@ -410,9 +415,36 @@ pub(in crate::cook) fn repair(
     {
         return Err("relaxSkin needs a skinned mesh: export the character with joints and weights, or remove relaxSkin for a rigid model".into());
     }
-    let relaxed = relax(src, rigs, rig, clips)?;
-    src.skin_rig_hash = rig.and_then(|id| rigs.maps.get(id).map(|rig| rig.hash));
+    let rig_hash = rig.and_then(|id| rigs.maps.get(id).map(|rig| rig.hash));
+    let json = serde_json::to_vec(&src.json).map_err(|e| e.to_string())?;
+    let rig_part = format!("{rig:?} {rig_hash:?}");
+    let mut inputs = vec![json.as_slice(), rig_part.as_bytes()];
+    inputs.extend(src.buffers.iter().map(|b| b.0.as_slice()));
+    let relaxed = kept(cache, "relax-skin", &inputs, || relax(src, rigs, rig, &[]))?;
+    src.skin_rig_hash = rig_hash;
     apply(src, relaxed)
+}
+
+/// What `make` found for `inputs`, from the cook's cache when it holds it.
+pub(in crate::cook) fn kept(
+    cache: Option<&Path>,
+    word: &str,
+    inputs: &[&[u8]],
+    make: impl FnOnce() -> Result<Relaxed, String>,
+) -> Result<Relaxed, String> {
+    let Some(store) = cache.map(|p| Store::new(p.to_owned())) else {
+        return make();
+    };
+    let key = cache::key(&[Area::Model, Area::Anim], word, inputs);
+    if let Some(relaxed) = store
+        .action(&key)
+        .and_then(|(bytes, _)| Relaxed::from_bytes(&bytes))
+    {
+        return Ok(relaxed);
+    }
+    let relaxed = make()?;
+    let _ = store.put_action(&key, &relaxed.to_bytes(), &[]);
+    Ok(relaxed)
 }
 
 /// What relaxing found: its notes, and the weights that replace a primitive's.

@@ -711,7 +711,7 @@ fn plan_sound<'a>(
     let source_shape = if s.path.extension().is_some_and(|ext| ext == "ts") {
         s.input::<PcmInput>().and_then(|pcm| pcm.shape())
     } else {
-        shape(&s.path.to_string_lossy(), &s.bytes)
+        s.sound_shape()
     };
     let chunking = source_shape
         .ok()
