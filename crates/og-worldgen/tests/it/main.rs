@@ -940,7 +940,7 @@ fn ribs_of_rock_stand_out_of_a_high_cliffs_apron() {
     use og_worldgen::cliffs::{Cliffs, cliffs};
     let region = Region {
         start: [0, 0],
-        size: [201, 241],
+        size: [201, 641],
         halo: 0,
     };
     // 120 m at 60 degrees between two levels.
@@ -974,7 +974,7 @@ fn ribs_of_rock_stand_out_of_a_high_cliffs_apron() {
     let w = region.columns();
     // Where the hill was cut down to the apron, clear of its ends and its wall.
     let (mut scree, mut rock) = (0, 0);
-    for r in 60..180 {
+    for r in 60..580 {
         for c in 64..80 {
             let i = r * w + c;
             assert!(after.data[i] <= before.data[i] + 1e-3, "filled at {c}, {r}");
@@ -991,8 +991,48 @@ fn ribs_of_rock_stand_out_of_a_high_cliffs_apron() {
             rock += usize::from(slope > 44.0 && built.aprons[i] < 0.1);
         }
     }
-    assert!(scree > 400, "scree on {scree} samples");
-    assert!(rock > 40, "rock on {rock} samples");
+    assert!(scree > 1500, "scree on {scree} samples");
+    assert!(rock > 150, "rock on {rock} samples");
+
+    // Each is a ridge, none a cone alone. The hill is alike all along, so the
+    // scree at each distance from the cliff lies as high as the lowest there.
+    let mut raised = std::collections::BTreeSet::new();
+    for c in 62..100 {
+        let low = (60..580)
+            .map(|r| after.data[r * w + c])
+            .fold(f32::MAX, f32::min);
+        raised.extend(
+            (60..580)
+                .filter(|r| after.data[r * w + c] > low + 0.6)
+                .map(|r| (c, r)),
+        );
+    }
+    let mut ribs = 0;
+    while let Some(first) = raised.pop_first() {
+        let mut rib = vec![first];
+        let mut k = 0;
+        while k < rib.len() {
+            let (c, r) = rib[k];
+            for at in (c - 1..c + 2).flat_map(|c| (r - 1..r + 2).map(move |r| (c, r))) {
+                if raised.remove(&at) {
+                    rib.push(at);
+                }
+            }
+            k += 1;
+        }
+        // What runs on past the stretch looked at is not whole.
+        if rib.iter().any(|&(_, r)| r == 60 || r == 579) {
+            continue;
+        }
+        let far = |a: &(usize, usize), b: &(usize, usize)| {
+            let (x, z) = (a.0.abs_diff(b.0) as f32, a.1.abs_diff(b.1) as f32);
+            (x * x + z * z).sqrt()
+        };
+        let long = (rib.iter().flat_map(|a| rib.iter().map(|b| far(a, b)))).fold(0.0, f32::max);
+        assert!(long > 9.0, "a cone {long} m across at {first:?}");
+        ribs += 1;
+    }
+    assert!(ribs > 0);
 }
 
 /// The rock laid back over a crest is level, the taller scarp that stands on
