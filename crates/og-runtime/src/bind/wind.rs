@@ -111,6 +111,10 @@ impl AirLayouts {
 /// Carries the gusts on by this tick's wind (og.WindState): before anything
 /// reads the air, and only once a wind blows.
 pub(crate) fn before_tick(eng: &crate::engine::Engine, world: &mut World) {
+    // The tick a save was taken in carried them on before it was.
+    if world.resumes() {
+        return;
+    }
     let layouts = AirLayouts::of(eng);
     let (wind, was) = layouts.read(&Reader::World(world)).unwrap_or_default();
     let step = wind.velocity.as_dvec3() * world.time_scale().seconds(&world.time());
