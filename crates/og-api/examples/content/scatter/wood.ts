@@ -34,9 +34,10 @@ export default file.scatter({
   stands: [{
     seed: 5, years: 90,
     species: [
-      // Pine: slow, tall and long-lived; young ones bear a little shade.
+      // Pine: slow, tall and long-lived; young ones bear a little shade. The
+      // young one's model stands at its own size, 0.35 of a grown pine.
       {
-        forms: [{ from: 0, kind: 1 }, { from: 0.45, kind: 0 }], snag: 2,
+        forms: [{ from: 0, kind: 1, size: 0.35 }, { from: 0.45, kind: 0 }], snag: 2,
         crown: 3.6, height: 14, growth: 18, life: 140, shade: 0.45, seeds: 0.8, arrival: 0.3, spread: 12,
         habitat: [...GROUND],
       },
