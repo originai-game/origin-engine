@@ -60,7 +60,7 @@ pub(crate) const PART_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBu
 };
 
 /// All of it: longer ago, and longer to come, than any water falls.
-pub(super) const WHOLE: [f32; 2] = [-1e6, 1e6];
+pub(in crate::systems::water) const WHOLE: [f32; 2] = [-1e6, 1e6];
 
 /// The seconds of its water a curtain breaks up over where a fluid's begins
 /// or ends, CURTAIN_PART in water_curtain.wgsl: the first of a fluid falls

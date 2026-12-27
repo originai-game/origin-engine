@@ -95,6 +95,7 @@ fn wakes_of(w: og_physics::Wakes, place: Vec2, waves: Vec<og_env::stir::WaveTile
         dt: w.dt,
         waves,
         drips: w.drips,
+        plunges: w.plunges.into(),
         ticks: w
             .ticks
             .into_iter()
@@ -225,6 +226,7 @@ fn body(w: &record::Water, transform: Mat4, optics: WaterOptics, form: WaterForm
         },
         underwater: w.underwater,
         disturbance: w.disturbance.max(0.0),
+        splash: w.splash.max(0.0),
         soaked: 0.0,
         form,
         heights: None,

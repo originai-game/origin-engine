@@ -92,6 +92,7 @@ pub(crate) struct WaterRenderer {
     pub(super) falls_frame: FallsFrame,
     pub(super) splashes: super::splash::Splashes,
     pub(super) parted: super::parted::Parted,
+    pub(super) plunges: super::plunge::Plunges,
     pub(super) disturbance: Disturbance,
     pub(super) stir: Vec<Stir>,
     /// The caustics' pass, made with the first frame with caustics (none in
@@ -141,6 +142,7 @@ impl WaterRenderer {
             falls_frame: FallsFrame::default(),
             splashes: Default::default(),
             parted: Default::default(),
+            plunges: Default::default(),
             disturbance: Disturbance::new(compute),
             stir: Vec::new(),
             caustics: None,
@@ -211,11 +213,14 @@ impl WaterRenderer {
         if bodies.iter().any(|b| !clip_drawn(b)) {
             start(Geometry::Mesh);
         }
-        if bodies
-            .iter()
-            .any(|b| matches!(&b.form, WaterForm::River(r) if !r.course.falls().is_empty()))
-        {
+        let falls =
+            |b: &WaterBody| matches!(&b.form, WaterForm::River(r) if !r.course.falls().is_empty());
+        let falls = bodies.iter().any(falls);
+        // What falls in throws its curtain up at once.
+        if falls || bodies.iter().any(|b| b.wakes.is_some()) {
             cell(&self.pipelines.curtain, marked).start();
+        }
+        if falls {
             cell(&self.pipelines.mist, marked).start();
         }
         // The underwater option alone doesn't mean the waterline is in
@@ -287,12 +292,15 @@ impl WaterRenderer {
             .spray(scene, eye, quality.spray, &mut self.falls_frame.spray);
         self.splash(scene, quality.spray);
         self.part(scene, eye, quality.spray);
+        self.plunge(device, queue, scene, eye);
+        self.plunge_drops(scene, eye, quality.spray);
         &self.falls_frame.spray
     }
 
     /// Step 1 of a frame that sees no water.
     pub(crate) fn no_spray(&mut self) -> &[crate::particles::InternalSystem] {
         self.falls_frame = FallsFrame::default();
+        self.plunges = Default::default();
         &[]
     }
 

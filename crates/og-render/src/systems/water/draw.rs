@@ -144,7 +144,9 @@ impl WaterRenderer {
 
     pub(crate) fn has_over(&self, draws: &[WaterDraw]) -> bool {
         !draws.is_empty()
-            && (!self.falls_frame.draws.is_empty() || draws.iter().any(|d| d.waterline))
+            && (!self.falls_frame.draws.is_empty()
+                || !self.plunges.is_empty()
+                || draws.iter().any(|d| d.waterline))
     }
 
     /// Composited after opaque media: the mist and curtains take the path
@@ -168,6 +170,14 @@ impl WaterRenderer {
                 calls += self
                     .falls
                     .draw(pass, &self.falls_frame, d.body, curtain, mist);
+            }
+        }
+        if !self.plunges.is_empty()
+            && let Some(curtain) = pick(&self.pipelines.curtain, marked)
+        {
+            for d in draws {
+                pass.set_bind_group(1, &d.group, &[]);
+                calls += self.plunges.draw(pass, d.body, curtain);
             }
         }
         if draws.iter().any(|d| d.waterline)
