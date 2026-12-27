@@ -111,6 +111,9 @@
     "@tsrs/linux-x64-musl": "7.1.0-beta.tsrs5",
     "@tsrs/win32-x64": "7.1.0-beta.tsrs5"
   },
+  "devDependencies": {
+    "webgpu": "0.6.2"
+  },
   "scripts": {
     "build": "sh scripts/build.sh",
     "typecheck": "bun scripts/typecheck.ts",
