@@ -11,7 +11,7 @@ use serde_json::Value;
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BriefReq {
-    /// What to draw: `uiScreen` (a whole screen, to design first), `uiPart` and `uiState` (its pieces), `sprite`, `prop`, `character`, `icon`, `logo`, `keyArt`, `texture`, `effect` (one beat of a visual effect, over a picture of the game given as --reference: key art, a render or a screenshot: one image each for its gathering, the instant it strikes, its burst and what it leaves, which `og preview vfx --keys` then sets over the effect), `effectPart` (one flame, puff, slash or crack to build it from, grey on black: read it with `channel: "red"` in file.effect's `main` and colour it with `ramp`) or another art kind (a wrong one lists them all); or `audio`, or `materials`.
+    /// What to draw: `scene` (the place a scene plays in, to design first: what is asked for, then what such a picture holds with the entries of `og api show` that draw each), `uiScreen` (a whole screen, to design first), `uiPart` and `uiState` (its pieces), `sprite`, `prop`, `character`, `icon`, `logo`, `keyArt`, `texture`, `effect` (one beat of a visual effect, over a picture of the game given as --reference: key art, a render or a screenshot: one image each for its gathering, the instant it strikes, its burst and what it leaves, which `og preview vfx --keys` then sets over the effect), `effectPart` (one flame, puff, slash or crack to build it from, grey on black: read it with `channel: "red"` in file.effect's `main` and colour it with `ramp`) or another art kind (a wrong one lists them all); or `audio`, or `materials`.
     pub target: String,
     /// Subject description (or material library `.ts` path for `"materials"`).
     #[serde(default)]
@@ -53,7 +53,7 @@ impl Action for BriefAction {
 
     const NAME: &'static str = "brief";
     const CLI_PATH: &'static str = "brief";
-    const SUMMARY: &'static str = "Prompt for drawing a thing before building it: a screen, each beat of an effect, a character, a texture; or a sound";
+    const SUMMARY: &'static str = "Prompt for drawing a thing before building it: a scene and what draws each thing in it, a screen, each beat of an effect, a character, a texture; or a sound";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[
         PositionalArg {
