@@ -3783,6 +3783,8 @@ pub enum PlantKind {
     pine,
     /// A mountain fir with widely separated, spreading tiers and short needle sprays.
     fir,
+    /// A narrow spruce about 16 m: close tiers that come down off the stem and lift at their ends, scaly bark.
+    spruce,
     /// A ringed stem crowned by long arching fronds.
     palm,
     /// A tall ringed cane with short leafy shoots.
