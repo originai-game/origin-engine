@@ -55,6 +55,8 @@ export function SiegeHud() {
   /** The night's three phases: at the gate, through the wall, and the Bellbreaker. */
   const phase = () => (duel() ? 2 : open() ? 1 : 0);
   const small = () => touch() || short();
+  /** The moves are named, and as large as they were drawn, where the row has room for it beside the captain; a phone's are cut down. */
+  const roomy = () => !small() && viewport().width >= 1150;
 
   // Each blow he takes shakes the medallion.
   const hits = createSignal(0);
@@ -79,7 +81,7 @@ export function SiegeHud() {
     <>
     <Show when={!over() && life() > 0 && life() <= CAPTAIN.health * 0.25}><View part="dying" class="absolute inset-0" /></Show>
     <Hud stack={screens} hidden={over() || casting()} pause={t("shell.pause")} move="rig.move" look="rig.look" thumb={{ part: "thumb" }}
-      actions={() => [...ACTIONS, ...ORDERS].map((a) => ({ ...a, showName: true, icon: a.action === "shield" && setting() ? ICON.set : a.action === "barrage" && !loaded() ? ICON.spent : a.icon, label: t(a.label) }))}
+      actions={() => [...ACTIONS, ...ORDERS].map((a) => ({ ...a, size: roomy() ? a.size : Math.round(a.size * 0.56), showName: roomy(), icon: a.action === "shield" && setting() ? ICON.set : a.action === "barrage" && !loaded() ? ICON.spent : a.icon, label: t(a.label) }))}
       topStart={() => (
         <View class="flex-row items-center gap-x-2">
           <Plate part={ward()} height={small() ? 46 : 72} />
