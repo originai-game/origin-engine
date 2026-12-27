@@ -386,10 +386,11 @@ export default file.import({ kind: "model", source: "assets/models/walker.glb" }
   }
 }, 360_000);
 
+// Two seconds: a pass is timed alone in one frame of thirty, past the first five.
 gpuTest("a playtest over its frame budget fails, naming the timing and its ceiling", () => {
   writeFileSync(join(game, "tests/over.og.ts"), `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-test("frames", async () => { expect((await runPlaytest({ commands: "wait:0.5;quit", budget: { frameMs: { p95: 0.001 }, gpuPasses: { tonemap: { p95: 0.001 } } } })).quit).toBe(true); });`);
+test("frames", async () => { expect((await runPlaytest({ commands: "wait:2;quit", budget: { frameMs: { p95: 0.001 }, gpuPasses: { tonemap: { p95: 0.001 } } } })).quit).toBe(true); });`);
   try {
     const r = Bun.spawnSync([ogBin(), "test", game, "--json"], { cwd: repo, env: { ...env, OG_RENDERER: process.env.OG_RENDERER ?? "hardware" } });
     const over = lines(new TextDecoder().decode(r.stdout)).find((e) => e.playtest === "over") as Record<string, any>;
