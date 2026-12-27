@@ -18,7 +18,7 @@
 //! overlap at a junction they meet halfway.
 
 use crate::ground::{At, Ground};
-use crate::pavement::{Pavement, Road};
+use crate::pavement::{Pavement, Road, between};
 use crate::region::{Field, Lattice};
 use crate::spline::{Line, Profile, inside, smooth};
 use crate::surface::{Spread, Surface};
@@ -958,7 +958,7 @@ impl<'a> Grader<'a> {
 
     /// The height of the earlier line whose bed a bed `own` metres either
     /// side of (`x`, `z`) overlaps (off its bridges), the nearest if
-    /// several do.
+    /// several do; between two legs of it about as near, a height between.
     fn level_under(&self, x: f64, z: f64, own: f64) -> Option<f64> {
         let mut best: Option<(f64, f64)> = None;
         for Road {
@@ -969,6 +969,9 @@ impl<'a> Grader<'a> {
         } in self.laid.roads()
         {
             let half = section.half();
+            // Each leg under it, by its nearest place.
+            let mut legs: Vec<(f64, f64)> = Vec::new();
+            let mut on = false;
             for w in line.stations.windows(2) {
                 let (a, b) = (&w[0], &w[1]);
                 let (dx, dz) = (b.at[0] - a.at[0], b.at[2] - a.at[2]);
@@ -981,12 +984,22 @@ impl<'a> Grader<'a> {
                 let (ox, oz) = (x - a.at[0] - dx * t, z - a.at[2] - dz * t);
                 let d = (ox * ox + oz * oz).sqrt();
                 let along = a.distance + (b.distance - a.distance) * t;
-                if d <= half + own
-                    && inside(bridges, along).is_none()
-                    && best.is_none_or(|(e, _)| d < e)
-                {
-                    best = Some((d, a.at[1] + (b.at[1] - a.at[1]) * t));
+                let under = d <= half + own && inside(bridges, along).is_none();
+                if under {
+                    let here = (d, a.at[1] + (b.at[1] - a.at[1]) * t);
+                    match legs.last_mut() {
+                        Some(leg) if on && d < leg.0 => *leg = here,
+                        Some(_) if on => {}
+                        _ => legs.push(here),
+                    }
                 }
+                on = under;
+            }
+            let near = legs.iter().map(|l| l.0).fold(f64::INFINITY, f64::min);
+            if let Some(y) = between(&legs)
+                && best.is_none_or(|(e, _)| near < e)
+            {
+                best = Some((near, y));
             }
         }
         best.map(|(_, y)| y)

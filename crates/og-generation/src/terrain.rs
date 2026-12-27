@@ -138,6 +138,7 @@ pub fn terrain_recipe(
                         ford: r.cost.ford_cost,
                         bridge: r.cost.bridge,
                         bridge_cost: r.cost.bridge_cost,
+                        radius: r.cost.radius,
                     },
                     loops: r.loops,
                     simplify: r.simplify,

@@ -1415,6 +1415,7 @@ impl Stage for RoadsStage {
             ford,
             bridge,
             bridge_cost,
+            radius,
         } = cost;
         h.write_u32(*step);
         h.write_u32(*reach);
@@ -1429,6 +1430,7 @@ impl Stage for RoadsStage {
                 *ford,
                 *bridge,
                 *bridge_cost,
+                *radius,
                 *loops,
                 *simplify,
                 *ford_at,
