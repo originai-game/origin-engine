@@ -660,14 +660,12 @@ fn a_sets_trees_shade_the_ground_and_roads_are_near_beside_it() {
         Instance::new(Vec3::new(x, 0.0, 6.0), q, Vec3::splat(scale), 3, 0)
     };
     let up = glam::Quat::IDENTITY;
-    let set = InstanceSet {
-        origin: [0.0; 3],
-        instances: vec![
-            tree(-10.0, 1.0, up),
-            tree(4.0, 0.2, up),
-            tree(14.0, 1.0, glam::Quat::from_rotation_x(1.5)),
-        ],
-    };
+    let trees = vec![
+        tree(-10.0, 1.0, up),
+        tree(4.0, 0.2, up),
+        tree(14.0, 1.0, glam::Quat::from_rotation_x(1.5)),
+    ];
+    let set = InstanceSet::new([0.0; 3], trees);
     let inputs = Inputs {
         model: Mat4::IDENTITY,
         layout: TerrainLayout {
