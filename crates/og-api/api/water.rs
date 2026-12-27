@@ -165,7 +165,7 @@ pub struct Lake {
     pub exposure: f32,
 }
 
-/// An og.Water's form: a river along a path (og.path; its heights the water's level), width across, its current speed mid-stream slowing to nothing at the banks; og.Buoyancy bodies drift with it in the tick. Where the path drops steeper than 45 degrees the water falls: the renderer draws the curtain, the plunge pool, the mist and the spray. A dam or a sill in its bed holds it back wherever it is thicker than 1/32 of the width there (down to 1/128 where the river is short enough to be solved finer); a thinner one may leak. Needs an og.Water on the same entity.
+/// An og.Water's form: a river along a path (og.path; its heights the water's level), width across, its current speed mid-stream slowing to nothing at the banks; og.Buoyancy bodies drift with it in the tick. Where the path drops steeper than 45 degrees, and farther than the water is deep (1/10 of the width), the water falls: the renderer draws the curtain, the plunge pool, the mist and the spray. A dam or a sill in its bed holds it back wherever it is thicker than 1/32 of the width there (down to 1/128 where the river is short enough to be solved finer); a thinner one may leak. Needs an og.Water on the same entity.
 #[og::aliases("stream, creek, waterfall, rapids, canal")]
 #[og::component]
 #[og::split(world3d)]

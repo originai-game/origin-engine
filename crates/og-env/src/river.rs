@@ -13,10 +13,13 @@
 //! Hydraulics*, 1959, §8-1), here (1 − a²)^¼ of the speed for `a` the share
 //! of the half width from the centre.
 //!
-//! **Falls.** Where the course drops more than it runs between two points
-//! and at least [`FALL_DROP`], the water leaves the first as a jet and
-//! lands at the second ([`Fall`]): the worldgen's water stage lays every
-//! fall as one such step, lip to where its jet lands. A fall's heading is
+//! **Falls.** Where the course drops more than it runs between two points,
+//! at least [`FALL_DROP`] and past the bed of its lip, the water leaves the
+//! first as a jet and lands at the second ([`Fall`]): the worldgen's water
+//! stage lays every fall as one such step, lip to where its jet lands. A
+//! step the water below stands higher than is drowned: no air gets under the
+//! water, which runs on down over it as one surface, solved and drawn as
+//! any rapid's (Chow 1959, §14-2). A fall's heading is
 //! the course's direction leaving the point it lands at: the way the channel
 //! below it runs, and its mist and spray are carried.
 
@@ -314,13 +317,11 @@ impl River {
         // half as much again (Chow 1959, §3-3).
         for fall in river.falls() {
             let i = fall.point;
-            if let Some(flow) = river.flows[i].filter(|&flow| flow > 0.0) {
-                let q = flow / (LIP_SHARE * river.widths[i]);
-                let head = 1.5 * og_core::math::pow(q * q / 9.81, 1.0 / 3.0);
-                if head < river.depths[i] {
-                    river.depths[i] = head;
-                    river.speeds[i] = q / head;
-                }
+            if let Some((head, q)) = river.head(i)
+                && head < river.depths[i]
+            {
+                river.depths[i] = head;
+                river.speeds[i] = q / head;
             }
         }
         river.channels = channel::solve(&river, bed);
@@ -651,13 +652,23 @@ impl River {
         &self.depths
     }
 
+    /// The head over point `i`'s bed that the water known to pass it goes
+    /// over a lip at (m), and that water over a metre of its middle (m²/s).
+    fn head(&self, i: usize) -> Option<(f32, f32)> {
+        let flow = self.flows[i].filter(|&flow| flow > 0.0)?;
+        let q = flow / (LIP_SHARE * self.widths[i]);
+        Some((1.5 * og_core::math::pow(q * q / 9.81, 1.0 / 3.0), q))
+    }
+
     /// Its falls, in order down the course.
     pub fn falls(&self) -> Vec<Fall> {
         let p = &self.points;
         (0..p.len().saturating_sub(1))
             .filter(|&i| {
                 let drop = p[i].y - p[i + 1].y;
-                drop >= FALL_DROP && drop >= p[i].xz().distance(p[i + 1].xz())
+                let over = self.head(i).map_or(f32::INFINITY, |(head, _)| head);
+                drop >= FALL_DROP.max(self.depths[i].min(over))
+                    && drop >= p[i].xz().distance(p[i + 1].xz())
             })
             .map(|i| {
                 let below = p.get(i + 2).copied().unwrap_or(p[i + 1]);
@@ -887,6 +898,44 @@ fn a_drop_sampled_finer_than_it_is_high_is_one_fall() {
     let river = River::new(&gentle, 4.0, 1.5).unwrap();
     assert_eq!(river.points(), gentle);
     assert!(river.falls().is_empty());
+}
+
+#[test]
+fn a_step_its_pool_drowns_is_no_fall() {
+    // The same metre down, under water that stands 0.6 m over the lip and
+    // under 1.5 m of it, which the pool below holds up.
+    let over = |depth: f32, flow: Option<f32>| {
+        let stations = [(0.0, 1.0), (30.0, 1.0), (30.5, 0.0), (60.0, 0.0)].map(|(x, y)| Station {
+            at: Vec3::new(x, y, 0.0),
+            width: 16.0,
+            speed: 1.5,
+            white: 0.0,
+            depth,
+            flow,
+        });
+        River::stations(&stations).unwrap()
+    };
+    assert_eq!(over(0.6, None).falls().len(), 1);
+    let mut river = over(1.5, None);
+    assert!(river.falls().is_empty());
+    // A deep channel that little water runs down falls all the same.
+    assert_eq!(over(1.5, Some(8.0)).falls().len(), 1);
+    // The surface runs on down over the step and stands in the pool below.
+    for _ in 0..1200 {
+        river.advance(1.0 / 60.0);
+    }
+    let level = |x: f32| river.at(Vec2::new(x, 0.0)).unwrap().level;
+    assert!(
+        level(20.0) > level(32.0) + 0.3,
+        "{} {}",
+        level(20.0),
+        level(32.0)
+    );
+    let steepest = (0..80).map(|k| 26.0 + 0.1 * k as f32);
+    let steepest = steepest
+        .map(|x| level(x) - level(x + 0.1))
+        .fold(0.0, f32::max);
+    assert!(steepest < 0.3, "{steepest}");
 }
 
 #[test]
