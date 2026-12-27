@@ -1057,39 +1057,30 @@ impl state::Commands {
 }
 
 /// A `screenshot` pass by name: `final`, the frame as played, or a view of
-/// the same tick's scene: `normal`, `lighting`, or an
-/// `og_render_data::DebugView` that draws by its own name (`clay`,
-/// `albedo`, `cascades`, ...).
+/// the same tick's scene that draws, by the name `og.debug.setView` takes.
 #[cfg(not(feature = "publish"))]
 fn shot_pass(name: &str) -> Result<(&'static str, DebugView), String> {
-    let view = match name {
-        "final" => return Ok(("final", DebugView::None)),
-        "wire" => DebugView::Wireframe,
-        "normal" => DebugView::Normals,
-        "lighting" => DebugView::DirectLight,
-        other => DebugView::from_name(other).unwrap_or(DebugView::None),
-    };
-    // A view no surface draws would write the unsupported checker.
-    if !view.draws() {
-        let views: Vec<&str> = DebugView::ALL
-            .iter()
-            .filter(|v| v.draws())
-            .map(|v| v.as_str())
-            .collect();
-        return Err(format!(
-            "no pass '{name}' draws; a pass is final, normal, lighting or a view: {}",
-            views.join(", ")
-        ));
+    if name == "final" {
+        return Ok(("final", DebugView::None));
     }
-    let alias = match name {
-        "normal" => "normal",
-        "lighting" => "lighting",
-        _ => view.as_str(),
-    };
-    Ok((alias, view))
+    // A view no surface draws would write the unsupported checker.
+    match DebugView::from_name(name).filter(|v| v.draws()) {
+        Some(view) => Ok((view.as_str(), view)),
+        None => {
+            let views: Vec<&str> = DebugView::ALL
+                .iter()
+                .filter(|v| v.draws())
+                .map(|v| v.as_str())
+                .collect();
+            Err(format!(
+                "no pass '{name}' draws; a pass is final or a view: {}",
+                views.join(", ")
+            ))
+        }
+    }
 }
 
-/// `shots/heavy.png` as pass `wire`'s file: `shots/heavy.wire.png`.
+/// `shots/heavy.png` as pass `clay`'s file: `shots/heavy.clay.png`.
 #[cfg(not(feature = "publish"))]
 fn pass_path(path: &str, pass: &str) -> String {
     match path.rsplit_once('.') {

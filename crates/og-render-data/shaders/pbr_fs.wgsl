@@ -363,7 +363,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
     if (EFFECTS && material.toon.w > 0.0) { unlit = mix(unlit, material.flash.rgb, material.toon.w); }
     unlit = look_flash(unlit, in.look);
     if (frame.light_color.w > 1.5 && frame.light_color.w < 2.5) {
-      // Debug (DebugView::AmbientOcclusion): the ambient occlusion here, as on lit surfaces.
+      // Debug (DebugView::Ao): the ambient occlusion here, as on lit surfaces.
       let ssao = textureSampleLevel(ssao_tex, fx_sampler, in.clip.xy * fx.screen.zw, 0, 0.0).r;
       return vec4<f32>(vec3<f32>(select(1.0, ssao, fx.ao.x > 0.5)), 1.0);
     }

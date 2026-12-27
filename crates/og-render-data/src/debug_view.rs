@@ -28,7 +28,7 @@ pub enum DebugView {
     /// Shadow cascade coverage (RGB = cascades 0/1/2, black beyond).
     Cascades = 1,
     /// Screen-space ambient occlusion term (white = unoccluded).
-    AmbientOcclusion = 2,
+    Ao = 2,
     /// Lit material base colour (albedo after maps and hooks), unlit.
     Albedo = 3,
     /// Diffuse image-based lighting contribution.
@@ -36,7 +36,7 @@ pub enum DebugView {
     /// Specular image-based lighting contribution.
     IblSpecular = 5,
     /// Direct lighting contribution (directional, point, spot) with shadows.
-    DirectLight = 6,
+    Direct = 6,
     /// Terrain triplanar projection weights with clipmap cell/morph overlay.
     Terrain = 7,
     /// Terrain strongest slope/control layer indexed colour.
@@ -81,11 +81,11 @@ impl DebugView {
     pub const ALL: &'static [DebugView] = &[
         DebugView::None,
         DebugView::Cascades,
-        DebugView::AmbientOcclusion,
+        DebugView::Ao,
         DebugView::Albedo,
         DebugView::IblDiffuse,
         DebugView::IblSpecular,
-        DebugView::DirectLight,
+        DebugView::Direct,
         DebugView::Terrain,
         DebugView::TerrainLayers,
         DebugView::TerrainMip,
@@ -117,11 +117,11 @@ impl DebugView {
         match self {
             Self::None => "none",
             Self::Cascades => "cascades",
-            Self::AmbientOcclusion => "ambientOcclusion",
+            Self::Ao => "ao",
             Self::Albedo => "albedo",
             Self::IblDiffuse => "iblDiffuse",
             Self::IblSpecular => "iblSpecular",
-            Self::DirectLight => "directLight",
+            Self::Direct => "direct",
             Self::Terrain => "terrain",
             Self::TerrainLayers => "terrainLayers",
             Self::TerrainMip => "terrainMip",
@@ -148,11 +148,11 @@ impl DebugView {
         match name {
             "none" => Some(Self::None),
             "cascades" => Some(Self::Cascades),
-            "ambientOcclusion" => Some(Self::AmbientOcclusion),
+            "ao" => Some(Self::Ao),
             "albedo" => Some(Self::Albedo),
             "iblDiffuse" => Some(Self::IblDiffuse),
             "iblSpecular" => Some(Self::IblSpecular),
-            "directLight" => Some(Self::DirectLight),
+            "direct" => Some(Self::Direct),
             "terrain" => Some(Self::Terrain),
             "terrainLayers" => Some(Self::TerrainLayers),
             "terrainMip" => Some(Self::TerrainMip),
@@ -181,11 +181,11 @@ impl DebugView {
         match self {
             Self::None => 0,
             Self::Cascades => 1,
-            Self::AmbientOcclusion | Self::AoDepth | Self::AoRaw => 2,
+            Self::Ao | Self::AoDepth | Self::AoRaw => 2,
             Self::Albedo => 3,
             Self::IblDiffuse => 4,
             Self::IblSpecular => 5,
-            Self::DirectLight => 6,
+            Self::Direct => 6,
             Self::Terrain => 7,
             Self::TerrainLayers => 8,
             Self::TerrainMip => 9,
@@ -233,11 +233,11 @@ impl DebugView {
         matches!(
             self,
             Self::Cascades
-                | Self::AmbientOcclusion
+                | Self::Ao
                 | Self::Albedo
                 | Self::IblDiffuse
                 | Self::IblSpecular
-                | Self::DirectLight
+                | Self::Direct
                 | Self::Terrain
                 | Self::TerrainLayers
                 | Self::TerrainMip

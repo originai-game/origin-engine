@@ -5,7 +5,7 @@
 
 /// The actions the engine ships. Arguments follow the action, separated by `:`.
 pub enum CoreAction {
-    /// `screenshot[:path][:full|:N][:pass=final+<view>...]`: capture the next frame. `pass=` names what to draw of the same tick, each its own file `<stem>.<pass>.png`: `final` (the frame as played, the default), `normal`, `lighting`, `clay`, or another debug view that draws by name. Beside each frame `<stem>.shot.json` says what it is of: the pass, tick, seed, size, backend, engine build, camera, the inputs accepted by then and the world's hash. Without a renderer it writes nothing and logs, not as a warning, that the frame is unchecked.
+    /// `screenshot[:path][:full|:N][:pass=final+<view>...]`: capture the next frame. `pass=` names what to draw of the same tick, each its own file `<stem>.<pass>.png`: `final` (the frame as played, the default), or a debug view (render.DebugView) in place of the lit image: `direct`, `ao`, `normals`, `clay`, ... Beside each frame `<stem>.shot.json` says what it is of: the pass, tick, seed, size, backend, engine build, camera, the inputs accepted by then and the world's hash. Without a renderer it writes nothing and logs, not as a warning, that the frame is unchecked.
     screenshot,
     /// `listen[:path][:seconds]`: write the last seconds of rendered audio as a WAV.
     listen,

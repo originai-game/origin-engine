@@ -494,7 +494,7 @@ fn a_screenshot_says_what_its_frame_is_of_and_its_passes_share_one_state() {
         }
     };
 
-    let script = "key_down:ArrowLeft;wait:0.1;screenshot:shots/a.png:pass=lighting+final";
+    let script = "key_down:ArrowLeft;wait:0.1;screenshot:shots/a.png:pass=direct+final";
     let (files, hashes) = run(script);
     let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
     // The frame as played first, whatever order the passes were named in.
@@ -503,16 +503,16 @@ fn a_screenshot_says_what_its_frame_is_of_and_its_passes_share_one_state() {
         [
             "shots/a.png",
             "shots/a.shot.json",
-            "shots/a.lighting.png",
-            "shots/a.lighting.shot.json"
+            "shots/a.direct.png",
+            "shots/a.direct.shot.json"
         ]
     );
     let played = facts(&files, "shots/a.shot.json");
-    let lit = facts(&files, "shots/a.lighting.shot.json");
+    let lit = facts(&files, "shots/a.direct.shot.json");
     assert_eq!(played["shot"], "shots/a.png");
     assert_eq!(played["pass"], "final");
-    assert_eq!(lit["shot"], "shots/a.lighting.png");
-    assert_eq!(lit["pass"], "lighting");
+    assert_eq!(lit["shot"], "shots/a.direct.png");
+    assert_eq!(lit["pass"], "direct");
     let tick = played["tick"].as_u64().unwrap();
     assert_eq!(tick, 6);
     assert_eq!(played["seed"], 7);

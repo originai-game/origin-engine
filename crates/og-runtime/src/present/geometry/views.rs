@@ -3,7 +3,7 @@
 use super::*;
 
 /// The debug views (`render.DebugView`), by variant index.
-pub(super) const VIEWS: [&str; 28] = [
+pub(super) const VIEWS: [&str; 20] = [
     "none",
     "physics",
     "nav",
@@ -23,47 +23,13 @@ pub(super) const VIEWS: [&str; 28] = [
     "terrainProjection",
     "terrainDensity",
     "normals",
-    "roughnessMetalness",
-    "linearDepth",
-    "wireframe",
-    "overdraw",
-    "motionVectors",
-    "reactiveMask",
-    "oitHeatmap",
-    "clusterLights",
-    "ambientOcclusion",
+    "clay",
 ];
 
 /// The renderer's own view for a debug view drawn in place of the lit
 /// image (`RenderScene::debug`); the overlay views draw over it.
 pub(super) fn render_view(view: &str) -> og_render::DebugView {
-    use og_render::DebugView as V;
-    match view {
-        "cascades" => V::Cascades,
-        "ao" | "ambientOcclusion" => V::AmbientOcclusion,
-        "albedo" => V::Albedo,
-        "iblDiffuse" => V::IblDiffuse,
-        "iblSpecular" => V::IblSpecular,
-        "direct" | "directLight" => V::DirectLight,
-        "aoDepth" => V::AoDepth,
-        "aoRaw" => V::AoRaw,
-        "terrain" => V::Terrain,
-        "terrainLayers" => V::TerrainLayers,
-        "terrainMip" => V::TerrainMip,
-        "terrainProjection" => V::TerrainProjection,
-        "terrainDensity" => V::TerrainDensity,
-        "normals" => V::Normals,
-        "roughnessMetalness" => V::RoughnessMetalness,
-        "linearDepth" => V::LinearDepth,
-        "wireframe" => V::Wireframe,
-        "overdraw" => V::Overdraw,
-        "motionVectors" => V::MotionVectors,
-        "reactiveMask" => V::ReactiveMask,
-        "oitHeatmap" => V::OitHeatmap,
-        "clusterLights" => V::ClusterLights,
-        "lod" => V::Lod,
-        _ => V::None,
-    }
+    og_render::DebugView::from_name(view).unwrap_or_default()
 }
 
 /// Explicit coverage for paths with no shading diagnostic or overlay.
