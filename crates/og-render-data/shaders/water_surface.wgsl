@@ -304,8 +304,8 @@ fn wave_amp(p: vec2<f32>) -> f32 {
 // colour, its opacity its thickness's. Light crosses it scattered many times, so the sun lights a face turned
 // partly away (wrapped further the thicker it is) and the sky lights it from above; the relief's hollows are darker
 // (their sky half hidden). Thin, old foam lets the water's colour through and is wet: darker, and the surface's
-// highlight stays on it.
-fn foam_light(f: FoamLook, n: vec3<f32>, l: vec3<f32>, sun_e: vec3<f32>, sky_e: vec3<f32>) -> vec3<f32> {
+// highlight stays on it. The lamps light it (at pixel `px`, at `p` seen along `v`) as the sun does.
+fn foam_light(f: FoamLook, n: vec3<f32>, l: vec3<f32>, sun_e: vec3<f32>, sky_e: vec3<f32>, px: vec2<f32>, p: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
   let albedo = water.body.foam_color.rgb * mix(1.0, 0.55, f.wet);
   let wrap = 0.35 + 0.5 * f.thickness;
   let nb = normalize(n - vec3<f32>(f.bump.x, 0.0, f.bump.y));
@@ -313,7 +313,18 @@ fn foam_light(f: FoamLook, n: vec3<f32>, l: vec3<f32>, sun_e: vec3<f32>, sky_e: 
   let hollow = mix(0.7, 1.0, clamp(nb.y, 0.0, 1.0));
   // A thin layer scatters back less of the light than a deep pile: the rest goes down into the water under it.
   let back = mix(0.45, 1.0, f.thickness);
-  return albedo * back * (sun_e * sun + sky_e * hollow);
+  var lamps = vec3<f32>(0.0);
+  if (OG_LOCAL_LIGHTS && f.opacity > 0.0) {
+    let lights = frame_lights(px, p);
+    for (var k = 0u; k < lights.y; k++) {
+      let one = frame_light(lights, k);
+      let r = local_reach(one, 1.0, p, v);
+      let facing = max((dot(nb, r.l) + wrap) / (1.0 + wrap), 0.0) / PI;
+      if (!r.lit || facing <= 0.0) { continue; }
+      lamps += r.radiance * light_visibility(ShadowLight(one, false), p, r.l, INTEGRATED) * facing;
+    }
+  }
+  return albedo * back * (sun_e * sun + sky_e * hollow + lamps);
 }
 
 // The waves a pixel of the surface sees (every derivative taken here, before any branch on a per-pixel value): its
@@ -589,7 +600,7 @@ fn water_shade(in: WaterOut, below: bool) -> WaterShade {
     let t = smoothstep(0.0, 2.0, left);
     f = FoamLook(mix(sea.opacity, f.opacity, t), mix(sea.thickness, f.thickness, t), mix(sea.wet, f.wet, t), mix(sea.bump, f.bump, t));
   }
-  let foam_c = foam_light(f, n, l, sun_e, sky_e);
+  let foam_c = foam_light(f, n, l, sun_e, sky_e, px, p, v);
   // The light it passes falls as the layer thickens (1 - e^-4t, at least a film's), so thin foam shows the water.
   let a = f.opacity * (1.0 - exp(-4.0 * max(f.thickness, 0.08))) / (1.0 - exp(-4.0));
   let lit_spec = spec * (1.0 - a * (1.0 - 0.6 * f.wet));
