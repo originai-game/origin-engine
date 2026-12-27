@@ -17,7 +17,7 @@ test("the menus answer a pad, with sound", async () => {
 
 test("the pointer can focus and open settings through the screen safe area", async () => {
   const run = await runPlaytest({
-    commands: "show:paused;wait:0.5;touch_move_to:settings;wait:0.2;dump_ui:hover.json;touch_start;wait:0.1;touch_end;wait:5:ui:text:Master volume;wait:0.4;dump_ui:settings.json;quit",
+    commands: "show:paused;wait:5:ui:text:Settings;wait:0.5;touch_move_to:settings;wait:0.2;dump_ui:hover.json;touch_start;wait:0.1;touch_end;wait:5:ui:text:Master volume;wait:0.4;dump_ui:settings.json;quit",
   });
   const hover = run.json<UiDump>("hover.json").elements;
   expect(hover.find((e) => e.id === "settings")?.states).toContain("focused");

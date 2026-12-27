@@ -13,8 +13,8 @@ test("the stage can be driven from the line to the finish", async () => {
 test("a truck left on the line runs out of time, pauses hold the clock, and a retry starts afresh", async () => {
   await runPlaytest({
     commands: [
-      "wait:5:ui:text:Start;ui:activate:#start;wait:20:state:clock>2;key_down:Escape;wait:0.1;key_up:Escape;wait:2;expect:state:clock<2.3;ui:activate:#resume;wait:5:state:clock>2.5",
-      "wait:120:state:phase==3;wait:10:ui:text:Out of time;ui:activate:#retry;wait:5:state:phase==0;expect:state:clock==0;wait:20:state:phase==1;quit",
+      "wait:5:ui:text:Start;ui:activate:#start;wait:20:state:clock>2;key_down:Escape;wait:0.1;key_up:Escape;wait:5:ui:text:Resume;wait:2;expect:state:clock<2.3;ui:activate:#resume;wait:5:state:clock>2.5",
+      "wait:120:state:phase==3;wait:10:ui:text:Out of time;wait:5:ui:text:Run it again;ui:activate:#retry;wait:5:state:phase==0;expect:state:clock==0;wait:20:state:phase==1;quit",
     ].join(";"),
     require: ["the time runs out"],
   });
