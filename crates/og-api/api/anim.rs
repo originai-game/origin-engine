@@ -749,7 +749,8 @@ pub struct FootLock {
     #[og::unit(mps)]
     #[og::tunable]
     pub maxPlantSpeed: f32,
-    /// Ground ray reach above and below the foot; zero disables grounding. Uses physics colliders, excluding the skeleton owner.
+    /// Ground ray reach above and below the foot; zero disables grounding: the foot is held where the clip puts it. Uses physics colliders, excluding the skeleton owner.
+    #[og::default(0.35)]
     #[og::min(0)]
     #[og::unit(m)]
     #[og::tunable]
@@ -760,6 +761,7 @@ pub struct FootLock {
     #[og::tunable]
     pub stepHeight: f32,
     /// Maximum pelvis lowering towards the ground; zero disables it.
+    #[og::default(0.12)]
     #[og::min(0)]
     #[og::unit(m)]
     #[og::tunable]
