@@ -1,8 +1,8 @@
-//! Facts about a data variant reading the wrong element. Only diagnose
+//! OG9113: facts about a data variant reading the wrong element. Only diagnose
 //! an explicit ancestor carrier across known host elements/control flow;
 //! custom components, spreads and unresolved class expressions are unknown.
 
-use crate::commands::check::{Diagnostic, Report};
+use crate::commands::check::{Diagnostic, Report, codes::DATA_OF_ANCESTOR as CODE};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Expression, ImportDeclarationSpecifier, JSXAttributeItem, JSXAttributeName, JSXAttributeValue,
@@ -16,8 +16,6 @@ use std::{
     collections::{BTreeSet, HashSet},
     path::Path,
 };
-
-pub const CODE: u32 = 9110;
 
 #[derive(Debug, PartialEq)]
 pub struct Finding {

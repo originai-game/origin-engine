@@ -154,7 +154,7 @@ fn scan(path: &Path, text: &str) -> Vec<Diagnostic> {
             file: None,
             line: Some(before.matches('\n').count() as u32 + 1),
             col: Some(before.rsplit('\n').next().unwrap_or("").chars().count() as u32 + 1),
-            code: 9104,
+            code: super::codes::STR_CAPACITY,
             message: format!("field '{field}': {reason}"),
         });
     }

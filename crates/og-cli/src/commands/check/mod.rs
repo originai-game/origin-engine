@@ -42,6 +42,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
+pub(crate) mod codes;
 mod content;
 mod fields;
 mod icons;
@@ -233,6 +234,17 @@ impl Report {
         serde_json::json!({ "ok": self.ok(), "ms": self.ms, "errors": self.diagnostics.len() })
     }
 
+    /// Where the first of the engine's own codes is explained, if one was found.
+    fn explained(&self) -> String {
+        let own = |d: &&Diagnostic| codes::PAGES.iter().any(|(code, _)| *code == d.code);
+        self.diagnostics
+            .iter()
+            .find(own)
+            .map_or_else(String::new, |d| {
+                format!("; `og api show OG{}` explains the code", d.code)
+            })
+    }
+
     /// `og check: ok (tsrs, 41 ms)` or `og check: N error(s) in M file(s) (tsrs, 41 ms)`.
     pub fn summary(&self) -> String {
         let what = format!("({}, {:.0} ms)", self.tool, self.ms);
@@ -240,9 +252,10 @@ impl Report {
             format!("og check: ok {what}")
         } else {
             format!(
-                "og check: {} error(s) in {} file(s) {what}",
+                "og check: {} error(s) in {} file(s) {what}{}",
                 self.diagnostics.len(),
-                self.files()
+                self.files(),
+                self.explained()
             )
         }
     }
@@ -346,7 +359,7 @@ fn read_project_sources(dirs: &[PathBuf]) -> Vec<(PathBuf, String)> {
 
 /// Full project code + content contract suite shared by `og check`, `og dev`,
 /// `og run`, `og test` and `og build` so dev reloads never silently diverge
-/// from the static gate (`OG9101`–`OG9123`).
+/// from the static gate ([`codes`]).
 pub fn run_incremental(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
     project_contracts(p, report)
 }
@@ -359,13 +372,13 @@ fn project_contracts(p: &Project, report: &mut Report) -> Vec<serde_json::Value>
             "{file}({},{}): error OG{}: {message}\n",
             f.line,
             f.col,
-            crate::module_state::CODE
+            codes::MODULE_STATE
         ));
         report.diagnostics.push(Diagnostic {
             file: Some(file),
             line: Some(f.line),
             col: Some(f.col),
-            code: crate::module_state::CODE,
+            code: codes::MODULE_STATE,
             message,
         });
     }

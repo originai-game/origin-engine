@@ -25,10 +25,7 @@ use oxc_span::SourceType;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-/// Diagnostic code for undeclared system component/resource/commands access.
-pub const CODE: u32 = 9120;
-/// Diagnostic code for non-deterministic host RNG / wall-clock calls inside `defineSystem`.
-pub const DETERMINISM_CODE: u32 = 9121;
+pub(super) use super::codes::{NOT_DETERMINISTIC as DETERMINISM_CODE, UNDECLARED_ACCESS as CODE};
 
 /// The clock: every system may read it and none may write it.
 pub(super) const CLOCK: &str = "og.Time";

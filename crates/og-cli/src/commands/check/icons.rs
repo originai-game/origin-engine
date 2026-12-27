@@ -1,6 +1,7 @@
 //! OG9107: only check names that reach an engine Icon, not arbitrary `icon`
 //! fields (an AbilitySlot's icon, for example, is an image asset).
 
+use super::codes::UNKNOWN_ICON as CODE;
 use super::{Diagnostic, Path, PathBuf, Report, typescript_path};
 use oxc_allocator::Allocator;
 use oxc_ast::{AstKind, ast::*};
@@ -8,8 +9,6 @@ use oxc_parser::Parser;
 use oxc_semantic::{Semantic, SemanticBuilder};
 use oxc_span::SourceType;
 use std::collections::{BTreeMap, HashSet};
-
-const CODE: u32 = 9107;
 
 /// The cook's generated list has one JSON [name, source] pair per line.
 /// An installation with a different, unknown catalogue is not an empty atlas.

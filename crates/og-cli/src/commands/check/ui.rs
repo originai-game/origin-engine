@@ -2,6 +2,7 @@
 //! written outside the skin (OG9111) and missing companion declarations
 //! (OG9106).
 
+use super::codes::{LOOK_OUTSIDE_SKIN, MISSING_STRINGS, UNKNOWN_CLASS};
 use super::*;
 
 /// The theme's names a class may end in (colours, radii, shadows, type
@@ -146,19 +147,10 @@ pub(super) fn unknown_classes(p: &Project, report: &mut Report) {
                 "`{}` is a look, which the skin says: write it in a part of the skin given to setSkin and name the part here (`part=\"…\"`)",
                 u.class
             );
-            tell(&u, LOOK, message);
+            tell(&u, LOOK_OUTSIDE_SKIN, message);
         }
     }
 }
-
-/// The diagnostic code of an unknown class in a game's TSX.
-const UNKNOWN_CLASS: u32 = 9105;
-
-/// The diagnostic code of a class that paints, written outside a skin.
-const LOOK: u32 = 9111;
-
-/// The diagnostic code of a string table a source imports that is not there.
-const MISSING_TABLE: u32 = 9106;
 
 /// Companion locale string table imports (`*.strings.ts`) parsed via `oxc_parser`,
 /// each with its 1-based line and column.
@@ -211,13 +203,13 @@ pub(super) fn missing_tables(root: &Path, files: &[(PathBuf, String)], report: &
                 "`{spec}` does not exist relative to this file: import a typed locale declaration under content/"
             );
             report.raw.push_str(&format!(
-                "{file}({line},{col}): error OG{MISSING_TABLE}: {message}\n"
+                "{file}({line},{col}): error OG{MISSING_STRINGS}: {message}\n"
             ));
             report.diagnostics.push(Diagnostic {
                 file: Some(file),
                 line: Some(line),
                 col: Some(col),
-                code: MISSING_TABLE,
+                code: MISSING_STRINGS,
                 message,
             });
         }

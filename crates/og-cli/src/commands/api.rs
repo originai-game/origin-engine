@@ -355,6 +355,13 @@ Re-cook existing GLB and glTF sources with `og cook` when upgrading. Sources wit
             body: format!("### `{name}`\n\n{summary}\n\n`og probe {method} '{params}'` → `{path}`. {fields} Read-only; never drive simulation from presentation.\n\n```json\n{metadata}\n```"),
         });
     }
+    for (name, page) in crate::commands::check::codes::entries() {
+        extra.push(crate::api_lookup::catalogue::entry(
+            "diagnostic",
+            &name,
+            page,
+        ));
+    }
     extra.push(Entry {
         name: "bearingTo".into(), kind: "member".into(), module: "reference".into(),
         summary: "Compass heading between ground points in radians.".into(),
