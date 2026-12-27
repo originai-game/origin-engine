@@ -87,6 +87,26 @@ fn fs_over(in: TerrainOut) -> @location(0) vec4<f32> {
   return ground_lit(in, s, resident_from(0u, s));
 }
 
+// Where the ground at `p` on the drawn face of `point` (resident tile level
+// `lvl`) looks its sun shadows up, and how much of its contact shadow is
+// that face's own (w). The samples' normal is lit by a sun that the faces
+// between them turn from, and a face that does shades itself and the start
+// of the next by up to what it departs from that normal over its width: the
+// slope's bends stood out as hard dark squares. The lift is that much where
+// the sun grazes the ground that closely, and none under a higher one, so
+// what stands on the ground keeps its shadow at its foot.
+fn over_face(p: vec3<f32>, point: TerrainPoint, lvl: u32) -> vec4<f32> {
+  let bend = abs(point.bend.x) + abs(point.bend.y);
+  if (bend <= 0.0) { return vec4<f32>(p, 0.0); }
+  let cell = terrain_cell() * f32(1u << lvl);
+  let l = transpose(terrain.normal) * frame.light_dir.xyz;
+  let n = point.local_normal;
+  // The sun's height over the ground across the same width.
+  let over = dot(n, l) / max(n.y * length(l.xz), 1e-4) * max(cell.x, cell.y);
+  let grazed = saturate(4.0 - over / bend);
+  return vec4<f32>(p + terrain.model[1].xyz * (bend * grazed), grazed);
+}
+
 fn ground_lit(in: TerrainOut, s: vec2<f32>, first: Resident) -> vec4<f32> {
   let p = in.world;
   let dpx = dpdxFine(p);
@@ -125,9 +145,11 @@ fn ground_lit(in: TerrainOut, s: vec2<f32>, first: Resident) -> vec4<f32> {
   // level normal does not (a tent of texels on that side stood above
   // the plane and shadowed the joint at its foot in round black specks);
   // and an interpolated normal is neither (its faces turned to a low sun
-  // shadowed themselves in squares of shadow texels).
+  // shadowed themselves in squares of shadow texels). How much light
+  // reaches it is the field's to say: a triangle turned a little from a
+  // low sun on a slope that faces it stood out as a dark square.
   let n_shade = cover_lifted_normal(terrain_tilt(point, look.normal, in.relief.zw + ruts.slope), dl, dpx, dpy);
-  return terrain_shade(in.clip.xy, p, shade_step(p), first, 1.0, cover, n_shade, roughness, n_geo, n_face, look.height, p);
+  return terrain_shade(in.clip.xy, p, shade_step(p), first, 1.0, cover, n_shade, roughness, n_geo, n_geo, n_face, over_face(p, point, first.lvl), look.height, p);
 }
 
 // What terrain_shade reads of the pixels round a fragment: its point's
@@ -152,13 +174,15 @@ fn shade_step(p: vec3<f32>) -> ShadeStep {
 // `reads`: the resident tile of the point of the ground whose horizon it
 // reads (`resident_from`); `ground`: how much of the fragment is that ground (1 for the
 // terrain; a stamp's blend share, its own face not being one); `n_geo`
-// the surface's normal for weathering, `n_shadow` the geometry's own for
+// the surface's normal for weathering, `n_lit` the smooth normal the
+// lights' terminator is taken by, `n_shadow` the geometry's own for
 // the shadow lookup's offset (a stamp's blended foot takes the ground's
 // normal, but its wall still faces out: offset along the ground's, the
-// wall shadowed itself in a dark strip along its foot); `stands` the
+// wall shadowed itself in a dark strip along its foot), `casts` where the
+// sun's is looked up (`over_face`); `stands` the
 // fragment in the terrain's space, whose sky a stamp's own faces see
 // (`stamp_sky`; unread for the ground).
-fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, step: ShadeStep, reads: Resident, ground: f32, cover: TerrainCover, normal: vec3<f32>, roughness: f32, n_geo: vec3<f32>, n_shadow: vec3<f32>, height: f32, stands: vec3<f32>) -> vec4<f32> {
+fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, step: ShadeStep, reads: Resident, ground: f32, cover: TerrainCover, normal: vec3<f32>, roughness: f32, n_geo: vec3<f32>, n_lit: vec3<f32>, n_shadow: vec3<f32>, casts: vec4<f32>, height: f32, stands: vec3<f32>) -> vec4<f32> {
   var n = normalize(normal - vec3<f32>(cover.slope.x, 0.0, cover.slope.y) * max(normal.y, 0.0));
   var s: Surface;
   s.albedo = cover.albedo;
@@ -215,7 +239,8 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, step: ShadeStep, reads: Resident
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5 && (n_dot_l > 0.0 || wrap_lit)) {
     let sh_n = select(n_shadow, l, n_dot_l <= 0.0 && dot(n_shadow, l) <= 0.0);
-    shadow = light_visibility(SUN_LIGHT, p, sh_n, ShadowReceiver(true, select(vec2f(-1.0), clip, n_dot_l > 0.0)));
+    shadow = light_visibility(SUN_LIGHT, casts.xyz, sh_n, OFF_SURFACE);
+    if (n_dot_l > 0.0) { shadow *= mix(contact_visibility(0.0, true, clip), 1.0, casts.w); }
   }
   // Past the cascades (and with none) the horizon map shades the ground:
   // the sun behind a ridge, soft over 1.5° (the sun's disc and the bake's
@@ -254,14 +279,14 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, step: ShadeStep, reads: Resident
   // the BRDF past the layers' bumps' terminator, or the toon bands, matte;
   // its shadow darkness and tint. The band edges smoothed over the ramp's
   // own change, cast shadows' too.
-  var sun = style_sun_of(source_brdf(s, n, n_shadow, v, l, l, SUN_RADIUS) * shadow, s, n, l, shadow, style_edge(n_dot_l * shadow));
+  var sun = style_sun_of(source_brdf(s, n, n_lit, v, l, l, SUN_RADIUS) * shadow, s, n, l, shadow, style_edge(n_dot_l * shadow));
   sun.direct += through + styled_wrap(made, l, shadow);
   // The caustics, the local lights and the light around the ground, as
   // every lit surface's (surface_shade.wgsl): under the sky its horizon
   // and its cover leave, with what the decals on it emit, and the
   // screen's occlusion: what stands on the ground darkens it round its foot.
-  let at = ShadeAt(p, n, n_shadow, v, clip, true, true, true);
-  let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow, 1.0);
+  let at = ShadeAt(p, n, n_lit, v, clip, true, true, true);
+  let direct = surface_direct(s, at, n_shadow, sun.direct, n_dot_l * shadow, 1.0);
   let gathered = surface_gather(at, n, n, s.roughness, cover.blades);
   var around = surface_ambient_from(s, at, n, gathered);
   around.diffuse *= mix(cover.sky_tint, vec3f(1.0), around.gi.w);

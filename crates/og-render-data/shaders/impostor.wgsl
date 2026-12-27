@@ -475,7 +475,7 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   // The light around it under its own crown, as its mesh's leaves take
   // it (scatter.wgsl crown_ambient): a card lit by the open sky stood a
   // pale band beside the meshes it hands off from.
-  let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow, 1.0);
+  let direct = surface_direct(s, at, at.geo, sun.direct, n_dot_l * shadow, 1.0);
   let around = crown_ambient(surface_ambient(s, at, n, crown.x), s, clamp(dot(n, v), 1e-4, 1.0), crown.x);
   let lit = surface_sum(s, direct, around, emissive + decaled.emissive, material.flags.z, sun.keep);
   if (dbg > 0u) {

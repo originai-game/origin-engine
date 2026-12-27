@@ -341,7 +341,7 @@ fn scatter_shaded(in: ScatterOut, h: Hook, params: Params, base: vec3f, emissive
   // blended: then it lies over the surface they were traced for.
   let at = ShadeAt(in.world, n, n_geo, v, in.clip.xy, true, (mode & 4u) == 0u, styled);
   // The light around a leaf inside its crown (crown_ambient), as a model's.
-  let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow, keep);
+  let direct = surface_direct(s, at, at.geo, sun.direct, n_dot_l * shadow, keep);
   var around = crown_ambient(surface_ambient(s, at, n, in.crown.x), s, clamp(dot(n_geo, v), 1e-4, 1.0), in.crown.x);
   let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));
   around.specular *= specular_horizon_occlusion(r_base, n_geo);

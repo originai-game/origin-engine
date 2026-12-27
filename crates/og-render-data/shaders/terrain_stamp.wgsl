@@ -236,7 +236,7 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
     cover.blades = foot.blades * lush;
     cover.slope = foot.slope * lush;
   }
-  return terrain_shade(in.clip.xy, p, shade_step(p), g.reads, g.ground, cover, look.normal, look.roughness, g.normal, normalize(in.normal), look.height, g.local);
+  return terrain_shade(in.clip.xy, p, shade_step(p), g.reads, g.ground, cover, look.normal, look.roughness, g.normal, normalize(in.normal), normalize(in.normal), vec4<f32>(p, 0.0), look.height, g.local);
 }
 
 @fragment

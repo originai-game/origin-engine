@@ -574,3 +574,93 @@ fn painting_a_layer_leaves_the_wheel_tracks_as_they_are() {
     let weights = d.control_at(Vec2::ZERO);
     assert_eq!((weights[0], weights[5]), (0.0, 1.0));
 }
+
+/// The mean linear light, seen from above, of the ground within 40 cm of
+/// `x`: heights a metre apart along x (`height`), its layer displaced,
+/// under a sun alone, 0.12 up for 1 towards -x.
+fn sunlit(renderer: &mut og_render::Renderer, x: f32, height: fn(u32) -> f32) -> f32 {
+    use og_render::{Background, Camera, Exposure, Projection, RenderTarget, TerrainLayer};
+    let mut scene = RenderScene::new();
+    let mut data = TerrainData::flat(Vec2::splat(128.0), 129, 129);
+    data.heights = (0..129 * 129).map(|i| height(i % 129)).collect();
+    let ground = data.at((x + 64.0) as i64, 64);
+    let handle = scene.add_terrain(data);
+    scene.world.terrains.push(Terrain {
+        layers: vec![TerrainLayer {
+            color: Vec3::splat(0.8),
+            roughness: 1.0,
+            displacement: 0.1,
+            ..Default::default()
+        }],
+        horizon_shadows: false,
+        ..Terrain::new(handle)
+    });
+    scene.frame.camera = Camera {
+        position: Vec3::new(x, ground + 1.5, 0.5),
+        target: Vec3::new(x, ground, 0.5),
+        up: Vec3::Z,
+        projection: Projection::Perspective {
+            fov_y_degrees: 30.0,
+        },
+        near: 0.05,
+        exposure: Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+    scene.lighting.environment.intensity = 0.0;
+    let light = &mut scene.lighting.light;
+    light.direction_to_light = Vec3::new(-1.0, 0.12, 0.0).normalize();
+    light.color = Vec3::ONE;
+    light.intensity = 12.0;
+    scene.look.post.tonemap = og_render::Tonemap::None;
+    scene.look.post.bloom = None;
+    scene.look.post.gi = None;
+    scene.look.post.ssr = None;
+    scene.look.post.ao = None;
+    for tick in 1..4 {
+        scene.frame.tick = tick;
+        renderer
+            .render_capture(&scene, &RenderTarget::Offscreen)
+            .expect("render");
+    }
+    let image = renderer.read_offscreen().expect("capture");
+    let pixels = image.pixels.as_chunks::<4>().0;
+    let light = |p: &[u8; 4]| (f32::from(p[1]) / 255.0).powf(2.2);
+    pixels.iter().map(light).sum::<f32>() / pixels.len() as f32
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn a_displaced_grounds_triangles_do_not_stand_out_under_a_low_sun() {
+    let mut renderer = og_render::Renderer::new_blocking(&og_render::RenderDesc {
+        width: 64,
+        height: 64,
+        ..Default::default()
+    })
+    .expect("renderer");
+    // One metre in four falls 0.17: its own plane turns from the sun, the
+    // ground's normal there (half that slope) does not.
+    let stepped = |c: u32| -0.17 * (c / 4) as f32;
+    let level = sunlit(&mut renderer, 1.5, stepped);
+    let turned = sunlit(&mut renderer, -0.5, stepped);
+    let past = sunlit(&mut renderer, 0.5, stepped);
+    // Ground that falls so all along is turned from the sun, and the foot
+    // of a step of 2 m lies in its shadow.
+    let away = sunlit(&mut renderer, -0.5, |c| -0.17 * c as f32);
+    let foot = sunlit(&mut renderer, -0.5, |c| if c < 63 { 2.0 } else { 0.0 });
+    println!(
+        "level {level:.4}, turned {turned:.4}, past it {past:.4}, a slope {away:.4}, a step's foot {foot:.4}"
+    );
+    assert!((0.1..0.9).contains(&level), "{level} on level ground");
+    // About (0.12 - 0.085) / 0.12 of the level ground's.
+    let share = turned / level;
+    assert!(
+        (0.15..0.45).contains(&share),
+        "{share} of the level ground's"
+    );
+    // And from there to the level ground's.
+    let share = past / level;
+    assert!((0.4..1.0).contains(&share), "{share} past the triangle");
+    assert!(away < 0.002, "{away} on a slope turned from the sun");
+    assert!(foot < 0.002, "{foot} at the foot of a step");
+}

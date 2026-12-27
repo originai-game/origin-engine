@@ -72,6 +72,6 @@ fn fs_seam(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
   cover.blades = foot.blades * lush;
   cover.slope = foot.slope * lush;
   let step = ShadeStep(dpx, dpy, length(abs(dpx) + abs(dpy)));
-  let lit = terrain_shade(clip.xy, p, step, band.first, 1.0, cover, look.normal, toksvig_roughness(look.roughness, maps.variance), n, face, look.height, band.local);
+  let lit = terrain_shade(clip.xy, p, step, band.first, 1.0, cover, look.normal, toksvig_roughness(look.roughness, maps.variance), n, n, face, vec4<f32>(p, 0.0), look.height, band.local);
   return vec4<f32>(lit.rgb, share);
 }
