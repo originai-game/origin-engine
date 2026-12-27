@@ -518,7 +518,6 @@ impl SsrRenderer {
     }
 
     /// Asks for its passes' pipelines; whether they are made ([`crate::deferred::Deferred::ahead`]).
-    #[cfg(target_arch = "wasm32")]
     pub(crate) fn ahead(&self) -> bool {
         self.pipelines.ahead()
     }

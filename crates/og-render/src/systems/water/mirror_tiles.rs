@@ -90,7 +90,6 @@ impl MirrorTiles {
     }
 
     /// Asks for the pipelines of mirrors of `samples`; whether they are made.
-    #[cfg(target_arch = "wasm32")]
     pub(crate) fn ahead(&self, samples: u32) -> bool {
         self.cut.1.set_samples(samples);
         self.mark.1.ahead() & self.cut.1.cell().ahead()

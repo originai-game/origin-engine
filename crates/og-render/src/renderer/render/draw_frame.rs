@@ -54,9 +54,20 @@ impl Renderer {
             });
         }
 
+        // A native first frame waits for every pipeline it draws with. It is
+        // planned once beforehand, as a browser's is, so that all of them
+        // are asked for together and the wait is as long as the slowest,
+        // not as long as each pass's in turn.
         let first = cfg!(not(target_arch = "wasm32")) && self.temporal.frame_index == 0;
+        let planning = first && self.awaiting_display;
+        if first && !planning {
+            self.awaiting_display = true;
+            let planned = self.render(scene, target);
+            self.awaiting_display = false;
+            planned?;
+        }
         let _policy = crate::deferred::FramePolicy::open(
-            !scene.frame.display || self.capturing || self.uploads_whole || first,
+            !planning && (!scene.frame.display || self.capturing || self.uploads_whole || first),
         );
         let visible = matches!(target, RenderTarget::Surface) && !self.awaiting_display;
         crate::pipeline_features::begin_frame(visible && crate::deferred::compiler_idle());
@@ -130,6 +141,12 @@ impl Renderer {
                     crate::frame_pipelines_pending() != 0
                 })
                 || (capture_sky && self.sky.sky_look_pipeline.single().poll().is_none()));
+        #[cfg(not(target_arch = "wasm32"))]
+        let blocked = planning;
+        #[cfg(not(target_arch = "wasm32"))]
+        if blocked {
+            self.pass_pipelines_ahead(scene);
+        }
         #[cfg(target_arch = "wasm32")]
         if blocked
             && (!self.awaiting_display
@@ -251,9 +268,11 @@ impl Renderer {
         )?;
         // The draw keys depend on actual batches, not on completed compute
         // pipelines. Plan once while those compile, without encoding a pass.
-        #[cfg(target_arch = "wasm32")]
         if blocked {
-            self.planned_display = true;
+            #[cfg(target_arch = "wasm32")]
+            {
+                self.planned_display = true;
+            }
             // What the frame's later stages would ask for only once these
             // are made: a second wait as long as its slowest pipeline.
             self.upload_paint(scene, target);
@@ -313,7 +332,6 @@ impl Renderer {
     }
 
     /// Leaves a frame whose passes are planned and will not be encoded.
-    #[cfg(any(target_arch = "wasm32", test))]
     fn leave_planned(
         &mut self,
         mut prep: ScenePrepBoard,
@@ -336,7 +354,6 @@ impl Renderer {
 
     /// Asks for the pipelines of the passes drawn outside a skipping pass
     /// (see `draw_frame`); whether all are made.
-    #[cfg(target_arch = "wasm32")]
     fn pass_pipelines_ahead(&mut self, scene: &RenderScene) -> bool {
         if self.awaiting_display && self.temporal.frame_index == 0 {
             self.world.wind_field.start(&self.device, scene);
@@ -601,6 +618,8 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
+            // Past the first frame, which is planned and left by itself.
+            renderer.temporal.frame_index = 1;
             if left {
                 renderer.plan_and_leave(&scene);
             }

@@ -436,7 +436,7 @@ impl StrandPipelines {
         });
         let expand = {
             let (device, layout) = (device.clone(), layout.clone());
-            Deferred::new(move || {
+            Deferred::anywhere(move || {
                 crate::traffic::create_compute_pipeline(
                     &device,
                     &wgpu::ComputePipelineDescriptor {

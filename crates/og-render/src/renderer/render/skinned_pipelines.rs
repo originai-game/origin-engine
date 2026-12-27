@@ -19,20 +19,26 @@ impl Renderer {
         skinned_visible: &[Batch],
         skinned_batches: &[Batch],
         prepass: bool,
+        mirrored: bool,
+        diffusion: bool,
     ) -> SkinnedPipelines<'a> {
         // Selection happens before the passes open their skipping scopes.
         // The first web display retries the whole frame, so let these jobs
         // run asynchronously too rather than blocking the GPU process.
         let _skipping = self.awaiting_display.then(crate::deferred::Skipping::open);
-        // The main pass draws physical materials with their pipelines, the
-        // planar reflection with the standard ones.
+        // The main pass draws physical materials with their pipelines, but
+        // those whose light it spreads (`part_diffused`), and a planar
+        // reflection, with one, the standard ones.
         let lit_skinned: Vec<Option<&wgpu::RenderPipeline>> = skinned_visible
             .iter()
-            .map(|b| self.lit_pipeline_of(b, true, b.physical, false, false))
+            .map(|b| match diffusion && self.diffuses(b) {
+                true => None,
+                false => self.lit_pipeline_of(b, true, b.physical, false, false),
+            })
             .collect();
         let lit_skinned_standard: Vec<Option<&wgpu::RenderPipeline>> = skinned_visible
             .iter()
-            .map(|b| self.lit_pipeline_of(b, true, false, false, false))
+            .map(|b| mirrored.then(|| self.lit_pipeline_of(b, true, false, false, false))?)
             .collect();
         let shadow_skinned: Vec<Option<&wgpu::RenderPipeline>> = skinned_batches
             .iter()

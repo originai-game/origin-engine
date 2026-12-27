@@ -127,7 +127,6 @@ pub(crate) type LevelDispatch = (wgpu::BindGroup, (u32, u32));
 
 impl BloomSpdPass {
     /// Asks for its pipelines; whether they are made.
-    #[cfg(target_arch = "wasm32")]
     pub(crate) fn ahead(&self) -> bool {
         let made = [self.prefilter.ahead(), self.down.ahead(), self.up.ahead()];
         made.iter().all(|&m| m)

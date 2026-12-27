@@ -92,7 +92,6 @@ pub(crate) struct DepthMipsPass {
 
 impl DepthMipsPass {
     /// Asks for its pipeline; whether it is made.
-    #[cfg(target_arch = "wasm32")]
     pub(crate) fn ahead(&self) -> bool {
         self.pipeline.ahead()
     }
@@ -116,7 +115,7 @@ impl DepthMipsPass {
         let module = crate::deferred::module(device, "depth mips", WGSL.to_string());
         let pipeline = {
             let (device, layout) = (device.clone(), layout.clone());
-            Deferred::new(move || {
+            Deferred::anywhere(move || {
                 let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("depth mips"),
                     bind_group_layouts: &[Some(&layout)],
@@ -265,7 +264,7 @@ impl ColorMipsPass {
         let module = crate::deferred::module(device, "color mips", COLOR_MIPS_WGSL.to_string());
         let pipeline = {
             let (device, layout) = (device.clone(), layout.clone());
-            Deferred::new(move || {
+            Deferred::anywhere(move || {
                 let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("color mips"),
                     bind_group_layouts: &[Some(&layout)],
@@ -288,7 +287,6 @@ impl ColorMipsPass {
     }
 
     /// Asks for its pipeline; whether it is made.
-    #[cfg(target_arch = "wasm32")]
     pub(crate) fn ahead(&self) -> bool {
         self.pipeline.ahead()
     }

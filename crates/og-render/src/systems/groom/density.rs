@@ -618,7 +618,7 @@ fn pipeline(
     entry: &'static str,
 ) -> Deferred<wgpu::ComputePipeline> {
     let (device, layout) = (device.clone(), layout.clone());
-    Deferred::new(move || {
+    Deferred::anywhere(move || {
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("strands density"),
             bind_group_layouts: &[Some(&layout)],

@@ -143,7 +143,6 @@ impl ProbeLightPass {
     }
 
     /// Asks for the pipeline; whether it is made.
-    #[cfg(target_arch = "wasm32")]
     pub(crate) fn ahead(&self) -> bool {
         self.pipeline.ahead()
     }

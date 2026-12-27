@@ -228,7 +228,7 @@ impl MetaballRenderer {
         let field_pipeline = {
             let (device, field_layout, module) =
                 (device.clone(), field_layout.clone(), module.clone());
-            Deferred::new(move || {
+            Deferred::anywhere(move || {
                 let module = module.module();
                 crate::traffic::create_render_pipeline(
                     &device,

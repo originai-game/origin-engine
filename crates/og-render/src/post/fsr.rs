@@ -194,7 +194,7 @@ fn pass(
     let (device, group) = (device.clone(), layout.clone());
     Pass {
         layout,
-        pipeline: Deferred::new(move || {
+        pipeline: Deferred::anywhere(move || {
             let module = crate::gpu::shader_module(
                 &device,
                 wgpu::ShaderModuleDescriptor {
@@ -575,7 +575,6 @@ impl FsrPasses {
     }
 
     /// Asks for its pipelines; whether all are made.
-    #[cfg(target_arch = "wasm32")]
     pub fn ahead(&self) -> bool {
         let made = self.passes.each_ref().map(|p| p.pipeline.ahead());
         made.iter().all(|&m| m)
