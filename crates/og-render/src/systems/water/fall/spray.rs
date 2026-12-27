@@ -30,10 +30,6 @@ use glam::{Mat4, Vec3};
 /// of entity ids and of the weather's.
 const ID_TAG: u64 = 0xfa11 << 48;
 
-fn lit_white(alpha: f32) -> [f32; 4] {
-    [0.92, 0.95, 0.98, alpha]
-}
-
 /// The fall's emitters at `share` of their full counts; none at a share
 /// too small for a particle.
 pub(super) fn sprays(jet: &Jet, share: f32) -> Vec<InternalSystem> {
@@ -107,7 +103,7 @@ fn drops(jet: &Jet, share: f32) -> Option<(ParticleEmitter, Mat4)> {
         // Drops a few millimetres across, drawn as the streaks they make in
         // a film camera's exposure (as the rain's, 1/48 s).
         size: [0.006, 0.014],
-        color: lit_white(0.55),
+        color: [1.0, 1.0, 1.0, 0.55],
         color_over_life: ColorCurve::new(&[
             (0.0, [1.0, 1.0, 1.0, 0.0]),
             (0.1, [1.0, 1.0, 1.0, 1.0]),
@@ -158,7 +154,7 @@ fn spray(jet: &Jet, share: f32) -> Option<ParticleEmitter> {
         // Each a puff of drops, not one: a plunge's splash skirt is dense.
         size: [0.2 * scale, 0.5 * scale],
         size_over_life: Curve::new(&[(0.0, 0.6), (1.0, 1.0 + 1.5 * scale)]),
-        color: lit_white(0.3),
+        color: [1.0, 1.0, 1.0, 0.3],
         color_over_life: ColorCurve::new(&[
             (0.0, [1.0, 1.0, 1.0, 0.0]),
             (0.12, [1.0, 1.0, 1.0, 1.0]),

@@ -6,7 +6,7 @@
 //! Each is one emitter that goes along with the thing, thrown by the cut
 //! alone: how fast it goes, how deep and how wide, whatever it is.
 
-use super::body::WaterCut;
+use super::body::{WaterBody, WaterCut};
 use super::extent::surface_height;
 use super::prepare::WaterRenderer;
 use crate::particles::InternalSystem;
@@ -114,14 +114,20 @@ impl WaterRenderer {
                     let emitter = sheet(&t, share, white);
                     let at = Mat4::from_rotation_translation(up, from);
                     let fine = veil(&emitter, &t, share, white);
-                    s.throw((c.entity, c.part, t.kind), emitter, at, (now, *tick));
-                    s.throw((c.entity, c.part, t.kind + VEIL), fine, at, (now, *tick));
+                    s.throw(body, (c.entity, c.part, t.kind), emitter, at, (now, *tick));
+                    s.throw(
+                        body,
+                        (c.entity, c.part, t.kind + VEIL),
+                        fine,
+                        at,
+                        (now, *tick),
+                    );
                 }
             }
             for d in wakes.drips.iter().filter(|d| near(d.foot.xz())) {
                 let (emitter, at) = drip(d, share);
                 let at = Mat4::from_translation(place.extend(0.0).xzy()) * at;
-                s.throw((d.entity, d.part, DRIP), emitter, at, (now, *tick));
+                s.throw(body, (d.entity, d.part, DRIP), emitter, at, (now, *tick));
             }
         }
         // One that throws no more stays until its last drops have fallen.
@@ -140,6 +146,7 @@ impl WaterRenderer {
 impl Parted {
     fn throw(
         &mut self,
+        body: &WaterBody,
         (entity, part, kind): (u64, u8, u64),
         emitter: ParticleEmitter,
         transform: Mat4,
@@ -151,7 +158,7 @@ impl Parted {
         let seed = splitmix64(entity ^ (u64::from(part) << 40 | kind << 56));
         let id = ID_TAG | (seed & 0x0000_ffff_ffff_ffff);
         let known = self.jets.iter_mut().find(|j| j.system.id == id);
-        let system = InternalSystem {
+        let system = body.throws(InternalSystem {
             id,
             seed,
             transform,
@@ -159,7 +166,7 @@ impl Parted {
             // It has thrown nothing before the tick it first throws in.
             start: known.as_ref().map_or(tick, |j| j.system.start),
             points: None,
-        };
+        });
         let jet = Jet { at, system };
         if let Some(j) = known {
             *j = jet;
@@ -325,7 +332,7 @@ fn sheet(t: &Throw, share: f32, white: f32) -> ParticleEmitter {
         speed: [slowest * speed, 1.05 * speed],
         size: [0.03 * t.size, 0.14 * t.size],
         size_over_life: Curve::new(&[(0.0, 0.6), (1.0, 2.4)]),
-        color: [0.92, 0.96, 1.0, 0.45 * white],
+        color: [1.0, 1.0, 1.0, 0.45 * white],
         color_over_life: fades(),
         gravity: -Vec3::Y * GRAVITY,
         drag: 0.5,
@@ -345,7 +352,7 @@ fn veil(drops: &ParticleEmitter, t: &Throw, share: f32, white: f32) -> ParticleE
         speed: [0.9 * drops.speed[0], 0.85 * drops.speed[1]],
         size: [0.22 * t.size, 0.5 * t.size],
         size_over_life: Curve::new(&[(0.0, 0.5), (1.0, 2.2)]),
-        color: [0.92, 0.96, 1.0, 0.2 * white],
+        color: [1.0, 1.0, 1.0, 0.2 * white],
         gravity: -Vec3::Y * (0.75 * GRAVITY),
         drag: 1.0,
         wind: 0.6,
@@ -377,7 +384,7 @@ fn drip(d: &Drip, share: f32) -> (ParticleEmitter, Mat4) {
         speed: [-0.5, 0.0],
         spread_degrees: 20.0,
         size: [0.01, 0.026],
-        color: [0.92, 0.96, 1.0, 0.6],
+        color: [1.0, 1.0, 1.0, 0.6],
         color_over_life: fades(),
         gravity: -Vec3::Y * GRAVITY,
         inherit_velocity: 1.0,
