@@ -154,6 +154,10 @@ impl Action for BriefAction {
         } else {
             cmd.arg("--project").arg(project_root);
             if let Ok(p) = crate::project::Project::open(project_root) {
+                // The brief reads the look as cooked: a project not cooked yet,
+                // or edited since, has it prepared here.
+                og_cook::cook::prepare_look(&p.root)
+                    .map_err(|e| OgCliError::new("CLI_COOK_ERROR", e.to_string()))?;
                 crate::project::attach_preloaded(&mut cmd, &p);
             }
         }
