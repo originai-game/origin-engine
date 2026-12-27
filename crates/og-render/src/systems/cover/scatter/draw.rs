@@ -510,9 +510,11 @@ impl ScatterRenderer {
                 if b.stream != MeshStream::Plain && foliage.is_none() {
                     continue;
                 }
-                // Coalesce only contiguous arguments with the same instance
-                // binding. A culled chunk may leave a hole in the run.
+                // One call draws the arguments that lie between two chunks
+                // too, where they draw nothing: a chunk's without a region
+                // for this level, and one's out of the view (`empty`).
                 let mut run: Option<ChunkRun> = None;
+                let mut empty = true;
                 for &(c, buffer, culled, shown) in &chunks {
                     // Only chunks wholly in the coarsest mesh band are
                     // deferred. Near chunks occlude cards with all levels.
@@ -520,6 +522,7 @@ impl ScatterRenderer {
                         let finer = l as u32 - 1;
                         let far = culled.is_some_and(|(_, at, set)| !at.lists_level(set, finer));
                         if far != background {
+                            empty = false;
                             continue;
                         }
                     }
@@ -527,7 +530,16 @@ impl ScatterRenderer {
                         Some((_, at, set)) => at.lists_level(set, l as u32),
                         None => l == 0,
                     };
-                    if !drawn || !shown {
+                    if !drawn {
+                        continue;
+                    }
+                    if !shown {
+                        // The cull tests each copy against the camera's view
+                        // and a cascade's, not against the other views.
+                        empty &= (camera || cascade.is_some())
+                            && run.as_ref().zip(culled).is_none_or(|(r, (cull, at, set))| {
+                                r.page == at.page && r.base == cull.level_args(&at, set, l as u32).0
+                            });
                         continue;
                     }
                     if !bound {
@@ -546,12 +558,15 @@ impl ScatterRenderer {
                     match culled {
                         Some((cull, at, set)) => {
                             let (from, args, offset) = cull.level_args(&at, set, l as u32);
-                            if let Some(r) = &mut run
-                                && r.page == at.page
-                                && r.base == from
-                                && r.offset + u64::from(r.count) * 20 == offset
-                            {
-                                r.count += 1;
+                            let reached = run.as_mut().filter(|r| {
+                                let next = r.offset + u64::from(r.count) * 20;
+                                r.page == at.page
+                                    && r.base == from
+                                    && (next == offset || empty && next < offset)
+                            });
+                            empty = true;
+                            if let Some(r) = reached {
+                                r.count = ((offset - r.offset) / 20) as u32 + 1;
                             } else {
                                 if let Some(prev) = run.take() {
                                     prev.draw(pass);
