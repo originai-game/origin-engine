@@ -75,6 +75,26 @@ impl GrassRenderer {
         }
     }
 
+    /// Draws this frame's fields into a lit pass no prepass laid their
+    /// depth for (a mirror's), as [`Self::draw`]: their depth, then the
+    /// blades it keeps. Lit straight away, a field seen along the ground
+    /// lights every blade behind another.
+    pub(crate) fn draw_alone(
+        &self,
+        pass: &mut impl Encode,
+        frame: &GrassFrame,
+        fx: Option<&wgpu::BindGroup>,
+    ) -> u32 {
+        let made = |kind: GrassPass| {
+            (self.pipelines.as_ref()).is_some_and(|p| p[kind as usize].get().is_some())
+        };
+        if self.samples > 1 || !made(GrassPass::Depth) || !made(GrassPass::LitOver) {
+            return self.draw(pass, GrassPass::Lit, frame, fx, f32::INFINITY);
+        }
+        self.draw(pass, GrassPass::Depth, frame, fx, f32::INFINITY)
+            + self.draw(pass, GrassPass::LitOver, frame, fx, f32::INFINITY)
+    }
+
     /// Draws this frame's fields into a pass whose group 0 (and, lit, group
     /// 2: `fx`) the caller bound: the levels of detail that stand within
     /// `reach` of the camera or throw their shadow there (a cascade's

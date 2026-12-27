@@ -205,6 +205,29 @@ fn vs_prepass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) 
   return o;
 }
 
+// A blade's depth alone (blades.rs `GrassPass::Depth`), where `fs_equal`
+// follows.
+struct GrassDepth {
+  // Invariant, as GrassOut's.
+  @invariant @builtin(position) clip: vec4<f32>,
+  @location(0) strip: vec3<f32>,
+  @location(1) uv: vec3<f32>,
+};
+
+@vertex
+fn vs_depth(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> GrassDepth {
+  let r = grass_ref(vi, ii);
+  if (!r.shown) { return GrassDepth(GRASS_HIDDEN, vec3<f32>(0.0), vec3<f32>(0.0)); }
+  let v = grass_vertex(r, grass_eye(false));
+  return GrassDepth(frame.view_proj * vec4<f32>(v.world, 1.0), grass_strip_at(r, v.t), v.uv);
+}
+
+@fragment
+fn fs_depth(in: GrassDepth) -> @location(0) vec4<f32> {
+  if (grass_cut(in.strip, in.uv)) { discard; }
+  return vec4<f32>(0.0);
+}
+
 // The sunlight that reaches `p` through what the cascades hold between it
 // and the sun (Jimenez et al., "Real-Time Realistic Skin Translucency",
 // 2010: the thickness from the first caster to the point, and
@@ -432,11 +455,16 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
   return vec4<f32>(apply_fog(shaded_color(lit), p), out_a);
 }
 
+// Whether a depth pass leaves a fragment out: past a far strip's blades or
+// its card's picture.
+fn grass_cut(strip: vec3<f32>, uv: vec3<f32>) -> bool {
+  if (grass.style.z > 0.5) { return grass_card(uv).a < 0.5; }
+  return strip.z >= 0.0 && grass_strip_cut(grass_strip_margins(strip.x, strip.y, strip.z));
+}
+
 @fragment
 fn fs_prepass(in: GrassPrepassIn, @builtin(front_facing) front: bool) -> PrepassTargets {
-  var cut = in.strip.z >= 0.0 && grass_strip_cut(grass_strip_margins(in.strip.x, in.strip.y, in.strip.z));
-  if (grass.style.z > 0.5) { cut = grass_card(in.uv).a < 0.5; }
-  if (cut) { discard; }
+  if (grass_cut(in.strip, in.uv)) { discard; }
   let n = grass_normal(in.normal, front, in.shading.y, in.shading.z);
   let md = pack_motion_depth(in.cur_clip, in.prev_clip);
   var o: PrepassTargets;

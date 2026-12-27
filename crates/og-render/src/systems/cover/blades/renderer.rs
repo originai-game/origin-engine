@@ -432,7 +432,7 @@ impl GrassRenderer {
     pub(super) fn make_pipelines(
         &self,
         device: &wgpu::Device,
-    ) -> [crate::deferred::Deferred<wgpu::RenderPipeline>; 4] {
+    ) -> [crate::deferred::Deferred<wgpu::RenderPipeline>; 5] {
         use crate::deferred::{Deferred, Start, module};
         let (off, samples, vertex_storage, pcss) =
             (self.off, self.samples, self.vertex_storage, self.pcss);
@@ -539,6 +539,20 @@ impl GrassRenderer {
                 )
             })
         };
+        let depth_only = raster(
+            "grass depth",
+            self.lit_layout.clone(),
+            lit_module.clone(),
+            "vs_depth",
+            Some("fs_depth"),
+            depth.clone(),
+            false,
+            &[Some(wgpu::ColorTargetState {
+                format: crate::HDR_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::empty(),
+            })],
+        );
         let prepass = raster(
             "grass prepass",
             prepass_layout,
@@ -569,7 +583,7 @@ impl GrassRenderer {
         );
         prepass.start();
         shadow.start();
-        [lit, prepass, shadow, lit_over]
+        [lit, prepass, shadow, lit_over, depth_only]
     }
 
     /// The fill pipelines (sites, growth, evaluate, scan, compact) over the terrain's
