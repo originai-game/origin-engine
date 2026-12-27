@@ -43,10 +43,10 @@ function read(world: World) {
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
-/** A phone on its side. */
+/** A phone, either way up. */
 function useSmall() {
   const viewport = useViewport();
-  return () => viewport().height < 500;
+  return () => Math.min(viewport().width, viewport().height) < 500;
 }
 
 /** A ring for every man there is to bring home, bright once he is aboard. */
@@ -131,10 +131,25 @@ function Radio(props: { width: number }) {
   );
 }
 
-/** On a phone the radio lies between the thumbs; the middle of the top is the compass's. */
+/** On a phone the radio lies between the thumbs; the middle of the top is the compass's. Upright it is above them, on a plate as tall as its words. */
 export function RadioBelow() {
+  const m = useRead(read);
   const small = useSmall();
-  return <Show when={small()}><View class="absolute inset-x-0 bottom-2 items-center"><Radio width={460} /></View></Show>;
+  const viewport = useViewport();
+  return (
+    <Show when={small()}>
+      <Show
+        when={viewport().width < 500}
+        fallback={<View class="absolute inset-x-0 bottom-2 items-center"><Radio width={460} /></View>}
+      >
+        <Show when={m()?.radio}>
+          <View class="absolute inset-x-3 bottom-56 items-center">
+            <View part="radio-upright" class="max-w-full"><Text part="radio-words" class="text-sm">{t(`game.radio.${m()?.radio}`)}</Text></View>
+          </View>
+        </Show>
+      </Show>
+    </Show>
+  );
 }
 
 /** A mark over each man still in the water. */

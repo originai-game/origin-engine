@@ -71,6 +71,7 @@ export const SKIN: Skin = {
     hull: { pieces: { track: "border-[#1b1916]/30", fill: "border-[#e8500f]" } },
     "hull-words": { class: `${BLACK} leading-none` },
     radio: { class: "starting:opacity-0 starting:translate-y-3 transition duration-200 ease-out", art: { src: art("radio"), size: [1500, 159], face: { words: [310, 14, 1400, 145] } } },
+    "radio-upright": { class: "py-2 starting:opacity-0 starting:translate-y-3 transition duration-200 ease-out", frame: plate("plate", 0.8) },
     "radio-words": { class: "font-sans leading-tight text-center text-shadow-none text-[#fbf3e2]" },
     haul: { class: "h-16 flex-col justify-center gap-2", frame: plate("steel") },
     "haul-words": { class: `${STENCIL} text-lg text-center whitespace-nowrap` },
