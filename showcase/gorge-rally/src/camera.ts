@@ -2,7 +2,7 @@
 // ground, and shaken by what the wheels hit. The title circles the truck.
 import { defineResource, defineSystem, f32, og, type World } from "@origingame/engine";
 import { must } from "./must.ts";
-import { Ride } from "./truck.ts";
+import { Ride } from "./car.ts";
 import { screens } from "./ui.tsx";
 
 export const Chase = defineResource("Chase", { heading: f32(0), height: f32(0), primed: f32(0) });
