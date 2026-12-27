@@ -95,6 +95,7 @@ pub(super) fn plant(
             },
         ),
     };
+    let told = p.level[0].radius;
     for (d, l) in [
         d.trunk.as_ref(),
         d.branch1.as_ref(),
@@ -107,6 +108,10 @@ pub(super) fn plant(
         if let Some(d) = d {
             level(d, l);
         }
+    }
+    if d.kind.is_some() {
+        // A sapling of a kind is the kind's shape, not a whip.
+        p.unit *= p.level[0].radius / told;
     }
     if let Some([x, y, z, strength]) = d.force {
         p.force_direction = DVec3::new(x, y, z);
