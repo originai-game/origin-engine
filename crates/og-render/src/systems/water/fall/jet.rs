@@ -25,7 +25,9 @@
 //! the break-up length `6 q^0.32` m (Horeni 1956, as cited by Chanson,
 //! *Hydraulics of Open Channel Flow*, 2004, §6.2). [`Jet::air`] is the
 //! share of the thickness aerated: none over the first [`ONSET`] of that
-//! length (the glassy brink), all of it by the break-up length. Past it the
+//! length (the glassy brink) nor before the water falls at [`WHITENS`], so a
+//! low step's stays the river's own clear water most of its way down, all of
+//! it by the break-up length. Past it the
 //! sheet is strands and drops ([`Jet::torn`]), drops alone by twice it.
 
 use glam::{Vec3, Vec3Swizzles};
@@ -39,6 +41,10 @@ const SPREAD: f32 = 0.035;
 /// turbulence (some 5 to 8 % of its speed) breaks it within a few per cent
 /// of that length (Ervine & Falvey 1987, their jets at such turbulence).
 const ONSET: f32 = 0.03;
+/// The speed a jet's faces take air from (m/s): its turbulence draws bubbles
+/// in against surface tension from some 0.27 m/s on (`v' > √(8σ / ρd)`, Ervine
+/// & Falvey 1987), 6.5 % of this.
+const WHITENS: f32 = 4.2;
 /// The share of the break-up length over which the faces' aerated layers
 /// thicken to two thirds of the jet.
 const AERATING: f32 = 0.35;
@@ -237,8 +243,10 @@ impl Jet {
     /// aerated layers then thicken.
     pub(super) fn air_lengths(&self, share: f32) -> [f32; 2] {
         let break_up = self.break_up_of(share);
-        let onset = ONSET * break_up;
-        [onset, (AERATING * (break_up - onset)).max(1e-3)]
+        let launch = self.launch();
+        let faster = (WHITENS * WHITENS - launch * launch) / (2.0 * G);
+        let onset = (ONSET * break_up).max(faster);
+        [onset, (AERATING * (1.0 - ONSET) * break_up).max(1e-3)]
     }
 
     /// The share of its thickness aerated after `fallen` metres where
