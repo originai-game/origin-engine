@@ -78,6 +78,14 @@ fn cover_water_level(x: i32, z: i32) -> i32 {
   return max(sea, i32(cover_job.data[at + u32(r) * ra.size.x + u32(c)]));
 }
 
+// How deep the water stands over ground of height `y` at (x, z)
+// (rules.rs Water::depth).
+fn cover_depth(x: i32, y: i32, z: i32) -> i32 {
+  let level = cover_water_level(x, z);
+  if (level == COVER_DRY) { return COVER_DRY; }
+  return select(level - y, min(level - y, -1), (level & 1) != 0);
+}
+
 // Where rule `k` (its place in the job) grows whatever its site: its
 // chance and edge at (x, z), Q16 both (rules.rs `grows`).
 fn cover_grows(k: u32, x: i32, z: i32, height: u32) -> vec2<u32> {
@@ -93,9 +101,7 @@ fn cover_grows(k: u32, x: i32, z: i32, height: u32) -> vec2<u32> {
   if (cover_cleared(x, y, z)) { return vec2<u32>(0u); }
   var shore = COVER_ONE;
   if ((rule.rules.w & 2u) != 0u) {
-    let level = cover_water_level(x, z);
-    var depth = COVER_DRY;
-    if (level != COVER_DRY) { depth = level - y; }
+    let depth = cover_depth(x, y, z);
     if (depth < rule.depth.y || depth > rule.depth.z) {
       shore = cover_band(depth, rule.depth);
       if (shore == 0u) { return vec2<u32>(0u); }
@@ -156,9 +162,9 @@ fn cover_moisture(x: i32, z: i32, canopy: u32, height: u32) -> u32 {
   let sum = i32(w.x + (w.w >> 1u) + cover_qmul(w.z, canopy))
     - i32(cover_qmul(w.y, COVER_ONE - cos)) - i32(cover_qmul(w.w, n));
   let m = u32(clamp(sum, 0, i32(COVER_ONE)));
-  let level = cover_water_level(x, z);
-  if (level == COVER_DRY) { return m; }
-  return m + cover_qmul(COVER_ONE - m, cover_linear(level - y, -i32(damp.z), 0));
+  let depth = cover_depth(x, y, z);
+  if (depth == COVER_DRY) { return m; }
+  return m + cover_qmul(COVER_ONE - m, cover_linear(depth, -i32(damp.z), 0));
 }
 
 // How the site at (x, z) suits rule `k` under a canopy of share `canopy`,
