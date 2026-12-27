@@ -11,7 +11,7 @@ const MASS = 1390, RADIUS = 0.325, BASE = 2.4876, TRACK = 1.69;
 const BODY_Y = -0.414, FOOT_Y = -0.74, STEERING = { x: 0.342, y: BODY_Y + 0.757, z: 0.205 }, RAKE = 0.32;
 /** Tyre grip on each surface, dry and soaked. */
 const GRIP: Record<number, [number, number]> = {
-  [Surface.Grass]: [0.72, 0.5], [Surface.Rock]: [0.95, 0.75], [Surface.Gravel]: [0.78, 0.7], [Surface.Track]: [0.98, 0.72], [Surface.Mud]: [0.6, 0.5],
+  [Surface.Grass]: [0.72, 0.5], [Surface.Rock]: [0.95, 0.75], [Surface.Gravel]: [0.78, 0.7], [Surface.Track]: [0.98, 0.72], [Surface.Mud]: [0.6, 0.5], [Surface.Snow]: [0.5, 0.46], [Surface.Slush]: [0.74, 0.64],
 };
 export const WHEELS = ["front-left", "front-right", "rear-left", "rear-right"] as const;
 
@@ -84,10 +84,12 @@ export const Driving = defineSystem(
     if (wheels.ok) for (const w of wheels.value) slip = Math.max(slip, w.contact ? w.slip : 0);
     const info = must(og.terrain.load(world, "base/terrain/valley"));
     const under = og.terrain.sample(world, { data: info.data, x: at.position.x, z: at.position.z });
-    ride.surface = under.ok ? ([1, 2, 3, 4, 1, 3, 4, 5, 4][under.value.layer] ?? 1) : 0;
+    ride.surface = under.ok ? ([1, 2, 3, 4, 1, 3, 4, 5, 4, 6, 6, 7][under.value.layer] ?? 1) : 0;
     const [dry, soaked] = GRIP[ride.surface] ?? [0.8, 0.6];
     const steer = v.steer + Math.max(-1, Math.min(1, axis("steer") * (racing ? 1 : 0) - v.steer)) * Math.min(1, time.dt * 7);
-    must(world.set(car, og.Vehicle, { throttle: reversing ? -slow * 0.6 : gas, brake: reversing ? 0 : slow, steer, handbrake: og.input.action(world, "handbrake")?.down || !racing ? 1 : 0, grip: dry + (soaked - dry) * wet }));
+    // Left alone on a hill it holds; on loose ground the throttle eases before the wheels spin their grip away.
+    const held = racing && Math.abs(v.speed) < 0.8 && gas < 0.05 && slow < 0.05 ? 1 : 0, tcs = dry < 0.76 ? 0.75 : 0.2;
+    must(world.set(car, og.Vehicle, { throttle: reversing ? -slow * 0.6 : gas, brake: reversing ? 0 : Math.max(slow, held), tcs, steer, handbrake: og.input.action(world, "handbrake")?.down || !racing ? 1 : 0, grip: dry + (soaked - dry) * wet }));
 
     // How deep it stands in the stream.
     ride.depth = must(og.physics.water(world, { x: at.position.x, y: at.position.y - 0.7, z: at.position.z }))?.depth ?? 0;
@@ -95,6 +97,8 @@ export const Driving = defineSystem(
     // What the wheels throw up in it rinses the car's sides, and leaves the seams their mud.
     const worn = must(world.get(car, og.Weathered));
     if (ride.depth > 0.1 && ride.surface !== Surface.Mud && v.speed > 4) must(world.set(car, og.Weathered, { mud: Math.max(Math.min(worn.mud, 0.3), worn.mud - time.dt * 0.4), dipped: 1, line: 0.3 }));
+    // Slush spatters it too, though never as thick as the bog's mud.
+    if (ride.surface === Surface.Slush && v.speed > 4) must(world.set(car, og.Weathered, { mud: Math.max(worn.mud, Math.min(0.6, worn.mud + time.dt * v.speed / 420)), mudLine: Math.max(worn.mudLine, 0), mudWet: 1 }));
     // A wheel is as muddy as the car it carries, and sooner.
     for (const name of WHEELS) for (const part of ["", "/knuckle"]) must(world.set(world.find(`car/${name}${part}`)!, og.Weathered, { mud: Math.min(1, worn.mud * 1.6), mudLine: RADIUS, mudWet: worn.mudWet }));
     ride.slip = slip;

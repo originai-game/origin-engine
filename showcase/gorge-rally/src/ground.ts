@@ -1,6 +1,6 @@
 // The valley's floor and what grows and lies low on it, the mountains round it,
 // and its waters. The trees and boulders are the scene's scatter.
-import { og, type Entity, type World } from "@origingame/engine";
+import { og, quat, type Entity, type World } from "@origingame/engine";
 import { MOUNTAINS } from "../lib/route.ts";
 import { STAGE } from "../lib/stage.ts";
 import { headingAt, pointAt } from "./course.ts";
@@ -8,7 +8,7 @@ import { must } from "./must.ts";
 import { startWaters } from "./waters.ts";
 
 /** What the ground is made of (TerrainLayerDesc.surfaceTag). */
-export const Surface = { Grass: 1, Rock: 2, Gravel: 3, Track: 4, Mud: 5 } as const;
+export const Surface = { Grass: 1, Rock: 2, Gravel: 3, Track: 4, Mud: 5, Snow: 6, Slush: 7 } as const;
 const bit = (...layers: number[]) => layers.reduce((mask, l) => mask | (1 << l), 0);
 const TUSSOCK = 0, COBBLE = 2, TRACK = 3, WOOD = 4, SCREE = 5, LOOSE = 8;
 
@@ -105,4 +105,23 @@ export function startRutBanks(world: World): void {
   const material = must(og.render.standardMaterial(world, { map: must(og.load.texture(world, "base/ground/mud")), normalMap: must(og.load.texture(world, "base/ground/mud-normal")), color: { r: 0.8, g: 0.78, b: 0.76 }, roughness: 0.42 }));
   const banks = must(world.spawn({ name: "rut-banks", position: middle }));
   must(world.insert(banks, og.Mesh, { geometry, material, castShadow: true }));
+}
+
+/** The two lines the wheels have cut down to the earth where the road runs through snow, torn along their edges. */
+export function startSlushRuts(world: World): void {
+  const data = must(og.terrain.load(world, "base/terrain/valley")).data, texture = must(og.load.texture(world, "base/ground/slush-rut")), normalMap = must(og.load.texture(world, "base/ground/slush-rut-normal"));
+  // The strip is twice as long as a piece, so that pieces follow the bends.
+  const from = STAGE.along.slush[0]! - 14, to = STAGE.along.slush[1]! - 10, LONG = 1.96, WIDE = 0.98, down = quat.fromEuler({ x: -Math.PI / 2, y: 0, z: 0 });
+  for (const rut of RUTS) {
+    const place = (d: number) => {
+      const p = pointAt(world, d), h = headingAt(world, d), off = rut + 0.16 * must(og.procgen.noise({ seed: 31, frequency: 1 / 9 }, d, rut * 7, 0));
+      return { x: p.x - Math.cos(h) * off, z: p.z + Math.sin(h) * off };
+    };
+    for (let i = 0, d = from; d < to; i++, d += LONG) {
+      const a = place(d), b = place(d + LONG), x = (a.x + b.x) / 2, z = (a.z + b.z) / 2, half = (i + (rut > 0 ? 1 : 0)) % 2;
+      const along = quat.fromEuler({ x: 0, y: Math.atan2(b.x - a.x, b.z - a.z) + Math.PI, z: 0 });
+      const piece = must(world.spawn({ name: `slush-rut/${rut > 0 ? "left" : "right"}/${i}`, position: { x, y: must(og.terrain.sample(world, { data, x, z })).height, z }, quaternion: quat.multiply(along, down), scale: { x: WIDE, y: LONG + 0.01, z: 0.5 } }));
+      must(world.insert(piece, og.Decal, { texture, normalMap, uvMin: { x: 0, y: half ? 0 : 0.5 }, uvMax: { x: 1, y: half ? 0.5 : 1 }, roughness: 0.4 }));
+    }
+  }
 }
