@@ -138,12 +138,27 @@ fn a_budget_pause_neither_breaks_a_joint_nor_loses_the_solve_on_restore() {
         }
     }
     assert_eq!(restored, reference);
-    // A second hit can weaken a joint without removing it.
-    wall.bonds[0] *= 0.5;
-    sliced.bonds[0] *= 0.5;
-    solve(&mut wall, u64::MAX);
-    solve(&mut sliced, u64::MAX);
-    assert_eq!(sliced, wall);
+    // Keep hitting a bed joint faster than a solve can finish. The first
+    // load must still settle, without rolling back any of the later blows.
+    let mut replay = sliced.clone();
+    let mut first = None;
+    for tick in 1..120 {
+        for inst in [&mut sliced, &mut replay] {
+            if tick % 3 == 0 {
+                inst.bonds[0] *= 0.99;
+                inst.dirty = true;
+            }
+            solve(inst, 30000);
+        }
+        assert_eq!(sliced, replay);
+        replay = bincode::deserialize(&bincode::serialize(&replay).unwrap()).unwrap();
+        if first.is_none() && !sliced.impulses.is_empty() {
+            assert_eq!(sliced.impulses, reference.impulses);
+            assert!(sliced.dirty && sliced.bonds[0] < wall.bonds[0]);
+            first = Some(tick);
+        }
+    }
+    assert!(first.is_some_and(|t| t < 30), "first result: {first:?}");
 }
 
 #[test]

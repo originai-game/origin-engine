@@ -114,18 +114,17 @@ pub struct Instance {
     pending: Option<Box<(Problem, stress::Progress)>>,
 }
 
-/// Only one solve can exhaust a tick's budget. A new hit, a change of
-/// supports or different loads invalidate its search direction, even when
-/// the number of joints hasn't changed.
+/// Finish the load that began the solve even under continuous fire. Keep
+/// the inputs, not the derived matrix, and never roll back a later hit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Problem {
-    nodes: Vec<u32>,
-    joints: Vec<(u8, u32, f32)>,
+    chunks: Vec<u32>,
+    bonds: Vec<f32>,
+    anchors: Vec<f32>,
     gravity: Vec3,
     scale: f32,
     density: f32,
-    friction: f32,
-    masonry: bool,
+    limits: StressLimits,
     iterations: u32,
     supports: Vec<Support>,
 }
@@ -339,30 +338,63 @@ impl Instance {
         if *budget == 0 {
             return 0;
         }
+        let held = |i: &&Island| i.anchored || supports.iter().any(|s| i.chunks.contains(&s.chunk));
+        let current = Problem {
+            chunks: islands
+                .iter()
+                .filter(held)
+                .flat_map(|i| i.chunks.iter().copied())
+                .collect(),
+            bonds: self.bonds.clone(),
+            anchors: self.anchors.clone(),
+            gravity,
+            scale,
+            density: m.density,
+            limits: m.limits,
+            iterations,
+            supports: supports.to_vec(),
+        };
+        let (graph, resume, changed) = match self.pending.take_if(|p| {
+            if supports.is_empty() {
+                p.0.supports.is_empty()
+            } else {
+                !p.0.supports.is_empty() && p.0.chunks == current.chunks
+            }
+        }) {
+            Some(p) => {
+                let changed = p.0 != current;
+                (p.0, Some(p.1), changed)
+            }
+            None => (current, None, false),
+        };
+        let Problem {
+            gravity,
+            scale,
+            density,
+            limits,
+            iterations,
+            ..
+        } = graph;
         let s2 = scale * scale;
         let mut node_of = vec![NONE; a.support as usize];
         // Every chunk of a held island, then the world under each anchor
         // and support.
         let mut nodes = Vec::new();
         let mut loads = Vec::new();
-        let held = |i: &&Island| i.anchored || supports.iter().any(|s| i.chunks.contains(&s.chunk));
-        for isl in islands.iter().filter(held) {
-            for &c in &isl.chunks {
-                let ch = &a.chunks[c as usize];
-                let mass = ch.volume * s2 * scale * m.density;
-                node_of[c as usize] = nodes.len() as u32;
-                nodes.push(SolverNode {
-                    com: ch.centroid * scale,
-                    fixed: false,
-                });
-                loads.push(AngLin6 {
-                    ang: Vec3::ZERO,
-                    lin: gravity * mass,
-                });
-            }
+        for &c in &graph.chunks {
+            let ch = &a.chunks[c as usize];
+            let mass = ch.volume * s2 * scale * density;
+            node_of[c as usize] = nodes.len() as u32;
+            nodes.push(SolverNode {
+                com: ch.centroid * scale,
+                fixed: false,
+            });
+            loads.push(AngLin6 {
+                ang: Vec3::ZERO,
+                lin: gravity * mass,
+            });
         }
         if nodes.is_empty() {
-            self.pending.take_if(|p| p.0.supports.is_empty());
             self.dirty = false;
             return 0;
         }
@@ -371,10 +403,10 @@ impl Instance {
         let mut bonds: Vec<SolverBond> = Vec::new();
         for (k, b) in a.bonds.iter().enumerate() {
             let (na, nb) = (node_of[b.a as usize], node_of[b.b as usize]);
-            if self.bonds[k] <= 0.0 || na == NONE || nb == NONE {
+            if graph.bonds[k] <= 0.0 || na == NONE || nb == NONE {
                 continue;
             }
-            let (area, inertia) = (s2 * self.bonds[k], s2 * s2 * self.bonds[k]);
+            let (area, inertia) = (s2 * graph.bonds[k], s2 * s2 * graph.bonds[k]);
             bonds.push(SolverBond {
                 nodes: [na, nb],
                 centroid: b.centroid * scale,
@@ -385,13 +417,13 @@ impl Instance {
                     inertia: b.section_inertia.map(|i| i * inertia),
                     reach: b.section_reach.map(|r| r * scale),
                 },
-                contact: m.limits.masonry().then_some(m.limits.friction),
+                contact: limits.masonry().then_some(limits.friction),
             });
             which.push((0, k as u32));
         }
         for (i, c) in a.chunks[..a.support as usize].iter().enumerate() {
             let n = node_of[i];
-            if n == NONE || self.anchors[i] <= 0.0 {
+            if n == NONE || graph.anchors[i] <= 0.0 {
                 continue;
             }
             let world = nodes.len() as u32;
@@ -404,14 +436,14 @@ impl Instance {
             bonds.push(SolverBond {
                 nodes: [world, n],
                 centroid: c.anchor_centroid * scale,
-                section: Section::square(c.anchor_normal, c.anchor_area * self.anchors[i] * s2),
-                contact: Some(m.limits.friction),
+                section: Section::square(c.anchor_normal, c.anchor_area * graph.anchors[i] * s2),
+                contact: Some(limits.friction),
             });
             which.push((1, i as u32));
         }
         // What a loose island rests on: the world as an anchor that never
         // breaks (kind 2).
-        for sp in supports {
+        for sp in &graph.supports {
             let n = node_of[sp.chunk as usize];
             if n == NONE {
                 continue;
@@ -428,7 +460,7 @@ impl Instance {
                 nodes: [world, n],
                 centroid: sp.point * scale,
                 section: Section::square(normal, sp.area * s2),
-                contact: Some(m.limits.friction),
+                contact: Some(limits.friction),
             });
             which.push((2, sp.chunk));
         }
@@ -450,37 +482,6 @@ impl Instance {
                 }
             })
             .collect();
-        let graph = Problem {
-            nodes: node_of,
-            joints: which
-                .iter()
-                .map(|&(k, i)| {
-                    (
-                        k,
-                        i,
-                        match k {
-                            0 => self.bonds[i as usize],
-                            1 => self.anchors[i as usize],
-                            _ => 1.0,
-                        },
-                    )
-                })
-                .collect(),
-            gravity,
-            scale,
-            density: m.density,
-            friction: m.limits.friction,
-            masonry: m.limits.masonry(),
-            iterations,
-            supports: supports.to_vec(),
-        };
-        let resume = self
-            .pending
-            .take_if(|p| {
-                p.0.nodes == graph.nodes || (supports.is_empty() && p.0.supports.is_empty())
-            })
-            .filter(|p| p.0 == graph)
-            .map(|p| p.1);
         let (held, owed) = match sp.solve(&mut j, &loads, iterations, budget, resume) {
             Ok(answer) => answer,
             Err(work) => {
@@ -500,6 +501,11 @@ impl Instance {
         let mut broke = 0;
         let mut damaged = false;
         for (k, (kind, idx)) in which.iter().enumerate() {
+            if (*kind == 0 && self.bonds[*idx as usize] <= 0.0)
+                || (*kind == 1 && self.anchors[*idx as usize] <= 0.0)
+            {
+                continue;
+            }
             let section = &bonds[k].section;
             // A foundation is a contact, not glue. A separating load with
             // no compressive reaction opens it instead of suspending a chunk.
@@ -515,7 +521,7 @@ impl Instance {
             let mult = if parts(k) {
                 1.0
             } else {
-                m.limits.damage(stress::bond_stress(j[k], &bonds[k]))
+                limits.damage(stress::bond_stress(j[k], &bonds[k]))
             };
             if mult <= 0.0 {
                 continue;
@@ -541,7 +547,7 @@ impl Instance {
                 broke += 1;
             }
         }
-        self.dirty = damaged || !held;
+        self.dirty = changed || damaged || !held;
         broke
     }
 }
