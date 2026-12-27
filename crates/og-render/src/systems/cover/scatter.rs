@@ -130,6 +130,14 @@ pub struct TerrainScatter {
     /// `moisture`).
     pub moisture: [f32; 2],
     pub moisture_fade: f32,
+    /// How far past the edge of the nearest of [`crate::Terrain::roads`] it
+    /// grows, least and most (m, og-cover's `beside_road`), and how far past
+    /// them it fades out.
+    pub road: [f32; 2],
+    pub road_fade: f32,
+    /// The slopes it grows on, likewise (degrees).
+    pub slope: [f32; 2],
+    pub slope_fade: f32,
     /// Thins the copies where its red channel is below 1, over the
     /// terrain's extent as its control map, by each copy's own hash (the
     /// GPU cull, `scatter_cull.rs`).
@@ -259,6 +267,10 @@ impl Default for TerrainScatter {
             shade_fade: 0.0,
             moisture: [0.0, 1.0],
             moisture_fade: 0.0,
+            road: og_cover::rules::ROAD_REACH,
+            road_fade: 0.0,
+            slope: [0.0, 90.0],
+            slope_fade: 0.0,
             density_map: None,
             individual: [0, 1],
         }
@@ -291,6 +303,12 @@ impl TerrainScatter {
             self.moisture[0],
             self.moisture[1],
             self.moisture_fade,
+            self.road[0],
+            self.road[1],
+            self.road_fade,
+            self.slope[0],
+            self.slope[1],
+            self.slope_fade,
         ]
         .map(f32::to_bits)
         .to_vec();
@@ -349,6 +367,8 @@ impl TerrainScatter {
             depth: og_cover::rules::depths(self.water_depth, self.water_depth_fade),
             shade: og_cover::rules::shares(self.shade, self.shade_fade),
             moisture: og_cover::rules::shares(self.moisture, self.moisture_fade),
+            road: og_cover::rules::beside_road(self.road, self.road_fade),
+            slope: og_cover::rules::slopes(self.slope, self.slope_fade),
             shape: Shape {
                 scale: self.scale,
                 skew: (self.scale_skew.clamp(-4.0, 4.0) * 256.0) as i32,

@@ -129,6 +129,7 @@ impl Renderer {
             ground,
             &terrain_draws,
             &uploaded,
+            &canopies,
         );
         // Grass: this frame's fields planned over the drawn terrains (blades.rs).
         let grass_frame = match (self.world.grass.get_mut(), self.world.terrain.get()) {

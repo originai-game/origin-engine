@@ -171,6 +171,12 @@ pub struct Grass {
     pub shade_fade: f32,
     pub moisture: [f32; 2],
     pub moisture_fade: f32,
+    /// How far past a road's edge a blade grows and on which slopes, as
+    /// [`crate::TerrainScatter::road`] and `slope`.
+    pub road: [f32; 2],
+    pub road_fade: f32,
+    pub slope: [f32; 2],
+    pub slope_fade: f32,
 }
 
 impl Default for Grass {
@@ -215,6 +221,10 @@ impl Default for Grass {
             shade_fade: 0.0,
             moisture: [0.0, 1.0],
             moisture_fade: 0.0,
+            road: og_cover::rules::ROAD_REACH,
+            road_fade: 0.0,
+            slope: [0.0, 90.0],
+            slope_fade: 0.0,
         }
     }
 }
@@ -277,6 +287,8 @@ impl Grass {
         rule.depth = og_cover::rules::depths(self.water_depth, self.water_depth_fade);
         rule.shade = og_cover::rules::shares(self.shade, self.shade_fade);
         rule.moisture = og_cover::rules::shares(self.moisture, self.moisture_fade);
+        rule.road = og_cover::rules::beside_road(self.road, self.road_fade);
+        rule.slope = og_cover::rules::slopes(self.slope, self.slope_fade);
         rule.shape.edge_scale = EDGE_SCALE;
         rule
     }

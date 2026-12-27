@@ -14,7 +14,7 @@ struct CoverRaster {
 struct CoverRule {
   ident: vec4<u32>,    // kind, tags, the cells' seed, rounds
   radius: vec4<u32>,   // radius[0], radius[1], radius raster, cell
-  rules: vec4<u32>,    // footprint, density raster, presence layer, flags (1 cluster, 2 depths, 4 shade, 8 moisture)
+  rules: vec4<u32>,    // footprint, density raster, presence layer, flags (1 cluster, 2 depths, 4 shade, 8 moisture, 16 road, 32 slope)
   edge: vec4<u32>,     // prepared seed, edge width, wander inv, wander shift
   cluster: vec4<u32>,  // threshold, band, inv, shift
   masks: vec4<u32>,    // raster, threshold, raster, threshold
@@ -23,6 +23,8 @@ struct CoverRule {
   depth: vec4<i32>,    // the band of the depths of water it grows in
   shade: vec4<i32>,    // the band of the canopy it grows under
   moisture: vec4<i32>, // the band of the moisture it grows on
+  road: vec4<i32>,     // the band of how near a road it grows
+  slope: vec4<i32>,    // the band of the steepness it grows on
   shape: vec4<f32>,    // scale range, align, tilt
   look: vec4<u32>,     // skew (i32 bits), grade raster, jitter, sink (f32 bits)
 };
@@ -37,10 +39,12 @@ struct CoverJob {
   counts: vec4<u32>,   // rules, layers, the clearings' first carried word, the water levels' (NONE: none)
   area: vec4<i32>,     // the candidates' area, half-open (units)
   own: vec4<i32>,      // the owned area; its lo is cover_shape's origin
-  ground: vec4<u32>,   // height raster, hole raster, the sea's level (i32 bits, COVER_DRY: none)
+  ground: vec4<u32>,   // height raster, hole raster, the sea's level (i32 bits, COVER_DRY: none), the standing trees' first carried word (NONE: none)
   moisture: vec4<u32>, // the ground's moisture: open, slope, canopy, the patches' swing (Q16)
-  damp: vec4<u32>,     // its patches' reciprocal (inv, shift), the wet bank's height
+  damp: vec4<u32>,     // its patches' reciprocal (inv, shift), the wet bank's height, the roads' first carried word (NONE: none)
   water: CoverRaster,  // the water levels' raster
+  standing: CoverRaster, // the standing trees'
+  road: CoverRaster,     // the roads'
   rules: array<CoverRule, COVER_RULES>,
   layers: array<CoverLayer, 16>,
   rasters: array<CoverRaster, 32>,

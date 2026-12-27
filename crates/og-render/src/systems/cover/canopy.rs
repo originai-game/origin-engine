@@ -38,6 +38,64 @@ impl Crown {
     }
 }
 
+/// One tree's crown as the shade under it, at scale 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Shade {
+    /// Its middle from the tree's foot, its radius and its top (m).
+    pub middle: Vec3,
+    pub radius: f32,
+    pub top: f32,
+    /// The share of the sky it hides.
+    pub opacity: f32,
+}
+
+/// The trees the scene's instance sets stand (a copy too short for one is
+/// left to whoever reads its scale).
+pub(crate) fn standing(
+    scene: &crate::RenderScene,
+    looks: &mut MeshLooks,
+) -> Vec<super::clear::Trees> {
+    let all = &scene.world.scatters;
+    (all.iter().enumerate())
+        .filter(|(_, d)| d.with.is_none())
+        .filter_map(|(i, d)| {
+            let from = d.instances?;
+            let set = scene.world.instance_sets.get(&from.set)?.clone();
+            let leaves = (all.iter().enumerate())
+                .filter(|(k, _)| ScatterDraw::placed_by(all, *k) == i)
+                .find_map(|(_, d)| {
+                    let f = scene.mesh_foliage(d.mesh)?;
+                    (f.leaves && f.albedo.max_element() > 0.0).then_some((d, f))
+                });
+            let (leafy, f) = leaves?;
+            let look = looks.of(scene, leafy.mesh)?;
+            let (radius, depth, opacity) = filled(f, &look);
+            Some(super::clear::Trees {
+                set,
+                kind: from.kind,
+                transform: from.transform,
+                crown: Shade {
+                    middle: Vec3::Y * (look.top - depth),
+                    radius,
+                    top: look.top,
+                    opacity,
+                },
+            })
+        })
+        .collect()
+}
+
+/// The crown leaves fill (their ellipsoid, else the mesh's box): its radius,
+/// half its height and the share of the sky it hides.
+fn filled(f: &crate::meshlet::MeshFoliage, look: &super::field_mesh::MeshLook) -> (f32, f32, f32) {
+    if f.crown.min_element() > 0.0 {
+        let tau = f.extinction.max(0.0) * f.crown.y * 4.0 / 3.0;
+        ((f.crown.x * f.crown.z).sqrt(), f.crown.y, tau / (1.0 + tau))
+    } else {
+        (look.half.max_element(), look.top * 0.5, 1.0)
+    }
+}
+
 /// The crowns of the copies of `parts` (one plant, placed by `s`); `None`
 /// where it is no tree: shrubs, ferns and flowers stay on the ground, lay
 /// no litter and shut no sky.
@@ -56,14 +114,7 @@ pub(crate) fn crown_of(
     if look.top * scale < CANOPY_HEIGHT {
         return None;
     }
-    // The crown its leaves fill (their ellipsoid, else the mesh's box).
-    let (radius, depth, opacity) = if f.crown.min_element() > 0.0 {
-        let r = (f.crown.x * f.crown.z).sqrt();
-        let tau = f.extinction.max(0.0) * f.crown.y * 4.0 / 3.0;
-        (r, f.crown.y, tau / (1.0 + tau))
-    } else {
-        (look.half.max_element(), look.top * 0.5, 1.0)
-    };
+    let (radius, depth, opacity) = filled(f, &look);
     let hidden = std::f32::consts::PI * radius * radius * opacity * scale * scale;
     Some(Crown {
         albedo: f.albedo,
@@ -72,6 +123,13 @@ pub(crate) fn crown_of(
         aspect: depth / radius.max(1e-3),
         radius: look.radius,
     })
+}
+
+/// What shuts the sky over a frame's covers: the canopy each placing scatter
+/// holds ([`shares`]) and the trees of its instance sets.
+pub(crate) struct Canopies {
+    pub shares: Vec<u32>,
+    pub trees: Vec<super::clear::Trees>,
 }
 
 /// The canopy of each placing scatter of `scene`

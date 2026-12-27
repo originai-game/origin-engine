@@ -440,13 +440,14 @@ impl CoverField {
     }
 
     /// The canopy each placing scatter of `scene` holds
-    /// (`cover/canopy.rs`): what the covers placed after it and the
-    /// terrain's blades grow under. Notes what the frame's bounds leave
+    /// and the trees its instance sets stand (`cover/canopy.rs`): what the
+    /// covers placed after it and the terrain's blades grow under. Notes what the frame's bounds leave
     /// out ([`Self::limits`]).
-    pub(crate) fn canopies(&mut self, scene: &crate::RenderScene) -> Vec<u32> {
+    pub(crate) fn canopies(&mut self, scene: &crate::RenderScene) -> super::canopy::Canopies {
         let shares = super::canopy::shares(scene, &mut self.looks);
         self.limits = super::limits::of(scene, &shares);
-        shares
+        let trees = super::canopy::standing(scene, &mut self.looks);
+        super::canopy::Canopies { shares, trees }
     }
 
     /// The covers of the last frame's scene left out of something by the
@@ -470,6 +471,7 @@ impl CoverField {
         ground: &dyn GroundGpu,
         draws: &[impl GroundDraw],
         textures: &dyn Fn(crate::TextureHandle) -> Option<(&'t wgpu::TextureView, u64)>,
+        canopies: &super::canopy::Canopies,
     ) -> CoverFieldFrame {
         let want = self.size;
         let mut view = ViewGpu::default();
@@ -521,9 +523,11 @@ impl CoverField {
             let mut cg = ground_of(&layout, &t.layers, t.moisture);
             // What keeps every cover out (cover/clear.rs): the terrain's
             // clearings and water, as the copies and the blades read them.
-            let clear = super::clear::of(scene, t.transform, &layout);
+            let clear = super::clear::of(scene, t, &layout, &canopies.trees);
             cg.ground.clearings = clear.clearings.clone();
             cg.ground.water = clear.water.clone();
+            cg.ground.standing = clear.standing.clone();
+            cg.ground.road = clear.road.clone();
             // The job's rules: the copies' in their order, then the
             // blades', which grow by the canopy every copy cover holds.
             let mut placed: Vec<usize> = (0..covers.len()).collect();

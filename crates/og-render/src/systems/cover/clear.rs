@@ -21,15 +21,22 @@
 //! water running in a river, an og.WaterSurface's moving heights and a
 //! sea's waves are not read, so a cover is placed once.
 //!
-//! [`of`] builds a terrain's when its waters, clearings or place change and
-//! keeps the last few, so every reader in a frame shares one build.
+//! **Standing trees.** What an instance set stands on the terrain (a
+//! file.scatter's wood) follows no rule, so its trees' crowns are drawn
+//! into a raster of the sky they shut, [`SHADE`] metres a texel: the shade
+//! the covers grow by. So is how near its roads run ([`Terrain::roads`]).
+//!
+//! [`Terrain::roads`]: crate::Terrain::roads
+//!
+//! [`of`] builds a terrain's when its waters, clearings, trees, roads or
+//! place change and keeps the last few, so every reader in a frame shares one build.
 
 use super::ground::CoverFrame;
 use crate::terrain_tiles::TerrainLayout;
 use glam::{Mat4, Vec2, Vec3};
 use og_cover::fixed::UNITS;
-use og_cover::raster::{FORMAT_HEIGHT, Raster, height_of};
-use og_cover::rules::{BESIDE, Box, DRY, Water};
+use og_cover::raster::{FORMAT_BYTE, FORMAT_HEIGHT, Raster, height_of};
+use og_cover::rules::{BESIDE, Box, DRY, Laid, ROAD_REACH, Water, nearness};
 use std::sync::{Arc, Mutex};
 
 /// The most texels a terrain's water raster holds.
@@ -41,12 +48,19 @@ pub(crate) const MAX_TEXELS: u64 = 512 * 512;
 const REACH: f32 = 24.0;
 const FALL: f32 = 0.125;
 
+/// A texel of the standing trees' raster and of the roads' (m): a bush under
+/// a crown's edge knows it, a kilometre of either takes a quarter of a
+/// megabyte.
+const SHADE: f32 = 2.0;
+
 /// What clears one terrain of its cover, in its cover frame.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Clear {
     pub clearings: Vec<Box>,
     pub water: Water,
-    /// A digest of both: a cover placed by them keys its chunks by it.
+    pub standing: Laid,
+    pub road: Laid,
+    /// A digest of them: a cover placed by them keys its chunks by it.
     pub key: u64,
 }
 
@@ -86,6 +100,25 @@ struct Inputs {
     /// Each water's place and form (its moving parts left out).
     waters: Vec<(Mat4, RestingWater)>,
     clearings: Vec<crate::ScatterClearing>,
+    trees: Vec<Trees>,
+    roads: Arc<[crate::TerrainRoad]>,
+}
+
+/// One plant's copies in an instance set, a tree's.
+#[derive(Clone, Debug)]
+pub(crate) struct Trees {
+    pub set: Arc<og_render_data::instances::InstanceSet>,
+    pub kind: u16,
+    /// The set's space to the frame's.
+    pub transform: Mat4,
+    pub crown: super::canopy::Shade,
+}
+
+impl PartialEq for Trees {
+    fn eq(&self, o: &Self) -> bool {
+        Arc::ptr_eq(&self.set, &o.set)
+            && (self.kind, self.transform, self.crown) == (o.kind, o.transform, o.crown)
+    }
 }
 
 /// Only the shape that sets the resting level, never waves or seabed data.
@@ -112,9 +145,15 @@ impl PartialEq for RestingWater {
 const KEPT: usize = 8;
 static BUILT: Mutex<Vec<(Inputs, Arc<Clear>)>> = Mutex::new(Vec::new());
 
-/// What clears the terrain at `model` (its space to the frame's) laid out
-/// as `layout` in `scene`, its halo's ground too.
-pub(crate) fn of(scene: &crate::RenderScene, model: Mat4, layout: &TerrainLayout) -> Arc<Clear> {
+/// What clears `terrain` laid out
+/// as `layout` in `scene`, its halo's ground too, under `trees`.
+pub(crate) fn of(
+    scene: &crate::RenderScene,
+    terrain: &crate::Terrain,
+    layout: &TerrainLayout,
+    trees: &[Trees],
+) -> Arc<Clear> {
+    let model = terrain.transform;
     let inputs = Inputs {
         model,
         layout: *layout,
@@ -141,6 +180,8 @@ pub(crate) fn of(scene: &crate::RenderScene, model: Mat4, layout: &TerrainLayout
             })
             .collect(),
         clearings: scene.world.scatter_clearings.clone(),
+        trees: trees.to_vec(),
+        roads: terrain.roads.clone(),
     };
     let mut built = BUILT.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(i) = built.iter().position(|(k, _)| *k == inputs) {
@@ -168,15 +209,180 @@ fn build(i: &Inputs) -> Clear {
         .map(|(m, half)| box_of(m * i.model, half, &frame))
         .collect();
     let water = water(i);
+    let (standing, road) = (standing(i), road(i));
     let mut h = std::hash::DefaultHasher::new();
     std::hash::Hash::hash(&format!("{clearings:?}"), &mut h);
     std::hash::Hash::hash(&water.sea, &mut h);
     std::hash::Hash::hash(&*water.levels, &mut h);
     std::hash::Hash::hash(bytemuck::bytes_of(&water.raster), &mut h);
+    for laid in [&standing, &road] {
+        std::hash::Hash::hash(&*laid.shares, &mut h);
+        std::hash::Hash::hash(bytemuck::bytes_of(&laid.raster), &mut h);
+    }
     Clear {
         clearings,
         water,
+        standing,
+        road,
         key: std::hash::Hasher::finish(&h),
+    }
+}
+
+/// The sky the trees standing on the terrain shut, each a disc as wide as
+/// its crown and paler past three quarters of it.
+fn standing(i: &Inputs) -> Laid {
+    let to_terrain = i.model.inverse();
+    let size = i.layout.size;
+    // A crown over the terrain: its middle (metres from the terrain's -x,
+    // -z corner), its reach and what it shuts.
+    let crowns: Vec<(Vec2, f32, f32)> = (i.trees.iter())
+        .flat_map(|t| {
+            let place = to_terrain * t.transform;
+            (t.set.instances.iter())
+                .filter(|c| c.kind == t.kind)
+                .filter_map(move |c| {
+                    let (q, scale) = (c.rotation(), c.scale());
+                    let up = q * Vec3::Y;
+                    let tall = t.crown.top * scale.y;
+                    if up.y < 0.7 || tall < super::canopy::CANOPY_HEIGHT {
+                        return None;
+                    }
+                    let middle = Vec3::from(c.position) + q * (scale * t.crown.middle);
+                    let at = place.transform_point3(middle);
+                    let wide = place.transform_vector3(Vec3::X).length();
+                    let reach = t.crown.radius * (scale.x * scale.z).sqrt() * wide;
+                    Some((
+                        Vec2::new(at.x, at.z) + size * 0.5,
+                        1.15 * reach,
+                        t.crown.opacity,
+                    ))
+                })
+        })
+        .collect();
+    let (mut lo, mut hi) = (Vec2::MAX, Vec2::MIN);
+    for (at, reach, _) in &crowns {
+        lo = lo.min(*at - *reach);
+        hi = hi.max(*at + *reach);
+    }
+    let Some(grid) = Shares::over(i, lo, hi) else {
+        return Laid::default();
+    };
+    let (step, n) = (grid.step, grid.n);
+    let mut open = vec![1.0f32; (n.x * n.y) as usize];
+    for (at, reach, opacity) in &crowns {
+        let at = grid.texel(*at);
+        let r = (reach / step).max(0.5);
+        let from = (at - r).ceil().max(Vec2::ONE).as_uvec2();
+        let to = (at + r).floor().min(n.as_vec2() - 2.0);
+        if to.x < 1.0 || to.y < 1.0 {
+            continue;
+        }
+        let to = to.as_uvec2();
+        for row in from.y..=to.y {
+            for c in from.x..=to.x {
+                let far = Vec2::new(c as f32, row as f32).distance(at) / r;
+                let t = ((far - 0.65) / 0.35).clamp(0.0, 1.0);
+                open[(row * n.x + c) as usize] *= 1.0 - opacity * (1.0 - t * t * (3.0 - 2.0 * t));
+            }
+        }
+    }
+    grid.laid(open.iter().map(|o| 1.0 - o))
+}
+
+/// How near the terrain's roads run.
+fn road(i: &Inputs) -> Laid {
+    let half = i.layout.size * 0.5;
+    let reach = |r: &crate::TerrainRoad| r.width * 0.5 + ROAD_REACH[1];
+    let (mut lo, mut hi) = (Vec2::MAX, Vec2::MIN);
+    for r in i.roads.iter() {
+        for p in r.line.iter() {
+            lo = lo.min(*p + half - reach(r));
+            hi = hi.max(*p + half + reach(r));
+        }
+    }
+    let Some(grid) = Shares::over(i, lo, hi) else {
+        return Laid::default();
+    };
+    let n = grid.n;
+    let mut near = vec![0.0f32; (n.x * n.y) as usize];
+    for r in i.roads.iter() {
+        for s in r.line.windows(2) {
+            let [a, b] = [grid.texel(s[0] + half), grid.texel(s[1] + half)];
+            let wide = Vec2::splat(reach(r) / grid.step);
+            let from = (a.min(b) - wide).ceil().max(Vec2::ONE);
+            let to = (a.max(b) + wide).floor().min(n.as_vec2() - 2.0);
+            if from.x > to.x || from.y > to.y {
+                continue;
+            }
+            let (from, to) = (from.as_uvec2(), to.as_uvec2());
+            for row in from.y..=to.y {
+                for c in from.x..=to.x {
+                    let p = Vec2::new(c as f32, row as f32);
+                    let along =
+                        ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+                    let past = p.distance(a.lerp(b, along)) * grid.step - r.width * 0.5;
+                    let at = &mut near[(row * n.x + c) as usize];
+                    *at = at.max(nearness(past));
+                }
+            }
+        }
+    }
+    grid.laid(near.into_iter())
+}
+
+/// The texels a share is laid on: the world's grid of `step` squares, as the
+/// water's, with a rim of nothing round what it holds.
+struct Shares {
+    step: f32,
+    n: glam::UVec2,
+    first: glam::IVec2,
+    square: [i32; 2],
+    into: Vec2,
+}
+
+impl Shares {
+    /// Over what lies in `lo`..`hi` (metres from the terrain's -x, -z
+    /// corner) of the ground and its halo; `None`: nothing does.
+    fn over(i: &Inputs, lo: Vec2, hi: Vec2) -> Option<Shares> {
+        let size = i.layout.size;
+        let past = i.layout.cell() * i.layout.halo as f32 + SHADE;
+        let (lo, hi) = (lo.max(-past), hi.min(size + past));
+        if !(lo.x < hi.x && lo.y < hi.y) {
+            return None;
+        }
+        let mut step = SHADE;
+        let whole = size + 2.0 * past;
+        while f64::from(whole.x / step) * f64::from(whole.y / step) > (4 * MAX_TEXELS) as f64 {
+            step *= 2.0;
+        }
+        let (square, into) = CoverFrame::of(&i.layout).grid(Vec2::splat(step));
+        let first = ((lo + into) / step).floor().as_ivec2() - 1;
+        let last = ((hi + into) / step).floor().as_ivec2() + 1;
+        Some(Shares {
+            step,
+            n: (last - first + 1).as_uvec2(),
+            first,
+            square,
+            into,
+        })
+    }
+
+    /// Where `at` (metres from the corner) lies among its texels.
+    fn texel(&self, at: Vec2) -> Vec2 {
+        (at + self.into) / self.step - 0.5 - self.first.as_vec2()
+    }
+
+    fn laid(&self, shares: impl Iterator<Item = f32>) -> Laid {
+        Laid {
+            raster: Raster::new(
+                [self.square[0] + self.first.x, self.square[1] + self.first.y],
+                self.n.to_array(),
+                [f64::from(self.step); 2],
+                [0.5, 0.5],
+                FORMAT_BYTE,
+            ),
+            shares: shares.map(|s| (s * 255.0).round() as u8).collect(),
+        }
     }
 }
 
@@ -398,6 +604,93 @@ fn beside(levels: &mut [i32], w: usize, step: f32) {
     }
 }
 
+/// Ways this could fail: a tree shades the whole terrain, or none of it, or
+/// ground off its own place; a sapling or a trunk that lies shades too; a
+/// part of the ground read by itself is shaded otherwise; a road is as near
+/// as its middle, or as if it had no end.
+#[test]
+fn a_sets_trees_shade_the_ground_and_roads_are_near_beside_it() {
+    use og_cover::fixed::ONE;
+    use og_render_data::instances::{Instance, InstanceSet};
+    let tree = |x: f32, scale: f32, q: glam::Quat| {
+        Instance::new(Vec3::new(x, 0.0, 6.0), q, Vec3::splat(scale), 3, 0)
+    };
+    let up = glam::Quat::IDENTITY;
+    let set = InstanceSet {
+        origin: [0.0; 3],
+        instances: vec![
+            tree(-10.0, 1.0, up),
+            tree(4.0, 0.2, up),
+            tree(14.0, 1.0, glam::Quat::from_rotation_x(1.5)),
+        ],
+    };
+    let inputs = Inputs {
+        model: Mat4::IDENTITY,
+        layout: TerrainLayout {
+            size: Vec2::splat(64.),
+            columns: 65,
+            rows: 65,
+            tile: 64,
+            control: 0,
+            levels: 1,
+            holes: false,
+            pages: 1,
+            tracks: false,
+            halo: 0,
+            halo_control: false,
+            start: [0, 0],
+        },
+        waters: Vec::new(),
+        clearings: Vec::new(),
+        trees: vec![Trees {
+            set: Arc::new(set),
+            kind: 3,
+            transform: Mat4::IDENTITY,
+            crown: super::canopy::Shade {
+                middle: Vec3::Y * 8.0,
+                radius: 4.0,
+                top: 12.0,
+                opacity: 0.8,
+            },
+        }],
+        roads: Arc::from([crate::TerrainRoad {
+            width: 6.0,
+            line: Arc::from([Vec2::new(-32.0, -20.0), Vec2::new(20.0, -20.0)]),
+        }]),
+    };
+    let Clear { standing, road, .. } = build(&inputs);
+    let at = |v: f32| ((v + 32.) * UNITS as f32) as i32;
+    let over = |x: f32, z: f32| standing.at(at(x), at(z)) as f32 / ONE as f32;
+    assert!(
+        (over(-10.0, 6.0) - 0.8).abs() < 0.01,
+        "{}",
+        over(-10.0, 6.0)
+    );
+    assert!((0.1..0.7).contains(&over(-6.3, 6.0)), "{}", over(-6.3, 6.0));
+    for (x, z) in [(-10.0, -2.0), (4.0, 6.0), (14.0, 6.0), (30.0, 30.0)] {
+        assert_eq!(over(x, z), 0.0, "{x} {z}");
+    }
+    // From a road 6 m wide along z = -20, which ends at x = 20.
+    for (x, z, past) in [
+        (0.0, -17.0, 0.0),
+        (3.3, -12.0, 5.0),
+        (-9.0, -28.5, 5.5),
+        (28.0, -20.0, 5.0),
+    ] {
+        let near = road.at(at(x), at(z)) as f32 / ONE as f32;
+        assert!((near - nearness(past)).abs() < 0.01, "{x} {z}: {near}");
+    }
+    assert_eq!(road.at(at(0.0), at(4.0)), 0);
+    let part = standing.crop(og_cover::grid::Area {
+        lo: [at(-13.0), at(3.0)],
+        hi: [at(-7.0), at(9.0)],
+    });
+    assert!(part.shares.len() < standing.shares.len());
+    for (x, z) in [(-13.0, 3.0), (-9.1, 7.7), (-7.0, 9.0)] {
+        assert_eq!(part.at(at(x), at(z)), standing.at(at(x), at(z)));
+    }
+}
+
 /// A river runs on every tick, and the cover beside it stays as it is.
 #[test]
 fn a_running_river_clears_what_its_course_does() {
@@ -427,6 +720,8 @@ fn a_running_river_clears_what_its_course_does() {
         },
         waters: vec![(Mat4::IDENTITY, RestingWater::River(Arc::new(river)))],
         clearings: Vec::new(),
+        trees: Vec::new(),
+        roads: Arc::from([]),
     };
     let (first, second) = (inputs(river), inputs(later));
     assert_eq!(first, second);

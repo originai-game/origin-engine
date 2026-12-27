@@ -92,7 +92,7 @@ impl GrassRenderer {
         view: GrassView,
         frustum: &crate::frame::Frustum,
         textures: &dyn Fn(crate::TextureHandle) -> Option<(&'t wgpu::TextureView, u64)>,
-        canopies: &[u32],
+        canopies: &crate::systems::cover::canopy::Canopies,
     ) -> GrassFrame {
         // The chunks of a frame that was planned and left are filled again.
         if std::mem::take(&mut self.unfilled) {
@@ -264,10 +264,12 @@ impl GrassRenderer {
             let cover = crate::systems::cover::ground::ground_of(&tiles, &t.layers, t.moisture);
             // The clearings and the water the fill keeps blades out of
             // (cover/clear.rs): a chunk keeps what it was filled with.
-            let clear = crate::systems::cover::clear::of(scene, t.transform, &tiles);
+            let clear = crate::systems::cover::clear::of(scene, t, &tiles, &canopies.trees);
             let ground = og_cover::rules::Ground {
                 clearings: clear.clearings.clone(),
                 water: clear.water.clone(),
+                standing: clear.standing.clone(),
+                road: clear.road.clone(),
                 ..cover.ground.clone()
             };
             // Its rule, the last placed: where it grows by shade or
@@ -276,7 +278,7 @@ impl GrassRenderer {
             let mut rules = if rule.shade.is_some() || rule.moisture.is_some() {
                 crate::scatter::ScatterDraw::canopy_rules(
                     &scene.world.scatters,
-                    canopies,
+                    &canopies.shares,
                     d.terrain,
                     t.layers.len(),
                 )

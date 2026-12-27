@@ -20,6 +20,7 @@ fn cover_growth(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workg
   let all_rules = request.z == COVER_NONE;
   let end = select(request.z, cover_job.counts.x, all_rules);
   var over = 0u;
+  if (all_rules || (cover_job.rules[min(end, COVER_RULES - 1u)].rules.w & 12u) != 0u) { over = cover_standing(x, z); }
   var pair = vec2<u32>(0u);
   // A single site needs only its canopy predecessors. For the clipmap
   // accumulate that canopy once instead of replaying it for each rule.

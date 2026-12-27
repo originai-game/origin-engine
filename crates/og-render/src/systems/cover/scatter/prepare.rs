@@ -251,7 +251,7 @@ impl ScatterRenderer {
         hooks_of: impl Fn(usize) -> String,
         (card_inputs, cpu_cards): (&[CardInput], &[crate::skin::SkinnedInstanceGpu]),
         (terrain, terrain_draws): (&dyn GroundGpu, &[impl GroundDraw]),
-        canopies: &[u32],
+        canopies: &crate::systems::cover::canopy::Canopies,
         start_passes: Option<(bool, bool)>,
         capturing: bool,
     ) -> ScatterBatches {
@@ -528,9 +528,9 @@ impl ScatterRenderer {
                     (hi.x.max(0.0) as u32).min(nx),
                     (hi.y.max(0.0) as u32).min(nz),
                 );
-                let ctx = ScatterContext::of(&placing, canopies, slots[si], t.layers.len());
+                let ctx = ScatterContext::of(&placing, &canopies.shares, slots[si], t.layers.len());
                 // The terrain's water and clearings (cover/clear.rs).
-                let clear = crate::systems::cover::clear::of(scene, model, &layout);
+                let clear = crate::systems::cover::clear::of(scene, t, &layout, &canopies.trees);
                 let mut params: Vec<u32> = std::iter::once(&s)
                     .chain(&ctx.before)
                     .flat_map(|o| o.placement_bits())

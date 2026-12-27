@@ -2,7 +2,8 @@
 //! there (the terrain layer it grows on, a density, a cluster, masks),
 //! what clears the ground of it (holes, clearings, water deeper or
 //! shallower than it grows in) and the site: the canopy the rules placed
-//! before it hold over the point ([`canopy`]) and the ground's moisture
+//! before it hold over the point, with the trees that stood already
+//! ([`canopy`]), and the ground's moisture
 //! ([`moisture`]), each a band a rule may grow in. One function,
 //! [`chance`], that the Matérn grid ([`crate::grid`]) and a blade field
 //! alike ask; `wgsl/rules.wgsl` `cover_chance` is the same to the bit.
@@ -59,6 +60,12 @@ pub struct Rule {
     /// The ground's moisture it grows on, a band of [`moisture`] (Q16).
     /// `None`: any.
     pub moisture: Option<[i32; 4]>,
+    /// How near a road it grows, a band of [`nearness`] (Q16,
+    /// [`beside_road`]). `None`: any. An edge, as its depths'.
+    pub road: Option<[i32; 4]>,
+    /// The slopes it grows on, a band of [`crate::raster::steepness`]
+    /// ([`slopes`]). `None`: any. An edge, as its depths'.
+    pub slope: Option<[i32; 4]>,
     /// The share of the sky its copies shut where its chance is whole
     /// (Q16; 0: it holds no canopy over the rules placed after it).
     pub canopy: u32,
@@ -181,6 +188,8 @@ impl Default for Rule {
             depth: ANY_DEPTH,
             shade: None,
             moisture: None,
+            road: None,
+            slope: None,
             canopy: 0,
             shape: Shape::default(),
         }
@@ -382,6 +391,118 @@ impl Water {
     }
 }
 
+/// A share over the ground no rule makes: what a wood laid out elsewhere
+/// shuts of the sky ([`Ground::standing`]), how near a road is
+/// ([`Ground::road`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Laid {
+    /// Its texels, read straight between their centres; the outermost are 0.
+    pub raster: Raster,
+    /// Each one's share (255: all of it), row by row; none: 0 everywhere.
+    pub shares: Arc<[u8]>,
+}
+
+impl Laid {
+    /// The share at `(x, z)` (Q16).
+    pub fn at(&self, x: i32, z: i32) -> u32 {
+        if self.shares.is_empty() {
+            return 0;
+        }
+        let ra = &self.raster;
+        let [c, r] = [(x, 0), (z, 1)].map(|(p, axis)| ra.coordinate(p, axis));
+        let texel = |dc: i32, dr: i32| {
+            let at = |v: i32, axis: usize| {
+                ((v >> 8) - ra.first[axis]).clamp(0, ra.size[axis] as i32 - 1) as usize
+            };
+            u32::from(
+                self.shares[at(r + (dr << 8), 1) * ra.size[0] as usize + at(c + (dc << 8), 0)],
+            )
+        };
+        let [fc, fr] = [(c & 255) as u32, (r & 255) as u32];
+        let row = |dr: i32| texel(0, dr) * (256 - fc) + texel(1, dr) * fc;
+        (((row(0) * (256 - fr) + row(1) * fr) >> 8) * 257) >> 8
+    }
+
+    /// It over `area` alone: the same share at every point there.
+    pub fn crop(&self, area: Area) -> Laid {
+        if self.shares.is_empty() {
+            return Laid::default();
+        }
+        let ra = &self.raster;
+        let [c0, r0] = ra.under(area.lo[0], area.lo[1]);
+        let [c1, r1] = ra.under(area.hi[0], area.hi[1]);
+        let (c1, r1) = ((c1 + 1).min(ra.size[0] - 1), (r1 + 1).min(ra.size[1] - 1));
+        let shares: Vec<u8> = (r0..=r1)
+            .flat_map(|r| {
+                let row = (r * ra.size[0]) as usize;
+                &self.shares[row + c0 as usize..=row + c1 as usize]
+            })
+            .copied()
+            .collect();
+        if shares.iter().all(|&s| s == 0) {
+            return Laid::default();
+        }
+        Laid {
+            raster: Raster {
+                first: [ra.first[0] + c0 as i32, ra.first[1] + r0 as i32],
+                size: [c1 - c0 + 1, r1 - r0 + 1],
+                ..*ra
+            },
+            shares: shares.into(),
+        }
+    }
+}
+
+/// How far from a road's edge a ground tells apart (m): inside it and past
+/// it. A rule's band that ends at either is open there.
+pub const ROAD_REACH: [f32; 2] = [-4.0, 16.0];
+
+/// How near a point `metres` past a road's edge is, as [`Ground::road`]
+/// keeps it: 1 well inside the road, 0 past what it tells apart.
+pub fn nearness(metres: f32) -> f32 {
+    let [inside, past] = ROAD_REACH;
+    ((past - metres) / (past - inside)).clamp(0.0, 1.0)
+}
+
+/// A range of metres past a road's edge and how far past it its band fades,
+/// as a rule keeps it (the host's, once): `None` where it bounds nothing.
+pub fn beside_road(metres: [f32; 2], fade: f32) -> Option<[i32; 4]> {
+    let [inside, past] = ROAD_REACH;
+    let lo = if metres[1] >= past {
+        0.0
+    } else {
+        nearness(metres[1])
+    };
+    let hi = if metres[0] <= inside {
+        1.0
+    } else {
+        nearness(metres[0])
+    };
+    shares([lo, hi], fade / (past - inside))
+}
+
+/// A range of slopes and how far past it its band fades (degrees), as a rule
+/// keeps it (the host's, once): `None` where it bounds nothing.
+pub fn slopes(degrees: [f32; 2], fade: f32) -> Option<[i32; 4]> {
+    use crate::raster::steepness_of_degrees;
+    let [lo, hi] = degrees;
+    if lo <= 0.0 && hi >= 90.0 {
+        return None;
+    }
+    let at = |d: f32| steepness_of_degrees(f64::from(d));
+    let [a, b] = if lo <= 0.0 {
+        [i32::MIN; 2]
+    } else {
+        [at(lo - fade), at(lo)]
+    };
+    let [c, d] = if hi >= 90.0 {
+        [i32::MAX; 2]
+    } else {
+        [at(hi), at(hi + fade)]
+    };
+    Some([a, b, c, d])
+}
+
 /// How damp a ground is, the terms of [`moisture`] (shares in Q16).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Moisture {
@@ -438,6 +559,10 @@ pub struct Ground {
     /// Boxes no root grows in, any number.
     pub clearings: Vec<Box>,
     pub water: Water,
+    /// The share of the sky trees that stand already shut over it.
+    pub standing: Laid,
+    /// How near a road is ([`nearness`]).
+    pub road: Laid,
     pub moisture: Moisture,
 }
 
@@ -457,6 +582,8 @@ impl Ground {
                 .copied()
                 .collect(),
             water: self.water.crop(area),
+            standing: self.standing.crop(area),
+            road: self.road.crop(area),
             ..self.clone()
         }
     }
@@ -567,12 +694,12 @@ pub fn chance(
     [qmul(base[0], s), qmul(base[1], s)]
 }
 
-/// The share of the sky over `(x, z)` the first `k` rules of `placed`
-/// shut (Q16): each one's chance there times its [`Rule::canopy`], one
-/// over another. A rule's site reads the canopy of those before it, so
+/// The share of the sky over `(x, z)` the ground's standing trees and the
+/// first `k` rules of `placed` shut (Q16): each one's chance there times
+/// its [`Rule::canopy`], one over another. A rule's site reads the canopy of those before it, so
 /// the rules are walked in order and none reads itself.
 pub fn canopy(placed: &[Placed], k: usize, ground: &Ground, r: &Rasters, x: i32, z: i32) -> u32 {
-    let mut over = 0u32;
+    let mut over = ground.standing.at(x, z);
     for (rule, prep) in &placed[..k] {
         if rule.canopy == 0 {
             continue;
@@ -668,6 +795,16 @@ pub fn grows(
                 return [0, 0];
             }
         }
+    }
+    if let Some(b) = rule.road {
+        shore = qmul(shore, band(ground.road.at(x, z) as i32, b));
+    }
+    if let Some(b) = rule.slope {
+        let steep = (ground.height).map_or(0, |h| steepness(r.gradient(h, x, z)));
+        shore = qmul(shore, band(steep, b));
+    }
+    if shore == 0 {
+        return [0, 0];
     }
     let mut edge = match rule.presence {
         None => ONE,
