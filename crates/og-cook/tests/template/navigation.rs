@@ -432,6 +432,20 @@ fn a_stand_grows_a_wood_of_a_plants_individuals() {
         .filter_map(|b| b.get("og.CoverModel"))
         .map(|c| c["model"]["$ogRef"].as_str().unwrap().to_string())
         .collect();
+    let covers = (scene.components.iter())
+        .find(|t| t.name == "og.CoverModel")
+        .unwrap();
+    let at = og_core::Layout::of(&covers.schema).range(covers.schema.field_index("sway").unwrap());
+    let sway = |model: &str| {
+        let mut rows = covers.iter();
+        let (_, row) = rows
+            .find(|(e, _)| scene.bindings[e]["og.CoverModel"]["model"]["$ogRef"] == model)
+            .unwrap();
+        f32::from_le_bytes(row[at.clone()].try_into().unwrap())
+    };
+    // Unasked, what grows sways in the wind, and dead wood hardly.
+    assert_eq!(sway("base/tree#individual-3"), 1.0);
+    assert!((sway("base/dead") - 0.1).abs() < 1e-6);
     models.sort();
     assert_eq!(
         models,
