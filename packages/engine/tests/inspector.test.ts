@@ -2,7 +2,7 @@
 // which only a tick lays out and hands input: a paused game must still show
 // the panel and do what its controls ask.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bundleGame } from "../src/node/build.ts";
@@ -101,4 +101,16 @@ test("a paused game's inspector opens, steps, picks, edits, resumes and closes",
   click("Close");
   expect(inspector().open).toBe(false);
   expect(element("Step")).toBeUndefined();
+});
+
+test("a code edit's bundle runs on the page's engine, bringing none of its own", async () => {
+  const out = join(dir, "code.mjs");
+  const built = await bundleGame(join(dir, "main.ts"), out, "web-code");
+  if (!built.ok) throw new Error(built.reason);
+  const page = globalThis as { __og_engine__?: Record<string, unknown> };
+  page.__og_engine__ = { "@origingame/engine": await import("@origingame/engine"), "@origingame/engine/ui/hot": await import("@origingame/engine/ui/hot") };
+  try { expect((await import(out)).default).toBeDefined(); }
+  finally { delete page.__og_engine__; }
+  const sources = (JSON.parse(readFileSync(`${out}.map`, "utf8")) as { sources: string[] }).sources;
+  expect(sources.filter((s) => s.includes("engine/src/ui/"))).toEqual([]);
 });

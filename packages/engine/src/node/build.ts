@@ -386,10 +386,11 @@ export async function bundleGame(
       // starts it (og:worker, web), each giving its og.game() token the og.assert
       // sites of this bundle's files (ADOPT_SITES).
       // A development bundle carries the inspector's TSX panel; a publish
-      // build (minified) has no inspector.
+      // build (minified) has no inspector, and a code edit's page already runs
+      // it (bundled again, it would bring a second copy of the UI runtime).
       const inspector = (target === "web-live" || target === "web-code" || (target === "native" && !minify) ? 'import "@origingame/engine/ui/hot";\n' : "")
         + (target === "web-live" ? uiNamespaces().map(spec => `import ${JSON.stringify(spec)};`).join("\n") + "\n" : "")
-        + (minify ? "" : `import ${JSON.stringify(join(ENGINE_ROOT, "src/ui/inspector.tsx"))};\n`);
+        + (minify || target === "web-code" ? "" : `import ${JSON.stringify(join(ENGINE_ROOT, "src/ui/inspector.tsx"))};\n`);
       build.onLoad({ filter: /.*/, namespace: "og" }, (a) => ({
         contents:
           a.path === "worker"
