@@ -16,6 +16,9 @@ export default file.look({
     posterize: 10,
     posterizeMode: "tone",
   },
+  RenderSettings: {
+    screenSpaceGi: false,
+  },
   PostEffects: {
     ao: false,
     vignette: true,
