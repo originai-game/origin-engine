@@ -34,10 +34,10 @@ pub use og_render_data::clusters::*;
 
 /// The frame layout's entry for the light tables (binding 7,
 /// [`LIGHT_TABLES_AT`]).
-pub(crate) fn layout_entry() -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn layout_entry(stages: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding: 7,
-        visibility: wgpu::ShaderStages::FRAGMENT,
+        visibility: stages,
         ty: wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Storage { read_only: true },
             has_dynamic_offset: false,

@@ -174,6 +174,10 @@ fn board_fx(in: ParticleOut, light_frag: vec2<f32>, depth_tested: bool, front: b
   let c = particle_covered(in, source, depth_tested);
   let kind = fx_kind(emitter.look);
   var o = fx_covering(c.rgb, c.a);
+  if (in.around.w > 1.5) {
+    let dense = clamp(source.a / max(in.color.a, 1e-6), 0.0, 1.0);
+    return particle_debugged(fx_covering(mix(in.around.rgb, in.fx_b.rgb, dense), c.a), in.clip.xy);
+  }
   if (kind == FX_MEDIUM) {
     let lit = puff_lit(in);
     let light = medium_light(lit.xyz, toward_eye(in.world), light_frag, emitter.look.y, 1.0 - source.a, puff_toward_sun(in.place.zw), lit.w, in.depth.y, u32(emitter.render.w), in.around);

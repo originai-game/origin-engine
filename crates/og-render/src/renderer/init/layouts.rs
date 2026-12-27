@@ -39,7 +39,8 @@ impl Renderer {
     ) -> LayoutsOutputs {
         // Layouts.
         // The irradiance field is the vertex stage's too where it may read
-        // storage: a puff's corners gather it (particles_gpu.rs `draw_source`).
+        // storage: a puff's corners gather it, and a streak of mist takes all
+        // its light there (particles_gpu.rs `frame_source`).
         let field_stages = if info.caps.contains(Caps::VERTEX_STORAGE) {
             wgpu::ShaderStages::VERTEX_FRAGMENT
         } else {
@@ -70,7 +71,7 @@ impl Renderer {
             // The local lights and their clusters: one buffer, so the lit
             // pipelines keep their sixteen texture slots and within
             // WebGPU compatibility mode's four storage buffers.
-            clusters::layout_entry(),
+            clusters::layout_entry(field_stages),
             // The irradiance field, the sky's harmonics and the reflection
             // probes' table, and the rect lights' LTC table (field.rs,
             // sky_sh.rs, reflection_atlas.rs, area.rs): buffers, as the
@@ -84,9 +85,9 @@ impl Renderer {
             // read-only storage texture, so it takes no texture slot.
             ssr::SsrRenderer::lit_layout_entry(11),
             // The clouds' shadow (clouds/shadow.rs): as the reflections.
-            clouds::CloudShadow::layout_entry(12, wgpu::ShaderStages::FRAGMENT),
+            clouds::CloudShadow::layout_entry(12, field_stages),
             // The light cookies (area.rs).
-            area::cookie_layout_entry(wgpu::ShaderStages::FRAGMENT),
+            area::cookie_layout_entry(field_stages),
         ];
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("frame"),
