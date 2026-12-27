@@ -323,7 +323,13 @@ impl WaterRenderer {
         let camera = &scene.frame.camera;
         let eye = camera.position;
         let origin = scene.frame.origin;
-        self.maps(device, queue, bodies);
+        // Half a millimetre is an eighth of a pixel from this far.
+        let near = if scene.frame.views.is_empty() {
+            crate::scatter_cull::lod_distance(frame.motion[0], frame.screen.1) * 8.0 * 5e-4
+        } else {
+            f32::INFINITY
+        };
+        self.maps(device, queue, bodies, (eye, near));
         let seabeds: Vec<Option<&wgpu::TextureView>> =
             bodies.iter().map(|b| shore_view(&self.shores, b)).collect();
         let dt = if scene.frame.frame_dt_s > 0.0 {

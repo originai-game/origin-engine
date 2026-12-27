@@ -25,7 +25,7 @@
 
 use crate::Vertex;
 use glam::{DVec2, Vec2, Vec3, Vec3Swizzles};
-use og_env::river::{Place, River};
+use og_env::river::{Place, River, Surface};
 use og_worldgen::spline::{self, Line, Station};
 use std::ops::Range;
 use std::sync::Arc;
@@ -317,6 +317,9 @@ struct Sweep {
     /// The ground under those off the channel, where it is known.
     ground: Vec<Option<f32>>,
     reaches: Vec<Reach>,
+    /// Per row, the parts of the water it was last made from
+    /// ([`Surface::parts`]).
+    parts: Vec<Vec<u32>>,
 }
 
 /// Where a vertex reads the water.
@@ -336,12 +339,18 @@ struct Reach {
     base: usize,
     rows: Range<usize>,
     segments: Range<usize>,
+    /// How far its first section has met each bank.
+    met: [f32; 2],
 }
 
 struct Ribbon {
     vertices: Vec<Vertex>,
     flow: Vec<[u16; 4]>,
 }
+
+/// The fewest rows as they were between two that are not that are left out
+/// when these are uploaded.
+const APART: usize = 32;
 
 #[test]
 fn each_reach_has_one_section_per_flow_row() {
@@ -626,6 +635,48 @@ fn water_over_a_low_bank_ends_where_the_ground_rises_through_it() {
     assert!(carried > 2 * HEAD, "{carried}");
 }
 
+/// A push on the water at one place has only the rows near it laid again, and
+/// the ribbon is still the one made from the water anew.
+#[test]
+fn only_the_rows_whose_water_moved_are_laid_again() {
+    use og_env::river::Station;
+    let stations = [0., 4., 8., 60., 120.].map(|x| Station {
+        at: Vec3::new(x, 0., 0.),
+        width: 4.,
+        depth: 0.8,
+        speed: 0.,
+        white: 0.,
+        flow: None,
+    });
+    let bed = |p: Vec3| if p.z.abs() < 1.8 { -0.8 } else { 0.5 };
+    let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+    let mut sweep = sweep(&river, Course::of(&river, &[]));
+    let mut surface = river.surface();
+    let mut made = ribbon(&river, &mut sweep);
+    let eye = Vec3::new(60., 2., 0.);
+    assert!(!surface.follow(&river, eye, 10.));
+    river.apply_impulse(Vec2::new(60., 0.), Vec2::new(0.4, 0.2));
+    let mut most = 0;
+    for _ in 0..30 {
+        river.advance(1. / 60.);
+        if surface.follow(&river, eye, 10.) {
+            let laid = lay(&river, &surface, false, &mut sweep, &mut made);
+            most = most.max(laid.iter().map(Range::len).sum());
+        }
+    }
+    let rows = sweep.course.points.len();
+    assert!(most > 0 && most < rows / 2, "{most} of {rows}");
+    let anew = ribbon(&river, &mut sweep);
+    for (a, b) in made.vertices.iter().zip(&anew.vertices) {
+        assert!(Vec3::from(a.position).distance(b.position.into()) < 2e-3);
+        assert!(Vec3::from(a.normal).dot(b.normal.into()) > 0.999);
+    }
+    let half = |v: u16| og_core::half::f16_to_f32(v);
+    for (a, b) in made.flow.iter().flatten().zip(anew.flow.iter().flatten()) {
+        assert!((half(*a) - half(*b)).abs() < 0.03);
+    }
+}
+
 /// The river's deepest mid-stream depth (m), what the flow map's a is over.
 fn deepest(river: &River) -> f32 {
     river
@@ -774,9 +825,11 @@ fn sweep(river: &River, course: Course) -> Sweep {
             base,
             rows: from..to,
             segments,
+            met: [1.0; 2],
         });
     }
     Sweep {
+        parts: vec![Vec::new(); n],
         course,
         vertices,
         indices,
@@ -789,32 +842,72 @@ fn sweep(river: &River, course: Course) -> Sweep {
 /// `sweep` with the water of `river` in it: at the water's height, and what
 /// the surface reads of its flow.
 fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
+    let mut made = Ribbon {
+        vertices: sweep.vertices.clone(),
+        flow: vec![[0; 4]; ACROSS as usize * sweep.course.points.len().max(1)],
+    };
+    lay(river, &river.surface(), true, sweep, &mut made);
+    made
+}
+
+/// Lays the rows of `made`: `all` of them, or those whose water `surface`
+/// last read anew. Which it laid, in runs.
+fn lay(
+    river: &River,
+    surface: &Surface,
+    all: bool,
+    sweep: &mut Sweep,
+    made: &mut Ribbon,
+) -> Vec<Range<usize>> {
     let Sweep {
         course,
-        vertices,
+        vertices: swept,
         spots,
         ground: beside,
         reaches,
+        parts,
         ..
     } = sweep;
     let course = &*course;
-    let mut vertices = vertices.clone();
-    let mut flow = vec![[0; 4]; ACROSS as usize * course.points.len().max(1)];
+    let Ribbon { vertices, flow } = made;
     let top = river.top_speed().max(1.0);
     let depth = deepest(river);
-    let surface = river.surface();
-    let ends = reaches.iter().skip(1).map(|r| r.base);
-    for (reach, end) in reaches.iter().zip(ends.chain([vertices.len()])) {
+    let mut laid: Vec<Range<usize>> = Vec::new();
+    let mut note = |rows: Range<usize>| match laid.last_mut() {
+        Some(last) if rows.start <= last.end + APART => last.end = last.end.max(rows.end),
+        _ => laid.push(rows),
+    };
+    let ends: Vec<usize> = (reaches.iter().skip(1).map(|r| r.base))
+        .chain([vertices.len()])
+        .collect();
+    for (reach, end) in reaches.iter_mut().zip(ends) {
         let Range {
             start: from,
             end: to,
         } = reach.rows;
+        let stale = |i: usize| all || surface.moved(&parts[i]);
+        let stale: Vec<bool> = (from..to).map(stale).collect();
+        if !stale.contains(&true) {
+            continue;
+        }
+        let swept = swept[reach.base..end].as_chunks::<SECTION>().0;
         let spots = spots[reach.base..end].as_chunks_mut::<SECTION>().0;
         let rows = vertices[reach.base..end].as_chunks_mut::<SECTION>().0;
         let beside = beside[reach.base..end].as_chunks::<SECTION>().0;
-        // How far its first section has met each bank.
-        let mut first = [1.0; 2];
         for ((i, (row, spots)), beside) in (from..).zip(rows.iter_mut().zip(spots)).zip(beside) {
+            if !stale[i - from] {
+                continue;
+            }
+            // The rows behind its first point or a fall's foot go by those on.
+            note(if i <= from + HEAD {
+                from..i + 1
+            } else {
+                i..i + 1
+            });
+            *row = swept[i - from];
+            flow[i * ACROSS as usize..][..ACROSS as usize].fill([0; 4]);
+            let parts = &mut parts[i];
+            parts.clear();
             let mut sampled = [false; SECTION];
             let mut ground = *beside;
             // The water lies on over low ground that higher ground further
@@ -829,7 +922,10 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
             // At a lip it runs to, it draws down onto the water that leaves.
             let lip = course.ends_at_lip(i, to);
             for (k, (vertex, spot)) in row.iter_mut().zip(spots).enumerate() {
-                let water = spot.as_ref().map(|spot| surface.at(&spot.at));
+                let water = spot.as_ref().map(|spot| {
+                    surface.parts(&spot.at, parts);
+                    surface.at(river, &spot.at)
+                });
                 // A bank is dry from the course's own level up: what stands
                 // higher lies on over it, as where it has met none.
                 let low = water.filter(|w| w.dry.is_some_and(|bed| bed <= w.level));
@@ -859,7 +955,9 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
                     }
                     let [before, after] = spot.beside.as_ref().map_or([None; 2], |(_, beside)| {
                         beside.each_ref().map(|place| {
-                            let water = surface.at(place.as_ref()?);
+                            let place = place.as_ref()?;
+                            surface.parts(place, parts);
+                            let water = surface.at(river, place);
                             water.dry.is_none().then_some(water)
                         })
                     });
@@ -889,7 +987,7 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
             }
             extend_banks(row, &sampled, &bed, &ground, lip);
             if i == course.head {
-                first = [1, SECTION - 2].map(|k| meets(row[k].position[1], bed[k]));
+                reach.met = [1, SECTION - 2].map(|k| meets(row[k].position[1], bed[k]));
             }
         }
         // Behind its first point the river stands as high as in the deepest of
@@ -909,7 +1007,7 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
             let start = course.points[from + HEAD].xz();
             let width = course.at(river.widths(), from);
             for (k, row) in head.as_chunks_mut::<SECTION>().0.iter_mut().enumerate() {
-                let rim = [(0, first[0]), (SECTION - 1, first[1])]
+                let rim = [(0, reach.met[0]), (SECTION - 1, reach.met[1])]
                     .map(|(j, met)| sinks(level, beside[k][j], met).0);
                 for (j, v) in row.iter_mut().enumerate() {
                     let out = Vec3::from(v.position).xz().distance(start) / width;
@@ -940,7 +1038,7 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
             }
         }
     }
-    Ribbon { vertices, flow }
+    laid
 }
 
 /// How far water at `level` has met the bank by where its section ends, over
@@ -1008,6 +1106,11 @@ fn extend_banks(
 pub(crate) struct RiverMesh {
     pub course: Arc<River>,
     sweep: Sweep,
+    /// The water it was made from, and what was made.
+    surface: Surface,
+    made: Ribbon,
+    /// The rows yet to be uploaded.
+    laid: Vec<Range<usize>>,
     /// The falls it runs to the lip of, its water solved to there and no
     /// curtain taking it.
     pub lips: Vec<usize>,
@@ -1034,7 +1137,7 @@ impl RiverMesh {
     ) -> RiverMesh {
         use wgpu::util::DeviceExt;
         let mut sweep = sweep(&course, Course::of(&course, &lips));
-        let Ribbon { vertices, flow } = ribbon(&course, &mut sweep);
+        let made = ribbon(&course, &mut sweep);
         let rows = sweep.course.points.len().max(1) as u32;
         let buffer = |contents: &[u8], usage| {
             crate::buffer_init(
@@ -1065,13 +1168,13 @@ impl RiverMesh {
                 texture_binding_view_dimension: None,
             },
             wgpu::util::TextureDataOrder::LayerMajor,
-            bytemuck::cast_slice(&flow),
+            bytemuck::cast_slice(&made.flow),
         );
         RiverMesh {
             top_speed: course.top_speed().max(1.0),
             deepest: deepest(&course),
             vertices: buffer(
-                bytemuck::cast_slice(&vertices),
+                bytemuck::cast_slice(&made.vertices),
                 wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             ),
             indices: buffer(
@@ -1081,6 +1184,9 @@ impl RiverMesh {
             count: sweep.indices.len() as u32,
             flow: texture.create_view(&Default::default()),
             flow_size: [ACROSS, rows],
+            surface: course.surface(),
+            made,
+            laid: Vec::new(),
             sweep,
             course,
             lips,
@@ -1092,29 +1198,54 @@ impl RiverMesh {
         Arc::ptr_eq(&self.course, course) || self.course.same_course(course)
     }
 
-    /// A tick changes the stage and current, never the sweep's topology.
-    pub fn refresh(&mut self, queue: &wgpu::Queue, course: &Arc<River>) {
+    /// A tick changes the stage and current, never the sweep's topology, and
+    /// those only where the water has moved as far as `eye` can see, which sees
+    /// all there is from `near` metres.
+    pub fn follow(&mut self, course: &Arc<River>, eye: Vec3, near: f32) {
         if Arc::ptr_eq(&self.course, course) {
             return;
         }
-        let data = ribbon(course, &mut self.sweep);
-        crate::traffic::write_buffer(
-            queue,
-            &self.vertices,
-            0,
-            bytemuck::cast_slice(&data.vertices),
-        );
-        let texture = self.flow.texture();
-        crate::traffic::write_texture(
-            queue,
-            texture.as_image_copy(),
-            bytemuck::cast_slice(&data.flow),
-            wgpu::TexelCopyBufferLayout {
-                bytes_per_row: Some(ACROSS * 8),
-                ..Default::default()
-            },
-            texture.size(),
-        );
         self.course = course.clone();
+        if self.surface.follow(course, eye, near) {
+            self.laid = lay(
+                course,
+                &self.surface,
+                false,
+                &mut self.sweep,
+                &mut self.made,
+            );
+        }
+    }
+
+    /// Uploads what [`RiverMesh::follow`] laid.
+    pub fn upload(&mut self, queue: &wgpu::Queue) {
+        const VERTICES: usize = SECTION * std::mem::size_of::<Vertex>();
+        const TEXELS: usize = ACROSS as usize * std::mem::size_of::<[u16; 4]>();
+        let texture = self.flow.texture();
+        for rows in self.laid.drain(..) {
+            let vertices: &[u8] = bytemuck::cast_slice(&self.made.vertices);
+            let (from, to) = (rows.start * VERTICES, rows.end * VERTICES);
+            crate::traffic::write_buffer(queue, &self.vertices, from as u64, &vertices[from..to]);
+            let flow: &[u8] = bytemuck::cast_slice(&self.made.flow);
+            crate::traffic::write_texture(
+                queue,
+                wgpu::TexelCopyTextureInfo {
+                    origin: wgpu::Origin3d {
+                        y: rows.start as u32,
+                        ..Default::default()
+                    },
+                    ..texture.as_image_copy()
+                },
+                &flow[rows.start * TEXELS..rows.end * TEXELS],
+                wgpu::TexelCopyBufferLayout {
+                    bytes_per_row: Some(TEXELS as u32),
+                    ..Default::default()
+                },
+                wgpu::Extent3d {
+                    height: rows.len() as u32,
+                    ..texture.size()
+                },
+            );
+        }
     }
 }
