@@ -166,7 +166,9 @@ impl Renderer {
         });
         let mut batches: Vec<Batch> = Vec::new();
         let mut data = Vec::with_capacity(order.len());
-        let mut boxes = Vec::with_capacity(order.len());
+        // Each drawn instance, its mesh's bounds, its clip's box and its
+        // morphs' reach: what its own box is made of.
+        let mut boxed = Vec::with_capacity(order.len());
         let mut origins = Vec::with_capacity(order.len());
         // Persistent `(mesh, mesh_rev, baked_clip, clip_hash)` bounding-box cache
         // across frames so `skin::clip_box` is never recomputed on unchanged clips.
@@ -181,6 +183,7 @@ impl Renderer {
         let mut previous_slots = Vec::new();
         let mut baked_moved = false;
         let taa = self.info.antialias.temporal() || scene.look.post.motion_blur.is_some();
+        let joint_boxes = &self.rw.cache.joint_boxes;
         for &i in &order {
             let s = &scene.objects.skinned_instances[i];
             let (mesh, material, cast) = (s.mesh.index(), s.material.index(), s.cast_shadows);
@@ -212,12 +215,6 @@ impl Renderer {
                 }),
             }
             let (morph_first, targets) = self.rw.cache.morph_ranges[mesh];
-            let joints = self
-                .rw
-                .cache
-                .joint_boxes
-                .get(mesh)
-                .map_or(&[][..], Vec::as_slice);
             let clip = s.baked.and_then(|b| {
                 let key = (
                     mesh,
@@ -231,25 +228,16 @@ impl Renderer {
                     .skinned_clip_boxes
                     .entry(key)
                     .or_insert_with(|| {
+                        let joints = joint_boxes.get(mesh).map_or(&[][..], Vec::as_slice);
                         skin::clip_box(joints, &scene.objects.baked_clips[b.clip as usize])
                     })
             });
-            let reach = self.rw.cache.morph_reaches[mesh]
+            let reach: f32 = self.rw.cache.morph_reaches[mesh]
                 .iter()
                 .zip(&s.morph_weights)
                 .map(|(r, w)| r * w.abs())
                 .sum();
-            boxes.push(skin::skinned_box(
-                s,
-                self.rw.cache.meshes[mesh].bounds,
-                joints,
-                match s.baked {
-                    Some(_) => &[],
-                    None => &scene.objects.joint_palettes[s.palette as usize].matrices,
-                },
-                clip,
-                reach,
-            ));
+            boxed.push((s, self.rw.cache.meshes[mesh].bounds, clip, reach));
             origins.push(i as u32);
             if let Some(b) = s.baked {
                 // Bakes stay in their own buffer; only the previous
@@ -427,6 +415,21 @@ impl Renderer {
                 },
             });
         }
+        let palettes = &scene.objects.joint_palettes;
+        let boxes = og_lanes::map(
+            og_lanes::Site::Cull,
+            &boxed,
+            8,
+            |&(s, bind, clip, reach)| {
+                let joints = joint_boxes.get(s.mesh.index());
+                let palette = match s.baked {
+                    Some(_) => &[],
+                    None => palettes[s.palette as usize].matrices.as_slice(),
+                };
+                let joints = joints.map_or(&[][..], Vec::as_slice);
+                skin::skinned_box(s, bind, joints, palette, clip, reach)
+            },
+        );
         // Each batch's reach: the box of its instances' posed boxes.
         for b in &mut batches {
             b.reach = boxes[b.first as usize..(b.first + b.count) as usize]
