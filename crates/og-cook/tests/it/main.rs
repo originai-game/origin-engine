@@ -34,6 +34,8 @@ fn declare_import(root: &std::path::Path, id: &str, kind: &str, source: &str) {
     .unwrap();
 }
 
+#[path = "../default_ui.rs"]
+mod default_ui;
 #[path = "../fx_source.rs"]
 mod fx_source;
 #[path = "../model_preview.rs"]

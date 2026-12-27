@@ -283,8 +283,8 @@ fn dependency_dir(dir: &str, file: &str) -> Result<String, String> {
 
 /// The outputs the web preloads for a bundle, by path with their bytes:
 /// its outputs no streaming group holds, less sound and video chunks, mip
-/// chains, font faces nothing names and word dictionaries, which arrive on
-/// demand (as `web/boot.ts`'s preloadDirectory takes them).
+/// chains, font faces and default UI assets nothing names and word
+/// dictionaries, which arrive on demand (as `web/boot.ts`'s preloadDirectory takes them).
 fn eager_files<'a>(
     bundle: &'a Bundle,
     dir: &str,
@@ -304,7 +304,7 @@ fn eager_files<'a>(
                 "og.SoundChunk" | "og.VideoStream" | "og.VideoChunk"
             )
             || o.id.ends_with("#mips")
-            || (o.file.ends_with(".face.ogb") && !preload.contains(o.file.as_str()))
+            || (og_bundle::runtime::after_boot(&o.file) && !preload.contains(o.file.as_str()))
             || o.file.ends_with(".words.ogb");
         if !on_demand && seen.insert(o.file.as_str()) {
             files.push((format!("{dir}/{}", o.file), o));

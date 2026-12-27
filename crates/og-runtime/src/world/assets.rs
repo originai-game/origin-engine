@@ -686,14 +686,17 @@ impl Assets {
     }
 
     /// Whether a cooked output's file is still being fetched (the web
-    /// reads some on demand: a font pack's faces). Asking starts the fetch.
+    /// reads some on demand: a font pack's faces, the default UI's icons
+    /// and sounds). Asking starts the fetch and leaves what landed for the
+    /// load that reads it; one already loaded is not fetched again.
     pub(crate) fn pending(&self, id: &str) -> bool {
         let Ok((bundle, dir)) = self.bundle_for(id) else {
             return false;
         };
         match bundle.output(id) {
             Ok(out) if out.group.is_none() => {
-                matches!(read(&format!("{dir}/{}", out.file)), Fetch::Pending)
+                !self.was_taken(dir, out)
+                    && hooks().is_some_and(|h| h.fetching(&format!("{dir}/{}", out.file)))
             }
             _ => false,
         }

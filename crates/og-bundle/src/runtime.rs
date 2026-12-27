@@ -80,6 +80,21 @@ pub const MANIFEST: &str = "bundle.ogb";
 /// locale's chain or a frame's text first needs it.
 pub const FONT_PACK_FACE: &str = "face.ogb";
 
+/// The cooked file suffix of a default UI asset no class names
+/// (`<id>.later.ogb`: the icon set, the input glyphs, the interaction
+/// sounds): the web boot leaves these out too, and the UI reads them once
+/// the bundle is open.
+pub const UI_LATER: &str = "later.ogb";
+
+/// Whether the web reads cooked `file` after its boot unless the manifest's
+/// `preload` lists it.
+pub fn after_boot(file: &str) -> bool {
+    [FONT_PACK_FACE, UI_LATER].iter().any(|suffix| {
+        file.strip_suffix(suffix)
+            .is_some_and(|id| id.ends_with('.'))
+    })
+}
+
 /// The cooked file suffix of a font pack's ICU word dictionary
 /// (`<pack>.<dictionary>.words.ogb`, output `<pack>#<dictionary>`): the web
 /// boot leaves these out and the engine installs one once it has landed.

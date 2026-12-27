@@ -533,6 +533,7 @@ fn cook_locked(
         groups,
         group_of,
         pack_faces,
+        ui_later,
     } = group(
         &sources,
         &known,
@@ -585,6 +586,7 @@ fn cook_locked(
         prefab_texts: &prefab_texts,
         group_of: &group_of,
         pack_faces: &pack_faces,
+        ui_later: &ui_later,
         old_outputs: &old_outputs,
         schemas: &schemas,
         budgets: &project.budgets,

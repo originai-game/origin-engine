@@ -30,6 +30,18 @@ pub const DEFAULT_FONT_ASSETS: &[&str] = &[
     "@styles/shared/PTMono-Regular.ttf",
 ];
 
+/// The default face a text role (`font-<role>`) is drawn in: the first
+/// family of its list, by the file named after it.
+pub fn role_face(role: &str) -> Option<&'static str> {
+    let list = Layer::default_pack().font_family(role)?;
+    let family = list.split(',').next()?.trim().trim_matches('"');
+    let file = family.replace(' ', "");
+    DEFAULT_FONT_ASSETS.iter().copied().find(|asset| {
+        let name = asset.rsplit('/').next().unwrap_or(asset);
+        name.split(['-', '[']).next() == Some(&*file)
+    })
+}
+
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;

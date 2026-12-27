@@ -1,8 +1,9 @@
 //! Static asset references and conservative computed-load prefixes in game code.
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    CallExpression, Expression, IdentifierReference, ImportDeclarationSpecifier,
-    ImportOrExportKind, JSXText, Statement, StaticMemberExpression, StringLiteral, TemplateLiteral,
+    CallExpression, Expression, IdentifierName, IdentifierReference, ImportDeclarationSpecifier,
+    ImportOrExportKind, JSXIdentifier, JSXText, Statement, StaticMemberExpression, StringLiteral,
+    TemplateLiteral,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -33,6 +34,9 @@ pub struct References {
     /// Every name the code reads: identifiers it references and the
     /// properties it reads by name (`og.render.raycast` reads `raycast`).
     pub names: BTreeSet<String>,
+    /// The code reads or writes a name of an icon: `<Icon>`, `hasIcon`, or
+    /// an `icon` (`spentIcon`, ...) given to a component or kept in a record.
+    pub icons: bool,
     /// The text between the substitutions of each template with some
     /// (`p-2 ${x} hyphens-auto` holds `p-2 ` and ` hyphens-auto`): what a
     /// class list built in a template writes, which is no asset path.
@@ -40,6 +44,10 @@ pub struct References {
     /// What each template that starts as a path starts with
     /// (`base/ui/skin/${name}`): the ids it can write, whatever takes them.
     pub paths: Vec<String>,
+}
+
+fn names_icon(name: &str) -> bool {
+    name == "icon" || name.ends_with("Icon")
 }
 
 /// Parse instead of matching source text: comments, escapes, regex literals,
@@ -263,7 +271,18 @@ impl<'a> Visit<'a> for Visitor<'_> {
     }
 
     fn visit_identifier_reference(&mut self, id: &IdentifierReference<'a>) {
+        self.refs.icons |= names_icon(&id.name);
         self.refs.names.insert(id.name.as_str().to_owned());
+    }
+
+    // A record's key or a property read by name.
+    fn visit_identifier_name(&mut self, id: &IdentifierName<'a>) {
+        self.refs.icons |= names_icon(&id.name);
+    }
+
+    // A component's attribute.
+    fn visit_jsx_identifier(&mut self, id: &JSXIdentifier<'a>) {
+        self.refs.icons |= names_icon(&id.name);
     }
 
     fn visit_jsx_text(&mut self, text: &JSXText<'a>) {

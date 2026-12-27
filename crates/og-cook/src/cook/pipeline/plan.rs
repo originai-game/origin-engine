@@ -16,6 +16,7 @@ pub(crate) struct Cx<'a> {
     pub(crate) prefab_texts: &'a BTreeMap<String, std::sync::Arc<scene::Document>>,
     pub(crate) group_of: &'a BTreeMap<String, String>,
     pub(crate) pack_faces: &'a BTreeSet<String>,
+    pub(crate) ui_later: &'a BTreeSet<String>,
     pub(crate) old_outputs: &'a BTreeMap<&'a str, &'a ManifestOutput>,
     pub(crate) schemas: &'a BTreeMap<String, Schema>,
     pub(crate) budgets: &'a stats::Budgets,
@@ -90,6 +91,8 @@ pub(crate) fn plan<'a>(
 fn planned<'a>(cx: &Cx<'a>, source: usize, (id, ty, stamp, work): Out<'a>) -> Planned<'a> {
     let file = if cx.pack_faces.contains(&id) {
         format!("{id}.{}", og_bundle::runtime::FONT_PACK_FACE)
+    } else if cx.ui_later.contains(&id) {
+        format!("{id}.{}", og_bundle::runtime::UI_LATER)
     } else if ty == crate::format::WordDictionary::NAME {
         format!(
             "{}.{}",

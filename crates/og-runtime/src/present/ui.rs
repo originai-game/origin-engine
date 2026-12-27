@@ -51,6 +51,10 @@ pub(crate) struct Ui {
     /// feedback (UiDesc.feedback) they and the sound and haptic tables were loaded for ([`pack_images`]).
     images: BTreeMap<String, u32>,
     images_for: Option<Vec<wire::UiFeedback>>,
+    /// The pack's assets still on their way when [`pack_images`] last ran
+    /// (the web reads its icons and sounds after the boot): it runs again
+    /// once they landed.
+    awaited: Vec<String>,
     /// The pack's glyph art (its `icons`), texture slots by og-input's
     /// glyph name (`xbox.a`, `key.keye`), loaded with its images.
     icons: BTreeMap<String, u32>,
@@ -218,6 +222,7 @@ impl Ui {
             container_widths: Rc::default(),
             images: BTreeMap::new(),
             images_for: None,
+            awaited: Vec::new(),
             icons: BTreeMap::new(),
             draws: false,
             cover: None,

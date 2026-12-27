@@ -323,7 +323,8 @@ impl<'a> Delivery<'a> {
                                 "og.SoundChunk" | "og.VideoStream" | "og.VideoChunk"
                             )
                             && !o.id.ends_with("#mips")
-                            && (!o.file.ends_with(".face.ogb") || view.preload.contains(&o.file))
+                            && (!crate::runtime::after_boot(&o.file)
+                                || view.preload.contains(&o.file))
                             && !o.file.ends_with(".words.ogb")
                     })
                     .map(|o| (o.file.as_str(), o.bytes))

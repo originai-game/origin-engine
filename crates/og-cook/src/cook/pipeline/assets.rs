@@ -14,7 +14,7 @@ mod refs;
 pub const SIDECAR: &str = ".og/cook/assets.ogb";
 pub const PUBLISH_MANIFEST: &str = ".og/cook/publish-manifest.ogb";
 
-const ASSETS_TYPE_HASH: u64 = 0x5061_7373_6574_7332; // "Passets2"
+const ASSETS_TYPE_HASH: u64 = 0x5061_7373_6574_7333; // "Passets3"
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Asset {
@@ -43,6 +43,9 @@ pub struct ComputedLoad {
 pub struct Index {
     pub assets: Vec<Asset>,
     pub roots: BTreeSet<String>,
+    /// What the default UI may draw or play and no code names: it ships,
+    /// and the web reads it after its boot.
+    pub later: BTreeSet<String>,
     pub users: BTreeMap<String, BTreeSet<String>>,
     pub computed: Vec<ComputedLoad>,
 }
@@ -97,6 +100,7 @@ impl Index {
                 Ok(out)
             };
             let roots = read_set(&mut r)?;
+            let later = read_set(&mut r)?;
             let n_assets = r.count(35)?;
             let mut assets = Vec::with_capacity(n_assets);
             for _ in 0..n_assets {
@@ -151,6 +155,7 @@ impl Index {
             Ok(Self {
                 assets,
                 roots,
+                later,
                 users,
                 computed,
             })
@@ -168,6 +173,7 @@ impl Index {
             }
         };
         write_set(&mut w, &self.roots);
+        write_set(&mut w, &self.later);
         w.length(self.assets.len());
         for a in &self.assets {
             w.str(&a.id);
@@ -222,7 +228,7 @@ impl Index {
     pub fn reachable(&self) -> BTreeSet<String> {
         let rows: BTreeMap<_, _> = self.assets.iter().map(|a| (a.id.as_str(), a)).collect();
         let mut seen = BTreeSet::new();
-        let mut todo: Vec<_> = self.roots.iter().cloned().collect();
+        let mut todo: Vec<_> = self.roots.union(&self.later).cloned().collect();
         while let Some(id) = todo.pop() {
             if seen.insert(id.clone())
                 && let Some(a) = rows.get(id.as_str())
@@ -233,12 +239,15 @@ impl Index {
         seen
     }
 
-    /// Explicit font loads must be synchronous on both hosts. Pack-index
-    /// edges describe i18n's optional coverage, not an explicit load; leave
-    /// those faces lazy unless another path reaches them. Computed paths
-    /// and escaped loaders already contribute conservative roots.
-    pub(crate) fn font_preloads(&self) -> Vec<String> {
+    /// The files the web reads after its boot ([`crate::runtime::after_boot`])
+    /// that boot all the same, because something names them: an explicit
+    /// load must be synchronous on both hosts. Pack-index edges describe
+    /// i18n's optional coverage, not an explicit load; leave those faces
+    /// lazy unless another path reaches them. Computed paths and escaped
+    /// loaders already contribute conservative roots.
+    pub(crate) fn preloads(&self) -> Vec<String> {
         let mut graph = self.clone();
+        graph.later.clear();
         for asset in &mut graph.assets {
             if matches!(asset.kind.as_str(), "fontpack" | "uipack") {
                 // A style's fonts belong to the active style, not every
@@ -253,10 +262,7 @@ impl Index {
         self.assets
             .iter()
             .filter(|a| {
-                a.kind == "font"
-                    && a.group.is_none()
-                    && a.file.ends_with(crate::runtime::FONT_PACK_FACE)
-                    && explicit.contains(&a.id)
+                a.group.is_none() && crate::runtime::after_boot(&a.file) && explicit.contains(&a.id)
             })
             .map(|a| a.file.clone())
             .collect()
@@ -703,18 +709,34 @@ pub(crate) fn add_code(
             .cloned(),
     );
     if code.tsx {
+        // The faces the code's classes draw text in boot; the others only
+        // stand behind them.
+        let roles = ["sans", "display", "mono", "rounded", "title", "serif"];
         index.roots.extend(
+            roles
+                .into_iter()
+                .filter(|role| *role == "sans" || code.names("font-", role))
+                .filter_map(og_ui::pack::role_face)
+                .map(str::to_owned),
+        );
+        index.later.extend(
             og_ui::pack::DEFAULT_FONT_ASSETS
                 .iter()
                 .map(|f| (*f).to_owned()),
         );
-        index.roots.extend(
-            og_ui::pack::Layer::default_pack()
-                .assets()
-                .into_iter()
-                .filter(|id| known.contains_key(*id))
-                .map(str::to_owned),
-        );
+        let pack = og_ui::pack::Layer::default_pack();
+        let unnamed = pack.unnamed_assets();
+        for id in pack.assets() {
+            if known.contains_key(id) {
+                let drawn = code.icons && pack.icon_set.as_deref() == Some(id);
+                let set = if unnamed.contains(&id) && !drawn {
+                    &mut index.later
+                } else {
+                    &mut index.roots
+                };
+                set.insert(id.to_owned());
+            }
+        }
     }
     let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     for path in &code.files {
