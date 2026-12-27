@@ -6,9 +6,8 @@
   "scripts": {
     "dev": "og dev .",
     "start": "og run .",
-    "build": "og build . && bun run licences",
-    "publish-build": "og build . --publish && bun run licences",
-    "licences": "mkdir -p dist/licences && cp NOTICE assets/fonts/*/OFL-*.txt assets/fonts/latin/LICENSE-hypher.txt dist/licences/",
+    "build": "og build .",
+    "publish-build": "og build . --publish",
     "cook": "og cook .",
     "check": "og check .",
     "test": "og test ."
