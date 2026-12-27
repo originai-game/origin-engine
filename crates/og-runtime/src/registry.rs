@@ -985,6 +985,8 @@ pub(crate) const BEFORE_TICK: &[fn(&Engine, &mut World)] = &[
     buildings::before_tick,
     // The gusts go on with the wind the last tick left.
     crate::bind::wind::before_tick,
+    // Weather that would wet, whiten or strike the ground has its state.
+    crate::bind::weather::before_tick,
     // What each team sees this tick (og.sight), from where things stand.
     |e, w| sight::before_tick(e, w),
     // Timed attribute modifiers, smart-object claims, and attack tickets (og.play).

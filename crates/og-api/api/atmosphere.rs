@@ -722,7 +722,7 @@ pub struct Aurora {
     pub nitrogenColor: Color,
 }
 
-/// The weather's effect on the world, simulated in the tick from og.Weather's drawn weather so gameplay can read it: how wet the ground is, how much standing water, snow and dust lie on it (each rate here for a moderate rain of 4 mm an hour, a snowfall of 1 mm of water an hour and dust a kilometre thick, and scaled by how hard it rains, snows and blows), and where og.Weather's lightning strikes, drawn from a stream forked from og.Rng (`fork("og.weather")`) and kept here, so replays, restores and every host strike alike. Registered the first time a game names it: a world that never does keeps its type table and hash. The renderer draws the same values on every lit surface (StandardMaterialDesc.weathering opts a material out); rendering never writes it.
+/// The weather's effect on the world, simulated in the tick from og.Weather's drawn weather so gameplay can read it: how wet the ground is, how much standing water, snow and dust lie on it (each rate here for a moderate rain of 4 mm an hour, a snowfall of 1 mm of water an hour and dust a kilometre thick, and scaled by how hard it rains, snows and blows), and where og.Weather's lightning strikes, drawn from a stream forked from og.Rng (`fork("og.weather")`) and kept here, so replays, restores and every host strike alike. A 3D world has it from the first tick its weather rains, snows, blows dust or strikes, at these defaults (og.Weather.settles false: only once a game names it; a 2D world and one that og.Stylise or og.MaterialStyle restyles too), and any world from when a game names it; until then a world keeps its type table and hash. The renderer draws the same values on every lit surface (StandardMaterialDesc.weathering opts a material out); rendering never writes it.
 #[og::resource]
 pub struct WeatherState {
     #[og::group("Wetness")]
@@ -1317,7 +1317,7 @@ pub struct Weather {
     #[og::unit(ratio)]
     #[og::tunable]
     pub gust: f32,
-    /// Lightning strikes a minute on average, at random ticks, over og.WeatherState's lightning area (strikes need an og.WeatherState).
+    /// Lightning strikes a minute on average, at random ticks, over og.WeatherState's lightning area (strikes need an og.WeatherState: settles).
     #[og::min(0)]
     #[og::max(600)]
     #[og::tunable]
@@ -1333,6 +1333,10 @@ pub struct Weather {
     /// With an orthographic camera (2D), the sprite layer the particles draw in.
     #[og::default(50)]
     pub layer: i32,
+    #[og::group("Ground")]
+    /// Whether the weather brings og.WeatherState into a 3D world that has none, so its rain wets the ground and fills puddles, its snow and dust lie and its lightning strikes. False: none of it, unless a game names og.WeatherState itself. A 2D world, and one og.Stylise or og.MaterialStyle restyles, has it only when a game names it.
+    #[og::default(true)]
+    pub settles: bool,
     #[og::group("Drawn", "Written by og.weather each tick; read them, never write them.")]
     /// The kind drawn now, which follows `kind` (clear while an og.WeatherForm is drawn: drawnForm).
     #[og::readonly]

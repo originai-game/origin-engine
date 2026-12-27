@@ -26,7 +26,7 @@ use std::sync::Arc;
 #[cfg(test)]
 mod driven_tests;
 mod loading;
-mod look;
+pub(crate) mod look;
 mod models;
 mod motion_history;
 
