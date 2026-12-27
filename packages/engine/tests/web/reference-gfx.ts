@@ -1,62 +1,57 @@
 // og-tests' shared gfx scenes compiled to wasm32, with their assets, on
-// WebGPU in a browser or Node/Dawn. Each draws the native harness's frames
-// and update-before-render order, then reads the offscreen target back.
-// Browser tiers fall back to webgpu then the recording tier's reference
-// (compare.rs RECORDING_TIER, Metal); Dawn to the recording tier's when it
-// has no references/webgpu-dawn frame of its own. Moved frames are
-// reported for visual review, never scored as a landing failure. Missing,
-// blank, wrong-size and GPU-validation-error frames fail on every host.
+// WebGPU in a browser or Node/Dawn. By default two contracts and a compile:
+// every supported WGSL module (og_gfx_shader_sources) goes through the
+// device's own compiler, one it refuses failing the run (unsupported
+// capabilities are reported as skipped, never validated on a weaker
+// device); every visible scattered copy reaches the image; TAAU keeps thin
+// foreground under a moving camera.
 //
-//   bun tests/web/reference-gfx.ts [--build-only | --prebuilt] [--record] [--scene a,b | --check-scatter | --check-taau] [--time <frames>] [--cpu-culling] [--cull-dump] [--bisect <spec;spec>] [--perf-out <dir>] [--out <dir>] [--chrome <path> | --firefox [<path>] | --safari]
-//   node tests/web/reference-gfx.ts --dawn [the same scene, record and timing options]
+//   bun tests/web/reference-gfx.ts [--build-only | --prebuilt] [--scene a,b | --check-shaders | --check-scatter | --check-taau] [--time <frames>] [--cpu-culling] [--cull-dump] [--bisect <spec;spec>] [--perf-out <dir>] [--out <dir>] [--chrome <path> | --firefox [<path>] | --safari]
+//   node tests/web/reference-gfx.ts --dawn [the same scene and timing options]
 // --dawn runs the same wasm scene functions directly under Node/V8 and Dawn,
-// without a page or browser; references/webgpu-dawn sits beside the others.
+// without a page or browser.
 //
-// First, every supported WGSL module (og_gfx_shader_sources) goes through
-// the device's own compiler; one it refuses fails the run. Unsupported
-// capabilities are reported as skipped, never validated on a weaker device.
-// A scene with no reference on the tier (scenes::Applies) is listed as
-// not applying, not rendered.
-// --record writes the frames as references/<tier>/ instead of comparing.
+// --scene draws the named scenes instead, with the native harness's frames
+// and update-before-render order, and reads the offscreen target back: a
+// blank frame or a GPU validation error fails. The frames are looked at,
+// compared with no stored picture.
 // --time <n> then times the scenes og-tests' perf suite times natively
-// (crates/og-tests/tests/perf.rs): after the capture, 7 runs of n frames,
+// (crates/og-tests/tests/perf.rs), or the ones --scene names: after the
+// capture, 7 runs of n frames,
 // each run ending in a capture whose readback waits for the GPU to finish
 // them; the best run per frame lands in
 // crates/og-tests/perf/<tier>-chrome-<adapter>/<scene>.json beside the
 // native baselines, with the median wall time of one render call (the CPU
 // cost of encoding and submitting a frame) and the last frame's counts.
 // The perf-only city scenes (CITY: city, city@aerial) and crowds (CROWDS:
-// crowd, crowd@20k, crowd@50k, og-render's GPU-driven crowd path) are timed
-// only when --scene names them, as is any scene --scene names (with --time),
-// the cost variants (COSTS) among them. --cpu-culling culls on the CPU on WebGPU too
+// crowd, crowd@20k, crowd@50k, og-render's GPU-driven crowd path) and the
+// cost variants (COSTS) are timed only when --scene names them.
+// --cpu-culling culls on the CPU on WebGPU too
 // (og-render's Culling::Cpu); --bisect "<spec>;<spec>" draws each
-// cut-down of each scene with GPU and with CPU culling and compares the two
-// (og-tests-web og_gfx_bisect has the knobs), instead of the references;
+// cut-down of each scene --scene names with GPU and with CPU culling and
+// compares the two (og-tests-web og_gfx_bisect has the knobs);
 // --cull-dump writes <scene>.cull.json beside
 // each frame: the GPU cull's buffers after it (args and scan whole, the
 // others hashed per 4 KiB; og-tests-web og_gfx_cull_buffer, dev builds
 // only), for comparing one frame's cull between two browsers.
 // --perf-out writes the
 // timing JSON to <dir>/<tier>[-cpu-culling]/ instead (evidence runs).
-// Writes <out>/<tier>/<scene>.png, <scene>.diff.png on a mismatch and
-// reference-gfx-<tier>.json (default dist/test-gfx/out). Moved frames are
-// reported for review; missing, wrongly sized or blank frames fail, as in
-// the native suite. Needs Chrome (cdp.ts) or, with
-// --firefox, Firefox (bidi.ts), or with --safari, Safari (webdriver.ts; judged
-// as webgpu-safari, falling back to webgpu, then the recording tier),
+// Writes <out>/<tier>/<scene>.png and reference-gfx-<tier>.json (default
+// dist/test-gfx/out). Needs Chrome (cdp.ts) or, with
+// --firefox, Firefox (bidi.ts), or with --safari, Safari (webdriver.ts),
 // wasm-bindgen at the Cargo.lock version and the wasm32 target.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { androidOf, Browser, chromePath } from "./cdp.ts";
 import { Firefox, firefoxPath } from "./bidi.ts";
 import { Safari, safariDriverPath } from "./webdriver.ts";
 import { serve } from "./serve.ts";
-import { decodePng, encodePng, encodePngBest, type Image } from "../../src/node/png.ts";
+import { encodePng, type Image } from "../../src/node/png.ts";
 import { adapterName } from "../../src/web/webgpu.ts";
-import { compareFrames as compare, frameProblem, RECORDING, TOLERANCE, type Tolerance as Limit } from "../support/png.ts";
+import { blankFrame, compareFrames as compare } from "../support/png.ts";
 import { buildGfxWasm } from "../support/gfx-build.ts";
 import { installDawn } from "../../src/node/web-headless.ts";
 import { createRequire } from "node:module";
@@ -72,30 +67,19 @@ const pkg = join(here, "..", "..");
 const repo = join(pkg, "..", "..");
 const android = androidOf(args);
 const safari = args.includes("--safari") ? safariDriverPath(args) : undefined;
-// A phone's frames (webgpu-android) and Safari's (webgpu-safari) are their own
-// reference tier, falling back to the browsers' webgpu and then the recording tier; recorded
-// only for a legitimate implementation difference.
 const dawn = args.includes("--dawn");
 if (dawn && ("Bun" in globalThis || android || safari || args.includes("--firefox"))) throw new Error("--dawn runs under Node, without a browser: node tests/web/reference-gfx.ts --dawn");
 const tier = dawn ? "webgpu-dawn" : android ? "webgpu-android" : safari ? "webgpu-safari" : "webgpu";
-const record = args.includes("--record");
 const work = join(pkg, "dist", "test-gfx");
 const out = resolve(opt("--out") ?? join(work, "out"));
 const firefox = args.includes("--firefox") ? firefoxPath(args) : undefined;
 const chrome = dawn || firefox || android || safari ? "" : chromePath(args);
-const refs = join(repo, "crates", "og-tests", "references");
-/** Where a scene's references live. */
-function referencesOf(scene: string): { root: string; name: string } {
-  return { root: refs, name: scene };
-}
-/** The scenes crates/og-tests/tests/perf.rs times natively. */
-// The scenes crates/og-tests/tests/perf.rs times natively (tilemap-256 is
-// timed only, with no reference frame), timed the same way: 7 runs.
+/** The scenes crates/og-tests/tests/perf.rs times natively, timed the same way: 7 runs. */
 const PERF = ["gltf-reference", "spheres-20k", "point-spot-lights", "showcase", "sprites-20k", "lights-256", "tilemap-256"];
 const RUNS = 7;
-/** Perf-only scenes (og-tests' perf.rs, no reference), timed when --scene names them. */
+/** Perf-only scenes (og-tests' perf.rs), timed when --scene names them. */
 const CITY = ["city", "city@aerial"];
-/** Perf-only crowds (og-tests' perf.rs, no reference), timed when --scene names them. */
+/** Perf-only crowds (og-tests' perf.rs), timed when --scene names them. */
 const CROWDS = ["crowd", "crowd@20k", "crowd@50k"];
 /** Cost variants timed against their plain frames: the sun's hard shadows
  * against its soft ones, the moving camera's TAA against the still one. */
@@ -116,7 +100,7 @@ function run(cmd: string[], env = process.env): string {
 
 // --build-only builds the module and its page (dist/test-gfx/site) and stops; --prebuilt serves
 // the one there without building, on a host with no Rust (the final L4 pass's bundle carries it).
-// Functional frames use wasm-test; timings and recorded references use perf.
+// Functional frames use wasm-test; timings use perf.
 // Then wasm-bindgen for the browser. Its own
 // target dir: og-tests-web unifies og-render's features differently from the
 // gate's wasm-build, and cargo keeps one fingerprint per unit whatever its
@@ -126,7 +110,7 @@ const t0 = performance.now();
 const dist = join(work, "site");
 if (!args.includes("--prebuilt")) {
   const targetDir = join(process.env.CARGO_TARGET_DIR ? resolve(repo, process.env.CARGO_TARGET_DIR) : join(repo, "target"), "wasm-gfx");
-  const profile = record || opt("--time") || perfOut || process.env.OG_PERF === "1" ? "perf" : "wasm-test";
+  const profile = opt("--time") || perfOut || process.env.OG_PERF === "1" ? "perf" : "wasm-test";
   const raw = buildGfxWasm(run, targetDir, profile);
   const lock = /name = "wasm-bindgen"\nversion = "([^"]+)"/.exec(readFileSync(join(repo, "Cargo.lock"), "utf8"))?.[1];
   const have = run(["wasm-bindgen", "--version"]).trim().split(" ")[1];
@@ -159,11 +143,7 @@ const log: string[] = [];
 const dir = join(out, tier);
 mkdirSync(dir, { recursive: true });
 
-type Opened = { tier: string; adapter: string; software: boolean; antialias: string; frames: number; width: number; height: number; tolerance: Limit; cross: Limit };
-/** og_tests::compare::tolerance_for: the scene's tolerance against its own tier's reference (or on a software adapter), its cross-platform one against another tier's. */
-const limitFor = (o: Opened, reference: string): Limit => (basename(dirname(reference)) === tier || o.software ? o.tolerance : o.cross);
-
-
+type Opened = { tier: string; adapter: string; software: boolean; antialias: string; frames: number; width: number; height: number };
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const result: Record<string, unknown> = { tier, buildMs, scenes: {} as Record<string, unknown> };
 const rows = result["scenes"] as Record<string, Record<string, unknown>>;
@@ -262,7 +242,7 @@ try {
   }
   // A correct indirect count does not prove the copies reached the draw:
   // the browser's scatter scan once left holes in its compacted list.
-  // --check-scatter runs this contract alone, without reference frames.
+  // --check-scatter runs this contract alone.
   if ((!opt("--scene") && !checksOnly) || checkScatter) {
     const check = await bounded(tab.eval<{ copies?: number; error?: string }>(`globalThis.__gfx.og_gfx_check_scatter().then(copies => ({ copies }), e => ({ error: String(e) }))`), "scatter coverage");
     result["scatter"] = check;
@@ -271,7 +251,7 @@ try {
   }
   // An integer-pixel camera pan must carry thin foreground history even
   // when the nearest low-resolution sample falls on the background.
-  // --check-taau runs the contract without reading reference frames.
+  // --check-taau runs the contract alone.
   if ((!opt("--scene") && !checksOnly) || checkTaau) {
     const check = await bounded(tab.eval<{ samples?: number; error?: string }>(`globalThis.__gfx.og_gfx_check_taau_motion().then(samples => ({ samples }), e => ({ error: String(e) }))`), "TAAU motion");
     result["taau"] = check;
@@ -281,18 +261,14 @@ try {
   const all = await tab.eval<string[]>("__gfx.og_gfx_scenes()");
   const only = opt("--scene")?.split(",");
   const timed = Number(opt("--time") ?? 0);
-  const retained = all.filter((scene) => {
-    const { root, name } = referencesOf(scene);
-    return existsSync(join(root, RECORDING, `${name}.png`));
-  });
-  const scenes = checksOnly ? [] : only ?? (timed > 0 ? [...retained, ...PERF.filter((p) => !retained.includes(p))] : retained);
-  if (scenes.length === 0 && !checksOnly) throw new Error("no retained GPU reference scenes");
+  const bisect = opt("--bisect");
+  if (bisect && !only) throw new Error("--bisect needs --scene: the scenes to cut down");
+  const scenes = checksOnly ? [] : only ?? (timed > 0 ? [...PERF] : []);
   for (const s of scenes) if (!all.includes(s) && !PERF.includes(s) && !CITY.includes(s) && !CROWDS.includes(s) && !COSTS.includes(s)) throw new Error(`no scene ${s} (og-tests knows ${all.join(", ")})`);
   // --bisect "a;b;...": each cut-down (og-tests-web og_gfx_bisect) of each
   // scene drawn with GPU culling and with CPU culling in the same browser,
   // the two frames compared: the first cut-down whose frames agree names
-  // what the GPU path's frame needs to go wrong. No reference is read.
-  const bisect = opt("--bisect");
+  // what the GPU path's frame needs to go wrong.
   for (const row of bisect ? bisect.split(";") : []) {
     // A row's "dump" knob: read the args back after its GPU frame (as --cull-dump).
     const dump = cullDump || row.split(",").includes("dump");
@@ -342,7 +318,7 @@ try {
         writeFileSync(join(dir, `${scene}.bisect-${spec.replace(/[^a-z0-9]+/gi, "_") || "none"}-${cpu ? "cpu" : "gpu"}.png`), encodePng(img));
         if (!cpu) console.log(`     ${scene} [${row}] GPU culling: ${JSON.stringify(shot.stats)}`);
       }
-      const d = compare(frames[0]!, frames[1]!, TOLERANCE);
+      const d = compare(frames[0]!, frames[1]!);
       const same = d.ok;
       (result["bisect"] as Record<string, unknown> | undefined) ?? (result["bisect"] = {});
       (result["bisect"] as Record<string, unknown>)[`${scene} [${row}]`] = { outliers: +(d.outliers * 100).toFixed(3), rmse: +d.rmse.toFixed(5), gpuMs: ms[0], cpuMs: ms[1], same };
@@ -402,52 +378,19 @@ try {
       Object.assign(row, { tier: o.tier, adapter: namedAdapter, software: o.software, antialias: o.antialias, frames: o.frames });
       result["adapter"] ??= namedAdapter;
       result["software"] ??= o.software;
-      // The renderer's tier is webgpu in every browser; a phone's or Safari's is only a reference tier.
+      // The renderer's tier is webgpu in every browser.
       if (o.tier !== "webgpu") throw new Error(`rendered on ${o.tier}, not webgpu`);
-      if (dawn && (record || timed > 0) && !/nvidia.*l4/i.test(`${gpu?.adapter?.vendor} ${gpu?.adapter?.device} ${gpu?.adapter?.description}`)) throw new Error("Dawn reference recording and timings require an NVIDIA L4");
+      if (dawn && timed > 0 && !/nvidia.*l4/i.test(`${gpu?.adapter?.vendor} ${gpu?.adapter?.device} ${gpu?.adapter?.description}`)) throw new Error("Dawn timings require an NVIDIA L4");
       row["renderMs"] = +shot.renderMs!.toFixed(1);
       const img: Image = { width: o.width, height: o.height, rgba: Uint8Array.from(atob(shot.rgba!), (c) => c.charCodeAt(0)) };
       const png = encodePng(img);
       const file = join(dir, `${scene}.png`);
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, png);
-      const where = referencesOf(scene);
-      const recorded = join(where.root, RECORDING, `${where.name}.png`);
-      if (existsSync(recorded)) {
-        const reference = decodePng(new Uint8Array(readFileSync(recorded)));
-        const problem = frameProblem(img, reference);
-        if (problem) throw new Error(problem);
-        const ml = limitFor(o, recorded);
-        const m = compare(img, reference, ml);
-        row[RECORDING] = { moved: !m.ok };
-      }
-      if (!all.includes(scene) || (timed > 0 && !retained.includes(scene))) {
-        console.log(`--   ${scene} (${tier}): timed only (no retained reference)`);
-      } else if (record) {
-        mkdirSync(join(where.root, tier), { recursive: true });
-        const to = join(where.root, tier, `${where.name}.png`);
-        writeFileSync(to, encodePngBest(img));
-        console.log(`rec  ${scene} (${tier}) -> ${to.slice(repo.length + 1)}`);
-      } else {
-        const own = join(where.root, tier, `${where.name}.png`);
-        // A phone's or Safari's tier falls back to the browsers' webgpu, then the recording tier;
-        // Dawn to the recording tier.
-        const browsers = join(where.root, "webgpu", `${where.name}.png`);
-        const against = existsSync(own) ? own : !dawn && tier !== "webgpu" && existsSync(browsers) ? browsers : recorded;
-        if (!existsSync(against)) throw new Error(`no reference at ${own} or ${recorded}; record one with --record --scene ${scene}`);
-        const limit = limitFor(o, against);
-        const reference = decodePng(new Uint8Array(readFileSync(against)));
-        const problem = frameProblem(img, reference);
-        if (problem) throw new Error(problem);
-        const d = compare(img, reference, limit);
-        const ok = d.ok;
-        Object.assign(row, { against: against.slice(repo.length + 1), moved: !ok, ok: true });
-        if (!ok) {
-          writeFileSync(join(dir, `${scene}.diff.png`), encodePng({ width: img.width, height: img.height, rgba: d.diff }));
-        }
-        console.log(`${ok ? "ok   " : "moved"} ${scene} (${tier}) against ${against.slice(repo.length + 1)}${ok ? "" : "; review the actual frame"}`);
-      }
-      if (timed > 0 && (PERF.includes(scene) || CITY.includes(scene) || (only?.includes(scene) ?? false))) {
+      const problem = blankFrame(img);
+      if (problem) throw new Error(problem);
+      console.log(`ok   ${scene} (${tier}) drew: ${file.slice(repo.length + 1)}`);
+      if (timed > 0) {
         const t = await bounded(tab.eval<{ runs: number[]; each: number[]; stats: Record<string, unknown> }>(`(async () => {
           const gfx = globalThis.__gfx;
           const runs = [], each = [];

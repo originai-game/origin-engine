@@ -37,6 +37,12 @@ mod web {
         static GPU_ERRORS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     }
 
+    /// How many times a wait asks the browser, yielding between: about four
+    /// minutes, since a renderer's first frames wait for a driver with an
+    /// empty shader cache, longer when other pages compile beside it. The
+    /// runner bounds the whole wait in seconds.
+    const POLLS: u32 = 60_000;
+
     fn err(e: impl std::fmt::Display) -> JsValue {
         JsValue::from_str(&e.to_string())
     }
@@ -147,7 +153,7 @@ mod web {
 
     /// Waits for every pipeline the renderer requested to compile.
     async fn settle(what: &str) -> Result<(), JsValue> {
-        for _ in 0..10_000 {
+        for _ in 0..POLLS {
             let pipelines = og_render::pipeline_stats();
             if pipelines.requested == pipelines.settled {
                 return Ok(());
@@ -160,13 +166,15 @@ mod web {
     /// The renderer's last frame, read back.
     async fn capture(renderer: &Renderer, what: &str) -> Result<og_render::RgbaImage, JsValue> {
         let mut request = renderer.begin_capture().map_err(err)?;
-        for _ in 0..10_000 {
+        for _ in 0..POLLS {
             if let Some(image) = request.try_finish(renderer).map_err(err)? {
                 return Ok(image);
             }
             tick().await?;
         }
-        Err(err(format!("{what}: capture did not land in 10000 polls")))
+        Err(err(format!(
+            "{what}: capture did not land in {POLLS} polls"
+        )))
     }
 
     /// Whether the scenes opened from now on cull on the CPU
@@ -249,8 +257,7 @@ mod web {
 
     /// Builds og-tests scene `scene` and its renderer
     /// (WebGPU, headless). Resolves to a JSON description: tier, adapter,
-    /// antialiasing, whether the scene has a reference on this tier, the
-    /// frames it renders before its capture and its tolerance.
+    /// antialiasing, the frames it renders before its capture and its size.
     #[wasm_bindgen]
     pub async fn og_gfx_open(scene: String) -> Result<String, JsValue> {
         // A panic aborts with only "unreachable" in the console; its message
@@ -277,13 +284,8 @@ mod web {
             }));
         renderer.set_render_scale(built.render_scale);
         let info = renderer.info();
-        // `tolerance` against this tier's own reference, `cross` against
-        // another tier's (og_tests::harness::compare::tolerance_for, which a software
-        // adapter never gets).
-        let t = &built.tolerance;
-        let c = built.tolerance.widened(built.cross_tolerance);
         let json = format!(
-            "{{\"tier\":{:?},\"adapter\":{:?},\"software\":{},\"antialias\":\"{:?}\",\"frames\":{},\"width\":{},\"height\":{},\"tolerance\":{{\"channel\":{},\"outliers\":{},\"rmse\":{},\"bias\":{}}},\"cross\":{{\"channel\":{},\"outliers\":{},\"rmse\":{},\"bias\":{}}}}}",
+            "{{\"tier\":{:?},\"adapter\":{:?},\"software\":{},\"antialias\":\"{:?}\",\"frames\":{},\"width\":{},\"height\":{}}}",
             info.backend_tier(),
             info.adapter,
             info.software(),
@@ -291,14 +293,6 @@ mod web {
             built.frames.max(1),
             built.desc.width,
             built.desc.height,
-            t.channel,
-            t.max_outlier_fraction,
-            t.rmse,
-            t.max_bias,
-            c.channel,
-            c.max_outlier_fraction,
-            c.rmse,
-            c.max_bias,
         );
         OPEN.with(|o| {
             *o.borrow_mut() = Some(Open {
@@ -373,9 +367,8 @@ mod web {
             open.renderer.begin_capture().map_err(err)
         })?;
         // Poll until the copy lands, yielding to the browser between tries
-        // (the readback's map completes on its event loop). About four minutes:
-        // a scene's first frames wait for a driver with an empty shader cache.
-        for _ in 0..60_000 {
+        // (the readback's map completes on its event loop).
+        for _ in 0..POLLS {
             let done = OPEN.with(|o| {
                 let o = o.borrow();
                 let open = o.as_ref().ok_or_else(|| err("the scene was closed"))?;
@@ -390,7 +383,9 @@ mod web {
             }
             tick().await?;
         }
-        Err(err("capture: the copy did not land in 60000 polls"))
+        Err(err(format!(
+            "capture: the copy did not land in {POLLS} polls"
+        )))
     }
 
     /// The open scene's GPU culling counts and buffer names after its last
@@ -471,7 +466,7 @@ mod web {
                 });
             Ok::<_, JsValue>(staging)
         })?;
-        for _ in 0..10_000 {
+        for _ in 0..POLLS {
             match state.get() {
                 Some(true) => {
                     let bytes = staging.slice(..).get_mapped_range().map_err(err)?.to_vec();
@@ -482,7 +477,9 @@ mod web {
                 None => tick().await?,
             }
         }
-        Err(err("the cull readback did not land in 10000 polls"))
+        Err(err(format!(
+            "the cull readback did not land in {POLLS} polls"
+        )))
     }
 
     fn color_filter(vision: &str, filter: &str) -> Result<Option<og_render::ColorFilter>, JsValue> {
