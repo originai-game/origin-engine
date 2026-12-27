@@ -564,13 +564,16 @@ export function installTranscoder(
 /**
  * What the engine's fetcher does with a file it asks for after the boot: it
  * is handed over as fetched, against its bundle's integrity when it has one.
+ * `landed` is told each time none is left on its way.
  */
 export function installFetcher(
   glue: WebExtras,
   integrity: Readonly<Record<string, string>> | null = null,
   preloadedByDir: Readonly<Record<string, Readonly<Record<string, string>>>> = {},
+  landed: () => void = () => {},
 ): void {
   const put = (path: string, bytes: Uint8Array, pin?: string) => glue.og_web_put_file(path, bytes, pin);
+  let fetching = 0;
   // Each bundle og.load.bundle opened (plus every dependency bundle preloaded
   // at boot), by its directory: its files' integrity, from its manifest.
   const opened = new Map<string, Readonly<Record<string, string>>>(Object.entries(preloadedByDir));
@@ -589,6 +592,7 @@ export function installFetcher(
     // Content catalogs and bundle manifests use the same integrity check,
     // after transient HTTP failures have been retried by the loader.
     const pin = given ?? sriOf(path);
+    fetching++;
     bytesOf(path, got, progress, pin)
       .then((bytes) => {
         const suffix = `/${MANIFEST_FILE}`;
@@ -604,6 +608,9 @@ export function installFetcher(
       .catch((e: unknown) => {
         tellLoadFailure(path, e);
         glue.og_web_fail_file(path, `cannot fetch ${path} (${e instanceof Error ? e.message : String(e)})`);
+      })
+      .finally(() => {
+        if (--fetching === 0) landed();
       });
   });
 }

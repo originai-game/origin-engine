@@ -188,7 +188,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     let fetched: Fetched | null = null;
     if (dag.bundle) {
       fetched = commitStagedBundle(glue, dag.bundle);
-      installFetcher(glue, fetched.integrity, fetched.integrityByDir);
+      installFetcher(glue, fetched.integrity, fetched.integrityByDir, () => gate.landed());
     }
     run.boot.phase("bundle");
 

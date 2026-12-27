@@ -30,8 +30,7 @@ pub(crate) struct Spans {
 
 pub(crate) struct Ui {
     tree: Option<Tree>,
-    /// Presented between ticks, for a paused game's inspector
-    /// (`modules::paused_ui`).
+    /// Presented between ticks (`modules::still_ui`).
     pub(crate) still: bool,
     /// What the tree's class resolver was made for ([`Ui::sized`]): the
     /// font roles, high contrast, the UI box's size class and its exact size
@@ -211,6 +210,12 @@ fn allocations() -> usize {
 }
 
 impl Ui {
+    /// Whether what the tree last painted is behind the pack's pictures:
+    /// some landed since ([`pack_images`]).
+    pub(crate) fn outdated(&self) -> bool {
+        self.tree.is_some() && self.resolved.is_none()
+    }
+
     pub(crate) fn invalidate_resolver(&mut self) {
         self.resolved = None;
         self.images_for = None;
