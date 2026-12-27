@@ -730,6 +730,149 @@ fn soft_points(p: &PhysicsSystem, e: Entity) -> Vec<Vec3> {
 }
 
 #[test]
+fn a_soft_ball_lands_on_another_and_keeps_its_support_after_restore() {
+    for profile in PROFILES {
+        let (mut w, p) = scene(profile, -9.81);
+        let base = w
+            .spawn((
+                at(0., 0., 0.),
+                SoftBody {
+                    pin_top: 2.,
+                    ..Default::default()
+                },
+            ))
+            .unwrap();
+        let ball = w.spawn((at(0., 2., 0.), SoftBody::default())).unwrap();
+        run(&mut w, 60);
+        let mid = w.snapshot();
+        let (mut other, _) = scene(profile, -9.81);
+        other.restore(&mid).unwrap();
+        for _ in 0..60 {
+            w.step().unwrap();
+            other.step().unwrap();
+            let y = w.get::<SoftBody>(ball).unwrap().center.y;
+            assert!((0.8..1.3).contains(&y), "{profile}D: {y}");
+            assert_eq!(w.world_hash(), other.world_hash());
+        }
+        assert!(soft_points(&p, base).iter().all(|v| v.length() < 0.501));
+    }
+}
+
+#[test]
+fn two_unpinned_soft_boxes_stack_on_the_floor() {
+    for profile in PROFILES {
+        let (mut w, _) = scene(profile, -9.81);
+        floor(&mut w);
+        let [low, high] = [0.55, 1.75].map(|y| {
+            w.spawn((
+                at(0., y, 0.),
+                SoftBody {
+                    shape: SOFT_BOX,
+                    ..Default::default()
+                },
+            ))
+            .unwrap()
+        });
+        run(&mut w, 150);
+        let [a, b] = [low, high].map(|e| w.get::<SoftBody>(e).unwrap().center.y);
+        assert!(a > 0.3 && b - a > 0.8 && b < 2., "{profile}D: {a} {b}");
+    }
+}
+
+#[test]
+fn cloth_and_water_land_on_a_soft_box_unless_ignored() {
+    for profile in PROFILES {
+        for ignore in [false, true] {
+            let (mut w, p) = scene(profile, -9.81);
+            let base = w
+                .spawn((
+                    at(0., -0.5, 0.),
+                    SoftBody {
+                        shape: SOFT_BOX,
+                        size: Vec3::new(8., 1., 4.),
+                        pin_top: 2.,
+                        ..Default::default()
+                    },
+                ))
+                .unwrap();
+            let cloth = w
+                .spawn((
+                    at(-2., 1.5, 0.),
+                    Cloth {
+                        columns: 4,
+                        rows: 4,
+                        pins: 0,
+                        ..Default::default()
+                    },
+                ))
+                .unwrap();
+            let water = if profile == PROFILE_2D {
+                w.spawn((
+                    at(2., 1., 0.),
+                    Fluid2D {
+                        count: 1,
+                        ..Default::default()
+                    },
+                ))
+                .unwrap()
+            } else {
+                w.spawn((
+                    at(2., 1., 0.),
+                    Fluid3D {
+                        count: 1,
+                        ..Default::default()
+                    },
+                ))
+                .unwrap()
+            };
+            if ignore {
+                let mut hook = ContactHook::default();
+                hook.ignore.push(cloth.to_bits()).unwrap();
+                hook.ignore.push(water.to_bits()).unwrap();
+                w.insert(base, hook).unwrap();
+            }
+            run(&mut w, 60);
+            let y = if profile == PROFILE_2D {
+                p.fluid_particles(water).unwrap()[0].y
+            } else {
+                p.fluid3d_particles(water).unwrap()[0].y
+            };
+            for h in [cloth_points(&p, cloth)[0].y, y] {
+                assert!(
+                    if ignore { h < -1. } else { h > 0. },
+                    "{profile}D ignore={ignore}: {h}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_taut_rope_catches_a_falling_cloth() {
+    for profile in PROFILES {
+        let (mut w, p) = scene(profile, -9.81);
+        strung(&mut w, 4., 0., 4.);
+        let cloth = w
+            .spawn((
+                at(0., 1., 0.),
+                Cloth {
+                    columns: 4,
+                    rows: 4,
+                    pins: 0,
+                    ..Default::default()
+                },
+            ))
+            .unwrap();
+        run(&mut w, 45);
+        let high = cloth_points(&p, cloth)
+            .iter()
+            .map(|p| p.y)
+            .fold(f32::MIN, f32::max);
+        assert!(high > -0.5, "{profile}D: {high}");
+    }
+}
+
+#[test]
 fn a_soft_body_falling_fast_stops_at_a_thin_floor() {
     for profile in PROFILES {
         for thickness in [0.02, 0.1] {

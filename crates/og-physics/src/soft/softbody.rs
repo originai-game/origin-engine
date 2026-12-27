@@ -412,6 +412,22 @@ impl SoftState {
         self.flat
     }
 
+    pub fn surface(&mut self, id: u64, radius: f32) -> crate::flex::Surface<'_> {
+        let faces = if self.flat {
+            crate::flex::Faces::Ring
+        } else {
+            crate::flex::Faces::Shell(&self.triangles)
+        };
+        crate::flex::Surface {
+            id,
+            radius,
+            points: &mut self.points,
+            velocities: &mut self.velocities,
+            weights: &self.scratch.0.w,
+            faces,
+        }
+    }
+
     /// Its volume (2D: area) now.
     pub fn volume(&self) -> f32 {
         if self.flat {
