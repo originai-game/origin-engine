@@ -10,7 +10,7 @@ import type { WebPipelineCompile } from "../../../types/internal.d.ts";
 import { decodeWire } from "../../runtime/wire.ts";
 import { Trace, unixMs, type TraceDocument } from "../../trace.ts";
 import type { BootTrackId, TrackTiming } from "../dag-boot.ts";
-import { currentDevice, GPU_STALL_MS, type PipelineChoice, type PipelineStats } from "./device.ts";
+import { currentDevice, GPU_STALL_MS, named, type PipelineChoice, type PipelineStats } from "./device.ts";
 import { readFrames, writeFrame, type RpcRings } from "../rpc-ring.ts";
 
 /** A message to the shell. */
@@ -270,6 +270,10 @@ export interface ProbeRun {
   call(frame: string): string;
   /** Whether a renderer is attached (a capture's readback then lands on a later frame). */
   rendering(): boolean;
+  /** Whether a capture asked now meets no pipeline still to make; draws the frame that asks for them. */
+  captureReady(): boolean;
+  /** The labels of the pipelines asked for and not made yet. */
+  unmade(): string[];
   /** The engine failed serving a request. */
   crash(message: string): void;
   /** A display frame is wanted: a capture waits for its readback. */
@@ -289,6 +293,9 @@ export class ProbeRequests {
   /** Captures waiting for their readback without changing the requested tick. */
   readonly #retries: Array<{ frame: string; started: number; viaRing: boolean; tick: number | null; timeout: number; device: ReturnType<typeof currentDevice> }> = [];
 
+  /** Captures waiting for the pipelines they draw with; `since` is when one was last made. */
+  readonly #held: Array<{ frame: string; viaRing: boolean; tick: number; device: ReturnType<typeof currentDevice>; completed: number | undefined; since: number }> = [];
+
   constructor(run: ProbeRun, post: Post) {
     this.#run = run;
     this.#post = post;
@@ -296,7 +303,7 @@ export class ProbeRequests {
 
   /** Requests kept for a later frame. */
   get waiting(): number {
-    return this.#retries.length;
+    return this.#retries.length + this.#held.length;
   }
 
   #answer(frame: string, viaRing: boolean): void {
@@ -316,17 +323,21 @@ export class ProbeRequests {
   }
 
   /** One request frame: answered now, or kept for a retry when it is a capture whose readback has not landed. */
-  serve(frame: string, viaRing: boolean): void {
+  serve(frame: string, viaRing: boolean, prepared = false): void {
     const engine = this.#run.engine();
     if (!engine) return this.refuse(frame, "the engine has not started", viaRing);
     const device = currentDevice();
-    if (device?.renderError) {
-      let method: string | undefined;
-      try { method = JSON.parse(frame)?.method; } catch { /* The RPC handler reports malformed requests. */ }
-      if (method && captures.has(method)) return this.refuse(frame, device.renderError.message, viaRing);
-    }
+    let method: string | undefined;
+    try { method = JSON.parse(frame)?.method; } catch { /* The RPC handler reports malformed requests. */ }
+    const capturing = method !== undefined && captures.has(method);
+    if (capturing && device?.renderError) return this.refuse(frame, device.renderError.message, viaRing);
     let out: string;
     try {
+      if (capturing && !prepared && this.#run.rendering() && !this.#run.captureReady()) {
+        this.#held.push({ frame, viaRing, tick: engine.world.tick, device, completed: device?.completed, since: performance.now() });
+        this.#run.schedule();
+        return;
+      }
       // A probe call that renders (capture, sweep) waits for the pipelines it meets (og-render gpu/deferred.rs).
       out = this.#run.call(frame);
     } catch (e) {
@@ -362,6 +373,7 @@ export class ProbeRequests {
   retry(): void {
     const engine = this.#run.engine();
     if (!engine) return;
+    this.#prepare(engine);
     for (let i = this.#retries.length - 1; i >= 0; i--) {
       const r = this.#retries[i]!;
       if (r.device !== currentDevice() || r.device?.renderError) {
@@ -384,6 +396,22 @@ export class ProbeRequests {
       } else if (performance.now() - r.started >= r.timeout) {
         this.#retries.splice(i, 1);
         this.refuse(r.frame, `capture readback did not complete within ${r.timeout} ms (presentation work or GPU mapping is still pending)`, r.viaRing);
+      }
+    }
+  }
+
+  /** The held captures: served in order once their pipelines are made, given up on when none was for GPU_STALL_MS. */
+  #prepare(engine: Engine): void {
+    const now = performance.now();
+    for (const h of this.#held.splice(0)) {
+      const device = currentDevice();
+      if (h.device !== device || device?.renderError) this.refuse(h.frame, device?.renderError?.message ?? "WebGPU device lost or replaced during capture", h.viaRing);
+      else if (engine.world.tick !== h.tick) this.refuse(h.frame, `capture requested at tick ${h.tick}, but the world advanced to tick ${engine.world.tick} before its pipelines were made`, h.viaRing);
+      else if (this.#run.captureReady()) this.serve(h.frame, h.viaRing, true);
+      else {
+        if (device?.completed !== h.completed) Object.assign(h, { completed: device?.completed, since: now });
+        if (now - h.since >= GPU_STALL_MS) this.refuse(h.frame, `capture waited ${GPU_STALL_MS} ms without a pipeline being made; still to make${named(this.#run.unmade()) || ": none, the frame still leaves draws out"}`, h.viaRing);
+        else this.#held.push(h);
       }
     }
   }

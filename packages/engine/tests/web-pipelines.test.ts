@@ -315,7 +315,7 @@ test("only outstanding queue work extends a pending capture, bounded by the GPU 
   const replies: unknown[] = [];
   const probes = new ProbeRequests({
     engine: () => ({ world: { tick: 7 } }) as unknown as Engine,
-    call: () => '{"result":null}', rendering: () => true, crash: () => {}, schedule: () => {},
+    call: () => '{"result":null}', rendering: () => true, captureReady: () => true, unmade: () => [], crash: () => {}, schedule: () => {},
   }, (message) => replies.push(JSON.parse(String(message.frame))));
   const { submitted } = device();
   probes.serve('{"method":"capture","id":1}', false);
@@ -341,7 +341,7 @@ test("a failed GPU cannot supply review frames or transfer pending captures to i
   const call = jest.fn(() => '{"result":null}');
   const probes = new ProbeRequests({
     engine: () => ({ world: { tick: 7 } }) as unknown as Engine,
-    call, rendering: () => true, crash: () => {}, schedule: () => {},
+    call, rendering: () => true, captureReady: () => true, unmade: () => [], crash: () => {}, schedule: () => {},
   }, (message) => replies.push(JSON.parse(String(message.frame))));
   const { compiler } = device();
   probes.serve('{"method":"capture","id":1}', false);
@@ -376,7 +376,7 @@ test("filmstrips may step between readbacks; a camera series must stay on the sa
       }
       return '{"result":null}';
     },
-    rendering: () => true, crash: () => {}, schedule: () => {},
+    rendering: () => true, captureReady: () => true, unmade: () => [], crash: () => {}, schedule: () => {},
   }, (message) => replies.push(JSON.parse(String(message.frame))));
   device();
   probes.serve('{"method":"capture_views","id":2}', false);
@@ -584,4 +584,36 @@ test("scripted waits reject stalled counters, device changes and teardown during
   jest.advanceTimersByTime(2);
   await stopped;
   await expect(waiting).rejects.toThrow("engine stopped");
+});
+
+test("a capture waits while pipelines are being made, then answers; one that makes none names them", async () => {
+  jest.useFakeTimers();
+  const replies: unknown[] = [];
+  let ready = false;
+  const call = jest.fn(() => '{"id":1,"result":{"png":""}}');
+  const crash = jest.fn();
+  const probes = new ProbeRequests({
+    engine: () => ({ world: { tick: 7 } }) as unknown as Engine,
+    call, rendering: () => true, captureReady: () => ready, unmade: () => ["sky", "pbr"], crash, schedule: () => {},
+  }, (message) => replies.push(JSON.parse(String(message.frame))));
+  const { compiler } = device();
+  probes.serve('{"method":"capture","id":1}', false);
+  for (let i = 0; i < 3; i++) {
+    jest.advanceTimersByTime(GPU_STALL_MS - 1);
+    await compiler.compile(async () => i);
+    probes.retry();
+  }
+  expect(probes.waiting).toBe(1);
+  expect(call).not.toHaveBeenCalled();
+  ready = true;
+  probes.retry();
+  expect(replies).toEqual([{ id: 1, result: { png: "" } }]);
+  ready = false;
+  probes.serve('{"method":"capture","id":2}', false);
+  jest.advanceTimersByTime(GPU_STALL_MS);
+  probes.retry();
+  expect(replies[1]).toMatchObject({ id: 2, error: { message: expect.stringContaining("sky, pbr") } });
+  expect(probes.waiting).toBe(0);
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(crash).not.toHaveBeenCalled();
 });

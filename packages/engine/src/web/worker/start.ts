@@ -169,7 +169,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
         console.info(`[og] pipelines ${choice.mode}: ${choice.reason}`);
       }, (message) => run.crash(message), () => loop.canvasLost());
     }
-    if (gate.covered) glue.og_web_covered?.(true);
+    if (run.covered) glue.og_web_covered?.(true);
     glue.og_web_set_loading?.(
       (_engine, stage, fraction, label) => gate.report(stage, fraction, label),
       () => gate.idle(),

@@ -287,6 +287,13 @@ impl<C: Cell> Variants<C> {
             })
     }
 
+    /// Whether a frame waits for the variant made for exactly `wanted`. In a
+    /// browser a wait compiles on the GPU process's main task, which holds up
+    /// every other compile: there a ready variant that covers `wanted` draws.
+    fn waits_for_own(&self, wanted: Features) -> bool {
+        crate::deferred::waits() && !(cfg!(target_arch = "wasm32") && self.cover(wanted).is_some())
+    }
+
     /// Makes a lean variant for `wanted` in a free slot of its filter bucket,
     /// asked for at `priority`; with none free, notes it for [`Variants::settle`].
     fn insert_lean(&self, wanted: Features, priority: Priority) -> Option<&Lean<C>> {
@@ -337,10 +344,10 @@ impl<C: Cell> Variants<C> {
             self.full_for(wanted).start_at(priority);
         } else if let Some(lean) = self.exact(wanted) {
             lean.cell.start_at(priority);
-        } else if !crate::deferred::waits() && self.cover(wanted).is_some() {
+        } else if !self.waits_for_own(wanted) && self.cover(wanted).is_some() {
             // Already covered by a ready variant (e.g. warmed full variant from
             // `og.render.compile`); a display frame's `get()` draws with it
-            // without hitching. A frame that waits waits for its own.
+            // without hitching. A native frame that waits waits for its own.
         } else if self.insert_lean(wanted, priority).is_none() {
             self.full_for(wanted).start_at(priority);
         }
@@ -414,7 +421,7 @@ impl<C: Cell> Variants<C> {
                 return Some(v);
             }
         }
-        if crate::deferred::waits() {
+        if self.waits_for_own(wanted) {
             return match exact.or_else(|| self.insert_lean(wanted, Priority::Frame)) {
                 Some(lean) => lean.cell.get(),
                 None => full.get(),

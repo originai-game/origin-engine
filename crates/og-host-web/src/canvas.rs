@@ -60,12 +60,22 @@ type Recovery = std::rc::Rc<std::cell::Cell<Option<Result<Box<Renderer>, String>
 thread_local! {
     // Like og-render's frame_skipped, describes the last display attempt.
     static PRESENT_PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The last display attempt drew the scene and left nothing of it out.
+    static SCENE_WHOLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Canvases lost with their GPU device, by engine: `None` until the page gives another.
     static CANVASES: std::cell::RefCell<og_core::IdMap<u32, Option<web_sys::OffscreenCanvas>>> = const { std::cell::RefCell::new(og_core::IdMap::new()) };
 }
 
 pub(super) fn present_pending() -> bool {
     PRESENT_PENDING.with(|p| p.get())
+}
+
+/// Whether the last display frame drew the whole scene, so a capture now
+/// draws with pipelines that are made. A frame that only presents an opaque
+/// UI, or that a covered canvas skips, draws none of it.
+#[wasm_bindgen]
+pub fn og_web_scene_whole() -> bool {
+    SCENE_WHOLE.with(|w| w.get())
 }
 
 /// The browser lost the engine's canvas with its GPU device: no renderer is
@@ -301,6 +311,7 @@ impl RenderBackend for CanvasBackend {
     }
     fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
         PRESENT_PENDING.with(|p| p.set(true));
+        SCENE_WHOLE.with(|w| w.set(false));
         if self.recover_device()? {
             return Ok(());
         }
@@ -409,6 +420,9 @@ impl RenderBackend for CanvasBackend {
             }
             Err(e) => return Err(e.to_string()),
         }
+        SCENE_WHOLE.with(|w| {
+            w.set(self.renderer.history().0 != previous && og_render::frame_skipped() == 0);
+        });
         if self.warming_surface {
             let (pending, snow) = (self.stats.placement_pending, self.stats.snow_pending);
             let ground_made = self.stats.ground_made;
