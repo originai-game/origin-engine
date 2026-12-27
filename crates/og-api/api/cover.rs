@@ -187,7 +187,7 @@ pub struct CoverBlades {
     #[og::max(2)]
     #[og::tunable]
     pub sway: f32,
-    /// The tallest blade.
+    /// The tallest blade. All fields of blades are drawn as far as the tallest-standing of them needs, so one taller than the meadow beside it draws the meadow farther too; a textured field ends by its own height, within that.
     #[og::default(0.45)]
     #[og::min(0)]
     #[og::max(4)]
