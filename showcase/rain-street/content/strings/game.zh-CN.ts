@@ -4,8 +4,8 @@ export default file.strings({
   "entries": {
     "game.back": "返回",
     "game.credits": "制作名单",
-    "credits.walk": "侦探和梅姨的站姿与步态",
-    "credits.walk.about": "The 100STYLE Dataset - Ian Mason\nianxmason.com/100style\nCC BY 4.0：creativecommons.org/licenses/by/4.0\n改动：选段、时间调整、混合、重定向、足部与前臂校正。",
+    "credits.walk": "侦探和梅姨的站姿、走路和跑步",
+    "credits.walk.about": "The 100STYLE Dataset - Ian Mason\nianxmason.com/100style\nCC BY 4.0：creativecommons.org/licenses/by/4.0\n改动：选段、时间调整、混合、重定向、足部与前臂校正；跑步（Neutral_FR，摆臂取自 CrowdAvoidance_FR）另调整了节奏、步幅、支撑和骨盆。",
     "credits.motion": "其他动作",
     "credits.motion.about": "Universal Animation Library - Quaternius，CC0 1.0。说话的手势由它改成。",
     "credits.fonts": "字体",

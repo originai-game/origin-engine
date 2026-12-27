@@ -81,7 +81,7 @@ export const TalkView = defineSystem("TalkView", { reads: [Speaking, og.Transfor
 export const Player = defineSystem(
   "Player",
   {
-    reads: [og.Input, og.OrbitCamera, og.Interacted, og.Interactable],
+    reads: [og.Input, og.OrbitCamera, og.Interacted, og.Interactable, og.Skeleton],
     writes: [og.Transform, og.CharacterController, og.AnimationGraph, og.PointerLock, Speaking, Case, og.Interactor, og.LensRain, og.FootLock, Takeoff],
     after: ["og.interact"],
     state: "session",

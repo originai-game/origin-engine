@@ -25,10 +25,10 @@
     },
     {
       "path": "assets/characters/detective.glb",
-      "sha256": "7dab080d21dc68388e88e374de55ede49c1e563972a41c1778bb88662aeeb69c",
-      "size": 41800264,
+      "sha256": "3e67145854bc090b9af882eade7c3a5ec599da1eba8370a0a49521df961e19fb",
+      "size": 41820732,
       "visibility": "private",
-      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py; gait clips from The 100STYLE Dataset - Ian Mason (https://www.ianxmason.com/100style/), selected, retimed, blended, retargeted, feet and forearms corrected",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py; gait clips from The 100STYLE Dataset - Ian Mason (https://www.ianxmason.com/100style/), selected, retimed, blended, retargeted, feet and forearms corrected, the run (Neutral_FR, arms from CrowdAvoidance_FR) adjusted in rhythm, stride, support and pelvis",
       "licence": "gait clips: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)"
     },
     {
@@ -40,10 +40,10 @@
     },
     {
       "path": "assets/characters/mei.glb",
-      "sha256": "822455824f21cd1b2ea3278b4779ca3c114865ab78ea4ed9a1a0c332ad3d68b4",
-      "size": 34651048,
+      "sha256": "1897cd548dbeb3359e88f6ae8efaffbfe0c1cedb8671c52c0df9f6379966b962",
+      "size": 34671512,
       "visibility": "private",
-      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py; gait clips from The 100STYLE Dataset - Ian Mason (https://www.ianxmason.com/100style/), selected, retimed, blended, retargeted, feet and forearms corrected",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6, rigged by tools/rig-humanoid.py; gait clips from The 100STYLE Dataset - Ian Mason (https://www.ianxmason.com/100style/), selected, retimed, blended, retargeted, feet and forearms corrected, the run (Neutral_FR, arms from CrowdAvoidance_FR) adjusted in rhythm, stride, support and pelvis",
       "licence": "gait clips: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)"
     },
     {

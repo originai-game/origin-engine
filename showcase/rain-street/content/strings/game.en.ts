@@ -4,8 +4,8 @@ export default file.strings({
   "entries": {
     "game.back": "Back",
     "game.credits": "Credits",
-    "credits.walk": "How the detective and Mei stand and walk",
-    "credits.walk.about": "The 100STYLE Dataset - Ian Mason\nianxmason.com/100style\nCC BY 4.0: creativecommons.org/licenses/by/4.0\nChanged: passages selected, retimed, blended, retargeted, and the feet and forearms corrected.",
+    "credits.walk": "How the detective and Mei stand, walk and run",
+    "credits.walk.about": "The 100STYLE Dataset - Ian Mason\nianxmason.com/100style\nCC BY 4.0: creativecommons.org/licenses/by/4.0\nChanged: passages selected, retimed, blended, retargeted, and the feet and forearms corrected; for the run (Neutral_FR, its arms from CrowdAvoidance_FR) also the rhythm, stride, support and pelvis.",
     "credits.motion": "Other movement",
     "credits.motion.about": "Universal Animation Library - Quaternius, CC0 1.0. The speaking gestures are made from it.",
     "credits.fonts": "Lettering",
