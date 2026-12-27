@@ -555,14 +555,17 @@ impl ParticleRenderer {
                 cache.committed = true;
                 (fg, pg)
             };
-            // Each wave gets its own compute pass so storage-buffer hazards
-            // between dependent waves (shift -> clear -> children -> parents ->
-            // sub_scan -> sub_emit) synchronize cleanly across all backends.
+            // A wave reads what the one before wrote (shift -> clear ->
+            // children -> parents -> sub_scan -> sub_emit). Within one pass
+            // every dispatch sees the storage writes of those before it; a
+            // pass each would cost the driver a command buffer each, and an
+            // explosion has eighty waves or more.
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("particle sim"),
+                timestamp_writes: None,
+            });
+            pass.set_bind_group(1, &pool_group, &[]);
             for wave in &frame.gpu_plan.waves {
-                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("particle sim"),
-                    timestamp_writes: None,
-                });
                 let pipeline = match wave.kind {
                     SimWaveKind::Shift => &sim.shift,
                     SimWaveKind::Clear => &sim.clear,
@@ -577,7 +580,6 @@ impl ParticleRenderer {
                     &frame_group,
                     &[(u64::from(wave.dispatch_slot) * SIM_DISPATCH_STRIDE) as u32],
                 );
-                pass.set_bind_group(1, &pool_group, &[]);
                 pass.dispatch_workgroups(dx, dy, 1);
             }
         }
@@ -648,15 +650,16 @@ impl ParticleRenderer {
                 (&compact[1], sx, sy),
                 (&compact[2], tx, ty),
             ];
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("particle compact"),
+                timestamp_writes: None,
+            });
+            pass.set_bind_group(0, &group, &[]);
             for (pipeline, dx, dy) in dispatches {
-                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("particle compact"),
-                    timestamp_writes: None,
-                });
                 pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, &group, &[]);
                 pass.dispatch_workgroups(dx, dy, 1);
             }
+            drop(pass);
             // Development builds read the live counts back (count.rs).
             #[cfg(not(feature = "publish"))]
             self.alive.lock().unwrap_or_else(|e| e.into_inner()).copy(

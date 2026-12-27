@@ -273,17 +273,17 @@ impl SurfacePipelines {
         }
         mesh.history
             .encode(encoder, output, reset, drawn, |encoder| {
-                // Separate passes establish the storage dependency, without atomics.
+                // The refinement reads the normals written before it.
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("simulation surface"),
+                    timestamp_writes: None,
+                });
+                pass.set_bind_group(0, &mesh.group, &[]);
                 for (pipeline, count) in [
                     (&self.normals, mesh.vertices),
                     (&self.refine, mesh.triangles * 3 * mesh.level * mesh.level),
                 ] {
-                    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                        label: Some("simulation surface"),
-                        timestamp_writes: None,
-                    });
                     pass.set_pipeline(pipeline.wait());
-                    pass.set_bind_group(0, &mesh.group, &[]);
                     // A 2D grid also covers meshes above 65535 workgroups.
                     let groups = count.div_ceil(64);
                     pass.dispatch_workgroups(groups.min(65535), groups.div_ceil(65535), 1);
