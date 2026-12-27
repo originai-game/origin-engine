@@ -42,6 +42,8 @@ export function callsOf(run: Run): Calls {
     /** The files the command channel wrote since the last call (a script's `dump_*`, as `og run --commands` writes them). */
     outputs: (e) => e.takeOutputs(),
     hash: (e) => e.hash(),
+    /** The URLs of the files fetched after the boot so far. */
+    fetched: () => [...run.fetched].map((path) => new URL(path.replaceAll("#", "%23"), self.location.href).href),
     /** What the engine holds (ProbeMemory: the wasm linear memory, the counted heap, the world, streaming, audio), in every build. */
     memory: (e) => {
       const bytes = run.glue?.og_web_memory?.(e.id);

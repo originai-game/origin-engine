@@ -6,8 +6,8 @@
 // so a place the player has been plays offline too. `og build` prepends
 // `const OG_SW = { version, files, lazy, optional, single, lanes }` (the hash,
 // the precached relative paths, the packs and long sounds' chunks, the
-// capability modules, and the two engine variants' files) to this file's
-// bundle.
+// default UI's pictures and sounds with the capability modules, and the two
+// engine variants' files) to this file's bundle.
 //
 // The engine comes in two variants and a page
 // boots one by the shell's rule (src/web/lanes.ts `laneChoice`: the build
@@ -20,17 +20,19 @@
 // engine is ready, the page names the variant it booted (`og-cache`), and
 // the worker caches whichever of that variant's files it lacks, so the
 // variant the page runs plays offline even when the guess was wrong or the
-// lanes pool failed and the page fell back.
+// lanes pool failed and the page fell back. It names the files its first
+// visit fetched before this worker was there, too: a font its first screen
+// waits for is then there offline.
 //
-// - message `{ type: "og-cache", files }`: files of one variant (absolute
-//   URLs); each names its whole variant (the lanes variant includes
-//   snippets/), and only the build's own variant files are cached.
+// - message `{ type: "og-cache", files }`: files the page used (absolute
+//   URLs); one of a variant names its whole variant (the lanes variant includes
+//   snippets/), and only the build's own files are cached.
 // - install: copy into `og-<scope>-<version>` every precached or lazy file whose
 //   content (`OG_SW.hashes`) an older cache of this scope holds (its index,
 //   `og-sw-index.json`), fetch the rest of the precache; a failure keeps the old build.
-//   A capability module (`optional`: a decoder most browsers never load) that cannot be
-//   fetched is reported and left out: what needs it says so when it is used, and it is
-//   cached then if it can be fetched.
+//   A default icon or a capability module (`optional`: a decoder most browsers never load)
+//   that cannot be fetched is reported and left out: what needs it says so when it is used,
+//   and it is cached then if it can be fetched.
 //   CacheStorage is per origin, so the name carries a hash of the registration's scope:
 //   builds served side by side on one origin keep their own caches.
 // - activate: delete this scope's other caches (`og-<scope>-*`, and an older build's
@@ -183,7 +185,7 @@ scope.addEventListener("message", (e) => {
   const wanted = new Set<string>();
   for (const f of m.files) {
     if (typeof f !== "string") continue;
-    for (const h of variantOf.get(f) ?? []) wanted.add(h);
+    for (const h of variantOf.get(f) ?? (lazy.has(f) ? [f] : [])) wanted.add(h);
   }
   if (wanted.size === 0) return;
   e.waitUntil(
