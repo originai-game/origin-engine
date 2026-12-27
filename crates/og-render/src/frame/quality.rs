@@ -272,7 +272,7 @@ impl Default for RenderQuality {
             ssr_resolution: None,
             ambient_occlusion: true,
             global_illumination: true,
-            ssgi: false,
+            ssgi: true,
             gi_cascades: 3,
             gi_rays: 64,
             ao_resolution: None,
@@ -312,8 +312,8 @@ pub enum QualityPreset {
     /// game that turns one of those back on, ambient occlusion at half
     /// resolution and half the reflection and fog steps.
     Low,
-    /// The full frame with medium terrain shading, half-size shadow maps
-    /// and clouds marched at one third of the frame's size each way.
+    /// The full frame without the near-field bounce, with medium terrain
+    /// shading, half-size shadow maps and clouds marched at one third of the frame's size each way.
     Medium,
     /// The full frame refined: contact-hardening shadows, the probe GI in
     /// four cascades of 96 rays, sixteen reflection probes at 256 texels,
@@ -373,6 +373,7 @@ impl RenderQuality {
                 sky: QualityPreset::Low,
             },
             QualityPreset::Medium => RenderQuality {
+                ssgi: false,
                 terrain: TerrainQuality::Medium,
                 shadow_cascades: 2,
                 shadow_cascades_sliced: true,
@@ -384,7 +385,6 @@ impl RenderQuality {
             },
             QualityPreset::High => RenderQuality {
                 shadow_filter: ShadowFilter::Layered,
-                ssgi: true,
                 gi_cascades: 4,
                 gi_rays: 96,
                 shadowed_lights: MAX_SHADOWED_LIGHTS as u32,

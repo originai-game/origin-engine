@@ -891,7 +891,7 @@ pub struct ToneMapping;
 
 /// A graphics preset: a row of RenderSettings' quality fields that og.render.applyQuality writes (its doc has the table). A settings page offers the three.
 pub enum GraphicsQuality {
-    /// The full frame with medium terrain shading, coarser clouds and staggered, half-size shadow maps.
+    /// The full frame without the near-field bounce (screenSpaceGi), with medium terrain shading, coarser clouds and staggered, half-size shadow maps.
     medium,
     /// The cheapest frame: two shadowed lights, half-size shadow maps, no far shadow (farShadows), fog lit in closed form, hard particles at half emission, half as many og.Vfx, no HDR bloom, SSR, ambient occlusion or screen-space GI. Probe GI remains allowed with one cascade of 32 rays. FXAA for MSAA, the terrain's low shading, the water's low row (waterQuality); if re-enabled, half-resolution AO and half the reflection and fog steps.
     low,
@@ -1138,7 +1138,8 @@ pub struct RenderSettings {
     /// PostEffects.ao darkens creases; false draws none. PostEffects keeps its settings either way.
     #[og::default(true)]
     pub ambientOcclusion: bool,
-    /// og.GlobalIllumination's near-field bounce from screen-space rays over its probes (the detail they are too coarse for, within one probe spacing), at aoResolution: a full-screen pass and a denoiser. The high preset draws it; low and medium keep the probes alone, which shade every surface.
+    /// og.GlobalIllumination's near-field bounce from screen-space rays over its probes (the detail they are too coarse for, within one probe spacing), at aoResolution: a full-screen pass and a denoiser. On by default and in the high preset; false turns it off, and low and medium keep the probes alone, which shade every surface.
+    #[og::default(true)]
     pub screenSpaceGi: bool,
     /// og.GlobalIllumination's cascades of probes, each doubling their reach ahead of the camera; past them the sky lights surfaces occluded by ambient occlusion alone. Low 1, medium 3, high 4.
     #[og::default(3)]

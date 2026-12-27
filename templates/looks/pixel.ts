@@ -16,6 +16,7 @@ export default file.look({
     ditherStrength: 0.5,
   },
   RenderSettings: {
+    screenSpaceGi: false,
     sky: false,
     bloom: false,
     autoExposure: false,
