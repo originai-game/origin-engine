@@ -1154,7 +1154,6 @@ impl ScatterRenderer {
             });
         }
         if let Some(place) = &mut self.place {
-            self.planted |= place.pending();
             place.upload(device, queue);
         }
         // Cull readiness gates draws, not the descriptors those draws need.

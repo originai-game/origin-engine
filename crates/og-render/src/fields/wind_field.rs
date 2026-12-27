@@ -177,6 +177,9 @@ pub(crate) struct WindFieldSim {
     _lean: wgpu::Texture,
     pub(crate) lean_view: wgpu::TextureView,
     last: LastField,
+    /// What it has stepped to once this frame's steps are recorded: a frame
+    /// planned and left leaves them to the next.
+    pending: Option<LastField>,
     /// This frame's steps (uniform slots) to encode.
     steps: u32,
     /// This frame's grid.
@@ -271,6 +274,7 @@ impl WindFieldSim {
             _lean: lean,
             lean_view,
             last: LastField::Unknown,
+            pending: None,
             steps: 0,
             grid: [NO_GRID; 2],
             drive: None,
@@ -428,6 +432,7 @@ impl WindFieldSim {
         previous: Option<crate::wind::WindSample>,
     ) {
         self.steps = 0;
+        self.pending = None;
         let wind = scene.atmosphere.wind.filter(|w| w.strength > 0.0);
         let motors_on = !scene.atmosphere.wind_motors.is_empty();
         let patchy =
@@ -588,7 +593,7 @@ impl WindFieldSim {
         bytes[at..at + std::mem::size_of::<SimGpu>()].copy_from_slice(bytemuck::bytes_of(&present));
         crate::traffic::write_buffer(queue, &uniform, 0, &bytes);
         self.steps = count as u32;
-        self.last = LastField::Active(scene.frame.tick, cells);
+        self.pending = Some(LastField::Active(scene.frame.tick, cells));
     }
 
     /// The field as the last frame left it, copied for a presentation
@@ -639,10 +644,13 @@ impl WindFieldSim {
     }
 
     /// Records this frame's steps, before any pass that reads the field.
-    pub(crate) fn encode(&self, encoder: &mut crate::Encoder) {
+    pub(crate) fn encode(&mut self, encoder: &mut crate::Encoder) {
         let Some(gpu) = self.gpu.as_ref().filter(|_| self.grid[0] != NO_GRID) else {
             return;
         };
+        if let Some(stepped) = self.pending.take() {
+            self.last = stepped;
+        }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("wind field"),
             timestamp_writes: None,
