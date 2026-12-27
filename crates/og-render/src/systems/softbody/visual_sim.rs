@@ -747,6 +747,9 @@ pub(crate) struct VisualMesh {
     group: Option<(u64, wgpu::BindGroup)>,
     /// The tick last stepped.
     last: Option<u64>,
+    /// Its frame is planned and not yet recorded: were it left, the body
+    /// starts again.
+    pending: bool,
     origin: Vec3,
     shifted: bool,
     /// The targets of the frame before (the pins' start this frame), and
@@ -878,6 +881,7 @@ impl VisualPipelines {
             grid,
             group: None,
             last: None,
+            pending: false,
             origin: Vec3::ZERO,
             shifted: false,
             targets: Vec::new(),
@@ -919,7 +923,7 @@ impl VisualPipelines {
                         > g.teleport_distance * g.teleport_distance
                 })
         });
-        let scheduled = plan(mesh.last, tick);
+        let scheduled = plan(mesh.last.filter(|_| !mesh.pending), tick);
         // A worn garment already has a posed starting shape, including on
         // wake. A full second of stationary preroll stalls the first frame.
         let p = if jumped || (scheduled.reset && body.garment.is_some()) {
@@ -940,6 +944,7 @@ impl VisualPipelines {
         if p.steps == 0 && !p.reset && !mesh.shifted && mesh.group.is_some() {
             return;
         }
+        mesh.pending = true;
         let stride = targets.len() as u64 * 16;
         for (rows, values, offset, delta) in [
             (&mut mesh.targets, targets, 2 * stride, shift),
@@ -1140,7 +1145,13 @@ impl VisualPipelines {
     }
 
     /// Records `mesh`'s frame (nothing when it steps no tick).
-    pub(crate) fn encode(&self, encoder: &mut crate::Encoder, mesh: &VisualMesh, garment: bool) {
+    pub(crate) fn encode(
+        &self,
+        encoder: &mut crate::Encoder,
+        mesh: &mut VisualMesh,
+        garment: bool,
+    ) {
+        mesh.pending = false;
         let Some((_, group)) = &mesh.group else {
             return;
         };
