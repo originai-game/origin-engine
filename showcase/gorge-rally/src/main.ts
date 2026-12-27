@@ -8,7 +8,7 @@ import { Clock, Dash, Notes, Progress } from "./hud.tsx";
 import { must } from "./must.ts";
 import { Rally, Timing } from "./rally.ts";
 import { Skies, startSky } from "./sky.ts";
-import { Driving, Ride, WheelPoses, placeOnRoad, startTruck } from "./truck.ts";
+import { Driving, Ride, WheelPoses, placeOnRoad, startTruck } from "./car.ts";
 import { NewGame, mountUi, screens, startUi } from "./ui.tsx";
 
 export default og.game({

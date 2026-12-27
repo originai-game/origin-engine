@@ -3,7 +3,7 @@
 import { defineSystem, og, type World } from "@origingame/engine";
 import { Surface } from "./ground.ts";
 import { must } from "./must.ts";
-import { Ride, WHEELS } from "./truck.ts";
+import { Ride, WHEELS } from "./car.ts";
 
 const KINDS = ["dust", "mud"] as const;
 
