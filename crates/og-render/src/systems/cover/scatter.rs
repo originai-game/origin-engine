@@ -860,8 +860,9 @@ pub(crate) struct ScatterBatch {
     /// The sun's cascades it casts into, by its size
     /// ([`crate::VegetationBudget::small_cascades`] and `large_cascades`).
     pub cascades: u32,
-    /// All materials of this batch are opaque occluders (no alpha cut-off).
-    pub opaque_shadow: bool,
+    /// Whether each level's material is an opaque occluder (no alpha
+    /// cut-off).
+    opaque: [bool; crate::scatter_cull::SCATTER_LEVELS],
     pub side: Side,
     offset: u32,
     chunks: Vec<ChunkKey>,

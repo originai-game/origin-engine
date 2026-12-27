@@ -182,6 +182,7 @@ struct ViewGpu {
     trample: [f32; 4],
     shadow_error: [f32; crate::frame::CASCADES],
     cascades: [[[f32; 4]; 12]; crate::frame::CASCADES],
+    across: [f32; crate::frame::CASCADES],
 }
 
 /// `CullItem` in scatter_cull.wgsl.
@@ -1424,6 +1425,7 @@ impl ScatterCull {
                 }
                 planes
             }),
+            across: std::array::from_fn(|i| view.cascades.get(i).map_or(0.0, |c| c.across)),
         };
         crate::traffic::write_buffer(queue, &self.view, 0, bytemuck::bytes_of(&gpu));
         self.map_groups.begin_frame();
