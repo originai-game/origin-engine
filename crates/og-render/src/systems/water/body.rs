@@ -136,6 +136,8 @@ pub struct LakeForm {
     /// How open it lies to the wind (0: a sheltered pond, a mirror; 1: an
     /// open lake).
     pub exposure: f32,
+    /// How far over its level the ground round it is wet with it (m).
+    pub seep: f32,
 }
 
 impl Default for LakeForm {
@@ -143,6 +145,7 @@ impl Default for LakeForm {
         LakeForm {
             outline: LakeOutline::Rect(Vec2::splat(16.0)),
             exposure: 0.6,
+            seep: 0.0,
         }
     }
 }

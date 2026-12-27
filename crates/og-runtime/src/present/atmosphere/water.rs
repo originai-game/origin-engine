@@ -391,6 +391,7 @@ fn bodies(
             let form = WaterForm::Lake(LakeForm {
                 outline,
                 exposure: lake.exposure.clamp(0.0, 1.0),
+                seep: lake.seep.max(0.0),
             });
             out(
                 scene,
@@ -439,6 +440,7 @@ fn bodies(
                         field: field.clone(),
                     },
                     exposure: lake.exposure.clamp(0.0, 1.0),
+                    seep: lake.seep.max(0.0),
                 });
                 let b = body(w, placed.model, lake_optics, form);
                 out(
