@@ -533,7 +533,7 @@ impl GrassRenderer {
             let proj = view.frame.proj;
             let per_pixel = 2.0 / (proj.y_axis.y.abs().max(1e-6) * view.height.max(1) as f32);
             let [base_color, tip_color, dry_color, variation] = look_gpu(&g, distance);
-            let [extinction, top] = canopy(&g);
+            let [extinction, top] = canopy(&g, scene);
             // The light grid: over the blades' reach round the camera, its
             // corner on a whole cell.
             let light_cell = (2.0 * distance / (LIGHT_CELLS - 2) as f32).max(LIGHT_CELL);
