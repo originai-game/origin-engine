@@ -77,7 +77,12 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
     low = copies + blades * meadow_far(dist, cover_view.info.z);
   }
   let grain = grad_noise2_deriv(at / 0.7, 0x9a3u) * (1.0 - smoothstep(0.3, 1.5, footprint));
-  o.albedo = mix(ground, c.ground.rgb * (1.0 + 0.22 * grain.x), low);
+  // Between the blades lie their own dead leaves and the soil, darker and
+  // browner than the green tips the whole shows from afar.
+  let thatch = cover_view.look.x * blades / max(low, 1e-6) * (1.0 - meadow_far(dist, cover_view.info.z));
+  let soil = mix(c.ground.rgb, luma(c.ground.rgb) * vec3f(1.3, 0.96, 0.62), 0.6) * 0.68;
+  let sward = mix(c.ground.rgb, soil, thatch);
+  o.albedo = mix(ground, sward * (1.0 + 0.22 * grain.x), low);
   // The blades shade their own floor; a closed tree canopy admits diffuse
   // skylight plus canopy-bounced indirect light (~42% under full closure),
   // never crushing the floor by single-leaf albedo (~9%).
