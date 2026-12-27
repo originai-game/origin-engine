@@ -7,8 +7,8 @@ import { must } from "./must.ts";
 import { Rally } from "./rally.ts";
 
 const MASS = 1390, RADIUS = 0.325, BASE = 2.4876, TRACK = 1.69;
-/** The body's lowest point and its hubs, below the chassis' middle. */
-const BODY_Y = -0.414, STEERING = { x: 0.342, y: BODY_Y + 0.757, z: 0.205 }, RAKE = 0.32;
+/** The body's lowest point, the wheels' and the hubs, from the chassis' middle. */
+const BODY_Y = -0.414, FOOT_Y = -0.74, STEERING = { x: 0.342, y: BODY_Y + 0.757, z: 0.205 }, RAKE = 0.32;
 /** Tyre grip on each surface, dry and soaked. */
 const GRIP: Record<number, [number, number]> = {
   [Surface.Grass]: [0.72, 0.5], [Surface.Rock]: [0.95, 0.75], [Surface.Gravel]: [0.78, 0.7], [Surface.Track]: [0.98, 0.72], [Surface.Mud]: [0.6, 0.5],
@@ -39,7 +39,7 @@ export function startCar(world: World): Entity {
     brakeForce: 2100, brakeBias: 0.56, drive: "all", differential: "lsd", differentialStrength: 7, awdBias: 0.46,
     maxSteer: 0.62, steeringFade: 0.028, ackermann: 0.6, rollInfluence: 0.42, aeroDrag: 0.62, aeroDownforce: 0.9, rollingResistance: 55, abs: 0.35, tcs: 0.2, handbrakeGrip: 0.4,
   }));
-  must(world.insert(car, og.Weathered, { mudTag: Surface.Track, mudDistance: 700, base: BODY_Y, height: 1.35, warmth: 0, dustTime: 90, soakTime: 25, washTime: 60 }));
+  must(world.insert(car, og.Weathered, { mudTag: Surface.Mud, mudDistance: 60, base: FOOT_Y, height: 0.98, warmth: 0, dustTime: 90, soakTime: 25, washTime: 60 }));
 
   for (const part of ["body", "cabin", "driver"]) must(world.instantiate(must(og.load.gltf(world, `base/models/car-${part}`)), { name: `car/${part}`, parent: car, position: { x: 0, y: BODY_Y, z: 0 } }));
   must(world.instantiate(must(og.load.gltf(world, "base/models/car-steering")), { name: "car/steering", parent: car, position: STEERING }));
@@ -49,7 +49,7 @@ export function startCar(world: World): Entity {
     const outward = i % 2 === 0 ? { x: 0, y: 0, z: 0, w: 1 } : { x: 0, y: 1, z: 0, w: 0 };
     for (const [part, model] of [["", wheel], ["/knuckle", knuckle]] as const) {
       const hub = must(world.spawn({ name: `car/${name}${part}` }));
-      must(world.insert(hub, og.Weathered, { mudTag: Surface.Track, mudDistance: 300, base: -RADIUS, height: RADIUS * 2, warmth: 0, dustTime: 90 }));
+      must(world.insert(hub, og.Weathered, { base: -RADIUS, height: RADIUS * 2, warmth: 0, dustTime: 90 }));
       must(world.instantiate(model, { name: `car/${name}${part}/model`, parent: hub, quaternion: outward }));
     }
   });
@@ -69,7 +69,7 @@ export function placeOnRoad(world: World, along: number): void {
 
 export const Driving = defineSystem(
   "Driving",
-  { reads: [Course, og.Input, og.Transform, og.Velocity, og.WeatherState, og.Water, og.Lake, og.River, og.Terrain], writes: [og.Vehicle, og.Transform, og.Velocity, og.RigidBody, Ride, Rally], state: "session", value: "playing" },
+  { reads: [Course, og.Input, og.Transform, og.Velocity, og.WeatherState, og.Water, og.Lake, og.River, og.Terrain], writes: [og.Vehicle, og.Weathered, og.Transform, og.Velocity, og.RigidBody, Ride, Rally], state: "session", value: "playing" },
   (_q, time, world) => {
     const car = world.find("car")!, rally = must(world.resource(Rally)), ride = must(world.resource(Ride));
     const v = must(world.get(car, og.Vehicle)), at = must(world.get(car, og.Transform)), vel = must(world.get(car, og.Velocity)).linear;
@@ -92,6 +92,11 @@ export const Driving = defineSystem(
     // How deep it stands in the stream.
     ride.depth = must(og.physics.water(world, { x: at.position.x, y: at.position.y - 0.7, z: at.position.z }))?.depth ?? 0;
     if (ride.depth > 0.1) og.assert.reachable("the car fords the stream");
+    // What the wheels throw up in it rinses the car's sides, and leaves the seams their mud.
+    const worn = must(world.get(car, og.Weathered));
+    if (ride.depth > 0.1 && ride.surface !== Surface.Mud && v.speed > 4) must(world.set(car, og.Weathered, { mud: Math.max(Math.min(worn.mud, 0.3), worn.mud - time.dt * 0.4), dipped: 1, line: 0.3 }));
+    // A wheel is as muddy as the car it carries, and sooner.
+    for (const name of WHEELS) for (const part of ["", "/knuckle"]) must(world.set(world.find(`car/${name}${part}`)!, og.Weathered, { mud: Math.min(1, worn.mud * 1.6), mudLine: RADIUS, mudWet: worn.mudWet }));
     ride.slip = slip;
     ride.jolt = Math.max(0, vel.y - ride.lastFall);
     ride.lastFall = vel.y;
