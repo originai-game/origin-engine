@@ -224,7 +224,14 @@ impl ScatterRenderer {
                     continue;
                 };
                 let mut h = std::collections::hash_map::DefaultHasher::new();
-                (k, b.cascades, b.at.to_array().map(f32::to_bits), drawn).hash(&mut h);
+                (
+                    k,
+                    c.shade,
+                    b.cascades,
+                    b.at.to_array().map(f32::to_bits),
+                    drawn,
+                )
+                    .hash(&mut h);
                 let hash = h.finish();
                 out.push(crate::shadow_cache::Part {
                     hash,
@@ -277,7 +284,7 @@ impl ScatterRenderer {
                 }
                 let mut h = h.clone();
                 let ground = self.revisions.get(k.scatter.key.data);
-                (k, &c.under, ground).hash(&mut h);
+                (k, c.shade, &c.under, ground).hash(&mut h);
                 sum = sum.wrapping_add(h.finish());
             }
         }

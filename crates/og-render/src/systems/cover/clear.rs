@@ -33,6 +33,7 @@
 
 use super::canopy::Trees;
 use super::ground::CoverFrame;
+use super::shade::{Changes, Shade, Sheet};
 use crate::terrain_tiles::TerrainLayout;
 use glam::{Mat4, Vec2, Vec3};
 use og_cover::fixed::UNITS;
@@ -59,10 +60,13 @@ const SHADE: f32 = 2.0;
 pub(crate) struct Clear {
     pub clearings: Vec<Box>,
     pub water: Water,
-    pub standing: Laid,
     pub road: Laid,
-    /// A digest of them: a cover placed by them keys its chunks by it.
+    /// A digest of those: a cover placed by them keys its chunks by it.
     pub key: u64,
+    /// The sky its trees shut, and what of it changed: a cover that reads
+    /// it places again only what grows there (`cover/edits.rs`).
+    pub standing: Laid,
+    pub shade: Changes,
 }
 
 /// A box of the terrain's space (`to_box` maps it to the box's frame,
@@ -122,7 +126,7 @@ impl Inputs {
             let reach = place.x_axis.abs() * half.x
                 + place.y_axis.abs() * half.y
                 + place.z_axis.abs() * half.z;
-            // A crown is drawn a little past its radius ([`standing`]).
+            // A crown is drawn a little past its radius (`Shade`).
             at.x.abs() < edge.x + 1.15 * reach.x && at.z.abs() < edge.y + 1.15 * reach.z
         };
         trees.iter().filter(over).cloned().collect()
@@ -158,8 +162,7 @@ struct Built {
     /// The frame's trees it was last asked for under, and those near it.
     trees: Arc<[Trees]>,
     near: Vec<Trees>,
-    /// The digest of all but the trees.
-    still: u64,
+    shade: Shade,
     clear: Arc<Clear>,
 }
 
@@ -201,60 +204,71 @@ pub(crate) fn of(
         roads: terrain.roads.clone(),
     };
     let mut built = BUILT.lock().unwrap_or_else(|e| e.into_inner());
-    let mut hit = (built.iter()).position(|b| Arc::ptr_eq(&b.trees, trees) && b.inputs == inputs);
-    let mut near = Vec::new();
-    if hit.is_none() {
-        // A tree far off came or went.
-        near = inputs.near(trees);
-        hit = (built.iter()).position(|b| b.near == near && b.inputs == inputs);
-    }
-    if let Some(i) = hit {
-        let mut hit = built.remove(i);
-        hit.trees = trees.clone();
-        let clear = hit.clear.clone();
-        built.push(hit);
-        return clear;
-    }
-    // Trees come and go over water and roads that stay.
-    let was = built.iter().rev().find(|b| b.inputs == inputs);
-    let (still, clear) = build(&inputs, &near, was);
-    let clear = Arc::new(clear);
     let kept = KEPT + scene.world.terrains.len();
-    if built.len() >= kept {
-        let over = built.len() + 1 - kept;
-        built.drain(..over);
-    }
-    built.push(Built {
-        inputs,
-        trees: trees.clone(),
-        near,
-        still,
-        clear: clear.clone(),
-    });
+    let (at, near) = match built.iter().position(|b| b.inputs == inputs) {
+        Some(i) if Arc::ptr_eq(&built[i].trees, trees) => (Some(i), None),
+        at => (at, Some(inputs.near(trees))),
+    };
+    let next = match (at, near) {
+        // Its trees are the last frame's, or one far off came or went.
+        (Some(i), near) if near.as_ref().is_none_or(|n| *n == built[i].near) => {
+            let mut hit = built.remove(i);
+            hit.trees = trees.clone();
+            hit
+        }
+        // Trees come and go over water and roads that stay.
+        (Some(i), near) => built.remove(i).under(trees, near.unwrap_or_default()),
+        (None, near) => {
+            let near = near.unwrap_or_default();
+            let mut new = build(inputs, trees, near);
+            // A frame's origin or its water moved: the shade may be the same.
+            let laid = |b: &&Built| b.shade.laid == new.shade.laid;
+            if let Some(was) = built.iter().rev().find(laid).or(built.last()) {
+                new.shade.follow(&was.shade);
+                new.clear = new.shaded();
+            }
+            if built.len() >= kept {
+                let over = built.len() + 1 - kept;
+                built.drain(..over);
+            }
+            new
+        }
+    };
+    let clear = next.clear.clone();
+    built.push(next);
     clear
 }
 
-/// What clears a terrain, and its digest without the trees; all but the
-/// trees as `was`, built from the same.
-fn build(i: &Inputs, trees: &[Trees], was: Option<&Built>) -> (u64, Clear) {
-    let standing = standing(i, trees);
-    let key = |still: u64| {
-        let mut h = std::hash::DefaultHasher::new();
-        std::hash::Hash::hash(&still, &mut h);
-        std::hash::Hash::hash(&*standing.shares, &mut h);
-        std::hash::Hash::hash(bytemuck::bytes_of(&standing.raster), &mut h);
-        std::hash::Hasher::finish(&h)
-    };
-    if let Some(Built { still, clear, .. }) = was {
-        let clear = Clear {
-            clearings: clear.clearings.clone(),
-            water: clear.water.clone(),
-            road: clear.road.clone(),
-            key: key(*still),
-            standing,
-        };
-        return (*still, clear);
+impl Built {
+    /// It with `near` for its trees, of the frame's `trees`.
+    fn under(mut self, trees: &Arc<[Trees]>, near: Vec<Trees>) -> Built {
+        (self.shade).change(self.inputs.model.inverse(), &self.near, &near);
+        (self.trees, self.near) = (trees.clone(), near);
+        self.clear = self.shaded();
+        self
     }
+
+    /// What clears it, under its shade as it is now.
+    fn shaded(&self) -> Arc<Clear> {
+        let Clear {
+            clearings,
+            water,
+            road,
+            key,
+            ..
+        } = &*self.clear;
+        Arc::new(Clear {
+            clearings: clearings.clone(),
+            water: water.clone(),
+            road: road.clone(),
+            key: *key,
+            standing: self.shade.laid.clone(),
+            shade: self.shade.changes.clone(),
+        })
+    }
+}
+
+fn build(i: Inputs, trees: &Arc<[Trees]>, near: Vec<Trees>) -> Built {
     let frame = CoverFrame::of(&i.layout);
     let clearings: Vec<Box> = i
         .clearings
@@ -262,8 +276,8 @@ fn build(i: &Inputs, trees: &[Trees], was: Option<&Built>) -> (u64, Clear) {
         .filter_map(|c| c.local())
         .map(|(m, half)| box_of(m * i.model, half, &frame))
         .collect();
-    let water = water(i);
-    let road = road(i);
+    let water = water(&i);
+    let road = road(&i);
     let mut h = std::hash::DefaultHasher::new();
     std::hash::Hash::hash(&format!("{clearings:?}"), &mut h);
     std::hash::Hash::hash(&water.sea, &mut h);
@@ -271,66 +285,33 @@ fn build(i: &Inputs, trees: &[Trees], was: Option<&Built>) -> (u64, Clear) {
     std::hash::Hash::hash(bytemuck::bytes_of(&water.raster), &mut h);
     std::hash::Hash::hash(&*road.shares, &mut h);
     std::hash::Hash::hash(bytemuck::bytes_of(&road.raster), &mut h);
-    let still = std::hash::Hasher::finish(&h);
     let clear = Clear {
         clearings,
         water,
         road,
-        key: key(still),
-        standing,
+        key: std::hash::Hasher::finish(&h),
+        standing: Laid::default(),
+        shade: Changes::default(),
     };
-    (still, clear)
+    let bare = Built {
+        shade: Shade::new(sheet(&i).unwrap_or_default()),
+        inputs: i,
+        trees: trees.clone(),
+        near: Vec::new(),
+        clear: Arc::new(clear),
+    };
+    bare.under(trees, near)
 }
 
-/// The sky the trees standing on the terrain shut, each a disc as wide as
-/// its crown and paler past three quarters of it.
-fn standing(i: &Inputs, trees: &[Trees]) -> Laid {
-    let to_terrain = i.model.inverse();
-    let size = i.layout.size;
-    // A crown over the terrain: its middle (metres from the terrain's -x,
-    // -z corner), its reach and what it shuts.
-    let crowns: Vec<(Vec2, f32, f32)> = (trees.iter())
-        .flat_map(|t| {
-            let place = to_terrain * t.transform;
-            let wide = 1.15 * place.transform_vector3(Vec3::X).length();
-            t.stood.crowns.iter().map(move |(at, radius)| {
-                let at = place.transform_point3(*at);
-                (
-                    Vec2::new(at.x, at.z) + size * 0.5,
-                    wide * radius,
-                    t.stood.crown.opacity,
-                )
-            })
-        })
-        .collect();
-    let (mut lo, mut hi) = (Vec2::MAX, Vec2::MIN);
-    for (at, reach, _) in &crowns {
-        lo = lo.min(*at - *reach);
-        hi = hi.max(*at + *reach);
-    }
-    let Some(grid) = Shares::over(i, lo, hi) else {
-        return Laid::default();
-    };
-    let (step, n) = (grid.step, grid.n);
-    let mut open = vec![1.0f32; (n.x * n.y) as usize];
-    for (at, reach, opacity) in &crowns {
-        let at = grid.texel(*at);
-        let r = (reach / step).max(0.5);
-        let from = (at - r).ceil().max(Vec2::ONE).as_uvec2();
-        let to = (at + r).floor().min(n.as_vec2() - 2.0);
-        if to.x < 1.0 || to.y < 1.0 {
-            continue;
-        }
-        let to = to.as_uvec2();
-        for row in from.y..=to.y {
-            for c in from.x..=to.x {
-                let far = Vec2::new(c as f32, row as f32).distance(at) / r;
-                let t = ((far - 0.65) / 0.35).clamp(0.0, 1.0);
-                open[(row * n.x + c) as usize] *= 1.0 - opacity * (1.0 - t * t * (3.0 - 2.0 * t));
-            }
-        }
-    }
-    grid.laid(open.iter().map(|o| 1.0 - o))
+/// Where the shade of the terrain's trees is laid: over all of its ground
+/// and its halo, so its texels stay where they are as trees come and go.
+fn sheet(i: &Inputs) -> Option<Sheet> {
+    let grid = Shares::over(i, Vec2::MIN, Vec2::MAX)?;
+    Some(Sheet {
+        raster: grid.raster(),
+        step: grid.step,
+        from: grid.first.as_vec2() * grid.step - grid.into - i.layout.size * 0.5,
+    })
 }
 
 /// How near the terrain's roads run.
@@ -416,15 +397,19 @@ impl Shares {
         (at + self.into) / self.step - 0.5 - self.first.as_vec2()
     }
 
+    fn raster(&self) -> Raster {
+        Raster::new(
+            [self.square[0] + self.first.x, self.square[1] + self.first.y],
+            self.n.to_array(),
+            [f64::from(self.step); 2],
+            [0.5, 0.5],
+            FORMAT_BYTE,
+        )
+    }
+
     fn laid(&self, shares: impl Iterator<Item = f32>) -> Laid {
         Laid {
-            raster: Raster::new(
-                [self.square[0] + self.first.x, self.square[1] + self.first.y],
-                self.n.to_array(),
-                [f64::from(self.step); 2],
-                [0.5, 0.5],
-                FORMAT_BYTE,
-            ),
+            raster: self.raster(),
             shares: shares.map(|s| (s * 255.0).round() as u8).collect(),
         }
     }
@@ -648,6 +633,11 @@ fn beside(levels: &mut [i32], w: usize, step: f32) {
     }
 }
 
+#[cfg(test)]
+fn built(i: &Inputs, trees: Vec<Trees>) -> Arc<Clear> {
+    build(i.clone(), &Arc::from([]), trees).clear
+}
+
 /// Ways this could fail: a tree shades the whole terrain, or none of it, or
 /// ground off its own place; a sapling or a trunk that lies shades too; a
 /// part of the ground read by itself is shaded otherwise; a road is as near
@@ -708,7 +698,7 @@ fn a_sets_trees_shade_the_ground_and_roads_are_near_beside_it() {
         inputs.near(&[off(200.0), trees.clone(), off(-60.0)]).len(),
         1
     );
-    let Clear { standing, road, .. } = build(&inputs, &[trees], None).1;
+    let Clear { standing, road, .. } = &*built(&inputs, vec![trees]);
     let at = |v: f32| ((v + 32.) * UNITS as f32) as i32;
     let over = |x: f32, z: f32| standing.at(at(x), at(z)) as f32 / ONE as f32;
     assert!(
@@ -774,7 +764,7 @@ fn a_running_river_clears_what_its_course_does() {
     };
     let (first, second) = (inputs(river), inputs(later));
     assert_eq!(first, second);
-    let clear = build(&first, &[], None).1;
+    let clear = built(&first, Vec::new());
     assert!(clear.water.levels.iter().any(|l| *l != DRY));
     // The bank knows the river past its edge, and stands above it: the
     // river is 3 m wide along x here.
@@ -790,5 +780,5 @@ fn a_running_river_clears_what_its_course_does() {
     assert!((height_of(-2.5)..height_of(-1.5)).contains(&bank), "{bank}");
     // Low ground beside the river is dry all the same.
     assert_eq!(far, -1);
-    assert_eq!(clear, build(&second, &[], None).1);
+    assert_eq!(clear, built(&second, Vec::new()));
 }

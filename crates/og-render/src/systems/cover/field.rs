@@ -167,6 +167,8 @@ struct Job {
     job: wgpu::Buffer,
     covers: wgpu::Buffer,
     uploaded: Option<u64>,
+    /// The trees' shade it was uploaded with.
+    shade: super::edits::Uploaded,
     /// The covers' reaches the texels hold, and the terrain's key as
     /// they were written.
     reaches: (u64, [f32; MAX_COVERS]),
@@ -286,6 +288,8 @@ pub(crate) struct CoverField {
     stale: Option<Rect>,
     /// What the texels were written from.
     given: Vec<Given>,
+    /// The shade of its trees each was given with (`cover/shade.rs`).
+    shades: Vec<u64>,
     update: Option<Update>,
     looks: MeshLooks,
     standing: super::canopy::Standing,
@@ -361,6 +365,7 @@ impl CoverField {
             contents: Vec::new(),
             stale: None,
             given: Vec::new(),
+            shades: Vec::new(),
             update: None,
             looks: MeshLooks::default(),
             standing: super::canopy::Standing::default(),
@@ -508,6 +513,9 @@ impl CoverField {
         self.looks.keep(scene);
         // Each drawn terrain's covers as the kernel's job and the field's table.
         let mut given: Vec<Given> = Vec::new();
+        let mut shades: Vec<u64> = Vec::new();
+        // The ground whose trees came or went.
+        let mut shadowed: Vec<Rect> = Vec::new();
         let mut jobs: Vec<Option<Planned>> = Vec::new();
         // What the terrains lie over whose copies reach farther or less far.
         let mut reached: Vec<Rect> = Vec::new();
@@ -528,13 +536,16 @@ impl CoverField {
             let clear = super::clear::of(scene, t, &layout, &canopies.trees);
             cg.ground.clearings = clear.clearings.clone();
             cg.ground.water = clear.water.clone();
-            cg.ground.standing = clear.standing.clone();
             cg.ground.road = clear.road.clone();
             // The job's rules: the copies' in their order, then the
             // blades', which grow by the canopy every copy cover holds.
             let mut placed: Vec<usize> = (0..covers.len()).collect();
             placed.sort_by_key(|&n| covers[n].reach == Reach::Blades);
             let rules: Vec<_> = placed.iter().map(|&n| covers[n].rule.clone()).collect();
+            let shaded = super::edits::shaded(&rules);
+            if shaded {
+                cg.ground.standing = clear.standing.clone();
+            }
             let Ok(job) = og_cover::gpu::job(&cg.ground, &rules, &cg.rasters, NO_AREA, NO_AREA)
             else {
                 jobs.push(None);
@@ -571,7 +582,7 @@ impl CoverField {
                 *to = std::mem::take(&mut c.far[0]);
             }
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            bytemuck::bytes_of(&job.gpu).hash(&mut hasher);
+            bytemuck::bytes_of(&job.still()).hash(&mut hasher);
             clear.key.hash(&mut hasher);
             bytemuck::cast_slice::<_, u8>(&table).hash(&mut hasher);
             // Brush strokes must change the ground tint with the blades.
@@ -584,6 +595,28 @@ impl CoverField {
             maps.hash(&mut hasher);
             let over = Rect::of(t.transform, layout.size, origin);
             let key = hasher.finish();
+            // Over the ground whose shade alone changed since it was given,
+            // only that is written again.
+            let shade = if shaded { clear.shade.id } else { 0 };
+            if let Some(was) = self.given.iter().position(|g| *g == (key, over))
+                && self.shades[was] != shade
+            {
+                let margin = super::edits::read_margin(&rules, &cg.ground, &cg.rasters);
+                match clear.shade.ground_since(self.shades[was], margin) {
+                    Some(regions) => shadowed.extend(regions.iter().map(|(lo, hi)| {
+                        let middle = t.transform.transform_point3(Vec3::new(
+                            (lo.x + hi.x) * 0.5,
+                            0.0,
+                            (lo.y + hi.y) * 0.5,
+                        ));
+                        let mut at = t.transform;
+                        at.w_axis = middle.extend(1.0);
+                        Rect::of(at, *hi - *lo, origin)
+                    })),
+                    None => shadowed.push(over),
+                }
+            }
+            shades.push(shade);
             given.push((key, over));
             if update.jobs.len() <= i {
                 update.jobs.push(Job::new(device));
@@ -601,7 +634,7 @@ impl CoverField {
                 c.far[0] = reach;
             }
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            bytemuck::bytes_of(&job.gpu).hash(&mut hasher);
+            bytemuck::bytes_of(&job.still()).hash(&mut hasher);
             clear.key.hash(&mut hasher);
             bytemuck::cast_slice::<_, u8>(&table).hash(&mut hasher);
             let fingerprint = hasher.finish();
@@ -628,6 +661,9 @@ impl CoverField {
                 crate::traffic::write_buffer(queue, &j.job, 0, &job.bytes());
                 crate::traffic::write_buffer(queue, &j.covers, 0, bytemuck::cast_slice(&table));
                 j.uploaded = Some(fingerprint);
+                j.shade = super::edits::Uploaded::whole(&job, &clear.shade);
+            } else if shaded && j.shade.id != clear.shade.id {
+                j.shade.follow(queue, &j.job, &job, &clear.shade);
             }
             let quads = glam::Vec2::new((layout.columns - 1) as f32, (layout.rows - 1) as f32);
             jobs.push(Some(Planned {
@@ -639,8 +675,11 @@ impl CoverField {
                 covers: covers.len() as u32,
             }));
         }
-        let changes = changed(&self.given, &given);
-        self.given = given;
+        let changes = changed(&self.given, &given).map(|mut c| {
+            c.extend(shadowed);
+            c
+        });
+        (self.given, self.shades) = (given, shades);
         let year = crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves);
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         bytemuck::bytes_of(&year).hash(&mut hasher);
@@ -1110,6 +1149,7 @@ impl Job {
         Job {
             job: Job::job_buffer(device, og_cover::gpu::JOB_MIN_BYTES),
             uploaded: None,
+            shade: Default::default(),
             reaches: (0, [0.0; MAX_COVERS]),
             covers: make(
                 "cover field covers",
@@ -1327,6 +1367,42 @@ mod tests {
             .zip(&picture(&mut fresh, &fresh_scene))
             .filter(|(a, b)| a.abs_diff(**b) > 1)
             .count();
+        assert_eq!(differ, 0, "of {} channels", after.len());
+    }
+
+    /// Ways this could fail: the blades or the ground's tint keep the shade
+    /// of a tree that went, or miss one's that came.
+    #[test]
+    #[ignore = "requires GPU; skipped under OG_RENDERER=none"]
+    fn trees_that_come_and_go_leave_the_field_a_fresh_one_has() {
+        use crate::systems::cover::canopy::stand;
+        let eye = Vec3::new(-40.0, 25.0, 0.0);
+        let bare = || {
+            let mut s = scene(&[(Vec3::ZERO, 2.0)], eye);
+            s.world.grass[0].grass.shade = [0.0, 0.2];
+            s
+        };
+        let (a, b) = (Vec3::new(-5.0, 0.0, -20.0), Vec3::new(10.0, 0.0, 6.0));
+        let anew = {
+            let (mut fresh, mut s) = (renderer(), bare());
+            stand(&mut s, 2, b);
+            frames(&mut fresh, &s, 12);
+            picture(&mut fresh, &s)
+        };
+        let (mut r, mut s) = (renderer(), bare());
+        stand(&mut s, 1, a);
+        frames(&mut r, &s, 12);
+        stand(&mut s, 2, b);
+        frames(&mut r, &s, 3);
+        let both = picture(&mut r, &s);
+        s.world.scatters.remove(0);
+        s.world.instance_sets.remove(&1);
+        frames(&mut r, &s, 12);
+        let after = picture(&mut r, &s);
+        let differ =
+            |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(a, b)| a.abs_diff(**b) > 1).count();
+        assert!(differ(&both, &after) > 1000);
+        let differ = differ(&after, &anew);
         assert_eq!(differ, 0, "of {} channels", after.len());
     }
 

@@ -3,6 +3,7 @@
 //! edited region. A cover's chunks (the blades' cache, the scatters'
 //! placed chunks) keep what they hold away from the regions; the rest go.
 
+use super::shade::Changes;
 use glam::Vec2;
 use og_cover::raster::Raster;
 use og_cover::rules::{Ground, Rule};
@@ -24,6 +25,55 @@ pub(crate) fn since(
             .map(|(lo, hi)| (lo - margin, hi + margin))
             .collect(),
     )
+}
+
+/// Whether any of `rules` reads the shade of the trees that stand on the
+/// ground (og-cover `canopy`): the others grow the same as those come and go.
+pub(crate) fn shaded(rules: &[Rule]) -> bool {
+    rules
+        .iter()
+        .any(|r| r.shade.is_some() || r.moisture.is_some())
+}
+
+/// The shade a job was uploaded with: its name and its raster.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Uploaded {
+    pub id: u64,
+    raster: Raster,
+}
+
+impl Uploaded {
+    /// The whole of `job` was, under `shade`.
+    pub(crate) fn whole(job: &og_cover::gpu::Job, shade: &Changes) -> Uploaded {
+        Uploaded {
+            id: shade.id,
+            raster: job.gpu.standing,
+        }
+    }
+
+    /// Brings `buffer`, which holds `job` but for its shade, to `shade`:
+    /// the rows that changed, or all of it where they lie elsewhere.
+    pub(crate) fn follow(
+        &mut self,
+        queue: &wgpu::Queue,
+        buffer: &wgpu::Buffer,
+        job: &og_cover::gpu::Job,
+        shade: &Changes,
+    ) {
+        let now = Uploaded::whole(job, shade);
+        let changed = shade.since(self.id).filter(|_| self.raster == now.raster);
+        match changed {
+            Some(changed) => {
+                let rows = changed.iter().map(|(_, [lo, hi])| (lo.y, hi.y));
+                if let Some((lo, hi)) = rows.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) {
+                    let (at, bytes) = job.standing_rows(lo..=hi);
+                    crate::traffic::write_buffer(queue, buffer, at, &bytes);
+                }
+            }
+            None => crate::traffic::write_buffer(queue, buffer, 0, &job.bytes()),
+        }
+        *self = now;
+    }
 }
 
 /// Whether the rectangle `lo`..`hi` meets one of `regions`.

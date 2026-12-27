@@ -3,6 +3,7 @@
 
 use super::cache::{Chunk, FieldCache, fill_key};
 use super::*;
+use crate::systems::cover::edits::Uploaded;
 
 /// Where a terrain's corner, `corner` clumps from the world's first, lies in
 /// the two noises its swales are read from (cover_blades_fill.wgsl), whole
@@ -265,13 +266,6 @@ impl GrassRenderer {
             // The clearings and the water the fill keeps blades out of
             // (cover/clear.rs): a chunk keeps what it was filled with.
             let clear = crate::systems::cover::clear::of(scene, t, &tiles, &canopies.trees);
-            let ground = og_cover::rules::Ground {
-                clearings: clear.clearings.clone(),
-                water: clear.water.clone(),
-                standing: clear.standing.clone(),
-                road: clear.road.clone(),
-                ..cover.ground.clone()
-            };
             // Its rule, the last placed: where it grows by shade or
             // moisture, after the covers that hold a canopy over it.
             let rule = g.rule();
@@ -289,6 +283,18 @@ impl GrassRenderer {
             // names a field that grows under more).
             rules.truncate(og_cover::gpu::MAX_RULES - 1);
             rules.push(rule);
+            // A field that reads no shade keeps its blades as trees come.
+            let shaded = crate::systems::cover::edits::shaded(&rules);
+            let ground = og_cover::rules::Ground {
+                clearings: clear.clearings.clone(),
+                water: clear.water.clone(),
+                standing: match shaded {
+                    true => clear.standing.clone(),
+                    false => Default::default(),
+                },
+                road: clear.road.clone(),
+                ..cover.ground.clone()
+            };
             let no_area = og_cover::grid::Area {
                 lo: [0, 0],
                 hi: [1, 1],
@@ -301,8 +307,9 @@ impl GrassRenderer {
                 continue;
             };
             // Everything the fill reads but the terrain's tiles and their
-            // edits: a change refills every chunk. The clear key already
-            // covers the clearing bins and water raster following the header.
+            // edits and its trees' shade: a change refills every chunk. The
+            // clear key already covers the clearing bins and water raster
+            // following the header.
             // A map is what is uploaded of it: its stand-in, then its own texels.
             let map = |m: Option<crate::TextureHandle>| {
                 m.map(|h| [h.index() as u64, textures(h).map_or(u64::MAX, |t| t.1)])
@@ -310,7 +317,7 @@ impl GrassRenderer {
             };
             let key = fill_key(&[
                 bytemuck::bytes_of(&fill),
-                bytemuck::bytes_of(&job.gpu),
+                bytemuck::bytes_of(&job.still()),
                 &clear.key.to_le_bytes(),
                 bytemuck::bytes_of(&t.transform.to_cols_array()),
                 &(di as u64).to_le_bytes(),
@@ -347,6 +354,7 @@ impl GrassRenderer {
                 cache.flush();
                 cache.key = key;
                 cache.revision = revisions[di];
+                cache.shade = Uploaded::whole(&job, &clear.shade);
             }
             // From the terrain's centre to its first chunk's corner.
             let from = size * 0.5 + into;
@@ -362,6 +370,18 @@ impl GrassRenderer {
                     None => cache.flush(),
                 }
                 cache.revision = revisions[di];
+            }
+            // So does a tree that came or went, those under it; they keep
+            // the blades they hold until the frame's budget reaches them.
+            if shaded && cache.shade.id != clear.shade.id {
+                let regions = clear.shade.ground_since(cache.shade.id, margin);
+                cache.shade.follow(queue, &cache.job, &job, &clear.shade);
+                let chunk = layout.chunk;
+                for (at, c) in &mut cache.chunks {
+                    let a = Vec2::new(at[0] as f32, at[1] as f32) * chunk - from;
+                    c.shaded |= (regions.as_ref())
+                        .is_none_or(|r| crate::systems::cover::edits::touches(r, a, a + chunk));
+                }
             }
             let previous_density = cache.density;
             cache.density = density;
@@ -403,7 +423,10 @@ impl GrassRenderer {
                 )]);
                 if let Some(held) = cache.chunks.get_mut(&c.at) {
                     held.seen = now;
-                    if held.level <= level && *held.tiles.get_or_insert(tiles_key) == tiles_key {
+                    if !held.shaded
+                        && held.level <= level
+                        && *held.tiles.get_or_insert(tiles_key) == tiles_key
+                    {
                         continue;
                     }
                 }
@@ -444,6 +467,7 @@ impl GrassRenderer {
                         pages: wanted,
                         table,
                         tiles: Some(tiles_key),
+                        shaded: false,
                         seen: now,
                     },
                 );
