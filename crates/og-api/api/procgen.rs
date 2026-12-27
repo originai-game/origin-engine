@@ -4812,6 +4812,9 @@ pub struct HerbCardsDesc {
     #[og::min(32)]
     #[og::max(512)]
     pub texels: u32,
+    /// Upright stems to a plant, its leaves along them and smaller towards the top, as nettles and willowherb grow. 0: a rosette, every leaf on its own stalk from the root, as butterbur and dock.
+    #[og::max(12)]
+    pub stems: u32,
     /// Leaves to a plant.
     #[og::default(16)]
     #[og::min(1)]
