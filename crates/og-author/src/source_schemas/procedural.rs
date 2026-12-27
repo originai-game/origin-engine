@@ -315,7 +315,9 @@ input! {
         /// out, die, stand dead, fall and leave gaps. The way to a wood that
         /// does not look planted, one stand for all that grows there: a
         /// species' `forms` are its young and its grown plant, `snag`,
-        /// `log` and `stump` its dead. `years` sets its age, from thicket to
+        /// `log` and `stump` its dead. Write a young tree's model as tall as
+        /// it stands and tell its form that share of full size (`size`: a
+        /// 4 m pine of a 13 m one 0.3), or its leaves shrink with it. `years` sets its age, from thicket to
         /// old wood; a disturbance fells or blows down a part and the young
         /// come up in it.
         stands: Option<Vec<ScatterStand>>,

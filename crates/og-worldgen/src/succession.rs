@@ -16,11 +16,21 @@ use og_core::hash::{mix64, unit24_of64};
 use og_core::math::{exp, quat_from_axis_angle, quat_from_rotation_arc, smoothstep};
 use std::collections::BTreeMap;
 
+/// What a plant is drawn as from one size up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Form {
+    /// The share of its full size it takes this form at.
+    pub from: f32,
+    pub kind: u16,
+    /// The share of full size its model is drawn at.
+    pub size: f32,
+}
+
 /// One kind of plant.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Species {
-    /// What is drawn from each share of its full size up, smallest first.
-    pub forms: Vec<(f32, u16)>,
+    /// What it is drawn as, smallest first.
+    pub forms: Vec<Form>,
     /// What it leaves: dead on its feet, lying, cut.
     pub snag: Option<u16>,
     pub log: Option<u16>,
@@ -391,14 +401,15 @@ fn rots(s: &Stand, t: &Tree) -> f32 {
 /// How it stands on the ground, if there is anything to draw.
 fn stand(ground: &Ground, species: &[Species], s: &Stand, t: &Tree) -> Option<Plant> {
     let of = &species[t.species as usize];
-    let kind = match t.dead {
+    let whole = |kind: Option<u16>| kind.map(|k| (k, 1.0));
+    let (kind, drawn) = match t.dead {
         None => {
-            let grown = of.forms.iter().rev().find(|(from, _)| t.size >= *from);
-            Some(grown.or(of.forms.first())?.1)
+            let grown = of.forms.iter().rev().find(|f| t.size >= f.from);
+            grown.or(of.forms.first()).map(|f| (f.kind, f.size))
         }
-        Some((_, Leaves::Standing, _)) => of.snag,
-        Some((_, Leaves::Fallen, _)) => of.log.or(of.snag),
-        Some((_, Leaves::Stumps, _)) => of.stump,
+        Some((_, Leaves::Standing, _)) => whole(of.snag),
+        Some((_, Leaves::Fallen, _)) => whole(of.log.or(of.snag)),
+        Some((_, Leaves::Stumps, _)) => whole(of.stump),
         Some((_, Leaves::Nothing, _)) => None,
     }?;
     let full = of.scale[0] + (of.scale[1] - of.scale[0]) * unit(t.id, 10);
@@ -443,7 +454,8 @@ fn stand(ground: &Ground, species: &[Species], s: &Stand, t: &Tree) -> Option<Pl
         placed: Placed {
             at: [x, f64::from(height - sunk), z],
             rotation: rotation.to_array(),
-            scale: [scale; 3],
+            // Its model may be of a smaller plant than a grown one.
+            scale: [scale / drawn; 3],
             kind,
             tags: of.tags,
         },

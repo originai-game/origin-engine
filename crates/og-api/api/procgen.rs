@@ -6441,15 +6441,21 @@ pub struct SuccessionForm {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub from: f32,
-    /// Its instances' kind, 0 to 65535, a model of the plant full grown: instances carry the scale.
+    /// Its instances' kind, 0 to 65535.
     #[og::max(65535)]
     pub kind: u32,
+    /// The share of full size its model is drawn at. 1: a model of the plant full grown, which instances scale down, its leaves and bark with it. A young plant's own model, a 4 m sapling of a 13 m tree, says 0.3: it stands at its own size with leaves as large as a grown one's.
+    #[og::default(1)]
+    #[og::min(0.01)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub size: f32,
 }
 
 /// A kind of plant in og.procgen.succession. A pioneer has a low shade, many seeds that arrive from afar and a short life; what follows it the reverse.
 #[og::desc]
 pub struct SuccessionSpecies {
-    /// What it is drawn as, smallest first: a seedling's model, a sapling's, a tree's.
+    /// What it is drawn as, smallest first: a seedling's model, a sapling's, a tree's, each written as tall as it stands, with that share of full size in its `size`.
     pub forms: List<SuccessionForm>,
     /// The kind it is drawn as dead on its feet, lying (its model upright, laid down here; null: as snag) and cut. Null: not at all.
     pub snag: Option<u32>,
