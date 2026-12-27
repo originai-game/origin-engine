@@ -535,7 +535,7 @@ pub fn uiMaterial(
 }
 
 /// Load a cooked texture for og.render.sprite and a document's `<img>`, as three.js TextureLoader.load.
-/// Sources are PNG, JPEG or KTX2 files imported with `file.import({ kind: "texture", ... })`. A KTX2's `KTXorientation` and `KTXswizzle` are honoured: one that is not `rd` and `rgba` is decoded, flipped to rows top to bottom and swizzled, and cooked again; one that is (Basis ETC1S or UASTC, or RGBA8, of a colour or linear kind) is taken as it is.
+/// Sources are PNG, JPEG or KTX2 files imported with `file.import({ kind: "texture", ... })`, and materials the cook makes (`file.surface`). A KTX2's `KTXorientation` and `KTXswizzle` are honoured: one that is not `rd` and `rgba` is decoded, flipped to rows top to bottom and swizzled, and cooked again; one that is (Basis ETC1S or UASTC, or RGBA8, of a colour or linear kind) is taken as it is.
 #[og::aliases("image, picture, Texture2D, three.js TextureLoader, load a PNG, sprite image")]
 pub fn texture(
     /// The world whose renderer owns the texture.

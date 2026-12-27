@@ -427,7 +427,11 @@ fn fineness(d: &SurfaceDesc) -> Result<(Fineness, usize), String> {
 }
 
 pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
-    let d: SurfaceDesc = wire::decode(desc, "desc")?;
+    surface(&wire::decode(desc, "desc")?)
+}
+
+/// The maps of `og.procgen.surface`, which the cook makes for `file.surface` too.
+pub fn surface(d: &SurfaceDesc) -> Result<SurfaceMaps, String> {
     let base = [d.color.r, d.color.g, d.color.b];
     if !(32..=2048).contains(&d.side)
         || ![d.size.x, d.size.y]
@@ -446,12 +450,12 @@ pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
     if d.lamination > 0. && (d.pattern != SurfacePattern::Sandstone || d.cut.is_some()) {
         return Err("lamination splits sandstone, no other pattern and no cut".into());
     }
-    let (fineness, taps) = fineness(&d)?;
+    let (fineness, taps) = fineness(d)?;
     let n = d.side as usize;
     let cut = d
         .cut
         .as_ref()
-        .map(|c| solid::Section::new(c, &d))
+        .map(|c| solid::Section::new(c, d))
         .transpose()?;
     // Water soaks the whole surface, but a film stands only in the deepest of
     // its relief: from less than half wet on, and over most of a stone at 1.
@@ -464,7 +468,7 @@ pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
     let uv = |i: usize, tap: usize| (i as f32 + (tap as f32 + 0.5) / taps as f32) / n as f32;
     let texel = |x: usize, y: usize| {
         let grain = if let Some(section) = &cut {
-            solid::sample(&d, section.point(x as f64, y as f64))
+            solid::sample(d, section.point(x as f64, y as f64))
         } else {
             let mut mean = Grain::default();
             let share = 1. / (taps * taps) as f32;
@@ -540,7 +544,7 @@ pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
             (j, n + 1, stride + j),
         ] {
             height[y * stride + x] = if let Some(section) = &cut {
-                solid::sample(&d, section.point(x as f64 - 1., y as f64 - 1.))
+                solid::sample(d, section.point(x as f64 - 1., y as f64 - 1.))
                     .height
                     .clamp(0., 1.)
             } else {

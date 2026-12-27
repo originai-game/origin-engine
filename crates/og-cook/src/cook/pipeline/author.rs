@@ -8,6 +8,7 @@ use crate::cook::{source_content, source_index, source_project, source_records, 
 /// separate from legacy type claims; the scanner must not accept their OGT.
 pub(crate) const KINDS: &[(&str, Kind)] = &[
     ("effect-texture", &effect_texture::TEXTURE),
+    ("surface", &surface::SURFACE),
     ("ui-part", &ui_part::UI_PART),
     ("particles", &effect::EMITTER),
     ("effect", &effect::EFFECT),
@@ -617,6 +618,7 @@ pub(crate) fn sources(
                 Ok(BTreeMap::new())
             }
             "effect-texture" => effect_texture::derived(content.data()),
+            "surface" => Ok(surface::derived()),
             "sound" => audio::derived(content.data()),
             "texture-array" => texture_array::derived(content.data()),
             "field" => {

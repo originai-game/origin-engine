@@ -682,7 +682,7 @@ fn cook_with(
         return Ok(w.finish());
     }
     let srgb = k == kind::COLOR;
-    let dilated = (srgb && alpha && opts.mipmaps)
+    let dilated = (srgb && alpha && opts.mipmaps && !opts.height_alpha)
         .then(|| dilate_transparent(img))
         .flatten();
     let img = dilated.as_ref().unwrap_or(img);

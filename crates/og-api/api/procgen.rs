@@ -4614,7 +4614,7 @@ pub struct SurfaceDesc {
     pub weathering: f32,
     /// Pigment value steps, 2..32, or zero for continuous reflectance. Leaves physical maps unchanged.
     pub bands: u32,
-    /// Nonrepeating stone, wood, metal or brick section. Requires continuous pigment. Bake it in the cook and ship the images: a face costs up to four times a repeat, seconds for metal at 1024 texels. The first and last texel centres lie on the face's edges, so clamp the images and inset the UVs by half a texel. For a quad ordered corner, +u, +u+v, +v: `const a = 0.5 / maps.side, b = 1 - a; const uvs = new Float32Array([a, a, b, a, b, b, a, b]);`
+    /// Nonrepeating stone, wood, metal or brick section. Requires continuous pigment. Write it in `file.surface`, which the cook makes: a face costs up to four times a repeat, seconds for metal at 1024 texels. The first and last texel centres lie on the face's edges, so clamp the images and inset the UVs by half a texel. For a quad ordered corner, +u, +u+v, +v: `const a = 0.5 / maps.side, b = 1 - a; const uvs = new Float32Array([a, a, b, a, b, b, a, b]);`
     pub cut: Option<MaterialCut>,
 }
 
@@ -4630,7 +4630,7 @@ pub struct SurfaceMaps {
     pub orm: Uint8Array,
 }
 
-/// Bake PBR maps from the same microstructure at cook time or on demand, without a world.
+/// Make PBR maps from one microstructure while the game runs, for a surface only known then: the game waits for it. Known beforehand, write the same parameters in `file.surface` (`og api show file:surface`), whose textures the cook makes and `og.load.texture` loads.
 #[og::returns(
     "Refused for invalid dimensions, relief, colour, moisture, weathering, bands or cuts."
 )]

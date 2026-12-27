@@ -160,6 +160,22 @@ impl EffectTextureInput {
     }
 }
 
+/// A physically based material's textures, made at cook by `og.procgen.surface` from the same
+/// parameters: the colour, with height in its alpha, and beside it `<id>#normal` and `<id>#orm`
+/// (occlusion red, roughness green, metalness blue). Load each with `og.load.texture`; nothing is
+/// made as the game starts. Call `og.procgen.surface` in the game only for what is known there.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "texture", "x-og-aliases" = "procedural material, PBR texture generator, seamless texture, tileable texture, wood texture, brick texture, asphalt, concrete, fabric, normal map, roughness map, bake a surface, Substance"))]
+#[serde(transparent)]
+pub struct SurfaceInput(pub Desc<wire::SurfaceDesc>);
+
+impl SurfaceInput {
+    pub fn schema() -> &'static InputSchema<Self> {
+        static SCHEMA: OnceLock<InputSchema<SurfaceInput>> = OnceLock::new();
+        SCHEMA.get_or_init(|| InputSchema::new().expect("surface input schema"))
+    }
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(transparent)]
@@ -2392,6 +2408,10 @@ pub(super) const KINDS: &[Kind] = &[
     Kind {
         name: "effect-texture",
         schema: || EffectTextureInput::schema(),
+    },
+    Kind {
+        name: "surface",
+        schema: || SurfaceInput::schema(),
     },
     Kind {
         name: "ui-part",
