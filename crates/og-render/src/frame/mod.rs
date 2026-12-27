@@ -427,6 +427,7 @@ pub(crate) const CULL_GRAIN: usize = 1024;
 pub(crate) const CULL_LANES_FROM: usize = 131_072;
 
 /// A shadowed local light and its views (six cube faces for a point light,
+/// and a close view after them for a far one: [`close_view`];
 /// one for a spot, one a side for a rect light), listed in the frame's
 /// shadow views (clusters.rs `shadow_tile`, `Shadows::tiles`) in the order
 /// of the lights, from its record's `direction_slot.w`.
@@ -471,6 +472,24 @@ fn view_seen(view_proj: Mat4, seen: &Frustum) -> bool {
         .planes()
         .iter()
         .any(|p| corners.iter().all(|c| p.truncate().dot(*c) + p.w < 0.0))
+}
+
+/// How far round the camera a far point light's close view reaches (m), and
+/// the cell its aim is held to, so that it stays put as the camera moves.
+const CLOSE_REACH: f32 = 32.0;
+const CLOSE_CELL: f32 = 8.0;
+/// How far from the camera a point light has a close view (m): there its cube
+/// face's texel, 25 cm wide in a tile of 512, lets light in under a ceiling.
+pub(crate) const CLOSE_FROM: f32 = 64.0;
+
+/// Where a point light at `position` aims its close view for a camera at
+/// `eye`, and how wide it opens (degrees); `None` for a light near enough, or
+/// one that does not reach the camera.
+fn close_view(position: Vec3, range: f32, eye: Vec3) -> Option<(Vec3, f32)> {
+    let to = ((eye / CLOSE_CELL).floor() + 0.5) * CLOSE_CELL - position;
+    let far = to.length();
+    (far > CLOSE_FROM && far < range + CLOSE_REACH)
+        .then(|| (to / far, 2.0 * (CLOSE_REACH / far).atan().to_degrees()))
 }
 
 const CUBE_FACES: [(Vec3, Vec3); 6] = [
@@ -597,6 +616,9 @@ pub(crate) fn local_lights(
         let range = light.range.max(1e-3);
         let radiance = light.color * light.intensity;
         let mut slot = -1.0;
+        let close = (chosen[k] && matches!(light.kind, LightKind::Point))
+            .then(|| close_view(light.position, range, eye))
+            .flatten();
         if chosen[k] {
             slot = next_tile as f32;
             let near = local_near(range);
@@ -625,6 +647,10 @@ pub(crate) fn local_lights(
                 LightKind::Point => CUBE_FACES
                     .iter()
                     .map(|&(dir, up)| view(dir, up, 90.0))
+                    .chain(close.map(|(dir, fov)| {
+                        let up = if dir.y.abs() > 0.99 { Vec3::Z } else { Vec3::Y };
+                        view(dir, up, fov)
+                    }))
                     .collect(),
                 LightKind::Spot {
                     direction,
@@ -712,7 +738,12 @@ pub(crate) fn local_lights(
             color_kind: radiance.extend(kind).to_array(),
             direction_slot: direction.extend(slot).to_array(),
             cone: [cone[0], cone[1], 0.0, 0.0],
-            source: [light.radius.max(0.0), 0.0, f32::from(light.sheltered), 0.0],
+            source: [
+                light.radius.max(0.0),
+                0.0,
+                f32::from(light.sheltered),
+                f32::from(close.is_some()),
+            ],
         });
     }
     (gpu, shadows, dropped)

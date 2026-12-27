@@ -3,7 +3,8 @@
 // and the weather's layers, listed in the light tables
 // (og-render-data clusters.rs `shadow_tile`): a spot one, a point light
 // six cube faces (+x, -x, +y, -y, +z, -z; a face the main camera cannot
-// see is not drawn, its tile's side 0), a rect light one per lit side,
+// see is not drawn, its tile's side 0) and, far from the camera, a close
+// view of what lies round it in finer texels, a rect light one per lit side,
 // from `direction_slot.w` (-1: none). Read through shadow_filter.wgsl.
 // After shadow_filter.wgsl and the light tables.
 
@@ -118,7 +119,14 @@ fn local_tile(light: LocalLight, p: vec3f) -> i32 {
   let first = i32(light.direction_slot.w);
   if (first < 0) { return -1; }
   let delta = p - light.position_range.xyz;
-  if (light.color_kind.w == 0.0) { return first + i32(cube_face(delta)); }
+  if (light.color_kind.w == 0.0) {
+    if (light.source.w > 0.0) {
+      // (Its edge is left to the cube: the filter and the receiver's offset reach past it.)
+      let clip = shadow_tile(u32(first) + 6u).view_proj * vec4f(p, 1.0);
+      if (clip.w > 0.0 && all(abs(clip.xy) < vec2f(0.98 * clip.w))) { return first + 6; }
+    }
+    return first + i32(cube_face(delta));
+  }
   if (light.color_kind.w < -0.5) {
     if (!OG_AREA) { return -1; }
     if (dot(delta, cross(light.direction_slot.xyz, light.cone.xyz)) > 0.0) { return select(first + 1, -1, light.color_kind.w > -1.5); }

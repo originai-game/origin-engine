@@ -62,7 +62,7 @@ pub(crate) struct TileGpu {
 
 const _: () =
     assert!(std::mem::size_of::<TileGpu>() == og_render_data::clusters::SHADOW_TILE_VEC4S * 16);
-const _: () = assert!(og_render_data::clusters::SHADOW_TILES >= MAX_SHADOWED_LIGHTS * 6);
+const _: () = assert!(og_render_data::clusters::SHADOW_TILES >= MAX_SHADOWED_LIGHTS * 7);
 
 /// The atlas: its texture, the whole array (the lit shaders' binding),
 /// one view per layer (a pass's attachment) and its layout.
