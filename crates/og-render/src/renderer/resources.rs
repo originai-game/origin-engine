@@ -253,14 +253,10 @@ pub(crate) struct SceneCache {
     pub(crate) joint_boxes: Vec<Vec<skin::JointBox>>,
     /// Each morphed mesh's reach per target (`skin::morph_reaches`), by mesh.
     pub(crate) morph_reaches: Vec<Vec<f32>>,
-    /// Per mesh: (first delta, targets) in the GPU morph storage, laid out
-    /// again (`assets::morph_layout`) whenever a mesh's targets come or go.
+    /// Per mesh: (first header, targets) in the GPU morph storage.
     pub(crate) morph_ranges: Vec<(u32, u32)>,
-    /// Total vec4 slots across all morphed meshes (packed on demand from
-    /// `scene.morphs()` on upload so Renderer holds no permanent duplicate).
-    pub(crate) morph_data_len: u32,
-    /// Whether the morph layout changed since it was uploaded.
-    pub(crate) morphs_dirty: bool,
+    /// Packed when the layout changes and dropped after upload.
+    pub(crate) pending_morphs: Option<Vec<[f32; 4]>>,
     /// Colour LUTs as 3D textures with the bytes each allocates (`None`:
     /// removed), and the scene's revision of each when it was uploaded.
     pub(crate) luts: Vec<Option<(wgpu::TextureView, u64)>>,

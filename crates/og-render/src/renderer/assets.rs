@@ -454,10 +454,8 @@ impl Renderer {
         // Every morphed mesh's deltas sit after the previous one's, so a
         // change to one moves those after it.
         if morphs_moved {
-            let (ranges, len) = morph_layout(scene);
-            self.rw.cache.morph_ranges = ranges;
-            self.rw.cache.morph_data_len = len;
-            self.rw.cache.morphs_dirty = true;
+            self.rw.cache.pending_morphs =
+                Some(pack_scene_morphs(scene, &mut self.rw.cache.morph_ranges));
         } else {
             self.rw.cache.morph_ranges.resize(mesh_count, (0, 0));
         }
@@ -1829,47 +1827,22 @@ fn scene_morphs(scene: &RenderScene) -> impl Iterator<Item = (usize, &MorphTarge
         .filter_map(|(i, m)| Some((i, m.as_ref()?, scene.meshes()[i].vertices.len())))
 }
 
-/// Each mesh's (first delta, targets) in the morph storage
-/// [`pack_scene_morphs`] writes, and the storage's length in `vec4`s.
-pub(crate) fn morph_layout(scene: &RenderScene) -> (Vec<(u32, u32)>, u32) {
-    let mut ranges = vec![(0, 0); scene.meshes().len()];
-    let mut len = 0u32;
+/// Assign each mesh's (first header, targets) while packing: the size
+/// depends on how many vertices share a deformation.
+fn pack_scene_morphs(scene: &RenderScene, ranges: &mut Vec<(u32, u32)>) -> Vec<[f32; 4]> {
+    ranges.clear();
+    ranges.resize(scene.meshes().len(), (0, 0));
+    let mut out = Vec::new();
     for (i, m, n) in scene_morphs(scene) {
-        ranges[i] = (len, m.positions.len() as u32);
-        len += packed_morph_len(m, n) as u32;
-    }
-    (ranges, len)
-}
-
-/// Every morphed mesh's deltas ([`pack_morphs`]) at its [`morph_layout`]
-/// range.
-pub(crate) fn pack_scene_morphs(scene: &RenderScene, len: u32) -> Vec<[f32; 4]> {
-    let mut out = Vec::with_capacity(len as usize);
-    for (_, m, n) in scene_morphs(scene) {
+        ranges[i] = (out.len() as u32, m.positions.len() as u32);
         pack_morphs(m, n, &mut out);
     }
-    debug_assert_eq!(out.len(), len as usize);
     out
 }
 
 /// How many headers each vertex of `m` has.
 fn morph_headers(m: &MorphTargets) -> usize {
     1 + usize::from(m.positions.len() > skin::NARROW_TARGETS)
-}
-
-/// Number of `vec4` entries [`pack_morphs`] appends for `m`.
-fn packed_morph_len(m: &MorphTargets, vertices: usize) -> usize {
-    let mut len = vertices * morph_headers(m);
-    for v in 0..vertices {
-        for (t, positions) in m.positions.iter().enumerate() {
-            let dp = positions[v];
-            let dn = m.normals.as_ref().map_or(Vec3::ZERO, |ns| ns[t][v]);
-            if dp != Vec3::ZERO || dn != Vec3::ZERO {
-                len += 2;
-            }
-        }
-    }
-    len
 }
 
 /// Appends a mesh's morph targets to the morph deltas in their sparse form
@@ -1880,9 +1853,14 @@ fn pack_morphs(m: &MorphTargets, vertices: usize, out: &mut Vec<[f32; 4]>) {
     let base = out.len();
     let headers = morph_headers(m);
     out.resize(base + vertices * headers, [0.0; 4]);
+    // Split vertices keep independent masks but can address the same list
+    // of deltas. Check the entire list on a hash hit, never just the hash.
+    use std::hash::Hasher;
+    let mut lists = rustc_hash::FxHashMap::<u64, std::ops::Range<usize>>::default();
+    let mut moving = Vec::new();
     for v in 0..vertices {
-        let first = out.len();
-        let mut moving = Vec::new();
+        let mut first = out.len();
+        moving.clear();
         for (t, positions) in m.positions.iter().enumerate() {
             let dp = positions[v];
             let dn = m.normals.as_ref().map_or(Vec3::ZERO, |ns| ns[t][v]);
@@ -1892,7 +1870,16 @@ fn pack_morphs(m: &MorphTargets, vertices: usize, out: &mut Vec<[f32; 4]>) {
                 out.push(dn.extend(0.0).to_array());
             }
         }
-        let [a, b, c, d, e, f] = skin::target_words(moving.into_iter());
+        if first < out.len() {
+            let mut hash = rustc_hash::FxHasher::default();
+            hash.write(bytemuck::cast_slice(&out[first..]));
+            let prior = lists.entry(hash.finish()).or_insert(first..out.len());
+            if prior.start != first && out[prior.clone()] == out[first..] {
+                out.truncate(first);
+                first = prior.start;
+            }
+        }
+        let [a, b, c, d, e, f] = skin::target_words(moving.iter().copied());
         out[base + v * headers] = [first as f32, a, b, c];
         if headers == 2 {
             out[base + v * headers + 1] = [d, e, f, 0.0];
@@ -1925,8 +1912,16 @@ mod tests {
         assert!(scene.remove_mesh(first));
         let third = morphed(&mut scene, 3.0);
         assert_eq!(third.index(), first.index(), "the released slot is reused");
-        let (ranges, len) = morph_layout(&scene);
-        let packed = pack_scene_morphs(&scene, len);
+        let mut ranges = Vec::new();
+        let packed = pack_scene_morphs(&scene, &mut ranges);
+        assert_eq!(
+            packed.len(),
+            scene
+                .meshes()
+                .iter()
+                .map(|m| m.vertices.len() + 2)
+                .sum::<usize>()
+        );
         for (h, lift) in [(second, 2.0), (third, 3.0)] {
             let (first_delta, targets) = ranges[h.index()];
             assert_eq!(targets, 1);
