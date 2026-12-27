@@ -73,6 +73,9 @@ struct Thrown<'a> {
     /// How high it throws ([`WaterBody::splash`]) as speeds go.
     lively: f32,
     seed: u64,
+    /// The sea over where it went in, over what it was then, tick by tick (m):
+    /// a swell lifts what it throws up along with it.
+    lifts: Vec<f32>,
 }
 
 /// A point of a sheet: where it is, how it moves, how thick it is.
@@ -94,8 +97,43 @@ impl<'a> Thrown<'a> {
             radius: (4.0 * half.x * half.y / PI).sqrt(),
             lively: body.splash.sqrt(),
             seed: splitmix64(p.entity ^ p.tick.rotate_left(32)),
+            lifts: Vec::new(),
             p,
         }
+    }
+
+    /// Over the waves of `body` as they went on under it.
+    fn over(mut self, body: &WaterBody, origin: Vec3) -> Self {
+        let (down, after) = self.lasts();
+        let level = |i: usize| {
+            let s = self.p.tick as f64 * f64::from(self.dt) + f64::from(i as f32 * self.dt);
+            surface_height(body, self.at.xz(), s, origin).unwrap_or(self.at.y)
+        };
+        let first = level(0);
+        self.lifts = (0..((down + after) / self.dt) as usize + 3)
+            .map(|i| level(i) - first)
+            .collect();
+        self
+    }
+
+    /// How much higher the sea is `s` seconds after it touched, and how fast it
+    /// rises (m/s).
+    fn lift(&self, s: f32) -> (f32, f32) {
+        let n = self.lifts.len();
+        if n < 2 {
+            return (0.0, 0.0);
+        }
+        let i = (s / self.dt).clamp(0.0, (n - 2) as f32);
+        let (a, b) = (self.lifts[i as usize], self.lifts[i as usize + 1]);
+        (a + (b - a) * i.fract(), (b - a) / self.dt)
+    }
+
+    /// When it went down fastest (s after it touched).
+    fn hardest(&self) -> f32 {
+        let i = (self.p.strokes.iter().enumerate())
+            .max_by(|a, b| a.1.speed.total_cmp(&b.1.speed))
+            .map_or(0, |(i, _)| i);
+        i as f32 * self.dt
     }
 
     /// `n` places evenly along the edge of a footprint of half extents `half`,
@@ -159,11 +197,12 @@ impl<'a> Thrown<'a> {
         let aslant = self.through / self.p.strokes[0].speed.max(1.0);
         let more = (1.0 + 0.45 * aslant.clamp_length_max(1.0).dot(out)).max(0.4);
         let up = self.leaves(speed) * more * finger;
+        let (lift, rises) = self.lift(s);
         let v = (out * (LEAN * lean * up) + self.through * (0.25 * up / speed.max(1.0)))
-            .extend(up)
+            .extend(up + rises)
             .xzy();
         let flown = (age - s).max(0.0);
-        let at = self.at + edge.extend(0.0).xzy() + v * flown
+        let at = self.at + Vec3::Y * lift + edge.extend(0.0).xzy() + v * flown
             - Vec3::Y * (0.5 * GRAVITY * flown * flown);
         Point {
             at,
@@ -207,8 +246,12 @@ impl<'a> Thrown<'a> {
     /// When the crown's rim and the column's top are back at the water (s).
     fn ends(&self) -> (f32, f32) {
         let (closes, up) = self.closes();
-        let rim = 2.0 * self.leaves(self.p.strokes[0].speed) / GRAVITY;
-        (1.3 * rim, closes + 2.0 * up / GRAVITY)
+        // What is thrown last may be thrown hardest.
+        let lands = (self.p.strokes.iter().enumerate()).map(|(i, s)| {
+            let at = i as f32 * self.dt;
+            at + 2.6 * (self.leaves(s.speed) + self.lift(at).1.max(0.0)) / GRAVITY
+        });
+        (lands.fold(0.0, f32::max), closes + 2.0 * up / GRAVITY)
     }
 }
 
@@ -343,7 +386,7 @@ impl WaterRenderer {
         self.plunges.draws.clear();
         for (i, body, wakes, p) in each(&scene.world.water, eye) {
             let age = (now - p.tick as f64 / rate) as f32;
-            let t = Thrown::of(p, wakes, body);
+            let t = Thrown::of(p, wakes, body).over(body, scene.frame.origin);
             let (crown, column) = t.ends();
             if age <= 0.0 || age >= crown.max(column) {
                 continue;
@@ -409,7 +452,7 @@ impl WaterRenderer {
         let now = seconds(scene);
         let rate = f64::from(scene.frame.tick_rate.max(1.0));
         for (_, body, wakes, p) in each(&scene.world.water, eye).filter(|_| share > 0.0) {
-            let t = Thrown::of(p, wakes, body);
+            let t = Thrown::of(p, wakes, body).over(body, scene.frame.origin);
             let from = p.tick as f64 / rate;
             let age = (now - from) as f32;
             let (crown, column) = t.ends();
@@ -450,7 +493,8 @@ impl Thrown<'_> {
         let count = |n: f32| (n * share) as u32;
         for (k, edge) in self.edge(self.p.half, sites).into_iter().enumerate() {
             let more = finger(k as f32 / sites as f32, self.round, self.seed);
-            let rim = self.crown(0.0, 0.0, edge, (more, 1.0));
+            let when = self.hardest();
+            let rim = self.crown(when, when, edge, (more, 1.0));
             let speed = rim.moves.length();
             let flies = 2.0 * rim.moves.y / GRAVITY;
             let n = count(
@@ -497,8 +541,8 @@ impl Thrown<'_> {
                 soft_distance: 0.4,
                 ..emitter.clone()
             };
-            throw(2 * k as u64, rim.at, rim.moves, 0.5 * down, emitter);
-            throw(2 * k as u64 + 1, rim.at, rim.moves, 0.5 * down, fine);
+            throw(2 * k as u64, rim.at, rim.moves, when.max(0.5 * down), emitter);
+            throw(2 * k as u64 + 1, rim.at, rim.moves, when.max(0.5 * down), fine);
         }
         let (closes, up) = self.closes();
         if up < 1.5 {
@@ -726,7 +770,7 @@ pub(super) fn foam(
     let t = Thrown::of(p, wakes, body);
     let (down, after) = t.lasts();
     let (closes, up) = t.closes();
-    let first = t.leaves(p.strokes[0].speed);
+    let first = t.leaves(p.strokes.iter().fold(0.0, |v, s| s.speed.max(v)));
     let flies = 2.0 * first / GRAVITY;
     // Full in some tenths of a second, the fainter the less it was thrown.
     let much = (first / 4.0).min(1.0);

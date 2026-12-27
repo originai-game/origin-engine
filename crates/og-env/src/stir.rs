@@ -163,5 +163,5 @@ impl Plunge {
     pub const LEAST: f32 = 1.5;
     pub const STOPS: f32 = 0.3;
     /// The most ticks of one.
-    pub const STROKES: usize = 24;
+    pub const STROKES: usize = 64;
 }

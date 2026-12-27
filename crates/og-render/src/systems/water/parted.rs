@@ -100,7 +100,13 @@ impl WaterRenderer {
                 let slams = slams(c, before, wakes.dt).filter(|_| !falls_in);
                 for t in throws(c, middle).chain(slams) {
                     let up = Quat::from_rotation_arc(Vec3::Y, t.velocity.normalize_or(Vec3::Y));
-                    let from = t.from + place.extend(0.0).xzy();
+                    let mut from = t.from + place.extend(0.0).xzy();
+                    // The water at the edge that throws it, not at its middle.
+                    if let Some(level) =
+                        super::extent::surface_height(body, from.xz(), now, scene.frame.origin)
+                    {
+                        from.y = level;
+                    }
                     let emitter = sheet(&t, share, white);
                     let at = Mat4::from_rotation_translation(up, from);
                     let fine = veil(&emitter, &t, share, white);
@@ -243,7 +249,19 @@ fn throws(c: &WaterCut, middle: Vec2) -> impl Iterator<Item = Throw> + use<> {
     let froude = speed / (GRAVITY * deep.max(0.02)).sqrt();
     // A wheel hub-deep parts all a sheet holds.
     let full = (deep * wide / 0.04).sqrt().min(1.0);
-    let share = ((froude - 0.8) / 1.6).clamp(0.0, 1.0) * full;
+    // A bow out of the water parts none.
+    let bow = [
+        (c.axis, 0),
+        (-c.axis, 1),
+        (c.axis.perp(), 2),
+        (-c.axis.perp(), 3),
+    ];
+    let bow = bow.into_iter().max_by(|a, b| a.0.dot(way).total_cmp(&b.0.dot(way)));
+    let wet = match bow {
+        Some((_, k)) if c.part == 0 => (edge(&c.draft, k) / 0.15).clamp(0.0, 1.0),
+        _ => 1.0,
+    };
+    let share = ((froude - 0.8) / 1.6).clamp(0.0, 1.0) * full * wet;
     let size = (deep / 0.25).sqrt().clamp(0.4, 1.6);
     let out = speed.min(18.0) * 0.5;
     let (level, front) = (c.level, c.centre + way * long);
