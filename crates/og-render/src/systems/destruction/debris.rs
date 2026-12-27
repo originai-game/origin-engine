@@ -27,6 +27,7 @@
 //! other or with the simulation's convex chunks.
 
 use crate::RenderScene;
+use crate::deferred::Deferred;
 use glam::{Mat4, Quat, Vec3};
 use std::collections::HashMap;
 
@@ -347,8 +348,8 @@ pub(crate) struct Target<'a> {
 
 struct Gpu {
     layout: wgpu::BindGroupLayout,
-    step: wgpu::ComputePipeline,
-    write: wgpu::ComputePipeline,
+    step: Deferred<wgpu::ComputePipeline>,
+    write: Deferred<wgpu::ComputePipeline>,
     params: wgpu::Buffer,
     bodies: wgpu::Buffer,
     hull: wgpu::Buffer,
@@ -416,30 +417,23 @@ impl DebrisLayer {
                     storage(7, false),
                 ],
             });
-            let module = crate::gpu::shader_module(
-                device,
-                wgpu::ShaderModuleDescriptor {
-                    label: Some("debris"),
-                    source: wgpu::ShaderSource::Wgsl(source().into()),
-                },
-            );
+            let module = crate::deferred::module(device, "debris", source());
             let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("debris"),
                 bind_group_layouts: &[Some(&layout)],
                 immediate_size: 0,
             });
-            let pipeline = |entry| {
-                crate::traffic::create_compute_pipeline(
-                    device,
-                    &wgpu::ComputePipelineDescriptor {
-                        label: Some("debris"),
-                        layout: Some(&pl),
-                        module: &module,
-                        entry_point: Some(entry),
-                        compilation_options: Default::default(),
-                        cache: crate::pipeline_cache::of(device).as_ref(),
-                    },
-                )
+            let pipeline = |entry: &'static str| {
+                let (layout, module) = (pl.clone(), module.clone());
+                Deferred::from_compute_desc_lazy(device, move || {
+                    crate::deferred::OwnedComputePipelineDesc {
+                        label: "debris".into(),
+                        layout: Some(layout),
+                        module: module.get().clone(),
+                        entry_point: entry.into(),
+                        overrides: Vec::new(),
+                    }
+                })
             };
             let buffer = |label, size: u64, usage| {
                 crate::traffic::create_buffer(
@@ -482,10 +476,18 @@ impl DebrisLayer {
         })
     }
 
+    /// Asks for its pipelines ([`crate::Renderer::warm`]); false once both are.
+    pub(crate) fn warm(&mut self, device: &wgpu::Device) -> bool {
+        let gpu = self.gpu(device);
+        crate::deferred::warm_one(&[&gpu.step, &gpu.write])
+    }
+
     /// Steps the scene's pieces to its tick and writes their transforms
     /// into `targets`' records: one command buffer, to run after the
     /// frame's instance uploads and before anything reads them. `None`
-    /// when the scene has no debris (its slots are let go).
+    /// when the scene has no debris (its slots are let go), and in a display
+    /// frame before the pipelines are made: the pieces hang where they broke
+    /// off, and catch up in the first frame that has them.
     pub(crate) fn encode(
         &mut self,
         device: &wgpu::Device,
@@ -498,6 +500,11 @@ impl DebrisLayer {
             self.free.clear();
             self.count = 0;
             self.last = None;
+            return None;
+        }
+        let gpu = self.gpu(device);
+        crate::deferred::start_all(&[&gpu.step, &gpu.write]);
+        if gpu.step.ready().is_none() || gpu.write.ready().is_none() {
             return None;
         }
         // The clock: one step a tick since the last frame; a jump back or
@@ -811,11 +818,11 @@ impl DebrisLayer {
                 });
                 pass.set_bind_group(0, group, &[slot as u32]);
                 if k == 0 && step_needed {
-                    pass.set_pipeline(&gpu.step);
+                    pass.set_pipeline(gpu.step.wait());
                     pass.dispatch_workgroups(self.count.div_ceil(64), 1, 1);
                 }
                 if n > 0 {
-                    pass.set_pipeline(&gpu.write);
+                    pass.set_pipeline(gpu.write.wait());
                     pass.dispatch_workgroups(n.div_ceil(64), 1, 1);
                 }
             }
