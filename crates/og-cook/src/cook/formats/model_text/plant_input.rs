@@ -25,6 +25,7 @@ fn level(d: &input::Level, l: &mut Level) {
     l.children = d.children.unwrap_or(l.children);
     l.angle = d.angle.unwrap_or(l.angle);
     l.start = d.start.unwrap_or(l.start);
+    l.rows = d.rows.unwrap_or(l.rows);
 }
 
 fn outline(d: &input::LeafOutline, o: LeafOutline) -> LeafOutline {
@@ -109,6 +110,8 @@ pub(super) fn plant(
     if let Some([x, y, z, strength]) = d.force {
         p.force_direction = DVec3::new(x, y, z);
         p.force_strength = strength;
+    } else if p.in_rows() {
+        p.force_strength = 0.0;
     }
     if let Some(c) = &d.crown {
         p.crown.shape = c

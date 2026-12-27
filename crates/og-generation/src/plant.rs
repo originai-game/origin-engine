@@ -176,6 +176,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
                 children: l.children,
                 angle: f64::from(l.angle),
                 start: f64::from(l.start),
+                rows: l.rows,
             };
         }
     }
@@ -194,7 +195,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
             },
         },
     );
-    let p = Plant {
+    let mut p = Plant {
         botanical: d.botanical,
         seed: d.seed,
         growth: match d.growth {
@@ -212,7 +213,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         levels: d.levels,
         level,
         force_direction: d.force_direction.as_dvec3(),
-        force_strength: f64::from(d.force_strength),
+        force_strength: f64::from(d.force_strength.unwrap_or(0.015)),
         crown: plant::Crown {
             shape: match d.crown.shape {
                 wire::PlantCrownShape::Auto => None,
@@ -293,6 +294,9 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         leaf_mesh: foliage_mesh(d.leaf_mesh)?,
         flower_mesh: foliage_mesh(d.flower_mesh)?,
     };
+    if d.force_strength.is_none() && p.in_rows() {
+        p.force_strength = 0.0;
+    }
     Ok((own(p), look))
 }
 

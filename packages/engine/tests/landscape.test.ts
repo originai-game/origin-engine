@@ -352,6 +352,14 @@ test("a plant's leaves are cut to the outline it is given, which only a blade ta
     expect(og.procgen.plant(plant).ok).toBe(false);
 });
 
+test("a plant whose twigs stand in rows takes no force unless it is told one", () => {
+  const wood = (rows: number, force: { forceStrength?: number } = {}) =>
+    must(og.procgen.plant({ levels: 2, seed: 3, levelsSpec: [{}, {}, { rows }], ...force })).wood.positions;
+  expect(wood(2)).toEqual(wood(2, { forceStrength: 0 }));
+  expect(wood(2)).not.toEqual(wood(2, { forceStrength: 0.015 }));
+  expect(wood(0)).toEqual(wood(0, { forceStrength: 0.015 }));
+});
+
 test("bad rules and over-budget recipes fail instead of thinning the landscape", () => {
   const terrain = { columns: 9, rows: 9, noise: {}, size: { x: 4, y: 4 } };
   expect(og.procgen.landscape({ terrain, cover: [{ kind: 1 }, { kind: 1 }] }).ok).toBe(false);
