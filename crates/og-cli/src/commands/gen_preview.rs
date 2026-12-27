@@ -4,10 +4,14 @@
 //! stage by stage, from the project's checked content; nothing is cooked
 //! and no project file is written.
 //!
+//! Stderr says which part is done and which runs, once one takes long. An
+//! earlier preview of the terrain is removed first, so what is there after a
+//! run that failed is not its result.
+//!
 //! It writes under `--out` (default `og-out/gen-preview/<id>/`, the id's
 //! slashes as `_`):
 //!
-//! - `preview.json`: the terrain's samples, size, cell, sea level, land
+//! - `preview.json`, written last: the terrain's samples, size, cell, sea level, land
 //!   fraction, river length and height histogram; `final`, the cooked
 //!   surface's heights (min, max, mean), volume above 0 m in m³ and slopes
 //!   (mean, p50, p90, max, the shares under 5° `flat` and over 35°
@@ -38,6 +42,38 @@
 use std::path::Path;
 
 use crate::contact_sheet;
+
+/// Removes the preview in `dir` if it is one of `asset` (any, without), by the
+/// files its report lists.
+fn remove_preview(dir: &Path, asset: Option<&str>) -> Result<(), String> {
+    let json = dir.join("preview.json");
+    let Some(report) = std::fs::read(&json)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .filter(|r| r["terrain"].is_string())
+    else {
+        return Ok(());
+    };
+    if asset.is_some_and(|a| report["terrain"] != a && report["file"] != a) {
+        return Ok(());
+    }
+    let images = report["images"].as_array().into_iter().flatten();
+    let own = |f: &&str| {
+        Path::new(f)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    };
+    let files = images.filter_map(|f| f.as_str()).filter(own);
+    for path in files.map(|f| dir.join(f)).chain([json]) {
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("{}: {e}", path.display()));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
 
 /// The current scatter placements expressed as one authored pin edit.
 /// This computes facts only; `og set` owns the transaction and cook.
@@ -174,17 +210,11 @@ impl crate::action::Action for PreviewTerrainAction {
         } else {
             req.id.clone()
         };
-        let preview = og_cook::cook::preview::terrain(&root, &asset, req.stage.as_deref())
-            .map_err(|e| OgCliError::new("CLI_PREVIEW_ERROR", e))?;
-        let id = preview.report["terrain"]
-            .as_str()
-            .unwrap_or("terrain")
-            .to_owned();
-        let out = req.out.as_deref().map_or_else(
-            || root.join("og-out/gen-preview").join(id.replace('/', "_")),
-            |o| ctx.resolve_caller_path(o),
-        );
-        if out.starts_with(root.join("assets")) || out.starts_with(root.join("content")) {
+        let previews = root.join("og-out/gen-preview");
+        let given = req.out.as_deref().map(|o| ctx.resolve_caller_path(o));
+        if let Some(out) = &given
+            && (out.starts_with(root.join("assets")) || out.starts_with(root.join("content")))
+        {
             return Err(OgCliError::new(
                 "CLI_INVALID_ARGS",
                 format!(
@@ -193,6 +223,24 @@ impl crate::action::Action for PreviewTerrainAction {
                 ),
             ));
         }
+        match &given {
+            Some(out) => remove_preview(out, None),
+            None => std::fs::read_dir(&previews)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .try_for_each(|dir| {
+                    remove_preview(&dir.path(), Some(asset.trim_start_matches("./")))
+                }),
+        }
+        .map_err(|e| OgCliError::new("CLI_IO_ERROR", e))?;
+        let preview = og_cook::cook::preview::terrain(&root, &asset, req.stage.as_deref())
+            .map_err(|e| OgCliError::new("CLI_PREVIEW_ERROR", e))?;
+        let id = preview.report["terrain"]
+            .as_str()
+            .unwrap_or("terrain")
+            .to_owned();
+        let out = given.unwrap_or_else(|| previews.join(id.replace('/', "_")));
         let mut cells = Vec::new();
         let mut written_images = Vec::new();
         for img in &preview.images {
