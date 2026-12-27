@@ -26,6 +26,7 @@ mod prepare;
 mod renderer;
 use count::{AliveReadback, Tally, counts};
 pub use count::{ParticleCount, ParticlePath};
+pub(crate) use cpu_plan::RainView;
 pub(crate) use emitter::ParticleViewGpu;
 use emitter::*;
 use pool::*;
@@ -317,6 +318,10 @@ pub(crate) struct FrameSystem {
 struct Packed {
     particles: [u64; 2],
     trails: [u64; 2],
+    /// Distant rain is gathered instead (`rain_shows`), for the main camera
+    /// and for the views and probes: where each one's particles start and
+    /// how many there are, in place of `particles`.
+    rain: Option<[(u64, u32); 2]>,
 }
 
 /// The instance ranges a system of `max` slots draws: every slot, or with

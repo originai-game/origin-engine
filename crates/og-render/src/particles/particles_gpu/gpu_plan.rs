@@ -172,7 +172,7 @@ impl CompactPlanner<'_> {
 
 /// The most pixels a metre spans at depth 1 in what draws the scene besides
 /// the main camera. A view's lens may be any; a probe's faces are square.
-fn finest_eye(scene: &RenderScene) -> Option<f32> {
+pub(super) fn finest_eye(scene: &RenderScene) -> Option<f32> {
     if !scene.frame.views.is_empty() {
         return Some(1.0e9);
     }

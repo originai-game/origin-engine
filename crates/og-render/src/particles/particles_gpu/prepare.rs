@@ -196,6 +196,7 @@ impl ParticleRenderer {
         texture_bounds: impl Fn(usize) -> [f32; 4],
         eye: Vec3,
         forward: Vec3,
+        rain_view: &RainView,
         internal: &[InternalSystem],
         posed: &crate::particles::effect_mesh::Posed,
     ) -> Result<ParticleFrame, RenderError> {
@@ -747,6 +748,7 @@ impl ParticleRenderer {
                         mesh,
                         invisible_parent,
                         main_oit_capable,
+                        rain_view,
                     },
                     state,
                     &mut self.cpu_bytes,
