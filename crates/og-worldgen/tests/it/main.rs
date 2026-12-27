@@ -933,6 +933,68 @@ fn the_ground_about_a_cliff_does_not_step_between_its_stations() {
     assert!(worst < 2.0, "the ground steps {worst} m");
 }
 
+/// The scree under a high cliff lies where it can rest, and ribs of the hill
+/// it was cut from stand out of it.
+#[test]
+fn ribs_of_rock_stand_out_of_a_high_cliffs_apron() {
+    use og_worldgen::cliffs::{Cliffs, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [201, 241],
+        halo: 0,
+    };
+    // 120 m at 60 degrees between two levels.
+    let before =
+        og_worldgen::Field::from_fn(region, |c, _| (1.732 * (c as f32 - 60.0)).clamp(0.0, 120.0));
+    let mut after = before.clone();
+    let built = cliffs(
+        &Lattice { spacing: [1.0; 2] },
+        &mut after,
+        &vec![false; region.len()],
+        Default::default(),
+        &Cliffs {
+            strata: Default::default(),
+            slope: 50.0,
+            height: 16.0,
+            step: 6.0,
+            relief: 1.0,
+            bed: 6.0,
+            hard: 0.5,
+            joint: 12.0,
+            batter: 9.0,
+            ledges: None,
+            talus: 0.25,
+            layer: None,
+            apron: None,
+            rock: Default::default(),
+            seed: 7,
+        },
+    )
+    .unwrap();
+    let w = region.columns();
+    // Where the hill was cut down to the apron, clear of its ends and its wall.
+    let (mut scree, mut rock) = (0, 0);
+    for r in 60..180 {
+        for c in 64..80 {
+            let i = r * w + c;
+            assert!(after.data[i] <= before.data[i] + 1e-3, "filled at {c}, {r}");
+            if before.data[i] - after.data[i] < 1.0 {
+                continue;
+            }
+            let x = 0.5 * (after.data[i + 1] - after.data[i - 1]);
+            let z = 0.5 * (after.data[i + w] - after.data[i - w]);
+            let slope = og_core::math::atan((x * x + z * z).sqrt()).to_degrees();
+            if built.aprons[i] > 0.5 {
+                scree += 1;
+                assert!(slope < 42.0, "scree on {slope} degrees at {c}, {r}");
+            }
+            rock += usize::from(slope > 44.0 && built.aprons[i] < 0.1);
+        }
+    }
+    assert!(scree > 400, "scree on {scree} samples");
+    assert!(rock > 40, "rock on {rock} samples");
+}
+
 /// The rock laid back over a crest is level, the taller scarp that stands on
 /// behind it is not: what shows of that keeps its own slope.
 #[test]
