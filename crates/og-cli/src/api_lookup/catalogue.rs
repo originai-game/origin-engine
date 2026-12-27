@@ -60,9 +60,18 @@ fn directories(path: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(out)
 }
 
+/// The first sentence of a body, whose first paragraph may run over lines.
+pub(super) fn opening(body: &str) -> String {
+    let lines: Vec<_> = (body.trim().lines())
+        .take_while(|l| !l.trim().is_empty())
+        .map(str::trim)
+        .collect();
+    first_sentence(&lines.join(" "))
+}
+
 pub(crate) fn entry(kind: &str, name: &str, body: &str) -> Entry {
     let body = body.trim();
-    let summary = first_sentence(body.lines().find(|l| !l.trim().is_empty()).unwrap_or(""));
+    let summary = opening(body);
     Entry {
         name: name.to_string(),
         kind: kind.to_string(),
