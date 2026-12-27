@@ -1154,6 +1154,15 @@ impl ParticleRenderer {
                     draws += 1;
                     continue;
                 }
+                VertexSource::Cpu(Packed { rain: Some(r), .. }) => {
+                    let (at, count) = r[usize::from(all)];
+                    if count > 0 {
+                        pass.set_vertex_buffer(0, self.cpu_vertices.slice(at..));
+                        pass.draw(6 * quads.start..6 * quads.end, 0..count);
+                        draws += 1;
+                    }
+                    continue;
+                }
                 source => source,
             };
             if let VertexSource::Compact(c) = source {
