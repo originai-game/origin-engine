@@ -32,7 +32,7 @@ input!(Plant {
     branch1: Option<Level>,
     branch2: Option<Level>,
     branch3: Option<Level>,
-    /// Direction xyz and bending strength. Absent: the kind's own, or a slight pull up; none where a branch level stands in rows, which it would bend out of level.
+    /// Direction xyz and bending strength. Upwards it turns a branch most at its tip, 15 degrees in all by 0.015; downwards the thinner the wood the further it hangs. Absent: the kind's own, or 0.015 up; none where a branch level stands in rows, which it would bend out of level.
     force: Option<[f64; 4]>,
     crown: Option<Crown>,
     bark: Option<Bark>,

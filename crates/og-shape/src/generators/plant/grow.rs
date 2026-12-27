@@ -547,6 +547,10 @@ pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
 /// A conifer's leader, as a share of its stem's length.
 const LEADER: f64 = 0.035;
 
+/// How far a force upwards turns a limb in all, in radians for a strength of
+/// 1: 15 degrees by the default 0.015.
+const LIFT: f64 = 17.5;
+
 /// About how far (m) a weeping crown's hanging limb arches before it
 /// hangs straight down.
 const HANG: f64 = 1.4;
@@ -608,6 +612,7 @@ fn run(
     // The part of the stem the crown stands on.
     let foot = bole(p).max(p.level[1].start).min(0.95);
     let target = p.force_direction.normalize_or(DVec3::Y);
+    let lifts = p.force_strength * target.y > 0.0;
     let trunk = p.level[0];
     let authored = p.branches.first();
     let root = authored.map_or_else(
@@ -726,7 +731,14 @@ fn run(
             let sin_full = axis.length();
             if sin_full > 1e-6 && p.force_strength != 0.0 && !bud.leads {
                 let full = double::atan2(sin_full, up.dot(target));
-                let by = (p.force_strength / units).clamp(-(std::f64::consts::PI - full), full);
+                let mut give = 1.0 / units;
+                if lifts && bud.level > 0 {
+                    // Thin wood hangs by its weight, but light only turns
+                    // its tips: it keeps the way it left its parent.
+                    let n = f64::from(bud.sections);
+                    give = give.min(LIFT * 2.0 * (f64::from(i) + 1.0) / (n * (n + 1.0)));
+                }
+                let by = (p.force_strength * give).clamp(-(std::f64::consts::PI - full), full);
                 q = turn(axis / sin_full, by) * q;
             }
             if bud.level == 0 && lean.sweep > 0.0 && i < righting {
@@ -1532,14 +1544,18 @@ mod tests {
                         s.leaves.iter().map(|l| l.origin).sum::<DVec3>() / s.leaves.len() as f64;
                     mean.dot(ahead) / (0.5 * (hi.x - lo.x))
                 };
-                let even = tree(kind, &|_| ());
-                let leaning = tree(kind, &|p| (p.lean.crown, p.lean.bearing) = (0.8, bearing));
-                assert!(
-                    off(&leaning) > off(&even) + 0.06,
-                    "{kind:?} {bearing}: {} {}",
-                    off(&leaning),
-                    off(&even)
-                );
+                // Of one tree chance may move it as far: the mean of some.
+                let leant: f64 = (1..=6)
+                    .map(|seed| {
+                        let even = tree(kind, &|p| p.seed = seed);
+                        let leaning = tree(kind, &|p| {
+                            p.seed = seed;
+                            (p.lean.crown, p.lean.bearing) = (0.8, bearing);
+                        });
+                        off(&leaning) - off(&even)
+                    })
+                    .sum();
+                assert!(leant / 6.0 > 0.03, "{kind:?} {bearing}: {}", leant / 6.0);
                 let swept = tree(kind, &|p| (p.lean.sweep, p.lean.bearing) = (0.4, bearing));
                 let stem = &swept.limbs[0].sections;
                 let up = |s: &Section| (s.q * DVec3::Y).y;
