@@ -58,6 +58,12 @@ impl Renderer {
             |i| textures[i].alpha_bounds,
             prep.camera.position,
             prep.cam.forward,
+            &crate::particles_gpu::RainView {
+                view_proj: prep.cam.view_proj,
+                up: prep.cam.view.row(1).truncate(),
+                at: prep.camera.position,
+                height: self.height as f32,
+            },
             water_spray,
             &crate::particles::effect_mesh::Posed {
                 data: &prep.skinned_data,
