@@ -304,6 +304,7 @@ pub(super) fn add_gltf(
     };
     if fractured {
         crate::bind::destruction::load_asset(eng, &id, index)?;
+        eng.render.borrow_mut().scene.objects.prepare_debris = true;
     } else {
         eng.modules
             .destruction
