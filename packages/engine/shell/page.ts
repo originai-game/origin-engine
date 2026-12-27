@@ -1094,13 +1094,20 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   // Fork s61: the splash stays until the first frame is drawn (behind it: the first tick, the
   // textures' uploads, the pipelines), not until the bytes are in: Play, or with no gate the clock,
   // then leads to a picture. A cold shader cache takes ten seconds there. A game that draws its own
-  // loading screen (`game`) with no gate starts at once: its first frames are that screen.
+  // loading screen (`game`) with no gate starts its clock at once, under the splash until that screen is drawn.
   // A `page` screen covers the canvas, so no frame draws before og.loading.done: the clock starts
   // at once and the gate (if any) follows the game's done, as with `game`.
-  if (!harness && !pageBoot && !(gameBoot && config.gate === "none") && shell.ready.tier !== "none") await drawn;
-  setProgress(1);
-  boot?.setAttribute("data-done", "");
-  setTimeout(() => boot && phase !== "failed" && (boot.hidden = true), 300);
+  const reveal = () => {
+    setProgress(1);
+    boot?.setAttribute("data-done", "");
+    setTimeout(() => boot && phase !== "failed" && (boot.hidden = true), 300);
+  };
+  const waits = !harness && !pageBoot && shell.ready.tier !== "none";
+  if (waits && gameBoot && config.gate === "none") void drawn.then(reveal);
+  else {
+    if (waits) await drawn;
+    reveal();
+  }
   if (!firstFrameAt) {
     // The Worker drew the first frame behind the gate; a page without a renderer is ready now.
     setTimeout(() => {
