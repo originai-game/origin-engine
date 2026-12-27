@@ -233,7 +233,7 @@ fn wind_of(sway: Sway, anchor: DVec3, flutter: f32) -> [f32; 8] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::{Vec3, Vec3Swizzles};
+    use glam::{Vec2, Vec3, Vec3Swizzles};
 
     #[test]
     fn pine_shoots_fill_space_without_changing_the_tree_or_its_wind_anchors() {
@@ -399,6 +399,34 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Ways this could fail: roots stop short, run out over the ground instead
+    /// of into it, stand higher than the foot they leave, or never show.
+    #[test]
+    fn roots_run_out_from_the_foot_and_into_the_ground() {
+        let mut tree = Kind::Pine.plant().0;
+        tree.roots = Roots {
+            count: 7,
+            reach: 2.0,
+            bare: 0.5,
+        };
+        let r = tree.level[0].radius as f32;
+        let wood = plant(&tree, 1.0).unwrap().full.wood;
+        let out: Vec<_> = (wood.positions.iter())
+            .filter(|p| p[1] < 0.5 && Vec2::new(p[0], p[2]).length() > 3.0 * r)
+            .collect();
+        let reach = out
+            .iter()
+            .map(|p| Vec2::new(p[0], p[2]).length())
+            .fold(0.0, f32::max);
+        assert!((1.3..2.2).contains(&reach), "{reach}");
+        assert!(out.iter().all(|p| p[1] < 0.6 * r));
+        assert!(out.iter().any(|p| p[1] > 0.0));
+        let end = out
+            .iter()
+            .filter(|p| Vec2::new(p[0], p[2]).length() > 0.9 * reach);
+        assert!(end.map(|p| p[1]).fold(f32::MIN, f32::max) < 0.0);
     }
 
     /// Ways this could fail: a face reads both halves of the texture, the
