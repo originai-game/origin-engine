@@ -30,6 +30,8 @@ const VEILS: f32 = 320.0;
 const DRIPS: f32 = 120.0;
 const FLIGHT: f32 = 1.3;
 const FALL: f32 = 0.45;
+/// Nothing comes down faster than this (m/s).
+const CLOSES: f32 = 30.0;
 
 /// What throws it, of one thing: 0 and 1 its sides, 2 its tread, then these.
 const DRIP: u64 = 3;
@@ -184,6 +186,8 @@ fn slams(
         .filter_map(move |(out, k)| {
             let now = edge(&c.draft, k);
             let falls = match &was {
+                // Deeper by more than anything falls: the water closed over it.
+                Some(d) if now - edge(d, k) > CLOSES * dt => 0.0,
                 Some(d) => (now - edge(d, k)) / dt.max(1e-6),
                 None if now > 1.5 * -c.speed * dt + 0.03 => 0.0,
                 None => (now / dt.max(1e-6)).min(-c.speed),
@@ -387,21 +391,23 @@ fn drops() -> ParticleEmitter {
 mod tests {
     use super::*;
 
-    /// A 0.6 m thick mast at 9 m/s, `head` deep all over, that the tick before
-    /// knew nothing of.
-    fn throws_up(head: f32) -> usize {
+    /// A 0.6 m thick mast at 9 m/s, `head` deep all over, `was` in the tick
+    /// before, if that knew of it.
+    fn throws_up(was: Option<f32>, head: f32) -> usize {
         let half = Vec2::new(1.85, 0.3);
-        let mut draft = Draft::dry(2.0 * half);
-        let area = 4.0 * half.x * half.y;
-        draft.push(half, Vec2::ZERO, half, head * area);
-        let cut = WaterCut {
+        let deep = |head: f32| {
+            let mut draft = Draft::dry(2.0 * half);
+            draft.push(half, Vec2::ZERO, half, head * 4.0 * half.x * half.y);
+            draft
+        };
+        let cut = |head: f32| WaterCut {
             entity: 1,
             min: -half,
             max: half,
             centre: Vec2::ZERO,
             half,
             axis: Vec2::X,
-            draft,
+            draft: deep(head),
             speed: -9.0,
             part: 0,
             through: Vec2::ZERO,
@@ -409,12 +415,16 @@ mod tests {
             level: 0.0,
             stir: None,
         };
-        slams(&cut, Some(&[]), 1.0 / 60.0).count()
+        let before: Vec<_> = was.map(cut).into_iter().collect();
+        slams(&cut(head), Some(&before), 1.0 / 60.0).count()
     }
 
     #[test]
     fn water_is_struck_by_what_comes_into_it_not_by_what_a_wave_bares() {
-        assert_eq!(throws_up(0.1), 4);
-        assert_eq!(throws_up(0.46), 0);
+        assert_eq!(throws_up(None, 0.1), 4);
+        assert_eq!(throws_up(None, 0.46), 0);
+        // It goes on striking as it goes in, not when the hole closes over it.
+        assert_eq!(throws_up(Some(0.1), 0.25), 4);
+        assert_eq!(throws_up(Some(1.1), 2.3), 0);
     }
 }
