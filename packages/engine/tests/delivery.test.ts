@@ -8,6 +8,7 @@ import { downloadsOf } from "../src/node/web-build.ts";
 
 declare const Bun: {
   serve(options: { port: number; fetch(request: Request): Response }): { port: number; stop(force: boolean): void };
+  build(options: { entrypoints: string[]; target: string; format: string }): Promise<{ outputs: Array<{ text(): Promise<string> }> }>;
 };
 
 test("delivery boot follows pinned dependencies without fetching other regions", async () => {
@@ -150,3 +151,46 @@ test("web boot and lazy fonts share body slots and recover Retry-After refusals"
     server.stop(true);
   }
 }, 15_000);
+
+test("the service worker installs without a capability module, never without an engine file", async () => {
+  const built = await Bun.build({ entrypoints: [new URL("../shell/sw.ts", import.meta.url).pathname], target: "browser", format: "iife" });
+  const code = await built.outputs[0]!.text();
+  /** Installs a build whose files are `lists` where the server has only `served`; what it then answers for `asked`. */
+  const install = async (lists: Record<string, unknown>, served: Set<string>, asked: string) => {
+    const server = Bun.serve({ port: 0, fetch: (req) => {
+      const path = new URL(req.url).pathname;
+      return served.has(path) ? new Response(path) : new Response("missing", { status: 404 });
+    } });
+    const root = `http://localhost:${server.port}/`;
+    const kept = new Map<string, Response>();
+    const cache = {
+      put: async (url: string, r: Response) => void kept.set(new URL(url, root).href, r),
+      match: async (url: string) => kept.get(new URL(url, root).href)?.clone(),
+    };
+    const on = new Map<string, (e: Record<string, unknown>) => void>();
+    const worker = {
+      registration: { scope: root },
+      clients: { claim: async () => {} },
+      skipWaiting: async () => {},
+      addEventListener: (type: string, fn: (e: Record<string, unknown>) => void) => on.set(type, fn),
+    };
+    try {
+      let done: Promise<unknown> = Promise.resolve();
+      new Function("OG_SW", "globalThis", "caches", code)({ version: "1", ...lists }, worker, { open: async () => cache, keys: async () => [] });
+      on.get("install")!({ waitUntil: (p: Promise<unknown>) => { done = p; } });
+      await done;
+      const cached = [...kept.keys()].map((u) => new URL(u).pathname);
+      let answer: Promise<Response> | undefined;
+      on.get("fetch")!({ request: new Request(new URL(asked, root)), respondWith: (r: Promise<Response>) => { answer = r; } });
+      return { cached, status: (await answer)?.status };
+    } finally {
+      server.stop(true);
+    }
+  };
+  const lists = { files: ["game.js"], single: ["engine.wasm"], optional: ["cap.wasm"], hashes: {} };
+  const all = await install(lists, new Set(["/game.js", "/engine.wasm", "/cap.wasm"]), "cap.wasm");
+  expect(all).toEqual({ cached: ["/game.js", "/engine.wasm", "/cap.wasm", "/og-sw-index.json"], status: 200 });
+  const without = await install(lists, new Set(["/game.js", "/engine.wasm"]), "cap.wasm");
+  expect(without).toEqual({ cached: ["/game.js", "/engine.wasm", "/og-sw-index.json"], status: 404 });
+  await expect(install(lists, new Set(["/game.js", "/cap.wasm"]), "game.js")).rejects.toThrow("engine.wasm");
+});
