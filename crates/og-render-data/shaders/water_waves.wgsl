@@ -451,11 +451,11 @@ fn wave_add(a: WaveSum, b: WaveSum) -> WaveSum {
   return WaveSum(a.s + b.s, a.cov + b.cov, a.j + b.j, a.h + b.h, a.bend + b.bend);
 }
 
-// How far apart a current's ripple packets stand (m), and how many there are to the
-// render origin's 8192 m grid (og-runtime's RENDER_GRID): numbered over it, a packet
-// is the same one when the origin moves.
-const RIPPLE_PACKET = 0.5;
-const RIPPLE_PACKETS = 16384;
+// How far apart the packets of a current's two ripple bands stand (m), some two crests of each, and
+// how many there are to the render origin's 8192 m grid (og-runtime's RENDER_GRID): numbered over it,
+// a packet is the same one when the origin moves.
+const RIPPLE_PACKET = vec2f(0.25, 0.125);
+const RIPPLE_PACKETS = vec2i(32768, 65536);
 
 // The field carried along a river's `flow` (m/s, frame xz) at p: two phases of the flow map a half period apart, each
 // the field moved downstream by the flow over its age, crossfaded so each
@@ -490,28 +490,27 @@ fn river_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, river: vec4<f32>, d
     let steep = strength * vec2f(0.036, 0.021);
     let keep = vec2f(pixel_keep(water.waves.bands[0].yz, qx, qy), pixel_keep(water.waves.bands[1].yz, qx, qy));
     if (max(keep.x, keep.y) > 1e-3) {
-      // In packets a few crests long, each with its own phase and up to 40 degrees
-      // off the band's bearing: one endless wave of each rules the water with parallel lines.
-      let cell = floor(q / RIPPLE_PACKET);
-      let f = smoothstep(vec2f(0), vec2f(1), q / RIPPLE_PACKET - cell);
-      var ripple = vec2f(0.0);
-      var power = 0.0;
-      for (var c = 0u; c < 4u; c++) {
-        let corner = vec2f(f32(c & 1u), f32(c >> 1u));
-        let at = vec3i(vec2i(cell + corner) & vec2i(RIPPLE_PACKETS - 1), 29);
-        let weight = mix(1.0 - f, f, corner);
-        let share = weight.x * weight.y;
-        let turn = 1.4 * (lattice3(at, 1u) - 0.5);
-        let from_anchor = q - (cell + corner) * RIPPLE_PACKET;
-        let start = TAU * lattice3(at, 0u);
-        for (var j = 0u; j < 2u; j++) {
-          let band = water.waves.bands[j].yz;
+      // In packets some two crests long, each with its own phase and up to 55 degrees off the
+      // band's bearing: more crests in a row comb the water with parallel lines.
+      for (var j = 0u; j < 2u; j++) {
+        let cell = floor(q / RIPPLE_PACKET[j]);
+        let f = smoothstep(vec2f(0), vec2f(1), q / RIPPLE_PACKET[j] - cell);
+        let band = water.waves.bands[j].yz;
+        var ripple = vec2f(0.0);
+        var power = 0.0;
+        for (var c = 0u; c < 4u; c++) {
+          let corner = vec2f(f32(c & 1u), f32(c >> 1u));
+          let at = vec3i(vec2i(cell + corner) & vec2i(RIPPLE_PACKETS[j] - 1), 29 + i32(j));
+          let weight = mix(1.0 - f, f, corner);
+          let share = weight.x * weight.y;
+          let turn = 1.9 * (lattice3(at, 1u) - 0.5);
           let k = vec2f(band.x * cos(turn) - band.y * sin(turn), band.x * sin(turn) + band.y * cos(turn));
-          ripple += normalize(k) * (share * steep[j] * keep[j] * cos(dot(k, from_anchor) + start * f32(j + 1u) + water.waves.bands[j].w));
+          let from_anchor = q - (cell + corner) * RIPPLE_PACKET[j];
+          ripple += normalize(k) * (share * cos(dot(k, from_anchor) + TAU * lattice3(at, 0u) + water.waves.bands[j].w));
+          power += share * share;
         }
-        power += share * share;
+        a.s += ripple * (steep[j] * keep[j] * inverseSqrt(power));
       }
-      a.s += ripple * inverseSqrt(power);
     }
     for (var j = 0u; j < 2u; j++) {
       a.cov += along(normalize(water.waves.bands[j].yz), 0.5 * steep[j] * steep[j] * (1.0 - keep[j] * keep[j]));
