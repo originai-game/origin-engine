@@ -303,9 +303,25 @@ fn vs(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
   return vs_billboard(vi, p, 1.0);
 }
 
+// Lights a streak of mist (AROUND_OPEN) whole at its corners. It is a few
+// pixels wide and lies under dozens of others: every fragment found the same
+// light and marched the same air again.
+fn streak_lit(o: ptr<function, ParticleOut>) {
+  if (!STREAK_CORNERS || (*o).color.a <= 0.0 || particle_align() != 1u || u32(emitter.render.w) != AROUND_OPEN) { return; }
+  if (fx_kind(emitter.look) != FX_MEDIUM || emitter.info.w != 0u || emitter.sheet2.y > 0.5 || effect_on()) { return; }
+  let at = (*o).clip;
+  let frag = (at.xy / max(at.w, 1e-4) * vec2<f32>(0.5, -0.5) + 0.5) * view.screen.xy;
+  let c = particle_hue((*o).color);
+  let shown = streak_ends((*o).world, frag, (*o).depth.y, c);
+  (*o).around = vec4<f32>(shown.thin, 2.0);
+  (*o).fx_b = vec4<f32>(shown.dense, 0.0);
+}
+
 @vertex
 fn vs_half(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
-  return vs_billboard(vi, p, 2.0);
+  var o = vs_billboard(vi, p, 2.0);
+  streak_lit(&o);
+  return o;
 }
 
 // From the sun (puff_depth.rs), whose view is not the frame's. A particle

@@ -47,7 +47,9 @@ struct ParticleOut {
   @location(4) world: vec3<f32>,
   @location(5) normal: vec3<f32>,
   // The diffuse light around a billboard's puff at its corners (`corner_around`),
-  // w 1; 0 where each fragment gathers its own.
+  // w 1; 0 where each fragment gathers its own. w 2: a streak's whole colour,
+  // lit and seen through the air (`streak_lit`), where it thins to nothing, and
+  // in `fx_b` where it is densest.
   @location(6) around: vec4<f32>,
   // oit.wgsl `oit_key`: the particle and which of its triangles.
   @location(7) @interpolate(flat, either) oit_key: vec2<u32>,

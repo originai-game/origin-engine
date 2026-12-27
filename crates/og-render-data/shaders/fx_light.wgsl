@@ -60,7 +60,20 @@ fn medium_around(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, around: u32) -> ve
 //   singular point.
 fn medium_light(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, g: f32, thin: f32, toward: f32, chord: f32, radius: f32, around: u32, held: vec4<f32>) -> vec3<f32> {
   let t = clamp(thin, 0.0, 1.0);
-  let dense = (1.0 - t) / PI;
+  let own = -log(max(t, 0.004)) * (1.0 - g * g) * 0.5 * (1.0 - clamp(toward, -1.0, 1.0));
+  let light = medium_ends(p, v, frag, g, own, toward, chord, radius, around, held);
+  return mix(light.dense, light.thin, t);
+}
+
+// That light where the medium lets all through and where it lets none: it goes
+// evenly from the one to the other. `own`: the point's own puff's optical depth
+// on the sun's side of it, which the puffs' map holds too.
+struct MediumEnds {
+  thin: vec3<f32>,
+  dense: vec3<f32>,
+};
+
+fn medium_ends(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, g: f32, own: f32, toward: f32, chord: f32, radius: f32, around: u32, held: vec4<f32>) -> MediumEnds {
   let l = normalize(frame.light_dir.xyz);
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5) {
@@ -75,27 +88,30 @@ fn medium_light(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, g: f32, thin: f32, 
   // much of it as lies on the sun's side of the point. The beam falls off as
   // Beer has it; the light they scattered on reaches far deeper, as through
   // a layer that absorbs none of it (two streams).
-  let own = -log(max(t, 0.004)) * (1.0 - g * g) * 0.5 * (1.0 - clamp(toward, -1.0, 1.0));
   let before = max(puff_depth(p) - own, 0.0);
   let beam = exp(-before);
   let spread = 1.0 / (1.0 + 0.75 * before / (1.0 + max(g, 0.0)));
-  let sun_phase = spread * dense * lit_face(v, l) * (1.0 + 0.7 * clamp(toward, -1.0, 1.0)) + beam * t * hg_phase(dot(-v, l), g);
-  var light = sun_radiance_at(p) * shadow * sun_phase;
-  if (held.w > 0.0) { light += held.rgb; } else { light += medium_around(p, v, frag, around); }
+  let sun = sun_radiance_at(p) * shadow;
+  var side = held.rgb;
+  if (held.w <= 0.0) { side = medium_around(p, v, frag, around); }
+  var o: MediumEnds;
+  o.thin = side + sun * (beam * hg_phase(dot(-v, l), g));
+  o.dense = side + sun * (spread / PI * lit_face(v, l) * (1.0 + 0.7 * clamp(toward, -1.0, 1.0)));
   if (OG_LOCAL_LIGHTS) {
     let lights = frame_lights(frag, p);
     for (var k = 0u; k < lights.y; k++) {
       let one = frame_light(lights, k);
       let r = local_reach(one, 1.0, p, v);
       if (!r.lit) { continue; }
-      let phase = dense * lit_face(v, r.l) + t * hg_phase(dot(-v, r.l), g);
       let to = one.position_range.xyz - p;
       let d2 = dot(to, to) + one.source.x * one.source.x;
       let falloff = d2 / (d2 + radius * radius);
-      light += r.radiance * falloff * light_visibility(ShadowLight(one, false), p, r.l, INTEGRATED) * phase;
+      let lamp = r.radiance * falloff * light_visibility(ShadowLight(one, false), p, r.l, INTEGRATED);
+      o.thin += lamp * hg_phase(dot(-v, r.l), g);
+      o.dense += lamp * (lit_face(v, r.l) / PI);
     }
   }
-  return light;
+  return o;
 }
 
 // A matte surface of albedo 1 at `n`: what a surface look's light falls on.

@@ -985,8 +985,8 @@ pub(crate) fn swept_bound(
 
 /// What the particle draw modules start with: the frame group, the light
 /// tables and the lighting (`frame_wgsl`: `fluid_shared_source`), and where
-/// a puff's light around it is gathered: at its corners where the vertex
-/// stage reads the irradiance field (`vertex_storage`:
+/// a puff's light around it is gathered and a streak of mist lit: at its corners
+/// where the vertex stage reads the irradiance field (`vertex_storage`:
 /// [`crate::Caps::VERTEX_STORAGE`]), else at each fragment.
 pub(crate) fn frame_source(frame_wgsl: &str, vertex_storage: bool) -> String {
     let around = if vertex_storage {
@@ -994,8 +994,18 @@ pub(crate) fn frame_source(frame_wgsl: &str, vertex_storage: bool) -> String {
     } else {
         "return vec4<f32>(0.0);"
     };
+    let streak = if vertex_storage {
+        "let light = medium_ends(p, toward_eye(p), frag, emitter.look.y, 0.0, 0.0, 0.0, radius, AROUND_OPEN, vec4<f32>(0.0)); \
+         let middle = mix(light.thin, light.dense, clamp(c.a, 0.0, 1.0)); \
+         let air = effect_media(p, frag); \
+         return MediumEnds(exposed(c.rgb * light.thin * air.through + air.light), exposed(c.rgb * middle * air.through + air.light));"
+    } else {
+        "return MediumEnds(vec3<f32>(0.0), vec3<f32>(0.0));"
+    };
     format!(
-        "{frame_wgsl}\nfn corner_around(corner: ParticleOut, center: vec3<f32>) -> vec4<f32> {{ {around} }}\n"
+        "{frame_wgsl}\nfn corner_around(corner: ParticleOut, center: vec3<f32>) -> vec4<f32> {{ {around} }}\n\
+         const STREAK_CORNERS: bool = {vertex_storage};\n\
+         fn streak_ends(p: vec3<f32>, frag: vec2<f32>, radius: f32, c: vec4<f32>) -> MediumEnds {{ {streak} }}\n"
     )
 }
 
