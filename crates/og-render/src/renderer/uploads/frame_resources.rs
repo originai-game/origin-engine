@@ -64,7 +64,7 @@ impl Renderer {
     /// the views' caches, the shelter map's key and the frame groups that
     /// bound it.
     pub(crate) fn forget_shadow_atlas(&mut self) {
-        self.shadows.shelter_key = None;
+        self.shadows.shelter_held = None;
         self.shadows.lee_key = None;
         self.shadows.shadow_cache.forget_layers();
         self.shadows.shadow_cache_maps.clear();

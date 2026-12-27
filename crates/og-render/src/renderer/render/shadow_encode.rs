@@ -27,6 +27,10 @@ pub(super) enum Casting {
 pub(super) struct ShadowView<'a> {
     pub layer: &'a wgpu::TextureView,
     pub square: Option<[u32; 4]>,
+    /// For a view that keeps a part of itself alone (weather/shelter.rs
+    /// `Held`), the squares put back and drawn over; what lies round them
+    /// stays as it is.
+    pub parts: Option<[[u32; 4]; 2]>,
 }
 
 impl DrawCtx<'_> {
@@ -170,7 +174,14 @@ impl DrawCtx<'_> {
                     dynamic_rest: bool,
                     over_kept: bool,
                     stats: &mut FrameStats| {
-            let mut pass = shadow_target(encoder, target.layer, target.square.is_none());
+            // A part's pass draws no static casters: those stay round it.
+            let part = target.parts.filter(|_| !static_rest);
+            let whole = target.square.is_none() && part.is_none();
+            let mut pass = shadow_target(encoder, target.layer, whole);
+            if let Some([back, over]) = part {
+                let [x, y, w, h] = if dynamic_rest { over } else { back };
+                pass.set_scissor_rect(x, y, w, h);
+            }
             if let Some([x, y, w, h]) = target.square {
                 pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
                 pass.set_scissor_rect(x, y, w, h);
@@ -244,6 +255,12 @@ impl DrawCtx<'_> {
                 stats,
             );
         }
+        // The kept square moves: what it hid comes back before another part
+        // is saved.
+        let moved = plan.restore && plan.save;
+        if moved {
+            draw(encoder, None, false, false, true, stats);
+        }
         if plan.save {
             keep.save(encoder, kept());
         }
@@ -255,10 +272,10 @@ impl DrawCtx<'_> {
                 Some((&lists[1], views[1])),
                 false,
                 true,
-                true,
+                !moved,
                 stats,
             );
-        } else if plan.restore {
+        } else if plan.restore && !moved {
             draw(encoder, None, false, false, true, stats);
         }
     }

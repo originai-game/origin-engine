@@ -80,9 +80,10 @@ pub(crate) struct ShadowKeep {
     put_layout: wgpu::BindGroupLayout,
 }
 
-/// One shadow view's static casters: their depth, and where in the atlas
-/// it is saved from (`at`: its corner in texels and its layer, written
-/// with the frame's plans).
+/// One shadow view's static casters, or those of the square of it that
+/// what moves is drawn in (weather/shelter.rs `Held`): their depth, and
+/// where in the atlas it is saved from and put back (`at`: the corners in
+/// texels and the layer, written with the frame's plans).
 pub(crate) struct KeptLayer {
     pub(crate) size: u32,
     pub(crate) view: wgpu::TextureView,
@@ -113,7 +114,10 @@ impl ShadowKeep {
         });
         let put_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shadow keep put"),
-            entries: &[unfilterable(2, wgpu::TextureViewDimension::D2)],
+            entries: &[
+                crate::post::layout_entry(1, crate::post::UNIFORM),
+                unfilterable(2, wgpu::TextureViewDimension::D2),
+            ],
         });
         let clear = crate::traffic::create_render_pipeline(
             device,
@@ -164,7 +168,7 @@ impl ShadowKeep {
             device,
             &wgpu::BufferDescriptor {
                 label: Some("kept shadow at"),
-                size: 16,
+                size: 32,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             },
@@ -186,10 +190,16 @@ impl ShadowKeep {
         let put_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("kept shadow put"),
             layout: &self.put_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::TextureView(&view),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: at.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+            ],
         });
         KeptLayer {
             size,
@@ -241,14 +251,15 @@ impl ShadowKeep {
 }
 
 impl KeptLayer {
-    /// Where the view this keeps lies in the atlas: its layer and its
-    /// corner in texels.
-    pub(crate) fn place(&self, queue: &wgpu::Queue, layer: u32, corner: [u32; 2]) {
+    /// Where in the atlas a frame saves this from, its layer and the corner
+    /// in texels, and the corner it puts it back at (first, where the square
+    /// it keeps moves).
+    pub(crate) fn place(&self, queue: &wgpu::Queue, layer: u32, [from, back]: [[u32; 2]; 2]) {
         crate::traffic::write_buffer(
             queue,
             &self.at,
             0,
-            bytemuck::cast_slice(&[corner[0], corner[1], layer, 0u32]),
+            bytemuck::cast_slice(&[from[0], from[1], layer, 0u32, back[0], back[1], 0, 0]),
         );
     }
 }

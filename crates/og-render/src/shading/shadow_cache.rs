@@ -200,7 +200,7 @@ pub(crate) struct BatchInfo {
 /// batches' sorted firsts, per batch, layer and list, was most of the
 /// cascades' list building (engine s108). A batch without instances is never
 /// dynamic, nor is a first past the last dynamic batch's.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct DynamicFirsts(Vec<bool>);
 
 impl DynamicFirsts {

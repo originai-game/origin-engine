@@ -496,7 +496,8 @@ impl Renderer {
             t: ug.frame_uniforms.time,
             stats: &mut stats,
             sorted: (prep.revisions.instances, prep.sorted_still),
-            shelter: cw.shadow_inputs.shelter.as_ref().map(|s| (s.2, s.3)),
+            shelter: (cw.shadow_inputs.shelter_layers.held)
+                .zip(cw.shadow_inputs.shelter.as_ref().map(|s| s.3)),
             lee: cw.shadow_inputs.lee.as_ref().map(|s| (s.2, s.3)),
             ground: cw.shadow_inputs.ground.as_ref().map(|s| (s.2, s.3)),
         });
