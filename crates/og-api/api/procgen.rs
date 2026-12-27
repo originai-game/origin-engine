@@ -4840,9 +4840,20 @@ pub struct HerbCardsDesc {
     pub droop: f32,
     /// A leaf's outline.
     pub outline: PlantLeafOutlineDesc,
+    /// The share of each upright stem its end spends as a spike of flowers or seeds: 0.3 for loosestrife or a dock gone to seed. 0: none.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub spike: f32,
+    /// The leaves' and stalks' own colour (linear), over the picture's near white. A plant of two colours wears a field whose baseColor and tipColor are white.
+    #[og::default(1, 1, 1)]
+    pub leafColor: Color,
+    /// The spikes' colour (linear), likewise.
+    #[og::default(1, 1, 1)]
+    pub spikeColor: Color,
 }
 
-/// Pictures of low broad-leaved herbs, `variants` side by side with their roots along the bottom edge, near white for a field's own colours to tint: the closed green floor of a damp bank or a wood. og.load.imagePixels takes the image as it is; give the texture to og.CoverBlades.texture, with `crossed` and a `width` about its height, a few tens to the square metre.
+/// Pictures of low broad-leaved herbs, `variants` side by side with their roots along the bottom edge, near white unless coloured, for a field's own colours to tint: the closed green floor of a damp bank or a wood. og.load.imagePixels takes the image as it is; give the texture to og.CoverBlades.texture, with `crossed` and a `width` about its height, a few tens to the square metre.
 #[og::aliases("undergrowth, forest floor plants, ground cover texture, weeds, billboard plants")]
 #[og::returns("Refused for a number outside its range.")]
 pub fn herbCards(
