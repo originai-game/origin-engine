@@ -145,13 +145,9 @@ struct Ls {
     physics: (SchemaId, Layout),
 }
 
-const READS: [&str; 4] = [
+const READS: [&str; 3] = ["og.CollisionStarted", "og.Physics", "og.MatrixWorld"];
+const WRITES: [&str; 7] = [
     "og.Model",
-    "og.CollisionStarted",
-    "og.Physics",
-    "og.MatrixWorld",
-];
-const WRITES: [&str; 6] = [
     "og.Transform",
     "og.Parent",
     "og.RigidBody",
