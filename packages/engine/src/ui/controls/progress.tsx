@@ -1,4 +1,4 @@
-import { For, Image, Show, Text, View, createEffect, createSignal, untrack, useClock, usePart } from "@origingame/engine/ui";
+import { For, Image, Show, Text, View, createEffect, createRenderEffect, createSignal, untrack, useClock, usePart } from "@origingame/engine/ui";
 
 export type ProgressSize = "sm" | "md" | "lg";
 
@@ -59,7 +59,8 @@ export function Progress(props: ProgressProps) {
   let prevTarget = initial;
   let holdUntil = 0;
 
-  createEffect(() => {
+  // Only drawing follows this, so it may skip a value no frame shows.
+  createRenderEffect(() => {
     const target = percent();
     const c = untrack(clock);
     const now = c.tick * c.dt;
@@ -88,7 +89,7 @@ export function Progress(props: ProgressProps) {
   createEffect(() => {
     if (!props.trail || props.indeterminate || props.trailValue !== undefined || !draining()) return;
     const c = clock();
-    const target = untrack(percent);
+    const target = prevTarget;
     const current = untrack(trailPct);
     if (current <= target) {
       draining.set(false);

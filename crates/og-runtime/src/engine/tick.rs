@@ -82,7 +82,7 @@ fn advance_here(eng: &Engine, steps: u64) -> Result<u64, String> {
     let tick = loop {
         // A batch has exactly the boundaries of repeated single advances:
         // host answers and pending assets must reach the next fixed tick.
-        pump_platform(eng)?;
+        pump_platform(eng, false)?;
         tick_boundary(eng)?;
         if start_waiting(eng) {
             break eng.world_ref()?.time().tick;
@@ -91,7 +91,7 @@ fn advance_here(eng: &Engine, steps: u64) -> Result<u64, String> {
         let stepped = rprobe::with_probe(eng, false, |p, w| p.advance(w, chunk));
         super::modules::end_of_ticks();
         super::stream::sound_chunks(eng);
-        pump_platform(eng)?;
+        pump_platform(eng, false)?;
         let tick = stepped?.map_err(err)?;
         left -= chunk;
         if left == 0 || eng.probe.borrow().quit_requested() {
@@ -191,9 +191,18 @@ fn frame_here(
     };
     let t0 = rprobe::now_ms();
     // The host's pump at each boundary, as an advance has it: host answers
-    // and the TSX UI's ops since the last boundary.
-    let pump = || pump_platform(eng);
-    if let Err(e) = pump().and_then(|()| tick_boundary(eng)) {
+    // and the TSX UI's ops since the last boundary. The frame shows the UI
+    // its last tick lays out, so only the boundary before that tick draws
+    // it: the ones before are laid out over, and the one after is by the
+    // next frame's. A play step about to look at the UI finds it drawn.
+    let pump = |undrawn: bool| {
+        let undrawn = undrawn
+            && eng
+                .world_ref()
+                .is_ok_and(|w| !eng.probe.borrow().looks_at_ui(&w));
+        pump_platform(eng, undrawn)
+    };
+    if let Err(e) = pump(due > 1).and_then(|()| tick_boundary(eng)) {
         return refused(e);
     }
     // A scene a timeline's scene track places as the next tick starts
@@ -227,7 +236,7 @@ fn frame_here(
                 return Ok(Ok(taken));
             }
             super::modules::end_of_ticks();
-            pump()?;
+            pump(taken + 1 < due)?;
             tick_boundary(eng)?;
         }
     })();
@@ -235,7 +244,8 @@ fn frame_here(
     let frame_t0 = t0;
     super::modules::end_of_ticks();
     super::stream::sound_chunks(eng);
-    let stepped = stepped.and_then(|r| pump().map(|()| r));
+    let caught_up = due > 1 && matches!(&stepped, Ok(Ok(taken)) if *taken >= due);
+    let stepped = stepped.and_then(|r| pump(caught_up).map(|()| r));
     let ticks = match stepped {
         Ok(Ok(n)) => n,
         // A system failed: the world's clock stays on the tick it threw in
@@ -1002,11 +1012,11 @@ pub(crate) fn publish_pending_mask(eng: &Engine) {
 
 /// The host's pump at a tick boundary, with the world's time: host answers
 /// and the TSX UI's ops since the last boundary.
-fn pump_platform(eng: &Engine) -> Result<(), String> {
+fn pump_platform(eng: &Engine, undrawn: bool) -> Result<(), String> {
     let Some(host) = hooks() else {
         return Ok(());
     };
     publish_pending_mask(eng);
     let time = eng.world_ref()?.time();
-    host.pump_platform(&Dispatch::platform_pump(eng.id, &time))
+    host.pump_platform(&Dispatch::platform_pump(eng.id, &time, undrawn))
 }

@@ -6,7 +6,7 @@ import { words } from "../runtime/host.ts";
 import { rt } from "../runtime/state.ts";
 import { isFrameHeaderActive, readStoreRestoredRev } from "../runtime/ui-sync.ts";
 import { RendererContext } from "./rt.ts";
-import { batch, createContext, createMemo, createRenderEffect, createRoot, createSignal, untrack, useContext, type Accessor, type Signal } from "./signals.ts";
+import { batch, createContext, createMemo, createRenderEffect, createRoot, createSignal, createWorldRead, untrack, useContext, type Accessor, type Signal } from "./signals.ts";
 
 /** Incremental store delta emitted since the last capture (O(dirty stores)). */
 export interface UiStoreDelta {
@@ -571,12 +571,19 @@ export function useWorld(): World {
 /**
  * The world's tick and its length in seconds (`dt`), as of the last tick
  * boundary: what a component paces itself by (a typewriter's characters per
- * second), never the wall clock. Read inside a mount.
+ * second), never the wall clock. What follows it runs on every tick, however
+ * many a frame takes. Read inside a mount.
  */
 export function useClock(): Accessor<{ tick: number; dt: number }> {
   const ui = useContext(RendererContext);
   if (!ui) throw new Error("og.ui: useClock is read inside a mount");
   return ui.clock;
+}
+
+function useWorldMoved(): Accessor<number> {
+  const ui = useContext(RendererContext);
+  if (!ui) throw new Error("og.ui: the world is read inside a mount");
+  return ui.worldMoved;
 }
 
 /** True when currently executing inside an ECS system, run condition, or hook. */
@@ -660,11 +667,15 @@ export type RecordTarget = Entity | string | null | undefined;
 const UNSET_TARGET = Symbol("unset-target");
 
 /**
- * What `read` makes of the world, read again at each tick boundary: how a
+ * What `read` makes of the world, read again for each frame drawn: how a
  * component shows the simulation's own state (a record, a resource, an engine
  * fact such as `og.abilities.view` or `og.story.quests`) without copying it
  * into a store each tick.
  *
+ * - Once a frame: a frame that catches up on several ticks reads the world
+ *   once, before its last. Calling the accessor in a handler reads it as of the
+ *   last tick boundary, and a `createEffect` that follows it has every tick:
+ *   follow it with `createRenderEffect` when only drawing comes of it.
  * - Deferred first read: `undefined` until the first tick boundary when it is
  *   mounted inside a system, as what a screen shows is when a system opens it:
  *   `read()?.hp ?? 0`, or a `Show` around what needs it.
@@ -674,11 +685,11 @@ const UNSET_TARGET = Symbol("unset-target");
  *   identity so only changed bindings redraw.
  */
 export function useRead<T>(read: (world: World) => T): Accessor<T | undefined> {
-  const world = useWorld(), clock = useClock();
+  const world = useWorld(), moved = useWorldMoved();
   let hasRead = false;
   let lastRev = -1;
-  return createMemo<T | undefined>((prev) => {
-    clock();
+  return createWorldRead<T | undefined>((prev) => {
+    moved();
     if (isInSystem()) return prev;
     const gated = isFrameHeaderActive();
     const rev = gated ? worldChangeRev() >>> 0 : -1;
@@ -691,8 +702,8 @@ export function useRead<T>(read: (world: World) => T): Accessor<T | undefined> {
 }
 
 /**
- * An entity's component as the simulation last left it, read again at each
- * tick boundary:
+ * An entity's component as the simulation last left it, read again for each
+ * frame drawn, as `useRead` is:
  *   `const health = useRecord("player", og.Health);`
  *   `const health = useRecord(heroEntity, og.Health);`
  *   `const health = useRecord(() => selectedId(), og.Health);`
@@ -707,12 +718,12 @@ export function useRecord<C extends AnyComponent>(
   entity: RecordTarget | Accessor<RecordTarget>,
   component: C,
 ): Accessor<Value<C> | undefined> {
-  const world = useWorld(), clock = useClock();
+  const world = useWorld(), moved = useWorldMoved();
   let hasRead = false;
   let lastRev = -1;
   let lastTarget: RecordTarget | typeof UNSET_TARGET = UNSET_TARGET;
-  return createMemo<Value<C> | undefined>((prev) => {
-    clock();
+  return createWorldRead<Value<C> | undefined>((prev) => {
+    moved();
     const target = typeof entity === "function" ? entity() : entity;
     if (isInSystem()) return prev;
     if (target == null || target === "") {
@@ -737,8 +748,8 @@ export function useRecord<C extends AnyComponent>(
 }
 
 /**
- * A resource's fields as the simulation last left them, read again at each
- * tick boundary (`useRead`): `const score = useResource(Score)`, then
+ * A resource's fields as the simulation last left them, read again for each
+ * frame drawn (`useRead`): `const score = useResource(Score)`, then
  * `<Text>{score()?.value}</Text>`. A copy of its fields, never the live
  * handle, so nothing here writes it; `undefined` when the world does not have
  * the resource or while waiting for the first tick boundary after a mount
