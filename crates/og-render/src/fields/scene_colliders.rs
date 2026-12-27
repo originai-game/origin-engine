@@ -60,6 +60,9 @@ pub(crate) fn swept(
 
 /// The most samples a height field's patch has a side.
 const PATCH: u32 = 64;
+/// A patch begins and ends at every so many samples where it can, so the bodies
+/// about one place share it.
+const TILE: f32 = 8.0;
 /// A mesh of no more faces than this is written whole.
 const WHOLE: usize = 1024;
 
@@ -303,6 +306,101 @@ struct Packed {
     changed: bool,
 }
 
+/// The world box of a collider whose shape has one of its own.
+fn extent(c: &SceneCollider) -> Option<(Vec3, Vec3)> {
+    let placed = |transform: &Mat4, centre: Vec3, half: Vec3| {
+        let c = transform.transform_point3(centre);
+        let r = (0..3)
+            .map(|k| transform.col(k).truncate().abs() * half[k])
+            .fold(Vec3::ZERO, |s, v| s + v);
+        (c - r, c + r)
+    };
+    match c {
+        SceneCollider::Capsule { a, b, radius } => {
+            let r = Vec3::splat(*radius);
+            Some((a.min(*b) - r, a.max(*b) + r))
+        }
+        SceneCollider::Box {
+            transform,
+            half_extents,
+        } => Some(placed(transform, Vec3::ZERO, *half_extents)),
+        SceneCollider::Cylinder {
+            transform,
+            radius,
+            half_height,
+        } => {
+            let half = Vec3::new(*radius, *half_height, *radius);
+            Some(placed(transform, Vec3::ZERO, half))
+        }
+        SceneCollider::TriMesh {
+            transform, nodes, ..
+        } => nodes.first().map(|root| {
+            let (centre, half) = ((root.min + root.max) * 0.5, (root.max - root.min) * 0.5);
+            placed(transform, centre, half)
+        }),
+        _ => None,
+    }
+}
+
+/// Which of `bounds` the collider may meet. What it takes of the collider
+/// alone is worked out once, for a frame asks this of hundreds of pieces.
+fn near(c: &SceneCollider, bounds: &[(Vec3, Vec3)]) -> Vec<usize> {
+    let among = |meets: &dyn Fn(Vec3, Vec3) -> bool| {
+        let met = bounds.iter().enumerate().filter(|(_, b)| meets(b.0, b.1));
+        met.map(|(i, _)| i).collect()
+    };
+    if let Some((from, to)) = extent(c) {
+        return among(&|lo, hi| from.cmple(hi).all() && to.cmpge(lo).all());
+    }
+    match c {
+        SceneCollider::Plane { .. } => among(&|_, _| true),
+        SceneCollider::Sphere { center, radius } => {
+            among(&|lo, hi| (center.clamp(lo, hi) - *center).length() <= *radius)
+        }
+        SceneCollider::Convex { transform, planes } if !planes.is_empty() => {
+            let inv = transform.inverse();
+            among(&|lo, hi| {
+                let (lc, lr) = local_box(&inv, lo, hi);
+                planes
+                    .iter()
+                    .all(|pl| pl.truncate().dot(lc) - pl.truncate().abs().dot(lr) <= pl.w)
+            })
+        }
+        SceneCollider::HeightField { data, transform } => {
+            let inv = transform.inverse();
+            among(&|lo, hi| window(data, &inv, (lo, hi)).is_some())
+        }
+        // A stand's places are asked for one by one.
+        _ => Vec::new(),
+    }
+}
+
+/// The samples of a height field a patch under the world box holds, first and
+/// last along x and z: from tile to tile, or the box's own where that is more
+/// than a patch holds. None when the box is beside the field.
+fn window(
+    data: &crate::TerrainData,
+    to_local: &Mat4,
+    (lo, hi): (Vec3, Vec3),
+) -> Option<(glam::Vec2, glam::Vec2)> {
+    use glam::Vec3Swizzles;
+    let (centre, reach) = local_box(to_local, lo, hi);
+    let (lo, hi) = ((centre - reach).xz(), (centre + reach).xz());
+    let half = data.size * 0.5;
+    if lo.cmpge(half).any() || hi.cmple(-half).any() {
+        return None;
+    }
+    let last = glam::Vec2::new((data.columns - 1) as f32, (data.rows - 1) as f32);
+    let start = ((lo + half) / data.cell()).floor().max(glam::Vec2::ZERO);
+    let end = ((hi + half) / data.cell()).ceil().min(last);
+    let (from, to) = (
+        (start / TILE).floor() * TILE,
+        ((end / TILE).ceil() * TILE).min(last),
+    );
+    let fits = (to - from).max_element() < PATCH as f32;
+    Some(if fits { (from, to) } else { (start, end) })
+}
+
 /// `colliders` near each of `bounds`, less where the crops stand. `crops`
 /// is the last write's and becomes this one's.
 fn pack<'a>(
@@ -311,73 +409,6 @@ fn pack<'a>(
     motion: &[ColliderMotion],
     bounds: &[(Vec3, Vec3)],
 ) -> Packed {
-    let meets = |c: &SceneCollider, (lo, hi): (Vec3, Vec3)| -> bool {
-        match c {
-            SceneCollider::Plane { .. } => true,
-            SceneCollider::Sphere { center, radius } => {
-                (center.clamp(lo, hi) - *center).length() <= *radius
-            }
-            SceneCollider::Capsule { a, b, radius } => {
-                let r = Vec3::splat(*radius);
-                (a.min(*b) - r).cmple(hi).all() && (a.max(*b) + r).cmpge(lo).all()
-            }
-            SceneCollider::Box {
-                transform,
-                half_extents,
-            } => {
-                let c = transform.transform_point3(Vec3::ZERO);
-                let r = (0..3)
-                    .map(|k| transform.col(k).truncate().abs() * half_extents[k])
-                    .fold(Vec3::ZERO, |s, v| s + v);
-                (c - r).cmple(hi).all() && (c + r).cmpge(lo).all()
-            }
-            SceneCollider::Cylinder {
-                transform,
-                radius,
-                half_height,
-            } => {
-                let c = transform.transform_point3(Vec3::ZERO);
-                let ext = Vec3::new(*radius, *half_height, *radius);
-                let r = (0..3)
-                    .map(|k| transform.col(k).truncate().abs() * ext[k])
-                    .fold(Vec3::ZERO, |s, v| s + v);
-                (c - r).cmple(hi).all() && (c + r).cmpge(lo).all()
-            }
-            SceneCollider::Convex { transform, planes } => {
-                if planes.is_empty() {
-                    return false;
-                }
-                let (lc, lr) = local_box(&transform.inverse(), lo, hi);
-                planes
-                    .iter()
-                    .all(|pl| pl.truncate().dot(lc) - pl.truncate().abs().dot(lr) <= pl.w)
-            }
-            SceneCollider::TriMesh {
-                transform, nodes, ..
-            } => {
-                let Some(root) = nodes.first() else {
-                    return false;
-                };
-                let lc = (root.min + root.max) * 0.5;
-                let lr = (root.max - root.min) * 0.5;
-                let c = transform.transform_point3(lc);
-                let r = (0..3)
-                    .map(|k| transform.col(k).truncate().abs() * lr[k])
-                    .fold(Vec3::ZERO, |s, v| s + v);
-                (c - r).cmple(hi).all() && (c + r).cmpge(lo).all()
-            }
-            SceneCollider::HeightField { data, transform } => {
-                let (lc, lr) = local_box(&transform.inverse(), lo, hi);
-                let half = data.size * 0.5;
-                lc.x - lr.x <= half.x
-                    && lc.x + lr.x >= -half.x
-                    && lc.z - lr.z <= half.y
-                    && lc.z + lr.z >= -half.y
-            }
-            // Its places are asked for one by one.
-            SceneCollider::Stand { .. } => false,
-        }
-    };
     let mut records: Vec<[[f32; 4]; 8]> = Vec::new();
     // Each record's motion, when its collider has one.
     let mut moving: Vec<Option<&ColliderMotion>> = Vec::new();
@@ -407,14 +438,24 @@ fn pack<'a>(
     });
     for (at, c) in solids {
         let c = &*c;
-        let near: Vec<usize> = (0..bounds.len()).filter(|&b| meets(c, bounds[b])).collect();
+        let near = near(c, bounds);
         if near.is_empty() {
             continue;
         }
-        // A separate terrain patch per body, never a union across distant bodies.
-        // A mesh is one record for the bodies that share its crop.
+        // A terrain patch, as a mesh's crop, is one record for the bodies that
+        // share it, never a union across distant ones.
         let groups = match c {
-            SceneCollider::HeightField { .. } => near.into_iter().map(|b| vec![b]).collect(),
+            SceneCollider::HeightField { data, transform } => {
+                let inv = transform.inverse();
+                let mut groups: BTreeMap<[u32; 4], Vec<usize>> = BTreeMap::new();
+                for b in near {
+                    if let Some((start, end)) = window(data, &inv, bounds[b]) {
+                        let at = [start.x, start.y, end.x, end.y].map(|v| v as u32);
+                        groups.entry(at).or_default().push(b);
+                    }
+                }
+                groups.into_values().collect()
+            }
             SceneCollider::TriMesh {
                 transform,
                 nodes,
@@ -474,41 +515,12 @@ fn pack<'a>(
                     }
                 }
                 SceneCollider::HeightField { data, transform } => {
-                    // A patch of the field under the boxes, in its own space:
-                    // at most PATCH samples a side.
                     let inv = transform.inverse();
-                    let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-                    for &b in &near {
-                        let (blo, bhi) = bounds[b];
-                        for k in 0..8 {
-                            let corner = Vec3::new(
-                                if k & 1 == 0 { blo.x } else { bhi.x },
-                                if k & 2 == 0 { blo.y } else { bhi.y },
-                                if k & 4 == 0 { blo.z } else { bhi.z },
-                            );
-                            let l = inv.transform_point3(corner);
-                            lo = lo.min(l);
-                            hi = hi.max(l);
-                        }
-                    }
-                    let half = data.size * 0.5;
-                    if lo.x >= half.x || lo.z >= half.y || hi.x <= -half.x || hi.z <= -half.y {
+                    let Some((start, end)) = window(data, &inv, bounds[near[0]]) else {
                         continue;
-                    }
-                    let source_cell = data.size
-                        / glam::Vec2::new(
-                            (data.columns.max(2) - 1) as f32,
-                            (data.rows.max(2) - 1) as f32,
-                        );
-                    let start = ((glam::Vec2::new(lo.x, lo.z) + half) / source_cell)
-                        .floor()
-                        .max(glam::Vec2::ZERO);
-                    let end = ((glam::Vec2::new(hi.x, hi.z) + half) / source_cell)
-                        .ceil()
-                        .min(glam::Vec2::new(
-                            (data.columns - 1) as f32,
-                            (data.rows - 1) as f32,
-                        ));
+                    };
+                    let half = data.size * 0.5;
+                    let source_cell = data.cell();
                     let extent = (end - start).max(glam::Vec2::ONE);
                     let side = (extent.x as u32 + 1).min(PATCH);
                     let rows = (extent.y as u32 + 1).min(PATCH);
@@ -763,6 +775,44 @@ fn a_stand_is_written_as_the_places_near_a_box() {
         "{records}: {}",
         c.words.len()
     );
+}
+
+/// Pieces that lie about one place read one patch of the ground, with the
+/// field's own samples; one far off has its own.
+#[test]
+fn pieces_about_one_place_share_a_patch_of_the_ground() {
+    let height = |c: u32, r: u32| (c * 3 + r * 7) as f32 * 0.01;
+    let ground = SceneCollider::HeightField {
+        data: crate::TerrainData {
+            heights: (0..129 * 97).map(|k| height(k % 129, k / 129)).collect(),
+            ..crate::TerrainData::flat(glam::Vec2::new(128.0, 96.0), 129, 97)
+        },
+        transform: Mat4::from_translation(Vec3::new(5.0, 0.0, -3.0)),
+    };
+    // Field samples (17.5, 9.5) and about it, (100.5, 80.5), and off the field.
+    let about = |c: f32, r: f32| {
+        let at = Vec3::new(c - 64.0 + 5.0, 0.0, r - 48.0 - 3.0);
+        (at - 0.2, at + 0.2)
+    };
+    let mut bounds: Vec<_> = (0..50)
+        .map(|k| about(17.5 + (k % 7) as f32 * 0.9, 9.5 + (k % 5) as f32))
+        .collect();
+    bounds.extend([about(100.5, 80.5), about(300.0, 9.0)]);
+    let Packed { words, lists, .. } = pack(&mut Vec::new(), [&ground], &[], &bounds);
+    assert_eq!(words[0][0].to_bits(), 2, "two patches for 51 pieces");
+    let flat = words.as_flattened();
+    let base = flat[1].to_bits();
+    for (b, (c, r)) in [(0usize, (17u32, 9u32)), (50, (100, 80))] {
+        let record = flat[(base + lists[b] + 1) as usize].to_bits() as usize;
+        let head = 4 + record * 32;
+        let (first, x0, z0) = (flat[head + 1].to_bits(), flat[head + 28], flat[head + 29]);
+        let side = flat[head + 31].to_bits() & 0xffff;
+        let (dx, dz) = (c - (x0 + 64.0) as u32, r - (z0 + 48.0) as u32);
+        let read = flat[(first + dz * side + dx) as usize];
+        assert!((read - height(c, r)).abs() < 1e-4, "{read} at {c}, {r}");
+    }
+    assert_eq!(lists[0..50].iter().filter(|&&l| l == u32::MAX).count(), 0);
+    assert_eq!(lists[51], u32::MAX);
 }
 
 /// Points about a closed mesh and an open sheet, told apart by the CPU's
