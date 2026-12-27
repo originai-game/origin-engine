@@ -33,6 +33,8 @@
 //                              cooked/stream/<name>.ogb; a grouped output's own file is left out;
 //                              og.motion's model, cooked/motion/model.ogb, fetched after boot
 //   icons/                     the project's icon, or the brand tile at 192 and 512 px
+//   licences/                  the project's NOTICE and the licence texts under its assets/ (a font
+//                              pack's OFL), each at its path in the project
 //   og-build.json              the build manifest (the Player's contract; shape in web-build.ts)
 //   _headers                   COOP/COEP/CORP and caching for static hosts (Netlify/Cloudflare Pages format)
 //   origingame.runtime.json    the platform's isolation declaration, when the project wants isolation
@@ -98,6 +100,8 @@ declare const Bun: {
 };
 
 const here = dirname(fileURLToPath(import.meta.url));
+/** A licence text by its file name: `LICENSE`, `OFL-notosans.txt`, `NOTICE.md`. */
+const LICENCE_TEXT = /^(LICEN[CS]ES?|NOTICE|OFL|COPYING)([-_.].*)?$/;
 /** The manifest's file name (the platform's Player reads it). */
 export const BUILD_MANIFEST = "og-build.json";
 export interface BuildFile {
@@ -544,6 +548,12 @@ export async function webBuild(project: string, entry: string, out: string, publ
     if (!pack.boot) for (const file of pack.files) packs.add(`cooked/${file}`);
   }
   if (existsSync(join(out, MOTION_MODEL))) packs.add(MOTION_MODEL);
+
+  // What the game carries of others' work goes out with its licences.
+  const assetsDir = join(project, "assets");
+  for (const file of [join(project, "NOTICE"), ...(existsSync(assetsDir) ? walk(assetsDir).filter((f) => LICENCE_TEXT.test(basename(f))) : [])]) {
+    if (existsSync(file)) cpSync(file, join(out, "licences", relative(project, file)));
+  }
 
   // Icons: the project's, or the brand tile (shell/brand, from the platform's packages/brand).
   mkdirSync(join(out, "icons"), { recursive: true });

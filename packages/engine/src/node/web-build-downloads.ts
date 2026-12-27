@@ -190,7 +190,7 @@ export function downloadLines(d: Downloads, codec: SizeRow["codec"]): string {
 }
 
 /** Files that never go into the service worker's precache (not fetched by the page). */
-const NOT_PRECACHED = /(^|\/)(LICENSE|NOTICE|README\.md|_headers|origingame\.runtime\.json|og-build\.json|sw\.js|[^/]+\.map)$/;
+const NOT_PRECACHED = /^licences\/|(^|\/)(LICENSE|NOTICE|README\.md|_headers|origingame\.runtime\.json|og-build\.json|sw\.js|[^/]+\.map)$/;
 /** Each engine variant's own files: the service worker precaches the one its page boots. */
 const SINGLE_ENGINE = /^origin-engine(\.[0-9a-f]{12})?(\.js|_bg(\.[0-9a-f]{12})?\.wasm)$/;
 /** A streamed video's index and chunks (og-cook's output files of `<id>#stream`, its renditions `<id>#stream720`, `<id>#streamhevc` and `<id>#streamh264`, and each one's chunks `<stream>.<n>`). */
