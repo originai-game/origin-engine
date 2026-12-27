@@ -77,6 +77,7 @@
 use crate::scene::{MaterialHandle, MeshHandle};
 use glam::{Mat4, Vec3};
 pub use og_render_data::skin::*;
+use std::sync::Arc;
 
 /// Per-vertex skin of a mesh: four joint indices into the palette and their
 /// weights (normalized by the shader; all-zero weights leave the vertex in
@@ -358,10 +359,19 @@ pub(crate) fn weight_slots(weights: &[f32], targets: usize) -> Vec<[[f32; 4]; 4]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BakedClip {
     pub joints: u32,
-    pub frames: Vec<Mat4>,
+    pub frames: Arc<[Mat4]>,
+    /// The clip it is another stride of, frame for frame: a crowd's cards
+    /// baked from that one stand in for it too. `None`: a clip of its own.
+    pub of: Option<u32>,
 }
 
 impl BakedClip {
+    /// Whether both are one bake: told by the frames' storage, which a copy
+    /// shares, not frame by frame.
+    pub(crate) fn same(&self, other: &BakedClip) -> bool {
+        self.joints == other.joints && Arc::ptr_eq(&self.frames, &other.frames)
+    }
+
     /// How many frames it holds.
     pub fn frame_count(&self) -> usize {
         if self.joints == 0 {
@@ -578,15 +588,40 @@ impl Vec4Array {
     }
 }
 
-/// Position frames appended to the joint texture, shared by mesh and clip.
-#[derive(Default, PartialEq)]
+/// Position frames appended to the joint texture, shared by mesh and clip,
+/// each with the bake it poses.
+#[derive(Clone, Default)]
 pub(crate) struct VertexBakes {
     scene: u64,
-    offsets: std::collections::BTreeMap<(usize, u64, usize), usize>,
+    offsets: std::collections::BTreeMap<(usize, u64, usize), (usize, BakedClip)>,
     len: usize,
 }
 
+impl PartialEq for VertexBakes {
+    fn eq(&self, other: &Self) -> bool {
+        (self.scene, self.len) == (other.scene, other.len)
+            && self.offsets.len() == other.offsets.len()
+            && (self.offsets.iter().zip(&other.offsets))
+                .all(|((a, (at, clip)), (b, (to, bake)))| a == b && at == to && clip.same(bake))
+    }
+}
+
 impl VertexBakes {
+    /// It, while every mesh and bake it holds is still `scene`'s; else none.
+    pub fn kept(self, scene: &crate::RenderScene) -> Self {
+        let clips = &scene.objects.baked_clips;
+        let holds = self.scene == scene.id()
+            && self
+                .offsets
+                .iter()
+                .all(|(&(mesh, revision, id), (_, bake))| {
+                    scene.skins().get(mesh).is_some_and(Option::is_some)
+                        && scene.mesh_revision(mesh) == revision
+                        && clips.get(id).is_some_and(|c| c.same(bake))
+                });
+        if holds { self } else { Self::default() }
+    }
+
     pub fn reserve(
         &mut self,
         scene: &crate::RenderScene,
@@ -595,7 +630,7 @@ impl VertexBakes {
         count: usize,
     ) -> Option<usize> {
         let key = (mesh, scene.mesh_revision(mesh), clip);
-        if let Some(&offset) = self.offsets.get(&key) {
+        if let Some(&(offset, _)) = self.offsets.get(&key) {
             return Some(offset);
         }
         // At most 16 MiB of optional RGBA32F texels beyond the joint data.
@@ -603,7 +638,8 @@ impl VertexBakes {
             return None;
         }
         let offset = self.len;
-        self.offsets.insert(key, offset);
+        let bake = scene.objects.baked_clips[clip].clone();
+        self.offsets.insert(key, (offset, bake));
         self.scene = scene.id();
         self.len += count;
         Some(offset)
@@ -611,8 +647,7 @@ impl VertexBakes {
 
     pub fn positions(&self, scene: &crate::RenderScene) -> Vec<[f32; 4]> {
         let mut data = vec![[0.0; 4]; self.len];
-        for (&(mesh, _, id), &offset) in &self.offsets {
-            let clip = &scene.objects.baked_clips[id];
+        for (&(mesh, ..), &(offset, ref clip)) in &self.offsets {
             let vertices = &scene.meshes()[mesh].vertices;
             let skin = scene.skins()[mesh].as_ref().unwrap();
             let frames = clip.frames.chunks_exact(clip.joints as usize);
@@ -664,7 +699,7 @@ impl BakeCache {
                 .clips
                 .iter()
                 .zip(used)
-                .all(|((id, clip), next)| id == next && clip == &clips[*next as usize])
+                .all(|((id, clip), next)| id == next && clip.same(&clips[*next as usize]))
         {
             return None;
         }

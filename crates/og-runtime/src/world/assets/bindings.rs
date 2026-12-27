@@ -114,13 +114,17 @@ pub(crate) fn apply(
     {
         let mut rs = eng.render.borrow_mut();
         let present::extract::RenderState { fx, scene, .. } = &mut *rs;
-        present::fx::baked_clip(
+        present::fx::bake_ahead(
             fx,
             scene,
-            skeleton,
-            value["skin"].as_f64().unwrap_or(0.) as u32,
-            value["clip"].as_u64().unwrap_or(0),
-            value["rate"].as_f64().unwrap_or(30.) as f32,
+            (
+                skeleton,
+                value["skin"].as_f64().unwrap_or(0.) as u32,
+                value["clip"].as_u64().unwrap_or(0),
+                value["rate"].as_f64().unwrap_or(30.) as f32,
+            ),
+            value["loop"].as_bool().unwrap_or(true),
+            value["variation"].as_f64().unwrap_or(1.) as f32,
         );
     }
     Ok(())

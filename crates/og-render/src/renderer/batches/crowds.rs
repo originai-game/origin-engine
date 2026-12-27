@@ -20,6 +20,7 @@ impl Renderer {
             &scene.objects.baked_clips,
             &|m| {
                 Some(crate::crowd::MeshInfo {
+                    revision: cache.meshes.get(m)?.revision,
                     deferred: cache.meshes.get(m)?.revision == crate::DEFERRED_REVISION,
                     skinned: cache.skins.get(m)?.is_some(),
                     index_count: cache.meshes.get(m)?.index_count,
@@ -30,6 +31,7 @@ impl Renderer {
             &|m| cache.materials[m].shader.is_some(),
             motion,
             scene.objects.lod_bias,
+            (&scene.frame.camera, self.height as f32),
         )?;
         Ok(frame)
     }
@@ -107,6 +109,7 @@ impl Renderer {
             cards,
         } = crate::crowd::cpu_records(
             &scene.objects.crowds,
+            &scene.objects.baked_clips,
             frame,
             &scene.frame.camera,
             self.height as f32,

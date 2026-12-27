@@ -197,6 +197,7 @@ pub fn walker_clip(frames: usize) -> og_render::BakedClip {
         frames: (0..frames)
             .flat_map(|k| walker_palette(k as f32 / (frames - 1) as f32))
             .collect(),
+        of: None,
     }
 }
 
