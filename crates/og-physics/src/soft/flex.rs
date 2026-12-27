@@ -53,11 +53,20 @@ impl Surface<'_> {
     }
 }
 
+/// The sorted coordinates stay fixed while earlier sheets push particles.
+/// Widen the search by their travel, then test the current coordinates.
+#[derive(Default)]
+struct Sweep {
+    order: Vec<(f32, usize)>,
+    travel: f32,
+}
+
 /// Keep only the nearest feature of the other object per vertex. In particular
 /// a point on a triangulation seam must not receive two impulses.
 fn against(
     a: &mut Surface<'_>,
     b: &mut Surface<'_>,
+    sweep: &mut Sweep,
     scene: &crate::gather::Scene,
     flat: bool,
     dt: f32,
@@ -67,19 +76,22 @@ fn against(
     }
     let plane = |v: Vec3| if flat { v.truncate().extend(0.) } else { v };
     let gap = a.radius + b.radius;
-    let mut order: Vec<_> = (0..a.points.len()).collect();
-    order.sort_unstable_by(|&i, &j| a.points[i].x.total_cmp(&a.points[j].x).then(i.cmp(&j)));
+    let order = &mut sweep.order;
+    if order.is_empty() {
+        order.extend(a.points.iter().enumerate().map(|(i, p)| (p.x, i)));
+        order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    }
     let mut hits: Vec<Option<Hit>> = (0..order.len()).map(|_| None).collect();
     let mut face = |ids: [usize; 3]| {
         let [x, y, z] = ids.map(|k| plane(b.points[k]));
         let lo = x.min(y).min(z) - Vec3::splat(gap);
         let hi = x.max(y).max(z) + Vec3::splat(gap);
-        let start = order.partition_point(|&i| a.points[i].x < lo.x);
-        for &i in &order[start..] {
-            let p = plane(a.points[i]);
-            if p.x > hi.x {
+        let start = order.partition_point(|&(x, _)| x < lo.x - sweep.travel);
+        for &(initial_x, i) in &order[start..] {
+            if initial_x > hi.x + sweep.travel {
                 break;
             }
+            let p = plane(a.points[i]);
             if p.cmplt(lo).any() || p.cmpgt(hi).any() {
                 continue;
             }
@@ -182,6 +194,7 @@ fn against(
             }
         }
     }
+    let mut moved = 0.0f32;
     for (i, hit) in hits.into_iter().enumerate() {
         let Some(Hit { ids, bary, delta }) = hit else {
             continue;
@@ -212,12 +225,17 @@ fn against(
         }
         let push = normal * ((gap - delta.dot(normal)).max(0.) / mass);
         let impulse = normal * (-rel.dot(normal).min(0.) / mass);
+        let before = a.points[i].x;
         a.points[i] += push * a.weights[i];
+        moved = moved.max((a.points[i].x - before).abs());
         a.velocities[i] += impulse * a.weights[i];
         for (j, t) in ids.into_iter().zip(bary) {
             b.points[j] -= push * (b.weights[j] * t);
             b.velocities[j] -= impulse * (b.weights[j] * t);
         }
+    }
+    if moved > 0. {
+        sweep.travel = (sweep.travel + moved).next_up();
     }
 }
 
@@ -239,13 +257,14 @@ pub(crate) fn water(
     dt: f32,
 ) {
     let (lo, hi) = w.bounds();
+    let mut sweep = Sweep::default();
     for s in surfaces {
         let (min, max) = s.bounds();
         let d = (lo - max).max(min - hi);
         if d.x > 0. || d.y > 0. || (!flat && d.z > 0.) || ignored(scene, w.id, s.id) {
             continue;
         }
-        against(w, s, scene, flat, dt);
+        against(w, s, &mut sweep, scene, flat, dt);
     }
 }
 
@@ -273,8 +292,53 @@ pub(crate) fn meet(
             if d.x > 0. || d.y > 0. || (!flat && d.z > 0.) || ignored(scene, a.id, b.id) {
                 continue;
             }
-            against(a, b, scene, flat, dt);
-            against(b, a, scene, flat, dt);
+            against(a, b, &mut Sweep::default(), scene, flat, dt);
+            against(b, a, &mut Sweep::default(), scene, flat, dt);
         }
     }
+}
+
+#[test]
+fn a_particle_pushed_sideways_reaches_the_next_sheet() {
+    let mut points = [Vec3::X * 0.01, Vec3::X];
+    let mut velocities = [Vec3::ZERO; 2];
+    let mut water_points = Surface {
+        id: 1,
+        radius: 0.05,
+        points: &mut points,
+        velocities: &mut velocities,
+        weights: &[1.; 2],
+        faces: Faces::Particles,
+    };
+    let mut sheets = [0., 0.17].map(|x| {
+        (
+            [
+                Vec3::new(x, -1., -1.),
+                Vec3::new(x, 1., -1.),
+                Vec3::new(x, 0., 1.),
+            ],
+            [Vec3::ZERO; 3],
+        )
+    });
+    let mut surfaces: Vec<_> = sheets
+        .iter_mut()
+        .enumerate()
+        .map(|(i, (p, v))| Surface {
+            id: i as u64 + 2,
+            radius: 0.05,
+            points: p,
+            velocities: v,
+            weights: &[0.; 3],
+            faces: Faces::Sheet(&[[0, 1, 2]]),
+        })
+        .collect();
+    water(
+        &mut water_points,
+        &mut surfaces,
+        &Default::default(),
+        false,
+        1. / 60.,
+    );
+    assert!((points[0].x - 0.07).abs() < 1e-5);
+    assert_eq!(points[1], Vec3::X);
 }
