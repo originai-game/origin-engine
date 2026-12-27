@@ -1,4 +1,4 @@
-//! Ground cover: what grows over a loaded terrain by rules (grass, flowers, shrubs, stones, a wood) and its form beside it on the same entity: blades of grass (og.CoverBlades), copies of a mesh (og.CoverMesh) or of a whole glTF such as a tree (og.CoverModel). og.GroundCover alone is a meadow of the default blades.
+//! Ground cover: what grows over a loaded terrain by rules (grass, flowers, shrubs, stones, a wood) and its form beside it on the same entity: blades of grass (og.CoverBlades), copies of a mesh (og.CoverMesh) or of a whole glTF such as a tree (og.CoverModel). og.GroundCover alone is a meadow of the default blades. Trees and the bushes and ferns under them are a `file.scatter` with `stands` (`og api show file:scatter` has a wood to copy), which cooks its own covers: every copy an unlike plant, standing where it grew.
 //! The renderer places every form by one kernel, the same bits on every device and after any camera path; it draws each from near detail out to the horizon (blades, then strips, then the ground's colour; a mesh, then its impostor, then the ground's colour; a tree, then its leaf cards, its impostor, the canopy and the ground's colour) by its size on screen and RenderQuality.vegetation, never by an authored distance. Wind (og.Wind), seasons (og.Season), pushers (og.CoverPusher) and clearings (og.CoverClearing) reach every form. Visual only: nothing in the simulation reads it; for copies that collide or are entities, place them with og.procgen.place (the same kernel) and draw that set here (`instances`).
 #![og::module(cover, split(world3d), core(GroundCover, CoverBlades, CoverPusher, CoverClearing))]
 
@@ -349,7 +349,7 @@ pub struct CoverMesh {
 /// The og.GroundCover on the same entity grows copies of a whole glTF (og.load.gltf): every part with its own material as one copy, a tree's wood and its leaves together. Near copies draw as the model's levels (its trunk, branches and leaves swaying by their stiffness), then its leaf cards and its octahedral impostor where it was cooked with one, then a wood's canopy and the ground's colour. Drawn only: no colliders, and the copies are not entities.
 #[og::component]
 pub struct CoverModel {
-    /// The glTF. A plant grown as a set (file.model plant.variants) loads whole with its first, and the copies are shared out evenly between its plants; GroundCover.instances name each copy's own.
+    /// The glTF. A plant is a set of unlike ones (file.model plant.variants), which loads whole with its first, and the copies are shared out evenly between its plants; GroundCover.instances name each copy's own.
     pub model: Asset,
     /// Copies per square metre where its layers' presence is 1 (0.02: a tree every 50 m², a wood). Not read with GroundCover.instances.
     #[og::default(0.02)]
