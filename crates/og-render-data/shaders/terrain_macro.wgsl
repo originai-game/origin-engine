@@ -223,8 +223,8 @@ struct Bedded {
 
 struct BedRow {
   tint: vec3<f32>,
-  // How far the surface turns up, and along the slope.
-  turn: vec2<f32>,
+  // How far the surface turns, up and along the slope.
+  turn: vec3<f32>,
 };
 
 // The uneven cell `x` falls in, its bounds the whole numbers each moved on
@@ -239,26 +239,32 @@ fn uneven_cell(x: f32, sway: f32, row: i32) -> vec3<f32> {
   return vec3<f32>(f32(c + min(side, 0)), f - min(own, other), max(own, other) - f);
 }
 
-// The beds about `thick` metres apart at `at` (macro_at) under a pixel
-// spanning `px` of them.
-fn bed_row(at: MacroAt, thick: f32, px: f32, seed: i32) -> BedRow {
-  let s = at.side / thick;
+// The beds about `thick` metres apart at `at` (macro_at) on ground of normal
+// `n`, under a pixel spanning `px` of them. What moves a bed is read over the
+// ground plane: along `at.side` all would step where its axis changes.
+fn bed_row(at: MacroAt, n: vec3<f32>, thick: f32, px: f32, seed: i32) -> BedRow {
+  let top = at.top / thick;
+  let up = at.side.y / thick;
   let salt = f32(seed);
-  // Rough edges, a step at each great joint, and a slow dip.
-  let rough = (value_noise(s / 0.6 + vec2<f32>(0.0, salt * 3.1)) - 0.5) * (1.0 - smoothstep(0.15, 0.5, px));
-  let step = hex_hash(vec2<i32>(i32(floor(s.x / 3.3)), 51 + seed)).x - 0.5;
-  let dip = value_noise(at.top / (45.0 * thick) + vec2<f32>(salt * 7.3, 2.9));
-  let cell = uneven_cell(s.y + 1.5 * dip + 0.45 * step + 0.34 * rough, 0.75, 911 + seed);
+  // Rough edges, a slow dip, and a step at each great joint: two sets of
+  // them, square to each other, that wind on their way up.
+  let rough = (value_noise(top / 0.6 + vec2<f32>(0.0, salt * 3.1)) - 0.5) * (1.0 - smoothstep(0.15, 0.5, px));
+  let dip = value_noise(top / 45.0 + vec2<f32>(salt * 7.3, 2.9));
+  let great = vec2<f32>(0.9 * top.x + 0.44 * top.y, 0.9 * top.y - 0.44 * top.x) / 4.0
+    + 0.16 * sin(vec2<f32>(1.3, 0.9) * up + 9.0 * dip) + 0.2 * rough;
+  let step = hex_hash(vec2<i32>(floor(great)) + vec2<i32>(51 + seed, 0)).x - 0.5;
+  let cell = uneven_cell(up + 1.5 * dip + 0.45 * step + 0.34 * rough, 0.75, 911 + seed);
   let bed = i32(cell.x);
   let h = hex_hash(vec2<i32>(bed, 477 + seed));
   let hard = smoothstep(0.3, 0.5, h.y);
   let over = smoothstep(0.3, 0.5, hex_hash(vec2<i32>(bed + 1, 477 + seed)).y);
-  // Its blocks.
+  // Its blocks, counted along x or z, each bed changing over at its own place.
+  let on_z = abs(n.x) + 0.7 * (h.x - 0.5) >= abs(n.z);
   let wide = (1.2 + 2.8 * h.z) * max(cell.y + cell.z, 0.6);
-  let across = uneven_cell(s.x / wide + h.w * 13.0 + 0.3 * rough, 0.7, bed * 31 + 7 + seed);
+  let across = uneven_cell(select(top.x, top.y, on_z) / wide + h.w * 13.0 + 0.3 * rough, 0.7, bed * 31 + 7 + seed);
   let block = hex_hash(vec2<i32>(i32(across.x), bed * 31 + seed));
   // No bed stands out all along.
-  let stands = smoothstep(0.12, 0.34, value_noise(at.top / (5.0 * thick) + h.zw * 97.0) + 0.5 * (block.z - 0.5));
+  let stands = smoothstep(0.12, 0.34, value_noise(top / 5.0 + h.zw * 97.0) + 0.5 * (block.z - 0.5));
   let e = max(0.04, 0.5 * px);
   let shade = over * (1.0 - 0.3 * hard) * (1.0 - smoothstep(0.0, 0.16 + 0.3 * block.w + e, cell.z));
   let lip = hard * (1.0 - smoothstep(0.1, 0.1 + 2.0 * e, cell.y));
@@ -267,9 +273,10 @@ fn bed_row(at: MacroAt, thick: f32, px: f32, seed: i32) -> BedRow {
   let bright = (1.0 + 0.5 * (h.y - 0.5) + stands * (0.34 * hard * (block.x - 0.5) - 0.3 * (1.0 - hard)))
     * (1.0 - 0.75 * stands * shade) * (1.0 - 0.5 * stands * joint) * (1.0 - 0.25 * stands * lip);
   let warm = 0.12 * (h.w - 0.5);
+  let along = stands * 1.3 * hard * (block.z - 0.5);
   return BedRow(
     bright * vec3<f32>(1.0 + warm, 1.0, 1.0 - warm),
-    stands * vec2<f32>(bench - shade + 0.7 * hard * (block.y - 0.5), 1.3 * hard * (block.z - 0.5)),
+    vec3<f32>(select(along, 0.0, on_z), stands * (bench - shade + 0.7 * hard * (block.y - 0.5)), select(0.0, along, on_z)),
   );
 }
 
@@ -280,19 +287,18 @@ fn bedding(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32, share: f32) -> Be
   let thick = terrain.layers[li].shape.z;
   let k = share * smoothstep(0.06, 0.24, 1.0 - abs(n.y));
   if (thick <= 0.0 || k <= 0.0) { return o; }
-  var turn = vec2<f32>(0.0);
+  var turn = vec3<f32>(0.0);
   var each = thick;
   for (var j = 0; j < 2; j++) {
     let seen = k * octave_seen(each, footprint);
     if (seen > 0.0) {
-      let row = bed_row(at, each, footprint / each, j);
+      let row = bed_row(at, n, each, footprint / each, j);
       o.tint *= mix(vec3<f32>(1.0), row.tint, seen);
       turn += seen * row.turn;
     }
     each *= 4.0;
   }
-  let along = select(vec3<f32>(turn.y, turn.x, 0.0), vec3<f32>(0.0, turn.x, turn.y), at.axis == 1u);
-  o.bend = 0.7 * (along - n * dot(along, n));
+  o.bend = 0.7 * (turn - n * dot(turn, n));
   return o;
 }
 
