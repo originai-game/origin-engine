@@ -81,7 +81,7 @@ export function VirtualJoystick(props: VirtualJoystickProps): UiChild {
       floating={props.floating}
       disabled={props.disabled}
       feedback={look().feedback}
-      class={`group/part relative flex items-center justify-center rounded-full pointer-events-auto select-none ${look().piece("whole")} ${RING_SIZE[size()]} ${props.class ?? ""}`}
+      class={`group/part relative flex items-center justify-center rounded-full pointer-events-auto select-none ${kind() === "button" ? "active:scale-95 transition duration-100" : ""} ${look().piece("whole")} ${RING_SIZE[size()]} ${props.class ?? ""}`}
     >
       <View frame={look().frame} class={`absolute inset-0 pointer-events-none ${look().class}`}>
         <StateFrames look={look()} />
