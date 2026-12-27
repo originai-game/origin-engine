@@ -6,6 +6,7 @@
 //! shading, the wave composer and the foam field are the same for all.
 
 use super::medium::WaterOptics;
+use crate::particles::InternalSystem;
 use glam::{Mat4, Vec2, Vec3};
 use std::sync::Arc;
 
@@ -74,6 +75,16 @@ impl Default for WaterBody {
             heights: None,
             wakes: None,
         }
+    }
+}
+
+impl WaterBody {
+    /// Drops thrown up from it, white as they are made, in its foam's colour.
+    pub(super) fn throws(&self, mut drops: InternalSystem) -> InternalSystem {
+        let [r, g, b, a] = drops.emitter.color;
+        let color = Vec3::new(r, g, b) * self.foam_color;
+        drops.emitter.color = color.extend(a).to_array();
+        drops
     }
 }
 

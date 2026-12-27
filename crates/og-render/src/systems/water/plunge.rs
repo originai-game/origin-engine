@@ -346,7 +346,7 @@ impl WaterRenderer {
                     let back = sheet.left + sheet.lasts + sheet.flies();
                     if back > age {
                         let thrown = t.water(sheet, from, share, white);
-                        k.systems.extend(thrown.map(|d| (back, d)));
+                        k.systems.extend(thrown.map(|d| (back, body.throws(d))));
                     }
                 }
                 k.known = until;
@@ -551,7 +551,7 @@ impl Thrown<'_> {
             size: [0.025 * size, 0.09 * size],
             // It thins as it spreads.
             size_over_life: Curve::new(&[(0.0, 0.6), (0.4, 1.3), (1.0, 2.0)]),
-            color: [0.92, 0.96, 1.0, 0.45 * white],
+            color: [1.0, 1.0, 1.0, 0.45 * white],
             color_over_life: ColorCurve::new(&[
                 (0.0, [1.0; 4]),
                 (0.25, [1.0, 1.0, 1.0, 0.7]),
@@ -573,7 +573,7 @@ impl Thrown<'_> {
             lifetime: [flies, flies],
             speed: [0.35 * fastest, 1.15 * fastest],
             size: [0.006 * size, 0.014 * size],
-            color: [0.92, 0.96, 1.0, 1.1 * white],
+            color: [1.0, 1.0, 1.0, 1.1 * white],
             // The water takes them, not their age.
             color_over_life: ColorCurve::constant([1.0; 4]),
             drag: 0.12,

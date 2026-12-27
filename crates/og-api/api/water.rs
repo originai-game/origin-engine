@@ -48,7 +48,7 @@ pub struct Water {
     /// How much of each colour it scatters per metre (1/m), in place of the medium's (0 0 0: the medium's; clear ocean about 0.004 0.006 0.012, a silty river ten times that).
     #[og::default(0, 0, 0)]
     pub scattering: Color,
-    /// The foam's colour.
+    /// The colour of its foam and of the drops and spray thrown up from it: muddy water's brown.
     #[og::default(0.95, 0.97, 1)]
     pub foam: Color,
     /// How much foam every source lays down on the water: whitecaps, surf, white water, wakes, falls and where the water meets geometry (0: none, 1: as nature does).
