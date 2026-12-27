@@ -289,10 +289,10 @@ pub struct PoseMorph {
 /// glTF mesh's targets. With `source` clips the playing clips' weight
 /// channels write them; with `component` game code does. The renderer reads
 /// the result from the animation system's output every frame.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
+#[derive(Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(name = "og.Blendshapes")]
 pub struct Blendshapes {
-    #[reflect(name = "autoBlink")]
+    #[reflect(name = "autoBlink", default = 1)]
     pub auto_blink: bool,
     #[reflect(min = -1, max = 1)]
     pub emotion: f32,
@@ -332,6 +332,27 @@ pub struct Blendshapes {
     /// the first eight (w0…w7): influences[k] drives target 8 + k; past the
     /// list's length 0.
     pub influences: og_core::List<f32, { BLENDSHAPES - NAMED_BLENDSHAPES }>,
+}
+
+impl Default for Blendshapes {
+    fn default() -> Self {
+        Blendshapes {
+            auto_blink: true,
+            emotion: 0.0,
+            speech: 0.0,
+            source: BLENDSHAPES_FROM_COMPONENT,
+            mesh: 0,
+            w0: 0.0,
+            w1: 0.0,
+            w2: 0.0,
+            w3: 0.0,
+            w4: 0.0,
+            w5: 0.0,
+            w6: 0.0,
+            w7: 0.0,
+            influences: Default::default(),
+        }
+    }
 }
 
 /// `Blendshapes.source`: game code writes the weights.
