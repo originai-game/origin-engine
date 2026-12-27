@@ -814,6 +814,7 @@ impl Tiled {
                         ridges: m.reads_gullies(),
                         rock: false,
                         rubble: false,
+                        road: false,
                         walls: false,
                         longer: sx.max(sz),
                         reach: if m.reads(Input::Convexity) {

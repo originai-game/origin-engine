@@ -3503,16 +3503,28 @@ fn a_trailing_materials_stage_changes_nothing_an_earlier_stage_laid() {
             wavelength: 32.0,
             octaves: 3,
         },
-        rules: vec![MaterialRule {
-            layer: 0,
-            weight: 1.0,
-            bands: vec![MaterialBand {
-                input: Input::Convexity,
-                range: [-1.0, 1.0],
-                fade: 0.5,
-                breakup: 0.0,
-            }],
-        }],
+        rules: vec![
+            MaterialRule {
+                layer: 0,
+                weight: 1.0,
+                bands: vec![MaterialBand {
+                    input: Input::Convexity,
+                    range: [-1.0, 1.0],
+                    fade: 0.5,
+                    breakup: 0.0,
+                }],
+            },
+            MaterialRule {
+                layer: 2,
+                weight: 1.0,
+                bands: vec![MaterialBand {
+                    input: Input::Road,
+                    range: [0.0, 3.0],
+                    fade: 0.0,
+                    breakup: 0.0,
+                }],
+            },
+        ],
     });
     let recipe = |steps: Vec<Step>| Recipe {
         columns: 81,
@@ -3536,8 +3548,43 @@ fn a_trailing_materials_stage_changes_nothing_an_earlier_stage_laid() {
     let run = |r: &Recipe| r.run(&mut MemoryStore::default(), &mut |_, _| {});
     let bare = run(&recipe(vec![roads.clone(), plots.clone()])).unwrap();
     assert!(!bare.plots.is_empty());
+    assert!(run(&recipe(vec![materials.clone(), roads.clone()])).is_err());
+    let beside = run(&recipe(vec![roads.clone(), materials.clone()])).unwrap();
     let painted = run(&recipe(vec![roads, plots, materials])).unwrap();
     assert!(painted.control.is_some());
+    // Without the plots, which paint over the materials.
+    let control = beside.control.as_ref().unwrap();
+    // A band on the road paints as far out as it says: 3 m past the 3.5 m
+    // its section reaches either side.
+    let (mut near, mut far) = (0, 0);
+    for (i, texel) in control.as_chunks::<4>().0.iter().enumerate() {
+        let p = [i % 81, i / 81].map(|k| k as f32 * 4.0 - 160.0);
+        let away = (beside.roads.iter())
+            .flat_map(|r| r.stations.windows(2))
+            .map(|w| {
+                let (a, d) = ([w[0][0], w[0][2]], [w[1][0] - w[0][0], w[1][2] - w[0][2]]);
+                let v = [p[0] - a[0], p[1] - a[1]];
+                let t = (v[0] * d[0] + v[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-9);
+                let t = t.clamp(0.0, 1.0);
+                (v[0] - d[0] * t).hypot(v[1] - d[1] * t)
+            })
+            .fold(f32::MAX, f32::min);
+        // A road's own end is square, not round.
+        let end = (beside.roads.iter())
+            .flat_map(|r| [r.stations[0], r.stations[r.stations.len() - 1]])
+            .any(|s| (s[0] - p[0]).hypot(s[2] - p[1]) < 14.0);
+        if end {
+            continue;
+        }
+        if away < 3.5 + 2.8 {
+            assert!(texel[2] > 0, "{p:?} is {away} m from a road");
+            near += 1;
+        } else if away > 3.5 + 3.2 {
+            assert!(texel[2] == 0, "{p:?} is {away} m from a road");
+            far += 1;
+        }
+    }
+    assert!(near > 100 && far > 1000, "{near} near, {far} far");
     assert_eq!(painted.plots, bare.plots);
     assert_eq!(painted.sites, bare.sites);
     assert_eq!(painted.heights, bare.heights);

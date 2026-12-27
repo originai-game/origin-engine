@@ -90,6 +90,8 @@ impl Recipe {
         let mut cut: Option<[Port; 3]> = None;
         // The latest roads step's blocked field, lines and sites.
         let mut laid: Option<[Port; 3]> = None;
+        // How far each sample lies from the roads so far.
+        let mut beside: Option<Port> = None;
         let mut landmarks = Vec::new();
         // The latest thermal step's scree.
         let mut scree: Option<Port> = None;
@@ -282,6 +284,7 @@ impl Recipe {
                 )?,
                 Step::Roads(r) => {
                     let bands = r.section.bands();
+                    let (section, vary) = (r.section.clone(), r.vary.clone());
                     // Its surfaces over its parts, then its mud and rock.
                     let over: Vec<_> = (r.surfaces.iter().zip(&ROAD_PORTS[8..]))
                         .map(|(s, port)| (*port, Some(s.layer)))
@@ -330,6 +333,16 @@ impl Recipe {
                             overlay = paint_step(&mut g, w, layer, &overlay)?;
                         }
                     }
+                    let stage = BesideStage {
+                        section,
+                        vary,
+                        half,
+                        follows: beside.is_some(),
+                    };
+                    let mut inputs = vec![g.port(at, "lines")?];
+                    inputs.extend(beside);
+                    let near = g.add(stage, &inputs)?;
+                    beside = Some(g.port(near, "beside")?);
                     laid = Some([
                         g.port(at, "blocked")?,
                         g.port(at, "lines")?,
@@ -372,6 +385,7 @@ impl Recipe {
                         ridges: m.reads_gullies(),
                         rock: m.reads(Input::Rock),
                         rubble: m.reads(Input::Rubble),
+                        road: m.reads(Input::Road),
                         walls: walls.is_some() && m.reads(Input::Slope),
                         longer: size[0].max(size[1]),
                         reach: {
@@ -418,6 +432,9 @@ impl Recipe {
                                 .ok_or("materials: rock and rubble require a slopes stage")?;
                             inputs.push(made[slot]);
                         }
+                    }
+                    if stage.road {
+                        inputs.push(beside.ok_or("materials: road requires a roads stage")?);
                     }
                     let at = g.add(stage, &inputs)?;
                     for port in &PAGES[..pages] {

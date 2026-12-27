@@ -129,11 +129,15 @@ pub enum Input {
     /// its scree how coarse it lies (0 to 1, [`crate::steep::Made`]).
     Rock,
     Rubble,
+    /// Metres past the edge of the nearest road of the roads stages before
+    /// the materials ([`crate::pavement::Pavement::beside`]): 0 on it, 16 at
+    /// the most.
+    Road,
 }
 
 impl Input {
     /// Every input, in the order their breakup noises are seeded.
-    pub const ALL: [Input; 14] = [
+    pub const ALL: [Input; 15] = [
         Input::Height,
         Input::Slope,
         Input::Convexity,
@@ -148,6 +152,7 @@ impl Input {
         Input::Drainage,
         Input::Rock,
         Input::Rubble,
+        Input::Road,
     ];
 
     fn index(self) -> usize {
@@ -400,6 +405,19 @@ impl Road {
             columns: ROAD_COLUMNS.iter().map(|c| c.to_string()).collect(),
             data,
         }
+    }
+
+    /// It as laid over a terrain whose centre stands at `half`.
+    pub(crate) fn pavement(&self, half: [f64; 2]) -> Option<crate::pavement::Road> {
+        let stations: Vec<_> = (self.stations.iter())
+            .map(|s| {
+                let [x, y, z, d] = s.map(f64::from);
+                [x + half[0], y, z + half[1], d]
+            })
+            .collect();
+        let bridges = self.bridges.iter().map(|b| b.map(f64::from)).collect();
+        let section = self.section.clone();
+        crate::pavement::Road::new(&stations, bridges, section, &self.vary, &self.lies)
     }
 
     /// Moves it off its bridges as later steps moved the ground it was laid
@@ -734,20 +752,20 @@ fn moisture(
 /// reads, as a field (None for the rest). `given` holds, when a band reads
 /// them, the latest flow's samples gathered through each sample, the
 /// distance to water, scree, signed ridge map, the slope of the cliffs
-/// drawn over the ground, which stands for the ground's own, and the slopes
-/// step's bare rock and coarseness; `longer` the
+/// drawn over the ground, which stands for the ground's own, the slopes
+/// step's bare rock and coarseness, and the distance to a road; `longer` the
 /// terrain's longer
 /// extent in metres (moisture's noise scale).
 pub(crate) fn material_inputs(
     m: &Materials,
     lattice: &Lattice,
     height: &Field<f32>,
-    given: [Option<&Field<f32>>; 7],
+    given: [Option<&Field<f32>>; 8],
     longer: f32,
     seed: u32,
 ) -> Result<[Option<Field<f32>>; Input::ALL.len()], String> {
     use crate::analyse;
-    let [gathered, water, talus, ridges, walls, rock, rubble] = given;
+    let [gathered, water, talus, ridges, walls, rock, rubble, road] = given;
     let region = height.region;
     let cell = [lattice.spacing[0] as f32, lattice.spacing[1] as f32];
     let flow = |what: &str| {
@@ -791,6 +809,7 @@ pub(crate) fn material_inputs(
             Input::Rock | Input::Rubble => if input == Input::Rock { rock } else { rubble }
                 .ok_or("rock and rubble require a slopes stage")?
                 .clone(),
+            Input::Road => road.ok_or("road requires a roads stage")?.clone(),
             Input::Ridge | Input::Drainage => {
                 let map = ridges.ok_or("ridge and drainage require a gullies stage")?;
                 let sign = if input == Input::Ridge { 1.0 } else { -1.0 };

@@ -300,6 +300,13 @@ impl Recipe {
                             "stages[{i}]: rock and rubble require a slopes stage before materials"
                         ));
                     }
+                    if m.reads(Input::Road)
+                        && !self.steps[..i].iter().any(|s| matches!(s, Step::Roads(_)))
+                    {
+                        return Err(format!(
+                            "stages[{i}]: a band on road reads the distance to one; list a roads stage before the materials"
+                        ));
+                    }
                     if m.reads(Input::Talus) && !slumped {
                         return Err(format!(
                             "stages[{i}]: a band on talus reads the scree of a thermal stage; list one before the materials"

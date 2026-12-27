@@ -313,6 +313,7 @@ fn materials(m: &wire::MaterialsDesc) -> og_worldgen::terrain::Materials {
                             wire::MaterialInput::Drainage => Input::Drainage,
                             wire::MaterialInput::Rock => Input::Rock,
                             wire::MaterialInput::Rubble => Input::Rubble,
+                            wire::MaterialInput::Road => Input::Road,
                         },
                         range: [b.min, b.max],
                         fade: b.fade,

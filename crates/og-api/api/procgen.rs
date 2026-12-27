@@ -1258,6 +1258,8 @@ pub enum MaterialInput {
     rock,
     /// How coarse the scree under that rock lies (0 to 1): fine near the rock it fell from, blocks at its toe, 0 where none lies. Paint fine and coarse layers on it, and strew stones on the coarse one.
     rubble,
+    /// Metres past the edge of the nearest road of the roads stages before (0 on it, 16 at the most, as file.scatter's field road): the earth its wheels throw out, and the weeds and trodden grass that grow between that and the meadow. {input: 'road', max: 1.5, fade: 1.5, breakup: 0.8}. Not in a tiled world's detail.
+    road,
 }
 
 /// One condition of a material rule: its input inside [min, max], fading to nothing over `fade` beyond each end. `breakup` (in the input's unit) adds that input's own world-space noise first, so the edge wanders instead of tracing the field's contour; every band on one input shares its noise, so two rules meeting there move together.

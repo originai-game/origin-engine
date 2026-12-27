@@ -1273,6 +1273,8 @@ pub(super) struct MaterialsStage {
     /// coarse its scree lies.
     pub(super) rock: bool,
     pub(super) rubble: bool,
+    /// Whether a band reads the distance to the roads.
+    pub(super) road: bool,
     /// Whether a band reads the slope where cliffs are drawn over the ground.
     pub(super) walls: bool,
     /// The terrain's longer extent in metres: moisture's noise scale.
@@ -1289,13 +1291,13 @@ impl Stage for MaterialsStage {
     }
     fn reads(&self) -> &'static [&'static str] {
         // heights, then each of these when read, in this order.
-        const GIVEN: [&str; 7] = [
-            "gathered", "shore", "scree", "ridges", "wall", "bare", "coarse",
+        const GIVEN: [&str; 8] = [
+            "gathered", "shore", "scree", "ridges", "wall", "bare", "coarse", "beside",
         ];
-        static READS: [[&str; 8]; 128] = {
-            let mut reads = [["heights"; 8]; 128];
+        static READS: [[&str; 9]; 256] = {
+            let mut reads = [["heights"; 9]; 256];
             let mut set = 0;
-            while set < 128 {
+            while set < 256 {
                 let (mut n, mut k) = (1, 0);
                 while k < GIVEN.len() {
                     if set >> k & 1 == 1 {
@@ -1314,7 +1316,8 @@ impl Stage for MaterialsStage {
             | usize::from(self.ridges) << 3
             | usize::from(self.walls) << 4
             | usize::from(self.rock) << 5
-            | usize::from(self.rubble) << 6;
+            | usize::from(self.rubble) << 6
+            | usize::from(self.road) << 7;
         &READS[set][..=set.count_ones() as usize]
     }
     fn writes(&self) -> &'static [&'static str] {
@@ -1383,6 +1386,7 @@ impl Stage for MaterialsStage {
                 read(self.walls)?,
                 read(self.rock)?,
                 read(self.rubble)?,
+                read(self.road)?,
             ],
             self.longer,
             cx.seed,
@@ -1599,6 +1603,53 @@ impl Stage for RoadsStage {
         ];
         out.extend(done.marks.into_iter().map(Layer::F32));
         Ok(out)
+    }
+}
+
+/// Metres from each sample to the edge of the nearest road, of the roads
+/// step's and those before it.
+struct BesideStage {
+    section: crate::corridor::Section,
+    vary: crate::vary::Vary,
+    half: [f64; 2],
+    follows: bool,
+}
+
+impl Stage for BesideStage {
+    fn kind(&self) -> &'static str {
+        "beside"
+    }
+    fn reads(&self) -> &'static [&'static str] {
+        &["lines", "beside"][..1 + usize::from(self.follows)]
+    }
+    fn writes(&self) -> &'static [&'static str] {
+        &["beside"]
+    }
+    fn reach(&self) -> Reach {
+        Reach::Local(0)
+    }
+    fn params(&self, h: &mut StableHasher) {
+        self.section.params(h);
+        self.vary.params(h);
+        h.write_u64(self.half[0].to_bits());
+        h.write_u64(self.half[1].to_bits());
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let Layer::Table(lines) = i[0] else {
+            return Err("beside: the roads' lines are not a table".into());
+        };
+        let roads = super::Road::from_table(lines, &self.section, &self.vary, 0);
+        let laid = crate::pavement::Pavement::new(
+            (roads.iter())
+                .filter_map(|r| r.pavement(self.half))
+                .collect(),
+        );
+        let before = i.get(1).map(|l| l.f32()).transpose()?;
+        Ok(vec![Layer::F32(Field::from_fn(cx.region, |c, r| {
+            let at = cx.lattice.position(cx.region.index(c, r));
+            let near = laid.beside(at) as f32;
+            before.map_or(near, |b| near.min(b.at(c, r)))
+        }))])
     }
 }
 
