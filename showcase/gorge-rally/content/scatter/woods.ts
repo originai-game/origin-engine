@@ -41,7 +41,7 @@ export default file.scatter({
   stands: [{
     years: 260, seed: 7, step: 4, decay: 75,
     species: [{
-      forms: [{ kind: YOUNG, from: 0 }, { kind: TALL, from: 0.42 }, { kind: OLD, from: 0.86 }], log: LOG, stump: STUMP,
+      forms: [{ kind: YOUNG, from: 0, size: 0.25 }, { kind: TALL, from: 0.42 }, { kind: OLD, from: 0.86 }], log: LOG, stump: STUMP,
       habitat: [off(3.4), { field: "layer4", min: 0.6, max: 1, fade: 0.35 }], height: 15, crown: 3.4, growth: 34, life: 240, shade: 0.62, seeds: 0.35, arrival: 0.12, spread: 9, minScale: 0.62, maxScale: 1.3, tilt: 5, sink: 0.03,
     }, {
       // Beside it what cannot bear its shade, low and leafy to the ground: it closes the wood's edge and fills what storms opened.
@@ -66,7 +66,7 @@ export default file.scatter({
     ...[BOULDER, SLAB].map((kind) => ({ ...GREY, kind, seed: 28 + kind, radius: 22, density: [off(1.4), { field: "layer0", min: 0.4, max: 1, fade: 0.2 }] }) as const),
     { kind: LOG, seed: 40, radius: 9, priority: 1, density: [off(1.6), WOOD], minScale: 1.6, maxScale: 3.4, align: 0.95, sink: 0.05 },
     // Beech seedlings, knee-high thickets of them where the floor is not already taken.
-    { kind: YOUNG, seed: 48, radius: 0.9, footprint: 0.15, density: [off(0.9), WOOD], clusterScale: 9, clusterThreshold: 0.52, minScale: 0.025, maxScale: 0.1, scaleSkew: 0.8, tilt: 8 },
+    { kind: YOUNG, seed: 48, radius: 0.9, footprint: 0.15, density: [off(0.9), WOOD], clusterScale: 9, clusterThreshold: 0.52, minScale: 0.1, maxScale: 0.4, scaleSkew: 0.8, tilt: 8 },
     { kind: COPROSMA, seed: 44, radius: 2.6, footprint: 0.4, density: [off(0.7), WOOD], clusterScale: 17, clusterThreshold: 0.56, minScale: 0.5, maxScale: 1.4, scaleSkew: 0.4 },
     { kind: FERN, seed: 46, radius: 1.5, footprint: 0.3, density: [off(0.4), WOOD], clusterScale: 11, clusterThreshold: 0.54, minScale: 0.35, maxScale: 0.8, tilt: 8, align: 0.6 },
   ],
