@@ -23,7 +23,7 @@
 use super::PlantMesh;
 use super::crown::{Envelope, Space, ground};
 use super::desc::{
-    CrownShape, Growth, LEVELS, LeafShape, Lean, Leaves, MAX_BRANCHES, MAX_LEAVES, Plant, UNIT,
+    CrownShape, Growth, LEVELS, LeafShape, Lean, Leaves, MAX_BRANCHES, MAX_LEAVES, Plant,
 };
 use super::leaves::{Detail, grow_leaves};
 use super::outline::{Outline, VARIANTS, hull};
@@ -711,7 +711,7 @@ fn run(
             }
             origin += q * DVec3::Y * step;
             // Thin branches wander more (at most four times as much).
-            let units = radius / UNIT;
+            let units = radius / p.unit;
             let mut g = (1.0 / units.sqrt()).clamp(1.0, 4.0) * l.gnarliness;
             if bud.level == 0 {
                 // Its leader dead or outgrown, the stem goes on crooked.

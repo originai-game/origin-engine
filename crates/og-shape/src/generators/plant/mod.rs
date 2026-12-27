@@ -413,6 +413,27 @@ mod tests {
         }
     }
 
+    /// Ways this could fail: a thin stem gives way to its force like a twig,
+    /// so the slight plants of a set bend over, or a sapling of a kind does.
+    #[test]
+    fn a_slight_stem_stands_as_straight_as_a_stout_one() {
+        let lean = |p: &Plant| {
+            let sk = grow::grow(p, &skeleton::check(p).unwrap()).unwrap();
+            let s = &sk.limbs[0].sections;
+            let way = s[s.len() - 1].origin - s[0].origin;
+            way.with_y(0.0).length() / way.y
+        };
+        let mut p = Kind::Pine.plant().0;
+        let stout = lean(&p);
+        for l in &mut p.level {
+            l.length *= 0.3;
+        }
+        p.level[0].radius *= 0.25;
+        p.unit *= 0.25;
+        let slight = lean(&p);
+        assert!((slight - stout).abs() < 0.02, "{slight}, {stout}");
+    }
+
     /// Ways this could fail: a branch's rows are read and its twigs still
     /// leave it all round, or their turns to the light tilt the spray.
     #[test]

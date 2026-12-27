@@ -366,6 +366,10 @@ pub struct Plant {
     /// strength: a conifer's drooping boughs) and how fast.
     pub force_direction: DVec3,
     pub force_strength: f64,
+    /// How many metres of thickness its wander and its force are told for
+    /// ([`UNIT`]): a kind grown thinner or stouter than it is told takes as
+    /// much less or more, and keeps its shape.
+    pub unit: f64,
     pub crown: Crown,
     pub bark: Bark,
     pub canopy: Canopy,
@@ -527,6 +531,7 @@ impl Default for Plant {
             ],
             force_direction: DVec3::Y,
             force_strength: 0.015,
+            unit: UNIT,
             crown: Crown::default(),
             bark: Bark::default(),
             canopy: Canopy::Leaves,
@@ -654,6 +659,7 @@ impl Plant {
             );
         }
         range("force strength", self.force_strength, -2.0, 2.0)?;
+        range("unit", self.unit, 1e-6, 100.0)?;
         range("crown density", self.crown.density, 0.0, 1.0)?;
         range("crown competition", self.crown.competition, 0.0, 1.0)?;
         range("crown fill", self.crown.fill, 0.0, 1.0)?;
