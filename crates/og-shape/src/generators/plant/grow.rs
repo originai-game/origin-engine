@@ -222,6 +222,8 @@ struct Bud {
     sway: Sway,
     authored: Option<usize>,
     parent: Option<(usize, f64)>,
+    /// A conifer's leader, which stands up whatever its boughs bend to.
+    leads: bool,
     /// It and all it bears are dead.
     dead: bool,
 }
@@ -345,7 +347,8 @@ fn spread_whorls(
         let lo = t * count / tiers;
         let hi = (t + 1) * count / tiers;
         let n = hi - lo;
-        let tier_at = start + (t as f64 + 0.5) * tier_step;
+        // No two years grew the stem alike.
+        let tier_at = start + (t as f64 + 0.5 + rng.range(-0.3, 0.3)) * tier_step;
         let base_round = offset + t as f64 * golden;
         for j in 0..n {
             let at = (tier_at + rng.range(-0.18, 0.18) * tier_step).clamp(start, 0.99);
@@ -541,6 +544,9 @@ pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
     }
 }
 
+/// A conifer's leader, as a share of its stem's length.
+const LEADER: f64 = 0.035;
+
 /// About how far (m) a weeping crown's hanging limb arches before it
 /// hangs straight down.
 const HANG: f64 = 1.4;
@@ -636,6 +642,7 @@ fn run(
         },
         authored: authored.map(|_| 0),
         parent: None,
+        leads: false,
         dead: loss.dead >= 1.0,
     });
     let mut limbs: Vec<Limb> = Vec::new();
@@ -717,7 +724,7 @@ fn run(
             let up = q * DVec3::Y;
             let axis = up.cross(target);
             let sin_full = axis.length();
-            if sin_full > 1e-6 && p.force_strength != 0.0 {
+            if sin_full > 1e-6 && p.force_strength != 0.0 && !bud.leads {
                 let full = double::atan2(sin_full, up.dot(target));
                 let by = (p.force_strength / units).clamp(-(std::f64::consts::PI - full), full);
                 q = turn(axis / sin_full, by) * q;
@@ -837,6 +844,32 @@ fn run(
                 sway: child_sway(end.0, end.2),
                 authored: None,
                 parent: Some((me, end.2)),
+                leads: false,
+                dead: bud.dead,
+            });
+        }
+        // A conifer's leader: the year's shoot its stem ends in, needles all
+        // along it.
+        if p.growth == Growth::Evergreen
+            && bud.level == 0
+            && levels > 0
+            && authored.is_none()
+            && whole == 1.0
+            && old.rounding < 1.0
+        {
+            let c = p.level[levels];
+            queue.push_back(Bud {
+                origin: end.0,
+                q: end.1,
+                length: LEADER * l.length * (1.0 - old.rounding),
+                radius: end.2,
+                level: levels,
+                sections: c.sections.max(1),
+                segments: c.segments.max(3),
+                sway: child_sway(end.0, end.2),
+                authored: None,
+                parent: Some((me, end.2)),
+                leads: true,
                 dead: bud.dead,
             });
         }
@@ -851,7 +884,7 @@ fn run(
             let twig = Twig {
                 limb: me,
                 scale: if p.growth == Growth::Evergreen {
-                    0.65 + 0.35 * parent_scale
+                    0.5 + 0.5 * parent_scale
                 } else {
                     1.0
                 },
@@ -901,6 +934,7 @@ fn run(
                     sway: child_sway(b.path[0], b.radii[0]),
                     authored: Some(child),
                     parent: Some((me, at_parent)),
+                    leads: false,
                     dead: false,
                 });
             }
@@ -939,9 +973,17 @@ fn run(
                     &mut rng,
                 )
             };
+            // A whorl grows as well as its year was, each a different one.
+            let tiers = if whorled {
+                places.len().div_ceil(per_whorl)
+            } else {
+                0
+            };
+            let years: Vec<f64> = (0..tiers).map(|_| vigour.range(0.68, 1.08)).collect();
+            let grown = places.len();
             // Those the stand's shade has killed are gone from the stem.
             let bole = if bud.level == 0 { bole(p) } else { 0.0 };
-            for (at, s, round) in places {
+            for (i, (at, s, round)) in places.into_iter().enumerate() {
                 // Of the stem as it stood whole.
                 let at = at * whole;
                 if bud.level == 0 && loss.broken > 0.0 && losing.next_f64() < loss.broken {
@@ -1000,7 +1042,10 @@ fn run(
                     continue;
                 }
                 let angle = if whorled {
+                    // The youngest still reach up beside the leader.
+                    let rising = 48.0 * (1.0 - old.rounding) * up * up;
                     (c.angle + 11.0 - 30.0 * at + vigour.range(-7.0, 7.0)
+                        - rising
                         - 35.0 * old.rounding * up * up)
                         .clamp(0.0, 175.0)
                 } else if p.growth == Growth::Rosette && bud.level == 0 {
@@ -1023,14 +1068,15 @@ fn run(
                             let broad = 1.2 * (1.0 - 0.92 * (foot + 0.2 * (1.0 - foot)));
                             let off = (up - 0.35) / 0.75;
                             let dome = broad * (1.0 - off * off).max(0.0).sqrt();
-                            let spire = 1.0 - 0.92 * at;
+                            let spire = 1.0 - 0.97 * at;
                             (spire + old.rounding * (dome - spire))
-                                * vigour.range(0.72, 1.12)
+                                * vigour.range(0.78, 1.12)
+                                * years[((i + 1) * tiers - 1) / grown]
                                 * (1.0 + old.rounding * ageing.range(-0.5, 0.35))
                         } else if bud.level == 0 {
                             1.0 - 0.88 * at
                         } else {
-                            (0.22 + 0.78 * parent_scale) * (1.0 - 0.65 * at)
+                            (0.08 + 0.92 * parent_scale) * (1.0 - 0.8 * at)
                         }
                     } else {
                         1.0
@@ -1099,6 +1145,7 @@ fn run(
                     sway: child_sway(s.origin, radius),
                     authored: None,
                     parent: Some((me, s.radius)),
+                    leads: false,
                     dead,
                 });
             }
