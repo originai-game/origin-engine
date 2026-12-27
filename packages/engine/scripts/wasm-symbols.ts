@@ -1,5 +1,5 @@
-// Shipping keeps the bindgen instructions unchanged. Only the optional name
-// section moves to the separate, matching named module for offline symbolication.
+// Shipping keeps the named module's instructions unchanged. Only the optional
+// name section moves to the separate, matching named module for offline symbolication.
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
