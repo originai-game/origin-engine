@@ -24,6 +24,9 @@ pub struct Herbs {
     pub stems: u32,
     /// Leaves to a plant.
     pub leaves: u32,
+    /// Leaves, and stems for twigs, that fell and lie strewn over the card,
+    /// seen from above.
+    pub fallen: bool,
     /// A leaf's length as a share of the plant's height, its width as a
     /// share of its length.
     pub length: f64,
@@ -113,6 +116,38 @@ const STEM: f64 = 0.009;
 /// corners and its last two are, and whether it is of a spike.
 type Quad = ([DVec3; 4], [[f64; 2]; 4], [f64; 2], bool);
 
+/// Leaves and twigs lying flat every way over a unit square, one on another.
+fn strew(d: &Herbs, rng: &mut Rng, quads: &mut Vec<Quad>) {
+    let (tip, level) = double::sin_cos(ABOVE);
+    // A place of the card, `up` towards the eye.
+    let lies = |x: f64, y: f64, up: f64| DVec3::new(x, y * level + up * tip, up * level - y * tip);
+    let mut lay = |long: f64, half: f64, uvs: [[f64; 2]; 4], lit: f64, up: f64, rng: &mut Rng| {
+        let (sin, cos) = double::sin_cos(rng.range(0.0, double::TAU));
+        let reach = 0.5 - 0.5 * long;
+        let (x, y) = (rng.range(-reach, reach), rng.range(-reach, reach) + 0.5);
+        let at = |along: f64, across: f64| {
+            let (a, b) = (along * long, across * half);
+            lies(x + a * cos - b * sin, y + a * sin + b * cos, up)
+        };
+        let corners = [at(-0.5, -1.0), at(-0.5, 1.0), at(0.5, 1.0), at(0.5, -1.0)];
+        quads.push((corners, uvs, [lit * rng.range(0.8, 1.0), lit], false));
+    };
+    for i in 0..d.stems {
+        let rib = variant_uv(i % 4, [0.5, 0.5]).map(f64::from);
+        lay(rng.range(0.25, 0.6), 0.6 * STEM, [rib; 4], 0.7, 0.0, rng);
+    }
+    for i in 0..d.leaves {
+        let picture = rng.next_u32() % 4;
+        let uv = |x: f64, y: f64| variant_uv(picture, [x, y]).map(f64::from);
+        let long = d.length * rng.range(0.7, 1.2);
+        // Some lie on edge or curled, narrower than they are.
+        let half = 0.5 * d.width * long * rng.range(0.45, 1.0);
+        let uvs = [uv(0.0, 0.0), uv(1.0, 0.0), uv(1.0, 1.0), uv(0.0, 1.0)];
+        let up = 0.01 + 0.1 * f64::from(i) / f64::from(d.leaves);
+        lay(long, half, uvs, rng.range(0.5, 1.0), up, rng);
+    }
+}
+
 fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
     let mut quads: Vec<Quad> = Vec::new();
     // A stalk faces the eye whichever way it runs, thinner to its end, and
@@ -141,10 +176,13 @@ fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
             (foot, foot + DVec3::Y * high + out * rng.range(0.03, 0.25))
         })
         .collect();
-    for &(foot, top) in &stems {
-        quads.push(stalk(foot, top, STEM, 0, 0.9));
+    if !d.fallen {
+        quads.extend((stems.iter()).map(|&(foot, top)| stalk(foot, top, STEM, 0, 0.9)));
     }
-    for i in 0..d.leaves {
+    if d.fallen {
+        strew(d, rng, &mut quads);
+    }
+    for i in 0..if d.fallen { 0 } else { d.leaves } {
         // Old leaves low and spread, young ones high and upright.
         let young = (f64::from(i) + rng.next_f64()) / f64::from(d.leaves);
         let (sin, cos) = double::sin_cos(turn + 2.4 * f64::from(i) + rng.range(-0.4, 0.4));
@@ -186,7 +224,7 @@ fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
         }
     }
     for &(foot, top) in &stems {
-        if d.spike <= 0.0 {
+        if d.spike <= 0.0 || d.fallen {
             break;
         }
         // Florets wound round the stem's end, smaller to its tip.
@@ -253,6 +291,7 @@ mod tests {
             texels: 96,
             stems: 0,
             leaves: 16,
+            fallen: false,
             length: 0.52,
             width: 0.55,
             droop: 0.6,
@@ -288,6 +327,7 @@ mod tests {
                 texels: 256,
                 stems,
                 leaves: 9,
+                fallen: false,
                 length: 0.4,
                 width: 0.6,
                 droop: 0.5,

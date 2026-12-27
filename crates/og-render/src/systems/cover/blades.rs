@@ -112,7 +112,8 @@ pub struct Grass {
     pub width: f32,
     /// How far blades droop along their length, 0..1.
     pub curve: f32,
-    /// How far blades lean at rest along their face, as a share of height.
+    /// How far blades lean at rest along their face, as a share of height;
+    /// far past 1 they lie on the ground, as fallen leaves do.
     pub lean: f32,
     /// The clumps' size (m), how far blades lean out from their clump's
     /// centre, and how far they are pulled in towards it (tufts), 0..1.
@@ -146,6 +147,10 @@ pub struct Grass {
     pub tip_width: f32,
     /// Each blade is two, crossed at a right angle.
     pub crossed: bool,
+    /// Low growth among taller fields: it casts no shadow of its own, bends
+    /// in fewer steps, and ends where it is too small to see, not with the
+    /// meadow.
+    pub undergrowth: bool,
     /// The card each blade is cut from: its colour over the blade's own,
     /// its alpha the blade's outline, `variants` tiles of equal width side
     /// by side (`None`: a plain blade).
@@ -210,6 +215,7 @@ impl Default for Grass {
             recovery: 4.0,
             tip_width: 0.0,
             crossed: false,
+            undergrowth: false,
             texture: None,
             variants: 1,
             variant_by_clump: false,

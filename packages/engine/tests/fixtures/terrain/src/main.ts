@@ -3,7 +3,7 @@
 // cuts a pit into it (R6's holes):
 //   og run packages/engine/tests/fixtures/terrain --size 1280x720 --out og-out \
 //     --commands "wait:0.2;screenshot:hill.png;wait:0.1;hole:20:20:4;wait:0.3;screenshot:hole.png;wait:0.1;quit"
-// `grass` grows a default og.GroundCover (blades) over it, and `wind` blows og.Wind (R6's grass):
+// `grass` grows a default og.GroundCover (a meadow) over it, and `wind` blows og.Wind (R6's grass):
 //   og run packages/engine/tests/fixtures/terrain --size 1280x720 --out og-out \
 //     --commands "wait:0.2;grass;wait:0.2;screenshot:grass.png;wait:0.1;wind:6;wait:0.5;screenshot:grass-wind.png;wait:0.1;quit"
 import { og, type World } from "@origingame/engine";

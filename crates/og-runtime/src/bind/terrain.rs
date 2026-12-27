@@ -44,6 +44,7 @@ use std::sync::Arc;
 
 mod stamp;
 
+mod community;
 mod draw;
 mod edit;
 pub(crate) mod ground;
@@ -239,6 +240,8 @@ pub(crate) struct TerrainState {
     pub drawn: BTreeSet<usize>,
     /// The terrain (load index) each og.Terrain's entity showed last.
     pub showing: BTreeMap<u64, usize>,
+    /// What the herbs of a cover without a form wear, drawn with the first.
+    pub meadow: Option<community::Pictures>,
     /// The seabeds made from these terrains (og.Sea.seabed), for the
     /// tick and the frame.
     pub shores: crate::bind::seabed::Shores,

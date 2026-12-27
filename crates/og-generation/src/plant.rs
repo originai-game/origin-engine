@@ -485,6 +485,7 @@ pub fn og_procgen_herb_cards(desc: Option<&[u8]>) -> Result<wire::PlantImage, St
         texels: d.texels,
         stems: d.stems,
         leaves: d.leaves,
+        fallen: false,
         length: f64::from(d.leaf_length),
         width: f64::from(d.leaf_width),
         droop: f64::from(d.droop),

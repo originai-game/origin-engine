@@ -131,7 +131,9 @@ impl GrassRenderer {
         ];
         for (gi, d) in scene.world.grass.iter().enumerate() {
             let g = d.grass;
-            let distance = if g.texture.is_some() {
+            let distance = if g.undergrowth {
+                budget.undergrowth_reach(&g, focal)
+            } else if g.texture.is_some() {
                 budget.cards_reach(&g, focal, meadow)
             } else {
                 meadow
@@ -167,7 +169,10 @@ impl GrassRenderer {
             {
                 continue;
             }
-            let cast = budget.blade_cascades > 0 && scene.lighting.light.cast_shadows && sun_on;
+            let cast = !g.undergrowth
+                && budget.blade_cascades > 0
+                && scene.lighting.light.cast_shadows
+                && sun_on;
             let blades = g.density * budget.blade_density;
             // With its shadow: the box swept along the sun's reach.
             let shadow = reach * g.tallest() * f32::from(u8::from(cast));
@@ -615,7 +620,11 @@ impl GrassRenderer {
                 dry_color,
                 variation,
                 rows: [
-                    rows[0],
+                    if g.undergrowth {
+                        rows[0].min(3)
+                    } else {
+                        rows[0]
+                    },
                     rows[1],
                     rows[2],
                     if cast { budget.blade_cascades } else { 0 },
@@ -756,7 +765,7 @@ impl GrassRenderer {
                 // a blade there reaches up to its length towards the
                 // camera and throws its shadow `shadow` further.
                 shades_from: lod.lod_start.map(|d| {
-                    let blade = g.tallest() * (1.0 + g.lean.abs() + g.clump_lean.abs());
+                    let blade = g.tallest() * (1.0 + g.lean.abs().min(1.0) + g.clump_lean.abs());
                     d - lod.band * 0.5 - blade - shadow.length()
                 }),
             });
