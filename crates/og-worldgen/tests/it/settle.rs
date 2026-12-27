@@ -38,6 +38,7 @@ fn hillside_roads() -> Roads {
                 ford: 3.0,
                 bridge: 0.0,
                 bridge_cost: 8.0,
+                radius: 6.0,
             },
             loops: 0.0,
             simplify: 1.0,
@@ -577,4 +578,110 @@ fn a_given_road_fords_and_bridges_the_water_it_meets() {
     assert!((at(40.0) - 50.0).abs() < 0.05, "road at {}", at(40.0));
     roads.network.cost.bridge = 10.0;
     assert!(run(&roads).err().unwrap().contains("cost.bridge"));
+}
+
+/// The tightest bend within `reach` metres of `at` in the way from one road
+/// through it to another, over steps of a metre: the radius of the circle
+/// through three.
+fn bend_through(at: [f64; 2], reach: f64, a: &Road, b: &Road) -> f64 {
+    let from = |road: &Road| {
+        let mut s: Vec<[f64; 2]> = (road.stations.iter())
+            .map(|s| [f64::from(s[0]), f64::from(s[2])])
+            .collect();
+        let far = |p: &[f64; 2]| hypot(p[0] - at[0], p[1] - at[1]);
+        if far(&s[0]) > far(&s[s.len() - 1]) {
+            s.reverse();
+        }
+        assert!(far(&s[0]) < 2.0, "ends {:?} off {at:?}", s[0]);
+        let (mut out, mut gone, mut next) = (vec![s[0]], 0.0, 1.0);
+        for w in s.windows(2) {
+            let len = hypot(w[1][0] - w[0][0], w[1][1] - w[0][1]);
+            while next <= gone + len && next <= reach {
+                let t = (next - gone) / len;
+                out.push([0, 1].map(|k| w[0][k] + (w[1][k] - w[0][k]) * t));
+                next += 1.0;
+            }
+            gone += len;
+        }
+        out
+    };
+    let line: Vec<[f64; 2]> = (from(a).into_iter().rev())
+        .chain(from(b).into_iter().skip(1))
+        .collect();
+    (line.windows(3))
+        .map(|w| {
+            let side = |i: usize, j: usize| hypot(w[j][0] - w[i][0], w[j][1] - w[i][1]);
+            let twice = (w[1][0] - w[0][0]) * (w[2][1] - w[0][1])
+                - (w[1][1] - w[0][1]) * (w[2][0] - w[0][0]);
+            side(0, 1) * side(1, 2) * side(0, 2) / (2.0 * twice.abs()).max(1e-9)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// Three places over low hills, joined by a road under 13 %: the way to the
+/// middle one and the way on from it both lie to its west.
+fn lane() -> (Roads, NoiseSource) {
+    let mut roads = hillside_roads();
+    roads.points = vec![[-215.0, -190.0], [40.0, 10.0], [215.0, 180.0]];
+    roads.sites = None;
+    roads.network.cost.step = 1;
+    roads.network.cost.reach = 4;
+    roads.network.cost.grade = 0.13;
+    roads.network.simplify = 1.5;
+    roads.section.parts[0].width = 1.1;
+    roads.section.parts[1].width = 0.5;
+    let hills = NoiseSource {
+        height: [0.0, 42.0],
+        octaves: 5,
+        frequency: 2.0,
+        lacunarity: 2.0,
+        gain: 0.42,
+        warp: 0.0,
+        mask: Mask::None,
+    };
+    (roads, hills)
+}
+
+/// Two roads that end at a place run on into one another there, by no
+/// tighter a bend than `cost.radius`, whichever way each comes to it; where
+/// that leaves no room, the place is named. Roads already in line stay so.
+#[test]
+fn roads_run_on_through_the_places_they_join() {
+    let run = |(roads, noise): (Roads, NoiseSource)| {
+        let recipe = Recipe {
+            columns: 241,
+            rows: 241,
+            size: [480.0, 480.0],
+            seed: 11,
+            sea: None,
+            control: None,
+            holes: None,
+            source: Source::Noise(noise),
+            steps: vec![Step::Roads(roads)],
+        };
+        recipe
+            .run(&mut NoStore, &mut |_, _| {})
+            .map(|out| out.roads)
+    };
+    let roads = run(lane()).unwrap();
+    assert_eq!(roads.len(), 2);
+    let bend = bend_through([40.0, 10.0], 20.0, &roads[0], &roads[1]);
+    assert!(bend > 5.8, "a bend of {bend:.2} m");
+
+    let (mut wide, hills) = lane();
+    wide.network.cost.radius = 300.0;
+    let refused = run((wide, hills)).unwrap_err();
+    assert!(
+        refused.contains("(40.0, 10.0)") && refused.contains("300.0 m"),
+        "{refused}"
+    );
+
+    let (mut straight, mut flat) = lane();
+    straight.points = vec![[-200.0, 20.0], [0.0, 20.0], [200.0, 20.0]];
+    flat.height = [0.0, 0.0];
+    let roads = run((straight, flat)).unwrap();
+    assert_eq!(roads.len(), 2);
+    for s in roads.iter().flat_map(|r| &r.stations) {
+        assert!((s[2] - 20.0).abs() < 1e-3, "{s:?} off the line");
+    }
 }
