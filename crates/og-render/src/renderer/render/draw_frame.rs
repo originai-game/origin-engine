@@ -501,7 +501,9 @@ mod tests {
     }
 
     /// A browser plans a frame while its pipelines compile, and leaves it:
-    /// the ground, its cover field and its grass are then as empty as before.
+    /// the ground, its cover field, its grass and its scattered copies are
+    /// then as empty as before, and the wind, the tracks and the cloth are
+    /// still to run.
     #[test]
     #[ignore = "requires GPU"]
     fn what_a_frame_planned_and_left_was_to_write_the_next_one_does() {
@@ -526,6 +528,66 @@ mod tests {
                 ..Default::default()
             },
         });
+        let mesh = scene.add_mesh(crate::shapes::cuboid(glam::Vec3::splat(0.2)));
+        let material = scene.add_standard_material(StandardMaterial::default());
+        // More of them than a frame places of what comes into reach.
+        scene.world.scatters.push(crate::ScatterDraw {
+            id: 0,
+            terrain: 0,
+            mesh,
+            material,
+            scatter: crate::TerrainScatter {
+                density: 40.0,
+                ..Default::default()
+            },
+            impostor: None,
+            with: None,
+            lods: Default::default(),
+            lod_materials: Default::default(),
+            instances: None,
+        });
+        scene.atmosphere.wind = Some(crate::Wind {
+            strength: 1.0,
+            ..Default::default()
+        });
+        scene.atmosphere.grass_pushers.push(crate::GrassPusher {
+            entity: 1,
+            position: glam::Vec3::new(-14.0, 0.0, 0.0),
+            radius: 3.0,
+            height: 8.0,
+            strength: 1.0,
+        });
+        // A sheet held along one side, which hangs once it has run.
+        let (columns, rows) = (12, 12);
+        let mut sheet = crate::MeshData::default();
+        for i in 0..columns * rows {
+            let (x, z) = ((i % columns) as f32, (i / columns) as f32);
+            sheet.vertices.push(crate::Vertex {
+                position: [x * 0.5 - 14.0, 6.0, z * 0.5 - 3.0],
+                normal: [0.0, 1.0, 0.0],
+                ..Default::default()
+            });
+        }
+        for i in 0..(columns - 1) * (rows - 1) {
+            let a = i / (columns - 1) * columns + i % (columns - 1);
+            let (b, c, d) = (a + 1, a + columns, a + columns + 1);
+            sheet.indices.extend([a, c, b, b, c, d]);
+        }
+        let cloth = scene.add_mesh(sheet.clone());
+        assert!(scene.set_simulation_surface(
+            cloth,
+            sheet,
+            crate::SimulationSurface::Cloth { columns, rows }
+        ));
+        assert!(scene.set_visual_body(
+            cloth,
+            Some(std::sync::Arc::new(crate::VisualBody {
+                pinned: (0..columns).collect(),
+                ..Default::default()
+            }))
+        ));
+        scene.add_instance(cloth, material, glam::Mat4::IDENTITY);
+        scene.frame.tick = 100;
         scene.frame.camera = crate::Camera {
             position: glam::Vec3::new(-20.0, 6.0, 0.0),
             target: glam::Vec3::new(10.0, 0.0, 4.0),
@@ -544,6 +606,9 @@ mod tests {
             }
             for _ in 0..4 {
                 renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+                // A capture places them all: ask of the frames before it.
+                let scatter = renderer.world.scatter.get().unwrap();
+                assert!(!scatter.placement_pending, "left: {left}");
             }
             let shot = renderer.capture_frame(&scene, 0, 0).unwrap().1;
             let wait = std::time::Duration::from_secs(60);

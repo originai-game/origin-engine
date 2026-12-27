@@ -104,6 +104,9 @@ pub(crate) struct Trample {
     last: Option<(u64, IVec2)>,
     /// Where each pusher pressed at the last step (its entity, absolute).
     stood: Vec<(u64, DVec3)>,
+    /// `last` and `stood` once this frame's steps are recorded: a frame
+    /// planned and left leaves them to the next.
+    pending: Option<((u64, IVec2), Vec<(u64, DVec3)>)>,
     steps: u32,
     /// This frame's map for the fields: its min corner from the scene's
     /// origin (x, z), cell, cells a side (0: nothing pressed).
@@ -231,6 +234,7 @@ impl Trample {
             view,
             last: None,
             stood: Vec::new(),
+            pending: None,
             steps: 0,
             grid: [0.0; 4],
         }
@@ -343,6 +347,7 @@ impl Trample {
         scene: &crate::RenderScene,
     ) {
         self.steps = 0;
+        self.pending = None;
         let wanted = !scene.atmosphere.grass_pushers.is_empty() || self.last.is_some();
         let vegetation = !scene.world.grass.is_empty() || !scene.world.scatters.is_empty();
         // Snow or sand lying on a terrain keeps a track.
@@ -426,8 +431,8 @@ impl Trample {
         }
         crate::traffic::write_buffer(queue, &uniform, 0, &bytes);
         self.steps = count as u32;
-        self.last = Some((first + count - 1, cell));
-        self.stood = pushers.iter().map(|(p, at)| (p.entity, *at)).collect();
+        let stood = pushers.iter().map(|(p, at)| (p.entity, *at)).collect();
+        self.pending = Some(((first + count - 1, cell), stood));
     }
 
     /// Whether the trample map has GPU compute steps to encode this frame.
@@ -437,10 +442,14 @@ impl Trample {
     }
 
     /// Records this frame's steps, before the grass generates.
-    pub(crate) fn encode(&self, encoder: &mut crate::Encoder) {
+    pub(crate) fn encode(&mut self, encoder: &mut crate::Encoder) {
         let Some(gpu) = self.gpu.as_ref().filter(|_| self.steps > 0) else {
             return;
         };
+        if let Some((last, stood)) = self.pending.take() {
+            self.last = Some(last);
+            self.stood = stood;
+        }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("grass trample"),
             timestamp_writes: None,
