@@ -273,6 +273,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/textures/container.jpg",
+      "sha256": "1eac342ec9b8e0e9417394e424e045ea543aef05f187e36163c063769cb519d1",
+      "size": 355502,
+      "visibility": "public"
+    },
+    {
       "path": "assets/ui/band.png",
       "sha256": "eb29936150895cd8bf3a12c4e2cf44dab9aa6c90c65a59c7f39d84efe44c94b0",
       "size": 457641,
