@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { encodeBundleManifest, MANIFEST_FILE } from "../src/bundle-manifest.ts";
 import { installFetcher, preloadBundle } from "../src/web/boot.ts";
 import type { WebExtras } from "../src/web/host.ts";
-import { downloadsOf } from "../src/node/web-build.ts";
+import { downloadsOf, serviceWorkerLists } from "../src/node/web-build.ts";
 
 declare const Bun: {
   serve(options: { port: number; fetch(request: Request): Response | Promise<Response> }): { port: number; stop(force: boolean): void };
@@ -184,11 +184,16 @@ test("a font face passes the default UI's pictures still on their way", async ()
   }
 });
 
-test("the service worker installs without a capability module, never without an engine file", async () => {
+test("offline play keeps the default UI's pictures, and installs without one", () => {
+  const lists = serviceWorkerLists(["game.js", "cooked/a.ogb", "cooked/check.svg.later.ogb", "cooked/sans.face.ogb", "cooked/coin.svg.later.ogb"], new Set(), new Set(["cooked/coin.svg.later.ogb"]));
+  expect(lists).toEqual({ files: ["./", "game.js", "cooked/a.ogb", "cooked/coin.svg.later.ogb"], lazy: ["cooked/sans.face.ogb"], optional: ["cooked/check.svg.later.ogb"], single: [], lanes: [] });
+});
+
+test("the service worker keeps what the page used, and installs without a capability module, never without an engine file", async () => {
   const built = await Bun.build({ entrypoints: [new URL("../shell/sw.ts", import.meta.url).pathname], target: "browser", format: "iife" });
   const code = await built.outputs[0]!.text();
   /** Installs a build whose files are `lists` where the server has only `served`; what it then answers for `asked`. */
-  const install = async (lists: Record<string, unknown>, served: Set<string>, asked: string) => {
+  const install = async (lists: Record<string, unknown>, served: Set<string>, asked: string, used: string[] = []) => {
     const server = Bun.serve({ port: 0, fetch: (req) => {
       const path = new URL(req.url).pathname;
       return served.has(path) ? new Response(path) : new Response("missing", { status: 404 });
@@ -211,6 +216,8 @@ test("the service worker installs without a capability module, never without an 
       new Function("OG_SW", "globalThis", "caches", code)({ version: "1", ...lists }, worker, { open: async () => cache, keys: async () => [] });
       on.get("install")!({ waitUntil: (p: Promise<unknown>) => { done = p; } });
       await done;
+      on.get("message")!({ data: { type: "og-cache", files: used.map((f) => root + f) }, waitUntil: (p: Promise<unknown>) => { done = p; } });
+      await done;
       const cached = [...kept.keys()].map((u) => new URL(u).pathname);
       let answer: Promise<Response> | undefined;
       on.get("fetch")!({ request: new Request(new URL(asked, root)), respondWith: (r: Promise<Response>) => { answer = r; } });
@@ -224,5 +231,8 @@ test("the service worker installs without a capability module, never without an 
   expect(all).toEqual({ cached: ["/game.js", "/engine.wasm", "/cap.wasm", "/og-sw-index.json"], status: 200 });
   const without = await install(lists, new Set(["/game.js", "/engine.wasm"]), "cap.wasm");
   expect(without).toEqual({ cached: ["/game.js", "/engine.wasm", "/og-sw-index.json"], status: 404 });
+  // A font the page fetched before the worker was there, and a file that is not the build's.
+  const visited = await install({ ...lists, lazy: ["sans.face.ogb", "serif.face.ogb"] }, new Set(["/game.js", "/engine.wasm", "/cap.wasm", "/sans.face.ogb", "/other"]), "sans.face.ogb", ["sans.face.ogb", "other"]);
+  expect(visited).toEqual({ cached: ["/game.js", "/engine.wasm", "/cap.wasm", "/og-sw-index.json", "/sans.face.ogb"], status: 200 });
   await expect(install(lists, new Set(["/game.js", "/cap.wasm"]), "game.js")).rejects.toThrow("engine.wasm");
 });

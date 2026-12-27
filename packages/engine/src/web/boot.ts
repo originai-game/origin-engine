@@ -564,14 +564,16 @@ export function installTranscoder(
 /**
  * What the engine's fetcher does with a file it asks for after the boot: it
  * is handed over as fetched, against its bundle's integrity when it has one.
- * `landed` is told each time none is left on its way.
+ * `landed` is told each time none is left on its way. Answers the paths handed
+ * over so far, for the service worker that was not there to keep them.
  */
 export function installFetcher(
   glue: WebExtras,
   integrity: Readonly<Record<string, string>> | null = null,
   preloadedByDir: Readonly<Record<string, Readonly<Record<string, string>>>> = {},
   landed: () => void = () => {},
-): void {
+): ReadonlySet<string> {
+  const fetched = new Set<string>();
   const put = (path: string, bytes: Uint8Array, pin?: string) => glue.og_web_put_file(path, bytes, pin);
   let fetching = 0;
   // The default UI's pictures and sounds, dozens asked for at once, come one
@@ -610,6 +612,7 @@ export function installFetcher(
             // One that does not parse fails its bundle in the engine.
           }
         }
+        fetched.add(path);
         return put(path, bytes, pin);
       })
       .catch((e: unknown) => {
@@ -621,6 +624,7 @@ export function installFetcher(
       });
     if (lane >= 0) ui[lane] = done;
   });
+  return fetched;
 }
 
 /** Copies only when backed by a SharedArrayBuffer (rejected by `new Blob`). */

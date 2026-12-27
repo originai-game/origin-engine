@@ -59,6 +59,8 @@ export class Run {
   canvasReplaced = false;
   rendering = false;
   playing = false;
+  /** The files the engine asked for after the boot and got (boot.ts `installFetcher`). */
+  fetched: ReadonlySet<string> = new Set();
   /** The page's loading screen covers the canvas: a frame for it prepares and draws nothing (og-render `set_covered`). */
   covered = false;
   /** A manual clock has taken over; the play gate no longer has idle time. */
