@@ -496,10 +496,16 @@ pub fn pin_notice(project: &Project, package: &Path) -> Option<String> {
 
 pub const NO_ENGINE: &str = "no engine package: run og through its launcher (curl -fsSL https://origin-engine-builds.s3.bhs.io.cloud.ovh.net/main/install.sh | sh), which runs the version og-project.json pins, set OG_ENGINE_PACKAGE to an engine (a dist's engine/, or packages/engine of an origin-engine checkout), or run inside a checkout";
 
+/// Bun's switch (1.3.14, on Windows 1.4) for a process that ends with its
+/// parent, however that ends, and takes what it started with it. Every bun
+/// that may host a game has it, so none outlives og.
+pub const NO_ORPHANS: &str = "BUN_FEATURE_FLAG_NO_ORPHANS";
+
 /// `bun <script> <args>` with the script resolved in the engine package.
 pub fn bun(package: &Path, script: &str) -> Command {
     let mut c = Command::new("bun");
     c.env(ENGINE_BUILD, og_core::build_identity::engine());
+    c.env(NO_ORPHANS, "1");
     if let Ok(binary) = std::env::current_exe() {
         c.env("OG_BIN", binary);
     }

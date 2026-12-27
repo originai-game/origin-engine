@@ -146,11 +146,41 @@ async fn serve_stdio() {
         handles.push(h);
     }
 
-    for h in handles {
-        let _ = h.await;
+    // The input may end before the answers are read (`og mcp < requests`), so
+    // calls still running finish, unless the client is gone altogether.
+    let finish = async {
+        for h in handles {
+            let _ = h.await;
+        }
+    };
+    tokio::select! {
+        () = finish => {}
+        () = client_gone() => std::process::exit(0),
     }
     drop(out_tx);
     let _ = writer.await;
+}
+
+/// Resolves once nothing can read stdout any more. What the calls were
+/// running ends with og (`project::bun`).
+#[cfg(unix)]
+async fn client_gone() {
+    let mut out = libc::pollfd {
+        fd: libc::STDOUT_FILENO,
+        events: libc::POLLOUT,
+        revents: 0,
+    };
+    // SAFETY: one valid pollfd, and no wait.
+    while unsafe { libc::poll(&raw mut out, 1, 0) } < 1
+        || out.revents & (libc::POLLERR | libc::POLLHUP) == 0
+    {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+}
+
+#[cfg(not(unix))]
+async fn client_gone() {
+    std::future::pending().await
 }
 
 fn handle_sync_control(method: &str) -> Result<Value, String> {

@@ -24,7 +24,7 @@ try {
   process.exit(1);
 }
 const engine = join(dirname(fileURLToPath(import.meta.url)), "..");
-const r = spawnSync(bin, process.argv.slice(2), { stdio: "inherit", env: { OG_ENGINE_PACKAGE: engine, ...process.env } });
+const r = spawnSync(bin, process.argv.slice(2), { stdio: "inherit", env: { OG_ENGINE_PACKAGE: engine, ...process.env, OG_LAUNCHER_PID: String(process.pid) } });
 if (r.error) {
   process.stderr.write(`og: cannot start ${bin} (${r.error.message})\n`);
   process.exit(1);
