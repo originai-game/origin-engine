@@ -31,9 +31,10 @@
 //! further pairs that route (`loops`); each
 //! route keeps only the stretches off the roads before it, so roads meet at
 //! junctions instead of running twice. Two roads ending at one place run on
-//! into one another there ([`through`]). Each road is simplified
-//! (Douglas–Peucker, keeping bridge and ford ends) into the points of a
-//! Catmull-Rom spline for [`crate::spline::Line`].
+//! into one another there, and none bends tighter than `radius` where it has
+//! the room ([`through`]). Each road is simplified (Douglas–Peucker, keeping
+//! bridge and ford ends) into the points of a Catmull-Rom spline for
+//! [`crate::spline::Line`].
 //!
 //! Integer state order breaks every tie and costs are f64 sums in a fixed
 //! order, so the same inputs give the same roads on every host.
@@ -74,8 +75,8 @@ pub struct Cost {
     pub bridge: f32,
     /// Cost per metre of bridge.
     pub bridge_cost: f32,
-    /// Metres of the tightest bend two roads run on into one another by at a
-    /// place they join; half the road's width if that is more.
+    /// Metres of the tightest bend of a road, and of two that run on into one
+    /// another at a place; half the road's width if that is more.
     pub radius: f32,
 }
 
@@ -997,6 +998,10 @@ fn route_network(
         for r in &mut roads {
             clear(&g, r)?;
         }
+    }
+    let more = through::bends(&g, n, &nodes, &approaches, &mut roads)?;
+    for (tight, more) in tight.iter_mut().zip(more) {
+        tight.extend(more);
     }
     Ok((roads, tight))
 }

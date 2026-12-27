@@ -322,7 +322,7 @@ impl Pavement {
             return None;
         }
         let legs: Vec<(f64, f64)> = (all().filter(|n| n.0 < over))
-            .map(|(off, n)| (off, n.level))
+            .map(|(_, n)| (n.off, n.level))
             .collect();
         let level = between(&legs)?;
         Some([smoothstep(1.0 - best.max(0.0) / over), level, first.kerb])
