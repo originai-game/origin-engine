@@ -3,8 +3,9 @@
 
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{
-    Camera, LakeForm, LakeOutline, LightDesc, Material, RenderDesc, RenderScene, RenderTarget,
-    Renderer, WaterBody, WaterForm, frame_skipped, pipeline_counts, shapes,
+    Camera, InstanceFx, LakeForm, LakeOutline, LightDesc, Material, RenderDesc, RenderScene,
+    RenderTarget, Renderer, SkinData, SkinnedInstance, WaterBody, WaterForm, frame_skipped,
+    pipeline_counts, shapes,
 };
 
 const SIZE: u32 = 128;
@@ -84,4 +85,51 @@ fn a_warmed_display_draws_the_first_lamp_on_water_and_the_first_waterline_at_onc
     scene.frame.camera.position.y = 0.0;
     draw(&mut renderer, &mut scene);
     assert_eq!(frame_skipped(), 0, "the waterline is drawn");
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn a_warmed_display_fades_its_first_character_without_a_new_pipeline() {
+    let mut scene = RenderScene::new();
+    let body = shapes::cuboid(Vec3::ONE);
+    let count = body.vertices.len();
+    let skin = SkinData {
+        joints: vec![[0; 4]; count],
+        weights: vec![[1.0, 0.0, 0.0, 0.0]; count],
+    };
+    let mesh = scene.add_skinned_mesh(body, skin);
+    let material = scene.add_material(Material::default());
+    scene
+        .objects
+        .joint_palettes
+        .push(vec![Mat4::IDENTITY].into());
+    scene
+        .objects
+        .skinned_instances
+        .push(SkinnedInstance::new(mesh, material, Mat4::IDENTITY, 0));
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 0.5, 4.0),
+        ..Default::default()
+    };
+    scene.frame.display = true;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    for _ in 0..4 {
+        draw(&mut renderer, &mut scene);
+    }
+    while renderer.warm() {}
+    settle();
+    draw(&mut renderer, &mut scene);
+    settle();
+    let made = pipeline_counts().0;
+    scene.objects.skinned_instances[0].fx = InstanceFx {
+        reveal: 0.5,
+        ..Default::default()
+    };
+    draw(&mut renderer, &mut scene);
+    assert_eq!(pipeline_counts().0, made);
 }
