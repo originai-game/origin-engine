@@ -1,7 +1,8 @@
 //! Low broad-leaved herbs as cards for a field of blades: each picture one
 //! plant seen from the side and a little above, its leaves on stalks round
 //! its root or along upright stems, cut by the outline trees' leaves are cut by
-//! ([`super::outline`]). Near white, for the field's colours to tint.
+//! ([`super::outline`]), its stems ending in spikes of flowers where it has
+//! them. Near white unless coloured, for the field's colours to tint.
 
 use super::clusters::dilate;
 use super::desc::{LeafOutline, LeafShape, Leaves, Plant};
@@ -30,6 +31,12 @@ pub struct Herbs {
     /// How far leaves bend over towards their tips (0..1).
     pub droop: f64,
     pub outline: LeafOutline,
+    /// The share of an upright stem its spike of flowers or seeds takes
+    /// (0 none).
+    pub spike: f64,
+    /// What colours its leaves and stalks, and its spikes (linear).
+    pub leaf_color: [f64; 3],
+    pub spike_color: [f64; 3],
 }
 
 /// Samples along a texel's side.
@@ -79,7 +86,14 @@ pub fn herb_cards(d: &Herbs) -> Vec<u8> {
                 *a /= (SUPER * SUPER) as f64;
             }
         }
-        dilate(&mut color, &cover, n, [0.5; 3]);
+        // Clear texels hold the plant's own mean, so neither a coarser level
+        // nor the picture's mean is of a colour it has not.
+        let whole: f64 = cover.iter().sum();
+        let mean = std::array::from_fn(|k| {
+            let held = color.iter().zip(&cover).map(|(c, a)| c[k] * a);
+            held.sum::<f64>() / whole.max(1e-9)
+        });
+        dilate(&mut color, &cover, n, mean);
         for (i, (c, a)) in color.iter().zip(&cover).enumerate() {
             let at = 4 * (i / n * row + variant as usize * n + i % n);
             for k in 0..3 {
@@ -95,9 +109,9 @@ pub fn herb_cards(d: &Herbs) -> Vec<u8> {
 const STALK: f64 = 0.008;
 const STEM: f64 = 0.009;
 
-/// Its corners, their places in the leaf texture, and how bright its first
-/// two corners and its last two are.
-type Quad = ([DVec3; 4], [[f64; 2]; 4], [f64; 2]);
+/// Its corners, their places in the leaf texture, how bright its first two
+/// corners and its last two are, and whether it is of a spike.
+type Quad = ([DVec3; 4], [[f64; 2]; 4], [f64; 2], bool);
 
 fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
     let mut quads: Vec<Quad> = Vec::new();
@@ -114,6 +128,7 @@ fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
             [from + side, from - side, to - side * 0.4, to + side * 0.4],
             [rib; 4],
             [0.6 * shade, 0.75 * shade],
+            false,
         )
     };
     let turn = rng.range(0.0, double::TAU);
@@ -164,9 +179,35 @@ fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
                 [at - half, at + half, next + half, next - half],
                 [uv(0.0, t[0]), uv(1.0, t[0]), uv(1.0, t[1]), uv(0.0, t[1])],
                 [lit; 2],
+                false,
             ));
             at = next;
             pitch -= bend;
+        }
+    }
+    for &(foot, top) in &stems {
+        if d.spike <= 0.0 {
+            break;
+        }
+        // Florets wound round the stem's end, smaller to its tip.
+        let long = d.spike * foot.distance(top);
+        let florets = (long / 0.012).ceil().max(6.0) as u32;
+        for i in 0..florets {
+            let t = (f64::from(i) + rng.next_f64()) / f64::from(florets);
+            let (sin, cos) = double::sin_cos(2.4 * f64::from(i) + rng.range(-0.3, 0.3));
+            let at = top.lerp(foot, (1.0 - t) * d.spike);
+            let size = 0.055 * (1.0 - 0.65 * t) * rng.range(0.8, 1.2);
+            let out = DVec3::new(cos, 0.55, sin) * size;
+            let half = DVec3::new(-sin, 0.0, cos) * (0.42 * size) + DVec3::Y * (0.18 * size);
+            let picture = rng.next_u32() % 4;
+            let uv = |x: f64, y: f64| variant_uv(picture, [x, y]).map(f64::from);
+            let shade = rng.range(0.75, 1.0);
+            quads.push((
+                [at - half, at + half, at + out + half, at + out - half],
+                [uv(0.0, 0.0), uv(1.0, 0.0), uv(1.0, 1.0), uv(0.0, 1.0)],
+                [0.7 * shade, shade],
+                true,
+            ));
         }
     }
     let seen = |p: DVec3| DVec3::new(p.x, p.y * level - p.z * tip, p.y * tip + p.z * level);
@@ -182,13 +223,14 @@ fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
             size * (0.99 - 0.98 * (p.y - lo) / (hi - lo)),
         ]
     };
-    for (corners, uvs, [near, far]) in quads {
+    for (corners, uvs, [near, far], spike) in quads {
+        let tint = if spike { d.spike_color } else { d.leaf_color };
         let c: [Corner; 4] = std::array::from_fn(|k| {
             let p = seen(corners[k]);
             Corner {
                 at: place(p),
                 depth: p.z,
-                color: [if k < 2 { near } else { far }; 3],
+                color: tint.map(|c| c * if k < 2 { near } else { far }),
                 uv: uvs[k],
             }
         });
@@ -215,6 +257,9 @@ mod tests {
             width: 0.55,
             droop: 0.6,
             outline: Leaves::default().outline,
+            spike: 0.0,
+            leaf_color: [1.0; 3],
+            spike_color: [1.0; 3],
         };
         let rgba = herb_cards(&d);
         let n = d.texels as usize;
@@ -247,6 +292,9 @@ mod tests {
                 width: 0.6,
                 droop: 0.5,
                 outline: Leaves::default().outline,
+                spike: 0.3,
+                leaf_color: [1.0; 3],
+                spike_color: [1.0; 3],
             };
             let rgba = herb_cards(&d);
             let (n, row) = (256usize, 256 * 6);
