@@ -72,10 +72,10 @@ export const TheTolls = defineSystem(
         const { value, max, dead } = must(world.get(k, og.Health));
         if (!dead) must(world.set(k, og.Health, { value: Math.min(max, value + TOLLS.heart) }));
         must(og.vfx.spawn(world, { asset: must(og.load.vfx(world, "base/fx/toll")), position: { x: BELL.x, y: 0, z: BELL.z }, seed: tick, priority: 5, significanceRadius: TOLLS.reach }));
-        if (s.struck === 1) arrows(world, tick, s.casts);
-        else if (s.struck === 2) s.lit = tick + 24;
-        else stones(world);
+        if (s.struck === 2) s.lit = tick + 24;
+        else if (s.struck === 3) stones(world);
       }
+      if (s.struck === 1) arrows(world, tick, tick - s.at, s.casts);
       if (age > TOLLS.call + (s.strokes - 1) * TOLLS.apart + TOLLS.after) s.called = 0;
     }
     must(world.resource(Stand)).calling = s.called > 0;
@@ -90,18 +90,19 @@ export const TheTolls = defineSystem(
 /** Where the host is, man by man, on whichever side of the wall. */
 const host = (world: World): Vector3[] => must(og.play.entitiesWith(world, "Raider")).filter((e) => must(world.get(e, Raider)).hp > 0).map((e) => must(world.get(e, og.Transform)).position);
 
-/** Every bow on the wall: most of it on the host's heads, the rest over the mouth of the pass, near to far. */
-function arrows(world: World, tick: number, cast: number): void {
+/** Every bow on the wall: most of it on the host's heads, the rest over the mouth of the pass, near to far; those loosed `since` ticks after the stroke. */
+function arrows(world: World, tick: number, since: number, cast: number): void {
+  if (since > 10 + TOLLS.loosing) return;
   const men = bowmen(world), foes = host(world);
   if (men.length === 0) return;
   for (let i = 0; i < TOLLS.bolts; i++) {
     const m = men[i % men.length]!, id = i + cast * 977;
     const near = i / TOLLS.bolts;
+    if (since !== 4 + Math.floor(near * TOLLS.loosing + chance(id, 3) * 6)) continue;
     const foe = i % 4 === 3 ? undefined : foes[Math.floor(chance(id, 4) * foes.length)];
     const p = foe ? { x: foe.x + (chance(id, 1) - 0.5) * 4, z: foe.z + (chance(id, 2) - 0.5) * 4 } : pass(4 + near * 44 + chance(id, 1) * 6, (chance(id, 2) - 0.5) * 42);
-    const at = tick + 4 + Math.floor(near * TOLLS.loosing + chance(id, 3) * 6);
-    shoot(world, m.from, p.x, p.z, at, id);
-    if (i < men.length) looses(world, m.e, at);
+    shoot(world, m.from, p.x, p.z, tick, id);
+    if (i < men.length) looses(world, m.e, tick);
   }
 }
 /** The fire runs along the ditch from its west end, and stands. */
