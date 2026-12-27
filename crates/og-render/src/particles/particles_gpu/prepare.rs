@@ -249,6 +249,7 @@ impl ParticleRenderer {
                 s.seed,
                 scene.frame.tick,
             );
+            sys.start_tick = s.start;
             sys.air = internal_air
                 .get_or_insert_with(|| {
                     std::sync::Arc::new(scene.atmosphere.air(scene.frame.origin))
