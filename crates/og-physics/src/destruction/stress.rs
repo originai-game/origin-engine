@@ -478,7 +478,7 @@ impl StressProcessor {
         }
         // Use each new direction while it is still packed, storing only the
         // six components a paused solve needs. A restart ignores the old p.
-        let beta = (work.last != 0.0).then(|| z_sq / work.last);
+        let beta = (work.last != 0.0).then_some(z_sq / work.last);
         let directions = work.direction.iter_mut().zip(z).map(|(p, z)| {
             let next = match beta {
                 None => *z,
