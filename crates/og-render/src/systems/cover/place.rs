@@ -76,6 +76,8 @@ fn plan(input: &PlaceInput, own: Area) -> Option<Plan> {
     let ground = og_cover::rules::Ground {
         clearings: input.clear.clearings.clone(),
         water: input.clear.water.clone(),
+        standing: input.clear.standing.clone(),
+        road: input.clear.road.clone(),
         ..input.ground.ground.clone()
     }
     .crop(area);

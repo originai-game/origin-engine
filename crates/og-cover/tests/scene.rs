@@ -7,7 +7,7 @@ use og_cover::raster::{
     steepness_of_degrees,
 };
 use og_cover::rules::{
-    BESIDE, Box, Cluster, DRY, Ground, Layer, Mask, Presence, Rule, Shape, Water,
+    BESIDE, Box, Cluster, DRY, Ground, Laid, Layer, Mask, Presence, Rule, Shape, Water,
 };
 
 pub struct Scene {
@@ -135,6 +135,36 @@ impl Scene {
                 half: [M, 100 * 1024, M / 2],
             }))
             .collect(),
+            // Trees that stand already, in rows over the middle.
+            standing: Laid {
+                raster: Raster::new([-20, -18], [37, 33], [2.0, 2.0], [0.5, 0.5], FORMAT_BYTE),
+                shares: (0..37 * 33)
+                    .map(|i| {
+                        let (c, r) = (i % 37, i / 37);
+                        let rim = c == 0 || r == 0 || c == 36 || r == 32;
+                        if rim {
+                            0
+                        } else {
+                            ((c * 53 + r * 29) % 11 * 25) as u8
+                        }
+                    })
+                    .collect(),
+            },
+            // A road along x.
+            road: Laid {
+                raster: Raster::new([-30, 8], [60, 15], [2.0, 2.0], [0.5, 0.5], FORMAT_BYTE),
+                shares: (0..60 * 15)
+                    .map(|i| {
+                        let (c, r) = (i % 60, i / 60);
+                        let rim = c == 0 || r == 0 || c == 59 || r == 14;
+                        let past = f32::abs(r as f32 - 7.0) * 2.0 - 2.5;
+                        match rim {
+                            true => 0,
+                            false => (og_cover::rules::nearness(past) * 255.0) as u8,
+                        }
+                    })
+                    .collect(),
+            },
             // A pond 3 m down over a 40 m square, on a 2 m raster, and the
             // ground beside it.
             water: {
@@ -246,6 +276,16 @@ impl Scene {
                 radius: [200, 200],
                 rounds: 2,
                 depth: [-1024, -512, 2048, 2560],
+                ..Rule::default()
+            },
+            // A verge: within 3 m of the road, on gentle ground.
+            Rule {
+                kind: 5,
+                seed: 13,
+                radius: [150, 150],
+                rounds: 2,
+                road: og_cover::rules::beside_road([0.2, 3.0], 2.0),
+                slope: og_cover::rules::slopes([0.0, 12.0], 10.0),
                 ..Rule::default()
             },
         ];

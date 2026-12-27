@@ -168,6 +168,21 @@ pub(super) fn load_optional_semantics(
         .map(Arc::new)
 }
 
+/// Its roads as lines over the ground, cut where a bridge carries them.
+pub(super) fn ground_roads(sem: &CookedWorldSemantics) -> Arc<[og_render::TerrainRoad]> {
+    use og_bundle::format::world_semantics::crossing_kind::BRIDGE;
+    let runs = sem.roads.iter().flat_map(|r| {
+        sem.stations_of(r)
+            .split(|s| s.crossing == BRIDGE)
+            .filter(|run| run.len() > 1)
+            .map(|run| og_render::TerrainRoad {
+                width: r.width,
+                line: run.iter().map(|s| glam::Vec2::new(s.x, s.z)).collect(),
+            })
+    });
+    runs.collect()
+}
+
 /// Seam 5 read-only helper for `og-probe` `world_semantics` RPC (wired in).
 #[allow(dead_code)]
 pub(crate) fn world_semantics_facts(

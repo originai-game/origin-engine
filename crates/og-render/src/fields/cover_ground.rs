@@ -192,9 +192,8 @@ pub(crate) fn ground_of(
         height: Some(HEIGHT),
         hole: layout.holes.then_some(HOLE),
         layers: Vec::with_capacity(layers.len()),
-        clearings: Vec::new(),
-        water: og_cover::rules::Water::default(),
         moisture,
+        ..Ground::default()
     };
     for (i, l) in layers.iter().enumerate() {
         let id = match map {

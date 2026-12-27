@@ -132,6 +132,7 @@ fn placed(
             v.moisture_patch_size,
             v.moisture_bank,
         ),
+        roads: t.roads.clone(),
     }
 }
 
@@ -370,6 +371,10 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                     shade_fade: v.shade_fade,
                     moisture: [v.moisture_min, v.moisture_max],
                     moisture_fade: v.moisture_fade,
+                    road: [v.road_min, v.road_max],
+                    road_fade: v.road_fade,
+                    slope: [v.slope_min, v.slope_max],
+                    slope_fade: v.slope_fade,
                     texture: blade_tex,
                     variants: b.variants,
                     variant_by_clump: b.variant_by_clump,
@@ -591,6 +596,10 @@ fn cover_placement(
         shade_fade: v.shade_fade,
         moisture: [v.moisture_min, v.moisture_max],
         moisture_fade: v.moisture_fade,
+        road: [v.road_min, v.road_max],
+        road_fade: v.road_fade,
+        slope: [v.slope_min, v.slope_max],
+        slope_fade: v.slope_fade,
         density_map,
         individual: [0, 1],
     }
