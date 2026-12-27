@@ -1,6 +1,7 @@
 //! Which pipeline a batch draws with in each pass, and making the ones a frame needs.
 
 use super::*;
+use crate::deferred::Priority;
 
 impl Renderer {
     /// The lightmapped pipeline family a batch draws with (lightmap.rs):
@@ -83,16 +84,6 @@ impl Renderer {
         }
     }
 
-    /// What a rigid batch's prepass draws with: without the previous frame's
-    /// place where it stood still. A material shader moves its vertices by
-    /// the clock and a simulated surface by its solver, so theirs keep it.
-    pub(crate) fn prepass_features(&self, b: &Batch) -> Features {
-        match b.moves {
-            true => self.frame_features,
-            false => self.frame_features.without(Features::MOVES),
-        }
-    }
-
     /// The depth prepass pipeline of a batch (made by `ensure_pipelines`
     /// with its prepass): a material shader's, the lean or array-map
     /// variant, or the standard one; `None` before it is made.
@@ -120,27 +111,28 @@ impl Renderer {
         }
         let features = match skinned {
             true => self.frame_features,
-            false => self.prepass_features(b),
+            false => b.prepass_features(self.frame_features),
         };
+        self.built_in_prepass(b, skinned)
+            .and_then(|p| p.get(features))
+    }
+
+    /// The variants of a batch's built-in prepass pipeline: the lean, the
+    /// array-map or the standard one.
+    fn built_in_prepass(
+        &self,
+        b: &Batch,
+        skinned: bool,
+    ) -> Option<&Variants<Deferred<wgpu::RenderPipeline>>> {
+        let discard = b.lit_discard(1);
         if b.lean && !skinned {
-            return self
-                .prepass
-                .lean_prepass_pipelines
-                .get(&(b.faces, b.lit_discard(1), b.compact))
-                .and_then(|p| p.get(features));
+            return (self.prepass.lean_prepass_pipelines).get(&(b.faces, discard, b.compact));
         }
         if b.array {
-            return self
-                .lit
-                .array_maps
-                .as_ref()
-                .and_then(|a| a.prepass.get(&(b.faces, skinned, b.lit_discard(1), own)))
-                .and_then(|p| p.get(features));
+            let a = self.lit.array_maps.as_ref()?;
+            return (a.prepass).get(&(b.faces, skinned, discard, b.own_weather(skinned)));
         }
-        self.prepass
-            .prepass_pipelines
-            .get(&(b.faces, skinned, b.lit_discard(1)))
-            .and_then(|p| p.get(features))
+        (self.prepass.prepass_pipelines).get(&(b.faces, skinned, discard))
     }
 
     /// Makes the lit, shadow and prepass pipelines this frame's batches
@@ -148,25 +140,38 @@ impl Renderer {
     /// where the renderer draws local lights' shadows
     /// ([`RenderInfo::shadowed_lights`]), its local layers', since any light
     /// may start casting on a later frame (shadow_target.rs).
-    pub(crate) fn ensure_pipelines(&mut self, batches: &[Batch], skinned: &[Batch], prepass: bool) {
+    /// `secondary`: [`Renderer::pipeline_jobs`].
+    pub(crate) fn ensure_pipelines(
+        &mut self,
+        batches: &[Batch],
+        skinned: &[Batch],
+        prepass: bool,
+        secondary: bool,
+    ) {
         // Meshlet cameras often never use the ordinary lit and depth slots.
         // On the web, let the actual pass request those via Variants::get:
         // even an unused async request holds the first-frame gate open.
         let eager = !cfg!(target_arch = "wasm32")
             || self.rw.visibility.meshlet.is_none()
             || crate::deferred::waits();
-        self.ensure_pipelines_now(batches, skinned, prepass, eager);
+        self.ensure_pipelines_now(
+            batches,
+            skinned,
+            (prepass, secondary),
+            eager,
+            Priority::Frame,
+        );
     }
 
     /// Starts the pipelines of `ahead` (the batches of instances not drawn
-    /// yet, [`Renderer::ahead_batches`]) as a frame's own are started, and
+    /// yet, [`Renderer::ahead_batches`]) behind those of the frame's own, and
     /// waits for none: natively they compile on the compile workers while
     /// the frames go on, and [`Renderer::pipelines_compiling`] says when
     /// they are made, on every host.
     pub(crate) fn ensure_ahead(&mut self, ahead: &[Batch], prepass: bool) {
         self.rw.instances.ahead = !ahead.is_empty();
         if !ahead.is_empty() {
-            self.ensure_pipelines_now(ahead, &[], prepass, true);
+            self.ensure_pipelines_now(ahead, &[], (prepass, true), true, Priority::Background);
         }
     }
 
@@ -241,7 +246,7 @@ impl Renderer {
         let mut made = false;
         for b in &loaded {
             let lit = !self
-                .pipeline_jobs(std::slice::from_ref(b), &[], true)
+                .pipeline_jobs(std::slice::from_ref(b), &[], true, true)
                 .is_empty();
             let physical = b.physical && self.lit.physical.is_some();
             let source = Self::oit_lit_source(b, false, physical);
@@ -254,7 +259,13 @@ impl Renderer {
                 (modes.iter()).any(|&m| !self.oit.pipelines.contains_key(&(source, m, samples)))
             });
             if lit {
-                self.ensure_pipelines_now(std::slice::from_ref(b), &[], true, true);
+                self.ensure_pipelines_now(
+                    std::slice::from_ref(b),
+                    &[],
+                    (true, true),
+                    true,
+                    Priority::Frame,
+                );
             }
             if let Some(m) = blended {
                 self.ensure_oit_pipelines(m, std::slice::from_ref(b), &[], &[], &[], &[], &[]);
@@ -267,10 +278,16 @@ impl Renderer {
         if !made {
             for b in &skinned {
                 if !self
-                    .pipeline_jobs(&[], std::slice::from_ref(b), true)
+                    .pipeline_jobs(&[], std::slice::from_ref(b), true, true)
                     .is_empty()
                 {
-                    self.ensure_pipelines_now(&[], std::slice::from_ref(b), true, true);
+                    self.ensure_pipelines_now(
+                        &[],
+                        std::slice::from_ref(b),
+                        (true, true),
+                        true,
+                        Priority::Frame,
+                    );
                     made = true;
                     break;
                 }
@@ -284,11 +301,24 @@ impl Renderer {
         &mut self,
         batches: &[Batch],
         skinned: &[Batch],
-        prepass: bool,
+        (prepass, secondary): (bool, bool),
         eager: bool,
+        urgent: Priority,
     ) {
         let (features, declared) = (self.frame_features, self.lit.pbr_shader.declared);
-        for (slot, work) in self.pipeline_jobs(batches, skinned, prepass) {
+        for (slot, work, later) in self.pipeline_jobs(batches, skinned, prepass, secondary) {
+            // A rigid prepass draws what stood still without the last
+            // frame's place: asked for below, ahead of the one for motion.
+            let rigid = matches!(
+                slot,
+                Slot::LeanPrepass(_)
+                    | Slot::Prepass((_, false, _))
+                    | Slot::ArrayPrepass((_, false, ..))
+            );
+            let priority = match later || rigid {
+                true => Priority::Background,
+                false => urgent,
+            };
             let job = match work {
                 Work::Once(job) => job,
                 Work::Variants(job) => {
@@ -306,7 +336,12 @@ impl Renderer {
                         }
                         _ => declared.lit(),
                     };
-                    let v = variants(&self.device, declared, start.then_some(features), job);
+                    let v = variants(
+                        &self.device,
+                        declared,
+                        start.then_some((features, priority)),
+                        job,
+                    );
                     match slot {
                         Slot::Lean(k) => self.lit.lean_pipelines.insert(k, v),
                         Slot::LeanPrepass(k) => self.prepass.lean_prepass_pipelines.insert(k, v),
@@ -331,7 +366,7 @@ impl Renderer {
             };
             // Each is asked for here, ahead of the pass that first sets it
             // (gpu/deferred.rs).
-            let p = deferred(&self.device, move || match job() {
+            let p = deferred(&self.device, priority, move || match job() {
                 Made::Desc(desc) => desc,
             });
             match slot {
@@ -367,6 +402,14 @@ impl Renderer {
                     self.rw.cache.hook_pipelines.insert(k, p);
                 }
                 _ => unreachable!("the shadow and varying slots are matched above"),
+            }
+        }
+        for b in batches.iter().filter(|b| prepass && !b.transparent) {
+            if b.shader.is_none()
+                && (eager || b.lean)
+                && let Some(v) = self.built_in_prepass(b, false)
+            {
+                v.start_at(b.prepass_features(features), urgent);
             }
         }
     }

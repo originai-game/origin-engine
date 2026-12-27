@@ -536,7 +536,7 @@ impl VisualFluids {
             .iter()
             .map(|&entry| {
                 let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
-                Deferred::new(move || {
+                Deferred::anywhere(move || {
                     let module = module.get_or_init(|| {
                         crate::gpu::shader_module(
                             &device,

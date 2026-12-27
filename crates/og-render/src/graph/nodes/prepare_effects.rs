@@ -96,7 +96,6 @@ impl Renderer {
         let secondary = !prep.reflections.is_empty()
             || !prep.view_plans.is_empty()
             || !prep.probe_frame.due.is_empty();
-        #[cfg(target_arch = "wasm32")]
         if self.awaiting_display
             && let Some(grass) = self.world.grass.get_mut()
         {
@@ -165,6 +164,10 @@ impl Renderer {
                 fluids_3d: effects.fluids_3d,
                 scene_water,
                 prepass: effects.prepass,
+                // A probe held back while the world is revealed is captured
+                // right after: its pipelines are this frame's to ask for.
+                secondary: secondary
+                    || (prep.active_probes.iter()).any(|p| p.defer_capture && p.baked.is_none()),
             });
         // Meshlets leave ordinary slots lazy, but the visible skinned meshes
         // still draw with them. Queue those alongside the secondary cameras'
@@ -279,7 +282,6 @@ impl Renderer {
                 self.marking.attached(),
                 effects.prepass && effects.water_light,
             );
-            #[cfg(target_arch = "wasm32")]
             if !crate::deferred::waits() {
                 w.ahead(&self.device, &self.queue, scene);
             }

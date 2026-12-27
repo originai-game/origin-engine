@@ -61,8 +61,8 @@ pub(crate) struct GpuMaterial {
     pub(crate) only_hair: bool,
     /// An eye ([`StandardMaterial::irisRadius`]).
     pub(crate) eye: bool,
-    /// A layer over, in or under its surface ([`StandardMaterial::has_layers`]).
-    pub(crate) layered: bool,
+    /// The layers over, in and under its surface ([`StandardMaterial::layers`]).
+    pub(crate) layers: u32,
     /// The widest scatter distance of an opaque material light spreads under
     /// ([`StandardMaterial::subsurface`], metres; 0: none).
     pub(crate) scatter: f32,
@@ -306,17 +306,16 @@ pub(crate) use crate::environment::EnvironmentKey;
 /// shadow pipeline turns them to the light (shadow.wgsl `OG_COAT`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Coat {
-    No,
+    /// No strands: with the material's layers alone (physical.wgsl
+    /// `OG_LAYERS`), none where its reflectance makes it physical.
+    No(u32),
     /// Hair with other layers of the material over or under it.
     Layered,
     /// Hair alone (coat.wgsl `OG_ONLY_HAIR`).
     Hair,
     /// No strands, but an eye, whose iris a pipeline of its own lights through
-    /// the cornea (eye.wgsl `OG_EYE`).
-    Eye,
-    /// No strands and no layers: its reflectance alone makes it physical
-    /// (physical.wgsl `OG_LAYERS`).
-    Bare,
+    /// the cornea (eye.wgsl `OG_EYE`), with its layers.
+    Eye(u32),
 }
 
 impl Coat {
@@ -326,10 +325,9 @@ impl Coat {
 
     /// Of a batch that draws no strands with `m`.
     pub(crate) fn bare(m: &GpuMaterial) -> Self {
-        match m.physical.is_some() {
-            true if m.eye => Self::Eye,
-            true if !m.layered => Self::Bare,
-            _ => Self::No,
+        match m.eye {
+            true => Self::Eye(m.layers),
+            false => Self::No(m.layers),
         }
     }
 }
@@ -552,6 +550,20 @@ impl Batch {
             false => Cut::No,
             true if over => Cut::Over,
             true => Cut::Writes,
+        }
+    }
+
+    /// What its prepass draws with where it is rigid, in a frame with
+    /// `frame`'s features: without the previous frame's place where it stood
+    /// still. A material shader moves its vertices by the clock and a
+    /// simulated surface by its solver, so theirs keep it.
+    pub(crate) fn prepass_features(
+        &self,
+        frame: crate::pipeline_features::Features,
+    ) -> crate::pipeline_features::Features {
+        match self.moves {
+            true => frame,
+            false => frame.without(crate::pipeline_features::Features::MOVES),
         }
     }
 

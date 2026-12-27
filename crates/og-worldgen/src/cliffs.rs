@@ -18,7 +18,9 @@
 //! is reshaped as the face needs it: in front of the traced line it is cut
 //! to the foot, under an apron that stands [`Cliffs::talus`] of the drop
 //! against the face and runs out at [`TALUS`] degrees; behind it, it is
-//! filled to the top. The step lies a cell and a half behind the recessed
+//! filled to the top. An apron lies on the hill it buries: where that stood
+//! higher, ridges of its rock are left standing out of the scree, and none lies
+//! on what is steeper than it rests at. The step lies a cell and a half behind the recessed
 //! lip, so the lattice's ramp across it stays behind the
 //! rock, and the ground stays the collision surface, stepping where the
 //! rock does.
@@ -52,7 +54,7 @@ use crate::strata::Strata;
 use crate::{Field, Lattice};
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use og_core::hash::{mix64, unit24_of64};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub use ledges::Ledges;
 
@@ -184,6 +186,22 @@ pub const WATER_CLEAR: f32 = 1.5;
 /// The angle of repose a talus apron runs out at (degrees): angular scree
 /// rests at 34 to 37 (Selby 1993, ch. 13).
 pub const TALUS: f32 = 35.0;
+
+/// How far apart the ribs stand that the hill leaves in a talus apron, as a
+/// share of the apron's run, and the samples that takes at least; how high they
+/// stand, as a share of that, and of the hill that stood there.
+const RIBS: f32 = 0.45;
+const RIB_ACROSS: f32 = 6.0;
+const RIB_HIGH: f32 = 0.4;
+const RIB_LEFT: f32 = 0.6;
+/// The samples a rib is long at least, how many times as long as it is wide,
+/// and how high it stands where that is measured (m): what is shorter or
+/// rounder would be a cone standing alone in the scree, and is left out.
+const RIB_LONG: f32 = 12.0;
+const RIB_SLIM: f32 = 1.4;
+const RIB_FROM: f32 = 0.5;
+/// Degrees past [`TALUS`] over which scree gives way to the rock under it.
+const BARES: f32 = 9.0;
 
 /// The most stations a face has, and rows up it.
 const MAX_STATIONS: usize = 4096;
@@ -372,6 +390,7 @@ pub fn cliffs(
             }
         }
     }
+    bare_ribs(lattice, field, &mut aprons);
     bare_steps(lattice, field, &out, &mut walls);
     let mut built = Built {
         faces: out,
@@ -392,6 +411,86 @@ pub fn cliffs(
         ledges::ledges(lattice, field, &open, owned, &mut built, p, l);
     }
     Ok(built)
+}
+
+/// The samples of `lifts` (metres each is raised) that are of a ridge: of a
+/// patch raised by [`RIB_FROM`] that is long and slim enough, or of its skirt.
+fn ridges(lifts: &BTreeMap<usize, f32>, [w, h]: [usize; 2], cell: [f32; 2]) -> BTreeSet<usize> {
+    let around = |i: usize| {
+        let (c, r) = (i % w, i / w);
+        (r.saturating_sub(1)..(r + 2).min(h))
+            .flat_map(move |r| (c.saturating_sub(1)..(c + 2).min(w)).map(move |c| r * w + c))
+    };
+    let grow = |from: Vec<usize>, seen: &mut BTreeSet<usize>, takes: &dyn Fn(f32) -> bool| {
+        let mut patch = from;
+        let mut k = 0;
+        while k < patch.len() {
+            for i in around(patch[k]) {
+                if lifts.get(&i).is_some_and(|&l| takes(l)) && seen.insert(i) {
+                    patch.push(i);
+                }
+            }
+            k += 1;
+        }
+        patch
+    };
+    let (mut seen, mut kept) = (BTreeSet::new(), BTreeSet::new());
+    for (&i, _) in lifts.iter().filter(|l| *l.1 > RIB_FROM) {
+        if !seen.insert(i) {
+            continue;
+        }
+        let patch = grow(vec![i], &mut seen, &|l| l > RIB_FROM);
+        // The axes of an even ellipse spread as the patch is.
+        let at = |i: usize| Vec2::new((i % w) as f32 * cell[0], (i / w) as f32 * cell[1]);
+        let count = patch.len() as f32;
+        let from = at(i);
+        let middle = patch.iter().map(|&i| at(i) - from).sum::<Vec2>() / count;
+        let (mut xx, mut zz, mut xz) = (0.0f32, 0.0f32, 0.0f32);
+        for &i in &patch {
+            let d = at(i) - from - middle;
+            xx += d.x * d.x / count;
+            zz += d.y * d.y / count;
+            xz += d.x * d.y / count;
+        }
+        let half = 0.5 * (xx + zz);
+        let apart = (0.25 * (xx - zz) * (xx - zz) + xz * xz).sqrt();
+        let [long, wide] = [half + apart, half - apart].map(|v| 4.0 * v.max(0.0).sqrt());
+        if long >= RIB_LONG * cell[0].max(cell[1]) && long >= RIB_SLIM * wide {
+            kept.extend(patch.iter().copied());
+            grow(patch, &mut kept, &|l| l <= RIB_FROM);
+        }
+    }
+    kept
+}
+
+/// Takes the scree off the ground of an apron that is steeper than it rests
+/// at. The slope is the apron's own: not that up the face behind it.
+fn bare_ribs(lattice: &Lattice, field: &Field<f32>, aprons: &mut [f32]) {
+    let (w, h) = (field.region.columns(), field.region.rows());
+    let laid = aprons.to_vec();
+    let [rests, bare] = [TALUS + 1.0, TALUS + BARES].map(|deg| {
+        let (s, c) = og_core::math::sin_cos(deg.to_radians());
+        s / c
+    });
+    let climbs = |i: usize, at: usize, count: usize, step: usize, cell: f64| {
+        let a = if at > 0 && laid[i - step] > 0.0 {
+            i - step
+        } else {
+            i
+        };
+        let b = if at + 1 < count && laid[i + step] > 0.0 {
+            i + step
+        } else {
+            i
+        };
+        let run = ((b - a) / step) as f32 * cell as f32;
+        (field.data[b] - field.data[a]) / run.max(cell as f32)
+    };
+    for i in (0..w * h).filter(|&i| laid[i] > 0.0) {
+        let x = climbs(i, i % w, w, 1, lattice.spacing[0]);
+        let z = climbs(i, i / w, h, w, lattice.spacing[1]);
+        aprons[i] *= 1.0 - smooth(rests, bare, (x * x + z * z).sqrt());
+    }
 }
 
 /// The ground steps up behind a crest, under the rock laid over it, and its
@@ -1032,6 +1131,19 @@ fn face(
         let (_, front, behind) = reach_of(&ends[i], fallen[i]);
         margin = margin.max(front).max(-behind);
     }
+    // How high the hill's rock stands out of an apron that runs `run` metres,
+    // `down` of the way to its toe, where the hill stood `over` it.
+    let rib = |q: Vec2, down: f32, run: f32, over: f32| {
+        let apart = RIBS * run;
+        if over <= 0.0 || apart < RIB_ACROSS * cell || !(0.0..1.0).contains(&down) {
+            return 0.0;
+        }
+        let at = q / apart;
+        let stands = value(at.x, at.y, 0x51b) + 0.4 * value(2.7 * at.x, 2.7 * at.y, 0x51c);
+        let within = smooth(0.0, 0.2, down) * (1.0 - smooth(0.75, 1.0, down));
+        smooth(0.0, 0.45, stands) * within * (RIB_HIGH * apart).min(RIB_LEFT * over)
+    };
+    let mut ribs: BTreeMap<usize, f32> = BTreeMap::new();
     let mut near: Vec<(f32, f32)> = Vec::with_capacity(n);
     let first = lattice.position(region.index(0, 0));
     let span = |lo: f32, hi: f32, o: f64, s: f64, count: usize| {
@@ -1112,7 +1224,13 @@ fn face(
                 let run = (front - foot).max(1e-3);
                 let share = 1.0 - smooth(0.55, 1.0, (d - foot) / run);
                 aprons[i] = aprons[i].max(weight * share);
-                now.min(lo + (apron - (d - foot).max(0.0) * repose).max(0.0))
+                let scree = lo + (apron - (d - foot).max(0.0) * repose).max(0.0);
+                let down = (d - foot) * repose / apron.max(1e-3);
+                let lift = weight * rib(q, down, apron / repose, now - scree);
+                if lift > 0.0 {
+                    ribs.insert(i, lift);
+                }
+                now.min(scree)
             } else if d <= -back && d >= behind {
                 let past = (e[2].min(-back) - d).max(0.0) / fade;
                 let hill = now + (filled(&e, d) - now).max(0.0) * (1.0 - past).max(0.0);
@@ -1126,6 +1244,9 @@ fn face(
             };
             field.data[i] = now + (to - now) * weight;
         }
+    }
+    for i in ridges(&ribs, [w, h], [sx as f32, sz as f32]) {
+        field.data[i] += ribs[&i];
     }
     let ground = |x: f32, z: f32| {
         crate::ground::value(lattice, field, f64::from(x), f64::from(z)).map(|a| a.height)

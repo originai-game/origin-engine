@@ -98,7 +98,7 @@ impl Pipelines {
         let pipeline = |entry: &'static str| {
             let device = device.clone();
             let layout = layout.clone();
-            Deferred::new(move || {
+            Deferred::anywhere(move || {
                 crate::traffic::create_compute_pipeline(
                     &device,
                     &wgpu::ComputePipelineDescriptor {
@@ -197,7 +197,7 @@ impl Pipelines {
             owner = Some(g.key.0);
             let solver = visual.filter(|v| simulate(device, queue, v, mesh, g, scene).is_some());
             if let Some(v) = solver {
-                let sim = mesh.visual.as_ref().expect("simulated");
+                let sim = mesh.visual.as_mut().expect("simulated");
                 v.encode(encoder, sim, true);
                 if g.visual.as_ref().is_some_and(|b| b.thickness > 0.) {
                     contacts.push((g.key, sim.bounds, sim.plan.steps > 0));

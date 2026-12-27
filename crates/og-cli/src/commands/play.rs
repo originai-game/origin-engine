@@ -104,6 +104,9 @@ pub struct PlayAnswer {
     pub not_played: Vec<String>,
     /// GameDesc.facts now.
     pub facts: Value,
+    /// What the game asserts (og.assert, the default invariants) and was
+    /// first broken meanwhile: a saved test fails on it.
+    pub violations: Vec<String>,
     /// What the game logged meanwhile, but for the steps' own lines.
     pub log: Vec<String>,
     pub log_file: String,
@@ -536,12 +539,6 @@ fn save_path(ctx: &ProjectCtx, to: &str) -> Result<PathBuf, String> {
 fn save(root: &Path, game: &Open, tick: u64, rate: u32, path: &Path) -> Result<(), String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let input = name.ends_with(".input.json");
-    // Input is what it was, whatever came of the steps.
-    if let Some(step) = game.broken.as_ref().filter(|_| !input) {
-        return Err(format!(
-            "nothing is saved: `{step}` failed after the game had gone on for it; `og play quit`, then play it again without that step"
-        ));
-    }
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -558,6 +555,28 @@ fn save(root: &Path, game: &Open, tick: u64, rate: u32, path: &Path) -> Result<(
         }
         None => film(root, game, tick, rate, path),
     }
+}
+
+/// The assertions first violated since the last call.
+fn violations(port: u16) -> Vec<String> {
+    let answer = probe::call_with_timeout(port, "assertion_events", json!({}), SILENT);
+    let events = answer.map(|mut a| a["result"]["events"].take());
+    (events.unwrap_or_default().as_array().into_iter().flatten())
+        .filter(|e| e["outcome"] == "violated")
+        .map(|e| {
+            let text = |key: &str| e[key].as_str().unwrap_or_default();
+            let on = match text("entity") {
+                "" => String::new(),
+                entity => format!(" on {entity}"),
+            };
+            let seen = match &e["value"] {
+                Value::Null => &e["details"],
+                value => value,
+            };
+            let (name, message) = (text("name"), text("message"));
+            format!("tick {}: {name}{on}: {message} ({seen})", e["tick"])
+        })
+        .collect()
 }
 
 /// The lines the steps' own report does not already say.
@@ -585,7 +604,13 @@ fn told(log: &str, steps: &[Played]) -> Vec<String> {
     lines[first..].iter().map(|l| (*l).to_owned()).collect()
 }
 
-fn human(a: &PlayAnswer, opened: bool, unsaved: bool, stale: Option<&Path>) -> String {
+fn human(
+    a: &PlayAnswer,
+    opened: bool,
+    unsaved: bool,
+    unchecked: bool,
+    stale: Option<&Path>,
+) -> String {
     let rate = f64::from(a.rate.max(1));
     let mut out = String::new();
     for s in &a.steps {
@@ -605,11 +630,17 @@ fn human(a: &PlayAnswer, opened: bool, unsaved: bool, stale: Option<&Path>) -> S
     if !a.not_played.is_empty() {
         let _ = writeln!(out, "not played: {}", a.not_played.join("; "));
     }
+    for v in &a.violations {
+        let _ = writeln!(out, "assertion failed at {v}");
+    }
     for l in &a.log {
         let _ = writeln!(out, "log: {l}");
     }
     if let Some(f) = &a.saved {
         let _ = writeln!(out, "saved {f}");
+        if unchecked {
+            out.push_str("it checks that every step is done, not what came of them: play a step such as `expect:state:<fact>==<value>` before saving, and it checks that too\n");
+        }
     }
     if unsaved {
         out.push_str("not saved: a step failed\n");
@@ -632,7 +663,7 @@ fn human(a: &PlayAnswer, opened: bool, unsaved: bool, stale: Option<&Path>) -> S
             );
         }
     } else {
-        let _ = writeln!(out, "the game is closed, at {at}");
+        let _ = writeln!(out, "the game is closed, at {at}; facts {}", a.facts);
     }
     out
 }
@@ -697,6 +728,16 @@ impl Action for PlayAction {
             }
             None => open(root, port, &req).map_err(failed)?,
         };
+        // Input is what it was, whatever came of the steps.
+        if let Some(step) = game.broken.as_ref()
+            && to
+                .as_ref()
+                .is_some_and(|p| !p.to_string_lossy().ends_with(".input.json"))
+        {
+            return Err(failed(format!(
+                "nothing is played or saved: `{step}` failed after the game had gone on for it; `og play quit`, then play it again without that step"
+            )));
+        }
         if !game.ready && !(quit && steps.is_empty()) {
             // A recording begins at the game's first tick.
             let replays =
@@ -755,10 +796,16 @@ impl Action for PlayAction {
             steps: done,
             not_played,
             facts,
+            violations: violations(port),
             saved: None,
         };
         let stale = (!opened).then(|| changed(root, &game)).flatten();
         let unsaved = to.is_some() && !ok;
+        let unchecked = to
+            .as_ref()
+            .is_some_and(|p| p.extension().is_some_and(|e| e == "ts"))
+            && !(game.played.iter())
+                .any(|s| s.starts_with("expect:") || s.starts_with("invariant:"));
         if let Some(path) = to.filter(|_| ok) {
             save(root, &game, answer.tick, answer.rate, &path).map_err(failed)?;
             answer.saved = Some(path.display().to_string());
@@ -769,7 +816,7 @@ impl Action for PlayAction {
             game.close(root);
             answer.open = false;
         }
-        let text = human(&answer, opened, unsaved, stale.as_deref());
+        let text = human(&answer, opened, unsaved, unchecked, stale.as_deref());
         let images: Vec<PathBuf> = (answer.steps.iter())
             .flat_map(|s| &s.files)
             .filter(|f| f.ends_with(".png"))

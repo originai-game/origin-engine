@@ -701,6 +701,7 @@ fn destruction_warm_starts_restore_and_foundations_cannot_pull() {
         entities: vec![1],
         body: vec![0],
         loose: vec![u64::MAX],
+        settled: [(0, 12)].into(),
         collider: None,
         placed: true,
         anchors: true,
@@ -712,6 +713,7 @@ fn destruction_warm_starts_restore_and_foundations_cannot_pull() {
     state.save(&mut bytes);
     let restored = destruction::prop::state::State::decode(&bytes).unwrap();
     assert_eq!(restored.props[&1].inst, inst);
+    assert_eq!(restored.props[&1].settled[&0], 12);
     inst.stress(
         &a,
         &inst.islands(&a),

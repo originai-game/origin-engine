@@ -418,7 +418,6 @@ impl GiDenoisePasses {
     }
 
     /// Asks for its pipelines; whether both are made.
-    #[cfg(target_arch = "wasm32")]
     pub(crate) fn ahead(&self) -> bool {
         self.temporal.ahead() & self.atrous.ahead()
     }

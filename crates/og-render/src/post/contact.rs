@@ -278,7 +278,6 @@ pub(crate) struct ContactPasses {
 
 impl ContactPasses {
     /// Asks for its pipelines; whether they are made.
-    #[cfg(target_arch = "wasm32")]
     pub(crate) fn ahead(&self) -> bool {
         let made = [self.pipeline.ahead(), self.compose.ahead()];
         made.iter().all(|&m| m)
@@ -345,7 +344,7 @@ impl ContactPasses {
         let pipeline =
             |label: &'static str, layout: &wgpu::BindGroupLayout, entry: &'static str| {
                 let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
-                Deferred::new(move || {
+                Deferred::anywhere(move || {
                     let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                         label: Some(label),
                         bind_group_layouts: &[Some(&layout)],

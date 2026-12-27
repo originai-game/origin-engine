@@ -438,7 +438,7 @@ impl Fluid3dRenderer {
         });
         let sphere = |label: &'static str, fs: &'static str, format, blend, depth: bool| {
             let (device, sphere_pl, module) = (device.clone(), sphere_pl.clone(), module.clone());
-            Deferred::new(move || {
+            Deferred::anywhere(move || {
                 let module = module.module();
                 let attributes = wgpu::vertex_attr_array![
                     0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4

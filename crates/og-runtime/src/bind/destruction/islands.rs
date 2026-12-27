@@ -356,9 +356,12 @@ pub(super) fn commit_fresh(
 /// past what the renderer holds.
 pub(super) fn enforce_budgets(
     ctx: &mut SystemContext<'_>,
+    m: &ModuleState,
+    l: &Ls,
     st: &mut State,
     assets: &Assets,
     t: &Clock,
+    made: &BTreeMap<u64, (Vec3, Vec3)>,
 ) -> og_core::Result<()> {
     let tick = t.tick;
     let max = t.res.max_chunks as usize;
@@ -367,8 +370,49 @@ pub(super) fn enforce_budgets(
     let order = loose_islands(st, assets);
     let mut total: usize = order.iter().map(|x| x.chunks.len()).sum();
     let life = t.ticks_of(lifetime);
+    let quiet = t.ticks_of(t.res.settled_lifetime);
+    let mut settled = std::collections::BTreeSet::new();
+    if quiet > 0
+        && let Some(ph) = physics(m)
+    {
+        for isl in &order {
+            let body = Entity::from_bits(isl.body);
+            let p = st
+                .props
+                .get_mut(&isl.prop)
+                .or_else(|| st.orphan_chunks.get_mut(&isl.prop))
+                .expect("listed");
+            let first = isl.chunks[0];
+            // The last step's contacts don't belong to a newly split body.
+            if !made.contains_key(&isl.body)
+                && let Ok(bytes) = ctx.get_bytes(body, l.velocity.0)
+                && let v = row::<record::Velocity>(&l.velocity.1, &bytes)?
+                && v.linear.length() < t.sleep_speed
+                && v.angular.length() < t.sleep_speed
+                && ph
+                    .contacts(body, &|e| ctx.is_alive(e))
+                    .iter()
+                    .any(|c| c.normal.dot(t.gravity) < 0.0)
+            {
+                let count = p.settled.entry(first).or_default();
+                *count += 1;
+                if *count >= quiet {
+                    settled.insert(isl.body);
+                }
+            } else {
+                p.settled.remove(&first);
+            }
+        }
+    } else {
+        for p in st.props.values_mut().chain(st.orphan_chunks.values_mut()) {
+            p.settled.clear();
+        }
+    }
     let expired = |isl: &og_physics::destruction::prop::budget::Loose| {
-        lifetime > 0.0 && isl.volume < t.debris_volume && tick >= isl.tick.saturating_add(life)
+        settled.contains(&isl.body)
+            || (lifetime > 0.0
+                && isl.volume < t.debris_volume
+                && tick >= isl.tick.saturating_add(life))
     };
     // Expiry must finish before counting the cap: otherwise an old live
     // island is evicted to make room for younger debris about to expire.
@@ -387,6 +431,7 @@ pub(super) fn enforce_budgets(
             .or_else(|| st.orphan_chunks.get_mut(&isl.prop))
             .expect("listed");
         for &c in &isl.chunks {
+            p.settled.remove(&c);
             let e = p.entities[c];
             if alive(ctx, e) {
                 ctx.despawn(Entity::from_bits(e))?;

@@ -156,7 +156,6 @@ impl WaterRenderer {
         }
     }
 
-    #[cfg(target_arch = "wasm32")]
     pub(crate) fn ahead(
         &mut self,
         device: &wgpu::Device,

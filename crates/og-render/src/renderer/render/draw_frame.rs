@@ -54,9 +54,20 @@ impl Renderer {
             });
         }
 
+        // A native first frame waits for every pipeline it draws with. It is
+        // planned once beforehand, as a browser's is, so that all of them
+        // are asked for together and the wait is as long as the slowest,
+        // not as long as each pass's in turn.
         let first = cfg!(not(target_arch = "wasm32")) && self.temporal.frame_index == 0;
+        let planning = first && self.awaiting_display;
+        if first && !planning {
+            self.awaiting_display = true;
+            let planned = self.render(scene, target);
+            self.awaiting_display = false;
+            planned?;
+        }
         let _policy = crate::deferred::FramePolicy::open(
-            !scene.frame.display || self.capturing || self.uploads_whole || first,
+            !planning && (!scene.frame.display || self.capturing || self.uploads_whole || first),
         );
         let visible = matches!(target, RenderTarget::Surface) && !self.awaiting_display;
         crate::pipeline_features::begin_frame(visible && crate::deferred::compiler_idle());
@@ -130,6 +141,12 @@ impl Renderer {
                     crate::frame_pipelines_pending() != 0
                 })
                 || (capture_sky && self.sky.sky_look_pipeline.single().poll().is_none()));
+        #[cfg(not(target_arch = "wasm32"))]
+        let blocked = planning;
+        #[cfg(not(target_arch = "wasm32"))]
+        if blocked {
+            self.pass_pipelines_ahead(scene);
+        }
         #[cfg(target_arch = "wasm32")]
         if blocked
             && (!self.awaiting_display
@@ -251,9 +268,11 @@ impl Renderer {
         )?;
         // The draw keys depend on actual batches, not on completed compute
         // pipelines. Plan once while those compile, without encoding a pass.
-        #[cfg(target_arch = "wasm32")]
         if blocked {
-            self.planned_display = true;
+            #[cfg(target_arch = "wasm32")]
+            {
+                self.planned_display = true;
+            }
             // What the frame's later stages would ask for only once these
             // are made: a second wait as long as its slowest pipeline.
             self.upload_paint(scene, target);
@@ -313,7 +332,6 @@ impl Renderer {
     }
 
     /// Leaves a frame whose passes are planned and will not be encoded.
-    #[cfg(any(target_arch = "wasm32", test))]
     fn leave_planned(
         &mut self,
         mut prep: ScenePrepBoard,
@@ -336,7 +354,6 @@ impl Renderer {
 
     /// Asks for the pipelines of the passes drawn outside a skipping pass
     /// (see `draw_frame`); whether all are made.
-    #[cfg(target_arch = "wasm32")]
     fn pass_pipelines_ahead(&mut self, scene: &RenderScene) -> bool {
         if self.awaiting_display && self.temporal.frame_index == 0 {
             self.world.wind_field.start(&self.device, scene);
@@ -501,7 +518,9 @@ mod tests {
     }
 
     /// A browser plans a frame while its pipelines compile, and leaves it:
-    /// the ground, its cover field and its grass are then as empty as before.
+    /// the ground, its cover field, its grass and its scattered copies are
+    /// then as empty as before, and the wind, the tracks and the cloth are
+    /// still to run.
     #[test]
     #[ignore = "requires GPU"]
     fn what_a_frame_planned_and_left_was_to_write_the_next_one_does() {
@@ -526,6 +545,66 @@ mod tests {
                 ..Default::default()
             },
         });
+        let mesh = scene.add_mesh(crate::shapes::cuboid(glam::Vec3::splat(0.2)));
+        let material = scene.add_standard_material(StandardMaterial::default());
+        // More of them than a frame places of what comes into reach.
+        scene.world.scatters.push(crate::ScatterDraw {
+            id: 0,
+            terrain: 0,
+            mesh,
+            material,
+            scatter: crate::TerrainScatter {
+                density: 40.0,
+                ..Default::default()
+            },
+            impostor: None,
+            with: None,
+            lods: Default::default(),
+            lod_materials: Default::default(),
+            instances: None,
+        });
+        scene.atmosphere.wind = Some(crate::Wind {
+            strength: 1.0,
+            ..Default::default()
+        });
+        scene.atmosphere.grass_pushers.push(crate::GrassPusher {
+            entity: 1,
+            position: glam::Vec3::new(-14.0, 0.0, 0.0),
+            radius: 3.0,
+            height: 8.0,
+            strength: 1.0,
+        });
+        // A sheet held along one side, which hangs once it has run.
+        let (columns, rows) = (12, 12);
+        let mut sheet = crate::MeshData::default();
+        for i in 0..columns * rows {
+            let (x, z) = ((i % columns) as f32, (i / columns) as f32);
+            sheet.vertices.push(crate::Vertex {
+                position: [x * 0.5 - 14.0, 6.0, z * 0.5 - 3.0],
+                normal: [0.0, 1.0, 0.0],
+                ..Default::default()
+            });
+        }
+        for i in 0..(columns - 1) * (rows - 1) {
+            let a = i / (columns - 1) * columns + i % (columns - 1);
+            let (b, c, d) = (a + 1, a + columns, a + columns + 1);
+            sheet.indices.extend([a, c, b, b, c, d]);
+        }
+        let cloth = scene.add_mesh(sheet.clone());
+        assert!(scene.set_simulation_surface(
+            cloth,
+            sheet,
+            crate::SimulationSurface::Cloth { columns, rows }
+        ));
+        assert!(scene.set_visual_body(
+            cloth,
+            Some(std::sync::Arc::new(crate::VisualBody {
+                pinned: (0..columns).collect(),
+                ..Default::default()
+            }))
+        ));
+        scene.add_instance(cloth, material, glam::Mat4::IDENTITY);
+        scene.frame.tick = 100;
         scene.frame.camera = crate::Camera {
             position: glam::Vec3::new(-20.0, 6.0, 0.0),
             target: glam::Vec3::new(10.0, 0.0, 4.0),
@@ -539,11 +618,16 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
+            // Past the first frame, which is planned and left by itself.
+            renderer.temporal.frame_index = 1;
             if left {
                 renderer.plan_and_leave(&scene);
             }
             for _ in 0..4 {
                 renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+                // A capture places them all: ask of the frames before it.
+                let scatter = renderer.world.scatter.get().unwrap();
+                assert!(!scatter.placement_pending, "left: {left}");
             }
             let shot = renderer.capture_frame(&scene, 0, 0).unwrap().1;
             let wait = std::time::Duration::from_secs(60);

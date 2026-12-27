@@ -118,16 +118,11 @@ struct Coupling {
     section: Section,
     lin: f32,
     ang: [f32; 3],
+    twist: glam::Mat3,
     contact: Option<f32>,
 }
 
 impl Coupling {
-    fn twist(&self, v: Vec3) -> Vec3 {
-        let p = self.section.parts(v);
-        self.section
-            .moment([p[0] * self.ang[0], p[1] * self.ang[1], p[2] * self.ang[2]])
-    }
-
     fn untwist(&self, v: Vec3) -> Vec3 {
         let p = self.section.parts(v);
         let over = |a: f32, b: f32| if b > 0.0 { a / b } else { 0.0 };
@@ -203,6 +198,18 @@ pub struct StressProcessor {
     couplings: Vec<Coupling>,
 }
 
+/// A budget pause may bisect both a contact projection and its inner CG
+/// solve. Reconstructing the residual from the forces would round it again.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct Progress {
+    y: Vec<AngLin6>,
+    owed: Vec<AngLin6>,
+    residual: Vec<AngLin6>,
+    direction: Vec<AngLin6>,
+    last: f32,
+    taken: u32,
+}
+
 impl StressProcessor {
     pub fn prepare(nodes: &[SolverNode], bonds: &[SolverBond]) -> StressProcessor {
         let mut sum = vec![[0.0f32; 2]; nodes.len()];
@@ -210,16 +217,21 @@ impl StressProcessor {
         for bond in bonds {
             let s = bond.section;
             let [i, k] = s.inertia;
+            let ang = [
+                (i + k).max(0.0).sqrt(),
+                i.max(0.0).sqrt(),
+                k.max(0.0).sqrt(),
+            ];
+            // Rotate the section's diagonal stiffness into the model frame
+            // once, not into and out of the section twice per iteration.
+            let basis = glam::Mat3::from_cols(s.normal, s.normal.cross(s.axis), s.axis);
             let c = Coupling {
                 node: bond.nodes,
                 offset: bond.nodes.map(|n| bond.centroid - nodes[n as usize].com),
                 section: s,
                 lin: s.area.max(0.0).sqrt(),
-                ang: [
-                    (i + k).max(0.0).sqrt(),
-                    i.max(0.0).sqrt(),
-                    k.max(0.0).sqrt(),
-                ],
+                ang,
+                twist: basis * glam::Mat3::from_diagonal(ang.into()) * basis.transpose(),
                 contact: bond.contact,
             };
             for (n, o) in c.node.iter().zip(c.offset) {
@@ -249,18 +261,19 @@ impl StressProcessor {
     /// moment), started from `forces`: of all that do, the ones an elastic
     /// structure settles on, by conjugate gradients, then, while a contact
     /// is asked for what it cannot carry, by turns the nearest the contacts
-    /// can carry and the nearest that holds (Dykstra). Answers the
-    /// iterations taken, negative when they ran out (0: six times the larger
-    /// of the node and joint counts), and then what each contact was asked
+    /// can carry and the nearest that holds (Dykstra). A pause returns
+    /// the work in progress, never partial forces. Otherwise answers whether
+    /// the structure held, and what each contact was asked
     /// for past what it can carry: where nothing holds the nodes, that grows
     /// at the joints they come apart by.
-    pub fn solve(
+    pub(super) fn solve(
         &self,
         forces: &mut [AngLin6],
         loads: &[AngLin6],
         max_iter: u32,
-        tolerance: f32,
-    ) -> (i32, Vec<f32>) {
+        budget: &mut u64,
+        resume: Option<Progress>,
+    ) -> Result<(bool, Vec<f32>), Progress> {
         let cap = if max_iter > 0 {
             max_iter
         } else {
@@ -274,47 +287,66 @@ impl StressProcessor {
                 lin: l.lin * -s[0],
             })
             .collect();
-        let enough = tolerance * tolerance * b.iter().map(|v| v.dot(*v)).sum::<f32>();
-        let mut y: Vec<AngLin6> = forces
-            .iter()
-            .zip(&self.couplings)
-            .map(|(f, c)| {
-                c.press(AngLin6 {
-                    ang: c.untwist(f.ang),
-                    lin: if c.lin > 0.0 {
-                        f.lin / c.lin
-                    } else {
-                        Vec3::ZERO
-                    },
+        let enough = 1e-2 * 1e-2 * b.iter().map(|v| v.dot(*v)).sum::<f32>();
+        let mut work = resume.unwrap_or_else(|| Progress {
+            y: forces
+                .iter()
+                .zip(&self.couplings)
+                .map(|(f, c)| {
+                    c.press(AngLin6 {
+                        ang: c.untwist(f.ang),
+                        lin: if c.lin > 0.0 {
+                            f.lin / c.lin
+                        } else {
+                            Vec3::ZERO
+                        },
+                    })
                 })
-            })
-            .collect();
-        let mut owed = vec![AngLin6::default(); y.len()];
-        let mut residual = vec![AngLin6::default(); self.scale.len()];
-        let mut taken = 0;
+                .collect(),
+            owed: vec![AngLin6::default(); forces.len()],
+            residual: vec![AngLin6::default(); b.len()],
+            direction: vec![AngLin6::default(); forces.len()],
+            last: 0.0,
+            taken: 0,
+        });
+        let mut z = vec![AngLin6::default(); forces.len()];
+        let mut s = vec![AngLin6::default(); b.len()];
         let held = loop {
-            self.balance(&mut residual, &b, &y);
-            if residual.iter().map(|v| v.dot(*v)).sum::<f32>() <= enough {
-                break true;
+            if work.last == 0.0 {
+                self.balance(&mut work.residual, &b, &work.y);
+                if work.residual.iter().map(|v| v.dot(*v)).sum::<f32>() <= enough {
+                    break true;
+                }
+                if work.taken >= cap {
+                    break false;
+                }
             }
-            if taken >= cap {
-                break false;
+            if *budget == 0 {
+                return Err(work);
             }
-            taken += self.descend(&mut y, &mut residual, 1e-4 * enough, cap - taken);
-            for ((y, o), c) in y.iter_mut().zip(&mut owed).zip(&self.couplings) {
+            *budget = budget.saturating_sub(forces.len() as u64);
+            work.taken += 1;
+            if self.descend(&mut work, &mut z, &mut s)
+                && work.taken < cap
+                && work.residual.iter().map(|v| v.dot(*v)).sum::<f32>() > 1e-4 * enough
+            {
+                continue;
+            }
+            work.last = 0.0;
+            for ((y, o), c) in work.y.iter_mut().zip(&mut work.owed).zip(&self.couplings) {
                 let asked = y.madd(1.0, *o);
                 *y = c.press(asked);
                 *o = asked.madd(-1.0, *y);
             }
         };
-        for ((f, y), c) in forces.iter_mut().zip(&y).zip(&self.couplings) {
+        for ((f, y), c) in forces.iter_mut().zip(&work.y).zip(&self.couplings) {
             *f = AngLin6 {
-                ang: c.twist(y.ang),
+                ang: c.twist * y.ang,
                 lin: y.lin * c.lin,
             };
         }
-        let owed = owed.iter().map(|o| o.dot(*o).sqrt()).collect();
-        (if held { taken as i32 } else { -(taken as i32) }, owed)
+        let owed = work.owed.iter().map(|o| o.dot(*o).sqrt()).collect();
+        Ok((held, owed))
     }
 
     /// What the joint forces `y` leave of `b`.
@@ -329,7 +361,7 @@ impl StressProcessor {
     fn on_nodes(&self, out: &mut [AngLin6], y: &[AngLin6]) {
         out.fill(AngLin6::default());
         for (c, y) in self.couplings.iter().zip(y) {
-            let (lin, ang) = (y.lin * c.lin, c.twist(y.ang));
+            let (lin, ang) = (y.lin * c.lin, c.twist * y.ang);
             let [a, b] = c.node.map(|n| n as usize);
             out[a].lin += lin;
             out[a].ang += ang + c.offset[0].cross(lin);
@@ -343,58 +375,50 @@ impl StressProcessor {
     }
 
     /// The transpose of [`Self::on_nodes`].
-    fn on_joints(&self, out: &mut [AngLin6], x: &[AngLin6]) {
+    fn on_joints(&self, out: &mut [AngLin6], x: &[AngLin6], scaled: &mut [AngLin6]) {
+        for ((v, x), s) in scaled.iter_mut().zip(x).zip(&self.scale) {
+            v.ang = x.ang * s[1];
+            v.lin = x.lin * s[0];
+        }
         for (o, c) in out.iter_mut().zip(&self.couplings) {
-            let [a, b] = c.node.map(|n| {
-                let (x, s) = (x[n as usize], self.scale[n as usize]);
-                AngLin6 {
-                    ang: x.ang * s[1],
-                    lin: x.lin * s[0],
-                }
-            });
+            let [a, b] = c.node.map(|n| scaled[n as usize]);
             *o = AngLin6 {
-                ang: c.twist(a.ang - b.ang),
+                ang: c.twist.transpose() * (a.ang - b.ang),
                 lin: (a.lin - b.lin + a.ang.cross(c.offset[0]) - b.ang.cross(c.offset[1])) * c.lin,
             };
         }
     }
 
-    /// Moves `y` the least way that takes `r` under `enough`: conjugate
-    /// gradients on the normal equations (Golub and Van Loan §11.3.9, as
-    /// Blast's `math/cgnr.h`). Answers the iterations taken.
-    fn descend(&self, y: &mut [AngLin6], r: &mut [AngLin6], enough: f32, cap: u32) -> u32 {
-        let mut z = vec![AngLin6::default(); y.len()];
-        let mut p = z.clone();
-        let mut s = vec![AngLin6::default(); r.len()];
-        let mut last = 0.0f32;
-        for it in 0..cap {
-            if it > 0 && r.iter().map(|v| v.dot(*v)).sum::<f32>() <= enough {
-                return it;
-            }
-            self.on_joints(&mut z, r);
-            let z_sq: f32 = z.iter().map(|v| v.dot(*v)).sum();
-            if z_sq <= 0.0 {
-                return it.max(1);
-            }
-            let beta = if it > 0 { z_sq / last } else { 0.0 };
-            for (p, z) in p.iter_mut().zip(&z) {
+    /// One conjugate gradient step on the normal equations (Golub and
+    /// Van Loan §11.3.9, as Blast's `math/cgnr.h`).
+    fn descend(&self, work: &mut Progress, z: &mut [AngLin6], s: &mut [AngLin6]) -> bool {
+        self.on_joints(z, &work.residual, s);
+        let z_sq: f32 = z.iter().map(|v| v.dot(*v)).sum();
+        if z_sq <= 0.0 {
+            return false;
+        }
+        if work.last == 0.0 {
+            work.direction.copy_from_slice(z);
+        } else {
+            let beta = z_sq / work.last;
+            for (p, z) in work.direction.iter_mut().zip(z) {
                 *p = z.madd(beta, *p);
             }
-            last = z_sq;
-            self.on_nodes(&mut s, &p);
-            let s_sq: f32 = s.iter().map(|v| v.dot(*v)).sum();
-            if s_sq <= 0.0 {
-                return it.max(1);
-            }
-            let mu = z_sq / s_sq;
-            for (y, p) in y.iter_mut().zip(&p) {
-                *y = y.madd(mu, *p);
-            }
-            for (r, s) in r.iter_mut().zip(&s) {
-                *r = r.madd(-mu, *s);
-            }
         }
-        cap
+        work.last = z_sq;
+        self.on_nodes(s, &work.direction);
+        let s_sq: f32 = s.iter().map(|v| v.dot(*v)).sum();
+        if s_sq <= 0.0 {
+            return false;
+        }
+        let mu = z_sq / s_sq;
+        for (y, p) in work.y.iter_mut().zip(&work.direction) {
+            *y = y.madd(mu, *p);
+        }
+        for (r, s) in work.residual.iter_mut().zip(s) {
+            *r = r.madd(-mu, *s);
+        }
+        true
     }
 }
 

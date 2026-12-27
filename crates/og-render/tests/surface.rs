@@ -158,7 +158,7 @@ fn light_view(view: DebugView, stops: f32) -> f32 {
 #[ignore = "requires GPU"]
 fn the_light_views_show_a_night_as_the_exposure_does() {
     for view in [
-        DebugView::DirectLight,
+        DebugView::Direct,
         DebugView::IblDiffuse,
         DebugView::IblSpecular,
         DebugView::Clay,

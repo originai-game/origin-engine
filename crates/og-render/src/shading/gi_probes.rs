@@ -1884,7 +1884,6 @@ impl GiProbes {
         self.frame += 1;
     }
 
-    #[cfg(target_arch = "wasm32")]
     pub(crate) fn ahead(&self) -> bool {
         self.trace.ahead() & self.blend.ahead() & self.colors.ahead()
     }

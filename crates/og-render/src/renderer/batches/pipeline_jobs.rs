@@ -1,17 +1,25 @@
 //! The pipeline jobs of a frame's batches: one per slot wanted and not yet made.
 
 use super::*;
+use crate::deferred::Priority;
 
 /// Queues a slot's pipeline job in `jobs` when the slot is wanted, neither
 /// `held` nor queued, and only then evaluates `work`: making a job clones the
 /// device, its layouts and module and boxes its builder, which a frame whose
 /// pipelines are all made did for every batch and pass, to drop
-/// ([`Renderer::pipeline_jobs`]; engine s109).
+/// ([`Renderer::pipeline_jobs`]; engine s109). `later`: this frame's passes
+/// are not expected to draw with it, so it compiles behind what they do.
 macro_rules! add_job {
-    ($jobs:expr, $slot:expr, $held:expr, $work:expr $(,)?) => {{
+    ($jobs:expr, $slot:expr, $held:expr, $work:expr $(,)?) => {
+        add_job!($jobs, $slot, $held, $work, later: false)
+    };
+    ($jobs:expr, $slot:expr, $held:expr, $work:expr, later: $later:expr $(,)?) => {{
         let slot = $slot;
-        if !$held && !$jobs.iter().any(|(s, _)| *s == slot) {
-            $jobs.push((slot, $work));
+        if !$held {
+            match $jobs.iter_mut().find(|(s, ..)| *s == slot) {
+                Some((.., later)) => *later &= $later,
+                None => $jobs.push((slot, $work, $later)),
+            }
         }
     }};
 }
@@ -19,13 +27,16 @@ macro_rules! add_job {
 impl Renderer {
     /// The pipelines this frame's batches need and no map holds yet, each
     /// with the slot it goes in, once each; each job owns what it makes its
-    /// pipeline from, so it can run on another thread.
+    /// pipeline from, so it can run on another thread, and whether this
+    /// frame can do without. `secondary`: a mirror, a view or a probe is
+    /// drawn, whose passes light every batch with the standard pipelines.
     pub(super) fn pipeline_jobs(
         &self,
         batches: &[Batch],
         skinned: &[Batch],
         prepass: bool,
-    ) -> Vec<(Slot, Work)> {
+        secondary: bool,
+    ) -> Vec<(Slot, Work, bool)> {
         let device = &self.device;
         let samples = self.samples;
         let filter_idx = self.frame_features.filter_index();
@@ -36,7 +47,7 @@ impl Renderer {
         let pbr_shader = &self.lit.pbr_shader;
         let shadow_shader = &self.shadows.shadow_shader;
         let shadow_layouts = &self.shadows.shadow_layouts;
-        let mut jobs: Vec<(Slot, Work)> = Vec::new();
+        let mut jobs: Vec<(Slot, Work, bool)> = Vec::new();
         let all = batches
             .iter()
             .map(|b| (b, false))
@@ -51,6 +62,16 @@ impl Renderer {
                 Some(Cut::of(discard)),
                 (discard && over).then_some(Cut::Over),
             ];
+            // Whether the camera's passes draw it with its lit pipelines at
+            // all: the cluster path and the order-independent pass have their
+            // own.
+            let clustered = !is_skinned
+                && (self.rw.visibility.meshlet.as_ref()).is_some_and(|m| m.clustered(b.mesh));
+            let ordered = b.transparent
+                && b.blend
+                && self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND)
+                && !self.frame_features.contains(Features::DEBUG);
+            let main = |cut| !clustered && !ordered && Some(cut) == cuts[1].or(cuts[0]);
             let prepass_discard = b.lit_discard(1);
             let own = b.own_weather(is_skinned);
             let key = (b.shader, b.faces, b.array, own);
@@ -177,11 +198,11 @@ impl Renderer {
                 if b.coat == Coat::Hair {
                     coat.push(("OG_ONLY_HAIR", 1.0));
                 }
-                if b.coat == Coat::Eye {
+                if matches!(b.coat, Coat::Eye(_)) {
                     coat.push(("OG_EYE", 1.0));
                 }
-                if b.coat == Coat::Bare {
-                    coat.push(("OG_LAYERS", 0.0));
+                if let Coat::Eye(layers) | Coat::No(layers) = b.coat {
+                    coat.push(("OG_LAYERS", f64::from(layers)));
                 }
                 // Where the camera spreads the light under it, the pipeline that
                 // leaves it that light besides the one that does not.
@@ -214,7 +235,8 @@ impl Renderer {
                                                 &[off, &coat].concat(),
                                             )))
                                         }))
-                                    }
+                                    },
+                                    later: !main(cut) || diffused != spreads
                                 );
                             }
                         }
@@ -242,7 +264,8 @@ impl Renderer {
                                             &constants,
                                         )))
                                     }))
-                                }
+                                },
+                                later: ordered || diffused != spreads
                             );
                         }
                     }
@@ -390,7 +413,8 @@ impl Renderer {
                         jobs,
                         Slot::Pbr(key),
                         self.lit.pbr_pipelines.contains_key(&key),
-                        Work::Variants(self.standard_job(key))
+                        Work::Variants(self.standard_job(key)),
+                        later: !(!b.physical && main(cut) || secondary && Some(cut) == cuts[0])
                     );
                 }
             }
@@ -455,6 +479,12 @@ impl Renderer {
                 );
             }
         }
+        // The slowest to compile first, so that none is left to start last.
+        jobs.sort_by_key(|(slot, ..)| match slot {
+            Slot::Physical(_) | Slot::PhysicalHook(_) => 0,
+            Slot::Pbr(_) | Slot::Lean(_) | Slot::Hook(_) | Slot::ArrayLit(_) => 1,
+            _ => 2,
+        });
         jobs
     }
 }
@@ -539,7 +569,7 @@ impl std::ops::Deref for Shader {
 pub(crate) fn variants(
     device: &wgpu::Device,
     declared: Features,
-    features: Option<Features>,
+    start: Option<(Features, Priority)>,
     job: VariantJob,
 ) -> Variants<Deferred<wgpu::RenderPipeline>> {
     let device = device.clone();
@@ -549,8 +579,8 @@ pub(crate) fn variants(
             Made::Desc(desc) => desc,
         })
     });
-    if let Some(features) = features {
-        v.start(features);
+    if let Some((features, priority)) = start {
+        v.start_at(features, priority);
     }
     v
 }
@@ -577,14 +607,15 @@ impl Renderer {
 }
 
 /// A batch pipeline made by `make`: an entry of the pipeline cache, asked
-/// for by the host's compiler (gpu/deferred.rs).
+/// for by the host's compiler (gpu/deferred.rs) at `priority`.
 pub(super) fn deferred(
     device: &wgpu::Device,
+    priority: Priority,
     make: impl Fn() -> crate::deferred::OwnedRenderPipelineDesc
     + crate::deferred::AnywhereOnce
     + 'static,
 ) -> Deferred<wgpu::RenderPipeline> {
     let d = Deferred::from_render_desc_lazy(device, make);
-    crate::deferred::Start::start(&d);
+    d.start_at(priority);
     d
 }

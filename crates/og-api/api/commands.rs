@@ -5,11 +5,11 @@
 
 /// The actions the engine ships. Arguments follow the action, separated by `:`.
 pub enum CoreAction {
-    /// `screenshot[:path][:full|:N][:pass=final+<view>...]`: capture the next frame. `pass=` names what to draw of the same tick, each its own file `<stem>.<pass>.png`: `final` (the frame as played, the default), `normal`, `lighting`, `clay`, or another debug view that draws by name. Beside each frame `<stem>.shot.json` says what it is of: the pass, tick, seed, size, backend, engine build, camera, the inputs accepted by then and the world's hash. Without a renderer it writes nothing and logs, not as a warning, that the frame is unchecked.
+    /// `screenshot[:path][:full|:N][:pass=final+<view>...]`: capture the next frame. `pass=` names what to draw of the same tick, each its own file `<stem>.<pass>.png`: `final` (the frame as played, the default), or a debug view (render.DebugView) in place of the lit image: `direct`, `ao`, `normals`, `clay`, ... Beside each frame `<stem>.shot.json` says what it is of: the pass, tick, seed, size, backend, engine build, camera, the inputs accepted by then and the world's hash. Without a renderer it writes nothing and logs, not as a warning, that the frame is unchecked.
     screenshot,
     /// `listen[:path][:seconds]`: write the last seconds of rendered audio as a WAV.
     listen,
-    /// `touch_move_to:<ui id>`: move the pointer to a UI element.
+    /// `touch_move_to:<ui id>`: move the pointer to a UI element. One the screen does not show fails the run.
     touch_move_to,
     /// `touch_move:x,y`: move the pointer to CSS pixel coordinates.
     touch_move,
@@ -25,7 +25,7 @@ pub enum CoreAction {
     gamepad,
     /// `intent:<Event>[:<fields as JSON>]`: send a gameplay intent through og.input.intent's recorded input path for the next tick, its fields from the JSON object and the rest at their defaults (`intent:Buy:{"item":3}`).
     intent,
-    /// `key_down:[Mod+]<Key>`: hold a key by its code, with the modifiers named before it (`Shift+ArrowLeft`, `Meta+ArrowLeft` for Command, apart from Ctrl).
+    /// `key_down:[Mod+]<Key>`: hold a key by its code, with the modifiers named before it (`Shift+ArrowLeft`, `Meta+ArrowLeft` for Command, apart from Ctrl). A key already down when a screen turns its action's map on reads nothing until it is let go: after `ui:activate:#start`, `wait:0.1` first.
     key_down,
     /// `key_up:[Mod+]<Key>`: release a key, then the modifiers named before it.
     key_up,
@@ -51,7 +51,7 @@ pub enum CoreAction {
     dump_ui,
     /// `set:<entity>.<component>.<field>=<value>` or `set:<Resource>.<field>=<value>`: a Tune write through the schema: a number, `true` or `false` for a bool, `x,y,z` for a vector, an enum's variant name or its index; refused outside the field's FieldOptions min/max, never clamped.
     set,
-    /// `get:<Resource>[.<field>]` or `get:<entity>[.<component>[.<field>]][:path]`: read through the schema as game code sees it (enums by variant name, og.Time whole, lights as drawn), logged and written as JSON to `get-<tick>.json` (more unnamed ones on one tick: `get-<tick>-2.json`, ...).
+    /// `get:<Resource>[.<field>]` or `get:<entity>[.<component>[.<field>[.<part>]]][:path]`: read through the schema as game code sees it (enums by variant name, og.Time whole, lights as drawn), logged and written as JSON to `get-<tick>.json` (more unnamed ones on one tick: `get-<tick>-2.json`, ...).
     get,
     /// `seed:<n>`: reseed the Rng resource.
     seed,
@@ -83,7 +83,7 @@ pub enum CoreAction {
     pointer_lock,
     /// `revert_prefab:<entity>[:<Component>[.<field>]]`: reset selected live fields to the cooked prefab's values in memory only; authored overrides and source files remain unchanged.
     revert_prefab,
-    /// `ui:<action>:<selector>[:<value>]`: the probe's uiAct as a step (probe.UiActRequest): `ui:activate:button/Resume`, `ui:set:slider/Music volume:40`, `ui:drag:gridcell/Sword:gridcell/Slot 3`, `ui:act:#inv:sort`. A refusal warns with the candidates.
+    /// `ui:<action>:<selector>[:<value>]`: the probe's uiAct as a step (probe.UiActRequest): `ui:activate:button/Resume`, `ui:set:slider/Music volume:40`, `ui:drag:gridcell/Sword:gridcell/Slot 3`, `ui:act:#inv:sort`. A refusal names what the screen has instead and fails the run (`og run`, a playtest): wait for a screen that comes later (`wait:5:ui:text:Start`).
     ui,
 }
 

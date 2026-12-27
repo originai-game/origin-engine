@@ -131,7 +131,12 @@ fn cloud_place(xz: vec2<f32>, exact: bool) -> CloudPlace {
 // its seams, thin where the field is low; only a whole cover stands in
 // every column's core.
 fn cloud_stand(c0: f32, edge: f32) -> f32 {
-  return mix(c0 + edge * (0.1 * smoothstep(0.6, 1.0, c0) - 0.04 * min(c0 * 5.0, 1.0)), 1.0 + edge, smoothstep(0.97, 1.0, c0));
+  return mix(c0 + edge * (0.1 * smoothstep(0.6, 1.0, c0) - 0.04 * min(c0 * 5.0, 1.0)), 1.0 + edge, cloud_whole(c0));
+}
+
+// How far a cover of `c0` is whole: 0 up to a closed deck with seams, 1 where every column stands in cloud.
+fn cloud_whole(c0: f32) -> f32 {
+  return smoothstep(0.97, 1.0, c0);
 }
 
 // The share of a layer's second kind in a column whose kinds' field reads
@@ -293,11 +298,12 @@ fn cloud_column(layer: u32, at: vec3<f32>, exact: bool) -> CloudColumn {
   // A heap grows out from its core and dissolves back into it: the edge it
   // stands within moves in by how much of it is not standing, and the cover
   // reaches a little further so a field of heaps at every phase covers what
-  // it would standing still.
+  // it would standing still. Under a whole cover none draws back: where one
+  // did, the deck opened.
   let heaped = (k.place.y + k.place.w) / max(weights, 1e-3);
   let towers = k.place.w / max(k.place.y + k.place.w, 1e-3);
   let life = mix(small.x, great.x, towers);
-  let shrink = living * heaped * (1.2 * edge * (1.0 - life) - 0.25 * edge);
+  let shrink = living * heaped * (1.0 - cloud_whole(l0.x)) * (1.2 * edge * (1.0 - life) - 0.25 * edge);
   // A storm's tower stands a little wider than its cover says of the sky
   // round it, a cell's whole core.
   let cover = min(l0.x + 0.1 * min(k.dome.w, 1.0), 1.0);

@@ -136,6 +136,26 @@ pub fn cuboid(size: Vec3) -> MeshData {
     MeshData { vertices, indices }
 }
 
+/// Runs a [`cuboid`]'s UVs over each face by its own size, a texture every
+/// `tile` metres, so faces of different sizes show it alike; 0 leaves them.
+pub fn tile_cuboid(mesh: &mut MeshData, size: Vec3, tile: f32) {
+    if tile <= 0.0 {
+        return;
+    }
+    for v in &mut mesh.vertices {
+        let [nx, ny, _] = v.normal;
+        let (across, up) = if nx != 0.0 {
+            (size.z, size.y)
+        } else if ny != 0.0 {
+            (size.x, size.z)
+        } else {
+            (size.x, size.y)
+        };
+        v.uv[0] *= across / tile;
+        v.uv[1] *= up / tile;
+    }
+}
+
 /// A regular tetrahedron inscribed in a sphere of radius 0.5 centred at the
 /// origin, with flat normals (three.js `TetrahedronGeometry(0.5)`): the
 /// cheapest mesh particle, a shard or a chip.
@@ -191,5 +211,26 @@ pub fn checker(size: u32, cells: u32) -> TextureData {
         rgba,
         color_space: ColorSpace::Srgb,
         mips: Mips::Generate,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tiled_box_shows_a_texture_at_one_size_on_every_face() {
+        let size = Vec3::new(6.0, 3.0, 0.5);
+        let mut mesh = cuboid(size);
+        tile_cuboid(&mut mesh, size, 1.5);
+        for face in mesh.vertices.chunks(4) {
+            // The corners go round the face, so each step is one edge.
+            for k in 0..4 {
+                let (a, b) = (&face[k], &face[(k + 1) % 4]);
+                let metres = Vec3::from(a.position).distance(Vec3::from(b.position));
+                let repeats = glam::Vec2::from(a.uv).distance(glam::Vec2::from(b.uv));
+                assert!((repeats - metres / 1.5).abs() < 1e-5, "{a:?} {b:?}");
+            }
+        }
     }
 }

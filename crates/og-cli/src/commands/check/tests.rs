@@ -389,3 +389,27 @@ export const SKIN: Skin = { parts: {}, designs: { playing: 'design/none.png' } }
         (9112, Some(2))
     );
 }
+
+/// Each of these stopped a game at its start, minutes after the check passed it.
+#[test]
+fn a_binding_to_no_control_is_an_error_where_it_is_written() {
+    let source = r#"const STEER = "pad.leftStickX";
+og.input.defineAction(world, { name: "steer", kind: "axis", bindings: [{ control: STEER }, { control: "pad.leftX" }] });
+og.input.defineAction(world, { name: "jump", kind: "button", bindings: [{ control: "Space" }, { negative: "KeyA", positive: "KeyD" }] });
+define("walk", { kind: "axis", bindings: [{ negative: "KeyA", positive: "KeyD" }, { control: chosen() }, {}] });
+define("look", { bindings: [{ control: "mouse.xy" }, { control: "mouse.xz" }] });
+for (const [name, bindings] of [["brake", [{ control: "KeyS" }, { control: "pad.leftTriger" }]], ["gauge", [{ control: "slider" }]]]) define(name, { bindings });
+"#;
+    let mut report = empty_report();
+    let files = [("input.ts".into(), source.to_owned())];
+    names::check_files(Path::new("."), &files, None, &mut report);
+    let lines: Vec<_> = (report.diagnostics.iter())
+        .map(|d| (d.code, d.line.unwrap(), d.col.unwrap()))
+        .collect();
+    assert_eq!(
+        lines,
+        [(9123, 2, 72), (9123, 3, 95), (9123, 5, 54), (9123, 6, 65)]
+    );
+    let first = &report.diagnostics[0].message;
+    assert!(first.contains("pad.leftStickX"), "{first}");
+}

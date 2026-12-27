@@ -212,3 +212,36 @@ fn typed_material_libraries_generate_maps_and_drive_author_tools() {
     #[cfg(feature = "offline-art")]
     assert_eq!(run("assets/old.ogt").status.code(), Some(1));
 }
+
+/// `og brief` reads the project's look as its source has it now, cooked or not.
+#[test]
+fn a_brief_needs_no_cook_and_follows_the_look() {
+    let root = TempDir::new("og-brief-look");
+    let look = |mood: &str| {
+        format!(
+            "import {{file}} from '@origingame/engine/author'; export default file.look({{extends:['pixel'],mood:'{mood}'}});"
+        )
+    };
+    for (file, text) in [
+        ("og-project.json", r#"{"engine":"0.9.0"}"#.to_owned()),
+        ("src/main.ts", "export default {};".to_owned()),
+        ("project.ts", "import {defineProject,ref} from '@origingame/engine/author'; export default defineProject({name:'b',id:'b',entry:'src/main.ts',look:ref('base/style')});".to_owned()),
+        ("content/style.ts", look("dark")),
+    ] {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let brief = || {
+        let out = og()
+            .args(["brief", "sprite", "a lantern"])
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", text(&out));
+        text(&out)
+    };
+    let dark = brief();
+    std::fs::write(root.join("content/style.ts"), look("bright")).unwrap();
+    assert_ne!(brief(), dark);
+}

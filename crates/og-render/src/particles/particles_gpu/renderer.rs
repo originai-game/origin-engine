@@ -39,7 +39,6 @@ impl ParticleRenderer {
 
     /// A loaded emitter need not have a running system. Waterfalls can
     /// also supply spray systems during frame preparation.
-    #[cfg(target_arch = "wasm32")]
     pub(crate) fn ahead(&self, scene: &crate::RenderScene) -> bool {
         if scene.effects.particles.is_empty()
             && !scene.world.water.iter().any(|body| {
@@ -195,7 +194,7 @@ impl ParticleRenderer {
                 sim_frame_layout.clone(),
                 sim_pool_layout.clone(),
             );
-            Deferred::new(move || {
+            Deferred::anywhere(move || {
                 let module = crate::gpu::shader_module(
                     &device,
                     wgpu::ShaderModuleDescriptor {
@@ -245,7 +244,7 @@ impl ParticleRenderer {
         });
         let compact_pipeline = {
             let (device, compact_layout) = (device.clone(), compact_layout.clone());
-            Deferred::new(move || {
+            Deferred::anywhere(move || {
                 let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("particle compact"),
                     bind_group_layouts: &[Some(&compact_layout)],
@@ -284,7 +283,7 @@ impl ParticleRenderer {
         });
         let sprites_pipeline = {
             let (device, sprites_layout) = (device.clone(), sprites_layout.clone());
-            Deferred::new(move || {
+            Deferred::anywhere(move || {
                 crate::traffic::create_compute_pipeline(
                     &device,
                     &wgpu::ComputePipelineDescriptor {

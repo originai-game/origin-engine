@@ -275,12 +275,6 @@
       "visibility": "public"
     },
     {
-      "path": "assets/fonts/latin/sk.hyph",
-      "sha256": "312e0c7b01dd0b505c9bcbae436d2874ecad3b7ec7b4f2f635f758f39ca38478",
-      "size": 13069,
-      "visibility": "public"
-    },
-    {
       "path": "assets/fonts/latin/sl.hyph",
       "sha256": "150615c0734cf7f6366eda2145fee4eaddb8f0a709e4ae70e077e9dde9048b79",
       "size": 5598,

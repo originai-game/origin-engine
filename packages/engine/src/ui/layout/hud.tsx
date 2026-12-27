@@ -26,6 +26,8 @@ export interface HudAction {
   button?: string | undefined;
   /** The socket's width in CSS px (default 64). */
   size?: number | undefined;
+  /** Draws `label` beside its key, under its socket. */
+  showName?: boolean | undefined;
   /** Shown on `touch` alone (a key is enough elsewhere), or with `keys` alone. */
   only?: "touch" | "keys" | undefined;
 }
@@ -176,7 +178,7 @@ function ActionSocket(props: { of: HudAction; width: number; part?: string | und
     const ability = props.of.ability === undefined ? null : world.find(props.of.ability);
     return ability === null ? null : og.abilities.view(world, ability);
   });
-  return <AbilitySlot part={props.part ?? props.of.part} size={props.width} {...view()} action={props.glyph ? props.of.action : undefined} icon={props.of.icon} name={props.of.label} />;
+  return <AbilitySlot part={props.part ?? props.of.part} size={props.width} {...view()} action={props.glyph ? props.of.action : undefined} showName={props.glyph && props.of.showName} icon={props.of.icon} name={props.of.label} />;
 }
 
 /** The thumbs' half of the HUD: the stick, the camera's drag and the actions in arcs round the first. */

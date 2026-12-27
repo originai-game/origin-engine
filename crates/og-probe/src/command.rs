@@ -299,12 +299,12 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "screenshot",
         "screenshot[:path][:full|:N][:pass=final+<view>...]",
-        "Capture the frame at this tick: the render target's size, `full` the same, `N` a long edge of N pixels. `pass=` names what to draw of the same tick, each its own file `<stem>.<pass>.png`: `final` (the default), `normal`, `lighting`, `clay`, or another debug view that draws by name. `<stem>.shot.json` beside each frame says what it is of.",
+        "Capture the frame at this tick: the render target's size, `full` the same, `N` a long edge of N pixels. `pass=` names what to draw of the same tick, each its own file `<stem>.<pass>.png`: `final` (the default), or a debug view (render.DebugView) in place of the lit image: `direct`, `ao`, `normals`, `clay`, ... `<stem>.shot.json` beside each frame says what it is of.",
     ),
     (
         "touch_move_to",
         "touch_move_to:<ui id>",
-        "Move the pointer to the centre of a UI element by its id, or a `Parent/Child` path of ids.",
+        "Move the pointer to the centre of a UI element by its id, or a `Parent/Child` path of ids. An id the screen does not show fails the run.",
     ),
     (
         "touch_move",
@@ -325,7 +325,7 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "touch",
         "touch:<id>:<down|move|up>:<x,y | ui id>",
-        "A further touch (pointer 1 to 4, og.Pointers) while the pointer is held elsewhere: press, move or lift it at CSS pixel coordinates or a UI element's centre.",
+        "A further touch (pointer 1 to 4, og.Pointers) while the pointer is held elsewhere: press, move or lift it at CSS pixel coordinates or a UI element's centre. An element the screen does not show fails the run.",
     ),
     (
         "gamepad",
@@ -340,7 +340,7 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "key_down",
         "key_down:[Mod+]<Key>",
-        "Hold a key by its KeyboardEvent.code, such as `KeyW` or `Space`, with the modifiers named before it held too (`Shift+ArrowLeft`, `Meta+ArrowLeft` for Command, `Ctrl+Shift+KeyZ`; Shift, Ctrl, Alt or Option, Meta or Cmd).",
+        "Hold a key by its KeyboardEvent.code, such as `KeyW` or `Space`, with the modifiers named before it held too (`Shift+ArrowLeft`, `Meta+ArrowLeft` for Command, `Ctrl+Shift+KeyZ`; Shift, Ctrl, Alt or Option, Meta or Cmd). A key already down when a screen turns its action's map on reads nothing until it is let go: after `ui:activate:#start`, `wait:0.1` first.",
     ),
     (
         "key_up",
@@ -365,7 +365,7 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "move_to_text",
         "move_to_text:[=]text[@N]",
-        "Move the pointer to the UI element showing the text: a substring, exactly with `=`, the Nth match (0-based, negative from the end) with `@N`; topmost first.",
+        "Move the pointer to the UI element showing the text: a substring, exactly with `=`, the Nth match (0-based, negative from the end) with `@N`; topmost first. A text the screen does not show fails the run.",
     ),
     (
         "teleport",
@@ -404,7 +404,7 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "get",
-        "get:<Resource>[.<field>] | get:<entity>[.<component>[.<field>]][:path]",
+        "get:<Resource>[.<field>] | get:<entity>[.<component>[.<field>[.<part>]]][:path]",
         "Read a resource, an entity, a component or one field as game code sees it (og.Time whole, a light og.DayNight drives as drawn): logged and written as JSON (`get-<tick>.json`, then `get-<tick>-2.json`, ... on one tick).",
     ),
     ("seed", "seed:<n>", "Reseed the world's Rng resource."),
@@ -474,7 +474,7 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "ui",
         "ui:<action>:<selector>[:<value>]",
-        "Act on a UI node by role and name, as the probe's ui_act: focus, activate (starts a timed hold when set), release (cancels that hold), increment, decrement, set, type, select, expand, collapse, scroll, drag (`ui:drag:<selector>:<to>`) or act (`ui:act:<selector>:<agent action>[:<value>]`). A selector is `role/name`, `#id` or `@ref`, scoped with ` > `; a refusal warns with the candidates. It applies at the start of the next frame.",
+        "Act on a UI node by role and name, as the probe's ui_act: focus, activate (starts a timed hold when set), release (cancels that hold), increment, decrement, set, type, select, expand, collapse, scroll, drag (`ui:drag:<selector>:<to>`) or act (`ui:act:<selector>:<agent action>[:<value>]`). A selector is `role/name`, `#id` or `@ref`, scoped with ` > `; a refusal names what the screen has instead and fails the run: wait for a screen that comes later (`wait:5:ui:text:Start`). It applies at the start of the next frame.",
     ),
 ];
 

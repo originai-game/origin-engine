@@ -74,7 +74,6 @@ export default file['font-extension']({
     "assets/fonts/latin/is.hyph",
     "assets/fonts/latin/pl.hyph",
     "assets/fonts/latin/cs.hyph",
-    "assets/fonts/latin/sk.hyph",
     "assets/fonts/latin/sl.hyph",
     "assets/fonts/latin/hr.hyph",
     "assets/fonts/latin/hu.hyph",

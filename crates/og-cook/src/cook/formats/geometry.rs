@@ -241,9 +241,12 @@ pub(crate) fn build_at(
                 crease: d.crease,
             },
         )?),
-        BoxGeometry(Desc(d, ())) => from_render(og_render_data::shapes::cuboid(Vec3::new(
-            d.width, d.height, d.depth,
-        ))),
+        BoxGeometry(Desc(d, ())) => {
+            let size = Vec3::new(d.width, d.height, d.depth);
+            let mut mesh = og_render_data::shapes::cuboid(size);
+            og_render_data::shapes::tile_cuboid(&mut mesh, size, d.tile);
+            from_render(mesh)
+        }
         PlaneGeometry(Desc(d, ())) => {
             from_render(og_render_data::shapes::plane_xy(d.width, d.height))
         }

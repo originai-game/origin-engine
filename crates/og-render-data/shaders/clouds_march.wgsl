@@ -508,7 +508,7 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
       if (mapped && distance(at, around_at) > around) {
         around_at = at;
         over_through = cloud_over_through(layer, ray, p, h);
-        sky_moments = cloud_baked_soft(layer + 2u, at.xz, 2.0 * around);
+        sky_moments = cloud_shaded(layer, at.xz, cloud_baked_soft(layer + 2u, at.xz, 2.0 * around));
         others = vec2<f32>(cloud_others_depth(layer, ray, p, true), cloud_others_depth(layer, ray, p, false));
       }
       sun_here *= over_through;

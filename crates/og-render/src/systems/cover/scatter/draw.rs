@@ -116,6 +116,8 @@ impl ScatterRenderer {
         {
             let q0 = encoder.used();
             place.encode(device, encoder, terrain_draws);
+            // Not as it is planned: a frame left then has placed nothing.
+            self.planted |= !place.pending();
             timed("cover: place", q0, encoder);
             // A placed chunk never changes in place. Read its instance count
             // once, without waiting, so empty ground costs no further draws

@@ -11,7 +11,7 @@ A pack's `<language>.hyph` files are hyphenation dictionaries for CSS
 `hyphens: auto`: hyph-utf8's TeX patterns as compiled by hypher 0.1.8
 (crates.io `hypher`, MIT or Apache-2.0, `LICENSE-hypher.txt`; the patterns
 are under their own permissive licences, LPPL, MPL, MIT or BSD-3, listed in
-hypher's `patterns/`). The cook ships one only for a locale the game has
+hypher's `patterns/`; Slovak's are GPL alone and left out). The cook ships one only for a locale the game has
 and only when its documents declare `hyphens: auto`.
 
 | File | Languages | Holds | Licence | Source |

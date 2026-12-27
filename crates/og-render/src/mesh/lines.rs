@@ -500,7 +500,7 @@ impl LineRenderer {
             } else {
                 ("vs", "fs", BUFFERS)
             };
-            Sampled::new(samples, move |samples| {
+            Sampled::anywhere(samples, move |samples| {
                 use crate::deferred::AsModule;
                 let blend = Some(wgpu::BlendState::ALPHA_BLENDING);
                 // In the main pass's part with the reactive target beside

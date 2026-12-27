@@ -2242,7 +2242,7 @@ pub struct CliffsDesc {
     #[og::max(40)]
     #[og::unit(deg)]
     pub batter: f32,
-    /// How high the talus apron at the foot stands against the face, as a share of its drop; it runs out at 35 degrees (0: none).
+    /// How high the talus apron at the foot stands against the face, as a share of its drop; it runs out at 35 degrees, and in a long one ribs of the hill's rock stand out of the scree (0: none).
     #[og::default(0.15)]
     #[og::min(0)]
     #[og::max(0.6)]

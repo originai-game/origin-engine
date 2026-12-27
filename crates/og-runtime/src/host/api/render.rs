@@ -824,6 +824,7 @@ pub fn og_render_box_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, St
             size_of("depth", d.depth)?,
         );
         let mut mesh = og_render::shapes::cuboid(size);
+        og_render::shapes::tile_cuboid(&mut mesh, size, size_of("tile", d.tile)?);
         uv_repeat(d.uv_repeat, &mut mesh)?;
         shape(world, mesh, true)
     })()
