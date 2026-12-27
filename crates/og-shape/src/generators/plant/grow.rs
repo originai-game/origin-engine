@@ -56,7 +56,7 @@ pub(super) struct Limb {
     /// The limb it leaves and that limb's radius where it leaves it
     /// (`None` for the trunk).
     pub parent: Option<(usize, f64)>,
-    /// One that died, or a stub of one: no part of the crown.
+    /// One that died, or a stub of one, or a root: no part of the crown.
     pub dead: bool,
 }
 
@@ -399,6 +399,57 @@ fn stub(s: &Section, round: f64, angle: f64, length: f64, radius: f64) -> Vec<Se
     ]
     .map(|(origin, q, radius)| Section { origin, q, radius })
     .into()
+}
+
+/// The roots of `p` round the foot of `stem`: ridges off its flare that come
+/// down to the ground and go into it, sooner where the ground is level or
+/// rises and later down a slope.
+fn roots(p: &Plant, stem: &Limb, rng: &mut Rng) -> Vec<Limb> {
+    const SECTIONS: u32 = 8;
+    let (foot, r) = (stem.sections[0].origin, stem.sections[0].radius);
+    let first = rng.next_f64();
+    (0..p.roots.count)
+        .map(|i| {
+            let slot = first + (f64::from(i) + rng.range(-0.3, 0.3)) / f64::from(p.roots.count);
+            let mut round = double::TAU * slot;
+            let reach = p.roots.reach.max(r) * rng.range(0.55, 1.0);
+            let thick = r * rng.range(0.2, 0.42);
+            let step = reach / f64::from(SECTIONS);
+            // How far along it goes under level ground.
+            let under = 0.25 + 0.6 * p.roots.bare;
+            let mut at = foot + bearing(round) * (0.55 * r);
+            let mut points = Vec::with_capacity(SECTIONS as usize + 1);
+            for k in 0..=SECTIONS {
+                let t = f64::from(k) / f64::from(SECTIONS);
+                let flare = 1.1 * r * (1.0 - (2.2 * t).min(1.0)) * (1.0 - (2.2 * t).min(1.0));
+                let radius = thick * (1.0 - 0.8 * t);
+                let dive = 0.4 * reach * (t * t - under * under * t.min(under) / under);
+                points.push((at.with_y(foot.y + flare - dive), radius));
+                round += rng.range(-0.42, 0.42);
+                at += bearing(round) * step;
+            }
+            let last = points.len() - 1;
+            let sections = (0..=last)
+                .map(|k| {
+                    let ahead = points[(k + 1).min(last)].0 - points[k.saturating_sub(1)].0;
+                    Section {
+                        origin: points[k].0,
+                        q: arc(DVec3::Y, ahead.normalize_or(DVec3::NEG_Y)),
+                        radius: points[k].1,
+                    }
+                })
+                .collect();
+            Limb {
+                sections,
+                segments: 6,
+                base_radius: thick,
+                sway: stem.sway,
+                level: 1,
+                parent: None,
+                dead: true,
+            }
+        })
+        .collect()
 }
 
 /// How many branches and leaves `p` grows at most.
@@ -1068,6 +1119,9 @@ fn run(
         }
     }
     limbs.extend(stubs);
+    if p.roots.count > 0 {
+        limbs.extend(roots(p, &limbs[0], &mut rng.fork("plant roots")));
+    }
     let (mut leaf_area, mut ground_area) = (0.0, 0.0);
     if let Some(lv) = &p.leaves {
         // How far a leaf reaches out from its twig.
