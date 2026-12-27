@@ -409,12 +409,23 @@ test("what carries og.Weathered soaks in the rain and in water, whitens in snow,
   must(track.world.insert(car, og.Collider, { shape: "box", size: { x: 1.8, y: 0.6, z: 4 } }));
   must(track.world.insert(car, og.Vehicle, { throttle: 0.6 }));
   must(track.world.insert(car, og.Weathered, { base: -1, height: 1.6, mudTag: 7 }));
+  // One whose left wheels run in a puddle, beside its middle: the ground there is mud in any weather.
+  const splashed = must(track.world.spawn({ name: "splashed", position: { x: 40, y: 1, z: -10 } }));
+  must(track.world.insert(splashed, og.RigidBody, { mass: 800 }));
+  must(track.world.insert(splashed, og.Collider, { shape: "box", size: { x: 1.8, y: 0.6, z: 4 } }));
+  must(track.world.insert(splashed, og.Vehicle, { throttle: 0.6 }));
+  must(track.world.insert(splashed, og.Weathered, { base: -1, height: 1.6, mudTag: 7 }));
+  const puddle = must(track.world.spawn({ position: { x: 39, y: 0.05, z: 0 } }));
+  must(track.world.insert(puddle, og.Water, {}));
+  must(track.world.insert(puddle, og.Lake, { size: { x: 1.4, y: 80 } }));
   tagged(7);
   const weather = must(track.world.resource(og.WeatherState));
   weather.soakTime = 0.1;
   weather.dryTime = 1e6;
   must(track.advance(120));
   expect(on(track, "walker")).toEqual(none);
+  expect(on(track, "car").mud).toBe(0);
+  expect(on(track, "splashed").mud).toBeGreaterThan(0);
   tagged(3);
   sky(track, "rain");
   must(track.advance(30));
