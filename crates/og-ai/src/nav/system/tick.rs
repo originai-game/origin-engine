@@ -56,9 +56,11 @@ fn crowd_velocity(
     let wants_idle_yield = idle_or_arrived && preferred.length_squared() < 1e-4 && speed > 0.0;
     if k > 0 {
         let query_reach = radius + view.max_radius + c.horizon.max(0.0) * (speed + view.max_speed);
-        view.index
-            .within_into([p.x, p.y, 0.0], query_reach, spatial_scratch);
-        for n in spatial_scratch.iter() {
+        // The query usually contains the agent itself as well as its k neighbours.
+        for n in view
+            .index
+            .within_iter([p.x, p.y, 0.0], query_reach, k + 1, spatial_scratch)
+        {
             let Some(&j) = view.at.get(&n.entity.to_bits()) else {
                 continue;
             };
@@ -75,9 +77,6 @@ fn crowd_velocity(
             let reach = radius + r + c.horizon * (speed + other.agent.speed.max(ov.length()));
             if n.distance > f64::from(reach) {
                 continue;
-            }
-            if neighbours.len() == k {
-                break;
             }
             if wants_idle_yield {
                 let to_me = p - view.positions[j];
@@ -136,6 +135,9 @@ fn crowd_velocity(
                 share,
                 seed: other.e.to_bits(),
             });
+            if neighbours.len() == k {
+                break;
+            }
         }
     }
     let effective_preferred = if wants_idle_yield && yield_pref.length_squared() > 1e-6 {
@@ -213,30 +215,26 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
     // An agent in a time group (og.TimeGroup) moves at its group's pace.
     let groups = ctx.time_groups();
     let mut rows: Vec<Row> = Vec::new();
-    // og.NavFilter is read only once a game has registered it.
-    let filters = ctx.id_by_name(NavFilter::NAME).is_ok();
-    // og.Crowd likewise.
-    let crowds = ctx.id_by_name(Crowd::NAME).is_ok();
+    let steering = ctx.id::<Steering>()?;
+    let velocity = ctx.id::<Velocity>()?;
+    let filter = ctx.id_by_name(NavFilter::NAME).ok();
+    let crowd = ctx.id_by_name(Crowd::NAME).ok();
     for a in ctx.query(0)? {
+        let steers = a.has(steering);
+        let moves = a.has(velocity);
+        let filters = filter.is_some_and(|id| a.has(id));
+        let crowds = crowd.is_some_and(|id| a.has(id));
         for &e in a.entities() {
-            let agent = ctx.get::<NavAgent>(e)?;
-            let t = ctx.get::<Transform>(e)?;
+            let agent = ctx.try_get::<NavAgent>(e)?.expect("queried agent");
+            let t = ctx.try_get::<Transform>(e)?.expect("queried transform");
             rows.push(Row {
                 e,
                 agent,
                 pos: t.position,
-                steer: ctx.get::<Steering>(e).ok(),
-                vel: ctx.get::<Velocity>(e).ok(),
-                filter: if filters {
-                    ctx.get::<NavFilter>(e).ok()
-                } else {
-                    None
-                },
-                crowd: if crowds {
-                    ctx.get::<Crowd>(e).ok()
-                } else {
-                    None
-                },
+                steer: steers.then(|| ctx.get::<Steering>(e).ok()).flatten(),
+                vel: moves.then(|| ctx.get::<Velocity>(e).ok()).flatten(),
+                filter: filters.then(|| ctx.get::<NavFilter>(e).ok()).flatten(),
+                crowd: crowds.then(|| ctx.get::<Crowd>(e).ok()).flatten(),
             });
         }
     }
