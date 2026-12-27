@@ -646,6 +646,7 @@ fn element_anchors_follow_two_bones_on_one_restorable_timeline() {
     struct Positions {
         emitters: Vec<(u64, f32)>,
         meshes: Vec<(u64, f32)>,
+        history: Vec<(u64, f32)>,
     }
     struct Sockets(Rc<RefCell<Positions>>);
     impl RenderBackend for Sockets {
@@ -662,6 +663,12 @@ fn element_anchors_follow_two_bones_on_one_restorable_timeline() {
                 .particles
                 .iter()
                 .map(|p| (p.id, p.transform.w_axis.x))
+                .collect();
+            positions.history = scene
+                .effects
+                .particle_history
+                .values()
+                .flat_map(|h| h.ticks().map(|t| (t.tick, t.transform.w_axis.x)))
                 .collect();
             positions.meshes = scene
                 .effects
@@ -726,13 +733,18 @@ fn element_anchors_follow_two_bones_on_one_restorable_timeline() {
     let restored = og_runtime::og_world_find(engine, "hit".into()).unwrap();
     let rig = og_runtime::og_world_find(engine, "rig".into()).unwrap();
     assert_ne!(restored, effect);
-    ticks(engine, 10);
+    ticks(engine, 6);
+    let last = positions.borrow().history.last().unwrap().0;
+    value(og_engine_frame(engine, 4000.0 / 60.0));
     {
         let p = positions.borrow();
         assert_eq!(p.emitters, [(og_bundle::vfx::element_id(restored, 0), 6.5)]);
+        let caught_up = [1, 2, 3, 4].map(|offset| (last + offset, 6.5));
+        assert!(p.history.ends_with(&caught_up), "{:?}", p.history);
         assert_eq!(p.meshes, [(og_bundle::vfx::element_id(restored, 1), 8.5)]);
     }
     ticks(engine, 25);
+    assert!(positions.borrow().history.is_empty());
     assert!(og_runtime::og_world_children(engine, rig as f64).is_empty());
     let names: Vec<_> = seen.borrow().iter().map(|s| s.1.clone()).collect();
     assert_eq!(names, ["impact", "linger", "ended"]);

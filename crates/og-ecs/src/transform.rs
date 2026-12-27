@@ -222,6 +222,16 @@ impl crate::World {
 
     /// The simulation matrix, including optional posed parent frames.
     pub fn matrix_world(&self, entity: crate::Entity) -> og_core::Result<Mat4> {
+        let frames = self.parent_frames_arc()?;
+        Ok(self.matrix_world_with_frames(entity, &frames))
+    }
+
+    /// Compose just this chain, using the caller's snapshot of posed frames.
+    pub fn matrix_world_with_frames(
+        &self,
+        entity: crate::Entity,
+        frames: &og_core::IdMap<u64, Mat4>,
+    ) -> Mat4 {
         let tid = self.id::<Transform>().ok();
         let hierarchy = self.hierarchy.borrow();
         let read_transform = |e: crate::Entity| -> Option<Transform> {
@@ -248,13 +258,7 @@ impl crate::World {
                 scale: Vec3::new(f(s, 0), f(s, 4), f(s, 8)),
             })
         };
-        let frames = self.parent_frames_arc()?;
-        Ok(world_matrix(
-            entity,
-            &frames,
-            |e| hierarchy.parent_of(e),
-            read_transform,
-        ))
+        world_matrix(entity, frames, |e| hierarchy.parent_of(e), read_transform)
     }
 }
 

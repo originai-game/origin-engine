@@ -277,12 +277,12 @@ pub fn og_atmosphere_wind_at(world: u32, point: &[u8]) -> Result<Vec3, String> {
 pub(crate) fn frame_air(
     world: &World,
     layouts: &AirLayouts,
-    h: &mut crate::present::extract::Hierarchy,
+    mut matrix: impl FnMut(u64) -> glam::Mat4,
 ) -> (WorldWind, og_render::WindDrift, Air) {
     let r = Reader::World(world);
     let (wind, state, air) = layouts
         .air(&r, |e| {
-            let m = h.world_of(e);
+            let m = matrix(e);
             Ok(Some((
                 m.transform_point3(Vec3::ZERO),
                 m.transform_vector3(og_core::facing::CAMERA_FORWARD)
@@ -309,7 +309,7 @@ pub(crate) fn extract(
     // the visual cloths below add their own to it. og.WindMotor: local
     // pushes on the simulated wind field, placed by their entities
     // (wind_field.rs keeps the nearest).
-    let (wind, drift, air) = frame_air(world, layouts, h);
+    let (wind, drift, air) = frame_air(world, layouts, |e| h.world_of(e));
     scene.atmosphere.wind = wind.vegetation();
     scene.atmosphere.wind_drift = drift;
     scene.atmosphere.wind_motors = air.motors;
