@@ -622,12 +622,12 @@ fn check_reports_ui_correctness_errors_without_refusing_custom_styles() {
         (
             "ignored style property",
             "<View style={{accentColor:'#c84020'}} />",
-            Some((9111, "accentColor")),
+            Some((9114, "accentColor")),
         ),
         (
             "ancestor-only state",
             r#"<View data-on={true}><View class="data-on:opacity-0" /></View>"#,
-            Some((9110, "data-on")),
+            Some((9113, "data-on")),
         ),
     ] {
         std::fs::write(

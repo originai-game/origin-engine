@@ -60,7 +60,7 @@ fn directories(path: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(out)
 }
 
-pub(super) fn entry(kind: &str, name: &str, body: &str) -> Entry {
+pub(crate) fn entry(kind: &str, name: &str, body: &str) -> Entry {
     let body = body.trim();
     let summary = first_sentence(body.lines().find(|l| !l.trim().is_empty()).unwrap_or(""));
     Entry {

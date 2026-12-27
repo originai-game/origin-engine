@@ -32,9 +32,6 @@ use oxc_semantic::{AstNodes, NodeId, Scoping, SemanticBuilder, SymbolId};
 use oxc_span::{GetSpan, SourceType, Span};
 use std::path::Path;
 
-/// The check's code in `og check`'s diagnostics.
-pub const CODE: u32 = 9101;
-
 /// Methods that change an array, a map, a set or a typed array in place.
 const MUTATORS: &[&str] = &[
     "push",

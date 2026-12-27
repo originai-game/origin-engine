@@ -1,8 +1,7 @@
 //! Project content contract validation (`OG9115`–`OG9118`, `OG9122`): prefabs,
 //! translations, flow cuts, and tables, with clickable source locations.
 
-pub const TABLE_CODE: u32 = 9122;
-
+use super::codes::{BAD_FLOW_CUT, BAD_PREFAB, BAD_STRINGS, BAD_TABLE};
 use super::{Diagnostic, Report};
 use crate::project::Project;
 use std::path::Path;
@@ -107,21 +106,21 @@ pub(super) fn content_with(
     match crate::prefab::validate(&p.root) {
         Ok(problems) => {
             for message in problems {
-                error_at(&p.root, report, 9115, None, None, message);
+                error_at(&p.root, report, BAD_PREFAB, None, None, message);
             }
         }
-        Err(message) => error_at(&p.root, report, 9115, None, None, message),
+        Err(message) => error_at(&p.root, report, BAD_PREFAB, None, None, message),
     }
     match crate::i18n::extract(&p.root) {
         Ok(x) => {
             for (file, message) in x.errors {
-                error_at(&p.root, report, 9117, Some(file), None, message);
+                error_at(&p.root, report, BAD_STRINGS, Some(file), None, message);
             }
             if x.keys.values().any(|k| k.text.is_none()) && x.tables.is_empty() {
                 error_at(
                     &p.root,
                     report,
-                    9117,
+                    BAD_STRINGS,
                     Some("project.ts".into()),
                     None,
                     "translations are used but no string table is declared; run `og apply` with `syncStrings`".into(),
@@ -137,7 +136,7 @@ pub(super) fn content_with(
                     error_at(
                         &p.root,
                         report,
-                        9117,
+                        BAD_STRINGS,
                         Some(table.path.clone()),
                         needle,
                         format!("{}: missing translation `{key}`", table.locale),
@@ -147,7 +146,7 @@ pub(super) fn content_with(
                     error_at(
                         &p.root,
                         report,
-                        9117,
+                        BAD_STRINGS,
                         Some(table.path.clone()),
                         Some(key.as_str()),
                         format!(
@@ -158,7 +157,7 @@ pub(super) fn content_with(
                 }
             }
         }
-        Err(message) => error_at(&p.root, report, 9117, None, None, message),
+        Err(message) => error_at(&p.root, report, BAD_STRINGS, None, None, message),
     }
     let mut findings = Vec::new();
     match og_cook::cook::flow::check_cuts(&p.root) {
@@ -170,7 +169,7 @@ pub(super) fn content_with(
                         error_at(
                             &p.root,
                             report,
-                            9118,
+                            BAD_FLOW_CUT,
                             flow["file"].as_str().map(str::to_owned),
                             from.as_deref(),
                             format!("{} -> {}: {message}", cut["from"], cut["to"]),
@@ -186,7 +185,7 @@ pub(super) fn content_with(
                 }
             }
         }
-        Err(message) => error_at(&p.root, report, 9118, None, None, message),
+        Err(message) => error_at(&p.root, report, BAD_FLOW_CUT, None, None, message),
     }
     validate_tables(&p.root, source_project, source_index, report);
     findings
@@ -240,7 +239,7 @@ fn validate_tables(
     let records = match Records::open(root, project) {
         Ok(r) => r,
         Err(e) => {
-            error_at(root, report, TABLE_CODE, Some("project.ts".into()), None, e);
+            error_at(root, report, BAD_TABLE, Some("project.ts".into()), None, e);
             return;
         }
     };
@@ -266,7 +265,7 @@ fn validate_tables(
                             error_at(
                                 root,
                                 report,
-                                TABLE_CODE,
+                                BAD_TABLE,
                                 Some(entry.file.clone()),
                                 None,
                                 format!("{}: row {idx} has an empty id", entry.id),
@@ -275,7 +274,7 @@ fn validate_tables(
                             error_at(
                                 root,
                                 report,
-                                TABLE_CODE,
+                                BAD_TABLE,
                                 Some(entry.file.clone()),
                                 Some(id),
                                 format!("{}: duplicate row id '{id}'", entry.id),
@@ -290,7 +289,7 @@ fn validate_tables(
                 error_at(
                     root,
                     report,
-                    TABLE_CODE,
+                    BAD_TABLE,
                     Some(format!(
                         "{}:{}:{}",
                         diag.file, diag.location.line, diag.location.column
@@ -310,7 +309,7 @@ fn validate_tables(
             error_at(
                 root,
                 report,
-                TABLE_CODE,
+                BAD_TABLE,
                 Some(entry.file.clone()),
                 Some(record_name),
                 format!(
@@ -368,7 +367,7 @@ fn validate_tables(
                         error_at(
                             root,
                             report,
-                            TABLE_CODE,
+                            BAD_TABLE,
                             Some(entry.file.clone()),
                             Some(target_row),
                             format!(

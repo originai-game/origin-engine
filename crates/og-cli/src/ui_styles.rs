@@ -3,7 +3,7 @@
 //! shorthand it has no key for) is skipped where it is applied, and one it
 //! reads into a field the tree does not draw (`mixBlendMode`) is kept and
 //! ignored: either way nothing shows and nothing says so.
-//! `og check` reports each as error OG9111 at the property, with the
+//! `og check` reports each as error OG9114 at the property, with the
 //! theme class that draws what it meant (`og_ui::classes::style_property`
 //! decides, so the check and the tree read one table).
 //!
@@ -11,7 +11,7 @@
 //! declarations of a string or template literal. A spread, a computed key
 //! or a style that is not a literal is left alone.
 
-use crate::commands::check::{Diagnostic, Report};
+use crate::commands::check::{Diagnostic, Report, codes::STYLE_NOT_DRAWN as CODE};
 use og_ui::classes::{StyleProperty, style_property};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
@@ -23,8 +23,6 @@ use oxc_parser::Parser;
 use oxc_semantic::{Scoping, SemanticBuilder, SymbolId};
 use oxc_span::SourceType;
 use std::{collections::HashSet, path::Path};
-
-pub const CODE: u32 = 9111;
 
 #[derive(Debug, PartialEq)]
 pub struct Finding {

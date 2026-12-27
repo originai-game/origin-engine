@@ -3,6 +3,7 @@
 //! TypeScript, and each stopped the game at its start. Only a name written out
 //! is held to anything; a computed one is left to the runtime.
 
+use super::codes::NO_SUCH_NAME as CODE;
 use super::icons::{literal, resolve};
 use super::{Diagnostic, Path, PathBuf, Report, typescript_path};
 use og_cook::cook::{source_index::Index, ts_refs};
@@ -13,8 +14,6 @@ use oxc_parser::Parser;
 use oxc_semantic::{Semantic, SemanticBuilder};
 use oxc_span::{GetSpan, SourceType};
 use std::collections::BTreeMap;
-
-const CODE: u32 = 9123;
 
 /// A property's string, where it is written out.
 fn text<'a>(

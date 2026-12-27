@@ -4,6 +4,7 @@
 //! does not have, or a `Beat` in one that its timeline does not have.
 //! OG9112: a screen's design the skin names that is no PNG of the project.
 
+use super::codes::{NO_BEAT, NO_DESIGN, NO_OPENING, NO_PART};
 use super::icons::{imported, literal, resolve};
 use super::{Diagnostic, Path, PathBuf, Report, typescript_path};
 use oxc_allocator::Allocator;
@@ -12,11 +13,6 @@ use oxc_parser::Parser;
 use oxc_semantic::{AstNode, Semantic, SemanticBuilder};
 use oxc_span::SourceType;
 use std::collections::{BTreeMap, BTreeSet};
-
-const NO_PART: u32 = 9108;
-const NO_OPENING: u32 = 9109;
-const NO_BEAT: u32 = 9110;
-const NO_DESIGN: u32 = 9112;
 
 /// The openings of a part's picture, or the beats of a timeline; none when
 /// they are not written where the check can read them.
