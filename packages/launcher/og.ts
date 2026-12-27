@@ -65,7 +65,7 @@ import { DOWNLOADS, ENGINE_PUBKEY, MinisignError, verifyMinisign } from "../engi
 import { ENGINE_PIN_RE, METADATA, ProjectMetadataError, readProjectMetadata, type ProjectErrorCode } from "../engine/src/node/project-metadata.ts";
 import projectInputs from "./project-inputs.json";
 
-export const LAUNCHER_VERSION = "6";
+export const LAUNCHER_VERSION = "7";
 export { ENGINE_PIN_RE };
 /** Only releases can be published as latest. */
 export const VERSION_RE = /^\d+\.\d+\.\d+$/;
@@ -619,8 +619,9 @@ export function linkEngine(root: string, dist: string) {
 
 // ---------------------------------------------------------------- commands
 
+/** Runs a version's own og, which stops when the launcher named in OG_LAUNCHER_PID is gone, however it was stopped. */
 function exec(dist: string, args: string[], cwd = process.cwd()): number {
-  const r = spawnSync(ogExe(dist), args, { cwd, stdio: "inherit", env: { ...process.env, OG_ENGINE_PACKAGE: join(dist, "engine") } });
+  const r = spawnSync(ogExe(dist), args, { cwd, stdio: "inherit", env: { ...process.env, OG_ENGINE_PACKAGE: join(dist, "engine"), OG_LAUNCHER_PID: String(process.pid) } });
   if (r.error) fail(`cannot start ${ogExe(dist)} (${r.error.message})`, "internal");
   return r.status ?? 1;
 }

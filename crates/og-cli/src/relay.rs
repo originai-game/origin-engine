@@ -6,6 +6,9 @@
 //! setup; `og dev` starts its game in a process group of its own and passes
 //! them to the group, so whatever the game process started (a Worker's
 //! process, a browser, a server) stops with it.
+//!
+//! A launcher killed outright passes nothing on: og watches for that itself
+//! ([`follow_launcher`]).
 
 /// Where a signal goes: one process, or every process of a group.
 #[derive(Clone, Copy, Debug)]
@@ -108,6 +111,18 @@ mod imp {
         std::process::exit(128 + sig)
     }
 
+    pub fn follow(launcher: i32) {
+        std::thread::spawn(move || {
+            // SAFETY: getppid and kill have no memory effects.
+            unsafe {
+                while libc::getppid() == launcher {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                }
+                libc::kill(libc::getpid(), libc::SIGTERM);
+            }
+        });
+    }
+
     pub const KILL: i32 = libc::SIGKILL;
 }
 
@@ -127,7 +142,24 @@ mod imp {
     pub fn reraise(sig: i32) -> ! {
         std::process::exit(128 + sig)
     }
+    pub fn follow(_launcher: i32) {}
     pub const KILL: i32 = 9;
+}
+
+/// Ends og as SIGTERM does once the launcher that runs it is gone, however it
+/// went (SIGKILL included): og is then re-parented. The launcher
+/// (packages/launcher/og.ts, packages/engine/bin/og.mjs) names itself in
+/// OG_LAUNCHER_PID, which is not passed on: `og play` starts an `og run`
+/// that outlives it. Called first in `main`, before any thread.
+pub fn follow_launcher() {
+    let Ok(launcher) = std::env::var("OG_LAUNCHER_PID") else {
+        return;
+    };
+    // SAFETY: no other thread runs yet.
+    unsafe { std::env::remove_var("OG_LAUNCHER_PID") };
+    if let Ok(launcher) = launcher.parse() {
+        imp::follow(launcher);
+    }
 }
 
 /// From now on SIGINT, SIGTERM and SIGHUP to og go to `target` (and are

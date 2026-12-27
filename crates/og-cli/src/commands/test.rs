@@ -356,6 +356,7 @@ impl Action for TestAction {
             let unit_started = Instant::now();
             let unit_res = if live_stream {
                 Command::new("bun")
+                    .env(project::NO_ORPHANS, "1")
                     .arg("test")
                     .args(&unit)
                     .current_dir(&p.root)
@@ -368,6 +369,7 @@ impl Action for TestAction {
                     .map(|s| s.success())
             } else {
                 Command::new("bun")
+                    .env(project::NO_ORPHANS, "1")
                     .arg("test")
                     .args(&unit)
                     .current_dir(&p.root)
