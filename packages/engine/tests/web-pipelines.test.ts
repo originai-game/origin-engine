@@ -428,6 +428,33 @@ test("the gate drains upload slices during compilation and stops drawing when th
   }
 });
 
+test("the page counts pipelines on while the GPU still draws the frames before", () => {
+  jest.useFakeTimers();
+  const run = new Run(() => {});
+  const draw = jest.fn(() => ({ ok: true, rendered: true }));
+  run.engine = { id: 1, frame: draw, takeRoom: () => [], takeShared: () => [] } as unknown as Engine;
+  run.rendering = true;
+  run.flushLog = () => {};
+  run.bitmapPending = 0;
+  let settled = 1, inFlight = 0;
+  run.glue = {
+    og_web_pipeline_stats: () => encodeWire({ requested: 5, settled, framePending: 0 }),
+    og_web_frame_skipped: () => 1,
+    og_web_frames_in_flight: () => inFlight,
+  } as unknown as Glue;
+  const post = jest.spyOn(globalThis, "postMessage").mockImplementation(() => {});
+  try {
+    new Gate(run).present();
+    inFlight = 2;
+    settled = 4;
+    jest.advanceTimersByTime(100);
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls.at(-1)![0]).toMatchObject({ type: "progress", count: [4, 5] });
+  } finally {
+    post.mockRestore();
+  }
+});
+
 test("the first frame does not wait for a speculative pipeline after uploads finish", () => {
   jest.useFakeTimers();
   const run = new Run(() => {});

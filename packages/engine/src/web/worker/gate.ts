@@ -142,6 +142,12 @@ export class Gate {
     if (run.uploadsPending() > 0) setTimeout(() => this.landed(), 50);
   }
 
+  /** Tells the page the pipelines ready of those requested (each count only goes up; its bar never goes back): the splash's "Preparing graphics 41/96". */
+  #countPipelines({ async: requested, settled: ready }: ReturnType<typeof pipelineStats>): void {
+    const fraction = requested ? ready / requested : 0;
+    self.postMessage({ type: "progress", value: onBar("present", fraction), fraction, stage: "present", count: [ready, requested] });
+  }
+
   /** One rendered frame without a tick: the first frame behind the play gate. */
   present(): void {
     const run = this.#run;
@@ -150,6 +156,8 @@ export class Gate {
     const waiting = this.#waiting;
     try {
       if (run.presentBusy()) {
+        // A slow GPU still draws the frames before: pipelines are made meanwhile, and counted.
+        if (waiting.frames && !run.firstFrame) this.#countPipelines(pipelineStats(run.glue));
         if (!waiting.again) waiting.again = setTimeout(() => {
           waiting.again = 0;
           this.present();
@@ -172,14 +180,8 @@ export class Gate {
           waiting.uploads = uploads;
           if (!waiting.since) waiting.since = performance.now();
           waiting.frames++;
-          // The pipelines ready of those requested (each count only goes up; the page's bar never
-          // goes back): the splash's "Preparing graphics 41/96".
-          const bar = ({ async: requested, settled: ready }: ReturnType<typeof pipelineStats>) => {
-            const fraction = requested ? ready / requested : 0;
-            self.postMessage({ type: "progress", value: onBar("present", fraction), fraction, stage: "present", count: [ready, requested] });
-          };
           const initial = pipelineStats(run.glue);
-          bar(initial);
+          this.#countPipelines(initial);
           const poll = () => {
             waiting.again = 0;
             if (run.firstFrame || run.crashed || run.engine !== engine) return;
@@ -188,7 +190,7 @@ export class Gate {
             // pipeline settles. Retry once per observed batch of completions.
             const resume = uploads > 0 && now.settled > initial.settled;
             if (!advance && !resume && now.framePending > 0) {
-              bar(now);
+              this.#countPipelines(now);
               waiting.again = setTimeout(poll, 50);
             } else this.present();
           };
