@@ -278,7 +278,7 @@ fn world_pose(ctx: &SystemContext<'_>, l: &Ls, e: Entity) -> Option<Pose> {
         Some((t.position, t.quaternion.normalize(), t.scale))
     };
     let parent = |e: Entity| -> Option<Entity> {
-        let p: record::Parent = row(&l.parent.1, &ctx.get_bytes(e, l.parent.0).ok()?).ok()?;
+        let p = ctx.try_get::<og_ecs::transform::Parent>(e).ok()??;
         let b = p.entity;
         (b != 0).then(|| Entity::from_bits(b))
     };
