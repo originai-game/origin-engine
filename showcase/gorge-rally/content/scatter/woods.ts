@@ -34,7 +34,7 @@ export default file.scatter({
     { kind: 2, seed: 5, radius: 7, priority: 3, footprint: 2.2, density: [off(1.9), WOOD, { field: "height", min: 85, max: 220, fade: 14 }, { field: "slope", min: 0, max: 36, fade: 6 }], clusterScale: 60, clusterThreshold: 0.45, minScale: 0.6, maxScale: 1.2, scaleSkew: 0.6 },
     { kind: 3, seed: 6, radius: 4, priority: 2, footprint: 1.3, density: [off(0.9), DRY, { field: "layer4", min: 0.2, max: 1, fade: 0.2 }, { field: "slope", min: 0, max: 38, fade: 8 }], clusterScale: 28, clusterThreshold: 0.58, minScale: 0.35, maxScale: 1, scaleSkew: 0.8 },
     { kind: 4, seed: 7, radius: 4.5, priority: 1, footprint: 0.9, density: [off(0.6), DRY, { field: "slope", min: 0, max: 40, fade: 6 }], clusterScale: 34, clusterThreshold: 0.6, minScale: 0.4, maxScale: 1.1, scaleSkew: 0.6 },
-    ...[5, 6].map((kind) => ({ ...FALLEN, kind, seed: 8 + kind, density: [off(1.5), { field: "slope", min: 24, max: 42, fade: 5 }] }) as const),
+    ...[5, 6].map((kind) => ({ ...FALLEN, kind, seed: 8 + kind, density: [off(1.5), { field: "layer8", min: 0.4, max: 1, fade: 0.3 }] }) as const),
     ...[5, 6].map((kind) => ({ ...FALLEN, kind, seed: 18 + kind, radius: 13, density: [off(1.5), { field: "layer2", min: 0.5, max: 1, fade: 0.2 }] }) as const),
     ...[5, 6].map((kind) => ({ ...FALLEN, kind, seed: 28 + kind, radius: 26, density: [off(1.5), { field: "slope", min: 0, max: 24, fade: 4 }] }) as const),
   ],
