@@ -24,9 +24,10 @@ export function startWaters(world: World): void {
   must(world.insert(stream, og.River, { path, width: STAGE.streamWidth * 1.24, speed: 1.9 }));
 }
 
-/** Once the road is known: a ribbon of standing water along the bog, which its ruts and hollows break into pools. */
+/** Once the road is known: a ribbon of standing water along the bog, which its ruts and hollows break into pools. It
+ * begins where the road has climbed to the water's level and ends where it leaves it. */
 export function startPools(world: World): void {
-  const [from, to] = [STAGE.along.mud[0]! + 14, STAGE.along.mud[1]! - 14], middle = pointAt(world, (from + to) / 2), level = STAGE.bog[3]! - 0.015;
+  const [from, to] = [STAGE.along.mud[0]! + 24, STAGE.along.mud[1]! + 12], middle = pointAt(world, (from + to) / 2), level = STAGE.bog[3]! - 0.015;
   const positions: number[] = [], indices: number[] = [];
   for (let d = from; d <= to; d += 4) {
     const p = pointAt(world, d), h = headingAt(world, d), k = positions.length / 3;
