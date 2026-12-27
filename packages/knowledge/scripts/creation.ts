@@ -173,7 +173,7 @@ const PLAYED: GenreNeed = { need: "A way for `og play` and the tests to play it,
 /** Each genre's guide: `og api show <genre> --kind genre` lists it with every entry's summary. */
 export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
   "interactive-film": {
-    scene: ["person", "acts", "rooms", "lamps", "bounce", "mirrors", "falls", "lies", "soaked", "lens"],
+    scene: ["street", "building", "rooms", "age", "hung", "person", "acts", "many", "soaked", "hour", "falls", "lies", "drops", "wind", "lamps", "beams", "mirrors", "bounce", "smoke", "lens"],
     needs: [
       { need: "The story as a flow of segments: footage, cutscenes, levels and minigames", use: ["flow", "file:dialogue"] },
       { need: "Footage and cutscenes", use: ["video", "file:video", "timeline", "file:timeline"] },
@@ -184,7 +184,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "DialogueBox", "ChoiceList", "Subtitles", "Backlog", "RichText", "InputGlyph", "MenuPage", "Confirm"],
   },
   "action-platformer": {
-    scene: ["land", "far", "soils", "loose", "trees", "under", "climbing", "age", "falls", "wind", "beams"],
+    scene: ["land", "far", "soils", "loose", "river", "trees", "under", "climbing", "building", "age", "hung", "acts", "animals", "clouds", "falls", "lies", "wind", "lamps", "beams", "smoke"],
     needs: [
       HERO,
       { need: "Running, jumping and ground", use: ["physics", "og.PlatformerController", "og.CharacterController", "og.CharacterEvent"] },
@@ -196,7 +196,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["Hud", "IconMeter", "BossBar", "DamageNumbers", "AbilitySlot", "Progress", "WorldAnchor", "KeyHints", "MenuList"],
   },
   shooter: {
-    scene: ["land", "paving", "loose", "under", "street", "building", "rooms", "age", "acts", "smoke", "beams", "mirrors", "falls", "lies", "soaked"],
+    scene: ["land", "far", "soils", "paving", "loose", "tracks", "trees", "under", "street", "building", "rooms", "age", "hung", "machines", "person", "acts", "soaked", "hour", "clouds", "falls", "lies", "drops", "wind", "lamps", "beams", "mirrors", "bounce", "smoke", "lens"],
     needs: [
       HERO,
       { need: "Aiming and mouse look", use: ["og.rig.aim", "og.rig.pointerLock", "og.PointerLock"] },
@@ -207,13 +207,13 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["Hud", "Readout", "Compass", "Minimap", "Progress", "WorldAnchor", "Prompt", "MenuPage", "Confirm"],
   },
   rpg: {
-    scene: ["land", "far", "soils", "river", "trees", "under", "climbing", "street", "building", "rooms", "age", "person", "many", "animals", "hour", "falls", "lies", "soaked", "wind", "beams"],
+    scene: ["land", "far", "soils", "paving", "loose", "tracks", "river", "bank", "trees", "under", "climbing", "street", "building", "rooms", "age", "hung", "person", "acts", "many", "animals", "soaked", "hour", "clouds", "falls", "lies", "wind", "lamps", "beams", "mirrors", "smoke", "lens"],
     needs: [HERO, POWERS, FIGHT, { need: "Items, loot and equipment", use: ["inventory", "og.systems.inventory", "table", "file:table"] }, TALK, USE, MINDS,
       { need: "Places", use: ["file:scene", "tilemap", "procgen"] }, SAVES, EFFECTS, FEEL],
     ui: ["Hud", "InventoryGrid", "ItemDetail", "Currency", "QuestTracker", "StatusGrid", "DialogueBox", "ChoiceList", "WorldAnchor", "MenuPage", "Confirm", "Viewport3D"],
   },
   "puzzle-match": {
-    scene: ["far", "clouds", "wind", "beams", "lens"],
+    scene: ["far", "clouds", "wind", "lamps", "beams", "mirrors", "smoke", "lens"],
     needs: [
       { need: "A board that stays in view on any screen", use: ["camera", "og.Camera"] },
       { need: "Picking and dragging cells", use: ["input", "og.Pointers"] },
@@ -225,7 +225,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "Button", "Progress", "MenuPage", "Confirm", "Tooltip"],
   },
   "strategy-tower-defense": {
-    scene: ["land", "soils", "tracks", "river", "trees", "under", "street", "many", "hour", "falls", "lies"],
+    scene: ["land", "far", "soils", "paving", "loose", "tracks", "river", "bank", "trees", "under", "street", "building", "age", "hung", "machines", "acts", "many", "animals", "soaked", "hour", "clouds", "falls", "lies", "wind", "lamps", "beams", "smoke"],
     needs: [
       { need: "A camera that pans and zooms over the field", use: ["og.PanCamera", "og.systems.cameras"] },
       { need: "Routes over the field", use: ["nav", "og.nav.gridFromBoxes", "og.NavAgent", "path"] },
@@ -240,7 +240,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "Button", "Progress", "Tabs", "Tooltip", "WorldAnchor", "Pressable", "AbilitySlot", "InputGlyph"],
   },
   racing: {
-    scene: ["land", "far", "soils", "paving", "tracks", "loose", "trees", "under", "street", "many", "hour", "clouds", "falls", "lies", "soaked", "lens", "lamps", "mirrors", "smoke"],
+    scene: ["land", "far", "soils", "paving", "loose", "tracks", "river", "sea", "bank", "trees", "under", "street", "age", "hung", "many", "soaked", "hour", "clouds", "falls", "lies", "drops", "wind", "lamps", "beams", "mirrors", "smoke", "lens"],
     needs: [
       { need: "A car and what it hits", use: ["physics", "og.Vehicle", "og.Collider"] },
       { need: "A camera that chases it", use: ["rig", "og.systems.rig", "og.FollowCamera"] },
@@ -252,7 +252,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["Hud", "Gauge", "Readout", "Standings", "KeyHints", "MenuList"],
   },
   runner: {
-    scene: ["land", "far", "loose", "trees", "under", "street", "many", "falls", "lies", "soaked", "wind"],
+    scene: ["land", "far", "soils", "paving", "loose", "river", "trees", "under", "climbing", "street", "age", "hung", "many", "animals", "soaked", "hour", "clouds", "falls", "lies", "wind", "lamps", "beams", "smoke"],
     needs: [
       HERO,
       { need: "Running, jumping and ground", use: ["physics", "og.PlatformerController", "og.CharacterController"] },
@@ -262,7 +262,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "Progress", "InputGlyph", "MenuList"],
   },
   "roguelike-card": {
-    scene: ["far", "person", "lamps", "beams", "smoke", "lens"],
+    scene: ["far", "paving", "rooms", "age", "hung", "person", "acts", "falls", "lamps", "beams", "mirrors", "smoke", "lens"],
     needs: [
       { need: "Cards, relics and encounters as data", use: ["table", "file:table"] },
       { need: "Shuffles and a run's map, the same from a seed", use: ["rng", "procgen"] },
@@ -275,7 +275,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "Pressable", "Tooltip", "Progress", "RichText", "MenuPage", "Confirm"],
   },
   idle: {
-    scene: ["far", "trees", "under", "street", "many", "hour", "clouds", "wind"],
+    scene: ["land", "far", "river", "trees", "under", "street", "machines", "acts", "many", "animals", "hour", "clouds", "falls", "lies", "wind", "lamps", "smoke"],
     needs: [
       { need: "Generators and upgrades as data", use: ["table", "file:table"] },
       { need: "Numbers that grow, and what multiplies them", use: ["og.Stat", "og.Modifier", "og.systems.abilities"] },
@@ -286,7 +286,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "Button", "Progress", "Tabs", "Tooltip", "MenuPage", "Confirm"],
   },
   rhythm: {
-    scene: ["far", "lamps", "beams", "mirrors", "smoke", "lens"],
+    scene: ["far", "hung", "person", "acts", "many", "lamps", "beams", "mirrors", "smoke", "lens"],
     needs: [
       { need: "The song's clock and its beats", use: ["audio", "og.Music", "og.MusicBeat"] },
       { need: "Charts as data", use: ["table", "file:table"] },
@@ -297,7 +297,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "Progress", "Slider", "InputGlyph", "MenuList"],
   },
   arena: {
-    scene: ["paving", "loose", "climbing", "age", "many", "hung", "lamps", "beams", "mirrors", "falls", "lies", "soaked", "smoke"],
+    scene: ["far", "soils", "paving", "loose", "climbing", "building", "age", "hung", "person", "acts", "many", "soaked", "hour", "clouds", "falls", "lies", "wind", "lamps", "beams", "mirrors", "smoke", "lens"],
     needs: [
       HERO, BODIES, FIGHT, POWERS, MINDS,
       { need: "Rounds between players on one room", use: ["net", "og.Lockstep"] },
@@ -307,7 +307,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["Hud", "Progress", "BossBar", "DamageNumbers", "AbilitySlot", "StatusGrid", "WorldAnchor", "InputGlyph", "MenuPage", "Confirm"],
   },
   "open-world": {
-    scene: ["land", "far", "soils", "loose", "tracks", "river", "sea", "bank", "trees", "under", "climbing", "street", "building", "rooms", "age", "hung", "person", "many", "animals", "hour", "clouds", "falls", "lies", "soaked", "lens", "wind", "lamps", "beams", "mirrors", "smoke"],
+    scene: ["land", "far", "soils", "paving", "loose", "tracks", "river", "sea", "bank", "trees", "under", "climbing", "street", "building", "rooms", "age", "hung", "machines", "person", "acts", "many", "animals", "soaked", "hour", "clouds", "falls", "lies", "drops", "wind", "lamps", "beams", "mirrors", "bounce", "smoke", "lens"],
     needs: [
       HERO,
       { need: "A large world loaded in pieces", use: ["stream", "scene"] },
