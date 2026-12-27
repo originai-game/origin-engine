@@ -4,6 +4,8 @@
 
 use og_worldgen::corridor::{Part, Section};
 use og_worldgen::pavement::{Pavement, Road};
+use og_worldgen::tracks::beside_ruts;
+use og_worldgen::vary::Vary;
 use og_worldgen::{Lattice, Region};
 
 const RUT: [f64; 2] = [0.5, 1.1];
@@ -102,4 +104,65 @@ fn a_rut_narrower_than_the_samples_is_read_where_it_lies() {
             assert_eq!(beside[(r + 3) * 71 + c - 20 + 3], texels[r * 65 + c]);
         }
     }
+}
+
+#[test]
+fn a_ruts_edges_lie_where_its_tracks_are_drawn() {
+    // A winding road, its section varied and holed, with a bridge.
+    let plain = road([0.0, 0.0], [1.0, 0.0]).section;
+    let at = |k: usize| {
+        let x = k as f64 * 0.5;
+        [
+            x + 4.0,
+            0.0,
+            20.0 + 9.0 * og_core::math::double::sin(x / 11.0),
+            0.0,
+        ]
+    };
+    let mut stations: Vec<[f64; 4]> = (0..=140).map(at).collect();
+    for k in 1..stations.len() {
+        let ([x, _, z, d], [u, _, w, _]) = (stations[k - 1], stations[k]);
+        stations[k][3] = d + ((u - x) * (u - x) + (w - z) * (w - z)).sqrt();
+    }
+    let vary = Vary {
+        seed: 3,
+        holes: 0.4,
+        ..Vary::default()
+    };
+    let lies = vec![[0.6, 0.0, 0.0, 0.0]; stations.len()];
+    let bridge = [30.3, 38.7];
+    let road = Road::new(&stations, vec![bridge], plain, &vary, &lies).unwrap();
+    let line = road.line.clone();
+    let pavement = Pavement::new(vec![road]);
+    let lattice = Lattice { spacing: [0.25; 2] };
+    let region = Region {
+        start: [0, 0],
+        size: [321, 161],
+        halo: 0,
+    };
+    let texels = pavement.tracks(&lattice, region).unwrap();
+    let off = beside_ruts(&pavement.ruts(), &lattice, region);
+    let (mut inside, mut outside) = (0, 0);
+    for (texel, (i, off)) in texels.iter().zip(off.data.iter().enumerate()) {
+        let [place, inner, outer, lies] = texel.map(|v| f64::from(v) / 255.0);
+        let place = (place * 2.0 - 1.0).abs();
+        // A texel's steps, and a station's turn, either way.
+        let margin = 0.03;
+        let p = [(i % 321) as f64 * 0.25, (i / 321) as f64 * 0.25];
+        let end = [0.0, line.length()].into_iter().chain(bridge).any(|d| {
+            let s = line.at(d).at;
+            (s[0] - p[0]).abs().max((s[2] - p[1]).abs()) < 2.5
+        });
+        if end {
+            continue;
+        }
+        if lies > 0.0 && place > inner + margin && place < outer - margin {
+            assert!(*off == 0.0, "{off} m off a drawn rut at {p:?}");
+            inside += 1;
+        } else if lies == 0.0 || place < inner - margin || place > outer + margin {
+            assert!(*off > 0.0, "in a rut none is drawn at {p:?}");
+            outside += 1;
+        }
+    }
+    assert!(inside > 500 && outside > 20_000, "{inside}, {outside}");
 }

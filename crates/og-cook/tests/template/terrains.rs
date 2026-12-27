@@ -251,3 +251,72 @@ fn a_scatter_keeps_off_a_road_and_grows_beside_it() {
     );
     assert!((3.0..6.5).contains(&beside), "{beside} m");
 }
+
+#[test]
+fn a_scatter_keeps_out_of_ruts_narrower_than_the_samples() {
+    let root = crate::temp::TempDir::new("scatter-rut");
+    crate::init_project(&root);
+    // Ruts 0.5 m wide from 0.6 m off the line, on ground sampled every 2 m:
+    // a row of samples lies along the line and none in a rut.
+    let land = |parts: &str| {
+        format!(
+            "file.terrain({{source:{{kind:'heightfield',field:{{columns:61,rows:41,heights:Array(61*41).fill(2)}}}},\
+            generate:{{size:{{x:120,y:80}},columns:61,rows:41,stages:[{{kind:'roads',points:[{{x:-52,y:0}},{{x:52,y:0}}],\
+            vary:{{width:0,wander:0,bend:0}},section:{{parts:[{parts}]}}}}]}},tile:40}})"
+        )
+    };
+    let layers = "{kind:0,radius:0.4,exclude:[{kind:'mask',field:'rut',within:0}]},\
+        {kind:1,seed:5,radius:0.4,exclude:[{kind:'mask',field:'rut',within:0.3}]},\
+        {kind:2,seed:7,radius:0.4,exclude:[{kind:'mask',field:'road',within:1}]}";
+    let scatter = |land: &str| {
+        format!(
+            "file.scatter({{kinds:[0,1,2].map(()=>({{target:{{kind:'model',asset:ref('base/models/post')}}}})),\
+            project:ref('base/terrain/{land}'),layers:[{layers}]}})"
+        )
+    };
+    for (file, text) in [
+        (
+            "models/post",
+            "file.model({kind:'geometry',desc:{items:[{name:'m',input:{kind:'material',desc:{}}},{name:'post',input:{kind:'part',desc:{material:'m',geometry:{kind:'boxGeometry',desc:{}}}}}]}})".to_string(),
+        ),
+        (
+            "terrain/rutted",
+            land("{name:'crown',width:0.6,top:{x:0.05,y:0.05}},{name:'rut',width:0.5,top:{x:-0.05,y:-0.05}},{name:'edge',width:1.4}"),
+        ),
+        ("terrain/even", land("{name:'deck',width:2.5}")),
+        ("scatter/rutted", scatter("rutted")),
+        ("scatter/even", scatter("even")),
+    ] {
+        let path = root.join(format!("content/{file}.ts"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            path,
+            format!("import {{file,ref}} from '@origingame/engine/author';export default {text};"),
+        )
+        .unwrap();
+    }
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    // How many of a kind stand between two distances off the line.
+    let count = |scatter: &str, kind: u16, from: f32, to: f32| {
+        let id = format!("base/scatter/{scatter}#instances");
+        let set = bundle
+            .instance_set(&id, &bundle.read(&id).unwrap())
+            .unwrap();
+        (set.instances.iter())
+            .filter(|i| i.kind == kind && i.position[0].abs() < 45.0)
+            .filter(|i| (from..to).contains(&i.position[2].abs()))
+            .count()
+    };
+    // Clear to the rut's edges, and no further.
+    assert_eq!(count("rutted", 0, 0.61, 1.09), 0);
+    assert!(count("rutted", 0, 0.4, 0.6) > 5 && count("rutted", 0, 1.1, 1.3) > 5);
+    assert_eq!(count("rutted", 1, 0.31, 1.39), 0);
+    assert!(count("rutted", 1, 0.0, 0.3) > 5 && count("rutted", 1, 1.4, 1.6) > 5);
+    // Without a rut there is nothing to keep out of.
+    assert!(count("even", 0, 0.6, 1.1) > 5 && count("even", 1, 0.6, 1.1) > 5);
+    // Another field, straight between the samples: 0 at 2 m, 1.5 at 4 m.
+    assert_eq!(count("even", 2, 0.0, 3.3), 0);
+    assert!(count("even", 2, 3.4, 5.0) > 5);
+}

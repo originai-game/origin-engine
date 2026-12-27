@@ -15,6 +15,7 @@ use og_shape::generators::Mesh;
 use og_worldgen::ground::Ground;
 use og_worldgen::pavement::{Band, Pavement, Road};
 use og_worldgen::spline;
+use og_worldgen::tracks::{Rut, beside_ruts};
 use og_worldgen::{Field, Lattice, Region};
 use std::collections::BTreeMap;
 
@@ -116,6 +117,21 @@ pub(super) fn beside(f: &terrain::Field) -> Result<Option<Field<f32>>, String> {
         let at = laid.lattice.position([c as i64, r as i64]);
         laid.pavement.beside(at) as f32
     })))
+}
+
+/// Wheel ruts by their edges, from the terrain's corner, and the metres from
+/// each of its samples to the nearest.
+pub(super) type Ruts = (Vec<Rut>, Field<f32>);
+
+/// The wheel ruts of the terrain's roads; none without a road.
+pub(super) fn ruts(f: &terrain::Field) -> Result<Option<Ruts>, String> {
+    if f.settled.as_ref().is_none_or(|t| t.roads.is_empty()) {
+        return Ok(None);
+    }
+    let laid = Laid::of(f)?;
+    let ruts = laid.pavement.ruts();
+    let beside = beside_ruts(&ruts, &laid.lattice, laid.height.region);
+    Ok(Some((ruts, beside)))
 }
 
 /// The copies `roads.along` lays along every road, about the terrain's

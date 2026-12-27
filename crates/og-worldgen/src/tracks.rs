@@ -7,8 +7,42 @@
 //! [`crate::vary::Shape`] that grades, paints and sweeps the road, so a drawn
 //! rut lies where the ground and the mesh have it.
 
-use crate::pavement::{Pavement, Road};
-use crate::region::{Lattice, Region};
+use crate::pavement::{CELL, Pavement, Road};
+use crate::region::{Field, Lattice, Region};
+
+/// The two edges of one rut on one side of a road, point beside point along
+/// it, in the lattice's metres.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rut {
+    pub inner: Vec<[f64; 2]>,
+    pub outer: Vec<[f64; 2]>,
+}
+
+impl Rut {
+    /// Metres from `p` to the rut between its points `k` and `k + 1`, 0 in
+    /// it.
+    fn off(&self, k: usize, p: [f64; 2]) -> f64 {
+        let ring = [
+            self.inner[k],
+            self.inner[k + 1],
+            self.outer[k + 1],
+            self.outer[k],
+        ];
+        let (mut inside, mut off) = (false, f64::MAX);
+        for i in 0..4 {
+            let (a, b) = (ring[i], ring[(i + 1) % 4]);
+            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+            let (px, pz) = (p[0] - a[0], p[1] - a[1]);
+            if (a[1] > p[1]) != (b[1] > p[1]) && px < dx * pz / dz {
+                inside = !inside;
+            }
+            let t = ((px * dx + pz * dz) / (dx * dx + dz * dz).max(1e-12)).clamp(0.0, 1.0);
+            let (x, z) = (px - dx * t, pz - dz * t);
+            off = off.min((x * x + z * z).sqrt());
+        }
+        if inside { 0.0 } else { off }
+    }
+}
 
 /// A sample no wheels run by.
 const NONE: [u8; 4] = [128, 0, 0, 0];
@@ -40,7 +74,60 @@ impl Road {
     }
 }
 
+impl Road {
+    /// The ruts [`Pavement::tracks`] draws, cut where they are worn away and
+    /// at its bridges.
+    fn ruts(&self) -> Vec<Rut> {
+        let Some((part, edges)) = self.rut() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for span in self.spans(false, [0.0, self.line.length()]) {
+            for sign in [-1.0, 1.0] {
+                // Each place along it: its edges, and how deep it is worn.
+                let at = |distance: f64| {
+                    let s = self.line.at(distance);
+                    let cut =
+                        (self.shape.as_ref()).map(|shape| (shape, shape.at(&self.line, distance)));
+                    let across = edges.map(|e| match &cut {
+                        Some((shape, cut)) => shape.across(cut, sign * e),
+                        None => sign * e,
+                    });
+                    let worn = cut.map_or(1.0, |(shape, cut)| {
+                        shape
+                            .wheels(&self.section, &cut, 0.5 * (across[0] + across[1]), part)
+                            .1
+                    });
+                    let point = |x: f64| [0, 1].map(|a| s.at[2 * a] + s.right()[a] * x);
+                    (across.map(point), worn)
+                };
+                let mut run: Option<Rut> = None;
+                for [from, to] in self.steps(span) {
+                    let (([a, b], here), ([c, d], there)) = (at(from), at(to));
+                    if here.max(there) <= 0.0 {
+                        out.extend(run.take());
+                        continue;
+                    }
+                    let rut = run.get_or_insert_with(|| Rut {
+                        inner: vec![a],
+                        outer: vec![b],
+                    });
+                    rut.inner.push(c);
+                    rut.outer.push(d);
+                }
+                out.extend(run);
+            }
+        }
+        out
+    }
+}
+
 impl Pavement {
+    /// Every road's ruts as [`Self::tracks`] draws them, by their edges.
+    pub fn ruts(&self) -> Vec<Rut> {
+        self.roads().iter().flat_map(Road::ruts).collect()
+    }
+
     /// The wheel tracks over `region`, RGBA8 a sample: the signed place
     /// across the section over the widest it holds (0.5 the wheels' line),
     /// the rut's inner and outer edge over the same, and how the rut lies
@@ -163,4 +250,38 @@ impl Pavement {
         }
         out.iter().any(|t| t[3] > 0).then_some(out)
     }
+}
+
+/// Metres from each sample of `region` to the edge of the nearest of `ruts`,
+/// 0 in one and [`CELL`] at the most.
+pub fn beside_ruts(ruts: &[Rut], lattice: &Lattice, region: Region) -> Field<f32> {
+    let mut out = Field::from_fn(region, |_, _| CELL as f32);
+    let first = region.index(0, 0);
+    let columns = region.columns();
+    for rut in ruts {
+        for k in 0..rut.inner.len() - 1 {
+            let ring = [&rut.inner[k..=k + 1], &rut.outer[k..=k + 1]];
+            let span = |axis: usize, n: usize| {
+                let of = |f: fn(f64, f64) -> f64, from| {
+                    ring.iter()
+                        .copied()
+                        .flatten()
+                        .map(|p| p[axis])
+                        .fold(from, f)
+                };
+                let step = lattice.spacing[axis];
+                let lo = ((of(f64::min, f64::MAX) - CELL) / step).ceil() as i64 - first[axis];
+                let hi = ((of(f64::max, f64::MIN) + CELL) / step).floor() as i64 - first[axis];
+                lo.max(0) as usize..(hi + 1).clamp(0, n as i64) as usize
+            };
+            for r in span(1, region.rows()) {
+                for c in span(0, columns) {
+                    let off = rut.off(k, lattice.position(region.index(c, r))) as f32;
+                    let slot = &mut out.data[r * columns + c];
+                    *slot = slot.min(off);
+                }
+            }
+        }
+    }
+    out
 }
