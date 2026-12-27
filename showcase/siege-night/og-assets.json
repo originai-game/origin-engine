@@ -1,0 +1,652 @@
+{
+  "files": [
+    {
+      "path": "assets/anim/guard.glb",
+      "sha256": "0af7c57675ccc9f22eddc7fdc457855c09c4139126de9bcf56a83fdfe11a37be",
+      "size": 852588,
+      "visibility": "public",
+      "source": "cut from Universal Animation Library 2 by tools/guard.py",
+      "licence": "Quaternius, CC0 1.0 Universal"
+    },
+    {
+      "path": "assets/anim/quaternius-ual/UAL1_Standard.glb",
+      "sha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997",
+      "size": 7618436,
+      "visibility": "public",
+      "source": "https://github.com/WaviestSun/atelier-packs/releases/download/characters-1/Universal-Animation-Library-Standard.zip",
+      "licence": "Quaternius, CC0 1.0 Universal"
+    },
+    {
+      "path": "assets/anim/quaternius-ual/UAL2_Standard.glb",
+      "sha256": "8cee20ab1bc55130092447e810e26df22dd2803eccc54f52137a7d54d7ab88a8",
+      "size": 8091444,
+      "visibility": "public",
+      "source": "https://github.com/WaviestSun/atelier-packs/releases/download/packs-2/",
+      "licence": "Quaternius, CC0 1.0 Universal"
+    },
+    {
+      "path": "assets/audio/battle.mp3",
+      "sha256": "26314f19b1f1b26cbd6e5f4f0278eb386d967453c402b8f3729c2d908144f707",
+      "size": 2880620,
+      "visibility": "public",
+      "source": "origingame-mcp/music",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/audio/boss.mp3",
+      "sha256": "3e0c7eb5e46271d6cd13657e48352ffe4c1640feb0aeaf418df46371834aeb25",
+      "size": 2641004,
+      "visibility": "public",
+      "source": "origingame-mcp/music",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/audio/title.mp3",
+      "sha256": "a931eea3b79a87b44be43cd5a13c8c56083f468a7abd5683c61d1ec66f4e341f",
+      "size": 1800620,
+      "visibility": "public",
+      "source": "origingame-mcp/music",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/characters/brawler-clips.glb",
+      "sha256": "0a16a4e1aa737bcfb50ac7d75ff410dfc1e92387e4cd3c39424b0d52c669d5ce",
+      "size": 15288636,
+      "visibility": "public",
+      "source": "origingame-mcp/gemini-nano-banana-3+meshy-6-rig-animate",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/characters/brute.glb",
+      "sha256": "b74ee72779cef7876f0644d533fdf8e79b9317889eb35e96d46d60f7c3995496",
+      "size": 2622284,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d, rigged",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/characters/captain.glb",
+      "sha256": "32291386034b0b33d35145512f87e92b15f42ca6561bf2ddac0a632e332e2948",
+      "size": 4692844,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d, rigged",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/characters/raider.glb",
+      "sha256": "c6eb7bc8fc22ffe9c79ab3f42590682a44288d1002f248f2d38383820998265f",
+      "size": 2179760,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d, rigged",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/characters/warlord.glb",
+      "sha256": "7dff1068fc2395b4d5ef15083e0ca1b7e8a9e3b089fb0d8ec7d448a5787eb3c3",
+      "size": 6082292,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d, rigged",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf",
+      "sha256": "671bc639ada5e97c376490f374d49b1abe5409ecd1a80ab2881601593812bf3f",
+      "size": 2434928,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/chinese-simplified/OFL-notosanssc.txt",
+      "sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9",
+      "size": 4388,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/LICENSE-hypher.txt",
+      "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
+      "size": 1036,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/NotoSans-Latin.ttf",
+      "sha256": "91bd512f081c1f8fdd094cc5d3ce5379d6588d663cd93056f5c209adbc3d2f41",
+      "size": 125928,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/OFL-notosans.txt",
+      "sha256": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a",
+      "size": 4396,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/af.hyph",
+      "sha256": "b97f20e0edf51c7d67992afb804bc0ae36a83c8c459cfc95952601a73dfa9975",
+      "size": 61243,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/ca.hyph",
+      "sha256": "27a70e94fb14d5c2df252a6df211f69e7df9f4d0de9a014e0466a2ca731ddf5a",
+      "size": 1727,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/cs.hyph",
+      "sha256": "1f7cb32555583658b8bc6daa35d213e856f28b69d47f44322eae2e11c2037557",
+      "size": 40726,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/da.hyph",
+      "sha256": "c69e3d5d43abe2697b2220848a95225a14b292cc4611bf86864a031150084f42",
+      "size": 5759,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/de.hyph",
+      "sha256": "dc057dc24e655a602c6a26ba0bd1532fd143d5d5057c4aec58ce4fe7b30bf96e",
+      "size": 206263,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/en.hyph",
+      "sha256": "be2bcb386cb777a191813f68b995d0c22fbf30783ac52a0ad2489c8ebd7fd354",
+      "size": 26947,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/es.hyph",
+      "sha256": "fdca79005c290d9de18d753df630e5accd78333a3c73f418b9eff4a78499fbff",
+      "size": 13649,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/et.hyph",
+      "sha256": "a1f09425ddead58160e88ae5f55971ee01e51ff3471d35eaad226a4935c4b83c",
+      "size": 18774,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/fi.hyph",
+      "sha256": "365d87c66398e2cdae80eee5114d9fcbf589131cea1b5701c63acb7306011f14",
+      "size": 636,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/fr.hyph",
+      "sha256": "64359f17aeb80371018144eaa1afb638da546dfeb594e17a7e819eb8a39c06c5",
+      "size": 6988,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/gl.hyph",
+      "sha256": "d5d81437dc1d2c91c8999738c6a5836bffc3a7beac4daa65606740e34f842b9d",
+      "size": 7344,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/hr.hyph",
+      "sha256": "813c099f16948243b6159e128cd804ae338d3fe1cab48ff3429fbc4efa20a738",
+      "size": 1990,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/hu.hyph",
+      "sha256": "764dd370cd4fef49a39211ff663adfc185c882ed7dea9bbdfcdf6b08432af372",
+      "size": 353883,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/is.hyph",
+      "sha256": "518be600272fa747b74ea2864644fb88fc95f6690a3816e4bf9420895fc63cca",
+      "size": 21074,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/it.hyph",
+      "sha256": "a9dc16dbaa585c43b6db52e345c8d49bedf3c71df234a487e5d318adea0c24e7",
+      "size": 1555,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/la.hyph",
+      "sha256": "2bdf1055591eaf17fbe9ab10eb7124cbbaf0f1077f911f061aeb6774972c2984",
+      "size": 1003,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/lt.hyph",
+      "sha256": "ec9248f34ce15a0c5e8489c883588880150010f4e2029211fccacadd58b7061e",
+      "size": 6565,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/nl.hyph",
+      "sha256": "1177ef126b31bbb30f080633680fc14cc4cd6f56d1597981c975389b861d978b",
+      "size": 64293,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/no.hyph",
+      "sha256": "5fbd731178eea686a75f4e2febb317bfc91de9a8f100c7696ae7017575f74c18",
+      "size": 156375,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/pl.hyph",
+      "sha256": "cf4e14e2cc9b030b8ef8a1cff037c82bc06ac104d30a3f5f5c58809b3cf30cbd",
+      "size": 15530,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/pt.hyph",
+      "sha256": "4d55b1babb909cd40dd6f359442ddc77350bbca705246b8b020ce81be6e043a3",
+      "size": 1065,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/sk.hyph",
+      "sha256": "312e0c7b01dd0b505c9bcbae436d2874ecad3b7ec7b4f2f635f758f39ca38478",
+      "size": 13069,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/sl.hyph",
+      "sha256": "150615c0734cf7f6366eda2145fee4eaddb8f0a709e4ae70e077e9dde9048b79",
+      "size": 5598,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/sq.hyph",
+      "sha256": "fbeb999c0bef17c1db1e5df0084ff1a0b8344909148e8d43668b2f0bfa051735",
+      "size": 1407,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/sv.hyph",
+      "sha256": "eb9a3be6acbcba9df573a3b1065b0cf8ea2b08da7c2897a965f7280cd1639419",
+      "size": 23595,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/tk.hyph",
+      "sha256": "058eeee13d23d0dd2eacd41fa088b066253a817fea8f0975d03f33883c21a384",
+      "size": 1386,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/tr.hyph",
+      "sha256": "1661448a091060bdee0d923c5489f6b717dc3dd11f00e2eaed364c8e07889c13",
+      "size": 526,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/hammer.glb",
+      "sha256": "5d58180ce8b267aefb61d91b4385434a6b6560837f618dcd7c8e138c7effc433",
+      "size": 635344,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/props/mangonel.glb",
+      "sha256": "0a1fd1786bf25c82c853b928986bcf4ad45535c8c41e9277a9dbfef880a6d627",
+      "size": 2216472,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/props/sword.glb",
+      "sha256": "35fdf3522eed0cf65e3990e083fb76f9ac52bfd285013651250bd32765e90b37",
+      "size": 1123984,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/props/torch.glb",
+      "sha256": "a6b2c3b2383e0f64f3d29bf2aac7f0e98b43b410ff9bdcd970ce285bc93f330d",
+      "size": 160260,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image+hunyuan-3d",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/textures/ashlar-arm.jpg",
+      "sha256": "8aac1c48d6d9565f03b1e921a9b09e6a29b91f15c44208d81233eccfec048bb7",
+      "size": 716970,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/textures/ashlar-diff.jpg",
+      "sha256": "02417beedf043de4de42eea3062c42d739b885fda5fd6e9fcccd0580d2752d45",
+      "size": 902762,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/textures/ashlar-height.png",
+      "sha256": "57045f9eb0f982d9fd4f33a5de7344e5b31df4d1c14cc9cf6a9475b90ff12c47",
+      "size": 1137195,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/textures/ashlar-nor.png",
+      "sha256": "eb34e66c1c573aa5ef558415d1c233a642e1b314543a27d208588a5369790afd",
+      "size": 3999301,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/textures/banner-diff.jpg",
+      "sha256": "944db3ec0095579ed05990f7cab2803404f980efb8f203b3b0a8a703e1dc20dd",
+      "size": 198815,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/textures/char.png",
+      "sha256": "557e906ea65b3d460b943d3184f8dfc7971f05659a4435390ca7f0649022577a",
+      "size": 96185,
+      "visibility": "public",
+      "source": "tools/textures.py",
+      "licence": "made here"
+    },
+    {
+      "path": "assets/textures/cobble-diff.png",
+      "sha256": "5f64a6c2db6af7d9a15c1b88aa4c2d824985c8b684ee8fc72376f04d81e8cd6d",
+      "size": 10349608,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/textures/cobble-nor.png",
+      "sha256": "e3af75a51f7897286f6dbc99412bdafd17e8960bcd24866eed28cce0424f068d",
+      "size": 9870137,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/textures/gate-diff.jpg",
+      "sha256": "677abb9cb1705297166e630789a9b1399294e082dbc94e49fcede0b80db3da02",
+      "size": 463075,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/textures/mud-diff.png",
+      "sha256": "956a361c27537aad93ef92be87a7762668c0b6499faca701d06bc6e38eaa5f41",
+      "size": 10347905,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/textures/mud-nor.png",
+      "sha256": "c2e1bd8b013c0a5df215a12c1d41c1d731096f478f1b96fa9e931bf7a2a02264",
+      "size": 10989591,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/textures/noise.png",
+      "sha256": "769d92fa2c0f8e8b13b754f6df10fe0a5731af14bd6ae06f6fb7a741cbdbb3ef",
+      "size": 20312,
+      "visibility": "public",
+      "source": "tools/textures.py",
+      "licence": "made in this repository"
+    },
+    {
+      "path": "assets/textures/pavise-diff.jpg",
+      "sha256": "e713a21e6737161cd096122129cd24f04623cce0c61b75e5ce780b301b907883",
+      "size": 791089,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/textures/puff.png",
+      "sha256": "d9613b9232f043368a58f6e08d8c32e0ecded3f82fe541114c44cb58b7d4897c",
+      "size": 5124,
+      "visibility": "public",
+      "source": "tools/textures.py",
+      "licence": "made in this repository"
+    },
+    {
+      "path": "assets/textures/rock-diff.jpg",
+      "sha256": "f7a165d0eeed1ca878d96d7439526b134b61cc63f1a98bfd642078c76eeed17b",
+      "size": 1601745,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/textures/rock-nor.png",
+      "sha256": "4699587be4d505c551c365f9c8265b6a67e67333352368434f1de0aab360babb",
+      "size": 11287191,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/textures/spark.png",
+      "sha256": "90f692ee3806f37ad08f808ef8ab23cdd45674aa83c0adcfbcbfae1f3f0085f0",
+      "size": 3073,
+      "visibility": "public",
+      "source": "tools/textures.py",
+      "licence": "made in this repository"
+    },
+    {
+      "path": "assets/textures/splash.png",
+      "sha256": "827017c479d49911a5ef77bd0f924cbd798a5ae1b1400ca555c298a07e5ac09f",
+      "size": 24626,
+      "visibility": "public",
+      "source": "tools/textures.py",
+      "licence": "made here"
+    },
+    {
+      "path": "assets/ui/skin/bell-cracked.png",
+      "sha256": "a93a8bf9673770f0a969229e0841c77aef7667eaa8850ca8d2e2d6a128fff5be",
+      "size": 137464,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/bell-whole.png",
+      "sha256": "bf3fe9ffc39aa7441e9c1f7d2282e9e90c21d2d3f241e026288ea2ccde809168",
+      "size": 140291,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/captain.png",
+      "sha256": "c20a8965480260bb82c9aaf2cb309283444e9af1a84e84da98d98480234b12b9",
+      "size": 135293,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/dash.png",
+      "sha256": "38af39957420bd2762a7c2807c3a8f480b47118c340e943642aa3c74c29fc935",
+      "size": 104752,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/engine-ready.png",
+      "sha256": "8e6d8b692ddb43eb475b5737e5271a0c6992cea7987e363d5f45d77b6f69b1ca",
+      "size": 139078,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/engine-spent.png",
+      "sha256": "106c59c3cefa3eec77bad8233cc84a53a01c32c7b049c957475815e6bf1d878d",
+      "size": 135982,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/gate-broken.png",
+      "sha256": "f82387fceb291fd0be9613e75c1d372b1b47c7bc40b57907c62f71466ecdfb1e",
+      "size": 181733,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/gate-split.png",
+      "sha256": "91aad06b5dab6ba80248385c0d4a82267c37818faa848c4c8bdf883ba0868578",
+      "size": 173336,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/gate-whole.png",
+      "sha256": "3b2a8b5b27ba5febe6b852801e52187a2c146409ad8eaaebfb6763f90280d08f",
+      "size": 173659,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/host.png",
+      "sha256": "2650910537a22abbee548c2024682aa915c19f2aba90a63e62f4e1bf749de3ff",
+      "size": 162243,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/phase-next.png",
+      "sha256": "1ca119b911da59e7a5e4d619f1f010dec576d44fbc6c2a402a2c84edb72545f0",
+      "size": 4625,
+      "visibility": "public",
+      "source": "tools/hud.py",
+      "licence": "made here"
+    },
+    {
+      "path": "assets/ui/skin/phase-now.png",
+      "sha256": "11906b2f4c5efb006c285d81bc8379055a30d67cfddd18a46dd4c8efd1f476c4",
+      "size": 3659,
+      "visibility": "public",
+      "source": "tools/hud.py",
+      "licence": "made here"
+    },
+    {
+      "path": "assets/ui/skin/phase-past.png",
+      "sha256": "77a0de8ce84fe4dd39bc14976db6fbf7170f748e88f7b9d2fb9e9480349374c5",
+      "size": 4871,
+      "visibility": "public",
+      "source": "tools/hud.py",
+      "licence": "made here"
+    },
+    {
+      "path": "assets/ui/skin/pitch.png",
+      "sha256": "985985741646401ce623f9e1fd6536ed5f2398b813304a41a4ebb02715e29f6c",
+      "size": 109917,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/set.png",
+      "sha256": "90bc8193177ce4a3e7dc6650031b4f064ccb1327655b9163e51dbe0fbe676a64",
+      "size": 90902,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/shield.png",
+      "sha256": "045825699f4c51c8b5a557acfbf9c5a48968b700568064f9816667a49faa0830",
+      "size": 125145,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/shove.png",
+      "sha256": "5767c0305ada36ebfde5a993171c9fa66f0170f86a555065158c7067ef845c87",
+      "size": 93096,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/standard.png",
+      "sha256": "7ed59ac99bbcc818983896b230ce8f42f965db5b0a20f121cd477b7b6f34219a",
+      "size": 74553,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/stroke-channel.png",
+      "sha256": "27ef1d5779e236ca06a6bb068bc672e6f3f5997449df84be6f3d15e9af61d860",
+      "size": 35601,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/stroke-ember.png",
+      "sha256": "b16817cea9c1987161c1f15a6fe83e324d9ddbdfd83e379473495e811a906ecf",
+      "size": 49216,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/stroke-olive.png",
+      "sha256": "99f68e18ed6d73e3c40583096ec94b155243b9252a9d1c3b3565e6d92c43a2cc",
+      "size": 53108,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/stroke-red.png",
+      "sha256": "b6ea8ab22d2e225d1fc2adb2fb573db2bf0a46a62d46eaa8bafb466f95ba5db8",
+      "size": 46208,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/tolls.png",
+      "sha256": "03155028203165937380082819668380df8c65c95e20f2f2b92a2fe33aca43f3",
+      "size": 102337,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    },
+    {
+      "path": "assets/ui/skin/volley.png",
+      "sha256": "4365cad326085b348eae9426a829848107b4a14589b3acd604bc5a518038cdb2",
+      "size": 80038,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image, cut by tools/hud.py",
+      "licence": "generated"
+    }
+  ]
+}
