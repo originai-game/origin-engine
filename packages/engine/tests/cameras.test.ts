@@ -3,7 +3,7 @@
 // vcam/CameraBrain routing, PanCamera 2D/3D pan & bounds clamping, pause freeze
 // on scaledDt == 0 after first-tick priming, and deterministic snapshot/restore.
 import { beforeAll, expect, test } from "bun:test";
-import { og } from "@origingame/engine";
+import { og, defineSystem } from "@origingame/engine";
 import type { Entity, World } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
@@ -375,4 +375,43 @@ test("OrbitCamera and PanCamera pointer drags produce identical world_hash acros
   expect(pan1080.pan.target.x).toBeCloseTo(pan720.pan.target.x, 6);
   expect(pan1080.pan.target.z).toBeCloseTo(pan720.pan.target.z, 6);
   expect(pan1080.hash).toBe(pan720.hash);
+});
+
+test("og.CameraCut names the shot left, the shot taken and the length of the blend, once a change", () => {
+  const cuts: { from: Entity; to: Entity; blend: number }[] = [];
+  const Watch = defineSystem("WatchCuts", { reads: [og.CameraCut] }, (_q, _t, world) => {
+    for (const { from, to, blend } of world.events(og.CameraCut)) cuts.push({ from, to, blend });
+  });
+  const engine = start(
+    og.game({
+      systems: [Watch],
+      start(world: World) {
+        must(world.resource(og.CameraBrain)).blendTime = 0.25;
+        // By priority: `wide` first, `close` with a blend of its own, `hard` with none.
+        const shot = (name: string, desc: object) => must(world.insert(must(world.spawn({ name })), og.VirtualCamera, desc));
+        shot("wide", { priority: 1 });
+        shot("close", { priority: 2, enabled: false, blendTime: 0.5 });
+        shot("hard", { priority: 3, enabled: false, blendTime: 0 });
+      },
+    }),
+  );
+  const w = engine.world;
+  const [wide, close, hard] = ["wide", "close", "hard"].map((name) => w.find(name) as Entity) as [Entity, Entity, Entity];
+  const none = 0 as Entity;
+  const after = (e: Entity, enabled: boolean) => {
+    cuts.length = 0;
+    must(w.set(e, og.VirtualCamera, { enabled }));
+    expect(engine.advance(40).ok).toBeTrue();
+    return [...cuts];
+  };
+  // The first live shot of a world cuts, whatever the brain's blend is.
+  expect(engine.advance(40).ok).toBeTrue();
+  expect(cuts).toEqual([{ from: none, to: wide, blend: 0 }]);
+  expect(after(close, true)).toEqual([{ from: wide, to: close, blend: 0.5 }]);
+  expect(after(hard, true)).toEqual([{ from: close, to: hard, blend: 0 }]);
+  // One that is not live comes and goes in silence; losing the live one takes the next, by the brain's blend.
+  expect(after(close, false)).toEqual([]);
+  expect(after(hard, false)).toEqual([{ from: hard, to: wide, blend: 0.25 }]);
+  expect(after(wide, false)).toEqual([{ from: wide, to: none, blend: 0 }]);
+  engine.destroy();
 });
