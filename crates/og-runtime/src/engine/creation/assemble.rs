@@ -817,28 +817,24 @@ pub(super) fn named_by(
 }
 
 /// The fields of resource `schema` whose default under `profile` differs
-/// from its record's: the engine's look for that profile (realistic in 3D,
-/// flat in 2D). A world starts with them, and a look or a fallback takes
-/// them for each field it does not name, so a look overrides only what it
-/// names. Never inferred from the camera: orthographic 3D still needs HDR
-/// light.
+/// from its record's. A record's defaults are the realistic 3D frame, so
+/// only the flat 2D one differs. A world starts with them, a resource
+/// registered later starts with them, and a look takes them for each field
+/// it does not name, so a look overrides only what it names. Never inferred
+/// from the camera: orthographic 3D still needs HDR light.
 pub(crate) fn initial(profile: u32, schema: &str) -> Option<Value> {
-    if profile == og_physics::PROFILE_2D {
-        match schema {
-            "og.RenderSettings" => Some(json!({
-                "sky": false,
-                "bloom": false,
-                "autoExposure": false,
-                "toneMapping": "none",
-            })),
-            "og.PostEffects" => Some(json!({ "ao": false })),
-            _ => None,
-        }
-    } else {
-        match schema {
-            "og.PostEffects" => Some(json!({ "ssr": true })),
-            "og.GlobalIllumination" => Some(json!({ "enabled": true })),
-            _ => None,
-        }
+    if profile != og_physics::PROFILE_2D {
+        return (schema == "og.PostEffects").then(|| json!({ "ssr": true }));
+    }
+    match schema {
+        "og.RenderSettings" => Some(json!({
+            "sky": false,
+            "bloom": false,
+            "autoExposure": false,
+            "toneMapping": "none",
+        })),
+        "og.PostEffects" => Some(json!({ "ao": false })),
+        "og.GlobalIllumination" => Some(json!({ "enabled": false })),
+        _ => None,
     }
 }

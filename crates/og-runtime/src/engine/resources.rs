@@ -229,7 +229,7 @@ fn resource_id(eng: &Engine, name: &str) -> Result<SchemaId, String> {
 }
 
 /// A lazy resource no game has named yet, read outside systems: its
-/// default, without registering it (reading leaves the hash alone).
+/// profile's default, without registering it (reading leaves the hash alone).
 fn unregistered_default(eng: &Engine, name: &str) -> Option<Vec<u8>> {
     if running(eng.id).is_some() || !crate::engine::lazy::is_deferred(eng, name) {
         return None;
@@ -238,7 +238,8 @@ fn unregistered_default(eng: &Engine, name: &str) -> Option<Vec<u8>> {
         return None;
     }
     let st = eng.state.borrow();
-    st.layouts.get(name)?.encode(None, None).ok()
+    let initial = crate::engine::initial(st.profile, name);
+    st.layouts.get(name)?.encode(None, initial.as_ref()).ok()
 }
 
 /// `og_engine_read_resource`: a packed memory copy, its write clock and
