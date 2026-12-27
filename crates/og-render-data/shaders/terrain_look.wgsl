@@ -249,6 +249,7 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, pick: LayerPick, lay: Lay, face:
   let dpx = dx * texture_grad_scale();
   let dpy = dy * texture_grad_scale();
   let footprint = max(length(dx), length(dy));
+  let across = sqrt(abs(dot(cross(dx, dy), toward_eye(p))));
   let mat = macro_at(p + frame.origin.xyz, n_geo);
   // The picked layers' colours and normals.
   var samples: array<LayerSample, 4>;
@@ -266,7 +267,7 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, pick: LayerPick, lay: Lay, face:
   for (var k = 0u; k < pick.n; k++) {
     if (w[k] > 0.0) {
       let l = pick.ids[k];
-      let bed = bedding(l, mat, n_geo, footprint, lay.ground);
+      let bed = bedding(l, mat, n_geo, footprint, across, lay.ground);
       beds += bed.bend * w[k];
       albedo += samples[k].albedo.rgb * terrain.layers[l].color.rgb * macro_tint(l, mat, footprint) * bed.tint * w[k];
       normal += samples[k].normal * w[k];
