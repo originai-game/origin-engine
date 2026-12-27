@@ -9,6 +9,7 @@ import { startField } from "./field.ts";
 import { buildFortress } from "./fortress.ts";
 import { Garrison, GarrisonOrders, garrisonFacts, startGarrison } from "./garrison.ts";
 import { Horde, HordeMind, hordeFacts } from "./horde.ts";
+import { Muster, startMuster } from "./muster.ts";
 import { must } from "./must.ts";
 import { Pitch, Pitchwork, pitchFacts, startPitch } from "./pitch.ts";
 import { plays } from "./plays.ts";
@@ -28,7 +29,7 @@ const EFFECTS = [
 
 export default og.game({
   states: screens.states,
-  resources: [Stand, Horde, Rampart, Pitch, Garrison, Engines, Tolls, Siege, Soundstage],
+  resources: [Stand, Horde, Rampart, Pitch, Garrison, Engines, Tolls, Siege, Soundstage, Muster],
   systems: [
     screens.router,
     NightStarter,
@@ -59,6 +60,7 @@ export default og.game({
     startPitch(world);
     startCaptain(world);
     startBolts(world);
+    startMuster(world);
     startGarrison(world);
     startEngines(world);
     startTolls(world);
