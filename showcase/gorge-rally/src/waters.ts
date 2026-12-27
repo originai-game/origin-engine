@@ -27,7 +27,7 @@ export function startWaters(world: World): void {
 /** Once the road is known: a ribbon of standing water along the bog, which its ruts and hollows break into pools. It
  * begins where the road has climbed to the water's level and ends where it leaves it. */
 export function startPools(world: World): void {
-  const [from, to] = [STAGE.along.mud[0]! + 24, STAGE.along.mud[1]! + 12], middle = pointAt(world, (from + to) / 2), level = STAGE.bog[3]! - 0.015;
+  const [from, to] = [STAGE.along.mud[0]! + 24, STAGE.along.mud[1]! + 12], middle = pointAt(world, (from + to) / 2), level = STAGE.bog[3]! + 0.025;
   const positions: number[] = [], indices: number[] = [];
   for (let d = from; d <= to; d += 4) {
     const p = pointAt(world, d), h = headingAt(world, d), k = positions.length / 3;
@@ -36,5 +36,5 @@ export function startPools(world: World): void {
   }
   const pools = must(world.spawn({ name: "pools", position: { x: middle.x, y: level, z: middle.z } }));
   must(world.insert(pools, og.Water, { medium: "murky", depth: 0.2, caustics: 0, foamAmount: 0.8, foam: { r: 0.2, g: 0.14, b: 0.085 } }));
-  must(world.insert(pools, og.Lake, { exposure: 0, geometry: sheet(world, positions, indices) }));
+  must(world.insert(pools, og.Lake, { exposure: 0, seep: 0.2, geometry: sheet(world, positions, indices) }));
 }
