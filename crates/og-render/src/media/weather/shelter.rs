@@ -19,7 +19,8 @@
 //! that it does not have the maps drawn again every frame.
 
 use crate::scene::SceneAtmosphere;
-use glam::{DVec3, Vec3};
+use crate::shadow_cache::Plan;
+use glam::{DVec3, Vec2, Vec3};
 
 /// What roofs (or walls) keep off, and how far round the eye they are looked
 /// at.
@@ -35,6 +36,19 @@ pub(crate) struct Shelter {
     /// Whether what moves is held where it last stood, not drawn anew every
     /// frame until it rests.
     pub still: bool,
+}
+
+impl Shelter {
+    /// Looked along `last` as long as what falls stays within [`FALL_TURN`]
+    /// of it.
+    pub(crate) fn held(self, last: Option<Vec3>) -> Shelter {
+        let fall = self.fall.normalize_or(Vec3::NEG_Y);
+        let near = |l: &Vec3| l.distance(fall) <= FALL_TURN.to_radians();
+        Shelter {
+            fall: last.filter(near).unwrap_or(fall),
+            ..self
+        }
+    }
 }
 
 impl SceneAtmosphere {
@@ -93,6 +107,11 @@ const SHELTER_REACH: f32 = 400.0;
 const LEE_REACH: f32 = 0.75;
 /// How far the wind turns before that map is drawn along it again (degrees).
 const LEE_TURN: f32 = 2.0;
+/// How far what falls turns before the shelter map is drawn along it again
+/// (degrees): what a roof 20 m up keeps dry moves 7 cm at most, a sixth of
+/// its soft edge ([`DRIP_EDGE`]). Rain that grows heavier turns a little
+/// every tick.
+const FALL_TURN: f32 = 0.1;
 /// The shelter map's cells per side of its square: the camera moving a
 /// cell redraws it.
 pub(crate) const SHELTER_CELLS: f32 = 8.0;
@@ -159,6 +178,161 @@ pub(crate) fn shelter_view(
     let h = side * 0.5;
     let proj = glam::camera::rh::proj::directx::orthographic(-h, h, -h, h, 0.0, 2.0 * s.reach);
     (proj * view, centre)
+}
+
+/// The box round `spheres` in the near and the far layer of the map seen by
+/// `view_proj`, in texels (`map` a side); `None` outside a layer.
+pub(crate) fn shelter_reach(
+    view_proj: glam::Mat4,
+    map: u32,
+    spheres: impl Iterator<Item = (Vec3, f32)>,
+) -> [Option<[Vec2; 2]>; 2] {
+    let scale = view_proj.row(0).truncate().length();
+    let near = spheres
+        .map(|(c, r)| {
+            let at = view_proj.project_point3(c).truncate();
+            [at - r * scale, at + r * scale]
+        })
+        .reduce(|[a, b], [c, d]| [a.min(c), b.max(d)]);
+    // (The far layer is four times as wide: `outer_shelter`.)
+    [1.0, 0.25].map(|layer| {
+        let map = map as f32;
+        let texel = |p: Vec2| (p * Vec2::new(0.5, -0.5) * layer + 0.5) * map;
+        let [a, b] = near?.map(texel);
+        // Two texels round, for the raster's edge.
+        let (lo, hi) = (a.min(b) - 2.0, a.max(b) + 2.0);
+        let [lo, hi] = [lo, hi].map(|p| p.clamp(Vec2::ZERO, Vec2::splat(map)));
+        hi.cmpgt(lo).all().then_some([lo, hi])
+    })
+}
+
+/// A square of a layer, in texels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Square {
+    pub corner: [u32; 2],
+    pub side: u32,
+}
+
+impl Square {
+    /// The least square of a layer `map` texels wide, `least` at least, with
+    /// room round `reach` for it to move in; `None` where that is most of
+    /// the layer, which then costs less drawn whole than kept.
+    fn round([lo, hi]: [Vec2; 2], least: u32, map: u32) -> Option<Square> {
+        let side = ((hi - lo).max_element() * 1.5).max(64.0).ceil() as u32;
+        let side = side.next_power_of_two().max(least);
+        (side <= map / 2).then(|| {
+            let corner = (lo + hi - side as f32) * 0.5;
+            let corner = corner.max(Vec2::ZERO).as_uvec2();
+            Square {
+                corner: corner.min(glam::UVec2::splat(map - side)).to_array(),
+                side,
+            }
+        })
+    }
+
+    fn holds(&self, [lo, hi]: [Vec2; 2]) -> bool {
+        let corner = glam::UVec2::from(self.corner).as_vec2();
+        lo.cmpge(corner).all() && hi.cmple(corner + self.side as f32).all()
+    }
+
+    pub(crate) fn rect(&self) -> [u32; 4] {
+        [self.corner[0], self.corner[1], self.side, self.side]
+    }
+}
+
+/// What a frame does for one layer of the shelter map, and the squares it
+/// puts back and draws what moves in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LayerPlan {
+    pub plan: Plan,
+    pub back: Option<Square>,
+    pub over: Option<Square>,
+}
+
+/// What the shelter map's near and far layers hold: what stands still,
+/// drawn once, and over it what moves, in a square of each layer whose
+/// still casters are kept (shadow_keep.rs). A frame in which something
+/// moved puts that square back and draws the moving casters again; one
+/// that leaves its square has another kept round it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Held {
+    /// The keys of all they show and of what stands still of it
+    /// (shadow_inputs.rs).
+    pub all: u64,
+    pub still: u64,
+    squares: [Option<Square>; 2],
+    /// What moves is among what stands still, nothing kept under it: it
+    /// reached too far for that, or came to rest.
+    whole: bool,
+}
+
+impl Held {
+    /// What the layers hold after a frame, and what it draws for that:
+    /// `reach`, where in each layer (texels, `map` a side) what moves lies;
+    /// `None` where no bounds tell.
+    pub(crate) fn next(
+        last: Option<Held>,
+        [all, still]: [u64; 2],
+        reach: Option<[Option<[Vec2; 2]>; 2]>,
+        map: u32,
+    ) -> (Held, [LayerPlan; 2]) {
+        if let Some(mut l) = last.filter(|l| l.all == all) {
+            l.whole |= l.still != still;
+            l.still = still;
+            return (l, Default::default());
+        }
+        let last = last.filter(|l| l.still == still && !l.whole);
+        let whole = || {
+            let held = Held {
+                all,
+                still,
+                squares: [None; 2],
+                whole: true,
+            };
+            let plan = LayerPlan {
+                plan: Plan::ALL,
+                ..Default::default()
+            };
+            (held, [plan; 2])
+        };
+        let Some(reach) = reach else { return whole() };
+        let mut squares = [None; 2];
+        let mut plans = [LayerPlan::default(); 2];
+        for i in 0..2 {
+            let back = last.and_then(|l| l.squares[i]);
+            let over = match (reach[i], back) {
+                (None, _) => None,
+                (Some(r), Some(b)) if b.holds(r) => back,
+                (Some(r), _) => match Square::round(r, back.map_or(0, |b| b.side), map) {
+                    None => return whole(),
+                    // (A wider one is another texture, without what this
+                    // one kept.)
+                    Some(o) if back.is_some_and(|b| b.side != o.side) => {
+                        return Held::next(None, [all, still], Some(reach), map);
+                    }
+                    over => over,
+                },
+            };
+            squares[i] = over;
+            plans[i] = LayerPlan {
+                plan: Plan {
+                    draw_static: last.is_none(),
+                    save: over.is_some() && over != back,
+                    restore: back.is_some() && over != back,
+                    overlay: over.is_some(),
+                },
+                back,
+                over,
+            };
+        }
+        let held = Held {
+            all,
+            still,
+            squares,
+            whole: false,
+        };
+        (held, plans)
+    }
 }
 
 #[cfg(test)]
@@ -238,6 +412,30 @@ mod tests {
     }
 
     #[test]
+    fn rain_that_grows_turns_the_map_in_steps_too_small_to_see() {
+        let mut way: Option<Vec3> = None;
+        let (mut turns, mut furthest) = (0, 0.0_f32);
+        for n in 0..=500 {
+            // Slanted 45 degrees at first, then ever steeper.
+            let fall = Vec3::new(1.0, -1.0 - 0.002 * n as f32, 0.0).normalize();
+            let rain = Shelter {
+                side: 64.0,
+                fall,
+                reach: SHELTER_REACH,
+                still: false,
+            };
+            let now = rain.held(way).fall;
+            // Where the shade of a roof 20 m up lies.
+            let foot = |f: Vec3| 20.0 * f.x / -f.y;
+            furthest = furthest.max((foot(now) - foot(fall)).abs());
+            turns += u32::from(way.is_some_and(|was| was != now));
+            way = Some(now);
+        }
+        assert!(furthest < DRIP_EDGE / 5.0, "{furthest} m off");
+        assert!((100..200).contains(&turns), "{turns} views of 500");
+    }
+
+    #[test]
     fn what_the_map_is_filtered_over_stays_on_the_ground_as_the_eye_walks() {
         for fall in [Vec3::NEG_Y, Vec3::new(0.7, -1.0, 0.3)] {
             let texels = 4096.0;
@@ -268,5 +466,48 @@ mod tests {
                 assert_eq!(still, centre, "{fall}, {n}");
             }
         }
+    }
+
+    #[test]
+    fn what_moves_is_drawn_in_a_square_that_follows_it() {
+        let at = |x: f32, r: f32| {
+            let near = [Vec2::new(x - r, 500.0 - r), Vec2::new(x + r, 500.0 + r)];
+            Some([Some(near), None])
+        };
+        let flags = |(_, plans): &(Held, [LayerPlan; 2])| {
+            let p = plans[0].plan;
+            [p.draw_static, p.restore, p.save, p.overlay]
+        };
+        let map = 4096;
+        let first = Held::next(None, [1, 9], at(500.0, 60.0), map);
+        assert_eq!(flags(&first), [true, false, true, true]);
+        assert!(first.1[1].plan.draw_static && !first.1[1].plan.overlay);
+        let same = Held::next(Some(first.0), [1, 9], at(500.0, 60.0), map);
+        assert_eq!(same, (first.0, Default::default()));
+        let near = Held::next(Some(first.0), [2, 9], at(510.0, 60.0), map);
+        assert_eq!(flags(&near), [false, false, false, true]);
+        let far = Held::next(Some(near.0), [3, 9], at(2000.0, 60.0), map);
+        assert_eq!(flags(&far), [false, true, true, true]);
+        assert_eq!(far.1[0].back, near.1[0].over);
+        assert!(far.1[0].over.unwrap().corner[0] > 1500);
+        // At the map's edge, wider than its texture, and too wide to keep.
+        let edge = Held::next(Some(far.0), [4, 9], at(4060.0, 36.0), map);
+        assert_eq!(edge.1[0].over.unwrap().corner[0] + 256, map);
+        let wide = Held::next(Some(far.0), [4, 9], at(500.0, 400.0), map);
+        assert_eq!(flags(&wide), [true, false, true, true]);
+        for reach in [at(2000.0, 1500.0), None] {
+            let whole = Held::next(Some(far.0), [4, 9], reach, map);
+            assert_eq!(whole.1.map(|l| l.plan), [Plan::ALL; 2]);
+            let then = Held::next(Some(whole.0), [5, 9], at(500.0, 60.0), map);
+            assert_eq!(flags(&then), [true, false, true, true]);
+        }
+        // Gone, the ground comes back; at rest, it is drawn already, and
+        // what moves next is not drawn over what was kept without it.
+        let gone = Held::next(Some(far.0), [4, 9], Some([None; 2]), map);
+        assert_eq!(flags(&gone), [false, true, false, false]);
+        let rests = Held::next(Some(far.0), [3, 7], Some([None; 2]), map);
+        assert_eq!(rests.1, [LayerPlan::default(); 2]);
+        let next = Held::next(Some(rests.0), [5, 7], at(500.0, 60.0), map);
+        assert_eq!(flags(&next), [true, false, true, true]);
     }
 }

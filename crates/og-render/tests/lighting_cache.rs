@@ -224,6 +224,84 @@ fn shelter_stands_in_the_wind_and_follows_the_crowns() {
     assert_eq!(drawn(&mut scene), once, "the crown went");
 }
 
+/// Over wet ground a roof that moves is drawn over what stands still, kept
+/// under it: the picture is a fresh renderer's wherever it went, came to
+/// rest or was gone from.
+#[test]
+#[ignore = "requires GPU"]
+fn a_roof_that_moves_leaves_no_shelter_behind() {
+    let new = || {
+        let mut r = Renderer::new_blocking(&RenderDesc {
+            width: 256,
+            height: 256,
+            // (A capture is then one frame.)
+            antialias: og_render::Antialias::Off,
+            ..Default::default()
+        })
+        .expect("renderer");
+        r.set_pass_clock(Some(|| 0.0), false);
+        r
+    };
+    let mut scene = RenderScene::new();
+    scene.lighting.light.cast_shadows = false;
+    scene.look.post.gi = None;
+    scene.look.post.ssr = None;
+    scene.look.post.ao = None;
+    scene.frame.camera.position = Vec3::new(1.0, 5.0, 18.0);
+    scene.atmosphere.surface_weather = Some(SurfaceWeather {
+        wetness: 1.0,
+        shelter: 64.0,
+        ..Default::default()
+    });
+    let material = scene.add_material(Material {
+        base_color: [0.6, 0.6, 0.6, 1.0],
+        roughness: 1.0,
+        ..Default::default()
+    });
+    let floor = scene.add_mesh(shapes::cuboid(Vec3::new(60.0, 1.0, 60.0)));
+    let roof = scene.add_mesh(shapes::cuboid(Vec3::new(3.0, 0.2, 3.0)));
+    // (Out of the picture's top, so its shelter alone shows.)
+    let up = |x: f32, z: f32| Mat4::from_translation(Vec3::new(x, 20.0, z));
+    let mut held = new();
+    let mut show = |scene: &mut RenderScene, roofs: &[Mat4]| {
+        scene.objects.instances.clear();
+        scene.add_instance(floor, material, Mat4::from_translation(-0.5 * Vec3::Y));
+        for &at in roofs {
+            scene.add_instance(roof, material, at);
+        }
+        scene.frame.tick += 1;
+        held.render_capture(scene, &RenderTarget::Offscreen)
+            .expect("render");
+        let drew = held.pass_timings().iter().any(|p| p.name == "shelter");
+        let mut fresh = new();
+        fresh
+            .render_capture(scene, &RenderTarget::Offscreen)
+            .expect("render");
+        let [a, b] = [&held, &fresh].map(|r| r.read_offscreen().expect("capture").pixels);
+        let off = a.iter().zip(&b).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(off <= Some(1), "{off:?} at {roofs:?}");
+        (drew, b)
+    };
+    let still = up(-4.0, 2.0);
+    let (_, bare) = show(&mut scene, &[]);
+    let (_, one) = show(&mut scene, &[still]);
+    let shows = one.iter().zip(&bare).filter(|(a, b)| a.abs_diff(**b) > 8);
+    assert!(shows.count() > 100, "a roof's shelter shows");
+    for i in 0..12 {
+        let at = up(i as f32 * 0.7 - 3.0, 4.0 - i as f32 * 0.3);
+        assert!(show(&mut scene, &[still, at]).0);
+    }
+    let rest = up(5.0, 1.0);
+    show(&mut scene, &[still, rest]);
+    for _ in 0..12 {
+        assert!(!show(&mut scene, &[still, rest]).0, "drawn at rest");
+    }
+    show(&mut scene, &[up(-3.5, 2.0), rest]);
+    show(&mut scene, &[up(-3.0, 2.0), rest]);
+    show(&mut scene, &[rest]);
+    show(&mut scene, &[]);
+}
+
 /// A tile that comes to a terrain fades in over some ticks: the same ground
 /// drawn finer. The sun's layers catch up with it once, not in every frame.
 #[test]

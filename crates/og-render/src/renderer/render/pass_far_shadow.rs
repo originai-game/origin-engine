@@ -109,8 +109,15 @@ impl Pass for FarShadowPass {
             u64::from(side).pow(2),
             0,
         );
-        let (lists, meshlets) =
-            casters.layer_lists(r, cull, &view.frustum, view.view_proj, side, &plan);
+        let (lists, meshlets) = casters.layer_lists(
+            r,
+            cull,
+            &view.frustum,
+            view.view_proj,
+            side,
+            &plan,
+            &casters.dynamic,
+        );
         FarFrame {
             view: Some(view),
             lists,
@@ -135,6 +142,7 @@ impl Pass for FarShadowPass {
             ShadowView {
                 layer: &st.layers[layer as usize],
                 square: Some([0, 0, side, side]),
+                parts: None,
             },
             FAR_SLOT,
             &plan.frame.lists,

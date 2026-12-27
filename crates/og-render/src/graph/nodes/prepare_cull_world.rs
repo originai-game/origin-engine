@@ -164,7 +164,7 @@ impl Renderer {
             crowd_frame: &prep.crowd_frame,
             cpu_cards: &prep.cpu_cards,
         })?;
-        self.key_crowns(scene, &world_frame.scatter_batches, &mut shadow_inputs);
+        self.plan_shelter(scene, &world_frame.scatter_batches, &mut shadow_inputs);
         let light = &scene.lighting.light;
         let to_light = light.direction_to_light.normalize_or(Vec3::Y);
         let shadow_size = self.info.shadow_map_size;
@@ -284,8 +284,15 @@ impl Renderer {
                 to_light,
             },
         );
-        frames.shelter =
-            ShelterPass::plan(self, (&mut frame_cull, &casters, &shadow_inputs.shelter));
+        frames.shelter = ShelterPass::plan(
+            self,
+            (
+                &mut frame_cull,
+                &casters,
+                &shadow_inputs.shelter,
+                &shadow_inputs.shelter_layers,
+            ),
+        );
         frames.lee = LeePass::plan(self, (&mut frame_cull, &casters, &shadow_inputs.lee));
         frames.ground_heights =
             GroundHeightsPass::plan(self, (&mut frame_cull, &casters, &shadow_inputs.ground));
@@ -301,6 +308,7 @@ impl Renderer {
         self.rw.visibility.cull_inside = std::mem::take(&mut frame_cull.cull_inside);
         CascadePass::upload(self, &mut frames.cascade, shadow_size);
         LocalFacePass::upload(self, &mut frames.local_face, ());
+        ShelterPass::upload(self, &mut frames.shelter, ());
         stages.end("world, lights, shadows");
 
         Ok(CullWorldBoard {

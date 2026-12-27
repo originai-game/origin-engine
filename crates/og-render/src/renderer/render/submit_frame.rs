@@ -30,10 +30,10 @@ pub(super) struct SubmitFrameInputs<'a> {
     /// The sorted instances' revisions and whether every instance was the one
     /// before's ([`instances::Sorted::still`]).
     pub sorted: (instances::InstanceRevisions, bool),
-    /// The shelter map's and the ground height map's keys this frame
-    /// (`shadow_inputs.rs`), each with
-    /// whether the frame draws it again.
-    pub shelter: Option<(u64, bool)>,
+    /// What the shelter map holds this frame, and the lee and the ground
+    /// height map's keys (`shadow_inputs.rs`), each with whether the frame
+    /// draws it again.
+    pub shelter: Option<(weather::Held, bool)>,
     pub lee: Option<(u64, bool)>,
     pub ground: Option<(u64, bool)>,
 }
@@ -153,7 +153,9 @@ impl Renderer {
         let drawn = |map: Option<(u64, bool)>| {
             map.and_then(|(key, redrawn)| (!(redrawn && skipped)).then_some(key))
         };
-        self.shadows.shelter_key = drawn(shelter);
+        self.shadows.shelter_held = shelter
+            .filter(|&(_, redrawn)| !(redrawn && skipped))
+            .map(|(held, _)| held);
         self.shadows.lee_key = drawn(lee);
         if let Some(m) = &mut self.sky.ground.maps {
             m.key = drawn(ground);

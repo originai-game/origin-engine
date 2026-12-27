@@ -22,6 +22,7 @@ pub(super) struct PrepareShadowInputsOutputs {
     pub shadow_split: shadow_cache::Split,
     pub shelter: Option<(Mat4, Frustum, u64, bool)>,
     pub shelter_redraw: bool,
+    pub shelter_layers: ShelterLayers,
     /// The map along the wind that blows dust (weather/shelter.rs `lee`).
     pub lee: Option<(Mat4, Frustum, u64, bool)>,
     pub lee_redraw: bool,
@@ -29,6 +30,18 @@ pub(super) struct PrepareShadowInputsOutputs {
     /// key, and whether it is drawn again.
     pub ground: Option<(Mat4, Frustum, u64, bool)>,
     pub ground_redraw: bool,
+}
+
+/// What the shelter map's layers hold after the frame and what it draws
+/// for that, with the batches that move in them, the key of all they show
+/// and where in each layer what moves lies (weather/shelter.rs `Held`).
+#[derive(Default)]
+pub(super) struct ShelterLayers {
+    pub held: Option<weather::Held>,
+    pub plans: [weather::LayerPlan; 2],
+    pub moving: shadow_cache::DynamicFirsts,
+    all: u64,
+    reach: Option<[Option<[Vec2; 2]>; 2]>,
 }
 
 /// Whether the wind goes round what a batch draws (a tree lets it through).
@@ -56,7 +69,7 @@ impl Renderer {
     ) -> PrepareShadowInputsOutputs {
         // The static shadow cache's split (shadow_cache.rs): which batches
         // stood still long enough to stay in the cached shadow layers.
-        let (shadow_split, moving) = {
+        let (shadow_split, moving, loose_batches) = {
             let wind = |w: Option<&crate::Wind>| w.is_some_and(|w| w.strength != 0.0);
             let swaying = self.world.wind_field.lean_cap() > 0.0
                 || wind(scene.atmosphere.wind.as_ref())
@@ -119,11 +132,17 @@ impl Renderer {
                         .iter()
                         .any(|i| debris_instances.contains_key(i))
             };
-            // What moves whatever the wind. A blended or transmissive
-            // caster's hashed texels turn every frame (`Batch::shadow_cut`).
+            // What moves whatever the wind, out of its instances' bounds
+            // too. A blended or transmissive caster stays in them: its hashed
+            // texels turn every frame (`Batch::shadow_cut`).
+            let loose: Vec<bool> = batches
+                .iter()
+                .map(|b| b.simulated || b.shader.is_some() || moves(b))
+                .collect();
             let moving: Vec<bool> = batches
                 .iter()
-                .map(|b| b.simulated || b.transparent || b.shader.is_some() || moves(b))
+                .zip(&loose)
+                .map(|(b, &loose)| loose || b.transparent)
                 .collect();
             let info: Vec<shadow_cache::BatchInfo> = batches
                 .iter()
@@ -158,7 +177,7 @@ impl Renderer {
                 (hashes.hashes(), hashes.surfaces()),
                 spheres,
             );
-            (split, moving)
+            (split, moving, loose)
         };
         // The depth maps draw the same kinds of casters, `kept` of them.
         // Spheres cull them, but cannot identify a rotation or a mesh
@@ -169,7 +188,10 @@ impl Renderer {
         let mut leaves = crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves);
         leaves[1][2] = leaves[1][2].floor();
         let unquiet = self.shadows.shadow_cache.unquiet();
-        let map_key = |view: Mat4, frustum: &Frustum, kept: fn(&Batch) -> bool, still: bool| {
+        let map_key = |view: Mat4,
+                       frustum: &Frustum,
+                       kept: &dyn Fn(&Batch) -> bool,
+                       still: bool| {
             let mut inside = vec![false; spheres.len()];
             for b in batches.iter().filter(|b| b.cast && kept(b)) {
                 inside[b.first as usize..(b.first + b.count) as usize].fill(true);
@@ -232,29 +254,66 @@ impl Renderer {
         // The weather occlusion map (weather.rs `shelter_view`), in its
         // layer of the shadow atlas (`fit_shadow_atlas` gave it one): drawn
         // again only when what it was drawn from changes.
-        let last = self.shadows.shelter_centre;
+        let last = self.shadows.shelter_at;
         let shelter = scene
             .atmosphere
             .shelter()
             .filter(|_| self.shadows.atlas.shelter)
             .map(|s| {
+                let s = s.held(last.map(|l| l.0));
+                let centre = last.map(|l| l.1);
                 let (view_proj, centre) =
-                    weather::shelter_view(&s, camera.position, scene.frame.origin, last);
+                    weather::shelter_view(&s, camera.position, scene.frame.origin, centre);
                 // Cull once against the union; keep the near map's meshlet detail.
                 let frustum = Frustum::from_view_proj(weather::outer_shelter(view_proj));
                 // Placement and streaming move crowns outside the instance
-                // list: `key_crowns` settles it once this frame's are placed.
+                // list: `plan_shelter` settles it once this frame's are placed.
                 let crowns = scene
                     .world
                     .scatters
                     .iter()
                     .any(|s| scene.mesh_foliage(s.mesh).is_some_and(|f| f.leaves));
-                let key = map_key(view_proj, &frustum, |_| true, s.still);
-                let redraw = crowns || self.shadows.shelter_key != Some(key);
-                (centre, (view_proj, frustum, key, redraw))
+                // What moves is drawn over the rest, unless it is held.
+                let mut layers = ShelterLayers {
+                    reach: Some([None; 2]),
+                    ..Default::default()
+                };
+                if !s.still {
+                    let mut stirs = vec![false; spheres.len()];
+                    for &k in unquiet {
+                        stirs[k as usize] = true;
+                    }
+                    let range = |b: &Batch| b.first as usize..(b.first + b.count) as usize;
+                    let moves =
+                        |b: &Batch, moving| b.cast && (moving || stirs[range(b)].contains(&true));
+                    layers.moving = shadow_cache::DynamicFirsts::new(
+                        (batches.iter().zip(&moving))
+                            .map(|(b, &m)| (b.first, b.count, moves(b, m))),
+                    );
+                    let over = |loose: bool| {
+                        (batches.iter().zip(&loose_batches))
+                            .filter(move |&(_, &l)| l == loose)
+                            .filter(|(b, _)| layers.moving.contains(b.first, b.count))
+                            .flat_map(|(b, _)| spheres[range(b)].iter().copied())
+                            .filter(|&(c, r)| frustum.intersects_sphere(c, r))
+                    };
+                    layers.reach = over(true).next().is_none().then(|| {
+                        weather::shelter_reach(view_proj, self.info.shadow_map_size, over(false))
+                    });
+                }
+                let rests = |b: &Batch| !layers.moving.contains(b.first, b.count);
+                let key = map_key(view_proj, &frustum, &rests, s.still);
+                layers.all = map_key(view_proj, &frustum, &|_| true, s.still);
+                let held = self.shadows.shelter_held.map(|h| h.all);
+                let redraw = crowns || held != Some(layers.all);
+                (
+                    ((s.fall, centre), layers),
+                    (view_proj, frustum, key, redraw),
+                )
             });
-        let (centre, shelter) = shelter.unzip();
-        self.shadows.shelter_centre = centre;
+        let (placed, shelter) = shelter.unzip();
+        let (at, shelter_layers) = placed.unzip();
+        self.shadows.shelter_at = at;
         let shelter_redraw = shelter.as_ref().is_some_and(|s| s.3);
         // The map along the wind, of what the wind does not pass through.
         let last = self.shadows.lee_at;
@@ -267,7 +326,7 @@ impl Renderer {
                 let (view_proj, centre) =
                     weather::shelter_view(&s, camera.position, scene.frame.origin, centre);
                 let frustum = Frustum::from_view_proj(view_proj);
-                let key = map_key(view_proj, &frustum, stops_wind, s.still);
+                let key = map_key(view_proj, &frustum, &stops_wind, s.still);
                 let redraw = self.shadows.lee_key != Some(key);
                 ((s.fall, centre), (view_proj, frustum, key, redraw))
             });
@@ -286,7 +345,7 @@ impl Renderer {
             .map(|(g, maps)| {
                 let view_proj = ground_heights::ground_view(&g);
                 let frustum = Frustum::from_view_proj(view_proj);
-                let key = map_key(view_proj, &frustum, |_| true, false);
+                let key = map_key(view_proj, &frustum, &|_| true, false);
                 (view_proj, frustum, key, maps.key != Some(key))
             });
         let ground_redraw = ground.as_ref().is_some_and(|s| s.3);
@@ -294,6 +353,7 @@ impl Renderer {
             shadow_split,
             shelter,
             shelter_redraw,
+            shelter_layers: shelter_layers.unwrap_or_default(),
             lee,
             lee_redraw,
             ground,
@@ -301,9 +361,10 @@ impl Renderer {
         }
     }
 
-    /// Adds the crowns placed this frame to the shelter map's key: it is
-    /// drawn again when those over it change, not in every frame with some.
-    pub(super) fn key_crowns(
+    /// Adds the crowns placed this frame to the shelter map's key (it is
+    /// drawn again when those over it change, not in every frame with some)
+    /// and settles what its layers draw.
+    pub(super) fn plan_shelter(
         &self,
         scene: &RenderScene,
         scatters: &crate::scatter::ScatterBatches,
@@ -314,15 +375,25 @@ impl Renderer {
         };
         if let Some(x) = self.world.scatter.get() {
             let cache = &self.rw.cache;
-            *key ^= x.crowns_key(
+            let crowns = x.crowns_key(
                 scene,
                 scatters,
                 |c, r| frustum.intersects_sphere(c, r),
                 |mesh| cache.meshes[mesh].revision,
                 |material| cache.materials[material].revision,
             );
+            *key ^= crowns;
+            inputs.shelter_layers.all ^= crowns;
         }
-        *redraw = self.shadows.shelter_key != Some(*key);
+        let layers = &mut inputs.shelter_layers;
+        let (held, plans) = weather::Held::next(
+            self.shadows.shelter_held,
+            [layers.all, *key],
+            layers.reach,
+            self.info.shadow_map_size,
+        );
+        (layers.held, layers.plans) = (Some(held), plans);
+        *redraw = plans != [weather::LayerPlan::default(); 2];
         inputs.shelter_redraw = *redraw;
     }
 }

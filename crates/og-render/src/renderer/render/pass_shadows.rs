@@ -21,7 +21,7 @@ pub(super) struct Casters<'a> {
     pub seen: CullFrame<'a>,
     pub meshlet_casters: &'a [u32],
     pub shadow_split: &'a shadow_cache::Split,
-    dynamic: shadow_cache::DynamicFirsts,
+    pub(super) dynamic: shadow_cache::DynamicFirsts,
     /// True when an overlay caster has no world bounds (GPU crowd, crowd cards,
     /// or more casting skinned instances than `MAX_TESTED_DYNAMIC`), forcing
     /// every cached layer to take a dynamic overlay pass.
@@ -229,34 +229,42 @@ impl<'a> Casters<'a> {
 
     /// A layer's two lists: its static casters (every caster when it is
     /// drawn in one pass) and the dynamic ones drawn over them.
-    fn static_keep(&self, plan: &crate::shadow_cache::Plan, b: &Batch) -> bool {
-        plan.draw_static && (plan.single() || !self.is_dynamic(b))
+    fn static_keep(plan: &crate::shadow_cache::Plan, dynamic: bool) -> bool {
+        plan.draw_static && (plan.single() || !dynamic)
     }
 
-    fn dynamic_keep(&self, plan: &crate::shadow_cache::Plan, b: &Batch) -> bool {
-        plan.overlay && !plan.single() && self.is_dynamic(b)
+    fn dynamic_keep(plan: &crate::shadow_cache::Plan, dynamic: bool) -> bool {
+        plan.overlay && !plan.single() && dynamic
     }
 
     /// What a layer's GPU pass counts (`CullPass::counted`): what its
     /// two lists draw, every caster when it is drawn in one pass.
-    fn counted(&self, plan: &crate::shadow_cache::Plan) -> Option<Vec<u32>> {
+    fn counted(
+        &self,
+        plan: &crate::shadow_cache::Plan,
+        dynamic: &shadow_cache::DynamicFirsts,
+    ) -> Option<Vec<u32>> {
         (!plan.single()).then(|| {
             self.seen
                 .batches
                 .iter()
                 .enumerate()
                 .filter(|(_, b)| {
-                    b.cast && (self.static_keep(plan, b) || self.dynamic_keep(plan, b))
+                    let dynamic = dynamic.contains(b.first, b.count);
+                    b.cast
+                        && (Self::static_keep(plan, dynamic) || Self::dynamic_keep(plan, dynamic))
                 })
                 .map(|(i, _)| i as u32)
                 .collect()
         })
     }
 
-    /// The two lists of a cascade, local face or the far static view
-    /// seeing `frustum` under its cache `plan`, and each one's meshlet view
+    /// The two lists of a cascade, local face, the shelter map or the far
+    /// static view seeing `frustum` under its cache `plan`, `dynamic` the
+    /// batches drawn over what it keeps, and each one's meshlet view
     /// (0: none, its clustered casters are in the list): registered as a GPU
     /// shadow pass under GPU culling, else culled here.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn layer_lists(
         &self,
         r: &Renderer,
@@ -265,17 +273,19 @@ impl<'a> Casters<'a> {
         view_proj: Mat4,
         shadow_size: u32,
         plan: &crate::shadow_cache::Plan,
+        dynamic: &shadow_cache::DynamicFirsts,
     ) -> ([DrawList; 2], [u32; 2]) {
         if !plan.draw_static && !plan.overlay {
             return Default::default();
         }
         let batches = self.seen.batches;
+        let is_dynamic = |b: &Batch| dynamic.contains(b.first, b.count);
         if self.seen.gpu_cull {
             let meshlet_gpu = r.rw.visibility.meshlet.as_ref();
             let g = cull.vis.gpu_pass(
                 cull_gpu::PassKind::Shadow,
                 frustum,
-                self.counted(plan),
+                self.counted(plan, dynamic),
                 None,
             );
             // The clustered casters split as the lists do: one that sways is
@@ -297,8 +307,12 @@ impl<'a> Casters<'a> {
                 )
             };
             let views = [
-                view(plan.draw_static, &|b| self.static_keep(plan, b)),
-                view(plan.over_kept(), &|b| self.dynamic_keep(plan, b)),
+                view(plan.draw_static, &|b| {
+                    Self::static_keep(plan, is_dynamic(b))
+                }),
+                view(plan.over_kept(), &|b| {
+                    Self::dynamic_keep(plan, is_dynamic(b))
+                }),
             ];
             let want_static = plan.draw_static;
             let want_dynamic = plan.overlay && !plan.single();
@@ -323,7 +337,7 @@ impl<'a> Casters<'a> {
                             continue;
                         }
                         let idx = bi as u32;
-                        let dynamic = self.is_dynamic(b);
+                        let dynamic = is_dynamic(b);
                         if views[usize::from(dynamic)] > 0
                             && self.meshlet_casters.binary_search(&idx).is_ok()
                         {
@@ -339,12 +353,16 @@ impl<'a> Casters<'a> {
                     (st, dy)
                 }
                 (true, false) => (
-                    self.caster_list(g, frustum, views[0], &|b| self.static_keep(plan, b)),
+                    self.caster_list(g, frustum, views[0], &|b| {
+                        Self::static_keep(plan, is_dynamic(b))
+                    }),
                     DrawList::default(),
                 ),
                 (false, true) => (
                     DrawList::default(),
-                    self.caster_list(g, frustum, views[1], &|b| self.dynamic_keep(plan, b)),
+                    self.caster_list(g, frustum, views[1], &|b| {
+                        Self::dynamic_keep(plan, is_dynamic(b))
+                    }),
                 ),
                 (false, false) => (DrawList::default(), DrawList::default()),
             };
@@ -372,9 +390,12 @@ impl<'a> Casters<'a> {
             };
             (
                 [
-                    list(&|b| self.static_keep(plan, b), plan.draw_static),
                     list(
-                        &|b| self.dynamic_keep(plan, b),
+                        &|b| Self::static_keep(plan, is_dynamic(b)),
+                        plan.draw_static,
+                    ),
+                    list(
+                        &|b| Self::dynamic_keep(plan, is_dynamic(b)),
                         plan.overlay && !plan.single(),
                     ),
                 ],
@@ -386,12 +407,20 @@ impl<'a> Casters<'a> {
 
 /// Makes the textures the plans of `kept` keep their views in
 /// (`shadow_keep.rs`) on first need, at their view's side, and tells each
-/// where its view lies in the atlas (`(slot, plan, side, (layer, corner))`).
+/// where in the atlas it saves from and puts back (`(slot, plan, side,
+/// (layer, corners))`).
 fn cache_maps<'p>(
     r: &mut Renderer,
-    kept: impl Iterator<Item = (usize, &'p crate::shadow_cache::Plan, u32, (u32, [u32; 2]))>,
+    kept: impl Iterator<
+        Item = (
+            usize,
+            &'p crate::shadow_cache::Plan,
+            u32,
+            (u32, [[u32; 2]; 2]),
+        ),
+    >,
 ) {
-    for (slot, _, side, (layer, corner)) in kept.filter(|(_, p, _, _)| p.keeps()) {
+    for (slot, _, side, (layer, corners)) in kept.filter(|(_, p, _, _)| p.keeps()) {
         if r.shadows.shadow_cache_maps.len() <= slot {
             r.shadows.shadow_cache_maps.resize_with(slot + 1, || None);
         }
@@ -405,7 +434,7 @@ fn cache_maps<'p>(
         }
         map.as_ref()
             .expect("made above")
-            .place(&r.queue, layer, corner);
+            .place(&r.queue, layer, corners);
     }
 }
 
@@ -575,7 +604,15 @@ impl Pass for CascadePass {
                 // frame's own casters are culled to what the camera sees.
                 let kept = plan.draw_static && !plan.single();
                 let f = if kept { &c.frustum } else { &c.seen };
-                let (lists, view) = casters.layer_lists(r, cull, f, c.view_proj, shadow_size, plan);
+                let (lists, view) = casters.layer_lists(
+                    r,
+                    cull,
+                    f,
+                    c.view_proj,
+                    shadow_size,
+                    plan,
+                    &casters.dynamic,
+                );
                 views.push(view);
                 lists
             })
@@ -597,7 +634,7 @@ impl Pass for CascadePass {
                 .plans
                 .iter()
                 .enumerate()
-                .map(|(i, p)| (i, p, shadow_size, (i as u32, [0, 0]))),
+                .map(|(i, p)| (i, p, shadow_size, (i as u32, [[0; 2]; 2]))),
         );
     }
 
@@ -619,6 +656,7 @@ impl Pass for CascadePass {
             ShadowView {
                 layer: &st.layers[i as usize],
                 square: None,
+                parts: None,
             },
             i as usize,
             &plan.lists[i as usize],
@@ -632,7 +670,7 @@ impl Pass for CascadePass {
     }
 }
 
-/// A frame's shelter map or ground height map: its casters when it is
+/// A frame's map along the wind or ground height map: its casters when it is
 /// drawn again, and their meshlet views (0: none).
 #[derive(Default)]
 pub(super) struct ShelterFrame {
@@ -644,7 +682,7 @@ pub(super) struct ShelterFrame {
 /// and whether it is drawn again (shadow_inputs.rs).
 type Shelter = Option<(Mat4, Frustum, u64, bool)>;
 
-/// What the shelter map's (or the ground height map's) encode reads: its
+/// What the lee map's (or the ground height map's) encode reads: its
 /// frustum and casters, when redrawn.
 pub(super) struct ShelterPlan<'f> {
     pub frustum: &'f Frustum,
@@ -667,6 +705,15 @@ impl ShelterPass {
     }
 }
 
+/// A frame's shelter map: each layer's plan, and its lists of what stands
+/// still and what moves with their meshlet views (0: none).
+#[derive(Default)]
+pub(super) struct ShelterMapFrame {
+    pub layers: [weather::LayerPlan; 2],
+    pub lists: [DrawList; 2],
+    pub views: [u32; 2],
+}
+
 impl Pass for ShelterPass {
     const DESC: PassDesc = PassDesc {
         pass: FramePass::Shelter,
@@ -674,30 +721,69 @@ impl Pass for ShelterPass {
         needs: Caps::NONE,
     };
     type State = ShadowAtlas;
-    type Frame = ShelterFrame;
-    /// The frame's culling, its casters and the shelter map.
-    type PlanIn<'a> = (&'a mut FrameCulling, &'a Casters<'a>, &'a Shelter);
+    type Frame = ShelterMapFrame;
+    /// The frame's culling, its casters, the shelter map and its layers'
+    /// plans, with the batches that move.
+    type PlanIn<'a> = (
+        &'a mut FrameCulling,
+        &'a Casters<'a>,
+        &'a Shelter,
+        &'a shadow_inputs::ShelterLayers,
+    );
     type UploadIn<'a> = ();
     type BindIn<'f> = &'f Shelter;
     // Snow still reads the cached map, or open sky without a map.
-    type Plan<'f> = (Option<ShelterPlan<'f>>, bool);
+    type Plan<'f> = (Option<(&'f ShelterMapFrame, &'f Frustum)>, bool);
 
     fn state(r: &Renderer) -> &Self::State {
         &r.shadows.atlas
     }
 
-    /// The weather occlusion map's casters when it is drawn again
-    /// ([`map_casters`]).
-    fn plan(r: &mut Renderer, (cull, casters, shelter): Self::PlanIn<'_>) -> ShelterFrame {
-        map_casters(r, cull, casters, shelter, |_| true)
+    /// The weather occlusion map's casters when it is drawn again: both its
+    /// layers draw the same lists.
+    fn plan(
+        r: &mut Renderer,
+        (cull, casters, shelter, layers): Self::PlanIn<'_>,
+    ) -> ShelterMapFrame {
+        let Some(s) = shelter.as_ref().filter(|s| s.3) else {
+            return ShelterMapFrame::default();
+        };
+        let any =
+            |f: fn(&crate::shadow_cache::Plan) -> bool| layers.plans.iter().any(|l| f(&l.plan));
+        let plan = crate::shadow_cache::Plan {
+            draw_static: any(|p| p.draw_static),
+            save: any(|p| p.save),
+            restore: false,
+            overlay: any(|p| p.overlay),
+        };
+        let side = r.info.shadow_map_size;
+        let (lists, views) = casters.layer_lists(r, cull, &s.1, s.0, side, &plan, &layers.moving);
+        ShelterMapFrame {
+            layers: layers.plans,
+            lists,
+            views,
+        }
+    }
+
+    fn upload(r: &mut Renderer, frame: &mut ShelterMapFrame, _: ()) {
+        let Some(first) = r.shadows.atlas.shelter_layer() else {
+            return;
+        };
+        let kept = frame.layers.iter().enumerate().filter_map(|(i, l)| {
+            let from = l.over.or(l.back)?;
+            let back = l.back.unwrap_or(from);
+            let at = (first + i as u32, [from.corner, back.corner]);
+            Some((SHELTER_SLOT + i, &l.plan, from.side, at))
+        });
+        cache_maps(r, kept);
     }
 
     fn bind<'f>(
         r: &'f Renderer,
-        frame: &'f mut ShelterFrame,
+        frame: &'f mut ShelterMapFrame,
         shelter: &'f Shelter,
     ) -> Option<Self::Plan<'f>> {
-        let map = ShelterPass::bind_map(frame, shelter);
+        let map = shelter.as_ref().filter(|s| s.3).map(|s| (&*frame, &s.1));
         let snow = r.world.mesh_snow.active();
         (map.is_some() || snow).then_some((map, snow))
     }
@@ -712,20 +798,28 @@ impl Pass for ShelterPass {
         _: FramePass,
         cx: &mut EncodeCx<'_, 'f>,
     ) {
-        if let Some(plan) = &plan.0 {
-            let layer = st.shelter_layer().expect("fit_shadow_atlas gave it one");
-            for offset in 0..2 {
+        if let Some((map, frustum)) = &plan.0 {
+            let first = st.shelter_layer().expect("fit_shadow_atlas gave it one") as usize;
+            for (i, l) in map.layers.iter().enumerate() {
+                if l.plan == crate::shadow_cache::Plan::default() {
+                    continue;
+                }
+                let parts = l.over.or(l.back).map(|over| {
+                    let back = l.back.unwrap_or(over);
+                    [back.rect(), over.rect()]
+                });
                 cx.ctx.shadow_pass(
                     cx.encoder,
                     ShadowView {
-                        layer: &st.layers[layer as usize + offset],
+                        layer: &st.layers[first + i],
                         square: None,
+                        parts,
                     },
-                    SHELTER_SLOT + offset,
-                    plan.list,
-                    crate::shadow_cache::Plan::ALL,
-                    plan.frustum,
-                    plan.view,
+                    SHELTER_SLOT + i,
+                    &map.lists,
+                    l.plan,
+                    frustum,
+                    map.views,
                     cx.stats,
                     Casting::Shelter,
                     f32::INFINITY,
@@ -782,6 +876,7 @@ impl Pass for LeePass {
             ShadowView {
                 layer: &st.layers[layer as usize],
                 square: None,
+                parts: None,
             },
             LEE_SLOT,
             plan.list,
@@ -795,7 +890,7 @@ impl Pass for LeePass {
     }
 }
 
-/// A map's casters (the shelter map's, the ground's height map's; not the
+/// A map's casters (the lee map's, the ground's height map's; not the
 /// skinned or the scattered copies: see `shadow_pass`), when it is drawn
 /// again: its clustered casters through a shadow view of the meshlet
 /// dispatch, as a cascade's (its own planes, no cone or occlusion, the
@@ -896,6 +991,7 @@ impl Pass for GroundHeightsPass {
             ShadowView {
                 layer: &maps.heights,
                 square: None,
+                parts: None,
             },
             GROUND_SLOT,
             plan.list,
@@ -999,8 +1095,15 @@ impl Pass for LocalFacePass {
                     extra_static,
                 );
                 frame.plans[tile] = plan;
-                let (lists, view) =
-                    casters.layer_lists(r, cull, &face.frustum, face.view_proj, side, &plan);
+                let (lists, view) = casters.layer_lists(
+                    r,
+                    cull,
+                    &face.frustum,
+                    face.view_proj,
+                    side,
+                    &plan,
+                    &casters.dynamic,
+                );
                 frame.views[tile] = view;
                 frame.lists[tile] = Some(lists);
             }
@@ -1020,7 +1123,7 @@ impl Pass for LocalFacePass {
                 .iter()
                 .zip(places)
                 .enumerate()
-                .map(|(t, (p, at))| (CASCADES + t, p, side, at)),
+                .map(|(t, (p, (layer, corner)))| (CASCADES + t, p, side, (layer, [corner; 2]))),
         );
     }
 
@@ -1048,6 +1151,7 @@ impl Pass for LocalFacePass {
             ShadowView {
                 layer,
                 square: Some(square),
+                parts: None,
             },
             CASCADES + t,
             plan.lists[t].as_ref().expect("a list per drawn view"),

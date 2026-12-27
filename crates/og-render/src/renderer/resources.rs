@@ -743,12 +743,11 @@ pub(crate) struct Shadows {
     pub(crate) shadow_cache_maps: Vec<Option<crate::shadow_keep::KeptLayer>>,
     /// What the cache keys each sorted instance on, kept across frames.
     pub(crate) shadow_hashes: shadow_cache::InstanceHashes,
-    /// What the weather occlusion map in its atlas layer was last drawn
-    /// from (`shadow_inputs.rs`; `None`: not drawn since the atlas was
-    /// made).
-    pub(crate) shelter_key: Option<u64>,
-    /// Where in the world that map was last centred.
-    pub(crate) shelter_centre: Option<glam::DVec3>,
+    /// What the weather occlusion map in its atlas layers holds
+    /// (`shadow_inputs.rs`; `None`: not drawn since the atlas was made).
+    pub(crate) shelter_held: Option<crate::weather::Held>,
+    /// The way that map last looked and where in the world it was centred.
+    pub(crate) shelter_at: Option<(Vec3, glam::DVec3)>,
     /// The same of the map along the wind, and the way it looks.
     pub(crate) lee_key: Option<u64>,
     pub(crate) lee_at: Option<(Vec3, glam::DVec3)>,
