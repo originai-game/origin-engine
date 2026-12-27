@@ -232,7 +232,7 @@ async function mcpProbeStep(e: Engine): Promise<void> {
     });
 
     const probeJson = (method: string, params?: Record<string, unknown>): Record<string, unknown> => {
-      const argv = [...e.og, "probe", method, ...(params ? [JSON.stringify(params)] : []), "--port", String(port), "--timeout", "15"];
+      const argv = [...e.og, "probe", method, ...(params ? [JSON.stringify(params)] : []), "--port", String(port), "--timeout", "15", "--json"];
       const out = run(e, argv, game).stdout.trim().split("\n").filter(Boolean).at(-1);
       if (!out) throw new Error(`og probe ${method} printed no JSON`);
       return JSON.parse(out) as Record<string, unknown>;
