@@ -898,6 +898,8 @@ row!(
         displacement: f32,
         /// Each cell's own tone (og-render's `TerrainLayer::cell_variation`).
         cell_variation: f32,
+        /// Metres from one bed to the next (og-render's `TerrainLayer::bedding`).
+        bedding: f32,
         /// og-render's `TerrainLayer::surface_only` (0 or 1).
         surface_only: u32,
         /// og-render's `TerrainLayer::detail` and `detail_strength`.

@@ -93,15 +93,17 @@ fn axis_plane(a: u32) -> u32 {
 // How a layer's maps are laid on a face: the normal its projections are
 // chosen by, and `under`: how much of the point is under the ground's
 // surface (a stamp's face in a cave, 0 to 1), where surface-only layers
-// do not show.
+// do not show; `ground`: how much of it is the ground, which shows its
+// layers' beds, where a stamp's own rock is cut into them.
 struct Lay {
   n: vec3<f32>,
   under: f32,
+  ground: f32,
 };
 
 // The height field's own: by its normal `n`.
 fn ground_lay(n: vec3<f32>) -> Lay {
-  return Lay(n, 0.0);
+  return Lay(n, 0.0, 1.0);
 }
 
 fn layer_projection(li: u32, lay: Lay) -> Projection {

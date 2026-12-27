@@ -125,6 +125,8 @@ input! {
         displacement: Option<f32>,
         #[schemars(range(min = 0, max = 1))]
         cell_variation: Option<f32>,
+        #[schemars(range(min = 0, max = 1000), extend("x-og-unit" = "m"))]
+        bedding: Option<f32>,
         surface_only: Option<bool>,
         #[schemars(range(min = 0, max = 64))]
         detail: Option<f32>,

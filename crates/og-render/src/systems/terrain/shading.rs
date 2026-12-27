@@ -71,7 +71,12 @@ pub(super) fn layer_look(l: &TerrainLayer, origin: Vec3) -> LayerGpu {
             .macro_color
             .extend(l.macro_relief.clamp(0.0, 1.0))
             .to_array(),
-        shape: [fine.max(1.0), l.cell_variation.clamp(0.0, 1.0)],
+        shape: [
+            fine.max(1.0),
+            l.cell_variation.clamp(0.0, 1.0),
+            l.bedding.max(0.0),
+            0.0,
+        ],
         ..LayerGpu::default()
     }
 }

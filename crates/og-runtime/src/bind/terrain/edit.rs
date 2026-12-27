@@ -236,6 +236,7 @@ fn layer_desc(rs: &RenderState, l: &TerrainLayer) -> TerrainLayerDesc {
         macro_relief: l.macro_relief,
         displacement: l.displacement,
         cell_variation: l.cell_variation,
+        bedding: l.bedding,
         surface_only: l.surface_only,
         detail: l.detail,
         detail_strength: l.detail_strength,
