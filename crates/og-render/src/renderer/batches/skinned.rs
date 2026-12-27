@@ -136,18 +136,15 @@ impl Renderer {
                 baked_joints + matrices.len()
             )));
         }
-        let vat = if self.world.crowd_indirect {
-            crate::crowd::vat::plan(scene, crowds, baked_joints * 3, |id| {
+        let palette = &mut self.rw.instances.palette;
+        palette.place_bakes(scene, &used);
+        if self.world.crowd_indirect {
+            crate::crowd::vat::plan(scene, crowds, &mut palette.bakes, |id| {
                 let m = &self.rw.cache.materials[id];
                 m.shader.is_none() && !m.dissolve && !m.transparent && !m.transmissive
-            })
-        } else {
-            Default::default()
-        };
-        self.rw
-            .instances
-            .palette
-            .prepare_bakes(&self.device, &self.queue, scene, &used, vat);
+            });
+        }
+        palette.write_bakes(&self.device, &self.queue, scene);
         let mut order = std::mem::take(&mut self.rw.instances.skinned_scratch.order);
         order.clear();
         order.extend(0..scene.objects.skinned_instances.len());
