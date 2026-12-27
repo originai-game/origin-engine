@@ -191,7 +191,8 @@ pub(crate) fn instance_flags(
         flags |= wgpu::InstanceFlags::VALIDATION
             | wgpu::InstanceFlags::GPU_BASED_VALIDATION
             | wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL;
-    } else if !backends.contains(wgpu::Backends::DX12) {
+    } else if cfg!(not(target_os = "windows")) || !backends.contains(wgpu::Backends::DX12) {
+        // `PRIMARY` names DX12 on every system.
         flags.remove(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL);
     }
     flags
@@ -1108,6 +1109,12 @@ mod tests {
     fn instance_flags_enables_full_validation_under_og_gpu_validation() {
         let off = instance_flags(wgpu::Backends::METAL, false);
         assert!(!off.contains(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL));
+
+        #[cfg(not(target_os = "windows"))]
+        assert!(
+            !instance_flags(super::Backend::Auto.backends(), false)
+                .contains(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL)
+        );
 
         let on = instance_flags(wgpu::Backends::VULKAN, true);
         assert!(on.contains(wgpu::InstanceFlags::VALIDATION));
