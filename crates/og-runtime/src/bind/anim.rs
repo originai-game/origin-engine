@@ -266,6 +266,26 @@ pub fn connect_animation_physics(
     Ok(())
 }
 
+/// The og.CharacterController that carries `skeleton`: its own, or its parent's.
+fn controller(
+    ctx: &og_ecs::SystemContext<'_>,
+    skeleton: og_ecs::Entity,
+) -> og_core::Result<Option<(og_ecs::Entity, og_physics::CharacterController)>> {
+    if let Some(c) = ctx.try_get::<og_physics::CharacterController>(skeleton)? {
+        return Ok(Some((skeleton, c)));
+    }
+    let Some(parent) = ctx
+        .try_get::<og_ecs::transform::Parent>(skeleton)?
+        .filter(|p| p.entity != 0)
+    else {
+        return Ok(None);
+    };
+    let parent = og_ecs::Entity::from_bits(parent.entity);
+    Ok(ctx
+        .try_get::<og_physics::CharacterController>(parent)?
+        .map(|c| (parent, c)))
+}
+
 struct PhysicsEnvironment(og_physics::PhysicsSystem);
 
 impl og_anim::AnimationEnvironment for PhysicsEnvironment {
@@ -302,21 +322,17 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
         skeleton: og_ecs::Entity,
     ) -> og_core::Result<og_ecs::Entity> {
         // A visual child starts its ground ray inside the controller's capsule.
-        if let Some(parent) = ctx.try_get::<og_ecs::transform::Parent>(skeleton)?
-            && parent.entity != 0
-            && ctx
-                .try_get::<og_physics::CharacterController>(skeleton)?
-                .is_none()
-        {
-            let parent = og_ecs::Entity::from_bits(parent.entity);
-            if ctx
-                .try_get::<og_physics::CharacterController>(parent)?
-                .is_some()
-            {
-                return Ok(parent);
-            }
-        }
-        Ok(skeleton)
+        Ok(controller(ctx, skeleton)?.map_or(skeleton, |(e, _)| e))
+    }
+
+    fn walks(
+        &self,
+        ctx: &og_ecs::SystemContext<'_>,
+        skeleton: og_ecs::Entity,
+    ) -> og_core::Result<Option<f32>> {
+        Ok(controller(ctx, skeleton)?
+            .filter(|(_, c)| c.foot_lock)
+            .map(|(_, c)| c.step_height))
     }
 
     /// The feet as the steps of og.SurfaceContact, each on the ground under it;

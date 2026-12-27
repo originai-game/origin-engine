@@ -84,6 +84,12 @@ pub trait AnimationEnvironment: Send + Sync {
     fn body(&self, _ctx: &SystemContext<'_>, skeleton: Entity) -> Result<Entity> {
         Ok(skeleton)
     }
+    /// Whether `skeleton` stands on its feet by a controller, and how high a
+    /// step that one climbs: a humanoid's feet are then locked to the ground
+    /// though no og.FootLock names them.
+    fn walks(&self, _ctx: &SystemContext<'_>, _skeleton: Entity) -> Result<Option<f32>> {
+        Ok(None)
+    }
     /// Every entity that walks by an og.Gait, each tick, and the feet that came
     /// down in it, in the same order.
     fn tell_steps(
@@ -446,7 +452,8 @@ pub struct FootContact {
     pub forefoot: bool,
 }
 
-/// One `og.FootLock` entity's state, keyed by that entity.
+/// One `og.FootLock` entity's state, keyed by that entity; a foot locked by its
+/// controller alone is keyed by its skeleton's entity and [`FEET`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct LockState {
     /// The skeleton entity it held (a lock moved to another restarts).
@@ -462,6 +469,15 @@ struct LockState {
     body: Option<Entity>,
     /// Unconstrained points from the last posed tick, never IK output.
     sample: Option<(u32, [Vec3; 2])>,
+}
+
+/// What marks the key of a skeleton's left and right foot locked without an
+/// og.FootLock: bits no entity's generation reaches.
+const FEET: [u64; 2] = [1 << 62, 1 << 63];
+
+/// The entity a lock's key names.
+fn lock_entity(key: u64) -> u64 {
+    key & !(FEET[0] | FEET[1])
 }
 
 impl LockState {
@@ -560,6 +576,8 @@ pub(crate) struct Shared {
     solved: BTreeMap<(u64, u64), Arc<FootRig>>,
     /// How skeletons with an og.Gait stand, by asset.
     stances: BTreeMap<u64, gait::Stance>,
+    /// The feet of humanoid skeletons, left and right, by asset.
+    feet: BTreeMap<u64, Option<[u32; 2]>>,
     /// The chains og.Stroke beats, by asset.
     beaten: BTreeMap<u64, stroke::Chains>,
     /// The joint limits as last read, and what from.
@@ -741,6 +759,7 @@ impl Shared {
             .retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
         self.stances.retain(|&k, _| Some(k) != skeleton);
         self.beaten.retain(|&k, _| Some(k) != skeleton);
+        self.feet.retain(|&k, _| Some(k) != skeleton);
         self.limited = None;
         write_cache(&self.twist_rigs).retain(|&k, _| Some(k) != skeleton);
         write_cache(&self.twist_roles).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
@@ -2246,23 +2265,42 @@ fn run(
     // that pelvis drop once and solves each leg's 2-bone IK + slope alignment.
     let mut locks: IdMap<u64, LockState> = IdMap::new();
     let mut held: Vec<(Entity, FootLock)> = Vec::with_capacity(foot_locks.len());
-    let mut by_skel: BTreeMap<usize, Vec<(Entity, FootLock, LockState)>> = BTreeMap::new();
+    let mut by_skel: BTreeMap<usize, Vec<(u64, FootLock, LockState)>> = BTreeMap::new();
     for w in &mut work {
         w.output.soles.clear();
     }
+    let mut feet: Vec<(u64, FootLock)> = Vec::with_capacity(foot_locks.len());
     for &f in &foot_locks {
-        let mut fl: FootLock = ctx.get(f)?;
+        feet.push((f.to_bits(), ctx.get(f)?));
+    }
+    let named: BTreeSet<u64> = feet.iter().map(|(_, fl)| fl.skeleton).collect();
+    for w in work.iter().filter(|w| w.stride.is_none()) {
+        let e = w.entity.to_bits();
+        if named.contains(&e) {
+            continue;
+        }
+        let Some(step_height) = (match &sh.environment {
+            Some(env) => env.walks(ctx, w.entity)?,
+            None => None,
+        }) else {
+            continue;
+        };
+        let nodes = *(sh.feet.entry(w.skeleton.asset))
+            .or_insert_with(|| constraints::humanoid_feet(&w.asset, w.skeleton.skin));
+        for (node, side) in nodes.into_iter().flatten().zip(FEET) {
+            let bone = Str64::new(&w.asset.nodes[node as usize].name)?;
+            feet.push((e | side, constraints::walking(e, bone, step_height)));
+        }
+    }
+    for (key, mut fl) in feet {
         fl.planted = false;
         fl.locked = false;
         if let Some(&wi) = work_index.get(&fl.skeleton) {
             let w = &work[wi];
-            let prev = sh
-                .locks
-                .get(&f.to_bits())
-                .filter(|l| l.skeleton == fl.skeleton);
+            let prev = sh.locks.get(&key).filter(|l| l.skeleton == fl.skeleton);
             if !w.posed {
                 if let Some(&l) = prev {
-                    locks.insert(f.to_bits(), l);
+                    locks.insert(key, l);
                 }
                 continue;
             }
@@ -2274,9 +2312,9 @@ fn run(
                     prev = LockState::default();
                 }
             }
-            by_skel.entry(wi).or_default().push((f, fl, prev));
+            by_skel.entry(wi).or_default().push((key, fl, prev));
         } else {
-            held.push((f, fl));
+            held.push((Entity::from_bits(key), fl));
         }
     }
     let mut preps: Vec<PreparedFootLock> = Vec::new();
@@ -2285,20 +2323,20 @@ fn run(
         let turns = turn::plan(w, &sh, &feet);
         let mut max_drop = 0.0f32;
         let mut pelvis = NONE;
-        for (i, (f, fl, prev)) in feet.into_iter().enumerate() {
+        for (i, (key, fl, prev)) in feet.into_iter().enumerate() {
             let p = prepare_foot_lock(
                 ctx,
                 &frames,
                 &sh,
                 w,
-                f,
+                key,
                 fl,
                 prev,
                 turns.get(i).copied().flatten(),
                 &mut scratch,
             )?;
             if p.fl.weight > 0. {
-                locks.insert(f.to_bits(), p.state);
+                locks.insert(p.key, p.state);
             }
             if p.pelvis_drop > max_drop && p.pelvis != NONE {
                 max_drop = p.pelvis_drop;
@@ -2310,9 +2348,11 @@ fn run(
         for p in preps.drain(..) {
             apply_foot_lock(w, &p, &limits, &mut scratch);
             if let Some(local) = p.local_sole {
-                w.output.soles.push((p.entity.to_bits(), p.foot, local));
+                w.output.soles.push((p.key, p.foot, local));
             }
-            held.push((p.entity, p.fl));
+            if p.key == lock_entity(p.key) {
+                held.push((Entity::from_bits(p.key), p.fl));
+            }
         }
     }
 

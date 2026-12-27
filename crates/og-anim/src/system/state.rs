@@ -712,8 +712,10 @@ impl StateBlock for AnimState {
             if let Some(s) = sh.states.get(&k) {
                 states.insert(k, s.clone());
             }
-            if let Some(l) = sh.locks.get(&k) {
-                locks.insert(k, *l);
+            for key in [k, k | FEET[0], k | FEET[1]] {
+                if let Some(l) = sh.locks.get(&key) {
+                    locks.insert(key, *l);
+                }
             }
             if let Some(sp) = sh.springs.get(&k) {
                 springs.insert(k, sp.clone());
@@ -741,11 +743,11 @@ impl StateBlock for AnimState {
                 sh.states.insert(k, s);
                 changed = true;
             }
-            for (_, mut l) in saved.locks {
+            for (key, mut l) in saved.locks {
                 if l.skeleton != 0 && sh.states.contains_key(&k) {
                     l.skeleton = k;
                 }
-                sh.locks.insert(k, l);
+                sh.locks.insert(k | (key & !lock_entity(key)), l);
                 changed = true;
             }
             for (_, mut sp) in saved.springs {
@@ -833,7 +835,12 @@ impl StateBlock for AnimState {
                 }
                 Lock::Releasing(from, t) => ("releasing", from, t),
             };
-            let mut record = Record::new(e, "lock")
+            let kind = match e & !lock_entity(e) {
+                0 => "lock",
+                s if s == FEET[0] => "left foot",
+                _ => "right foot",
+            };
+            let mut record = Record::new(lock_entity(e), kind)
                 .field("skeleton", Field::Entity(l.skeleton))
                 .field("mode", Field::of(&mode))
                 .field("at", Field::of(&at.to_array()))
