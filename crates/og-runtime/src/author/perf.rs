@@ -33,8 +33,13 @@ use og_core::IdMap;
 use og_ecs::World;
 use std::cell::RefCell;
 
-/// Rows kept: the last this many frames.
-const ROWS: usize = 4096;
+/// Rows kept: the last this many frames. A development build keeps a whole
+/// match (nine minutes at 60 Hz); a page and a shipped game a short window.
+const ROWS: usize = if cfg!(any(target_arch = "wasm32", feature = "publish")) {
+    4096
+} else {
+    32768
+};
 /// The frames before a row its hitch is judged against: about a second.
 const HITCH_WINDOW: usize = 64;
 /// Frames before any is judged a hitch (a first build has none before it).
@@ -573,6 +578,9 @@ pub fn report(
             "dev" | "iterate" => format!("NOT A RELEASE BUILD ({}): these CPU times say nothing of a shipped game's\n", og_probe::BUILD),
             _ => String::new(),
         };
+        if pf.written as usize > ROWS {
+            text += &format!("only the last {ROWS} of {} frames: measure a shorter run\n", pf.written);
+        }
         text += &format!("og perf: {n} frames\n{:<34} {:>9} {:>9} {:>9}  budget\n", "line", "median", "p95", "max");
         let ticks: u64 = rows.iter().map(|r| u64::from(r.ticks)).sum();
         let frame_median = medians[0].max(1e-6);
