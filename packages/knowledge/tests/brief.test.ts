@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ART_KINDS, artBrief, audioBrief, presetLook, readAudioChoices, readLook } from "../scripts/brief.ts";
+import { sceneUse } from "../scripts/scene.ts";
 import { readOgJson } from "../scripts/project-output.ts";
 
 const temps: string[] = [];
@@ -199,4 +200,35 @@ test("a piece of a pixel-art skin is asked for on its own grid", () => {
   // No size to guess at, and none where the look has no grid.
   expect(() => artBrief(look, "uiPart", "a wooden sign", { aspect: "3:1" })).toThrow(/--pixels/);
   expect(() => artBrief(presetLook("cartoon"), "uiPart", "a wooden sign", { pixels: [96, 32] })).toThrow(/pixel grid/);
+});
+
+test("a scene's brief lists what its picture holds, by profile, and a project's sources say which of it they draw", () => {
+  const deep = artBrief(presetLook("realistic-outdoor"), "scene", "a quay at night");
+  const flat = artBrief(presetLook("pixel"), "scene", "a quay at night");
+  expect(deep.scene!.flatMap((p) => Object.values(p.things)).some((t) => t.use.includes("file:terrain"))).toBe(true);
+  expect(flat.scene!.flatMap((p) => Object.values(p.things)).some((t) => t.use.includes("file:tilemap"))).toBe(true);
+  // A stylised game is not led to weathering and forests grown by the year.
+  const drawn = artBrief({ ...presetLook("anime"), profile: "3d" }, "scene", "a quay at night");
+  const entries = drawn.scene!.flatMap((p) => Object.values(p.things).flatMap((t) => t.use));
+  expect(entries).toContain("og.MaterialStyle");
+  for (const name of ["og.Weathered", "og.WeatherState", "og.procgen.succession", "og.Clouds"]) expect(entries).not.toContain(name);
+  for (const part of deep.scene!) expect(deep.prompt).toContain(part.show);
+
+  const dir = mkdtempSync(join(tmpdir(), "og-scene-"));
+  try {
+    mkdirSync(join(dir, "content"));
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, "content/land.ts"), 'file.terrain({ generate: { stages: [{ kind: "cliffs" }] } })');
+    writeFileSync(join(dir, "src/main.ts"), "// og.LensRain is left out\nworld.insertResource(og.WeatherState, {});");
+    const used = sceneUse(dir, deep.scene!).flatMap((p) => p.things.flatMap((t) => t.use));
+    const files = (name: string) => used.find((u) => u.name === name)!.in;
+    expect(files("file:terrain/cliffs")).toEqual(["content/land.ts"]);
+    expect(files("file:terrain/roads")).toEqual([]);
+    expect(files("og.WeatherState")).toEqual(["src/main.ts"]);
+    // Neither a comment nor a longer name draws anything.
+    expect(files("og.LensRain")).toEqual([]);
+    expect(files("og.Weather")).toEqual([]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
