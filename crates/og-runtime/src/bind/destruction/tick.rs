@@ -80,7 +80,7 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, m: &ModuleState, l: &Ls) -> og_co
     push_blasted_pieces(&settings, &explosions, &mut out.debris, &mut out.crumbs);
     push_struck(ctx, l, st, &assets, &settings, &poses, &strikes, &mut out);
     commit_fresh(ctx, l, st, &mut out)?;
-    enforce_budgets(ctx, st, &assets, &t)?;
+    enforce_budgets(ctx, m, l, st, &assets, &t, &out.made)?;
     publish(ctx, l, st, &t, out.events, out.bursts)
 }
 
@@ -92,6 +92,7 @@ pub(super) struct Clock {
     pub(super) res: record::Destruction,
     pub(super) debris_volume: f32,
     pub(super) gravity: Vec3,
+    pub(super) sleep_speed: f32,
 }
 
 impl Clock {
@@ -104,6 +105,7 @@ impl Clock {
             dt: time.dt().max(1e-6),
             debris_volume: res.debris_volume,
             gravity: physics.gravity,
+            sleep_speed: physics.sleep_speed,
             res,
         })
     }
@@ -222,6 +224,7 @@ pub(super) fn survey(
             entities: vec![0; a.chunks.len()],
             body: vec![0; a.chunks.len()],
             loose: vec![u64::MAX; a.chunks.len()],
+            settled: BTreeMap::new(),
             collider: None,
             placed: false,
             anchors: false,

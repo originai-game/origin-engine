@@ -71,6 +71,8 @@ pub struct Prop {
     pub body: Vec<u64>,
     /// Per chunk: the tick it broke loose (u64::MAX while anchored).
     pub loose: Vec<u64>,
+    /// Consecutive supported, quiet ticks by the island's first chunk.
+    pub settled: BTreeMap<usize, u64>,
     /// Its og.Collider when its chunks were placed: theirs copy its
     /// friction, restitution, layers and mask.
     pub collider: Option<Vec<u8>>,

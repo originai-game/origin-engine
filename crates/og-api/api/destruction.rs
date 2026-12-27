@@ -203,6 +203,12 @@ pub struct Destruction {
     #[og::unit(s)]
     #[og::tunable]
     pub debrisLifetime: f32,
+    /// Despawn a loose island of any size after this long in continuous supporting contact, with linear and angular speeds below Physics.sleepSpeed. Does not require sleeping. 0 disables this rule. debrisLifetime and maxChunks still apply.
+    #[og::default(0)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub settledLifetime: f32,
     /// How long a breakFx or hitFx burst's entity lasts before og.destruction despawns it.
     #[og::default(3)]
     #[og::min(0)]
