@@ -71,9 +71,10 @@ pub(crate) fn ensure(eng: &Engine, world: &mut World, name: &str) -> Result<(), 
         .ok_or_else(|| format!("{name} has no layout"))?;
     let id = super::creation::register_record(world, layout.schema())
         .map_err(|e| e.reason().to_string())?;
-    // A resource holds its default from the moment it is registered.
+    // A resource holds its profile's default from the moment it is registered.
     if layout.kind == crate::host::codec::RecordKind::Resource && !world.has_resource_id(id) {
-        let bytes = layout.encode(None, None)?;
+        let profile = eng.state.borrow().profile;
+        let bytes = layout.encode(None, super::initial(profile, name).as_ref())?;
         world
             .insert_resource_bytes(id, &bytes)
             .map_err(|e| e.reason().to_string())?;
