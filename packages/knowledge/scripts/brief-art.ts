@@ -1,4 +1,5 @@
 import { ART_KINDS, ITEM_CELLS, UI_KINDS, type ArtBrief, type ArtKind, type ArtValue, type BriefLook, type BriefOptions, type BriefReference, type ImageParams, type ModelParams, type Mood, type PaletteColour, type UiKind, type UiKindSpec, type UiParams } from "./brief-types.ts";
+import { sceneParts } from "./scene.ts";
 import { colourName, linearHex, rgbOf } from "./brief-colour.ts";
 
 /** How each mood reads in a request: the light and colour the asset is drawn in. */
@@ -133,6 +134,8 @@ function opening(kind: ArtKind, subject: string, medium: "image" | "model", metr
       return `A UI icon of ${subject}: one bold shape that reads at a glance.`;
     case "keyframe":
       return `A key frame of ${subject}: the first frame of a shot an image-to-video model animates, composed to fill the whole frame, its subject placed for the motion to come.`;
+    case "scene":
+      return `One moment of a game as its player sees it, everything in it finished: ${subject}.`;
     case "effect":
       return `One beat of a game's visual effect, a still of the moment it is at its fullest: ${subject}.`;
     case "effectPart":
@@ -181,7 +184,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
   if (made) lines.push(`Authored: this style's ${kind} art is made for it, not something the engine adds: ${made.what}.`);
   // A mask: the engine colours it.
   const mask = kind === "effectPart";
-  const mood = mask || overFrame ? null : look.mood ?? style?.look.mood ?? null;
+  const mood = mask || overFrame || kind === "scene" ? null : look.mood ?? style?.look.mood ?? null;
   if (mood) lines.push(`Mood: ${mood === "high-contrast" ? "high contrast" : mood}: ${MOOD_WORDS[mood]}. The frame's own grading adds the rest, so keep the colours true to the palette rather than tinted.`);
 
   // The palette.
@@ -319,7 +322,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
       grid = null; // a 3D surface: texels, below
     } else if (kind === "keyframe") {
       grid = null; // a video's frame: the project's aspect, below
-    } else if ((kind === "backdrop" || kind === "effect") && logicalHeight > 0) {
+    } else if ((kind === "backdrop" || kind === "effect" || kind === "scene") && logicalHeight > 0) {
       grid = { width: Math.round((logicalHeight * 16) / 9), height: logicalHeight };
     } else if (pixelArt) {
       const cell = (m: number) => (unit > 0 ? snapUp(unit * m, sizes) : Math.max(...sizes));
@@ -390,7 +393,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
       const at = drawn !== side && filter !== "nearest" ? `, drawn at ${drawn} x ${drawn} and resampled` : "";
       lines.push(`Size: ${side} x ${side} texels${density > 0 ? ` covering ${metres} m (${density} texels per metre)` : ""}${crisp}${at}${mips === "none" ? ", no mip maps: as crisp far away as near" : ""}.`);
       if (filter === "nearest") avoid.push("fine detail smaller than one texel");
-    } else if (kind === "keyframe" || kind === "effect") {
+    } else if (kind === "keyframe" || kind === "effect" || kind === "scene") {
       // The frame of the video or the game: the project's aspect (16:9 unless given), its long side 1536.
       const aspect = options.aspect ?? "16:9";
       const [aw, ah] = aspectOf(aspect) ?? (() => { throw new Error(`'${aspect}' is not an aspect: write w:h, such as 16:9`); })();
@@ -398,8 +401,9 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
       const [width, height] = aw >= ah ? [1536, even((1536 * ah) / aw)] : [even((1536 * aw) / ah), 1536];
       image = { transparent: false, width, height, grid: null, tiling: false };
       const effect = kind === "effect";
-      lines.push(`Size: ${width} x ${height} pixels, ${aspect}, the frame of the ${effect ? "game it plays in" : "video it starts"}.`);
-      lines.push(effect ? "Frame: one still moment, blurred only where something flies; no text, borders or split panels." : "Frame: one still moment, sharp, with no motion blur, text, borders or split panels; the camera's framing is the shot's.");
+      lines.push(`Size: ${width} x ${height} pixels, ${aspect}, the frame of the ${kind === "keyframe" ? "video it starts" : "game it plays in"}.`);
+      if (kind === "scene") lines.push("Frame: from the camera the game is played from, at its height and its lens, with the ground near it, the middle and the distance all in view; no interface, text, borders or split panels.");
+      else lines.push(effect ? "Frame: one still moment, blurred only where something flies; no text, borders or split panels." : "Frame: one still moment, sharp, with no motion blur, text, borders or split panels; the camera's framing is the shot's.");
     } else if (mask) {
       const aspect = options.aspect ?? "1:1";
       const [aw, ah] = aspectOf(aspect) ?? (() => { throw new Error(`'${aspect}' is not an aspect: write w:h, such as 4:1 for a slash`); })();
@@ -412,6 +416,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
       const spec = style ? [style.assets.logicalResolution && `resolution ${style.assets.logicalResolution}`, style.assets.spriteScale && `scale ${style.assets.spriteScale}`].filter(Boolean).join("; ") : "";
       lines.push(`Size: ${width} x ${height} pixels${spec ? ` (${spec})` : ""}.`);
     }
+    if (kind === "scene") lines.push("Show each of these that this place has, and none that it would not:", ...sceneParts({ ...look, profile }).map((p) => `${p.part}: ${p.show}.`));
     if (kind === "effect" || mask) lines.push(...SKIN_LINES[kind]!((options.references ?? []).length > 0, pixelArt));
     if (transparent) {
       lines.push(`Background: fully transparent, nothing outside the ${kind === "icon" ? "icon" : "subject"}.`);
@@ -526,5 +531,6 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
     ...(image ? { image } : {}),
     ...(model ? { model } : {}),
     ...(uiParams ? { ui: uiParams } : {}),
+    ...(kind === "scene" ? { scene: sceneParts({ ...look, profile }) } : {}),
   };
 }

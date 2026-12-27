@@ -1,3 +1,5 @@
+import type { ScenePart } from "./scene.ts";
+
 /**
  * The kinds of asset a brief is written for: the game's own (sprite to icon),
  * then the UI's art slots (`UI_KINDS` has each
@@ -9,7 +11,7 @@ export const ART_KINDS = [
   "abilityIcon", "cardArt", "cardFrame", "unitPortrait", "levelThumb", "songJacket", "saveThumb", "menuBackground",
   "menuPattern", "banner", "playerBanner", "emblem", "achievement", "emote", "currency", "mapGlyph", "talentIcon",
   "tutorial", "cosmeticPreview", "uiScreen", "uiPart", "uiState", "styleFrame", "styleButton", "ornament", "iconSet",
-  "keyframe", "effect", "effectPart", "material", "facade",
+  "keyframe", "scene", "effect", "effectPart", "material", "facade",
 ] as const;
 export type ArtKind = (typeof ART_KINDS)[number];
 
@@ -300,4 +302,6 @@ export interface ArtBrief {
   readonly model?: ModelParams;
   /** Set for a UI kind (`UI_KINDS`). */
   readonly ui?: UiParams;
+  /** Set for a `scene`: what its picture may hold, part by part, with the entries of `og api show` that draw each. */
+  readonly scene?: readonly ScenePart[];
 }

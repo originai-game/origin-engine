@@ -1,6 +1,7 @@
 import { ART_KINDS, MOODS, type ArtKind, type Mood } from "./brief-types.ts";
 import { artBrief } from "./brief-art.ts";
 import { audioBrief, readAudioChoices, type AudioBriefInput } from "./brief-audio.ts";
+import { sceneText } from "./scene.ts";
 import { frameLook, presetLook, readLook } from "./brief-look.ts";
 
 const USAGE = `usage: bun brief.ts <kind> "<subject>" [--project <dir> | --look <slug> [--variant <name>] [--mood <mood>]] [--reference <path>]... [--metres <n>] [--aspect <w:h>] [--pixels <w>x<h>] [--json]
@@ -108,6 +109,7 @@ export function main(argv: string[]): number {
   else {
     const params = brief.image ?? brief.model;
     console.log(`${brief.prompt}\n\n${brief.medium}: ${JSON.stringify(params)}${brief.ui ? `\nui: ${JSON.stringify(brief.ui)}` : ""}\nreferences:${brief.references.map((r) => `\n  ${r.role}: ${r.path}`).join("") || " none"}`);
+    if (brief.scene) console.log(`\nWhat such a picture may hold, and the entries that draw each (og api show <entry>). It is a list to look things up in, not a recipe: the picture says which of it this place has. Go down it with the picture beside you; without an image model, write what each line above says of this place, and go by that:\n\n${sceneText(brief.scene)}`);
   }
   return 0;
 }
