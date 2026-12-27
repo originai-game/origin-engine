@@ -63,7 +63,7 @@ pub use noise::{
 pub use outcrop::og_procgen_outcrop;
 pub use pipes::og_procgen_pipes;
 pub use place::{og_procgen_place, place_edits};
-pub use plant::og_procgen_plant;
+pub use plant::{og_procgen_herb_cards, og_procgen_plant};
 pub use riparian::og_procgen_riparian;
 pub use riverbed::og_procgen_riverbed;
 pub use rock::rock;

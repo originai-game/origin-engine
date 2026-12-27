@@ -597,7 +597,7 @@ fn bake(
 /// Fills uncovered texels from their covered neighbours, ring by ring,
 /// and the rest with `mean`, so filtering and mips keep the leaves' colour
 /// at their edges.
-fn dilate(color: &mut [[f64; 3]], cover: &[f64], side: usize, mean: [f64; 3]) {
+pub(super) fn dilate(color: &mut [[f64; 3]], cover: &[f64], side: usize, mean: [f64; 3]) {
     let mut known: Vec<bool> = cover.iter().map(|c| *c > 0.0).collect();
     let beside = |i: usize| {
         let (x, y) = (i % side, i / side);
