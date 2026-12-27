@@ -70,7 +70,7 @@ export default file.terrain({
   heightBlend: 0.25,
   layers: [
     { color: [0.13, 0.12, 0.05], roughness: 0.95, tile: 3, surfaceTag: 1 },
-    { color: [0.24, 0.19, 0.14], roughness: 0.88, tile: 4, triplanar: true, surfaceTag: 2 },
+    { color: [0.24, 0.19, 0.14], roughness: 0.88, tile: 4, triplanar: true, bedding: 2.4, surfaceTag: 2 },
     { color: [0.2, 0.18, 0.15], roughness: 0.85, tile: 2.4, surfaceTag: 3 },
     { color: [0.22, 0.15, 0.09], roughness: 0.93, tile: 3, surfaceTag: 4 },
     { color: [0.09, 0.07, 0.04], roughness: 0.95, tile: 3, surfaceTag: 1 },
