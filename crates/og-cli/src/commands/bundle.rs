@@ -4,7 +4,8 @@
 //! the game into `<project>/dist` (or `publish.out` of project.ts): the
 //! player shell (`index.html`, `play.js`), the engine Worker bundle
 //! `game.js`, the web host (`origin-engine.js`, `origin-engine_bg.wasm`),
-//! the Basis transcoder, `cooked/`, the icons, `og-build.json`, `_headers`
+//! the Basis transcoder, `cooked/`, the icons, `licences/` (the project's
+//! NOTICE and the licence texts under `assets/`), `og-build.json`, `_headers`
 //! and, with the project's isolation, `origingame.runtime.json`.
 //! `--publish` takes the `publish` build of the web host, whose probe keeps
 //! only the player-facing members (hello, tick, state, pick, entity, input,

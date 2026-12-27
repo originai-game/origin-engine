@@ -445,6 +445,9 @@ test("og probe prints the result as JSON, exits 1 on an error, and --raw prints 
 
 test("og build --json prints check and build events; the build lands in dist/ or --out", async () => {
   const deadline = performance.now() + BUILD_WALL_MS;
+  writeFileSync(join(game, "NOTICE"), "Whose work the game carries.");
+  mkdirSync(join(game, "assets/fonts/own"), { recursive: true });
+  writeFileSync(join(game, "assets/fonts/own/OFL-own.txt"), "The font's licence.");
   const events = (r: { stdout: string }) => lines(r.stdout);
   const r = await tracedBuild("default", deadline, game, "--json");
   expect(r.code).toBe(0);
@@ -457,6 +460,11 @@ test("og build --json prints check and build events; the build lands in dist/ or
   expect(build.manifest.game.name).toBe("Json");
   expect(existsSync(join(game, "dist", "og-build.json"))).toBe(true);
   expect(existsSync(join(game, "dist", build.manifest.entry))).toBe(true);
+  // A host that uploads what the manifest lists uploads the licences.
+  for (const licence of ["licences/NOTICE", "licences/assets/fonts/own/OFL-own.txt"]) {
+    expect(build.manifest.files.map((f: { path: string }) => f.path)).toContain(licence);
+    expect(existsSync(join(game, "dist", licence))).toBe(true);
+  }
   const elsewhere = join(root, "elsewhere");
   const moved = await tracedBuild("elsewhere", deadline, game, "--json", "--no-check", "--out", elsewhere);
   expect(moved.code).toBe(0);
