@@ -40,13 +40,14 @@ pub struct Vehicle {
     pub suspension_travel: f32,
     #[reflect(name = "suspensionStiffness", min = 0, default = 30, tunable)]
     pub suspension_stiffness: f32,
-    #[reflect(name = "compressionDamping", min = 0, tunable)]
+    #[reflect(name = "compressionDamping", min = 0, default = 1.4, tunable)]
     pub compression_damping: f32,
-    #[reflect(name = "reboundDamping", min = 0, tunable)]
+    #[reflect(name = "reboundDamping", min = 0, default = 2.5, tunable)]
     pub rebound_damping: f32,
     #[reflect(name = "bumpStopStiffness", min = 0, tunable)]
     pub bump_stop_stiffness: f32,
-    #[reflect(name = "antiRollStiffness", min = 0, tunable)]
+    /// Below zero this and the two like it are taken from the chassis ([`Vehicle::on_chassis`]).
+    #[reflect(name = "antiRollStiffness", min = -1, default = -1, tunable)]
     pub anti_roll_stiffness: f32,
     #[reflect(min = 0, default = 1, tunable)]
     pub grip: f32,
@@ -78,11 +79,11 @@ pub struct Vehicle {
     /// Zero disables bias (equal wheel torque); otherwise front axle share.
     #[reflect(name = "brakeBias", min = 0, max = 1, tunable)]
     pub brake_bias: f32,
-    #[reflect(name = "aeroDrag", min = 0, tunable)]
+    #[reflect(name = "aeroDrag", min = -1, default = -1, tunable)]
     pub aero_drag: f32,
     #[reflect(name = "aeroDownforce", min = 0, tunable)]
     pub aero_downforce: f32,
-    #[reflect(name = "rollingResistance", min = 0, tunable)]
+    #[reflect(name = "rollingResistance", min = -1, default = -1, tunable)]
     pub rolling_resistance: f32,
     /// What a cubic metre of water weighs against the wheels and the chassis; 0: it feels no water.
     #[reflect(
@@ -153,6 +154,32 @@ pub struct Vehicle {
     pub rpm: f32,
 }
 
+impl Vehicle {
+    /// It with a passenger car's anti-roll bars, air drag and rolling
+    /// resistance where it leaves them to its chassis: of `mass` kg under
+    /// `gravity` m/s², on `wheels` springs of the mean `stiffness` per kg.
+    pub(crate) fn on_chassis(
+        mut self,
+        mass: f32,
+        gravity: f32,
+        wheels: usize,
+        stiffness: f32,
+    ) -> Vehicle {
+        if self.anti_roll_stiffness < 0.0 {
+            self.anti_roll_stiffness = stiffness * mass / 3.0;
+        }
+        if self.aero_drag < 0.0 {
+            // Half of air's 1.2 kg/m³, a drag coefficient of 0.3 and a front
+            // of 2.2 m² on a track of 1.6 m.
+            self.aero_drag = 0.156 * self.track * self.track;
+        }
+        if self.rolling_resistance < 0.0 {
+            self.rolling_resistance = 0.012 * mass * gravity.max(0.0) / wheels.max(1) as f32;
+        }
+        self
+    }
+}
+
 impl Default for Vehicle {
     fn default() -> Self {
         Self {
@@ -166,10 +193,10 @@ impl Default for Vehicle {
             suspension_rest: 0.35,
             suspension_travel: 0.25,
             suspension_stiffness: 30.0,
-            compression_damping: 0.0,
-            rebound_damping: 0.0,
+            compression_damping: 1.4,
+            rebound_damping: 2.5,
             bump_stop_stiffness: 0.0,
-            anti_roll_stiffness: 0.0,
+            anti_roll_stiffness: -1.0,
             grip: 1.0,
             engine_force: 2500.0,
             max_speed: 40.0,
@@ -180,9 +207,9 @@ impl Default for Vehicle {
             wheel_mass: 20.0,
             roll_influence: 0.0,
             wheel_cast: 0,
-            aero_drag: 0.0,
+            aero_drag: -1.0,
             aero_downforce: 0.0,
-            rolling_resistance: 0.0,
+            rolling_resistance: -1.0,
             water_density: 1000.0,
             water_grip: 1.0,
             ackermann: 0.0,
@@ -238,9 +265,9 @@ pub struct VehicleWheel {
     pub suspension_travel: f32,
     #[reflect(name = "suspensionStiffness", min = 0, default = 30, tunable)]
     pub suspension_stiffness: f32,
-    #[reflect(name = "compressionDamping", min = 0, tunable)]
+    #[reflect(name = "compressionDamping", min = 0, default = 1.4, tunable)]
     pub compression_damping: f32,
-    #[reflect(name = "reboundDamping", min = 0, tunable)]
+    #[reflect(name = "reboundDamping", min = 0, default = 2.5, tunable)]
     pub rebound_damping: f32,
     #[reflect(min = 0, default = 1, tunable)]
     pub grip: f32,
@@ -260,8 +287,8 @@ impl Default for VehicleWheel {
             suspension_rest: 0.35,
             suspension_travel: 0.25,
             suspension_stiffness: 30.0,
-            compression_damping: 0.0,
-            rebound_damping: 0.0,
+            compression_damping: 1.4,
+            rebound_damping: 2.5,
             grip: 1.0,
             steer: 0.0,
             drive: false,
