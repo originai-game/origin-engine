@@ -31,9 +31,10 @@
 //! apart, centred [`AHEAD`] of their extent ahead of the camera: on the
 //! world's cells of their spacing, so a camera moving or turning through
 //! a cell's width moves the grid by one plane of probes and the rest keep
-//! what they hold. Cascade `c` updates a `2^c`-th of its probes a frame, and
-//! all of them in the frame the light leaps ([`leapt`]: a lightning strike).
-//! The live regions need no cascades: a
+//! what they hold. Cascade `c` updates a `2^c`-th of its probes a frame. In
+//! the frame the light leaps ([`leapt`]: a lightning strike) every probe of
+//! the cascades and the live regions is updated, twice
+//! ([`LEAP_BOUNCES`]). The live regions need no cascades: a
 //! scene with them and no [`crate::PostEffects::gi`] traces its regions
 //! alone.
 
@@ -88,6 +89,12 @@ pub const CASCADES: usize = 4;
 /// The live region probes a frame updates, over every region: past it,
 /// each region updates a share of its probes a frame (a power of two).
 const REGION_BUDGET: u32 = 2048;
+/// The probes a frame that updates them all traces with all their rays
+/// ([`leap_rays`]): four cascades' and two large rooms' live regions.
+const LEAP_PROBES: u64 = 16384;
+/// How often such a frame updates them: what comes in at a window lights the
+/// depth of a room off its floor and walls.
+const LEAP_BOUNCES: u32 = 2;
 /// How far ahead of the camera a cascade's centre lies, as a share of its
 /// extent along each axis ([`plan`]): looking along an axis, five of its
 /// sixteen cells, so the camera sits three to four cells in from the face
@@ -191,12 +198,12 @@ impl Settling {
     }
 }
 
-/// Makes `slices` update every probe of the cascades. The live regions keep
-/// their pace: they may hold many times the probes of a frame's budget.
-fn leap(entries: &[Entry], slices: &mut [Slice]) {
-    for s in slices.iter_mut().filter(|s| !entries[s.entry].region) {
-        (s.period, s.phase) = (1, 0);
-    }
+/// The rays a probe casts in a frame that updates all `probes` of them
+/// ([`leapt`]), `rays` in others: fewer where they are more than
+/// [`LEAP_PROBES`], so that a house of live regions does not stall it.
+fn leap_rays(rays: u32, probes: usize) -> u32 {
+    let share = u64::from(rays) * LEAP_PROBES / (probes as u64).max(1);
+    share.clamp(u64::from(rays.min(32)), u64::from(rays)) as u32
 }
 
 /// Keeps of `slices` what a frame has to trace: what each entry's probes
@@ -1226,6 +1233,10 @@ pub(crate) struct GiProbes {
     /// The probes this frame updates ([`list`]) and how many.
     slots: Grown,
     traced: u32,
+    /// The rays each casts.
+    cast: u32,
+    /// How often they are updated, each from the light of the time before.
+    bounces: u32,
     estimator: Grown,
     /// The live probes' distance moments in time (gi_blend.wgsl), the
     /// blend's alone: the lit passes read them from the moments atlas.
@@ -1471,6 +1482,8 @@ impl GiProbes {
             rays: Grown::new("gi probes rays", wgpu::BufferUsages::empty()),
             slots: Grown::new("gi probes slots", wgpu::BufferUsages::COPY_DST),
             traced: 0,
+            cast: 0,
+            bounces: 1,
             estimator: Grown::new(
                 "gi probes estimator",
                 wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
@@ -1747,12 +1760,12 @@ impl GiProbes {
         // And one more for the refresh, never past the slice of its entry.
         let refresh = slices.iter().map(most).max().unwrap_or(0);
         let usual = slices.iter().map(most).sum::<usize>() + refresh;
-        // Or, where the light leaps, every probe of the cascades.
-        let mut whole = slices.clone();
-        leap(&entries, &mut whole);
-        let traced = usual.max(whole.iter().map(most).sum());
-        self.rays.fit(device, (traced * rays as usize * 16) as u64);
-        self.slots.fit(device, (traced * 4) as u64);
+        // Or, where the light leaps, every probe.
+        let whole = probes * leap_rays(rays, probes) as usize;
+        (self.cast, self.bounces) = (rays, 1);
+        self.rays
+            .fit(device, (whole.max(usual * rays as usize) * 16) as u64);
+        self.slots.fit(device, (probes.max(usual) * 4) as u64);
         self.estimator.fit(
             device,
             (probes * RADIANCE_TEXELS * ESTIMATOR_WORDS * 16) as u64,
@@ -1816,7 +1829,12 @@ impl GiProbes {
         };
         let color = |l: &Illumination| Vec3::from_slice(&l.color);
         if (c.now.as_ref()).is_some_and(|before| leapt(&was, color(before), &near, color(&light))) {
-            leap(&self.entries, &mut self.slices);
+            self.bounces = LEAP_BOUNCES;
+            for s in &mut self.slices {
+                (s.period, s.phase) = (1, 0);
+            }
+            let probes = self.entries.iter().map(|e| e.grid.probes()).sum();
+            self.cast = leap_rays(self.cast, probes);
         }
         for (e, s) in c.entries.iter_mut().zip(&self.slices) {
             e.follow(pace, s.period);
@@ -1855,7 +1873,7 @@ impl GiProbes {
 
     pub fn write_params(&mut self, queue: &wgpu::Queue) {
         let trace = self.trace_desc.expect("a traced frame");
-        let rays = rays(&trace);
+        let rays = self.cast;
         let entries = &self.entries;
         let slots = list(entries, &self.slices);
         self.traced = slots.len() as u32;
@@ -2024,7 +2042,6 @@ impl GiProbes {
                 )
             },
         );
-        let rays = self.trace_desc.map_or(64, |d| rays(&d));
         // A restart must not trace a first bounce through the previous
         // run's irradiance or carry over stale estimator/moments history:
         // the live probes start from zero (the baked regions before them stay).
@@ -2042,13 +2059,15 @@ impl GiProbes {
             label: Some("gi probes"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(self.trace.wait());
-        pass.set_bind_group(0, frame, &[]);
-        pass.set_bind_group(1, trace, &[]);
-        pass.dispatch_workgroups(self.traced.div_ceil(64), rays, 1);
-        pass.set_pipeline(self.blend.wait());
-        pass.set_bind_group(0, blend, &[]);
-        pass.dispatch_workgroups(self.traced, 1, 1);
+        for _ in 0..self.bounces {
+            pass.set_pipeline(self.trace.wait());
+            pass.set_bind_group(0, frame, &[]);
+            pass.set_bind_group(1, trace, &[]);
+            pass.dispatch_workgroups(self.traced.div_ceil(64), self.cast, 1);
+            pass.set_pipeline(self.blend.wait());
+            pass.set_bind_group(0, blend, &[]);
+            pass.dispatch_workgroups(self.traced, 1, 1);
+        }
     }
 
     /// The GPU memory it holds, in bytes.

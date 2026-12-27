@@ -1,8 +1,9 @@
 //! Observe scheduled passes, not the pixels produced by different adapters.
 use glam::{Mat4, Vec3};
 use og_render::{
-    Background, Camera, Exposure, Fog, LightDesc, LightKind, Material, Projection, ReflectionProbe,
-    RenderDesc, RenderScene, RenderTarget, Renderer, SurfaceWeather, Tonemap, shapes,
+    Background, Camera, Exposure, Fog, IrradianceRegion, LightDesc, LightKind, Material,
+    Projection, ReflectionProbe, RenderDesc, RenderScene, RenderTarget, Renderer, SurfaceWeather,
+    Tonemap, shapes,
 };
 
 #[test]
@@ -537,11 +538,25 @@ fn realtime_faces_restore_the_background_without_redrawing_it() {
 }
 
 /// The face of a long wall away from a strike behind it, which the ground
-/// before it alone lights, in the strike's first frame: the far probes take
-/// turns, and those whose turn had not come stood as dark bands along it.
+/// before it alone lights, in the strike's first frame, by the cascades' far
+/// probes and by a live region's among others: they take turns, and those
+/// whose turn had not come stood as dark bands along it.
 #[test]
 #[ignore = "requires GPU"]
-fn a_strike_lights_the_far_probes_in_its_first_frame() {
+fn a_strike_lights_every_probe_in_its_first_frame() {
+    // Four regions of some 2300 probes, the first before the wall.
+    let regions = (0..4).map(|k| IrradianceRegion {
+        min: Vec3::new(-30.0, 0.0, -39.0 + 60.0 * k as f32),
+        max: Vec3::new(30.0, 10.0, -20.0 + 60.0 * k as f32),
+        spacing: 2.2,
+        intensity: 1.0,
+    });
+    for regions in [Vec::new(), regions.collect()] {
+        strike_on_a_wall(regions);
+    }
+}
+
+fn strike_on_a_wall(regions: Vec<IrradianceRegion>) {
     let mut renderer = Renderer::new_blocking(&RenderDesc {
         width: 256,
         height: 64,
@@ -565,6 +580,10 @@ fn a_strike_lights_the_far_probes_in_its_first_frame() {
     scene.look.post.bloom = None;
     scene.look.post.ssr = None;
     scene.look.post.ao = None;
+    if !regions.is_empty() {
+        scene.look.post.gi = None;
+    }
+    scene.lighting.live_regions = regions;
     let white = scene.add_material(Material {
         base_color: [0.8, 0.8, 0.8, 1.0],
         roughness: 1.0,
