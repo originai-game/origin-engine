@@ -10,8 +10,8 @@
     },
     {
       "path": "assets/anim/stand.glb",
-      "sha256": "96a818974d6b8b618f29909d591148e88027ba7184a7ef422765989933ea27ab",
-      "size": 1110568,
+      "sha256": "d24b413c945b75064ef0a23b9eb0c7189688e62c4d7668ce263b9db69aa33ce3",
+      "size": 1224116,
       "visibility": "public",
       "source": "tools/stand.py from Quaternius UAL1_Standard.glb",
       "licence": "Quaternius, CC0 1.0 Universal"

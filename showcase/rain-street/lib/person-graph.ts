@@ -4,7 +4,7 @@ import { ref } from "@origingame/engine/author";
 export function person(model: string, speak: "Speak" | "SpeakOne" | "SpeakFolded" | "SpeakBehind" | "SpeakCounter" = "Speak") {
   const bind = (name: string, clip: string) => ({ name, source: ref(model), clip });
   return {
-    bindings: [bind("idle", "Stand"), bind("talk", speak), bind("walk", "Walk_Formal_Loop"), bind("run", "Jog_Fwd_Loop"), bind("use", "Interact")],
+    bindings: [bind("idle", "Stand"), bind("talk", speak), bind("walk", "Walk"), bind("run", "Jog_Fwd_Loop"), bind("use", "Interact")],
     params: ["speed", "talk", "use"],
     motions: {
       idle: { kind: "clip", clip: "idle" },
