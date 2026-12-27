@@ -65,7 +65,7 @@ export function painted(world: World, name: Painted, metres: number, more: Param
   }));
 }
 
-export interface Kit { wood: Material; darkWood: Material; steel: Material; black: Material; box(name: string, at: Vector3, size: Vector3, material: Material, layer?: number, quaternion?: Quaternion): Entity; glow(color: Color, strength: number): Material }
+export interface Kit { wood: Material; darkWood: Material; steel: Material; black: Material; box(name: string, at: Vector3, size: Vector3, material: Material, layer?: number, quaternion?: Quaternion, /** What casts a shadow keeps the ground under it dry too: false for what is too thin to. */ castShadow?: boolean): Entity; glow(color: Color, strength: number): Material }
 export function kit(world: World): Kit {
   /** A box whose texture runs in metres on every face, so no grain is stretched. */
   const boxes = new Map<string, Geometry>();
@@ -94,9 +94,9 @@ export function kit(world: World): Kit {
     darkWood: painted(world, "wood", 1.2, { map: must(og.load.texture(world, "base/textures/dark-wood")), weathering: 0, clearcoat: 0.5, clearcoatRoughness: 0.28 }),
     steel: must(og.render.standardMaterial(world, { color: c(0.5, 0.5, 0.5), metalness: 1, roughness: 0.32 })),
     black: must(og.render.standardMaterial(world, { color: c(0.025, 0.026, 0.028), metalness: 0.4, roughness: 0.45 })),
-    box(name, at, size, material, layer = LAYER_WORLD, quaternion) {
+    box(name, at, size, material, layer = LAYER_WORLD, quaternion, castShadow = true) {
       const e = must(world.spawn({ name, position: at, ...(quaternion ? { quaternion } : {}) }));
-      must(world.insert(e, og.Mesh, { geometry: boxOf(size), material, castShadow: true }));
+      must(world.insert(e, og.Mesh, { geometry: boxOf(size), material, castShadow }));
       if (layer) must(world.insert(e, og.Collider, { shape: "box", size, layers: layer }));
       return e;
     },
