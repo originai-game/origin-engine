@@ -104,14 +104,14 @@ impl Terrain {
     }
 
     /// Whether its drawn ground is displaced: a reach, and a layer that
-    /// moves it.
+    /// moves it or that what bears on it presses down.
     pub fn displaces(&self) -> bool {
         self.displacement_distance > 0.0
             && self
                 .layers
                 .iter()
                 .take(MAX_TERRAIN_LAYERS)
-                .any(|l| l.displacement != 0.0)
+                .any(|l| l.displacement != 0.0 || l.soft.depth > 0.0)
     }
 
     /// The clipmap drawn for `view`, also read by frame diagnostics and the
@@ -143,8 +143,12 @@ impl Terrain {
                 .layers
                 .iter()
                 .take(MAX_TERRAIN_LAYERS)
-                .filter(|l| l.displacement != 0.0)
-                .map(|l| l.tile)
+                .filter_map(|l| {
+                    // A wheel's track takes some ten vertices across.
+                    let soft = (l.soft.depth > 0.0).then_some(SOFT_TILE);
+                    let relief = (l.displacement != 0.0).then_some(l.tile);
+                    soft.into_iter().chain(relief).reduce(f32::min)
+                })
                 .fold(f32::MAX, f32::min);
             displaced_unit(cell.x.min(cell.y), tile / horizontal_scale(self.transform))
         } else {
@@ -226,6 +230,9 @@ pub const AUTO_RING: u32 = 128;
 /// (terrain_corners.wgsl) keeps the four times denser mesh cheap: the
 /// displaced corners are evaluated once a frame, not per pass.
 pub const DISPLACED_RING: u32 = 256;
+
+/// What soft ground asks of [`displaced_unit`]: 2 cm between vertices.
+const SOFT_TILE: f32 = 128.0 * 0.02;
 
 /// A displaced terrain's reach when it gives none ([`Terrain::new`]).
 pub const DEFAULT_DISPLACEMENT_DISTANCE: f32 = 40.0;

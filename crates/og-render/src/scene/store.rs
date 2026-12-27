@@ -246,6 +246,7 @@ impl RenderScene {
                 terrain_stamps: Vec::new(),
                 scatters: Vec::new(),
                 instance_sets: Default::default(),
+                ground_marks: Vec::new(),
                 scatter_clearings: Vec::new(),
                 grass: Vec::new(),
                 fluids_3d: Vec::new(),

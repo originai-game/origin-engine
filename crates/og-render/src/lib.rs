@@ -452,6 +452,7 @@ pub use stylise::{
 };
 pub use systems::cover::limits::{CoverLimit, CoverRef};
 pub use targets::{RenderTargetDesc, RenderTargetHandle, TargetFormat, TargetKind, TargetTexture};
+pub use terrain::marks::{GroundMark, MARKS_REACH};
 pub use terrain::{StampAged, Strata, TerrainStampDraw};
 pub use terrain_tiles::{
     Beside, BesideBuild, ControlPyramid, Dug, FieldTiles, FieldVersion, HeightPyramid, HoleCounts,

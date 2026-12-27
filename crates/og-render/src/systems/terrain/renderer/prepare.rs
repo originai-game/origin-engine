@@ -122,6 +122,11 @@ impl TerrainRenderer {
                 far: None,
             });
         }
+        if self.marks.write(device, queue, scene, camera) {
+            for slot in &mut self.slots {
+                slot.corners = None;
+            }
+        }
         let mut draws = Vec::with_capacity(scene.world.terrains.len());
         for (ti, t) in scene.world.terrains.iter().enumerate() {
             if !t.visible {
@@ -399,18 +404,19 @@ impl TerrainRenderer {
                     None => &ranges.variants[0],
                     Some((ox, oz)) => &ranges.variants[1 + (ox + 2 * oz) as usize],
                 };
-                let blocks = level_blocks(l, n, unit, lay.size, (hmin, hmax))
+                let mut blocks = [Vec::new(), Vec::new()];
+                for ((mut a, mut b), r) in level_blocks(l, n, unit, lay.size, (hmin, hmax))
                     .into_iter()
                     .zip(&ring.blocks)
-                    .map(|((mut a, mut b), r)| {
-                        (a.y, b.y) = block_range(&resident, a, b).unwrap_or((hmin, hmax));
-                        let (lo, hi) = world_box(model, a, b);
-                        // A block wholly off the terrain clamps to its
-                        // edge: zero-area triangles, never drawn.
-                        let off = a.x >= b.x || a.z >= b.z;
-                        (if off { r.start..r.start } else { r.clone() }, lo, hi)
-                    })
-                    .collect();
+                {
+                    (a.y, b.y) = block_range(&resident, a, b).unwrap_or((hmin, hmax));
+                    let (lo, hi) = world_box(model, a, b);
+                    // A block wholly off the terrain clamps to its
+                    // edge: zero-area triangles, never drawn.
+                    let off = a.x >= b.x || a.z >= b.z;
+                    let r = if off { r.start..r.start } else { r.clone() };
+                    blocks[usize::from(self.marks.touch(lo, hi))].push((r, lo, hi));
+                }
                 // Bounds: the level's square on the terrain, its height range.
                 let half = n as f64 * 0.5 * l.step;
                 let a = Vec2::new(
@@ -458,18 +464,12 @@ impl TerrainRenderer {
                             mapped_at_creation: false,
                         },
                     );
-                    let group = |layout, binding| {
-                        device.create_bind_group(&wgpu::BindGroupDescriptor {
-                            label: Some("terrain corners"),
-                            layout,
-                            entries: &[wgpu::BindGroupEntry {
-                                binding,
-                                resource: buffer.as_entire_binding(),
-                            }],
-                        })
-                    };
-                    let read = group(&self.corners_layout, 1);
-                    let write = group(&self.corners_write_layout, 0);
+                    let (read, write) = corner_groups(
+                        device,
+                        [&self.corners_layout, &self.corners_write_layout],
+                        buffer.as_entire_binding(),
+                        &self.marks.buffer,
+                    );
                     (CornersBacking::Buffer { buffer, cap }, read, write)
                 } else {
                     let texture = crate::gpu::data_texture::DataTexture::new(
@@ -479,18 +479,13 @@ impl TerrainRenderer {
                         needed,
                         wgpu::TextureUsages::STORAGE_BINDING,
                     );
-                    let group = |layout, binding| {
-                        device.create_bind_group(&wgpu::BindGroupDescriptor {
-                            label: Some("terrain corners"),
-                            layout,
-                            entries: &[wgpu::BindGroupEntry {
-                                binding,
-                                resource: wgpu::BindingResource::TextureView(&texture.view),
-                            }],
-                        })
-                    };
-                    let read = group(&self.corners_layout, 1);
-                    let write = group(&self.corners_write_layout, 0);
+                    let view = wgpu::BindingResource::TextureView(&texture.view);
+                    let (read, write) = corner_groups(
+                        device,
+                        [&self.corners_layout, &self.corners_write_layout],
+                        view,
+                        &self.marks.buffer,
+                    );
                     (CornersBacking::Texture(texture), read, write)
                 };
                 slot.corners = Some((backing, read, write));
@@ -609,6 +604,9 @@ impl TerrainRenderer {
             let reach = gpu.displace[0];
             let cam_pos = [cam.x, cam.y, eye_y];
             let mut corners_dirty_mask = 0u32;
+            // The marks in each level's ground: none past the displacement's
+            // reach.
+            let mut marks_in = [0u64; MAX_TERRAIN_LEVELS];
             debug_assert!(list.len() <= MAX_TERRAIN_LEVELS);
             for (k, l) in list.iter().enumerate() {
                 let in_reach = level_in_displacement_reach(
@@ -620,9 +618,10 @@ impl TerrainRenderer {
                     l.step,
                     k.checked_sub(1).map(|p| &list[p]),
                 );
+                marks_in[k] = if in_reach { self.marks.hash } else { 0 };
                 let level_key = if in_reach {
                     hash_bytes(&[
-                        bytemuck::bytes_of(&[corner_bases[k], 1u64]),
+                        bytemuck::bytes_of(&[corner_bases[k], 1u64, marks_in[k]]),
                         bytemuck::bytes_of(&cam_pos),
                     ])
                 } else {
@@ -637,10 +636,11 @@ impl TerrainRenderer {
             let shadow_parts = if t.cast_shadows {
                 out.iter()
                     .zip(&layouts)
-                    .map(|(l, &layout)| {
+                    .zip(marks_in)
+                    .map(|((l, &layout), marks)| {
                         let sphere = l.center.extend(l.radius).to_array();
                         let hash = hash_bytes(&[
-                            bytemuck::bytes_of(&[content, layout]),
+                            bytemuck::bytes_of(&[content, layout, marks]),
                             bytemuck::bytes_of(&sphere),
                         ]);
                         crate::shadow_cache::Part {
@@ -663,7 +663,7 @@ impl TerrainRenderer {
                 corners_dirty_mask,
                 has_holes: lay.holes,
                 shares_prepass_depth: self.passes.shares_depth(),
-                features: self.features,
+                features: self.features_of(scene),
                 levels: out,
                 cast_shadows: t.cast_shadows,
                 shadow_parts,
@@ -679,6 +679,29 @@ impl TerrainRenderer {
         self.prepare_stamps(device, queue, scene, &mut draws);
         Ok(draws)
     }
+}
+
+/// The groups of the corner cache `corners`, by their layouts: to read it,
+/// and to write it from the marks in the ground.
+fn corner_groups(
+    device: &wgpu::Device,
+    [read, write]: [&wgpu::BindGroupLayout; 2],
+    corners: wgpu::BindingResource<'_>,
+    marks: &wgpu::Buffer,
+) -> (wgpu::BindGroup, wgpu::BindGroup) {
+    let group = |layout, entries: &[wgpu::BindGroupEntry]| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("terrain corners"),
+            layout,
+            entries,
+        })
+    };
+    let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+    let written = [
+        entry(0, corners.clone()),
+        entry(1, marks.as_entire_binding()),
+    ];
+    (group(read, &[entry(1, corners)]), group(write, &written))
 }
 
 /// Origin-invariant fingerprint of what `terrain_far_bake.wgsl` reads beyond
@@ -708,6 +731,8 @@ pub(super) fn far_look_hash(
             detail,
             macro_color,
             shape,
+            // Drawn from its marks alone, never in the far albedo.
+            pressed: _,
         } = layer;
         bytemuck::bytes_of(&color).hash(&mut h);
         bytemuck::bytes_of(&mapping).hash(&mut h);
@@ -736,7 +761,7 @@ pub(super) fn far_look_hash(
 }
 
 /// A hash of `parts`, in order.
-pub(super) fn hash_bytes(parts: &[&[u8]]) -> u64 {
+pub(crate) fn hash_bytes(parts: &[&[u8]]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
     for p in parts {
@@ -876,6 +901,7 @@ mod tests {
             detail: [0.0, 0.0, 0.0, 0.25],
             macro_color: [0.2, 0.3, 0.4, 0.1],
             shape: [4.0, 0.15, 0.0, 0.0],
+            pressed: [0.0; 4],
         };
         let params = [0.2, 0.0, 0.0, 0.0];
         let quality = [1.0, 0.5, 0.0, 0.0];

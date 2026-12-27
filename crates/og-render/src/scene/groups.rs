@@ -154,6 +154,8 @@ pub struct SceneWorld {
     /// overhangs placed as terrain stamps): shaded with their terrain's
     /// layers and blended into its ground (`terrain.rs`).
     pub terrain_stamps: Vec<crate::TerrainStampDraw>,
+    /// What has been pressed into the terrains' soft ground, oldest first.
+    pub ground_marks: Vec<crate::GroundMark>,
     /// Copies scattered over this frame's terrains, placed and drawn by
     /// the renderer from cached chunks.
     pub scatters: Vec<crate::ScatterDraw>,

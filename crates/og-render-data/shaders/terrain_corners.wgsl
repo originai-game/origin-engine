@@ -27,8 +27,21 @@ fn write_corners(@builtin(global_invocation_id) id: vec3<u32>) {
   let fade = relief_fade(c, h);
   var maps: TerrainMaps;
   if (fade > 0.0 || terrain.displace.w > 0.0) { maps = corner_maps(s, level.center.z); }
-  let r = terrain_relief(c, h, level.center.z, fade, maps);
-  let total = h + r.d + terrain_snow_lift(maps);
+  var r = terrain_relief(c, h, level.center.z, fade, maps);
+  // What has been pressed into the ground, as deep as it is.
+  var pressed = 0.0;
+  if (fade > 0.0) {
+    let p = terrain_world(vec3<f32>(terrain_min().x + c.x * level.camera.z, h, terrain_min().y + c.y * level.camera.z));
+    let spacing = level.center.z * level.camera.z * terrain.far.y;
+    let m = ground_marks(p, spacing, MARKS_HEIGHT);
+    pressed = fade * m.h / max(terrain.displace.y, 1e-6);
+    // Its stones and clods are pushed in under the tread, and stand up in the
+    // rim.
+    let stands = 1.0 - 0.75 * m.pressed + 0.6 * m.loose;
+    r.d *= stands;
+    r.slope *= stands;
+  }
+  let total = h + r.d + pressed + terrain_snow_lift(maps);
   var second = corner_pack(r.slope);
   if (measured_centre(level.center.z)) {
     // The last cell can be shorter than a step on either axis. Sample

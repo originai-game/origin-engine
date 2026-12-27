@@ -50,6 +50,34 @@ fn vs(@builtin(vertex_index) vi: u32) -> TerrainOut {
   return o;
 }
 
+// The marks' slope along the terrain's x and z.
+fn marks_slope(m: Marked) -> vec2<f32> {
+  return vec2<f32>(dot(m.slope, terrain.model[0].xz), dot(m.slope, terrain.model[2].xz)) / max(terrain.displace.y, 1e-6);
+}
+
+// `look` where something pressed the ground: packed, its texture flattened,
+// darker or slicker as its layers say, and lower in the ground's relief, so
+// that water stands in it first; the rim thrown up beside it loose.
+fn marked(look: TerrainLook, m: Marked, p: vec3<f32>, point: TerrainPoint) -> TerrainLook {
+  var o = look;
+  if (m.pressed + m.loose <= 0.0) { return o; }
+  let pick = shading_pick(p, ground_rule(point.normal, point.control), 0.0);
+  var as_told = vec2<f32>(0.0);
+  var sum = 0.0;
+  for (var k = 0u; k < pick.n; k++) {
+    as_told += terrain.layers[pick.ids[k]].pressed.xy * pick.w[k];
+    sum += pick.w[k];
+  }
+  as_told /= max(sum, 1e-4);
+  o.albedo *= max(1.0 - as_told.x * (m.pressed + 0.35 * m.loose), 0.0);
+  o.normal = normalize(mix(o.normal, point.normal, 0.7 * m.pressed));
+  // Wet ground is wrung out where it is pressed deep, and turned up beside.
+  let wrung = max(m.pressed * smoothstep(0.004, 0.06, m.deep), 0.45 * m.loose);
+  o.roughness = mix(o.roughness, 0.22, as_told.y * wrung);
+  o.height = mix(o.height * (1.0 - 0.95 * m.pressed), 1.0, 0.5 * m.loose);
+  return o;
+}
+
 // The ground's look at a fragment (world `p`, field coordinates `s`, its
 // resident tile `first` and maps `point`, its drawn face `n_face` lifted
 // `lift` over the field): its layers near the eye (terrain_look), their
@@ -134,7 +162,22 @@ fn ground_lit(in: TerrainOut, s: vec2<f32>, first: Resident) -> vec4<f32> {
     let near = 1.0 - smoothstep(0.6 * reach, reach, distance(p, frame.view_pos.xyz));
     n_face = normalize(mix(n_geo, facet, near));
   }
-  let look = rutted(ground_look(first, s, p, point, n_face, lift, dpx, dpy), ruts, n_geo);
+  var look = rutted(ground_look(first, s, p, point, n_face, lift, dpx, dpy), ruts, n_geo);
+  var pressed = vec2<f32>(0.0);
+  // The normal its light's terminator is taken by, and where its shadow is
+  // looked up.
+  var n_lit = n_geo;
+  var casts = over_face(p, point, first.lvl);
+  if (OG_MARKS) {
+    let marks = ground_marks(p, max(length(dpx), length(dpy)), MARKS_LOOK);
+    look = marked(look, marks, p, point);
+    pressed = marks_slope(marks);
+    // The field knows nothing of a mark's walls: by its normal the one that
+    // turns from the sun let light through in slits. The drawn face does.
+    let turned = min(marks.pressed + marks.loose, 1.0);
+    n_lit = normalize(mix(n_geo, n_face, turned));
+    casts = mix(casts, vec4<f32>(p, 0.0), turned);
+  }
   let cover = terrain_cover(look.albedo, p, n_geo, max(length(dpx), length(dpy)));
   let roughness = toksvig_roughness(look.roughness, point.variance);
   // A displaced ground's shading takes the relief no normal map draws.
@@ -148,8 +191,8 @@ fn ground_lit(in: TerrainOut, s: vec2<f32>, first: Resident) -> vec4<f32> {
   // shadowed themselves in squares of shadow texels). How much light
   // reaches it is the field's to say: a triangle turned a little from a
   // low sun on a slope that faces it stood out as a dark square.
-  let n_shade = cover_lifted_normal(terrain_tilt(point, look.normal, in.relief.zw + ruts.slope), dl, dpx, dpy);
-  return terrain_shade(in.clip.xy, p, shade_step(p), first, 1.0, cover, n_shade, roughness, n_geo, n_geo, n_face, over_face(p, point, first.lvl), look.height, p);
+  let n_shade = cover_lifted_normal(terrain_tilt(point, look.normal, in.relief.zw + ruts.slope + pressed), dl, dpx, dpy);
+  return terrain_shade(in.clip.xy, p, shade_step(p), first, 1.0, cover, n_shade, roughness, n_geo, n_lit, n_face, casts, look.height, p);
 }
 
 // What terrain_shade reads of the pixels round a fragment: its point's
@@ -343,7 +386,9 @@ fn ground_prepass(in: TerrainOut, s: vec2<f32>, first: Resident) -> PrepassTarge
     layers = mix(terrain_roughness(shading_pick(p, ground_rule(point.normal, point.control), 0.0)), layers, far.share);
   }
   let roughness = toksvig_roughness(layers.x, point.variance);
-  let n = cover_lifted_normal(terrain_tilt(point, point.normal, in.relief.xy), dl, dpx, dpy);
+  var pressed = vec2<f32>(0.0);
+  if (OG_MARKS) { pressed = marks_slope(ground_marks(p, max(length(dpx), length(dpy)), MARKS_SLOPE)); }
+  let n = cover_lifted_normal(terrain_tilt(point, point.normal, in.relief.xy + pressed), dl, dpx, dpy);
   return terrain_prepass_out(in.clip.xy, in.world, n, point.normal, vec2<f32>(roughness, layers.y));
 }
 

@@ -7,7 +7,8 @@
 //! `OG_CAUSTICS`, the terrain's diagnostic views' `OG_DEBUG`, the cover field on
 //! the ground's `OG_COVER`, MaterialStyle's made surfaces' `OG_SURFACE` and the
 //! shadow filter's `OG_SHADOW_FILTER`, cel shading's `OG_TOON`, the dissolve's
-//! `OG_DISSOLVE`, what lies on things of themselves' `OG_WORN` and the effect shader's `EFFECTS`, true by default) as well
+//! `OG_DISSOLVE`, what lies on things of themselves' `OG_WORN`, the marks in soft
+//! ground's `OG_MARKS` and the effect shader's `EFFECTS`, true by default) as well
 //! as its own runtime test (no rain, no light, no decal, no toon material,
 //! no screen AO: the code is skipped). A pipeline made with a feature's
 //! constant false has that code folded away before the backend sees it
@@ -83,7 +84,7 @@ pub(crate) type RenderVariants = Variants<crate::deferred::Deferred<wgpu::Render
 pub(crate) struct Features(u32);
 
 /// Each feature's bit and its override's name.
-const NAMES: [(Features, &str); 22] = [
+const NAMES: [(Features, &str); 23] = [
     (Features::RELIEF, "OG_RELIEF"),
     (Features::SEAM, "OG_SEAM"),
     (Features::WEATHER, "OG_WEATHER"),
@@ -106,6 +107,7 @@ const NAMES: [(Features, &str); 22] = [
     (Features::WORN, "OG_WORN"),
     (Features::MOVES, "OG_MOVES"),
     (Features::AFFINE, "OG_AFFINE"),
+    (Features::MARKS, "OG_MARKS"),
 ];
 
 impl Features {
@@ -165,7 +167,7 @@ impl Features {
     pub(crate) const DISSOLVE: Features = Features(16384);
     const DEPOSITS: Features = Features(32768);
     /// The full variant's: every feature.
-    pub(crate) const ALL: Features = Features((1 << 26) - 1);
+    pub(crate) const ALL: Features = Features((1 << 27) - 1);
     /// Objects whose foot blends into the terrain (`InstanceFx::seam`), or
     /// that blend into each other (`InstanceFx::join`).
     pub(crate) const SEAM: Features = Features(1 << 22);
@@ -177,6 +179,8 @@ impl Features {
     pub(crate) const MOVES: Features = Features(1 << 24);
     /// Retro 3D's affine texturing (`Retro3d::affine`).
     const AFFINE: Features = Features(1 << 25);
+    /// The marks in the terrains' soft ground (terrain_marks.wgsl).
+    pub(crate) const MARKS: Features = Features(1 << 26);
     /// What a prepass pipeline made outside the lit variants takes of a
     /// frame's.
     pub(crate) const PREPASS: Features = Features(Self::SEAM.0 | Self::RELIEF.0 | Self::MOVES.0);
@@ -427,6 +431,7 @@ impl Features {
                     || !scene.lighting.lights.is_empty(),
             )
             .with(Features::DISSOLVE, scene.has_dissolving())
+            .with(Features::MARKS, !scene.world.ground_marks.is_empty())
             .with(
                 Features::AFFINE,
                 scene.look.stylise.retro.is_some_and(|r| r.affine > 0.0),

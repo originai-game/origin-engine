@@ -96,7 +96,9 @@ pub(crate) fn decal_layout_entries() -> [wgpu::BindGroupLayoutEntry; 1] {
 }
 
 /// The decals' clusters and records in one buffer on the GPU (decals.wgsl
-/// `decal_data`: a header, the cells, then the records), grown (to a power
+/// `decal_data`: a header, the cells, then the records), and after them the
+/// marks in the terrains' soft ground (terrain_marks.wgsl), which their lit
+/// passes have no storage buffer of their own for; grown (to a power
 /// of two) as a frame needs; `generation` moves when it is made again, so
 /// the effect groups that bind it are made again too.
 pub(crate) struct DecalBuffers {
@@ -104,6 +106,8 @@ pub(crate) struct DecalBuffers {
     bytes: Vec<u8>,
     prev_bytes: Vec<u8>,
     pub generation: u32,
+    /// Whether it holds marks.
+    pub marked: bool,
 }
 
 fn storage(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
@@ -130,10 +134,11 @@ impl DecalBuffers {
             bytes: Vec::new(),
             prev_bytes: Vec::new(),
             generation: 0,
+            marked: false,
         }
     }
 
-    /// Writes the cells and records, growing the buffer when it is short and
+    /// Writes the cells, records and marks, growing the buffer when it is short and
     /// skipping the GPU upload when the packed payload is unchanged.
     pub fn write(
         &mut self,
@@ -141,15 +146,23 @@ impl DecalBuffers {
         queue: &wgpu::Queue,
         records: &[DecalGpu],
         cells: &[u32],
+        marks: &[u32],
     ) {
+        self.marked = !marks.is_empty();
         let first = (4 + cells.len()).div_ceil(4) as u32;
         let wet_count = records.iter().filter(|r| r.normal[1] > 0.5).count() as u32;
         self.bytes.clear();
+        let marks_first = match marks {
+            [] => 0,
+            _ => first + (std::mem::size_of_val(records) / 16) as u32,
+        };
         self.bytes
-            .extend_from_slice(bytemuck::bytes_of(&[first, wet_count, 0, 0]));
+            .extend_from_slice(bytemuck::bytes_of(&[first, wet_count, marks_first, 0]));
         self.bytes.extend_from_slice(bytemuck::cast_slice(cells));
         self.bytes.resize(first as usize * 16, 0);
         self.bytes.extend_from_slice(bytemuck::cast_slice(records));
+        self.bytes.extend_from_slice(bytemuck::cast_slice(marks));
+        self.bytes.resize(self.bytes.len().next_multiple_of(16), 0);
         let len = self.bytes.len() as u64;
         let resized = len > self.data.size();
         if resized {
