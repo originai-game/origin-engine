@@ -50,6 +50,9 @@ pub struct ReplayRecordReq {
     /// Content base directory for `og.load.data`.
     #[serde(default)]
     pub content: Option<String>,
+    /// Skip the project's type check.
+    #[serde(default)]
+    pub no_check: bool,
 }
 
 pub struct ReplayRecordAction;
@@ -93,8 +96,9 @@ impl Action for ReplayRecordAction {
         let mut quiet_ctx = ctx.clone();
         quiet_ctx.json = false;
         let mut events = Vec::new();
-        let bundle = crate::run::prepare_with_ctx(&p, &package, true, &quiet_ctx, &mut events)
-            .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
+        let bundle =
+            crate::run::prepare_with_ctx(&p, &package, !req.no_check, &quiet_ctx, &mut events)
+                .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
 
         let out = ctx.resolve_caller_path(&req.out);
         let entry = p.entry.strip_prefix(&p.root).unwrap_or(&p.entry);
@@ -165,6 +169,9 @@ pub struct ReplayCompareReq {
     /// Content base directory for `og.load.data`.
     #[serde(default)]
     pub content: Option<String>,
+    /// Skip the project's type check.
+    #[serde(default)]
+    pub no_check: bool,
 }
 
 pub struct ReplayCompareAction;
@@ -212,8 +219,9 @@ impl Action for ReplayCompareAction {
         let mut quiet_ctx = ctx.clone();
         quiet_ctx.json = false;
         let mut events = Vec::new();
-        let bundle = crate::run::prepare_with_ctx(&p, &package, true, &quiet_ctx, &mut events)
-            .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
+        let bundle =
+            crate::run::prepare_with_ctx(&p, &package, !req.no_check, &quiet_ctx, &mut events)
+                .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
         let mut cmd = project::bun(&package, "src/node/replay.ts");
         cmd.current_dir(&p.root)
             .arg("--entry")
