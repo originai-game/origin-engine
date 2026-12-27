@@ -591,11 +591,12 @@ pub struct LensFlare {
 }
 
 /// Bounced diffuse light: a grid of probes ahead of the camera in cascades (RenderSettings.giCascades, each twice as coarse and far as the one before), each casting rays (RenderSettings.giRays) through a simplified copy of the scene (meshes and terrains) every few frames, gathers light from every side, the sky included, so every lit surface takes the light the scene around it sends and the sky it sees, its shadowed sides and rooms dark. Where RenderSettings.screenSpaceGi draws (the high preset), screen-space rays add the near detail the probes are too coarse for. An IrradianceRegion's probes win inside its box. Read after each tick; never affects simulation.
-/// 3D without this resource draws it at physical intensity without adding world or save state. A look that names it keeps that default for each field it does not name; a game that adds the resource itself starts it disabled. Past the cascades, without it, and where the quality or the device draws none, surfaces take the sky's light occluded by ambient occlusion alone.
+/// On by default: a 3D world that never names it draws it at these defaults, with no world or save state; `enabled: false` turns it off. Initially off in a 2D project. Past the cascades, without it, and where the quality or the device draws none, surfaces take the sky's light occluded by ambient occlusion alone.
 #[og::resource]
 #[og::split(render3d)]
 pub struct GlobalIllumination {
-    /// Bounce the light.
+    /// Bounce the light. Initially false in a 2D project.
+    #[og::default(true)]
     pub enabled: bool,
     /// Scales the bounced light; 1 is physical. The sky's light and emission are not scaled, only what surfaces bounce.
     #[og::default(1)]

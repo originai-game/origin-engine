@@ -238,14 +238,9 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
     let gi =
         read_resource::<record::GlobalIllumination>(world, layouts.global_illumination.as_ref())
             .or_else(|| {
-                // Without the resource, the profile's default (realistic 3D:
-                // screen and probe GI), whatever look is applied.
-                fx.realistic.then_some(record::GlobalIllumination {
-                    enabled: true,
-                    intensity: 1.0,
-                    spacing: 1.0,
-                    allowed: true,
-                })
+                // Without the resource, a 3D world draws it at its record's
+                // defaults, whatever look is applied.
+                fx.realistic.then(record::GlobalIllumination::default)
             });
     if let Some(g) = gi
         && g.enabled
