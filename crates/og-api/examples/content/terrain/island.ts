@@ -31,8 +31,8 @@ export default file.terrain({
       },
       { kind: "water", source: 4000, width: 2, bank: 2 },
       { kind: "materials", rules: [
-        { layer: 0, bands: [{ input: "slope", max: 28, fade: 4, breakup: 4 }] },
-        { layer: 1, bands: [{ input: "slope", min: 28, max: 90, fade: 4, breakup: 4 }] },
+        { layer: 0, bands: [{ input: "slope", max: 36, fade: 4, breakup: 4 }] },
+        { layer: 1, bands: [{ input: "slope", min: 36, max: 90, fade: 4, breakup: 4 }] },
         { layer: 2, bands: [{ input: "water", max: 2, fade: 2, breakup: 1 }, { input: "slope", max: 35, fade: 4 }] },
       ] },
       // A rock trail painted from the camp down to the shore, over the
