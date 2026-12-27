@@ -159,7 +159,7 @@ pub fn og_loading_stage(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
         let mut r = eng.modules.loading.0.borrow_mut();
         if r.stage.is_empty() && !r.done {
             let mut rs = eng.render.borrow_mut();
-            if !rs.display.capture_only
+            if !crate::present::display::draws_none(&rs)
                 && let Some(b) = rs.backend.as_ref()
                 && b.room_renderer().is_some()
             {

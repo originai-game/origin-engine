@@ -267,16 +267,16 @@ fn frame_here(
     let after = eng.state.borrow().accumulator_ms;
     let prev_interp = eng.render.borrow_detached().interp.drawn.is_some();
     let alpha = super::interpolate::frame_alpha(before, after, tick_ms, ticks < due, prev_interp);
-    let capture_only = eng.render.borrow_detached().display.capture_only;
-    let rendered = match if capture_only {
-        Ok(false)
-    } else {
+    let drawn = if crate::present::display::needs_frame(eng, ticks) {
         render(eng, alpha, interval_ms, t0)
-    } {
+    } else {
+        Ok(false)
+    };
+    let rendered = match drawn {
         Ok(r) => r,
         Err(e) => return refused(e),
     };
-    // A frame that drew nothing (no renderer, capture-only) is a row of the
+    // A frame not drawn (no renderer, capture-only) is a row of the
     // performance record too: its interval and work.
     if !rendered {
         if !eng.render.is_in_flight() {
@@ -734,6 +734,7 @@ fn render(
         {
             b.count_frames();
         }
+        rs.display.drawn = Some(tick);
         rs.scene.frame.frame_dt_s = interval_ms.map_or(0.0, |ms| (ms / 1000.0) as f32);
         let pipeline = interval_ms.is_some()
             && !rs.display.capture_only

@@ -60,6 +60,7 @@ pub(crate) struct AtmoLayouts {
     rope: Option<Layout>,
     cloth: Option<Layout>,
     soft: Option<Layout>,
+    garment: Option<Layout>,
     pub ragdoll: Option<Layout>,
     pub physics: Option<og_physics::PhysicsSystem>,
 }
@@ -110,10 +111,19 @@ impl AtmoLayouts {
             rope: get("og.Rope"),
             cloth: get("og.Cloth"),
             soft: get("og.SoftBody"),
+            garment: get("og.Garment"),
             ragdoll: get("og.Ragdoll"),
             physics,
         }
     }
+}
+
+/// Whether the picture needs a frame every tick, not one now and then that
+/// catches up: the renderer simulates a body of the world, whose steps take
+/// the air, the pins and the solids of the frame they are drawn in, or
+/// something throws water, by where the frame finds it.
+pub(crate) fn each_tick(world: &World, l: &AtmoLayouts) -> bool {
+    l.physics.as_ref().is_some_and(|p| p.water_thrown()) || soft::any_visual(world, l)
 }
 
 /// What this module keeps between frames: the weather's emitters by weather, the

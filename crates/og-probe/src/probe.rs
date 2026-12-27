@@ -755,6 +755,22 @@ impl Probe {
         self.schedule.scripts.iter().map(steps::Script::left).sum()
     }
 
+    /// Whether a step still to run, or a check of every tick, reads the last
+    /// frame drawn (what it culled, drew and took), so that each has to be.
+    pub fn reads_frames(&self) -> bool {
+        let timings = |args: &[String]| args.iter().any(|a| a == "timings");
+        self.checks.invariants.iter().any(|args| timings(args))
+            || self.schedule.scripts.iter().any(|s| {
+                s.upcoming().any(|step| {
+                    matches!(
+                        step.action.as_str(),
+                        "dump_render" | "dump_drawn" | "dump_entity"
+                    ) || timings(&step.args)
+                        || step.args.iter().any(|a| a.starts_with("visible"))
+                })
+            })
+    }
+
     /// Steps still to run: those scheduled and a screenshot waiting for
     /// its frame. A host running a script ends it when this is 0 (or on
     /// `quit`), not at the tick the script's last step was scheduled for,

@@ -1,6 +1,6 @@
 // Shared L1 og-probe offscreen capture core (used by gallery.ts and ui-run.ts,
-// matching render.ts): simulates ticks under `og_node_capture_only(true)` with
-// zero GPU renders, draws ONLY the target/settled frame, and reads back raw
+// matching render.ts): simulates ticks under `og_node_capture_only(true)`,
+// draws the target/settled frame, and reads back raw
 // RGBA8 bytes via `og_node_render_frame` (no PNG encode, no Base64, no disk I/O).
 
 import type { Engine, Result } from "../runtime.ts";
@@ -19,7 +19,7 @@ export interface SimulateOptions {
   onTick?: ((tick: number) => void) | undefined;
 }
 
-/** Advance `ticks` fixed simulation steps with GPU rendering disabled (`capture_only = true`). */
+/** Advance `ticks` fixed simulation steps under `capture_only = true`. */
 export async function simulateTicks(
   engine: Engine,
   extras: ProbeExtras,
@@ -73,7 +73,7 @@ export interface UiDumpSnapshot {
 /**
  * Simulate under `capture_only = true` until `dump_ui.moving !== true` (finite
  * entrances/transitions settle; infinite loops never set `moving`), or until
- * `maxTicks` is reached. Zero GPU frames are rendered while settling.
+ * `maxTicks` is reached.
  */
 export async function simulateUntilSettled(
   engine: Engine,

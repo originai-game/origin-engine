@@ -428,6 +428,22 @@ impl PhysicsSystem {
         with_sim!(self.shared, |s| s.wakes.get(&entity.to_bits()).cloned())
     }
 
+    /// Whether something moves through a water or drips from one: what it
+    /// throws follows from each tick's cuts alone, so a picture that left
+    /// ticks out would lack theirs.
+    pub fn water_thrown(&self) -> bool {
+        let moves = |c: &crate::water::WaterCut| {
+            c.stir.is_none() && (c.through.length() > 0.1 || c.speed.abs() > 0.1)
+        };
+        let thrown = (|| {
+            with_sim!(self.shared, |s| Some(s.wakes.values().any(|w| {
+                !w.drips.is_empty()
+                    || (w.ticks.back()).is_some_and(|(_, cuts)| cuts.iter().any(moves))
+            })))
+        })();
+        thrown.unwrap_or(false)
+    }
+
     /// The waves things raised on the og.Water `entity`, for the picture.
     pub fn water_waves(&self, entity: Entity) -> Vec<og_env::stir::WaveTile> {
         let drawn = (|| {

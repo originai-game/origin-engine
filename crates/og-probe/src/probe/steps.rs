@@ -117,6 +117,15 @@ impl Script {
         self.steps.len() + armed
     }
 
+    /// The steps still to do, with those the waiting `on` steps run.
+    pub(super) fn upcoming(&self) -> impl Iterator<Item = &CommandStep> {
+        #[cfg(not(feature = "publish"))]
+        let armed = self.armed.iter().flat_map(|a| [&a.step, &a.then]);
+        #[cfg(feature = "publish")]
+        let armed = std::iter::empty();
+        self.steps.iter().chain(armed)
+    }
+
     /// Moves with `Time`, which a restore moved from tick `from` to `to`:
     /// the steps keep their remaining delays.
     pub(super) fn shift(&mut self, from: u64, to: u64) {

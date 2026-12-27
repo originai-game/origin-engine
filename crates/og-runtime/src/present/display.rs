@@ -313,9 +313,11 @@ pub(crate) struct DisplayState {
     /// The kind of frame the host steps: what the presentation's async
     /// stages make it wait for ([`FrameKind`], `crate::present::barrier`).
     pub kind: FrameKind,
-    /// Capture-only: the host's frames step the ticks and draw nothing;
-    /// what is seen is a probe capture's ([`set_capture_only`]).
+    /// Capture-only: what is seen is a probe capture's, and a frame is
+    /// drawn only when one needs it ([`set_capture_only`]).
     pub capture_only: bool,
+    /// The tick of the last frame drawn.
+    pub drawn: Option<u64>,
     /// The render scale and preset steps the last frame drew with.
     pub scale: f32,
     pub step: u8,
@@ -498,15 +500,65 @@ pub fn set_frame_kind(id: u32, kind: FrameKind) {
 }
 
 /// Capture-only frames (a script's or a harness's run that reads frames
-/// only through the probe's captures): a frame steps its ticks, and with
-/// them every presentation state stepped by the tick (og.motion, the
-/// particles' histories), but draws nothing. A capture is a function of
-/// the world and the presentation checkpoint, so its
-/// PNG is the one a run drawing every frame captures. Host-only.
+/// only through the probe's captures): a frame steps its ticks and is drawn
+/// only when a later capture, or the ticks, need it ([`needs_frame`]). A
+/// capture draws its own frames until what they gather has converged, and
+/// what the renderer steps by the tick (tracks in grass and snow, cloth,
+/// fluids, debris) has missed none, so it shows what one of a run
+/// drawing every frame shows. A software renderer draws none between
+/// captures: that state then starts again at each. Host-only.
 pub fn set_capture_only(id: u32, on: bool) {
     if let Ok(eng) = engine(id) {
         eng.render.borrow_mut().display.capture_only = on;
     }
+}
+
+/// Whether nothing is drawn but captures: a capture-only run on a software
+/// renderer, whose frames cost more than what they would keep.
+pub(crate) fn draws_none(rs: &RenderState) -> bool {
+    rs.display.capture_only
+        && (rs.backend.as_ref())
+            .and_then(|b| b.info())
+            .is_some_and(|i| i.software())
+}
+
+/// Whether the frame that took `ticks` is drawn: every one, but in a
+/// capture-only run ([`set_capture_only`]) only
+///
+/// - a tenth of a second after the last: tracks, debris and foam catch up
+///   on that many ticks ([`og_render::MAX_CATCH_UP`]), and a track pressed
+///   at 40 m/s is still one track (its `step_motion`);
+/// - at every tick while the renderer simulates cloth, a soft body, a
+///   garment or a fluid of the world, or something throws water as it moves
+///   through one (`atmosphere::each_tick`);
+/// - while something waits for a frame (pipelines, rooms' light, a loading
+///   screen), so that it is over at the tick it is over at in a run
+///   drawing every one;
+/// - while a step to come reads the last frame drawn;
+/// - at the tick the clock stands at.
+pub(crate) fn needs_frame(eng: &crate::engine::Engine, ticks: u32) -> bool {
+    // Asked without waiting for a frame still being drawn beside the ticks.
+    if !eng.render.borrow_detached().display.capture_only {
+        return true;
+    }
+    let (last, rate) = {
+        let rs = eng.render.borrow();
+        if draws_none(&rs) {
+            return false;
+        }
+        if rs.warm_tick || !rs.scene.objects.prepare.is_empty() {
+            return true;
+        }
+        (rs.display.drawn, u64::from(eng.state.borrow().rate))
+    };
+    let tick = eng.world_ref().map_or(0, |w| w.time().tick);
+    let apart = (rate / 10).clamp(1, og_render::MAX_CATCH_UP);
+    last.is_none_or(|last| tick < last || tick - last >= apart || (ticks == 0 && tick != last))
+        || eng.world_ref().is_ok_and(|w| {
+            crate::present::atmosphere::each_tick(&w, &eng.render.borrow_detached().draw.atmo)
+        })
+        || eng.probe.borrow().reads_frames()
+        || crate::present::barrier::busy(eng)
 }
 
 /// `og_present_fullscreen`: the host's window went fullscreen or left it
