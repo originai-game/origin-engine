@@ -140,6 +140,8 @@ struct Update {
     pipeline: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 2]>>,
     growth: super::growth::Growth,
     sites: wgpu::Buffer,
+    /// The covers of one terrain `sites` has planes for.
+    weighed: u32,
     uniforms: wgpu::Buffer,
     slots: u64,
     /// What a job binds in place of a density map it does not read, and
@@ -391,15 +393,26 @@ impl CoverField {
         } else {
             FieldSize::NONE
         };
-        if want.side == self.size.side && want.levels == self.size.levels {
+        let covers = match want.levels {
+            0 => 0,
+            _ => (0..scene.world.terrains.len())
+                .map(|t| super::limits::grown_on(scene, t).len().min(MAX_COVERS) as u32)
+                .max()
+                .unwrap_or(0),
+        };
+        let same = want.side == self.size.side && want.levels == self.size.levels;
+        if same && self.update.as_ref().is_none_or(|u| covers <= u.weighed) {
             return;
         }
-        self.texels = self::texture(device, want);
-        self.size = want;
-        self.revision += 1;
-        self.windows = [None; MAX_LEVELS];
+        if !same {
+            self.texels = self::texture(device, want);
+            self.size = want;
+            self.revision += 1;
+            self.windows = [None; MAX_LEVELS];
+        }
         if let Some(u) = &mut self.update {
-            u.sites = Update::sites(device, want.side);
+            u.weighed = covers;
+            u.sites = Update::sites(device, want.side, covers);
             for j in &mut u.jobs {
                 j.group = None;
             }
@@ -833,12 +846,14 @@ impl CoverField {
 }
 
 impl Update {
-    fn sites(device: &wgpu::Device, side: u32) -> wgpu::Buffer {
+    /// A level's sites, and a plane for every two of `covers`
+    /// (cover_growth.wgsl).
+    fn sites(device: &wgpu::Device, side: u32, covers: u32) -> wgpu::Buffer {
         crate::traffic::create_buffer(
             device,
             &wgpu::BufferDescriptor {
                 label: Some("cover field sites"),
-                size: u64::from(side * side) * 5 * 16,
+                size: u64::from(side * side) * u64::from(1 + covers.div_ceil(2)) * 16,
                 usage: wgpu::BufferUsages::STORAGE,
                 mapped_at_creation: false,
             },
@@ -944,11 +959,12 @@ impl Update {
             ..Default::default()
         });
         let uniforms = Self::uniforms(device, 16);
-        let sites = Self::sites(device, field.size.side);
+        let sites = Self::sites(device, field.size.side, 0);
         let out_group = Self::out_group_with(device, &out_layout, &uniforms, &field.texels, &sites);
         Update {
             growth,
             sites,
+            weighed: 0,
             out_layout,
             out_group,
             job_layout,

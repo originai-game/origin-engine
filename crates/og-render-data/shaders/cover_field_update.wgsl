@@ -36,7 +36,7 @@ struct CoverFieldCover {
 };
 
 struct CoverFieldCovers {
-  covers: array<CoverFieldCover, 8>,
+  covers: array<CoverFieldCover, COVER_RULES>,
 };
 
 @group(0) @binding(0) var<uniform> update: CoverFieldUpdate;
@@ -174,7 +174,7 @@ fn field_texel(id: vec3<u32>, groups: vec2<u32>, locate: bool) {
   var root_sky = 0.0;
   var dry_weight = 0.0;
   for (var i = 0u; i < update.rows.w; i++) {
-    let row = &field_covers.covers[min(i, 7u)];
+    let row = &field_covers.covers[min(i, COVER_RULES - 1u)];
     let c = CoverFieldCover((*row).color, (*row).dry, (*row).shape, (*row).far, (*row).look);
     let rule = u32(c.shape.w);
     let pair = field_sites[slot + (1u + rule / 2u) * groups.x * 64u * lines];

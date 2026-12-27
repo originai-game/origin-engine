@@ -7,9 +7,6 @@
 //! its clearings, binned on a grid so a point tests the few near it, and
 //! the water's levels.
 
-mod chunked;
-pub use chunked::{ChunkedCoverPlan, CoverBatch};
-
 use crate::fixed::NONE;
 use crate::grid::{Area, Grid, order, rule_seed};
 use crate::raster::Raster;
@@ -17,7 +14,7 @@ use crate::rules::{ANY_DEPTH, Box, Ground, MAX_LAYERS, Rule, prepare};
 use bytemuck::{Pod, Zeroable};
 
 /// The most rules and rasters one job holds.
-pub const MAX_RULES: usize = 8;
+pub const MAX_RULES: usize = 32;
 pub const MAX_RASTERS: usize = 32;
 /// Threads in each pass's workgroup (one per cell).
 pub const WORKGROUP: u32 = 64;
@@ -425,6 +422,7 @@ pub mod wgsl {
     /// Consumers of precomputed chances need the shape but not the rules.
     pub fn copy_source(group: u32, binding: u32, host: &str) -> String {
         [
+            &format!("const COVER_RULES: u32 = {}u;\n", super::MAX_RULES),
             FIXED,
             STRUCTS,
             &job_binding(group, binding),
