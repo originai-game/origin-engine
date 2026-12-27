@@ -45,7 +45,7 @@ export default file.scatter({
       habitat: [off(3.4), { field: "layer4", min: 0.6, max: 1, fade: 0.35 }], height: 15, crown: 3.4, growth: 34, life: 240, shade: 0.62, seeds: 0.35, arrival: 0.12, spread: 9, minScale: 0.62, maxScale: 1.3, tilt: 5, sink: 0.03,
     }, {
       // Beside it what cannot bear its shade, low and leafy to the ground: it closes the wood's edge and fills what storms opened.
-      forms: [{ kind: YOUNG, from: 0 }, { kind: LOW, from: 0.3 }], stump: STUMP,
+      forms: [{ kind: LOW, from: 0 }], stump: STUMP,
       habitat: [off(3.6), { field: "layer4", min: 0.22, max: 1, fade: 0.2 }], height: 5.5, crown: 1.7, growth: 9, life: 55, shade: 0.22, seeds: 1.1, arrival: 0.5, spread: 14, minScale: 0.6, maxScale: 1.25, tilt: 9, sink: 0.03,
     }],
     disturbances: [

@@ -16,6 +16,8 @@ export const beech = (name: string, f: Form) => ({
     { name: "bark", input: { kind: "material" as const, desc: { map: `assets/textures/bark/${f.bark}.jpg`, normalMap: `assets/textures/bark/${f.bark}-normal.jpg`, normalScale: 1.4, roughness: 0.95 } } },
     { name, input: { kind: "plant" as const, desc: {
     seed: f.seed, variants: 5, stand: f.stand, growth: "deciduous" as const, levels: 3,
+    // Its twigs lie level: the pull upwards a plant has by default would stand every one of them on end.
+    force: [0, 1, 0, 0] as [number, number, number, number],
     variation: { height: 0.2, crown: 0.28, lean: 6, density: 0.55, color: 0.3 },
     // The old bark's picture is twice as long as wide, which the pattern "plates" lays it by.
     material: "bark", bark: { pattern: f.bark === "old" ? "plates" as const : "furrowed" as const },
