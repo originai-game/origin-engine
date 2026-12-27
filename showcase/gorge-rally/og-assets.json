@@ -489,6 +489,38 @@
       "licence": "CC-BY-4.0"
     },
     {
+      "path": "assets/textures/bark/old-normal.jpg",
+      "sha256": "c6b5bf3d6e22538f9f77375792a8991fe812acb16562a8873c6df6f389293986",
+      "size": 1827166,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/jolcham_oak_bark_01 by Poly Haven, through tools/bark.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/bark/old.jpg",
+      "sha256": "5b29388e31163e107c850622ea07d6032175758ec182d1c7afd212221607f68f",
+      "size": 957187,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/jolcham_oak_bark_01 by Poly Haven, through tools/bark.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/bark/tall-normal.jpg",
+      "sha256": "a8fccdc625ffa84fb499098211bd3f651f6737f8de2fec03a2c3e19569db3a9f",
+      "size": 820433,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/bark_brown_02 by Poly Haven, through tools/bark.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/bark/tall.jpg",
+      "sha256": "154c03dfff4c83b9db6dfd2e1c15df5bc0596d55a575ae6a217ef46406063667",
+      "size": 470498,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/bark_brown_02 by Poly Haven, through tools/bark.py",
+      "licence": "CC0-1.0"
+    },
+    {
       "path": "assets/textures/flora/herbs.png",
       "sha256": "c64a5f7d0390317d3c39840e232d44bc5dcc73892c4307792457414cea3e3738",
       "size": 1330978,
