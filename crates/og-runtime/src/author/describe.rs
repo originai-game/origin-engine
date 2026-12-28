@@ -57,6 +57,32 @@ pub(crate) struct DrawIds {
     pub water_2d: Vec<u64>,
 }
 
+/// The first entity the scene draws `[mesh, material]` for.
+#[cfg(not(feature = "publish"))]
+pub(crate) fn owner(rs: &RenderState, [mesh, material]: [usize; 2]) -> Option<u64> {
+    let o = &rs.scene.objects;
+    let rigid = (o.instances.iter().zip(&rs.ids.instances))
+        .find(|(i, _)| (i.mesh.index(), i.material.index()) == (mesh, material))
+        .map(|(_, e)| *e);
+    let skinned = || {
+        let s = (o.skinned_instances.iter())
+            .find(|s| (s.mesh.index(), s.material.index()) == (mesh, material))?;
+        (rs.atmo.palettes.iter())
+            .find(|(_, p)| **p == s.palette)
+            .map(|(e, _)| *e)
+    };
+    let crowd = || {
+        let draws = |p: &og_render::CrowdPart| {
+            p.levels.iter().any(|m| m.index() == mesh)
+                && (p.level_materials.iter().chain([&p.material])).any(|m| m.index() == material)
+        };
+        (o.crowds.iter().zip(&rs.ids.crowds))
+            .find(|(c, _)| c.parts.iter().any(draws))
+            .map(|(_, e)| *e)
+    };
+    rigid.or_else(skinned).or_else(crowd).filter(|e| *e != 0)
+}
+
 /// The owners of one drawn frame's drawables, parallel to its cull record
 /// (og-render's `CullRecord`): kept past the extraction that makes `ids`
 /// again, until the record is read ([`keep_drawn`]).

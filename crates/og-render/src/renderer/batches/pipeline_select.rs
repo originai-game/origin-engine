@@ -51,38 +51,40 @@ impl Renderer {
         over: bool,
         diffused: bool,
     ) -> Option<&wgpu::RenderPipeline> {
-        let features = b.features(skinned, self.frame_features);
-        if b.lean && !skinned {
-            return self.lit.lean_pipelines[&(b.faces, b.lit_discard(self.samples), b.compact)]
-                .get(features);
-        }
-        let key = (b.faces, b.blend, skinned, b.lit_cut(self.samples, over));
-        let filter_idx = self.frame_features.filter_index();
-        let own = b.own_weather(skinned);
-        if b.array && !physical {
-            return self.lit.array_maps.as_ref().expect("an array batch").lit
-                [&(key, filter_idx, own)]
-                .get();
-        }
-        match (physical, b.shader) {
-            (true, None) => self
-                .lit
-                .physical
-                .as_ref()
-                .expect("a physical batch")
-                .pipelines[&(key, b.coat, diffused)]
-                .get(features),
-            (true, Some(sh)) => {
-                let hook_key = (b.faces, b.blend, skinned, Cut::Writes);
-                self.rw.cache.physical_hook_pipelines
-                    [&(sh, hook_key, filter_idx, b.coat, own, diffused)]
-                    .get()
+        crate::traffic::drawn_with([b.mesh, b.material], || {
+            let features = b.features(skinned, self.frame_features);
+            if b.lean && !skinned {
+                return self.lit.lean_pipelines[&(b.faces, b.lit_discard(self.samples), b.compact)]
+                    .get(features);
             }
-            (false, Some(sh)) => self.rw.cache.hook_pipelines
-                [&(sh, b.faces, b.blend, skinned, filter_idx, own)]
-                .get(),
-            (false, None) => self.lit.pbr_pipelines[&key].get(features),
-        }
+            let key = (b.faces, b.blend, skinned, b.lit_cut(self.samples, over));
+            let filter_idx = self.frame_features.filter_index();
+            let own = b.own_weather(skinned);
+            if b.array && !physical {
+                return self.lit.array_maps.as_ref().expect("an array batch").lit
+                    [&(key, filter_idx, own)]
+                    .get();
+            }
+            match (physical, b.shader) {
+                (true, None) => self
+                    .lit
+                    .physical
+                    .as_ref()
+                    .expect("a physical batch")
+                    .pipelines[&(key, b.coat, diffused)]
+                    .get(features),
+                (true, Some(sh)) => {
+                    let hook_key = (b.faces, b.blend, skinned, Cut::Writes);
+                    self.rw.cache.physical_hook_pipelines
+                        [&(sh, hook_key, filter_idx, b.coat, own, diffused)]
+                        .get()
+                }
+                (false, Some(sh)) => self.rw.cache.hook_pipelines
+                    [&(sh, b.faces, b.blend, skinned, filter_idx, own)]
+                    .get(),
+                (false, None) => self.lit.pbr_pipelines[&key].get(features),
+            }
+        })
     }
 
     /// The depth prepass pipeline of a batch (made by `ensure_pipelines`
@@ -93,25 +95,27 @@ impl Renderer {
         b: &Batch,
         skinned: bool,
     ) -> Option<&wgpu::RenderPipeline> {
-        let own = b.own_weather(skinned);
-        if !skinned && b.simulated && self.rw.cache.meshes[b.mesh].simulated {
-            return self
-                .rw
-                .cache
-                .surface_prepass_pipelines
-                .get(&(b.shader, b.faces, b.array, own))
-                .and_then(|p| p.get(self.frame_features));
-        }
-        if let Some(sh) = b.shader {
-            return self
-                .rw
-                .cache
-                .hook_prepass_pipelines
-                .get(&(sh, b.faces, skinned, own))
-                .and_then(|p| p.get(self.frame_features));
-        }
-        self.built_in_prepass(b, skinned)
-            .and_then(|p| p.get(b.prepass_features(skinned, self.frame_features)))
+        crate::traffic::drawn_with([b.mesh, b.material], || {
+            let own = b.own_weather(skinned);
+            if !skinned && b.simulated && self.rw.cache.meshes[b.mesh].simulated {
+                return self
+                    .rw
+                    .cache
+                    .surface_prepass_pipelines
+                    .get(&(b.shader, b.faces, b.array, own))
+                    .and_then(|p| p.get(self.frame_features));
+            }
+            if let Some(sh) = b.shader {
+                return self
+                    .rw
+                    .cache
+                    .hook_prepass_pipelines
+                    .get(&(sh, b.faces, skinned, own))
+                    .and_then(|p| p.get(self.frame_features));
+            }
+            self.built_in_prepass(b, skinned)
+                .and_then(|p| p.get(b.prepass_features(skinned, self.frame_features)))
+        })
     }
 
     /// The variants of a batch's built-in prepass pipeline: the lean, the

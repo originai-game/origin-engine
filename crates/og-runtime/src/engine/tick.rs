@@ -649,6 +649,12 @@ fn finish_completed_frame(eng: &Engine, mut completed: CompletedFrame) {
         &completed.passes,
     );
     super::trace::gpu_frames(eng.id, &completed.gpu);
+    #[cfg(not(feature = "publish"))]
+    perf::waited_to_draw(eng.id, &completed.frame.traffic, |what| {
+        let owner = crate::author::describe::owner(&eng.render.borrow(), what)?;
+        let world = eng.world_ref().ok()?;
+        Some(crate::author::physics_probe::entity_label(&world, owner))
+    });
     perf::frame(
         eng.id,
         completed.tick,
