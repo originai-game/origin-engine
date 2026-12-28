@@ -220,8 +220,22 @@ fn inspect(project: &Path, req: &InspectMoveReq, weapon: Option<&Path>) -> Resul
                 )
             })
             .map(|c| c.node);
-        og_cook::cook::anim::check_rest(s, &dest.skeleton, nodes)
-            .map_err(|e| format!("clip '{clip_name}' from '{id}' against '{target_id}': {e}"))?;
+        let target = &dest.skeleton;
+        og_cook::cook::anim::check_rest(
+            (
+                s,
+                s.skins.iter().flat_map(|skin| skin.joints.iter().copied()),
+            ),
+            (
+                target,
+                target
+                    .skins
+                    .iter()
+                    .flat_map(|skin| skin.joints.iter().copied()),
+            ),
+            nodes,
+        )
+        .map_err(|e| format!("clip '{clip_name}' from '{id}' against '{target_id}': {e}"))?;
     }
     let map = HumanoidMap::detect(s);
     let hand = match &req.hand {
