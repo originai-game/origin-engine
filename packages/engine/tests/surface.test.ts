@@ -246,7 +246,7 @@ test("wetting darkens a surface and lays a film in its hollows without moving po
 });
 
 test("stylizing pigment preserves displacement, normals, occlusion and finish", () => {
-  for (const pattern of ["sandstone", "granite", "marble", "wood", "brick", "concrete", "asphalt", "metal", "cloth", "leather", "snow", "ice"] as const) {
+  for (const pattern of ["sandstone", "granite", "marble", "wood", "brick", "concrete", "asphalt", "metal", "cloth", "leather", "snow", "ice", "plaster"] as const) {
     const desc = { pattern, side: 63, weathering: 0.72, seed: 5381 };
     const continuous = bake(desc), graphic = bake({ ...desc, bands: 4 });
     expect(continuous.normal).toEqual(graphic.normal);

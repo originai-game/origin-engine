@@ -4615,6 +4615,8 @@ pub enum SurfacePattern {
     alluvium,
     /// Cushions of moss with clustered shoots and dry tips.
     moss,
+    /// Trowelled lime render: shallow hollows, float strokes and fine sand, hairline cracks with exposure. A repeat of 2 to 3 metres with a relief of a few millimetres is a wall's.
+    plaster,
 }
 
 /// Absolute metres, including WorldOrigin. Keep both points in double precision until subtraction.

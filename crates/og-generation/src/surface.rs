@@ -314,6 +314,26 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Finen
                 0.095 + 0.32 * air,
             );
         }
+        SurfacePattern::Plaster => {
+            // A wall is flat to the eye and never to the light: the coat lies
+            // in hollows an arm wide, the float left lumps and drags of every
+            // size over them, and its sand shows only from close by.
+            let hollow = drift + 0.7 * noise(90, x, y, 9, 8);
+            let sweep = |key| 0.05 * noise(key, u, v, 7, 7);
+            let (su, sv) = (u + sweep(91), v + sweep(94));
+            let stroke = 0.5 * noise(92, su, sv, 17, 23)
+                + 0.45 * noise(95, su, sv, 41, 33)
+                + 0.35 * noise(96, u, v, 71, 83);
+            let grains = k.most.max(137);
+            let sand = noise(93, u, v, grains, grains);
+            let crack = age * joint * smoothstep(0., 0.35, clod);
+            let value = 1. + 0.05 * hollow + 0.05 * stroke + 0.06 * sand - 0.3 * crack;
+            return matte(
+                0.52 + 0.24 * hollow + 0.17 * stroke + 0.06 * sand - 0.3 * crack,
+                [value; 3],
+                0.88 - 0.1 * hollow + 0.14 * stroke + 0.05 * sand + 0.08 * crack,
+            );
+        }
         SurfacePattern::Concrete | SurfacePattern::Asphalt => {
             let asphalt = pattern == SurfacePattern::Asphalt;
             let aggregate =
