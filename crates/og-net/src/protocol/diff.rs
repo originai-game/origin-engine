@@ -319,7 +319,7 @@ impl SnapshotDiff {
 }
 
 /// Compares `local` and `remote` in $O(N \log N)$ time over the symmetric union
-/// of entities, resources, events, and `StateScope::Sim` blocks.
+/// of entities and their `StateScope::Sim` components, resources, events and blocks.
 pub fn diff(local: &Snapshot, remote: &Snapshot) -> SnapshotDiff {
     diff_with_forms(local, remote, &|_, _| None)
 }
@@ -349,10 +349,14 @@ pub fn diff_with_forms(local: &Snapshot, remote: &Snapshot, forms: Forms<'_>) ->
         let remote_comps: BTreeMap<&str, (usize, &[u8])> = other
             .components
             .iter()
+            .filter(|(u, _)| !remote.is_session_type(*u))
             .map(|(u, b)| (remote.type_name(*u), (*u, b.as_slice())))
             .collect();
         let mut seen_local = BTreeSet::new();
         for (t, bytes) in &row.components {
+            if local.is_session_type(*t) {
+                continue;
+            }
             let name = local.type_name(*t);
             seen_local.insert(name);
             match remote_comps.get(name) {
@@ -373,7 +377,7 @@ pub fn diff_with_forms(local: &Snapshot, remote: &Snapshot, forms: Forms<'_>) ->
         }
         for (u, b2) in &other.components {
             let name = remote.type_name(*u);
-            if !seen_local.contains(name) {
+            if !remote.is_session_type(*u) && !seen_local.contains(name) {
                 push(
                     &mut components,
                     json!({ "entity": local.entity_id(row.entity), "component": name, "only": "remote", "remote": remote.record_json(*u, b2) }),
