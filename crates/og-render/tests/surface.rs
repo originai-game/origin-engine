@@ -171,3 +171,46 @@ fn the_light_views_show_a_night_as_the_exposure_does() {
         );
     }
 }
+
+/// Mud lies on a thing's coat and on its glass: under a full cover of it a
+/// lacquered ball and a clear one look as a plain one does.
+#[test]
+#[ignore = "requires GPU"]
+fn mud_hides_a_clear_coat_and_what_shows_through_glass() {
+    let desc = RenderDesc {
+        width: 192,
+        height: 144,
+        ..Default::default()
+    };
+    let drawn = |clearcoat: f32, transmission: f32, mud: f32| {
+        let mut scene = ball(MaterialStyle::default());
+        scene.objects.instances[0].material = scene.add_standard_material(StandardMaterial {
+            color: Vec3::splat(0.15),
+            roughness: 0.4,
+            clearcoat,
+            clearcoatRoughness: 0.04,
+            transmission,
+            ..Default::default()
+        });
+        scene.frame.camera.exposure = Exposure::Manual { ev: 0.0 };
+        scene.objects.instances[0].fx.worn = 1;
+        scene.objects.worn = vec![og_render::Worn {
+            mud,
+            mud_line: 10.0,
+            ..Default::default()
+        }];
+        render_to_rgba(&desc, &scene).expect("renders").pixels
+    };
+    // How many of its channels are off by more than a shade.
+    let differ = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(a, b)| a.abs_diff(**b) > 6).count();
+    let (clean, muddy) = (drawn(0.0, 0.0, 0.0), drawn(0.0, 0.0, 1.0));
+    for (what, coat, clear) in [("coat", 1.0, 0.0), ("glass", 0.0, 1.0)] {
+        let shows = differ(&drawn(coat, clear, 0.0), &clean);
+        let left = differ(&drawn(coat, clear, 1.0), &muddy);
+        assert!(shows > 1000, "{what}: {shows} channels show it clean");
+        assert!(
+            left * 20 < shows,
+            "{what}: {left} of {shows} show it under mud"
+        );
+    }
+}

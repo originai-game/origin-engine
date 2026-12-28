@@ -99,7 +99,17 @@ struct Weathered {
   // How much snow or sand lies on it, 0..1: what a track presses into
   // (terrain_weather.wgsl ground_track).
   lying: f32,
+  // How much of the surface the dust, mud and snow on it hide, 0..1: its
+  // clear coat and what shows through it (weather_coat).
+  hides: f32,
 };
+
+// What a clear coat of `coat` strength and roughness still reflects under what
+// lies on it: none where it is hidden, and hazily through a thin film or
+// between the grains.
+fn weather_coat(coat: vec2<f32>, hides: f32) -> vec2<f32> {
+  return vec2<f32>(coat.x * (1.0 - hides), mix(coat.y, max(coat.y, 0.6), min(2.0 * hides, 1.0)));
+}
 
 // The seabed sea's beach at one texel of its mask: x the square root of its slope (0 where the sea does not reach),
 // y how much of the swash rises there.
@@ -314,6 +324,7 @@ fn weather_surface_at(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: v
   o.s = s_in;
   o.n = n_in;
   o.lying = 0.0;
+  o.hides = 0.0;
   if (!weather_reaches(amount)) { return o; }
   // How sharply the surface curves, per metre (its normal's change over
   // its position's across the pixel): standing water lies only on what is
@@ -329,6 +340,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   o.s = s_in;
   o.n = n_in;
   o.lying = 0.0;
+  o.hides = 0.0;
   if (!OG_WEATHER) { return o; }
   let amount = weather_share(packed);
   var kept = 0.0;
@@ -423,6 +435,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     o.s.f0 = mix(o.s.f0, vec3<f32>(0.04), d);
     o.n = normalize(mix(normalize(mix(o.n, geo, film * 0.6)), sand.n, sand.cover));
     o.lying = sand.cover;
+    o.hides = max(sand.cover, film * 0.6);
   }
 
   // Mud: splashes that grow together, thick enough to hide what they lie on.
@@ -439,6 +452,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     o.s.roughness = mix(o.s.roughness, 0.95, mud);
     o.s.f0 = mix(o.s.f0, vec3<f32>(0.04), mud);
     o.n = normalize(mix(o.n, geo, mud * 0.35));
+    o.hides = mix(o.hides, 1.0, mud);
     w.x = mix(w.x, max(w.x, weather_own_mud.y), mud);
   }
 
@@ -668,6 +682,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     o.s.f0 = mix(o.s.f0, vec3<f32>(0.04), snow);
     o.n = normalize(mix(o.n, n_snow, snow));
     o.lying = max(o.lying, snow);
+    o.hides = mix(o.hides, 1.0, snow);
   }
   return o;
 }
@@ -702,7 +717,7 @@ fn weather_gloss_grad(roughness: f32, metalness: f32, n: vec3<f32>, geo: vec3<f3
 // cover, higher up), so a snowed meadow is a white blanket with the tips
 // standing out of it, not frosted grass.
 fn weather_grass(s_in: Surface, n_in: vec3<f32>, p_frame: vec3<f32>, t: f32) -> Weathered {
-  if (!OG_WEATHER) { return Weathered(s_in, n_in, 0.0); }
+  if (!OG_WEATHER) { return Weathered(s_in, n_in, 0.0, 0.0); }
   let geo = normalize(n_in * 0.35 + vec3<f32>(0.0, 1.0, 0.0));
   var o = weather_surface_at(s_in, n_in, geo, p_frame, 0.5, 1.0, WEATHER_RUNS_OFF);
   let cover = frame.weather.z;

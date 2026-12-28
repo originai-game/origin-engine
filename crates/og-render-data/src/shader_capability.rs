@@ -83,18 +83,20 @@ struct Weathered {
   s: Surface,
   n: vec3<f32>,
   lying: f32,
+  hides: f32,
 };
 override OG_WORN: bool = false;
 fn weather_wear(wet: f32, lies: vec2<f32>, mud: vec2<f32>, local: vec3<f32>) {}
 fn weather_carry(rain: f32, dipped: f32, above: f32, lies: vec2<f32>, mud: vec2<f32>, local: vec3<f32>) {}
+fn weather_coat(coat: vec2<f32>, hides: f32) -> vec2<f32> { return coat; }
 fn weather_mud(amount: f32, above: f32) -> f32 { return 0.0; }
 fn weather_reaches(amount: f32) -> bool { return false; }
 fn weather_cavity(ao: f32, mean: f32) -> f32 { return 0.5; }
 fn weather_surface_at(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>, cavity: f32, amount: f32, standing: f32) -> Weathered {
-  return Weathered(s_in, n_in, 0.0);
+  return Weathered(s_in, n_in, 0.0, 0.0);
 }
 fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>, cavity: f32, amount: f32, standing: f32, footprint: f32, bend: f32) -> Weathered {
-  return Weathered(s_in, n_in, 0.0);
+  return Weathered(s_in, n_in, 0.0, 0.0);
 }
 fn weather_gloss(roughness: f32, metalness: f32, n: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>, cavity: f32, amount: f32, standing: f32) -> Weathered {
   var s: Surface;
@@ -102,7 +104,7 @@ fn weather_gloss(roughness: f32, metalness: f32, n: vec3<f32>, geo: vec3<f32>, p
   s.metallic = metalness;
   s.roughness = roughness;
   s.f0 = mix(vec3<f32>(0.04), s.albedo, metalness);
-  return Weathered(s, n, 0.0);
+  return Weathered(s, n, 0.0, 0.0);
 }
 fn weather_gloss_grad(roughness: f32, metalness: f32, n: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>, cavity: f32, amount: f32, standing: f32, footprint: f32, bend: f32) -> Weathered {
   var s: Surface;
@@ -110,10 +112,10 @@ fn weather_gloss_grad(roughness: f32, metalness: f32, n: vec3<f32>, geo: vec3<f3
   s.metallic = metalness;
   s.roughness = roughness;
   s.f0 = mix(vec3<f32>(0.04), s.albedo, metalness);
-  return Weathered(s, n, 0.0);
+  return Weathered(s, n, 0.0, 0.0);
 }
 fn weather_grass(s_in: Surface, n_in: vec3<f32>, p_frame: vec3<f32>, t: f32) -> Weathered {
-  return Weathered(s_in, n_in, 0.0);
+  return Weathered(s_in, n_in, 0.0, 0.0);
 }
 ";
 
