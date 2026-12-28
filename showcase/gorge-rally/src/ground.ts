@@ -1,6 +1,6 @@
 // The valley's floor and what grows and lies low on it, the mountains round it,
 // and its waters. The trees and boulders are the scene's scatter.
-import { og, type Entity, type World } from "@origingame/engine";
+import { og, type Entity, type Geometry, type World } from "@origingame/engine";
 import { MOUNTAINS } from "../lib/route.ts";
 import { STAGE } from "../lib/stage.ts";
 import { course, headingAt, pointAt } from "./course.ts";
@@ -10,7 +10,7 @@ import { startWaters } from "./waters.ts";
 /** What the ground is made of (TerrainLayerDesc.surfaceTag). */
 export const Surface = { Grass: 1, Rock: 2, Gravel: 3, Track: 4, Mud: 5, Snow: 6, Slush: 7 } as const;
 const bit = (...layers: number[]) => layers.reduce((mask, l) => mask | (1 << l), 0);
-const TUSSOCK = 0, COBBLE = 2, TRACK = 3, WOOD = 4, SCREE = 5, LOOSE = 8, FIRN = 9, THAW = 10, HEAP = 13;
+const TUSSOCK = 0, COBBLE = 2, TRACK = 3, WOOD = 4, SCREE = 5, LOOSE = 8, FIRN = 9, THAW = 10, HEAP = 13, CROWN = 14, SHINGLE = 15;
 
 export function startGround(world: World): Entity {
   const info = must(og.terrain.load(world, "base/terrain/valley"));
@@ -72,8 +72,15 @@ export function startGround(world: World): Entity {
   must(world.insert(cobbles, og.CoverMesh, { geometry, material, density: 3.4 }));
   // Stones the wheels have thrown lie where the ground is loose, none in the packed lines.
   const pebble = must(og.render.standardMaterial(world, { color: { r: 0.3, g: 0.285, b: 0.26 }, roughness: 0.92 }));
-  const stones = cover("stones", { layers: bit(TRACK, LOOSE), seed: 23, minScale: 0.012, maxScale: 0.065, scaleSkew: 1.7, scaleJitter: 0.3, tilt: 40, align: 0.5, sink: 0.2, colorVariation: 0.45 });
+  const stones = cover("stones", { layers: bit(TRACK, LOOSE), seed: 23, minScale: 0.012, maxScale: 0.08, scaleSkew: 1.7, scaleJitter: 0.3, tilt: 40, align: 0.5, sink: 0.2, colorVariation: 0.45 });
   must(world.insert(stones, og.CoverMesh, { geometry, material: pebble, density: 20 }));
+  // Under the trees nobody has rolled the broken stone in: it lies loose, most in the bank along the side.
+  const broken = cover("broken-stone", { layers: bit(SHINGLE, LOOSE), seed: 45, patchSize: 3, patchThreshold: 0.35, minScale: 0.02, maxScale: 0.16, scaleSkew: 1.9, scaleJitter: 0.35, tilt: 40, align: 0.5, sink: 0.2, colorVariation: 0.45 });
+  must(world.insert(broken, og.CoverMesh, { geometry, material: must(og.render.standardMaterial(world, { color: { r: 0.135, g: 0.122, b: 0.1 }, roughness: 0.95 })), density: 8 }));
+  // Grass on the strip the wheels leave between them, and the leaves the trees have shed over the road.
+  blades("crown-grass", { layers: bit(CROWN), seed: 41, patchSize: 4, patchThreshold: 0.1, waterDepthMax: 0 }, { density: 1900, height: 0.24, heightVariation: 0.8, width: 0.007, curve: 0.8, lean: 0.35, tufts: 0.6, clumpSize: 0.3, dryness: 0.4, baseColor: { r: 0.03, g: 0.045, b: 0.014 }, tipColor: { r: 0.13, g: 0.17, b: 0.05 }, dryColor: { r: 0.36, g: 0.29, b: 0.14 } });
+  const shed = cover("leaves", { layers: bit(SHINGLE, CROWN, WOOD), roadMin: -2.2, roadMax: 1.5, roadFade: 1.4, seed: 43, patchSize: 2.5, patchThreshold: 0.45, minScale: 0.7, maxScale: 1.4, align: 1, colorVariation: 0.5, hueVariation: 0.3 });
+  must(world.insert(shed, og.CoverMesh, { geometry: leaves(world), material: must(og.render.standardMaterial(world, { color: { r: 0.36, g: 0.19, b: 0.065 }, roughness: 0.8, side: "double" })), density: 5 }));
   // Lumps the plough and the wheels have broken off the banks, and the few stones the wind keeps bare of snow.
   const packed = must(og.render.standardMaterial(world, { color: { r: 0.74, g: 0.82, b: 0.9 }, roughness: 0.85 }));
   const lumps = cover("snow-lumps", { layers: bit(HEAP), seed: 33, patchSize: 5, patchThreshold: 0.5, minScale: 0.03, maxScale: 0.42, scaleSkew: 2, scaleJitter: 0.35, tilt: 40, align: 0.5, sink: 0.2, colorVariation: 0.08 });
@@ -81,6 +88,18 @@ export function startGround(world: World): Entity {
   const bare = cover("snow-stones", { layers: bit(FIRN, THAW, HEAP), seed: 35, patchSize: 14, patchThreshold: 0.68, minScale: 0.05, maxScale: 0.36, scaleSkew: 1.6, scaleJitter: 0.35, tilt: 45, align: 0.5, sink: 0.15, colorVariation: 0.3 });
   must(world.insert(bare, og.CoverMesh, { geometry, material: must(og.render.standardMaterial(world, { color: { r: 0.12, g: 0.12, b: 0.115 }, roughness: 0.9 })), density: 0.5 }));
   return ground;
+}
+
+/** A handful of fallen leaves over half a metre, each creased along its middle and lying a little askew. */
+function leaves(world: World): Geometry {
+  const positions: number[] = [], indices: number[] = [], roll = (k: number, i: number) => must(og.procgen.noise({ seed: 50 + k, frequency: 0.73 }, i * 1.37, k, 0));
+  for (let i = 0; i < 26; i++) {
+    const turn = 9 * roll(0, i), x = 0.55 * roll(1, i), z = 0.55 * roll(2, i), long = 0.026 + 0.012 * roll(3, i), wide = long * 0.62, c = Math.cos(turn), s = Math.sin(turn), k = positions.length / 3;
+    const left = 0.011 + 0.006 * roll(4, i), right = 0.01 + 0.006 * roll(5, i);
+    for (const [u, v, y] of [[-long, 0, 0.004], [-long * 0.45, wide * 0.85, left], [long * 0.35, wide * 0.8, left], [long, 0, 0.006], [long * 0.35, -wide * 0.8, right], [-long * 0.45, -wide * 0.85, right]] as const) positions.push(x + c * u - s * v, y, z + s * u + c * v);
+    indices.push(k, k + 1, k + 2, k, k + 2, k + 3, k, k + 3, k + 4, k, k + 4, k + 5);
+  }
+  return must(og.render.bufferGeometry(world, { positions: new Float32Array(positions), indices: new Uint32Array(indices), physics: false }));
 }
 
 /** The cars before this one: where each stretch of road is soft, how many have been through it, and how far they strayed (m). */

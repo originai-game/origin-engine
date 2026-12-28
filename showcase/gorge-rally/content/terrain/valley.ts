@@ -3,7 +3,7 @@ import { type Flat, LAKE, ROAD, ROAD_LINE, SIZE, SNOW, STREAM, WIND, WOODS } fro
 import { STAGE } from "../../lib/stage.ts";
 
 /** The terrain's layers, by what they are. */
-const TUSSOCK = 0, ROCK = 1, COBBLE = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6, MUD = 7, LOOSE = 8, FIRN = 9, THAW = 10, SLUSH = 11, MIRE = 12, HEAP = 13;
+const TUSSOCK = 0, ROCK = 1, COBBLE = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6, MUD = 7, LOOSE = 8, FIRN = 9, THAW = 10, SLUSH = 11, MIRE = 12, HEAP = 13, CROWN = 14, SHINGLE = 15;
 /** The stretch of road that is cut through the snow. */
 const SNOW_ROAD = ROAD_LINE.filter((p) => p.x < -225 && p.y < STAGE.snow + 12);
 /** The ditches either side of the road where the snow melts, and the four places they end. */
@@ -49,21 +49,26 @@ export default file.terrain({
         kind: "roads", paths: [ROAD], smooth: 8,
         vary: { seed: 4, height: 0.25, mudLayer: MUD, mud: 0.35, rock: 0, holes: 2, holeLength: 4, holeDepth: 0.1 },
         surfaces: [
+          // Under the trees no grader comes: broken stone in the wheels' lines, leaves drifted along the sides.
+          { layer: SHINGLE, parts: ["rut", "deck"], from: 0, to: STAGE.along.wood, fade: 30 },
+          { layer: WOOD, parts: ["berm", "verge"], from: 0, to: STAGE.along.wood, share: 0.7, length: 11, fade: 8 },
+          // Out in the open the wind and the stones leave the turf between the wheels in scraps.
+          { layer: LOOSE, parts: ["crown"], from: STAGE.along.wood, to: STAGE.along.slush[0], share: 0.68, length: 9, fade: 5 },
           { layer: MUD, from: STAGE.along.mud[0], to: STAGE.along.mud[1], fade: 14 },
           { layer: COBBLE, from: STAGE.along.ford[0], to: STAGE.along.ford[1], fade: 8 },
           // The wheels have cut through the snow to the earth, and drag its mud out onto the gravel; the drifts lap back over the road's sides.
-          { layer: SLUSH, parts: ["deck"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 26 },
+          { layer: SLUSH, parts: ["crown", "deck"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 26 },
           { layer: MIRE, parts: ["rut"], from: STAGE.along.slush[0] - 24, to: STAGE.along.slush[1], fade: 22 },
           { layer: HEAP, parts: ["berm", "verge"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 12 },
         ],
         section: {
           under: "shaped", clearance: 0, cutSlope: 0.9, fillSlope: 0.4, reach: 12, round: 2.5,
-          // The wheels have swept two packed lines clean: what they threw lies loose between them and in a bank outside.
+          // The wheels have swept two packed lines clean: turf has grown up between them, and what they threw lies in a bank outside.
           parts: [
-            { name: "deck", width: 0.5, top: { x: 0.04, y: 0.02 }, layer: LOOSE, on: "ground" },
-            { name: "rut", width: 0.75, top: { x: -0.045, y: -0.045 }, layer: RUT, on: "ground" },
+            { name: "crown", width: 0.62, top: { x: 0.12, y: 0.05 }, layer: CROWN, on: "ground" },
+            { name: "rut", width: 0.63, top: { x: -0.045, y: -0.045 }, layer: RUT, on: "ground" },
             { name: "deck", width: 1.35, top: { x: 0.02, y: 0.03 }, layer: TRACK, on: "ground" },
-            { name: "berm", width: 0.85, top: { x: 0.11, y: 0.03 }, layer: LOOSE, on: "ground" },
+            { name: "berm", width: 0.85, top: { x: 0.14, y: 0.04 }, layer: LOOSE, on: "ground" },
             { name: "verge", width: 0.9, top: { x: -0.04, y: -0.14 }, layer: SCREE, on: "ground" },
           ],
         },
@@ -101,5 +106,7 @@ export default file.terrain({
     { ...ground("slush"), roughness: 0.45, macroTint: 0.3, tile: 3.7, displacement: 0.02, surfaceTag: 7, soft: { depth: 0.06, firmness: 150, rim: 0.35, print: 0.5, clods: 0.05, dark: 0.62, gloss: 0.25 } },
     { ...ground("mud"), color: [1.05, 1, 0.95], roughness: 0.5, tile: 1.9, displacement: 0.04, surfaceTag: 7, soft: { depth: 0.07, firmness: 150, rim: 0.35, print: 0.5, clods: 0.06, dark: 0.35, gloss: 0.35 } },
     { ...ground("heap"), roughness: 0.75, tile: 3.2, antiTiling: 0.5, cover: 0.3, macroTint: 0.12, normalStrength: 0.75, displacement: 0.14, surfaceTag: 6, soft: { depth: 0.08, firmness: 60, rim: 0.35, print: 0.6, clods: 0.06, dark: 0.12 } },
+    { ...ground("crown"), roughness: 0.96, tile: 1.8, displacement: 0.05, surfaceTag: 4 },
+    { ...ground("shingle"), roughness: 0.93, tile: 1.9, displacement: 0.06, surfaceTag: 4 },
   ],
 });
