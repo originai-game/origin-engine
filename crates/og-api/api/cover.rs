@@ -277,7 +277,7 @@ pub struct CoverBlades {
     #[og::unit(ratio)]
     #[og::tunable]
     pub clumpLean: f32,
-    /// How far blades are pulled in towards their clump's centre: 0 an even lawn, 1 tight tufts, each a mound a fifth shorter at its rim.
+    /// How far blades are pulled in towards their clump's centre: 0 an even lawn, 1 tight tufts, each a mound a fifth shorter at its rim. A tight tuft still opens by `clumpLean`, as a tussock does: its stems part from the one root.
     #[og::default(0.08)]
     #[og::min(0)]
     #[og::max(1)]
