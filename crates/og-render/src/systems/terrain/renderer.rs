@@ -11,7 +11,7 @@ mod prepare;
 mod stamps;
 
 pub(crate) use draw::*;
-pub(crate) use far::{FarAlbedo, FarBake, FarBaker, encode_far};
+pub(crate) use far::{FAR_FORMAT, FarAlbedo, FarBake, FarBaker, encode_far};
 pub(super) use pack::{KindKey, LayerMaps, LayerPacker, MapsKey};
 pub(crate) use prepare::*;
 
