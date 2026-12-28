@@ -118,11 +118,6 @@ pub(super) fn edge(poly: &[DVec2], i: usize) -> (DVec2, DVec2) {
     (e, e.perp())
 }
 
-/// The mean of its points.
-pub(super) fn middle(poly: &[DVec2]) -> DVec2 {
-    poly.iter().copied().sum::<DVec2>() / poly.len() as f64
-}
-
 /// The convex polygon inside every edge line of a convex, counter-clockwise
 /// `poly` moved `d[i]` out of it (into it when negative), each of its edges
 /// with the index of the edge it lies on. An edge whose line no longer

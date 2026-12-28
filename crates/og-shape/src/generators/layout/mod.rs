@@ -5,10 +5,11 @@
 //!
 //! - **Blocks.** A region is cut by a grid of streets (Parish and Müller,
 //!   *Procedural Modeling of Cities*, 2001, its grid pattern), turned and
-//!   jittered line by line, and by named streets; or a path is lined on
-//!   both sides by strips mitred at its bends. A block is the ground
-//!   between street corridors (half the street's width plus its pavement
-//!   from its centre line), each edge knowing the street it fronts.
+//!   jittered line by line, and by named streets, which may bend and end
+//!   inside a block; or a path is lined on both sides by strips mitred at
+//!   its bends. A block is the ground between street corridors (half the
+//!   street's width plus its pavement from its centre line), each edge
+//!   knowing the street it fronts.
 //! - **Lots.** A block (cut into convex parts first) is given a depth
 //!   drawn for it; each street edge at least a lot wide takes the ground
 //!   within that depth of its line that is nearer its line than any other
@@ -167,8 +168,8 @@ pub struct Site {
     pub corner: bool,
 }
 
-/// A ground plan, with the facts worth a note (a block a street could not
-/// cut, a block too shallow for its lots).
+/// A ground plan, with the facts worth a note (a block too shallow for its
+/// lots).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layout {
     pub streets: Vec<Street>,
@@ -315,7 +316,7 @@ pub fn layout(desc: &LayoutDesc) -> Result<Layout, String> {
         }
     };
     for (id, s) in streets.iter().enumerate().take(named) {
-        polys = blocks::cut(polys, s, id, &mut notes);
+        polys = blocks::cut(polys, s, id)?;
     }
     let blocks: Vec<Block> = polys
         .into_iter()
