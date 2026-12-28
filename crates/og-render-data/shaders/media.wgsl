@@ -53,7 +53,10 @@ fn media_ambient(p: vec3f, dir: vec3f) -> MediaAmbient {
   let s = gi_gather(p, vec3<f32>(0.0), vec3<f32>(0.0), true);
   let even = max(vec3f(s.r.w, s.g.w, s.b.w), vec3f(0.0));
   let band = vec3f(dot(s.r.xyz, dir), dot(s.g.xyz, dir), dot(s.b.xyz, dir));
-  return MediaAmbient(mix(mean, even, s.w), mix(sky, max(even + phase * band, vec3f(0.0)), s.w));
+  // The second order comes from the open sky (gi_probes.wgsl `gi_ambient_from`), or fog under
+  // clouds would lose the bright horizon it stands before.
+  let second = sky_quadratic_over(dir) * (4.0 * g * g * frame.params.x * gi_open_sky(s));
+  return MediaAmbient(mix(mean, even, s.w), mix(sky, max(even + phase * band + second, vec3f(0.0)), s.w));
 }
 
 // The share of the sun's light scattered once in the water that the water volume draws, as shafts.
