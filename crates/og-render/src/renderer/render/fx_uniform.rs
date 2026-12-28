@@ -1,6 +1,7 @@
-//! The effects uniform: the motion rows, the decals' records and the main
-//! view's clusters they reach, the AO and planar reflection rows, written
-//! for the camera and then for each planar reflection.
+//! The effects uniform: the motion rows, the decals' records and the
+//! clusters they reach (the main view's, each planar reflection's), the AO
+//! and planar reflection rows, written for the camera and then for each
+//! planar reflection.
 
 use super::*;
 
@@ -64,18 +65,39 @@ impl Renderer {
         }
         // The camera's surfaces read the sun's contact mask (screen_ao.wgsl
         // `sun_contact`) only when the pass drew it; views and reflections
-        // take their copies through `fx::unclustered`, which clears it.
+        // take their copies through `fx::unscreened`, which clears it.
         fx_uniform.motion[1] = if sun_contact { 1.0 } else { 0.0 };
         fx_uniform.motion[2] = f32::from(probe_light);
         // The decals: their textures in the atlas, their records, and the
-        // main view's clusters they reach (none in a renderer made without
-        // them, RenderDesc::without).
+        // clusters they reach of the main view and of each mirror (none in
+        // a renderer made without them, RenderDesc::without).
         let drawn: &[Decal] = if self.info.without.contains(LitFeatures::DECALS) {
             &[]
         } else {
             &scene.effects.decals
         };
         self.sync_decal_atlas(scene, drawn);
+        let mirror_frusta: Vec<Frustum> = reflections
+            .iter()
+            .map(|(_, _, f, _, _)| Frustum::from_view_proj(f.view_proj))
+            .collect();
+        let mirrors: Vec<_> = reflections
+            .iter()
+            .zip(&mirror_frusta)
+            .zip(&self.reflections.reflection_clusters)
+            .map(|(((_, mirrored, f, _, (rw, rh)), frustum), builder)| {
+                let view = clusters::ClusterView {
+                    camera: f,
+                    frustum,
+                    position: mirrored.position,
+                    near: mirrored.near,
+                    far: mirrored.far,
+                    width: *rw,
+                    height: *rh,
+                };
+                (builder, view)
+            })
+            .collect();
         let (decals, decals_dropped) = self.lights.prepare_decals(
             (&self.device, &self.queue),
             drawn,
@@ -88,6 +110,7 @@ impl Renderer {
                 width: self.width,
                 height: self.height,
             },
+            &mirrors,
             scene.effects.decals.len() as u32,
         );
         // The previous joints' section (`skin::append_previous`).
@@ -137,7 +160,7 @@ impl Renderer {
             u.view_proj_unjittered = view_proj.to_cols_array_2d();
             u.prev_view_proj = view_proj.to_cols_array_2d();
             u.screen = [*rw as f32, *rh as f32, 1.0 / *rw as f32, 1.0 / *rh as f32];
-            fx::unclustered(&mut u);
+            fx::unscreened(&mut u);
             crate::traffic::write_buffer(
                 &self.queue,
                 &self.reflections.reflection_fx_buffer[k],

@@ -991,7 +991,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   var decal_emissive = vec3<f32>(0.0);
   var decal_normal = vec4<f32>(0.0);
   var decal_coverage = 0.0;
-  if (EFFECTS && abs(fx.decal_info.x) > 0.5) {
+  if (EFFECTS && fx.decal_info.x > 0.5) {
     let d = apply_decals(in.clip.xy, in.world_pos, n, s.albedo, s.roughness, s.metallic, dpx, dpy, false);
     s.albedo = d.albedo;
     s.roughness = clamp(d.roughness, 0.04, 1.0);
@@ -1418,7 +1418,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     emissive_in *= stochastic_texel(emissive_tex, emissive_uv, dpdxFine(emissive_uv), dpdyFine(emissive_uv), 4u).rgb;
   }
   color += surface_emissive(hook, params, emissive_in);
-  if (EFFECTS && abs(fx.decal_info.x) > 0.5) { color += decal_emissive; }
+  if (EFFECTS && fx.decal_info.x > 0.5) { color += decal_emissive; }
   if (EFFECTS && material.rim.w > 0.0) { color += dissolve.rgb; }
   if (EFFECTS && material.toon.y > 0.0) {
     // The artistic silhouette rim, unlike physical Fresnel, uses the

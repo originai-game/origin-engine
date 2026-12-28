@@ -17,11 +17,16 @@ struct DecalResult {
   coverage: f32,
 };
 
+// The decals of a fragment at pixel `frag` and world position `p`: x where
+// its cluster's references start and y their count; in a view without
+// decal clusters (frame.view_right.w 0: a render-to-texture view, a probe
+// face) x NO_CLUSTER and y every decal.
 fn frame_decals(frag: vec2<f32>, p: vec3<f32>) -> vec2<u32> {
-  if (fx.decal_info.x < 0.0 || frame.cluster.x <= 0.0) {
-    return vec2<u32>(NO_CLUSTER, u32(abs(fx.decal_info.x)));
+  if (frame.view_right.w < 0.5) {
+    return vec2<u32>(NO_CLUSTER, u32(fx.decal_info.x));
   }
-  let word = decal_cell(cluster_at(frag, p));
+  let table = (u32(frame.view_right.w) - 1u) * CLUSTER_X * CLUSTER_Y * CLUSTER_Z;
+  let word = decal_cell(table + cluster_at(frag, p));
   return vec2<u32>(word & 0xffffffu, word >> 24u);
 }
 
@@ -61,7 +66,7 @@ struct Decaled {
 // their normal maps bend. A metal's f0 follows its colour and metalness.
 fn surface_decals(s_in: Surface, n: vec3<f32>, facing: vec3<f32>, frag: vec2<f32>, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> Decaled {
   var o = Decaled(s_in, n, vec3<f32>(0.0));
-  if (abs(fx.decal_info.x) < 0.5) { return o; }
+  if (fx.decal_info.x < 0.5) { return o; }
   let d = apply_decals(frag, p, facing, s_in.albedo, s_in.roughness, s_in.metallic, dpx, dpy, false);
   o.s.albedo = d.albedo;
   o.s.roughness = clamp(d.roughness, 0.04, 1.0);
@@ -103,14 +108,13 @@ fn apply_decals(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, albedo: vec3<f32>, 
   // xyz: the decals' normal maps' bend of `n`, summed; w: their reach.
   r.normal = vec4<f32>(0.0);
   r.coverage = 0.0;
-  if (!OG_DECALS || abs(fx.decal_info.x) < 0.5) { return r; }
+  if (!OG_DECALS || fx.decal_info.x < 0.5) { return r; }
   if (wet_only && decal_data[0].y == 0u) { return r; }
   let range = frame_decals(frag, p);
-  let cells = CLUSTER_X * CLUSTER_Y * CLUSTER_Z;
   let base_off = decal_data[0].x;
   for (var k = 0u; k < range.y; k++) {
     var i = k;
-    if (range.x != NO_CLUSTER) { i = decal_cell(cells + range.x + k); }
+    if (range.x != NO_CLUSTER) { i = decal_cell(range.x + k); }
     let b = base_off + i * DECAL_VEC4S;
     let normal_row = bitcast<vec4<f32>>(decal_data[b + 9u]);
     let wet = normal_row.y > 0.5;

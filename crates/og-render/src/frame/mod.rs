@@ -93,9 +93,11 @@ pub(crate) struct FrameUniform {
     /// `MaterialStyle`: rgb: the outline's colour, w: its width in pixels
     /// (0: none), for the surfaces no material carries it to (the terrain).
     pub style_line: [f32; 4],
-    /// The camera's right and up in the world (w unused): billboards
+    /// The camera's right and up in the world: billboards
     /// (`RenderScene::sprite_facing`) face the camera of the group they
-    /// are drawn with, a view's or a probe face's included.
+    /// are drawn with, a view's or a probe face's included. The right's w:
+    /// 1 + the view's table of decal clusters (`clusters::DecalBins`: the
+    /// main camera's 0, then the planar reflections'; 0: it has none).
     pub view_right: [f32; 4],
     pub view_up: [f32; 4],
     /// `MaterialStyle`'s surface (`MaterialStyle::surface_uniform`): x the

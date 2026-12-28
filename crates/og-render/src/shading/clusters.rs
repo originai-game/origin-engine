@@ -387,15 +387,14 @@ impl ClusterBuilder {
     }
 }
 
-/// One frame's decals binned into the main view's clusters: `cells` is the
-/// table (one word per cluster: the first reference, 24 bits, and the
-/// count, 8 bits) followed by the references (one decal record index a
-/// word, ascending within a cluster, so later decals blend over earlier).
+/// One frame's decals binned into the clusters of the main view and of each
+/// planar reflection: `cells` is a table a view (one word per cluster: where
+/// in `cells` its references start, 24 bits, and their count, 8 bits)
+/// followed by every view's references (one decal record index a word,
+/// ascending within a cluster, so later decals blend over earlier).
 #[derive(Default)]
 pub(crate) struct DecalBins {
     pub cells: Vec<u32>,
-    /// Decals outside the view.
-    pub culled: u32,
     /// References dropped from clusters over [`crate::MAX_CLUSTER_DECALS`].
     pub refs_dropped: u32,
     boxes: Vec<(u32, [u32; 6])>,
@@ -403,22 +402,34 @@ pub(crate) struct DecalBins {
     fill: Vec<u32>,
 }
 
+impl DecalBins {
+    /// Empties the bins, with room for the tables of `views` views.
+    pub fn clear(&mut self, views: usize) {
+        self.cells.clear();
+        self.cells.resize(views * CLUSTERS, 0);
+        self.refs_dropped = 0;
+    }
+}
+
 impl ClusterBuilder {
     /// Bins the decals' bounding spheres (centre, radius, in record order)
-    /// into the clusters of the view this builder last built: a cluster
-    /// over [`crate::MAX_CLUSTER_DECALS`] keeps its newest (highest index).
-    pub fn bin_decals(&self, spheres: &[(Vec3, f32)], view: &ClusterView, out: &mut DecalBins) {
+    /// into the clusters of the view this builder last built, as `out`'s
+    /// `table`: a cluster over [`crate::MAX_CLUSTER_DECALS`] keeps its
+    /// newest (highest index).
+    pub fn bin_decals(
+        &self,
+        spheres: &[(Vec3, f32)],
+        view: &ClusterView,
+        table: usize,
+        out: &mut DecalBins,
+    ) {
         let cap = crate::MAX_CLUSTER_DECALS as u32;
-        out.culled = 0;
-        out.refs_dropped = 0;
         out.boxes.clear();
         let (scale, bias) = (self.params[2], self.params[3]);
         for (i, &(c, r)) in spheres.iter().enumerate() {
             if view.frustum.intersects_sphere(c, r.max(1e-3)) {
                 let b = sphere_box(c, r, view, self.planes.0.max(1e-4), scale, bias);
                 out.boxes.push((i as u32, b));
-            } else {
-                out.culled += 1;
             }
         }
         out.count.clear();
@@ -426,15 +437,15 @@ impl ClusterBuilder {
         for (_, b) in &out.boxes {
             for_each_cluster(b, |c| out.count[c] += 1);
         }
-        out.cells.clear();
-        let mut offset = 0u32;
-        for n in out.count.iter_mut() {
+        let table = table * CLUSTERS;
+        let mut offset = out.cells.len() as u32;
+        for (c, n) in out.count.iter_mut().enumerate() {
             out.refs_dropped += n.saturating_sub(cap);
             *n = (*n).min(cap);
-            out.cells.push(offset | (*n << 24));
+            out.cells[table + c] = offset | (*n << 24);
             offset += *n;
         }
-        out.cells.resize(CLUSTERS + offset as usize, 0);
+        out.cells.resize(offset as usize, 0);
         // Newest first, each written from its cluster's end backwards.
         out.fill.clear();
         out.fill.resize(CLUSTERS, 0);
@@ -443,8 +454,8 @@ impl ClusterBuilder {
             for_each_cluster(b, |c| {
                 if fill[c] < count[c] {
                     fill[c] += 1;
-                    let at = (cells[c] & 0x00ff_ffff) + count[c] - fill[c];
-                    cells[CLUSTERS + at as usize] = *i;
+                    let at = (cells[table + c] & 0x00ff_ffff) + count[c] - fill[c];
+                    cells[at as usize] = *i;
                 }
             });
         }

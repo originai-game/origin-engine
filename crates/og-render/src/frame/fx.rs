@@ -14,8 +14,7 @@ pub(crate) struct FxUniform {
     pub prev_view_proj: [[f32; 4]; 4],
     pub screen: [f32; 4],
     pub ao: [f32; 4],
-    /// x: decal records (negated: walk them all, the view has no decal
-    /// clusters), y: 1 with the decals' atlas, z: the cos fade
+    /// x: decal records, y: 1 with the decals' atlas, z: the cos fade
     /// width, w: free for the skinned motion vectors.
     pub decal_info: [f32; 4],
     pub planar: [f32; 4],
@@ -43,11 +42,10 @@ pub(crate) fn fx_uniform(view_proj: Mat4, prev: Mat4, size: (u32, u32)) -> FxUni
     }
 }
 
-/// `decal_info.x` of a view without decal clusters (a planar reflection, a
-/// render-to-texture view): every record, walked in order.
-pub(crate) fn unclustered(u: &mut FxUniform) {
-    u.decal_info[0] = -u.decal_info[0].abs();
-    // The sun's contact mask and the field's light are the camera's.
+/// A view other than the main camera's (a planar reflection, a
+/// render-to-texture view): the sun's contact mask and the field's light
+/// are the camera's.
+pub(crate) fn unscreened(u: &mut FxUniform) {
     u.motion[1] = 0.0;
     u.motion[2] = 0.0;
 }
