@@ -1373,22 +1373,20 @@ fn pose(
         let hip = pivot + Vec3::Y * rise + tilt * (l.rig.hip - pivot);
         let ankle = inverse.transform_point3(f.rests) + (l.rig.ankle - l.sole);
         let to = hip - ankle;
-        let away = to.with_y(0.0).length_squared();
-        let over = |long: f32| (long * long - away).max(0.0).sqrt();
+        let drop = |long: f32| ik::support_drop(to, long, Vec3::Y);
         let stands = if l.state.planted {
             1.0
         } else {
             1.0 - smoothstep01((3.0 * l.state.swing.min(1.0 - l.state.swing)).min(1.0))
         };
-        let down = (to.y - over(l.rig.whole)).clamp(0.0, l.dips(to.y, length));
-        let up = (over(FOLDED * l.rig.whole) - to.y).clamp(0.0, DEEP * length);
+        let down = drop(l.rig.whole).clamp(0.0, l.dips(to.y, length));
+        let up = (-drop(FOLDED * l.rig.whole)).clamp(0.0, DEEP * length);
         // How far it goes up for this foot to pass `at` under `hip`: now, and
         // where both will be once it has.
         let passes = |hip: Vec3, at: Vec3| {
             let to = hip - inverse.transform_point3(at) - (l.rig.ankle - l.sole);
             let least = PASSES * l.rig.whole;
-            let least = (least * least - to.with_y(0.0).length_squared()).max(0.0);
-            (least.sqrt() - to.y).clamp(0.0, DEEP * length)
+            (-ik::support_drop(to, least, Vec3::Y)).clamp(0.0, DEEP * length)
         };
         let passes = match (f.flight, way) {
             (Some([.., t]), Some(way)) => {

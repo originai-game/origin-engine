@@ -675,11 +675,8 @@ pub(super) fn prepare_foot_lock(
             let inverse = frame.inverse();
             let down = inverse.transform_vector3(-Vec3::Y);
             let to = inverse.transform_point3(tgt) - hip;
-            let along = to.dot(down.normalize_or_zero());
-            let available = (reach * reach - to.length_squared() + along * along)
-                .max(0.)
-                .sqrt();
-            let needed = (along - available) / down.length().max(1e-6);
+            let needed =
+                ik::support_drop(to, reach, down.normalize_or_zero()) / down.length().max(1e-6);
             let drop = if can_drop {
                 (animated.y - tgt.y).max(needed).clamp(0.0, fl.pelvis_drop)
                     * fl.weight.clamp(0.0, 1.0)
