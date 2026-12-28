@@ -89,11 +89,11 @@ export const SCENE_3D = [
     show: "the hour, the season, the clouds, what falls and how hard, which way the wind blows and everything it moves, and what the weather has left on the ground, the roofs and the branches",
     things: {
       hour: { seen: "the hour and the season: sun, moon, stars, the colour of the leaves", use: ["og.DayNight", "og.Sky", "og.Season"] },
-      clouds: { seen: "clouds of their kind", use: ["og.Clouds"] },
+      clouds: { seen: "clouds of their kind", use: ["og.Clouds"], unasked: "fair-weather clouds in the daytime sky; enabled: false for clear sky outside weather" },
       falls: { seen: "rain, snow, dust or fog, and its lightning", use: ["og.Weather"] },
       lies: { seen: "wet ground, puddles and rings in them, snow lying on ground and roofs", use: ["og.WeatherState"] },
-      drops: { seen: "rain on the camera's glass", use: ["og.LensRain"], write: "const lens = world.resource(og.LensRain); if (lens.ok) lens.value.enabled = true" },
-      wind: { seen: "wind in the leaves, the grass, the water and the smoke", use: ["og.Wind"] },
+      drops: { seen: "rain on the camera's glass", use: ["og.LensRain"], unasked: "rain on the lens in wet weather; set enabled to false for a dry lens" },
+      wind: { seen: "wind in the leaves, the grass, the water and the smoke", use: ["og.Wind"], unasked: "a 3 m/s breeze; speed: 0 for still air outside weather" },
     },
   },
   {
@@ -239,16 +239,38 @@ export function sceneUse(root: string, parts: readonly ScenePart[]) {
       else if (/\.tsx?$/.test(entry.name)) sources.set(relative(root, path), readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, ""));
     }
   };
-  for (const dir of ["src", "content"]) if (existsSync(join(root, dir))) read(join(root, dir));
+  for (const dir of ["src", "content", "lib"]) if (existsSync(join(root, dir))) read(join(root, dir));
   return parts.map((p) => ({
     part: p.part,
     things: Object.values(p.things).map((t) => ({ seen: t.seen, ...(t.write ? { write: t.write } : {}), ...(t.unasked ? { unasked: t.unasked } : {}), use: t.use.map((name) => ({ name, in: named(name, sources) })) })),
   }));
 }
 
+/** At most three lines for a successful check: what the project's subjects can take and no source names. */
+export function sceneStarts(root: string, parts: readonly ScenePart[]): string {
+  const found = new Set(sceneUse(root, parts).flatMap((p) => p.things.flatMap((t) => t.use.filter((u) => u.in.length).map((u) => u.name))));
+  const human = found.has("file:model/human");
+  const applies: Partial<Record<SceneName, boolean>> = {
+    soaked: human && found.has("og.Weather"),
+    cloth: human,
+    reach: human && found.has("og.BoneAttachment"),
+    beams: found.has("og.SpotLight"),
+    under: found.has("file:terrain"),
+  };
+  const things: Readonly<Record<string, SceneThing>> = Object.assign({}, ...parts.map((p) => p.things));
+  return Object.entries(applies)
+    .flatMap(([name, here]) => {
+      const thing = things[name];
+      return here && thing?.write && !thing.use.some((u) => found.has(u)) ? [`Not named in source (${thing.seen}): ${thing.write}`] : [];
+    })
+    .slice(0, 3)
+    .join("\n");
+}
+
 if (import.meta.main) {
-  // `og inspect scene` runs this: `bun scene.ts <project>`.
+  // `og inspect scene` runs this: `bun scene.ts <project>`; `og check` adds `check`.
   const { readLook } = await import("./brief-look.ts");
   const root = process.argv[2]!;
-  console.log(JSON.stringify(sceneUse(root, sceneParts(readLook(root)))));
+  const parts = sceneParts(readLook(root));
+  process.stdout.write(process.argv[3] === "check" ? sceneStarts(root, parts) : JSON.stringify(sceneUse(root, parts)));
 }

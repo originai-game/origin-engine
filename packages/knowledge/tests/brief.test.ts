@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ART_KINDS, artBrief, audioBrief, presetLook, readAudioChoices, readLook } from "../scripts/brief.ts";
-import { sceneUse } from "../scripts/scene.ts";
+import { sceneStarts, sceneUse } from "../scripts/scene.ts";
 import { readOgJson } from "../scripts/project-output.ts";
 
 const temps: string[] = [];
@@ -233,6 +233,16 @@ test("a scene's brief lists what its picture holds, by profile, and a project's 
     // Neither a comment nor a longer name draws anything.
     expect(files("og.LensRain")).toEqual([]);
     expect(files("og.Weather")).toEqual([]);
+
+    // A check offers what the game's subjects can take: never what a source names, what is drawn unasked, or another look's.
+    const starts = () => sceneStarts(dir, deep.scene!).split("\n").map((l) => /og\.\w+/.exec(l.slice(l.indexOf("): ")))?.[0]);
+    expect(starts()).toEqual(["og.GroundCover"]);
+    writeFileSync(join(dir, "content/man.ts"), 'file.model({ kind: "human" })');
+    writeFileSync(join(dir, "src/main.ts"), "og.Weather; og.SpotLight; og.BoneAttachment;");
+    expect(starts()).toEqual(["og.Weathered", "og.IkChain", "og.FogVolume"]);
+    expect(sceneStarts(dir, drawn.scene!)).toBe("");
+    writeFileSync(join(dir, "src/main.ts"), "og.Weather; og.Weathered; og.SpotLight; og.BoneAttachment; og.IkChain;");
+    expect(starts()).toEqual(["og.FogVolume", "og.GroundCover"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
