@@ -98,8 +98,8 @@ const ENGINE: usize = 4;
 pub(crate) const HOST: usize = 5;
 /// The command channel's steps (`--commands`, a `play:` action's callback).
 pub(crate) const SCRIPT: usize = 6;
-/// The game's and the engine's invariants after a tick, which a published
-/// game does not check.
+/// The game's and the engine's invariants after a tick and the diagnostics'
+/// record of it, which a published game does not have.
 pub(crate) const INVARIANTS: usize = 7;
 pub(crate) const EXTRACT: usize = 8;
 const WAIT: usize = 9;

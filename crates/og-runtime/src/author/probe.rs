@@ -966,19 +966,17 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
         }
         // og.net's lockstep: this peer's input and the world's hash.
         crate::bind::net::after_tick(id, world);
-        // The default invariants from reflection, last: they read the tick's end.
+        // The default invariants from reflection, last: they read the tick's
+        // end. Then the Seam 5 dev-only diagnostic mirrors (ChangeTick diff +
+        // 4096-entry event ring buffer), strictly outside StateScope::Sim
+        // and never included in world_hash.
         #[cfg(not(feature = "publish"))]
-        if let Ok(eng) = engine(id) {
-            use crate::author::perf;
-            perf::timed(id, perf::INVARIANTS, || {
+        crate::author::perf::timed(id, crate::author::perf::INVARIANTS, || {
+            if let Ok(eng) = engine(id) {
                 crate::engine::invariants::after_tick(&eng, world);
-            });
-        }
-        // Seam 5 dev-only diagnostic mirrors (ChangeTick diff + 4096-entry
-        // event ring buffer). Strictly outside StateScope::Sim and never
-        // included in world_hash.
-        #[cfg(not(feature = "publish"))]
-        crate::author::seam5::after_tick(id, world);
+            }
+            crate::author::seam5::after_tick(id, world);
+        });
     }));
     // A tick that would load a cell whose sub-scene's pack has not landed
     // is held; then og.net's lockstep holds it until every player's
