@@ -293,6 +293,16 @@ fn written(part: &Part, room: usize, must: bool) -> Option<(String, usize)> {
     Some((out, part.fields.len()))
 }
 
+/// The fields of `body` that `is` takes by their names, each with the first
+/// sentence of what it says.
+pub fn fields_named(body: &str, is: impl Fn(&str) -> bool) -> Vec<(String, String)> {
+    let parts = parse(body).parts.into_iter().flat_map(|p| p.fields);
+    parts
+        .filter(|f| is(&f.name))
+        .map(|f| (f.name, first_sentence(&f.doc)))
+        .collect()
+}
+
 fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | ':')))
         .map(|w| w.trim_end_matches(':'))

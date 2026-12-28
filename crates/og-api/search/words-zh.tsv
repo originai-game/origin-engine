@@ -1,0 +1,505 @@
+# Chinese words a game maker asks with, and the English ones the API is written in:
+# `og api find` reads the longest of them it finds in a query (og-idl search.rs).
+人物	character
+角色	character
+主角	player character
+玩家	player
+敌人	enemy
+怪物	monster creature
+人群	crowd
+行人	crowd character
+群众	crowd
+人形	humanoid
+人体	human body
+动物	animal creature
+生物	creature
+机器人	robot
+英雄	hero
+队友	companion
+乘客	passenger
+动画	animation
+动作	animation move
+骨骼	skeleton bone
+骨架	skeleton
+关节	joint
+姿势	pose
+姿态	pose
+待机	idle
+走路	walk
+行走	walk
+步行	walk
+跑步	run
+奔跑	run
+跑	run
+走	walk
+跳跃	jump
+跳	jump
+翻滚	roll
+闪避	dodge
+攀爬	climb
+爬	climb
+蹲下	crouch
+蹲	crouch
+游泳	swim
+飞行	fly
+滑行	slide
+冲刺	dash
+坐下	sit
+舞蹈	dance
+跳舞	dance
+挥手	wave gesture
+挥	swing
+挥剑	sword swing
+出拳	punch attack
+踢	kick
+手臂	arm
+手	hand
+脚	foot
+脚步	footstep
+脚步声	footstep sound
+脚滑	foot slide
+贴地	foot ground
+表情	facial expression
+眨眼	blink
+视线	gaze look
+口型	lip sync
+布娃娃	ragdoll
+状态机	state machine
+混合	blend
+过渡	transition
+关键帧	keyframe
+时间轴	timeline
+过场	cutscene
+片段	clip
+循环	loop
+播放	play
+根运动	root motion
+反向动力学	inverse kinematics IK
+重定向	retarget
+变形	morph blendshape
+攻击	attack
+战斗	combat
+连招	attack combo
+连击	combo
+技能	ability skill
+法术	spell
+魔法	magic
+伤害	damage
+受伤	hurt damage
+血量	health
+生命值	health
+血条	health bar
+治疗	heal
+格挡	guard block
+招架	parry
+无敌	invulnerable
+冷却	cooldown
+暴击	critical hit
+命中	hit
+击退	knockback
+死亡	death
+复活	revive respawn
+子弹	bullet projectile
+射击	shoot
+枪	gun weapon
+武器	weapon
+剑	sword
+弓箭	bow arrow
+投掷	throw
+瞄准	aim
+锁定	lock target
+准星	crosshair reticle
+弹药	ammo
+装备	equipment
+相机	camera
+摄像机	camera
+镜头	camera lens
+镜头抖动	camera shake
+屏幕抖动	screen shake
+震动	shake
+第一人称	first person
+第三人称	third person
+俯视	top down
+跟随	follow
+视角	view camera
+跟车	vehicle camera
+缩放	zoom scale
+广角	field of view wide
+车	vehicle car
+车辆	vehicle
+汽车	car vehicle
+赛车	racing car vehicle
+卡车	truck vehicle
+摩托车	motorcycle vehicle
+船	boat
+飞机	aircraft
+轮子	wheel
+车轮	wheel
+轮胎	tyre wheel
+悬挂	suspension
+方向盘	steering
+转向	steer turn
+刹车	brake
+油门	throttle
+换挡	gear shift
+变速箱	gearbox
+引擎	engine
+发动机	engine
+排气	exhaust
+排气管	exhaust pipe
+尾焰	exhaust flame
+回火	backfire
+漂移	drift slip
+车漆	car paint
+清漆	clear coat
+轮胎印	tyre track
+光	light
+光照	lighting light
+灯	light lamp
+灯光	light
+太阳	sun directional light
+阳光	sun light
+月亮	moon
+点光源	point light
+聚光灯	spot light
+阴影	shadow
+影子	shadow
+接触阴影	contact shadow
+环境光	ambient light environment
+环境光遮蔽	ambient occlusion
+全局光照	global illumination
+间接光	indirect light global illumination
+反射	reflection
+镜子	mirror
+折射	refraction
+泛光	bloom
+辉光	glow bloom
+曝光	exposure
+色调映射	tone mapping
+调色	color grading
+景深	depth of field
+动态模糊	motion blur
+运动模糊	motion blur
+模糊	blur
+色差	chromatic aberration
+暗角	vignette
+颗粒	grain
+胶片	film
+士兵	soldier character
+抗锯齿	anti aliasing
+描边	outline
+卡通	toon cel
+像素	pixel
+水彩	watercolor paint
+后期	post effects
+后处理	post effects
+特效	effect vfx
+画质	quality
+体积光	volumetric light shaft
+镜头光晕	lens flare
+天空	sky
+云	cloud
+雾	fog
+天气	weather
+下雨	rain
+雨	rain
+暴雨	heavy rain storm
+下雪	snow
+雪	snow
+积雪	snow cover
+风	wind
+闪电	lightning
+打雷	thunder
+沙尘	dust sand
+灰尘	dust
+尘土	dust
+泥	mud
+湿	wet
+潮湿	wet
+水坑	puddle
+昼夜	day night
+白天	day
+夜晚	night
+夜	night
+时间	time
+季节	season
+温度	temperature
+水	water
+水面	water surface
+海	sea
+海洋	ocean sea
+海浪	sea wave
+浪	wave
+湖	lake
+河	river
+河流	river
+瀑布	waterfall
+水花	splash
+溅水	splash
+浮力	buoyancy
+漂浮	float buoyancy
+水下	underwater
+液体	fluid liquid
+岸边	shore
+地形	terrain
+地面	ground
+山	mountain
+悬崖	cliff
+洞穴	cave
+岩石	rock
+石头	rock stone
+沙漠	desert sand
+道路	road
+路	road path
+草	grass
+草地	grass ground cover
+树	tree
+树木	tree
+森林	forest
+植物	plant
+花	flower
+叶子	leaf
+灌木	shrub
+散布	scatter
+房子	house building
+建筑	building
+房屋	building
+城市	city district
+村庄	village
+街道	street
+桥	bridge
+门	door
+墙	wall
+窗户	window
+屋顶	roof
+楼梯	stairs
+地板	floor
+关卡	level
+场景	scene
+世界	world
+地图	map
+开放世界	open world streaming
+体素	voxel
+瓦片	tile
+程序化	procedural
+生成	generate
+材质	material
+贴图	texture
+纹理	texture
+法线	normal map
+粗糙度	roughness
+金属	metal metalness
+玻璃	glass transmission
+透明	transparent opacity
+自发光	emissive
+着色器	shader
+颜色	color
+皮肤	skin
+头发	hair
+毛发	fur hair
+布料	cloth
+衣服	clothes dress cloth
+旗子	flag cloth
+绳子	rope
+木头	wood
+石材	stone
+锈	rust
+污渍	grime stains
+模型	model
+网格	mesh
+几何体	geometry
+实例	instance
+细节层次	level of detail LOD
+替身	impostor
+粒子	particle
+火	fire
+火焰	flame fire
+烟	smoke
+烟雾	smoke
+爆炸	explosion
+火花	spark
+拖尾	trail
+轨迹	trail path
+激光	laser beam
+光束	beam
+冲击波	shock wave
+碎片	debris
+破碎	fracture destruction
+破坏	destruction
+贴花	decal
+弹孔	decal bullet
+物理	physics
+碰撞	collision collider
+碰撞体	collider
+刚体	rigid body
+重力	gravity
+质量	mass
+摩擦	friction
+阻力	resistance drag
+滚动阻力	rolling resistance
+空气阻力	aero drag
+风阻	aero drag
+转身	turn around
+坐	sit
+路面	road surface
+阻尼	damping
+指向	point at
+锤	hammer
+弹性	bounce restitution
+弹跳	bounce
+弹簧	spring
+约束	joint constraint
+铰链	hinge
+触发器	trigger sensor
+触发	trigger
+射线	ray cast
+检测	detect query
+力	force
+速度	velocity speed
+加速度	acceleration
+旋转	rotation rotate
+移动	move
+位置	position
+朝向	heading direction
+软体	soft body
+平台	platform
+移动平台	moving platform
+输入	input
+键盘	keyboard
+鼠标	mouse pointer
+手柄	gamepad
+触屏	touch
+触摸	touch
+按键	key binding
+按钮	button
+摇杆	stick axis
+手势	gesture
+点击	click
+拖拽	drag
+震动反馈	haptic rumble
+界面	ui
+菜单	menu
+文字	text
+字体	font
+图标	icon
+列表	list
+滑块	slider
+进度条	progress bar
+对话框	dialog
+对话	dialogue
+提示	tooltip hint
+弹窗	popup dialog
+小地图	minimap
+背包	inventory
+物品	item
+拾取	pickup
+商店	shop
+任务	quest
+剧情	story
+选项	choice option
+设置	settings
+暂停	pause
+开始	start
+加载	loading load
+排行榜	leaderboard
+成就	achievement
+字幕	subtitle caption
+翻译	translation i18n
+语言	language
+主题	theme
+布局	layout
+滚动	roll scroll
+声音	sound audio
+音效	sound effect
+音乐	music
+音量	volume
+混响	reverb
+语音	voice speech
+录音	record audio
+静音	mute
+存档	save
+读档	load save
+回放	replay
+联机	multiplayer network
+多人	multiplayer
+网络	network
+同步	sync
+服务器	server
+房间	room
+随机	random
+种子	seed
+计时器	timer
+定时	timer
+事件	event
+组件	component
+实体	entity
+系统	system
+资源	resource asset
+脚本	script
+测试	test
+调试	debug
+性能	performance
+日志	log
+导出	export
+导入	import
+录像	record video
+视频	video
+截图	screenshot
+寻路	pathfinding navigation
+导航	navigation
+避障	avoidance
+巡逻	patrol
+追逐	chase
+行为树	behavior tree
+人工智能	ai
+感知	perception sight
+视野	sight view
+聚集	flock
+互动	interact
+交互	interact
+对象	object
+跟踪	track follow
+缓动	tween ease
+渐变	gradient fade
+淡入	fade in
+淡出	fade out
+闪烁	flicker flash
+闪白	flash
+慢动作	slow motion
+顿帧	hit stop
+加速	accelerate speed up
+减速	slow down
+新建	create new
+创建	create
+制作	make author
+新	new
+做	make
+自定义	custom
+修改	change set
+删除	remove delete
+销毁	destroy despawn
+关闭	turn off disable
+打开	open enable
+开启	enable
+默认	default
+显示	show visible
+隐藏	hide
+获取	get
+查找	find
+计算	compute
+平滑	smooth
+绑定	bind attach
+挂载	attach
+连接	connect join
+切换	switch
+停止	stop
+重置	reset
+大小	size scale
+高度	height
+宽度	width
+距离	distance
+角度	angle
+强度	intensity strength
+数量	count amount
+范围	range radius
+方向	direction

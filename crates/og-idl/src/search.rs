@@ -62,9 +62,63 @@ const STOP: &[&str] = &[
     "you", "your",
 ];
 
-/// A word reduced to its stem: plurals, `-ing` and `-ed` off, as both the
-/// index and the query are, so "jumps", "jumping" and "jumped" meet "jump".
+/// The Chinese words a query is asked with, and their English.
+const ZH: &str = include_str!("../../og-api/search/words-zh.tsv");
+
+/// `query` with its Chinese in the English the entries are written in: of each
+/// run the longest words ZH has, in order, and what it has no word for left
+/// out. A query without any is as it was.
+pub fn in_english(query: &str) -> std::borrow::Cow<'_, str> {
+    let han = |c: char| ('\u{3400}'..='\u{9fff}').contains(&c);
+    if !query.contains(han) {
+        return query.into();
+    }
+    static WORDS: std::sync::OnceLock<BTreeMap<&str, &str>> = std::sync::OnceLock::new();
+    let words = WORDS.get_or_init(|| ZH.lines().filter_map(|l| l.split_once('\t')).collect());
+    let mut out = String::new();
+    let mut rest = query;
+    while let Some(c) = rest.chars().next() {
+        let run = rest.find(|c| !han(c)).unwrap_or(rest.len());
+        let ends = rest[..run].char_indices().map(|(i, c)| i + c.len_utf8());
+        let found = ends
+            .rev()
+            .find_map(|end| Some((end, *words.get(&rest[..end])?)));
+        let mut end = c.len_utf8();
+        match found {
+            Some((all, said)) => {
+                out.extend([" ", said, " "]);
+                end = all;
+            }
+            None if han(c) => out.push(' '),
+            None => out.push(c),
+        }
+        rest = &rest[end..];
+    }
+    out.into()
+}
+
+/// A word reduced to its stem: plurals, `-ing` and `-ed` off, then `-ate` and
+/// `-ation`, as both the index and the query are, so "jumps", "jumping" and
+/// "jumped" meet "jump", "sitting" "sit", and "animate" and "animated" meet "animation". After
+/// a vowel the `at` is the word's own: "created" meets "creation", and
+/// "repeated" "repeat".
 fn stem(w: &str) -> String {
+    let base = inflected(w);
+    let verb = w.ends_with("ed") || w.ends_with("ing");
+    let ends = if verb {
+        &["ation", "ate", "at"][..]
+    } else {
+        &["ation", "ate"]
+    };
+    match ends.iter().find_map(|end| base.strip_suffix(end)) {
+        Some(root) if root.ends_with(['a', 'e', 'i', 'o', 'u']) => format!("{root}at"),
+        Some(root) if root.len() >= 3 => root.to_string(),
+        _ => base,
+    }
+}
+
+/// `w` without its plural, `-ing` or `-ed`.
+fn inflected(w: &str) -> String {
     let n = w.len();
     if n > 4 && w.ends_with("ies") {
         return format!("{}y", &w[..n - 3]);
@@ -78,12 +132,23 @@ fn stem(w: &str) -> String {
         return w[..n - 1].to_string();
     }
     if n > 5 && w.ends_with("ing") {
-        return w[..n - 3].to_string();
+        return undoubled(&w[..n - 3]).to_string();
     }
     if n > 4 && w.ends_with("ed") && !w.ends_with("eed") {
-        return w[..n - 2].to_string();
+        return undoubled(&w[..n - 2]).to_string();
     }
     w.to_string()
+}
+
+/// "runn" of "running" as "run"; "roll" and "pass" are doubled themselves.
+fn undoubled(w: &str) -> &str {
+    let mut last = w.chars().rev();
+    match (last.next(), last.next()) {
+        (Some(a), Some(b)) if a == b && w.len() > 3 && !"lszfaeiou".contains(a) => {
+            &w[..w.len() - a.len_utf8()]
+        }
+        _ => w,
+    }
 }
 
 /// The words of a name or text: lowercased, split at camelCase, `_`, `.`
@@ -250,6 +315,10 @@ const RRF_K: f64 = 20.0;
 const EMBED_WEIGHT: f64 = 0.7;
 /// How many of the embedding ranking's best enter the fusion.
 const EMBED_TOP: usize = 100;
+/// What a constant keeps of its score where the query does not spell its
+/// name: it is one value of an entry, and "character jump" asks for how a
+/// character jumps before CHARACTER_JUMPED.
+const CONSTANT: f64 = 0.5;
 
 /// The BM25F index of every entry: documents, average field lengths and,
 /// for each word, the entries holding it with its count per field.
@@ -503,11 +572,13 @@ impl SearchIndex {
     /// a query worded by purpose ("the screen trembles") finds what no word
     /// of it names.
     pub fn search(&self, query: &str, kind: Option<&str>) -> Vec<Hit> {
+        let query = &*in_english(query);
         let lexical = self.bm25(query, kind);
         // An entry whose whole multi-word name or alias the query holds in
         // order leads the fusion behind an exact name, as it leads BM25F.
         let query_words = tokens(query);
-        let holds = |d: usize| holds_label(&self.docs[d], &query_words);
+        let constant = |d: usize| self.docs[d].kind == "const";
+        let holds = |d: usize| !constant(d) && holds_label(&self.docs[d], &query_words);
         let model = crate::embed::model();
         let q = model.embed(query);
         let cosine = |d: usize| -> f32 {
@@ -560,6 +631,11 @@ impl SearchIndex {
             h.score += EMBED_WEIGHT / (RRF_K + rank as f64 + 1.0);
         }
         let mut out: Vec<Hit> = hits.into_values().collect();
+        for h in &mut out {
+            if constant(h.doc) && h.score < 1.0 {
+                h.score *= CONSTANT;
+            }
+        }
         out.sort_by(|a, b| {
             b.score
                 .total_cmp(&a.score)
