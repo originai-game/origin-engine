@@ -1907,7 +1907,16 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
     assert!(og_engine_frame(early, 0.).ok);
     assert!(cloth.borrow().is_none());
     og_stream_request(early, "cast".into()).unwrap();
-    assert!(og_engine_advance(early, 20).ok);
+    // (A thread reads the pack, in its own time on a busy machine.)
+    let asked = std::time::Instant::now();
+    while !matches!(
+        og_stream_status(early, "cast".into()).unwrap().state,
+        wire::StreamState::Resident
+    ) {
+        assert!(asked.elapsed().as_secs() < 60, "the group never landed");
+        assert!(og_engine_advance(early, 1).ok);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
     assert!(og_engine_frame(early, 0.).ok);
     assert!(cloth.borrow().as_ref().unwrap().visual.is_some());
     assert!(og_engine_destroy(early));
