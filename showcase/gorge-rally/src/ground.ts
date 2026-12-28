@@ -1,9 +1,9 @@
 // The valley's floor and what grows and lies low on it, the mountains round it,
 // and its waters. The trees and boulders are the scene's scatter.
-import { og, quat, type Entity, type World } from "@origingame/engine";
+import { og, type Entity, type World } from "@origingame/engine";
 import { MOUNTAINS } from "../lib/route.ts";
 import { STAGE } from "../lib/stage.ts";
-import { headingAt, pointAt } from "./course.ts";
+import { course, headingAt, pointAt } from "./course.ts";
 import { must } from "./must.ts";
 import { startWaters } from "./waters.ts";
 
@@ -77,55 +77,19 @@ export function startGround(world: World): Entity {
   return ground;
 }
 
-/** The two lines the cars before this one have worn, either side of the road's middle, and how wide they are. */
-const RUTS = [-0.875, 0.875], RUT = 0.62;
+/** The cars before this one: where each stretch of road is soft, how many have been through it, and how far they strayed (m). */
+const BEFORE = [{ along: STAGE.along.mud, cars: 3, stray: 0.16 }, { along: STAGE.along.slush, cars: 4, stray: 0.2 }];
+/** Half a car's track, the width of its tyre, and what each bears. */
+const HALF_TRACK = 0.845, TYRE = 0.24, LOAD = 3500;
 
-/** Once the road is known: the mud those cars squeezed out of their ruts, in broken, slumped banks along both sides of each. */
-export function startRutBanks(world: World): void {
-  const data = must(og.terrain.load(world, "base/terrain/valley")).data;
-  const [from, to] = [STAGE.along.mud[0]! + 2, STAGE.along.mud[1]! - 2], middle = pointAt(world, (from + to) / 2), STEP = 0.14, ACROSS = 10;
-  const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
-  const at = (x: number, z: number, wave: number) => must(og.procgen.noise({ seed: 19, frequency: 1 / wave }, x, 0, z));
-  for (const rut of RUTS) for (const side of [-1, 1]) {
-    const first = positions.length / 3, rows = Math.floor((to - from) / STEP);
-    for (let r = 0; r <= rows; r++) {
-      const d = from + r * STEP, p = pointAt(world, d), h = headingAt(world, d), cos = Math.cos(h), sin = Math.sin(h);
-      const swell = Math.max(0, 0.3 + 1.3 * at(p.x + rut * 31, p.z + side * 17, 2.6)) * Math.min(1, (d - from) / 5, (to - d) / 5);
-      const wander = 0.09 * at(p.x + side * 9, p.z + rut * 13, 1.7), wide = 0.3 + 0.22 * swell;
-      for (let a = 0; a <= ACROSS; a++) {
-        // Steep towards the wheel that pushed it up, falling away outside.
-        const t = a / ACROSS, off = rut + wander + side * (RUT / 2 + t * wide), x = p.x - cos * off, z = p.z + sin * off;
-        const lump = 0.75 + 0.5 * at(x, z, 0.3), rise = 0.1 * swell * lump * Math.sin(Math.PI * t ** 0.7) ** 2;
-        positions.push(x - middle.x, must(og.terrain.sample(world, { data, x, z })).height + rise - 0.02 - middle.y, z - middle.z);
-        uvs.push(x / 1.3, z / 1.3);
-        if (r < rows && a < ACROSS) {
-          const k = first + r * (ACROSS + 1) + a, l = k + ACROSS + 1;
-          indices.push(...(side > 0 ? [k, k + 1, l, k + 1, l + 1, l] : [k, l, k + 1, k + 1, l, l + 1]));
-        }
-      }
+/** Once the road is known: the ruts of the cars that ran before this one. */
+export function startTracks(world: World, ground: Entity): void {
+  for (const { along: [from, to], cars, stray } of BEFORE) for (let car = 0; car < cars; car++) for (const side of [-HALF_TRACK, HALF_TRACK]) {
+    const points = [];
+    for (let d = from! - 20; d < Math.min(to! + 10, course(world).whole); d += 2) {
+      const p = pointAt(world, d), h = headingAt(world, d), off = side + stray * 2 * must(og.procgen.noise({ seed: 31 + car, frequency: 1 / 23 }, d, 0, 0));
+      points.push({ x: p.x - Math.cos(h) * off, y: p.y, z: p.z + Math.sin(h) * off });
     }
-  }
-  const geometry = must(og.render.bufferGeometry(world, { positions: new Float32Array(positions), uvs: new Float32Array(uvs), indices: new Uint32Array(indices), physics: false }));
-  const material = must(og.render.standardMaterial(world, { map: must(og.load.texture(world, "base/ground/mud")), normalMap: must(og.load.texture(world, "base/ground/mud-normal")), color: { r: 0.8, g: 0.78, b: 0.76 }, roughness: 0.42 }));
-  const banks = must(world.spawn({ name: "rut-banks", position: middle }));
-  must(world.insert(banks, og.Mesh, { geometry, material, castShadow: true }));
-}
-
-/** The two lines the wheels have cut down to the earth where the road runs through snow, torn along their edges. */
-export function startSlushRuts(world: World): void {
-  const data = must(og.terrain.load(world, "base/terrain/valley")).data, texture = must(og.load.texture(world, "base/ground/slush-rut")), normalMap = must(og.load.texture(world, "base/ground/slush-rut-normal"));
-  // The strip is twice as long as a piece, so that pieces follow the bends.
-  const from = STAGE.along.slush[0]! - 14, to = STAGE.along.slush[1]! - 10, LONG = 1.96, WIDE = 0.98, down = quat.fromEuler({ x: -Math.PI / 2, y: 0, z: 0 });
-  for (const rut of RUTS) {
-    const place = (d: number) => {
-      const p = pointAt(world, d), h = headingAt(world, d), off = rut + 0.16 * must(og.procgen.noise({ seed: 31, frequency: 1 / 9 }, d, rut * 7, 0));
-      return { x: p.x - Math.cos(h) * off, z: p.z + Math.sin(h) * off };
-    };
-    for (let i = 0, d = from; d < to; i++, d += LONG) {
-      const a = place(d), b = place(d + LONG), x = (a.x + b.x) / 2, z = (a.z + b.z) / 2, half = (i + (rut > 0 ? 1 : 0)) % 2;
-      const along = quat.fromEuler({ x: 0, y: Math.atan2(b.x - a.x, b.z - a.z) + Math.PI, z: 0 });
-      const piece = must(world.spawn({ name: `slush-rut/${rut > 0 ? "left" : "right"}/${i}`, position: { x, y: must(og.terrain.sample(world, { data, x, z })).height, z }, quaternion: quat.multiply(along, down), scale: { x: WIDE, y: LONG + 0.01, z: 0.5 } }));
-      must(world.insert(piece, og.Decal, { texture, normalMap, uvMin: { x: 0, y: half ? 0 : 0.5 }, uvMax: { x: 1, y: half ? 0.5 : 1 }, roughness: 0.4 }));
-    }
+    must(og.physics.layTrack(world, ground, { points, width: TYRE, load: LOAD }));
   }
 }

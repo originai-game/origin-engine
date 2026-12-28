@@ -30,7 +30,7 @@ export function startCar(world: World): Entity {
 
   const car = must(world.spawn({ name: "car" }));
   must(world.insert(car, og.RigidBody, { mass: MASS, centerOfMass: { x: 0, y: -0.16, z: 0.08 }, angularDamping: 0.35, ccd: true, canSleep: false }));
-  must(world.insert(car, og.Collider, { shape: "box", size: { x: 1.76, y: 0.56, z: 3.5 }, offset: { x: 0, y: 0.06, z: 0.05 }, roundRadius: 0.1, friction: 0.35, layers: 2 }));
+  must(world.insert(car, og.Collider, { shape: "box", size: { x: 1.76, y: 0.51, z: 3.5 }, offset: { x: 0, y: 0.085, z: 0.05 }, roundRadius: 0.1, friction: 0.35, layers: 2 }));
   must(world.insert(car, og.Vehicle, {
     wheelBase: BASE, track: TRACK, wheelRadius: RADIUS, wheelMass: 19, mountHeight: -0.16, wheelCast: "cylinder",
     suspensionRest: 0.42, suspensionTravel: 0.25, suspensionStiffness: 28, compressionDamping: 1.7, reboundDamping: 3.3, bumpStopStiffness: 120000, antiRollStiffness: 4200,
@@ -84,7 +84,7 @@ export const Driving = defineSystem(
     if (wheels.ok) for (const w of wheels.value) slip = Math.max(slip, w.contact ? w.slip : 0);
     const info = must(og.terrain.load(world, "base/terrain/valley"));
     const under = og.terrain.sample(world, { data: info.data, x: at.position.x, z: at.position.z });
-    ride.surface = under.ok ? ([1, 2, 3, 4, 1, 3, 4, 5, 4, 6, 6, 7][under.value.layer] ?? 1) : 0;
+    ride.surface = under.ok ? ([1, 2, 3, 4, 1, 3, 4, 5, 4, 6, 6, 7, 7][under.value.layer] ?? 1) : 0;
     const [dry, soaked] = GRIP[ride.surface] ?? [0.8, 0.6];
     const steer = v.steer + Math.max(-1, Math.min(1, axis("steer") * (racing ? 1 : 0) - v.steer)) * Math.min(1, time.dt * 7);
     // Left alone on a hill it holds; on loose ground the throttle eases before the wheels spin their grip away.

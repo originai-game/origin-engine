@@ -697,22 +697,6 @@
       "licence": "CC0-1.0"
     },
     {
-      "path": "assets/textures/ground/slush-rut-normal.jpg",
-      "sha256": "8084bd7c187f3399cd5298c27442a2cb97389219ee53af0a5b38bcc5910e5897",
-      "size": 547216,
-      "visibility": "public",
-      "source": "https://polyhaven.com/a/brown_mud_03 by Poly Haven, through tools/ground.py",
-      "licence": "CC0-1.0"
-    },
-    {
-      "path": "assets/textures/ground/slush-rut.webp",
-      "sha256": "7828cc06965a843970921f84b0fab1fe56547cefbb651d03bc0bb22ffa980f65",
-      "size": 462432,
-      "visibility": "public",
-      "source": "https://polyhaven.com/a/brown_mud_03 by Poly Haven, through tools/ground.py",
-      "licence": "CC0-1.0"
-    },
-    {
       "path": "assets/textures/ground/slush.webp",
       "sha256": "6858d2c288d2f1daf428be5fbc372b8c8604b13c91ac4035a2cc3a64a88dca74",
       "size": 1748942,

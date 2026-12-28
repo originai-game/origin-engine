@@ -3,7 +3,7 @@ import { LAKE, ROAD, SIZE, SNOW, STREAM, WIND, WOODS } from "../../lib/route.ts"
 import { STAGE } from "../../lib/stage.ts";
 
 /** The terrain's layers, by what they are. */
-const TUSSOCK = 0, ROCK = 1, COBBLE = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6, MUD = 7, LOOSE = 8, FIRN = 9, THAW = 10, SLUSH = 11;
+const TUSSOCK = 0, ROCK = 1, COBBLE = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6, MUD = 7, LOOSE = 8, FIRN = 9, THAW = 10, SLUSH = 11, MIRE = 12;
 /** A layer of photographed ground, its height in its colour's alpha. */
 const ground = (name: string) => ({ albedo: ref(`base/ground/${name}`), normal: ref(`base/ground/${name}-normal`) });
 
@@ -32,8 +32,9 @@ export default file.terrain({
         surfaces: [
           { layer: MUD, from: STAGE.along.mud[0], to: STAGE.along.mud[1], fade: 14 },
           { layer: COBBLE, from: STAGE.along.ford[0], to: STAGE.along.ford[1], fade: 8 },
-          // The drifts lap back over the road's sides.
-          { layer: SLUSH, parts: ["deck", "rut"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 26 },
+          // The wheels have cut through the snow to the earth; the drifts lap back over the road's sides.
+          { layer: SLUSH, parts: ["deck"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 26 },
+          { layer: MIRE, parts: ["rut"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 14 },
           { layer: FIRN, parts: ["berm", "verge"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 12 },
           { layer: SLUSH, parts: ["berm"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], share: 0.5, length: 9, fade: 6 },
         ],
@@ -69,10 +70,11 @@ export default file.terrain({
     { ...ground("wood"), roughness: 0.95, tile: 3, macroTint: 0.35, displacement: 0.07, surfaceTag: 1 },
     { ...ground("scree"), roughness: 0.92, tile: 2, displacement: 0.05, surfaceTag: 3 },
     { ...ground("rut"), roughness: 0.9, tile: 2.5, displacement: 0.012, surfaceTag: 4 },
-    { ...ground("mud"), roughness: 0.6, tile: 2.6, displacement: 0.08, surfaceTag: 5 },
-    { ...ground("loose"), roughness: 0.96, tile: 1.3, displacement: 0.05, surfaceTag: 4 },
-    { ...ground("firn"), roughness: 0.7, tile: 9, antiTiling: 0, cover: 0.6, macroRelief: 0.4, macroTint: 0.08, displacement: 0.1, surfaceTag: 6 },
-    { ...ground("thaw"), roughness: 0.8, tile: 3.1, antiTiling: 0, cover: 0.8, displacement: 0.05, surfaceTag: 6 },
-    { ...ground("slush"), roughness: 0.45, macroTint: 0.3, tile: 3.7, displacement: 0.02, surfaceTag: 7 },
+    { ...ground("mud"), roughness: 0.6, tile: 2.6, displacement: 0.08, surfaceTag: 5, soft: { depth: 0.1, firmness: 140, rim: 0.5, print: 0.35, clods: 0.12, dark: 0.35, gloss: 0.8 } },
+    { ...ground("loose"), roughness: 0.96, tile: 1.3, displacement: 0.05, surfaceTag: 4, soft: { depth: 0.04, firmness: 320, rim: 0.4, print: 0, clods: 0.05, dark: 0.1 } },
+    { ...ground("firn"), roughness: 0.7, tile: 9, antiTiling: 0, cover: 0.6, macroRelief: 0.4, macroTint: 0.08, displacement: 0.1, surfaceTag: 6, soft: { depth: 0.08, firmness: 60, rim: 0.35, print: 0.6, clods: 0.06, dark: 0.12 } },
+    { ...ground("thaw"), roughness: 0.8, tile: 3.1, antiTiling: 0, cover: 0.8, displacement: 0.05, surfaceTag: 6, soft: { depth: 0.09, firmness: 80, rim: 0.4, print: 0.5, clods: 0.06, dark: 0.35, gloss: 0.3 } },
+    { ...ground("slush"), roughness: 0.45, macroTint: 0.3, tile: 3.7, displacement: 0.02, surfaceTag: 7, soft: { depth: 0.06, firmness: 150, rim: 0.35, print: 0.5, clods: 0.05, dark: 0.62, gloss: 0.25 } },
+    { ...ground("mud"), color: [1.05, 1, 0.95], roughness: 0.5, tile: 1.9, displacement: 0.04, surfaceTag: 7, soft: { depth: 0.07, firmness: 150, rim: 0.35, print: 0.5, clods: 0.06, dark: 0.35, gloss: 0.35 } },
   ],
 });
