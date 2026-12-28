@@ -69,7 +69,11 @@ fn ground(renderer: &mut Renderer, puffs: Option<(f32, f32)>) -> f32 {
             color: [1.0, 1.0, 1.0, COVER],
             gravity: Vec3::ZERO,
             texture: Some(square),
-            look: Some(FxLook::Medium { phase, thick: 0.0 }),
+            look: Some(FxLook::Medium {
+                phase,
+                thick: 0.0,
+                torn: 0.0,
+            }),
             ..Default::default()
         });
         scene.effects.particles.push(ParticleSystem::new(
