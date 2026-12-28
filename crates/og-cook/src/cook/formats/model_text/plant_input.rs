@@ -269,6 +269,7 @@ pub(super) fn plant(
     }
     p.seed = d.seed.unwrap_or(p.seed);
     p.stand = d.stand.unwrap_or(p.stand);
+    p.shade_tolerant = d.shade_tolerant.unwrap_or(p.shade_tolerant);
     if let Some(v) = &d.veteran {
         p.veteran = Veteran {
             opening: v.opening.unwrap_or(p.veteran.opening),

@@ -383,14 +383,20 @@ fn spread_whorls(
 }
 
 /// The share of the stem of `p` that stands bare under its crown: its
-/// neighbours' shade has killed the limbs there. A conifer 13 m tall keeps
-/// a crown some 45% of its height where trees stand 3 m apart, 70% at 6 m.
+/// neighbours' shade has killed the limbs there. A pine 13 m tall keeps a crown
+/// some 45% of its height where trees stand 3 m apart, 70% at 6 m; a spruce,
+/// whose limbs bear more shade, 55% and 80%.
 pub(super) fn bole(p: &Plant) -> f64 {
     if p.stand <= 0.0 {
         return 0.0;
     }
-    double::exp(-2.6 * p.stand / p.level[0].length.max(1e-6)).min(0.95)
+    double::exp(-p.clears() * p.stand / p.level[0].length.max(1e-6)).min(0.95)
 }
+
+/// The outline of a conifer that keeps its lead, a superellipse of this power
+/// (1: a cone, 2: an ellipse): spruces measured in stands average 1.42
+/// (Rautiainen et al. 2008, *Silva Fennica* 42(1)).
+const SPIRE: f64 = 1.42;
 
 /// The level direction of a bearing about +Y from +Z towards +X.
 fn bearing(b: f64) -> DVec3 {
@@ -1133,7 +1139,11 @@ fn run(
                             let broad = 1.2 * (1.0 - 0.92 * (foot + 0.2 * (1.0 - foot)));
                             let off = (up - 0.35) / 0.75;
                             let dome = broad * (1.0 - off * off).max(0.0).sqrt();
-                            let spire = 1.0 - 0.97 * at;
+                            let spire = if p.keeps_lead() {
+                                double::pow(1.0 - double::pow(at, SPIRE), 1.0 / SPIRE)
+                            } else {
+                                1.0 - 0.97 * at
+                            };
                             (spire + old.rounding * (dome - spire))
                                 * vigour.range(0.78, 1.12)
                                 * years[((i + 1) * tiers - 1) / grown]

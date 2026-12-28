@@ -69,9 +69,10 @@ impl Wood {
     }
 
     /// How open it is round a stem `height` tall at `at`, as
-    /// [`Individual::open`], and the level way out of its neighbours' shade,
-    /// 0 to 1 long.
-    fn open(&self, at: Vec2, height: f32) -> (f32, Vec2) {
+    /// [`Individual::open`] of a plant that clears its stem as fast as
+    /// `clears` ([`Plant::clears`]), and the level way out of its neighbours'
+    /// shade, 0 to 1 long.
+    fn open(&self, at: Vec2, height: f32, clears: f32) -> (f32, Vec2) {
         let reach = height.min(self.side);
         let [cx, cy] = (at / self.side).floor().as_ivec2().to_array();
         // The nearest on each side: a stem with none on one stands at an edge.
@@ -93,10 +94,12 @@ impl Wood {
             }
         }
         let share = 1.0 / SIDES as f32;
-        let open = near.map(|(d, _)| share * (1.0 - exp(-2.6 * d / height)));
+        let open = near.map(|(d, _)| 1.0 - exp(-clears * d / height));
+        // Its limbs live as low as its lightest side lets them.
+        let light = open.into_iter().fold(0.0, f32::max);
         let out = near.map(|(d, to)| to * (d / reach - 1.0));
         (
-            open.iter().sum(),
+            0.5 * (light + share * open.iter().sum::<f32>()),
             out.iter().sum::<Vec2>().clamp_length_max(1.0),
         )
     }
@@ -171,7 +174,7 @@ pub(super) fn settle(
         let size = (scale.x * scale.y * scale.z).max(1e-9).cbrt();
         let round = stem(kind)
             .filter(|_| upright(q))
-            .map(|h| wood.open(at.xz(), h * scale.y));
+            .map(|h| wood.open(at.xz(), h * scale.y, set[0].plant.clears() as f32));
         let seed = mix64(
             (u64::from(at.x.to_bits()) << 32 | u64::from(at.z.to_bits())) ^ (kind as u64) << 17,
         );

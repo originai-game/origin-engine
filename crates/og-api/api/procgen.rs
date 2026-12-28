@@ -4381,11 +4381,13 @@ pub struct PlantDesc {
     pub canopy: PlantCanopy,
     /// Branching habit (deciduous, evergreen or rosette).
     pub growth: PlantGrowth,
-    /// Metres between it and its neighbours, of its own height, in the stand it grew up in: their shade kills its lower limbs and leaves a clear stem under the crown. A 13 m conifer keeps limbs on the upper 45% of its height at 3 m, 70% at 6 m. 0: it stood alone and keeps them to the ground. Applies to named kinds too.
+    /// Metres between it and its neighbours, of its own height, in the stand it grew up in: their shade kills its lower limbs and leaves a clear stem under the crown. A 13 m pine keeps limbs on the upper 45% of its height at 3 m, 70% at 6 m; a fir or a spruce, which bear more shade, on 55% and 80%. 0: it stood alone and keeps them to the ground. Applies to named kinds too.
     #[og::min(0)]
     #[og::max(200)]
     #[og::unit(m)]
     pub stand: f32,
+    /// Whether it bears deep shade. Two things follow. Among neighbours (`stand`) its low limbs live on: 5 m from them a tree 16 m tall keeps limbs on about 67% of its height, one that does not on 56%. And a conifer (`growth` evergreen, `veteran.rounding` 0) keeps its pointed top and full spire however old it grows, where another's old ones round off. Left out: true of the kinds fir and spruce, false of every other plant; write true for a conifer of your own that grows as they do, a hemlock or a yew, false for a fir or spruce that thins like a pine. Applies to named kinds too.
+    pub shadeTolerant: Option<bool>,
     /// What a long life did to it. Applies to named kinds too; refused for a rosette and authored branches.
     pub veteran: PlantVeteranDesc,
     /// Which way it grew. Applies to named kinds too.

@@ -12,6 +12,8 @@ input!(Plant {
     /// Metres to its neighbours in the stand it grew up in, whose shade cleared its lower stem; 0: it stood alone.
     #[schemars(range(min = 0, max = 200), extend("x-og-unit" = "m"))]
     stand: Option<f64>,
+    /// Whether it bears deep shade. Two things follow. Among neighbours (`stand`, and where a file.scatter stands it) its low limbs live on: 5 m from them a tree 16 m tall keeps limbs on about 67% of its height, one that does not on 56%. And a conifer (`growth` evergreen, `veteran.rounding` 0) keeps its pointed top and full spire however old it grows, where another's old ones round off. Left out: true of the kinds fir and spruce, false of every other plant; write true for a conifer of your own that grows as they do, a hemlock or a yew, false for a fir or spruce that thins like a pine.
+    shade_tolerant: Option<bool>,
     /// What a long life did to it.
     veteran: Option<Veteran>,
     /// What light from one side and a slope made of its shape.
