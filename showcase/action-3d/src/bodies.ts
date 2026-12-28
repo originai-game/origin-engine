@@ -27,7 +27,7 @@ export function spawnBody(world: World, model: string, name: string, position: V
     must(world.insert(f, og.FootLock, { skeleton: e, foot: jointIndex(anim, foot), groundReach: 0.35, pelvisDrop: 0.12, release: 0.12, maxDistance: 0.45 }));
   }
   const rig = must(og.physics.ragdollRigFromSkeleton(world, anim.skeleton, RAGDOLL_JOINTS.map((n) => jointIndex(anim, n))));
-  must(world.insert(e, og.Ragdoll, { boneMask: RAGDOLL_JOINTS.map((_, i) => i), weight: 0, blendTime: 0.12, mass: 70, thickness: 0.3, jointLimit: 0.8, damping: 1.2, layers: 0, mask: 0 }));
+  must(world.insert(e, og.Ragdoll, { boneMask: RAGDOLL_JOINTS.map((_, i) => i), weight: 0, blendTime: 0.12, mass: 70, thickness: 0.3, damping: 1.2, layers: 0, mask: 0 }));
   must(og.physics.setRagdollRig(world, e, rig));
   return e;
 }

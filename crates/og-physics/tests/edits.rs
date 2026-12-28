@@ -397,7 +397,6 @@ fn ragdolls_activate_drive_tune_and_restore_in_both_profiles() {
         let mut tuned = w.get::<Ragdoll>(pair[1]).unwrap();
         tuned.mass *= 2.0;
         tuned.thickness *= 0.8;
-        tuned.joint_limit = 0.5;
         w.insert(pair[1], tuned).unwrap();
         w.step().unwrap();
         assert!(

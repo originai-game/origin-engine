@@ -18,8 +18,10 @@ pub struct RagdollBone {
     pub mass: f32,
     /// Capsule (0), box (1), or sphere (2).
     pub shape: u32,
-    /// Cone/twist (0) or hinge (1), about the bone's axis.
+    /// Cone/twist (0) or hinge (1).
     pub joint_kind: u32,
+    /// Rest-local cone axis; zero uses the collider axis.
+    pub twist_axis: Vec3,
     /// Hinge axis in the bone's rest-local frame; required for a hinge.
     pub hinge_axis: Vec3,
     /// Swing half-angle; zero disables the per-bone cone limit.
@@ -626,6 +628,7 @@ impl PhysicsSystem {
                 && b.mass >= 0.0
                 && b.shape <= 2
                 && b.joint_kind <= 1
+                && b.twist_axis.is_finite()
                 && b.hinge_axis.is_finite()
                 && (b.joint_kind != 1 || b.hinge_axis.length_squared() > 0.0)
                 && b.swing.is_finite()

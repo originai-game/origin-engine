@@ -566,16 +566,6 @@ pub struct Ragdoll {
     /// A bone capsule's radius as a fraction of its length.
     #[reflect(min = 0.01, max = 1, default = 0.22, tunable)]
     pub thickness: f32,
-    /// How far each joint bends from the rest pose.
-    #[reflect(
-        name = "jointLimit",
-        min = 0,
-        max = 3.1,
-        unit = "rad",
-        default = 0.9,
-        tunable
-    )]
-    pub joint_limit: f32,
     /// How much of their motion the bones lose per second.
     #[reflect(min = 0, max = 20, unit = "1/s", default = 0.6, tunable)]
     pub damping: f32,
@@ -599,7 +589,6 @@ impl Default for Ragdoll {
             blend_time: 0.25,
             mass: 60.0,
             thickness: 0.22,
-            joint_limit: 0.9,
             damping: 0.6,
             impulse: Vec3::ZERO,
             blend: 0.0,
