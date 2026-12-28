@@ -1542,7 +1542,9 @@ pub enum ReflectionProbeMode {
 #[og::column(array = Uint32Array, stride = 1, value = ReflectionProbeMode)]
 pub struct ReflectionProbeMode;
 
-/// A local reflection: a cube of what is around the entity's position, sampled by every lit surface inside its box with box projection (a room's walls reflect where they are, not at infinity), fading into the environment map over og.Volume.fade past the box's faces. The box is the og.Volume on its entity, as the world's axes bound it; none: everywhere, as at infinity. Overlapping probes: the smallest wins. The cube is rendered from the probe's position without it and without the probes' own reflections, and holds the light as it reaches surfaces.
+/// A local reflection of a room or alcove. Put the probe near the centre and fit og.Volume to the walls. A bright lamp close to the probe projects onto the box face: in a long box its reflection can cover the floor. For wet ground outdoors start with the screen reflections of og.PostEffects.ssr; add a probe for each sheltered space that needs reflections from outside the view.
+///
+/// Every lit surface inside the box samples a cube captured at the entity, projected onto the box and fading into the environment over og.Volume.fade past its faces. The world axes bound the volume; without one the reflection is everywhere, at infinity. The smallest overlapping probe wins. The capture leaves out the probe itself and reflections from other probes.
 #[og::component]
 pub struct ReflectionProbe {
     /// The side of each cube face in texels; it is rounded to a power of two.
