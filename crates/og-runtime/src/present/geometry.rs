@@ -72,6 +72,8 @@ pub(crate) struct GeoState {
     pub(crate) grooms: HashMap<usize, groom::Coat>,
     /// The coats models came with that no frame has drawn yet.
     pub(crate) ungrown: HashMap<MeshHandle, og_bundle::runtime::CookedCoat>,
+    /// Those drawn with fewer, wider strands where they look small.
+    pub(crate) thinned: HashMap<MeshHandle, Thinned>,
     /// The coarser levels of clustered meshes that nothing has drawn as
     /// meshes yet ([`Unmade`]).
     pub(crate) unmade: HashMap<MeshHandle, Unmade>,

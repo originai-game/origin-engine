@@ -400,9 +400,11 @@ pub(crate) fn posed_model(
 ) -> bool {
     let physics = rs.draw.physics.clone();
     let engine = rs.draw.engine;
+    let height = rs.backend.as_ref().map_or(1, |b| b.size().1) as f32;
     let RenderState {
         scene,
         fx,
+        geo,
         atmo,
         interp,
         motion,
@@ -642,10 +644,12 @@ pub(crate) fn posed_model(
                 fx.skinned_of.push(entity);
             }
             None => {
+                let transform = world_matrix * local();
+                let mesh = geo.coat_shown(scene, height, mesh, &transform);
                 scene.objects.instances.push(og_render::Instance {
                     mesh,
                     material,
-                    transform: world_matrix * local(),
+                    transform,
                     material_layer: None,
                     fx: look.fx,
                     cast_shadows: look.cast,
@@ -1105,7 +1109,7 @@ pub(crate) fn crowd_model(
     let world_matrix = world_matrix * Mat4::from_scale(crowd.own.scale);
     let mut look = look;
     look.fx.tint *= crowd.own.tint;
-    let RenderState { scene, fx, .. } = rs;
+    let RenderState { scene, fx, geo, .. } = rs;
     if crowd.skeleton == 0 || !fx.models.contains_key(&asset) {
         return false;
     }
@@ -1342,10 +1346,12 @@ pub(crate) fn crowd_model(
                 }
                 let hung = nodes.and_then(|n| *hung.get(n[k])?);
                 let local = hung.map_or(local, |(joint, bind)| carried(joint) * bind * local);
+                let transform = world_matrix * local;
+                let mesh = geo.coat_shown(scene, height, mesh, &transform);
                 scene.objects.instances.push(og_render::Instance {
                     mesh,
                     material,
-                    transform: world_matrix * local,
+                    transform,
                     material_layer: None,
                     fx,
                     cast_shadows: look.cast,

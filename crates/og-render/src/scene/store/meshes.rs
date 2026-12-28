@@ -265,13 +265,37 @@ impl RenderScene {
     /// no triangles; [`RenderScene::set_mesh`] makes it an ordinary mesh
     /// again. False for a bad handle or a skinned or morphed mesh.
     pub fn set_strands(&mut self, handle: MeshHandle, groom: &crate::Groom) -> bool {
+        self.set_strands_of(handle, groom, groom.coat().clone())
+    }
+
+    /// Draws `groom` as [`Self::set_strands`] does, for where `every` of its
+    /// strands side by side show as one: one for so many, as wide as
+    /// they are together. Gives that width (m).
+    pub fn set_thinned_strands(
+        &mut self,
+        handle: MeshHandle,
+        groom: &crate::Groom,
+        every: u32,
+    ) -> f32 {
+        let coat = groom.coat().thinned(every);
+        let width = coat.width;
+        self.set_strands_of(handle, groom, coat.into());
+        width
+    }
+
+    fn set_strands_of(
+        &mut self,
+        handle: MeshHandle,
+        groom: &crate::Groom,
+        coat: std::sync::Arc<crate::strands::StrandCoat>,
+    ) -> bool {
         let points = crate::strands::points(groom);
         if !self.set_mesh(handle, points) {
             return false;
         }
         self.mesh_encodings[handle.index()] = VertexEncoding::Full;
         self.mesh_strands[handle.index()] = Some(crate::strands::StrandDraw {
-            coat: groom.coat().clone(),
+            coat,
             capsules: groom.capsules().to_vec(),
             water: groom.water().to_vec(),
             rests: groom.rests(),

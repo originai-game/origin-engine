@@ -22,6 +22,8 @@ pub struct StrandCoat {
     /// How many guides move it, and the edges along each and each strand.
     pub(crate) guides: u32,
     pub(crate) segments: u32,
+    /// How many of those edges a drawn one spans ([`Self::thinned`]).
+    pub(crate) spans: u32,
     pub(crate) width: f32,
     pub(crate) clump: f32,
     /// Where along a strand its pigment starts to turn into its tip's; 1 for
@@ -124,10 +126,36 @@ impl StrandCoat {
 
     pub(crate) fn indices(&self) -> Vec<u32> {
         let row = 2 * (self.segments + 1);
+        let edges = (0..self.segments).step_by(self.spans as usize);
         (0..self.hairs.len() as u32)
-            .flat_map(|h| (0..self.segments).map(move |j| h * row + 2 * j))
-            .flat_map(|v| [v, v + 1, v + 2, v + 2, v + 1, v + 3])
+            .flat_map(|h| edges.clone().map(move |j| (h, j)))
+            .flat_map(|(h, j)| {
+                let end = (j + self.spans).min(self.segments);
+                let [v, w] = [j, end].map(|j| h * row + 2 * j);
+                [v, v + 1, w, w, v + 1, w + 1]
+            })
             .collect()
+    }
+
+    /// The coat as it looks from where `every` strands side by side show
+    /// as one: one of so many, as wide as they were together, hiding as
+    /// much and standing for as much skin. (Roots lie in no order.)
+    pub(crate) fn thinned(&self, every: u32) -> Self {
+        let share = every as f32;
+        Self {
+            // By the square root: a strand stays as long as it is wide.
+            spans: every.isqrt().clamp(1, self.segments.div_ceil(3)),
+            width: self.width * share,
+            skin: self.skin * share,
+            hairs: (self.hairs.iter().step_by(every as usize))
+                .map(|h| Hair {
+                    // In widths: it strays as far.
+                    flyaway: h.flyaway / share,
+                    ..*h
+                })
+                .collect(),
+            ..*self
+        }
     }
 
     /// The coat as strands.wgsl reads it.
@@ -921,6 +949,57 @@ mod tests {
             }
         }
         assert!(touched > 100, "{touched}");
+    }
+
+    /// Seen from afar a coat of fewer strands hides as much of the skin, over
+    /// the same of it and as far out, as all of them do: fewer that are no wider
+    /// would go bald, and wider ones that stray by their width would bristle.
+    #[test]
+    fn a_thinned_coat_covers_what_the_whole_one_does() {
+        let scalp = Scalp {
+            positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
+            indices: vec![0, 1, 2],
+            colors: vec![],
+        };
+        let groom = Groom::new(&scalp, &style(40, 32_000, 7)).unwrap();
+        let eye = Vec3::new(0.3, 0.3, 40.0);
+        let seen = |coat: Arc<StrandCoat>| {
+            let draw = StrandDraw {
+                coat,
+                capsules: vec![],
+                water: groom.water().to_vec(),
+                rests: true,
+            };
+            let mesh = ribbons(&draw, &points(&groom), eye);
+            let (mut area, mut middle, mut out) = (0.0, Vec3::ZERO, 0.0);
+            for t in mesh.indices.as_chunks::<3>().0 {
+                let [a, b, c] = t.map(|i| Vec3::from(mesh.vertices[i as usize].position));
+                let own = 0.5 * (b - a).cross(c - a).length();
+                let at = (a + b + c) / 3.0;
+                area += own;
+                middle += at * own;
+                out += at.z * at.z * own;
+            }
+            (area, middle / area, (out / area).sqrt(), mesh.indices.len())
+        };
+        let whole = seen(groom.coat().clone());
+        for every in [4, 16, 64] {
+            let few = seen(groom.coat().thinned(every).into());
+            assert!(
+                (few.0 / whole.0 - 1.0).abs() < 0.05,
+                "{} {}",
+                few.0,
+                whole.0
+            );
+            assert!(few.1.distance(whole.1) < 0.03, "{} {}", few.1, whole.1);
+            assert!(
+                (few.2 / whole.2 - 1.0).abs() < 0.05,
+                "{} {}",
+                few.2,
+                whole.2
+            );
+            assert!(few.3 * every as usize <= whole.3);
+        }
     }
 
     /// The box culling and the strands' grid use holds every strand of a coat,
