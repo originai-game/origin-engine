@@ -255,8 +255,15 @@ fn cs_gi_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   let ortho = fxp.cam.y > 0.5;
   let n0 = g0.yzw;
+  // How far a texel's point lies along the centre's normal, the projection's
+  // inverse written out: linear in its place on the screen (`along` at the
+  // centre, `per` a texel), times its depth under a perspective camera.
+  let unproject = 1.0 / vec2<f32>(fxp.proj[0][0], fxp.proj[1][1]);
+  let centre = select(vec2<f32>(fxp.proj[2][0], fxp.proj[2][1]), -vec2<f32>(fxp.proj[3][0], fxp.proj[3][1]), ortho);
   let uv0 = gi_uv(q * gi_divisor());
-  let p0 = view_point(fxp.inv_proj, uv0, g0.x);
+  let along = dot(n0.xy, (vec2<f32>(uv0.x * 2.0 - 1.0, 1.0 - uv0.y * 2.0) + centre) * unproject);
+  let per = n0.xy * unproject * vec2<f32>(2.0, -2.0) * fxp.screen.zw * f32(gi_divisor());
+  let plane0 = along * select(g0.x, 1.0, ortho) - n0.z * g0.x;
   let foot = gi_footprint(g0.x);
   let y0 = rgb_to_ycocg(c0.gba);
   let luma_scale = GI_SIGMA_LUMA * sqrt(var0.x) + 0.05 * abs(y0.x) + 1e-6;
@@ -281,8 +288,8 @@ fn cs_gi_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
       if (is_sky_depth(gt.x)) { continue; }
       // On the centre's surface: within the footprint of the taps between
       // them from its plane, and turned its way.
-      let pt = view_point(fxp.inv_proj, gi_uv(t * gi_divisor()), gt.x);
-      let plane = abs(dot(n0, pt - p0)) / (foot * max(length(vec2<f32>(o)), 1.0) + 0.002 * g0.x);
+      let off = (along + dot(per, vec2<f32>(o))) * select(gt.x, 1.0, ortho) - n0.z * gt.x - plane0;
+      let plane = abs(off) / (foot * max(length(vec2<f32>(o)), 1.0) + 0.002 * g0.x);
       let wn = pow(max(dot(n0, gt.yzw), 0.0), GI_NORMAL_POWER);
       let geo = gi_kernel(i) * gi_kernel(j) * exp(-plane) * wn;
       if (geo < 1e-5) { continue; }
