@@ -37,13 +37,13 @@ pub(crate) struct Joint {
 }
 
 #[derive(Default)]
-pub(super) struct Rows {
+pub(crate) struct Rows {
     pub follows: Vec<FollowRow>,
     pub joints: Vec<JointShapesRow>,
     pub samples: Vec<[f32; 3]>,
 }
 
-pub(super) fn read(doc: &gltf::Document, indices: &[u32]) -> Result<Rows, CookError> {
+pub(crate) fn read(doc: &gltf::Document, indices: &[u32]) -> Result<Rows, CookError> {
     let Some(v) = doc.extension_value(EXTENSION) else {
         return Ok(Rows::default());
     };

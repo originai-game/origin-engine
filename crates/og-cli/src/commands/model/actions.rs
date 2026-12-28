@@ -541,6 +541,45 @@ impl Action for FaceAction {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SkeletonReq {
+    /// Source GLB or glTF without a skeleton, standing on its feet and facing +Z, in metres.
+    pub input: String,
+    /// JSON with what a model import's `skeleton` takes: body, joints, parts, hem, bones. Absent, all is measured.
+    pub spec: Option<String>,
+    pub out: String,
+}
+
+pub struct SkeletonAction;
+impl Action for SkeletonAction {
+    type Req = SkeletonReq;
+    type Resp = Value;
+    const NAME: &'static str = "process.skeleton";
+    const CLI_PATH: &'static str = "process skeleton";
+    const SUMMARY: &'static str = "Give a model without bones a measured skeleton and skin weights, as `skeleton: {}` on its import does. `notes` prints the joints; `skinStretch` the largest edge stretch in each stress pose. Example: og process skeleton hero.glb --out rigged.glb";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = ProcessDecimateAction::POSITIONALS;
+    fn run(&self, ctx: &ProjectCtx, req: SkeletonReq) -> Result<ActionOutput<Value>, OgCliError> {
+        use super::source::{Files, Local};
+        super::execute(ctx, &[], || {
+            let spec = match &req.spec {
+                Some(path) => Local.read(&ctx.resolve_caller_path(path))?,
+                None => b"{}".to_vec(),
+            };
+            let spec = serde_json::from_slice(&spec).map_err(|e| {
+                super::Failure::Usage(format!("{}: {e}", req.spec.as_deref().unwrap_or("{}")))
+            })?;
+            super::source::edit(
+                &Local,
+                &ctx.resolve_caller_path(&req.input),
+                &ctx.resolve_caller_path(&req.out),
+                og_cook::cook::asset::Edit::Skeleton(&spec),
+            )
+        })
+    }
+}
+
 pub struct RelaxSkinAction;
 impl Action for RelaxSkinAction {
     type Req = EditModelReq;

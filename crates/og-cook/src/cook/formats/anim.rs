@@ -221,6 +221,11 @@ impl AnimSettings {
         !(self.libraries.is_empty() && self.mirrors.is_empty() && self.moves.is_empty())
     }
 
+    /// Whether the import gives the model clips its file has not.
+    pub(crate) fn has_clips(&self) -> bool {
+        !self.clips.is_empty() || self.adds_clips()
+    }
+
     pub fn describe(&self) -> String {
         let mut s = format!(
             "rate {} resample f64 skin u16x4/unorm16x4 morph f32 sparse codec meshopt-v1 samples {}",
@@ -588,13 +593,14 @@ fn read_channels(
 
 pub(super) const STRESS_SAMPLES: usize = 17;
 
-/// Bounded samples for explicit weight repair. Use the importer's sampler so
-/// cubic rotations and stepped tracks match the clip that will be played.
+/// Each clip's name and bounded samples, for explicit weight repair. Use the
+/// importer's sampler so cubic rotations and stepped tracks match the clip
+/// that will be played.
 pub(super) fn stress_frames(
     src: &GltfSource,
     new_index: &[u32],
     skeleton: &og_anim::SkeletonAsset,
-) -> Result<Vec<Vec<og_core::glam::Mat4>>, String> {
+) -> Result<Vec<(String, Vec<og_core::glam::Mat4>)>, String> {
     use og_core::glam::{Quat, Vec3};
     let mut frames = Vec::new();
     for anim in src.doc.animations() {
@@ -630,7 +636,9 @@ pub(super) fn stress_frames(
                     _ => unreachable!(),
                 }
             }
-            frames.push(skeleton.model_matrices(&pose));
+            skeleton.follow(&mut pose);
+            let name = anim.name().unwrap_or("").to_owned();
+            frames.push((name, skeleton.model_matrices(&pose)));
         }
     }
     Ok(frames)
@@ -1116,7 +1124,31 @@ pub(crate) fn resampled(
         .map_err(|e| CookError(e.to_string()))
 }
 
-pub(crate) fn additional_clips(
+/// The clips an import gives a model that its file has not: the authored
+/// ones, then what [`additional_clips`] makes.
+pub(crate) fn given_clips(
+    source: &Source,
+    settings: &AnimSettings,
+    rigs: &Rigs,
+) -> Result<Vec<og_anim::ClipAsset>, CookError> {
+    let src = source.gltf.as_ref().expect("imported model");
+    let mesh = MeshOptions::default();
+    let exact = AnimSettings {
+        compress: false,
+        ..settings.clone()
+    };
+    let (blob, _) = cook_with(src, &source.bytes, &mesh, &exact, 0, &[], None)?;
+    let own = og_anim::cooked::CookedAnimation::from_bytes("model#anim", &blob)
+        .map_err(|e| CookError(e.to_string()))?;
+    let mut clips = own.clips;
+    clips.retain(|c| settings.clips.iter().any(|a| a.name == c.name));
+    if settings.adds_clips() {
+        clips.extend(additional_clips(source, &mesh, settings, rigs)?.0);
+    }
+    Ok(clips)
+}
+
+fn additional_clips(
     source: &Source,
     mesh: &MeshOptions,
     settings: &AnimSettings,
@@ -1139,7 +1171,14 @@ pub(crate) fn additional_clips(
     let target_map = if settings.libraries.is_empty() && settings.moves.is_empty() {
         None
     } else {
-        Some(humanoid(rigs, settings.rig.as_deref(), &own.skeleton).map_err(CookError)?)
+        if model::skeleton::beast(src) {
+            return Err(CookError("animation.libraries and moves play on a person, and `skeleton` gave this model an animal's or its author's own bones: move it with og.Gait, or clips made for those bones".into()));
+        }
+        let map = humanoid(rigs, settings.rig.as_deref(), &own.skeleton).map_err(CookError)?;
+        if src.doc.skins().next().is_none() && map.node("hips").is_none() {
+            return Err(CookError("animation.libraries and moves need a skeleton, and this model has no bones: add `skeleton: {}` to its import, which measures one and binds the mesh to it".into()));
+        }
+        Some(map)
     };
     for lib in &settings.libraries {
         let target_map = target_map.as_ref().expect("a library has a target map");

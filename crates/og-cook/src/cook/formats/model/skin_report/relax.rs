@@ -1,7 +1,10 @@
 //! Local Jacobi relaxation on position-welded adjacency. Ordered groups,
 //! neighbours and joint tie breaks make the same input produce the same weights.
+//! Vertices of different `parts` are not welded: where the cook cut an arm
+//! from the coat it touched, their rims stay two. Weights the cook made are
+//! smooth already: only [`project`] works on them.
 
-use super::{Pose, Vec3, stretch_threshold, stretched};
+use super::{FLOOR, Pose, Vec3, stretch_threshold, stretched};
 use std::collections::{BTreeMap, BTreeSet};
 
 // Trace each free hem along welded edges, not the model's X axis: a pleat
@@ -11,6 +14,7 @@ pub(super) fn separate_cuffs(
     indices: &[u32],
     binding: &super::Binding,
     legs: [(usize, Vec3, Vec3); 2],
+    parts: &[u8],
     joints: &[[u16; 4]],
     weights: &mut [[f32; 4]],
 ) {
@@ -33,7 +37,7 @@ pub(super) fn separate_cuffs(
             .transform_point3(p)
             .to_array()
             .map(|x| (f64::from(x) * 1e5).round() as i64);
-        if let Some(j) = seam.insert(key, i) {
+        if let Some(j) = seam.insert((parts[i], key), i) {
             links[i].push(j);
             links[j].push(i);
         }
@@ -51,7 +55,7 @@ pub(super) fn separate_cuffs(
     let damaged: BTreeSet<_> = binding
         .poses
         .iter()
-        .flat_map(|pose| stretched(positions, indices, joints, weights, pose))
+        .flat_map(|pose| stretched(positions, indices, joints, weights, pose, FLOOR))
         .flat_map(|(t, _, _)| &indices[t * 3..t * 3 + 3])
         .copied()
         .collect();
@@ -104,6 +108,7 @@ pub(super) fn separate_cuffs(
 pub(super) fn relax(
     positions: &[Vec3],
     indices: &[u32],
+    parts: &[u8],
     palettes: &[&Pose],
     joints: &mut [[u16; 4]],
     weights: &mut [[f32; 4]],
@@ -112,7 +117,7 @@ pub(super) fn relax(
         palettes
             .iter()
             .map(|p| {
-                stretched(positions, indices, js, ws, p)
+                stretched(positions, indices, js, ws, p, FLOOR)
                     .into_iter()
                     .map(|e| e.0)
                     .collect()
@@ -125,28 +130,13 @@ pub(super) fn relax(
     }
     let mut best = (joints.to_vec(), weights.to_vec());
     let mut best_counts: Vec<_> = found.iter().map(Vec::len).collect();
-    // Five decimal places matches the source-position seam weld used by the
-    // authoring repair; do not weld by normals or UVs (those split seams).
-    let mut groups = BTreeMap::new();
-    let weld: Vec<_> = positions
-        .iter()
-        .map(|p| {
-            let key = palettes[0]
-                .bind
-                .transform_point3(*p)
-                .to_array()
-                .map(|v| (f64::from(v) * 100_000.0).round() as i64);
-            let next = groups.len();
-            *groups.entry(key).or_insert(next)
-        })
-        .collect();
-    let mut near = vec![BTreeSet::new(); groups.len()];
+    let (weld, groups) = welded(positions, parts, palettes[0]);
+    let mut near = vec![BTreeSet::new(); groups];
     for t in indices.as_chunks::<3>().0 {
-        let ids = t.map(|v| weld[v as usize]);
-        for a in ids {
-            for b in ids {
-                if a != b {
-                    near[a].insert(b);
+        for a in t.map(|v| v as usize) {
+            for b in t.map(|v| v as usize) {
+                if weld[a] != weld[b] {
+                    near[weld[a]].insert(weld[b]);
                 }
             }
         }
@@ -159,8 +149,8 @@ pub(super) fn relax(
         .copied()
         .max()
         .map_or(0, |j| j as usize + 1);
-    let mut dense = vec![vec![0.0f32; count]; groups.len()];
-    let mut counts = vec![0; groups.len()];
+    let mut dense = vec![vec![0.0f32; count]; groups];
+    let mut counts = vec![0; groups];
     for ((&g, js), ws) in weld.iter().zip(joints.iter()).zip(weights.iter()) {
         counts[g] += 1;
         for (&j, &w) in js.iter().zip(ws) {
@@ -263,25 +253,138 @@ pub(super) fn relax(
     }
     joints.copy_from_slice(&best.0);
     weights.copy_from_slice(&best.1);
-    // A pleat joining two dense fans can stretch even when every vertex
-    // already equals its neighbours' mean. Project the strained edges in
-    // posed space, sharing the correction across all copies of a UV seam.
-    let mut members = vec![Vec::new(); groups.len()];
-    for (i, &g) in weld.iter().enumerate() {
-        members[g].push(i);
-    }
+    let mut incident = vec![Vec::new(); groups];
     let triangles = indices.as_chunks::<3>().0;
-    let mut incident = vec![Vec::new(); groups.len()];
     for (id, t) in triangles.iter().enumerate() {
         for &i in t {
             incident[weld[i as usize]].push(id);
         }
     }
-    let mut active: BTreeSet<_> = touched
+    let active = touched
         .iter()
         .flat_map(|&g| incident[g].iter().copied())
         .collect();
-    for pass in 0..48 {
+    let held = vec![false; groups];
+    let surface = Surface {
+        positions,
+        triangles,
+        weld: &weld,
+        incident: &incident,
+        held: &held,
+        floor: FLOOR,
+    };
+    strain(&surface, active, palettes, 48, joints, weights);
+    if bad(joints, weights)
+        .iter()
+        .zip(best_counts)
+        .any(|(ids, n)| ids.len() > n)
+    {
+        joints.copy_from_slice(&best.0);
+        weights.copy_from_slice(&best.1);
+    }
+}
+
+/// Where a vertex is bound. Five decimal places matches the source-position
+/// seam weld used by the authoring repair; do not weld by normals or UVs
+/// (those split seams).
+pub(super) fn place(p: Vec3, pose: &Pose) -> [i64; 3] {
+    pose.bind
+        .transform_point3(p)
+        .to_array()
+        .map(|v| (f64::from(v) * 100_000.0).round() as i64)
+}
+
+/// Vertices at one place in one part move as one.
+fn welded(positions: &[Vec3], parts: &[u8], pose: &Pose) -> (Vec<usize>, usize) {
+    let mut groups = BTreeMap::new();
+    let weld = positions
+        .iter()
+        .zip(parts)
+        .map(|(p, part)| {
+            let key = place(*p, pose);
+            let next = groups.len();
+            *groups.entry((part, key)).or_insert(next)
+        })
+        .collect();
+    (weld, groups.len())
+}
+
+/// Brings every edge of a skin the cook made to what [`super::stretch_threshold`]
+/// allows over `floor`. What lies on another primitive's vertex, at `seams`,
+/// keeps its weights, or the two would part.
+pub(super) fn project(
+    positions: &[Vec3],
+    indices: &[u32],
+    parts: &[u8],
+    palettes: &[&Pose],
+    seams: &BTreeSet<[i64; 3]>,
+    floor: f32,
+    (joints, weights): (&mut [[u16; 4]], &mut [[f32; 4]]),
+) {
+    let Some(pose) = palettes.first() else {
+        return;
+    };
+    let (weld, groups) = welded(positions, parts, pose);
+    let triangles = indices.as_chunks::<3>().0;
+    let mut incident = vec![Vec::new(); groups];
+    for (id, t) in triangles.iter().enumerate() {
+        for &i in t {
+            incident[weld[i as usize]].push(id);
+        }
+    }
+    let mut held = vec![false; groups];
+    for (&p, &g) in positions.iter().zip(&weld) {
+        held[g] = seams.contains(&place(p, pose));
+    }
+    let surface = Surface {
+        positions,
+        triangles,
+        weld: &weld,
+        incident: &incident,
+        held: &held,
+        floor,
+    };
+    let all = (0..triangles.len()).collect();
+    // It ends by itself once every edge holds; a plate over a shoulder, whose
+    // few edges share a whole arm's turn, takes a few hundred.
+    strain(&surface, all, palettes, 1024, joints, weights);
+}
+
+struct Surface<'a> {
+    positions: &'a [Vec3],
+    triangles: &'a [[u32; 3]],
+    weld: &'a [usize],
+    /// Each welded vertex's triangles.
+    incident: &'a [Vec<usize>],
+    /// Welded vertices whose weights stay.
+    held: &'a [bool],
+    floor: f32,
+}
+
+/// A pleat joining two dense fans can stretch even when every vertex
+/// already equals its neighbours' mean. Project the strained edges in
+/// posed space, sharing the correction across all copies of a UV seam.
+fn strain(
+    surface: &Surface,
+    mut active: BTreeSet<usize>,
+    palettes: &[&Pose],
+    passes: usize,
+    joints: &mut [[u16; 4]],
+    weights: &mut [[f32; 4]],
+) {
+    let Surface {
+        positions,
+        triangles,
+        weld,
+        incident,
+        held,
+        floor,
+    } = surface;
+    let mut members = vec![Vec::new(); incident.len()];
+    for (i, &g) in weld.iter().enumerate() {
+        members[g].push(i);
+    }
+    for pass in 0..passes {
         let mut next = BTreeSet::new();
         for id in active {
             let tri = triangles[id].map(|i| i as usize);
@@ -293,7 +396,7 @@ pub(super) fn relax(
                     // release it so neighbouring tight edges can converge.
                     let rest = bind[a].distance(bind[b]);
                     let slack = (0.5 + pass as f32 / 64.).min(1.);
-                    let limit = rest + (stretch_threshold(rest) - rest) * slack;
+                    let limit = rest + (stretch_threshold(rest, *floor) - rest) * slack;
                     let (i, j) = (tri[a], tri[b]);
                     let p = |v: usize| pose.place(positions[v], &joints[v], &weights[v]);
                     let length = p(i).distance(p(j));
@@ -305,6 +408,10 @@ pub(super) fn relax(
                     let mix = (0.5 * (length - 0.92 * limit) / (length - rest)).min(0.5);
                     let pair = [(joints[i], weights[i]), (joints[j], weights[j])];
                     for (side, v) in [i, j].into_iter().enumerate() {
+                        let g = weld[v];
+                        if held[g] {
+                            continue;
+                        }
                         let mut row = BTreeMap::new();
                         for (k, (js, ws)) in pair.iter().enumerate() {
                             let scale = if k == side { 1. - mix } else { mix };
@@ -318,7 +425,6 @@ pub(super) fn relax(
                         if sum == 0. {
                             continue;
                         }
-                        let g = weld[v];
                         for &u in &members[g] {
                             joints[u] = std::array::from_fn(|s| slots.get(s).map_or(0, |x| x.0));
                             weights[u] =
@@ -333,13 +439,5 @@ pub(super) fn relax(
             break;
         }
         active = next;
-    }
-    if bad(joints, weights)
-        .iter()
-        .zip(best_counts)
-        .any(|(ids, n)| ids.len() > n)
-    {
-        joints.copy_from_slice(&best.0);
-        weights.copy_from_slice(&best.1);
     }
 }

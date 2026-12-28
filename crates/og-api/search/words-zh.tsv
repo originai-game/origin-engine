@@ -21,6 +21,10 @@
 动作	animation move
 骨骼	skeleton bone
 骨架	skeleton
+绑骨	auto rig
+蒙皮	skin weights
+刷权重	skin weights
+权重	weight
 关节	joint
 姿势	pose
 姿态	pose

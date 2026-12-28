@@ -42,6 +42,8 @@ mod navigation;
 mod pixel_effects;
 #[path = "template/rigs.rs"]
 mod rigs;
+#[path = "template/skeletons.rs"]
+mod skeletons;
 #[path = "template/skin.rs"]
 mod skin;
 #[path = "template/sounds.rs"]

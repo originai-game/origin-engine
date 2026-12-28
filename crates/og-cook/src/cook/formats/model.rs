@@ -32,6 +32,7 @@ mod primitive;
 pub(crate) mod process;
 mod shape;
 mod shared;
+pub(crate) mod skeleton;
 pub(crate) use shared::ModelFiles;
 pub(crate) mod skin_report;
 mod twigs;
@@ -1479,7 +1480,7 @@ fn plan_model<'a>(
         }
     }
     match anim_settings(s) {
-        Ok(a) if anim::wanted(g) || !a.clips.is_empty() => {
+        Ok(a) if anim::wanted(g) || a.has_clips() => {
             let deps = anim::dependencies(&assets_root(s), &a, cx.rigs, s);
             let motion = contract
                 .and_then(|c| c.motion.as_ref())
