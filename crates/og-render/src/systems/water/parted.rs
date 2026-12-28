@@ -462,6 +462,7 @@ fn slams(
             let share = ((falls - 1.0) / 4.0).clamp(0.0, 1.0) * (wide / 0.6).sqrt().min(1.0);
             let lofts = (thick / 0.5).max(1.0).powf(LOFTS);
             let velocity = (out * 0.6).extend(0.85).xzy() * ((1.5 * falls).min(12.0) * lofts);
+            let along = on * (spread.min(1.0) * wide).max(0.01);
             (share > 0.0).then(|| Throw {
                 kind: SLAMS + k as u64,
                 from: (c.centre + out * reach + on * (middle * wide))
@@ -470,17 +471,18 @@ fn slams(
                 velocity,
                 share,
                 radius: 0.0,
-                size: broad((2.5 * thick).sqrt(), velocity.y),
-                along: on * (spread.min(1.0) * wide).max(0.01),
+                size: broad(along, velocity.y),
+                along,
             })
         })
 }
 
-/// How broad the wisps of a hull's sheet are, that would be `size` of one high
-/// enough to hold them: it leaves the water at `up` (m/s).
-fn broad(size: f32, up: f32) -> f32 {
+/// How broad the wisps of a hull's sheet are that leaves all `along` (half of
+/// it) at `up` (m/s): so that as many of them make a whole one, however long and
+/// high it is.
+fn broad(along: Vec2, up: f32) -> f32 {
     let high = up * up / (2.0 * GRAVITY);
-    size.min(0.5 + high).max(0.4)
+    (0.8 * (2.0 * along.length() * high).sqrt()).max(0.4)
 }
 
 /// The rows of a draft's cells in from edge `k` (those of its first axis, on and
@@ -583,14 +585,15 @@ fn throws(c: &WaterCut, middle: Vec2) -> impl Iterator<Item = Throw> + use<> {
         // From the stem back along the shoulder that opens the water.
         let stem = front + across * (side * 0.25 * wide);
         let shoulder = front - way * (1.6 * wide).min(long) + across * (side * wide);
+        let along = (stem - shoulder) * 0.5;
         Throw {
             kind,
             from: ((stem + shoulder) * 0.5).extend(level).xzy(),
             velocity,
             share,
             radius: 0.0,
-            size: broad(0.7 * shoves, velocity.y),
-            along: (stem - shoulder) * 0.5,
+            size: broad(along, velocity.y),
+            along,
         }
     };
     let c = *c;
@@ -704,7 +707,9 @@ fn veil(drops: &ParticleEmitter, t: &Throw, share: f32, white: f32) -> ParticleE
             frequency: 0.7 / size,
             scroll: 0.3,
         },
-        align: ParticleAlign::Velocity { stretch: 0.09 },
+        align: ParticleAlign::Velocity {
+            stretch: 0.09 * t.size.max(1.0),
+        },
         soft_distance: 0.2,
         ..drops.clone()
     }
