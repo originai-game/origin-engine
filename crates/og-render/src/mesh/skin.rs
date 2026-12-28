@@ -396,19 +396,16 @@ impl BakedClip {
 
     /// Its palette at `frame`, blended as the shader blends it.
     pub fn palette(&self, frame: f32) -> Vec<Mat4> {
+        (0..self.joints).map(|j| self.joint(j, frame)).collect()
+    }
+
+    /// Joint `joint`'s matrix of [`Self::palette`].
+    pub fn joint(&self, joint: u32, frame: f32) -> Mat4 {
         let (k, t) = self.at(frame);
-        let j = self.joints as usize;
-        (0..j)
-            .map(|i| {
-                let a = self
-                    .frames
-                    .get(k * j + i)
-                    .copied()
-                    .unwrap_or(Mat4::IDENTITY);
-                let b = self.frames.get((k + 1) * j + i).copied().unwrap_or(a);
-                a * (1.0 - t) + b * t
-            })
-            .collect()
+        let at = |k| k * self.joints as usize + joint as usize;
+        let a = self.frames.get(at(k)).copied().unwrap_or(Mat4::IDENTITY);
+        let b = self.frames.get(at(k + 1)).copied().unwrap_or(a);
+        a * (1.0 - t) + b * t
     }
 }
 

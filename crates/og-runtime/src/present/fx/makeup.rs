@@ -155,6 +155,14 @@ impl Makeup {
         }
     }
 
+    /// The colour of part `k` of the body `d` was dealt; `None` where what
+    /// it wears hides the part.
+    pub fn bare(&self, d: &Dealt, k: usize) -> Option<Vec3> {
+        let name = (self.model(d, None).names.get(k)).map_or(UNNAMED, |&n| n);
+        let hidden = name != UNNAMED && d.hidden >> name & 1 == 1;
+        (!hidden).then(|| self.colour(d, name))
+    }
+
     /// The layer of `piece` (or the body) that takes `colour`. Two who are
     /// dealt the same parts of it share it, whatever else is hidden on them.
     fn layer(&self, makeup: u64, d: &Dealt, piece: Option<(u16, u16)>, colour: u8) -> LayerKey {

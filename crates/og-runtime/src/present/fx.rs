@@ -197,6 +197,10 @@ pub(crate) struct SkinnedModel {
     /// (its index), which a crowd's impostor covers
     /// (og.CrowdAnimation.impostorRadius -1).
     pub spheres: IdMap<u32, Option<(Vec3, f32)>>,
+    /// By skin, what each node hangs from
+    /// ([`og_anim::SkeletonAsset::joint_over`]): a crowd's bakes hold the
+    /// joints alone, and its rigid parts go with them.
+    pub hung: IdMap<u32, Vec<Option<(u32, Mat4)>>>,
 }
 
 /// The effect side of a render state.

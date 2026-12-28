@@ -1201,6 +1201,139 @@ fn incompatible_palette_and_unknown_crowd_clip_draw_the_static_model() {
     assert!(og_engine_destroy(engine));
 }
 
+/// Each rigid part a frame draws, beside where the joint of each crowd's
+/// members is, blended as `skin_storage.wgsl` blends it.
+type Carried = (Vec<og_core::glam::Mat4>, Vec<og_core::glam::Mat4>);
+struct Rigid(Rc<RefCell<Carried>>);
+impl RenderBackend for Rigid {
+    fn tier(&self) -> String {
+        "none".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        let objects = &scene.objects;
+        let at = |clip: u32, frame| objects.baked_clips[clip as usize].palette(frame)[0];
+        let joint = |m: &og_render::CrowdMember| {
+            let now = at(m.pose.clip, m.pose.frame);
+            let posed = m.fade.map_or(now, |f| {
+                at(f.clip, f.frame) * f.weight + now * (1.0 - f.weight)
+            });
+            m.transform * posed
+        };
+        let members = objects.crowds.iter().flat_map(|c| &c.members);
+        *self.0.borrow_mut() = (
+            objects.instances.iter().map(|i| i.transform).collect(),
+            members.map(joint).collect(),
+        );
+        Ok(())
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
+        None
+    }
+}
+
+/// Ways a crowd's rigid parts (a hat, a coat of hair) could fail: they stay
+/// where they were modelled, forget that the bone rests turned or that they
+/// hang from it through another node, part from the skin while clips blend,
+/// or show under what a makeup hides them with.
+#[test]
+fn a_crowds_rigid_parts_go_with_the_bone_they_hang_from() {
+    use og_core::glam::{Mat4, Quat, Vec3};
+    let root = super::temp::TempDir::new("crowd-rigid");
+    turning_triangle(&root);
+    let path = root.join("assets/body.gltf");
+    let mut doc: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    doc["materials"] = json!([{"name":"cloth"}, {"name":"felt"}]);
+    doc["meshes"][0]["primitives"][0]["material"] = json!(0);
+    doc["meshes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"primitives":[{"attributes":{"POSITION":0},"material":1}]}));
+    doc["nodes"] = json!([
+        {"name":"bone","translation":[0,1,0],"rotation":[0.6,0,0,0.8],"children":[2]},
+        {"mesh":0,"skin":0},
+        {"name":"socket","translation":[0,0.5,0],"children":[3]},
+        {"name":"hat","mesh":1,"translation":[0.5,0,0]},
+    ]);
+    std::fs::write(&path, doc.to_string()).unwrap();
+    let cooked = og_cook::cook_project(&root, &Default::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    set_hooks(Rc::new(Fetched::default()));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&encode(json!({"seed": 5}))));
+    let engine = og_engine_create(game, &encode(json!({"root": &*root}))).unwrap();
+    let drawn = Rc::new(RefCell::new(Carried::default()));
+    set_render_backend(engine, Some(Box::new(Rigid(drawn.clone())))).unwrap();
+    let body = og_load_gltf(engine, "base/body".into(), None).unwrap();
+    let rig = og_load_animation(engine, "base/body".into()).unwrap();
+    let stand = |more: Value| {
+        let e = og_world_spawn(engine, None).unwrap() as f64;
+        // Held at the clip's end: the bone a quarter turn about y.
+        let mut play = json!({"skeleton": rig.skeleton, "clip": rig.clips[0].clip,
+            "loop": false, "offset": 9, "variation": 0});
+        for (key, value) in more.as_object().unwrap() {
+            play[key] = value.clone();
+        }
+        for (name, fields) in [
+            ("og.Model", json!({"asset": body})),
+            ("og.CrowdAnimation", play),
+        ] {
+            og_world_insert(engine, e, name.into(), Some(&encode(fields))).unwrap();
+        }
+        e
+    };
+    let show = |ticks| {
+        assert!(og_engine_advance(engine, ticks).ok && og_engine_frame(engine, 0.0).ok);
+        drawn.borrow().clone()
+    };
+    let one = stand(json!({"fade": 1}));
+    let (hats, _) = show(1);
+    let bone = |turn| Mat4::from_rotation_translation(turn, Vec3::Y);
+    let hat = Mat4::from_translation(Vec3::new(0.5, 0.5, 0.0));
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let turned = bone(Quat::from_xyzw(0.0, half, 0.0, half)) * hat;
+    assert!(
+        turned
+            .w_axis
+            .abs_diff_eq(Vec3::new(0.0, 1.5, -0.5).extend(1.0), 1e-5)
+    );
+    assert_eq!(hats.len(), 1);
+    assert!(
+        hats[0].abs_diff_eq(turned, 1e-4),
+        "{} not {turned}",
+        hats[0]
+    );
+
+    // Half way into the rest pose it is on the skin, neither here nor there.
+    let rest = bone(Quat::from_xyzw(0.6, 0.0, 0.0, 0.8)) * hat;
+    og_world_set(
+        engine,
+        one,
+        "og.CrowdAnimation".into(),
+        &encode(json!({"clip": 0})),
+    )
+    .unwrap();
+    show(1);
+    let (hats, joints) = show(30);
+    // (The skin binds the bone at the model's origin.)
+    assert!(hats[0].abs_diff_eq(joints[0] * hat, 1e-4), "{}", hats[0]);
+    assert!(!hats[0].abs_diff_eq(rest, 0.1) && !hats[0].abs_diff_eq(turned, 0.1));
+    let (hats, _) = show(60);
+    assert!(hats[0].abs_diff_eq(rest, 1e-4), "{} not {rest}", hats[0]);
+
+    // One whose second coat hides the hat shows none.
+    let coat = json!({"bodies": [{"model": body}],
+        "slots": [{"name": "coat", "pieces": [{"model": body, "hides": ["felt"]}]}]});
+    let makeup = og_anim_crowd_makeup(engine, Some(&encode(coat))).unwrap();
+    stand(json!({"makeup": makeup}));
+    let (hats, joints) = show(1);
+    assert_eq!((hats.len(), joints.len()), (1, 3));
+    assert!(og_engine_destroy(engine));
+}
+
 /// A crowd's layers as the renderer gets them: each crowd's triangles, posed
 /// in the world, with the member's tint.
 type Layers = Vec<Vec<(Vec<og_core::glam::Vec3>, og_core::glam::Vec3)>>;
