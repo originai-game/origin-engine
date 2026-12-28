@@ -416,6 +416,7 @@ type Mirrors = BTreeMap<(u64, u64), Mirrored>;
 struct TwistRig {
     bones: Vec<TwistBone>,
     rest: Vec<Trs>,
+    limits: BTreeMap<u32, JointLimit>,
 }
 
 /// Twist rigs by skeleton.
@@ -724,8 +725,13 @@ impl Shared {
             return r.clone();
         }
         let rest = asset.model_space(&asset.rest_pose());
-        let bones = twist_bones(asset, &HumanoidMap::detect(asset), &rest);
-        let r = Arc::new(TwistRig { bones, rest });
+        let map = HumanoidMap::detect(asset);
+        let bones = twist_bones(asset, &map, &rest);
+        let r = Arc::new(TwistRig {
+            bones,
+            limits: map.joint_limits(&rest),
+            rest,
+        });
         write_cache(&self.twist_rigs)
             .entry(skeleton)
             .or_insert(r)
@@ -2425,7 +2431,7 @@ fn run(
         chain.reached = false;
         chain.error = 0.0;
         if let Some(wi) = wi {
-            solve(&mut work[wi], &mut chain, &limits, &mut scratch)?;
+            solve(&mut work[wi], &mut chain, &sh, &mut scratch)?;
         }
         solved.push((c, chain));
     }
@@ -2456,12 +2462,12 @@ fn run(
                 for name in ["LeftEye", "RightEye"] {
                     if work[wi].asset.node(name).is_some() {
                         eye.bone = Str64::new(name)?;
-                        aim(&mut work[wi], &mut eye, &limits, &mut scratch)?;
+                        aim(&mut work[wi], &mut eye, &sh, &mut scratch)?;
                         look.clamped |= eye.clamped;
                     }
                 }
             } else {
-                aim(&mut work[wi], &mut look, &limits, &mut scratch)?;
+                aim(&mut work[wi], &mut look, &sh, &mut scratch)?;
             }
         }
         aimed.push((l, look));
