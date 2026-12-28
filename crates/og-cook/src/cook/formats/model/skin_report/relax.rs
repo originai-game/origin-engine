@@ -1,7 +1,7 @@
 //! Local Jacobi relaxation on position-welded adjacency. Ordered groups,
 //! neighbours and joint tie breaks make the same input produce the same weights.
 
-use super::{Pose, Vec3, deform, stretch_threshold, stretched};
+use super::{Pose, Vec3, stretch_threshold, stretched};
 use std::collections::{BTreeMap, BTreeSet};
 
 // Trace each free hem along welded edges, not the model's X axis: a pleat
@@ -295,7 +295,7 @@ pub(super) fn relax(
                     let slack = (0.5 + pass as f32 / 64.).min(1.);
                     let limit = rest + (stretch_threshold(rest) - rest) * slack;
                     let (i, j) = (tri[a], tri[b]);
-                    let p = |v: usize| deform(positions[v], &joints[v], &weights[v], pose);
+                    let p = |v: usize| pose.place(positions[v], &joints[v], &weights[v]);
                     let length = p(i).distance(p(j));
                     if length <= limit {
                         continue;

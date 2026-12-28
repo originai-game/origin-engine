@@ -192,11 +192,7 @@ fn vs_prepass_skinned(@builtin(vertex_index) vi: u32, v: CustomVertexIn, i: Cust
         prev_model = joint_matrix(u32(i.morph1.x) - 1u) * pose_matrix(s.joints, s.weights, then, i.morph0.x, i.morph1.w);
       }
     } else if (section > 0.5) {
-      if (dot(s.weights, vec4<f32>(1.0)) >= 1e-6) {
-        prev_model = skin_matrix(s.joints, s.weights, vec4<f32>(i.palette.x + section, i.palette.yzw));
-      } else {
-        prev_model = joint_matrix(u32(i.palette.x + section));
-      }
+      prev_model = skin_matrix_before(s.joints, s.weights, vec4<f32>(i.palette.x + section, i.palette.yzw), model);
       if (i.morph0.x > 0.5 || i.morph0.y > 0.5) {
         let weights = select(0.0, i.morph0.x + section, i.morph0.x > 0.5);
         let deformed = select(0.0, i.morph0.y + section, i.morph0.y > 0.5);

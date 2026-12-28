@@ -1,4 +1,4 @@
-// Linear blend skinning, as skin_storage.wgsl, with an arbitrary number
+// Linear blend skinning, as skinning.wgsl, with an arbitrary number
 // of bone-local influences (2D rigs may deform each influence separately).
 struct SpriteInfluence {
   position: vec2<f32>,

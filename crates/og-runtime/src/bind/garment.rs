@@ -218,28 +218,13 @@ pub(crate) fn weld(
     Some(w)
 }
 
-/// A point skinned by `palette` (model space): the shader's blend
-/// (`skin_matrix`), weights normalised, none at all the identity.
-fn skinned(palette: &[Mat4], (joints, weights): &([u16; 4], [f32; 4])) -> Mat4 {
-    let total: f32 = weights.iter().sum();
-    if total < 1e-6 || palette.is_empty() {
-        return Mat4::IDENTITY;
-    }
-    let last = palette.len() - 1;
-    let mut m = Mat4::ZERO;
-    for (j, w) in joints.iter().zip(weights) {
-        m += palette[(*j as usize).min(last)] * (w / total);
-    }
-    m
-}
-
 /// The garment's points as `palette` poses them, in the model's space,
 /// with their normals.
 pub(crate) fn pose(w: &Weld, palette: &[Mat4]) -> (Vec<Vec3>, Vec<Vec3>) {
     let mut points = Vec::with_capacity(w.rig.rest.len());
     let mut normals = Vec::with_capacity(w.rig.rest.len());
-    for ((r, s), n) in w.rig.rest.iter().zip(&w.skin).zip(&w.normal) {
-        let m = skinned(palette, s);
+    for ((r, (joints, weights)), n) in w.rig.rest.iter().zip(&w.skin).zip(&w.normal) {
+        let m = og_render::skin_matrix(joints, weights, palette);
         points.push(m.transform_point3(*r));
         normals.push(m.transform_vector3(*n).normalize_or_zero());
     }

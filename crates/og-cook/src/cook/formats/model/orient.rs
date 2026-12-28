@@ -503,22 +503,7 @@ pub fn normalize(
                             let wp = if let (Some(js), Some(ws)) = (&joints, &weights)
                                 && let (Some(&j), Some(&w)) = (js.get(vi), ws.get(vi))
                             {
-                                let wsum = w[0] + w[1] + w[2] + w[3];
-                                if wsum > 1e-6 {
-                                    let mut acc = Vec3::ZERO;
-                                    for k in 0..4 {
-                                        if w[k] > 0.0 {
-                                            let m = mats
-                                                .get(j[k] as usize)
-                                                .copied()
-                                                .unwrap_or(Mat4::IDENTITY);
-                                            acc += m.transform_point3(vp) * (w[k] / wsum);
-                                        }
-                                    }
-                                    acc
-                                } else {
-                                    vp
-                                }
+                                og_render_data::skin::skin_point(vp, &j, &w, mats).unwrap_or(vp)
                             } else {
                                 vp
                             };

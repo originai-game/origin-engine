@@ -10,6 +10,7 @@ use crate::cook::{
 };
 use og_anim::{HumanoidMap, NONE, SkeletonAsset, SkeletonNode, Trs};
 use og_bundle::format::Area;
+use og_render_data::skin::skin_point;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -87,6 +88,14 @@ struct Pose {
     name: String,
     bind: Mat4,
     palette: Vec<Mat4>,
+}
+
+impl Pose {
+    /// Where a point of the accessor goes. `palette` holds the bind, which a
+    /// vertex without weights still needs.
+    fn place(&self, p: Vec3, js: &[u16; 4], ws: &[f32; 4]) -> Vec3 {
+        skin_point(p, js, ws, &self.palette).unwrap_or_else(|| self.bind.transform_point3(p))
+    }
 }
 
 struct Probe {
@@ -912,8 +921,8 @@ pub(super) fn inspect(
                             .iter()
                             .enumerate()
                             .map(|(i, &p)| {
-                                let before = deform(p, &js[i], &ws[i], pose);
-                                let after = deform(p, &js[i], &packed[i], pose);
+                                let before = pose.place(p, &js[i], &ws[i]);
+                                let after = pose.place(p, &js[i], &packed[i]);
                                 (i, before.distance(after))
                             })
                             .max_by(|a, b| a.1.total_cmp(&b.1))
@@ -957,17 +966,6 @@ fn stretch_threshold(bind: f32) -> f32 {
     (2.5 * bind).max(0.08)
 }
 
-fn deform(p: Vec3, js: &[u16; 4], ws: &[f32; 4], pose: &Pose) -> Vec3 {
-    let sum: f32 = ws.iter().sum();
-    if sum == 0.0 {
-        return pose.bind.transform_point3(p);
-    }
-    js.iter()
-        .zip(ws)
-        .map(|(&j, &w)| pose.palette[j as usize].transform_point3(p) * (w / sum))
-        .sum()
-}
-
 fn stretched(
     positions: &[Vec3],
     indices: &[u32],
@@ -983,7 +981,7 @@ fn stretched(
         .iter()
         .zip(js)
         .zip(ws)
-        .map(|((&p, js), ws)| deform(p, js, ws, pose))
+        .map(|((&p, js), ws)| pose.place(p, js, ws))
         .collect();
     indices
         .as_chunks::<3>()
