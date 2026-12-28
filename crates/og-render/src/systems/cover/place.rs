@@ -260,6 +260,13 @@ fn storage(read_only: bool, dynamic: bool) -> wgpu::BindingType {
 }
 
 impl CoverPlace {
+    pub(crate) fn bytes(&self) -> u64 {
+        self.jobs.size()
+            + self.steps.size()
+            + self.scratch.iter().map(wgpu::Buffer::size).sum::<u64>()
+            + self.chunk_slots.iter().map(|s| s.0.size()).sum::<u64>()
+    }
+
     pub(crate) fn new(device: &wgpu::Device, growth: super::growth::Growth) -> CoverPlace {
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
