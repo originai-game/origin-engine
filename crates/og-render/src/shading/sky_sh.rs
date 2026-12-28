@@ -1,11 +1,12 @@
 //! The sky's light on surfaces (sky_sh.wgsl): the environment's irradiance
-//! over π as order-2 spherical harmonics (nine coefficients a channel), in
+//! over π as order-2 spherical harmonics (nine coefficients a channel) and
+//! what of it comes from below the horizon (three), in
 //! the probe buffer's header (frame binding 8) that every lit pipeline
 //! binds already, so the environment's diffuse light takes no texture slot
 //! and its vertex-free readers (the fog's froxels, the probe GI's trace)
 //! read the same light as the surfaces.
 //!
-//! The coefficients live on the GPU: a 9 × 1 target the IBL generator
+//! The coefficients live on the GPU: a 12 × 1 target the IBL generator
 //! projects the sky into (ibl.wgsl `fs_sky_sh`), or that a cooked map's own
 //! harmonics are written to, turned by its rotation ([`turned`]); each
 //! frame copies it into the header ([`SkySh::publish`]), as the probe
@@ -16,8 +17,10 @@ use glam::Vec3;
 
 /// The target's format: a float per channel, as the header is.
 pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
-/// The coefficients' bytes: nine rgba32 texels, nine header rows.
-const BYTES: u64 = 9 * 16;
+/// The header rows, an rgba32 texel each: the nine harmonics, then the light
+/// from below the horizon (sky_sh.wgsl `sky_below`).
+pub(crate) const ROWS: usize = 12;
+const BYTES: u64 = ROWS as u64 * 16;
 
 /// The sky's harmonics on the GPU: one texel per coefficient (rgb).
 pub(crate) struct SkySh {
@@ -36,7 +39,7 @@ impl SkySh {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d {
-                width: 9,
+                width: ROWS as u32,
                 height: 1,
                 depth_or_array_layers: 1,
             },
@@ -69,9 +72,16 @@ impl SkySh {
         }
     }
 
-    /// Writes `sh` (irradiance over π, the cook's basis and order).
+    /// Writes `sh` (irradiance over π, the cook's basis and order). A map's
+    /// ground is taken for an even one, as bright as its light from below.
     pub fn write(&self, queue: &wgpu::Queue, sh: &[[f32; 3]; 9]) {
-        let texels: Vec<[f32; 4]> = sh.iter().map(|c| [c[0], c[1], c[2], 0.0]).collect();
+        let [mean, zenith] = [0.282_095, 0.488_603];
+        let half: [f32; 3] =
+            std::array::from_fn(|c| 0.5 * (sh[0][c] * mean - sh[1][c] * zenith).max(0.0));
+        let texels: Vec<[f32; 4]> = (sh.iter().copied())
+            .chain([half, half.map(|v| -v), [0.0; 3]])
+            .map(|c| [c[0], c[1], c[2], 0.0])
+            .collect();
         crate::traffic::write_texture(
             queue,
             self.texture.as_image_copy(),
@@ -82,7 +92,7 @@ impl SkySh {
                 rows_per_image: None,
             },
             wgpu::Extent3d {
-                width: 9,
+                width: ROWS as u32,
                 height: 1,
                 depth_or_array_layers: 1,
             },

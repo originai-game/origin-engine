@@ -17,7 +17,7 @@ const REFLECT_CONTENT: f32 = 0.875;
 // probe, smallest box first, three rows: its box's min corner (w: its
 // layer), its max corner (w: its intensity), its capture point (w: how far
 // past the box's faces it fades, m; 0: a hard edge).
-const REFLECT_AT: u32 = 47u;
+const REFLECT_AT: u32 = 50u;
 
 // The texture coordinate of unit direction `d` on a layer.
 fn reflect_uv(d: vec3<f32>) -> vec2<f32> {
