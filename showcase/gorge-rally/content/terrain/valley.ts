@@ -32,7 +32,10 @@ export default file.terrain({
         surfaces: [
           { layer: MUD, from: STAGE.along.mud[0], to: STAGE.along.mud[1], fade: 14 },
           { layer: COBBLE, from: STAGE.along.ford[0], to: STAGE.along.ford[1], fade: 8 },
-          { layer: SLUSH, from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 26 },
+          // The drifts lap back over the road's sides.
+          { layer: SLUSH, parts: ["deck", "rut"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 26 },
+          { layer: FIRN, parts: ["berm", "verge"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 12 },
+          { layer: SLUSH, parts: ["berm"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], share: 0.5, length: 9, fade: 6 },
         ],
         section: {
           under: "shaped", clearance: 0, cutSlope: 0.9, fillSlope: 0.4, reach: 12, round: 2.5,
@@ -68,8 +71,8 @@ export default file.terrain({
     { ...ground("rut"), roughness: 0.9, tile: 2.5, displacement: 0.012, surfaceTag: 4 },
     { ...ground("mud"), roughness: 0.6, tile: 2.6, displacement: 0.08, surfaceTag: 5 },
     { ...ground("loose"), roughness: 0.96, tile: 1.3, displacement: 0.05, surfaceTag: 4 },
-    { ...ground("firn"), roughness: 0.6, tile: 7, antiTiling: 0.12, cover: 0.6, macroRelief: 0.4, macroTint: 0.08, displacement: 0.1, surfaceTag: 6 },
-    { ...ground("thaw"), roughness: 0.8, tile: 2.4, cover: 0.8, displacement: 0.05, surfaceTag: 6 },
+    { ...ground("firn"), roughness: 0.7, tile: 9, antiTiling: 0, cover: 0.6, macroRelief: 0.4, macroTint: 0.08, displacement: 0.1, surfaceTag: 6 },
+    { ...ground("thaw"), roughness: 0.8, tile: 3.1, antiTiling: 0, cover: 0.8, displacement: 0.05, surfaceTag: 6 },
     { ...ground("slush"), roughness: 0.45, macroTint: 0.3, tile: 3.7, displacement: 0.02, surfaceTag: 7 },
   ],
 });

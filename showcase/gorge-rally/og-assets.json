@@ -466,8 +466,8 @@
     },
     {
       "path": "assets/terrain/mountains.png",
-      "sha256": "5cd4ed7f96794872600701d42a9eb1e6f5d81a6ae169db847b09cf8601bdf9bf",
-      "size": 2601411,
+      "sha256": "6b2329c200dc47df1a7bf3703b0f9da349aace312c392b2414978a208ca3cd04",
+      "size": 2729286,
       "visibility": "public",
       "source": "tools/heights.py from the open Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/); in New Zealand from Toitu Te Whenua LINZ data",
       "licence": "CC-BY-4.0"
