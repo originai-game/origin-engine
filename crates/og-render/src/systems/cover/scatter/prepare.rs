@@ -822,7 +822,7 @@ impl ScatterRenderer {
                             count: 0,
                             placed: Some(Placed {
                                 index_count,
-                                copies: Arc::new(crate::scatter_cull::MAX_CHUNK_COPIES.into()),
+                                copies: Arc::new(u32::MAX.into()),
                             }),
                             center,
                             radius,
@@ -1095,7 +1095,9 @@ impl ScatterRenderer {
                     root_motion: (stream == MeshStream::Rooted).then_some(gpu.moved),
                     extent,
                     copies: c.placed.as_ref().map_or(c.count, |p| {
-                        p.copies.load(std::sync::atomic::Ordering::Relaxed)
+                        p.copies
+                            .load(std::sync::atomic::Ordering::Relaxed)
+                            .min(crate::scatter_cull::MAX_CHUNK_COPIES)
                     }),
                     placed: c.placed.is_some(),
                     index_count,
@@ -1190,22 +1192,43 @@ impl ScatterRenderer {
                 queue.submit(Some(encoder.finish()));
             }
             #[cfg(not(target_arch = "wasm32"))]
-            let _ = crate::traffic::poll(device, wgpu::PollType::wait_indefinitely());
-            if self.counting.load(std::sync::atomic::Ordering::Acquire) >= BULK {
-                // Browsers complete the map on a later event loop turn.
-                crate::deferred::skip();
-                batches.clear();
-                planned.clear();
-                cull_items.clear();
+            if whole || !scene.frame.display {
+                let _ = crate::traffic::poll(device, wgpu::PollType::wait_indefinitely());
             }
-            for (batch, indices) in batches.iter().zip(&planned) {
-                for (key, index) in batch.chunks.iter().zip(indices) {
-                    if let (Some(i), Some(p)) = (index, &self.chunks[key].placed) {
-                        // Keep a valid vertex slice even for a zero-instance draw.
-                        cull_items[*i].copies =
-                            p.copies.load(std::sync::atomic::Ordering::Relaxed).max(1);
+            // Keep known chunks in every pass. Compact the plan and its rows
+            // together before probes duplicate them. A missing row alone
+            // would mean drawing the entire chunk in secondary views.
+            let mut rows = 0;
+            for (batch, indices) in batches.iter_mut().zip(&mut planned) {
+                let mut read = indices.iter().copied();
+                let mut kept = Vec::with_capacity(indices.len());
+                batch.chunks.retain(|key| {
+                    let index = read.next().unwrap();
+                    if let Some(p) = &self.chunks[key].placed {
+                        let n = p.copies.load(std::sync::atomic::Ordering::Relaxed);
+                        if n == u32::MAX {
+                            self.placement_pending = true;
+                            return false;
+                        }
+                        if n == 0 {
+                            return false;
+                        }
+                        if let Some(i) = index {
+                            cull_items[i].copies = n;
+                        }
                     }
-                }
+                    kept.push(index.map(|i| {
+                        cull_items[rows] = cull_items[i];
+                        rows += 1;
+                        rows - 1
+                    }));
+                    true
+                });
+                *indices = kept;
+            }
+            cull_items.truncate(rows);
+            if self.placement_pending && start_passes.is_some() && cfg!(target_arch = "wasm32") {
+                crate::deferred::skip();
             }
         }
         // Cull readiness gates draws, not the descriptors those draws need.
