@@ -73,10 +73,14 @@ impl Caps {
     /// (`TEXTURE_BINDING_ARRAY`, `SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING`,
     /// `PARTIALLY_BOUND_BINDING_ARRAY`, and `max_binding_array_elements_per_shader_stage >= 1024`).
     pub const BINDLESS_TEXTURES: Caps = Caps(1 << 17);
+    /// The one compute pass that writes the terrain's heights and far colour
+    /// (`pre_graph.rs` `TERRAIN_CORNERS`): with [`Caps::COMPUTE`], and alone
+    /// on a software rasterizer, whose ground would lie flat without it.
+    pub const TERRAIN_COMPUTE: Caps = Caps(1 << 18);
     /// Every capability above: the full tier.
-    pub const FULL: Caps = Caps((1 << 18) - 1);
+    pub const FULL: Caps = Caps((1 << 19) - 1);
 
-    const NAMES: [(Caps, &'static str); 18] = [
+    const NAMES: [(Caps, &'static str); 19] = [
         (Caps::COMPUTE, "compute"),
         (Caps::MRT, "mrt"),
         (Caps::ASYNC_PIPELINES, "asyncPipelines"),
@@ -95,6 +99,7 @@ impl Caps {
         (Caps::SUBGROUP, "subgroup"),
         (Caps::MULTI_DRAW_INDIRECT_COUNT, "multiDrawIndirectCount"),
         (Caps::BINDLESS_TEXTURES, "bindlessTextures"),
+        (Caps::TERRAIN_COMPUTE, "terrainCompute"),
     ];
 
     /// What an adapter with `features` (already less the caller's
@@ -114,7 +119,10 @@ impl Caps {
             |f: wgpu::DownlevelFlags, c: Caps| if flags.contains(f) { c } else { Caps::NONE };
         let feature =
             |f: wgpu::Features, c: Caps| if features.contains(f) { c } else { Caps::NONE };
-        caps |= flag(wgpu::DownlevelFlags::COMPUTE_SHADERS, Caps::COMPUTE);
+        caps |= flag(
+            wgpu::DownlevelFlags::COMPUTE_SHADERS,
+            Caps::COMPUTE | Caps::TERRAIN_COMPUTE,
+        );
         caps |= flag(wgpu::DownlevelFlags::INDIRECT_EXECUTION, Caps::INDIRECT);
         caps |= flag(
             wgpu::DownlevelFlags::FRAGMENT_WRITABLE_STORAGE,
@@ -342,6 +350,7 @@ impl Tier {
             Tier::MiniGame => mini_game,
             Tier::Gl => mini_game.without(Caps(
                 Caps::COMPUTE.0
+                    | Caps::TERRAIN_COMPUTE.0
                     | Caps::INDIRECT.0
                     | Caps::INDIRECT_FIRST_INSTANCE.0
                     | Caps::FRAGMENT_STORAGE.0

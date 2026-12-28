@@ -427,6 +427,12 @@ struct GpuData {
     drawn: bool,
 }
 
+/// A corner cache's format as a texture.
+const CORNERS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Uint;
+/// What the terrain's compute pass writes as storage textures where the
+/// vertex stage reads no storage: the corner cache and the far albedo.
+pub(crate) const WRITTEN_FORMATS: [wgpu::TextureFormat; 2] = [CORNERS_FORMAT, FAR_FORMAT];
+
 /// Backing store for a terrain's corner cache: a data texture on Compat or a
 /// linear storage buffer on Tier::Full (`Caps::VERTEX_STORAGE`).
 enum CornersBacking {

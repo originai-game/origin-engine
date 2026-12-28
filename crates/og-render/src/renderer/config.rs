@@ -720,7 +720,8 @@ pub fn software_adapter_allowed(
 /// Strips heavy GPU-driven capabilities on a CPU software rasterizer while
 /// preserving MRT, independent blending, RG32 render targets, and parallel
 /// pipeline compilation so 2D/UI/lightweight 3D scenes render fast via existing
-/// CPU fallback paths.
+/// CPU fallback paths. The terrain's heights have no such path, so their
+/// compute pass stays ([`Caps::TERRAIN_COMPUTE`]).
 pub fn software_caps(caps: Caps) -> Caps {
     caps.without(
         Caps::COMPUTE

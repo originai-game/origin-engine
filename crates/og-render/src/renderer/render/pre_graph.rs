@@ -79,11 +79,12 @@ pub(crate) const SURFACES: PassDesc = PassDesc {
 };
 
 /// Every terrain level's corners (terrain/renderer.rs), before every
-/// pass that draws them. Terrain has no path without compute.
+/// pass that draws them. Terrain has no path without compute: its ground
+/// lies flat, so a software rasterizer keeps this pass alone.
 pub(crate) const TERRAIN_CORNERS: PassDesc = PassDesc {
     pass: FramePass::TerrainCorners,
     name: "terrain corners",
-    needs: Caps::COMPUTE,
+    needs: Caps::TERRAIN_COMPUTE,
 };
 
 /// The cover field's update (cover/field.rs), before the blades and the

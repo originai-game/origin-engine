@@ -594,7 +594,9 @@ pub fn og_render_capabilities(world: u32) -> wire::RenderCapabilities {
     })
 }
 
-/// The IDL's `RenderCaps`: each of `Caps`'s names, and whether `caps` has it.
+/// The IDL's `RenderCaps`: each of `Caps`'s names, and whether `caps` has it
+/// (but for `TERRAIN_COMPUTE`, which is the renderer's own affair: a frame's
+/// `absentPasses` names the terrain's pass where it is lacking).
 fn render_caps(caps: og_render::Caps) -> wire::RenderCaps {
     use og_render::Caps;
     wire::RenderCaps {

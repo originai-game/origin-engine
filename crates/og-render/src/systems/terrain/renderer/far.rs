@@ -11,7 +11,7 @@ use super::*;
 
 /// The far albedo's storage format (sRGB encoded in the bake, decoded on
 /// read: an sRGB format cannot be a storage texture).
-const FAR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+pub(crate) const FAR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// The bake's uniform slots: one per mip, each at its own offset.
 const PARAMS_STRIDE: u64 = 256;

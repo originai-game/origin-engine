@@ -258,7 +258,8 @@ impl Encoder {
     /// only, never `publish`): against `device`, the device's capabilities,
     /// and `declared`, what the pass being encoded declared it needs
     /// (`renderer/render/schedule.rs`; `device` again outside a declared
-    /// pass). A compute pass needs [`crate::Caps::COMPUTE`], a render pass
+    /// pass). A compute pass needs [`crate::Caps::COMPUTE`] (the terrain's,
+    /// declared as such, [`crate::Caps::TERRAIN_COMPUTE`]), a render pass
     /// with more than one colour target [`crate::Caps::MRT`], a timestamp
     /// write [`crate::Caps::TIMESTAMPS`] (of the device alone: the frame's
     /// timing is not a pass's). A use outside either panics, naming the
@@ -283,6 +284,10 @@ impl Encoder {
     fn uses(&self, label: Option<&str>, uses: crate::Caps, timestamps: bool) {
         #[cfg(all(debug_assertions, not(feature = "publish")))]
         if let Some((device, declared)) = self.expected {
+            let uses = match (uses, declared) {
+                (crate::Caps::COMPUTE, crate::Caps::TERRAIN_COMPUTE) => declared,
+                _ => uses,
+            };
             let label = label.unwrap_or("(unlabelled)");
             let lacking = device.missing(
                 uses | if timestamps {

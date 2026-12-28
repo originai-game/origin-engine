@@ -148,7 +148,17 @@ impl Renderer {
             caps = caps.without(Caps::RG11B10_RENDERABLE);
         }
         let caps = caps & tier.ceiling();
-        let caps = if software { software_caps(caps) } else { caps };
+        let mut caps = if software { software_caps(caps) } else { caps };
+        // The terrain's pass writes textures there (no storage in the vertex
+        // stage): without them the ground is drawn flat.
+        if software
+            && !terrain::WRITTEN_FORMATS.into_iter().all(|f| {
+                (adapter.get_texture_format_features(f).allowed_usages)
+                    .contains(wgpu::TextureUsages::STORAGE_BINDING)
+            })
+        {
+            caps = caps.without(Caps::TERRAIN_COMPUTE);
+        }
         let adapter_features = caps.features(adapter_features);
         let flags = caps.downlevel(adapter_flags);
         // GPU culling and the meshlet path: compute dispatches and indirect draws.

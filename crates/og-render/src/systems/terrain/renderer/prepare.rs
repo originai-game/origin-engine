@@ -475,7 +475,7 @@ impl TerrainRenderer {
                     let texture = crate::gpu::data_texture::DataTexture::new(
                         device,
                         "terrain corners",
-                        wgpu::TextureFormat::Rgba32Uint,
+                        CORNERS_FORMAT,
                         needed,
                         wgpu::TextureUsages::STORAGE_BINDING,
                     );
