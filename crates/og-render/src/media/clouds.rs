@@ -106,7 +106,9 @@ pub(crate) use block::{
 pub(crate) use bounds::BOUNDS_WGSL;
 pub use kinds::{CirrusForm, CirrusKind, CloudForm, CloudKind};
 pub use layers::{CirrusLayer, CloudLayer, Clouds};
-pub(crate) use low::{CloudsDraw, CloudsLow, cloud_depth_format, low_size, quarter_size, texel_of};
+pub(crate) use low::{
+    CloudsDraw, CloudsLow, MIRROR_TEXEL, cloud_depth_format, low_size, quarter_size, texel_of,
+};
 pub(crate) use noise::{CloudNoise, NOISE_WGSL};
 pub(crate) use shadow::{CloudShadow, FOLLOW_WGSL, bake_source};
 pub(crate) use temporal::{CloudsSave, CloudsTemporal};
