@@ -100,6 +100,11 @@ impl Sim {
         self.grounds.fields.values().any(|g| g.soft)
     }
 
+    /// Whether `e` has a collider in the simulation.
+    pub(crate) fn stands(&self, e: u64) -> bool {
+        self.placed(e, e).is_some()
+    }
+
     /// Presses the ground under everything that bears on it.
     pub(crate) fn press_ground(
         &mut self,
