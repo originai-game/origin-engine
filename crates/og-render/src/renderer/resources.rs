@@ -835,7 +835,7 @@ impl Lights {
         view: &clusters::ClusterView,
         mirrors: &[(&clusters::ClusterBuilder, clusters::ClusterView)],
         total: u32,
-        marks: &[u32],
+        marks: crate::terrain::marks::MarkWords<'_>,
     ) -> (u32, u32) {
         crate::decals::pack_decals(
             decals,
@@ -852,7 +852,7 @@ impl Lights {
                 builder.bin_decals(spheres, view, 1 + k, bins);
             }
         }
-        if drawn > 0 || !marks.is_empty() || self.decal_buffers.marked {
+        if drawn > 0 || !marks.words.is_empty() || self.decal_buffers.marked {
             self.decal_buffers.write(
                 device,
                 queue,
