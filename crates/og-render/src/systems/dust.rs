@@ -159,9 +159,9 @@ fn in_wet(scene: &RenderScene, at: Vec3, now: f64) -> bool {
 /// The dust the tread tears up.
 fn torn(colour: Vec3, share: f32) -> ParticleEmitter {
     ParticleEmitter {
-        max_particles: 700,
-        rate: 24.0,
-        rate_over_distance: 12.0,
+        max_particles: 1500,
+        rate: 30.0,
+        rate_over_distance: 26.0,
         shape: EmitterShape::Sphere {
             radius: 0.14,
             surface: false,
@@ -170,7 +170,7 @@ fn torn(colour: Vec3, share: f32) -> ParticleEmitter {
         speed: [0.8, 6.0],
         inherit_velocity: 0.22,
         lifetime: [0.4, 1.3],
-        size: [0.2, 0.55],
+        size: [0.22, 0.7],
         size_over_life: Curve::new(&[(0.0, 0.6), (0.2, 1.7), (1.0, 4.2)]),
         height_over_life: Some(Curve::new(&[(0.0, 0.6), (0.2, 1.4), (1.0, 3.0)])),
         gravity: Vec3::Y * -0.8,
@@ -180,7 +180,7 @@ fn torn(colour: Vec3, share: f32) -> ParticleEmitter {
             frequency: 0.9,
             scroll: 0.6,
         },
-        color: colour.extend(0.7).to_array(),
+        color: colour.extend(0.44).to_array(),
         color_over_life: fades(0.04, 0.55),
         ..puffs(share)
     }
@@ -189,9 +189,9 @@ fn torn(colour: Vec3, share: f32) -> ParticleEmitter {
 /// The trail that leaves behind.
 fn trail(colour: Vec3, share: f32) -> ParticleEmitter {
     ParticleEmitter {
-        max_particles: 1400,
-        rate: 7.0,
-        rate_over_distance: 6.0,
+        max_particles: 2400,
+        rate: 8.0,
+        rate_over_distance: 10.0,
         shape: EmitterShape::Sphere {
             radius: 0.35,
             surface: false,
@@ -215,7 +215,7 @@ fn trail(colour: Vec3, share: f32) -> ParticleEmitter {
             frequency: 0.4,
             scroll: 0.35,
         },
-        color: colour.extend(0.58).to_array(),
+        color: colour.extend(0.42).to_array(),
         color_over_life: fades(0.08, 0.56),
         ..puffs(share)
     }

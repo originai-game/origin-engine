@@ -154,9 +154,13 @@ fn puff_density(o: ptr<function, ParticleOut>, t: f32, random: f32, pixels: f32)
 // (`puff_density`): the same light path through more or less of it.
 fn puff_cover(a: f32, puff: vec4<f32>, local: vec2<f32>) -> f32 {
   if (puff.w <= 0.0 || a <= 0.0) { return a; }
+  return 1.0 - pow(1.0 - min(a, 1.0), exp(puff.w * (puff_pattern(puff, local) - 0.5 * puff.w)));
+}
+
+// That pattern's height at `local`, its spread 1.
+fn puff_pattern(puff: vec4<f32>, local: vec2<f32>) -> f32 {
   let p = puff.xy + local * (PUFF_CELLS * (1.0 + 1.5 * emitter.look.w));
-  let n = (grad_noise2(p + vec2<f32>(puff.z, 0.0), 0u) + 0.6 * grad_noise2(2.0 * p - vec2<f32>(0.0, puff.z), 1u)) / PUFF_NOISE;
-  return 1.0 - pow(1.0 - min(a, 1.0), exp(puff.w * (n - 0.5 * puff.w)));
+  return (grad_noise2(p + vec2<f32>(puff.z, 0.0), 0u) + 0.6 * grad_noise2(2.0 * p - vec2<f32>(0.0, puff.z), 1u)) / PUFF_NOISE;
 }
 
 // A particle's effect inputs: its driven values at life `t`, from its

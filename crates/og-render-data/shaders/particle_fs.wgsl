@@ -136,10 +136,21 @@ fn particle_covered(in: ParticleOut, c: vec4<f32>, depth_tested: bool) -> vec4<f
 
 // How far towards the sun a fragment lies across its puff (-1 to 1): its
 // place on the quad along the sun's direction on the screen.
-fn puff_toward_sun(facing: vec2<f32>) -> f32 {
+fn puff_toward_sun(in: ParticleOut) -> f32 {
+  let facing = in.place.zw;
   let l = normalize(frame.light_dir.xyz);
   let s = vec2<f32>(dot(l, view.cam_right.xyz), dot(l, view.cam_up.xyz));
-  return clamp(dot(facing * 2.0, s), -1.0, 1.0);
+  return clamp(dot(facing * 2.0, s) + puff_billow(in, s), -1.0, 1.0);
+}
+
+// How far its own billows turn a fragment of a puff to the sun, which stands
+// towards `s` on the screen: its pattern falls off that way, or rises.
+const BILLOW_STEP: f32 = 0.07;
+const BILLOWS: f32 = 0.34;
+fn puff_billow(in: ParticleOut, s: vec2<f32>) -> f32 {
+  if (in.fx_a.w <= 0.0 || effect_on() || emitter.sheet2.y > 0.5) { return 0.0; }
+  let falls = puff_pattern(in.fx_a, in.place.xy) - puff_pattern(in.fx_a, in.place.xy + BILLOW_STEP * s);
+  return BILLOWS * min(in.fx_a.w, 1.0) * clamp(falls, -1.6, 1.6);
 }
 
 // The depth along the view of the ball a billboard stands for where the
@@ -180,7 +191,7 @@ fn board_fx(in: ParticleOut, light_frag: vec2<f32>, depth_tested: bool, front: b
   }
   if (kind == FX_MEDIUM) {
     let lit = puff_lit(in);
-    let light = medium_light(lit.xyz, toward_eye(in.world), light_frag, emitter.look.y, emitter.look.z, 1.0 - source.a, puff_toward_sun(in.place.zw), lit.w, in.depth.y, u32(emitter.render.w), in.around);
+    let light = medium_light(lit.xyz, toward_eye(in.world), light_frag, emitter.look.y, emitter.look.z, 1.0 - source.a, puff_toward_sun(in), lit.w, in.depth.y, u32(emitter.render.w), in.around);
     o = fx_covering(c.rgb * light, c.a);
   } else if (kind == FX_EMISSIVE) {
     o = fx_emissive(c, emitter.look);

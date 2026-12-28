@@ -102,6 +102,8 @@ fn medium_ends(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, g: f32, own: f32, to
   let sun = sun_radiance_at(p) * shadow;
   var side = held.rgb;
   if (held.w <= 0.0) { side = medium_around(p, v, frag, around); }
+  // Deep in a cloud less of the sky comes in from round it, too.
+  side /= 1.0 + 0.3 * before;
   var o: MediumEnds;
   o.thin = side + sun * (beam * hg_phase(dot(-v, l), g));
   o.dense = side + sun * (spread / PI * lit_face(v, l) * (1.0 + 0.7 * clamp(toward, -1.0, 1.0)));
