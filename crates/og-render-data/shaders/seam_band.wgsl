@@ -18,6 +18,7 @@ const SEAM_UNDER = 0.1;
 struct SeamBand {
   share: f32,         // how much of the pixel is the ground, 0 to 1
   local: vec3<f32>,   // the point in the terrain's space
+  above: f32,         // its metres over the ground
   s: vec2<f32>,       // its field coordinates
   first: Resident,    // the resident tile there
 };
@@ -34,10 +35,12 @@ fn seam_point(px: vec2<i32>, depth: f32) -> vec3<f32> {
 // the drawn ground may lie a little lower than its field; past that it
 // fades out again (a cave's walls under the terrain's holes are rock). The
 // band's top wanders over patches a metre or two along the foot and breaks
-// up over a few centimetres, so the ground climbs in tongues and tufts
-// instead of standing round the object as a skirt. `at`: the point in the
-// terrain's own metres; `pixel`: a pixel's metres there, under which the
-// fine breaks even out.
+// up over a few centimetres and then its crumbs, so the ground climbs in
+// tongues and tufts instead of standing round the object as a skirt. It ends
+// there within a seventh of `reach`: thinning out all the way up, pale ground
+// lay on a dark trunk like mist. `at`: the point in the terrain's own
+// metres; `pixel`: a pixel's metres there, under which the fine breaks even
+// out.
 fn seam_share(above: f32, reach: f32, under: f32, at: vec3<f32>, pixel: f32) -> f32 {
   let over = max(above, -above - under);
   if (!(over < 1.25 * reach)) { return 0.0; }
@@ -47,9 +50,12 @@ fn seam_share(above: f32, reach: f32, under: f32, at: vec3<f32>, pixel: f32) -> 
   let broad = value_noise(at.xz * (1.0 / 1.6) + vec2<f32>(31.7, 7.3));
   let tufts = value_noise(q * 9.0 + vec2<f32>(5.1, 17.9));
   let blades = value_noise(q * 23.0 + vec2<f32>(11.3, 2.7));
-  let fine = mix(vec2<f32>(0.5), vec2<f32>(tufts, blades), smoothstep(vec2<f32>(1.0), vec2<f32>(3.0), vec2<f32>(0.11, 0.043) / max(pixel, 1e-6)));
-  let top = reach * (0.2 + 0.4 * broad + 0.4 * fine.x + 0.25 * fine.y);
-  return 1.0 - smoothstep(0.0, top, over);
+  let crumbs = value_noise(q * 71.0 + vec2<f32>(3.3, 8.1));
+  let fine = mix(vec3<f32>(0.5), vec3<f32>(tufts, blades, crumbs), smoothstep(vec3<f32>(1.0), vec3<f32>(3.0), vec3<f32>(0.11, 0.043, 0.014) / max(pixel, 1e-6)));
+  // Squared, it lies low along most of the foot and climbs in a few places.
+  let climb = 0.3 * broad + 0.4 * fine.x + 0.3 * fine.y + 0.2 * fine.z;
+  let top = reach * climb * climb;
+  return 1.0 - smoothstep(top - max(0.14 * reach, 2.0 * pixel), top, over);
 }
 
 // The band at the world point `p`, `reach` metres high (`seam_of`). The
@@ -77,9 +83,9 @@ fn seam_band(p: vec3<f32>, depth: f32, reach: f32) -> SeamBand {
   } else {
     ground = terrain_height_from(o.first, o.s);
   }
-  let above = (o.local.y - ground) * length(terrain.model[1].xyz);
+  o.above = (o.local.y - ground) * length(terrain.model[1].xyz);
   let cell = terrain_cell() * vec2<f32>(length(terrain.model[0].xyz), length(terrain.model[2].xyz));
-  o.share = seam_share(above, reach, SEAM_UNDER * max(cell.x, cell.y), o.local, pixel) * seen;
+  o.share = seam_share(o.above, reach, SEAM_UNDER * max(cell.x, cell.y), o.local, pixel) * seen;
   // Too little to see, at the ground's whole price.
   if (o.share < 0.03) { o.share = 0.0; }
   return o;

@@ -52,15 +52,23 @@ fn fs_seam(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
   var face = safe_normalize(cross(dpx, dpy), vec3<f32>(0.0, 1.0, 0.0));
   face = select(face, -face, dot(face, toward_eye(p)) < 0.0);
   let footprint = max(length(dpx), length(dpy));
+  // The ground's colours are laid out from above, so a wall would smear each
+  // down its whole height. They are read where the heap would lie, as far
+  // out from the wall as the point is up it.
+  let out = vec3<f32>(face.x, 0.0, face.z) * (1.0 - abs(face.y));
+  let lie = p + out * band.above;
+  let lie_dx = dpx + out * dpx.y;
+  let lie_dy = dpy + out * dpy.y;
   // The field's change across the pixel, for its maps' level.
   let across = transpose(terrain.normal);
   let maps = terrain_maps_from(band.first, band.s, (across * dpx).xz / terrain_cell(), (across * dpy).xz / terrain_cell(), false);
   let n_ground = normalize(terrain.normal * maps.normal);
-  // A level foot takes the ground's normal, a wall keeps its own facing
-  // (terrain_stamp.wgsl StampGround).
-  let along = smoothstep(0.5, 0.9, dot(face, n_ground));
+  // A level foot takes the ground's normal. On a wall the ground lies as a
+  // heap, more up than out: by the wall's own facing it was a plinth, a tone
+  // to each of a trunk's sides.
+  let along = mix(0.65, 1.0, smoothstep(0.5, 0.9, dot(face, n_ground)));
   let n = normalize(mix(face, n_ground, band.share * along));
-  let look = terrain_look(p, n, shading_pick(p, ground_rule(n_ground, maps.control), 0.0), stamp_lay(face, 0.0, 1.0), n, 0.0, dpx, dpy);
+  let look = terrain_look(lie, n, shading_pick(lie, ground_rule(n_ground, maps.control), 0.0), stamp_lay(face, 0.0, 1.0), n, 0.0, lie_dx, lie_dy);
   // What grows on the ground stands only at the very foot.
   let lush = band.share * band.share;
   let foot = terrain_cover(look.albedo, p, n_ground, footprint);
