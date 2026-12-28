@@ -26,6 +26,21 @@ pub(crate) fn bend_hint([root, middle, tip]: [Vec3; 3], reach: Vec3) -> Vec3 {
     }
 }
 
+/// Signed pelvis drop to keep a planted ankle reachable. The hip can move
+/// only along the support axis; if the ankle lies beyond even a horizontal
+/// leg, put the hip level with it. Negative values leave room to rise.
+/// `to_hip` and `reach` are in model units. For an upright skeleton use
+/// the horizontal components directly to avoid cancellation near extension.
+pub fn support_drop(to_hip: Vec3, reach: f32, up: Vec3) -> f32 {
+    let height = to_hip.dot(up);
+    let remaining_squared = if up == Vec3::Y {
+        reach * reach - to_hip.with_y(0.).length_squared()
+    } else {
+        reach * reach - to_hip.length_squared() + height * height
+    };
+    height - remaining_squared.max(0.).sqrt()
+}
+
 /// What a solve did.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IkResult {
@@ -229,7 +244,6 @@ pub fn two_bone_with_scratch(
     let reach_min = (l1 - l2).abs();
     let reachable = dist <= reach_max && dist >= reach_min;
     let eps = (reach_max * 1e-5).min(l1.min(l2) * 0.5);
-    let d = dist.clamp(reach_min + eps, reach_max - eps);
     let hint = pole.map_or_else(|| bend_hint([a, b, c], to_target), |p| p - a);
     if let Some(hinge) =
         limit_at(limits, 1).filter(|l| l.swing == 0.0 && l.axis.length_squared() > 0.0)
@@ -310,29 +324,36 @@ pub fn two_bone_with_scratch(
             reachable: error <= eps,
         };
     }
-    let mut bend = hint - dir * hint.dot(dir);
-    if bend.length_squared() < 1e-12 {
-        let any = if dir.x.abs() < 0.9 { Vec3::X } else { Vec3::Y };
-        bend = any - dir * any.dot(dir);
-    }
-    let bend = bend / bend.length();
-    let x = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d);
-    let h = (l1 * l1 - x * x).max(0.0).sqrt();
-    let knee = a + dir * x + bend * h;
-    let tip = a + dir * d;
-    apply_positions(
-        skeleton,
-        pose,
-        chain,
-        &[a, knee, tip],
-        weight,
-        limits,
-        scratch,
-    );
+    let fallback = if dir.x.abs() < 0.9 { Vec3::X } else { Vec3::Y };
+    let targets = two_bone_positions(a, [l1, l2], dir, dist, hint, fallback, eps);
+    apply_positions(skeleton, pose, chain, &targets, weight, limits, scratch);
     IkResult {
         error: tip_error(skeleton, pose, chain[2], target, scratch),
         reachable,
     }
+}
+
+/// The same triangle for live chains and retargeted limbs. Clip conversion
+/// can have intervening twist nodes, so it applies these positions through
+/// the complete hierarchy instead of assuming three consecutive joints.
+pub(crate) fn two_bone_positions(
+    a: Vec3,
+    [l1, l2]: [f32; 2],
+    dir: Vec3,
+    dist: f32,
+    hint: Vec3,
+    fallback: Vec3,
+    eps: f32,
+) -> [Vec3; 3] {
+    let d = dist.clamp((l1 - l2).abs() + eps, l1 + l2 - eps);
+    let mut bend = hint - dir * hint.dot(dir);
+    if bend.length_squared() < 1e-12 {
+        bend = fallback - dir * fallback.dot(dir);
+    }
+    let bend = bend / bend.length();
+    let x = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d);
+    let h = (l1 * l1 - x * x).max(0.0).sqrt();
+    [a, a + dir * x + bend * h, a + dir * d]
 }
 
 /// FABRIK over `chain` (two or more nodes) towards `target`: at most
