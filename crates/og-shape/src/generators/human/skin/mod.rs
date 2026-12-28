@@ -182,6 +182,11 @@ const UNDERTONE: Vec3 = Vec3::new(0.048, -0.038, 0.16);
 const PORE: Vec3 = Vec3::new(-3200.0, -1300.0, -2870.0);
 /// Metres one unit of uv spans on the face.
 const SPAN: f64 = 0.62;
+/// The mouth's lining inside the cheeks and, as gums and tongue are, under
+/// and behind the tongue: as far as [`FLOOR`] metres from it.
+const CHEEK: Vec3 = Vec3::new(0.055, 0.008, 0.009);
+const FLESH: Vec3 = Vec3::new(0.45, 0.13, 0.12);
+const FLOOR: f64 = 0.014;
 /// The flush and lips of the face the layers are of.
 const OWN_FLUSH: f32 = 0.3;
 const OWN_LIPS: f32 = 0.3;
@@ -208,6 +213,8 @@ fn uneven(seed: u32, at: DVec2, per: f64) -> f32 {
 struct Zones {
     lips: Plane,
     lining: Plane,
+    /// The lining under and behind the tongue.
+    floor: Plane,
     cheeks: Plane,
     nose: Plane,
     forehead: Plane,
@@ -218,15 +225,30 @@ struct Zones {
 impl Zones {
     fn new(m: &Model) -> Self {
         let regions = Regions::new(m);
+        let groups = &m.head_groups;
         let soft = |names: &[&str], sigma| {
-            regions.soft(
-                names.iter().fold(0, |g, n| g | m.head_groups.mask(n)),
-                sigma,
-            )
+            let any = names.iter().fold(0, |g, n| g | groups.mask(n));
+            regions.soft(|t| groups.shared(t) & any != 0, sigma)
+        };
+        let at = |i: usize| m.template[m.head[i] as usize];
+        let (sock, muscle) = (groups.mask("mouth_sock"), groups.mask("tongue"));
+        let tongue: Vec<DVec3> = (0..m.head.len())
+            .filter(|&i| groups.bits[i] & muscle != 0)
+            .map(at)
+            .collect();
+        let by_tongue = |i: u32| {
+            let p = at(i as usize);
+            tongue
+                .iter()
+                .any(|q| p.distance_squared(*q) < FLOOR * FLOOR)
         };
         Self {
             lips: soft(&["upper_lip", "lower_lip"], 0.0025),
             lining: soft(&["mouth_sock"], 0.0025),
+            floor: regions.soft(
+                |t| groups.shared(t) & sock != 0 && t.iter().all(|&i| by_tongue(i)),
+                0.0025,
+            ),
             cheeks: soft(
                 &[
                     "left_zygomatic_region",
@@ -320,10 +342,12 @@ pub fn skin(m: &Model, s: &Skin) -> Result<Painted, String> {
             neck += c.as_dvec3();
             counted += 1.0;
         }
-        // The mouth lining shares the skin atlas but sees little sky.
-        // Keep the lip border in the person's own colour.
+        // The mouth lining shares the skin atlas but sees little sky, save
+        // the floor: it shows between tongue and gums, and is flesh as they
+        // are. Keep the lip border in the person's own colour.
         let lining = of(&zones.lining) * (1.0 - lips);
-        c = c.lerp(Vec3::new(0.055, 0.008, 0.009), lining);
+        let floor = of(&zones.floor);
+        c = c.lerp(CHEEK.lerp(FLESH, floor), lining);
         let rgb = c.to_array().map(|x| encode.srgb(x));
         colour[4 * i..][..3].copy_from_slice(&rgb);
 
@@ -336,7 +360,7 @@ pub fn skin(m: &Model, s: &Skin) -> Result<Painted, String> {
         let skin_rough = 0.50 - 0.07 * nose - 0.05 * of(&zones.forehead) + 0.05 * (age - 0.3);
         let rough =
             skin_rough * (1.0 - lips) + 0.36 * lips - 700.0 * own + 0.10 * covered + 0.4 * nostril;
-        finish[4 * i] = byte(open * (1.0 - 0.85 * lining));
+        finish[4 * i] = byte(open * (1.0 - 0.85 * lining * (1.0 - floor)));
         finish[4 * i + 1] = byte(rough.clamp(0.25, 0.85));
         finish[4 * i + 3] = 255;
     }
