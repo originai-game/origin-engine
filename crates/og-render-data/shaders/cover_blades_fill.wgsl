@@ -116,7 +116,8 @@ fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
   let jitter = (vec2<f32>(hash_to_unit(pcg(seed ^ 0x32u)), hash_to_unit(pcg(seed ^ 0x83u))) - 0.5) * (0.38 * fill.clump.x);
   let site = grass_clump(rel + jitter, fill.clump.x, seed_bits, fill.clumps.xy, fill.into.zw);
   let clump = vec4<f32>(site.xy, site.zw - jitter);
-  let pull = clump.zw * min(fill.clump.y * (0.6 + 0.8 * clump.y), 0.95);
+  let tight = min(fill.clump.y * (0.6 + 0.8 * clump.y), 0.95);
+  let pull = clump.zw * tight;
   // Ease outward pulls to zero at the storage boundary rather than
   // stacking every root that would cross it on a straight line.
   let local = rel - corner;
@@ -209,8 +210,11 @@ fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
   b.rank = rank / keep;
   // Some tussocks stand upright while others fan out. Measure from the
   // settled root, including the reduced pull at a chunk boundary.
+  // Stems crowded onto one root part from it as widely as a loose clump's:
+  // the tighter the tuft, the more by where they stand in the tuft itself.
   let fan = 0.55 + 0.45 * hash_to_unit(pcg(clump_hash ^ 0xb3u));
-  b.away = radial * (fan / max(length(radial), 1.0));
+  let parts = radial * (1.0 + tight * tight / (1.0 - tight));
+  b.away = parts * (fan / max(length(parts), 1.0));
   let words = grass_pack(b, corner, fill.chunk.x, fill.clump.z, fill.clump.w);
   return vec4<u32>(words.xyz, words.w | GRASS_STORED);
 }
