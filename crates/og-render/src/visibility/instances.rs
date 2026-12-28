@@ -132,6 +132,11 @@ pub(crate) fn meta_bits(material_layer: Option<u32>, sway: f32, receive_shadows:
     layer | (sway_q << 16) | no_shadow
 }
 
+/// The sway [`meta_bits`] packed, as foliage_sway.wgsl `foliage_sway` reads it.
+pub(crate) fn sway(meta_bits: u32) -> f32 {
+    ((meta_bits >> 16) & 0xff) as f32 * (SWAY_MAX / 255.0)
+}
+
 /// The columns of `m` as the GPU reads them ([`GpuTransform::columns`]).
 pub(crate) fn gpu_columns(m: &Mat4) -> [[f32; 3]; 4] {
     // Written out: an array map is a loop of closure calls in the dev profile.
@@ -1982,7 +1987,7 @@ mod tests {
         // Array-map layer 42 AND foliage sway 1.5 AND no shadows coexist losslessly.
         let packed = meta_bits(Some(42), 1.5, false);
         assert_eq!(packed & 0xFFFF, 43); // layer + 1
-        let sway_unpacked = ((packed >> 16) & 0xFF) as f32 * (SWAY_MAX / 255.0);
+        let sway_unpacked = sway(packed);
         assert!((sway_unpacked - 1.5).abs() < SWAY_MAX / 255.0);
         assert_ne!(packed & NO_RECEIVE_SHADOWS_BIT, 0);
 

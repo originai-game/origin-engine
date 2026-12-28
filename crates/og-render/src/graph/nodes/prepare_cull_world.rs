@@ -256,6 +256,7 @@ impl Renderer {
             &world_frame.grass_frame,
             world_frame.terrain_casters,
             &world_frame.terrain_draws,
+            &shadow_inputs.sway,
         );
         frames.cascade = CascadePass::plan(
             self,

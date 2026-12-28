@@ -12,6 +12,7 @@
 
 use super::shadow_encode::{Casting, ShadowView};
 use super::*;
+use crate::shadow_cache::Swaying;
 use og_render_data::clusters::SHADOW_TILES;
 
 /// What every shadow pass's plan reads of its casters: the frame's
@@ -21,7 +22,13 @@ pub(super) struct Casters<'a> {
     pub seen: CullFrame<'a>,
     pub meshlet_casters: &'a [u32],
     pub shadow_split: &'a shadow_cache::Split,
-    pub(super) dynamic: shadow_cache::DynamicFirsts,
+    /// The batches drawn over every kept layer, and those with the swaying
+    /// foliage ([`Casters::kept_in`]).
+    moving: shadow_cache::DynamicFirsts,
+    dynamic: shadow_cache::DynamicFirsts,
+    /// The swaying foliage's batches, and how much ([`shadow_inputs::Sway`]).
+    swaying: Vec<u32>,
+    sway: &'a shadow_inputs::Sway,
     /// True when an overlay caster has no world bounds (GPU crowd, crowd cards,
     /// or more casting skinned instances than `MAX_TESTED_DYNAMIC`), forcing
     /// every cached layer to take a dynamic overlay pass.
@@ -49,6 +56,7 @@ impl<'a> Casters<'a> {
         grass_frame: &blades::GrassFrame,
         terrain_casters: bool,
         terrain_draws: &'a [terrain::TerrainDraw],
+        sway: &'a shadow_inputs::Sway,
     ) -> Casters<'a> {
         // The static shadow cache (shadow_cache.rs): what each cascade and
         // local face draws this frame. A layer needs its dynamic casters
@@ -56,12 +64,22 @@ impl<'a> Casters<'a> {
         // moving static batches, skinned instances, scattered copies,
         // clustered casters that sway, and grass (the first cascades).
         // Terrains are static casters (`ShadowCache::terrain`).
-        let dynamic = crate::shadow_cache::DynamicFirsts::new(
-            seen.batches
-                .iter()
-                .zip(&shadow_split.dynamic)
-                .map(|(b, d)| (b.first, b.count, *d)),
-        );
+        let split = |swaying: bool| {
+            shadow_cache::DynamicFirsts::new(
+                (seen
+                    .batches
+                    .iter()
+                    .zip(&shadow_split.dynamic)
+                    .zip(&sway.batches))
+                .map(move |((b, d), s)| (b.first, b.count, *d || (swaying && *s))),
+            )
+        };
+        let (moving, dynamic) = (split(false), split(true));
+        let swaying = (0u32..)
+            .zip(sway.batches.iter().zip(&shadow_split.dynamic))
+            .filter(|(i, (s, d))| **s && !**d && seen.batches[*i as usize].cast)
+            .map(|(i, _)| i)
+            .collect();
         let (scatter_spheres, cards_cast) = scatter_renderer.map_or_else(
             || (Vec::new(), scatter_batches.casts()),
             |s| s.shadow_bounds(scatter_batches),
@@ -98,7 +116,10 @@ impl<'a> Casters<'a> {
             seen,
             meshlet_casters,
             shadow_split,
+            moving,
             dynamic,
+            swaying,
+            sway,
             unbounded_overlay,
             skinned_boxes,
             scatter_spheres,
@@ -160,8 +181,35 @@ impl<'a> Casters<'a> {
         }
     }
 
-    fn is_dynamic(&self, b: &Batch) -> bool {
-        self.dynamic.contains(b.first, b.count)
+    /// The batches a layer seeing `f` draws over what it keeps, and what it
+    /// does with the swaying foliage; one of `texel` metres may keep that
+    /// (shadow_cache.rs `sway_hold`).
+    pub(super) fn kept_in(
+        &self,
+        f: &Frustum,
+        texel: Option<f32>,
+    ) -> (&shadow_cache::DynamicFirsts, Swaying) {
+        if !self.swaying.iter().any(|&b| self.reaches(b, f)) {
+            return (&self.dynamic, Swaying::None);
+        }
+        let shadow_inputs::Sway { height, lean, .. } = *self.sway;
+        match texel.and_then(|t| shadow_cache::sway_hold(t, height, lean)) {
+            Some(hold) => (&self.moving, Swaying::Kept(hold)),
+            None => (&self.dynamic, Swaying::Over),
+        }
+    }
+
+    /// Whether an instance of batch `b` reaches `f`, by their spheres while
+    /// they are few.
+    fn reaches(&self, b: u32, f: &Frustum) -> bool {
+        let b = &self.seen.batches[b as usize];
+        b.reach.is_none_or(|(lo, hi)| {
+            f.intersects_box(lo, hi)
+                && (b.count as usize > shadow_cache::MAX_TESTED_DYNAMIC
+                    || self.seen.spheres[b.first as usize..(b.first + b.count) as usize]
+                        .iter()
+                        .any(|&(c, r)| f.intersects_sphere(c, r)))
+        })
     }
 
     fn posed_in(&self, f: &Frustum) -> bool {
@@ -175,8 +223,9 @@ impl<'a> Casters<'a> {
     /// Whether the layer at shadow slot `slot` draws dynamic casters over
     /// its cached static ones: static meshlets and terrain now live in the
     /// static cache, so only genuinely dynamic casters (skinned, scatter,
-    /// swaying meshlets, grass, moving instances) trigger a dynamic overlay.
-    fn overlay_in(&self, slot: usize, f: &Frustum) -> bool {
+    /// grass, moving instances, foliage where it is `Swaying::Over`)
+    /// trigger a dynamic overlay.
+    fn overlay_in(&self, slot: usize, f: &Frustum, swaying: Swaying) -> bool {
         self.posed_in(f)
             || self
                 .scatter_spheres
@@ -184,17 +233,9 @@ impl<'a> Casters<'a> {
                 .any(|&(c, r)| f.intersects_sphere(c, r))
             || self.meshlet_casters.iter().any(|&bi| {
                 let b = &self.seen.batches[bi as usize];
-                if b.count == 0 || !self.is_dynamic(b) {
-                    return false;
-                }
-                b.reach.is_none_or(|(lo, hi)| {
-                    f.intersects_box(lo, hi)
-                        && (b.count as usize > shadow_cache::MAX_TESTED_DYNAMIC
-                            || self.seen.spheres[b.first as usize..(b.first + b.count) as usize]
-                                .iter()
-                                .any(|&(c, r)| f.intersects_sphere(c, r)))
-                })
+                self.moving.contains(b.first, b.count) && self.reaches(bi, f)
             })
+            || (swaying == Swaying::Over && self.swaying.iter().any(|&b| self.reaches(b, f)))
             || slot < self.grass_cascades
             || crate::shadow_cache::ShadowCache::moving_in(self.shadow_split, f)
     }
@@ -202,11 +243,17 @@ impl<'a> Casters<'a> {
     /// Estimated static triangle count of cached terrain and static clustered
     /// meshlets intersecting `f`, so `ShadowCache::worth_keeping` activates
     /// caching even when static geometry consists mainly of terrain/meshlets.
-    fn static_rest_triangles(&self, r: &Renderer, f: &Frustum) -> u64 {
+    /// `dynamic`: what the layer draws over them ([`Casters::kept_in`]).
+    fn static_rest_triangles(
+        &self,
+        r: &Renderer,
+        f: &Frustum,
+        dynamic: &shadow_cache::DynamicFirsts,
+    ) -> u64 {
         let mut tris = 0u64;
         for &bi in self.meshlet_casters {
             let b = &self.seen.batches[bi as usize];
-            if b.count == 0 || self.is_dynamic(b) {
+            if b.count == 0 || dynamic.contains(b.first, b.count) {
                 continue;
             }
             if b.reach.is_none_or(|(lo, hi)| f.intersects_box(lo, hi)) {
@@ -565,13 +612,14 @@ impl Pass for CascadePass {
             .iter_mut()
             .enumerate()
             .map(|(i, c)| {
+                let (dynamic, swaying) = casters.kept_in(&c.frustum, Some(c.normal_offset));
                 let key = crate::shadow_cache::view_key(
                     &c.view_proj.to_cols_array_2d(),
                     [f32::from(sliced), 0.0, 0.0, 0.0],
                     scene.frame.origin,
                     shadow_size,
                 );
-                let extra_static = casters.static_rest_triangles(r, &c.frustum);
+                let extra_static = casters.static_rest_triangles(r, &c.frustum, dynamic);
                 let guard = &mut r.shadows.cascade_guards[i];
                 let retain_overlay = sliced && c.guard_overlay(anchor, guard);
                 // Composite maps contain depth, not separable silhouettes. Restore or
@@ -582,11 +630,12 @@ impl Pass for CascadePass {
                     i,
                     key,
                     &c.frustum,
-                    posed || casters.overlay_in(i, &c.seen),
+                    posed || casters.overlay_in(i, &c.seen, swaying),
                     retain_overlay && !posed && !was_posed && !r.capturing && i != refresh,
                     true,
                     u64::from(shadow_size).pow(2),
                     extra_static,
+                    swaying,
                 );
                 if sliced && plan != crate::shadow_cache::Plan::default() {
                     guard.clear();
@@ -602,17 +651,11 @@ impl Pass for CascadePass {
             .map(|(c, plan)| {
                 // A layer drawn to be kept holds everything in its box; a
                 // frame's own casters are culled to what the camera sees.
+                let (dynamic, _) = casters.kept_in(&c.frustum, Some(c.normal_offset));
                 let kept = plan.draw_static && !plan.single();
                 let f = if kept { &c.frustum } else { &c.seen };
-                let (lists, view) = casters.layer_lists(
-                    r,
-                    cull,
-                    f,
-                    c.view_proj,
-                    shadow_size,
-                    plan,
-                    &casters.dynamic,
-                );
+                let (lists, view) =
+                    casters.layer_lists(r, cull, f, c.view_proj, shadow_size, plan, dynamic);
                 views.push(view);
                 lists
             })
@@ -1082,17 +1125,19 @@ impl Pass for LocalFacePass {
                     }
                     r.shadows.shadow_cache_maps.swap(slot, prev_slot);
                 }
-                let extra_static = casters.static_rest_triangles(r, &face.frustum);
+                let (dynamic, swaying) = casters.kept_in(&face.frustum, None);
+                let extra_static = casters.static_rest_triangles(r, &face.frustum, dynamic);
                 let plan = r.shadows.shadow_cache.plan(
                     slot,
                     key,
                     &face.frustum,
                     r.world.mesh_snow.casts(&face.frustum)
-                        || casters.overlay_in(slot, &face.frustum),
+                        || casters.overlay_in(slot, &face.frustum, swaying),
                     false,
                     true,
                     u64::from(side).pow(2),
                     extra_static,
+                    swaying,
                 );
                 frame.plans[tile] = plan;
                 let (lists, view) = casters.layer_lists(
@@ -1102,7 +1147,7 @@ impl Pass for LocalFacePass {
                     face.view_proj,
                     side,
                     &plan,
-                    &casters.dynamic,
+                    dynamic,
                 );
                 frame.views[tile] = view;
                 frame.lists[tile] = Some(lists);

@@ -93,6 +93,7 @@ impl Pass for FarShadowPass {
         ) else {
             return FarFrame::default();
         };
+        let (dynamic, swaying) = casters.kept_in(&view.frustum, Some(view.normal_offset));
         let key = crate::shadow_cache::view_key(
             &view.view_proj.to_cols_array_2d(),
             [0.0; 4],
@@ -108,16 +109,10 @@ impl Pass for FarShadowPass {
             false,
             u64::from(side).pow(2),
             0,
+            swaying,
         );
-        let (lists, meshlets) = casters.layer_lists(
-            r,
-            cull,
-            &view.frustum,
-            view.view_proj,
-            side,
-            &plan,
-            &casters.dynamic,
-        );
+        let (lists, meshlets) =
+            casters.layer_lists(r, cull, &view.frustum, view.view_proj, side, &plan, dynamic);
         FarFrame {
             view: Some(view),
             lists,
