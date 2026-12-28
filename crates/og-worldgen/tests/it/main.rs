@@ -80,6 +80,19 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
     };
     let original = build(17, 0.);
     let shifted = build(17, 1.);
+    // A small step in the same channel leaves the ground beyond the cut
+    // banks intact, even with a scarp running on across the valley.
+    let step = RiverPoint {
+        z: 0.5,
+        level: 4.4,
+        ..a
+    };
+    let (rib, cut) = headwall(&a, &step, 0, &fall_rock(17), 17, 0.25, |q| {
+        if q.y < 0. { 5.5 } else { 4. }
+    });
+    let bank = a.width * 0.5 + a.bank();
+    assert!(!rib.indices.is_empty());
+    assert!(cut.iter().all(|q| q.x.abs() < bank));
     // A fracture may split the shading, never the physical surface.
     let mut vertices = std::collections::BTreeMap::new();
     let mut sharp = false;

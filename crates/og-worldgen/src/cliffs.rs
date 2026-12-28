@@ -1439,7 +1439,11 @@ pub fn headwall(
     let along = Vec2::new(flow.y, -flow.x);
     let half = a.width * 0.5;
     let core = half + WATER_CLEAR + 0.8;
-    let reach = core + (a.bank() + a.level - b.level).clamp(0., 11.);
+    // A step in a cascade exposes a short rib, not a cliff across both
+    // banks. Its wings cut the ground as well as drawing rock: keep them
+    // within two drops of the waterline, with room for the turn at the lip.
+    let drop = a.level - b.level;
+    let reach = (core + (a.bank() + drop).clamp(0., 11.)).min(half + (2. * drop).max(TURN));
     let run = delta.length().min(3.);
     let base = b.level - b.depth - 0.3;
     let salt = mix64(u64::from(seed));
