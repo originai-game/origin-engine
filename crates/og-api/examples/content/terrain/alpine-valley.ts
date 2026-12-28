@@ -4,9 +4,8 @@ import { file, ref } from "@origingame/engine/author";
 // water, streams gather into a river in the bed they carved, a track fords it,
 // and the steepest ground stands as bedded cliffs over their scree. Five
 // surfaces lie on it, each where slope, water and rock put it, no edge
-// following a contour. Draw it with og.Terrain and its water with
-// og.TerrainWater; og.GroundCover grows grass on layer 0 and ferns and litter
-// on layer 1.
+// following a contour. See src/main.ts for the water and meadow, and
+// base/scatter/valley-wood for the trees and ferns on layer 1.
 export default file.terrain({
   generate: {
     size: { x: 512, y: 512 }, columns: 513, rows: 513, seed: 23,
@@ -15,7 +14,7 @@ export default file.terrain({
       { kind: "gullies", wavelength: 90, strength: 0.08, octaves: 3 },
       { kind: "erosion", steps: 30 },
       { kind: "thermal", talus: 38, iterations: 10 },
-      { kind: "water", source: 9000, width: 3, maxWidth: 14, depth: 0.7, maxDepth: 2.2, bank: 3, rock: 3 },
+      { kind: "water", source: 4500, width: 1.2, maxWidth: 14, depth: 0.45, maxDepth: 2.2, bank: 2, rock: 3 },
       {
         kind: "roads",
         points: [{ x: -230, y: -60 }, { x: 225, y: 70 }],
@@ -29,7 +28,7 @@ export default file.terrain({
         rules: [
           { layer: 0, bands: [{ input: "slope", max: 20, fade: 8, breakup: 9 }] },
           { layer: 1, bands: [{ input: "slope", min: 16, max: 40, fade: 8, breakup: 9 }] },
-          { layer: 2, bands: [{ input: "water", max: 3, fade: 3, breakup: 2.5 }], weight: 3 },
+          { layer: 2, bands: [{ input: "water", max: 0.8, fade: 2, breakup: 4 }, { input: "slope", max: 25, fade: 14 }], weight: 2 },
           { layer: 2, bands: [{ input: "talus", min: 0.4, fade: 0.3, breakup: 0.3 }], weight: 2 },
           { layer: 3, bands: [{ input: "slope", min: 38, fade: 5, breakup: 7 }], weight: 2 },
         ],
