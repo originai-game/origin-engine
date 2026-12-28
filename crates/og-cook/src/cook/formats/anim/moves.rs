@@ -482,6 +482,8 @@ impl Move {
             let at = |n: u32| base[n as usize].translation;
             let mut low = 0f32;
             let mut yaw = 0f32;
+            let mut wind = [0.; 2];
+            let mut raised_hand = None;
             let mut lean = 0f32;
             let mut shift = Vec3::ZERO;
             for i in 0..2 {
@@ -503,8 +505,41 @@ impl Move {
                 yaw -= sign * delta.z.clamp(0., 1.) * 0.24;
                 shift += (lead - at(upper)).with_y(0.) * 0.08;
                 let out = Vec3::X * sign;
-                goal.poles[i]
-                    .get_or_insert(at(upper) + reach * (out * 0.52 - Vec3::Y - Vec3::Z * 0.45));
+                // A lateral sweep transfers through the trunk before the
+                // grip arrives. Measure travel over a short window in arm
+                // lengths and add the displacement from the starting grip.
+                let mut elbow_lead = Vec3::ZERO;
+                let mut shoulder = 0.;
+                let raised = if rot.is_none() && goal.hands[1 - i].is_none() {
+                    ((p.y - at(upper).y) / reach * 1.6 + 0.35).clamp(0., 1.) * a.timing
+                } else {
+                    0.
+                };
+                if let Some((_, path, _, _)) = &self.weapon
+                    && i == 0
+                {
+                    let sweep = |lead: u32| {
+                        let t = tick + lead;
+                        let dx = path.point((t + 6).min(self.ticks)).x
+                            - path.point(t.saturating_sub(6).min(self.ticks)).x;
+                        let travel = path.point(t.min(self.ticks)).x - path.point(0).x;
+                        ((0.5 * dx + 0.8 * travel) / reach).clamp(-1., 1.)
+                    };
+                    let now = sweep(0);
+                    let drive = |lead| now + (sweep(lead) - now) * a.timing;
+                    wind = [drive(8), drive(6)];
+                    shoulder = drive(3) * 0.07 * a.timing;
+                    // Counter the advancing shoulder when the grip passes
+                    // close to it, keeping room for the folded elbow.
+                    let close = (1. - at(upper).distance(p) / reach).max(0.);
+                    shift.z += sign * wind[1] * a.torso * close * reach * 0.24;
+                    elbow_lead = (path.point((tick + 1).min(self.ticks)) - p) * a.timing;
+                }
+                goal.poles[i].get_or_insert(
+                    at(upper)
+                        + reach * (out * (0.52 - 0.42 * raised) - Vec3::Y - Vec3::Z * 0.45)
+                        + elbow_lead,
+                );
                 if let Some(n) = map.node(if left {
                     "leftShoulder"
                 } else {
@@ -517,7 +552,10 @@ impl Move {
                             Vec3::Z,
                             sign * (delta.y + 0.8).clamp(0., 1.5) * 0.16 * a.timing,
                         )
-                        * turn(Vec3::Y, -sign * delta.z.clamp(0., 1.) * 0.18 * a.timing)
+                        * turn(
+                            Vec3::Y,
+                            shoulder - sign * delta.z.clamp(0., 1.) * 0.18 * a.timing,
+                        )
                         * q;
                 }
                 // Opposed free hands can carry a common object. Align their
@@ -548,6 +586,22 @@ impl Move {
                         }
                     }
                 } else if rot.is_none() && !keyed(hand, true) {
+                    // A relaxed, bent wrist taken from idle folds the fingers
+                    // inwards as the forearm rises. Ease toward neutral before
+                    // adding drag. Keep the wrist target and explicit keys.
+                    let j = hand as usize;
+                    pose[j].rotation = pose[j]
+                        .rotation
+                        .lerp(skeleton.nodes[j].rest.rotation, raised);
+                    if raised > 0.
+                        && let Some(finger) = map.node(if left {
+                            "leftMiddleProximal"
+                        } else {
+                            "rightMiddleProximal"
+                        })
+                    {
+                        raised_hand = Some((j, finger as usize, raised));
+                    }
                     let drag = (behind[i].unwrap().0 - p) / reach;
                     let axis = (p - at(upper)).cross(drag);
                     if let Some(dir) = axis.try_normalize() {
@@ -596,6 +650,8 @@ impl Move {
                 let height = at(hips).y.max(0.1);
                 let pitch = (low / height * 1.55 + lean).min(0.95) * a.torso;
                 let twist = yaw * a.torso;
+                let pelvis = -0.5 * twist - 0.21 * wind[0] * a.torso;
+                let chest = twist + 0.23 * wind[1] * a.torso;
                 let orient = |n: u32, q: Quat, pose: &mut [Trs]| {
                     if !keyed(n, true) {
                         let r = base[n as usize].rotation;
@@ -604,13 +660,13 @@ impl Move {
                 };
                 orient(
                     hips,
-                    turn(Vec3::Y, -0.5 * twist) * turn(Vec3::X, pitch * 0.55),
+                    turn(Vec3::Y, pelvis) * turn(Vec3::X, pitch * 0.55),
                     &mut pose,
                 );
                 if let Some(n) = map.node("spine") {
                     orient(
                         n,
-                        turn(Vec3::Y, 1.5 * twist) * turn(Vec3::X, pitch * 0.45),
+                        turn(Vec3::Y, chest - pelvis) * turn(Vec3::X, pitch * 0.45),
                         &mut pose,
                     );
                 }
@@ -703,6 +759,31 @@ impl Move {
                 hands: mut misses,
                 feet,
             } = og_anim::solve_move_tick(skeleton, &rig, &mut pose, &goal);
+            // Keep a raised, unkeyed palm from folding across the head.
+            // Remove inward tilt, not the position the author asked for.
+            if let Some((j, finger, strength)) = raised_hand
+                && let Some(head) = map.node("head")
+            {
+                let model = skeleton.model_space(&pose);
+                let wrist = model[j];
+                let along = (model[finger].translation - wrist.translation).normalize_or_zero();
+                let inward = (model[head as usize].translation - wrist.translation)
+                    .with_y(0.)
+                    .normalize_or_zero();
+                let fold = along.dot(inward).max(0.);
+                if along.y > 0. && fold > 0. {
+                    let upright = (along - inward * fold + Vec3::Y * fold).normalize();
+                    let q = wrist.rotation;
+                    let adjust =
+                        og_anim::rotation_arc(q.conjugate() * along, q.conjugate() * upright);
+                    let local = pose[j].rotation
+                        * Quat::IDENTITY.lerp(adjust, strength * (along.y * 4.).min(1.));
+                    pose[j].rotation = rig
+                        .limits
+                        .get(&(j as u32))
+                        .map_or(local, |l| l.clamp(skeleton.nodes[j].rest.rotation, local));
+                }
+            }
             // Beyond the wrist's range, the nearest legal twist can switch
             // sides at ±pi. Travel through the allowed arc instead of
             // switching between its endpoints in a single frame.
