@@ -10,10 +10,13 @@
 //! On ([`set_clock`]), each event adds to the frame's totals
 //! ([`take_frame`], one [`Traffic`] per frame) and to its call site's
 //! totals in a fixed table ([`each_site`]), found by the address of its
-//! `#[track_caller]` location: no strings, maps or allocation per event.
+//! `#[track_caller]` location: no strings, maps or allocation per event,
+//! but for a pipeline made, which also keeps its label and overrides
+//! ([`Made`]).
 //! The renderer's thread and the compile workers share the counts, which
 //! belong to the process (a process drawing two renderers sums them).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::Location;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,6 +40,49 @@ pub struct Traffic {
     /// made each (a compile worker's is not the frame's).
     pub pipelines: u32,
     pub pipeline_us: u32,
+    /// Its number among the frames counted, as [`Site`] and [`Made`] have it.
+    pub frame: u64,
+    /// The mesh and the material of the draw that waited longest for a
+    /// pipeline, a millisecond or more ([`drawn_with`]).
+    pub waited: Option<[usize; 2]>,
+}
+
+/// A pipeline made: what tells it from the others of its builder and label.
+#[derive(Clone, Debug)]
+pub struct Made {
+    pub at: &'static Location<'static>,
+    pub label: String,
+    /// The frame it was ready in.
+    pub frame: u64,
+    /// Its overrides, by name.
+    pub constants: BTreeMap<String, f64>,
+}
+
+impl Made {
+    /// How its overrides differ from those of the likest one made before it
+    /// in `all` by the same builder and label; `None` when it is the first.
+    pub fn told_from(&self, all: &[Made]) -> Option<String> {
+        let alike = all.iter().take_while(|m| !std::ptr::eq(*m, self));
+        alike
+            .filter(|m| std::ptr::eq(m.at, self.at) && m.label == self.label)
+            .map(|m| {
+                let names: BTreeSet<_> = self.constants.keys().chain(m.constants.keys()).collect();
+                (names.into_iter())
+                    .filter(|n| self.constants.get(*n) != m.constants.get(*n))
+                    .map(|n| {
+                        let name = n.strip_prefix("OG_").unwrap_or(n);
+                        // (A feature's override is true unless it is said to be 0.)
+                        match self.constants.get(n) {
+                            Some(0.0) => format!("without {name}"),
+                            None | Some(1.0) => format!("with {name}"),
+                            Some(v) => format!("{name} {v}"),
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .min_by_key(Vec::len)
+            .map(|told| told.join(", "))
+    }
 }
 
 /// What a call site does.
@@ -97,6 +143,9 @@ struct State {
     sites: [Option<Site>; SITES],
     /// Events whose site found the table full.
     lost: u64,
+    made: Vec<Made>,
+    /// The longest wait of [`Traffic::waited`], in microseconds.
+    waited_us: u64,
 }
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -106,9 +155,11 @@ static STATE: Mutex<State> = Mutex::new(State {
     frames: 0,
     sites: [None; SITES],
     lost: 0,
+    made: Vec::new(),
+    waited_us: 0,
 });
 
-const EMPTY: Traffic = Traffic {
+pub const EMPTY: Traffic = Traffic {
     upload_bytes: 0,
     uploads: 0,
     buffers: 0,
@@ -118,6 +169,8 @@ const EMPTY: Traffic = Traffic {
     wait_us: 0,
     pipelines: 0,
     pipeline_us: 0,
+    frame: 0,
+    waited: None,
 };
 
 fn state() -> std::sync::MutexGuard<'static, State> {
@@ -135,6 +188,8 @@ pub fn set_clock(clock: Option<fn() -> f64>) {
     s.frames = 0;
     s.sites = [None; SITES];
     s.lost = 0;
+    s.made = Vec::new();
+    s.waited_us = 0;
     ON.store(clock.is_some(), Ordering::Relaxed);
 }
 
@@ -144,8 +199,49 @@ pub fn take_frame() -> Traffic {
         return EMPTY;
     }
     let mut s = state();
+    s.frame.frame = s.frames;
     s.frames += 1;
+    s.waited_us = 0;
     std::mem::replace(&mut s.frame, EMPTY)
+}
+
+/// Every pipeline made since the counting turned on, in order.
+pub fn made() -> Vec<Made> {
+    state().made.clone()
+}
+
+/// Gets the pipeline of a draw of `[mesh, material]`, noting whether the
+/// frame waited for it ([`Traffic::waited`]).
+pub fn drawn_with<T>(what: [usize; 2], get: impl FnOnce() -> T) -> T {
+    if !ON.load(Ordering::Relaxed) {
+        return get();
+    }
+    let before = crate::pipeline_pool::waited_us();
+    let got = get();
+    let us = crate::pipeline_pool::waited_us().saturating_sub(before);
+    if us >= 1000 {
+        let mut s = state();
+        if us > s.waited_us {
+            s.waited_us = us;
+            s.frame.waited = Some(what);
+        }
+    }
+    got
+}
+
+fn note_made<'a>(
+    at: &'static Location<'static>,
+    label: Option<&str>,
+    constants: impl Iterator<Item = &'a (&'a str, f64)>,
+) {
+    let mut s = state();
+    let made = Made {
+        at,
+        label: label.unwrap_or("").into(),
+        frame: s.frames,
+        constants: constants.map(|&(n, v)| (n.into(), v)).collect(),
+    };
+    s.made.push(made);
 }
 
 /// Every call site seen since the counting turned on, and the events lost
@@ -316,6 +412,10 @@ pub fn create_render_pipeline(
     #[allow(clippy::disallowed_methods)]
     let p = device.create_render_pipeline(desc);
     if let Some(t0) = t0 {
+        let fragment = desc.fragment.as_ref().map(|f| &f.compilation_options);
+        let stages = [Some(&desc.vertex.compilation_options), fragment];
+        let constants = stages.into_iter().flatten().flat_map(|o| o.constants);
+        note_made(at, desc.label, constants);
         count_named(
             at,
             Kind::Pipeline,
@@ -338,6 +438,7 @@ pub fn create_compute_pipeline(
     #[allow(clippy::disallowed_methods)]
     let p = device.create_compute_pipeline(desc);
     if let Some(t0) = t0 {
+        note_made(at, desc.label, desc.compilation_options.constants.iter());
         count_named(
             at,
             Kind::Pipeline,
@@ -347,4 +448,45 @@ pub fn create_compute_pipeline(
         );
     }
     p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pipeline_is_told_by_what_it_adds_to_the_likest_made_before_it() {
+        let at = Location::caller();
+        let made = |label: &str, constants: &[(&str, f64)]| Made {
+            at,
+            label: label.into(),
+            frame: 0,
+            constants: constants.iter().map(|&(n, v)| (n.into(), v)).collect(),
+        };
+        let all = [
+            made("pbr", &[("OG_DISSOLVE", 0.0), ("OG_MOVES", 0.0)]),
+            made("pbr", &[("OG_DISSOLVE", 0.0), ("OG_WEATHER", 0.0)]),
+            made("prepass", &[("OG_WEATHER", 0.0)]),
+            made("pbr", &[("OG_WEATHER", 0.0)]),
+            made("pbr", &[("OG_WEATHER", 0.0)]),
+            made("pbr", &[("OG_WEATHER", 0.0), ("OG_SHADOW_FILTER", 2.0)]),
+            // Its likest is made after it.
+            made("sky", &[("OG_WEATHER", 0.0)]),
+            made("sky", &[]),
+        ];
+        let told = all.each_ref().map(|m| m.told_from(&all));
+        assert_eq!(
+            told.each_ref().map(Option::as_deref),
+            [
+                None,
+                Some("with MOVES, without WEATHER"),
+                None,
+                Some("with DISSOLVE"),
+                Some(""),
+                Some("SHADOW_FILTER 2"),
+                None,
+                Some("with WEATHER"),
+            ]
+        );
+    }
 }

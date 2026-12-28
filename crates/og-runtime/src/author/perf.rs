@@ -47,6 +47,8 @@ const ROWS: usize = if cfg!(any(target_arch = "wasm32", feature = "publish")) {
 };
 /// The frames before a row its hitch is judged against: about a second.
 const HITCH_WINDOW: usize = 64;
+/// The pipelines a frame's line names; the others it counts.
+const NAMED: usize = 6;
 /// Frames before any is judged a hitch (a first build has none before it).
 const HITCH_AFTER: usize = 8;
 /// A hitch this long is a long one: a stall the player sees as a freeze.
@@ -167,17 +169,7 @@ const EMPTY: Row = Row {
     script_us: 0,
     held: 0,
     compiling_ahead: false,
-    traffic: og_render::traffic::Traffic {
-        upload_bytes: 0,
-        uploads: 0,
-        buffers: 0,
-        buffer_bytes: 0,
-        readbacks: 0,
-        waits: 0,
-        wait_us: 0,
-        pipelines: 0,
-        pipeline_us: 0,
-    },
+    traffic: og_render::traffic::EMPTY,
     draws: 0,
     triangles: 0,
 };
@@ -201,6 +193,9 @@ struct Perf {
     passes: Vec<String>,
     /// The frames since the last [`take_frames`], binned.
     binned: Binned,
+    /// What the frames that waited for a pipeline waited to draw, by the
+    /// frame's number in its traffic ([`waited_to_draw`]).
+    waited: Vec<(u64, String)>,
 }
 
 /// Frames binned by interval and by work ([`take_frames`]): field
@@ -256,6 +251,23 @@ pub(crate) fn recording(engine: u32) -> bool {
     PERF.with(|p| p.borrow().contains_key(&engine))
 }
 
+/// Names what the frame of `traffic` waited longest for a pipeline to draw
+/// ([`og_render::traffic::Traffic::waited`]).
+#[cfg(not(feature = "publish"))]
+pub(crate) fn waited_to_draw(
+    engine: u32,
+    traffic: &og_render::traffic::Traffic,
+    name: impl FnOnce([usize; 2]) -> Option<String>,
+) {
+    PERF.with(|p| {
+        if let Some(pf) = p.borrow_mut().get_mut(&engine)
+            && let Some(name) = traffic.waited.and_then(name)
+        {
+            pf.waited.push((traffic.frame, name));
+        }
+    });
+}
+
 /// Turns an engine's record on (a fresh ring) or off.
 pub fn set(engine: u32, on: bool, isolate_passes: bool) {
     #[cfg(any(target_arch = "wasm32", feature = "publish"))]
@@ -280,6 +292,7 @@ pub fn set(engine: u32, on: bool, isolate_passes: bool) {
                     last_frame: now(),
                     passes: Vec::with_capacity(PASSES),
                     binned: Binned::default(),
+                    waited: Vec::new(),
                 },
             );
         } else {
@@ -730,6 +743,31 @@ pub fn report(
             .collect();
         // Hitches: each with the line that grew most over its median, or
         // the pipeline compiled in it.
+        let made = og_render::traffic::made();
+        // The pipelines a frame made, each by how it differs from the likest
+        // made before it: the feature that turned on or off.
+        let pipelines = |t: &og_render::traffic::Traffic| {
+            let mut told: Vec<String> = Vec::new();
+            for m in made.iter().filter(|m| m.frame == t.frame) {
+                let one = match m.told_from(&made) {
+                    Some(how) if !how.is_empty() => format!("{} {how}", m.label),
+                    _ => m.label.clone(),
+                };
+                if !told.contains(&one) {
+                    told.push(one);
+                }
+            }
+            let more = told.len().saturating_sub(NAMED);
+            told.truncate(NAMED);
+            let mut text = format!("{} pipelines made", t.pipelines);
+            if !told.is_empty() {
+                text += &format!(" ({})", told.join("; "));
+            }
+            if more > 0 {
+                text += &format!(" and {more} more");
+            }
+            text
+        };
         let mut hitches = Vec::new();
         for r in &rows {
             if !r.hitch {
@@ -756,7 +794,7 @@ pub fn report(
             let t = &r.traffic;
             let mut work = Vec::new();
             if t.pipelines > 0 {
-                work.push(format!("{} pipelines made", t.pipelines));
+                work.push(pipelines(t));
             }
             if t.buffers > 0 {
                 work.push(format!("{} buffers made ({} kb)", t.buffers, t.buffer_bytes / 1024));
@@ -787,7 +825,11 @@ pub fn report(
                 tick: r.tick as f64,
                 interval: r2(f64::from(r.interval)),
                 ticks: r.ticks,
-                cause: format!("waited {:.1} ms; {} pipelines made", us(r.script_us), r.traffic.pipelines),
+                cause: {
+                    let drawn = pf.waited.iter().find(|(frame, _)| *frame == r.traffic.frame);
+                    let drawn = drawn.map_or(String::new(), |(_, name)| format!(" to draw {name}"));
+                    format!("waited {:.1} ms{drawn}; {}", us(r.script_us), pipelines(&r.traffic))
+                },
             })
             .collect();
         if !script_waits.is_empty() {
@@ -960,7 +1002,16 @@ mod tests {
         let mut tick = 0;
         let mut drawn = |interval: f64, compile_ms: u32, script_ms: u32| {
             tick += 1;
+            let traffic = og_render::traffic::Traffic {
+                frame: tick,
+                waited: (script_ms > 0).then_some([3, 5]),
+                ..Default::default()
+            };
+            waited_to_draw(ENGINE, &traffic, |what| {
+                (what == [3, 5]).then(|| format!("gate-{tick}"))
+            });
             let stats = og_render::FrameStats {
+                traffic,
                 frame: tick,
                 compile_wait_us: compile_ms * 1000,
                 script_wait_us: script_ms * 1000,
@@ -992,6 +1043,10 @@ mod tests {
                 .cause
                 .starts_with("pipeline compile 90.0 ms")
         );
-        assert!(data.script_waits[1].cause.starts_with("waited 400.0 ms"));
+        assert!(
+            data.script_waits[1]
+                .cause
+                .starts_with("waited 400.0 ms to draw gate-67;")
+        );
     }
 }

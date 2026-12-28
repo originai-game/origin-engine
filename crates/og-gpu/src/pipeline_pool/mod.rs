@@ -65,6 +65,14 @@ pub(crate) fn record_waited_us(us: u64) {
     }
 }
 
+/// Microseconds spent waiting on compiles since [`take_waited_us`].
+pub(crate) fn waited_us() -> u64 {
+    #[cfg(not(target_arch = "wasm32"))]
+    return WAITED_US.load(Ordering::Relaxed);
+    #[cfg(target_arch = "wasm32")]
+    0
+}
+
 /// Microseconds spent waiting on compiles since the previous call: in all,
 /// and in passes where a frame that does not wait draws on without.
 pub fn take_waited_us() -> (u64, u64) {

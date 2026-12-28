@@ -17,7 +17,7 @@ pub(crate) use og_probe::protocol::{
     RaycastParams,
 };
 
-fn entity_label(world: &World, bits: u64) -> String {
+pub(crate) fn entity_label(world: &World, bits: u64) -> String {
     let e = Entity::from_bits(bits);
     if world.is_alive(e) {
         og_probe::Names.id_of(world, e)
