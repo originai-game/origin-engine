@@ -63,7 +63,7 @@ fn fs_seam(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
   let look = terrain_look(p, n, shading_pick(p, ground_rule(n_ground, maps.control), 0.0), stamp_lay(face, 0.0, 1.0), n, 0.0, dpx, dpy);
   // What grows on the ground stands only at the very foot.
   let lush = band.share * band.share;
-  let foot = terrain_cover(look.albedo, p, n, footprint);
+  let foot = terrain_cover(look.albedo, p, n_ground, footprint);
   var cover = foot;
   cover.albedo = mix(look.albedo, foot.albedo, lush);
   cover.light = mix(vec2<f32>(1.0), foot.light, lush);
