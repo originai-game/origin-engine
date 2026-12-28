@@ -24,6 +24,7 @@ fn incident_light_and_depth_follow_their_own_inputs() {
     room.resolution = 32;
     scene.lighting.reflection_probes.push(room);
     scene.atmosphere.surface_weather = Some(SurfaceWeather {
+        wetness: 0.25,
         shelter: 32.0,
         ..Default::default()
     });
@@ -753,4 +754,132 @@ fn a_far_light_stays_out_from_between_a_roof_and_its_wall() {
         wall < 5 && open > 50,
         "on the wall {wall}, in the open {open}"
     );
+}
+
+/// How wet the ground is at `points` under `cover`, boxes by their size and
+/// middle: 0 as dry as under a dry sky, 1 as wet as in the open. The rain falls
+/// slanted along x, four metres across in five down.
+fn wetness_under(cover: &[(Vec3, Vec3)], eye: Vec3, points: &[Vec3]) -> Vec<f32> {
+    let target = points.iter().sum::<Vec3>() / points.len() as f32;
+    let draw = |cover: &[(Vec3, Vec3)], wetness: f32| {
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: 512,
+            height: 512,
+            antialias: og_render::Antialias::Off,
+            ..Default::default()
+        })
+        .expect("renderer");
+        let mut scene = RenderScene::new();
+        scene.frame.camera = Camera {
+            position: eye,
+            target,
+            projection: Projection::Perspective {
+                fov_y_degrees: 90.0,
+            },
+            exposure: Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+        scene.lighting.environment.intensity = 0.0;
+        scene.lighting.light.intensity = 0.0;
+        scene.look.post.tonemap = Tonemap::None;
+        scene.look.post.bloom = None;
+        scene.look.post.ssr = None;
+        scene.look.post.ao = None;
+        scene.look.post.gi = None;
+        scene.atmosphere.surface_weather = Some(SurfaceWeather {
+            wetness,
+            fall: Vec3::new(0.8, -1.0, 0.0).normalize(),
+            ..Default::default()
+        });
+        let stone = scene.add_material(Material {
+            base_color: [0.6, 0.6, 0.6, 1.0],
+            roughness: 1.0,
+            ..Default::default()
+        });
+        let ground = (Vec3::new(80.0, 1.0, 80.0), Vec3::new(0.0, -0.5, 0.0));
+        for &(size, middle) in [ground].iter().chain(cover) {
+            let block = scene.add_mesh(shapes::cuboid(size));
+            scene.add_instance(block, stone, Mat4::from_translation(middle));
+        }
+        // A lamp that casts no shadow, over the eye.
+        scene.lighting.lights.push(LightDesc {
+            kind: LightKind::Point,
+            position: eye,
+            intensity: 12.0,
+            range: 100.0,
+            ..Default::default()
+        });
+        renderer
+            .render_capture(&scene, &RenderTarget::Offscreen)
+            .expect("render");
+        renderer.read_offscreen().expect("frame")
+    };
+    let [dry, open, under] = [(cover, 0.0), (&[][..], 1.0), (cover, 1.0)].map(|(c, w)| draw(c, w));
+    let ahead = (target - eye).normalize();
+    let right = ahead.cross(Vec3::Y).normalize();
+    let linear = |image: &og_render::RgbaImage, p: Vec3| {
+        let to = p - eye;
+        let at = |along: f32| 256.0 * (1.0 + along / to.dot(ahead));
+        let [x, y] = [to.dot(right), -to.dot(right.cross(ahead))].map(at);
+        let around = (-3..=3).flat_map(|j| (-3..=3).map(move |i| (i, j)));
+        let sum: f32 = around
+            .map(|(i, j)| {
+                let k = (y as i32 + j) as usize * 512 + (x as i32 + i) as usize;
+                (f32::from(image.pixels.as_chunks::<4>().0[k][1]) / 255.0).powf(2.2)
+            })
+            .sum();
+        sum / 49.0
+    };
+    (points.iter())
+        .map(|&p| {
+            let [dry, open, under] = [&dry, &open, &under].map(|i| linear(i, p));
+            assert!(dry > 1.5 * open, "wet ground is darker: {dry} {open}");
+            (dry - under) / (dry - open)
+        })
+        .collect()
+}
+
+/// Rain sways as it falls: a signboard hung over a pavement leaves no dry patch
+/// on it, while an awning's middle and a room to the foot of its walls stay dry.
+#[test]
+#[ignore = "requires GPU"]
+fn rain_wets_the_ground_past_a_signboard_and_none_in_a_room() {
+    // Where the board's shade lies along the rain's mean way, and round it.
+    let grid = |x: std::ops::RangeInclusive<i32>, z: std::ops::RangeInclusive<i32>, step: f32| {
+        x.flat_map(|i| (z.clone()).map(move |j| Vec3::new(i as f32, 0.0, j as f32) * step))
+            .collect::<Vec<_>>()
+    };
+    let board = [(Vec3::new(0.2, 0.9, 3.0), Vec3::new(-2.8, 3.5, 0.0))];
+    let wet = wetness_under(
+        &board,
+        Vec3::new(0.0, 3.0, -4.0),
+        &grid(-4..=4, -4..=4, 0.25),
+    );
+    let least = wet.iter().copied().fold(1.0, f32::min);
+    assert!(least > 0.8, "under a signboard {least}: {wet:.2?}");
+    let awning = [(Vec3::new(6.0, 0.1, 6.0), Vec3::new(-2.4, 3.0, 0.0))];
+    let wet = wetness_under(
+        &awning,
+        Vec3::new(0.0, 2.0, -3.0),
+        &grid(-2..=2, -2..=2, 0.5),
+    );
+    let most = wet.iter().copied().fold(0.0, f32::max);
+    assert!(most < 0.05, "under an awning {most}: {wet:.2?}");
+    // A ground floor under three more, its walls 20 cm thick.
+    let room = [
+        (Vec3::new(6.4, 0.2, 6.4), Vec3::new(0.0, 3.1, 0.0)),
+        (Vec3::new(6.4, 0.2, 6.4), Vec3::new(0.0, 12.0, 0.0)),
+        (Vec3::new(0.2, 12.0, 6.4), Vec3::new(-3.1, 6.0, 0.0)),
+        (Vec3::new(0.2, 12.0, 6.4), Vec3::new(3.1, 6.0, 0.0)),
+        (Vec3::new(6.0, 12.0, 0.2), Vec3::new(0.0, 6.0, -3.1)),
+        (Vec3::new(6.0, 12.0, 0.2), Vec3::new(0.0, 6.0, 3.1)),
+    ];
+    let wet = wetness_under(
+        &room,
+        Vec3::new(0.0, 2.6, -0.1),
+        &grid(-9..=9, -9..=9, 0.25),
+    );
+    let most = wet.iter().copied().fold(0.0, f32::max);
+    assert!(most < 0.1, "in a room {most}: {wet:.2?}");
 }

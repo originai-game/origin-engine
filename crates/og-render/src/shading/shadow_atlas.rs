@@ -7,7 +7,8 @@
 //! - Layers `0..cascades`: the sun's cascades, a whole layer each.
 //! - While the scene's surface weather has shelter, the next two layers: the
 //!   near and far occlusion maps (weather.rs `shelter_view`), read by the rain
-//!   and snow (weather_rain.wgsl). While dust blows, one more: the map along
+//!   and snow (weather_rain.wgsl). While the ground is wet, one more: the four
+//!   it sways to, a quarter each. While dust blows, one more: the map along
 //!   the wind (weather_lee.wgsl).
 //! - Past those: the local lights' views, tiles a quarter of the layer's
 //!   side ([`TILES_ACROSS`]² a layer), handed out in the order the frame's
@@ -74,8 +75,8 @@ pub(crate) struct ShadowAtlas {
     pub(crate) side: u32,
     /// The cascades' layers, the first ones.
     pub(crate) cascades: u32,
-    /// Whether the weather occlusion map's layer follows them.
-    pub(crate) shelter: bool,
+    /// How many layers of the weather occlusion map follow them.
+    pub(crate) shelter: u32,
     /// Whether the map along the wind's follows those.
     pub(crate) lee: bool,
     /// Whether the far static view's square is kept in the first local
@@ -91,13 +92,13 @@ impl ShadowAtlas {
         device: &wgpu::Device,
         side: u32,
         cascades: u32,
-        (shelter, lee): (bool, bool),
+        (shelter, lee): (u32, bool),
         far: bool,
         tiles: usize,
     ) -> ShadowAtlas {
         let cascades = cascades.min(CASCADES as u32);
         let cells = tiles + if far { FAR_TILES } else { 0 };
-        let weather = 2 * u32::from(shelter) + u32::from(lee);
+        let weather = shelter + u32::from(lee);
         let count = cascades + weather + cells.div_ceil(TILES_PER_LAYER).max(1) as u32;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("shadow atlas"),
@@ -154,18 +155,17 @@ impl ShadowAtlas {
 
     /// The weather occlusion map's layer, with one.
     pub(crate) fn shelter_layer(&self) -> Option<u32> {
-        self.shelter.then_some(self.cascades)
+        (self.shelter > 0).then_some(self.cascades)
     }
 
     /// The layer of the map along the wind, with one.
     pub(crate) fn lee_layer(&self) -> Option<u32> {
-        self.lee
-            .then(|| self.cascades + 2 * u32::from(self.shelter))
+        self.lee.then(|| self.cascades + self.shelter)
     }
 
     /// The first local tiles' layer.
     fn first_tile_layer(&self) -> u32 {
-        self.cascades + 2 * u32::from(self.shelter) + u32::from(self.lee)
+        self.cascades + self.shelter + u32::from(self.lee)
     }
 
     /// The local views the atlas has room for.

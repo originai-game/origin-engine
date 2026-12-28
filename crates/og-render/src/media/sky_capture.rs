@@ -555,7 +555,7 @@ impl SkyCapture {
         // The lit surfaces' weather and the weather occlusion map that
         // follows the camera: no face reads them (sky.wgsl, frame.wgsl).
         atmosphere.weather = [[0.0; 4]; 4];
-        atmosphere.shelter = [[0.0; 4]; 5];
+        atmosphere.shelter = [[0.0; 4]; 6];
         no_fog(&mut atmosphere);
         if clouds_on {
             crate::clouds::still(&mut atmosphere.clouds);

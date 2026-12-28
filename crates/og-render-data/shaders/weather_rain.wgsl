@@ -299,7 +299,70 @@ fn shelter_compare(s: ShelterAt, at: vec2f, layer: u32) -> f32 {
 // far, and never a dither. The lookup is pushed about by noise of the
 // world position, up to half the edge, so the dry patch's rim wanders
 // rather than following the roof's straight outline.
-fn weather_open(p: vec3<f32>, geo: vec3<f32>) -> f32 { return shelter_open(p, geo, true); }
+//
+// That is the rain's mean way. It sways about it, so a point under cover from
+// there is wet all the same where it lands from another (`rain_reaches`).
+fn weather_open(p: vec3<f32>, geo: vec3<f32>) -> f32 {
+  let open = shelter_open(p, geo, true);
+  if (open >= 0.999 || all(frame.weather_sway == vec4f(0.0))) { return open; }
+  return rain_reaches(p, geo, open);
+}
+
+// The share of the rain that wets a surface as all of it would: water that
+// lands there now and then dries no faster than it comes.
+const RAIN_SOAKS: f32 = 0.4;
+
+// How wet the rain keeps `p`, `open` of whose mean way is clear: it falls the
+// mean way for two fifths of the time and each of the four it sways to
+// (weather/shelter.rs `sway`) for three twentieths. A board or a pole hides `p`
+// from one of them and leaves it wet, the sooner the higher it hangs; a roof
+// deeper than the rain sways hides it from them all.
+fn rain_reaches(p: vec3f, geo: vec3f, open: f32) -> f32 {
+  let away = abs((frame.weather_view_proj * vec4f(p - frame.view_pos.xyz, 0.0)).xy);
+  let held = 1.0 - smoothstep(1.2, 1.6, max(away.x, away.y));
+  let s = shelter_at(p, geo);
+  if (held <= 0.0 || s.depth < 0.0 || s.depth > 1.0) { return open; }
+  let wander = rain_wander(p) * 0.45;
+  let sway = frame.weather_sway;
+  let share = 0.4 * open + 0.15 * (sway_open(s, 0u, sway.xy, wander, open) + sway_open(s, 1u, -sway.xy, wander, open)
+    + sway_open(s, 2u, sway.zw, wander, open) + sway_open(s, 3u, -sway.zw, wander, open));
+  return mix(open, max(open, smoothstep(0.0, RAIN_SOAKS, share)), held);
+}
+
+// How open the receiver at `s` (in the near map) is in the view that leans by
+// `lean` from it, quarter `k` of the third layer; `other` outside it.
+fn sway_open(s: ShelterAt, k: u32, lean: vec2f, wander: vec2f, other: f32) -> f32 {
+  let side = 0.5 * frame.weather_shelter.z;
+  // The view's texel per depth, and its place and plane there.
+  let shift = 0.25 * side * vec2f(-lean.x, lean.y);
+  var at = s;
+  at.texel = 0.25 * (s.texel + side) + shift * (s.depth - 0.5);
+  if (any(at.texel < vec2f(4.0)) || any(at.texel > vec2f(side - 4.0))) { return other; }
+  at.slope = 4.0 * s.slope / max(1.0 + 4.0 * dot(shift, s.slope), 0.25);
+  let edge = 0.25 * frame.weather_shelter.y;
+  let corner = side * vec2f(f32(k & 1u), f32(k >> 1u));
+  let lattice = edge * 0.5;
+  let q = at.texel / lattice + wander * 2.0;
+  let base = floor(q);
+  let f = smoothstep(vec2f(0.0), vec2f(1.0), q - base);
+  let near = mix(sway_compare(at, base * lattice, corner, side), sway_compare(at, (base + vec2f(1.0, 0.0)) * lattice, corner, side), f.x);
+  let next = mix(sway_compare(at, (base + vec2f(0.0, 1.0)) * lattice, corner, side), sway_compare(at, (base + 1.0) * lattice, corner, side), f.x);
+  return mix(near, next, f.y);
+}
+
+fn sway_compare(s: ShelterAt, at: vec2f, corner: vec2f, side: f32) -> f32 {
+  let ws = frame.weather_shelter;
+  let t = clamp(floor(at), vec2f(0.0), vec2f(side - 1.0));
+  let plane = s.depth + clamp(dot(s.slope, t + 0.5 - s.texel), -0.01, 0.01);
+  return textureSampleCompareLevel(shadow_atlas, shadow_compare, (corner + t + 0.5) / ws.z, shelter_layer(2u), plane - ws.w);
+}
+
+// How the drip line's rim wanders from place to place, -0.7 to 0.7.
+fn rain_wander(p: vec3f) -> vec2f {
+  let pw = p + frame.origin.xyz;
+  return vec2<f32>(weather_noise(pw.xz * 1.7 + 3.0), weather_noise(pw.xz * 1.7 + 29.0))
+    + 0.4 * vec2<f32>(weather_noise(pw.xz * 5.3 + 11.0), weather_noise(pw.xz * 5.3 + 47.0)) - 0.7;
+}
 
 // The same to dust, which thins out under a roof and leaves no drip line:
 // no wandering rim, and four comparisons for nine.
@@ -314,11 +377,7 @@ fn shelter_open(p: vec3<f32>, geo: vec3<f32>, drips: bool) -> f32 {
   if (far <= 0.0) { return 1.0; }
   let edge = frame.weather_shelter.y;
   var wander = vec2<f32>(0.0);
-  if (drips) {
-    let pw = p + frame.origin.xyz;
-    wander = vec2<f32>(weather_noise(pw.xz * 1.7 + 3.0), weather_noise(pw.xz * 1.7 + 29.0))
-      + 0.4 * vec2<f32>(weather_noise(pw.xz * 5.3 + 11.0), weather_noise(pw.xz * 5.3 + 47.0)) - 0.7;
-  }
+  if (drips) { wander = rain_wander(p); }
   var open = 0.0;
   if (near > 0.0) { open = near * shelter_rim(s, edge, wander, 0u, drips); }
   if (near < 1.0) {

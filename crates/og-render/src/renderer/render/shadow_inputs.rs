@@ -45,16 +45,17 @@ pub(super) struct PrepareShadowInputsOutputs {
     pub ground_redraw: bool,
 }
 
-/// What the shelter map's layers hold after the frame and what it draws
+/// How the shelter map's views lean, what they hold after the frame and what it draws
 /// for that, with the batches that move in them, the key of all they show
-/// and where in each layer what moves lies (weather/shelter.rs `Held`).
+/// and where in each view what moves lies (weather/shelter.rs `Held`).
 #[derive(Default)]
 pub(super) struct ShelterLayers {
     pub held: Option<weather::Held>,
-    pub plans: [weather::LayerPlan; 2],
+    pub plans: [weather::LayerPlan; weather::SHELTERS],
+    pub sway: Option<[Vec2; 2]>,
     pub moving: shadow_cache::DynamicFirsts,
     all: u64,
-    reach: Option<[Option<[Vec2; 2]>; 2]>,
+    reach: Option<weather::Reach>,
 }
 
 /// Whether the wind goes round what a batch draws (a tree lets it through).
@@ -296,7 +297,7 @@ impl Renderer {
         let shelter = scene
             .atmosphere
             .shelter()
-            .filter(|_| self.shadows.atlas.shelter)
+            .filter(|_| self.shadows.atlas.shelter > 0)
             .map(|s| {
                 let s = s.held(last.map(|l| l.0));
                 let centre = last.map(|l| l.1);
@@ -313,7 +314,8 @@ impl Renderer {
                     .any(|s| scene.mesh_foliage(s.mesh).is_some_and(|f| f.leaves));
                 // What moves is drawn over the rest, unless it is held.
                 let mut layers = ShelterLayers {
-                    reach: Some([None; 2]),
+                    reach: Some([None; weather::SHELTERS]),
+                    sway: weather::sway(&s, view_proj, self.info.shadow_map_size as f32),
                     ..Default::default()
                 };
                 if !s.still {
@@ -336,7 +338,9 @@ impl Renderer {
                             .filter(|&(c, r)| frustum.intersects_sphere(c, r))
                     };
                     layers.reach = over(true).next().is_none().then(|| {
-                        weather::shelter_reach(view_proj, self.info.shadow_map_size, over(false))
+                        let views = weather::shelter_views(view_proj, layers.sway);
+                        let moving: Vec<_> = over(false).collect();
+                        weather::shelter_reach(&views, self.info.shadow_map_size, &moving)
                     });
                 }
                 let rests = |b: &Batch| !layers.moving.contains(b.first, b.count);
@@ -430,9 +434,14 @@ impl Renderer {
             [layers.all, *key],
             layers.reach,
             self.info.shadow_map_size,
+            if layers.sway.is_some() {
+                weather::SHELTERS
+            } else {
+                2
+            },
         );
         (layers.held, layers.plans) = (Some(held), plans);
-        *redraw = plans != [weather::LayerPlan::default(); 2];
+        *redraw = plans != [weather::LayerPlan::default(); weather::SHELTERS];
         inputs.shelter_redraw = *redraw;
     }
 }

@@ -85,6 +85,7 @@ struct Frame {
   weather_depth: vec4<f32>,   // x: lying snow (m), y: 1 when something carries its own weather (pbr.wgsl worn_things), zw: the way from the noon sun, x and z
   weather_view_proj: mat4x4<f32>,  // the weather occlusion map's view (weather.rs shelter_view)
   weather_shelter: vec4<f32>,  // x: its shadow atlas layer + 1 (0: none), y: drip edge (texels), z: map side (texels), w: depth bias
+  weather_sway: vec4<f32>,  // how the views the rain sways to lean from it (weather/shelter.rs sway): clip xy per clip depth along the wind, across it (0: none)
   // Water (`water.rs`): caustics on what lies below the first surface that has them.
   caustics: vec4<f32>,        // x: the surface's height, y: strength (0: none), z: cells per metre, w: fade per metre of depth
   caustics_area: vec4<f32>,   // xy: the surface's min xz, zw: its max xz
