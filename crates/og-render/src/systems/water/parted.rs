@@ -26,6 +26,7 @@ use og_core::hash::splitmix64;
 use og_env::draft::Draft;
 use og_env::ocean::GRAVITY;
 use og_env::stir::Drip;
+use std::cell::OnceCell;
 
 const ID_TAG: u64 = 0xba27 << 48;
 /// The most emitters at once, and how far from the eye there are any (m).
@@ -93,6 +94,8 @@ struct Landing {
     velocity: Vec3,
     share: f32,
     size: f32,
+    /// The surface there as it comes down (frame y), once it has.
+    level: OnceCell<Option<f32>>,
 }
 
 struct Jet {
@@ -212,23 +215,23 @@ impl WaterRenderer {
                     // A hull is long among waves: its bow is where the water
                     // there is, not at its middle.
                     if t.hull() {
+                        // Along it: over so little as across it that lies level.
+                        let (on, long) = if c.half.x > c.half.y {
+                            (c.axis, c.half.x)
+                        } else {
+                            (c.axis.perp(), c.half.y)
+                        };
                         let ends = levels.get_or_insert_with(|| {
-                            let (x, z) = (c.axis * c.half.x, c.axis.perp() * c.half.y);
-                            [x, -x, z, -z].map(|to| {
+                            [on * long, -on * long].map(|to| {
                                 let at = place + c.centre + to;
                                 surface_height(body, at, now, scene.frame.origin)
                                     .map_or(0.0, |y| y - c.level)
                             })
                         });
                         let level = |at: Vec2| {
-                            let off = at - place - c.centre;
-                            let part = |x: f32, half: f32, i: usize| {
-                                let i = if x > 0.0 { i } else { i + 1 };
-                                (x.abs() / half.max(1e-3)).min(1.5) * ends[i]
-                            };
-                            let y = part(off.dot(c.axis), c.half.x, 0)
-                                + part(off.dot(c.axis.perp()), c.half.y, 2);
-                            at.extend(c.level + y).xzy()
+                            let off = (at - place - c.centre).dot(on) / long.max(1e-3);
+                            let end = ends[usize::from(off < 0.0)];
+                            at.extend(c.level + end * off.abs().min(1.5)).xzy()
                         };
                         let ends = [-t.along, t.along].map(|a| level(from.xz() + a));
                         from = (ends[0] + ends[1]) * 0.5;
@@ -262,14 +265,11 @@ impl WaterRenderer {
                     );
                 }
             }
-            for (of, t) in s.crowns(wakes.epoch, *tick, wakes.dt) {
-                // (What comes down on a bank wets that.)
+            let level = |at| surface_height(body, place + at, now, scene.frame.origin);
+            for (of, t) in s.crowns(wakes.epoch, *tick, wakes.dt, level) {
                 let at = place + t.from.xz();
-                let Some(level) = surface_height(body, at, now, scene.frame.origin) else {
-                    continue;
-                };
                 let round = Mat4::from_rotation_y(-t.along.to_angle());
-                let at = Mat4::from_translation(at.extend(level).xzy()) * round;
+                let at = Mat4::from_translation(at.extend(t.from.y).xzy()) * round;
                 s.throw(body, of, crown(&t, share, white), at, (now, *tick));
             }
             for d in wakes.drips.iter().filter(|d| near(d.foot.xz())) {
@@ -296,7 +296,9 @@ impl Parted {
     /// Keeps where what `t` throws at `tick` from `from` comes down.
     fn lands(&mut self, wakes: &WaterWakes, of: (u64, u8, u64), t: &Throw, from: Vec2, tick: u64) {
         let same = |l: &Landing| l.epoch == wakes.epoch && l.of == of && l.thrown == tick;
-        if t.share < 0.02 || self.landings.iter().any(same) {
+        // A hull's splashes until the next: not each tick's of so much.
+        let between = t.hull() && !tick.is_multiple_of(splashes(wakes.dt));
+        if t.share < 0.02 || between || self.landings.iter().any(same) {
             return;
         }
         // Its middle, a little slowed by the air.
@@ -313,13 +315,14 @@ impl Parted {
             velocity,
             share: t.share,
             size: t.size,
+            level: OnceCell::new(),
         });
     }
 
     /// The last of each thing's sheets to have come down in the water of `epoch`
     /// by `tick`, those it is not over for.
     fn down(&self, epoch: u64, tick: u64, dt: f32) -> impl Iterator<Item = &Landing> {
-        let over = (SPLASHES / dt.max(1e-6)).ceil() as u64;
+        let over = splashes(dt);
         let down = move |l: &Landing| l.epoch == epoch && (l.back..l.back + over).contains(&tick);
         self.landings.iter().filter(move |l| {
             let next = |n: &Landing| n.of == l.of && down(n) && n.thrown > l.thrown;
@@ -328,25 +331,33 @@ impl Parted {
     }
 
     /// What splashes up where those do, from the water's place.
-    fn crowns(&mut self, epoch: u64, tick: u64, dt: f32) -> Vec<((u64, u8, u64), Throw)> {
+    fn crowns(
+        &mut self,
+        epoch: u64,
+        tick: u64,
+        dt: f32,
+        level: impl Fn(Vec2) -> Option<f32>,
+    ) -> Vec<((u64, u8, u64), Throw)> {
         let last = f64::from(SOARS + 2.0 * SPLASHES) / f64::from(dt.max(1e-6));
         self.landings
             .retain(|l| l.epoch != epoch || (l.thrown..l.thrown + last as u64).contains(&tick));
         self.down(epoch, tick, dt)
-            .map(|l| {
+            .filter_map(|l| {
+                // (What comes down on a bank wets that.)
+                let level = l.level.get_or_init(|| level(l.at));
                 let (entity, part, kind) = l.of;
                 // It goes on the way it came, and up with a part of its fall.
                 let velocity = l.velocity * Vec3::new(0.2, 0.55, 0.2);
                 let crown = Throw {
                     kind: kind + CROWN,
-                    from: l.at.extend(0.0).xzy(),
+                    from: l.at.extend((*level)?).xzy(),
                     velocity: velocity.max(Vec3::new(f32::MIN, 1.2, f32::MIN)),
                     share: l.share,
                     radius: l.round,
                     size: l.size,
                     along: l.along,
                 };
-                ((entity, part, kind + CROWN), crown)
+                Some(((entity, part, kind + CROWN), crown))
             })
             .collect()
     }
@@ -401,6 +412,11 @@ impl Parted {
             self.jets.push(jet);
         }
     }
+}
+
+/// The ticks that what came down splashes for.
+fn splashes(dt: f32) -> u64 {
+    (SPLASHES / dt.max(1e-6)).ceil() as u64
 }
 
 /// What the edges of `c` drive out as they come down into the water, each by how
