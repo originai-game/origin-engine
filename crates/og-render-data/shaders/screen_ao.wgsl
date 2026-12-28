@@ -97,6 +97,10 @@ struct ScreenProbes {
 // gathers for itself. It does not for texels that only lie a little off: the
 // GPU shades fragments by the dozen and one that gathers costs them all the
 // gather, which in a pine forest was nearly every dozen.
+//
+// A texel's reverse is for a fragment turned well away from its surface (a
+// leaf lit through). One at a corner with it, a jamb beside its wall, has
+// the same air before it: the reverse there is the light inside the wall.
 fn screen_probes(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>) -> ScreenProbes {
   let none = ScreenProbes(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), -1.0);
   if (fx.motion.z < 0.5 || oit_pass || frame.drawn.z == 1u) { return none; }
@@ -121,7 +125,7 @@ fn screen_probes(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>) -> ScreenProbes {
   let off = abs(depth - d);
   let on = held & (off <= reach);
   let share = vec4<f32>((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
-  let ahead = turned >= vec4<f32>(0.0);
+  let ahead = turned >= vec4<f32>(-0.5);
   var texel = at;
   var front = ahead.x;
   if (!(all(on) && (all(ahead) || !any(ahead)))) {
