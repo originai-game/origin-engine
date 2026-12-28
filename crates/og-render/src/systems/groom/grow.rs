@@ -426,6 +426,7 @@ fn weave(
         length: style.length,
         guides: style.guides,
         segments: style.segments,
+        spans: 1,
         width: style.width,
         clump: style.clump,
         // Past every strand's end without tips.

@@ -35,6 +35,11 @@ pub(crate) fn forget_mesh(rs: &mut RenderState, mesh: MeshHandle) {
     rs.geo.bvh.remove(&mesh.index());
     rs.geo.bounds.remove(&mesh.index());
     rs.geo.ungrown.remove(&mesh);
+    let thinned = rs.geo.thinned.remove(&mesh);
+    // (The first is the mesh itself.)
+    for level in thinned.into_iter().flat_map(|t| t.levels).skip(1) {
+        rs.scene.remove_mesh(level);
+    }
     rs.geo.unmade.remove(&mesh);
     super::levels::drop_levels(rs, mesh);
 }

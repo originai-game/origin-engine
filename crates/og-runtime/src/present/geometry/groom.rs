@@ -230,6 +230,46 @@ fn style_of(d: wire::GroomDesc) -> Result<GroomStyle, String> {
     })
 }
 
+/// The most strands of a model's hair one stands for, level by level.
+const THINNED: [u32; 3] = [4, 16, 64];
+/// The fewest a head of hair is drawn with.
+const FEWEST: u32 = 200;
+
+/// A model's coat drawn with fewer strands, each as wide as those it stands
+/// for: a crowd's heads would take most of a frame hair by hair, though none
+/// of it shows.
+pub(crate) struct Thinned {
+    /// The sphere round the coat, in its node's space.
+    center: Vec3,
+    radius: f32,
+    /// The mesh of each level, the whole coat's first, and how far off it is:
+    /// twice as much as its strands are wide, or a fringe shows them.
+    pub levels: Vec<MeshHandle>,
+    errors: Vec<f32>,
+}
+
+impl GeoState {
+    /// The mesh to draw coat `mesh` with at `transform`, in a view `height`
+    /// tall: the one of fewest strands no wider than half a pixel.
+    pub(crate) fn coat_shown(
+        &self,
+        scene: &og_render::RenderScene,
+        height: f32,
+        mesh: MeshHandle,
+        transform: &Mat4,
+    ) -> MeshHandle {
+        let Some(t) = self.thinned.get(&mesh) else {
+            return mesh;
+        };
+        let scale = transform.x_axis.truncate().length();
+        let center = transform.transform_point3(t.center);
+        let camera = &scene.frame.camera;
+        let per_unit = og_render::lod::pixels_per_unit(camera, center, t.radius * scale, height);
+        let bias = scene.objects.lod_bias;
+        t.levels[og_render::lod::select(&t.errors, per_unit * scale, bias, None)]
+    }
+}
+
 /// Grows the hair of the models a renderer draws for the first time. It is
 /// combed as it hangs already, and nothing steps it.
 pub(crate) fn grow_coats(rs: &mut RenderState) {
@@ -262,12 +302,29 @@ pub(crate) fn grow_coats(rs: &mut RenderState) {
                 edges: c.edges,
                 ..usual
             };
-            Groom::new(&scalp, &style)
+            Ok((Groom::new(&scalp, &style)?, style))
         });
         match grown {
-            Ok(mut groom) => {
+            Ok((mut groom, style)) => {
                 groom.rest_on(c.capsules);
                 scene.set_strands(mesh, &groom);
+                let points = groom.guides().iter().chain(groom.surface());
+                let (lo, hi) = points.fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| {
+                    (lo.min(*p), hi.max(*p))
+                });
+                let mut thinned = Thinned {
+                    center: (lo + hi) * 0.5,
+                    radius: (hi - lo).length() * 0.5,
+                    levels: vec![mesh],
+                    errors: vec![0.0],
+                };
+                for every in THINNED.into_iter().filter(|n| style.strands / n >= FEWEST) {
+                    let level = scene.add_mesh(og_render::MeshData::default());
+                    let width = scene.set_thinned_strands(level, &groom, every);
+                    thinned.levels.push(level);
+                    thinned.errors.push(2.0 * width);
+                }
+                geo.thinned.insert(mesh, thinned);
             }
             Err(e) => notes.push(format!("a model's hair is not drawn: {e}")),
         }
