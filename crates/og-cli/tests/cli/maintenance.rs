@@ -112,6 +112,7 @@ fn api_reference_uses_checkout_sources_or_the_games_installed_package() {
     for kind in [
         "module",
         "file",
+        "example",
         "component",
         "control",
         "behavior",

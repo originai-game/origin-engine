@@ -1,5 +1,8 @@
 import { og } from "@origingame/engine";
 
+// The game that draws the valley: its terrain, its river, its meadow and its
+// woods.
+
 function must<T>(result: { ok: true; value: T } | { ok: false; reason: string }): T {
   if (!result.ok) throw new Error(result.reason);
   return result.value;
