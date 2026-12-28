@@ -78,14 +78,26 @@ impl FrameEffects {
 }
 
 impl Renderer {
-    /// Whether water may strike the lens: it rains, or the wind drove a
-    /// fall's mist at it in the last frame.
-    pub(super) fn lens_struck(&self, scene: &RenderScene) -> bool {
+    /// The water of the falls' mist the wind drove at a glass that looks along
+    /// `forward` in the last frame (m³ to each m² and second): none where it
+    /// blows the mist away from it.
+    pub(super) fn lens_mist(&self, forward: glam::Vec3) -> f32 {
+        let driven = self
+            .world
+            .water
+            .get()
+            .map_or(glam::Vec3::ZERO, |w| w.driven());
+        (-driven.dot(forward)).max(0.0)
+    }
+
+    /// Whether water may strike the lens: it rains, or a fall's mist gathers
+    /// on it into beads.
+    pub(super) fn lens_struck(&self, scene: &RenderScene, forward: glam::Vec3) -> bool {
         let sky = &scene.atmosphere;
         sky.surface_weather
             .or(sky.falling)
             .is_some_and(|w| w.rain > 0.0)
-            || (self.world.water.get()).is_some_and(|w| w.driven() != glam::Vec3::ZERO)
+            || crate::post::lens_rain::beads(self.lens_mist(forward))
     }
 
     /// The rain on the frame's lens: its drops land where the weather's rain
@@ -94,13 +106,14 @@ impl Renderer {
         &self,
         scene: &RenderScene,
         orthographic: bool,
+        forward: glam::Vec3,
     ) -> Option<crate::LensRain> {
         scene.look.post.lens_rain.filter(|l| {
             l.amount > 0.0
                 && !orthographic
                 && self.info.tier == Tier::Full
                 && self.info.caps.contains(Caps::COMPUTE)
-                && (self.lens_struck(scene)
+                && (self.lens_struck(scene, forward)
                     || (self.post.lens_rain).wet(scene.frame.tick, scene.frame.tick_rate))
         })
     }
@@ -264,7 +277,7 @@ impl Renderer {
         let dof = post_fx.depth_of_field.filter(|_| has_3d_geometry);
         let motion_blur = post_fx.motion_blur;
         let screen_blur = post_fx.screen_blur.filter(|b| b.strength != 0.0);
-        let lens_rain = self.frame_lens_rain(scene, cam.orthographic);
+        let lens_rain = self.frame_lens_rain(scene, cam.orthographic, cam.forward);
         // Lens flare (post/flare.rs), after bloom. The sun's and the
         // lights' own flares, seen by a perspective 3D camera, read the
         // prepass depth for their occlusion.

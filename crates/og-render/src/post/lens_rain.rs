@@ -7,9 +7,10 @@
 //! The drops fall where the drawn rain strikes the glass: none under a roof
 //! (the weather's shelter map), few on a lens held away from the rain's
 //! slant. A fall's mist wets it too, where the wind drives it at the glass
-//! (`FallsFrame::driven`). A cut of the camera is to another lens, which
-//! starts dry. Presentation only: nothing reads them back. Glass no water
-//! has struck for [`DRIES`] costs nothing: its pass is not drawn.
+//! (`FallsFrame::driven`) thick enough to bead ([`beads`]). A cut of the
+//! camera is to another lens, which starts dry. Presentation only: nothing
+//! reads them back. Glass no water has struck for [`DRIES`] costs nothing:
+//! its pass is not drawn.
 
 use super::{HDR_FORMAT, deferred_fullscreen, float_texture, fullscreen_source, layout_entry};
 use crate::deferred::Deferred;
@@ -20,6 +21,19 @@ const DROPS: u64 = 1024;
 /// The seconds after which the largest drop (lens_rain_step.wgsl `join`'s
 /// 0.032) has dried to nothing (`run`: 0.00025 a second, to 0.0012).
 const DRIES: f32 = 124.0;
+/// The least mist worth stepping the drops for (m³ to each m² and second): on
+/// a 16:9 frame a hundred beads of the least size a second (lens_rain_step.wgsl
+/// `LENS_BEAD_LEAST`, `LENS_HIGH`), a quarter of the rate they grow past. Each
+/// dries in under a second and is three pixels wide at 1080p, so they cover a
+/// few ten thousandths of the glass: in a light breeze a fall sends some
+/// fifteen a second to a camera beside it, and nobody sees one.
+const BEADS: f32 = 100.0 * 0.8 * 0.0014 * 0.0014 * 0.0014 * (0.001 * 150.0) / (16.0 / 9.0);
+
+/// Whether `mist` that strikes the glass gathers into beads that show.
+pub(crate) fn beads(mist: f32) -> bool {
+    mist > BEADS
+}
+
 /// `Drop` in the shaders.
 const DROP_BYTES: u64 = 32;
 
