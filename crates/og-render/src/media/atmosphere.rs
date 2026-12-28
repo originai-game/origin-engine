@@ -220,8 +220,9 @@ pub(crate) struct AtmosphereGpu {
     /// map; the layer is always the array's last, so cascades or cached
     /// layers added in front of it move it, never a constant), y: the drip
     /// line's soft edge in texels, z: the map's side in texels, w: the
-    /// depth bias. Written by the renderer after `new`.
-    pub shelter: [[f32; 4]; 5],
+    /// depth bias; then how the views the rain sways to lean from it
+    /// (`weather::sway`; zero: none). Written by the renderer after `new`.
+    pub shelter: [[f32; 4]; 6],
 }
 
 impl AtmosphereGpu {

@@ -22,7 +22,8 @@ pub(super) enum Casting {
 }
 
 /// Where a shadow pass draws: a layer's view (an atlas layer, the ground's
-/// height map) and, for a local light's tile, its square in it; a pass
+/// height map) and, for a local light's tile or a view the rain sways to
+/// (weather/shelter.rs `quarter`), its square in it; a pass
 /// without one clears its whole layer.
 pub(super) struct ShadowView<'a> {
     pub layer: &'a wgpu::TextureView,
@@ -178,14 +179,15 @@ impl DrawCtx<'_> {
             let part = target.parts.filter(|_| !static_rest);
             let whole = target.square.is_none() && part.is_none();
             let mut pass = shadow_target(encoder, target.layer, whole);
-            if let Some([back, over]) = part {
-                let [x, y, w, h] = if dynamic_rest { over } else { back };
-                pass.set_scissor_rect(x, y, w, h);
-            }
             if let Some([x, y, w, h]) = target.square {
                 pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
                 pass.set_scissor_rect(x, y, w, h);
             }
+            if let Some([back, over]) = part {
+                let [x, y, w, h] = if dynamic_rest { over } else { back };
+                pass.set_scissor_rect(x, y, w, h);
+            }
+            let clears = target.square.is_some() && part.is_none();
             let part = (
                 match casting {
                     Casting::Every => "shadow",
@@ -208,7 +210,7 @@ impl DrawCtx<'_> {
                 |d| {
                     if over_kept {
                         keep.put_back(d, kept());
-                    } else if target.square.is_some() {
+                    } else if clears {
                         keep.clear(d);
                     }
                     let Some((list, view)) = list else { return };

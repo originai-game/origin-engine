@@ -75,11 +75,11 @@ pub fn shader_sources() -> Vec<ShaderSource> {
 }
 
 /// The shadow pass slot of the weather occlusion map (weather.rs
-/// `shelter_view`), after the cascades' and the local lights' tiles'.
+/// `shelter_views`), after the cascades' and the local lights' tiles'.
 pub(crate) const SHELTER_SLOT: usize = CASCADES + og_render_data::clusters::SHADOW_TILES;
 /// The shadow pass slot of the grounded ground's height map (ground_heights.rs
 /// `ground_view`), after the shelter map's.
-pub(crate) const GROUND_SLOT: usize = SHELTER_SLOT + 2;
+pub(crate) const GROUND_SLOT: usize = SHELTER_SLOT + crate::weather::SHELTERS;
 /// The shadow pass slot of the sun's far static view (shadow_fit.rs
 /// `fit_far`), after the ground's height map's; also its static cache
 /// layer (shadow_cache.rs).

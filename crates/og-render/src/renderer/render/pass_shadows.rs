@@ -748,11 +748,11 @@ impl ShelterPass {
     }
 }
 
-/// A frame's shelter map: each layer's plan, and its lists of what stands
+/// A frame's shelter map: each view's plan, and its lists of what stands
 /// still and what moves with their meshlet views (0: none).
 #[derive(Default)]
 pub(super) struct ShelterMapFrame {
-    pub layers: [weather::LayerPlan; 2],
+    pub layers: [weather::LayerPlan; weather::SHELTERS],
     pub lists: [DrawList; 2],
     pub views: [u32; 2],
 }
@@ -782,8 +782,8 @@ impl Pass for ShelterPass {
         &r.shadows.atlas
     }
 
-    /// The weather occlusion map's casters when it is drawn again: both its
-    /// layers draw the same lists.
+    /// The weather occlusion map's casters when it is drawn again: all its
+    /// views draw the same lists.
     fn plan(
         r: &mut Renderer,
         (cull, casters, shelter, layers): Self::PlanIn<'_>,
@@ -812,10 +812,12 @@ impl Pass for ShelterPass {
         let Some(first) = r.shadows.atlas.shelter_layer() else {
             return;
         };
+        let map = r.info.shadow_map_size;
         let kept = frame.layers.iter().enumerate().filter_map(|(i, l)| {
             let from = l.over.or(l.back)?;
             let back = l.back.unwrap_or(from);
-            let at = (first + i as u32, [from.corner, back.corner]);
+            let (layer, corner, _) = weather::quarter(i, map);
+            let at = (first + layer, [from, back].map(|s| s.within(corner).corner));
             Some((SHELTER_SLOT + i, &l.plan, from.side, at))
         });
         cache_maps(r, kept);
@@ -847,15 +849,16 @@ impl Pass for ShelterPass {
                 if l.plan == crate::shadow_cache::Plan::default() {
                     continue;
                 }
+                let (layer, corner, side) = weather::quarter(i, st.side);
                 let parts = l.over.or(l.back).map(|over| {
                     let back = l.back.unwrap_or(over);
-                    [back.rect(), over.rect()]
+                    [back, over].map(|s| s.within(corner).rect())
                 });
                 cx.ctx.shadow_pass(
                     cx.encoder,
                     ShadowView {
-                        layer: &st.layers[first + i],
-                        square: None,
+                        layer: &st.layers[first + layer as usize],
+                        square: (side < st.side).then_some([corner[0], corner[1], side, side]),
                         parts,
                     },
                     SHELTER_SLOT + i,

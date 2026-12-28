@@ -7,7 +7,7 @@ impl Renderer {
     /// Fits the shadow atlas (shadow_atlas.rs) and the light cookies'
     /// array to the frame of `scene`: the atlas's
     /// cascades ([`Self::frame_cascades`]), the weather occlusion map's
-    /// layer while the scene's surface weather has shelter, the far static
+    /// layers while the scene's surface weather has shelter, the far static
     /// view's square with the quality's far shadows, and room for the
     /// local views its shadowed lights could take (never shrinking). The
     /// atlas is made again, and with it the views' caches and the frame
@@ -18,9 +18,12 @@ impl Renderer {
             self.lights.environment = None;
         }
         // Only the weather on surfaces reads it (RenderDesc::without).
-        let shelter = !self.info.without.contains(LitFeatures::SURFACE_WEATHER)
-            && scene.atmosphere.shelter().is_some();
-        let lee = shelter && scene.atmosphere.lee(None).is_some();
+        let shelter = scene
+            .atmosphere
+            .shelter()
+            .filter(|_| !self.info.without.contains(LitFeatures::SURFACE_WEATHER))
+            .map_or(0, |s| 2 + u32::from(s.sways));
+        let lee = shelter > 0 && scene.atmosphere.lee(None).is_some();
         let cascades = self.frame_cascades(scene);
         let far = scene.frame.quality.far_shadows;
         // Every shadowed light of the scene's, within the frame's budget.

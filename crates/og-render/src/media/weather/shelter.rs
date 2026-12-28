@@ -8,6 +8,14 @@
 //! room, not in an open shed, under a bridge or behind a wall. It follows
 //! the steady wind, not its gusts, and is drawn while dust blows alone.
 //!
+//! Rain does not fall one way: gusts and the drops' own sizes sway it about
+//! its mean, so what a signboard keeps off its foot at one moment lands there
+//! the next. While the ground is wet the map is drawn from four ways more
+//! ([`sway`]), a quarter as fine, and what is open to any of them gets wet
+//! (weather_rain.wgsl `rain_reaches`). Only what stands under cover from every
+//! way stays dry: a room, and the ground under an eave deeper than the rain
+//! sways at its height. The edge between them widens with that height.
+//!
 //! What it takes as shut though some dust would get in:
 //! - A shed open on its lee side alone: no dust eddies back into it.
 //! - The far end of a long shed: the wind is taken to come down one metre
@@ -36,6 +44,8 @@ pub(crate) struct Shelter {
     /// Whether what moves is held where it last stood, not drawn anew every
     /// frame until it rests.
     pub still: bool,
+    /// Whether it is looked along from where the rain sways to as well.
+    pub sways: bool,
 }
 
 impl Shelter {
@@ -70,6 +80,7 @@ impl SceneAtmosphere {
             reach: SHELTER_REACH,
             // (Rain runs off a moving roof; dust round it hardly shows.)
             still: self.falling.is_none() && w.dry(),
+            sways: self.surface_weather.is_some() && w.wetness.max(w.puddles).max(w.rain) > 0.0,
         })
     }
 
@@ -87,6 +98,7 @@ impl SceneAtmosphere {
             fall: held.unwrap_or(now),
             reach: LEE_REACH * side,
             still: true,
+            sways: false,
         })
     }
 
@@ -117,6 +129,75 @@ const FALL_TURN: f32 = 0.1;
 pub(crate) const SHELTER_CELLS: f32 = 8.0;
 /// How wide the drip line's soft edge is, in metres.
 pub(crate) const DRIP_EDGE: f32 = 0.4;
+
+/// How far the rain sways about its mean along the wind and across it, over
+/// its fall: in still air, and more by so much of the wind's own slant. A
+/// drop half the median's size falls three quarters as fast and one twice it
+/// half as fast again, and wind near the ground swings by a third of its
+/// speed along itself and by a fifth across.
+const SWAY: [[f32; 2]; 2] = [[0.05, 0.35], [0.05, 0.2]];
+
+/// The views of the map: near, far, then the four the rain sways to.
+pub(crate) const SHELTERS: usize = 6;
+
+/// How the views the rain sways to lean from `view` (the near map's, looking
+/// along `s`): how far their clip x and y go per clip depth, along the wind
+/// and across it, each view and the one against it. Rounded so that a cell of
+/// the map's snapping along the fall moves them by whole cells of the lattice
+/// they are filtered over (weather_rain.wgsl `sway_open`), which then stays put
+/// on the ground. `None` where they are not drawn.
+pub(crate) fn sway(s: &Shelter, view: glam::Mat4, texels: f32) -> Option<[Vec2; 2]> {
+    if !s.sways {
+        return None;
+    }
+    let fall = s.fall.normalize_or(Vec3::NEG_Y);
+    let down = (-fall.y).max(0.1);
+    let level = Vec3::new(fall.x, 0.0, fall.z);
+    let slant = level.length() / down;
+    let along = (level.try_normalize().unwrap_or(Vec3::X)).reject_from_normalized(fall);
+    let along = along.normalize();
+    let axes = [
+        // (A turn of the fall, seen across it.)
+        along * (SWAY[0][0] + SWAY[0][1] * slant) * down * down,
+        fall.cross(along) * (SWAY[1][0] + SWAY[1][1] * slant) * down,
+    ];
+    let side = s.side.clamp(4.0, 1024.0);
+    let steps = 2.0 * texels / SHELTER_CELLS / drip_edge_texels(side, texels);
+    let [x, y] = [0, 1].map(|i| view.row(i).truncate().normalize());
+    Some(axes.map(|a| {
+        let lean = Vec2::new(a.dot(x), a.dot(y));
+        (lean * steps).round() / steps * (4.0 * s.reach / side)
+    }))
+}
+
+/// The map's views over its near one: [`SHELTERS`] of them, or the first two
+/// without [`sway`]. Those the rain sways to are twice as wide as the near one,
+/// in a quarter of a layer each ([`quarter`]), and lean about the camera's cell.
+pub(crate) fn shelter_views(near: glam::Mat4, sway: Option<[Vec2; 2]>) -> Vec<glam::Mat4> {
+    let leaning = |by: Vec2| {
+        let mut m = glam::Mat4::from_scale(Vec3::new(0.5, 0.5, 1.0));
+        m.z_axis.x = -0.5 * by.x;
+        m.z_axis.y = -0.5 * by.y;
+        m.w_axis.x = 0.25 * by.x;
+        m.w_axis.y = 0.25 * by.y;
+        m * near
+    };
+    let ways = sway.map(|[a, b]| [a, -a, b, -b].map(leaning));
+    [near, outer_shelter(near)]
+        .into_iter()
+        .chain(ways.into_iter().flatten())
+        .collect()
+}
+
+/// Where view `i` lies, `map` texels a layer: how many layers after the first,
+/// its corner there and its side.
+pub(crate) fn quarter(i: usize, map: u32) -> (u32, [u32; 2], u32) {
+    if i < 2 {
+        return (i as u32, [0; 2], map);
+    }
+    let (half, k) = (map / 2, i as u32 - 2);
+    (2, [k % 2 * half, k / 2 * half], half)
+}
 
 /// Share depth and the snapped centre. At four times the width each snap
 /// is still a whole number of outer texels. See frame.wgsl shelter_far.
@@ -180,30 +261,38 @@ pub(crate) fn shelter_view(
     (proj * view, centre)
 }
 
-/// The box round `spheres` in the near and the far layer of the map seen by
-/// `view_proj`, in texels (`map` a side); `None` outside a layer.
-pub(crate) fn shelter_reach(
-    view_proj: glam::Mat4,
-    map: u32,
-    spheres: impl Iterator<Item = (Vec3, f32)>,
-) -> [Option<[Vec2; 2]>; 2] {
-    let scale = view_proj.row(0).truncate().length();
-    let near = spheres
-        .map(|(c, r)| {
-            let at = view_proj.project_point3(c).truncate();
+/// Where what moves lies in each view of the map, in its texels; `None`
+/// outside one.
+pub(crate) type Reach = [Option<[Vec2; 2]>; SHELTERS];
+
+/// The box round `spheres` in each of `views` of the map ([`shelter_views`]),
+/// in the view's texels (`map` a layer's side).
+pub(crate) fn shelter_reach(views: &[glam::Mat4], map: u32, spheres: &[(Vec3, f32)]) -> Reach {
+    let mut reach = [None; SHELTERS];
+    for (i, view) in views.iter().enumerate() {
+        reach[i] = view_reach(*view, quarter(i, map).2, spheres);
+    }
+    reach
+}
+
+fn view_reach(view: glam::Mat4, map: u32, spheres: &[(Vec3, f32)]) -> Option<[Vec2; 2]> {
+    let scale = Vec2::new(
+        view.row(0).truncate().length(),
+        view.row(1).truncate().length(),
+    );
+    let map = map as f32;
+    let texel = |p: Vec2| (p * Vec2::new(0.5, -0.5) + 0.5) * map;
+    let [a, b] = (spheres.iter())
+        .map(|&(c, r)| {
+            let at = view.project_point3(c).truncate();
             [at - r * scale, at + r * scale]
         })
-        .reduce(|[a, b], [c, d]| [a.min(c), b.max(d)]);
-    // (The far layer is four times as wide: `outer_shelter`.)
-    [1.0, 0.25].map(|layer| {
-        let map = map as f32;
-        let texel = |p: Vec2| (p * Vec2::new(0.5, -0.5) * layer + 0.5) * map;
-        let [a, b] = near?.map(texel);
-        // Two texels round, for the raster's edge.
-        let (lo, hi) = (a.min(b) - 2.0, a.max(b) + 2.0);
-        let [lo, hi] = [lo, hi].map(|p| p.clamp(Vec2::ZERO, Vec2::splat(map)));
-        hi.cmpgt(lo).all().then_some([lo, hi])
-    })
+        .reduce(|[a, b], [c, d]| [a.min(c), b.max(d)])?
+        .map(texel);
+    // Two texels round, for the raster's edge.
+    let (lo, hi) = (a.min(b) - 2.0, a.max(b) + 2.0);
+    let [lo, hi] = [lo, hi].map(|p| p.clamp(Vec2::ZERO, Vec2::splat(map)));
+    hi.cmpgt(lo).all().then_some([lo, hi])
 }
 
 /// A square of a layer, in texels.
@@ -235,12 +324,20 @@ impl Square {
         lo.cmpge(corner).all() && hi.cmple(corner + self.side as f32).all()
     }
 
+    /// It in the layer its view lies in from `corner` ([`quarter`]).
+    pub(crate) fn within(&self, corner: [u32; 2]) -> Square {
+        Square {
+            corner: [self.corner[0] + corner[0], self.corner[1] + corner[1]],
+            ..*self
+        }
+    }
+
     pub(crate) fn rect(&self) -> [u32; 4] {
         [self.corner[0], self.corner[1], self.side, self.side]
     }
 }
 
-/// What a frame does for one layer of the shelter map, and the squares it
+/// What a frame does for one view of the shelter map, and the squares it
 /// puts back and draws what moves in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LayerPlan {
@@ -249,7 +346,7 @@ pub(crate) struct LayerPlan {
     pub over: Option<Square>,
 }
 
-/// What the shelter map's near and far layers hold: what stands still,
+/// What the shelter map's views hold: what stands still,
 /// drawn once, and over it what moves, in a square of each layer whose
 /// still casters are kept (shadow_keep.rs). A frame in which something
 /// moved puts that square back and draws the moving casters again; one
@@ -260,22 +357,23 @@ pub(crate) struct Held {
     /// (shadow_inputs.rs).
     pub all: u64,
     pub still: u64,
-    squares: [Option<Square>; 2],
+    squares: [Option<Square>; SHELTERS],
     /// What moves is among what stands still, nothing kept under it: it
     /// reached too far for that, or came to rest.
     whole: bool,
 }
 
 impl Held {
-    /// What the layers hold after a frame, and what it draws for that:
-    /// `reach`, where in each layer (texels, `map` a side) what moves lies;
-    /// `None` where no bounds tell.
+    /// What the first `views` of the map hold after a frame, and what it draws
+    /// for that: `reach`, where in each what moves lies (`map` texels a
+    /// layer's side); `None` where no bounds tell.
     pub(crate) fn next(
         last: Option<Held>,
         [all, still]: [u64; 2],
-        reach: Option<[Option<[Vec2; 2]>; 2]>,
+        reach: Option<Reach>,
         map: u32,
-    ) -> (Held, [LayerPlan; 2]) {
+        views: usize,
+    ) -> (Held, [LayerPlan; SHELTERS]) {
         if let Some(mut l) = last.filter(|l| l.all == all) {
             l.whole |= l.still != still;
             l.still = still;
@@ -286,29 +384,31 @@ impl Held {
             let held = Held {
                 all,
                 still,
-                squares: [None; 2],
+                squares: [None; SHELTERS],
                 whole: true,
             };
             let plan = LayerPlan {
                 plan: Plan::ALL,
                 ..Default::default()
             };
-            (held, [plan; 2])
+            let plans = std::array::from_fn(|i| if i < views { plan } else { Default::default() });
+            (held, plans)
         };
         let Some(reach) = reach else { return whole() };
-        let mut squares = [None; 2];
-        let mut plans = [LayerPlan::default(); 2];
-        for i in 0..2 {
+        let mut squares = [None; SHELTERS];
+        let mut plans = [LayerPlan::default(); SHELTERS];
+        for i in 0..views {
+            let side = quarter(i, map).2;
             let back = last.and_then(|l| l.squares[i]);
             let over = match (reach[i], back) {
                 (None, _) => None,
                 (Some(r), Some(b)) if b.holds(r) => back,
-                (Some(r), _) => match Square::round(r, back.map_or(0, |b| b.side), map) {
+                (Some(r), _) => match Square::round(r, back.map_or(0, |b| b.side), side) {
                     None => return whole(),
                     // (A wider one is another texture, without what this
                     // one kept.)
                     Some(o) if back.is_some_and(|b| b.side != o.side) => {
-                        return Held::next(None, [all, still], Some(reach), map);
+                        return Held::next(None, [all, still], Some(reach), map, views);
                     }
                     over => over,
                 },
@@ -377,6 +477,7 @@ mod tests {
             fall: Vec3::NEG_Y,
             reach: SHELTER_REACH,
             still: false,
+            sways: false,
         };
         for z in [-0.1, 0.1] {
             let eye = Vec3::new(0.0, 2.0, z);
@@ -423,6 +524,7 @@ mod tests {
                 fall,
                 reach: SHELTER_REACH,
                 still: false,
+                sways: false,
             };
             let now = rain.held(way).fall;
             // Where the shade of a roof 20 m up lies.
@@ -444,6 +546,7 @@ mod tests {
                 fall,
                 reach: SHELTER_REACH,
                 still: false,
+                sways: false,
             };
             let stone = Vec3::new(3.1, 0.2, -5.7);
             let mut last = None;
@@ -472,42 +575,44 @@ mod tests {
     fn what_moves_is_drawn_in_a_square_that_follows_it() {
         let at = |x: f32, r: f32| {
             let near = [Vec2::new(x - r, 500.0 - r), Vec2::new(x + r, 500.0 + r)];
-            Some([Some(near), None])
+            let mut reach = [None; SHELTERS];
+            reach[0] = Some(near);
+            Some(reach)
         };
-        let flags = |(_, plans): &(Held, [LayerPlan; 2])| {
+        let flags = |(_, plans): &(Held, [LayerPlan; SHELTERS])| {
             let p = plans[0].plan;
             [p.draw_static, p.restore, p.save, p.overlay]
         };
         let map = 4096;
-        let first = Held::next(None, [1, 9], at(500.0, 60.0), map);
+        let first = Held::next(None, [1, 9], at(500.0, 60.0), map, 2);
         assert_eq!(flags(&first), [true, false, true, true]);
         assert!(first.1[1].plan.draw_static && !first.1[1].plan.overlay);
-        let same = Held::next(Some(first.0), [1, 9], at(500.0, 60.0), map);
+        let same = Held::next(Some(first.0), [1, 9], at(500.0, 60.0), map, 2);
         assert_eq!(same, (first.0, Default::default()));
-        let near = Held::next(Some(first.0), [2, 9], at(510.0, 60.0), map);
+        let near = Held::next(Some(first.0), [2, 9], at(510.0, 60.0), map, 2);
         assert_eq!(flags(&near), [false, false, false, true]);
-        let far = Held::next(Some(near.0), [3, 9], at(2000.0, 60.0), map);
+        let far = Held::next(Some(near.0), [3, 9], at(2000.0, 60.0), map, 2);
         assert_eq!(flags(&far), [false, true, true, true]);
         assert_eq!(far.1[0].back, near.1[0].over);
         assert!(far.1[0].over.unwrap().corner[0] > 1500);
         // At the map's edge, wider than its texture, and too wide to keep.
-        let edge = Held::next(Some(far.0), [4, 9], at(4060.0, 36.0), map);
+        let edge = Held::next(Some(far.0), [4, 9], at(4060.0, 36.0), map, 2);
         assert_eq!(edge.1[0].over.unwrap().corner[0] + 256, map);
-        let wide = Held::next(Some(far.0), [4, 9], at(500.0, 400.0), map);
+        let wide = Held::next(Some(far.0), [4, 9], at(500.0, 400.0), map, 2);
         assert_eq!(flags(&wide), [true, false, true, true]);
         for reach in [at(2000.0, 1500.0), None] {
-            let whole = Held::next(Some(far.0), [4, 9], reach, map);
-            assert_eq!(whole.1.map(|l| l.plan), [Plan::ALL; 2]);
-            let then = Held::next(Some(whole.0), [5, 9], at(500.0, 60.0), map);
+            let whole = Held::next(Some(far.0), [4, 9], reach, map, 2);
+            assert_eq!([0, 1].map(|i| whole.1[i].plan), [Plan::ALL; 2]);
+            let then = Held::next(Some(whole.0), [5, 9], at(500.0, 60.0), map, 2);
             assert_eq!(flags(&then), [true, false, true, true]);
         }
         // Gone, the ground comes back; at rest, it is drawn already, and
         // what moves next is not drawn over what was kept without it.
-        let gone = Held::next(Some(far.0), [4, 9], Some([None; 2]), map);
+        let gone = Held::next(Some(far.0), [4, 9], Some([None; SHELTERS]), map, 2);
         assert_eq!(flags(&gone), [false, true, false, false]);
-        let rests = Held::next(Some(far.0), [3, 7], Some([None; 2]), map);
-        assert_eq!(rests.1, [LayerPlan::default(); 2]);
-        let next = Held::next(Some(rests.0), [5, 7], at(500.0, 60.0), map);
+        let rests = Held::next(Some(far.0), [3, 7], Some([None; SHELTERS]), map, 2);
+        assert_eq!(rests.1, [LayerPlan::default(); SHELTERS]);
+        let next = Held::next(Some(rests.0), [5, 7], at(500.0, 60.0), map, 2);
         assert_eq!(flags(&next), [true, false, true, true]);
     }
 }

@@ -150,6 +150,7 @@ impl Renderer {
             far: frames.far_shadow.view.as_ref(),
             local_shadows: &cw.lights_frame.local_shadows,
             shelter: &cw.shadow_inputs.shelter,
+            shelter_sway: cw.shadow_inputs.shelter_layers.sway,
             lee: &cw.shadow_inputs.lee,
             ground: &cw.shadow_inputs.ground,
             probe_frame: &prep.probe_frame,

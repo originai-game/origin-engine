@@ -26,6 +26,7 @@ pub(super) struct WriteFrameUniformsInputs<'a> {
     pub far: Option<&'a shadow_fit::FarView>,
     pub local_shadows: &'a [frame::LocalShadow],
     pub shelter: &'a Option<(Mat4, Frustum, u64, bool)>,
+    pub shelter_sway: Option<[Vec2; 2]>,
     pub lee: &'a Option<(Mat4, Frustum, u64, bool)>,
     /// The grounded ground's height map (ground_heights.rs).
     pub ground: &'a Option<(Mat4, Frustum, u64, bool)>,
@@ -67,6 +68,7 @@ impl Renderer {
             far,
             local_shadows,
             shelter,
+            shelter_sway,
             lee,
             ground,
             probe_frame,
@@ -340,18 +342,17 @@ impl Renderer {
                     // 5 cm along the fall, in the map's depth.
                     0.05 / (2.0 * s.reach),
                 ],
+                shelter_sway.map_or([0.0; 4], |[a, b]| [a.x, a.y, b.x, b.y]),
             ];
-            shadow_slots[SHELTER_SLOT] = ShadowPassUniform {
-                view_proj: view_proj.to_cols_array_2d(),
-                light: [0.0; 4],
-                time: shadow_time,
-                params: rest_params,
-                foliage_wind: uniform.foliage_wind[0],
-            };
-            shadow_slots[SHELTER_SLOT + 1] = ShadowPassUniform {
-                view_proj: weather::outer_shelter(*view_proj).to_cols_array_2d(),
-                ..shadow_slots[SHELTER_SLOT]
-            };
+            for (i, view) in (weather::shelter_views(*view_proj, shelter_sway).iter()).enumerate() {
+                shadow_slots[SHELTER_SLOT + i] = ShadowPassUniform {
+                    view_proj: view.to_cols_array_2d(),
+                    light: [0.0; 4],
+                    time: shadow_time,
+                    params: rest_params,
+                    foliage_wind: uniform.foliage_wind[0],
+                };
+            }
         }
         // The map along the wind.
         if let Some(((view_proj, ..), layer)) = lee.as_ref().zip(self.shadows.atlas.lee_layer()) {
