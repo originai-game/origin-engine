@@ -517,8 +517,9 @@ fn animation_entries(root: &Path) -> Result<Vec<og_idl::search::Entry>, String> 
                 for (category, clips) in &data.categories {
                     for clip in clips {
                         let name = format!("{source}#{clip}");
-                        let summary =
-                            format!("{clip}: {category}, {variant} humanoid animation ({pack}).");
+                        let summary = format!(
+                            "{clip}: {category}, {variant} humanoid character animation ({pack})."
+                        );
                         entries.push(og_idl::search::Entry {
                             body: format!(
                                 "### `{name}`\n\n{summary}\n\n\

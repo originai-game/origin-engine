@@ -72,7 +72,7 @@ pub enum Rendition {
 /// simulation's and `og inspect move`'s are; positions are metres in model
 /// space, the origin on the ground between the feet.
 #[derive(Debug, Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "author an animation, author a clip, make a new animation, custom animation, new move, attack animation, weapon swing, sword slash, swing an arm, hand gesture, keyframe animation, hand path, IK bake"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Move {
     /// The clip this adds to a model that names the move.
