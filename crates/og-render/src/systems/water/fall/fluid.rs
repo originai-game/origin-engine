@@ -55,6 +55,14 @@ const FALL_WORK: f32 = 0.5 * WORK;
 /// not trade places as the eye moves.
 const KEEP: f32 = 1.25;
 
+/// The least a fall drops to be a fluid (m). Its water takes air and tears
+/// from 4.2 m/s on ([`super::jet`]), which it has after 0.9 m: a lower fall
+/// lands as the clear sheet its curtain draws, and as particles only heaps
+/// froth over a step a few cells high, in the room of a fall that breaks. A
+/// fall's drop is its course's, so none crosses this as its water or the eye
+/// moves.
+const LEAST_DROP: f32 = 1.0;
+
 /// The pixels a cell of a fall's water covers before it is a fluid: under
 /// half of one its particles draw nothing the curtain does not.
 const CELL_PIXELS: f32 = 0.5;
@@ -76,8 +84,8 @@ struct Drawn {
 
 /// Which of the scene's falls are fluids: those that look largest from the
 /// eye, wherever it looks, so that turning round restarts none, as many as
-/// [`WORK`] has room for, of those near enough to show a cell of their water
-/// ([`CELL_PIXELS`]).
+/// [`WORK`] has room for, of those high enough to break ([`LEAST_DROP`]) and
+/// near enough to show a cell of their water ([`CELL_PIXELS`]).
 #[derive(Debug, Default)]
 pub struct FallFluids {
     drawn: Vec<Drawn>,
@@ -124,7 +132,7 @@ impl FallFluids {
                     key: jet.hash,
                     wind: air.at(fall.foot),
                 });
-                if !falling {
+                if !falling || jet.drop() < LEAST_DROP {
                     continue;
                 }
                 let down = fall.foot - fall.lip;
@@ -723,6 +731,39 @@ mod tests {
         let f = after[0].visual.as_ref().unwrap();
         assert!(flux > 0.0 && (f.emit_rate * after[0].volume - flux).abs() < 1e-5);
         assert_eq!(f.max_count, before[0].visual.as_ref().unwrap().max_count);
+    }
+
+    /// A step of a stream is its curtain however near the eye, and leaves the
+    /// room to a fall further down that breaks.
+    #[test]
+    fn a_low_fall_is_no_fluid() {
+        let points = [
+            Vec3::new(0.0, 5.0, -40.0),
+            Vec3::new(0.0, 5.0, -10.0),
+            Vec3::new(0.0, 4.1, -9.8),
+            Vec3::new(0.0, 4.1, 20.0),
+            Vec3::new(0.0, 2.9, 20.2),
+            Vec3::new(0.0, 2.9, 60.0),
+        ];
+        let mut body = river();
+        let WaterForm::River(r) = &mut body.form else {
+            unreachable!()
+        };
+        r.course = Arc::new(River::new(&points, 5.0, 0.6).expect("a river"));
+        let falls = r.course.falls();
+        assert_eq!(falls.len(), 2);
+        let camera = Camera {
+            position: Vec3::new(0.0, 6.0, -8.0),
+            ..Camera::default()
+        };
+        let world = (-Vec3::Y * 9.81, &Default::default());
+        let mut bodies = [body];
+        FallFluids::default().draw(&mut bodies, world, (&camera, 1080), (0, 60.0));
+        let WaterForm::River(r) = &bodies[0].form else {
+            unreachable!()
+        };
+        let drawn = r.fluids.iter().map(|f| f.point);
+        assert!(drawn.eq([falls[1].point]));
     }
 
     #[test]
