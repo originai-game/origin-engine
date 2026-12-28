@@ -47,7 +47,7 @@ pub struct Water {
     /// How much of each colour it absorbs per metre of light's path (1/m), in place of the medium's (0 0 0: the medium's; sea water about 0.25 0.065 0.022).
     #[og::default(0, 0, 0)]
     pub absorption: Color,
-    /// How much of each colour it scatters per metre (1/m), in place of the medium's (0 0 0: the medium's; clear ocean about 0.004 0.006 0.012, a silty river ten times that).
+    /// How much of each colour it scatters per metre (1/m), in place of the medium's (0 0 0: the medium's; clear ocean about 0.003 0.004 0.006, a lake about 0.3, a silty river 2.3 2.4 2.7).
     #[og::default(0, 0, 0)]
     pub scattering: Color,
     /// The colour of its foam and of the drops and spray thrown up from it: muddy water's brown.
@@ -218,7 +218,7 @@ pub struct River {
     pub mist: f32,
 }
 
-/// An og.Water's form: an og.Terrain's generated waters, each lake (its file's `water` stage), each river and its sea (its `sea` level, over the terrain as seabed) a body of its own form and of the medium below (og.Water's medium, absorption and scattering are not used), sharing the og.Water's foam, caustics, reflection, view from below and disturbance. The sea takes an og.Sea on the same entity (its defaults without one; the terrain is its seabed and, unless endless, its extent), the lakes an og.Lake's exposure and the rivers an og.River's mist; a wall in a river holds as og.River says.
+/// An og.Water's form: an og.Terrain's generated waters, each lake (its file's `water` stage), each river and its sea (its `sea` level, over the terrain as seabed) a body of its own form and of the medium below (not og.Water's medium; its absorption and scattering, where set, replace all of theirs), sharing the og.Water's foam, caustics, reflection, view from below and disturbance. The sea takes an og.Sea on the same entity (its defaults without one; the terrain is its seabed and, unless endless, its extent), the lakes an og.Lake's exposure and the rivers an og.River's mist; a wall in a river holds as og.River says.
 #[og::component]
 #[og::split(world3d)]
 pub struct TerrainWater {
