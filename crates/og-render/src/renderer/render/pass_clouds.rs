@@ -100,6 +100,7 @@ impl Pass for CloudsPass {
             .get(),
             st.resolve.get(),
         ) else {
+            crate::clouds::CloudsDraw::clear(cx.encoder, [target, target_depth]);
             return;
         };
         if t.reproject {
