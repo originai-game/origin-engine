@@ -491,7 +491,7 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
     };
     write(
         "tall",
-        "{height:1.95,sex:-1,weight:1,features:{seed:5},skin:{tone:0.9,texels:256},materials:{skin:'flesh'}}",
+        "{height:1.95,sex:-1,weight:1,features:{seed:5},skin:{tone:0.9,texels:256},materials:{skin:'flesh',eyes:'enamel'}}",
     );
     // Nothing is cooked in the person's place where the model cannot be had.
     let out = cook()
@@ -539,6 +539,13 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
         };
         let feet_bare = id == "base/short";
         assert_eq!(low("person-hands") < 0.01, feet_bare, "{id}");
+        // Eyes have an iris, but for a material of the game's own.
+        let eyes = model.materials.iter().find(|m| m.name == "person-eyes");
+        assert_eq!(
+            eyes.is_some_and(|m| m.surface.iris_radius > 0.0 && m.base_color_texture.is_some()),
+            id == "base/short",
+            "{id}"
+        );
         // The brows are hairs of the skin's hair colour.
         assert!(named("person-brows").base_color[0] < 0.05);
         assert!(model.min.y.abs() < 0.002, "{id} stands at {}", model.min.y);
@@ -1005,6 +1012,13 @@ fn a_seed_changes_a_humans_face_alone_and_its_lips_shut_and_part() {
             .map(|p| b.iter().map(|q| p.distance(*q)).fold(f32::MAX, f32::min))
             .fold(0.0, f32::max)
     };
+    let eyes = |id: &str| {
+        let model = bundle.load_model(&format!("base/{id}")).unwrap();
+        let own = model.materials.iter().find(|m| m.name == "person-eyes");
+        let map = own.unwrap().base_color_texture.unwrap();
+        let map = bundle.load_texture(&model.textures[map].id).unwrap();
+        map.to_texture_data().unwrap().rgba
+    };
     for (a, b) in [("plain", "other"), ("first", "second")] {
         let part = |id, material| surface(id, material).0;
         // The neckline is cut anew over each neck; the body is what it leaves.
@@ -1018,6 +1032,7 @@ fn a_seed_changes_a_humans_face_alone_and_its_lips_shut_and_part() {
         assert!(off < 0.0005, "{b}'s body is {off} off {a}'s");
         let off = apart(&part(a, "person-skin"), &part(b, "person-skin"));
         assert!(off > 0.002, "{b}'s face is {a}'s");
+        assert_ne!(eyes(a), eyes(b), "{b}'s eyes are {a}'s");
     }
     let shapes = bundle.load_animation("base/first").unwrap().morphs;
     let model = bundle.load_model("base/first").unwrap();

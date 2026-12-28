@@ -10,8 +10,8 @@ use crate::cook::formats::human_model::model;
 use crate::cook::formats::model::coats::{Coat, Coats};
 use crate::cook::source_schemas::world::model as input;
 use og_shape::generators::human::{
-    COLLARBONE, Cut, Features, Girths, Grown, Hair, Hairline, Human, Part, Samples, Skin, brows,
-    hair, human, skin,
+    COLLARBONE, Cut, EYE_TEXELS, Features, Girths, Grown, Hair, Hairline, Human, IRIS, IRIS_DEPTH,
+    Part, Samples, Skin, brows, eye, hair, human, skin,
 };
 
 /// What tells one wearer from another: build, face and features.
@@ -190,6 +190,64 @@ pub(super) fn paint(
                 slot,
             });
         }
+    }
+    Ok(())
+}
+
+/// Gives what the item names no material for one a person has: eyes of their
+/// own, dark lashes, teeth and a mouth. The suit takes the colour of the
+/// first top over it, so that no white shows where clothes part.
+pub(super) fn usual(
+    name: &str,
+    person: &input::Human,
+    known: &BTreeMap<String, usize>,
+    look: &mut BTreeMap<String, usize>,
+    materials: &mut Vec<serde_json::Value>,
+    embedded: &mut Vec<Embedded>,
+    bin: &mut Bin,
+) -> Result<(), String> {
+    for (part, colour, roughness) in [
+        ("eyes", [1.0, 1.0, 1.0], 0.3),
+        ("lashes", [0.012, 0.009, 0.008], 0.45),
+        ("teeth", [0.75, 0.7, 0.6], 0.25),
+        ("gums", [0.45, 0.13, 0.12], 0.35),
+        ("tongue", [0.45, 0.13, 0.12], 0.35),
+    ] {
+        if look.contains_key(part) {
+            continue;
+        }
+        let [r, g, b] = colour;
+        let mut own = serde_json::json!({
+            "name": format!("{name}-{part}"),
+            "pbrMetallicRoughness": {
+                "baseColorFactor": [r, g, b, 1.0], "metallicFactor": 0.0, "roughnessFactor": roughness
+            }
+        });
+        if part == "eyes" {
+            own["extensions"]["KHR_materials_clearcoat"] =
+                serde_json::json!({ "clearcoatFactor": 1.0, "clearcoatRoughnessFactor": 0.03 });
+            own["extras"]["ogMaterial"] =
+                serde_json::json!({ "irisRadius": IRIS, "irisDepth": IRIS_DEPTH });
+            let skin = person.skin.as_ref();
+            let tone = skin.and_then(|s| s.tone).unwrap_or(Skin::default().tone);
+            let who = wearer(person) ^ u64::from(skin.and_then(|s| s.seed).unwrap_or(0));
+            let painted = eye((who ^ (who >> 32)) as u32, tone);
+            embedded.push(Embedded {
+                view: png(bin, &painted, [EYE_TEXELS; 2], "eyes")?,
+                material: materials.len(),
+                slot: Slot::Colour,
+            });
+        }
+        materials.push(own);
+        look.insert(part.into(), materials.len() - 1);
+    }
+    let over = (person.wear.iter())
+        .filter(|g| matches!(g.input, input::wear::GarmentInput::Top(_)))
+        .find_map(|g| known.get(g.materials.get("cloth")?));
+    if let Some(cloth) = over
+        && !look.contains_key("suit")
+    {
+        look.insert("suit".into(), *cloth);
     }
     Ok(())
 }
