@@ -6,6 +6,7 @@
 // refuse entities without the component, and a world with every feature runs
 // twice to the same hash and returns to it after a restore.
 import { beforeAll, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 import {
   og,
   defineResource,
@@ -17,6 +18,7 @@ import {
 import type { World } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type CreateOptions, type Engine, type GameToken } from "../src/runtime.ts";
+import { cookProject } from "./support/og-bin.ts";
 
 beforeAll(() => {
   loadNativeHost();
@@ -539,6 +541,36 @@ test("a world with every feature hashes the same twice and after a restore", () 
   };
   for (const profile of ["3d", "2d"] as const) expect(run(profile)).toBe(run(profile));
 }, 120_000); // two profiles, every feature, three runs each: about 2 s alone, over 30 s beside parallel builds
+
+test("the dust a car's wheels raise settles on it, and none does off ground that has none", () => {
+  const root = fileURLToPath(new URL("./fixtures/terrain/", import.meta.url));
+  cookProject(root, fileURLToPath(new URL("../../../", import.meta.url)));
+  const engine = start(og.game({}), { root });
+  const { world } = engine;
+  const hill = must(og.terrain.load(world, "base/terrain/hill"));
+  const ground = must(world.spawn({}));
+  must(world.insert(ground, og.Terrain, { data: hill.data }));
+  must(world.insert(ground, og.Collider, { shape: "heightfield", mesh: hill.geometry }));
+  box(world, "deck", { x: 0, y: 29.5, z: 0 }, { x: 60, y: 1, z: 60 });
+  must(engine.advance(1));
+  const top = 28 - must(og.physics.castRay(world, { origin: { x: 0, y: 28, z: 0 }, direction: { x: 0, y: -1, z: 0 } }))!.distance;
+  const drive = (y: number) => {
+    const car = must(world.spawn({ position: { x: 0, y, z: 0 } }));
+    must(world.insert(car, og.RigidBody, { mass: 800 }));
+    must(world.insert(car, og.Collider, { shape: "box", size: { x: 1.8, y: 0.6, z: 4 } }));
+    must(world.insert(car, og.Vehicle, { throttle: 0.6 }));
+    must(world.insert(car, og.Weathered, { base: -1, height: 1.6, mudDistance: 1 }));
+    return () => must(world.get(car, og.Weathered));
+  };
+  const dusty = drive(top + 1), clean = drive(31);
+  must(engine.advance(150));
+  // Half of what it could raise, over the metres it has gone: 15 m of all of it would cover the car.
+  expect(dusty().dust).toBeGreaterThan(0.05);
+  expect(dusty().dust).toBeLessThan(1);
+  expect(dusty()).toMatchObject({ snow: 0, mud: 0 });
+  expect(clean().dust).toBe(0);
+  engine.destroy();
+}, 60_000);
 
 test("a system's ray meets the tick's starting colliders, whatever the system declares", () => {
   const seen: Record<string, boolean[]> = { bare: [], all: [] };

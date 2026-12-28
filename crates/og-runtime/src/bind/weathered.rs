@@ -25,6 +25,8 @@ const COVER_EVERY: u32 = 60;
 const WATER_EVERY: u32 = 15;
 /// The metres a step goes, and as many as a blow of 1 m/s is worth.
 const STEP: f32 = 0.7;
+/// The wheels that raise as much between them as one thing's `powdered` tells.
+const WHEELS: f32 = 4.0;
 
 struct Slots {
     wetness: usize,
@@ -259,6 +261,12 @@ pub(crate) fn schedule(
                     }
                 }
             }
+            // (What a wheel throws up of the ground while that is dry.)
+            let raised = if things.iter().any(|t| due(t.0, WATER_EVERY)) {
+                physics.raised()
+            } else {
+                Vec::new()
+            };
             for (((e, was, v), stood), trod) in things.into_iter().zip(stood).zip(trod) {
                 let body = Body {
                     soak_time: v.soak_time,
@@ -299,6 +307,13 @@ pub(crate) fn schedule(
                 worn = worn.step(&body, &met, time.dt());
                 for t in &trod {
                     worn = worn.tread(&body, t);
+                }
+                for w in raised
+                    .iter()
+                    .filter(|w| w.entity == e && due(e, WATER_EVERY))
+                {
+                    let metres = w.goes.length() * time.dt() * WATER_EVERY as f32 / WHEELS;
+                    worn = worn.powdered(&body, metres, w.dust, w.powder);
                 }
                 if let Some(surface) = stood {
                     worn = worn.dip(&body, surface, time.dt() * WATER_EVERY as f32);

@@ -908,7 +908,7 @@ pub struct Weathered {
     pub height: f32,
     /// The surface tag (Collider.surfaceTag, TerrainLayerDesc.surfaceTag) of ground that is mud when it is wet: earth, clay, a rutted track. 0: none is. It is as soft as og.WeatherState.wetness says, always soft in a world without og.WeatherState, and under water. Every og.SurfaceContact with such ground throws some up (each step of an og.Gait or an og.CharacterController with a stepLength, a landing, a fall), and so do an og.Vehicle's wheels as they roll.
     pub mudTag: u32,
-    /// Metres of walking or driving over soaked mud to be covered in it, as high as feet and wheels throw it: about 0.3 m at a walk, 0.75 m at a run of 5 m/s.
+    /// Metres of walking or driving over soaked mud to be covered in it, as high as feet and wheels throw it: about 0.3 m at a walk, 0.75 m at a run of 5 m/s. The dust and the powder snow an og.Vehicle's wheels raise (TerrainLayerDesc's soft.dust) settle on it too: powder in two and a half times as far, dust in fifteen.
     #[og::default(40)]
     #[og::min(0.1)]
     #[og::unit(m)]

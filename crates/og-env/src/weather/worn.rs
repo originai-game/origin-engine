@@ -73,6 +73,11 @@ const THROWN_FASTER: f32 = 0.12;
 /// The water over mud that washes off as much as it throws up, in metres.
 const DROWNED: f32 = 0.15;
 
+/// How many times as far as mud what flies up dry goes before it covers a
+/// thing: the powder of snow, and dust, of which most hangs behind it.
+const POWDER_LASTS: f32 = 2.5;
+const DUST_LASTS: f32 = 15.0;
+
 /// A thing's meeting with muddy ground.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tread {
@@ -159,6 +164,24 @@ impl Worn {
             false => reach,
         };
         self.muddied(mud, line, self.mud_wet + (1.0 - self.mud_wet) * fresh)
+    }
+
+    /// Going `metres` over ground that lets go of `loose` (0 to 1) of all the
+    /// dust it could, or of its `powder`: some of what flies up settles on it.
+    /// Neither lies on what is wet.
+    pub fn powdered(self, body: &Body, metres: f32, loose: f32, powder: bool) -> Worn {
+        let lasts = if powder { POWDER_LASTS } else { DUST_LASTS };
+        let laid = loose.clamp(0.0, 1.0) * metres / (lasts * body.mud_distance.max(0.1));
+        match powder {
+            true => Worn {
+                snow: (self.snow + laid).min(1.0),
+                ..self
+            },
+            false => Worn {
+                dust: (self.dust + laid * (1.0 - self.rain.max(self.dipped))).min(1.0),
+                ..self
+            },
+        }
     }
 
     /// Standing for `dt` seconds in water whose surface is `surface` metres
