@@ -5,6 +5,7 @@
 use og_runtime::wire::WireValue;
 use og_runtime::*;
 use serde_json::{Value, json};
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -169,6 +170,61 @@ fn a_save_from_before_a_default_first_acts_plays_on_as_it_did() {
         og_world_restore(engine, save, None).unwrap();
         assert_eq!(hash(engine), taken, "{case}: restored");
         assert_eq!(play(), played, "{case}: played again");
+        let _ = og_engine_destroy(engine);
+    }
+}
+
+/// A system that restores the save it is handed.
+struct Loads(Rc<RefCell<Option<String>>>);
+
+impl Hooks for Loads {
+    fn dispatch(&self, call: &Dispatch) -> Result<Value, String> {
+        if let Some(save) = self.0.borrow_mut().take() {
+            og_world_restore(call.engine, save, None)?;
+        }
+        Ok(Value::Null)
+    }
+    fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
+        Fetch::Failed(path.into())
+    }
+}
+
+/// A system restores a save whose state block the world has lost to a restore
+/// before it: the block is added as the tick ends, and the world plays on as
+/// it did from that save.
+#[test]
+fn a_system_restores_a_save_whose_state_block_the_world_lacks() {
+    let load = Rc::new(RefCell::new(None));
+    set_hooks(Rc::new(Loads(load.clone())));
+    // One block that comes with a record, one a call adds.
+    let flow: fn(u32, f64) = |engine, entity| {
+        og_world_insert(engine, entity, "og.Flow".into(), None).unwrap();
+    };
+    let mind: fn(u32, f64) = |engine, entity| {
+        og_mind_remember(engine, entity, "seen".into(), "a bell".into(), 1.0).unwrap();
+    };
+    for (case, first_use) in [("og.Flow", flow), ("og.mind", mind)] {
+        og_host_begin_bundle();
+        let system = og_system_define_system("Load".into(), &wire(json!({})), 1);
+        let game = og_game_game(Some(&wire(json!({ "seed": 4, "systems": [system] }))));
+        let engine = og_engine_create(game, &wire(json!({}))).unwrap();
+        let entity = og_world_spawn(engine, None).unwrap() as f64;
+        let advance = || {
+            let answer = og_engine_advance(engine, 1);
+            assert!(answer.ok, "{case}: {answer:?}");
+            hash(engine)
+        };
+        advance();
+        let before = og_world_snapshot(engine, None).unwrap();
+        first_use(engine, entity);
+        advance();
+        let (taken, save) = (hash(engine), og_world_snapshot(engine, None).unwrap());
+        let played = [(); 3].map(|()| advance());
+
+        og_world_restore(engine, before, None).unwrap();
+        *load.borrow_mut() = Some(save);
+        assert_eq!(advance(), taken, "{case}: restored in the system");
+        assert_eq!([(); 3].map(|()| advance()), played, "{case}: played again");
         let _ = og_engine_destroy(engine);
     }
 }
