@@ -893,14 +893,49 @@ pub(in crate::cook) fn quantize_weights(w: [f32; 4]) -> [u16; 4] {
     q
 }
 
+// The first skin joint on each path separates named bones from exporter
+// wrappers. Rigid models have no such boundary, so keep their hierarchy.
+fn joint_roots(rig: &og_anim::SkeletonAsset, joints: impl Iterator<Item = u32>) -> Vec<bool> {
+    let mut roots = vec![false; rig.nodes.len()];
+    for j in joints {
+        roots[j as usize] = true;
+    }
+    let mut below = vec![false; rig.nodes.len()];
+    for (i, n) in rig.nodes.iter().enumerate() {
+        let parent = n.parent != NONE && below[n.parent as usize];
+        below[i] = parent || roots[i];
+        roots[i] &= !parent;
+    }
+    roots
+}
+
+fn wrappers(rig: &og_anim::SkeletonAsset, mut i: u32) -> og_anim::Trs {
+    let mut rest = og_anim::Trs::IDENTITY;
+    while let Some(n) = rig.nodes.get(i as usize) {
+        rest = n.rest.mul(&rest);
+        i = n.parent;
+    }
+    rest
+}
+
+// At a 0.4 m limb, half a degree moves the tip 3.5 mm and 0.5% adds
+// 2 mm. Allow exporter rounding, but not centimetre-scale changes.
+fn same_rest(a: og_anim::Trs, b: og_anim::Trs) -> bool {
+    let scale = a.scale.abs().min(b.scale.abs());
+    a.translation.distance(b.translation) <= 0.001
+        && a.rotation.normalize().dot(b.rotation.normalize()).abs() >= 0.25_f32.to_radians().cos()
+        && (a.scale - b.scale).abs().cmple(scale * 0.005).all()
+}
+
 /// Direct binding only. A library import has already solved the clip on the
 /// destination rig. Frame zero is a pose, never a substitute for bind data.
 pub fn check_rest(
-    source: &og_anim::SkeletonAsset,
-    target: &og_anim::SkeletonAsset,
+    (source, source_joints): (&og_anim::SkeletonAsset, impl Iterator<Item = u32>),
+    (target, target_joints): (&og_anim::SkeletonAsset, impl Iterator<Item = u32>),
     nodes: impl IntoIterator<Item = u32>,
 ) -> Result<(), String> {
-    const EPS: f32 = 1e-5;
+    let source_roots = joint_roots(source, source_joints);
+    let target_roots = joint_roots(target, target_joints);
     for mut a in nodes {
         let Some(node) = source.nodes.get(a as usize) else {
             continue;
@@ -920,13 +955,15 @@ pub fn check_rest(
             let to = target.nodes.get(b as usize);
             if let (Some(x), Some(y)) = (from, to)
                 && x.name == y.name
-                && x.rest.translation.abs_diff_eq(y.rest.translation, EPS)
-                && x.rest.scale.abs_diff_eq(y.rest.scale, EPS)
-                && (x.rest.rotation.abs_diff_eq(y.rest.rotation, EPS)
-                    || x.rest.rotation.abs_diff_eq(-y.rest.rotation, EPS))
+                && same_rest(x.rest, y.rest)
             {
-                (a, b) = (x.parent, y.parent);
-                continue;
+                if !source_roots[a as usize] && !target_roots[b as usize] {
+                    (a, b) = (x.parent, y.parent);
+                    continue;
+                }
+                if same_rest(wrappers(source, x.parent), wrappers(target, y.parent)) {
+                    break;
+                }
             }
             let name = &from.or(to).unwrap_or(node).name;
             return Err(format!(

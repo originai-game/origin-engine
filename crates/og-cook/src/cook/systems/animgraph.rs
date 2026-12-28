@@ -96,7 +96,13 @@ fn plan<'a>(
                     if mixed {
                         let order = model::node_order(&g.doc, &mut |_| (0, 0)).map_err(|e| e.0)?;
                         let rig = model::skin_report::rest_skeleton(g, &order);
-                        rests.insert(&b.source, (rig, order.new_index, settings.clips));
+                        let joints: Vec<_> = g
+                            .doc
+                            .skins()
+                            .flat_map(|s| s.joints())
+                            .map(|j| order.new_index[j.index()])
+                            .collect();
+                        rests.insert(&b.source, (rig, order.new_index, settings.clips, joints));
                     }
                     e.insert((names, stamp))
                 }
@@ -112,10 +118,15 @@ fn plan<'a>(
             }
             if mixed && b.source != graph.bindings[0].source {
                 let base = &graph.bindings[0].source;
-                let (rig, indices, authored) = &rests[&b.source];
-                let target = &rests[base].0;
+                let (rig, indices, authored, joints) = &rests[&b.source];
+                let (target, _, _, target_joints) = &rests[base];
                 let nodes = anim::binding_nodes(g, authored, indices, &b.clip)?;
-                anim::check_rest(rig, target, nodes).map_err(|e| {
+                anim::check_rest(
+                    (rig, joints.iter().copied()),
+                    (target, target_joints.iter().copied()),
+                    nodes,
+                )
+                .map_err(|e| {
                     format!(
                         "bind '{}' clip '{}' from '{}' against '{base}': {e}",
                         b.name, b.clip, b.source
