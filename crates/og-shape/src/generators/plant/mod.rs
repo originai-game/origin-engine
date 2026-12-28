@@ -597,7 +597,10 @@ mod tests {
     #[test]
     fn a_conifers_crown_ends_in_a_leader() {
         for kind in [Kind::Pine, Kind::Fir, Kind::Spruce] {
-            let m = plant(&kind.plant().0, 1.).unwrap().full;
+            let mut p = kind.plant().0;
+            // One that has kept its lead.
+            p.veteran.rounding = 0.0;
+            let m = plant(&p, 1.).unwrap().full;
             let top = m.leaves.positions.iter().fold(0f32, |t, p| t.max(p[1]));
             let stem = m.wood.positions.iter().fold(0f32, |t, p| t.max(p[1]));
             let tip =

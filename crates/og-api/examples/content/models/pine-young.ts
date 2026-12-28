@@ -10,6 +10,6 @@ export default file.model({ kind: "geometry", desc: { options: { impostor: true 
     branch1: { length: 1.35, children: 12, angle: 72, start: 0.02 },
     branch2: { length: 0.4, children: 0 },
     leaves: { size: 0.2, count: 9 },
-    crown: { competition: 0.05 },
+    crown: { competition: 0.05 }, veteran: { rounding: 0 },
   } } },
 ] } });

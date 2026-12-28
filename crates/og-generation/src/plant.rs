@@ -90,7 +90,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
     };
     let veteran = Veteran {
         opening: f64::from(d.veteran.opening),
-        rounding: f64::from(d.veteran.rounding),
+        rounding: f64::from(d.veteran.rounding.unwrap_or(0.0)),
         snags: f64::from(d.veteran.snags),
         snag_length: f64::from(d.veteran.snag_length),
     };
@@ -132,7 +132,10 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
                 botanical: d.botanical,
                 seed: d.seed,
                 stand: f64::from(d.stand),
-                veteran,
+                veteran: Veteran {
+                    rounding: d.veteran.rounding.map_or(p.veteran.rounding, f64::from),
+                    ..veteran
+                },
                 lean,
                 loss,
                 roots,
