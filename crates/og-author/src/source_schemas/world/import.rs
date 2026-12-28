@@ -20,7 +20,7 @@ macro_rules! input {
 }
 macro_rules! vocabulary {
     ($name:ident { $($variant:ident => $value:literal),* $(,)? }) => {
-        #[derive(Deserialize, JsonSchema)]
+        #[derive(Clone, Copy, PartialEq, Deserialize, JsonSchema)]
         #[schemars(crate = "og_core::reflect::source::schemars")]
         pub enum $name { $(#[serde(rename = $value)] $variant,)* }
         impl std::fmt::Display for $name {
@@ -38,6 +38,8 @@ pub mod animation;
 #[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "file texture, file sound, import an image, import a png, import a glb, import an mp3, image file, audio file, music file, font file"))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ImportInput {
+    /// A model file: its meshes, materials, skeleton and clips. One without bones gets them with `skeleton: {}`: a person, a four-legged animal, or the bones its author gives.
+    #[schemars(extend("x-og-aliases" = "auto rig, autorig, auto rigging, auto skinning, rig a model, rig a mesh without bones, add bones, skin weights, weight painting, bind mesh, unrigged model, static character, quadruped skeleton, generated character, Mixamo, Tripo, Meshy, 绑骨, 自动绑骨, 刷权重"))]
     Model(Box<Model>),
     Texture(Texture),
     Sound(Sound),
@@ -66,6 +68,8 @@ input!(Model {
     source: String,
     #[serde(flatten)]
     options: super::model::ModelOptions,
+    /// Gives a model without bones a skeleton and skin weights. `skeleton: {}` tells a person from a four-legged animal, measures the joints and binds the mesh. A person then plays what any humanoid does: animation.libraries, og.anim.retarget, animation.moves, foot and hand IK. A four-legged animal walks, trots and gallops with og.Gait and an og.GaitLeg `{bone: 'leftFrontToes', bones: 3}` on each leg. The cook's report prints the joints it measured and, for each stress pose and the worst of its clips, the largest edge stretch; what it cannot tell apart it refuses, naming the joints to give. It relaxes the weights too, unless relaxSkin is false. Best from a model that stands straight with its limbs clear of each other.
+    skeleton: Option<Skeleton>,
     /// Import only the node of this name, with its children, from a file that lays several models side by side. Its own origin becomes the model's; it keeps the turn and scale it has in the file. front, up, pivot and height then read it alone. Static: a skinned node is refused and the file's clips are left out.
     #[schemars(length(min = 1))]
     node: Option<String>,
@@ -91,6 +95,50 @@ input!(Model {
     conform: Option<Conform>,
     /// Licence and origin of the file; `og inspect assets` lists them for everything cooked from it.
     provenance: Option<Provenance>,
+});
+
+input!(
+/// A skeleton for a model that has none. Every place is in the model as imported, after front, up, pivot and height: metres, +Y up, facing +Z, its left at +X. A four-legged animal that stands askew is first turned to face +Z.
+Skeleton {
+    /// What it is. Absent, the limbs that reach the ground say; `custom` takes the whole skeleton from `bones`.
+    body: Option<Body>,
+    /// Joints put by hand over the measured ones, by bone name; the cook's report lists those measured. A person's are the humanoid names (hips, leftUpperArm, leftHand, ...) without fingers: a hand turns whole, and what it holds with it. An animal's are hips, spine, chest, neck, neck2, head, tail1 to tail3 and, for leftFront, rightFront, leftHind and rightHind, UpperLeg, LowerLeg, Foot and Toes.
+    #[serde(default)]
+    #[schemars(extend("x-og-unit" = "m"))]
+    joints: BTreeMap<String, [f64; 3]>,
+    /// Which part the surface in a box belongs to, where the cook tells it wrong. The last that holds a place wins.
+    #[serde(default)]
+    parts: Vec<SkinPart>,
+    /// Bones round a coat's or skirt's hem, children of the hips: hem1 in front, then to its left, behind and to its right. The cloth follows the thighs by itself; these take the rest of it, for an og.SpringBone to swing. Default 4 where cloth hangs well below the hips; 0 for none.
+    #[schemars(range(max = 8))]
+    hem: Option<u32>,
+    /// Bones added to it (a tail, a pack, wings), or with `body: 'custom'` all of them, parents first. A bone and its first child, that one's first child and so on are a row, weighted along itself; every other child begins a row of its own. With 'custom' the first row is the torso and the surface goes to the row nearest inside the body.
+    #[serde(default)]
+    bones: Vec<SkinBone>,
+});
+vocabulary!(Body { Humanoid => "humanoid", Quadruped => "quadruped", Custom => "custom" });
+input!(SkinPart {
+    /// `torso`, or a limb by its first bone (leftUpperArm, rightUpperLeg, a bone of `bones`), which shares it out along its bones. Any other bone's name fastens it to that bone alone: a belt to `hips`, a hat to `head`.
+    #[schemars(length(min = 1))]
+    part: String,
+    #[schemars(extend("x-og-unit" = "m"))]
+    min: [f64; 3],
+    #[schemars(extend("x-og-unit" = "m"))]
+    max: [f64; 3],
+    /// Only the surface near this sRGB colour (0..1).
+    #[schemars(inner(range(min = 0, max = 1)))]
+    color: Option<[f64; 3]>,
+});
+input!(SkinBone {
+    #[schemars(length(min = 1, max = 63))]
+    name: String,
+    /// Absent, the skeleton's root.
+    parent: Option<String>,
+    #[schemars(extend("x-og-unit" = "m"))]
+    head: [f64; 3],
+    /// Where it ends. Absent, at its first child.
+    #[schemars(extend("x-og-unit" = "m"))]
+    tail: Option<[f64; 3]>,
 });
 
 #[derive(Deserialize, JsonSchema)]

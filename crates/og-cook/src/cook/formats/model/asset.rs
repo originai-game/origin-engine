@@ -10,8 +10,9 @@ pub mod face;
 mod garment;
 pub use garment::GarmentRig;
 
-pub enum Edit {
+pub enum Edit<'a> {
     Garment(GarmentRig),
+    Skeleton(&'a crate::cook::source_schemas::world::import::Skeleton),
     RelaxSkin,
     SmoothNormals,
     Lods {
@@ -310,8 +311,10 @@ pub fn process(
         ..Default::default()
     };
     let mut garment = None;
+    let mut skeleton = None;
     match edit {
         Edit::Garment(rig) => garment = Some(rig),
+        Edit::Skeleton(d) => skeleton = Some(d),
         Edit::RelaxSkin => skin_report::repair(&mut src, &Default::default(), None, None)?,
         Edit::SmoothNormals => opts.smooth_normals = true,
         Edit::Lods {
@@ -366,6 +369,10 @@ pub fn process(
     }
     if let Some(rig) = garment {
         src.skin_notes.extend(garment::bind(&src, &mut out, rig)?);
+    }
+    if let Some(d) = skeleton {
+        src.skin_notes
+            .extend(super::skeleton::bind(&src, &mut out, d)?);
     }
     for img in src.doc.images() {
         if let gltf::image::Source::Uri { uri, mime_type } = img.source()
@@ -470,9 +477,14 @@ pub fn inspect(
     let skin_report::Diagnostics {
         mut issues,
         mut quantization,
+        mut stretch,
     } = diagnostics;
     issues.extend(src.influence_losses);
-    for issue in issues.iter_mut().chain(&mut quantization) {
+    for issue in issues
+        .iter_mut()
+        .chain(&mut quantization)
+        .chain(&mut stretch)
+    {
         let mesh = issue["mesh"].as_u64().unwrap() as usize;
         issue["lod"] = json!(
             chains
@@ -521,7 +533,7 @@ pub fn inspect(
                 .map(|error| json!({"image":i,"name":image.name(),"error":error}))
         })
         .collect();
-    let mut report = json!({"lods": levels, "skin": skin, "skinIssues": issues, "skinQuantization": quantization, "materialVariants":variants, "textureErrors":texture_errors});
+    let mut report = json!({"lods": levels, "skin": skin, "skinIssues": issues, "skinQuantization": quantization, "skinStretch": stretch, "materialVariants":variants, "textureErrors":texture_errors});
     if let Some((root, clips, note)) = motion {
         report["rootJoint"] = json!(root);
         report["clips"] = json!(clips);

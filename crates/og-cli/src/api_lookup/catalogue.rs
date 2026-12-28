@@ -216,6 +216,14 @@ To mount it in a fresh `og create` game, import `{{ HudCounter }}` from `"./ui/H
     ));
     out.push(entry("commands", "model-processing", r#"Prepare a GLB before import. Skip weight relaxation for rigid meshes and smoothing for intentional hard edges or custom normals.
 
+A character or animal without bones, as mesh generators make them, needs no command: import it with `skeleton: {}` and the cook rigs it, skins it and reports the largest edge stretch in each stress pose. To see the joints it measures, and what it refuses, before importing:
+
+```sh
+og process skeleton source.glb --out rigged.glb
+```
+
+For a rigid mesh or one that already has a skeleton:
+
 ```sh
 og process relax-skin source.glb --out relaxed.glb
 og process smooth-normals relaxed.glb --out smooth.glb

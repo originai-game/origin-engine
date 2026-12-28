@@ -614,20 +614,25 @@ pub(crate) fn import(
 fn relax_enabled(source: &Source) -> bool {
     match &source.authored_model {
         Some(model) => model.options().and_then(|o| o.relax_skin),
-        None => source.settings.model().and_then(|d| d.options.relax_skin),
+        // Weights made here are finished here.
+        None => source
+            .settings
+            .model()
+            .and_then(|d| d.options.relax_skin.or(d.skeleton.as_ref().map(|_| true))),
     }
     .unwrap_or(false)
 }
 
-// Library clips and mirrors become available only after all models have
-// imported. Refine the probe solution before welding or computing LODs.
+// The clips an import gives, a library's among them, become available only
+// after all models have imported. Refine the probe solution before welding or
+// computing LODs.
 fn relax_motion(
     source: &mut Source,
     rigs: &anim::Rigs,
     texture_cache: Option<&Path>,
 ) -> Result<(), String> {
     let settings = anim_settings(source)?;
-    if !settings.adds_clips() {
+    if !settings.has_clips() {
         return Ok(());
     }
     let deps = anim::dependencies(&assets_root(source), &settings, rigs, source);
@@ -636,9 +641,7 @@ fn relax_motion(
         "relax-motion",
         &[&source.hash.to_le_bytes(), deps.as_bytes()],
         || {
-            let (clips, _) =
-                anim::additional_clips(source, &MeshOptions::default(), &settings, rigs)
-                    .map_err(|e| e.0)?;
+            let clips = anim::given_clips(source, &settings, rigs).map_err(|e| e.0)?;
             let g = source.gltf.as_ref().expect("imported model");
             model::skin_report::relax(g, rigs, settings.rig.as_deref(), &clips)
         },
@@ -928,9 +931,25 @@ fn import_source(
             }
         }
     }
+    let mut bound = Vec::new();
+    if let Some(d) = imported_model.and_then(|d| d.skeleton.as_ref()) {
+        let made = if s.fracture.is_some() {
+            Err("skeleton: a model that fractures into rigid chunks has no use for one; remove fracture or skeleton".into())
+        } else {
+            model::skeleton::bound(&s.bytes, &read, d, &settings_hash, texture_cache)
+        };
+        match made {
+            Ok((bytes, notes)) => (s.bytes, bound) = (bytes, notes),
+            Err(e) => {
+                s.error = Some(e);
+                return None;
+            }
+        }
+    }
     if s.kind == &crate::cook::model::MODEL {
         match model::load_with(&s.bytes, &read) {
             Ok(mut g) => {
+                g.skin_notes.append(&mut bound);
                 let relaxed = (|| {
                     if relax_enabled(s) {
                         let settings = anim_settings(s)?;

@@ -415,6 +415,24 @@ fn skin_relax_is_explicit_local_and_deterministic() {
     let (_, animated_on, _) = cook("relaxSkin:true", 1);
     assert!(animated_on[0].weights.iter().all(|w| w[0] < 1.));
 
+    // The same excursion counts when the import declares it.
+    let mut named = source.clone();
+    named["nodes"][1]["name"] = json!("sway");
+    std::fs::write(assets.join("mesh.bin"), &bytes).unwrap();
+    std::fs::write(assets.join("mesh.gltf"), named.to_string()).unwrap();
+    let (declared, declared_on, _) = cook(
+        "relaxSkin:true,animation:{clips:[{name:'Sway',channels:[{node:'sway',path:'translation',keys:[{time:0,values:[0,0,0]},{time:0.125,values:[0,0.4,0]},{time:0.25,values:[0,0,0]},{time:1,values:[0,0,0]}]}]}]}",
+        1,
+    );
+    assert!(declared_on[0].weights.iter().all(|w| w[0] < 1.));
+    assert!(
+        declared
+            .assets
+            .iter()
+            .flat_map(|a| &a.notes)
+            .any(|n| n.contains("in its clips") && n.contains("'Sway'"))
+    );
+
     // The same mesh in quantised-accessor units, with dequantisation in its
     // inverse binds as gltfpack writes it. The tiny disconnected triangle is
     // below 8 cm in model space even though its accessor-space edges are huge.
