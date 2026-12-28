@@ -1,7 +1,7 @@
 #![og::part(camera)]
 
 /// A shot og.Camera can take, as Cinemachine's virtual cameras: a position, what it looks at, a field of view, roll and focus. og.CameraBrain makes the enabled one with the highest priority live and blends og.Camera to it over the incoming shot's blendTime by its blendEase.
-/// Registered when a game first names it (with og.CameraBrain and og.CameraCut), so a world without one keeps its hash. Its pose is tick state, drawing on no randomness; it changes only og.Camera and, with focus, og.PostEffects' depth of field. While a timeline's camera track plays, the timeline drives og.Camera; the brain waits.
+/// Registered when a game first names it (with og.CameraBrain and og.CameraCut). It is this machine's view, as og.Camera is: a save holds it, but the world hash leaves it out and peers never compare it, so each may show another shot. Game logic that needs where a player looks reads the player's input, or keeps it in a component of the game's own. Its pose is worked out in the tick and draws on no randomness; it changes only og.Camera and, with focus, og.PostEffects' depth of field, which is world state: peers that share a world show a shot with focus together. While a timeline's camera track plays, the timeline drives og.Camera; the brain waits.
 #[og::component]
 pub struct VirtualCamera {
     #[og::group("Pick")]
@@ -139,7 +139,7 @@ pub struct VirtualCamera {
 }
 
 /// Picks the live og.VirtualCamera every tick and blends og.Camera to it, as Cinemachine's brain: the solo shot if one is set, else the enabled one with the highest priority. A change of live camera blends from the previous camera (still moving) over the incoming one's blendTime by its blendEase; a change during a blend starts from the blended pose, so the view never jumps. The first live camera of a world cuts. With no live camera og.Camera is left where it is.
-/// Registered with og.VirtualCamera. Its state fields are world state, so a replay or a restore mid-blend continues the same blend.
+/// Registered with og.VirtualCamera, and this machine's view as it is. A save holds its state fields, so a restore mid-blend continues the same blend; a rollback leaves them as they are.
 #[og::resource]
 pub struct CameraBrain {
     #[og::group("Blending")]
@@ -247,7 +247,7 @@ pub struct CameraBrain {
     pub heldFocusRange: f32,
 }
 
-/// The live virtual camera changed (sent by the og.camera system; read the tick after).
+/// The live virtual camera changed (sent by the og.camera system; read the tick after). It tells of this machine's view: another peer may see no cut.
 #[og::event]
 pub struct CameraCut {
     /// The camera that was live (0: none).

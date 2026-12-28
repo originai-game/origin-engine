@@ -14,13 +14,14 @@
 use og_core::{ErrorCode, Reflect, SnapshotMode, StateScope};
 use og_ecs::{StateBlock, World, WorldDesc};
 use og_render::{Projection, RenderScene, RgbaImage};
-use og_runtime::wire::{Viewport, WireValue, encode_value};
+use og_runtime::wire::{ToJson, Viewport, WireValue, encode_value};
 use og_runtime::{
     Dispatch, Fetch, Hooks, RenderBackend, call_rpc, og_audio_output_latency, og_camera_kick,
     og_camera_punch, og_camera_shake, og_engine_advance, og_engine_create, og_engine_destroy,
     og_engine_frame, og_engine_write_resource, og_game_game, og_host_begin_bundle, og_net_hash,
     og_server_answer, og_server_query, og_server_result, og_server_take, og_system_define_system,
-    og_world_insert, og_world_spawn, set_audio_latency, set_hooks, set_render_backend,
+    og_world_get, og_world_insert, og_world_resource, og_world_restore, og_world_set,
+    og_world_snapshot, og_world_spawn, set_audio_latency, set_hooks, set_render_backend,
     set_viewport,
 };
 use serde_json::{Value, json};
@@ -269,6 +270,78 @@ fn viewport_aspect_and_camera_shakes_never_change_world_hash() {
 
     let _ = og_engine_destroy(eng_narrow);
     let _ = og_engine_destroy(eng_wide);
+}
+
+/// Which shot a machine shows is its own: a cut and its blend on one of two
+/// peers leave them agreed, and a save still brings back what the game wrote
+/// on the shots.
+#[test]
+fn a_shot_one_peer_cuts_to_never_changes_world_hash_and_a_save_keeps_the_shots() {
+    set_hooks(Rc::new(NoHooks));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&wire(json!({ "seed": 7 }))));
+    let shot = |engine: u32, x: f32, fields: Value| {
+        let at = json!({ "position": { "x": x, "y": 2.0, "z": 5.0 } });
+        let entity = og_world_spawn(engine, Some(&wire(at))).unwrap() as f64;
+        og_world_insert(
+            engine,
+            entity,
+            "og.VirtualCamera".into(),
+            Some(&wire(fields)),
+        )
+        .unwrap();
+        entity
+    };
+    let [(a, _), (b, close)] = [(); 2].map(|()| {
+        let engine = og_engine_create(game, &wire(json!({}))).unwrap();
+        shot(engine, 0.0, json!({ "priority": 10 }));
+        let close = shot(engine, 4.0, json!({ "priority": 3, "enabled": false }));
+        // A shared world is not heard from its camera: one of the game's own ears.
+        let ear = og_world_spawn(engine, None).unwrap() as f64;
+        og_world_insert(engine, ear, "og.AudioListener".into(), None).unwrap();
+        assert!(og_engine_advance(engine, 1).ok);
+        (engine, close)
+    });
+    let live = |engine: u32| {
+        let brain = og_world_resource(engine, "og.CameraBrain".into()).unwrap();
+        brain.to_json()["live"].as_f64().unwrap()
+    };
+
+    og_engine_write_resource(b, "og.CameraBrain".into(), &wire(json!({ "solo": close }))).unwrap();
+    for tick in 0..3 {
+        assert!(og_engine_advance(a, 1).ok);
+        assert!(og_engine_advance(b, 1).ok);
+        assert_eq!(og_net_hash(a), og_net_hash(b), "{tick} ticks into the shot");
+        assert_eq!(world_hash_hex(a), world_hash_hex(b));
+    }
+    assert_eq!(live(b), close);
+    assert_ne!(live(a), close);
+    let save = og_world_snapshot(b, None).unwrap();
+    let decoded = |save: &str| {
+        let bytes = og_runtime::save_snapshot_bytes(save).unwrap();
+        og_net::state::Snapshot::decode(&bytes).unwrap()
+    };
+    let (mine, theirs) = (
+        decoded(&og_world_snapshot(a, None).unwrap()),
+        decoded(&save),
+    );
+    assert!(!og_net::state::diff(&mine, &theirs).differs);
+
+    let changed = wire(json!({ "priority": 30, "enabled": true }));
+    og_world_set(b, close, "og.VirtualCamera".into(), &changed).unwrap();
+    assert!(og_engine_advance(b, 1).ok);
+    og_world_restore(b, save, None).unwrap();
+    let kept = og_world_get(b, close, "og.VirtualCamera".into())
+        .unwrap()
+        .to_json();
+    assert_eq!(
+        (&kept["priority"], &kept["enabled"]),
+        (&json!(3), &json!(false))
+    );
+    assert_eq!(og_net_hash(a), og_net_hash(b), "restored");
+
+    let _ = og_engine_destroy(a);
+    let _ = og_engine_destroy(b);
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]

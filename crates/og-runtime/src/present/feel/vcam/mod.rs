@@ -4,9 +4,11 @@
 //! rails and zones.
 //!
 //! All three records are lazy (crate::engine::lazy): a world without
-//! virtual cameras keeps its type table, saves and hash. Every value the
-//! brain keeps is a record field (the vcams' controller state, the brain's
-//! blend), so snapshots, restore and the hash cover it with no state block.
+//! virtual cameras keeps its type table and saves. They are this machine's
+//! view (`StateScope::Session`), as og.Camera is: a shot's controller state
+//! comes of what this machine's brain has shown, so none of it is hashed.
+//! Every value the brain keeps is a record field (the vcams' controller
+//! state, the brain's blend), so a save holds it with no state block.
 //! The pose is computed from the tick's state alone, with og-core's
 //! deterministic math and no randomness, and it writes only og.Camera,
 //! og.PostEffects' depth of field (for a shot with focus), its own records
