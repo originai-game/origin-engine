@@ -79,6 +79,7 @@ impl RenderScene {
             id: NEXT_SCENE_ID.fetch_add(1, Ordering::Relaxed),
             meshes: Vec::new(),
             mesh_revisions: Vec::new(),
+            mesh_added: Vec::new(),
             mesh_encodings: Vec::new(),
             mesh_clusters: Vec::new(),
             mesh_foliage: Vec::new(),

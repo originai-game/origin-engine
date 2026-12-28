@@ -86,6 +86,7 @@ impl RenderScene {
         if reused {
             self.meshes[i] = mesh;
             self.mesh_revisions[i] += 1;
+            self.mesh_added[i] = self.mesh_revisions[i];
             self.drawable_serial += 1;
             self.mesh_encodings[i] = VertexEncoding::Full;
             self.mesh_clusters[i] = None;
@@ -102,6 +103,7 @@ impl RenderScene {
             self.skins.push(None);
             self.morphs.push(None);
             self.mesh_revisions.push(0);
+            self.mesh_added.push(0);
             self.mesh_encodings.push(VertexEncoding::Full);
             self.mesh_clusters.push(None);
             self.mesh_foliage.push(None);
@@ -487,6 +489,12 @@ impl RenderScene {
 
     pub(crate) fn mesh_revisions(&self) -> &[u64] {
         &self.mesh_revisions
+    }
+
+    /// Whether slot `i` held another mesh at `revision`, removed since, and
+    /// not an older form of the one it holds.
+    pub(crate) fn mesh_held_another(&self, i: usize, revision: u64) -> bool {
+        revision < self.mesh_added[i]
     }
 
     /// Sets how a mesh's vertices are held on the GPU (default

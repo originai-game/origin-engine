@@ -392,6 +392,142 @@ fn mesh_uploads_defer_under_display_budget_and_upload_whole_offscreen() {
     );
 }
 
+/// A mesh added where one was removed is not on the GPU until its own upload:
+/// put off, it draws nothing, and not the former's vertices, skin or
+/// clusters. A mesh revised in place draws its old form until the new one is
+/// there, and one that is there without a skin is still refused as skinned.
+#[test]
+#[ignore = "requires GPU"]
+fn a_mesh_put_off_in_a_removed_ones_slot_draws_nothing_of_it() {
+    use Kind::*;
+    // A wall across the view, the one thing in it.
+    fn put(scene: &mut RenderScene, kind: Kind) -> og_render::MeshHandle {
+        let wall = og_render::shapes::cuboid(Vec3::new(4.0, 4.0, 0.2));
+        let (count, mut indices) = (wall.vertices.len(), wall.indices.clone());
+        let mesh = match kind {
+            Skinned => scene.add_skinned_mesh(
+                wall,
+                og_render::SkinData {
+                    joints: vec![[0; 4]; count],
+                    weights: vec![[1.0, 0.0, 0.0, 0.0]; count],
+                },
+            ),
+            _ => scene.add_mesh(wall),
+        };
+        if kind == Clustered {
+            let clusters = vec![Cluster {
+                triangles: indices.len() as u32 / 3,
+                radius: 4.0,
+                cone_cutoff: 1.0,
+                ..Default::default()
+            }];
+            og_render::meshlet::share_corners([(&clusters[..], &mut indices[..])]);
+            let clustered = MeshClusters {
+                levels: vec![ClusterLevel {
+                    count: indices.len() as u32,
+                    drawn: indices.len() as u32,
+                    clusters: 0..1,
+                    ..Default::default()
+                }],
+                indices,
+                clusters,
+                ..Default::default()
+            };
+            assert!(scene.set_mesh_clusters(mesh, Some(clustered)));
+        }
+        let white = scene.add_standard_material(og_render::StandardMaterial::basic(Vec3::ONE));
+        scene.objects.instances.clear();
+        scene.objects.skinned_instances.clear();
+        if kind == Skinned {
+            let posed = og_render::SkinnedInstance::new(mesh, white, Mat4::IDENTITY, 0);
+            scene.objects.skinned_instances.push(posed);
+        } else {
+            scene.add_instance(mesh, white, Mat4::IDENTITY);
+        }
+        mesh
+    }
+    let mut scene = RenderScene::new();
+    scene.flat();
+    scene.objects.joint_palettes = vec![vec![Mat4::IDENTITY].into()];
+    scene.frame.camera.position = Vec3::Z * 5.0;
+    scene.frame.camera.target = Vec3::ZERO;
+    // More than a frame's budget, nearer than the wall, and nothing to see.
+    let take_the_budget = |scene: &mut RenderScene| {
+        let mesh = scene.add_mesh(MeshData {
+            vertices: vec![Vertex::default(); 262_145],
+            indices: vec![0, 1, 2],
+        });
+        let white = scene.add_standard_material(og_render::StandardMaterial::basic(Vec3::ONE));
+        scene.add_instance(mesh, white, Mat4::from_translation(Vec3::Z * 4.0));
+        mesh
+    };
+    let mut r = Renderer::new_blocking(&RenderDesc {
+        width: 32,
+        height: 32,
+        antialias: og_render::Antialias::Off,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    // Whether a frame shows the wall: one for the display puts uploads off,
+    // any other waits for its uploads and pipelines.
+    let mut shows = |scene: &mut RenderScene, display: bool| {
+        scene.frame.display = display;
+        let drawn = r.render(scene, &RenderTarget::Offscreen);
+        drawn.map_err(|e| e.to_string())?;
+        Ok::<bool, String>(r.read_offscreen().expect("reads").pixels[(16 * 32 + 16) * 4] > 128)
+    };
+    for kind in [Plain, Clustered, Skinned] {
+        let mesh = put(&mut scene, kind);
+        assert_eq!(shows(&mut scene, false), Ok(true), "{kind:?}");
+        assert!(scene.remove_mesh(mesh));
+    }
+    // (`between`: a frame is drawn with the slot empty.)
+    let cases = [
+        (Plain, Skinned, false),
+        (Plain, Skinned, true),
+        (Skinned, Skinned, false),
+        (Plain, Plain, false),
+        (Skinned, Plain, false),
+        (Clustered, Plain, false),
+        (Plain, Clustered, false),
+    ];
+    for (former, next, between) in cases {
+        let old = put(&mut scene, former);
+        assert_eq!(shows(&mut scene, false), Ok(true));
+        assert!(scene.remove_mesh(old));
+        if between {
+            scene.objects.instances.clear();
+            scene.objects.skinned_instances.clear();
+            assert_eq!(shows(&mut scene, true), Ok(false));
+        }
+        let new = put(&mut scene, next);
+        assert_eq!(new.index(), old.index(), "the slot is used again");
+        let large = take_the_budget(&mut scene);
+        let put_off = shows(&mut scene, true);
+        assert_eq!(put_off, Ok(false), "{next:?} put off after {former:?}");
+        assert_eq!(shows(&mut scene, false), Ok(true), "{next:?}, uploaded");
+        assert!(scene.remove_mesh(large) && scene.remove_mesh(new));
+    }
+
+    let live = put(&mut scene, Plain);
+    assert_eq!(shows(&mut scene, false), Ok(true));
+    assert!(scene.set_mesh(live, og_render::shapes::cuboid(Vec3::splat(0.01))));
+    take_the_budget(&mut scene);
+    assert_eq!(
+        shows(&mut scene, true),
+        Ok(true),
+        "the old form of a live mesh"
+    );
+    assert_eq!(shows(&mut scene, false), Ok(false), "its new one");
+
+    // One that is there and has no skin is refused, not left out.
+    let white = scene.add_standard_material(og_render::StandardMaterial::basic(Vec3::ONE));
+    let posed = og_render::SkinnedInstance::new(live, white, Mat4::IDENTITY, 0);
+    scene.objects.skinned_instances.push(posed);
+    let refused = shows(&mut scene, false).expect_err("a skinned instance without a skin");
+    assert!(refused.contains("neither a skin"), "{refused}");
+}
+
 /// Two balls of one mesh and one untextured material, which a device that
 /// merges draws would draw in one: what the right one carries of itself
 /// (`Worn`) shows on it, and the left one stays as it was; high up too, where
@@ -1019,7 +1155,7 @@ fn comes_together(ready: Kind, late: Kind) {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
     Plain,
     Clustered,

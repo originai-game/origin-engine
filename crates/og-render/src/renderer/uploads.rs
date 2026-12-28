@@ -626,6 +626,27 @@ impl Renderer {
         }
     }
 
+    /// Leaves mesh slot `i` as one whose mesh is not uploaded yet: no
+    /// geometry, skin or surface, at [`DEFERRED_REVISION`]. (Its blendshape
+    /// range is packed again with the upload, `set_skin`.) True if a slab
+    /// allocation was freed.
+    pub(crate) fn empty_mesh_slot(&mut self, i: usize) -> bool {
+        let cache = &mut self.rw.cache;
+        let alloc = cache
+            .mesh_allocator
+            .get_or_insert_with(|| crate::MeshAllocator::new(&self.device));
+        let freed = alloc.free(i);
+        cache.meshes[i] = alloc.empty_mesh(DEFERRED_REVISION);
+        cache.surfaces[i] = None;
+        cache.strands[i] = None;
+        cache.skins[i] = None;
+        cache.joint_boxes[i].clear();
+        cache.morph_reaches[i].clear();
+        cache.asset_rev = cache.asset_rev.wrapping_add(1);
+        cache.mesh_bounds_rev = cache.mesh_bounds_rev.wrapping_add(1);
+        freed
+    }
+
     /// Uploads or updates one mesh slot `i` to `revision`. Returns `true` if
     /// an existing slab allocation was freed.
     pub(crate) fn upload_mesh_slot(

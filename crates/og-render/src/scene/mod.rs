@@ -60,6 +60,9 @@ pub struct RenderScene {
     meshes: Vec<MeshData>,
     /// Per mesh: how many times [`RenderScene::set_mesh`] replaced it.
     mesh_revisions: Vec<u64>,
+    /// The revision each slot's mesh was added at: what holds an older one
+    /// holds a mesh that was removed since.
+    mesh_added: Vec<u64>,
     /// Per mesh: [`RenderScene::set_vertex_encoding`].
     mesh_encodings: Vec<VertexEncoding>,
     /// Per mesh: its levels cut into clusters ([`RenderScene::set_mesh_clusters`]).

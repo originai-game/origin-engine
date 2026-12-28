@@ -363,6 +363,18 @@ impl Renderer {
             }
         }
 
+        // A slot whose mesh gave way to another is as a new one, until that
+        // is uploaded: nothing draws the former's vertices, skin or clusters
+        // as the new mesh's. One revised in place draws its old form on.
+        let mut any_freed = false;
+        let mut emptied = Vec::new();
+        for i in 0..old_len.min(mesh_count) {
+            if scene.mesh_held_another(i, self.rw.cache.meshes[i].revision) {
+                any_freed |= self.empty_mesh_slot(i);
+                emptied.push(i);
+            }
+        }
+
         let level = surface::subdivisions(scene.objects.cloth_subdivisions);
         let mut pending_meshes = Vec::new();
         for (i, &rev) in revisions.iter().enumerate() {
@@ -390,7 +402,6 @@ impl Renderer {
             for mesh in scene.world.scatters.iter().flat_map(|s| s.meshes()) {
                 scattered[mesh.index()] = true;
             }
-            let mut any_freed = false;
             let mut remaining = Vec::with_capacity(pending_meshes.len());
             for i in pending_meshes {
                 let mesh = &scene.meshes()[i];
@@ -459,7 +470,9 @@ impl Renderer {
                     estimated_meshlet_bytes = estimated_meshlet_bytes.saturating_add(meshlet_est);
                     // Replacements first try to overwrite or recycle their live
                     // ranges. Reserving their full size again can double the slab.
-                    if self.rw.cache.meshes[i].revision == DEFERRED_REVISION {
+                    if self.rw.cache.meshes[i].revision == DEFERRED_REVISION
+                        && emptied.binary_search(&i).is_err()
+                    {
                         reserve_verts = reserve_verts.saturating_add(slab_verts);
                         reserve_indices = reserve_indices.saturating_add(slab_indices);
                     }
