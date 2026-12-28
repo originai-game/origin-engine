@@ -139,7 +139,7 @@ impl CaptureRequest {
         match result {
             None => Ok(None),
             Some(r) => {
-                r.map_err(|e| RenderError::Readback(e.to_string()))?;
+                r.map_err(|e| renderer.unmapped(&e))?;
                 self.read().map(Some)
             }
         }
@@ -178,10 +178,10 @@ impl CaptureRequest {
     /// Resolves when the mapping completes (the host bounds the wait: drop
     /// the future to cancel). Natively something must poll the device:
     /// the next frame's submit or [`Renderer::poll`].
-    pub async fn finish(mut self) -> Result<RgbaImage, RenderError> {
+    pub async fn finish(mut self, renderer: &Renderer) -> Result<RgbaImage, RenderError> {
         Mapped(self.state.clone())
             .await
-            .map_err(|e| RenderError::Readback(e.to_string()))?;
+            .map_err(|e| renderer.unmapped(&e))?;
         self.read()
     }
 
@@ -236,6 +236,15 @@ impl Drop for CaptureRequest {
 }
 
 impl Renderer {
+    /// Why a capture's buffer did not map: a lost device refuses every
+    /// mapping, and its own reason says more than the mapping's error.
+    fn unmapped(&self, e: &wgpu::BufferAsyncError) -> RenderError {
+        match self.lost() {
+            Some(why) => RenderError::DeviceLost(why),
+            None => RenderError::Readback(e.to_string()),
+        }
+    }
+
     /// Processes finished GPU work without blocking: completes pending
     /// captures when no frame is being submitted.
     pub fn poll(&self) {
@@ -410,7 +419,7 @@ impl Renderer {
         {
             let request = self.begin_capture()?;
             self.poll();
-            request.finish().await
+            request.finish(self).await
         }
     }
 }
