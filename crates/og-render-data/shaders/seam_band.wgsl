@@ -17,6 +17,7 @@ const SEAM_UNDER = 0.1;
 
 struct SeamBand {
   share: f32,         // how much of the pixel is the ground, 0 to 1
+  heap: f32,          // the same without the crumbs above its low line
   local: vec3<f32>,   // the point in the terrain's space
   above: f32,         // its metres over the ground
   s: vec2<f32>,       // its field coordinates
@@ -36,12 +37,12 @@ fn seam_point(px: vec2<i32>, depth: f32) -> vec3<f32> {
 // `under` metres below the surface, as the drawn ground may lie a little
 // lower than its field; past that it breaks up again (a cave's walls under
 // the terrain's holes are rock). It never thins: pale ground lay on a dark
-// trunk like mist. `at`: the point in the terrain's own metres; `pixel`: a
+// trunk like mist. x: with the crumbs, y: without. `at`: the point in the terrain's own metres; `pixel`: a
 // pixel's metres there, under which the crumbs even out.
-fn seam_share(above: f32, reach: f32, under: f32, at: vec3<f32>, pixel: f32) -> f32 {
+fn seam_share(above: f32, reach: f32, under: f32, at: vec3<f32>, pixel: f32) -> vec2<f32> {
   let over = max(above, -above - under);
-  if (!(over < reach)) { return 0.0; }
-  if (over <= 0.0) { return 1.0; }
+  if (!(over < reach)) { return vec2<f32>(0.0); }
+  if (over <= 0.0) { return vec2<f32>(1.0); }
   // Slanted by the height, so a wall's face breaks up its height too.
   let q = at.xz + at.y * vec2<f32>(0.6, 0.8);
   let broad = value_noise(at.xz * (1.0 / 0.7) + vec2<f32>(31.7, 7.3));
@@ -50,7 +51,7 @@ fn seam_share(above: f32, reach: f32, under: f32, at: vec3<f32>, pixel: f32) -> 
   let whole = 1.0 - smoothstep(low - max(0.03 * reach, pixel), low, over);
   let left = max(1.0 - over / (reach * (0.2 + 0.8 * broad)), 0.0);
   let chance = 0.7 * left * left;
-  if (chance <= 0.0) { return whole; }
+  if (chance <= 0.0) { return vec2<f32>(whole); }
   var crumbs = 0.0;
   let size = array<f32, 2>(0.016, 0.007);
   for (var j = 0u; j < 2u; j++) {
@@ -59,7 +60,7 @@ fn seam_share(above: f32, reach: f32, under: f32, at: vec3<f32>, pixel: f32) -> 
     if (seen > 0.0) { some = mix(some, stones(q, size[j], j + 3u, chance, pixel).cover, seen); }
     crumbs = max(crumbs, some);
   }
-  return max(whole, crumbs);
+  return vec2<f32>(max(whole, crumbs), whole);
 }
 
 // The band at the world point `p`, `reach` metres high (`seam_of`). The
@@ -89,7 +90,9 @@ fn seam_band(p: vec3<f32>, depth: f32, reach: f32) -> SeamBand {
   }
   o.above = (o.local.y - ground) * length(terrain.model[1].xyz);
   let cell = terrain_cell() * vec2<f32>(length(terrain.model[0].xyz), length(terrain.model[2].xyz));
-  o.share = seam_share(o.above, reach, SEAM_UNDER * max(cell.x, cell.y), o.local, pixel) * seen;
+  let shares = seam_share(o.above, reach, SEAM_UNDER * max(cell.x, cell.y), o.local, pixel) * seen;
+  o.share = shares.x;
+  o.heap = shares.y;
   // Too little to see, at the ground's whole price.
   if (o.share < 0.03) { o.share = 0.0; }
   return o;

@@ -96,7 +96,7 @@ pub struct Terrain {
     #[og::unit(m)]
     #[og::tunable]
     pub displacementDistance: f32,
-    /// How damp its open, level ground is, 0 dry to 1 wet: the moisture every og.GroundCover over it grows by (moistureMin, moistureMax) and its far look dries by. The five fields after this one shape it from there; where og.Water stands over the ground it is 1 whatever they say. Default 0.62. 0.3: a dry steppe, where a cover with moistureMin 0.75 grows only by the water and under the trees.
+    /// How damp its open, level ground is, 0 dry to 1 wet: the moisture every og.GroundCover over it grows by (moistureMin, moistureMax) and its far look dries by; below about 0.3 its earth no longer darkens at the foot of a wall (StandardMaterialDesc.seamWidth). The five fields after this one shape it from there; where og.Water stands over the ground it is 1 whatever they say. Default 0.62. 0.3: a dry steppe, where a cover with moistureMin 0.75 grows only by the water and under the trees.
     #[og::default(0.62)]
     #[og::min(0)]
     #[og::max(1)]

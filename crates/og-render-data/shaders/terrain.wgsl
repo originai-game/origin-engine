@@ -58,6 +58,7 @@ struct TerrainUniform {
   // relief, y world metres per unit of the terrain's x and z.
   far: vec2<f32>,
   expose_soil: f32,     // 1: meadow tint only as the ribbons fade out
+  damp: f32,            // how damp its open, level ground is, 0 to 1 (og.Terrain moisture)
   water: vec4<f32>,     // x: the standing water's level in the layers' relief (0..1, weather_surface.wgsl weather_flood; 0: none)
   // Its halo past the tiles' slots in `heights` (terrain_tiles/ring.rs): x
   // its first word, y how many samples wide (0: none), z the control
