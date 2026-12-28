@@ -52,6 +52,8 @@ const FULLEST: f32 = 4.0;
 /// times as far: thicker water holds together and the air stops less of it.
 const SHOVES: f32 = 0.2;
 const LOFTS: f32 = 0.35;
+/// The head (m) under which a part of a hull is only just in the water.
+const WETS: f32 = 0.1;
 /// Nothing comes down faster than this (m/s).
 const CLOSES: f32 = 30.0;
 
@@ -414,18 +416,39 @@ fn slams(
         .into_iter()
         .filter(move |_| known)
         .filter_map(move |(out, k)| {
+            let (reach, wide, on) = if k < 2 {
+                (c.half.x, c.half.y, c.axis.perp())
+            } else {
+                (c.half.y, c.half.x, c.axis)
+            };
+            let thick = reach.min(wide);
             let most = CLOSES * dt;
-            let falls = |(now, was): (f32, Option<f32>)| match was {
+            let falls = |now: f32, was: Option<f32>| match was {
                 // Deeper by more than anything falls: the water closed over it.
                 Some(was) if now - was > most => 0.0,
                 Some(was) => (now - was).max(0.0) / dt.max(1e-6),
                 None if now > 1.5 * -c.speed * dt + 0.03 => 0.0,
                 None => (now / dt.max(1e-6)).min(-c.speed),
             };
-            let heads = edge(&c.draft, k).enumerate();
-            let falls: Vec<f32> = heads
-                .map(|(i, now)| falls((now, was.as_ref().and_then(|d| edge(d, k).nth(i)))))
-                .collect();
+            // Row by row along it: where the water meets the hull, which may lean
+            // out far over that, and how hard it strikes there.
+            let (rows, deep) = rows(&c.draft, k);
+            let cell = 2.0 * reach / deep as f32;
+            let within = (thick / cell) as usize;
+            let (falls, at): (Vec<f32>, Vec<f32>) = (0..rows)
+                .map(|i| {
+                    let head = |j| c.draft.heads()[row(&c.draft, k, i, j)];
+                    let Some(j) = (0..deep).find(|j| head(*j) > 0.0) else {
+                        return (0.0, 0.0);
+                    };
+                    let hits = (j..=j + within).take_while(|j| *j < deep).map(|j| {
+                        let was = was.as_ref().map(|d| d.heads()[row(d, k, i, j)]);
+                        falls(head(j), was)
+                    });
+                    let at = reach - (j as f32 + 1.0 - (head(j) / WETS).min(1.0)) * cell;
+                    (hits.fold(0.0, f32::max), at)
+                })
+                .unzip();
             // The part of it that strikes, and how hard that does.
             let n = falls.len() as f32;
             let place = |i: usize| (2.0 * i as f32 + 1.0) / n - 1.0;
@@ -434,15 +457,9 @@ fn slams(
                 let all = falls.iter().enumerate().map(|(i, f)| f * of(i));
                 all.sum::<f32>() / sum.max(1e-6)
             };
-            let (falls, middle) = (each(&|i| falls[i]), each(&place));
+            let (falls, middle, reach) = (each(&|i| falls[i]), each(&place), each(&|i| at[i]));
             let spread = (3.0 * each(&|i| (place(i) - middle).powi(2)) + 1.0 / (n * n)).sqrt();
-            let (reach, wide, on) = if k < 2 {
-                (c.half.x, c.half.y, c.axis.perp())
-            } else {
-                (c.half.y, c.half.x, c.axis)
-            };
             let share = ((falls - 1.0) / 4.0).clamp(0.0, 1.0) * (wide / 0.6).sqrt().min(1.0);
-            let thick = reach.min(wide);
             let lofts = (thick / 0.5).max(1.0).powf(LOFTS);
             let velocity = (out * 0.6).extend(0.85).xzy() * ((1.5 * falls).min(12.0) * lofts);
             (share > 0.0).then(|| Throw {
@@ -466,17 +483,43 @@ fn broad(size: f32, up: f32) -> f32 {
     size.min(0.5 + high).max(0.4)
 }
 
-/// The head over the cells along edge `k` of a draft: those of its first axis, on
-/// and back, then of its second.
-fn edge(d: &Draft, k: usize) -> impl Iterator<Item = f32> {
+/// The rows of a draft's cells in from edge `k` (those of its first axis, on and
+/// back, then of its second), and the cells of each.
+fn rows(d: &Draft, k: usize) -> (usize, usize) {
     let [nx, nz] = d.count().map(usize::from);
-    let (n, from, step) = match k {
-        0 => (nz, nx - 1, nx),
-        1 => (nz, 0, nx),
-        2 => (nx, (nz - 1) * nx, 1),
-        _ => (nx, 0, 1),
-    };
-    (0..n).map(move |i| d.heads()[from + i * step])
+    if k < 2 { (nz, nx) } else { (nx, nz) }
+}
+
+/// The `j`th cell in from there of the `i`th row.
+fn row(d: &Draft, k: usize, i: usize, j: usize) -> usize {
+    let [nx, nz] = d.count().map(usize::from);
+    match k {
+        0 => i * nx + nx - 1 - j,
+        1 => i * nx + j,
+        2 => (nz - 1 - j) * nx + i,
+        _ => j * nx + i,
+    }
+}
+
+/// How far from its middle `c` cuts the water, going along `way`: a bow leans out
+/// over that.
+fn cuts(c: &WaterCut, way: Vec2) -> f32 {
+    let [nx, nz] = c.draft.count().map(usize::from);
+    let cell = 2.0 * c.half / Vec2::new(nx as f32, nz as f32);
+    let (x, z) = (c.axis.dot(way), c.axis.perp().dot(way));
+    let half = 0.5 * ((x * cell.x).abs() + (z * cell.y).abs());
+    let heads = c
+        .draft
+        .heads()
+        .iter()
+        .enumerate()
+        .filter(|(_, h)| **h > 0.0);
+    heads
+        .map(|(n, head)| {
+            let at = Vec2::new((n % nx) as f32 + 0.5, (n / nx) as f32 + 0.5) * cell - c.half;
+            at.dot(Vec2::new(x, z)) - half + 2.0 * half * (head / WETS).min(1.0)
+        })
+        .fold(f32::NEG_INFINITY, f32::max)
 }
 
 /// The middle of a wheel's vehicle, by its wheels in the water.
@@ -509,18 +552,11 @@ fn throws(c: &WaterCut, middle: Vec2) -> impl Iterator<Item = Throw> + use<> {
     } else {
         shoves.min(1.0)
     };
-    // Nor does an edge that is out of the water.
-    let sides = [c.axis, -c.axis, c.axis.perp(), -c.axis.perp()];
-    let ahead = (0..4).max_by(|a, b| sides[*a].dot(way).total_cmp(&sides[*b].dot(way)));
-    let wet = ahead.map_or(0.0, |k| {
-        let n = edge(&c.draft, k).count().max(1) as f32;
-        (edge(&c.draft, k).sum::<f32>() / n / 0.15).clamp(0.0, 1.0)
-    });
-    let wet = if c.part > 0 { 1.0 } else { wet };
-    let share = ((froude - 0.8) / 1.6).clamp(0.0, 1.0) * full * wet;
+    let share = ((froude - 0.8) / 1.6).clamp(0.0, 1.0) * full;
     let wheel = c.part > 0;
     let runs = speed.min(18.0);
-    let (level, front) = (c.level, c.centre + way * long);
+    let bow = if wheel { long } else { cuts(c, way).max(-long) };
+    let (level, front) = (c.level, c.centre + way * bow);
     // What a narrow wheel drives out at speed tears finer than off a hull.
     let size = 0.6 * (deep / 0.25).sqrt().clamp(0.4, 1.6);
     let sheet = move |kind: u64, side: f32| {
