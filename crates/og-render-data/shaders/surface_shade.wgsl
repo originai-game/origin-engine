@@ -50,6 +50,8 @@ struct Gathered {
   // reflections' stand-in for the sky from it too, along its own ray (the
   // harmonics are linear in the direction).
   gi: GiSample,
+  // Reflected foliage evaluates both hemispheres from this one gather.
+  share_sides: bool,
 };
 
 // The diffuse light arriving at a surface along `ambient_n`, with the
@@ -191,12 +193,15 @@ fn multi_scatter_ibl(f0: vec3<f32>, lut: vec2<f32>) -> vec3<f32> {
 // (foliage_canopy.wgsl `foliage_normal`) while its own face mirrors the
 // sky.
 fn surface_ambient(s: Surface, at: ShadeAt, facet: vec3<f32>, crown: f32) -> Ambient {
+  return surface_ambient_from(s, at, facet, foliage_gather(s, at, facet, crown));
+}
+
+fn foliage_gather(s: Surface, at: ShadeAt, facet: vec3f, crown: f32) -> Gathered {
   // A transmitting leaf gets its sky visibility from crown_ambient.
   // The opaque depth horizon would count the crown twice; the screen's
   // independent bounce and the author's whole-colour AO still apply.
   let own_sky = f32(s.translucency > 0.0 && crown > 0.0);
-  let g = surface_gather(at, facet, facet, s.roughness, vec2<f32>(own_sky));
-  return surface_ambient_from(s, at, facet, g);
+  return surface_gather(at, facet, facet, s.roughness, vec2<f32>(own_sky));
 }
 
 // The camera's depth horizon describes only the front hemisphere. The
@@ -204,8 +209,10 @@ fn surface_ambient(s: Surface, at: ShadeAt, facet: vec3<f32>, crown: f32) -> Amb
 // the crown. A front-facing occluder cannot block illumination from behind.
 fn rear_diffuse(s: Surface, at: ShadeAt, paths: Pigment) -> vec4f {
   if (s.translucency <= 0.0) { return vec4f(0.0); }
-  let back = -at.n;
-  let opposite = surface_probes(at, back);
+  return rear_light(-at.n, surface_probes(at, -at.n), paths);
+}
+
+fn rear_light(back: vec3f, opposite: GiSample, paths: Pigment) -> vec4f {
   return vec4f(ambient_irradiance(ambient_light_from(back, opposite), back) * paths.transmitted, opposite.w);
 }
 
@@ -221,7 +228,12 @@ fn surface_ambient_from(s: Surface, at: ShadeAt, facet: vec3<f32>, g: Gathered) 
   o.kd = max(vec3<f32>(1.0) - k_spec, vec3<f32>(0.0)) * (1.0 - s.metallic);
   let paths = foliage_pigment(s.albedo, s.translucency);
   o.diffuse = g.irradiance * paths.reflected * open_to(g.occlusion.ambient, paths.reflected);
-  let rear = rear_diffuse(s, at, paths);
+  var rear: vec4f;
+  if (g.share_sides) {
+    rear = rear_light(-at.n, g.gi, paths);
+  } else {
+    rear = rear_diffuse(s, at, paths);
+  }
   o.rear = rear.rgb;
   o.rear_coverage = rear.w;
   o.specular = g.prefiltered * k_spec;

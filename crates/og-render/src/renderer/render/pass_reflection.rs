@@ -614,21 +614,42 @@ impl Pass for ReflectionPass {
             grass_frame,
         }: ReflectionBindIn<'f>,
     ) -> Option<ReflectionPlan<'f>> {
+        let cut_from = match r.info.caps.contains(Caps::COMPUTE)
+            && r.graph.order().contains(&FramePass::WaterPrepass)
+        {
+            // A material shader may read the first of two anywhere.
+            true => usize::from(r.planar_slot()),
+            false => usize::MAX,
+        };
         // The planar reflection's effect group: its decals, no AO, cached per mirror slot.
         let atlas_view = r.decal_atlas_view();
         let decal_gen = r.lights.decal_buffers.generation;
         frame.fx_group = (0..reflections.len())
             .map(|k| {
+                let mask = if k >= cut_from {
+                    let tiles = r
+                        .reflections
+                        .tiles
+                        .get_or_init(|| water::MirrorTiles::new(&r.device));
+                    tiles.mask(
+                        &r.device,
+                        &r.queue,
+                        r.graph.view(GraphTarget::ReflectionDepth(k as u8)),
+                    )
+                } else {
+                    None
+                };
+                let mask = mask.as_ref().unwrap_or(&r.post.white_ao);
                 r.reflections.reflection_fx_caches[k]
                     .borrow_mut()
-                    .get_or_insert_with((atlas_view.clone(), decal_gen), || {
+                    .get_or_insert_with((atlas_view.clone(), decal_gen, mask.clone()), || {
                         fx::fx_group(
                             &r.device,
                             "fx (planar reflection)",
                             &r.shared.fx_layout,
                             &[
                                 r.reflections.reflection_fx_buffer[k].as_entire_binding(),
-                                wgpu::BindingResource::TextureView(&r.post.white_ao),
+                                wgpu::BindingResource::TextureView(mask),
                                 wgpu::BindingResource::TextureView(atlas_view),
                                 wgpu::BindingResource::Sampler(&r.shared.trilinear_sampler),
                                 // Not the reflection itself: this pass draws it.
@@ -665,13 +686,6 @@ impl Pass for ReflectionPass {
             .environment
             .as_ref()
             .expect("environment generated above");
-        let cut_from = match r.info.caps.contains(Caps::COMPUTE)
-            && r.graph.order().contains(&FramePass::WaterPrepass)
-        {
-            // A material shader may read the first of two anywhere.
-            true => usize::from(r.planar_slot()),
-            false => usize::MAX,
-        };
         (!reflections.is_empty()).then(|| ReflectionPlan {
             cut_from,
             // A multisampled mirror marches at its own pixels: its depth is not one a texture read takes.
