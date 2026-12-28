@@ -49,6 +49,7 @@ mod draw;
 mod edit;
 pub(crate) mod ground;
 pub(crate) mod instances;
+mod litter;
 mod log;
 mod release;
 pub(crate) mod semantics;
@@ -242,6 +243,8 @@ pub(crate) struct TerrainState {
     pub showing: BTreeMap<u64, usize>,
     /// What the herbs of a cover without a form wear, drawn with the first.
     pub meadow: Option<community::Pictures>,
+    /// What the trees that stand on them have shed.
+    pub litter: litter::Litter,
     /// The seabeds made from these terrains (og.Sea.seabed), for the
     /// tick and the frame.
     pub shores: crate::bind::seabed::Shores,

@@ -325,6 +325,9 @@ input!(Leaves {
     autumn_color2: Option<[f32; 3]>,
     #[schemars(range(min = -og_render_data::foliage::LeafSeason::MAX_SHIFT, max = og_render_data::foliage::LeafSeason::MAX_SHIFT), extend("x-og-unit" = "days"))]
     season_shift: Option<f32>,
+    /// How many of its fallen leaves lie under it and downwind of it, where a `file.scatter` stands it: 0 none, 1 (left out) a tree's own. They lie while its leaves fall and until spring by og.Season, and without one where its `color` is an autumn one; green leaves shed none.
+    #[schemars(range(min = 0, max = 2))]
+    litter: Option<f32>,
 });
 
 #[derive(Deserialize, JsonSchema)]

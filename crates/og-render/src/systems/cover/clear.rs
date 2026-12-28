@@ -63,9 +63,11 @@ pub(crate) struct Clear {
     pub road: Laid,
     /// A digest of those: a cover placed by them keys its chunks by it.
     pub key: u64,
-    /// The sky its trees shut, and what of it changed: a cover that reads
-    /// it places again only what grows there (`cover/edits.rs`).
+    /// The sky its trees shut, how thick what each species of them shed
+    /// lies, and what of either changed: a cover that reads one places again
+    /// only what grows there (`cover/edits.rs`).
     pub standing: Laid,
+    pub fallen: Vec<Laid>,
     pub shade: Changes,
 }
 
@@ -126,8 +128,9 @@ impl Inputs {
             let reach = place.x_axis.abs() * half.x
                 + place.y_axis.abs() * half.y
                 + place.z_axis.abs() * half.z;
-            // A crown is drawn a little past its radius (`Shade`).
-            at.x.abs() < edge.x + 1.15 * reach.x && at.z.abs() < edge.y + 1.15 * reach.z
+            // A crown's litter lies past its radius (`Shade`).
+            let wide = super::shade::REACH * reach;
+            at.x.abs() < edge.x + wide.x && at.z.abs() < edge.y + wide.z
         };
         trees.iter().filter(over).cloned().collect()
     }
@@ -220,9 +223,12 @@ pub(crate) fn of(
         (Some(i), near) => built.remove(i).under(trees, near.unwrap_or_default()),
         (None, near) => {
             let near = near.unwrap_or_default();
-            let mut new = build(inputs, trees, near);
+            // What fell keeps lying as the wind lay when it was first seen.
+            let drift = built.last().map_or_else(|| drift(scene), |b| b.shade.drift);
+            let mut new = build(inputs, trees, near, drift);
             // A frame's origin or its water moved: the shade may be the same.
-            let laid = |b: &&Built| b.shade.laid == new.shade.laid;
+            let laid =
+                |b: &&Built| b.shade.laid == new.shade.laid && b.shade.fallen == new.shade.fallen;
             if let Some(was) = built.iter().rev().find(laid).or(built.last()) {
                 new.shade.follow(&was.shade);
                 new.clear = new.shaded();
@@ -263,12 +269,24 @@ impl Built {
             road: road.clone(),
             key: *key,
             standing: self.shade.laid.clone(),
+            fallen: self.shade.fallen.clone(),
             shade: self.shade.changes.clone(),
         })
     }
 }
 
-fn build(i: Inputs, trees: &Arc<[Trees]>, near: Vec<Trees>) -> Built {
+/// Which way and how far the wind carries what a tree sheds, in its crown's
+/// radii (the frame's x and z).
+fn drift(scene: &crate::RenderScene) -> Vec2 {
+    let Some(w) = scene.atmosphere.wind else {
+        return Vec2::ZERO;
+    };
+    let air = w.strength / crate::Wind::LEAN_PER_MPS;
+    let along = Vec2::new(w.direction.x, w.direction.z);
+    along.normalize_or_zero() * (0.16 * air).clamp(0.0, super::shade::DRIFT)
+}
+
+fn build(i: Inputs, trees: &Arc<[Trees]>, near: Vec<Trees>, drift: Vec2) -> Built {
     let frame = CoverFrame::of(&i.layout);
     let clearings: Vec<Box> = i
         .clearings
@@ -291,10 +309,11 @@ fn build(i: Inputs, trees: &Arc<[Trees]>, near: Vec<Trees>) -> Built {
         road,
         key: std::hash::Hasher::finish(&h),
         standing: Laid::default(),
+        fallen: Vec::new(),
         shade: Changes::default(),
     };
     let bare = Built {
-        shade: Shade::new(sheet(&i).unwrap_or_default()),
+        shade: Shade::new(sheet(&i).unwrap_or_default(), drift),
         inputs: i,
         trees: trees.clone(),
         near: Vec::new(),
@@ -635,7 +654,7 @@ fn beside(levels: &mut [i32], w: usize, step: f32) {
 
 #[cfg(test)]
 fn built(i: &Inputs, trees: Vec<Trees>) -> Arc<Clear> {
-    build(i.clone(), &Arc::from([]), trees).clear
+    build(i.clone(), &Arc::from([]), trees, Vec2::ZERO).clear
 }
 
 /// Ways this could fail: a tree shades the whole terrain, or none of it, or
@@ -684,6 +703,7 @@ fn a_sets_trees_shade_the_ground_and_roads_are_near_beside_it() {
         radius: 4.0,
         top: 12.0,
         opacity: 0.8,
+        sheds: None,
     };
     let trees = Trees {
         transform: Mat4::IDENTITY,

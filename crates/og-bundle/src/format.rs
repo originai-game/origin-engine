@@ -647,6 +647,13 @@ row!(
         autumn_r: f32, autumn_g: f32, autumn_b: f32,
         autumn2_r: f32, autumn2_g: f32, autumn2_b: f32,
         season_shift: f32,
+        /// What it sheds (`LeafLitter`): how much, a leaf's length and
+        /// width (m), its outline and its colour (linear).
+        litter: f32, litter_length: f32, litter_width: f32,
+        litter_lobes: f32, litter_lobe_depth: f32, litter_lobe_round: f32, litter_vein_angle: f32,
+        litter_teeth: f32, litter_tooth_depth: f32,
+        litter_widest: f32, litter_tip: f32, litter_stem: f32,
+        litter_r: f32, litter_g: f32, litter_b: f32,
         /// Authored surface aging and randomized tiling (extras.ogVariation).
         grime: f32,
         grime_r: f32, grime_g: f32, grime_b: f32,

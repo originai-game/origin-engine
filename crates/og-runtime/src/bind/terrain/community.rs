@@ -9,8 +9,8 @@ use og_render::{Grass, RenderScene, TextureHandle};
 use og_shape::generators::plant::{Herbs, LeafOutline, herb_cards};
 
 /// Plants drawn of each herb.
-const PLANTS: u32 = 3;
-const TEXELS: u32 = 256;
+pub(super) const PLANTS: u32 = 3;
+pub(super) const TEXELS: u32 = 256;
 
 /// The pictures the meadow's herbs wear, one a field.
 #[derive(Clone, Copy)]
@@ -51,26 +51,30 @@ const HERB: Herbs = Herbs {
 };
 const GREEN: [f64; 3] = [0.125, 0.195, 0.055];
 
-/// Last year's leaves, and the twigs that came down with them.
+/// Needles, bits of bark and the twigs that came down with them: what lies
+/// under any trees. The leaves of those that shed lie over it
+/// ([`super::litter`]).
 const LITTER: [Herbs; 2] = [
     Herbs {
         seed: 49,
-        stems: 2,
-        leaves: 44,
+        stems: 7,
+        leaves: 190,
         fallen: true,
-        length: 0.24,
-        width: 0.55,
-        leaf_color: [0.33, 0.19, 0.09],
+        length: 0.2,
+        width: 0.085,
+        leaf_color: [0.27, 0.155, 0.075],
+        spike_color: [0.15, 0.09, 0.05],
         ..HERB
     },
     Herbs {
         seed: 51,
-        stems: 4,
-        leaves: 34,
+        stems: 10,
+        leaves: 150,
         fallen: true,
-        length: 0.2,
-        width: 0.42,
-        leaf_color: [0.24, 0.155, 0.09],
+        length: 0.15,
+        width: 0.13,
+        leaf_color: [0.22, 0.14, 0.08],
+        spike_color: [0.12, 0.08, 0.05],
         ..HERB
     },
 ];
@@ -228,7 +232,7 @@ const SHADE: [Herbs; 2] = [
 ];
 
 /// The herbs' pictures side by side in one.
-fn picture(scene: &mut RenderScene, herbs: &[Herbs]) -> TextureHandle {
+pub(super) fn picture(scene: &mut RenderScene, herbs: &[Herbs]) -> TextureHandle {
     let each: Vec<Vec<u8>> = herbs.iter().map(herb_cards).collect();
     let row = (PLANTS * TEXELS * 4) as usize;
     let rgba = (0..TEXELS as usize)
@@ -388,7 +392,7 @@ pub(crate) fn fields(v: &record::GroundCover, rules: Grass, p: Pictures) -> Vec<
             shade_fade: 0.2,
             ..card(p.shade, SHADE.len())
         },
-        // The wood's floor: what fell from its trees, and moss in patches.
+        // The wood's floor: needles and twigs, and moss in patches.
         Grass {
             undergrowth: true,
             roughness: 0.95,

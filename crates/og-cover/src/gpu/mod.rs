@@ -29,7 +29,7 @@ pub struct RuleGpu {
     pub radius: [u32; 4],
     /// footprint, density raster, presence layer mask (0: none), flags
     /// (1: cluster, 2: its depths bound it, 4: its shade, 8: its moisture,
-    /// 16: how near a road is, 32: its slope).
+    /// 16: how near a road is, 32: its slope, 64: it is litter).
     pub rules: [u32; 4],
     /// The prepared seed, edge width, edge wander's inv and shift.
     pub edge: [u32; 4],
@@ -44,7 +44,9 @@ pub struct RuleGpu {
     pub place: [u32; 4],
     /// The band of the depths of water it grows in (height units).
     pub depth: [i32; 4],
-    /// The bands of the canopy and of the moisture it grows in (Q16).
+    /// The bands of the canopy and of the moisture it grows in (Q16); of
+    /// litter, how thick it lies in place of the first: that share's first
+    /// carried word (NONE: none).
     pub shade: [i32; 4],
     pub moisture: [i32; 4],
     /// The bands of how near a road is (Q16) and of the slopes
@@ -92,7 +94,7 @@ pub struct JobGpu {
     pub damp: [u32; 4],
     /// The water levels' raster.
     pub water: Raster,
-    /// The standing trees' ([`Ground::standing`]).
+    /// The standing trees' ([`Ground::standing`]) and their litter's.
     pub standing: Raster,
     /// The roads' ([`Ground::road`]).
     pub road: Raster,
@@ -118,6 +120,9 @@ pub struct Step {
     pub cells: u32,
 }
 
+/// [`RuleGpu::rules`]'s flag of litter ([`Rule::fallen`]).
+const LITTER: u32 = 64;
+
 pub const PASS_DARTS: u32 = 0;
 pub const PASS_RESOLVE: u32 = 1;
 pub const PASS_EMIT: u32 = 2;
@@ -132,6 +137,8 @@ pub struct Job {
     water: std::sync::Arc<[i32]>,
     standing: std::sync::Arc<[u8]>,
     road: std::sync::Arc<[u8]>,
+    /// The litter its rules read, each on whole words.
+    fallen: Vec<std::sync::Arc<[u8]>>,
     pub order: Vec<usize>,
     pub grids: Vec<Grid>,
     pub cells: usize,
@@ -149,7 +156,10 @@ impl Job {
         (size_of::<JobGpu>()
             + (self.clearings.len() + self.water.len()) * 4
             + self.standing.len().next_multiple_of(4)
-            + self.road.len())
+            + self.road.len().next_multiple_of(4)
+            + (self.fallen.iter())
+                .map(|f| f.len().next_multiple_of(4))
+                .sum::<usize>())
         .next_multiple_of(16)
         .max(JOB_MIN_BYTES as usize)
     }
@@ -165,29 +175,50 @@ impl Job {
         out.extend_from_slice(&self.standing);
         out.resize(out.len().next_multiple_of(4), 0);
         out.extend_from_slice(&self.road);
+        for fallen in &self.fallen {
+            out.resize(out.len().next_multiple_of(4), 0);
+            out.extend_from_slice(fallen);
+        }
         out.resize(len, 0);
         out
     }
 
-    /// The rows `rows` of its standing trees' shares as [`Self::bytes`]
-    /// holds them, whole words, and the byte they begin at: what a change
-    /// of the shade alone writes again.
-    pub fn standing_rows(&self, rows: std::ops::RangeInclusive<u32>) -> (u64, Vec<u8>) {
+    /// The rows `rows` of its standing trees' shares and of their litter as
+    /// [`Self::bytes`] holds them, whole words, and the byte each begins at:
+    /// what trees that come or go write again.
+    pub fn tree_rows(&self, rows: std::ops::RangeInclusive<u32>) -> Vec<(u64, Vec<u8>)> {
         let wide = self.gpu.standing.size[0] as usize;
         let from = *rows.start() as usize * wide / 4 * 4;
-        let to = ((*rows.end() as usize + 1) * wide).min(self.standing.len());
-        let mut out = self.standing[from..to.next_multiple_of(4).min(self.standing.len())].to_vec();
-        out.resize(out.len().next_multiple_of(4), 0);
-        let head = size_of::<JobGpu>() + (self.clearings.len() + self.water.len()) * 4;
-        ((head + from) as u64, out)
+        let words = |l: &[u8]| l.len().next_multiple_of(4);
+        let standing = size_of::<JobGpu>() + (self.clearings.len() + self.water.len()) * 4;
+        let mut fallen = standing + words(&self.standing) + words(&self.road);
+        let mut out = Vec::new();
+        let mut part = |head: usize, shares: &[u8]| {
+            let to = ((*rows.end() as usize + 1) * wide).next_multiple_of(4);
+            if let Some(held) = shares.get(from..to.min(shares.len())) {
+                let mut held = held.to_vec();
+                held.resize(held.len().next_multiple_of(4), 0);
+                out.push(((head + from) as u64, held));
+            }
+        };
+        part(standing, &self.standing);
+        for f in &self.fallen {
+            part(fallen, f);
+            fallen += words(f);
+        }
+        out
     }
 
-    /// Its header but for where the standing trees' shares lie: what every
+    /// Its header but for where the standing trees' shares and their litter's
+    /// lie: what every
     /// root reads that no tree's coming or going changes.
     pub fn still(&self) -> JobGpu {
         let mut gpu = self.gpu;
         gpu.standing = Raster::default();
         gpu.ground[3] = NONE;
+        for r in gpu.rules.iter_mut().filter(|r| r.rules[3] & LITTER != 0) {
+            r.shade[0] = 0;
+        }
         gpu.damp[3] = if self.road.is_empty() { NONE } else { 0 };
         gpu
     }
@@ -355,7 +386,10 @@ pub fn job(
             first(&ground.road, ground.standing.shares.len().div_ceil(4)),
         ],
         water: water.raster,
-        standing: ground.standing.raster,
+        standing: match ground.fallen.iter().find(|l| !l.shares.is_empty()) {
+            Some(l) => l.raster,
+            None => ground.standing.raster,
+        },
         road: ground.road.raster,
         rules: [RuleGpu::default(); MAX_RULES],
         layers: [LayerGpu::default(); MAX_LAYERS],
@@ -371,6 +405,9 @@ pub fn job(
     }
     let mut grids = Vec::new();
     let mut cells = 0usize;
+    let mut fallen: Vec<std::sync::Arc<[u8]>> = Vec::new();
+    let mut lies =
+        carried + (ground.standing.shares.len().div_ceil(4) + ground.road.shares.len().div_ceil(4));
     for (k, &li) in order.iter().enumerate() {
         let r = &rules[li];
         crate::grid::check(r).map_err(|e| format!("rule {li}: {e}"))?;
@@ -393,7 +430,21 @@ pub fn job(
             | (u32::from(r.shade.is_some()) << 2)
             | (u32::from(r.moisture.is_some()) << 3)
             | (u32::from(r.road.is_some()) << 4)
-            | (u32::from(r.slope.is_some()) << 5);
+            | (u32::from(r.slope.is_some()) << 5)
+            | if r.fallen.is_some() { LITTER } else { 0 };
+        let mut shade = r.shade.unwrap_or_default();
+        if let Some(k) = r.fallen {
+            if r.shade.is_some() {
+                return Err(format!("rule {li}: litter has no band of shade"));
+            }
+            let shares = ground.fallen.get(k as usize).map(|l| l.shares.clone());
+            shade[0] = NONE as i32;
+            if let Some(shares) = shares.filter(|s| !s.is_empty()) {
+                shade[0] = lies as i32;
+                lies += shares.len().div_ceil(4);
+                fallen.push(shares);
+            }
+        }
         let cluster = r.cluster.map_or([0; 2], |c| [c.threshold, c.band]);
         gpu.rules[k] = RuleGpu {
             ident: [u32::from(r.kind), r.tags, rule_seed(r), r.rounds],
@@ -415,7 +466,7 @@ pub fn job(
                 r.shape.girth.to_bits(),
             ],
             depth: r.depth,
-            shade: r.shade.unwrap_or_default(),
+            shade,
             moisture: r.moisture.unwrap_or_default(),
             road: r.road.unwrap_or_default(),
             slope: r.slope.unwrap_or_default(),
@@ -441,6 +492,7 @@ pub fn job(
         water: water.levels.clone(),
         standing: ground.standing.shares.clone(),
         road: ground.road.shares.clone(),
+        fallen,
         order,
         grids,
         cells,

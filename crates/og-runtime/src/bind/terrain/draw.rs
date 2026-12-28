@@ -381,6 +381,11 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             }
         }
     }
+    // What their trees shed, over all of it.
+    let grown: Vec<usize> = (0..rs.scene.world.terrains.len())
+        .filter(|k| !stands.contains_key(k))
+        .collect();
+    litter::lay(rs, &grown);
     // og.TerrainStamp: meshes drawn with the drawn terrain of the same
     // data, in its material and blended into its ground.
     rs.scene.world.terrain_stamps.clear();

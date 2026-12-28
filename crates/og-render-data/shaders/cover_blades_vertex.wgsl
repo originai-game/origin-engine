@@ -325,7 +325,15 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let keel = select(0.0, blade_width * taper * (0.21 - 0.14 * t), folded && side == 0.0);
   // A dead leaf lies on the crumbs, not in the ground's own plane.
   let lift = select(0.0, 0.006, leaf.lying);
-  out.world = b.root + point + across * side * width + normal * keel + vec3f(0.0, lift, 0.0);
+  var from_root = point + across * side * width + normal * keel + vec3f(0.0, lift, 0.0);
+  if (grass_lies(grass.motion.w)) {
+    // Laid level, then tilted with the ground under it.
+    let slope = (grass.model * vec4<f32>(b.away.x, 0.0, b.away.y, 0.0)).xz / max(length(grass.model[0].xyz), 1e-6);
+    from_root.y += dot(from_root.xz, slope);
+    out.normal = normalize(out.normal - vec3f(slope.x, 0.0, slope.y) * out.normal.y);
+    out.tangent = normalize(axis + vec3f(0.0, dot(axis.xz, slope), 0.0));
+  }
+  out.world = b.root + from_root;
   return out;
 }
 

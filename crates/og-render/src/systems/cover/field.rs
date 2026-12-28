@@ -548,6 +548,7 @@ impl CoverField {
             let shaded = super::edits::shaded(&rules);
             if shaded {
                 cg.ground.standing = clear.standing.clone();
+                cg.ground.fallen = clear.fallen.clone();
             }
             let Ok(job) = og_cover::gpu::job(&cg.ground, &rules, &cg.rasters, NO_AREA, NO_AREA)
             else {

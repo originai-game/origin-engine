@@ -384,6 +384,10 @@ pub fn to_glb(
             leaf.insert("autumnColor".into(), json!(m.season.autumn_color));
             leaf.insert("autumnColor2".into(), json!(m.season.autumn_color2));
             leaf.insert("seasonShift".into(), m.season.shift.into());
+            leaf.insert("litter".into(), m.season.litter.amount.into());
+            leaf.insert("leafSize".into(), json!(m.season.litter.size));
+            leaf.insert("leafOutline".into(), json!(m.season.litter.outline));
+            leaf.insert("leafColor".into(), json!(m.season.litter.color));
         }
         if !leaf.is_empty() {
             j["extras"]["ogFoliage"] = leaf.into();
