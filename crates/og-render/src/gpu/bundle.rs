@@ -105,26 +105,46 @@ enum Command {
     MultiDrawIndexedIndirect(wgpu::Buffer, wgpu::BufferAddress, u32),
 }
 
-/// A part's commands in order, as the draw helpers wrote them.
+/// A part's commands in order, as the draw helpers wrote them, less those
+/// that bind what is bound already.
 #[derive(Default, PartialEq)]
 pub(crate) struct Draws {
     commands: Vec<Command>,
     offsets: Vec<wgpu::DynamicOffset>,
+    /// The command that last bound each place: the pipeline, the index
+    /// buffer, each group and each vertex buffer.
+    bound: [Option<usize>; VERTEX + 16],
 }
+
+const PIPELINE: usize = 0;
+const INDEX: usize = 1;
+const GROUP: usize = 2;
+const VERTEX: usize = GROUP + 8;
 
 impl Draws {
     fn clear(&mut self) {
         self.commands.clear();
         self.offsets.clear();
+        self.bound = Default::default();
+    }
+
+    /// What is bound at `place`.
+    fn bound(&self, place: usize) -> Option<&Command> {
+        self.bound[place].map(|at| &self.commands[at])
+    }
+
+    fn bind(&mut self, place: usize, command: Command) {
+        self.bound[place] = Some(self.commands.len());
+        self.commands.push(command);
     }
 }
 
 impl Encode for Draws {
     fn set_pipeline(&mut self, pipeline: &wgpu::RenderPipeline) {
-        if matches!(self.commands.last(), Some(Command::Pipeline(p)) if p == pipeline) {
+        if matches!(self.bound(PIPELINE), Some(Command::Pipeline(p)) if p == pipeline) {
             return;
         }
-        self.commands.push(Command::Pipeline(pipeline.clone()));
+        self.bind(PIPELINE, Command::Pipeline(pipeline.clone()));
     }
     fn set_bind_group<'g>(
         &mut self,
@@ -133,40 +153,39 @@ impl Encode for Draws {
         offsets: &[wgpu::DynamicOffset],
     ) {
         let g = group.into();
-        if offsets.is_empty()
-            && matches!(
-                self.commands.last(),
-                Some(Command::Group(i, prev, range)) if *i == index && range.is_empty() && prev.as_ref() == g
-            )
-        {
+        let place = GROUP + index as usize;
+        if matches!(
+            self.bound(place),
+            Some(Command::Group(_, prev, range))
+                if prev.as_ref() == g && self.offsets[range.clone()] == *offsets
+        ) {
             return;
         }
         let at = self.offsets.len();
         self.offsets.extend_from_slice(offsets);
-        self.commands
-            .push(Command::Group(index, g.cloned(), at..self.offsets.len()));
+        let range = at..self.offsets.len();
+        self.bind(place, Command::Group(index, g.cloned(), range));
     }
     fn set_vertex_buffer(&mut self, slot: u32, slice: wgpu::BufferSlice<'_>) {
         let (buf, off, size) = (slice.buffer(), slice.offset(), slice.size());
+        let place = VERTEX + slot as usize;
         if matches!(
-            self.commands.last(),
-            Some(Command::Vertex(s, b, o, sz)) if *s == slot && b == buf && *o == off && *sz == size
+            self.bound(place),
+            Some(Command::Vertex(_, b, o, sz)) if b == buf && *o == off && *sz == size
         ) {
             return;
         }
-        self.commands
-            .push(Command::Vertex(slot, buf.clone(), off, size));
+        self.bind(place, Command::Vertex(slot, buf.clone(), off, size));
     }
     fn set_index_buffer(&mut self, slice: wgpu::BufferSlice<'_>, format: wgpu::IndexFormat) {
         let (buf, off, size) = (slice.buffer(), slice.offset(), slice.size());
         if matches!(
-            self.commands.last(),
+            self.bound(INDEX),
             Some(Command::Index(b, f, o, sz)) if b == buf && *f == format && *o == off && *sz == size
         ) {
             return;
         }
-        self.commands
-            .push(Command::Index(buf.clone(), format, off, size));
+        self.bind(INDEX, Command::Index(buf.clone(), format, off, size));
     }
     fn draw(&mut self, vertices: Range<u32>, instances: Range<u32>) {
         self.commands.push(Command::Draw(vertices, instances));
