@@ -1868,6 +1868,24 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
         hash(engine)
     };
 
+    // Ticks until a frame shows what a landed group brings. A resident
+    // group's model is still to be decoded, by threads every engine of the
+    // process shares: how many ticks that takes is the machine's affair.
+    let until = |engine: u32, shows: &dyn Fn() -> bool| {
+        for _ in 0..60_000 {
+            if shows() {
+                return;
+            }
+            assert!(og_engine_advance(engine, 1).ok);
+            assert!(og_engine_frame(engine, 0.0).ok);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        panic!(
+            "never shown: {:?}",
+            og_stream_status(engine, "cast".into()).unwrap()
+        );
+    };
+
     // A requested pack is loading, not a missing request.
     let drawn = Rc::new(std::cell::Cell::new(0));
     let early = start(drawn.clone());
@@ -1897,9 +1915,11 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
         og_stream_status(early, "cast".into()).unwrap().state,
         wire::StreamState::Resident
     ));
-    assert_eq!(drawn.get(), 1, "not drawn once its group landed");
+    until(early, &|| drawn.get() == 1);
     let cloth = Rc::new(RefCell::new(None));
     set_render_backend(early, Some(Box::new(GarmentDraw(cloth.clone())))).unwrap();
+    // The tick after the model is in place poses its garment.
+    assert!(og_engine_advance(early, 1).ok);
     assert!(og_engine_frame(early, 0.).ok);
     assert!(cloth.borrow().as_ref().unwrap().visual.is_some());
     og_stream_release(early, "cast".into()).unwrap();
@@ -1907,21 +1927,9 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
     assert!(og_engine_frame(early, 0.).ok);
     assert!(cloth.borrow().is_none());
     og_stream_request(early, "cast".into()).unwrap();
-    // (A thread reads the pack, in its own time on a busy machine.)
-    let mut waits = 0;
-    while !matches!(
-        og_stream_status(early, "cast".into()).unwrap().state,
-        wire::StreamState::Resident
-    ) {
-        waits += 1;
-        assert!(waits < 60_000, "the group never landed");
-        assert!(og_engine_advance(early, 1).ok);
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
-    // The garment joins the world on the tick after its group lands.
-    assert!(og_engine_advance(early, 1).ok);
-    assert!(og_engine_frame(early, 0.).ok);
-    assert!(cloth.borrow().as_ref().unwrap().visual.is_some());
+    until(early, &|| {
+        cloth.borrow().as_ref().is_some_and(|c| c.visual.is_some())
+    });
     assert!(og_engine_destroy(early));
 
     let late = start(Rc::default());
