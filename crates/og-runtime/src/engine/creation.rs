@@ -264,9 +264,6 @@ pub(super) fn run_start(eng: &Engine) -> Result<(), String> {
             return Err(text);
         }
     }
-    for after in crate::registry::AFTER_START {
-        after(eng)?;
-    }
     let ui_setup = eng.state.borrow_mut().ui_setup.take();
     if let Some(callback) = ui_setup {
         run_ui_registration(eng, callback)?;

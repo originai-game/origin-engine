@@ -137,10 +137,9 @@ fn drawn_after(options: Value, start: impl FnOnce(u32)) -> (Look, RenderDesc) {
 /// [`drawn_after`] with the files `assets` reads.
 fn drawn_from(
     assets: impl Hooks + 'static,
-    mut options: Value,
+    options: Value,
     start: impl FnOnce(u32),
 ) -> (Look, RenderDesc) {
-    options["deferStart"] = json!(true);
     set_hooks(Rc::new(assets));
     og_host_begin_bundle();
     let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
