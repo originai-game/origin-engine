@@ -26,11 +26,47 @@ pub enum VehicleModel {
 #[og::column(array = Uint32Array, stride = 1, value = VehicleModel)]
 pub struct VehicleModel;
 
-/// Independent wheels on a dynamic chassis: forward +z in 3D, +x in 2D. Four implicit wheels in 3D, two physical wheels in 2D, or up to sixteen VehicleWheel children in either profile. Game code copies vehicleWheels poses to its own Transforms; the engine draws no wheels.
+/// A car: independent wheels under a dynamic chassis, forward +z in 3D and +x in 2D, its body painted with `carPaint: 1` (StandardMaterialDesc.carPaint). Four implicit wheels in 3D, two physical wheels in 2D, or up to sixteen VehicleWheel children in either profile. Game code copies vehicleWheels poses to its own Transforms; the engine draws no wheels.
 /// Suspension stiffness and damping are per chassis kilogram. Drive and brake are wheel torques in N·m. Grip is the real friction coefficient multiplied by the ground friction. Left alone it has a passenger car's damping, anti-roll bars, air drag and rolling resistance, the last three by its own mass and size; each is off at 0.
 /// 3D wheels cast the full suspension droop, skip sensors and honour ContactHook.
 /// Dust and powder snow need nothing more either: the wheels raise them off a terrain layer whose `ground` is dirt, sand or snow (TerrainSoftDesc.dust).
 /// Driving through water needs nothing more: the wheels raise the bow wave, side sheets and wake, throw spray, and drip and leave wet tracks after.
+/// A whole car for `src/main.ts`: `spawnCar` from `start`, `WheelPoses` among the systems. A model's own body takes the paint from its own source, `carPaint` among its materials' fields.
+#[doc = r#"```ts
+import { defineSystem, og, type Entity, type World } from "@origingame/engine";
+
+function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
+  if (!r.ok) throw Error(r.reason);
+  return r.value;
+}
+
+export function spawnCar(world: World): Entity {
+  const car = must(world.spawn({ name: "car", position: { x: 0, y: 1, z: 0 } }));
+  must(world.insert(car, og.RigidBody, { mass: 1400 }));
+  must(world.insert(car, og.Collider, { shape: "box", size: { x: 1.7, y: 0.7, z: 4.2 }, offset: { x: 0, y: 0.2, z: 0 } }));
+  must(world.insert(car, og.Vehicle, { engineForce: 1200, maxSpeed: 45 }));
+  must(world.insert(car, og.FollowCamera, { offset: { x: 0, y: 2, z: 6.5 }, followRotation: true }));
+  // carPaint: the lacquer, the flakes and the ripple of a sprayed coat. Without it the body is plain plastic.
+  const body = must(world.spawn({ name: "car/body", parent: car, position: { x: 0, y: 0.2, z: 0 } }));
+  must(world.insert(body, og.Mesh, {
+    geometry: must(og.render.boxGeometry(world, { width: 1.8, height: 0.7, depth: 4.3 })),
+    material: must(og.render.standardMaterial(world, { color: { r: 0.5, g: 0.02, b: 0.02 }, carPaint: 1 })),
+  }));
+  const tyre = must(og.render.standardMaterial(world, { color: { r: 0.02, g: 0.02, b: 0.02 }, roughness: 0.9 }));
+  for (let i = 0; i < 4; i++) {
+    const wheel = must(world.spawn({ name: `car/wheel/${i}` }));
+    must(world.insert(wheel, og.Mesh, { geometry: must(og.render.sphereGeometry(world, { radius: 0.35 })), material: tyre }));
+  }
+  return car;
+}
+
+// The engine rolls the wheels and draws none: each drawn one follows its own.
+export const WheelPoses = defineSystem("WheelPoses", { reads: [og.Vehicle], writes: [og.Transform], phase: "late" }, (_q, _time, world) => {
+  const wheels = og.physics.vehicleWheels(world, world.find("car")!);
+  if (!wheels.ok) return; // before the car's first step
+  wheels.value.forEach((w, i) => must(world.set(world.find(`car/wheel/${i}`)!, og.Transform, { position: w.position, quaternion: w.quaternion })));
+});
+```"#]
 #[og::aliases("car, truck, car splash wake, vehicle drives through water, ford a river, wade, tyre spray, wet tyre tracks, aquaplaning, dust trail behind a car, wheel dust, snow powder off tyres, rally")]
 #[og::component]
 pub struct Vehicle {
