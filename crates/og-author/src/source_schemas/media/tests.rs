@@ -167,11 +167,11 @@ fn media_kind_inputs_have_checked_typescript_contracts() {
     assert_eq!(wrong.path, "/size/1");
     // Custom per-frame constraints must retain f32 bounds, not allow serde
     // to turn a finite JSON number into an infinite animation duration.
-    for (index, path) in [
-        (4, "/clips/0/durations/0"),
-        (6, "/tiles/1/animation/durations/0"),
+    for (kind, path) in [
+        ("flipbook", "/clips/0/durations/0"),
+        ("tilemap", "/tiles/1/animation/durations/0"),
     ] {
-        let (kind, valid, _) = &cases[index];
+        let (_, valid, _) = cases.iter().find(|c| c.0 == kind).unwrap();
         let schema = (source_schemas::get(kind).unwrap().schema)();
         for duration in [0.0, -0.1, 1e100] {
             let mut invalid = valid.clone();
