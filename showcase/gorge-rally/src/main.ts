@@ -4,7 +4,7 @@ import { Course, course, startCourse } from "./course.ts";
 import { startDress } from "./dress.ts";
 import { Ending } from "./ending.ts";
 import { WheelEffects, startEffects } from "./fx.ts";
-import { startGround, startRutBanks, startSlushRuts } from "./ground.ts";
+import { startGround, startTracks } from "./ground.ts";
 import { Clock, Dash, Notes, Progress } from "./hud.tsx";
 import { must } from "./must.ts";
 import { Rally, Timing } from "./rally.ts";
@@ -34,11 +34,10 @@ export default og.game({
   go: { entity: "car", steer: "steer", throttle: "throttle", brake: "brake" },
   start(world) {
     must(og.render.applyQuality(world, "high"));
-    startGround(world);
+    const ground = startGround(world);
     startCourse(world);
     startPools(world);
-    startRutBanks(world);
-    startSlushRuts(world);
+    startTracks(world, ground);
     startDress(world);
     startSky(world);
     startCar(world);

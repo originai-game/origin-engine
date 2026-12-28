@@ -30,26 +30,6 @@ JOBS = {
 }
 # How much of a scan's relief is kept, where not all: churned mud slumps smooth as it lies.
 RELIEF = {"mud": 0.42, "slush": 0.55}
-# The two lines the wheels cut through the slush: a strip of the mud, 512 across by 2048 along, torn out of the snow.
-def rut():
-    c = to_linear(np.asarray(Image.open(f"{SRC}/brown_mud_03_diff_2k.jpg").convert("RGB")) / 255.0)[:, :512]
-    c = c / c.mean((0, 1)); light = (c @ [0.3, 0.55, 0.15])[..., None]
-    c = (c * 0.7 + light * 0.3) * (0.088, 0.066, 0.046)
-    high = np.asarray(ImageOps.autocontrast(Image.open(f"{SRC}/brown_mud_03_disp_2k.jpg").convert("L"), cutoff=0.5))[:, :512] / 255.0
-    rng = np.random.default_rng(8)
-    def waves(m, n):
-        g = rng.random((m, n)); g = np.concatenate([g, g, g])
-        return np.asarray(Image.fromarray(g.astype(np.float32)).resize((512, 3 * 2048), Image.BICUBIC))[2048:4096]
-    torn = 0.5 * waves(16, 5) + 0.3 * waves(52, 14) + 0.2 * waves(200, 50) - 0.5
-    edge = np.abs(np.linspace(-1, 1, 512))[None]
-    alpha = np.clip(((0.66 - edge) * 1.1 + torn * 1.25 - 0.35 * (high - 0.5)) * 3 + 0.5, 0, 1)
-    # The feet of the snow either side are soaked grey.
-    c = c * (1 + 1.4 * np.clip(1 - np.abs(alpha - 0.55) / 0.35, 0, 1)[..., None])
-    image = Image.fromarray(np.round(np.clip(to_srgb(c), 0, 1) * 255).astype(np.uint8)); image.putalpha(Image.fromarray(np.round(alpha * 255).astype(np.uint8)))
-    image.save(f"{OUT}/slush-rut.webp", quality=90, alpha_quality=92, exact=True, method=6)
-    slopes = Image.open(f"{SRC}/brown_mud_03_nor_gl_2k.jpg").convert("RGB").crop((0, 0, 512, 2048))
-    Image.blend(Image.new("RGB", slopes.size, (128, 128, 255)), slopes, 0.8).save(f"{OUT}/slush-rut-normal.jpg", quality=90, subsampling=0)
-
 
 # Old snow the wind has carved (sastrugi): ridges drawn out along it, sharp on the side it comes from, and a fine
 # crust. No scan of open snow is without footprints, and their shade is baked into its colour. One repeat is 7 m.
@@ -105,5 +85,4 @@ for name, (scan, size, kind, gone, mean) in JOBS.items():
     slopes = Image.open(f"{SRC}/{scan}_nor_gl_{size}.jpg").convert("RGB")
     Image.blend(Image.new("RGB", slopes.size, (128, 128, 255)), slopes, RELIEF.get(name, 1)).save(f"{OUT}/{name}-normal.jpg", quality=90, subsampling=0)
     print(name, "clipped %.4f" % float((c > 1).mean()))
-if not ONLY or "slush-rut" in ONLY: rut()
 if not ONLY or "firn" in ONLY: firn()
