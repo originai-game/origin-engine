@@ -90,11 +90,11 @@ export const SCENE_3D = [
     show: "the hour, the season, the clouds, what falls and how hard, which way the wind blows and everything it moves, and what the weather has left on the ground, the roofs and the branches",
     things: {
       hour: { seen: "the hour and the season: sun, moon, stars, the colour of the leaves", use: ["og.DayNight", "og.Sky", "og.Season"] },
-      clouds: { seen: "clouds of their kind", use: ["og.Clouds"] },
+      clouds: { seen: "clouds of their kind", use: ["og.Clouds"], unasked: "fair-weather clouds in the daytime sky; enabled: false for clear sky outside weather" },
       falls: { seen: "rain, snow, dust or fog, and its lightning", use: ["og.Weather"] },
       lies: { seen: "wet ground, puddles and rings in them, snow lying on ground and roofs", use: ["og.WeatherState"] },
-      drops: { seen: "rain on the camera's glass", use: ["og.LensRain"], write: "const lens = world.resource(og.LensRain); if (lens.ok) lens.value.enabled = true" },
-      wind: { seen: "wind in the leaves, the grass, the water and the smoke", use: ["og.Wind"] },
+      drops: { seen: "rain on the camera's glass", use: ["og.LensRain"], unasked: "rain on the lens in wet weather; set enabled to false for a dry lens" },
+      wind: { seen: "wind in the leaves, the grass, the water and the smoke", use: ["og.Wind"], unasked: "a 3 m/s breeze; speed: 0 for still air outside weather" },
     },
   },
   {
@@ -103,7 +103,7 @@ export const SCENE_3D = [
     things: {
       lamps: { seen: "lamps, windows and headlights, and the pools they throw", use: ["og.SpotLight", "og.PointLight", "og.RectLight"] },
       beams: { seen: "light shafts inside an og.Volume", use: ["og.FogVolume"], write: "world.insert(mist, og.FogVolume, { density: 0.004 })" },
-      haze: { seen: "haze over the whole scene", use: ["og.Fog"] },
+      haze: { seen: "haze over the whole scene", use: ["og.Fog"], unasked: "atmospheric haze; enabled: false for no scene fog" },
       mirrors: { seen: "lights and walls mirrored in wet ground, metal and glass", use: ["og.PostEffects/ssr", "og.ReflectionProbe"], unasked: "a 3D game mirrors what is on screen; `ssr: false` for none" },
       bounce: { seen: "light bounced into the shade by what it falls on", use: ["og.GlobalIllumination"], unasked: "on in a 3D game; `enabled: false` for none" },
       smoke: { seen: "smoke, steam, breath, sparks, spray, dust, insects", use: ["file:vfx/emitter", "file:effect-texture"] },
@@ -248,9 +248,34 @@ export function sceneUse(root: string, parts: readonly ScenePart[]) {
   }));
 }
 
+/** Facts for a successful check. Only offer a starting line where its subject exists. */
+export function sceneStarts(root: string): string {
+  const things = sceneUse(root, SCENE_3D).flatMap((p) => p.things);
+  const found = new Set(things.flatMap((t) => t.use.filter((u) => u.in.length).map((u) => u.name)));
+  const human = found.has("file:model/human");
+  const starts: string[] = [];
+  const options: Record<string, SceneThing> = Object.assign({}, ...SCENE_3D.map((p) => p.things));
+  const add = (key: SceneName, applies: boolean) => {
+    const thing = options[key]!;
+    if (applies && thing.write && !thing.use.some((name) => found.has(name))) {
+      starts.push(`Not named in source (${thing.seen}): ${thing.write}`);
+    }
+  };
+  add("soaked", human && found.has("og.Weather"));
+  add("cloth", human);
+  add("reach", human && found.has("og.BoneAttachment"));
+  add("beams", found.has("og.SpotLight"));
+  add("under", found.has("file:terrain"));
+  return starts.slice(0, 3).join("\n");
+}
+
 if (import.meta.main) {
   // `og inspect scene` runs this: `bun scene.ts <project>`.
-  const { readLook } = await import("./brief-look.ts");
   const root = process.argv[2]!;
-  console.log(JSON.stringify(sceneUse(root, sceneParts(readLook(root)))));
+  if (process.argv[3] === "check") {
+    process.stdout.write(sceneStarts(root));
+  } else {
+    const { readLook } = await import("./brief-look.ts");
+    console.log(JSON.stringify(sceneUse(root, sceneParts(readLook(root)))));
+  }
 }

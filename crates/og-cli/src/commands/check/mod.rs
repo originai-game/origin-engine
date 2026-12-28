@@ -571,12 +571,19 @@ impl crate::action::Action for CheckAction {
         let mut event = report.json();
         event["findings"] = serde_json::json!(findings);
         event["ok"] = serde_json::json!(ok);
-        let human = format!(
+        let mut human = format!(
             "{}{}{}\n",
             report.raw,
             format_findings(&findings),
             report.summary()
         );
+        if ok && !ctx.json
+            && let Some(p) = project
+            && let Some(lines) = super::scene::starts(&p.root)
+        {
+            human.push_str(&lines);
+            human.push('\n');
+        }
         Ok(crate::action::ActionOutput::new(event)
             .with_human(human)
             .with_exit_code(if ok { 0 } else { 1 }))

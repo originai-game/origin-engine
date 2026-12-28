@@ -112,7 +112,7 @@ fn sheet(design: Option<&RgbaImage>, frame: &RgbaImage) -> RgbaImage {
 
 /// What a scene may show, with the project's files that name each entry
 /// (the knowledge package's scene.ts owns the list).
-fn parts(root: &Path) -> Result<Value, OgCliError> {
+fn scene_command(root: &Path) -> Result<std::process::Command, OgCliError> {
     let engine = crate::project::engine_package(Some(root))
         .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", crate::project::NO_ENGINE))?;
     let script = [
@@ -129,6 +129,27 @@ fn parts(root: &Path) -> Result<Value, OgCliError> {
     })?;
     let mut cmd = crate::project::bun(&engine, script);
     cmd.current_dir(root).arg(root);
+    Ok(cmd)
+}
+
+/// Keep the last displayed lines per project. A JSON check never consumes them.
+pub(super) fn starts(root: &Path) -> Option<String> {
+    let output = scene_command(root).ok()?.arg("check").output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let lines = String::from_utf8(output.stdout).ok()?;
+    let cache = root.join(".og/check/scene-starts");
+    if std::fs::read_to_string(&cache).unwrap_or_default() == lines {
+        return None;
+    }
+    std::fs::create_dir_all(cache.parent()?).ok()?;
+    std::fs::write(cache, &lines).ok()?;
+    (!lines.is_empty()).then_some(lines)
+}
+
+fn parts(root: &Path) -> Result<Value, OgCliError> {
+    let mut cmd = scene_command(root)?;
     if let Ok(p) = crate::project::Project::open(root) {
         // Which list a game has is its look's to say, read as cooked.
         og_cook::cook::prepare_look(&p.root)
