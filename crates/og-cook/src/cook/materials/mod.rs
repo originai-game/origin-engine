@@ -15,6 +15,7 @@
 
 use crate::cook::conform_core::materials::maps;
 
+pub(crate) mod plaster;
 #[cfg(test)]
 mod tests;
 
@@ -28,7 +29,7 @@ pub(crate) fn declaration(
     input
         .materials
         .into_iter()
-        .map(|m| {
+        .map(|mut m| {
             if !names.insert(m.name.clone()) {
                 return Err(format!("material '{}' is written twice", m.name));
             }
@@ -65,12 +66,26 @@ pub(crate) fn declaration(
             {
                 super::source_path::relative(path).map_err(|e| format!("{path}: {e}"))?;
             }
+            let render = m.brief.is_none()
+                && m.generate.is_none()
+                && plaster::covers(&m.labels, &m.surface);
+            if !render && m.wear.is_some() {
+                return Err(format!(
+                    "material '{}': wear ages plaster, an opaque `wall` that names no map; give this one grime, scuffs and stains",
+                    m.name
+                ));
+            }
+            if render {
+                plaster::wear(&mut m);
+            }
             Ok(Material {
                 name: m.name,
                 labels: m.labels,
                 weight: m.weight.unwrap_or(1.0),
                 tile: m.tile.unwrap_or([1.0; 2]),
-                metric_height: m.surface.grime.is_some_and(|g| g > 0.0),
+                metric_height: [m.surface.grime, m.surface.scuffs]
+                    .iter()
+                    .any(|v| v.is_some_and(|v| v > 0.0)),
                 value: m.vary.as_ref().and_then(|v| v.value).unwrap_or(0.0),
                 warmth: m.vary.and_then(|v| v.warmth).unwrap_or(0.0),
                 brief: m.brief,
