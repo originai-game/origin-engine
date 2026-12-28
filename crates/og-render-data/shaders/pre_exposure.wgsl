@@ -34,7 +34,10 @@ const FLASH_ROOM: f32 = 4.0;
 const FIRST_ROOM: f32 = 6.0;
 
 // x the scale, y its inverse, z the inverse of the frame before's (its
-// own without one: nothing of that frame is read), w the scale in EV.
+// own without one: nothing of that frame is read), w what the light of no
+// exposure weight is multiplied by (frame.wgsl `unmetered`): the inverse of
+// what the meter does to the picture, which leaves the camera's own exposure
+// (its compensation; all of a manual one) on it.
 @fragment
 fn fs_pre_exposure(in: VsOut) -> @location(0) vec4<f32> {
   var ev = pre.mode.y;
@@ -60,5 +63,6 @@ fn fs_pre_exposure(in: VsOut) -> @location(0) vec4<f32> {
   ev = clamp(finite_or(ev, 0.0), -126.0, 126.0);
   let scale = exp2(ev);
   if (!finite(inverse_before) || inverse_before <= 0.0) { inverse_before = 1.0 / scale; }
-  return vec4<f32>(scale, 1.0 / scale, inverse_before, ev);
+  let unmetered = select(1.0, exp2(clamp(pre.meter.x - ev, -126.0, 126.0)), pre.mode.x > 0.5);
+  return vec4<f32>(scale, 1.0 / scale, inverse_before, unmetered);
 }
