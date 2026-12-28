@@ -37,8 +37,10 @@ fn weather_streaks(p: vec3<f32>, geo: vec3<f32>, t: f32, footprint: f32) -> f32 
   // Across the wall: the horizontal direction in its plane.
   let side = normalize(vec2<f32>(-geo.z, geo.x) + vec2<f32>(1e-5, 0.0));
   let across = dot(p.xz, side);
-  // Rivulets meander a little as they run down.
-  let u = across + (weather_noise(vec2<f32>(across * 1.3, p.y * 0.9)) - 0.5) * 0.03;
+  // Rivulets wander as they run down: a hand's width over a metre or so,
+  // and a finger's from one grain of the wall to the next.
+  let u = across + (weather_noise(vec2<f32>(across * 1.3, p.y * 0.9)) - 0.5) * 0.12
+    + (weather_noise(vec2<f32>(across * 4.0 + 23.0, p.y * 4.5)) - 0.5) * 0.03;
   // One possible rivulet per 8 cm strip, at its own place in the strip,
   // 1.3 to 3.2 cm wide; three strips in ten run (seven in ten combed a
   // wall into dark stripes: a weathered wall sheds in a few runs).
@@ -62,12 +64,14 @@ fn weather_streaks(p: vec3<f32>, geo: vec3<f32>, t: f32, footprint: f32) -> f32 
     let period = 3.0 + 5.0 * lattice3(vec3i(k, 0, 97), 0u);
     let d = fract(-p.y / period + lattice3(vec3i(k, 0, 103), 0u)) * period;
     let reach = 1.5 + 3.0 * lattice3(vec3i(k, 0, 107), 0u);
-    let own = select(0.0, smoothstep(0.0, 0.05, min(d, period - d)) * exp(-d / reach), sheds >= 0.7);
+    let own = select(0.0, smoothstep(0.0, 0.25, min(d, period - d)) * exp(-d / reach), sheds >= 0.7);
     // Under a ledge what it sheds drowns those, each strip carrying it its
     // own way down before the wall has drunk it.
     let dry = 0.8 * lattice3(vec3i(k, 0, 109), 0u);
     let run = max(own * (1.0 - 0.75 * ledge_run), 0.8 * ledge_run * smoothstep(dry, dry + 0.35, ledge_run));
-    runs = max(runs, profile * run);
+    // The wall drinks a run here and lets it show again there.
+    let shows = smoothstep(0.2, 0.65, weather_noise(vec2f(f32(k) * 5.3 + 9.0, p.y * 1.9)));
+    runs = max(runs, profile * run * mix(0.25, 1.0, shows));
   }
   // Rivulets bunch where the wall sheds most (a broad band noise), and
   // the water is uneven along each one, sliding down in the rain.
