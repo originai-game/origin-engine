@@ -893,9 +893,84 @@ pub(in crate::cook) fn quantize_weights(w: [f32; 4]) -> [u16; 4] {
     q
 }
 
+/// Direct binding only. A library import has already solved the clip on the
+/// destination rig. Frame zero is a pose, never a substitute for bind data.
+pub fn check_rest(
+    source: &og_anim::SkeletonAsset,
+    target: &og_anim::SkeletonAsset,
+    nodes: impl IntoIterator<Item = u32>,
+) -> Result<(), String> {
+    const EPS: f32 = 1e-5;
+    for mut a in nodes {
+        let Some(node) = source.nodes.get(a as usize) else {
+            continue;
+        };
+        let mut b = if node.name.is_empty()
+            || target
+                .nodes
+                .get(a as usize)
+                .is_some_and(|n| n.name == node.name)
+        {
+            a
+        } else {
+            target.node(&node.name).unwrap_or(NONE)
+        };
+        while a != NONE || b != NONE {
+            let from = source.nodes.get(a as usize);
+            let to = target.nodes.get(b as usize);
+            if let (Some(x), Some(y)) = (from, to)
+                && x.name == y.name
+                && x.rest.translation.abs_diff_eq(y.rest.translation, EPS)
+                && x.rest.scale.abs_diff_eq(y.rest.scale, EPS)
+                && (x.rest.rotation.abs_diff_eq(y.rest.rotation, EPS)
+                    || x.rest.rotation.abs_diff_eq(-y.rest.rotation, EPS))
+            {
+                (a, b) = (x.parent, y.parent);
+                continue;
+            }
+            let name = &from.or(to).unwrap_or(node).name;
+            return Err(format!(
+                "different rest pose or hierarchy at '{name}'; retarget with animation.libraries on the target model and bind its resulting clip, or use og.anim.retarget for dynamic playback"
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn clip_name(anim: &gltf::Animation<'_>) -> String {
     anim.name()
         .map_or_else(|| format!("clip{}", anim.index()), str::to_string)
+}
+
+/// Nodes a graph binds directly, before resampling. Library clips, mirrors
+/// and moves use their owning model's joints, not the library's proportions.
+pub(crate) fn binding_nodes(
+    src: &GltfSource,
+    authored: &[AuthoredClip],
+    indices: &[u32],
+    name: &str,
+) -> Result<Vec<u32>, String> {
+    if let Some(clip) = src.doc.animations().find(|c| clip_name(c) == name) {
+        return Ok(clip
+            .channels()
+            .filter(|c| c.target().property() != gltf::animation::Property::MorphTargetWeights)
+            .map(|c| indices[c.target().node().index()])
+            .collect());
+    }
+    if let Some(clip) = authored.iter().find(|c| c.name == name) {
+        return Ok(clip
+            .bind(src, indices)?
+            .iter()
+            .filter(|c| matches!(c.path, path::TRANSLATION | path::ROTATION | path::SCALE))
+            .map(|c| c.node)
+            .collect());
+    }
+    Ok(src
+        .doc
+        .skins()
+        .flat_map(|s| s.joints())
+        .map(|j| indices[j.index()])
+        .collect())
 }
 
 /// Names available to file-bound graphs, including the existing library

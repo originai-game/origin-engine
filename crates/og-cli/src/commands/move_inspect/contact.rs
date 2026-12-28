@@ -43,7 +43,8 @@ pub(super) struct Part<'a> {
 }
 
 // A socket can be several nodes below the hand. Include all its fingers
-// in the exclusion, but keep the forearm and a free opposite hand.
+// in the exclusion, but keep the forearm and a free opposite hand. A back
+// or belt attachment must not exclude the entire spine or pelvis subtree.
 pub(super) fn body<'a>(
     anim: &'a CookedAnimation,
     model: &CookedModel,
@@ -51,7 +52,7 @@ pub(super) fn body<'a>(
 ) -> Vec<Part<'a>> {
     let s = &anim.skeleton;
     let hands = [Some(probe.hand), probe.off_hand.map(|(n, _)| n)]
-        .map(|n| n.map(|n| arm(s, probe, n).map_or(n, |a| a[2])));
+        .map(|n| n.and_then(|n| arm(s, probe, n)).map(|a| a[2]));
     let mut parts = Vec::new();
     for (node, (&skin, n)) in anim.node_skins.iter().zip(&s.nodes).enumerate() {
         let Some(bind) = s.skins.get(skin as usize) else {
