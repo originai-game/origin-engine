@@ -218,6 +218,10 @@ impl Renderer {
                 }
                 self.sky.clouds_low.resolve.start();
                 self.sky.sky_look_pipeline.start();
+                if !prep.reflections.is_empty() {
+                    self.sky.clouds_low.march.start();
+                    self.sky.clouds_low.sky.start();
+                }
             }
             match scene.lighting.background() {
                 Background::Sky

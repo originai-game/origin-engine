@@ -320,6 +320,13 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if msaa {
                 writes.push(GraphTarget::ReflectionMsaa(k));
             }
+            if has(FramePass::Clouds) && !msaa {
+                writes.extend([
+                    GraphTarget::ReflectionClouds(k),
+                    GraphTarget::ReflectionCloudsDepth(k),
+                    GraphTarget::ReflectionCloudsRead(k),
+                ]);
+            }
             let mut reads = vec![GraphTarget::Cascades, GraphTarget::LocalShadows];
             if has(FramePass::WaterPrepass) {
                 // The tiles the water reads (systems/water/mirror_tiles.rs).

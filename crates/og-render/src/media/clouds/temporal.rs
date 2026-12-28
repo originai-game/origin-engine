@@ -151,6 +151,9 @@ pub(crate) struct CloudsTemporal {
     pub resolve: wgpu::BindGroupLayout,
     pub uniform: wgpu::Buffer,
     pub march_group: wgpu::BindGroup,
+    /// The step of a march without a history (a mirror's), and its group.
+    pub still: wgpu::Buffer,
+    pub still_group: wgpu::BindGroup,
     pub depth_cache: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<wgpu::TextureView>>,
     #[allow(clippy::type_complexity)]
     pub resolve_cache: std::cell::RefCell<
@@ -193,28 +196,36 @@ impl CloudsTemporal {
         resolve: wgpu::BindGroupLayout,
         depth_format: wgpu::TextureFormat,
     ) -> CloudsTemporal {
-        let uniform = crate::traffic::create_buffer(
-            device,
-            &wgpu::BufferDescriptor {
-                label: Some("clouds temporal"),
-                size: std::mem::size_of::<TemporalUniform>() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            },
-        );
-        let march_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("clouds low march"),
-            layout: &march,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 2,
-                resource: uniform.as_entire_binding(),
-            }],
-        });
+        // Zeroed as made: every texel marched, dithered, which is the still step for good.
+        let step = |label| {
+            let uniform = crate::traffic::create_buffer(
+                device,
+                &wgpu::BufferDescriptor {
+                    label: Some(label),
+                    size: std::mem::size_of::<TemporalUniform>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                },
+            );
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("clouds low march"),
+                layout: &march,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: uniform.as_entire_binding(),
+                }],
+            });
+            (uniform, group)
+        };
+        let (uniform, march_group) = step("clouds temporal");
+        let (still, still_group) = step("clouds still");
         CloudsTemporal {
             depth,
             resolve,
             uniform,
             march_group,
+            still,
+            still_group,
             depth_cache: Default::default(),
             resolve_cache: Default::default(),
             history: None,

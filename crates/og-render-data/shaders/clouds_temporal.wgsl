@@ -8,7 +8,8 @@
 // The main camera's clouds, marched at half or a quarter of the frame's size each way (the cloud pass,
 // pass_clouds.rs, RenderQuality::cloud_texel: a march is
 // the sky's whole cost and a cloud has no edge a pixel wide) and drawn from there over the sky and opaque scene.
-// The live sky's faces, the probes, the mirrors and the views march at their own pixels (fs_sky_look).
+// A mirror marches its own the same way (pass_reflection.rs), every texel each frame. The live sky's faces, the probes
+// and the views march at their own pixels (fs_sky_look).
 @group(2) @binding(0) var clouds_low: texture_2d<f32>;
 // The frame's view depth for the march and bilateral over-opaque compositing (front-depth, depth-mips or lindepth).
 @group(2) @binding(1) var clouds_depth: texture_2d<f32>;
@@ -66,7 +67,8 @@ fn cloud_lands(d: vec3<f32>, ndc: vec2<f32>) -> bool {
 struct CloudsTemporal {
   // The previous march's view-projection, including its raster jitter.
   prev_view_proj: mat4x4<f32>,
-  // xy: the cloud target's size, zw: which texel of each two by two the march takes this frame.
+  // xy: the cloud target's size (0 in a mirror's march, which never has a history), zw: which texel of each two by
+  // two the march takes this frame.
   size: vec4<f32>,
   // x: 1 when the march takes one texel of each two by two (into the quarter target), 0 every texel; y: the
   // march's dither's turn this frame (0 without a history, which would not average them); z: how many frames in a
@@ -109,8 +111,10 @@ fn clouds_low_texel(ndc: vec2<f32>, pos: vec2<f32>, texel: vec2<f32>, temporal_d
     }
   }
   // A cut has no history to integrate the dither. Use the centred, finer
-  // march instead.
-  let res = clouds_over(d, select(vec2<f32>(-1.0), pos, temporal_dither), ndc, temporal_dither, max_dist);
+  // march instead. A mirror has none either, but it is seen through the
+  // water's ripples, and the finer march is several times the cost.
+  let dithered = temporal_dither || clouds_temporal.size.x < 0.5;
+  let res = clouds_over(d, select(vec2<f32>(-1.0), pos, dithered), ndc, temporal_dither, max_dist);
   // Kept exposed, as the HDR target is (frame.wgsl `exposed`): a night's clouds, a thousandth of a noon's, held raw
   // in a half float kept a few steps of it, and the resolve's history blended and clamped them into blocks.
   return CloudsOut(

@@ -10,6 +10,8 @@
 //! cards and the grass) and the sky, so a shore's woods and reeds stand
 //! in the water as its hills do. Only the tiles the water in view reads are
 //! shaded, where nothing else reads the mirror (systems/water/mirror_tiles.rs).
+//! Its clouds are marched before it at a quarter of its size each way
+//! (pass_clouds.rs), since a march is a sky's whole cost.
 
 use super::*;
 use std::ops::Range;
@@ -184,6 +186,8 @@ pub(super) struct ReflectionPlan<'f> {
     pub(super) batches: &'f [Batch],
     /// The first mirror drawn only where the water in view reads it.
     pub(super) cut_from: usize,
+    /// The mirrors' clouds are marched before them.
+    pub(super) clouds: bool,
 }
 
 impl Renderer {
@@ -210,6 +214,7 @@ impl Renderer {
             meshlet_views,
             batches,
             cut_from,
+            clouds,
         } = plan;
         let (ctx, encoder, stats, sky_group) =
             (cx.ctx, &mut *cx.encoder, &mut *cx.stats, cx.sky_group);
@@ -249,6 +254,10 @@ impl Renderer {
             (cut, count.as_ref()),
             &mut stats.draw_calls,
         ) || cut;
+        let clouds = clouds.then(|| {
+            let groups = [&reflection_frame_group[k], sky_group];
+            self.mirror_clouds(k as u8, cut.then_some(depth), groups, encoder, stats)
+        });
         let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("planar reflection"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -356,6 +365,7 @@ impl Renderer {
             stats.reflection_draws += n;
         }
         let sky = match scene.lighting.background() {
+            _ if clouds.is_some() => self.sky.clouds_low.sky.get(),
             _ if scene.atmosphere.clouds.is_some() => self.sky.sky_look_pipeline.get(),
             Background::Sky | Background::Color(_) => self.sky.sky_pipeline.get(),
             Background::Procedural => self.sky.sky_look_pipeline.get(),
@@ -363,6 +373,9 @@ impl Renderer {
         if let Some(sky) = sky {
             pass.set_pipeline(sky);
             pass.set_bind_group(1, sky_group, &[]);
+            if let Some(clouds) = &clouds {
+                pass.set_bind_group(2, clouds, &[]);
+            }
             pass.draw(0..3, 0..1);
             stats.draw_calls += 1;
             stats.reflection_draws += 1;
@@ -381,6 +394,68 @@ impl Renderer {
         );
         stats.draw_calls += list.ranges.len() as u32;
         stats.reflection_draws += list.ranges.len() as u32;
+    }
+
+    /// Marches mirror `k`'s clouds, seen by `groups`' frame under their sky,
+    /// only where `depth`, the ground and the cut of a mirror that is cut,
+    /// leaves them in view; the group its sky reads them by.
+    fn mirror_clouds(
+        &self,
+        k: u8,
+        depth: Option<&wgpu::TextureView>,
+        [frame, sky]: [&wgpu::BindGroup; 2],
+        encoder: &mut crate::Encoder,
+        stats: &mut FrameStats,
+    ) -> wgpu::BindGroup {
+        let low = &self.sky.clouds_low;
+        let color = self.graph.view(GraphTarget::ReflectionClouds(k));
+        let targets = [
+            color,
+            self.graph.view(GraphTarget::ReflectionCloudsDepth(k)),
+        ];
+        let read = depth.map(|depth| {
+            let read = self.graph.view(GraphTarget::ReflectionCloudsRead(k));
+            (self.reflections.tiles)
+                .get_or_init(|| water::MirrorTiles::new(&self.device))
+                .cover(&self.device, encoder, depth, read);
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("mirror clouds"),
+                layout: &low.temporal.depth,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(read),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: low.temporal.still.as_entire_binding(),
+                    },
+                ],
+            })
+        });
+        let (march, step) = match &read {
+            Some(read) => (&low.march_depth, read),
+            None => (&low.march, &low.temporal.still_group),
+        };
+        if let Some(march) = march.get() {
+            let n = crate::clouds::CloudsDraw::draw(
+                &march,
+                encoder,
+                targets,
+                [Some(frame), Some(sky), Some(step)],
+                "mirror clouds",
+            );
+            stats.draw_calls += n;
+            stats.reflection_draws += n;
+        } else {
+            crate::clouds::CloudsDraw::clear(encoder, targets);
+        }
+        crate::bind_group(
+            &self.device,
+            "mirror clouds",
+            &low.layout,
+            &[wgpu::BindingResource::TextureView(color)],
+        )
     }
 }
 
@@ -599,6 +674,8 @@ impl Pass for ReflectionPass {
         };
         (!reflections.is_empty()).then(|| ReflectionPlan {
             cut_from,
+            // A multisampled mirror marches at its own pixels: its depth is not one a texture read takes.
+            clouds: r.samples == 1 && r.graph.order().contains(&FramePass::Clouds),
             meshlet_views: &frame.meshlets,
             batches,
             scene,
