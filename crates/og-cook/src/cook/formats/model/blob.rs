@@ -223,6 +223,9 @@ pub fn cook(
             &src.json["materials"][m.index().unwrap_or(0)]["extras"]["ogMaterial"],
         );
         surface.fold_thickness(&mut p);
+        let detail = og_bundle::runtime::DetailNormal::read(
+            &src.json["materials"][m.index().unwrap_or(0)]["extras"]["ogMaterial"],
+        );
         let t = |x: Option<u32>| x.unwrap_or(NONE);
         let variation = &src.json["materials"][m.index().unwrap_or(0)]["extras"]["ogVariation"];
         let number = |k: &str| variation[k].as_f64().unwrap_or(0.0) as f32;
@@ -278,6 +281,11 @@ pub fn cook(
             iris_radius: surface.iris_radius,
             iris_depth: surface.iris_depth,
             min_width: surface.min_width,
+            detail_normal_texture: detail.map_or(NONE, |d| {
+                tex_of(doc.textures().nth(d.texture), kind::NORMAL, None)
+            }),
+            detail_normal_scale: detail.map_or(1.0, |d| d.scale),
+            detail_repeat: detail.map_or(8.0, |d| d.repeat),
             physical: p.present,
             clearcoat: p.clearcoat,
             clearcoat_roughness: p.clearcoat_roughness,
@@ -376,6 +384,7 @@ pub fn cook(
         base_color_texture: NONE,
         metallic_roughness_texture: NONE,
         normal_texture: NONE,
+        detail_normal_texture: NONE,
         emissive_texture: NONE,
         occlusion_texture: NONE,
         clearcoat_texture: NONE,
@@ -541,6 +550,7 @@ pub fn cook(
                             row.occlusion_strength = 1.0;
                             row.base_color_texture = first_texture;
                             row.normal_texture = first_texture + 1;
+                            row.detail_normal_texture = NONE;
                             row.metallic_roughness_texture = first_texture + 2;
                             row.occlusion_texture = first_texture + 2;
                             let emission = lod_bake::emission(&pages);

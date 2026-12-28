@@ -277,7 +277,15 @@ pub(crate) fn build(
                 let mut worn = Vec::with_capacity(h.wear.len());
                 for (d, w) in h.wear.iter().zip(&grown.worn) {
                     let known = &material_index;
-                    worn.push(super::human_wear::look(name, d, w, known, &mut materials)?);
+                    worn.push(super::human_wear::look(
+                        name,
+                        d,
+                        w,
+                        known,
+                        &mut materials,
+                        &mut embedded,
+                        &mut bin,
+                    )?);
                 }
                 super::human_model::pose_table(&grown, first, meshes.len(), &mut poses);
                 for mesh in super::human_model::meshes(name, &grown, &look, &worn, &mut bin)? {
@@ -321,14 +329,18 @@ pub(crate) fn build(
     }
     if !images.is_empty() || !embedded.is_empty() {
         let (mut imgs, mut texs) = textures(&images);
+        let mut seen = BTreeMap::new();
         for e in &embedded {
-            let at = imgs.as_array().map_or(0, Vec::len);
-            imgs.as_array_mut()
-                .expect("array")
-                .push(serde_json::json!({ "bufferView": e.view, "mimeType": "image/png" }));
-            texs.as_array_mut()
-                .expect("array")
-                .push(serde_json::json!({ "source": at, "sampler": 0 }));
+            let next = imgs.as_array().map_or(0, Vec::len);
+            let at = *seen.entry(e.view).or_insert(next);
+            if at == next {
+                imgs.as_array_mut()
+                    .expect("array")
+                    .push(serde_json::json!({ "bufferView": e.view, "mimeType": "image/png" }));
+                texs.as_array_mut()
+                    .expect("array")
+                    .push(serde_json::json!({ "source": at, "sampler": 0 }));
+            }
             let m = &mut json["materials"][e.material];
             let texture = serde_json::json!({ "index": at });
             match e.slot {

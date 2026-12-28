@@ -1,11 +1,12 @@
 //! What a `file.model` human has on: its declaration, its materials and its
 //! meshes, one a garment.
+use super::plant_model::{Embedded, Slot, png};
 use super::*;
 use crate::cook::source_schemas::world::model::wear as input;
 use og_shape::generators::human::{Bottom, Garment, GarmentKind, Neck, Shoes, Top, Worn};
 
 /// What the items say, the rest as usual.
-pub(super) fn garments(d: &[input::Garment]) -> Vec<Garment> {
+pub(super) fn garments(d: &[input::Garment], wearer: u64) -> Vec<Garment> {
     let kind = |g: &input::GarmentInput| match g {
         input::GarmentInput::Top(t) => {
             let n = t.neck.as_ref();
@@ -53,8 +54,18 @@ pub(super) fn garments(d: &[input::Garment]) -> Vec<Garment> {
             kind: kind(&g.input),
             thickness: g.thickness.unwrap_or(0.0009),
             tile: g.tile.unwrap_or(0.1),
+            stiffness: g.stiffness,
+            seed: g.seed.map_or_else(|| own(wearer, &g.name), u64::from),
         })
         .collect()
+}
+
+/// A wearer's own seed for the garment of a name (FNV-1a).
+fn own(wearer: u64, name: &str) -> u64 {
+    let bytes = wearer.to_le_bytes().into_iter().chain(name.bytes());
+    bytes.fold(0xCBF2_9CE4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3)
+    })
 }
 
 /// The material of each part of a garment. Cloth is one sheet, so it takes a
@@ -65,6 +76,8 @@ pub(super) fn look(
     worn: &Worn,
     known: &BTreeMap<String, usize>,
     materials: &mut Vec<serde_json::Value>,
+    embedded: &mut Vec<Embedded>,
+    bin: &mut Bin,
 ) -> Result<BTreeMap<String, usize>, String> {
     let name = format!("{human}'s {}", d.name);
     let mut out = BTreeMap::new();
@@ -97,16 +110,39 @@ pub(super) fn look(
                 "pbrMetallicRoughness": { "metallicFactor": 0.0, "roughnessFactor": 0.85 }
             }),
         };
-        if own["doubleSided"] != true {
-            own["doubleSided"] = true.into();
-            let same = materials.iter().position(|m| *m == own);
-            out.insert(
-                part.into(),
-                same.unwrap_or_else(|| {
-                    materials.push(own);
-                    materials.len() - 1
-                }),
-            );
+        own["doubleSided"] = true.into();
+        // Its uvs are the whole garment's; the material's maps repeat over them.
+        let by = worn.span / d.tile.unwrap_or(0.1);
+        for at in [
+            "/pbrMetallicRoughness/baseColorTexture",
+            "/pbrMetallicRoughness/metallicRoughnessTexture",
+            "/normalTexture",
+            "/occlusionTexture",
+            "/emissiveTexture",
+        ] {
+            if let Some(t) = own.pointer_mut(at).filter(|t| t.is_object()) {
+                t["extensions"]["KHR_texture_transform"]["scale"] = serde_json::json!([by, by]);
+            }
+        }
+        // Its creases take the normal map's place, and that lies fine on them.
+        if worn.creases.is_some()
+            && let Some(t) = own.as_object_mut().and_then(|m| m.remove("normalTexture"))
+        {
+            own["extras"]["ogMaterial"]["detailNormalTexture"] =
+                serde_json::json!({ "index": t["index"], "scale": t["scale"], "repeat": by });
+        }
+        own["name"] = format!("{human}-{}-{part}", d.name).into();
+        materials.push(own);
+        out.insert(part.into(), materials.len() - 1);
+    }
+    if let Some(c) = &worn.creases {
+        let view = png(bin, &c.rgba, [c.side; 2], "creases")?;
+        for part in ["cloth", "trim"] {
+            embedded.push(Embedded {
+                view,
+                material: out[part],
+                slot: Slot::Normal,
+            });
         }
     }
     Ok(out)

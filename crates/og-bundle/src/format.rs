@@ -664,6 +664,12 @@ row!(
         iris_radius: f32,
         iris_depth: f32,
         min_width: f32,
+        /// `extras.ogMaterial.detailNormalTexture`: a fine normal map laid
+        /// over the material's own, its strength and its repeats over one
+        /// of that one's.
+        detail_normal_texture: u32,
+        detail_normal_scale: f32,
+        detail_repeat: f32,
     }
 );
 

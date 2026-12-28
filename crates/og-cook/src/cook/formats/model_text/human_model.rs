@@ -14,6 +14,22 @@ use og_shape::generators::human::{
     hair, human, skin,
 };
 
+/// What tells one wearer from another: build, face and features.
+fn wearer(d: &input::Human) -> u64 {
+    let f = d.features.as_ref();
+    let own = [
+        d.height,
+        d.sex.unwrap_or(0.0),
+        d.weight.unwrap_or(0.0),
+        f.map_or(0.0, |f| f64::from(f.seed) + 1.0),
+    ];
+    let bytes = own.into_iter().flat_map(|x| x.to_bits().to_le_bytes());
+    let face = d.face.iter().flat_map(|f| f.bytes());
+    bytes.chain(face).fold(0xCBF2_9CE4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3)
+    })
+}
+
 pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
     let who = Human {
         height: d.height,
@@ -34,7 +50,7 @@ pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
             sleeves: s.sleeves.unwrap_or(1.0),
             legs: s.legs.unwrap_or(1.0),
         }),
-        wear: super::human_wear::garments(&d.wear),
+        wear: super::human_wear::garments(&d.wear, wearer(d)),
     };
     let mut grown = human(model()?, &who).map_err(|e| format!("human '{name}': {e}"))?;
     if let Some(s) = &d.skin {

@@ -14,6 +14,11 @@ input!(Garment {
     /// The side of the square of cloth that one repeat of its material's maps covers. Default 0.1.
     #[schemars(range(min = 0.005, max = 5), extend("x-og-unit" = "m"))]
     tile: Option<f64>,
+    /// How stiff the cloth is: 0 silk, which creases small and often, 0.3 cotton, 0.6 oilcloth, which folds wide and seldom, 1 board, which lies smooth. It lies in folds where the body presses it: at the elbows, the armpits, the waist, the crotch, behind the knees and over the shoes; the looser it is, the deeper, and what fits close has almost none. Default as `thickness` and `hang` tell.
+    #[schemars(range(min = 0, max = 1))]
+    stiffness: Option<f64>,
+    /// Which folds it has fallen into. Default its wearer's own, so no two people of different build or face share them.
+    seed: Option<u32>,
 });
 
 /// Every measure is a share of the wearer, so the same garment fits anyone.

@@ -200,6 +200,31 @@ impl SurfaceExtras {
     }
 }
 
+/// A material's `extras.ogMaterial.detailNormalTexture`: `index` a glTF
+/// texture, a model's own once read, its `scale` and its `repeat` over one
+/// repeat of the normal texture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DetailNormal {
+    pub texture: usize,
+    pub scale: f32,
+    pub repeat: f32,
+}
+
+impl DetailNormal {
+    pub fn read(og_material: &Value) -> Option<Self> {
+        let t = &og_material["detailNormalTexture"];
+        let n = |k: &str, usual: f32| {
+            let v = num(t, k, usual);
+            if v.is_finite() { v.max(0.0) } else { usual }
+        };
+        index(t, "index").map(|texture| Self {
+            texture,
+            scale: n("scale", 1.0),
+            repeat: n("repeat", 8.0),
+        })
+    }
+}
+
 fn floats<const N: usize>(v: &Value, k: &str, default: [f32; N]) -> [f32; N] {
     let mut out = default;
     if let Some(a) = v.get(k).and_then(Value::as_array) {
@@ -542,6 +567,13 @@ impl UncookedGltf {
                 base_color_texture: tex(self, &pbr["baseColorTexture"], COLOR)?,
                 metallic_roughness_texture: tex(self, &pbr["metallicRoughnessTexture"], LINEAR)?,
                 normal_texture: tex(self, &m["normalTexture"], NORMAL)?,
+                detail_normal: match DetailNormal::read(&m["extras"]["ogMaterial"]) {
+                    Some(d) => {
+                        let own = &m["extras"]["ogMaterial"]["detailNormalTexture"];
+                        tex(self, own, NORMAL)?.map(|texture| DetailNormal { texture, ..d })
+                    }
+                    None => None,
+                },
                 emissive_texture: tex(self, &m["emissiveTexture"], COLOR)?,
                 occlusion_texture: tex(self, &m["occlusionTexture"], LINEAR)?,
                 physical,
@@ -578,6 +610,7 @@ impl UncookedGltf {
             base_color_texture: None,
             metallic_roughness_texture: None,
             normal_texture: None,
+            detail_normal: None,
             emissive_texture: None,
             occlusion_texture: None,
             physical: PhysicalExtensions::default(),
