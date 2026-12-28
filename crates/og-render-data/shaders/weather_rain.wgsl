@@ -21,10 +21,15 @@ fn weather_runoff(rain: f32) -> f32 {
   return min(rain * 1.5, 1.0);
 }
 
+// How much runs down the wall being shaded from a ledge above it (a sill,
+// a course, the eaves), 0..1: the mesh's own (material_wear.wgsl).
+var<private> ledge_run: f32 = 0.0;
+
 // Rain running down a wall: thin rivulets along the fall, each starting
 // at its own height (a ledge, a joint, a flaw) where it is darkest, just
 // under a soft top edge, and fading out over a metre or three below it,
-// a little uneven along its length. They flow while it rains and stay as
+// a little uneven along its length. Under a ledge (`ledge_run`) most strips
+// run, from the ledge down. They flow while it rains and stay as
 // dark stains once it stops. 0..1. `geo` faces sideways; `t` the seconds
 // while it rains; `footprint` the metres a pixel covers there (a rivulet
 // thinner than a pixel widens and dims, so a far wall does not shimmer).
@@ -45,7 +50,8 @@ fn weather_streaks(p: vec3<f32>, geo: vec3<f32>, t: f32, footprint: f32) -> f32 
   var runs = 0.0;
   for (var i = 0; i < 2; i++) {
     let k = c + i - select(0, 1, f < 0.5);
-    if (lattice3(vec3i(k, 0, 101), 0u) < 0.7) { continue; }
+    let sheds = lattice3(vec3i(k, 0, 101), 0u);
+    if (sheds < mix(0.7, 0.25, ledge_run)) { continue; }
     let centre = 0.25 + 0.5 * lattice3(vec3i(k, 0, 83), 0u);
     let dist = abs(f + f32(c - k) - centre);
     let half = 0.08 + 0.12 * lattice3(vec3i(k, 0, 89), 0u);
@@ -56,7 +62,11 @@ fn weather_streaks(p: vec3<f32>, geo: vec3<f32>, t: f32, footprint: f32) -> f32 
     let period = 3.0 + 5.0 * lattice3(vec3i(k, 0, 97), 0u);
     let d = fract(-p.y / period + lattice3(vec3i(k, 0, 103), 0u)) * period;
     let reach = 1.5 + 3.0 * lattice3(vec3i(k, 0, 107), 0u);
-    let run = smoothstep(0.0, 0.05, min(d, period - d)) * exp(-d / reach);
+    let own = select(0.0, smoothstep(0.0, 0.05, min(d, period - d)) * exp(-d / reach), sheds >= 0.7);
+    // Under a ledge what it sheds drowns those, each strip carrying it its
+    // own way down before the wall has drunk it.
+    let dry = 0.8 * lattice3(vec3i(k, 0, 109), 0u);
+    let run = max(own * (1.0 - 0.75 * ledge_run), 0.8 * ledge_run * smoothstep(dry, dry + 0.35, ledge_run));
     runs = max(runs, profile * run);
   }
   // Rivulets bunch where the wall sheds most (a broad band noise), and
@@ -69,8 +79,12 @@ fn weather_streaks(p: vec3<f32>, geo: vec3<f32>, t: f32, footprint: f32) -> f32 
     grain = mix(grain, weather_noise(at + vec2f(0.0, t * 0.9)), weather_runoff(frame.weather.w));
   }
   let along = 0.7 + 0.3 * grain;
-  // At most 0.7: a rivulet is a darker, damper run, not ink.
-  return min(runs * band * along * 1.2, 0.7);
+  // Under a ledge the wall between the runs is washed too, in broad soft
+  // tongues, and the runs show through it. At most 0.7: a rivulet is a
+  // darker, damper run, not ink.
+  var wash = 0.0;
+  if (ledge_run > 0.0) { wash = ledge_run * (0.15 + 0.6 * weather_noise(vec2f(across * 7.0 + 5.0, p.y * 0.9))); }
+  return min(max(runs * mix(band, 0.75, ledge_run), wash) * along * 1.2, 0.7);
 }
 
 // A raindrop's ring on standing water: the capillary wave packet its

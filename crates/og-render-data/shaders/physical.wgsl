@@ -1029,7 +1029,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   n = surface_normal(hook, params, n);
   // The decals' normal maps over the surface's own (apply_decals).
   n = decal_shading_normal(n, decal_normal, decal_coverage);
-  s = material_wear(s, in.uv, geo_n, in.world_pos, length(fwidthFine(in.world_pos)));
+  s = material_wear(s, in.uv, in.color.a, geo_n, in.world_pos, length(fwidthFine(in.world_pos)));
   wear_own(in.look, in.tangent.w, in.moves, in.reach, in.local_pos);
   // (Its relief as pbr_fs.wgsl surface_cavity's.)
   var cavity = 0.5;

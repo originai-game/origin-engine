@@ -560,7 +560,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   let flat_face = (mode & 1u) != 0u;
   let dnx = select(normal_dx(n_vertex), vec3<f32>(0.0), flat_face);
   let dny = select(normal_dy(n_vertex), vec3<f32>(0.0), flat_face);
-  s = material_wear(s, in.uv, geo_n, in.world_pos, length(dpx) + length(dpy));
+  s = material_wear(s, in.uv, in.color.a, geo_n, in.world_pos, length(dpx) + length(dpy));
   // Rain, streaks, puddles, snow and dust (weather_surface.wgsl): the
   // frame's uniforms, the material's weathering (uv[3].w) and its relief
   // from the AO map, whose crevices hold water and dust first.

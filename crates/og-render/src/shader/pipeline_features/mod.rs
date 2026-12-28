@@ -484,7 +484,7 @@ impl Features {
             .with(Features::WEATHER | Features::DEPOSITS, m.snow > 0.0)
             .with(
                 Features::MATERIAL_WEAR,
-                (m.grime > 0.0 && m.grimeHeight > 0.0) || m.stains > 0.0,
+                ((m.grime > 0.0 || m.scuffs > 0.0) && m.grimeHeight > 0.0) || m.stains > 0.0,
             )
     }
 

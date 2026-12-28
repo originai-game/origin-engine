@@ -273,6 +273,7 @@ pub fn cook(
             grime_b: colour(2),
             grime_height: number("grimeHeight").max(0.0),
             stains: number("stains").clamp(0.0, 1.0),
+            scuffs: number("scuffs").clamp(0.0, 1.0),
             stochastic: number("stochastic").clamp(0.0, 1.0),
             subsurface: surface.subsurface,
             subsurface_r: surface.subsurface_radius[0],
