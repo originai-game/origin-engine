@@ -604,21 +604,24 @@ impl TerrainRenderer {
             let reach = gpu.displace[0];
             let cam_pos = [cam.x, cam.y, eye_y];
             let mut corners_dirty_mask = 0u32;
-            // The marks in each level's ground: none past the displacement's
-            // reach.
+            // The marks in the ground each level's used corners stand in: none
+            // past the displacement's reach.
             let mut marks_in = [0u64; MAX_TERRAIN_LEVELS];
             debug_assert!(list.len() <= MAX_TERRAIN_LEVELS);
             for (k, l) in list.iter().enumerate() {
-                let in_reach = level_in_displacement_reach(
-                    reach,
-                    cam,
-                    unit,
-                    lay.size,
-                    k,
-                    l.step,
-                    k.checked_sub(1).map(|p| &list[p]),
-                );
-                marks_in[k] = if in_reach { self.marks.hash } else { 0 };
+                let finer = k.checked_sub(1).map(|p| &list[p]);
+                let in_reach =
+                    level_in_displacement_reach(reach, cam, unit, lay.size, l.step, finer);
+                if in_reach {
+                    let across = Vec2::splat(n as f32 * 0.5 * l.step as f32 * unit);
+                    let middle = lo + Vec2::from(l.center.map(|v| v as f32)) * unit;
+                    let (a, b) = (middle - across, middle + across);
+                    let (a, b) =
+                        world_box(model, Vec3::new(a.x, hmin, a.y), Vec3::new(b.x, hmax, b.y));
+                    let scale = model.x_axis.truncate().length();
+                    let ring = [level_hole(unit, l.step, finer), reach].map(|r| r * scale);
+                    marks_in[k] = self.marks.hash([a, b], camera, ring);
+                }
                 let level_key = if in_reach {
                     hash_bytes(&[
                         bytemuck::bytes_of(&[corner_bases[k], 1u64, marks_in[k]]),
@@ -848,17 +851,16 @@ pub(in super::super) fn uv_offset(origin: Vec3, tile: f32) -> [f32; 4] {
     [at(origin.x), at(origin.y), at(origin.z), 0.0]
 }
 
-/// Whether any corner of clipmap level `k` that can be drawn (or read as a
-/// coarser morph target by level `k - 1`) may fall within `reach` metres of
+/// Whether any corner of a clipmap level of `step` that can be drawn (or read
+/// as a coarser morph target by the `finer` one) may fall within `reach` metres of
 /// the camera for surface displacement fade.
 pub(super) fn level_in_displacement_reach(
     reach: f32,
     cam: Vec2,
     unit: f32,
     terrain_size: Vec2,
-    k: usize,
     step: f64,
-    prev: Option<&crate::fields::ground::TerrainLevel>,
+    finer: Option<&crate::fields::ground::TerrainLevel>,
 ) -> bool {
     if reach <= 0.0 {
         return false;
@@ -869,18 +871,16 @@ pub(super) fn level_in_displacement_reach(
     if dx * dx + dz * dz >= reach * reach {
         return false;
     }
-    if k == 0 {
-        return true;
-    }
-    let Some(prev) = prev else {
-        return true;
-    };
-    if !prev.morph {
-        return true;
-    }
-    let min_hole_xz =
-        (prev.morph_start.max(0.0) * prev.step as f32 - 4.0 * step as f32).max(0.0) * unit;
-    min_hole_xz < reach
+    let hole = level_hole(unit, step, finer);
+    hole < reach
+}
+
+/// How far round the camera (m) no corner of a level of `step` is used: the
+/// `finer` one draws there, and has not begun to morph into it.
+fn level_hole(unit: f32, step: f64, finer: Option<&crate::fields::ground::TerrainLevel>) -> f32 {
+    finer.filter(|f| f.morph).map_or(0.0, |f| {
+        (f.morph_start.max(0.0) * f.step as f32 - 4.0 * step as f32).max(0.0) * unit
+    })
 }
 
 #[cfg(test)]
@@ -974,14 +974,13 @@ mod tests {
             morph_start: 24.0,
         };
         assert!(level_in_displacement_reach(
-            reach, cam, unit, size, 0, fine.step, None
+            reach, cam, unit, size, fine.step, None
         ));
         assert!(level_in_displacement_reach(
             reach,
             cam,
             unit,
             size,
-            1,
             coarse_near.step,
             Some(&fine)
         ));
@@ -991,7 +990,6 @@ mod tests {
             cam,
             unit,
             size,
-            2,
             coarse_far.step,
             Some(&coarse_near)
         ));
@@ -1001,13 +999,12 @@ mod tests {
             cam,
             unit,
             size,
-            2,
             coarse_far.step,
             Some(&coarse_borderline)
         ));
         // Displacement disabled: never in reach.
         assert!(!level_in_displacement_reach(
-            0.0, cam, unit, size, 0, fine.step, None
+            0.0, cam, unit, size, fine.step, None
         ));
     }
 }

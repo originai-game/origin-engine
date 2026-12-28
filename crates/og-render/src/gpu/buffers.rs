@@ -24,6 +24,33 @@ pub(crate) fn grow(
     true
 }
 
+/// Words two buffers may hold a copy of, each written only what changed.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct VersionedWords<'a> {
+    pub words: &'a [u32],
+    /// Counts up as they change.
+    pub version: u64,
+    /// Which are others than at the version before (from, to).
+    pub fresh: &'a [[usize; 2]],
+}
+
+impl VersionedWords<'_> {
+    /// Writes them at byte `at` of `buffer`, which holds those of version
+    /// `held` there.
+    pub fn write(&self, queue: &wgpu::Queue, buffer: &wgpu::Buffer, at: u64, held: Option<u64>) {
+        let whole = [[0, self.words.len()]];
+        let parts = match held {
+            Some(held) if held == self.version => return,
+            Some(held) if held + 1 == self.version => self.fresh,
+            _ => &whole,
+        };
+        for &[from, to] in parts {
+            let bytes = bytemuck::cast_slice(&self.words[from..to]);
+            crate::traffic::write_buffer(queue, buffer, at + 4 * from as u64, bytes);
+        }
+    }
+}
+
 /// Writes `bytes` at the start of `buffer`, replacing it with a larger one first if needed.
 #[track_caller]
 pub(crate) fn grow_and_write(

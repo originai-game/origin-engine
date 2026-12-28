@@ -8,11 +8,11 @@
 
 // The words, four a row (`mark_row`, from `marks_first`): the grid's corner
 // (x, z from the frame's origin), its block (m) and blocks a side (0: no
-// marks), the frame's origin (x, z, whole 1024 m dropped) and where the list
-// begins; then each block's first cell (0: no mark touches it); then the
-// cells of those that have marks, each its first entry in the list << 8 |
-// how many; then the list, each a mark's first row; then the marks, four
-// rows each (terrain/marks.rs `lay`).
+// marks), the frame's origin (x, z, whole 1024 m dropped); then where each
+// block begins (0: no mark touches it); then the marks, four rows each; then
+// the blocks: each its cells, a cell its first name past the block's
+// beginning and cells << 8 | how many, and the names, each a mark's first row
+// (terrain/marks.rs `Laid`).
 const MARKS_HEAD: u32 = 8u;
 // Cells a side of a block.
 const MARKS_BLOCK: u32 = 16u;
@@ -122,7 +122,7 @@ fn ground_marks(p: vec3<f32>, footprint: f32, asks: u32) -> Marked {
   let count = cell & 255u;
   if (count == 0u) { return out; }
   let about = mark_row(first + 1u);
-  let list = about.z + (cell >> 8u);
+  let list = block + MARKS_BLOCK * MARKS_BLOCK + (cell >> 8u);
   let fine = asks != MARKS_HEIGHT;
   let step = max(0.7 * footprint, 0.003);
   var deep = vec3<f32>(0.0);

@@ -106,8 +106,9 @@ pub(crate) struct DecalBuffers {
     bytes: Vec<u8>,
     prev_bytes: Vec<u8>,
     pub generation: u32,
-    /// Whether it holds marks.
+    /// Whether it holds marks, and where and which version of them.
     pub marked: bool,
+    laid: Option<(u32, u64)>,
 }
 
 fn storage(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
@@ -135,24 +136,25 @@ impl DecalBuffers {
             prev_bytes: Vec::new(),
             generation: 0,
             marked: false,
+            laid: None,
         }
     }
 
-    /// Writes the cells, records and marks, growing the buffer when it is short and
-    /// skipping the GPU upload when the packed payload is unchanged.
+    /// Writes the cells, records and marks, growing the buffer when it is short and skipping the
+    /// GPU upload of what is unchanged.
     pub fn write(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         records: &[DecalGpu],
         cells: &[u32],
-        marks: &[u32],
+        marks: crate::gpu::buffers::VersionedWords<'_>,
     ) {
-        self.marked = !marks.is_empty();
+        self.marked = !marks.words.is_empty();
         let first = (4 + cells.len()).div_ceil(4) as u32;
         let wet_count = records.iter().filter(|r| r.normal[1] > 0.5).count() as u32;
         self.bytes.clear();
-        let marks_first = match marks {
+        let marks_first = match marks.words {
             [] => 0,
             _ => first + (std::mem::size_of_val(records) / 16) as u32,
         };
@@ -161,18 +163,22 @@ impl DecalBuffers {
         self.bytes.extend_from_slice(bytemuck::cast_slice(cells));
         self.bytes.resize(first as usize * 16, 0);
         self.bytes.extend_from_slice(bytemuck::cast_slice(records));
-        self.bytes.extend_from_slice(bytemuck::cast_slice(marks));
-        self.bytes.resize(self.bytes.len().next_multiple_of(16), 0);
-        let len = self.bytes.len() as u64;
+        let len = (self.bytes.len() + std::mem::size_of_val(marks.words)) as u64;
         let resized = len > self.data.size();
         if resized {
             self.data = storage(device, len.next_power_of_two());
             self.generation = self.generation.wrapping_add(1);
-        } else if self.bytes == self.prev_bytes {
-            return;
         }
-        crate::traffic::write_buffer(queue, &self.data, 0, &self.bytes);
-        std::mem::swap(&mut self.bytes, &mut self.prev_bytes);
+        if self.marked {
+            let held = self.laid.filter(|l| l.0 == marks_first && !resized);
+            let at = u64::from(marks_first) * 16;
+            marks.write(queue, &self.data, at, held.map(|l| l.1));
+        }
+        self.laid = self.marked.then_some((marks_first, marks.version));
+        if resized || self.bytes != self.prev_bytes {
+            crate::traffic::write_buffer(queue, &self.data, 0, &self.bytes);
+            std::mem::swap(&mut self.bytes, &mut self.prev_bytes);
+        }
     }
 
     /// The bind group entry (binding 5).
