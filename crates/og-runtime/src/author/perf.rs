@@ -27,6 +27,8 @@
 //! over its budget (the project's `perf.budgets`, passed in), and lists
 //! every hitch with its cause: the line that grew most over its own
 //! median, or the first-use work named (a pipeline compiled in the frame).
+//! A scripted frame's waits for the exact pipelines of its picture, which a
+//! player's frame draws on without, are no hitch: they are listed apart.
 
 use og_api::wire::{
     EnginePerfCost, EnginePerfData, EnginePerfHitch, EnginePerfLine, EnginePerfReport,
@@ -125,6 +127,8 @@ struct Row {
     /// are reported, as their costs; nothing else of it is a real frame's.
     serial: bool,
     compile_us: u32,
+    /// The part of `compile_us` only a scripted frame waits.
+    script_us: u32,
     /// Fades held at nothing this frame, and whether a pipeline made ahead
     /// of a hidden instance was still compiling (the hold's reason).
     held: u32,
@@ -160,6 +164,7 @@ const EMPTY: Row = Row {
     flight: [f32::NAN; PASSES],
     serial: false,
     compile_us: 0,
+    script_us: 0,
     held: 0,
     compiling_ahead: false,
     traffic: og_render::traffic::Traffic {
@@ -445,7 +450,11 @@ pub(crate) fn frame(
                     }
                 }
             }
-            row.hitch = hitch(row.interval, &before[..n]);
+            // A player's frame has the interval without a script's waits.
+            row.hitch = hitch(
+                row.interval - stats.script_wait_us as f32 / 1000.0,
+                &before[..n],
+            );
             if row.interval.is_finite() {
                 if host_interval.is_some() {
                     pf.display_frames += 1;
@@ -473,6 +482,7 @@ pub(crate) fn frame(
         }
         row.cpu[REST] = (row.work - row.counted()).max(0.0);
         row.compile_us = stats.compile_wait_us;
+        row.script_us = stats.script_wait_us;
         row.traffic = stats.traffic;
         row.draws = stats.draw_calls;
         row.triangles = stats.triangles;
@@ -613,13 +623,14 @@ pub fn report(
             Box::new(|r: &Row| f32::from(u8::from(r.compiling_ahead))),
         ));
         // Lines that are another line's consequence, never a hitch's cause:
-        // the interval itself, the GPU's whole frame and overlap, and the
-        // CPU's wait for the GPU.
+        // the interval itself, the GPU's whole frame and overlap, the
+        // CPU's wait for the GPU, and the pipelines made, on their workers'
+        // time (what the frame waited for one is named apart).
         // Under `--gpu-serial` every pass waits for the GPU as it encodes,
         // so the encode is the GPU's time too.
         let serial = whole_run_serial();
         let effect = |name: &str| {
-            matches!(name, "frame interval" | "frame work" | "frame work without tests" | "gpu frame" | "gpu overlapped" | "cpu wait for gpu")
+            matches!(name, "frame interval" | "frame work" | "frame work without tests" | "gpu frame" | "gpu overlapped" | "cpu wait for gpu" | "cpu pipelines made")
                 || (serial && name == "cpu render encode")
         };
         let medians: Vec<f64> = lines
@@ -724,8 +735,12 @@ pub fn report(
             if !r.hitch {
                 continue;
             }
-            let mut cause = if r.compile_us > 1000 {
-                format!("pipeline compile {:.1} ms", f64::from(r.compile_us) / 1000.0)
+            let compile_us = r.compile_us.saturating_sub(r.script_us);
+            let mut cause = if compile_us > 1000 {
+                format!("pipeline compile {:.1} ms", f64::from(compile_us) / 1000.0)
+            } else if r.script_us > 1000 {
+                // Its render lines hold the wait, so none of them tells.
+                format!("{:.1} ms beside a script wait", f64::from(r.interval - us(r.script_us)))
             } else {
                 lines[..times]
                     .iter()
@@ -767,6 +782,23 @@ pub fn report(
                 h.tick, h.interval, h.ticks, h.cause
             );
         }
+        let script_waits: Vec<EnginePerfHitch> = (rows.iter().filter(|r| r.script_us > 1000))
+            .map(|r| EnginePerfHitch {
+                tick: r.tick as f64,
+                interval: r2(f64::from(r.interval)),
+                ticks: r.ticks,
+                cause: format!("waited {:.1} ms; {} pipelines made", us(r.script_us), r.traffic.pipelines),
+            })
+            .collect();
+        if !script_waits.is_empty() {
+            text += &format!(
+                "script waits (a scripted frame waits for the exact pipelines of its picture; a player's draws on without, so these are no hitches): {}\n",
+                script_waits.len()
+            );
+            for h in script_waits.iter().take(40) {
+                text += &format!("  tick {:>7}  {:>8.2} ms  {} ticks  {}\n", h.tick, h.interval, h.ticks, h.cause);
+            }
+        }
         let (sites, sites_text) = sites(n);
         text += &sites_text;
         let drawn = |f: fn(&Row) -> f32| r2(at(&sorted(rows.iter().map(|r| f(r))), 0.5));
@@ -776,7 +808,7 @@ pub fn report(
             display_samples: pf.display.iter().map(|&(tick, interval)| og_api::wire::DisplaySample {
                 tick: tick as f64, interval: f64::from(interval),
             }).collect(),
-            frames: n as u32, ticks: ticks as f64, lines: out_lines, costs, hitches, sites,
+            frames: n as u32, ticks: ticks as f64, lines: out_lines, costs, hitches, script_waits, sites,
             draws: drawn(|r| r.draws as f32), triangles: drawn(|r| r.triangles as f32),
         });
         EnginePerfReport { json, text }
@@ -915,4 +947,51 @@ fn sites(frames: usize) -> (Vec<EnginePerfSite>, String) {
         text += &format!("({lost} events past the site table)\n");
     }
     (out, text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scripts_wait_for_pipelines_is_listed_apart_from_the_hitches() {
+        const ENGINE: u32 = u32::MAX;
+        set(ENGINE, true, false);
+        let mut tick = 0;
+        let mut drawn = |interval: f64, compile_ms: u32, script_ms: u32| {
+            tick += 1;
+            let stats = og_render::FrameStats {
+                frame: tick,
+                compile_wait_us: compile_ms * 1000,
+                script_wait_us: script_ms * 1000,
+                ..Default::default()
+            };
+            frame(
+                ENGINE,
+                tick,
+                Some(interval),
+                interval,
+                0.0,
+                &[],
+                &[],
+                &stats,
+            );
+        };
+        (0..HITCH_WINDOW).for_each(|_| drawn(10.0, 0, 0));
+        drawn(500.0, 490, 490); // 65: all of it the script's
+        drawn(500.0, 490, 0); // 66: a player's frame would wait too
+        drawn(500.0, 490, 400); // 67: 100 ms are left without the script's
+        let made = report(ENGINE, &Default::default());
+        set(ENGINE, false, false);
+        let data = made.json.unwrap();
+        let ticks = |list: &[EnginePerfHitch]| list.iter().map(|h| h.tick).collect::<Vec<_>>();
+        assert_eq!(ticks(&data.hitches), [66.0, 67.0]);
+        assert_eq!(ticks(&data.script_waits), [65.0, 67.0]);
+        assert!(
+            data.hitches[1]
+                .cause
+                .starts_with("pipeline compile 90.0 ms")
+        );
+        assert!(data.script_waits[1].cause.starts_with("waited 400.0 ms"));
+    }
 }

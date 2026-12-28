@@ -422,6 +422,10 @@ impl<C: Cell> Variants<C> {
             }
         }
         if self.waits_for_own(wanted) {
+            // A display frame draws with any ready one meanwhile (below), so
+            // in every pass this wait is a scripted frame's alone.
+            let _script =
+                (self.each().any(|c| c.poll().is_some())).then(crate::deferred::Skipping::open);
             return match exact.or_else(|| self.insert_lean(wanted, Priority::Frame)) {
                 Some(lean) => lean.cell.get(),
                 None => full.get(),

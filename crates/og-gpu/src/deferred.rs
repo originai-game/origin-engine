@@ -176,6 +176,12 @@ fn skips() -> bool {
     frame(|f| !f.waits && f.skipping > 0)
 }
 
+/// Whether a frame that does not wait would leave out what compiles here.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn skippable() -> bool {
+    frame(|f| f.skipping > 0)
+}
+
 fn skipped() {
     frame(|f| f.skipped += 1);
 }

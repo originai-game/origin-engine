@@ -280,7 +280,11 @@ impl Renderer {
         if self.temporal.frame_index > 1 {
             crate::deferred::release_background();
         }
-        stats.compile_wait_us = crate::deferred::take_waited_us().min(u64::from(u32::MAX)) as u32;
+        let (waited, skippable) = crate::deferred::take_waited_us();
+        stats.compile_wait_us = waited.min(u64::from(u32::MAX)) as u32;
+        if !scene.frame.display && self.temporal.frame_index > 1 {
+            stats.script_wait_us = skippable.min(u64::from(u32::MAX)) as u32;
+        }
         stats.present_wait_us =
             (self.timing.surface_wait_ms.get().max(0.0) * 1000.0).min(f64::from(u32::MAX)) as u32;
         stats.compiling_ahead = self.rw.instances.ahead && self.pipelines_compiling();

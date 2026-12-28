@@ -323,6 +323,8 @@ pub struct EnginePerfData {
     pub costs: List<EnginePerfCost>,
     /// Hitch causes.
     pub hitches: List<EnginePerfHitch>,
+    /// Scripted frames that waited for the exact pipelines of their picture. A player's frame draws on without, so none of the wait counts as a hitch.
+    pub scriptWaits: List<EnginePerfHitch>,
     /// GPU traffic call sites.
     pub sites: List<EnginePerfSite>,
     /// Median draw count.
