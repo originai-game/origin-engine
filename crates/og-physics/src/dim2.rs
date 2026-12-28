@@ -424,13 +424,11 @@ pub(crate) fn joint_angles(f1: &rp::Pose, f2: &rp::Pose) -> Vec3 {
     Vec3::Z * hinge_angle(f1, f2)
 }
 
-/// A ragdoll bone's joint to its parent: a hinge about z (contacts off)
-/// bending `limit` either way from the pose it was made in.
+/// A planar hinge using the bone's signed range from rest.
 pub(crate) fn ragdoll_joint(
     frame1: rp::Pose,
     frame2: rp::Pose,
     bone: &crate::RagdollBone,
-    limit: f32,
 ) -> rp::GenericJoint {
     let mut j = rp::GenericJointBuilder::new(rp::JointAxesMask::LOCKED_REVOLUTE_AXES)
         .local_frame1(frame1)
@@ -439,8 +437,6 @@ pub(crate) fn ragdoll_joint(
         .build();
     if bone.twist_min != 0.0 || bone.twist_max != 0.0 {
         j.set_limits(rp::JointAxis::AngX, [bone.twist_min, bone.twist_max]);
-    } else if limit > 0.0 {
-        j.set_limits(rp::JointAxis::AngX, [-limit, limit]);
     }
     j
 }

@@ -16,9 +16,14 @@ impl KeptRig {
         let mut rig = self.rig.clone();
         rig.joints = self.joints.clone();
         if let Some(stretch) = self.stretch {
+            // A hinge is the oriented normal of the bend plane. Its cofactor
+            // transform preserves both perpendicularity and the sign of flexion.
+            let [x, y, z] = [stretch.x_axis, stretch.y_axis, stretch.z_axis].map(|v| v.truncate());
+            let normals = glam::Mat3::from_cols(y.cross(z), z.cross(x), x.cross(y));
             for b in &mut rig.bones {
                 let direction = stretch.transform_vector3(b.rest.1 * b.axis * b.length);
-                let hinge = stretch.transform_vector3(b.rest.1 * b.hinge_axis);
+                let hinge = normals * (b.rest.1 * b.hinge_axis);
+                let twist = stretch.transform_vector3(b.rest.1 * b.twist_axis);
                 let (_, rotation, position) = (stretch
                     * Mat4::from_rotation_translation(b.rest.1, b.rest.0))
                 .to_scale_rotation_translation();
@@ -26,7 +31,9 @@ impl KeptRig {
                 b.length = direction.length();
                 b.axis = b.rest.1.conjugate() * direction.normalize_or(Vec3::Y);
                 if b.joint_kind == 1 {
-                    b.hinge_axis = b.rest.1.conjugate() * hinge.normalize();
+                    b.hinge_axis = b.rest.1.conjugate() * hinge.normalize_or_zero();
+                } else {
+                    b.twist_axis = b.rest.1.conjugate() * twist.normalize_or_zero();
                 }
             }
         }
@@ -66,6 +73,7 @@ fn rig_of(d: RagdollRigDesc) -> Result<KeptRig, String> {
             mass: b.mass,
             shape: b.shape as u32,
             joint_kind: b.joint_kind as u32,
+            twist_axis: b.twist_axis,
             hinge_axis: b.hinge_axis,
             swing: b.swing,
             twist_min: b.twist_min,
@@ -104,6 +112,7 @@ pub fn og_physics_set_ragdoll_rig(world: u32, e: f64, desc: Option<&[u8]>) -> Re
 /// (a leaf gets 60% of its parent's length, pointing on).
 pub(crate) fn rig_from_skeleton(
     s: &og_anim::SkeletonAsset,
+    map: &og_anim::HumanoidMap,
     selected: &[u32],
     index: u32,
 ) -> Result<RagdollRigDesc, String> {
@@ -114,7 +123,17 @@ pub(crate) fn rig_from_skeleton(
     if selected.is_empty() || selected.iter().any(|&j| j as usize >= skin.joints.len()) {
         return Err("bones must explicitly select valid skin joints".into());
     }
-    let model = s.model_matrices(&s.rest_pose());
+    // Measure the full skeleton, not the selected subset. Decompose the
+    // same model matrices as the bodies so limit axes are already local.
+    let model: Vec<_> = s
+        .model_matrices(&s.rest_pose())
+        .into_iter()
+        .map(|m| {
+            let (scale, rotation, position) = m.to_scale_rotation_translation();
+            og_anim::Trs::new(position, unit(rotation), scale)
+        })
+        .collect();
+    let limits = map.joint_limits(&model);
     let joint_of = |node: u32| skin.joints.iter().position(|&n| n == node);
     // The nearest ancestor that is a joint.
     let parent_joint = |node: u32| {
@@ -147,8 +166,8 @@ pub(crate) fn rig_from_skeleton(
     let mut lengths: Vec<f32> = Vec::with_capacity(order.len());
     for &j in &order {
         let node = skin.joints[j];
-        let (_, rotation, position) = model[node as usize].to_scale_rotation_translation();
-        let rotation = unit(rotation);
+        let position = model[node as usize].translation;
+        let rotation = model[node as usize].rotation;
         let child = order
             .iter()
             .copied()
@@ -156,13 +175,13 @@ pub(crate) fn rig_from_skeleton(
         let parent = parent_joint(node).and_then(bone_of);
         let (length, axis) = match child {
             Some(c) => {
-                let d = model[skin.joints[c] as usize].w_axis.truncate() - position;
+                let d = model[skin.joints[c] as usize].translation - position;
                 (d.length(), rotation.conjugate() * d)
             }
             None => {
                 let pl = parent.map_or(0.2, |p| lengths[p] * 0.6);
                 let dir = parent_joint(node)
-                    .map(|p| position - model[skin.joints[p] as usize].w_axis.truncate())
+                    .map(|p| position - model[skin.joints[p] as usize].translation)
                     .unwrap_or(Vec3::Y);
                 (pl, rotation.conjugate() * dir)
             }
@@ -170,21 +189,27 @@ pub(crate) fn rig_from_skeleton(
         let length = length.max(0.02);
         lengths.push(length);
         let axis = axis.normalize_or(Vec3::Y);
-        bones.push(RagdollBoneDesc {
+        let mut bone = RagdollBoneDesc {
             parent: parent.map_or(-1, |p| p as i32),
             position,
             quaternion: rotation,
             length,
             axis,
             joint: j as i32,
-            mass: 0.0,
-            shape: Default::default(),
-            joint_kind: Default::default(),
-            hinge_axis: Vec3::ZERO,
-            swing: 0.0,
-            twist_min: 0.0,
-            twist_max: 0.0,
-        });
+            ..Default::default()
+        };
+        if let Some(limit) = limits.get(&node) {
+            if limit.swing == 0.0 {
+                bone.joint_kind = wire::RagdollJointKind::Hinge;
+                bone.hinge_axis = limit.axis;
+            } else {
+                bone.twist_axis = limit.axis;
+                bone.swing = limit.swing;
+            }
+            bone.twist_min = limit.twist_min;
+            bone.twist_max = limit.twist_max;
+        }
+        bones.push(bone);
     }
     Ok(RagdollRigDesc {
         bones,
@@ -320,12 +345,10 @@ pub fn og_physics_ragdoll_rig_from_skeleton(
         if skeleton.fract() != 0.0 || !(0.0..9_007_199_254_740_992.0).contains(&skeleton) {
             return Err(format!("{skeleton} is not a skeleton handle"));
         }
-        let s = anim
-            .skeleton(skeleton as u64)
-            .ok_or_else(|| format!("{skeleton} is not a loaded skeleton (og.load.animation)"))?;
+        let (s, map) = crate::bind::anim::humanoid_of(&eng, &anim, skeleton as u64, 0, "skeleton")?;
         let selected: Vec<u32> = wire::decode(Some(bones), "bones")?;
         let selection: wire::RagdollSkinDesc = wire::decode(desc, "desc")?;
-        let mut rig = rig_from_skeleton(&s, &selected, selection.skin)?;
+        let mut rig = rig_from_skeleton(&s, &map, &selected, selection.skin)?;
         rig.skeleton = skeleton as u64;
         Ok(rig)
     })()
@@ -543,4 +566,81 @@ pub(crate) fn blend_ragdoll(
             );
     }
     blended
+}
+
+#[test]
+fn generated_limits_follow_nodes_not_skin_order_or_collider_axes() {
+    use og_anim::{NONE, SkeletonAsset, SkeletonNode, Skin, Trs};
+    let node = |name: &str, parent, t, q| SkeletonNode {
+        name: name.into(),
+        parent,
+        mesh: NONE,
+        rest: Trs::new(t, q, Vec3::ONE),
+    };
+    let id = Quat::IDENTITY;
+    let turn = og_core::math::quat_from_axis_angle(Vec3::Z, 0.6);
+    let skeleton = SkeletonAsset {
+        nodes: vec![
+            node("hips", NONE, Vec3::ZERO, id),
+            node("thigh.L", 0, Vec3::X, id),
+            node("shin.L", 1, -Vec3::Y, turn),
+            node("foot.L", 2, turn.conjugate() * Vec3::new(0., -1., -0.2), id),
+            node("thigh.R", 0, -Vec3::X, id),
+            node("head", 0, Vec3::Y + Vec3::Z, turn),
+        ],
+        skins: vec![Skin {
+            name: String::new(),
+            joints: vec![2, 5, 0, 1, 3, 4],
+            inverse_bind: vec![Mat4::IDENTITY; 6],
+        }],
+        ..Default::default()
+    };
+    // Foot and opposite leg are needed for measurement but not simulated.
+    let map = og_anim::HumanoidMap::detect(&skeleton);
+    let desc = rig_from_skeleton(&skeleton, &map, &[0, 1, 2, 3], 0).unwrap();
+    let rig = rig_of(desc).unwrap().physics_rig();
+    let limits = map.joint_limits(&skeleton.model_space(&skeleton.rest_pose()));
+    let bone = |joint| &rig.bones[rig.joints.iter().position(|&j| j == joint).unwrap()];
+    let knee = bone(0);
+    assert_eq!(knee.joint_kind, 1);
+    assert!((knee.rest.1 * knee.hinge_axis).abs_diff_eq(Vec3::X, 1e-5));
+    assert!(knee.twist_min < 0.0);
+    assert!((knee.twist_min - limits[&2].twist_min).abs() < 1e-5);
+    assert!((knee.twist_max - limits[&2].twist_max).abs() < 1e-5);
+    let head = bone(1);
+    assert_eq!(head.joint_kind, 0);
+    assert_eq!(head.swing, limits[&5].swing);
+    assert!((head.rest.1 * head.twist_axis).abs_diff_eq(Vec3::Y, 1e-5));
+    assert!((head.rest.1 * head.axis).abs_diff_eq((Vec3::Y + Vec3::Z).normalize(), 1e-5));
+}
+
+#[test]
+fn generated_tail_keeps_authored_limits_and_bend_plane_under_stretch() {
+    let mut s = og_anim::SkeletonAsset::default();
+    for (name, parent) in [("rump", og_anim::NONE), ("tail", 0)] {
+        s.nodes.push(og_anim::SkeletonNode {
+            name: name.into(),
+            parent,
+            mesh: og_anim::NONE,
+            rest: og_anim::Trs::new(Vec3::X + Vec3::Y, Quat::IDENTITY, Vec3::ONE),
+        });
+    }
+    s.skins.push(og_anim::Skin {
+        name: String::new(),
+        joints: vec![0, 1],
+        inverse_bind: vec![Mat4::IDENTITY; 2],
+    });
+    let mut desc = rig_from_skeleton(&s, &og_anim::HumanoidMap::detect(&s), &[0, 1], 0).unwrap();
+    let tail = &mut desc.bones[1];
+    assert_eq!((tail.swing, tail.twist_min, tail.twist_max), (0., 0., 0.));
+    tail.joint_kind = wire::RagdollJointKind::Hinge;
+    tail.hinge_axis = Vec3::X - Vec3::Y;
+    tail.twist_min = -0.4;
+    tail.twist_max = 0.7;
+    let mut kept = rig_of(desc).unwrap();
+    kept.stretch = Some(Mat4::from_scale(Vec3::new(2., 1., 1.)));
+    let rig = kept.physics_rig();
+    let tail = &rig.bones[1];
+    assert_eq!((tail.twist_min, tail.twist_max), (-0.4, 0.7));
+    assert!(tail.hinge_axis.dot(tail.axis).abs() < 1e-5);
 }

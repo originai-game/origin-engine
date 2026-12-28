@@ -635,13 +635,11 @@ pub(crate) fn rot(q: Quat) -> rp::Rotation {
     rp::Rotation::from_xyzw(q.x, q.y, q.z, q.w)
 }
 
-/// A ragdoll bone's joint to its parent: a ball joint (contacts off) with
-/// `limit` of swing about x and z and half that of twist about y.
+/// A hinge or a cone about the joint frame's X axis, measured from rest.
 pub(crate) fn ragdoll_joint(
     frame1: rp::Pose,
     frame2: rp::Pose,
     bone: &crate::RagdollBone,
-    limit: f32,
 ) -> rp::GenericJoint {
     let axes = if bone.joint_kind == 1 {
         rp::JointAxesMask::LOCKED_REVOLUTE_AXES
@@ -653,15 +651,12 @@ pub(crate) fn ragdoll_joint(
         .local_frame2(frame2)
         .contacts_enabled(false)
         .build();
-    let swing = if bone.swing > 0.0 { bone.swing } else { limit };
-    if bone.joint_kind == 0 && swing > 0.0 {
+    if bone.joint_kind == 0 && bone.swing > 0.0 {
         j.coupled_axes = rp::JointAxesMask::ANG_Y | rp::JointAxesMask::ANG_Z;
-        j.set_limits(rp::JointAxis::AngY, [0.0, swing]);
+        j.set_limits(rp::JointAxis::AngY, [0.0, bone.swing]);
     }
     if bone.twist_min != 0.0 || bone.twist_max != 0.0 {
         j.set_limits(rp::JointAxis::AngX, [bone.twist_min, bone.twist_max]);
-    } else if limit > 0.0 {
-        j.set_limits(rp::JointAxis::AngX, [-limit, limit]);
     }
     j
 }

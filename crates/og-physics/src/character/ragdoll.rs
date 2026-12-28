@@ -23,7 +23,7 @@ pub(crate) struct RagdollState {
     stepped: bool,
     last: Vec<(Vec3, Quat)>,
     rig: Vec<u32>,
-    tuned: Option<[u32; 6]>,
+    tuned: Option<[u32; 5]>,
     owner: Option<rp::RigidBodyHandle>,
 }
 
@@ -42,6 +42,7 @@ fn rig_key(rig: &RagdollRig) -> Vec<u32> {
         key.extend(b.rest.0.to_array().into_iter().map(f32::to_bits));
         key.extend(b.rest.1.to_array().into_iter().map(f32::to_bits));
         key.extend(b.axis.to_array().into_iter().map(f32::to_bits));
+        key.extend(b.twist_axis.to_array().into_iter().map(f32::to_bits));
         key.extend(b.hinge_axis.to_array().into_iter().map(f32::to_bits));
         key.extend([b.length, b.mass, b.swing, b.twist_min, b.twist_max].map(f32::to_bits));
     }
@@ -89,21 +90,29 @@ fn shape(b: &crate::RagdollBone, thickness: f32) -> (rp::SharedShape, rp::Pose) 
     )
 }
 
-fn joint(rig: &RagdollRig, i: usize, limit: f32) -> rp::GenericJoint {
+fn joint(rig: &RagdollRig, i: usize) -> rp::GenericJoint {
     let b = &rig.bones[i];
     let parent = &rig.bones[b.parent.expect("joint has parent") as usize];
     let pp = pose(parent.rest.0, parent.rest.1);
     let cp = pose(b.rest.0, b.rest.1);
-    // Both frames name the same rest-world basis, with X along the
-    // supplied bone/hinge axis. Rest rotation is zero joint error.
-    let axis = if b.joint_kind == 1 {
-        b.hinge_axis
+    // Both bodies share the child's rest frame. In 3D Rapier measures
+    // twist about frame X; in 2D the axis is always out of the plane.
+    let frame = if super::DIM == 2 {
+        cp
     } else {
-        b.axis
+        let axis = if b.joint_kind == 1 {
+            b.hinge_axis
+        } else if b.twist_axis != Vec3::ZERO {
+            b.twist_axis
+        } else {
+            b.axis
+        };
+        pose(
+            b.rest.0,
+            b.rest.1 * crate::arc(Vec3::X, axis.normalize_or(Vec3::Y)),
+        )
     };
-    let basis = b.rest.1 * crate::arc(Vec3::X, axis.normalize_or(Vec3::Y));
-    let frame = pose(b.rest.0, basis);
-    ragdoll_joint(pp.inverse() * frame, cp.inverse() * frame, b, limit)
+    ragdoll_joint(pp.inverse() * frame, cp.inverse() * frame, b)
 }
 
 fn build(
@@ -132,7 +141,7 @@ fn build(
         .enumerate()
         .filter_map(|(i, b)| {
             let p = b.parent? as usize;
-            let constraint = joint(rig, i, r.joint_limit);
+            let constraint = joint(rig, i);
             // Rapier does not implement coupled angular motors. Keep the
             // cone limit and the independent PD axes in separate joints,
             // sharing the same rest frames, rather than silently losing swing drive.
@@ -168,12 +177,11 @@ fn build(
     state
 }
 
-/// Tunables update existing bodies/colliders/joints without losing momentum.
+/// Tunables update existing bodies and colliders without losing momentum.
 fn tune(w: &mut rp::PhysicsWorld, s: &mut RagdollState, rig: &RagdollRig, r: &Ragdoll) {
     let key = [
         r.mass.to_bits(),
         r.thickness.to_bits(),
-        r.joint_limit.to_bits(),
         r.damping.to_bits(),
         r.layers,
         r.mask,
@@ -222,11 +230,6 @@ fn tune(w: &mut rp::PhysicsWorld, s: &mut RagdollState, rig: &RagdollRig, r: &Ra
             );
         }
         w.bodies[h].recompute_mass_properties_from_colliders(&w.colliders);
-    }
-    for &(i, h) in &s.joints {
-        if let Some(j) = w.impulse_joints.get_mut(h, false) {
-            j.data = joint(rig, i as usize, r.joint_limit);
-        }
     }
 }
 
@@ -489,6 +492,49 @@ impl RagdollState {
                     out.push(r);
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn custom_ranges_use_child_local_axes_and_zero_bounds_stay_free() {
+    use crate::RagdollBone;
+    let turn = og_core::math::quat_from_axis_angle(Vec3::Z, 0.7);
+    let mut rig = RagdollRig {
+        bones: vec![
+            RagdollBone {
+                rest: (Vec3::ZERO, turn.conjugate()),
+                ..Default::default()
+            },
+            RagdollBone {
+                parent: Some(0),
+                rest: (Vec3::Y, turn),
+                axis: Vec3::Y,
+                twist_axis: -Vec3::X,
+                hinge_axis: Vec3::X,
+                ..Default::default()
+            },
+        ],
+        joints: vec![],
+    };
+    assert!(joint(&rig, 1).limit_axes.is_empty());
+    rig.bones[1].twist_min = -0.2;
+    rig.bones[1].twist_max = 1.1;
+    for kind in [0, 1] {
+        rig.bones[1].joint_kind = kind;
+        let j = joint(&rig, 1);
+        let limit = &j.limits[rp::JointAxis::AngX as usize];
+        assert_eq!((limit.min, limit.max), (-0.2, 1.1));
+        let expected = if super::DIM == 3 && kind == 0 {
+            -Vec3::X
+        } else {
+            Vec3::X
+        };
+        for (bone, local) in rig.bones.iter().zip([j.local_frame1, j.local_frame2]) {
+            let frame = pose(bone.rest.0, bone.rest.1) * local;
+            let (p, q) = unpose(&frame, Vec3::ZERO);
+            assert!(p.abs_diff_eq(Vec3::Y, 1e-5));
+            assert!((q * Vec3::X).abs_diff_eq(turn * expected, 1e-5));
         }
     }
 }
