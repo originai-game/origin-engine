@@ -313,7 +313,8 @@ fn bedding(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32, across: f32, shar
 // cooler) and bends its normal by the slopes of all but the broadest. On it
 // lie loose stones in three sizes, down to a 480th of a repeat, gathered in
 // drifts. Each octave and size fades out as a pixel stops resolving it (so
-// the far bake's mean colour is the layer's own).
+// the far bake's mean colour is the layer's own). A steep face is rock instead
+// (`rock_plane`).
 
 struct Grain {
   tint: vec3<f32>,
@@ -381,8 +382,7 @@ fn stones(at: vec2<f32>, period: f32, j: u32, share: f32, footprint: f32) -> Sto
   return o;
 }
 
-// `wall`: a cliff's face, where nothing lies loose but the finest chips.
-fn grain_plane(li: u32, at: vec2<f32>, footprint: f32, wall: bool) -> Grain {
+fn grain_plane(li: u32, at: vec2<f32>, footprint: f32) -> Grain {
   let tile = 1.0 / max(terrain.layers[li].mapping.x, 1e-6);
   let period = array<f32, 4>(2.0 * tile, 0.5 * tile, tile / 6.0, tile / 20.0);
   let amount = array<f32, 4>(0.16, 0.12, 0.09, 0.07);
@@ -405,7 +405,7 @@ fn grain_plane(li: u32, at: vec2<f32>, footprint: f32, wall: bool) -> Grain {
   }
   let size = array<f32, 3>(tile / 45.0, tile / 170.0, tile / 480.0);
   let share = array<f32, 3>(0.34, 0.55, 0.6);
-  for (var j = select(0u, 2u, wall); j < 3u; j++) {
+  for (var j = 0u; j < 3u; j++) {
     // Down to a pixel and a half: ground seen aslant is blurred by its longer
     // side, and the finest go with the frame's own filter.
     let seen = octave_seen(size[j], 0.5 * footprint);
@@ -421,24 +421,73 @@ fn grain_plane(li: u32, at: vec2<f32>, footprint: f32, wall: bool) -> Grain {
   return Grain(shade * tint * vec3<f32>(1.0 + warm, 1.0, 1.0 - warm), slope);
 }
 
+// A wall's: bare weathered rock, whatever the layer is on the level. Seven
+// octaves from two of its repeats down to a 330th. The broader are ridged,
+// each slid along the ridges of the one before, so they run together into
+// ledges and hollows; the finer are its grain. All shade its colour as much as
+// they turn its normal, since a wall away from the sun shows its colour alone.
+// Water has run down it in dark streaks.
+fn rock_plane(li: u32, at: vec2<f32>, footprint: f32) -> Grain {
+  let tile = 1.0 / max(terrain.layers[li].mapping.x, 1e-6);
+  let period = array<f32, 7>(2.0, 0.6, 0.21, 0.075, 0.026, 0.009, 0.003);
+  let amount = array<f32, 7>(0.4, 0.33, 0.3, 0.3, 0.4, 0.36, 0.28);
+  let steep = array<f32, 7>(0.0, 0.26, 0.32, 0.32, 0.2, 0.2, 0.18);
+  let flat_beds = vec2<f32>(1.0, 1.35);
+  var shade = 1.0;
+  var warm = 0.0;
+  var slope = vec2<f32>(0.0);
+  var slide = 0.0;
+  for (var j = 0u; j < 7u; j++) {
+    let each = period[j] * tile;
+    let seen = octave_seen(each, footprint);
+    // The rest are finer still.
+    if (seen <= 0.0) { break; }
+    let q = at * flat_beds + slide * each * vec2<f32>(1.2, -0.8);
+    let v = octave_noise(q, each, j, vec2<f32>(f32(j) * 31.7 + f32(li) * 7.9, f32(j) * 11.3));
+    let turn = seen * steep[j] * v.yz * flat_beds;
+    if (j == 0u || j > 3u) {
+      shade *= 1.0 + seen * amount[j] * (v.x - 0.5);
+      slope += turn;
+      slide = select(0.0, v.x - 0.5, j == 0u);
+      if (j == 0u) { warm = seen * 0.2 * (v.x - 0.5); }
+    } else {
+      let crest = 1.0 - abs(2.0 * v.x - 1.0);
+      shade *= 1.0 + seen * amount[j] * (crest - 0.64);
+      slope -= turn * clamp((v.x - 0.5) * 6.0, -1.0, 1.0);
+      slide = crest - 0.5;
+    }
+  }
+  let run = octave_seen(0.11 * tile, footprint);
+  if (run > 0.0) {
+    let streak = value_noise(at / (tile * vec2<f32>(0.11, 1.7)));
+    let wet = value_noise(at / (tile * vec2<f32>(0.45, 1.1)) + vec2<f32>(7.0, 3.0));
+    shade *= 1.0 + run * (0.030 - 0.38 * smoothstep(0.45, 0.95, streak) * smoothstep(0.4, 0.8, wet));
+  }
+  return Grain(shade * vec3<f32>(1.0 + warm, 1.0, 1.0 - warm), slope);
+}
+
 struct LayerGrain {
   tint: vec3<f32>,
   normal: vec3<f32>,
 };
 
 // The grain of layer `li` at `at` (macro_at) on ground of normal `n`.
+// Loose ground lies no steeper than some 45 degrees: from there to 53 it gives
+// way to rock.
 fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32) -> LayerGrain {
   var tint = vec3<f32>(0.0);
   var bend = vec3<f32>(0.0);
-  if (at.side_w < 1.0) {
-    let g = grain_plane(li, at.top, footprint, false);
-    tint += g.tint * (1.0 - at.side_w);
-    bend += vec3<f32>(-g.slope.x, 0.0, -g.slope.y) * (1.0 - at.side_w);
+  let wall = smoothstep(0.29, 0.4, 1.0 - abs(n.y));
+  if (wall < 1.0) {
+    let g = grain_plane(li, at.top, footprint);
+    tint += g.tint * (1.0 - wall);
+    bend += vec3<f32>(-g.slope.x, 0.0, -g.slope.y) * (1.0 - wall);
   }
-  if (at.side_w > 0.0) {
-    let g = grain_plane(li, at.side, footprint, true);
-    tint += g.tint * at.side_w;
-    bend += select(vec3<f32>(-g.slope.x, -g.slope.y, 0.0), vec3<f32>(0.0, -g.slope.y, -g.slope.x), at.axis == 1u) * at.side_w;
+  if (wall > 0.0) {
+    // Down to a pixel and a half, as the stones: walls are seen aslant too.
+    let g = rock_plane(li, at.side, 0.5 * footprint);
+    tint += g.tint * wall;
+    bend += select(vec3<f32>(-g.slope.x, -g.slope.y, 0.0), vec3<f32>(0.0, -g.slope.y, -g.slope.x), at.axis == 1u) * wall;
   }
   return LayerGrain(tint, normalize(n + bend - n * dot(bend, n)));
 }
