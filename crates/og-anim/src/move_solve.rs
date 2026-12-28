@@ -71,6 +71,8 @@ pub struct MoveGoal {
     /// A point each elbow bends towards (the weapon's arm, then the other);
     /// `None` keeps the bend plane the arm is posed in.
     pub poles: [Option<Vec3>; 2],
+    /// For automatic poles, the previous tick's roll around shoulder to wrist.
+    pub swivel: [Option<f32>; 2],
     /// Where each foot's joint stands, turned as it is posed; `None` leaves
     /// the leg as posed.
     pub feet: [Option<(Vec3, Quat)>; 2],
@@ -82,6 +84,7 @@ pub struct MoveGoal {
 pub struct MoveMiss {
     pub hands: [f32; 2],
     pub feet: [f32; 2],
+    pub swivel: [f32; 2],
 }
 
 impl MoveRig {
@@ -156,9 +159,9 @@ fn place(
     limb: Limb,
     node: u32,
     (position, rotation): (Vec3, Option<Quat>),
-    pole: Option<Vec3>,
+    (pole, previous): (Option<Vec3>, Option<f32>),
     limits: &BTreeMap<u32, JointLimit>,
-) -> f32 {
+) -> (f32, f32) {
     let model = skeleton.model_space(pose);
     let (end, held) = (model[limb[2] as usize], model[node as usize]);
     // The node against the end joint: what the end must do for the node
@@ -175,17 +178,55 @@ fn place(
         1.0,
         &limb.map(|n| limits.get(&n).copied()),
     );
+    let mut swivel = 0.;
     if rotation.is_some() {
-        let middle = skeleton.model_space(pose)[limb[1] as usize].rotation;
+        let solved = skeleton.model_space(pose);
+        let middle = solved[limb[1] as usize].rotation;
         let local = unit(middle.conjugate() * end_rotation);
         let tip = limb[2] as usize;
         pose[tip].rotation = limits
             .get(&limb[2])
             .map_or(local, |l| l.clamp(skeleton.nodes[tip].rest.rotation, local));
+        let root = limb[0] as usize;
+        if let Some(last) = previous
+            && (last != 0. || pose[tip].rotation != local)
+            && let (Some(shoulder), Some(wrist)) = (limits.get(&limb[0]), limits.get(&limb[2]))
+            && let Some(axis) = (solved[tip].translation - solved[root].translation).try_normalize()
+        {
+            // Swivelling the whole arm about its endpoints preserves both
+            // the reach and the elbow hinge. Stay on the same branch across
+            // ticks: the globally closest grip can require flipping the elbow.
+            let upper = pose[root].rotation;
+            let arm_axis = solved[root].rotation.conjugate() * axis;
+            let mut best = f32::INFINITY;
+            // Half-degree grid, at most 10° per tick and 45° from the
+            // automatic pole. Include exact zero for a clean return to rest.
+            let center = (last.to_degrees() * 2.).round() as i32;
+            for step in (center - 20).max(-90)..=(center + 20).min(90) {
+                let angle = (step as f32 * 0.5).to_radians();
+                let arm = unit(upper * og_core::math::quat_from_axis_angle(arm_axis, angle));
+                if shoulder.clamp(skeleton.nodes[root].rest.rotation, arm) != arm {
+                    continue;
+                }
+                let roll = og_core::math::quat_from_axis_angle(axis, angle);
+                let wanted = unit((roll * middle).conjugate() * end_rotation);
+                let hand = wrist.clamp(skeleton.nodes[tip].rest.rotation, wanted);
+                let error = (hand.conjugate() * wanted).xyz().length_squared();
+                // Prefer the original pole when two grips fit about as well.
+                let cost = 4. * error + 0.015 * angle * angle;
+                if cost < best {
+                    best = cost;
+                    swivel = angle;
+                    pose[root].rotation = arm;
+                    pose[tip].rotation = hand;
+                }
+            }
+        }
     }
-    skeleton.model_space(pose)[node as usize]
+    let miss = skeleton.model_space(pose)[node as usize]
         .translation
-        .distance(position)
+        .distance(position);
+    (miss, swivel)
 }
 
 /// Solves one tick of a move over `pose` (local), which already has the
@@ -200,13 +241,13 @@ pub fn solve_move_tick(
     let mut solved = Vec::new();
     for side in 0..2 {
         if let (Some((limb, node)), Some(target)) = (rig.arms[side], goal.hands[side]) {
-            miss.hands[side] = place(
+            (miss.hands[side], miss.swivel[side]) = place(
                 skeleton,
                 pose,
                 limb,
                 node,
                 target,
-                goal.poles[side],
+                (goal.poles[side], goal.swivel[side]),
                 &rig.limits,
             );
             solved.push(limb);
@@ -218,9 +259,10 @@ pub fn solve_move_tick(
                 limb,
                 limb[2],
                 (at, Some(rotation)),
-                goal.knees[side],
+                (goal.knees[side], None),
                 &rig.limits,
-            );
+            )
+            .0;
             solved.push(limb);
         }
     }

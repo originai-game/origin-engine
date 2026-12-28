@@ -445,6 +445,7 @@ impl Move {
             }
         }
         let mut worst = [(0.0f32, 0u32); 4];
+        let mut swivel = [0.; 2];
         let mut poses: Vec<Vec<Trs>> = Vec::with_capacity(self.ticks as usize + 1);
         for tick in 0..=self.ticks {
             let mut pose = stance.nodes.clone();
@@ -457,6 +458,7 @@ impl Move {
             }
             let mut goal = MoveGoal {
                 hands: hands(tick),
+                swivel: [None; 2],
                 poles: [
                     self.weapon.as_ref().and_then(|w| w.3.as_ref()),
                     self.off.as_ref().and_then(|o| o.3.as_ref()),
@@ -534,6 +536,9 @@ impl Move {
                     let close = (1. - at(upper).distance(p) / reach).max(0.);
                     shift.z += sign * wind[1] * a.torso * close * reach * 0.24;
                     elbow_lead = (path.point((tick + 1).min(self.ticks)) - p) * a.timing;
+                }
+                if rot.is_some() && goal.poles[i].is_none() && a.timing > 0. {
+                    goal.swivel[i] = Some(swivel[i]);
                 }
                 goal.poles[i].get_or_insert(
                     at(upper)
@@ -758,7 +763,9 @@ impl Move {
             let MoveMiss {
                 hands: mut misses,
                 feet,
+                swivel: solved_swivel,
             } = og_anim::solve_move_tick(skeleton, &rig, &mut pose, &goal);
+            swivel = solved_swivel;
             // Keep a raised, unkeyed palm from folding across the head.
             // Remove inward tilt, not the position the author asked for.
             if let Some((j, finger, strength)) = raised_hand
