@@ -553,14 +553,6 @@
       "licence": "Origin Engine showcase"
     },
     {
-      "path": "assets/textures/fx/powder.png",
-      "sha256": "f848030faa0f1566ba7f46082754ca1c3f32a0d2c0d15a8379842bc0197480d7",
-      "size": 603248,
-      "visibility": "public",
-      "source": "tools/powder.py",
-      "licence": "Origin Engine showcase"
-    },
-    {
       "path": "assets/textures/ground/cobble-normal.jpg",
       "sha256": "1b2c457ea61b398b389d3582db45fa6e82d6763f378893c413f2a2759c26e583",
       "size": 2419046,
