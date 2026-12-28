@@ -458,32 +458,32 @@
     },
     {
       "path": "assets/terrain/grows.png",
-      "sha256": "9049c44c56117267c864fd9d4ea061e19fe20527c2bca69f7476f082e615a4cb",
-      "size": 23118,
+      "sha256": "04ebb5d3344ff7b04b6a0a456743b99e8b6ffeab1ce0e1c489d987b8dcbc493b",
+      "size": 23553,
       "visibility": "public",
       "source": "tools/heights.py from the open Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/); in New Zealand from Toitu Te Whenua LINZ data",
       "licence": "CC-BY-4.0"
     },
     {
       "path": "assets/terrain/mountains.png",
-      "sha256": "b38053067138677cfa955bfb3d7a9f3a6b3121aa140b3279b54878cf61f19137",
-      "size": 2567615,
+      "sha256": "5cd4ed7f96794872600701d42a9eb1e6f5d81a6ae169db847b09cf8601bdf9bf",
+      "size": 2601411,
       "visibility": "public",
       "source": "tools/heights.py from the open Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/); in New Zealand from Toitu Te Whenua LINZ data",
       "licence": "CC-BY-4.0"
     },
     {
       "path": "assets/terrain/stands.png",
-      "sha256": "3b4a0f43bab48a4d6e1fecf24208e0a64b3cf5f6944588ce527558113fa7c396",
-      "size": 463289,
+      "sha256": "dbddb1c8f37b07bc559644db518925fcbf5d800f5a83f5ace52813a6d85e6b3f",
+      "size": 460394,
       "visibility": "public",
       "source": "tools/heights.py from the open Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/); in New Zealand from Toitu Te Whenua LINZ data",
       "licence": "CC-BY-4.0"
     },
     {
       "path": "assets/terrain/valley.png",
-      "sha256": "5ed6a7acf056cf4bb3f28be859ae5891a87d12990bb9c5b016db8c3af7a12c3b",
-      "size": 1264260,
+      "sha256": "0ec5e79d47485d9649988ef67849a18cd36437a2fc5a62cc6316502d135c01da",
+      "size": 1321192,
       "visibility": "public",
       "source": "tools/heights.py from the open Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/); in New Zealand from Toitu Te Whenua LINZ data",
       "licence": "CC-BY-4.0"
@@ -561,19 +561,51 @@
       "licence": "CC0-1.0"
     },
     {
-      "path": "assets/textures/ground/firn-normal.jpg",
-      "sha256": "7191146b4731fc1d9ff209afa97dce1c2b5f903c937396314fe40b6ff601cda9",
-      "size": 3614351,
+      "path": "assets/textures/ground/crag-normal.jpg",
+      "sha256": "f9b7b800ea2c85e400f8cc64118cc2b9f4f2fb38d6a390f78292aac22b80957b",
+      "size": 3344247,
       "visibility": "public",
-      "source": "https://polyhaven.com/a/snow_02 by Poly Haven, through tools/ground.py",
+      "source": "https://polyhaven.com/a/aerial_rocks_04 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/crag.webp",
+      "sha256": "e30bbd95c195c35a859305f86fc9121920e9c4bb3f21673f7e301a73c2c52654",
+      "size": 2137360,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/aerial_rocks_04 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/fell-normal.jpg",
+      "sha256": "e264b58756edd3769d0c6e6b1e20eac9c491045fb8fa2040fad695383925f4e7",
+      "size": 2003894,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/rocky_terrain_02 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/fell.webp",
+      "sha256": "258d9bfd707ebfbf0381e9b7f037b97361146c91b9e3aca6c283627973ea3d17",
+      "size": 2146122,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/rocky_terrain_02 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/firn-normal.jpg",
+      "sha256": "e3892f60782f988320fb4b2d8aa7fcafe59783a655c7ff20c7c62870ad929e31",
+      "size": 3360690,
+      "visibility": "public",
+      "source": "made by tools/ground.py",
       "licence": "CC0-1.0"
     },
     {
       "path": "assets/textures/ground/firn.webp",
-      "sha256": "bd08b920a3506affa360a3e412fe195a29567c30a24324caff45c63b953372af",
-      "size": 1736284,
+      "sha256": "61b9af4949d857938f2c42bc30db894309a3cf07c68228f3a8c74ea8e56e1c9d",
+      "size": 1566042,
       "visibility": "public",
-      "source": "https://polyhaven.com/a/snow_02 by Poly Haven, through tools/ground.py",
+      "source": "made by tools/ground.py",
       "licence": "CC0-1.0"
     },
     {
