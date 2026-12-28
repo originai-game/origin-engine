@@ -181,7 +181,14 @@ fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
   // beside full ones, and every stray for itself.
   let own = select(1.0, hash_to_unit(pcg(select(clump_hash, seed, stray) ^ 0xd7u)), ragged) * select(1.0, 0.5, stray);
   var scaled = fill.shape.x * mix(1.0, cover_edge_scale(rule, chance.y), own);
-  if (fill.maps.y > 0.5) { scaled *= textureSampleLevel(grass_height_map, grass_map_sampler, uv, 0.0).r; }
+  // One painted under half its height is as much thinner: kept as wide, what
+  // the map all but clears stood as a square stub.
+  var thin = 1.0;
+  if (fill.maps.y > 0.5) {
+    let tall_here = textureSampleLevel(grass_height_map, grass_map_sampler, uv, 0.0).r;
+    scaled *= tall_here;
+    thin = min(2.0 * tall_here, 1.0);
+  }
   // What the height variation shortens a blade by: its own share, its
   // clump's, and the swales the field lies in (six clumps and two across),
   // which carry the variation over the clumps' edges. None is taller than
@@ -203,7 +210,7 @@ fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
   // Average only the independent stem variation. Neighbours share this
   // patch's growth, painted height, edge scale and tuft profile.
   b.canopy = scaled * mound * (1.0 - fill.shape.y * (0.1 + patch_short)) / max(fill.shape.x, 1e-3);
-  let width = fill.chunk.w * (0.75 + 0.5 * hash_to_unit(pcg(seed ^ 0x77u)));
+  let width = thin * fill.chunk.w * (0.75 + 0.5 * hash_to_unit(pcg(seed ^ 0x77u)));
   b.width = width / (GRASS_WIDTH_RANGE * max(fill.chunk.w, 1e-5));
   b.seed = hash_to_unit(pcg(seed ^ 0x5eu));
   b.clump = clump.x;
