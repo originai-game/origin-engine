@@ -136,6 +136,10 @@ fn a_body_reads_as_its_elbow_wrist_and_plants() {
     assert_eq!(f.arms[0].wrist_peak_tick, 60);
     assert_eq!(f.arms[1], ArmFacts::default());
     assert_eq!(f.feet[0].planted, 41);
+    assert_eq!(
+        (f.feet[0].slip_tick, f.feet[0].slip_in_place_tick),
+        (40, 40)
+    );
     near(f.feet[0].slip, 0.9 * sin(0.1), 1e-4);
     near(f.feet[0].slip_in_place, f.feet[0].slip, 1e-6);
     assert_eq!(f.feet[1].planted, 61);
