@@ -164,7 +164,7 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
       let coat = weather_coat(vec2<f32>(clamp(material.coat.x, 0.0, 1.0), clamp(material.coat.y, 0.04, 1.0)), g.hides);
       let coat_rough = specular_aa(coat.y, dnx, dny);
       let coat_w = coat.x;
-      out_n = normalize(mix(out_n, geo_n, coat_w));
+      out_n = normalize(mix(out_n, coat_peel(geo_n, in.local_pos, footprint), coat_w));
       roughness = mix(roughness, min(roughness, coat_rough), coat_w);
     }
     o.gbuffer = vec4<f32>(oct_encode(out_n), md.xy);

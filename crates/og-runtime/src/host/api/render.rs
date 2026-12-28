@@ -48,6 +48,15 @@ pub(crate) fn material(
             }
         };
     }
+    // The rest of a car's paint, before what the desc says of it.
+    if num("carPaint", t.car_paint).is_some_and(|paint| paint > 0.0) {
+        let paint = og_render::StandardMaterial::car_paint();
+        m.clearcoat = paint.clearcoat;
+        m.clearcoatRoughness = paint.clearcoatRoughness;
+        m.metalness = paint.metalness;
+        m.roughness = paint.roughness;
+    }
+    set!(carPaint, num("carPaint", t.car_paint));
     set!(color, rgb("color", &t.color));
     set!(map, tex("map", t.map)?);
     set!(metalness, num("metalness", t.metalness));

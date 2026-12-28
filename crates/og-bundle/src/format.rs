@@ -658,13 +658,14 @@ row!(
         snow: f32,
         /// The StandardMaterial fields glTF has no extension for
         /// (`extras.ogMaterial`, og-bundle's `SurfaceExtras`): skin, hair
-        /// cards, eyes and hairs.
+        /// cards, eyes, hairs and car paint.
         subsurface: f32,
         subsurface_r: f32, subsurface_g: f32, subsurface_b: f32,
         hair: f32,
         iris_radius: f32,
         iris_depth: f32,
         min_width: f32,
+        car_paint: f32,
         /// `extras.ogMaterial.detailNormalTexture`: a fine normal map laid
         /// over the material's own, its strength and its repeats over one
         /// of that one's.

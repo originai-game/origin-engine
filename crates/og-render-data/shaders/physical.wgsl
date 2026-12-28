@@ -1055,6 +1055,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     map = vec3<f32>(map.xy * physical.coat.xy, map.z);
     s.coat_normal = normalize(tbn * map) * face;
   }
+  s.coat_normal = coat_peel(s.coat_normal, in.local_pos, length(dpx) + length(dpy));
   s.coat_roughness = specular_aa(s.coat_roughness, dnx, dny);
   let n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
 

@@ -60,6 +60,12 @@ pub struct Material {
     pub clearcoat: Option<f64>,
     #[schemars(range(min = 0, max = 1))]
     pub clearcoat_roughness: Option<f64>,
+    /// Car paint, the whole of it by this one field: `{ color, carPaint: 1 }`
+    /// (StandardMaterialDesc.carPaint). Left out beside it, clearcoat is 1,
+    /// clearcoatRoughness 0.03, metalness 0.5 and roughness 0.4. The value is
+    /// how wavy the lacquer is: 1 a car off the line, 0.2 one polished flat.
+    #[schemars(range(min = 0, max = 1))]
+    pub car_paint: Option<f64>,
     /// How far light scatters under the surface before it leaves, as skin,
     /// wax and gums do: StandardMaterial.subsurface.
     #[schemars(range(min = 0, max = 1))]

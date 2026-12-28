@@ -282,6 +282,7 @@ pub fn cook(
             iris_radius: surface.iris_radius,
             iris_depth: surface.iris_depth,
             min_width: surface.min_width,
+            car_paint: surface.car_paint,
             detail_normal_texture: detail.map_or(NONE, |d| {
                 tex_of(doc.textures().nth(d.texture), kind::NORMAL, None)
             }),

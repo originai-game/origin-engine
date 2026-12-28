@@ -394,6 +394,7 @@ pub fn to_glb(
             || surface.hair > 0.0
             || surface.iris_radius > 0.0
             || surface.min_width > 0.0
+            || surface.car_paint > 0.0
         {
             j["extras"]["ogMaterial"] = json!({
                 "subsurface": surface.subsurface,
@@ -402,6 +403,7 @@ pub fn to_glb(
                 "irisRadius": surface.iris_radius,
                 "irisDepth": surface.iris_depth,
                 "minWidth": surface.min_width,
+                "carPaint": surface.car_paint,
             });
         }
         if let Some(d) = m.detail_normal {

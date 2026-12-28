@@ -1055,6 +1055,7 @@ impl CookedModel {
                     iris_radius: m.iris_radius,
                     iris_depth: m.iris_depth,
                     min_width: m.min_width,
+                    car_paint: m.car_paint,
                     thickness: None,
                 },
                 season: og_render_data::foliage::LeafSeason {

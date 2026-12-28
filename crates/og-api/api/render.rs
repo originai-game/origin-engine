@@ -471,6 +471,11 @@ pub struct StandardMaterialDesc {
     /// How strongly clearcoatNormalMap bends the coat's normal, per tangent axis.
     #[og::default(1, 1)]
     pub clearcoatNormalScale: Vector2,
+    /// Car paint, the whole of it by this one field: `{ color, carPaint: 1 }` is a clear lacquer over a base with metal flakes in it, polished and with the faint waviness ("orange peel") sprayed lacquer dries with, so that what stands in it ripples as it passes. Left out beside it, clearcoat is 1, clearcoatRoughness 0.03, metalness 0.5 and roughness 0.4; write any of them for another finish (metalness 0 a solid colour, clearcoat 0.3 and clearcoatRoughness 0.4 old, dull paint). The value is how wavy the lacquer is: 1 a car off the line, 0.2 one polished flat. The waves have their size in the mesh's own metres and fade where a pixel no longer shows them. 0, the default, is none of it. A material shader draws it without the waves.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub carPaint: f32,
     /// A velvet layer brightening grazing angles, as MeshPhysicalMaterial.sheen (KHR_materials_sheen): Estevez and Kulla's Charlie fibres with shadowing and a soft terminator, lit by the environment through its directional albedo, its light taken from the surface below. Strength times sheenColor; 0 none.
     #[og::min(0)]
     #[og::max(1)]

@@ -584,6 +584,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   let coat = weather_coat(vec2<f32>(material.coat.x, clamp(material.coat.y, 0.04, 1.0)), weathered.hides);
   s.coat = coat.x;
   s.coat_normal = geo_n;
+  if (material.coat.x > 0.0) { s.coat_normal = coat_peel(geo_n, in.local_pos, length(dpx) + length(dpy)); }
   s.coat_roughness = specular_aa(coat.y, dnx, dny);
   s.translucency = material.coat.z;
   if (OG_LEAF_DEPTH && material.coat.w > 0.0) {

@@ -59,7 +59,8 @@ pub(crate) struct MaterialUniform {
     /// x: the drawn frame `custom` was written in (`FrameUniform::drawn`):
     /// `previous_shader_params()` reads `previous_custom` in that frame
     /// only (frame.wgsl `params_moved`). y: `heightRepeat`, an f32's bits (a
-    /// material with a shader has no relief). zw unused.
+    /// material with a shader has no relief). z: `carPaint`, the same way. w
+    /// unused.
     pub stamp: [u32; 4],
 }
 
@@ -300,7 +301,12 @@ pub(crate) fn uniform(m: &StandardMaterial, normal_encoding: NormalEncoding) -> 
         },
         custom: [[0.0; 4]; crate::MAX_SHADER_PARAMS],
         previous_custom: [[0.0; 4]; crate::MAX_SHADER_PARAMS],
-        stamp: [0, m.heightRepeat.max(0.0).to_bits(), 0, 0],
+        stamp: [
+            0,
+            m.heightRepeat.max(0.0).to_bits(),
+            m.carPaint.clamp(0.0, 1.0).to_bits(),
+            0,
+        ],
     }
 }
 
