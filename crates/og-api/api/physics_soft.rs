@@ -771,13 +771,6 @@ pub struct Ragdoll {
     #[og::max(1)]
     #[og::tunable]
     pub thickness: f32,
-    /// How far each joint bends from the rest pose.
-    #[og::default(0.9)]
-    #[og::min(0)]
-    #[og::max(3.1)]
-    #[og::unit(rad)]
-    #[og::tunable]
-    pub jointLimit: f32,
     /// How much of their motion the bones lose per second.
     #[og::default(0.6)]
     #[og::min(0)]

@@ -652,7 +652,7 @@ pub enum RagdollBoneShape {
 
 /// A ragdoll joint's angular degrees of freedom.
 pub enum RagdollJointKind {
-    /// Swing cone and twist about the bone axis.
+    /// Swing cone and twist about twistAxis.
     coneTwist,
     /// One angular degree of freedom about hingeAxis.
     hinge,
@@ -685,18 +685,20 @@ pub struct RagdollBoneDesc {
     pub mass: f32,
     /// Collider shape along the bone.
     pub shape: RagdollBoneShape,
-    /// Cone/twist about axis, or hinge about hingeAxis.
+    /// Cone/twist about twistAxis, or hinge about hingeAxis. In 2D all joints rotate about Z.
     pub jointKind: RagdollJointKind,
+    /// Cone's twist axis in the bone's rest-local frame. Zero uses the collider axis.
+    pub twistAxis: Vector3,
     /// Hinge axis in the bone's rest-local frame; required for a hinge.
     pub hingeAxis: Vector3,
-    /// Per-bone swing half-angle; zero disables the override and uses Ragdoll.jointLimit.
+    /// Cone half-angle; zero leaves swing unrestricted. Ignored for hinges and in 2D.
     #[og::min(0)]
     #[og::unit(rad)]
     pub swing: f32,
-    /// Least twist or hinge angle; both bounds zero disables the override.
+    /// Least twist or hinge angle from rest; both bounds zero leave rotation about this axis unrestricted.
     #[og::unit(rad)]
     pub twistMin: f32,
-    /// Greatest twist or hinge angle; both bounds zero disables the override.
+    /// Greatest twist or hinge angle from rest; both bounds zero leave rotation about this axis unrestricted.
     #[og::unit(rad)]
     pub twistMax: f32,
 }
@@ -873,7 +875,7 @@ pub struct RagdollSkinDesc {
     pub skin: u32,
 }
 
-/// Build a rest-pose rig from explicitly selected joints, parents first. Edit per-bone mass, shape and joint limits before setRagdollRig.
+/// Build a rest-pose rig from explicitly selected joints, parents first. Measurable humanoid joints use the animation rig's limits; other joints start unrestricted. Edit per-bone mass, shape and limits before setRagdollRig.
 #[og::returns("Refused for a skeleton that is not loaded or has no skin.")]
 pub fn ragdollRigFromSkeleton(
     /// The world.
