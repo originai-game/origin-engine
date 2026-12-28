@@ -37,7 +37,12 @@ fn grass_list_offset(i: u32, capacity: u32) -> u32 {
 fn grass_tones(b: GrassBlade, flow: vec2f) -> vec3f {
   let at = b.root.xz + grass.wind[0].time.zw;
   var tone = vec3f(0.0);
-  if (grass.variation.x > 0.0) { tone.x = patch_tone(at, grass.variation.z, grass.variation.x) - 1.0; }
+  if (grass.variation.x > 0.0) {
+    tone.x = patch_tone(at, grass.variation.z, grass.variation.x);
+    // The mottles a metre across and under are the blades themselves.
+    if (grass.history.z > 0.5) { tone.x *= sward_tone(sward_at(at, 0.65).x, grass.variation.x); }
+    tone.x = clamp(tone.x - 1.0, -1.0, 1.0);
+  }
   if (grass.variation.y > 0.0) { tone.y = grass_dryness(at, grass.variation.y, b.clump); }
   tone.z = clamp(length(flow) - grass.wind[0].dir.z, -1.0, 1.0);
   return tone;

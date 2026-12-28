@@ -9,9 +9,8 @@
 // (`cover_growth`), thinned by each cover's density map, each cover's
 // share (its chance times how much of the ground or the sky its growth
 // hides), and from them the mean colour of the ground's cover, of the
-// canopy over it, the canopy's height and its crowns' shape, how damp
-// and how dry the ground is, and from how far each stands in for its
-// copies.
+// canopy over it, the canopy's height and its crowns' shape, how damp the
+// ground is, and from how far each stands in for its copies.
 
 struct CoverFieldUpdate {
   to_terrain: mat4x4<f32>,  // the frame to the terrain's space
@@ -180,24 +179,18 @@ fn field_texel(id: vec3<u32>, groups: vec2<u32>, locate: bool) {
   // draw radius. Keep the coarser terrain's growth rules and colours.
   let fine = tile_ref(0u, s).fade;
   let year = LeafYear(update.year[0], update.year[1]);
-  // Damp and dry: the ground's moisture as the rules read it (og-cover
-  // rules.wgsl `cover_moisture`, under the canopy of every cover), and the
-  // ground dries in patches of two sizes.
   let world = vec2<f32>(w) * texel;
   let place = foliage_tree(vec3<f32>(world.x, 0.0, world.y));
-  let patches = 0.5 + 0.35 * grad_noise2(world / 160.0, 0x1d2c3b4au) + 0.2 * grad_noise2(world / 37.0, 0x5e6f7081u);
   let uv = (local + size * 0.5) / size;
   var ground = vec4<f32>(0.0);
-  var cured = vec3<f32>(0.0);
   var canopy = vec4<f32>(0.0);
   var tall = 0.0;
   var canopy_reach = 0.0;
   var aspect = 0.0;
   var copies = 0.0;
   var copies_reach = 0.0;
-  var dry_sum = 0.0;
   var root_sky = 0.0;
-  var dry_weight = 0.0;
+  var varies = 0.0;
   for (var i = 0u; i < update.rows.w; i++) {
     let row = &field_covers.covers[min(i, COVER_RULES - 1u)];
     let c = CoverFieldCover((*row).color, (*row).dry, (*row).shape, (*row).far, (*row).look);
@@ -220,19 +213,18 @@ fn field_texel(id: vec3<u32>, groups: vec2<u32>, locate: bool) {
         share *= min(0.25 * PI * tuft * tuft, 1.0);
       }
       // Blades: in their patches' tones (cover_blades.wgsl grass_color)
-      // while a texel resolves a patch, cured by the year and, over a dry
-      // ground, by their own dryness.
+      // while a texel resolves a patch, cured by the year and in the same
+      // drifts as the blades themselves, no less than their dry tips.
       let s = season_grass(0.5, place, c.shape.y, year);
-      dry_sum += c.dry.w * share;
-      dry_weight += share;
       let resolved = 1.0 - smoothstep(0.25, 1.0, texel / max(c.look.x, 0.1));
       let tone = patch_tone(world + 0.5 * texel, c.look.x, c.look.y * resolved);
-      var col = mix(c.color.rgb * tone, c.dry.rgb, s.turn);
+      let cured = max(grass_dry_share(world + 0.5 * texel, c.dry.w), 0.18 * c.dry.w);
+      var col = mix(c.color.rgb * tone, c.dry.rgb, max(s.turn, cured));
       col = mix(col, c.dry.rgb * vec3<f32>(0.72, 0.62, 0.52), s.brown);
       let open = share * (1.0 - ground.a);
       ground = vec4<f32>(ground.rgb + col * open, ground.a + open);
       root_sky += open * c.far.w;
-      cured += mix(c.dry.rgb, c.dry.rgb * vec3<f32>(0.72, 0.62, 0.52), s.brown) * open;
+      varies += open * c.look.y;
     } else if (c.shape.x < 1.5) {
       // Canopy: its leaves turn and fall with the year; bare crowns
       // still hold a share of the sky in their branches.
@@ -263,21 +255,13 @@ fn field_texel(id: vec3<u32>, groups: vec2<u32>, locate: bool) {
       // over past their reach.
       let open = share * (1.0 - ground.a);
       ground = vec4<f32>(ground.rgb + c.color.rgb * open, ground.a + open);
-      cured += c.color.rgb * open;
       copies += open;
       copies_reach += c.far.x * open;
     }
   }
   let moisture = f32(field_sites[slot].x) / 65536.0;
-  let base_dry = select(0.0, dry_sum / dry_weight, dry_weight > 0.0);
-  // The cover's dryness: its own, grown where the ground is dry and
-  // patchy, none where it is damp.
-  let dryness = clamp(base_dry * 2.4 * (1.0 - moisture) * patches, 0.0, 1.0);
-  // The ground's cover cures with it (premultiplied, as stored: the
-  // colours filter across a cover's edge without a dark rim).
-  ground = vec4<f32>(mix(ground.rgb, cured, dryness), ground.a);
   let per_canopy = 1.0 / max(canopy.a, 1e-6);
   let far = vec4<f32>(canopy_reach * per_canopy, aspect * per_canopy,
     copies / max(ground.a, 1e-6), copies_reach / max(copies, 1e-6));
-  field_write(dst, level, ground, canopy, vec4<f32>(tall, moisture, dryness, root_sky), far);
+  field_write(dst, level, ground, canopy, vec4<f32>(tall, moisture, varies, root_sky), far);
 }

@@ -146,7 +146,12 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   let bared = thatch * green * smoothstep(0.0, 0.08, blades);
   ground = mix(ground, luma(ground) * strewn, bared);
   let sward = mix(c.ground.rgb, luma(c.ground.rgb) * strewn, thatch);
-  o.albedo = mix(ground, sward * (1.0 + 0.22 * grain.x), low);
+  // The blades' own mottles, on past where they end.
+  var stand = vec3f(0.0);
+  if (blades > 0.0 && cover_view.look.x > 0.0) { stand = sward_at(at, footprint); }
+  // Between taller tufts shows the dead grass at their feet.
+  let worn = mix(vec3f(1.0), vec3f(1.18, 0.98, 0.74), clamp(-3.0 * stand.x * c.varies, 0.0, 1.0));
+  o.albedo = mix(ground, sward * worn * (1.0 + 0.22 * grain.x) * sward_tone(stand.x, c.varies), low);
   // The blades shade their own floor; a closed tree canopy admits diffuse
   // skylight plus canopy-bounced indirect light (~42% under full closure),
   // never crushing the floor by single-leaf albedo (~9%).
@@ -196,7 +201,8 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
       }
       let relief = tuft.yz - axis * dot(tuft.yz, axis);
       let visible = 1.0 - smoothstep(0.12, 0.42, footprint);
-      o.slope = weight * (0.12 * visible * relief + 0.32 * lay) * max(n.y, 0.0);
+      // Taller stands catch a low sun and shade what lies behind them.
+      o.slope = weight * (0.12 * visible * relief + 0.32 * lay + 0.45 * stand.yz) * max(n.y, 0.0);
       let exposed = meadow_sheen(length(lay) - wind.dir.z);
       let marks = 0.55 * fibres + 0.32 * visible * tuft.x - 0.16 * grain.x;
       o.albedo += c.ground.rgb * (weight * (marks + exposed));
