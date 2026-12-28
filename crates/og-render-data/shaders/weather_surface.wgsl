@@ -438,22 +438,29 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     o.hides = max(sand.cover, film * 0.6);
   }
 
-  // Mud: splashes that grow together, thick enough to hide what they lie on.
-  // It is the dust's earth packed: light meets more grains before it leaves,
-  // so it is darker and of a deeper colour, and the wet below darkens it as
-  // it does any.
+  // Mud: a film of the finest of it, as even as the spray it dries from, and
+  // over that splashes that grow together, thick enough to hide what they lie
+  // on. It is the dust's earth packed: light meets more grains before it
+  // leaves, so it is darker and of a deeper colour. Wet it is darker still,
+  // though not as stone is: its grains swim in the water, which hides none.
   if (OG_DEPOSITS && own && weather_own_mud.x > 0.0) {
     let fine = 1.0 - smoothstep(0.008, 0.03, footprint);
-    let spots = 0.5 + 1.7 * (weather_fbm(q * 9.0 + 5.0) * 0.55 + mix(0.5, weather_noise(q * 53.0 + 2.0), fine) * 0.45 - 0.5);
-    let mud = smoothstep(spots - 0.1, spots + 0.1, weather_own_mud.x * amount * 1.15 - 0.12);
+    let laid = weather_own_mud.x * amount;
+    let grain = mix(0.5, weather_noise(q * 53.0 + 2.0), fine);
+    let broad = weather_fbm(q * 9.0 + 5.0);
+    let spots = 0.5 + 1.7 * (broad * 0.55 + grain * 0.45 - 0.5);
+    let thick = smoothstep(spots - 0.1, spots + 0.1, laid * 1.15 - 0.12);
+    let film = 0.75 * laid * (0.55 + 0.6 * broad + 0.3 * (grain - 0.5));
+    let mud = max(thick, film);
     let clods = mix(0.5, weather_noise(q * 31.0 + 17.0), fine);
-    o.s.albedo = mix(o.s.albedo, pow(frame.weather_dust.rgb, vec3<f32>(1.7)) * (0.28 + 0.34 * clods), mud);
+    let earth = pow(frame.weather_dust.rgb, vec3<f32>(1.35)) * mix(1.0, 0.62 + 0.3 * clods, thick);
+    o.s.albedo = mix(o.s.albedo, earth, mud);
     o.s.metallic = mix(o.s.metallic, 0.0, mud);
     o.s.roughness = mix(o.s.roughness, 0.95, mud);
     o.s.f0 = mix(o.s.f0, vec3<f32>(0.04), mud);
-    o.n = normalize(mix(o.n, geo, mud * 0.35));
+    o.n = normalize(mix(o.n, geo, thick * 0.35));
     o.hides = mix(o.hides, 1.0, mud);
-    w.x = mix(w.x, max(w.x, weather_own_mud.y), mud);
+    w.x = mix(w.x, max(w.x, 0.6 * weather_own_mud.y), thick);
   }
 
   // Snow (weather_layers.wgsl snow_layer): a dusting on what moves, a
