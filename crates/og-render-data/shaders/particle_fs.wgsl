@@ -176,11 +176,11 @@ fn board_fx(in: ParticleOut, light_frag: vec2<f32>, depth_tested: bool, front: b
   var o = fx_covering(c.rgb, c.a);
   if (in.around.w > 1.5) {
     let dense = clamp(source.a / max(in.color.a, 1e-6), 0.0, 1.0);
-    return particle_debugged(fx_covering(mix(in.around.rgb, in.fx_b.rgb, dense), c.a), in.clip.xy);
+    return particle_debugged(fx_covering(mix(in.around.rgb, in.fx_b.rgb, mix(dense, 1.0, emitter.look.z)), c.a), in.clip.xy);
   }
   if (kind == FX_MEDIUM) {
     let lit = puff_lit(in);
-    let light = medium_light(lit.xyz, toward_eye(in.world), light_frag, emitter.look.y, 1.0 - source.a, puff_toward_sun(in.place.zw), lit.w, in.depth.y, u32(emitter.render.w), in.around);
+    let light = medium_light(lit.xyz, toward_eye(in.world), light_frag, emitter.look.y, emitter.look.z, 1.0 - source.a, puff_toward_sun(in.place.zw), lit.w, in.depth.y, u32(emitter.render.w), in.around);
     o = fx_covering(c.rgb * light, c.a);
   } else if (kind == FX_EMISSIVE) {
     o = fx_emissive(c, emitter.look);
@@ -198,7 +198,7 @@ fn mesh_fx(in: ParticleOut, front: bool) -> FxOut {
   if (kind == FX_SURFACE) {
     o = surface_look(in.clip.xy, in.world, n, c, emitter.look);
   } else if (kind == FX_MEDIUM) {
-    o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, emitter.look.y, 1.0 - source.a, 0.0, 0.0, 0.0, u32(emitter.render.w), in.around), c.a);
+    o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, emitter.look.y, emitter.look.z, 1.0 - source.a, 0.0, 0.0, 0.0, u32(emitter.render.w), in.around), c.a);
   } else if (kind == FX_EMISSIVE) {
     o = fx_emissive(c, emitter.look);
   }
