@@ -53,6 +53,38 @@ impl HashWriter {
     }
 }
 
+/// Parts of a hash that no order tells apart: the sum of each part's own hash.
+/// A type's number is the order a world first named it in, which a restore
+/// followed by another course of play changes and its state does not hold.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HashParts {
+    count: usize,
+    sum: u64,
+}
+
+impl HashParts {
+    /// Adds the part of type `layout_hash` that `write` writes.
+    #[inline]
+    pub fn add(&mut self, layout_hash: u64, write: impl FnOnce(&mut HashWriter)) {
+        let mut part = HashWriter::new();
+        part.write_u64(layout_hash);
+        write(&mut part);
+        self.count += 1;
+        self.sum = self.sum.wrapping_add(part.finish());
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    /// Writes how many parts there are and their sum.
+    #[inline]
+    pub fn write(&self, w: &mut HashWriter) {
+        w.write_length(self.count);
+        w.write_u64(self.sum);
+    }
+}
+
 impl Write for HashWriter {
     #[inline]
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
