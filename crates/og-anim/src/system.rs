@@ -603,7 +603,7 @@ pub(crate) struct Shared {
     /// How skeletons with an og.Gait stand, by asset.
     stances: BTreeMap<u64, gait::Stance>,
     /// The feet of humanoid skeletons, left and right, by asset.
-    feet: BTreeMap<u64, Option<[u32; 2]>>,
+    feet: BTreeMap<(u64, u32), Option<[u32; 2]>>,
     /// The chains og.Stroke beats, by asset.
     beaten: BTreeMap<u64, stroke::Chains>,
     /// The joint limits as last read, and what from.
@@ -790,7 +790,7 @@ impl Shared {
             .retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
         self.stances.retain(|&k, _| Some(k) != skeleton);
         self.beaten.retain(|&k, _| Some(k) != skeleton);
-        self.feet.retain(|&k, _| Some(k) != skeleton);
+        self.feet.retain(|&(k, _), _| Some(k) != skeleton);
         self.limited = None;
         write_cache(&self.twist_rigs).retain(|&k, _| Some(k) != skeleton);
         write_cache(&self.twist_roles).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
@@ -2306,23 +2306,43 @@ fn run(
     for &f in &foot_locks {
         feet.push((f.to_bits(), ctx.get(f)?));
     }
-    let named: BTreeSet<u64> = feet.iter().map(|(_, fl)| fl.skeleton).collect();
+    let mut explicit = BTreeSet::new();
+    for (_, fl) in &feet {
+        if let Some(&wi) = work_index.get(&fl.skeleton) {
+            let w = &work[wi];
+            if let Ok(node) = constraints::resolve_bone(w, &fl.bone, fl.foot, "og.FootLock.foot") {
+                explicit.insert((fl.skeleton, node));
+            }
+        }
+    }
     for w in work.iter().filter(|w| w.stride.is_none()) {
         let e = w.entity.to_bits();
-        if named.contains(&e) {
-            continue;
-        }
-        let Some(step_height) = (match &sh.environment {
+        let step_height = match &sh.environment {
             Some(env) => env.walks(ctx, w.entity)?,
             None => None,
-        }) else {
-            continue;
         };
-        let nodes = *(sh.feet.entry(w.skeleton.asset))
+        let gait = w
+            .graph
+            .filter(|g| g.weight > 0.)
+            .and_then(|g| sh.graphs.get(&g.asset))
+            .and_then(|asset| constraints::gait_speed(w, asset))
+            .is_some();
+        if !gait
+            && (step_height.is_none() || explicit.range((e, 0)..=(e, u32::MAX)).next().is_some())
+        {
+            continue;
+        }
+        let nodes = *(sh.feet.entry((w.skeleton.asset, w.skeleton.skin)))
             .or_insert_with(|| constraints::humanoid_feet(&w.asset, w.skeleton.skin));
         for (node, side) in nodes.into_iter().flatten().zip(FEET) {
+            if explicit.contains(&(e, node)) {
+                continue;
+            }
             let bone = Str64::new(&w.asset.nodes[node as usize].name)?;
-            let mut fl = constraints::walking(e, bone, step_height);
+            let mut fl = constraints::walking(e, bone, step_height.unwrap_or_default());
+            if gait {
+                fl.pelvis_drop = 0.06;
+            }
             fl.planted = sh.locks.get(&(e | side)).is_some_and(|l| l.down);
             feet.push((e | side, fl));
         }
