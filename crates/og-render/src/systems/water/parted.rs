@@ -30,10 +30,10 @@ const MOST: usize = 72;
 const FAR: f32 = 140.0;
 /// The drops a second of a full sheet and of what drips, and the longest
 /// either flies (s).
-const SHEET: f32 = 1500.0;
+const SHEET: f32 = 420.0;
 const SLAM: f32 = 2600.0;
-const VEILS: f32 = 3000.0;
-const CROWNS: f32 = 1100.0;
+const VEILS: f32 = 600.0;
+const CROWNS: f32 = 300.0;
 const DRIPS: f32 = 120.0;
 const FLIGHT: f32 = 1.3;
 const FALL: f32 = 0.45;
@@ -220,7 +220,7 @@ impl Parted {
             thrown: tick,
             back: tick + (flies / wakes.dt.max(1e-6)).round() as u64,
             at: from + velocity.xz() * flies,
-            round: 0.3 + 0.2 * velocity.length() * flies,
+            round: 0.3 + 0.12 * velocity.length() * flies,
             velocity,
             share: t.share,
             size: t.size,
@@ -442,17 +442,18 @@ fn throws(c: &WaterCut, middle: Vec2) -> impl Iterator<Item = Throw> + use<> {
         radius: 1.6 * wide,
         size,
     });
-    // What the tread carries leaves it some 40 degrees past the ground.
+    // What the tread carries higher the arch over it catches: the rest leaves low
+    // behind it.
     let tail = (wheel && c.rim.abs() > 2.0).then(|| {
         let forward = c.axis.perp() * c.rim.signum();
         let rim = c.rim.abs().min(16.0) * 0.8;
         Throw {
             kind: 2,
             from: (c.centre - forward * c.half.y).extend(level).xzy(),
-            velocity: (c.through.clamp_length_max(16.0) * 0.8 - forward * (0.77 * rim))
-                .extend(0.64 * rim)
+            velocity: (c.through.clamp_length_max(16.0) * 0.8 - forward * (0.94 * rim))
+                .extend(0.28 * rim)
                 .xzy(),
-            share: ((c.rim.abs() - 2.0) / 10.0).min(1.0) * full.min(0.7),
+            share: ((c.rim.abs() - 2.0) / 10.0).min(1.0) * full.min(0.4),
             radius: c.half.x.max(0.05),
             size: 0.8 * size,
         }
@@ -469,7 +470,7 @@ fn sheet(t: &Throw, share: f32, white: f32) -> ParticleEmitter {
     let (angle_degrees, slowest) = if t.kind < 2 {
         (7.0, 0.7)
     } else if t.kind == BOW {
-        (24.0, 0.6)
+        (12.0, 0.6)
     } else {
         (20.0, 0.35)
     };
@@ -482,9 +483,9 @@ fn sheet(t: &Throw, share: f32, white: f32) -> ParticleEmitter {
             radius: t.radius,
         },
         lifetime: [0.4 * flight, flight],
-        speed: [slowest * speed, 1.05 * speed],
+        speed: [slowest * speed, 1.2 * speed],
         look: spray(0.0),
-        size: [0.009 * t.size, 0.028 * t.size],
+        size: [0.012 * t.size, 0.036 * t.size],
         color: [1.0, 1.0, 1.0, 1.1 * white],
         // The water takes them, not their age.
         color_over_life: ColorCurve::constant([1.0; 4]),
@@ -492,7 +493,7 @@ fn sheet(t: &Throw, share: f32, white: f32) -> ParticleEmitter {
         drag: 0.2,
         wind: 0.3,
         noise: ParticleNoise {
-            strength: 0.5 * speed,
+            strength: 0.35 * speed,
             frequency: 1.6 / t.size,
             scroll: 0.2,
         },
@@ -501,18 +502,19 @@ fn sheet(t: &Throw, share: f32, white: f32) -> ParticleEmitter {
 }
 
 /// The water too fine to see its drops, thrown with those of `drops`: white
-/// where it leaves, drawn by the air into threads and clots that thin as they
-/// spread, which make one sheet of them that opens outwards.
+/// where it leaves, broad wisps drawn out along their flight and lie over each other, which
+/// make one sheet that opens outwards, thins and tears at its rim. The drops
+/// outrun it there.
 fn veil(drops: &ParticleEmitter, t: &Throw, share: f32, white: f32) -> ParticleEmitter {
     let rate = VEILS * share * t.fullest();
-    let size = t.size.max(0.5);
+    let size = t.size.max(0.8);
     ParticleEmitter {
         max_particles: (rate * FLIGHT).ceil() as u32,
         rate,
-        look: spray(0.35),
+        look: spray(0.25),
         lifetime: [0.35 * drops.lifetime[1], 0.85 * drops.lifetime[1]],
-        speed: [0.6 * drops.speed[0], 0.92 * drops.speed[1]],
-        size: [0.05 * size, 0.17 * size],
+        speed: [0.7 * drops.speed[0], 0.78 * drops.speed[1]],
+        size: [0.14 * size, 0.36 * size],
         size_over_life: Curve::new(&[(0.0, 0.5), (0.4, 1.3), (1.0, 2.2)]),
         color: [1.0, 1.0, 1.0, 0.5 * white],
         color_over_life: ColorCurve::new(&[
@@ -524,11 +526,11 @@ fn veil(drops: &ParticleEmitter, t: &Throw, share: f32, white: f32) -> ParticleE
         drag: 0.9,
         wind: 0.6,
         noise: ParticleNoise {
-            strength: 1.2 * t.velocity.length(),
-            frequency: 1.2 / size,
+            strength: 0.25 * t.velocity.length(),
+            frequency: 0.7 / size,
             scroll: 0.3,
         },
-        align: ParticleAlign::Velocity { stretch: 0.03 },
+        align: ParticleAlign::Velocity { stretch: 0.09 },
         soft_distance: 0.2,
         ..drops.clone()
     }
