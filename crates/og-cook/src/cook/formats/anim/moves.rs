@@ -732,12 +732,7 @@ impl Move {
                         }
                         let reach = at(hip).distance(at(knee)) + at(knee).distance(at(foot));
                         let d = model[hip as usize].translation - model[h].translation + center - p;
-                        center.y -= (d.y
-                            - (reach * reach - d.with_y(0.).length_squared())
-                                .max(0.)
-                                .sqrt())
-                        .max(0.)
-                            * a.balance;
+                        center.y -= og_anim::support_drop(d, reach, Vec3::Y).max(0.) * a.balance;
                     }
                 }
                 if let [first, ..] = support.as_slice() {

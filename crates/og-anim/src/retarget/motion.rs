@@ -1323,9 +1323,7 @@ impl PreparedRetarget {
                 let v = goals[side] - a;
                 if v.length() > reach {
                     // The hips at a + d·y reach the goal: |v - d·y| = reach.
-                    let disc = v.y * v.y - (v.length_squared() - reach * reach);
-                    let d = if disc >= 0.0 { v.y + disc.sqrt() } else { v.y };
-                    drop = drop.min(d);
+                    drop = drop.min(-crate::ik::support_drop(v, reach, Vec3::NEG_Y));
                 }
             }
             if drop < 0.0 {
@@ -1404,22 +1402,13 @@ fn solve_leg(
         return;
     }
     let dir = to / dist;
-    let (reach_min, reach_max) = ((l1 - l2).abs(), l1 + l2);
-    let d = dist.clamp(reach_min + 1e-6, reach_max - 1e-6).max(1e-6);
-    let mut bend = hint - dir * hint.dot(dir);
-    if bend.length_squared() < 1e-12 {
-        let axis = if dir.z.abs() < 0.9999 {
-            Vec3::Z
-        } else {
-            Vec3::Y
-        };
-        bend = axis - dir * dir.dot(axis);
-    }
-    let bend = bend / bend.length();
-    let x = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d);
-    let h = (l1 * l1 - x * x).max(0.0).sqrt();
-    let knee = a + dir * x + bend * h;
-    let tip = a + dir * d;
+    let fallback = if dir.z.abs() < 0.9999 {
+        Vec3::Z
+    } else {
+        Vec3::Y
+    };
+    let [_, knee, tip] =
+        crate::ik::two_bone_positions(a, [l1, l2], dir, dist, hint, fallback, 1e-6);
     let r_up = unit(rotation_arc(b - a, knee - a) * mt[up].rotation);
     set_model_rotation(target, pt, mt, up, r_up);
     let mt2 = model(target, pt);

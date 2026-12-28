@@ -68,7 +68,7 @@ pub use graph::{
 pub use graph2d::SpriteGraph;
 pub use ik::{
     IkResult, chain as ik_chain, fabrik, fabrik_with_scratch, look_at, look_at_with_scratch,
-    two_bone, two_bone_with_scratch,
+    support_drop, two_bone, two_bone_with_scratch,
 };
 pub use move_solve::{Limb, MoveGoal, MoveMiss, MoveRig, MoveTwists, move_clip, solve_move_tick};
 pub use move_track::{
