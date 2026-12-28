@@ -1,6 +1,11 @@
 use super::*;
 
 impl ScatterRenderer {
+    pub(crate) fn placement_bytes(&self) -> u64 {
+        self.place.as_ref().map_or(0, |p| p.bytes())
+            + 4 * self.counting.load(std::sync::atomic::Ordering::Relaxed) as u64
+    }
+
     /// After the frame's submit: maps the counts the cull copied.
     pub(crate) fn after_submit(&mut self) {
         if let Some(cull) = &mut self.cull {
@@ -182,6 +187,7 @@ impl ScatterRenderer {
                 .compute
                 .then(|| crate::cover_place::CoverPlace::new(device, p.growth)),
             placed_chunks: Vec::new(),
+            counting: Default::default(),
         }
     }
 }

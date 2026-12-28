@@ -866,6 +866,28 @@ struct Front {
 }
 
 impl ScatterCull {
+    pub(crate) fn memory(&self) -> [u64; 4] {
+        [
+            self.pool.pages.iter().map(|p| p.0.size()).sum(),
+            self.pages.iter().map(|p| p.0.size()).sum(),
+            self.items.size() + self.view.size(),
+            self.draws.size()
+                + self
+                    .counts
+                    .slots
+                    .iter()
+                    .map(|s| s.buffer.size())
+                    .sum::<u64>(),
+        ]
+    }
+
+    fn forget_bindings(&mut self) {
+        self.shared_groups.clear();
+        if let Some(front) = &mut self.front {
+            front.groups.clear();
+        }
+    }
+
     pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue, per_draw: bool) -> ScatterCull {
         let cs = wgpu::ShaderStages::COMPUTE;
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
@@ -1162,6 +1184,8 @@ impl ScatterCull {
         self.history.clear();
         let n = items.len() as u64;
         if n == 0 {
+            self.forget_bindings();
+            self.pages.clear();
             return Vec::new();
         }
         // Started once a scene has a scatter (`Self::start`), here at the
@@ -1184,6 +1208,7 @@ impl ScatterCull {
             )
         };
         if self.item_cap < n {
+            self.forget_bindings();
             self.item_cap = headroom(n);
             self.items = make(
                 "scatter cull items",
@@ -1221,11 +1246,20 @@ impl ScatterCull {
         };
         let limit = page_copies(&device.limits());
         let (placed, used) = paginate((0..items.len()).map(|k| u64::from(span(k))), limit);
+        if self.pages.len() > used.len() {
+            self.forget_bindings();
+            self.pages.truncate(used.len());
+        }
         for (p, &need) in used.iter().enumerate() {
             let need = need.max(1);
-            if self.pages.get(p).is_some_and(|&(_, cap)| cap >= need) {
+            if self
+                .pages
+                .get(p)
+                .is_some_and(|&(_, cap)| cap >= need && cap <= (need * 4).max(65536))
+            {
                 continue;
             }
+            self.forget_bindings();
             let cap = headroom(need).min(limit);
             let page = make("scatter cull list", cap * COPY_BYTES, Self::list_usage());
             match self.pages.get_mut(p) {

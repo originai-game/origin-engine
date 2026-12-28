@@ -1112,4 +1112,6 @@ pub(crate) struct ScatterRenderer {
     /// the order of their jobs.
     place: Option<crate::cover_place::CoverPlace>,
     placed_chunks: Vec<ChunkKey>,
+    /// Chunks awaiting a placement count, including earlier submissions.
+    counting: Arc<std::sync::atomic::AtomicUsize>,
 }

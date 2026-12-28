@@ -452,7 +452,19 @@ impl Renderer {
         .chain(&self.reflections.reflection_light_tables)
         .map(wgpu::Buffer::size)
         .sum::<u64>();
+        let scatter = self.world.scatter.get();
+        let [pool, lists, items, draws] = scatter
+            .and_then(|s| s.cull.as_ref())
+            .map_or([0; 4], |c| c.memory());
         let buffers = [
+            ("scatter chunks", pool),
+            ("scatter lists", lists),
+            ("scatter items", items),
+            ("scatter draws and counts", draws),
+            (
+                "scatter placement",
+                scatter.map_or(0, |s| s.placement_bytes()),
+            ),
             ("frame buffers", frame_buffers + crowd.buffers),
             (
                 "culling",

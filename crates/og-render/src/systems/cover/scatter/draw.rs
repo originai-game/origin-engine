@@ -111,14 +111,30 @@ impl ScatterRenderer {
                 queries.push((name, q0..encoder.used()));
             }
         };
+        let q0 = encoder.used();
+        self.place_chunks(device, encoder, terrain_draws);
+        timed("cover: place", q0, encoder);
+        let Some(cull) = &mut self.cull else {
+            return queries;
+        };
+        let q0 = encoder.used();
+        cull.encode(device, queue, encoder, view, textures);
+        timed("cull: scatter", q0, encoder);
+        queries
+    }
+
+    pub(super) fn place_chunks(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut crate::Encoder,
+        terrain_draws: &[impl GroundDraw],
+    ) {
         if let Some(place) = &mut self.place
             && place.pending()
         {
-            let q0 = encoder.used();
             place.encode(device, encoder, terrain_draws);
             // Not as it is planned: a frame left then has placed nothing.
             self.planted |= !place.pending();
-            timed("cover: place", q0, encoder);
             // A placed chunk never changes in place. Read its instance count
             // once, without waiting, so empty ground costs no further draws
             // and sparse chunks need only their actual size in the cull list.
@@ -144,6 +160,8 @@ impl ScatterRenderer {
                 counts.push(c.placed.as_ref().unwrap().copies.clone());
             }
             let mapped = read.clone();
+            let counting = self.counting.clone();
+            counting.fetch_add(counts.len(), std::sync::atomic::Ordering::Relaxed);
             encoder.map_buffer_on_submit(&read, wgpu::MapMode::Read, .., move |result| {
                 if result.is_ok()
                     && let Ok(data) = mapped.slice(..).get_mapped_range()
@@ -154,15 +172,9 @@ impl ScatterRenderer {
                     drop(data);
                     mapped.unmap();
                 }
+                counting.fetch_sub(counts.len(), std::sync::atomic::Ordering::Release);
             });
         }
-        let Some(cull) = &mut self.cull else {
-            return queries;
-        };
-        let q0 = encoder.used();
-        cull.encode(device, queue, encoder, view, textures);
-        timed("cull: scatter", q0, encoder);
-        queries
     }
 
     /// World bounding spheres of all shadow-casting scatter chunks and model
