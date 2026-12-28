@@ -36,9 +36,14 @@ fn behind_front(src: u32, card: bool) -> bool {
   let lo = vec2u(clamp(floor(box.lo) - 1.0, vec2f(0.0), last)) / 4u;
   let hi = vec2u(clamp(floor(box.hi) + 1.0, vec2f(0.0), last)) / 4u;
   if (any(hi - lo > vec2u(48u))) { return false; }
-  for (var y = lo.y; y <= hi.y; y++) {
-    for (var x = lo.x; x <= hi.x; x++) {
-      if (hiz_front_far(vec2u(x,y)) >= near) { return false; }
+  // Overlap the last blocks rather than testing outside the rectangle.
+  // A full block always has a second pixel, even at a partial screen edge.
+  let step = select(1u, 4u, all(hi - lo >= vec2u(3u)));
+  let end = hi - (step - 1u);
+  for (var y = lo.y; y <= hi.y; y += step) {
+    for (var x = lo.x; x <= hi.x; x += step) {
+      let tile = min(vec2u(x,y), end);
+      if (hiz_front_far(tile, step == 4u) >= near) { return false; }
     }
   }
   return true;

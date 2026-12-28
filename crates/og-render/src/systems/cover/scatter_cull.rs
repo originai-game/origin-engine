@@ -1357,7 +1357,8 @@ impl ScatterCull {
         });
         p.set_pipeline(&front.reduce);
         p.set_bind_group(0, &bg, &[]);
-        p.dispatch_workgroups(size.width.div_ceil(32), size.height.div_ceil(32), 1);
+        // scatter_front.wgsl writes 13 by 5 tiles of four pixels per axis.
+        p.dispatch_workgroups(size.width.div_ceil(52), size.height.div_ceil(20), 1);
         p.set_pipeline(&front.compact);
         for (d, g) in self.dispatches.iter().zip(&front.groups) {
             p.set_bind_group(0, g, &[]);
