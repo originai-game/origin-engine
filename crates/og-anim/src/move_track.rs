@@ -116,6 +116,8 @@ pub struct FootFacts {
     /// each plant began: as the clip travels, and with the root pinned.
     pub slip: f32,
     pub slip_in_place: f32,
+    pub slip_tick: u32,
+    pub slip_in_place_tick: u32,
 }
 
 /// One arm over a move.
@@ -334,7 +336,7 @@ impl MoveTrack {
             let foot = &mut f.feet[side];
             // Where the running plant began, as the clip travels and pinned.
             let mut plant: Option<[Vec3; 2]> = None;
-            for tick in t {
+            for (i, tick) in t.iter().enumerate() {
                 if !tick.planted[side] {
                     plant = None;
                     continue;
@@ -342,8 +344,14 @@ impl MoveTrack {
                 foot.planted += 1;
                 let here = [tick.feet[side], tick.feet[side] - tick.root].map(|p| p.with_y(0.0));
                 let from = *plant.get_or_insert(here);
-                foot.slip = foot.slip.max(here[0].distance(from[0]));
-                foot.slip_in_place = foot.slip_in_place.max(here[1].distance(from[1]));
+                let slip = here[0].distance(from[0]);
+                let pinned = here[1].distance(from[1]);
+                if slip > foot.slip || foot.planted == 1 {
+                    (foot.slip, foot.slip_tick) = (slip, i as u32);
+                }
+                if pinned > foot.slip_in_place || foot.planted == 1 {
+                    (foot.slip_in_place, foot.slip_in_place_tick) = (pinned, i as u32);
+                }
             }
             let arm = &mut f.arms[side];
             let mut bent = Vec3::ZERO;
