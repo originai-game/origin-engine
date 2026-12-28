@@ -32,3 +32,7 @@ pub const abilities: List<System> = value;
 /// The cast system: og.cast (each cast's start, flight and landing, with og.CastHit). Idle without those records. Usage: `systems: [...og.systems.cast, ...yours]`.
 #[og::value]
 pub const cast: List<System> = value;
+
+/// The exhaust system: og.exhaust (each og.Exhaust's flame under throttle and its pops). Idle without that record. Usage: `systems: [...og.systems.exhaust, ...yours]`.
+#[og::value]
+pub const exhaust: List<System> = value;

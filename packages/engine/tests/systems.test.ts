@@ -1048,3 +1048,41 @@ export default file.timeline({ name: "Cutscene", duration: 0.5, tracks: [
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("og.exhaust burns under full throttle at high revs, and pops as the driver lifts off or shifts", () => {
+  // Hung in the air, so that the revs are what the test makes them.
+  const car = (vehicle: object, speed: number) => {
+    const engine = start(
+      og.game({
+        systems: [...og.systems.exhaust],
+        start(world: World) {
+          const e = must(world.spawn({ name: "car", position: { x: 0, y: 50, z: 0 } }));
+          must(world.insert(e, og.RigidBody, { mass: 1200, gravityScale: 0 }));
+          must(world.insert(e, og.Collider, { shape: "box" }));
+          must(world.insert(e, og.Velocity, { linear: { x: 0, y: 0, z: speed } }));
+          must(world.insert(e, og.Vehicle, { aeroDrag: 0, ...vehicle }));
+          must(world.insert(must(world.spawn({ name: "pipe", parent: e })), og.Exhaust, { rest: 0.1 }));
+        },
+      }),
+    );
+    return (fields: object, ticks: number) => {
+      must(engine.world.set(engine.world.find("car") as Entity, og.Vehicle, fields));
+      expect(engine.advance(ticks).ok).toBeTrue();
+      const { lit, pops } = must(engine.world.get(engine.world.find("pipe") as Entity, og.Exhaust));
+      return { lit, pops };
+    };
+  };
+  const fast = car({ maxSpeed: 40 }, 32);
+  expect(fast({ throttle: 0.5 }, 4)).toEqual({ lit: 0, pops: 0 });
+  // Lifting off after no pull is silent; after one it pops once.
+  expect(fast({ throttle: 0 }, 4)).toEqual({ lit: 0, pops: 0 });
+  expect(fast({ throttle: 1 }, 4)).toEqual({ lit: 1, pops: 0 });
+  expect(fast({ throttle: 0 }, 30)).toEqual({ lit: 0, pops: 1 });
+  const slow = car({ maxSpeed: 40 }, 8);
+  expect(slow({ throttle: 1 }, 4)).toEqual({ lit: 0, pops: 0 });
+  expect(slow({ throttle: 0 }, 4)).toEqual({ lit: 0, pops: 0 });
+  // A manual gearbox at the top of its revs: each change of gear pops.
+  const geared = car({ model: "drivetrain", automatic: false, engineInertia: 0.1, clutchStrength: 600, gear: 1 }, 0);
+  expect(geared({ throttle: 1 }, 120)).toEqual({ lit: 1, pops: 0 });
+  expect(geared({ gear: 2 }, 2).pops).toBe(1);
+});

@@ -760,6 +760,12 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: CAST[1],
         enable: |_, _| Ok(()),
     },
+    // og.systems.exhaust's record, which ships in TypeScript
+    // (packages/engine/src/systems/exhaust.ts).
+    Lazy {
+        name: "og.Exhaust",
+        enable: |_, _| Ok(()),
+    },
     // og.physics and og.play send the event and count in the resource (TOGETHER).
     Lazy {
         name: og_physics::SurfaceContact::NAME,
