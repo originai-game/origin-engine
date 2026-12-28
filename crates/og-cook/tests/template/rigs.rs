@@ -6,29 +6,34 @@ fn graph_checks_rest_ancestors_before_directly_mixing_clips() {
     crate::init_project(&root);
     std::fs::create_dir_all(root.join("assets")).unwrap();
     std::fs::create_dir_all(root.join("content")).unwrap();
-    let rig = |name: &str, x: f32| {
+    let rig = |name: &str, length: f32| {
+        let other = name == "b";
         let scene = serde_json::json!({"asset":{"version":"2.0"}, "scene":0,
-            "scenes":[{"nodes":[0]}], "nodes":[{"name":"arm","children":[1],"translation":[x,0,0]}, {"name":"hand"}]});
+            "scenes":[{"nodes":[0]}], "skins":[{"joints":[2,3,4]}], "nodes":[
+                {"name":if other {"Export"} else {"Scene"},"children":[1],"translation":[if other {0.2} else {0.0},0,0]},
+                {"name":if other {"Armature.001"} else {"Armature"},"children":[2],"translation":[if other {-0.2} else {0.0},0,0]},
+                {"name":"hips","children":[3]},
+                {"name":"spine_01","children":[4],"translation":[0,length,0]}, {"name":"hand"}]});
         std::fs::write(root.join(format!("assets/{name}.gltf")), scene.to_string()).unwrap();
     };
     for name in ["a", "b"] {
-        rig(name, 0.);
+        rig(name, 0.2);
         std::fs::write(root.join(format!("content/{name}.ts")), r#"import {file} from '@origingame/engine/author';
             export default file.import({kind:'model',source:'assets/NAME.gltf',animation:{clips:[{name:'reach',channels:[{node:'hand',path:'translation',keys:[{time:0,values:[1,0,0]},{time:1,values:[2,0,0]}]}]}]}});"#.replace("NAME", name)).unwrap();
     }
     std::fs::write(root.join("content/pair.ts"), r#"import {file,ref} from '@origingame/engine/author';
         export default file.animgraph({bindings:[{name:'a',source:ref('base/a'),clip:'reach'},{name:'b',source:ref('base/b'),clip:'reach'}],
           motions:{a:{kind:'clip',clip:'a'},b:{kind:'clip',clip:'b'}},layers:[{name:'body',entry:'a',states:[{name:'a',motion:'a'},{name:'b',motion:'b'}]}]});"#).unwrap();
-    rig("b", 0.000009);
+    rig("b", 0.2001);
     let report = cook_project(&root, &CookOptions::default()).unwrap();
     assert!(report.ok(), "{:?}", report.errors());
-    rig("b", 0.000011);
+    rig("b", 0.225);
     let errors = cook_project(&root, &CookOptions::default())
         .unwrap()
         .errors()
         .join(" ");
     assert!(
-        errors.contains("'arm'") && errors.contains("animation.libraries"),
+        errors.contains("'spine_01'") && errors.contains("animation.libraries"),
         "{errors}"
     );
 }
