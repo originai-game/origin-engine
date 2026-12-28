@@ -23,8 +23,7 @@ use std::collections::BTreeMap;
 pub(crate) const ROADS: &str = "roads";
 /// The derived output that holds their collider's mesh.
 pub(crate) const ROADS_COLLISION: &str = "roads-collision";
-/// The terrain's heights on a lattice from its (-x, -z) corner, and the
-/// metres from that corner to its centre.
+/// The terrain's [`heights`] with the roads over them.
 struct Laid {
     lattice: Lattice,
     height: Field<f32>,
@@ -35,28 +34,35 @@ struct Laid {
     stone: Vec<Option<wire::StoneBridgeDesc>>,
 }
 
+/// The terrain's heights on a lattice from its (-x, -z) corner, and the
+/// metres from that corner to its centre.
+pub(super) fn heights(f: &terrain::Field) -> (Lattice, Field<f32>, [f64; 2]) {
+    let spacing = [
+        f64::from(f.size[0]) / f64::from(f.columns - 1).max(1.0),
+        f64::from(f.size[1]) / f64::from(f.rows - 1).max(1.0),
+    ];
+    let height = Field {
+        region: Region {
+            start: [0, 0],
+            size: [f.columns, f.rows],
+            halo: 0,
+        },
+        data: f.heights.clone(),
+    };
+    let half = [f64::from(f.size[0]) * 0.5, f64::from(f.size[1]) * 0.5];
+    (Lattice { spacing }, height, half)
+}
+
 impl Laid {
     fn of(f: &terrain::Field) -> Result<Laid, String> {
         let settled =
             f.settled.as_ref().filter(|t| !t.roads.is_empty()).ok_or(
                 "scatter roads: the projected terrain has no roads stage that laid a road",
             )?;
-        let spacing = [
-            f64::from(f.size[0]) / f64::from(f.columns - 1).max(1.0),
-            f64::from(f.size[1]) / f64::from(f.rows - 1).max(1.0),
-        ];
-        let half = [f64::from(f.size[0]) * 0.5, f64::from(f.size[1]) * 0.5];
-        let region = Region {
-            start: [0, 0],
-            size: [f.columns, f.rows],
-            halo: 0,
-        };
+        let (lattice, height, half) = heights(f);
         Ok(Laid {
-            lattice: Lattice { spacing },
-            height: Field {
-                region,
-                data: f.heights.clone(),
-            },
+            lattice,
+            height,
             half,
             pavement: Pavement::new(
                 (settled.roads.iter())
@@ -136,10 +142,10 @@ pub(super) fn ruts(f: &terrain::Field) -> Result<Option<Ruts>, String> {
 
 /// The copies `roads.along` lays along every road, about the terrain's
 /// centre; `kind` checks each layer's kind against the scatter's.
-pub(super) fn along<T>(
+pub(super) fn along(
     f: &terrain::Field,
     roads: &ScatterRoads,
-    kind: &dyn Fn(u32) -> Result<T, String>,
+    kind: &dyn Fn(u32) -> Result<(), String>,
 ) -> Result<Vec<spline::Laid>, String> {
     let rules = roads.along.as_deref().unwrap_or_default();
     if rules.is_empty() {
