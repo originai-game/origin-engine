@@ -187,7 +187,7 @@ fn text(parts: &Value) -> String {
         }
     }
     let mut out = String::from(
-        "From src/ and content/, not pixels. For gaps in the picture, use your own entity and variable names.\n",
+        "From src/, content/ and lib/, not pixels. For gaps in the picture, use your own entity and variable names.\n",
     );
     for (title, lines) in [
         ("Not named in source", rest),
