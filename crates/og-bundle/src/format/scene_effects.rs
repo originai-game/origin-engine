@@ -201,7 +201,7 @@ pub mod joint_shapes {
     /// Where the bone's rest direction (x, y, z) points.
     pub const DIRECTIONS: u32 = 1;
     /// Samples a joint has at most.
-    pub const MOST: usize = 16;
+    pub const MOST: usize = 18;
 }
 
 row!(

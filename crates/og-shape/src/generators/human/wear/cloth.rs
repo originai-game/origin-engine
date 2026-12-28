@@ -24,8 +24,9 @@ const BAND: f64 = 0.8;
 
 /// Where cloth's shapes for a thigh are sampled: degrees forward and out. A
 /// hem that a thigh lifts does not turn with it, so these lie closer together
-/// than the body's, and to both sides: a run brings its thighs inward.
-const THIGHS: [(f64, f64); 15] = [
+/// than the body's, and to both sides: a run brings its thighs inward, a
+/// crouch swings them out.
+const THIGHS: [(f64, f64); 18] = [
     (25.0, 0.0),
     (45.0, 0.0),
     (60.0, 0.0),
@@ -39,6 +40,9 @@ const THIGHS: [(f64, f64); 15] = [
     (0.0, 45.0),
     (80.0, 45.0),
     (90.0, 9.0),
+    (55.0, 22.0),
+    (75.0, 22.0),
+    (95.0, 22.0),
     (110.0, 5.0),
     (125.0, 10.0),
 ];
