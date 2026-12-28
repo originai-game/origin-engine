@@ -811,6 +811,11 @@ pub struct FrameStats {
     /// thread (0 on the web, which times none). A lit feature turned on
     /// after the first frame never costs one.
     pub compile_wait_us: u32,
+    /// The part of `compile_wait_us` only a scripted frame spends: it waits
+    /// for the exact pipelines its picture needs, where a display frame
+    /// draws with a ready variant or leaves the draw to a later frame (0 in
+    /// a display frame and in a renderer's first, which waits on every host).
+    pub script_wait_us: u32,
     /// Microseconds the frame's thread was blocked on the display's
     /// swapchain, with a clock: acquiring the surface's texture and
     /// presenting it. A queue the GPU has not emptied (Fifo behind a late

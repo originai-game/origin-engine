@@ -49,6 +49,8 @@ pub enum Priority {
 #[cfg(not(target_arch = "wasm32"))]
 static WAITED_US: AtomicU64 = AtomicU64::new(0);
 #[cfg(not(target_arch = "wasm32"))]
+static SKIPPABLE_US: AtomicU64 = AtomicU64::new(0);
+#[cfg(not(target_arch = "wasm32"))]
 static CONFIGURED_WORKERS: AtomicUsize = AtomicUsize::new(0);
 #[cfg(not(target_arch = "wasm32"))]
 static GLOBAL_STARTED: AtomicU32 = AtomicU32::new(0);
@@ -58,14 +60,21 @@ static GLOBAL_FINISHED: AtomicU32 = AtomicU32::new(0);
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn record_waited_us(us: u64) {
     WAITED_US.fetch_add(us, Ordering::Relaxed);
+    if crate::deferred::skippable() {
+        SKIPPABLE_US.fetch_add(us, Ordering::Relaxed);
+    }
 }
 
-/// Microseconds spent waiting on worker compiles since the previous call.
-pub fn take_waited_us() -> u64 {
+/// Microseconds spent waiting on compiles since the previous call: in all,
+/// and in passes where a frame that does not wait draws on without.
+pub fn take_waited_us() -> (u64, u64) {
     #[cfg(not(target_arch = "wasm32"))]
-    return WAITED_US.swap(0, Ordering::Relaxed);
+    return (
+        WAITED_US.swap(0, Ordering::Relaxed),
+        SKIPPABLE_US.swap(0, Ordering::Relaxed),
+    );
     #[cfg(target_arch = "wasm32")]
-    0
+    (0, 0)
 }
 
 /// Overrides the worker thread count used when the global pool starts
