@@ -159,12 +159,12 @@ pub(super) fn along(p: DVec2, a: DVec2, b: DVec2) -> (f64, f64) {
     (t, (p - a - e * t).length())
 }
 
-/// The head's vertex groups as soft shapes in uv.
+/// Parts of the head's skin as soft shapes in uv.
 pub(super) struct Regions {
     corners: Vec<DVec3>,
     faces: Vec<[u32; 3]>,
-    /// The groups all three of a face's corners are in.
-    within: Vec<u64>,
+    /// Each face's vertices of the head.
+    of: Vec<[u32; 3]>,
 }
 
 impl Regions {
@@ -173,43 +173,36 @@ impl Regions {
 
     pub fn new(m: &Model) -> Self {
         let skin = m.head_groups.mask("skin");
-        let (mut corners, mut within) = (Vec::new(), Vec::new());
+        let (mut corners, mut of) = (Vec::new(), Vec::new());
         for (t, uvs) in m.head_triangles.iter().zip(m.head_uvs.as_chunks::<3>().0) {
-            let all = t
-                .iter()
-                .fold(u64::MAX, |g, &i| g & m.head_groups.bits[i as usize]);
-            if all & skin == 0 {
+            if m.head_groups.shared(t) & skin == 0 {
                 continue;
             }
-            within.push(all);
+            of.push(*t);
             corners.extend(uvs.map(|[u, v]| {
                 DVec3::new(f64::from(u), 1.0 - f64::from(v), 0.0) * Self::SIDE as f64
             }));
         }
-        let faces = (0..within.len() as u32)
+        let faces = (0..of.len() as u32)
             .map(|k| [3 * k, 3 * k + 1, 3 * k + 2])
             .collect();
-        Self {
-            corners,
-            faces,
-            within,
-        }
+        Self { corners, faces, of }
     }
 
-    /// 1 inside any of the groups in `mask`, softened over `sigma`.
-    pub fn soft(&self, mask: u64, sigma: f64) -> Plane {
+    /// 1 on the faces `inside` picks by their vertices, softened over `sigma`.
+    pub fn soft(&self, inside: impl Fn(&[u32; 3]) -> bool, sigma: f64) -> Plane {
         let faces: Vec<[u32; 3]> = self
             .faces
             .iter()
-            .zip(&self.within)
-            .filter(|(_, g)| *g & mask != 0)
+            .zip(&self.of)
+            .filter(|(_, t)| inside(t))
             .map(|(f, _)| *f)
             .collect();
         let drawn = raster::draw(&faces, Self::SIDE, Self::SIDE, |i| self.corners[i as usize]);
-        let inside = |f: &u32| f32::from(*f != u32::MAX);
+        let covered = |f: &u32| f32::from(*f != u32::MAX);
         Plane {
             side: Self::SIDE,
-            values: drawn.face.iter().map(inside).collect(),
+            values: drawn.face.iter().map(covered).collect(),
         }
         .blur(sigma)
     }

@@ -55,6 +55,12 @@ impl Groups {
     pub fn mask(&self, name: &str) -> u64 {
         1 << place(&self.names, name)
     }
+
+    /// The sets all of a face's corners are in.
+    pub(super) fn shared(&self, face: &[u32; 3]) -> u64 {
+        face.iter()
+            .fold(u64::MAX, |g, &i| g & self.bits[i as usize])
+    }
 }
 
 /// Where a name is that [`Model::check`] found; one the generator reads and
@@ -304,9 +310,7 @@ impl Model {
     pub(super) fn body_faces(&self) -> impl Iterator<Item = [u32; 3]> {
         let (skin, head) = (self.groups.mask("skin"), self.groups.mask("head"));
         self.triangles.iter().copied().filter(move |t| {
-            let g = t
-                .iter()
-                .fold(u64::MAX, |g, &i| g & self.groups.bits[i as usize]);
+            let g = self.groups.shared(t);
             g & skin != 0 && g & head == 0
         })
     }
