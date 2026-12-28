@@ -32,7 +32,7 @@ struct Style {
   color_keys: u32,
   // 0: stretched over the length, else the length of one repeat
   tile: f32,
-  textured: u32,
+  flags: u32,          // every point's (StripPoint): 4 when textured, the exposure weight
   pad0: u32,
   pad1: u32,
   width: array<vec4<f32>, 8>,    // x: time, y: width
@@ -45,7 +45,7 @@ struct StripPoint {
   width: f32,
   color: vec4<f32>,
   u: f32,
-  flags: u32,          // 1: has a point before, 2: after, 4: textured
+  flags: u32,          // 1: has a point before, 2: after, 4: textured, bits 8 to 15: the exposure weight
   life: f32,           // 0 at the head, 1 at the tail (an effect material's life)
   seed: u32,
 };
@@ -210,9 +210,8 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   var o = 0u;
   if (kept >= 2u && job.out_count >= 2u) {
-    let tex = select(0u, 4u, s.textured != 0u);
     let span = max(total, 1e-6);
-    write_point(job, s, 0u, drawn, 0.0, span, tex | 2u);
+    write_point(job, s, 0u, drawn, 0.0, span, s.flags | 2u);
     o = 1u;
     var along = 0.0;
     prev = drawn;
@@ -230,7 +229,7 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
         along += d;
         prev = p;
         let more = select(0u, 2u, o + 1u < kept);
-        write_point(job, s, o, p, along, span, tex | 1u | more);
+        write_point(job, s, o, p, along, span, s.flags | 1u | more);
         o += 1u;
       }
     }

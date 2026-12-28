@@ -30,8 +30,8 @@
 struct RibbonIn {
   @location(0) position_v: vec4<f32>,
   @location(1) color: vec4<f32>,
-  // x: u, y: 1 when textured plus the end cap (0 to 0.5), z: life along
-  // the strip, w: random bits (24)
+  // x: u, y: 1 when textured plus the end cap (0 to 0.5) plus twice the
+  // exposure weight in 255ths, z: life along the strip, w: random bits (24)
   @location(2) extra: vec4<f32>,
 };
 
@@ -53,6 +53,8 @@ struct RibbonOut {
   // The share of the strip's life an effect fades in over at each end (a
   // beam's: one width; 0 none).
   @location(10) cap: f32,
+  // An emissive look's exposure weight (frame.wgsl `unmetered`).
+  @location(11) weight: f32,
 };
 
 fn strip_effect(o: ptr<function, RibbonOut>, life: f32, seed: u32, v: f32) {
@@ -71,8 +73,11 @@ fn vs(r: RibbonIn) -> RibbonOut {
   o.clip = frame.view_proj * vec4<f32>(r.position_v.xyz, 1.0);
   o.uv = vec2<f32>(r.extra.x, r.position_v.w);
   o.color = r.color;
-  o.textured = select(0.0, 1.0, r.extra.y >= 0.75);
-  o.cap = r.extra.y - o.textured;
+  let weight = floor(r.extra.y * 0.5);
+  let ends = r.extra.y - 2.0 * weight;
+  o.weight = weight / 255.0;
+  o.textured = select(0.0, 1.0, ends >= 0.75);
+  o.cap = ends - o.textured;
   o.world = r.position_v.xyz;
   o.oit_key = oit_key4(r.position_v, r.color.rgb);
   strip_effect(&o, r.extra.z, u32(r.extra.w), r.position_v.w);
@@ -84,7 +89,7 @@ struct StripPoint {
   width: f32,
   color: vec4<f32>,
   u: f32,
-  flags: u32,          // 1: has a point before, 2: after, 4: textured; bits 16 up: the end cap × 131070
+  flags: u32,          // 1: has a point before, 2: after, 4: textured, 8: `seed` is its axis; bits 8 to 15: the exposure weight; 16 up: the end cap × 131070
   life: f32,           // along the strip, 0 to 1
   seed: u32,
 };
@@ -124,6 +129,7 @@ fn vs_strip(@builtin(vertex_index) vi: u32) -> RibbonOut {
     o.textured = 0.0;
     o.world = vec3<f32>(0.0);
     o.cap = 0.0;
+    o.weight = 0.0;
     return o;
   }
   let far = k == 2u || k == 4u || k == 5u;
@@ -153,6 +159,7 @@ fn vs_strip(@builtin(vertex_index) vi: u32) -> RibbonOut {
   o.color = p.color;
   o.textured = select(0.0, 1.0, (p.flags & 4u) != 0u);
   o.cap = f32(p.flags >> 16u) / 131070.0;
+  o.weight = f32((p.flags >> 8u) & 255u) / 255.0;
   o.world = world;
   strip_effect(&o, p.life, seed, o.uv.y);
   return o;
@@ -212,14 +219,18 @@ fn ribbon_color(in: RibbonOut, front: bool) -> vec4<f32> {
 }
 
 // A strip's looks (fx_look.wgsl's numbers; ribbons.rs `StripLook`): a
-// glow hides nothing and is exposed with the scene; a solid one is its
-// colour as it is, hiding what lies behind (a 2D water's columns); a
-// medium scatters smoke's way.
-const STRIP_GLOW: vec4<f32> = vec4<f32>(0.0, 0.0, 1.0, 0.0);
-const STRIP_SOLID: vec4<f32> = vec4<f32>(0.0, 1.0, 1.0, 0.0);
+// glow hides nothing; a solid one is its colour as it is, hiding what lies
+// behind (a 2D water's columns), both with the strip's own exposure weight
+// (`strip_light`); a medium scatters smoke's way.
+const STRIP_GLOW: vec4<f32> = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+const STRIP_SOLID: vec4<f32> = vec4<f32>(0.0, 1.0, 0.0, 0.0);
 const STRIP_MEDIUM: vec4<f32> = vec4<f32>(1.0, 0.55, 0.0, 0.0);
 const STRIP_MULTIPLY: vec4<f32> = vec4<f32>(4.0, 0.0, 0.0, 0.0);
 const STRIP_SUBTRACT: vec4<f32> = vec4<f32>(5.0, 0.0, 0.0, 0.0);
+
+fn strip_light(in: RibbonOut, look: vec4<f32>, c: vec4<f32>) -> FxOut {
+  return fx_emissive(c, vec4<f32>(look.xy, in.weight, look.w));
+}
 
 // A strip's fragment as `look` draws it.
 fn ribbon_fx(in: RibbonOut, look: vec4<f32>, front: bool) -> FxOut {
@@ -228,7 +239,7 @@ fn ribbon_fx(in: RibbonOut, look: vec4<f32>, front: bool) -> FxOut {
   if (c.a <= 0.0 || oit_left_out) { discard; }
   var o = fx_covering(c.rgb, c.a);
   if (kind == FX_EMISSIVE) {
-    o = fx_emissive(c, look);
+    o = strip_light(in, look, c);
   } else if (kind == FX_MEDIUM) {
     o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, look.y, look.z, 1.0 - c.a, 0.0, 0.0, 0.0, AROUND_FIELD, vec4<f32>(0.0)), c.a);
   }
@@ -243,7 +254,7 @@ fn ribbon_mark(in: RibbonOut, look: vec4<f32>, front: bool) -> vec4<f32> {
   let kind = fx_kind(look);
   let c = ribbon_color(in, front);
   var o = fx_covering(c.rgb, c.a);
-  if (kind == FX_EMISSIVE) { o = fx_emissive(c, look); }
+  if (kind == FX_EMISSIVE) { o = strip_light(in, look, c); }
   o.emit = exposed(o.emit);
   return fx_reactive(o, kind);
 }
