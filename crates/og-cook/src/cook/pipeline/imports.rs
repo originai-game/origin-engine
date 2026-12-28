@@ -252,7 +252,7 @@ pub(crate) fn outputs(s: &crate::cook::Source) -> Result<BTreeMap<String, String
     use crate::cook::{anim, anim_settings, audio, model, texture};
     let mut out = BTreeMap::new();
     if s.kind == &model::MODEL {
-        if s.gltf.as_ref().is_some_and(anim::wanted) || !anim_settings(s)?.clips.is_empty() {
+        if s.gltf.as_ref().is_some_and(anim::wanted) || anim_settings(s)?.has_clips() {
             out.insert("anim".into(), "animation".into());
         }
         if s.fracture.is_some() {

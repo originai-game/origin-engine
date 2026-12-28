@@ -167,6 +167,7 @@ fn regions(parents: &[Option<usize>], roots: &[usize]) -> Vec<Option<usize>> {
 
 fn probes(
     map: &HumanoidMap,
+    skeleton: &SkeletonAsset,
     joints: &[usize],
     parents: &[Option<usize>],
 ) -> (Vec<usize>, Vec<Probe>) {
@@ -294,7 +295,10 @@ fn probes(
         branches
             .into_iter()
             .map(|j| Probe {
-                name: format!("joint{j}Forward"),
+                name: match skeleton.nodes[joints[j]].name.as_str() {
+                    "" => format!("joint{j}Forward"),
+                    name => format!("{name}Forward"),
+                },
                 lateral: false,
                 rotations: vec![(joints[j], -70.0)],
             })
@@ -547,9 +551,28 @@ fn replace_weights(src: &mut GltfSource, repairs: Repairs) -> Result<(), String>
     Ok(())
 }
 
+/// Which part of the body each vertex is, where the cook made the skeleton.
+fn parts(
+    src: &GltfSource,
+    mesh: usize,
+    prim: usize,
+    count: usize,
+) -> Result<Option<Vec<u8>>, String> {
+    let table = &src.json["meshes"][mesh]["primitives"][prim]["extensions"][super::skeleton::PARTS];
+    let Some(accessor) = table["accessor"].as_u64() else {
+        return Ok(None);
+    };
+    let (parts, _) = super::plain::read_accessor(&src.json, &src.buffers, accessor as usize)?;
+    if parts.len() != count {
+        return Err("skin parts must match POSITION".into());
+    }
+    Ok(Some(parts.into_iter().map(|p| p as u8).collect()))
+}
+
 #[derive(Default)]
 pub(super) struct Diagnostics {
     pub issues: Vec<serde_json::Value>,
+    pub stretch: Vec<serde_json::Value>,
     pub quantization: Vec<serde_json::Value>,
 }
 
@@ -586,8 +609,13 @@ pub(super) fn inspect(
     let order = node_order(&src.doc, &mut |_| (0, 0)).map_err(|e| e.0)?;
     let mut skeleton = rest_skeleton(src, &order);
     skeleton.human_bones = crate::cook::anim::human_bones(&src.doc, &order.new_index)?;
+    // Clips are measured as they play: a raised arm lifts its collarbone.
+    skeleton.follows = crate::cook::anim::pose_shapes::read(&src.doc, &order.new_index)
+        .map_err(|e| e.0)?
+        .follows;
     let mut notes = Vec::new();
     let map = match crate::cook::anim::humanoid(rigs, rig, &skeleton) {
+        _ if super::skeleton::beast(src) => HumanoidMap::detect(&SkeletonAsset::default()),
         Ok(map) => map,
         Err(e) if !repair && rig.is_none() => {
             notes.push(format!("warning: {e}"));
@@ -628,7 +656,8 @@ pub(super) fn inspect(
             for i in 0..STRESS_SAMPLES {
                 let t = clip.duration * i as f32 / (STRESS_SAMPLES - 1) as f32;
                 og_anim::sample(&skeleton, clip, &binding, t, NONE, &mut pose);
-                frames.push(skeleton.model_matrices(&pose.nodes));
+                skeleton.follow(&mut pose.nodes);
+                frames.push((clip.name.clone(), skeleton.model_matrices(&pose.nodes)));
             }
         }
         frames
@@ -662,7 +691,7 @@ pub(super) fn inspect(
                 None
             })
             .collect();
-        let (roots, poses) = probes(&map, &joints, &parents);
+        let (roots, poses) = probes(&map, &skeleton, &joints, &parents);
         let region = regions(&parents, &roots);
         let inverse: Vec<_> = skin
             .reader(|b| Some(&src.buffers[b.index()].0))
@@ -769,8 +798,8 @@ pub(super) fn inspect(
             poses,
             samples: frames
                 .iter()
-                .map(|frame| Pose {
-                    name: String::new(),
+                .map(|(clip, frame)| Pose {
+                    name: clip.clone(),
                     bind,
                     palette: joints
                         .iter()
@@ -780,6 +809,24 @@ pub(super) fn inspect(
                 })
                 .collect(),
         });
+    }
+    // Places that vertices of two primitives share.
+    let mut seams = std::collections::BTreeSet::new();
+    if repair {
+        let mut first = BTreeMap::new();
+        for mesh in src.doc.meshes() {
+            let pose = bindings.get(&mesh.index()).and_then(|b| b[0].poses.first());
+            let Some(pose) = pose else { continue };
+            for prim in mesh.primitives() {
+                let reader = prim.reader(|b| Some(&src.buffers[b.index()].0));
+                for p in reader.read_positions().into_iter().flatten() {
+                    let (at, own) = (relax::place(p.into(), pose), (mesh.index(), prim.index()));
+                    if *first.entry(at).or_insert(own) != own {
+                        seams.insert(at);
+                    }
+                }
+            }
+        }
     }
     for mesh in src.doc.meshes() {
         let Some(bindings) = bindings.get(&mesh.index()) else {
@@ -813,7 +860,14 @@ pub(super) fn inspect(
             {
                 return Err("skin vertex attributes or indices out of range".into());
             }
+            let made = parts(src, mesh.index(), prim.index(), positions.len())?;
             if repair {
+                // Weights made elsewhere are held to what shows from afar;
+                // the cook's own to all that shows.
+                let floor = match (&made, bindings.first().and_then(|b| b.poses.first())) {
+                    (Some(_), Some(pose)) => least_seen(&positions, pose),
+                    _ => FLOOR,
+                };
                 let mut palettes: Vec<_> = bindings.iter().flat_map(|b| &b.poses).collect();
                 // Solve ordinary reach before extreme poses. A single expanded
                 // neighbourhood can otherwise spoil the walk and reject every pass.
@@ -834,13 +888,16 @@ pub(super) fn inspect(
                     })
                     .collect();
                 let original = (js.clone(), ws.clone());
-                if let [binding] = bindings.as_slice()
+                let one = vec![0; positions.len()];
+                let parts = made.as_ref().unwrap_or(&one);
+                if made.is_none()
+                    && let [binding] = bindings.as_slice()
                     && let Some(legs) = binding.legs
                 {
-                    relax::separate_cuffs(&positions, &indices, binding, legs, &js, &mut ws);
+                    relax::separate_cuffs(&positions, &indices, binding, legs, parts, &js, &mut ws);
                 }
-                if ordinary.len() != palettes.len() {
-                    relax::relax(&positions, &indices, &ordinary, &mut js, &mut ws);
+                if made.is_none() && ordinary.len() != palettes.len() {
+                    relax::relax(&positions, &indices, parts, &ordinary, &mut js, &mut ws);
                 }
                 // Keep poses that expose distinct failures. A single worst
                 // frame misses the other side of a roll or alternating gait.
@@ -850,7 +907,7 @@ pub(super) fn inspect(
                         for pose in clip {
                             let before = covered.len();
                             covered.extend(
-                                stretched(&positions, &indices, &js, &ws, pose)
+                                stretched(&positions, &indices, &js, &ws, pose, floor)
                                     .into_iter()
                                     .map(|t| t.0),
                             );
@@ -860,7 +917,35 @@ pub(super) fn inspect(
                         }
                     }
                 }
-                relax::relax(&positions, &indices, &palettes, &mut js, &mut ws);
+                if made.is_some() {
+                    // Easing one pose can strain another that held before.
+                    for _ in 0..8 {
+                        relax::project(
+                            &positions,
+                            &indices,
+                            parts,
+                            &palettes,
+                            &seams,
+                            floor,
+                            (&mut js, &mut ws),
+                        );
+                        let held = palettes.len();
+                        for pose in bindings.iter().flat_map(|b| &b.samples) {
+                            let most = most_stretched(&positions, &indices, &js, &ws, pose);
+                            if most
+                                .is_some_and(|(_, bind, now)| now > stretch_threshold(bind, floor))
+                                && !palettes[..held].iter().any(|p| std::ptr::eq(*p, pose))
+                            {
+                                palettes.push(pose);
+                            }
+                        }
+                        if palettes.len() == held {
+                            break;
+                        }
+                    }
+                } else {
+                    relax::relax(&positions, &indices, parts, &palettes, &mut js, &mut ws);
+                }
                 let changed = js
                     .iter()
                     .zip(&ws)
@@ -869,9 +954,20 @@ pub(super) fn inspect(
                     .count();
                 let remaining: usize = palettes
                     .iter()
-                    .map(|p| stretched(&positions, &indices, &js, &ws, p).len())
+                    .map(|p| stretched(&positions, &indices, &js, &ws, p, floor).len())
                     .sum();
-                notes.push(format!("skin relax: mesh {} primitive {}: {changed} of {} vertices reweighted; {remaining} remaining stretched triangles across {} probe poses", mesh.index(), prim.index(), positions.len(), palettes.len()));
+                let clips = bindings
+                    .iter()
+                    .flat_map(|b| &b.samples)
+                    .filter_map(|p| {
+                        let (_, bind, posed) = most_stretched(&positions, &indices, &js, &ws, p)?;
+                        Some((posed / bind, &p.name))
+                    })
+                    .max_by(|a, b| a.0.total_cmp(&b.0))
+                    .map_or(String::new(), |(ratio, clip)| {
+                        format!("; largest edge stretch in its clips {ratio:.2}x, in '{clip}'")
+                    });
+                notes.push(format!("skin relax: mesh {} primitive {}: {changed} of {} vertices reweighted; {remaining} remaining stretched triangles across {} probe poses{clips}", mesh.index(), prim.index(), positions.len(), palettes.len()));
                 if changed > 0 {
                     repairs.insert((mesh.index(), prim.index()), (js.clone(), ws.clone()));
                 }
@@ -919,9 +1015,17 @@ pub(super) fn inspect(
                 }
                 for pose in poses {
                     let name = &pose.name;
-                    let edges = stretched(&positions, &indices, &js, &ws, pose);
+                    let edges = stretched(&positions, &indices, &js, &ws, pose, FLOOR);
                     let bad: Vec<_> = edges.iter().map(|e| e.0).collect();
+                    let most = most_stretched(&positions, &indices, &js, &ws, pose);
                     if let (Some(report), Some(packed)) = (diagnostics.as_deref_mut(), &packed) {
+                        if let Some((triangle, bind, posed)) = most {
+                            report.stretch.push(serde_json::json!({
+                                "skin":binding.skin, "mesh":mesh.index(), "primitive":prim.index(),
+                                "pose":name, "ratio":posed / bind, "triangle":triangle,
+                                "bindEdge":bind, "posedEdge":posed
+                            }));
+                        }
                         let (vertex, error) = positions
                             .iter()
                             .enumerate()
@@ -943,7 +1047,7 @@ pub(super) fn inspect(
                                     "stage":"import", "kind":"stretch", "skin":binding.skin,
                                     "mesh":mesh.index(), "primitive":prim.index(), "pose":name,
                                     "triangle":triangle, "bindEdge":bind, "posedEdge":posed,
-                                    "threshold":stretch_threshold(bind)
+                                    "threshold":stretch_threshold(bind, FLOOR)
                                 })
                             }));
                     }
@@ -959,7 +1063,10 @@ pub(super) fn inspect(
                     } else {
                         "; set relaxSkin: true on the model to relax stretched regions"
                     };
-                    notes.push(format!("{severity} {label}: {name}: {} stretched triangles (longest edge >2.5x bind and >0.08 model units); source triangle IDs {bad:?}{hint}", bad.len()));
+                    let largest = most.map_or(String::new(), |(t, bind, posed)| {
+                        format!("largest edge stretch {:.2}x ({bind:.4} to {posed:.4}) in triangle {t}; ", posed / bind)
+                    });
+                    notes.push(format!("{severity} {label}: {name}: {} stretched triangles (longest edge >2.5x bind and >0.08 model units); {largest}source triangle IDs {bad:?}{hint}", bad.len()));
                 }
             }
         }
@@ -967,8 +1074,56 @@ pub(super) fn inspect(
     Ok((notes, repairs))
 }
 
-fn stretch_threshold(bind: f32) -> f32 {
-    (2.5 * bind).max(0.08)
+/// A posed edge shorter than this is no failure of weights made elsewhere.
+const FLOOR: f32 = 0.08;
+
+fn stretch_threshold(bind: f32, floor: f32) -> f32 {
+    (2.5 * bind).max(floor)
+}
+
+/// The shortest posed edge that can be seen: half a hundredth of the mesh.
+fn least_seen(positions: &[Vec3], pose: &Pose) -> f32 {
+    let (lo, hi) = positions
+        .iter()
+        .map(|&p| pose.bind.transform_point3(p))
+        .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| {
+            (lo.min(p), hi.max(p))
+        });
+    0.005 * lo.distance(hi)
+}
+
+/// The side of a triangle a pose stretches most over its bind length: its
+/// triangle, that length and the posed one. Sides too short to be seen
+/// even posed do not count.
+fn most_stretched(
+    positions: &[Vec3],
+    indices: &[u32],
+    js: &[[u16; 4]],
+    ws: &[[f32; 4]],
+    pose: &Pose,
+) -> Option<(usize, f32, f32)> {
+    let bind: Vec<_> = positions
+        .iter()
+        .map(|&p| pose.bind.transform_point3(p))
+        .collect();
+    let seen = least_seen(positions, pose);
+    let posed: Vec<Vec3> = positions
+        .iter()
+        .zip(js)
+        .zip(ws)
+        .map(|((&p, js), ws)| pose.place(p, js, ws))
+        .collect();
+    let mut most: Option<(usize, f32, f32)> = None;
+    for (id, t) in indices.as_chunks::<3>().0.iter().enumerate() {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let (a, b) = (a as usize, b as usize);
+            let (rest, now) = (bind[a].distance(bind[b]), posed[a].distance(posed[b]));
+            if now > seen && rest > 0.0 && most.is_none_or(|m| now * m.1 > m.2 * rest) {
+                most = Some((id, rest, now));
+            }
+        }
+    }
+    most
 }
 
 fn stretched(
@@ -977,6 +1132,7 @@ fn stretched(
     js: &[[u16; 4]],
     ws: &[[f32; 4]],
     pose: &Pose,
+    floor: f32,
 ) -> Vec<(usize, f32, f32)> {
     let bind: Vec<_> = positions
         .iter()
@@ -996,7 +1152,7 @@ fn stretched(
         .filter_map(|(id, t)| {
             let e0 = longest(&bind, t);
             let e1 = longest(&posed, t);
-            (e1 > stretch_threshold(e0)).then_some((id, e0, e1))
+            (e1 > stretch_threshold(e0, floor)).then_some((id, e0, e1))
         })
         .collect()
 }

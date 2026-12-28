@@ -75,7 +75,7 @@ input!(ModelOptions {
     animation: Option<super::import::animation::Animation>,
     /// Rebuild area-weighted normals across UV seams within each primitive and LOD before applying the look. Use for faceted organic surfaces, not deliberate hard edges or maps baked to custom normals. Keeps UVs, skin weights and triangle counts.
     smooth_normals: Option<bool>,
-    /// Opt-in local skin weight repair using stress poses, embedded clips and declared animation.libraries and mirrors. Clips loaded only at runtime are unknown to the cook. Export the cooked model and check `og inspect model FILE --clip NAME`.
+    /// Opt-in local skin weight repair using stress poses, embedded clips and the clips `animation` declares. Clips loaded only at runtime are unknown to the cook. Export the cooked model and check `og inspect model FILE --clip NAME`.
     relax_skin: Option<bool>,
 });
 
