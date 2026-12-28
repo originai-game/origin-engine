@@ -243,6 +243,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     scene: ["land", "far", "soils", "paving", "loose", "tracks", "river", "sea", "bank", "trees", "under", "street", "age", "hung", "many", "soaked", "hour", "clouds", "falls", "lies", "drops", "wind", "lamps", "beams", "mirrors", "smoke", "lens"],
     needs: [
       { need: "A car and what it hits", use: ["physics", "og.Vehicle", "og.Collider"] },
+      { need: "Its paint: `carPaint: 1` on the body, or it looks like plastic", use: ["StandardMaterialDesc", "file:materials"] },
       { need: "A camera that chases it", use: ["rig", "og.systems.rig", "og.FollowCamera"] },
       { need: "The track and its line", use: ["path", "terrain", "file:terrain", "file:scene"] },
       { need: "Other drivers", use: ["ai", "file:behaviour"] },
