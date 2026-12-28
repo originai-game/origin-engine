@@ -38,6 +38,9 @@ const BLOCK: usize = 16;
 const CELL: f32 = 0.5;
 const BLOCKS: usize = SIDE * SIDE;
 const CELLS: usize = BLOCK * BLOCK;
+/// `MARKS_ROUND` and `MARKS_ROUND_MOST` in terrain_marks.wgsl.
+const ROUND: f32 = 1.2;
+const ROUND_MOST: f32 = 0.15;
 /// The most marks drawn, the places for them (one that has gone keeps its own
 /// until no block names it), the words of all blocks' cells and names, and
 /// the most marks a cell names (its newest).
@@ -211,7 +214,14 @@ fn row(mark: &GroundMark) -> [u32; WORDS] {
     let heap = (1.0 + 1.4 * aside(m.slide[0]).max(aside(m.slide[1])).min(1.0)).sqrt();
     // How far its walls run out for their height: a smoothstep's steepest.
     let runs = (1.3 / m.slope.clamp(15.0, 80.0).to_radians().tan()).min(4.0);
-    let flare = (runs * deep - 0.45 * m.half).max(0.15 * runs * deep);
+    let own = runs * deep;
+    let trough = match m.tread.pattern & 3 {
+        3 => 0.0,
+        _ => (ROUND * m.half).min(ROUND_MOST),
+    };
+    let far = own.max(trough);
+    let give = m.half * (0.45 + 0.5 * (1.0 - own / trough.max(1e-4)).clamp(0.0, 1.0));
+    let flare = (far - give).max(0.15 * far);
     let beside = m.half + flare + (5.0 * m.rim).clamp(0.03, 0.5) * heap + 0.05;
     let bits = (m.tread.pattern & 3)
         | (u32::from(m.ends[0]) << 2)
