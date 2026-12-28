@@ -307,12 +307,13 @@ fn bedding(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32, across: f32, shar
 }
 
 // ── A layer without maps ────────────────────────────────────────────────
-// Its colour alone would read as paint: it takes a grain instead, a value
-// noise in four octaves at two, a half, a sixth and a twentieth of its
-// repeat (patches, clods, then grit), shading its colour by up to a
-// fifth either way (the broadest leaning warmer or cooler) and bending its
-// normal by the finer three's slopes, each octave fading out as a pixel
-// stops resolving it (so the far bake's mean colour is the layer's own).
+// Its colour alone would read as paint: it takes a grain instead. A value
+// noise in four octaves from two of its repeats down to a twentieth of one
+// (patches, then clods) shades its colour (the broadest leaning warmer or
+// cooler) and bends its normal by the slopes of all but the broadest. On it
+// lie loose stones in three sizes, down to a 480th of a repeat, gathered in
+// drifts. Each octave and size fades out as a pixel stops resolving it (so
+// the far bake's mean colour is the layer's own).
 
 struct Grain {
   tint: vec3<f32>,
@@ -320,26 +321,104 @@ struct Grain {
   slope: vec2<f32>,
 };
 
-fn grain_plane(li: u32, at: vec2<f32>, footprint: f32) -> Grain {
+struct Stones {
+  // How much of the pixel is stone, and of the ground under one's edge.
+  cover: f32,
+  under: f32,
+  // Its own tone, -1 to 1, and its face's slope.
+  tone: f32,
+  slope: vec2<f32>,
+};
+
+// Broken stones, at most one to a cell of `period` metres, a `share` of the
+// cells having one. Each has five straight sides at uneven distances, a flat
+// top that lies its own way and a steep edge, so light alone tells them apart.
+// The middle size (`j` 4) reach less than a cell from their cell's middle: the
+// nearest four hold every one over the point. The others keep inside their
+// cell, for a quarter of the price: the large are too few to show its rows, the
+// finest too small.
+fn stones(at: vec2<f32>, period: f32, j: u32, share: f32, footprint: f32) -> Stones {
+  var turns = OCTAVE_TURNS;
+  let c = turns[j];
+  let q = vec2<f32>(c.x * at.x - c.y * at.y, c.y * at.x + c.x * at.y) / period + vec2<f32>(31.7, 11.3) * f32(j);
+  let apart = j != 4u;
+  let first = floor(q - select(0.5, 0.0, apart));
+  var o = Stones(0.0, 0.0, 0.0, vec2<f32>(0.0));
+  for (var k = 0u; k < select(4u, 1u, apart); k++) {
+    let cell = first + vec2<f32>(f32(k & 1u), f32(k >> 1u));
+    let h = hex_hash(vec2<i32>(cell));
+    if (h.z >= share) { continue; }
+    let own = h.z / share;
+    let radius = select(0.2, 0.12, apart) + select(0.3, 0.22, apart) * h.w * h.w;
+    let off = q - (cell + 0.5 + select(0.8, 1.0 - 2.2 * radius, apart) * (h.xy - 0.5));
+    // Past its furthest corner and the dark under it.
+    if (dot(off, off) > 6.0 * radius * radius) { continue; }
+    let turn = 2.0 * PI * fract(h.w * 64.0);
+    let t = vec2<f32>(cos(turn), sin(turn));
+    let p = vec2<f32>(dot(t, off), (t.x * off.y - t.y * off.x) / (0.55 + 0.45 * own)) / radius;
+    // The side it is nearest to: how far out (1 its edge), and which way.
+    var side = vec3<f32>(p.x * (1.0 + 0.35 * h.x), 1.0, 0.0);
+    let b = vec3<f32>(-0.6 * p.x + 0.8 * p.y * (1.0 + 0.3 * h.y), -0.6, 0.8);
+    if (b.x > side.x) { side = b; }
+    let d = vec3<f32>(-0.6 * p.x - 0.8 * p.y * (1.25 - 0.3 * h.x), -0.6, -0.8);
+    if (d.x > side.x) { side = d; }
+    let e = vec3<f32>(0.45 * p.x + 0.95 * p.y, 0.45, 0.95);
+    if (e.x > side.x) { side = e; }
+    let g = vec3<f32>(0.45 * p.x - 0.95 * p.y * (0.85 + 0.3 * h.y), 0.45, -0.95);
+    if (g.x > side.x) { side = g; }
+    let soft = max(footprint / (period * radius), 0.08);
+    let cover = 1.0 - smoothstep(1.0 - soft, 1.0 + 0.5 * soft, side.x);
+    let edge = smoothstep(0.45, 0.75, side.x);
+    let fall = vec2<f32>(t.x * side.y - t.y * side.z, t.y * side.y + t.x * side.z);
+    let slope = 1.2 * (1.0 - 0.6 * edge) * (h.xy - 0.5) - 0.9 * edge * fall;
+    o.under = max(o.under, 1.0 - smoothstep(1.0, 1.6, side.x));
+    o.tone = mix(o.tone, 2.0 * own - 1.0, cover);
+    o.slope = mix(o.slope, slope, cover);
+    o.cover = max(o.cover, cover);
+  }
+  o.under *= 1.0 - o.cover;
+  o.slope = vec2<f32>(c.x * o.slope.x + c.y * o.slope.y, -c.y * o.slope.x + c.x * o.slope.y);
+  return o;
+}
+
+// `wall`: a cliff's face, where nothing lies loose but the finest chips.
+fn grain_plane(li: u32, at: vec2<f32>, footprint: f32, wall: bool) -> Grain {
   let tile = 1.0 / max(terrain.layers[li].mapping.x, 1e-6);
   let period = array<f32, 4>(2.0 * tile, 0.5 * tile, tile / 6.0, tile / 20.0);
-  let amount = array<f32, 4>(0.16, 0.12, 0.1, 0.08);
+  let amount = array<f32, 4>(0.16, 0.12, 0.09, 0.07);
+  // A bump a twelfth of the period high, the finer ones steeper.
+  let steep = array<f32, 4>(0.0, 0.1, 0.1, 0.14);
   var shade = 1.0;
   var warm = 0.0;
+  var bare = 0.0;
+  var gather = 0.5;
   var slope = vec2<f32>(0.0);
   for (var j = 0u; j < 4u; j++) {
     let seen = octave_seen(period[j], footprint);
-    if (seen <= 0.0) { continue; }
+    // The rest are finer still.
+    if (seen <= 0.0) { break; }
     let v = octave_noise(at, period[j], j, vec2<f32>(f32(j) * 31.7 + f32(li) * 7.9, f32(j) * 11.3));
     shade += seen * amount[j] * 2.0 * (v.x - 0.5);
-    if (j == 0u) {
-      warm = seen * 0.12 * (v.x - 0.5) * 2.0;
-    } else {
-      // A bump a twelfth of the period high.
-      slope += seen * 0.1 * v.yz;
-    }
+    if (j == 0u) { warm = seen * 0.12 * (v.x - 0.5) * 2.0; }
+    if (j == 2u) { gather = v.x; }
+    slope += seen * steep[j] * v.yz;
   }
-  return Grain(shade * vec3<f32>(1.0 + warm, 1.0, 1.0 - warm), slope);
+  let size = array<f32, 3>(tile / 45.0, tile / 170.0, tile / 480.0);
+  let share = array<f32, 3>(0.34, 0.55, 0.6);
+  for (var j = select(0u, 2u, wall); j < 3u; j++) {
+    // Down to a pixel and a half: ground seen aslant is blurred by its longer
+    // side, and the finest go with the frame's own filter.
+    let seen = octave_seen(size[j], 0.5 * footprint);
+    if (seen <= 0.0) { break; }
+    let s = stones(at, size[j], j + 3u, share[j] * (0.35 + 1.3 * gather), footprint);
+    shade += seen * (0.18 * s.tone * s.cover - 0.16 * s.under);
+    slope = mix(slope, 0.8 * s.slope, seen * s.cover);
+    bare = max(bare, seen * s.cover);
+  }
+  // A stone is as light as the ground and mostly grey: it is green on no meadow.
+  let own = max(terrain.layers[li].color.rgb, vec3<f32>(1e-3));
+  let tint = mix(vec3<f32>(1.0), luma(own) / own, 0.7 * bare);
+  return Grain(shade * tint * vec3<f32>(1.0 + warm, 1.0, 1.0 - warm), slope);
 }
 
 struct LayerGrain {
@@ -352,12 +431,12 @@ fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32) -> LayerGrain
   var tint = vec3<f32>(0.0);
   var bend = vec3<f32>(0.0);
   if (at.side_w < 1.0) {
-    let g = grain_plane(li, at.top, footprint);
+    let g = grain_plane(li, at.top, footprint, false);
     tint += g.tint * (1.0 - at.side_w);
     bend += vec3<f32>(-g.slope.x, 0.0, -g.slope.y) * (1.0 - at.side_w);
   }
   if (at.side_w > 0.0) {
-    let g = grain_plane(li, at.side, footprint);
+    let g = grain_plane(li, at.side, footprint, true);
     tint += g.tint * at.side_w;
     bend += select(vec3<f32>(-g.slope.x, -g.slope.y, 0.0), vec3<f32>(0.0, -g.slope.y, -g.slope.x), at.axis == 1u) * at.side_w;
   }
