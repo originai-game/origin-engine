@@ -202,12 +202,15 @@ fn index(at: IVec2) -> usize {
 /// A mark's words.
 fn row(mark: &GroundMark) -> [u32; WORDS] {
     let GroundMark { mark: m, kept, .. } = *mark;
-    // As far out as its rim lies past its walls (`throws` and `flare` in
-    // the shader).
-    let beside =
-        m.half + 0.6 * m.sink[0].max(m.sink[1]) + 1.6 * (5.0 * m.rim).clamp(0.03, 0.5) + 0.08;
     let way = m.to.xz() - m.from.xz();
     let ahead = way.normalize_or(Vec2::Y);
+    // As far out as its rim lies past its walls: `flare`, then `throws`, as
+    // much wider as its tread slid aside, and what lumps move it (the shader).
+    let deep = m.sink[0].max(m.sink[1]);
+    let aside = |s: Vec2| s.dot(ahead.perp()).abs();
+    let heap = (1.0 + 1.4 * aside(m.slide[0]).max(aside(m.slide[1])).min(1.0)).sqrt();
+    let flare = (0.6 * deep - 0.45 * m.half).max(0.09 * deep);
+    let beside = m.half + flare + (5.0 * m.rim).clamp(0.03, 0.5) * heap + 0.05;
     let bits = (m.tread.pattern & 3)
         | (u32::from(m.ends[0]) << 2)
         | (u32::from(m.ends[1]) << 3)
