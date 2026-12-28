@@ -1585,6 +1585,69 @@ fn cliffs_stages_share_out_the_cliffs_whole() {
     }
 }
 
+/// A broken-up mask keeps its areas beyond its reach and mixes them within
+/// it, in features longer along its bearing than across it.
+#[test]
+fn breakup_moves_a_masks_outline_by_its_reach_along_its_bearing() {
+    use og_worldgen::edit::{Area, Breakup, Mask, Shape};
+    let n = 401usize;
+    let region = Region {
+        start: [0, 0],
+        size: [n as u32, n as u32],
+        halo: 0,
+    };
+    let flat = og_worldgen::Field::from_fn(region, |_, _| 0.0f32);
+    // North of z = 0, over 400 m a side.
+    let weights = |azimuth: f32| {
+        let mask = Mask {
+            areas: vec![Area {
+                shape: Shape::Polygon {
+                    points: vec![
+                        [-900.0, -900.0],
+                        [900.0, -900.0],
+                        [900.0, 0.0],
+                        [-900.0, 0.0],
+                    ],
+                },
+                falloff: 0.0,
+            }],
+            breakup: Some(Breakup {
+                reach: 100.0,
+                wavelength: 12.0,
+                octaves: 2,
+                stretch: 5.0,
+                azimuth,
+                seed: 3,
+            }),
+            ..Mask::default()
+        };
+        let w = mask.over(&Lattice { spacing: [1.0; 2] }, [200.0, 200.0], &flat);
+        move |x: usize, z: usize| w.at(x, z) > 0.5
+    };
+    // Outlines crossed along x and along z in the strip about the edge.
+    let crossings = |on: &dyn Fn(usize, usize) -> bool| {
+        let strip = || (170..230).flat_map(|z| (0..n - 1).map(move |x| (x, z)));
+        [
+            strip().filter(|&(x, z)| on(x, z) != on(x + 1, z)).count(),
+            strip().filter(|&(x, z)| on(x, z) != on(x, z + 1)).count(),
+        ]
+    };
+    let east = weights(90.0);
+    assert!(
+        (0..n).all(|x| (0..95).all(|z| east(x, z))),
+        "bare past its reach"
+    );
+    assert!(
+        (0..n).all(|x| (305..n).all(|z| !east(x, z))),
+        "covered past its reach"
+    );
+    assert!((0..n).any(|x| !east(x, 185)) && (0..n).any(|x| east(x, 215)));
+    let [x, z] = crossings(&east);
+    assert!(z > 2 * x, "along x: {x} crossings, across: {z}");
+    let [x, z] = crossings(&weights(0.0));
+    assert!(x > 2 * z, "along z: {z} crossings, across: {x}");
+}
+
 /// Nothing stands alone on a crest: whatever rises above its line is far
 /// wider than it is high. And the hill behind climbs no steeper along the
 /// crest than away from it, though blocks have fallen here and not there.
