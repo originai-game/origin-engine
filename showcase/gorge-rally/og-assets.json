@@ -585,6 +585,22 @@
       "licence": "CC0-1.0"
     },
     {
+      "path": "assets/textures/ground/crown-normal.jpg",
+      "sha256": "b8e0fae57322715f842c8dcad0ed002a20fc625f11539e722549c7efbc4511ac",
+      "size": 3494716,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/leafy_grass by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/crown.webp",
+      "sha256": "17f8e249d4ce147b7765b28dbd4381f3442997909f27125b16cdfede8a9a1817",
+      "size": 3985836,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/leafy_grass by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
       "path": "assets/textures/ground/fell-normal.jpg",
       "sha256": "e264b58756edd3769d0c6e6b1e20eac9c491045fb8fa2040fad695383925f4e7",
       "size": 2003894,
@@ -726,6 +742,22 @@
       "size": 670794,
       "visibility": "public",
       "source": "https://polyhaven.com/a/river_small_rocks by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/shingle-normal.jpg",
+      "sha256": "49735bb5ca91e916ee0b407c0f93b90a187ddf6f0a590945dbe0c8b7c0af4f54",
+      "size": 3119934,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/rocky_trail by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/shingle.webp",
+      "sha256": "6e90fa4cc3d2897f08fb6178f0042ded13873ddc1bba4e95b1d3308d1f21d1ed",
+      "size": 2820876,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/rocky_trail by Poly Haven, through tools/ground.py",
       "licence": "CC0-1.0"
     },
     {
