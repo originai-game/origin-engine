@@ -55,7 +55,7 @@ fn clouds_scene_depth(pos: vec2<f32>, texel: vec2<f32>) -> f32 {
 // Whether a ray along unit `d` meets the ground from under the cloud base: it sees no clouds (clouds_march).
 fn cloud_grounded(d: vec3<f32>, ndc: vec2<f32>) -> bool {
   let viewer = cloud_viewer() + cloud_ortho_offset(ndc).y;
-  return viewer <= cloud_low_base() && cloud_sphere_h(viewer, d, -cloud_sea(), cloud_radius()).x > 0.0;
+  return viewer <= cloud_low_base() && cloud_earth(viewer, d, cloud_radius()) > 0.0;
 }
 
 // Whether it meets a ground lit as the cover lets it be: the physical sky's own (sky.wgsl sky_ground_light).

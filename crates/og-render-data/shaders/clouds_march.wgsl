@@ -49,6 +49,14 @@ fn cloud_sphere_h(viewer: f32, d: vec3<f32>, target_h: f32, radius: f32) -> vec2
   return vec2<f32>(min(r1, r2), max(r1, r2));
 }
 
+// How far along unit `d` from altitude `viewer` the planet's ground lies (0 or
+// under: the ray misses it). An eye on the ground or under it looks from just
+// over it, as the sky does: from the sphere itself every ray down starts at its
+// own far hit, and the clouds beyond the planet showed through the ground.
+fn cloud_earth(viewer: f32, d: vec3<f32>, radius: f32) -> f32 {
+  return cloud_sphere_h(max(viewer, 1.0 - cloud_sea()), d, -cloud_sea(), radius).x;
+}
+
 // Cancellation-free altitude (metres above `radius`) of `p = (0, R + viewer, 0) + d * t`.
 fn cloud_height_at(viewer: f32, d: vec3<f32>, t: f32, p: vec3<f32>, radius: f32) -> f32 {
   let num = viewer * (2.0 * radius + viewer) + 2.0 * (radius + viewer) * t * d.y + t * t;
@@ -132,12 +140,12 @@ fn cloud_sheet_hit(viewer: f32, d: vec3<f32>, radius: f32, earth: f32) -> f32 {
 // ray meets none.
 fn cloud_shell_bounds(viewer: f32, d: vec3<f32>, radius: f32) -> vec2<f32> {
   if (!clouds_on()) { return vec2<f32>(1e9, 0.0); }
-  let earth = cloud_sphere_h(viewer, d, -cloud_sea(), radius);
-  if (viewer <= cloud_low_base() && earth.x > 0.0) { return vec2<f32>(1e9, 0.0); }
+  let earth = cloud_earth(viewer, d, radius);
+  if (viewer <= cloud_low_base() && earth > 0.0) { return vec2<f32>(1e9, 0.0); }
   var entry = 1e9;
   var exit_d = 0.0;
   if (cloud_layer_on(2u)) {
-    let tc = cloud_sheet_hit(viewer, d, radius, earth.x);
+    let tc = cloud_sheet_hit(viewer, d, radius, earth);
     if (tc > 0.0) {
       entry = min(entry, tc);
       exit_d = max(exit_d, tc);
@@ -146,9 +154,9 @@ fn cloud_shell_bounds(viewer: f32, d: vec3<f32>, radius: f32) -> vec2<f32> {
   for (var l = 0u; l < 2u; l++) {
     if (!cloud_layer_on(l)) { continue; }
     let span = cloud_shell(l, viewer, d, radius);
-    if (span.y <= 0.0 || (earth.x > 0.0 && span.x >= earth.x)) { continue; }
+    if (span.y <= 0.0 || (earth > 0.0 && span.x >= earth)) { continue; }
     entry = min(entry, span.x);
-    exit_d = max(exit_d, select(span.y, min(span.y, earth.x), earth.x > 0.0));
+    exit_d = max(exit_d, select(span.y, min(span.y, earth), earth > 0.0));
   }
   let rain = cloud_rain_span(viewer, d, radius);
   if (rain.y > 0.0) {
@@ -659,9 +667,9 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
   // A ray that meets the ground from below the lowest base sees no clouds.
   // From above the base (mountain or flight) it looks down onto the layer,
   // whose base ends its span.
-  let earth = cloud_sphere_h(viewer, d, -cloud_sea(), radius);
+  let earth = cloud_earth(viewer, d, radius);
   let low_base = cloud_low_base();
-  if (viewer <= low_base && earth.x > 0.0) { return empty; }
+  if (viewer <= low_base && earth > 0.0) { return empty; }
   let physical = scatter_on();
   var to_light = media_light_dir();
   var light = frame.light_color.rgb / max(frame.clouds[CLOUD_ON].z, 9.1e-4);
@@ -715,12 +723,12 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
   for (var l = 0u; l < 2u; l++) {
     if (!cloud_layer_on(l)) { continue; }
     let s = cloud_shell(l, viewer, d, radius);
-    if (s.y <= 0.0 || (earth.x > 0.0 && s.x >= earth.x)) { continue; }
+    if (s.y <= 0.0 || (earth > 0.0 && s.x >= earth)) { continue; }
     if (s.x >= max_dist) {
       truncated = true;
       continue;
     }
-    let exit = select(s.y, min(s.y, earth.x), earth.x > 0.0);
+    let exit = select(s.y, min(s.y, earth), earth > 0.0);
     let e = min(exit, max_dist);
     truncated = truncated || max_dist < exit;
     if (e > s.x) {
@@ -734,7 +742,7 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
     }
   }
   if (cloud_layer_on(2u)) {
-    let tc = cloud_sheet_hit(viewer, d, radius, earth.x);
+    let tc = cloud_sheet_hit(viewer, d, radius, earth);
     if (tc > 0.0) {
       if (tc >= max_dist) {
         truncated = true;

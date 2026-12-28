@@ -290,6 +290,40 @@ fn the_sky_shows_through_the_water_from_under_it() {
     );
 }
 
+/// The planet hides the clouds beyond it, from an eye on the ground and under it
+/// as from one standing over it.
+#[test]
+#[ignore = "requires GPU"]
+fn the_ground_hides_the_clouds_on_the_planets_far_side() {
+    let below = |y: f32| {
+        let mut scene = RenderScene::new();
+        scene.frame.camera = Camera {
+            position: Vec3::Y * y,
+            target: Vec3::new(0.0, y - 0.6, -1.0),
+            exposure: og_render::Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.atmosphere.clouds = Some(Default::default());
+        scene.look.post.bloom = None;
+        let desc = RenderDesc {
+            width: 128,
+            height: 128,
+            ..Default::default()
+        };
+        let image = render_to_rgba(&desc, &scene).expect("the ground under clouds");
+        image.pixels[128 * 64 * 4..].to_vec()
+    };
+    let standing = below(2.0);
+    for y in [0.0, -5.0] {
+        let off = below(y)
+            .iter()
+            .zip(&standing)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max();
+        assert!(off <= Some(4), "{off:?} from {y} m");
+    }
+}
+
 /// A wave that stands over the eye is seen from above: it mirrors the sky, not
 /// the dark water a surface seen from under it does.
 #[test]
