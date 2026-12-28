@@ -40,10 +40,10 @@ fn fighter() -> SkeletonAsset {
     s
 }
 
-fn rig(off: Option<(Vec3, Quat)>) -> MoveRig {
+fn rig() -> MoveRig {
     MoveRig {
-        main: (LEFT_ARM, SOCKET),
-        off: off.map(|(grip, turned)| (RIGHT_ARM, RIGHT_ARM[2], grip, turned)),
+        arms: [Some((LEFT_ARM, SOCKET)), Some((RIGHT_ARM, RIGHT_ARM[2]))],
+        limits: Default::default(),
         legs: [Some(LEFT_LEG), Some(RIGHT_LEG)],
         twists: MoveTwists::default(),
     }
@@ -51,7 +51,8 @@ fn rig(off: Option<(Vec3, Quat)>) -> MoveRig {
 
 fn goal(at: Vec3, rotation: Quat) -> MoveGoal {
     MoveGoal {
-        weapon: (at, rotation),
+        hands: [Some((at, Some(rotation))), None],
+        knees: [None; 2],
         poles: [None; 2],
         feet: [None; 2],
     }
@@ -66,6 +67,25 @@ fn same_turn(a: Quat, b: Quat) {
 }
 
 #[test]
+fn humanoid_hinges_reject_backwards_bends_on_both_sides() {
+    let s = fighter();
+    let map = HumanoidMap::detect(&s);
+    let limits = map.joint_limits(&s.model_space(&s.rest_pose()));
+    for (limb, axis, end) in [
+        (LEFT_ARM, -Vec3::Y, 145f32),
+        (RIGHT_ARM, Vec3::Y, 145.),
+        (LEFT_LEG, Vec3::X, 130.),
+        (RIGHT_LEG, Vec3::X, 130.),
+    ] {
+        let limit = &limits[&limb[1]];
+        let bend = |degrees: f32| quat_from_axis_angle(axis, degrees.to_radians());
+        same_turn(limit.clamp(Quat::IDENTITY, bend(-20.)), Quat::IDENTITY);
+        same_turn(limit.clamp(Quat::IDENTITY, bend(45.)), bend(45.));
+        same_turn(limit.clamp(Quat::IDENTITY, bend(165.)), bend(end));
+    }
+}
+
+#[test]
 fn the_weapons_node_stands_on_its_goal_and_the_other_hand_on_its_grip() {
     let s = fighter();
     let mut pose = s.rest_pose();
@@ -74,19 +94,16 @@ fn the_weapons_node_stands_on_its_goal_and_the_other_hand_on_its_grip() {
     let rotation = quat_from_axis_angle(Vec3::new(1.0, -0.4, 0.6).normalize(), 1.1);
     let grip = Vec3::new(0.0, -0.11, 0.02);
     let turned = quat_from_axis_angle(Vec3::new(0.2, 0.1, 1.0).normalize(), 2.0);
-    let miss = solve_move_tick(
-        &s,
-        &rig(Some((grip, turned))),
-        &mut pose,
-        &goal(at, rotation),
-    );
+    let mut g = goal(at, rotation);
+    g.hands[1] = Some((at + rotation * grip, Some(rotation * turned)));
+    let miss = solve_move_tick(&s, &rig(), &mut pose, &g);
     let model = s.model_space(&pose);
     near(model[SOCKET as usize].translation, at, 1e-4);
     same_turn(model[SOCKET as usize].rotation, rotation);
     let hand = model[RIGHT_ARM[2] as usize];
     near(hand.translation, at + rotation * grip, 1e-4);
     same_turn(hand.rotation, rotation * turned);
-    assert!(miss.weapon < 1e-4 && miss.off < 1e-4, "{miss:?}");
+    assert!(miss.hands.iter().all(|&d| d < 1e-4), "{miss:?}");
     // Only joints turn: every bone keeps its length.
     for (i, n) in s.nodes.iter().enumerate() {
         near(pose[i].translation, n.rest.translation, 0.0);
@@ -101,8 +118,8 @@ fn a_goal_out_of_reach_is_missed_by_what_is_left() {
     s.nodes[SOCKET as usize].rest = Trs::IDENTITY;
     let mut pose = s.rest_pose();
     let at = Vec3::new(2.25, 1.6, 0.0);
-    let miss = solve_move_tick(&s, &rig(None), &mut pose, &goal(at, Quat::IDENTITY));
-    assert!((miss.weapon - 1.4).abs() < 1e-3, "{miss:?}");
+    let miss = solve_move_tick(&s, &rig(), &mut pose, &goal(at, Quat::IDENTITY));
+    assert!((miss.hands[0] - 1.4).abs() < 1e-3, "{miss:?}");
 }
 
 #[test]
@@ -114,8 +131,8 @@ fn planted_feet_stay_as_the_hips_drop_and_shift() {
     pose[HIPS].translation = Vec3::new(0.05, 0.88, 0.04);
     pose[HIPS].rotation = quat_from_axis_angle(Vec3::Y, 0.3);
     let mut g = goal(Vec3::new(0.3, 1.3, 0.3), Quat::IDENTITY);
-    g.feet = feet.map(|f| Some(f.translation));
-    let miss = solve_move_tick(&s, &rig(None), &mut pose, &g);
+    g.feet = feet.map(|f| Some((f.translation, pose[HIPS].rotation)));
+    let miss = solve_move_tick(&s, &rig(), &mut pose, &g);
     let model = s.model_space(&pose);
     for (leg, foot) in [LEFT_LEG, RIGHT_LEG].iter().zip(feet) {
         near(model[leg[2] as usize].translation, foot.translation, 1e-4);
@@ -150,9 +167,9 @@ fn a_twist_bone_takes_its_share_of_a_solved_limbs_twist() {
     nodes.sort();
     assert_eq!(nodes, [forearm, shin]);
     let hand_rig = |twists: &MoveTwists| MoveRig {
-        main: (LEFT_ARM, LEFT_ARM[2]),
+        arms: [Some((LEFT_ARM, LEFT_ARM[2])), None],
         twists: twists.clone(),
-        ..rig(None)
+        ..rig()
     };
     // The elbow bends to reach; the arm's solve does not depend on how the
     // hand is turned, so the forearm's frame is read off a first solve.
@@ -166,7 +183,7 @@ fn a_twist_bone_takes_its_share_of_a_solved_limbs_twist() {
     let mut pose = s.rest_pose();
     pose[shin as usize].rotation = posed;
     let miss = solve_move_tick(&s, &hand_rig(&twists), &mut pose, &rolled);
-    assert!(miss.weapon < 1e-4, "{miss:?}");
+    assert!(miss.hands[0] < 1e-4, "{miss:?}");
     let model = s.model_space(&pose);
     same_turn(model[LEFT_ARM[1] as usize].rotation, lower);
     same_turn(
@@ -204,8 +221,8 @@ fn the_clip_of_a_solved_move_plays_back_what_each_tick_asked() {
         .iter()
         .map(|&(at, rotation)| {
             let mut pose = s.rest_pose();
-            let miss = solve_move_tick(&s, &rig(None), &mut pose, &goal(at, rotation));
-            assert!(miss.weapon < 1e-4, "{miss:?}");
+            let miss = solve_move_tick(&s, &rig(), &mut pose, &goal(at, rotation));
+            assert!(miss.hands[0] < 1e-4, "{miss:?}");
             pose
         })
         .collect();

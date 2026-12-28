@@ -681,7 +681,7 @@ pub struct LookAt {
     pub yawSide: f32,
 }
 
-/// How far a joint may turn from its rest rotation when og.anim's solvers (og.IkChain, og.LookAt, og.FootLock) turn it: a swing of `axis` within a cone and a twist about it within a range. A hinge (a knee, an elbow) is `axis` along the hinge, `swing` 0 (or a little play) and the bend range as twistMin...twistMax. Put it on its own entity, one per joint; the animated pose itself is never clamped.
+/// Override a joint's allowed swing cone and twist range from rest. og.IkChain and og.LookAt infer humanoid limits from the bind pose (elbow 0…145°, knee 0…130°, shoulder swing 135°, wrist 80°, neck 50°; JOA/JARM 2022, https://jssf.jp/medical/download/parlance1_2.pdf and Norkin & White, Measurement of Joint Motion, table A.1). A hinge has `swing: 0` and bends about `axis` from `twistMin` to `twistMax` in radians. Put one override per joint on its own entity; the full default cone and twist range free that joint. FootLock uses only explicit limits. Playback never clamps captured clips; inspect them with `og inspect move`. `file.move` applies limits at cook time unless `limits: false`.
 #[og::component]
 pub struct JointLimit {
     /// The entity with the og.Skeleton whose joint this limits.

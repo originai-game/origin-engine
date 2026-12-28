@@ -129,7 +129,7 @@ fn a_model_cooks_the_moves_it_names_onto_its_skeleton() {
     let numbers = |v: &[f32]| format!("{v:?}");
     let declaration = |to: Vec3, node: &str, last: u32| {
         format!(
-            "import {{file}} from '@origingame/engine/author';\nexport default file.move({{name:'Cut',ticks:30,\nweapon:{{node:'{node}',position:{{keys:[{{tick:0,values:{}}},{{tick:{last},values:{}}}]}},rotation:{{keys:[{{tick:0,values:[0,0,0,1]}},{{tick:30,values:{}}}]}}}},\ncues:[{{tick:12,name:'hit'}}]}});",
+            "import {{file}} from '@origingame/engine/author';\nexport default file.move({{name:'Cut',ticks:30,limits:false,assist:{{torso:0,balance:0,timing:0}},\nweapon:{{node:'{node}',position:{{keys:[{{tick:0,values:{}}},{{tick:{last},values:{}}}]}},rotation:{{keys:[{{tick:0,values:[0,0,0,1]}},{{tick:30,values:{}}}]}}}},\ncues:[{{tick:12,name:'hit'}}]}});",
             numbers(&from.to_array()),
             numbers(&to.to_array()),
             numbers(&turned.to_array()),
@@ -253,6 +253,36 @@ fn a_model_cooks_the_moves_it_names_onto_its_skeleton() {
         let (report, _) = skeleton();
         let said = report.warnings.iter().filter(|w| w.contains(&short));
         assert_eq!(said.count(), 1, "{short}\n{:?}", report.warnings);
+    }
+
+    // A free wrist, without a weapon or authored body keys, reaches below
+    // the standing arm's reach while the stance feet stay planted.
+    let low = shoulder + Vec3::new(0., -1.2, 0.45) * reach;
+    write(
+        "content/moves/cut.ts",
+        &format!(
+            "import {{file}} from '@origingame/engine/author';export default file.move({{name:'Lift',ticks:30,hands:{{right:{{keys:[{{tick:0,values:{:?}}},{{tick:30,values:{:?}}}]}}}}}});",
+            from.to_array(),
+            low.to_array()
+        ),
+    );
+    let (_, lift) = skeleton();
+    let s = &lift.skeleton;
+    let map = og_anim::HumanoidMap::detect(s);
+    let result = og_anim::track_move(
+        s,
+        lift.clip("Lift").unwrap(),
+        &og_anim::MoveProbe::humanoid(&map, hand, 0),
+    );
+    assert!(result.ticks[30].hand.distance(low) < 1e-3 * reach);
+    for (i, name) in ["leftFoot", "rightFoot"].into_iter().enumerate() {
+        let planted = rest[map.node(name).unwrap() as usize].translation;
+        assert!(
+            result
+                .ticks
+                .iter()
+                .all(|t| t.feet[i].distance(planted) < 1e-3 * reach)
+        );
     }
 
     for (text, expected) in [
