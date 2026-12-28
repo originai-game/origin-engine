@@ -18,8 +18,21 @@ pub(super) struct PrepareShadowInputsInputs<'a> {
     pub debris_instances: &'a HashMap<u32, (usize, Mat4)>,
 }
 
+/// The foliage the wind moves this frame: a model that takes none of it
+/// (og.Model.sway 0) stands as still as a rock.
+#[derive(Default)]
+pub(super) struct Sway {
+    /// Per batch, whether an instance of it sways.
+    pub batches: Vec<bool>,
+    /// The tallest one's height at rest times its sway (m).
+    pub height: f32,
+    /// The most the wind leans anything.
+    pub lean: f32,
+}
+
 pub(super) struct PrepareShadowInputsOutputs {
     pub shadow_split: shadow_cache::Split,
+    pub sway: Sway,
     pub shelter: Option<(Mat4, Frustum, u64, bool)>,
     pub shelter_redraw: bool,
     pub shelter_layers: ShelterLayers,
@@ -69,7 +82,7 @@ impl Renderer {
     ) -> PrepareShadowInputsOutputs {
         // The static shadow cache's split (shadow_cache.rs): which batches
         // stood still long enough to stay in the cached shadow layers.
-        let (shadow_split, moving, loose_batches) = {
+        let (shadow_split, sway, moving, loose_batches) = {
             let wind = |w: Option<&crate::Wind>| w.is_some_and(|w| w.strength != 0.0);
             let swaying = self.world.wind_field.lean_cap() > 0.0
                 || wind(scene.atmosphere.wind.as_ref())
@@ -144,16 +157,40 @@ impl Renderer {
                 .zip(&loose)
                 .map(|(b, &loose)| loose || b.transparent)
                 .collect();
+            let mut sway = Sway {
+                batches: vec![false; batches.len()],
+                ..Sway::default()
+            };
+            if swaying {
+                // (A device without the field leans it by the wind alone.)
+                let own = crate::wind_field::lean_cap(scene.atmosphere.wind, false);
+                sway.lean = own.max(self.world.wind_field.lean_cap());
+                for (b, sways) in batches.iter().zip(&mut sway.batches) {
+                    if !b.foliage || !b.cast {
+                        continue;
+                    }
+                    // Not from the spheres: the wind's margin widens them.
+                    let rest = meshes[b.mesh].foliage.as_ref().and_then(|f| f.rest);
+                    let top = rest.map_or(0.0, |(center, half)| center.y + half.y);
+                    for t in &transforms[b.first as usize..(b.first + b.count) as usize] {
+                        let s = instances::sway(t.meta_bits);
+                        *sways |= s > 0.0;
+                        let height = top * Vec3::from(t.columns[1]).length();
+                        sway.height = sway.height.max(s * height);
+                    }
+                }
+            }
             let info: Vec<shadow_cache::BatchInfo> = batches
                 .iter()
                 .zip(&moving)
-                .map(|(b, &moving)| shadow_cache::BatchInfo {
+                .zip(&sway.batches)
+                .map(|((b, &moving), &sways)| shadow_cache::BatchInfo {
                     first: b.first,
                     count: b.count,
                     cast: b.cast,
                     triangles: meshes[b.mesh].index_count / 3,
-                    always_dynamic: moving
-                        || shadow_cache::deforms(b.foliage, swaying, b.shader.is_some()),
+                    always_dynamic: moving,
+                    sways,
                 })
                 .collect();
             let split_key: shadow_cache::ShadowSplitKey = (
@@ -166,6 +203,7 @@ impl Renderer {
                 debris_moving,
             );
             self.shadows.shadow_cache.at_once = self.capturing;
+            self.shadows.shadow_cache.clock = scene.frame.render_time_s();
             let split = self.shadows.shadow_cache.split(
                 split_key,
                 sorted_revisions.update,
@@ -177,7 +215,7 @@ impl Renderer {
                 (hashes.hashes(), hashes.surfaces()),
                 spheres,
             );
-            (split, moving, loose)
+            (split, sway, moving, loose)
         };
         // The depth maps draw the same kinds of casters, `kept` of them.
         // Spheres cull them, but cannot identify a rotation or a mesh
@@ -351,6 +389,7 @@ impl Renderer {
         let ground_redraw = ground.as_ref().is_some_and(|s| s.3);
         PrepareShadowInputsOutputs {
             shadow_split,
+            sway,
             shelter,
             shelter_redraw,
             shelter_layers: shelter_layers.unwrap_or_default(),

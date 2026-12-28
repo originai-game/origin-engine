@@ -6,8 +6,8 @@
 //! and HDRP's mixed cached shadows: casters that stood still for
 //! [`QUIET_FRAMES`] frames are *static* and drawn into a layer once; the
 //! frame restores that and draws the *dynamic* casters over it (moving
-//! instances, swaying foliage, skinned casters, swaying cover copies, grass,
-//! the clustered casters that sway). A static caster that appears, goes,
+//! instances, skinned casters, swaying cover copies, grass, foliage where
+//! its sway shows). A static caster that appears, goes,
 //! starts or stops moving invalidates only the layers its sphere reaches
 //! (Unreal's per-primitive invalidation), and a layer whose view changed
 //! (its light, its cascade's fit) draws everything at once as before.
@@ -41,12 +41,18 @@
 //! transform changing is dynamic. The skinned casters (joints and morph
 //! targets: morphed meshes draw only as skinned instances), cover copies
 //! that sway (a still cover's chunks are static parts, as the terrain's),
-//! og.CoverBlades's shadow (the first cascade) and the clustered casters (the meshlet path's foliage sway among them) draw over
-//! every layer they reach, every frame; an instance batch is dynamic while
-//! [`deforms`] says so (foliage in a wind, a material shader), and a
+//! and og.CoverBlades's shadow (the first cascade) draw over
+//! every layer they reach, every frame; so does an instance batch with a
+//! material shader, whose vertex hook may displace it with the clock, and a
 //! blended or transmissive one always (its alpha-hashed texels turn every
 //! frame for TAA to average). A new kind of vertex deformation joins one
 //! of the two.
+//!
+//! Foliage that sways in a wind (`BatchInfo::sways`; a model with og.Model.sway
+//! 0 stands still in any) is the exception, layer by layer ([`sway_hold`]): a
+//! fine layer draws it over the kept casters each frame, a coarse one keeps it
+//! among them for as long as it sways less than the layer's texels show, and
+//! the far static view holds it at all.
 
 use glam::Vec3;
 
@@ -60,6 +66,48 @@ pub(crate) const QUIET_FRAMES: u8 = 8;
 /// The most frames a layer goes on showing its casters at levels of detail
 /// they have turned from, while others keep turning.
 const BEHIND_FRAMES: u64 = 30;
+
+/// How fast a crown's edge moves (m/s) per metre of its height and unit of
+/// the most the wind leans it ([`crate::wind_field::lean_cap`]):
+/// foliage_sway.wgsl's trunk, branch and leaf swings together.
+const SWAY_RATE: f32 = 0.1;
+
+/// The texels of a layer a crown may sway before its shadow is drawn again:
+/// about what the shadow filter blurs.
+const SWAY_TEXELS: f32 = 2.0;
+
+/// The least seconds a layer keeps swaying foliage for; one its sway shows in
+/// sooner draws it each frame, which costs less than drawing everything as
+/// often.
+const SWAY_HOLD: f32 = 0.1;
+
+/// Seconds at [`SWAY_RATE`] that come to all a crown ever moves by: its trunk
+/// and branches from upright to the strongest gust's lean, swinging about it.
+const SWAY_SPAN: f32 = 4.0;
+
+/// What a layer does with the foliage swaying in it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Swaying {
+    /// None reaches it.
+    #[default]
+    None,
+    /// Drawn over the kept casters each frame.
+    Over,
+    /// Kept among them for so many seconds.
+    Kept(f64),
+}
+
+/// How long (s) a layer of `texel` metres keeps foliage up to `height` metres
+/// tall that leans by `lean` at most: infinite where all of it hides
+/// in its texels, `None` where it draws it over the kept casters each frame.
+pub(crate) fn sway_hold(texel: f32, height: f32, lean: f32) -> Option<f64> {
+    let hold = SWAY_TEXELS * texel / (SWAY_RATE * lean * height).max(1e-6);
+    if hold >= SWAY_SPAN {
+        Some(f64::INFINITY)
+    } else {
+        (hold >= SWAY_HOLD).then_some(f64::from(hold))
+    }
+}
 
 /// How many texels of a layer one static triangle is worth: a layer under
 /// an overlay is kept only when drawing its static casters again costs
@@ -96,6 +144,8 @@ struct Tracked {
     cached: Option<Part>,
     /// Its mesh's triangles: what drawing its shadow again costs.
     triangles: u32,
+    /// Foliage the wind moves ([`BatchInfo::sways`]).
+    sways: bool,
     /// Drawn at least once (`hash` holds something).
     seen: bool,
 }
@@ -107,6 +157,10 @@ struct Layer {
     /// The view it was last drawn with ([`view_key`]), and the frame.
     key: Option<u64>,
     frame: u64,
+    /// The drawn clock when its static casters were last drawn, and what it
+    /// did with the swaying foliage.
+    drawn: f64,
+    swaying: Swaying,
     /// It was drawn with that view the frame before too.
     still: bool,
     /// The live layer holds the static casters alone.
@@ -168,8 +222,8 @@ impl Plan {
     }
 }
 
-/// The frame's split: per batch whether it is drawn over the cached
-/// layers, and the spheres that invalidate them.
+/// The frame's split: per batch whether it is drawn over every cached
+/// layer, and the spheres that invalidate them.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Split {
     pub dynamic: Vec<bool>,
@@ -189,9 +243,11 @@ pub(crate) struct BatchInfo {
     pub cast: bool,
     /// One instance's triangles.
     pub triangles: u32,
-    /// Dynamic whatever its instances do (swaying foliage, a material
-    /// shader's clock).
+    /// Dynamic whatever its instances do (a material shader's clock).
     pub always_dynamic: bool,
+    /// Foliage that sways in the wind: each layer keeps it or draws it over
+    /// what it keeps ([`sway_hold`]).
+    pub sways: bool,
 }
 
 /// The batches a [`Split`] draws over the cached layers, asked as a layer's
@@ -229,17 +285,6 @@ impl DynamicFirsts {
     }
 }
 
-/// Whether an instance batch's vertices move without its transforms
-/// changing, so its shadow is never cached: a foliage mesh (its batch's
-/// [`crate::RenderScene::set_mesh_foliage`]; og.Model's sway) while the
-/// wind drawn this frame or the last blows (`swaying`: the sway animates
-/// with the clock at a steady strength, and settles the frame after it
-/// stops), and a batch with a material shader, whose vertex hook may
-/// displace it with the clock.
-pub(crate) fn deforms(foliage: bool, swaying: bool, shader: bool) -> bool {
-    (foliage && swaying) || shader
-}
-
 /// The renderer's static shadow cache state (the textures stay with the
 /// renderer).
 #[derive(Debug, Default)]
@@ -266,6 +311,8 @@ pub(crate) struct ShadowCache {
     /// Whether every layer catches up in this frame: a capture shows what
     /// is drawn now.
     pub at_once: bool,
+    /// The drawn clock (s) the foliage sways by.
+    pub clock: f64,
     /// The last frame a layer caught up in.
     caught_up: u64,
     /// Whether the frame's split draws any static caster.
@@ -643,6 +690,7 @@ impl ShadowCache {
                 let was_dyn = t.quiet < QUIET_FRAMES;
                 t.see(hashes[k], surfaces[k]);
                 t.triangles = batch.triangles;
+                t.sways = batch.sways;
                 let is_dyn = t.quiet < QUIET_FRAMES;
                 if was_dyn != is_dyn {
                     if is_dyn {
@@ -762,6 +810,7 @@ impl ShadowCache {
             for k in slots {
                 let t = &mut self.instances[submission[k] as usize];
                 t.triangles = b.triangles;
+                t.sways = b.sways;
                 let inst_dynamic = b.always_dynamic || t.quiet < QUIET_FRAMES;
                 let to = (&mut self.gone, &mut self.come);
                 t.keep(b.cast && !dynamic, spheres[k], to);
@@ -988,7 +1037,8 @@ impl ShadowCache {
     /// it (`overlay`) or not, and the terrains' parts and the still covers'
     /// chunks among its static casters (`parts`) or not (the far static
     /// view). `extra_static_triangles` accounts for static terrain and
-    /// clustered meshlet casters cached alongside static batches. Call
+    /// clustered meshlet casters cached alongside static batches. `swaying`:
+    /// what it does with the foliage that sways in it. Call
     /// [`ShadowCache::split`] and [`ShadowCache::terrain`] first.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn plan(
@@ -1001,13 +1051,18 @@ impl ShadowCache {
         parts: bool,
         texels: u64,
         extra_static_triangles: u64,
+        swaying: Swaying,
     ) -> Plan {
         if self.layers.len() <= slot {
             self.layers.resize(slot + 1, Layer::default());
         }
-        let frame = self.frame;
+        let (frame, clock) = (self.frame, self.clock);
         let s = &mut self.layers[slot];
-        let same_key = s.frame + 1 == frame && s.key == Some(key);
+        // (Foliage a wind sets moving or leaves at rest comes or goes.)
+        let same_key = s.frame + 1 == frame
+            && s.key == Some(key)
+            && std::mem::discriminant(&s.swaying) == std::mem::discriminant(&swaying);
+        s.swaying = swaying;
         // A view that held until now is likely to hold again: a cascade's
         // moves in steps (`shadow_fit.rs`).
         let holds = same_key || s.still;
@@ -1017,11 +1072,19 @@ impl ShadowCache {
             s.behind = Some((s.behind.map_or(frame, |b| b.0), frame));
         }
         // One layer a frame, so that they do not all draw in the same one.
+        let turn = self.caught_up != frame;
         let catches_up = s.behind.is_some_and(|(first, last)| {
             self.at_once
-                || (self.caught_up != frame
+                || (turn
                     && (frame - last >= u64::from(QUIET_FRAMES) || frame - first >= BEHIND_FRAMES))
-        });
+        }) || match swaying {
+            // (A clock set back counts as well.)
+            Swaying::Kept(hold) => {
+                let swung = (clock - s.drawn).abs();
+                (self.at_once && swung > 0.0) || (turn && swung >= hold)
+            }
+            Swaying::None | Swaying::Over => false,
+        };
         let clean = same_key
             && !catches_up
             && !self.dirty.iter().any(reached)
@@ -1046,6 +1109,7 @@ impl ShadowCache {
         }
         if !kept {
             s.cached = false;
+            s.drawn = clock;
         }
         if !overlay {
             // Static casters alone: the live layer holds them.
@@ -1064,7 +1128,8 @@ impl ShadowCache {
         let worth = has_static
             && holds
             && *s.worth.get_or_insert_with(|| {
-                worth_keeping(instances, frustum, texels, extra_static_triangles)
+                let kept = |t: &Tracked| !t.sways || swaying != Swaying::Over;
+                worth_keeping(instances, kept, frustum, texels, extra_static_triangles)
             });
         if !worth {
             s.cached = false;
@@ -1085,10 +1150,11 @@ impl ShadowCache {
     }
 }
 
-/// Whether the static casters that reach `frustum` cost more to draw than
+/// Whether the static casters (`kept`) that reach `frustum` cost more to draw than
 /// a layer of `texels` costs to put back.
 fn worth_keeping(
     instances: &[Tracked],
+    kept: impl Fn(&Tracked) -> bool,
     frustum: &Frustum,
     texels: u64,
     extra_static_triangles: u64,
@@ -1098,7 +1164,7 @@ fn worth_keeping(
     if triangles >= need {
         return true;
     }
-    instances.iter().any(|t| {
+    instances.iter().filter(|t| kept(t)).any(|t| {
         if let Some((c, r)) = t.cached.map(|p| p.sphere)
             && frustum.intersects_sphere(c, r)
         {
@@ -1121,6 +1187,7 @@ mod tests {
                 cast: true,
                 triangles: 100,
                 always_dynamic: false,
+                sways: false,
             },
             BatchInfo {
                 first: 2,
@@ -1128,6 +1195,7 @@ mod tests {
                 cast: true,
                 triangles: 100,
                 always_dynamic: false,
+                sways: false,
             },
         ];
         let submission = vec![0u32, 1, 2, 3];
@@ -1302,6 +1370,7 @@ mod tests {
                     cast: true,
                     triangles: 100,
                     always_dynamic: false,
+                    sways: false,
                 })
                 .collect();
             let submission: Vec<u32> = (0..drawn.len() as u32).collect();
@@ -1370,7 +1439,17 @@ mod tests {
             };
             cache.terrain(vec![level(0), level(1)]);
             let drawn = [0, 1].map(|slot| {
-                let plan = cache.plan(slot, view, &everything, false, false, true, 1, 0);
+                let plan = cache.plan(
+                    slot,
+                    view,
+                    &everything,
+                    false,
+                    false,
+                    true,
+                    1,
+                    0,
+                    Swaying::None,
+                );
                 plan.draw_static
             });
             cache.submitted();
@@ -1397,5 +1476,67 @@ mod tests {
         assert_eq!(frame(7, 1002, 2, true), [true; 2]);
         assert_eq!(frame(8, 1002, 2, false), [true; 2]);
         assert_eq!(frame(8, 1002, 2, false), [false; 2]);
+    }
+
+    /// Foliage a breeze moves is drawn over a fine layer in every frame, stays
+    /// among what a coarse one keeps until its sway shows there, and for good
+    /// where it never does; a capture shows it as it stands.
+    #[test]
+    fn a_coarse_layer_keeps_foliage_a_breeze_moves() {
+        let (tree, lean) = (12.0, 0.4);
+        assert_eq!(sway_hold(0.01, tree, lean), None);
+        assert_eq!(sway_hold(1.0, tree, lean), Some(f64::INFINITY));
+        let hold = sway_hold(0.1, tree, lean).unwrap();
+        // A gale shows sooner.
+        assert!(sway_hold(0.1, tree, 2.0 * lean).unwrap() < hold);
+
+        let everything = Frustum(Vec::new());
+        // A tree and a rock.
+        let grove = [true, false].map(|sways| BatchInfo {
+            first: u32::from(!sways),
+            count: 1,
+            cast: true,
+            triangles: 1000,
+            always_dynamic: false,
+            sways,
+        });
+        let mut cache = ShadowCache::default();
+        let mut serial = 0;
+        let mut frame = |clock: f64, swaying: Swaying, at_once: bool| {
+            serial += 1;
+            (cache.clock, cache.at_once) = (clock, at_once);
+            let key = (1, 1, 1, 1, 1, 1, false);
+            let spheres = [(Vec3::ZERO, 6.0); 2];
+            let split = cache.split(
+                key,
+                serial,
+                false,
+                Some(&[]),
+                2,
+                &grove,
+                &[0, 1],
+                (&[5, 6], &[5, 6]),
+                &spheres,
+            );
+            assert_eq!(split.dynamic, [false; 2]);
+            // Someone walks through it: something is drawn over it each frame.
+            let plan = cache.plan(0, 1, &everything, true, false, true, 1, 0, swaying);
+            cache.submitted();
+            plan.draw_static
+        };
+        let keeps = Swaying::Kept(hold);
+        frame(0.0, keeps, false);
+        frame(0.0, keeps, false);
+        assert!(!frame(0.9 * hold, keeps, false));
+        assert!(frame(1.1 * hold, keeps, false));
+        assert!(!frame(1.2 * hold, keeps, false));
+        assert!(frame(1.2 * hold + 0.01, keeps, true));
+        assert!(!frame(1e3, Swaying::Kept(f64::INFINITY), false));
+        // The wind sets it moving over the layer, then drops: out of what the
+        // layer keeps, and back in.
+        for turned in [Swaying::Over, Swaying::None] {
+            assert!(frame(1e3, turned, false));
+            assert!(!frame(1e3, turned, false));
+        }
     }
 }
