@@ -18,7 +18,7 @@ struct MaterialFactors {
   uv: array<vec4<f32>, 10>,  // per slot (UV_MAP and on): [a, b, c, d], [tx, ty, 0, 0]; uv[1].zw holds base/normal array layers, uv[3].z paintDetail, uv[3].w weathering and twice the 64ths of its own snow (weather_surface.wgsl weather_share), uv[5].z minWidth, uv[5].w detailRepeat, uv[9].zw the detail normal's strength and the relief's depth
   custom: array<vec4<f32>, 8>,  // a material shader's parameters (hooks.rs)
   previous_custom: array<vec4<f32>, 8>,  // the parameters the frame before `stamp.x` drew, not the last simulation tick
-  stamp: vec4<u32>,  // x: the drawn frame `custom` was written in (frame.wgsl `params_moved`), y: heightRepeat's bits, zw unused
+  stamp: vec4<u32>,  // x: the drawn frame `custom` was written in (frame.wgsl `params_moved`), y: heightRepeat's bits, z: carPaint's, w unused
 };
 
 //#if !BINDLESS
@@ -26,6 +26,22 @@ struct MaterialFactors {
 //#else
 //#hook bindless_material_bindings
 //#endif
+
+// The normal of a clear coat with the waviness sprayed lacquer dries with
+// (carPaint): `n` leaning by the slopes of two noises over the mesh's own
+// place `local` (m), 6 cm and 14 mm across, each gone where a pixel, `footprint`
+// across it (m), no longer shows it. The slopes are taken as they are in the
+// mesh's own axes: they only have to differ from place to place.
+fn coat_peel(n: vec3<f32>, local: vec3<f32>, footprint: f32) -> vec3<f32> {
+  let paint = bitcast<f32>(material.stamp.z);
+  if (paint <= 0.0) { return n; }
+  let wide = 1.0 - smoothstep(0.01, 0.03, footprint);
+  let fine = 1.0 - smoothstep(0.0025, 0.007, footprint);
+  if (wide <= 0.0) { return n; }
+  var lean = 0.006 * wide * grad_noise3_deriv(local / 0.06, 0x51u).yzw;
+  if (fine > 0.0) { lean += 0.009 * fine * grad_noise3_deriv(local / 0.014, 0x9du).yzw; }
+  return normalize(n + paint * lean);
+}
 
 // How much of the light a blended or transmissive caster (mode 2048, its
 // shadow alpha-hashed: shadow_pass.wgsl `shadow_hashed`) keeps out where

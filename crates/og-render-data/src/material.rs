@@ -269,6 +269,12 @@ pub struct StandardMaterial {
     /// How strongly `clearcoatNormalMap` bends the coat's normal, per tangent axis.
     #[reflect(default = [1.0, 1.0], tunable)]
     pub clearcoatNormalScale: Vec2,
+    /// How much of the faint waviness sprayed lacquer dries with ("orange
+    /// peel") the coat has, in the mesh's own metres: what stands in it
+    /// ripples (material.wgsl `coat_peel`). None with a material shader.
+    /// [`StandardMaterial::car_paint`] is the rest of a car's paint.
+    #[reflect(min = 0.0, max = 1.0, default = 0.0, tunable)]
+    pub carPaint: f32,
     /// A velvet-like retroreflective layer (three.js `sheen`, glTF
     /// `KHR_materials_sheen`): its strength times `sheenColor`. 0: none.
     #[reflect(min = 0.0, max = 1.0, default = 0.0, tunable)]
@@ -611,6 +617,7 @@ impl Default for StandardMaterial {
             clearcoatRoughnessMap: 0,
             clearcoatNormalMap: 0,
             clearcoatNormalScale: Vec2::ONE,
+            carPaint: 0.0,
             sheen: 0.0,
             sheenColor: Vec3::ZERO,
             sheenRoughness: 1.0,
@@ -798,6 +805,20 @@ impl StandardMaterial {
             && self.transmission <= 0.0
             && self.iridescence <= 0.0
             && self.subsurface <= 0.0
+    }
+
+    /// A car's paint, but for its colour: a clear lacquer, polished and faintly
+    /// wavy, over a base with flakes of metal in it. What a material that
+    /// says `carPaint` has where it says nothing else.
+    pub fn car_paint() -> StandardMaterial {
+        StandardMaterial {
+            carPaint: 1.0,
+            clearcoat: 1.0,
+            clearcoatRoughness: 0.03,
+            metalness: 0.5,
+            roughness: 0.4,
+            ..Default::default()
+        }
     }
 
     /// Whether it sets a `MeshPhysicalMaterial` lobe: a layer or a

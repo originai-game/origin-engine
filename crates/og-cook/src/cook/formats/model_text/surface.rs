@@ -14,11 +14,18 @@ pub(crate) fn material(
             "material '{name}': only a material among a file.model's items takes a `surface`; name image maps here"
         ));
     }
+    let paint = d.car_paint.unwrap_or(0.0);
+    let base = if paint > 0.0 {
+        og_render_data::StandardMaterial::car_paint()
+    } else {
+        og_render_data::StandardMaterial::default()
+    };
+    let or = |said: Option<f64>, base: f32| said.unwrap_or_else(|| shortest(base));
     let c = d.color.unwrap_or([1.0; 3]);
     let opacity = d.opacity.unwrap_or(1.0);
     let e = DVec3::from_array(d.emissive.unwrap_or([0.0; 3])) * d.emissive_intensity.unwrap_or(1.0);
     let mut m = serde_json::json!({"name":name,"pbrMetallicRoughness":{
-        "baseColorFactor":[c[0],c[1],c[2],opacity],"metallicFactor":d.metalness.unwrap_or(0.0),"roughnessFactor":d.roughness.unwrap_or(1.0)
+        "baseColorFactor":[c[0],c[1],c[2],opacity],"metallicFactor":or(d.metalness, base.metalness),"roughnessFactor":or(d.roughness, base.roughness)
     },"doubleSided":d.double_sided.unwrap_or(false)});
     if e != DVec3::ZERO {
         let peak = e.max_element();
@@ -118,6 +125,7 @@ pub(crate) fn material(
             "subsurfaceRadius",
             d.subsurface_radius.map(|r| serde_json::json!(r)),
         ),
+        ("carPaint", d.car_paint.map(Into::into)),
         ("irisRadius", d.iris_radius.map(Into::into)),
         ("irisDepth", d.iris_depth.map(Into::into)),
     ] {
@@ -131,9 +139,9 @@ pub(crate) fn material(
         }
         m["extras"]["ogMaterial"] = living.into();
     }
-    let coat = d.clearcoat.unwrap_or(0.0);
+    let coat = or(d.clearcoat, base.clearcoat);
     if coat > 0.0 {
-        ext.insert("KHR_materials_clearcoat".into(),serde_json::json!({"clearcoatFactor":coat,"clearcoatRoughnessFactor":d.clearcoat_roughness.unwrap_or(0.0)}));
+        ext.insert("KHR_materials_clearcoat".into(),serde_json::json!({"clearcoatFactor":coat,"clearcoatRoughnessFactor":or(d.clearcoat_roughness, base.clearcoatRoughness)}));
     }
     if !ext.is_empty() {
         let mut all = m["extensions"]
@@ -144,4 +152,9 @@ pub(crate) fn material(
         m["extensions"] = all.into();
     }
     Ok(m)
+}
+
+/// `x` as it is written: 0.03, not the f64 nearest to its f32.
+fn shortest(x: f32) -> f64 {
+    x.to_string().parse().expect("a number as written")
 }

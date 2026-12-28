@@ -126,7 +126,7 @@ pub fn leaf_season(og_foliage: &Value) -> og_render_data::foliage::LeafSeason {
 /// material's `extras.ogMaterial`: `subsurface` (0..1), `subsurfaceRadius`
 /// (metres per linear channel, skin's by default), `hair` (0..1),
 /// `irisRadius` (uv, 0..0.5), `irisDepth` (iris radii, 0..2),
-/// `minWidth` (pixels, at most 16) and `thickness` (metres, the `KHR_materials_volume` thickness a backlit
+/// `minWidth` (pixels, at most 16), `carPaint` (0..1) and `thickness` (metres, the `KHR_materials_volume` thickness a backlit
 /// ear, hair card or leaf passes light through), each its
 /// StandardMaterial default where absent and clamped to its range.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,6 +137,7 @@ pub struct SurfaceExtras {
     pub iris_radius: f32,
     pub iris_depth: f32,
     pub min_width: f32,
+    pub car_paint: f32,
     /// Only read: the cook folds it into the physical extensions.
     pub thickness: Option<f32>,
 }
@@ -150,6 +151,7 @@ impl SurfaceExtras {
         iris_radius: 0.0,
         iris_depth: 0.4,
         min_width: 0.0,
+        car_paint: 0.0,
         thickness: None,
     };
 
@@ -167,6 +169,7 @@ impl SurfaceExtras {
             iris_radius: n("irisRadius", d.iris_radius, 0.5),
             iris_depth: n("irisDepth", d.iris_depth, 2.0),
             min_width: n("minWidth", d.min_width, 16.0),
+            car_paint: n("carPaint", d.car_paint, 1.0),
             thickness: og_material
                 .get("thickness")
                 .and_then(Value::as_f64)
@@ -197,6 +200,7 @@ impl SurfaceExtras {
             m.irisDepth = self.iris_depth;
         }
         m.minWidth = self.min_width;
+        m.carPaint = self.car_paint;
     }
 }
 
