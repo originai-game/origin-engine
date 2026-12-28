@@ -507,6 +507,13 @@ fn live_terrain_defers_releasing_its_layer_textures_until_despawned() {
         "layer texture must be pruned once terrain is freed"
     );
     let pack2 = og_load_bundle(engine, "cooked/delivery/land".into()).unwrap() as f64;
+    // (A file the engine took and let go of is fetched again, some ticks later.)
+    for _ in 0..8 {
+        if og_load_status(engine, pack2) == "ready" {
+            break;
+        }
+        assert!(og_engine_advance(engine, 1).ok);
+    }
     assert_eq!(og_load_status(engine, pack2), "ready");
     let grass_after_reopen = og_load_texture(engine, "base/land/grass".into()).unwrap();
     assert_ne!(
