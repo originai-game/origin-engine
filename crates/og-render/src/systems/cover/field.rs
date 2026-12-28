@@ -886,7 +886,9 @@ impl CoverField {
             pass.dispatch_workgroups(across, lines, 1);
             pass.set_bind_group(0, growth_group, &[0]);
             pass.set_pipeline(growth);
-            pass.dispatch_workgroups(across, lines, 1);
+            // Eight groups of eight texels per 64-site strip, each texel
+            // sharing its terrain samples across the rules (cover_growth).
+            pass.dispatch_workgroups(across, lines, 8);
             pass.set_bind_group(0, &u.out_group, &[offset]);
             pass.set_pipeline(pipeline);
             pass.dispatch_workgroups(across, lines, 1);
