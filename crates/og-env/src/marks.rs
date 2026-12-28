@@ -13,7 +13,7 @@
 //! At most [`LIMIT`] are kept. The oldest go first, and lose their depth over
 //! the last [`FADE`] before they do, so none vanishes from sight at once.
 
-use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
+use og_core::glam::{IVec2, Vec2, Vec3, Vec3Swizzles};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -146,12 +146,11 @@ impl Mark {
         (self.sink[0] + (self.sink[1] - self.sink[0]) * t) * wall
     }
 
-    fn cells(&self) -> impl Iterator<Item = (i32, i32)> + use<> {
+    /// The square of ground it lies in (xz).
+    fn bounds(&self) -> (Vec2, Vec2) {
         let reach = Vec2::splat(self.half);
         let (a, b) = (self.from.xz(), self.to.xz());
-        let lo = ((a.min(b) - reach) / CELL).floor().as_ivec2();
-        let hi = ((a.max(b) + reach) / CELL).floor().as_ivec2();
-        (lo.y..=hi.y).flat_map(move |z| (lo.x..=hi.x).map(move |x| (x, z)))
+        (a.min(b) - reach, a.max(b) + reach)
     }
 }
 
@@ -191,13 +190,78 @@ struct Way {
     now: f64,
 }
 
+/// [`BLOCK`] marks and where they lie. A world and its rollback frames share
+/// a block until one of them writes to it.
+#[derive(Clone, Debug)]
+struct Block {
+    marks: Vec<Mark>,
+    lo: Vec2,
+    hi: Vec2,
+    /// The cells its marks lie over, each with a mark's place here, in order.
+    cells: Vec<(IVec2, u8)>,
+}
+
+impl Block {
+    fn new() -> Block {
+        Block {
+            marks: Vec::with_capacity(BLOCK),
+            lo: Vec2::INFINITY,
+            hi: Vec2::NEG_INFINITY,
+            cells: Vec::new(),
+        }
+    }
+
+    fn of(marks: Vec<Mark>) -> Block {
+        let mut block = Block {
+            marks,
+            ..Block::new()
+        };
+        for i in 0..block.marks.len() {
+            block.enter(i);
+        }
+        block
+    }
+
+    fn order((cell, i): &(IVec2, u8)) -> (i32, i32, u8) {
+        (cell.x, cell.y, *i)
+    }
+
+    /// Lists mark `i` where it lies now.
+    fn enter(&mut self, i: usize) {
+        let (lo, hi) = self.marks[i].bounds();
+        (self.lo, self.hi) = (self.lo.min(lo), self.hi.max(hi));
+        let [lo, hi] = [lo, hi].map(|p| (p / CELL).floor().as_ivec2());
+        for x in lo.x..=hi.x {
+            for z in lo.y..=hi.y {
+                let one = (IVec2::new(x, z), i as u8);
+                let at = |c: &(IVec2, u8)| Block::order(c).cmp(&Block::order(&one));
+                if let Err(at) = self.cells.binary_search_by(at) {
+                    self.cells.insert(at, one);
+                }
+            }
+        }
+    }
+
+    /// The marks whose cells hold `p`, and their places.
+    fn at(&self, p: Vec2) -> impl Iterator<Item = (usize, &Mark)> {
+        let inside = p.cmpge(self.lo).all() && p.cmple(self.hi).all();
+        let cell = (p / CELL).floor().as_ivec2();
+        let first = match inside {
+            true => (self.cells).partition_point(|c| Block::order(c) < (cell.x, cell.y, 0)),
+            false => self.cells.len(),
+        };
+        let here = self.cells[first..].iter().take_while(move |c| c.0 == cell);
+        here.map(|&(_, i)| (usize::from(i), &self.marks[usize::from(i)]))
+    }
+}
+
 /// Every mark in a world's soft ground.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Marks {
     /// The marks from number `first` on, oldest first, every block but the
     /// last one full.
     #[serde(with = "blocks")]
-    blocks: VecDeque<Arc<Vec<Mark>>>,
+    blocks: VecDeque<Arc<Block>>,
     first: u64,
     ways: BTreeMap<(u64, u32), Way>,
     /// When they last were gone over ([`Marks::close`]).
@@ -205,39 +269,35 @@ pub struct Marks {
     /// The snow that lies, and all that has fallen (m).
     lying: f32,
     snowed: f32,
-    /// The marks over each cell, made again when missing.
-    #[serde(skip)]
-    index: BTreeMap<(i32, i32), Vec<u64>>,
-    #[serde(skip)]
-    indexed: bool,
 }
 
-/// The blocks as one list.
+/// The blocks as one list of marks.
 mod blocks {
-    use super::{Arc, BLOCK, Deserialize, Mark, VecDeque};
+    use super::{Arc, BLOCK, Block, Deserialize, Mark, VecDeque};
     use serde::{Deserializer, Serializer};
 
-    type Blocks = VecDeque<Arc<Vec<Mark>>>;
+    type Blocks = VecDeque<Arc<Block>>;
 
     pub fn serialize<S: Serializer>(blocks: &Blocks, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_seq(blocks.iter().flat_map(|b| b.iter()).collect::<Vec<_>>())
+        s.collect_seq(blocks.iter().flat_map(|b| &b.marks).collect::<Vec<_>>())
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Blocks, D::Error> {
         let marks = Vec::<Mark>::deserialize(d)?;
-        Ok(marks.chunks(BLOCK).map(|b| Arc::new(b.to_vec())).collect())
+        let blocks = marks.chunks(BLOCK).map(|b| Arc::new(Block::of(b.to_vec())));
+        Ok(blocks.collect())
     }
 }
 
 impl PartialEq for Marks {
     fn eq(&self, o: &Marks) -> bool {
-        self.first == o.first && self.blocks == o.blocks && self.ways == o.ways
+        self.first == o.first && self.iter().eq(o.iter()) && self.ways == o.ways
     }
 }
 
 impl Marks {
     pub fn len(&self) -> usize {
-        let last = self.blocks.back().map_or(0, |b| b.len());
+        let last = self.blocks.back().map_or(0, |b| b.marks.len());
         self.blocks.len().saturating_sub(1) * BLOCK + last
     }
 
@@ -247,17 +307,20 @@ impl Marks {
 
     /// Every mark, oldest first.
     pub fn iter(&self) -> impl Iterator<Item = &Mark> {
-        self.blocks.iter().flat_map(|b| b.iter())
+        self.blocks.iter().flat_map(|b| &b.marks)
     }
 
     fn get(&self, id: u64) -> Option<&Mark> {
         let i = id.checked_sub(self.first)? as usize;
-        self.blocks.get(i / BLOCK)?.get(i % BLOCK)
+        self.blocks.get(i / BLOCK)?.marks.get(i % BLOCK)
     }
 
-    fn get_mut(&mut self, id: u64) -> Option<&mut Mark> {
-        let i = id.checked_sub(self.first)? as usize;
-        Arc::make_mut(self.blocks.get_mut(i / BLOCK)?).get_mut(i % BLOCK)
+    /// Changes mark `id`, and lists it where it lies then.
+    fn change(&mut self, id: u64, to: impl FnOnce(&mut Mark)) {
+        let i = (id - self.first) as usize;
+        let block = Arc::make_mut(&mut self.blocks[i / BLOCK]);
+        to(&mut block.marks[i % BLOCK]);
+        block.enter(i % BLOCK);
     }
 
     /// What of its depth mark `id` still has: by its age, and by how near it
@@ -267,55 +330,25 @@ impl Marks {
         mark.kept(now, self.snowed) * (left as f32 / FADE as f32).min(1.0)
     }
 
-    fn enter(index: &mut BTreeMap<(i32, i32), Vec<u64>>, id: u64, mark: &Mark) {
-        for cell in mark.cells() {
-            let ids = index.entry(cell).or_default();
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
-        }
-    }
-
-    fn index(&mut self) {
-        if self.indexed {
-            return;
-        }
-        let mut index = BTreeMap::new();
-        for (i, mark) in self.iter().enumerate() {
-            Marks::enter(&mut index, self.first + i as u64, mark);
-        }
-        self.index = index;
-        self.indexed = true;
-    }
-
     /// Lets go of the oldest block.
     fn drop_block(&mut self) {
-        let Some(block) = self.blocks.pop_front() else {
-            return;
-        };
-        let end = self.first + block.len() as u64;
-        for cell in block.iter().flat_map(Mark::cells) {
-            if let Some(ids) = self.index.get_mut(&cell) {
-                ids.retain(|&id| id >= end);
-                if ids.is_empty() {
-                    self.index.remove(&cell);
-                }
-            }
+        if let Some(block) = self.blocks.pop_front() {
+            self.first += block.marks.len() as u64;
         }
-        self.first = end;
     }
 
     fn push(&mut self, mark: Mark) -> u64 {
         if self.len() >= LIMIT {
             self.drop_block();
         }
-        if self.blocks.back().is_none_or(|b| b.len() == BLOCK) {
-            self.blocks.push_back(Arc::new(Vec::with_capacity(BLOCK)));
+        if (self.blocks.back()).is_none_or(|b| b.marks.len() == BLOCK) {
+            self.blocks.push_back(Arc::new(Block::new()));
         }
         let id = self.first + self.len() as u64;
         let last = self.blocks.back_mut().expect("pushed above");
-        Arc::make_mut(last).push(mark);
-        Marks::enter(&mut self.index, id, &mark);
+        let last = Arc::make_mut(last);
+        last.marks.push(mark);
+        last.enter(last.marks.len() - 1);
         id
     }
 
@@ -334,10 +367,10 @@ impl Marks {
     /// Lets go of what has closed and of the movers that have gone.
     pub fn close(&mut self, now: f64) {
         self.now = now;
-        self.index();
         let snowed = self.snowed;
-        let closed =
-            |b: &Arc<Vec<Mark>>| b.len() == BLOCK && b.iter().all(|m| m.kept(now, snowed) <= 0.0);
+        let closed = |b: &Arc<Block>| {
+            b.marks.len() == BLOCK && b.marks.iter().all(|m| m.kept(now, snowed) <= 0.0)
+        };
         while self.blocks.front().is_some_and(closed) {
             self.drop_block();
         }
@@ -350,32 +383,37 @@ impl Marks {
     }
 
     fn sunk_but(&self, p: Vec3, now: f64, but: &[u64]) -> f32 {
-        let deep = |id: u64, m: &Mark| m.depth(p) * self.kept(id, m, now);
-        if !self.indexed {
-            let all = self.iter().enumerate();
-            let ids = all.map(|(i, m)| (self.first + i as u64, m));
-            let ids = ids.filter(|(id, _)| !but.contains(id));
-            return ids.map(|(id, m)| deep(id, m)).fold(0.0, f32::max);
-        }
-        let cell = (p.xz() / CELL).floor().as_ivec2();
-        let ids = self.index.get(&(cell.x, cell.y)).into_iter().flatten();
-        ids.filter(|id| !but.contains(id))
-            .filter_map(|&id| Some(deep(id, self.get(id)?)))
+        let blocks = self.blocks.iter().enumerate();
+        let here = blocks.flat_map(|(b, block)| {
+            let first = self.first + (b * BLOCK) as u64;
+            (block.at(p.xz())).map(move |(i, m)| (first + i as u64, m))
+        });
+        here.filter(|(id, _)| !but.contains(id))
+            .map(|(id, m)| m.depth(p) * self.kept(id, m, now))
             .fold(0.0, f32::max)
     }
 
-    /// The marks within `reach` of `at` (m, xz) and what is left of each,
-    /// at `now`.
-    pub fn near(&self, at: Vec2, reach: f32, now: f64) -> Vec<(Mark, f32)> {
-        let touches = |m: &Mark| {
-            let r = Vec2::splat(reach + m.half);
-            let (a, b) = (m.from.xz(), m.to.xz());
-            a.min(b).cmple(at + r).all() && a.max(b).cmpge(at - r).all()
-        };
-        let all = self.iter().enumerate().filter(|(_, m)| touches(m));
-        all.map(|(i, m)| (*m, self.kept(self.first + i as u64, m, now)))
-            .filter(|(_, kept)| *kept > 0.0)
-            .collect()
+    /// The marks within `reach` of `at` (m, xz), oldest first: each with what is
+    /// left of it at `now` and its number, which it keeps.
+    pub fn near(&self, at: Vec2, reach: f32, now: f64) -> Vec<(Mark, f32, u64)> {
+        let touches =
+            |(lo, hi): (Vec2, Vec2)| lo.cmple(at + reach).all() && hi.cmpge(at - reach).all();
+        let mut near = Vec::new();
+        for (b, block) in self.blocks.iter().enumerate() {
+            if !touches((block.lo, block.hi)) {
+                continue;
+            }
+            for (i, m) in block.marks.iter().enumerate() {
+                if touches(m.bounds()) {
+                    let id = self.first + (b * BLOCK + i) as u64;
+                    let kept = self.kept(id, m, now);
+                    if kept > 0.0 {
+                        near.push((*m, kept, id));
+                    }
+                }
+            }
+        }
+        near
     }
 
     /// `mover` leaves the ground: its next mark begins anew.
@@ -389,7 +427,6 @@ impl Marks {
         if !(soft.depth > 0.0 && p.load > 0.0 && p.half.min_element() > 0.0 && p.at.is_finite()) {
             return 0.0;
         }
-        self.index();
         let way = (self.ways.get(&p.mover).cloned()).filter(|w| {
             let (gone, since) = ((p.at - w.at).length(), now - w.now);
             // A foot put down again where it stood is the same print.
@@ -426,12 +463,13 @@ impl Marks {
             let digs = (p.rubs.max(0.0) / DIGS).min(1.0);
             let sink = sink.max(m.sink[1] + (p.soft.depth - m.sink[1]).max(0.0) * digs);
             if sink > m.sink[1] + 1e-4 || now - m.laid > 1.0 {
-                let mark = self.get_mut(w.mark).expect("read above");
-                mark.sink[1] = mark.sink[1].max(sink);
-                mark.rim = mark.rim.max(sink * p.soft.rim.max(0.0));
-                mark.slide[1] = slide;
-                mark.laid = now;
-                mark.snowed = snowed;
+                self.change(w.mark, |mark| {
+                    mark.sink[1] = mark.sink[1].max(sink);
+                    mark.rim = mark.rim.max(sink * p.soft.rim.max(0.0));
+                    mark.slide[1] = slide;
+                    mark.laid = now;
+                    mark.snowed = snowed;
+                });
             }
             let way = Way { now, ..w.clone() };
             self.ways.insert(p.mover, way);
@@ -463,15 +501,14 @@ impl Marks {
                 && p.tread == m.tread
                 && p.soft.recovery == m.recovery;
             if goes_on {
-                let mark = self.get_mut(w.mark).expect("read above");
-                mark.to = to;
-                mark.sink[1] = sink;
-                mark.slide[1] = slide;
-                mark.rim = mark.rim.max(sink * p.soft.rim.max(0.0));
-                mark.laid = now;
-                mark.snowed = snowed;
-                let grown = *mark;
-                Marks::enter(&mut self.index, w.mark, &grown);
+                self.change(w.mark, |mark| {
+                    mark.to = to;
+                    mark.sink[1] = sink;
+                    mark.slide[1] = slide;
+                    mark.rim = mark.rim.max(sink * p.soft.rim.max(0.0));
+                    mark.laid = now;
+                    mark.snowed = snowed;
+                });
                 let at = p.at;
                 let way = Way {
                     at,
@@ -482,7 +519,7 @@ impl Marks {
                 return sink;
             }
             // Another stretch goes on from where this one ends.
-            self.get_mut(w.mark).expect("read above").ends[1] = false;
+            self.change(w.mark, |mark| mark.ends[1] = false);
         }
         let from = old.as_ref().map_or(p.at - reach, |(_, m)| m.to);
         let id = self.push(Mark {
@@ -526,13 +563,16 @@ impl Marks {
 
     /// Moves them all as `moved` does a point: the world's origin moved.
     pub fn shift(&mut self, moved: impl Fn(Vec3) -> Vec3) {
-        for m in self.blocks.iter_mut().flat_map(Arc::make_mut) {
-            (m.from, m.to) = (moved(m.from), moved(m.to));
+        for block in &mut self.blocks {
+            let mut marks = block.marks.clone();
+            for m in &mut marks {
+                (m.from, m.to) = (moved(m.from), moved(m.to));
+            }
+            *block = Arc::new(Block::of(marks));
         }
         for w in self.ways.values_mut() {
             w.at = moved(w.at);
         }
-        self.indexed = false;
     }
 }
 
@@ -697,8 +737,9 @@ mod tests {
         let mut a = Marks::default();
         drive(&mut a, 1, 2000.0, 0.0, SNOW);
         let mut b = Marks {
-            index: BTreeMap::new(),
-            indexed: false,
+            blocks: (a.blocks.iter())
+                .map(|b| Arc::new(Block::of(b.marks.clone())))
+                .collect(),
             ..a.clone()
         };
         for m in [&mut a, &mut b] {
