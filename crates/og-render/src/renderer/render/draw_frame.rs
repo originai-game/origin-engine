@@ -371,6 +371,8 @@ impl Renderer {
             scene.frame.camera.projection,
             crate::Projection::Orthographic { .. }
         );
+        let camera = &scene.frame.camera;
+        let forward = (camera.target - camera.position).normalize_or_zero();
         // A perspective aerial volume requires a linear-depth prepass,
         // so the incident meter will sample linear rather than hardware depth.
         let air = crate::aerial::wanted(scene)
@@ -437,7 +439,8 @@ impl Renderer {
             self.post.exposure.pre.pipeline.ahead(),
             !auto || self.post.exposure.incident.cells(&self.device).0.ahead(),
             !ssgi || (self.post.color_mips.ahead() & self.post.gi_denoise.ahead()),
-            self.frame_lens_rain(scene, orthographic).is_none() || self.post.lens_rain.ahead(),
+            self.frame_lens_rain(scene, orthographic, forward).is_none()
+                || self.post.lens_rain.ahead(),
             !self.will_use_fsr(scene, self.info.antialias.temporal()) || self.post.fsr.ahead(),
             scene.objects.skinned_instances.is_empty()
                 || self.world.pre_skin.as_ref().is_none_or(|p| p.ahead()),
