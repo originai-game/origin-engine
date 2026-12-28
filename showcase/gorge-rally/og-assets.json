@@ -282,8 +282,8 @@
     },
     {
       "path": "assets/models/car-body.glb",
-      "sha256": "ce7ba3d50d1072d73419d368ccfcda2cdf190cccc65e9d4ef0688528a2291818",
-      "size": 11357312,
+      "sha256": "77266ea3ba23a2e064a8fab41cb8b31455d2a791b520bf2e60f7d99e6fd78a62",
+      "size": 11357276,
       "visibility": "public",
       "source": "Made in Blender for this game; the shell and the crew from GPT Image and Hunyuan 3D through the Origin gateway",
       "licence": "Origin Engine showcase"
