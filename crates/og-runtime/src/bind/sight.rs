@@ -23,7 +23,7 @@ const BLOCKER: &str = "og.SightBlocker";
 /// Registered together (crate::engine::lazy).
 pub(crate) const RECORDS: [&str; 3] = [MAP, SIGHT, BLOCKER];
 /// The state block's name.
-const BLOCK: &str = "og.sight";
+pub(crate) const BLOCK: &str = "og.sight";
 
 /// The world's map and whose it is.
 #[derive(Default)]
@@ -54,17 +54,19 @@ fn shared(eng: &Engine) -> Option<Shared> {
     eng.modules.sight.0.borrow().clone()
 }
 
-/// Adds the og.sight state block to `world`, keeping the one it has.
+/// Adds the og.sight state block to `world`, with a map no reader of the one
+/// before takes for that one's.
 pub(crate) fn attach(mount: crate::engine::Mount<'_>, world: &mut World) -> Result<(), String> {
+    let mut held = mount.modules.sight.0.borrow_mut();
     let state = Shared::default();
-    match world.add_state_block(BLOCK, Box::new(Block(state.clone()))) {
-        Ok(()) => {
-            *mount.modules.sight.0.borrow_mut() = Some(state);
-            Ok(())
-        }
-        Err(e) if e.reason().contains("already added") => Ok(()),
-        Err(e) => Err(e.reason().to_string()),
+    if let Some(before) = &*held {
+        lock(&state).epoch = lock(before).epoch + 1;
     }
+    world
+        .add_state_block(BLOCK, Box::new(Block(state.clone())))
+        .map_err(|e| e.reason().to_string())?;
+    *held = Some(state);
+    Ok(())
 }
 
 /// A world point in the map's plane.

@@ -107,9 +107,7 @@ pub fn og_world_resource(world: u32, res: String) -> Result<wire::WireValue, Str
 }
 
 pub(super) fn event_layout(eng: &Engine, name: &str) -> Result<(Layout, og_ecs::SchemaId), String> {
-    if crate::engine::lazy::is_deferred(eng, name)
-        && eng.world_ref().is_ok_and(|w| w.id_by_name(name).is_err())
-    {
+    if crate::engine::lazy::is_missing(eng, name) {
         crate::engine::lazy::ensure(eng, &mut *eng.world()?, name)?;
     }
     let st = eng.state.borrow();

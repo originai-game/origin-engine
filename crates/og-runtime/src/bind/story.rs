@@ -446,17 +446,27 @@ pub(crate) fn attach(mount: crate::engine::Mount<'_>, world: &mut World) -> Resu
         .unwrap_or_else(|_| Rng::new(0).fork("story"));
     {
         let mut rt = lock(&mount.modules.story);
-        if rt.story.is_none() {
+        // A reload's world takes over the story told so far; one nothing has
+        // been told of is this world's to seed.
+        let state = |s: &Story| {
+            let mut out = Vec::new();
+            s.save_state(&mut out);
+            out
+        };
+        if rt
+            .story
+            .as_ref()
+            .is_none_or(|s| state(s) == state(&fresh()))
+        {
             rt.story = Some(Story::new(seed));
         }
         // A new world: what the loaded stories read is granted afresh.
         rt.granted.clear();
     }
     let block = StoryBlock(mount.modules.story.clone());
-    match world.add_state_block(SYSTEM, Box::new(block)) {
-        Err(e) if e.reason().contains("already added") => {}
-        r => r.map_err(err)?,
-    }
+    world
+        .add_state_block(SYSTEM, Box::new(block))
+        .map_err(err)?;
     // The mount's own state: while a world is assembled its engine is not
     // yet among the engines, and what is granted must be kept with it.
     grant_in(&mount.modules.story, engine, Some(world))

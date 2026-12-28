@@ -333,6 +333,11 @@ impl<'w> SystemContext<'w> {
         self.world.selection_in_system(with, resources)
     }
 
+    /// [`World::blocks_to_add`] for a restore this system asks for.
+    pub fn blocks_to_add(&self, bytes: &[u8]) -> Result<Vec<String>> {
+        self.world.blocks_to_add(bytes)
+    }
+
     /// [`World::check_snapshot`] for a restore this system asks for.
     pub fn check_snapshot(&self, bytes: &[u8], migrate: bool) -> Result<()> {
         self.world.check_snapshot(bytes, migrate)

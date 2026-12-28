@@ -197,7 +197,6 @@ pub(crate) fn enable(world: &mut World, mount: Mount<'_>) -> og_core::Result<()>
     };
     let m = mount.modules.destruction.clone();
     *lock(&m.state) = State::default();
-    let sh = m.state.clone();
     let enabled = m.enabled.clone();
     let s = |v: &[&str]| v.iter().map(|n| n.to_string()).collect::<Vec<_>>();
     // og.Vfx, for breakVfx and hitVfx, when the game already plays
@@ -223,7 +222,17 @@ pub(crate) fn enable(world: &mut World, mount: Mount<'_>) -> og_core::Result<()>
         world.move_system_before(SYSTEM, "og.physics")?;
     }
     enabled.store(true, Ordering::Relaxed);
-    world.add_state_block(SYSTEM, Box::new(Block(sh)))
+    Ok(())
+}
+
+/// Adds og.destruction's state block (`registry::ATTACH`).
+pub(crate) fn attach(mount: Mount<'_>, world: &mut World) -> Result<(), String> {
+    world
+        .add_state_block(
+            SYSTEM,
+            Box::new(Block(mount.modules.destruction.state.clone())),
+        )
+        .map_err(|e| e.reason().to_string())
 }
 
 /// Layout::encode with the tick's error type.

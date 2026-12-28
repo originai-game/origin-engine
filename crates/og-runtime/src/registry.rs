@@ -907,18 +907,70 @@ fn enable_time_groups(world: &mut World, name: &str) -> og_core::Result<()> {
     Ok(())
 }
 
-/// What attaches to a lazy record: see [`ATTACH`].
-pub(crate) type AttachFn = fn(Mount<'_>, &mut World) -> Result<(), String>;
+/// The state a module keeps of a lazy record, in a block of its own.
+pub(crate) struct Attached {
+    /// The record it comes with, or any registered together with it.
+    pub record: &'static str,
+    /// The state block's name.
+    pub block: &'static str,
+    /// Adds the block to the record's world, which has not got it.
+    pub attach: fn(Mount<'_>, &mut World) -> Result<(), String>,
+}
 
-/// Run on a lazy record's world once its module is granted it, as the
-/// record is registered or at assembly: the state the module keeps of it.
-pub(crate) const ATTACH: &[(&str, AttachFn)] = &[
-    ("og.River", water::attach),
-    ("og.TerrainWater", water::attach),
-    (crate::bind::story::STORY, story::attach),
-    (crate::bind::flow::FLOW, flow::attach),
-    (crate::world::stream::cells::CELL, stream::cells::attach),
-    (crate::bind::sight::MAP, sight::attach),
+/// The state blocks that come with a lazy record: added once its module is
+/// granted it, as the record is registered or at assembly, and when it is
+/// named again after a restore to before then (`engine::lazy`).
+pub(crate) const ATTACH: &[Attached] = &[
+    Attached {
+        record: "og.River",
+        block: water::RIVER_BLOCK,
+        attach: water::attach,
+    },
+    Attached {
+        record: "og.TerrainWater",
+        block: water::RIVER_BLOCK,
+        attach: water::attach,
+    },
+    Attached {
+        record: crate::bind::story::STORY,
+        block: crate::bind::story::SYSTEM,
+        attach: story::attach,
+    },
+    Attached {
+        record: crate::bind::flow::FLOW,
+        block: crate::bind::flow::SYSTEM,
+        attach: flow::attach,
+    },
+    Attached {
+        record: crate::world::stream::cells::CELL,
+        block: crate::world::stream::cell_store::BLOCK,
+        attach: stream::cells::attach,
+    },
+    Attached {
+        record: crate::bind::sight::MAP,
+        block: crate::bind::sight::BLOCK,
+        attach: sight::attach,
+    },
+    Attached {
+        record: crate::bind::destruction::DESTRUCTIBLE,
+        block: crate::bind::destruction::SYSTEM,
+        attach: crate::bind::destruction::attach,
+    },
+    Attached {
+        record: crate::bind::destruction2d::TERRAIN,
+        block: crate::bind::destruction2d::SYSTEM,
+        attach: crate::bind::destruction2d::attach,
+    },
+    Attached {
+        record: crate::bind::motion::AGENT,
+        block: crate::bind::motion::SYSTEM,
+        attach: crate::bind::motion::attach,
+    },
+    Attached {
+        record: crate::bind::particles::EVENT,
+        block: crate::bind::particles::SYSTEM,
+        attach: crate::bind::particles::attach,
+    },
 ];
 
 /// What a module mounts on a world being assembled with.
@@ -998,7 +1050,7 @@ pub(crate) const BEFORE_TICK: &[fn(&Engine, &mut World)] = &[
 /// A state block its module adds only once a game uses it, so a world that
 /// never does keeps its saves and hash: `add` adds it for a restore of a
 /// save that holds a block of `name`, and a restore of one that does not
-/// removes it (its `StateBlock::lazy` is true).
+/// removes it ([`World::assembled`]).
 pub(crate) struct LazyBlock {
     pub name: &'static str,
     pub add: fn(&Engine, &mut World),

@@ -9,7 +9,7 @@
 //! keeps its place among those loaded ([`Slots`](super::Slots)).
 //!
 //! The block is added as the first system that makes an asset returns
-//! (`StateBlock::lazy`), so a world whose ticks make none keeps its hash.
+//! (`World::assembled`), so a world whose ticks make none keeps its hash.
 //!
 //! What was made under each number is this process's ([`Made`]). A tick that
 //! runs again keeps an asset it made before if it makes the same one and no
@@ -42,10 +42,6 @@ struct Block(Count);
 impl og_ecs::StateBlock for Block {
     fn scope(&self) -> og_core::StateScope {
         og_core::StateScope::Sim
-    }
-
-    fn lazy(&self) -> bool {
-        true
     }
 
     fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {

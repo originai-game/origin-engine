@@ -493,47 +493,42 @@ pub(crate) fn store(eng: &Engine) -> Option<cell_store::Shared> {
 }
 
 /// Adds the og.cells state block to `world` (the engine's it is mounted
-/// on, whose cell records were just registered) with a store of its own,
-/// keeping the one it has.
+/// on, whose cell records were just registered) with a store of its own.
 pub(crate) fn attach(mount: crate::engine::Mount<'_>, world: &mut World) -> Result<(), String> {
     let shared = cell_store::Shared::default();
-    match world.add_state_block(
-        cell_store::BLOCK,
-        Box::new(cell_store::Block(shared.clone())),
-    ) {
-        Ok(()) => {
-            let id = mount.id;
-            let kept = shared.clone();
-            world
-                .add_hook(
-                    og_ecs::HookDesc {
-                        name: "og.cells.retire".into(),
-                        component: CELL.into(),
-                        on: og_ecs::HookEvent::Remove,
-                        ..Default::default()
-                    },
-                    move |ctx, cell| {
-                        let kept = kept.clone();
-                        ctx.defer(move |world| {
-                            {
-                                let mut s = lock(&kept);
-                                s.kept.remove(&cell.to_bits());
-                                s.loading.remove(&cell.to_bits());
-                            }
-                            let eng = crate::engine::engine(id)
-                                .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e))?;
-                            despawn_members(&eng, world, cell);
-                            Ok(())
-                        });
-                        Ok(())
-                    },
-                )
-                .map_err(|e| e.reason().to_string())?;
-            *mount.modules.cells.0.borrow_mut() = Some(shared);
+    world
+        .add_state_block(
+            cell_store::BLOCK,
+            Box::new(cell_store::Block(shared.clone())),
+        )
+        .map_err(|e| e.reason().to_string())?;
+    *mount.modules.cells.0.borrow_mut() = Some(shared);
+    let id = mount.id;
+    match world.add_hook(
+        og_ecs::HookDesc {
+            name: "og.cells.retire".into(),
+            component: CELL.into(),
+            on: og_ecs::HookEvent::Remove,
+            ..Default::default()
+        },
+        move |ctx, cell| {
+            ctx.defer(move |world| {
+                let eng = crate::engine::engine(id)
+                    .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e))?;
+                if let Some(kept) = store(&eng) {
+                    let mut s = lock(&kept);
+                    s.kept.remove(&cell.to_bits());
+                    s.loading.remove(&cell.to_bits());
+                }
+                despawn_members(&eng, world, cell);
+                Ok(())
+            });
             Ok(())
-        }
+        },
+    ) {
+        // The world had it before a restore took the store away.
         Err(e) if e.reason().contains("already added") => Ok(()),
-        Err(e) => Err(e.reason().to_string()),
+        r => r.map_err(|e| e.reason().to_string()),
     }
 }
 

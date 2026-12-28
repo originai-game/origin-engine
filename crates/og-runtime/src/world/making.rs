@@ -137,10 +137,6 @@ impl<K: Key> og_ecs::StateBlock for Block<K> {
         og_core::StateScope::Sim
     }
 
-    fn lazy(&self) -> bool {
-        true
-    }
-
     fn save(&self, writer: &mut dyn std::io::Write) -> Result<()> {
         writer
             .write_all(&lock(&self.1).encode())

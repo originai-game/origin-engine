@@ -284,11 +284,9 @@ fn warn(eng: &Engine, rt: &ModuleState, text: String) {
 /// Attaches the `og.flow` deterministic state block to `world` once `og.Flow`
 /// is registered (`registry::ATTACH`).
 pub(crate) fn attach(mount: crate::engine::Mount<'_>, world: &mut World) -> Result<(), String> {
-    let block = FlowBlock(mount.modules.flow.clone());
-    match world.add_state_block(SYSTEM, Box::new(block)) {
-        Err(e) if e.reason().contains("already added") => Ok(()),
-        r => r.map_err(|e| e.reason().to_string()),
-    }
+    world
+        .add_state_block(SYSTEM, Box::new(FlowBlock(mount.modules.flow.clone())))
+        .map_err(|e| e.reason().to_string())
 }
 
 // ── og.flow.start ────────────────────────────────────────────────────────────

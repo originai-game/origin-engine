@@ -771,6 +771,7 @@ pub(crate) fn assemble(
     for name in lazy_named {
         crate::engine::lazy::enable(&mut world, mount, name)?;
     }
+    world.assembled();
     let names_by_id = world.schemas().into_iter().map(|s| s.name).collect();
     Ok(Assembled {
         world,

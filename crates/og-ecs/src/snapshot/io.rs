@@ -222,14 +222,15 @@ impl World {
         self.write_columns(Some(system), SnapshotMode::Full)
     }
 
-    /// The names of the state blocks a whole-world snapshot holds, in its
-    /// order: a host adds a block it adds lazily before restoring a
-    /// snapshot that holds it.
-    pub fn snapshot_block_names(&self, bytes: &[u8]) -> Result<Vec<String>> {
+    /// The names of the state blocks a whole-world snapshot holds and this
+    /// world has not, in its order: a host adds the ones it adds on a first
+    /// use before restoring it.
+    pub fn blocks_to_add(&self, bytes: &[u8]) -> Result<Vec<String>> {
         let parsed = super::parse::parse_any(&self.registry, bytes)?;
         Ok(parsed
             .blocks
             .iter()
+            .filter(|(name, ..)| *name != crate::reactive::BLOCK && !self.has_state_block(name))
             .map(|(name, ..)| (*name).to_owned())
             .collect())
     }
@@ -266,7 +267,12 @@ impl World {
                     plan(&self.registry, t, id, &mut report)?;
                 }
             }
-            decode_blocks(&self.blocks, &parsed.blocks, Some(&mut report))?;
+            decode_blocks(
+                &self.blocks,
+                self.own_blocks,
+                &parsed.blocks,
+                Some(&mut report),
+            )?;
             self.saved_reactive(&parsed, Some(&mut report))?;
             return Ok(!report.is_exact());
         }
@@ -296,7 +302,7 @@ impl World {
                 ));
             }
         }
-        decode_blocks(&self.blocks, &parsed.blocks, None)?;
+        decode_blocks(&self.blocks, self.own_blocks, &parsed.blocks, None)?;
         self.saved_reactive(&parsed, None)?;
         Ok(differs)
     }

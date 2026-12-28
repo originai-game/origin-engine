@@ -315,7 +315,9 @@ pub fn og_world_restore(world: u32, save: String, desc: Option<&[u8]>) -> Result
     if let Some(f) = running(world) {
         // A save that holds a lazy record the world has not registered
         // (crate::engine::lazy): registered and checked as the tick ends.
-        if crate::engine::lazy::snapshot_needs(&eng, &snapshot) {
+        // SAFETY: the frame is published while its system runs.
+        let ctx = unsafe { f.ctx() };
+        if crate::engine::lazy::snapshot_needs(&eng, ctx, &snapshot) {
             eng.state.borrow_mut().pending_restore = Some(Pending {
                 snapshot,
                 session,
@@ -323,10 +325,7 @@ pub fn og_world_restore(world: u32, save: String, desc: Option<&[u8]>) -> Result
             });
             return Ok(());
         }
-        // SAFETY: the frame is published while its system runs.
-        unsafe { f.ctx() }
-            .check_snapshot(&snapshot, false)
-            .map_err(refusal)?;
+        ctx.check_snapshot(&snapshot, false).map_err(refusal)?;
         eng.state.borrow_mut().pending_restore = Some(Pending {
             snapshot,
             session,

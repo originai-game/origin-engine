@@ -11,15 +11,17 @@ use std::any::Any;
 pub(super) enum BlockAction {
     Apply(Option<Box<dyn Any + Send>>),
     Keep,
-    /// A lazy block the snapshot does not hold ([`crate::StateBlock::lazy`]).
+    /// A block added on a first use the snapshot is from before
+    /// ([`crate::World::assembled`]).
     Remove,
 }
 
 /// Each block's decoded state from a snapshot. A `StateScope::Session` block
-/// absent from a `SimOnly` snapshot keeps its live session state; a lazy one
-/// absent from it is removed.
+/// absent from a `SimOnly` snapshot keeps its live session state; one past the
+/// `own` the world was assembled with is removed.
 pub(super) fn decode_blocks(
     blocks: &[Block],
+    own: usize,
     saved: &[(&str, StateScope, &[u8])],
     mut report: Option<&mut MigrationReport>,
 ) -> Result<Vec<BlockAction>> {
@@ -38,14 +40,15 @@ pub(super) fn decode_blocks(
     }
     blocks
         .iter()
-        .map(|b| match saved.iter().find(|(n, ..)| *n == b.name) {
+        .enumerate()
+        .map(|(k, b)| match saved.iter().find(|(n, ..)| *n == b.name) {
             Some((_, _, bytes)) => b
                 .block
                 .decode(bytes)
                 .map(|d| BlockAction::Apply(Some(d)))
                 .map_err(|e| e.context(format!("snapshot: state block '{}'", b.name))),
             None if b.block.scope() == StateScope::Session => Ok(BlockAction::Keep),
-            None if b.block.lazy() => Ok(BlockAction::Remove),
+            None if k >= own => Ok(BlockAction::Remove),
             None => {
                 if let Some(r) = report.as_deref_mut() {
                     r.warnings.push(format!(

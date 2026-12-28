@@ -698,10 +698,6 @@ impl StateBlock for Block {
         og_core::StateScope::Sim
     }
 
-    fn lazy(&self) -> bool {
-        true
-    }
-
     fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
         let buf = lock(&self.0).to_bytes();
         writer

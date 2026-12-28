@@ -22,7 +22,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 mod currents;
-pub(crate) use currents::attach;
+pub(crate) use currents::{RIVER_BLOCK, attach};
 
 /// The most water an og.WaterStir bears with (m).
 pub(crate) const MAX_HEAD: f32 = 2.0;
