@@ -8,9 +8,11 @@ mod plant_input;
 mod plant_model;
 mod skinned;
 mod surface;
+mod worn;
 
 pub(crate) use input::Prepared;
 pub(crate) use surface::material;
+pub(crate) use worn::Surfaces;
 
 use super::vox::Bin;
 use glam::{DQuat, DVec3};
@@ -42,7 +44,11 @@ fn foliage_extras(s: &og_render_data::foliage::LeafSeason) -> Option<serde_json:
 pub(crate) fn textures(images: &[String]) -> (serde_json::Value, serde_json::Value) {
     let imgs: Vec<serde_json::Value> = images
         .iter()
-        .map(|u| serde_json::json!({ "uri": u }))
+        .map(|u| match u.starts_with(worn::URI) {
+            // Its bytes are no image file's, to guess the type from.
+            true => serde_json::json!({ "uri": u, "mimeType": "image/png" }),
+            false => serde_json::json!({ "uri": u }),
+        })
         .collect();
     let texs: Vec<serde_json::Value> = (0..images.len())
         .map(|i| serde_json::json!({ "source": i, "sampler": 0 }))

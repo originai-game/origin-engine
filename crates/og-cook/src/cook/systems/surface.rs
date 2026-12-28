@@ -1,7 +1,8 @@
 //! A material's maps from `og.procgen.surface`'s generator (`file.surface`): the colour as the
-//! declaration's own texture, `#normal` and `#orm` beside it.
+//! declaration's own texture, `#normal` and `#orm` beside it; and as the images of a
+//! `file.model`'s material ([`pack`]).
 use super::*;
-use og_api::wire::{SurfaceDesc, SurfaceMaps};
+use og_api::wire::{self, SurfaceDesc, SurfaceMaps};
 use og_author::source_schemas::procedural::SurfaceInput;
 use std::sync::{Arc, OnceLock};
 
@@ -15,20 +16,28 @@ pub(crate) static SURFACE: KindDef = KindDef {
 pub(crate) static KINDS: &[&KindDef] = &[&SURFACE];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Map {
+pub(crate) enum Map {
     Color,
     Normal,
     Orm,
 }
 
 impl Map {
-    const ALL: [Self; 3] = [Self::Color, Self::Normal, Self::Orm];
+    pub(crate) const ALL: [Self; 3] = [Self::Color, Self::Normal, Self::Orm];
 
     fn suffix(self) -> &'static str {
         match self {
             Self::Color => "",
             Self::Normal => "normal",
             Self::Orm => "orm",
+        }
+    }
+
+    /// Its output's name under the declaration `id`.
+    fn output(self, id: &str) -> String {
+        match self.suffix() {
+            "" => id.into(),
+            suffix => format!("{id}#{suffix}"),
         }
     }
 
@@ -44,6 +53,75 @@ impl Map {
             .clone(),
         }
     }
+}
+
+/// What makes the maps: a change to it makes them again.
+fn generator() -> u64 {
+    stamp(
+        &[],
+        &[
+            include_bytes!("surface.rs"),
+            include_bytes!("../../../../og-generation/src/surface.rs"),
+            include_bytes!("../../../../og-generation/src/surface/solid.rs"),
+            include_bytes!("../../../../og-core/src/noise.rs"),
+        ],
+    )
+}
+
+/// A map as a model's image: this mark, the generator, the map, its
+/// parameters and the declaration they are of, if any. Nothing is made until [`texture::decode`] reads it, so an
+/// unchanged model's cook makes no maps.
+pub(crate) const PACK: &[u8; 8] = b"og-surf\0";
+
+pub(crate) fn pack(id: Option<&str>, desc: &SurfaceDesc, map: Map) -> Vec<u8> {
+    let mut out = PACK.to_vec();
+    out.extend_from_slice(&generator().to_le_bytes());
+    out.push(map as u8);
+    out.extend_from_slice(&desc.side.to_le_bytes());
+    let id = id.unwrap_or_default();
+    out.extend_from_slice(&(id.len() as u32).to_le_bytes());
+    out.extend_from_slice(id.as_bytes());
+    out.extend(wire::encode_value(desc));
+    out
+}
+
+/// A [`PACK`]'s map, side, declaration (empty: none) and parameters.
+fn packed(bytes: &[u8]) -> Option<(Map, u32, &str, &[u8])> {
+    let (_, rest) = bytes.strip_prefix(PACK)?.split_first_chunk::<8>()?;
+    let (&map, rest) = rest.split_first()?;
+    let (side, rest) = rest.split_first_chunk::<4>()?;
+    let (len, rest) = rest.split_first_chunk::<4>()?;
+    let (id, desc) = rest.split_at_checked(u32::from_le_bytes(*len) as usize)?;
+    let map = *Map::ALL.get(usize::from(map))?;
+    Some((
+        map,
+        u32::from_le_bytes(*side),
+        std::str::from_utf8(id).ok()?,
+        desc,
+    ))
+}
+
+pub(crate) fn pack_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    packed(bytes).map(|(_, side, ..)| (side, side))
+}
+
+/// The declaration's own output a [`PACK`]'s colour or normal is, for an
+/// opaque material to draw from in place of a copy: its colour's alpha is
+/// height. A model's roughness is never it, as it holds the normal's spread.
+pub(crate) fn declared(bytes: &[u8]) -> Option<String> {
+    let (map, _, id, _) = packed(bytes)?;
+    (map != Map::Orm && !id.is_empty()).then(|| map.output(id))
+}
+
+/// Decodes a [`PACK`]. A model's colour is opaque: the height in its alpha
+/// is a terrain's.
+pub(crate) fn decode_pack(bytes: &[u8]) -> Result<texture::Image, String> {
+    let (map, _, _, desc) = packed(bytes).ok_or("a truncated surface pack")?;
+    let mut image = map.image(&og_generation::og_procgen_surface(Some(desc))?);
+    for p in image.rgba.as_chunks_mut::<4>().0 {
+        p[3] = 255;
+    }
+    Ok(image)
 }
 
 pub(crate) fn derived() -> BTreeMap<String, String> {
@@ -85,20 +163,14 @@ fn plan<'a>(
         }
     };
     for map in Map::ALL {
-        let name = match map.suffix() {
-            "" => s.rel.clone(),
-            suffix => format!("{}#{suffix}", s.rel),
-        };
+        let name = map.output(&s.rel);
         let st = stamp(
             &[Area::Texture],
             &[
                 &hash,
                 name.as_bytes(),
                 cx.tex_desc.as_bytes(),
-                include_bytes!("surface.rs"),
-                include_bytes!("../../../../og-generation/src/surface.rs"),
-                include_bytes!("../../../../og-generation/src/surface/solid.rs"),
-                include_bytes!("../../../../og-core/src/noise.rs"),
+                &generator().to_le_bytes(),
             ],
         );
         outs.push((

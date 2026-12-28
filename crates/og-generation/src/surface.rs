@@ -331,19 +331,34 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Finen
         _ => {}
     }
     if rock {
+        // Its own grain, as fine as the map can show: without it a stone a
+        // hand's breadth away was soft blots.
+        let grit = |key, share: u32| {
+            let n = (k.most / share).max(137);
+            noise(key, u, v, n, n)
+        };
+        let [coarse, sharp] = [grit(11, 3), grit(12, 1)];
         let vein = seam * smoothstep(-0.1, 0.35, drift + 0.3 * chips);
         let fracture = seam - vein;
         let shade = 0.82
             + 0.44 * drift
             + 0.32 * clod
             + 0.35 * chips
-            + 0.49 * fine
+            + 0.3 * fine
+            + 0.32 * coarse
+            + 0.34 * sharp
             + 0.65 * fleck
             + 0.55 * vein
             - 0.5 * fracture;
         Grain {
             metal: 0.,
-            height: 0.52 + 0.26 * clod + 0.14 * chips + 0.09 * fine + 0.075 * fleck
+            height: 0.52
+                + 0.26 * clod
+                + 0.14 * chips
+                + 0.06 * fine
+                + 0.03 * coarse
+                + 0.012 * sharp
+                + 0.075 * fleck
                 - (0.18 + 0.24 * age) * fracture,
             tint: [
                 shade,

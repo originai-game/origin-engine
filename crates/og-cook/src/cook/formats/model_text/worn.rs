@@ -1,0 +1,164 @@
+//! A `file.surface` as a model's material, and the stone a rock is of when
+//! its part names no material.
+use super::*;
+use crate::cook::source_schemas::world::{geometry::Geometry, materials::Material, model as input};
+use crate::cook::surface::{self, Map};
+use og_api::wire::{self, SurfaceDesc, SurfacePattern};
+use og_shape::boolean::fracture::box_uv;
+
+/// Where a surface's maps lie among a model's images: `og-surface/<map>/<id>`.
+pub(super) const URI: &str = "og-surface/";
+/// The stone's id: a declaration's has a module before it.
+const STONE: &str = "stone";
+
+/// The surfaces a model's materials name, by id, with the stone's when a
+/// part takes it.
+#[derive(Clone, Default)]
+pub(crate) struct Surfaces(BTreeMap<String, SurfaceDesc>);
+
+impl Surfaces {
+    /// The ids `model`'s materials name.
+    pub(crate) fn named(model: &input::GeometryModel) -> impl Iterator<Item = &str> {
+        model.items.iter().filter_map(|i| match &i.input {
+            input::ItemInput::Material(m) => m.surface.as_ref().map(|s| s.id.as_str()),
+            _ => None,
+        })
+    }
+
+    pub(crate) fn insert(&mut self, id: &str, desc: SurfaceDesc) {
+        self.0.insert(id.into(), desc);
+    }
+
+    pub(super) fn with_stone(mut self, model: &input::GeometryModel) -> Self {
+        let bare = |i: &input::Item| matches!(&i.input, input::ItemInput::Part(p) if p.material.is_none() && is_rock(&p.geometry));
+        if model.items.iter().any(bare) {
+            self.insert(STONE, stone());
+        }
+        self
+    }
+
+    pub(super) fn images(&self) -> impl Iterator<Item = (String, Vec<u8>)> {
+        (self.0.iter()).flat_map(|(id, d)| {
+            let declared = (id != STONE).then_some(id.as_str());
+            Map::ALL.map(|m| (uri(id, m), surface::pack(declared, d, m)))
+        })
+    }
+
+    /// The material `d` with its surface's maps, and the surface.
+    pub(super) fn wear(
+        &self,
+        name: &str,
+        d: &Material,
+    ) -> Result<Option<(Material, &SurfaceDesc)>, String> {
+        let Some(id) = d.surface.as_ref().map(|s| s.id.as_str()) else {
+            return Ok(None);
+        };
+        if [&d.map, &d.normal_map, &d.metalness_map, &d.ao_map]
+            .iter()
+            .any(|m| m.is_some())
+        {
+            return Err(format!(
+                "material '{name}': `surface` brings every map; leave out map, normalMap, metalnessMap and aoMap"
+            ));
+        }
+        Ok(Some((dress(d, id), self.of(id)?)))
+    }
+
+    pub(super) fn stone(&self) -> Result<(Material, &SurfaceDesc), String> {
+        Ok((dress(&Material::default(), STONE), self.of(STONE)?))
+    }
+
+    fn of(&self, id: &str) -> Result<&SurfaceDesc, String> {
+        self.0
+            .get(id)
+            .ok_or_else(|| format!("surface '{id}' was not read"))
+    }
+}
+
+fn uri(id: &str, map: Map) -> String {
+    format!("{URI}{map:?}/{id}")
+}
+
+fn dress(d: &Material, id: &str) -> Material {
+    let orm = uri(id, Map::Orm);
+    Material {
+        surface: None,
+        map: Some(uri(id, Map::Color)),
+        normal_map: Some(uri(id, Map::Normal)),
+        metalness_map: Some(orm.clone()),
+        ao_map: Some(orm),
+        metalness: d.metalness.or(Some(1.0)),
+        ..d.clone()
+    }
+}
+
+/// Weathered grey stone, two metres to the repeat: more than most stones are
+/// across, so one shows no repeat.
+fn stone() -> SurfaceDesc {
+    SurfaceDesc {
+        pattern: SurfacePattern::Stone,
+        seed: 12,
+        side: 1024,
+        size: glam::Vec2::splat(2.0),
+        relief: 0.03,
+        color: wire::Color {
+            r: 0.2,
+            g: 0.19,
+            b: 0.17,
+        },
+        weathering: 0.6,
+        ..Default::default()
+    }
+}
+
+/// Whether it is rock all through: its uvs are in metres, a facet at a time.
+pub(super) fn is_rock(g: &Geometry) -> bool {
+    match g {
+        Geometry::RockGeometry(_) => true,
+        Geometry::CsgGeometry(d) => is_rock(&d.1.a.geometry),
+        Geometry::MergeGeometries(d) => d.1.parts.iter().all(|p| is_rock(&p.geometry)),
+        _ => false,
+    }
+}
+
+/// `mesh` with a repeat of `d` every `size` metres.
+pub(super) fn lay(mesh: Mesh, rock: bool, d: &SurfaceDesc) -> Mesh {
+    if d.cut.is_some() {
+        return mesh;
+    }
+    let mut out = if rock { mesh } else { project(&mesh) };
+    for uv in &mut out.uvs {
+        *uv = [uv[0] / d.size.x, uv[1] / d.size.y];
+    }
+    out
+}
+
+/// `mesh` with each triangle's uvs in metres along the axis it looks to most.
+fn project(mesh: &Mesh) -> Mesh {
+    let mut out = Mesh::default();
+    let mut at = BTreeMap::new();
+    for t in mesh.indices.as_chunks::<3>().0 {
+        let p = t.map(|i| DVec3::from(glam::Vec3::from(mesh.positions[i as usize])));
+        let n = (p[1] - p[0]).cross(p[2] - p[0]);
+        let a = n.abs();
+        // As box_uv picks it.
+        let axis = match (a.x >= a.y && a.x >= a.z, a.y >= a.z) {
+            (true, _) => 0,
+            (_, true) => 1,
+            _ => 2,
+        };
+        for (&i, p) in t.iter().zip(p) {
+            let next = out.positions.len() as u32;
+            let new = *at.entry((i, axis)).or_insert(next);
+            if new == next {
+                let i = i as usize;
+                out.positions.push(mesh.positions[i]);
+                out.normals.extend(mesh.normals.get(i));
+                out.colors.extend(mesh.colors.get(i));
+                out.uvs.push(box_uv(p, n, 1.0));
+            }
+            out.indices.push(new);
+        }
+    }
+    out
+}

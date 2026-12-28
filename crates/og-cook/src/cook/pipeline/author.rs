@@ -341,7 +341,7 @@ pub(crate) fn models(
     sources: &mut Vec<Source>,
     prepared: &mut BTreeMap<String, source_content::Content>,
 ) -> Result<(), CookError> {
-    use source_schemas::world::model::ModelInput;
+    use source_schemas::{procedural::SurfaceInput, world::model::ModelInput};
     let mut evaluator = source_content::Evaluator::default();
     for entry in index.entries.values().filter(|e| e.factory == "model") {
         let content = evaluator
@@ -367,9 +367,25 @@ pub(crate) fn models(
                 crate::cook::source_path::checked(&module_root, path).map_err(|e| e.to_string())?;
             std::fs::read(checked).map_err(|e| format!("{path}: {e}"))
         };
-        let model = model_text::Prepared::new(input, source.bytes.clone(), &read).map_err(|e| {
+        let wrong = |e| {
             CookError(source_content::diagnostic(content.source(), &entry.file, "", e).to_string())
-        })?;
+        };
+        let mut surfaces = model_text::Surfaces::default();
+        for id in model_text::Surfaces::named(&input) {
+            let of = (index.entries.get(id))
+                .filter(|e| e.factory == "surface")
+                .ok_or_else(|| wrong(format!("material surface '{id}' is not a file.surface")))?;
+            if !prepared.contains_key(id) {
+                let made = evaluator
+                    .evaluate(root, project, of, &BTreeMap::new(), None)
+                    .map_err(|e| CookError(e.to_string()))?;
+                prepared.insert(id.into(), made);
+            }
+            let desc: SurfaceInput = prepared[id].data().decode_file_value().map_err(CookError)?;
+            surfaces.insert(id, desc.0.into_inner());
+        }
+        let model = model_text::Prepared::new(input, source.bytes.clone(), surfaces, &read)
+            .map_err(wrong)?;
         // A plant's other individuals: models beside its own.
         let others: Vec<Source> = (model.others().into_iter().enumerate())
             .map(|(i, other)| {
