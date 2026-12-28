@@ -168,6 +168,17 @@ pub struct MoveFacts {
 
 /// Tracks `clip` on `skeleton`.
 pub fn track_move(skeleton: &SkeletonAsset, clip: &ClipAsset, probe: &MoveProbe) -> MoveTrack {
+    track_move_with_pose(skeleton, clip, probe, |_, _| {})
+}
+
+/// As [`track_move`], also visiting each sampled pose and its model-space
+/// transforms in tick order, for measurements that need the whole skin.
+pub fn track_move_with_pose(
+    skeleton: &SkeletonAsset,
+    clip: &ClipAsset,
+    probe: &MoveProbe,
+    mut visit: impl FnMut(&Pose, &[Trs]),
+) -> MoveTrack {
     let binding = bind(skeleton, clip);
     let rest_local = skeleton.rest_pose();
     let rest = skeleton.model_space(&rest_local);
@@ -180,6 +191,7 @@ pub fn track_move(skeleton: &SkeletonAsset, clip: &ClipAsset, probe: &MoveProbe)
         pose.nodes.copy_from_slice(&rest_local);
         sample(skeleton, clip, &binding, t, NONE, &mut pose);
         let m = skeleton.model_space(&pose.nodes);
+        visit(&pose, &m);
         let mut tick = MoveTick::default();
         if let Some(hand) = at(&m, probe.hand) {
             tick.hand = hand.translation;

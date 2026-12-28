@@ -35,3 +35,4 @@ pub use named::{
 pub use sliver::drop_slivers;
 #[cfg(feature = "authoring")]
 pub use uncross::Uncrossed;
+pub use winding::count_inside;
