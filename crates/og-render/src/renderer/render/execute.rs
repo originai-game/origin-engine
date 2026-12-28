@@ -175,7 +175,11 @@ impl Renderer {
                             FramePass::Meter if caps.contains(Caps::COMPUTE) => Caps::COMPUTE,
                             // One draw writes the clouds' colour and depth where
                             // the device has the targets for it (clouds.rs).
-                            FramePass::Clouds if caps.contains(Caps::MRT) => Caps::MRT,
+                            FramePass::Clouds | FramePass::Reflection(_)
+                                if caps.contains(Caps::MRT) =>
+                            {
+                                Caps::MRT
+                            }
                             FramePass::BloomPrefilter | FramePass::BloomUp(_)
                                 if self.graph.bloom_spd().is_some() =>
                             {
