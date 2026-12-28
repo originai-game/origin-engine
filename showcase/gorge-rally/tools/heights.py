@@ -188,10 +188,10 @@ for name, m in (("valley", h), ("mountains", f)):
 print("metres: whole %d, ford %d, bog %d" % (run[-1], at_ford, at_bog), "steepest %.3f" % np.abs(np.gradient(grade)).max())
 # Where the covers grow: nowhere on the road, thinly and in tongues along its edge; and how tall
 # they stand: cropped beside it, whole some ten metres off, in swales everywhere.
-tongues = 1.3 * noise(X.shape, 7, 16, 3, 0.6)
+tongues = 1.7 * noise(X.shape, 5, 16, 3, 0.6)
 # Deep soil and shelter grow it tall, a stony rise a few strides on leaves it knee-high.
 swales = 0.34 + 0.66 * ease(-0.3, 0.16, noise(X.shape, 19, 17, 3, 0.55) + 0.5 * noise(X.shape, 5, 36, 2, 0.5))
-grows = ease(3.0, 5.6, near_road + tongues)
+grows = ease(2.7, 4.7, near_road + tongues)
 for name, m in (("grows", grows), ("stands", grows * (0.22 + 0.78 * ease(4.5, 9, near_road + 1.6 * tongues)) * swales)):
     Image.fromarray(np.round(np.clip(m, 0, 1) * 255).astype(np.uint8)).save(f"{OUT}/{name}.png")
 # The shore a little up the beach, for the lake's sheet.
