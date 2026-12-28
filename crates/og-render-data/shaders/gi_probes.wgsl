@@ -34,12 +34,25 @@ fn gi_sample_side(p: vec3f, n: vec3f, v: vec3f) -> GiSample {
   return gi_gather(p, n, v, true);
 }
 
-// `env` (already scaled by frame.params.x) with the field's `s` over it
-// where the field reaches, along `n`: the light the scene sends the
-// point, its sky occluded by what stands around it.
+// How open the sky stands over the point of the field's gather `s`: the
+// field's light from overhead over the sky's, both to the first order, the
+// sky's without the ground it is drawn with.
+fn gi_open_sky(s: GiSample) -> f32 {
+  let up = vec3<f32>(0.0, 1.0, 0.0);
+  let sky = dot(sky_mean() + sky_linear(up) - sky_below(1.0), LUMA) * frame.params.x;
+  return saturate(dot(gi_eval(s, up), LUMA) / max(sky, 1e-20));
+}
+
+// `env` (the sky's irradiance over π along `n`, already scaled by
+// frame.params.x) with the field's `s` over it where the field reaches: the
+// light the scene sends the point, its sky occluded by what stands around
+// it. The field stops at the first order; the second of the light from over
+// the horizon comes with as much of the sky as stands open, so the ground in
+// the open takes the light it takes past the probes.
 fn gi_ambient_from(env: vec3<f32>, s: GiSample, n: vec3<f32>) -> vec3<f32> {
   if (s.w <= 0.0) { return env; }
-  return mix(env, gi_eval(s, n), s.w);
+  let second = sky_quadratic_over(n) * (frame.params.x * gi_open_sky(s));
+  return mix(env, max(gi_eval(s, n) + second, vec3<f32>(0.0)), s.w);
 }
 
 // What a surface reflects along r of the light the reflection probes leave
@@ -57,7 +70,10 @@ fn gi_ambient_from(env: vec3<f32>, s: GiSample, n: vec3<f32>) -> vec3<f32> {
 // The sky's light along r also holds the ground it was drawn with, below the
 // horizon. In the open the field sees the world's own ground there: where that
 // is darker, its share comes out of the sky's light too, or wet ground under a
-// night's cloud mirrored a third of the sky it mirrors past the probes.
+// night's cloud mirrored a third of the sky it mirrors past the probes. The
+// drawn ground is no even one: in rain its light is the haze on the horizon,
+// most of what a cosine lobe along the ground gathers and little of what one
+// turned down does, so its own harmonics tell it (sky_sh.wgsl `sky_below`).
 fn gi_reflected_sky(sky: vec3<f32>, left: f32, r: vec3<f32>, s: GiSample) -> vec3<f32> {
   if (s.w <= 0.0 || left <= 0.0) { return sky; }
   let field = gi_eval(s, r);
@@ -65,12 +81,15 @@ fn gi_reflected_sky(sky: vec3<f32>, left: f32, r: vec3<f32>, s: GiSample) -> vec
   // The field's harmonics stop at the first order, so the sky's do here.
   let mean = sky_mean() * frame.params.x;
   let zenith = sky_linear(up) * frame.params.x;
-  let open = saturate(dot(gi_eval(s, up), LUMA) / max(dot(mean + zenith, LUMA), 1e-20));
-  let darker = max(mean - zenith - gi_eval(s, -up), vec3<f32>(0.0));
+  // The world's ground, taken for an even one: what the field sees looking
+  // down past the sky's light from over the horizon.
+  let over = mean - zenith - sky_below(-1.0) * frame.params.x;
+  let ground = max(gi_eval(s, -up) - over, vec3<f32>(0.0));
   // A half space of radiance L sends (1 - cos) / 2 of it to a cosine lobe turned from its middle.
-  let sky_e = mean + sky_linear(r) * frame.params.x - darker * (open * (0.5 - 0.5 * r.y));
-  // (A share of the field's own light: a night's sky is 10⁻⁹, under any fixed floor.)
-  let floor = vec3<f32>(0.05 * dot(field, LUMA) + 1e-20);
-  let detail = min((sky / left + floor) / (max(sky_e, vec3<f32>(0.0)) + floor), vec3<f32>(4.0));
+  let darker = max(sky_below(r.y) * frame.params.x - ground * (0.5 - 0.5 * r.y), vec3<f32>(0.0));
+  let sky_e = max(mean + sky_linear(r) * frame.params.x - darker * gi_open_sky(s), vec3<f32>(0.0));
+  // (A share of the field's light the sky does not send: none in the open, or its reflection dims.)
+  let floor = vec3<f32>(0.05 * max(dot(field - sky_e, LUMA), 0.0) + 1e-20);
+  let detail = min((sky / left + floor) / (sky_e + floor), vec3<f32>(4.0));
   return mix(sky, field * detail * left, s.w);
 }

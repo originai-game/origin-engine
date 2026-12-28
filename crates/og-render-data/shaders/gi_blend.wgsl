@@ -335,6 +335,7 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
     // point, eliminating corner-vs-pole solid-angle bias.
     var sh = array<vec4<f32>, 3>(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0));
     var w_sum = 0.0;
+    var squares = vec3<f32>(0.0);
     for (var i = 0u; i < TEXELS; i++) {
       let p = vec2<f32>(f32(i % GI_RADIANCE), f32(i / GI_RADIANCE));
       let e = (p + 0.5) / f32(GI_RADIANCE) * 2.0 - 1.0;
@@ -349,6 +350,7 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
       let d = u * inv_len;
       let w = inv_len * inv_len * inv_len;
       w_sum += w;
+      squares += d * d * w;
       let basis = vec4<f32>(d * 2.0, 1.0) * w;
       sh[0] += basis * radiance[i].r;
       sh[1] += basis * radiance[i].g;
@@ -357,8 +359,10 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
     let inv_w = 1.0 / max(w_sum, 1e-6);
     for (var c = 0u; c < 3u; c++) {
       sh[c] *= inv_w;
-      // Undo cos^4 filter attenuation (5/6) on band 1.
-      sh[c] = vec4<f32>(sh[c].xyz * 1.2, sh[c].w);
+      // Undo cos^4 filter attenuation (5/6) on band 1, and what so few
+      // texels make of a third along each axis (the map's own pole 4% too
+      // much, the others 3% too little: an open sky's ground was darker).
+      sh[c] = vec4<f32>(sh[c].xyz * (0.4 * w_sum / squares), sh[c].w);
       let band = length(sh[c].xyz);
       let keep_sh = select(1.0, max(sh[c].w, 0.0) / band, band > max(sh[c].w, 0.0));
       probes[at + GI_SH_AT + c] = vec4<f32>(sh[c].xyz * keep_sh, max(sh[c].w, 0.0));

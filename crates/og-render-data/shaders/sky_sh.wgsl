@@ -5,6 +5,7 @@
 // the sky on the GPU or turned from the map's own, and copied there each
 // frame. Before the environment's intensity (frame.params.x). Every lit
 // pipeline binds probe_data already: the sky's light takes no texture.
+// Three rows more hold what of it comes from below the horizon (`sky_below`).
 const SKY_SH_AT: u32 = 38u;
 
 fn sky_sh(k: u32) -> vec3<f32> {
@@ -30,6 +31,17 @@ fn sky_quadratic(n: vec3f) -> vec3f {
 
 fn sky_irradiance(n: vec3<f32>) -> vec3<f32> {
   return max(sky_mean() + sky_linear(n) + sky_quadratic(n), vec3f(0.0));
+}
+
+// Of the sky's irradiance over π along a direction `y` up, to the first order,
+// what the ground it is drawn with sends (all under the horizon).
+fn sky_below(y: f32) -> vec3f {
+  return max(sky_sh(9u) + sky_sh(10u) * y, vec3f(0.0));
+}
+
+// The second order of the light from over the horizon alone, along `n`.
+fn sky_quadratic_over(n: vec3f) -> vec3f {
+  return sky_quadratic(n) - sky_sh(11u) * (1.5 * n.y * n.y - 0.5);
 }
 
 // The sky's own light along `n`, as far as these harmonics tell it: with the

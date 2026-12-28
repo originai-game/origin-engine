@@ -270,11 +270,17 @@ fn gi_hit_color(hit: GiHit) -> vec3f {
   return hit.color * map;
 }
 
-// The sky along `d`: the environment's radiance, a little blurred (at
-// roughness 0.5: the reflection atlas's layer 0), at its intensity, which
-// the probes occlude.
+// The sky along `d`: the environment's radiance at its intensity, which the
+// probes occlude. Unblurred, or a blur carries light over the horizon to
+// where the ground hides it: at roughness 0.5 a rain sky lost a tenth. Round
+// a bright spot (a sun left in a map, the moon) the blurred sky (the
+// reflection atlas's layer 0 at that roughness) stands in: a few rays would
+// meet the spot in one update and miss it in the next.
 fn gi_sky(d: vec3<f32>) -> vec3<f32> {
-  return atlas_read(d, 0u, prefilter_lod(0.5)) * frame.params.x;
+  let sharp = atlas_read(d, 0u, 0.0);
+  let blurred = atlas_read(d, 0u, prefilter_lod(0.5));
+  let ratio = dot(sharp, LUMA) / max(dot(blurred, LUMA), 1e-20);
+  return select(blurred, sharp, ratio > 0.25 && ratio < 4.0) * frame.params.x;
 }
 
 // A cascade resolves holes in the leaf atlas. Only its blocked share can
