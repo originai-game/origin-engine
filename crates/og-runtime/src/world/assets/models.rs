@@ -844,8 +844,11 @@ pub(crate) fn insert_model(
     rs.merged_models.remove(&handle(index));
     // The models drawn from the parts it replaces are built again.
     rs.kept_models.forget();
-    // Its top above its origin: how high og.Model.sway's wind reaches.
-    rs.sway.tops.insert(handle(index), model.max.y);
+    let sway = crate::present::extract::SwayModel {
+        top: model.max.y,
+        plant: !model.primitives.is_empty() && model.primitives.iter().all(|p| p.foliage.is_some()),
+    };
+    rs.sway.models.insert(handle(index), sway);
     match lods {
         Some(l) => rs.model_lods.insert(handle(index), l),
         None => rs.model_lods.remove(&handle(index)),

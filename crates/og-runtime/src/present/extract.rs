@@ -31,6 +31,7 @@ pub(crate) use frame::{Seeded, SolidMesh, Touch, chip_id, chip_meshes, extract, 
 pub use hierarchy::Hierarchy;
 pub(crate) use hierarchy::{Blend, PacedFrame, blend};
 pub(crate) use kept::KeptModels;
+pub(crate) use sway::SwayModel;
 
 use crate::host::codec::{Cells, Col, ColRow, Layout, Rec, Slot as FieldSlot};
 use glam::{Mat4, Quat, Vec3};
