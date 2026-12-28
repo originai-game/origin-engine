@@ -32,10 +32,11 @@ fn array_instance_layer(a: InstanceFxIn) -> u32 {
 fn vs(v: VertexIn, i: InstanceIn, a: InstanceFxIn) -> VertexOut {
   var o = lit_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), v);
   o.layer = array_instance_layer(a);
-  let worn = worn_vertex(a.look, o.world_pos.y, o.tangent.w, false, metre_step(i.m0));
+  let worn = worn_vertex(a.look, o.world_pos, o.normal, o.tangent.w, false, metre_step(i.m0));
   o.look = worn.look;
   o.tangent.w = worn.hand;
   o.moves = worn.moves;
+  o.season = vec4<f32>(worn.reach, 0.0, 0.0, 0.0);
   o.local_pos = sheet_place(a.look, v, o.local_pos);
   return o;
 }

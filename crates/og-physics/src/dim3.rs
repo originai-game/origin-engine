@@ -921,7 +921,7 @@ pub(crate) use soft_ground::Feet;
 #[path = "vehicle/vehicle3.rs"]
 mod vehicle;
 pub(crate) use vehicle::{
-    VehicleState, grounds as vehicle_grounds, readback as vehicle_readback, vehicles, wheels,
+    VehicleState, axles, grounds as vehicle_grounds, readback as vehicle_readback, vehicles, wheels,
 };
 
 #[allow(clippy::duplicate_mod)]

@@ -41,6 +41,19 @@ pub struct RagdollRig {
     pub joints: Vec<i32>,
 }
 
+/// Where a vehicle's wheels stand in its frame, with its springs at rest (m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Axles {
+    /// The middle of the rearmost axle.
+    pub rear: Vec3,
+    /// How far before it the first one is.
+    pub base: f32,
+    /// How far to either side the outermost wheels are.
+    pub half_track: f32,
+    /// The largest wheel's radius.
+    pub radius: f32,
+}
+
 /// A wheel of an `og.Vehicle` as it is now, for drawing (and for smoke,
 /// skid marks and a squeal).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -523,6 +536,16 @@ impl PhysicsSystem {
             .lines
             .get(&entity.to_bits())
             .map(|l| l.heights.clone()))
+    }
+
+    /// Where `entity`'s wheels stand in its own frame at rest, as of the last
+    /// step; `None` for no vehicle, and in 2D.
+    pub fn vehicle_axles(&self, entity: Entity) -> Option<Axles> {
+        #[cfg(feature = "dim3")]
+        if let Some(s) = lock(&self.shared).sim3.as_deref() {
+            return dim3::axles(&lock(s), entity.to_bits());
+        }
+        None
     }
 
     /// The wheels of the og.Vehicle on `entity` as they are now.

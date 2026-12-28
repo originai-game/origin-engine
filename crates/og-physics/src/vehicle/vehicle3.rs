@@ -730,6 +730,23 @@ pub(crate) fn readback(scene: &Scene, sim: &mut Sim, out: &mut StepOut) {
     }
 }
 
+pub(crate) fn axles(sim: &Sim, entity: u64) -> Option<crate::Axles> {
+    let specs = &sim.vehicles.get(&entity)?.specs;
+    let (mut lo, mut hi) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+    let mut radius: f32 = 0.0;
+    for s in specs {
+        let hub = s.mount - Vec3::Y * s.rest;
+        (lo, hi) = (lo.min(hub), hi.max(hub));
+        radius = radius.max(s.radius);
+    }
+    (radius > 0.0).then(|| crate::Axles {
+        rear: Vec3::new(0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y), lo.z),
+        base: hi.z - lo.z,
+        half_track: 0.5 * (hi.x - lo.x),
+        radius,
+    })
+}
+
 pub(crate) fn wheels(sim: &Sim, entity: u64) -> Option<Vec<WheelPose>> {
     let state = sim.vehicles.get(&entity)?;
     let rb = sim.world.bodies.get(state.chassis)?;

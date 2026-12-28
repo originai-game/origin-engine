@@ -13,7 +13,8 @@ pub(super) fn name(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     let mut rows = read_rows::<record::Weathered>(world, rs.draw.weathered.as_ref());
     rows.truncate(usize::from(u16::MAX));
     for (e, w) in rows {
-        let y = h.world_of(e).w_axis.y;
+        let place = h.world_of(e);
+        let y = place.w_axis.y;
         let worn = &mut rs.scene.objects.worn;
         worn.push(og_render::Worn {
             rain: w.rain,
@@ -24,9 +25,29 @@ pub(super) fn name(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
             dust: w.dust,
             mud: w.mud,
             mud_wet: w.mud_wet,
+            wheels: wheels(rs.draw.physics.as_ref(), e, place),
         });
         rs.worn_named.insert(e, worn.len() as u16);
     }
+}
+
+/// The wheels of `e` where it is drawn, `place`; none of what is no vehicle.
+fn wheels(physics: Option<&og_physics::PhysicsSystem>, e: u64, place: Mat4) -> og_render::Wheels {
+    let axles = physics.and_then(|p| p.vehicle_axles(og_ecs::Entity::from_bits(e)));
+    axles.map_or_else(Default::default, |a| og_render::Wheels {
+        rear: place.transform_point3(a.rear).to_array(),
+        base: a.base,
+        ahead: place
+            .transform_vector3(Vec3::Z)
+            .normalize_or(Vec3::Z)
+            .to_array(),
+        half_track: a.half_track,
+        up: place
+            .transform_vector3(Vec3::Y)
+            .normalize_or(Vec3::Y)
+            .to_array(),
+        radius: a.radius,
+    })
 }
 
 /// Which record `e` shows, its own or the nearest above it; 0: none.

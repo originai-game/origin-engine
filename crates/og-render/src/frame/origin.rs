@@ -241,6 +241,7 @@ impl RenderScene {
         for w in &mut self.objects.worn {
             w.line += d.y;
             w.mud_line += d.y;
+            w.wheels.rear = (glam::Vec3::from(w.wheels.rear) + d).to_array();
         }
         self.frame.camera.position += d;
         self.frame.camera.target += d;
