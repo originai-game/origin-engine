@@ -206,11 +206,11 @@ struct TerrainGpu {
     /// `RenderQuality::terrain` ([`crate::TerrainQuality::uniform`]).
     quality: [f32; 4],
     /// The far albedo's read (terrain_far.wgsl): x the layers' mean macro
-    /// relief, y world metres per unit of the terrain's x and z (then the
-    /// padding to the next 16 bytes).
+    /// relief, y world metres per unit of the terrain's x and z.
     far: [f32; 2],
     expose_soil: f32,
-    far_pad: f32,
+    /// How damp its open, level ground is, 0 to 1.
+    damp: f32,
     /// x: the standing water's level in the layers' relief ([`flood`]).
     water: [f32; 4],
     /// Its halo after the tiles' slots: its first word, its samples and

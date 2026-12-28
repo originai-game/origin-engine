@@ -70,11 +70,16 @@ fn fs_seam(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
   let along = mix(0.5, 1.0, level);
   let n = normalize(mix(face, n_ground, band.share * along));
   var look = terrain_look(lie, n, shading_pick(lie, ground_rule(n_ground, maps.control), 0.0), stamp_lay(face, 0.0, 1.0), n, 0.0, lie_dx, lie_dy);
-  // Against a wall it stays damp: darker, as wet earth is and snow is not,
-  // and smoother.
-  let pale = smoothstep(0.35, 0.7, max(look.albedo.r, max(look.albedo.g, look.albedo.b)));
-  look.albedo *= mix(mix(0.35, 1.0, pale), 1.0, level);
-  look.roughness *= mix(0.8, 1.0, level);
+  // Against a wall damp ground stays wet: darker, smoother, and its crumbs
+  // stick. Earth holds water, dark as it is. Pale ground is sand, dust or
+  // concrete, which dries first and only lies heaped: a dark line there was
+  // dirt, and crumbs up the wall white specks. It is wet where the terrain is
+  // wet through, and snow never.
+  let holds = mix(0.12, 0.35, smoothstep(0.7, 1.0, terrain.damp));
+  let wet = smoothstep(0.1, 0.5, terrain.damp) * (1.0 - smoothstep(holds, 2.0 * holds, luma(look.albedo)));
+  look.albedo *= 1.0 - 0.65 * wet * (1.0 - level);
+  look.roughness *= 1.0 - 0.2 * wet * (1.0 - level);
+  let sticks = mix(band.heap, band.share, max(wet, level));
   // What grows on the ground stands only at the very foot.
   let lush = band.share * band.share;
   let foot = terrain_cover(look.albedo, p, n_ground, footprint);
@@ -87,5 +92,5 @@ fn fs_seam(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
   cover.slope = foot.slope * lush;
   let step = ShadeStep(dpx, dpy, length(abs(dpx) + abs(dpy)));
   let lit = terrain_shade(clip.xy, p, step, band.first, 1.0, cover, look.normal, toksvig_roughness(look.roughness, maps.variance), n, n, face, vec4<f32>(p, 0.0), look.height, band.local);
-  return vec4<f32>(lit.rgb, share);
+  return vec4<f32>(lit.rgb, sticks * mark.y);
 }

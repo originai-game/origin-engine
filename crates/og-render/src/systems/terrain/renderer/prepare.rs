@@ -295,7 +295,7 @@ impl TerrainRenderer {
                     horizontal_scale(model),
                 ],
                 expose_soil: f32::from(t.expose_soil),
-                far_pad: 0.0,
+                damp: t.moisture.open as f32 / og_cover::fixed::ONE as f32,
                 water: {
                     let weather = !self
                         .off
