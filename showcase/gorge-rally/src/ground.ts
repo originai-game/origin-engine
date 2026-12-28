@@ -87,7 +87,7 @@ export function startGround(world: World): Entity {
   const lumps = cover("snow-lumps", { layers: bit(HEAP), seed: 33, patchSize: 5, patchThreshold: 0.5, minScale: 0.03, maxScale: 0.42, scaleSkew: 2, scaleJitter: 0.35, tilt: 40, align: 0.5, sink: 0.2, colorVariation: 0.08 });
   must(world.insert(lumps, og.CoverMesh, { geometry, material: packed, density: 5 }));
   const bare = cover("snow-stones", { layers: bit(FIRN, THAW, HEAP), seed: 35, patchSize: 14, patchThreshold: 0.68, minScale: 0.05, maxScale: 0.36, scaleSkew: 1.6, scaleJitter: 0.35, tilt: 45, align: 0.5, sink: 0.15, colorVariation: 0.3 });
-  must(world.insert(bare, og.CoverMesh, { geometry, material: must(og.render.standardMaterial(world, { color: { r: 0.12, g: 0.12, b: 0.115 }, roughness: 0.9 })), density: 0.5 }));
+  must(world.insert(bare, og.CoverMesh, { geometry, material: must(og.render.standardMaterial(world, { color: { r: 0.12, g: 0.12, b: 0.115 }, roughness: 0.9, snow: 0.45 })), density: 0.5 }));
   return ground;
 }
 

@@ -7,6 +7,7 @@ scans' desert browns are turned grey, and in the wood moss lies on what faces th
 The bushes and the ferns beside them are the scans' own objects, one to a file, unpainted.
 """
 import os, sys
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
@@ -81,6 +82,10 @@ for name, (scan, foot, budget, grey, share, moss) in JOBS.items():
     miss, o, lo, hi = best
     bpy.ops.object.select_all(action="DESELECT"); o.select_set(True); bpy.context.view_layer.objects.active = o
     o.data.transform(Matrix.Translation(-Vector(((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]))))
+    # The import splits it along its seams, and thinning tears it apart there.
+    b = bmesh.new(); b.from_mesh(o.data); bmesh.ops.remove_doubles(b, verts=b.verts, dist=1e-4); b.to_mesh(o.data); b.free()
+    if o.data.has_custom_normals: bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    o.data.shade_smooth()
     n = sum(len(p.vertices) - 2 for p in o.data.polygons)
     if n > budget:
         o.modifiers.new("thin", "DECIMATE").ratio = budget / n; bpy.ops.object.modifier_apply(modifier="thin")

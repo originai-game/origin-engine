@@ -28,8 +28,9 @@ const KINDS = [
   { target: { kind: "model", asset: ref("base/models/coprosma") }, sway: 1 },
   { target: { kind: "model", asset: ref("base/models/shield-fern") }, sway: 1 },
   { target: { kind: "model", asset: ref("base/models/beech-low") }, sway: 1 },
+  rock("boulder-snow", 0.6),
 ] as const;
-const OLD = 0, TALL = 1, YOUNG = 2, BUSH_A = 3, BUSH_B = 4, MOSS_A = 5, MOSS_B = 6, MOSS_C = 7, BOULDER = 8, SLAB = 9, LOG = 10, STUMP = 11, COPROSMA = 12, FERN = 13, LOW = 14;
+const OLD = 0, TALL = 1, YOUNG = 2, BUSH_A = 3, BUSH_B = 4, MOSS_A = 5, MOSS_B = 6, MOSS_C = 7, BOULDER = 8, SLAB = 9, LOG = 10, STUMP = 11, COPROSMA = 12, FERN = 13, LOW = 14, SNOWED = 15;
 const MOSS = { radius: 7, priority: 1, clusterScale: 30, clusterThreshold: 0.5, minScale: 0.25, maxScale: 1, scaleSkew: 1.1, scaleJitter: 0.2, tilt: 14, align: 0.6, sink: 0.18 } as const;
 const GREY = { radius: 9, priority: 1, clusterScale: 45, clusterThreshold: 0.5, minScale: 0.3, maxScale: 2, scaleSkew: 1.5, scaleJitter: 0.25, tilt: 18, align: 0.6, sink: 0.15 } as const;
 /** Where a storm felled the wood beside the road: x and z, how far round, and the year. */
@@ -65,9 +66,9 @@ export default file.scatter({
     ...[BOULDER, SLAB].map((kind) => ({ ...GREY, kind, seed: 18 + kind, density: [off(1.4), { field: "layer2", min: 0.4, max: 1, fade: 0.2 }] }) as const),
     ...[BOULDER, SLAB].map((kind) => ({ ...GREY, kind, seed: 28 + kind, radius: 22, density: [off(1.4), { field: "layer0", min: 0.4, max: 1, fade: 0.2 }] }) as const),
     // Moraine boulders stand out of the snow.
-    { ...GREY, kind: BOULDER, seed: 46, radius: 24, maxScale: 2.6, sink: 0.3, density: [off(2.5), { field: "layer9", min: 0.4, max: 1, fade: 0.2 }] },
+    { ...GREY, kind: SNOWED, seed: 46, radius: 24, maxScale: 2.6, sink: 0.3, density: [off(2.5), { field: "layer9", min: 0.4, max: 1, fade: 0.2 }] },
     // Near the road some lie in loose groups, few of them large.
-    { ...GREY, kind: BOULDER, seed: 48, radius: 5, minScale: 0.15, maxScale: 1.1, scaleSkew: 1.8, clusterScale: 21, clusterThreshold: 0.68, sink: 0.25, density: [{ field: "road", min: 3.5, max: 34, fade: 2 }, { field: "layer9", min: 0.3, max: 1, fade: 0.2 }] },
+    { ...GREY, kind: SNOWED, seed: 48, radius: 5, minScale: 0.15, maxScale: 1.1, scaleSkew: 1.8, clusterScale: 21, clusterThreshold: 0.68, sink: 0.25, density: [{ field: "road", min: 3.5, max: 34, fade: 2 }, { field: "layer9", min: 0.3, max: 1, fade: 0.2 }] },
     { kind: LOG, seed: 40, radius: 9, priority: 1, density: [off(1.6), WOOD], minScale: 1.6, maxScale: 3.4, align: 0.95, sink: 0.05 },
     // Beech seedlings, knee-high thickets of them where the floor is not already taken.
     { kind: YOUNG, seed: 48, radius: 0.9, footprint: 0.15, density: [off(0.9), WOOD], clusterScale: 9, clusterThreshold: 0.52, minScale: 0.1, maxScale: 0.4, scaleSkew: 0.8, tilt: 8 },
