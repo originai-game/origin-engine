@@ -149,6 +149,10 @@ impl Renderer {
         // `GiProbes::record` clears restarted probe buffers on `render_capture`).
         let exposure_after = exposure_anchor(self.graph.order());
         let mut exposure_prepared = exposure_after.is_none();
+        self.post
+            .exposure
+            .pre
+            .encode_before(encoder, &self.lights.frame_buffer, frame_row);
         if exposure_prepared {
             prepare_exposure(encoder);
         }

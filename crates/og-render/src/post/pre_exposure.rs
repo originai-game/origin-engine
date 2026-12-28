@@ -191,6 +191,16 @@ impl PreExposure {
         crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::bytes_of(&u));
     }
 
+    /// Copies the frame before's scale's inverse into the exposure row at
+    /// `at` of the frame uniform `buffer`, for the passes that light by it
+    /// before [`Self::encode`] has this frame's: the probes' trace and the
+    /// incident meter take what a light without the exposure's weight is
+    /// from it (frame.wgsl `local_falloff`). 0, no such light, on a first
+    /// frame.
+    pub fn encode_before(&self, encoder: &mut crate::Encoder, buffer: &wgpu::Buffer, at: u64) {
+        encoder.copy_buffer_to_buffer(&self.staging, 4, buffer, at + 4, 4);
+    }
+
     /// Draws the frame's scale into its texel (from the adapted exposure
     /// the frame before left, by the frame's slot `slot`, and this
     /// frame's incident meter) and copies it into each of `rows`, a

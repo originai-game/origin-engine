@@ -402,6 +402,7 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             color,
             intensity,
             distance,
+            exposure_weight,
         } => {
             n.insert("kind".into(), Value::String("light".into()));
             if !is_one_rgb(*color) {
@@ -412,6 +413,9 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             }
             if (*distance - 5.0).abs() > 1e-6 {
                 n.insert("distance".into(), json_num(*distance));
+            }
+            if (exposure_weight - 1.0).abs() > 1e-6 {
+                n.insert("exposureWeight".into(), json_num(*exposure_weight));
             }
         }
         VfxKind::Decal {
@@ -1038,6 +1042,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                 color: opt_vec3(node, "color", [1.0; 3])?,
                 intensity: parse_effect_value(node.get("intensity"), 1.0)?,
                 distance: opt_f32(node, "distance", 5.0)?,
+                exposure_weight: opt_f32(node, "exposureWeight", 1.0)?,
             },
             Some("decal") => VfxKind::Decal {
                 texture: node
@@ -1226,6 +1231,7 @@ mod tests {
                         color: [1.0, 0.45, 0.12],
                         intensity: EffectValue::Curve(Curve::new(&[(0.0, 12.0), (1.0, 0.0)])),
                         distance: 8.0,
+                        exposure_weight: 0.5,
                     },
                 },
                 VfxElement {

@@ -57,6 +57,7 @@ fn model_lights(model: &CookedModel, scene: &mut RenderScene) {
             radius: 0.0,
             cast_shadows: false,
             sheltered: false,
+            exposure_weight: 1.0,
             mobility: og_render::LightMobility::Movable,
         });
     }

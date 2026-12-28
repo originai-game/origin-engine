@@ -19,7 +19,7 @@ struct LocalLight {
   position_range: vec4<f32>,  // xyz: position, w: range
   color_kind: vec4<f32>,      // rgb: color * intensity, w: 0 point, 1 spot
   direction_slot: vec4<f32>,  // xyz: spot axis (away from the light), w: its first shadow view (clusters.rs shadow_tile; -1: none), a quarter per contact mask channel past it
-  cone: vec4<f32>,            // x: cos outer, y: 1 / (cos inner - cos outer); a rect light's half height in xyz
+  cone: vec4<f32>,            // x: cos outer, y: 1 / (cos inner - cos outer); a rect light's half height in xyz; w: 1 - its exposure weight
   source: vec4<f32>,          // x: spherical source radius in metres; y: its number among the lamps on hair (coat.wgsl; 0: none); z: 1 where roofs keep it off (shadow_local.wgsl sheltered); w: 1 where a point light has a close view after its cube faces
 };
 
@@ -35,8 +35,11 @@ fn range_window(light: LocalLight, d2: f32) -> f32 {
 
 // Radius zero retains the punctual source's exact falloff, including its
 // near-distance floor. Shared by surfaces, participating media and probe GI.
+// A light without the exposure's weight (cone.w) is what the exposure makes of
+// it already, as an emissive effect's is (fx_look.wgsl `fx_exposure_scale`).
 fn local_falloff(light: LocalLight, d2: f32) -> f32 {
-  return range_window(light, d2) / (d2 + light.source.x * light.source.x);
+  let weight = mix(1.0, frame.exposure.y, light.cone.w);
+  return weight * range_window(light, d2) / (d2 + light.source.x * light.source.x);
 }
 
 // How much of a spot light's cone the direction `l` (towards the light)
