@@ -169,7 +169,7 @@ fn media_kind_inputs_have_checked_typescript_contracts() {
     // to turn a finite JSON number into an infinite animation duration.
     for (kind, path) in [
         ("flipbook", "/clips/0/durations/0"),
-        ("tilemap", "/tiles/1/animation/durations/0"),
+        ("tileset", "/tiles/1/animation/durations/0"),
     ] {
         let (_, valid, _) = cases.iter().find(|c| c.0 == kind).unwrap();
         let schema = (source_schemas::get(kind).unwrap().schema)();
