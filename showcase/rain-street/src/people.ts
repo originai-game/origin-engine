@@ -36,7 +36,7 @@ export function startPeople(world: World): void {
 export function startFaces(world: World): void {
   // Their faces blink; Mei's lids rest low, so she holds them up a little.
   giveFace(world, world.find("mei")!, "base/models/mei", { eyes_look_up_l: 0.45, eyes_look_up_r: 0.45 });
-  for (const who of ["gao", "officer"]) must(world.insert(world.find(who)!, og.Blendshapes, { autoBlink: true }));
+  for (const who of ["gao", "officer"]) must(world.insert(world.find(who)!, og.Blendshapes, {}));
   // Head and eyes find whoever they speak to (src/talk.ts, Faces).
   for (const who of FACED) {
     const skeleton = world.find(who)!;
