@@ -235,13 +235,22 @@ fn inspect(project: &Path, req: &InspectMoveReq, weapon: Option<&Path>) -> Resul
         &track,
         &facts,
     );
-    result["pose"] = pose_facts(s, &map, clip, root);
+    let grip = og_cook::cook::anim::authored_grip(project, &id, clip_name)?
+        .map(|(name, turns)| node(s, "weapon.node", &name).map(|n| (n, turns)))
+        .transpose()?;
+    result["pose"] = pose_facts(s, &map, clip, root, grip);
     Ok(result)
 }
 
 // Keep the extra all-bone pass out of model cooking. Compare local frames
 // so a moving parent does not register as a jump on every descendant.
-fn pose_facts(s: &SkeletonAsset, map: &HumanoidMap, clip: &og_anim::ClipAsset, root: u32) -> Value {
+fn pose_facts(
+    s: &SkeletonAsset,
+    map: &HumanoidMap,
+    clip: &og_anim::ClipAsset,
+    root: u32,
+    grip: Option<(u32, Vec<og_core::glam::Quat>)>,
+) -> Value {
     let bind = og_anim::bind(s, clip);
     let rest = s.rest_pose();
     let limits = map.joint_limits(&s.model_space(&rest));
@@ -272,6 +281,18 @@ fn pose_facts(s: &SkeletonAsset, map: &HumanoidMap, clip: &og_anim::ClipAsset, r
         );
         if tick == 0 {
             start.copy_from_slice(&pose.nodes);
+        }
+        if let Some((node, turns)) = &grip
+            && let Some(&target) = turns.get(tick as usize)
+        {
+            let i = *node as usize;
+            let error = angle(target, s.model_space(&pose.nodes)[i].rotation);
+            let peak = peaks
+                .entry("gripDeviationDegrees")
+                .or_insert((error, tick, i));
+            if error > peak.0 {
+                *peak = (error, tick, i);
+            }
         }
         for (i, p) in pose.nodes.iter().enumerate() {
             let mut peak = |kind, value: f32| {
@@ -528,6 +549,11 @@ fn human(v: &Value) -> String {
         );
     }
     for (key, label, unit) in [
+        (
+            "gripDeviationDegrees",
+            "grip deviation from authored rotation",
+            "°",
+        ),
         ("stepDegrees", "single tick", "°"),
         ("stepMetres", "single tick", " m"),
         ("seamDegrees", "loop seam to tick 0", "°"),
