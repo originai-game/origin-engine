@@ -55,7 +55,7 @@ fn cloud_period() -> f32 {
 struct CloudKind {
   // x: its base over the layer's (m), y: the tallest it stands (m), z: how
   // much a heap's vigour sets its height, w: the share of its height over
-  // which its base becomes whole (a cumulus's flat, a sheet's ragged).
+  // which its base becomes whole (a tower's flat, a sheet's ragged).
   shape: vec4<f32>,
   // x: the power its top rounds off by (2 a dome, more a tower with a flat
   // top, 1 a sheet), y: the share of its height where it is widest, z: how
@@ -241,6 +241,15 @@ fn cloud_life(p: f32) -> vec3<f32> {
   return vec3<f32>(stands, grow * (1.0 - gone * gone), gone * (1.0 - smoothstep(0.97, 1.0, p)));
 }
 
+// How far the shape noise moves a cloud's outline at its base, of the scale
+// (400 m at the default, of which the noise takes up to a quarter each way).
+const CLOUD_BENT: f32 = 0.045;
+
+// How far a kind's base is a deck's, torn and wispy, and not a heap's.
+fn cloud_decked(k: CloudKind) -> f32 {
+  return smoothstep(0.2, 0.5, k.more.x);
+}
+
 // Layer `layer` at the field's point `at` (x, the world height, z): its
 // envelope read downwind by the layer's shear with height, its kinds mixed
 // by the column's share, its heaps at their phases.
@@ -248,17 +257,20 @@ fn cloud_column(layer: u32, at: vec3<f32>, exact: bool) -> CloudColumn {
   let l0 = cloud_row(layer, 0u);
   let l2 = cloud_row(layer, 2u);
   let rise = at.y - l0.z;
-  // The envelope's lobes: the column is read moved by the shape noise, as
-  // far as an eighth of its height over the layer's base, so a tall cloud
-  // swells and narrows in lobes some kilometre round as it rises and a
-  // base stays where it is. (Read straight up, a tower's side was the
-  // field's one contour at every height: a smooth pillar.)
-  let lobe_at = vec3<f32>(at.x, at.z, at.y) / frame.clouds[CLOUD_FIELD].x * 2.0;
+  // The envelope's lobes: the column is read moved by the shape noise, by
+  // CLOUD_BENT at the layer's base and by an eighth of its height more over
+  // it, so a base's outline is bent every few hundred metres and a tall
+  // cloud swells and narrows as it rises. (Read straight up, a tower's side
+  // was the field's one contour at every height: a smooth pillar. Not moved
+  // at its base, a heap seen from under it was a slab with that smooth
+  // contour for its edge: the field is so steep there that the billows,
+  // which erode a share of it, moved the edge by a few metres.)
+  let lobe_at = vec3<f32>(at.x, at.z, at.y) / frame.clouds[CLOUD_FIELD].x * 4.0;
   let lobes = vec2<f32>(
     textureSampleLevel(cloud_noise, cloud_sampler, lobe_at, 2.0).r,
     textureSampleLevel(cloud_noise, cloud_sampler, lobe_at.yzx + vec3<f32>(0.37, 0.53, 0.11), 2.0).r,
   ) - 0.5;
-  let xz = at.xz - l2.xy * rise + lobes * (0.25 * max(rise, 0.0));
+  let xz = at.xz - l2.xy * rise + lobes * (CLOUD_BENT * frame.clouds[CLOUD_FIELD].x + 0.25 * max(rise, 0.0));
   let pl = cloud_place(xz, exact);
   // Each kind's own field, and the share of the second weighed by where
   // each kind's field stands: across the patches' edges the column takes
@@ -340,7 +352,11 @@ fn cloud_column(layer: u32, at: vec3<f32>, exact: bool) -> CloudColumn {
   var waves = 1.0;
   if (k.more.y > 0.0) { waves = cloud_waves(layer, at.xz); }
   let swell = mix(1.0, 0.55 + 0.45 * waves, k.more.y);
-  let height = min(k.shape.y * mix(1.0, 0.25 + 0.75 * vigour, k.shape.z) * (0.3 + 0.7 * grown) * turrets * swell, room);
+  let tallest = k.shape.y * mix(1.0, 0.25 + 0.75 * vigour, k.shape.z) * (0.3 + 0.7 * grown);
+  // A heap's base is no plane: it stands higher under the creases between
+  // its turrets, by up to a quarter of a kilometre.
+  let lift = heaped * min(0.3 * tallest, 250.0) * turret;
+  let height = min(tallest * turrets * swell, room - lift);
   let girth = k.dome.y * height;
   let out = 1.0 - inside;
   let top = girth + (height - girth) * pow(max(1.0 - out * out, 0.0), 1.0 / k.dome.x);
@@ -372,7 +388,7 @@ fn cloud_column(layer: u32, at: vec3<f32>, exact: bool) -> CloudColumn {
     anvil = vec3<f32>(spread, room * 0.98, room * (0.05 + 0.15 * spread));
   }
   let gone = mix(small.z, great.z, towers) * living * heaped;
-  return CloudColumn(inside, l0.z + k.shape.x, k.shape.w * height, height, top, anvil, gone, waves, k, pitch);
+  return CloudColumn(inside, l0.z + k.shape.x + lift, k.shape.w * height, height, top, anvil, gone, waves, k, pitch);
 }
 
 // How far in from a cloud's edge its columns hold the cloud's own density
@@ -468,11 +484,10 @@ fn cloud_erosion(col: CloudColumn) -> f32 {
 fn cloud_coarse(col: CloudColumn, at: vec3<f32>, up: f32, texel: f32, most: f32) -> f32 {
   let scale = frame.clouds[CLOUD_FIELD].x;
   let n = cloud_billows(vec3<f32>(at.x, at.z, at.y) / scale * 4.0, vec3<f32>(0.0), col.pitch, texel / scale * 512.0, 0.0, most);
-  // The base's wisps, as deep as its kind's base is ragged: a heap's base is
-  // flat, a deck's torn. (As deep on every kind, a cumulus' base seen from
-  // under it was mottled.)
+  // A deck's base is torn into wisps, as deep as its kind's is ragged; a
+  // heap's is its billows, down to its foot.
   let wisps = min(1.25, 0.45 + 1.4 * col.kind.more.x) * clamp((n.a - 0.35) / 0.4, 0.0, 1.0);
-  let rise = smoothstep(0.0, 0.32 * (0.5 + col.kind.more.x), up);
+  let rise = max(smoothstep(0.0, 0.32 * (0.5 + col.kind.more.x), up), 1.0 - cloud_decked(col.kind));
   let billows = mix(n.r, max(n.r, 1.0 - col.waves), col.kind.more.y);
   return cloud_erosion(col) * mix(wisps, billows, rise) * (1.0 - cloud_detail_share());
 }
@@ -534,10 +549,14 @@ fn cloud_detail_at(p: vec3<f32>, texel: f32) -> vec4<f32> {
   return clamp(vec4<f32>(0.5) + (d - vec4<f32>(0.5)) / sqrt(wide * wide + fine * fine), vec4<f32>(0.0), vec4<f32>(1.0));
 }
 
-// Nubis density-height gradient: a cloud's base softly wispy (by its
-// kind), thickening upward into dense domes.
+// Nubis density-height gradient: a cloud's base soft, thickening upward into
+// dense domes: a deck's over its lower third, by how wispy its kind is, a
+// heap's from a quarter over its lowest 300 m, so its base shows its relief
+// and not one even skin.
 fn cloud_height_density(col: CloudColumn, up: f32) -> f32 {
-  return mix(1.0 - 0.52 * (0.4 + col.kind.more.x), 1.0, smoothstep(0.0, 0.35, up));
+  let decked = cloud_decked(col.kind);
+  let least = mix(0.25, 1.0 - 0.52 * (0.4 + col.kind.more.x), decked);
+  return mix(least, 1.0, smoothstep(0.0, min(mix(300.0 / max(col.height, 1.0), 0.35, decked), 0.35), up));
 }
 
 // The cloud of layer `layer` at the field's point `at` in the column
@@ -576,8 +595,8 @@ fn cloud_density_from(layer: u32, at: vec3<f32>, col: CloudColumn, y: f32, profi
     // Curl-warped billows (d.g) dominate wispy flanks & mid-heights; crisp
     // cauliflower billows (d.r) define upper domes; fine ridged streaks (d.a)
     // feather an anvil's edges and a dissolving heap; the soft web
-    // mottles the base, shallowly: a heap's base is flat (eroded as deep as
-    // its flanks, it read from under the cloud as a sponge).
+    // mottles the base, shallowly (eroded as deep as its flanks, it read
+    // from under the cloud as a sponge).
     let billow = mix(d.g, d.r, smoothstep(0.25, 0.85, up));
     let streaks = 0.5 * col.decay + 0.7 * col.anvil.x * (1.0 - smoothstep(0.0, 0.3, col.inside));
     let top_wisps = mix(billow, d.a, min(streaks, 0.75));

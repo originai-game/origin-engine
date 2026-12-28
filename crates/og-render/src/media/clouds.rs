@@ -21,7 +21,7 @@
 //! map of three layers (`clouds_noise.wgsl`) says how far inside a cloud each
 //! column of a layer stands, how tall the cloud is there, its forms' share,
 //! where its heap is in its life and where rain falls from it; the form's
-//! numbers stand it on a flat base and round its top into a crowd of
+//! numbers stand it on its base and round its top into a crowd of
 //! turrets of their own heights, the column read moved by the shape noise
 //! as it rises so a tall cloud swells in lobes, and two tiling noise
 //! volumes (billows of some hundreds of metres, and of some tens) cut its

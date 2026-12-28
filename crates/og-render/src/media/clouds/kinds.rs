@@ -15,7 +15,7 @@ pub struct CloudForm {
     /// quarter of `height` to all of it).
     pub vigour: f32,
     /// The share of its height over which its base becomes whole (a
-    /// cumulus's flat 0.05, a sheet's ragged 0.4).
+    /// cumulus's 0.25, a tower's 0.07, a sheet's ragged 0.4).
     pub foot: f32,
     /// The power its top rounds off by: 2 a dome, more a tower with a flat
     /// top, 1 a sheet.
@@ -145,7 +145,7 @@ impl Default for CirrusForm {
 /// and the alto- kinds in the middle.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CloudKind {
-    /// Fair-weather heaps on a flat base, their tops domes of billows,
+    /// Fair-weather heaps on a level, billowed base, their tops domes of billows,
     /// standing apart at a low cover; each lives some minutes.
     #[default]
     Cumulus,
@@ -222,7 +222,7 @@ impl CloudKind {
             // base for a sixth of the cloud's height, a skirt under every
             // dome.)
             CloudKind::Cumulus => form(
-                [0.0, 1200.0, 0.8, 0.05],
+                [0.0, 1200.0, 0.8, 0.25],
                 [1.8, 0.05, 0.35, 0.0],
                 [0.0, 1.0, 0.0, 0.0],
                 [0.8, 0.9, 1.0, 2.0],
@@ -232,7 +232,7 @@ impl CloudKind {
             // by hundreds of metres: shallow, they only roughened a smooth
             // wall.)
             CloudKind::Congestus => form(
-                [0.0, 4000.0, 0.6, 0.05],
+                [0.0, 4000.0, 0.6, 0.07],
                 [2.6, 0.1, 0.5, 0.0],
                 [0.0, 0.35, 0.0, 0.65],
                 [0.35, 0.9, 1.1, 1.0],
