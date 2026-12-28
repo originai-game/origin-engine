@@ -515,7 +515,8 @@ mod tests {
             renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
             assert_eq!(
                 renderer.frame_features.contains(Features::DISSOLVE),
-                dissolve > 0.0 || grain > 0.0
+                dissolve > 0.0,
+                "a body burning away is its batch's, not the frame's"
             );
         }
     }

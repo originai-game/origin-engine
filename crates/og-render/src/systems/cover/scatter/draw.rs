@@ -692,9 +692,8 @@ impl ScatterRenderer {
         }
         // The crowds' cards: the cull's row of them, or the CPU path's
         // records drawn whole (the depth test keeps what the cull would).
-        let card_pipeline =
-            pipeline(&(None, Side::Double, kind as u8 + CARD_KIND)).filter(|_| cards_too);
-        if let Some(cp) = card_pipeline {
+        let card_key = (None, Side::Double, kind as u8 + CARD_KIND);
+        if cards_too {
             for b in &all.cards {
                 if kind == ScatterPass::Shadow && !b.input.cast_shadows {
                     continue;
@@ -713,6 +712,13 @@ impl ScatterRenderer {
                 let Some((slice, gpu, count)) = source else {
                     continue;
                 };
+                // Its members' own weather is this crowd's, not the frame's.
+                let features = self.features.with(Features::CARRIED, b.input.worn);
+                let cp = match kind {
+                    ScatterPass::Shadow => pipeline(&card_key),
+                    _ => (self.pipelines.get(&card_key)).and_then(|v| v.get(features)),
+                };
+                let Some(cp) = cp else { continue };
                 pass.set_pipeline(cp);
                 bind_rest(pass, group, b.offset);
                 pass.set_vertex_buffer(0, slice);

@@ -51,9 +51,10 @@ impl Renderer {
         over: bool,
         diffused: bool,
     ) -> Option<&wgpu::RenderPipeline> {
+        let features = b.features(skinned, self.frame_features);
         if b.lean && !skinned {
             return self.lit.lean_pipelines[&(b.faces, b.lit_discard(self.samples), b.compact)]
-                .get(self.frame_features);
+                .get(features);
         }
         let key = (b.faces, b.blend, skinned, b.lit_cut(self.samples, over));
         let filter_idx = self.frame_features.filter_index();
@@ -70,7 +71,7 @@ impl Renderer {
                 .as_ref()
                 .expect("a physical batch")
                 .pipelines[&(key, b.coat, diffused)]
-                .get(self.frame_features),
+                .get(features),
             (true, Some(sh)) => {
                 let hook_key = (b.faces, b.blend, skinned, Cut::Writes);
                 self.rw.cache.physical_hook_pipelines
@@ -80,7 +81,7 @@ impl Renderer {
             (false, Some(sh)) => self.rw.cache.hook_pipelines
                 [&(sh, b.faces, b.blend, skinned, filter_idx, own)]
                 .get(),
-            (false, None) => self.lit.pbr_pipelines[&key].get(self.frame_features),
+            (false, None) => self.lit.pbr_pipelines[&key].get(features),
         }
     }
 
@@ -109,12 +110,8 @@ impl Renderer {
                 .get(&(sh, b.faces, skinned, own))
                 .and_then(|p| p.get(self.frame_features));
         }
-        let features = match skinned {
-            true => self.frame_features,
-            false => b.prepass_features(self.frame_features),
-        };
         self.built_in_prepass(b, skinned)
-            .and_then(|p| p.get(features))
+            .and_then(|p| p.get(b.prepass_features(skinned, self.frame_features)))
     }
 
     /// The variants of a batch's built-in prepass pipeline: the lean, the
@@ -336,8 +333,67 @@ impl Renderer {
                 }
             }
         }
+        if !made && self.reach.waits {
+            made = (loaded.iter().map(|b| (b, false)))
+                .chain(skinned.iter().map(|b| (b, true)))
+                .any(|(b, skinned)| self.warm_variants(b, skinned));
+        }
         self.rw.loaded = (read, loaded, skinned);
         made
+    }
+
+    /// The variants of a batch's built-in lit pipeline in the main pass, once
+    /// it is made; none of one that is lit by a material shader or an array.
+    fn built_in_lit(
+        &self,
+        b: &Batch,
+        skinned: bool,
+    ) -> Option<&crate::pipeline_features::RenderVariants> {
+        if b.shader.is_some() || b.array {
+            return None;
+        }
+        let over =
+            !skinned && self.over_prepass(b, crate::post::shares_prepass_depth(true, self.samples));
+        let key = (b.faces, b.blend, skinned, b.lit_cut(self.samples, over));
+        match self.lit.physical.as_ref().filter(|_| b.physical) {
+            Some(p) => p.pipelines.get(&(key, b.coat, self.diffuses(b))),
+            None => self.lit.pbr_pipelines.get(&key),
+        }
+    }
+
+    /// The variants a loaded material's batch draws with that share their
+    /// pipeline with others': where it adds its own ([`Batch::own`]), where
+    /// it carries weather among those that do not, and where it stands still.
+    /// A script's frames wait for them; a player's draw with the full ones.
+    fn warm_variants(&self, b: &Batch, skinned: bool) -> bool {
+        if b.shader.is_some() || b.array {
+            return false;
+        }
+        let features = self.frame_features;
+        let worn = skinned && self.reach.worn;
+        let kinds = [
+            Some(b.clone()),
+            worn.then(|| Batch {
+                worn: true,
+                ..b.clone()
+            }),
+        ];
+        kinds.into_iter().flatten().any(|b| {
+            let still = Batch {
+                moves: false,
+                ..b.clone()
+            };
+            let prepass = (self.built_in_prepass(&b, skinned))
+                .filter(|_| !b.transparent)
+                .is_some_and(|v| {
+                    [&b, &still].map(|b| v.warm_exact(b.prepass_features(skinned, features)))
+                        != [false; 2]
+                });
+            prepass
+                || ((worn || b.own(skinned) != Features::NONE)
+                    && (self.built_in_lit(&b, skinned))
+                        .is_some_and(|v| v.warm_exact(b.features(skinned, features))))
+        })
     }
 
     fn ensure_pipelines_now(
@@ -349,7 +405,7 @@ impl Renderer {
         urgent: Priority,
     ) {
         let (features, declared) = (self.frame_features, self.lit.pbr_shader.declared);
-        for (slot, work, later) in self.pipeline_jobs(batches, skinned, prepass, secondary) {
+        for (slot, work, later, owns) in self.pipeline_jobs(batches, skinned, prepass, secondary) {
             // A rigid prepass draws what stood still without the last
             // frame's place: asked for below, ahead of the one for motion.
             let rigid = matches!(
@@ -382,9 +438,12 @@ impl Renderer {
                     let v = variants(
                         &self.device,
                         declared,
-                        start.then_some((features, priority)),
+                        start.then_some((features | owns[0], priority)),
                         job,
                     );
+                    for own in owns[1..].iter().filter(|_| start) {
+                        v.start_at(features | *own, priority);
+                    }
                     match slot {
                         Slot::Lean(k) => self.lit.lean_pipelines.insert(k, v),
                         Slot::LeanPrepass(k) => self.prepass.lean_prepass_pipelines.insert(k, v),
@@ -452,7 +511,7 @@ impl Renderer {
                 && (eager || b.lean)
                 && let Some(v) = self.built_in_prepass(b, false)
             {
-                v.start_at(b.prepass_features(features), urgent);
+                v.start_at(b.prepass_features(false, features), urgent);
             }
         }
     }

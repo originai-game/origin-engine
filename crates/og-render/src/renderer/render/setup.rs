@@ -83,7 +83,10 @@ impl Renderer {
         if off.is_empty() {
             return;
         }
-        let used = scene_features(scene);
+        let used = scene_features(scene).with(
+            crate::pipeline_features::Features::CARRIED,
+            !scene.objects.worn.is_empty(),
+        );
         for (feature, name) in LitFeatures::NAMED {
             if off.contains(feature)
                 && used.contains(feature.features())

@@ -184,10 +184,11 @@ impl Renderer {
                     continue;
                 }
                 let key = (b.faces, b.blend, true, b.lit_cut(self.samples, false));
-                self.lit.pbr_pipelines[&key].start(self.frame_features);
+                let features = b.features(true, self.frame_features);
+                self.lit.pbr_pipelines[&key].start(features);
                 if effects.prepass && !b.transparent {
                     self.prepass.prepass_pipelines[&(b.faces, true, b.lit_discard(1))]
-                        .start(self.frame_features);
+                        .start(features);
                 }
             }
             for key in standard {

@@ -30,6 +30,7 @@ impl Renderer {
                         .find(|r| r.0 == k as u32)
                         .map(|r| (r.1, r.2)),
                     cast_shadows: c.cast_shadows,
+                    worn: c.worn,
                 }
             })
             .collect()

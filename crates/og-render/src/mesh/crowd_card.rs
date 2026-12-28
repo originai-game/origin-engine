@@ -17,7 +17,8 @@ pub(crate) const CARD_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBu
 /// `crowd_card.wgsl`): its sphere in the model's space, its atlas's views
 /// and frames and the elevation it was baked at (radians), its draw in the
 /// crowd cull's table (the GPU path), its records among the frame's CPU
-/// card records (the CPU path) and whether it casts shadows.
+/// card records (the CPU path), whether it casts shadows and whether a
+/// member carries its own weather.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CardInput {
     pub center: Vec3,
@@ -28,6 +29,7 @@ pub(crate) struct CardInput {
     pub draw: u32,
     pub cpu: Option<(u32, u32)>,
     pub cast_shadows: bool,
+    pub worn: bool,
 }
 
 /// A crowd's cards as drawn: its uniform slot, and its material group (the

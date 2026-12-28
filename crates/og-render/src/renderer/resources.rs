@@ -481,7 +481,7 @@ pub(crate) type PhysicalHookKey = (usize, PbrKey, usize, Coat, bool, bool);
 pub(crate) type ShadowKey = (Faces, bool, bool, bool);
 /// What a lit pass's draws switch pipelines on: (side, coat, blended, effects,
 /// material shader, physical, lean, dissolve, compact, array, cut over the
-/// prepass's depth: [`Cut::Over`]).
+/// prepass's depth: [`Cut::Over`], [`Batch::own`]).
 pub(crate) type LitDrawKey = (
     Faces,
     Coat,
@@ -494,6 +494,7 @@ pub(crate) type LitDrawKey = (
     bool,
     bool,
     bool,
+    crate::pipeline_features::Features,
 );
 /// The lean lit pipelines: (side, dissolve, compact); `dissolve`: fading
 /// in, `compact`: the vertices are [`VertexEncoding::Compact`]'s. The
@@ -553,22 +554,47 @@ impl Batch {
         }
     }
 
-    /// What its prepass draws with where it is rigid, in a frame with
-    /// `frame`'s features: without the previous frame's place where it stood
-    /// still. A material shader moves its vertices by the clock and a
-    /// simulated surface by its solver, so theirs keep it.
-    pub(crate) fn prepass_features(
+    /// The features its instances bring: the dissolve where they may be cut
+    /// by their own surface ([`crate::InstanceFx::grain`]) rather than by the
+    /// dither alone, and the weather where they may carry their own. They are
+    /// the batch's and not the frame's, so one body that burns away, or the
+    /// last muddy one that leaves, changes the pipelines of nothing else.
+    pub(crate) fn own(&self, skinned: bool) -> crate::pipeline_features::Features {
+        use crate::pipeline_features::Features;
+        Features::NONE
+            .with(Features::DISSOLVE, self.reveal && self.own_weather(skinned))
+            .with(Features::CARRIED, self.worn)
+    }
+
+    /// What its lit pipelines draw with in a frame with `frame`'s features:
+    /// those and its [`Self::own`].
+    pub(crate) fn features(
         &self,
+        skinned: bool,
         frame: crate::pipeline_features::Features,
     ) -> crate::pipeline_features::Features {
-        match self.moves {
-            true => frame,
-            false => frame.without(crate::pipeline_features::Features::MOVES),
+        frame | self.own(skinned)
+    }
+
+    /// [`Self::features`] of its prepass: where it is rigid, without the
+    /// previous frame's place where it stood still. A material shader moves
+    /// its vertices by the clock and a simulated surface by its solver, so
+    /// theirs keep it.
+    pub(crate) fn prepass_features(
+        &self,
+        skinned: bool,
+        frame: crate::pipeline_features::Features,
+    ) -> crate::pipeline_features::Features {
+        let features = self.features(skinned, frame);
+        match self.moves || skinned {
+            true => features,
+            false => features.without(crate::pipeline_features::Features::MOVES),
         }
     }
 
-    /// Whether its draws need the code of weather of their own: a batch says
-    /// so of its instances ([`Self::worn`]), a skinned one not, and may.
+    /// Whether its pipeline is made for instances that may carry their own
+    /// weather or dissolve: a plain batch says so of its instances
+    /// ([`Self::worn`]), and every skinned one may.
     pub(crate) fn own_weather(&self, skinned: bool) -> bool {
         self.worn || skinned
     }

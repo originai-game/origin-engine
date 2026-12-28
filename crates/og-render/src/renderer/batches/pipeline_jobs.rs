@@ -10,15 +10,20 @@ use crate::deferred::Priority;
 /// ([`Renderer::pipeline_jobs`]; engine s109). `later`: this frame's passes
 /// are not expected to draw with it, so it compiles behind what they do.
 macro_rules! add_job {
-    ($jobs:expr, $slot:expr, $held:expr, $work:expr $(,)?) => {
-        add_job!($jobs, $slot, $held, $work, later: false)
+    (($jobs:expr, $own:expr), $slot:expr, $held:expr, $work:expr $(,)?) => {
+        add_job!(($jobs, $own), $slot, $held, $work, later: false)
     };
-    ($jobs:expr, $slot:expr, $held:expr, $work:expr, later: $later:expr $(,)?) => {{
+    (($jobs:expr, $own:expr), $slot:expr, $held:expr, $work:expr, later: $later:expr $(,)?) => {{
         let slot = $slot;
         if !$held {
             match $jobs.iter_mut().find(|(s, ..)| *s == slot) {
-                Some((.., later)) => *later &= $later,
-                None => $jobs.push((slot, $work, $later)),
+                Some((_, _, later, owns)) => {
+                    *later &= $later;
+                    if !owns.contains(&$own) {
+                        owns.push($own);
+                    }
+                }
+                None => $jobs.push((slot, $work, $later, vec![$own])),
             }
         }
     }};
@@ -27,8 +32,9 @@ macro_rules! add_job {
 impl Renderer {
     /// The pipelines this frame's batches need and no map holds yet, each
     /// with the slot it goes in, once each; each job owns what it makes its
-    /// pipeline from, so it can run on another thread, and whether this
-    /// frame can do without. `secondary`: a mirror, a view or a probe is
+    /// pipeline from, so it can run on another thread, whether this frame can
+    /// do without, and what the batches it is for add ([`Batch::own`]).
+    /// `secondary`: a mirror, a view or a probe is
     /// drawn, whose passes light every batch with the standard pipelines.
     pub(super) fn pipeline_jobs(
         &self,
@@ -36,7 +42,7 @@ impl Renderer {
         skinned: &[Batch],
         prepass: bool,
         secondary: bool,
-    ) -> Vec<(Slot, Work, bool)> {
+    ) -> Vec<(Slot, Work, bool, Vec<Features>)> {
         let device = &self.device;
         let samples = self.samples;
         let filter_idx = self.frame_features.filter_index();
@@ -47,12 +53,13 @@ impl Renderer {
         let pbr_shader = &self.lit.pbr_shader;
         let shadow_shader = &self.shadows.shadow_shader;
         let shadow_layouts = &self.shadows.shadow_layouts;
-        let mut jobs: Vec<(Slot, Work, bool)> = Vec::new();
+        let mut jobs: Vec<(Slot, Work, bool, Vec<Features>)> = Vec::new();
         let all = batches
             .iter()
             .map(|b| (b, false))
             .chain(skinned.iter().map(|b| (b, true)));
         for (b, is_skinned) in all {
+            let own_features = b.own(is_skinned);
             let discard = b.lit_discard(samples);
             // The cuts its lit pipelines are made with: the main pass's over
             // the prepass's depth past the one every pass without it draws.
@@ -77,7 +84,7 @@ impl Renderer {
             let key = (b.shader, b.faces, b.array, own);
             if prepass && !is_skinned && !b.transparent && self.rw.cache.meshes[b.mesh].simulated {
                 add_job!(
-                    jobs,
+                    (jobs, own_features),
                     Slot::SurfacePrepass(key),
                     self.rw.cache.surface_prepass_pipelines.contains_key(&key),
                     {
@@ -117,7 +124,7 @@ impl Renderer {
                     let key = (b.faces, b.blend, is_skinned, cut);
                     let map_key = (key, filter_idx, own);
                     add_job!(
-                        jobs,
+                        (jobs, own_features),
                         Slot::ArrayLit(map_key),
                         a.lit.contains_key(&map_key),
                         {
@@ -140,7 +147,7 @@ impl Renderer {
                 let key = (b.faces, is_skinned, prepass_discard, own);
                 if prepass && !b.transparent {
                     add_job!(
-                        jobs,
+                        (jobs, own_features),
                         Slot::ArrayPrepass(key),
                         a.prepass.contains_key(&key),
                         {
@@ -167,24 +174,29 @@ impl Renderer {
                 }
                 let key = (b.faces, b.shadow_cut());
                 if b.cast && !is_skinned {
-                    add_job!(jobs, Slot::ArrayShadow(key), a.shadow.contains_key(&key), {
-                        let (d, layouts, module) = (
-                            device.clone(),
-                            a.shadow_layouts.clone(),
-                            a.shadow_module.clone(),
-                        );
-                        let (side, dissolve) = key;
-                        Work::Once(Box::new(move || {
-                            Made::Desc(shadow_pipeline_desc(
-                                &d,
-                                &layouts,
-                                &module,
-                                (side, false, dissolve, false),
-                                false,
-                                false,
-                            ))
-                        }))
-                    });
+                    add_job!(
+                        (jobs, own_features),
+                        Slot::ArrayShadow(key),
+                        a.shadow.contains_key(&key),
+                        {
+                            let (d, layouts, module) = (
+                                device.clone(),
+                                a.shadow_layouts.clone(),
+                                a.shadow_module.clone(),
+                            );
+                            let (side, dissolve) = key;
+                            Work::Once(Box::new(move || {
+                                Made::Desc(shadow_pipeline_desc(
+                                    &d,
+                                    &layouts,
+                                    &module,
+                                    (side, false, dissolve, false),
+                                    false,
+                                    false,
+                                ))
+                            }))
+                        }
+                    );
                 }
             }
             if b.physical {
@@ -218,7 +230,7 @@ impl Renderer {
                                 let key = (b.faces, b.blend, is_skinned, cut);
                                 let map_key = (key, b.coat, diffused);
                                 add_job!(
-                                    jobs,
+                                    (jobs, own_features),
                                     Slot::Physical(map_key),
                                     physical.pipelines.contains_key(&map_key),
                                     {
@@ -244,7 +256,7 @@ impl Renderer {
                             let hook_key = (b.faces, b.blend, is_skinned, Cut::Writes);
                             let map_key = (sh, hook_key, filter_idx, b.coat, own, diffused);
                             add_job!(
-                                jobs,
+                                (jobs, own_features),
                                 Slot::PhysicalHook(map_key),
                                 self.rw.cache.physical_hook_pipelines.contains_key(&map_key),
                                 {
@@ -275,7 +287,7 @@ impl Renderer {
                 let key = (sh, b.faces, b.blend, is_skinned, filter_idx, own);
                 let lit = (b.faces, b.blend, is_skinned, Cut::Writes);
                 add_job!(
-                    jobs,
+                    (jobs, own_features),
                     Slot::Hook(key),
                     self.rw.cache.hook_pipelines.contains_key(&key),
                     {
@@ -299,7 +311,7 @@ impl Renderer {
                 let shadow = (b.faces, is_skinned, b.dissolve, b.coat.is_some());
                 let cast = (sh, b.faces, is_skinned, b.coat.is_some());
                 add_job!(
-                    jobs,
+                    (jobs, own_features),
                     Slot::HookShadow(cast),
                     !b.cast || self.rw.cache.hook_shadow_pipelines.contains_key(&cast),
                     {
@@ -317,7 +329,7 @@ impl Renderer {
                 );
                 if prepass && !b.transparent {
                     add_job!(
-                        jobs,
+                        (jobs, own_features),
                         Slot::HookPrepass(key),
                         self.rw.cache.hook_prepass_pipelines.contains_key(&key),
                         {
@@ -344,7 +356,7 @@ impl Renderer {
                 // shadows take the shadow pipeline below, lean as well).
                 let key = (b.faces, discard, b.compact);
                 add_job!(
-                    jobs,
+                    (jobs, own_features),
                     Slot::Lean(key),
                     self.lit.lean_pipelines.contains_key(&key),
                     {
@@ -357,7 +369,7 @@ impl Renderer {
                 let key = (b.faces, prepass_discard, b.compact);
                 if prepass {
                     add_job!(
-                        jobs,
+                        (jobs, own_features),
                         Slot::LeanPrepass(key),
                         self.prepass.lean_prepass_pipelines.contains_key(&key),
                         {
@@ -380,7 +392,7 @@ impl Renderer {
                 }
                 if b.cast && b.compact {
                     add_job!(
-                        jobs,
+                        (jobs, own_features),
                         Slot::CompactShadow(b.faces),
                         self.shadows.compact_shadow_pipelines.contains_key(&b.faces),
                         {
@@ -410,7 +422,7 @@ impl Renderer {
                 for cut in cuts.into_iter().flatten() {
                     let key = (b.faces, b.blend, is_skinned, cut);
                     add_job!(
-                        jobs,
+                        (jobs, own_features),
                         Slot::Pbr(key),
                         self.lit.pbr_pipelines.contains_key(&key),
                         Work::Variants(self.standard_job(key)),
@@ -432,7 +444,7 @@ impl Renderer {
                     b.coat.is_some(),
                 );
                 add_job!(
-                    jobs,
+                    (jobs, own_features),
                     Slot::Shadow(key),
                     self.shadows.shadow_pipelines.contains_key(&key),
                     {
@@ -458,7 +470,7 @@ impl Renderer {
             if uses_standard_prepass {
                 let key = (b.faces, is_skinned, prepass_discard);
                 add_job!(
-                    jobs,
+                    (jobs, own_features),
                     Slot::Prepass(key),
                     self.prepass.prepass_pipelines.contains_key(&key),
                     {

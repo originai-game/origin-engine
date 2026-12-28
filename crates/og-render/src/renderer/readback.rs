@@ -31,6 +31,10 @@ pub(crate) struct Reach {
     /// pipelines.
     pub overlay: bool,
     pub lightning: bool,
+    /// Its frames wait for the exact pipelines of their picture (a script's).
+    pub waits: bool,
+    /// Something carries its own weather.
+    pub worn: bool,
 }
 
 impl Reach {
@@ -59,6 +63,8 @@ impl Reach {
             lines: !e.lines.is_empty() || !e.points.is_empty(),
             overlay: scene.ui.overlay.is_some(),
             lightning: scene.atmosphere.lightning,
+            waits: !scene.frame.display,
+            worn: !scene.objects.worn.is_empty(),
         }
     }
 }
@@ -138,6 +144,7 @@ impl Renderer {
                 .is_some_and(|g| deferred::warm_one(&[&g.pipeline])))
             || (r.debris && self.rw.instances.debris.warm(&self.device))
             || self.warm_loaded_materials(full)
+            || (full && self.warm_cluster_fades())
             || (full && self.warm_full_lit())
             || (r.terrain && self.world.terrain.get().is_some_and(|t| t.warm(full)))
             || (full && r.scatter && self.world.scatter.get().is_some_and(|s| s.warm()))
@@ -193,6 +200,22 @@ impl Renderer {
             || (r.metaballs && self.world.metaballs.warm())
             || (r.fluids && self.world.fluid3d.get().is_some_and(|f| f.warm(marked)))
             || (r.lines && self.lines.warm())
+    }
+
+    /// [`crate::meshlet_gpu::MeshletGpu::warm_fades`].
+    fn warm_cluster_fades(&mut self) -> bool {
+        (self.rw.visibility.meshlet.as_mut()).is_some_and(|m| {
+            m.warm_fades(
+                &self.device,
+                [
+                    &self.shared.frame_layout,
+                    &self.shared.material_layout,
+                    &self.shared.fx_layout,
+                ],
+                self.samples,
+                self.frame_features,
+            )
+        })
     }
 
     /// The cover field's pipelines: a frame draws without the field until

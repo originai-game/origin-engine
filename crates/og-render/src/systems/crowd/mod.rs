@@ -415,6 +415,8 @@ pub(crate) struct CrowdDraw {
     pub index_count: u32,
     /// A member of it fades: drawn with the discard.
     pub reveal: bool,
+    /// A member of it carries its own weather.
+    pub worn: bool,
     /// Whether a member may stand at its level: no pass draws one none does.
     pub stood: bool,
 }
@@ -429,6 +431,8 @@ pub(crate) struct CrowdCard {
     /// Each part's full mesh and its material.
     pub parts: Vec<(usize, usize)>,
     pub cast_shadows: bool,
+    /// A member of it carries its own weather.
+    pub worn: bool,
     pub center: Vec3,
     pub radius: f32,
 }
@@ -565,6 +569,7 @@ pub(crate) fn build<'m>(
         let mesh_levels = c.mesh_levels();
         let draw_base = f.draws.len() as u32;
         let reveal = c.members.iter().any(|m| m.fx.hidden_steps() != 0);
+        let worn = c.members.iter().any(|m| m.fx.worn != 0);
         for level in 0..mesh_levels {
             for (pi, p) in c.parts.iter().enumerate() {
                 let material = p
@@ -605,6 +610,7 @@ pub(crate) fn build<'m>(
                     material: material.index(),
                     index_count: info.index_count,
                     reveal,
+                    worn,
                     stood: true,
                 });
             }
@@ -754,6 +760,7 @@ pub(crate) fn build<'m>(
                     .map(|p| (p.levels[0].index(), p.material.index()))
                     .collect(),
                 cast_shadows: c.cast_shadows,
+                worn,
                 center: c.center,
                 radius: c.radius.max(0.0),
             });

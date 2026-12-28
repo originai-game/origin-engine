@@ -17,15 +17,6 @@ impl RenderScene {
             })
     }
 
-    /// Whether something dissolves over its own surface
-    /// ([`crate::InstanceFx::grain`]).
-    pub(crate) fn has_dissolving(&self) -> bool {
-        let o = &self.objects;
-        o.instances.iter().any(|i| i.fx.dissolving())
-            || o.skinned_instances.iter().any(|i| i.fx.dissolving())
-            || (o.crowds.iter()).any(|c| c.members.iter().any(|m| m.fx.dissolving()))
-    }
-
     /// Whether something blends into a terrain ([`crate::InstanceFx::seam`]).
     pub(crate) fn has_seams(&self) -> bool {
         let scatters = &self.world.scatters;

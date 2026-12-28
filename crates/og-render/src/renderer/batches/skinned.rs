@@ -200,11 +200,13 @@ impl Renderer {
                 {
                     b.count += 1;
                     b.simulated |= s.deformed.is_some();
+                    b.worn |= s.fx.worn != 0;
                 }
                 _ => batches.push(Batch {
                     first: data.len() as u32,
                     count: 1,
                     simulated: s.deformed.is_some(),
+                    worn: s.fx.worn != 0,
                     ..self.skinned_batch_of(mesh, material, cast, reveal, layers, mirrored)
                 }),
             }
@@ -619,7 +621,6 @@ impl Renderer {
             shader: m.shader,
             lean: false,
             reveal,
-            // (A skinned batch says nothing of it: `Batch::own_weather`.)
             worn: false,
             moves: true,
             compact: false,
