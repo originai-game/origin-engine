@@ -123,7 +123,7 @@ function opening(kind: ArtKind, subject: string, medium: "image" | "model", metr
     case "prop":
       return medium === "model" ? `A 3D model of ${subject}, a game prop about ${metres} m across, its base on the ground.` : `A game prop sprite of ${subject}.`;
     case "character":
-      return medium === "model" ? `A 3D game character of ${subject}, full body in a neutral standing pose, about ${metres} m tall, facing the front.` : `A game character sprite of ${subject}, full body, standing.`;
+      return medium === "model" ? `A 3D game character of ${subject}, full body, about ${metres} m tall, facing the front. It stands straight in an A-pose: arms held 45 degrees out from the body, feet a hip's width apart, hands empty, nothing joining an arm to the body or one leg to the other (a four-legged animal: head up, all four legs straight and apart).` : `A game character sprite of ${subject}, full body, standing.`;
     case "texture":
       return `A seamless tiling surface texture of ${subject}, seen straight on and evenly lit.`;
     case "material":
