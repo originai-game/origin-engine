@@ -615,7 +615,7 @@ impl GrassRenderer {
                     } else {
                         g.leaves.clamp(1, MAX_LEAVES) as f32
                     },
-                    0.,
+                    f32::from(u8::from(!scene.look.stylise.is_active())),
                     0.,
                 ],
                 shape: [
