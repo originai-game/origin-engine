@@ -113,7 +113,7 @@ pub struct Grass {
     /// How far blades droop along their length, 0..1.
     pub curve: f32,
     /// How far blades lean at rest along their face, as a share of height;
-    /// far past 1 they lie on the ground, as fallen leaves do.
+    /// far past 1 they lie on the ground along its slope, as fallen leaves do.
     pub lean: f32,
     /// The clumps' size (m), how far blades lean out from their clump's
     /// centre, and how far they are pulled in towards it (tufts), 0..1.
@@ -187,6 +187,10 @@ pub struct Grass {
     pub road_fade: f32,
     pub slope: [f32; 2],
     pub slope_fade: f32,
+    /// It is what a species of tree shed, that one's place in the world's
+    /// `sheds`: it lies under those that stand and downwind of them, in
+    /// place of `shade`.
+    pub fallen: Option<u32>,
 }
 
 impl Default for Grass {
@@ -237,6 +241,7 @@ impl Default for Grass {
             road_fade: 0.0,
             slope: [0.0, 90.0],
             slope_fade: 0.0,
+            fallen: None,
         }
     }
 }
@@ -297,7 +302,10 @@ impl Grass {
             self.seed,
         );
         rule.depth = og_cover::rules::depths(self.water_depth, self.water_depth_fade);
-        rule.shade = og_cover::rules::shares(self.shade, self.shade_fade);
+        rule.fallen = self.fallen;
+        if self.fallen.is_none() {
+            rule.shade = og_cover::rules::shares(self.shade, self.shade_fade);
+        }
         rule.moisture = og_cover::rules::shares(self.moisture, self.moisture_fade);
         rule.road = og_cover::rules::beside_road(self.road, self.road_fade);
         rule.slope = og_cover::rules::slopes(self.slope, self.slope_fade);

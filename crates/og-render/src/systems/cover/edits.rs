@@ -28,11 +28,12 @@ pub(crate) fn since(
 }
 
 /// Whether any of `rules` reads the shade of the trees that stand on the
-/// ground (og-cover `canopy`): the others grow the same as those come and go.
+/// ground (og-cover `canopy`) or lies where they shed: the others grow the
+/// same as those come and go.
 pub(crate) fn shaded(rules: &[Rule]) -> bool {
     rules
         .iter()
-        .any(|r| r.shade.is_some() || r.moisture.is_some())
+        .any(|r| r.shade.is_some() || r.moisture.is_some() || r.fallen.is_some())
 }
 
 /// The shade a job was uploaded with: its name and its raster.
@@ -66,8 +67,9 @@ impl Uploaded {
             Some(changed) => {
                 let rows = changed.iter().map(|(_, [lo, hi])| (lo.y, hi.y));
                 if let Some((lo, hi)) = rows.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) {
-                    let (at, bytes) = job.standing_rows(lo..=hi);
-                    crate::traffic::write_buffer(queue, buffer, at, &bytes);
+                    for (at, bytes) in job.tree_rows(lo..=hi) {
+                        crate::traffic::write_buffer(queue, buffer, at, &bytes);
+                    }
                 }
             }
             None => crate::traffic::write_buffer(queue, buffer, 0, &job.bytes()),

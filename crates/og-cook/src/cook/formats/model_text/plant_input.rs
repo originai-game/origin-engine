@@ -77,6 +77,7 @@ pub(super) fn plant(
                         autumn_color: l.autumn_color.unwrap_or(e.autumn_color),
                         autumn_color2: l.autumn_color2.unwrap_or(e.autumn_color2),
                         shift: l.season_shift,
+                        litter: e.litter,
                     },
                 },
             )
@@ -168,7 +169,8 @@ pub(super) fn plant(
                 || d.season.is_some()
                 || d.autumn_color.is_some()
                 || d.autumn_color2.is_some()
-                || d.season_shift.is_some())
+                || d.season_shift.is_some()
+                || d.litter.is_some())
         {
             return Err("named leaf materials own translucency and seasonal properties".into());
         }
@@ -178,6 +180,10 @@ pub(super) fn plant(
             autumn_color: d.autumn_color.unwrap_or(look.season.autumn_color),
             autumn_color2: d.autumn_color2.unwrap_or(look.season.autumn_color2),
             shift: d.season_shift.unwrap_or(look.season.shift),
+            litter: og_render_data::foliage::LeafLitter {
+                amount: d.litter.unwrap_or(look.season.litter.amount),
+                ..look.season.litter
+            },
         };
         let start = d.start.unwrap_or(l.start);
         let end = d.end.unwrap_or(l.end);
@@ -222,6 +228,30 @@ pub(super) fn plant(
             color2: d.color2.or(d.color).unwrap_or(l.color2),
             color_variation: d.color_variation.unwrap_or(l.color_variation),
         });
+    }
+    // What it sheds is its own leaves; needles lie as no leaves do.
+    if let Some(l) = p.leaves.as_ref().filter(|_| look.leaf.is_none()) {
+        let o = &l.outline;
+        let of = |v: f64| v as f32;
+        look.season.litter = og_render_data::foliage::LeafLitter {
+            amount: match l.shape {
+                LeafShape::Blade => look.season.litter.amount,
+                _ => 0.0,
+            },
+            size: [of(l.size), of(l.size * l.width)],
+            outline: [
+                o.lobes as f32,
+                of(o.lobe_depth),
+                of(o.lobe_round),
+                of(o.vein_angle),
+                o.teeth as f32,
+                of(o.tooth_depth),
+                of(o.widest),
+                of(o.tip),
+                of(o.base),
+            ],
+            color: std::array::from_fn(|k| 0.5 * (l.color[k] + l.color2[k])),
+        };
     }
     if let Some(d) = &d.flowers {
         let l = p.flowers.take().unwrap_or_default();

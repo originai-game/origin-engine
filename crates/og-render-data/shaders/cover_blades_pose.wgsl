@@ -81,7 +81,7 @@ fn grass_pose(b: GrassBlade, lod: u32) -> GrassPose {
   let face = vec2<f32>(sin(b.facing * 2.0 * PI), cos(b.facing * 2.0 * PI));
   let out = (grass.model * vec4<f32>(b.away.x, 0.0, b.away.y, 0.0)).xz;
   let out_len = length(out);
-  let away = select(vec2<f32>(0.0), out / max(out_len, 1e-6) * min(out_len, 1.0), out_len > 1e-4);
+  let away = select(vec2<f32>(0.0), out / max(out_len, 1e-6) * min(out_len, 1.0), out_len > 1e-4 && !grass_lies(grass.motion.w));
   let rest = face * grass.motion.w * (0.3 + 0.7 * grass_random(b, 0x6cu)) + away * grass.canopy.z;
   let tr = vegetation_trample(grass_trample_tex, grass.trample, b.root, tall, grass.motion.z, false);
   let prev = vegetation_trample(grass_trample_tex, grass.trample, b.root, old_tall, grass.motion.z, true);

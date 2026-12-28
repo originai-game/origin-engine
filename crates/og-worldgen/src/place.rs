@@ -264,6 +264,7 @@ fn rule(l: &Layer) -> cover::Rule {
         moisture: None,
         road: None,
         slope: None,
+        fallen: None,
         canopy: 0,
         shape: cover::Shape {
             scale: l.scale,

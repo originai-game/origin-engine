@@ -90,6 +90,12 @@ struct GrassBlade {
   away: vec2<f32>,
 };
 
+// Whether a field of this lean lies on the ground: its blades then keep the
+// ground's slope (its rise along x and z) as their `away`.
+fn grass_lies(lean: f32) -> bool {
+  return lean >= 3.0;
+}
+
 fn grass_q(v: f32, max_value: f32) -> u32 {
   return u32(round(clamp(v, 0.0, 1.0) * max_value));
 }

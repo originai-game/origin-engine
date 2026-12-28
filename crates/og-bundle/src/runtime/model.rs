@@ -1066,6 +1066,22 @@ impl CookedModel {
                     autumn_color: [m.autumn_r, m.autumn_g, m.autumn_b],
                     autumn_color2: [m.autumn2_r, m.autumn2_g, m.autumn2_b],
                     shift: m.season_shift,
+                    litter: og_render_data::foliage::LeafLitter {
+                        amount: m.litter,
+                        size: [m.litter_length, m.litter_width],
+                        outline: [
+                            m.litter_lobes,
+                            m.litter_lobe_depth,
+                            m.litter_lobe_round,
+                            m.litter_vein_angle,
+                            m.litter_teeth,
+                            m.litter_tooth_depth,
+                            m.litter_widest,
+                            m.litter_tip,
+                            m.litter_stem,
+                        ],
+                        color: [m.litter_r, m.litter_g, m.litter_b],
+                    },
                 },
                 uv_transforms: {
                     let t = |o: [f32; 2], sc: [f32; 2], r: f32| og_render_data::UvTransform {

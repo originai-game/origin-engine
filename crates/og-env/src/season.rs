@@ -305,6 +305,32 @@ impl LeafYear {
     }
 }
 
+impl LeafYear {
+    /// What lies under a deciduous tree on `day` as the place lives it: how
+    /// much of a year's leaves, and how far they have browned (0..1 each).
+    /// They come down with [`Leaves::fall`], lose a third of themselves
+    /// through the winter and are gone some weeks after the next open.
+    pub fn litter(&self, day: f32) -> [f32; 2] {
+        match *self {
+            LeafYear::Evergreen => [0.0, 0.0],
+            LeafYear::Bare => [0.0, 1.0],
+            LeafYear::Seasonal {
+                bud, growing, fall, ..
+            } => {
+                let x = wrap(day - bud);
+                let winter = (YEAR - growing - fall[1]).max(1.0);
+                if x < growing {
+                    let rots = smooth(0.0, (0.5 * growing).min(45.0), x);
+                    return [(1.0 - rots) / 1.5, 1.0];
+                }
+                let since = x - growing - fall[1];
+                let kept = 1.0 - smooth(0.0, winter, since) / 3.0;
+                [self.at(day).fall * kept, smooth(-10.0, 45.0, since)]
+            }
+        }
+    }
+}
+
 /// A deciduous tree's leaves on `day` at `latitude` in climate `c`.
 pub fn leaves(c: &Climate, day: f32, latitude: f32) -> Leaves {
     leaf_year(c).at(local(day, latitude))
@@ -349,5 +375,37 @@ pub fn follow(day: f32, calendar: f32, advance: f32, change: f32, dt: f32) -> f3
         calendar
     } else {
         wrap(day - step)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ways this could fail: leaves lie in summer or under a tree whose own
+    /// still hang, come or go overnight, or one that never sheds has some.
+    #[test]
+    fn leaves_lie_from_their_fall_to_the_next_spring() {
+        let mild = Climate {
+            mean: 10.0,
+            range: 20.0,
+            day_range: 8.0,
+        };
+        let year = leaf_year(&mild);
+        let mut before = year.litter(364.0);
+        for day in 0..365 {
+            let [lies, browned] = year.litter(day as f32);
+            assert!((lies - before[0]).abs() < 0.08, "{day}: {before:?} {lies}");
+            let hang = year.at(day as f32);
+            assert!(hang.turn == 0.0 || lies <= hang.fall, "{day}");
+            assert!((0.0..=1.0).contains(&browned));
+            before = [lies, browned];
+        }
+        assert_eq!(year.litter(SUMMER)[0], 0.0);
+        let [lies, browned] = year.litter(330.0);
+        assert!(lies > 0.8 && browned < 0.8, "{lies} {browned}");
+        assert!(year.litter(60.0)[0] > 0.5);
+        let warm = Climate { mean: 24.0, ..mild };
+        assert_eq!(leaf_year(&warm).litter(330.0)[0], 0.0);
     }
 }

@@ -47,7 +47,7 @@ struct GrassFill {
   chunk: vec4<f32>,     // x: a chunk's side (the terrain's space), y: the layers it grows on (a bit each, 0: every one), z: the seed (24 bits), w: the root width (m)
   shape: vec4<f32>,     // x: the tallest blade (m), y: height variation, z: variant count (1..16), w: 1 variant by clump
   clump: vec4<f32>,     // x: clump size (the terrain's space), y: tufts, z: the lowest root height stored (the terrain's space), w: the range above it
-  maps: vec4<f32>,      // 1 where the field has x a density map, y a height map; z: 1 but under a stylised look, whose edges stay clean
+  maps: vec4<f32>,      // 1 where the field has x a density map, y a height map; z: 1 but under a stylised look, whose edges stay clean; w: how far its blades lean
   // The world's grids at the terrain's corner (cover_ground.rs CoverFrame):
   // what is drawn from a hash counts from the world's first sample.
   first: vec4<i32>,     // xy: the world's chunk the terrain's first is, zw: its corner in the cover frame (units)
@@ -222,6 +222,17 @@ fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
   let fan = 0.55 + 0.45 * hash_to_unit(pcg(clump_hash ^ 0xb3u));
   let parts = radial * (1.0 + tight * tight / (1.0 - tight));
   b.away = parts * (fan / max(length(parts), 1.0));
+  if (grass_lies(fill.maps.w)) {
+    // Over a card's length, not a sample's: it bridges what is smaller.
+    let reach = max(0.5 * fill.shape.x, 0.05);
+    let cell = terrain_cell();
+    let dx = vec2<f32>(reach, 0.0) / cell;
+    let dz = vec2<f32>(0.0, reach) / cell;
+    b.away = vec2<f32>(
+      terrain_height_zigzag(samples + dx) - terrain_height_zigzag(samples - dx),
+      terrain_height_zigzag(samples + dz) - terrain_height_zigzag(samples - dz),
+    ) / (2.0 * reach);
+  }
   let words = grass_pack(b, corner, fill.chunk.x, fill.clump.z, fill.clump.w);
   return vec4<u32>(words.xyz, words.w | GRASS_STORED);
 }

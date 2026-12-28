@@ -168,6 +168,10 @@ pub struct SceneWorld {
     /// ([`crate::ScatterInstances::set`] names one).
     pub instance_sets:
         std::collections::BTreeMap<usize, std::sync::Arc<og_render_data::instances::InstanceSet>>,
+    /// The species whose trees of the instance sets shed on the ground
+    /// ([`crate::foliage::LeafSeason::species`]), in the order
+    /// [`crate::Grass::fallen`] counts them. One is only ever added.
+    pub sheds: Vec<u64>,
     /// Boxes nothing grows in (og.CoverClearing): no scattered copy
     /// whose root stands in one, no blade of grass.
     pub scatter_clearings: Vec<crate::ScatterClearing>,
