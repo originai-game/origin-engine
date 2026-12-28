@@ -421,8 +421,11 @@ pub struct StandardMaterial {
     /// How much of the ground shows at that foot, 0 to 1.
     #[reflect(min = 0.0, max = 1.0, default = 1.0, tunable)]
     pub seamStrength: f32,
-    /// Ground-up dirt, with height -TEXCOORD_0.v in metres before map transforms.
+    /// Snow that lies on it whatever the weather (weather_surface.wgsl).
     #[reflect(min = 0.0, max = 1.0, default = 0.0, tunable)]
+    pub snow: f32,
+    /// Ground-up dirt, with height -TEXCOORD_0.v in metres before map transforms.
+    #[reflect(min = 0.0, max = 1.0, tunable)]
     pub grime: f32,
     /// The dirt's linear colour.
     #[reflect(min = 0.0, default = [0.0, 0.0, 0.0], tunable)]
@@ -544,7 +547,13 @@ impl StandardMaterial {
         if self.transparent != 0 || leaves || self.seamStrength <= 0.0 {
             return 0.0;
         }
-        self.seamWidth.clamp(0.0, 2.0)
+        // Snow has banked against what it lies on.
+        let banked = if self.seamWidth > 0.0 {
+            1.2 * self.snow
+        } else {
+            0.0
+        };
+        self.seamWidth.max(banked).clamp(0.0, 2.0)
     }
 }
 
@@ -639,6 +648,7 @@ impl Default for StandardMaterial {
             weathering: 1.0,
             seamWidth: 0.15,
             seamStrength: 1.0,
+            snow: 0.0,
             grime: 0.0,
             grimeColor: Vec3::ZERO,
             grimeHeight: 0.0,

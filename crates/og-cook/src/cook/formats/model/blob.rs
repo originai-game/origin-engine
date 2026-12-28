@@ -263,6 +263,7 @@ pub fn cook(
             pbr.roughness_factor()
         };
         materials.push(MaterialRow {
+            snow: number("snow").clamp(0.0, 1.0),
             grime: number("grime").clamp(0.0, 1.0),
             grime_r: colour(0),
             grime_g: colour(1),

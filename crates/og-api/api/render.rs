@@ -657,6 +657,11 @@ pub struct StandardMaterialDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub grimeHeight: f32,
+    /// Snow that lies on it whatever the weather, on every copy, mesh and model of this material: a boulder in a snowfield, a roof in spring. It lies as og.WeatherState's does (what looks up first, thicker the more there is, ragged where it is thin), melts back first on the side of the noon sun, and the stone under its edge is wet; where it stands in an og.Terrain the ground has banked up against its shaded side (a `seamWidth` above 0). 0.3 a cap on the top, 0.7 all but the steep sides. It needs no og.WeatherState and takes none of `weathering`.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub snow: f32,
     /// Dry rain-run stains on vertical surfaces, fixed in world space, even with weathering 0 and no WeatherState.
     #[og::min(0)]
     #[og::max(1)]

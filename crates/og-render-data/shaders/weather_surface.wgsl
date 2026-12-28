@@ -272,12 +272,19 @@ fn weather_splashes(p: vec3f, footprint: f32) -> vec2f {
   return tilt * fade;
 }
 
+// A material's `amount` below: how much of the weather reaches it (0 to 1), and
+// how much snow lies on it of its own (StandardMaterial::snow), in 64ths, twice.
+fn weather_share(packed: f32) -> f32 { return packed - 2.0 * floor(0.5 * packed); }
+fn weather_kept(packed: f32) -> f32 { return floor(0.5 * packed) / 64.0; }
+
 // Whether any weather, shore or carried wet can lie on a surface that takes
 // `amount` of the weather: the frame's answer, one for the whole material
 // (whether a surface carries its own differs by pixel, and the derivatives
 // weather_surface_at takes may not).
-fn weather_reaches(amount: f32) -> bool {
+fn weather_reaches(packed: f32) -> bool {
   if (!OG_WEATHER) { return false; }
+  if (OG_DEPOSITS && packed >= 2.0) { return true; }
+  let amount = weather_share(packed);
   let w = frame.weather * amount;
   if (max(max(max(w.x, w.y), w.z), frame.weather_dust.w * amount) > 0.0) { return true; }
   // The water's shores (shore_wetness) are wet whatever the sky does.
@@ -317,12 +324,15 @@ fn weather_surface_at(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: v
   return weather_surface_grad(s_in, n_in, geo, p_frame, cavity, amount, standing, footprint, bend);
 }
 
-fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>, cavity: f32, amount: f32, standing: f32, footprint: f32, bend: f32) -> Weathered {
+fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>, cavity: f32, packed: f32, standing: f32, footprint: f32, bend: f32) -> Weathered {
   var o: Weathered;
   o.s = s_in;
   o.n = n_in;
   o.lying = 0.0;
   if (!OG_WEATHER) { return o; }
+  let amount = weather_share(packed);
+  var kept = 0.0;
+  if (OG_DEPOSITS && packed >= 2.0 && standing >= -0.5) { kept = weather_kept(packed); }
   var w = frame.weather * amount;
   var dust = frame.weather_dust.w * amount;
   if (!OG_DEPOSITS) { w.z = 0.0; dust = 0.0; }
@@ -333,6 +343,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   var carried = 0.0;
   if (own) { carried = max(max(weather_own, weather_own_mud.x), max(lies.x, lies.y)); }
 //#hook weather_seep_carried
+  carried = max(carried, kept);
   if (max(max(max(w.x, w.y), w.z), dust) <= 0.0 && !surf && carried <= 0.0) { return o; }
   var beach = vec3<f32>(0.0);
   if (surf) { beach = shore_wetness(p_frame, cavity, footprint) * amount; }
@@ -347,7 +358,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   if (wetted > 0.0) { open = weather_open(p_frame, geo); }
   // (How much snow the weather has laid, open to the sky or not: how much
   // of it reaches here is snow_layer's.)
-  let fall = w.z;
+  var fall = w.z;
   w *= open;
   if (dust > 0.0) {
     // (Where the ground is wet its answer is at hand, and serves the dust too:
@@ -371,6 +382,13 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     patches = 4.0;
   }
   let up = clamp(geo.y, 0.0, 1.0);
+  // Its own snow has lain for weeks: the noon sun has melted it back on the
+  // side it shines on.
+  if (kept > 0.0) {
+    let sunward = clamp(-dot(geo.xz, frame.weather_depth.zw), 0.0, 1.0);
+    kept *= 1.0 - 0.45 * sunward;
+    fall = max(fall, kept);
+  }
   let raining = w.w > 0.0;
   let runoff = weather_runoff(w.w);
   let low = 0.5 - cavity;  // > 0 in a hollow
@@ -442,6 +460,9 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     layer = snow_layer(o.s, o.n, geo, p_frame, p, fall, open, up, low, cover, footprint, standing > 0.5);
     snow = layer.cover;
   }
+
+  // What melts at its edge runs down the stone below.
+  if (kept > 0.0) { w.x = max(w.x, 0.85 * snow_settled(min(kept + 0.3, 1.0), up, low, cover) * (1.0 - snow)); }
 
   // How wet this point is. In the rain all of it soaks alike; once the
   // rain stops the crests and the open drifts dry first and the hollows

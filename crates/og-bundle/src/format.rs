@@ -655,6 +655,7 @@ row!(
         grime_height: f32,
         stains: f32,
         stochastic: f32,
+        snow: f32,
         /// The StandardMaterial fields glTF has no extension for
         /// (`extras.ogMaterial`, og-bundle's `SurfaceExtras`): skin, hair
         /// cards, eyes and hairs.
