@@ -262,6 +262,115 @@ fn a_scatter_keeps_off_a_road_and_grows_beside_it() {
     assert!((3.0..6.5).contains(&beside), "{beside} m");
 }
 
+/// A scatter's copies stand round every plot its terrain laid: panels meet at
+/// the corners and stop at the gate, posts share their corners, and an inset
+/// row lies that far in.
+#[test]
+fn a_scatter_walls_the_plots_its_terrain_laid() {
+    let root = crate::temp::TempDir::new("scatter-plots");
+    crate::init_project(&root);
+    for (file, text) in [
+        (
+            "models/post",
+            "file.model({kind:'geometry',desc:{items:[{name:'m',input:{kind:'material',desc:{}}},{name:'post',input:{kind:'part',desc:{material:'m',geometry:{kind:'boxGeometry',desc:{}}}}}]}})",
+        ),
+        (
+            "terrain/land",
+            "file.terrain({source:{kind:'heightfield',field:{columns:121,rows:81,heights:Array(121*81).fill(2)}},\
+            generate:{size:{x:120,y:80},columns:121,rows:81,stages:[{kind:'roads',points:[{x:-52,y:-10},{x:52,y:14}],\
+            sites:{count:1,spacing:50,least:0,flatness:20,slope:{min:0,max:20,fade:8},height:{min:-100,max:100,fade:0},water:{min:0,max:1e9,fade:0}},\
+            vary:{width:0,wander:0},section:{parts:[{name:'deck',width:2.5}]}},\
+            {kind:'plots',seed:3,radius:200,minWidth:9,maxWidth:13,minDepth:11,maxDepth:15,setback:3,gap:2,slope:30}]},tile:40})",
+        ),
+        (
+            "scatter/yards",
+            "file.scatter({kinds:[0,1,2,3].map(()=>({target:{kind:'model',asset:ref('base/models/post')}})),project:ref('base/terrain/land'),plots:{along:[\
+            {kind:0,spacing:2,stretch:2,gate:{width:3,at:0.25}},{kind:1,spacing:2.5},\
+            {kind:2,spacing:1,inset:1.5,sides:['back']},{kind:3,spacing:2.5,share:0.5}]}})",
+        ),
+    ] {
+        let path = root.join(format!("content/{file}.ts"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            path,
+            format!("import {{file,ref}} from '@origingame/engine/author';export default {text};"),
+        )
+        .unwrap();
+    }
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let id = og_cook::format::world_semantics_id("base/terrain/land");
+    let bytes = bundle.read(&id).unwrap();
+    let sem = bundle.world_semantics(&id, &bytes).unwrap();
+    let plots = &sem.plots;
+    let id = "base/scatter/yards#instances";
+    let set = bundle.instance_set(id, &bundle.read(id).unwrap()).unwrap();
+    assert!(plots.len() > 3, "{} plots", plots.len());
+    type P = [f32; 2];
+    let far = |a: P, b: P| (a[0] - b[0]).hypot(a[1] - b[1]);
+    // Metres from `p` to the edge from `a` to `b`.
+    let off = |p: P, [a, b]: [P; 2]| {
+        let l = far(a, b);
+        let t = ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (l * l);
+        let t = t.clamp(0.0, 1.0);
+        far(p, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+    };
+    let copies = |kind: u16| -> Vec<&og_render_data::instances::Instance> {
+        set.instances.iter().filter(|i| i.kind == kind).collect()
+    };
+    let at = |i: &og_render_data::instances::Instance| [i.position[0], i.position[2]];
+    let mut seen = [0; 4];
+    let mut taken = 0;
+    for p in plots {
+        let q: [P; 4] = [[p.x0, p.z0], [p.x1, p.z1], [p.x2, p.z2], [p.x3, p.z3]];
+        let edges: [[P; 2]; 4] = std::array::from_fn(|i| [q[i], q[(i + 1) % 4]]);
+        let on = |x: P| edges.iter().map(|e| off(x, *e)).fold(f32::MAX, f32::min) < 0.02;
+        let round: f32 = edges.iter().map(|[a, b]| far(*a, *b)).sum();
+        // The panels' lengths make up the way round, but for the gate.
+        let panels: Vec<_> = (copies(0).into_iter()).filter(|i| on(at(i))).collect();
+        let laid: f32 = panels.iter().map(|i| 2.0 * i.scale().z).sum();
+        assert!((laid - (round - 3.0)).abs() < 0.05, "{laid} of {round} m");
+        // The gate is a quarter along from the left: the front's second
+        // corner, seen from the road.
+        let gate: P = std::array::from_fn(|k| q[1][k] + 0.25 * (q[0][k] - q[1][k]));
+        for i in &panels {
+            let clear = far(at(i), gate) - i.scale().z;
+            assert!(clear > 1.45, "a panel {clear} m from the gate's middle");
+        }
+        // A post on every corner, and only one.
+        let posts: Vec<P> = (copies(1).into_iter().map(at)).filter(|x| on(*x)).collect();
+        for c in q {
+            assert_eq!(posts.iter().filter(|x| far(**x, c) < 0.5).count(), 1);
+        }
+        // The back, seen from the road, is the edge past the second corner.
+        let back: Vec<P> = (copies(2).into_iter().map(at))
+            .filter(|x| sem.plot_at(x[0], x[1]).map(|o| o.id) == Some(p.id))
+            .collect();
+        for x in &back {
+            assert!((off(*x, edges[2]) - 1.5).abs() < 0.02);
+            assert!(off(*x, edges[1]) > 1.48 && off(*x, edges[3]) > 1.48);
+        }
+        taken += usize::from(copies(3).into_iter().any(|i| on(at(i))));
+        for (n, count) in [panels.len(), posts.len(), back.len(), 0]
+            .into_iter()
+            .enumerate()
+        {
+            assert!(count > 0 || n == 3);
+            seen[n] += count;
+        }
+    }
+    assert!(
+        0 < taken && taken < plots.len(),
+        "{taken} of {}",
+        plots.len()
+    );
+    // Nothing stands anywhere else.
+    for (kind, n) in seen.into_iter().enumerate().take(3) {
+        assert_eq!(copies(kind as u16).len(), n, "kind {kind}");
+    }
+}
+
 #[test]
 fn a_scatter_keeps_out_of_ruts_narrower_than_the_samples() {
     let root = crate::temp::TempDir::new("scatter-rut");

@@ -337,6 +337,9 @@ input! {
         /// Surfaces swept along the projected terrain's roads and copies
         /// laid along them.
         roads: Option<ScatterRoads>,
+        /// Copies laid along the edges of the projected terrain's plots:
+        /// yard walls, fences, hedges.
+        plots: Option<ScatterPlots>,
         /// Hand edits over the copies the layers placed, in order
         /// (og.procgen.place's PlaceEdit): erase the copies inside
         /// (`exclude`) or outside (`include`) an area, or `pin` copies
@@ -401,6 +404,60 @@ input! {
     }
 }
 impl Cooked for ScatterAlong {}
+input! {
+    /// What a scatter lays round the plots its projected terrain's plots
+    /// stages laid, wherever they lie: nothing is written down twice, and it
+    /// follows the plots when the terrain changes.
+    ScatterPlots {
+        /// og.procgen.splineAlong's desc for each side of each plot, as
+        /// roads.along's for a road: a side runs with the yard on its left,
+        /// so an offset to the right is out of the yard and `facing` outward
+        /// faces out of it (`from`, `to` and `skip` are metres along each
+        /// side; `from` as far as `to` stands one there). `spacing` is about what it says: each run between a corner
+        /// and the next, or the gate, is divided evenly, so panels
+        /// (`stretch`) meet at the corners and end at the gate, and posts
+        /// stand on both, one where two sides meet.
+        along: Vec<Desc<wire::SplineAlongDesc, ScatterPlotAlong>>,
+    }
+}
+// Seen from the plot's road.
+words!(ScatterPlotSide {
+    Front,
+    Right,
+    Back,
+    Left
+});
+input! {
+    /// Which plots copies are laid round, and where.
+    ScatterPlotAlong {
+        /// The sides laid, seen from the road: front, right, back and left
+        /// (absent: all four).
+        sides: Option<Vec<ScatterPlotSide>>,
+        /// Metres in from the plot's edges (default 0).
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        inset: Option<f32>,
+        /// An opening left in the front; absent, none.
+        gate: Option<ScatterGate>,
+        /// The share of the plots laid round (default 1), drawn by `seed`:
+        /// layers of one seed take the same plots, a smaller share some of a
+        /// larger's.
+        #[schemars(range(min = 0, max = 1), extend("x-og-unit" = "ratio"))]
+        share: Option<f32>,
+    }
+}
+impl Cooked for ScatterPlotAlong {}
+input! {
+    /// An opening in a plot's front.
+    ScatterGate {
+        /// Metres clear.
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        width: f32,
+        /// Its middle along the front, 0 at the left end seen from the road
+        /// to 1 at the right (default 0.5).
+        #[schemars(range(min = 0, max = 1), extend("x-og-unit" = "ratio"))]
+        at: Option<f32>,
+    }
+}
 input! {
     /// Buildings on a terrain's plots: each plot its plots stage laid
     /// (`settled.plots` of the cooked terrain, never regenerated) draws a
