@@ -52,6 +52,8 @@ struct Blank {
     /// How far the first mesh of each capture fell since the tick before, as
     /// its motion blur is told.
     fell: Rc<RefCell<Vec<f32>>>,
+    /// How far the view its blur moves from fell.
+    view_fell: Rc<RefCell<Vec<f32>>>,
 }
 
 impl RenderBackend for Blank {
@@ -70,6 +72,10 @@ impl RenderBackend for Blank {
         if let (Some(now), Some(before)) = (o.instances.first(), o.previous_transforms.first()) {
             let fell = before.w_axis.y - now.transform.w_axis.y;
             self.fell.borrow_mut().push(fell);
+        }
+        if let Some(before) = &scene.frame.motion_camera {
+            let fell = before.position.y - scene.frame.camera.position.y;
+            self.view_fell.borrow_mut().push(fell);
         }
         let (w, h) = if width == 0 { (2, 2) } else { (width, height) };
         Some(RgbaImage {
@@ -420,6 +426,8 @@ struct Frames {
     ticks: Vec<u64>,
     /// [`Blank::fell`].
     fell: Vec<f32>,
+    /// [`Blank::view_fell`].
+    view_fell: Vec<f32>,
     end: u64,
     hash: String,
 }
@@ -431,6 +439,7 @@ fn frames(capture_only: bool, cloth: bool, script: &str) -> Frames {
     let engine = og_engine_create(game, &wire(json!({}))).unwrap();
     let blank = Blank::default();
     let (ticks, fell) = (blank.drawn.clone(), blank.fell.clone());
+    let view_fell = blank.view_fell.clone();
     set_render_backend(engine, Some(Box::new(blank))).unwrap();
     og_runtime::set_frame_kind(engine, og_runtime::FrameKind::Scripted);
     og_runtime::set_capture_only(engine, capture_only);
@@ -443,15 +452,22 @@ fn frames(capture_only: bool, cloth: bool, script: &str) -> Frames {
     let cube = json!({ "width": 1, "height": 1, "depth": 1 });
     let cube = og_render_box_geometry(engine, Some(&wire(cube))).unwrap() as f64;
     let paint = og_render_standard_material(engine, Some(&wire(json!({})))).unwrap() as f64;
-    spawn(
+    let ball = og_world_spawn(
         engine,
-        [0.0, 40.0, 0.0],
-        &[
-            ("og.RigidBody", json!({})),
-            ("og.Collider", json!({ "shape": "sphere", "radius": 0.5 })),
-            ("og.Mesh", json!({ "geometry": cube, "material": paint })),
-        ],
-    );
+        Some(&wire(json!({ "position": { "x": 0, "y": 40, "z": 0 } }))),
+    )
+    .unwrap() as f64;
+    for (name, v) in [
+        ("og.RigidBody", json!({})),
+        ("og.Collider", json!({ "shape": "sphere", "radius": 0.5 })),
+        ("og.Mesh", json!({ "geometry": cube, "material": paint })),
+    ] {
+        og_world_insert(engine, ball, name.into(), Some(&wire(v))).unwrap();
+    }
+    // A camera that falls with it.
+    let along =
+        json!({ "follow": ball, "followOffset": { "x": 0, "y": 0, "z": 6 }, "smoothTime": 0 });
+    spawn(engine, [0.0, 40.0, 6.0], &[("og.VirtualCamera", along)]);
     if cloth {
         let cloth = json!({ "simulation": "visual" });
         spawn(engine, [5.0, 5.0, 0.0], &[("og.Cloth", cloth)]);
@@ -464,6 +480,7 @@ fn frames(capture_only: bool, cloth: bool, script: &str) -> Frames {
     Frames {
         ticks: ticks.take(),
         fell: fell.take(),
+        view_fell: view_fell.take(),
         end: u64::from(world.tick),
         hash: world.hash,
     }
@@ -490,6 +507,13 @@ fn a_capture_only_run_draws_what_keeps_its_captures_whole() {
     );
     for (a, b) in all.fell.iter().zip(&some.fell) {
         assert!((a - b).abs() < 1e-3, "{:?} {:?}", all.fell, some.fell);
+    }
+    // The camera went with it, so it stands sharp before what they fall past.
+    for run in [&all, &some] {
+        assert_eq!(run.view_fell.len(), 2);
+        for (a, b) in run.fell.iter().zip(&run.view_fell) {
+            assert!((a - b).abs() < 1e-2, "{:?} {:?}", run.fell, run.view_fell);
+        }
     }
 
     // A step that reads the last frame drawn finds the tick before its own,
