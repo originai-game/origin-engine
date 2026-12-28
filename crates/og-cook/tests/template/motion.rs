@@ -178,6 +178,12 @@ fn a_model_cooks_the_moves_it_names_onto_its_skeleton() {
     assert!(ticks[30].hand_rotation.angle_between(turned) < 1e-3);
     // Half way along the shortest arc at the middle tick.
     assert!((ticks[15].hand_rotation.angle_between(turned) - 0.6).abs() < 1e-3);
+    let (grip, reference) = og_cook::cook::anim::authored_grip(&root, "base/models/strider", "Cut")
+        .unwrap()
+        .unwrap();
+    assert_eq!(grip, "mixamorig:RightHand");
+    assert_eq!(reference.len(), ticks.len());
+    assert!((reference[15].angle_between(turned) - 0.6).abs() < 1e-3);
 
     // Keys without tangents run smooth. A hold stays held and the hand
     // eases out of it into the next key without passing either: the cubic

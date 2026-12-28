@@ -173,6 +173,55 @@ fn smooth_slopes(times: &[f64], values: &[f64]) -> Vec<f64> {
     slopes
 }
 
+/// Read the model's own declared grip, including its interpolation. This
+/// reference is author data and is never appended to shipping clips.
+pub fn authored_grip(
+    root: &Path,
+    model: &str,
+    clip: &str,
+) -> Result<Option<(String, Vec<Quat>)>, String> {
+    use crate::cook::{
+        source_content::Evaluator, source_index::Index, source_project::Project,
+        source_schemas::world::import::ImportInput,
+    };
+    if !root.join("project.ts").is_file() {
+        return Ok(None);
+    }
+    let project = Project::open(root).map_err(|e| e.to_string())?;
+    let index = Index::open(root, &project).map_err(|e| e.to_string())?;
+    let Some(entry) = index.entries.get(model).filter(|e| e.factory == "import") else {
+        return Ok(None);
+    };
+    let mut evaluator = Evaluator::default();
+    let mut read = |entry| {
+        evaluator
+            .evaluate(root, &project, entry, &Default::default(), None)
+            .map_err(|e| e.to_string())
+    };
+    let ImportInput::Model(input) = read(entry)?.data().decode_file_value()? else {
+        return Ok(None);
+    };
+    let Some(animation) = input.options.animation else {
+        return Ok(None);
+    };
+    for id in animation.moves {
+        let entry = index
+            .entries
+            .get(&id.id)
+            .ok_or_else(|| format!("unknown move '{}'", id.id))?;
+        let d: input::Move = read(entry)?.data().decode_file_value()?;
+        if d.name == clip {
+            return Ok(Move::from_input(&d)?.weapon.map(|(node, _, rotation, _)| {
+                (
+                    node,
+                    (0..=d.ticks).map(|tick| rotation.turn(tick)).collect(),
+                )
+            }));
+        }
+    }
+    Ok(None)
+}
+
 /// A checked move, not yet on a skeleton.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Move {
