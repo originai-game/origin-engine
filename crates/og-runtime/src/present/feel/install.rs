@@ -41,7 +41,7 @@ pub(crate) struct Records {
     pub zone: (SchemaId, Layout),
     pub follow: (SchemaId, Layout),
     /// og.VirtualCamera, og.CameraBrain and og.CameraCut (lazy), and
-    /// og.PostEffects for a shot's focus.
+    /// og.PostEffects.
     pub vcams: vcam::Layouts,
     /// The fields extraction reads of each sprite, flipbook, afterimage
     /// and tile layer row, resolved once against their layouts.
@@ -148,11 +148,14 @@ pub(crate) fn install_camera(
     let camera_physics = physics.clone();
     let camera_presentation = feel.camera_presentation.clone();
     let rec = r.clone();
+    // og.PostEffects' own focus, which a shot without one keeps.
+    let mut reads = names(&[&r.rail, &r.transform, &r.zone, &r.follow]);
+    reads.push(vcam::POST.into());
     world
         .add_system(
             SystemDesc {
                 name: CAMERA_SYSTEM.into(),
-                reads: names(&[&r.rail, &r.transform, &r.zone, &r.follow]),
+                reads,
                 writes: names(&[&r.camera]),
                 queries: vec![
                     QueryDesc {

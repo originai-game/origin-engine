@@ -10,10 +10,10 @@
 //! Every value the brain keeps is a record field (the vcams' controller
 //! state, the brain's blend), so a save holds it with no state block.
 //! The pose is computed from the tick's state alone, with og-core's
-//! deterministic math and no randomness, and it writes only og.Camera,
-//! og.PostEffects' depth of field (for a shot with focus), its own records
-//! and og.CameraCut: the simulation reads none of them unless the game
-//! does (§2.4).
+//! deterministic math and no randomness, and it writes only og.Camera, its
+//! own records and og.CameraCut: the simulation reads none of them unless
+//! the game does (§2.4). A shot's focus stays in the brain, and the frame
+//! draws it over og.PostEffects' ([`shown_focus`]), which is world state.
 
 use super::*;
 use og_physics::{PhysicsSystem, QueryFilter, SHAPE_SPHERE, ShapeCastDesc, ShapeDesc};
@@ -31,7 +31,7 @@ pub(crate) const VCAM: &str = "og.VirtualCamera";
 pub(crate) const BRAIN: &str = "og.CameraBrain";
 pub(crate) const CUT: &str = "og.CameraCut";
 pub(crate) use coc::DROPPED;
-const POST: &str = "og.PostEffects";
+pub(crate) const POST: &str = "og.PostEffects";
 /// Registered together (crate::engine::lazy::TOGETHER).
 pub(crate) const RECORDS: [&str; 4] = [VCAM, BRAIN, CUT, DROPPED];
 
@@ -68,10 +68,9 @@ impl Layouts {
     }
 }
 
-/// The lazy grant: og.camera writes the records (and og.PostEffects, for
-/// focus); og.CameraBrain starts at its declared defaults.
+/// The lazy grant: og.camera writes the records; og.CameraBrain starts at
+/// its declared defaults.
 pub(crate) fn enable(world: &mut World, name: &str) -> og_core::Result<()> {
-    let mut names = vec![name];
     if name == BRAIN {
         let id = world.id_by_name(BRAIN)?;
         if !world.has_resource_id(id) {
@@ -83,11 +82,8 @@ pub(crate) fn enable(world: &mut World, name: &str) -> og_core::Result<()> {
                 .ok_or_else(|| Error::new(ErrorKind::NotFound, "og.CameraBrain has no layout"))?;
             world.insert_resource_bytes(id, &bytes)?;
         }
-        if world.id_by_name(POST).is_ok() {
-            names.push(POST);
-        }
     }
-    world.grant(CAMERA_SYSTEM, &names)
+    world.grant(CAMERA_SYSTEM, &[name])
 }
 
 /// A shot's pose: where the camera is, how it is turned, its field of
@@ -350,7 +346,9 @@ pub(crate) fn brain(
     let brain_bytes = ctx.resource_bytes(bid)?;
     let mut brain = bl.decode(&brain_bytes);
     let brain_row = brain_of(bl, &brain_bytes).map_err(bad)?;
-    let post = coc::settings(ctx, l).map_err(bad)?;
+    let mut post = coc::settings(ctx, l).map_err(bad)?;
+    let focus = shown_focus(&brain_row);
+    draw_focus(focus, &mut post);
     let mut activations = brain_row.activations;
     // Every shot, in query order (typed read + in-place RowMut write, zero JSON decode/encode).
     let mut shots: Vec<(Entity, Vec<u8>, Vec<u8>, record::VirtualCamera)> = Vec::new();
@@ -456,11 +454,7 @@ pub(crate) fn brain(
                 lens: Lens::read(shown, aspect),
                 coc: wire_coc::read(&shown.coc_sources),
                 post: Post::read(shown, post.motion_blur_shutter),
-                focus: if brain_row.focus_held {
-                    post_focus(ctx, l).map_err(bad)?
-                } else {
-                    None
-                },
+                focus,
             };
             brain["fromPosition"] = jv3(p.position);
             brain["fromQuaternion"] = jq(p.rotation);
@@ -549,9 +543,13 @@ pub(crate) fn brain(
         if let Some(drop) = dropped {
             coc::report(ctx, l, &mut brain, drop)?;
         }
-        let focus_held = brain_row.focus_held;
-        focus(ctx, l, &mut brain, focus_held, out.and_then(|p| p.focus))?;
     }
+    let (distance, range) = out
+        .filter(|_| drives)
+        .and_then(|p| p.focus)
+        .unwrap_or_default();
+    brain["shownFocus"] = json!(distance);
+    brain["shownFocusRange"] = json!(range);
     for (e, bytes, next, _) in &shots {
         if *next != *bytes {
             ctx.set_bytes(*e, vid, next)?;
@@ -589,81 +587,16 @@ fn held(brain: &record::CameraBrain) -> Pose {
     }
 }
 
-/// og.PostEffects' focus (distance, range) while depth of field is on.
-fn post_focus(ctx: &SystemContext<'_>, l: &Layouts) -> Result<Option<(f32, f32)>, String> {
-    let (Some(pl), Ok(id)) = (l.post.as_ref(), ctx.id_by_name(POST)) else {
-        return Ok(None);
-    };
-    let Ok(bytes) = ctx.resource_bytes(id) else {
-        return Ok(None);
-    };
-    // An absent dofFocusDistance read 0 and an absent dofFocusRange 1 by
-    // hand, where the IDL's defaults are 10 and 2: kept.
-    let base = record::PostEffects {
-        dof_focus_distance: 0.0,
-        dof_focus_range: 1.0,
-        ..Default::default()
-    };
-    let p = pl.read_packed_over(&bytes, base)?;
-    Ok(p.depth_of_field
-        .then_some((p.dof_focus_distance, p.dof_focus_range)))
+/// The focus (distance, range) the brain shows, if it shows one.
+pub(crate) fn shown_focus(brain: &record::CameraBrain) -> Option<(f32, f32)> {
+    (brain.shown_focus > 0.0).then_some((brain.shown_focus, brain.shown_focus_range))
 }
 
-/// Drives og.PostEffects' depth of field with the shot's focus, holding
-/// what it found (`held`: the brain's focusHeld as the tick found it);
-/// hands it back when no shot has focus.
-fn focus(
-    ctx: &mut SystemContext<'_>,
-    l: &Layouts,
-    brain: &mut Value,
-    held: bool,
-    want: Option<(f32, f32)>,
-) -> og_core::Result<()> {
-    if want.is_none() && !held {
-        return Ok(());
+/// `post` with a shot's focus over its own.
+pub(crate) fn draw_focus(focus: Option<(f32, f32)>, post: &mut record::PostEffects) {
+    if let Some((distance, range)) = focus {
+        post.depth_of_field = true;
+        post.dof_focus_distance = distance;
+        post.dof_focus_range = range;
     }
-    let (Some(pl), Ok(id)) = (&l.post, ctx.id_by_name(POST)) else {
-        return Ok(());
-    };
-    if !ctx.has_resource_id(id)? {
-        return Ok(());
-    }
-    let bytes = ctx.resource_bytes(id)?;
-    let post: record::PostEffects = pl
-        .read(&bytes)
-        .map_err(|e| Error::new(ErrorKind::Invalid, e))?;
-    let mut out = bytes.clone();
-    let mut row = crate::host::codec::RowMut::new(pl, &mut out);
-    match want {
-        Some((distance, range)) => {
-            if !held {
-                brain["focusHeld"] = json!(true);
-                brain["heldDepthOfField"] = json!(post.depth_of_field);
-                brain["heldFocusDistance"] = json!(post.dof_focus_distance);
-                brain["heldFocusRange"] = json!(post.dof_focus_range);
-            }
-            row.set_bool("depthOfField", true);
-            row.set_f32("dofFocusDistance", distance);
-            row.set_f32("dofFocusRange", range);
-        }
-        None => {
-            brain["focusHeld"] = json!(false);
-            row.set_bool(
-                "depthOfField",
-                brain["heldDepthOfField"].as_bool().unwrap_or(false),
-            );
-            row.set_f32(
-                "dofFocusDistance",
-                brain["heldFocusDistance"].as_f64().unwrap_or(0.0) as f32,
-            );
-            row.set_f32(
-                "dofFocusRange",
-                brain["heldFocusRange"].as_f64().unwrap_or(0.0) as f32,
-            );
-        }
-    }
-    if out != bytes {
-        ctx.set_resource_bytes(id, &out)?;
-    }
-    Ok(())
 }

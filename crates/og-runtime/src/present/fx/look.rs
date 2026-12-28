@@ -1,6 +1,7 @@
 //! The frame's post stack, 2D lighting and stylise settings, read from the world's resources.
 
 use super::*;
+use crate::present::feel::vcam;
 
 /// How much DisplaySettings.reduceFlashing lets the whole picture jump: a change
 /// of a tenth of the display's range is where WCAG 2.2 begins to count a flash.
@@ -73,7 +74,10 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
     post.flash = None;
     scene.frame.shake = CameraShake::default();
     scene.sprite.lighting_2d = None;
-    if let Some(p) = read_resource::<record::PostEffects>(world, layouts.post.as_ref()) {
+    if let Some(mut p) = read_resource::<record::PostEffects>(world, layouts.post.as_ref()) {
+        if let Some(brain) = read_resource(world, layouts.camera_brain.as_ref()) {
+            vcam::draw_focus(vcam::shown_focus(&brain), &mut p);
+        }
         let rgb = |c: &wire::Color| Vec3::new(c.r, c.g, c.b);
         let resolution = |r: wire::AoResolution| match r {
             wire::AoResolution::Full => AoResolution::Full,

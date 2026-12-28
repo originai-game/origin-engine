@@ -1,7 +1,7 @@
 #![og::part(camera)]
 
 /// A shot og.Camera can take, as Cinemachine's virtual cameras: a position, what it looks at, a field of view, roll and focus. og.CameraBrain makes the enabled one with the highest priority live and blends og.Camera to it over the incoming shot's blendTime by its blendEase.
-/// Registered when a game first names it (with og.CameraBrain and og.CameraCut). It is this machine's view, as og.Camera is: a save holds it, but the world hash leaves it out and peers never compare it, so each may show another shot. Game logic that needs where a player looks reads the player's input, or keeps it in a component of the game's own. Its pose is worked out in the tick and draws on no randomness; it changes only og.Camera and, with focus, og.PostEffects' depth of field, which is world state: peers that share a world show a shot with focus together. While a timeline's camera track plays, the timeline drives og.Camera; the brain waits.
+/// Registered when a game first names it (with og.CameraBrain and og.CameraCut). It is this machine's view, as og.Camera is: a save holds it, but the world hash leaves it out and peers never compare it, so each may show another shot. Game logic that needs where a player looks reads the player's input, or keeps it in a component of the game's own. Its pose is worked out in the tick and draws on no randomness; it changes only og.Camera and, with focus, the depth of field this machine draws. While a timeline's camera track plays, the timeline drives og.Camera; the brain waits.
 #[og::component]
 pub struct VirtualCamera {
     #[og::group("Pick")]
@@ -47,7 +47,7 @@ pub struct VirtualCamera {
     #[og::unit(deg)]
     #[og::tunable]
     pub roll: f32,
-    /// Depth of field: the focus distance it gives og.PostEffects (depthOfField on), handed back when no live camera has one. 0 leaves og.PostEffects alone.
+    /// Depth of field: the focus distance the frame is drawn with while it shows, over og.PostEffects' own, which keeps what the game wrote. 0 leaves og.PostEffects' depth of field as it is.
     #[og::min(0)]
     #[og::unit(m)]
     #[og::tunable]
@@ -230,21 +230,14 @@ pub struct CameraBrain {
     /// How many times a virtual camera has been enabled (og.VirtualCamera.activated).
     #[og::readonly]
     pub activations: u32,
-    #[og::group("Depth of field held")]
-    /// The brain is driving og.PostEffects' depth of field and holds what it found: heldDepthOfField, heldFocusDistance and heldFocusRange, handed back when no live camera has focus.
-    #[og::readonly]
-    pub focusHeld: bool,
-    /// og.PostEffects.depthOfField as the brain found it.
-    #[og::readonly]
-    pub heldDepthOfField: bool,
-    /// og.PostEffects.dofFocusDistance as the brain found it.
+    /// The focus distance of what it shows, blended between two shots: the frame is drawn with it over og.PostEffects' dofFocusDistance, depth of field on. 0: og.PostEffects' own.
     #[og::unit(m)]
     #[og::readonly]
-    pub heldFocusDistance: f32,
-    /// og.PostEffects.dofFocusRange as the brain found it.
+    pub shownFocus: f32,
+    /// Its focus range, over og.PostEffects.dofFocusRange.
     #[og::unit(m)]
     #[og::readonly]
-    pub heldFocusRange: f32,
+    pub shownFocusRange: f32,
 }
 
 /// The live virtual camera changed (sent by the og.camera system; read the tick after). It tells of this machine's view: another peer may see no cut.

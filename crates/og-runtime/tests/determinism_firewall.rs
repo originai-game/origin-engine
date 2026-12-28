@@ -83,6 +83,7 @@ struct CapturedCamera {
     projection: Projection,
     position: glam::Vec3,
     shake_offset: glam::Vec2,
+    focus: Option<(f32, f32)>,
 }
 
 struct CameraRecorder {
@@ -104,6 +105,8 @@ impl RenderBackend for CameraRecorder {
             projection: scene.frame.camera.projection,
             position: scene.frame.camera.position,
             shake_offset: scene.frame.shake.offset,
+            focus: (scene.look.post.depth_of_field)
+                .map(|dof| (dof.focus_distance, dof.focus_range)),
         });
         Ok(())
     }
@@ -340,6 +343,60 @@ fn a_shot_one_peer_cuts_to_never_changes_world_hash_and_a_save_keeps_the_shots()
     );
     assert_eq!(og_net_hash(a), og_net_hash(b), "restored");
 
+    let _ = og_engine_destroy(a);
+    let _ = og_engine_destroy(b);
+}
+
+/// A shot's focus is drawn on the machine that shows it: og.PostEffects keeps
+/// what the game wrote, and draws it again once no shot has focus.
+#[test]
+fn a_shot_with_focus_is_drawn_by_its_own_peer_alone() {
+    set_hooks(Rc::new(NoHooks));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&wire(json!({ "seed": 7 }))));
+    let [(a, seen_a, _), (b, seen_b, close)] = [(); 2].map(|()| {
+        let engine = og_engine_create(game, &wire(json!({}))).unwrap();
+        let seen = Rc::new(RefCell::new(None));
+        let recorder = CameraRecorder {
+            size: (1280, 720),
+            out: seen.clone(),
+        };
+        set_render_backend(engine, Some(Box::new(recorder))).unwrap();
+        let post = json!({ "depthOfField": true, "dofFocusDistance": 20.0, "dofFocusRange": 6.0 });
+        og_engine_write_resource(engine, "og.PostEffects".into(), &wire(post)).unwrap();
+        let [_, close] = [
+            json!({ "priority": 10, "blendTime": 0.0 }),
+            json!({ "enabled": false, "focus": 3.0, "focusRange": 0.5, "blendTime": 0.0 }),
+        ]
+        .map(|shot| {
+            let entity = og_world_spawn(engine, None).unwrap() as f64;
+            og_world_insert(engine, entity, "og.VirtualCamera".into(), Some(&wire(shot))).unwrap();
+            entity
+        });
+        // A shared world is not heard from its camera: one of the game's own ears.
+        let ear = og_world_spawn(engine, None).unwrap() as f64;
+        og_world_insert(engine, ear, "og.AudioListener".into(), None).unwrap();
+        (engine, seen, close)
+    });
+    let post = |engine: u32| {
+        let post = og_world_resource(engine, "og.PostEffects".into()).unwrap();
+        post.to_json()
+    };
+    let wrote = post(a);
+    for (solo, focus) in [(close, (3.0, 0.5)), (0.0, (20.0, 6.0))] {
+        og_engine_write_resource(b, "og.CameraBrain".into(), &wire(json!({ "solo": solo })))
+            .unwrap();
+        for engine in [a, b] {
+            assert!(og_engine_advance(engine, 2).ok);
+            assert!(og_engine_frame(engine, 1000.0 / 60.0).ok);
+        }
+        let drawn =
+            |seen: &Rc<RefCell<Option<CapturedCamera>>>| seen.borrow().clone().unwrap().focus;
+        assert_eq!(drawn(&seen_b), Some(focus));
+        assert_eq!(drawn(&seen_a), Some((20.0, 6.0)));
+        assert_eq!((post(a), post(b)), (wrote.clone(), wrote.clone()));
+        assert_eq!(og_net_hash(a), og_net_hash(b));
+    }
     let _ = og_engine_destroy(a);
     let _ = og_engine_destroy(b);
 }

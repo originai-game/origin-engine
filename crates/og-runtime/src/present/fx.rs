@@ -49,6 +49,7 @@ pub(crate) const LENS_RAIN: &str = "og.LensRain";
 #[derive(Default)]
 pub(crate) struct FxLayouts {
     pub post: Option<Layout>,
+    pub camera_brain: Option<Layout>,
     pub lighting_2d: Option<Layout>,
     pub global_illumination: Option<Layout>,
     pub lens_flare: Option<Layout>,
@@ -80,6 +81,7 @@ impl FxLayouts {
     pub fn from(get: impl Fn(&str) -> Option<Layout>) -> FxLayouts {
         FxLayouts {
             post: get("og.PostEffects"),
+            camera_brain: get(crate::present::feel::vcam::BRAIN),
             lighting_2d: get("og.Lighting2D"),
             global_illumination: get(GLOBAL_ILLUMINATION),
             lens_flare: get(LENS_FLARE),
