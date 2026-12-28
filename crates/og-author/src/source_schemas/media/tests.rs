@@ -106,6 +106,7 @@ fn media_kind_inputs_have_checked_typescript_contracts() {
         ts.push_str(&format!("\nconst valid{i}: {name} = {valid};\n// @ts-expect-error {kind} rejects this author shape.\nconst invalid{i}: {name} = {invalid};\n"));
     }
     let timeline = (source_schemas::get("timeline").unwrap().schema)();
+    let of = cases.iter().position(|c| c.0 == "timeline").unwrap();
     let reflected = json!({"tracks":[
         {"kind":"light","entity":"sun","keys":[{"time":0,"value":{"intensity":3}}]},
         {"kind":"post","keys":[{"time":0,"value":{"aoIntensity":1.2}}]},
@@ -113,7 +114,7 @@ fn media_kind_inputs_have_checked_typescript_contracts() {
         {"kind":"material","entity":"crate","keys":[{"time":0,"value":{"standard":{"roughness":0.35,"transparent":1},"mapRepeat":[2,3],"mapRotation":0.4,"params":{"glow":0.8,"offset":[0.1,-0.2]}}}]}
     ]});
     timeline.check(&reflected).unwrap();
-    ts.push_str(&format!("\nconst reflected: Input3 = {reflected};\n"));
+    ts.push_str(&format!("\nconst reflected: Input{of} = {reflected};\n"));
     for (i, track) in [
         json!({"kind":"light","entity":"sun","keys":[{"time":0,"value":{"intenstiy":3}}]}),
         json!({"kind":"post","keys":[{"time":0,"value":{"aoIntensity":"strong"}}]}),
@@ -128,7 +129,7 @@ fn media_kind_inputs_have_checked_typescript_contracts() {
     ].into_iter().enumerate() {
         let invalid = json!({"tracks":[track]});
         assert!(timeline.check(&invalid).is_err(), "accepted {invalid}");
-        ts.push_str(&format!("// @ts-expect-error reflected fields, UV controls and uniforms stay distinct.\nconst badTrack{i}: Input3 = {invalid};\n"));
+        ts.push_str(&format!("// @ts-expect-error reflected fields, UV controls and uniforms stay distinct.\nconst badTrack{i}: Input{of} = {invalid};\n"));
     }
     std::fs::write(dir.join("media.ts"), ts).unwrap();
     let check = std::process::Command::new("tsrs")
@@ -166,11 +167,11 @@ fn media_kind_inputs_have_checked_typescript_contracts() {
     assert_eq!(wrong.path, "/size/1");
     // Custom per-frame constraints must retain f32 bounds, not allow serde
     // to turn a finite JSON number into an infinite animation duration.
-    for (index, path) in [
-        (4, "/clips/0/durations/0"),
-        (6, "/tiles/1/animation/durations/0"),
+    for (kind, path) in [
+        ("flipbook", "/clips/0/durations/0"),
+        ("tileset", "/tiles/1/animation/durations/0"),
     ] {
-        let (kind, valid, _) = &cases[index];
+        let (_, valid, _) = cases.iter().find(|c| c.0 == kind).unwrap();
         let schema = (source_schemas::get(kind).unwrap().schema)();
         for duration in [0.0, -0.1, 1e100] {
             let mut invalid = valid.clone();
