@@ -212,6 +212,16 @@ fn trim(f: &Face, thickness: f64, out: &mut Vec<(Role, Face)>) {
     }
 }
 
+/// The edges of `poly` whose walls stand under an eave: a slope's foot, not
+/// a gable's verge (a flat roof's all, under its edge).
+pub(crate) fn eaved(poly: &[DVec2], kind: RoofKind) -> Vec<bool> {
+    match kind {
+        RoofKind::Gable | RoofKind::Gambrel => gable_ends(poly).iter().map(|g| !g).collect(),
+        RoofKind::Shed => (0..poly.len()).map(|i| i == 0).collect(),
+        RoofKind::Flat | RoofKind::Hip | RoofKind::Mansard => vec![true; poly.len()],
+    }
+}
+
 /// The edges that take gables.
 fn gable_ends(poly: &[DVec2]) -> Vec<bool> {
     let n = poly.len();
