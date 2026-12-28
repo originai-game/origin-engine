@@ -126,8 +126,9 @@ fn drawn_with(options: Value, resource: Option<(&str, Value)>) -> (Look, RenderD
     })
 }
 
-/// [`drawn`] by a game that starts with `start`.
-fn drawn_after(options: Value, start: impl FnOnce(u32)) -> (Look, RenderDesc) {
+/// [`drawn`] by a game that starts with `start`, as a host defers it.
+fn drawn_after(mut options: Value, start: impl FnOnce(u32)) -> (Look, RenderDesc) {
+    options["deferStart"] = json!(true);
     set_hooks(Rc::new(NoAssets));
     og_host_begin_bundle();
     let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));

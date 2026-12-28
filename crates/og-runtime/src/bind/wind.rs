@@ -110,16 +110,28 @@ impl AirLayouts {
     }
 }
 
-/// Gives a 3D world nothing restyles the breeze of og.Wind's defaults when it
-/// names none, then carries the gusts on by this tick's wind (og.WindState):
-/// before anything reads the air, and only once a wind blows.
-pub(crate) fn before_tick(eng: &crate::engine::Engine, world: &mut World) {
+/// Gives a 3D world nothing restyles the breeze of og.Wind's defaults when its
+/// start named none, and registers what a blowing air keeps: before the first
+/// tick, so a save taken there restores to the type table and hash it had.
+pub(crate) fn after_start(eng: &crate::engine::Engine) -> Result<(), String> {
+    let mut world = eng.world()?;
+    let world = &mut *world;
     if world.id_by_name(WIND).is_err()
-        && crate::present::fx::look::lifelike(eng, &Reader::World(world)).unwrap_or(false)
+        && crate::present::fx::look::lifelike(eng, &Reader::World(world))?
     {
         // (A record without a layout stays unregistered, as og.WindState.)
         let _ = crate::engine::lazy::ensure(eng, world, WIND);
     }
+    let (wind, _) = AirLayouts::of(eng).read(&Reader::World(world))?;
+    if wind.velocity != Vec3::ZERO {
+        let _ = crate::engine::lazy::ensure(eng, world, STATE);
+    }
+    Ok(())
+}
+
+/// Carries the gusts on by this tick's wind (og.WindState): before anything
+/// reads the air, and only once a wind blows.
+pub(crate) fn before_tick(eng: &crate::engine::Engine, world: &mut World) {
     // The tick a save was taken in carried them on before it was.
     if world.resumes() {
         return;
