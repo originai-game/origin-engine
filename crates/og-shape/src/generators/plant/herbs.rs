@@ -37,7 +37,8 @@ pub struct Herbs {
     /// The share of an upright stem its spike of flowers or seeds takes
     /// (0 none).
     pub spike: f64,
-    /// What colours its leaves and stalks, and its spikes (linear).
+    /// What colours its leaves and stalks, and its spikes (linear). Each leaf
+    /// that fell is of a colour between the two.
     pub leaf_color: [f64; 3],
     pub spike_color: [f64; 3],
 }
@@ -113,15 +114,15 @@ const STALK: f64 = 0.008;
 const STEM: f64 = 0.009;
 
 /// Its corners, their places in the leaf texture, how bright its first two
-/// corners and its last two are, and whether it is of a spike.
-type Quad = ([DVec3; 4], [[f64; 2]; 4], [f64; 2], bool);
+/// corners and its last two are, and how far it is of a spike's colour.
+type Quad = ([DVec3; 4], [[f64; 2]; 4], [f64; 2], f64);
 
 /// Leaves and twigs lying flat every way over a unit square, one on another.
 fn strew(d: &Herbs, rng: &mut Rng, quads: &mut Vec<Quad>) {
     let (tip, level) = double::sin_cos(ABOVE);
     // A place of the card, `up` towards the eye.
     let lies = |x: f64, y: f64, up: f64| DVec3::new(x, y * level + up * tip, up * level - y * tip);
-    let mut lay = |long: f64, half: f64, uvs: [[f64; 2]; 4], lit: f64, up: f64, rng: &mut Rng| {
+    let mut lay = |[long, half]: [f64; 2], uvs, [lit, up, tone]: [f64; 3], rng: &mut Rng| {
         let (sin, cos) = double::sin_cos(rng.range(0.0, double::TAU));
         let reach = 0.5 - 0.5 * long;
         let (x, y) = (rng.range(-reach, reach), rng.range(-reach, reach) + 0.5);
@@ -130,11 +131,12 @@ fn strew(d: &Herbs, rng: &mut Rng, quads: &mut Vec<Quad>) {
             lies(x + a * cos - b * sin, y + a * sin + b * cos, up)
         };
         let corners = [at(-0.5, -1.0), at(-0.5, 1.0), at(0.5, 1.0), at(0.5, -1.0)];
-        quads.push((corners, uvs, [lit * rng.range(0.8, 1.0), lit], false));
+        quads.push((corners, uvs, [lit * rng.range(0.8, 1.0), lit], tone));
     };
     for i in 0..d.stems {
         let rib = variant_uv(i % 4, [0.5, 0.5]).map(f64::from);
-        lay(rng.range(0.25, 0.6), 0.6 * STEM, [rib; 4], 0.7, 0.0, rng);
+        let size = [rng.range(0.25, 0.6), 0.6 * STEM];
+        lay(size, [rib; 4], [0.7, 0.0, 0.0], rng);
     }
     for i in 0..d.leaves {
         let picture = rng.next_u32() % 4;
@@ -144,7 +146,8 @@ fn strew(d: &Herbs, rng: &mut Rng, quads: &mut Vec<Quad>) {
         let half = 0.5 * d.width * long * rng.range(0.45, 1.0);
         let uvs = [uv(0.0, 0.0), uv(1.0, 0.0), uv(1.0, 1.0), uv(0.0, 1.0)];
         let up = 0.01 + 0.1 * f64::from(i) / f64::from(d.leaves);
-        lay(long, half, uvs, rng.range(0.5, 1.0), up, rng);
+        let look = [rng.range(0.5, 1.0), up, rng.next_f64()];
+        lay([long, half], uvs, look, rng);
     }
 }
 
@@ -163,7 +166,7 @@ fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
             [from + side, from - side, to - side * 0.4, to + side * 0.4],
             [rib; 4],
             [0.6 * shade, 0.75 * shade],
-            false,
+            0.0,
         )
     };
     let turn = rng.range(0.0, double::TAU);
@@ -217,7 +220,7 @@ fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
                 [at - half, at + half, next + half, next - half],
                 [uv(0.0, t[0]), uv(1.0, t[0]), uv(1.0, t[1]), uv(0.0, t[1])],
                 [lit; 2],
-                false,
+                0.0,
             ));
             at = next;
             pitch -= bend;
@@ -244,7 +247,7 @@ fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
                 [at - half, at + half, at + out + half, at + out - half],
                 [uv(0.0, 0.0), uv(1.0, 0.0), uv(1.0, 1.0), uv(0.0, 1.0)],
                 [0.7 * shade, shade],
-                true,
+                1.0,
             ));
         }
     }
@@ -262,7 +265,8 @@ fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
         ]
     };
     for (corners, uvs, [near, far], spike) in quads {
-        let tint = if spike { d.spike_color } else { d.leaf_color };
+        let tint: [f64; 3] =
+            std::array::from_fn(|k| d.leaf_color[k] + (d.spike_color[k] - d.leaf_color[k]) * spike);
         let c: [Corner; 4] = std::array::from_fn(|k| {
             let p = seen(corners[k]);
             Corner {

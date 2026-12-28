@@ -157,6 +157,9 @@ fn cover_at_root(k: u32, x: i32, z: i32, height: u32, depth: i32, steep: i32, ro
   if ((rule.rules.w & 32u) != 0u) {
     shore = cover_qmul(shore, cover_band(steep, rule.slope));
   }
+  if ((rule.rules.w & 64u) != 0u) {
+    shore = cover_qmul(shore, cover_laid(u32(rule.shade.x), cover_job.standing, x, z));
+  }
   if (shore == 0u) { return vec2<u32>(0u); }
   var edge = COVER_ONE;
   let layers = rule.rules.z;

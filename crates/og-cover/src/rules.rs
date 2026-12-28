@@ -66,6 +66,9 @@ pub struct Rule {
     /// The slopes it grows on, a band of [`crate::raster::steepness`]
     /// ([`slopes`]). `None`: any. An edge, as its depths'.
     pub slope: Option<[i32; 4]>,
+    /// The species whose litter it is: it lies as thick as
+    /// [`Ground::fallen`] holds of that one. It has no band of shade then.
+    pub fallen: Option<u32>,
     /// The share of the sky its copies shut where its chance is whole
     /// (Q16; 0: it holds no canopy over the rules placed after it).
     pub canopy: u32,
@@ -190,6 +193,7 @@ impl Default for Rule {
             moisture: None,
             road: None,
             slope: None,
+            fallen: None,
             canopy: 0,
             shape: Shape::default(),
         }
@@ -563,6 +567,9 @@ pub struct Ground {
     pub standing: Laid,
     /// How near a road is ([`nearness`]).
     pub road: Laid,
+    /// How thick what each species of tree sheds lies on it
+    /// ([`Rule::fallen`]), all on the raster of [`Ground::standing`].
+    pub fallen: Vec<Laid>,
     pub moisture: Moisture,
 }
 
@@ -584,6 +591,7 @@ impl Ground {
             water: self.water.crop(area),
             standing: self.standing.crop(area),
             road: self.road.crop(area),
+            fallen: self.fallen.iter().map(|l| l.crop(area)).collect(),
             ..self.clone()
         }
     }
@@ -802,6 +810,12 @@ pub fn grows(
     if let Some(b) = rule.slope {
         let steep = (ground.height).map_or(0, |h| steepness(r.gradient(h, x, z)));
         shore = qmul(shore, band(steep, b));
+    }
+    if let Some(k) = rule.fallen {
+        shore = qmul(
+            shore,
+            ground.fallen.get(k as usize).map_or(0, |l| l.at(x, z)),
+        );
     }
     if shore == 0 {
         return [0, 0];

@@ -150,6 +150,20 @@ impl Scene {
                     })
                     .collect(),
             },
+            // What two species of them shed lies past their crowns.
+            fallen: [31, 47]
+                .map(|k| Laid {
+                    raster: Raster::new([-20, -18], [37, 33], [2.0, 2.0], [0.5, 0.5], FORMAT_BYTE),
+                    shares: (0..37 * 33)
+                        .map(|i| {
+                            let (c, r) = (i % 37, i / 37);
+                            let rim = c == 0 || r == 0 || c == 36 || r == 32;
+                            let deep = (c * k + r * 13) % 9 * 31;
+                            if rim { 0 } else { deep as u8 }
+                        })
+                        .collect(),
+                })
+                .into(),
             // A road along x.
             road: Laid {
                 raster: Raster::new([-30, 8], [60, 15], [2.0, 2.0], [0.5, 0.5], FORMAT_BYTE),
@@ -286,6 +300,22 @@ impl Scene {
                 rounds: 2,
                 road: og_cover::rules::beside_road([0.2, 3.0], 2.0),
                 slope: og_cover::rules::slopes([0.0, 12.0], 10.0),
+                ..Rule::default()
+            },
+            // The litter of each species, off the pond.
+            Rule {
+                kind: 6,
+                seed: 17,
+                radius: [180, 180],
+                fallen: Some(1),
+                depth: [DRY, DRY, 0, 0],
+                ..Rule::default()
+            },
+            Rule {
+                kind: 7,
+                seed: 19,
+                radius: [180, 180],
+                fallen: Some(0),
                 ..Rule::default()
             },
         ];

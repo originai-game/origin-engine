@@ -246,6 +246,7 @@ fn foliage_of(
             autumn_color: colour(&d.season.autumn_color),
             autumn_color2: colour(&d.season.autumn_color2),
             shift: d.season.season_shift,
+            litter: og_render::foliage::LeafLitter::PLAIN,
         },
         crown: crown.map_or(glam::Vec3::ZERO, |c| c.half_extent),
         extinction: crown.map_or(0.0, |c| c.extinction),

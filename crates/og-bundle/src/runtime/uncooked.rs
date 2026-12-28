@@ -110,7 +110,14 @@ pub fn leaf_season(og_foliage: &Value) -> og_render_data::foliage::LeafSeason {
     let d = LeafSeason::EVERGREEN;
     let color = |k: &str, d: [f32; 3]| floats(og_foliage, k, d).map(|c| c.max(0.0));
     let shift = num(og_foliage, "seasonShift", 0.0);
+    let own = d.litter;
     LeafSeason {
+        litter: og_render_data::foliage::LeafLitter {
+            amount: num(og_foliage, "litter", own.amount).clamp(0.0, 2.0),
+            size: floats(og_foliage, "leafSize", own.size).map(|v| v.clamp(0.005, 1.0)),
+            outline: floats(og_foliage, "leafOutline", own.outline).map(|v| v.max(0.0)),
+            color: color("leafColor", own.color),
+        },
         season: num(og_foliage, "season", 0.0).clamp(0.0, 1.0),
         autumn_color: color("autumnColor", d.autumn_color),
         autumn_color2: color("autumnColor2", d.autumn_color2),

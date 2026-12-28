@@ -74,6 +74,34 @@ pub struct LeafSeason {
     pub autumn_color2: [f32; 3],
     /// Days the species runs early (negative) or late.
     pub shift: f32,
+    pub litter: LeafLitter,
+}
+
+/// What lies under a tree of what it shed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeafLitter {
+    /// How much of it: 1 a tree's own, 0 none.
+    pub amount: f32,
+    /// A leaf's length and width (m).
+    pub size: [f32; 2],
+    /// Its outline, as og-shape's `LeafOutline` lists it: the lobes to a
+    /// side, their depth and roundness, the veins' angle, the teeth to a
+    /// side and their depth, where it is widest, and how its tip and its
+    /// stem are drawn out.
+    pub outline: [f32; 9],
+    /// The colour of its leaves as they are drawn (linear); black: not told,
+    /// and their mesh's mean is read.
+    pub color: [f32; 3],
+}
+
+impl LeafLitter {
+    /// A plain leaf's, 8 cm long.
+    pub const PLAIN: Self = Self {
+        amount: 1.0,
+        size: [0.08, 0.044],
+        outline: [0.0, 0.0, 0.5, 45.0, 0.0, 0.0, 0.4, 0.7, 0.5],
+        color: [0.0; 3],
+    };
 }
 
 impl LeafSeason {
@@ -83,9 +111,38 @@ impl LeafSeason {
         autumn_color: [0.42, 0.12, 0.015],
         autumn_color2: [0.25, 0.025, 0.015],
         shift: 0.0,
+        litter: LeafLitter::PLAIN,
     };
     /// The most days a species runs early or late.
     pub const MAX_SHIFT: f32 = 120.0;
+
+    /// Whether it sheds any leaves on the ground.
+    pub fn sheds(&self) -> bool {
+        self.season > 0.0 && self.litter.amount > 0.0
+    }
+
+    /// The colour of its leaves as they are drawn, whose mesh's mean is `mean`.
+    pub fn drawn(&self, mean: Vec3) -> Vec3 {
+        match Vec3::from(self.litter.color) {
+            Vec3::ZERO => mean,
+            told => told,
+        }
+    }
+
+    /// Names the species whose litter looks and falls alike: its leaves as
+    /// they are drawn ([`Self::drawn`] of `mean`), turn and fall.
+    pub fn species(&self, mean: Vec3) -> u64 {
+        let l = &self.litter;
+        let words = [self.season, self.shift, l.amount]
+            .into_iter()
+            .chain(self.autumn_color)
+            .chain(self.autumn_color2)
+            .chain(l.size)
+            .chain(l.outline)
+            .map(|v| u64::from(v.to_bits()))
+            .chain((self.drawn(mean).to_array()).map(|c| u64::from(c.to_bits())));
+        og_core::hash::hash_words(words.collect::<Vec<_>>())
+    }
 }
 
 impl Default for LeafSeason {

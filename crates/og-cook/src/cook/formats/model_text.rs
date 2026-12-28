@@ -38,6 +38,21 @@ fn foliage_extras(s: &og_render_data::foliage::LeafSeason) -> Option<serde_json:
     if s.shift != 0.0 {
         o.insert("seasonShift".into(), s.shift.into());
     }
+    if s.season > 0.0 {
+        let (l, own) = (&s.litter, &d.litter);
+        if l.amount != own.amount {
+            o.insert("litter".into(), l.amount.into());
+        }
+        for (key, value, own) in [
+            ("leafSize", &l.size[..], &own.size[..]),
+            ("leafOutline", &l.outline, &own.outline),
+            ("leafColor", &l.color, &own.color),
+        ] {
+            if value != own {
+                o.insert(key.into(), value.to_vec().into());
+            }
+        }
+    }
     (!o.is_empty()).then(|| serde_json::json!({ "ogFoliage": o }))
 }
 

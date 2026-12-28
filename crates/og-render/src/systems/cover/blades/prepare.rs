@@ -258,7 +258,7 @@ impl GrassRenderer {
                     f32::from(u8::from(g.density_map.is_some())),
                     f32::from(u8::from(g.height_map.is_some())),
                     f32::from(u8::from(!scene.look.stylise.is_active())),
-                    0.0,
+                    g.lean,
                 ],
                 first: [first[0], first[1], corner[0], corner[1]],
                 into: [into.x, into.y, clump_into.x / clump, clump_into.y / clump],
@@ -293,9 +293,13 @@ impl GrassRenderer {
             let ground = og_cover::rules::Ground {
                 clearings: clear.clearings.clone(),
                 water: clear.water.clone(),
-                standing: match shaded {
+                standing: match shaded && g.fallen.is_none() {
                     true => clear.standing.clone(),
                     false => Default::default(),
+                },
+                fallen: match g.fallen {
+                    Some(_) => clear.fallen.clone(),
+                    None => Vec::new(),
                 },
                 road: clear.road.clone(),
                 ..cover.ground.clone()

@@ -50,17 +50,22 @@ pub(crate) struct Shade {
     pub top: f32,
     /// The share of the sky it hides.
     pub opacity: f32,
+    /// Its species' place in the world's `sheds`, if it sheds.
+    pub sheds: Option<u32>,
 }
 
 impl Shade {
-    fn bits(&self) -> [u32; 6] {
+    fn bits(&self) -> [u32; 7] {
         let m = self.middle;
-        [m.x, m.y, m.z, self.radius, self.top, self.opacity].map(f32::to_bits)
+        let own = [m.x, m.y, m.z, self.radius, self.top, self.opacity].map(f32::to_bits);
+        let mut bits = [self.sheds.map_or(0, |s| s + 1); 7];
+        bits[..6].copy_from_slice(&own);
+        bits
     }
 }
 
 /// What a [`Stood`] is read from: its set, its kind and its crown's bits.
-type Source = (usize, u16, [u32; 6]);
+type Source = (usize, u16, [u32; 7]);
 
 /// The trees the scene's instance sets stand, read again when one of them
 /// changes: thousands of sets stand for minutes, and every frame asks.
@@ -114,6 +119,10 @@ impl Standing {
                     radius,
                     top: look.top,
                     opacity,
+                    sheds: species(f).and_then(|s| {
+                        let at = scene.world.sheds.iter().position(|o| *o == s)?;
+                        Some(at as u32)
+                    }),
                 })
             })
         };
@@ -178,6 +187,37 @@ impl Standing {
     }
 }
 
+/// The species of a tree of foliage `f`, if it sheds.
+fn species(f: &crate::meshlet::MeshFoliage) -> Option<u64> {
+    (f.leaves && f.top >= CANOPY_HEIGHT && f.season.sheds()).then(|| f.season.species(f.albedo))
+}
+
+impl crate::RenderScene {
+    /// The species that shed among the trees its instance sets stand, each
+    /// with a mesh of its leaves, in the order they are first drawn.
+    pub fn shedding(&self) -> Vec<(u64, crate::MeshHandle)> {
+        let all = &self.world.scatters;
+        let mut seen: Vec<bool> = Vec::new();
+        let mut out: Vec<(u64, crate::MeshHandle)> = Vec::new();
+        for (k, d) in all.iter().enumerate() {
+            let at = d.mesh.index();
+            if seen.len() <= at {
+                seen.resize(at + 1, false);
+            }
+            if seen[at] || all[ScatterDraw::placed_by(all, k)].instances.is_none() {
+                continue;
+            }
+            seen[at] = true;
+            if let Some(s) = self.mesh_foliage(d.mesh).and_then(species)
+                && out.iter().all(|o| o.0 != s)
+            {
+                out.push((s, d.mesh));
+            }
+        }
+        out
+    }
+}
+
 fn address(set: &Arc<InstanceSet>) -> usize {
     Arc::as_ptr(set) as usize
 }
@@ -186,6 +226,7 @@ fn address(set: &Arc<InstanceSet>) -> usize {
 fn digest(scene: &crate::RenderScene) -> u64 {
     let mut h = scene.foliage_serial();
     let mut mix = |w: u64| h = (h.rotate_left(5) ^ w).wrapping_mul(0x517c_c1b7_2722_0a95);
+    mix(scene.world.sheds.len() as u64);
     for (i, d) in scene.world.scatters.iter().enumerate() {
         let Some(from) = d.instances else {
             continue;

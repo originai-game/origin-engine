@@ -69,7 +69,7 @@ fn grass_color(r: GrassRef, t: f32, far: f32, resolved: f32) -> vec3<f32> {
   let v = grass.variation.x;
   // Recess the heart of each tussock. Fade its tint at the rim so
   // neighbouring cells meet without outlining their Voronoi boundary.
-  let core = 1.0 - smoothstep(0.0, 0.7, dot(b.away, b.away));
+  let core = select(1.0 - smoothstep(0.0, 0.7, dot(b.away, b.away)), 0.0, grass_lies(grass.motion.w));
   let clump = core * (0.85 * (b.clump - 0.5) - 0.32 * (1.0 - t));
   let shade = 1.0 + v * (clump + 0.1 * resolved * (b.seed - 0.5)) * (1.0 - far);
   let profile = mix(pow(t, 0.7), 0.6, far);
@@ -169,8 +169,10 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   o.color = color * (1.0 + lay);
   // A narrow strip samples several stems at different depths in the
   // canopy. Filter self-shadow and ambient occlusion together.
-  let top = r.blade.canopy * grass.shape.x;
-  let above = mix(max(v.world.y - r.blade.root.y, 0.0), top * 0.35, v.uncovered);
+  // What lies is no higher than its lean leaves it, half of it over a card.
+  let lies = grass_lies(grass.motion.w);
+  let top = r.blade.canopy * grass.shape.x / select(1.0, grass.motion.w, lies);
+  let above = select(mix(max(v.world.y - r.blade.root.y, 0.0), top * 0.35, v.uncovered), top * 0.5, lies);
   let depth = top - mix(top * 0.62, above, 0.16 + 0.84 * v.resolved);
   o.optical_depth = meadow_depth(grass.canopy.x * depth, grass.canopy.x * grass.canopy.y, o.far);
   o.shading = vec3<f32>(meadow_sky(o.optical_depth, o.far), grass_sheen(v.t, v.resolved), v.t);

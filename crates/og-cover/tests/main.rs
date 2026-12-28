@@ -87,6 +87,8 @@ fn a_rules_whole_seed_places_and_small_seeds_keep_their_copies() {
         let rules: Vec<_> = s
             .rules
             .iter()
+            // Litter came after the sums were.
+            .filter(|r| r.fallen.is_none())
             .map(|r| og_cover::rules::Rule { seed, ..r.clone() })
             .collect();
         let area = own.grown(grid::reach(&rules) as i32);

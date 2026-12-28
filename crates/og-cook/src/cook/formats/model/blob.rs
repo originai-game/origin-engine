@@ -22,6 +22,21 @@ fn season_row(s: og_render_data::foliage::LeafSeason) -> MaterialRow {
         autumn2_g,
         autumn2_b,
         season_shift: s.shift,
+        litter: s.litter.amount,
+        litter_length: s.litter.size[0],
+        litter_width: s.litter.size[1],
+        litter_lobes: s.litter.outline[0],
+        litter_lobe_depth: s.litter.outline[1],
+        litter_lobe_round: s.litter.outline[2],
+        litter_vein_angle: s.litter.outline[3],
+        litter_teeth: s.litter.outline[4],
+        litter_tooth_depth: s.litter.outline[5],
+        litter_widest: s.litter.outline[6],
+        litter_tip: s.litter.outline[7],
+        litter_stem: s.litter.outline[8],
+        litter_r: s.litter.color[0],
+        litter_g: s.litter.color[1],
+        litter_b: s.litter.color[2],
         ..Default::default()
     }
 }
