@@ -30,22 +30,26 @@ export const WheelEffects = defineSystem(
     const thrown = quat.multiply(must(world.get(car, og.Transform)).quaternion, BACK);
     // Tyres out of the water lay the dust for as long as they drip.
     ride.damp = Math.max(0, ride.damp - time.dt / 3);
+    // What they had raised before it hangs on no longer than a second: the spray beats it down.
+    ride.haze = Math.max(0, Math.min(1, ride.haze + (ride.damp > 0.4 ? -time.dt : time.dt * 2)));
     wheels.value.forEach((w, i) => {
       const depth = must(og.physics.water(world, { x: w.position.x, y: w.position.y - 0.3, z: w.position.z }))?.depth ?? 0;
-      if (depth > 0.02) ride.damp = 1;
+      // A shore is wet as far as it stands little over the water: no dust rises there.
+      const shore = depth > 0.02 || must(og.physics.water(world, { x: w.position.x, y: w.position.y - 0.33 - 0.45, z: w.position.z })) !== null;
+      if (shore) ride.damp = 1;
       const effort = Math.min(1, speed / 16 + w.slip * 0.6) * (i < 2 ? 0.45 : 1);
       // The bog's water is half mud: the wheels throw it as they throw the ground.
       const mire = ride.surface === Surface.Mud, off = w.contact && depth < (mire ? 0.4 : 0.08) ? effort * loose : 0, dry = Math.max(0, 1 - Math.max(wet * 2.2, ride.damp * 1.5));
       // Leaf litter and turf hold their dust.
       const dusty = ride.surface === Surface.Grass ? 0.05 : 1;
-      // Snow lays the dust, and slush is half mud.
-      const snowy = ride.surface === Surface.Snow ? 1 : ride.surface === Surface.Slush ? 0.75 : 0, bare = snowy > 0 ? 0 : 1, half = ride.surface === Surface.Slush ? off * 0.4 : 0;
-      const amounts = { snow: off * snowy, dust: off * dry * dusty * bare, stones: off * dry * bare * Math.min(1, 0.25 + w.slip), mud: half + off * Math.max(0, wet * 1.4 - 0.4), slurry: half + off * (mire ? 0.7 + Math.min(0.3, depth * 4) : Math.max(0, wet - 0.6)) };
+      // Snow lays the dust. Out of slush a wheel digs some clods, and the snow it throws hides the rest.
+      const snowy = ride.surface === Surface.Snow ? 1 : ride.surface === Surface.Slush ? 0.75 : 0, bare = snowy > 0 ? 0 : 1, half = ride.surface === Surface.Slush ? off * 0.16 : 0;
+      const amounts = { snow: off * snowy, dust: off * dry * dusty * bare, stones: off * dry * bare * Math.min(1, 0.25 + w.slip), mud: half + off * Math.max(0, wet * 1.4 - 0.4), slurry: off * (mire ? 0.7 + Math.min(0.3, depth * 4) : Math.max(0, wet - 0.6)) };
       const foot = { x: w.position.x, y: w.position.y - 0.33, z: w.position.z };
       for (const kind of KINDS) {
         const e = world.find(`fx/${kind}/${WHEELS[i]!}`)!;
         must(world.set(e, og.Transform, { position: foot, quaternion: thrown }));
-        must(world.set(e, og.ParticleSystem, { emission: amounts[kind] }));
+        must(world.set(e, og.ParticleSystem, { emission: amounts[kind], opacity: kind === "dust" ? ride.haze : 1 }));
       }
     });
   },
