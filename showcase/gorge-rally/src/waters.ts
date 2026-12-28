@@ -31,10 +31,10 @@ export function startPools(world: World): void {
   const positions: number[] = [], indices: number[] = [];
   for (let d = from; d <= to; d += 4) {
     const p = pointAt(world, d), h = headingAt(world, d), k = positions.length / 3;
-    for (const side of [-6, 6]) positions.push(p.x + Math.cos(h) * side - middle.x, 0, p.z - Math.sin(h) * side - middle.z);
+    for (const side of [-7.5, 7.5]) positions.push(p.x + Math.cos(h) * side - middle.x, 0, p.z - Math.sin(h) * side - middle.z);
     if (d + 4 <= to) indices.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
   }
   const pools = must(world.spawn({ name: "pools", position: { x: middle.x, y: level, z: middle.z } }));
-  must(world.insert(pools, og.Water, { medium: "murky", depth: 0.2, caustics: 0, foamAmount: 0.8, foam: { r: 0.2, g: 0.14, b: 0.085 } }));
+  must(world.insert(pools, og.Water, { medium: "muddy", depth: 0.2, caustics: 0, foamAmount: 0.8, foam: { r: 0.2, g: 0.14, b: 0.085 } }));
   must(world.insert(pools, og.Lake, { exposure: 0, seep: 0.2, geometry: sheet(world, positions, indices) }));
 }
