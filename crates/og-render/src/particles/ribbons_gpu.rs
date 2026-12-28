@@ -65,7 +65,8 @@ struct StyleGpu {
     width_keys: u32,
     color_keys: u32,
     tile: f32,
-    textured: u32,
+    /// Every point's [`StripPoint::flags`].
+    flags: u32,
     pad: [u32; 2],
     width: [[f32; 4]; MAX_CURVE_KEYS],
     color_t: [[f32; 4]; MAX_CURVE_KEYS / 4],
@@ -83,7 +84,10 @@ impl StyleGpu {
                 crate::ribbons::RibbonUv::Stretch => 0.0,
                 crate::ribbons::RibbonUv::Tile { length } => length.max(1e-6),
             },
-            textured: u32::from(style.texture.is_some()),
+            flags: crate::ribbons::point_flags(
+                style.texture,
+                crate::ribbons::StripLook::weight(style.look, style.effect, materials),
+            ),
             pad: [0; 2],
             width: [[0.0; 4]; MAX_CURVE_KEYS],
             color_t: [[0.0; 4]; MAX_CURVE_KEYS / 4],
