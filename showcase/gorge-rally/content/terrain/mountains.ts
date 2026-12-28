@@ -11,7 +11,7 @@ const TUSSOCK = 0, ROCK = 1, SCREE = 2, BUSH = 3, SNOW = 4;
 // and down the gullies that hold it. Drawn only: nobody drives there.
 export default file.terrain({
   collision: false,
-  source: { kind: "image", source: "assets/terrain/mountains.png", height: [452, 3731] },
+  source: { kind: "image", source: "assets/terrain/mountains.png", height: [449, 3731] },
   generate: {
     size: MOUNTAINS.size, columns: 1281, rows: 1601, seed: 9,
     stages: [
@@ -20,6 +20,12 @@ export default file.terrain({
         kind: "edit",
         mask: { areas: [{ kind: "polygon", points: HEAD }], falloff: 40, breakup: { reach: 900, wavelength: 190, octaves: 6, stretch: 1.6, azimuth: WIND, seed: 3 }, maxHeight: 900, heightFade: 260, maxSlope: 33, slopeFade: 9 },
         edits: [{ kind: "paint", layer: SNOW, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 20000 } }],
+      },
+      // The wind has stripped the steepest sides of the moraine there to its stones.
+      {
+        kind: "edit",
+        mask: { areas: [{ kind: "polygon", points: HEAD }], breakup: { reach: 500, wavelength: 110, octaves: 6, stretch: 1.6, azimuth: WIND, seed: 6 }, maxHeight: 1000, heightFade: 100, minSlope: 32, slopeFade: 7 },
+        edits: [{ kind: "paint", layer: SCREE, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 20000 } }],
       },
       {
         kind: "materials", convexity: 90, breakup: { wavelength: 420, octaves: 7 },
@@ -40,6 +46,6 @@ export default file.terrain({
     { albedo: ref("base/ground/rock"), normal: ref("base/ground/rock-normal"), color: [0.8, 0.82, 0.86], roughness: 0.88, tile: 70, triplanar: true, normalStrength: 1.6, macroRelief: 0.8, bedding: 18 },
     { albedo: ref("base/ground/scree"), normal: ref("base/ground/scree-normal"), color: [0.85, 0.86, 0.88], roughness: 0.94, tile: 30, macroRelief: 0.6 },
     { albedo: ref("base/ground/crag"), normal: ref("base/ground/crag-normal"), color: [0.62, 0.7, 0.62], roughness: 0.95, tile: 80, macroRelief: 0.6, macroTint: 0.6 },
-    { color: [0.8, 0.88, 0.95], roughness: 0.62, tile: 30, macroRelief: 0.5, macroTint: 0.15 },
+    { albedo: ref("base/ground/firn"), normal: ref("base/ground/firn-normal"), roughness: 0.7, tile: 42, antiTiling: 0, normalStrength: 1.8, macroRelief: 1, macroTint: 0.15 },
   ],
 });

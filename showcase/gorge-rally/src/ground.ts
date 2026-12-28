@@ -62,17 +62,14 @@ export function startGround(world: World): Entity {
   blades("lupins", { layers: bit(COBBLE), densityMap: grows, waterDepthMax: -0.15, seed: 12, patchSize: 13, patchThreshold: 0.64 }, cards("lupin", 0.95, 0.5, { density: 3, heightVariation: 0.5 }));
   blades("lupins-out", { ...open, seed: 14, patchSize: 24, patchThreshold: 0.7 }, cards("lupin", 0.9, 0.5, { density: 1.8, heightVariation: 0.5 }));
 
-  // What stands taller than the snow is deep: bleached tussock in the lee of a stone, and the stones.
+  // What stands taller than the snow is deep: bleached tussock.
   const snowed = { layers: bit(FIRN, THAW), densityMap: grows, waterDepthMax: 0 };
-  const bleached = { ...tuft, heightMap: 0, heightVariation: 0.9, tufts: 0.6, lean: 0.75, dryness: 0.9, baseColor: { r: 0.2, g: 0.15, b: 0.07 }, tipColor: { r: 0.46, g: 0.38, b: 0.21 }, dryColor: { r: 0.56, g: 0.47, b: 0.29 } };
-  blades("snow-tussock", { ...snowed, seed: 31, patchSize: 11, patchThreshold: 0.6 }, { ...bleached, density: 260, height: 0.75, clumpSize: 1.3 });
-  blades("snow-grass", { ...snowed, seed: 37, patchSize: 4, patchThreshold: 0.62 }, { ...bleached, density: 150, height: 0.3, clumpSize: 0.45, tufts: 0.4 });
+  blades("snow-tussock", { ...snowed, seed: 31, patchSize: 11, patchThreshold: 0.67 }, { ...tuft, heightMap: 0, density: 70, height: 0.75, heightVariation: 0.9, width: 0.016, clumpSize: 1.3, tufts: 0.8, lean: 0.75, dryness: 0.9, baseColor: { r: 0.2, g: 0.15, b: 0.07 }, tipColor: { r: 0.46, g: 0.38, b: 0.21 }, dryColor: { r: 0.56, g: 0.47, b: 0.29 } });
 
   const geometry = must(og.render.rockGeometry(world, { seed: 21 }));
   const material = must(og.render.standardMaterial(world, { color: { r: 0.24, g: 0.235, b: 0.225 }, roughness: 0.9 }));
   const cobbles = cover("cobbles", { layers: bit(COBBLE, SCREE), seed: 21, minScale: 0.05, maxScale: 0.4, scaleSkew: 1.6, scaleJitter: 0.3, tilt: 25, align: 0.7, sink: 0.22 });
   must(world.insert(cobbles, og.CoverMesh, { geometry, material, density: 3.4 }));
-  must(world.insert(cover("snow-stones", { ...snowed, seed: 33, patchSize: 9, patchThreshold: 0.55, minScale: 0.08, maxScale: 0.75, scaleSkew: 2, scaleJitter: 0.35, tilt: 25, align: 0.6, sink: 0.3 }), og.CoverMesh, { geometry, material, density: 0.55 }));
   // Stones the wheels have thrown lie where the ground is loose, none in the packed lines.
   const pebble = must(og.render.standardMaterial(world, { color: { r: 0.3, g: 0.285, b: 0.26 }, roughness: 0.92 }));
   const stones = cover("stones", { layers: bit(TRACK, LOOSE), seed: 23, minScale: 0.012, maxScale: 0.065, scaleSkew: 1.7, scaleJitter: 0.3, tilt: 40, align: 0.5, sink: 0.2, colorVariation: 0.45 });
