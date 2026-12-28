@@ -721,3 +721,66 @@ fn the_ground_takes_the_colour_of_each_of_fifteen_covers_from_afar() {
     assert!(alone > 1.5, "{alone}: a red meadow colours its ground");
     assert!((last / alone - 1.0).abs() < 0.03, "{last} against {alone}");
 }
+
+#[test]
+#[ignore = "requires GPU"]
+fn exposed_soil_among_blades_is_lit_as_ground() {
+    use og_render::{Background, Camera, Exposure, RenderTarget, TerrainLayer};
+    let mut renderer = og_render::Renderer::new_blocking(&og_render::RenderDesc {
+        width: 128,
+        height: 128,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut brightest = |expose_soil: bool| {
+        let mut scene = RenderScene::new();
+        let ground = scene.add_terrain(TerrainData::flat(Vec2::splat(64.0), 65, 65));
+        scene.world.terrains.push(Terrain {
+            layers: vec![TerrainLayer {
+                color: Vec3::new(0.08, 0.2, 0.04),
+                roughness: 1.0,
+                ..Default::default()
+            }],
+            expose_soil,
+            ..Terrain::new(ground)
+        });
+        scene.world.grass = vec![og_render::GrassDraw {
+            terrain: 0,
+            grass: og_render::Grass {
+                layers: 0,
+                density: 300.0,
+                ..Default::default()
+            },
+        }];
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 2.0, 0.0),
+            target: Vec3::ZERO,
+            up: Vec3::Z,
+            exposure: Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.atmosphere.fog = None;
+        scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+        scene.lighting.environment.intensity = 0.0;
+        let light = &mut scene.lighting.light;
+        light.direction_to_light = Vec3::Y;
+        light.color = Vec3::ONE;
+        light.intensity = 2.0;
+        scene.look.post.tonemap = og_render::Tonemap::None;
+        scene.look.post.bloom = None;
+        scene.look.post.gi = None;
+        for _ in 0..12 {
+            scene.frame.tick += 1;
+            renderer
+                .render_capture(&scene, &RenderTarget::Offscreen)
+                .expect("render");
+        }
+        let image = renderer.read_offscreen().expect("capture");
+        let pixels = image.pixels.as_chunks::<4>().0.iter();
+        pixels.flat_map(|p| [p[0], p[1], p[2]]).max().unwrap()
+    };
+    let (covered, exposed) = (brightest(false), brightest(true));
+    println!("covered {covered}, exposed {exposed}");
+    assert!(covered > 20, "{covered}: nothing is lit");
+    assert!(exposed < 230, "{exposed} against {covered}");
+}

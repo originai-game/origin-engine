@@ -132,8 +132,9 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   }
   let grain = grad_noise2_deriv(at / 0.7, 0x9a3u) * (1.0 - smoothstep(0.3, 1.5, footprint));
   // Between the blades lie their own dead leaves and the soil, darker and
-  // browner than the green tips the whole shows from afar.
-  let thatch = cover_view.look.x * blades / max(low, 1e-6) * (1.0 - meadow_far(dist, cover_view.info.z));
+  // browner than the green tips the whole shows from afar. (Exposed soil has
+  // blades and no cover drawn under them: `low` is less than `blades` there.)
+  let thatch = cover_view.look.x * min(blades / max(low, 1e-6), 1.0) * (1.0 - meadow_far(dist, cover_view.info.z));
   var lying = SoilDetail();
   if (thatch > 0.0 && footprint < 0.16) { lying = soil_detail(at, footprint, blades); }
   // Dead blades from rotten, near the soil's own tone, to this year's straw.
