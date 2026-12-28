@@ -22,7 +22,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { engineFile } from "../node/build.ts";
+import { bundleGame, engineFile } from "../node/build.ts";
 import { readProject } from "../node/project.ts";
 
 declare const Bun: {
@@ -31,6 +31,7 @@ declare const Bun: {
     target: string;
     format: string;
     external?: string[];
+    define?: Record<string, string>;
     plugins?: unknown[];
   }): Promise<{ success: boolean; logs: unknown[]; outputs: Array<{ text(): Promise<string> }> }>;
   spawnSync(cmd: string[], o: { stdout: "inherit"; stderr: "inherit" }): { exitCode: number };
@@ -42,7 +43,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 export async function bundle(game: string, driver: string, target: "node" | "hermes", out: string, provider?: string): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "og-bundle-"));
   const entry = join(dir, "entry.ts");
-  const imports = [`import game from ${JSON.stringify(resolve(game))};`, `import { main } from ${JSON.stringify(resolve(driver))};`];
+  // The game as every build compiles it (its TSX, string tables and og.assert
+  // sites), importing the engine's modules, which it then shares with the driver.
+  const built = await bundleGame(game, join(dir, "game.js"), "native", true);
+  if (!built.ok) throw new Error(built.reason);
+  // The driver first, and the runtime with it, as on every host: the engine's
+  // modules import each other, and the interface's cannot be the first to start.
+  const imports = [`import { main } from ${JSON.stringify(resolve(driver))};`, `import game from ${JSON.stringify(built.out)};`];
   if (provider) imports.push(`import provider from ${JSON.stringify(resolve(provider))};`);
   writeFileSync(entry, `${imports.join("\n")}\nmain(game${provider ? ", provider" : ""});\n`);
   const r = await Bun.build({
@@ -51,6 +58,8 @@ export async function bundle(game: string, driver: string, target: "node" | "her
     format: target === "node" ? "esm" : "iife",
     // The addon's loader is node's; Hermes has none.
     external: target === "node" ? ["*.node"] : [],
+    // A classic script has no import.meta: the one bundle's URL is any fixed name.
+    ...(target === "hermes" ? { define: { "import.meta.url": '"og:game"' } } : {}),
     plugins: [{
       name: "origin-engine",
       setup(build: { onResolve(o: { filter: RegExp }, f: (a: { path: string }) => { path: string }): void }) {
