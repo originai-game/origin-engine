@@ -3,11 +3,12 @@
 use super::super::bend::{self, Bend, Shape};
 use super::super::parts::{Expression, Part};
 use super::super::suit::heaviest;
+use super::crease::{Corner, Creases, Folds, Point, Uneven, bake, sunk};
 use super::fit::{Body, Clad, Hang, mix, smooth};
 use super::layer::Layer;
 use super::{Bottom, Garment, GarmentKind, Top, Worn};
 use crate::generators::{finish, normalize, vertex_normals};
-use glam::DVec3;
+use glam::{DMat3, DVec3};
 use og_core::math::double::{atan2, cos, exp, ln, sin};
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
@@ -41,6 +42,11 @@ const THIGHS: [(f64, f64); 15] = [
     (110.0, 5.0),
     (125.0, 10.0),
 ];
+
+/// Texels a side of the map of a garment's creases, and the cloth kept free
+/// round each piece of it, in metres.
+const TEXELS: u32 = 1024;
+const APART: f64 = 0.012;
 
 /// A vertex as shares of the body's.
 type Row = Vec<(u32, f64)>;
@@ -410,12 +416,15 @@ pub(super) struct Piece {
     name: String,
     legs: bool,
     vertices: Vec<Vertex>,
+    /// The cloth without its folds under the first of the vertices: the rest
+    /// are the turned edges'.
+    laid: Vec<Smooth>,
+    folds: Folds,
     /// Its cloth and its bands.
     faces: [Vec<[u32; 3]>; 2],
     /// The cylinders its cloth is unrolled from: a point, a direction and a
     /// radius for the trunk, the left limb and the right.
     rolls: [(DVec3, DVec3, f64); 3],
-    tile: f64,
     joints: Vec<[u16; 4]>,
     weights: Vec<[f32; 4]>,
     bends: Vec<Bend>,
@@ -500,8 +509,58 @@ pub(super) fn garment(b: &Body<'_>, g: &Garment) -> Result<Laid, String> {
         trim.extend(sheet.split(&mut field));
     }
     let edges = openings(&sheet);
+    // Its folds, first where the finer cloth is pressed most.
+    let limbs = if pattern.legs { &b.legs } else { &b.arms };
+    let over = vertex_normals(&pattern.at, b.faces.as_flattened());
+    let space: Vec<f64> = (0..n)
+        .map(|i| (pattern.at[i] - b.over[i]).dot(over[i]).max(0.0))
+        .collect();
+    // As og.Garment takes it: from the lowest point, a share of the height.
+    let (low, high) = (sheet.at.iter().zip(&edges))
+        .filter(|(_, e)| least(e) >= 0.0)
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), (p, _)| {
+            (a.min(p.y), b.max(p.y))
+        });
+    let swings = low + (0.4 * (high - low)).min(0.24);
+    let press = Press::new(b, &pattern, swings, g.seed);
+    let all: Vec<[u32; 3]> = sheet.faces.iter().chain(&trim).copied().collect();
+    let normals = vertex_normals(&sheet.at, all.as_flattened());
+    let pressed: Vec<Pressed> = (sheet.rows.iter().zip(&sheet.at).zip(&normals).zip(&edges))
+        .map(|(((row, p), out), e)| {
+            let of = |v: &[f64]| row.iter().map(|&(i, w)| v[i as usize] * w).sum::<f64>();
+            press.at(*p, *out, [of(&limbs[0]), of(&limbs[1])], of(&space), e)
+        })
+        .collect();
+    let points: Vec<Point> = (sheet.at.iter().zip(&normals).zip(&pressed))
+        .map(|((at, out), p)| Point {
+            at: *at,
+            out: *out,
+            excess: p.excess,
+        })
+        .collect();
+    let folds = Folds::lay(&points, stiffness(g), g.seed);
+    let folded = |p: DVec3, out: DVec3, own: &Pressed| {
+        out * sunk(folds.wide(p, out) * (1.0 - own.held) * own.bent, own.deep)
+    };
+    let laid: Vec<Smooth> = (sheet.at.iter().zip(&normals).zip(&pressed))
+        .map(|((at, out), p)| Smooth {
+            at: *at,
+            out: *out,
+            deep: p.deep,
+            held: p.held,
+        })
+        .collect();
+    for (p, l) in sheet
+        .at
+        .iter_mut()
+        .zip(&laid)
+        .zip(&pressed)
+        .map(|((p, l), o)| (p, (l, o)))
+    {
+        *p += folded(l.0.at, l.0.out, l.1);
+    }
     let vertices = sew(&mut sheet, &mut trim, &edges, &pattern.bands, g.thickness);
-    let limb = if pattern.legs { &b.legs } else { &b.arms };
+    let limb = limbs;
     let roll = |from: DVec3, way: DVec3, share: &dyn Fn(usize) -> f64| {
         let (mut sum, mut all) = (0.0, 0.0);
         for i in (0..n).filter(|&i| inside[i] > 0.0 && share(i) > 0.5) {
@@ -528,14 +587,31 @@ pub(super) fn garment(b: &Body<'_>, g: &Garment) -> Result<Laid, String> {
         name: g.name.clone(),
         legs: pattern.legs,
         vertices,
+        laid,
+        folds,
         faces: [sheet.faces, trim],
         rolls: [roll(middle, DVec3::Y, &core), along(0), along(1)],
-        tile: g.tile,
         joints,
         weights,
         bends,
         shapes,
     };
+    // What is worn over it lies on its folds.
+    let folded_at = (0..n)
+        .map(|i| {
+            let (p, out) = (pattern.at[i], over[i]);
+            if inside[i] <= 0.0 {
+                return p;
+            }
+            let e = (pattern.openings)(p, arm[i]);
+            let own = press.at(p, out, [limbs[0][i], limbs[1][i]], space[i], &e);
+            p + out
+                * sunk(
+                    piece.folds.wide(p, out) * (1.0 - own.held) * own.bent,
+                    own.deep,
+                )
+        })
+        .collect();
     // Ahead a hem rides up to the crease of a folded thigh.
     let crease = b.head("LeftUpLeg").y;
     let rides = |i: usize| {
@@ -547,8 +623,171 @@ pub(super) fn garment(b: &Body<'_>, g: &Garment) -> Result<Laid, String> {
         piece,
         hidden,
         covers: inside.iter().map(|d| *d > 0.0).collect(),
-        at: pattern.at,
+        at: folded_at,
     })
+}
+
+/// How stiff a garment's cloth is where its item does not say: twice as thick
+/// folds near twice as wide, and what hangs straight holds its shape.
+fn stiffness(g: &Garment) -> f64 {
+    let hang = match &g.kind {
+        GarmentKind::Top(t) => t.hang,
+        GarmentKind::Bottom(t) => t.hang,
+        GarmentKind::Shoes(_) => 1.0,
+    };
+    let usual = 0.27 + 0.45 * ln(g.thickness / 0.0009) + 0.2 * (hang - 0.85);
+    g.stiffness.unwrap_or(usual).clamp(0.0, 1.0)
+}
+
+/// Where the body leaves cloth more than it needs, and what holds it.
+struct Press<'a> {
+    pattern: &'a Pattern<'a>,
+    /// Each limb's top, bend and end, the left first.
+    ends: [[DVec3; 3]; 2],
+    crotch: f64,
+    armpit: f64,
+    waist: f64,
+    /// Up to this height the cloth can swing (og.Garment).
+    swings: f64,
+    vary: Uneven,
+    slant: Uneven,
+}
+
+/// What of it a point of the cloth has.
+#[derive(Clone, Copy)]
+struct Pressed {
+    excess: DMat3,
+    /// How far it can sink, in metres, and how firmly it is held, 0 to 1.
+    deep: f64,
+    held: f64,
+    /// How much of its folds the mesh takes, 0 to 1: what can swing starts
+    /// smooth, for the lengths it keeps are the mesh's. Light shows the rest.
+    bent: f64,
+}
+
+impl<'a> Press<'a> {
+    fn new(b: &Body<'_>, pattern: &'a Pattern<'a>, swings: f64, seed: u64) -> Self {
+        let names = if pattern.legs {
+            ["UpLeg", "Leg", "Foot"]
+        } else {
+            ["Arm", "ForeArm", "Hand"]
+        };
+        Self {
+            pattern,
+            ends: ["Left", "Right"].map(|s| names.map(|n| b.head(&format!("{s}{n}")))),
+            crotch: b.crotch,
+            armpit: b.armpit,
+            waist: b.waist,
+            swings,
+            vary: Uneven::new(seed ^ 0xA5, 0.23),
+            slant: Uneven::new(seed ^ 0x5A, 0.35),
+        }
+    }
+
+    /// At `p`, which faces `n`, with these `shares` of the limbs, so much
+    /// `space` over what is under it and so far from the openings.
+    fn at(&self, p: DVec3, n: DVec3, shares: [f64; 2], space: f64, e: &Edges) -> Pressed {
+        let near = |x: f64, wide: f64| exp(-(x / wide) * (x / wide));
+        let mut sum = DMat3::ZERO;
+        // Folds run across `way`; one that slants winds round a limb.
+        let mut add = |way: DVec3, by: f64| {
+            let d = normalize(way - n * way.dot(n));
+            sum += DMat3::from_cols(d * d.x, d * d.y, d * d.z) * by.max(0.0);
+        };
+        // Folds that run out from a point where cloth is gathered or pulled.
+        let from = |c: DVec3| normalize(n.cross(p - c));
+        let side = usize::from(p.x < 0.0);
+        let limb = smooth((shares[side] - 0.2) / 0.6);
+        let trunk = 1.0 - limb;
+        let [top, bend, end] = self.ends[side];
+        let whole = (end - top).length();
+        let way = (end - top) / whole;
+        let along = (p - top).dot(way);
+        let joint = (bend - top).length();
+        let slant = self.slant.at(p);
+        let turned = way + normalize(n.cross(way)) * (0.55 * slant);
+        let wound = way + normalize(n.cross(way)) * (0.9 * slant);
+        let round = DVec3::Y.cross(n);
+        // An elbow folds ahead, a knee behind.
+        let ahead = n.z * if self.pattern.legs { -1.0 } else { 1.0 };
+        let inner = 0.35 + 0.65 * smooth(0.5 + 0.7 * ahead);
+        if self.pattern.legs {
+            // Down the shin it hangs; it gathers behind the knee and on the
+            // foot, aslant and more on one side.
+            let thigh = 1.0 - smooth((along - joint + 0.12) / 0.12);
+            add(turned, limb * mix(0.0045, 0.018, thigh));
+            add(
+                wound,
+                limb * 0.34 * near(along - joint, 0.055) * inner * inner,
+            );
+            // Cloth longer than the leg stacks on the foot.
+            let low = smooth((along / whole - 0.7) / 0.2);
+            let instep = 0.45 + 0.55 * smooth(0.5 + 0.7 * n.z);
+            add(wound, limb * 0.38 * near(e[0], 0.06) * low * instep);
+            let crotch = DVec3::new(0.0, self.crotch, p.z);
+            let far = (p - crotch).length();
+            add(from(crotch), 0.09 * near(far, 0.15));
+            let beside = crotch + DVec3::new(p.x.signum() * 0.09, 0.02, 0.0);
+            add(from(beside), 0.05 * near(far, 0.26));
+            add(round, trunk * 0.035 * near(e[2], 0.12));
+        } else {
+            add(turned, limb * 0.024);
+            add(way, limb * 0.15 * near(along - joint, 0.07) * inner);
+            add(way, limb * 0.08 * near(e[1], 0.08));
+            let pit = DVec3::new(top.x * 0.92, self.armpit + 0.015, top.z);
+            let far = (p - pit).length();
+            add(from(pit), 0.10 * near(far, 0.08) + 0.014 * near(far, 0.2));
+            // The chest and the back hang from the shoulders' points.
+            let point = DVec3::new(top.x * 0.8, top.y + 0.03, p.z);
+            let far = (p - point).length();
+            add(
+                from(point),
+                trunk * 0.011 * (near(far, 0.34) - near(far, 0.12)),
+            );
+            // It settles at the waist, more at the sides than ahead.
+            let sides = 0.55 + 0.45 * n.x.abs();
+            let low = near(p.y - self.waist, 0.09);
+            add(DVec3::Y + round * (0.7 * slant), trunk * 0.05 * sides * low);
+            // Below it falls in upright folds.
+            add(
+                round,
+                trunk * 0.03 * smooth((self.waist + 0.05 - p.y) / 0.2),
+            );
+        }
+        let some = (0.75 + 0.75 * self.vary.at(p)).max(0.1);
+        // Cloth that lies close has nothing to fold.
+        let loose = smooth((space - 0.003) / 0.014);
+        let stitched = (0..3).map(|k| {
+            let (band, neck) = (self.pattern.bands[k], k == 2);
+            if band > 0.0 {
+                (if neck { 1.0 } else { 0.8 }) * (1.0 - smooth((e[k] - band * 0.6) / 0.02))
+            } else if neck {
+                1.0 - smooth(e[k] / 0.03)
+            } else {
+                0.0
+            }
+        });
+        let bent = smooth((p.y - self.swings) / 0.12);
+        Pressed {
+            excess: sum * (some * mix(0.06, 1.0, loose)),
+            deep: (space - 0.002).max(0.0),
+            held: stitched.fold(0.0, f64::max),
+            bent: if self.pattern.legs {
+                bent
+            } else {
+                mix(bent, 1.0, limb)
+            },
+        }
+    }
+}
+
+/// The smooth cloth under a vertex.
+#[derive(Clone, Copy)]
+struct Smooth {
+    at: DVec3,
+    out: DVec3,
+    deep: f64,
+    held: f64,
 }
 
 /// The sheet's vertices with their normals, its bands raised and its edges
@@ -623,6 +862,43 @@ fn sew(
     out
 }
 
+/// Where the pieces of unrolled cloth, by their rolls, go on one square, and
+/// its side in metres: the limbs under the trunk or beside it.
+fn spread(corners: impl Iterator<Item = (usize, [f64; 2])>) -> ([[f64; 2]; 3], f64) {
+    let mut low = [[f64::INFINITY; 2]; 3];
+    let mut high = [[f64::NEG_INFINITY; 2]; 3];
+    for (roll, uv) in corners {
+        for k in 0..2 {
+            low[roll][k] = low[roll][k].min(uv[k]);
+            high[roll][k] = high[roll][k].max(uv[k]);
+        }
+    }
+    let size = [0, 1, 2].map(|r| [0, 1].map(|k| (high[r][k] - low[r][k]).max(0.0) + 2.0 * APART));
+    let [t, l, r] = size;
+    let under = [[0.0, 0.0], [0.0, t[1]], [l[0], t[1]]];
+    let beside = [[0.0, 0.0], [t[0], 0.0], [t[0], l[1]]];
+    let side = |at: &[[f64; 2]; 3]| {
+        let ends = at.iter().zip([t, l, r]);
+        ends.flat_map(|(a, s)| [a[0] + s[0], a[1] + s[1]])
+            .fold(0.0, f64::max)
+    };
+    let at = if side(&under) <= side(&beside) {
+        under
+    } else {
+        beside
+    };
+    let from = [0, 1, 2].map(|r| {
+        [0, 1].map(|k| {
+            if low[r][k].is_finite() {
+                at[r][k] + APART - low[r][k]
+            } else {
+                0.0
+            }
+        })
+    });
+    (from, side(&at))
+}
+
 impl Piece {
     /// Leaves out what lies wholly under later cloth.
     pub fn hide(&mut self, hidden: &[bool]) {
@@ -647,7 +923,7 @@ impl Piece {
             turn -= (turn - near).round();
         }
         let across = turn * TAU * radius;
-        (turn, [across / self.tile, -o.dot(way) / self.tile])
+        (turn, [across, -o.dot(way)])
     }
 
     pub fn finish(self, b: &Body<'_>) -> Worn {
@@ -682,30 +958,69 @@ impl Piece {
             let row = &self.vertices[i as usize].row;
             row.iter().map(|&(i, w)| limbs[k][i as usize] * w).sum()
         };
-        let parts = [("cloth", &self.faces[0]), ("trim", &self.faces[1])]
+        // Each part's corners on the unrolled cloth, in metres, by the roll.
+        let corners = [0, 1].map(|k| {
+            let mut corners: Vec<(u32, usize, [f64; 2])> = Vec::new();
+            for t in &self.faces[k] {
+                let own = |k| t.iter().map(|&i| limb(i, k)).sum::<f64>() / 3.0;
+                let roll = (0..2).find(|&k| own(k) > 0.5).map_or(0, |k| k + 1);
+                let (near, uv) = self.unrolled(t[0], roll, None);
+                corners.push((t[0], roll, uv));
+                let rest = t[1..].iter();
+                corners.extend(rest.map(|&i| (i, roll, self.unrolled(i, roll, Some(near)).1)));
+            }
+            corners
+        });
+        let (from, span) = spread(corners.iter().flatten().map(|c| (c.1, c.2)));
+        let corners = corners.map(|own| {
+            own.into_iter()
+                .map(|(i, roll, uv)| {
+                    let to = from[roll];
+                    (i, roll, [0, 1].map(|k| (uv[k] + to[k]) / span))
+                })
+                .collect::<Vec<_>>()
+        });
+        let creases = (!self.folds.none()).then(|| self.creases(&corners, span));
+        let parts = ["cloth", "trim"]
             .into_iter()
-            .filter(|(_, f)| !f.is_empty())
-            .map(|(name, faces)| {
-                let mut corners = Vec::with_capacity(faces.len() * 3);
-                for t in faces {
-                    let own = |k| t.iter().map(|&i| limb(i, k)).sum::<f64>() / 3.0;
-                    let roll = (0..2).find(|&k| own(k) > 0.5).map_or(0, |k| k + 1);
-                    let (near, uv) = self.unrolled(t[0], roll, None);
-                    corners.push((t[0], uv));
-                    corners.extend(
-                        t[1..]
-                            .iter()
-                            .map(|&i| (i, self.unrolled(i, roll, Some(near)).1)),
-                    );
-                }
-                self.part(name, &corners, &kept)
+            .zip(&corners)
+            .filter(|(_, c)| !c.is_empty())
+            .map(|(name, c)| {
+                let c: Vec<(u32, [f64; 2])> = c.iter().map(|c| (c.0, c.2)).collect();
+                self.part(name, &c, &kept)
             })
             .collect();
         Worn {
             name: self.name.clone(),
             parts,
             bends,
+            span,
+            creases,
         }
+    }
+
+    fn creases(&self, corners: &[Vec<(u32, usize, [f64; 2])>; 2], span: f64) -> Creases {
+        let mut faces: Vec<[Corner; 3]> = Vec::new();
+        for t in corners.iter().flat_map(|c| c.as_chunks::<3>().0) {
+            // A turned edge takes its outer side's.
+            if t.iter().any(|c| c.0 as usize >= self.laid.len()) {
+                continue;
+            }
+            faces.push(t.map(|(i, roll, uv)| {
+                let (l, v) = (&self.laid[i as usize], &self.vertices[i as usize]);
+                let (from, way, _) = self.rolls[roll];
+                Corner {
+                    uv,
+                    laid: l.at,
+                    out: l.out,
+                    deep: l.deep,
+                    held: l.held,
+                    normal: v.normal,
+                    along: normalize(way.cross(l.at - from)),
+                }
+            }));
+        }
+        bake(&self.folds, &faces, TEXELS, span)
     }
 
     fn part(&self, name: &'static str, corners: &[(u32, [f64; 2])], shapes: &[&Shape]) -> Part {

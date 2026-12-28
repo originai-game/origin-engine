@@ -404,6 +404,10 @@ pub fn to_glb(
                 "minWidth": surface.min_width,
             });
         }
+        if let Some(d) = m.detail_normal {
+            j["extras"]["ogMaterial"]["detailNormalTexture"] =
+                json!({ "index": d.texture, "scale": d.scale, "repeat": d.repeat });
+        }
         materials.push(j);
     }
 

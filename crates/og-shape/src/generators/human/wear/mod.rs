@@ -9,6 +9,7 @@
 //! the wearer, so one description fits anyone.
 
 mod cloth;
+mod crease;
 mod drape;
 mod fit;
 mod layer;
@@ -18,6 +19,7 @@ use super::bend::Bend;
 use super::parts::Part;
 use super::suit::Suit;
 use super::{Model, Shaped};
+pub use crease::Creases;
 use fit::Body;
 
 /// How far round the body an opening of a [`Top`] for the neck lies.
@@ -106,6 +108,11 @@ pub struct Garment {
     /// The side of the square of cloth that a repeat of its maps covers, in
     /// metres.
     pub tile: f64,
+    /// How stiff the cloth is, 0 silk to 1 board, which has no folds; `None` as its thickness and
+    /// its hang tell.
+    pub stiffness: Option<f64>,
+    /// Which folds it has fallen into.
+    pub seed: u64,
 }
 
 /// A garment as its wearer has it on.
@@ -117,6 +124,11 @@ pub struct Worn {
     pub parts: Vec<Part>,
     /// The joints that weigh its own shapes as they bend.
     pub bends: Vec<Bend>,
+    /// The side of the square of cloth that its uvs unroll it on, in metres;
+    /// 0 for shoes, whose uvs are their maps' repeats.
+    pub span: f64,
+    /// The creases of its cloth over those uvs, where it has any.
+    pub creases: Option<Creases>,
 }
 
 impl Garment {
@@ -129,6 +141,9 @@ impl Garment {
         };
         within("thickness", self.thickness, 0.0003, 0.01)?;
         within("tile", self.tile, 0.005, 5.0)?;
+        if let Some(stiffness) = self.stiffness {
+            within("stiffness", stiffness, 0.0, 1.0)?;
+        }
         match &self.kind {
             GarmentKind::Top(t) => {
                 within("length", t.length, 0.0, 1.0)?;

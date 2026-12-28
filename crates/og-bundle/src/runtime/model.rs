@@ -301,6 +301,8 @@ pub struct CookedMaterial {
     pub base_color_texture: Option<usize>,
     pub metallic_roughness_texture: Option<usize>,
     pub normal_texture: Option<usize>,
+    /// The fine grain over it (`extras.ogMaterial.detailNormalTexture`).
+    pub detail_normal: Option<DetailNormal>,
     pub emissive_texture: Option<usize>,
     pub occlusion_texture: Option<usize>,
     /// The `KHR_materials_*` physical extensions (`present` 0 without any).
@@ -345,6 +347,7 @@ impl CookedMaterial {
             || self.leaf()
             || self.double_sided
             || self.snow > 0.0
+            || self.detail_normal.is_some()
             || self.grime > 0.0
             || self.stains > 0.0
             || self.stochastic > 0.0
@@ -1000,6 +1003,11 @@ impl CookedModel {
                 base_color_texture: tex(m.base_color_texture)?,
                 metallic_roughness_texture: tex(m.metallic_roughness_texture)?,
                 normal_texture: tex(m.normal_texture)?,
+                detail_normal: tex(m.detail_normal_texture)?.map(|texture| DetailNormal {
+                    texture,
+                    scale: m.detail_normal_scale,
+                    repeat: m.detail_repeat,
+                }),
                 emissive_texture: tex(m.emissive_texture)?,
                 occlusion_texture: tex(m.occlusion_texture)?,
                 physical: PhysicalExtensions {
@@ -1405,6 +1413,13 @@ impl CookedModel {
         m.stains = c.stains;
         m.stochastic = c.stochastic;
         c.surface.apply(&mut m);
+        if let Some(d) = c.detail_normal
+            && let Some(t) = textures.get(d.texture)
+        {
+            m.detailNormalMap = t.slot();
+            m.detailNormalScale = d.scale;
+            m.detailRepeat = d.repeat;
+        }
         m.set_uv_transforms(c.uv_transforms);
         m
     }

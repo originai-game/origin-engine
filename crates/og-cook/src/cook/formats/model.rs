@@ -695,6 +695,9 @@ fn load_source(
         if let Some(t) = m.emissive_texture() {
             multi_channel_images.insert(t.texture().source().index());
         }
+        if let Some(t) = detail_normal(&doc, &json, &m) {
+            multi_channel_images.insert(t.source().index());
+        }
         og_render_data::gltf::physical_extensions(&doc, &m, |t, _| {
             multi_channel_images.insert(t.source().index());
         });
@@ -822,6 +825,12 @@ fn load_source(
                 None,
             ),
             (
+                detail_normal(&doc, &json, &m).map(|t| (t, 0)),
+                kind::NORMAL,
+                None,
+                None,
+            ),
+            (
                 m.emissive_texture().map(|t| (t.texture(), t.tex_coord())),
                 kind::COLOR,
                 None,
@@ -890,6 +899,18 @@ fn load_source(
         segments: None,
         impostor: Default::default(),
     })
+}
+
+/// The fine normal map over the one of `m`
+/// ([`og_bundle::runtime::DetailNormal`]).
+fn detail_normal<'a>(
+    doc: &'a gltf::Document,
+    json: &serde_json::Value,
+    m: &gltf::Material<'_>,
+) -> Option<gltf::Texture<'a>> {
+    let own = &json["materials"][m.index()?]["extras"]["ogMaterial"];
+    let detail = og_bundle::runtime::DetailNormal::read(own)?;
+    doc.textures().nth(detail.texture)
 }
 
 /// `MSFT_lod`: per mesh, the meshes of its coarser levels in order, from
