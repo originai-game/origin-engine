@@ -19,8 +19,8 @@ struct CoverFieldView {
 // What covers the ground at a point, un-premultiplied: `ground` the low
 // cover's mean albedo (linear) and how much of the ground it covers,
 // `canopy` the trees' crowns over it likewise, the canopy's height (m),
-// how damp the ground is, how dry its cover, and how much it lies under
-// a canopy (0..1 each); where the canopy's copies end (m from the camera)
+// how damp the ground is and how much its blades' colour varies
+// (0..1 each); where the canopy's copies end (m from the camera)
 // and its crowns' depth over their radius; the share of the ground's
 // cover that is copies and where they end. All 0 where nothing grows or
 // past the field.
@@ -29,7 +29,7 @@ struct CoverSample {
   canopy: vec4<f32>,
   canopy_height: f32,
   moisture: f32,
-  dryness: f32,
+  varies: f32,
   root_sky: f32,
   canopy_reach: f32,
   crown_aspect: f32,
@@ -38,7 +38,8 @@ struct CoverSample {
 };
 
 // A texel's values, premultiplied: the ground and canopy, the aux
-// channels (canopy height × canopy, moisture, dryness, blade cover × root sky) and
+// channels (canopy height × canopy, moisture, blade cover × how much their
+// colour varies, blade cover × root sky) and
 // the far channels (the canopy's reach code and crowns' aspect / 8 ×
 // canopy, the copies' share × ground, their reach code × that).
 struct CoverTexel {
@@ -118,7 +119,7 @@ fn cover_at(xz: vec2<f32>) -> CoverSample {
   s.canopy = vec4<f32>(t.canopy.rgb / max(t.canopy.a, 1e-4), t.canopy.a);
   s.canopy_height = t.aux.x / max(t.canopy.a, 1e-4);
   s.moisture = t.aux.y;
-  s.dryness = t.aux.z;
+  s.varies = t.aux.z / max(t.ground.a, 1e-4);
   s.root_sky = t.aux.w;
   s.canopy_reach = cover_reach(t.far.x / max(t.canopy.a, 1e-4));
   s.crown_aspect = 8.0 * t.far.y / max(t.canopy.a, 1e-4);

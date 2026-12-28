@@ -321,3 +321,46 @@ fn worley3_periodic(p: vec3<f32>, period: vec3<i32>, seed: u32) -> f32 {
   }
   return sqrt(d1);
 }
+
+// How a meadow's grass stands from one spot to the next at world point `at`
+// (x, z), as much of it as a pixel spanning `footprint` metres resolves: x
+// how much taller and lighter (0: its mean), yz how x climbs along x and z,
+// gentler than it does where a mottle is under 2 m: tufts lean together.
+// Mottles of 8 m down to 40 cm, a tuft's, turned off each other. The blades
+// and the ground past them take it from here alike, so where the blades end
+// it goes on.
+fn sward_at(at: vec2<f32>, footprint: f32) -> vec3<f32> {
+  var o = vec3<f32>(0.0);
+  var period = 8.3;
+  var amount = 0.36;
+  var turn = vec2<f32>(0.83, 0.557763);
+  for (var j = 0u; j < 4u; j++) {
+    let seen = 1.0 - smoothstep(0.2, 0.55, footprint / period);
+    if (seen <= 0.0) { break; }
+    let q = vec2<f32>(turn.x * at.x - turn.y * at.y, turn.y * at.x + turn.x * at.y) / period;
+    let v = grad_noise2_deriv(q, 0x5c3u + j) * (seen * amount);
+    o += vec3<f32>(v.x, vec2<f32>(turn.x * v.y + turn.y * v.z, -turn.y * v.y + turn.x * v.z) / max(period, 1.8));
+    period *= 0.37;
+    amount *= 0.85;
+    turn = vec2<f32>(turn.x * 0.36 - turn.y * 0.932952, turn.y * 0.36 + turn.x * 0.932952);
+  }
+  return o;
+}
+
+// How much lighter `sward_at`'s x makes grass whose colour varies by `amount`
+// (0 to 1).
+fn sward_tone(rise: f32, amount: f32) -> f32 {
+  return 1.0 + 1.7 * amount * rise;
+}
+
+// How cured the ground's grass is at world point `at` (0 green, 1 straw),
+// `dryness` of it on average: drifts tens of metres across where the
+// ground is drier, softer patches a dozen metres across within them
+// (two octaves, turned off the world's axes), with no clump-sized spots:
+// dryness follows the ground, not the clumps. The blades' and the ground's
+// past them.
+fn grass_dry_share(at: vec2<f32>, dryness: f32) -> f32 {
+  let q = vec2<f32>(at.x * 0.8 - at.y * 0.6, at.x * 0.6 + at.y * 0.8) / 48.0;
+  let drift = 0.65 * value_noise2(q, 13) + 0.35 * value_noise2(q * 3.7, 71);
+  return min(dryness * 2.2 * smoothstep(0.3, 0.75, drift), 1.0);
+}

@@ -55,20 +55,8 @@ fn grass_clump(p: vec2<f32>, size: f32, seed: u32, first: vec2<i32>, into: vec2<
   return vec4<f32>(hash_to_unit(pcg(id ^ 0x5bd1e995u)), hash_to_unit(pcg(id ^ 0x1b873593u)), (q - centre) * size);
 }
 
-// How cured the ground's grass is at world point `at` (0 green, 1 straw),
-// `dryness` of it on average: drifts tens of metres across where the
-// ground is drier, softer patches a dozen metres across within them
-// (two octaves of the noise, turned off the world's axes), with no
-// clump-sized spots: dryness follows the ground, not the clumps.
-fn grass_dry_share(at: vec2<f32>, dryness: f32) -> f32 {
-  let q = at / 48.0;
-  let r = vec2<f32>(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8);
-  let drift = 0.65 * wind_noise(r + vec2<f32>(13.0, 71.0)) + 0.35 * wind_noise(r * 3.7 + vec2<f32>(5.0, 29.0));
-  return min(dryness * 2.2 * smoothstep(0.3, 0.75, drift), 1.0);
-}
-
 // How cured the blades of clump `clump` (its tint, 0..1) at `at` are: the
-// ground's (grass_dry_share), each clump a little more or less.
+// ground's (noise.wgsl grass_dry_share), each clump a little more or less.
 fn grass_dryness(at: vec2<f32>, dryness: f32, clump: f32) -> f32 {
   return clamp(grass_dry_share(at, dryness) * (0.75 + 0.5 * clump), 0.0, 1.0);
 }
