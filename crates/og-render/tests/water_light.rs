@@ -2,14 +2,16 @@
 //! against a path trace of a flat body over a black bed: photons followed
 //! through the same absorption, scattering and phase function, refracted
 //! and reflected at the surface by Fresnel's equations; that a surface is
-//! lit where it lies, not where the water it hides does; and that it mirrors
-//! as much where only what it reads of the mirror is drawn.
+//! lit where it lies, not where the water it hides does; that it mirrors
+//! as much where only what it reads of the mirror is drawn, and a crowd
+//! near and far.
 
 use glam::{Mat4, Vec2, Vec3};
 use og_render::wgpu::{self, util::DeviceExt};
 use og_render::{
-    Background, Camera, LakeForm, LakeOutline, Material, RenderDesc, RenderScene, RenderTarget,
-    Renderer, WaterBody, WaterForm, WaterOptics, WaterReflection, shapes,
+    Background, BakedClip, Camera, Crowd, CrowdImpostor, CrowdMember, CrowdPart, LakeForm,
+    LakeOutline, Material, RenderDesc, RenderScene, RenderTarget, Renderer, SkinData, WaterBody,
+    WaterForm, WaterOptics, WaterReflection, shapes,
 };
 
 /// Absorption and scattering (1/m), the sun's and the view's cosines from
@@ -396,4 +398,98 @@ fn a_board_dry_in_a_trough_has_no_caustics() {
     let (under, dry) = (lit(-1.0), lit(0.8));
     assert!(under > 20, "under the water: {under}");
     assert!(dry <= 2, "out of it: {dry}");
+}
+
+/// Each of two lakes mirrors the crowd on its far shore, its members drawn
+/// as meshes or, far off, as their cards.
+#[test]
+#[ignore = "requires GPU"]
+fn each_lake_mirrors_a_crowd_near_and_far() {
+    const SIDE: u32 = 256;
+    let shown = |crowd: Option<f32>| {
+        let mut scene = RenderScene::new();
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 2.0, 9.0),
+            target: Vec3::new(0.0, 0.5, -10.0),
+            exposure: og_render::Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.lighting.environment.background = Background::Color(Vec3::splat(0.3));
+        scene.lighting.light.cast_shadows = false;
+        scene.look.post.bloom = None;
+        scene.look.post.ssr = None;
+        if let Some(lod_bias) = crowd {
+            let man = shapes::cuboid(Vec3::new(0.6, 2.0, 0.6));
+            let skin = SkinData {
+                joints: vec![[0; 4]; man.vertices.len()],
+                weights: vec![[1.0, 0.0, 0.0, 0.0]; man.vertices.len()],
+            };
+            let man = scene.add_skinned_mesh(man, skin);
+            let red = scene.add_material(Material {
+                base_color: [1.0, 0.05, 0.05, 1.0],
+                ..Default::default()
+            });
+            let mut still = BakedClip {
+                joints: 1,
+                ..Default::default()
+            };
+            still.frames = [Mat4::IDENTITY; 2].into();
+            scene.objects.baked_clips.push(still);
+            scene.objects.crowds.push(Crowd {
+                parts: vec![CrowdPart {
+                    levels: vec![man],
+                    material: red,
+                    level_materials: Vec::new(),
+                }],
+                radius: 1.1,
+                lod_bias,
+                impostor: Some(CrowdImpostor::default()),
+                members: (0..12)
+                    .map(|i| Vec3::new(i as f32 * 1.4 - 7.7, 1.5, -12.0))
+                    .map(|at| CrowdMember::new(Mat4::from_translation(at), 0, 0.0))
+                    .collect(),
+                ..Default::default()
+            });
+        }
+        let mut calm = LakeForm {
+            outline: LakeOutline::Rect(Vec2::new(9.0, 14.0)),
+            ..Default::default()
+        };
+        calm.exposure = 0.0;
+        let lake = |x: f32, y: f32| WaterBody {
+            transform: Mat4::from_translation(Vec3::new(x, y, -4.0)),
+            reflection: WaterReflection::Planar,
+            form: WaterForm::Lake(calm.clone()),
+            ..Default::default()
+        };
+        scene.world.water = vec![lake(-5.0, 0.0), lake(5.0, 0.2)];
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: SIDE,
+            height: SIDE,
+            planar_reflections: 2,
+            ..Default::default()
+        })
+        .expect("a GPU adapter");
+        for _ in 0..48 {
+            scene.frame.tick += 1;
+            renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+        }
+        renderer.read_offscreen().unwrap().pixels
+    };
+    let without = shown(None);
+    // A bias draws them as if near, or as if far.
+    for (drawn, lod_bias) in [("meshes", 1e4), ("cards", 1e-4)] {
+        let with = shown(Some(lod_bias));
+        // The water starts below the men's feet.
+        for (lake, columns) in [("left", 0..SIDE / 2 - 8), ("right", SIDE / 2 + 8..SIDE)] {
+            let mirrored = (SIDE * 9 / 16..SIDE)
+                .flat_map(|y| columns.clone().map(move |x| ((y * SIDE + x) * 4) as usize))
+                .filter(|&i| with[i].abs_diff(without[i]) > 8)
+                .count();
+            assert!(
+                mirrored > 200,
+                "{drawn} in the {lake} lake: {mirrored} pixels"
+            );
+        }
+    }
 }

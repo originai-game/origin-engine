@@ -10,7 +10,7 @@ pub(super) struct PlanCullingInputs<'a> {
     pub scene: &'a RenderScene,
     pub batches: &'a [Batch],
     pub view_plans: &'a [views::ViewPlan],
-    pub reflection: Option<&'a camera::PlanarReflection>,
+    pub reflections: &'a [camera::PlanarReflection],
     pub shelter_redraw: bool,
     pub lee_redraw: bool,
     pub ground_redraw: bool,
@@ -98,7 +98,7 @@ impl Renderer {
             scene,
             batches,
             view_plans,
-            reflection,
+            reflections,
             shelter_redraw,
             lee_redraw,
             ground_redraw,
@@ -119,7 +119,7 @@ impl Renderer {
         }: PlanCullingInputs<'_>,
     ) -> PlanCullingOutputs {
         // The passes this frame can cull at most: the camera, the
-        // occluders, the planar reflection, the cascades and the far static
+        // occluders, the planar reflections, the cascades and the far static
         // view and the shadowed local lights' faces (of the lights the quality lets cast, the
         // most faces as many of them as it shadows can take: lights_stage.rs
         // picks which). The buffers must fit them; `encode` sizes them for
@@ -143,7 +143,7 @@ impl Renderer {
             + shelter_redraw as usize
             + lee_redraw as usize
             + ground_redraw as usize
-            + reflection.is_some() as usize
+            + reflections.len()
             + if scene.lighting.light.cast_shadows {
                 self.frame_cascades(scene) as usize + quality.far_shadows as usize
             } else {
