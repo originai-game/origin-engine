@@ -7,11 +7,15 @@
 //! report and field telemetry's binned frames ([`take_frames`]) are views
 //! of it.
 //!
-//! A row holds the frame's interval (a presenting host's, from its display
-//! frames' timestamps, `present/pacing.rs`; for a harness's frame, which no
-//! display paces, the engine's clock since the frame before it: a scripted
+//! A row holds the frame's interval, which its work is part of (a presenting
+//! host's, from its display frames' timestamps, `present/pacing.rs`: from
+//! this frame's to the next one's, so the row has it once the next is drawn;
+//! for a harness's frame, which no display paces, the engine's clock since
+//! the frame before it ended: a scripted
 //! run's elapsed time is one tick whatever it took), the frame's work (the
-//! engine's time from the frame call to the end of its render submission),
+//! engine's time from the frame call to the end of its render submission;
+//! the rest of the interval passed outside the engine's frame, waiting for
+//! the display or for whatever held the host),
 //! whether it is a hitch ([`hitch`]), its CPU time per engine stage (ticks, physics, UI, the game's systems,
 //! the engine's other systems; between the ticks, the host's pump, which
 //! runs the TSX UI, and what only a test run pays, its script's steps and
@@ -67,7 +71,7 @@ const PASSES: usize = 64;
 const SERIAL_EVERY: u32 = 30;
 
 /// The CPU lines of a row, in report order.
-const CPU: [&str; 15] = [
+const CPU: [&str; 16] = [
     "cpu ticks",
     "cpu physics",
     "cpu ui",
@@ -78,6 +82,7 @@ const CPU: [&str; 15] = [
     "cpu invariants (test only)",
     "cpu scene extraction",
     "cpu wait for gpu",
+    "cpu wait for display",
     "cpu render sync",
     "cpu render build",
     "cpu render encode",
@@ -98,11 +103,13 @@ pub(crate) const SCRIPT: usize = 6;
 pub(crate) const INVARIANTS: usize = 7;
 pub(crate) const EXTRACT: usize = 8;
 const WAIT: usize = 9;
-const SYNC: usize = 10;
-const BUILD: usize = 11;
-const ENCODE: usize = 12;
-const SUBMIT: usize = 13;
-const REST: usize = 14;
+/// The wait for the surface's next image.
+const DISPLAY: usize = 10;
+const SYNC: usize = 11;
+const BUILD: usize = 12;
+const ENCODE: usize = 13;
+const SUBMIT: usize = 14;
+const REST: usize = 15;
 /// The lines that are part of [`TICKS`].
 const IN_TICKS: std::ops::RangeInclusive<usize> = PHYSICS..=ENGINE;
 
@@ -113,7 +120,8 @@ struct Row {
     frame: u64,
     tick: u64,
     ticks: u32,
-    /// NaN for a frame with no interval (the first after a resume).
+    /// NaN for a frame with no interval (a display's last so far, or
+    /// before the clock stopped).
     interval: f32,
     work: f32,
     hitch: bool,
@@ -187,6 +195,8 @@ struct Perf {
     /// The row being filled by the ticks before the frame that ends it.
     open: Row,
     tick_start: f64,
+    /// The last display frame's row, until the next one gives its interval.
+    shown: Option<usize>,
     /// When the last frame's row closed (engine clock).
     last_frame: f64,
     /// GPU pass names, in order of first sight; a row's `gpu[i]` is pass i's.
@@ -196,6 +206,42 @@ struct Perf {
     /// What the frames that waited for a pipeline waited to draw, by the
     /// frame's number in its traffic ([`waited_to_draw`]).
     waited: Vec<(u64, String)>,
+}
+
+impl Perf {
+    /// Gives the frame in `slot` its interval: whether it is a hitch, by
+    /// the frames before it, and its place in the binned frames.
+    fn interval(&mut self, slot: usize, ms: f32) {
+        let row = &mut self.rows[slot];
+        row.interval = ms;
+        if row.serial {
+            return;
+        }
+        let row = *row;
+        let mut before = [0.0f32; HITCH_WINDOW];
+        let mut n = 0;
+        for back in 1..ROWS.min(self.written as usize) {
+            let r = &self.rows[(slot + ROWS - back) % ROWS];
+            if !r.serial && r.interval.is_finite() {
+                before[n] = r.interval;
+                n += 1;
+                if n == HITCH_WINDOW {
+                    break;
+                }
+            }
+        }
+        // A player's frame has the interval without a script's waits.
+        let hitch = hitch(ms - row.script_us as f32 / 1000.0, &before[..n]);
+        self.rows[slot].hitch = hitch;
+        let b = &mut self.binned;
+        b.interval[bin(ms)] += 1;
+        b.work[bin(row.work)] += 1;
+        b.count += 1;
+        b.ms += f64::from(ms);
+        b.hitches += u32::from(hitch);
+        b.long += u32::from(hitch && ms >= LONG_HITCH_MS);
+        b.max = b.max.max(ms);
+    }
 }
 
 /// Frames binned by interval and by work ([`take_frames`]): field
@@ -287,6 +333,7 @@ pub fn set(engine: u32, on: bool, isolate_passes: bool) {
                     written: 0,
                     open: EMPTY,
                     tick_start: 0.0,
+                    shown: None,
                     // The first frame's interval runs from here: a first
                     // build is a hitch like any other.
                     last_frame: now(),
@@ -390,6 +437,7 @@ pub(crate) fn stages(engine: u32, stages: &[og_render::PassTiming]) {
         for stage in stages {
             let line = match stage.name.as_str() {
                 "wait for frame N-2" => WAIT,
+                "acquire surface" => DISPLAY,
                 "sync" => SYNC,
                 "graph encode" => ENCODE,
                 "submit" => SUBMIT,
@@ -416,9 +464,9 @@ pub(crate) fn held(engine: u32, compiling_ahead: bool, fades: u32) {
 
 /// A frame: closes its row with the render's numbers, and fills
 /// the rows of the frames the GPU's timing names. `host_interval` is a
-/// presenting host's time since its last drawn frame (0: none, the first
-/// after a resume); `None` for a harness's frame, whose interval is the
-/// engine's clock since the last row. `work_ms` is the frame's work.
+/// presenting host's time since its last drawn frame, that frame's interval
+/// (0: none, the first after a resume); `None` for a harness's frame, whose
+/// interval is the engine's clock since the last row. `work_ms` is the frame's work.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn frame(
     engine: u32,
@@ -443,48 +491,22 @@ pub(crate) fn frame(
         row.frame = stats.frame;
         row.serial = sampled_serial(stats);
         row.tick = tick;
-        row.interval = match host_interval {
-            Some(ms) if ms > 0.0 => ms as f32,
-            Some(_) => f32::NAN,
-            None => (at - pf.last_frame) as f32,
-        };
         row.work = work_ms as f32;
-        pf.last_frame = at;
-        if !row.serial {
-            let mut before = [0.0f32; HITCH_WINDOW];
-            let mut n = 0;
-            for back in 1..=ROWS.min(pf.written as usize) {
-                let r = &pf.rows[(pf.next + ROWS - back) % ROWS];
-                if !r.serial && r.interval.is_finite() {
-                    before[n] = r.interval;
-                    n += 1;
-                    if n == HITCH_WINDOW {
-                        break;
-                    }
+        // A display's time since its last frame is that frame's: this one's
+        // work comes after it.
+        if let Some(ms) = host_interval
+            && let Some(shown) = pf.shown.take()
+            && ms > 0.0
+        {
+            pf.interval(shown, ms as f32);
+            if !pf.rows[shown].serial {
+                pf.display_frames += 1;
+                if pf.display.len() < 32768 {
+                    pf.display.push((pf.rows[shown].tick, ms as f32));
                 }
-            }
-            // A player's frame has the interval without a script's waits.
-            row.hitch = hitch(
-                row.interval - stats.script_wait_us as f32 / 1000.0,
-                &before[..n],
-            );
-            if row.interval.is_finite() {
-                if host_interval.is_some() {
-                    pf.display_frames += 1;
-                    if pf.display.len() < 32768 {
-                        pf.display.push((tick, row.interval));
-                    }
-                }
-                let b = &mut pf.binned;
-                b.interval[bin(row.interval)] += 1;
-                b.work[bin(row.work)] += 1;
-                b.count += 1;
-                b.ms += f64::from(row.interval);
-                b.hitches += u32::from(row.hitch);
-                b.long += u32::from(row.hitch && row.interval >= LONG_HITCH_MS);
-                b.max = b.max.max(row.interval);
             }
         }
+        let since = (at - std::mem::replace(&mut pf.last_frame, at)) as f32;
         // Without the renderer's stages (a backend that keeps none), the
         // passes' encoding and the rest of the render call.
         let staged: f32 = row.cpu[WAIT..=SUBMIT].iter().sum();
@@ -503,6 +525,11 @@ pub(crate) fn frame(
         pf.rows[slot] = row;
         pf.next = (slot + 1) % ROWS;
         pf.written += 1;
+        if host_interval.is_some() {
+            pf.shown = Some(slot);
+        } else {
+            pf.interval(slot, since);
+        }
         for f in gpu {
             let Some(i) = (1..=ROWS.min(pf.written as usize))
                 .map(|back| (pf.next + ROWS - back) % ROWS)
@@ -601,6 +628,13 @@ pub fn report(
             (
                 "frame work without tests".into(),
                 Box::new(|r: &Row| r.work - r.cpu[SCRIPT] - r.cpu[INVARIANTS]),
+            ),
+            (
+                "outside the frame".into(),
+                Box::new(|r: &Row| {
+                    let outside = r.interval - r.work;
+                    if outside < 0.0 { 0.0 } else { outside }
+                }),
             ),
             ("gpu frame".into(), Box::new(|r: &Row| r.gpu_frame)),
             ("gpu overlapped".into(), Box::new(|r: &Row| r.gpu_overlapped)),
@@ -808,7 +842,7 @@ pub fn report(
             if !work.is_empty() {
                 cause += &format!("; {}", work.join(", "));
             }
-            hitches.push(EnginePerfHitch { tick: r.tick as f64, interval: r2(f64::from(r.interval)), ticks: r.ticks, cause });
+            hitches.push(EnginePerfHitch { tick: r.tick as f64, interval: r2(f64::from(r.interval)), work: r2(f64::from(r.work)), ticks: r.ticks, cause });
         }
         text += &format!(
             "hitches (interval over 2x the median of the {HITCH_WINDOW} frames before it): {}\n",
@@ -816,14 +850,15 @@ pub fn report(
         );
         for h in hitches.iter().take(40) {
             text += &format!(
-                "  tick {:>7}  {:>8.2} ms  {} ticks  {}\n",
-                h.tick, h.interval, h.ticks, h.cause
+                "  tick {:>7}  {:>8.2} ms  {} ticks  work {:.2} ms  {}\n",
+                h.tick, h.interval, h.ticks, h.work, h.cause
             );
         }
         let script_waits: Vec<EnginePerfHitch> = (rows.iter().filter(|r| r.script_us > 1000))
             .map(|r| EnginePerfHitch {
                 tick: r.tick as f64,
                 interval: r2(f64::from(r.interval)),
+                work: r2(f64::from(r.work)),
                 ticks: r.ticks,
                 cause: {
                     let drawn = pf.waited.iter().find(|(frame, _)| *frame == r.traffic.frame);
@@ -838,7 +873,7 @@ pub fn report(
                 script_waits.len()
             );
             for h in script_waits.iter().take(40) {
-                text += &format!("  tick {:>7}  {:>8.2} ms  {} ticks  {}\n", h.tick, h.interval, h.ticks, h.cause);
+                text += &format!("  tick {:>7}  {:>8.2} ms  {} ticks  work {:.2} ms  {}\n", h.tick, h.interval, h.ticks, h.work, h.cause);
             }
         }
         let (sites, sites_text) = sites(n);
@@ -1000,6 +1035,7 @@ mod tests {
         const ENGINE: u32 = u32::MAX;
         set(ENGINE, true, false);
         let mut tick = 0;
+        let mut since = 0.0;
         let mut drawn = |interval: f64, compile_ms: u32, script_ms: u32| {
             tick += 1;
             let traffic = og_render::traffic::Traffic {
@@ -1020,7 +1056,7 @@ mod tests {
             frame(
                 ENGINE,
                 tick,
-                Some(interval),
+                Some(std::mem::replace(&mut since, interval)),
                 interval,
                 0.0,
                 &[],
@@ -1032,6 +1068,7 @@ mod tests {
         drawn(500.0, 490, 490); // 65: all of it the script's
         drawn(500.0, 490, 0); // 66: a player's frame would wait too
         drawn(500.0, 490, 400); // 67: 100 ms are left without the script's
+        drawn(10.0, 0, 0);
         let made = report(ENGINE, &Default::default());
         set(ENGINE, false, false);
         let data = made.json.unwrap();
@@ -1047,6 +1084,43 @@ mod tests {
             data.script_waits[1]
                 .cause
                 .starts_with("waited 400.0 ms to draw gate-67;")
+        );
+    }
+
+    #[test]
+    fn a_displays_hitch_is_the_frame_that_worked_or_the_time_outside_it() {
+        const ENGINE: u32 = u32::MAX - 1;
+        set(ENGINE, true, false);
+        // Each frame's work, and the display's time from it to the next.
+        let mut drawn = vec![(5.0, 16.0); HITCH_WINDOW];
+        drawn.extend([(300.0, 316.0), (6.0, 16.0), (5.0, 200.0), (7.0, 16.0)]);
+        let mut since = 0.0;
+        for (i, (work, until_next)) in drawn.into_iter().enumerate() {
+            let tick = i as u64 + 1;
+            let stats = og_render::FrameStats {
+                frame: tick,
+                ..Default::default()
+            };
+            let host = Some(std::mem::replace(&mut since, until_next));
+            frame(ENGINE, tick, host, work, 0.0, &[], &[], &stats);
+        }
+        let binned = take_frames(ENGINE).unwrap();
+        let data = report(ENGINE, &Default::default()).json.unwrap();
+        set(ENGINE, false, false);
+        let told: Vec<_> = (data.hitches.iter())
+            .map(|h| (h.tick, h.interval, h.work, h.cause.as_str()))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                (65.0, 316.0, 300.0, "cpu rest +295.0 ms"),
+                (67.0, 200.0, 5.0, "outside the frame +184.0 ms"),
+            ]
+        );
+        // The last frame has no interval until another is drawn.
+        assert_eq!(
+            (binned.count, binned.hitches, data.display_frames),
+            (67, 2, 67.0)
         );
     }
 }

@@ -381,6 +381,8 @@ pub struct EnginePerfHitch {
     pub tick: f64,
     /// Interval in milliseconds.
     pub interval: f64,
+    /// The engine's work in it, milliseconds: the rest of the interval passed outside the engine's frame.
+    pub work: f64,
     /// Ticks taken by the frame.
     pub ticks: u32,
     /// Largest contributing cost or first-use work.
