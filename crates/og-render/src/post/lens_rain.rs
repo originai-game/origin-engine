@@ -7,8 +7,9 @@
 //! The drops fall where the drawn rain strikes the glass: none under a roof
 //! (the weather's shelter map), few on a lens held away from the rain's
 //! slant. A fall's mist wets it too, where the wind drives it at the glass
-//! (`FallsFrame::driven`). Presentation only: nothing reads them back. Glass
-//! no water has struck for [`DRIES`] costs nothing: its pass is not drawn.
+//! (`FallsFrame::driven`). A cut of the camera is to another lens, which
+//! starts dry. Presentation only: nothing reads them back. Glass no water
+//! has struck for [`DRIES`] costs nothing: its pass is not drawn.
 
 use super::{HDR_FORMAT, deferred_fullscreen, float_texture, fullscreen_source, layout_entry};
 use crate::deferred::Deferred;
@@ -144,6 +145,8 @@ pub(crate) struct LensFrame<'a> {
     pub mist: f32,
     /// Whether any water may strike the glass in this frame.
     pub struck: bool,
+    /// The camera cut to this frame.
+    pub cut: bool,
     pub tick: u64,
     pub tick_rate: f32,
     pub view: glam::Mat4,
@@ -282,10 +285,13 @@ impl LensRainPasses {
             (self.tick, self.struck) = (None, None);
             return;
         };
+        if rain.cut {
+            (self.tick, self.struck) = (None, None);
+        }
         if rain.struck {
             self.struck = Some(rain.tick);
         }
-        // First seen, or the world went back: a dry lens.
+        // First seen, cut to, or the world went back: a dry lens.
         let last = self.tick.filter(|&last| last <= rain.tick);
         let since = last.map_or(1, |last| rain.tick - last);
         self.tick = Some(rain.tick);
