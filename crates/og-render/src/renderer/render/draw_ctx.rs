@@ -56,7 +56,7 @@ impl<'f> DrawCtx<'f> {
         depth: &wgpu::TextureView,
         frame: &wgpu::BindGroup,
         frustum: &Frustum,
-        load: bool,
+        (load, count): (bool, Option<&wgpu::Buffer>),
         calls: &mut u32,
     ) -> bool {
         let r = self.r;
@@ -83,7 +83,7 @@ impl<'f> DrawCtx<'f> {
                 },
             })
         });
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("terrain depth"),
             color_attachments: &attachments,
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -103,6 +103,7 @@ impl<'f> DrawCtx<'f> {
         let Some(t) = r.world.terrain.get() else {
             return false;
         };
+        let mut pass = pass_reflection::MirrorPass::new(pass, r, count);
         pass.set_bind_group(0, frame, &[]);
         pass.set_bind_group(3, r.world.terrain_fx.group(false), &[]);
         *calls += terrain::draw_levels(

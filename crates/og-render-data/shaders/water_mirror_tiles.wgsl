@@ -6,7 +6,7 @@ struct MirrorTiles {
   // The mirror's size and the tiles in a row.
   size: vec2<u32>,
   row: u32,
-  pad: u32,
+  used: atomic<u32>,
   marked: array<atomic<u32>>,
 };
 
@@ -41,6 +41,8 @@ fn cs_mark(@builtin(global_invocation_id) id: vec3<u32>) {
   let at = vec2<i32>(id.xy);
   let here = mirror_read(at);
   if (here.z < 0.0) { return; }
+  // Match MirrorPass's batch limit. An unbounded count can stall the driver.
+  if (atomicLoad(&tiles.used) == 0u) { atomicStore(&tiles.used, 256u); }
   // The derivatives the surface takes across its two by two pixels; beside dry ones, a level surface's.
   let side = 1 - 2 * (at & vec2<i32>(1));
   let across = mirror_read(at + vec2<i32>(side.x, 0));

@@ -16,8 +16,8 @@ use std::sync::Mutex;
 
 /// A tile's side (mirror pixels), as the shaders hold it.
 const TILE: u32 = 8;
-/// The buffer's bytes before its tiles, a word each.
-const HEAD: u64 = 16;
+/// Keep the size and stride. Clear the indirect count and every tile.
+const HEAD: u64 = 12;
 
 pub(crate) struct MirrorTiles {
     mark: (wgpu::BindGroupLayout, super::Compute),
@@ -97,14 +97,15 @@ impl MirrorTiles {
 
     /// Clears `mirror` (a planar reflection's depth) for a pass that draws
     /// only what the water of `inputs` reads of it, or all of it while the
-    /// pipelines are being made.
+    /// pipelines are being made. Return the count buffer for devices
+    /// that can skip the draws of an empty mirror on the GPU.
     pub(crate) fn encode(
         &self,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
         encoder: &mut crate::Encoder,
         inputs: &MirrorTilesInputs,
         mirror: &wgpu::TextureView,
-    ) {
+    ) -> Option<wgpu::Buffer> {
         let size = mirror.texture().size();
         self.cut.1.set_samples(mirror.texture().sample_count());
         let made = self.mark.1.ready().zip(self.cut.1.cell().ready());
@@ -121,7 +122,9 @@ impl MirrorTiles {
                     &wgpu::util::BufferInitDescriptor {
                         label: Some("water mirror tiles"),
                         contents: bytemuck::cast_slice(&words),
-                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                        usage: wgpu::BufferUsages::STORAGE
+                            | wgpu::BufferUsages::COPY_DST
+                            | wgpu::BufferUsages::INDIRECT,
                     },
                 );
                 *held = Some((size, buffer));
@@ -184,6 +187,11 @@ impl MirrorTiles {
             pass.set_bind_group(0, &group(&self.cut.0, &[tiles.as_entire_binding()]), &[]);
             pass.draw(0..3, 0..1);
         }
+        let counted = made.is_some()
+            && device.features().contains(
+                wgpu::Features::MULTI_DRAW_INDIRECT_COUNT | wgpu::Features::INDIRECT_FIRST_INSTANCE,
+            );
+        counted.then_some(tiles)
     }
 }
 

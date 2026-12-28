@@ -1,9 +1,9 @@
 //! Reflection render pass.
 //!
 //! Its plan step lists the planar reflections' meshes: each mirror's
-//! opaque meshes, the first through the GPU cull's reflection pass, the
-//! rest culled on the CPU, and its transparent meshes back to front from
-//! the mirrored eye. Its bind step makes each mirror's effect groups.
+//! opaque meshes through each mirror's own cull pass, and its transparent
+//! meshes back to front from the mirrored eye. Its bind step makes each
+//! mirror's effect groups.
 //!
 //! A mirror draws what stands in the scene: its meshes, the terrain, what
 //! grows on it (the scattered copies with their impostors, the crowds'
@@ -12,6 +12,154 @@
 //! shaded, where nothing else reads the mirror (systems/water/mirror_tiles.rs).
 
 use super::*;
+use std::ops::Range;
+
+/// The prepass's marks supply a count of zero or all for every draw,
+/// including the ground depth. Never wait for a readback or decide from
+/// the last frame. Without counted draws leave the depth mask in charge.
+pub(super) struct MirrorPass<'a, 'p> {
+    pass: wgpu::RenderPass<'p>,
+    renderer: &'a Renderer,
+    count: Option<&'a wgpu::Buffer>,
+    direct: Option<wgpu::Buffer>,
+    args: Vec<[u32; 5]>,
+}
+
+impl<'a, 'p> MirrorPass<'a, 'p> {
+    pub(super) fn new(
+        pass: wgpu::RenderPass<'p>,
+        renderer: &'a Renderer,
+        count: Option<&'a wgpu::Buffer>,
+    ) -> Self {
+        Self {
+            pass,
+            renderer,
+            count,
+            direct: None,
+            args: Vec::new(),
+        }
+    }
+
+    fn flush(&mut self) {
+        if let Some(b) = self.direct.take() {
+            crate::traffic::write_buffer(
+                &self.renderer.queue,
+                &b,
+                0,
+                bytemuck::cast_slice(&self.args),
+            );
+            self.args.clear();
+        }
+    }
+
+    // Direct draws (mostly ground strips) share an upload, one row each.
+    fn direct(&mut self, row: [u32; 5], indexed: bool, count: &wgpu::Buffer) {
+        const ROWS: usize = 512;
+        if self.args.len() == ROWS {
+            self.flush();
+        }
+        let b = self.direct.get_or_insert_with(|| {
+            crate::traffic::create_buffer(
+                &self.renderer.device,
+                &wgpu::BufferDescriptor {
+                    label: Some("mirror draws"),
+                    size: ROWS as u64 * 20,
+                    usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                },
+            )
+        });
+        let offset = self.args.len() as u64 * 20;
+        self.args.push(row);
+        if indexed {
+            self.pass
+                .multi_draw_indexed_indirect_count(b, offset, count, 12, 1);
+        } else {
+            self.pass.multi_draw_indirect_count(b, offset, count, 12, 1);
+        }
+    }
+}
+
+impl Drop for MirrorPass<'_, '_> {
+    fn drop(&mut self) {
+        self.flush();
+    }
+}
+
+impl Encode for MirrorPass<'_, '_> {
+    fn set_pipeline(&mut self, p: &wgpu::RenderPipeline) {
+        self.pass.set_pipeline(p);
+    }
+    fn set_bind_group<'g>(
+        &mut self,
+        i: u32,
+        g: impl Into<Option<&'g wgpu::BindGroup>>,
+        offsets: &[u32],
+    ) {
+        self.pass.set_bind_group(i, g.into(), offsets);
+    }
+    fn set_vertex_buffer(&mut self, i: u32, s: wgpu::BufferSlice<'_>) {
+        self.pass.set_vertex_buffer(i, s);
+    }
+    fn set_index_buffer(&mut self, s: wgpu::BufferSlice<'_>, f: wgpu::IndexFormat) {
+        self.pass.set_index_buffer(s, f);
+    }
+    fn draw(&mut self, v: Range<u32>, i: Range<u32>) {
+        if let Some(c) = self.count {
+            self.direct(
+                [v.len() as u32, i.len() as u32, v.start, i.start, 0],
+                false,
+                c,
+            );
+        } else {
+            self.pass.draw(v, i);
+        }
+    }
+    fn draw_indexed(&mut self, v: Range<u32>, base: i32, i: Range<u32>) {
+        if let Some(c) = self.count {
+            self.direct(
+                [
+                    v.len() as u32,
+                    i.len() as u32,
+                    v.start,
+                    base as u32,
+                    i.start,
+                ],
+                true,
+                c,
+            );
+        } else {
+            self.pass.draw_indexed(v, base, i);
+        }
+    }
+    fn draw_indirect(&mut self, b: &wgpu::Buffer, at: u64) {
+        if let Some(c) = self.count {
+            self.pass.multi_draw_indirect_count(b, at, c, 12, 1);
+        } else {
+            self.pass.draw_indirect(b, at);
+        }
+    }
+    fn draw_indexed_indirect(&mut self, b: &wgpu::Buffer, at: u64) {
+        self.multi_draw_indexed_indirect(b, at, 1);
+    }
+    fn multi_draw_indexed_indirect(&mut self, b: &wgpu::Buffer, at: u64, n: u32) {
+        if let Some(c) = self.count {
+            // water_mirror_tiles.wgsl writes zero or one full batch.
+            const BATCH: u32 = 256;
+            for first in (0..n).step_by(BATCH as usize) {
+                self.pass.multi_draw_indexed_indirect_count(
+                    b,
+                    at + u64::from(first) * 20,
+                    c,
+                    12,
+                    (n - first).min(BATCH),
+                );
+            }
+        } else {
+            Encode::multi_draw_indexed_indirect(&mut self.pass, b, at, n);
+        }
+    }
+}
 
 pub(super) struct ReflectionPlan<'f> {
     pub(super) scene: &'f RenderScene,
@@ -80,7 +228,7 @@ impl Renderer {
         let depth = self.graph.view(GraphTarget::ReflectionDepth(k as u8));
         let frustum = Frustum::from_view_proj(reflections[k].3);
         let cut = k >= cut_from;
-        if cut {
+        let count = if cut {
             let tiles =
                 (self.reflections.tiles).get_or_init(|| water::MirrorTiles::new(&self.device));
             let inputs = water::MirrorTilesInputs {
@@ -89,17 +237,19 @@ impl Renderer {
                 under: self.graph.view(GraphTarget::UnderDepth),
                 gbuffer: self.graph.view(GraphTarget::GBuffer),
             };
-            tiles.encode((&self.device, &self.queue), encoder, &inputs, depth);
-        }
+            tiles.encode((&self.device, &self.queue), encoder, &inputs, depth)
+        } else {
+            None
+        };
         let load_depth = ctx.terrain_depth(
             encoder,
             depth,
             &reflection_frame_group[k],
             &frustum,
-            cut,
+            (cut, count.as_ref()),
             &mut stats.draw_calls,
         ) || cut;
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("planar reflection"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view,
@@ -130,6 +280,7 @@ impl Renderer {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        let mut pass = MirrorPass::new(pass, self, count.as_ref());
         pass.set_bind_group(0, &reflection_frame_group[k], &[]);
         pass.set_bind_group(2, &reflection_fx_group[k], &[]);
         let list = &reflection_list[k];
