@@ -3,7 +3,8 @@ import { file } from "@origingame/engine/author";
 // The surfaces of base/districts/street: what the ground labels wear (`road`,
 // `pavement`, `kerb`, `ground`) and, for the houses, several materials to one
 // label, of which each building draws its own by `weight`. `vary` sets a
-// material's tone apart from house to house.
+// material's tone apart from house to house. Plaster on a `wall` needs only
+// its colour: it comes rough, damp at the foot and run with rain.
 type Rgb = [number, number, number];
 const grimeColor: Rgb = [0.06, 0.055, 0.045];
 const plain = (name: string, labels: string[], color: Rgb, roughness: number, stains = 0) => ({ name, labels, surface: { color, roughness, stains } });
@@ -12,8 +13,7 @@ const paving = (name: string, label: string, color: Rgb, tile: number) => ({
   surface: { map: "textures/setts.png", normalMap: "textures/setts-normal.png", color, roughness: 0.88 },
 });
 const plaster = (name: string, color: Rgb) => ({
-  name, labels: ["wall", "reveal"], vary: { value: 0.08, warmth: 0.04 },
-  surface: { color, roughness: 0.9, grime: 0.55, grimeHeight: 1.2, grimeColor, stains: 0.2 },
+  name, labels: ["wall", "reveal"], surface: { color, roughness: 0.9 },
 });
 const roof = (name: string, color: Rgb) => ({
   name, labels: ["roof"], tile: [2, 2.8] as [number, number], vary: { value: 0.12, warmth: 0.05 },
