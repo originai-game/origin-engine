@@ -437,7 +437,7 @@ fn frames(capture_only: bool, cloth: bool, script: &str) -> Frames {
     og_engine_write_resource(
         engine,
         "og.PostEffects".into(),
-        &wire(json!({ "motionBlur": true })),
+        &wire(json!({ "motionBlurShutter": 0.5 })),
     )
     .unwrap();
     let cube = json!({ "width": 1, "height": 1, "depth": 1 });

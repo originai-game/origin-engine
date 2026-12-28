@@ -595,6 +595,7 @@ fn finish(
         &mut h,
     );
     if rs.review.is_none()
+        && !rs.fx.unasked_blur
         && let Some(c) = lens
     {
         super::super::lens::post::apply(c, &mut rs.scene.look.post, rs.fx.motion_clock.seconds);

@@ -25,6 +25,7 @@ use std::sync::Arc;
 
 #[cfg(test)]
 mod driven_tests;
+mod driving;
 mod individuals;
 mod loading;
 pub(crate) mod look;
@@ -50,6 +51,9 @@ pub(crate) const LENS_RAIN: &str = "og.LensRain";
 pub(crate) struct FxLayouts {
     pub post: Option<Layout>,
     pub camera_brain: Option<Layout>,
+    pub vehicle: Option<Layout>,
+    pub velocity: Option<Layout>,
+    pub transform: Option<Layout>,
     pub lighting_2d: Option<Layout>,
     pub global_illumination: Option<Layout>,
     pub lens_flare: Option<Layout>,
@@ -82,6 +86,9 @@ impl FxLayouts {
         FxLayouts {
             post: get("og.PostEffects"),
             camera_brain: get(crate::present::feel::vcam::BRAIN),
+            vehicle: get("og.Vehicle"),
+            velocity: get("og.Velocity"),
+            transform: get("og.Transform"),
             lighting_2d: get("og.Lighting2D"),
             global_illumination: get(GLOBAL_ILLUMINATION),
             lens_flare: get(LENS_FLARE),
@@ -290,6 +297,9 @@ pub(crate) struct FxState {
     /// The tick `previous` was drawn at.
     pub previous_tick: u64,
     pub motion_clock: MotionClock,
+    /// The last frame's motion blur is the one drawn unasked
+    /// ([`driving`]), whose shutter no lens sets.
+    pub unasked_blur: bool,
     /// In instance order; a key's last entry is its transform.
     pub current: Vec<((u64, u32), Mat4)>,
     pub previous: Vec<((u64, u32), Mat4)>,
