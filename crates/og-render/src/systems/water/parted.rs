@@ -37,8 +37,8 @@ const FAR: f32 = 140.0;
 const SHEET: f32 = 420.0;
 const SLAM: f32 = 900.0;
 const VEILS: f32 = 600.0;
-/// The wisps a second of a hull's whole sheet: broader ones, so fewer do.
-const SWATHES: f32 = 200.0;
+/// The wisps a second of a hull's whole sheet, one side of it.
+const SWATHES: f32 = 600.0;
 const CROWNS: f32 = 300.0;
 const DRIPS: f32 = 120.0;
 const FLIGHT: f32 = 1.3;
@@ -523,7 +523,7 @@ fn slams(
 /// high it is.
 fn broad(along: Vec2, up: f32) -> f32 {
     let high = up * up / (2.0 * GRAVITY);
-    (0.8 * (2.0 * along.length() * high).sqrt()).max(0.4)
+    (0.6 * (2.0 * along.length() * high).sqrt()).max(0.4)
 }
 
 /// The rows of a draft's cells in from edge `k` (those of its first axis, on and
@@ -730,18 +730,24 @@ fn veil(drops: &ParticleEmitter, t: &Throw, share: f32, white: f32) -> ParticleE
             (false, _) => VEILS * t.fullest(),
             (true, false) => SWATHES,
             // It is over at once.
-            (true, true) => 2.0 * SWATHES,
+            (true, true) => 1.5 * SWATHES,
         };
     let size = t.size.max(0.8);
+    // Broad ones go before they are too thin to see: they cost the most then.
+    let (lasts, spreads, dense) = if t.hull() {
+        (0.7, 1.6, 0.8)
+    } else {
+        (0.85, 2.2, 0.5)
+    };
     ParticleEmitter {
         max_particles: (rate * FLIGHT).ceil() as u32,
         rate,
         look: spray(0.25),
-        lifetime: [0.35 * drops.lifetime[1], 0.85 * drops.lifetime[1]],
+        lifetime: [0.35 * drops.lifetime[1], lasts * drops.lifetime[1]],
         speed: [0.7 * drops.speed[0], 0.78 * drops.speed[1]],
         size: [0.14 * size, 0.36 * size],
-        size_over_life: Curve::new(&[(0.0, 0.5), (0.4, 1.3), (1.0, 2.2)]),
-        color: [1.0, 1.0, 1.0, if t.hull() { 0.8 } else { 0.5 } * white],
+        size_over_life: Curve::new(&[(0.0, 0.5), (0.4, 1.3), (1.0, spreads)]),
+        color: [1.0, 1.0, 1.0, dense * white],
         color_over_life: ColorCurve::new(&[
             (0.0, [1.0; 4]),
             (0.3, [1.0, 1.0, 1.0, 0.7]),
