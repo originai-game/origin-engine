@@ -415,11 +415,8 @@ impl Renderer {
                                         } else {
                                             wgpu::LoadOp::Load
                                         },
-                                        store: if keep {
-                                            wgpu::StoreOp::Store
-                                        } else {
-                                            wgpu::StoreOp::Discard
-                                        },
+                                        // Read for its distances below.
+                                        store: wgpu::StoreOp::Store,
                                     }),
                                     stencil_ops: None,
                                 },
@@ -619,6 +616,10 @@ impl Renderer {
                     true,
                     false,
                 );
+                drop(pass);
+                let (distance, _, range) = self.probes.distance.as_ref().expect("made when due");
+                let depth = shared.map_or(&s.depth, |t| &t.prepass.depth);
+                distance.encode(&self.device, encoder, depth, range, &s.faces[face]);
                 if crate::deferred::skipped_now() != before_face && refresh {
                     *cache = None;
                 }

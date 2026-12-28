@@ -24,7 +24,7 @@ fn reflect_uv(d: vec3<f32>) -> vec2<f32> {
   return oct_encode(d.xzy) * (0.5 * REFLECT_CONTENT) + 0.5;
 }
 
-// Layer `layer`'s light along unit `d` at level `lod` (prefilter_lod).
+// Layer `layer`'s light (the environment's: a probe's alpha is no scale) along unit `d` at level `lod` (prefilter_lod).
 fn atlas_read(d: vec3<f32>, layer: u32, lod: f32) -> vec3<f32> {
   let t = textureSampleLevel(reflection_atlas, ibl_sampler, reflect_uv(d), layer, lod);
   // The layer's stored scale goes with it: its inverse square root in the alpha (1 in all but a dark sky's).
@@ -46,17 +46,35 @@ fn lod_roughness(lod: f32) -> f32 {
   return saturate(lod / max(frame.params.y, 1.0));
 }
 
-// Where a probe's capture is read for the ray from `p` along `r` by a
-// surface of `roughness`: box-projected (where the ray leaves the box
-// `lo`..`hi`, seen from the capture point `at`) for a smooth surface,
-// turning to the ray's own direction as the surface roughens (Unreal's
-// fade), so a wide lobe across the box's edges blurs without a seam.
-fn probe_lookup(r: vec3<f32>, p: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>, at: vec3<f32>, roughness: f32) -> vec3<f32> {
+// A box whose faces are farther than this is none (og-runtime's EVERYWHERE): its probe reflects as at infinity.
+const AT_INFINITY: f32 = 1e5;
+
+// Where a probe's capture, layer `layer` read at `lod`, is read for the
+// ray from `p` along unit `r` by a surface of `roughness`: where the ray
+// leaves the box `lo`..`hi`, seen from the capture point `at`. Where the
+// capture saw something nearer than the box that way (its alpha: one over
+// the distance, probe_distance.wgsl), the point of the ray nearest that
+// thing instead: a lamp well inside the box is seen where it stands, not
+// spread over the box's face. A wall on the box, what lies beyond it, the
+// sky, a cooked map (no distances) and a probe without a box
+// (AT_INFINITY) keep the box's answer. It turns to
+// the ray's own direction as the surface roughens (Unreal's fade), so a
+// wide lobe across the box's edges blurs without a seam.
+fn probe_lookup(r: vec3<f32>, p: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>, at: vec3<f32>, roughness: f32, layer: u32, lod: f32) -> vec3<f32> {
+  let own = smoothstep(0.25, 0.75, roughness);
+  if (own >= 1.0) { return r; }
   let safe = select(r, vec3<f32>(1e-6), abs(r) < vec3<f32>(1e-6));
   let f = max((hi - p) / safe, (lo - p) / safe);
   let t = max(min(f.x, min(f.y, f.z)), 0.0);
-  let projected = safe_normalize(p + r * t - at, r);
-  return normalize(mix(projected, r, smoothstep(0.25, 0.75, roughness)));
+  let out = p + r * t - at;
+  var projected = safe_normalize(out, r);
+  let near = textureSampleLevel(reflection_atlas, ibl_sampler, reflect_uv(projected), layer, lod).a;
+  let face = length(out);
+  if (near * face > 1.0 && face < AT_INFINITY) {
+    let on = max(dot(at + projected / near - p, r), 0.0);
+    projected = safe_normalize(p + r * on - at, projected);
+  }
+  return normalize(mix(projected, r, own));
 }
 
 // What a surface at `p` reflects along `r_in` at level `lod`: the probes'
@@ -91,7 +109,9 @@ fn reflection_at(r_in: vec3<f32>, p: vec3<f32>, lod: f32) -> Reflection {
       let c = probe_data.v[at + 2u];
       let w = region_weight(outside, c.w) * (1.0 - cover);
       if (w <= 0.0) { continue; }
-      o.probes += atlas_read(probe_lookup(r_in, p, lo.xyz, hi.xyz, c.xyz, roughness), u32(lo.w), lod) * (w * hi.w);
+      let layer = u32(lo.w);
+      let seen = probe_lookup(r_in, p, lo.xyz, hi.xyz, c.xyz, roughness, layer, lod);
+      o.probes += textureSampleLevel(reflection_atlas, ibl_sampler, reflect_uv(seen), layer, lod).rgb * (w * hi.w);
       cover += w;
       taken += 1u;
       if (taken == 2u || cover >= 0.999) { break; }

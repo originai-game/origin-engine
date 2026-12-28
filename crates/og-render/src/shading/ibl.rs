@@ -64,8 +64,9 @@ struct Params {
     /// The moon the sky scatters: towards it, then its light above the air
     /// (`ProceduralSky::moon_light`; zero: none).
     moon: [[f32; 4]; 2],
-    /// x: 1 when the capture's alpha is the inverse of the scale it holds
-    /// its radiance in (the live sky's), which its filter keeps.
+    /// x: the alpha a cooked map is copied into an atlas layer with: 1 for
+    /// the environment's scale, 0 for a probe's, whose map holds no
+    /// distances.
     stored: [f32; 4],
 }
 
@@ -86,7 +87,7 @@ impl Params {
             env: [0.0; 4],
             scatter: [[0.0; 4]; crate::sky_physical::SCATTER_VEC4S],
             moon: [[0.0; 4]; 2],
-            stored: [0.0; 4],
+            stored: [1.0, 0.0, 0.0, 0.0],
         }
     }
 
@@ -682,6 +683,7 @@ impl IblGenerator {
                 roughness: prefilter_lod(level_roughness(level, levels)),
                 oct: [(atlas.size >> level) as f32, CONTENT, 0.0, 0.0],
                 env: [1.0, 0.0, 1.0, 0.0],
+                stored: [0.0; 4],
                 ..Params::of(0)
             })
             .collect();
