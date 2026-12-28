@@ -262,7 +262,8 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   // a pixel (the dot's fall-off along it drew a short dash).
   o.place = vec4<f32>(c * profile_scale, facing);
   o.shape_uv = vec2<f32>(c.x + 0.5, 0.5 - c.y);
-  if ((emitter.info.w == 0u || blown) && align != 1u) {
+  // A torn puff along its velocity is torn into threads that way.
+  if ((emitter.info.w == 0u || blown) && (align != 1u || emitter.look.w > 0.0)) {
     puff_density(&o, t, p.misc.w, diameter / pixel);
   }
   particle_effect(&o, t, p.misc.w);

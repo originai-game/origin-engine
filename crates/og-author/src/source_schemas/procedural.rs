@@ -747,7 +747,8 @@ pub enum FxLookInput {
     /// or spray that many thin puffs make white; at 0 they stay dim.
     /// `torn` (0 to 1, default 0) is how finely and how hard the turbulence
     /// tears each puff: 0 a billow of smoke or dust, 1 the shreds of blown
-    /// snow, spray or a burst.
+    /// snow, spray or a burst. Above 0 it tears a puff aligned along its
+    /// velocity too, into threads the way it flies.
     Medium {
         #[schemars(range(min = -0.99, max = 0.99))]
         phase: Option<f32>,

@@ -1,16 +1,17 @@
 //! What wheels raise off dry loose ground ([`Raised`]): dust, or the powder of
-//! snow. Each wheel has two emitters that go along with it: what its tread
-//! tears up, thick and quick behind the tyre, and the trail that leaves, which
-//! the vehicle's air drags along low over the ground, rolls up and lets go, and
-//! which the wind then thins out. Both are puffs that face the eye, wider than
-//! high, so each is torn by its turbulence and lit as a piece of one cloud, in
-//! the shade of the others before it.
+//! snow. Each wheel's emitters go along with it: what its tread tears up, thick
+//! and quick behind the tyre, and the trail that leaves, which the vehicle's
+//! air drags along low over the ground, rolls up and lets go, and which the
+//! wind then thins out. Dust is puffs that face the eye, wider than high, so
+//! each is torn by its turbulence and lit as a piece of one cloud, in the shade
+//! of the others before it. Powder is heavier: thin mist drawn into threads the
+//! way it flies, and in it the grains themselves, each a glint.
 
 use crate::particles::InternalSystem;
 use crate::water::surface_height;
 use crate::{
-    ColorCurve, Curve, EmitterShape, FxLook, ParticleEmitter, ParticleNoise, Raised, RenderScene,
-    SimulationSpace,
+    ColorCurve, Curve, EmitterShape, FxLook, ParticleAlign, ParticleEmitter, ParticleNoise, Raised,
+    RenderScene, SimulationSpace,
 };
 use glam::{Mat4, Quat, Vec3, Vec3Swizzles};
 use og_core::hash::splitmix64;
@@ -45,7 +46,7 @@ struct Wheel {
     wet: f64,
     /// How much of what it raised still shows: spray beats it down.
     shows: f32,
-    systems: [InternalSystem; 2],
+    systems: Vec<InternalSystem>,
 }
 
 impl Dust {
@@ -71,13 +72,15 @@ impl Dust {
             let colour = if r.powder { SNOW } else { weather.dust_color };
             let share = share(r) * if r.powder { 1.0 } else { dry };
             let at = Mat4::from_rotation_translation(leaves(r), r.at + Vec3::Y * 0.12);
-            let emitters = [
-                torn(r.powder, colour, share),
-                trail(r.powder, colour, share),
-            ];
+            let emitters = if r.powder {
+                vec![shreds(share), veil(share), grains(share)]
+            } else {
+                vec![torn(colour, share), trail(colour, share)]
+            };
             let i = known.unwrap_or_else(|| {
                 if share > 0.0 {
-                    self.wheels.push(Wheel::new(key, at, scene.frame.tick));
+                    self.wheels
+                        .push(Wheel::new(key, at, scene.frame.tick, emitters.len()));
                 }
                 self.wheels.len().wrapping_sub(1)
             });
@@ -111,7 +114,7 @@ impl Dust {
 }
 
 impl Wheel {
-    fn new(key: (u64, u32, bool), at: Mat4, tick: u64) -> Wheel {
+    fn new(key: (u64, u32, bool), at: Mat4, tick: u64, emitters: usize) -> Wheel {
         let seed = splitmix64(key.0 ^ (u64::from(key.1) << 40 | u64::from(key.2) << 56));
         let system = |k: u64| InternalSystem {
             id: ID_TAG | (splitmix64(seed ^ k) & 0x0000_ffff_ffff_ffff),
@@ -127,7 +130,7 @@ impl Wheel {
             at: 0.0,
             wet: f64::NEG_INFINITY,
             shows: 1.0,
-            systems: [system(1), system(2)],
+            systems: (1..=emitters as u64).map(system).collect(),
         }
     }
 }
@@ -153,10 +156,9 @@ fn in_wet(scene: &RenderScene, at: Vec3, now: f64) -> bool {
         .any(|level| level > at.y - SHORE && level < at.y + 3.0)
 }
 
-/// What the tread tears up. Powder flies in many small shreds, quick and
-/// heavy.
-fn torn(powder: bool, colour: Vec3, share: f32) -> ParticleEmitter {
-    let dust = ParticleEmitter {
+/// The dust the tread tears up.
+fn torn(colour: Vec3, share: f32) -> ParticleEmitter {
+    ParticleEmitter {
         max_particles: 700,
         rate: 24.0,
         rate_over_distance: 12.0,
@@ -180,38 +182,13 @@ fn torn(powder: bool, colour: Vec3, share: f32) -> ParticleEmitter {
         },
         color: colour.extend(0.7).to_array(),
         color_over_life: fades(0.04, 0.55),
-        ..puffs(powder, share)
-    };
-    if !powder {
-        return dust;
-    }
-    ParticleEmitter {
-        max_particles: 3000,
-        rate: 16.0,
-        rate_over_distance: 42.0,
-        spread_degrees: 28.0,
-        speed: [1.5, 7.5],
-        inherit_velocity: 0.14,
-        lifetime: [0.4, 1.4],
-        size: [0.24, 0.62],
-        size_over_life: Curve::new(&[(0.0, 0.6), (0.15, 1.3), (0.5, 2.1), (1.0, 3.0)]),
-        height_over_life: None,
-        gravity: Vec3::Y * -3.8,
-        drag: 1.9,
-        noise: ParticleNoise {
-            strength: 3.2,
-            frequency: 1.6,
-            scroll: 0.6,
-        },
-        color: colour.extend(0.55).to_array(),
-        color_over_life: fades(0.05, 0.38),
-        ..dust
+        ..puffs(share)
     }
 }
 
-/// The trail that leaves behind: of powder a thin veil, soon down again.
-fn trail(powder: bool, colour: Vec3, share: f32) -> ParticleEmitter {
-    let dust = ParticleEmitter {
+/// The trail that leaves behind.
+fn trail(colour: Vec3, share: f32) -> ParticleEmitter {
+    ParticleEmitter {
         max_particles: 1400,
         rate: 7.0,
         rate_over_distance: 6.0,
@@ -240,20 +217,104 @@ fn trail(powder: bool, colour: Vec3, share: f32) -> ParticleEmitter {
         },
         color: colour.extend(0.58).to_array(),
         color_over_life: fades(0.08, 0.56),
-        ..puffs(powder, share)
-    };
-    if !powder {
-        return dust;
+        ..puffs(share)
     }
+}
+
+/// The powder the tread throws: many small shreds, quick and heavy, longer
+/// than wide the way they fly.
+fn shreds(share: f32) -> ParticleEmitter {
     ParticleEmitter {
-        rate_over_distance: 9.0,
-        lifetime: [0.8, 2.6],
-        size: [0.3, 0.7],
-        size_over_life: Curve::new(&[(0.0, 0.5), (0.2, 1.5), (1.0, 3.6)]),
-        height_over_life: None,
-        gravity: Vec3::Y * -0.9,
-        color: colour.extend(0.26).to_array(),
-        ..dust
+        max_particles: 4200,
+        rate: 16.0,
+        rate_over_distance: 72.0,
+        shape: EmitterShape::Sphere {
+            radius: 0.14,
+            surface: false,
+        },
+        spread_degrees: 28.0,
+        speed: [1.5, 7.5],
+        inherit_velocity: 0.16,
+        lifetime: [0.35, 1.2],
+        size: [0.12, 0.36],
+        size_over_life: Curve::new(&[(0.0, 0.5), (0.2, 1.3), (1.0, 3.2)]),
+        height_over_life: Some(Curve::new(&[(0.0, 0.6), (0.2, 1.7), (1.0, 4.0)])),
+        gravity: Vec3::Y * -4.2,
+        drag: 1.9,
+        noise: ParticleNoise {
+            strength: 3.2,
+            frequency: 1.6,
+            scroll: 0.6,
+        },
+        color: SNOW.extend(0.24).to_array(),
+        color_over_life: fades(0.05, 0.38),
+        align: ParticleAlign::Velocity { stretch: 0.035 },
+        ..powder(share)
+    }
+}
+
+/// The mist that leaves: a thin veil dragged along low over the snow.
+fn veil(share: f32) -> ParticleEmitter {
+    ParticleEmitter {
+        max_particles: 2000,
+        rate: 7.0,
+        rate_over_distance: 14.0,
+        shape: EmitterShape::Sphere {
+            radius: 0.3,
+            surface: false,
+        },
+        spread_degrees: 75.0,
+        speed: [0.3, 2.2],
+        inherit_velocity: 0.42,
+        lifetime: [0.9, 2.8],
+        size: [0.4, 0.9],
+        size_over_life: Curve::new(&[(0.0, 0.5), (0.2, 1.4), (1.0, 3.0)]),
+        height_over_life: Some(Curve::new(&[(0.0, 0.7), (0.2, 2.2), (1.0, 5.0)])),
+        gravity: Vec3::Y * -0.7,
+        drag: 0.9,
+        noise: ParticleNoise {
+            strength: 1.2,
+            frequency: 0.5,
+            scroll: 0.35,
+        },
+        color: SNOW.extend(0.13).to_array(),
+        color_over_life: fades(0.1, 0.5),
+        align: ParticleAlign::Velocity { stretch: 0.08 },
+        ..powder(share)
+    }
+}
+
+/// The grains too heavy to hang in it.
+fn grains(share: f32) -> ParticleEmitter {
+    ParticleEmitter {
+        max_particles: 9000,
+        rate: 30.0,
+        rate_over_distance: 220.0,
+        shape: EmitterShape::Sphere {
+            radius: 0.16,
+            surface: false,
+        },
+        spread_degrees: 36.0,
+        speed: [1.5, 9.0],
+        inherit_velocity: 0.16,
+        lifetime: [0.3, 1.3],
+        size: [0.014, 0.04],
+        gravity: Vec3::Y * -7.0,
+        drag: 1.1,
+        noise: ParticleNoise {
+            strength: 2.4,
+            frequency: 1.6,
+            scroll: 0.6,
+        },
+        color: Vec3::ONE.extend(1.0).to_array(),
+        color_over_life: fades(0.02, 0.8),
+        align: ParticleAlign::Velocity { stretch: 0.008 },
+        look: Some(FxLook::Medium {
+            phase: 0.15,
+            thick: 1.0,
+            torn: 0.0,
+        }),
+        ..powder(share)
     }
 }
 
@@ -268,21 +329,31 @@ fn fades(rises: f32, half: f32) -> ColorCurve {
     ])
 }
 
-fn puffs(powder: bool, share: f32) -> ParticleEmitter {
-    // Light goes on and on between grains of snow, so a cloud of it is white.
-    let (phase, thick, torn) = if powder {
-        (0.15, 1.0, 0.4)
-    } else {
-        (0.35, 0.5, 0.0)
-    };
+fn puffs(share: f32) -> ParticleEmitter {
     ParticleEmitter {
         emission: share,
-        look: Some(FxLook::Medium { phase, thick, torn }),
+        look: Some(FxLook::Medium {
+            phase: 0.35,
+            thick: 0.5,
+            torn: 0.0,
+        }),
         space: SimulationSpace::World,
         wind: 0.7,
         rotation_degrees: [-16.0, 16.0],
         angular_velocity_degrees: [-9.0, 9.0],
         soft_distance: 0.35,
         ..ParticleEmitter::default()
+    }
+}
+
+/// Light goes on and on between grains of snow, so a cloud of it is white.
+fn powder(share: f32) -> ParticleEmitter {
+    ParticleEmitter {
+        look: Some(FxLook::Medium {
+            phase: 0.15,
+            thick: 1.0,
+            torn: 0.4,
+        }),
+        ..puffs(share)
     }
 }
