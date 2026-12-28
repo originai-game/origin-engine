@@ -70,7 +70,7 @@ pub use media::*;
 pub use model::*;
 pub use scene::*;
 pub use terrain::*;
-pub use uncooked::{SurfaceExtras, UncookedGltf, leaf_season};
+pub use uncooked::{DetailNormal, SurfaceExtras, UncookedGltf, leaf_season};
 
 /// The manifest's file name inside `cooked/`.
 pub const MANIFEST: &str = "bundle.ogb";

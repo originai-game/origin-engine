@@ -30,7 +30,7 @@ pub use model::{Groups, Model, Modes};
 pub use parts::{Expression, Part};
 pub use skeleton::Bone;
 pub use skin::{Donor, Hairline, Layer, Maps, Painted, Skin, skin};
-pub use wear::{Bottom, Garment, GarmentKind, Neck, Shoes, Top, Worn};
+pub use wear::{Bottom, Creases, Garment, GarmentKind, Neck, Shoes, Top, Worn};
 
 use glam::DVec3;
 

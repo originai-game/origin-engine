@@ -1070,3 +1070,79 @@ fn a_seed_changes_a_humans_face_alone_and_its_lips_shut_and_part() {
     };
     assert!(top(&[("jaw_drop", 1.0)]) < top(&[]) - 0.01);
 }
+
+#[test]
+fn cloth_lies_in_folds_of_its_own_under_the_weave_its_material_says() {
+    use glam::Vec3;
+    use og_cook::runtime::CookedModel;
+
+    let root = human_project("og-human-folds");
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    let weave = image::RgbaImage::from_pixel(8, 8, image::Rgba([140, 120, 250, 255]));
+    weave.save(root.join("assets/weave.png")).unwrap();
+    let write = |name: &str, own: &str| {
+        let text = format!(
+            "import {{file}} from '@origingame/engine/author'; export default file.model({{kind:'geometry',desc:{{conform:'off',items:[{{name:'cloth',input:{{kind:'material',desc:{{normalMap:'assets/weave.png',normalScale:0.7}}}}}},{{name:'person',input:{{kind:'human',desc:{{height:1.75,wear:[{{name:'coat',input:{{kind:'top',desc:{{length:0.95,chest:0.2,hem:0.25}}}},materials:{{cloth:'cloth'}}{own}}}]}}}}}}]}}}});"
+        );
+        std::fs::write(root.join(format!("content/{name}.ts")), text).unwrap();
+    };
+    write("one", ",seed:1");
+    write("other", ",seed:2");
+    write("smooth", ",stiffness:1");
+    let out = og()
+        .args(["cook", ".", "--json"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let bundle = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();
+    let load = |name: &str| bundle.load_model(&format!("base/{name}")).unwrap();
+    let (one, other, smooth) = (load("one"), load("other"), load("smooth"));
+    let cloth = |m: &CookedModel| -> (Vec<Vec3>, usize) {
+        let own = m.primitives.iter().find(|p| {
+            let name = &m.materials[p.material].name;
+            name == "person-coat-cloth"
+        });
+        let own = own.expect("the coat's cloth");
+        let used = own.indices[..own.lods[0].count].iter();
+        let used: std::collections::BTreeSet<u32> = used.copied().collect();
+        let at = used
+            .iter()
+            .map(|&i| own.vertices[i as usize].position.into());
+        (at.collect(), own.material)
+    };
+    let ((a, dress), (b, _), (flat, bare)) = (cloth(&one), cloth(&other), cloth(&smooth));
+
+    // The folds are the wearer's own, and what og.Garment swings, the lowest
+    // 0.24 m, starts smooth: the lengths it keeps are the mesh's.
+    let apart = |from: &[Vec3], to: &[Vec3], within: &dyn Fn(f32) -> bool| {
+        let own = from.iter().filter(|p| within(p.y));
+        let near = |p: &Vec3| {
+            to.iter()
+                .map(|q| p.distance_squared(*q))
+                .fold(f32::MAX, f32::min)
+        };
+        own.map(near).fold(0.0, f32::max).sqrt()
+    };
+    let low = a.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+    let (swings, above) = (|y: f32| y < low + 0.23, |y: f32| y > low + 0.36);
+    assert!(apart(&a, &b, &above) > 0.006, "{}", apart(&a, &b, &above));
+    assert!(apart(&a, &flat, &above) > 0.006);
+    assert!(
+        apart(&a, &flat, &swings) < 0.001,
+        "{}",
+        apart(&a, &flat, &swings)
+    );
+
+    // The material's own normal map lies over the creases', as often as ever.
+    let id = |m: &CookedModel, t: Option<usize>| m.textures[t.unwrap()].id.clone();
+    let (m, plain) = (&one.materials[dress], &smooth.materials[bare]);
+    let weave = m.detail_normal.expect("the weave");
+    assert_eq!(
+        id(&one, Some(weave.texture)),
+        id(&smooth, plain.normal_texture)
+    );
+    assert!(weave.scale == 0.7 && weave.repeat > 5.0, "{weave:?}");
+    assert_ne!(id(&one, m.normal_texture), id(&one, Some(weave.texture)));
+    assert!(plain.detail_normal.is_none());
+}
