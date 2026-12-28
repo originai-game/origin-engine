@@ -1150,13 +1150,6 @@ pub(crate) const BEFORE_START: &[StartFn] = &[
     },
 ];
 
-/// Run once GameDesc.start has, before a save can be taken: what a world
-/// gets for want of its game naming it. A failure is the engine's too.
-pub(crate) const AFTER_START: &[StartFn] = &[
-    // The breeze of a 3D world, and how far it has blown.
-    crate::bind::wind::after_start,
-];
-
 #[cfg(test)]
 mod tests {
     /// The engine's core walks the lists above and names no binding: a

@@ -60,6 +60,13 @@ pub(crate) fn ensure(eng: &Engine, world: &mut World, name: &str) -> Result<(), 
         return ensure_deferred(eng, world, name);
     };
     if world.id_by_name(name).is_ok() {
+        // A restore may have taken back a resource registered with it.
+        let group = TOGETHER.iter().find(|g| g.contains(&name));
+        for partner in group.into_iter().flat_map(|g| g.iter()) {
+            if world.undone(partner).is_some() {
+                ensure(eng, world, partner)?;
+            }
+        }
         return Ok(());
     }
     let layout = eng
@@ -69,6 +76,8 @@ pub(crate) fn ensure(eng: &Engine, world: &mut World, name: &str) -> Result<(), 
         .get(name)
         .cloned()
         .ok_or_else(|| format!("{name} has no layout"))?;
+    // One a restore took back: its module was granted it before.
+    let granted = world.undone(name).is_some();
     let id = super::creation::register_record(world, layout.schema())
         .map_err(|e| e.reason().to_string())?;
     // A resource holds its profile's default from the moment it is registered.
@@ -94,7 +103,9 @@ pub(crate) fn ensure(eng: &Engine, world: &mut World, name: &str) -> Result<(), 
         id: eng.id,
         modules: &eng.modules,
     };
-    (lazy.enable)(world, mount).map_err(|e| format!("{name}: {}", e.reason()))?;
+    if !granted {
+        (lazy.enable)(world, mount).map_err(|e| format!("{name}: {}", e.reason()))?;
+    }
     // og.WorldOrigin is on once named: the resource at its defaults.
     if name == crate::world::origin::RESOURCE && !world.has_resource_id(id) {
         let bytes = layout.encode(None, None)?;
@@ -102,7 +113,9 @@ pub(crate) fn ensure(eng: &Engine, world: &mut World, name: &str) -> Result<(), 
             .insert_resource_bytes(id, &bytes)
             .map_err(|e| e.reason().to_string())?;
     }
-    attach(name, mount, world)?;
+    if !granted {
+        attach(name, mount, world)?;
+    }
     for partner in with_partners(lazy.name) {
         if partner != lazy.name {
             ensure(eng, world, partner)?;
@@ -123,7 +136,7 @@ pub(crate) fn is_deferred(eng: &Engine, name: &str) -> bool {
 fn ensure_deferred(eng: &Engine, world: &mut World, name: &str) -> Result<(), String> {
     let layout = {
         let mut st = eng.state.borrow_mut();
-        if !st.deferred.remove(name) {
+        if !st.deferred.remove(name) && world.undone(name).is_none() {
             return Ok(());
         }
         st.layouts

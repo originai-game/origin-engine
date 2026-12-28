@@ -22,6 +22,7 @@ impl World {
             ResourceValue::Typed(Box::new(value)),
             self.write_clock.next(),
         ));
+        self.registry.types[id.0 as usize].undone = false;
         Ok(())
     }
 
@@ -35,6 +36,7 @@ impl World {
             None => ResourceValue::Raw(bytes.to_vec()),
         };
         self.resources[id.0 as usize] = Some(ResourceCell::new(value, self.write_clock.next()));
+        self.registry.types[id.0 as usize].undone = false;
         Ok(())
     }
 

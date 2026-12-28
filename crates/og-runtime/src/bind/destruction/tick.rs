@@ -20,6 +20,10 @@ pub(super) enum Role {
 /// take their velocity; the budgets despawn the oldest; and what the game
 /// reads is written (the destructibles' fields, og.Fractured, the bursts).
 pub(super) fn run(ctx: &mut SystemContext<'_>, m: &ModuleState, l: &Ls) -> og_core::Result<()> {
+    // A restore to before the world had any of it.
+    if !ctx.has_resource_id(l.resource.0)? {
+        return Ok(());
+    }
     let t = Clock::read(ctx, l)?;
     let assets = lock(&m.assets).clone();
     let mut guard = lock(&m.state);

@@ -33,7 +33,9 @@ struct State {
 
 impl World {
     /// Replaces the world's state (entities, components, resources, events,
-    /// names, state blocks) with a snapshot's. Systems and registrations stay. Refused,
+    /// names, state blocks) with a snapshot's. Systems and registrations stay,
+    /// but a resource the snapshot is from before counts as not registered
+    /// ([`Self::id_by_name`]). Refused,
     /// with nothing changed, when the snapshot is malformed or names a type
     /// this world lacks or has with another layout; a type the snapshot
     /// holds no data of (no component row, resource value or event) may
@@ -306,7 +308,10 @@ impl World {
         self.archetypes = state.archetypes;
         self.archetype_by_types = state.by_types;
         self.rebuild_archetype_index();
-        self.resources = state.resources;
+        let had = std::mem::replace(&mut self.resources, state.resources);
+        for ((info, had), has) in (self.registry.types.iter_mut().zip(had)).zip(&self.resources) {
+            info.undone = has.is_none() && (info.undone || had.is_some());
+        }
         self.events = state.events;
         self.by_name = og_core::sort::map(state.names.iter().map(|(e, n)| (n.clone(), *e)));
         self.names = og_core::sort::map(state.names);
