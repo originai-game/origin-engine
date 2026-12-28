@@ -280,7 +280,17 @@ pub(crate) fn build(
                     worn.push(super::human_wear::look(name, d, w, known, &mut materials)?);
                 }
                 super::human_model::pose_table(&grown, first, meshes.len(), &mut poses);
-                for mesh in super::human_model::meshes(name, &grown, &look, &worn, &mut bin)? {
+                let parts = super::human_model::meshes(name, &grown, &look, &worn, &mut bin)?;
+                for (i, mut mesh) in parts.into_iter().enumerate() {
+                    use crate::cook::source_schemas::world::model::wear::GarmentInput;
+                    // Head, body and hands precede wear in the generated model.
+                    let item = i.checked_sub(3).and_then(|k| h.wear.get(k));
+                    mesh["extras"]["ogWear"] = match item.map(|g| &g.input) {
+                        Some(GarmentInput::Top(_)) => "top",
+                        Some(GarmentInput::Bottom(_)) => "bottom",
+                        Some(GarmentInput::Shoes(_)) | None => "rigid",
+                    }
+                    .into();
                     let mut n = serde_json::json!({ "name": mesh["name"] });
                     n["mesh"] = meshes.len().into();
                     n["skin"] = (skins.len() - 1).into();

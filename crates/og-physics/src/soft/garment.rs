@@ -13,6 +13,9 @@ pub struct GarmentRig {
     pub rest: Vec<Vec3>,
     pub triangles: Vec<[u32; 3]>,
     pub freedom: Vec<f32>,
+    /// A proxy has already applied pinTop on the full garment, before
+    /// discarding the fitted part above the simulated sheet.
+    pub pins_baked: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -92,10 +95,7 @@ impl GarmentState {
             .iter()
             .zip(&rig.freedom)
             .map(|(p, &f)| {
-                if garment.proxy_spacing <= 0.
-                    && garment.pin_top > 0.0
-                    && p.y >= top - garment.pin_top
-                {
+                if !rig.pins_baked && garment.pin_top > 0.0 && p.y >= top - garment.pin_top {
                     0.0
                 } else {
                     f.clamp(0.0, 1.0)

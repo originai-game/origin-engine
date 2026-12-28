@@ -1038,6 +1038,7 @@ fn check_walking_support(speed: f32, forefoot_first: bool, skinned: bool) {
             &[cooked::SkinStream {
                 primitive: 0,
                 mesh: 0,
+                wear: cooked::Wear::Painted,
                 joints: vec![[7, 0, 0, 0], [8, 0, 0, 0]],
                 weights: vec![[1., 0., 0., 0.]; 2],
             }],
@@ -1226,6 +1227,7 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
         &[cooked::SkinStream {
             primitive: 0,
             mesh: 0,
+            wear: cooked::Wear::Painted,
             joints: vec![[4, 0, 0, 0], [7, 0, 0, 0]],
             weights: vec![[1., 0., 0., 0.]; 2],
         }],

@@ -1740,6 +1740,21 @@ fn cook_with(
         .table("targets", &targets, row_hash::<TargetRow>())
         .raw("morph_data", morph_data, 16)
         .raw("strings", strings.0, 1);
+    if let Some(meshes) = json.as_ref().and_then(|j| j["meshes"].as_array()) {
+        use og_anim::cooked::Wear;
+        let wear: Vec<u8> = meshes
+            .iter()
+            .map(|m| match m["extras"]["ogWear"].as_str() {
+                Some("top") => Wear::Top as u8,
+                Some("bottom") => Wear::Bottom as u8,
+                Some("rigid") => Wear::Rigid as u8,
+                _ => Wear::Painted as u8,
+            })
+            .collect();
+        if wear.iter().any(|&w| w != 0) {
+            w.raw("wear", wear, 1);
+        }
+    }
     Ok((w.finish(), notes))
 }
 

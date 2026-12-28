@@ -587,7 +587,9 @@ pub(crate) fn posed_model(
                     inst.deformed = Some(scene.objects.deformed_vertices.len() as u32);
                     scene.objects.deformed_vertices.push(vertices);
                     fx.deformed_keys.push(((entity, p), world_matrix));
-                } else if (out.mesh != og_anim::NONE || !out.driven.is_empty())
+                }
+                if inst.mesh == skinned
+                    && (out.mesh != og_anim::NONE || !out.driven.is_empty())
                     && let Some(&mesh) = info.prim_mesh.get(p)
                 {
                     let weights = out.weights_for(mesh);

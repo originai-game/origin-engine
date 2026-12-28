@@ -90,6 +90,7 @@ pub(super) fn build(w: &mut Weld, spacing: f32, pin: f32) {
     let proxy = Arc::new(GarmentProxy {
         triangles: triangles.clone(),
         bindings,
+        outward: None,
     });
     for draw in &mut w.draw {
         Arc::make_mut(draw).proxy = Some(proxy.clone());

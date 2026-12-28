@@ -6,12 +6,23 @@ use og_bundle::format::{self, *};
 use og_bundle::meshopt_codec;
 use og_bundle::runtime::{LoadError, asset_id, invalid, one, table};
 
+/// How a generated human mesh is fitted. Imported skins keep their painted rig.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Wear {
+    Painted = 0,
+    Rigid = 1,
+    Top = 2,
+    Bottom = 3,
+}
+
 /// The joints and weights of one skinned model primitive, per cooked vertex.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SkinStream {
     /// The primitive's index in the model blob (og-bundle's `CookedModel::primitives`).
     pub primitive: usize,
     pub mesh: usize,
+    pub wear: Wear,
     /// Indices into the skin's joints.
     pub joints: Vec<[u16; 4]>,
     /// Summing to 1 (cooked as unorm16 summing to 65535).
@@ -190,6 +201,7 @@ impl CookedAnimation {
                 .then_some(o..o + l)
                 .ok_or_else(|| bad("stream out of range".into()))
         };
+        let wear = blob.raw_opt("wear").unwrap_or_default();
         let mut skin_streams = Vec::with_capacity(streams.len());
         for st in &streams {
             let n = st.vertex_count as usize;
@@ -219,6 +231,13 @@ impl CookedAnimation {
             skin_streams.push(SkinStream {
                 primitive: st.primitive as usize,
                 mesh: st.mesh as usize,
+                wear: match wear.get(st.mesh as usize).copied().unwrap_or(0) {
+                    0 => Wear::Painted,
+                    1 => Wear::Rigid,
+                    2 => Wear::Top,
+                    3 => Wear::Bottom,
+                    _ => return Err(bad("unknown garment fit".into())),
+                },
                 joints: joints_out,
                 weights: weights_out,
             });

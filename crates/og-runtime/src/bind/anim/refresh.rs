@@ -248,6 +248,7 @@ mod tests {
         let mut stream = og_anim::cooked::SkinStream {
             mesh: 1,
             primitive: 3,
+            wear: og_anim::cooked::Wear::Painted,
             joints: vec![[0; 4]; 5],
             weights: vec![[1., 0., 0., 0.]; 5],
         };

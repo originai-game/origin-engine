@@ -10,6 +10,8 @@ use std::sync::Arc;
 pub struct GarmentProxy {
     pub triangles: Vec<[u32; 3]>,
     pub bindings: Vec<([u32; 3], [f32; 3])>,
+    /// Fitted clothing moves out from its corrected skin, before skinning.
+    pub outward: Option<Vec<Vec3>>,
 }
 
 /// Immutable, welded drawing topology, in the model's authoring space.
@@ -48,6 +50,7 @@ impl GarmentDeformation {
     pub fn evaluate(&self) -> DeformedVertices {
         let t = &self.topology;
         let inverse = self.world.inverse();
+        let outward = t.proxy.as_ref().and_then(|p| p.outward.as_ref());
         let mut authored = Vec::with_capacity(t.rest.len());
         let points: Vec<_> = t
             .rest
@@ -63,7 +66,11 @@ impl GarmentDeformation {
                         m += self.palette[(*j as usize).min(self.palette.len() - 1)] * (w / total);
                     }
                 }
-                authored.push(m.transform_vector3(t.normals[i]));
+                authored.push(if outward.is_some() {
+                    t.normals[i]
+                } else {
+                    m.transform_vector3(t.normals[i])
+                });
                 let delta = |k: usize| self.points[k] - self.targets[k];
                 let offset = if let Some(proxy) = &t.proxy {
                     let (ids, weights) = proxy.bindings[i];
@@ -74,7 +81,13 @@ impl GarmentDeformation {
                 } else {
                     delta(i)
                 };
-                m.transform_point3(*r) + inverse.transform_vector3(offset) * self.blend
+                let d = inverse.transform_vector3(offset) * self.blend;
+                if let Some(directions) = outward {
+                    let n = directions[i];
+                    *r + n * d.dot(m.transform_vector3(n)).max(0.)
+                } else {
+                    m.transform_point3(*r) + d
+                }
             })
             .collect();
         let mut normals = vec![Vec3::ZERO; points.len()];
@@ -83,12 +96,16 @@ impl GarmentDeformation {
             let face = (points[b] - points[a]).cross(points[c] - points[a]);
             let rest = (t.rest[b] - t.rest[a]).cross(t.rest[c] - t.rest[a]);
             for k in [a, b, c] {
-                normals[k] += face
-                    * if rest.dot(t.normals[k]) < 0.0 {
-                        -1.0
-                    } else {
-                        1.0
-                    };
+                let sign = if rest.dot(t.normals[k]) < 0.0 {
+                    -1.0
+                } else {
+                    1.0
+                };
+                normals[k] += if outward.is_some() {
+                    t.normals[k] * rest.length() + (face - rest) * sign
+                } else {
+                    face * sign
+                };
             }
         }
         for (i, n) in normals.iter_mut().enumerate() {

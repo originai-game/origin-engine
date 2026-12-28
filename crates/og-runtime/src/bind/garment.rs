@@ -11,19 +11,21 @@
 //! physics as the garment's targets ([`og_physics::GarmentPose`]). The
 //! points physics leaves are drawn as the offsets from those targets on
 //! top of the frame's own pose (so a frame between ticks keeps the pinned
-//! edge on the body), through a copy of each primitive with no skin
-//! weights (`og_render::SkinnedInstance::deformed`). Only cooked data and
+//! edge on the body). Imported cloth replaces the skinned draw. Generated
+//! wear adds motion before its corrective morphs and skin. Only cooked data and
 //! the tick's pose feed the simulation; nothing drawn reads back into it.
 
 use crate::engine::engine;
 use crate::present::fx::{FxState, SkinnedModel};
 use glam::{Mat4, Vec3};
+use og_anim::cooked::Wear;
 use og_core::capsule::Capsule;
 use og_ecs::{Entity, QueryDesc, SystemDesc, World};
 use og_physics::{Garment, GarmentPose, GarmentRig, Parent, PhysicsSystem, Transform};
 use og_render::{MeshHandle, RenderScene, SkinData};
 use std::collections::BTreeMap;
 
+mod fitted;
 mod proxy;
 
 fn weld_key(asset: u64, g: &Garment) -> (u64, u32, u32, u32) {
@@ -31,11 +33,7 @@ fn weld_key(asset: u64, g: &Garment) -> (u64, u32, u32, u32) {
         asset,
         g.mesh,
         g.proxy_spacing.to_bits(),
-        if g.proxy_spacing > 0. {
-            g.pin_top.to_bits()
-        } else {
-            0
-        },
+        g.pin_top.to_bits(),
     )
 }
 
@@ -48,6 +46,7 @@ pub(crate) const SYSTEM: &str = "og.garments";
 pub(crate) struct Weld {
     /// The rig's key for og.physics (the model id and mesh, hashed).
     pub key: u64,
+    wear: Wear,
     /// Garment.mesh selects the first bound instance in scene order.
     node: usize,
     skin_index: u32,
@@ -114,11 +113,12 @@ pub(crate) fn weld(
     let prims: Vec<usize> = (0..info.prim_mesh.len())
         .filter(|&p| info.prim_mesh[p] == cooked)
         .collect();
-    let mut at: BTreeMap<[i64; 3], u32> = BTreeMap::new();
+    let mut at = BTreeMap::new();
     let mut seen_tris: std::collections::BTreeSet<[u32; 3]> = std::collections::BTreeSet::new();
     let mut rig = GarmentRig::default();
     let mut w = Weld {
         key: key_of(&info.id, mesh),
+        wear: first.wear,
         node,
         skin_index: skin.deformation.node_skins[node],
         bind_rest: Vec::new(),
@@ -141,7 +141,13 @@ pub(crate) fn weld(
         let mut side = Vec::with_capacity(data.vertices.len());
         for (v, vx) in data.vertices.iter().enumerate() {
             // Quantize to 1e-5 m so floating-point seam jitter and -0.0 weld cleanly.
-            let key = vx.position.map(|x| (x * 1e5).round() as i64);
+            let position = vx.position.map(|x| (x * 1e5).round() as i64);
+            // A turned hem shares motion with the panel but has a hard
+            // normal seam. The fitted proxy binds both sides by position.
+            let key = (
+                position,
+                (first.wear != Wear::Painted).then(|| vx.normal.map(f32::to_bits)),
+            );
             let n = Vec3::from(vx.normal);
             // Red times alpha: alpha keeps the garment's colours (an
             // opaque material does not show it).
@@ -322,7 +328,7 @@ pub(crate) fn schedule(
                     }
                     let streamed = group.is_some();
                     drop(assets);
-                    let Some(w) = welded(&mut rs.fx, &rs.scene, asset, &g) else {
+                    let Some(w) = welded(&mut rs.fx, &rs.scene, asset, &g)? else {
                         continue;
                     };
                     let skeleton = ctx.get::<og_anim::Skeleton>(e)?;
@@ -419,25 +425,49 @@ fn welded<'a>(
     scene: &RenderScene,
     asset: u64,
     g: &Garment,
-) -> Option<&'a Weld> {
+) -> og_core::Result<Option<&'a Weld>> {
     let key = weld_key(asset, g);
     if let std::collections::btree_map::Entry::Vacant(entry) = fx.garments.welds.entry(key) {
-        let info = fx.models.get(&asset)?;
-        let skin = fx.skins.get(&info.id)?;
-        let mut w = weld(scene, info, skin, g.mesh)?;
-        if g.proxy_spacing > 0. {
+        let Some(info) = fx.models.get(&asset) else {
+            return Ok(None);
+        };
+        let Some(skin) = fx.skins.get(&info.id) else {
+            return Ok(None);
+        };
+        let Some(mut w) = weld(scene, info, skin, g.mesh) else {
+            return Err(og_core::Error::new(
+                og_core::ErrorKind::Invalid,
+                format!(
+                    "og.Garment mesh {} of {} needs a skinned cloth mesh; leave rigid accessories on the skeleton",
+                    g.mesh, info.id
+                ),
+            ));
+        };
+        if w.wear == Wear::Rigid {
+            return Err(og_core::Error::new(
+                og_core::ErrorKind::Invalid,
+                format!(
+                    "og.Garment mesh {} of {} is not cloth; select a wear top or bottom, not shoes, head or body",
+                    g.mesh, info.id
+                ),
+            ));
+        }
+        if w.wear != Wear::Painted {
+            let legs = w.wear == Wear::Bottom;
+            fitted::build(&mut w, &skin.skeleton, legs, g.proxy_spacing, g.pin_top);
+            w.key ^= (u64::from(key.2) << 32) | u64::from(key.3) | (1 << 63);
+        } else if g.proxy_spacing > 0. {
             proxy::build(&mut w, g.proxy_spacing, g.pin_top);
             w.key ^= (u64::from(key.2) << 32) | u64::from(key.3);
         }
+        w.rig.pins_baked = w.draw[0].proxy.is_some();
         entry.insert(w);
     }
-    fx.garments.welds.get(&key)
+    Ok(fx.garments.welds.get(&key))
 }
 
 /// The drawing of `entity`'s garment, when it has one and physics has its
-/// points: by node and primitive, each garment primitive's weightless copy
-/// and its vertices in the instance's space, posed by this frame's
-/// `palette` plus each point's offset from its target.
+/// points: by node and primitive, the mesh to draw and its deformation.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn deformed(
     fx: &mut FxState,
@@ -468,7 +498,7 @@ pub(crate) fn deformed(
             return out;
         }
     }
-    let Some(meshes) = fx.models.get(&asset).map(|i| i.meshes.clone()) else {
+    let Some(info) = fx.models.get(&asset) else {
         return out;
     };
     let Some(w) = fx.garments.welds.get_mut(&weld_key(asset, &garment)) else {
@@ -526,8 +556,14 @@ pub(crate) fn deformed(
     for (k, &p) in w.prims.iter().enumerate() {
         let zero = match w.zero[k] {
             Some(h) => h,
+            None if w.wear != Wear::Painted => {
+                let Some(h) = fx.skins[&info.id].meshes.as_ref().and_then(|m| m[p]) else {
+                    continue;
+                };
+                h
+            }
             None => {
-                let Some(data) = meshes.get(p).and_then(|h| scene.mesh(*h)).cloned() else {
+                let Some(data) = info.meshes.get(p).and_then(|h| scene.mesh(*h)).cloned() else {
                     continue;
                 };
                 let v = data.vertices.len();
@@ -578,7 +614,7 @@ fn visual_body(
 ) -> og_render::VisualBody {
     let scale = world.to_scale_rotation_translation().0.abs().max_element();
     let top = w.bind_rest.iter().fold(f32::MIN, |m, p| m.max(p.y));
-    let pin = if w.draw[0].proxy.is_some() {
+    let pin = if w.rig.pins_baked {
         0.
     } else {
         g.pin_top.max(0.0)

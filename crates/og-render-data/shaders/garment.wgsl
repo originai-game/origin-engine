@@ -51,7 +51,15 @@ fn pose(@builtin(global_invocation_id) id: vec3<u32>) {
             if w!=0.0 { delta+=w*displacement(base,topology[binding+k]); }
         }
     } else { delta=displacement(base,i); }
-    points[u32(input[10].x)+i]=vec4<f32>(p.xyz+delta*input[10].w,1);
+    var position=p.xyz;
+    if input[0].w!=0.0 {
+        // Fitted wear retains the regular vertex shader's morphs and skin.
+        let at=topology[3]+u32(input[0].y)*2u+count*6u+i*3u;
+        let n=bitcast<vec3<f32>>(vec3<u32>(topology[at],topology[at+1u],topology[at+2u]));
+        position=rest(i);
+        delta=n*max(0.0,dot(delta,skin(i,vec4<f32>(n,0)).xyz));
+    }
+    points[u32(input[10].x)+i]=vec4<f32>(position+delta*input[10].w,1);
 }
 
 @compute @workgroup_size(64)
@@ -74,12 +82,15 @@ fn scatter(@builtin(global_invocation_id) id: vec3<u32>) {
         let a=topology[t]; let b=topology[t+1u]; let c=topology[t+2u];
         let face=cross(draw_point(b).xyz-draw_point(a).xyz,draw_point(c).xyz-draw_point(a).xyz);
         let original=cross(rest(b)-rest(a),rest(c)-rest(a));
-        normal += face*select(1.0,-1.0,dot(original,rest_normal)<0.0);
+        let orientation=select(1.0,-1.0,dot(original,rest_normal)<0.0);
+        if input[0].w!=0.0 {
+            normal += rest_normal*length(original)+(face-original)*orientation;
+        } else { normal += face*orientation; }
     }
     let length=dot(normal,normal);
     if length>0.0 { normal *= inverseSqrt(length); } else { normal=rest_normal; }
     if blend<1.0 {
-        let authored=skin(point,vec4<f32>(rest_normal,0)).xyz;
+        let authored=select(skin(point,vec4<f32>(rest_normal,0)).xyz,rest_normal,input[0].w!=0.0);
         let mixed=mix(authored,normal,blend);
         if dot(mixed,mixed)>1e-12 { normal=normalize(mixed); }
     }

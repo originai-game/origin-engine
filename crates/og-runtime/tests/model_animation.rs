@@ -887,6 +887,59 @@ impl RenderBackend for GarmentDraw {
     }
 }
 #[test]
+fn generated_garment_keeps_neighbouring_vertices_together() {
+    let root = super::temp::TempDir::new("garment-wear");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(root.join("content/body.ts"), r#"import {file} from '@origingame/engine/author';
+export default file.model({kind:'geometry',desc:{items:[
+ {name:'fabric',input:{kind:'material',desc:{roughness:0.7}}},
+ {name:'worker',input:{kind:'human',desc:{height:1.74,sex:-1,weight:0.25,
+ materials:{skin:'fabric',suit:'fabric'},wear:[
+ {name:'coat',input:{kind:'top',desc:{length:1,sleeve:0.97,chest:0.3,hem:0.34,hemBand:0.03,cuffBand:0.035}},materials:{cloth:'fabric'}}
+ ]}}}
+]}});"#).unwrap();
+    let report = og_cook::cook_project(&root, &Default::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    set_hooks(Rc::new(Fetched::default()));
+    og_host_begin_bundle();
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    let game = og_game_game(Some(&encode(json!({"seed":5}))));
+    let engine = og_engine_create(game, &encode(json!({"root":&*root}))).unwrap();
+    let drawn = Rc::new(RefCell::new(None));
+    set_render_backend(engine, Some(Box::new(GarmentDraw(drawn.clone())))).unwrap();
+    let model = og_load_gltf(engine, "base/body".into(), None).unwrap();
+    let anim = og_load_animation(engine, "base/body".into()).unwrap();
+    let e = og_world_spawn(engine, None).unwrap() as f64;
+    let insert = |name: &str, v| og_world_insert(engine, e, name.into(), Some(&encode(v))).unwrap();
+    insert("og.Model", json!({"asset":model}));
+    insert("og.Skeleton", json!({"asset":anim.skeleton}));
+    insert("og.Garment", json!({"mesh":3}));
+    assert!(og_engine_advance(engine, 36).ok);
+    assert!(og_engine_frame(engine, 0.).ok);
+    let mut draw = drawn.borrow_mut().take().unwrap();
+    let cloth = draw.evaluate();
+    draw.blend = 0.;
+    let skin = draw.evaluate();
+    let mut offsets = vec![None; draw.topology.rest.len()];
+    for (i, &(point, _)) in draw.topology.vertices.iter().enumerate() {
+        offsets[point as usize] = Some(cloth.positions[i] - skin.positions[i]);
+    }
+    let mut worst = 0.0_f32;
+    for &[a, b, c] in &draw.topology.triangles {
+        for (i, j) in [(a, b), (b, c), (c, a)] {
+            if let (Some(x), Some(y)) = (offsets[i as usize], offsets[j as usize]) {
+                assert!(x.is_finite() && y.is_finite());
+                worst = worst.max(x.distance(y));
+            }
+        }
+    }
+    assert!(worst > 0., "the hem must still move");
+    assert!(worst < 0.02, "adjacent coat vertices moved {worst} m apart");
+    assert!(og_engine_destroy(engine));
+}
+
+#[test]
 fn painted_garment_simulates_a_proxy_and_draws_the_original_surface() {
     use og_cook::cook::asset::{self, Edit};
     use og_core::glam::Vec3;
