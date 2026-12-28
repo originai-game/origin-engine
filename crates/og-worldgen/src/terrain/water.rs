@@ -818,11 +818,14 @@ const STEP_REACH: f32 = 3.0;
 
 /// A steep stream's course as the steps and pools it drops its head in.
 /// Above [`STEP_SLOPE`] a channel does not run as a continuous chute: it
-/// steps, with still pools between (Montgomery & Buffington 1997). The
-/// steps lie a wavelength apart that shortens with the slope from four
-/// widths to one (Grant, Swanson & Wolman 1990: 1 to 4 widths; Chin 1999:
-/// L ∝ S^-1.2), jittered ±30 %. Each pool is level at its step's lip, and
-/// the water drops from it to the next pool: over a riser [`FALL_DROP`] or
+/// steps, with still pools between (Montgomery & Buffington 1997), a
+/// wavelength apart that shortens with the slope (Chin 1999: L ∝ S^-1.2).
+/// A pool takes one to four widths (Grant, Swanson & Wolman 1990), most of
+/// them near one and a few near four: where steps would crowd closer, a long
+/// pool gathers the head of several at one lip, among short ones that keep
+/// their own. Taken evenly from one to four, every step of a gentle stream
+/// was a fall of much the same height. Each pool is level at its step's lip,
+/// and the water drops from it to the next pool: over a riser [`FALL_DROP`] or
 /// taller as a fall ([`falls`] lays its jet), over a lower one down a chute
 /// `1.5 H` long. The water is only ever lowered, so it stays under the
 /// banks and never rises downstream; a pool that would reach over a drop
@@ -857,23 +860,22 @@ fn step_pools(line: &[Vertex], river: u64) -> Vec<Vertex> {
                 && line[j].level - line[j + 1].level > dist(line[j].at, line[j + 1].at)
         })
     };
-    let jitter = |k: u64| {
-        let h = og_core::hash::mix64(river.wrapping_mul(og_core::hash::GOLDEN64) ^ k);
-        0.7 + 0.6 * og_core::hash::unit24_of64(h)
-    };
     // Each step: where its pool begins, its lip, and the riser's run.
     let mut lips: Vec<[f32; 3]> = Vec::new();
     let (mut from, mut k) = (along[0], 0u64);
     let mut j = 0;
     while j < m {
-        let s = slope(j).max(STEP_SLOPE);
-        let gap = 2.0 * line[j].half * (0.12 / s).clamp(1.0, 4.0) * jitter(k);
+        let s = slope(j);
+        let h = og_core::hash::mix64(river.wrapping_mul(og_core::hash::GOLDEN64) ^ k);
+        let u = og_core::hash::unit24_of64(h);
+        let spacing = (0.12 / s.max(STEP_SLOPE)) * (0.7 + 0.6 * u);
+        let gap = 2.0 * line[j].half * spacing.max(1.0 + 3.0 * u * u * u);
         k += 1;
         let lip = from + gap;
         if lip >= along[m - 1] {
             break;
         }
-        if slope(j) > STEP_SLOPE && !steep(from, lip + 1.0) && lip + 1.0 < along[m - 1] {
+        if s > STEP_SLOPE && !steep(from, lip + 1.0) && lip + 1.0 < along[m - 1] {
             lips.push([from, lip, 0.0]);
         }
         from = lip;
@@ -2248,6 +2250,38 @@ mod tests {
                 assert_eq!(told.count(), 1, "a drop of {drop} m at {from}");
             }
         }
+    }
+
+    #[test]
+    fn a_steady_slope_gathers_into_uneven_falls_and_level_pools() {
+        // A four-metre channel losing one metre per width. Even here the
+        // water drops one width's worth of head at most lips and several at a
+        // few: an even spread of heights reads as a ladder.
+        let line: Vec<_> = (0..=240)
+            .map(|i| Vertex {
+                at: [i as f32, 0.0],
+                along: i as f32,
+                half: 2.0,
+                depth: 0.5,
+                level: 60.0 - i as f32 * 0.25,
+                flow: 2.0,
+                ..Vertex::default()
+            })
+            .collect();
+        let laid = falls(&step_pools(&line, 0), &Water::default());
+        let mut drops = Vec::new();
+        for pair in laid.windows(2) {
+            let [a, b] = [pair[0], pair[1]];
+            let drop = a.level - b.level;
+            assert!(drop >= 0.0);
+            if is_fall(drop, dist(a.at, b.at)) {
+                drops.push(drop);
+            }
+        }
+        let low = drops.iter().filter(|&&h| h < 2.0).count();
+        let high = drops.iter().filter(|&&h| h > 3.0).count();
+        assert!(high > 0 && low > 2 * high, "{low} low, {high} high");
+        assert!(laid.windows(2).any(|w| w[0].level == w[1].level));
     }
 
     #[test]
