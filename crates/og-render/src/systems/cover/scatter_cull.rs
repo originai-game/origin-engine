@@ -183,6 +183,7 @@ struct ViewGpu {
     shadow_error: [f32; crate::frame::CASCADES],
     cascades: [[[f32; 4]; 12]; crate::frame::CASCADES],
     across: [f32; crate::frame::CASCADES],
+    receivers: [f32; crate::frame::CASCADES],
 }
 
 /// `CullItem` in scatter_cull.wgsl.
@@ -466,6 +467,9 @@ pub(crate) struct CullView<'a> {
     pub view_proj: Mat4,
     pub planes: &'a [Vec4],
     pub cascades: &'a [crate::Cascade],
+    /// Only an overlay redrawn for this perspective view can use the
+    /// camera as the centre of the receiver ball and clip to today's planes.
+    pub clip_receivers: bool,
     pub camera: Vec3,
     /// The frame's pixels.
     pub size: (u32, u32),
@@ -1427,6 +1431,12 @@ impl ScatterCull {
                 planes
             }),
             across: std::array::from_fn(|i| view.cascades.get(i).map_or(0.0, |c| c.across)),
+            receivers: std::array::from_fn(|i| {
+                view.cascades
+                    .get(i)
+                    .filter(|_| view.clip_receivers)
+                    .map_or(0.0, |c| c.split_far)
+            }),
         };
         crate::traffic::write_buffer(queue, &self.view, 0, bytemuck::bytes_of(&gpu));
         self.map_groups.begin_frame();
