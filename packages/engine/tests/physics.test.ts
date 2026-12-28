@@ -305,6 +305,8 @@ test("what carries og.Weathered soaks in the rain and in water, whitens in snow,
   const made = () => {
     const engine = start(og.game({}));
     const { world } = engine;
+    // Still air: what falls comes straight down past the roof's edges.
+    must(world.resource(og.Wind)).speed = 0;
     box(world, "floor", { x: 0, y: -0.5, z: 0 }, { x: 200, y: 1, z: 200 });
     box(world, "roof", { x: 0, y: 4, z: 0 }, { x: 8, y: 0.2, z: 8 });
     const pool = must(world.spawn({ position: { x: 40, y: 0.9, z: 0 } }));
