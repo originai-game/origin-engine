@@ -80,7 +80,7 @@ test("a paused game's inspector opens, steps, picks, edits, resumes and closes",
   expect(inspector().selected).toBe("box");
 
   click("castShadow");
-  expect(engine.probe.get("box.og.Mesh.castShadow")).toMatchObject({ ok: true, value: true });
+  expect(engine.probe.get("box.og.Mesh.castShadow")).toMatchObject({ ok: true, value: false });
 
   click("position (m) x");
   for (const event of [

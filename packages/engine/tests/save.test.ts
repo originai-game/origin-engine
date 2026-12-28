@@ -142,11 +142,12 @@ test("resetWorld blows the wind's gusts from their start again, and leaves still
   const engine = start();
   try {
     const w = engine.world;
-    engine.advance(12);
     const value = <T>(r: { ok: true; value: T } | { ok: false; reason: string }) => {
       if (!r.ok) throw new Error(r.reason);
       return r.value;
     };
+    value(w.resource(og.Wind)).speed = 0;
+    engine.advance(12);
     const still = engine.hash();
     value(w.resource(og.WindState));
     expect(engine.hash()).toBe(still);

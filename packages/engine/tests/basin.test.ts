@@ -205,6 +205,8 @@ test("ferns on rock that dips into a river, a lake or the sea all root above its
   const dry=ferns(none);
   for(const solved of [{...none,rivers:[river]},{...none,lakes:[lake]},{...none,sea:1.2}]){
     const game=og.game({tick:60,seed:1,start(w){
+      // Still air: a breeze ripples the sea.
+      must(w.resource(og.Wind)).speed=0;
       const info=must(og.terrain.create(w,{columns,rows,size,heights,cliffs,collision:true,water:{size,...solved}}));
       const ground=must(w.spawn({}));
       must(w.insert(ground,og.Terrain,{data:info.data}));
