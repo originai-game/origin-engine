@@ -83,6 +83,16 @@ fn grass_store_blade(i: u32, words: vec4<u32>) { textureStore(pool, data_at(i), 
 @group(2) @binding(1) var grass_height_map: texture_2d<f32>;
 @group(2) @binding(2) var grass_map_sampler: sampler;
 
+// The swales a field lies in, six clumps and two across, at `q` (clumps from
+// the terrain's corner), 0 to 1 about 0.5.
+fn grass_wave(q: vec2<f32>) -> f32 {
+  // Rotate the shorter octave off the long one's grid. Restore the
+  // contrast lost by averaging, keeping the canopy's midpoint at 0.5.
+  let across = vec2f(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y);
+  return 0.6 * wind_noise(q / 6.0 + vec2f(17.0, 31.0) + fill.swales.xy)
+    + 0.4 * wind_noise(across / 2.0 + vec2f(53.0, 11.0) + fill.swales.zw);
+}
+
 // Candidate `index` of job `j`'s chunk, packed (0: no blade there).
 fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
   let none = vec4<u32>(0u, 0u, 0u, select(0u, COVER_NONE, locate));
@@ -132,11 +142,26 @@ fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
   // the meadow frays into tufts and bare ground instead of a lawn that
   // stays opaque until it stops.
   let edge = f32(chance.y) / 65536.0;
-  if (hash_to_unit(clump_hash) >= edge) { return none; }
-  // One that grows there draws in round its middle, each blade its own way,
-  // so what is left of the sward stands in tufts with bare ground between.
   let ragged = fill.maps.z > 0.5;
-  if (ragged && length(radial) > grass_tuft(edge) * (0.75 + 0.5 * hash_to_unit(pcg(seed ^ 0x91u)))) { return none; }
+  let wave = grass_wave(rel / fill.clump.x);
+  // Neighbouring clumps tend to grow or fail together, so that they join
+  // into stands of every breadth, with a few by themselves about them.
+  var draw = hash_to_unit(clump_hash);
+  if (ragged) { draw = mix(draw, smoothstep(0.2, 0.8, grass_wave(rel / fill.clump.x - 0.5 * radial)), 0.35); }
+  // Where one all but grew, single blades stand.
+  let stray = draw >= edge;
+  if (stray && (!ragged || hash_to_unit(pcg(seed ^ 0xe3u)) >= grass_strays(edge, draw, length(radial)))) { return none; }
+  // One that grows there draws in round its middle, so what is left of the
+  // sward stands in tufts with bare ground between: small and broad ones, of
+  // no round outline, and thinning outwards into single blades.
+  if (ragged && !stray) {
+    let around = atan2(radial.y, radial.x);
+    let turn = 2.0 * PI * hash_to_unit(pcg(clump_hash ^ 0x29u));
+    let lobes = 1.0 + 0.22 * sin(2.0 * around + turn) + 0.16 * sin(3.0 * around + 5.0 * turn);
+    let own = mix(0.3, 1.5, hash_to_unit(pcg(clump_hash ^ 0x5fu)));
+    let out = hash_to_unit(pcg(seed ^ 0x91u));
+    if (length(radial) > grass_tuft(edge, own) * lobes * (0.5 + 1.2 * out * out)) { return none; }
+  }
   let samples = rel / terrain_cell();
   let height = terrain_height_zigzag(samples);
   let uv = rel / terrain.extent.xy;
@@ -152,20 +177,14 @@ fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
   let variant_hash = select(pcg(seed ^ 0x45u), pcg(clump_hash ^ 0x45u), fill.shape.w > 0.5);
   // Blades shorten towards the edge to the rule's edge scale (og-cover
   // copy.wgsl `cover_edge_scale`), a tuft by a share of its own: low ones
-  // beside full ones.
-  let own = select(1.0, hash_to_unit(pcg(clump_hash ^ 0xd7u)), ragged);
+  // beside full ones, and every stray for itself.
+  let own = select(1.0, hash_to_unit(pcg(select(clump_hash, seed, stray) ^ 0xd7u)), ragged) * select(1.0, 0.5, stray);
   var scaled = fill.shape.x * mix(1.0, cover_edge_scale(rule, chance.y), own);
   if (fill.maps.y > 0.5) { scaled *= textureSampleLevel(grass_height_map, grass_map_sampler, uv, 0.0).r; }
   // What the height variation shortens a blade by: its own share, its
   // clump's, and the swales the field lies in (six clumps and two across),
   // which carry the variation over the clumps' edges. None is taller than
   // the tallest blade, and none varies where the variation is 0.
-  // Rotate the shorter octave off the long one's grid. Restore the
-  // contrast lost by averaging, keeping the canopy's midpoint at 0.5.
-  let q = rel / fill.clump.x;
-  let across = vec2f(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y);
-  let wave = 0.6 * wind_noise(q / 6.0 + vec2f(17.0, 31.0) + fill.swales.xy)
-    + 0.4 * wind_noise(across / 2.0 + vec2f(53.0, 11.0) + fill.swales.zw);
   let growth = smoothstep(0.15, 0.85, wave);
   let patch_short = 0.2 * clump.y + 0.6 * (1.0 - growth);
   let short = 0.2 * hash_to_unit(pcg(seed ^ 0x68u)) + patch_short;

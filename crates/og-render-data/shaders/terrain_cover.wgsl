@@ -52,6 +52,46 @@ fn cover_lifted_normal(n: vec3<f32>, dl: vec2<f32>, dpx: vec3<f32>, dpy: vec3<f3
   return normalize(n - vec3<f32>(slope.x, 0.0, slope.y) * max(n.y, 0.2));
 }
 
+// What lies on the soil between blades, under a pixel spanning `footprint`:
+// x how much lighter or darker its crumbs are, y how much of it a dead blade
+// covers and z that blade's own tone, 0 to 1, and in `slope` the crumbs'
+// relief. All of it fades out as a pixel stops resolving it.
+struct SoilDetail {
+  crumb: f32,
+  straw: vec2<f32>,
+  slope: vec2<f32>,
+};
+
+fn soil_detail(at: vec2<f32>, footprint: f32) -> SoilDetail {
+  var o: SoilDetail;
+  let clod = grad_noise2_deriv(at / 0.055, 0x4e1u) * (1.0 - smoothstep(0.012, 0.03, footprint));
+  let grit = grad_noise2_deriv(at / 0.014, 0x8b3u) * (1.0 - smoothstep(0.003, 0.008, footprint));
+  let lump = grad_noise2_deriv(at / 0.31, 0x2c7u) * (1.0 - smoothstep(0.06, 0.16, footprint));
+  o.crumb = 0.3 * lump.x + 0.3 * clod.x + 0.45 * grit.x;
+  o.slope = 0.05 * lump.yz + 0.07 * clod.yz + 0.1 * grit.yz;
+  // A dead blade a cell and layer, whole inside its cell, the layers turned
+  // against each other.
+  let seen = 1.0 - smoothstep(0.006, 0.02, footprint);
+  if (seen <= 0.0) { return o; }
+  var q = at;
+  for (var k = 0u; k < 4u; k++) {
+    q = vec2f(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y) + 3.7;
+    let cell = floor(q / 0.13);
+    let h = pcg(bitcast<u32>(i32(cell.x)) ^ pcg(bitcast<u32>(i32(cell.y)) ^ (k * 0x9e3779b9u)));
+    let turn = PI * hash_to_unit(h);
+    let axis = vec2f(cos(turn), sin(turn));
+    let reach = 0.02 + 0.035 * hash_to_unit(pcg(h ^ 0x51u));
+    let d = q - (cell + 0.5) * 0.13;
+    let along = dot(d, axis) / reach;
+    // Bowed, and narrowing to both ends.
+    let across = abs(d.x * axis.y - d.y * axis.x + 0.006 * (hash_to_unit(pcg(h ^ 0x77u)) - 0.5) * along * along);
+    let wide = 0.0022 * (1.0 - along * along);
+    let cover = clamp((wide - across) / max(footprint, 1e-4) + 0.5, 0.0, 1.0) * step(abs(along), 1.0) * seen;
+    if (cover > o.straw.x) { o.straw = vec2f(cover, hash_to_unit(pcg(h ^ 0xa9u))); }
+  }
+  return o;
+}
+
 // The ground of albedo `albedo` at `p` (frame), normal `n`, a pixel
 // reaching `footprint` metres across it.
 fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) -> TerrainCover {
@@ -81,7 +121,10 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   // browner than the green tips the whole shows from afar.
   let thatch = cover_view.look.x * blades / max(low, 1e-6) * (1.0 - meadow_far(dist, cover_view.info.z));
   let soil = mix(c.ground.rgb, luma(c.ground.rgb) * vec3f(1.3, 0.96, 0.62), 0.6) * 0.68;
-  let sward = mix(c.ground.rgb, soil, thatch);
+  var lying = SoilDetail();
+  if (thatch > 0.0 && footprint < 0.16) { lying = soil_detail(at, footprint); }
+  let strewn = mix(soil * (1.0 + lying.crumb), luma(soil) * mix(vec3f(1.7, 1.25, 0.75), vec3f(3.6, 2.9, 1.75), lying.straw.y), lying.straw.x);
+  let sward = mix(c.ground.rgb, strewn, thatch);
   o.albedo = mix(ground, sward * (1.0 + 0.22 * grain.x), low);
   // The blades shade their own floor; a closed tree canopy admits diffuse
   // skylight plus canopy-bounced indirect light (~42% under full closure),
@@ -141,6 +184,7 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
     o.light.x -= blades * (1.0 - meadow_sun(visible_depth, l.y, handoff));
     o.blades = vec2f(blades, blades * meadow_sky(visible_depth, handoff));
   }
+  o.slope += lying.slope * (thatch * low);
   // The far canopy: past the trees' copies the ground's surface is their
   // crowns', as much of it as they hide from this eye (more aslant), lit
   // through and shading itself (sun on its lee faces, the sky inside it);
