@@ -733,7 +733,15 @@ pub(crate) fn sources(
             .iter()
             .find(|s| s.rel == id)
             .expect("checked terrain source");
-        let terrain = terrain::declaration(input).and_then(|doc| {
+        let ground = |texture: &str| {
+            let made = (sources.iter())
+                .find(|s| s.rel == texture && std::ptr::eq(s.kind, &surface::SURFACE))?;
+            let desc = made
+                .input::<source_schemas::procedural::SurfaceInput>()
+                .ok()?;
+            terrain::ground_of(&desc.0.0)
+        };
+        let terrain = terrain::declaration(input, &ground).and_then(|doc| {
             terrain::prepare(
                 root,
                 source,

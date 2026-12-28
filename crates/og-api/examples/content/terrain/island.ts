@@ -4,8 +4,8 @@ import { file } from "@origingame/engine/author";
 // slope, a sea level and shore band, lakes and rivers where the drainage
 // gathers (channels carved with banks), and three layers placed by slope
 // and the distance to water, the edges broken up by noise (grass on the
-// flats, rock on the cliffs, wet earth along the banks), with two edit
-// layers of hand edits laid over it.
+// flats, rock on the cliffs, wet earth along the banks, which keeps the
+// marks of what crosses it), with two edit layers of hand edits laid over it.
 export default file.terrain({
   generate: {
     size: { x: 256, y: 256 }, columns: 129, rows: 129, seed: 11, sea: 0,
@@ -51,6 +51,6 @@ export default file.terrain({
   layers: [
     { color: [0.08, 0.12, 0.045], roughness: 0.95 },
     { color: [0.2, 0.19, 0.17], roughness: 0.9, triplanar: true },
-    { color: [0.07, 0.055, 0.04], roughness: 0.55 },
+    { color: [0.07, 0.055, 0.04], roughness: 0.55, ground: "mud" },
   ],
 });

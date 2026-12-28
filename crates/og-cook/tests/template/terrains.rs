@@ -372,3 +372,65 @@ fn roads_without_room_for_their_bends_cook_and_warn() {
     );
     assert_eq!(cook(6.0), [""; 0]);
 }
+
+/// A layer's `ground` says how it gives and its `soft` what of that is
+/// otherwise; without one, only the snow and the wet soil of a file.surface
+/// give.
+#[test]
+fn a_layers_ground_gives_as_it_says_or_as_its_surface_is() {
+    let root = crate::temp::TempDir::new("layer-ground");
+    crate::init_project(&root);
+    let write = |file: &str, text: &str| {
+        let path = root.join(format!("content/{file}.ts"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            path,
+            format!("import {{file,ref}} from '@origingame/engine/author';export default {text};"),
+        )
+        .unwrap();
+    };
+    let soil =
+        |moisture: f32| format!("file.surface({{pattern:'soil',side:32,moisture:{moisture}}})");
+    write("textures/snow", "file.surface({pattern:'snow',side:32})");
+    write("textures/dry", &soil(0.39));
+    write("textures/wet", &soil(0.4));
+    write(
+        "textures/gravel",
+        "file.surface({pattern:'alluvium',side:32,moisture:1})",
+    );
+    write(
+        "terrain/land",
+        "file.terrain({generate:{size:{x:20,y:20},columns:21,rows:21,noise:{maxHeight:1}},tile:20,layers:[\
+        {ground:'dirt'},{ground:'snow',soft:{depth:0.5}},{ground:'mud',soft:{depth:0}},{soft:{depth:0.3}},\
+        ...['snow','dry','wet','gravel'].map(t=>({albedo:ref('base/textures/'+t)})),\
+        {albedo:ref('base/textures/snow'),ground:'sand'},{albedo:ref('base/textures/snow'),soft:{depth:0}}]})",
+    );
+    let cook = || {
+        let report = cook_project(&root, &CookOptions::default()).unwrap();
+        assert!(report.ok(), "{:?}", report.errors());
+        let bundle = Bundle::open(&root.join("cooked")).unwrap();
+        let id = "base/terrain/land";
+        let terrain = bundle.terrain(id, &bundle.read(id).unwrap()).unwrap();
+        (terrain.layers.iter().map(|l| l.layer.soft)).collect::<Vec<_>>()
+    };
+    let soft = cook();
+    let deep: Vec<bool> = soft.iter().map(|s| s.depth > 0.0).collect();
+    assert_eq!(
+        deep,
+        [
+            true, true, false, true, true, false, true, false, true, false
+        ]
+    );
+    // What `soft` leaves out stays the ground's, and grounds differ.
+    assert_eq!(
+        soft[1],
+        og_render_data::SoftGround {
+            depth: 0.5,
+            ..soft[4]
+        }
+    );
+    assert!(soft[0].firmness != soft[4].firmness && soft[8].firmness != soft[4].firmness);
+    // The terrain follows its texture's surface.
+    write("textures/dry", &soil(0.6));
+    assert_eq!(cook()[5], soft[6]);
+}
