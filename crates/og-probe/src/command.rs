@@ -400,12 +400,12 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "set",
         "set:<entity>.<component>.<field>=<value> | set:<Resource>.<field>=<value>",
-        "Write one field of a component or a resource through the schema; a number, `true`/`false` for a bool, vectors as `x,y,z`; refused outside the field's min/max, never clamped.",
+        "Write one field of a component or a resource through the schema, the engine's by its whole name (`set:og.Camera.fov=40`); a number, `true`/`false` for a bool, vectors as `x,y,z`; refused outside the field's min/max, never clamped.",
     ),
     (
         "get",
         "get:<Resource>[.<field>] | get:<entity>[.<component>[.<field>[.<part>]]][:path]",
-        "Read a resource, an entity, a component or one field as game code sees it (og.Time whole, a light og.DayNight drives as drawn): logged and written as JSON (`get-<tick>.json`, then `get-<tick>-2.json`, ... on one tick).",
+        "Read a resource, an entity, a component or one field, the engine's by its whole name (`get:og.Camera.fov`, `get:hero.og.Transform`), as game code sees it (og.Time whole, a light og.DayNight drives as drawn): logged and written as JSON (`get-<tick>.json`, then `get-<tick>-2.json`, ... on one tick).",
     ),
     ("seed", "seed:<n>", "Reseed the world's Rng resource."),
     ("pause", "pause", "Hold the clock; advance still steps."),

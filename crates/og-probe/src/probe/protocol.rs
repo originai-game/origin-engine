@@ -178,7 +178,7 @@ impl Probe {
             },
         };
         let e = self.names.resolve(world, &entity).ok_or_else(|| {
-            format!("no resource or live entity '{entity}' (a resource name, an entity name, or #<index>.<generation>)")
+            format!("no resource or live entity '{entity}' (a resource's whole name, as og.Camera, an entity name, or #<index>.<generation>)")
         })?;
         if rest.is_empty() {
             return Ok(self.dump_entity(world, e));

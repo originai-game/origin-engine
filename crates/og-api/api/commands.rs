@@ -49,9 +49,9 @@ pub enum CoreAction {
     dump_drawn,
     /// `dump_ui[:path]`: the UI tree with bounds, and `style`, the configured UI style's name (empty for the engine's default style).
     dump_ui,
-    /// `set:<entity>.<component>.<field>=<value>` or `set:<Resource>.<field>=<value>`: a Tune write through the schema: a number, `true` or `false` for a bool, `x,y,z` for a vector, an enum's variant name or its index; refused outside the field's FieldOptions min/max, never clamped.
+    /// `set:<entity>.<component>.<field>=<value>` or `set:<Resource>.<field>=<value>` (the engine's by its whole name: `set:og.Camera.fov=40`): a Tune write through the schema: a number, `true` or `false` for a bool, `x,y,z` for a vector, an enum's variant name or its index; refused outside the field's FieldOptions min/max, never clamped.
     set,
-    /// `get:<Resource>[.<field>]` or `get:<entity>[.<component>[.<field>[.<part>]]][:path]`: read through the schema as game code sees it (enums by variant name, og.Time whole, lights as drawn), logged and written as JSON to `get-<tick>.json` (more unnamed ones on one tick: `get-<tick>-2.json`, ...).
+    /// `get:<Resource>[.<field>]` or `get:<entity>[.<component>[.<field>[.<part>]]][:path]` (the engine's by their whole names: `get:og.Camera.fov`, `get:hero.og.Transform`): read through the schema as game code sees it (enums by variant name, og.Time whole, lights as drawn), logged and written as JSON to `get-<tick>.json` (more unnamed ones on one tick: `get-<tick>-2.json`, ...).
     get,
     /// `seed:<n>`: reseed the Rng resource.
     seed,
