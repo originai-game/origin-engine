@@ -141,10 +141,11 @@ impl Throw {
         self.size.min(self.size.sqrt())
     }
 
-    /// Where it leaves from, over the axes of `at`: +y the way it goes.
+    /// Where it leaves from, +y the way it goes and +x along a hull's line, and by
+    /// how much each strays from that way (degrees), if the shape does not say.
     fn shape(&self, angle_degrees: f32) -> (EmitterShape, f32) {
         if self.hull() {
-            let half_extents = Vec3::new(1.0, 0.0, 0.0) * self.along.length();
+            let half_extents = Vec3::X * self.along.length();
             (EmitterShape::Box { half_extents }, angle_degrees)
         } else {
             let radius = self.radius;
