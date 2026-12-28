@@ -50,6 +50,8 @@ pub struct MeshOptions {
     /// atlases, `<id>#impostor` and `<id>#impostor-normal`, drawn as the
     /// model's last level far away. Off by default.
     pub impostor: Option<model::ImpostorBake>,
+    /// A rigid import may need a distant card if its mesh reduction stalls.
+    pub fallback_card: bool,
 }
 
 impl Default for MeshOptions {
@@ -68,6 +70,7 @@ impl Default for MeshOptions {
             collider_kind: og_physics_data::trimesh::BakeKind::Trimesh,
             conform: None,
             impostor: None,
+            fallback_card: false,
         }
     }
 }
@@ -371,13 +374,11 @@ pub(crate) fn mesh_texture(s: &Source, options: &CookOptions) -> Option<conform:
 /// The mesh options of a model `s` under the art contract: its import
 /// settings', with the contract unless the model opts out.
 pub(crate) fn mesh_for(s: &Source, options: &CookOptions) -> Result<MeshOptions, CookError> {
-    let mut m = match &s.authored_model {
-        Some(model) => options.mesh.for_input(model.options()),
-        None => options
-            .mesh
-            .for_input(s.settings.model().map(|d| &d.options)),
-    }
-    .map_err(CookError)?;
+    let input = match &s.authored_model {
+        Some(model) => model.options(),
+        None => s.settings.model().map(|d| &d.options),
+    };
+    let mut m = options.mesh.for_input(input).map_err(CookError)?;
     // A plant bakes its impostor unless it says otherwise: a wood's far
     // copies draw as cards (impostor.rs).
     if let Some(model) = &s.authored_model
@@ -386,6 +387,7 @@ pub(crate) fn mesh_for(s: &Source, options: &CookOptions) -> Result<MeshOptions,
     {
         m.impostor = Some(model::ImpostorBake::default());
     }
+    m.fallback_card = m.impostor.is_none() && input.is_none_or(|d| d.impostor.is_none());
     if conform_off(s, options) {
         m.conform = None;
     }

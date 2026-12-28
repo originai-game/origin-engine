@@ -1,6 +1,73 @@
 use super::*;
 
 #[test]
+fn a_pinched_scan_keeps_its_mesh_and_bakes_a_distant_card_unless_disabled() {
+    let root = crate::temp::TempDir::new("pinched-scan");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    // Each triangle meets its neighbours at points alone.
+    let mut positions = Vec::new();
+    for y in 0..32 {
+        for x in 0..32 {
+            let (x, y) = (x as f32, y as f32);
+            positions.extend([[x, y, 0.], [x + 1., y, 0.], [x, y + 1., 0.]]);
+        }
+    }
+    let bytes = bytemuck::cast_slice(&positions);
+    std::fs::write(root.join("assets/scan.bin"), bytes).unwrap();
+    std::fs::write(root.join("assets/scan.gltf"), serde_json::json!({
+        "asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+        "buffers":[{"uri":"scan.bin","byteLength":bytes.len()}],
+        "bufferViews":[{"buffer":0,"byteLength":bytes.len()}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":positions.len(),"type":"VEC3","min":[0,0,0],"max":[32,32,0]}]
+    }).to_string()).unwrap();
+    for (option, connected) in [
+        ("", false),
+        ("", false),
+        (",impostor:false", false),
+        ("", true),
+    ] {
+        if connected {
+            // The same triangle budget, now sharing edges across a flat grid.
+            for (i, cell) in positions.as_chunks_mut::<6>().0.iter_mut().enumerate() {
+                let (x, y) = ((i % 32) as f32, (i / 32) as f32 * 2.);
+                let a = [x, y, 0.];
+                let b = [x + 1., y, 0.];
+                let c = [x, y + 2., 0.];
+                let d = [x + 1., y + 2., 0.];
+                *cell = [a, b, c, c, b, d];
+            }
+            std::fs::write(
+                root.join("assets/scan.bin"),
+                bytemuck::cast_slice(&positions),
+            )
+            .unwrap();
+        }
+        std::fs::write(root.join("content/scan.ts"),format!("import {{file}} from '@origingame/engine/author';export default file.import({{kind:'model',source:'assets/scan.gltf'{option}}});")).unwrap();
+        let report = cook_project(&root, &CookOptions::default()).unwrap();
+        assert!(report.ok(), "{:?}", report.errors());
+        assert_eq!(
+            report
+                .warnings
+                .iter()
+                .any(|w| w.contains("LOD reduction stopped at")),
+            !connected
+        );
+        let bundle = Bundle::open(&root.join("cooked")).unwrap();
+        let model = bundle.load_model("base/scan").unwrap();
+        assert_eq!(model.primitives[0].lods[0].count, 3072);
+        assert_eq!(model.impostor.is_some(), option.is_empty() && !connected);
+        if let Some(card) = model.impostor {
+            for id in [card.albedo, card.normal, card.material.unwrap()] {
+                bundle.load_texture(&id).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
 fn smoothing_a_uv_seam_recooks_shading_without_welding_the_charts() {
     let root = crate::temp::TempDir::new("smooth-seam");
     crate::init_project(&root);

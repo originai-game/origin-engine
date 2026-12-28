@@ -98,6 +98,7 @@ fn open_materials(src: &GltfSource) -> Vec<bool> {
 /// What a model cook reports besides the blob.
 pub struct ModelNotes {
     pub notes: Vec<String>,
+    pub(super) fallback_card: bool,
     /// LOD 0 triangles and vertices of every primitive, summed.
     pub triangles: usize,
     pub vertices: usize,
@@ -117,6 +118,48 @@ pub struct LodTexture {
     pub kind: u32,
     pub image: texture::Image,
     pub cutout: Option<u8>,
+}
+
+/// Read the same terminal cuts from freshly cooked and cached tables.
+pub(super) fn stalled_levels(
+    opts: &MeshOptions,
+    prims: &[PrimitiveRow],
+    lods: &[LodRow],
+    clusters: &[ClusterRow],
+) -> Vec<String> {
+    let fractions = opts.fractions();
+    let mut notes = Vec::new();
+    let [_, .., share] = fractions.as_slice() else {
+        return notes;
+    };
+    for (i, p) in prims.iter().enumerate() {
+        let first = p.lod_first as usize;
+        let Some(rows) = lods.get(first..first + p.lod_count as usize) else {
+            continue;
+        };
+        let (Some(full), Some(last)) = (rows.first(), rows.last()) else {
+            continue;
+        };
+        let target = ((full.index_count / 3) as f32 * share).ceil() as u32;
+        // A DAG row owns a round, not a cut. Include roots that stopped
+        // in earlier rounds too.
+        let left = if p.attributes & attr::CLUSTER_DAG != 0 {
+            let end = last.cluster_first as usize + last.cluster_count as usize;
+            let Some(cut) = clusters.get(full.cluster_first as usize..end) else {
+                continue;
+            };
+            cut.iter()
+                .filter(|r| r.parent_error == f32::MAX)
+                .map(|r| r.triangle_count)
+                .sum()
+        } else {
+            last.index_count / 3
+        };
+        if left >= og_render_data::lod::LEVEL_MIN_TRIANGLES as u32 && left > target {
+            notes.push(format!("warning: mesh: primitive {i}: LOD reduction stopped at {left} triangles (target {target}): no further cut met the boundary and error constraints"));
+        }
+    }
+    notes
 }
 
 /// Cooks a parsed glTF into a model blob. `texture_ids` are the asset ids
@@ -824,8 +867,27 @@ pub fn cook(
     let mut impostors = Vec::new();
     let mut impostor_materials = Vec::new();
     let mut front_depth = false;
+    // Never replace a changing silhouette or a selectable material with
+    // the default scene's baked appearance.
+    let stalled = !proxy
+        && lod_meshes.is_empty()
+        && !src
+            .lod_warnings
+            .get_or_init(|| stalled_levels(opts, &prims, &lods, &clusters))
+            .is_empty();
+    let fallback_card = stalled
+        && opts.fallback_card
+        && foliage.is_empty()
+        && doc.skins().len() == 0
+        && doc.animations().len() == 0
+        && mappings.is_empty()
+        && doc.meshes().flat_map(|m| m.primitives()).all(|p| {
+            p.morph_targets().len() == 0
+                && p.material().alpha_mode() == gltf::material::AlphaMode::Opaque
+        });
     if let Some(b) = opts
         .impostor
+        .or(fallback_card.then_some(super::FAR_CARD))
         .filter(|_| !proxy)
         .map(|b| super::impostor::resolved(b, src))
     {
@@ -1029,6 +1091,7 @@ pub fn cook(
         bytes,
         ModelNotes {
             notes,
+            fallback_card,
             triangles: tris,
             vertices,
             sources,
