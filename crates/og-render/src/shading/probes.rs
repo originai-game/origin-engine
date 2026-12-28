@@ -9,8 +9,9 @@
 //! lines and points and world sprites and text on every layer; `lib.rs`'s
 //! probe pass), copied into a radiance cube with mips and GGX-prefiltered
 //! into its layer of the reflection atlas (`ibl.rs`'s probe filter,
-//! reflection_atlas.rs). A face reflects the environment alone
-//! (reflect.wgsl `reflection_at`), so no capture feeds back into itself.
+//! reflection_atlas.rs), one over the distance each texel saw in the alpha
+//! (distance.rs). A face reflects the environment alone (reflect.wgsl
+//! `reflection_at`), so no capture feeds back into itself.
 //!
 //! A face with water, 3D fluids or soft particles first draws its own
 //! depth prepass (the view prepass's draws, `lib.rs`'s `depth_prepass`),
@@ -43,6 +44,8 @@ use crate::frame::FrameUniform;
 use crate::scene::{Camera, Projection};
 use crate::{DEPTH_FORMAT, EnvironmentMapHandle, HDR_FORMAT};
 use glam::{Vec2, Vec3};
+
+pub(crate) mod distance;
 
 /// The most probes one frame samples (the highest quality's reflection
 /// atlas layers): the first ones of [`crate::RenderScene::reflection_probes`].
@@ -151,6 +154,9 @@ pub(crate) fn near_box((lo, hi): (Vec3, Vec3)) -> impl Fn(Vec3, f32) -> bool {
     move |c: Vec3, r: f32| c.clamp(lo, hi).distance_squared(c) <= r * r
 }
 
+/// A face camera's near plane (m).
+const FACE_NEAR: f32 = 0.05;
+
 /// The camera that draws cube face `face` (wgpu's order: +x, -x, +y, -y,
 /// +z, -z) from `at`: right-handed, so each face comes out mirrored across
 /// its vertical axis, which `ibl.wgsl`'s `fs_probe_copy` undoes.
@@ -170,7 +176,7 @@ pub(crate) fn face_camera(base: &Camera, at: Vec3, face: u32, far: f32) -> Camer
         projection: Projection::Perspective {
             fov_y_degrees: 90.0,
         },
-        near: 0.05,
+        near: FACE_NEAR,
         far,
         exposure: base.exposure,
     }
@@ -382,7 +388,7 @@ impl ProbeSlot {
             1,
             samples,
             DEPTH_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT
+            attach
                 | if samples == 1 {
                     wgpu::TextureUsages::COPY_DST
                 } else {
@@ -505,6 +511,9 @@ pub(crate) struct Probes {
     saved: Vec<SavedRoom>,
     /// Frame uniforms: six per due capture.
     pub uniforms: Option<(wgpu::Buffer, u64)>,
+    /// The pass that writes the due faces' distances, the sample count of
+    /// the depth it reads and the face cameras' planes.
+    pub distance: Option<(distance::FaceDistance, u32, wgpu::Buffer)>,
     /// The due faces' depth and copy, by face size (`face_target_sizes`).
     pub targets: Vec<FaceTargets>,
     /// Shared across small captures: six cloud marches in one GPU pass.
@@ -876,6 +885,24 @@ impl Probes {
                 ),
                 stride,
             ));
+        }
+        if slots > 0 {
+            if self.distance.as_ref().is_none_or(|(_, n, _)| *n != samples) {
+                let range = crate::traffic::create_buffer(
+                    device,
+                    &wgpu::BufferDescriptor {
+                        label: Some("probe face planes"),
+                        size: 16,
+                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    },
+                );
+                self.distance =
+                    Some((distance::FaceDistance::new(device, samples), samples, range));
+            }
+            let (.., range) = self.distance.as_ref().expect("just made");
+            let planes = [1.0 / FACE_NEAR, 1.0 / scene.frame.camera.far, 0.0, 0.0];
+            crate::traffic::write_buffer(queue, range, 0, bytemuck::cast_slice(&planes));
         }
         frame
     }

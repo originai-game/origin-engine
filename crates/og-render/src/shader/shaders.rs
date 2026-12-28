@@ -200,6 +200,11 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
         crate::decal_atlas::DECAL_ATLAS_WGSL.to_string(),
     );
     add("ibl", crate::ibl::ibl_source());
+    add("probe distance", crate::probes::distance::source(false));
+    add(
+        "probe distance (msaa)",
+        crate::probes::distance::source(true),
+    );
     add("sky ease", crate::sky_capture::ease_source());
     add("cloud noise", crate::clouds::NOISE_WGSL.to_string());
     add("cloud shadow", crate::clouds::bake_source());

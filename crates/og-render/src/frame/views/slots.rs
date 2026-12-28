@@ -93,7 +93,7 @@ impl DepthPrepass {
             lindepth: make("depth", crate::post::LINDEPTH_FORMAT, attach | bind | copy),
             outline: make("outline", crate::post::OUTLINE_FORMAT, attach),
             motion_depth: make("motion depth", crate::post::MOTION_DEPTH_FORMAT, attach),
-            depth: make("depth buffer", crate::DEPTH_FORMAT, attach | copy),
+            depth: make("depth buffer", crate::DEPTH_FORMAT, attach | bind | copy),
         }
     }
 }

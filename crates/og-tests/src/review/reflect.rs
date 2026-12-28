@@ -7,6 +7,8 @@ mod outdoor;
 #[cfg(not(target_arch = "wasm32"))]
 mod probes;
 mod ssr;
+#[cfg(not(target_arch = "wasm32"))]
+mod yard;
 
 pub const SCENES: &[SceneDef] = &[SceneDef::new("reflect-ssr", ssr::reflect_ssr)
     .tiers(&[Tier::Compat])
@@ -16,4 +18,5 @@ pub const SCENES: &[SceneDef] = &[SceneDef::new("reflect-ssr", ssr::reflect_ssr)
 pub const NATIVE: &[SceneDef] = &[
     SceneDef::new("reflect-probes", probes::reflect_probes),
     SceneDef::new("reflect-probes-outdoor", outdoor::reflect_probes_outdoor),
+    SceneDef::new("reflect-probes-yard", yard::reflect_probes_yard),
 ];
