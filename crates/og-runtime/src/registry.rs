@@ -14,11 +14,11 @@ use crate::engine::{Engine, Mount};
 use crate::host::codec::Layout;
 use crate::{
     bind::agents, bind::contact_response, bind::destruction, bind::destruction2d, bind::flow,
-    bind::forces, bind::i18n, bind::mind, bind::modules, bind::motion, bind::net, bind::particles,
-    bind::play, bind::shared, bind::sight, bind::story, bind::table, bind::terrain, bind::timeline,
-    bind::vfx, bind::video, bind::water, bind::wind, engine::invariants, host::platform,
-    host::server, present::loading, world::assets, world::buildings, world::origin, world::scenes,
-    world::stream, world::tiles,
+    bind::forces, bind::i18n, bind::mind, bind::modules, bind::net, bind::particles, bind::play,
+    bind::shared, bind::sight, bind::story, bind::table, bind::terrain, bind::timeline, bind::vfx,
+    bind::video, bind::water, bind::wind, engine::invariants, host::platform, host::server,
+    present::loading, world::assets, world::buildings, world::origin, world::scenes, world::stream,
+    world::tiles,
 };
 use og_core::Reflect;
 use og_ecs::World;
@@ -34,7 +34,6 @@ pub(crate) struct Modules {
     pub water: water::ModuleState,
     pub destruction: destruction::ModuleState,
     pub destruction2d: destruction2d::ModuleState,
-    pub motion: motion::ModuleState,
     pub particles: particles::ModuleState,
     pub vfx: vfx::ModuleState,
     pub timeline: timeline::ModuleState,
@@ -162,11 +161,6 @@ pub(crate) const LAZY: &[Lazy] = &[
     Lazy {
         name: "og.CrowdAnimation",
         enable: |_, _| Ok(()),
-    },
-    // og.motion: its system and state block (goals) once a game names it.
-    Lazy {
-        name: crate::bind::motion::AGENT,
-        enable: crate::bind::motion::enable,
     },
     // og.destruction: its system and state block once a game names any of
     // its records (TOGETHER), the last one registered enabling it.
@@ -962,11 +956,6 @@ pub(crate) const ATTACH: &[Attached] = &[
         attach: crate::bind::destruction2d::attach,
     },
     Attached {
-        record: crate::bind::motion::AGENT,
-        block: crate::bind::motion::SYSTEM,
-        attach: crate::bind::motion::attach,
-    },
-    Attached {
         record: crate::bind::particles::EVENT,
         block: crate::bind::particles::SYSTEM,
         attach: crate::bind::particles::attach,
@@ -1128,10 +1117,6 @@ pub(crate) const COMMANDS: &[Commands] = &[
     Commands {
         register: flow::register_commands,
         actions: &["dump_flow", "flow"],
-    },
-    Commands {
-        register: motion::register_commands,
-        actions: &["dump_motion", "motion_backend"],
     },
     Commands {
         register: modules::docs::register_commands,

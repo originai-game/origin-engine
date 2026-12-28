@@ -109,11 +109,6 @@ pub(crate) struct GeoState {
 }
 
 impl GeoState {
-    /// A debug draw shown through tick `until` (og.motion's skeleton lines).
-    pub(crate) fn draw_lines(&mut self, until: u64, lines: Lines) {
-        self.draws.push((until, lines));
-    }
-
     /// Moves the coats, and the debug draws and labels still showing, by `d`
     /// (og.WorldOrigin moved the world's zero): they were placed in the world
     /// as it was.

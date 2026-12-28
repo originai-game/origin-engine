@@ -552,7 +552,6 @@ pub(in crate::cook) fn conform(
                 model: Default::default(),
                 video: None,
                 timeline: None,
-                motion_action: None,
                 strings: None,
                 table: None,
                 story: None,

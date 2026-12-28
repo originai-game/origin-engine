@@ -66,35 +66,6 @@ pub enum Rendition {
     H264,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct MotionAction {
-    #[schemars(extend("x-og-ref-kinds" = ["model"]))]
-    pub source: ContentRef,
-    #[schemars(length(min = 1))]
-    pub clip: String,
-    #[schemars(extend("x-og-ref-kinds" = ["rig"]))]
-    pub rig: Option<ContentRef>,
-    #[serde(default)]
-    #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
-    pub hold_start: f32,
-    /// Must be greater than holdStart (domain validation).
-    #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
-    pub hold_end: f32,
-    pub hand: Option<Hand>,
-    /// In the head's local frame.
-    pub hand_target: Option<[f32; 3]>,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(rename_all = "lowercase")]
-pub enum Hand {
-    Left,
-    Right,
-}
-
 /// A move authored from hand or weapon paths. A model names it in its
 /// import settings (`animation.moves`); the cook solves it on that model's
 /// skeleton and adds the clip `name` to the model. Ticks are 60 Hz, as the
@@ -488,4 +459,4 @@ pub enum FlipMode {
     PingPong,
 }
 
-schema!(Video, MotionAction, Move, Rig, Flipbook);
+schema!(Video, Move, Rig, Flipbook);

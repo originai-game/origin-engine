@@ -71,7 +71,6 @@ pub const PARTS: &[&str] = &[
     "net.rs",
     "shared.rs",
     "art.rs",
-    "motion.rs",
     "destruction.rs",
     "vfx.rs",
     "sight.rs",

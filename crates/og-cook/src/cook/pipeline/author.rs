@@ -26,7 +26,6 @@ pub(crate) const KINDS: &[(&str, Kind)] = &[
     ("shader", &shader_check::SHADER),
     ("post", &shader_check::POST),
     ("ui-material", &shader_check::UI_MATERIAL),
-    ("motion-action", &anim::MOTION_ACTION),
     ("strings", &strings::STRINGS),
     ("font-extension", &font_pack::FONT_PACK),
     ("rig", &anim::RIG),
@@ -117,7 +116,7 @@ fn catalogue(
         }
     }
     for source in sources.iter().filter(|s| {
-        [&look::PALETTE, &look::LUT, &anim::MOTION_FILE].contains(&s.kind)
+        [&look::PALETTE, &look::LUT].contains(&s.kind)
             && !s.rel.starts_with('@')
             && s.path.starts_with(root.join("assets"))
     }) {
@@ -277,7 +276,6 @@ pub(crate) fn declaration(
         model: Default::default(),
         video: None,
         timeline: None,
-        motion_action: None,
         strings: None,
         table: None,
         story: None,
@@ -629,10 +627,6 @@ pub(crate) fn sources(
                 source.strings = Some(strings::declaration(source.input()?)?);
                 Ok(BTreeMap::new())
             }
-            "motion-action" => {
-                source.motion_action = Some(anim::motion_action(source.input()?)?);
-                Ok(BTreeMap::new())
-            }
             "effect-texture" => effect_texture::derived(content.data()),
             "surface" => Ok(surface::derived()),
             "sound" => audio::derived(content.data()),
@@ -868,13 +862,6 @@ pub(crate) fn sources(
         if let Some(table) = &mut source.strings {
             for font in &mut table.fonts {
                 *font = graph.outputs[font.as_str()].asset.clone();
-            }
-        }
-        if let Some(action) = &mut source.motion_action {
-            for id in [&mut action.source, &mut action.rig] {
-                if let Some(output) = graph.outputs.get(id.as_str()) {
-                    *id = output.asset.clone();
-                }
             }
         }
     }

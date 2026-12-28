@@ -1,5 +1,3 @@
-//! Unit tests for (`og-anim` Core+2D+`motion` v2).
-
 use crate::*;
 use og_core::Str64;
 use og_core::glam::{Mat4, Quat, Vec3};
@@ -800,71 +798,6 @@ fn anim_scratch_incremental_fk_matches_full_fk() {
             assert!((a.to_cols_array()[k] - b.to_cols_array()[k]).abs() < 1e-6);
         }
     }
-}
-
-#[cfg(feature = "motion")]
-#[test]
-fn safetensors_rejects_overflow_and_out_of_bounds() {
-    use crate::motion::bundle::{BundleError, read_safetensors};
-
-    // 1. Header length overflowing usize::MAX - 8.
-    let mut bad_hdr = Vec::new();
-    bad_hdr.extend_from_slice(&u64::MAX.to_le_bytes());
-    bad_hdr.extend_from_slice(b"{}");
-    assert_eq!(
-        read_safetensors(&bad_hdr).unwrap_err(),
-        BundleError::Truncated
-    );
-
-    // 2. Shape product overflowing usize::MAX.
-    let json = format!(
-        r#"{{"t":{{"dtype":"F32","shape":[{},{}],"data_offsets":[0,4]}}}}"#,
-        u64::MAX,
-        2u64
-    );
-    let mut bad_shape = Vec::new();
-    bad_shape.extend_from_slice(&(json.len() as u64).to_le_bytes());
-    bad_shape.extend_from_slice(json.as_bytes());
-    bad_shape.extend_from_slice(&[0u8; 16]);
-    assert_eq!(
-        read_safetensors(&bad_shape).unwrap_err(),
-        BundleError::Truncated
-    );
-
-    // 3. Reversed data_offsets [8, 4].
-    let json_rev = r#"{"t":{"dtype":"F32","shape":[1],"data_offsets":[8,4]}}"#;
-    let mut bad_off = Vec::new();
-    bad_off.extend_from_slice(&(json_rev.len() as u64).to_le_bytes());
-    bad_off.extend_from_slice(json_rev.as_bytes());
-    bad_off.extend_from_slice(&[0u8; 16]);
-    assert_eq!(
-        read_safetensors(&bad_off).unwrap_err(),
-        BundleError::Truncated
-    );
-}
-
-#[cfg(feature = "motion")]
-#[test]
-fn gpu_batch_buckets_and_flight_ring_calibration() {
-    use crate::motion::gpu::{BATCH_BUCKETS, batch_bucket};
-    use crate::motion::runner::{GpuFlightRing, MAX_GPU_IN_FLIGHT};
-
-    assert_eq!(BATCH_BUCKETS, [1, 2, 4, 6, 8, 12, 16, 24, 32]);
-    assert_eq!(batch_bucket(1), 1);
-    assert_eq!(batch_bucket(3), 4);
-    assert_eq!(batch_bucket(5), 6);
-    assert_eq!(batch_bucket(9), 12);
-    assert_eq!(batch_bucket(17), 24);
-    assert_eq!(batch_bucket(25), 32);
-    assert_eq!(batch_bucket(33), 48);
-
-    assert_eq!(MAX_GPU_IN_FLIGHT, 3);
-    let mut ring = GpuFlightRing::new();
-    assert!(ring.has_free_slot());
-    assert_eq!(ring.in_flight_count(), 0);
-    let initial = ring.measured_gflops_per_ms();
-    ring.record_completion(2.0e9, 1.0); // 2 GFLOP/ms sample
-    assert!(ring.measured_gflops_per_ms() > initial);
 }
 
 #[test]

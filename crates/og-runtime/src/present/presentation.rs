@@ -31,8 +31,6 @@ struct Checkpoint {
     particles: IdMap<u64, Arc<og_render::ParticleHistory>>,
     sweeps: crate::present::vfx::Sweeps,
     thrown: crate::present::vfx::Thrown,
-    /// og.motion's drawn agents and the model's queued work.
-    motion: crate::bind::motion::present::MotionCheckpoint,
     /// The renderer's ([`crate::RenderBackend::save_state`]): its frame
     /// history.
     renderer: u64,
@@ -120,7 +118,6 @@ pub(crate) fn save(rs: &mut RenderState) -> u64 {
             particles: rs.particle_history.clone(),
             sweeps: rs.sweeps.clone(),
             thrown: rs.thrown.clone(),
-            motion: rs.motion.checkpoint(),
             renderer,
             ui,
             interp: rs.interp.checkpoint(),
@@ -163,7 +160,6 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
             rs.particle_history = c.particles.clone();
             rs.sweeps = c.sweeps.clone();
             rs.thrown = c.thrown.clone();
-            rs.motion.restore(&c.motion);
             if let Some(b) = rs.backend.as_mut() {
                 b.restore_state(c.renderer);
             }
@@ -187,7 +183,6 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
             rs.particle_history = Default::default();
             rs.sweeps = Default::default();
             rs.thrown = Default::default();
-            rs.motion.forget();
             if let Some(b) = rs.backend.as_mut() {
                 b.restore_state(0);
             }
@@ -206,11 +201,11 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
 }
 
 /// The presentation hash: FNV-1a over the state a checkpoint keeps that the
-/// CPU holds (og.motion's, then each particle system's ticks, in id order, the
+/// CPU holds (each particle system's ticks, in id order, the
 /// UI's stores, tree checkpoint and feedback RNG, and the models fading in).
 /// Equal hashes on one host and backend mean the same frames from the same world.
 pub(crate) fn hash(rs: &RenderState) -> u64 {
-    let mut h = rs.motion.hash();
+    let mut h = 0xcbf2_9ce4_8422_2325_u64;
     let mut put = |bytes: &[u8]| {
         for &b in bytes {
             h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
@@ -340,13 +335,7 @@ pub(crate) fn before_tick(eng: &crate::engine::Engine, world: &World) {
     crate::present::reveal::step(rs, world);
     // Only a drawn frame needs the full hierarchy. Between frames follow
     // the chains of the emitters, their sockets, targets and wind motors.
-    let mut frames = world.parent_frames_arc().unwrap_or_default();
-    let overrides = rs
-        .motion
-        .attachment_frames(world, rs.fx.anim.as_ref(), |_| None);
-    if !overrides.is_empty() {
-        Arc::make_mut(&mut frames).extend(overrides);
-    }
+    let frames = world.parent_frames_arc().unwrap_or_default();
     // Extract ONLY particle emitters (og.ParticleSystem and composed VFX
     // emitters) into a scratch list so before_tick never touches unrelated
     // scene lists (lights, trails, trail_layers, beams, decals, effect_meshes)

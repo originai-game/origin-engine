@@ -86,8 +86,7 @@ if [ "${OG_GATE:-}" != 1 ] && [ "${OG_RELEASE:-}" != 1 ] && [ "$optimised" = rel
   echo "build.sh: the gate has built here, so this is the OG_GATE=1 build (dev addon and og, the gate's wasm); OG_RELEASE=1 sh scripts/build.sh builds release" >&2
   OG_GATE=1
 fi
-# Development fixtures use the pin locally; release installs fetch it only
-# when a project's cook uses motion, without writing into the engine install.
+# Install the pinned development fixtures before running the gate.
 if [ "${OG_GATE:-}" = 1 ] && [ "${OG_GATE_NATIVE_READY:-}" != 1 ] && [ "${OG_GATE_ASSETS_ENSURED:-}" != 1 ]; then
   bun "$here/../../scripts/assets.ts" ensure "$here"
 fi

@@ -428,8 +428,6 @@ pub(crate) struct RenderState {
     /// The cooked textures in the renderer, decoded again for a new
     /// device's encodings (`crate::world::assets::retranscode`).
     pub decoded: crate::world::assets::Decoded,
-    /// og.motion's model and the palettes it draws (`crate::bind::motion::present`).
-    pub motion: crate::bind::motion::present::Presenter,
     /// Each particle system's ticks, by its id (`crate::present::presentation`).
     pub particle_history: IdMap<u64, std::sync::Arc<og_render::ParticleHistory>>,
     pub sweeps: crate::present::vfx::Sweeps,
@@ -754,7 +752,6 @@ impl RenderState {
             interp: Default::default(),
             display: Default::default(),
             decoded: Default::default(),
-            motion: Default::default(),
             particle_history: IdMap::new(),
             sweeps: Default::default(),
             thrown: Default::default(),

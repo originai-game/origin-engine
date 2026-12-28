@@ -21,7 +21,7 @@ pub use pipeline::author::project_assets;
 pub use pipeline::delivery::PackReport;
 pub use pipeline::{assets, cache, graph, preview, stats, ts_refs};
 use pipeline::{
-    execute, imports, index, kinds, options, output, plan, provided, report, scan, stage, stream,
+    execute, imports, index, kinds, options, output, plan, provided, report, scan, stage,
 };
 mod systems;
 pub use systems::effect::Prepared;
@@ -45,7 +45,7 @@ pub use formats::{
     anim, audio, cube_source, icons, ktx2_source, model_text, prefab, texture_array, timeline,
     video, vox,
 };
-use formats::{font, font_pack, model, motion, scene, sfx, texture};
+use formats::{font, font_pack, model, scene, sfx, texture};
 pub use og_author::cache::atomic_write;
 pub use og_author::{
     file_types, generator, schemas::engine_schemas, source_content, source_index, source_metadata,
@@ -125,8 +125,6 @@ pub(crate) struct Source {
     video: Option<video::Prepared>,
     /// Native tracks and captured captions, shared by planning and execution.
     timeline: Option<timeline::Prepared>,
-    /// Checked reaction with references resolved to its producers' outputs.
-    motion_action: Option<og_bundle::motion_action::MotionAction>,
     /// Compiled ICU messages and resolved locale font chain.
     strings: Option<og_i18n::StringTable>,
     /// Native table rows, packed once after project references are resolved.
@@ -186,7 +184,6 @@ impl Source {
             model: Default::default(),
             video: None,
             timeline: None,
-            motion_action: None,
             strings: None,
             table: None,
             story: None,
@@ -657,12 +654,10 @@ fn cook_locked(
     }
     let mut written = write(&cx, new_outputs, &mut reports, &old)?;
     laps.lap("write");
-    let stream_warnings = pack(&cx, &old, &groups, &mut written, &mut reports)?;
+    let mut warnings = pack(&cx, &old, &groups, &mut written, &mut reports)?;
     laps.lap("pack");
-    let (removed, warnings, before_code) = finish(&cx, &old, written, &mut reports, &log, threads)?;
+    let (removed, before_code) = finish(&cx, &old, written, &mut reports, &log, threads)?;
     laps.lap("finish");
-    let mut warnings = warnings;
-    warnings.extend(stream_warnings);
     warnings.extend(diagnose_models(&cx, &mut reports, threads));
     let (conformed, mut warnings) = diagnose(
         &cx,

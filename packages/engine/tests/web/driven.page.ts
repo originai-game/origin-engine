@@ -1,5 +1,5 @@
 // The page of the browser tests that drive an exported game
-// (playtest-frames.ts, a11y.ts, autoplay.ts, motion-ticks.ts,
+// (playtest-frames.ts, a11y.ts, autoplay.ts,
 // video-alpha.ts): the export's engine Worker (game.js, origin-engine.js and
 // .wasm, cooked/, basis/ of an `og build` directory served under /game/) on
 // the harness's canvas, with no gate and no clock: the harness drives it as
@@ -15,8 +15,7 @@ try {
   const canvas = document.querySelector("canvas")!;
   const shell = await Shell.start({
     canvas,
-    // ?worker=: another module of the export that imports game.js (motion-ticks.ts's).
-    worker: new Worker(at(params.get("worker") ?? "game.js"), { type: "module" }),
+    worker: new Worker(at("game.js"), { type: "module" }),
     glue: at("origin-engine.js"),
     wasm: at("origin-engine_bg.wasm"),
     root: at("").replace(/\/$/, ""),

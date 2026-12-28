@@ -438,11 +438,6 @@ pub struct RenderDesc {
     /// (og.render.setDisplay's `powerPreference`), which only a new
     /// renderer takes (an adapter is chosen once).
     pub low_power: bool,
-    /// Ask for timestamp queries where the adapter has them, in a `publish`
-    /// build too: og.motion measures its compute slices with them (the
-    /// engine sets it for a game whose bundle declares og.motion). Outside
-    /// `publish` they are asked for anyway, for the GPU pass timing.
-    pub timestamps: bool,
     /// Optional lit features to build no lit shader with ([`LitFeatures`]: the
     /// weather on surfaces, the probe GI, rect lights, decals, caustics). Empty
     /// by default: every lit module carries every one, as before. Each left out
@@ -503,7 +498,6 @@ impl Default for RenderDesc {
             transparency: Transparency::Weighted,
             transparency_layers: 0,
             low_power: false,
-            timestamps: false,
             without: LitFeatures::NONE,
             tier: Tier::Full,
         }

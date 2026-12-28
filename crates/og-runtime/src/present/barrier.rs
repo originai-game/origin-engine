@@ -2,9 +2,8 @@
 //! stages, by one policy ([`FrameKind`]).
 //!
 //! Each stage does work off the frame and owes it by a tick: the textures
-//! being prepared (the texture workers), og.motion's results (its GPU
-//! batches), the terrain tiles a view wants and the glyphs a frame asks
-//! for. The pipelines a fade draws with are the reveal's
+//! being prepared (the texture workers), the terrain tiles a view wants and
+//! the glyphs a frame asks for. The pipelines a fade draws with are the reveal's
 //! (`crate::present::reveal`, which reads the same policy). A frame either
 //! settles them, every one at the world's tick, or steps them with what
 //! has come back:
@@ -24,27 +23,20 @@ use crate::engine::Engine;
 #[cfg(doc)]
 use crate::present::display::FrameKind;
 
-/// Before a frame is drawn at the world's tick: its stages' due work,
-/// settled when the frame's kind settles, stepped otherwise.
+/// Settle due work before drawing when the frame's kind requires it.
 pub(crate) fn frame(eng: &Engine) {
     if eng.render.borrow().display.kind.settles() {
         settle(eng);
-    } else if motion(eng) {
-        crate::bind::motion::present::step(eng);
     }
 }
 
 /// Every stage's work due by the world's tick, for a frame that settles
 /// and a probe capture: the textures being prepared (natively waited for;
-/// the web cannot wait for its Worker), og.motion's results, every
-/// terrain tile the next draw wants and glyph the UI's texts wait for, and each streamed video's
-/// frame (natively waited for as it is extracted). False while og.motion is
-/// still behind where it cannot wait (the web): no frame, ask again.
-pub(crate) fn settle(eng: &Engine) -> bool {
+/// the web cannot wait for its Worker), every terrain tile the next draw
+/// wants and glyph the UI's texts wait for, and each streamed video's frame
+/// (natively waited for as it is extracted).
+pub(crate) fn settle(eng: &Engine) {
     textures(eng);
-    if motion(eng) && !crate::bind::motion::present::settle(eng) {
-        return false;
-    }
     let mut rs = eng.render.borrow_mut();
     rs.terrain.settle = true;
     crate::bind::video::settle(&mut rs);
@@ -58,7 +50,6 @@ pub(crate) fn settle(eng: &Engine) -> bool {
             (&rs.textures, &|h| rs.scene.texture_size(h)),
         );
     }
-    true
 }
 
 /// Whether a stage, or what feeds one, still has work: textures being
@@ -91,28 +82,6 @@ pub(crate) fn busy(eng: &Engine) -> bool {
         || crate::world::tiles::busy(eng)
         || crate::world::buildings::busy(eng)
         || crate::engine::hooks().is_some_and(|h| !h.loading_idle(eng.id))
-}
-
-/// Whether og.motion has work: an entity holds an og.MotionAgent, the
-/// Presenter still holds ticks to step, or the open bundle declares the
-/// model (its manifest's `motion` entry, motion/present/load.rs
-/// `declares`), which loads before any agent needs it. Every world
-/// registers the schema, so this asks for rows, and reads the manifest
-/// here: a game that uses none never loads the `motion` engine module.
-///
-pub(crate) fn motion(eng: &Engine) -> bool {
-    let declared = {
-        let a = eng.assets.borrow();
-        a.default_bundle.is_some_and(|i| {
-            matches!(&a.entries[i].payload,
-                crate::world::assets::Payload::Bundle { bundle, .. } if bundle.manifest().motion.is_some())
-        })
-    };
-    declared
-        || eng
-            .world_ref()
-            .is_ok_and(|w| crate::present::extract::any_rows(&w, crate::bind::motion::AGENT))
-        || !eng.render.borrow_detached().motion.behind.is_empty()
 }
 
 /// Natively, until no texture is being prepared: the frame draws the

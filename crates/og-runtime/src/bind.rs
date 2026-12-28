@@ -18,7 +18,6 @@ pub(crate) mod garment;
 pub(crate) mod i18n;
 pub(crate) mod mind;
 pub(crate) mod modules;
-pub(crate) mod motion;
 pub(crate) mod nav;
 pub(crate) mod net;
 pub(crate) mod particles;
@@ -94,13 +93,6 @@ pub mod exports {
         og_ui_frame_viewport, og_ui_has_icon, og_ui_node_rect, og_ui_preview_viewport,
         og_ui_seconds, og_ui_set_haptics, og_ui_set_virtual_cursor, og_ui_theme, og_ui_tick,
         og_ui_viewport, og_ui_virtual_cursor, set_viewport, ui_surface,
-    };
-    pub use super::motion::{
-        og_motion_capabilities, og_motion_clear, og_motion_embody, og_motion_face, og_motion_info,
-        og_motion_jump, og_motion_layer, og_motion_look_at, og_motion_perform, og_motion_place,
-        og_motion_play, og_motion_pose, og_motion_poses, og_motion_presentation, og_motion_react,
-        og_motion_set_backend, og_motion_set_family, og_motion_skeleton, og_motion_status,
-        og_motion_steer, og_motion_walk_to,
     };
     pub use super::nav::{
         og_nav_bake_triangles, og_nav_build, og_nav_cancel_link, og_nav_carve,

@@ -664,7 +664,7 @@ web_video() { bun tests/web/video-alpha.ts; }
 # in $GATE_LOGS/safari/<name>.log and the step fails when any run does.
 # Runs on macOS with safaridriver enabled (`sudo safaridriver --enable`
 # once); anywhere else it fails, never passes.
-SAFARI_LANES="wire player export device motion-ticks"
+SAFARI_LANES="wire player export device"
 SAFARI_PROJECTS="tests/fixtures/scene-handoff"
 step_safari() {
   local dir="$GATE_LOGS/safari" failed="" name rc p
@@ -676,7 +676,7 @@ step_safari() {
   og_need bun || return 1
   OG_GATE=1 sh packages/engine/scripts/build.sh || return 1
   # shellcheck disable=SC2086
-  bun scripts/assets.ts ensure $SAFARI_PROJECTS tests/fixtures/motion-feet || return 1
+  bun scripts/assets.ts ensure $SAFARI_PROJECTS || return 1
   rm -rf "$dir"; mkdir -p "$dir"
   for name in $SAFARI_LANES; do
     (cd packages/engine && bun "tests/web/$name.ts" --safari) < /dev/null > "$dir/$name.log" 2>&1; rc=$?

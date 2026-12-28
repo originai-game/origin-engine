@@ -3,7 +3,7 @@
 // to the leaderboard and the warden's achievements unlock (og.platform), and
 // the gate waits on its scene behind a loading stage (og.loading). Once it is
 // in and the finisher's slow motion is over, the knight raises his sword
-// (og.motion), the gate's glow swells (og.tween), and walking into the gate's
+// (og.anim), the gate's glow swells (og.tween), and walking into the gate's
 // threshold (a physics sensor) puts that scene in place.
 import { defineResource, defineSystem, f32, og, u32, type World } from "@origingame/engine";
 import { sound } from "./audio.ts";
@@ -24,10 +24,12 @@ export const Victory = defineResource("Victory", {
   achievements: u32(0),
   gateLoaded: f32(0),
   gateLift: f32(0),
+  cheerTime: f32(0),
   streaming: u32(0),
 });
 
 const BOARD = "duel-time";
+const CHEER_SECONDS = 2.5;
 
 export function startVictory(world: World): void {
   const sill = must(world.spawn({ name: "gate-threshold", position: { x: 0, y: 1, z: -10.3 } }));
@@ -44,7 +46,7 @@ export const VictoryLap = defineSystem(
   "VictoryLap",
   {
     reads: [Arena, Shots, Intro, og.SensorEntered, og.Contact, og.PlatformAnswered, og.SceneChanged, og.Health],
-    writes: [Victory, og.AudioSource, og.AudioSnapshot, og.PointerLock, og.CharacterController, og.Collider, og.MotionAgent, og.PointLight, og.Transform],
+    writes: [Victory, og.AudioSource, og.AudioSnapshot, og.PointerLock, og.CharacterController, og.Collider, og.AnimationGraph, og.PointLight, og.Transform],
     after: ["Duel", "Cinematography"],
     state: "session",
     value: "playing",
@@ -81,7 +83,6 @@ export const VictoryLap = defineSystem(
       }
       must(og.platform.telemetry(world, "duel_won", { seconds, flasks: 0 }));
       v.submitted += 1;
-      must(world.insert(k, og.MotionAgent, {}));
     }
     if (v.stage === 1) {
       const p = must(og.scene.progress(world, "gate"));
@@ -95,12 +96,14 @@ export const VictoryLap = defineSystem(
         const blocker = world.find("gate-portcullis-blocker");
         if (blocker !== null) must(world.set(blocker, og.Collider, { enabled: false }));
         sound(world, "hit-armor", 0.75);
-        // The gate opens and the knight raises his sword.
-        const cheer = og.motion.pose(world, k, { pose: "cheer", duration: 2.5 });
-        og.assert.always(cheer.ok, "the knight's cheer is queued", { reason: cheer.ok ? "" : cheer.reason });
-        og.assert.reachable("the knight cheers");
         must(og.tween.to(world, { entity: world.find("ash-gate-glow")!, component: og.PointLight, field: "intensity", from: 18, to: 60, duration: 1.2, ease: "power1.inOut", repeat: -1, yoyo: true }));
       }
+    }
+    if (v.stage >= 2 && v.cheerTime < CHEER_SECONDS) {
+      v.cheerTime = Math.min(CHEER_SECONDS, v.cheerTime + time.scaledDt);
+      const cheer = Math.min(1, v.cheerTime / 0.4, (CHEER_SECONDS - v.cheerTime) / 0.5);
+      must(og.anim.setParams(world, k, { cheer }));
+      if (cheer === 1) og.assert.reachable("the knight cheers");
     }
     if (v.stage >= 2 && v.gateLift < 1) {
       v.gateLift = Math.min(1, v.gateLift + time.scaledDt / 1.8);

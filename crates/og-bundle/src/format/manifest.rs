@@ -32,7 +32,7 @@ pub const fn join_u64(lo: u32, hi: u32) -> u64 {
     (lo as u64) | ((hi as u64) << 32)
 }
 
-/// Root metadata row of `bundle.ogb` (`meta` section, 1 row, 64 bytes).
+/// Root metadata row of `bundle.ogb` (`meta` section, 1 row, 56 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct BundleManifestMeta {
@@ -45,9 +45,8 @@ pub struct BundleManifestMeta {
     pub options: SliceRef,
     pub lightmaps: SliceRef,
     pub requires: SliceRef,
-    pub motion: SliceRef,
 }
-const _: () = assert!(std::mem::size_of::<BundleManifestMeta>() == 64);
+const _: () = assert!(std::mem::size_of::<BundleManifestMeta>() == 56);
 
 /// One cooked source asset (`assets` section, 56 bytes).
 #[repr(C)]
@@ -195,7 +194,7 @@ pub struct StreamSoundRow {
 }
 const _: () = assert!(std::mem::size_of::<StreamSoundRow>() == 24);
 
-/// One referenced file (`requires` / `motion`, `files` section, 32 bytes).
+/// One required bundle manifest (`files` section, 32 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct ManifestFileRow {
@@ -217,7 +216,7 @@ pub struct KeyValueRow {
 }
 const _: () = assert!(std::mem::size_of::<KeyValueRow>() == 16);
 
-pub const META_HASH: u64 = table_hash("og.BundleManifestMeta:v2", 64);
+pub const META_HASH: u64 = table_hash("og.BundleManifestMeta:v2", 56);
 pub const ASSET_HASH: u64 = table_hash("og.ManifestAssetRow:v2", 56);
 pub const OUTPUT_HASH: u64 = table_hash("og.ManifestOutputRow:v2", 72);
 pub const REF_HASH: u64 = table_hash("og.ManifestRefRow:v2", 16);

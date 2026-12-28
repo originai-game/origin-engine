@@ -33,9 +33,6 @@ pub use water::{
     Stirred, Track, Wakes, WaterAt, WaterBody, WaterCut, WaterMesh, WaterShape, Waves,
 };
 
-#[cfg(feature = "dim3")]
-#[path = "rigid/articulation.rs"]
-pub mod articulation;
 #[cfg(feature = "dim2")]
 mod dim2;
 #[cfg(feature = "dim3")]

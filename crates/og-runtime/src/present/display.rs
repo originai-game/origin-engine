@@ -247,7 +247,7 @@ impl Settings {
 }
 
 /// The kind of frame a host steps, the one frame policy: what each async
-/// presentation stage (textures being prepared, og.motion's GPU results,
+/// presentation stage (textures being prepared,
 /// the pipelines a fade draws with, terrain tiles, glyphs) makes a frame
 /// wait for. `crate::present::barrier` applies it to every stage.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

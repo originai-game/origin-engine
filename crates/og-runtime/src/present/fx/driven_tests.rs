@@ -1,5 +1,5 @@
 //! The weights a drawn pose's shapes take: the pose's own, whichever of the
-//! animation, a body or og.motion last moved it.
+//! animation or a body last moved it.
 use crate::host::wire::{WireValue, encode_value};
 use crate::world::assets::free_tests::temp;
 use crate::*;
@@ -171,27 +171,5 @@ fn a_ragdolls_shapes_follow_its_body_and_blend_back_without_a_jump() {
     }
     assert!(most > 0.3, "the body turned too little: {most}");
     assert_eq!(last, 0.0);
-    assert!(og_engine_destroy(engine));
-}
-
-#[test]
-fn a_generated_poses_shapes_follow_it_not_the_animation() {
-    let (engine, e, _, drawn) = held();
-    assert_eq!(frame(engine, 1, &drawn).1, 0.0);
-    let bone = Mat4::from_quat(og_core::math::quat_from_axis_angle(
-        og_core::glam::Vec3::Y,
-        FRAC_PI_2 / 2.0,
-    ));
-    let entity = e as u64;
-    {
-        let eng = crate::engine::engine(engine).unwrap();
-        let motion = &mut eng.render.borrow_mut().motion;
-        motion.palettes.insert(entity, vec![bone]);
-        motion.nodes.insert(entity, vec![bone, Mat4::IDENTITY]);
-    }
-    assert!(og_engine_frame(engine, 0.0).ok);
-    let (at, weight) = drawn.get();
-    assert!(at.abs_diff_eq(bone, 1e-5), "{at}");
-    assert!((weight - 0.5).abs() < 1e-3, "{weight}");
     assert!(og_engine_destroy(engine));
 }

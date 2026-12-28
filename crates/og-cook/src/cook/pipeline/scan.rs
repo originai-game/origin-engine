@@ -435,7 +435,6 @@ pub(crate) fn scan_with(
             model: Default::default(),
             video: None,
             timeline: None,
-            motion_action: None,
             strings: None,
             table: None,
             story: None,

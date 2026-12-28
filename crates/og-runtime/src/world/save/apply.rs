@@ -125,7 +125,6 @@ pub(crate) fn rewind(
     // The renderer snaps to the corrected world: nothing to blend from.
     if let Ok(mut rs) = eng.render.try_borrow_mut() {
         rs.interp.forget();
-        rs.motion.forget();
     }
     {
         let mut st = eng.state.borrow_mut();
@@ -237,7 +236,6 @@ pub(super) fn apply_keeping(
     // Nothing for a frame to blend from until the next tick.
     if let Ok(mut rs) = eng.render.try_borrow_mut() {
         rs.interp.forget();
-        rs.motion.forget();
     }
     // With RestoreDesc.session the save's input too: only the audio device stays the host's.
     let kept: Vec<(og_ecs::SchemaId, Vec<u8>)> = SESSION

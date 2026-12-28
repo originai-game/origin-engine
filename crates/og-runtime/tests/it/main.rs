@@ -67,8 +67,6 @@ mod mid_tick_save;
 mod mip_tail;
 #[path = "../model_animation.rs"]
 mod model_animation;
-#[path = "../motion_goals.rs"]
-mod motion_goals;
 #[path = "../no_renderer.rs"]
 mod no_renderer;
 #[path = "../pipes.rs"]

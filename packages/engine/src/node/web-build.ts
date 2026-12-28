@@ -30,8 +30,7 @@
 //   av1/                       the AV1 fallback decoder, og-av1.wasm, and its Worker, av1-worker.js
 //   cooked/                    the project's cooked bundle: the first group (everything no streaming
 //                              group holds, the proxies included) and each streaming group's pack,
-//                              cooked/stream/<name>.ogb; a grouped output's own file is left out;
-//                              og.motion's model, cooked/motion/model.ogb, fetched after boot
+//                              cooked/stream/<name>.ogb; a grouped output's own file is left out
 //   icons/                     the project's icon, or the brand tile at 192 and 512 px
 //   licences/                  the project's NOTICE and the licence texts under its assets/ (a font
 //                              pack's OFL), each at its path in the project
@@ -65,7 +64,7 @@ import { decoderSource } from "../web/audio-decoder.ts";
 import { av1WorkerSource } from "../web/video.ts";
 import { BRAND_DIR } from "../../shell/brand.ts";
 import { DEFAULT_PUBLISH, ENGINE_VERSION, settingsOf, type GameProfile, type ProjectSettings, type PublishSettings } from "./web-build-settings.ts";
-import { AFTER_BOOT, MOTION_MODEL, SOUND_CHUNK, TEXTURE_MIPS, VIDEO_STREAM, WORD_DICTIONARY, downloadLines, downloadsOf, preloadsOf, serviceWorkerLists, streamGroupsOf, type Downloads, type SizeRow } from "./web-build-downloads.ts";
+import { AFTER_BOOT, SOUND_CHUNK, TEXTURE_MIPS, VIDEO_STREAM, WORD_DICTIONARY, downloadLines, downloadsOf, preloadsOf, serviceWorkerLists, streamGroupsOf, type Downloads, type SizeRow } from "./web-build-downloads.ts";
 import { ENGINE_FACTS, buildTrace, engineFacts, integrityOf, probeOf, sha256, sizesOfFiles, walk } from "./web-build-facts.ts";
 import { INSTALL_SCRIPT, PLAYER_TRANSPORTS, SHELL_DIR, aspectRatio, headersFile, pageHtml, pngSize, shellCss } from "./web-build-shell.ts";
 
@@ -547,7 +546,6 @@ export async function webBuild(project: string, entry: string, out: string, publ
     for (const preload of preloadsOf(pack.manifest)) preloads.add(`${prefix}${preload.slice("cooked/".length)}`);
     if (!pack.boot) for (const file of pack.files) packs.add(`cooked/${file}`);
   }
-  if (existsSync(join(out, MOTION_MODEL))) packs.add(MOTION_MODEL);
 
   // What the game carries of others' work goes out with its licences.
   const assetsDir = join(project, "assets");

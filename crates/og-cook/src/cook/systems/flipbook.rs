@@ -352,7 +352,6 @@ pub(crate) fn texture(s: &Source, png: Vec<u8>, settings: super::imports::Settin
         model: Default::default(),
         video: None,
         timeline: None,
-        motion_action: None,
         strings: None,
         table: None,
         story: None,

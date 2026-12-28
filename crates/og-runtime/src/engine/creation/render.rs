@@ -86,10 +86,6 @@ pub fn render_desc(id: u32, base: og_render::RenderDesc) -> og_render::RenderDes
         .iter()
         .filter_map(|f| og_render::LitFeatures::named(f.as_str()))
         .fold(og_render::LitFeatures::NONE, |a, f| a | f);
-    // og.motion times its compute slices where the adapter can (its
-    // `Gpu::set_frame_budget`): a publish build asks only for a game whose
-    // bundle declares the model.
-    desc.timestamps = engine(id).is_ok_and(|e| crate::bind::motion::present::declares(&e));
     desc
 }
 

@@ -41,7 +41,6 @@ const LAYERS: &[(&str, &[&str])] = &[
             "og-generation",
             "og-i18n",
             "og-idl",
-            "og-mujoco",
             "og-physics-data",
             "og-records",
             "og-shape",

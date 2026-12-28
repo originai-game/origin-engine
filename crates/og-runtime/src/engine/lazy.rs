@@ -18,8 +18,7 @@ use og_ecs::World;
 pub(crate) struct Lazy {
     pub name: &'static str,
     /// Grants the record to its module on `world` of the engine it is
-    /// mounted on (a module with per-engine state, og.motion, adds its
-    /// state block here).
+    /// mounted on.
     pub enable: fn(&mut World, Mount<'_>) -> og_core::Result<()>,
 }
 

@@ -30,7 +30,6 @@ pub mod ktx2;
 pub mod lightmap;
 pub mod look;
 pub mod meshopt_codec;
-pub mod motion_action;
 pub use og_blob::{opus, qoa};
 pub mod runtime;
 pub mod shader;

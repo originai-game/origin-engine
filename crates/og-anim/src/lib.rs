@@ -36,8 +36,6 @@ mod graph2d;
 mod graph_tests;
 mod ik;
 mod machine;
-#[cfg(feature = "motion")]
-pub mod motion;
 mod move_solve;
 mod move_track;
 mod named_params;

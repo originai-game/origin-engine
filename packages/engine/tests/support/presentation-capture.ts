@@ -21,17 +21,11 @@
 //             compiles that started settled: a display frame drawn while a
 //             pipeline's full variant compiles may differ in its last bit,
 //             which only captures promise; with
-//             --frames <dir>, the first pass's frames as <tick>.rgba there;
-//             with --settle, a small capture before each frame, so og.motion's
-//             results due by the tick have come back as a fork check needs
-//   ticks     a display frame on every tick, and each tick's world and
-//             presentation hash (`ticks`, from tick 1), then `dump_motion`
-//             (`motion`): what the web's run of the same project must reach
-//             (tests/web/motion-ticks.ts)
+//             --frames <dir>, the first pass's frames as <tick>.rgba there.
 //
-//   bun tests/support/presentation-capture.ts --project <dir> --mode every|capture|restore|synctest|display|ticks
+//   bun tests/support/presentation-capture.ts --project <dir> --mode every|capture|restore|synctest|display
 //       --ticks N [--restore-at A] [--fork-at R] [--rollback K] [--size WxH]
-//       [--inputs "tick:action[:args];..."] [--out <file.png>] [--frames <dir>] [--settle]
+//       [--inputs "tick:action[:args];..."] [--out <file.png>] [--frames <dir>]
 //
 // Inputs are probe steps sent before the tick they name, in every mode and
 // on every pass over a tick, so a restored run presses the same keys on the
@@ -168,19 +162,6 @@ else if (mode === "restore") {
     }
   }
   extra = { checked, mismatches };
-} else if (mode === "ticks") {
-  const each: Array<{ tick: number; hash: string; presentation: string }> = [];
-  while (tick() < ticks) {
-    stepTo(tick() + 1, true);
-    const { tick: t, hash, presentation } = probe.snapshot() as Snap;
-    each.push({ tick: t, hash, presentation });
-  }
-  // og.motion's schedule at the end (dump_motion): the batches' ticks, each agent's frames.
-  probe.commands("dump_motion:motion.json");
-  const f = engine.frame(0);
-  if (!f.ok) throw new Error(f.reason);
-  const dump = engine.takeOutputs().find((o) => o.action === "dump_motion");
-  extra = { ticks: each, motion: dump ? JSON.parse(dump.data) : null };
 } else if (mode === "display") {
   // The display's own frames, not captures: drawn on every tick from
   // --fork-at to --ticks, then again after another branch and a restore
@@ -195,12 +176,7 @@ else if (mode === "restore") {
   const pass = (): Uint8Array[] => {
     const frames: Uint8Array[] = [];
     while (tick() < ticks) {
-      // --settle: a fork check settles first, as a capture does (a small
-      // one waits for every og.motion result due by the tick): the tick
-      // stepped without a frame, so no frame before the settle feeds TAA.
-      const settle = argv.includes("--settle");
-      stepTo(tick() + 1, !settle);
-      if (settle) probe.capture(64, 36);
+      stepTo(tick() + 1, true);
       const frame = decodeWire<Result<NativeRenderFrame>>(native().og_node_render_frame(engine.id));
       if (!frame.ok) throw new Error(frame.reason);
       frames.push(Uint8Array.from(frame.value.rgba));

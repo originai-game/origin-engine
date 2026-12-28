@@ -19,8 +19,8 @@
 # exists), then @origingame/engine itself (the TypeScript API, the runtime,
 # the web hosts in dist/web and dist/web-publish (with the lanes
 # variant), the player shell, the Basis
-# transcoder, the knowledge in knowledge/, the built-in UI styles in styles/,
-# og.motion's verified download pin in motion.json; no native code: npm installs the platform package through
+# transcoder, the knowledge in knowledge/, the built-in UI styles in styles/;
+# no native code: npm installs the platform package through
 # optionalDependencies). Prints each tarball with its size and sha256.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"

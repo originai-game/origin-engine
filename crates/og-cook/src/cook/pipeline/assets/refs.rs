@@ -38,7 +38,6 @@ pub(super) fn retained(
             | "og.Lightmap"
             | "og.Lut"
             | "og.MaterialShader"
-            | "og.MotionFile"
             | "og.NavMesh"
             | "og.Palette"
             | "og.PostPass"
@@ -249,11 +248,6 @@ pub(super) fn retained(
                     .into_iter()
                     .map(|b| crate::runtime::anim_id(&b.source)),
             );
-        }
-        "og.MotionAction" => {
-            let action = bundle.motion_action(id, &bytes)?;
-            out.insert(crate::runtime::anim_id(&action.source));
-            out.insert(action.rig);
         }
         "og.TimelineAsset" => out.extend(super::super::super::timeline::refs(
             &bundle.timeline(id, &bytes)?,

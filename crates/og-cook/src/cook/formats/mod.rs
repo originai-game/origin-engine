@@ -13,7 +13,6 @@ pub mod icons;
 pub mod ktx2_source;
 pub(super) mod model;
 pub mod model_text;
-pub(super) mod motion;
 pub(super) mod normal2d;
 pub mod prefab;
 pub(super) mod scene;

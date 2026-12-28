@@ -35,7 +35,7 @@ function tableHash(tag: string, stride: number): bigint {
   return fnv1aU64(h, BigInt(stride));
 }
 
-const META_HASH = tableHash("og.BundleManifestMeta:v2", 64);
+const META_HASH = tableHash("og.BundleManifestMeta:v2", 56);
 const ASSET_HASH = tableHash("og.ManifestAssetRow:v2", 56);
 const OUTPUT_HASH = tableHash("og.ManifestOutputRow:v2", 72);
 const REF_HASH = tableHash("og.ManifestRefRow:v2", 16);
@@ -105,7 +105,6 @@ export interface BundleManifest {
   readonly outputs: readonly ManifestOutput[];
   readonly streams: readonly ManifestStream[];
   readonly requires: readonly ManifestFile[];
-  readonly motion: ManifestFile | null;
 }
 
 interface Section {
@@ -217,7 +216,7 @@ export function decodeBundleManifest(bytes: Uint8Array): BundleManifest {
   if (!stringsSec) throw new Error(`${MANIFEST_FILE}: missing section 'strings'`);
   const strings = bytes.subarray(stringsSec.offset, stringsSec.offset + stringsSec.size);
 
-  const metaSec = reqTable("meta", META_HASH, 64);
+  const metaSec = reqTable("meta", META_HASH, 56);
   if (metaSec.rows !== 1) throw new Error(`${MANIFEST_FILE}: meta section has ${metaSec.rows} rows, expected 1`);
   const assetsSec = reqTable("assets", ASSET_HASH, 56);
   const outputsSec = reqTable("outputs", OUTPUT_HASH, 72);
@@ -298,9 +297,6 @@ export function decodeBundleManifest(bytes: Uint8Array): BundleManifest {
   const [reqFirst, reqCnt] = checkSlice(filesSec, "files", m + 48);
   const requires: ManifestFile[] = [];
   for (let i = 0; i < reqCnt; i++) requires.push(readFile(reqFirst + i));
-  const [motFirst, motCnt] = checkSlice(filesSec, "files", m + 56);
-  if (motCnt > 1) throw new Error(`${MANIFEST_FILE}: multiple motion entries`);
-  const motion = motCnt === 1 ? readFile(motFirst) : null;
 
   const readOutput = (index: number): ManifestOutput => {
     const o = outputsSec.offset + index * 72;
@@ -362,7 +358,6 @@ export function decodeBundleManifest(bytes: Uint8Array): BundleManifest {
     outputs: allOutputs,
     streams,
     requires,
-    motion,
   };
 }
 
@@ -372,7 +367,6 @@ export function manifestIntegrityMap(m: BundleManifest): Record<string, string> 
   for (const o of m.outputs) out[o.file] = o.integrity;
   for (const g of m.streams) out[g.file] = g.integrity;
   for (const r of m.requires) out[r.file] = r.integrity;
-  if (m.motion) out[m.motion.file] = m.motion.integrity;
   return out;
 }
 
@@ -385,7 +379,6 @@ export function encodeBundleManifest(input: {
   outputs?: readonly { id: string; type: string; file: string; integrity?: string; group?: string; bytes?: number }[];
   streams?: readonly { name: string; scene?: string; file: string; integrity?: string; priority?: number; bytes?: number; memory?: number; assets?: readonly string[] }[];
   requires?: readonly { file: string; integrity?: string; bytes?: number }[];
-  motion?: { file: string; integrity?: string; bytes?: number } | null;
 }): Uint8Array<ArrayBuffer> {
   const strChunks: Uint8Array[] = [];
   let strLen = 0;
@@ -425,7 +418,6 @@ export function encodeBundleManifest(input: {
   const modules = pushStrList(input.modules ?? []);
   const preload = pushStrList(input.preload ?? []);
   const requires = pushFiles(input.requires ?? []);
-  const motion = pushFiles(input.motion ? [input.motion] : []);
 
   const outs = input.outputs ?? [];
   const outputBuf = new Uint8Array(outs.length * 72);
@@ -503,21 +495,20 @@ export function encodeBundleManifest(input: {
     rdv.setUint32(i * 8 + 4, strRefs[i]![1], true);
   }
 
-  const metaBuf = new Uint8Array(64);
+  const metaBuf = new Uint8Array(56);
   const mdv = new DataView(metaBuf.buffer);
   mdv.setUint32(0, cooker[0], true); mdv.setUint32(4, cooker[1], true);
   mdv.setUint32(8, profile, true);
   mdv.setUint32(16, modules[0], true); mdv.setUint32(20, modules[1], true);
   mdv.setUint32(24, preload[0], true); mdv.setUint32(28, preload[1], true);
   mdv.setUint32(48, requires[0], true); mdv.setUint32(52, requires[1], true);
-  mdv.setUint32(56, motion[0], true); mdv.setUint32(60, motion[1], true);
 
   const stringsBuf = new Uint8Array(strLen);
   let sp = 0;
   for (const c of strChunks) { stringsBuf.set(c, sp); sp += c.byteLength; }
 
   const pending = [
-    { name: "meta", bytes: metaBuf, typeHash: META_HASH, stride: 64, align: 16 },
+    { name: "meta", bytes: metaBuf, typeHash: META_HASH, stride: 56, align: 16 },
     { name: "assets", bytes: assetBuf, typeHash: ASSET_HASH, stride: 56, align: 16 },
     { name: "outputs", bytes: outputBuf, typeHash: OUTPUT_HASH, stride: 72, align: 16 },
     { name: "refs", bytes: new Uint8Array(0), typeHash: REF_HASH, stride: 16, align: 16 },
