@@ -217,8 +217,33 @@ fn a_model_cooks_the_moves_it_names_onto_its_skeleton() {
         "content/moves/cut.ts",
         &along(&[(0, 0.0), (10, 0.0), (16, 1.0), (30, 1.0)]),
     );
-    let s = way(&skeleton().1);
+    let (_, swing) = skeleton();
+    let s = way(&swing);
     assert!(s[..=10].iter().all(|s| s.abs() < 1e-3), "{s:?}");
+    // Before the grip leaves its hold the pelvis has already turned
+    // against the torso. Compare model frames, not parent-local rotations.
+    let skeleton_asset = &swing.skeleton;
+    let map = og_anim::HumanoidMap::detect(skeleton_asset);
+    let clip = swing.clip("Cut").unwrap();
+    let binding = og_anim::bind(skeleton_asset, clip);
+    let frame = |tick: f32| {
+        let mut pose = og_anim::Pose::rest(skeleton_asset);
+        og_anim::sample(
+            skeleton_asset,
+            clip,
+            &binding,
+            tick / 60.,
+            og_anim::NONE,
+            &mut pose,
+        );
+        skeleton_asset.model_space(&pose.nodes)
+    };
+    let (start, ready) = (frame(0.), frame(9.));
+    let turn = |bone| {
+        let i = map.node(bone).unwrap() as usize;
+        (ready[i].rotation * start[i].rotation.conjugate() * Vec3::Z).x
+    };
+    assert!(turn("hips") < -0.01 && turn("spine") > 0.01);
     assert!(s[16..].iter().all(|s| (s - 1.0).abs() < 1e-3), "{s:?}");
     assert!((s[11] - 2.0 / 27.0).abs() < 2e-3, "{s:?}");
     assert!((s[13] - 0.5).abs() < 2e-3, "{s:?}");
