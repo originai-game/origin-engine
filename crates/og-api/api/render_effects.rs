@@ -164,9 +164,9 @@ pub struct Blend;
 
 /// How a trail, beam, ribbon or effect mesh draws. Every look but multiply and subtract is composited in depth order with the other blended surfaces (smoke in front of a glow dims it).
 pub enum FxLook {
-    /// Light it gives off, added over what lies behind (fire trails, lasers, magic, slashes of light), exposed with the scene: a colour above 1 blooms.
+    /// Light it gives off, added over what lies behind (fire trails, lasers, magic, slashes of light), as bright at night as by day: auto exposure does not scale it. A colour above 1 blooms. For light that belongs to the scene (a lit wire, a lamp's filament) give it an effect material whose look has `exposureWeight: 1` (file:effect).
     emissive,
-    /// Its colour as it is, unlit, hiding what lies behind (flat stylised shapes).
+    /// Its colour as it is, unlit, hiding what lies behind (flat stylised shapes), as bright at night as by day.
     solid,
     /// A medium lit by the scene's light, hiding what lies behind by its opacity: smoke trails, dust ribbons, tyre marks.
     medium,

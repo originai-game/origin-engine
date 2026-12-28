@@ -29,10 +29,10 @@ pub enum FxLook {
     /// Light it gives off (fire, sparks, magic, lasers): its colour, times
     /// its coverage, is added to the image, and `opacity` of its coverage
     /// hides what lies behind (0 a pure glow, 1 a solid flame core or a
-    /// stylised opaque shape). `exposure_weight` 1 is exposed with the
-    /// scene (a fire is brighter at night than a lamp-lit wall);
-    /// towards 0 its colour reaches the screen as authored whatever the
-    /// exposure (HDRP's exposure weight).
+    /// stylised opaque shape). At `exposure_weight` 0 it is as bright
+    /// whatever auto exposure makes of the scene, so a fire looks alike by
+    /// day and at night; at 1 its colour is a radiance of the scene's, which
+    /// a night's exposure multiplies by thousands (HDRP's exposure weight).
     Emissive { opacity: f32, exposure_weight: f32 },
     /// A medium lit by the scene (smoke, dust, steam, spray): its colour is
     /// the medium's albedo, its coverage hides what lies behind, and it
@@ -68,10 +68,15 @@ pub enum FxBlend {
 }
 
 impl FxLook {
-    /// The default emissive: a glow that hides nothing, exposed with the scene.
+    /// The default emissive: a glow that hides nothing, alike by day and at night.
     pub const EMISSIVE: FxLook = FxLook::Emissive {
         opacity: 0.0,
-        exposure_weight: 1.0,
+        exposure_weight: 0.0,
+    };
+    /// [`Self::EMISSIVE`]'s colour hiding what lies behind it.
+    pub const SOLID: FxLook = FxLook::Emissive {
+        opacity: 1.0,
+        exposure_weight: 0.0,
     };
     /// The default medium: smoke's forward scattering.
     pub const MEDIUM: FxLook = FxLook::Medium {
