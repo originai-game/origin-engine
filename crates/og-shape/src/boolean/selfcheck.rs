@@ -106,7 +106,7 @@ fn coplanar_meet(a: [DVec2; 3], b: [DVec2; 3]) -> bool {
 }
 
 /// The closed segment `p q` meets the closed triangle `t`.
-fn segment_meets_tri(p: DVec3, q: DVec3, t: [DVec3; 3]) -> bool {
+pub fn segment_meets_tri(p: DVec3, q: DVec3, t: [DVec3; 3]) -> bool {
     let sp = orient3d(t[0], t[1], t[2], p);
     let sq = orient3d(t[0], t[1], t[2], q);
     if sp == sq && sp != Ordering::Equal {

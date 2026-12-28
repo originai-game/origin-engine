@@ -14,6 +14,8 @@
 //!
 //! Metres and degrees, model space. Facts only, each with its tick.
 
+mod contact;
+
 use super::vfx_inspect::resolve_asset_id;
 use crate::action::subprocess::stamp_ok;
 use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
@@ -38,6 +40,8 @@ pub struct InspectMoveReq {
     #[serde(default)]
     pub clip: Option<String>,
     /// Weapon GLB with `blade_root` and `blade_tip` nodes, optionally `grip_off` and `blade_edge`.
+    /// The origin is the grip centre; its axis runs through `grip_off` or, without it, `blade_root`.
+    /// Tests the root-to-tip segment and rigid vertices in that span against the posed skin.
     #[serde(default)]
     pub weapon: Option<String>,
     /// Node the weapon hangs from (default: the humanoid right hand).
@@ -65,7 +69,7 @@ impl Action for InspectMoveAction {
 
     const NAME: &'static str = "inspect.move";
     const CLI_PATH: &'static str = "inspect move";
-    const SUMMARY: &'static str = "Track any clip at 60 Hz: foot slip, joint limits, single-tick changes, loop seam, blade speed, strike window, grip and root travel";
+    const SUMMARY: &'static str = "Track any clip at 60 Hz: foot slip, joint limits, single-tick changes, loop seam, blade speed, strike window, palm grip, blade/forearm angle, blade vertices inside the skin and root travel";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "id",
@@ -87,23 +91,59 @@ impl Action for InspectMoveAction {
     }
 }
 
-/// The named nodes of a weapon GLB, in its model frame.
-fn weapon_nodes(path: &Path) -> Result<BTreeMap<String, Vec3>, String> {
+/// The markers and rigid mesh vertices of a weapon GLB, in its model frame.
+struct Weapon {
+    nodes: BTreeMap<String, Vec3>,
+    vertices: Vec<Vec3>,
+}
+
+fn read_weapon(path: &Path) -> Result<Weapon, String> {
     let doc = gltf::Gltf::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let scene = doc
         .default_scene()
         .or_else(|| doc.scenes().next())
         .ok_or_else(|| format!("{}: the glTF has no scene", path.display()))?;
-    let mut out = BTreeMap::new();
+    let mut nodes = BTreeMap::new();
+    let mut vertices = Vec::new();
     let mut stack: Vec<_> = scene.nodes().map(|n| (n, Mat4::IDENTITY)).collect();
     while let Some((node, parent)) = stack.pop() {
         let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
         if let Some(name) = node.name() {
-            out.insert(name.to_string(), world.w_axis.truncate());
+            nodes.insert(name.to_string(), world.w_axis.truncate());
+        }
+        if let Some(mesh) = node.mesh()
+            && node.skin().is_none()
+        {
+            for primitive in mesh.primitives() {
+                let reader = primitive.reader(|b| match b.source() {
+                    gltf::buffer::Source::Bin => doc.blob.as_deref(),
+                    _ => None,
+                });
+                if let Some(positions) = reader.read_positions() {
+                    // Primitives can share an accessor but draw disjoint ranges.
+                    let mut used = vec![false; positions.len()];
+                    if let Some(indices) = reader.read_indices() {
+                        for i in indices.into_u32() {
+                            let entry = used.get_mut(i as usize).ok_or_else(|| {
+                                format!("{}: weapon index out of range", path.display())
+                            })?;
+                            *entry = true;
+                        }
+                    } else {
+                        used.fill(true);
+                    }
+                    vertices.extend(
+                        positions
+                            .zip(used)
+                            .filter(|(_, used)| *used)
+                            .map(|(p, _)| world.transform_point3(Vec3::from(p))),
+                    );
+                }
+            }
         }
         stack.extend(node.children().map(|c| (c, world)));
     }
-    Ok(out)
+    Ok(Weapon { nodes, vertices })
 }
 
 fn axis(text: &str) -> Result<Vec3, String> {
@@ -184,8 +224,12 @@ fn inspect(project: &Path, req: &InspectMoveReq, weapon: Option<&Path>) -> Resul
     probe.blade = [Vec3::ZERO; 2];
     probe.edge = Vec3::ZERO;
     let mut held = Value::Null;
-    if let Some(path) = weapon {
-        let nodes = weapon_nodes(path)?;
+    let mut contacts = Vec::new();
+    let track = if let Some(path) = weapon {
+        let Weapon {
+            nodes,
+            mut vertices,
+        } = read_weapon(path)?;
         let point = |name: &str| {
             nodes
                 .get(name)
@@ -194,6 +238,9 @@ fn inspect(project: &Path, req: &InspectMoveReq, weapon: Option<&Path>) -> Resul
         };
         probe.blade = [point("blade_root")?, point("blade_tip")?];
         let along = (probe.blade[1] - probe.blade[0]).normalize_or_zero();
+        if along == Vec3::ZERO {
+            return Err("blade_root and blade_tip must be distinct points".into());
+        }
         let facing = match (nodes.get("blade_edge"), &req.edge) {
             (Some(p), None) => *p - probe.blade[0],
             (_, edge) => axis(edge.as_deref().unwrap_or("+z"))?,
@@ -206,16 +253,38 @@ fn inspect(project: &Path, req: &InspectMoveReq, weapon: Option<&Path>) -> Resul
         if let Some(name) = &req.off_hand {
             probe.off_hand = Some((node(s, "off-hand", name)?, point("grip_off")?));
         }
+        contact::retain_blade(&mut vertices, probe.blade);
+        let axis_point = nodes
+            .get("grip_off")
+            .copied()
+            .filter(|p| *p != Vec3::ZERO)
+            .unwrap_or(probe.blade[0]);
+        let model = (!anim.skin_streams.is_empty())
+            .then(|| bundle.load_model(&id))
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        let body = model
+            .as_ref()
+            .map(|m| contact::body(&anim, m, &probe))
+            .unwrap_or_default();
         held = json!({
             "bladeRoot": probe.blade[0].to_array(),
             "bladeTip": probe.blade[1].to_array(),
+            "bladeVertices": vertices.len(),
+            "gripAxisPoint": axis_point.to_array(),
             "edge": probe.edge.to_array(),
             "gripOff": probe.off_hand.map(|(_, p)| p.to_array()),
         });
+        og_anim::track_move_with_pose(s, clip, &probe, |pose, transforms| {
+            contacts.push(contact::measure(
+                s, &probe, axis_point, &vertices, &body, pose, transforms,
+            ));
+        })
     } else if req.off_hand.is_some() || req.edge.is_some() {
         return Err("--off-hand and --edge measure against a --weapon".into());
-    }
-    let track = track_move(s, clip, &probe);
+    } else {
+        track_move(s, clip, &probe)
+    };
     let facts = track.facts();
     let name = |n: u32| (n != NONE).then(|| s.nodes[n as usize].name.as_str());
     let rig = json!({
@@ -235,6 +304,9 @@ fn inspect(project: &Path, req: &InspectMoveReq, weapon: Option<&Path>) -> Resul
         &track,
         &facts,
     );
+    if weapon.is_some() {
+        contact::report(&mut result, contacts);
+    }
     let grip = og_cook::cook::anim::authored_grip(project, &id, clip_name)?
         .map(|(name, turns)| node(s, "weapon.node", &name).map(|n| (n, turns)))
         .transpose()?;
@@ -520,6 +592,9 @@ fn human(v: &Value) -> String {
             n(&v["offHand"]["peak"]) * 1000.0,
             v["offHand"]["tick"]
         );
+    }
+    if !v["weapon"].is_null() {
+        contact::human(v, &mut out);
     }
     for foot in v["feet"].as_array().into_iter().flatten() {
         let _ = writeln!(
