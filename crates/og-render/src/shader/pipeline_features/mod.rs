@@ -329,8 +329,8 @@ pub(crate) const SHADOW_PCSS_HOOKS: &[(&str, &str)] = &[
            return vec2<f32>(blocker_sum / blocker_count, blocker_count);\n\
          }\n\
          \n\
-         fn shadow_pcss_pcf(r: ShadowRect, uv: vec2<f32>, ref_depth: f32, radius: f32, turn: f32) -> f32 {\n\
-           if (radius <= 1.5) { return shadow_tent(r, uv, ref_depth); }\n\
+         fn shadow_pcss_pcf(r: ShadowRect, uv: vec2<f32>, ref_depth: f32, radius: f32, turn: f32, along: vec2<f32>) -> f32 {\n\
+           if (radius <= 1.5) { return shadow_tents(r, uv, ref_depth, along); }\n\
            let texel = shadow_texel();\n\
            var lit = 0.0;\n\
            for (var i = 0u; i < 8u; i++) {\n\
@@ -349,7 +349,7 @@ pub(crate) const SHADOW_PCSS_HOOKS: &[(&str, &str)] = &[
            } else {\n\
              let blocker_dist = max((at.depth - blockers.x) / max(at.per_metre, 1e-6), 0.0);\n\
              let penumbra = clamp(frame.shadow.x * blocker_dist / at.texel, 1.0, 24.0);\n\
-             lit = shadow_pcss_pcf(r, at.uv, at.depth, penumbra, turn + 0.785398);\n\
+             lit = shadow_pcss_pcf(r, at.uv, at.depth, penumbra, turn + 0.785398, along);\n\
            }",
     ),
     (
@@ -363,7 +363,7 @@ pub(crate) const SHADOW_PCSS_HOOKS: &[(&str, &str)] = &[
            let z_block = (near * far) / max(far - blockers.x * (far - near), 1e-6);\n\
            let penumbra_world = size * max(z_recv - z_block, 0.0) / max(z_block, 1e-3);\n\
            let penumbra = clamp(penumbra_world / max(texel, 1e-6), 1.0, LOCAL_MAX_PENUMBRA);\n\
-           return shadow_pcss_pcf(r, a.uv, a.depth, penumbra, turn + 0.785398);",
+           return shadow_pcss_pcf(r, a.uv, a.depth, penumbra, turn + 0.785398, vec2<f32>(0.0));",
     ),
 ];
 

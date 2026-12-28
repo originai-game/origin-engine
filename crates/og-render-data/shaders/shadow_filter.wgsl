@@ -67,6 +67,17 @@ fn shadow_tent(r: ShadowRect, uv: vec2<f32>, ref_depth: f32) -> f32 {
   return a * wa.x * wa.y + b * wb.x * wa.y + c * wa.x * wb.y + d * wb.x * wb.y;
 }
 
+// The tent drawn out along `along` (uv, from the first tent's middle to the
+// last's; zero: one tent), four of them side by side.
+fn shadow_tents(r: ShadowRect, uv: vec2<f32>, ref_depth: f32, along: vec2<f32>) -> f32 {
+  if (all(along == vec2<f32>(0.0))) { return shadow_tent(r, uv, ref_depth); }
+  var lit = 0.0;
+  for (var i = 0u; i < 4u; i++) {
+    lit += shadow_tent(r, uv + along * (f32(i) / 3.0 - 0.5), ref_depth);
+  }
+  return lit * 0.25;
+}
+
 // A turn in [0, 2π) for a filter's disc at `texel` (the screen's pixel, or
 // a position in atlas texels where a texel is about a pixel): interleaved
 // gradient noise (Jimenez, "Next Generation Post Processing in Call of
@@ -87,10 +98,10 @@ fn vogel(i: u32, n: u32, radius: f32, turn: f32) -> vec2<f32> {
 }
 
 // The lit share at `uv` against `ref_depth` over a disc of `radius`
-// texels: the tent at a texel or two, else four bilinear reads on a
-// turned Vogel disc.
-fn shadow_disc(r: ShadowRect, uv: vec2<f32>, ref_depth: f32, radius: f32, turn: f32) -> f32 {
-  if (radius <= 1.5) { return shadow_tent(r, uv, ref_depth); }
+// texels: the tent (`shadow_tents`) at a texel or two, else four bilinear
+// reads on a turned Vogel disc.
+fn shadow_disc(r: ShadowRect, uv: vec2<f32>, ref_depth: f32, radius: f32, turn: f32, along: vec2<f32>) -> f32 {
+  if (radius <= 1.5) { return shadow_tents(r, uv, ref_depth, along); }
   let texel = shadow_texel();
   var lit = 0.0;
   for (var i = 0u; i < 4u; i++) {
@@ -108,12 +119,12 @@ fn shadow_disc(r: ShadowRect, uv: vec2<f32>, ref_depth: f32, radius: f32, turn: 
 // receiver keeps a crisp edge while one far above it spreads. A band's
 // penumbra is its middle's, so a wide band blurs its nearer blockers past
 // theirs: a thin caster (a leg, an arm) in one is washed out.
-fn shadow_layered(r: ShadowRect, uv: vec2<f32>, refs: vec4<f32>, radius: vec4<f32>, bands: u32, turn: f32) -> f32 {
+fn shadow_layered(r: ShadowRect, uv: vec2<f32>, refs: vec4<f32>, radius: vec4<f32>, bands: u32, turn: f32, along: vec2<f32>) -> f32 {
   var hidden = 0.0;
   for (var k = 0u; k < bands; k++) {
-    let near = shadow_disc(r, uv, refs[k], radius[k], turn);
+    let near = shadow_disc(r, uv, refs[k], radius[k], turn, along);
     var far = 1.0;
-    if (k + 1u < bands) { far = shadow_disc(r, uv, refs[k + 1u], radius[k], turn); }
+    if (k + 1u < bands) { far = shadow_disc(r, uv, refs[k + 1u], radius[k], turn, along); }
     hidden += max(far - near, 0.0);
   }
   return clamp(1.0 - hidden, 0.0, 1.0);
