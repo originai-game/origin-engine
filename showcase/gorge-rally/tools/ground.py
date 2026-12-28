@@ -26,6 +26,8 @@ JOBS = {
     "wood": ("forest_leaves_02", "2k", "diffuse", 0.35, (0.098, 0.064, 0.030)),
     # The hillsides, scanned from the air: outcrops in low scrub, and stones in tussock.
     "crag": ("aerial_rocks_04", "2k", "diff", 0.35, (0.105, 0.102, 0.062)),
+    # Moraine: stones of every size, scanned from the air, its turf drawn to grey silt.
+    "moraine": ("aerial_rocks_01", "2k", "diff", 0.88, (0.185, 0.178, 0.165)),
     "fell": ("rocky_terrain_02", "2k", "diff", 0.6, (0.195, 0.165, 0.092)),
 }
 # How much of a scan's relief is kept, where not all: churned mud slumps smooth as it lies.
@@ -50,15 +52,45 @@ def firn(n=2048, tile=7.0, wind=math.radians(53), relief=0.1):
     h = np.maximum(h, 0.94 * lean)
     lo, hi = np.percentile(h, (0.2, 99.8)); h = np.clip((h - lo) / (hi - lo), 0, 1)
     soft = np.fft.ifft2(np.fft.fft2(h) * np.exp(-(np.hypot(fx, fz) * 0.22) ** 2)).real
-    # White, a little blue and dim where the light has gone through more of it.
+    save_snow("firn", h, soft, relief * n / tile / 2)
+
+
+# White, a little blue and dim where the light has gone through more of it.
+def save_snow(name, h, soft, k):
     dip = np.clip(soft - h, -0.2, 0.5)[..., None]
     c = np.array([0.80, 0.88, 0.95]) * (1 - dip * np.array([0.34, 0.24, 0.14]))
     image = Image.fromarray(np.round(np.clip(to_srgb(c), 0, 1) * 255).astype(np.uint8)); image.putalpha(Image.fromarray(np.round(h * 255).astype(np.uint8)))
-    image.save(f"{OUT}/firn.webp", quality=90, alpha_quality=95, exact=True, method=6)
-    k = relief * n / tile / 2
+    image.save(f"{OUT}/{name}.webp", quality=90, alpha_quality=95, exact=True, method=6)
     gx, gy = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * k, (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * k
     m = np.stack([-gx, gy, np.ones_like(h)], -1); m /= np.linalg.norm(m, axis=-1, keepdims=True)
-    Image.fromarray(np.round((m * 0.5 + 0.5) * 255).astype(np.uint8)).save(f"{OUT}/firn-normal.jpg", quality=92, subsampling=0)
+    Image.fromarray(np.round((m * 0.5 + 0.5) * 255).astype(np.uint8)).save(f"{OUT}/{name}-normal.jpg", quality=92, subsampling=0)
+
+
+# Snow broken off a bank and thrown out by wheels: lumps of every size with crumbs between, and no way it all points.
+# One repeat is 3.2 m.
+def heap(n=1024, tile=3.2, relief=0.16):
+    rng = np.random.default_rng(6); h = np.zeros((n, n))
+    f = np.hypot(*np.meshgrid(np.fft.fftfreq(n, tile / n), np.fft.fftfreq(n, tile / n)))
+    def waves(wide, seed):
+        g = np.fft.fft2(np.random.default_rng(seed).standard_normal((n, n))) * f * np.exp(-(f * wide) ** 2)
+        w = np.fft.ifft2(g).real
+        return w / w.std()
+    # They lie in spills, close together there and few between.
+    spill = waves(0.7, 1)
+    for r in np.sort(0.012 * (0.17 / 0.012) ** (rng.random(3000) ** 3))[::-1]:
+        x, y = rng.integers(0, n, 2)
+        if spill[y, x] < rng.normal(0.1, 0.7): continue
+        k = int(r / tile * n * 1.5) + 2; v, u = np.mgrid[-k:k + 1, -k:k + 1] * tile / n / r
+        # Each is broken flat on a few sides.
+        a = rng.random(6) * 2 * np.pi; cut = np.max([np.cos(t) * u + np.sin(t) * v - c for t, c in zip(a, rng.uniform(0.5, 0.95, 6))] + [np.hypot(u, v) - 0.95], 0)
+        top = np.clip(-cut * 2.4, 0, 1) ** 0.5 * (0.75 + 0.25 * (u * math.cos(a[0]) + v * math.sin(a[0]))) * r * rng.uniform(0.7, 1.2)
+        at = np.ix_((y + np.arange(-k, k + 1)) % n, (x + np.arange(-k, k + 1)) % n)
+        h[at] = np.maximum(h[at], h[at] * 0.4 + top)
+    # Lying in the sun has rounded them.
+    h = np.fft.ifft2(np.fft.fft2(h) * np.exp(-(f * 0.026) ** 2)).real
+    h += 0.012 * waves(0.35, 2) + 0.004 * waves(0.06, 3) + 0.0012 * waves(0.014, 4)
+    lo, hi = np.percentile(h, (0.2, 99.8)); h = np.clip((h - lo) / (hi - lo), 0, 1)
+    save_snow("heap", h, np.fft.ifft2(np.fft.fft2(h) * np.exp(-(f * 0.09) ** 2)).real, relief * n / tile / 2)
 
 
 to_linear = lambda a: np.where(a < 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
@@ -85,4 +117,5 @@ for name, (scan, size, kind, gone, mean) in JOBS.items():
     slopes = Image.open(f"{SRC}/{scan}_nor_gl_{size}.jpg").convert("RGB")
     Image.blend(Image.new("RGB", slopes.size, (128, 128, 255)), slopes, RELIEF.get(name, 1)).save(f"{OUT}/{name}-normal.jpg", quality=90, subsampling=0)
     print(name, "clipped %.4f" % float((c > 1).mean()))
-if not ONLY or "firn" in ONLY: firn()
+for make in (firn, heap):
+    if not ONLY or make.__name__ in ONLY: make()

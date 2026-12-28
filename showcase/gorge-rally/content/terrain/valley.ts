@@ -1,9 +1,11 @@
 import { file, ref } from "@origingame/engine/author";
-import { LAKE, ROAD, SIZE, SNOW, STREAM, WIND, WOODS } from "../../lib/route.ts";
+import { LAKE, ROAD, ROAD_LINE, SIZE, SNOW, STREAM, WIND, WOODS } from "../../lib/route.ts";
 import { STAGE } from "../../lib/stage.ts";
 
 /** The terrain's layers, by what they are. */
-const TUSSOCK = 0, ROCK = 1, COBBLE = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6, MUD = 7, LOOSE = 8, FIRN = 9, THAW = 10, SLUSH = 11, MIRE = 12;
+const TUSSOCK = 0, ROCK = 1, COBBLE = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6, MUD = 7, LOOSE = 8, FIRN = 9, THAW = 10, SLUSH = 11, MIRE = 12, HEAP = 13;
+/** The stretch of road that is cut through the snow. */
+const SNOW_ROAD = ROAD_LINE.filter((p) => p.x < -225 && p.y < STAGE.snow + 12);
 /** A layer of photographed ground, its height in its colour's alpha. */
 const ground = (name: string) => ({ albedo: ref(`base/ground/${name}`), normal: ref(`base/ground/${name}-normal`) });
 
@@ -26,6 +28,11 @@ export default file.terrain({
         kind: "edit", mask: { areas: [{ kind: "polygon", points: SNOW }], falloff, breakup: { reach: 85, wavelength: 24, octaves: 5, stretch: 2.4, azimuth: WIND, seed: 5 } },
         edits: [{ kind: "paint", layer, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 2000 } }],
       }) as const),
+      // Beside the road the snow lies as the plough and the wheels have thrown it.
+      {
+        kind: "edit", mask: { areas: [{ kind: "path", points: SNOW_ROAD, width: 13 }], falloff: 1.5, breakup: { reach: 9, wavelength: 17, octaves: 5, seed: 12 } },
+        edits: [{ kind: "paint", layer: HEAP, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 2000 } }],
+      },
       {
         kind: "roads", paths: [ROAD], smooth: 8,
         vary: { seed: 4, height: 0.25, mudLayer: MUD, mud: 0.35, rock: 0, holes: 2, holeLength: 4, holeDepth: 0.1 },
@@ -35,7 +42,7 @@ export default file.terrain({
           // The wheels have cut through the snow to the earth; the drifts lap back over the road's sides.
           { layer: SLUSH, parts: ["deck"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 26 },
           { layer: MIRE, parts: ["rut"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 14 },
-          { layer: FIRN, parts: ["berm", "verge"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 12 },
+          { layer: HEAP, parts: ["berm", "verge"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 12 },
           { layer: SLUSH, parts: ["berm"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], share: 0.5, length: 9, fade: 6 },
         ],
         section: {
@@ -76,5 +83,6 @@ export default file.terrain({
     { ...ground("thaw"), roughness: 0.8, tile: 3.1, antiTiling: 0, cover: 0.8, displacement: 0.05, surfaceTag: 6, soft: { depth: 0.09, firmness: 80, rim: 0.4, print: 0.5, clods: 0.06, dark: 0.35, gloss: 0.3 } },
     { ...ground("slush"), roughness: 0.45, macroTint: 0.3, tile: 3.7, displacement: 0.02, surfaceTag: 7, soft: { depth: 0.06, firmness: 150, rim: 0.35, print: 0.5, clods: 0.05, dark: 0.62, gloss: 0.25 } },
     { ...ground("mud"), color: [1.05, 1, 0.95], roughness: 0.5, tile: 1.9, displacement: 0.04, surfaceTag: 7, soft: { depth: 0.07, firmness: 150, rim: 0.35, print: 0.5, clods: 0.06, dark: 0.35, gloss: 0.35 } },
+    { ...ground("heap"), roughness: 0.75, tile: 3.2, antiTiling: 0.5, cover: 0.3, macroTint: 0.12, normalStrength: 0.75, displacement: 0.14, surfaceTag: 6, soft: { depth: 0.08, firmness: 60, rim: 0.35, print: 0.6, clods: 0.06, dark: 0.12 } },
   ],
 });

@@ -10,7 +10,7 @@ import { startWaters } from "./waters.ts";
 /** What the ground is made of (TerrainLayerDesc.surfaceTag). */
 export const Surface = { Grass: 1, Rock: 2, Gravel: 3, Track: 4, Mud: 5, Snow: 6, Slush: 7 } as const;
 const bit = (...layers: number[]) => layers.reduce((mask, l) => mask | (1 << l), 0);
-const TUSSOCK = 0, COBBLE = 2, TRACK = 3, WOOD = 4, SCREE = 5, LOOSE = 8, FIRN = 9, THAW = 10;
+const TUSSOCK = 0, COBBLE = 2, TRACK = 3, WOOD = 4, SCREE = 5, LOOSE = 8, FIRN = 9, THAW = 10, HEAP = 13;
 
 export function startGround(world: World): Entity {
   const info = must(og.terrain.load(world, "base/terrain/valley"));
@@ -74,6 +74,12 @@ export function startGround(world: World): Entity {
   const pebble = must(og.render.standardMaterial(world, { color: { r: 0.3, g: 0.285, b: 0.26 }, roughness: 0.92 }));
   const stones = cover("stones", { layers: bit(TRACK, LOOSE), seed: 23, minScale: 0.012, maxScale: 0.065, scaleSkew: 1.7, scaleJitter: 0.3, tilt: 40, align: 0.5, sink: 0.2, colorVariation: 0.45 });
   must(world.insert(stones, og.CoverMesh, { geometry, material: pebble, density: 20 }));
+  // Lumps the plough and the wheels have broken off the banks, and the few stones the wind keeps bare of snow.
+  const packed = must(og.render.standardMaterial(world, { color: { r: 0.74, g: 0.82, b: 0.9 }, roughness: 0.85 }));
+  const lumps = cover("snow-lumps", { layers: bit(HEAP), seed: 33, patchSize: 5, patchThreshold: 0.5, minScale: 0.03, maxScale: 0.42, scaleSkew: 2, scaleJitter: 0.35, tilt: 40, align: 0.5, sink: 0.2, colorVariation: 0.08 });
+  must(world.insert(lumps, og.CoverMesh, { geometry, material: packed, density: 5 }));
+  const bare = cover("snow-stones", { layers: bit(FIRN, THAW, HEAP), seed: 35, patchSize: 14, patchThreshold: 0.68, minScale: 0.05, maxScale: 0.36, scaleSkew: 1.6, scaleJitter: 0.35, tilt: 45, align: 0.5, sink: 0.15, colorVariation: 0.3 });
+  must(world.insert(bare, og.CoverMesh, { geometry, material: must(og.render.standardMaterial(world, { color: { r: 0.12, g: 0.12, b: 0.115 }, roughness: 0.9 })), density: 0.5 }));
   return ground;
 }
 

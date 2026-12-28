@@ -143,14 +143,20 @@ h = h * (1 - bank) + along * bank
 h += ease(82, 62, np.hypot(X - bx, Z - bz)) * 0.3 * ease(4.5, 6.3, near_road + 1.1 * noise(X.shape, 7, 27, 3, 0.5))
 # The snow at the valley's head: a pack as deep as a knee in drifts, cut down to the road and banked along it.
 lies = ease(stage["snow"] + 22, stage["snow"] - 30, Z + 16 * noise(X.shape, 70, 21, 4, 0.5)) * inside
-off_road = near_road + 0.7 * noise(X.shape, 9, 22, 3, 0.5)
 # The wind has drawn it out into long low drifts, steep on the lee side.
 a = math.radians(53); u, v = X * math.sin(a) - Z * math.cos(a), X * math.cos(a) + Z * math.sin(a)
 swell = noise((1900, 560), 12, 25, 3, 0.45)
 drift = nd.map_coordinates(swell, [v + 940 + 2 * noise(X.shape, 60, 26, 2), u * 0.28 + 275], order=1)
 drift = np.maximum(drift, np.roll(drift, (1, -2), (0, 1)) * 0.9)
-h += lies * ease(5.5, 16, off_road) * 0.42 * drift
-h += lies * (ease(4.0, 6.0, off_road) * (0.42 + 0.22 * noise(X.shape, 26, 23, 4, 0.5)) + 0.34 * np.exp(-((off_road - 5.4) / 0.95) ** 2) * (1 + 0.6 * noise(X.shape, 7, 24, 2)))
+h += lies * ease(5.5, 16, near_road) * 0.42 * drift
+# Beside the road the plough and the wheels have banked it, never the same for long: here a high steep face, there a
+# long low one or none, standing off the road or crowding it, with a lip where it was thrown and a fallen foot.
+foot = np.maximum(5.2 + 1.9 * noise(X.shape, 43, 23, 3, 0.5) + 0.7 * noise(X.shape, 9, 22, 2, 0.5), 4.5)
+rise = 1.3 + 3.4 * ease(-0.5, 0.6, noise(X.shape, 27, 24, 2, 0.5))
+tall = (0.12 + 1.15 * ease(-0.55, 0.5, noise(X.shape, 34, 28, 3, 0.5))) * ease(-0.55, -0.15, noise(X.shape, 48, 29, 2, 0.5))
+face = np.clip((near_road - foot) / rise, 0, 1)
+h += lies * (tall * ease(0, 1, face) + 0.3 * tall * np.exp(-((near_road - foot - rise) / 1.1) ** 2))
+h += lies * 0.13 * noise(X.shape, 4, 30, 2, 0.6) * np.minimum(ease(4.4, 5.2, near_road), ease(foot + rise + 3, foot + rise, near_road))
 # Its rim goes down through the far map's ground, which carries on past it.
 h -= 7 * ease(48, 0, edge)
 
