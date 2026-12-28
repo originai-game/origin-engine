@@ -196,12 +196,13 @@ fn sample_layer(i: u32, p: vec3<f32>, n: vec3<f32>, lay: Lay, face: vec3<f32>, l
 }
 
 // The blended layers at a fragment: albedo, shading normal, roughness,
-// and how high it lies in their relief (`layers_height`).
+// how high it lies in their relief (`layers_height`), and which they are.
 struct TerrainLook {
   albedo: vec3<f32>,
   normal: vec3<f32>,
   roughness: f32,
   height: f32,
+  pick: LayerPick,
 };
 
 // How high a fragment lies in its picked layers' relief under weights
@@ -282,6 +283,7 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, pick: LayerPick, lay: Lay, face:
     normalize(normalize(normal) + relief.bend + beds),
     blended_roughness(pick, w),
     layers_height(pick, w, heights_of),
+    pick,
   );
 }
 
