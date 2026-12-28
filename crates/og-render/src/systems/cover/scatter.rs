@@ -846,7 +846,7 @@ impl Chunk {
 /// was last given.
 struct Placed {
     index_count: u32,
-    /// The upper bound until placement finishes, then the exact count. A
+    /// `u32::MAX` until placement finishes, then the exact count. A
     /// replaced chunk has its own cell even when it reuses a pool slot.
     copies: Arc<std::sync::atomic::AtomicU32>,
 }
