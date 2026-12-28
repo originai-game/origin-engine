@@ -1,7 +1,7 @@
 use super::{Block, MAGIC, Queue, Reader, Row, Snapshot, decode_scope};
 use og_core::StateScope;
 use og_core::hash::StableHasher;
-use og_core::hash_writer::HashWriter;
+use og_core::hash_writer::{HashParts, HashWriter};
 use og_core::reflect::FieldType;
 use std::collections::BTreeMap;
 
@@ -149,18 +149,10 @@ impl Snapshot {
     }
 }
 
-struct ParsedField<'a> {
-    name: &'a str,
-    ty_name: &'a str,
-    is_enum: bool,
-    variants: std::ops::Range<usize>,
-    size: usize,
-}
-
-struct HashedType<'a> {
-    name: &'a str,
-    hash: u64,
-    sim_idx: Option<usize>,
+struct HashedType {
+    /// Its layout hash, for a type of `StateScope::Sim`.
+    sim: Option<u64>,
+    /// Its fields' packed sizes, in the pool.
     fields: std::ops::Range<usize>,
     size: usize,
 }
@@ -188,74 +180,34 @@ pub fn shared_hash(bytes: &[u8]) -> Result<u64, String> {
     let mut w = HashWriter::new();
     w.0.write(HASH_MAGIC);
 
-    // 1. Types (filtered to StateScope::Sim with compact 0..sim_count ordinals).
+    // 1. Types: no state themselves; each value is hashed with its type's layout.
     let n = r.count(12)?;
     let mut types = Vec::with_capacity(n);
-    let mut fields_pool = Vec::new();
-    let mut variants_pool = Vec::new();
-    let mut sim_count = 0usize;
+    let mut sizes = Vec::new();
     for _ in 0..n {
         let name = text(r.sized()?)?;
         let hash = r.u64()?;
         let scope = decode_scope(r.u8()?)?;
-        let sim_idx = (scope == StateScope::Sim).then(|| {
-            let idx = sim_count;
-            sim_count += 1;
-            idx
-        });
         let field_count = r.count(12)?;
-        let first_field = fields_pool.len();
-        let mut size = 0usize;
+        let first = sizes.len();
         for _ in 0..field_count {
             let fname = text(r.sized()?)?;
             let tname = text(r.sized()?)?;
             let ty = FieldType::parse(tname)
                 .ok_or_else(|| format!("snapshot: '{name}.{fname}' has type '{tname}'"))?;
-            let vcount = r.count(4)?;
-            let first_var = variants_pool.len();
-            for _ in 0..vcount {
-                variants_pool.push(text(r.sized()?)?);
+            for _ in 0..r.count(4)? {
+                text(r.sized()?)?;
             }
-            let fsize = ty.size();
-            size += fsize;
-            fields_pool.push(ParsedField {
-                name: fname,
-                ty_name: tname,
-                is_enum: ty == FieldType::Enum,
-                variants: first_var..variants_pool.len(),
-                size: fsize,
-            });
+            sizes.push(ty.size());
         }
         types.push(HashedType {
-            name,
-            hash,
-            sim_idx,
-            fields: first_field..fields_pool.len(),
-            size,
+            sim: (scope == StateScope::Sim).then_some(hash),
+            fields: first..sizes.len(),
+            size: sizes[first..].iter().sum(),
         });
     }
-    w.write_length(sim_count);
-    for t in &types {
-        let Some(sim_idx) = t.sim_idx else { continue };
-        w.write_length(sim_idx);
-        w.write_str(t.name);
-        w.write_u64(t.hash);
-        let fslice = &fields_pool[t.fields.clone()];
-        w.write_length(fslice.len());
-        for f in fslice {
-            w.write_str(f.name);
-            w.write_str(f.ty_name);
-            if f.is_enum {
-                let vslice = &variants_pool[f.variants.clone()];
-                w.write_length(vslice.len());
-                for v in vslice {
-                    w.write_str(v);
-                }
-            }
-        }
-    }
 
-    let type_at = |i: usize| -> Result<&HashedType<'_>, String> {
+    let type_at = |i: usize| -> Result<&HashedType, String> {
         types
             .get(i)
             .ok_or_else(|| format!("snapshot: type index {i} out of range"))
@@ -282,75 +234,56 @@ pub fn shared_hash(bytes: &[u8]) -> Result<u64, String> {
     for _ in 0..arch_count {
         let k = r.count(4)?;
         stored.clear();
-        let mut arch_sim_count = 0usize;
         for _ in 0..k {
-            let t = r.u32()?;
-            let ty = type_at(t)?;
-            if ty.sim_idx.is_some() {
-                arch_sim_count += 1;
-            }
-            stored.push(t);
-        }
-        w.write_length(arch_sim_count);
-        for &t in &stored {
-            if let Some(sim_idx) = types[t].sim_idx {
-                w.write_length(sim_idx);
-            }
+            stored.push(type_at(r.u32()?)?);
         }
         let count = r.count(8)?;
         w.write_length(count);
-        let entities = r.take(count * 8)?;
-        w.0.write(entities);
-        for &t in &stored {
-            let keep = types[t].sim_idx.is_some();
-            for f in &fields_pool[types[t].fields.clone()] {
-                let col = r.take(count * f.size)?;
-                if keep {
-                    w.0.write(col);
-                }
+        w.0.write(r.take(count * 8)?);
+        let mut parts = HashParts::default();
+        for t in &stored {
+            let mut columns = Vec::with_capacity(t.fields.len());
+            for size in &sizes[t.fields.clone()] {
+                columns.push(r.take(count * size)?);
+            }
+            if let Some(layout) = t.sim {
+                parts.add(layout, |w| columns.iter().for_each(|c| w.0.write(c)));
             }
         }
+        parts.write(&mut w);
     }
 
     // 4. Resources (StateScope::Sim only).
-    let res_count = r.count(8)?;
-    let mut sim_res = Vec::with_capacity(res_count);
-    for _ in 0..res_count {
+    let mut parts = HashParts::default();
+    for _ in 0..r.count(8)? {
         let ty = type_at(r.u32()?)?;
         let value = r.sized()?;
-        if let Some(sim_idx) = ty.sim_idx {
-            sim_res.push((sim_idx, value));
+        if let Some(layout) = ty.sim {
+            parts.add(layout, |w| w.write_sized(value));
         }
     }
-    w.write_length(sim_res.len());
-    for (sim_idx, value) in sim_res {
-        w.write_length(sim_idx);
-        w.write_sized(value);
-    }
+    parts.write(&mut w);
 
     // 5. Events (StateScope::Sim only, non-empty queues).
-    let ev_count = r.count(12)?;
-    let mut sim_ev = Vec::with_capacity(ev_count);
-    for _ in 0..ev_count {
+    let mut parts = HashParts::default();
+    for _ in 0..r.count(12)? {
         let ty = type_at(r.u32()?)?;
         let c_len = r.count(ty.size)?;
         let c_bytes = r.take(c_len * ty.size)?;
         let p_len = r.count(ty.size)?;
         let p_bytes = r.take(p_len * ty.size)?;
-        if let Some(sim_idx) = ty.sim_idx
+        if let Some(layout) = ty.sim
             && (c_len > 0 || p_len > 0)
         {
-            sim_ev.push((sim_idx, c_len, c_bytes, p_len, p_bytes));
+            parts.add(layout, |w| {
+                w.write_length(c_len);
+                w.0.write(c_bytes);
+                w.write_length(p_len);
+                w.0.write(p_bytes);
+            });
         }
     }
-    w.write_length(sim_ev.len());
-    for (sim_idx, c_len, c_bytes, p_len, p_bytes) in sim_ev {
-        w.write_length(sim_idx);
-        w.write_length(c_len);
-        w.0.write(c_bytes);
-        w.write_length(p_len);
-        w.0.write(p_bytes);
-    }
+    parts.write(&mut w);
 
     // 6. Names.
     let name_count = r.count(12)?;
@@ -364,26 +297,23 @@ pub fn shared_hash(bytes: &[u8]) -> Result<u64, String> {
     }
 
     // 7. Sparse ZST tags (StateScope::Sim only).
-    let tag_count = r.count(8)?;
-    let mut sim_tags = Vec::with_capacity(tag_count);
-    for _ in 0..tag_count {
+    let mut parts = HashParts::default();
+    for _ in 0..r.count(8)? {
         let ty = type_at(r.u32()?)?;
         let word_count = r.count(8)?;
         let raw_words = r.take(word_count * 8)?;
-        if let Some(sim_idx) = ty.sim_idx
+        if let Some(layout) = ty.sim
             && word_count > 0
         {
-            sim_tags.push((sim_idx, word_count, raw_words));
+            parts.add(layout, |w| {
+                w.write_length(word_count);
+                w.0.write(raw_words);
+            });
         }
     }
-    if !sim_tags.is_empty() {
+    if !parts.is_empty() {
         w.0.write(TAGS_TAG);
-        w.write_length(sim_tags.len());
-        for (sim_idx, word_count, raw_words) in sim_tags {
-            w.write_length(sim_idx);
-            w.write_length(word_count);
-            w.0.write(raw_words);
-        }
+        parts.write(&mut w);
     }
 
     // 8. State blocks (StateScope::Sim only).

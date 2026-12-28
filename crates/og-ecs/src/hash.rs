@@ -6,8 +6,7 @@
 
 use crate::registry::SchemaId;
 use crate::world::{PENDING, ResourceValue, World};
-use og_core::hash_writer::HashWriter;
-use og_core::reflect::FieldType;
+use og_core::hash_writer::{HashParts, HashWriter};
 use og_core::scope::StateScope;
 use std::io::Write;
 
@@ -27,7 +26,6 @@ impl World {
     fn hash_sim_with(&self, w: &mut HashWriter, running: Option<&str>) {
         let in_system = running.is_some();
         w.0.write(HASH_MAGIC);
-        self.hash_sim_types(w);
         self.hash_sim_entities(w, in_system);
         self.hash_sim_archetypes(w);
         self.hash_sim_resources(w);
@@ -52,47 +50,6 @@ impl World {
         let mut w = HashWriter::new();
         self.hash_sim_with(&mut w, Some(system));
         w.finish()
-    }
-
-    /// Compact 0-based ordinal of a `StateScope::Sim` type among all registered
-    /// `StateScope::Sim` types (0 heap allocations; invariant to `Session` types).
-    #[inline]
-    fn sim_ordinal(&self, target: SchemaId) -> usize {
-        self.registry.types[..target.0 as usize]
-            .iter()
-            .filter(|t| t.scope == StateScope::Sim)
-            .count()
-    }
-
-    fn hash_sim_types(&self, w: &mut HashWriter) {
-        let sim_types = self
-            .registry
-            .types
-            .iter()
-            .filter(|t| t.scope == StateScope::Sim)
-            .count();
-        w.write_length(sim_types);
-        let mut sim_idx = 0usize;
-        for info in &self.registry.types {
-            if info.scope != StateScope::Sim {
-                continue;
-            }
-            w.write_length(sim_idx);
-            sim_idx += 1;
-            w.write_str(&info.schema.name);
-            w.write_u64(info.layout_hash);
-            w.write_length(info.schema.fields.len());
-            for f in &info.schema.fields {
-                w.write_str(&f.name);
-                w.write_str(&f.ty.name());
-                if f.ty == FieldType::Enum {
-                    w.write_length(f.variants.len());
-                    for v in &f.variants {
-                        w.write_str(v);
-                    }
-                }
-            }
-        }
     }
 
     fn hash_sim_entities(&self, w: &mut HashWriter, in_system: bool) {
@@ -127,111 +84,92 @@ impl World {
         }
     }
 
+    /// Whether `id` is simulated, and its layout hash (name and fields), which
+    /// tells its values from another type's: the types a world registered and
+    /// holds nothing of are no state, and are not hashed.
+    fn sim_layout(&self, id: SchemaId) -> Option<u64> {
+        let info = self.registry.info(id);
+        (info.scope == StateScope::Sim).then_some(info.layout_hash)
+    }
+
     fn hash_sim_archetypes(&self, w: &mut HashWriter) {
         w.write_length(self.archetypes.len());
         for arch in &self.archetypes {
-            let sim_count = arch
-                .types
-                .iter()
-                .filter(|&&id| self.registry.info(id).scope == StateScope::Sim)
-                .count();
-            w.write_length(sim_count);
-            for &id in &arch.types {
-                if self.registry.info(id).scope == StateScope::Sim {
-                    w.write_length(self.sim_ordinal(id));
-                }
-            }
             w.write_length(arch.len());
             for e in &arch.entities {
                 w.write_u64(e.to_bits());
             }
+            let mut parts = HashParts::default();
             for (pos, &id) in arch.types.iter().enumerate() {
-                if self.registry.info(id).scope != StateScope::Sim {
+                let Some(layout) = self.sim_layout(id) else {
                     continue;
-                }
-                for c in arch.columns_of(pos) {
-                    let col = arch.columns[c]
-                        .try_borrow()
-                        .expect("a column is mutably borrowed; drop active column borrows first");
-                    w.0.write(col.bytes());
-                }
+                };
+                parts.add(layout, |w| {
+                    for c in arch.columns_of(pos) {
+                        let col = arch.columns[c].try_borrow().expect(
+                            "a column is mutably borrowed; drop active column borrows first",
+                        );
+                        w.0.write(col.bytes());
+                    }
+                });
             }
+            parts.write(w);
         }
     }
 
     fn hash_sim_resources(&self, w: &mut HashWriter) {
-        let count = self
-            .resources
-            .iter()
-            .enumerate()
-            .filter(|&(i, cell)| {
-                cell.is_some() && self.registry.info(SchemaId(i as u32)).scope == StateScope::Sim
-            })
-            .count();
-        w.write_length(count);
+        let mut parts = HashParts::default();
         for (i, cell) in self.resources.iter().enumerate() {
             let Some(cell) = cell else { continue };
             let id = SchemaId(i as u32);
-            let info = self.registry.info(id);
-            if info.scope != StateScope::Sim {
+            let Some(layout) = self.sim_layout(id) else {
                 continue;
-            }
-            w.write_length(self.sim_ordinal(id));
-            let value = cell.borrow();
-            match &*value {
+            };
+            let info = self.registry.info(id);
+            parts.add(layout, |w| match &*cell.borrow() {
                 ResourceValue::Raw(bytes) => w.write_sized(bytes),
                 ResourceValue::Typed(any) => {
                     // Stack buffer avoids heap allocation for all typical resources (<= 256 B).
                     let size = info.layout.size();
                     w.write_length(size);
+                    let rust = info.rust.as_ref().expect("typed resource has RustType");
                     if size <= 256 {
                         let mut stack = [0u8; 256];
                         let buf = &mut stack[..size];
-                        let rust = info.rust.as_ref().expect("typed resource has RustType");
                         (rust.encode_into)(&info.layout, &**any, buf)
                             .expect("typed resource encodes into stack buffer");
                         w.0.write(buf);
                     } else {
-                        let rust = info.rust.as_ref().expect("typed resource has RustType");
                         let bytes =
                             (rust.encode)(&info.layout, &**any).expect("typed resource encodes");
                         w.0.write(&bytes);
                     }
                 }
-            }
+            });
         }
+        parts.write(w);
     }
 
     fn hash_sim_events(&self, w: &mut HashWriter) {
-        let count = self
-            .events
-            .iter()
-            .enumerate()
-            .filter(|&(i, q)| {
-                if self.registry.info(SchemaId(i as u32)).scope != StateScope::Sim {
-                    return false;
-                }
-                let q = q.borrow();
-                !q.current.is_empty() || !q.pending.is_empty()
-            })
-            .count();
-        w.write_length(count);
+        let mut parts = HashParts::default();
         for (i, q) in self.events.iter().enumerate() {
-            if self.registry.info(SchemaId(i as u32)).scope != StateScope::Sim {
+            let Some(layout) = self.sim_layout(SchemaId(i as u32)) else {
                 continue;
-            }
+            };
             let q = q.borrow();
             if q.current.is_empty() && q.pending.is_empty() {
                 continue;
             }
-            w.write_length(self.sim_ordinal(SchemaId(i as u32)));
-            for list in [&q.current, &q.pending] {
-                w.write_length(list.len());
-                for item in list.iter() {
-                    w.0.write(item);
+            parts.add(layout, |w| {
+                for list in [&q.current, &q.pending] {
+                    w.write_length(list.len());
+                    for item in list.iter() {
+                        w.0.write(item);
+                    }
                 }
-            }
+            });
         }
+        parts.write(w);
     }
 
     fn hash_sim_names(&self, w: &mut HashWriter) {
@@ -246,33 +184,25 @@ impl World {
     }
 
     fn hash_sim_tags(&self, w: &mut HashWriter) {
-        let count = self
-            .tags
-            .iter_sets()
-            .filter(|(id, words)| {
-                self.registry.info(*id).scope == StateScope::Sim && words.iter().any(|&x| x != 0)
-            })
-            .count();
-        if count > 0 {
-            w.0.write(TAGS_TAG);
-            w.write_length(count);
-            for (id, words) in self.tags.iter_sets() {
-                if self.registry.info(id).scope != StateScope::Sim {
-                    continue;
-                }
-                let live_words = words
-                    .iter()
-                    .rposition(|&x| x != 0)
-                    .map_or(0, |last| last + 1);
-                if live_words == 0 {
-                    continue;
-                }
-                w.write_length(self.sim_ordinal(id));
+        let mut parts = HashParts::default();
+        for (id, words) in self.tags.iter_sets() {
+            let live_words = words
+                .iter()
+                .rposition(|&x| x != 0)
+                .map_or(0, |last| last + 1);
+            let Some(layout) = self.sim_layout(id).filter(|_| live_words > 0) else {
+                continue;
+            };
+            parts.add(layout, |w| {
                 w.write_length(live_words);
                 for &word in &words[..live_words] {
                     w.write_u64(word);
                 }
-            }
+            });
+        }
+        if !parts.is_empty() {
+            w.0.write(TAGS_TAG);
+            parts.write(w);
         }
     }
 

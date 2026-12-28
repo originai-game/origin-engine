@@ -71,7 +71,7 @@ pub use build_identity::BuildIdentity;
 pub use error::{Error, ErrorKind, Result};
 pub use error_code::ErrorCode;
 pub use handle::{Handle, HandleAllocator, Pool, RawHandle};
-pub use hash_writer::HashWriter;
+pub use hash_writer::{HashParts, HashWriter};
 pub use idmap::IdMap;
 pub use og_core_derive::Reflect;
 pub use pod::{FieldKindTag, PodComponent, PodFieldMeta};
