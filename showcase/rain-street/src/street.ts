@@ -90,8 +90,8 @@ export function kit(world: World): Kit {
     return g;
   };
   return {
-    wood: painted(world, "wood", 1.2, { weathering: 0, clearcoat: 0.35, clearcoatRoughness: 0.35 }),
-    darkWood: painted(world, "wood", 1.2, { map: must(og.load.texture(world, "base/textures/dark-wood")), weathering: 0, clearcoat: 0.5, clearcoatRoughness: 0.28 }),
+    wood: painted(world, "wood", 1.2, { clearcoat: 0.35, clearcoatRoughness: 0.35 }),
+    darkWood: painted(world, "wood", 1.2, { map: must(og.load.texture(world, "base/textures/dark-wood")), clearcoat: 0.5, clearcoatRoughness: 0.28 }),
     steel: must(og.render.standardMaterial(world, { color: c(0.5, 0.5, 0.5), metalness: 1, roughness: 0.32 })),
     black: must(og.render.standardMaterial(world, { color: c(0.025, 0.026, 0.028), metalness: 0.4, roughness: 0.45 })),
     box(name, at, size, material, layer = LAYER_WORLD, quaternion, castShadow = true) {
@@ -178,7 +178,7 @@ export function buildStreet(world: World, k: Kit): { doors: DoorSpec[]; lips: Ve
 
   // The buildings.
   const render = Object.fromEntries((["mosaic", "plaster"] as const).map((w) => [w, new Map<string, Material>()]));
-  const glass = must(og.render.standardMaterial(world, { color: c(0.9, 0.95, 0.94), roughness: 0.03, transparent: true, opacity: 0.1, clearcoat: 1, clearcoatRoughness: 0.02, side: "double", weathering: 0 }));
+  const glass = must(og.render.standardMaterial(world, { color: c(0.9, 0.95, 0.94), roughness: 0.03, transparent: true, opacity: 0.1, clearcoat: 1, clearcoatRoughness: 0.02, side: "double" }));
   const frame = must(og.render.standardMaterial(world, { color: c(0.1, 0.13, 0.12), metalness: 0.6, roughness: 0.45 }));
   const shutter = painted(world, "shutter", 1.3, { metalness: 0.5, color: c(0.7, 0.72, 0.75) });
   const inside: Record<Shop, { wall: Material; floor: Material; door: Material }> = {
@@ -189,7 +189,7 @@ export function buildStreet(world: World, k: Kit): { doors: DoorSpec[]; lips: Ve
   const ceiling = must(og.render.standardMaterial(world, { color: c(0.55, 0.53, 0.48), roughness: 0.95, weathering: 0 }));
   const windowMap = must(og.load.texture(world, "base/textures/windows"));
   const lit = must(og.render.standardMaterial(world, { color: c(0, 0, 0), emissive: c(1, 1, 1), emissiveMap: windowMap, emissiveIntensity: 0.0045, weathering: 0 }));
-  const dark = must(og.render.standardMaterial(world, { map: windowMap, color: c(0.05, 0.06, 0.08), roughness: 0.5, weathering: 0 }));
+  const dark = must(og.render.standardMaterial(world, { map: windowMap, color: c(0.05, 0.06, 0.08), roughness: 0.5 }));
   const doors: DoorSpec[] = [];
 
   for (const p of PLOTS) {
