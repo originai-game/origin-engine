@@ -362,7 +362,7 @@ pub struct StandardMaterialDesc {
     pub aoMapIntensity: f32,
     /// The emitted colour.
     pub emissive: Color,
-    /// A multiplier on the emitted colour: emissive times it is the surface's own luminance in the frame's unit of light, 1 being 28 571 cd/m² (a white wall in the sun), so a 300 cd/m² screen is 0.01 and snow under a full moon about 0.000002. Under auto exposure a glow shows by how far it stands above the light round it: a night scene's signs and lamps take a night's magnitudes.
+    /// A multiplier on the emitted colour: emissive times it is the surface's own luminance in the frame's unit of light, 1 being 28 571 cd/m² (a white wall in the sun), so a 300 cd/m² screen is 0.01 and snow under a full moon about 0.000002. Under auto exposure a glow shows by how far it stands above the light round it: a night scene's signs and lamps take a night's magnitudes. og.GlobalIllumination's probes light the scene by it, a bare bulb's as a wall's, so a light placed in a glowing lamp adds to what the lamp's surface gives: take that off the light.
     #[og::default(1)]
     #[og::min(0)]
     pub emissiveIntensity: f32,

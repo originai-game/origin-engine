@@ -24,6 +24,12 @@ const FEWEST: usize = 64;
 const LOOSE: usize = 16;
 /// The deepest either tree is: the root joins them.
 const DEPTH: usize = TLAS_MAX_DEPTH - 1;
+/// The most emitters the probes sample, and the widest of them (m²): a wider one
+/// their rays meet often enough.
+const GLOWS: usize = 64;
+const GLOW_AREA: f32 = 0.5;
+/// color.wgsl's.
+const LUMA: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
 /// A record no ray meets: it takes every ray far off its level's box.
 const STRUCK: [[f32; 4]; INSTANCE_STRIDE] = {
     let far = [0.0, 0.0, 0.0, 1e9];
@@ -162,7 +168,72 @@ impl GiScene {
         [root, root + 2 * self.levels[&s].bvh.nodes.len()].map(|at| at as u32)
     }
 
-    fn record(p: &Placed, [root, first]: [u32; 2], colors: u32) -> [[f32; 4]; INSTANCE_STRIDE] {
+    /// How wide `p` shows, in square metres, where it is an emitter the probes
+    /// sample: a closed one so small that few of their rays would meet it. Else 0.
+    fn glow(&self, p: &Placed) -> f32 {
+        if p.emissive == Vec3::ZERO {
+            return 0.0;
+        }
+        let outline = self.outline(p);
+        let inv = p.transform.inverse();
+        let widest = [Vec3::X, Vec3::Y, Vec3::Z]
+            .map(|d| outline.truncate().dot(inv.transform_vector3(d).abs()))
+            .into_iter()
+            .fold(0.0, f32::max);
+        if widest < GLOW_AREA { widest } else { 0.0 }
+    }
+
+    /// Its level's outline, times what its transform makes of a volume: along
+    /// `d` of the world it shows as much as that along `d` taken to its space.
+    fn outline(&self, p: &Placed) -> Vec4 {
+        let o = self.levels[&p.source].outline;
+        (o.truncate() * p.transform.determinant().abs()).extend(o.w)
+    }
+
+    /// Lists the emitters the probes sample after the top level: the
+    /// [`GLOWS`] that give the most light.
+    fn list_glows(&mut self, loose: &[(usize, usize)]) {
+        let standing = self.top.standing.as_ref().map_or(0, Standing::records);
+        let held = (self.top.at.iter().enumerate())
+            .filter(|&(_, &at)| at > 0)
+            .map(|(i, &at)| (i, standing + INSTANCE_STRIDE * (at as usize - 1)));
+        let mut found: Vec<(f32, usize, usize)> = held
+            .chain(loose.iter().copied())
+            .filter(|&(i, _)| self.last_placed[i].emissive != Vec3::ZERO)
+            .map(|(i, record)| {
+                let glow = Vec4::from(self.words[record + 5]);
+                (glow.truncate().dot(LUMA) * glow.w, record, i)
+            })
+            .filter(|f| f.0 > 0.0)
+            .collect();
+        // (Copies in one place share a record.)
+        found.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        found.dedup_by_key(|f| f.1);
+        // Told from the light alone, a hair over what the shader makes of it.
+        let least = found.get(GLOWS).map_or(0.0, |f| f.0 * 1.0001);
+        found.truncate(GLOWS);
+        found.retain(|f| f.0 > least * 1.0001);
+        self.glows = self.words.len();
+        self.words
+            .push([f32::from_bits(found.len() as u32), least, 0.0, 0.0]);
+        for (_, record, i) in found {
+            let p = &self.last_placed[i];
+            let bounds = self.levels[&p.source].bvh.nodes[0].bounds;
+            let middle = p.transform.transform_point3(bounds.centre());
+            let entry = [
+                middle.extend(f32::from_bits(record as u32)),
+                self.outline(p),
+            ];
+            self.words.extend(entry.map(|v| v.to_array()));
+        }
+    }
+
+    fn record(
+        &self,
+        p: &Placed,
+        [root, first]: [u32; 2],
+        colors: u32,
+    ) -> [[f32; 4]; INSTANCE_STRIDE] {
         let inv = p.transform.inverse();
         let albedo = match p.map {
             Some(m) if colors != 0 => m.albedo,
@@ -179,7 +250,7 @@ impl GiScene {
                 f32::from_bits(first),
             ],
             albedo.extend(p.foliage).to_array(),
-            p.emissive.extend(0.0).to_array(),
+            p.emissive.extend(self.glow(p)).to_array(),
         ]
     }
 
@@ -284,6 +355,7 @@ impl GiScene {
             Some(_) => TOP_STRIDE * loose + 2,
             None => TOP_STRIDE * loose.max(1),
         };
+        let most = most + 1 + 2 * GLOWS;
         (self.limit).is_none_or(|limit| self.room.end + most <= limit)
     }
 
@@ -450,7 +522,7 @@ impl GiScene {
         }
         s.written[k] = state;
         let record = found.map_or(STRUCK, |(level, colors)| {
-            GiScene::record(&s.items[k], level, colors)
+            self.record(&s.items[k], level, colors)
         });
         let at = s.records() + INSTANCE_STRIDE * k;
         self.words[at..at + INSTANCE_STRIDE].copy_from_slice(&record);
@@ -479,6 +551,7 @@ impl GiScene {
                 // An empty node, which no ray is traced to.
                 None => (self.words).resize(self.static_len + 2, [0.0; 4]),
             }
+            self.list_glows(&[]);
             return;
         }
         let tree = build(&boxes, LEAF_INSTANCES, DEPTH);
@@ -497,13 +570,16 @@ impl GiScene {
         }
         let records = at + 2 * tree.nodes.len();
         pack_nodes(&tree, at, records, INSTANCE_STRIDE, &mut self.words);
+        let mut loose = Vec::with_capacity(keep.len());
         for &k in &tree.order {
             let i = keep[k as usize];
+            loose.push((i, self.words.len()));
             let colors = self.colors.get(i).copied().unwrap_or(0);
             let p = &self.last_placed[i];
-            let record = GiScene::record(p, self.level_at(p.source), colors);
+            let record = self.record(p, self.level_at(p.source), colors);
             self.words.extend(record);
         }
+        self.list_glows(&loose);
     }
 
     /// Sorts the spans written and joins those that touch or nearly do.

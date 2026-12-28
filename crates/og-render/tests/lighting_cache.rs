@@ -883,3 +883,106 @@ fn rain_wets_the_ground_past_a_signboard_and_none_in_a_room() {
     let most = wet.iter().copied().fold(0.0, f32::max);
     assert!(most < 0.1, "in a room {most}: {wet:.2?}");
 }
+
+/// A bare bulb 3.5 cm in radius, which few of the probes' rays meet, lights the
+/// ground through them as a lamp of its candela would: no patch of it stays out
+/// of its light or is lit white, whatever the probes' spacing.
+#[test]
+#[ignore = "requires GPU"]
+fn a_bulb_lights_the_ground_evenly_at_every_spacing() {
+    const BULB: f32 = 1500.0;
+    let light = |bulb: bool, lamp: bool, spacing: f32| {
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: 192,
+            height: 192,
+            ..Default::default()
+        })
+        .expect("renderer");
+        let mut scene = RenderScene::new();
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 6.0, 0.02),
+            target: Vec3::ZERO,
+            projection: Projection::Perspective {
+                fov_y_degrees: 80.0,
+            },
+            exposure: Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+        scene.lighting.environment.intensity = 0.0;
+        scene.lighting.light.intensity = 0.0;
+        scene.look.post.tonemap = Tonemap::None;
+        scene.look.post.bloom = None;
+        scene.look.post.ssr = None;
+        scene.look.post.ao = None;
+        scene.look.post.gi = Some(og_render::GlobalIllumination {
+            spacing,
+            ..Default::default()
+        });
+        let grey = scene.add_material(Material {
+            base_color: [0.5, 0.5, 0.5, 1.0],
+            roughness: 1.0,
+            ..Default::default()
+        });
+        let wall = Vec3::new(12.0, 4.0, 0.3);
+        for (size, middle) in [
+            (Vec3::new(40.0, 1.0, 40.0), Vec3::new(0.0, -0.5, 0.0)),
+            (wall, Vec3::new(0.0, 2.0, -5.5)),
+            (wall, Vec3::new(0.0, 2.0, 5.5)),
+        ] {
+            let block = scene.add_mesh(shapes::cuboid(size));
+            scene.add_instance(block, grey, Mat4::from_translation(middle));
+        }
+        let at = Vec3::new(0.35, 2.4, 0.4);
+        if bulb {
+            let glow = scene.add_material(Material {
+                base_color: [0.0, 0.0, 0.0, 1.0],
+                emissive: [BULB; 3],
+                ..Default::default()
+            });
+            let ball = scene.add_mesh(shapes::sphere(16, 12));
+            let place = Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(0.07));
+            scene.add_instance(ball, glow, place);
+        }
+        if lamp {
+            scene.lighting.lights.push(LightDesc {
+                kind: LightKind::Point,
+                position: at,
+                intensity: BULB * std::f32::consts::PI * 0.035 * 0.035,
+                range: 60.0,
+                ..Default::default()
+            });
+        }
+        for _ in 0..150 {
+            scene.frame.tick += 1;
+            renderer
+                .render(&scene, &RenderTarget::Offscreen)
+                .expect("render");
+        }
+        let image = renderer.read_offscreen().expect("frame");
+        let pixels = image.pixels.as_chunks::<4>().0;
+        // Its light by squares of 16 pixels.
+        let square = |k: usize| {
+            let first = k / 12 * 16 * 192 + k % 12 * 16;
+            (0..256)
+                .map(|i| (f32::from(pixels[first + i / 16 * 192 + i % 16][1]) / 255.0).powf(2.2))
+                .sum::<f32>()
+                / 256.0
+        };
+        (0..144).map(square).collect::<Vec<_>>()
+    };
+    let lamp = light(false, true, 1.0);
+    for spacing in [0.8, 1.0, 1.2] {
+        let bulb = light(true, false, spacing);
+        for (k, (lamp, bulb)) in lamp.iter().zip(&bulb).enumerate() {
+            // The corners are too dark for the frame's 8 bits, and right under
+            // the bulb the ground takes some of what a probe over it gets.
+            let most = if *lamp > 0.04 { 2.0 } else { 1.2 };
+            let share = bulb / lamp;
+            assert!(
+                *lamp < 0.012 || (0.88..most).contains(&share),
+                "{spacing} m, square {k}: {bulb} by a bulb, {lamp} by a lamp"
+            );
+        }
+    }
+}

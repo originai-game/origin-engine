@@ -25,7 +25,7 @@ struct GiParams {
   // z: the distance maps' blend, w: in a capture this update's share of
   // its mean, else 0.
   blend: vec4<f32>,
-  // x: the frame, z: its first estimator word, w: local lights in the frame.
+  // x: the frame, y: the small emitters' list (gi_scene.rs), z: its first estimator word, w: local lights in the frame.
   misc: vec4<u32>,
   // x: the entry's first visibility tile (gi_blend.wgsl).
   tiles: vec4<u32>,
@@ -301,16 +301,82 @@ fn gi_response(albedo: vec3f, through: vec3f, v: vec3f, l: vec3f, nl: f32) -> ve
   return through * (-nl * PI * foliage_lobe(v, l));
 }
 
-// The light leaving the surface hit at `p` (unit world normal `n`) back
-// along `-d`: its albedo times what reaches it, plus its emission.
-fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, color: vec3f, seed: u32) -> vec3<f32> {
+// The rays whose share of the sphere a sampled emitter's light is spread over.
+const GI_GLOW_RAYS: f32 = 4.0;
+
+fn gi_glow_spread() -> f32 {
+  return GI_GLOW_RAYS * 4.0 * PI / f32(gi_params[gi_slice].slice.y - GI_FIXED_RAYS);
+}
+
+// The share of the light of the emitter at `record`, `t` metres off, that the
+// rays that meet it bring. All of it where it fills the sphere enough for
+// several to; of a small one none, for one ray in many thousands would, with
+// thousands of times the room's light, and the few probes it chanced on lit
+// the ground round them white, others at every spacing. Those are sampled
+// instead (`gi_glows`).
+fn gi_met(record: u32, t: f32) -> f32 {
+  let glow = gi_bvh[record + 5u];
+  if (glow.w <= 0.0 || luma(glow.rgb) * glow.w <= gi_bvh[gi_params[gi_slice].misc.y].y) { return 1.0; }
+  let spread = gi_glow_spread();
+  return smoothstep(0.125 * spread, 0.5 * spread, glow.w / max(t * t, 1e-6));
+}
+
+// How much an outline (gi_scene.rs) shows along `d` of its space.
+fn gi_shown(outline: vec4f, d: vec3f) -> f32 {
+  let axes = abs(outline.xyz * d);
+  return mix(length(axes), axes.x + axes.y + axes.z, outline.w);
+}
+
+// What the small emitters send `o` from round `d`: each spread over a few rays'
+// share of the sphere, so that some of them bring its light in every update.
+// One is picked, by the light it sends, and must be in sight.
+fn gi_glows(o: vec3f, d: vec3f, seed: u32) -> vec3f {
+  let list = gi_params[gi_slice].misc.y;
+  let count = bitcast<u32>(gi_bvh[list].x);
+  let spread = gi_glow_spread();
+  let rim = 1.0 - spread / (2.0 * PI);
+  var rng = seed ^ 0x9e3779b9u;
+  var sum = 0.0;
+  var light = vec3f(0.0);
+  var weight = 0.0;
+  var way = vec4f(0.0);
+  var picked = 0u;
+  for (var i = 0u; i < count; i++) {
+    let at = gi_bvh[list + 1u + 2u * i];
+    let to = at.xyz - o;
+    let t = length(to);
+    if (dot(to, d) <= rim * t) { continue; }
+    let record = bitcast<u32>(at.w);
+    let unmet = 1.0 - gi_met(record, t);
+    if (unmet <= 0.0) { continue; }
+    let l = to / t;
+    let local = vec3f(dot(gi_bvh[record].xyz, l), dot(gi_bvh[record + 1u].xyz, l), dot(gi_bvh[record + 2u].xyz, l));
+    let fills = gi_shown(gi_bvh[list + 2u + 2u * i], local) / (t * t);
+    let sent = gi_bvh[record + 5u].rgb * (unmet * fills / spread);
+    let w = luma(sent);
+    sum += w;
+    rng = pcg(rng);
+    if (f32(rng & 0xffffffu) * (1.0 / 16777216.0) * sum < w) {
+      light = sent;
+      weight = w;
+      way = vec4f(l, t);
+      picked = record;
+    }
+  }
+  if (weight <= 0.0 || gi_trace(o, way.xyz, way.w, false).record != picked) { return vec3f(0.0); }
+  return light * (sum / weight);
+}
+
+// The light leaving the surface hit at `p` (unit world normal `n`), `t`
+// along `d`, back along it: its albedo times what reaches it, plus its emission.
+fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, t: f32, record: u32, color: vec3f, seed: u32) -> vec3<f32> {
   let pigment = gi_bvh[record + 4u];
   // Preserve the reflection/transmission ratio and keep the feedback
   // passive even for a white transmitting card.
   let paths = foliage_pigment(min(pigment.rgb * color, vec3f(1.0)), pigment.w);
   let albedo = paths.reflected;
   let through = paths.transmitted;
-  let emissive = gi_bvh[record + 5u].rgb;
+  let emissive = gi_bvh[record + 5u].rgb * gi_met(record, t);
   let bias = n * (0.002 + 0.01 * gi_params[gi_slice].grid0.w);
   let q = p + bias;
   // The sun, via cascade shadow lookup inside cascades or BVH shadow ray
@@ -444,8 +510,11 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
     } else {
       let linear_id = k * rays + ray;
       let seed = pcg(linear_id ^ pcg(gi_params[gi_slice].misc.x * 9781u));
-      out = vec4<f32>(gi_shade(o + d * hit.t, n, d, rec, gi_hit_color(hit), seed), hit.t);
+      out = vec4<f32>(gi_shade(o + d * hit.t, n, d, hit.t, rec, gi_hit_color(hit), seed), hit.t);
     }
+  }
+  if (ray >= GI_FIXED_RAYS && out.w >= 0.0) {
+    out += vec4f(gi_glows(o, d, pcg((k * rays + ray) ^ pcg(gi_params[gi_slice].misc.x * 6271u))), 0.0);
   }
   out = vec4<f32>(clamp(out.rgb, vec3<f32>(0.0), vec3<f32>(6.0e4)), out.w);
   gi_rays[k * rays + ray] = out;
