@@ -208,6 +208,12 @@ pub(crate) fn rig_from_skeleton(
             }
             bone.twist_min = limit.twist_min;
             bone.twist_max = limit.twist_max;
+        } else if parent.is_some() {
+            // Expose the generated range to authors. Explicit zeroes in a
+            // hand-written rig must still reach physics as unrestricted.
+            bone.swing = 0.9;
+            bone.twist_min = -0.9;
+            bone.twist_max = 0.9;
         }
         bones.push(bone);
     }
@@ -632,7 +638,10 @@ fn generated_tail_keeps_authored_limits_and_bend_plane_under_stretch() {
     });
     let mut desc = rig_from_skeleton(&s, &og_anim::HumanoidMap::detect(&s), &[0, 1], 0).unwrap();
     let tail = &mut desc.bones[1];
-    assert_eq!((tail.swing, tail.twist_min, tail.twist_max), (0., 0., 0.));
+    assert_eq!(
+        (tail.swing, tail.twist_min, tail.twist_max),
+        (0.9, -0.9, 0.9)
+    );
     tail.joint_kind = wire::RagdollJointKind::Hinge;
     tail.hinge_axis = Vec3::X - Vec3::Y;
     tail.twist_min = -0.4;
