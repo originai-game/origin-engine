@@ -115,6 +115,7 @@ pub(super) fn gi_light_volume(g: &mut GfxScene) -> Result<(), String> {
         radius: 0.0,
         cast_shadows: true,
         sheltered: false,
+        exposure_weight: 1.0,
         mobility: og_render::LightMobility::Movable,
     });
     scene.lighting.environment = Environment {

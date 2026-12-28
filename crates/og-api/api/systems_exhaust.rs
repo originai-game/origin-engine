@@ -9,7 +9,7 @@
 pub struct Exhaust {
     /// The effect that burns while the throttle is held (og.load.vfx), one with `looping` or `sustain`. Its og.Vfx.amount follows `lit`. 0 none.
     pub flame: VfxAsset,
-    /// The effect of one pop (og.load.vfx): a ball of fire, sparks, a bang. 0 none: `pops` still counts, for a sound alone.
+    /// The effect of one pop (og.load.vfx): a torn flash, sparks, a bang. 0 none: `pops` still counts, for a sound alone.
     pub backfire: VfxAsset,
     /// The throttle it burns from (og.Vehicle.throttle).
     #[og::default(0.85)]
@@ -39,7 +39,7 @@ pub struct Exhaust {
     #[og::default(1)]
     #[og::min(0)]
     pub scale: f32,
-    /// Multiplies its effects' colour (og.Vfx.tint): near 0.001 in a night lit at night's own brightness.
+    /// Multiplies its effects' colour (og.Vfx.tint). The two effects of `file:vfx` look alike by day and at night at 1.
     #[og::default(1, 1, 1)]
     pub tint: Color,
     /// Written: how much it burns, 0 to 1.

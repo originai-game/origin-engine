@@ -48,7 +48,7 @@ pub struct Vfx {
     #[og::default(1)]
     #[og::min(0)]
     pub scale: f32,
-    /// Multiplies the colour of everything it draws, its glows and lights included (linear; above 1 brightens). An effect is authored for daylight: in a scene lit at night magnitudes, a tint near 0.001 brings it to the scene's exposure.
+    /// Multiplies the colour of everything it draws, its glows and lights included (linear; above 1 brightens). It does not make up for a dark scene's exposure: a fire that should look alike by day and at night has `exposureWeight: 0` on its emissive looks and lights (file:vfx).
     #[og::default(1, 1, 1)]
     pub tint: Color,
     /// How much of all of it there is, 1 as written; write it each tick to bring an effect up or let it die away. It multiplies every element's own `amount` (file:vfx): the size of meshes, glows, decals and flipbooks, the width of trails and beams, the brightness of lights, the share of particles and debris (up to all of them), how strong its winds, forces, fogs, stirred water, shakes, slow motion and screen elements are, how long a hit stop holds, how loud its sounds are when they start. Contacts land the same.

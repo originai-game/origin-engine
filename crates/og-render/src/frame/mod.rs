@@ -739,7 +739,12 @@ pub(crate) fn local_lights(
             position_range: light.position.extend(range).to_array(),
             color_kind: radiance.extend(kind).to_array(),
             direction_slot: direction.extend(slot).to_array(),
-            cone: [cone[0], cone[1], 0.0, 0.0],
+            cone: [
+                cone[0],
+                cone[1],
+                0.0,
+                1.0 - light.exposure_weight.clamp(0.0, 1.0),
+            ],
             source: [
                 light.radius.max(0.0),
                 0.0,

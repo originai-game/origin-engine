@@ -316,6 +316,7 @@ pub fn shadows(g: &mut GfxScene) -> Result<(), String> {
         radius: 0.0,
         cast_shadows: true,
         sheltered: false,
+        exposure_weight: 1.0,
         mobility: og_render::LightMobility::Movable,
     });
     scene.frame.camera.position = Vec3::new(0.0, 9.0, 2.0);

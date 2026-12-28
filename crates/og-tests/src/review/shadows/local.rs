@@ -66,6 +66,7 @@ pub(super) fn point_spot_lights(g: &mut GfxScene) -> Result<(), String> {
             radius: 0.0,
             cast_shadows: true,
             sheltered: false,
+            exposure_weight: 1.0,
             mobility: og_render::LightMobility::Movable,
         },
         LightDesc {
@@ -109,6 +110,7 @@ pub(super) fn point_spot_lights(g: &mut GfxScene) -> Result<(), String> {
             radius: 0.0,
             cast_shadows: false,
             sheltered: false,
+            exposure_weight: 1.0,
             mobility: og_render::LightMobility::Movable,
         },
     ];
@@ -208,6 +210,7 @@ pub(super) fn shadows_local_8(g: &mut GfxScene) -> Result<(), String> {
                 radius: 0.0,
                 cast_shadows: true,
                 sheltered: false,
+                exposure_weight: 1.0,
                 mobility: og_render::LightMobility::Movable,
             },
         );
