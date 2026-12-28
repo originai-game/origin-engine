@@ -30,7 +30,15 @@ pub(crate) struct MirrorTiles {
     /// it reads (clouds_temporal.wgsl `clouds_scene_depth`).
     clouds: (wgpu::BindGroupLayout, Deferred<wgpu::RenderPipeline>),
     /// The tiles of a mirror of this size.
-    tiles: Mutex<Option<(wgpu::Extent3d, wgpu::Buffer)>>,
+    tiles: Mutex<Option<TileMap>>,
+}
+
+#[derive(Clone)]
+struct TileMap {
+    size: wgpu::Extent3d,
+    marks: wgpu::Buffer,
+    sampled: wgpu::TextureView,
+    stride: u32,
 }
 
 /// What marks the tiles: the effect passes' uniform, the prepass's view
@@ -112,6 +120,69 @@ impl MirrorTiles {
         self.mark.1.ahead() & self.cut.1.cell().ahead() & self.clouds.1.ahead()
     }
 
+    // A card writes its own depth, too late for the near plane to save its
+    // shading. Give it the very same marks through the unused AO slot.
+    pub(crate) fn mask(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mirror: &wgpu::TextureView,
+    ) -> Option<wgpu::TextureView> {
+        self.cut.1.set_samples(mirror.texture().sample_count());
+        self.mark.1.ready().zip(self.cut.1.cell().ready())?;
+        Some(self.map(device, queue, mirror.texture().size()).sampled)
+    }
+
+    fn map(&self, device: &wgpu::Device, queue: &wgpu::Queue, size: wgpu::Extent3d) -> TileMap {
+        let mut held = self.tiles.lock().unwrap_or_else(|e| e.into_inner());
+        if held.as_ref().is_none_or(|map| map.size != size) {
+            let width = size.width.div_ceil(TILE);
+            let height = size.height.div_ceil(TILE);
+            let stride = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+            let mut words = vec![0u32; 4 + (stride / 4 * height) as usize];
+            words[..3].copy_from_slice(&[size.width, size.height, stride / 4]);
+            let marks = crate::buffer_init(
+                device,
+                queue,
+                &wgpu::util::BufferInitDescriptor {
+                    label: Some("water mirror tiles"),
+                    contents: bytemuck::cast_slice(&words),
+                    usage: wgpu::BufferUsages::STORAGE
+                        | wgpu::BufferUsages::COPY_SRC
+                        | wgpu::BufferUsages::COPY_DST
+                        | wgpu::BufferUsages::INDIRECT,
+                },
+            );
+            let sampled = device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("water mirror mask"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                    texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
+                })
+                .create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2Array),
+                    ..Default::default()
+                });
+            *held = Some(TileMap {
+                size,
+                marks,
+                sampled,
+                stride,
+            });
+        }
+        held.as_ref().expect("made above").clone()
+    }
+
     /// Clears `mirror` (a planar reflection's depth) for a pass that draws
     /// only what the water of `inputs` reads of it, or all of it while the
     /// pipelines are being made. Return the count buffer for devices
@@ -126,28 +197,12 @@ impl MirrorTiles {
         let size = mirror.texture().size();
         self.cut.1.set_samples(mirror.texture().sample_count());
         let made = self.mark.1.ready().zip(self.cut.1.cell().ready());
-        let row = size.width.div_ceil(TILE);
-        let count = row * size.height.div_ceil(TILE);
-        let tiles = {
-            let mut held = self.tiles.lock().unwrap_or_else(|e| e.into_inner());
-            if held.as_ref().is_none_or(|(of, _)| *of != size) {
-                let head = [size.width, size.height, row, 0];
-                let words: Vec<u32> = head.into_iter().chain((0..count).map(|_| 0)).collect();
-                let buffer = crate::buffer_init(
-                    device,
-                    queue,
-                    &wgpu::util::BufferInitDescriptor {
-                        label: Some("water mirror tiles"),
-                        contents: bytemuck::cast_slice(&words),
-                        usage: wgpu::BufferUsages::STORAGE
-                            | wgpu::BufferUsages::COPY_DST
-                            | wgpu::BufferUsages::INDIRECT,
-                    },
-                );
-                *held = Some((size, buffer));
-            }
-            held.as_ref().expect("made above").1.clone()
-        };
+        let TileMap {
+            marks: tiles,
+            sampled,
+            stride,
+            ..
+        } = self.map(device, queue, size);
         let group = |layout, resources: &[wgpu::BindingResource]| {
             let entries: Vec<_> = (0..)
                 .zip(resources)
@@ -186,6 +241,19 @@ impl MirrorTiles {
                 &[],
             );
             pass.dispatch_workgroups(screen.width.div_ceil(8), screen.height.div_ceil(8), 1);
+            drop(pass);
+            encoder.copy_buffer_to_texture(
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &tiles,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 16,
+                        bytes_per_row: Some(stride),
+                        rows_per_image: None,
+                    },
+                },
+                sampled.texture().as_image_copy(),
+                sampled.texture().size(),
+            );
         }
         let read = group(&self.cut.0, &[tiles.as_entire_binding()]);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

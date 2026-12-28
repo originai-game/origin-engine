@@ -364,21 +364,24 @@ struct ImpostorLit {
 
 @fragment
 fn fs_impostor(in: ImpostorOut) -> ImpostorLit {
+  var cut = mirror_unread(in.clip.xy);
   imp_set_level(in.uv01.xy);
-  let surface = imp_surface(in);
-  let alpha = surface.coverage.alpha;
+  var surface: ImpSurface;
+  var leaf: MeshletLeaf;
   // The blended coverage is the share of the pixel covered: under MSAA
   // alpha to coverage takes that share of its samples; without MSAA (the
   // pipeline then has none) the dither of imp_cut takes it of the pixels,
   // as the prepass does.
   let a2c = scatter.impostor_grid.z > 0.5;
-  let coverage = clamp(alpha, 0.0, 1.0);
-  // Its leaves fallen this year are cut by the one dither (common.wgsl
-  // dither_cut), as a fade is.
-  let leaf = imp_leaf(in, surface);
-  if (select(imp_cut(alpha, in.clip.xy, frame.drawn.w), coverage <= 0.0, a2c) || dither_cut(in.fade, in.clip.xy, frame.drawn.w) || dither_cut(1.0 - leaf.leaf.kept, in.clip.xy, frame.drawn.w) || !imp_owned(in, surface.world, 0.0).owned) {
-    discard;
+  var coverage = 0.0;
+  if (!cut) {
+    surface = imp_surface(in);
+    let alpha = surface.coverage.alpha;
+    coverage = clamp(alpha, 0.0, 1.0);
+    leaf = imp_leaf(in, surface);
+    cut = select(imp_cut(alpha, in.clip.xy, frame.drawn.w), coverage <= 0.0, a2c) || dither_cut(in.fade, in.clip.xy, frame.drawn.w) || dither_cut(1.0 - leaf.leaf.kept, in.clip.xy, frame.drawn.w) || !imp_owned(in, surface.world, 0.0).owned;
   }
+  if (cut) { discard; }
   var o: ImpostorLit;
   o.depth = imp_depth(surface.world);
   o.color = imp_shade(in, imp_leaf_surface(surface, leaf), select(1.0, coverage, a2c));
@@ -476,7 +479,7 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   // it (scatter.wgsl crown_ambient): a card lit by the open sky stood a
   // pale band beside the meshes it hands off from.
   let direct = surface_direct(s, at, at.geo, sun.direct, n_dot_l * shadow, 1.0);
-  let around = crown_ambient(surface_ambient(s, at, n, crown.x), s, clamp(dot(n, v), 1e-4, 1.0), crown.x);
+  let around = crown_ambient(scatter_ambient(s, at, crown.x), s, clamp(dot(n, v), 1e-4, 1.0), crown.x);
   let lit = surface_sum(s, direct, around, emissive + decaled.emissive, material.flags.z, sun.keep);
   if (dbg > 0u) {
     return vec4<f32>(shaded_debug(lit, s.albedo, dbg), alpha);

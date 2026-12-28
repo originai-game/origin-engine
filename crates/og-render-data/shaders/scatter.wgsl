@@ -186,6 +186,15 @@ fn scatter_normal_map(n_geo: vec3<f32>, uv: vec2<f32>, dpx: vec3<f32>, dpy: vec3
   return normalize(mat3x3<f32>(t * invmax, b * invmax, n_geo) * map);
 }
 
+// The mirror binds the water's 8x8 tile marks in place of screen AO.
+// An uncut mirror binds one white texel. Whole tiles keep derivative
+// quads together even for cards, whose own depth is tested after shading.
+fn mirror_unread(pixel: vec2f) -> bool {
+  if (frame.drawn.z != 2u) { return false; }
+  let t = min(vec2u(pixel) / 8u, textureDimensions(ssao_tex) - 1u);
+  return textureLoad(ssao_tex, vec2i(t), 0, 0).r == 0.0;
+}
+
 @fragment
 fn fs(in: ScatterOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   let h = scatter_hook(in, front);
@@ -201,7 +210,7 @@ fn fs(in: ScatterOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
   let a2c = uses_coverage(frame.texture_lod.z);
   let coverage = cutout_coverage(base.a, fwidthFine(base.a), frame.texture_lod.z);
   // One discard for the cut-off and the fade (Metal ignored a second one).
-  if ((material.emissive.w >= 0.0 && select(base.a < material.emissive.w, coverage <= 0.0, a2c)) || scatter_cut(in.fade, in.keep, in.clip.xy, frame.drawn.w)) {
+  if (mirror_unread(in.clip.xy) || (material.emissive.w >= 0.0 && select(base.a < material.emissive.w, coverage <= 0.0, a2c)) || scatter_cut(in.fade, in.keep, in.clip.xy, frame.drawn.w)) {
     discard;
   }
   return scatter_lit(in, h, base, select(1.0, coverage, a2c), dpx, dpy, dlx, dly, dux, duy);
@@ -259,6 +268,14 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
     if (frame.light_color.w > 2.5) { return vec4<f32>(color, out_a); }
   }
   return vec4<f32>(apply_fog(color, in.world), out_a);
+}
+
+// A planar mirror need not relocate the probes to the other side of a
+// thin leaf. Keep the rear lobe, evaluated along the opposite normal.
+fn scatter_ambient(s: Surface, at: ShadeAt, crown: f32) -> Ambient {
+  var g = foliage_gather(s, at, at.n, crown);
+  g.share_sides = frame.drawn.z == 2u && s.translucency > 0.0;
+  return surface_ambient_from(s, at, at.n, g);
 }
 
 fn scatter_shaded(in: ScatterOut, h: Hook, params: Params, base: vec3f, emissive: vec3f,
@@ -344,7 +361,7 @@ fn scatter_shaded(in: ScatterOut, h: Hook, params: Params, base: vec3f, emissive
   let at = ShadeAt(in.world, n, n_geo, v, in.clip.xy, true, (mode & 4u) == 0u, styled);
   // The light around a leaf inside its crown (crown_ambient), as a model's.
   let direct = surface_direct(s, at, at.geo, sun.direct, n_dot_l * shadow, keep);
-  var around = crown_ambient(surface_ambient(s, at, n, in.crown.x), s, clamp(dot(n_geo, v), 1e-4, 1.0), in.crown.x);
+  var around = crown_ambient(scatter_ambient(s, at, in.crown.x), s, clamp(dot(n_geo, v), 1e-4, 1.0), in.crown.x);
   let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));
   around.specular *= specular_horizon_occlusion(r_base, n_geo);
   let lit = surface_sum(s, direct, around, emissive + decaled.emissive, material.flags.z, keep * sun.keep);
