@@ -40,9 +40,9 @@ struct Plan {
     size: u32,
     bodies: Vec<BodyDraw>,
     impacts: u32,
-    /// The impacts' bind group and their first slot.
-    impact_group: wgpu::BindGroup,
-    contact_group: wgpu::BindGroup,
+    /// The impacts' and the contacts' bind group (the height of the water
+    /// they land in) and their first slot.
+    receiver_group: wgpu::BindGroup,
     impact_slot: u32,
 }
 
@@ -60,25 +60,19 @@ pub(super) struct Sources {
     impact: super::Pipeline,
     contact: super::Pipeline,
     body_bounds: super::Pipeline,
-    impact_bounds: super::Pipeline,
     /// The flow map of a body without one.
     none: wgpu::TextureView,
     atlas: Option<Atlas>,
     uniform: Option<(wgpu::Buffer, usize)>,
     instances: Option<(wgpu::Buffer, usize)>,
     body_caches: Vec<crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, wgpu::TextureView)>>,
-    impact_cache: crate::gpu::bind_cache::SingleBindCache<wgpu::Buffer>,
-    contact_cache: crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, wgpu::TextureView)>,
+    receiver_cache: crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, wgpu::TextureView)>,
     plan: Option<Plan>,
 }
 
 impl Sources {
     pub fn ahead(&self) -> bool {
-        self.body.ahead()
-            & self.impact.ahead()
-            & self.contact.ahead()
-            & self.body_bounds.ahead()
-            & self.impact_bounds.ahead()
+        self.body.ahead() & self.impact.ahead() & self.contact.ahead() & self.body_bounds.ahead()
     }
 
     pub fn new(device: &wgpu::Device) -> Sources {
@@ -122,9 +116,9 @@ impl Sources {
             immediate_size: 0,
         });
         let impact_layout = wgpu::VertexBufferLayout {
-            array_stride: 32,
+            array_stride: 40,
             step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
+            attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x2],
         };
         let maximum = wgpu::BlendComponent {
             operation: wgpu::BlendOperation::Max,
@@ -146,14 +140,6 @@ impl Sources {
             "vs_body",
             "fs_body_bounds",
             &[Some(crate::POSITION_NORMAL_UV_LAYOUT)],
-            wgpu::TextureFormat::Rg16Float,
-            bounds,
-        );
-        let impact_bounds = pipeline(
-            "water foam impact bounds",
-            "vs_impact",
-            "fs_impact_bounds",
-            &[Some(impact_layout.clone())],
             wgpu::TextureFormat::Rg16Float,
             bounds,
         );
@@ -194,14 +180,12 @@ impl Sources {
             impact,
             contact,
             body_bounds,
-            impact_bounds,
             none,
             atlas: None,
             uniform: None,
             instances: None,
             body_caches: Vec::new(),
-            impact_cache: crate::gpu::bind_cache::SingleBindCache::default(),
-            contact_cache: crate::gpu::bind_cache::SingleBindCache::default(),
+            receiver_cache: crate::gpu::bind_cache::SingleBindCache::default(),
             plan: None,
         }
     }
@@ -252,7 +236,7 @@ impl Sources {
     }
 
     /// Plans the frame's raster of `meshes` and `impacts` into field `at`'s
-    /// windows.
+    /// windows, the `sea` at its level where no mesh lies.
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
@@ -260,6 +244,7 @@ impl Sources {
         at: &Placement,
         meshes: &[FoamMesh<'_>],
         impacts: &[FoamImpact],
+        sea: Option<f32>,
     ) {
         let levels = at.levels as usize;
         let slots = (meshes.len() + 1) * levels;
@@ -284,7 +269,7 @@ impl Sources {
                 corner.x as f32,
                 corner.y as f32,
                 (ts * f64::from(at.size)) as f32,
-                0.0,
+                sea.unwrap_or(-1e6),
             ]
         });
         let mut data = vec![0u8; STRIDE as usize * slots];
@@ -326,14 +311,14 @@ impl Sources {
                     device,
                     &wgpu::BufferDescriptor {
                         label: Some("water foam impacts"),
-                        size: 32 * n as u64,
+                        size: 40 * n as u64,
                         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     },
                 );
                 self.instances = Some((buffer, n));
             }
-            let rows: Vec<[f32; 8]> = impacts
+            let rows: Vec<[f32; 10]> = impacts
                 .iter()
                 .map(|i| {
                     [
@@ -343,8 +328,10 @@ impl Sources {
                         i.strength,
                         i.outflow,
                         i.centre.y,
+                        i.within,
                         0.0,
-                        0.0,
+                        i.line.x,
+                        i.line.y,
                     ]
                 })
                 .collect();
@@ -395,13 +382,9 @@ impl Sources {
                 }
             })
             .collect();
-        let impact_group = self
-            .impact_cache
-            .get_or_insert_with(buffer.clone(), || make_group(none))
-            .clone();
         let heights = &self.atlas.as_ref().expect("atlas allocated").heights;
-        let contact_group = self
-            .contact_cache
+        let receiver_group = self
+            .receiver_cache
             .get_or_insert_with((buffer.clone(), heights.clone()), || make_group(heights))
             .clone();
         self.plan = Some(Plan {
@@ -409,8 +392,7 @@ impl Sources {
             size: at.size,
             bodies,
             impacts: impacts.len() as u32,
-            impact_group,
-            contact_group,
+            receiver_group,
             impact_slot: impact_slot as u32,
         });
     }
@@ -434,16 +416,13 @@ impl Sources {
             g: -65504.0,
             ..wgpu::Color::TRANSPARENT
         };
+        // The impacts and the contacts read the completed height bounds.
         for (view, clear, pipelines) in [
+            (&atlas.heights, empty, Some((&self.body_bounds, None))),
             (
                 &atlas.current,
                 wgpu::Color::TRANSPARENT,
-                Some((&self.body, &self.impact)),
-            ),
-            (
-                &atlas.heights,
-                empty,
-                Some((&self.body_bounds, &self.impact_bounds)),
+                Some((&self.body, Some(&self.impact))),
             ),
             (&atlas.contacts, wgpu::Color::TRANSPARENT, None),
         ] {
@@ -463,13 +442,13 @@ impl Sources {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            // Contacts read the completed height bounds, finest level only.
+            // Contacts are the finest level's only.
             let Some((body, impact)) = pipelines else {
                 if let Some(fluids) = fluids {
                     for (buffer, capacity) in fluids.entries() {
                         pass.set_pipeline(self.contact.wait());
                         let offset = (u64::from(plan.impact_slot) * STRIDE) as u32;
-                        pass.set_bind_group(0, &plan.contact_group, &[offset]);
+                        pass.set_bind_group(0, &plan.receiver_group, &[offset]);
                         pass.set_vertex_buffer(0, buffer.slice(crate::fluid::ENTRY_OFFSET..));
                         pass.draw(0..6, 0..capacity);
                     }
@@ -500,11 +479,12 @@ impl Sources {
                     }
                 }
                 if plan.impacts > 0
+                    && let Some(impact) = impact
                     && let Some((instances, _)) = &self.instances
                 {
                     pass.set_pipeline(impact.wait());
                     let offset = (u64::from(plan.impact_slot + l) * STRIDE) as u32;
-                    pass.set_bind_group(0, &plan.impact_group, &[offset]);
+                    pass.set_bind_group(0, &plan.receiver_group, &[offset]);
                     pass.set_vertex_buffer(0, instances.slice(..));
                     pass.draw(0..6, 0..plan.impacts);
                 }

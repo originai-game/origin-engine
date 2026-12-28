@@ -38,7 +38,7 @@ pub(crate) struct CurtainVertex {
     /// x its thickness (m), y its half width (m), z the share of its
     /// thickness aerated, w how far it has torn into strands (0 to 1).
     pub jet: [f32; 4],
-    /// x the fall's own number (0 to 1), y the receiving pool level (m).
+    /// x the fall's own number (0 to 1), y the receiving pool's level (m).
     pub fall: [f32; 2],
 }
 
@@ -267,6 +267,8 @@ fn ring(cols: usize, half_width: f32, datum: f32, thick: impl Fn(f32) -> f32) ->
 pub(super) struct Sheet {
     /// Its [`og_env::river::Fall::point`].
     pub point: usize,
+    /// Its first vertex.
+    pub base: u32,
     /// Its first index, and how many lie between two of its rows.
     first: u32,
     strip: u32,
@@ -296,6 +298,48 @@ impl Sheet {
     }
 }
 
+/// The vertices of `jet`'s curtain, ring after ring of so many. Its rows
+/// and rings are as many whatever a solved river runs over its lip.
+pub(super) fn vertices(jet: &Jet) -> (Vec<CurtainVertex>, u32) {
+    let rows = rows(jet);
+    let widest = rows.iter().map(|r| r.half_width).fold(0.0, f32::max);
+    let cols = (2.0 * widest / COLUMN)
+        .ceil()
+        .clamp(COLUMNS[0] as f32, COLUMNS[1] as f32) as usize;
+    let mut vertices = Vec::new();
+    let mut stride = 0;
+    for row in &rows {
+        // Over the brink the water shallows onto the lip's rock; in
+        // flight each thread is as thick as the water that left there.
+        let thick = |across: f32| match row.brink {
+            Some(met) => row.thickness * (1.0 + (jet.lip_depth(across) - 1.0) * met),
+            None => jet.thickness(row.speed, row.fallen, jet.share(across)),
+        };
+        let ring = ring(cols, row.half_width, row.thickness, thick);
+        stride = ring.len() as u32;
+        for point in ring {
+            let share = jet.share(point.across);
+            let [nx, ny] = point.normal;
+            let position = row.mid + row.across * point.x + row.out * point.y;
+            let normal = (row.across * nx + row.out * ny).normalize_or(row.out);
+            vertices.push(CurtainVertex {
+                position: position.to_array(),
+                normal: normal.to_array(),
+                flow: row.forward.extend(row.speed).to_array(),
+                sheet: [point.x, row.along, row.seconds, row.fallen],
+                jet: [
+                    point.thickness,
+                    row.half_width,
+                    jet.air(row.fallen, share),
+                    jet.torn(row.fallen, share),
+                ],
+                fall: [jet.seed, jet.pool()],
+            });
+        }
+    }
+    (vertices, stride)
+}
+
 /// The curtains of a river's falls (`jets`, in the body's frame): their
 /// vertices, their triangles' indices, each wound anticlockwise seen from
 /// outside the curtain, and where each fall's lie.
@@ -304,44 +348,13 @@ pub(super) fn curtains(jets: &[Jet]) -> (Vec<CurtainVertex>, Vec<u32>, Vec<Sheet
     let mut indices = Vec::new();
     let mut sheets = Vec::with_capacity(jets.len());
     for jet in jets {
-        let rows = rows(jet);
-        let widest = rows.iter().map(|r| r.half_width).fold(0.0, f32::max);
-        let cols = (2.0 * widest / COLUMN)
-            .ceil()
-            .clamp(COLUMNS[0] as f32, COLUMNS[1] as f32) as usize;
+        let (of, stride) = self::vertices(jet);
         let base = vertices.len() as u32;
-        let mut stride = 0;
-        for row in &rows {
-            // Over the brink the water shallows onto the lip's rock; in
-            // flight each thread is as thick as the water that left there.
-            let thick = |across: f32| match row.brink {
-                Some(met) => row.thickness * (1.0 + (jet.lip_depth(across) - 1.0) * met),
-                None => jet.thickness(row.speed, row.fallen, jet.share(across)),
-            };
-            let ring = ring(cols, row.half_width, row.thickness, thick);
-            stride = ring.len() as u32;
-            for point in ring {
-                let share = jet.share(point.across);
-                let [nx, ny] = point.normal;
-                let position = row.mid + row.across * point.x + row.out * point.y;
-                let normal = (row.across * nx + row.out * ny).normalize_or(row.out);
-                vertices.push(CurtainVertex {
-                    position: position.to_array(),
-                    normal: normal.to_array(),
-                    flow: row.forward.extend(row.speed).to_array(),
-                    sheet: [point.x, row.along, row.seconds, row.fallen],
-                    jet: [
-                        point.thickness,
-                        row.half_width,
-                        jet.air(row.fallen, share),
-                        jet.torn(row.fallen, share),
-                    ],
-                    fall: [jet.seed, jet.fall.foot.y],
-                });
-            }
-        }
+        let rows = rows(jet);
+        vertices.extend(of);
         sheets.push(Sheet {
             point: jet.fall.point,
+            base,
             first: indices.len() as u32,
             strip: 6 * stride,
             seconds: rows.iter().map(|r| r.seconds).collect(),
