@@ -1754,10 +1754,10 @@ pub struct RoadsDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub simplify: f32,
-    /// Samples of gathered flow at which a river is water a road fords; 0: rivers are not water.
+    /// How much ground drains to a river a road fords, in samples (m² over one sample's; 0: none, but after a `water` stage its rivers are forded and its lakes bridged).
     #[og::min(0)]
     pub ford: f32,
-    /// Samples of gathered flow past which a river must be bridged; 0: never.
+    /// How much ground drains to a river a road bridges, in samples as `ford` (0: none); for a `water` stage's rivers from W metres wide, source × (W / width)² over one sample's m². W is under its maxWidth: 28000 bridges from 3 m where source is 4500, width 1.2 and a sample 1 m².
     #[og::min(0)]
     pub deep: f32,
     /// The road's cross-section: its parts grade the ground under them and paint their layers into the paint overlay, over earlier stages' paint; cut and fill banks keep the ground's materials. A scatter's roads sweep it into the road's mesh.
