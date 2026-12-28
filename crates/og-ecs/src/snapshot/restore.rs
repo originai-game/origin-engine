@@ -119,7 +119,7 @@ impl World {
                 queue.pending.push(b);
             }
         }
-        let blocks = decode_blocks(&self.blocks, &parsed.blocks, None)?;
+        let blocks = decode_blocks(&self.blocks, self.own_blocks, &parsed.blocks, None)?;
         let reactive = self.saved_reactive(&parsed, None)?;
         let resume = resume_at(self, parsed.resume, None)?;
         let tags: Vec<(SchemaId, Vec<u64>)> = parsed
@@ -271,7 +271,12 @@ impl World {
             }
         }
 
-        let blocks = decode_blocks(&self.blocks, &parsed.blocks, Some(&mut report))?;
+        let blocks = decode_blocks(
+            &self.blocks,
+            self.own_blocks,
+            &parsed.blocks,
+            Some(&mut report),
+        )?;
         let reactive = self.saved_reactive(&parsed, Some(&mut report))?;
         let resume = resume_at(self, parsed.resume, Some(&mut report))?;
         let tags: Vec<(SchemaId, Vec<u64>)> = parsed

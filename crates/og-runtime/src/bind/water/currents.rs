@@ -122,16 +122,17 @@ impl Currents {
     }
 }
 
+/// The rivers' state block.
+pub(crate) const RIVER_BLOCK: &str = "og.river";
+
 pub(crate) fn attach(
     mount: crate::engine::Mount<'_>,
     world: &mut og_ecs::World,
 ) -> Result<(), String> {
     let state = mount.modules.water.currents.clone();
-    match world.add_state_block("og.river", Box::new(state)) {
-        Ok(()) => Ok(()),
-        Err(e) if e.reason().contains("already added") => Ok(()),
-        Err(e) => Err(e.reason().to_string()),
-    }
+    world
+        .add_state_block(RIVER_BLOCK, Box::new(state))
+        .map_err(|e| e.reason().to_string())
 }
 
 fn write_parcels(w: &mut ByteWriter<'_>, parcels: impl Iterator<Item = Parcel> + Clone) {

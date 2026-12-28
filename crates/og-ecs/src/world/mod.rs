@@ -260,6 +260,8 @@ pub struct World {
     pub(crate) by_name: BTreeMap<String, Entity>,
     /// State blocks in registration order.
     pub(crate) blocks: Vec<Block>,
+    /// How many of them the world was assembled with ([`Self::assembled`]).
+    pub(crate) own_blocks: usize,
     /// The wall clock systems are timed with ([`World::set_clock`]).
     pub(crate) clock: Option<fn() -> f64>,
     /// Restored from a snapshot taken mid-tick: the system the next step
@@ -327,6 +329,7 @@ impl World {
             names: BTreeMap::new(),
             by_name: BTreeMap::new(),
             blocks: Vec::new(),
+            own_blocks: usize::MAX,
             clock: None,
             resume: None,
             reactive: Default::default(),

@@ -218,9 +218,7 @@ fn resource_id(eng: &Engine, name: &str) -> Result<SchemaId, String> {
         // SAFETY: the frame is published while its system runs.
         return unsafe { f.ctx() }.id_by_name(name).map_err(err);
     }
-    if crate::engine::lazy::is_deferred(eng, name)
-        && eng.world_ref().is_ok_and(|w| w.id_by_name(name).is_err())
-    {
+    if crate::engine::lazy::is_missing(eng, name) {
         let mut world = eng.world()?;
         crate::engine::lazy::ensure(eng, &mut world, name)?;
         return world.id_by_name(name).map_err(err);

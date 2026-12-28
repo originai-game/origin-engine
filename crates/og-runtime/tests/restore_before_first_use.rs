@@ -119,6 +119,11 @@ fn a_save_from_before_a_default_first_acts_plays_on_as_it_did() {
     let weather = |kind: &str| ("og.Weather", json!({ "kind": kind, "change": 0 }));
     let still = || ("og.Wind", json!({ "speed": 0 }));
     let blows = ("og.Wind", json!({ "speed": 6 }));
+    let story = ("og.Story", json!({}));
+    let breaks = ("og.Destruction", json!({}));
+    // On an entity: one with a state block, one with a resource beside it.
+    let flow = ("og.Flow", json!({}));
+    let group = ("og.TimeGroup", json!({}));
     let cases = [
         ("rain from the start", vec![weather("rain")], 0, None),
         (
@@ -128,13 +133,22 @@ fn a_save_from_before_a_default_first_acts_plays_on_as_it_did() {
             Some(weather("rain")),
         ),
         ("still, then wind", vec![still()], 2, Some(blows)),
+        ("no story, then one", vec![], 2, Some(story)),
+        ("whole, then destruction", vec![], 2, Some(breaks)),
+        ("no flow, then one", vec![], 2, Some(flow)),
+        ("one time, then a group's", vec![], 2, Some(group)),
     ];
     for (case, first, ticks, then) in cases {
         og_host_begin_bundle();
         let game = og_game_game(Some(&wire(json!({ "seed": 4 }))));
         let engine = og_engine_create(game, &wire(json!({}))).unwrap();
         let write = |(name, fields): (&str, Value)| {
-            og_engine_write_resource(engine, name.into(), &wire(fields)).unwrap();
+            if let "og.Flow" | "og.TimeGroup" = name {
+                let entity = og_world_spawn(engine, None).unwrap() as f64;
+                og_world_insert(engine, entity, name.into(), Some(&wire(fields))).unwrap();
+            } else {
+                og_engine_write_resource(engine, name.into(), &wire(fields)).unwrap();
+            }
         };
         first.into_iter().for_each(write);
         let advance = || {

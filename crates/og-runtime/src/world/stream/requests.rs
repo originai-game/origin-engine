@@ -7,7 +7,7 @@
 //! The block is added the first time a game asks for a group (a restore
 //! of a save that holds it adds it first: `registry::LAZY_BLOCKS`), so a
 //! world that never asks keeps its hash; a restore of a snapshot without it
-//! removes it (`StateBlock::lazy`). Inside a system a request is
+//! removes it (`World::assembled`). Inside a system a request is
 //! queued and written as the system returns; a read-only callback cannot
 //! make one.
 
@@ -60,10 +60,6 @@ fn decode(bytes: &[u8]) -> Result<BTreeSet<String>> {
 impl og_ecs::StateBlock for Block {
     fn scope(&self) -> og_core::StateScope {
         og_core::StateScope::Sim
-    }
-
-    fn lazy(&self) -> bool {
-        true
     }
 
     fn save(&self, writer: &mut dyn std::io::Write) -> Result<()> {

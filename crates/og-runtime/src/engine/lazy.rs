@@ -11,7 +11,7 @@
 //! type (the same layout) and widens its system's declarations.
 
 use crate::engine::{Engine, Mount};
-use crate::registry::{ATTACH, LAZY, LAZY_BLOCKS, NEEDS, TOGETHER};
+use crate::registry::{ATTACH, Attached, LAZY, LAZY_BLOCKS, NEEDS, TOGETHER};
 use og_ecs::World;
 
 /// One lazily registered record and what its module does when it is.
@@ -31,12 +31,44 @@ pub(crate) fn needs(name: &str) -> &'static [&'static str] {
         .map_or(&[], |(_, n)| n)
 }
 
-/// Runs lazy record `name`'s attach ([`ATTACH`]), if it has one.
+/// The state block of lazy record `name` ([`ATTACH`]) if `world` has not got
+/// it.
+fn unattached(name: &str, world: &World) -> Option<&'static Attached> {
+    ATTACH
+        .iter()
+        .find(|a| a.record == name)
+        .filter(|a| !world.has_state_block(a.block))
+}
+
+/// Adds lazy record `name`'s state block, if it has one `world` has not got.
 fn attach(name: &str, mount: Mount<'_>, world: &mut World) -> Result<(), String> {
-    match ATTACH.iter().find(|(n, _)| *n == name) {
-        Some((_, attach)) => attach(mount, world),
+    match unattached(name, world) {
+        Some(a) => (a.attach)(mount, world),
         None => Ok(()),
     }
+}
+
+/// The records that came with lazy record `name` and that a restore took back
+/// something of: the value of a resource, or a state block.
+fn taken_back(name: &str, world: &World) -> impl Iterator<Item = &'static str> {
+    let group = TOGETHER.iter().find(|g| g.contains(&name));
+    group
+        .map_or(&[][..], |g| g)
+        .iter()
+        .chain(needs(name))
+        .copied()
+        .filter(|n| world.undone(n).is_some() || unattached(n, world).is_some())
+}
+
+/// Whether naming `name` outside a system adds something to `eng`'s world
+/// ([`ensure`]): the record itself, or what a restore took back of it.
+pub(crate) fn is_missing(eng: &Engine, name: &str) -> bool {
+    is_deferred(eng, name)
+        && eng.world_ref().is_ok_and(|w| {
+            w.id_by_name(name).is_err()
+                || unattached(name, &w).is_some()
+                || taken_back(name, &w).next().is_some()
+        })
 }
 
 /// Lazy record `name` and the ones registered with it.
@@ -59,13 +91,15 @@ pub(crate) fn ensure(eng: &Engine, world: &mut World, name: &str) -> Result<(), 
     let Some(lazy) = LAZY.iter().find(|l| l.name == name) else {
         return ensure_deferred(eng, world, name);
     };
+    let mount = Mount {
+        id: eng.id,
+        modules: &eng.modules,
+    };
     if world.id_by_name(name).is_ok() {
-        // A restore may have taken back a resource registered with it.
-        let group = TOGETHER.iter().find(|g| g.contains(&name));
-        for partner in group.into_iter().flat_map(|g| g.iter()) {
-            if world.undone(partner).is_some() {
-                ensure(eng, world, partner)?;
-            }
+        attach(name, mount, world)?;
+        let back: Vec<&str> = taken_back(name, world).collect();
+        for n in back {
+            ensure(eng, world, n)?;
         }
         return Ok(());
     }
@@ -99,10 +133,6 @@ pub(crate) fn ensure(eng: &Engine, world: &mut World, name: &str) -> Result<(), 
     for need in needs(name) {
         ensure(eng, world, need)?;
     }
-    let mount = Mount {
-        id: eng.id,
-        modules: &eng.modules,
-    };
     if !granted {
         (lazy.enable)(world, mount).map_err(|e| format!("{name}: {}", e.reason()))?;
     }
@@ -113,9 +143,7 @@ pub(crate) fn ensure(eng: &Engine, world: &mut World, name: &str) -> Result<(), 
             .insert_resource_bytes(id, &bytes)
             .map_err(|e| e.reason().to_string())?;
     }
-    if !granted {
-        attach(name, mount, world)?;
-    }
+    attach(name, mount, world)?;
     for partner in with_partners(lazy.name) {
         if partner != lazy.name {
             ensure(eng, world, partner)?;
@@ -190,7 +218,7 @@ pub(crate) fn before_restore(eng: &Engine, world: &mut World, snapshot: &[u8]) {
             let _ = ensure(eng, world, &n);
         }
     }
-    let Ok(blocks) = world.snapshot_block_names(snapshot) else {
+    let Ok(blocks) = world.blocks_to_add(snapshot) else {
         return;
     };
     for b in LAZY_BLOCKS {
@@ -200,10 +228,21 @@ pub(crate) fn before_restore(eng: &Engine, world: &mut World, snapshot: &[u8]) {
     }
 }
 
-/// Whether a snapshot names a lazy record `world` has not registered: a
-/// restore asked for inside a system waits for the tick's end, where
-/// [`before_restore`] can register it.
-pub(crate) fn snapshot_needs(eng: &Engine, snapshot: &[u8]) -> bool {
+/// Whether a snapshot holds a lazy record or state block the world running
+/// `ctx` has not got: a restore asked for inside a system waits for the
+/// tick's end, where [`before_restore`] can add it.
+pub(crate) fn snapshot_needs(
+    eng: &Engine,
+    ctx: &og_ecs::SystemContext<'_>,
+    snapshot: &[u8],
+) -> bool {
+    let blocks = ctx.blocks_to_add(snapshot).unwrap_or_default();
+    if blocks
+        .iter()
+        .any(|b| ATTACH.iter().any(|a| a.block == b) || LAZY_BLOCKS.iter().any(|l| l.name == b))
+    {
+        return true;
+    }
     let has = |n: &str| eng.state.borrow().id_by_name.contains_key(n);
     og_ecs::snapshot_type_names(snapshot)
         .is_ok_and(|names| names.iter().any(|n| is_deferred(eng, n) && !has(n)))

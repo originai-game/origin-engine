@@ -79,7 +79,17 @@ pub(crate) fn enable(world: &mut World, mount: Mount<'_>) -> og_core::Result<()>
         .destruction2d
         .1
         .store(true, std::sync::atomic::Ordering::Relaxed);
-    world.add_state_block(SYSTEM, Box::new(Block(sh)))
+    Ok(())
+}
+
+/// Adds og.destruction2d's state block (`registry::ATTACH`).
+pub(crate) fn attach(mount: Mount<'_>, world: &mut World) -> Result<(), String> {
+    world
+        .add_state_block(
+            SYSTEM,
+            Box::new(Block(mount.modules.destruction2d.0.clone())),
+        )
+        .map_err(|e| e.reason().to_string())
 }
 
 pub(super) trait Enc {

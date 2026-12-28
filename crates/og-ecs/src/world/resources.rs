@@ -316,6 +316,20 @@ impl World {
         Ok(())
     }
 
+    /// Whether the world has the state block `name`.
+    pub fn has_state_block(&self, name: &str) -> bool {
+        self.blocks.iter().any(|b| b.name == name)
+    }
+
+    /// The world has every state block it starts with: one added from now on
+    /// is added on a first use, and a restore of a snapshot from before that
+    /// use takes it away again, for the next use to add. The ones it has now
+    /// start empty instead when a snapshot does not hold them, as every block
+    /// of a world never told so does.
+    pub fn assembled(&mut self) {
+        self.own_blocks = self.blocks.len();
+    }
+
     /// Extracts per-entity state across all registered state blocks for `entities`
     /// (in block registration order, omitting blocks with no data for `entities`).
     pub fn extract_block_entities(

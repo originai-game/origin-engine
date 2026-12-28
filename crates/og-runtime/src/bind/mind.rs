@@ -149,10 +149,6 @@ impl StateBlock for MindBlock {
         og_core::StateScope::Sim
     }
 
-    fn lazy(&self) -> bool {
-        true
-    }
-
     fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
         let mut buf = Vec::new();
         lock(&self.0).encode(&mut buf);

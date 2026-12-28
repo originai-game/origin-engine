@@ -18,8 +18,9 @@ use std::sync::Arc;
 /// hash compares them). A restore first calls `decode` on every block and
 /// applies nothing unless the whole snapshot is valid, then `apply` on each;
 /// `apply(None)` means the snapshot had no bytes for this block (an older
-/// format, or a world that did not have it), and the block starts empty, or
-/// is removed when it is [`lazy`](Self::lazy).
+/// format, or a world that did not have it), and the block starts empty; one
+/// the world came by once it was assembled ([`World::assembled`](crate::World::assembled))
+/// is then removed.
 pub trait StateBlock: Send {
     /// Whether this block holds authoritative simulation state (`StateScope::Sim`)
     /// or per-peer local session state (`StateScope::Session`). No default: every
@@ -47,15 +48,6 @@ pub trait StateBlock: Send {
     /// and the rest. Read through the block's own decoding, changing nothing.
     /// No default: a new block decides.
     fn form(&self, bytes: &[u8]) -> Result<BlockForm>;
-
-    /// Whether its module adds it only once a game uses it. A restore of a
-    /// snapshot that does not hold it resets it (`apply(None)`) and removes
-    /// it, so the world is the snapshot's and hashes as a run that never
-    /// used it did; the module adds it again on its next use. A block that
-    /// is not lazy starts empty instead.
-    fn lazy(&self) -> bool {
-        false
-    }
 
     /// Optional fast in-memory rollback capture (e.g., `PhysicsRollbackFrame`
     /// sharing immutable shapes via `Arc`) for 60Hz same-process rollback.

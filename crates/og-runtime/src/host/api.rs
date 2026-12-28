@@ -108,9 +108,7 @@ fn live(
 
 /// A component layout by schema name, or why the token is not usable.
 pub(crate) fn component(eng: &Engine, name: &str) -> Result<(Layout, og_ecs::SchemaId), String> {
-    if crate::engine::lazy::is_deferred(eng, name)
-        && eng.world_ref().is_ok_and(|w| w.id_by_name(name).is_err())
-    {
+    if crate::engine::lazy::is_missing(eng, name) {
         crate::engine::lazy::ensure(eng, &mut *eng.world()?, name)?;
     }
     let st = eng.state.borrow();
