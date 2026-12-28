@@ -1154,8 +1154,16 @@ pub(crate) fn retarget(eng: &Engine, d: &RetargetDesc) -> Result<ClipInfo, Strin
     let options = og_anim::RetargetOptions {
         foot_ik: d.foot_ik,
         natural_stance: d.natural_stance,
+        bones: d.bones.clone(),
     };
-    let key = (clip_h, source_h, target_h, source_rig, target_rig, options);
+    let key = (
+        clip_h,
+        source_h,
+        target_h,
+        source_rig,
+        target_rig,
+        options.clone(),
+    );
     if let Some(v) = eng.state.borrow().anim_assets.retargeted.get(&key) {
         return Ok(v.clone());
     }

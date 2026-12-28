@@ -59,6 +59,61 @@ fn at(s: &SkeletonAsset, c: &ClipAsset, t: f32) -> Vec<Trs> {
 }
 
 #[test]
+fn quadruped_keeps_limb_lengths_and_places_a_detached_paw() {
+    let mut s = skeleton();
+    s.skins.clear();
+    s.nodes.clear();
+    for (name, parent, at) in [
+        ("animal:Body", NONE, Vec3::Y),
+        ("Front.Leg", 0, Vec3::new(0.3, -0.5, 0.4)),
+        ("Paw", 1, Vec3::NEG_Y * 0.5),
+    ] {
+        s.nodes.push(SkeletonNode {
+            name: name.into(),
+            parent,
+            rest: Trs::new(at, Quat::IDENTITY, Vec3::ONE),
+            mesh: NONE,
+        });
+    }
+    let mut t = s.clone();
+    t.nodes[0].name = "body".into();
+    t.nodes[0].rest.translation.y = 2.;
+    t.nodes[1].name = "front_leg".into();
+    t.nodes[2].name = "IKFoot".into();
+    t.nodes[2].parent = 0;
+    let c = clip(
+        "trot",
+        1.,
+        &[("land", 0.5)],
+        vec![(
+            0,
+            "animal:Body",
+            ChannelPath::Translation,
+            3,
+            Box::new(|t| vec![0., 1., t]),
+        )],
+    );
+    let options = RetargetOptions {
+        bones: vec!["Paw=IKFoot".into()],
+        ..Default::default()
+    };
+    let result = retarget(
+        &s,
+        &HumanoidMap::detect(&s),
+        &t,
+        &HumanoidMap::detect(&t),
+        &c,
+        &options,
+    )
+    .unwrap();
+    assert_eq!(result.clip.events, c.events);
+    let m = at(&t, &result.clip, 0.5);
+    assert!(m[0].translation.abs_diff_eq(Vec3::new(0., 2., 1.), 1e-5));
+    assert!(m[1].translation.abs_diff_eq(Vec3::new(0.3, 1.5, 1.4), 1e-5));
+    assert!(m[2].translation.abs_diff_eq(Vec3::new(0.6, 0., 1.8), 1e-5));
+}
+
+#[test]
 fn natural_stance_keeps_hip_width_without_the_bind_spread() {
     let source = skeleton();
     let mut target = source.clone();
