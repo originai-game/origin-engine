@@ -99,6 +99,7 @@ impl Renderer {
             amount: rain.amount,
             mist: (-driven.dot(cam.forward)).max(0.0),
             struck,
+            cut: scene.frame.camera_cut,
             tick: scene.frame.tick,
             tick_rate: scene.frame.tick_rate,
             view: cam.view,
