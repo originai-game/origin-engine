@@ -107,6 +107,14 @@ const SSR_LOBE_BIAS: f32 = 0.3;
 const SSR_DISOCCLUSION_NORMAL: f32 = 1.4;
 const SSR_DISOCCLUSION_DEPTH: f32 = 1.0;
 const SSR_DISOCCLUSION_THRESHOLD: f32 = 0.9;
+// A history over SSR_STALE_RATIO times all its neighbourhood shows, and
+// SSR_STALE_FLOOR of light shown past it, for SSR_STALE_FRAMES in a row is of
+// a light that has gone out.
+const SSR_STALE_RATIO: f32 = 8.0;
+const SSR_STALE_FLOOR: f32 = 0.2;
+const SSR_STALE_FRAMES: f32 = 12.0;
+// The meta's x holds those frames over the sample count (at most 64).
+const SSR_STALE_STEP: f32 = 128.0;
 
 fn ssr_size() -> vec2<i32> {
   return vec2<i32>(ssr.screen.xy);
@@ -753,7 +761,7 @@ fn ssr_disocclusion(n: vec3<f32>, history_n: vec3<f32>, d: f32, history_d: f32) 
     * exp(-abs(history_d - d) / max(d, 1e-3) * SSR_DISOCCLUSION_DEPTH);
 }
 
-// The history's meta at `uv`: x sample count, y log2(view depth), zw oct normal.
+// The history's meta at `uv`: x sample count + SSR_STALE_STEP a frame it was stale, y log2(view depth), zw oct normal.
 fn ssr_meta(uv: vec2<f32>) -> vec4<f32> {
   return textureLoad(history_meta, ssr_clamp_chain(vec2<i32>(uv * ssr.chain.xy)), 0);
 }
@@ -806,6 +814,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
   var fast = m1;
   var out = center;
   var samples = 1.0;
+  var stale = 0.0;
   if (ssr.flags.y > 0.5) {
     let uv = (vec2<f32>(rp) + 0.5) * ssr.screen.zw;
     // The texel's own centre, where its history lies (the representative
@@ -842,8 +851,17 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         let still = 1.0 - smoothstep(0.05, 0.5, length(movement * ssr.screen.xy));
         // A still history accumulates up to 64 frames on rough surfaces.
         let most = max(8.0, mix(32.0, 64.0, still) * (1.0 - exp(-roughness * 100.0)));
-        samples = min(most, m.x * kept + 1.0);
+        let was_stale = floor(m.x / SSR_STALE_STEP);
+        samples = min(most, (m.x - was_stale * SSR_STALE_STEP) * kept + 1.0);
         let old = ssr_exposed_now(textureSampleLevel(history, ssr_linear, history_uv, 0.0));
+        // A flash leaves a deviation as bright as itself, which falls by an
+        // eighth a frame: the box below stays wide, the weights below keep
+        // what is bright, and the flash hung on for 70 frames. A rough lobe's
+        // rare bright rays meet one of the window's texels long before the
+        // frames run out, so a converged history is never dropped for them.
+        if (luma(old.rgb) > SSR_STALE_RATIO * (luma(m1.rgb) + sqrt(luma(variance.rgb))) + SSR_STALE_FLOOR) {
+          stale = was_stale + 1.0;
+        }
         let history_px = ssr_clamp_chain(vec2<i32>(history_uv * ssr.chain.xy));
         // The fast history: the neighbourhood's mean over the last four
         // frames (NRD's fast history, Zhdan 2021), far steadier than one
@@ -886,12 +904,20 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         let wh = (1.0 - a) / (1.0 + luma(clipped.rgb));
         let wf = a / (1.0 + luma(fresh.rgb));
         out = (clipped * wh + fresh * wf) / max(wh + wf, 1e-6);
+        if (stale >= SSR_STALE_FRAMES) {
+          // From here as a disoccluded surface, with no history.
+          out = center;
+          fast = m1;
+          spread = variance;
+          samples = 1.0;
+          stale = 0.0;
+        }
       }
     }
   }
   out = finite_half(max(out, vec4<f32>(0.0)));
   textureStore(history_out, px, out);
-  textureStore(meta_out, px, finite_half(vec4<f32>(samples, d_meta, gb.xy)));
+  textureStore(meta_out, px, finite_half(vec4<f32>(samples + stale * SSR_STALE_STEP, d_meta, gb.xy)));
   textureStore(fast_out, px, finite_half(max(fast, vec4<f32>(0.0))));
   textureStore(spread_out, px, finite_half(max(spread, vec4<f32>(0.0))));
 }
