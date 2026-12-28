@@ -16,9 +16,9 @@
 use og_render::{RenderDesc, RenderScene};
 use og_runtime::{
     Dispatch, Fetch, Hooks, RenderBackend, og_engine_create, og_engine_frame,
-    og_engine_write_resource, og_game_game, og_host_begin_bundle, og_render_box_geometry,
-    og_render_standard_material, og_terrain_create, og_world_insert, og_world_spawn, render_desc,
-    set_hooks, set_render_backend,
+    og_engine_write_resource, og_game_game, og_host_begin_bundle, og_load_gltf,
+    og_render_box_geometry, og_render_standard_material, og_terrain_create, og_world_insert,
+    og_world_spawn, render_desc, set_hooks, set_render_backend,
 };
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -59,6 +59,8 @@ struct Look {
     wind: Option<f32>,
     /// Whether each sea has a floor its waves shoal over.
     floors: Vec<bool>,
+    /// How far each instance's model takes the wind.
+    sways: Vec<f32>,
 }
 
 impl Look {
@@ -84,6 +86,7 @@ impl Look {
                     _ => None,
                 })
                 .collect(),
+            sways: scene.objects.instances.iter().map(|i| i.sway).collect(),
         }
     }
 }
@@ -128,7 +131,16 @@ fn drawn_with(options: Value, resource: Option<(&str, Value)>) -> (Look, RenderD
 
 /// [`drawn`] by a game that starts with `start`.
 fn drawn_after(options: Value, start: impl FnOnce(u32)) -> (Look, RenderDesc) {
-    set_hooks(Rc::new(NoAssets));
+    drawn_from(NoAssets, options, start)
+}
+
+/// [`drawn_after`] with the files `assets` reads.
+fn drawn_from(
+    assets: impl Hooks + 'static,
+    options: Value,
+    start: impl FnOnce(u32),
+) -> (Look, RenderDesc) {
+    set_hooks(Rc::new(assets));
     og_host_begin_bundle();
     let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
     let engine = og_engine_create(game, &wire(options)).unwrap();
@@ -322,4 +334,55 @@ fn a_mesh_casts_shadows_unless_told_not_to_or_light_passes_its_material() {
     });
     let expected: Vec<bool> = meshes.iter().map(|m| m.2).collect();
     assert_eq!(look.casts, expected);
+}
+
+#[test]
+fn a_grown_plant_sways_in_a_lifelike_3d_world_and_nothing_else_does_until_asked() {
+    let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("default-sway-{}", std::process::id()));
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    let plant = "{name:'fern',input:{kind:'plant',desc:{kind:'fern'}}}";
+    let wall = "{name:'wall',input:{kind:'part',desc:{geometry:{kind:'boxGeometry',desc:{}}}}}";
+    for (file, items) in [
+        ("fern", plant.to_string()),
+        ("wall", wall.to_string()),
+        ("overgrown", format!("{wall},{plant}")),
+    ] {
+        std::fs::write(
+            root.join(format!("content/{file}.ts")),
+            format!("import {{file}} from '@origingame/engine/author';export default file.model({{kind:'geometry',desc:{{conform:'off',items:[{items}]}}}});"),
+        )
+        .unwrap();
+    }
+    let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    let sway = |profile: &str, model: &str, fields: Value, style: Option<(&str, Value)>| {
+        let options = json!({ "root": root, "project": { "profile": profile } });
+        let (look, _) = drawn_from(super::fetched::Fetched::default(), options, |engine| {
+            if let Some((name, fields)) = style {
+                og_engine_write_resource(engine, name.into(), &wire(fields)).unwrap();
+            }
+            let mut fields = fields;
+            fields["asset"] = json!(og_load_gltf(engine, format!("base/{model}"), None).unwrap());
+            let e = og_world_spawn(engine, Some(&wire(json!({})))).unwrap() as f64;
+            og_world_insert(engine, e, "og.Model".into(), Some(&wire(fields))).unwrap();
+        });
+        assert!(!look.sways.is_empty(), "{model} is drawn");
+        assert!(look.sways.iter().all(|&s| s == look.sways[0]));
+        look.sways[0]
+    };
+    let unset = || json!({});
+    assert_eq!(sway("3d", "fern", unset(), None), 1.0);
+    assert_eq!(sway("3d", "fern", json!({ "sway": 0 }), None), 0.0);
+    // A hard surface stands still, also with a plant on it.
+    assert_eq!(sway("3d", "wall", unset(), None), 0.0);
+    assert_eq!(sway("3d", "overgrown", unset(), None), 0.0);
+    assert_eq!(sway("3d", "wall", json!({ "sway": 0.5 }), None), 0.5);
+    // A stylised picture moves only what its game moves.
+    let toon = || Some(("og.MaterialStyle", json!({ "toon": true })));
+    assert_eq!(sway("3d", "fern", unset(), toon()), 0.0);
+    assert_eq!(sway("3d", "fern", json!({ "sway": 1 }), toon()), 1.0);
+    assert_eq!(sway("2d", "fern", unset(), None), 0.0);
+    std::fs::remove_dir_all(root).unwrap();
 }

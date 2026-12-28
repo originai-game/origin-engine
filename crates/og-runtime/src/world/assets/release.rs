@@ -848,7 +848,7 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
             if let Some(ms) = rs.fx.model_materials.remove(&key) {
                 render_materials.extend(ms);
             }
-            rs.sway.tops.remove(&key);
+            rs.sway.models.remove(&key);
             rs.individuals.remove(&key);
         }
 

@@ -455,7 +455,7 @@ pub(crate) fn release_proxy(rs: &mut RenderState, key: u64) {
         // ordinary models, their resources are not shared with the bundle.
         rs.models.remove(&key);
         rs.model_lods.remove(&key);
-        rs.sway.tops.remove(&key);
+        rs.sway.models.remove(&key);
         if let Some(model) = rs.fx.models.remove(&key) {
             for mesh in model.meshes {
                 crate::present::geometry::forget_mesh(rs, mesh);

@@ -102,6 +102,7 @@ fn begin(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Begun {
     crate::bind::timeline::present(world, rs);
     // The art contract this frame (nothing without project.ts's `look`).
     super::art::frame(world, rs);
+    super::fx::settle_lifelike(world, rs);
     // A review camera frames what the last frame drew for its entity, so
     // the models below pick their levels for it (once more at the end).
     let ids = std::mem::take(&mut rs.ids.instances);
