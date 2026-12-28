@@ -43,8 +43,8 @@ use super::quality::WaterQuality;
 use crate::particles::InternalSystem;
 use drift::Drift;
 pub use fluid::FallFluids;
-use glam::Vec3;
-use jet::Jet;
+use glam::{Vec3, Vec3Swizzles};
+use jet::{Jet, Solved};
 use og_env::river::River;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -100,8 +100,56 @@ struct Curtains {
     /// Which of its water each draws ([`curtain::PART_LAYOUT`]): all of it,
     /// then a part a fall.
     parts: wgpu::Buffer,
-    /// Where each fall's lies in the indices.
+    /// Where each fall's lies in the vertices and the indices.
     sheets: Arc<[curtain::Sheet]>,
+    /// How a solved river runs over each fall by now, and how it did when its
+    /// vertices were made, as of `eased` (s).
+    solved: Vec<[Option<Solved>; 2]>,
+    eased: f64,
+}
+
+impl Curtains {
+    /// The `falls` (their sheets') as the river runs over them at `now` (s):
+    /// the vertices made again of those drawn that show it no more.
+    fn follow(
+        &mut self,
+        queue: &wgpu::Queue,
+        course: &River,
+        falls: &[(Jet, Option<[f32; 2]>)],
+        now: f64,
+    ) {
+        let dt = (now - self.eased) as f32;
+        self.eased = now;
+        for (((jet, drawn), sheet), [eased, made]) in
+            falls.iter().zip(self.sheets.iter()).zip(&mut self.solved)
+        {
+            let solved = Solved::of(course, jet);
+            *eased = match (&eased, solved) {
+                (Some(was), Some(solved)) if dt >= 0.0 => Some(was.eased(&solved, dt)),
+                _ => solved,
+            };
+            let shown = match (&made, &eased) {
+                (Some(made), Some(eased)) => made.shows(eased),
+                (made, eased) => made.is_none() && eased.is_none(),
+            };
+            if shown || drawn.is_none() {
+                continue;
+            }
+            *made = *eased;
+            let jet = Jet {
+                solved: *made,
+                ..*jet
+            };
+            let (vertices, _) = curtain::vertices(&jet);
+            let at = u64::from(sheet.base) * size_of::<curtain::CurtainVertex>() as u64;
+            crate::traffic::write_buffer(
+                queue,
+                &self.vertices,
+                at,
+                bytemuck::cast_slice(&vertices),
+            );
+        }
+    }
 }
 
 /// One course's falls as made for a body.
@@ -157,10 +205,12 @@ impl Course {
         let curtain = before.and_then(|c| c.curtain.clone()).or_else(|| {
             let (vertices, indices, sheets) = curtain::curtains(&jets);
             (!indices.is_empty()).then(|| Curtains {
+                solved: vec![[None; 2]; sheets.len()],
+                eased: f64::INFINITY,
                 vertices: buffer(
                     "water curtain",
                     bytemuck::cast_slice(&vertices),
-                    wgpu::BufferUsages::VERTEX,
+                    wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 ),
                 indices: buffer(
                     "water curtain",
@@ -211,6 +261,10 @@ impl Course {
                     // the speed the jet strikes it at, no slower than the
                     // river ran over the lip.
                     outflow: (0.15 * strike).clamp(0.5 * j.fall.speed, 3.0),
+                    // Water nearer its foot than its lip, and no further
+                    // off it than a pool is solved from its course.
+                    within: 0.5 * j.drop().min(1.0),
+                    line: j.toward().xz().perp() * j.landing(),
                 }
             })
             .collect();
@@ -326,6 +380,9 @@ impl Falls {
                 self.courses.len() - 1
             });
             self.courses[slot].used = true;
+            if let Some(made) = &mut self.courses[slot].curtain {
+                made.follow(queue, &river.course, &falls, now);
+            }
             let mut curtains: Vec<(Range<u32>, u32)> = Vec::new();
             if let Some(made) = &self.courses[slot].curtain {
                 let mut parts = vec![curtain::WHOLE];

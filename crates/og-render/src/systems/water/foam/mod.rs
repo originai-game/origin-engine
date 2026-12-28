@@ -150,14 +150,18 @@ pub(crate) struct FoamMesh<'a> {
 }
 
 /// Where a fall's water lands: its centre (frame xyz), its radius (m), how
-/// white its plunge is (0..1) and the speed of the outflow it drives
-/// across the pool (m/s).
+/// white its plunge is (0..1), the speed of the outflow it drives across
+/// the pool (m/s) and how far over or under its centre the pool may stand
+/// (m).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FoamImpact {
     pub centre: glam::Vec3,
     pub radius: f32,
     pub strength: f32,
     pub outflow: f32,
+    pub within: f32,
+    /// The line it lands along: from its centre to an end (m, frame xz).
+    pub line: Vec2,
 }
 
 /// The foam a frame's bodies read: the field (`water_foam`, group 1
@@ -318,7 +322,8 @@ impl FoamSystem {
         }
         let sources = self.sources.as_mut().expect("made with compute");
         let (atlas, heights, contacts) = sources.atlas(device, levels, size);
-        sources.prepare(device, queue, &at, frame.meshes, frame.impacts);
+        let sea = frame.sea.as_ref().map(|s| s.level);
+        sources.prepare(device, queue, &at, frame.meshes, frame.impacts, sea);
         let from = if restart {
             None
         } else {

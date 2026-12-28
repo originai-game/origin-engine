@@ -142,10 +142,15 @@ fn water_entering(out: f32, within: f32) -> f32 {
   return (1.0 - WATER_F0) * (1.0 - pow(1.0 - clamp(out, 0.0, 1.0), 5.0)) * out / within;
 }
 
-// The light a thin body with air about it, that takes out `ext` and scatters `scattering` per metre, scatters to the
-// eye: it takes `lost` of what crosses it. `cos_sun` is from the sun's light to the eye, `around` the mean radiance
-// about it.
-fn water_glow(ext: vec3<f32>, scattering: vec3<f32>, lost: vec3<f32>, cos_sun: f32, sun_e: vec3<f32>, around: vec3<f32>) -> vec3<f32> {
-  let m = water_light(ext - scattering, scattering);
-  return scattering / ext * lost * (sun_e * water_phase(m, cos_sun) + around);
+// What a thin body with air about it, `path` metres through, passes of the light behind it, and what it sends the eye
+// itself. The light it scatters nearly along its way is still what lies behind it, not the sky: only what it truly
+// turns comes from all about. `cos_sun` is from the sun's light to the eye, `around` the mean radiance about it.
+struct WaterThin { passes: vec3<f32>, sends: vec3<f32> };
+
+fn water_thin(absorption: vec3<f32>, scattering: vec3<f32>, path: f32, cos_sun: f32, sun_e: vec3<f32>, around: vec3<f32>) -> WaterThin {
+  let m = water_light(absorption, scattering);
+  let ext = max(absorption + scattering, vec3<f32>(1e-5));
+  let passes = exp(-m.taken * path);
+  let once = scattering / ext * (1.0 - exp(-ext * path));
+  return WaterThin(passes, once * water_phase(m, cos_sun) * sun_e + m.turned * (1.0 - passes) * around);
 }

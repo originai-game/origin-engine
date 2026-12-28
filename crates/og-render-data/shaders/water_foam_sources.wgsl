@@ -8,10 +8,11 @@
 struct FoamSlot {
   // The body's world from its mesh (frame coordinates).
   model: mat4x4<f32>,
-  // xy: the frame xz of the level's window's corner (its first texel's), z: its edge (m), w unused.
+  // xy: the frame xz of the level's window's corner (its first texel's), z: its edge (m), w: the sea's level (m; far
+  // under everything where there is none), for the impacts.
   window: vec4<f32>,
   // x: a river's fastest current (m/s), y: its deepest (m), z: 1 with its flow map, w unused.
-  // For contacts, x: fine texel (m).
+  // For the impacts and the contacts, x: the level's texel (m).
   flow: vec4<f32>,
 };
 
@@ -74,15 +75,25 @@ struct FoamImpactOut {
   @location(0) offset: vec2<f32>,
   // x: the impact's radius (m), y: its strength (0..1), z: its outflow's speed (m/s), w: the foot's height.
   @location(1) shape: vec4<f32>,
+  // How far over or under its foot the water it lands in may stand (m).
+  @location(2) @interpolate(flat, either) within: f32,
+  // The line it lands along, from its centre to its left end (m).
+  @location(3) @interpolate(flat, either) line: vec2<f32>,
 };
 
-// An impact (`a`: its centre in the frame's xz, its radius, its strength; `b.x`: its outflow's speed) as a square
-// thrice its radius about it (quad_corner's six corners).
+// An impact (`a`: its centre in the frame's xz, its radius, its strength; `b`: its outflow's speed, its foot's height
+// and how far from that its water may stand) as a square thrice its radius about it (quad_corner's six corners).
 @vertex
-fn vs_impact(@builtin(vertex_index) i: u32, @location(0) a: vec4<f32>, @location(1) b: vec4<f32>) -> FoamImpactOut {
+fn vs_impact(@builtin(vertex_index) i: u32, @location(0) a: vec4<f32>, @location(1) b: vec4<f32>, @location(2) line: vec2<f32>) -> FoamImpactOut {
   let reach = 3.0 * a.z;
   let c = (quad_corner(i) * 2.0 - 1.0) * reach;
-  return FoamImpactOut(foam_window_clip(a.xy + c), c, vec4<f32>(a.zw, b.xy));
+  return FoamImpactOut(foam_window_clip(a.xy + c), c, vec4<f32>(a.zw, b.xy), b.z, line);
+}
+
+// The highest and the negated lowest water of the bodies in the texel at `clip` (fs_body_bounds): binding 1 is that
+// raster here, not a river's flow map.
+fn receiver_bounds(clip: vec4f) -> vec2f {
+  return textureLoad(flow_map, vec2i(clip.xy), 0).xy;
 }
 
 struct ContactOut {
@@ -108,26 +119,27 @@ fn vs_contact(@builtin(vertex_index) i: u32, @location(0) hit: vec4f, @location(
 
 @fragment
 fn fs_contact(in: ContactOut) -> @location(0) vec4f {
-  // Binding 1 here is the receiver's height bounds, not a river flow map.
-  let bounds = textureLoad(flow_map, vec2i(in.clip.xy), 0).xy;
+  let bounds = receiver_bounds(in.clip);
   if (any(abs(bounds - vec2f(in.offset.z, -in.offset.z)) > vec2f(0.1))) { discard; }
   let weight = max(vec2f(1) - abs(in.offset.xy), vec2f(0));
   return in.impulse * (weight.x * weight.y);
 }
 
 // The plunge's white water over the impact, and the pool's outflow: rising across the impact, then spreading thinner
-// as one over the distance (a radial current's continuity), gone by thrice the radius. Added over the bodies.
+// as one over the distance (a radial current's continuity), gone by thrice the radius. Added over the bodies, and only
+// over the water it lands in: a solved pool stands over or under its course, and the reach it fell from, which its
+// radius reaches back over, stands higher still.
 @fragment
 fn fs_impact(in: FoamImpactOut) -> @location(0) vec4<f32> {
+  let bounds = receiver_bounds(in.clip);
+  let water = select(vec2f(slot.window.w, -slot.window.w), bounds, bounds.x + bounds.y >= 0.0);
+  if (any(abs(water - vec2f(in.shape.w, -in.shape.w)) > vec2f(in.within))) { discard; }
   let d = length(in.offset);
   let r = d / max(in.shape.x, 1e-3);
-  let white = in.shape.y * (1.0 - smoothstep(0.5, 1.3, r));
+  // Whitest along the line it lands on, as far off it as its plume reaches past its ends.
+  let t = clamp(dot(in.offset, in.line) / max(dot(in.line, in.line), 1e-6), -1.0, 1.0);
+  let lands = 1.0 - smoothstep(0.0, max(1.6 * (in.shape.x - length(in.line)), 0.1), length(in.offset - in.line * t));
+  let white = in.shape.y * (1.0 - smoothstep(0.5, 1.3, r)) + (1.0 - in.shape.y) * in.shape.y * lands * lands;
   let speed = in.shape.z * smoothstep(0.0, 0.7, r) * min(1.0, 1.0 / max(r, 1e-3)) * (1.0 - smoothstep(2.2, 3.0, r));
   return vec4<f32>(in.offset / max(d, 1e-4) * speed, white, 0.0);
-}
-
-@fragment
-fn fs_impact_bounds(in: FoamImpactOut) -> @location(0) vec2<f32> {
-  if (length(in.offset) >= 3.0 * in.shape.x) { discard; }
-  return vec2<f32>(in.shape.w, -in.shape.w);
 }
