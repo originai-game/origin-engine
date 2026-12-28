@@ -730,7 +730,31 @@ fn gait_blends_the_same_swing_across_different_clip_origins() {
             player,
         ))
         .unwrap();
-    for tick in 1..=120 {
+    world.step().unwrap();
+    // A graph without a character controller still owns both soles. A
+    // zero-weight lock releases just its foot, by index or by name.
+    let count = || {
+        anim.output(entity)
+            .unwrap()
+            .sole_points(og_core::glam::Mat4::IDENTITY)
+            .count()
+    };
+    assert_eq!(count(), 2);
+    for (foot, bone, remaining) in [(support::J_FOOT_R, "", 1), (support::J_FOOT_R, "foot.L", 0)] {
+        world
+            .spawn((FootLock {
+                skeleton: entity.to_bits(),
+                foot,
+                bone: og_core::Str64::new(bone).unwrap(),
+                weight: 0.,
+                ..Default::default()
+            },))
+            .unwrap();
+        world.step().unwrap();
+        assert_eq!(count(), remaining);
+    }
+    // With both feet free, measure two full cycles of the blend before IK.
+    for tick in 4..=123 {
         world.step().unwrap();
         let y = anim.output(entity).unwrap().nodes[6].w_axis.y;
         let expected = 0.2 + 0.1 * og_core::math::cos(std::f32::consts::TAU * tick as f32 / 60.);

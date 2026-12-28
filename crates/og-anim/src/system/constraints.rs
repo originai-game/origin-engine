@@ -5,13 +5,13 @@ use super::*;
 
 /// A gait's thresholds are ground speeds. Between them neither source
 /// clip's lowest sample need coincide with the blended footfall.
-struct Gait {
+pub(super) struct Gait {
     speed: f32,
     idle: bool,
     walk_weight: f32,
 }
 
-fn gait_speed(w: &Work, asset: &GraphAsset) -> Option<Gait> {
+pub(super) fn gait_speed(w: &Work, asset: &GraphAsset) -> Option<Gait> {
     let graph = w.graph.as_ref()?;
     let base = w.state.graph.layers.first()?;
     let states = &asset.layers[0].states;
