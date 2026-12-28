@@ -73,7 +73,7 @@ pub use ik::{
 pub use move_solve::{Limb, MoveGoal, MoveMiss, MoveRig, MoveTwists, move_clip, solve_move_tick};
 pub use move_track::{
     ArmFacts, FootFacts, MOVE_RATE, MoveFacts, MoveProbe, MoveTick, MoveTrack, STILL_PART,
-    track_move,
+    track_move, track_move_with_pose,
 };
 pub use named_params::{
     BoneRef, ParamTable, ParamValue, apply_named_params, layer_state_name, orthonormalize_basis,

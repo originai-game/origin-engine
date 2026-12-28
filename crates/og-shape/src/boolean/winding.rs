@@ -60,6 +60,23 @@ const THETAS: [f64; 3] = [1.0 / 64.0, 1.0 / 512.0, 1.0 / 4096.0];
 /// Below this many triangles the tree is not worth building.
 pub(crate) const MIN_TRIS: usize = 256;
 
+/// Count samples inside an indexed surface, building its winding tree once.
+/// Both orientations count; on an open surface this is an estimate (absolute
+/// generalized winding number above one half). Indices must address `points`.
+pub fn count_inside(points: &[DVec3], tris: &[[u32; 3]], samples: &[DVec3]) -> usize {
+    let tree = (tris.len() >= MIN_TRIS && samples.len() > 1).then(|| Tree::new(points, tris));
+    samples
+        .iter()
+        .filter(|&&p| {
+            let w = match &tree {
+                Some(tree) => tree.side(p, None, &[-0.5, 0.5]),
+                None => winding(points, tris, None, p),
+            };
+            w.abs() > 0.5
+        })
+        .count()
+}
+
 struct Node {
     /// Triangles `order[lo..hi]`.
     lo: u32,
