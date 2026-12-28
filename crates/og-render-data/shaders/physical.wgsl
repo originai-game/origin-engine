@@ -1041,8 +1041,9 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   let dnx = select(dpdxFine(n_vertex), vec3<f32>(0.0), flat_face);
   let dny = select(dpdyFine(n_vertex), vec3<f32>(0.0), flat_face);
   s.roughness = specular_aa(s.roughness, dnx, dny);
-  s.coat = layer(LAYER_COAT, material.coat.x * coat_maps.r);
-  s.coat_roughness = clamp(material.coat.y * coat_maps.g, 0.04, 1.0);
+  let coat = weather_coat(vec2<f32>(material.coat.x * coat_maps.r, clamp(material.coat.y * coat_maps.g, 0.04, 1.0)), weathered.hides);
+  s.coat = layer(LAYER_COAT, coat.x);
+  s.coat_roughness = coat.y;
   s.coat_normal = geo_n;
   s.translucency = material.coat.z;
   if (OG_LEAF_DEPTH && physical.layers2.w >= 0.0) {
@@ -1295,7 +1296,8 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   var behind = vec3<f32>(0.0);
   var passed = vec3<f32>(0.0);
   if (!OG_ONLY_HAIR && layer(LAYER_TRANSMISSION, physical.transmission.x) > 0.0) {
-    let amount = physical.transmission.x * coat_maps.b;
+    // (What lies on a pane is not as clear as the pane.)
+    let amount = physical.transmission.x * coat_maps.b * (1.0 - weathered.hides);
     let thickness = physical.transmission.y * coat_maps.a;
     let refr_in = refract(-v, n, 1.0 / ior);
     let direction = safe_normalize(refr_in, reflect(-v, n));

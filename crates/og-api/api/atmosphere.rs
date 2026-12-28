@@ -942,7 +942,7 @@ pub struct Weathered {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub dust: f32,
-    /// How much mud lies on what is under `mudLine`, thickest at the bottom, 0 to 1. Its colour is a darker og.WeatherState.dustColor, darker still while wet.
+    /// How much mud lies on what is under `mudLine`, thickest at the bottom, 0 to 1. Its colour is a darker og.WeatherState.dustColor, darker still while wet. Like dust and snow it hides a material's clear coat and what shows through its transmission.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]

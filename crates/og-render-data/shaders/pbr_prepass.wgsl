@@ -161,8 +161,9 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
     metalness = g.s.metallic;
     // Clearcoat top layer: expose smooth coat normal and roughness to SSR.
     if (material.coat.x > 0.0) {
-      let coat_rough = specular_aa(clamp(material.coat.y, 0.04, 1.0), dnx, dny);
-      let coat_w = clamp(material.coat.x, 0.0, 1.0);
+      let coat = weather_coat(vec2<f32>(clamp(material.coat.x, 0.0, 1.0), clamp(material.coat.y, 0.04, 1.0)), g.hides);
+      let coat_rough = specular_aa(coat.y, dnx, dny);
+      let coat_w = coat.x;
       out_n = normalize(mix(out_n, geo_n, coat_w));
       roughness = mix(roughness, min(roughness, coat_rough), coat_w);
     }
