@@ -1,0 +1,4 @@
+import { file } from "@origingame/engine/author";
+
+// Weathered grey rock, 5 m across.
+export default file.surface({ pattern: "stone", side: 2048, size: { x: 5, y: 5 }, relief: 0.12, color: { r: 0.21, g: 0.2, b: 0.18 }, weathering: 0.6, seed: 12 });
