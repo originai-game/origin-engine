@@ -17,6 +17,18 @@ const MELT = (() => {
   });
   return { sides, ends: sides.flatMap((side) => [side[0]!, side[side.length - 1]!]) };
 })();
+/** A line `out` metres either side of the road's along each of `runs`, stretches of it in metres from its start. */
+const beside = (out: number, runs: readonly (readonly [number, number])[]) => runs.flatMap(([from, to]) => [-out, out].map((off) => {
+  let along = 0;
+  const points = ROAD_LINE.flatMap((p, i) => {
+    const a = ROAD_LINE[i - 1] ?? p, b = ROAD_LINE[i + 1] ?? p, long = Math.hypot(b.x - a.x, b.y - a.y);
+    along += Math.hypot(p.x - a.x, p.y - a.y);
+    return along < from || along > to ? [] : [{ x: p.x - ((b.y - a.y) / long) * off, y: p.y + ((b.x - a.x) / long) * off }];
+  });
+  return { kind: "path", points } as const;
+}));
+/** Where the road is gravel and not mud, water or snow. */
+const GRAVEL = [[0, STAGE.along.mud[0]! - 10], [STAGE.along.mud[1]! + 10, STAGE.along.ford[0]! - 14], [STAGE.along.ford[1]! + 14, STAGE.along.slush[0]! - 20]] as const;
 /** A road the graders have rolled hard: it does not give, but its grit still flies. */
 const GRADED = { ground: "dirt", soft: { depth: 0 } } as const;
 /** A layer of photographed ground, its height in its colour's alpha. */
@@ -49,13 +61,13 @@ export default file.terrain({
       },
       {
         kind: "roads", paths: [ROAD], smooth: 8,
-        vary: { seed: 4, height: 0.25, mudLayer: MUD, mud: 0.35, rock: 0, holes: 2, holeLength: 4, holeDepth: 0.1 },
+        vary: { seed: 4, height: 0.25, mudLayer: MUD, mud: 0.35, rock: 0, holes: 2, holeLength: 4, holeDepth: 0.1, ragged: 2.4 },
         surfaces: [
           // Under the trees no grader comes: broken stone in the wheels' lines, leaves drifted along the sides.
           { layer: SHINGLE, parts: ["rut", "deck"], from: 0, to: STAGE.along.wood, fade: 30 },
           { layer: WOOD, parts: ["berm", "verge"], from: 0, to: STAGE.along.wood, share: 0.7, length: 11, fade: 8 },
-          // Out in the open the wind and the stones leave the turf between the wheels in scraps.
-          { layer: LOOSE, parts: ["crown"], from: STAGE.along.wood, to: STAGE.along.slush[0], share: 0.68, length: 9, fade: 5 },
+          // Out in the open the stones leave no turf between the wheels, only tufts.
+          { layer: LOOSE, parts: ["crown"], from: STAGE.along.wood, to: STAGE.along.slush[0], fade: 5 },
           { layer: MUD, from: STAGE.along.mud[0], to: STAGE.along.mud[1], fade: 14 },
           { layer: COBBLE, from: STAGE.along.ford[0], to: STAGE.along.ford[1], fade: 8 },
           // The wheels have cut through the snow to the earth, and drag its mud out onto the gravel; the drifts lap back over the road's sides.
@@ -70,10 +82,20 @@ export default file.terrain({
             { name: "crown", width: 0.62, top: { x: 0.12, y: 0.05 }, layer: CROWN, on: "ground" },
             { name: "rut", width: 0.63, top: { x: -0.045, y: -0.045 }, layer: RUT, on: "ground" },
             { name: "deck", width: 1.35, top: { x: 0.02, y: 0.03 }, layer: TRACK, on: "ground" },
-            { name: "berm", width: 0.85, top: { x: 0.14, y: 0.04 }, layer: LOOSE, on: "ground" },
-            { name: "verge", width: 0.9, top: { x: -0.04, y: -0.14 }, layer: SCREE, on: "ground" },
+            { name: "berm", width: 1, top: { x: 0.17, y: 0.06 }, layer: LOOSE, on: "ground" },
+            { name: "verge", width: 1.2, top: { x: 0, y: -0.14 }, layer: SCREE, on: "ground" },
           ],
         },
+      },
+      // What the wheels throw off the road piles up along it in heaps, never one bank; and inside that they have swept
+      // the loose stone into bands.
+      {
+        kind: "edit", mask: { areas: beside(3.4, GRAVEL).map((a) => ({ ...a, width: 0.9 })), falloff: 0.9, breakup: { reach: 1.7, wavelength: 6, octaves: 3, seed: 61 } },
+        edits: [{ kind: "raise", amount: 0.26, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 2000 } }],
+      },
+      {
+        kind: "edit", mask: { areas: beside(2.4, [[STAGE.along.wood, GRAVEL[1][1]], GRAVEL[2]]).map((a) => ({ ...a, width: 0.3 })), falloff: 0.6, breakup: { reach: 1.3, wavelength: 6, stretch: 1, octaves: 3, seed: 63 } },
+        edits: [{ kind: "paint", layer: SCREE, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 2000 } }],
       },
       // The snow and the earth have slumped into the ditches, so what melts stands in pools and not in a channel.
       {

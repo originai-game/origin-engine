@@ -42,10 +42,16 @@ export function startGround(world: World): Entity {
   // open between them, tall in the swales, low on the rises and where cars have pressed it by the road; the red kind in the damper stretches. Browntop gone to seed, daisies, hawkweed and dock in the turf.
   const open = { layers: bit(TUSSOCK), densityMap: grows, waterDepthMax: 0 }, stands = must(og.load.texture(world, "base/ground/stands"));
   const tuft = { heightMap: stands, heightVariation: 0.55, width: 0.0065, tufts: 0.8, clumpLean: 0.95, curve: 1, lean: 0.2, translucency: 0.75, stiffness: 0.25 };
-  const beside = { roadMin: 1.1, roadFade: 1.6 };
+  const beside = { roadMin: 0.1, roadFade: 1.4 };
   blades("tussock", { ...open, ...beside, seed: 2, patchSize: 13, patchThreshold: 0.38 }, { ...tuft, density: 620, height: 1.4, clumpSize: 1.45, dryness: 0.55, baseColor: { r: 0.12, g: 0.135, b: 0.04 }, tipColor: { r: 0.54, g: 0.47, b: 0.2 }, dryColor: { r: 0.68, g: 0.57, b: 0.29 } });
   blades("red-tussock", { ...open, ...beside, seed: 6, patchSize: 34, patchThreshold: 0.6 }, { ...tuft, density: 560, height: 1.55, clumpSize: 1.7, dryness: 0.3, baseColor: { r: 0.12, g: 0.085, b: 0.03 }, tipColor: { r: 0.42, g: 0.27, b: 0.11 }, dryColor: { r: 0.5, g: 0.35, b: 0.16 } });
   blades("turf", { ...open, seed: 4, patchSize: 5, patchThreshold: 0.16 }, { density: 900, height: 0.13, heightVariation: 0.75, width: 0.005, curve: 0.8, dryness: 0.6, tufts: 0.25, baseColor: { r: 0.045, g: 0.058, b: 0.018 }, tipColor: { r: 0.19, g: 0.21, b: 0.065 }, dryColor: { r: 0.42, g: 0.34, b: 0.16 } });
+  // Where the wheels seldom come the turf has crept in over the thrown stone, in tufts with gravel between.
+  const verge = { layers: bit(TUSSOCK, SCREE, LOOSE), densityMap: grows, waterDepthMax: 0, roadMin: -1.7, roadMax: 1.6, roadFade: 0.9 };
+  const creeping = { ...tuft, heightMap: 0, heightVariation: 0.75, width: 0.005, dryness: 0.6, baseColor: { r: 0.075, g: 0.085, b: 0.028 }, tipColor: { r: 0.4, g: 0.36, b: 0.15 }, dryColor: { r: 0.6, g: 0.5, b: 0.26 } };
+  blades("verge-tufts", { ...verge, seed: 61, patchSize: 2.6, patchThreshold: 0.44 }, { ...creeping, density: 900, height: 0.42, clumpSize: 0.5 });
+  // Between the wheels a few low ones hold on, where the car's floor clips them.
+  blades("crown-tufts", { layers: bit(LOOSE), waterDepthMax: 0, roadMax: -2.6, roadFade: 0.3, seed: 69, patchSize: 1.7, patchThreshold: 0.6 }, { ...creeping, density: 520, height: 0.16, clumpSize: 0.3 });
   blades("seedgrass", { ...open, densityMap: stands, seed: 8, patchSize: 9, patchThreshold: 0.46 }, cards("seedgrass", 0.85, 0.5, { density: 12, heightVariation: 0.5 }));
   // Between them old tussocks dead and grey, and stands the snow of last winter has laid flat.
   blades("dead-tussock", { ...open, ...beside, seed: 51, patchSize: 7, patchThreshold: 0.6 }, { ...tuft, density: 300, height: 0.95, clumpSize: 1.2, lean: 0.45, dryness: 0.9, baseColor: { r: 0.15, g: 0.125, b: 0.075 }, tipColor: { r: 0.5, g: 0.45, b: 0.33 }, dryColor: { r: 0.62, g: 0.57, b: 0.45 } });
@@ -78,6 +84,10 @@ export function startGround(world: World): Entity {
   const pebble = must(og.render.standardMaterial(world, { color: { r: 0.3, g: 0.285, b: 0.26 }, roughness: 0.92 }));
   const stones = cover("stones", { layers: bit(TRACK, LOOSE), seed: 23, minScale: 0.012, maxScale: 0.08, scaleSkew: 1.7, scaleJitter: 0.3, tilt: 40, align: 0.5, sink: 0.2, colorVariation: 0.45 });
   must(world.insert(stones, og.CoverMesh, { geometry, material: pebble, density: 20 }));
+  // Outside the wheels' lines it lies as they threw it: chips in loose bands, and along the shoulder fists of it in heaps.
+  const thrown = { layers: bit(TRACK, LOOSE, SCREE), scaleJitter: 0.4, tilt: 60, align: 0.5, sink: 0.25, colorVariation: 0.45 };
+  must(world.insert(cover("chips", { ...thrown, roadMin: -2.8, roadMax: 0, roadFade: 0.5, seed: 65, patchSize: 2.2, patchThreshold: 0.42, minScale: 0.01, maxScale: 0.045, scaleSkew: 1 }), og.CoverMesh, { geometry, material: pebble, density: 70 }));
+  must(world.insert(cover("heaped-stone", { ...thrown, roadMin: -1.6, roadMax: 0.1, roadFade: 0.4, seed: 67, patchSize: 3, patchThreshold: 0.42, minScale: 0.025, maxScale: 0.12, scaleSkew: 1.6 }), og.CoverMesh, { geometry, material: pebble, density: 34 }));
   // Under the trees nobody has rolled the broken stone in: it lies loose, most in the bank along the side.
   const broken = cover("broken-stone", { layers: bit(SHINGLE, LOOSE), seed: 45, patchSize: 3, patchThreshold: 0.35, minScale: 0.02, maxScale: 0.16, scaleSkew: 1.9, scaleJitter: 0.35, tilt: 40, align: 0.5, sink: 0.2, colorVariation: 0.45 });
   must(world.insert(broken, og.CoverMesh, { geometry, material: must(og.render.standardMaterial(world, { color: { r: 0.135, g: 0.122, b: 0.1 }, roughness: 0.95 })), density: 8 }));

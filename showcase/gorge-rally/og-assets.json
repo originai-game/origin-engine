@@ -466,8 +466,8 @@
     },
     {
       "path": "assets/terrain/grows.png",
-      "sha256": "04ebb5d3344ff7b04b6a0a456743b99e8b6ffeab1ce0e1c489d987b8dcbc493b",
-      "size": 23553,
+      "sha256": "8757f5f317d69b6c2a39a31c4266417e8409d39e61f87572858cb10e48001914",
+      "size": 21721,
       "visibility": "public",
       "source": "tools/heights.py from the open Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/); in New Zealand from Toitu Te Whenua LINZ data",
       "licence": "CC-BY-4.0"
@@ -482,8 +482,8 @@
     },
     {
       "path": "assets/terrain/stands.png",
-      "sha256": "56b4609a7713eabdc02196803ec3caf1c8ec94730e17e7806d571d8f334359ba",
-      "size": 771964,
+      "sha256": "508f29a9cd27644656d8c9a7c6aa8ecd53f27be726951251d38f15262df5e7ed",
+      "size": 773279,
       "visibility": "public",
       "source": "tools/heights.py from the open Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/); in New Zealand from Toitu Te Whenua LINZ data",
       "licence": "CC-BY-4.0"
