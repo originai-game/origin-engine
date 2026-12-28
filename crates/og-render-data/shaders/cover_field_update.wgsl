@@ -190,7 +190,8 @@ fn field_texel(id: vec3<u32>, groups: vec2<u32>, locate: bool) {
     if (c.shape.x < 0.5) {
       // Across the edge they stand in tufts (cover_blades_fill.wgsl).
       if (update.ground.y > 0.5) {
-        let tuft = grass_tuft(f32(habitat.y) / 65536.0);
+        let edge = f32(habitat.y) / 65536.0;
+        let tuft = grass_tuft(edge, 0.85);
         share *= min(0.25 * PI * tuft * tuft, 1.0);
       }
       // Blades: in their patches' tones (cover_blades.wgsl grass_color)

@@ -113,7 +113,17 @@ fn cover_texel(raster: u32, c: u32, r: u32) -> u32 {
 }
 
 // How far from its clump's middle a field's blades stand where the clump
-// grows with chance `edge` (1: over all of its cell), in half clump sizes.
-fn grass_tuft(edge: f32) -> f32 {
-  return 0.45 + 3.55 * edge * edge * edge;
+// grows with chance `edge` (1: over all of its cell), in half clump sizes:
+// `own` is the clump's, where it stands alone.
+fn grass_tuft(edge: f32, own: f32) -> f32 {
+  let closing = max(edge - 0.4, 0.0) / 0.6;
+  return own + 5.0 * closing * closing * closing;
+}
+
+// The share of a clump's blades that stand, `radial` half clump sizes from
+// its middle, where it did not grow: its draw `draw` was past the chance
+// `edge` for one there.
+fn grass_strays(edge: f32, draw: f32, radial: f32) -> f32 {
+  let near = clamp(1.0 - (draw - edge) / 0.3, 0.0, 1.0);
+  return 0.16 * near * near * clamp(1.3 - radial, 0.0, 1.0) * min(4.0 * edge, 1.0);
 }

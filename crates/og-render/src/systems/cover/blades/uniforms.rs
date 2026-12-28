@@ -5,11 +5,12 @@ use super::*;
 /// A field's canopy as the shaders hold it (cover_blades.wgsl `grass_canopy`):
 /// its extinction per metre of a ray
 /// (blades per square metre times their width times [`Grass::area`] times
-/// [`CANOPY_BLOCKING`]) and its top, the field's mean blade height.
+/// [`CANOPY_BLOCKING`]) and its top, the field's mean blade height: a blade
+/// that leans past 1 lies along the ground and stands that much lower.
 pub(crate) fn canopy(g: &Grass, scene: &crate::RenderScene) -> [f32; 2] {
     [
         g.density.max(0.0) * g.width.max(0.0) * g.area(scene) * CANOPY_BLOCKING,
-        g.height * (1.0 - 0.5 * g.height_variation.clamp(0.0, 1.0)),
+        g.height * (1.0 - 0.5 * g.height_variation.clamp(0.0, 1.0)) / g.lean.max(1.0),
     ]
 }
 
