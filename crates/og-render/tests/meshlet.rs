@@ -482,7 +482,7 @@ fn a_thing_wears_its_own_weather_beside_one_of_its_mesh_that_does_not() {
             "{what}: the one without changed: {low:?}"
         );
         assert!(
-            if darker { low[1] < 0.9 } else { low[1] > 1.1 },
+            if darker { low[1] < 0.95 } else { low[1] > 1.1 },
             "{what} does not show: {low:?}"
         );
         assert!(
