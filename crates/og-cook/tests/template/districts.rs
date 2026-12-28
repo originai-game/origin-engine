@@ -248,7 +248,7 @@ fn a_ruin_laid_of_stones_cooks_with_each_stones_tone() {
 
 /// A rule's own footprint stands on its lot turned to face the street,
 /// never mirrored, whichever side the lot is on, and passes over a lot it
-/// does not fit in.
+/// does not fit in; the cook names a rule that fits none and what it lacks.
 #[test]
 fn a_building_with_a_footprint_of_its_own_faces_its_street() {
     let root = crate::temp::TempDir::new("district-outline");
@@ -285,6 +285,15 @@ fn a_building_with_a_footprint_of_its_own_faces_its_street() {
     };
     let report = cook_project(&root, &options).unwrap();
     assert!(report.ok(), "{:?}", report.errors());
+    let nowhere: Vec<_> = report
+        .warnings
+        .iter()
+        .filter(|w| w.contains("stands nowhere"))
+        .collect();
+    assert!(
+        matches!(nowhere[..], [w] if w.contains("building rule 0") && w.contains("0.2 m deeper")),
+        "{nowhere:?}"
+    );
     let bundle = Bundle::open(&root.join("cooked")).unwrap();
     let scene = bundle.load_scene("base/town").unwrap();
     let mut sides = [false; 2];

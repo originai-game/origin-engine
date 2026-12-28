@@ -170,9 +170,9 @@ impl Rule {
 /// `slope`°: among the rules (each with its index) that take it, the one
 /// `draw` picks by weight first, then the others in their order; the
 /// first whose building fits (its setback leaves a footprint, its own lies
-/// inside that, and it builds on the `ground` under it) stands, seeded `seed`.
-/// Err: no rule's fits, with why each rule's building would not build
-/// there (empty: none got that far).
+/// inside that, and it builds on the `ground` under it) stands, seeded `seed`,
+/// returned with its rule's index. Err: no rule's fits, with why each rule's
+/// building would not build there (empty: no rule takes the plot).
 pub(crate) fn raise(
     rules: &[(usize, &Rule)],
     q: &[DVec2],
@@ -180,7 +180,7 @@ pub(crate) fn raise(
     draw: u64,
     seed: u64,
     ground: &dyn Fn(&[DVec2]) -> Ground,
-) -> Result<(b::Building, b::Built), Vec<String>> {
+) -> Result<(usize, b::Building, b::Built), Vec<String>> {
     let frontage = q[0].distance(q[1]);
     let accepted: Vec<(usize, &Rule)> = rules
         .iter()
@@ -204,7 +204,10 @@ pub(crate) fn raise(
         let mut footprint = match rule.setback {
             Some(sb) => match setback(q, sb) {
                 Ok(f) => f,
-                Err(_) => continue,
+                Err(e) => {
+                    why.push(format!("rule {i}'s building: {e}"));
+                    continue;
+                }
             },
             None => q.to_vec(),
         };
@@ -223,11 +226,113 @@ pub(crate) fn raise(
         desc.plot = q.to_vec();
         desc.seed = seed;
         match b::build(&desc) {
-            Ok(made) => return Ok((desc, made)),
+            Ok(made) => return Ok((i, desc, made)),
             Err(e) => why.push(format!("rule {i}'s building: {e}")),
         }
     }
     Err(why)
+}
+
+/// A plot (or lot) the rules were asked to build on.
+pub(crate) struct Place {
+    pub name: String,
+    pub footprint: Vec<DVec2>,
+    pub slope: f64,
+    pub seed: u64,
+}
+
+/// A plot's frontage and how deep it goes in from it, and the plot with
+/// each made `more` metres longer.
+fn resized(q: &[DVec2], more: [f64; 2]) -> ([f64; 2], Vec<DVec2>) {
+    let along = (q[1] - q[0]).normalize_or_zero();
+    let front = (q[0] + q[1]) / 2.0;
+    let mid = q.iter().copied().sum::<DVec2>() / q.len() as f64;
+    let inward = along.perp() * (mid - front).dot(along.perp()).signum();
+    let size = [
+        q[0].distance(q[1]),
+        q.iter()
+            .map(|p| (p - front).dot(inward))
+            .fold(0.0, f64::max),
+    ];
+    let by = [0, 1].map(|k| (size[k] + more[k]) / size[k]);
+    let grown = q
+        .iter()
+        .map(|p| {
+            let at = p - front;
+            front + along * at.dot(along) * by[0] + inward * at.dot(inward) * by[1]
+        })
+        .collect();
+    (size, grown)
+}
+
+/// Why rule `i`, which stood nowhere, fits none of `places`, and how much
+/// wider or deeper (or narrower, or shallower) the one that comes nearest
+/// would have to be; `None` where it fits one and only was not drawn.
+pub(crate) fn misfit(
+    i: usize,
+    rule: &Rule,
+    places: &[&Place],
+    ground: &dyn Fn(&[DVec2]) -> Ground,
+) -> Option<String> {
+    /// How far a plot's size is searched, and how finely (m).
+    const FAR: f64 = 12.0;
+    const STEP: f64 = 0.1;
+    let on = |p: &Place, more: [f64; 2]| {
+        let (_, q) = resized(&p.footprint, more);
+        raise(&[(i, rule)], &q, p.slope, 0, p.seed, ground)
+    };
+    if rule.weight <= 0.0 || places.iter().any(|p| on(p, [0.0; 2]).is_ok()) {
+        return None;
+    }
+    let size = |p: &Place| resized(&p.footprint, [0.0; 2]).0;
+    let by = |f: &dyn Fn([f64; 2]) -> f64| {
+        places
+            .iter()
+            .max_by(|a, b| f(size(a)).total_cmp(&f(size(b))))
+    };
+    // The widest, the deepest and the largest come nearest to a building too
+    // big for them, the smallest to bounds that keep to small ones.
+    let near = [
+        by(&|[w, d]| w * d)?,
+        by(&|[w, _]| w)?,
+        by(&|[_, d]| d)?,
+        by(&|[w, d]| -w * d)?,
+    ];
+    let why = |p: &Place| match on(p, [0.0; 2]) {
+        Err(e) if !e.is_empty() => e.join("; "),
+        _ => format!(
+            "its bounds leave out a plot of {:.0} m² at {:.0}°",
+            area(&p.footprint),
+            p.slope
+        ),
+    };
+    let named = |p: &Place| {
+        let [w, d] = size(p);
+        format!("{} ({w:.1} m wide, {d:.1} m deep)", p.name)
+    };
+    let head = format!("building rule {i} stands nowhere, others taking its place");
+    let mut more = STEP;
+    while more <= FAR {
+        for (change, to) in [
+            ([more, 0.0], "wider"),
+            ([0.0, more], "deeper"),
+            ([-more, 0.0], "narrower"),
+            ([0.0, -more], "shallower"),
+        ] {
+            for p in near {
+                let [w, d] = size(p);
+                if w + change[0] > STEP && d + change[1] > STEP && on(p, change).is_ok() {
+                    return Some(format!(
+                        "{head}: the nearest to fit it, {}, would have to be {more:.1} m {to} ({})",
+                        named(p),
+                        why(p)
+                    ));
+                }
+            }
+        }
+        more += STEP;
+    }
+    Some(format!("{head}: on {}, {}", named(near[0]), why(near[0])))
 }
 
 /// The terrain's heights round `q` (terrain-local x and z), two samples
@@ -603,6 +708,8 @@ fn make(
     let mut set = InstanceSet::default();
     let mut entities = Vec::new();
     let mut piece_entities = Vec::new();
+    let mut stood = BTreeSet::new();
+    let mut places = Vec::new();
     for (n, plot) in settled.plots.iter().enumerate() {
         let q: Vec<DVec2> = plot
             .footprint
@@ -611,7 +718,13 @@ fn make(
             .collect();
         let draw = splitmix64(seed ^ splitmix64(n as u64));
         let whose = format!("plot {n}");
-        let (desc, made) = match raise(
+        places.push(Place {
+            name: whose.clone(),
+            footprint: q.clone(),
+            slope: f64::from(plot.slope),
+            seed: splitmix64(draw),
+        });
+        let (rule, desc, made) = match raise(
             &rules,
             &q,
             f64::from(plot.slope),
@@ -627,6 +740,7 @@ fn make(
                 continue;
             }
         };
+        stood.insert(rule);
         warnings.extend(unplaced(&whose, &made));
         let mid = desc.footprint.iter().copied().sum::<DVec2>() / desc.footprint.len() as f64;
         let (entity, _) = raiser.entity(
@@ -686,6 +800,13 @@ fn make(
                 .collect::<String>()
         ));
     }
+    let places: Vec<&Place> = places.iter().collect();
+    warnings.extend(
+        rules
+            .iter()
+            .filter(|(i, _)| !stood.contains(i))
+            .filter_map(|(i, r)| misfit(*i, r, &places, &|fp| ground_under(field, fp))),
+    );
     let images = library_images(&s.rel, materials, module, generated)?;
 
     let mut doc = s
