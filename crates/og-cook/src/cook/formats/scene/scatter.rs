@@ -942,15 +942,12 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
             }
         }
     }
-    // Copies along the projected terrain's roads.
-    if let Some(roads) = &input.roads {
-        let f = surface.ok_or("scatter roads need project")?;
-        let role = |k: u32| kind_of(k, "roads.along");
-        for l in super::roads::along(f, roads, &role)? {
-            // An entity kind's copies are scene entities (a lamp prefab
-            // with its light), the rest the instance set's.
+    // An entity kind's copies are scene entities (a lamp prefab with its
+    // light), the rest the instance set's.
+    let mut lay = |laid: Vec<og_worldgen::spline::Laid>| {
+        for l in laid {
             let at = Vec3::new(l.at[0] as f32, l.at[1] as f32, l.at[2] as f32);
-            if *role(u32::from(l.kind))? == ScatterRole::Entity {
+            if roles[usize::from(l.kind)] == ScatterRole::Entity {
                 out.entities
                     .push((u32::from(l.kind), at, l.rotation, l.scale));
             } else {
@@ -959,6 +956,20 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
                     .push(Instance::new(at, l.rotation, l.scale, l.kind, l.tags));
             }
         }
+    };
+    // Copies along the projected terrain's roads.
+    if let Some(roads) = &input.roads {
+        let f = surface.ok_or("scatter roads need project")?;
+        lay(super::roads::along(f, roads, &|k| {
+            kind_of(k, "roads.along").map(|_| ())
+        })?);
+    }
+    // And along its plots' edges.
+    if let Some(plots) = &input.plots {
+        let f = surface.ok_or("scatter plots need project")?;
+        lay(super::plots::along(f, plots, &|k| {
+            kind_of(k, "plots.along").map(|_| ())
+        })?);
     }
     Ok(out)
 }

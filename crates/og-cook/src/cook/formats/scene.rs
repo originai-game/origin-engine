@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 mod individuals;
 mod input;
+mod plots;
 pub(in crate::cook) mod roads;
 mod scatter;
 pub use input::{Document, SourceSite};
