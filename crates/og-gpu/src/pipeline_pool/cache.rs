@@ -18,6 +18,10 @@ mod native {
     pub const CACHE_MAGIC: [u8; 4] = *b"OGPC";
     /// Current binary cache container version (breaks old headerless format).
     pub const CACHE_FORMAT_VERSION: u32 = 2;
+    /// The largest file read back. The driver never drops a pipeline, so those
+    /// of every earlier engine stay in it, all of them in memory while it
+    /// loads: past this it starts over.
+    pub const CACHE_MAX_BYTES: u64 = 256 << 20;
 
     /// Fixed 32-byte little-endian header prepended to Vulkan pipeline cache bytes.
     #[repr(C)]
@@ -266,6 +270,19 @@ mod native {
         }
     }
 
+    /// The cache file at `path`, unless it is past [`CACHE_MAX_BYTES`].
+    fn read_file(path: &Path) -> Option<Vec<u8>> {
+        let len = std::fs::metadata(path).ok()?.len();
+        if len > CACHE_MAX_BYTES {
+            log::info!(
+                "og-gpu: pipeline cache {} starts over at {len} bytes",
+                path.display()
+            );
+            return None;
+        }
+        std::fs::read(path).ok()
+    }
+
     /// Atomically writes a v2 cache blob at `path` under an advisory lockfile,
     /// keeping the larger valid blob if another process already wrote a larger
     /// cache concurrently. Returns `Ok(true)` if written, `Ok(false)` if
@@ -287,7 +304,7 @@ mod native {
         let encoded_len = (32 + payload.len()) as u64;
         if let Ok(meta) = std::fs::metadata(path)
             && meta.len() > encoded_len
-            && let Ok(existing_raw) = std::fs::read(path)
+            && let Some(existing_raw) = read_file(path)
             && let Ok((existing_payload, _)) = decode_cache_blob(&existing_raw, abi_hash)
             && existing_payload.len() > payload.len()
         {
@@ -333,7 +350,7 @@ mod native {
             let key = wgpu::util::pipeline_cache_key(info)?;
             let path = dir.join(key);
             let abi_hash = adapter_abi_hash(info);
-            let raw = std::fs::read(&path).ok();
+            let raw = read_file(&path);
             let valid_payload: Option<(&[u8], [u8; 8])> =
                 raw.as_deref()
                     .and_then(|bytes| match decode_cache_blob(bytes, abi_hash) {
@@ -524,6 +541,12 @@ mod native {
             assert!(save_blob_atomic(&path, &equal, abi).unwrap());
             let disk2 = std::fs::read(&path).unwrap();
             assert_eq!(decode_cache_blob(&disk2, abi).unwrap().0, equal.as_slice());
+            // One past the limit is never read back: a smaller one replaces it.
+            let past = vec![0u8; CACHE_MAX_BYTES as usize];
+            assert!(save_blob_atomic(&path, &past, abi).unwrap());
+            assert!(save_blob_atomic(&path, &small, abi).unwrap());
+            let disk3 = std::fs::read(&path).unwrap();
+            assert_eq!(decode_cache_blob(&disk3, abi).unwrap().0, small.as_slice());
 
             let _ = std::fs::remove_dir_all(&dir);
         }
