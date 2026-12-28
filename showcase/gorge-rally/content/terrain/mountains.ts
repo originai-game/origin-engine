@@ -27,11 +27,17 @@ export default file.terrain({
         mask: { areas: [{ kind: "polygon", points: HEAD }], breakup: { reach: 500, wavelength: 70, octaves: 6, stretch: 1.6, azimuth: WIND, seed: 6 }, maxHeight: 1000, heightFade: 100, minSlope: 30, slopeFade: 14 },
         edits: [{ kind: "paint", strength: 0.95, layer: SCREE, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 20000 } }],
       },
+      // Down the foot of the walls the stones come through in tongues and islands, and the snow lies on among them.
+      {
+        kind: "edit",
+        mask: { areas: [{ kind: "polygon", points: HEAD }], breakup: { reach: 4000, wavelength: 85, octaves: 6, stretch: 1.8, azimuth: WIND, seed: 21 }, maxHeight: 1050, heightFade: 100, minSlope: 19, slopeFade: 7 },
+        edits: [{ kind: "paint", strength: 0.75, layer: SCREE, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 20000 } }],
+      },
       // Snow has stayed in the lee of what stands there.
       {
         kind: "edit",
-        mask: { areas: [{ kind: "polygon", points: HEAD }], breakup: { reach: 900, wavelength: 48, octaves: 4, stretch: 2.2, azimuth: WIND, seed: 14 }, maxHeight: 1000, heightFade: 100 },
-        edits: [{ kind: "paint", strength: 0.36, layer: SNOW, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 20000 } }],
+        mask: { areas: [{ kind: "polygon", points: HEAD }], breakup: { reach: 4000, wavelength: 60, octaves: 5, stretch: 2.2, azimuth: WIND, seed: 14 }, maxHeight: 1050, heightFade: 100 },
+        edits: [{ kind: "paint", strength: 0.5, layer: SNOW, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 20000 } }],
       },
       {
         kind: "materials", convexity: 90, breakup: { wavelength: 420, octaves: 7 },
