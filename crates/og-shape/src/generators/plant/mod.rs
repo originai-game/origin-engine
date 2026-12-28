@@ -167,7 +167,13 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
     let deepest = sk.limbs.iter().map(|l| l.level).max().unwrap_or(0);
     let mut full = match p.canopy {
         Canopy::Leaves => levels::wood_of(&sk, &p.bark, |_| true, stride, detail),
-        Canopy::Masses => levels::wood_of(&sk, &p.bark, |l| l + 1 < deepest.max(2), stride, detail),
+        Canopy::Masses => levels::wood_of(
+            &sk,
+            &p.bark,
+            |l| l.level + 1 < deepest.max(2),
+            stride,
+            detail,
+        ),
     };
     match p.canopy {
         Canopy::Leaves => full.take_leaves(grown.clone()),
@@ -635,6 +641,28 @@ mod tests {
             let (end, whole) = (wide(0.975, 1.1), wide(0., 1.1));
             assert!(end < 0.125 * whole, "{kind:?}: {end} of {whole}");
             assert!(top > stem, "{kind:?}: bare from {top} to {stem}");
+        }
+    }
+
+    /// Ways this could fail: a year's limbs crowd at one height and the crown
+    /// is tufts on a bare pole.
+    #[test]
+    fn a_spruces_crown_has_no_gaps() {
+        for seed in 1..9 {
+            let mut p = Kind::Spruce.plant().0;
+            (p.seed, p.stand) = (seed, 5.0);
+            let m = plant(&p, 1.).unwrap().full;
+            let top = m.leaves.positions.iter().fold(0f32, |t, p| t.max(p[1]));
+            let mut slices = [0usize; 20];
+            for p in &m.leaves.positions {
+                let at = (p[1] / top - 0.6) / 0.35;
+                if (0.0..1.0).contains(&at) {
+                    slices[(at * 20.0) as usize] += 1;
+                }
+            }
+            let mean = slices.iter().sum::<usize>() / slices.len();
+            let least = *slices.iter().min().unwrap();
+            assert!(4 * least > mean, "seed {seed}: {least} of {mean}");
         }
     }
 
