@@ -547,7 +547,7 @@ fn animation_entries(root: &Path) -> Result<Vec<og_idl::search::Entry>, String> 
     Ok(entries)
 }
 
-/// The worked examples' project: one content file per example.
+/// The worked examples' project: its content files and the game that draws the valley.
 const EXAMPLES_DIR: &str = "crates/og-api/examples";
 
 /// One worked example: the factory its file declares, its source, and the
@@ -665,6 +665,13 @@ fn cooked_examples(dir: &Path) -> Result<Vec<Example>, String> {
             source,
         });
     }
+    let source =
+        std::fs::read_to_string(dir.join("src/main.ts")).map_err(|e| fail(e.to_string()))?;
+    out.push(Example {
+        factory: "terrain".into(),
+        text: format!("#### Example: `src/main.ts`\n\nDraw the valley, its river, meadow and woods.\n\n```ts\n{}\n```\n\n", source.trim_end()),
+        source,
+    });
     Ok(out)
 }
 
