@@ -888,10 +888,14 @@ impl<'a> Validator<'a, '_> {
                     format!("field `{owner}.{}` reads as a place: mark how og.WorldOrigin's shift moves it, `worldspace world`, `root`, `hook` or `none`", f.name),
                 );
             }
-            let numeric = !matches!(self.ix.decl(f.ty.name()), Some(TypeDecl::Enum(_)))
+            let ty = match f.ty.name() {
+                "Option" => &f.ty.args()[0],
+                _ => &f.ty,
+            };
+            let numeric = !matches!(self.ix.decl(ty.name()), Some(TypeDecl::Enum(_)))
                 && self
                     .ix
-                    .flat(&f.ty)
+                    .flat(ty)
                     .is_some_and(|fl| fl.iter().all(|s| *s != "bool"));
             if (f.min.is_some() || f.max.is_some() || f.step.is_some() || f.tunable) && !numeric {
                 self.error(
