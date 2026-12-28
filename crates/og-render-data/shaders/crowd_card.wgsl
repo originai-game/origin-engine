@@ -62,8 +62,8 @@ fn vs_crowd_card(@builtin(vertex_index) vertex: u32, i: CardIn) -> CardOut {
   o.previous_axis = mat3x3<f32>(i.p0, i.p1, i.p2) * card.depth_axis;
   let k = look_worn(i.look);
   if (OG_WORN && k != 0u) {
-    o.wet = textureLoad(worn_things, data_at(2u * k - 2u), 0);
-    o.lies = saturate(textureLoad(worn_things, data_at(2u * k - 1u), 0));
+    o.wet = textureLoad(worn_things, data_at(5u * k - 5u), 0);
+    o.lies = saturate(textureLoad(worn_things, data_at(5u * k - 4u), 0));
   }
   return o;
 }

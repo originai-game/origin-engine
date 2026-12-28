@@ -126,6 +126,27 @@ pub struct Worn {
     /// The mud under its line, and how wet it is.
     pub mud: f32,
     pub mud_wet: f32,
+    pub wheels: Wheels,
+}
+
+/// The wheels under a thing that throw what lies on it over it, in the frame's
+/// coordinates: behind each and over its tail most of all (pbr.wgsl
+/// `wheels_reach`). The default has none: all of it is as dirty.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Wheels {
+    /// The middle of the rearmost axle.
+    pub rear: [f32; 3],
+    /// How far before it the first one is.
+    pub base: f32,
+    /// The way it drives, a unit vector.
+    pub ahead: [f32; 3],
+    /// How far to either side of the middle they are.
+    pub half_track: f32,
+    /// Its own up, a unit vector.
+    pub up: [f32; 3],
+    /// Their radius; 0: it has none.
+    pub radius: f32,
 }
 
 impl InstanceFx {

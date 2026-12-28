@@ -566,7 +566,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   // from the AO map, whose crevices hold water and dust first.
   let ao_texel = ao_map(uv);
   var weathered: Weathered;
-  wear_own(in.look, in.tangent.w, in.moves, in.local_pos);
+  wear_own(in.look, in.tangent.w, in.moves, in.season.r, in.local_pos);
   if (ANALYTIC) {
     let standing = select(WEATHER_STANDS, WEATHER_MOVES, (in.moves & 1u) != 0u);
     let grad = analytic_weather_grad(dpx, dpy, standing);

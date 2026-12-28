@@ -214,3 +214,60 @@ fn mud_hides_a_clear_coat_and_what_shows_through_glass() {
         );
     }
 }
+
+/// What the wheels throw comes down behind them and on the tail, low, and
+/// leaves the nose nearly clean.
+#[test]
+#[ignore = "requires GPU"]
+fn a_cars_mud_lies_on_its_tail_and_not_on_its_nose() {
+    let desc = RenderDesc {
+        width: 192,
+        height: 144,
+        ..Default::default()
+    };
+    // How much light the upper and the lower half of the picture are off by from
+    // a clean one's, of a thing that drives along `ahead` (0: that has no wheels).
+    let drawn = |mud: f32, ahead: f32| {
+        let mut scene = ball(MaterialStyle::default());
+        scene.objects.instances[0].material = scene.add_standard_material(StandardMaterial {
+            color: Vec3::splat(0.02),
+            ..Default::default()
+        });
+        scene.frame.camera.exposure = Exposure::Manual { ev: 0.0 };
+        scene.objects.instances[0].fx.worn = 1;
+        scene.objects.worn = vec![og_render::Worn {
+            mud,
+            mud_line: 10.0,
+            wheels: og_render::Wheels {
+                rear: [0.0, -0.4, -0.3 * ahead],
+                base: 0.6,
+                ahead: [0.0, 0.0, ahead],
+                half_track: 0.4,
+                up: Vec3::Y.to_array(),
+                radius: 0.2 * ahead.abs(),
+            },
+            ..Default::default()
+        }];
+        render_to_rgba(&desc, &scene).expect("renders").pixels
+    };
+    let clean = drawn(0.0, 0.0);
+    let lies = |ahead: f32| {
+        let off = |(a, b): (&u8, &u8)| u64::from(a.abs_diff(*b));
+        let (muddy, half) = (drawn(0.7, ahead), clean.len() / 2);
+        let [over, under] = [0..half, half..clean.len()]
+            .map(|r| clean[r.clone()].iter().zip(&muddy[r]).map(off).sum::<u64>());
+        (over, under)
+    };
+    // The eye is on +z: it sees the tail of what drives away from it.
+    let (even, tail, nose) = (lies(0.0), lies(-1.0), lies(1.0));
+    assert!(tail.1 > 3 * nose.1, "tail {tail:?}, nose {nose:?}");
+    assert!(
+        2 * tail.1 > even.1,
+        "tail {tail:?}, without wheels {even:?}"
+    );
+    let share = |a: u64, b: u64| a as f64 / b as f64;
+    assert!(
+        share(tail.0, even.0) < 0.8 * share(tail.1, even.1),
+        "tail {tail:?}, without wheels {even:?}"
+    );
+}
