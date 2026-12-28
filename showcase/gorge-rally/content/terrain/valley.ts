@@ -1,11 +1,22 @@
 import { file, ref } from "@origingame/engine/author";
-import { LAKE, ROAD, ROAD_LINE, SIZE, SNOW, STREAM, WIND, WOODS } from "../../lib/route.ts";
+import { type Flat, LAKE, ROAD, ROAD_LINE, SIZE, SNOW, STREAM, WIND, WOODS } from "../../lib/route.ts";
 import { STAGE } from "../../lib/stage.ts";
 
 /** The terrain's layers, by what they are. */
 const TUSSOCK = 0, ROCK = 1, COBBLE = 2, TRACK = 3, WOOD = 4, SCREE = 5, RUT = 6, MUD = 7, LOOSE = 8, FIRN = 9, THAW = 10, SLUSH = 11, MIRE = 12, HEAP = 13;
 /** The stretch of road that is cut through the snow. */
 const SNOW_ROAD = ROAD_LINE.filter((p) => p.x < -225 && p.y < STAGE.snow + 12);
+/** The ditches either side of the road where the snow melts, and the four places they end. */
+const MELT = (() => {
+  const [at, reach] = STAGE.melt as [number, number, number], sides: [Flat[], Flat[]] = [[], []];
+  let along = 0;
+  ROAD_LINE.forEach((p, i) => {
+    const a = ROAD_LINE[i - 1] ?? p, b = ROAD_LINE[i + 1] ?? p, long = Math.hypot(b.x - a.x, b.y - a.y);
+    along += Math.hypot(p.x - a.x, p.y - a.y);
+    if (Math.abs(along - at) < reach + 6) [-5.4, 5.4].forEach((out, side) => sides[side]!.push({ x: p.x - ((b.y - a.y) / long) * out, y: p.y + ((b.x - a.x) / long) * out }));
+  });
+  return { sides, ends: sides.flatMap((side) => [side[0]!, side[side.length - 1]!]) };
+})();
 /** A layer of photographed ground, its height in its colour's alpha. */
 const ground = (name: string) => ({ albedo: ref(`base/ground/${name}`), normal: ref(`base/ground/${name}-normal`) });
 
@@ -24,8 +35,9 @@ export default file.terrain({
       ] },
       // Snow lies over the valley's head. Along its edge the wind and the thaw have left it in drifts, with turf and stones
       // bare between them, and a rotten crust round each.
-      ...([[THAW, 7], [FIRN, 2]] as const).map(([layer, falloff]) => ({
-        kind: "edit", mask: { areas: [{ kind: "polygon", points: SNOW }], falloff, breakup: { reach: 85, wavelength: 24, octaves: 5, stretch: 2.4, azimuth: WIND, seed: 5 } },
+      // Outside it lies the ground it has just left: sodden, bare, with the last of it in the hollows.
+      ...([[SLUSH, 3, 7], [THAW, 7, 0], [FIRN, 2, 0]] as const).map(([layer, falloff, out]) => ({
+        kind: "edit", mask: { areas: [{ kind: "polygon", points: SNOW.map((p) => ({ x: p.x, y: p.y + (p.y > -700 ? out : 0) })) }], falloff, breakup: { reach: 85, wavelength: 24, octaves: 5, stretch: 2.4, azimuth: WIND, seed: 5 } },
         edits: [{ kind: "paint", layer, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 2000 } }],
       }) as const),
       // Beside the road the snow lies as the plough and the wheels have thrown it.
@@ -39,11 +51,10 @@ export default file.terrain({
         surfaces: [
           { layer: MUD, from: STAGE.along.mud[0], to: STAGE.along.mud[1], fade: 14 },
           { layer: COBBLE, from: STAGE.along.ford[0], to: STAGE.along.ford[1], fade: 8 },
-          // The wheels have cut through the snow to the earth; the drifts lap back over the road's sides.
+          // The wheels have cut through the snow to the earth, and drag its mud out onto the gravel; the drifts lap back over the road's sides.
           { layer: SLUSH, parts: ["deck"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 26 },
-          { layer: MIRE, parts: ["rut"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 14 },
+          { layer: MIRE, parts: ["rut"], from: STAGE.along.slush[0] - 24, to: STAGE.along.slush[1], fade: 22 },
           { layer: HEAP, parts: ["berm", "verge"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], fade: 12 },
-          { layer: SLUSH, parts: ["berm"], from: STAGE.along.slush[0], to: STAGE.along.slush[1], share: 0.5, length: 9, fade: 6 },
         ],
         section: {
           under: "shaped", clearance: 0, cutSlope: 0.9, fillSlope: 0.4, reach: 12, round: 2.5,
@@ -57,6 +68,12 @@ export default file.terrain({
           ],
         },
       },
+      // The snow and the earth have slumped into the ditches, so what melts stands in pools and not in a channel.
+      {
+        kind: "edit", mask: { areas: MELT.sides.map((points) => ({ kind: "path", points, width: 1.6 }) as const), falloff: 1.4, breakup: { reach: 3.4, wavelength: 8, octaves: 3, seed: 31 } },
+        edits: [{ kind: "raise", amount: 0.3, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 2000 } }],
+      },
+      { kind: "edit", edits: MELT.ends.map((centre) => ({ kind: "raise", amount: 0.3, falloff: 3, area: { kind: "circle", centre, radius: 2.5 } }) as const) },
       {
         kind: "materials", moisture: { flow: 0.6, noise: 0.5 }, breakup: { wavelength: 24, octaves: 5 },
         rules: [

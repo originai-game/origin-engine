@@ -136,11 +136,17 @@ at_ford = int(np.argmin(np.hypot(line[:, 0] - fx, line[:, 1] - fz))); at_bog = i
 sill_ford = line_field(stream, np.array([[fx]]), np.array([[fz]]))[1][0, 0]
 dip = ease(30, 7, np.abs(steps - at_ford)); grade = grade * (1 - dip) + (sill_ford - 0.42) * dip
 sag = ease(70, br, np.abs(steps - at_bog)); grade = grade * (1 - sag) + blevel * sag
+# Under the edge of the snow it lies level, and what melts stands there.
+at_melt, br, mlevel = stage["melt"]
+sag = ease(32, br, np.abs(steps - at_melt)); grade = grade * (1 - sag) + mlevel * sag
 near_road, along = line_field(np.column_stack([line[::4], grade[::4]]), X, Z)
 bank = ease(15, 4.8, near_road + 2.2 * noise(X.shape, 26, 15, 3, 0.5) * ease(4, 9, near_road)) * inside
 h = h * (1 - bank) + along * bank
 # Along the bog the wheels have pushed the ground up into low ragged banks, which hold its water.
 h += ease(82, 62, np.hypot(X - bx, Z - bz)) * 0.3 * ease(4.5, 6.3, near_road + 1.1 * noise(X.shape, 7, 27, 3, 0.5))
+# Where the snow ends they have done the same, and its melt lies between.
+mx, mz = line[at_melt]
+h += ease(30, 20, np.hypot(X - mx, Z - mz)) * 0.4 * ease(3.6, 5.6, near_road + 1.6 * noise(X.shape, 6, 34, 3, 0.55))
 # The snow at the valley's head: a pack as deep as a knee in drifts, cut down to the road and banked along it.
 lies = ease(stage["snow"] + 22, stage["snow"] - 30, Z + 16 * noise(X.shape, 70, 21, 4, 0.5)) * inside
 # The wind has drawn it out into long low drifts, steep on the lee side.
