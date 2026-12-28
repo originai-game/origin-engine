@@ -1,8 +1,9 @@
 // What wheels, feet and bodies have pressed into a terrain's soft ground
 // (og_env::marks), after terrain_layers.wgsl. The renderer lays the marks
 // about the camera as words (terrain/marks.rs): a grid of blocks of cells,
-// each cell with the marks that touch it, oldest first. Every reader makes the ground's height from the same marks at its own point: the corner cache
-// the drawn surface (terrain_corners.wgsl), the lit pass and the prepass each
+// each cell with the marks that touch it, oldest first. Every reader makes the
+// ground's height from the same marks at its own point: the corner cache the
+// drawn surface (terrain_corners.wgsl), the lit pass and the prepass each
 // pixel's slope, so a tread is as fine as the pixels and nothing is stored at
 // a resolution.
 
@@ -207,17 +208,19 @@ fn ground_marks(p: vec3<f32>, footprint: f32, asks: u32) -> Marked {
     // join shows in nothing.
     let s = mix(sink.x, sink.y, at);
     let stands = size.w * s / max(deepest, 1e-4);
-    // Its walls stand steeply, softer where a pixel cannot show them. A deep
-    // mark's lean outwards (`flare`): its bed keeps its width, and no wall
-    // stands steeper than wet ground does. Its rim falls off over a few
-    // times its height.
-    let wall = max(clamp(0.6 * s, 0.005, 0.45 * hw), footprint);
-    let flare = max(0.6 * s - wall, 0.15 * wall);
+    // Its walls run as far out for their height as its ground stands steeply,
+    // softer where a pixel cannot show them. A deep mark's lean outwards
+    // (`flare`): its bed keeps its width. Its rim falls off over a few times
+    // its height.
+    let runs = f32(bits >> 24u) * (4.0 / 255.0) * s;
+    let wall = max(clamp(runs, 0.005, 0.45 * hw), footprint);
+    let flare = max(runs - wall, 0.15 * wall);
     let throws = clamp(5.0 * stands, 0.03, 0.5) + footprint;
     // How far lumps push its outline about. More, for their size, would
     // fold it into islands.
     let clods = f32((bits >> 16u) & 255u) / 1020.0;
-    let ragged = 0.5 * wall + 0.12 * throws + 1.2 * clods;
+    // Ground without lumps breaks off in none.
+    let ragged = min(0.5 * wall + 0.12 * throws + 1.2 * clods, 3.0 * clods);
     let x = e + (broad - 0.5) * min(ragged, 0.08) + (small - 0.5) * min(0.3 * ragged, 0.018);
     // Which way the tread slid here, along its way and across.
     let slides = unpack4x8snorm(made.w);

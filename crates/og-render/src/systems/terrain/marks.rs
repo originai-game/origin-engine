@@ -209,13 +209,16 @@ fn row(mark: &GroundMark) -> [u32; WORDS] {
     let deep = m.sink[0].max(m.sink[1]);
     let aside = |s: Vec2| s.dot(ahead.perp()).abs();
     let heap = (1.0 + 1.4 * aside(m.slide[0]).max(aside(m.slide[1])).min(1.0)).sqrt();
-    let flare = (0.6 * deep - 0.45 * m.half).max(0.09 * deep);
+    // How far its walls run out for their height: a smoothstep's steepest.
+    let runs = (1.3 / m.slope.clamp(15.0, 80.0).to_radians().tan()).min(4.0);
+    let flare = (runs * deep - 0.45 * m.half).max(0.15 * runs * deep);
     let beside = m.half + flare + (5.0 * m.rim).clamp(0.03, 0.5) * heap + 0.05;
     let bits = (m.tread.pattern & 3)
         | (u32::from(m.ends[0]) << 2)
         | (u32::from(m.ends[1]) << 3)
         | (((m.print.clamp(0.0, 1.0) * 255.0) as u32) << 8)
-        | (((m.clods.clamp(0.0, 0.25) * 1020.0) as u32) << 16);
+        | (((m.clods.clamp(0.0, 0.25) * 1020.0) as u32) << 16)
+        | (((runs * 63.75).round() as u32) << 24);
     let slides = m.slide.map(|s| {
         let one = |v: f32| u32::from((v.clamp(-1.0, 1.0) * 127.0).round() as i8 as u8);
         one(s.dot(ahead)) | one(s.dot(ahead.perp())) << 8
@@ -863,6 +866,7 @@ mod tests {
             slide: [Vec2::ZERO; 2],
             print: 0.5,
             clods: 0.05,
+            slope: 65.0,
             ends: [true; 2],
             laid: 0.0,
             recovery: 0.0,

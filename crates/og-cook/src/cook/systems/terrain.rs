@@ -215,6 +215,13 @@ pub(crate) fn terrain_dependencies(
     };
     let mut out = vec![format!("source={:016x}", terrain.hash)];
     out.extend(layer_files(&terrain.doc).map(|t| format!("{t}={}", named(known, provided, t))));
+    // A layer's ground may be its texture's.
+    let grounds = terrain
+        .doc
+        .layers
+        .iter()
+        .map(|(_, _, l)| (l.soft, l.pressed));
+    out.extend(grounds.map(|g| format!("{g:?}")));
     out.join("\n")
 }
 
@@ -298,8 +305,22 @@ pub(crate) struct TerrainDoc {
     pub layers: Vec<(Option<String>, Option<String>, og_render_data::TerrainLayer)>,
 }
 
+/// The ground a layer without a `ground` lies on for certain: the snow and the
+/// wet soil of a file.surface, `desc`.
+pub(crate) fn ground_of(desc: &og_api::wire::SurfaceDesc) -> Option<og_api::wire::TerrainGround> {
+    use og_api::wire::{SurfacePattern, TerrainGround};
+    match desc.pattern {
+        SurfacePattern::Snow => Some(TerrainGround::Snow),
+        SurfacePattern::Soil if desc.moisture >= 0.4 => Some(TerrainGround::Mud),
+        _ => None,
+    }
+}
+
+/// `ground_of` answers a layer texture's own [`ground_of`], if a file.surface
+/// makes it.
 pub(crate) fn declaration(
     input: crate::cook::source_schemas::procedural::terrain::TerrainInput,
+    ground_of: &dyn Fn(&str) -> Option<og_api::wire::TerrainGround>,
 ) -> Result<TerrainDoc, String> {
     use crate::cook::source_schemas::procedural::terrain::TerrainSource;
     let generate = input.generate.map(|d| d.0);
@@ -430,9 +451,10 @@ pub(crate) fn declaration(
             detail_strength,
             surface_tag
         );
-        if let Some(soft) = v.soft {
-            (layer.soft, layer.pressed) = og_generation::soft_ground(&soft.0);
-        }
+        let of_albedo = || ground_of(&v.albedo.as_ref()?.id);
+        let ground = v.ground.map(|g| g.0).or_else(of_albedo);
+        let soft = v.soft.map(|s| s.0).unwrap_or_default();
+        (layer.soft, layer.pressed) = og_generation::soft_ground(ground, &soft);
         layers.push((v.albedo.map(|r| r.id), v.normal.map(|r| r.id), layer));
     }
     let control = input.control.unwrap_or_default();
@@ -1583,6 +1605,7 @@ pub(crate) fn cook_terrain(
                 soft_recovery: l.soft.recovery,
                 soft_print: l.soft.print,
                 soft_clods: l.soft.clods,
+                soft_slope: l.soft.slope,
                 pressed_dark: l.pressed.dark,
                 pressed_gloss: l.pressed.gloss,
             }

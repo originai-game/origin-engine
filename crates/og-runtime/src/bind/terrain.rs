@@ -848,7 +848,7 @@ fn layer_texture(
 }
 
 fn layer_from_desc(rs: &RenderState, v: &TerrainLayerDesc) -> Result<TerrainLayer, String> {
-    let (soft, pressed) = og_generation::soft_ground(&v.soft);
+    let (soft, pressed) = og_generation::soft_ground(v.ground, &v.soft);
     Ok(TerrainLayer {
         soft,
         pressed,

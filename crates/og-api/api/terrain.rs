@@ -371,51 +371,63 @@ pub struct TerrainStampDesc {
     pub depth: f32,
 }
 
-/// Ground that gives: snow, mud, sand, loose dirt. Wheels, feet and bodies press it down by their weight over what they bear with, push a rim up beside them and leave a track that stays. An og.Vehicle's wheels stand in it as deep as they press, og.physics.sunk tells how deep a thing stands, og.physics.pressed how deep a point is; grip and drag are the game's. The marks are part of the world, saved and rolled back with it. The ground's collision surface stays where it is; the marks are drawn within og.Terrain's `displacementDistance` as ground really pressed down, and shaded beyond.
+/// What gives under what bears on it, for a terrain layer's `ground`: wheels, feet and bodies sink into it and leave their marks. Each has the depth, pressure, rim and look of its kind; the layer's `soft` (TerrainSoftDesc) changes them one by one.
+pub enum TerrainGround {
+    /// Settled snow, 0.24 m of it: a car's tyre sinks nearly through, a boot leaves a clear print, and what falls fills the marks.
+    snow,
+    /// Wet mud, 0.18 m: glossy, dark ruts with a high rim of lumps, their print blurred.
+    mud,
+    /// Loose dry sand, 0.1 m: shallow, rounded ruts whose sides have run in, low banks, and no more than a trace of a print.
+    sand,
+    /// Loose dirt over a packed bed, 0.08 m: two plain grooves, the stones shoved to their sides.
+    dirt,
+}
+
+/// How ground gives, in place of what its layer's `ground` (TerrainGround) says: name the ground there first, and write here only what this place has otherwise. A field left out takes the ground's own, or without a `ground` the value it names. Wheels, feet and bodies press it down by their weight over what they bear with, push a rim up beside them and leave a track that stays. An og.Vehicle's wheels stand in it as deep as they press, og.physics.sunk tells how deep a thing stands, og.physics.pressed how deep a point is; grip and drag are the game's. The marks are part of the world, saved and rolled back with it. The ground's collision surface stays where it is; the marks are drawn within og.Terrain's `displacementDistance` as ground really pressed down, and shaded beyond.
 #[og::desc]
 pub struct TerrainSoftDesc {
-    /// How thick the soft ground lies on hard ground: the deepest it is pressed. 0: it does not give.
+    /// How thick the soft ground lies on hard ground: the deepest it is pressed. 0: it does not give, whatever its ground. Without a `ground`: 0.
     #[og::min(0)]
     #[og::max(2)]
     #[og::unit(m)]
-    pub depth: f32,
-    /// The pressure that presses it all the way down, in kPa: fresh snow 20 to 60, mud 60 to 200, loose dirt 200 to 600. A boot bears with about 30 (standing on it whole), a car's tyre with 150 to 250. Less presses it by its share, sliding presses it up to twice as hard and digs on where it spins on the spot, and each further pass a little more.
-    #[og::default(150)]
+    pub depth: Option<f32>,
+    /// The pressure that presses it all the way down, in kPa: fresh snow 20 to 60, mud 60 to 200, loose dirt 200 to 600. A boot bears with about 30 (standing on it whole), a car's tyre with 150 to 250. Less presses it by its share, sliding presses it up to twice as hard and digs on where it spins on the spot, and each further pass a little more. Without a `ground`: 150.
     #[og::min(0.1)]
-    pub firmness: f32,
-    /// How high the rim beside a mark stands, as a share of its depth. It stands unevenly, broken in places, and higher on the side a tread slides to.
-    #[og::default(0.3)]
+    pub firmness: Option<f32>,
+    /// How high the rim beside a mark stands, as a share of its depth. It stands unevenly, broken in places, and higher on the side a tread slides to. Without a `ground`: 0.3.
     #[og::min(0)]
     #[og::max(2)]
     #[og::unit(ratio)]
-    pub rim: f32,
-    /// How long a mark takes to close again; 0: it stays. A world keeps 16384 marks (a wheel makes one about every 4 m), and the oldest fade as new ones need their room.
+    pub rim: Option<f32>,
+    /// How long a mark takes to close again; 0: it stays. A world keeps 16384 marks (a wheel makes one about every 4 m), and the oldest fade as new ones need their room. Without a `ground`: 0.
     #[og::min(0)]
     #[og::unit(s)]
-    pub recovery: f32,
-    /// How clearly it takes a tread's print: packed snow and damp silt 1, wet mud about 0.4 (blurred), loose dirt and gravel near 0 (two plain packed grooves, the stones shoved aside). A tread that slides smears its print whatever this is.
-    #[og::default(1)]
+    pub recovery: Option<f32>,
+    /// How clearly it takes a tread's print: packed snow and damp silt 1, wet mud about 0.4 (blurred), loose dirt and gravel near 0 (two plain packed grooves, the stones shoved aside). A tread that slides smears its print whatever this is. Without a `ground`: 1.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
-    pub print: f32,
-    /// How large the lumps are that it breaks into, which make the rim: powder 0.02, gravel 0.05, wet mud 0.12.
-    #[og::default(0.04)]
+    pub print: Option<f32>,
+    /// How large the lumps are that it breaks into, which make the rim: powder 0.02, gravel 0.05, wet mud 0.12. Without a `ground`: 0.04.
     #[og::min(0)]
     #[og::max(0.25)]
     #[og::unit(m)]
-    pub clods: f32,
-    /// How much darker pressed ground is than the ground beside it, as a share; below 0 brighter.
-    #[og::default(0.25)]
+    pub clods: Option<f32>,
+    /// How steeply a mark's walls stand in it at their steepest: snow, mud and damp earth hold about 65, dry sand and grain run out to 34. Without a `ground`: 65.
+    #[og::min(15)]
+    #[og::max(80)]
+    #[og::unit(deg)]
+    pub slope: Option<f32>,
+    /// How much darker pressed ground is than the ground beside it, as a share; below 0 brighter. Without a `ground`: 0.25.
     #[og::min(-1)]
     #[og::max(1)]
     #[og::unit(ratio)]
-    pub dark: f32,
-    /// How slick pressed ground is, most where it is pressed deep: 0 as the layer, 1 wet.
+    pub dark: Option<f32>,
+    /// How slick pressed ground is, most where it is pressed deep: 0 as the layer, 1 wet. Without a `ground`: 0.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
-    pub gloss: f32,
+    pub gloss: Option<f32>,
 }
 
 /// One material layer of a terrain: its look and the rules that place it. A layer shows where its control-map channel (1 without a map) times its slope band times its altitude band is high; the layers' weights are normalised.
@@ -537,7 +549,9 @@ pub struct TerrainLayerDesc {
     pub altitudeFade: f32,
     /// What the ground is made of where this layer weighs most: a contact, ray or shape cast that touches the terrain there answers this `surfaceTag` instead of the og.Collider's own. Where layers blend, the one og.terrain.sample's `layer` names, never a mix; a cliff drawn with a layer of its own answers that layer's. Paint, stamps and setLayer change it from the next tick. 0: the og.Collider's surfaceTag.
     pub surfaceTag: u32,
-    /// Whether the ground gives where this layer weighs most, and how.
+    /// Which ground that gives it is, if any: write it for every layer of snow, mud, sand or loose dirt, so that wheels, feet and bodies leave marks where it weighs most. Left out, it is hard ground (rock, turf, gravel, a road's deck) unless `soft` gives it a depth. og.terrain.layer answers what it came to in `soft`, and leaves this out.
+    pub ground: Option<TerrainGround>,
+    /// What of its `ground` is otherwise here, one by one; `soft: { depth: 0 }` keeps it hard.
     pub soft: TerrainSoftDesc,
 }
 

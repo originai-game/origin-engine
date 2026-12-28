@@ -1512,21 +1512,34 @@ pub fn sills(
 const SILL_DROP: f32 = 0.1;
 const SILL_SLOPE: f32 = 0.25;
 
-/// How a terrain layer's ground gives, and how what is pressed is drawn.
+/// How a terrain layer's ground gives, and how what is pressed is drawn: what
+/// `d` says, and for the rest what ground it is.
 pub fn soft_ground(
+    ground: Option<wire::TerrainGround>,
     d: &wire::TerrainSoftDesc,
 ) -> (og_render_data::SoftGround, og_render_data::PressedLook) {
+    use wire::TerrainGround as Ground;
+    // Depth, firmness, rim, print, clods, slope, dark, gloss.
+    let own = match ground {
+        Some(Ground::Snow) => [0.24, 230.0, 0.3, 1.0, 0.03, 65.0, 0.1, 0.12],
+        Some(Ground::Mud) => [0.18, 260.0, 0.5, 0.4, 0.12, 65.0, 0.4, 0.85],
+        Some(Ground::Sand) => [0.1, 200.0, 0.35, 0.15, 0.01, 34.0, 0.08, 0.0],
+        Some(Ground::Dirt) => [0.08, 330.0, 0.7, 0.06, 0.05, 65.0, 0.14, 0.0],
+        None => [0.0, 150.0, 0.3, 1.0, 0.04, 65.0, 0.25, 0.0],
+    };
+    let [depth, firmness, rim, print, clods, slope, dark, gloss] = own;
     let soft = og_render_data::SoftGround {
-        depth: d.depth.clamp(0.0, 2.0),
-        firmness: d.firmness.max(0.1),
-        rim: d.rim.clamp(0.0, 2.0),
-        recovery: d.recovery.max(0.0),
-        print: d.print.clamp(0.0, 1.0),
-        clods: d.clods.clamp(0.0, 0.25),
+        depth: d.depth.unwrap_or(depth).clamp(0.0, 2.0),
+        firmness: d.firmness.unwrap_or(firmness).max(0.1),
+        rim: d.rim.unwrap_or(rim).clamp(0.0, 2.0),
+        recovery: d.recovery.unwrap_or(0.0).max(0.0),
+        print: d.print.unwrap_or(print).clamp(0.0, 1.0),
+        clods: d.clods.unwrap_or(clods).clamp(0.0, 0.25),
+        slope: d.slope.unwrap_or(slope).clamp(15.0, 80.0),
     };
     let pressed = og_render_data::PressedLook {
-        dark: d.dark.clamp(-1.0, 1.0),
-        gloss: d.gloss.clamp(0.0, 1.0),
+        dark: d.dark.unwrap_or(dark).clamp(-1.0, 1.0),
+        gloss: d.gloss.unwrap_or(gloss).clamp(0.0, 1.0),
     };
     (soft, pressed)
 }
