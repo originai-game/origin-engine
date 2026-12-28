@@ -5,7 +5,7 @@ import { Surface } from "./ground.ts";
 import { must } from "./must.ts";
 import { Ride, WHEELS } from "./car.ts";
 
-const KINDS = ["dust", "stones", "mud", "slurry", "snow"] as const;
+const KINDS = ["dust", "stones", "mud", "slurry", "snow", "lumps"] as const;
 /** Turns an emitter's way, +Y, up and back from the wheel. */
 const BACK = quat.fromEuler({ x: -0.95, y: 0, z: 0 });
 
@@ -44,12 +44,12 @@ export const WheelEffects = defineSystem(
       const dusty = ride.surface === Surface.Grass ? 0.05 : 1;
       // Snow lays the dust. Out of slush a wheel digs some clods, and the snow it throws hides the rest.
       const snowy = ride.surface === Surface.Snow ? 1 : ride.surface === Surface.Slush ? 0.75 : 0, bare = snowy > 0 ? 0 : 1, half = ride.surface === Surface.Slush ? off * 0.16 : 0;
-      const amounts = { snow: off * snowy, dust: off * dry * dusty * bare, stones: off * dry * bare * Math.min(1, 0.25 + w.slip), mud: half + off * Math.max(0, wet * 1.4 - 0.4), slurry: off * (mire ? 0.7 + Math.min(0.3, depth * 4) : Math.max(0, wet - 0.6)) };
+      const amounts = { snow: off * snowy, lumps: off * snowy * Math.min(1, 0.35 + w.slip * 2), dust: off * dry * dusty * bare, stones: off * dry * bare * Math.min(1, 0.25 + w.slip), mud: half + off * Math.max(0, wet * 1.4 - 0.4), slurry: off * (mire ? 0.7 + Math.min(0.3, depth * 4) : Math.max(0, wet - 0.6)) };
       const foot = { x: w.position.x, y: w.position.y - 0.33, z: w.position.z };
       for (const kind of KINDS) {
         const e = world.find(`fx/${kind}/${WHEELS[i]!}`)!;
         must(world.set(e, og.Transform, { position: foot, quaternion: thrown }));
-        must(world.set(e, og.ParticleSystem, { emission: amounts[kind], opacity: kind === "dust" ? ride.haze : 1 }));
+        must(world.set(e, og.ParticleSystem, { emission: amounts[kind], opacity: kind === "dust" ? ride.haze : kind === "snow" ? Math.min(1, 0.4 + speed / 16) : 1 }));
       }
     });
   },
