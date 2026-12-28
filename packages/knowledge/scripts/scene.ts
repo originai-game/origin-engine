@@ -77,7 +77,7 @@ export const SCENE_3D = [
     show: "how many, how each differs in build, age and dress, what each is doing with what, whom they look at; what the weather has done to them",
     things: {
       person: { seen: "a person: build, face, hair and dress", use: ["file:model/human", "og.groom.create"] },
-      acts: { seen: "what they do: walk, carry, pull, sit, talk", use: ["og.anim.libraryClip", "og.AnimationGraph", "og.BoneAttachment"] },
+      acts: { seen: "what they do: walk, carry, pull, sit, talk (og api show humanoid-motion; og inspect move)", use: ["file:move", "og.anim.libraryClip", "og.AnimationGraph", "og.BoneAttachment"] },
       reach: { seen: "a hand reaching a handle (on a separate chain entity)", use: ["og.IkChain"], write: "world.insert(chain, og.IkChain, { skeleton: person, bone: handName, target: handlePosition })" },
       many: { seen: "many of them, going about without walking into each other", use: ["og.CrowdAnimation", "og.Crowd", "og.NavAgent"], write: "og api show og.Crowd", unasked: "build, shade and stride vary per member; `variation: 0` for identical copies" },
       animals: { seen: "animals, on the ground, in the air, in the water", use: ["file:model/creature", "og.Gait", "og.Stroke"] },

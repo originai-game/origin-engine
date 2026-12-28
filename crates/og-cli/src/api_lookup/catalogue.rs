@@ -236,6 +236,29 @@ Use bind POSITION coordinates. Each fraction transfers that share of the parent'
 Relaxation uses the detected rig. Smoothing crosses UV seams within each primitive. Decimate from a source without MSFT_lod. GLB output keeps LOD0, skins, clips and materials. Use up to seven decreasing fractions of LOD0 (optional leading 1), or `--ratio 0.5 --lods 2` for half and quarter. Targets may stall under `--max-error` (fraction of mesh extent, default 0.05); dense opaque meshes can gain a final distance level. Import the GLB without lods, smoothNormals or relaxSkin.
 
 `lods` counts triangles once per mesh and reports the largest bidirectional corner-to-surface distance against LOD0 in mesh-local units. `parts` separates primitive errors from `statedError` used for selection (including leaf coverage and texture footprint). `skin` reports bind-joint stress poses. For external motion, declare `animation.libraries` with `relaxSkin: true` at import so the solver sees the retargeted poses. Export the model and use `og inspect model FILE --clip NAME`: `stretchedTriangleIds` lists each frame's failing triangles per part; `triangle` is the largest stretch ratio even on a tiny edge."#));
+    out.push(entry("commands", "humanoid-motion", r#"Author a gesture with `file.move`. For a walk cycle, blend captured clips with `og.AnimationGraph` and `gait: true` for automatic foot locks. Measure foot sliding with `og inspect move`.
+
+Also known as: gesture, wave, keyframe, carry a box, walk cycle, foot sliding, hand animation, file.move, joint limits
+
+```ts
+// content/moves/wave.ts
+import { file } from '@origingame/engine/author';
+export default file.move({ name: 'Wave', ticks: 90, stance: 'Idle_Loop',
+  hands: { right: { keys: [
+    { tick: 0, values: [-0.29, 0.92, -0.19] },
+    { tick: 22, values: [-0.37, 1.61, 0.16] },
+    { tick: 32, values: [-0.54, 1.63, 0.16] },
+    { tick: 44, values: [-0.27, 1.67, 0.16] },
+    { tick: 56, values: [-0.54, 1.63, 0.16] },
+    { tick: 68, values: [-0.27, 1.67, 0.16] },
+    { tick: 90, values: [-0.29, 0.92, -0.19] },
+  ] } },
+});
+```
+
+Add `moves: [ref('base/moves/wave')]` to the model import's `animation`. Play `Wave` like any clip. Use the model's idle clip for `stance` and its wrist positions in model metres (here a +Z facing adult, right at −X). For a box, key both `hands.left` and `hands.right` on opposite sides at the same ticks. `center` shifts the hips. `assist` tunes the automatic follow-through. For a weapon attack see `move-inspection`.
+
+Run `og inspect move models/actor --clip Wave` for planted slip, joint range excess, largest local single-tick change and end-to-start seam by bone and tick. Captured clips are measured unchanged. For live gait use actual speed in m/s; an explicit `og.FootLock` overrides one foot."#));
     out.push(entry("commands", "move-inspection", r#"Measure an attack clip before wiring it to og.AttackMove windows. `og inspect move` tracks a cooked model's clip at each 60 Hz tick, as the game plays it.
 
 Also known as: attack animation facts, strike window, swing speed, foot slide, hit frame, weapon trail timing, author an attack, file.move, weapon path to animation, IK bake, keyframe easing, auto tangents, twist bones, candy wrapper wrist
