@@ -468,7 +468,9 @@ impl Renderer {
             .try_view(GraphTarget::LinDepth)
             .unwrap_or(&self.post.far_depth);
         self.paint.set_scene_depth(&self.device, Some(depth));
+        stages.end("graph targets");
         let surface_frame = self.acquire_surface_frame(target, cw.cull.gpu_cull)?;
+        stages.end("acquire surface");
         self.update_fx_groups(
             scene,
             fx.effects.ao_target || fx.effects.contact,
