@@ -1918,6 +1918,8 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
         assert!(og_engine_advance(early, 1).ok);
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
+    // The garment joins the world on the tick after its group lands.
+    assert!(og_engine_advance(early, 1).ok);
     assert!(og_engine_frame(early, 0.).ok);
     assert!(cloth.borrow().as_ref().unwrap().visual.is_some());
     assert!(og_engine_destroy(early));
