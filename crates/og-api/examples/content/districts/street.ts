@@ -2,10 +2,10 @@ import { file, ref } from "@origingame/engine/author";
 
 // Two streets of a town, meeting: a roadway between kerbs and pavements, and
 // along them lots a house wide, each built up to the pavement and to its
-// neighbours. A street runs straight across every block it parts: one that
-// bends or ends inside a block leaves it whole. Four kinds of house share the
-// lots by `weight`; the walls, roof and paint of each are its own draw from
-// base/materials/street. A lot too narrow for a rule takes one of the others.
+// neighbours. A street may bend or end inside a block: the lots follow it round
+// the bend. Four kinds of house share the lots by `weight`; the walls, roof and
+// paint of each are its own draw from base/materials/street. A lot too narrow
+// for a rule takes one of the others.
 const frame = {
   frame: 0.07, frameDepth: 0.1, inset: 0.12, bar: 0.035,
   lintel: { height: 0.2, projection: 0.05, overhang: 0.12 }, canopy: null,
@@ -51,7 +51,7 @@ export default file.district({
     kerb: 0.14,
     streets: [
       { name: "high-street", points: [[-52, -4], [52, 4]], width: 7, sidewalk: 2.6 },
-      { name: "mill-lane", points: [[12, 1], [14, 40]], width: 5, sidewalk: 1.8 },
+      { name: "mill-lane", points: [[12, 1], [14, 17], [24, 40]], width: 5, sidewalk: 1.8 },
     ],
   },
   lots: { width: [7, 11], depth: [11, 14] },

@@ -46,6 +46,9 @@ pub enum Region {
 #[serde(deny_unknown_fields)]
 pub struct Street {
     pub name: Option<String>,
+    /// Its centre line. It may bend and end inside a block: the lots follow
+    /// it. A bend too tight for the street's width is an error naming the
+    /// place.
     #[schemars(extend("x-og-unit" = "m"))]
     pub points: Vec<[f64; 2]>,
     #[schemars(extend("x-og-unit" = "m"))]
