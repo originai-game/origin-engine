@@ -139,8 +139,8 @@ fn shore_beach(xz: vec2<f32>, area: vec4<f32>) -> vec2<f32> {
   return mix(a, b, f.y);
 }
 
-// How soaked a shore's damp band is (a porous surface's albedo times mix(1, 0.3, it): damp sand about half as bright
-// as dry); under the water and the swash's film it is soaked through.
+// How soaked a shore's damp band is, as a share of the way from dry to under a film of water (damp sand about three
+// quarters as bright as dry); under the water and the swash's film it is soaked through.
 const SHORE_SOAK: f32 = 0.7;
 // The damp sand's height over the swash's film's (water/shore.rs DAMP_OVER_FILM).
 const SHORE_DAMP_OVER_FILM: f32 = 2.0;
