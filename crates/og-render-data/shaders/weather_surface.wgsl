@@ -533,6 +533,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     o.s.roughness = mix(o.s.roughness, min(o.s.roughness, 0.12), streak * sealed * mix(0.6, 1.0, runoff));
   }
   // A shore is soaked by swash independently of the rain. It feeds neither drying patches nor wall runoff.
+  var rained = wet;
   wet = max(wet, surf_wet * (1.0 - snow));
 //#hook weather_seep_wet
 
@@ -583,6 +584,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     deep = broad * fill;
     shore = lapped * fill;
     wet = max(wet, shore * w.x);
+    rained = max(rained, shore * w.x);
   }
 
   // (The surface's f0 is kept where the water and snow leave it: a
@@ -610,9 +612,12 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   let m1 = mix(0.5, weather_noise(q * 23.0 + 5.0), 1.0 - smoothstep(0.01, 0.022, footprint));
   let m2 = mix(0.5, weather_noise(q * 67.0 + 9.0), 1.0 - smoothstep(0.004, 0.008, footprint));
   let mottle = smoothstep(0.3, 0.7, m1 * 0.6 + m2 * 0.4);
-  // (A shore is soaked through: its sand is not drying in patches.)
-  let soaked = max(wet * mix(1.0, mix(0.3, 1.0, mottle), drained * (1.0 - puddle)), surf_wet * (1.0 - snow));
-  o.s.albedo *= mix(1.0, 0.3, soaked * porosity);
+  let soaked = rained * mix(1.0, mix(0.3, 1.0, mottle), drained * (1.0 - puddle));
+  // A shore is soaked through, not in patches, and what lies there is sand and silt whose grains the water parts: it
+  // is as dark as the film over it makes it, which throws some of the light the ground sends back down on it again
+  // (Angstrom 1925, by water's index squared). Silt beside the water it muddies stays of a colour with it.
+  let filmed = o.s.albedo / mix(vec3<f32>(1.777), vec3<f32>(1.0), o.s.albedo);
+  o.s.albedo = min(o.s.albedo * mix(1.0, 0.3, soaked * porosity), mix(o.s.albedo, filmed, surf_wet * (1.0 - snow) * porosity));
   o.s.roughness = mix(o.s.roughness, max(o.s.roughness * 0.5, 0.1), wet * wet * (1.0 - porosity));
   o.s.roughness = mix(o.s.roughness, max(o.s.roughness * 0.75, 0.4), wet * wet * porosity);
   // In the rain the pores are full and a film of water runs over the
