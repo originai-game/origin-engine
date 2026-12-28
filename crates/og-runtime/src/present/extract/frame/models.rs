@@ -131,7 +131,7 @@ pub(super) fn models(
                     // A lightmapped model keeps still: its light was baked where it stands.
                     let sway = match lightmapped {
                         Some(_) => 0.0,
-                        None => num(&sway, 0.0).max(0.0),
+                        None => rs.sway.of(asset, num(&sway, -1.0), rs.fx.lifelike),
                     };
                     let source = lightmapped.or_else(|| models.get(&asset))?;
                     let mut parts = std::borrow::Cow::Borrowed(source);
@@ -574,7 +574,7 @@ pub(super) fn models(
                     transform: m,
                     cast_shadows: look.cast,
                     sway,
-                    top: rs.sway.tops.get(&asset).copied().unwrap_or(0.0),
+                    top: rs.sway.models.get(&asset).map_or(0.0, |m| m.top),
                     reveal: look.fx.reveal,
                     fade_out: look.fx.fade_out,
                     foliage,
