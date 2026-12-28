@@ -98,6 +98,8 @@ pub struct Material {
     #[schemars(range(min = 0, max = 1))]
     pub stains: Option<f64>,
     #[schemars(range(min = 0, max = 1))]
+    pub scuffs: Option<f64>,
+    #[schemars(range(min = 0, max = 1))]
     pub stochastic: Option<f64>,
 }
 
@@ -132,6 +134,10 @@ pub struct LibraryMaterial {
     #[schemars(extend("items" = {"type":"number", "exclusiveMinimum":0}, "x-og-unit" = "m"))]
     pub tile: Option<[f64; 2]>,
     pub vary: Option<Variation>,
+    /// How many years show on a plaster wall (see `surface`): 1 as left out,
+    /// 0 a new coat, clean and whole.
+    #[schemars(range(min = 0, max = 1))]
+    pub wear: Option<f64>,
     #[schemars(length(min = 1))]
     pub brief: Option<String>,
     /// Explicit image-map preparation input, not a TS executor or runtime handle.
@@ -151,6 +157,15 @@ pub struct LibraryMaterial {
     pub roughness_range: Option<[f64; 2]>,
     pub occlusion: Option<Occlusion>,
     /// glTF material fields shared with authored models and fracture surfaces.
+    /// One that covers `wall`, opaque, not metal and naming no map, is
+    /// plaster, and needs nothing but its colour. The cook gives it a normal
+    /// and a roughness map of trowelled render (og.procgen.surface's
+    /// plaster), one repeat a `tile` (2.4 m left out), as strong as
+    /// `normalScale` (0: flat), and by `wear` the marks of its years: damp
+    /// climbing from the ground (`grime`), knocks at its foot (`scuffs`),
+    /// rain runs under sills, courses and eaves (`stains`), no two houses
+    /// alike (`vary`). Any of these fields given is taken as given. A map,
+    /// `brief` or `generate` of its own replaces it all.
     pub surface: Material,
 }
 
