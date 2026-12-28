@@ -38,8 +38,11 @@ pub enum WaterMedium {
     River,
     /// Glacial melt: rock flour scatters it a milky turquoise.
     Glacial,
-    /// A swamp or a muddy pool.
+    /// A swamp: dark, green with algae and dissolved matter.
     Murky,
+    /// A churned puddle: brown with silt and clay, opaque within a few
+    /// centimetres.
+    Muddy,
 }
 
 impl WaterMedium {
@@ -59,6 +62,10 @@ impl WaterMedium {
             WaterMedium::Glacial => ([0.232, 0.075, 0.071], [2.9, 3.0, 3.3]),
             // A lake overgrown with algae (2.77 /m; Ficek et al. 2012), 20 g/m³.
             WaterMedium::Murky => ([0.61, 0.84, 3.4], [9.6, 10.0, 11.1]),
+            // 500 g/m³ of soil that absorbs 0.04 m² a gram at 440 nm (Babin et
+            // al. 2003), but falling only by 0.007 a nanometre: dark loam, no
+            // yellow clay.
+            WaterMedium::Muddy => ([6.5, 9.3, 18.6], [239.0, 250.0, 276.0]),
         };
         WaterOptics {
             absorption: Vec3::from(a),

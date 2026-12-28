@@ -62,6 +62,7 @@ fn medium(medium: wire::WaterMedium, form: WaterMedium) -> WaterMedium {
         wire::WaterMedium::River => WaterMedium::River,
         wire::WaterMedium::Glacial => WaterMedium::Glacial,
         wire::WaterMedium::Murky => WaterMedium::Murky,
+        wire::WaterMedium::Muddy => WaterMedium::Muddy,
     }
 }
 
