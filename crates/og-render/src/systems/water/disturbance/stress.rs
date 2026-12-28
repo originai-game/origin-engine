@@ -120,6 +120,7 @@ fn wind_stress_tracks_the_motor_only_where_it_reaches_water() {
     let sample = |motors: &[WindMotor]| {
         let frame = DisturbFrame {
             bodies: &bodies,
+            parted: &Default::default(),
             camera: &camera,
             motors,
             origin: Vec3::ZERO,

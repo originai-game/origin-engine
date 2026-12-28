@@ -359,6 +359,7 @@ impl WaterRenderer {
             queue,
             &DisturbFrame {
                 bodies,
+                parted: &self.parted,
                 side: quality.disturbance,
                 camera,
                 origin,
