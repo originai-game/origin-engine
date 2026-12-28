@@ -136,7 +136,7 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
     let dpx = world_dx(in.world_pos);
     let dpy = world_dy(in.world_pos);
     let footprint = length(dpx) + length(dpy);
-    let aged = material_wear(surface, in.uv, geo_n, in.world_pos, footprint);
+    let aged = material_wear(surface, in.uv, in.color.a, geo_n, in.world_pos, footprint);
     metalness = aged.metallic;
     roughness = aged.roughness;
     let wet = wet_decal_gloss_grad(in.clip.xy, in.world_pos, n, geo_n, clamp(roughness, 0.04, 1.0), dpx, dpy);

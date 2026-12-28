@@ -93,6 +93,7 @@ pub(crate) fn material(
     set!(grimeColor, rgb("grimeColor", &t.grime_color));
     set!(grimeHeight, num("grimeHeight", t.grime_height));
     set!(stains, num("stains", t.stains));
+    set!(scuffs, num("scuffs", t.scuffs));
     set!(stochastic, num("stochastic", t.stochastic));
     set!(wireframeAngle, num("wireframeAngle", t.wireframe_angle));
     set!(wireframeColor, rgb("wireframeColor", &t.wireframe_color));

@@ -922,7 +922,8 @@ impl Renderer {
                     && gpu.physical.is_none()
                     && !gpu.effects
                     && !gpu.outline
-                    && !(material.grime > 0.0 && material.grimeHeight > 0.0)
+                    && !((material.grime > 0.0 || material.scuffs > 0.0)
+                        && material.grimeHeight > 0.0)
                     && !(scene.look.stylise.material.surface_on()
                         && material.unlit == 0
                         && material.styled != 0)

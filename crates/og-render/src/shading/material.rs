@@ -37,7 +37,8 @@ pub(crate) struct MaterialUniform {
     pub coat: [f32; 4],
     /// rgb: ground dirt colour; w: ground dirt amount.
     pub grime: [f32; 4],
-    /// x: grime fade height (m), y: dry stains, z: stochastic tiling, w:
+    /// x: grime fade height (m), y: dry stains and twice the 64ths of the
+    /// scuffs, z: stochastic tiling, w:
     /// the share of the light a transmissive material's shadow lets
     /// through past its faces' reflection (its transmission; 0 for any
     /// other).
@@ -275,7 +276,8 @@ pub(crate) fn uniform(m: &StandardMaterial, normal_encoding: NormalEncoding) -> 
         ],
         variation: [
             m.grimeHeight.max(0.0),
-            m.stains.clamp(0.0, 1.0),
+            // (material_wear.wgsl.)
+            m.stains.clamp(0.0, 1.0) + 2.0 * (m.scuffs.clamp(0.0, 1.0) * 64.0).round(),
             if m.draws_array_maps() {
                 0.0
             } else {

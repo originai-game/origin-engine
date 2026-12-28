@@ -104,12 +104,16 @@ pub(crate) fn material(
     let snow = d.snow.unwrap_or(0.0);
     let grime = d.grime.unwrap_or(0.0);
     let stains = d.stains.unwrap_or(0.0);
+    let scuffs = d.scuffs.unwrap_or(0.0);
     let stochastic = d.stochastic.unwrap_or(0.0);
-    if snow > 0.0 || grime > 0.0 || stains > 0.0 || stochastic > 0.0 {
+    if [snow, grime, stains, scuffs, stochastic]
+        .iter()
+        .any(|v| *v > 0.0)
+    {
         if !m["extras"].is_object() {
             m["extras"] = serde_json::json!({});
         }
-        m["extras"]["ogVariation"] = serde_json::json!({"snow":snow,"grime":grime,"grimeColor":d.grime_color.unwrap_or([0.0;3]),"grimeHeight":d.grime_height.unwrap_or(0.0),"stains":stains,"stochastic":stochastic});
+        m["extras"]["ogVariation"] = serde_json::json!({"snow":snow,"grime":grime,"grimeColor":d.grime_color.unwrap_or([0.0;3]),"grimeHeight":d.grime_height.unwrap_or(0.0),"stains":stains,"scuffs":scuffs,"stochastic":stochastic});
     }
     let mut living = serde_json::Map::new();
     for (key, value) in [

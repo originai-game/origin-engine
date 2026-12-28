@@ -183,10 +183,10 @@ pub fn uv_plan(src: &GltfSource) -> UvPlan {
     let mut baked: Vec<Option<UvTransform>> = mats.iter().map(MaterialUv::common).collect();
     // Ground-up aging reads the original metric v, not a texture's transformed v.
     for (i, transform) in baked.iter_mut().enumerate() {
-        if json["materials"][i]["extras"]["ogVariation"]["grime"]
-            .as_f64()
-            .unwrap_or(0.0)
-            > 0.0
+        let aged = &json["materials"][i]["extras"]["ogVariation"];
+        if ["grime", "scuffs"]
+            .iter()
+            .any(|k| aged[*k].as_f64().unwrap_or(0.0) > 0.0)
         {
             *transform = None;
         }

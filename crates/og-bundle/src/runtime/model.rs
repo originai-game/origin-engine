@@ -323,6 +323,7 @@ pub struct CookedMaterial {
     pub grime_color: [f32; 3],
     pub grime_height: f32,
     pub stains: f32,
+    pub scuffs: f32,
     pub stochastic: f32,
     /// Skin, hair and eyes (`extras.ogMaterial`).
     pub surface: SurfaceExtras,
@@ -350,6 +351,7 @@ impl CookedMaterial {
             || self.detail_normal.is_some()
             || self.grime > 0.0
             || self.stains > 0.0
+            || self.scuffs > 0.0
             || self.stochastic > 0.0
             || self.uv_transforms.iter().any(|t| !t.is_identity())
     }
@@ -1047,6 +1049,7 @@ impl CookedModel {
                 grime_color: [m.grime_r, m.grime_g, m.grime_b],
                 grime_height: m.grime_height,
                 stains: m.stains,
+                scuffs: m.scuffs,
                 stochastic: m.stochastic,
                 surface: SurfaceExtras {
                     subsurface: m.subsurface,
@@ -1411,6 +1414,7 @@ impl CookedModel {
         m.grimeColor = glam::Vec3::from(c.grime_color);
         m.grimeHeight = c.grime_height;
         m.stains = c.stains;
+        m.scuffs = c.scuffs;
         m.stochastic = c.stochastic;
         c.surface.apply(&mut m);
         if let Some(d) = c.detail_normal
