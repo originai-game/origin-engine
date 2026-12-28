@@ -1059,12 +1059,10 @@ impl GiScene {
             self.levels.insert(*s, level);
             self.slots.insert(*s, slot);
         }
-        let objects = self.last_placed.len().min(self.objects());
-        let before = self.last_placed[..objects].to_vec();
         self.last_placed.clear();
         self.last_placed.extend_from_slice(placed);
         self.last_colors.clone_from(&self.colors);
-        self.lay_top(&before);
+        self.lay_top();
     }
 
     /// Whether the map of `material`, laid by `uv`, has always been laid so.

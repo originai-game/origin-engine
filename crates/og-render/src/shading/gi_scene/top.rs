@@ -131,11 +131,6 @@ pub(super) struct Top {
 }
 
 impl GiScene {
-    /// How many of [`GiScene::last_placed`], the first, are objects.
-    pub(super) fn objects(&self) -> usize {
-        self.top.objects
-    }
-
     /// Whether the next standing tree is being built.
     pub fn making(&self) -> bool {
         self.top.making.is_some()
@@ -189,15 +184,18 @@ impl GiScene {
     }
 
     /// The top level over `self.last_placed`, just changed, whose bottom
-    /// levels all have their slots. `before`: the objects it was over.
-    pub(super) fn lay_top(&mut self, before: &[Placed]) {
+    /// levels all have their slots.
+    pub(super) fn lay_top(&mut self) {
         let n = self.last_placed.len();
-        let ages: FxHashMap<u64, u32> = (before.iter().map(key))
+        // The objects before stood first among what was placed.
+        let ages: ByKey<u32> = (self.top.keys.iter().copied())
             .zip(self.top.age.iter().copied())
             .collect();
         self.top.objects = n - self.standing.min(n);
-        self.top.age = (self.last_placed[..self.top.objects].iter())
-            .map(|p| ages.get(&key(p)).map_or(0, |age| age.saturating_add(1)))
+        self.top.keys.clear();
+        self.top.keys.extend(self.last_placed.iter().map(key));
+        self.top.age = (self.top.keys[..self.top.objects].iter())
+            .map(|key| ages.get(key).map_or(0, |age| age.saturating_add(1)))
             .collect();
         self.claim();
         let free: usize = self.room.free.iter().map(|f| f.1).sum();
@@ -417,8 +415,6 @@ impl GiScene {
     fn claim(&mut self) {
         self.top.at.clear();
         self.top.at.resize(self.last_placed.len(), 0);
-        self.top.keys.clear();
-        self.top.keys.extend(self.last_placed.iter().map(key));
         let Some(mut s) = self.top.standing.take() else {
             return;
         };
