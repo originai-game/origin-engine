@@ -3,6 +3,7 @@ import { file, ref } from "@origingame/engine/author";
 // Two metres of a dry stone wall, along +Z: courses of field stones, no two of
 // a size, each over a joint of the course below, about a core of small stuff
 // that lets no light through.
+// Also known as: stone wall, dry stone wall, field wall, garden wall.
 const spot = (n: number) => { const s = Math.sin(n * 12.9898) * 43758.5453; return s - Math.floor(s) - 0.5; };
 const lay = (courses: number[]) => courses.flatMap((c) => {
   const count = 5 + c % 3, top = c === 4;

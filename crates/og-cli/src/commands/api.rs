@@ -285,6 +285,23 @@ fn extend_reference_entries(
     let runtime_ui = crate::ui_components::runtime(root)?;
     let playtest = crate::ui_components::playtest(root)?;
     let mut extra = crate::api_lookup::catalogue::entries(root, entries)?;
+    // Each is found by what it makes, too: a wall's stones are not what the
+    // page of its file kind is about.
+    extra.extend(examples.iter().map(|e| {
+        let (known, about): (Vec<&str>, Vec<&str>) = (e.source.lines())
+            .skip_while(|l| !l.starts_with("//"))
+            .map_while(|l| l.strip_prefix("//"))
+            .map(str::trim)
+            .partition(|l| l.starts_with(og_idl::search::ALSO_KNOWN_AS));
+        let page = format!(
+            "{}\n\n{}\n\nWritten with `file:{}`.\n\n{}",
+            about.join(" "),
+            known.join("\n"),
+            e.factory,
+            e.text
+        );
+        crate::api_lookup::catalogue::entry("example", &format!("example:{}", e.name), &page)
+    }));
     extra.push(Entry {
         name: "ogMaterial".into(), kind: "member".into(), module: "reference".into(),
         summary: "Set skin, hair, iris, thin-hair and car paint shading and a detail normal map in a glTF material's extras.ogMaterial.".into(),
@@ -551,9 +568,10 @@ fn animation_entries(root: &Path) -> Result<Vec<og_idl::search::Entry>, String> 
 /// The worked examples' project: its content files and the game that draws the valley.
 const EXAMPLES_DIR: &str = "crates/og-api/examples";
 
-/// One worked example: the factory its file declares, its source, and the
-/// section `og api show` prints for it.
+/// One worked example: its place in the project, the factory its file
+/// declares, its source, and the section `og api show` prints for it.
 struct Example {
+    name: String,
     factory: String,
     source: String,
     text: String,
@@ -655,6 +673,7 @@ fn cooked_examples(dir: &Path) -> Result<Vec<Example>, String> {
             format!("read by the cook of {}", readers.join(", "))
         };
         out.push(Example {
+            name: entry.id.strip_prefix("base/").unwrap_or(&entry.id).into(),
             factory: entry.factory.clone(),
             text: format!(
                 "#### Example: `{}`\n\nA worked example `og api gen` cooks: `{}` ({}, {cooked}).\n\n```ts\n{}\n```\n\n",
@@ -669,8 +688,12 @@ fn cooked_examples(dir: &Path) -> Result<Vec<Example>, String> {
     let source =
         std::fs::read_to_string(dir.join("src/main.ts")).map_err(|e| fail(e.to_string()))?;
     out.push(Example {
+        name: "src/main".into(),
         factory: "terrain".into(),
-        text: format!("#### Example: `src/main.ts`\n\nDraw the valley, its river, meadow and woods.\n\n```ts\n{}\n```\n\n", source.trim_end()),
+        text: format!(
+            "#### Example: `src/main.ts`\n\n```ts\n{}\n```\n\n",
+            source.trim_end()
+        ),
         source,
     });
     Ok(out)
