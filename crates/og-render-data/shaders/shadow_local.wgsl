@@ -97,7 +97,7 @@ fn tile_shadow(t: ShadowTile, source: vec3<f32>, size: f32, p: vec3<f32>, n: vec
     let middles = LOCAL_BAND_MIDDLES * dist;
     let spread = size * middles / max(vec4<f32>(dist) - middles, vec4<f32>(1e-3));
     let radius = clamp(spread / texel, vec4<f32>(1.0), vec4<f32>(LOCAL_MAX_PENUMBRA));
-    return shadow_layered(r, a.uv, refs, radius, 4u, turn);
+    return shadow_layered(r, a.uv, refs, radius, 4u, turn, vec2<f32>(0.0));
 //#else
 //#hook shadow_local_pcss
 //#endif

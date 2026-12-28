@@ -80,6 +80,21 @@ fn cascade_at(c: u32, p: vec3<f32>, n: vec3<f32>, n_dot_l: f32) -> CascadeAt {
   return o;
 }
 
+// How far a lit surface's tent (three texels across) is drawn out across
+// the map (uv), for a receiver of normal `n` at `n_dot_l` to the sun. A
+// surface the sun grazes stretches a texel by 1 / n_dot_l the way it leans,
+// and the steps of a caster's edge with it, into teeth; so the tent is drawn
+// out as many times the other way, to cover as much of the surface each way.
+// That way the surface's depth does not change, so it needs no more bias.
+// None down to 30 degrees of sun, whole from 20, at most 6 texels (the
+// tents still meet).
+fn cascade_along(c: u32, n: vec3<f32>, n_dot_l: f32) -> vec2<f32> {
+  if (n_dot_l >= 0.5) { return vec2<f32>(0.0); }
+  let leans = (frame.cascade_view_proj[c] * vec4<f32>(n, 0.0)).xy;
+  let texels = min(3.0 / max(n_dot_l, 1e-3) - 3.0, 6.0) * (1.0 - smoothstep(0.35, 0.5, n_dot_l));
+  return normalize(vec2<f32>(leans.y, leans.x)) * texels * shadow_texel();
+}
+
 // The sun's layered filter's bands (shadow_filter.wgsl shadow_layered):
 // blockers within 35 cm of the receiver, to 2.5 m, and beyond, each
 // spread over the penumbra the sun's disc (frame.shadow.x: the tangent of
@@ -98,17 +113,18 @@ fn cascade_sample(c: u32, p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) 
   let r = cascade_rect(c);
   if (!wide) { return shadow_read(r, at.uv, at.depth); }
   let kind = OG_SHADOW_FILTER;
+  let along = cascade_along(c, n, n_dot_l);
   var lit: f32;
   if (kind == SHADOW_LAYERED) {
 //#if !SHADOW_PCSS
     let refs = vec3<f32>(at.depth, at.depth - SUN_BANDS * at.per_metre);
     let radius = clamp(frame.shadow.x * SUN_BAND_MIDDLES / at.texel, vec3<f32>(1.0), vec3<f32>(24.0));
-    lit = shadow_layered(r, at.uv, vec4<f32>(refs, 0.0), vec4<f32>(radius, 0.0), 3u, shadow_turn(at.uv / shadow_texel()));
+    lit = shadow_layered(r, at.uv, vec4<f32>(refs, 0.0), vec4<f32>(radius, 0.0), 3u, shadow_turn(at.uv / shadow_texel()), along);
 //#else
 //#hook shadow_sun_pcss
 //#endif
   } else if (kind == SHADOW_SOFT) {
-    lit = shadow_tent(r, at.uv, at.depth);
+    lit = shadow_tents(r, at.uv, at.depth, along);
   } else {
     lit = shadow_read(r, at.uv, at.depth);
   }
@@ -230,31 +246,21 @@ fn scattered_open(sun: SunAside, face: vec3<f32>, lit: f32, clear: f32, turn: f3
 
 // The cascades' shadow at p: across a cascade's blend band
 // (cascade_bias.w to its edge) it fades into the next one, which holds
-// all of it (under TAA one cascade a pixel, chosen by dithering across
-// the band). Over the last tenth of the shadow distance the last one
-// fades into the far static view (`far_shadow`), which shades past it.
+// all of it. Both are read there: one a pixel, chosen by a dither, is a
+// hatching TAA does not average away where their edges lie apart. Over
+// the last tenth of the shadow distance the last one fades into the far
+// static view (`far_shadow`), which shades past it.
 fn cascade_occlusion(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) -> f32 {
   let c = cascade_index(p);
   if (c >= CASCADES) { return far_shadow(p, n, n_dot_l); }
   let count = u32(frame.light_dir.w);
   let depth = cascade_distance(p);
+  var shadow = cascade_sample(c, p, n, n_dot_l, wide);
+  shadow = select(shadow, 1.0, shadow < 0.0);
   let band = frame.cascade_bias[c].w;
-  let in_band = c + 1u < count && depth > band;
-  var first = c;
-  var samples = 1u;
-  var blend = 0.0;
-  if (in_band) { blend = smoothstep(band, frame.cascade_bias[c].z, depth); }
-  if (in_band && frame.shadow.w > 0.5) {
-    let sp = frame.cascade_view_proj[c] * vec4<f32>(p, 1.0);
-    let texel_pos = vec2<f32>(sp.x * 0.5 + 0.5, 0.5 - sp.y * 0.5) / shadow_texel();
-    let dither = ign(texel_pos + (frame.shadow.w - 1.0) * IGN_FRAME_SHIFT);
-    first = select(c, c + 1u, blend > dither);
-  } else if (in_band) { samples = 2u; }
-  var shadow = 1.0;
-  for (var i = 0u; i < samples; i++) {
-    let s = cascade_sample(first + i, p, n, n_dot_l, wide);
-    let lit = select(s, 1.0, s < 0.0);
-    shadow = mix(shadow, lit, select(blend, 1.0, i == 0u));
+  if (c + 1u < count && depth > band) {
+    let next = cascade_sample(c + 1u, p, n, n_dot_l, wide);
+    shadow = mix(shadow, select(next, 1.0, next < 0.0), smoothstep(band, frame.cascade_bias[c].z, depth));
   }
   if (wide && frame.shadow.z > 0.0 && shadow < 1.0) {
     let face = n * select(-1.0, 1.0, dot(n, frame.light_dir.xyz) >= 0.0);
