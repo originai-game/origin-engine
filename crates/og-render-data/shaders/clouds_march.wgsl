@@ -563,7 +563,11 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
       depth += (t + 0.5 * dt) * transmittance * (1.0 - seg);
       transmittance *= seg;
       if (transmittance < CLOUD_OPAQUE) { break; }
+      // On by what was integrated, then the next step's length. (On by the next step's, the ray crossed a dense
+      // cloud in leaps of up to seven times what it had taken in, and each leap drew a slice across a flat base.)
+      t += dt;
       dt = dt0 * (1.0 + 2.5 * (1.0 - transmittance));
+      continue;
     } else {
       if (t >= recross) {
         let clear = min(cloud_clear(col, cloud.z), stride);
