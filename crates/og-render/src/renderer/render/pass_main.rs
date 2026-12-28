@@ -55,7 +55,7 @@ impl Renderer {
     /// draws made.
     pub(super) fn draw_meshlets(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut impl Encode,
         batches: &[Batch],
         view: u32,
     ) -> u32 {
@@ -127,7 +127,7 @@ impl Renderer {
                 self.graph.view(GraphTarget::Depth),
                 frame_bind_group,
                 view_frustum,
-                false,
+                (false, None),
                 &mut stats.draw_calls,
             );
         // With water, a 3D fluid or transmissive materials, the pass splits

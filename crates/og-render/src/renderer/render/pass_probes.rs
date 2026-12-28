@@ -355,7 +355,7 @@ impl Renderer {
                         &s.depth,
                         &face_groups[k],
                         &frustum,
-                        color_loaded,
+                        (color_loaded, None),
                         &mut stats.draw_calls,
                     )
                     || color_loaded;

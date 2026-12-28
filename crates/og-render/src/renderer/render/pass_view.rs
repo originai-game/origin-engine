@@ -116,7 +116,7 @@ impl Renderer {
                 &slot.depth,
                 &view_groups[i].0,
                 &frustum,
-                false,
+                (false, None),
                 &mut stats.draw_calls,
             )
             .then_some(&slot.depth)
