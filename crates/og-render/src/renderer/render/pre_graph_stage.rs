@@ -251,6 +251,8 @@ impl Renderer {
                             view_proj: cam.jittered_view_proj,
                             planes: view_frustum.planes(),
                             cascades,
+                            clip_receivers: !cam.orthographic
+                                && !scene.frame.quality.shadow_cascades_sliced,
                             camera: camera.position,
                             wind: (
                                 crate::foliage::foliage_winds(

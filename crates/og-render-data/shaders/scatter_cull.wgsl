@@ -41,6 +41,7 @@ struct CullView {
   shadow_error: vec4f,          // metres per cascade texel times the biased vegetation tolerance
   cascades: array<array<vec4f, 12>, 4>, // receiver volumes swept towards the sun
   across: vec4f,                // how far across the sun from its box's middle each cascade shades (m)
+  receivers: vec4f,             // radius about the camera, zero for a different anchor or a held overlay
 };
 
 // scatter_cull.rs ItemGpu: one chunk.
@@ -203,6 +204,32 @@ fn cull_shades(i: u32, c: vec3f, r: f32) -> bool {
   return length(off) <= view.across[i] + r + SUN_ASIDE;
 }
 
+// The same ray must reach the cascade's ball and all six view half-spaces
+// at once. Expand both by the caster radius and the sun filter's reach.
+// Plane 4 of the orthographic light box points away from the sun.
+fn reaches_receiver(i: u32, c: vec3f, radius: f32) -> bool {
+  let ray = view.cascades[i][4].xyz;
+  let rel = c - view.camera.xyz;
+  let closest = -dot(rel, ray);
+  let side = rel + ray * closest;
+  let pad = radius + SUN_ASIDE;
+  let outer = view.receivers[i] + pad;
+  let span = outer * outer - dot(side, side);
+  if (span < 0.0) { return false; }
+  let half = sqrt(span);
+  var lo = max(0.0, closest - half);
+  var hi = closest + half;
+  for (var j = 0u; j < 6u; j++) {
+    let plane = view.planes[j];
+    let speed = dot(plane.xyz, ray);
+    if (abs(speed) < 1e-6) { continue; }
+    let t = -(dot(plane, vec4f(c, 1.0)) + pad) / speed;
+    if (speed > 0.0) { lo = max(lo, t); }
+    else { hi = min(hi, t); }
+  }
+  return lo <= hi;
+}
+
 fn cull_wind_field(slot: u32) -> WindField {
   let f = &view.wind[slot].field;
   return WindField((*f).dir, (*f).travel, (*f).time, (*f).grid, (*f).grid_outer);
@@ -271,6 +298,9 @@ fn cull_regions(k: u32) -> CullRegions {
       // the same error and share, but only the owner emits the whole tree.
       let error = view.shadow_error[s - 2u];
       if (!cull_shades(s - 2u, centre, r + item.shape.y)) { continue; }
+      // Without a foliage box the whole sphere covers meshes and cards.
+      if (item.rest[0].w <= 0.0 && (item.shape.y > 0.0 || band.z != 0u) && view.receivers[s - 2u] > 0.0
+          && !reaches_receiver(s - 2u, centre, r + item.shape.y)) { continue; }
       distance = error * view.lod.w;
       let atlas = item.shape.w * scale / view.lod.x;
       // A card in the camera can still throw a fine mesh shadow.
@@ -328,6 +358,7 @@ fn cull_regions(k: u32) -> CullRegions {
   for (var i = 0u; i < item.source.z; i++) {
     let bit = 1u << (CULL_REGIONS * (i + 1u) + item.bins.y);
     if ((sets.y & bit) == 0u) { continue; }
+    if (item.rest[0].w > 0.0 && view.receivers[i] > 0.0 && !reaches_receiver(i, centre, r)) { sets.y &= ~bit; continue; }
     for (var p = 0u; p < 12u; p++) {
       if (!plane_keeps(view.cascades[i][p], centre, r)) { sets.y &= ~bit; break; }
     }
@@ -346,6 +377,11 @@ fn cull_regions(k: u32) -> CullRegions {
       if (select(sets.y & bits, sets.x & meshes, v == 0u) == 0u) { continue; }
       var keep = true;
       if (size >= 1e-4) {
+        // Only moving foliage: the static layer must survive a camera turn.
+        if (v > 0u && item.shape.y > 0.0 && view.receivers[v - 1u] > 0.0) {
+          let radius = stretch * size * (length(item.rest[1].xyz) + margin);
+          if (!reaches_receiver(v - 1u, c, radius)) { sets.y &= ~bits; continue; }
+        }
         for (var p = 0u; p < select(select(12u, 6u, v == 0u), 4u, single); p++) {
           var plane: vec4f;
           if (single) {
