@@ -139,9 +139,17 @@ sag = ease(70, br, np.abs(steps - at_bog)); grade = grade * (1 - sag) + blevel *
 near_road, along = line_field(np.column_stack([line[::4], grade[::4]]), X, Z)
 bank = ease(15, 4.8, near_road + 2.2 * noise(X.shape, 26, 15, 3, 0.5) * ease(4, 9, near_road)) * inside
 h = h * (1 - bank) + along * bank
+# Along the bog the wheels have pushed the ground up into low ragged banks, which hold its water.
+h += ease(82, 62, np.hypot(X - bx, Z - bz)) * 0.3 * ease(4.5, 6.3, near_road + 1.1 * noise(X.shape, 7, 27, 3, 0.5))
 # The snow at the valley's head: a pack as deep as a knee in drifts, cut down to the road and banked along it.
 lies = ease(stage["snow"] + 22, stage["snow"] - 30, Z + 16 * noise(X.shape, 70, 21, 4, 0.5)) * inside
 off_road = near_road + 0.7 * noise(X.shape, 9, 22, 3, 0.5)
+# The wind has drawn it out into long low drifts, steep on the lee side.
+a = math.radians(53); u, v = X * math.sin(a) - Z * math.cos(a), X * math.cos(a) + Z * math.sin(a)
+swell = noise((1900, 560), 12, 25, 3, 0.45)
+drift = nd.map_coordinates(swell, [v + 940 + 2 * noise(X.shape, 60, 26, 2), u * 0.28 + 275], order=1)
+drift = np.maximum(drift, np.roll(drift, (1, -2), (0, 1)) * 0.9)
+h += lies * ease(5.5, 16, off_road) * 0.42 * drift
 h += lies * (ease(4.0, 6.0, off_road) * (0.42 + 0.22 * noise(X.shape, 26, 23, 4, 0.5)) + 0.34 * np.exp(-((off_road - 5.4) / 0.95) ** 2) * (1 + 0.6 * noise(X.shape, 7, 24, 2)))
 # Its rim goes down through the far map's ground, which carries on past it.
 h -= 7 * ease(48, 0, edge)

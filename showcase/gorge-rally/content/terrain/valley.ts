@@ -1,5 +1,5 @@
 import { file, ref } from "@origingame/engine/author";
-import { CRUST, DRIFTS, LAKE, ROAD, SIZE, SNOW, STREAM, WOODS } from "../../lib/route.ts";
+import { LAKE, ROAD, SIZE, SNOW, STREAM, WIND, WOODS } from "../../lib/route.ts";
 import { STAGE } from "../../lib/stage.ts";
 
 /** The terrain's layers, by what they are. */
@@ -19,12 +19,13 @@ export default file.terrain({
         ...WOODS.map((w) => ({ kind: "paint", layer: WOOD, falloff: w.falloff, area: { kind: "circle", centre: w.centre, radius: w.radius } }) as const),
         { kind: "paint", layer: COBBLE, falloff: 14, area: { kind: "path", points: STREAM, width: STAGE.streamWidth * 3.4 } },
         { kind: "paint", layer: COBBLE, falloff: 5, area: { kind: "polygon", points: LAKE } },
-        // Snow lies whole over the valley's head, thaws to stones and turf along its edge and lingers in drifts.
-        { kind: "paint", layer: THAW, falloff: 12, area: { kind: "polygon", points: CRUST } },
-        ...DRIFTS.map((d) => ({ kind: "paint", layer: THAW, falloff: 2.5, area: { kind: "circle", centre: d.centre, radius: d.radius + 1.5 } }) as const),
-        ...DRIFTS.map((d) => ({ kind: "paint", layer: FIRN, falloff: 1, area: { kind: "circle", centre: d.centre, radius: d.radius * 0.7 } }) as const),
-        { kind: "paint", layer: FIRN, falloff: 7, area: { kind: "polygon", points: SNOW } },
       ] },
+      // Snow lies over the valley's head. Along its edge the wind and the thaw have left it in drifts, with turf and stones
+      // bare between them, and a rotten crust round each.
+      ...([[THAW, 7], [FIRN, 2]] as const).map(([layer, falloff]) => ({
+        kind: "edit", mask: { areas: [{ kind: "polygon", points: SNOW }], falloff, breakup: { reach: 85, wavelength: 24, octaves: 5, stretch: 2.4, azimuth: WIND, seed: 5 } },
+        edits: [{ kind: "paint", layer, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 2000 } }],
+      }) as const),
       {
         kind: "roads", paths: [ROAD], smooth: 8,
         vary: { seed: 4, height: 0.25, mudLayer: MUD, mud: 0.35, rock: 0, holes: 2, holeLength: 4, holeDepth: 0.1 },
@@ -67,8 +68,8 @@ export default file.terrain({
     { ...ground("rut"), roughness: 0.9, tile: 2.5, displacement: 0.012, surfaceTag: 4 },
     { ...ground("mud"), roughness: 0.6, tile: 2.6, displacement: 0.08, surfaceTag: 5 },
     { ...ground("loose"), roughness: 0.96, tile: 1.3, displacement: 0.05, surfaceTag: 4 },
-    { ...ground("firn"), roughness: 0.62, tile: 5, macroRelief: 0.4, macroTint: 0.08, displacement: 0.03, surfaceTag: 6 },
-    { ...ground("thaw"), roughness: 0.8, tile: 2.4, displacement: 0.05, surfaceTag: 6 },
+    { ...ground("firn"), roughness: 0.6, tile: 7, antiTiling: 0.12, cover: 0.6, macroRelief: 0.4, macroTint: 0.08, displacement: 0.1, surfaceTag: 6 },
+    { ...ground("thaw"), roughness: 0.8, tile: 2.4, cover: 0.8, displacement: 0.05, surfaceTag: 6 },
     { ...ground("slush"), roughness: 0.45, macroTint: 0.3, tile: 3.7, displacement: 0.02, surfaceTag: 7 },
   ],
 });

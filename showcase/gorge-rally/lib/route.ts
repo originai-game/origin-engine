@@ -25,11 +25,9 @@ const snowline = (by: number): Flat[] => [
   ...Array.from({ length: 53 }, (_, i) => ({ x: -520 + 20 * i, y: STAGE.snow + by + 13 * Math.sin(i * 0.83) + 8 * Math.sin(i * 1.97 + 1) + 5 * Math.sin(i * 3.7) })),
   { x: 520, y: -720 }, { x: -520, y: -720 },
 ];
-export const SNOW = snowline(0), CRUST = snowline(24);
-/** Drifts it left behind in the hollows short of there. */
-export const DRIFTS = Array.from({ length: 26 }, (_, i) => ({
-  centre: { x: -205 + 75 * Math.sin(i * 2.4) + 40 * Math.sin(i * 5.1), y: STAGE.snow + 26 + 62 * ((i * 0.618) % 1) }, radius: 1.5 + 4.5 * ((i * 0.381) % 1),
-}));
+export const SNOW = snowline(0);
+/** The bearing the wind blows from over it, which its drifts and ridges are drawn out along (tools/ground.py, tools/heights.py). */
+export const WIND = 53;
 
 /** The woods: each a round of trees with others run into its edge, so that none is a round from outside. */
 export const WOODS = STAGE.wood.flatMap(([x, y, radius], i) => [

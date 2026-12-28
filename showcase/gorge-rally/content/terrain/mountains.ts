@@ -1,6 +1,9 @@
 import { file, ref } from "@origingame/engine/author";
-import { MOUNTAINS } from "../../lib/route.ts";
+import { MOUNTAINS, WIND } from "../../lib/route.ts";
+import { STAGE } from "../../lib/stage.ts";
 
+/** Up the valley from the line where the stage reaches snow. */
+const HEAD = [[-2300, STAGE.snow - 60], [2000, STAGE.snow - 60], [2000, -3000], [-2300, -3000]].map(([x, z]) => ({ x: x! - MOUNTAINS.at.x, y: z! - MOUNTAINS.at.z }));
 const TUSSOCK = 0, ROCK = 1, SCREE = 2, BUSH = 3, SNOW = 4;
 
 // The Southern Alps round the Hooker valley as they stand, Aoraki at their
@@ -12,8 +15,12 @@ export default file.terrain({
   generate: {
     size: MOUNTAINS.size, columns: 1281, rows: 1601, seed: 9,
     stages: [
-      // The snow the stage ends on runs on up the valley's head.
-      { kind: "edit", mask: { maxSlope: 36, slopeFade: 9 }, edits: [{ kind: "paint", layer: SNOW, falloff: 420, area: { kind: "circle", centre: { x: -150 - MOUNTAINS.at.x, y: -1290 - MOUNTAINS.at.z }, radius: 520 } }] },
+      // The snow the stage ends on runs on up the valley's head and the feet of its walls, in patches along its edge.
+      {
+        kind: "edit",
+        mask: { areas: [{ kind: "polygon", points: HEAD }], falloff: 40, breakup: { reach: 900, wavelength: 190, octaves: 6, stretch: 1.6, azimuth: WIND, seed: 3 }, maxHeight: 900, heightFade: 260, maxSlope: 33, slopeFade: 9 },
+        edits: [{ kind: "paint", layer: SNOW, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 20000 } }],
+      },
       {
         kind: "materials", convexity: 90, breakup: { wavelength: 420, octaves: 7 },
         rules: [
@@ -29,10 +36,10 @@ export default file.terrain({
   },
   heightBlend: 0.3,
   layers: [
-    { color: [0.19, 0.165, 0.085], roughness: 0.96, tile: 40, macroRelief: 0.6, macroTint: 0.6 },
+    { albedo: ref("base/ground/fell"), normal: ref("base/ground/fell-normal"), color: [1, 1, 0.85], roughness: 0.96, tile: 62, macroRelief: 0.6, macroTint: 0.6 },
     { albedo: ref("base/ground/rock"), normal: ref("base/ground/rock-normal"), color: [0.8, 0.82, 0.86], roughness: 0.88, tile: 70, triplanar: true, normalStrength: 1.6, macroRelief: 0.8, bedding: 18 },
     { albedo: ref("base/ground/scree"), normal: ref("base/ground/scree-normal"), color: [0.85, 0.86, 0.88], roughness: 0.94, tile: 30, macroRelief: 0.6 },
-    { color: [0.034, 0.05, 0.02], roughness: 0.95, tile: 24, macroRelief: 0.7, macroTint: 0.6 },
-    { color: [0.82, 0.86, 0.92], roughness: 0.62, tile: 30, macroRelief: 0.5, macroTint: 0.15 },
+    { albedo: ref("base/ground/crag"), normal: ref("base/ground/crag-normal"), color: [0.62, 0.7, 0.62], roughness: 0.95, tile: 80, macroRelief: 0.6, macroTint: 0.6 },
+    { color: [0.8, 0.88, 0.95], roughness: 0.62, tile: 30, macroRelief: 0.5, macroTint: 0.15 },
   ],
 });

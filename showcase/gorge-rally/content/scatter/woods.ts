@@ -64,6 +64,8 @@ export default file.scatter({
     ...[MOSS_A, MOSS_B, MOSS_C].map((kind) => ({ ...MOSS, kind, seed: 10 + kind, density: [off(1.1), WOOD] }) as const),
     ...[BOULDER, SLAB].map((kind) => ({ ...GREY, kind, seed: 18 + kind, density: [off(1.4), { field: "layer2", min: 0.4, max: 1, fade: 0.2 }] }) as const),
     ...[BOULDER, SLAB].map((kind) => ({ ...GREY, kind, seed: 28 + kind, radius: 22, density: [off(1.4), { field: "layer0", min: 0.4, max: 1, fade: 0.2 }] }) as const),
+    // Moraine boulders stand out of the snow.
+    ...[BOULDER, SLAB].map((kind) => ({ ...GREY, kind, seed: 38 + kind, radius: 15, maxScale: 2.6, sink: 0.3, density: [off(2.5), { field: "layer9", min: 0.4, max: 1, fade: 0.2 }] }) as const),
     { kind: LOG, seed: 40, radius: 9, priority: 1, density: [off(1.6), WOOD], minScale: 1.6, maxScale: 3.4, align: 0.95, sink: 0.05 },
     // Beech seedlings, knee-high thickets of them where the floor is not already taken.
     { kind: YOUNG, seed: 48, radius: 0.9, footprint: 0.15, density: [off(0.9), WOOD], clusterScale: 9, clusterThreshold: 0.52, minScale: 0.1, maxScale: 0.4, scaleSkew: 0.8, tilt: 8 },
