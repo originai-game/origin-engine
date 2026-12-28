@@ -90,11 +90,11 @@ export const SCENE_3D = [
     show: "the hour, the season, the clouds, what falls and how hard, which way the wind blows and everything it moves, and what the weather has left on the ground, the roofs and the branches",
     things: {
       hour: { seen: "the hour and the season: sun, moon, stars, the colour of the leaves", use: ["og.DayNight", "og.Sky", "og.Season"] },
-      clouds: { seen: "clouds of their kind", use: ["og.Clouds"] },
+      clouds: { seen: "clouds of their kind", use: ["og.Clouds"], unasked: "fair-weather clouds in the daytime sky; enabled: false for clear sky outside weather" },
       falls: { seen: "rain, snow, dust or fog, and its lightning", use: ["og.Weather"] },
       lies: { seen: "wet ground, puddles and rings in them, snow lying on ground and roofs", use: ["og.WeatherState"] },
-      drops: { seen: "rain on the camera's glass", use: ["og.LensRain"], write: "const lens = world.resource(og.LensRain); if (lens.ok) lens.value.enabled = true" },
-      wind: { seen: "wind in the leaves, the grass, the water and the smoke", use: ["og.Wind"] },
+      drops: { seen: "rain on the camera's glass", use: ["og.LensRain"], unasked: "rain on the lens in wet weather; set enabled to false for a dry lens" },
+      wind: { seen: "wind in the leaves, the grass, the water and the smoke", use: ["og.Wind"], unasked: "a 3 m/s breeze; speed: 0 for still air outside weather" },
     },
   },
   {
@@ -241,7 +241,7 @@ export function sceneUse(root: string, parts: readonly ScenePart[]) {
       else if (/\.tsx?$/.test(entry.name)) sources.set(relative(root, path), readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, ""));
     }
   };
-  for (const dir of ["src", "content"]) if (existsSync(join(root, dir))) read(join(root, dir));
+  for (const dir of ["src", "content", "lib"]) if (existsSync(join(root, dir))) read(join(root, dir));
   return parts.map((p) => ({
     part: p.part,
     things: Object.values(p.things).map((t) => ({ seen: t.seen, ...(t.write ? { write: t.write } : {}), ...(t.unasked ? { unasked: t.unasked } : {}), use: t.use.map((name) => ({ name, in: named(name, sources) })) })),

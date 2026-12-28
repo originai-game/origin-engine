@@ -220,6 +220,8 @@ test("a scene's brief lists what its picture holds, by profile, and a project's 
   try {
     mkdirSync(join(dir, "content"));
     mkdirSync(join(dir, "src"));
+    mkdirSync(join(dir, "lib"));
+    writeFileSync(join(dir, "lib/air.ts"), "world.insert(air, og.FogVolume, {});");
     writeFileSync(join(dir, "content/land.ts"), 'file.terrain({ generate: { stages: [{ kind: "cliffs" }] } })');
     writeFileSync(join(dir, "content/night.ts"), 'file.look({ DayNight: { start: 22 }, Fog: { enabled: true } })');
     writeFileSync(join(dir, "src/main.ts"), "// og.LensRain is left out\nworld.insertResource(og.WeatherState, {});");
@@ -230,6 +232,7 @@ test("a scene's brief lists what its picture holds, by profile, and a project's 
     expect(files("og.WeatherState")).toEqual(["src/main.ts"]);
     expect(files("og.DayNight")).toEqual(["content/night.ts"]);
     expect(files("og.Fog")).toEqual(["content/night.ts"]);
+    expect(files("og.FogVolume")).toEqual(["lib/air.ts"]);
     // Neither a comment nor a longer name draws anything.
     expect(files("og.LensRain")).toEqual([]);
     expect(files("og.Weather")).toEqual([]);
