@@ -543,10 +543,15 @@ fn beside(objects: usize) -> usize {
     most.saturating_sub(objects.next_multiple_of(most / 64))
 }
 
-/// What stands in the world whatever its objects do: the instance sets'
-/// copies, every terrain with its heights on the CPU and its stamps.
-fn standing(scene: &crate::RenderScene, gi: &mut GiScene, held: Held<'_>) -> Vec<Placed> {
-    let mut out = Vec::new();
+/// Resolve the resources once per part, before expanding any instance set.
+/// An upload elsewhere in the scene can advance the resource generation
+/// without changing a single surface the probes trace.
+fn standing(
+    scene: &crate::RenderScene,
+    gi: &mut GiScene,
+    held: Held<'_>,
+) -> Vec<(Option<crate::ScatterInstances>, Placed)> {
+    let mut parts = Vec::new();
     // Use the set, not the camera's culled list: the tree behind the
     // camera can shade a probe in front of it. Parts share one placement.
     let draws = &scene.world.scatters;
@@ -554,22 +559,13 @@ fn standing(scene: &crate::RenderScene, gi: &mut GiScene, held: Held<'_>) -> Vec
         let Some(inst) = draws[crate::ScatterDraw::placed_by(draws, i)].instances else {
             continue;
         };
-        let Some(set) = scene.world.instance_sets.get(&inst.set) else {
-            continue;
-        };
         let (mesh, material) = scene.traced(draw.mesh, draw.material);
         let Some(hit) = surface(scene, gi, mesh, material, Vec3::ONE, held) else {
             continue;
         };
-        let model = inst.transform
-            * glam::Mat4::from_translation(Vec3::from_array(set.origin.map(|x| x as f32)));
-        for copy in set.instances.iter().filter(|copy| copy.kind == inst.kind) {
-            out.push(Placed {
-                transform: model * copy.transform(),
-                ..hit
-            });
-        }
+        parts.push((Some(inst), hit));
     }
+    let mut out = Vec::new();
     let layer_albedo = |gi: &mut GiScene, l: &crate::TerrainLayer| {
         l.color
             * l.albedo.map_or(Vec3::ONE, |h| {
@@ -679,8 +675,8 @@ fn standing(scene: &crate::RenderScene, gi: &mut GiScene, held: Held<'_>) -> Vec
             two_sided: false,
         });
     }
-    crate::gi_scene::set_details(&mut out, |i| simplified(scene, i));
-    out
+    parts.extend(out.into_iter().map(|p| (None, p)));
+    parts
 }
 
 /// [`standing`], collected again only when what it reads changes: a world of
@@ -693,6 +689,7 @@ struct Standing {
     /// The instance sets it was collected from. A set is replaced, never
     /// written, and one held here keeps its address its own.
     sets: Vec<std::sync::Arc<og_render_data::instances::InstanceSet>>,
+    parts: Vec<(Option<crate::ScatterInstances>, Placed)>,
     all: Vec<Placed>,
     /// The nearest of `all` to the middle of the eye's cell, as many as are
     /// traced, when they are more.
@@ -708,16 +705,39 @@ impl Standing {
         (id, assets): (u64, u64),
         held: Held<'_>,
     ) -> bool {
-        let key = Some((id, assets, standing_hash(scene)));
+        let key = (id, assets, standing_hash(scene));
         let sets = &scene.world.instance_sets;
         let same = self.sets.len() == sets.len()
             && (self.sets.iter().zip(sets.values())).all(|(a, b)| std::sync::Arc::ptr_eq(a, b));
-        if self.key == key && same {
+        if self.key == Some(key) && same {
             return false;
         }
-        self.key = key;
+        let parts = standing(scene, gi, held);
+        let previous = self.key.replace(key);
+        if same && previous.is_some_and(|k| (k.0, k.2) == (id, key.2)) && parts == self.parts {
+            return false;
+        }
+        self.parts = parts;
         self.sets = sets.values().cloned().collect();
-        self.all = standing(scene, gi, held);
+        self.all.clear();
+        for &(inst, hit) in &self.parts {
+            let Some(inst) = inst else {
+                self.all.push(hit);
+                continue;
+            };
+            let Some(set) = sets.get(&inst.set) else {
+                continue;
+            };
+            let model = inst.transform
+                * glam::Mat4::from_translation(Vec3::from_array(set.origin.map(|x| x as f32)));
+            for copy in set.instances.iter().filter(|copy| copy.kind == inst.kind) {
+                self.all.push(Placed {
+                    transform: model * copy.transform(),
+                    ..hit
+                });
+            }
+        }
+        crate::gi_scene::set_details(&mut self.all, |i| simplified(scene, i));
         self.near = None;
         true
     }
@@ -741,7 +761,9 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     let mut gi = GiScene::default();
     let traced = |scene: &crate::RenderScene, gi: &mut GiScene| {
         let mut placed = objects(scene, gi, &|_| false);
-        placed.extend(standing(scene, gi, &|_| false));
+        let mut kept = Standing::default();
+        kept.update(scene, gi, (1, 1), &|_| false);
+        placed.extend(kept.all);
         placed
     };
     let leaf = |green| crate::MeshData {
@@ -832,6 +854,13 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     let mut kept = Standing::default();
     assert!(kept.update(&scene, &mut gi, (1, 1), &|_| false));
     assert!(!kept.update(&scene, &mut gi, (1, 1), &|_| false));
+    assert!(!kept.update(&scene, &mut gi, (1, 2), &|_| false));
+    assert!(scene.set_mesh(mesh, leaf(0.75)));
+    assert!(kept.update(&scene, &mut gi, (1, 3), &|_| false));
+    assert_eq!(
+        kept.all[0].source,
+        Source::Mesh(mesh.index(), scene.mesh_revision(mesh.index()), 0)
+    );
     let mut set = (*scene.world.instance_sets[&0]).clone();
     set.instances[1].position = [2., 0., 0.];
     scene.world.instance_sets.insert(0, set.into());
