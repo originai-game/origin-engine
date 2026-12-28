@@ -44,6 +44,9 @@ pub fn run(tests: &[&TestDescAndFn]) {
         None
     };
     let reason = error.map(|e| &*Box::leak(e.into_boxed_str()));
+    // A run of `--ignored` selects by the mark, so there the mark stays; nextest
+    // lists that way to learn what to skip, so there it goes.
+    let only_ignored = !opts.list && matches!(opts.run_ignored, RunIgnored::Only);
     let mut owned: Vec<_> = tests
         .iter()
         .map(|t| {
@@ -52,7 +55,7 @@ pub fn run(tests: &[&TestDescAndFn]) {
                 if let Some(reason) = reason {
                     t.desc.ignore = true;
                     t.desc.ignore_message = Some(reason);
-                } else if t.desc.ignore_message == Some("requires GPU") {
+                } else if t.desc.ignore_message == Some("requires GPU") && !only_ignored {
                     t.desc.ignore = false;
                     t.desc.ignore_message = None;
                 }
