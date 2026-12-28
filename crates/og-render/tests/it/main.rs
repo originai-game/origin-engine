@@ -17,6 +17,8 @@ mod fluid_over_water;
 mod garment;
 #[path = "../hairs.rs"]
 mod hairs;
+#[path = "../house_front.rs"]
+mod house_front;
 #[path = "../impostor.rs"]
 mod impostor;
 #[path = "../lighting_cache.rs"]
