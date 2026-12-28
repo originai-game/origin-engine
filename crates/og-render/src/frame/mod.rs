@@ -167,7 +167,8 @@ pub(crate) struct FrameUniform {
     pub vol_light: [f32; 4],
     /// The exposure the view's HDR target is written in (frame.wgsl
     /// `exposed`): x the scale, y its inverse, z the inverse of the frame
-    /// before's. [`UNEXPOSED`] as the renderer writes it; the main
+    /// before's, w what a light of no exposure weight is scaled by
+    /// (frame.wgsl `unmetered`). [`UNEXPOSED`] as the renderer writes it; the main
     /// camera's own copy takes the frame's from the GPU
     /// (`post::pre_exposure`), which alone knows the adapted exposure.
     pub exposure: [f32; 4],
@@ -182,7 +183,7 @@ pub(crate) struct FrameUniform {
 }
 
 /// [`FrameUniform::exposure`] of a view that keeps its radiance as it is.
-pub(crate) const UNEXPOSED: [f32; 4] = [1.0, 1.0, 1.0, 0.0];
+pub(crate) const UNEXPOSED: [f32; 4] = [1.0; 4];
 
 /// The frame uniform's `view_rays` for `view_proj`: the world direction of
 /// the view ray through ndc (x, y) is along `[0] * x + [1] * y + [2]`

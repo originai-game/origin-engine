@@ -22,7 +22,7 @@ use super::{FULLSCREEN_WGSL, UNIFORM, float_texture, layout_entry};
 use std::cell::Cell;
 
 /// The texel: x the scale, y its inverse, z the inverse of the frame
-/// before's, w the scale in EV.
+/// before's, w what a light of no exposure weight is scaled by.
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 const BYTES: u64 = 16;
 
@@ -191,14 +191,13 @@ impl PreExposure {
         crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::bytes_of(&u));
     }
 
-    /// Copies the frame before's scale's inverse into the exposure row at
-    /// `at` of the frame uniform `buffer`, for the passes that light by it
-    /// before [`Self::encode`] has this frame's: the probes' trace and the
-    /// incident meter take what a light without the exposure's weight is
-    /// from it (frame.wgsl `local_falloff`). 0, no such light, on a first
-    /// frame.
+    /// Copies what the frame before scaled a light of no exposure weight by
+    /// into the exposure row at `at` of the frame uniform `buffer`, for the
+    /// passes that light by it before [`Self::encode`] has this frame's: the
+    /// probes' trace and the incident meter (frame.wgsl `local_falloff`).
+    /// 0, no such light, on a first frame.
     pub fn encode_before(&self, encoder: &mut crate::Encoder, buffer: &wgpu::Buffer, at: u64) {
-        encoder.copy_buffer_to_buffer(&self.staging, 4, buffer, at + 4, 4);
+        encoder.copy_buffer_to_buffer(&self.staging, 12, buffer, at + 12, 4);
     }
 
     /// Draws the frame's scale into its texel (from the adapted exposure
