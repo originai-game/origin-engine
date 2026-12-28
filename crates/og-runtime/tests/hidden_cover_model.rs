@@ -231,7 +231,14 @@ fn a_cover_grows_its_plants_whole_set_and_an_instance_set_its_own_plant() {
         }
         drawn.borrow().clone()
     };
-    let all = frame();
+    // (A model draws once its textures are prepared, on another thread.)
+    let all = (0..1000)
+        .map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            frame()
+        })
+        .find(|drawn| !drawn.is_empty())
+        .expect("the cover's plants draw");
     let which: Vec<_> = all.iter().map(|d| d.1).collect();
     assert_eq!(which, [[0, 3], [1, 3], [2, 3]]);
     assert!(all[0].0 != all[1].0 && all[1].0 != all[2].0 && all[0].0 != all[2].0);
