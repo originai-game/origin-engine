@@ -17,7 +17,7 @@ struct CoverFieldUpdate {
   to_terrain: mat4x4<f32>,  // the frame to the terrain's space
   window: vec4<i32>,        // xy: the window's first world texel (x, z), zw: last frame's
   shape: vec4<f32>,         // x: texel (m), y: texels per side, z: level, w: 0
-  rows: vec4<u32>,          // x: the refresh band's first row, y: its rows, z: 1 for the frame's first terrain (it clears what no terrain covers), w: covers
+  rows: vec4<u32>,          // x: the refresh band's first row, y: its rows, z: the terrain's place among those that write these texels, from 1, coarsest first (the first clears what none covers), w: covers
   corner: vec4<f32>,        // xy: the window's -x, -z corner in the frame (m), zw: the terrain's size (m)
   ground: vec4<f32>,        // x: the pyramid level read, y: 1 but under a stylised look, zw: the terrain's sample spacing (m)
   start: vec4<i32>,         // xy: the terrain's corner in the cover frame (units)
@@ -101,11 +101,34 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num
   field_texel(id, groups.xy, false);
 }
 
+// Whose texel `slot` is, of the terrains that lie over it: x its height
+// (f32 bits), y its place (update.rows.z; 0: nobody's yet). Kept past the
+// sites, from their buffer's end.
+fn field_owner(slot: u32) -> u32 { return arrayLength(&field_sites) - 1u - slot; }
+
+// The field is one ground seen from above, so where terrains lie over one
+// another it is the top one's: a wide far terrain under a near one's edge
+// says nothing of the meadow over it. The finer of two within a texel of
+// each other, which their samples cannot tell apart, and none in its holes.
+fn field_claim(slot: u32, local: vec2<f32>, s: vec2<f32>) -> bool {
+  let first = resident_from(0u, s);
+  if (first.r.slot < 0.0 || terrain_hole_from(first)) { return false; }
+  let y = (terrain.model * vec4<f32>(local.x, terrain_height_from(first, s), local.y, 1.0)).y;
+  let at = field_owner(slot);
+  let held = field_sites[at];
+  if (held.y != 0u && y < bitcast<f32>(held.x) - update.shape.x) { return false; }
+  field_sites[at] = vec4<u32>(bitcast<u32>(y), update.rows.z, 0u, 0u);
+  return true;
+}
+
 fn field_texel(id: vec3<u32>, groups: vec2<u32>, locate: bool) {
   let n = i32(update.shape.y);
   let lines = groups.y;
   let slot = id.y * groups.x * 64u + id.x;
-  if (locate) { field_sites[slot] = vec4<u32>(COVER_NONE); }
+  if (locate) {
+    field_sites[slot] = vec4<u32>(COVER_NONE);
+    if (update.rows.z == 1u) { field_sites[field_owner(slot)] = vec4<u32>(0u); }
+  }
   let lo = update.window.xy;
   var w = update.part.xy + vec2<i32>(id.xy);
   if (update.part.z > 0) {
@@ -140,16 +163,18 @@ fn field_texel(id: vec3<u32>, groups: vec2<u32>, locate: bool) {
   let p = update.corner.xy + (vec2<f32>(rel) + 0.5) * texel;
   let local = (update.to_terrain * vec4<f32>(p.x, 0.0, p.y, 1.0)).xz;
   let size = update.corner.zw;
-  if (any(abs(local) > size * 0.5)) {
-    if (!locate && update.rows.z == 1u) { field_write(dst, level, vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0)); }
-    return;
-  }
+  let s = (local + size * 0.5) / update.ground.zw;
+  let over = all(abs(local) <= size * 0.5);
   if (locate) {
+    if (!over || !field_claim(slot, local, s)) { return; }
     let units = update.start.xy + vec2<i32>(floor((local + size * 0.5) * 256.0));
     field_sites[slot] = vec4<u32>(vec2<u32>(units), COVER_NONE, u32(update.ground.x));
     return;
   }
-  let s = (local + size * 0.5) / update.ground.zw;
+  if (field_sites[field_owner(slot)].y != update.rows.z) {
+    if (update.rows.z == 1u) { field_write(dst, level, vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0)); }
+    return;
+  }
   // Copies can only be placed on resident level-zero terrain. Where it
   // is absent the field is the canopy already, even within the nominal
   // draw radius. Keep the coarser terrain's growth rules and colours.
