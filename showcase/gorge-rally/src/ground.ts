@@ -38,12 +38,13 @@ export function startGround(world: World): Entity {
     baseColor: { r: 0.62, g: 0.62, b: 0.62 }, tipColor: { r: 0.85, g: 0.85, b: 0.85 }, ...form,
   });
   // Eight covers colour the ground past where they are drawn: the first eight here.
-  // The flats: gold tussock and patches of the red, browntop gone to seed between them and turf
-  // under them, all short or few beside the road; daisies, hawkweed and dock in the turf.
+  // The flats: snow tussock, waist high, each a fountain of straw that has greened towards its foot, with gravel and turf
+  // open between them; the red kind in the damper stretches. Browntop gone to seed, daisies, hawkweed and dock in the turf.
   const open = { layers: bit(TUSSOCK), densityMap: grows, waterDepthMax: 0 }, stands = must(og.load.texture(world, "base/ground/stands"));
-  const tuft = { heightMap: stands, heightVariation: 0.75, width: 0.007, tufts: 0.7, clumpLean: 0.95, curve: 0.95, lean: 0.4, translucency: 0.75 };
-  blades("tussock", { ...open, seed: 2, patchSize: 11, patchThreshold: 0.26 }, { ...tuft, density: 520, height: 0.82, clumpSize: 0.8, dryness: 0.6, baseColor: { r: 0.16, g: 0.125, b: 0.045 }, tipColor: { r: 0.5, g: 0.4, b: 0.17 }, dryColor: { r: 0.62, g: 0.49, b: 0.24 } });
-  blades("red-tussock", { ...open, seed: 6, patchSize: 34, patchThreshold: 0.56 }, { ...tuft, density: 520, height: 1.05, clumpSize: 1.1, dryness: 0.3, baseColor: { r: 0.12, g: 0.07, b: 0.028 }, tipColor: { r: 0.42, g: 0.23, b: 0.09 }, dryColor: { r: 0.5, g: 0.33, b: 0.15 } });
+  const tuft = { heightVariation: 0.45, width: 0.0065, tufts: 0.8, clumpLean: 0.95, curve: 1, lean: 0.2, translucency: 0.75, stiffness: 0.25 };
+  const beside = { roadMin: 1.1, roadFade: 1.6 };
+  blades("tussock", { ...open, ...beside, seed: 2, patchSize: 13, patchThreshold: 0.3 }, { ...tuft, density: 620, height: 1.15, clumpSize: 1.45, dryness: 0.55, baseColor: { r: 0.12, g: 0.135, b: 0.04 }, tipColor: { r: 0.54, g: 0.47, b: 0.2 }, dryColor: { r: 0.68, g: 0.57, b: 0.29 } });
+  blades("red-tussock", { ...open, ...beside, seed: 6, patchSize: 34, patchThreshold: 0.6 }, { ...tuft, density: 560, height: 1.3, clumpSize: 1.7, dryness: 0.3, baseColor: { r: 0.12, g: 0.085, b: 0.03 }, tipColor: { r: 0.42, g: 0.27, b: 0.11 }, dryColor: { r: 0.5, g: 0.35, b: 0.16 } });
   blades("turf", { ...open, seed: 4, patchSize: 5, patchThreshold: 0.16 }, { density: 900, height: 0.13, heightVariation: 0.75, width: 0.005, curve: 0.8, dryness: 0.6, tufts: 0.25, baseColor: { r: 0.045, g: 0.058, b: 0.018 }, tipColor: { r: 0.19, g: 0.21, b: 0.065 }, dryColor: { r: 0.42, g: 0.34, b: 0.16 } });
   blades("seedgrass", { ...open, densityMap: stands, seed: 8, patchSize: 9, patchThreshold: 0.46 }, cards("seedgrass", 0.85, 0.5, { density: 12, heightVariation: 0.5 }));
   // Under the beeches: moss over the litter, a thin shade grass where light falls, fern in the damp.
@@ -64,7 +65,7 @@ export function startGround(world: World): Entity {
 
   // What stands taller than the snow is deep: bleached tussock.
   const snowed = { layers: bit(FIRN, THAW), densityMap: grows, waterDepthMax: 0 };
-  blades("snow-tussock", { ...snowed, seed: 31, patchSize: 11, patchThreshold: 0.67 }, { ...tuft, heightMap: 0, density: 70, height: 0.75, heightVariation: 0.9, width: 0.016, clumpSize: 1.3, tufts: 0.8, lean: 0.75, dryness: 0.9, baseColor: { r: 0.2, g: 0.15, b: 0.07 }, tipColor: { r: 0.46, g: 0.38, b: 0.21 }, dryColor: { r: 0.56, g: 0.47, b: 0.29 } });
+  blades("snow-tussock", { ...snowed, seed: 31, patchSize: 11, patchThreshold: 0.67 }, { ...tuft, density: 70, height: 0.75, heightVariation: 0.9, width: 0.016, clumpSize: 1.3, tufts: 0.8, lean: 0.75, dryness: 0.9, baseColor: { r: 0.2, g: 0.15, b: 0.07 }, tipColor: { r: 0.46, g: 0.38, b: 0.21 }, dryColor: { r: 0.56, g: 0.47, b: 0.29 } });
 
   const geometry = must(og.render.rockGeometry(world, { seed: 21 }));
   const material = must(og.render.standardMaterial(world, { color: { r: 0.24, g: 0.235, b: 0.225 }, roughness: 0.9 }));
