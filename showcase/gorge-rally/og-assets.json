@@ -482,8 +482,8 @@
     },
     {
       "path": "assets/terrain/stands.png",
-      "sha256": "dbddb1c8f37b07bc559644db518925fcbf5d800f5a83f5ace52813a6d85e6b3f",
-      "size": 460394,
+      "sha256": "56b4609a7713eabdc02196803ec3caf1c8ec94730e17e7806d571d8f334359ba",
+      "size": 771964,
       "visibility": "public",
       "source": "tools/heights.py from the open Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/); in New Zealand from Toitu Te Whenua LINZ data",
       "licence": "CC-BY-4.0"
