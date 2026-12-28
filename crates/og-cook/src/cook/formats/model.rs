@@ -1161,6 +1161,24 @@ fn plan_model<'a>(
                 tiles = tiles.max(n as u32);
             }
         }
+        // A file.surface's own texture, unless the model needs one made
+        // for it: streamed, held to an art contract, or see-through, where
+        // the height in the declared colour's alpha would show.
+        let solid = |m: gltf::Material| {
+            m.alpha_mode() == gltf::material::AlphaMode::Opaque
+                || m.pbr_metallic_roughness()
+                    .base_color_texture()
+                    .is_none_or(|t| t.texture().source().index() != u.image)
+        };
+        if !stream_textures
+            && !group_of.contains_key(&s.rel)
+            && texture_desc.is_empty()
+            && g.doc.materials().all(solid)
+            && let Some(id) = crate::cook::surface::declared(&g.images[u.image])
+        {
+            ids.push(id);
+            continue;
+        }
         let mut image_hash = g.images[u.image].stamp().to_le_bytes();
         if tiles > 1 {
             image_hash =

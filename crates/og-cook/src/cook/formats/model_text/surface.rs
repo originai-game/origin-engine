@@ -9,6 +9,11 @@ pub(crate) fn material(
     images: &mut Vec<String>,
     first: usize,
 ) -> Result<serde_json::Value, String> {
+    if d.surface.is_some() {
+        return Err(format!(
+            "material '{name}': only a material among a file.model's items takes a `surface`; name image maps here"
+        ));
+    }
     let c = d.color.unwrap_or([1.0; 3]);
     let opacity = d.opacity.unwrap_or(1.0);
     let e = DVec3::from_array(d.emissive.unwrap_or([0.0; 3])) * d.emissive_intensity.unwrap_or(1.0);

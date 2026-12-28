@@ -13,8 +13,12 @@ pub(crate) fn build(
     detail: f64,
     canopy: og_shape::generators::Canopy,
     models: &geometry::Models<'_>,
+    surfaces: &super::worn::Surfaces,
 ) -> Result<Built, String> {
     let mut materials = Vec::new();
+    // The surface each material wears, and the stone's material.
+    let mut worn = BTreeMap::new();
+    let mut stone = None;
     let mut images = Vec::new();
     let mut material_index = BTreeMap::new();
     let mut nodes = Vec::new();
@@ -66,6 +70,14 @@ pub(crate) fn build(
                 if material_index.contains_key(name) {
                     return Err(format!("material '{name}' is defined twice"));
                 }
+                let dressed = surfaces.wear(name, m)?;
+                let m = match &dressed {
+                    Some((dressed, surface)) => {
+                        worn.insert(materials.len(), *surface);
+                        dressed
+                    }
+                    None => &**m,
+                };
                 materials.push(super::surface::material(name, m, &mut images, 0)?);
                 material_index.insert(name.clone(), materials.len() - 1);
             }
@@ -106,8 +118,19 @@ pub(crate) fn build(
                             format!("'{m}' is not a material defined above part '{name}'")
                         })
                     })
-                    .transpose()?
-                    .unwrap_or(usize::MAX);
+                    .transpose()?;
+                let rock = super::worn::is_rock(&p.geometry);
+                let material = match (material, stone) {
+                    (Some(m), _) => m,
+                    (None, _) if !rock => usize::MAX,
+                    (None, Some(m)) => m,
+                    (None, None) => {
+                        let (m, surface) = surfaces.stone()?;
+                        materials.push(super::surface::material("stone", &m, &mut images, 0)?);
+                        worn.insert(materials.len() - 1, surface);
+                        *stone.insert(materials.len() - 1)
+                    }
+                };
                 let pivot = p
                     .pivot
                     .as_ref()
@@ -132,8 +155,11 @@ pub(crate) fn build(
                 if places.is_empty() {
                     return Err(format!("part '{name}' needs a placement"));
                 }
-                let mesh = geometry::build_at(&p.geometry, models, detail)
+                let mut mesh = geometry::build_at(&p.geometry, models, detail)
                     .map_err(|e| format!("part '{name}': {e}"))?;
+                if let Some(surface) = worn.get(&material) {
+                    mesh = super::worn::lay(mesh, rock, surface);
+                }
                 drawn += mesh.triangle_count() * places.len();
                 for (k, (p, m)) in places.iter().enumerate() {
                     let mirrors = m.x || m.y || m.z || p.scale.min_element() < 0.0;

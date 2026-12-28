@@ -1,4 +1,5 @@
 //! Captured native model inputs, shared by import and face-budget rebuilding.
+use super::worn::Surfaces;
 use super::*;
 use crate::cook::source_schemas::world::{geometry::Geometry, model as input};
 use std::sync::{Arc, OnceLock};
@@ -9,6 +10,7 @@ pub(crate) struct Prepared {
     individual: u32,
     pub operands: OnceLock<BTreeMap<(String, Option<String>), Mesh>>,
     images: BTreeMap<String, Vec<u8>>,
+    surfaces: Surfaces,
     pub hash: Vec<u8>,
 }
 
@@ -16,6 +18,7 @@ impl Prepared {
     pub fn new(
         input: Box<input::GeometryModel>,
         mut hash: Vec<u8>,
+        surfaces: Surfaces,
         read: &dyn Fn(&str) -> Result<Vec<u8>, String>,
     ) -> Result<Self, String> {
         let mut paths = Vec::new();
@@ -49,7 +52,8 @@ impl Prepared {
         }
         paths.sort();
         paths.dedup();
-        let mut images = BTreeMap::new();
+        let surfaces = surfaces.with_stone(&input);
+        let mut images: BTreeMap<_, _> = surfaces.images().collect();
         for path in paths {
             if !path.starts_with("assets/") && !path.starts_with("sources/") {
                 return Err(format!(
@@ -64,6 +68,7 @@ impl Prepared {
             individual: 0,
             operands: OnceLock::new(),
             images,
+            surfaces,
             hash,
         })
     }
@@ -99,6 +104,7 @@ impl Prepared {
                     individual,
                     operands: OnceLock::new(),
                     images: self.images.clone(),
+                    surfaces: self.surfaces.clone(),
                     hash,
                 }
             })
@@ -186,7 +192,8 @@ impl Prepared {
     ) -> Result<(Vec<u8>, f64), String> {
         let input = &self.input;
         let models = |id: &str, node: Option<&str>| self.operand(id, node);
-        let b = native::build(input, self.individual, 1.0, canopy, &models)?;
+        let worn = &self.surfaces;
+        let b = native::build(input, self.individual, 1.0, canopy, &models, worn)?;
         if budget == 0 || b.drawn <= budget as usize {
             return Ok((b.bin.finish(b.json)?, 1.0));
         }
@@ -199,6 +206,7 @@ impl Prepared {
                 f64::from(mid) / 256.0,
                 canopy,
                 &models,
+                worn,
             )?
             .drawn
                 <= budget as usize
@@ -209,7 +217,7 @@ impl Prepared {
             }
         }
         let detail = f64::from(lo) / 256.0;
-        let b = native::build(input, self.individual, detail, canopy, &models)?;
+        let b = native::build(input, self.individual, detail, canopy, &models, worn)?;
         Ok((b.bin.finish(b.json)?, detail))
     }
 }

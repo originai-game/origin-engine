@@ -861,3 +861,101 @@ fn a_surface_cooks_to_the_maps_the_runtime_makes() {
         }
     }
 }
+
+/// A model's material wears a `file.surface` at its real size: a repeat every `size` metres on a
+/// box whose uvs are 0 to 1 a face. A rock of no named material is stone, with maps.
+#[test]
+fn a_model_wears_a_surface_in_metres_and_a_bare_rock_is_stone() {
+    let temp = crate::temp::TempDir::new("og-cook-worn");
+    let root = temp.as_path();
+    crate::init_project(root);
+    let write = |file: &str, text: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let model = |file: &str, imports: &str, items: &str| {
+        write(
+            file,
+            &format!(
+                "import {{file}} from '@origingame/engine/author';{imports}\n\
+                 export default file.model({{kind:'geometry',desc:{{items:[{items}]}}}});\n"
+            ),
+        );
+    };
+    write(
+        "project.ts",
+        "import {defineProject} from '@origingame/engine/author';\n\
+         export default defineProject({id:'worn',name:'worn',entry:'src/main.ts'});\n",
+    );
+    write("src/main.ts", "export {};\n");
+    write(
+        "content/wall.ts",
+        "import {file} from '@origingame/engine/author';\n\
+         export default file.surface({pattern:'soil',side:128,size:{x:0.5,y:0.25},color:{r:0.4,g:0.15,b:0.08},seed:5});\n",
+    );
+    let wall = "import {ref} from '@origingame/engine/author';";
+    let block = "{name:'block',input:{kind:'part',desc:{material:'wall',geometry:{kind:'boxGeometry',desc:{}}}}}";
+    model(
+        "content/block.ts",
+        wall,
+        &format!(
+            "{{name:'wall',input:{{kind:'material',desc:{{surface:ref('base/wall')}}}}}},{block}"
+        ),
+    );
+    model(
+        "content/rock.ts",
+        "",
+        "{name:'rock',input:{kind:'part',desc:{geometry:{kind:'rockGeometry',desc:{}}}}}",
+    );
+    let report = og_cook::cook_project(root, &og_cook::CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = og_bundle::runtime::Bundle::open(&root.join("cooked")).unwrap();
+    let texture = |m: &og_cook::runtime::CookedModel, t: Option<usize>| {
+        let id = &m.textures[t.expect("a map")].id;
+        bundle.load_texture(id).unwrap().to_texture_data().unwrap()
+    };
+
+    let m = bundle.load_model("base/block").unwrap();
+    // Drawn from the declaration's own textures, not from copies.
+    let id = |t: Option<usize>| m.textures[t.expect("a map")].id.as_str();
+    assert_eq!(id(m.materials[0].base_color_texture), "base/wall");
+    assert_eq!(id(m.materials[0].normal_texture), "base/wall#normal");
+    let uvs: Vec<_> = (m.primitives[0].vertices.iter())
+        .map(|v| glam::Vec2::from(v.uv))
+        .collect();
+    let low = uvs.iter().copied().reduce(glam::Vec2::min).unwrap();
+    let high = uvs.iter().copied().reduce(glam::Vec2::max).unwrap();
+    assert!(
+        (high - low).abs_diff_eq(glam::Vec2::new(2.0, 4.0), 1e-3),
+        "{low} to {high}"
+    );
+
+    let m = bundle.load_model("base/rock").unwrap();
+    let stone = &m.materials[m.primitives[0].material];
+    for t in [
+        stone.base_color_texture,
+        stone.normal_texture,
+        stone.metallic_roughness_texture,
+    ] {
+        let map = texture(&m, t);
+        assert!(
+            map.rgba.chunks(4).any(|p| p != &map.rgba[..4]),
+            "a plain map"
+        );
+    }
+
+    write("assets/a.png", "");
+    model(
+        "content/block.ts",
+        wall,
+        &format!(
+            "{{name:'wall',input:{{kind:'material',desc:{{surface:ref('base/wall'),map:'assets/a.png'}}}}}},{block}"
+        ),
+    );
+    let refused = match og_cook::cook_project(root, &og_cook::CookOptions::default()) {
+        Ok(report) => format!("{:?}", report.errors()),
+        Err(e) => e.to_string(),
+    };
+    assert!(refused.contains("brings every map"), "{refused}");
+}

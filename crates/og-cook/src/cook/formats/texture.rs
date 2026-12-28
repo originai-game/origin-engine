@@ -34,6 +34,10 @@ pub fn decode(bytes: &[u8]) -> Result<Image, String> {
     if bytes.starts_with(super::model::FLAT_PACK) {
         return super::model::decode_flat(bytes);
     }
+    // A file.surface's map on a model.
+    if bytes.starts_with(crate::cook::surface::PACK) {
+        return crate::cook::surface::decode_pack(bytes);
+    }
     let img = image::load_from_memory(bytes).map_err(|e| format!("image: {e}"))?;
     let rgba = img.to_rgba8();
     Ok(Image {
@@ -69,6 +73,9 @@ pub fn size(bytes: &[u8]) -> Option<(u32, u32)> {
     }
     if bytes.starts_with(super::model::FLAT_PACK) {
         return super::model::flat_size(bytes);
+    }
+    if bytes.starts_with(crate::cook::surface::PACK) {
+        return crate::cook::surface::pack_size(bytes);
     }
     image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()

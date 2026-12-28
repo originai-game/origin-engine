@@ -1,6 +1,7 @@
 //! glTF-source materials, shared by authored models, fracture interiors and
 //! material libraries. These are not runtime StandardMaterial handles/records:
 //! source images, doubleSided and extension fields have different semantics.
+use super::super::ContentRef;
 use og_core::reflect::source::{InputSchema, schemars::JsonSchema};
 use serde::Deserialize;
 use std::sync::OnceLock;
@@ -12,6 +13,15 @@ use std::sync::OnceLock;
 pub struct Material {
     /// Linear base RGB (glTF factor); not a runtime colour handle.
     pub color: Option<[f64; 3]>,
+    /// A `file.surface`'s colour, normal, roughness, metalness and occlusion,
+    /// in place of `map`, `normalMap`, `metalnessMap` and `aoMap`. `color`,
+    /// `roughness` and `metalness` multiply its own, and are 1 unless said.
+    /// A `part` wears it at its real size, a repeat every `size` metres, laid
+    /// from the side each face looks to. A plant, creature or human, and a
+    /// part in a surface with a `cut`, wears it over its uvs as an image is.
+    /// Only a material among a `file.model`'s items takes one.
+    #[schemars(extend("x-og-ref-factories" = ["surface"]))]
+    pub surface: Option<ContentRef>,
     #[schemars(range(min = 0, max = 1))]
     pub opacity: Option<f64>,
     #[schemars(range(min = 0, max = 1))]

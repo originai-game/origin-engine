@@ -287,6 +287,8 @@ input!(Pivot {
 });
 
 input!(Part {
+    /// The name of a material above it. Absent, a `rockGeometry` is of weathered grey stone, with
+    /// its colour, normal and roughness maps; anything else is plain grey.
     material: Option<String>,
     pivot: Option<String>,
     geometry: Geometry,
