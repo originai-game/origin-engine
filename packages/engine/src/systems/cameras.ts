@@ -13,8 +13,9 @@
 // needs more than one query: og.CameraRail, og.CameraZone (on the frame),
 // og.VirtualCamera / og.CameraBrain, and the decay of shake, punch and kick.
 //
-// og.Camera is world state (snapshots, the world hash), so every number here
-// comes from + - * / and sqrt, which JavaScript engines round identically:
+// og.Camera is this machine's view and stays out of the world hash, but a
+// controller with `vcam` writes that entity's og.Transform, which is world
+// state, so every number here comes from + - * / and sqrt, which JavaScript engines round identically:
 // angles go through `sincos` (math.ts), never Math.sin, and rotations through
 // og.transform.lookAt / og.transform.face, which the engine computes.
 
