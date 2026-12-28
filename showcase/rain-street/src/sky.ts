@@ -12,7 +12,5 @@ export function startNight(world: World): void {
   Object.assign(must(world.resource(og.WeatherState)), { soakTime: 0.1, puddleTime: 0.5, puddleLimit: 0.55 });
   // A few drops: at the full amount they sit on his back wherever he goes.
   must(world.resource(og.LensRain)).amount = 0.12;
-  // Probes a metre apart catch a pendant's bulb through the noodle shop's window and burn a white patch into the pavement.
-  must(world.resource(og.GlobalIllumination)).spacing = 1.2;
   must(og.render.applyQuality(world, "high"));
 }
