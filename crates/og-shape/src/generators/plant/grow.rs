@@ -83,12 +83,21 @@ pub(super) struct Skeleton {
     pub leaf_area: f64,
 }
 
-/// A last limb: the leaves on it are this much of their size, and whether
-/// one of them grows at its end.
+/// A last limb, or the young end of a conifer's stem: the leaves on it are
+/// this much of their size and none lower on it than `from`, and whether one of
+/// them grows at its end.
 struct Twig {
     limb: usize,
     scale: f64,
+    from: f64,
     tip: bool,
+}
+
+impl Twig {
+    /// Where its leaves lie along it.
+    fn part(&self, lv: &Leaves) -> (f64, f64) {
+        (lv.start.max(self.from), lv.end.max(self.from))
+    }
 }
 
 /// The light in a crown and what its shade does to the leaves.
@@ -152,7 +161,7 @@ fn leaf_out(
         let end = limb.sections.last().expect("a section");
         leaf(end, end.q, 1.0, lv.size * (1.0 + rng.range(-v, v)));
     }
-    for (at, s, round) in spread(&limb.sections, count, (lv.start, lv.end), lv.rows, rng) {
+    for (at, s, round) in spread(&limb.sections, count, twig.part(lv), lv.rows, rng) {
         let size = lv.size * twig.scale * (1.0 + rng.range(-v, v));
         leaf(&s, leaving(s.q, round, lv.angle), at, size);
     }
@@ -328,11 +337,14 @@ fn spread(
 
 /// `count` places along an evergreen trunk arranged in natural branch whorls
 /// (tiered layers with golden-angle rotation, the limbs of each leaving the
-/// stem at heights of their own).
+/// stem at heights of their own). `between`: it branches between its whorls
+/// too, so the limbs of each year share out the whole of its growth and none of
+/// the stem stands bare.
 fn spread_whorls(
     sections: &[Section],
     count: u32,
     per_whorl: usize,
+    between: bool,
     (start, end): (f64, f64),
     rng: &mut Rng,
 ) -> Vec<(f64, Section, f64)> {
@@ -352,7 +364,15 @@ fn spread_whorls(
         let tier_at = start + (t as f64 + 0.5 + rng.range(-0.3, 0.3)) * tier_step;
         let base_round = offset + t as f64 * golden;
         for j in 0..n {
-            let at = (tier_at + rng.range(-0.45, 0.45) * tier_step).clamp(start, 0.99);
+            let stray = rng.range(-0.45, 0.45);
+            let at = if between {
+                // Not a spiral up the stem: next to a limb stands one across.
+                let slot = (2 * j) % n + usize::from(n % 2 == 0 && 2 * j >= n);
+                start + (t as f64 + (slot as f64 + 0.5 + stray) / n as f64) * tier_step
+            } else {
+                tier_at + stray * tier_step
+            }
+            .clamp(start, 0.99);
             let s = along(sections, at);
             let round =
                 base_round + double::TAU * (j as f64 + rng.range(-0.18, 0.18)) / n.max(1) as f64;
@@ -547,6 +567,10 @@ pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
 
 /// A conifer's leader, as a share of its stem's length.
 const LEADER: f64 = 0.035;
+
+/// The tiers from its top down within which a conifer's stem still bears its
+/// needles: a shoot keeps them some years. Bare, the leader stood over a gap.
+const GREEN_TIERS: u32 = 2;
 
 /// How far a force upwards turns a limb in all, in radians for a strength of
 /// 1: 15 degrees by the default 0.015.
@@ -901,6 +925,7 @@ fn run(
                 } else {
                     1.0
                 },
+                from: 0.0,
                 tip: p.growth != Growth::Evergreen && p.leaves.is_some_and(|lv| lv.end >= 1.0),
             };
             if let Some(lv) = p.leaves.as_ref().filter(|lv| lv.area_index.is_none()) {
@@ -976,7 +1001,17 @@ fn run(
                 c.start
             };
             let places = if whorled {
-                spread_whorls(sections, child_count, per_whorl, (start, 1.0), &mut rng)
+                // Firs and spruces do, which keep their lead for life; a pine
+                // branches at its whorls alone.
+                let between = p.veteran.rounding == 0.0;
+                spread_whorls(
+                    sections,
+                    child_count,
+                    per_whorl,
+                    between,
+                    (start, 1.0),
+                    &mut rng,
+                )
             } else {
                 spread(
                     sections,
@@ -992,6 +1027,23 @@ fn run(
             } else {
                 0
             };
+            let green =
+                tiers > 0 && whole == 1.0 && old.rounding < 1.0 && !bud.dead && p.leaves.is_some();
+            // The younger, the denser.
+            let green_tiers = if green { GREEN_TIERS } else { 0 };
+            for down in 1..=green_tiers {
+                let twig = Twig {
+                    limb: me,
+                    scale: 1.0,
+                    from: 1.0 - f64::from(down) * (1.0 - start) / tiers as f64,
+                    tip: false,
+                };
+                if let Some(lv) = p.leaves.as_ref().filter(|lv| lv.area_index.is_none()) {
+                    let draws = (&mut rng, &mut shading);
+                    leaf_out(lv, &twig, lv.count, &limbs, &shade, draws, &mut leaves);
+                }
+                twigs.push(twig);
+            }
             let years: Vec<f64> = (0..tiers).map(|_| vigour.range(0.68, 1.08)).collect();
             let grown = places.len();
             // Those the stand's shade has killed are gone from the stem.
@@ -1196,10 +1248,11 @@ fn run(
                 let length: f64 = (sections.windows(2))
                     .map(|w| w[0].origin.distance(w[1].origin))
                     .sum();
-                let part = lv.end - lv.start;
+                let (start, end) = t.part(lv);
+                let part = end - start;
                 let steps = (2.0 * part * length / reach).ceil().clamp(1.0, 256.0) as u32;
                 (0..=steps).map(move |k| {
-                    let at = lv.start + part * f64::from(k) / f64::from(steps);
+                    let at = start + part * f64::from(k) / f64::from(steps);
                     along(sections, at).origin
                 })
             })
@@ -1267,9 +1320,10 @@ fn per_twig(
     let (mut first, mut further) = (0.0, 0.0);
     for t in twigs {
         let sections = &limbs[t.limb].sections;
+        let (start, end) = t.part(lv);
         let keep = |at: f64| shade.keep(shade.exposure(along(sections, at).origin));
         let kept = [0.125, 0.375, 0.625, 0.875]
-            .map(|k| 0.25 * keep(lv.start + (lv.end - lv.start) * k))
+            .map(|k| 0.25 * keep(start + (end - start) * k))
             .iter()
             .sum::<f64>()
             * t.scale

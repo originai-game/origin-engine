@@ -13,8 +13,8 @@
 
 use super::PlantMesh;
 use super::clusters::cards;
-use super::desc::{Bark, Canopy, LeafShape, Plant};
-use super::grow::Skeleton;
+use super::desc::{Bark, Canopy, Growth, LeafShape, Plant};
+use super::grow::{Limb, Skeleton};
 use super::leaves::{Detail, FoliageSpans, SPARSE, grow_leaves};
 use super::masses::masses;
 use super::wood::{Wrap, wood};
@@ -32,19 +32,19 @@ pub(super) struct Atlas {
 pub(super) fn wood_of(
     sk: &Skeleton,
     bark: &Bark,
-    keep: impl Fn(usize) -> bool,
+    keep: impl Fn(&Limb) -> bool,
     stride: usize,
     detail: f64,
 ) -> PlantMesh {
     let mut out = PlantMesh::default();
     let wrap = Wrap::new(bark, sk);
-    for limb in sk.limbs.iter().filter(|l| keep(l.level)) {
+    for limb in sk.limbs.iter().filter(|l| keep(l)) {
         let parent_end = limb
             .parent
             .map(|(p, _)| sk.limbs[p].sections.last().expect("a section").origin);
         wood(&mut out, limb, parent_end, stride, detail, &wrap);
     }
-    out.branches = sk.limbs.iter().filter(|l| keep(l.level)).count();
+    out.branches = sk.limbs.iter().filter(|l| keep(l)).count();
     out
 }
 
@@ -76,9 +76,16 @@ pub(super) fn chain(
                 near.take_leaves(c.near);
                 near.error = (0.32 * leaf).clamp(0.022, 0.072);
                 // Each terminal frond is already in the cards. Do not
-                // bring its entire woody skeleton back at the far level.
-                let far_limbs = deepest.saturating_sub(1);
-                let mut far = wood_of(sk, &p.bark, |l| l <= far_limbs, 4, 0.25);
+                // bring its entire woody skeleton back at the far level, but
+                // for a leader on the stem itself: without its wood a
+                // conifer's top floats over it.
+                let leads = |l: &Limb| {
+                    p.growth == Growth::Evergreen
+                        && l.level > 1
+                        && l.parent.is_some_and(|(p, _)| sk.limbs[p].level == 0)
+                };
+                let limbs = |l: &Limb| l.level < deepest.max(1) || leads(l);
+                let mut far = wood_of(sk, &p.bark, limbs, 4, 0.25);
                 far.take_leaves(c.far);
                 // A far card flattens a whole bough, however small its
                 // leaves are.
@@ -108,7 +115,7 @@ pub(super) fn chain(
             }
         }
         Canopy::Masses => {
-            let mut coarse = wood_of(sk, &p.bark, |l| l <= 1, 2, 0.5);
+            let mut coarse = wood_of(sk, &p.bark, |l| l.level <= 1, 2, 0.5);
             let count = (sk.leaves.len() / 600).clamp(2, 10);
             coarse.take_leaves(masses(sk, &spans.leaves, leaves, count, 14));
             coarse.error = sk.envelope.map_or(0.5, |e| 0.04 * e.height());
