@@ -36,6 +36,8 @@ const FAR: f32 = 140.0;
 const SHEET: f32 = 420.0;
 const SLAM: f32 = 900.0;
 const VEILS: f32 = 600.0;
+/// The wisps a second of a hull's whole sheet: broader ones, so fewer do.
+const SWATHES: f32 = 200.0;
 const CROWNS: f32 = 300.0;
 const DRIPS: f32 = 120.0;
 const FLIGHT: f32 = 1.3;
@@ -159,7 +161,7 @@ impl Throw {
 
     /// The largest `share` of its kind.
     fn fullest(&self) -> f32 {
-        if self.slams() { 1.0 } else { FULLEST }
+        if self.hull() { 1.0 } else { FULLEST }
     }
 }
 
@@ -201,6 +203,8 @@ impl WaterRenderer {
                     p.entity == c.entity && (open || p.under && p.back.is_none())
                 });
                 let slams = slams(c, before, wakes.dt).filter(|_| !falls_in);
+                // How far over its middle the surface is at each end of it.
+                let mut levels = None;
                 for t in throws(c, middle).chain(slams) {
                     let way = t.velocity.normalize_or(Vec3::Y);
                     let mut from = t.from + place.extend(0.0).xzy();
@@ -208,9 +212,23 @@ impl WaterRenderer {
                     // A hull is long among waves: its bow is where the water
                     // there is, not at its middle.
                     if t.hull() {
+                        let ends = levels.get_or_insert_with(|| {
+                            let (x, z) = (c.axis * c.half.x, c.axis.perp() * c.half.y);
+                            [x, -x, z, -z].map(|to| {
+                                let at = place + c.centre + to;
+                                surface_height(body, at, now, scene.frame.origin)
+                                    .map_or(0.0, |y| y - c.level)
+                            })
+                        });
                         let level = |at: Vec2| {
-                            let level = surface_height(body, at, now, scene.frame.origin);
-                            at.extend(level.unwrap_or(t.from.y)).xzy()
+                            let off = at - place - c.centre;
+                            let part = |x: f32, half: f32, i: usize| {
+                                let i = if x > 0.0 { i } else { i + 1 };
+                                (x.abs() / half.max(1e-3)).min(1.5) * ends[i]
+                            };
+                            let y = part(off.dot(c.axis), c.half.x, 0)
+                                + part(off.dot(c.axis.perp()), c.half.y, 2);
+                            at.extend(c.level + y).xzy()
                         };
                         let ends = [-t.along, t.along].map(|a| level(from.xz() + a));
                         from = (ends[0] + ends[1]) * 0.5;
@@ -406,6 +424,20 @@ fn slams(
         .filter(|d| d.count() == c.draft.count());
     // With no tick before there is none to have come from.
     let known = before.is_some() && c.part == 0;
+    let deepens = move |now: f32, was: Option<f32>| match was {
+        // Deeper by more than anything falls: the water closed over it.
+        Some(was) if now - was > CLOSES * dt => None,
+        Some(was) => Some((now - was) / dt.max(1e-6)),
+        None if now > 1.5 * -c.speed * dt + 0.03 => None,
+        None => Some((now / dt.max(1e-6)).min(-c.speed)),
+    };
+    // What all of it goes deeper by faster than it comes down is water that
+    // closes round it.
+    let (sum, wet) = (c.draft.heads().iter().enumerate())
+        .filter(|(_, head)| **head > 0.0)
+        .filter_map(|(i, head)| deepens(*head, was.as_ref().map(|d| d.heads()[i])))
+        .fold((0.0, 0.0f32), |(s, n), v| (s + v, n + 1.0));
+    let closes = (sum / wet.max(1.0) - (-c.speed).max(0.0)).max(0.0);
     let edges = [
         (c.axis, 0),
         (-c.axis, 1),
@@ -422,14 +454,6 @@ fn slams(
                 (c.half.y, c.half.x, c.axis)
             };
             let thick = reach.min(wide);
-            let most = CLOSES * dt;
-            let falls = |now: f32, was: Option<f32>| match was {
-                // Deeper by more than anything falls: the water closed over it.
-                Some(was) if now - was > most => 0.0,
-                Some(was) => (now - was).max(0.0) / dt.max(1e-6),
-                None if now > 1.5 * -c.speed * dt + 0.03 => 0.0,
-                None => (now / dt.max(1e-6)).min(-c.speed),
-            };
             // Row by row along it: where the water meets the hull, which may lean
             // out far over that, and how hard it strikes there.
             let (rows, deep) = rows(&c.draft, k);
@@ -441,9 +465,10 @@ fn slams(
                     let Some(j) = (0..deep).find(|j| head(*j) > 0.0) else {
                         return (0.0, 0.0);
                     };
-                    let hits = (j..=j + within).take_while(|j| *j < deep).map(|j| {
+                    let cells = (j..=j + within).take_while(|j| *j < deep);
+                    let hits = cells.map(|j| {
                         let was = was.as_ref().map(|d| d.heads()[row(d, k, i, j)]);
-                        falls(head(j), was)
+                        deepens(head(j), was).map_or(0.0, |v| v - closes)
                     });
                     let at = reach - (j as f32 + 1.0 - (head(j) / WETS).min(1.0)) * cell;
                     (hits.fold(0.0, f32::max), at)
@@ -460,7 +485,7 @@ fn slams(
             let (falls, middle, reach) = (each(&|i| falls[i]), each(&place), each(&|i| at[i]));
             let spread = (3.0 * each(&|i| (place(i) - middle).powi(2)) + 1.0 / (n * n)).sqrt();
             let share = ((falls - 1.0) / 4.0).clamp(0.0, 1.0) * (wide / 0.6).sqrt().min(1.0);
-            let lofts = (thick / 0.5).max(1.0).powf(LOFTS);
+            let lofts = (thick / 0.5).max(1.0).powf(0.6 * LOFTS);
             let velocity = (out * 0.6).extend(0.85).xzy() * ((1.5 * falls).min(12.0) * lofts);
             let along = on * (spread.min(1.0) * wide).max(0.01);
             (share > 0.0).then(|| Throw {
@@ -570,7 +595,8 @@ fn throws(c: &WaterCut, middle: Vec2) -> impl Iterator<Item = Throw> + use<> {
             let lofts = shoves.max(1.0).powf(LOFTS).min(2.2);
             (0.5 * lofts * runs, 0.65 + 0.35 * (lofts - 1.0).min(1.0))
         };
-        let velocity = (way * 0.4 + across * (side * 0.75)).extend(up).xzy() * out;
+        let aside = if wheel { 0.75 } else { 0.95 };
+        let velocity = (way * 0.4 + across * (side * aside)).extend(up).xzy() * out;
         if wheel {
             return Throw {
                 kind,
@@ -683,7 +709,13 @@ fn sheet(t: &Throw, share: f32, white: f32) -> ParticleEmitter {
 /// make one sheet that opens outwards, thins and tears at its rim. The drops
 /// outrun it there.
 fn veil(drops: &ParticleEmitter, t: &Throw, share: f32, white: f32) -> ParticleEmitter {
-    let rate = VEILS * share * if t.slams() { 2.0 } else { t.fullest() };
+    let rate = share
+        * match (t.hull(), t.slams()) {
+            (false, _) => VEILS * t.fullest(),
+            (true, false) => SWATHES,
+            // It is over at once.
+            (true, true) => 2.0 * SWATHES,
+        };
     let size = t.size.max(0.8);
     ParticleEmitter {
         max_particles: (rate * FLIGHT).ceil() as u32,
@@ -693,7 +725,7 @@ fn veil(drops: &ParticleEmitter, t: &Throw, share: f32, white: f32) -> ParticleE
         speed: [0.7 * drops.speed[0], 0.78 * drops.speed[1]],
         size: [0.14 * size, 0.36 * size],
         size_over_life: Curve::new(&[(0.0, 0.5), (0.4, 1.3), (1.0, 2.2)]),
-        color: [1.0, 1.0, 1.0, 0.5 * white],
+        color: [1.0, 1.0, 1.0, if t.hull() { 0.8 } else { 0.5 } * white],
         color_over_life: ColorCurve::new(&[
             (0.0, [1.0; 4]),
             (0.3, [1.0, 1.0, 1.0, 0.7]),
@@ -708,7 +740,7 @@ fn veil(drops: &ParticleEmitter, t: &Throw, share: f32, white: f32) -> ParticleE
             scroll: 0.3,
         },
         align: ParticleAlign::Velocity {
-            stretch: 0.09 * t.size.max(1.0),
+            stretch: 0.09 * t.size.max(1.0).sqrt(),
         },
         soft_distance: 0.2,
         ..drops.clone()
