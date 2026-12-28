@@ -425,7 +425,7 @@ pub struct TerrainLayerDesc {
     pub albedo: Texture,
     /// Its tangent-space normal map (og.load.texture's, cooked with `texture { kind normal }`; linear). 0: none.
     pub normal: Texture,
-    /// Multiplies the layer's texture (linear). A layer without textures is this colour under a procedural grain (clods and grit at its `tile`'s scale, shading the colour and bending the normal), so it never reads as flat paint.
+    /// Multiplies the layer's texture (linear). A layer without textures is this colour under a procedural grain (from patches of two `tile`s down to grit a 540th of one, 7 mm at the default, shading the colour and bending the normal), so it never reads as flat paint.
     #[og::default(1, 1, 1)]
     pub color: Color,
     /// Its roughness.

@@ -308,11 +308,11 @@ fn bedding(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32, across: f32, shar
 
 // ── A layer without maps ────────────────────────────────────────────────
 // Its colour alone would read as paint: it takes a grain instead, a value
-// noise in four octaves at two, a half, a sixth and a twentieth of its
-// repeat (patches, clods, then grit), shading its colour by up to a
-// fifth either way (the broadest leaning warmer or cooler) and bending its
-// normal by the finer three's slopes, each octave fading out as a pixel
-// stops resolving it (so the far bake's mean colour is the layer's own).
+// noise in seven octaves from two of its repeats down to a 540th of one
+// (patches, clods, then crumbs and grit under the eye), shading its colour
+// (the broadest leaning warmer or cooler) and bending its normal by the
+// slopes of all but the broadest, each octave fading out as a pixel stops
+// resolving it (so the far bake's mean colour is the layer's own).
 
 struct Grain {
   tint: vec3<f32>,
@@ -322,22 +322,29 @@ struct Grain {
 
 fn grain_plane(li: u32, at: vec2<f32>, footprint: f32) -> Grain {
   let tile = 1.0 / max(terrain.layers[li].mapping.x, 1e-6);
-  let period = array<f32, 4>(2.0 * tile, 0.5 * tile, tile / 6.0, tile / 20.0);
-  let amount = array<f32, 4>(0.16, 0.12, 0.1, 0.08);
+  let period = array<f32, 7>(2.0 * tile, 0.5 * tile, tile / 6.0, tile / 20.0, tile / 60.0, tile / 180.0, tile / 540.0);
+  let amount = array<f32, 7>(0.16, 0.12, 0.1, 0.12, 0.18, 0.22, 0.25);
+  // A bump a twelfth of the period high, the finer ones steeper.
+  let steep = array<f32, 7>(0.0, 0.1, 0.1, 0.14, 0.2, 0.26, 0.3);
   var shade = 1.0;
   var warm = 0.0;
   var slope = vec2<f32>(0.0);
-  for (var j = 0u; j < 4u; j++) {
-    let seen = octave_seen(period[j], footprint);
-    if (seen <= 0.0) { continue; }
-    let v = octave_noise(at, period[j], j, vec2<f32>(f32(j) * 31.7 + f32(li) * 7.9, f32(j) * 11.3));
-    shade += seen * amount[j] * 2.0 * (v.x - 0.5);
-    if (j == 0u) {
-      warm = seen * 0.12 * (v.x - 0.5) * 2.0;
-    } else {
-      // A bump a twelfth of the period high.
-      slope += seen * 0.1 * v.yz;
+  for (var j = 0u; j < 7u; j++) {
+    // Grit may be down to a pixel and a half: ground seen aslant is blurred
+    // by its longer side, and the finest go with the frame's own filter.
+    let grit = j >= 3u;
+    let seen = octave_seen(period[j], footprint * select(1.0, 0.45, grit));
+    // The rest are finer still.
+    if (seen <= 0.0) { break; }
+    var v = octave_noise(at, period[j], j, vec2<f32>(f32(j) * 31.7 + f32(li) * 7.9, f32(j) * 11.3));
+    if (grit) {
+      // Crumbs with an edge to them, not swells.
+      let t = clamp(1.5 * v.x - 0.25, 0.0, 1.0);
+      v = vec3<f32>(t * t * (3.0 - 2.0 * t), v.yz * (5.4 * t * (1.0 - t)));
     }
+    shade += seen * amount[j] * 2.0 * (v.x - 0.5);
+    if (j == 0u) { warm = seen * 0.12 * (v.x - 0.5) * 2.0; }
+    slope += seen * steep[j] * v.yz;
   }
   return Grain(shade * vec3<f32>(1.0 + warm, 1.0, 1.0 - warm), slope);
 }
