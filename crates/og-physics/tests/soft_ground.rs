@@ -195,12 +195,16 @@ fn a_world_restored_in_the_middle_goes_on_the_same() {
 
 #[test]
 fn a_locked_a_spinning_and_a_drifting_wheel_say_which_way_they_slide() {
+    // How the wheel that slides most does, a third of a second after a car
+    // that stood is thrown to `start`.
     let slides = |drives: &dyn Fn(&mut Vehicle), start: Vec3| {
         let (mut w, p) = world(Physics::default(), 1);
         field(&mut w, &p, SNOW);
         let e = car(&mut w, -10.0);
-        run(&mut w, 60);
         let mut v = w.get::<Vehicle>(e).unwrap();
+        v.throttle = 0.0;
+        w.insert(e, v).unwrap();
+        run(&mut w, 60);
         drives(&mut v);
         w.insert(e, v).unwrap();
         w.insert(
@@ -211,23 +215,24 @@ fn a_locked_a_spinning_and_a_drifting_wheel_say_which_way_they_slide() {
             },
         )
         .unwrap();
-        let before = p.marks(Vec2::new(-10.0, 0.0), 40.0).len();
         run(&mut w, 20);
         let marks = p.marks(Vec2::new(-10.0, 0.0), 40.0);
-        let last = marks[before.min(marks.len() - 1)..].iter();
-        let all: Vec<_> = last.map(|(m, _)| m.slide[1]).collect();
-        all.iter().sum::<Vec2>() / all.len() as f32
+        let wheels = p.vehicle_wheels(e).unwrap();
+        let under = wheels.iter().filter(|x| x.contact).filter_map(|x| {
+            let near = |m: &Vec3| (*m - x.contact_point).length() < 0.35;
+            marks.iter().rev().find(|(m, _)| near(&m.to))
+        });
+        let all = under.map(|(m, _)| m.slide[1]);
+        all.max_by(|a, b| a.length().total_cmp(&b.length()))
+            .unwrap()
     };
-    let rolls = slides(&|v| v.throttle = 0.0, Vec3::Z * 8.0);
-    let locks = slides(
-        &|v| (v.throttle, v.brake, v.abs) = (0.0, 1.0, 0.0),
-        Vec3::Z * 12.0,
-    );
+    let rolls = slides(&|_| {}, Vec3::Z * 8.0);
+    let locks = slides(&|v| (v.brake, v.abs) = (1.0, 0.0), Vec3::Z * 12.0);
     let spins = slides(
         &|v| (v.throttle, v.engine_force) = (1.0, 9000.0),
         Vec3::ZERO,
     );
-    let drifts = slides(&|v| v.throttle = 0.0, Vec3::new(6.0, 0.0, 6.0));
+    let drifts = slides(&|_| {}, Vec3::new(6.0, 0.0, 6.0));
     assert!(rolls.length() < 0.15, "rolls {rolls}");
     assert!(locks.y > 0.5 && locks.x.abs() < 0.1, "locked {locks}");
     assert!(spins.y < -0.5, "thrown back: {spins}");
