@@ -264,6 +264,15 @@ pub(crate) fn build(
                     &mut embedded,
                     &mut bin,
                 )?;
+                super::human_model::usual(
+                    name,
+                    h,
+                    &material_index,
+                    &mut look,
+                    &mut materials,
+                    &mut embedded,
+                    &mut bin,
+                )?;
                 super::human_model::thin(name, &mut look, &mut materials);
                 super::human_model::coats(
                     name,

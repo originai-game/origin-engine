@@ -146,7 +146,7 @@ input!(Human {
     /// What they have on, the innermost first; shoes go under trousers wherever they are named. Each garment is a mesh of its own, fitted to this body, and bends with it; what it covers is not drawn.
     #[serde(default)]
     wear: Vec<wear::Garment>,
-    /// Materials declared above it, by part: skin, eyes, teeth, gums, tongue, lashes and, with `skin`, brows on the head, suit and hands on the body, and `hair`, in the skin's hair colour without one. `hands` is all skin the suit leaves bare below the neck. Skin, teeth, gums and tongue share one uv layout, hands have their own, an eye's map has its pupil in the middle, and the others take colours alone.
+    /// Materials declared above it, by part: skin, eyes, teeth, gums, tongue, lashes and, with `skin`, brows on the head, suit and hands on the body, and `hair`, in the skin's hair colour without one. `hands` is all skin the suit leaves bare below the neck. Skin, teeth, gums and tongue share one uv layout, hands have their own, an eye's map has its pupil in the middle, and the others take colours alone. Without one of their own, eyes have an iris and a pupil, of a colour that varies from person to person and is brown on deep skin; lashes, teeth, gums and tongue have a person's colours, and a suit that of the first top worn over it, where that names its cloth.
     #[serde(default)]
     materials: BTreeMap<String, String>,
 });

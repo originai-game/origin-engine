@@ -10,6 +10,7 @@
 mod bend;
 mod brows;
 mod contact;
+mod eye;
 pub mod graft;
 mod hair;
 mod lashes;
@@ -25,6 +26,7 @@ mod wear;
 
 pub use bend::{Bend, COLLARBONE, Samples};
 pub use brows::brows;
+pub use eye::{EYE_TEXELS, IRIS, IRIS_DEPTH, eye};
 pub use hair::{Coat, Contact, Hair, Styled, Tie, hair};
 pub use model::{Groups, Model, Modes};
 pub use parts::{Expression, Part};
