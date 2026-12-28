@@ -838,4 +838,54 @@ mod tests {
         assert_eq!(throws_up(Some(0.1), 0.25), 4);
         assert_eq!(throws_up(Some(1.1), 2.3), 0);
     }
+
+    /// A hull of half extents `half` at 9 m/s along its length, `deep` in the
+    /// water from its stern to `bow` (m ahead of its middle).
+    fn sheets(half: Vec2, deep: f32, bow: f32) -> Vec<Throw> {
+        let mut draft = Draft::dry(2.0 * half);
+        let (at, reach) = ((bow - half.x) * 0.5, (bow + half.x) * 0.5);
+        let reach = Vec2::new(reach, half.y);
+        draft.push(half, Vec2::X * at, reach, deep * 4.0 * reach.x * half.y);
+        let cut = WaterCut {
+            entity: 1,
+            min: -half,
+            max: half,
+            centre: Vec2::ZERO,
+            half,
+            axis: Vec2::X,
+            draft,
+            speed: 0.0,
+            part: 0,
+            through: Vec2::X * 9.0,
+            rim: 0.0,
+            level: 0.0,
+            stir: None,
+        };
+        throws(&cut, Vec2::ZERO).collect()
+    }
+
+    #[test]
+    fn a_wide_hull_throws_higher_and_broader_with_as_many_drops() {
+        let high = |t: &[Throw]| t.iter().map(|t| t.velocity.y).fold(0.0, f32::max);
+        let many = |t: &[Throw]| {
+            t.iter()
+                .map(|t| sheet(t, 1.0, 1.0))
+                .map(|e| e.rate * e.emission)
+        };
+        let dinghy = sheets(Vec2::new(2.0, 0.6), 0.2, 2.0);
+        let boat = sheets(Vec2::new(7.0, 2.2), 0.6, 7.0);
+        assert_eq!((dinghy.len(), boat.len()), (2, 2));
+        assert!(high(&boat) > 1.3 * high(&dinghy));
+        assert!(boat[0].size > 1.5 * dinghy[0].size);
+        assert!(boat[0].along.length() > 2.0 * dinghy[0].along.length());
+        assert!(many(&boat).sum::<f32>() <= many(&dinghy).sum::<f32>() * 1.01);
+    }
+
+    #[test]
+    fn a_bow_that_leans_out_over_the_water_throws_where_it_cuts_it() {
+        let half = Vec2::new(7.0, 2.2);
+        let thrown = sheets(half, 0.4, 4.0);
+        assert!(thrown.iter().all(|t| t.share > 0.5));
+        assert!(thrown.iter().all(|t| t.from.x + t.along.x.abs() < 5.0));
+    }
 }
