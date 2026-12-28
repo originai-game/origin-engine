@@ -3,7 +3,7 @@
 import { SHORE } from "./shore.ts";
 import { STAGE } from "./stage.ts";
 
-type Flat = { x: number; y: number };
+export type Flat = { x: number; y: number };
 const flat = (points: readonly (readonly number[])[]): Flat[] => points.map((p) => ({ x: p[0]!, y: p[1]! }));
 
 export const SIZE = { x: 1040, y: 1440 };
