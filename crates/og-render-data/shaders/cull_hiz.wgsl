@@ -17,9 +17,9 @@ fn hiz_nothing() -> ScreenBox {
   return ScreenBox(vec2<f32>(1e30), vec2<f32>(-1e30), -1e30, true);
 }
 
-// Linear farthest depth in a foreground tile (scatter_front.wgsl).
-fn hiz_front_far(tile: vec2u) -> f32 {
-  return textureLoad(pyramid, tile * 4u, 0).y;
+// Linear farthest depth in one tile or a 4x4 block (scatter_front.wgsl).
+fn hiz_front_far(tile: vec2u, block: bool) -> f32 {
+  return textureLoad(pyramid, tile * 4u + vec2u(u32(block), 0u), 0).y;
 }
 
 // Corner `i` (0 to 7) of the box of half extent 1.
