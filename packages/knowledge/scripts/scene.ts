@@ -77,7 +77,6 @@ export const SCENE_3D = [
     show: "how many, how each differs in build, age and dress, what each is doing with what, whom they look at; what the weather has done to them",
     things: {
       person: { seen: "a person: build, face, hair and dress", use: ["file:model/human", "og.groom.create"] },
-      cloth: { seen: "a loose hem swinging on a generated human's first garment", use: ["og.Garment"], write: "world.insert(person, og.Garment, { mesh: 3, maxDistance: 0.08 })" },
       acts: { seen: "what they do: walk, carry, pull, sit, talk", use: ["og.anim.libraryClip", "og.AnimationGraph", "og.BoneAttachment"] },
       reach: { seen: "a hand reaching a handle (on a separate chain entity)", use: ["og.IkChain"], write: "world.insert(chain, og.IkChain, { skeleton: person, bone: handName, target: handlePosition })" },
       many: { seen: "many of them, going about without walking into each other", use: ["og.CrowdAnimation", "og.Crowd", "og.NavAgent"], write: "og api show og.Crowd", unasked: "build, shade and stride vary per member; `variation: 0` for identical copies" },
@@ -208,7 +207,6 @@ export function sceneParts(look: BriefLook): readonly ScenePart[] {
 /** The things of a 3D scene named, in the picture's order. */
 export function sceneThings(names: readonly SceneName[]): SceneThing[] {
   const selected = new Set<string>(names);
-  if (selected.has("person")) selected.add("cloth");
   if (selected.has("acts")) selected.add("reach");
   if (selected.has("beams")) selected.add("haze");
   return SCENE_3D.flatMap((p: ScenePart) => Object.entries(p.things).filter(([name]) => selected.has(name)).map(([, thing]) => thing));
