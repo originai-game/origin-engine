@@ -9,5 +9,5 @@ export default file.terrain({
     stages: [{ kind: 'erosion', steps: 30, erosion: 0.002 }],
   },
   tile: 64,
-  layers: [{ albedo: ref('base/textures/grass'), tile: 4, roughness: 0.9 }],
+  layers: [{ albedo: ref('base/textures/grass'), tile: 4, roughness: 0.9, ground: 'dirt', soft: { depth: 0, dust: 0.5 } }],
 });
