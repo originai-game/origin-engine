@@ -70,7 +70,8 @@ function check(ok: boolean, what: string, detail?: unknown) {
 
 cookProject(project, repo);
 const dist = join(work, "a11y");
-const built = await webBuild(project, join(project, "src", "main.ts"), dist, false, settingsOf(project));
+const settings = settingsOf(project);
+const built = await webBuild(project, join(project, "src", "main.ts"), dist, false, settings);
 if (!built.ok) throw new Error(built.reason);
 const page = await Bun.build({ entrypoints: [join(here, "driven.page.ts")], target: "browser", format: "esm" });
 if (!page.success) throw new Error(page.logs.map(String).join("\n"));
@@ -102,7 +103,7 @@ try {
   tab = await browser.open("about:blank", log);
   const t = tab;
   await t.send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
-  await t.send("Page.navigate", { url: `http://127.0.0.1:${server.port}/a11y.html` });
+  await t.send("Page.navigate", { url: `http://127.0.0.1:${server.port}/a11y.html?project=${encodeURIComponent(JSON.stringify(settings.startup))}` });
   await t.until("globalThis.__og_shell__ || globalThis.__og_shell_error__", 90_000);
   const failed = await t.eval<string | undefined>("globalThis.__og_shell_error__");
   if (failed) throw new Error(`the engine did not start: ${failed}`);
