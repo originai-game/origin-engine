@@ -806,6 +806,8 @@ impl CoverField {
                 if on.is_empty() {
                     on.extend(drawn(false).next());
                 }
+                let apart = |p: &Planned| p.cell.x * crate::ground::horizontal_scale(p.model);
+                on.sort_by(|a, b| apart(b.1).total_cmp(&apart(a.1)));
                 let stale = stale.filter(|_| band_rows > 0).unwrap_or(Rect {
                     lo: [0; 2],
                     hi: [0; 2],
@@ -818,12 +820,7 @@ impl CoverField {
                         to_terrain: p.model.inverse().to_cols_array_2d(),
                         window: [lo[0], lo[1], old[0], old[1]],
                         shape: [t, want.side as f32, l as f32, 0.0],
-                        rows: [
-                            self.band % want.side,
-                            band_rows,
-                            u32::from(n == 0),
-                            p.covers,
-                        ],
+                        rows: [self.band % want.side, band_rows, n as u32 + 1, p.covers],
                         corner: [corner[0], corner[1], p.size.x, p.size.y],
                         ground: [lod, natural, p.cell.x, p.cell.y],
                         start: [p.corner[0], p.corner[1], 0, 0],
@@ -897,14 +894,15 @@ impl CoverField {
 }
 
 impl Update {
-    /// A level's sites, and a plane for every two of `covers`
-    /// (cover_growth.wgsl).
+    /// A level's sites, a plane for every two of `covers`
+    /// (cover_growth.wgsl), and whose each texel is
+    /// (cover_field_update.wgsl `field_owner`).
     fn sites(device: &wgpu::Device, side: u32, covers: u32) -> wgpu::Buffer {
         crate::traffic::create_buffer(
             device,
             &wgpu::BufferDescriptor {
                 label: Some("cover field sites"),
-                size: u64::from(side * side) * u64::from(1 + covers.div_ceil(2)) * 16,
+                size: u64::from(side * side) * u64::from(2 + covers.div_ceil(2)) * 16,
                 usage: wgpu::BufferUsages::STORAGE,
                 mapped_at_creation: false,
             },
@@ -1374,6 +1372,47 @@ mod tests {
             .filter(|(a, b)| a.abs_diff(**b) > 1)
             .count();
         assert_eq!(differ, 0, "of {} channels", after.len());
+    }
+
+    /// A bare ground buried under a meadow, coarser than it or finer, given
+    /// after it or before, leaves the meadow's far colour as it was.
+    #[test]
+    #[ignore = "requires GPU; skipped under OG_RENDERER=none"]
+    fn a_ground_under_a_meadow_leaves_its_colour() {
+        let eye = Vec3::new(-40.0, 45.0, 0.0);
+        let bury = |s: &mut RenderScene, at: usize, samples: u32| {
+            let h = s.add_terrain(TerrainData::flat(Vec2::splat(96.0), samples, samples));
+            s.world.terrains.insert(
+                at,
+                Terrain {
+                    layers: vec![TerrainLayer::default(); 2],
+                    transform: Mat4::from_translation(Vec3::new(0.0, -60.0, 0.0)),
+                    ..Terrain::new(h)
+                },
+            );
+            s.world.grass[0].terrain = 1 - at;
+        };
+        let shot = |s: &RenderScene| {
+            let mut r = renderer();
+            frames(&mut r, s, 12);
+            picture(&mut r, s)
+        };
+        let meadow = || scene(&[(Vec3::ZERO, 2.0)], eye);
+        let differ =
+            |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(a, b)| a.abs_diff(**b) > 1).count();
+        let alone = shot(&meadow());
+        let bare = {
+            let mut s = meadow();
+            s.world.grass.clear();
+            shot(&s)
+        };
+        assert!(differ(&alone, &bare) > 1000);
+        for (at, samples) in [(1, 33), (0, 33), (1, 129), (0, 129)] {
+            let mut s = meadow();
+            bury(&mut s, at, samples);
+            let differ = differ(&alone, &shot(&s));
+            assert_eq!(differ, 0, "ground {at} of {samples} samples");
+        }
     }
 
     /// Ways this could fail: the blades or the ground's tint keep the shade
