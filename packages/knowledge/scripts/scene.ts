@@ -39,7 +39,7 @@ export const SCENE_3D = [
       soils: { seen: "rock, scree, soil, sand and moss, each where slope, height and water put it", use: ["file:terrain/materials", "file:surface"] },
       paving: { seen: "paving, planks, asphalt, plaster: their joints, wear and patches", use: ["file:surface", "file:materials", "og.Decal"] },
       loose: { seen: "stones, twigs, fallen leaves and litter lying on it", use: ["og.CoverMesh", "og.procgen.litter"] },
-      tracks: { seen: "wheel ruts, and the tracks people and wheels leave in snow, sand and grass", use: ["TerrainTrackLook", "og.CoverPusher"] },
+      tracks: { seen: "wheel ruts, and the tracks people and wheels leave in snow, sand and grass", use: ["TerrainGround", "TerrainTrackLook", "og.CoverPusher"] },
     },
   },
   {

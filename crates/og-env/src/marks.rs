@@ -57,6 +57,8 @@ pub struct Soft {
     pub print: f32,
     /// How large the lumps are that it breaks into (m).
     pub clods: f32,
+    /// How steeply a mark's walls stand in it at the most (degrees).
+    pub slope: f32,
 }
 
 /// What a mover's underside prints.
@@ -102,6 +104,7 @@ pub struct Mark {
     /// Its ground's ([`Soft`]).
     pub print: f32,
     pub clods: f32,
+    pub slope: f32,
     /// Whether the mark begins at `from` and ends at `to`, or another
     /// stretch goes on there.
     pub ends: [bool; 2],
@@ -497,6 +500,7 @@ impl Marks {
                 && (slide - m.slide[1]).length() < 0.25
                 && p.soft.print == m.print
                 && p.soft.clods == m.clods
+                && p.soft.slope == m.slope
                 && (sink - m.sink[1]).abs() < 0.25 * p.soft.depth
                 && p.tread == m.tread
                 && p.soft.recovery == m.recovery;
@@ -537,6 +541,7 @@ impl Marks {
             slide: [old.as_ref().map_or(slide, |(_, m)| m.slide[1]), slide],
             print: p.soft.print.clamp(0.0, 1.0),
             clods: p.soft.clods.max(0.0),
+            slope: p.soft.slope,
             ends: [old.is_none(), true],
             laid: now,
             recovery: p.soft.recovery.max(0.0),
@@ -587,6 +592,7 @@ mod tests {
         recovery: 0.0,
         print: 1.0,
         clods: 0.05,
+        slope: 65.0,
     };
 
     /// A wheel of 0.2 × 0.2 m under `load`, `x` metres on at 60 ticks a second.

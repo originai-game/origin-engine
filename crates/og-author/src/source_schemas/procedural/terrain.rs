@@ -3,7 +3,7 @@
 use super::{ContentRef, InputSchema, JsonSchema, OnceLock};
 use crate::generator::Heightfield;
 use crate::source_schemas::desc::Desc;
-use og_api::wire::{TerrainDesc, TerrainSoftDesc, TerrainTrackLook};
+use og_api::wire::{TerrainDesc, TerrainGround, TerrainSoftDesc, TerrainTrackLook};
 use serde::Deserialize;
 
 /// The land of a scene: its heights, grown in stages from noise or taken from an image, and the
@@ -161,7 +161,12 @@ input! {
         detail_strength: Option<f32>,
         /// Contacts' and physics queries' `surfaceTag` where this layer weighs most.
         surface_tag: Option<u32>,
-        /// Ground that gives under what bears on it and keeps its marks.
+        /// Which ground that gives this is, if any: write it for every layer of snow, mud, sand or
+        /// loose dirt, and wheels, feet and bodies sink into it and leave their marks. Left out,
+        /// an `albedo` of file.surface's `snow` is snow and one of its `soil` with a `moisture`
+        /// of 0.4 or more is mud; every other layer is hard.
+        ground: Option<Desc<TerrainGround>>,
+        /// What of its `ground` is otherwise here, one by one; `soft: { depth: 0 }` keeps it hard.
         soft: Option<Desc<TerrainSoftDesc>>,
     }
 }

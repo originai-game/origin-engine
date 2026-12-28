@@ -672,6 +672,7 @@ impl Bundle {
                         recovery: l.soft_recovery,
                         print: l.soft_print,
                         clods: l.soft_clods,
+                        slope: l.soft_slope,
                     },
                     pressed: og_render_data::PressedLook {
                         dark: l.pressed_dark,

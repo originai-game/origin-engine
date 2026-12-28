@@ -15,6 +15,7 @@ const SNOW: Soft = Soft {
     recovery: 0.0,
     print: 1.0,
     clods: 0.03,
+    slope: 65.0,
 };
 
 /// A level 40 × 40 m field, soft for x below 0.
