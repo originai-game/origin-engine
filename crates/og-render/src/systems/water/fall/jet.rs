@@ -102,7 +102,7 @@ pub(super) struct Solved {
     /// The discharge over each strip of its lip over the mid-stream's (`q`).
     over: [f32; STRIPS],
     /// The level of the pool it lands in (m, the course's frame).
-    pool: f32,
+    pub pool: f32,
 }
 
 impl Solved {

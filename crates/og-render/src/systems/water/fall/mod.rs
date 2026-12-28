@@ -45,7 +45,7 @@ use drift::Drift;
 pub use fluid::FallFluids;
 use glam::{Vec3, Vec3Swizzles};
 use jet::{Jet, Solved};
-use og_env::river::River;
+use og_env::river::{Fall, River};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -86,6 +86,14 @@ impl FallsFrame {
     }
 }
 
+/// How far over or under the `pool`'s level (m) `fall` still lands in its
+/// water: nearer it than the water over the lip, which its radius reaches back
+/// over, as far as two waters join (`FOAM_JOIN`) at the least and half a metre
+/// at the most.
+fn receives(fall: &Fall, pool: f32) -> f32 {
+    (0.5 * (fall.lip.y - pool)).clamp(0.1, 0.5)
+}
+
 /// Whether the river is solved to `lip` and none of it runs over.
 fn dry(course: &River, lip: usize) -> bool {
     let out = course.outflow(lip);
@@ -109,6 +117,13 @@ struct Curtains {
 }
 
 impl Curtains {
+    /// The level of the pool the fall at `point` lands in by now (m, the
+    /// course's frame), None where the river is not solved to its lip.
+    fn pool(&self, point: usize) -> Option<f32> {
+        let of = self.sheets.iter().position(|s| s.point == point)?;
+        self.solved[of][0].map(|s| s.pool)
+    }
+
     /// The `falls` (their sheets') as the river runs over them at `now` (s):
     /// the vertices made again of those drawn that show it no more.
     fn follow(
@@ -166,7 +181,8 @@ struct Course {
     /// copy is written to.
     blobs: Vec<(usize, mist::MistBlob)>,
     blob_buffer: Option<wgpu::Buffer>,
-    impacts: Vec<FoamImpact>,
+    /// Its impacts, each with its fall as it leaves the lip.
+    impacts: Vec<(Fall, FoamImpact)>,
     /// Each fall emitter and the size of the fall (m) it adds detail to.
     sprays: Vec<(InternalSystem, f32)>,
     /// Drawn this frame.
@@ -250,7 +266,7 @@ impl Course {
             .iter()
             .map(|j| {
                 let strike = j.impact();
-                FoamImpact {
+                let impact = FoamImpact {
                     centre: j.fall.foot,
                     radius: j.pool_radius(),
                     // A plunge entrains air from a metre a second
@@ -261,11 +277,10 @@ impl Course {
                     // the speed the jet strikes it at, no slower than the
                     // river ran over the lip.
                     outflow: (0.15 * strike).clamp(0.5 * j.fall.speed, 3.0),
-                    // Water nearer its foot than its lip, and no further
-                    // off it than a pool is solved from its course.
-                    within: 0.5 * j.drop().min(1.0),
+                    within: receives(&j.fall, j.fall.foot.y),
                     line: j.toward().xz().perp() * j.landing(),
-                }
+                };
+                (j.fall, impact)
             })
             .collect();
         let share = spray * mist;
@@ -442,7 +457,16 @@ impl Falls {
                 continue;
             };
             let c = &self.courses[slot];
-            frame.impacts.extend_from_slice(&c.impacts);
+            // On the pool where it stands: a solved one rises and sinks.
+            frame.impacts.extend(c.impacts.iter().map(|(fall, impact)| {
+                let pool = (c.curtain.as_ref()).and_then(|made| made.pool(fall.point));
+                let pool = pool.unwrap_or(impact.centre.y);
+                FoamImpact {
+                    centre: impact.centre.with_y(pool),
+                    within: receives(fall, pool),
+                    ..*impact
+                }
+            }));
             for (s, size) in &c.sprays {
                 let span = size * focal;
                 let to_eye = eye - s.transform.w_axis.truncate();
@@ -511,7 +535,7 @@ impl Falls {
 /// How far upstream of `fall`'s lip its curtain starts, where the water
 /// begins to draw down over the brink (m along the course, its frame): the
 /// river's surface above a fall ends here, where the curtain takes it.
-pub(crate) fn brink_run(fall: &og_env::river::Fall) -> f32 {
+pub(crate) fn brink_run(fall: &Fall) -> f32 {
     Jet::new(*fall).brink_run()
 }
 
