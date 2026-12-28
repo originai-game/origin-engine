@@ -35,11 +35,10 @@ fn range_window(light: LocalLight, d2: f32) -> f32 {
 
 // Radius zero retains the punctual source's exact falloff, including its
 // near-distance floor. Shared by surfaces, participating media and probe GI.
-// A light without the exposure's weight (cone.w) is what the exposure makes of
-// it already, as an emissive effect's is (fx_look.wgsl `fx_exposure_scale`).
+// A light without the exposure's weight (cone.w) lights alike whatever the
+// meter makes of the scene, as an emissive effect does (`unmetered`).
 fn local_falloff(light: LocalLight, d2: f32) -> f32 {
-  let weight = mix(1.0, frame.exposure.y, light.cone.w);
-  return weight * range_window(light, d2) / (d2 + light.source.x * light.source.x);
+  return unmetered(1.0 - light.cone.w) * range_window(light, d2) / (d2 + light.source.x * light.source.x);
 }
 
 // How much of a spot light's cone the direction `l` (towards the light)
@@ -151,7 +150,7 @@ struct Frame {
   // frame), y unused, z 1/width, w 1/height.
   vol_light: vec4<f32>,
   // The exposure the frame's HDR target is written in (post/pre_exposure.rs; `exposed` below): x what a radiance is
-  // multiplied by where it is written there, y its inverse, z the inverse of the frame before's, w unused. All 1 in
+  // multiplied by where it is written there, y its inverse, z the inverse of the frame before's, w `unmetered`'s. All 1 in
   // the views that keep their radiance as it is (the probes' faces, the live sky's, the other cameras').
   exposure: vec4<f32>,
   // Where the puffs' optical depth towards the sun lies (particles/puff_depth.rs `Fit`): a point's place on the map
@@ -183,6 +182,13 @@ fn shelter_far(p: vec3f) -> f32 {
 // chain shows it with what is left of its exposure (fullscreen.wgsl `exposure_from`).
 fn exposed(c: vec3<f32>) -> vec3<f32> {
   return finite_half(vec4<f32>(c * frame.exposure.x, 0.0)).rgb;
+}
+
+// What a self-lit effect's light is scaled by for its exposure weight `w`: 1 at 1 (the scene's light, which the meter
+// brightens at night and darkens by day), towards the inverse of what the meter does at 0. The exposure the camera and
+// the look are given is the author's and moves every light alike.
+fn unmetered(w: f32) -> f32 {
+  return mix(frame.exposure.w, 1.0, clamp(w, 0.0, 1.0));
 }
 
 // The radiance a texel `c` of this frame's HDR target (or of a copy of it) holds.

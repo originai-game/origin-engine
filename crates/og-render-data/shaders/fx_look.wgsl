@@ -31,20 +31,12 @@ struct FxOut {
   emit: vec3<f32>,
 };
 
-// What an emissive look's light is scaled by for its exposure weight `w`
-// (HDRP's): 1 at 1 (exposed with the scene), towards the inverse of the
-// frame's exposure (frame.wgsl `exposed`: the one the frame before was
-// shown with) at 0, where its colour reaches the screen as authored.
-fn fx_exposure_scale(w: f32) -> f32 {
-  return mix(frame.exposure.y, 1.0, clamp(w, 0.0, 1.0));
-}
-
 // An emissive look's fragment of straight colour `c` (c.a its coverage):
 // its colour as light, and `look.y` (its opacity) of its coverage hiding
-// what lies behind.
+// what lies behind; `look.z` its exposure weight (frame.wgsl `unmetered`).
 fn fx_emissive(c: vec4<f32>, look: vec4<f32>) -> FxOut {
   let a = clamp(c.a, 0.0, 1.0);
-  return FxOut(vec4<f32>(0.0, 0.0, 0.0, a * clamp(look.y, 0.0, 1.0)), max(c.rgb, vec3<f32>(0.0)) * a * fx_exposure_scale(look.z));
+  return FxOut(vec4<f32>(0.0, 0.0, 0.0, a * clamp(look.y, 0.0, 1.0)), max(c.rgb, vec3<f32>(0.0)) * a * unmetered(look.z));
 }
 
 // A fragment that covers: its lit (or own) straight colour `rgb` at
