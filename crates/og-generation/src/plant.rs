@@ -207,6 +207,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
             wire::PlantGrowth::Evergreen => Growth::Evergreen,
             wire::PlantGrowth::Rosette => Growth::Rosette,
         },
+        shade_bearing: false,
         stand: f64::from(d.stand),
         veteran,
         lean,

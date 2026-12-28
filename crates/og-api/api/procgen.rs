@@ -4381,7 +4381,7 @@ pub struct PlantDesc {
     pub canopy: PlantCanopy,
     /// Branching habit (deciduous, evergreen or rosette).
     pub growth: PlantGrowth,
-    /// Metres between it and its neighbours, of its own height, in the stand it grew up in: their shade kills its lower limbs and leaves a clear stem under the crown. A 13 m conifer keeps limbs on the upper 45% of its height at 3 m, 70% at 6 m. 0: it stood alone and keeps them to the ground. Applies to named kinds too.
+    /// Metres between it and its neighbours, of its own height, in the stand it grew up in: their shade kills its lower limbs and leaves a clear stem under the crown. A 13 m pine keeps limbs on the upper 45% of its height at 3 m, 70% at 6 m; a fir or a spruce, which bear more shade, on 55% and 80%. 0: it stood alone and keeps them to the ground. Applies to named kinds too.
     #[og::min(0)]
     #[og::max(200)]
     #[og::unit(m)]

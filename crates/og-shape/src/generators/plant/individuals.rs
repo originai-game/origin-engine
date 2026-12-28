@@ -192,7 +192,8 @@ pub fn individual(p: &Plant, at: u32) -> Individual {
     };
     let v = &mut q.veteran;
     v.opening = (v.opening + life.aged).clamp(0.0, 1.0);
-    if p.growth == Growth::Evergreen {
+    // A fir or a spruce keeps its lead however old it is.
+    if p.growth == Growth::Evergreen && !p.keeps_lead() {
         v.rounding = (v.rounding + life.aged).clamp(0.0, 1.0);
     }
     if v.opening > 0.0 || q.stand > 0.0 {
@@ -239,6 +240,9 @@ mod tests {
                 let i = individual(&p, at);
                 assert_eq!(i, individual(&p, at));
                 assert_eq!(i.plant.bark, p.bark);
+                if matches!(kind, Kind::Fir | Kind::Spruce) {
+                    assert!(i.plant.keeps_lead(), "{kind:?} {at}");
+                }
                 let worn = |p: &Plant| p.leaves.map(|l| (l.shape, l.outline, l.width));
                 assert_eq!(worn(&i.plant), worn(&p));
                 let t = top(&i.plant);
