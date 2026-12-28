@@ -35,10 +35,8 @@ fn range_window(light: LocalLight, d2: f32) -> f32 {
 
 // Radius zero retains the punctual source's exact falloff, including its
 // near-distance floor. Shared by surfaces, participating media and probe GI.
-// A light without the exposure's weight (cone.w) lights alike whatever the
-// meter makes of the scene, as an emissive effect does (`unmetered`).
 fn local_falloff(light: LocalLight, d2: f32) -> f32 {
-  return unmetered(1.0 - light.cone.w) * range_window(light, d2) / (d2 + light.source.x * light.source.x);
+  return metered_light(1.0 - light.cone.w) * range_window(light, d2) / (d2 + light.source.x * light.source.x);
 }
 
 // How much of a spot light's cone the direction `l` (towards the light)
@@ -189,6 +187,16 @@ fn exposed(c: vec3<f32>) -> vec3<f32> {
 // the look are given is the author's and moves every light alike.
 fn unmetered(w: f32) -> f32 {
   return mix(frame.exposure.w, 1.0, clamp(w, 0.0, 1.0));
+}
+
+// The most the meter brightens an effect's light: a clear noon's own gain is about 2, a lamplit night's thousands.
+const EFFECT_LIGHT_GAIN: f32 = 16.0;
+
+// What a local light is scaled by for its exposure weight `w`: 1 at 1 (a lamp of the scene). At 0, an effect's, the
+// meter brightens it as it does the scene up to EFFECT_LIGHT_GAIN and no further: by day it is one light among the
+// scene's, and in the dark it lights what is round it without burning it white. 1 where nothing is metered.
+fn metered_light(w: f32) -> f32 {
+  return mix(min(1.0, EFFECT_LIGHT_GAIN * frame.exposure.w), 1.0, clamp(w, 0.0, 1.0));
 }
 
 // The radiance a texel `c` of this frame's HDR target (or of a copy of it) holds.

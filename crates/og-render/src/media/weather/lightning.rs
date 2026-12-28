@@ -108,7 +108,7 @@ fn lightning_branches_from(
 /// it ([`CHANNEL`]); and for 0.35 s the
 /// bolt of strike number `strike` ([`lightning_bolt`], with its
 /// [`lightning_branches`]) is drawn as glowing strips
-/// ([`FxLook::EMISSIVE`]): a white core of the channel's radiance spread
+/// (emissive, exposed with the scene): a white core of the channel's radiance spread
 /// over its glow's width ([`CORE_POWER`]), never narrower than
 /// [`BOLT_CORE`] of the view's height (its radiance thinned as it is
 /// widened, so a far bolt is a thin line as bright as it is), inside a
@@ -220,7 +220,10 @@ pub fn add_lightning(
                 points,
                 texture: None,
                 uv: crate::RibbonUv::Stretch,
-                look: FxLook::EMISSIVE,
+                look: FxLook::Emissive {
+                    opacity: 0.0,
+                    exposure_weight: 1.0,
+                },
                 effect: None,
             });
         };

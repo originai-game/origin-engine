@@ -562,10 +562,7 @@ fn col_look(v: &ColRow<'_>, s: &Slot) -> og_render::FxLook {
 pub(crate) fn fx_look(index: u64) -> og_render::FxLook {
     use og_render::FxLook;
     match index {
-        1 => FxLook::Emissive {
-            opacity: 1.0,
-            exposure_weight: 1.0,
-        },
+        1 => FxLook::SOLID,
         2 => FxLook::MEDIUM,
         3 => FxLook::Multiply,
         4 => FxLook::Subtract,

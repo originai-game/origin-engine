@@ -110,7 +110,7 @@ fn fx_look_to_json(look: FxLook) -> Value {
             if opacity != 0.0 {
                 m.insert("opacity".into(), json_num(opacity));
             }
-            if (exposure_weight - 1.0).abs() > 1e-6 {
+            if exposure_weight != 0.0 {
                 m.insert("exposureWeight".into(), json_num(exposure_weight));
             }
         }
@@ -414,7 +414,7 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             if (*distance - 5.0).abs() > 1e-6 {
                 n.insert("distance".into(), json_num(*distance));
             }
-            if (exposure_weight - 1.0).abs() > 1e-6 {
+            if *exposure_weight != 0.0 {
                 n.insert("exposureWeight".into(), json_num(*exposure_weight));
             }
         }
@@ -796,7 +796,7 @@ fn parse_fx_look(v: Option<&Value>) -> Result<FxLook, String> {
     match obj.get("kind").and_then(Value::as_str) {
         Some("emissive") => Ok(FxLook::Emissive {
             opacity: opt_f32(obj, "opacity", 0.0)?,
-            exposure_weight: opt_f32(obj, "exposureWeight", 1.0)?,
+            exposure_weight: opt_f32(obj, "exposureWeight", 0.0)?,
         }),
         Some("medium") => Ok(FxLook::Medium {
             phase: opt_f32(obj, "phase", 0.55)?,
@@ -1042,7 +1042,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                 color: opt_vec3(node, "color", [1.0; 3])?,
                 intensity: parse_effect_value(node.get("intensity"), 1.0)?,
                 distance: opt_f32(node, "distance", 5.0)?,
-                exposure_weight: opt_f32(node, "exposureWeight", 1.0)?,
+                exposure_weight: opt_f32(node, "exposureWeight", 0.0)?,
             },
             Some("decal") => VfxKind::Decal {
                 texture: node
@@ -1137,10 +1137,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                 color: opt_vec4(node, "color", [1.0; 4])?,
                 look: match node.get("blend").and_then(Value::as_str) {
                     Some("additive") => FxLook::EMISSIVE,
-                    _ => FxLook::Emissive {
-                        opacity: 1.0,
-                        exposure_weight: 1.0,
-                    },
+                    _ => FxLook::SOLID,
                 },
             },
             other => return Err(format!("unknown vfx node kind: {other:?}")),

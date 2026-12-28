@@ -195,10 +195,10 @@ pub struct LightDesc {
     /// for shadows of its own. Without the weather's shelter map, or past
     /// it, the light goes through roofs.
     pub sheltered: bool,
-    /// 1: its light is the scene's, and the camera's exposure brightens or
-    /// darkens it with the rest. Towards 0 it no longer follows the
-    /// exposure and lights what is round it as it does in a scene exposed
-    /// at 1 ([`crate::FxLook::Emissive`] has the same weight).
+    /// 1: a lamp, whose light is the scene's, and auto exposure brightens
+    /// or darkens it with the rest. 0: an effect's, which auto exposure
+    /// brightens only so far (frame.wgsl `metered_light`), so that in the
+    /// dark it lights what is round it and does not burn it white.
     pub exposure_weight: f32,
     pub mobility: LightMobility,
 }

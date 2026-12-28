@@ -1102,7 +1102,7 @@ impl VfxInput {
                             .transpose()?
                             .unwrap_or(render::EffectValue::Constant(1.0)),
                         distance: distance.unwrap_or(5.0),
-                        exposure_weight: exposure_weight.unwrap_or(1.0),
+                        exposure_weight: exposure_weight.unwrap_or(0.0),
                     }
                 }
                 N::Decal {
@@ -1114,6 +1114,7 @@ impl VfxInput {
                     normal,
                     normal_scale,
                     emissive,
+                    exposure_weight,
                     roughness,
                     metallic,
                     wet,
@@ -1128,6 +1129,7 @@ impl VfxInput {
                     normal: normal.as_ref().map(|r| r.id.clone()),
                     normal_scale: normal_scale.unwrap_or(1.0),
                     emissive: emissive.unwrap_or([0.0; 3]),
+                    exposure_weight: exposure_weight.unwrap_or(0.0),
                     roughness: roughness.unwrap_or(-1.0),
                     metallic: metallic.unwrap_or(-1.0),
                     wet: wet.unwrap_or(false),
@@ -1410,10 +1412,7 @@ impl VfxInput {
                     color: resolve_color(color)?,
                     look: match blend {
                         Some(SpriteBlend::Additive) => render::FxLook::EMISSIVE,
-                        _ => render::FxLook::Emissive {
-                            opacity: 1.0,
-                            exposure_weight: 1.0,
-                        },
+                        _ => render::FxLook::SOLID,
                     },
                 },
             };
