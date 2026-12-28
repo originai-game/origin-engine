@@ -348,6 +348,9 @@ pub struct Plant {
     pub botanical: bool,
     pub seed: u32,
     pub growth: Growth,
+    /// Its low limbs live on in shade that kills a pine's, as a fir's or a
+    /// spruce's do; a conifer of such a kind keeps its lead for life.
+    pub shade_tolerant: bool,
     /// Metres between it and its neighbours in the stand it grew up in,
     /// which shaded its lower limbs away; 0: it stood alone.
     pub stand: f64,
@@ -516,6 +519,7 @@ impl Default for Plant {
             botanical: false,
             seed: 1,
             growth: Growth::Deciduous,
+            shade_tolerant: false,
             stand: 0.0,
             veteran: Veteran::default(),
             lean: Lean::default(),
@@ -554,6 +558,22 @@ impl Plant {
             Growth::Evergreen if self.veteran.rounding == 0.0 => CrownShape::Cone,
             _ => CrownShape::Ellipsoid,
         })
+    }
+
+    /// Whether it is a conifer that keeps its lead for life, as a fir or a
+    /// spruce told no rounding does.
+    pub fn keeps_lead(&self) -> bool {
+        self.shade_tolerant && self.growth == Growth::Evergreen && self.veteran.rounding == 0.0
+    }
+
+    /// How fast its stem's shaded limbs live on with room: `exp(-this × the
+    /// metres to its neighbours / its height)` of the stem is bare. Firs
+    /// and spruces bear more shade than pines: measured in the same stands,
+    /// spruces keep 46% of their height in crown and pines 32% (European
+    /// Journal of Forest Research 2022, doi 10.1007/s10342-022-01481-5).
+    /// How much more is chosen to look right, not measured.
+    pub fn clears(&self) -> f64 {
+        if self.shade_tolerant { 3.5 } else { 2.6 }
     }
 
     /// Whether a level of its branches stands in rows of its own

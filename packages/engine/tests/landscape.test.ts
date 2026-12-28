@@ -360,6 +360,16 @@ test("a plant whose twigs stand in rows takes no force unless it is told one", (
   expect(wood(0)).toEqual(wood(0, { forceStrength: 0.015 }));
 });
 
+test("a shade-tolerant plant keeps low limbs among neighbours, as a spruce does unless told not to", () => {
+  const foot = (desc: object) => {
+    const high = must(og.procgen.plant({ seed: 3, stand: 2, ...desc })).leaves!.positions.filter((_, i) => i % 3 === 1).sort();
+    return high[Math.floor(high.length / 50)]!;
+  };
+  const own = { growth: "evergreen", levels: 1, levelsSpec: [{ length: 15, children: 60, start: 0.05 }, { length: 2 }], leaves: { count: 6 } };
+  expect(foot({ ...own, shadeTolerant: true })).toBeLessThan(foot(own) - 0.4);
+  expect(foot({ kind: "spruce" })).toBeLessThan(foot({ kind: "spruce", shadeTolerant: false }) - 0.4);
+}, 30_000);
+
 test("bad rules and over-budget recipes fail instead of thinning the landscape", () => {
   const terrain = { columns: 9, rows: 9, noise: {}, size: { x: 4, y: 4 } };
   expect(og.procgen.landscape({ terrain, cover: [{ kind: 1 }, { kind: 1 }] }).ok).toBe(false);

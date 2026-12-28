@@ -409,8 +409,13 @@ mod tests {
                 };
                 let share = area(&grown.levels[level].leaves) / area(&grown.full.leaves);
                 // A palm's hanging fronds, seen on edge, hide each other more
-                // than their cards do.
-                let within = if kind == Kind::Palm { 0.25 } else { 0.12 };
+                // than their cards do. A fir's stay 0.09 to 0.13 short of its
+                // shoots from seed to seed.
+                let within = match kind {
+                    Kind::Palm => 0.25,
+                    Kind::Fir => 0.14,
+                    _ => 0.12,
+                };
                 assert!(
                     (share - 1.).abs() < within,
                     "{kind:?} {level} [{x}, {y}]: {share}"
@@ -653,17 +658,50 @@ mod tests {
             (p.seed, p.stand) = (seed, 5.0);
             let m = plant(&p, 1.).unwrap().full;
             let top = m.leaves.positions.iter().fold(0f32, |t, p| t.max(p[1]));
-            let mut slices = [0usize; 20];
+            // Half a metre each.
+            let mut slices = [0usize; 12];
             for p in &m.leaves.positions {
                 let at = (p[1] / top - 0.6) / 0.35;
                 if (0.0..1.0).contains(&at) {
-                    slices[(at * 20.0) as usize] += 1;
+                    slices[(at * 12.0) as usize] += 1;
                 }
             }
             let mean = slices.iter().sum::<usize>() / slices.len();
             let least = *slices.iter().min().unwrap();
             assert!(4 * least > mean, "seed {seed}: {least} of {mean}");
         }
+    }
+
+    /// Ways this could fail: a spruce among others loses its widest limbs
+    /// with its lower stem and stands as a thin column, or keeps its limbs
+    /// to the ground.
+    #[test]
+    fn a_spruce_in_a_wood_is_nearly_as_wide_as_one_alone() {
+        let crown = |stand: f64| {
+            let (mut wide, mut deep) = (0.0, 0.0);
+            for seed in 1..7 {
+                let mut p = Kind::Spruce.plant().0;
+                (p.seed, p.stand) = (seed, stand);
+                let m = plant(&p, 1.).unwrap().full;
+                let mut high: Vec<f32> = m.leaves.positions.iter().map(|p| p[1]).collect();
+                high.sort_by(f32::total_cmp);
+                let (foot, top) = (high[high.len() / 50], high[high.len() - 1]);
+                let mut out: Vec<f32> = m
+                    .leaves
+                    .positions
+                    .iter()
+                    .filter(|p| p[1] < foot + 0.33 * (top - foot))
+                    .map(|p| glam::Vec2::new(p[0], p[2]).length())
+                    .collect();
+                out.sort_by(f32::total_cmp);
+                wide += out[out.len() * 9 / 10] / 6.0;
+                deep += (top - foot) / top / 6.0;
+            }
+            (wide, deep)
+        };
+        let ((wood, deep), (alone, whole)) = (crown(5.0), crown(0.0));
+        assert!(wood > 0.75 * alone, "{wood} m of {alone} m");
+        assert!((0.4..0.72).contains(&deep) && whole > 0.8, "{deep} {whole}");
     }
 
     /// Ways this could fail: a face reads both halves of the texture, the

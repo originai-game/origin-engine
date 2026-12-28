@@ -131,6 +131,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
             own(Plant {
                 botanical: d.botanical,
                 seed: d.seed,
+                shade_tolerant: d.shade_tolerant.unwrap_or(p.shade_tolerant),
                 stand: f64::from(d.stand),
                 veteran: Veteran {
                     rounding: d.veteran.rounding.map_or(p.veteran.rounding, f64::from),
@@ -207,6 +208,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
             wire::PlantGrowth::Evergreen => Growth::Evergreen,
             wire::PlantGrowth::Rosette => Growth::Rosette,
         },
+        shade_tolerant: d.shade_tolerant.unwrap_or(false),
         stand: f64::from(d.stand),
         veteran,
         lean,
