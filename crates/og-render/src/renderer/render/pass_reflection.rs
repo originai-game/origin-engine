@@ -191,7 +191,7 @@ impl Renderer {
                     scatter::ScatterView::Other,
                     false,
                     None,
-                    crowd_card::CardSource::Cpu,
+                    ctx.card_source(list.indirect),
                 )
             });
             if n > 0 {
@@ -300,10 +300,9 @@ impl Pass for ReflectionPass {
         let r = &*r;
         let batches = seen.batches;
         let meshlet_gpu = r.rw.visibility.meshlet.as_ref();
-        // (The GPU culling has one reflection pass: the second slot is culled here.)
         let mut list = Vec::new();
         let mut meshlets: Vec<u32> = Vec::new();
-        for (k, m) in reflections.iter().enumerate() {
+        for m in reflections {
             let frustum = Frustum::from_view_proj(m.3);
             let view = cull.vis.meshlet_view(
                 meshlet_gpu,
@@ -320,7 +319,7 @@ impl Pass for ReflectionPass {
             let include = |b: &Batch| {
                 !b.transparent && b.layers & mask != 0 && !(view > 0 && (seen.in_meshlet)(b))
             };
-            list.push(if seen.gpu_cull && k == 0 {
+            list.push(if seen.gpu_cull {
                 let g = cull
                     .vis
                     .gpu_pass(cull_gpu::PassKind::Reflection, &frustum, None, None);
@@ -333,10 +332,7 @@ impl Pass for ReflectionPass {
                     &mut cull.origins,
                     &mut cull.cull_inside,
                     &frustum,
-                    // Under GPU culling the sorted instances are the
-                    // culling's: append, never draw a batch whole (the
-                    // shift below would wrap).
-                    !seen.gpu_cull,
+                    true,
                     include,
                 )
                 .0
@@ -374,13 +370,7 @@ impl Pass for ReflectionPass {
 
     /// The CPU-culled lists after the uploaded records' move.
     fn upload(_: &mut Renderer, frame: &mut ReflectionFrame, moved: ListsMoved) {
-        moved.apply(
-            frame
-                .list
-                .iter_mut()
-                .filter(|l| l.indirect.is_none())
-                .chain(frame.blended.iter_mut()),
-        );
+        moved.apply(&mut frame.blended);
     }
 
     /// Each mirror's effect groups, then its plan.

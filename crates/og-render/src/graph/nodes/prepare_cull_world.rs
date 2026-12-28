@@ -42,7 +42,7 @@ impl Renderer {
             scene,
             batches: &prep.batches,
             view_plans: &prep.view_plans,
-            reflection: prep.reflections.first(),
+            reflections: &prep.reflections,
             shelter_redraw: shadow_inputs.shelter_redraw,
             lee_redraw: shadow_inputs.lee_redraw,
             ground_redraw: shadow_inputs.ground_redraw,

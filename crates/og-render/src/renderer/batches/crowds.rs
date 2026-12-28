@@ -200,7 +200,7 @@ impl Renderer {
                 let max = limits
                     .max_storage_buffer_binding_size
                     .min(limits.max_buffer_size);
-                let rows = 4
+                let rows = 5
                     + MAX_CASCADES as usize
                     + scene
                         .lighting
