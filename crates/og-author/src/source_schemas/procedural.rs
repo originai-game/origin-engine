@@ -407,7 +407,9 @@ input! {
     /// rule by weight among those whose bounds accept it, and its building
     /// (og.procgen.building's mechanism) is built on the cooked heights;
     /// when it does not fit, the other accepting rules are tried in order,
-    /// and a plot none fits stays empty. Every building is its own entity
+    /// and a plot none fits stays empty; the cook warns of a rule that fits
+    /// no plot, with how much wider or deeper the nearest would have to be.
+    /// Every building is its own entity
     /// (`plot-<n>`, at its footprint's middle on its ground floor): a
     /// model per storey (`<id>#building-<n>#storey-<k>`, a primitive per
     /// material, each part's material drawn by label from `materials`,

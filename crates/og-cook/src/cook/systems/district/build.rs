@@ -2,7 +2,7 @@
 //! buildings (the generator's, as a buildings asset stands them) and
 //! the entities that place them, cell by cell.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{DQuat, DVec2, DVec3};
 use og_core::hash::{hash_bytes, splitmix64, splitmix64_next};
@@ -11,7 +11,7 @@ use og_shape::generators::building::Ground;
 use og_shape::generators::earcut::earcut;
 use og_shape::generators::layout::{self, Layout, LayoutDesc, Poly, Region};
 
-use super::buildings::{Raiser, Rule, raise};
+use super::buildings::{Place, Raiser, Rule, misfit, raise};
 use super::parse::{District, Material};
 use super::terrain::Relief;
 use super::{glb, texts};
@@ -556,6 +556,8 @@ pub(super) fn build(
     };
     let mut pieces = 0usize;
     let mut warnings = Vec::new();
+    let mut stood = BTreeSet::new();
+    let mut places: Vec<(usize, Place)> = Vec::new();
     for (k, lot) in plan.lots.iter().enumerate() {
         let mut draw = Draw::new(lot.seed, "building");
         if b.rules.is_empty() || draw.unit() >= b.density {
@@ -569,7 +571,17 @@ pub(super) fn build(
             .filter(|(_, r)| r.street.as_ref().is_none_or(|s| s == street))
             .map(|(i, r)| (i, &r.rule))
             .collect();
-        let (desc, made) = match raise(&fits, &lot.footprint, 0.0, draw.0, lot.seed, &ground) {
+        places.push((
+            lot.street,
+            Place {
+                name: format!("lot {k}"),
+                footprint: lot.footprint.clone(),
+                slope: 0.0,
+                seed: lot.seed,
+            },
+        ));
+        let (rule, desc, made) = match raise(&fits, &lot.footprint, 0.0, draw.0, lot.seed, &ground)
+        {
             Ok(built) => built,
             Err(why) => {
                 if !why.is_empty() {
@@ -578,6 +590,7 @@ pub(super) fn build(
                 continue;
             }
         };
+        stood.insert(rule);
         let mid = lot.footprint.iter().copied().sum::<DVec2>() / lot.footprint.len() as f64;
         let c = cell_of(mid);
         let o = centre(c);
@@ -625,6 +638,22 @@ pub(super) fn build(
             ));
             pieces += 1;
         }
+    }
+
+    for (i, r) in b.rules.iter().enumerate() {
+        if stood.contains(&i) {
+            continue;
+        }
+        let theirs: Vec<&Place> = places
+            .iter()
+            .filter(|(s, _)| {
+                r.street
+                    .as_ref()
+                    .is_none_or(|n| n == &plan.streets[*s].name)
+            })
+            .map(|(_, p)| p)
+            .collect();
+        warnings.extend(misfit(i, &r.rule, &theirs, &ground));
     }
 
     // Each prop where the plan stands it.

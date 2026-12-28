@@ -106,7 +106,8 @@ pub struct Lots {
 pub struct Buildings {
     #[schemars(range(min = 0, max = 1))]
     pub density: Option<f64>,
-    /// The rules, in order.
+    /// The rules, in order. The cook warns of one that fits no lot, with how
+    /// much wider or deeper the nearest would have to be.
     #[serde(default)]
     pub rules: Vec<RuleUse>,
     /// The model each piece kind (an opening's, corner's or furnishing's
