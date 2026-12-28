@@ -825,8 +825,8 @@ impl PhysicsSystem {
     }
 
     /// The marks in soft ground within `reach` of `at` (xz, m), oldest first,
-    /// and what is left of each as of the last step.
-    pub fn marks(&self, at: Vec2, reach: f32) -> Vec<(og_env::marks::Mark, f32)> {
+    /// what is left of each as of the last step, and its number.
+    pub fn marks(&self, at: Vec2, reach: f32) -> Vec<(og_env::marks::Mark, f32, u64)> {
         let near = || {
             with_sim!(self.shared, |s| Some(s.ext.marks.near(
                 at,

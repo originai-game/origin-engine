@@ -468,7 +468,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     let marks = rs.draw.atmo.physics.as_ref();
     rs.scene.world.ground_marks = marks.map_or(vec![], |p| {
         let near = p.marks(eye, og_render::MARKS_REACH);
-        let drawn = |(mark, kept)| og_render::GroundMark { mark, kept };
+        let drawn = |(mark, kept, _)| og_render::GroundMark { mark, kept };
         near.into_iter().map(drawn).collect()
     });
     // og.CoverPusher: what presses the cover (the renderer's trample map),

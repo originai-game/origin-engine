@@ -92,7 +92,7 @@ fn a_car_sinks_on_the_soft_side_alone_and_stands_in_its_track() {
     assert!(track(-6.0 + 0.8) > 0.05 && track(-6.0 - 0.8) > 0.05);
     assert_eq!((track(-6.0), track(6.0 + 0.8)), (0.0, 0.0));
     // Every stretch of it runs the way the car went.
-    for (m, _) in p.marks(Vec2::new(-6.0, 0.0), 30.0) {
+    for (m, ..) in p.marks(Vec2::new(-6.0, 0.0), 30.0) {
         let way = m.to - m.from;
         assert!(way.x.abs() < 0.2 * way.z, "{m:?}");
     }
@@ -137,7 +137,7 @@ fn a_walker_leaves_a_print_a_stride_and_a_dragged_box_one_trail() {
         w.step().unwrap();
     }
     let marks = p.marks(Vec2::new(-10.0, 0.0), 5.5);
-    let prints: Vec<_> = marks.iter().filter(|(m, _)| m.half < 0.1).collect();
+    let prints: Vec<_> = marks.iter().filter(|(m, ..)| m.half < 0.1).collect();
     // 4.5 m in strides of 0.75, one foot and then the other.
     assert!((4..=7).contains(&prints.len()), "{}", prints.len());
     for pair in prints.windows(2) {
@@ -220,9 +220,9 @@ fn a_locked_a_spinning_and_a_drifting_wheel_say_which_way_they_slide() {
         let wheels = p.vehicle_wheels(e).unwrap();
         let under = wheels.iter().filter(|x| x.contact).filter_map(|x| {
             let near = |m: &Vec3| (*m - x.contact_point).length() < 0.35;
-            marks.iter().rev().find(|(m, _)| near(&m.to))
+            marks.iter().rev().find(|(m, ..)| near(&m.to))
         });
-        let all = under.map(|(m, _)| m.slide[1]);
+        let all = under.map(|(m, ..)| m.slide[1]);
         all.max_by(|a, b| a.length().total_cmp(&b.length()))
             .unwrap()
     };
