@@ -109,6 +109,7 @@ export function main(argv: string[]): number {
   else {
     const params = brief.image ?? brief.model;
     console.log(`${brief.prompt}\n\n${brief.medium}: ${JSON.stringify(params)}${brief.ui ? `\nui: ${JSON.stringify(brief.ui)}` : ""}\nreferences:${brief.references.map((r) => `\n  ${r.role}: ${r.path}`).join("") || " none"}`);
+    if (brief.kind === "character" && brief.medium === "model") console.log("\nIts import gives it bones and skin weights: file.import({ kind: \"model\", source, skeleton: {} }). A person then plays every humanoid clip; a four-legged animal walks with og.Gait.");
     if (brief.scene) console.log(`\nWhat such a picture may hold, and the entries that draw each (og api show <entry>). It is a list to look things up in, not a recipe: the picture says which of it this place has. Go down it with the picture beside you; without an image model, write what each line above says of this place, and go by that:\n\n${sceneText(brief.scene)}`);
   }
   return 0;
