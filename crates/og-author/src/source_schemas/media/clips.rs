@@ -95,7 +95,7 @@ pub enum Hand {
     Right,
 }
 
-/// A move authored from where its weapon goes. A model names it in its
+/// A move authored from hand or weapon paths. A model names it in its
 /// import settings (`animation.moves`); the cook solves it on that model's
 /// skeleton and adds the clip `name` to the model. Ticks are 60 Hz, as the
 /// simulation's and `og inspect move`'s are; positions are metres in model
@@ -114,9 +114,18 @@ pub struct Move {
     /// elbows and knees say which way the limbs bend. Omitted: the rest pose.
     #[schemars(length(min = 1))]
     pub stance: Option<String>,
-    pub weapon: MoveWeapon,
+    /// Use weapon and offHand for a rigid grip, or hands for free reaches.
+    pub weapon: Option<MoveWeapon>,
     pub off_hand: Option<MoveOffHand>,
-    pub feet: Option<MoveFeet>,
+    /// Left and right wrist positions, in model space.
+    pub hands: Option<MoveTargets>,
+    /// Ankle targets. Balance holds omitted feet at their stance positions.
+    pub feet: Option<MoveTargets>,
+    /// Desired pelvis position in model space.
+    pub center: Option<MoveTrack>,
+    pub assist: Option<MoveAssist>,
+    /// Set false to bake without the anatomical limits.
+    pub limits: Option<bool>,
     /// Local keys under the solve: the root's travel, the hips, the spine,
     /// fingers. Keys on a solved arm or leg are replaced by the solve. A
     /// solved limb's twist bones follow it; rotation keys on one hold it.
@@ -158,11 +167,35 @@ pub struct MoveOffHand {
     pub pole: Option<MoveTrack>,
 }
 
-/// Where each foot's joint stands. A foot left out keeps its leg as posed.
+/// Strengths default to one; zero disables an individual contribution.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct MoveFeet {
+pub struct MoveAssist {
+    /// Pelvis shift, lowering and stance-foot planting.
+    #[schemars(range(min = 0, max = 1))]
+    pub balance: Option<f32>,
+    /// Forward bend and opposing pelvis/chest yaw.
+    #[schemars(range(min = 0, max = 1))]
+    pub torso: Option<f32>,
+    /// Keep the head facing its stance direction.
+    #[schemars(range(min = 0, max = 1))]
+    pub stabilize: Option<f32>,
+    /// Shoulder anticipation and free-wrist follow-through.
+    #[schemars(range(min = 0, max = 1))]
+    pub timing: Option<f32>,
+    /// Face two free palms towards one another for carrying. Set false for independent gestures.
+    pub oppose: Option<bool>,
+    /// Curl unkeyed fingers around a grip or relax them for a free reach.
+    #[schemars(range(min = 0, max = 1))]
+    pub fingers: Option<f32>,
+}
+
+/// Model-space positions, one optional track per side.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoveTargets {
     pub left: Option<MoveTrack>,
     pub right: Option<MoveTrack>,
 }

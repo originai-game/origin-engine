@@ -1,6 +1,4 @@
-//! A move solved from where its weapon goes. Each tick the arm that holds
-//! the weapon puts the weapon's node on the weapon's frame, the other hand
-//! goes to where it holds the weapon and each foot to where it stands. The
+//! A move solved from independent targets for each hand and foot. The
 //! pose a tick starts from carries everything else (the root's travel, the
 //! hips, the spine), keyed as any clip's channels are.
 //!
@@ -10,6 +8,7 @@
 //! twist bones of a solved limb then take their share of its twist, as a
 //! retargeted clip's and an unkeyed twist bone's at run time do.
 
+use crate::JointLimit;
 use crate::asset::{Channel, ChannelPath, ClipAsset, NONE, SkeletonAsset};
 use crate::ik::two_bone;
 use crate::move_track::MOVE_RATE;
@@ -17,6 +16,7 @@ use crate::retarget::{HumanoidMap, TwistBone, share_twist, twist_bones};
 use crate::samples::Samples;
 use crate::xform::{Trs, unit};
 use og_core::glam::{Quat, Vec3};
+use std::collections::BTreeMap;
 
 /// A limb that reaches: its upper joint, its middle joint and its end (a
 /// hand or a foot), each the parent of the next.
@@ -25,12 +25,9 @@ pub type Limb = [u32; 3];
 /// What a move's solve turns, and what each limb holds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MoveRig {
-    /// The arm the weapon hangs from and the weapon's node: the arm's hand
-    /// or a node the hand carries.
-    pub main: (Limb, u32),
-    /// The other arm, its node that holds the weapon, the point of the
-    /// weapon's frame it holds and how it is turned against that frame.
-    pub off: Option<(Limb, u32, Vec3, Quat)>,
+    /// Each arm and the hand or socket it places, in goal order.
+    pub arms: [Option<(Limb, u32)>; 2],
+    pub limits: BTreeMap<u32, JointLimit>,
     /// The left and right leg.
     pub legs: [Option<Limb>; 2],
     /// The twist bones that follow the solved limbs.
@@ -69,33 +66,30 @@ impl MoveTwists {
 /// One tick's goals.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MoveGoal {
-    /// Where the weapon's node stands and how it is turned.
-    pub weapon: (Vec3, Quat),
+    /// Omit orientation to carry the wrist with its forearm.
+    pub hands: [Option<(Vec3, Option<Quat>)>; 2],
     /// A point each elbow bends towards (the weapon's arm, then the other);
     /// `None` keeps the bend plane the arm is posed in.
     pub poles: [Option<Vec3>; 2],
     /// Where each foot's joint stands, turned as it is posed; `None` leaves
     /// the leg as posed.
-    pub feet: [Option<Vec3>; 2],
+    pub feet: [Option<(Vec3, Quat)>; 2],
+    pub knees: [Option<Vec3>; 2],
 }
 
 /// How far each goal was missed by.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MoveMiss {
-    pub weapon: f32,
-    pub off: f32,
+    pub hands: [f32; 2],
     pub feet: [f32; 2],
 }
 
 impl MoveRig {
-    /// The arms and legs of a humanoid map. `weapon` and `off`'s node are
-    /// under a hand each; the other hand's node holds a point of the
-    /// weapon's frame, turned against that frame as given.
+    /// Resolve each requested node to a distinct arm.
     pub fn humanoid(
         skeleton: &SkeletonAsset,
         map: &HumanoidMap,
-        weapon: u32,
-        off: Option<(u32, Vec3, Quat)>,
+        targets: [Option<u32>; 2],
     ) -> Result<MoveRig, String> {
         let limb = |side: &str, bones: [&str; 3]| -> Result<Limb, String> {
             let mut out = [NONE; 3];
@@ -132,22 +126,24 @@ impl MoveRig {
                 skeleton.nodes[node as usize].name
             ))
         };
-        let main = arm(weapon)?;
-        let off = off
-            .map(|(node, grip, turned)| {
-                let other = arm(node)?;
-                if other == main {
-                    return Err("both hands' nodes are under the same hand".to_string());
-                }
-                Ok((other, node, grip, unit(turned)))
-            })
-            .transpose()?;
+        let mut arms = [None; 2];
+        for (slot, node) in arms.iter_mut().zip(targets) {
+            if let Some(n) = node {
+                *slot = Some((arm(n)?, n));
+            }
+        }
+        if let [Some((a, _)), Some((b, _))] = arms
+            && a == b
+        {
+            return Err("both hands' nodes are under the same hand".into());
+        }
         let leg = |side: &str| limb(side, ["UpperLeg", "LowerLeg", "Foot"]).ok();
+        let twists = MoveTwists::humanoid(skeleton, map);
         Ok(MoveRig {
-            main: (main, weapon),
-            off,
+            arms,
+            limits: map.joint_limits(&twists.rest),
             legs: [leg("left"), leg("right")],
-            twists: MoveTwists::humanoid(skeleton, map),
+            twists,
         })
     }
 }
@@ -159,8 +155,9 @@ fn place(
     pose: &mut [Trs],
     limb: Limb,
     node: u32,
-    (position, rotation): (Vec3, Quat),
+    (position, rotation): (Vec3, Option<Quat>),
     pole: Option<Vec3>,
+    limits: &BTreeMap<u32, JointLimit>,
 ) -> f32 {
     let model = skeleton.model_space(pose);
     let (end, held) = (model[limb[2] as usize], model[node as usize]);
@@ -168,7 +165,7 @@ fn place(
     // to stand as asked.
     let turned = unit(end.rotation.conjugate() * held.rotation);
     let offset = end.rotation.conjugate() * (held.translation - end.translation);
-    let end_rotation = unit(rotation * turned.conjugate());
+    let end_rotation = unit(rotation.unwrap_or(held.rotation) * turned.conjugate());
     two_bone(
         skeleton,
         pose,
@@ -176,10 +173,16 @@ fn place(
         position - end_rotation * offset,
         pole,
         1.0,
-        &[],
+        &limb.map(|n| limits.get(&n).copied()),
     );
-    let middle = skeleton.model_space(pose)[limb[1] as usize].rotation;
-    pose[limb[2] as usize].rotation = unit(middle.conjugate() * end_rotation);
+    if rotation.is_some() {
+        let middle = skeleton.model_space(pose)[limb[1] as usize].rotation;
+        let local = unit(middle.conjugate() * end_rotation);
+        let tip = limb[2] as usize;
+        pose[tip].rotation = limits
+            .get(&limb[2])
+            .map_or(local, |l| l.clamp(skeleton.nodes[tip].rest.rotation, local));
+    }
     skeleton.model_space(pose)[node as usize]
         .translation
         .distance(position)
@@ -194,20 +197,30 @@ pub fn solve_move_tick(
     goal: &MoveGoal,
 ) -> MoveMiss {
     let mut miss = MoveMiss::default();
-    let (limb, node) = rig.main;
-    miss.weapon = place(skeleton, pose, limb, node, goal.weapon, goal.poles[0]);
-    let mut solved = vec![limb];
-    if let Some((limb, node, grip, turned)) = rig.off {
-        let (at, rotation) = goal.weapon;
-        let held = (at + rotation * grip, unit(rotation * turned));
-        miss.off = place(skeleton, pose, limb, node, held, goal.poles[1]);
-        solved.push(limb);
-    }
+    let mut solved = Vec::new();
     for side in 0..2 {
-        if let (Some(limb), Some(at)) = (rig.legs[side], goal.feet[side]) {
-            let foot = limb[2];
-            let rotation = skeleton.model_space(pose)[foot as usize].rotation;
-            miss.feet[side] = place(skeleton, pose, limb, foot, (at, rotation), None);
+        if let (Some((limb, node)), Some(target)) = (rig.arms[side], goal.hands[side]) {
+            miss.hands[side] = place(
+                skeleton,
+                pose,
+                limb,
+                node,
+                target,
+                goal.poles[side],
+                &rig.limits,
+            );
+            solved.push(limb);
+        }
+        if let (Some(limb), Some((at, rotation))) = (rig.legs[side], goal.feet[side]) {
+            miss.feet[side] = place(
+                skeleton,
+                pose,
+                limb,
+                limb[2],
+                (at, Some(rotation)),
+                goal.knees[side],
+                &rig.limits,
+            );
             solved.push(limb);
         }
     }

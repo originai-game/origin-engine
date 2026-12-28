@@ -1206,10 +1206,26 @@ pub(super) fn spring(
     })
 }
 
+// Only authored IK uses the anatomical defaults. Contact corrections over
+// captured motion continue to use the game's explicit limits alone.
+fn ik_limits(w: &Work, nodes: &[u32], sh: &Shared) -> Vec<Option<JointLimit>> {
+    let rig = sh.twist_rig(w.skeleton.asset, &w.asset);
+    let overrides = sh.limits.get(&w.entity.to_bits());
+    nodes
+        .iter()
+        .map(|n| {
+            overrides
+                .and_then(|m| m.get(n))
+                .or_else(|| rig.limits.get(n))
+                .copied()
+        })
+        .collect()
+}
+
 pub(super) fn aim(
     w: &mut Work,
     look: &mut LookAt,
-    limits: &Limits,
+    sh: &Shared,
     scratch: &mut AnimScratch,
 ) -> Result<()> {
     let node = resolve_bone(w, &look.bone, look.joint, "og.LookAt.joint")?;
@@ -1224,7 +1240,7 @@ pub(super) fn aim(
     let frame = w.world_matrix();
     let target = model_point(look.space, frame, look.target);
     let up = (look.up != Vec3::ZERO).then(|| model_direction(look.space, frame, look.up));
-    let lim = chain_limits(w, &nodes, limits);
+    let lim = ik_limits(w, &nodes, sh);
     scratch.begin_skeleton(w.entity.to_bits(), w.asset.nodes.len());
     look.clamped = ik::look_at_with_scratch(
         &w.asset,
@@ -1243,7 +1259,7 @@ pub(super) fn aim(
 pub(super) fn solve(
     w: &mut Work,
     chain: &mut IkChain,
-    limits: &Limits,
+    sh: &Shared,
     scratch: &mut AnimScratch,
 ) -> Result<()> {
     let tip = resolve_bone(w, &chain.bone, chain.tip, "og.IkChain.tip")?;
@@ -1280,7 +1296,7 @@ pub(super) fn solve(
     let to_model = |p: Vec3| basis * model_point(chain.space, frame, p) + origin;
     let target = to_model(chain.target);
     let weight = chain.weight.clamp(0.0, 1.0);
-    let lim = chain_limits(w, &nodes, limits);
+    let lim = ik_limits(w, &nodes, sh);
     let result = if chain.solver == IK_TWO_BONE {
         let pole = (chain.pole != Vec3::ZERO).then(|| to_model(chain.pole));
         ik::two_bone_with_scratch(
@@ -1329,8 +1345,11 @@ pub(super) fn solve(
             scratch.model[parent as usize].rotation
         };
         let local = unit(parent_rot.conjugate() * model_rot);
+        let local = nlerp(w.pose.nodes[tip as usize].rotation, local, rot_w);
         w.pose.nodes[tip as usize].rotation =
-            nlerp(w.pose.nodes[tip as usize].rotation, local, rot_w);
+            lim.last().copied().flatten().map_or(local, |limit| {
+                limit.clamp(w.asset.nodes[tip as usize].rest.rotation, local)
+            });
         scratch.mark_dirty_subtree(&w.asset, tip);
     }
     chain.error = result.error;

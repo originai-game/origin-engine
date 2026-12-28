@@ -28,6 +28,7 @@
 //! `+ - * /` and `sqrt` on f32, in node order.
 
 mod detect;
+mod limits;
 mod motion;
 
 pub use motion::{
