@@ -1051,7 +1051,7 @@ pub struct RenderSettings {
     #[og::unit(ratio)]
     #[og::tunable]
     pub agxSaturation: f32,
-    /// A multiplier on every camera's Camera.exposure, as three.js renderer.toneMappingExposure is one for the whole frame: a look's brightness without touching the cameras; 1 leaves them as they are.
+    /// A multiplier on every camera's Camera.exposure, as three.js renderer.toneMappingExposure is one for the whole frame: a look's brightness without touching the cameras; 1 leaves them as they are. With autoExposure off it holds one exposure for every hour: a value for the day draws a night black, and 16 here times 16 on the camera is still too little for one. To hold a night's, keep autoExposure on and give autoExposureMin and autoExposureMax the same stops (20 for a rainy midnight).
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(16)]
