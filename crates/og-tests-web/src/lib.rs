@@ -269,6 +269,7 @@ mod web {
             }))
         });
         OPEN.with(|o| o.borrow_mut().take());
+        og_render::set_pipeline_mode(og_render::PipelineMode::Async);
         let mut built = registry::build(&scene).map_err(err)?;
         built.desc.backend = Backend::WebGpu;
         cut_down(&mut built).map_err(err)?;
@@ -345,8 +346,36 @@ mod web {
     /// (`Renderer::render_capture`, resetting temporal TAA/GI/exposure history)
     /// so repeated captures of the same scene with different post filters share
     /// identical base pixels.
+    ///
+    /// A capture waits for every pipeline it meets, and a wait compiles on the
+    /// GPU process's main task: a cold driver spent minutes and 15 GB there,
+    /// and lost the device. So, as the web host does (`captureReady`,
+    /// packages/engine/src/web/worker/run.ts), frames that wait for none ask
+    /// for them first, until one asks for nothing new. A page without the
+    /// worker's hook (worker/device.ts) compiles as it draws.
     #[wasm_bindgen]
-    pub fn og_gfx_render_reference() -> Result<(), JsValue> {
+    pub async fn og_gfx_render_reference() -> Result<(), JsValue> {
+        loop {
+            let asked = og_render::pipeline_stats().asks;
+            OPEN.with(|o| {
+                let mut o = o.borrow_mut();
+                let open = o.as_mut().ok_or_else(|| err("no scene open"))?;
+                let frame = &mut open.built.scene.frame;
+                let display = std::mem::replace(&mut frame.display, true);
+                frame.prepare_scripted = true;
+                let drawn = open
+                    .renderer
+                    .render(&open.built.scene, &RenderTarget::Offscreen);
+                let frame = &mut open.built.scene.frame;
+                frame.display = display;
+                frame.prepare_scripted = false;
+                drawn.map(|_| ()).map_err(err)
+            })?;
+            settle("reference frame").await?;
+            if og_render::pipeline_stats().asks == asked {
+                break;
+            }
+        }
         OPEN.with(|o| {
             let mut o = o.borrow_mut();
             let open = o.as_mut().ok_or_else(|| err("no scene open"))?;

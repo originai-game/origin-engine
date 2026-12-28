@@ -22,6 +22,7 @@ import { serve } from "./serve.ts";
 import { buildGfxWasm } from "../support/gfx-build.ts";
 
 declare const Bun: {
+  build(o: { entrypoints: string[]; outdir: string; target: string; format: string }): Promise<{ success: boolean; logs: unknown[] }>;
   spawnSync(cmd: string[], o?: { cwd?: string; env?: Record<string, string | undefined>; stdout?: string; stderr?: string }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };
 };
 
@@ -46,9 +47,13 @@ const have = run(["wasm-bindgen", "--version"]).trim().split(" ")[1];
 if (lock !== have) throw new Error(`wasm-bindgen ${have} does not match Cargo.lock ${lock} (scripts/install-tools.sh)`);
 const dist = join(work, "site");
 run(["wasm-bindgen", "--target", "web", "--out-dir", join(dist, "pkg"), "--out-name", "og-tests", raw]);
+// The engine worker's pipeline hook: the reference frames compile off the GPU process's main task, as a game's do.
+const hook = await Bun.build({ entrypoints: [join(pkg, "src", "web", "worker", "device.ts")], outdir: join(dist, "pkg"), target: "browser", format: "esm" });
+if (!hook.success) throw new Error(hook.logs.join("\n"));
 
 const html = `<!doctype html><html><head><meta charset="utf-8"><title>colour vision</title></head><body>
 <script type="module">
+import "/game/pkg/device.js";
 import init, * as gfx from "/game/pkg/og-tests.js";
 try { await init(); globalThis.__gfx = gfx; } catch (e) { globalThis.__gfx_error = String(e && e.stack || e); }
 </script></body></html>`;
@@ -67,7 +72,7 @@ try {
     const result = await tab.eval<{ adapter: string; rows: Row[]; restored: boolean }>(`(async () => {
       const gfx = globalThis.__gfx;
       const o = JSON.parse(await gfx.og_gfx_open(${JSON.stringify(scene)}));
-      const frame = async () => { gfx.og_gfx_render_reference(); return await gfx.og_gfx_capture(); };
+      const frame = async () => { await gfx.og_gfx_render_reference(); return await gfx.og_gfx_capture(); };
       const plain = await frame();
       const rows = [];
       for (const vision of ["protanopia", "deuteranopia", "tritanopia"]) {
