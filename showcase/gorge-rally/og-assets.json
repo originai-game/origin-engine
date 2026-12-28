@@ -690,8 +690,8 @@
     },
     {
       "path": "assets/textures/ground/mud.webp",
-      "sha256": "ae7e9fb32b1404f3593aa396d558d26aaa4b2ea57407a4d41037948da0459921",
-      "size": 2182850,
+      "sha256": "9591060a99a5694206b89e985edfdcb18d43bc1f1aab380c13299fa23524edf8",
+      "size": 2374406,
       "visibility": "public",
       "source": "https://polyhaven.com/a/brown_mud_03 by Poly Haven, through tools/ground.py",
       "licence": "CC0-1.0"

@@ -16,7 +16,7 @@ JOBS = {
     "track": ("dry_ground_rocks", "2k", "diff", 0.72, (0.200, 0.182, 0.155)),
     "rut": ("gravelly_sand", "2k", "diff", 0.72, (0.165, 0.148, 0.122)),
     "loose": ("brown_mud_dry", "1k", "diff", 0.75, (0.235, 0.218, 0.190)),
-    "mud": ("brown_mud_03", "2k", "diff", 0.2, (0.082, 0.058, 0.036)),
+    "mud": ("brown_mud_03", "2k", "diff", 0.2, (0.150, 0.112, 0.074)),
     "cobble": ("ganges_river_pebbles", "2k", "diff", 0.6, (0.215, 0.212, 0.200)),
     "scree": ("river_small_rocks", "1k", "diff", 0.7, (0.190, 0.184, 0.168)),
     "rock": ("rock_face_03", "1k", "diff", 0.75, (0.150, 0.147, 0.138)),
