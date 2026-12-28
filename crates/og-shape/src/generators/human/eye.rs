@@ -19,8 +19,8 @@ const FIBRES: usize = 150;
 /// The white, and what its rim turns to, linear.
 const WHITE: [f64; 3] = [0.67, 0.6, 0.54];
 const RIM: [f64; 3] = [0.6, 0.42, 0.34];
-/// Irises: how many of the palest-skinned people have each, whether deep skin
-/// goes with it, and its linear colour.
+/// Irises: how many of the palest-skinned people have each, whether it is
+/// brown, and its linear colour. Deep skin goes with the brown ones.
 const IRISES: [(f64, bool, [f64; 3]); 6] = [
     (0.2, true, [0.045, 0.018, 0.008]),
     (0.3, true, [0.085, 0.038, 0.017]),
@@ -41,25 +41,29 @@ fn mix(a: [f64; 3], b: [f64; 3], by: f64) -> [f64; 3] {
     std::array::from_fn(|k| a[k] + (b[k] - a[k]) * by)
 }
 
-/// The colour of the iris `seed` gives a person of skin tone `tone`, linear.
-fn iris(rng: &mut Rng, tone: f64) -> [f64; 3] {
+/// Whether the iris `rng` gives a person of skin tone `tone` is brown, and its
+/// linear colour.
+fn iris(rng: &mut Rng, tone: f64) -> (bool, [f64; 3]) {
     // Pale eyes thin out from ordinary fair skin on.
     let pale = 1.0 - smooth(0.2, BROWN, tone);
-    let shares = IRISES.map(|(share, deep, _)| if deep { share } else { share * pale });
+    let shares = IRISES.map(|(share, brown, _)| if brown { share } else { share * pale });
     let mut at = rng.next_f64() * shares.iter().sum::<f64>();
     let of = shares.iter().position(|s| {
         at -= s;
         at < 0.0
     });
     let light = rng.range(0.75, 1.2);
-    IRISES[of.unwrap_or(0)].2.map(|x| x * light)
+    let (_, brown, colour) = IRISES[of.unwrap_or(0)];
+    (brown, colour.map(|x| x * light))
 }
 
 /// Paints the eyes of a person of skin tone `tone` (as `Skin::tone`), a square
 /// of [`EYE_TEXELS`] RGBA8 sRGB, first row at the top.
 pub fn eye(seed: u32, tone: f64) -> Vec<u8> {
     let mut rng = Rng::new(seed);
-    let colour = iris(&mut rng, tone);
+    let (brown, colour) = iris(&mut rng, tone);
+    // How far a pale iris's middle is lighter and warmer: brown hides it.
+    let glow = if brown { 0.0 } else { 1.0 };
     // Each fibre's lightness, and how far out the ring round the pupil goes.
     let mut round =
         |low: f64, high: f64| -> Vec<f64> { (0..FIBRES).map(|_| rng.range(low, high)).collect() };
@@ -77,12 +81,12 @@ pub fn eye(seed: u32, tone: f64) -> Vec<u8> {
         let turn = (atan2(v, u) / TAU).rem_euclid(1.0) * FIBRES as f64;
         let (k, part) = (turn as usize % FIBRES, smooth(0.0, 1.0, turn.fract()));
         let near = |of: &[f64]| of[k] + (of[(k + 1) % FIBRES] - of[k]) * part;
-        // Its middle is lighter and warmer; its edge a dark ring.
+        // Its edge is a dark ring.
         let middle = 1.0 - smooth(-0.08, 0.08, r - near(&reach));
         let fibre = near(&outer) * (1.0 - middle) + near(&inner) * middle;
-        let warm = mix(colour, [0.2, 0.09, 0.03], 0.35 * middle);
+        let warm = mix(colour, [0.2, 0.09, 0.03], 0.35 * middle * glow);
         let edge = 1.0 - 0.8 * exp(-((1.0 - r) / 0.12) * ((1.0 - r) / 0.12));
-        let own = warm.map(|c| c * fibre * (1.0 + 0.5 * middle) * edge);
+        let own = warm.map(|c| c * fibre * (1.0 + 0.5 * middle * glow) * edge);
         let own = mix([0.002; 3], own, smooth(PUPIL - 0.03, PUPIL + 0.03, r));
         mix(own, white, smooth(0.94, 1.08, r))
     };
