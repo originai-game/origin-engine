@@ -197,6 +197,9 @@ pub fn individual(p: &Plant, at: u32) -> Individual {
     }
     if v.opening > 0.0 || q.stand > 0.0 {
         v.snags = v.snags.max(about(0.35, 0.4));
+    } else {
+        // One too young to have lost a limb has no stubs.
+        v.snags = 0.0;
     }
     own(q, height)
 }
@@ -258,5 +261,9 @@ mod tests {
         pine.stand = 6.0;
         let open = |at| individual(&pine, at).open;
         assert!(open(1) > open(0) + 0.1 && open(2) < open(0) - 0.05);
+        // An old tree that stood alone has young ones in its set, whole yet.
+        let mut lone = Kind::Oak.plant().0;
+        (lone.stand, lone.veteran.opening, lone.veteran.snags) = (0.0, 0.15, 0.4);
+        assert!((0..8).all(|at| plant(&individual(&lone, at).plant, 1.0).is_ok()));
     }
 }
