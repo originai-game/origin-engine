@@ -1,5 +1,11 @@
 // og-cover rules.rs: a terrain layer's presence and a rule's chance.
 
+fn cover_weight(i: u32, x: i32, z: i32, steep: i32, altitude: i32) -> u32 {
+  let l = cover_job.layers[i];
+  return cover_qmul(cover_qmul(cover_share(l.control.x, x, z, COVER_ONE), cover_band(steep, l.slope)),
+    cover_band(altitude, l.altitude));
+}
+
 // The layers of the mask `layers`' lead (rules.rs `presence`).
 fn cover_presence(layers: u32, x: i32, z: i32, height: u32) -> u32 {
   let count = cover_job.counts.y;
@@ -13,12 +19,15 @@ fn cover_presence(layers: u32, x: i32, z: i32, height: u32) -> u32 {
   var other = 0u;
   var sum = 0u;
   for (var i = 0u; i < count; i++) {
-    let l = cover_job.layers[i];
-    let w = cover_qmul(cover_qmul(cover_share(l.control.x, x, z, COVER_ONE), cover_band(steep, l.slope)),
-      cover_band(altitude, l.altitude));
+    let w = cover_weight(i, x, z, steep, altitude);
     sum += w;
     if (((layers >> i) & 1u) != 0u) { mine += w; } else { other = max(other, w); }
   }
+  return cover_lead(layers, mine, other, sum);
+}
+
+fn cover_lead(layers: u32, mine: u32, other: u32, sum: u32) -> u32 {
+  let count = cover_job.counts.y;
   if (sum < 8u) { return select(0u, COVER_ONE, (layers & 1u) != 0u); }
   if ((layers & select(0xffffffffu, (1u << count) - 1u, count < 32u)) == 0u) { return 0u; }
   let lead = i32(mine) - i32(other) + i32(cover_mul_shr(29491u, sum, 16u));
@@ -112,30 +121,40 @@ fn cover_laid_texel(at: u32, texel: u32) -> u32 {
 // Where rule `k` (its place in the job) grows whatever its site: its
 // chance and edge at (x, z), Q16 both (rules.rs `grows`).
 fn cover_grows(k: u32, x: i32, z: i32, height: u32) -> vec2<u32> {
-  let rule = cover_job.rules[k];
   let hole = cover_job.ground.y;
   if (hole != COVER_NONE && cover_nearest(hole, x, z) != 0u) { return vec2<u32>(0u); }
+  var y = 0;
+  if (height != COVER_NONE) { y = cover_sample(height, x, z); }
+  if (cover_cleared(x, y, z)) { return vec2<u32>(0u); }
+  let flags = cover_job.rules[k].rules.w;
+  var depth = COVER_DRY;
+  var steep = 0;
+  var road = 0u;
+  if ((flags & 2u) != 0u) { depth = cover_depth(x, y, z); }
+  if ((flags & 32u) != 0u && height != COVER_NONE) { steep = cover_steepness(cover_gradient(height, x, z)); }
+  if ((flags & 16u) != 0u) { road = cover_laid(cover_job.damp.w, cover_job.road, x, z); }
+  return cover_at_root(k, x, z, height, depth, steep, road, COVER_NONE);
+}
+
+// The clipmap shares the root across all species. A lone dart samples its
+// root in the same loop as the triangle instead (root == COVER_NONE).
+fn cover_at_root(k: u32, x: i32, z: i32, height: u32, depth: i32, steep: i32, road: u32, root: u32) -> vec2<u32> {
+  let rule = cover_job.rules[k];
   for (var i = 0u; i < 2u; i++) {
     let mask = select(rule.masks.xy, rule.masks.zw, i == 1u);
     if (mask.x != COVER_NONE && cover_share(mask.x, x, z, 0u) >= mask.y) { return vec2<u32>(0u); }
   }
-  var y = 0;
-  if (height != COVER_NONE) { y = cover_sample(height, x, z); }
-  if (cover_cleared(x, y, z)) { return vec2<u32>(0u); }
   var shore = COVER_ONE;
   if ((rule.rules.w & 2u) != 0u) {
-    let depth = cover_depth(x, y, z);
     if (depth < rule.depth.y || depth > rule.depth.z) {
       shore = cover_band(depth, rule.depth);
       if (shore == 0u) { return vec2<u32>(0u); }
     }
   }
   if ((rule.rules.w & 16u) != 0u) {
-    shore = cover_qmul(shore, cover_band(i32(cover_laid(cover_job.damp.w, cover_job.road, x, z)), rule.road));
+    shore = cover_qmul(shore, cover_band(i32(road), rule.road));
   }
   if ((rule.rules.w & 32u) != 0u) {
-    var steep = 0;
-    if (height != COVER_NONE) { steep = cover_steepness(cover_gradient(height, x, z)); }
     shore = cover_qmul(shore, cover_band(steep, rule.slope));
   }
   if (shore == 0u) { return vec2<u32>(0u); }
@@ -154,8 +173,8 @@ fn cover_grows(k: u32, x: i32, z: i32, height: u32) -> vec2<u32> {
     // may thin the habitat at the root but cannot extend it. Keep a single
     // call site for the layer loop, which drivers inline.
     let samples = array<vec2<i32>, 4>(vec2<i32>(x, z), base, mid, base + vec2<i32>(w));
-    var p = array<i32, 4>(0, 0, 0, 0);
-    for (var i = 0u; i < 4u; i++) {
+    var p = array<i32, 4>(i32(root), 0, 0, 0);
+    for (var i = u32(root != COVER_NONE); i < 4u; i++) {
       p[i] = i32(cover_presence(layers, samples[i].x, samples[i].y, height));
       if (i == 0u && p[0] == 0) { return vec2<u32>(0u); }
     }
@@ -187,6 +206,10 @@ fn cover_moisture(x: i32, z: i32, canopy: u32, height: u32) -> u32 {
     steep = cover_steepness(cover_gradient(height, x, z));
     y = cover_sample(height, x, z);
   }
+  return cover_damp(x, z, canopy, steep, cover_depth(x, y, z));
+}
+
+fn cover_damp(x: i32, z: i32, canopy: u32, steep: i32, depth: i32) -> u32 {
   let cos = (COVER_ONE << 8u) / cover_isqrt(COVER_ONE + min(u32(steep), 1u << 28u));
   let w = cover_job.moisture;
   let damp = cover_job.damp;
@@ -194,7 +217,6 @@ fn cover_moisture(x: i32, z: i32, canopy: u32, height: u32) -> u32 {
   let sum = i32(w.x + (w.w >> 1u) + cover_qmul(w.z, canopy))
     - i32(cover_qmul(w.y, COVER_ONE - cos)) - i32(cover_qmul(w.w, n));
   let m = u32(clamp(sum, 0, i32(COVER_ONE)));
-  let depth = cover_depth(x, y, z);
   if (depth == COVER_DRY) { return m; }
   return m + cover_qmul(COVER_ONE - m, cover_linear(depth, -i32(damp.z), 0));
 }
