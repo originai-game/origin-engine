@@ -52,17 +52,16 @@ pub fn entries() -> Result<Vec<(String, String)>, String> {
             source_schemas::project::ProjectInput::schema().document(),
         ),
     ] {
-        let (language, body) = if name == "project" {
-            ("ts", typescript(schema, "Input")?)
-        } else {
-            // Unbound record roles deliberately reject input (`not: {}`).
-            // Show that schema, not a permissive invented TypeScript shape.
-            (
-                "json",
-                serde_json::to_string_pretty(schema).map_err(|e| e.to_string())?,
-            )
-        };
-        out.push((name.into(), format!("Checked `{name}` input. Record roles and project-specific declarations are bound by `og check`.\n\n```{language}\n{body}\n```\n")));
+        if name == "project" {
+            let fields = &outline(schema, "file:project")[0].text;
+            let ts = typescript(schema, "Input")?;
+            out.push((name.into(), format!("Scenes in `project.ts`: to start in `content/scenes/harbor.ts`, import `ref` alongside `defineProject` and put this in `defineProject({{ … }})`:\n\n```ts\nscene: \"harbor\", scenes: {{ harbor: ref(\"base/scenes/harbor\") }},\n```\n\nFor the entities see `og api show file:scene`. A game that builds the scene in `start(world)` can omit both fields. `og brief scene` plans the picture; `og inspect scene frame.png` compares it with the project.\n\n```text\n{fields}```\n\n```ts\n{ts}\n```\n")));
+            continue;
+        }
+        // Unbound record roles deliberately reject input (`not: {}`).
+        // Show that schema, not a permissive invented TypeScript shape.
+        let body = serde_json::to_string_pretty(schema).map_err(|e| e.to_string())?;
+        out.push((name.into(), format!("Checked `{name}` input. Record roles and project-specific declarations are bound by `og check`.\n\n```json\n{body}\n```\n")));
     }
     out.push(("tsx".into(), "UI components use TSX from @origingame/engine/ui. Query named components with `og api show <Name>`; use `og check` to generate project screen prop and value types.".into()));
     out.sort_by(|a, b| a.0.cmp(&b.0));

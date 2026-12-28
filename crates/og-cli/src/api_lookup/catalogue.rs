@@ -281,7 +281,7 @@ export default file.import({ kind: 'model', source: 'assets/models/knight.glb', 
     out.push(data_entry(
         "creation",
         "creation",
-        "Creation options, labels, defaults and compatibility matrix.",
+        "Start with `og create game --premise \"a river valley\" --no-prompt`. The premise suggests choices; explicit flags win. `og api show open-world --kind genre` lists what draws that genre's scenes. See `og api show creation --all` for languages, variants, defaults and compatibility.",
         &creation(root)?,
     )?);
     Ok(out)
