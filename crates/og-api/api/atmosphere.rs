@@ -268,7 +268,7 @@ pub struct Season {
 
 /// A kind of cloud for one of og.Clouds' volumetric layers (low, middle): the shape its clouds take, whatever their cover. Each is a preset of og.CloudForm's numbers (og.atmosphere.cloudForm reads them); a layer takes an og.CloudForm entity in a kind's place. Any kind stands in either layer; the low ones belong low and the alto- kinds in the middle.
 pub enum CloudKind {
-    /// Fair-weather heaps on a flat base, their tops domes of billows, standing apart at a low cover; each lives some minutes (og.Clouds.lifetime).
+    /// Fair-weather heaps on a level, billowed base, their tops domes of billows, standing apart at a low cover; each lives some minutes (og.Clouds.lifetime).
     cumulus,
     /// Towering heaps kilometres tall, in turrets that rise and fall.
     congestus,
@@ -327,8 +327,8 @@ pub struct CloudForm {
     #[og::unit(ratio)]
     #[og::tunable]
     pub vigour: f32,
-    /// The share of its height over which its base becomes whole: a cumulus's flat base 0.05, a sheet's ragged one 0.4.
-    #[og::default(0.05)]
+    /// The share of its height over which its base becomes whole: a cumulus's 0.25, a tower's 0.07, a sheet's ragged one 0.4.
+    #[og::default(0.25)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
