@@ -882,21 +882,27 @@ fn clothes_fit_any_build_and_stay_over_the_body_as_it_bends() {
             assert!(deepest < 0.007, "{name} {turns:?}: {deepest} out");
         }
         // At a run's highest a shirt still lies over the thigh's trousers, and
-        // where the thigh comes inward under a bowed back.
+        // where the thigh comes inward under a bowed back or, as in a crouch,
+        // swings out.
         let rig = &worn_rig.skeleton;
         let hip = rig.node("LeftUpLeg").unwrap() as usize;
         let hip = rig.model_matrices(&rig.rest_pose())[hip].w_axis.truncate();
         let inward = Quat::from_rotation_y(-7f32.to_radians());
-        for turns in [
-            vec![("LeftUpLeg", x(-68.0))],
-            vec![("LeftUpLeg", inward * x(-90.0)), ("Spine", x(16.0))],
+        let outward = Quat::from_rotation_y(20f32.to_radians());
+        for (turns, most) in [
+            (vec![("LeftUpLeg", x(-68.0))], 5),
+            (
+                vec![("LeftUpLeg", inward * x(-90.0)), ("Spine", x(16.0))],
+                5,
+            ),
+            (vec![("LeftUpLeg", outward * x(-75.0))], 20),
         ] {
             let (under, faces) = posed(&worn, &worn_rig, 3, &turns);
             let (shirt, _) = posed(&worn, &worn_rig, 4, &turns);
             let near: Vec<_> = shirt.iter().filter(|p| p.0.distance(hip) < 0.2).collect();
             let lost = near.iter().filter(|p| holds(&under, &faces, p.1)).count();
             assert!(
-                near.len() > 500 && lost < 5,
+                near.len() > 500 && lost < most,
                 "{name} {turns:?}: {lost} of {} in",
                 near.len()
             );
