@@ -312,8 +312,10 @@ impl GrassRenderer {
 
     /// Field `slot`'s cache, made (again, empty) when it lacks one, its
     /// pool holds fewer than `pages` pages, its work fewer than `slices`
-    /// slices or its job fewer than `job` bytes. Also keeps the draw bind
-    /// group synced to `blade_tex`.
+    /// slices, its job fewer than `job` bytes or its light grid fewer than
+    /// `light` cells a side. Also keeps the draw bind group synced to
+    /// `blade_tex`.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn field_cache(
         &mut self,
         device: &wgpu::Device,
@@ -321,19 +323,29 @@ impl GrassRenderer {
         pages: u32,
         slices: u32,
         job: u64,
+        light: u32,
         blade_tex: &wgpu::TextureView,
     ) -> &mut FieldCache {
-        let fits = self
-            .fields
-            .get(slot)
-            .is_some_and(|f| f.pages() >= pages && f.slice_cap >= slices && f.job.size() >= job);
+        let fits = self.fields.get(slot).is_some_and(|f| {
+            f.pages() >= pages
+                && f.slice_cap >= slices
+                && f.job.size() >= job
+                && f.light.texture().height() >= light
+        });
         if !fits {
-            let (old_pages, old_slices) = self
-                .fields
-                .get(slot)
-                .map_or((0, 0), |f| (f.pages(), f.slice_cap));
+            let (old_pages, old_slices, old_light) = (self.fields.get(slot))
+                .map_or((0, 0, 0), |f| {
+                    (f.pages(), f.slice_cap, f.light.texture().height())
+                });
             let (pages, slices) = field_cache_capacity(pages, old_pages, slices, old_slices);
-            let f = self.make_cache(device, pages, slices, job.next_power_of_two(), blade_tex);
+            let f = self.make_cache(
+                device,
+                pages,
+                slices,
+                job.next_power_of_two(),
+                light.max(old_light),
+                blade_tex,
+            );
             if slot < self.fields.len() {
                 self.fields[slot] = f;
             } else {
@@ -358,6 +370,7 @@ impl GrassRenderer {
         pages: u32,
         slice_cap: u32,
         job_bytes: u64,
+        light_cells: u32,
         blade_tex: &wgpu::TextureView,
     ) -> FieldCache {
         // Count at creation, not per binding: scratch is also the list.
@@ -429,8 +442,8 @@ impl GrassRenderer {
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("grass light"),
                 size: wgpu::Extent3d {
-                    width: LIGHT_CELLS * 4,
-                    height: LIGHT_CELLS,
+                    width: light_cells * 4,
+                    height: light_cells,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
@@ -557,6 +570,13 @@ impl GrassRenderer {
             maps_cache: Default::default(),
         }
     }
+}
+
+/// The cells a side a field drawn to `distance` metres needs of its light
+/// grid, in whole workgroups: past [`LIGHT_CELLS`] they widen instead.
+pub(super) fn light_cells(distance: f32) -> u32 {
+    let across = (2.0 * distance / LIGHT_CELL).ceil() as u32 + 2;
+    across.next_multiple_of(32).min(LIGHT_CELLS)
 }
 
 fn field_cache_capacity(pages: u32, old_pages: u32, slices: u32, old_slices: u32) -> (u32, u32) {

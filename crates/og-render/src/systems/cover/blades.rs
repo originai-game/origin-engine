@@ -353,7 +353,7 @@ const RANK_STEP: f32 = 1.0 / 4095.0;
 /// round a receiver, and ground that falls away from the sun carries a
 /// shadow farther.
 const CAST_MARGIN: f32 = 2.0;
-/// Cells a side of a field's light grid (cover_blades_light.wgsl; a
+/// The most cells a side of a field's light grid (cover_blades_light.wgsl; a
 /// multiple of its workgroup's 8), and the least a cell's side (m): the
 /// irradiance field's finest probes stand about that far apart.
 pub const LIGHT_CELLS: u32 = 320;
