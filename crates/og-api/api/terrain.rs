@@ -442,7 +442,7 @@ pub struct TerrainLayerDesc {
     pub albedo: Texture,
     /// Its tangent-space normal map (og.load.texture's, cooked with `texture { kind normal }`; linear). 0: none.
     pub normal: Texture,
-    /// Multiplies the layer's texture (linear). A layer without textures is this colour under a procedural grain, patches of two `tile`s down to clods a twentieth of one, with loose grey stones on it, 7 cm down to 8 mm at the default `tile`, so it never reads as flat paint.
+    /// Multiplies the layer's texture (linear). A layer without textures is this colour under a procedural grain, patches of two `tile`s down to clods a twentieth of one, with loose grey stones on it, 7 cm down to 8 mm at the default `tile`, so it never reads as flat paint; on a face steeper than about 50° it is bare weathered rock of this colour, streaked by water.
     #[og::default(1, 1, 1)]
     pub color: Color,
     /// Its roughness.
