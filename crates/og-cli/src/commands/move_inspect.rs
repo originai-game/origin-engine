@@ -39,6 +39,12 @@ pub struct InspectMoveReq {
     /// Clip name, as `og.anim.clip` takes it.
     #[serde(default)]
     pub clip: Option<String>,
+    /// Check direct playback against this model's rest pose. Measurements still use the clip's own rig.
+    #[serde(default)]
+    pub target: Option<String>,
+    /// Mark an inclusive range of 60 Hz ticks as intended blade contact (e.g. 30:48 for sheathing). All measurements remain visible.
+    #[serde(default)]
+    pub intentional_contact: Option<String>,
     /// Weapon GLB with `blade_root` and `blade_tip` nodes, optionally `grip_off` and `blade_edge`.
     /// The origin is the grip centre; its axis runs through `grip_off` or, without it, `blade_root`.
     /// Tests the root-to-tip segment and rigid vertices in that span against the posed skin.
@@ -197,6 +203,26 @@ fn inspect(project: &Path, req: &InspectMoveReq, weapon: Option<&Path>) -> Resul
         .clip(clip_name)
         .ok_or_else(|| format!("`{id}` has no clip {clip_name:?}; it has {}", names()))?;
     let s = &anim.skeleton;
+    if let Some(target) = &req.target {
+        let target_id = resolve_asset_id(&bundle, target)?;
+        let dest = bundle
+            .load_animation(&target_id)
+            .map_err(|e| e.to_string())?;
+        let nodes = clip
+            .channels
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c.path,
+                    og_anim::ChannelPath::Translation
+                        | og_anim::ChannelPath::Rotation
+                        | og_anim::ChannelPath::Scale
+                )
+            })
+            .map(|c| c.node);
+        og_cook::cook::anim::check_rest(s, &dest.skeleton, nodes)
+            .map_err(|e| format!("clip '{clip_name}' from '{id}' against '{target_id}': {e}"))?;
+    }
     let map = HumanoidMap::detect(s);
     let hand = match &req.hand {
         Some(name) => node(s, "hand", name)?,
@@ -280,8 +306,8 @@ fn inspect(project: &Path, req: &InspectMoveReq, weapon: Option<&Path>) -> Resul
                 s, &probe, axis_point, &vertices, &body, pose, transforms,
             ));
         })
-    } else if req.off_hand.is_some() || req.edge.is_some() {
-        return Err("--off-hand and --edge measure against a --weapon".into());
+    } else if req.off_hand.is_some() || req.edge.is_some() || req.intentional_contact.is_some() {
+        return Err("--off-hand, --edge and --intentional-contact require a --weapon".into());
     } else {
         track_move(s, clip, &probe)
     };
@@ -306,6 +332,19 @@ fn inspect(project: &Path, req: &InspectMoveReq, weapon: Option<&Path>) -> Resul
     );
     if weapon.is_some() {
         contact::report(&mut result, contacts);
+        if let Some(range) = &req.intentional_contact {
+            let (start, end) = range
+                .split_once(':')
+                .and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?)))
+                .filter(|&(a, b)| a <= b && b < track.ticks.len())
+                .ok_or(
+                    "--intentional-contact needs START:END inclusive within the clip at 60 Hz",
+                )?;
+            result["intentionalContact"] = json!([start, end]);
+            for tick in start..=end {
+                result["perTick"][tick]["intentionalContact"] = json!(true);
+            }
+        }
     }
     let grip = og_cook::cook::anim::authored_grip(project, &id, clip_name)?
         .map(|(name, turns)| node(s, "weapon.node", &name).map(|n| (n, turns)))
@@ -594,6 +633,13 @@ fn human(v: &Value) -> String {
         );
     }
     if !v["weapon"].is_null() {
+        if let Some(range) = v.get("intentionalContact") {
+            let _ = writeln!(
+                out,
+                "  intended blade contact: ticks {}..={} (included in measurements)",
+                range[0], range[1]
+            );
+        }
         contact::human(v, &mut out);
     }
     for foot in v["feet"].as_array().into_iter().flatten() {

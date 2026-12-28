@@ -553,18 +553,7 @@ pub(super) struct Diagnostics {
     pub quantization: Vec<serde_json::Value>,
 }
 
-pub(super) fn inspect(
-    src: &GltfSource,
-    rigs: &Rigs,
-    rig: Option<&str>,
-    repair_clips: Option<&[og_anim::ClipAsset]>,
-    mut diagnostics: Option<&mut Diagnostics>,
-) -> Result<(Vec<String>, Repairs), String> {
-    let repair = repair_clips.is_some();
-    if src.doc.skins().next().is_none() {
-        return Ok((Vec::new(), BTreeMap::new()));
-    }
-    let order = node_order(&src.doc, &mut |_| (0, 0)).map_err(|e| e.0)?;
+pub(crate) fn rest_skeleton(src: &GltfSource, order: &super::NodeOrder) -> SkeletonAsset {
     let mut skeleton = SkeletonAsset::default();
     let mut nodes: Vec<_> = src.doc.nodes().collect();
     nodes.sort_by_key(|n| order.new_index[n.index()]);
@@ -580,6 +569,22 @@ pub(super) fn inspect(
             ),
         });
     }
+    skeleton
+}
+
+pub(super) fn inspect(
+    src: &GltfSource,
+    rigs: &Rigs,
+    rig: Option<&str>,
+    repair_clips: Option<&[og_anim::ClipAsset]>,
+    mut diagnostics: Option<&mut Diagnostics>,
+) -> Result<(Vec<String>, Repairs), String> {
+    let repair = repair_clips.is_some();
+    if src.doc.skins().next().is_none() {
+        return Ok((Vec::new(), BTreeMap::new()));
+    }
+    let order = node_order(&src.doc, &mut |_| (0, 0)).map_err(|e| e.0)?;
+    let mut skeleton = rest_skeleton(src, &order);
     skeleton.human_bones = crate::cook::anim::human_bones(&src.doc, &order.new_index)?;
     let mut notes = Vec::new();
     let map = match crate::cook::anim::humanoid(rigs, rig, &skeleton) {
