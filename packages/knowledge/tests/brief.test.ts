@@ -221,12 +221,15 @@ test("a scene's brief lists what its picture holds, by profile, and a project's 
     mkdirSync(join(dir, "content"));
     mkdirSync(join(dir, "src"));
     writeFileSync(join(dir, "content/land.ts"), 'file.terrain({ generate: { stages: [{ kind: "cliffs" }] } })');
+    writeFileSync(join(dir, "content/night.ts"), 'file.look({ DayNight: { start: 22 }, Fog: { enabled: true } })');
     writeFileSync(join(dir, "src/main.ts"), "// og.LensRain is left out\nworld.insertResource(og.WeatherState, {});");
     const used = sceneUse(dir, deep.scene!).flatMap((p) => p.things.flatMap((t) => t.use));
     const files = (name: string) => used.find((u) => u.name === name)!.in;
     expect(files("file:terrain/cliffs")).toEqual(["content/land.ts"]);
     expect(files("file:terrain/roads")).toEqual([]);
     expect(files("og.WeatherState")).toEqual(["src/main.ts"]);
+    expect(files("og.DayNight")).toEqual(["content/night.ts"]);
+    expect(files("og.Fog")).toEqual(["content/night.ts"]);
     // Neither a comment nor a longer name draws anything.
     expect(files("og.LensRain")).toEqual([]);
     expect(files("og.Weather")).toEqual([]);

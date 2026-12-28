@@ -16,6 +16,8 @@ import type { BriefLook } from "./brief-types.ts";
 export interface SceneThing {
   readonly seen: string;
   readonly use: readonly string[];
+  /** A starting line or a command for a worked example. */
+  readonly write?: string;
   /** What the engine draws of it unasked, and what turns that off. */
   readonly unasked?: string;
 }
@@ -53,8 +55,8 @@ export const SCENE_3D = [
     part: "Plants",
     show: "several kinds, old and young, crowded and alone, some dead or fallen, and what grows under and on them",
     things: {
-      trees: { seen: "trees of several kinds and ages, dead and fallen ones among them", use: ["file:model/plant", "file:scatter", "og.procgen.succession"], unasked: "a plant model cooks to several unlike plants; `variants: 1` for one" },
-      under: { seen: "what grows under and between them: shrubs, ferns, grass, flowers", use: ["og.GroundCover", "og.CoverBlades", "og.CoverModel"] },
+      trees: { seen: "trees of several kinds and ages, dead and fallen ones among them", use: ["file:model/plant", "file:scatter", "og.procgen.succession"], write: "og api show file:scatter/valley-wood", unasked: "a plant model cooks to several unlike plants; `variants: 1` for one" },
+      under: { seen: "grass and flowers on meadow and woodland layers 0 and 1", use: ["og.GroundCover", "og.CoverBlades", "og.CoverModel"], write: "world.insert(grass, og.GroundCover, { data: info.data, layers: 3, roadMin: 0.3, waterDepthMax: 0 })", unasked: "a mixed meadow with litter and moss under trees; add og.CoverBlades for one species" },
       climbing: { seen: "ivy, creepers, moss and grass on walls and rock", use: ["og.procgen.climb", "og.procgen.dress"] },
     },
   },
@@ -74,11 +76,13 @@ export const SCENE_3D = [
     part: "People and animals",
     show: "how many, how each differs in build, age and dress, what each is doing with what, whom they look at; what the weather has done to them",
     things: {
-      person: { seen: "a person: build, face, hair, clothes that hang and swing", use: ["file:model/human", "og.Garment", "og.groom.create"] },
-      acts: { seen: "what they do: walk, carry, pull, sit, talk", use: ["og.anim.libraryClip", "og.AnimationGraph", "og.IkChain", "og.BoneAttachment"] },
-      many: { seen: "many of them, going about without walking into each other", use: ["og.CrowdAnimation", "og.Crowd", "og.NavAgent"] },
+      person: { seen: "a person: build, face, hair and dress", use: ["file:model/human", "og.groom.create"] },
+      cloth: { seen: "a loose hem swinging on a generated human's first garment", use: ["og.Garment"], write: "world.insert(person, og.Garment, { mesh: 3, maxDistance: 0.08 })" },
+      acts: { seen: "what they do: walk, carry, pull, sit, talk", use: ["og.anim.libraryClip", "og.AnimationGraph", "og.BoneAttachment"] },
+      reach: { seen: "a hand reaching a handle (on a separate chain entity)", use: ["og.IkChain"], write: "world.insert(chain, og.IkChain, { skeleton: person, bone: handName, target: handlePosition })" },
+      many: { seen: "many of them, going about without walking into each other", use: ["og.CrowdAnimation", "og.Crowd", "og.NavAgent"], write: "og api show og.Crowd", unasked: "build, shade and stride vary per member; `variation: 0` for identical copies" },
       animals: { seen: "animals, on the ground, in the air, in the water", use: ["file:model/creature", "og.Gait", "og.Stroke"] },
-      soaked: { seen: "them and their vehicles wet, snowed on, dusty or muddy", use: ["og.Weathered"] },
+      soaked: { seen: "wet, snowy or dusty people and vehicles", use: ["og.Weathered"], write: "world.insert(person, og.Weathered, {})" },
     },
   },
   {
@@ -89,7 +93,7 @@ export const SCENE_3D = [
       clouds: { seen: "clouds of their kind", use: ["og.Clouds"] },
       falls: { seen: "rain, snow, dust or fog, and its lightning", use: ["og.Weather"] },
       lies: { seen: "wet ground, puddles and rings in them, snow lying on ground and roofs", use: ["og.WeatherState"] },
-      drops: { seen: "drops on the camera's glass", use: ["og.LensRain"] },
+      drops: { seen: "rain on the camera's glass", use: ["og.LensRain"], write: "const lens = world.resource(og.LensRain); if (lens.ok) lens.value.enabled = true" },
       wind: { seen: "wind in the leaves, the grass, the water and the smoke", use: ["og.Wind"] },
     },
   },
@@ -98,7 +102,8 @@ export const SCENE_3D = [
     show: "where the light comes from and what it leaves dark, what each lamp lights and the beam it throws in the air, what mirrors what, and the smoke, steam, dust or mist between here and there",
     things: {
       lamps: { seen: "lamps, windows and headlights, and the pools they throw", use: ["og.SpotLight", "og.PointLight", "og.RectLight"] },
-      beams: { seen: "beams in mist, shafts between trees, haze in a hollow", use: ["og.FogVolume", "og.Fog"] },
+      beams: { seen: "light shafts inside an og.Volume", use: ["og.FogVolume"], write: "world.insert(mist, og.FogVolume, { density: 0.004 })" },
+      haze: { seen: "haze over the whole scene", use: ["og.Fog"] },
       mirrors: { seen: "lights and walls mirrored in wet ground, metal and glass", use: ["og.PostEffects/ssr", "og.ReflectionProbe"], unasked: "a 3D game mirrors what is on screen; `ssr: false` for none" },
       bounce: { seen: "light bounced into the shade by what it falls on", use: ["og.GlobalIllumination"], unasked: "on in a 3D game; `enabled: false` for none" },
       smoke: { seen: "smoke, steam, breath, sparks, spray, dust, insects", use: ["file:vfx/emitter", "file:effect-texture"] },
@@ -140,6 +145,7 @@ export const SCENE_STYLISED = [
     show: "each one's shape, dress and pose, what it is doing with what, and whom it looks at",
     things: {
       acts: SCENE_3D[4].things.acts,
+      reach: SCENE_3D[4].things.reach,
       many: SCENE_3D[4].things.many,
       animals: SCENE_3D[4].things.animals,
     },
@@ -201,7 +207,11 @@ export function sceneParts(look: BriefLook): readonly ScenePart[] {
 
 /** The things of a 3D scene named, in the picture's order. */
 export function sceneThings(names: readonly SceneName[]): SceneThing[] {
-  return SCENE_3D.flatMap((p: ScenePart) => Object.entries(p.things).filter(([name]) => (names as readonly string[]).includes(name)).map(([, thing]) => thing));
+  const selected = new Set<string>(names);
+  if (selected.has("person")) selected.add("cloth");
+  if (selected.has("acts")) selected.add("reach");
+  if (selected.has("beams")) selected.add("haze");
+  return SCENE_3D.flatMap((p: ScenePart) => Object.entries(p.things).filter(([name]) => selected.has(name)).map(([, thing]) => thing));
 }
 
 /** The parts as lines: each thing seen, then what draws it. */
@@ -216,7 +226,9 @@ function named(entry: string, sources: ReadonlyMap<string, string>): string[] {
   const tests = file === undefined
     ? [word(entry.split("/")[1] ?? entry)]
     : [new RegExp(`\\bfile\\.${file}\\b|\\bfile\\["${file}"\\]`), ...(part === undefined ? [] : [new RegExp(`\\bkind:\\s*["']${part}["']`)])];
-  return [...sources].filter(([, text]) => tests.every((t) => t.test(text))).map(([path]) => path);
+  const lookKey = /^og\.([A-Z]\w*)$/.exec(entry)?.[1];
+  const look = lookKey && new RegExp(`\\bfile\\.look\\s*\\([\\s\\S]*?\\b${lookKey}\\s*:`);
+  return [...sources].filter(([, text]) => tests.every((t) => t.test(text)) || look && look.test(text)).map(([path]) => path);
 }
 
 /** Each thing a scene may show, with the project's files that name what draws it. */
@@ -232,7 +244,7 @@ export function sceneUse(root: string, parts: readonly ScenePart[]) {
   for (const dir of ["src", "content"]) if (existsSync(join(root, dir))) read(join(root, dir));
   return parts.map((p) => ({
     part: p.part,
-    things: Object.values(p.things).map((t) => ({ seen: t.seen, ...(t.unasked ? { unasked: t.unasked } : {}), use: t.use.map((name) => ({ name, in: named(name, sources) })) })),
+    things: Object.values(p.things).map((t) => ({ seen: t.seen, ...(t.write ? { write: t.write } : {}), ...(t.unasked ? { unasked: t.unasked } : {}), use: t.use.map((name) => ({ name, in: named(name, sources) })) })),
   }));
 }
 
