@@ -991,6 +991,9 @@ pub(crate) fn diagnose_models(cx: &Cx, reports: &mut [AssetReport], threads: usi
         Some(anim_settings(source).and_then(|settings| {
             let mut notes = model::skin_report::report(gltf, rigs, settings.rig.as_deref())?;
             notes.extend(gltf.emissive_warnings()?);
+            if let Some(warnings) = gltf.lod_warnings.get() {
+                notes.extend_from_slice(warnings);
+            }
             // A file the author can open and repair: what a generator made
             // (a building's storey, a road) has no file to inspect.
             let authored =
