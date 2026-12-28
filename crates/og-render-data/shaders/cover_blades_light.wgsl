@@ -4,9 +4,9 @@
 // `grass_light`). A blade is a pixel or two wide, its fragments many, and
 // the field's probes stand a metre and more apart: a gather a fragment
 // weighs eight probes and reads each one's moments for what a cell of
-// the ground says as well. The grid is GRASS_LIGHT_CELLS cells a side
-// along the frame's x and z, round the camera, its corner on a whole cell
-// so it does not swim as the camera moves. A cell is four texels side by
+// the ground says as well. The grid is as many cells a side as its
+// texture is high, along the frame's x and z, round the camera, its corner
+// on a whole cell so it does not swim as the camera moves. A cell is four texels side by
 // side: the red, green and blue harmonics times the gather's weight, then
 // the weight, so the cells round a point blend by their share of the
 // field. 32-bit floats, read unfiltered: a night's light and a noon's are
@@ -33,7 +33,7 @@ fn gi_moment_read(uv: vec2<f32>, layer: u32) -> vec2<f32> {
 
 @compute @workgroup_size(8, 8)
 fn light(@builtin(global_invocation_id) id: vec3<u32>) {
-  if (any(id.xy >= vec2<u32>(GRASS_LIGHT_CELLS))) { return; }
+  if (any(id.xy >= vec2<u32>(textureDimensions(grass_light_out).y))) { return; }
   let at = grass.light.xy + (vec2<f32>(id.xy) + 0.5) * grass.light.z;
   let local = (grass.unmodel * vec4<f32>(at.x, 0.0, at.y, 1.0)).xz;
   let rel = clamp(local + terrain.extent.xy * 0.5, vec2<f32>(0.0), terrain.extent.xy);

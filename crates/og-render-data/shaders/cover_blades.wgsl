@@ -260,8 +260,9 @@ const GRASS_EXTINCTION: f32 = 1.6;
 fn grass_light(p: vec3<f32>) -> GiSample {
   var o = GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0);
   if (!OG_GI) { return o; }
-  let g = clamp((p.xz - grass.light.xy) / grass.light.z - 0.5, vec2<f32>(0.0), vec2<f32>(f32(GRASS_LIGHT_CELLS - 1u)));
-  let base = min(vec2<u32>(g), vec2<u32>(GRASS_LIGHT_CELLS - 2u));
+  let cells = textureDimensions(grass_light_tex).y;
+  let g = clamp((p.xz - grass.light.xy) / grass.light.z - 0.5, vec2<f32>(0.0), vec2<f32>(f32(cells - 1u)));
+  let base = min(vec2<u32>(g), vec2<u32>(cells - 2u));
   let f = g - vec2<f32>(base);
   for (var i = 0u; i < 4u; i++) {
     let c = vec2<u32>(i & 1u, i >> 1u);

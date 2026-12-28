@@ -1,7 +1,7 @@
 //! A frame's grass: each field's chunks filled where the view needs them
 //! and its draws listed.
 
-use super::cache::{Chunk, FieldCache, fill_key};
+use super::cache::{Chunk, FieldCache, fill_key, light_cells};
 use super::*;
 use crate::systems::cover::edits::Uploaded;
 
@@ -352,6 +352,7 @@ impl GrassRenderer {
                 pages,
                 FILL_SLICES.min(pages * PAGE / SLICE + 64),
                 job.byte_len() as u64,
+                light_cells(distance),
                 &blade_tex,
             );
             if cache.key != key {
@@ -572,10 +573,11 @@ impl GrassRenderer {
             let [extinction, top] = canopy(&g, scene);
             // The light grid: over the blades' reach round the camera, its
             // corner on a whole cell.
-            let light_cell = (2.0 * distance / (LIGHT_CELLS - 2) as f32).max(LIGHT_CELL);
+            let cells = cache.light.texture().height();
+            let light_cell = (2.0 * distance / (cells - 2) as f32).max(LIGHT_CELL);
             let eye = Vec2::new(view.camera.x, view.camera.z);
             let light_corner =
-                ((eye / light_cell).floor() - Vec2::splat((LIGHT_CELLS / 2) as f32)) * light_cell;
+                ((eye / light_cell).floor() - Vec2::splat((cells / 2) as f32)) * light_cell;
             let draw = DrawGpu {
                 view_proj: view.frame.view_proj.to_cols_array_2d(),
                 prev_view_proj: view.prev_view_proj.to_cols_array_2d(),
