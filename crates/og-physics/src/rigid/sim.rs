@@ -118,7 +118,7 @@ pub(crate) fn contact_point(
 impl Sim {
     /// The collider component the collider of entity `e` on body `body` was
     /// built from and where its entity stands: position, rotation and scale.
-    fn placed(&self, e: u64, body: u64) -> Option<(&Collider, Vec3, Quat, Vec3)> {
+    pub(super) fn placed(&self, e: u64, body: u64) -> Option<(&Collider, Vec3, Quat, Vec3)> {
         if let Some(s) = self.statics.get(&e) {
             return Some((&s.collider, s.position, s.quaternion, s.scale));
         }

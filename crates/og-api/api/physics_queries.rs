@@ -854,7 +854,7 @@ pub struct GroundTrackDesc {
     pub load: f32,
 }
 
-/// Lay a tyre's track in soft ground (TerrainSoftDesc), as if a wheel had rolled along it: the ruts of whoever drove the road before the game began. The next step presses it as it presses a wheel's, so it is as deep as its ground gives there, a second one over it goes deeper, and it takes its place among the world's 16384 marks, about one every 4 m of it. Hard ground takes none.
+/// Lay a tyre's track in soft ground (TerrainSoftDesc), as if a wheel had rolled along it: the ruts of whoever drove the road before the game began. The next step presses it as it presses a wheel's, so it is as deep as its ground gives there, a second one over it goes deeper, and it takes its place among the world's 16384 marks, about one every 4 m of it. Hard ground takes none. A track laid before `ground` has its og.Collider waits for it and is saved with the world; what of it lies past that ground's edge is not laid, so where each tile of a terrain is an entity, lay a road's track on each as it is mounted for the first time (its marks outlast it).
 #[og::returns("Refused for fewer than two points or one that is not finite.")]
 pub fn layTrack(
     /// The world.

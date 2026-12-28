@@ -218,12 +218,12 @@ fn run_here(
         let blast = |p: &crate::Push| p.kind == PushKind::Blast;
         let stirs = !shared.stirs.is_empty() || shared.pushes.iter().any(blast);
         let stirred = stirs && !shared.waters.is_empty();
+        let track = |p: &crate::Push| matches!(p.kind, PushKind::TrackFrom | PushKind::TrackTo);
         if scene.is_empty() && !has_sim(&shared) && !stirred {
-            shared.pushes.clear();
+            shared.pushes.retain(track);
             return Ok(Vec::new());
         }
         shared.contacts_heard = surface_contacts_wanted(ctx);
-        let track = |p: &crate::Push| matches!(p.kind, PushKind::TrackFrom | PushKind::TrackTo);
         (tracks, shared.pushes) = std::mem::take(&mut shared.pushes)
             .into_iter()
             .partition(track);
@@ -421,6 +421,17 @@ fn run_here(
     let mut contacts = out.contacts;
     #[cfg(feature = "dim3")]
     let snow = lock(shared).snow;
+    #[cfg(feature = "dim3")]
+    let (tracks, waiting): (Vec<_>, Vec<_>) = {
+        let shared = lock(shared);
+        let sim = shared.sim3.as_deref().map(lock);
+        (tracks.into_iter())
+            .filter(|p| ctx.is_alive(Entity::from_bits(p.entity)))
+            .partition(|p| sim.as_ref().is_some_and(|s| s.stands(p.entity)))
+    };
+    // A track laid before its ground is there waits for it.
+    #[cfg(feature = "dim3")]
+    lock(shared).pushes.extend(waiting);
     #[cfg(feature = "dim3")]
     if let Some(sim) = lock(shared).sim3.as_deref() {
         // A controller's own strides, then the feet the animation told.
