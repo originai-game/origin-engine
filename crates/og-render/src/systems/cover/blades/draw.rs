@@ -60,7 +60,8 @@ impl GrassRenderer {
                         pass.set_bind_group(0, &field.light, &[]);
                         pass.set_bind_group(1, terrain_draws[field.terrain_draw].group(), &[0]);
                         pass.set_pipeline(light);
-                        pass.dispatch_workgroups(LIGHT_CELLS / 8, LIGHT_CELLS / 8, 1);
+                        let groups = f.light.texture().height() / 8;
+                        pass.dispatch_workgroups(groups, groups, 1);
                     }
                 }
             }

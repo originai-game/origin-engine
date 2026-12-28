@@ -71,8 +71,6 @@ fn grass_lod(d: f32, dither: f32) -> u32 {
 
 // Blades one strip of the farthest level stands for.
 const GRASS_STRIP_BLADES: f32 = 4.0;
-// Cells a side of the light grid (blades.rs LIGHT_CELLS).
-const GRASS_LIGHT_CELLS: u32 = 320u;
 
 fn grass_random(b: GrassBlade, salt: u32) -> f32 {
   let bits = u32(round(b.seed * 255.0)) | (u32(b.facing * 256.0) << 8u) | (u32(round(b.clump * 255.0)) << 16u);
