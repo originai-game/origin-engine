@@ -17,6 +17,8 @@ const MELT = (() => {
   });
   return { sides, ends: sides.flatMap((side) => [side[0]!, side[side.length - 1]!]) };
 })();
+/** A road the graders have rolled hard: it does not give, but its grit still flies. */
+const GRADED = { ground: "dirt", soft: { depth: 0 } } as const;
 /** A layer of photographed ground, its height in its colour's alpha. */
 const ground = (name: string) => ({ albedo: ref(`base/ground/${name}`), normal: ref(`base/ground/${name}-normal`) });
 
@@ -94,19 +96,19 @@ export default file.terrain({
   layers: [
     { ...ground("tussock"), roughness: 0.96, tile: 1.6, macroRelief: 0.5, macroTint: 0.55, displacement: 0.03, surfaceTag: 1 },
     { ...ground("rock"), roughness: 0.88, tile: 4, triplanar: true, bedding: 2.4, surfaceTag: 2 },
-    { ...ground("cobble"), roughness: 0.82, tile: 2.2, displacement: 0.09, surfaceTag: 3 },
-    { ...ground("track"), roughness: 0.95, tile: 4, displacement: 0.018, surfaceTag: 4 },
+    { ...ground("cobble"), roughness: 0.82, tile: 2.2, displacement: 0.09, surfaceTag: 3, ground: "dirt", soft: { depth: 0, dust: 0.3 } },
+    { ...ground("track"), roughness: 0.95, tile: 4, displacement: 0.018, surfaceTag: 4, ...GRADED },
     { ...ground("wood"), roughness: 0.95, tile: 3, macroTint: 0.35, displacement: 0.07, surfaceTag: 1 },
-    { ...ground("scree"), roughness: 0.92, tile: 2, displacement: 0.05, surfaceTag: 3 },
-    { ...ground("rut"), roughness: 0.9, tile: 2.5, displacement: 0.012, surfaceTag: 4 },
-    { ...ground("mud"), roughness: 0.6, tile: 2.6, displacement: 0.08, surfaceTag: 5, soft: { depth: 0.1, firmness: 140, rim: 0.5, print: 0.35, clods: 0.12, dark: 0.35, gloss: 0.8 } },
-    { ...ground("loose"), roughness: 0.96, tile: 1.3, displacement: 0.05, surfaceTag: 4, soft: { depth: 0.04, firmness: 320, rim: 0.4, print: 0, clods: 0.05, dark: 0.1 } },
-    { ...ground("firn"), roughness: 0.7, tile: 9, antiTiling: 0, cover: 0.6, macroRelief: 0.4, macroTint: 0.08, displacement: 0.1, surfaceTag: 6, soft: { depth: 0.08, firmness: 60, rim: 0.35, print: 0.6, clods: 0.06, dark: 0.12 } },
-    { ...ground("thaw"), roughness: 0.8, tile: 3.1, antiTiling: 0, cover: 0.8, displacement: 0.05, surfaceTag: 6, soft: { depth: 0.09, firmness: 80, rim: 0.4, print: 0.5, clods: 0.06, dark: 0.35, gloss: 0.3 } },
-    { ...ground("slush"), roughness: 0.45, macroTint: 0.3, tile: 3.7, displacement: 0.02, surfaceTag: 7, soft: { depth: 0.06, firmness: 150, rim: 0.35, print: 0.5, clods: 0.05, dark: 0.62, gloss: 0.25 } },
-    { ...ground("mud"), color: [1.05, 1, 0.95], roughness: 0.5, tile: 1.9, displacement: 0.04, surfaceTag: 7, soft: { depth: 0.07, firmness: 150, rim: 0.35, print: 0.5, clods: 0.06, dark: 0.35, gloss: 0.35 } },
-    { ...ground("heap"), roughness: 0.75, tile: 3.2, antiTiling: 0.5, cover: 0.3, macroTint: 0.12, normalStrength: 0.75, displacement: 0.14, surfaceTag: 6, soft: { depth: 0.08, firmness: 60, rim: 0.35, print: 0.6, clods: 0.06, dark: 0.12 } },
-    { ...ground("crown"), roughness: 0.96, tile: 1.8, displacement: 0.05, surfaceTag: 4 },
-    { ...ground("shingle"), roughness: 0.93, tile: 1.9, displacement: 0.06, surfaceTag: 4 },
+    { ...ground("scree"), roughness: 0.92, tile: 2, displacement: 0.05, surfaceTag: 3, ground: "dirt", soft: { depth: 0, dust: 0.6 } },
+    { ...ground("rut"), roughness: 0.9, tile: 2.5, displacement: 0.012, surfaceTag: 4, ...GRADED },
+    { ...ground("mud"), roughness: 0.6, tile: 2.6, displacement: 0.08, surfaceTag: 5, ground: "mud", soft: { depth: 0.1, firmness: 140 } },
+    { ...ground("loose"), roughness: 0.96, tile: 1.3, displacement: 0.05, surfaceTag: 4, ground: "dirt", soft: { depth: 0.04 } },
+    { ...ground("firn"), roughness: 0.7, tile: 9, antiTiling: 0, cover: 0.6, macroRelief: 0.4, macroTint: 0.08, displacement: 0.1, surfaceTag: 6, ground: "snow", soft: { depth: 0.08, firmness: 60 } },
+    { ...ground("thaw"), roughness: 0.8, tile: 3.1, antiTiling: 0, cover: 0.8, displacement: 0.05, surfaceTag: 6, ground: "snow", soft: { depth: 0.09, firmness: 80, dark: 0.35, gloss: 0.3, dust: 0.6 } },
+    { ...ground("slush"), roughness: 0.45, macroTint: 0.3, tile: 3.7, displacement: 0.02, surfaceTag: 7, ground: "snow", soft: { depth: 0.06, firmness: 150, dark: 0.62, gloss: 0.25, dust: 0.75 } },
+    { ...ground("mud"), color: [1.05, 1, 0.95], roughness: 0.5, tile: 1.9, displacement: 0.04, surfaceTag: 7, ground: "snow", soft: { depth: 0.07, firmness: 150, dark: 0.35, gloss: 0.35, dust: 0.75 } },
+    { ...ground("heap"), roughness: 0.75, tile: 3.2, antiTiling: 0.5, cover: 0.3, macroTint: 0.12, normalStrength: 0.75, displacement: 0.14, surfaceTag: 6, ground: "snow", soft: { depth: 0.08, firmness: 60 } },
+    { ...ground("crown"), roughness: 0.96, tile: 1.8, displacement: 0.05, surfaceTag: 4, ground: "dirt", soft: { depth: 0, dust: 0.5 } },
+    { ...ground("shingle"), roughness: 0.93, tile: 1.9, displacement: 0.06, surfaceTag: 4, ...GRADED },
   ],
 });
