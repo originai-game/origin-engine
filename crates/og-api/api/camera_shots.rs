@@ -12,7 +12,7 @@ pub struct VirtualCamera {
     #[og::default(true)]
     pub enabled: bool,
     #[og::group("Position")]
-    /// The entity it follows: it sits at followOffset from it, easing by smoothTime. 0: it sits at its own entity's og.Transform position.
+    /// The entity it follows: it sits at followOffset from it, easing by smoothTime. 0: it sits where a controller poses it (`posed`), else at its own entity's og.Transform position.
     pub follow: Entity,
     /// Where it sits relative to the followed entity, in world axes; with followRotation, x to that entity's right, y up and z behind it.
     #[og::default(0, 2, 6)]
@@ -28,7 +28,7 @@ pub struct VirtualCamera {
     #[og::tunable]
     pub smoothTime: f32,
     #[og::group("Aim")]
-    /// The entity it looks at, at lookOffset from its position. 0: it keeps its own entity's og.Transform rotation.
+    /// The entity it looks at, at lookOffset from its position. 0: it keeps the rotation a controller poses it with (`posed`), else its own entity's og.Transform rotation.
     pub lookAt: Entity,
     /// The point it looks at, relative to the lookAt entity's position (and the point collision keeps clear from).
     #[og::default(0, 1, 0)]
@@ -112,6 +112,15 @@ pub struct VirtualCamera {
     pub recoverTime: f32,
     /// The physics layers collision considers (a collider counts when its layers meet these); 0 every layer.
     pub collisionMask: u32,
+    #[og::group("Controller pose")]
+    /// A camera controller whose `vcam` it is (og.OrbitCamera) gives it posedPosition and posedQuaternion every tick, in place of its entity's og.Transform, which is world state and stays as the game wrote it. It keeps the last pose when the controller goes; write false to put it back at its og.Transform.
+    pub posed: bool,
+    /// Where the controller puts it.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    pub posedPosition: Vector3,
+    /// How the controller turns it.
+    pub posedQuaternion: Quaternion,
     #[og::group("Controller state")]
     /// Controller state: the followed point after smoothing, before collision, in world space (a floating-origin rebase shifts it).
     #[og::unit(m)]

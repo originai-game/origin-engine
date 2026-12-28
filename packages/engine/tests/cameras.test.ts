@@ -104,11 +104,12 @@ test("OrbitCamera pulls clear of walls with spring-arm collision and routes thro
   const hero = engine.world.find("hero") as Entity;
   const vcam = engine.world.find("vcam") as Entity;
   const orbit = must(engine.world.get(hero, og.OrbitCamera));
-  const vcamPos = must(engine.world.get(vcam, og.Transform)).position;
+  const vcamPos = must(engine.world.get(vcam, og.VirtualCamera)).posedPosition;
   // Wall face is at z = 2.3; with radius 0.2, eye must stay <= 2.3 (pulled well short of z = 6).
   expect(orbit.pull).toBeGreaterThan(3.5);
   expect(vcamPos.z).toBeLessThan(2.3);
-  // CameraBrain copied vcam's Transform to og.Camera.
+  // CameraBrain copied the shot's pose to og.Camera, and its entity stays put.
+  expect(must(engine.world.get(vcam, og.Transform)).position.z).toBe(0);
   const cam = must(engine.world.resource(og.Camera));
   expect(cam.position.z).toBeCloseTo(vcamPos.z, 3);
   // Moving the eye inward must not turn the player's aim toward the offset shoulder.
@@ -414,4 +415,39 @@ test("og.CameraCut names the shot left, the shot taken and the length of the ble
   expect(after(hard, false)).toEqual([{ from: hard, to: wide, blend: 0.25 }]);
   expect(after(wide, false)).toEqual([{ from: wide, to: none, blend: 0 }]);
   engine.destroy();
+});
+
+test("Machines that share a world look their own way through a controller's vcam", () => {
+  const controllers = {
+    OrbitCamera: { lookAction: "look" },
+    // (The body it turns by default is the world's.)
+    FirstPersonCamera: { lookAction: "look", syncBodyYaw: false },
+    PanCamera: { panAction: "look" },
+  } as const;
+  for (const [name, fields] of Object.entries(controllers)) {
+    const game = og.game({
+      systems: [...og.systems.cameras],
+      start(world: World) {
+        must(og.input.defineAction(world, { name: "look", kind: "axis2", bindings: [{ up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight" }] }));
+        const vcam = must(world.spawn({ name: "vcam" }));
+        must(world.insert(vcam, og.VirtualCamera, { priority: 10 }));
+        const hero = must(world.spawn({ name: "hero" }));
+        // A shared world is not heard from its camera: one of the game's own ears.
+        must(world.insert(hero, og.AudioListener));
+        must((world.insert as Function)(hero, (og as unknown as Record<string, unknown>)[name], { ...fields, vcam }));
+      },
+    });
+    const [mine, theirs] = [start(game), start(game)];
+    theirs.probe.input({ kind: "key", key: "ArrowRight", action: "down" } as never);
+    for (const engine of [mine, theirs]) expect(engine.advance(5).ok).toBeTrue();
+    const view = (engine: Engine) => {
+      const { position, quaternion } = must(engine.world.resource(og.Camera));
+      return { position: { ...position }, quaternion: { ...quaternion } };
+    };
+    expect(view(theirs), name).not.toEqual(view(mine));
+    const hash = (engine: Engine) => (engine.probe.snapshot() as { hash: string }).hash;
+    expect(hash(theirs), name).toBe(hash(mine));
+    mine.destroy();
+    theirs.destroy();
+  }
 });

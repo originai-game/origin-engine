@@ -57,14 +57,24 @@ impl Layouts {
         }
     }
 
+    /// Whether there is a shot to show, or one to let go of: a world with a
+    /// camera controller has the records and may have no shot.
     pub(crate) fn is_active(&self, ctx: &SystemContext<'_>) -> bool {
-        self.vcam.is_some()
-            && self.brain.is_some()
-            && ctx.id_by_name(VCAM).is_ok()
-            && ctx
-                .id_by_name(BRAIN)
-                .ok()
-                .is_some_and(|bid| ctx.has_resource_id(bid).unwrap_or(false))
+        let (Some(_), Some(layout)) = (&self.vcam, &self.brain) else {
+            return false;
+        };
+        let (Ok(_), Ok(bid)) = (ctx.id_by_name(VCAM), ctx.id_by_name(BRAIN)) else {
+            return false;
+        };
+        let shots = QueryDesc {
+            read: vec![VCAM.into()],
+            ..QueryDesc::default()
+        };
+        ctx.query_with(&shots)
+            .is_ok_and(|mut q| q.any(|a| !a.entities().is_empty()))
+            || ctx
+                .resource_bytes(bid)
+                .is_ok_and(|b| brain_of(layout, &b).is_ok_and(|b| b.live != 0))
     }
 }
 
@@ -181,7 +191,11 @@ fn evaluate(
     physics: Option<&og_physics::PhysicsQuery>,
     post: &record::PostEffects,
 ) -> og_core::Result<Pose> {
-    let own = transform(ctx, r, e)?.unwrap_or((Vec3::ZERO, Quat::IDENTITY));
+    let own = if row.posed {
+        (row.posed_position, unit(row.posed_quaternion))
+    } else {
+        transform(ctx, r, e)?.unwrap_or((Vec3::ZERO, Quat::IDENTITY))
+    };
     let follow = placed(ctx, r, entity(row.follow))?;
     let look_offset = row.look_offset;
     let mut position = own.0;

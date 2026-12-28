@@ -1,6 +1,6 @@
 #![og::part(camera)]
 
-/// Orbits og.Camera (or `vcam`'s og.Transform) around its entity: `lookAction` turns it (or left-button drag when empty), `zoomAction` or the wheel zooms, `shoulderOffset` frames over-the-shoulder views and `collide` sweeps a sphere clear of walls. Driven by og.systems.cameras (first entity in query order), using deterministic arithmetic.
+/// Orbits og.Camera (or the shot `vcam`) around its entity: `lookAction` turns it (or left-button drag when empty), `zoomAction` or the wheel zooms, `shoulderOffset` frames over-the-shoulder views and `collide` sweeps a sphere clear of walls. Driven by og.systems.cameras (first entity in query order), using deterministic arithmetic.
 #[og::aliases("orbit camera, third person camera, TPS camera, over the shoulder camera, spring arm camera, OrbitControls")]
 #[og::component]
 pub struct OrbitCamera {
@@ -93,7 +93,7 @@ pub struct OrbitCamera {
     pub recoverTime: f32,
     /// Physics layers spring-arm collision considers; 0 considers every solid layer.
     pub collisionMask: u32,
-    /// Optional entity (typically carrying og.VirtualCamera) whose og.Transform receives the solved eye pose so og.CameraBrain blends it; 0 writes og.Camera directly. Keep the VirtualCamera's `follow` and `lookAt` at 0 so og.CameraBrain reads the controller's Transform instead of overwriting it.
+    /// The og.VirtualCamera that takes the solved eye pose (its `posed`), so og.CameraBrain blends it; 0 writes og.Camera directly. Keep its `follow` and `lookAt` at 0, or they place and turn it instead. An entity without an og.VirtualCamera takes the pose in its og.Transform, which is world state.
     pub vcam: Entity,
     /// Read input; false keeps only autoRotate and the fields' own values.
     #[og::default(true)]
@@ -131,7 +131,7 @@ pub struct OrbitCamera {
     pub primed: bool,
 }
 
-/// Chases the entity carrying it with og.Camera (or `vcam`'s og.Transform): a third-person or isometric 3D view that eases towards a point offset from the entity, looks at it and optionally pulls clear of walls (`collide`). Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
+/// Chases the entity carrying it with og.Camera (or the shot `vcam`): a third-person or isometric 3D view that eases towards a point offset from the entity, looks at it and optionally pulls clear of walls (`collide`). Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
 #[og::aliases("follow camera, chase camera, isometric camera, 2.5D camera")]
 #[og::component]
 pub struct FollowCamera {
@@ -170,7 +170,7 @@ pub struct FollowCamera {
     pub recoverTime: f32,
     /// Physics layers spring-arm collision considers; 0 considers every solid layer.
     pub collisionMask: u32,
-    /// Optional entity (typically carrying og.VirtualCamera) whose og.Transform receives the solved pose so og.CameraBrain blends it; 0 writes og.Camera directly. Keep the VirtualCamera's `follow` and `lookAt` at 0 so og.CameraBrain reads the controller's Transform instead of overwriting it.
+    /// The og.VirtualCamera that takes the solved pose (its `posed`), so og.CameraBrain blends it; 0 writes og.Camera directly. Keep its `follow` and `lookAt` at 0, or they place and turn it instead. An entity without an og.VirtualCamera takes the pose in its og.Transform, which is world state.
     pub vcam: Entity,
     /// Controller state: smoothed camera eye position before spring-arm pull, in world space.
     #[og::unit(m)]
@@ -262,7 +262,7 @@ pub struct Follow2D {
     pub primed: bool,
 }
 
-/// First-person 3D camera anchored at the entity's position plus `eyeOffset`: reads a two-axis `lookAction` (pointer-locked mouse, gamepad right stick or touch look pad) to update `yaw` and clamped `pitch`, optionally turns the entity's horizontal facing to match (`syncBodyYaw`), and writes og.Camera (or `vcam`'s og.Transform). Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
+/// First-person 3D camera anchored at the entity's position plus `eyeOffset`: reads a two-axis `lookAction` (pointer-locked mouse, gamepad right stick or touch look pad) to update `yaw` and clamped `pitch`, optionally turns the entity's horizontal facing to match (`syncBodyYaw`), and writes og.Camera (or the shot `vcam`). Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
 #[og::aliases("first person camera, FPS camera, mouse look, eye camera, free look")]
 #[og::component]
 pub struct FirstPersonCamera {
@@ -301,10 +301,10 @@ pub struct FirstPersonCamera {
     #[og::min(0)]
     #[og::tunable]
     pub sensitivity: f32,
-    /// Keep the entity's own og.Transform.quaternion turned horizontally (+Z) along the camera's forward direction.
+    /// Keep the entity's own og.Transform.quaternion turned horizontally (+Z) along the camera's forward direction. The body is world state: peers that share a world write false, and turn it by its player's input (og.PlayerInput).
     #[og::default(true)]
     pub syncBodyYaw: bool,
-    /// Optional entity (typically carrying og.VirtualCamera) whose og.Transform receives the solved eye pose so og.CameraBrain blends it; 0 writes og.Camera directly. Keep the VirtualCamera's `follow` and `lookAt` at 0 so og.CameraBrain reads the controller's Transform instead of overwriting it.
+    /// The og.VirtualCamera that takes the solved eye pose (its `posed`), so og.CameraBrain blends it; 0 writes og.Camera directly. Keep its `follow` and `lookAt` at 0, or they place and turn it instead. An entity without an og.VirtualCamera takes the pose in its og.Transform, which is world state.
     pub vcam: Entity,
     /// Read look input while true.
     #[og::default(true)]
@@ -388,7 +388,7 @@ pub struct PanCamera {
     #[og::unit(m)]
     #[og::worldspace(world)]
     pub boundsMax: Vector2,
-    /// Optional entity (typically carrying og.VirtualCamera) whose og.Transform receives the solved eye pose so og.CameraBrain blends it; 0 writes og.Camera directly. Keep the VirtualCamera's `follow` and `lookAt` at 0 so og.CameraBrain reads the controller's Transform instead of overwriting it.
+    /// The og.VirtualCamera that takes the solved eye pose (its `posed`), so og.CameraBrain blends it; 0 writes og.Camera directly. Keep its `follow` and `lookAt` at 0, or they place and turn it instead. An entity without an og.VirtualCamera takes the pose in its og.Transform, which is world state.
     pub vcam: Entity,
     /// Read pan/zoom input while true.
     #[og::default(true)]

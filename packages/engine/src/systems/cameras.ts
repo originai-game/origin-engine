@@ -3,7 +3,7 @@
 // og.FramingCamera). They are game-level systems the engine ships in
 // TypeScript: a game lists them in GameDesc.systems, so the schedule shows
 // them and nothing moves the camera unless the game asked. Each drives
-// og.Camera (or its `vcam` entity's og.Transform when set, so og.CameraBrain
+// og.Camera (or poses its `vcam`'s og.VirtualCamera when set, so og.CameraBrain
 // blends it) from the first entity in query order that carries its component.
 // The ones that follow an entity run in the late phase, after og.physics, so
 // they place the camera at the tick's final pose; og.panCamera, which follows
@@ -13,11 +13,13 @@
 // needs more than one query: og.CameraRail, og.CameraZone (on the frame),
 // og.VirtualCamera / og.CameraBrain, and the decay of shake, punch and kick.
 //
-// og.Camera is this machine's view and stays out of the world hash, but a
-// controller with `vcam` writes that entity's og.Transform, which is world
-// state, so every number here comes from + - * / and sqrt, which JavaScript engines round identically:
-// angles go through `sincos` (math.ts), never Math.sin, and rotations through
-// og.transform.lookAt / og.transform.face, which the engine computes.
+// og.Camera, the shots and the controllers' own fields are this machine's view
+// and stay out of the world hash. What they write of the world is not:
+// `syncBodyYaw` turns the body, and a `vcam` with no og.VirtualCamera is posed
+// by its og.Transform. So every number here comes from + - * / and sqrt, which
+// JavaScript engines round identically: angles go through `sincos` (math.ts),
+// never Math.sin, and rotations through og.transform.lookAt /
+// og.transform.face, which the engine computes.
 
 import type { Entity, World } from "@origingame/engine";
 import { sincos } from "../math.ts";
@@ -27,6 +29,7 @@ const T = BUILTINS as unknown as Record<string, Token>;
 const Transform = T.Transform!;
 const Input = T.Input!;
 const Camera = T.Camera!;
+const VirtualCamera = T.VirtualCamera!;
 const OrbitCamera = T.OrbitCamera!;
 const FollowCamera = T.FollowCamera!;
 const Follow2D = T.Follow2D!;
@@ -118,10 +121,14 @@ export function rotate(q: Q, v: V3): V3 {
   };
 }
 
-/** Write the solved camera pose to `vcam`'s Transform when alive, else directly to og.Camera. */
+/** Pose the shot `vcam` (an entity without og.VirtualCamera by its Transform), else og.Camera itself. */
 function deliver(world: World, vcam: Entity, eye: V3, target: V3, owner: string): void {
   const quaternion = calls.transform.lookAt(eye, target) as Q;
-  if (vcam && get<TransformValue>(world, vcam, Transform)) {
+  if (get(world, vcam, VirtualCamera)) {
+    set(world, vcam, VirtualCamera, { posed: true, posedPosition: eye, posedQuaternion: quaternion }, owner);
+    return;
+  }
+  if (get(world, vcam, Transform)) {
     set(world, vcam, Transform, { position: eye, quaternion }, owner);
     return;
   }
@@ -273,7 +280,7 @@ interface OrbitValue {
 /** og.orbitCamera: third-person action/mouse-look orbit with shoulder offset, smoothing and spring-arm collision, or OrbitControls pointer drag. */
 export const orbitCamera = defineSystem(
   "og.orbitCamera",
-  { phase: "late", reads: [Input], writes: [Transform, OrbitCamera, Camera] },
+  { phase: "late", reads: [Input], writes: [Transform, OrbitCamera, Camera], access: { write: [VirtualCamera] } },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
       for (let idx = 0; idx < a.count; idx++) {
@@ -411,7 +418,7 @@ interface FollowValue {
 /** og.followCamera: a smoothed 3D chase / isometric camera with optional spring-arm collision. */
 export const followCamera = defineSystem(
   "og.followCamera",
-  { phase: "late", reads: [], writes: [Transform, FollowCamera, Camera] },
+  { phase: "late", reads: [], writes: [Transform, FollowCamera, Camera], access: { write: [VirtualCamera] } },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
       for (let idx = 0; idx < a.count; idx++) {
@@ -572,7 +579,7 @@ interface FirstPersonValue {
 /** og.firstPersonCamera: first-person eye camera with lookAction yaw/pitch and optional body yaw sync. */
 export const firstPersonCamera = defineSystem(
   "og.firstPersonCamera",
-  { phase: "late", reads: [Input], writes: [Transform, FirstPersonCamera, Camera] },
+  { phase: "late", reads: [Input], writes: [Transform, FirstPersonCamera, Camera], access: { write: [VirtualCamera] } },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
       for (let idx = 0; idx < a.count; idx++) {
@@ -642,7 +649,7 @@ interface PanValue {
 /** og.panCamera: tactical / strategy / map pan & zoom camera for 2D orthographic and 3D perspective views. */
 export const panCamera = defineSystem(
   "og.panCamera",
-  { reads: [Input], writes: [Transform, PanCamera, Camera] },
+  { reads: [Input], writes: [Transform, PanCamera, Camera], access: { write: [VirtualCamera] } },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
       for (let idx = 0; idx < a.count; idx++) {
