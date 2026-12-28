@@ -295,7 +295,7 @@ pub(super) fn push_child_draw(
         ce,
         Mat4::IDENTITY,
         args.present,
-        args.sys.tint,
+        (args.sys.tint, args.sys.opacity),
         args.sys.hue,
         crate::particles::child_seed(args.seed, args.child_idx),
         ce.texture.is_some(),

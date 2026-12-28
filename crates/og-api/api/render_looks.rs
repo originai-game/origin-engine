@@ -748,6 +748,11 @@ pub struct ParticleSystem {
     #[og::min(0)]
     #[og::max(1)]
     pub emission: f32,
+    /// How much of its cover every particle of the system keeps, those already in the air with them (0 to 1): bring it down to clear what hangs there, the dust a car raised as it drives into water; 0 draws none. New particles take it too, so bring it back up before `emission`.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub opacity: f32,
     /// Turns the hue of the system's particles about the grey axis after `tint`: the same fire blue for ice (~3.1) or green for poison.
     #[og::unit(rad)]
     pub hue: f32,

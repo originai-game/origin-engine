@@ -669,6 +669,7 @@ pub(crate) fn extract_particles(
                     air: air.clone(),
                     target: sought_from(p.particle_target, transform),
                     tint: p.tint,
+                    opacity: 1.0,
                     emission: (p.emission * amount * share).clamp(0.0, 1.0),
                     hue: p.hue,
                     layer: p.layer,

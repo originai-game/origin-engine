@@ -207,7 +207,7 @@ pub(super) fn push_sprites(
             color[2] * sys.tint.z,
         );
         let rgb = og_render_data::hue_rotated(tinted, sys.hue);
-        color = [rgb.x, rgb.y, rgb.z, color[3]];
+        color = [rgb.x, rgb.y, rgb.z, color[3] * sys.opacity];
         let mut pos = Vec3::from_slice(&p.pos_age[..3]);
         let mut vel = Vec3::from_slice(&p.vel_life[..3]);
         if local {
@@ -493,7 +493,7 @@ pub(super) fn plan_cpu_system(
             e,
             cx.drawn,
             cx.present,
-            sys.tint,
+            (sys.tint, sys.opacity),
             sys.hue,
             cx.seed,
             e.texture.is_some(),
