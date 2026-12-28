@@ -196,7 +196,7 @@ pub enum SpriteFacing {
 #[og::column(array = Uint32Array, stride = 1, value = SpriteFacing)]
 pub struct SpriteFacing;
 
-/// The post stack beyond RenderSettings, and camera shake. Half-resolution GTAO and screen-space reflections are on by default, initially off in 2D; low quality disables them. Other effects default off and record no pass. Read after each tick; never feeds back into simulation.
+/// The post stack beyond RenderSettings, and camera shake. Half-resolution GTAO and screen-space reflections are on by default, initially off in 2D; low quality disables them. Motion blur is on by default behind a fast og.Vehicle alone (motionBlurShutter). Other effects default off and record no pass. Read after each tick; never feeds back into simulation.
 /// AO, outlines, depth of field and motion blur turn on the depth-normal prepass. Grading, the colour adjustments, vignette, aberration, grain and the flash apply to the display colour after tone mapping, lens distortion bends the result, and the overlay comes after all of it.
 #[og::resource]
 pub struct PostEffects {
@@ -282,11 +282,12 @@ pub struct PostEffects {
     /// Taps per pixel.
     pub dofQuality: DofQuality,
     #[og::group("Motion blur")]
-    /// Per-object and camera motion blur along the screen-space velocity.
+    /// Motion blur along the screen-space velocity, the camera's and each object's, for as long as motionBlurShutter says. False draws none, behind a vehicle either.
+    #[og::default(true)]
     pub motionBlur: bool,
-    /// The shutter as a fraction of the frame (0.5 is a 180 degree shutter).
-    #[og::default(0.5)]
-    #[og::min(0)]
+    /// The shutter as a fraction of the frame, held open all the time: 0.5 is a 180 degree shutter, 0.2 a light blur. -1, the default, blurs only while the camera travels with a fast og.Vehicle, by whatever moves it: from 12 m/s up to 0.25 at 35 m/s, so the road draws out and the car, which keeps its place in the frame, stays sharp. That is for a lifelike 3D world alone: none in 2D, under og.Stylise or og.MaterialStyle, or where RenderSettings.effectsQuality is low.
+    #[og::default(-1)]
+    #[og::min(-1)]
     #[og::max(2)]
     #[og::tunable]
     pub motionBlurShutter: f32,

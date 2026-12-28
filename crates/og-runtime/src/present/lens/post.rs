@@ -12,7 +12,8 @@ pub(crate) fn shutter(c: &record::Camera, artistic: f32) -> Vec2 {
     } else if c.lens_mode == CameraLensMode::Physical {
         Vec2::new(c.shutter_speed.max(0.0), 0.0)
     } else {
-        Vec2::new(0.0, artistic)
+        // Below 0 the game names none (PostEffects.motionBlurShutter).
+        Vec2::new(0.0, artistic.max(0.0))
     }
 }
 

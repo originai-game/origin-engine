@@ -43,6 +43,7 @@ pub(crate) fn settle_lifelike(world: &World, rs: &mut RenderState) {
 
 /// `PostEffects` and `Lighting2D` into the scene's post stack, shake and 2D lighting.
 pub(crate) fn settings(world: &World, rs: &mut RenderState) {
+    let unasked = driving::unasked(world, rs);
     let RenderState {
         fx,
         scene,
@@ -120,9 +121,15 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
                 },
             });
         }
-        if p.motion_blur {
+        let asked = p.motion_blur_shutter >= 0.0;
+        fx.unasked_blur = !asked;
+        if p.motion_blur && (asked || unasked > 0.0) {
             post.motion_blur = Some(MotionBlur {
-                shutter: p.motion_blur_shutter,
+                shutter: if asked {
+                    p.motion_blur_shutter
+                } else {
+                    unasked
+                },
                 samples: p.motion_blur_samples,
                 max_pixels: p.motion_blur_max_pixels,
             });

@@ -92,7 +92,7 @@ pub struct Camera {
     #[og::min(0)]
     #[og::unit(m)]
     pub focusDistance: f32,
-    /// Physical exposure duration in seconds, not its reciprocal; zero disables physical motion blur.
+    /// Physical exposure duration in seconds, not its reciprocal; zero disables physical motion blur. It takes the place of og.PostEffects.motionBlurShutter where that is 0 or more.
     #[og::min(0)]
     #[og::unit(s)]
     pub shutterSpeed: f32,

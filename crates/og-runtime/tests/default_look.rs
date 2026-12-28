@@ -386,3 +386,74 @@ fn a_grown_plant_sways_in_a_lifelike_3d_world_and_nothing_else_does_until_asked(
     assert_eq!(sway("2d", "fern", unset(), None), 0.0);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn the_road_blurs_behind_a_fast_vehicle_alone_and_only_with_the_camera_along() {
+    // A vehicle at `speed` along +x, and a camera that starts 8 m behind it:
+    // it follows, or stands.
+    let blur = |options: Value, writes: &[(&str, Value)], speed: f64, follows: bool| {
+        set_hooks(Rc::new(NoAssets));
+        og_host_begin_bundle();
+        let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
+        let engine = og_engine_create(game, &wire(options)).unwrap();
+        for (name, fields) in writes {
+            og_engine_write_resource(engine, (*name).into(), &wire(fields.clone())).unwrap();
+        }
+        let car = og_world_spawn(engine, None).unwrap() as f64;
+        for (name, fields) in [
+            ("og.RigidBody", json!({ "gravityScale": 0 })),
+            ("og.Collider", json!({ "shape": "box" })),
+            (
+                "og.Velocity",
+                json!({ "linear": { "x": speed, "y": 0, "z": 0 } }),
+            ),
+            ("og.Vehicle", json!({ "aeroDrag": 0 })),
+        ] {
+            og_world_insert(engine, car, name.into(), Some(&wire(fields))).unwrap();
+        }
+        let behind = json!({ "x": -8, "y": 2, "z": 0 });
+        if follows {
+            let shot = og_world_spawn(engine, None).unwrap() as f64;
+            let follow =
+                json!({ "follow": car, "followOffset": behind, "smoothTime": 0, "lookAt": car });
+            og_world_insert(engine, shot, "og.VirtualCamera".into(), Some(&wire(follow))).unwrap();
+        } else {
+            let camera = json!({ "position": behind });
+            og_engine_write_resource(engine, "og.Camera".into(), &wire(camera)).unwrap();
+        }
+        let look = Rc::new(RefCell::new(None));
+        set_render_backend(engine, Some(Box::new(Recorder(look.clone())))).unwrap();
+        for _ in 0..6 {
+            assert!(og_engine_frame(engine, 1000.0 / 60.0).ok);
+        }
+        let look: Look = look.borrow().clone().unwrap();
+        look.post.motion_blur.map(|m| m.shutter)
+    };
+    let d3 = || json!({});
+    let post = |fields: Value| ("og.PostEffects", fields);
+    let full = blur(d3(), &[], 36.0, true).expect("blurred");
+    assert!((full - 0.25).abs() < 0.01, "{full}");
+    let half = blur(d3(), &[], 22.0, true).expect("blurred");
+    assert!(half > 0.02 && half < 0.2, "{half}");
+    // Slow, and let go by a camera that stands.
+    assert_eq!(blur(d3(), &[], 10.0, true), None);
+    assert_eq!(blur(d3(), &[], 36.0, false), None);
+    // Written off, and written on at any speed.
+    assert_eq!(
+        blur(d3(), &[post(json!({ "motionBlur": false }))], 36.0, true),
+        None
+    );
+    assert_eq!(
+        blur(
+            d3(),
+            &[post(json!({ "motionBlurShutter": 0.4 }))],
+            0.0,
+            false
+        ),
+        Some(0.4)
+    );
+    let low = ("og.RenderSettings", json!({ "effectsQuality": "low" }));
+    assert_eq!(blur(d3(), &[low], 36.0, true), None);
+    let toon = ("og.MaterialStyle", json!({ "toon": true }));
+    assert_eq!(blur(d3(), &[toon], 36.0, true), None);
+}
