@@ -78,6 +78,8 @@ node_modules/
 /assets/textures/ground/cobble.webp
 /assets/textures/ground/crag-normal.jpg
 /assets/textures/ground/crag.webp
+/assets/textures/ground/crown-normal.jpg
+/assets/textures/ground/crown.webp
 /assets/textures/ground/fell-normal.jpg
 /assets/textures/ground/fell.webp
 /assets/textures/ground/firn-normal.jpg
@@ -96,6 +98,8 @@ node_modules/
 /assets/textures/ground/rut.webp
 /assets/textures/ground/scree-normal.jpg
 /assets/textures/ground/scree.webp
+/assets/textures/ground/shingle-normal.jpg
+/assets/textures/ground/shingle.webp
 /assets/textures/ground/slush-normal.jpg
 /assets/textures/ground/slush.webp
 /assets/textures/ground/thaw-normal.jpg
