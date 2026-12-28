@@ -267,7 +267,10 @@ fn emit(id: u32, kit: Kit, wind: Vec3, two_d: bool, sprite_layer: Option<i32>) -
                 exposure_weight: 1.0,
             }
         } else {
-            FxLook::Medium { phase: kit.phase }
+            FxLook::Medium {
+                phase: kit.phase,
+                thick: 0.0,
+            }
         }),
         space: SimulationSpace::World,
         align: if kit.streak > 0.0 {

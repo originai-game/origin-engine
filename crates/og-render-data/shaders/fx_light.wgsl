@@ -61,11 +61,13 @@ fn medium_around(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, around: u32) -> ve
 //   distance squared plus the radius squared), so a puff drifting through
 //   a fire's light is lit as a volume round it, never as the light's
 //   singular point.
-fn medium_light(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, g: f32, thin: f32, toward: f32, chord: f32, radius: f32, around: u32, held: vec4<f32>) -> vec3<f32> {
+// `thick`: how far it is lit as dense whatever its own coverage, a piece of
+// a cloud of many (FxLook::Medium).
+fn medium_light(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, g: f32, thick: f32, thin: f32, toward: f32, chord: f32, radius: f32, around: u32, held: vec4<f32>) -> vec3<f32> {
   let t = clamp(thin, 0.0, 1.0);
   let own = -log(max(t, 0.004)) * (1.0 - g * g) * 0.5 * (1.0 - clamp(toward, -1.0, 1.0));
   let light = medium_ends(p, v, frag, g, own, toward, chord, radius, around, held);
-  return mix(light.dense, light.thin, t);
+  return mix(light.dense, light.thin, t * (1.0 - thick));
 }
 
 // That light where the medium lets all through and where it lets none: it goes

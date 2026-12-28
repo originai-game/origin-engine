@@ -37,8 +37,11 @@ pub enum FxLook {
     /// A medium lit by the scene (smoke, dust, steam, spray): its colour is
     /// the medium's albedo, its coverage hides what lies behind, and it
     /// scatters the light reaching it, the sun's forwards by `phase`
-    /// (Henyey-Greenstein's g, -1 to 1).
-    Medium { phase: f32 },
+    /// (Henyey-Greenstein's g, -1 to 1). `thick` (0 to 1) is how far each
+    /// puff is lit as a piece of one thick cloud, which gives back light
+    /// scattered many times, however little it covers alone (0: by its own
+    /// coverage).
+    Medium { phase: f32, thick: f32 },
     /// Solid pieces lit as surfaces (debris, leaves, shells; mesh particles
     /// only): `roughness` 1 matte, below it glinting; `translucency` the
     /// share of the light on its far side that passes through a thin piece.
@@ -70,7 +73,10 @@ impl FxLook {
         exposure_weight: 1.0,
     };
     /// The default medium: smoke's forward scattering.
-    pub const MEDIUM: FxLook = FxLook::Medium { phase: 0.55 };
+    pub const MEDIUM: FxLook = FxLook::Medium {
+        phase: 0.55,
+        thick: 0.0,
+    };
     /// The default surface: matte, letting no light through.
     pub const SURFACE: FxLook = FxLook::Surface {
         roughness: 1.0,
@@ -97,7 +103,7 @@ impl FxLook {
                 opacity,
                 exposure_weight,
             } => [0.0, opacity, exposure_weight, 0.0],
-            FxLook::Medium { phase } => [1.0, phase, 0.0, 0.0],
+            FxLook::Medium { phase, thick } => [1.0, phase, thick, 0.0],
             FxLook::Surface {
                 roughness,
                 translucency,
@@ -125,9 +131,10 @@ impl FxLook {
                 unit("opacity", opacity)?;
                 unit("exposureWeight", exposure_weight)
             }
-            FxLook::Medium { phase } if !(phase.is_finite() && phase.abs() < 1.0) => {
+            FxLook::Medium { phase, .. } if !(phase.is_finite() && phase.abs() < 1.0) => {
                 Err(format!("look phase {phase} (above -1, below 1)"))
             }
+            FxLook::Medium { thick, .. } => unit("thick", thick),
             FxLook::Surface {
                 roughness,
                 translucency,

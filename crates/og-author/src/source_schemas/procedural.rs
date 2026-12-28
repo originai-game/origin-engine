@@ -742,9 +742,14 @@ pub enum FxLookInput {
     /// forwards by `phase` (Henyey-Greenstein's g, default 0.55). Without
     /// a texture each camera-facing puff is torn by turbulence that grows
     /// and churns with it, as dense on average as a soft round dot.
+    /// `thick` (0 to 1, default 0) is how far each puff is lit as a piece
+    /// of one thick cloud, however little it covers alone: 1 for snow, steam
+    /// or spray that many thin puffs make white; at 0 they stay dim.
     Medium {
         #[schemars(range(min = -0.99, max = 0.99))]
         phase: Option<f32>,
+        #[schemars(range(min = 0, max = 1))]
+        thick: Option<f32>,
     },
     /// Solid pieces lit as surfaces (mesh particles): `roughness` (default
     /// 1, matte; below it glinting), `translucency` (default 0: the share
@@ -821,7 +826,7 @@ impl EffectLookInput {
                 opacity,
                 exposure_weight,
             },
-            EffectLookInput::Medium { phase } => FxLookInput::Medium { phase },
+            EffectLookInput::Medium { phase } => FxLookInput::Medium { phase, thick: None },
             EffectLookInput::Distortion { strength } => FxLookInput::Distortion { strength },
             EffectLookInput::Multiply => FxLookInput::Multiply,
             EffectLookInput::Subtract => FxLookInput::Subtract,
@@ -841,8 +846,9 @@ impl FxLookInput {
                 opacity: opacity.unwrap_or(0.0),
                 exposure_weight: exposure_weight.unwrap_or(1.0),
             },
-            FxLookInput::Medium { phase } => FxLook::Medium {
+            FxLookInput::Medium { phase, thick } => FxLook::Medium {
                 phase: phase.unwrap_or(0.55),
+                thick: thick.unwrap_or(0.0),
             },
             FxLookInput::Surface {
                 roughness,
