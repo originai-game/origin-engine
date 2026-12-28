@@ -113,6 +113,27 @@ fn sheet(design: Option<&RgbaImage>, frame: &RgbaImage) -> RgbaImage {
 /// What a scene may show, with the project's files that name each entry
 /// (the knowledge package's scene.ts owns the list).
 fn parts(root: &Path) -> Result<Value, OgCliError> {
+    let output = scene(root, &[])?;
+    serde_json::from_slice(&output)
+        .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", format!("scene.ts: {e}")))
+}
+
+/// Up to three starting lines for what the project does not name, when they
+/// differ from those last shown. They are an aside to a check that passed:
+/// none where scene.ts cannot say.
+pub(super) fn starts(root: &Path) -> Option<String> {
+    let lines = String::from_utf8(scene(root, &["check"]).ok()?).ok()?;
+    let shown = root.join(".og/check/scene-starts");
+    if std::fs::read_to_string(&shown).unwrap_or_default() == lines {
+        return None;
+    }
+    std::fs::create_dir_all(shown.parent()?).ok()?;
+    std::fs::write(shown, &lines).ok()?;
+    (!lines.is_empty()).then_some(lines)
+}
+
+/// scene.ts's answer for a project.
+fn scene(root: &Path, args: &[&str]) -> Result<Vec<u8>, OgCliError> {
     let engine = crate::project::engine_package(Some(root))
         .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", crate::project::NO_ENGINE))?;
     let script = [
@@ -128,7 +149,7 @@ fn parts(root: &Path) -> Result<Value, OgCliError> {
         )
     })?;
     let mut cmd = crate::project::bun(&engine, script);
-    cmd.current_dir(root).arg(root);
+    cmd.current_dir(root).arg(root).args(args);
     if let Ok(p) = crate::project::Project::open(root) {
         // Which list a game has is its look's to say, read as cooked.
         og_cook::cook::prepare_look(&p.root)
@@ -140,7 +161,7 @@ fn parts(root: &Path) -> Result<Value, OgCliError> {
     if !output.status.success() {
         return Err(failed(String::from_utf8_lossy(&output.stderr).into_owned()));
     }
-    serde_json::from_slice(&output.stdout).map_err(|e| failed(e.to_string()))
+    Ok(output.stdout)
 }
 
 fn text(parts: &Value) -> String {
@@ -187,7 +208,7 @@ fn text(parts: &Value) -> String {
         }
     }
     let mut out = String::from(
-        "From src/ and content/, not pixels. For gaps in the picture, use your own entity and variable names.\n",
+        "From src/, content/ and lib/, not pixels. For gaps in the picture, use your own entity and variable names.\n",
     );
     for (title, lines) in [
         ("Not named in source", rest),
