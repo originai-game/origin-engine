@@ -64,7 +64,7 @@ pub use two_d::Water2d;
 
 pub(crate) use caustics::{caustic_buffer, caustic_layout_entry, caustics};
 pub(crate) use draw::WaterDraw;
-pub(crate) use extent::{in_view, seconds, surface};
+pub(crate) use extent::{in_view, seconds, surface, surface_height};
 pub(crate) use mirror_tiles::{MirrorTiles, MirrorTilesInputs};
 pub(crate) use prepare::{Face, WaterFrame, WaterRenderer};
 pub(crate) use quality::WaterQuality;

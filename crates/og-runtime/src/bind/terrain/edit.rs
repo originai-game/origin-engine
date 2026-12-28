@@ -241,7 +241,8 @@ fn layer_desc(rs: &RenderState, l: &TerrainLayer) -> TerrainLayerDesc {
         detail: l.detail,
         detail_strength: l.detail_strength,
         surface_tag: l.surface_tag,
-        ground: None,
+        // Everything else its ground says stands in `soft`.
+        ground: (l.soft.powder).then_some(crate::host::wire::TerrainGround::Snow),
         soft: crate::host::wire::TerrainSoftDesc {
             depth: Some(l.soft.depth),
             firmness: Some(l.soft.firmness),
@@ -250,6 +251,7 @@ fn layer_desc(rs: &RenderState, l: &TerrainLayer) -> TerrainLayerDesc {
             print: Some(l.soft.print),
             clods: Some(l.soft.clods),
             slope: Some(l.soft.slope),
+            dust: Some(l.soft.dust),
             dark: Some(l.pressed.dark),
             gloss: Some(l.pressed.gloss),
         },

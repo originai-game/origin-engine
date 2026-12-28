@@ -59,6 +59,27 @@ pub struct Soft {
     pub clods: f32,
     /// How steeply a mark's walls stand in it at the most (degrees).
     pub slope: f32,
+    /// How much of it wheels raise into the air while it is dry (1: as a
+    /// gravel road's dust), whatever its depth.
+    pub dust: f32,
+    /// Whether what they raise is snow, which wet does not lay.
+    pub powder: bool,
+}
+
+/// A wheel on ground that lets go of its dust or its powder ([`Soft::dust`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Raised {
+    /// Its vehicle and which of its wheels it is.
+    pub entity: u64,
+    pub wheel: u32,
+    /// Where it touches the ground.
+    pub at: Vec3,
+    /// How fast it goes over it, and how fast its tread slides on it (m/s).
+    pub goes: Vec3,
+    pub slides: Vec3,
+    /// [`Soft::dust`] and [`Soft::powder`] of the ground there.
+    pub dust: f32,
+    pub powder: bool,
 }
 
 /// What a mover's underside prints.
@@ -593,6 +614,8 @@ mod tests {
         print: 1.0,
         clods: 0.05,
         slope: 65.0,
+        dust: 1.0,
+        powder: true,
     };
 
     /// A wheel of 0.2 × 0.2 m under `load`, `x` metres on at 60 ticks a second.

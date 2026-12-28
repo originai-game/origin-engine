@@ -409,6 +409,9 @@ impl RenderScene {
             m.mark.from += d;
             m.mark.to += d;
         }
+        for r in &mut self.world.raised {
+            r.at += d;
+        }
         for c in &mut self.world.scatter_clearings {
             moved(&mut c.transform, d);
         }

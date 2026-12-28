@@ -15,7 +15,7 @@ use crate::{FootPrint, Push, PushKind, SurfaceContact};
 use og_core::IdMap;
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use og_ecs::Entity;
-use og_env::marks::{Marks, Press, Soft, Tread};
+use og_env::marks::{Marks, Press, Raised, Soft, Tread};
 
 /// Half a boot across and along (m), and how far a foot lies to its side.
 const FOOT: Vec2 = Vec2::new(0.05, 0.14);
@@ -103,6 +103,44 @@ impl Sim {
     /// Whether `e` has a collider in the simulation.
     pub(crate) fn stands(&self, e: u64) -> bool {
         self.placed(e, e).is_some()
+    }
+
+    /// The wheels that stand on ground which lets go of its dust or powder.
+    pub(crate) fn raised(&self) -> Vec<Raised> {
+        let mut out = Vec::new();
+        if !self.grounds.fields.values().any(|g| g.dusty) {
+            return out;
+        }
+        for &key in self.vehicles.keys() {
+            let Some((wheels, body)) = super::wheels(self, key).zip(self.bodies.get(&key)) else {
+                continue;
+            };
+            let Some(car) = self.world.bodies.get(body.handle) else {
+                continue;
+            };
+            let q = unpose(car.position(), Vec3::ZERO).1;
+            for (i, w) in wheels.iter().enumerate().filter(|(_, w)| w.contact) {
+                let (e, at) = (w.ground_entity, w.contact_point);
+                let Some(soft) = (self.ground_at(e, e, at, Vec3::Y)).map(|g| g.soft) else {
+                    continue;
+                };
+                if soft.dust <= 0.0 {
+                    continue;
+                }
+                let (s, c) = og_core::math::sin_cos(w.steering);
+                let goes = unv(car.velocity_at_point(v(at)));
+                out.push(Raised {
+                    entity: key,
+                    wheel: i as u32,
+                    at,
+                    goes,
+                    slides: goes - q * Vec3::new(s, 0.0, c) * (w.angular_velocity * w.radius),
+                    dust: soft.dust,
+                    powder: soft.powder,
+                });
+            }
+        }
+        out
     }
 
     /// Presses the ground under everything that bears on it.

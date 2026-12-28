@@ -159,6 +159,8 @@ pub struct SceneWorld {
     pub terrain_stamps: Vec<crate::TerrainStampDraw>,
     /// What has been pressed into the terrains' soft ground, oldest first.
     pub ground_marks: Vec<crate::GroundMark>,
+    /// The wheels that roll over loose ground.
+    pub raised: Vec<crate::Raised>,
     /// Copies scattered over this frame's terrains, placed and drawn by
     /// the renderer from cached chunks.
     pub scatters: Vec<crate::ScatterDraw>,

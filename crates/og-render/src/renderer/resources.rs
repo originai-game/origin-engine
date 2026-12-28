@@ -1068,6 +1068,8 @@ impl<T> OnDemand<T> {
 /// The 3D world's renderers: water, 3D fluids, terrain, scattered copies, grass, metaballs, the wind field and trample map, the visual simulations, surfaces and garments, and the crowds' GPU path and impostors.
 pub(crate) struct WorldRenderers {
     pub(crate) water: OnDemand<water::WaterRenderer>,
+    /// What wheels raise off dry ground.
+    pub(crate) dust: crate::systems::dust::Dust,
     pub(crate) fluid3d: OnDemand<fluid3d::Fluid3dRenderer>,
     pub(crate) terrain: OnDemand<terrain::TerrainRenderer>,
     /// The terrains' effect group (every frame binds it, whether or not it

@@ -161,6 +161,7 @@ fn a_contact_and_a_ray_on_a_height_field_answer_its_material_at_the_point() {
                 }
             }),
             soft: false,
+            dusty: false,
         }),
     );
     let (turn, scale) = (

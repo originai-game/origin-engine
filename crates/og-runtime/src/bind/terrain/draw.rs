@@ -465,12 +465,13 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     // What wheels, feet and bodies have pressed into the soft ground near the
     // camera.
     let middle = og_render::marks_middle(rs.scene.frame.camera.position.xz());
-    let marks = rs.draw.atmo.physics.as_ref();
-    rs.scene.world.ground_marks = marks.map_or(vec![], |p| {
+    let physics = rs.draw.atmo.physics.as_ref();
+    rs.scene.world.ground_marks = physics.map_or(vec![], |p| {
         let near = p.marks(middle, og_render::MARKS_REACH);
         let drawn = |(mark, kept, id)| og_render::GroundMark { id, mark, kept };
         near.into_iter().map(drawn).collect()
     });
+    rs.scene.world.raised = physics.map_or(vec![], |p| p.raised());
     // og.CoverPusher: what presses the cover (the renderer's trample map),
     // placed by their entities' drawn transforms.
     rs.scene.atmosphere.grass_pushers.clear();

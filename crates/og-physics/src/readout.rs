@@ -806,6 +806,16 @@ impl PhysicsSystem {
         lock(&self.shared).grounds.values().any(|g| g.soft)
     }
 
+    /// Every vehicle's wheels that stand on ground which lets go of its dust
+    /// or its powder, for the picture.
+    pub fn raised(&self) -> Vec<og_env::marks::Raised> {
+        #[cfg(feature = "dim3")]
+        if let Some(s) = lock(&self.shared).sim3.as_deref() {
+            return lock(s).raised();
+        }
+        Vec::new()
+    }
+
     /// How deep `entity` stands in soft ground (m): a vehicle's deepest wheel,
     /// a character's last print, a body's own; 0 on hard ground.
     pub fn sunk(&self, entity: Entity) -> f32 {

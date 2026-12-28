@@ -371,7 +371,7 @@ pub struct TerrainStampDesc {
     pub depth: f32,
 }
 
-/// What gives under what bears on it, for a terrain layer's `ground`: wheels, feet and bodies sink into it and leave their marks. Each has the depth, pressure, rim and look of its kind; the layer's `soft` (TerrainSoftDesc) changes them one by one.
+/// What gives under what bears on it, for a terrain layer's `ground`: wheels, feet and bodies sink into it and leave their marks, and an og.Vehicle's wheels raise its dust or its powder behind them. Each has the depth, pressure, rim and look of its kind; the layer's `soft` (TerrainSoftDesc) changes them one by one.
 pub enum TerrainGround {
     /// Settled snow, 0.24 m of it: a car's tyre sinks nearly through, a boot leaves a clear print, and what falls fills the marks.
     snow,
@@ -428,6 +428,11 @@ pub struct TerrainSoftDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub gloss: Option<f32>,
+    /// How much of it an og.Vehicle's wheels raise, the more the faster they roll and slide: a long low trail of dust that the car's air rolls along and the wind takes, of og.WeatherState.dustColor, or of snow where the `ground` is snow. It takes no `depth`: hard ground under loose grit, such as a graded gravel road, is `{ ground: "dirt", soft: { depth: 0 } }`. Rain (og.WeatherState.wetness), a shore and tyres still wet from a ford lay the dust, not the snow. 0: none, for a game that throws its own. Without a `ground`: 0; snow and dirt 1, sand 0.7, mud 0.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub dust: Option<f32>,
 }
 
 /// One material layer of a terrain: its look and the rules that place it. A layer shows where its control-map channel (1 without a map) times its slope band times its altitude band is high; the layers' weights are normalised.
@@ -549,7 +554,7 @@ pub struct TerrainLayerDesc {
     pub altitudeFade: f32,
     /// What the ground is made of where this layer weighs most: a contact, ray or shape cast that touches the terrain there answers this `surfaceTag` instead of the og.Collider's own. Where layers blend, the one og.terrain.sample's `layer` names, never a mix; a cliff drawn with a layer of its own answers that layer's. Paint, stamps and setLayer change it from the next tick. 0: the og.Collider's surfaceTag.
     pub surfaceTag: u32,
-    /// Which ground that gives it is, if any: write it for every layer of snow, mud, sand or loose dirt, so that wheels, feet and bodies leave marks where it weighs most. Left out, it is hard ground (rock, turf, gravel, a road's deck) unless `soft` gives it a depth. og.terrain.layer answers what it came to in `soft`, and leaves this out.
+    /// Which ground that gives it is, if any: write it for every layer of snow, mud, sand or loose dirt, so that wheels, feet and bodies leave marks where it weighs most. Left out, it is hard ground (rock, turf, gravel, a road's deck) unless `soft` gives it a depth. og.terrain.layer answers what it came to in `soft`, and here only `snow`, for a layer whose `dust` is snow.
     pub ground: Option<TerrainGround>,
     /// What of its `ground` is otherwise here, one by one; `soft: { depth: 0 }` keeps it hard.
     pub soft: TerrainSoftDesc,

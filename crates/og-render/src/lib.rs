@@ -431,6 +431,7 @@ pub use ground::{
     MAX_TERRAIN_LEVELS, Terrain, TerrainClipmap, TerrainControl, TerrainData, TerrainHalo,
     TerrainLayer, TerrainLevel, TerrainLod, TerrainRoad, TerrainSampler, TrackLook,
 };
+pub use og_env::marks::Raised;
 pub use scatter::TerrainScatter;
 pub use scene::*;
 pub use skin::{

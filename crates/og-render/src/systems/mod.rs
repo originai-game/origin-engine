@@ -3,6 +3,7 @@
 pub(crate) mod cover;
 pub(crate) mod crowd;
 pub(crate) mod destruction;
+pub(crate) mod dust;
 pub(crate) mod fluids;
 pub(crate) mod groom;
 pub(crate) mod softbody;

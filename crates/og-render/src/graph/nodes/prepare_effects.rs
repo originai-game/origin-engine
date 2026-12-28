@@ -45,6 +45,10 @@ impl Renderer {
             Some(w) => w.no_spray(),
             None => &[],
         };
+        let mut internal = water_spray.to_vec();
+        self.world
+            .dust
+            .raise(scene, prep.camera.position, &mut internal);
         let textures = &self.rw.cache.textures;
         let particle_frame = self.particles.gpu.prepare(
             &self.device,
@@ -64,7 +68,7 @@ impl Renderer {
                 at: prep.camera.position,
                 height: self.height as f32,
             },
-            water_spray,
+            &internal,
             &crate::particles::effect_mesh::Posed {
                 data: &prep.skinned_data,
                 origins: &prep.skinned.origins,

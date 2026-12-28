@@ -29,8 +29,9 @@ pub struct VehicleModel;
 /// Independent wheels on a dynamic chassis: forward +z in 3D, +x in 2D. Four implicit wheels in 3D, two physical wheels in 2D, or up to sixteen VehicleWheel children in either profile. Game code copies vehicleWheels poses to its own Transforms; the engine draws no wheels.
 /// Suspension stiffness and damping are per chassis kilogram. Drive and brake are wheel torques in N·m. Grip is the real friction coefficient multiplied by the ground friction. Left alone it has a passenger car's damping, anti-roll bars, air drag and rolling resistance, the last three by its own mass and size; each is off at 0.
 /// 3D wheels cast the full suspension droop, skip sensors and honour ContactHook.
+/// Dust and powder snow need nothing more either: the wheels raise them off a terrain layer whose `ground` is dirt, sand or snow (TerrainSoftDesc.dust).
 /// Driving through water needs nothing more: the wheels raise the bow wave, side sheets and wake, throw spray, and drip and leave wet tracks after.
-#[og::aliases("car, truck, car splash wake, vehicle drives through water, ford a river, wade, tyre spray, wet tyre tracks, aquaplaning")]
+#[og::aliases("car, truck, car splash wake, vehicle drives through water, ford a river, wade, tyre spray, wet tyre tracks, aquaplaning, dust trail behind a car, wheel dust, snow powder off tyres, rally")]
 #[og::component]
 pub struct Vehicle {
     /// The accelerator, -1 (reverse) to 1. Set it every tick.
