@@ -58,10 +58,10 @@ fn marks_slope(m: Marked) -> vec2<f32> {
 // `look` where something pressed the ground: packed, its texture flattened,
 // darker or slicker as its layers say, and lower in the ground's relief, so
 // that water stands in it first; the rim thrown up beside it loose.
-fn marked(look: TerrainLook, m: Marked, p: vec3<f32>, point: TerrainPoint) -> TerrainLook {
+fn marked(look: TerrainLook, m: Marked, point: TerrainPoint) -> TerrainLook {
   var o = look;
   if (m.pressed + m.loose <= 0.0) { return o; }
-  let pick = shading_pick(p, ground_rule(point.normal, point.control), 0.0);
+  let pick = look.pick;
   var as_told = vec2<f32>(0.0);
   var sum = 0.0;
   for (var k = 0u; k < pick.n; k++) {
@@ -87,9 +87,13 @@ fn ground_look(first: Resident, s: vec2<f32>, p: vec3<f32>, point: TerrainPoint,
   let n = point.normal;
   let footprint = max(length(dpx), length(dpy));
   let far = terrain_far_from(first, s, dpdxFine(s), dpdyFine(s), footprint);
-  var look = TerrainLook(vec3<f32>(0.0), n, 0.0, 0.5);
+  // The marks ask which layers they are pressed into (`marked`), however far:
+  // picking them again there cost as much as the marks themselves.
+  var pick: LayerPick;
+  if (far.share < 1.0 || OG_MARKS) { pick = shading_pick(p, ground_rule(n, point.control), 0.0); }
+  var look = TerrainLook(vec3<f32>(0.0), n, 0.0, 0.5, pick);
   if (far.share < 1.0) {
-    look = terrain_look(p, n, shading_pick(p, ground_rule(n, point.control), 0.0), ground_lay(n), n_face, lift, dpx, dpy);
+    look = terrain_look(p, n, pick, ground_lay(n), n_face, lift, dpx, dpy);
   }
   if (far.share > 0.0) {
     let relief = macro_relief(macro_at(p + frame.origin.xyz, n), n, footprint, terrain.far.x, toward_eye(p));
@@ -170,7 +174,7 @@ fn ground_lit(in: TerrainOut, s: vec2<f32>, first: Resident) -> vec4<f32> {
   var casts = over_face(p, point, first.lvl);
   if (OG_MARKS) {
     let marks = ground_marks(p, max(length(dpx), length(dpy)), MARKS_LOOK);
-    look = marked(look, marks, p, point);
+    look = marked(look, marks, point);
     pressed = marks_slope(marks);
     // The field knows nothing of a mark's walls: by its normal the one that
     // turns from the sun let light through in slits. The drawn face does.
