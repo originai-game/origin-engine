@@ -81,6 +81,11 @@ pub(crate) enum PushKind {
     /// An explosion on the water about its point: `vector` is its radius (m)
     /// and the speed (m/s) it drives the water down with. On no entity.
     Blast,
+    /// A track laid in the soft ground of its entity begins at its point:
+    /// `vector` is half its width (m) and what bore on it (N).
+    TrackFrom,
+    /// It goes on from the push before to its point.
+    TrackTo,
 }
 
 /// A force, impulse or torque game code gave a body, applied by the next

@@ -201,6 +201,8 @@ fn run_here(
     let threads = og_lanes::threads();
     // The simulation is taken out for the step and put back only when it
     // succeeds: a failed tick leaves none, and the next one rebuilds it.
+    #[cfg_attr(not(feature = "dim3"), allow(unused_variables))]
+    let tracks: Vec<crate::Push>;
     let out = {
         let mut shared = lock(shared);
         shared
@@ -221,6 +223,10 @@ fn run_here(
             return Ok(Vec::new());
         }
         shared.contacts_heard = surface_contacts_wanted(ctx);
+        let track = |p: &crate::Push| matches!(p.kind, PushKind::TrackFrom | PushKind::TrackTo);
+        (tracks, shared.pushes) = std::mem::take(&mut shared.pushes)
+            .into_iter()
+            .partition(track);
         shared.touched = touched;
         shared.ahead = None;
         match settings.profile {
@@ -428,7 +434,7 @@ fn run_here(
             printed: &footfalls.printed,
             prints: &footfalls.prints,
         };
-        lock(sim).press_ground(&scene, &feet, gravity, dt, scene.seconds, snow);
+        lock(sim).press_ground(&scene, &tracks, &feet, gravity, dt, snow);
     }
     contacts.extend(footfalls.steps.into_iter().map(|(_, s)| s));
     if !began.is_empty() || !hits.is_empty() || !contacts.is_empty() {

@@ -835,6 +835,37 @@ pub fn pressed(
 ) -> Result<f32> {
 }
 
+/// A track that something left in soft ground before now: a line on the ground, and what bore on it.
+#[og::desc]
+pub struct GroundTrackDesc {
+    /// The line its middle ran along, on the ground's surface, in the order it went (two or more).
+    #[og::unit(m)]
+    pub points: List<Vector3>,
+    /// How wide it bore on the ground: a car's tyre 0.2 to 0.3.
+    #[og::default(0.25)]
+    #[og::min(0.01)]
+    #[og::max(20)]
+    #[og::unit(m)]
+    pub width: f32,
+    /// What it bore with: a wheel of a car about 3500, of a truck 20000.
+    #[og::default(3500)]
+    #[og::min(0)]
+    #[og::unit(newton)]
+    pub load: f32,
+}
+
+/// Lay a tyre's track in soft ground (TerrainSoftDesc), as if a wheel had rolled along it: the ruts of whoever drove the road before the game began. The next step presses it as it presses a wheel's, so it is as deep as its ground gives there, a second one over it goes deeper, and it takes its place among the world's 16384 marks, about one every 4 m of it. Hard ground takes none.
+#[og::returns("Refused for fewer than two points or one that is not finite.")]
+pub fn layTrack(
+    /// The world.
+    world: World,
+    /// The ground: the entity with the og.Terrain and its height-field og.Collider.
+    ground: Entity,
+    /// The track.
+    track: GroundTrackDesc,
+) -> Result<Void> {
+}
+
 /// Skin selection for a rest-pose ragdoll.
 #[og::desc]
 pub struct RagdollSkinDesc {

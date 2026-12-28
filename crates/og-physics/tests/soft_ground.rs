@@ -275,3 +275,33 @@ fn a_foot_the_animation_puts_down_prints_there_in_place_of_a_stride() {
     );
     assert!(p.pressed(foot) > 0.02);
 }
+
+#[test]
+fn a_laid_track_is_there_before_anything_moves_and_only_where_the_ground_is_soft() {
+    let (mut w, p) = world(Physics::default(), 1);
+    let ground = field(&mut w, &p, SNOW);
+    // Along x from the soft side to the hard, then a second line a tyre's
+    // width off its start.
+    let line = [Vec3::new(-10.0, 0.0, 2.0), Vec3::new(10.0, 0.0, 2.0)];
+    p.lay_track(ground, &line, 0.25, 3500.0).unwrap();
+    let beside = [Vec3::new(-10.0, 0.0, 3.0), Vec3::new(-6.0, 0.0, 3.0)];
+    p.lay_track(ground, &beside, 0.25, 1750.0).unwrap();
+    run(&mut w, 1);
+    let deep = |x: f32, z: f32| p.pressed(Vec3::new(x, 0.0, z));
+    // 3.5 kN over 0.25 by 0.2 m is 70 kPa, more than the snow's 60; half of
+    // it presses 35 / 60 of the way down.
+    assert!(
+        (deep(-5.0, 2.0) - SNOW.depth).abs() < 0.01,
+        "{}",
+        deep(-5.0, 2.0)
+    );
+    let half = SNOW.depth * 35.0 / 60.0;
+    assert!((deep(-8.0, 3.0) - half).abs() < 0.02, "{}", deep(-8.0, 3.0));
+    // Nothing between the lines, past an end or on the hard side.
+    assert_eq!([deep(-8.0, 2.5), deep(-4.0, 3.0), deep(5.0, 2.0)], [0.0; 3]);
+    // It is not laid again.
+    let count = p.marks(Vec2::ZERO, 30.0).len();
+    run(&mut w, 5);
+    assert_eq!(p.marks(Vec2::ZERO, 30.0).len(), count);
+    assert!(p.lay_track(ground, &line[..1], 0.25, 3500.0).is_err());
+}

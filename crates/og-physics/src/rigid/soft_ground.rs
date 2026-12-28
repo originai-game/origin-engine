@@ -11,7 +11,7 @@ use super::{rp, unpose, unv, v};
 use crate::gather::{Body, Control, Scene};
 use crate::schema::*;
 use crate::water::WHEEL_WIDTH;
-use crate::{FootPrint, SurfaceContact};
+use crate::{FootPrint, Push, PushKind, SurfaceContact};
 use og_core::IdMap;
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use og_ecs::Entity;
@@ -24,6 +24,11 @@ const STANCE: f32 = 0.1;
 const BEARS: f32 = 0.3;
 /// What a controller without a mass weighs (kg).
 const WALKER: f32 = 75.0;
+/// Who lays a track that was there before, how far apart it presses (m), and
+/// half the length it bears on, a car's wheel's (m).
+const LAID: (u64, u32) = (u64::MAX, 0);
+const LAYS: f32 = 0.1;
+const LAID_LONG: f32 = 0.1;
 /// How fast a wheel settles to the ground's give (1/s).
 const SETTLES: f32 = 12.0;
 
@@ -99,10 +104,10 @@ impl Sim {
     pub(crate) fn press_ground(
         &mut self,
         scene: &Scene,
+        tracks: &[Push],
         feet: &Feet<'_>,
         gravity: f32,
         dt: f32,
-        now: f64,
         snow: f32,
     ) {
         if !self.gives() {
@@ -116,8 +121,10 @@ impl Sim {
             }
             return;
         }
+        let now = scene.seconds;
         let mut marks = std::mem::take(&mut self.ext.marks);
         marks.snow(snow);
+        self.press_tracks(tracks, now, &mut marks);
         let mut sunk = IdMap::new();
         self.press_wheels(scene, dt, now, &mut marks, &mut sunk);
         self.press_feet(scene, feet, gravity, now, &mut marks, &mut sunk);
@@ -125,6 +132,45 @@ impl Sim {
         marks.close(now);
         self.ext.marks = marks;
         self.ext.sunk = sunk;
+    }
+
+    /// The tracks laid since the last step, each as the wheel that made it
+    /// would have pressed it.
+    fn press_tracks(&self, tracks: &[Push], now: f64, marks: &mut Marks) {
+        let mut from: Option<Vec3> = None;
+        for p in tracks {
+            let Some(to) = p.point else { continue };
+            if p.kind == PushKind::TrackFrom {
+                marks.lift(LAID);
+                from = None;
+            }
+            let start = from.replace(to).unwrap_or(to);
+            let way = to - start;
+            let steps = (way.length() / LAYS).ceil() as u32;
+            for k in 1..=steps {
+                let at = start + way * (k as f32 / steps as f32);
+                let Some(soft) = self.soft_at(p.entity, at) else {
+                    marks.lift(LAID);
+                    continue;
+                };
+                marks.press(
+                    &Press {
+                        mover: LAID,
+                        at,
+                        ahead: level(way, Vec2::Y),
+                        half: Vec2::new(p.vector.x, LAID_LONG),
+                        load: p.vector.y,
+                        slide: Vec2::ZERO,
+                        rubs: 0.0,
+                        tread: TYRE,
+                        print: false,
+                        soft,
+                    },
+                    now,
+                );
+            }
+        }
+        marks.lift(LAID);
     }
 
     fn press_wheels(

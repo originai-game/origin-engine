@@ -378,6 +378,11 @@ impl Marks {
             .collect()
     }
 
+    /// `mover` leaves the ground: its next mark begins anew.
+    pub fn lift(&mut self, mover: (u64, u32)) {
+        self.ways.remove(&mover);
+    }
+
     /// `p` presses the ground at `now`; how deep it stands in it (m).
     pub fn press(&mut self, p: &Press, now: f64) -> f32 {
         let soft = p.soft;
