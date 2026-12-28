@@ -8,9 +8,9 @@
 //!   thinned by continuity and opened by the air it takes; shaded as
 //!   aerated water, clear and refracting over the brink, whitening as the
 //!   air eats into it, torn into strands past its break-up length. The
-//!   falls that look largest, near enough to show the cells of their
-//!   water, are fluids ([`fluid`], the host drawing them with the scene's)
-//!   where the device simulates them: such a one's
+//!   falls that look largest, high enough to break and near enough to show
+//!   the cells of their water, are fluids ([`fluid`], the host drawing them
+//!   with the scene's) where the device simulates them: such a one's
 //!   curtain is only its brink, and not that where the river solves it
 //!   ([`River::resolves`]). Water falls as what it left the lip as: a
 //!   curtain that becomes a fluid falls away ahead of it, and one that
