@@ -52,6 +52,7 @@ fn rig() -> MoveRig {
 fn goal(at: Vec3, rotation: Quat) -> MoveGoal {
     MoveGoal {
         hands: [Some((at, Some(rotation))), None],
+        swivel: [None; 2],
         knees: [None; 2],
         poles: [None; 2],
         feet: [None; 2],
@@ -82,6 +83,34 @@ fn humanoid_hinges_reject_backwards_bends_on_both_sides() {
         same_turn(limit.clamp(Quat::IDENTITY, bend(-20.)), Quat::IDENTITY);
         same_turn(limit.clamp(Quat::IDENTITY, bend(45.)), bend(45.));
         same_turn(limit.clamp(Quat::IDENTITY, bend(165.)), bend(end));
+    }
+}
+
+#[test]
+fn automatic_elbow_shares_a_grip_turn_without_moving_the_wrist() {
+    let s = fighter();
+    let map = HumanoidMap::detect(&s);
+    let rig = MoveRig::humanoid(&s, &map, [Some(SOCKET), None]).unwrap();
+    let wrist = Vec3::new(0.85, 1.6, 0.);
+    let turn = quat_from_axis_angle(Vec3::X, 105f32.to_radians());
+    let socket = s.nodes[SOCKET as usize].rest;
+    let mut g = goal(wrist + turn * socket.translation, turn * socket.rotation);
+    let mut pose = s.rest_pose();
+    solve_move_tick(&s, &rig, &mut pose, &g);
+    assert!(s.model_space(&pose)[12].rotation.angle_between(turn) > 0.4);
+    let mut last = 0.;
+    for _ in 0..10 {
+        g.swivel[0] = Some(last);
+        pose = s.rest_pose();
+        let miss = solve_move_tick(&s, &rig, &mut pose, &g);
+        near(s.model_space(&pose)[12].translation, wrist, 1e-5);
+        assert!((miss.swivel[0] - last).abs() < 0.18);
+        last = miss.swivel[0];
+    }
+    assert!(s.model_space(&pose)[12].rotation.angle_between(turn) < 0.03);
+    for n in LEFT_ARM {
+        let q = pose[n as usize].rotation;
+        same_turn(q, rig.limits[&n].clamp(Quat::IDENTITY, q));
     }
 }
 
