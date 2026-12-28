@@ -30,6 +30,7 @@ mod constraints;
 mod moves;
 pub(crate) mod pose_shapes;
 pub use authored::AuthoredClip;
+pub use moves::authored_grip;
 pub(crate) use moves::{Move, PreparedMove};
 
 /// Per-vertex deltas of one morph target.
