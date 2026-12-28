@@ -658,7 +658,7 @@ pub struct StandardMaterialDesc {
     pub grime: f32,
     /// The linear colour of the dirt; black when omitted.
     pub grimeColor: Color,
-    /// The height in metres at which ground-up dirt fades out. Zero disables grime.
+    /// The height in metres at which ground-up dirt fades out, at the most: its edge is ragged, and rises and sinks along a wall as damp does. Zero disables grime and scuffs.
     #[og::min(0)]
     #[og::unit(m)]
     pub grimeHeight: f32,
@@ -667,10 +667,14 @@ pub struct StandardMaterialDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub snow: f32,
-    /// Dry rain-run stains on vertical surfaces, fixed in world space, even with weathering 0 and no WeatherState.
+    /// Dry rain-run stains on vertical surfaces, fixed in world space, even with weathering 0 and no WeatherState. On an opaque mesh a vertex alpha under 1 gathers them, and og.WeatherState's rain, there: 1 less it is how much runs down from a ledge above, as the walls of generated buildings carry it under their sills, courses and eaves.
     #[og::min(0)]
     #[og::max(1)]
     pub stains: f32,
+    /// How much of its coat is rubbed and knocked off near the ground, within grimeHeight: patches of what lies under it, rough sand and lime of its own brightness.
+    #[og::min(0)]
+    #[og::max(1)]
+    pub scuffs: f32,
     /// Histogram-preserving randomized tiling strength for ordinary 2D maps (not mapArray or normalMapArray). Fades to ordinary mip sampling under minification. Keep it zero on structured facade modules, lettering and atlases.
     #[og::min(0)]
     #[og::max(1)]

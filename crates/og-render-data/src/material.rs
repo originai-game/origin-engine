@@ -442,6 +442,9 @@ pub struct StandardMaterial {
     /// Dry run marks, independent of the simulated weather.
     #[reflect(min = 0.0, max = 1.0, default = 0.0, tunable)]
     pub stains: f32,
+    /// The coat knocked off near the ground, within `grimeHeight`.
+    #[reflect(min = 0.0, max = 1.0, default = 0.0, tunable)]
+    pub scuffs: f32,
     /// Randomized texture tiling, for unstructured stochastic surfaces.
     #[reflect(min = 0.0, max = 1.0, default = 0.0, tunable)]
     pub stochastic: f32,
@@ -660,6 +663,7 @@ impl Default for StandardMaterial {
             grimeColor: Vec3::ZERO,
             grimeHeight: 0.0,
             stains: 0.0,
+            scuffs: 0.0,
             stochastic: 0.0,
             wireframe: 0,
             wireframeAngle: 0.0,

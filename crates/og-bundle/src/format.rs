@@ -652,6 +652,7 @@ row!(
         grime_r: f32, grime_g: f32, grime_b: f32,
         grime_height: f32,
         stains: f32,
+        scuffs: f32,
         stochastic: f32,
         snow: f32,
         /// The StandardMaterial fields glTF has no extension for
