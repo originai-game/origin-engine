@@ -103,7 +103,7 @@ export default file.terrain({
     { ...ground("rut"), roughness: 0.9, tile: 2.5, displacement: 0.012, surfaceTag: 4, ...GRADED },
     { ...ground("mud"), roughness: 0.6, tile: 2.6, displacement: 0.08, surfaceTag: 5, ground: "mud", soft: { depth: 0.1, firmness: 140 } },
     { ...ground("loose"), roughness: 0.96, tile: 1.3, displacement: 0.05, surfaceTag: 4, ground: "dirt", soft: { depth: 0.04 } },
-    { ...ground("firn"), roughness: 0.7, tile: 9, antiTiling: 0, cover: 0.6, macroRelief: 0.4, macroTint: 0.08, displacement: 0.1, surfaceTag: 6, ground: "snow", soft: { depth: 0.08, firmness: 60 } },
+    { ...ground("firn"), roughness: 0.7, tile: 12, antiTiling: 0, cover: 0.6, macroRelief: 0.4, macroTint: 0.08, displacement: 0.1, surfaceTag: 6, ground: "snow", soft: { depth: 0.08, firmness: 60 } },
     { ...ground("thaw"), roughness: 0.8, tile: 3.1, antiTiling: 0, cover: 0.8, displacement: 0.05, surfaceTag: 6, ground: "snow", soft: { depth: 0.09, firmness: 80, dark: 0.35, gloss: 0.3, dust: 0.6 } },
     { ...ground("slush"), roughness: 0.45, macroTint: 0.3, tile: 3.7, displacement: 0.02, surfaceTag: 7, ground: "snow", soft: { depth: 0.06, firmness: 150, dark: 0.62, gloss: 0.25, dust: 0.75 } },
     { ...ground("mud"), color: [1.05, 1, 0.95], roughness: 0.5, tile: 1.9, displacement: 0.04, surfaceTag: 7, ground: "snow", soft: { depth: 0.07, firmness: 150, dark: 0.35, gloss: 0.35, dust: 0.75 } },

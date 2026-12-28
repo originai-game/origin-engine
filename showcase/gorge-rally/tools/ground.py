@@ -36,23 +36,32 @@ JOBS = {
 # How much of a scan's relief is kept, where not all: churned mud slumps smooth as it lies.
 RELIEF = {"mud": 0.42, "slush": 0.55}
 
-# Old snow the wind has carved (sastrugi): ridges drawn out along it, sharp on the side it comes from, and a fine
-# crust. No scan of open snow is without footprints, and their shade is baked into its colour. One repeat is 7 m.
-def firn(n=2048, tile=7.0, wind=math.radians(53), relief=0.1):
+# Old snow the wind has carved (sastrugi): here and there a few broad ridges, short, broken, and turning as the wind
+# did round every rise, sharp on the side it came from; smooth crust and low drifts between. No scan of open snow is
+# without footprints, and their shade is baked into its colour. One repeat is 12 m.
+def firn(n=2048, tile=12.0, wind=math.radians(53), relief=0.17):
     fx, fz = np.meshgrid(np.fft.fftfreq(n, tile / n), np.fft.fftfreq(n, tile / n))
-    def waves(across, along, seed, turn=0.0):
-        a = wind + turn; u, v = fx * math.sin(a) - fz * math.cos(a), fx * math.cos(a) + fz * math.sin(a)
+    def waves(across, along, seed):
+        u, v = fx * math.sin(wind) - fz * math.cos(wind), fx * math.cos(wind) + fz * math.sin(wind)
         q = np.hypot(u * along, v * across)
         g = np.fft.fft2(np.random.default_rng(seed).standard_normal((n, n))) * q * np.exp(-q ** 2)
         w = np.fft.ifft2(g).real
         return w / w.std()
-    ridge = lambda w: 1 - np.abs(np.tanh(0.8 * w)) * 1.3
-    big, small = ridge(waves(1.1, 4.5, 1)), ridge(waves(0.34, 1.5, 2, 0.12))
-    patches = np.clip(0.5 + 0.35 * waves(2.6, 4.0, 3), 0, 1)
-    h = big * patches + 0.3 * small * (0.35 + 0.65 * (1 - patches)) + 0.05 * waves(0.09, 0.2, 4) + 0.014 * waves(0.018, 0.022, 5)
+    y, x = np.mgrid[0:n, 0:n].astype(float)
+    dx, dy = (waves(a, a, seed) * 0.2 * n / tile for a, seed in ((3.8, 21), (3.8, 22)))
+    def turned(h, by=1.0):
+        a, b = x + dx * by, y + dy * by; i, k = np.floor(b).astype(int), np.floor(a).astype(int); f, g = b - i, a - k
+        at = lambda r, c: h[(i + r) % n, (k + c) % n]
+        return (at(0, 0) * (1 - g) + at(0, 1) * g) * (1 - f) + (at(1, 0) * (1 - g) + at(1, 1) * g) * f
+    ease = lambda lo, hi, w: (lambda t: t * t * (3 - 2 * t))(np.clip((w - lo) / (hi - lo), 0, 1))
+    # A ridge stands where its wave is high, flat-topped, and most of the ground bears none.
+    big = ease(-0.1, 1.5, waves(1.0, 2.5, 1)) * ease(-0.5, 0.9, waves(2.6, 3.2, 3))
+    small = ease(0.1, 1.7, waves(0.42, 0.95, 2)) * ease(-0.3, 1.0, waves(1.8, 2.2, 6))
+    h = 0.55 * big + 0.22 * small
     # The wind undercuts what faces it: each crest leans that way.
-    lean = np.roll(h, (int(-n / tile * 0.05 * math.cos(wind)), int(n / tile * 0.05 * math.sin(wind))), (0, 1))
-    h = np.maximum(h, 0.94 * lean)
+    step = lambda m: (int(-n / tile * m * math.cos(wind)), int(n / tile * m * math.sin(wind)))
+    for m in (0.05, 0.1, 0.15): h = np.maximum(h, (1 - 1.6 * m) * np.roll(h, step(m), (0, 1)))
+    h = turned(h) + 0.085 * waves(2.6, 3.4, 7) + 0.012 * waves(0.16, 0.2, 4) + 0.004 * waves(0.045, 0.045, 5)
     lo, hi = np.percentile(h, (0.2, 99.8)); h = np.clip((h - lo) / (hi - lo), 0, 1)
     soft = np.fft.ifft2(np.fft.fft2(h) * np.exp(-(np.hypot(fx, fz) * 0.22) ** 2)).real
     save_snow("firn", h, soft, relief * n / tile / 2)
