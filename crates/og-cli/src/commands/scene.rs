@@ -146,45 +146,57 @@ fn parts(root: &Path) -> Result<Value, OgCliError> {
 fn text(parts: &Value) -> String {
     let mut drawn = String::new();
     let mut rest = String::new();
+    let mut defaults = String::new();
     for part in parts.as_array().into_iter().flatten() {
         let name = part["part"].as_str().unwrap_or_default();
-        let (mut has, mut not) = (String::new(), String::new());
+        let mut here = Vec::new();
         for thing in part["things"].as_array().into_iter().flatten() {
             let seen = thing["seen"].as_str().unwrap_or_default();
             let used = thing["use"]
                 .as_array()
                 .map(Vec::as_slice)
                 .unwrap_or_default();
-            let entry = |u: &Value| u["name"].as_str().unwrap_or_default().to_owned();
-            let files = |u: &Value| {
-                let files = u["in"].as_array().map(Vec::as_slice).unwrap_or_default();
-                files.first().and_then(Value::as_str).map(str::to_owned)
-            };
-            let (here, others): (Vec<_>, Vec<_>) = used.iter().partition(|u| files(u).is_some());
-            let unasked = thing["unasked"]
-                .as_str()
-                .map_or_else(String::new, |what| format!("    drawn unasked: {what}\n"));
-            let others = others.into_iter().map(entry).collect::<Vec<_>>().join(", ");
-            if here.is_empty() {
-                let _ = write!(not, "  {seen}\n    {others}\n{unasked}");
-            } else {
-                let here: Vec<_> = (here.into_iter())
-                    .map(|u| format!("{} ({})", entry(u), files(u).unwrap_or_default()))
-                    .collect();
-                let _ = writeln!(has, "  {seen}\n    {}", here.join(", "));
-                has.push_str(&unasked);
-                if !others.is_empty() {
-                    let _ = writeln!(has, "    also: {others}");
+            let mut found = false;
+            for item in used {
+                let entry = item["name"].as_str().unwrap_or_default();
+                if let Some(path) = item["in"][0].as_str() {
+                    found = true;
+                    let source = format!("{entry} ({path})");
+                    if !here.contains(&source) {
+                        here.push(source);
+                    }
                 }
             }
-        }
-        for (all, some) in [(&mut drawn, has), (&mut rest, not)] {
-            if !some.is_empty() {
-                let _ = write!(all, "{name}\n{some}");
+            let Some(first) = used.first().and_then(|u| u["name"].as_str()) else {
+                continue;
+            };
+            if let Some(what) = thing["unasked"].as_str() {
+                let _ = writeln!(defaults, "  {first}: {what}");
+            }
+            if found {
+                continue;
+            }
+            if let Some(line) = thing["write"].as_str() {
+                let _ = writeln!(rest, "  {seen}: {line}");
+            } else if thing["unasked"].is_null() {
+                let _ = writeln!(rest, "  {seen}: og api show {first}");
             }
         }
+        if !here.is_empty() {
+            let _ = writeln!(drawn, "  {name}: {}", here.join(", "));
+        }
     }
-    format!(
-        "Read from src/ and content/, not from the frame. The project names an entry for each of these; `also` is what else draws it:\n\n{drawn}\nIt names none of the entries under these. The picture says which the place wants, and something of the game's own may draw one already:\n\n{rest}"
-    )
+    let mut out = String::from(
+        "From src/ and content/, not pixels. For gaps in the picture, use your own entity and variable names.\n",
+    );
+    for (title, lines) in [
+        ("Not named in source", rest),
+        ("Defaults", defaults),
+        ("Found in source (all matches: --json)", drawn),
+    ] {
+        if !lines.is_empty() {
+            let _ = write!(out, "\n{title}:\n{lines}");
+        }
+    }
+    out
 }
