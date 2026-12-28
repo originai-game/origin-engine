@@ -213,15 +213,16 @@ impl Default for Beam {
 pub(crate) struct RibbonVertex {
     position_v: [f32; 4],
     color: [f32; 4],
-    /// x: u, y: 1 when textured plus [`Strip::cap`], z: the life along
-    /// the strip, w: its random bits (24, exact in a float).
+    /// x: u, y: 1 when textured plus [`Strip::cap`] plus twice
+    /// [`Strip::weight`] in 255ths, z: the life along the strip, w: its
+    /// random bits (24, exact in a float).
     extra: [f32; 4],
 }
 
 impl RibbonVertex {
     /// A vertex at `position` with strip coordinates (`u`, `v`); textured
     /// vertices multiply the run's texture (white without one), others get
-    /// the soft edge across v.
+    /// the soft edge across v. Its light is the scene's (weight 1).
     pub(crate) fn new(
         position: glam::Vec3,
         u: f32,
@@ -232,7 +233,7 @@ impl RibbonVertex {
         RibbonVertex {
             position_v: position.extend(v).to_array(),
             color,
-            extra: [u, f32::from(textured), 0.0, 0.0],
+            extra: [u, f32::from(textured) + 2.0 * 255.0, 0.0, 0.0],
         }
     }
 }
@@ -331,6 +332,22 @@ impl StripLook {
         }
     }
 
+    /// The exposure weight of a strip's light (an emissive look's; the other
+    /// looks have none to weigh).
+    pub(crate) fn weight(
+        own: FxLook,
+        effect: Option<crate::EffectMaterialHandle>,
+        materials: &[crate::EffectMaterial],
+    ) -> f32 {
+        let material = effect.and_then(|h| materials.get(h.index()));
+        match material.and_then(|m| m.look).unwrap_or(own) {
+            FxLook::Emissive {
+                exposure_weight, ..
+            } => exposure_weight,
+            _ => 1.0,
+        }
+    }
+
     pub(crate) fn blend(self) -> FxBlend {
         match self {
             StripLook::Medium | StripLook::Solid | StripLook::Emissive => FxBlend::Ordered,
@@ -409,6 +426,19 @@ pub(crate) const POINT_PREV: u32 = 1;
 pub(crate) const POINT_NEXT: u32 = 2;
 /// [`StripPoint::flags`]: the strip is textured.
 pub(crate) const POINT_TEXTURED: u32 = 4;
+
+/// The [`StripPoint::flags`] every point of a strip has: whether it is
+/// textured, and in bits 8 to 15 its exposure weight.
+pub(crate) fn point_flags(texture: Option<TextureHandle>, weight: f32) -> u32 {
+    let textured = if texture.is_some() { POINT_TEXTURED } else { 0 };
+    textured | weight_step(weight) << 8
+}
+
+/// An exposure weight in 255ths.
+fn weight_step(weight: f32) -> u32 {
+    (weight.clamp(0.0, 1.0) * 255.0).round() as u32
+}
+
 /// [`StripPoint::flags`] from bit 16: [`Strip::cap`] in steps of this.
 const CAP_STEPS: f32 = 131_070.0;
 
@@ -423,7 +453,7 @@ pub(crate) struct StripPoint {
     /// The texture coordinate along the strip.
     pub u: f32,
     /// [`POINT_PREV`], [`POINT_NEXT`], [`POINT_TEXTURED`]; 0: no segment.
-    /// From bit 16 the strip's end cap ([`CAP_STEPS`]).
+    /// Bits 8 to 15 hold its exposure weight, from bit 16 the strip's end cap ([`CAP_STEPS`]).
     pub flags: u32,
     /// Its life along the strip for an effect material: 0 at the first
     /// point (a trail's head), 1 at the last.
@@ -438,17 +468,14 @@ pub(crate) fn strip_points(s: &Strip, out: &mut Vec<StripPoint>) {
     let n = s.points.len();
     let lengths = cumulative(&s.points.iter().map(|p| p.position).collect::<Vec<_>>());
     let total = lengths.last().copied().unwrap_or(0.0).max(1e-6);
-    let textured = if s.texture.is_some() {
-        POINT_TEXTURED
-    } else {
-        0
-    } | (((s.cap.clamp(0.0, 0.5) * CAP_STEPS).round() as u32) << 16);
+    let all = point_flags(s.texture, s.weight)
+        | (((s.cap.clamp(0.0, 0.5) * CAP_STEPS).round() as u32) << 16);
     for (i, (p, &l)) in s.points.iter().zip(&lengths).enumerate() {
         let u = match s.uv {
             RibbonUv::Stretch => l / total,
             RibbonUv::Tile { length } => l / length.max(1e-6),
         } + s.u_offset;
-        let mut flags = textured;
+        let mut flags = all;
         if i > 0 {
             flags |= POINT_PREV;
         }
@@ -518,6 +545,8 @@ pub(crate) struct Strip {
     /// 0 to 0.5 (a beam's: one width of its length; 0 for trails and
     /// ribbons, whose ends are their curves').
     pub cap: f32,
+    /// How far auto exposure scales its light ([`StripLook::weight`]).
+    pub weight: f32,
     /// Its life at its first and its last point (0 to 1; a fork's starts
     /// where it leaves its beam).
     pub life: [f32; 2],
@@ -713,6 +742,7 @@ impl Trails {
                 hook: effect_hook(style.effect, effect_materials),
                 seed: strip_seed(t.id),
                 cap: 0.0,
+                weight: StripLook::weight(style.look, style.effect, effect_materials),
                 life: [0.0, 1.0],
             });
         }
@@ -862,6 +892,7 @@ pub(crate) fn fixed_strips(
             hook: effect_hook(r.effect, effect_materials),
             seed: 0,
             cap: 0.0,
+            weight: StripLook::weight(r.look, r.effect, effect_materials),
             life: [0.0, 1.0],
         });
     }
@@ -869,6 +900,7 @@ pub(crate) fn fixed_strips(
     for b in beams {
         let color = StripLook::color(b.look, b.effect, effect_materials, b.color);
         let look = StripLook::of_strip(b.look, b.effect, effect_materials);
+        let weight = StripLook::weight(b.look, b.effect, effect_materials);
         let cap = (b.width / b.start.distance(b.end).max(1e-6)).min(0.5);
         for line in b.path.lines(b.start, b.end, b.seed, tick, tick_rate) {
             // An effect material's driven values are evaluated at the strip's
@@ -911,6 +943,7 @@ pub(crate) fn fixed_strips(
                 hook: effect_hook(b.effect, effect_materials),
                 seed: hash_seed(b.seed) & 0x00ff_ffff,
                 cap,
+                weight,
                 life: line.life,
             });
         }
@@ -986,7 +1019,9 @@ fn emit_strip(
     let n = s.points.len();
     let lengths = cumulative(&s.points.iter().map(|p| p.position).collect::<Vec<_>>());
     let total = lengths.last().copied().unwrap_or(0.0).max(1e-6);
-    let textured = s.texture.is_some() as u32 as f32 + s.cap.clamp(0.0, 0.5);
+    let ends = s.texture.is_some() as u32 as f32
+        + s.cap.clamp(0.0, 0.5)
+        + 2.0 * weight_step(s.weight) as f32;
     let edge = |i: usize| -> (Vec3, Vec3, f32) {
         let p = s.points[i].position;
         let prev = s.points[i.saturating_sub(1)].position;
@@ -1013,7 +1048,7 @@ fn emit_strip(
     let vertex = |p: Vec3, v: f32, u: f32, c: [f32; 4], life: f32| RibbonVertex {
         position_v: p.extend(v).to_array(),
         color: c,
-        extra: Vec4::new(u, textured, life, seed).to_array(),
+        extra: Vec4::new(u, ends, life, seed).to_array(),
     };
     let mut previous = edge(0);
     for i in 1..n {
