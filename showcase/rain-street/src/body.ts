@@ -62,7 +62,7 @@ export function giveBody(world: World, e: Entity, who: string, model: string, sp
   must(world.insert(e, og.AnimationGraph, { asset }));
   must(world.insert(e, Takeoff, {}));
   for (const bone of ["foot_l", "foot_r"]) {
-    must(world.insert(must(world.spawn({ parent: e, name: `${who}/${bone}` })), og.FootLock, { skeleton: e, bone, groundReach: 0.35, pelvisDrop: 0.06, maxPlantSpeed: 0.65, maxDistance: 0.55, release: 0 }));
+    must(world.insert(must(world.spawn({ parent: e, name: `${who}/${bone}` })), og.FootLock, { skeleton: e, bone, pelvisDrop: 0.06, maxPlantSpeed: 0.65, maxDistance: 0.55, release: 0 }));
   }
 }
 
@@ -76,7 +76,7 @@ export function giveFace(world: World, e: Entity, model: string, held: Readonly<
     while (influences.length <= at - 8) influences.push(0);
     influences[at - 8] = weight;
   }
-  must(world.insert(e, og.Blendshapes, { autoBlink: true, influences }));
+  must(world.insert(e, og.Blendshapes, { influences }));
 }
 
 /** Each tick: how fast he goes (m/s) and whether he means to stop. */

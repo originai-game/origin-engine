@@ -44,14 +44,14 @@ export function furnish(world: World, k: Kit): void {
   const pendant = (r: Room, i: number, across: number, y: number, back: number, cd: number, shadow = false) => {
     k.box(`${r.name}/cord${i}`, r.at(across, (y + 3.3) / 2 + 0.1, back), r.size(0.012, 3.3 - y - 0.1, 0.012), k.black, 0);
     const shade = must(world.spawn({ name: `${r.name}/shade${i}`, position: r.at(across, y + 0.12, back) }));
-    must(world.insert(shade, og.Mesh, { geometry: must(og.render.cylinderGeometry(world, { radiusTop: 0.05, radiusBottom: 0.19, height: 0.15, radialSegments: 28, openEnded: true })), material: must(og.render.standardMaterial(world, { color: c(0.02, 0.09, 0.06), roughness: 0.3, side: "double", weathering: 0 })), castShadow: true }));
+    must(world.insert(shade, og.Mesh, { geometry: must(og.render.cylinderGeometry(world, { radiusTop: 0.05, radiusBottom: 0.19, height: 0.15, radialSegments: 28, openEnded: true })), material: must(og.render.standardMaterial(world, { color: c(0.02, 0.09, 0.06), roughness: 0.3, side: "double", weathering: 0 })) }));
     const bulb = must(world.spawn({ name: `${r.name}/bulb${i}`, position: r.at(across, y + 0.05, back) }));
     must(world.insert(bulb, og.Mesh, { geometry: must(og.render.sphereGeometry(world, { radius: 0.035 })), material: k.glow(c(1, 0.78, 0.52), nits(30000)) }));
     must(world.insert(bulb, og.PointLight, { color: c(1, 0.76, 0.5), intensity: cd / 28571, distance: 7, radius: 0.04, castShadow: shadow }));
   };
   const stool = (r: Room, i: number, across: number, back: number) => {
     const e = must(world.spawn({ name: `${r.name}/stool${i}`, position: r.at(across, 0.225, back) }));
-    must(world.insert(e, og.Mesh, { geometry: must(og.render.cylinderGeometry(world, { radiusTop: 0.15, radiusBottom: 0.19, height: 0.45, radialSegments: 24 })), material: must(og.render.standardMaterial(world, { color: c(0.45, 0.03, 0.025), roughness: 0.35, weathering: 0 })), castShadow: true }));
+    must(world.insert(e, og.Mesh, { geometry: must(og.render.cylinderGeometry(world, { radiusTop: 0.15, radiusBottom: 0.19, height: 0.45, radialSegments: 24 })), material: must(og.render.standardMaterial(world, { color: c(0.45, 0.03, 0.025), roughness: 0.35, weathering: 0 })) }));
     must(world.insert(e, og.Collider, { shape: "cylinder", radius: 0.18, height: 0.45, layers: LAYER_LOW }));
   };
   const table = (r: Room, i: number, across: number, back: number, w = 1.1, d = 0.7) => {
@@ -61,7 +61,7 @@ export function furnish(world: World, k: Kit): void {
   const ceramic = must(og.render.standardMaterial(world, { color: c(0.75, 0.76, 0.74), roughness: 0.18, clearcoat: 0.6, weathering: 0 }));
   const bowl = (r: Room, i: string, across: number, y: number, back: number) => {
     const e = must(world.spawn({ name: `${r.name}/bowl${i}`, position: r.at(across, y + 0.04, back) }));
-    must(world.insert(e, og.Mesh, { geometry: must(og.render.cylinderGeometry(world, { radiusTop: 0.1, radiusBottom: 0.05, height: 0.08, radialSegments: 28 })), material: ceramic, castShadow: true }));
+    must(world.insert(e, og.Mesh, { geometry: must(og.render.cylinderGeometry(world, { radiusTop: 0.1, radiusBottom: 0.05, height: 0.08, radialSegments: 28 })), material: ceramic }));
   };
 
   // 梅記麵家: a counter across the back third with the stove behind it, tables by the window.

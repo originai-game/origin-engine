@@ -148,7 +148,7 @@ export function buildStreet(world: World, k: Kit): { doors: DoorSpec[]; lips: Ve
   const mesh = (name: string, geometry: Parameters<typeof og.render.bufferGeometry>[1], material: Material, solid = false): Entity => {
     const e = must(world.spawn({ name }));
     const g = must(og.render.bufferGeometry(world, { ...geometry, physics: solid }));
-    must(world.insert(e, og.Mesh, { geometry: g, material, castShadow: true }));
+    must(world.insert(e, og.Mesh, { geometry: g, material }));
     return e;
   };
 
@@ -240,7 +240,7 @@ export function buildStreet(world: World, k: Kit): { doors: DoorSpec[]; lips: Ve
       if (!d.leaf || !p.shop) continue;
       const leaf = d.leaf;
       const e = must(world.spawn({ name: `door/${p.shop}`, position: leaf.position, quaternion: og.transform.fromHeading(leaf.yaw) }));
-      must(world.insert(e, og.Mesh, { geometry: must(og.render.bufferGeometry(world, { ...leaf.mesh, physics: false })), material: inside[p.shop].door, castShadow: true }));
+      must(world.insert(e, og.Mesh, { geometry: must(og.render.bufferGeometry(world, { ...leaf.mesh, physics: false })), material: inside[p.shop].door }));
       must(world.insert(e, og.RigidBody, { kind: "kinematic" }));
       must(world.insert(e, og.Collider, { shape: "box", size: { x: leaf.width, y: leaf.height, z: leaf.thickness }, offset: { x: leaf.width / 2, y: leaf.height / 2, z: 0 }, layers: LAYER_WORLD }));
       must(world.insert(e, og.Interactable, {}));
