@@ -45,6 +45,8 @@ mod shaders;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[path = "../shared_frames.rs"]
 mod shared_frames;
+#[path = "../skinning.rs"]
+mod skinning;
 #[path = "../sprite_hooks.rs"]
 mod sprite_hooks;
 #[path = "../structure.rs"]

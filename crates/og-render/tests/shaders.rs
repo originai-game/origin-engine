@@ -295,13 +295,10 @@ fn a_mechanisms_shader_code_is_written_once() {
             &["fn world_normal(", "cross(b, c), cross(c, a)"],
         ),
         (
-            &["skin_storage.wgsl"],
-            &[
-                "fn skin_matrix(",
-                "palette_joint(palette, joints.x)",
-                "s.joints.x)",
-            ],
+            &["skinning.wgsl"],
+            &["fn skin_matrix(", "weights / total", "s.joints.x)"],
         ),
+        (&["morphing.wgsl"], &["fn morph_weight(", "fn add_targets("]),
         (
             &["fft.wgsl"],
             &["fn cmul(", "fn bitrev(", "fn signed_index(", "<< (s + 1u)"],

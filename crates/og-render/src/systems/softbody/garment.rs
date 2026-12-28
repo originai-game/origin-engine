@@ -58,14 +58,7 @@ impl GarmentDeformation {
             .zip(&t.skin)
             .enumerate()
             .map(|(i, (r, (joints, weights)))| {
-                let total: f32 = weights.iter().sum();
-                let mut m = Mat4::IDENTITY;
-                if total >= 1e-6 && !self.palette.is_empty() {
-                    m = Mat4::ZERO;
-                    for (j, w) in joints.iter().zip(weights) {
-                        m += self.palette[(*j as usize).min(self.palette.len() - 1)] * (w / total);
-                    }
-                }
+                let m = crate::skin::skin_matrix(joints, weights, &self.palette);
                 authored.push(if outward.is_some() {
                     t.normals[i]
                 } else {

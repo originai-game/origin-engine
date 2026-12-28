@@ -436,7 +436,7 @@ pub use scatter::TerrainScatter;
 pub use scene::*;
 pub use skin::{
     BakedClip, BakedPose, DeformedVertices, JointPalette, MAX_JOINTS, MAX_MORPH_TARGETS,
-    MorphTargets, SkinData, SkinnedInstance, posed_position,
+    MorphTargets, SkinData, SkinnedInstance, posed_position, skin_matrix, skin_point,
 };
 pub use sky_model::{
     BodyLight, MOON_SIZE, ProceduralSky, SUN_SIZE, SUN_WHITE, Sky, SkyBodies, moon_phase_light,

@@ -8,7 +8,13 @@ use glam::Mat4;
 
 /// Compute shader source for pre-skinning.
 pub(crate) fn source() -> String {
-    format!("{}{}", wgsl!("common.wgsl"), wgsl!("pre_skin.wgsl"))
+    concat!(
+        wgsl!("common.wgsl"),
+        wgsl!("skinning.wgsl"),
+        wgsl!("morphing.wgsl"),
+        wgsl!("pre_skin.wgsl")
+    )
+    .into()
 }
 
 /// One unique pre-skin dispatch for a dynamic character pose this frame.

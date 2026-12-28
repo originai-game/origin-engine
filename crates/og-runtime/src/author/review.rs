@@ -178,21 +178,8 @@ pub(crate) fn bounds(rs: &mut RenderState, h: &Hierarchy, of: &[u64]) -> Option<
                     mesh.vertices.iter().zip(&skin.joints).zip(&skin.weights)
                 {
                     let p0 = Vec3::from_array(v.position);
-                    let mut posed = Vec3::ZERO;
-                    let mut sum = 0.0f32;
-                    for k in 0..4 {
-                        let w = weights[k];
-                        if w > 0.0 {
-                            let m = palette
-                                .matrices
-                                .get(joints[k] as usize)
-                                .copied()
-                                .unwrap_or(glam::Mat4::IDENTITY);
-                            posed += m.transform_point3(p0) * w;
-                            sum += w;
-                        }
-                    }
-                    let local = if sum > 0.0 { posed / sum } else { p0 };
+                    let local =
+                        og_render::skin_point(p0, joints, weights, &palette.matrices).unwrap_or(p0);
                     let wp = inst.transform.transform_point3(local);
                     lo = lo.min(wp);
                     hi = hi.max(wp);

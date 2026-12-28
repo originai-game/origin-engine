@@ -659,12 +659,7 @@ fn vs_prepass_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedIns
         }
       }
     } else if (section > 0.5) {
-      if (dot(s.weights, vec4<f32>(1.0)) >= 1e-6) {
-        prev = skin_matrix(s.joints, s.weights, vec4<f32>(i.palette.x + section, i.palette.yzw));
-      } else {
-        // Unweighted rigid vertices on a skinned mesh follow the previous root palette matrix.
-        prev = joint_matrix(u32(i.palette.x + section));
-      }
+      prev = skin_matrix_before(s.joints, s.weights, vec4<f32>(i.palette.x + section, i.palette.yzw), model);
       if (i.morph0.x > 0.5 || i.morph0.y > 0.5) {
         let weights = select(0.0, i.morph0.x + section, i.morph0.x > 0.5);
         let deformed = select(0.0, i.morph0.y + section, i.morph0.y > 0.5);

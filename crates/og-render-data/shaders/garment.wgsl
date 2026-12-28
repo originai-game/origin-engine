@@ -1,5 +1,6 @@
 // Draw-only linear-blend skinning, target offsets and welded normal gather.
-// Independent implementation of the existing CPU garment draw algorithm.
+// Independent implementation of the existing CPU garment draw algorithm, but
+// for the skinning (skinning.wgsl, which goes before it).
 @group(0) @binding(0) var<storage, read> input: array<vec4<f32>>;
 @group(0) @binding(1) var<storage, read> topology: array<u32>;
 @group(0) @binding(2) var<storage, read_write> points: array<vec4<f32>>;
@@ -8,7 +9,8 @@
 @group(0) @binding(3) var output: texture_storage_2d<rgba32float, write>;
 fn put(i: u32, v: vec4<f32>) { textureStore(output, vec2<u32>(i % 1024u, i / 1024u), v); }
 
-fn matrix(at: u32) -> mat4x4<f32> { return mat4x4<f32>(input[at],input[at+1u],input[at+2u],input[at+3u]); }
+fn palette_row(i: u32) -> vec4<f32> { return input[i]; }
+fn palette_joint(palette: vec4<f32>, k: u32) -> mat4x4<f32> { return matrix_at(u32(palette.x)+k*4u); }
 fn index(id: vec3<u32>) -> u32 { return id.x + id.y*65535u*64u; }
 fn rest(i: u32) -> vec3<f32> { return input[11u+i*4u].xyz; }
 fn draw_point(i: u32) -> vec4<f32> { return points[u32(input[10].x)+i]; }
@@ -18,22 +20,13 @@ fn displacement(base: u32, i: u32) -> vec3<f32> {
         return points[i].xyz;
     }
     let anchor=input[base+u32(input[10].x)+i].xyz;
-    return (matrix(6u)*vec4<f32>(input[base+i].xyz-anchor,0)).xyz;
+    return (matrix_at(6u)*vec4<f32>(input[base+i].xyz-anchor,0)).xyz;
 }
 
 fn skin(i: u32, value: vec4<f32>) -> vec4<f32> {
     let at=11u+i*4u;
-    let joints=vec4<u32>(input[at+2u]);
-    let weights=input[at+3u];
-    let total=dot(weights,vec4<f32>(1));
-    let palette_count=u32(input[0].z);
-    let palette=11u+u32(input[0].x)*4u;
-    if total>=1e-6 && palette_count>0u {
-        var m=mat4x4<f32>();
-        for(var k=0u;k<4u;k++) { m += matrix(palette+min(joints[k],palette_count-1u)*4u)*(weights[k]/total); }
-        return m*value;
-    }
-    return value;
+    let palette=vec4<f32>(11.0+input[0].x*4.0,input[0].z,0,0);
+    return skin_matrix(vec4<u32>(input[at+2u]),input[at+3u],palette)*value;
 }
 
 @compute @workgroup_size(64)
@@ -97,7 +90,7 @@ fn scatter(@builtin(global_invocation_id) id: vec3<u32>) {
     let p=draw_point(point);
     let history=u32(input[10].x)+u32(input[0].x)+v;
     var before=p;
-    if input[1].w==0.0 { before=matrix(6u)*points[history]; }
+    if input[1].w==0.0 { before=matrix_at(6u)*points[history]; }
     let current=u32(input[1].x)+v*2u;
     let n=vec4<f32>(normal*sign,0);
     put(current,p);
@@ -107,5 +100,5 @@ fn scatter(@builtin(global_invocation_id) id: vec3<u32>) {
         put(previous,before);
         put(previous+1u,n);
     }
-    points[history]=matrix(2u)*p;
+    points[history]=matrix_at(2u)*p;
 }

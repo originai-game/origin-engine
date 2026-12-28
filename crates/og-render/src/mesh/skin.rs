@@ -222,7 +222,7 @@ pub(crate) fn morph_reaches(targets: &MorphTargets) -> Vec<f32> {
 
 /// A skinned instance's posed bounds in the world (min, max): the union
 /// of its joints' boxes, `reach` wider each way (morphs move a vertex before
-/// its joints do), moved by `palette` (a missing joint stays put), through
+/// its joints do), moved by `palette` (a joint past the last is the last), through
 /// `transform`. Linear blend skinning puts a vertex in the convex
 /// hull of its joints' moves of it, each inside its joint's moved box, so
 /// the union holds every posed vertex. `None` without boxes.
@@ -234,7 +234,9 @@ pub(crate) fn posed_box(
 ) -> Option<(Vec3, Vec3)> {
     let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
     for &(j, a, b) in boxes {
-        let m = *transform * palette.get(j as usize).copied().unwrap_or(Mat4::IDENTITY);
+        let joint = palette.get(j as usize).or(palette.last());
+        let joint = joint.filter(|_| j != u16::MAX);
+        let m = *transform * joint.copied().unwrap_or(Mat4::IDENTITY);
         let (l, h) = moved_box(&m, a - reach, b + reach);
         lo = lo.min(l);
         hi = hi.max(h);
@@ -319,8 +321,8 @@ pub(crate) fn moved_box(m: &Mat4, a: Vec3, b: Vec3) -> (Vec3, Vec3) {
 /// device's 128 MiB storage binding. The buffer grows to what a frame uses.
 pub const MAX_JOINTS: usize = 1 << 20;
 
-/// The most targets one header of the morph deltas names (`skin_storage.wgsl`
-/// and `pre_skin.wgsl` hold it too).
+/// The most targets one header of the morph deltas names (`morphing.wgsl`
+/// holds it too).
 pub(crate) const NARROW_TARGETS: usize = 72;
 
 /// A set of blendshape targets as f32s: 24 to a word, which an f32 holds
@@ -762,19 +764,7 @@ fn posed_frames(scene: &crate::RenderScene, mesh: usize, clip: &BakedClip) -> Ve
     for palette in clip.frames.chunks_exact(clip.joints as usize) {
         for (i, vertex) in vertices.iter().enumerate() {
             let p = Vec3::from(vertex.position);
-            let weights = skin.weights[i];
-            let total: f32 = weights.iter().sum();
-            let mut posed = Vec3::ZERO;
-            if total < 1e-6 {
-                posed = p;
-            } else {
-                for (j, w) in skin.joints[i].into_iter().zip(weights) {
-                    if w != 0.0 {
-                        posed += palette[(j as usize).min(palette.len() - 1)].transform_point3(p)
-                            * (w / total);
-                    }
-                }
-            }
+            let posed = skin_point(p, &skin.joints[i], &skin.weights[i], palette).unwrap_or(p);
             data.push(posed.extend(1.0).to_array());
         }
     }
@@ -983,7 +973,7 @@ pub(crate) fn build_previous(
 }
 
 /// CPU surface position in model space: morph first, then apply joint matrices.
-/// Both fixed-tick emitters and drawn surfaces use this order and normalization.
+/// Both fixed-tick emitters and drawn surfaces use this order.
 pub fn posed_position(
     mut p: Vec3,
     k: usize,
@@ -999,20 +989,8 @@ pub fn posed_position(
             p += *delta * w;
         }
     }
-    let Some((joints, weights)) = skin else {
-        return p;
-    };
-    let total: f32 = weights.iter().sum();
-    if total <= 0.0 {
-        return p;
-    }
-    let mut out = Vec3::ZERO;
-    for (j, w) in joints.iter().zip(weights) {
-        if let Some(m) = palette.get(*j as usize) {
-            out += m.transform_point3(p) * (*w / total);
-        }
-    }
-    out
+    skin.and_then(|(joints, weights)| skin_point(p, joints, weights, palette))
+        .unwrap_or(p)
 }
 
 /// CPU mirror of the drawn surface for picking and particle births.
