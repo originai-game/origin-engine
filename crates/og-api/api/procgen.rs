@@ -3884,11 +3884,8 @@ pub struct PlantVeteranDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub opening: f32,
-    /// How far an evergreen's stem has lost its lead (0..1): 0 a spire, 1 a crooked top under a rounded, uneven crown, up to a sixth shorter. Refused for other growths, whose crowns are round already.
-    #[og::min(0)]
-    #[og::max(1)]
-    #[og::unit(ratio)]
-    pub rounding: f32,
+    /// How far an evergreen's stem has lost its lead (0..1): 0 a spire, 1 a crooked top under a rounded, uneven crown, up to a sixth shorter. Refused above 0 for other growths, whose crowns are round already. None: 0.5 for the kind pine, or 0.
+    pub rounding: Option<f32>,
     /// The share of its dead limbs that still stick out as stubs (0..1), fewer towards its foot. Limbs die of a `stand` or an `opening`; refused above 0 without either.
     #[og::min(0)]
     #[og::max(1)]
