@@ -885,10 +885,10 @@ pub fn cook(
         && doc.skins().len() == 0
         && doc.animations().len() == 0
         && mappings.is_empty()
-        && doc.meshes().flat_map(|m| m.primitives()).all(|p| {
-            p.morph_targets().len() == 0
-                && p.material().alpha_mode() == gltf::material::AlphaMode::Opaque
-        });
+        && doc
+            .meshes()
+            .flat_map(|m| m.primitives())
+            .all(|p| p.morph_targets().len() == 0);
     if let Some(b) = opts
         .impostor
         .or(fallback_card.then_some(super::FAR_CARD))
