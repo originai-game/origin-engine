@@ -128,6 +128,8 @@ fn ground_marks(p: vec3<f32>, footprint: f32, asks: u32) -> Marked {
   var deep = vec3<f32>(0.0);
   var rims = vec3<f32>(0.0);
   var tread = vec3<f32>(0.0);
+  // How much of the ground no tread looked at yet has printed whole.
+  var bare = vec3<f32>(1.0);
   // What makes it uneven, each point its own: how it goes along half a metre
   // at a time, and its lumps, a hand's breadth and a finger's.
   var waves = vec3<f32>(0.0);
@@ -135,8 +137,9 @@ fn ground_marks(p: vec3<f32>, footprint: f32, asks: u32) -> Marked {
   var broad = vec3<f32>(0.5);
   var small = vec3<f32>(0.5);
   var rough = false;
-  for (var k = 0u; k < count; k++) {
-    let m = first + mark_word(list + k);
+  // From the newest back: what it pressed hides most of what lay there.
+  for (var k = count; k > 0u; k--) {
+    let m = first + mark_word(list + k - 1u);
     // Most of a cell lies beside its marks: only ground one reaches asks more.
     let line = mark_floats(m);
     let size = mark_floats(m + 1u);
@@ -156,6 +159,11 @@ fn ground_marks(p: vec3<f32>, footprint: f32, asks: u32) -> Marked {
     let bits = made.z;
     let sink = bed.xy;
     let deepest = max(sink.x, sink.y);
+    // On a newer one's bed an older shows only where it goes deeper: its
+    // tread is printed over and its rim pressed flat (`h` below).
+    let sunk = min(deep.x, min(deep.y, deep.z));
+    let hidden = asks != MARKS_LOOK || max(bare.x, max(bare.y, bare.z)) <= 0.0;
+    if (hidden && deepest <= sunk && 1.3 * size.w + 0.004 <= sunk) { continue; }
     let at = clamp(went / max(long, 1e-3), 0.0, 1.0);
     if (abs(p.y - mix(bed.z, bed.w, at)) > 1.0 + deepest) { continue; }
     if (!rough) {
@@ -211,10 +219,6 @@ fn ground_marks(p: vec3<f32>, footprint: f32, asks: u32) -> Marked {
     let clods = f32((bits >> 16u) & 255u) / 1020.0;
     let ragged = 0.5 * wall + 0.12 * throws + 1.2 * clods;
     let x = e + (broad - 0.5) * min(ragged, 0.08) + (small - 0.5) * min(0.3 * ragged, 0.018);
-    let depths = sink.x + (sink.y - sink.x) * clamp(along / max(long, 1e-3), vec3<f32>(0.0), vec3<f32>(1.0));
-    let d = there * depths * waves * (1.0 - smoothstep(vec3<f32>(-wall), vec3<f32>(flare), x));
-    deep = max(deep, d);
-    let print = d / max(s, 1e-4);
     // Which way the tread slid here, along its way and across.
     let slides = unpack4x8snorm(made.w);
     let slide = mix(slides.xy, slides.zw, at);
@@ -232,12 +236,19 @@ fn ground_marks(p: vec3<f32>, footprint: f32, asks: u32) -> Marked {
       rims = max(rims, there * high * smoothstep(vec3<f32>(-0.4 * wall), top, x)
         * (1.0 - smoothstep(top, flare + reach, x)));
     }
+    // Past its walls there is no more of it.
+    if (min(x.x, min(x.y, x.z)) >= flare) { continue; }
+    let depths = sink.x + (sink.y - sink.x) * clamp(along / max(long, 1e-3), vec3<f32>(0.0), vec3<f32>(1.0));
+    let d = there * depths * waves * (1.0 - smoothstep(vec3<f32>(-wall), vec3<f32>(flare), x));
+    deep = max(deep, d);
+    let print = d / max(s, 1e-4);
     out.pressed = max(out.pressed, smoothstep(0.1, 0.6, print.x) * smoothstep(0.0, 0.012, s));
     if (asks != MARKS_LOOK) { continue; }
     // The last to come over it leaves its tread, which runs into the one
     // before where a stretch gives out, never breaks off.
     let shape = 4.0 * unpack2x16unorm(made.y);
-    let printed = smoothstep(vec3<f32>(0.2), vec3<f32>(0.8), print);
+    let printed = bare * smoothstep(vec3<f32>(0.2), vec3<f32>(0.8), print);
+    if (shape.y > 0.0) { bare *= 1.0 - smoothstep(vec3<f32>(0.2), vec3<f32>(0.8), print); }
     if (shape.y > 0.0 && max(printed.x, max(printed.y, printed.z)) > 0.0) {
       // Rolling, it prints its pattern as clearly as the ground takes it;
       // sliding, it wipes that out along its slide.
@@ -262,7 +273,7 @@ fn ground_marks(p: vec3<f32>, footprint: f32, asks: u32) -> Marked {
         marks += smear * mix(0.35, 0.8, takes) * (1.0 - smoothstep(0.006, 0.016, footprint))
           * vec3<f32>(mark_streaks(score.x), mark_streaks(score.y), mark_streaks(score.z));
       }
-      tread = mix(tread, min(shape.y, 0.6 * s) * marks, printed);
+      tread += printed * min(shape.y, 0.6 * s) * marks;
     }
   }
   if (!rough) { return out; }
