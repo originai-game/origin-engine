@@ -12,6 +12,7 @@ og-core = { path = "../og-core" }
 bytemuck = { workspace = true }
 # og.Velocity is in physics' saved state.
 glam = { workspace = true, features = ["serde"] }
+rustc-hash = "2"
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]

@@ -4,8 +4,9 @@
 
 use og_core::reflect::{FieldType, Layout, Reflect, Schema};
 use og_core::{Error, ErrorKind, Result, StateScope};
+use rustc_hash::FxHashMap;
 use std::any::{Any, TypeId};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 /// The id of a type registered with a world (component, resource or event).
 /// Ids are dense and follow registration order.
@@ -84,7 +85,7 @@ pub(crate) struct TypeInfo {
 pub(crate) struct Registry {
     pub types: Vec<TypeInfo>,
     by_name: BTreeMap<String, SchemaId>,
-    by_type: HashMap<TypeId, SchemaId>,
+    by_type: FxHashMap<TypeId, SchemaId>,
 }
 
 impl Registry {

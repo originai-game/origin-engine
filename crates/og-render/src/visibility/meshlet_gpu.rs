@@ -35,7 +35,7 @@
 use crate::meshlet::{CLUSTER_TRIANGLES, MeshClusters};
 use crate::{Batch, Faces, RenderScene, Side};
 use glam::{Mat4, Vec3, Vec4};
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
 pub(crate) const MESHLET_WGSL: &str = wgsl!("meshlet.wgsl");
@@ -330,10 +330,10 @@ struct PoolEntry {
 /// The clusters of every clustered mesh, on the GPU, backed by incremental
 /// [`crate::gpu::ranges::GrowableSlab`]s.
 struct Pools {
-    entries: HashMap<usize, PoolEntry>,
+    entries: FxHashMap<usize, PoolEntry>,
     /// Per mesh index: its slot in the mesh table, the most clusters an
     /// instance draws and the most chunks of 64 it has tested.
-    slots: HashMap<usize, (u32, u32, u32)>,
+    slots: FxHashMap<usize, (u32, u32, u32)>,
     meshes: crate::gpu::ranges::GrowableSlab,
     clusters: crate::gpu::ranges::GrowableSlab,
     indices: crate::gpu::ranges::GrowableSlab,
@@ -391,17 +391,17 @@ pub(crate) struct MeshletGpu {
     /// `(faces, effects, dissolve)`: opaque batches (`dissolve == false`) omit
     /// `DISCARD` and `alpha_to_coverage` to preserve hardware Early-Z / HSR.
     /// Compiled asynchronously via [`Variants`] / [`Deferred`].
-    lit: HashMap<
+    lit: FxHashMap<
         (Faces, bool, bool),
         crate::pipeline_features::Variants<crate::deferred::Deferred<wgpu::RenderPipeline>>,
     >,
     /// `(faces, dissolve)`: opaque prepass omits `DISCARD` for Early-Z.
-    prepass: HashMap<(Faces, bool), crate::pipeline_features::RenderVariants>,
+    prepass: FxHashMap<(Faces, bool), crate::pipeline_features::RenderVariants>,
     /// The lit module ([`lit_source`]) and its planar slot.
     lit_module: Option<(bool, crate::deferred::Module)>,
     /// The shadow casters' pipelines by (side, the whole vertex for an
     /// alpha-tested or dissolving material), and their module.
-    shadow: HashMap<(Faces, bool), crate::deferred::Deferred<wgpu::RenderPipeline>>,
+    shadow: FxHashMap<(Faces, bool), crate::deferred::Deferred<wgpu::RenderPipeline>>,
     shadow_module: Option<crate::deferred::Module>,
     pools: Option<Pools>,
     params: wgpu::Buffer,
@@ -422,7 +422,7 @@ pub(crate) struct MeshletGpu {
     depth_module: wgpu::ShaderModule,
     depth_pipeline_layout: wgpu::PipelineLayout,
     depth_group: wgpu::BindGroup,
-    depth_pipelines: HashMap<(Faces, u32), crate::deferred::Deferred<wgpu::RenderPipeline>>,
+    depth_pipelines: FxHashMap<(Faces, u32), crate::deferred::Deferred<wgpu::RenderPipeline>>,
     draw_params: wgpu::Buffer,
     batches: wgpu::Buffer,
     /// What `params`, `views`, `draw_params` and `batches` hold, written
@@ -440,7 +440,7 @@ pub(crate) struct MeshletGpu {
     cull_groups: Option<CullGroupsCache>,
     /// Per mesh: its draw group and what it binds (the buffers, and the
     /// bytes of `items` its window binds, and where its vertices start).
-    mesh_groups: HashMap<usize, (DrawBound, wgpu::BindGroup)>,
+    mesh_groups: FxHashMap<usize, (DrawBound, wgpu::BindGroup)>,
     /// The bytes of `items` a draw group binds from a batch's first work
     /// item (its dynamic offset): the frame's largest batch's items.
     window: u64,

@@ -13,7 +13,7 @@ use super::models::{crowd_part, ensure_skinned_meshes};
 use super::*;
 use crate::present::extract::{ModelLods, Parts};
 use og_core::hash::{mix64, unit24_of64};
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 /// A material no colour and no piece names.
 pub(crate) const UNNAMED: u8 = u8::MAX;
@@ -215,11 +215,11 @@ pub(crate) struct Layer {
 /// The layers made so far and where the frame's crowds hold them.
 #[derive(Default)]
 pub(crate) struct Layers {
-    made: HashMap<LayerKey, Option<Layer>>,
+    made: FxHashMap<LayerKey, Option<Layer>>,
     /// The sphere about a layer over all of a clip.
-    reach: HashMap<(LayerKey, u32), (Vec3, f32)>,
+    reach: FxHashMap<(LayerKey, u32), (Vec3, f32)>,
     /// The frame's crowds, by layer, card and shadow.
-    pub rows: HashMap<RowKey, usize>,
+    pub rows: FxHashMap<RowKey, usize>,
 }
 
 type RowKey = (LayerKey, bool, bool, Option<(u32, [u32; 8])>);
@@ -582,7 +582,7 @@ mod tests {
         let layers = |body: usize, colour: u8| {
             let on = crowd.iter().filter(|d| d.body == body);
             let keys = on.map(|d| makeup.layer(7, d, None, colour));
-            keys.collect::<std::collections::HashSet<_>>().len()
+            keys.collect::<rustc_hash::FxHashSet<_>>().len()
         };
         assert_eq!([layers(0, cloth), layers(0, skin)], [1, 1]);
         // With its hair and without; no beard was modelled on it.

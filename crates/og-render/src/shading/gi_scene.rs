@@ -38,7 +38,7 @@
 //!   `(emission, 0)`.
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -543,7 +543,7 @@ pub(crate) fn mesh_triangles(
             .filter(valid)
             .map(|t| (t.map(|i| keys[i as usize]), t))
             .filter(|([a, b, c], _)| a != b && b != c && a != c);
-        let mut seen = HashSet::new();
+        let mut seen = FxHashSet::default();
         let mut distinct = surviving.filter(|(t, _)| {
             let mut corners = t.map(|key| key.to_array());
             corners.sort_unstable();
@@ -552,7 +552,7 @@ pub(crate) fn mesh_triangles(
         let mut kept: Vec<_> = distinct.by_ref().take(max + 1).collect();
         if cells <= 2.0 || kept.len() <= max {
             kept.extend(distinct);
-            let mut sums = HashMap::new();
+            let mut sums = FxHashMap::default();
             for (&key, v) in keys.iter().zip(vertices) {
                 let (p, color, n) = sums.entry(key).or_insert((Vec3::ZERO, Vec3::ZERO, 0u32));
                 *p += Vec3::from(v.position);
@@ -733,7 +733,7 @@ pub(crate) fn scale_of(m: &Mat4) -> i32 {
 /// Gives each mesh of `placed` that is simplified the detail its largest copy
 /// needs: one bottom level serves them all.
 pub(crate) fn set_details(placed: &mut [Placed], simplified: impl Fn(usize) -> bool) {
-    let mut details: HashMap<usize, Option<i32>> = HashMap::new();
+    let mut details: FxHashMap<usize, Option<i32>> = FxHashMap::default();
     for p in placed.iter() {
         if let Source::Mesh(i, ..) = p.source {
             let detail = details
@@ -867,17 +867,17 @@ const COMPACT_ABOVE: usize = 4096;
 /// slot, and the buffer's words.
 #[derive(Default)]
 pub(crate) struct GiScene {
-    pub levels: HashMap<Source, Arc<Level>>,
+    pub levels: FxHashMap<Source, Arc<Level>>,
     /// Where the colours of each instance to be placed start, plus one
     /// (gi_colors.rs; 0, or past the end: it has none).
     pub colors: Vec<u32>,
     last_colors: Vec<u32>,
     /// The vec4 each source [`Self::fit`] weighed takes.
-    sizes: HashMap<Source, usize>,
+    sizes: FxHashMap<Source, usize>,
     /// The most vec4 the buffer holds, once [`Self::fit`] was told.
     limit: Option<usize>,
     /// Where each bottom level is.
-    slots: HashMap<Source, Slot>,
+    slots: FxHashMap<Source, Slot>,
     /// The slots' room; its end is where the top level starts.
     room: Room,
     /// The buffer's words: the bottom levels in `[0, static_len)`, then the
@@ -903,9 +903,9 @@ pub(crate) struct GiScene {
     pub standing: usize,
     top: top::Top,
     /// The mean base colour of each texture (by index and revision).
-    texture_means: HashMap<(usize, u64), Vec3>,
+    texture_means: FxHashMap<(usize, u64), Vec3>,
     /// How each material's map was first laid: none once it has moved.
-    laid: HashMap<crate::MaterialHandle, Option<crate::UvTransform>>,
+    laid: FxHashMap<crate::MaterialHandle, Option<crate::UvTransform>>,
 }
 
 impl GiScene {
@@ -991,7 +991,7 @@ impl GiScene {
                 .collect();
             order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             let mut room = limit;
-            let mut held = std::collections::HashSet::new();
+            let mut held = rustc_hash::FxHashSet::default();
             let mut kept = vec![false; placed.len()];
             for (_, i) in order {
                 let source = placed[i].source;

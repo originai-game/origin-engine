@@ -489,12 +489,12 @@ use frame::{CASCADES, FrameGroupParts, Frustum};
 use glam::{Mat4, Vec2, Vec3};
 use material::MaterialUniform;
 use post::FramePass;
+use rustc_hash::FxHashMap;
 use shadow_atlas::{
     SHADOW_FORMAT, ShadowAtlas, TileGpu, caster_cull, caster_depth, caster_fragment,
 };
 use shadow_fit::Cascade;
 use sprites::{RunSource, SPRITE_LAYOUT, SPRITE_STRIDE};
-use std::collections::HashMap;
 
 /// The renderer. Create it once per output, call [`Renderer::render`] per frame.
 pub struct Renderer {

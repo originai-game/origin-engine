@@ -17,7 +17,7 @@
 
 use crate::gi_probes::Grown;
 use crate::gi_scene::{Level, Map, Placed, Room, Slot, Source};
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
 /// The most words the colours take: 16 MiB.
@@ -57,9 +57,9 @@ pub(crate) struct Colors {
     sampler: wgpu::Sampler,
     buffer: Grown,
     room: Room,
-    held: HashMap<Skin, Held>,
+    held: FxHashMap<Skin, Held>,
     /// The words of each skin wanted.
-    sizes: HashMap<Skin, usize>,
+    sizes: FxHashMap<Skin, usize>,
 }
 
 /// The bake's module (`crate::shaders` validates it).
@@ -147,8 +147,8 @@ impl Colors {
             }),
             buffer: Grown::new("gi colours", wgpu::BufferUsages::COPY_DST),
             room: Room::default(),
-            held: HashMap::new(),
-            sizes: HashMap::new(),
+            held: FxHashMap::default(),
+            sizes: FxHashMap::default(),
         }
     }
 
@@ -180,13 +180,13 @@ impl Colors {
         &mut self,
         device: &wgpu::Device,
         placed: &[Placed],
-        levels: &HashMap<Source, Arc<Level>>,
+        levels: &FxHashMap<Source, Arc<Level>>,
         eye: glam::Vec3,
     ) -> Chosen {
         // Each skin once, with its largest copy's scale and its nearest's
         // distance.
         let mut wants: Vec<(Skin, f32)> = Vec::new();
-        let mut at: HashMap<Skin, usize> = HashMap::new();
+        let mut at: FxHashMap<Skin, usize> = FxHashMap::default();
         // Copies of one thing stand together: each wears what the last did.
         let mut last: Option<(Source, Option<Map>, Option<usize>)> = None;
         let mut wear = |wants: &mut Vec<(Skin, f32)>, p: &Placed| {
@@ -231,7 +231,7 @@ impl Colors {
             })
             .collect();
         let words = |s: &Skin| heads(&levels[&s.source], (s.scale as f32).exp2()).1;
-        let wanted: HashMap<Skin, usize> = (wants.iter())
+        let wanted: FxHashMap<Skin, usize> = (wants.iter())
             .map(|(s, _)| {
                 let known = self.sizes.get(s).copied();
                 (*s, known.unwrap_or_else(|| words(s)))
@@ -250,7 +250,7 @@ impl Colors {
                 fits
             });
         }
-        let kept: std::collections::HashSet<Skin> = order.iter().map(|&i| wants[i].0).collect();
+        let kept: rustc_hash::FxHashSet<Skin> = order.iter().map(|&i| wants[i].0).collect();
         let mut gone: Vec<Slot> = Vec::new();
         self.held.retain(|s, h| {
             let stays = kept.contains(s);
@@ -300,7 +300,7 @@ impl Colors {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        levels: &HashMap<Source, Arc<Level>>,
+        levels: &FxHashMap<Source, Arc<Level>>,
         textures: Textures<'_>,
     ) -> bool {
         let mut groups = Vec::new();

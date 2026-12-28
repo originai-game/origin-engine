@@ -15,7 +15,7 @@ pub(super) struct UploadInstancesInputs<'a> {
     pub spheres: Vec<(Vec3, f32)>,
     pub submission: Vec<u32>,
     pub origins: &'a [u32],
-    pub debris_instances: &'a HashMap<u32, (usize, Mat4)>,
+    pub debris_instances: &'a FxHashMap<u32, (usize, Mat4)>,
     pub debris_saved_spheres: &'a [(u32, (Vec3, f32))],
     pub sorted: u32,
     pub vis: &'a FrameVisibility,

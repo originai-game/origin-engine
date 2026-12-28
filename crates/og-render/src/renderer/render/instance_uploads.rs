@@ -10,7 +10,7 @@ pub(super) struct InstanceUploadInputs<'a> {
     pub batches: &'a [Batch],
     pub transforms: &'a [instances::GpuTransform],
     pub origins: &'a [u32],
-    pub debris_instances: &'a HashMap<u32, (usize, Mat4)>,
+    pub debris_instances: &'a FxHashMap<u32, (usize, Mat4)>,
     pub sorted: u32,
     pub gpu_cull: bool,
     pub auxiliary_instances: bool,

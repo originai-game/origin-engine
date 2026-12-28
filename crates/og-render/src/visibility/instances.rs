@@ -329,10 +329,10 @@ pub(crate) struct SortedInstances {
     /// across `order`, `matrices`, `spheres`, `transforms`, `looks`.
     arena: crate::gpu::ranges::Ranges,
     /// Map from `BinKey` to index in `runs` (which stays sorted by `first`).
-    bin_of_key: std::collections::HashMap<BinKey, usize>,
+    bin_of_key: rustc_hash::FxHashMap<BinKey, usize>,
     /// Refcounts of hidden instances per `Ahead` key for O(1) incremental
     /// hide/unhide tracking.
-    ahead_counts: std::collections::HashMap<Ahead, u32>,
+    ahead_counts: rustc_hash::FxHashMap<Ahead, u32>,
     /// Per sorted instance: its submission index, its transform as last
     /// seen, its world sphere and its GPU transform. `spheres` and
     /// `transforms` are lent to the frame ([`SortedInstances::update`]) and

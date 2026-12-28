@@ -191,10 +191,10 @@ impl MeshletGpu {
             compact,
             reuse: reuse::Reuse::new(device),
             draw_layout,
-            lit: HashMap::new(),
-            prepass: HashMap::new(),
+            lit: FxHashMap::default(),
+            prepass: FxHashMap::default(),
             lit_module: None,
-            shadow: HashMap::new(),
+            shadow: FxHashMap::default(),
             shadow_module: None,
             pools: None,
             params,
@@ -208,7 +208,7 @@ impl MeshletGpu {
             depth_module,
             depth_pipeline_layout,
             depth_group,
-            depth_pipelines: HashMap::new(),
+            depth_pipelines: FxHashMap::default(),
             draw_params: buffer(
                 device,
                 "meshlet draw params",
@@ -229,7 +229,7 @@ impl MeshletGpu {
             chunks: buffer(device, "meshlet cull chunks", 0, storage_usage()),
             no_pyramid,
             cull_groups: None,
-            mesh_groups: HashMap::new(),
+            mesh_groups: FxHashMap::default(),
             window: 0,
             frame: Vec::new(),
             max_binding,
@@ -313,8 +313,8 @@ impl MeshletGpu {
 
         let max_binding = self.max_binding;
         let pools = self.pools.get_or_insert_with(|| Pools {
-            entries: HashMap::new(),
-            slots: HashMap::new(),
+            entries: FxHashMap::default(),
+            slots: FxHashMap::default(),
             meshes: crate::gpu::ranges::GrowableSlab::new(
                 device,
                 "meshlet meshes",

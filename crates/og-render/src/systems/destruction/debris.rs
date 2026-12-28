@@ -29,7 +29,7 @@
 use crate::RenderScene;
 use crate::deferred::Deferred;
 use glam::{Mat4, Quat, Vec3};
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod hits;
@@ -279,8 +279,8 @@ pub(crate) fn moving(scene: &RenderScene) -> bool {
 
 /// Each debris instance of `scene` by its index: its piece's index in
 /// [`RenderScene::debris`] and the piece-to-mesh transform.
-pub(crate) fn instances(scene: &RenderScene) -> HashMap<u32, (usize, Mat4)> {
-    let mut out = HashMap::new();
+pub(crate) fn instances(scene: &RenderScene) -> FxHashMap<u32, (usize, Mat4)> {
+    let mut out = FxHashMap::default();
     for (p, d) in scene.objects.debris.iter().enumerate() {
         for &(i, local) in &d.instances {
             out.insert(i, (p, local));
@@ -371,7 +371,7 @@ type DebrisBindCache = std::cell::RefCell<crate::gpu::bind_cache::SingleBindCach
 pub(crate) struct DebrisLayer {
     gpu: Option<Gpu>,
     /// By piece id, with the tick it was last stepped to.
-    slots: HashMap<u64, (u32, u64)>,
+    slots: FxHashMap<u64, (u32, u64)>,
     free: Vec<u32>,
     /// Slots in use or freed: the bodies the kernel steps.
     count: u32,
@@ -533,7 +533,7 @@ impl DebrisLayer {
             }
         }
         // Slots: the pieces gone give theirs back, new ones take one.
-        let live: HashMap<u64, usize> = scene
+        let live: FxHashMap<u64, usize> = scene
             .objects
             .debris
             .iter()

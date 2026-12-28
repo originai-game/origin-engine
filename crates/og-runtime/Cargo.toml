@@ -20,6 +20,7 @@ og-probe = { path = "../og-probe", default-features = false }
 og-bundle = { path = "../og-bundle" }
 miniz_oxide = "0.9"
 glam = { workspace = true }
+rustc-hash = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # Shortest float formatting (serde_json's own): a system call's time payload.

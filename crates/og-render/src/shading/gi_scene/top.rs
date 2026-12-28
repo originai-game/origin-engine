@@ -75,7 +75,7 @@ impl Hasher for Itself {
     }
 }
 
-type ByKey<V> = HashMap<u64, V, BuildHasherDefault<Itself>>;
+type ByKey<V> = std::collections::HashMap<u64, V, BuildHasherDefault<Itself>>;
 
 /// The tree of what stands.
 struct Standing {
@@ -192,7 +192,7 @@ impl GiScene {
     /// levels all have their slots. `before`: the objects it was over.
     pub(super) fn lay_top(&mut self, before: &[Placed]) {
         let n = self.last_placed.len();
-        let ages: HashMap<u64, u32> = (before.iter().map(key))
+        let ages: FxHashMap<u64, u32> = (before.iter().map(key))
             .zip(self.top.age.iter().copied())
             .collect();
         self.top.objects = n - self.standing.min(n);
@@ -613,7 +613,7 @@ mod tests {
         let truck = |frame: usize| at(-500.0 - frame as f32, 7.0);
         let crate_at = |frame: usize| at(-20.0, if frame < 100 { 9.0 } else { 90.0 });
         let mut standing = ground(0);
-        let mut slots = HashSet::new();
+        let mut slots = FxHashSet::default();
         let mut kept = 0;
         for frame in 0..400 {
             let objects = [truck(frame), crate_at(frame)];

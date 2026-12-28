@@ -15,7 +15,7 @@ pub(super) struct PrepareShadowInputsInputs<'a> {
     pub sorted_changed: Option<&'a [u32]>,
     pub transforms: &'a [instances::GpuTransform],
     pub spheres: &'a [(Vec3, f32)],
-    pub debris_instances: &'a HashMap<u32, (usize, Mat4)>,
+    pub debris_instances: &'a FxHashMap<u32, (usize, Mat4)>,
 }
 
 /// The foliage the wind moves this frame: a model that takes none of it

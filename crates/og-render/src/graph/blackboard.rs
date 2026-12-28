@@ -2,7 +2,7 @@
 //! `draw_frame.rs` orchestrator across modular render node stages.
 
 use super::*;
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 /// Stage 1 outputs: batches, crowds, skinned culling, camera, reflections,
 /// and secondary view/probe culling plans.
@@ -22,7 +22,7 @@ pub(super) struct ScenePrepBoard {
     pub sorted_still: bool,
     pub objects_moved: bool,
     pub sorted_content: u64,
-    pub debris_instances: HashMap<u32, (usize, Mat4)>,
+    pub debris_instances: FxHashMap<u32, (usize, Mat4)>,
     pub debris_saved_spheres: Vec<(u32, (Vec3, f32))>,
     pub crowd_frame: crate::crowd::CrowdFrame,
     pub crowd_previous: Option<u32>,

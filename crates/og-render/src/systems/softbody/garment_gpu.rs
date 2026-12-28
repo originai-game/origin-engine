@@ -3,7 +3,8 @@
 
 use crate::visual_sim::{Topology, VisualMesh, VisualPipelines};
 use crate::{Deferred, GarmentDeformation, GarmentTopology};
-use std::{collections::HashMap, sync::Arc};
+use rustc_hash::FxHashMap;
+use std::sync::Arc;
 
 pub(crate) const WGSL: &str = wgsl!("garment.wgsl");
 
@@ -142,7 +143,7 @@ impl Pipelines {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut crate::Encoder,
-        cache: &mut HashMap<(u64, usize), Mesh>,
+        cache: &mut FxHashMap<(u64, usize), Mesh>,
         scene: &crate::RenderScene,
         draws: &[(u32, u32)],
         output: &wgpu::TextureView,

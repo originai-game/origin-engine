@@ -44,8 +44,8 @@ impl Shadows {
             shadow_bind_group,
             shadow_layouts,
             shadow_shader,
-            shadow_pipelines: HashMap::new(),
-            compact_shadow_pipelines: HashMap::new(),
+            shadow_pipelines: FxHashMap::default(),
+            compact_shadow_pipelines: FxHashMap::default(),
             shadow_cache: Default::default(),
             cascade_directions: Default::default(),
             cascade_guards: Default::default(),
@@ -103,7 +103,7 @@ impl InstanceRecords {
             origins_scratch: Vec::new(),
             skinned_buffer,
             skinned_upload: upload::DirtyUpload::default(),
-            skinned_clip_boxes: HashMap::new(),
+            skinned_clip_boxes: FxHashMap::default(),
             skinned_scratch: Default::default(),
             palette: skin::GpuPalette::new(),
             previous_sway: Vec::new(),
@@ -317,9 +317,9 @@ impl LitPipelines {
             pbr_layout,
             pbr_skinned_layout,
             pbr_shader,
-            pbr_pipelines: HashMap::new(),
+            pbr_pipelines: FxHashMap::default(),
             plain_effects: false,
-            lean_pipelines: HashMap::new(),
+            lean_pipelines: FxHashMap::default(),
             physical: None,
             packer: None,
             diffusion: None,
@@ -335,8 +335,8 @@ impl PrepassState {
     /// No prepass pipeline yet: each is made at first use.
     pub(super) fn new() -> PrepassState {
         PrepassState {
-            prepass_pipelines: HashMap::new(),
-            lean_prepass_pipelines: HashMap::new(),
+            prepass_pipelines: FxHashMap::default(),
+            lean_prepass_pipelines: FxHashMap::default(),
             stylise_object: None,
         }
     }
@@ -422,8 +422,8 @@ impl StripState {
             ribbon_pipelines,
             ribbon_pl,
             strip_pl,
-            hook_modules: HashMap::new(),
-            hook_pipelines: HashMap::new(),
+            hook_modules: FxHashMap::default(),
+            hook_pipelines: FxHashMap::default(),
             reactive: Default::default(),
             ribbon_buffer,
             ribbon_sampler,

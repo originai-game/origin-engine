@@ -497,7 +497,7 @@ impl Renderer {
 
 /// Reusable scratch allocations for `build_skinned` so steady-state frames
 /// avoid re-allocating per-frame temporary vectors.
-pub(crate) type SkinnedClipBoxCache = HashMap<(usize, u64, u32, u64), Option<(Vec3, Vec3)>>;
+pub(crate) type SkinnedClipBoxCache = FxHashMap<(usize, u64, u32, u64), Option<(Vec3, Vec3)>>;
 
 #[derive(Default)]
 pub(crate) struct SkinnedScratch {

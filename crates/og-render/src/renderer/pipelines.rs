@@ -849,10 +849,10 @@ pub(crate) fn meshlet_shadow_pipeline(
 pub(crate) struct PrepassState {
     /// Prepass pipelines by (side, skinned, discard).
     pub(crate) prepass_pipelines:
-        HashMap<(Faces, bool, bool), pipeline_features::Variants<Deferred<wgpu::RenderPipeline>>>,
+        FxHashMap<(Faces, bool, bool), pipeline_features::Variants<Deferred<wgpu::RenderPipeline>>>,
     /// Their prepass pipelines by (side, dissolve, compact).
     pub(crate) lean_prepass_pipelines:
-        HashMap<(Faces, bool, bool), pipeline_features::Variants<Deferred<wgpu::RenderPipeline>>>,
+        FxHashMap<(Faces, bool, bool), pipeline_features::Variants<Deferred<wgpu::RenderPipeline>>>,
     /// Stylise's object pass, made the first frame a pattern is laid in
     /// object space (`stylise_object.rs`).
     pub(crate) stylise_object: Option<stylise_object::ObjectPass>,
@@ -867,14 +867,14 @@ pub(crate) struct LitPipelines {
     /// Parsed when the first lit pipeline is made (deferred.rs).
     pub(crate) pbr_shader: deferred::Module,
     pub(crate) pbr_pipelines:
-        HashMap<PbrKey, pipeline_features::Variants<Deferred<wgpu::RenderPipeline>>>,
+        FxHashMap<PbrKey, pipeline_features::Variants<Deferred<wgpu::RenderPipeline>>>,
     /// Whether the last frame prepared drew every batch with the effect
     /// shader (screen-space AO or GI, decals: `prepare_frame_pipelines`):
     /// the variant [`Renderer::warm`] makes for plain materials.
     pub(crate) plain_effects: bool,
     /// The lean lit pipelines of plain materials, made at first use.
     pub(crate) lean_pipelines:
-        HashMap<LeanKey, pipeline_features::Variants<Deferred<wgpu::RenderPipeline>>>,
+        FxHashMap<LeanKey, pipeline_features::Variants<Deferred<wgpu::RenderPipeline>>>,
     /// The physical lit pipelines, made when a scene first draws a physical
     /// material (`physical.rs`).
     pub(crate) physical: Option<physical::PhysicalPipelines>,

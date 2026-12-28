@@ -203,22 +203,22 @@ pub(crate) struct SceneCache {
     /// The shadow shader with each of them.
     pub(crate) shadow_shaders: Vec<wgpu::ShaderModule>,
     /// Their lit pipelines.
-    pub(crate) hook_pipelines: HashMap<HookKey, Deferred<wgpu::RenderPipeline>>,
+    pub(crate) hook_pipelines: FxHashMap<HookKey, Deferred<wgpu::RenderPipeline>>,
     /// Their shadow and prepass pipelines by (shader, side, skinned), the
     /// prepass's by `Batch::own_weather` too.
     pub(crate) hook_shadow_pipelines:
-        HashMap<(usize, Faces, bool, bool), Deferred<wgpu::RenderPipeline>>,
+        FxHashMap<(usize, Faces, bool, bool), Deferred<wgpu::RenderPipeline>>,
     pub(crate) hook_prepass_pipelines:
-        HashMap<(usize, Faces, bool, bool), crate::pipeline_features::RenderVariants>,
+        FxHashMap<(usize, Faces, bool, bool), crate::pipeline_features::RenderVariants>,
     pub(crate) surface_prepass_pipelines:
-        HashMap<(Option<usize>, Faces, bool, bool), crate::pipeline_features::RenderVariants>,
-    pub(crate) garments: HashMap<(u64, usize), crate::garment_gpu::Mesh>,
+        FxHashMap<(Option<usize>, Faces, bool, bool), crate::pipeline_features::RenderVariants>,
+    pub(crate) garments: FxHashMap<(u64, usize), crate::garment_gpu::Mesh>,
     /// The physical lit shader with a material shader, made when a physical
     /// material first uses it, and its pipelines.
-    pub(crate) physical_shaders: HashMap<usize, wgpu::ShaderModule>,
-    pub(crate) physical_hook_pipelines: HashMap<PhysicalHookKey, Deferred<wgpu::RenderPipeline>>,
+    pub(crate) physical_shaders: FxHashMap<usize, wgpu::ShaderModule>,
+    pub(crate) physical_hook_pipelines: FxHashMap<PhysicalHookKey, Deferred<wgpu::RenderPipeline>>,
     /// Physical materials' packed maps, shared by materials with the same maps.
-    pub(crate) packs: HashMap<physical::PackKey, wgpu::TextureView>,
+    pub(crate) packs: FxHashMap<physical::PackKey, wgpu::TextureView>,
     pub(crate) textures: Vec<GpuTexture>,
     /// The scene's revision of each texture when it was uploaded.
     pub(crate) texture_revisions: Vec<u64>,
@@ -750,10 +750,10 @@ pub(crate) struct Shadows {
     /// Shadow layouts: plain, with the material (dissolve), skinned.
     pub(crate) shadow_layouts: [wgpu::PipelineLayout; 3],
     pub(crate) shadow_shader: deferred::Module,
-    pub(crate) shadow_pipelines: HashMap<ShadowKey, Deferred<wgpu::RenderPipeline>>,
+    pub(crate) shadow_pipelines: FxHashMap<ShadowKey, Deferred<wgpu::RenderPipeline>>,
     /// The shadow pipelines of compact casters (lean, from the compact
     /// vertices) by side.
-    pub(crate) compact_shadow_pipelines: HashMap<Faces, Deferred<wgpu::RenderPipeline>>,
+    pub(crate) compact_shadow_pipelines: FxHashMap<Faces, Deferred<wgpu::RenderPipeline>>,
     /// What the shadow views keep from frame to frame (`shadow_cache.rs`),
     /// and per shadow slot the texture a view's static casters are kept
     /// in while dynamic ones are drawn over it (`shadow_keep.rs`), with
@@ -929,10 +929,10 @@ pub(crate) struct StripState {
     pub(crate) ribbon_pipelines: [Sampled<wgpu::RenderPipeline>; 6],
     pub(crate) ribbon_pl: wgpu::PipelineLayout,
     pub(crate) strip_pl: Option<wgpu::PipelineLayout>,
-    pub(crate) hook_modules: HashMap<usize, wgpu::ShaderModule>,
+    pub(crate) hook_modules: FxHashMap<usize, wgpu::ShaderModule>,
     /// Hooked strip pipelines keyed by `(points, look, samples, hook, shadow_filter_index)`.
     pub(crate) hook_pipelines:
-        HashMap<(bool, ribbons::StripLook, u32, usize, usize), Deferred<wgpu::RenderPipeline>>,
+        FxHashMap<(bool, ribbons::StripLook, u32, usize, usize), Deferred<wgpu::RenderPipeline>>,
     /// Their marks in the reactive target (post/reactive.rs), keyed by
     /// `(points, look, hook)`.
     pub(crate) reactive:
@@ -1112,7 +1112,7 @@ pub(crate) struct WorldRenderers {
 /// WGSL source (hash bucket + `Arc<str>` equality), surviving `reset_scene()`.
 #[derive(Default)]
 pub(crate) struct ShaderModuleCache {
-    entries: HashMap<u64, Vec<(std::sync::Arc<str>, wgpu::ShaderModule)>>,
+    entries: FxHashMap<u64, Vec<(std::sync::Arc<str>, wgpu::ShaderModule)>>,
     order: std::collections::VecDeque<(u64, std::sync::Arc<str>)>,
 }
 

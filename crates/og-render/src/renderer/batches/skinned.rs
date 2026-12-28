@@ -171,7 +171,7 @@ impl Renderer {
             self.rw.instances.skinned_clip_boxes.clear();
         }
         let mut pre_skin: Vec<crate::mesh::pre_skin::PreSkinJob> = Vec::new();
-        let mut pre_skin_cache = std::collections::HashMap::new();
+        let mut pre_skin_cache = rustc_hash::FxHashMap::default();
         let mut pending_garments: Vec<(usize, u32, usize)> = Vec::new();
         let mut pending_pre_skin_refs: Vec<(usize, usize)> = Vec::new();
         let mut reserved_gpu_slots: usize = 0;
