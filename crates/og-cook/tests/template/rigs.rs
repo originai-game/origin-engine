@@ -1,6 +1,39 @@
 use super::*;
 
 #[test]
+fn graph_checks_rest_ancestors_before_directly_mixing_clips() {
+    let root = crate::temp::TempDir::new("graph-rest");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    let rig = |name: &str, x: f32| {
+        let scene = serde_json::json!({"asset":{"version":"2.0"}, "scene":0,
+            "scenes":[{"nodes":[0]}], "nodes":[{"name":"arm","children":[1],"translation":[x,0,0]}, {"name":"hand"}]});
+        std::fs::write(root.join(format!("assets/{name}.gltf")), scene.to_string()).unwrap();
+    };
+    for name in ["a", "b"] {
+        rig(name, 0.);
+        std::fs::write(root.join(format!("content/{name}.ts")), r#"import {file} from '@origingame/engine/author';
+            export default file.import({kind:'model',source:'assets/NAME.gltf',animation:{clips:[{name:'reach',channels:[{node:'hand',path:'translation',keys:[{time:0,values:[1,0,0]},{time:1,values:[2,0,0]}]}]}]}});"#.replace("NAME", name)).unwrap();
+    }
+    std::fs::write(root.join("content/pair.ts"), r#"import {file,ref} from '@origingame/engine/author';
+        export default file.animgraph({bindings:[{name:'a',source:ref('base/a'),clip:'reach'},{name:'b',source:ref('base/b'),clip:'reach'}],
+          motions:{a:{kind:'clip',clip:'a'},b:{kind:'clip',clip:'b'}},layers:[{name:'body',entry:'a',states:[{name:'a',motion:'a'},{name:'b',motion:'b'}]}]});"#).unwrap();
+    rig("b", 0.000009);
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    rig("b", 0.000011);
+    let errors = cook_project(&root, &CookOptions::default())
+        .unwrap()
+        .errors()
+        .join(" ");
+    assert!(
+        errors.contains("'arm'") && errors.contains("animation.libraries"),
+        "{errors}"
+    );
+}
+
+#[test]
 fn humanoid_roles_survive_node_reordering_and_yield_to_explicit_bones() {
     use og_anim::cooked::BundleAnim;
     let root = crate::temp::TempDir::new("humanoid-roles");
