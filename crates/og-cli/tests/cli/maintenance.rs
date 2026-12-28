@@ -470,6 +470,7 @@ fn a_short_api_page_names_every_field_it_leaves_out() {
         "file:look",
         "file:terrain",
         "file:model",
+        "file:project",
         "og.RenderSettings",
     ] {
         let whole = show(&[name, "--all"]);
@@ -491,4 +492,13 @@ fn a_short_api_page_names_every_field_it_leaves_out() {
         let last = fields.last().unwrap();
         assert!(show(&[&format!("{name}/{last}")]).contains(last.as_str()));
     }
+    let project = show(&["file:project"]);
+    assert!(
+        project
+            .lines()
+            .take(60)
+            .any(|l| l.contains("scenes:") && l.contains("ref("))
+    );
+    assert!(show(&["creation"]).len() < 8000);
+    assert!(show(&["creation/genre"]).contains("open-world"));
 }

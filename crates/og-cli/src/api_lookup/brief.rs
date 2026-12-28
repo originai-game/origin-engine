@@ -413,11 +413,41 @@ fn parse(body: &str) -> Entry {
     entry
 }
 
-/// The lists of a data block whose rows say what each is: a command's steps.
+/// The creator's choices and a command's steps, from their full catalogues.
 fn listed(parts: &mut Vec<Part>, json: &str) {
     let Ok(serde_json::Value::Object(lists)) = serde_json::from_str(json) else {
         return;
     };
+    if let Some(options) = lists.get("options").and_then(|v| v.as_object()) {
+        for (name, rows) in options {
+            let Some(rows) = rows.as_array() else {
+                continue;
+            };
+            let fields = rows
+                .iter()
+                .filter_map(|row| {
+                    let id = row["id"].as_str()?;
+                    let label = row["label"]["en"].as_str()?;
+                    Some(Field {
+                        name: id.to_owned(),
+                        line: format!("  {id}: {label}"),
+                        doc: row["description"]["en"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                    })
+                })
+                .collect::<Vec<_>>();
+            if !fields.is_empty() {
+                parts.push(Part {
+                    name: name.clone(),
+                    head: format!("--{name}"),
+                    fields,
+                    is: Is::Fields,
+                });
+            }
+        }
+    }
     for (name, rows) in lists {
         let fields: Option<Vec<_>> = rows.as_array().and_then(|rows| {
             let field = |row: &serde_json::Value| {
