@@ -131,14 +131,17 @@ fn drawn_with(options: Value, resource: Option<(&str, Value)>) -> (Look, RenderD
 
 /// [`drawn`] by a game that starts with `start`, as a host defers it.
 fn drawn_after(options: Value, start: impl FnOnce(u32)) -> (Look, RenderDesc) {
-    drawn_from(NoAssets, options, start)
+    drawn_from(NoAssets, options, start, |_| true)
 }
 
-/// [`drawn_after`] with the files `assets` reads.
+/// [`drawn_after`] with the files `assets` reads, once a frame is as `shown`
+/// asks: a model is decoded by threads every engine of the process shares, in
+/// their own time on a busy machine.
 fn drawn_from(
     assets: impl Hooks + 'static,
     options: Value,
     start: impl FnOnce(u32),
+    shown: impl Fn(&Look) -> bool,
 ) -> (Look, RenderDesc) {
     set_hooks(Rc::new(assets));
     og_host_begin_bundle();
@@ -147,7 +150,13 @@ fn drawn_from(
     start(engine);
     let look = Rc::new(RefCell::new(None));
     set_render_backend(engine, Some(Box::new(Recorder(look.clone())))).unwrap();
-    for _ in 0..2 {
+    for frame in 0..60_000 {
+        if frame >= 2 {
+            if look.borrow().as_ref().is_some_and(&shown) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         let answer = og_engine_frame(engine, 1000.0 / 60.0);
         assert!(answer.ok, "{answer:?}");
     }
@@ -359,15 +368,21 @@ fn a_grown_plant_sways_in_a_lifelike_3d_world_and_nothing_else_does_until_asked(
     assert!(cooked.ok(), "{:?}", cooked.errors());
     let sway = |profile: &str, model: &str, fields: Value, style: Option<(&str, Value)>| {
         let options = json!({ "root": root, "project": { "profile": profile } });
-        let (look, _) = drawn_from(super::fetched::Fetched::default(), options, |engine| {
-            if let Some((name, fields)) = style {
-                og_engine_write_resource(engine, name.into(), &wire(fields)).unwrap();
-            }
-            let mut fields = fields;
-            fields["asset"] = json!(og_load_gltf(engine, format!("base/{model}"), None).unwrap());
-            let e = og_world_spawn(engine, Some(&wire(json!({})))).unwrap() as f64;
-            og_world_insert(engine, e, "og.Model".into(), Some(&wire(fields))).unwrap();
-        });
+        let (look, _) = drawn_from(
+            super::fetched::Fetched::default(),
+            options,
+            |engine| {
+                if let Some((name, fields)) = style {
+                    og_engine_write_resource(engine, name.into(), &wire(fields)).unwrap();
+                }
+                let mut fields = fields;
+                fields["asset"] =
+                    json!(og_load_gltf(engine, format!("base/{model}"), None).unwrap());
+                let e = og_world_spawn(engine, Some(&wire(json!({})))).unwrap() as f64;
+                og_world_insert(engine, e, "og.Model".into(), Some(&wire(fields))).unwrap();
+            },
+            |look| !look.sways.is_empty(),
+        );
         assert!(!look.sways.is_empty(), "{model} is drawn");
         assert!(look.sways.iter().all(|&s| s == look.sways[0]));
         look.sways[0]
