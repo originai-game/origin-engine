@@ -60,6 +60,8 @@ struct PhysicalOut {
   @location(10) @interpolate(flat, either) volume_id: u32,
   // pbr.wgsl VertexOut's.
   @location(11) @interpolate(flat, either) moves: u32,
+  // pbr.wgsl `wheels_reach`.
+  @location(12) reach: f32,
 };
 
 fn physical_vertex(model: mat4x4<f32>, v: VertexIn) -> PhysicalOut {
@@ -82,10 +84,11 @@ fn physical_vertex(model: mat4x4<f32>, v: VertexIn) -> PhysicalOut {
 @vertex
 fn vs_physical(@builtin(instance_index) instance: u32, v: VertexIn, i: InstanceIn, k: InstanceFxIn) -> PhysicalOut {
   var p = physical_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), v);
-  let worn = worn_vertex(k.look, p.world_pos.y, p.tangent.w, false, metre_step(i.m0));
+  let worn = worn_vertex(k.look, p.world_pos, p.normal, p.tangent.w, false, metre_step(i.m0));
   p.look = worn.look;
   p.tangent.w = worn.hand;
   p.moves = worn.moves;
+  p.reach = worn.reach;
   p.local_pos = sheet_place(k.look, v, p.local_pos);
   p.volume_id = instance * 2u + 1u;
   return p;
@@ -105,10 +108,11 @@ fn vs_physical_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedIn
     mv = morph_vertex(v, vi, i);
   }
   var p = physical_vertex(model, mv);
-  let worn = worn_vertex(i.look, p.world_pos.y, p.tangent.w, true, rest_step(i.look, i.m0, i.palette.x));
+  let worn = worn_vertex(i.look, p.world_pos, p.normal, p.tangent.w, true, rest_step(i.look, i.m0, i.palette.x));
   p.look = worn.look;
   p.tangent.w = worn.hand;
   p.moves = worn.moves;
+  p.reach = worn.reach;
   p.local_pos = worn_at(i.look, v.position, p.local_pos);
   p.volume_id = u32(i.morph0.w) * 2u;
   return p;
@@ -1026,7 +1030,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   // The decals' normal maps over the surface's own (apply_decals).
   n = decal_shading_normal(n, decal_normal, decal_coverage);
   s = material_wear(s, in.uv, geo_n, in.world_pos, length(fwidthFine(in.world_pos)));
-  wear_own(in.look, in.tangent.w, in.moves, in.local_pos);
+  wear_own(in.look, in.tangent.w, in.moves, in.reach, in.local_pos);
   // (Its relief as pbr_fs.wgsl surface_cavity's.)
   var cavity = 0.5;
   if (material.flags.y >= 0.0 && weather_reaches(material.uv[3].w)) {

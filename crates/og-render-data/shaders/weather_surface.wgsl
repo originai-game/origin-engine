@@ -67,6 +67,15 @@ var<private> weather_own: f32 = -1.0;
 var<private> weather_own_lies: vec2<f32>;
 var<private> weather_own_mud: vec2<f32>;
 var<private> weather_own_at: vec3<f32>;
+// What its wheels throw there (pbr.wgsl `wheels_reach`): 1 and over the share
+// of the most, 0 for a thing without any.
+var<private> weather_own_reach: f32;
+
+// The share of a thing's mud that lies where its wheels' reach is `reach`: all
+// of it on one without.
+fn weather_thrown(reach: f32) -> f32 {
+  return select(1.0, clamp(reach - 1.0, 0.0, 1.0), reach > 0.5);
+}
 
 fn weather_wear(wet: f32, lies: vec2<f32>, mud: vec2<f32>, local: vec3<f32>) {
   weather_own = wet;
@@ -80,7 +89,7 @@ fn weather_wear(wet: f32, lies: vec2<f32>, mud: vec2<f32>, local: vec3<f32>) {
 // metres under the fragment. Cloth and hide draw the water up a little
 // raggedly: the line is a band a hand high.
 fn weather_carry(rain: f32, dipped: f32, above: f32, lies: vec2<f32>, mud: vec2<f32>, local: vec3<f32>) {
-  weather_wear(rain, lies, mud, local);
+  weather_wear(rain, lies, vec2<f32>(mud.x * weather_thrown(weather_own_reach), mud.y), local);
   if (dipped > rain) {
     let ragged = (weather_fbm(weather_own_at.xz * 5.0 + 3.0) - 0.5) * 0.16;
     weather_own = mix(rain, dipped, 1.0 - smoothstep(-0.03, 0.06, above + ragged));
@@ -394,6 +403,10 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     patches = 4.0;
   }
   let up = clamp(geo.y, 0.0, 1.0);
+  // What a car carries while none falls its own wheels threw: it lies where they
+  // throw it, whichever way that faces.
+  let threw = own && weather_own_reach > 0.5;
+  let thrown = weather_thrown(weather_own_reach);
   // Its own snow has lain for weeks: the noon sun has melted it back on the
   // side it shines on.
   if (kept > 0.0) {
@@ -423,7 +436,9 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     // (On what moves the film alone: a layer of it would be shed.)
     var sand = no_deposit(o.s, o.n);
     if (!own) { sand = sand_layer(o.s, o.n, geo, p, dust, up, low, cover, footprint); }
-    let film = dust * (0.45 + 0.4 * up) * mix(0.7, 1.3, cover) * (1.0 - 0.6 * max(-geo.y, 0.0));
+    var lands = 0.45 + 0.4 * up;
+    if (threw) { lands = mix(0.12 + 0.75 * thrown, lands, min(4.0 * frame.weather_dust.w, 1.0)); }
+    let film = dust * lands * mix(0.7, 1.3, cover) * (1.0 - 0.6 * max(-geo.y, 0.0));
     let d = max(sand.cover, film);
     // The bare metal between the grains is scattered too: fully rough
     // where a film lies, its share (metallic, f0) the grains' cover.
@@ -473,7 +488,9 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     // is most level, and stays where it fell on it.
     if (w.z > 0.0) {
       let clumps = 0.5 + 1.8 * (weather_fbm(q * 14.0) * 0.6 + weather_noise(q * 47.0 + 3.0) * 0.4 - 0.5) * (1.0 - smoothstep(0.008, 0.03, footprint));
-      snow = 0.92 * smoothstep(clumps - 0.2, clumps + 0.2, 1.4 * w.z * smoothstep(0.25, 0.95, up) - 0.1);
+      var lands = smoothstep(0.25, 0.95, up);
+      if (threw) { lands = mix(0.8 * thrown, lands, min(4.0 * frame.weather.z, 1.0)); }
+      snow = 0.92 * smoothstep(clumps - 0.2, clumps + 0.2, 1.4 * w.z * lands - 0.1);
     }
   } else if (w.z > 0.0 && standing < -0.5) {
     snow = 0.7 * w.z * smoothstep(0.25, 1.0, up);

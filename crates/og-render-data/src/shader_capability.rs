@@ -88,6 +88,8 @@ struct Weathered {
 override OG_WORN: bool = false;
 fn weather_wear(wet: f32, lies: vec2<f32>, mud: vec2<f32>, local: vec3<f32>) {}
 fn weather_carry(rain: f32, dipped: f32, above: f32, lies: vec2<f32>, mud: vec2<f32>, local: vec3<f32>) {}
+var<private> weather_own_reach: f32;
+fn weather_thrown(reach: f32) -> f32 { return 1.0; }
 fn weather_coat(coat: vec2<f32>, hides: f32) -> vec2<f32> { return coat; }
 fn weather_mud(amount: f32, above: f32) -> f32 { return 0.0; }
 fn weather_reaches(amount: f32) -> bool { return false; }

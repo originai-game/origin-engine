@@ -104,7 +104,8 @@ struct VertexOut {
   @location(9) @interpolate(flat, either) oit_key: vec2<u32>,
   // A seasonal leaf's autumn colour (foliage_season.wgsl
   // `season_leaf_color`: rgb, and a, how far it replaces the leaf's own;
-  // zero: its own), set by the meshlet path's foliage.
+  // zero: its own), set by the meshlet path's foliage. Of a thing with a record
+  // of its own weather, r is how much its wheels throw there (`wheels_reach`).
   @location(10) season: vec4<f32>,
   // What its tree's crown hides (foliage_canopy.wgsl `meshlet_crown`; 0:
   // none, every surface but a tree's): x of the light around it, y of the
@@ -153,15 +154,53 @@ fn step_metres(step: u32) -> f32 {
 }
 
 // What the weather and the water left on the things that move
-// (scene/environment.rs `Worn`), two texels each, read by the vertex stage
+// (scene/environment.rs `Worn`), WORN_TEXELS each, read by the vertex stage
 // alone: `look_worn` names a thing's.
 @group(0) @binding(5) var worn_things: texture_2d<f32>;
+
+const WORN_TEXELS: u32 = 5u;
 
 struct WornVertex {
   look: vec4<u32>,
   hand: f32,
   moves: u32,
+  reach: f32,
 };
+
+// Texel `i` of record `k` (from 1).
+fn worn_texel(k: u32, i: u32) -> vec4<f32> {
+  return textureLoad(worn_things, data_at(WORN_TEXELS * (k - 1u) + i), 0);
+}
+
+// How much of what the wheels of record `k`'s thing throw comes down at `p`,
+// on a face turned to `n`: 1 and over the share of the most, 0 for a thing
+// without wheels, all of which is as dirty. A wheel throws back and up: over
+// its arch, then along the flank behind it in a band that rises and thins. The
+// air a car drags along draws the rest in over its tail, less the higher. Its
+// nose, its top and the flanks over the wheels take only what hangs in the air.
+fn wheels_reach(k: u32, p: vec3<f32>, n: vec3<f32>) -> f32 {
+  let up = worn_texel(k, 4u);
+  if (up.w <= 0.0) { return 0.0; }
+  let rear = worn_texel(k, 2u);
+  let ahead = worn_texel(k, 3u);
+  let d = p - rear.xyz;
+  let z = dot(d, ahead.xyz);
+  let y = dot(d, up.xyz) / up.w;
+  let side = abs(dot(d, cross(up.xyz, ahead.xyz)));
+  // (Of a wheel's width in from the track's edge, and out from there.)
+  let out = smoothstep(0.45, 0.9, side / max(ahead.w, 0.1));
+  var thrown = 0.0;
+  for (var axle = 0; axle < 2; axle++) {
+    let back = (f32(axle) * rear.w - z) / up.w;
+    let arch = 0.75 * (1.0 - smoothstep(1.1, 2.0, length(vec2<f32>(back, y))));
+    let high = 0.5 + 0.3 * max(back, 0.0);
+    let band = smoothstep(-0.2, 1.0, back) * exp(-0.14 * max(back - 1.0, 0.0)) * (1.0 - smoothstep(high - 0.8, high + 1.0, y));
+    thrown = max(thrown, out * max(arch, band));
+  }
+  let sill = 0.8 * (1.0 - smoothstep(-0.9, 0.3, y));
+  let tail = smoothstep(0.2, 0.8, -dot(n, ahead.xyz)) * (1.0 - smoothstep(0.0, 2.0 * up.w, z)) * mix(0.95, 0.3, smoothstep(-0.2, 2.6, y));
+  return 1.0 + max(max(thrown, sill), max(tail, 0.08));
+}
 
 // `x` (over 0) with the sign of `hand`.
 fn signed_as(hand: f32, x: f32) -> f32 {
@@ -177,27 +216,29 @@ fn signed_as(hand: f32, x: f32) -> f32 {
 // where a plant's sway was, how far the mud's line is under the water's (in
 // 32nds of a metre from 128) and over it how wet the mud is. No varying is
 // wider for it.
-fn worn_vertex(look: vec4<u32>, y: f32, hand: f32, moves: bool, step: u32) -> WornVertex {
+fn worn_vertex(look: vec4<u32>, at: vec3<f32>, n: vec3<f32>, hand: f32, moves: bool, step: u32) -> WornVertex {
   let k = look_worn(look);
-  if (!OG_WORN || k == 0u) { return WornVertex(look, hand, u32(moves)); }
-  let wet = textureLoad(worn_things, data_at(2u * k - 2u), 0);
-  let lies = saturate(textureLoad(worn_things, data_at(2u * k - 1u), 0));
+  if (!OG_WORN || k == 0u) { return WornVertex(look, hand, u32(moves), 0.0); }
+  let wet = worn_texel(k, 0u);
+  let lies = saturate(worn_texel(k, 1u));
   var o: WornVertex;
   let mud = (u32(clamp((wet.z - wet.w) * 32.0 + 128.5, 0.0, 255.0)) << 16u) | (u32(lies.w * 127.0 + 0.5) << 25u);
   o.look = vec4<u32>((look.x & 0x100ffffu) | mud, look.y, (look.zw & vec2<u32>(0xffffffu)) | vec2<u32>(u32(saturate(wet.x) * 254.0 + 1.5) << 24u, u32(saturate(wet.y) * 255.0 + 0.5) << 24u));
-  o.hand = signed_as(hand, clamp(y - wet.z, -1000.0, 1000.0) + 1024.0);
+  o.hand = signed_as(hand, clamp(at.y - wet.z, -1000.0, 1000.0) + 1024.0);
   o.moves = u32(moves) | (step << 1u) | (u32(lies.x * 255.0 + 0.5) << 8u) | (u32(lies.y * 255.0 + 0.5) << 16u) | (u32(lies.z * 255.0 + 0.5) << 24u);
+  o.reach = wheels_reach(k, at, n);
   return o;
 }
 
 // A fragment's own weather, before the place's (weather_surface.wgsl
 // `weather_carry`).
-fn wear_own(look: vec4<u32>, hand: f32, moves: u32, local: vec3<f32>) {
+fn wear_own(look: vec4<u32>, hand: f32, moves: u32, reach: f32, local: vec3<f32>) {
   let rain = look.z >> 24u;
   if (!OG_WORN || rain == 0u) { return; }
   let lies = vec2<f32>(vec2<u32>(moves >> 8u, moves >> 16u) & vec2<u32>(255u)) / 255.0;
   let above = abs(hand) - 1024.0;
   let mud = weather_mud(f32(moves >> 24u) / 255.0, above + (f32((look.x >> 16u) & 255u) - 128.0) / 32.0);
+  weather_own_reach = reach;
   weather_carry(f32(rain - 1u) / 254.0, f32(look.w >> 24u) / 255.0, above, lies, vec2<f32>(mud, f32(look.x >> 25u) / 127.0), local * step_metres((moves >> 1u) & 127u));
 }
 
@@ -215,10 +256,11 @@ fn worn_prepass(p_in: PrepassOut, look: vec4<u32>, step: u32) -> PrepassOut {
     p.tangent.w = signed_as(p.tangent.w, 1.0);
     return p;
   }
-  let wet = textureLoad(worn_things, data_at(2u * k - 2u), 0);
-  let lies = saturate(textureLoad(worn_things, data_at(2u * k - 1u), 0));
+  let wet = worn_texel(k, 0u);
+  let lies = saturate(worn_texel(k, 1u));
   let damp = saturate(max(wet.x, wet.y * f32(p.world_pos.y < wet.z)));
-  let mud = weather_mud(lies.z, p.world_pos.y - wet.w);
+  let reach = wheels_reach(k, p.world_pos, p.normal);
+  let mud = weather_mud(lies.z, p.world_pos.y - wet.w) * weather_thrown(reach);
   p.tangent.w = signed_as(p.tangent.w, f32(step) * 4.0 + 2.0 + damp * (1.0 - mud) - mud);
   // (Over its seam's share, which nothing with a record has: `look_seam`.)
   p.object |= (u32(lies.x * 127.0 + 0.5) << 9u) | (u32(lies.y * 15.0 + 0.5) << 28u);
@@ -430,10 +472,11 @@ fn lit_vertex(model: mat4x4<f32>, drawn: VertexIn) -> VertexOut {
 @vertex
 fn vs(v: VertexIn, i: InstanceIn, k: InstanceFxIn) -> VertexOut {
   var o = lit_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), v);
-  let worn = worn_vertex(k.look, o.world_pos.y, o.tangent.w, false, metre_step(i.m0));
+  let worn = worn_vertex(k.look, o.world_pos, o.normal, o.tangent.w, false, metre_step(i.m0));
   o.look = worn.look;
   o.tangent.w = worn.hand;
   o.moves = worn.moves;
+  o.season = vec4<f32>(worn.reach, 0.0, 0.0, 0.0);
   o.local_pos = sheet_place(k.look, v, o.local_pos);
   return o;
 }
@@ -490,10 +533,11 @@ fn vs_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedInstanceIn,
     mv = morph_vertex(v, vi, i);
   }
   var o = lit_vertex(model, mv);
-  let worn = worn_vertex(i.look, o.world_pos.y, o.tangent.w, true, rest_step(i.look, i.m0, i.palette.x));
+  let worn = worn_vertex(i.look, o.world_pos, o.normal, o.tangent.w, true, rest_step(i.look, i.m0, i.palette.x));
   o.look = worn.look;
   o.tangent.w = worn.hand;
   o.moves = worn.moves;
+  o.season = vec4<f32>(worn.reach, 0.0, 0.0, 0.0);
   o.local_pos = worn_at(i.look, v.position, o.local_pos);
   return o;
 }
