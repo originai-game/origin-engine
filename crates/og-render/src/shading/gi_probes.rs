@@ -1952,7 +1952,7 @@ impl GiProbes {
                 ],
                 misc: [
                     (self.frame % (1 << 24)) as u32,
-                    0,
+                    self.scene.glows as u32,
                     (tile * RADIANCE_TEXELS * ESTIMATOR_WORDS) as u32,
                     self.lit.len() as u32,
                 ],

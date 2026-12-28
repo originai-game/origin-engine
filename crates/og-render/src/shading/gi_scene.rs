@@ -35,7 +35,11 @@
 //!   transform, `(its level's root, two-sided, one past its colours' first
 //!   word in gi_colors.rs's buffer or 0, its level's first triangle)`,
 //!   `(albedo, without the map where it has colours, foliage)`,
-//!   `(emission, 0)`.
+//!   `(emission, how wide it shows where the probes sample it: top.rs glow)`.
+//! - last, the small emitters the probes sample ([`GiScene::glows`]): `(how
+//!   many, the light the brightest left out gives, 0, 0)`, then two each:
+//!   `(its middle, its record)`, `(its outline in its own space, for the
+//!   world's areas)`.
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::collections::{HashMap, HashSet};
@@ -367,6 +371,33 @@ pub(crate) struct Level {
     /// Each triangle's texture coordinates, in the same order; a terrain has
     /// none.
     uvs: Vec<[Vec2; 3]>,
+    /// What it shows from afar ([`outline`]).
+    outline: Vec4,
+}
+
+/// The areas `triangles` show along each axis of their space, and where between
+/// an ellipsoid's (0) and a box's (1) what they show aslant lies
+/// (gi_trace.wgsl `gi_shown`). All 0 where they enclose nothing: from
+/// some side such a sheet shows its back.
+fn outline(triangles: &[[Vec4; 3]]) -> Vec4 {
+    let (mut sum, mut axes, mut aslant, mut area) = (Vec3::ZERO, Vec3::ZERO, 0.0, 0.0);
+    for t in triangles {
+        let [a, b, c] = t.map(Vec4::truncate);
+        // (Twice its area; a closed shape shows half of its faces'.)
+        let n = (b - a).cross(c - a);
+        sum += n;
+        area += n.length();
+        axes += 0.25 * n.abs();
+        let corners = [[1., 1., 1.], [-1., 1., 1.], [1., -1., 1.], [1., 1., -1.]];
+        aslant += (corners.iter())
+            .map(|&w| 0.0625 * n.dot(Vec3::from(w)).abs())
+            .sum::<f32>();
+    }
+    if area <= 0.0 || sum.length() > 1e-3 * area {
+        return Vec4::ZERO;
+    }
+    let (round, square) = (axes.length(), axes.element_sum());
+    axes.extend(((aslant - round) / (square - round).max(1e-12)).clamp(0.0, 1.0))
 }
 
 /// A [`Level`] part way built.
@@ -401,11 +432,12 @@ impl LevelBuild {
             return None;
         }
         let bvh = std::mem::take(&mut self.build.bvh);
-        let triangles = (bvh.order.iter())
+        let triangles: Vec<_> = (bvh.order.iter())
             .map(|&i| self.triangles[i as usize])
             .collect();
         Some(Level {
             bvh,
+            outline: outline(&triangles),
             triangles,
             uvs: Vec::new(),
         })
@@ -444,6 +476,7 @@ impl Level {
             bvh.nodes[i].bounds = bounds;
         }
         Level {
+            outline: outline(&triangles),
             bvh,
             triangles,
             uvs: Vec::new(),
@@ -896,6 +929,8 @@ pub(crate) struct GiScene {
     /// The top level's root (its vec4 index), and the instances placed.
     pub root: usize,
     pub instances: usize,
+    /// Where the list of the emitters the probes sample starts.
+    pub glows: usize,
     /// The instances traced: the objects, then what stands.
     pub last_placed: Vec<Placed>,
     /// How many of the instances to be placed, the last, stand whatever the
