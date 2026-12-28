@@ -283,6 +283,27 @@ fn a_foot_the_animation_puts_down_prints_there_in_place_of_a_stride() {
 }
 
 #[test]
+fn a_track_laid_before_its_ground_is_there_waits_for_it() {
+    for other in [false, true] {
+        let (mut w, p) = world(Physics::default(), 1);
+        if other {
+            floor(&mut w);
+        }
+        let ground = w.spawn((at(0.0, 0.0, 0.0),)).unwrap();
+        let line = [Vec3::new(-10.0, 0.0, 2.0), Vec3::new(-2.0, 0.0, 2.0)];
+        p.lay_track(ground, &line, 0.25, 3500.0).unwrap();
+        run(&mut w, 3);
+        let made = field(&mut w, &p, SNOW);
+        let collider = w.get::<Collider>(made).unwrap();
+        w.despawn(made).unwrap();
+        w.insert(ground, collider).unwrap();
+        run(&mut w, 2);
+        let deep = p.pressed(Vec3::new(-5.0, 0.0, 2.0));
+        assert!((deep - SNOW.depth).abs() < 0.01, "{deep}");
+    }
+}
+
+#[test]
 fn a_laid_track_is_there_before_anything_moves_and_only_where_the_ground_is_soft() {
     let (mut w, p) = world(Physics::default(), 1);
     let ground = field(&mut w, &p, SNOW);
