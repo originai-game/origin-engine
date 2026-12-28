@@ -10,7 +10,7 @@ const crate = (name: string, position: [number, number, number], kind: "fixed" |
   components: {
     "og.Transform": { position },
     "og.RigidBody": { kind },
-    "og.Collider": { shape: "box", size: [0.8, 0.8, 0.8] },
+    "og.Collider": { shape: "box", size: [0.8, 0.8, 0.8] } as const,
   },
 });
 
