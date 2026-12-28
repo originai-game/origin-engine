@@ -24,6 +24,9 @@ JOBS = {
     "thaw": ("snow_03", "2k", "diff", 0.45, (0.40, 0.40, 0.40)),
     "slush": ("brown_mud_03", "2k", "diff", 0.55, (0.135, 0.118, 0.098)),
     "wood": ("forest_leaves_02", "2k", "diffuse", 0.35, (0.098, 0.064, 0.030)),
+    # The road under the trees: broken stone in damp earth, and the strip between the wheels grown over with turf and leaves.
+    "shingle": ("rocky_trail", "2k", "diff", 0.5, (0.142, 0.120, 0.090)),
+    "crown": ("leafy_grass", "2k", "diff", 0.3, (0.098, 0.090, 0.044)),
     # The hillsides, scanned from the air: outcrops in low scrub, and stones in tussock.
     "crag": ("aerial_rocks_04", "2k", "diff", 0.35, (0.105, 0.102, 0.062)),
     # Moraine: stones of every size, scanned from the air, its turf drawn to grey silt.
