@@ -402,7 +402,10 @@ fn composed(g: &mut RenderGraph, cx: &PlanCx) {
                 rh,
                 DEPTH_FORMAT,
                 cfg.samples,
-                wgpu::TextureUsages::RENDER_ATTACHMENT,
+                match msaa {
+                    true => wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    false => ATTACH_BIND,
+                },
             ),
         );
         if msaa {
@@ -415,6 +418,27 @@ fn composed(g: &mut RenderGraph, cx: &PlanCx) {
                     cfg.samples,
                     wgpu::TextureUsages::RENDER_ATTACHMENT,
                 ),
+            );
+        }
+        if has(FramePass::Clouds) && !msaa {
+            let (cw, ch) = crate::clouds::low_size(rw, rh, crate::clouds::MIRROR_TEXEL);
+            g.transient(
+                GraphTarget::ReflectionClouds(k),
+                desc(cw, ch, HDR_FORMAT, 1, ATTACH_BIND),
+            )
+            .transient(
+                GraphTarget::ReflectionCloudsDepth(k),
+                desc(
+                    cw,
+                    ch,
+                    cfg.cloud_depth_format,
+                    1,
+                    wgpu::TextureUsages::RENDER_ATTACHMENT,
+                ),
+            )
+            .transient(
+                GraphTarget::ReflectionCloudsRead(k),
+                desc(cw, ch, wgpu::TextureFormat::R32Float, 1, ATTACH_BIND),
             );
         }
     }

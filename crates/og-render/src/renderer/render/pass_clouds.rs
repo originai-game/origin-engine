@@ -11,7 +11,8 @@
 //! sky's own draw's did, so in a frame with a prepass it reads the frame's view depth
 //! and skips the texels only covered pixels read (`clouds_covered`). Every tier draws it: a device that draws into one
 //! colour target at a time draws each march and resolve twice, once into the colour and once into the depth
-//! (clouds.rs `CloudsDraw`). The live sky's faces, the probes, the mirrors and the views march at their own pixels.
+//! (clouds.rs `CloudsDraw`). A mirror marches its own the same way before it draws its sky (pass_reflection.rs). The
+//! live sky's faces, the probes and the views march at their own pixels.
 
 use super::*;
 
@@ -90,71 +91,6 @@ impl Pass for CloudsPass {
         let quarter_depth = r.graph.view(GraphTarget::CloudsQuarterDepth);
         let (history, history_view) = t.history();
         let (history_depth, history_depth_view) = t.history_depth();
-        // Into the colour and the depth: in one pass with a pipeline that writes both, or one pass a target with a
-        // pipeline for each (clouds.rs `CloudsDraw`).
-        let draw = |cx: &mut EncodeCx<'_, 'f>,
-                    color_view: &wgpu::TextureView,
-                    depth_view: &wgpu::TextureView,
-                    pipelines: &[&wgpu::RenderPipeline],
-                    bind_sky: bool,
-                    group: &wgpu::BindGroup,
-                    label: &str| {
-            // Every pixel is drawn.
-            let attachments = [
-                (
-                    color_view,
-                    wgpu::Color {
-                        r: 0.0,
-                        g: 0.0,
-                        b: 0.0,
-                        a: 1.0,
-                    },
-                ),
-                (
-                    depth_view,
-                    wgpu::Color {
-                        r: 0.0,
-                        g: -1.0,
-                        b: 0.0,
-                        a: 0.0,
-                    },
-                ),
-            ]
-            .map(|(view, clear)| {
-                Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(clear),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })
-            });
-            for (k, pipeline) in pipelines.iter().enumerate() {
-                let color_attachments = if pipelines.len() == 1 {
-                    &attachments[..]
-                } else {
-                    &attachments[k..=k]
-                };
-                let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some(label),
-                    color_attachments,
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, cx.frame_bind_group, &[]);
-                if bind_sky {
-                    pass.set_bind_group(1, cx.sky_group, &[]);
-                }
-                pass.set_bind_group(2, group, &[]);
-                pass.draw(0..3, 0..1);
-                cx.stats.draw_calls += 1;
-            }
-        };
         let (Some(march), Some(resolve)) = (
             if depth.is_some() {
                 &st.march_depth
@@ -168,13 +104,15 @@ impl Pass for CloudsPass {
         };
         if t.reproject {
             // One texel of each two by two marched, then the history reprojected round it.
-            draw(
-                cx,
-                quarter,
-                quarter_depth,
+            cx.stats.draw_calls += crate::clouds::CloudsDraw::draw(
                 &march,
-                true,
-                march_group,
+                cx.encoder,
+                [quarter, quarter_depth],
+                [
+                    Some(cx.frame_bind_group),
+                    Some(cx.sky_group),
+                    Some(march_group),
+                ],
                 "clouds",
             );
             let mut resolve_cache = t.resolve_cache.borrow_mut();
@@ -214,23 +152,23 @@ impl Pass for CloudsPass {
                     })
                 },
             );
-            draw(
-                cx,
-                target,
-                target_depth,
+            cx.stats.draw_calls += crate::clouds::CloudsDraw::draw(
                 &resolve,
-                false,
-                resolve_group,
+                cx.encoder,
+                [target, target_depth],
+                [Some(cx.frame_bind_group), None, Some(resolve_group)],
                 "clouds resolve",
             );
         } else {
-            draw(
-                cx,
-                target,
-                target_depth,
+            cx.stats.draw_calls += crate::clouds::CloudsDraw::draw(
                 &march,
-                true,
-                march_group,
+                cx.encoder,
+                [target, target_depth],
+                [
+                    Some(cx.frame_bind_group),
+                    Some(cx.sky_group),
+                    Some(march_group),
+                ],
                 "clouds",
             );
         }

@@ -4,13 +4,15 @@
 //! pixels marks the tiles its taps fall in (`water_mirror_tiles.wgsl`), by
 //! the rule the surface reads them by (`water_planar.wgsl`); the mirror's
 //! depth then starts at the near plane everywhere else
-//! (`water_mirror_cut.wgsl`). What the water shows is the same.
+//! (`water_mirror_cut.wgsl`), and its clouds' march skips the texels that
+//! depth, with the mirrored ground in it, covers. What the water shows is
+//! the same.
 //!
 //! Cost: a compute dispatch over the frame, which leaves dry pixels at
 //! once, and a depth-only triangle over the mirror.
 
 use crate::DEPTH_FORMAT;
-use crate::deferred::Sampled;
+use crate::deferred::{Deferred, Sampled};
 use crate::post::fsr::{B, binding_type};
 use std::sync::Mutex;
 
@@ -18,10 +20,15 @@ use std::sync::Mutex;
 const TILE: u32 = 8;
 /// Keep the size and stride. Clear the indirect count and every tile.
 const HEAD: u64 = 12;
+/// The view depth of open sky (common.wgsl `SKY_VIEW_DEPTH`).
+const OPEN_SKY: f64 = 1e9;
 
 pub(crate) struct MirrorTiles {
     mark: (wgpu::BindGroupLayout, super::Compute),
     cut: (wgpu::BindGroupLayout, Sampled<wgpu::RenderPipeline>),
+    /// Writes what the march of the mirror's clouds skips, as the view depth
+    /// it reads (clouds_temporal.wgsl `clouds_scene_depth`).
+    clouds: (wgpu::BindGroupLayout, Deferred<wgpu::RenderPipeline>),
     /// The tiles of a mirror of this size.
     tiles: Mutex<Option<(wgpu::Extent3d, wgpu::Buffer)>>,
 }
@@ -81,10 +88,20 @@ impl MirrorTiles {
             "cs_mark",
         );
         let cut = layout("water mirror cut", wgpu::ShaderStages::FRAGMENT, &[B::Ro]);
-        let cuts = cut_pipeline(device, &cut);
+        let covered = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("water mirror clouds cut"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: binding_type(tex),
+                count: None,
+            }],
+        });
+        let (cuts, clouds) = cut_pipelines(device, &cut, &covered);
         MirrorTiles {
             mark: (mark, marks),
             cut: (cut, cuts),
+            clouds: (covered, clouds),
             tiles: Mutex::new(None),
         }
     }
@@ -92,7 +109,7 @@ impl MirrorTiles {
     /// Asks for the pipelines of mirrors of `samples`; whether they are made.
     pub(crate) fn ahead(&self, samples: u32) -> bool {
         self.cut.1.set_samples(samples);
-        self.mark.1.ahead() & self.cut.1.cell().ahead()
+        self.mark.1.ahead() & self.cut.1.cell().ahead() & self.clouds.1.ahead()
     }
 
     /// Clears `mirror` (a planar reflection's depth) for a pass that draws
@@ -170,6 +187,7 @@ impl MirrorTiles {
             );
             pass.dispatch_workgroups(screen.width.div_ceil(8), screen.height.div_ceil(8), 1);
         }
+        let read = group(&self.cut.0, &[tiles.as_entire_binding()]);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("water mirror cut"),
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -184,42 +202,92 @@ impl MirrorTiles {
         });
         if let Some((_, cut)) = made {
             pass.set_pipeline(cut);
-            pass.set_bind_group(0, &group(&self.cut.0, &[tiles.as_entire_binding()]), &[]);
+            pass.set_bind_group(0, &read, &[]);
             pass.draw(0..3, 0..1);
         }
+        drop(pass);
         let counted = made.is_some()
             && device.features().contains(
                 wgpu::Features::MULTI_DRAW_INDIRECT_COUNT | wgpu::Features::INDIRECT_FIRST_INSTANCE,
             );
         counted.then_some(tiles)
     }
+
+    /// Writes into `covered` which texels of a march the depth `mirror`
+    /// leaves nothing to see of; none while the pipeline is being made.
+    pub(crate) fn cover(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut crate::Encoder,
+        mirror: &wgpu::TextureView,
+        covered: &wgpu::TextureView,
+    ) {
+        let (layout, pipeline) = &self.clouds;
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("water mirror clouds cut"),
+            layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(mirror),
+            }],
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("water mirror clouds cut"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: covered,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: OPEN_SKY,
+                        ..wgpu::Color::BLACK
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        if let Some(pipeline) = pipeline.ready() {
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
 }
 
-/// Fills the depth at the near plane where the tiles are not marked.
-fn cut_pipeline(
+/// Fill the depth at the near plane where the tiles are not marked, and the
+/// clouds' view depth at the eye where that depth covers a texel.
+fn cut_pipelines(
     device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-) -> Sampled<wgpu::RenderPipeline> {
+    cut: &wgpu::BindGroupLayout,
+    covered: &wgpu::BindGroupLayout,
+) -> (
+    Sampled<wgpu::RenderPipeline>,
+    Deferred<wgpu::RenderPipeline>,
+) {
     let module = crate::deferred::module(
         device,
         "water mirror cut",
         wgsl!("water_mirror_cut.wgsl").into(),
     );
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("water mirror cut"),
-        bind_group_layouts: &[Some(layout)],
-        immediate_size: 0,
+    let [cut, covered] = [cut, covered].map(|layout| {
+        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("water mirror cut"),
+            bind_group_layouts: &[Some(layout)],
+            immediate_size: 0,
+        })
     });
-    Sampled::from_render_desc(device, 1, 1, move |samples, _| {
+    let desc = move |label: &'static str, entry: &'static str, samples: u32, depth: bool| {
+        let layout = if depth { &cut } else { &covered };
         crate::deferred::OwnedRenderPipelineDesc {
-            label: "water mirror cut".into(),
+            label: label.into(),
             layout: Some(layout.clone()),
             vertex_module: module.get().clone(),
             vertex_entry: "vs".into(),
             vertex_buffers: Vec::new(),
             vertex_overrides: Vec::new(),
             primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
+            depth_stencil: depth.then(|| wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(true),
                 depth_compare: Some(wgpu::CompareFunction::Always),
@@ -232,11 +300,23 @@ fn cut_pipeline(
             },
             fragment: Some(crate::deferred::OwnedFragmentState {
                 module: module.get().clone(),
-                entry_point: "fs".into(),
+                entry_point: entry.into(),
                 overrides: Vec::new(),
-                targets: Vec::new(),
+                targets: match depth {
+                    true => Vec::new(),
+                    false => vec![Some(wgpu::TextureFormat::R32Float.into())],
+                },
             }),
             multiview_mask: None,
         }
-    })
+    };
+    let clouds = desc.clone();
+    (
+        Sampled::from_render_desc(device, 1, 1, move |samples, _| {
+            desc("water mirror cut", "fs", samples, true)
+        }),
+        Deferred::from_render_desc_lazy(device, move || {
+            clouds("water mirror clouds cut", "fs_clouds", 1, false)
+        }),
+    )
 }
