@@ -222,6 +222,11 @@ fn a_scatter_keeps_off_a_road_and_grows_beside_it() {
             "file.scatter({kinds:[0,1].map(()=>({target:{kind:'model',asset:ref('base/models/post')}})),project:ref('base/terrain/land'),layers:[\
             {kind:0,radius:2,density:[{field:'road',min:4,max:100}]},{kind:1,seed:5,radius:2,density:[{field:'road',min:0,max:3}]}]})",
         ),
+        (
+            "scatter/grown",
+            "file.scatter({kinds:[{target:{kind:'model',asset:ref('base/models/post')}}],project:ref('base/terrain/land'),stands:[{years:20,\
+            species:[{forms:[{from:0,kind:0}],crown:1,height:3,growth:4,life:40,seeds:8,arrival:1,habitat:[{field:'road',min:4,max:100}]}]}]})",
+        ),
     ] {
         let path = root.join(format!("content/{file}.ts"));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -234,21 +239,26 @@ fn a_scatter_keeps_off_a_road_and_grows_beside_it() {
     let report = cook_project(&root, &CookOptions::default()).unwrap();
     assert!(report.ok(), "{:?}", report.errors());
     let bundle = Bundle::open(&root.join("cooked")).unwrap();
-    let id = "base/scatter/kept#instances";
-    let set = bundle.instance_set(id, &bundle.read(id).unwrap()).unwrap();
     // The road runs along x at z 0, 2.5 m either side, on a ground sampled
     // every metre.
-    let reach = |kind: u16| {
+    let reach = |scatter: &str, kind: u16| {
+        let id = format!("base/scatter/{scatter}#instances");
+        let set = bundle
+            .instance_set(&id, &bundle.read(&id).unwrap())
+            .unwrap();
         (set.instances.iter())
             .filter(|i| i.kind == kind && i.position[0].abs() < 45.0)
             .map(|i| i.position[2].abs())
             .fold([f32::MAX, 0.0], |[a, b], z| [a.min(z), b.max(z)])
     };
-    let ([clear, far], [_, beside]) = (reach(0), reach(1));
-    assert!(
-        (5.5..9.0).contains(&clear) && far > 20.0,
-        "{clear} to {far} m"
-    );
+    let [_, beside] = reach("kept", 1);
+    // A layer and a stand alike.
+    for [clear, far] in [reach("kept", 0), reach("grown", 0)] {
+        assert!(
+            (5.5..9.0).contains(&clear) && far > 20.0,
+            "{clear} to {far} m"
+        );
+    }
     assert!((3.0..6.5).contains(&beside), "{beside} m");
 }
 
@@ -286,6 +296,12 @@ fn a_scatter_keeps_out_of_ruts_narrower_than_the_samples() {
         ("terrain/even", land("{name:'deck',width:2.5}")),
         ("scatter/rutted", scatter("rutted")),
         ("scatter/even", scatter("even")),
+        (
+            "scatter/grown",
+            "file.scatter({kinds:[{target:{kind:'model',asset:ref('base/models/post')}}],project:ref('base/terrain/rutted'),stands:[{years:10,\
+            species:[{forms:[{from:0,kind:0}],crown:0.2,height:0.5,growth:2,life:20,seeds:200,arrival:1,exclude:[{kind:'mask',field:'rut',within:0}]}]}]})"
+                .to_string(),
+        ),
     ] {
         let path = root.join(format!("content/{file}.ts"));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -314,6 +330,9 @@ fn a_scatter_keeps_out_of_ruts_narrower_than_the_samples() {
     assert!(count("rutted", 0, 0.4, 0.6) > 5 && count("rutted", 0, 1.1, 1.3) > 5);
     assert_eq!(count("rutted", 1, 0.31, 1.39), 0);
     assert!(count("rutted", 1, 0.0, 0.3) > 5 && count("rutted", 1, 1.4, 1.6) > 5);
+    // So too what grows in a stand.
+    assert_eq!(count("grown", 0, 0.61, 1.09), 0);
+    assert!(count("grown", 0, 0.3, 0.6) > 5 && count("grown", 0, 1.1, 1.4) > 5);
     // Without a rut there is nothing to keep out of.
     assert!(count("even", 0, 0.6, 1.1) > 5 && count("even", 1, 0.6, 1.1) > 5);
     // Another field, straight between the samples: 0 at 2 m, 1.5 at 4 m.

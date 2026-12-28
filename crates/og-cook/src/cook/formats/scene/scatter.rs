@@ -631,8 +631,31 @@ fn layers<'g>(
     Ok((out, made, named))
 }
 
-/// The plants of `s` over `ground`.
-fn stand(ground: &Ground2, s: &ScatterStand) -> Result<Vec<place::Placed>, String> {
+/// How well each place suits each species of `s`: what a layer of its bands
+/// and exclusions keeps there.
+fn habitats(s: &ScatterStand) -> Vec<Desc<wire::PlaceLayer, ScatterLayer>> {
+    (s.species.iter())
+        .map(|Desc(_, cook)| {
+            Desc(
+                wire::PlaceLayer::default(),
+                ScatterLayer {
+                    density: cook.habitat.clone(),
+                    radius_field: None,
+                    scale_field: None,
+                    exclude: cook.exclude.clone(),
+                    gpu: None,
+                },
+            )
+        })
+        .collect()
+}
+
+/// The plants of `s` over `ground`, its species where `habitats` lets them.
+fn stand(
+    ground: &Ground2,
+    s: &ScatterStand,
+    habitats: &[Desc<wire::PlaceLayer, ScatterLayer>],
+) -> Result<Vec<place::Placed>, String> {
     let default = wire::SuccessionDesc::default();
     let desc = wire::SuccessionDesc {
         species: s.species.iter().map(|s| s.0.clone()).collect(),
@@ -646,23 +669,7 @@ fn stand(ground: &Ground2, s: &ScatterStand) -> Result<Vec<place::Placed>, Strin
         ..default
     };
     let (mut species, disturbances, run) = og_generation::succession(&desc, ground.half)?;
-    // How well each place suits a species is what a layer of its bands and
-    // exclusions keeps there.
-    let rules: Vec<_> = (s.species.iter())
-        .map(|Desc(_, cook)| {
-            Desc(
-                wire::PlaceLayer::default(),
-                ScatterLayer {
-                    density: cook.habitat.clone(),
-                    radius_field: None,
-                    scale_field: None,
-                    exclude: cook.exclude.clone(),
-                    gpu: None,
-                },
-            )
-        })
-        .collect();
-    let (rules, made, named) = layers(ground, &rules)?;
+    let (rules, made, named) = layers(ground, habitats)?;
     let fields: Vec<&Field<f32>> = named.into_iter().chain(made.iter()).collect();
     let g = Ground {
         lattice: ground.lattice,
@@ -802,10 +809,14 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
         return Err("scatter edits act on the copies layers and stands place; give one (copies at given places are points)".into());
     }
     if grown {
+        let habitats: Vec<_> = stands.iter().map(habitats).collect();
         let ground = match (surface, input.area) {
             (Some(f), _) => {
                 let mut ground = Ground2::of(f);
-                let read = |f| rules.iter().any(|l| reads(&l.1).any(|r| *r == f));
+                let read = |f| {
+                    (rules.iter().chain(habitats.iter().flatten()))
+                        .any(|l| reads(&l.1).any(|r| *r == f))
+                };
                 if read(ScatterField::Road) {
                     ground.road = super::roads::beside(f)?;
                 }
@@ -894,8 +905,9 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
             .map(|i| layers[i].clone())
             .collect();
         let mut placed = place::place(&g, &cpu)?;
-        for (i, s) in stands.iter().enumerate() {
-            let grown = stand(&ground, s).map_err(|e| format!("scatter stand {i}: {e}"))?;
+        for (i, (s, habitats)) in stands.iter().zip(&habitats).enumerate() {
+            let grown =
+                stand(&ground, s, habitats).map_err(|e| format!("scatter stand {i}: {e}"))?;
             for p in &grown {
                 kind_of(u32::from(p.kind), &format!("stand {i}"))?;
             }
