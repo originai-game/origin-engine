@@ -492,6 +492,81 @@ fn a_thing_wears_its_own_weather_beside_one_of_its_mesh_that_does_not() {
     }
 }
 
+/// A crowd's member shows the mud it carries, as a mesh and as a card, where
+/// nothing else in the frame carries any.
+#[test]
+#[ignore = "requires GPU"]
+fn a_crowds_member_wears_its_own_mud_as_a_mesh_and_as_a_card() {
+    let light = |card: bool, mud: f32| {
+        let mut r = Renderer::new_blocking(&RenderDesc {
+            width: 64,
+            height: 64,
+            antialias: og_render::Antialias::Off,
+            ..Default::default()
+        })
+        .expect("a GPU adapter");
+        let mut scene = RenderScene::new();
+        let body = og_render::shapes::cuboid(Vec3::ONE);
+        let count = body.vertices.len();
+        let skin = og_render::SkinData {
+            joints: vec![[0; 4]; count],
+            weights: vec![[1.0, 0.0, 0.0, 0.0]; count],
+        };
+        let mesh = scene.add_skinned_mesh(body, skin);
+        let pale = scene.add_material(Material {
+            base_color: [0.8, 0.8, 0.8, 1.0],
+            roughness: 0.9,
+            ..Default::default()
+        });
+        scene.objects.baked_clips.push(og_render::BakedClip {
+            joints: 1,
+            frames: vec![Mat4::IDENTITY; 2].into(),
+            of: None,
+        });
+        let mut member = og_render::CrowdMember::new(Mat4::IDENTITY, 0, 0.0);
+        member.fx.worn = 1;
+        scene.objects.worn = vec![og_render::Worn {
+            mud,
+            mud_line: 10.0,
+            mud_wet: mud,
+            ..Default::default()
+        }];
+        scene.objects.crowds = vec![og_render::Crowd {
+            parts: vec![og_render::CrowdPart {
+                levels: vec![mesh],
+                material: pale,
+                level_materials: Vec::new(),
+            }],
+            errors: vec![0.0],
+            radius: 0.9,
+            impostor: card.then(Default::default),
+            members: vec![member],
+            ..Default::default()
+        }];
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 0.4, 3.0),
+            target: Vec3::ZERO,
+            ..Default::default()
+        };
+        for _ in 0..3 {
+            r.render(&scene, &RenderTarget::Offscreen).expect("renders");
+        }
+        let image = r.read_offscreen().expect("reads");
+        let (pixels, _) = image.pixels.as_chunks::<4>();
+        (28..36)
+            .flat_map(|row| &pixels[row * 64 + 28..row * 64 + 36])
+            .map(|p| p[..3].iter().map(|c| f64::from(*c)).sum::<f64>())
+            .sum::<f64>()
+    };
+    for card in [false, true] {
+        let (clean, muddy) = (light(card, 0.0), light(card, 1.0));
+        assert!(
+            muddy < clean * 0.8,
+            "card {card}: {clean} clean, {muddy} muddy"
+        );
+    }
+}
+
 /// A sun's layer keeps what stands still under it and draws what sways over
 /// that each frame. A swaying tree that draws as clusters is shaded where it
 /// stands now, not also where it stood when the layer was kept.

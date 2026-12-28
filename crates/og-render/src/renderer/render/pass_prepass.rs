@@ -247,8 +247,10 @@ impl Renderer {
                     && let (Some(g), Some(gc)) = (main_list.indirect, culled_gpu)
                     && let Some(at) = gc.scene_offset(g, b)
                     && let Some(bt) = &self.lit.bindless
-                    && let Some(pipe) =
-                        bt.prepass(batch.faces, batch.prepass_features(self.frame_features))
+                    && let Some(pipe) = bt.prepass(
+                        batch.faces,
+                        batch.prepass_features(false, self.frame_features),
+                    )
                 {
                     p.set_pipeline(pipe);
                     current = None;
@@ -296,6 +298,7 @@ impl Renderer {
                     batch.compact,
                     batch.array,
                     batch.moves,
+                    batch.own(false),
                     self.rw.cache.meshes[batch.mesh].simulated,
                 );
                 if current != Some(key) {

@@ -358,16 +358,36 @@ impl<C: Cell> Variants<C> {
     /// feature turns on, the variants of every pipeline drawn then compile
     /// side by side on the compile workers, where the passes asking one at
     /// a time made a frame that waits compile them one after another.
+    /// What batches added of their own ([`Features::OWN`]) stays with the
+    /// ones drawn with it.
     pub(crate) fn start_drawn(&self, features: Features) {
-        if self.drawn() {
-            self.start(features);
+        let told = self.declared & (Features::DISSOLVE | Features::WORN);
+        for own in Features::OWN {
+            if self.drawn_with(|l| l.features & told == own & (Features::DISSOLVE | Features::WORN))
+            {
+                self.start(features | own);
+            }
         }
     }
 
     /// Whether a frame drew with a lean variant of it last frame or this one.
     pub(crate) fn drawn(&self) -> bool {
+        self.drawn_with(|_| true)
+    }
+
+    fn drawn_with(&self, of: impl Fn(&Lean<C>) -> bool) -> bool {
         let since = now().saturating_sub(1);
-        (self.buckets.iter().flat_map(FilterBucket::leans)).any(|l| l.used.get() >= since)
+        (self.buckets.iter().flat_map(FilterBucket::leans)).any(|l| l.used.get() >= since && of(l))
+    }
+
+    /// Asks for the lean variant for exactly `features`, whatever covers them:
+    /// what a frame that waits would wait for. False when it was asked for, or
+    /// no slot is free.
+    pub(crate) fn warm_exact(&self, features: Features) -> bool {
+        let wanted = self.wanted(features & Features::ALL);
+        wanted | Features::FILTERS != Features::ALL
+            && self.exact(wanted).is_none()
+            && self.insert_lean(wanted, Priority::Frame).is_some()
     }
 
     /// Share another pass's equivalent pipeline until an idle display frame
@@ -526,15 +546,17 @@ impl<C: Cell> Variants<C> {
         if wanted | Features::FILTERS == Features::ALL {
             return pending(full);
         }
-        if self.exact(wanted).is_some_and(|l| l.cell.poll().is_some())
-            || (!crate::deferred::waits()
-                && (full.poll().is_some()
-                    || self.leans_in(wanted).any(|l| l.cell.poll().is_some())))
+        if !crate::deferred::waits()
+            && (full.poll().is_some() || self.leans_in(wanted).any(|l| l.cell.poll().is_some()))
         {
             return false;
         }
-        self.exact(wanted)
-            .map_or_else(|| pending(full), |l| pending(&l.cell))
+        // The frame's, and those of batches that add their own to it.
+        let own = Features::OWN.map(|own| self.exact(wanted | own));
+        match own.iter().all(Option::is_none) {
+            true => pending(full),
+            false => own.into_iter().flatten().any(|l| pending(&l.cell)),
+        }
     }
 
     /// Once a frame, between frames: when a mask found every slot taken in any

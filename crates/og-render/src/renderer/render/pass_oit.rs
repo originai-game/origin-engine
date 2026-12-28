@@ -25,12 +25,18 @@ pub(super) enum BlendedPart {
 }
 
 impl Renderer {
-    /// An OIT pipeline made by [`Renderer::ensure_oit_pipelines`].
-    pub(super) fn oit_pipeline(&self, source: Source, mode: Oit) -> Option<&wgpu::RenderPipeline> {
+    /// An OIT pipeline made by [`Renderer::ensure_oit_pipelines`], with
+    /// `features`: the frame's, or a batch's ([`Batch::features`]).
+    pub(super) fn oit_pipeline(
+        &self,
+        source: Source,
+        mode: Oit,
+        features: crate::pipeline_features::Features,
+    ) -> Option<&wgpu::RenderPipeline> {
         self.oit
             .pipelines
             .get(&(source, mode, self.samples))
-            .and_then(|p| p.get(self.frame_features))
+            .and_then(|p| p.get(features))
     }
 
     /// The OIT pipeline source of a blended batch, as `lit_pipeline_of`
@@ -556,7 +562,7 @@ impl Renderer {
                 pass.set_bind_group(2, sprite_fx, &[]);
             }
             if current != Some(source) {
-                let Some(p) = self.oit_pipeline(source, mode) else {
+                let Some(p) = self.oit_pipeline(source, mode, self.frame_features) else {
                     continue;
                 };
                 pass.set_pipeline(p);

@@ -162,8 +162,9 @@ impl Features {
     /// ramp, a metal's bands, the flat ambient): with it, a lit variant
     /// compiled in twice the time.
     pub(crate) const TOON: Features = Features(8192);
-    /// A material's dissolve (`StandardMaterial::dissolve`), or an instance's
-    /// over its own surface (`InstanceFx::grain`).
+    /// A material's dissolve (`StandardMaterial::dissolve`), the frame's; or
+    /// an instance's over its own surface (`InstanceFx::grain`), its batch's
+    /// alone ([`crate::Batch::own`]).
     pub(crate) const DISSOLVE: Features = Features(16384);
     const DEPOSITS: Features = Features(32768);
     /// The full variant's: every feature.
@@ -188,6 +189,18 @@ impl Features {
     const LEAF_DEPTH: Features = Features(1 << 19);
     /// What lies on things of themselves (`SceneObjects::worn`).
     const WORN: Features = Features(1 << 21);
+    /// What a batch that may carry its own weather draws with, whatever the
+    /// frame's: all that can lie on it.
+    pub(crate) const CARRIED: Features =
+        Features(Self::WORN.0 | Self::WEATHER.0 | Self::DEPOSITS.0);
+    /// What batches add of their own to a frame's features
+    /// ([`crate::Batch::own`]), in every combination.
+    const OWN: [Features; 4] = [
+        Features::NONE,
+        Features::DISSOLVE,
+        Features::CARRIED,
+        Features(Self::CARRIED.0 | Self::DISSOLVE.0),
+    ];
     pub(crate) const MATERIAL_WEAR: Features = Features(65536);
     pub(crate) const STOCHASTIC: Features = Features(131072);
     /// The effect shader (pbr.wgsl `EFFECTS`): the screen's AO and bent
@@ -401,28 +414,23 @@ impl Features {
 
     /// The features `scene` draws with that no world system decides (each
     /// system adds its own: `systems::features`) and its materials do not
-    /// (the renderer's material pass: [`Self::of_material`]): every one whose runtime
+    /// (the renderer's material pass: [`Self::of_material`]), nor its batches
+    /// add of their own ([`crate::Batch::own`]): every one whose runtime
     /// test could pass this frame (a superset is always safe; a missing
     /// one would leave it undrawn).
     pub(crate) fn of(scene: &crate::RenderScene) -> Features {
         Features::MOVES
             .with(
                 Features::WEATHER,
-                scene.atmosphere.surface_weather.is_some() || !scene.objects.worn.is_empty(),
+                scene.atmosphere.surface_weather.is_some(),
             )
-            .with(Features::WORN, !scene.objects.worn.is_empty())
             .with(Features::SEAM, scene.has_seams() || scene.has_joins())
             .with(
                 Features::DEPOSITS,
                 scene
                     .atmosphere
                     .surface_weather
-                    .is_some_and(|w| w.snow != 0.0 || w.dust != 0.0)
-                    || scene
-                        .objects
-                        .worn
-                        .iter()
-                        .any(|w| w.snow > 0.0 || w.dust > 0.0 || w.mud > 0.0),
+                    .is_some_and(|w| w.snow != 0.0 || w.dust != 0.0),
             )
             .with(
                 Features::LOCAL_LIGHTS,
@@ -430,7 +438,6 @@ impl Features {
                     || scene.objects.prepare_area_lights
                     || !scene.lighting.lights.is_empty(),
             )
-            .with(Features::DISSOLVE, scene.has_dissolving())
             .with(Features::MARKS, !scene.world.ground_marks.is_empty())
             .with(
                 Features::AFFINE,

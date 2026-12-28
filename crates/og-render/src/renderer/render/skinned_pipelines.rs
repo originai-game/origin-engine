@@ -73,12 +73,12 @@ impl Renderer {
                         });
                     hooked
                         .or(array)
-                        .map(|p| p.get(self.frame_features))
+                        .map(|p| p.get(b.features(true, self.frame_features)))
                         .or_else(|| {
                             self.prepass
                                 .prepass_pipelines
                                 .get(&(b.faces, true, b.lit_discard(1)))
-                                .map(|p| p.get(self.frame_features))
+                                .map(|p| p.get(b.features(true, self.frame_features)))
                         })
                         .unwrap_or(lit_skinned[0])
                 })

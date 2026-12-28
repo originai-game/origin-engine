@@ -157,7 +157,11 @@ impl Renderer {
         let lightmap_of = |batch: &Batch, physical: bool, batch_oit: Option<oit::Oit>| {
             Self::lightmap_family(&self.lights.lightmaps, batch, physical)
                 .and_then(|f| match batch_oit {
-                    Some(m) => self.oit_pipeline(oit::Source::Lightmap(f, batch.faces), m),
+                    Some(m) => self.oit_pipeline(
+                        oit::Source::Lightmap(f, batch.faces),
+                        m,
+                        self.frame_features,
+                    ),
                     None => self.lights.lightmaps.pipeline(
                         f,
                         (batch.faces, batch.blend, batch.effects),
@@ -203,6 +207,7 @@ impl Renderer {
                     batch.compact,
                     batch.array,
                     over,
+                    batch.own(false),
                 );
                 let batch_oit = oit;
                 let lightmap = lightmap_of(batch, physical, batch_oit);
@@ -236,9 +241,11 @@ impl Renderer {
                 } else {
                     if *current != Some(key) {
                         let Some(pipeline) = (match batch_oit {
-                            Some(m) => {
-                                self.oit_pipeline(Self::oit_lit_source(batch, false, physical), m)
-                            }
+                            Some(m) => self.oit_pipeline(
+                                Self::oit_lit_source(batch, false, physical),
+                                m,
+                                batch.features(false, self.frame_features),
+                            ),
                             None => self.lit_pipeline_of(batch, false, physical, over, diffused),
                         }) else {
                             idx += 1;
@@ -447,6 +454,7 @@ impl Renderer {
                                 next.compact,
                                 next.array,
                                 over_of(next),
+                                next.own(false),
                             );
                             !can_bindless(next, next_physical, false)
                                 && lit_key_cur == Some(next_key)

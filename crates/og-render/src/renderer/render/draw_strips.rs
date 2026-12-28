@@ -68,7 +68,7 @@ impl Renderer {
                         (false, Some(h)) => oit::Source::RibbonHook(look, h),
                         (false, None) => oit::Source::Ribbon(look),
                     };
-                    match self.oit_pipeline(source, mode) {
+                    match self.oit_pipeline(source, mode, self.frame_features) {
                         Some(p) => Some(p),
                         None => continue,
                     }

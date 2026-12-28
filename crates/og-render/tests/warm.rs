@@ -299,3 +299,145 @@ fn a_warmed_display_throws_and_dissolves_its_first_debris_without_a_new_pipeline
     draw(&mut renderer, &mut scene);
     assert_eq!(pipeline_counts().0, made, "dissolving");
 }
+
+/// A script's frames wait for the exact pipelines of their picture, which
+/// the full ones a player's frame falls back on do not spare it.
+#[test]
+#[ignore = "requires GPU"]
+fn a_warmed_script_fades_and_dissolves_its_first_body_without_a_new_pipeline() {
+    let mut scene = RenderScene::new();
+    let cube = scene.add_mesh(shapes::cuboid(Vec3::ONE));
+    let grey = scene.add_material(Material::default());
+    for x in [-1.5, 1.5] {
+        scene.add_instance(cube, grey, Mat4::from_translation(Vec3::X * x));
+    }
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 0.5, 5.0),
+        ..Default::default()
+    };
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    for _ in 0..4 {
+        draw(&mut renderer, &mut scene);
+    }
+    while renderer.warm(true) {}
+    settle();
+    draw(&mut renderer, &mut scene);
+    settle();
+    let made = pipeline_counts().0;
+    scene.objects.instances[1].fx.reveal = 0.5;
+    draw(&mut renderer, &mut scene);
+    assert_eq!(pipeline_counts().0, made, "fading");
+    scene.objects.instances[1].fx.grain = 0.2;
+    draw(&mut renderer, &mut scene);
+    assert_eq!(pipeline_counts().0, made, "dissolving");
+}
+
+/// The last muddy body washes clean, then leaves: nothing beside it is drawn
+/// with other pipelines for that.
+#[test]
+#[ignore = "requires GPU"]
+fn the_last_body_to_carry_mud_leaves_a_warmed_script_without_a_new_pipeline() {
+    let mut scene = RenderScene::new();
+    let body = shapes::cuboid(Vec3::ONE);
+    let count = body.vertices.len();
+    let skin = SkinData {
+        joints: vec![[0; 4]; count],
+        weights: vec![[1.0, 0.0, 0.0, 0.0]; count],
+    };
+    let cube = scene.add_mesh(body.clone());
+    let mesh = scene.add_skinned_mesh(body, skin);
+    let grey = scene.add_material(Material::default());
+    scene.add_instance(cube, grey, Mat4::from_translation(Vec3::X * -1.5));
+    scene
+        .objects
+        .joint_palettes
+        .push(vec![Mat4::from_translation(Vec3::X * 1.5)].into());
+    let mut muddy = SkinnedInstance::new(mesh, grey, Mat4::IDENTITY, 0);
+    muddy.fx.worn = 1;
+    scene.objects.skinned_instances.push(muddy);
+    scene.objects.worn.push(og_render::Worn {
+        mud: 1.0,
+        mud_line: 0.5,
+        ..Default::default()
+    });
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 0.5, 5.0),
+        ..Default::default()
+    };
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    for _ in 0..4 {
+        draw(&mut renderer, &mut scene);
+    }
+    while renderer.warm(true) {}
+    settle();
+    draw(&mut renderer, &mut scene);
+    settle();
+    let made = pipeline_counts().0;
+    scene.objects.skinned_instances[0].fx.worn = 0;
+    scene.objects.worn.clear();
+    draw(&mut renderer, &mut scene);
+    assert_eq!(pipeline_counts().0, made, "washed clean");
+    scene.objects.skinned_instances.clear();
+    draw(&mut renderer, &mut scene);
+    assert_eq!(pipeline_counts().0, made, "gone");
+}
+
+/// One that only fades and one that burns away, of one material, are drawn
+/// one after the other, each with its own cut: the second as when it is alone.
+#[test]
+#[ignore = "requires GPU"]
+fn a_body_burns_away_by_its_own_surface_beside_one_that_fades() {
+    let right = |looks: &[(f32, f32)]| {
+        let mut scene = RenderScene::new();
+        let cube = scene.add_mesh(shapes::cuboid(Vec3::ONE));
+        let grey = scene.add_standard_material(og_render::StandardMaterial {
+            alphaTest: 0.5,
+            ..Default::default()
+        });
+        for &(x, grain) in looks {
+            scene.add_instance(cube, grey, Mat4::from_translation(Vec3::X * x));
+            scene.objects.instances.last_mut().unwrap().fx = InstanceFx {
+                reveal: 0.5,
+                grain,
+                ..Default::default()
+            };
+        }
+        // Nothing of the left one's light reaches the right.
+        scene.lighting.light.cast_shadows = false;
+        scene.look.post.gi = None;
+        scene.look.post.ao = None;
+        scene.look.post.bloom = None;
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 0.0, 5.0),
+            ..Default::default()
+        };
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: SIZE,
+            height: SIZE,
+            ..Default::default()
+        })
+        .expect("a GPU adapter");
+        draw(&mut renderer, &mut scene);
+        let pixels = renderer.read_offscreen().unwrap().pixels;
+        (pixels.chunks(SIZE as usize * 4))
+            .flat_map(|row| row[row.len() / 2..].to_vec())
+            .collect::<Vec<u8>>()
+    };
+    let differ = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(a, b)| a.abs_diff(**b) > 8).count();
+    let alone = right(&[(1.5, 0.3)]);
+    assert_eq!(differ(&right(&[(-1.5, 0.0), (1.5, 0.3)]), &alone), 0);
+    assert!(
+        differ(&right(&[(1.5, 0.0)]), &alone) > 100,
+        "the two cut alike"
+    );
+}

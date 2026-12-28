@@ -73,7 +73,7 @@ impl Renderer {
                     shader: m.shader,
                     lean: false,
                     reveal: d.reveal,
-                    worn: false,
+                    worn: d.worn,
                     moves: true,
                     compact: false,
                     array: m.array.is_some(),

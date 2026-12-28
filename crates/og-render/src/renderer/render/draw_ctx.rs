@@ -188,7 +188,13 @@ impl<'f> DrawCtx<'f> {
                 b.transparent
                     .then_some(())
                     .filter(|_| b.blend == blend)
-                    .map(|_| r.oit_pipeline(Renderer::oit_lit_source(b, true, physical), mode))
+                    .map(|_| {
+                        r.oit_pipeline(
+                            Renderer::oit_lit_source(b, true, physical),
+                            mode,
+                            b.features(true, r.frame_features),
+                        )
+                    })
                     .unwrap_or(sorted)
             })
             .collect()

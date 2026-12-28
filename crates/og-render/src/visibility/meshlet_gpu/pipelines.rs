@@ -94,48 +94,101 @@ impl MeshletGpu {
             };
             let lit_key = (b.faces, b.effects, b.lit_discard(samples));
             self.ensure_lit(device, layouts, &mut layout, lit_key, samples, features);
-            let prepass_key = (b.faces, b.lit_discard(1));
-            if prepass && !self.prepass.contains_key(&prepass_key) {
-                let pl = layout
-                    .get_or_insert_with(|| {
-                        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                            label: Some("pbr meshlet"),
-                            bind_group_layouts: &[
-                                Some(layouts[0]),
-                                Some(layouts[1]),
-                                Some(layouts[2]),
-                                Some(&self.draw_layout),
-                            ],
-                            immediate_size: 0,
-                        })
-                    })
-                    .clone();
-                let (faces, dissolve) = prepass_key;
-                let dev = device.clone();
-                let module = self.lit_module.as_ref().expect("made above").1.clone();
-                let p = Variants::new(Features::PREPASS, move |f: Features| {
-                    let (dev, pl, module) = (dev.clone(), pl.clone(), module.clone());
-                    // (plan.rs `takes` leaves out what carries its own.)
-                    let constants =
-                        Features::prepass_constants(&f.constants(Features::PREPASS), false);
-                    Deferred::anywhere(move || {
-                        crate::prepass_pipeline(
-                            &dev,
-                            (&pl, &pl),
-                            module.get(),
-                            faces,
-                            false,
-                            dissolve,
-                            None,
-                            Some(("vs_prepass_meshlet", "fs_prepass", false)),
-                            &constants,
-                        )
-                    })
-                });
-                p.start(features);
-                self.prepass.insert((faces, dissolve), p);
+            if prepass {
+                let key = (b.faces, b.lit_discard(1));
+                self.ensure_prepass(device, layouts, &mut layout, key, features);
             }
         }
+    }
+
+    /// With every pipeline drawn whole, the one its surfaces fade with: a
+    /// clustered mesh's first fade then compiles nothing. True when this call
+    /// asked for one ([`crate::Renderer::warm`]).
+    pub(crate) fn warm_fades(
+        &mut self,
+        device: &wgpu::Device,
+        layouts: [&wgpu::BindGroupLayout; 3],
+        samples: u32,
+        features: Features,
+    ) -> bool {
+        let mut layout = None;
+        let lit = (self.lit.keys())
+            .map(|&(faces, effects, _)| (faces, effects, true))
+            .find(|k| !self.lit.contains_key(k));
+        let prepass = (self.prepass.keys())
+            .map(|&(faces, _)| (faces, true))
+            .find(|k| !self.prepass.contains_key(k));
+        if let Some(key) = lit {
+            self.ensure_lit(device, layouts, &mut layout, key, samples, features);
+        }
+        if let Some(key) = prepass {
+            self.ensure_prepass(device, layouts, &mut layout, key, features);
+        }
+        lit.is_some() || prepass.is_some()
+    }
+
+    /// The prepass pipeline of a clustered batch's `(faces, discard)`, made
+    /// when none is, asked for at the frame's features.
+    fn ensure_prepass(
+        &mut self,
+        device: &wgpu::Device,
+        layouts: [&wgpu::BindGroupLayout; 3],
+        layout: &mut Option<wgpu::PipelineLayout>,
+        (faces, dissolve): (Faces, bool),
+        features: Features,
+    ) {
+        if self.prepass.contains_key(&(faces, dissolve)) {
+            return;
+        }
+        let pl = self.lit_layout(device, layouts, layout);
+        let dev = device.clone();
+        let module = (self.lit_module.as_ref())
+            .expect("made with the frame's pipelines")
+            .1
+            .clone();
+        let p = Variants::new(Features::PREPASS, move |f: Features| {
+            let (dev, pl, module) = (dev.clone(), pl.clone(), module.clone());
+            // (plan.rs `takes` leaves out what carries its own.)
+            let constants = Features::prepass_constants(&f.constants(Features::PREPASS), false);
+            Deferred::anywhere(move || {
+                crate::prepass_pipeline(
+                    &dev,
+                    (&pl, &pl),
+                    module.get(),
+                    faces,
+                    false,
+                    dissolve,
+                    None,
+                    Some(("vs_prepass_meshlet", "fs_prepass", false)),
+                    &constants,
+                )
+            })
+        });
+        p.start(features);
+        self.prepass.insert((faces, dissolve), p);
+    }
+
+    /// The layout of the lit and prepass pipelines, made once a call.
+    fn lit_layout(
+        &self,
+        device: &wgpu::Device,
+        layouts: [&wgpu::BindGroupLayout; 3],
+        layout: &mut Option<wgpu::PipelineLayout>,
+    ) -> wgpu::PipelineLayout {
+        layout
+            .get_or_insert_with(|| {
+                device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("pbr meshlet"),
+                    bind_group_layouts: &[
+                        Some(layouts[0]),
+                        Some(layouts[1]),
+                        Some(layouts[2]),
+                        Some(&self.draw_layout),
+                    ],
+                    immediate_size: 0,
+                })
+            })
+            .clone()
     }
 
     /// The lit pipeline of a clustered batch's `(faces, effects, discard)`,
@@ -158,20 +211,7 @@ impl MeshletGpu {
             .expect("made with the frame's pipelines")
             .1;
         let declared = module.declared.lit() & !Features::EFFECTS;
-        let pl = layout
-            .get_or_insert_with(|| {
-                device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("pbr meshlet"),
-                    bind_group_layouts: &[
-                        Some(layouts[0]),
-                        Some(layouts[1]),
-                        Some(layouts[2]),
-                        Some(&self.draw_layout),
-                    ],
-                    immediate_size: 0,
-                })
-            })
-            .clone();
+        let pl = self.lit_layout(device, layouts, layout);
         let (faces, effects, dissolve) = lit_key;
         let dev = device.clone();
         let module = module.clone();

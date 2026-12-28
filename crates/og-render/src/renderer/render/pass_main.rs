@@ -292,7 +292,7 @@ impl Renderer {
                 true,
                 Some(view_frustum),
                 part,
-                |src| oit_mode.and_then(|m| self.oit_pipeline(src, m)),
+                |src| oit_mode.and_then(|m| self.oit_pipeline(src, m, self.frame_features)),
                 |t: Option<TextureHandle>| match t {
                     None => white,
                     Some(t) => groups[t.index()].as_ref().expect("made before the pass"),

@@ -460,7 +460,7 @@ impl BindlessTable {
             {
                 let key = (b.faces, pass);
                 let features = match pass {
-                    Pass::Prepass => b.prepass_features(features),
+                    Pass::Prepass => b.prepass_features(false, features),
                     Pass::Lit { .. } => features,
                 };
                 if let Some(v) = self.pipelines.get(&key) {
