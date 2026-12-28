@@ -15,8 +15,10 @@ pub enum WaterMedium {
     river,
     /// Glacial melt: rock flour scatters it a milky turquoise.
     glacial,
-    /// A swamp or a muddy pool.
+    /// A swamp: dark, green with algae and dissolved matter.
     murky,
+    /// A puddle or a rut that wheels and feet churn: brown with silt and clay, opaque within a few centimetres.
+    muddy,
 }
 
 /// A WaterMedium field: the variant's index.

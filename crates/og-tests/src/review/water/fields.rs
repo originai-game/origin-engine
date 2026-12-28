@@ -172,7 +172,7 @@ pub fn default(g: &mut GfxScene) -> Result<(), String> {
 ///   over the basin), the lake medium: clear, green-brown where deep.
 /// - Front right: og.Water.medium `glacial`: rock flour scattering it a
 ///   milky turquoise, the bed lost within a metre or two.
-/// - Back left: `murky`: a swamp's brown, opaque within a metre.
+/// - Back left: `murky`: a swamp's dark green, opaque within a metre.
 /// - Back right: the lake medium with an og.WaterSurface field displacing
 ///   it (three drops' rings).
 pub fn fields(g: &mut GfxScene) -> Result<(), String> {
