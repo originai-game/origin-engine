@@ -134,7 +134,7 @@ impl Views {
             f.prev_view_proj = vp;
             let (w, h) = (p.size.0 as f32, p.size.1 as f32);
             f.screen = [w, h, 1.0 / w, 1.0 / h];
-            crate::fx::unclustered(&mut f);
+            crate::fx::unscreened(&mut f);
             crate::traffic::write_buffer(queue, &slot.fx_buffer, 0, bytemuck::bytes_of(&f));
             let strips = light_map.map_or(1, |(_, s)| s.max(1));
             let ambient = scene

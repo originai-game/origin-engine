@@ -797,14 +797,16 @@ impl Lights {
         self.records.extend_from_slice(lights_gpu);
     }
 
-    /// The decals' records, and the clusters of `view` they reach, written
-    /// for the lit passes. Answers the decals drawn, and those dropped of
+    /// The decals' records, and the clusters they reach of the main `view`
+    /// and of each of `mirrors` (a planar reflection's, with the builder of
+    /// its lights' clusters), written for the lit passes. Answers the decals drawn, and those dropped of
     /// the scene's `total` (with the references the bins had no room for).
     pub(crate) fn prepare_decals(
         &mut self,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
         decals: &[crate::Decal],
         view: &clusters::ClusterView,
+        mirrors: &[(&clusters::ClusterBuilder, clusters::ClusterView)],
         total: u32,
     ) -> (u32, u32) {
         crate::decals::pack_decals(
@@ -815,8 +817,12 @@ impl Lights {
         );
         let drawn = self.decal_records.len() as u32;
         if drawn > 0 {
-            self.clusters
-                .bin_decals(&self.decal_spheres, view, &mut self.decal_bins);
+            let (spheres, bins) = (&self.decal_spheres, &mut self.decal_bins);
+            bins.clear(1 + mirrors.len());
+            self.clusters.bin_decals(spheres, view, 0, bins);
+            for (k, (builder, view)) in mirrors.iter().enumerate() {
+                builder.bin_decals(spheres, view, 1 + k, bins);
+            }
             self.decal_buffers
                 .write(device, queue, &self.decal_records, &self.decal_bins.cells);
         }

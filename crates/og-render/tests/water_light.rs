@@ -310,6 +310,81 @@ fn a_lake_mirrors_the_same_where_only_what_it_reads_is_drawn() {
     assert!(mirrored > 2000, "the mirror shows in {mirrored} bytes");
 }
 
+/// A calm lake mirrors a wall with the decals that lie on it, each where it
+/// lies, whatever decals out of its sight the scene has before them.
+#[test]
+#[ignore = "requires GPU"]
+fn a_lake_mirrors_the_decals_on_a_wall() {
+    const SIDE: u32 = 256;
+    let mut scene = RenderScene::new();
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 3.0, 9.0),
+        target: Vec3::new(0.0, 3.0, 0.0),
+        projection: og_render::Projection::Perspective {
+            fov_y_degrees: 60.0,
+        },
+        exposure: og_render::Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.lighting.environment.background = Background::Color(Vec3::splat(0.3));
+    scene.look.post.bloom = None;
+    scene.look.post.ssr = None;
+    let grey = scene.add_material(Material::default());
+    let wall = scene.add_mesh(shapes::cuboid(Vec3::new(14.0, 6.0, 0.4)));
+    scene.add_instance(
+        wall,
+        grey,
+        Mat4::from_translation(Vec3::new(0.0, 3.0, -13.0)),
+    );
+    let decal = |at: Vec3, color: [f32; 4]| og_render::Decal {
+        transform: Mat4::from_translation(at) * Mat4::from_scale(Vec3::new(3.0, 3.0, 1.0)),
+        color,
+        ..Default::default()
+    };
+    // Behind the eye, so that the records on the wall are not the first.
+    let mut decals: Vec<_> = (0..40)
+        .map(|i| decal(Vec3::new(i as f32, 3.0, 60.0), [0.0, 0.0, 1.0, 1.0]))
+        .collect();
+    decals.push(decal(Vec3::new(-4.0, 3.0, -12.8), [1.0, 0.0, 0.0, 1.0]));
+    decals.push(decal(Vec3::new(4.0, 3.0, -12.8), [0.0, 1.0, 0.0, 1.0]));
+    scene.effects.decals = decals;
+    scene.world.water = vec![WaterBody {
+        transform: Mat4::from_translation(Vec3::new(0.0, 0.0, -4.0)),
+        reflection: WaterReflection::Planar,
+        form: WaterForm::Lake(LakeForm {
+            outline: LakeOutline::Rect(Vec2::new(16.0, 14.0)),
+            exposure: 0.0,
+            seep: 0.0,
+        }),
+        ..Default::default()
+    }];
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIDE,
+        height: SIDE,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    for _ in 0..48 {
+        scene.frame.tick += 1;
+        renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+    }
+    let image = renderer.read_offscreen().unwrap().pixels;
+    // The pixel of a point of the wall's face, seen level along -z.
+    let pixel = |x: f32, y: f32| {
+        let reach = (9.0 + 12.8) * 30f32.to_radians().tan();
+        let at = |v: f32| ((v * 0.5 + 0.5) * SIDE as f32) as u32;
+        let i = ((at((3.0 - y) / reach) * SIDE + at(x / reach)) * 4) as usize;
+        [0, 1, 2].map(|c| i32::from(image[i + c]))
+    };
+    for y in [3.0, -3.0] {
+        let ([r, g, b], [gr, gg, gb]) = (pixel(-4.0, y), pixel(4.0, y));
+        assert!(r > g + 20 && r > b + 20, "red at {y}: {r} {g} {b}");
+        assert!(gg > gr + 20 && gg > gb + 20, "green at {y}: {gr} {gg} {gb}");
+        let [r, g, _] = pixel(0.0, y);
+        assert!((r - g).abs() < 20, "bare wall at {y}: {r} {g}");
+    }
+}
+
 /// A board in the trough of a swell, far below the sea's rest level: the
 /// waves focus the sun on it under the water, and not once it is dry.
 #[test]

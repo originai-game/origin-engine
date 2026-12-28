@@ -186,7 +186,7 @@ impl Renderer {
                     m.outline_width.clamp(0.0, 31.0),
                 ]
             },
-            view_right: cam.axes().0,
+            view_right: Vec3::from_slice(&cam.axes().0).extend(1.0).to_array(),
             view_up: cam.axes().1,
             material_surface: scene.look.stylise.material.surface_uniform(),
             origin: scene.frame.origin.extend(0.0).to_array(),
@@ -480,6 +480,7 @@ impl Renderer {
             u.view_pos = mirrored.position.extend(0.0).to_array();
             u.view_forward = f.forward.extend(u.view_forward[3]).to_array();
             (u.view_right, u.view_up) = f.axes();
+            u.view_right[3] = (2 + k) as f32;
             // Evaluate reflected clouds from the mirror's world XZ and water
             // plane height (`drawn.z == 2`, `origin.w`) so elevated cameras
             // reflecting a lake never put the cloud ray origin underground.

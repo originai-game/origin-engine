@@ -106,7 +106,7 @@ struct Frame {
   style_line: vec4<f32>,      // rgb: the style's outline colour, w: its width in pixels (0: none), for surfaces without a material (the terrain)
   // The camera's axes in the world: billboards face the camera of the
   // group they are drawn with (sprite.wgsl face_axes).
-  view_right: vec4<f32>,      // xyz: right
+  view_right: vec4<f32>,      // xyz: right, w: 1 + the view's table of decal clusters (decals.wgsl frame_decals; 0: none)
   view_up: vec4<f32>,         // xyz: up, w: 1 - the background's scale (a probe face: the environment's intensity; 0 elsewhere)
   material_surface: vec4<f32>,  // the material style's surface: x 0 none, 1 clay, 2 paper, 3 plastic; y strength; z scale (m)
   origin: vec4<f32>,          // xyz: where the zero of the frame's coordinates is in the world (origin.rs)

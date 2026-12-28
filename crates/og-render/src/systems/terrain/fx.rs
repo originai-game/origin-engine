@@ -12,19 +12,19 @@ pub(crate) const COVER_BINDING: u32 = 9;
 
 pub(crate) struct TerrainFx {
     pub layout: wgpu::BindGroupLayout,
-    /// The effects uniform of the views without the main camera's decal
-    /// clusters or screen AO (planar reflections, render-to-texture views,
-    /// reflection probes): the main camera's, unclustered, without AO.
-    unclustered: wgpu::Buffer,
+    /// The effects uniform of the views without the main camera's
+    /// screen AO (planar reflections, render-to-texture views,
+    /// reflection probes): the main camera's without it.
+    unscreened: wgpu::Buffer,
     /// `trample_grid` in terrain_weather.wgsl (`Trample::grid`).
     trample: wgpu::Buffer,
-    last_unclustered: std::cell::Cell<Option<u64>>,
+    last_unscreened: std::cell::Cell<Option<u64>>,
     last_trample: std::cell::Cell<Option<[u32; 4]>>,
     groups: Option<[wgpu::BindGroup; 2]>,
 }
 
 /// What a group of the terrain's effect layout binds: the effects uniform
-/// and the AO texture (the main camera's, or the unclustered views' and a
+/// and the AO texture (the main camera's, or the unscreened views' and a
 /// white texture), and what every group shares.
 pub(crate) struct TerrainFxBinds<'a> {
     pub fx: &'a wgpu::Buffer,
@@ -79,32 +79,31 @@ impl TerrainFx {
         };
         Self {
             layout,
-            unclustered: uniform(
-                "terrain effects (unclustered)",
+            unscreened: uniform(
+                "terrain effects (unscreened)",
                 std::mem::size_of::<FxUniform>() as u64,
             ),
             trample: uniform("terrain trample grid", 16),
-            last_unclustered: std::cell::Cell::new(None),
+            last_unscreened: std::cell::Cell::new(None),
             last_trample: std::cell::Cell::new(None),
             groups: None,
         }
     }
 
-    /// The unclustered views' effects uniform from the main camera's `fx`
-    /// (its decal records, walked in order, and no screen AO), and the
-    /// trample map's grid (`Trample::grid`).
+    /// The unscreened views' effects uniform from the main camera's `fx`
+    /// (without its screen AO), and the trample map's grid (`Trample::grid`).
     pub fn write(&self, queue: &wgpu::Queue, fx: &FxUniform, trample: [f32; 4]) {
         use std::hash::{Hash, Hasher};
         let mut u = *fx;
         u.ao = [0.0; 4];
-        crate::fx::unclustered(&mut u);
+        crate::fx::unscreened(&mut u);
         let u_bytes = bytemuck::bytes_of(&u);
         let mut h = std::hash::DefaultHasher::new();
         u_bytes.hash(&mut h);
         let u_hash = h.finish();
-        if self.last_unclustered.get() != Some(u_hash) {
-            crate::traffic::write_buffer(queue, &self.unclustered, 0, u_bytes);
-            self.last_unclustered.set(Some(u_hash));
+        if self.last_unscreened.get() != Some(u_hash) {
+            crate::traffic::write_buffer(queue, &self.unscreened, 0, u_bytes);
+            self.last_unscreened.set(Some(u_hash));
         }
         let trample_bits: [u32; 4] = bytemuck::cast(trample);
         if self.last_trample.get() != Some(trample_bits) {
@@ -114,7 +113,7 @@ impl TerrainFx {
     }
 
     /// Makes the two groups: the main camera's (`b.fx` and `b.ao`), and
-    /// the unclustered views' (their uniform and `b.white`).
+    /// the unscreened views' (their uniform and `b.white`).
     pub fn bind(&mut self, device: &wgpu::Device, b: TerrainFxBinds<'_>) {
         let group = |fx: &wgpu::Buffer, ao, label| {
             let mut entries = vec![
@@ -153,14 +152,14 @@ impl TerrainFx {
         };
         self.groups = Some([
             group(b.fx, b.ao, "terrain effects"),
-            group(&self.unclustered, b.white, "terrain effects (unclustered)"),
+            group(&self.unscreened, b.white, "terrain effects (unscreened)"),
         ]);
     }
 
-    pub fn group(&self, clustered: bool) -> &wgpu::BindGroup {
+    pub fn group(&self, main: bool) -> &wgpu::BindGroup {
         &self
             .groups
             .as_ref()
-            .expect("effect groups made before drawing")[usize::from(!clustered)]
+            .expect("effect groups made before drawing")[usize::from(!main)]
     }
 }
