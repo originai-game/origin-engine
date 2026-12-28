@@ -111,6 +111,8 @@ struct CutGpu {
 /// What [`Disturbance::prepare`] reads of a frame.
 pub(crate) struct DisturbFrame<'a> {
     pub bodies: &'a [WaterBody],
+    /// Where the sheets its cuts threw come down.
+    pub parted: &'a super::parted::Parted,
     /// The square's points along its side (`WaterQuality::disturbance`; 0:
     /// none).
     pub side: u32,
@@ -281,7 +283,7 @@ impl Disturbance {
                 .or_insert_with(|| Grid::new(device, kernels, &pipelines.stress_layout));
             if !grid.update(
                 queue,
-                (wakes, body),
+                (wakes, body, frame.parted),
                 target,
                 centre,
                 origin,
@@ -539,6 +541,24 @@ fn plunged<'a>(
                 stir: [kind, band, much, 0.0],
             }
         })
+    })
+}
+
+/// Where the sheets that were thrown aside lay foam at `tick`, as those do.
+fn landed(
+    wakes: &WaterWakes,
+    parted: &super::parted::Parted,
+    tick: u64,
+    at: Vec2,
+) -> impl Iterator<Item = CutGpu> {
+    let down = parted.foam(wakes.epoch, tick, wakes.dt);
+    down.map(move |(off, round, much)| {
+        let centre = at + off;
+        CutGpu {
+            frame: [centre.x, centre.y, 1.0, 0.0],
+            extra: [round, round, 0.0, 0.0],
+            stir: [0.0, 0.0, much, 0.0],
+        }
     })
 }
 
@@ -935,7 +955,7 @@ impl Grid {
     fn update(
         &mut self,
         queue: &wgpu::Queue,
-        (wakes, body): (&WaterWakes, &WaterBody),
+        (wakes, body, parted): (&WaterWakes, &WaterBody, &super::parted::Parted),
         target: IVec2,
         at: Vec2,
         origin: DVec2,
@@ -1008,6 +1028,7 @@ impl Grid {
             cuts.extend(
                 stirred
                     .chain(plunged(wakes, body, tick, at))
+                    .chain(landed(wakes, parted, tick, at))
                     .take(MAX_STIRS),
             );
             let stirs = cuts.len() - first;

@@ -2,18 +2,21 @@
 //! to either side of a bow, one out from under each wheel, what the wheels that
 //! go first push up before them and what a tread flings up behind, what an edge
 //! that comes down on it drives out (a hull that slams; what falls in from over
-//! it is [`super::plunge`]'s), and the drips of what came out
-//! ([`WaterWakes::drips`]).
+//! it is [`super::plunge`]'s), the drips of what came out
+//! ([`WaterWakes::drips`]), and where a sheet comes down again the crown it
+//! splashes up and the foam it leaves ([`Landing`]).
+//! As a plunge's, most of a sheet is a mist too fine to tell a drop in, white
+//! where it is dense, and the drops that can be told apart are few and small.
 //! Each is one emitter that goes along with the thing, thrown by the cut
 //! alone: how fast it goes, how deep and how wide, whatever it is.
 
-use super::body::{WaterBody, WaterCut};
+use super::body::{WaterBody, WaterCut, WaterWakes};
 use super::extent::surface_height;
 use super::prepare::WaterRenderer;
 use crate::particles::InternalSystem;
 use crate::{
-    ColorCurve, Curve, EmitterShape, FxLook, ParticleAlign, ParticleEmitter, RenderScene,
-    SimulationSpace,
+    ColorCurve, Curve, EmitterShape, FxLook, ParticleAlign, ParticleEmitter, ParticleNoise,
+    RenderScene, SimulationSpace,
 };
 use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles};
 use og_core::hash::splitmix64;
@@ -27,9 +30,10 @@ const MOST: usize = 72;
 const FAR: f32 = 140.0;
 /// The drops a second of a full sheet and of what drips, and the longest
 /// either flies (s).
-const SHEET: f32 = 900.0;
+const SHEET: f32 = 1500.0;
 const SLAM: f32 = 2600.0;
-const VEILS: f32 = 320.0;
+const VEILS: f32 = 3000.0;
+const CROWNS: f32 = 1100.0;
 const DRIPS: f32 = 120.0;
 const FLIGHT: f32 = 1.3;
 const FALL: f32 = 0.45;
@@ -47,11 +51,31 @@ const SLAMS: u64 = 4;
 const VEIL: u64 = 8;
 /// What the first wheels push up before them, past all of those with their veils.
 const BOW: u64 = 16;
+/// Added to one of those for the crown where its sheet comes down.
+const CROWN: u64 = 32;
+/// How long after it came down one still splashes, unless the next has (s).
+const SPLASHES: f32 = 0.06;
 
 #[derive(Default)]
 pub(super) struct Parted {
     scene: u64,
     jets: Vec<Jet>,
+    landings: Vec<Landing>,
+}
+
+/// Where most of a sheet comes down again, and how it does.
+struct Landing {
+    epoch: u64,
+    of: (u64, u8, u64),
+    /// The ticks it was thrown and is back at.
+    thrown: u64,
+    back: u64,
+    /// From the water's place (xz), and how far round that.
+    at: Vec2,
+    round: f32,
+    velocity: Vec3,
+    share: f32,
+    size: f32,
 }
 
 struct Jet {
@@ -132,6 +156,15 @@ impl WaterRenderer {
                     let emitter = sheet(&t, share, white);
                     let at = Mat4::from_rotation_translation(up, from);
                     let fine = veil(&emitter, &t, share, white);
+                    if t.kind < SLAMS || t.kind == BOW {
+                        s.lands(
+                            wakes,
+                            (c.entity, c.part, t.kind),
+                            &t,
+                            from.xz() - place,
+                            *tick,
+                        );
+                    }
                     s.throw(body, (c.entity, c.part, t.kind), emitter, at, (now, *tick));
                     s.throw(
                         body,
@@ -142,12 +175,22 @@ impl WaterRenderer {
                     );
                 }
             }
+            for (of, t) in s.crowns(wakes.epoch, *tick, wakes.dt) {
+                // (What comes down on a bank wets that.)
+                let at = place + t.from.xz();
+                let Some(level) = surface_height(body, at, now, scene.frame.origin) else {
+                    continue;
+                };
+                let at = Mat4::from_translation(at.extend(level).xzy());
+                s.throw(body, of, crown(&t, share, white), at, (now, *tick));
+            }
             for d in wakes.drips.iter().filter(|d| near(d.foot.xz())) {
                 let (emitter, at) = drip(d, share);
                 let at = Mat4::from_translation(place.extend(0.0).xzy()) * at;
                 s.throw(body, (d.entity, d.part, DRIP), emitter, at, (now, *tick));
             }
         }
+        s.landings.retain(|l| seen.contains(&l.epoch));
         // One that throws no more stays until its last drops have fallen.
         s.jets.retain_mut(|j| {
             if j.at != now {
@@ -162,6 +205,74 @@ impl WaterRenderer {
 }
 
 impl Parted {
+    /// Keeps where what `t` throws at `tick` from `from` comes down.
+    fn lands(&mut self, wakes: &WaterWakes, of: (u64, u8, u64), t: &Throw, from: Vec2, tick: u64) {
+        let same = |l: &Landing| l.epoch == wakes.epoch && l.of == of && l.thrown == tick;
+        if t.share < 0.02 || self.landings.iter().any(same) {
+            return;
+        }
+        // Its middle, a little slowed by the air.
+        let velocity = t.velocity * 0.8;
+        let flies = (2.0 * velocity.y / GRAVITY).min(FLIGHT);
+        self.landings.push(Landing {
+            epoch: wakes.epoch,
+            of,
+            thrown: tick,
+            back: tick + (flies / wakes.dt.max(1e-6)).round() as u64,
+            at: from + velocity.xz() * flies,
+            round: 0.3 + 0.2 * velocity.length() * flies,
+            velocity,
+            share: t.share,
+            size: t.size,
+        });
+    }
+
+    /// The last of each thing's sheets to have come down in the water of `epoch`
+    /// by `tick`, those it is not over for.
+    fn down(&self, epoch: u64, tick: u64, dt: f32) -> impl Iterator<Item = &Landing> {
+        let over = (SPLASHES / dt.max(1e-6)).ceil() as u64;
+        let down = move |l: &Landing| l.epoch == epoch && (l.back..l.back + over).contains(&tick);
+        self.landings.iter().filter(move |l| {
+            let next = |n: &Landing| n.of == l.of && down(n) && n.thrown > l.thrown;
+            down(l) && !self.landings.iter().any(next)
+        })
+    }
+
+    /// What splashes up where those do, from the water's place.
+    fn crowns(&mut self, epoch: u64, tick: u64, dt: f32) -> Vec<((u64, u8, u64), Throw)> {
+        let last = f64::from(FLIGHT + 2.0 * SPLASHES) / f64::from(dt.max(1e-6));
+        self.landings
+            .retain(|l| l.epoch != epoch || (l.thrown..l.thrown + last as u64).contains(&tick));
+        self.down(epoch, tick, dt)
+            .map(|l| {
+                let (entity, part, kind) = l.of;
+                // It goes on the way it came, and up with a part of its fall.
+                let velocity = l.velocity * Vec3::new(0.2, 0.55, 0.2);
+                let crown = Throw {
+                    kind: kind + CROWN,
+                    from: l.at.extend(0.0).xzy(),
+                    velocity: velocity.max(Vec3::new(f32::MIN, 1.2, f32::MIN)),
+                    share: l.share,
+                    radius: l.round,
+                    size: l.size,
+                };
+                ((entity, part, kind + CROWN), crown)
+            })
+            .collect()
+    }
+
+    /// Where it lies white for that at `tick`: from the water's place, how far
+    /// round and how much.
+    pub(super) fn foam(
+        &self,
+        epoch: u64,
+        tick: u64,
+        dt: f32,
+    ) -> impl Iterator<Item = (Vec2, f32, f32)> {
+        let down = self.down(epoch, tick, dt);
+        down.map(|l| (l.at, l.round, 0.22 * l.share.min(1.0)))
+    }
+
     fn throw(
         &mut self,
         body: &WaterBody,
@@ -372,36 +483,80 @@ fn sheet(t: &Throw, share: f32, white: f32) -> ParticleEmitter {
         },
         lifetime: [0.4 * flight, flight],
         speed: [slowest * speed, 1.05 * speed],
-        size: [0.03 * t.size, 0.14 * t.size],
-        size_over_life: Curve::new(&[(0.0, 0.6), (1.0, 2.4)]),
-        color: [1.0, 1.0, 1.0, 0.45 * white],
-        color_over_life: fades(),
+        look: spray(0.0),
+        size: [0.009 * t.size, 0.028 * t.size],
+        color: [1.0, 1.0, 1.0, 1.1 * white],
+        // The water takes them, not their age.
+        color_over_life: ColorCurve::constant([1.0; 4]),
         gravity: -Vec3::Y * GRAVITY,
-        drag: 0.5,
+        drag: 0.2,
         wind: 0.3,
+        noise: ParticleNoise {
+            strength: 0.5 * speed,
+            frequency: 1.6 / t.size,
+            scroll: 0.2,
+        },
         ..drops()
     }
 }
 
-/// The water too fine to see its drops, thrown with those of `drops`: soft
-/// strokes along its way that overlap and thin as they spread, which make one
-/// sheet of them that opens outwards.
+/// The water too fine to see its drops, thrown with those of `drops`: white
+/// where it leaves, drawn by the air into threads and clots that thin as they
+/// spread, which make one sheet of them that opens outwards.
 fn veil(drops: &ParticleEmitter, t: &Throw, share: f32, white: f32) -> ParticleEmitter {
     let rate = VEILS * share * t.fullest();
-    let size = t.size.max(0.8);
+    let size = t.size.max(0.5);
     ParticleEmitter {
         max_particles: (rate * FLIGHT).ceil() as u32,
         rate,
-        speed: [0.9 * drops.speed[0], 0.85 * drops.speed[1]],
-        size: [0.22 * size, 0.5 * size],
-        size_over_life: Curve::new(&[(0.0, 0.5), (1.0, 2.2)]),
-        color: [1.0, 1.0, 1.0, 0.25 * white],
-        gravity: -Vec3::Y * (0.75 * GRAVITY),
-        drag: 1.0,
+        look: spray(0.35),
+        lifetime: [0.35 * drops.lifetime[1], 0.85 * drops.lifetime[1]],
+        speed: [0.6 * drops.speed[0], 0.92 * drops.speed[1]],
+        size: [0.05 * size, 0.17 * size],
+        size_over_life: Curve::new(&[(0.0, 0.5), (0.4, 1.3), (1.0, 2.2)]),
+        color: [1.0, 1.0, 1.0, 0.5 * white],
+        color_over_life: ColorCurve::new(&[
+            (0.0, [1.0; 4]),
+            (0.3, [1.0, 1.0, 1.0, 0.7]),
+            (0.6, [1.0, 1.0, 1.0, 0.25]),
+            (1.0, [1.0, 1.0, 1.0, 0.0]),
+        ]),
+        drag: 0.9,
         wind: 0.6,
-        align: ParticleAlign::Velocity { stretch: 0.06 },
-        soft_distance: 0.4,
+        noise: ParticleNoise {
+            strength: 1.2 * t.velocity.length(),
+            frequency: 1.2 / size,
+            scroll: 0.3,
+        },
+        align: ParticleAlign::Velocity { stretch: 0.03 },
+        soft_distance: 0.2,
         ..drops.clone()
+    }
+}
+
+/// The small drops that jump where a sheet comes down.
+fn crown(t: &Throw, share: f32, white: f32) -> ParticleEmitter {
+    let up = t.velocity.y.min(3.0);
+    let rate = CROWNS * share * FULLEST;
+    let flies = 2.0 * up / GRAVITY;
+    ParticleEmitter {
+        max_particles: (rate * FLIGHT).ceil() as u32,
+        rate,
+        emission: t.share / FULLEST,
+        shape: EmitterShape::Cone {
+            angle_degrees: 32.0,
+            radius: t.radius,
+        },
+        lifetime: [0.5 * flies, 1.1 * flies],
+        speed: [0.3 * up, 1.2 * up],
+        look: spray(0.0),
+        size: [0.008 * t.size, 0.03 * t.size],
+        color: [1.0, 1.0, 1.0, 0.9 * white],
+        color_over_life: ColorCurve::constant([1.0; 4]),
+        gravity: -Vec3::Y * GRAVITY,
+        drag: 0.3,
+        wind: 0.3,
+        ..drops()
     }
 }
 
@@ -434,6 +589,16 @@ fn drip(d: &Drip, share: f32) -> (ParticleEmitter, Mat4) {
         ..drops()
     };
     (emitter, at)
+}
+
+/// Each drop and wisp is a piece of a dense white spray, lit as one by all the
+/// light the others send on, not as if it hung there alone; `torn` as a puff.
+fn spray(torn: f32) -> Option<FxLook> {
+    Some(FxLook::Medium {
+        phase: 0.55,
+        thick: 0.8,
+        torn,
+    })
 }
 
 fn fades() -> ColorCurve {
