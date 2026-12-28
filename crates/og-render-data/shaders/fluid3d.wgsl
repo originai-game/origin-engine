@@ -790,7 +790,6 @@ fn clear_color(in: FullOut, d: f32, here: vec2f, slope: vec2f, filled: bool, und
   let behind = textureLoad(scene_depth, clamp(vec2<i32>(ruv * fluid.screen.xy), vec2<i32>(0), vec2<i32>(fluid.screen.xy) - 1), 0).r;
   if (behind < d) { ruv = uv; }
   let background = unexposed(under.rgb + textureSampleLevel(scene_color, fluid_sampler, ruv, 0.0).rgb * (1.0 - under.a));
-  let through = background * transmit3;
 
   // Light scattered by the body: the sun, the image-based light, the local lights.
   var s: Surface;
@@ -816,12 +815,14 @@ fn clear_color(in: FullOut, d: f32, here: vec2f, slope: vec2f, filled: bool, und
   // occlusion or reflections: it lies over the surfaces those were made for.
   let at = ShadeAt(p, n, n, v, in.pos.xy, false, false, false);
   let lit = surface_shade(s, at, sun, n_dot_l * shadow, vec3<f32>(0.0), 1.0, 1.0);
-  var out = through + (lit.direct + lit.diffuse) * (1.0 - transmit);
+  var out = background * transmit3 + (lit.direct + lit.diffuse) * (1.0 - transmit);
   // Water's own scattering, as the curtain's over the lip (water_light.wgsl), half of the light around it the sky's.
   if (fluid.scattered.w > 0.5) {
     let up = vec3<f32>(0.0, 1.0, 0.0);
     let around = surface_irradiance(ShadeAt(p, up, up, v, in.pos.xy, false, false, false), up, gi_sample_at(p, up)) * 0.5;
-    out += water_glow(ext, fluid.scattered.rgb * ext, 1.0 - transmit3, -dot(l, v), frame.light_color.rgb * shadow, around);
+    let scattering = fluid.scattered.rgb * ext;
+    let thin = water_thin(ext - scattering, scattering, a / max(mean_ext, 1e-4), -dot(l, v), frame.light_color.rgb * shadow, around);
+    out = background * thin.passes + thin.sends;
   }
 
   // What the surface reflects of the light around it (the split sum at

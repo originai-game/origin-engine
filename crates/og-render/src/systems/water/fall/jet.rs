@@ -31,7 +31,7 @@
 //! sheet is strands and drops ([`Jet::torn`]), drops alone by twice it.
 
 use glam::{Vec3, Vec3Swizzles};
-use og_env::river::{Fall, RiverPoint, bank_profile};
+use og_env::river::{Fall, River, RiverPoint, bank_profile};
 
 pub(super) const G: f32 = 9.81;
 /// How far a falling jet's faces open per metre fallen, either side.
@@ -86,6 +86,79 @@ pub(super) struct Jet {
     pub seed: f32,
     /// The same as a whole hash.
     pub hash: u64,
+    /// What a river solved to its lip tells of it.
+    pub solved: Option<Solved>,
+}
+
+/// The equal widths of a lip what runs over it is told in, left to right.
+const STRIPS: usize = 32;
+/// The seconds what a solved river tells of a fall is eased over, so that its
+/// waves do not shake the fall's whole body.
+const EASES: f32 = 0.5;
+
+/// How a solved river runs over a fall's lip and stands under it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Solved {
+    /// The discharge over each strip of its lip over the mid-stream's (`q`).
+    over: [f32; STRIPS],
+    /// The level of the pool it lands in (m, the course's frame).
+    pool: f32,
+}
+
+impl Solved {
+    /// Of `fall` in `course` now, None where the water is not solved to its
+    /// lip.
+    pub(super) fn of(course: &River, jet: &Jet) -> Option<Solved> {
+        let fall = &jet.fall;
+        let (flow, strips) = course.outflow(fall.point)?;
+        let volume = strips.iter().sum::<f32>();
+        let scale = if volume > 0.0 {
+            // Its mean discharge a metre over the mid-stream's, each strip's
+            // share of the volume over an equal one.
+            flow / (fall.width * jet.q) * strips.len() as f32 / volume
+        } else {
+            0.0
+        };
+        let each = strips.len() as f32 / STRIPS as f32;
+        let over = std::array::from_fn(|i| {
+            let (lo, hi) = (i as f32 * each, (i + 1) as f32 * each);
+            let part = |k: usize| strips[k] * (hi.min((k + 1) as f32) - lo.max(k as f32));
+            let within = lo as usize..(hi.ceil() as usize).min(strips.len());
+            within.map(part).sum::<f32>() * scale / each
+        });
+        let below = fall.point + 1..(fall.point + 6).min(course.points().len() - 1);
+        let lands = fall.foot.xz() + 0.5 * fall.heading;
+        let water = course.on_reach(lands, below).filter(|w| w.dry.is_none());
+        Some(Solved {
+            over,
+            pool: water.map_or(fall.foot.y, |w| w.level),
+        })
+    }
+
+    /// This on its way to `now`, `dt` seconds on.
+    pub(super) fn eased(&self, now: &Solved, dt: f32) -> Solved {
+        let t = 1.0 - (-dt.max(0.0) / EASES).exp();
+        let ease = |a: f32, b: f32| a + (b - a) * t;
+        Solved {
+            over: std::array::from_fn(|i| ease(self.over[i], now.over[i])),
+            pool: ease(self.pool, now.pool),
+        }
+    }
+
+    /// Whether a curtain made for this still shows `other`: no strip's water
+    /// off by a tenth of the mid-stream's, nor its pool by 2 cm.
+    pub(super) fn shows(&self, other: &Solved) -> bool {
+        let mut strips = self.over.iter().zip(&other.over);
+        strips.all(|(a, b)| (a - b).abs() <= 0.1) && (self.pool - other.pool).abs() <= 0.02
+    }
+
+    /// The discharge over the lip at `across` over the mid-stream's.
+    fn share(&self, across: f32) -> f32 {
+        let x = (0.5 + 0.5 * across) * STRIPS as f32 - 0.5;
+        let i = x.floor();
+        let strip = |i: f32| self.over[i.clamp(0.0, (STRIPS - 1) as f32) as usize];
+        strip(i) + (strip(i + 1.0) - strip(i)) * (x - i)
+    }
 }
 
 impl Jet {
@@ -112,7 +185,13 @@ impl Jet {
             break_up: 6.0 * q.powf(0.32),
             seed: og_core::hash::unit24_of64(hash).min(0.999),
             hash,
+            solved: None,
         }
+    }
+
+    /// The level its water lands at (m, the course's frame).
+    pub(super) fn pool(&self) -> f32 {
+        self.solved.map_or(self.fall.foot.y, |s| s.pool)
     }
 
     /// The metres it falls (0 for a fall that does not drop).
@@ -172,8 +251,12 @@ impl Jet {
     /// channel does ([`bank_profile`]), and deeper and shallower by
     /// [`CREST`] where the lip's rock stands lower and higher, 0 where it
     /// stands out of the water. The rock is the fall's own (its `hash`) and
-    /// stays where it is.
+    /// stays where it is. Where the river is solved to the lip, what runs over
+    /// it tells.
     pub(super) fn lip_depth(&self, across: f32) -> f32 {
+        if let Some(solved) = &self.solved {
+            return solved.share(across).cbrt().powi(2);
+        }
         let octave = |x: f32, salt: u64| {
             let x0 = x.floor();
             let f = x - x0;
@@ -243,9 +326,11 @@ impl Jet {
     /// aerated layers then thicken.
     pub(super) fn air_lengths(&self, share: f32) -> [f32; 2] {
         let break_up = self.break_up_of(share);
+        let depth = share.cbrt().powi(2);
         let launch = self.launch();
         let faster = (WHITENS * WHITENS - launch * launch) / (2.0 * G);
-        let onset = (ONSET * break_up).max(faster);
+        // A shallow thread breaks through the sooner.
+        let onset = (ONSET * break_up).max(faster * depth.min(1.0));
         [onset, (AERATING * (1.0 - ONSET) * break_up).max(1e-3)]
     }
 
@@ -292,5 +377,46 @@ impl Jet {
     pub(super) fn pool_radius(&self) -> f32 {
         let radius = self.landing() + 0.25 * self.drop().min(16.0);
         radius.max(self.fall.width * 0.5 + 0.5)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where the river is solved to its lip, a fall is as much water as runs
+    /// over it, and none where none does.
+    #[test]
+    fn a_solved_fall_is_the_water_that_runs_over_its_lip() {
+        let points = [
+            Vec3::new(0.0, 2.0, -30.0),
+            Vec3::new(0.0, 2.0, 0.0),
+            Vec3::new(0.0, 1.0, 0.5),
+            Vec3::new(0.0, 1.0, 40.0),
+        ];
+        let mut river = River::new(&points, 5.0, 0.6).expect("a river");
+        for _ in 0..120 {
+            river.advance(1.0 / 60.0);
+        }
+        let mut jet = Jet::new(river.falls()[0]);
+        let solved = Solved::of(&river, &jet).expect("solved to its lip");
+        jet.solved = Some(solved);
+        let (flow, _) = river.outflow(jet.fall.point).expect("solved");
+        let n = 4096;
+        let over: f32 = (0..n)
+            .map(|k| jet.share((2 * k + 1) as f32 / n as f32 - 1.0))
+            .sum::<f32>()
+            * jet.q
+            * jet.fall.width
+            / n as f32;
+        assert!(
+            flow > 0.0 && (over - flow).abs() < 0.03 * flow,
+            "{over} of {flow}"
+        );
+        jet.solved = Some(Solved {
+            over: [0.0; STRIPS],
+            ..solved
+        });
+        assert_eq!(jet.share(0.3), 0.0);
     }
 }
