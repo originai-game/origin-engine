@@ -23,7 +23,7 @@ pub fn edit_shape(s: &wire::EditShape, offset: [f64; 2]) -> og_worldgen::edit::S
 
 /// An EditMaskDesc as og-worldgen's mask (checked by the recipe).
 pub fn edit_mask(m: &wire::EditMaskDesc) -> og_worldgen::edit::Mask {
-    use og_worldgen::edit::{Area, Mask};
+    use og_worldgen::edit::{Area, Breakup, Mask};
     use og_worldgen::place::Band;
     Mask {
         areas: (m.areas.iter())
@@ -32,6 +32,14 @@ pub fn edit_mask(m: &wire::EditMaskDesc) -> og_worldgen::edit::Mask {
                 falloff: f64::from(m.falloff),
             })
             .collect(),
+        breakup: m.breakup.as_ref().map(|b| Breakup {
+            reach: b.reach,
+            wavelength: b.wavelength,
+            octaves: b.octaves,
+            stretch: b.stretch,
+            azimuth: b.azimuth,
+            seed: b.seed,
+        }),
         invert: m.invert,
         height: Band {
             min: m.min_height,

@@ -47,8 +47,7 @@ pub enum Shape {
 }
 
 impl Shape {
-    /// Metres from the outline: 0 or less inside, the distance to the
-    /// nearest edge outside.
+    /// Metres from the outline: below 0 inside, by how deep.
     pub fn distance(&self, x: f64, z: f64) -> f64 {
         match self {
             Shape::Circle { centre, radius } => {
@@ -69,7 +68,7 @@ impl Shape {
                     }
                     near = near.min(segment(a, b, x, z));
                 }
-                if inside { 0.0 } else { near.sqrt() }
+                if inside { -near.sqrt() } else { near.sqrt() }
             }
             Shape::Path { points, width } => {
                 let near = points
@@ -166,7 +165,12 @@ pub struct Area {
 
 impl Area {
     pub fn weight(&self, x: f64, z: f64) -> f32 {
-        let d = self.shape.distance(x, z);
+        self.weight_moved(x, z, 0.0)
+    }
+
+    /// Its weight with the outline `out` metres further out.
+    fn weight_moved(&self, x: f64, z: f64, out: f64) -> f32 {
+        let d = self.shape.distance(x, z) - out;
         if d <= 0.0 {
             1.0
         } else if d >= self.falloff {
@@ -211,12 +215,56 @@ fn ease(t: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// What breaks up a mask's outlines: a noise of `octaves` with features
+/// `wavelength` metres across, `stretch` times longer along `azimuth`
+/// (degrees clockwise from -z), that moves them by up to `reach` metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Breakup {
+    pub reach: f32,
+    pub wavelength: f32,
+    pub octaves: u32,
+    pub stretch: f32,
+    pub azimuth: f32,
+    pub seed: u32,
+}
+
+impl Breakup {
+    /// How far out the outlines move, by the authored place.
+    fn moves(self) -> impl Fn(f64, f64) -> f64 {
+        let (sin, cos) = og_core::math::sin_cos(self.azimuth.to_radians());
+        let (sin, cos) = (f64::from(sin), f64::from(cos));
+        let across = 1.0 / f64::from(self.wavelength);
+        let along = across / f64::from(self.stretch);
+        move |x, z| {
+            let u = (x * sin - z * cos) * along;
+            let v = (x * cos + z * sin) * across;
+            let n = crate::terrain::fbm(self.seed, u as f32, v as f32, self.octaves, 2.0, 0.5).0;
+            f64::from(self.reach) * f64::from(n)
+        }
+    }
+
+    fn check(&self) -> Result<(), String> {
+        let from = |v: f32, least: f32| v.is_finite() && v >= least;
+        if from(self.reach, 0.0)
+            && from(self.wavelength, 1.0e-3)
+            && from(self.stretch, 1.0)
+            && self.azimuth.is_finite()
+            && (1..=12).contains(&self.octaves)
+        {
+            Ok(())
+        } else {
+            Err("mask.breakup needs a reach of 0 or more, a wavelength of 0.001 or more, a stretch of 1 or more, 1 to 12 octaves and a finite azimuth".into())
+        }
+    }
+}
+
 /// Where a layer acts: inside any of its areas (everywhere with none), or
 /// outside them all when inverted, times a band of the height and of the
 /// slope (degrees) of the surface the layer receives.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mask {
     pub areas: Vec<Area>,
+    pub breakup: Option<Breakup>,
     pub invert: bool,
     pub height: Band,
     pub slope: Band,
@@ -226,6 +274,7 @@ impl Default for Mask {
     fn default() -> Self {
         Mask {
             areas: Vec::new(),
+            breakup: None,
             invert: false,
             height: Band {
                 min: -1.0e6,
@@ -247,14 +296,16 @@ impl Mask {
     pub fn over(&self, lattice: &Lattice, origin: [f64; 2], ground: &Field<f32>) -> Field<f32> {
         let slope = (self.slope.min > 0.0 || self.slope.max < 90.0)
             .then(|| crate::analyse::slope(lattice, ground));
+        let moves = self.breakup.map(Breakup::moves);
         Field::from_fn(ground.region, |c, r| {
             let [x, z] = position(lattice, ground.region, origin, c, r, 0.0);
             let mut w = if self.areas.is_empty() {
                 1.0
             } else {
+                let out = moves.as_ref().map_or(0.0, |m| m(x, z));
                 self.areas
                     .iter()
-                    .map(|a| a.weight(x, z))
+                    .map(|a| a.weight_moved(x, z, out))
                     .fold(0.0f32, f32::max)
             };
             if self.invert {
@@ -286,6 +337,9 @@ impl Mask {
         for (i, a) in self.areas.iter().enumerate() {
             a.check().map_err(|e| format!("mask.areas[{i}]: {e}"))?;
         }
+        if let Some(b) = &self.breakup {
+            b.check()?;
+        }
         band("height", &self.height)?;
         band("slope", &self.slope)
     }
@@ -293,6 +347,14 @@ impl Mask {
     pub fn feed(&self, h: &mut StableHasher) {
         h.write_u32(self.areas.len() as u32);
         self.areas.iter().for_each(|a| a.feed(h));
+        h.write_u32(u32::from(self.breakup.is_some()));
+        if let Some(b) = &self.breakup {
+            for v in [b.reach, b.wavelength, b.stretch, b.azimuth] {
+                h.write_u32(v.to_bits());
+            }
+            h.write_u32(b.octaves);
+            h.write_u32(b.seed);
+        }
         h.write_u32(u32::from(self.invert));
         for b in [&self.height, &self.slope] {
             for v in [b.min, b.max, b.fade] {

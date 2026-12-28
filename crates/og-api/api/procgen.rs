@@ -1990,6 +1990,36 @@ pub enum TerrainEditOp {
     fill(EditCutDesc),
 }
 
+/// What breaks up the outline of a mask's areas: a world-space noise moves it in and out by up to `reach`, so what is painted there ends in tongues, with islands of it left outside and gaps showing the ground under it inside, as snow, moss or a flood's gravel does.
+#[og::desc]
+pub struct EditBreakupDesc {
+    /// The most metres the noise moves the outline either way (0: none); half of it is common.
+    #[og::min(0)]
+    #[og::max(10000)]
+    #[og::unit(m)]
+    pub reach: f32,
+    /// Metres across the noise's largest features.
+    #[og::default(24)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub wavelength: f32,
+    /// Its octaves.
+    #[og::default(4)]
+    #[og::min(1)]
+    #[og::max(12)]
+    pub octaves: u32,
+    /// How many times longer its features are along `azimuth` than across it (1: as long as wide): drifts the wind drew out.
+    #[og::default(1)]
+    #[og::min(1)]
+    #[og::max(100)]
+    pub stretch: f32,
+    /// The bearing they are drawn out along, clockwise from -z (90: along x).
+    #[og::unit(deg)]
+    pub azimuth: f32,
+    /// Masks that break up alike share a seed, a wavelength and a stretch; another seed gives another pattern.
+    pub seed: u32,
+}
+
 /// Where an edit layer acts: inside any of its areas (everywhere with none), or outside them all when inverted, times bands of the height and slope of the ground the layer receives.
 #[og::desc]
 pub struct EditMaskDesc {
@@ -1999,6 +2029,8 @@ pub struct EditMaskDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub falloff: f32,
+    /// What breaks up the areas' outlines; absent, nothing.
+    pub breakup: Option<EditBreakupDesc>,
     /// Acts outside the areas instead.
     pub invert: bool,
     /// The lowest height it acts on.

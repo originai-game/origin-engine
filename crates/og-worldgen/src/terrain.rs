@@ -509,7 +509,14 @@ use og_core::math::smoothstep01 as smoothstep;
 /// og-core's Perlin fractal sum (`Fbm::at` at frequency 1, its octaves'
 /// seeds and normalisation) in -1..1, and the ridged sum of the same
 /// octaves, `(1 - |n|)²`, in 0..1.
-fn fbm(seed: u32, x: f32, y: f32, octaves: u32, lacunarity: f32, gain: f32) -> (f32, f32) {
+pub(crate) fn fbm(
+    seed: u32,
+    x: f32,
+    y: f32,
+    octaves: u32,
+    lacunarity: f32,
+    gain: f32,
+) -> (f32, f32) {
     let (mut sum, mut ridge, mut amp, mut norm, mut f) = (0.0f32, 0.0f32, 1.0f32, 0.0f32, 1.0f32);
     for o in 0..octaves {
         let n = perlin2(seed.wrapping_add(o.wrapping_mul(0x9e37_79b9)), x * f, y * f);
