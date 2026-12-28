@@ -205,19 +205,26 @@ impl Kind {
                 let mut p = base(
                     7,
                     3,
-                    -0.003,
+                    // Its long shoots hang a little.
+                    -0.006,
                     bark([0.62, 0.6, 0.55], BarkPattern::Peeling),
                     [
-                        lv(6.5, 0.11, 10, 6, 0.5, 0.02, 0.0, 11, 0.0, 0.0),
-                        lv(2.2, 0.45, 5, 3, 0.6, 0.08, 0.0, 3, 38.0, 0.35),
-                        lv(1.2, 0.55, 4, 3, 0.6, 0.1, 0.0, 14, 45.0, 0.3),
-                        lv(0.7, 0.6, 3, 3, 0.6, 0.1, 0.0, 0, 40.0, 0.2),
+                        lv(6.5, 0.11, 10, 6, 0.5, 0.02, 0.0, 28, 0.0, 0.0),
+                        lv(1.8, 0.45, 5, 3, 0.6, 0.08, 0.0, 5, 38.0, 0.35),
+                        lv(0.9, 0.55, 4, 3, 0.6, 0.15, 0.0, 8, 45.0, 0.3),
+                        lv(0.55, 0.6, 3, 3, 0.6, 0.18, 0.0, 0, 40.0, 0.2),
                     ],
                 );
+                // Only its stem is white: limbs and twigs are brown.
+                p.bark.upper = Some(UpperBark {
+                    color: [0.13, 0.092, 0.07],
+                    from: 0.94,
+                    fade: 0.05,
+                });
                 p.crown.shape = Some(CrownShape::Column);
                 // Light-demanding, with an open interior and a narrow leader.
                 p.crown.density = 0.35;
-                p.crown.competition = 0.7;
+                p.crown.competition = 0.6;
                 p.leaves = Some(Leaves {
                     outline: LeafOutline {
                         teeth: 14,
@@ -292,6 +299,8 @@ impl Kind {
                     fade: 0.16,
                 });
                 p.growth = Growth::Evergreen;
+                // Grown, it has begun to lose its spire.
+                p.veteran.rounding = 0.5;
                 p.crown.competition = 0.2;
                 p.crown.density = 0.88;
                 p.leaves = Some(Leaves {
@@ -300,7 +309,7 @@ impl Kind {
                     angle: 44.0,
                     facing: 0.6,
                     size_variance: 0.24,
-                    ..leaves(14, 0.58, 0.85, [0.027, 0.05, 0.016], [0.047, 0.076, 0.022])
+                    ..leaves(14, 0.5, 0.85, [0.027, 0.05, 0.016], [0.047, 0.076, 0.022])
                 });
                 (
                     p,
@@ -318,6 +327,7 @@ impl Kind {
                     plate_length: 1.2,
                     ..bark([0.12, 0.085, 0.066], BarkPattern::Plates)
                 };
+                p.veteran.rounding = 0.0;
                 p.level[0] = lv(14.8, 0.24, 21, 9, 0.93, 0.014, 0., 53, 0., 0.);
                 p.level[1] = lv(4.65, 0.31, 8, 4, 0.76, 0.072, 0., 19, 94., 0.19);
                 p.level[2] = lv(1.66, 0.47, 4, 3, 0.75, 0.065, 0., 0, 64., 0.23);

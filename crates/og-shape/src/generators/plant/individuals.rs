@@ -37,8 +37,8 @@ struct Life {
     lean: f64,
     sweep: f64,
     loss: Loss,
-    /// How old it is past the plant as written: [`super::desc::Veteran`]'s
-    /// opening and rounding, added.
+    /// How old it is past the plant as written, younger where negative:
+    /// [`super::desc::Veteran`]'s opening and rounding, added.
     aged: f64,
 }
 
@@ -52,13 +52,13 @@ const LIVES: [Life; 7] = [
     // The oldest: over the rest, its crown opened.
     life(1.12, 1.1, 1.12, 0.2, 0.03, [0.12, 0.12, 0.0], 0.4),
     // Young, in a gap.
-    life(0.5, 2.0, 0.9, 0.2, 0.1, [0.0, 0.0, 0.0], 0.0),
+    life(0.5, 2.0, 0.9, 0.2, 0.1, [0.0, 0.0, 0.0], -0.5),
     // Broken by a storm, and grown on.
     life(1.0, 0.9, 1.0, 0.45, 0.05, [0.25, 0.16, 0.2], 0.1),
     // Drawn up in a thicket.
     life(1.02, 0.6, 0.8, 0.15, 0.03, [0.04, 0.2, 0.0], 0.0),
     // Half grown, one of several.
-    life(0.78, 1.4, 1.0, 0.5, 0.12, [0.06, 0.08, 0.0], 0.0),
+    life(0.78, 1.4, 1.0, 0.5, 0.12, [0.06, 0.08, 0.0], -0.2),
 ];
 
 const fn life(
@@ -189,9 +189,9 @@ pub fn individual(p: &Plant, at: u32) -> Individual {
         top: about(life.loss.top * bare, 0.3).min(0.6).max(p.loss.top),
     };
     let v = &mut q.veteran;
-    v.opening = (v.opening + life.aged).min(1.0);
+    v.opening = (v.opening + life.aged).clamp(0.0, 1.0);
     if p.growth == Growth::Evergreen {
-        v.rounding = (v.rounding + life.aged).min(1.0);
+        v.rounding = (v.rounding + life.aged).clamp(0.0, 1.0);
     }
     if v.opening > 0.0 || q.stand > 0.0 {
         v.snags = v.snags.max(about(0.35, 0.4));
