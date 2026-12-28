@@ -18,14 +18,20 @@ export default file.terrain({
       // The snow the stage ends on runs on up the valley's head and the feet of its walls, in patches along its edge.
       {
         kind: "edit",
-        mask: { areas: [{ kind: "polygon", points: HEAD }], falloff: 40, breakup: { reach: 900, wavelength: 190, octaves: 6, stretch: 1.6, azimuth: WIND, seed: 3 }, maxHeight: 900, heightFade: 260, maxSlope: 33, slopeFade: 9 },
+        mask: { areas: [{ kind: "polygon", points: HEAD }], falloff: 40, breakup: { reach: 900, wavelength: 190, octaves: 6, stretch: 1.6, azimuth: WIND, seed: 3 }, maxHeight: 900, heightFade: 260, maxSlope: 28, slopeFade: 17 },
         edits: [{ kind: "paint", layer: SNOW, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 20000 } }],
       },
       // The wind has stripped the steepest sides of the moraine there to its stones.
       {
         kind: "edit",
-        mask: { areas: [{ kind: "polygon", points: HEAD }], breakup: { reach: 500, wavelength: 110, octaves: 6, stretch: 1.6, azimuth: WIND, seed: 6 }, maxHeight: 1000, heightFade: 100, minSlope: 32, slopeFade: 7 },
-        edits: [{ kind: "paint", layer: SCREE, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 20000 } }],
+        mask: { areas: [{ kind: "polygon", points: HEAD }], breakup: { reach: 500, wavelength: 70, octaves: 6, stretch: 1.6, azimuth: WIND, seed: 6 }, maxHeight: 1000, heightFade: 100, minSlope: 30, slopeFade: 14 },
+        edits: [{ kind: "paint", strength: 0.95, layer: SCREE, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 20000 } }],
+      },
+      // Snow has stayed in the lee of what stands there.
+      {
+        kind: "edit",
+        mask: { areas: [{ kind: "polygon", points: HEAD }], breakup: { reach: 900, wavelength: 48, octaves: 4, stretch: 2.2, azimuth: WIND, seed: 14 }, maxHeight: 1000, heightFade: 100 },
+        edits: [{ kind: "paint", strength: 0.36, layer: SNOW, area: { kind: "circle", centre: { x: 0, y: 0 }, radius: 20000 } }],
       },
       {
         kind: "materials", convexity: 90, breakup: { wavelength: 420, octaves: 7 },
@@ -44,8 +50,8 @@ export default file.terrain({
   layers: [
     { albedo: ref("base/ground/fell"), normal: ref("base/ground/fell-normal"), color: [1, 1, 0.85], roughness: 0.96, tile: 62, macroRelief: 0.6, macroTint: 0.6 },
     { albedo: ref("base/ground/rock"), normal: ref("base/ground/rock-normal"), color: [0.8, 0.82, 0.86], roughness: 0.88, tile: 70, triplanar: true, normalStrength: 1.6, macroRelief: 0.8, bedding: 18 },
-    { albedo: ref("base/ground/scree"), normal: ref("base/ground/scree-normal"), color: [0.85, 0.86, 0.88], roughness: 0.94, tile: 30, macroRelief: 0.6 },
+    { albedo: ref("base/ground/moraine"), normal: ref("base/ground/moraine-normal"), color: [0.95, 0.96, 1], roughness: 0.94, tile: 64, normalStrength: 1.6, macroRelief: 0.7 },
     { albedo: ref("base/ground/crag"), normal: ref("base/ground/crag-normal"), color: [0.62, 0.7, 0.62], roughness: 0.95, tile: 80, macroRelief: 0.6, macroTint: 0.6 },
-    { albedo: ref("base/ground/firn"), normal: ref("base/ground/firn-normal"), roughness: 0.7, tile: 42, antiTiling: 0, normalStrength: 1.8, macroRelief: 1, macroTint: 0.15 },
+    { albedo: ref("base/ground/firn"), normal: ref("base/ground/firn-normal"), roughness: 0.7, tile: 42, antiTiling: 0, cover: 0.75, normalStrength: 1.8, macroRelief: 1, macroTint: 0.15 },
   ],
 });

@@ -482,8 +482,8 @@
     },
     {
       "path": "assets/terrain/valley.png",
-      "sha256": "0ec5e79d47485d9649988ef67849a18cd36437a2fc5a62cc6316502d135c01da",
-      "size": 1321192,
+      "sha256": "668017e1dc600233744edffee835b208fdcf0532d0d98fca7ddcba868074ebd1",
+      "size": 1333659,
       "visibility": "public",
       "source": "tools/heights.py from the open Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/); in New Zealand from Toitu Te Whenua LINZ data",
       "licence": "CC-BY-4.0"
@@ -617,6 +617,22 @@
       "licence": "CC0-1.0"
     },
     {
+      "path": "assets/textures/ground/heap-normal.jpg",
+      "sha256": "faa7d3c29685677761204f5722f32bff6df37b0867ecd943588c989b033f45c1",
+      "size": 979085,
+      "visibility": "public",
+      "source": "tools/ground.py",
+      "licence": "Origin Engine showcase"
+    },
+    {
+      "path": "assets/textures/ground/heap.webp",
+      "sha256": "e4cda7a4ebf2aaaa67367f84ea7567d7f8ee6ae19c35b8727e3737d0379ecdcb",
+      "size": 358682,
+      "visibility": "public",
+      "source": "tools/ground.py",
+      "licence": "Origin Engine showcase"
+    },
+    {
       "path": "assets/textures/ground/loose-normal.jpg",
       "sha256": "c8e0bd783695c3ccca8a629299c933b0369555a3036088847cd271795e7a3b51",
       "size": 1249491,
@@ -630,6 +646,22 @@
       "size": 971660,
       "visibility": "public",
       "source": "https://polyhaven.com/a/brown_mud_dry by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/moraine-normal.jpg",
+      "sha256": "15f2018e79016f9bf169a5bc10e1f525e3d6d088ff47167b653df3d94329133d",
+      "size": 4237642,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/aerial_rocks_01 by Poly Haven, through tools/ground.py",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/ground/moraine.webp",
+      "sha256": "6cc058520b99b81fcfe4b3a4abc5abf18d00e27b6f43881041b38a9ea6617ebf",
+      "size": 2557402,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/aerial_rocks_01 by Poly Haven, through tools/ground.py",
       "licence": "CC0-1.0"
     },
     {
