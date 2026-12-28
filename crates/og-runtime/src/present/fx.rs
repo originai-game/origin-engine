@@ -294,8 +294,6 @@ pub(crate) struct FxState {
     /// Instance transforms by (entity, part) of the last two ticks, for
     /// per-object motion blur.
     pub tick: u64,
-    /// The tick `previous` was drawn at.
-    pub previous_tick: u64,
     pub motion_clock: MotionClock,
     /// The last frame's motion blur is the one drawn unasked
     /// ([`driving`]), whose shutter no lens sets.

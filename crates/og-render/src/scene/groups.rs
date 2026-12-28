@@ -565,7 +565,7 @@ pub struct SceneFrame {
     /// og.GlobalIllumination's probes do not start yet: the ground they
     /// trace is being made ([`RenderScene::trace_terrain`]).
     pub probes_wait: bool,
-    /// Optional view supplying the physical shutter's motion history.
+    /// The view the motion blur moves from, where the last frame drawn is not it.
     /// Kept separate from TAA's displayed-frame projection history.
     pub motion_camera: Option<Camera>,
     /// The main camera's layer mask (three.js `Camera.layers`): it draws
