@@ -96,6 +96,7 @@ fn building(footprint: Vec<DVec2>, stone: bool, rooms: &[f64], stairs: Option<St
             thickness: 0.2,
             parapet: 0.0,
             coping: 0.0,
+            chimneys: None,
         },
         interior: Some(Interior {
             rooms: rooms.to_vec(),

@@ -19,7 +19,7 @@
 //!   a line: the floors, rooms and roof that lay on what fell go with it.
 //! - **Roof.** Any of the roofs (`grammar::roof`) over the top storey's footprint
 //!   (the straight skeleton's, so any simple footprint), or flat with a
-//!   parapet.
+//!   parapet. Chimneys stand along a pitched one's ridges (`chimney.rs`).
 //! - **Interior.** The facades are solved first; each storey's floor is
 //!   then planned into the game's rooms (`rooms.rs`), each cut a partition
 //!   wall with doors so every room is reached, every cut meeting the outer
@@ -57,6 +57,7 @@
 //! bytes.
 
 mod acc;
+mod chimney;
 mod furnish;
 mod ledge;
 pub mod modular;
@@ -74,6 +75,7 @@ use og_core::hash;
 use og_core::math::double;
 
 use self::acc::{Acc, FLOOR, SOLID, at, dir};
+pub use self::chimney::Chimneys;
 pub use self::furnish::{
     Facing, Furnish, FurnishAt, Furniture, PATH, Satellite, Side, Unfit, Unplaced,
 };
@@ -215,6 +217,8 @@ pub struct Roof {
     /// The parapet's coping: metres it stands out past both faces (0:
     /// the wall's own cap).
     pub coping: f64,
+    /// A pitched roof's chimneys.
+    pub chimneys: Option<Chimneys>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1215,6 +1219,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
             overhang: b.roof.overhang,
             thickness: b.roof.thickness,
         };
+        let mut slopes = Vec::new();
         for (role, piece) in roof::roof(&f, b.roof.kind, &pitch, base)? {
             let label = match role {
                 roof::Role::Slope => "roof",
@@ -1223,6 +1228,9 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 roof::Role::Fascia => "fascia",
             };
             let pts: Vec<DVec3> = piece.poly.iter().map(|p| piece.world(*p)).collect();
+            if matches!(role, roof::Role::Slope) {
+                slopes.push(pts.clone());
+            }
             let map = |p: DVec3| {
                 let local = DVec2::new(
                     (p - piece.origin).dot(piece.x),
@@ -1231,6 +1239,9 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 piece.uv.at(local)
             };
             acc.poly(label, &pts, &[], piece.n, &map, SOLID);
+        }
+        if let Some(c) = &b.roof.chimneys {
+            c.stand(&mut acc, slopes, &tl.outer, !panels, b.seed)?;
         }
     }
 

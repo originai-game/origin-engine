@@ -83,6 +83,7 @@ fn a_landing_before_a_door_is_as_wide_clear_as_the_steps_straight_out() {
             thickness: 0.2,
             parapet: 0.0,
             coping: 0.0,
+            chimneys: None,
         },
         interior: None,
         steps: Steps {
