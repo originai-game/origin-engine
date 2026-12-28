@@ -58,6 +58,7 @@
 
 mod acc;
 mod furnish;
+mod ledge;
 pub mod modular;
 mod reach;
 mod rooms;
@@ -69,12 +70,14 @@ mod trim;
 mod winding;
 
 use glam::{DVec2, DVec3};
+use og_core::hash;
 use og_core::math::double;
 
 use self::acc::{Acc, FLOOR, SOLID, at, dir};
 pub use self::furnish::{
     Facing, Furnish, FurnishAt, Furniture, PATH, Satellite, Side, Unfit, Unplaced,
 };
+use self::ledge::Ledge;
 pub use self::rooms::{Role, STORE};
 use self::stairs::{Flight, thick};
 pub use self::stairs::{RAIL, Stairs};
@@ -889,6 +892,13 @@ pub fn build(b: &Building) -> Result<Built, String> {
         };
         stonework::lay(&mut acc, st, &laid, &stepped, &facades, &rises, &site)?;
     }
+    // The top storey's walls that stand under eaves, and where those start;
+    // how much runs down this house, from the next.
+    let eaved = roof::eaved(&laid.last().expect("a storey").outer, b.roof.kind);
+    let soffit = top
+        - b.roof.thickness
+        - b.roof.overhang.max(0.0) * double::tan(double::to_radians(b.roof.angle));
+    let share = 0.55 + 0.45 * (hash::splitmix64(b.seed ^ 0x5ed) >> 11) as f64 / (1u64 << 53) as f64;
     let mut blockers: Vec<Vec<furnish::Blocker>> = laid.iter().map(|_| Vec::new()).collect();
     for (k, l) in laid.iter().enumerate() {
         let last = k + 1 == laid.len();
@@ -967,7 +977,22 @@ pub fn build(b: &Building) -> Result<Built, String> {
             let out_n = -e.perp();
             if panels {
                 let holes = &wall_holes[i][..];
-                acc.panel(
+                let mut ledges: Vec<Ledge> = facades[k][i]
+                    .iter()
+                    .filter_map(|h| Ledge::sill(h.h, b.openings[h.opening].dressing.as_ref()?))
+                    .collect();
+                ledges.extend(
+                    b.courses
+                        .iter()
+                        .filter(|c| (c.from as usize..=c.to as usize).contains(&k))
+                        .filter_map(|c| Ledge::course(c, len, l.floor)),
+                );
+                let stepped = b.storeys.get(k + 1).is_some_and(|s| s.inset > 0.0);
+                if (last && eaved[i]) || stepped {
+                    let y = if last && !flat_roof { soffit } else { wall_top };
+                    ledges.push(Ledge::eaves(len, y));
+                }
+                acc.shed_panel(
                     "wall",
                     at(a, 0.0),
                     dir(e),
@@ -976,7 +1001,8 @@ pub fn build(b: &Building) -> Result<Built, String> {
                     [l.floor, wall_top],
                     holes,
                     [u[i], acc.datum],
-                    SOLID,
+                    &ledges,
+                    share,
                 );
                 // The inner face, from corner to corner of the inner polygon.
                 let (ia, ib) = (l.inner[i], l.inner[(i + 1) % n]);
@@ -1208,6 +1234,9 @@ pub fn build(b: &Building) -> Result<Built, String> {
         }
     }
 
+    for m in acc.parts.values_mut().filter(|m| !m.colors.is_empty()) {
+        m.colors.resize(m.positions.len(), [1.0; 4]);
+    }
     out.parts = acc.parts.into_iter().collect();
     out.collision = acc.collision;
     out.walkable = acc.walkable;

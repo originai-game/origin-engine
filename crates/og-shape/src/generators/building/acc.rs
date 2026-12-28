@@ -60,6 +60,19 @@ impl Acc {
         uv: &dyn Fn(DVec3) -> DVec2,
         how: Use,
     ) {
+        self.surface(Some(label), outer, holes, n, uv, how);
+    }
+
+    /// [`Acc::poly`], drawn only under a `label`.
+    pub fn surface(
+        &mut self,
+        label: Option<&str>,
+        outer: &[DVec3],
+        holes: &[Vec<DVec3>],
+        n: DVec3,
+        uv: &dyn Fn(DVec3) -> DVec2,
+        how: Use,
+    ) {
         if outer.len() < 3 {
             return;
         }
@@ -96,17 +109,19 @@ impl Acc {
                 [i, k, j]
             });
         }
-        let m = self.parts.entry(label.to_string()).or_default();
-        let first = m.positions.len() as u32;
-        let nf = n.as_vec3().to_array();
-        for p in &pts {
-            m.positions.push(p.as_vec3().to_array());
-            m.normals.push(nf);
-            let t = uv(*p);
-            m.uvs.push([t.x as f32, -t.y as f32]);
-        }
-        for t in &oriented {
-            m.indices.extend(t.map(|i| first + i as u32));
+        if let Some(label) = label {
+            let m = self.parts.entry(label.to_string()).or_default();
+            let first = m.positions.len() as u32;
+            let nf = n.as_vec3().to_array();
+            for p in &pts {
+                m.positions.push(p.as_vec3().to_array());
+                m.normals.push(nf);
+                let t = uv(*p);
+                m.uvs.push([t.x as f32, -t.y as f32]);
+            }
+            for t in &oriented {
+                m.indices.extend(t.map(|i| first + i as u32));
+            }
         }
         for (on, out) in [
             (how.solid, &mut self.collision),
@@ -141,8 +156,32 @@ impl Acc {
         uv: [f64; 2],
         how: Use,
     ) {
+        for piece in Acc::between(s, y, holes) {
+            let (quad, map) = Acc::quad(a, e, piece, uv);
+            self.poly(label, &quad, &[], n, &map, how);
+        }
+    }
+
+    /// The corners of the piece `[s0, s1, y0, y1]` of a [`Acc::panel`], and
+    /// its uvs.
+    pub fn quad(
+        a: DVec3,
+        e: DVec3,
+        [s0, s1, y0, y1]: [f64; 4],
+        uv: [f64; 2],
+    ) -> ([DVec3; 4], impl Fn(DVec3) -> DVec2) {
+        let point = |s: f64, h: f64| a + e * s + DVec3::Y * h;
+        (
+            [point(s0, y0), point(s1, y0), point(s1, y1), point(s0, y1)],
+            move |p: DVec3| DVec2::new(uv[0] + (p - a).dot(e), p.y - uv[1]),
+        )
+    }
+
+    /// What `holes` leave of `s` by `y`, in pieces `[s0, s1, y0, y1]`.
+    pub fn between(s: [f64; 2], y: [f64; 2], holes: &[[f64; 4]]) -> Vec<[f64; 4]> {
+        let mut out = Vec::new();
         if s[1] - s[0] <= 1e-9 || y[1] - y[0] <= 1e-9 {
-            return;
+            return out;
         }
         let mut cuts = vec![s[0], s[1]];
         for h in holes {
@@ -154,8 +193,6 @@ impl Acc {
         }
         cuts.sort_by(f64::total_cmp);
         cuts.dedup_by(|x, y| (*x - *y).abs() <= 1e-9);
-        let point = |s: f64, h: f64| a + e * s + DVec3::Y * h;
-        let map = |p: DVec3| DVec2::new(uv[0] + (p - a).dot(e), p.y - uv[1]);
         for w in cuts.windows(2) {
             let (x0, x1) = (w[0], w[1]);
             let mid = (x0 + x1) / 2.0;
@@ -167,21 +204,17 @@ impl Acc {
                 .collect();
             cover.sort_by(|p, q| p.0.total_cmp(&q.0));
             let mut from = y[0];
-            let mut spans = Vec::new();
             for (h0, h1) in cover {
                 if h0 > from + 1e-9 {
-                    spans.push((from, h0));
+                    out.push([x0, x1, from, h0]);
                 }
                 from = from.max(h1);
             }
             if y[1] > from + 1e-9 {
-                spans.push((from, y[1]));
-            }
-            for (y0, y1) in spans {
-                let quad = [point(x0, y0), point(x1, y0), point(x1, y1), point(x0, y1)];
-                self.poly(label, &quad, &[], n, &map, how);
+                out.push([x0, x1, from, y[1]]);
             }
         }
+        out
     }
 
     /// A block over a plan quadrilateral (counter-clockwise) from `bottom`
