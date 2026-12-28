@@ -65,7 +65,7 @@ impl Action for InspectMoveAction {
 
     const NAME: &'static str = "inspect.move";
     const CLI_PATH: &'static str = "inspect move";
-    const SUMMARY: &'static str = "Track a clip at each 60 Hz tick: blade speed, turn and edge, strike window, grip, foot slip, elbow flips, root travel";
+    const SUMMARY: &'static str = "Track any clip at 60 Hz: foot slip, joint limits, single-tick changes, loop seam, blade speed, strike window, grip and root travel";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "id",
@@ -160,15 +160,25 @@ fn inspect(project: &Path, req: &InspectMoveReq, weapon: Option<&Path>) -> Resul
     let map = HumanoidMap::detect(s);
     let hand = match &req.hand {
         Some(name) => node(s, "hand", name)?,
-        None => map
+        None if weapon.is_some() => map
             .node("rightHand")
             .ok_or("no humanoid right hand was found; name the node with --hand")?,
+        None => map
+            .node("rightHand")
+            .or_else(|| map.node("leftHand"))
+            .unwrap_or(NONE),
     };
     let root = match &req.root {
         Some(name) => node(s, "root", name)?,
         None => s
             .joint_node(0, 0)
-            .ok_or("the skeleton has no joint; name the node with --root")?,
+            .or_else(|| {
+                s.nodes
+                    .iter()
+                    .position(|n| n.parent == NONE)
+                    .map(|i| i as u32)
+            })
+            .unwrap_or(NONE),
     };
     let mut probe = MoveProbe::humanoid(&map, hand, root);
     probe.blade = [Vec3::ZERO; 2];
@@ -215,7 +225,7 @@ fn inspect(project: &Path, req: &InspectMoveReq, weapon: Option<&Path>) -> Resul
         "root": name(probe.root),
         "feet": probe.feet.map(name),
     });
-    Ok(report(
+    let mut result = report(
         &id,
         clip_name,
         clip.duration,
@@ -224,7 +234,90 @@ fn inspect(project: &Path, req: &InspectMoveReq, weapon: Option<&Path>) -> Resul
         &probe,
         &track,
         &facts,
-    ))
+    );
+    result["pose"] = pose_facts(s, &map, clip, root);
+    Ok(result)
+}
+
+// Keep the extra all-bone pass out of model cooking. Compare local frames
+// so a moving parent does not register as a jump on every descendant.
+fn pose_facts(s: &SkeletonAsset, map: &HumanoidMap, clip: &og_anim::ClipAsset, root: u32) -> Value {
+    let bind = og_anim::bind(s, clip);
+    let rest = s.rest_pose();
+    let limits = map.joint_limits(&s.model_space(&rest));
+    let mut pose = og_anim::Pose::rest(s);
+    let mut start = rest.clone();
+    let mut previous = rest.clone();
+    let mut excess = BTreeMap::<usize, (f32, u32)>::new();
+    let mut peaks = BTreeMap::<&str, (f32, u32, usize)>::new();
+    let angle = |a: og_core::glam::Quat, b: og_core::glam::Quat| {
+        let delta = a.conjugate() * b;
+        2. * delta.xyz().length().atan2(delta.w.abs()).to_degrees()
+    };
+    let end = (f64::from(clip.duration) * f64::from(og_anim::MOVE_RATE)).round() as u32;
+    let end = end.max(u32::from(clip.duration > 0.));
+    for tick in 0..=end {
+        pose.nodes.copy_from_slice(&rest);
+        og_anim::sample(
+            s,
+            clip,
+            &bind,
+            if tick == end {
+                clip.duration
+            } else {
+                tick as f32 / og_anim::MOVE_RATE
+            },
+            NONE,
+            &mut pose,
+        );
+        if tick == 0 {
+            start.copy_from_slice(&pose.nodes);
+        }
+        for (i, p) in pose.nodes.iter().enumerate() {
+            let mut peak = |kind, value: f32| {
+                let slot = peaks.entry(kind).or_insert((value, tick, i));
+                if value > slot.0 {
+                    *slot = (value, tick, i);
+                }
+            };
+            if let Some(l) = limits.get(&(i as u32)) {
+                let d = angle(p.rotation, l.clamp(rest[i].rotation, p.rotation));
+                // Ignore floating-point noise from the decomposition.
+                if d > 0.001 {
+                    let slot = excess.entry(i).or_default();
+                    if d > slot.0 {
+                        *slot = (d, tick);
+                    }
+                }
+            }
+            if tick > 0 {
+                peak("stepDegrees", angle(previous[i].rotation, p.rotation));
+                peak(
+                    "stepMetres",
+                    previous[i].translation.distance(p.translation),
+                );
+            }
+            if tick == end {
+                peak("seamDegrees", angle(start[i].rotation, p.rotation));
+                peak(
+                    if i as u32 == root {
+                        "rootTravelMetres"
+                    } else {
+                        "seamMetres"
+                    },
+                    start[i].translation.distance(p.translation),
+                );
+            }
+        }
+        previous.copy_from_slice(&pose.nodes);
+    }
+    let point =
+        |value: f32, tick: u32, i: usize| json!({"bone":s.nodes[i].name,"tick":tick,"value":value});
+    let mut facts = json!({"limitsMeasured":limits.len(),"limitExcessDegrees":excess.into_iter().map(|(i,(v,t))|point(v,t,i)).collect::<Vec<_>>()});
+    for (kind, (v, t, i)) in peaks {
+        facts[kind] = point(v, t, i);
+    }
+    facts
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -239,6 +332,7 @@ fn report(
     f: &MoveFacts,
 ) -> Value {
     let bladed = !weapon.is_null();
+    let tracked = probe.hand != NONE;
     let sides = ["left", "right"];
     let mut notes = Vec::new();
     let feet: Vec<Value> = (0..2)
@@ -261,7 +355,7 @@ fn report(
                     foot.slip_in_place * 1000.0
                 ));
             }
-            json!({"name": name, "planted": foot.planted, "slip": foot.slip, "slipInPlace": foot.slip_in_place})
+            json!({"name": name, "planted": foot.planted, "slip": foot.slip, "slipTick":foot.slip_tick, "slipInPlace": foot.slip_in_place,"slipInPlaceTick":foot.slip_in_place_tick})
         })
         .collect();
     let arms: Vec<Value> = (0..2)
@@ -278,10 +372,10 @@ fn report(
         .map(|(i, t)| {
             let mut row = json!({
                 "tick": i,
-                "hand": t.hand.to_array(),
-                "handRotation": t.hand_rotation.to_array(),
-                "tip": t.blade_tip.to_array(),
-                "tipSpeed": t.tip_speed,
+                "hand": tracked.then_some(t.hand.to_array()),
+                "handRotation": tracked.then_some(t.hand_rotation.to_array()),
+                "tip": tracked.then_some(t.blade_tip.to_array()),
+                "tipSpeed": tracked.then_some(t.tip_speed),
                 "feet": t.feet.map(|p| p.to_array()),
                 "planted": t.planted,
                 "root": t.root.to_array(),
@@ -308,7 +402,7 @@ fn report(
         "ticks": f.ticks,
         "rig": rig,
         "weapon": weapon,
-        "tipSpeed": {"peak": f.tip_speed_peak, "tick": f.tip_speed_peak_tick},
+        "tipSpeed": tracked.then(|| json!({"peak": f.tip_speed_peak, "tick": f.tip_speed_peak_tick})),
         "turn": bladed.then(|| json!({"peak": f.turn_peak, "tick": f.turn_peak_tick, "change": f.turn_change, "changeTick": f.turn_change_tick})),
         "window": f.window,
         "windowEdgeOff": (bladed && f.window.is_some()).then_some(f.window_edge_off),
@@ -344,12 +438,14 @@ fn human(v: &Value) -> String {
         rig["offHand"],
         rig["root"]
     );
-    let _ = writeln!(
-        out,
-        "  tip speed: peak {:.2} m/s at tick {}",
-        n(&v["tipSpeed"]["peak"]),
-        v["tipSpeed"]["tick"]
-    );
+    if !v["tipSpeed"].is_null() {
+        let _ = writeln!(
+            out,
+            "  tip speed: peak {:.2} m/s at tick {}",
+            n(&v["tipSpeed"]["peak"]),
+            v["tipSpeed"]["tick"]
+        );
+    }
     if let Some(w) = v["window"].as_array() {
         let _ = write!(
             out,
@@ -407,12 +503,46 @@ fn human(v: &Value) -> String {
     for foot in v["feet"].as_array().into_iter().flatten() {
         let _ = writeln!(
             out,
-            "  foot {}: planted {} ticks, slip {:.1} mm as the clip travels, {:.1} mm with the root held",
+            "  foot {}: planted {} ticks, slip {:.1} mm at tick {} as the clip travels, {:.1} mm at tick {} with the root held",
             foot["name"].as_str().unwrap_or(""),
             foot["planted"],
             n(&foot["slip"]) * 1000.0,
-            n(&foot["slipInPlace"]) * 1000.0
+            foot["slipTick"],
+            n(&foot["slipInPlace"]) * 1000.0,
+            foot["slipInPlaceTick"]
         );
+    }
+    let pose = &v["pose"];
+    let _ = writeln!(
+        out,
+        "  humanoid limits measured: {}",
+        pose["limitsMeasured"]
+    );
+    for p in pose["limitExcessDegrees"].as_array().into_iter().flatten() {
+        let _ = writeln!(
+            out,
+            "  limit excess: {} {:.3}° at tick {}",
+            p["bone"],
+            n(&p["value"]),
+            p["tick"]
+        );
+    }
+    for (key, label, unit) in [
+        ("stepDegrees", "single tick", "°"),
+        ("stepMetres", "single tick", " m"),
+        ("seamDegrees", "loop seam to tick 0", "°"),
+        ("seamMetres", "loop seam to tick 0", " m"),
+        ("rootTravelMetres", "root displacement", " m"),
+    ] {
+        if let Some(p) = pose.get(key) {
+            let _ = writeln!(
+                out,
+                "  {label}: {} {:.5}{unit} at tick {}",
+                p["bone"],
+                n(&p["value"]),
+                p["tick"]
+            );
+        }
     }
     for arm in v["arms"].as_array().into_iter().flatten() {
         let _ = writeln!(
