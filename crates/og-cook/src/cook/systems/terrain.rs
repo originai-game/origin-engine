@@ -1606,6 +1606,8 @@ pub(crate) fn cook_terrain(
                 soft_print: l.soft.print,
                 soft_clods: l.soft.clods,
                 soft_slope: l.soft.slope,
+                soft_dust: l.soft.dust,
+                soft_powder: u32::from(l.soft.powder),
                 pressed_dark: l.pressed.dark,
                 pressed_gloss: l.pressed.gloss,
             }

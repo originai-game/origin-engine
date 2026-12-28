@@ -915,6 +915,8 @@ row!(
         soft_print: f32,
         soft_clods: f32,
         soft_slope: f32,
+        soft_dust: f32,
+        soft_powder: u32,
         pressed_dark: f32,
         pressed_gloss: f32,
     }

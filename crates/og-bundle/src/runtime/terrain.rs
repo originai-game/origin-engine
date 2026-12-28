@@ -673,6 +673,8 @@ impl Bundle {
                         print: l.soft_print,
                         clods: l.soft_clods,
                         slope: l.soft_slope,
+                        dust: l.soft_dust,
+                        powder: l.soft_powder != 0,
                     },
                     pressed: og_render_data::PressedLook {
                         dark: l.pressed_dark,

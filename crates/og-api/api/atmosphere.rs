@@ -790,7 +790,7 @@ pub struct WeatherState {
     #[og::unit(s)]
     #[og::tunable]
     pub washTime: f32,
-    /// The colour of the settled dust and sand (linear): pale ochre by default; a red desert's or a grey quarry's.
+    /// The colour of the settled dust and sand, and of what wheels raise off dry ground (linear): pale ochre by default; a red desert's or a grey quarry's.
     #[og::default(0.62, 0.5, 0.36)]
     pub dustColor: Color,
     #[og::group("Lightning")]

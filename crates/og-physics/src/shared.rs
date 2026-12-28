@@ -140,8 +140,9 @@ pub struct Ground {
 #[derive(Clone)]
 pub struct GroundKind {
     pub at: Arc<dyn Fn(&GroundPoint) -> Ground + Send + Sync>,
-    /// Whether it is soft anywhere.
+    /// Whether it is soft anywhere, and whether it lets go of dust or powder.
     pub soft: bool,
+    pub dusty: bool,
 }
 
 /// What walks on feet of its own this tick, and those that came down.

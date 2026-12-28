@@ -376,6 +376,7 @@ impl WorldRenderers {
         } = ground;
         WorldRenderers {
             water,
+            dust: Default::default(),
             fluid3d,
             terrain,
             terrain_fx,

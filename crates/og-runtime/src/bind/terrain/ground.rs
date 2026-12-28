@@ -126,14 +126,14 @@ impl Cliffs {
 }
 
 /// What `t`'s ground is made of for physics, as its layers, paint and
-/// heights are now; `None`: every layer is hard ground without a surface
-/// tag, or nothing collides with it.
+/// heights are now; `None`: every layer is hard ground without dust or a
+/// surface tag, or nothing collides with it.
 fn kind(t: &LoadedTerrain) -> Result<Option<GroundKind>, String> {
     let Some(field) = t.field.clone().filter(|_| t.collision) else {
         return Ok(None);
     };
     let soft = t.layers.iter().any(|l| l.soft.depth > 0.0);
-    if !soft && t.layers.iter().all(|l| l.surface_tag == 0) {
+    if !soft && (t.layers.iter()).all(|l| l.surface_tag == 0 && l.soft.dust == 0.0) {
         return Ok(None);
     }
     let (layout, layers) = (t.layout, t.layers.clone());
@@ -174,7 +174,8 @@ fn kind(t: &LoadedTerrain) -> Result<Option<GroundKind>, String> {
             soft: l.soft,
         })
     });
-    Ok(Some(GroundKind { at, soft }))
+    let dusty = t.layers.iter().any(|l| l.soft.dust > 0.0);
+    Ok(Some(GroundKind { at, soft, dusty }))
 }
 
 /// Tells physics what terrain `i`'s ground is made of now.

@@ -16,6 +16,8 @@ const SNOW: Soft = Soft {
     print: 1.0,
     clods: 0.03,
     slope: 65.0,
+    dust: 1.0,
+    powder: true,
 };
 
 /// A level 40 × 40 m field, soft for x below 0.
@@ -40,6 +42,7 @@ fn field(w: &mut World, p: &PhysicsSystem, soft: Soft) -> Entity {
                 soft: if g.at.x < 0.0 { soft } else { Soft::default() },
             }),
             soft: soft.depth > 0.0,
+            dusty: soft.dust > 0.0,
         }),
     );
     let ground = Collider {
@@ -96,6 +99,33 @@ fn a_car_sinks_on_the_soft_side_alone_and_stands_in_its_track() {
     for (m, ..) in p.marks(Vec2::new(-6.0, 0.0), 30.0) {
         let way = m.to - m.from;
         assert!(way.x.abs() < 0.2 * way.z, "{m:?}");
+    }
+}
+
+#[test]
+fn wheels_raise_dust_off_hard_ground_that_has_it_and_off_no_other() {
+    let (mut w, p) = world(Physics::default(), 1);
+    let gravel = Soft {
+        dust: 0.6,
+        ..Soft::default()
+    };
+    field(&mut w, &p, gravel);
+    let (dusty, _clean) = (car(&mut w, -6.0), car(&mut w, 6.0));
+    run(&mut w, 120);
+    let raised = p.raised();
+    let mut wheels: Vec<_> = raised.iter().map(|r| r.wheel).collect();
+    wheels.sort_unstable();
+    assert_eq!(wheels, [0, 1, 2, 3]);
+    for r in raised {
+        assert_eq!((r.entity, r.dust, r.powder), (dusty.to_bits(), 0.6, false));
+        // It drives on along z: the wheels in front roll with it, those behind
+        // spin and throw it back.
+        assert!(r.goes.z > 1.0, "{r:?}");
+        if r.wheel < 2 {
+            assert!(r.slides.length() < 0.5 * r.goes.z, "{r:?}");
+        } else {
+            assert!(r.slides.z < -1.0, "{r:?}");
+        }
     }
 }
 
