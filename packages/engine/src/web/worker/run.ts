@@ -194,10 +194,15 @@ export class Run {
     return this.uploadsPending() > 0 || (this.glue?.og_web_fonts_pending?.() ?? 0) > 0;
   }
 
-  /** Neither a page consuming a bitmap nor its display frame implies that the GPU has finished its work. Bound both queues. */
+  /**
+   * Neither a page consuming a bitmap nor its display frame implies that the GPU has finished its work. Bound both queues.
+   * On a canvas of its own the display does not pace the Worker either: past the browser's room for unread commands, the
+   * next buffer write blocks it until the GPU has caught up, 30 to 150 ms in the middle of a frame. The browser answers a
+   * finished frame late, so a bound of two or three there costs frames a GPU with time to spare would have drawn.
+   */
   presentBusy(): boolean {
-    if (this.bitmapPending === null && !this.canvasReplaced) return false;
-    return (this.bitmapPending ?? 0) >= 2 || this.glue!.og_web_frames_in_flight(this.engine!.id) >= 2;
+    const most = this.bitmapPending === null && !this.canvasReplaced ? 4 : 2;
+    return (this.bitmapPending ?? 0) >= 2 || this.glue!.og_web_frames_in_flight(this.engine!.id) >= most;
   }
 
   /** Gate, play and scripted frames race to present the first complete scene. */

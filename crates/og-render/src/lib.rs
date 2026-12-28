@@ -546,15 +546,11 @@ pub struct Renderer {
     #[cfg(not(target_arch = "wasm32"))]
     offscreen_submissions: std::collections::VecDeque<wgpu::SubmissionIndex>,
     /// The web's frames the GPU has not finished, oldest first
-    /// ([`Renderer::frames_in_flight`]): a harness steps the canvas's
-    /// frames faster than the display paces them, and the Worker cannot
-    /// wait on the device.
+    /// ([`Renderer::frames_in_flight`]): neither the display nor a harness
+    /// paces the frames to the GPU, and the Worker cannot wait on the
+    /// device.
     #[cfg(target_arch = "wasm32")]
     submitted: std::collections::VecDeque<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    /// Opt-in flag set on the first [`Renderer::frames_in_flight`] query so
-    /// normal display frames avoid per-frame `on_submitted_work_done` fences.
-    #[cfg(target_arch = "wasm32")]
-    track_submissions: bool,
     /// Startup upload slices can run without a frame submission.
     #[cfg(target_arch = "wasm32")]
     upload_slices: std::sync::Arc<std::sync::atomic::AtomicUsize>,

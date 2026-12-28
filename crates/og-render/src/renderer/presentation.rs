@@ -242,10 +242,10 @@ impl Renderer {
     /// The web's frames the GPU has not finished (none on a lost device,
     /// which finishes nothing). The host's harness frame answers once one
     /// is left, the bound a native offscreen draw keeps by waiting for
-    /// frame N-2 (`draw_frame`); a frame the display paces needs none.
+    /// frame N-2 (`draw_frame`), and its display frame is put off while
+    /// several are.
     #[cfg(target_arch = "wasm32")]
     pub fn frames_in_flight(&mut self) -> usize {
-        self.track_submissions = true;
         if self.lost().is_some() {
             self.submitted.clear();
         }

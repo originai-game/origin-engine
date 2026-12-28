@@ -139,6 +139,31 @@ test("device loss leaves the frame loop alive to recover the renderer", async ()
   expect(crash).not.toHaveBeenCalled();
 });
 
+test("a played frame is put off, and its time owed, while the GPU is frames behind", () => {
+  let inFlight = 4, onDisplay: (t: number) => void = () => {};
+  const present = jest.fn((_now: number) => ({ ok: true, drawn: true, rendered: false }));
+  const run = new Run(() => {});
+  run.engine = { id: 1, present } as unknown as Engine;
+  run.playing = true;
+  run.pumpInput = run.relay = run.flushLog = () => {};
+  run.glue = { og_web_frames_in_flight: () => inFlight } as unknown as Glue;
+  const scope = globalThis as unknown as { requestAnimationFrame?: unknown };
+  const own = scope.requestAnimationFrame;
+  scope.requestAnimationFrame = (f: typeof onDisplay) => { onDisplay = f; return 1; };
+  const post = jest.spyOn(globalThis, "postMessage").mockImplementation(() => {});
+  try {
+    new FrameLoop(run, { warmCovered() {} } as unknown as Gate).schedule();
+    onDisplay(16);
+    expect(present).not.toHaveBeenCalled();
+    inFlight = 1;
+    onDisplay(32);
+    expect(present.mock.calls).toEqual([[32]]);
+  } finally {
+    post.mockRestore();
+    scope.requestAnimationFrame = own;
+  }
+});
+
 test("a canvas the browser lost is replaced, and the page's display frames then pace the loop", async () => {
   jest.useFakeTimers();
   let inFlight = 0;
@@ -260,7 +285,7 @@ test("a driven gate retry prepares the scripted variants and restores display mo
   const events: string[] = [];
   run.driven = true;
   run.engine = { frame() { events.push("draw"); return { ok: true, rendered: false }; } } as unknown as Engine;
-  run.glue = { og_web_frame_kind(_: number, kind: string) { events.push(kind); return encodeWire({ ok: true }); } } as unknown as Glue;
+  run.glue = { og_web_frames_in_flight: () => 0, og_web_frame_kind(_: number, kind: string) { events.push(kind); return encodeWire({ ok: true }); } } as unknown as Glue;
   run.relay = run.flushLog = () => {};
   new Gate(run).present();
   expect(events).toEqual(["prepare", "draw", "display"]);
@@ -396,6 +421,7 @@ test("the gate drains upload slices during compilation and stops drawing when th
   run.flushLog = () => {};
   let meshes = 2, settled = 0;
   run.glue = {
+    og_web_frames_in_flight: () => 0,
     // A third, speculative pipeline remains pending throughout startup.
     og_web_pipeline_stats: () => encodeWire({ requested: 3, settled, framePending: 2 - settled }),
     og_web_frame_skipped: () => 2 - settled,
@@ -463,6 +489,7 @@ test("the first frame does not wait for a speculative pipeline after uploads fin
   run.flushLog = () => {};
   let framePending = 1;
   run.glue = {
+    og_web_frames_in_flight: () => 0,
     og_web_pipeline_stats: () => encodeWire({ requested: 2, settled: 1 - framePending, framePending }),
     og_web_frame_skipped: () => framePending,
   } as unknown as Glue;

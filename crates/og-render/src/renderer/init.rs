@@ -960,8 +960,6 @@ impl Renderer {
             #[cfg(target_arch = "wasm32")]
             submitted: Default::default(),
             #[cfg(target_arch = "wasm32")]
-            track_submissions: false,
-            #[cfg(target_arch = "wasm32")]
             upload_slices: Default::default(),
             samples,
             rw: Box::new(world::RenderWorld {
