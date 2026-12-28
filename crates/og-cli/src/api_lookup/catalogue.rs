@@ -261,7 +261,7 @@ Add `moves: [ref('base/moves/wave')]` to the model import's `animation`. Play `W
 Run `og inspect move models/actor --clip Wave` for planted slip, joint range excess, largest local single-tick change and end-to-start seam by bone and tick. Captured clips are measured unchanged. For live gait use actual speed in m/s; an explicit `og.FootLock` overrides one foot."#));
     out.push(entry("commands", "move-inspection", r#"Measure an attack clip before wiring it to og.AttackMove windows. `og inspect move` tracks a cooked model's clip at each 60 Hz tick, as the game plays it.
 
-Also known as: attack animation facts, strike window, swing speed, foot slide, hit frame, weapon trail timing, author an attack, file.move, weapon path to animation, IK bake, keyframe easing, auto tangents, twist bones, candy wrapper wrist
+Also known as: attack animation facts, strike window, swing speed, foot slide, hit frame, weapon trail timing, keyframe easing, auto tangents, twist bones, candy wrapper wrist
 
 ```sh
 og inspect move models/knight --clip GS_Heavy_Chop --weapon assets/models/greatsword.glb --hand socket_weapon_r --off-hand socket_grip_l

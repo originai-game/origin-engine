@@ -132,7 +132,7 @@ pub struct OrbitCamera {
 }
 
 /// Chases the entity carrying it with og.Camera (or the shot `vcam`): a third-person or isometric 3D view that eases towards a point offset from the entity, looks at it and optionally pulls clear of walls (`collide`). Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
-#[og::aliases("follow camera, chase camera, isometric camera, 2.5D camera")]
+#[og::aliases("follow camera, chase camera, vehicle camera, car camera, driving camera, isometric camera, 2.5D camera")]
 #[og::component]
 pub struct FollowCamera {
     /// Where the camera sits relative to the entity, in world axes; with followRotation, x to the entity's right, y up and z behind it.

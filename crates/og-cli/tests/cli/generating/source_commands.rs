@@ -36,6 +36,27 @@ fn find_and_apply_runnable_hud_control() {
         let places = found["writtenIn"].as_array().unwrap();
         assert!(places.iter().any(|p| p == place), "{word}: {places:?}");
     }
+    // A field is found by its name said in words, among others too, and shown by what is found.
+    for (words, field) in [
+        ("contact shadow", "og.RenderSettings/contactShadows"),
+        ("motion blur", "og.PostEffects/motionBlur"),
+        ("clear coat car paint", "StandardMaterialDesc/clearcoat"),
+        ("clear coat car paint", "StandardMaterialDesc/carPaint"),
+        ("how to turn off motion blur", "og.PostEffects/motionBlur"),
+    ] {
+        let found = run(&["api", "find", words]);
+        let first = &found["entries"].as_array().unwrap()[..4];
+        assert!(
+            first.iter().any(|e| e["name"] == field),
+            "{words}: {first:?}"
+        );
+        let shown = run(&["api", "show", field]);
+        let text = shown["entries"][0]["text"].as_str().unwrap();
+        assert!(text.contains(field.rsplit('/').next().unwrap()), "{text}");
+    }
+    // An entry of that very name still leads.
+    let named = run(&["api", "find", "follow", "camera"]);
+    assert_eq!(named["entries"][0]["name"], "og.FollowCamera");
     let list = run(&["api", "show", "Listbox"]);
     let body = list["entries"][0]["text"].as_str().unwrap();
     assert!(body.contains("Listbox.Item") && body.contains("`onValueChange?`"));

@@ -259,7 +259,7 @@ pub struct CrowdAnimation {
 }
 
 /// Plays one clip on a skeleton. Alone it poses the skeleton from its rest pose; with an og.AnimationGraph it plays over the graph's result with `weight`. Changing `clip` cross-fades from the previous one over `fade`; a clip change starts the new clip at 0 (or at `time` if the game wrote it in the same tick).
-#[og::aliases("play animation, Animator, AnimationPlayer, clip playback")]
+#[og::aliases("play animation, character animation, animate a model, play a clip, walk cycle, idle loop, Animator, AnimationPlayer, clip playback")]
 #[og::component]
 pub struct AnimationPlayer {
     /// The clip asset; 0 plays nothing.
@@ -422,6 +422,7 @@ export default og.game({ tick: 60, seed: 1, systems: [drive, follow], start(w) {
   }
 } });
 ```"#]
+#[og::aliases("character animation, animate a character, locomotion, blend idle walk and run, transition between animations, blend tree, animation state machine, Animator Controller, Mecanim, AnimationTree, Animation Blueprint")]
 #[og::component]
 pub struct AnimationGraph {
     /// The graph asset; 0 is none.

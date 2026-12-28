@@ -6,7 +6,8 @@
 //! filesystem reads.
 
 use og_core::reflect::source::declared;
-use og_idl::search::{Doc, Hit, SearchIndex, bare};
+use og_idl::search::{Doc, Hit, SearchIndex, bare, tokens};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -20,6 +21,50 @@ pub fn find<'a>(ix: &'a SearchIndex, query: &str, kind: Option<&str>) -> Vec<(&'
         .into_iter()
         .map(|h| (&ix.docs[h.doc], h))
         .collect()
+}
+
+/// How many fields a phrase leads its results with.
+const FIELDS: usize = 4;
+
+/// The fields whose whole name `query` says in words, whatever is around them
+/// ("motion blur" for og.PostEffects.motionBlur, "clear coat" for clearcoat):
+/// each as `og api show` takes it, with its entry's place in `hits` and what
+/// it says, the best entries' first and each name once before any comes again.
+/// One word names too many of them.
+fn said_fields(hits: &[(&Doc, Hit)], query: &str) -> Vec<(String, usize, String)> {
+    let words = tokens(query);
+    let said: Vec<&[String]> = (2..=words.len()).flat_map(|n| words.windows(n)).collect();
+    let mut first: Vec<(String, usize, String)> = Vec::new();
+    let mut again = Vec::new();
+    let mut names = BTreeSet::new();
+    for (at, (doc, _)) in hits.iter().enumerate() {
+        let body = doc.body.to_lowercase();
+        // Reading an entry's fields takes longer than looking for their words.
+        let holds = |name: &&[String]| name.iter().all(|word| body.contains(word));
+        let said: BTreeSet<String> = said
+            .iter()
+            .filter(|n| holds(n))
+            .map(|n| n.concat())
+            .collect();
+        if said.is_empty() {
+            continue;
+        }
+        for (name, says) in brief::fields_named(&doc.body, |n| said.contains(&tokens(n).concat())) {
+            let found = (format!("{}/{name}", doc.name), at, says);
+            if names.insert(name) {
+                first.push(found);
+            } else if first
+                .iter()
+                .chain(&again)
+                .all(|(seen, ..)| *seen != found.0)
+            {
+                again.push(found);
+            }
+        }
+    }
+    first.extend(again);
+    first.truncate(FIELDS);
+    first
 }
 
 /// The content files a word is written in, as a field or a kind of something:
@@ -507,13 +552,37 @@ impl Action for ApiFindAction {
         let limit = req.limit.unwrap_or(12);
         let ix = open_index(ctx)?;
         let hits = find(&ix, &query, kind);
-        let rows: Vec<Value> = hits
+        // An entry of that very name leads, then the fields the words name.
+        let fields = match kind {
+            None => said_fields(&hits, &og_idl::search::in_english(&query)),
+            _ => Vec::new(),
+        };
+        let exact = hits.iter().take_while(|(_, h)| h.score >= 1.0).count();
+        let entry = |(d, h): &'_ (&Doc, Hit)| {
+            (
+                d.name.clone(),
+                d.kind.clone(),
+                d.summary.clone(),
+                h.clone(),
+                d.module.clone(),
+            )
+        };
+        let mut found: Vec<_> = hits.iter().take(limit).map(entry).collect();
+        found.splice(
+            exact.min(found.len())..exact.min(found.len()),
+            fields.into_iter().map(|(name, at, says)| {
+                let (_, _, _, hit, module) = entry(&hits[at]);
+                (name, "field".to_owned(), says, hit, module)
+            }),
+        );
+        let total = hits.len() + found.len() - hits.len().min(limit);
+        found.truncate(limit);
+        let rows: Vec<Value> = found
             .iter()
-            .take(limit)
-            .map(|(d, score)| {
+            .map(|(name, kind, summary, score, module)| {
                 json!({
-                    "name": d.name, "kind": d.kind, "module": d.module,
-                    "summary": d.summary,
+                    "name": name, "kind": kind, "module": module,
+                    "summary": summary,
                     "score": (score.score * 10000.0).round() / 10000.0,
                     "bm25": score.bm25.map(|b| (b * 1000.0).round() / 1000.0),
                     "cosine": (f64::from(score.cosine) * 1000.0).round() / 1000.0,
@@ -525,7 +594,7 @@ impl Action for ApiFindAction {
             None | Some("file") => written_in(&ix, query.trim()),
             _ => Vec::new(),
         };
-        let data = json!({ "ok": ok, "query": query, "total": hits.len(), "entries": rows, "writtenIn": written });
+        let data = json!({ "ok": ok, "query": query, "total": total, "entries": rows, "writtenIn": written });
         let mut human = String::new();
         if !written.is_empty() {
             let _ = writeln!(
@@ -541,18 +610,14 @@ impl Action for ApiFindAction {
                 "og api find: nothing matches `{query}`; try fewer or other words."
             );
         } else {
-            for (d, _) in hits.iter().take(limit) {
-                let _ = writeln!(
-                    human,
-                    "{}  ({}, {}) — {}",
-                    d.name, d.kind, d.module, d.summary
-                );
+            for (name, kind, summary, _, module) in &found {
+                let _ = writeln!(human, "{name}  ({kind}, {module}) — {summary}");
             }
-            if hits.len() > limit {
+            if total > limit {
                 let _ = writeln!(
                     human,
                     "… {} more; narrow the words or pass --kind or --limit.",
-                    hits.len() - limit
+                    total - limit
                 );
             }
             let _ = writeln!(human, "`og api show <name>` prints one.");
