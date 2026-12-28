@@ -79,12 +79,14 @@ fn sh_basis(k: u32, d: vec3<f32>) -> f32 {
   }
 }
 
-// Coefficient `pixel x` (a 9 × 1 target) of the irradiance over π of the
+// Coefficient `pixel x` (a 12 × 1 target) of the irradiance over π of the
 // radiance in `source_cube`: the radiance projected onto harmonic k over
 // SH_TEXELS² texels a face, each weighed by its solid angle, read at the
 // level as fine as them (the sun's disc kept whole, not aliased), then
 // convolved with the cosine lobe over π (1, 2/3 and 1/4 per band:
-// Ramamoorthi and Hanrahan 2001).
+// Ramamoorthi and Hanrahan 2001). The last three are of what lies under the
+// horizon alone, to the second order, as even round y: its mean, its slope
+// along y and what it adds times the second Legendre polynomial of y.
 const SH_TEXELS: u32 = 16u;
 
 @fragment
@@ -100,12 +102,18 @@ fn fs_sky_sh(in: VsOut) -> @location(0) vec4<f32> {
         let d = face_dir(face, uv);
         // (The radiance over its stored scale: the harmonics hold it whole, in floats.)
         let s = textureSampleLevel(source_cube, cube_sampler, d, lod);
-        sum += s.rgb * (s.a * s.a * sh_basis(k, d) * w);
+        var share = 0.0;
+        if (k < 9u) {
+          share = sh_basis(k, d);
+        } else if (d.y < 0.0) {
+          share = vec3<f32>(0.079577, 0.238732 * d.y, 0.397887 * (1.5 * d.y * d.y - 0.5))[k - 9u];
+        }
+        sum += s.rgb * (s.a * s.a * share * w);
       }
     }
   }
   let texel = 4.0 / f32(SH_TEXELS * SH_TEXELS);
-  let band = select(select(0.25, 2.0 / 3.0, k <= 3u), 1.0, k == 0u);
+  let band = select(select(0.25, 2.0 / 3.0, k <= 3u || k == 10u), 1.0, k == 0u || k == 9u);
   return vec4<f32>(sum * (texel * band), 0.0);
 }
 
