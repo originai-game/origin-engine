@@ -56,7 +56,7 @@ struct CloudShadowBake {
 @group(1) @binding(4) var light_out: texture_storage_2d_array<rgba16float, write>;
 @group(1) @binding(5) var bounds_out: texture_storage_2d_array<rgba16float, write>;
 
-const CLOUD_SHADOW_STEPS: u32 = 64u;
+const CLOUD_SHADOW_STEPS: u32 = 128u;
 // The steps of the column straight up.
 const CLOUD_SKY_STEPS: u32 = 24u;
 

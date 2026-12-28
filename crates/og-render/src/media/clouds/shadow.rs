@@ -53,6 +53,13 @@ const LIGHTS: u32 = 6;
 /// a storm's thin anvil and a tower's lobes, stepped over at twice that,
 /// shadowed its lit face in bands along the sun.
 const BAKE_STEP: f32 = 1.0 / 36.0;
+/// The longest step across the field (110 m at the default): under a low
+/// sun a ray runs six metres across for each it rises, and stepping over a
+/// cloud's lobes at twice that, every ray missed them at the same heights
+/// and an evening's clouds lay in level bands of light and shade.
+const BAKE_ACROSS: f32 = 1.0 / 80.0;
+/// The most steps a bake takes (cloud_shadow_bake.wgsl CLOUD_SHADOW_STEPS).
+const BAKE_STEPS: f32 = 128.0;
 /// The steps of the clouds' life the maps are baked at.
 const LIFE_STEPS: f64 = 512.0;
 /// The bands of rows a bake after the first is spread over, one a frame:
@@ -253,10 +260,12 @@ impl Bake {
         let run = (run / step).round() * step;
         let life =
             ((clouds.phase(seconds) * LIFE_STEPS).round() / LIFE_STEPS).rem_euclid(1.0) as f32;
-        // A step of [`BAKE_STEP`] of the scale along the ray at most, in a
-        // whole number of eighths of the height (the Beer map's depths).
-        let along = height * (1.0 + run.length_squared()).sqrt();
-        let steps = ((along / (BAKE_STEP * scale) / 8.0).ceil() * 8.0).clamp(16.0, 64.0);
+        // Steps of at most [`BAKE_STEP`] of the scale along the ray and
+        // [`BAKE_ACROSS`] across the field, in a whole number of eighths of
+        // the height (the Beer map's depths).
+        let along = height * (1.0 + run.length_squared()).sqrt() / BAKE_STEP;
+        let across = height * run.length() / BAKE_ACROSS;
+        let steps = ((along.max(across) / scale / 8.0).ceil() * 8.0).clamp(16.0, BAKE_STEPS);
         let mut block = clouds.gpu(0.0, None, 0.0, glam::DVec2::ZERO, quality);
         super::block::still(&mut block);
         block[super::block::ROW_FLASH] = [0.0; 4];
