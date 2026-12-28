@@ -422,7 +422,7 @@ pub enum VfxKind {
         color: [f32; 3],
         intensity: EffectValue,
         distance: f32,
-        /// How far the camera's exposure scales it (`FxLook::Emissive`).
+        /// How far auto exposure scales it (`FxLook::Emissive`).
         exposure_weight: f32,
     },
     Decal {

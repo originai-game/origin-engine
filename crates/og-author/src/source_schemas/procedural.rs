@@ -784,11 +784,13 @@ pub enum FxLookInput {
     /// Light it gives off (fire, sparks, magic, lasers): its colour times
     /// its coverage is added; `opacity` (0 to 1, default 0: a pure glow) of
     /// its coverage hides what lies behind (1: a solid flame core, an
-    /// opaque stylised shape). `exposureWeight` 1 (default) exposes it with
-    /// the scene; towards 0 its brightness no
-    /// longer follows the camera's exposure, but the tone curve still shapes it: for a drawing's exact
-    /// colours use a `flipbook`. Auto exposure still meters it with the rest of the picture, so a
-    /// bright one that fills much of the view darkens the scene.
+    /// opaque stylised shape). `exposureWeight` 0 (default) keeps
+    /// it as bright at night as by day: auto exposure does not scale it, Camera.exposure and
+    /// RenderSettings.exposure do. 1 makes its colour the scene's own light (1 is a white wall in
+    /// the sun), which a night's exposure multiplies by thousands: for a lamp or a window among
+    /// others. The tone curve still shapes it: for a drawing's exact colours use a `flipbook`. Auto
+    /// exposure still meters it with the rest of the picture, so a bright one that fills much of
+    /// the view darkens the scene.
     Emissive {
         #[schemars(range(min = 0, max = 1))]
         opacity: Option<f32>,
@@ -846,11 +848,13 @@ pub enum FxLookInput {
 pub enum EffectLookInput {
     /// Light it gives off: its colour times its coverage is added;
     /// `opacity` (0 to 1, default 0: a pure glow) of its coverage hides
-    /// what lies behind. `exposureWeight` 1 (default) exposes it with the
-    /// scene; towards 0 its brightness no
-    /// longer follows the camera's exposure, but the tone curve still shapes it: for a drawing's exact
-    /// colours use a `flipbook`. Auto exposure still meters it with the rest of the picture, so a
-    /// bright one that fills much of the view darkens the scene.
+    /// what lies behind. `exposureWeight` 0 (default) keeps
+    /// it as bright at night as by day: auto exposure does not scale it, Camera.exposure and
+    /// RenderSettings.exposure do. 1 makes its colour the scene's own light (1 is a white wall in
+    /// the sun), which a night's exposure multiplies by thousands: for a lamp or a window among
+    /// others. The tone curve still shapes it: for a drawing's exact colours use a `flipbook`. Auto
+    /// exposure still meters it with the rest of the picture, so a bright one that fills much of
+    /// the view darkens the scene.
     Emissive {
         #[schemars(range(min = 0, max = 1))]
         opacity: Option<f32>,
@@ -913,7 +917,7 @@ impl FxLookInput {
                 exposure_weight,
             } => FxLook::Emissive {
                 opacity: opacity.unwrap_or(0.0),
-                exposure_weight: exposure_weight.unwrap_or(1.0),
+                exposure_weight: exposure_weight.unwrap_or(0.0),
             },
             FxLookInput::Medium { phase, thick, torn } => FxLook::Medium {
                 phase: phase.unwrap_or(0.55),
@@ -1835,8 +1839,9 @@ pub enum VfxNode {
         /// How far it reaches (5).
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         distance: Option<f32>,
-        /// As the look's `exposureWeight`: 1 (default) lights with the scene's own light, so a dark
-        /// scene's exposure makes it blinding; 0 lights its place alike by day and at night.
+        /// As the look's `exposureWeight`: 0 (default) lights its place alike by day and at night; at
+        /// 1 it is a lamp of the scene, as og.PointLight, and a dark scene's exposure makes these
+        /// intensities blinding.
         #[serde(rename = "exposureWeight")]
         #[schemars(range(min = 0, max = 1))]
         exposure_weight: Option<f32>,

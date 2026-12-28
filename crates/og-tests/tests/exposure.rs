@@ -4,10 +4,10 @@
 //! the same frames in two runs and after a renderer state restore, and it
 //! settles on the metered exposure.
 
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use og_render::{
-    AgxLook, Background, Exposure, RenderScene, RenderTarget, Renderer, RendererState, RgbaImage,
-    Tonemap,
+    AgxLook, Background, Beam, EffectMaterial, EffectMesh, Exposure, FxLook, RenderScene,
+    RenderTarget, Renderer, RendererState, RgbaImage, Tonemap,
 };
 use og_tests::contract::exposure::dim_light;
 use og_tests::registry;
@@ -73,6 +73,78 @@ fn renderer() -> Renderer {
     r.render_capture(&scene(1.0), &RenderTarget::Offscreen)
         .expect("capture");
     r
+}
+
+/// A self-lit effect is as bright in the dark as in the light: auto exposure
+/// does not scale it, while the exposure the camera is given does. A weight of
+/// 1 makes it the scene's own light, which the dark's exposure raises.
+#[test]
+#[ignore = "requires GPU"]
+fn an_effect_is_alike_by_day_and_at_night_and_follows_the_cameras_exposure() {
+    let shown = |look: FxLook, brightness: f32, exposure: Exposure| {
+        let mut s = scene(brightness);
+        s.frame.camera.exposure = exposure;
+        let mesh = s.add_mesh(og_render::shapes::sphere(24, 16));
+        let material = s.add_effect_material(EffectMaterial::default());
+        s.effects.effect_meshes.push(EffectMesh {
+            id: 1,
+            mesh,
+            material,
+            transform: Mat4::from_translation(Vec3::new(-1.0, 2.4, 6.7)),
+            life: 0.0,
+            seed: 1,
+            color: [0.2, 0.2, 0.2, 1.0],
+            look,
+            layers: 1,
+            hue: 0.0,
+            facing: Default::default(),
+            layer: None,
+            time: None,
+            dress: None,
+        });
+        s.effects.beams.push(Beam {
+            start: Vec3::new(0.4, 2.4, 6.7),
+            end: Vec3::new(1.6, 2.4, 6.7),
+            width: 0.8,
+            color: [0.2, 0.2, 0.2, 1.0],
+            look,
+            ..Default::default()
+        });
+        let mut r = renderer();
+        for tick in 0..8 {
+            s.frame.tick = tick;
+            s.frame.tick_rate = 60.0;
+            r.render(&s, &RenderTarget::Offscreen).expect("render");
+        }
+        let img = r.read_offscreen().expect("capture");
+        [52, 108].map(|x| f32::from(img.pixels[(45 * 160 + x) * 4 + 1]))
+    };
+    let metered = |compensation| Exposure::Auto {
+        compensation,
+        min_ev: -20.0,
+        max_ev: 20.0,
+        adapt_speed_up: 0.0,
+        adapt_speed_down: 0.0,
+    };
+    let lamp = FxLook::Emissive {
+        opacity: 1.0,
+        exposure_weight: 1.0,
+    };
+    let day = shown(FxLook::SOLID, 4.0, metered(0.0));
+    let night = shown(FxLook::SOLID, 0.004, metered(0.0));
+    let dimmed = shown(FxLook::SOLID, 4.0, metered(-2.0));
+    let fixed = shown(FxLook::SOLID, 4.0, Exposure::Manual { ev: -2.0 });
+    let bare = shown(lamp, 0.004, metered(0.0));
+    for (i, body) in ["mesh", "beam"].into_iter().enumerate() {
+        let [day, night, dimmed, fixed, bare] = [day, night, dimmed, fixed, bare].map(|v| v[i]);
+        let seen = format!(
+            "{body}: {day} by day, {night} at night, {dimmed} at -2 EV metered, {fixed} fixed, {bare} as the scene's light"
+        );
+        assert!((day - night).abs() < 3.0, "{seen}");
+        assert!(dimmed < 0.7 * day, "{seen}");
+        assert!((dimmed - fixed).abs() < 3.0, "{seen}");
+        assert!(bare > night + 40.0, "{seen}");
+    }
 }
 
 /// A game may set AgX's contrast without exposing its frames again: middle

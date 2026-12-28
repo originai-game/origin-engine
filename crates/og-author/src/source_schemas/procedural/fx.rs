@@ -1102,7 +1102,7 @@ impl VfxInput {
                             .transpose()?
                             .unwrap_or(render::EffectValue::Constant(1.0)),
                         distance: distance.unwrap_or(5.0),
-                        exposure_weight: exposure_weight.unwrap_or(1.0),
+                        exposure_weight: exposure_weight.unwrap_or(0.0),
                     }
                 }
                 N::Decal {
@@ -1410,10 +1410,7 @@ impl VfxInput {
                     color: resolve_color(color)?,
                     look: match blend {
                         Some(SpriteBlend::Additive) => render::FxLook::EMISSIVE,
-                        _ => render::FxLook::Emissive {
-                            opacity: 1.0,
-                            exposure_weight: 1.0,
-                        },
+                        _ => render::FxLook::SOLID,
                     },
                 },
             };

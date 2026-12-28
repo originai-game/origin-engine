@@ -1353,10 +1353,6 @@ impl Bodies {
         else {
             return;
         };
-        let solid = |exposure_weight| og_render::FxLook::Emissive {
-            opacity: 1.0,
-            exposure_weight,
-        };
         let bare = og_render::EffectDress::default();
         let layer = on.effect.map(|m| {
             let dress = og_render::EffectDress {
@@ -1372,15 +1368,14 @@ impl Bodies {
                 edge: edge.0,
                 ..bare
             };
-            (m, edge.1, solid(1.0), 0.0, dress)
+            (m, edge.1, og_render::FxLook::SOLID, 0.0, dress)
         });
-        // The line keeps its colour whatever the picture's exposure.
         let line = plain.filter(|_| outline.0 > 0.0).map(|m| {
             let dress = og_render::EffectDress {
                 outline: outline.0,
                 ..bare
             };
-            (m, outline.1, solid(0.0), 0.0, dress)
+            (m, outline.1, og_render::FxLook::SOLID, 0.0, dress)
         });
         let layers: Vec<_> = [layer, edges, line].into_iter().flatten().collect();
         if layers.is_empty() {
