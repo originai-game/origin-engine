@@ -188,7 +188,13 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
   // And how it runs into other objects, in sevenths of the same width.
   let join = (in.object >> 13u) & 7u;
   if (OG_SEAM && (share | join) > 0u && width <= 0.0 && abs(in.tangent.w) < 2.0) {
-    o.outline = seam_bytes(material.uv[7].z * f32(share) / 15.0, material.uv[7].w, in.object & 255u, false, join_bits(material.uv[7].z * f32(join) / 7.0));
+    var reach = material.uv[7].z * f32(share) / 15.0;
+    // Its own snow (weather_surface.wgsl `weather_kept`) has banked against
+    // the side the noon sun leaves alone, and melted from the other's foot.
+    if (material.uv[3].w >= 2.0) {
+      reach *= mix(0.2, 1.0, smoothstep(-0.5, 0.6, dot(geo_n.xz, frame.weather_depth.zw)));
+    }
+    o.outline = seam_bytes(reach, material.uv[7].w, in.object & 255u, false, join_bits(material.uv[7].z * f32(join) / 7.0));
   }
   return o;
 }

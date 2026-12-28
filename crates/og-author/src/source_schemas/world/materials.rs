@@ -86,6 +86,9 @@ pub struct Material {
     pub autumn_color2: Option<[f32; 3]>,
     #[schemars(range(min = -og_render_data::foliage::LeafSeason::MAX_SHIFT, max = og_render_data::foliage::LeafSeason::MAX_SHIFT), extend("x-og-unit" = "days"))]
     pub season_shift: Option<f32>,
+    /// Snow that lies on it whatever the weather (StandardMaterialDesc.snow).
+    #[schemars(range(min = 0, max = 1))]
+    pub snow: Option<f64>,
     #[schemars(range(min = 0, max = 1))]
     pub grime: Option<f64>,
     #[schemars(inner(range(min = 0)))]

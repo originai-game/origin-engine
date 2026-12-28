@@ -552,6 +552,7 @@ impl UncookedGltf {
                     .map_or(0.0, |t| {
                         num(t, "diffuseTransmissionFactor", 0.0).clamp(0.0, 1.0)
                     }),
+                snow: num(&m["extras"]["ogVariation"], "snow", 0.0).clamp(0.0, 1.0),
                 grime: num(&m["extras"]["ogVariation"], "grime", 0.0).clamp(0.0, 1.0),
                 grime_color: floats(&m["extras"]["ogVariation"], "grimeColor", [0.0; 3]),
                 grime_height: num(&m["extras"]["ogVariation"], "grimeHeight", 0.0).max(0.0),
@@ -583,6 +584,7 @@ impl UncookedGltf {
             physical: PhysicalExtensions::default(),
             unlit: false,
             translucency: 0.0,
+            snow: 0.0,
             grime: 0.0,
             grime_color: [0.0; 3],
             grime_height: 0.0,

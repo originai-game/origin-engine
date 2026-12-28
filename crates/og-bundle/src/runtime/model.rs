@@ -316,6 +316,7 @@ pub struct CookedMaterial {
     /// order, [`og_render_data::StandardMaterial::uv_transforms`]): identity
     /// where none, or where the cook baked it into the primitives' uvs.
     pub uv_transforms: [og_render_data::UvTransform; 5],
+    pub snow: f32,
     pub grime: f32,
     pub grime_color: [f32; 3],
     pub grime_height: f32,
@@ -343,6 +344,7 @@ impl CookedMaterial {
             || self.unlit
             || self.leaf()
             || self.double_sided
+            || self.snow > 0.0
             || self.grime > 0.0
             || self.stains > 0.0
             || self.stochastic > 0.0
@@ -1032,6 +1034,7 @@ impl CookedModel {
                 },
                 unlit: m.unlit != 0,
                 translucency: m.translucency,
+                snow: m.snow,
                 grime: m.grime,
                 grime_color: [m.grime_r, m.grime_g, m.grime_b],
                 grime_height: m.grime_height,
@@ -1395,6 +1398,7 @@ impl CookedModel {
             m.side = og_render_data::Side::Double as u32;
         }
         m.foliage = c.translucency;
+        m.snow = c.snow;
         m.grime = c.grime;
         m.grimeColor = glam::Vec3::from(c.grime_color);
         m.grimeHeight = c.grime_height;

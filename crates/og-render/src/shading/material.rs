@@ -47,7 +47,7 @@ pub(crate) struct MaterialUniform {
     /// d v`) and `[tx, ty, 0, 0]`. Array materials use the base-map
     /// translation row's spare zw for their base/normal array layers;
     /// `uv[3].z` (the metalness slot's spare) holds `paintDetail`, `uv[3].w`
-    /// `weathering`, `uv[5].zw` (the normal slot's) `minWidth` and `detailRepeat`,
+    /// `weathering` and twice the 64ths of `snow`, `uv[5].zw` (the normal slot's) `minWidth` and `detailRepeat`,
     /// `uv[7].zw` (the emissive slot's) `seamWidth` and `seamStrength`,
     /// `uv[9].zw` (the occlusion slot's) [`StandardMaterial::relief`].
     pub uv: [[f32; 4]; 10],
@@ -290,7 +290,8 @@ pub(crate) fn uniform(m: &StandardMaterial, normal_encoding: NormalEncoding) -> 
         uv: {
             let mut uv = uv_rows(&m.uv_transforms());
             uv[3][2] = m.paintDetail.clamp(0.0, 1.0);
-            uv[3][3] = m.weathering.clamp(0.0, 1.0);
+            // (weather_surface.wgsl `weather_share`, `weather_kept`.)
+            uv[3][3] = m.weathering.clamp(0.0, 1.0) + 2.0 * (m.snow.clamp(0.0, 1.0) * 64.0).round();
             uv[5][2] = m.minWidth.max(0.0);
             uv[5][3] = m.detailRepeat.max(0.0);
             uv[7][2] = m.seam_reach();
