@@ -327,7 +327,8 @@ fn spread(
 }
 
 /// `count` places along an evergreen trunk arranged in natural branch whorls
-/// (tiered layers with open air gaps between them and golden-angle rotation).
+/// (tiered layers with golden-angle rotation, the limbs of each leaving the
+/// stem at heights of their own).
 fn spread_whorls(
     sections: &[Section],
     count: u32,
@@ -351,7 +352,7 @@ fn spread_whorls(
         let tier_at = start + (t as f64 + 0.5 + rng.range(-0.3, 0.3)) * tier_step;
         let base_round = offset + t as f64 * golden;
         for j in 0..n {
-            let at = (tier_at + rng.range(-0.18, 0.18) * tier_step).clamp(start, 0.99);
+            let at = (tier_at + rng.range(-0.45, 0.45) * tier_step).clamp(start, 0.99);
             let s = along(sections, at);
             let round =
                 base_round + double::TAU * (j as f64 + rng.range(-0.18, 0.18)) / n.max(1) as f64;
@@ -1046,19 +1047,19 @@ fn run(
                 let up = ((at - foot) / (1.0 - foot)).clamp(0.0, 1.0);
                 let dead = bud.dead
                     || bud.level == 0 && loss.dead > 0.0 && {
-                        let low = 1.5 * loss.dead * (1.0 - loss.dead) * (0.4 - 0.8 * up);
-                        losing.next_f64() < loss.dead + low
+                        // Shade kills from below: the crown's top lives on.
+                        let low = 3.0 * (1.0 - up) * (1.0 - up);
+                        losing.next_f64() < 1.0 - double::pow(1.0 - loss.dead, low)
                     };
                 // The twigs of a dead bough go first.
                 if bud.dead && bud.level + 1 == levels && losing.next_f64() < 0.6 {
                     continue;
                 }
                 let angle = if whorled {
-                    // The youngest still reach up beside the leader.
-                    let rising = 48.0 * (1.0 - old.rounding) * up * up;
-                    (c.angle + 11.0 - 30.0 * at + vigour.range(-7.0, 7.0)
-                        - rising
-                        - 35.0 * old.rounding * up * up)
+                    // The higher the limb, the more it still reaches up: only
+                    // the lower ones have come down to level.
+                    let rising = (50.0 - 18.0 * old.rounding) * double::pow(up, 1.2);
+                    (c.angle + 11.0 - 30.0 * at + vigour.range(-7.0, 7.0) - rising)
                         .clamp(0.0, 175.0)
                 } else if p.growth == Growth::Rosette && bud.level == 0 {
                     // The youngest stands up at the tip, the oldest hangs.
@@ -1530,6 +1531,8 @@ mod tests {
     fn a_tree_leans_to_its_side_and_loses_limbs_and_its_top() {
         let tree = |kind: Kind, change: &dyn Fn(&mut Plant)| {
             let mut p = kind.plant().0;
+            // An old top is crooked of itself.
+            p.veteran.rounding = 0.0;
             change(&mut p);
             p.check().unwrap();
             grow(&p, &skeleton::check(&p).unwrap()).unwrap()
