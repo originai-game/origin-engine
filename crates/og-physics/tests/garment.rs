@@ -37,6 +37,7 @@ fn cape() -> (GarmentRig, Vec<Vec3>) {
             rest: rest.clone(),
             triangles,
             freedom: vec![1.0; n],
+            pins_baked: false,
         },
         rest,
     )
@@ -88,6 +89,7 @@ fn moving_capsule_crosses_a_free_vertex_between_ticks() {
             rest: rest.clone(),
             triangles: vec![[0, 1, 2]],
             freedom: vec![1., 0., 0.],
+            pins_baked: false,
         },
     )
     .unwrap();
@@ -142,6 +144,7 @@ fn garment_contact_separates_panels_without_moving_pins() {
                     .map(|i| [i, i + 1, i + 2])
                     .collect(),
                 freedom: part.iter().map(|v| f32::from(v.z > 0.)).collect(),
+                pins_baked: false,
             };
             p.set_garment_rig(e, index as u64 + 1, rig).unwrap();
             p.set_garment_pose(

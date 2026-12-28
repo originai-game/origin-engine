@@ -60,6 +60,11 @@ fn adjacency(t: &GarmentTopology) -> Vec<u32> {
             data.extend(ids);
             data.extend(weights.map(f32::to_bits));
         }
+        if let Some(outward) = &proxy.outward {
+            for n in outward {
+                data.extend(n.to_array().map(f32::to_bits));
+            }
+        }
     }
     data
 }
@@ -444,7 +449,7 @@ fn input_head(
             t.rest.len() as f32,
             t.vertices.len() as f32,
             g.palette.len() as f32,
-            0.,
+            f32::from(t.proxy.as_ref().is_some_and(|p| p.outward.is_some())),
         ],
         [
             (first * 4) as f32,

@@ -231,12 +231,12 @@ pub struct Cloth {
     pub simulation: Simulation,
 }
 
-/// A skinned small-step XPBD garment with area-lumped masses and relative-air drag and lift. Scaled maxDistance bounds each point about its skinned target; backstopRadius enables a spherical backstop behind it. bodyRadius enables skeleton capsules. pinTop and vertex red times alpha control freedom. teleportDistance resets large pose jumps. Gameplay garments load at boot and exchange momentum with dynamic bodies. A streamed visual garment runs only while resident and has no tick points. 3D only; blendshapes are not applied.
+/// A skinned small-step XPBD garment with area-lumped masses and relative-air drag and lift. Scaled maxDistance bounds each point about its skinned target; backstopRadius enables a spherical backstop behind it. bodyRadius enables skeleton capsules. Generated wear keeps its corrective pose shapes; imported cloth uses pinTop and vertex red times alpha, without blendshapes. teleportDistance resets large pose jumps. Gameplay garments load at boot and exchange momentum with dynamic bodies. A streamed visual garment runs only while resident and has no tick points. 3D only.
 #[og::component]
 pub struct Garment {
-    /// The glTF mesh of the entity's model that is the garment (its primitives together), as og.Blendshapes.mesh.
+    /// The glTF mesh of the entity's model that is the garment (its primitives together), as og.Blendshapes.mesh. On a generated human select a wear top or bottom, not shoes, head or body. The fitted skin follows the joints; the hem or trouser legs can swing out from it.
     pub mesh: u32,
-    /// Proxy cell width in bind metres. Positive values simulate connected patches of free vertices and their pinned borders, preserving the full drawing mesh. Zero simulates all welded points.
+    /// Proxy spacing in bind metres. Generated wear uses a periodic sheet per hem (zero selects 0.055 m). Imported cloth uses connected patches and their pinned borders, or all welded points at zero. Both keep the full drawing mesh.
     #[og::min(0)]
     #[og::unit(m)]
     pub proxySpacing: f32,

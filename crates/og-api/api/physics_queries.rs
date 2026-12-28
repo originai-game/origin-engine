@@ -731,7 +731,7 @@ pub fn ropePoints(
 ) -> Result<List<Vector3>> {
 }
 
-/// An og.Garment's simulation points after the last step, in the world. Without a proxy, seams share a point in first-use order. With proxySpacing these are the coarse points, not draw vertices. Visual mode returns skin targets, never GPU readback.
+/// An og.Garment's simulation points after the last step, in the world. Without a proxy, seams share a point in first-use order. Generated wear and imported cloth with positive proxySpacing return coarse points, not draw vertices. Visual mode returns skin targets, never GPU readback.
 #[og::returns(
     "Refused for an entity without an og.Garment, or one not simulated yet (it needs og.Model, og.Skeleton and a loaded og.load.animation of the model)."
 )]
