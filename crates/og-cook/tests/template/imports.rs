@@ -16,19 +16,27 @@ fn a_pinched_scan_keeps_its_mesh_and_bakes_a_distant_card_unless_disabled() {
     }
     let bytes = bytemuck::cast_slice(&positions);
     std::fs::write(root.join("assets/scan.bin"), bytes).unwrap();
-    std::fs::write(root.join("assets/scan.gltf"), serde_json::json!({
+    let mut scan = serde_json::json!({
         "asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
-        "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0}]}],
         "buffers":[{"uri":"scan.bin","byteLength":bytes.len()}],
         "bufferViews":[{"buffer":0,"byteLength":bytes.len()}],
         "accessors":[{"bufferView":0,"componentType":5126,"count":positions.len(),"type":"VEC3","min":[0,0,0],"max":[32,32,0]}]
-    }).to_string()).unwrap();
-    for (option, connected) in [
-        ("", false),
-        ("", false),
-        (",impostor:false", false),
-        ("", true),
+    });
+    let plain = serde_json::json!({});
+    let lamp = serde_json::json!({"emissiveFactor":[0.9,0.3,0.0]});
+    let glass =
+        serde_json::json!({"extensions":{"KHR_materials_transmission":{"transmissionFactor":0.8}}});
+    for (option, material, connected, expect_card) in [
+        ("", &plain, false, true),
+        ("", &plain, false, true),
+        (",impostor:false", &plain, false, false),
+        ("", &lamp, false, false),
+        ("", &glass, false, false),
+        ("", &plain, true, false),
     ] {
+        scan["materials"] = serde_json::json!([material]);
+        std::fs::write(root.join("assets/scan.gltf"), scan.to_string()).unwrap();
         if connected {
             // The same triangle budget, now sharing edges across a flat grid.
             for (i, cell) in positions.as_chunks_mut::<6>().0.iter_mut().enumerate() {
@@ -58,7 +66,7 @@ fn a_pinched_scan_keeps_its_mesh_and_bakes_a_distant_card_unless_disabled() {
         let bundle = Bundle::open(&root.join("cooked")).unwrap();
         let model = bundle.load_model("base/scan").unwrap();
         assert_eq!(model.primitives[0].lods[0].count, 3072);
-        assert_eq!(model.impostor.is_some(), option.is_empty() && !connected);
+        assert_eq!(model.impostor.is_some(), expect_card, "{material}");
         if let Some(card) = model.impostor {
             for id in [card.albedo, card.normal, card.material.unwrap()] {
                 bundle.load_texture(&id).unwrap();

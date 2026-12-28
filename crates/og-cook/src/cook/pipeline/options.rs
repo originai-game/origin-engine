@@ -387,7 +387,22 @@ pub(crate) fn mesh_for(s: &Source, options: &CookOptions) -> Result<MeshOptions,
     {
         m.impostor = Some(model::ImpostorBake::default());
     }
-    m.fallback_card = m.impostor.is_none() && input.is_none_or(|d| d.impostor.is_none());
+    // The atlas carries leaf translucency, not emitted light or glass.
+    // Keep these models on the mesh-only cache key as well.
+    m.fallback_card = m.impostor.is_none()
+        && input.is_none_or(|d| d.impostor.is_none())
+        && s.gltf.as_ref().is_some_and(|g| {
+            g.doc.meshes().flat_map(|m| m.primitives()).all(|p| {
+                let mat = p.material();
+                mat.alpha_mode() == gltf::material::AlphaMode::Opaque
+                    && mat.emissive_factor() == [0.; 3]
+                    && mat.emissive_texture().is_none()
+                    && mat.extension_value("KHR_materials_transmission").is_none()
+                    && mat
+                        .extension_value("KHR_materials_diffuse_transmission")
+                        .is_none()
+            })
+        });
     if conform_off(s, options) {
         m.conform = None;
     }
