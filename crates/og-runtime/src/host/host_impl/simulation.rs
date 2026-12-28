@@ -80,6 +80,18 @@ macro_rules! __og_host_bindings_simulation {
             fn og_physics_pressed(&self, world: u32, point: Self::Bytes) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_physics_pressed(world, &point))
             }
+            fn og_physics_lay_track(
+                &self,
+                world: u32,
+                ground: f64,
+                track: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_lay_track(
+                    world,
+                    ground,
+                    track.as_deref(),
+                ))
+            }
             fn og_physics_resize_character(
                 &self,
                 world: u32,

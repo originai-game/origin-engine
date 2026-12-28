@@ -303,6 +303,16 @@ pub fn og_physics_pressed(world: u32, point: &[u8]) -> Result<f32, String> {
     })()
 }
 
+pub fn og_physics_lay_track(world: u32, ground: f64, track: Option<&[u8]>) -> Result<(), String> {
+    (|| {
+        let t: wire::GroundTrackDesc = wire::decode(track, "track")?;
+        let physics = physics(&*engine(world)?)?;
+        physics
+            .lay_track(entity(ground)?, &t.points, t.width, t.load)
+            .map_err(|e| e.to_string())
+    })()
+}
+
 pub fn og_physics_ragdoll_pose(
     world: u32,
     e: f64,

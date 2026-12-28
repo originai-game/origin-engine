@@ -743,6 +743,33 @@ impl PhysicsSystem {
         });
     }
 
+    /// Lays a tyre's track `width` metres wide along `points` in the soft
+    /// ground of `ground`, as if a wheel that bears `load` newtons had rolled
+    /// there: the next step presses it.
+    pub fn lay_track(&self, ground: Entity, points: &[Vec3], width: f32, load: f32) -> Result<()> {
+        let finite = points.iter().all(|p| p.is_finite());
+        if points.len() < 2 || !finite || !(width > 0.0 && width.is_finite() && load.is_finite()) {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                "a track needs two finite points or more, a width above 0 and a finite load",
+            ));
+        }
+        let mut shared = lock(&self.shared);
+        for (i, p) in points.iter().enumerate() {
+            shared.pushes.push(crate::Push {
+                entity: ground.to_bits(),
+                kind: if i == 0 {
+                    crate::PushKind::TrackFrom
+                } else {
+                    crate::PushKind::TrackTo
+                },
+                vector: Vec3::new(0.5 * width, load, 0.0),
+                point: Some(*p),
+            });
+        }
+        Ok(())
+    }
+
     /// How soaked each cloth is that is not dry (0 to 1), for the next steps,
     /// replacing the last ones: the water it holds weighs on it.
     pub fn set_soaked(&self, soaked: impl IntoIterator<Item = (Entity, f32)>) {
