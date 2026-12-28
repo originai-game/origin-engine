@@ -377,8 +377,11 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
   let wrap_lit = made.wrap > 0.0 && dot(n, l) + made.wrap > 0.0;
   if (n_dot_l > 0.0 || rim > 0.0 || wrap_lit) {
     // The field's own canopy over the blade; a far blade under the
-    // field's mean, as the ground it stands on.
-    let canopy = meadow_sun(in.optical_depth, l.y, in.far);
+    // field's mean, as the ground it stands on. So is a card wherever this
+    // stands in for its shadows: the depth is that of a full field, and
+    // where cards grow scattered it turned them black past the cascades
+    // that showed them in the sun.
+    let canopy = meadow_sun(in.optical_depth, l.y, select(in.far, 1.0, grass.style.z > 0.5));
     if (backlit || rim > 0.0) {
       // The field's own blades are among the casters between a backlit
       // blade and the sun, and the light comes through them: Beer-Lambert
