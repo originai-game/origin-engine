@@ -114,13 +114,16 @@ fn fx_look_to_json(look: FxLook) -> Value {
                 m.insert("exposureWeight".into(), json_num(exposure_weight));
             }
         }
-        FxLook::Medium { phase, thick } => {
+        FxLook::Medium { phase, thick, torn } => {
             m.insert("kind".into(), Value::String("medium".into()));
             if (phase - 0.55).abs() > 1e-6 {
                 m.insert("phase".into(), json_num(phase));
             }
             if thick != 0.0 {
                 m.insert("thick".into(), json_num(thick));
+            }
+            if torn != 0.0 {
+                m.insert("torn".into(), json_num(torn));
             }
         }
         FxLook::Surface {
@@ -794,6 +797,7 @@ fn parse_fx_look(v: Option<&Value>) -> Result<FxLook, String> {
         Some("medium") => Ok(FxLook::Medium {
             phase: opt_f32(obj, "phase", 0.55)?,
             thick: opt_f32(obj, "thick", 0.0)?,
+            torn: opt_f32(obj, "torn", 0.0)?,
         }),
         Some("surface") => Ok(FxLook::Surface {
             roughness: opt_f32(obj, "roughness", 1.0)?,

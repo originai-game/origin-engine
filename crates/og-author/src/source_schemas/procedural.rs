@@ -745,11 +745,16 @@ pub enum FxLookInput {
     /// `thick` (0 to 1, default 0) is how far each puff is lit as a piece
     /// of one thick cloud, however little it covers alone: 1 for snow, steam
     /// or spray that many thin puffs make white; at 0 they stay dim.
+    /// `torn` (0 to 1, default 0) is how finely and how hard the turbulence
+    /// tears each puff: 0 a billow of smoke or dust, 1 the shreds of blown
+    /// snow, spray or a burst.
     Medium {
         #[schemars(range(min = -0.99, max = 0.99))]
         phase: Option<f32>,
         #[schemars(range(min = 0, max = 1))]
         thick: Option<f32>,
+        #[schemars(range(min = 0, max = 1))]
+        torn: Option<f32>,
     },
     /// Solid pieces lit as surfaces (mesh particles): `roughness` (default
     /// 1, matte; below it glinting), `translucency` (default 0: the share
@@ -826,7 +831,11 @@ impl EffectLookInput {
                 opacity,
                 exposure_weight,
             },
-            EffectLookInput::Medium { phase } => FxLookInput::Medium { phase, thick: None },
+            EffectLookInput::Medium { phase } => FxLookInput::Medium {
+                phase,
+                thick: None,
+                torn: None,
+            },
             EffectLookInput::Distortion { strength } => FxLookInput::Distortion { strength },
             EffectLookInput::Multiply => FxLookInput::Multiply,
             EffectLookInput::Subtract => FxLookInput::Subtract,
@@ -846,9 +855,10 @@ impl FxLookInput {
                 opacity: opacity.unwrap_or(0.0),
                 exposure_weight: exposure_weight.unwrap_or(1.0),
             },
-            FxLookInput::Medium { phase, thick } => FxLook::Medium {
+            FxLookInput::Medium { phase, thick, torn } => FxLook::Medium {
                 phase: phase.unwrap_or(0.55),
                 thick: thick.unwrap_or(0.0),
+                torn: torn.unwrap_or(0.0),
             },
             FxLookInput::Surface {
                 roughness,

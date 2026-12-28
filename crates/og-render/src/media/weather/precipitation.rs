@@ -270,6 +270,7 @@ fn emit(id: u32, kit: Kit, wind: Vec3, two_d: bool, sprite_layer: Option<i32>) -
             FxLook::Medium {
                 phase: kit.phase,
                 thick: 0.0,
+                torn: 0.0,
             }
         }),
         space: SimulationSpace::World,
