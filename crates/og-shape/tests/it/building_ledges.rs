@@ -1,15 +1,15 @@
-//! What a building's ledges shed down its walls, in the walls' vertex alpha.
+//! What a building's ledges shed down its walls, in the walls' vertex alpha,
+//! and the chimneys on its ridges.
 
 use glam::{DVec2, Vec3};
 use og_shape::generators::building::{
-    Building, Dressing, FacadePart, FacadeUse, Fill, Foundation, Level, Opening, Roof, RoofKind,
-    Sides, Size, Steps, Storey, Trim, build,
+    Building, Chimneys, Dressing, FacadePart, FacadeUse, Fill, Foundation, Level, Opening, Roof,
+    RoofKind, Sides, Size, Steps, Storey, Trim, build,
 };
 
-/// Water runs down from a sill, most from its ends, and from the eaves, not
-/// from a gable's verge; the wall is whole however it is cut for it.
-#[test]
-fn walls_carry_what_their_ledges_shed() {
+/// A gabled house 12 m long and 6 deep, its front along z = 0, one window in
+/// the middle of it.
+fn house() -> Building {
     let sill = Trim {
         height: 0.1,
         projection: 0.1,
@@ -20,7 +20,7 @@ fn walls_carry_what_their_ledges_shed() {
         length: 1.0,
         opening,
     };
-    let house = Building {
+    Building {
         // The front along z = 0, longer than the sides: gables at x = 0, 12.
         footprint: [[0.0, 0.0], [12.0, 0.0], [12.0, 6.0], [0.0, 6.0]]
             .map(DVec2::from_array)
@@ -76,6 +76,7 @@ fn walls_carry_what_their_ledges_shed() {
             thickness: 0.2,
             parapet: 0.0,
             coping: 0.0,
+            chimneys: None,
         },
         interior: None,
         steps: Steps {
@@ -86,8 +87,14 @@ fn walls_carry_what_their_ledges_shed() {
         corner: None,
         courses: vec![],
         quoins: None,
-    };
-    let built = build(&house).unwrap();
+    }
+}
+
+/// Water runs down from a sill, most from its ends, and from the eaves, not
+/// from a gable's verge; the wall is whole however it is cut for it.
+#[test]
+fn walls_carry_what_their_ledges_shed() {
+    let built = build(&house()).unwrap();
     let wall = &built.parts.iter().find(|(l, _)| l == "wall").unwrap().1;
     // How much runs at a point of a wall, by the triangle it lies in.
     let runs = |at: [f32; 3]| {
@@ -126,4 +133,75 @@ fn walls_carry_what_their_ledges_shed() {
             .sum::<f32>()
     };
     assert!((area(&wall.positions, &wall.indices) - (36.0 * 5.0 - 1.0)).abs() < 1e-2);
+}
+
+/// Stacks stand on the ridges they are asked for, over the walls and through
+/// the roof; silence means one on a house and two on a long one.
+#[test]
+fn chimneys_stand_through_the_ridge() {
+    let own = Chimneys {
+        count: None,
+        width: 0.8,
+        depth: 0.5,
+        height: 1.0,
+        inset: 0.3,
+        cap: 0.0,
+        projection: 0.0,
+        pots: Some(1),
+        pot_height: 0.4,
+        pot_radius: 0.1,
+        label: "stack".into(),
+        pot_label: "pot".into(),
+    };
+    // Each stack's middle, and its lowest and highest point.
+    let stacks = |length: f64, kind: RoofKind, count: Option<u32>| {
+        let mut b = house();
+        b.footprint[1].x = length;
+        b.footprint[2].x = length;
+        b.roof.kind = kind;
+        b.roof.chimneys = Some(Chimneys {
+            count,
+            ..own.clone()
+        });
+        let built = build(&b).unwrap();
+        let Some((_, m)) = built.parts.iter().find(|(l, _)| l == "stack") else {
+            return Vec::new();
+        };
+        // A stack is a block: a top and four sides of four corners each.
+        (m.positions.as_chunks::<20>().0.iter())
+            .map(|p| {
+                let (lo, hi) = p.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| {
+                    (lo.min(Vec3::from(*p)), hi.max(Vec3::from(*p)))
+                });
+                ((lo + hi) / 2.0, lo.y, hi.y)
+            })
+            .collect::<Vec<_>>()
+    };
+    let slope = og_core::math::double::tan(40f64.to_radians()) as f32;
+    let ridge = 5.0 + 3.0 * slope;
+
+    let long = stacks(12.0, RoofKind::Gable, None);
+    let mut at: Vec<f32> = long.iter().map(|s| s.0.x).collect();
+    at.sort_by(f32::total_cmp);
+    // Half a stack and the inset in from the end walls, to the search's step.
+    assert_eq!(at.len(), 2);
+    assert!(
+        (at[0] - 0.7).abs() < 0.06 && (at[1] - 11.3).abs() < 0.06,
+        "{at:?}"
+    );
+    for (mid, foot, head) in &long {
+        assert!((mid.z - 3.0).abs() < 1e-3);
+        assert!((head - ridge - 1.0).abs() < 1e-3);
+        // Under the slope where it is lowest, over the walls.
+        assert!(*foot < ridge - 0.25 * slope && *foot > 5.0);
+    }
+    assert_eq!(stacks(7.0, RoofKind::Gable, None).len(), 1);
+    assert_eq!(stacks(12.0, RoofKind::Gable, Some(3)).len(), 3);
+    assert_eq!(stacks(12.0, RoofKind::Gable, Some(0)).len(), 0);
+    assert_eq!(stacks(12.0, RoofKind::Flat, None).len(), 0);
+    // A pyramid's point; a shed's high wall, from within.
+    let peak = stacks(6.0, RoofKind::Hip, None);
+    assert!(peak.len() == 1 && (peak[0].0.x - 3.0).abs() < 1e-3);
+    let shed = stacks(12.0, RoofKind::Shed, Some(1));
+    assert!(shed.len() == 1 && shed[0].0.z > 5.0 && shed[0].0.z < 5.76);
 }

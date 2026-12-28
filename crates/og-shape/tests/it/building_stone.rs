@@ -96,6 +96,7 @@ fn tower(sides: u32, radius: f64, ruin: Option<Ruin>) -> Building {
             thickness: 0.2,
             parapet: 0.9,
             coping: 0.0,
+            chimneys: None,
         },
         interior: None,
         steps: Steps {

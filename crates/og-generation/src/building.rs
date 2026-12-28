@@ -57,6 +57,23 @@ fn stonework(s: &wire::StoneworkDesc) -> og_shape::generators::building::Stonewo
     }
 }
 
+fn chimneys(c: &wire::BuildingChimneys) -> og_shape::generators::building::Chimneys {
+    og_shape::generators::building::Chimneys {
+        count: c.count,
+        width: c.width,
+        depth: c.depth,
+        height: c.height,
+        inset: c.inset,
+        cap: c.cap,
+        projection: c.projection,
+        pots: c.pots,
+        pot_height: c.pot_height,
+        pot_radius: c.pot_radius,
+        label: c.label.clone(),
+        pot_label: c.pot_label.clone(),
+    }
+}
+
 /// The generator's building from its IDL desc (`og.procgen.building`'s and a
 /// cooked `file.buildings`' shared reading).
 pub fn building_of(
@@ -261,6 +278,7 @@ pub fn building_of(
             thickness: d.roof.thickness,
             parapet: d.roof.parapet,
             coping: d.roof.coping,
+            chimneys: Some(chimneys(&d.roof.chimneys.clone().unwrap_or_default())),
         },
         interior,
         steps: b::Steps {

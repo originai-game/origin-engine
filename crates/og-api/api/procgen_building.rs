@@ -373,6 +373,62 @@ pub enum BuildingRoofKind {
     shed,
 }
 
+/// Chimneys on a pitched roof: stacks through its ridges, the longest first, or at its point. A flat roof has none.
+#[og::desc]
+pub struct BuildingChimneys {
+    /// How many, as far as the ridges have room; 0 none. Absent: a house of panelled walls has one, two along a ridge of 9 m or more, and stonework none.
+    pub count: Option<u32>,
+    /// A stack's size along the ridge.
+    #[og::default(0.9)]
+    #[og::min(0.05)]
+    #[og::unit(m)]
+    pub width: f64,
+    /// Its size across the ridge.
+    #[og::default(0.55)]
+    #[og::min(0.05)]
+    #[og::unit(m)]
+    pub depth: f64,
+    /// How far it stands above the highest roof it comes through.
+    #[og::default(0.9)]
+    #[og::min(0.05)]
+    #[og::unit(m)]
+    pub height: f64,
+    /// How far the outermost stand in from the walls their ridge ends over. One alone stands at either end, by the seed.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub inset: f64,
+    /// The thickness of its cap; 0 none.
+    #[og::default(0.14)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub cap: f64,
+    /// How far the cap stands out all round.
+    #[og::default(0.06)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub projection: f64,
+    /// Pots on each. Absent: as many as stand clear of each other.
+    #[og::max(64)]
+    pub pots: Option<u32>,
+    /// A pot's height; 0 none.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub potHeight: f64,
+    /// Its radius at the foot.
+    #[og::default(0.14)]
+    #[og::min(0.01)]
+    #[og::unit(m)]
+    pub potRadius: f64,
+    /// The label of a stack and its cap: a material of its own, or a wall's.
+    #[og::default("wall")]
+    pub label: String,
+    /// The label of the pots.
+    #[og::default("roof")]
+    pub potLabel: String,
+}
+
 /// A building's roof over its top storey.
 pub struct BuildingRoof {
     /// Its kind.
@@ -408,6 +464,9 @@ pub struct BuildingRoof {
     #[og::min(0)]
     #[og::unit(m)]
     pub coping: f64,
+    /// Pitched: its chimneys. Omitted: BuildingChimneys' defaults, which stand one on a house; `count` 0 for none.
+    #[og::optional]
+    pub chimneys: BuildingChimneys,
 }
 
 /// Which way winding stairs climb, seen from above.
