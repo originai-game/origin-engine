@@ -920,9 +920,13 @@ fn wrappers(rig: &og_anim::SkeletonAsset, mut i: u32) -> og_anim::Trs {
 
 // At a 0.4 m limb, half a degree moves the tip 3.5 mm and 0.5% adds
 // 2 mm. Allow exporter rounding, but not centimetre-scale changes.
-fn same_rest(a: og_anim::Trs, b: og_anim::Trs) -> bool {
+fn same_rest(a: og_anim::Trs, b: og_anim::Trs, parent: Option<&og_core::glam::Mat4>) -> bool {
+    // A directly bound local translation is played in the target parent's
+    // coordinates. Transform only the delta, never the parent's offset.
+    let delta = a.translation - b.translation;
+    let metres = parent.map_or(delta, |m| m.transform_vector3(delta));
     let scale = a.scale.abs().min(b.scale.abs());
-    a.translation.distance(b.translation) <= 0.001
+    metres.length() <= 0.001
         && a.rotation.normalize().dot(b.rotation.normalize()).abs() >= 0.25_f32.to_radians().cos()
         && (a.scale - b.scale).abs().cmple(scale * 0.005).all()
 }
@@ -936,6 +940,7 @@ pub fn check_rest(
 ) -> Result<(), String> {
     let source_roots = joint_roots(source, source_joints);
     let target_roots = joint_roots(target, target_joints);
+    let matrices = target.model_matrices(&target.rest_pose());
     for mut a in nodes {
         let Some(node) = source.nodes.get(a as usize) else {
             continue;
@@ -955,13 +960,13 @@ pub fn check_rest(
             let to = target.nodes.get(b as usize);
             if let (Some(x), Some(y)) = (from, to)
                 && x.name == y.name
-                && same_rest(x.rest, y.rest)
+                && same_rest(x.rest, y.rest, matrices.get(y.parent as usize))
             {
                 if !source_roots[a as usize] && !target_roots[b as usize] {
                     (a, b) = (x.parent, y.parent);
                     continue;
                 }
-                if same_rest(wrappers(source, x.parent), wrappers(target, y.parent)) {
+                if same_rest(wrappers(source, x.parent), wrappers(target, y.parent), None) {
                     break;
                 }
             }
