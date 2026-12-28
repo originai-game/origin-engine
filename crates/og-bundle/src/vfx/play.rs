@@ -203,6 +203,7 @@ pub enum VfxDrawKind {
         color: Vec3,
         intensity: f32,
         range: f32,
+        exposure_weight: f32,
     },
     /// A decal box (it projects along its -z), with its element's image
     /// and normal map.
@@ -950,11 +951,13 @@ impl Vfx {
                     color,
                     intensity,
                     distance,
+                    exposure_weight,
                 } if alive => VfxDrawKind::Light {
                     position: local.transform_point3(Vec3::ZERO),
                     color: hue_rotated(Vec3::from_array(*color) * tint, hue),
                     intensity: intensity.eval(x, rnd).max(0.0) * amount,
                     range: distance * scale,
+                    exposure_weight: *exposure_weight,
                 },
                 VfxKind::Decal {
                     uv,
@@ -1466,11 +1469,13 @@ impl Vfx {
                 color,
                 intensity,
                 distance,
+                exposure_weight,
             } if alive => VfxDrawKind::Light {
                 position: local.transform_point3(Vec3::ZERO),
                 color: hue_rotated(Vec3::from_array(*color) * tint, hue),
                 intensity: intensity.eval(x, rnd).max(0.0) * amount,
                 range: distance * scale,
+                exposure_weight: *exposure_weight,
             },
             VfxKind::Decal {
                 uv,

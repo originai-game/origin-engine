@@ -149,6 +149,7 @@ pub fn add_lightning(
         radius: GLOW_RADIUS,
         cast_shadows: false,
         sheltered: true,
+        exposure_weight: 1.0,
         mobility: crate::LightMobility::Movable,
     });
     // The channel: a light 100 m up it, falling off with distance.
@@ -161,6 +162,7 @@ pub fn add_lightning(
         radius: 0.0,
         cast_shadows: true,
         sheltered: false,
+        exposure_weight: 1.0,
         mobility: crate::LightMobility::Movable,
     });
     if seconds < 0.35 {

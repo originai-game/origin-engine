@@ -1835,6 +1835,11 @@ pub enum VfxNode {
         /// How far it reaches (5).
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         distance: Option<f32>,
+        /// As the look's `exposureWeight`: 1 (default) lights with the scene's own light, so a dark
+        /// scene's exposure makes it blinding; 0 lights its place alike by day and at night.
+        #[serde(rename = "exposureWeight")]
+        #[schemars(range(min = 0, max = 1))]
+        exposure_weight: Option<f32>,
     },
     /// A mark laid on the ground under the element: scorch, blood, frost, a rune. It goes along the
     /// element's -Y on what its box holds: rotate [90, 0, 0] marks the wall towards -Z.

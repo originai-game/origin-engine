@@ -193,6 +193,7 @@ pub(super) fn flare_lights(g: &mut GfxScene) -> Result<(), String> {
         radius: 0.0,
         cast_shadows: false,
         sheltered: false,
+        exposure_weight: 1.0,
         mobility: og_render::LightMobility::Movable,
     });
     // The eye slid sideways so the near gate's left post (x = -2.0 at

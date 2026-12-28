@@ -544,6 +544,7 @@ pub(super) fn showcase_stylised(g: &mut GfxScene) -> Result<(), String> {
             radius: 0.25,
             cast_shadows: true,
             sheltered: false,
+            exposure_weight: 1.0,
             mobility: LightMobility::Movable,
         },
         LightDesc {

@@ -285,9 +285,12 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
             color,
             intensity,
             distance,
+            exposure_weight,
         } => {
             if !distance.is_finite() || *distance < 0.0 {
                 Some("a negative distance: write 0 or more metres")
+            } else if !(0.0..=1.0).contains(exposure_weight) {
+                Some("an exposureWeight out of range: write 0 to 1")
             } else if !finite(color) || !value(intensity) {
                 Some("a non-finite color or intensity: write numbers")
             } else {

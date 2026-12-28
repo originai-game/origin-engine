@@ -1047,6 +1047,7 @@ pub(crate) fn extract(
                         color,
                         intensity,
                         range,
+                        exposure_weight,
                     },
                     _,
                 ) => {
@@ -1059,6 +1060,7 @@ pub(crate) fn extract(
                         radius: 0.0,
                         cast_shadows: false,
                         sheltered: false,
+                        exposure_weight,
                         mobility: og_render::LightMobility::Movable,
                     });
                 }

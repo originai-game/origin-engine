@@ -1376,6 +1376,7 @@ mod tests {
                         color: [1.0; 3],
                         intensity: og_render_data::EffectValue::Constant(1.0),
                         distance: 5.0,
+                        exposure_weight: 1.0,
                     }),
                 ],
             }),

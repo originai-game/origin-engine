@@ -83,6 +83,7 @@ pub(super) fn reflect_probes_yard(g: &mut GfxScene) -> Result<(), String> {
             radius: 0.25,
             cast_shadows: false,
             sheltered: false,
+            exposure_weight: 1.0,
             mobility: og_render::LightMobility::Movable,
         });
     }

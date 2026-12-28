@@ -344,6 +344,7 @@ fn lights(s: &SceneDesc, world: &[Mat4]) -> (Vec<LightDesc>, Option<DirectionalL
                 radius: num(t, e, "radius", 0.0),
                 cast_shadows: num(t, e, "castShadow", 0.0) != 0.0,
                 sheltered: false,
+                exposure_weight: 1.0,
                 mobility: mobility(t, e),
             });
         }
