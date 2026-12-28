@@ -93,11 +93,11 @@ impl Renderer {
                 bytemuck::bytes_of(&u),
             );
         }
-        let driven = self.world.water.get().map_or(Vec3::ZERO, |w| w.driven());
-        let struck = self.lens_struck(scene);
+        let struck = self.lens_struck(scene, cam.forward);
+        let mist = self.lens_mist(cam.forward);
         let rain = lens_rain.map(|rain| post::lens_rain::LensFrame {
             amount: rain.amount,
-            mist: (-driven.dot(cam.forward)).max(0.0),
+            mist,
             struck,
             cut: scene.frame.camera_cut,
             tick: scene.frame.tick,
