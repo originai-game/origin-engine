@@ -233,9 +233,6 @@ impl<'a> Delivery<'a> {
             }
             view.lightmaps
                 .retain(|scene, _| owners.get(scene) == Some(id));
-            if id != "base" {
-                view.motion = None;
-            }
             let own_files: BTreeSet<_> = view.outputs().map(|o| o.file.clone()).collect();
             view.preload.retain(|file| own_files.contains(file));
             view.requires.clear();
@@ -264,7 +261,6 @@ impl<'a> Delivery<'a> {
                 .filter(|o| o.group.is_none())
                 .map(|o| o.file.clone())
                 .chain(view.streams.iter().map(|g| g.file.clone()))
-                .chain(view.motion.iter().map(|m| m.file.clone()))
                 .collect();
             if id != "base" {
                 for file in &files {

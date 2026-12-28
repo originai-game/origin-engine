@@ -168,8 +168,8 @@ const tickOf = (i: number): number => t0 + i * step;
 const warmTick = (i: number): number => Math.max(0, tickOf(i) - warmup * step);
 
 // The frames are recorded: drawn at the configured quality, and each is
-// written out, so it settles the work due by its tick (og.motion's results,
-// the textures being prepared, terrain tiles, glyphs) and two runs draw the
+// written out, so it settles the work due by its tick (textures, terrain
+// tiles, glyphs) and two runs draw the
 // same frames. Set before the renderer attaches, which reads it (a recorded
 // run may draw on the software adapter, vulkan-cpu).
 extras.og_node_frame_kind(engine.id, "recorded");

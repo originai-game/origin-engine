@@ -20,11 +20,6 @@ fn media_kind_inputs_have_checked_typescript_contracts() {
             json!({"bones":{"hipz":"Root"}}),
         ),
         (
-            "motion-action",
-            json!({"source":{"$ogRef":"base/model/wave"},"clip":"wave","holdStart":0.2,"holdEnd":0.8,"hand":"right","handTarget":[0.2,0.1,-0.3]}),
-            json!({"source":"base/model/wave","clip":"wave","holdEnd":0.8}),
-        ),
-        (
             "timeline",
             json!({"duration":3,"tracks":[{"kind":"camera","keys":[{"time":0,"value":{"position":[2,3,4],"target":[0,1,0],"fov":63}}]},{"kind":"scene","keys":[{"time":1,"value":{"scene":{"$ogRef":"base/scene/room"}}}]}]}),
             json!({"tracks":[{"kind":"camera","keys":[{"time":0,"value":{"position":[2,3]}}]}]}),

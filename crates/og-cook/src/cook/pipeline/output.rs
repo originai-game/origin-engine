@@ -483,7 +483,6 @@ pub(crate) fn write(
         assets: Vec::new(),
         streams: Vec::new(),
         requires: Vec::new(),
-        motion: None,
         preload: Vec::new(),
         lightmaps: sources
             .iter()
@@ -725,10 +724,9 @@ pub(crate) fn pack(
     Ok(warnings)
 }
 
-/// Writes the manifest, the motion model, the asset index, the publish plan,
-/// the cook times and the conform log, and deletes what is no longer an
-/// output. Returns what it deleted, the motion model's warnings and what it
-/// held before it read the project's code.
+/// Writes the manifest, the asset index, the publish plan, the cook times
+/// and the conform log. Returns the stale outputs it deleted and the index
+/// state before it read the project's code.
 pub(crate) fn finish(
     cx: &Cx,
     old: &Manifest,
@@ -736,33 +734,22 @@ pub(crate) fn finish(
     reports: &mut [AssetReport],
     log: &ConformLog,
     threads: usize,
-) -> Result<(Vec<String>, Vec<String>, BeforeCode), CookError> {
+) -> Result<(Vec<String>, BeforeCode), CookError> {
     let Cx {
         root,
         sources,
         cooked_dir,
         ..
     } = *cx;
-    let Written {
-        mut manifest,
-        mut keep,
-    } = written;
-    // og.motion's model, for a project whose code uses it (in the manifest,
-    // outside its outputs: never in the boot bundle).
-    let mut motion_warnings = Vec::new();
+    let Written { mut manifest, keep } = written;
     let partial = cx.options.roots.is_some();
-    let uses_motion = !partial && motion::uses_motion(root);
     if partial {
-        manifest.motion = old.motion.clone();
-        keep.extend(old.motion.iter().map(|m| m.file.clone()));
         manifest.preload = old.preload.clone();
         for (scene, lightmap) in &old.lightmaps {
             if !cx.delivery.contains(scene, scene)? {
                 manifest.lightmaps.insert(scene.clone(), lightmap.clone());
             }
         }
-    } else {
-        manifest.motion = motion::cook(uses_motion, cooked_dir, &mut keep, &mut motion_warnings)?;
     }
     std::fs::create_dir_all(cooked_dir)
         .map_err(|e| CookError(format!("{}: {e}", cooked_dir.display())))?;
@@ -812,7 +799,6 @@ pub(crate) fn finish(
         manifest = selected;
     }
     let before_code = BeforeCode {
-        uses_motion,
         roots: index.roots.clone(),
         users: index.users.clone(),
         computed: index.computed.clone(),
@@ -836,8 +822,7 @@ pub(crate) fn finish(
     let old_files = old
         .outputs()
         .map(|o| &o.file)
-        .chain(old.streams.iter().map(|g| &g.file))
-        .chain(old.motion.iter().map(|m| &m.file));
+        .chain(old.streams.iter().map(|g| &g.file));
     for f in old_files {
         if !keep.contains(f) && cooked_dir.join(f).exists() {
             std::fs::remove_file(cooked_dir.join(f))
@@ -889,17 +874,13 @@ pub(crate) fn finish(
     if times != old_times {
         times.write(root)?;
     }
-    Ok((removed, motion_warnings, before_code))
+    Ok((removed, before_code))
 }
 
-/// What a cook holds once everything but the project's code is read: the
-/// asset index's roots, users and computed loads without the code's, and
-/// whether the code used og.motion. Code is read by the asset index and
-/// the motion pack alone, so a cook after a change to code alone starts
-/// from this ([`cook_code`]).
+/// The asset index's roots, users and computed loads before reading the
+/// project's code. A code-only cook starts from this snapshot ([`cook_code`]).
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct BeforeCode {
-    uses_motion: bool,
     roots: BTreeSet<String>,
     users: BTreeMap<String, BTreeSet<String>>,
     computed: Vec<assets::ComputedLoad>,
@@ -907,10 +888,8 @@ pub(crate) struct BeforeCode {
 
 /// The cook after a change to code alone: the asset index and the publish
 /// plan are written again from the last cook's manifest and assets, which
-/// are as they were. `false` when it cannot answer and the whole cook must:
-/// the code uses og.motion, or did (its model is read from outside the
-/// project, and the manifest names it), or the last cook's files do not
-/// read back. Code that reaches other built-in UI is another
+/// are as they were. Returns `false` when delivery packs need relinking or
+/// the last cook's files do not read back. Code that reaches other built-in UI is another
 /// [`CookOptions::code`], which the index never takes for a change to code
 /// alone.
 pub(crate) fn cook_code(
@@ -937,9 +916,6 @@ pub(crate) fn cook_code(
     ) else {
         return Ok(false);
     };
-    if before.uses_motion != motion::uses_motion(root) {
-        return Ok(false);
-    }
     let mut index = assets::Index {
         assets: last.assets,
         roots: before.roots.clone(),

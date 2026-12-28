@@ -32,8 +32,6 @@ pub enum Site {
     /// og-physics: the step (rapier's `parallel` build, [`install`]) and
     /// the contact pairs it reads back.
     Physics,
-    /// og.motion: the model's generations on the CPU, a share of each a tick.
-    Motion,
     /// og-worldgen: erosion's blocks and per-sample passes.
     Worldgen,
     /// og-render-data: the corners a clustered mesh's clusters share.
@@ -46,14 +44,13 @@ pub enum Site {
 
 impl Site {
     /// The number of sites.
-    pub const COUNT: usize = 9;
+    pub const COUNT: usize = 8;
     /// Every site, in report order.
     pub const ALL: [Site; Site::COUNT] = [
         Site::Anim,
         Site::Extract,
         Site::Cull,
         Site::Physics,
-        Site::Motion,
         Site::Worldgen,
         Site::Mesh,
         Site::Groom,
@@ -64,19 +61,18 @@ impl Site {
         Site::ALL.get(i).copied()
     }
 
-    /// The site of a report name (`anim`, `extract`, `cull`, `physics`, `motion`, `worldgen`, `mesh`, `groom`, `water`).
+    /// The site of a report name (`anim`, `extract`, `cull`, `physics`, `worldgen`, `mesh`, `groom`, `water`).
     pub fn from_name(name: &str) -> Option<Site> {
         Site::ALL.into_iter().find(|s| s.name() == name)
     }
 
-    /// The site's name in the report (`anim`, `extract`, `cull`, `physics`, `motion`, `worldgen`, `mesh`, `groom`, `water`).
+    /// The site's name in the report (`anim`, `extract`, `cull`, `physics`, `worldgen`, `mesh`, `groom`, `water`).
     pub fn name(self) -> &'static str {
         match self {
             Site::Anim => "anim",
             Site::Extract => "extract",
             Site::Cull => "cull",
             Site::Physics => "physics",
-            Site::Motion => "motion",
             Site::Worldgen => "worldgen",
             Site::Mesh => "mesh",
             Site::Groom => "groom",

@@ -407,7 +407,6 @@ pub(crate) fn posed_model(
         geo,
         atmo,
         interp,
-        motion,
         notes,
         ..
     } = rs;
@@ -418,31 +417,8 @@ pub(crate) fn posed_model(
         return false;
     };
     let source = fx.pose_sources.get(&entity).and_then(|&h| anim.skeleton(h));
-    // og.motion's generated pose, when it has one: between ticks, blended
-    // from the tick before's like og-anim's. Also sync rigid child node
-    // transforms (`out.nodes`) when present so rigid accessories follow.
-    let mut nodes_match = true;
-    let (matrices, origin) = match motion.drawn(entity, alpha) {
-        Some(m) if m.len() == out.palette.len() => {
-            if let Some(nodes) = motion.drawn_nodes(entity, alpha)
-                && nodes.len() == out.nodes.len()
-            {
-                out.nodes = nodes;
-                // The shapes follow the pose drawn, not the simulation's.
-                if let Some(&handle) = fx.pose_sources.get(&entity) {
-                    let id = Entity::from_bits(entity);
-                    anim.drive_nodes(id, handle, &out.nodes, &mut out.driven);
-                }
-            } else {
-                nodes_match = false;
-            }
-            (m, "motion")
-        }
-        _ => (
-            crate::present::interpolate::pose(interp, entity, alpha, &mut out, source.as_deref()),
-            "anim",
-        ),
-    };
+    let matrices =
+        crate::present::interpolate::pose(interp, entity, alpha, &mut out, source.as_deref());
     let Some(info) = fx.models.get(&asset).cloned() else {
         return false;
     };
@@ -463,20 +439,9 @@ pub(crate) fn posed_model(
         );
         return false;
     }
-    if nodes_match {
-        fx.drawn_soles.extend(out.sole_points(world_matrix));
-    }
-    fx.drawn_poses.insert(
-        entity,
-        (
-            origin,
-            if out.stepped && origin == "anim" {
-                None
-            } else {
-                alpha
-            },
-        ),
-    );
+    fx.drawn_soles.extend(out.sole_points(world_matrix));
+    fx.drawn_poses
+        .insert(entity, ("anim", if out.stepped { None } else { alpha }));
     let Some(skin) = fx.skins.get_mut(&info.id) else {
         return false;
     };

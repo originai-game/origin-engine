@@ -816,8 +816,7 @@ pub fn retarget(
 /// both rest poses in model space, the facing turn, the leg ratio, each
 /// bone's rest correction, the solved legs, the target's twist bones and
 /// the output clip's channels. [`PreparedRetarget::apply`] then does only
-/// the per-frame work, and gives the bits [`retarget`] gives. og.motion
-/// keeps one per drawn agent and rewrites its two-frame clip each tick.
+/// the per-frame work, and gives the bits [`retarget`] gives.
 #[derive(Clone, Debug)]
 pub struct PreparedRetarget {
     source_nodes: usize,

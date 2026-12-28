@@ -235,8 +235,7 @@ cmd_publish() {
   if [ -n "$status" ]; then og_err "release: publish refused:"; printf '%s\n' "$status" | sed 's/^/  /' >&2; return 1; fi
   minisign -V -q -P "$key" -m "$out/SHA256SUMS" -x "$out/SHA256SUMS.minisig" || { og_err "release: SHA256SUMS.minisig does not verify with the release key $key"; return 1; }
   (cd "$out" && shasum -a 256 -c SHA256SUMS >/dev/null) || { og_err "release: a file does not match SHA256SUMS"; return 1; }
-  # The optional data the packed engine fetches (the motion weights) must be in
-  # the asset store before it ships.
+  # Verify the engine's pinned assets before shipping.
   bun scripts/assets.ts verify packages/engine || { og_err "release: the engine's optional data is not in the asset store"; return 1; }
   # The named wasm (pack.sh's symbols archive) goes to the
   # asset store as a private object, pinned in <out>/symbols/og-assets.json;

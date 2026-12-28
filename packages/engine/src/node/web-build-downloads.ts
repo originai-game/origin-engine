@@ -109,7 +109,7 @@ export function downloadsOf(files: readonly SizeRow[], preloads: ReadonlySet<str
   const sum = (test: (path: string) => boolean): DownloadSum =>
     rows.filter((f) => test(f.path)).reduce((a, f) => ({ files: a.files + 1, bytes: a.bytes + f.bytes, compressed: a.compressed + f.compressed }), { files: 0, bytes: 0, compressed: 0 });
   const add = (...parts: DownloadSum[]): DownloadSum => parts.reduce((a, b) => ({ files: a.files + b.files, bytes: a.bytes + b.bytes, compressed: a.compressed + b.compressed }), { files: 0, bytes: 0, compressed: 0 });
-  const isPack = (p: string) => delivery.has(p) || /^cooked\/(?:delivery\/[^/]+\/)?stream\/.+\.ogb$/.test(p) || p === MOTION_MODEL;
+  const isPack = (p: string) => delivery.has(p) || /^cooked\/(?:delivery\/[^/]+\/)?stream\/.+\.ogb$/.test(p);
   const isVideo = (p: string) => !isPack(p) && p.startsWith("cooked/") && VIDEO_STREAM.test(p);
   const cooked = sum((p) => p.startsWith("cooked/") && !isPack(p) && !SOUND_CHUNK.test(p) && !TEXTURE_MIPS.test(p) && (!AFTER_BOOT.test(p) || preloads.has(p)) && !WORD_DICTIONARY.test(p) && !isVideo(p));
   const shell = sum((p) => /^(index\.html|shell\.css|install\.js|play\.js|game\.js)$/.test(p));
@@ -198,8 +198,6 @@ export const VIDEO_STREAM = /\.stream(720|hevc|h264)?(\.\d+)?\.ogb$/;
 const LANES_ENGINE = /^(origin-engine-lanes(\.[0-9a-f]{12})?(\.js|_bg(\.[0-9a-f]{12})?\.wasm)|snippets\/.*)$/;
 /** Explicit async capability WASM sidecars copied locally (`capabilities/og-cap-*.wasm`). */
 const CAPABILITY_MODULE = /^capabilities\/og-cap-[a-z0-9]+(\.[0-9a-f]{12})?\.wasm$/;
-/** og.motion's model (og cook writes it for a project that uses og.motion): fetched in the background once the bundle is open (the manifest's motion entry), never in the boot bundle, cached then. */
-export const MOTION_MODEL = "cooked/motion/model.ogb";
 /** A chunk of a sound cooked in chunks: fetched as its playhead nears it, cached then. */
 export const SOUND_CHUNK = /^cooked\/.*\.chunk\d+\.ogb$/;
 /** A streamed texture's whole chain (og-cook's `<id>#mips`; its tail `<id>` boots): fetched when the texture is big on screen, cached then. */

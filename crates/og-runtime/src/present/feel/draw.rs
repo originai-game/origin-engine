@@ -635,14 +635,5 @@ pub(crate) fn camera_frame(world: &World, rs: &mut RenderState, aspect: f32) {
         cam.shake_roll *= 0.25;
     }
     let interp_active = rs.interp.active;
-    let motion = &rs.motion;
-    let subject = |e: u64| crate::bind::motion::present::family::subject(motion, e);
-    lock(&rs.camera_presentation).apply_to_frame(
-        world,
-        &cam,
-        &mut rs.scene,
-        aspect,
-        interp_active,
-        &subject,
-    );
+    lock(&rs.camera_presentation).apply_to_frame(world, &cam, &mut rs.scene, aspect, interp_active);
 }

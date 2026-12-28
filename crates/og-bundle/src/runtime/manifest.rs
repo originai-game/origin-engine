@@ -128,10 +128,6 @@ pub struct Manifest {
     /// Required bundle manifests, relative to this bundle's directory and
     /// pinned by integrity. Opened before this bundle becomes ready.
     pub requires: Vec<ManifestFile>,
-    /// og.motion's model (`motion/model.ogb`), for a project whose code
-    /// uses og.motion: not an output, so the boot bundle never loads it;
-    /// the runtime reads it in the background once the bundle is open.
-    pub motion: Option<ManifestFile>,
     /// Font-pack face files explicitly reachable outside the pack's index.
     /// The web fetches these before start. These are cooked output paths
     /// (bytes and integrity in `assets`), not engine module names in
@@ -269,15 +265,6 @@ impl Manifest {
             .map(read_file)
             .collect::<Result<Vec<_>, _>>()?;
 
-        let motion_slice = blob
-            .slice_of("files", &file_rows, meta.motion)
-            .map_err(|e| bad(e.to_string()))?;
-        let motion = match motion_slice {
-            [] => None,
-            [row] => Some(read_file(row)?),
-            _ => return Err(bad("manifest has more than one motion entry".into())),
-        };
-
         let mut assets = Vec::with_capacity(asset_rows.len());
         for a in asset_rows.iter() {
             let outs = blob
@@ -356,7 +343,6 @@ impl Manifest {
             assets,
             streams,
             requires,
-            motion,
             preload: str_list(meta.preload)?,
             lightmaps,
             refs: ref_rows,
@@ -427,12 +413,6 @@ impl Manifest {
             .collect();
         let requires = StringPool::slice_push(&mut file_rows, req_items);
 
-        let motion_items: Vec<_> = self
-            .motion
-            .iter()
-            .map(|f| push_file(&mut pool, f))
-            .collect();
-        let motion = StringPool::slice_push(&mut file_rows, motion_items);
         for a in &self.assets {
             let a_modules = push_strs(&mut pool, &mut str_refs, &a.modules);
             let a_deps = push_strs(&mut pool, &mut str_refs, &a.dependencies);
@@ -564,7 +544,6 @@ impl Manifest {
             options,
             lightmaps,
             requires,
-            motion,
         };
 
         let mut ref_rows = self.refs.clone();

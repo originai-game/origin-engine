@@ -3,7 +3,7 @@
 use crate::host::wire::{WireValue, encode_value};
 use crate::world::assets::free_tests::temp;
 use crate::*;
-use og_core::glam::{Mat4, Quat, Vec3};
+use og_core::glam::{Mat4, Vec3};
 use og_render::{MeshHandle, RenderScene, RgbaImage};
 use serde_json::{Value, json};
 use std::{cell::RefCell, rc::Rc};
@@ -129,21 +129,8 @@ fn a_humans_hair_is_on_its_head_and_out_of_the_world() {
     };
     let (points, reach) = grown(&eng);
     assert!(points > 1000 && (0.1..0.35).contains(&reach), "{reach}");
-    // It goes where the head is drawn, whatever drew it there.
-    let turned = Mat4::from_rotation_translation(
-        Quat::from_xyzw(0.0, 0.6, 0.0, 0.8),
-        Vec3::new(0.1, 1.2, 0.3),
-    );
-    {
-        let rs = &mut *eng.render.borrow_mut();
-        let entity = og_ecs::Entity::from_bits(second as u64);
-        let mut out = rs.fx.anim.as_ref().unwrap().output(entity).unwrap();
-        out.nodes[head] = turned;
-        (rs.motion.palettes).insert(second as u64, out.palette);
-        rs.motion.nodes.insert(second as u64, out.nodes);
-    }
-    assert!(og_engine_frame(engine, 0.0).ok);
-    let to = Mat4::from_translation(Vec3::X * 2.0) * turned;
+    let to = Mat4::from_translation(Vec3::X * 2.0)
+        * og_anim_get_node_matrix(engine, second, head as u32).unwrap();
     let moved = drawn.borrow()[1].1;
     assert!(moved.abs_diff_eq(to, 1e-4), "{moved} on a head at {to}");
 

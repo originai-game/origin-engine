@@ -30,8 +30,9 @@ export default file.animgraph({
     bind("signRaise", "Spell_Simple_Enter"),
     bind("signCast", "Spell_Simple_Shoot"),
     bind("signLower", "Spell_Simple_Exit"),
+    bind("cheer", "Pistol_Aim_Up"),
   ],
-  params: ["speed", "action", "guard", "sign", "signWeight"],
+  params: ["speed", "action", "guard", "sign", "signWeight", "cheer"],
   motions: {
     stance: { kind: "clip", clip: "stance" },
     // Mean of the two planted toes' median backward speeds within 3 cm of contact.
@@ -61,6 +62,7 @@ export default file.animgraph({
     signRaise: { kind: "clip", clip: "signRaise", looping: false, speed: 0.533 / (SIGN_CAST_TICKS / 60) },
     signCast: { kind: "clip", clip: "signCast", looping: false },
     signLower: { kind: "clip", clip: "signLower", looping: false },
+    cheer: { kind: "clip", clip: "cheer", looping: false },
   },
   layers: [
     {
@@ -87,6 +89,14 @@ export default file.animgraph({
         { to: "flinch", conditions: [{ param: "action", op: "eq", value: 5 }], fade: 0.05 },
         { to: "move", conditions: [{ param: "action", op: "eq", value: 0 }], fade: 0.22 },
       ],
+    },
+    {
+      // Raise the torso with the sword, leaving the legs free to walk through the gate.
+      name: "cheer",
+      weightParam: "cheer",
+      mask: { Spine: 1 },
+      entry: "raised",
+      states: [{ name: "raised", motion: "cheer" }],
     },
     {
       name: "guard",

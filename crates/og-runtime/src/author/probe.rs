@@ -61,7 +61,6 @@ impl og_probe::TableProbe for RuntimeTableProbe {
 pub(crate) struct RuntimeCapture {
     pub render: Rc<RenderCell>,
     pub tier: String,
-    /// The engine, for og.motion's step at the captured tick.
     pub engine: u32,
 }
 
@@ -114,15 +113,7 @@ impl Capture for RuntimeCapture {
             .unwrap_or(false)
     }
 
-    fn save_state(&mut self, world: &World) -> u64 {
-        // og.motion at the saved tick, as a frame there draws it.
-        if let Ok(eng) = engine(self.engine) {
-            eng.with_world_ref(world, || {
-                if crate::present::barrier::motion(&eng) {
-                    crate::bind::motion::present::step(&eng);
-                }
-            });
-        }
+    fn save_state(&mut self, _world: &World) -> u64 {
         let id = self
             .render
             .try_borrow_mut()
@@ -156,14 +147,7 @@ impl Capture for RuntimeCapture {
         }
     }
 
-    fn presentation_hash(&self, world: &World) -> Option<u64> {
-        // og.motion at this tick with every result due by it: None while
-        // one has not come back (the web, which cannot wait): ask again.
-        if !engine(self.engine).is_ok_and(|eng| {
-            eng.with_world_ref(world, || crate::bind::motion::present::settle(&eng))
-        }) {
-            return None;
-        }
+    fn presentation_hash(&self, _world: &World) -> Option<u64> {
         let rs = self.render.try_borrow().ok()?;
         Some(crate::present::presentation::hash(&rs))
     }
@@ -301,8 +285,7 @@ impl Capture for RuntimeCapture {
 ///   once; the web asks for one and answers none until it lands), and what
 ///   it takes in other encodings is decoded again;
 /// - every stage's work due by the tick is settled (the presentation
-///   barrier), and no frame while og.motion has not come back (the web,
-///   which cannot wait): the probe asks again;
+///   barrier);
 /// - the scene is extracted as a frame extracts it.
 ///
 /// On a host that presents to a display (the web canvas, the desktop
@@ -359,11 +342,7 @@ fn shoot_here(
         return None;
     }
     crate::world::assets::retranscode(eng);
-    // The probe holds the world while it serves the capture: the barrier's
-    // stages read the tick from the one it lends.
-    if !eng.with_world_ref(world, || crate::present::barrier::settle(eng)) {
-        return None;
-    }
+    crate::present::barrier::settle(eng);
     // A recorded run's frames are its output: they settle every stage and
     // step by the tick, so they reproduce run to run, and its capture is the
     // next of them (its exposure and history as the video shows them), not a
@@ -983,10 +962,7 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
     // input for it is in. A rollback's rewind moves the clock back, so the
     // cells the re-simulated tick loads are asked after again. Last,
     // a timeline's scene track holds it while the scene it places has a file
-    // on its way (bind/timeline/stage.rs), and og.motion steps with the
-    // world the tick before left, and holds the
-    // tick while a GPU batch it takes has not landed (the web, which cannot
-    // wait for one; a native host waits in place).
+    // on its way (bind/timeline/stage.rs).
     probe.set_gate(Box::new(move |world| {
         if !crate::world::stream::cell_groups::gate(id, world) {
             return false;
@@ -1000,14 +976,7 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
         }
         // A scene a timeline's scene track places as this tick starts,
         // while a file of it is still on its way.
-        if engine(id).is_ok_and(|eng| !crate::bind::timeline::gate(&eng)) {
-            return false;
-        }
-        engine(id).map_or(true, |eng| {
-            eng.with_world_mut(world, || {
-                !crate::present::barrier::motion(&eng) || crate::bind::motion::present::step(&eng)
-            })
-        })
+        engine(id).map_or(true, |eng| crate::bind::timeline::gate(&eng))
     }));
     // og.WorldRestored, the tick after a restore.
     probe.set_before_tick(Box::new(move |world| {
@@ -1034,13 +1003,6 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
                 crate::present::presentation::cells_placed(&mut rs, world);
                 crate::present::interpolate::before_tick(&mut rs, world);
             }
-            // og.motion steps once a tick with the world the tick left,
-            // whether or not a frame is drawn.
-            eng.with_world_mut(world, || {
-                if crate::present::barrier::motion(&eng) {
-                    crate::bind::motion::present::step(&eng);
-                }
-            });
         }
     }));
     probe.set_ui(Box::new(crate::present::ui_draw::MaterialProbe {
@@ -1224,7 +1186,6 @@ pub(crate) fn after_reload(eng: &Engine, swapped: bool) -> Result<(), String> {
     crate::bind::agents::after_reload(eng.id, swapped);
     if swapped && let Ok(mut rs) = eng.render.try_borrow_mut() {
         rs.interp.forget();
-        rs.motion.forget();
     }
     let Some(a) = eng.state.borrow_mut().reloaded.take() else {
         return Ok(());
@@ -1407,7 +1368,7 @@ pub(crate) fn attach(eng: &Engine, backend: Option<Box<dyn crate::RenderBackend>
 
 /// The canonical optional WASM capability names declared in `manifest.json`.
 pub(crate) fn modules() -> Vec<String> {
-    ["physics3d", "nav", "procgen", "story", "motion", "av1"]
+    ["physics3d", "nav", "procgen", "story", "av1"]
         .into_iter()
         .map(str::to_string)
         .collect()

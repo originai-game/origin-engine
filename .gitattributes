@@ -10,8 +10,6 @@
 *.psd binary
 *.tga binary
 *.webp binary
-# Weight bundles and their test fixtures (og-motion): binary.
-*.safetensors binary
 # Baked float tables (og-render data/): raw little-endian f32s.
 *.f32 binary
 *.jpg binary

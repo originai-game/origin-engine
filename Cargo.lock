@@ -1643,8 +1643,6 @@ dependencies = [
  "allocator-api2",
  "equivalent",
  "foldhash",
- "serde",
- "serde_core",
 ]
 
 [[package]]
@@ -3323,21 +3321,14 @@ name = "og-anim"
 version = "0.1.1"
 dependencies = [
  "bincode",
- "bytemuck",
  "glam 0.34.1",
- "naga",
  "og-blob",
  "og-bundle",
  "og-core",
  "og-ecs",
  "og-lanes",
- "og-mujoco",
- "og-physics",
- "pollster",
- "safetensors",
  "serde",
  "serde_json",
- "wgpu",
 ]
 
 [[package]]
@@ -3799,13 +3790,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "og-mujoco"
-version = "0.1.1"
-dependencies = [
- "cc",
-]
-
-[[package]]
 name = "og-net"
 version = "0.1.1"
 dependencies = [
@@ -3955,7 +3939,6 @@ dependencies = [
  "og-i18n",
  "og-input",
  "og-lanes",
- "og-mujoco",
  "og-net",
  "og-physics",
  "og-play",
@@ -5775,18 +5758,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "42c6efa15875e6ecb39ca61fb0b0c1a40b84fac5a5ffe71eef7d1000c8eb3f5f"
 dependencies = [
  "bytemuck",
-]
-
-[[package]]
-name = "safetensors"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79b079b829cb27a1c3c374341345ed2e8b2c0c839034522cee576c140bd7f846"
-dependencies = [
- "hashbrown 0.16.1",
- "libc",
- "serde",
- "serde_json",
 ]
 
 [[package]]

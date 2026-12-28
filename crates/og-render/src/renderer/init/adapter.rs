@@ -99,8 +99,7 @@ impl Renderer {
                     .min(per_stage.max_binding_array_elements_per_shader_stage);
         } else {
             // Compute and storage buffers at downlevel defaults' counts, with
-            // WebGPU's eight storage buffers a stage (og.motion's kernels bind
-            // up to seven).
+            // WebGPU's eight storage buffers a stage.
             limits.max_storage_buffers_per_shader_stage = limits
                 .max_storage_buffers_per_shader_stage
                 .max(8)
@@ -209,9 +208,8 @@ impl Renderer {
             features |= wgpu::Features::PIPELINE_CACHE;
         }
         // GPU pass timing (`timing.rs`) where the adapter has timestamps
-        // (a publish build has none), and og.motion's slice timing when
-        // asked (`RenderDesc::timestamps`), publish too.
-        if (cfg!(not(feature = "publish")) || desc.timestamps) && caps.contains(Caps::TIMESTAMPS) {
+        // (a publish build has none).
+        if cfg!(not(feature = "publish")) && caps.contains(Caps::TIMESTAMPS) {
             features |= wgpu::Features::TIMESTAMP_QUERY;
         }
         // Crowds on the GPU-driven path (crowd_gpu.rs) start each level's

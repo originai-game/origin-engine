@@ -52,7 +52,7 @@ pub trait RenderBackend {
         None
     }
     /// The renderer's device and queue, for compute that runs beside the
-    /// frames (og.motion's model); `None` for a backend without a GPU.
+    /// frames; `None` for a backend without a GPU.
     /// After a lost device is replaced ([`RenderBackend::recover`]) this
     /// answers the new one.
     fn compute(&self) -> Option<(og_render::wgpu::Device, og_render::wgpu::Queue)> {

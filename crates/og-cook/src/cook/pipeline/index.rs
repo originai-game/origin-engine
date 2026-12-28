@@ -208,12 +208,6 @@ fn inputs(
         files.insert(package.clone(), stat(&package)?);
         tree(&engine.join("src"), &mut files)?;
     }
-    // The model is an input too, even though its verified cache is outside
-    // the project. Resolve the current pin before reusing a cooked checkpoint.
-    if super::motion::uses_motion(root) {
-        let path = super::motion::model_path().map_err(std::io::Error::other)?;
-        files.insert(path.clone(), stat(&path)?);
-    }
     Ok(files)
 }
 
@@ -510,8 +504,8 @@ impl Index {
                 Some(hash) => hash,
                 None => blake3::hash(&self.read(path).ok()?).to_hex().to_string(),
             };
-            // An input outside the project (the engine's UI manifest, the
-            // motion model, a style pack's file) by its whole path.
+            // Use the whole path for inputs outside the project, such as a
+            // style pack's file or the engine's UI manifest.
             let name = path.strip_prefix(&self.root).unwrap_or(path);
             content.push((name.to_string_lossy().into_owned(), hash));
         }

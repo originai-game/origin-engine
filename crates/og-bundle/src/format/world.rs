@@ -303,46 +303,6 @@ impl BlobKind for Rig {
 }
 
 row!(
-    /// A checked reaction; string ranges address the UTF-8 `strings` section.
-    MotionActionMeta, "og.MotionAction" {
-        source_offset: u32, source_len: u32,
-        clip_offset: u32, clip_len: u32,
-        rig_offset: u32, rig_len: u32,
-        hold_start: f32, hold_end: f32,
-        /// 0 no contact, 1 left, 2 right.
-        hand: u32,
-        target_x: f32, target_y: f32, target_z: f32,
-    }
-);
-
-pub struct MotionAction;
-impl BlobKind for MotionAction {
-    const NAME: &'static str = "og.MotionAction";
-    fn schemas() -> Vec<Schema> {
-        vec![MotionActionMeta::schema()]
-    }
-}
-
-row!(
-    /// An og-motion-train file (a `.safetensors` of the shared contract) or
-    /// an MJCF body (`.xml`), ONNX policy or reference motion (`.npz`), checked by the cook and kept whole in `file`.
-    MotionFileMeta, "og.MotionFile" {
-        /// 0 `og-rig/1`, 1 `og-motion-clip/1`, 2 `og-lmm/1`, 3 `og-embodied/2`, 4 `og-motor-skill/1`, 5 `soma-handoff/1`, 6 an MJCF body (`.xml`), 7 an ONNX policy (`.onnx`), 8 a reference motion (`.npz`).
-        format: u32,
-        /// Bytes of the file in `file`.
-        bytes: u32,
-    }
-);
-
-pub struct MotionFile;
-impl BlobKind for MotionFile {
-    const NAME: &'static str = "og.MotionFile";
-    fn schemas() -> Vec<Schema> {
-        vec![MotionFileMeta::schema()]
-    }
-}
-
-row!(
     /// The root of a checked, resolved native look blob.
     LookMeta, "og.Look" {
         /// Bytes of native look values in `data`.

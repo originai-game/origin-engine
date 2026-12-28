@@ -26,10 +26,6 @@ pub(super) const KINDS: &[Kind] = &[
         schema: || clips::Rig::schema(),
     },
     Kind {
-        name: "motion-action",
-        schema: || clips::MotionAction::schema(),
-    },
-    Kind {
         name: "timeline",
         schema: || timeline::Timeline::schema(),
     },

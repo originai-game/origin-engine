@@ -4,8 +4,7 @@
 //! - [`HumanoidMap`]: which node of a skeleton is each of the 52 standard
 //!   humanoid bones ([`HUMAN_BONES`]), from imported roles, rest chains and the
 //!   common naming schemes ([`SCHEMES`]: Mixamo, VRM, Unity's humanoid,
-//!   Blender Rigify, Unreal's mannequin, plain Blender names, NVIDIA's SOMA,
-//!   the skeleton og.motion generates) or written in
+//!   Blender Rigify, Unreal's mannequin, plain Blender names, NVIDIA's SOMA) or written in
 //!   a checked TS rig declaration ([`RigAsset`]), which can name the scheme and
 //!   override single bones.
 //! - [`retarget`]: a clip of the source rig rewritten for the target rig;
@@ -487,7 +486,7 @@ fn classify(scheme: &str, name: &str) -> Option<usize> {
             bone_of(side, part)
         }
         "soma" => {
-            // NVIDIA's SOMA (MotionBricks, og.motion): Spine1, Spine2, Chest,
+            // NVIDIA's SOMA: Spine1, Spine2, Chest,
             // Neck1, LeftLeg (the thigh), LeftShin, LeftToeBase; a finger's 1
             // is its metacarpal (the thumb's is the standard one).
             let (side, rest) = side_prefix(&lower);

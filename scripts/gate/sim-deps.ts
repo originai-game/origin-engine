@@ -53,12 +53,8 @@ function simulationCratesFromLayers(): string[] {
 
 const SIMULATION = simulationCratesFromLayers();
 const FORBIDDEN = new Set(["og-render", "og-gpu", "og-ui-paint", "og-ui", "wgpu", "wgpu-core", "wgpu-hal"]);
-// `crate feature`: an opt-in GPU path the simulation never reads. og-anim's
-// `motion` runs pose inference (presentation) on wgpu compute.
-const ALLOWED = new Set(["og-anim motion"]);
-
-interface Dep { name: string; kind: string | null; optional: boolean; path?: string }
-interface Package { id: string; name: string; source: string | null; dependencies: Dep[]; features: Record<string, string[]> }
+interface Dep { name: string; kind: string | null; path?: string }
+interface Package { id: string; name: string; source: string | null; dependencies: Dep[] }
 const meta = JSON.parse(process.env.GATE_LOGS
   ? readFileSync(join(process.env.GATE_LOGS, "cargo.json"), "utf8")
   : execFileSync("cargo", ["metadata", "--locked", "--format-version=1"], { encoding: "utf8", maxBuffer: 1 << 28 }));
@@ -87,10 +83,6 @@ for (const root of SIMULATION) {
       const pkg = local.get(name)!;
       for (const dep of pkg.dependencies) {
         if (dep.kind === "dev") continue;
-        if (dep.optional) {
-          const by = Object.entries(pkg.features).filter(([, on]) => on.includes(`dep:${dep.name}`) || on.includes(dep.name)).map(([f]) => f);
-          if (by.length && by.every(f => ALLOWED.has(`${name} ${f}`))) continue;
-        }
         const next = chain.concat(dep.name);
         if (local.has(dep.name) && dep.path) queue.push([`local:${dep.name}`, next]);
         else if (FORBIDDEN.has(dep.name)) failures.push(`${root} depends on ${dep.name}: ${next.join(" -> ")}`);

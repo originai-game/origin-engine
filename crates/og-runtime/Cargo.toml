@@ -26,7 +26,6 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 # Shortest float formatting (serde_json's own): a system call's time payload.
 zmij = "1"
 og-physics = { path = "../og-physics" }
-og-mujoco = { path = "../og-mujoco" }
 og-play = { path = "../og-play" }
 og-audio = { path = "../og-audio" }
 # og-ui's new core: every document runs on it.
@@ -37,8 +36,7 @@ og-text = { path = "../og-text", default-features = false }
 # og.load.fontInfo's family, weight and axes, from the font file.
 skrifa = { version = "=0.44.0", default-features = false, features = ["libm"] }
 og-input = { path = "../og-input" }
-# og.motion's model runs on wgpu (og-anim's `motion`).
-og-anim = { path = "../og-anim", features = ["motion"] }
+og-anim = { path = "../og-anim" }
 og-timeline = { path = "../og-timeline" }
 og-lanes = { path = "../og-lanes" }
 og-tween = { path = "../og-tween" }
