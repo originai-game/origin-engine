@@ -17,7 +17,7 @@ use crate::dirty::{ChangeTick, WriteClock};
 use crate::entity::Entity;
 use crate::hierarchy::HierarchyIndex;
 use crate::persistent::PersistentIndex;
-use crate::registry::{FieldRef, Registry, SchemaId};
+use crate::registry::{FieldRef, Registry, SchemaId, unknown_type};
 use crate::schedule::System;
 use crate::state::Block;
 use crate::storage::Archetype;
@@ -449,8 +449,22 @@ impl World {
         self.registry.id_of::<T>()
     }
 
+    /// The id of the type registered as `name`. A resource the world came by
+    /// after a snapshot it was restored to counts as not registered, as it was
+    /// then, until a value is inserted ([`Self::undone`] still finds it).
     pub fn id_by_name(&self, name: &str) -> Result<SchemaId> {
-        self.registry.id_by_name(name)
+        let id = self.registry.id_by_name(name)?;
+        if self.registry.info(id).undone {
+            return Err(unknown_type(name));
+        }
+        Ok(id)
+    }
+
+    /// The id of resource `name` if a restore took it back to before the world
+    /// had it.
+    pub fn undone(&self, name: &str) -> Option<SchemaId> {
+        let id = self.registry.id_by_name(name).ok()?;
+        self.registry.info(id).undone.then_some(id)
     }
 
     pub fn schema(&self, id: SchemaId) -> Result<&Schema> {

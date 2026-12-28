@@ -109,3 +109,52 @@ fn a_world_restored_to_before_a_first_use_hashes_as_one_that_never_used_it() {
     let _ = og_engine_destroy(fresh);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// What the engine gives a world for want of its game naming it, it gives in
+/// the tick that first needs it: a save from before then restores to the world
+/// it was taken in, which plays on tick by tick as it did.
+#[test]
+fn a_save_from_before_a_default_first_acts_plays_on_as_it_did() {
+    set_hooks(Rc::new(Files));
+    let weather = |kind: &str| ("og.Weather", json!({ "kind": kind, "change": 0 }));
+    let still = || ("og.Wind", json!({ "speed": 0 }));
+    let blows = ("og.Wind", json!({ "speed": 6 }));
+    let cases = [
+        ("rain from the start", vec![weather("rain")], 0, None),
+        (
+            "clear, then rain",
+            vec![still(), weather("clear")],
+            2,
+            Some(weather("rain")),
+        ),
+        ("still, then wind", vec![still()], 2, Some(blows)),
+    ];
+    for (case, first, ticks, then) in cases {
+        og_host_begin_bundle();
+        let game = og_game_game(Some(&wire(json!({ "seed": 4 }))));
+        let engine = og_engine_create(game, &wire(json!({}))).unwrap();
+        let write = |(name, fields): (&str, Value)| {
+            og_engine_write_resource(engine, name.into(), &wire(fields)).unwrap();
+        };
+        first.into_iter().for_each(write);
+        let advance = || {
+            let answer = og_engine_advance(engine, 1);
+            assert!(answer.ok, "{case}: {answer:?}");
+            hash(engine)
+        };
+        for _ in 0..ticks {
+            advance();
+        }
+        let (taken, save) = (hash(engine), og_world_snapshot(engine, None).unwrap());
+        let play = || {
+            then.clone().into_iter().for_each(write);
+            [(); 5].map(|()| advance())
+        };
+        let played = play();
+        assert_ne!(played[0], taken);
+        og_world_restore(engine, save, None).unwrap();
+        assert_eq!(hash(engine), taken, "{case}: restored");
+        assert_eq!(play(), played, "{case}: played again");
+        let _ = og_engine_destroy(engine);
+    }
+}

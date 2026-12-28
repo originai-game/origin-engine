@@ -32,6 +32,10 @@ pub struct FieldRef {
     pub ty: FieldType,
 }
 
+pub(crate) fn unknown_type(name: &str) -> Error {
+    Error::new(ErrorKind::NotFound, format!("no type named '{name}'"))
+}
+
 pub(crate) type AnyValue = Box<dyn Any + Send>;
 
 pub(crate) struct RustType {
@@ -71,6 +75,9 @@ pub(crate) struct TypeInfo {
     /// Whether the schema has bool, enum or string fields, whose packed
     /// bytes are checked on the way in.
     pub checked: bool,
+    /// A resource whose value a restore took away: the snapshot is from before
+    /// the world had it ([`crate::World::id_by_name`]).
+    pub undone: bool,
 }
 
 #[derive(Default)]
@@ -145,6 +152,7 @@ impl Registry {
             checked: schema.fields.iter().any(|f| f.ty.is_checked()),
             schema,
             rust: None,
+            undone: false,
         });
         Ok((id, true))
     }
@@ -193,7 +201,7 @@ impl Registry {
         self.by_name
             .get(name)
             .copied()
-            .ok_or_else(|| Error::new(ErrorKind::NotFound, format!("no type named '{name}'")))
+            .ok_or_else(|| unknown_type(name))
     }
 
     pub fn field(&self, id: SchemaId, field: &str) -> Result<FieldRef> {
