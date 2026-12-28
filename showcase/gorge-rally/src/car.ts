@@ -16,7 +16,7 @@ const GRIP: Record<number, [number, number]> = {
 export const WHEELS = ["front-left", "front-right", "rear-left", "rear-right"] as const;
 
 /** How the car stands to the ground and the water, for the camera, the effects and the dash. */
-export const Ride = defineResource("Ride", { surface: u32(0), depth: f32(0), damp: f32(0), slip: f32(0), stuck: f32(0), jolt: f32(0), lastFall: f32(0) });
+export const Ride = defineResource("Ride", { surface: u32(0), depth: f32(0), damp: f32(0), haze: f32(1), slip: f32(0), stuck: f32(0), jolt: f32(0), lastFall: f32(0) });
 
 export function startCar(world: World): Entity {
   for (const [name, label, kind, bindings] of [
