@@ -43,6 +43,7 @@ pub(crate) fn retargeted(
     target_map: &HumanoidMap,
     clip: &ClipAsset,
     binding: &[u32],
+    joints: &[Option<(usize, bool)>],
 ) -> Vec<(usize, u32)> {
     let mut out: Vec<(usize, u32)> = Vec::new();
     for (i, (c, &b)) in clip.channels.iter().zip(binding).enumerate() {
@@ -52,7 +53,11 @@ pub(crate) fn retargeted(
         let bone = source_map.nodes.iter().position(|&n| n == b);
         let node = match bone.map(|bone| target_map.nodes[bone]) {
             Some(n) if n != NONE => Some(n),
-            _ => target.node(&source.nodes[b as usize].name),
+            _ => joints
+                .iter()
+                .position(|j| j.is_some_and(|(s, _)| s == b as usize))
+                .map(|n| n as u32)
+                .or_else(|| target.node(&source.nodes[b as usize].name)),
         };
         if let Some(n) = node
             && !out.iter().any(|o| o.1 == n)
