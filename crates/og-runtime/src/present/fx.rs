@@ -635,6 +635,7 @@ pub(crate) fn extract_particles(
             tick,
             time_scale: world.effect_pace(&time, groups.as_ref(), Entity::from_bits(e), false),
             tint: Vec3::ONE,
+            opacity: 1.0,
             emission,
             hue: 0.0,
             layer: None,
@@ -859,6 +860,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
             let layers_s = Slot::of(layout, "layers");
             let tint_s = Slot::of(layout, "tint");
             let emission_s = Slot::of(layout, "emission");
+            let opacity_s = Slot::of(layout, "opacity");
             let hue_s = Slot::of(layout, "hue");
             for (e, v) in sorted_column_rows(&rows) {
                 if !v.flag(&visible_s).unwrap_or(true) {
@@ -889,6 +891,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                 let layers = v.uint(&layers_s).map_or(1, |x| x as u32);
                 let tint = col_rgb(&v, &tint_s, Vec3::ONE);
                 let emission = v.num(&emission_s).map_or(1.0, |x| x as f32).clamp(0.0, 1.0);
+                let opacity = v.num(&opacity_s).map_or(1.0, |x| x as f32).clamp(0.0, 1.0);
                 let hue = v.num(&hue_s).map_or(0.0, |x| x as f32);
                 let hue = if hue.is_finite() { hue } else { 0.0 };
                 if layers != 1 {
@@ -939,6 +942,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                         false,
                     ),
                     tint,
+                    opacity,
                     emission,
                     hue,
                     layer: None,

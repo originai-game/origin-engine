@@ -40,6 +40,9 @@ pub struct ParticleSystem {
     /// Multiplies its emitter's colour (linear): a composed effect
     /// instance's tint. 1 draws the emitter as it is.
     pub tint: Vec3,
+    /// Multiplies its emitter's alpha (0..1), on the particles that are
+    /// alive too.
+    pub opacity: f32,
     /// Multiplies its emitter's `emission` (0..1): a composed effect
     /// instance's share of the particles born.
     pub emission: f32,
@@ -69,6 +72,7 @@ impl ParticleSystem {
             air: Arc::default(),
             target: Vec3::ZERO,
             tint: Vec3::ONE,
+            opacity: 1.0,
             emission: 1.0,
             hue: 0.0,
             layer: None,

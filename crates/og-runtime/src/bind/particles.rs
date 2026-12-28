@@ -542,6 +542,7 @@ fn system(
             air: air.clone(),
             target: Vec3::ZERO,
             tint,
+            opacity: 1.0,
             emission,
             hue,
             layer: None,

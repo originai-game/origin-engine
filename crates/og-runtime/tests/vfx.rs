@@ -453,7 +453,7 @@ fn vfx_time_group_layers_and_particle_system_tints() {
     struct Snapshot {
         particle_layers: Vec<u32>,
         mesh_layers: Vec<u32>,
-        particle_tints: Vec<(glam::Vec3, f32, f32)>,
+        particle_tints: Vec<(glam::Vec3, f32, f32, f32)>,
     }
     struct Probe(Rc<RefCell<Snapshot>>);
     impl RenderBackend for Probe {
@@ -476,7 +476,7 @@ fn vfx_time_group_layers_and_particle_system_tints() {
                 .effects
                 .particles
                 .iter()
-                .map(|p| (p.tint, p.emission, p.hue))
+                .map(|p| (p.tint, p.opacity, p.emission, p.hue))
                 .collect();
             Ok(())
         }
@@ -577,7 +577,7 @@ fn vfx_time_group_layers_and_particle_system_tints() {
         "resumed VFX despawns at end"
     );
 
-    // 2. og.ParticleSystem tint, emission, and hue propagate to RenderScene.
+    // 2. og.ParticleSystem tint, opacity, emission, and hue propagate to RenderScene.
     let em = og_runtime::og_load_emitter(engine, "base/fx/sparks".into()).unwrap();
     let pe = og_runtime::og_world_spawn(engine, None).unwrap() as f64;
     og_runtime::og_world_insert(
@@ -587,6 +587,7 @@ fn vfx_time_group_layers_and_particle_system_tints() {
         Some(&wire(json!({
             "emitter": em,
             "tint": { "r": 0.25, "g": 0.5, "b": 0.75 },
+            "opacity": 0.6,
             "emission": 0.4,
             "hue": 1.25
         }))),
@@ -595,12 +596,15 @@ fn vfx_time_group_layers_and_particle_system_tints() {
     ticks(engine, 2);
     let s = snap.borrow();
     assert!(
-        s.particle_tints.iter().any(|&(tint, emission, hue)| {
-            (tint - glam::Vec3::new(0.25, 0.5, 0.75)).length() < 1e-4
-                && (emission - 0.4).abs() < 1e-4
-                && (hue - 1.25).abs() < 1e-4
-        }),
-        "ParticleSystem tint/emission/hue must reach RenderScene: {:?}",
+        s.particle_tints
+            .iter()
+            .any(|&(tint, opacity, emission, hue)| {
+                (tint - glam::Vec3::new(0.25, 0.5, 0.75)).length() < 1e-4
+                    && (opacity - 0.6).abs() < 1e-4
+                    && (emission - 0.4).abs() < 1e-4
+                    && (hue - 1.25).abs() < 1e-4
+            }),
+        "ParticleSystem tint/opacity/emission/hue must reach RenderScene: {:?}",
         s.particle_tints
     );
 }
