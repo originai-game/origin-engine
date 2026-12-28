@@ -361,9 +361,17 @@
       "licence": "Origin Engine showcase"
     },
     {
+      "path": "assets/models/nature/boulder-snow.glb",
+      "sha256": "84543ac44e60bf6e5ec4e9757d5d4167139af8c1d5429713637814a938bdbd3d",
+      "size": 2423552,
+      "visibility": "public",
+      "source": "https://polyhaven.com/a/boulder_01 by Poly Haven, through tools/nature.py and tools/snowed.py",
+      "licence": "CC0-1.0"
+    },
+    {
       "path": "assets/models/nature/boulder.glb",
-      "sha256": "e790740e8424a9d4151e53215446b56fdecb7534f5b34ce2edb98d286cad8728",
-      "size": 4027648,
+      "sha256": "4504c177adaf92b6921b6f7ba73a3076cf33e1550464661e3344b75361c2a1be",
+      "size": 2423512,
       "visibility": "public",
       "source": "https://polyhaven.com/a/boulder_01 by Poly Haven, through tools/nature.py",
       "licence": "CC0-1.0"
