@@ -413,7 +413,7 @@ pub struct TerrainSoftDesc {
     #[og::max(0.25)]
     #[og::unit(m)]
     pub clods: Option<f32>,
-    /// How steeply a mark's walls stand in it at their steepest: snow, mud and damp earth hold about 65, dry sand and grain run out to 34. Without a `ground`: 65.
+    /// How steeply a mark's walls stand in it at their steepest: snow, mud and damp earth hold about 65, dry sand and grain run out to 34. A track shallow for its width is rounder than that, as a tyre's shoulders press it. Without a `ground`: 65.
     #[og::min(15)]
     #[og::max(80)]
     #[og::unit(deg)]
