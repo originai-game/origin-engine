@@ -164,7 +164,9 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   // Sheltered troughs and exposed tips share the stem's simulated lay.
   let band = grass.motion.x * (0.35 + 1.2 * sample_t);
   let lay = meadow_sheen(r.tones.z) * mix(band, 1.0, o.far);
-  o.color = grass_color(r, sample_t, o.far, v.resolved) * (1.0 + lay);
+  var color = grass_color(r, sample_t, o.far, v.resolved);
+  color = mix(color, grass.dry_color.rgb * v.wear.y, v.wear.x);
+  o.color = color * (1.0 + lay);
   // A narrow strip samples several stems at different depths in the
   // canopy. Filter self-shadow and ambient occlusion together.
   let top = r.blade.canopy * grass.shape.x;

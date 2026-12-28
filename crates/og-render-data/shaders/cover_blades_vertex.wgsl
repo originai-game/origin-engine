@@ -4,7 +4,8 @@
 // cover_blades_common.wgsl before it.
 //
 // A blade has `rows` intervals from root to tip (blades.rs LOD_ROWS).
-// Each row has two edges and, on close untextured blades, a midrib.
+// Each row has two edges and, on close untextured blades, a midrib; a
+// root of several leaves draws each as a strip of its own there.
 // Each draw is one chunk's blades at one level, an
 // indirect draw (cover_blades_show.wgsl) whose base vertex is (its chunk's
 // record * 4 + its level) * GRASS_LOD_STRIDE, so the record and the level
@@ -165,24 +166,68 @@ struct GrassVertex {
   t: f32,   // 0 at the root, 1 at the tip
   uncovered: f32, // share of the tip's pixel occupied by stems behind it
   resolved: f32,  // nominal blade width in pixels, saturated before LOD widening
+  wear: vec2f,    // x: how far it has yellowed here, 0 to 1, y: how pale that is
 };
+
+// One of the leaves a root of a field of several grows near the eye: each
+// turns, bends, tapers and ages its own way. Some have lost their tip, and
+// some have died and lie beside the root.
+struct GrassLeaf {
+  yaw: f32,      // turns past the root's own
+  height: f32,   // shares of the root's
+  width: f32,
+  bend: f32,     // out along its flat side, a share of its height
+  droop: f32,    // times the root's
+  cut: f32,      // where it ends, 1: at its tip
+  lying: bool,
+  wear: vec3f,   // yellow all over, yellow at its end, how pale
+};
+
+fn grass_leaf(b: GrassBlade, k: u32, leaves: f32) -> GrassLeaf {
+  let h = pcg(u32(grass_random(b, 0x3a7u) * 65535.0) * 8u + k);
+  let h1 = pcg(h);
+  let u = unpack4x8unorm(h);
+  let v = unpack4x8unorm(h1);
+  let w = unpack4x8unorm(pcg(h1));
+  var l: GrassLeaf;
+  l.yaw = (f32(k) + 0.8 * u.x) / leaves;
+  l.lying = k > 0u && u.y < 0.2;
+  l.height = select(mix(0.4, 1.0, u.z), 1.0, k == 0u);
+  l.width = mix(0.55, 1.45, u.w) / leaves;
+  l.bend = select(mix(0.05, 0.95, v.x * v.x), 5.0, l.lying);
+  l.droop = mix(0.4, 1.8, v.y);
+  l.cut = select(1.0, mix(0.5, 0.85, w.x), v.z < 0.125);
+  let old = select(0.0, 0.75, v.w < 0.07);
+  let tip = select(0.0, mix(0.4, 1.0, w.y), v.w < 0.35);
+  l.wear = vec3f(select(old, 1.0, l.lying), select(tip, 0.8, l.cut < 1.0), mix(0.3, 1.0, w.z));
+  return l;
+}
 
 
 fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let b = r.blade;
   var height = select(r.height.x, r.height.y, eye.previous);
-  let root_width = select(r.width.x, r.width.y, eye.previous);
-  let plane = r.local / GRASS_PLANE_STRIDE;
+  var root_width = select(r.width.x, r.width.y, eye.previous);
   let has_tex = grass.style.z > 0.5;
-  let folded = r.lod == 0u && !has_tex;
-  let shoot = !folded && (r.local % GRASS_PLANE_STRIDE) >= 16u;
+  // Near the eye a root of several leaves draws each; farther off, two wide
+  // enough to stand for them all.
+  let several = grass.history.y > 1.5;
+  let leafy = several && r.lod == 0u;
+  var leaf = GrassLeaf(0.0, 1.0, 1.0, 0.0, 1.0, 1.0, false, vec3f(0.0));
+  if (leafy) { leaf = grass_leaf(b, r.local / 16u, grass.history.y); }
+  if (several && r.lod == 1u) { leaf.width = 0.58; }
+  height *= leaf.height;
+  root_width *= leaf.width;
+  let plane = select(r.local / GRASS_PLANE_STRIDE, 0u, leafy);
+  let folded = r.lod == 0u && !has_tex && !leafy;
+  let shoot = !folded && !leafy && (r.local % GRASS_PLANE_STRIDE) >= 16u;
   let rows = select(grass.rows[r.lod], 2u, shoot);
   let local = r.local % select(16u, GRASS_PLANE_STRIDE, folded);
   // An untextured LOD 2 strip is a multi-blade quad: full width, cut in fs.
   let strip = r.lod == 2u && !has_tex;
   let columns = select(2u, 3u, folded);
   let row = local / columns;
-  let t = f32(row) / f32(rows);
+  let t = f32(row) / f32(rows) * leaf.cut;
   let side = f32(local % columns) / f32(columns - 1u) - 0.5;
 
   // The blade's flat side faces its facing (plane 1 rotated 90 degrees for
@@ -191,7 +236,7 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let view = select(eye.position - b.root, eye.toward, eye.orthographic);
   var to_eye = view.xz;
   to_eye = select(vec2<f32>(0.0, 1.0), normalize(to_eye), dot(to_eye, to_eye) > 1e-8);
-  let yaw = b.facing * 2.0 * PI;
+  let yaw = (b.facing + leaf.yaw) * 2.0 * PI;
   let face0 = vec2<f32>(sin(yaw), cos(yaw));
   var face = select(face0, vec2<f32>(-face0.y, face0.x), plane == 1u);
   let facing_eye = dot(face, to_eye);
@@ -199,7 +244,7 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   // Turn only the ribbon edges toward the camera. The physical centreline
   // flutters about the original axis, shared by both crossed planes.
   let turn = smoothstep(-0.12, 0.12, facing_eye) * 2.0 - 1.0;
-  face = mix(face, to_eye * turn, edge_on * grass.limits.z);
+  face = mix(face, to_eye * turn, select(edge_on * grass.limits.z, 0.0, leaf.lying));
   // Turn the whole ribbon before twisting. Otherwise neighbouring rows
   // can turn in opposite directions as the viewer passes the blade edge.
   if (!has_tex && !strip) {
@@ -214,8 +259,9 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   // them further, each its own way, tall and short alike (blades.rs
   // snow_weight).
   let own_droop = grass.shape.z * (0.6 * b.clump + 0.4 * grass_random(b, 0x7c2u)) * (0.5 + 0.5 * height / max(grass.shape.x, 1e-3));
-  let droop = mix(own_droop, max(own_droop, 0.55 + 0.45 * grass_random(b, 0x5a1u)), grass.limits.w);
-  var bend = select(r.bend, r.previous_bend, eye.previous);
+  let droop = min(leaf.droop * mix(own_droop, max(own_droop, 0.55 + 0.45 * grass_random(b, 0x5a1u)), grass.limits.w), 1.0);
+  var bend = select(select(r.bend, r.previous_bend, eye.previous), vec2f(0.0), leaf.lying);
+  bend += face0 * leaf.bend;
   var growth = 1.0;
   if (shoot) {
     // As the nearest band thins, its remaining roots fan out. The two
@@ -224,7 +270,7 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
     let start = grass.lod.x + grass.lod.z * 0.5;
     let end = grass.lod.y - grass.lod.z * 0.5;
     let d = length(view);
-    growth = smoothstep(start, start + grass.lod.z, d) * (1.0 - smoothstep(end - grass.lod.z, end, d));
+    growth = select(smoothstep(start, start + grass.lod.z, d), 1.0, several) * (1.0 - smoothstep(end - grass.lod.z, end, d));
     height *= growth * (0.72 + 0.2 * b.clump);
     bend += flutter_dir.xz * select(-0.42, 0.42, b.seed > 0.5);
   }
@@ -246,12 +292,13 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let normal = safe_normalize(cross(across, tangent), vec3f(face.x, 0.0, face.y));
   var out: GrassVertex;
   out.t = t;
+  out.wear = vec2f(max(leaf.wear.x, leaf.wear.y * smoothstep(0.45, 1.0, t / leaf.cut)), leaf.wear.z);
   out.uv = vec3<f32>(side + 0.5, 1.0 - t, f32(b.variant));
   // Filter the edge tilt, not the bend. A widened strip still stands for
   // narrow leaves; changing LOD must not sharpen its highlights again.
   // Both edges need a sample. A one-pixel blade already averages its
   // rounded cross-section, and a pointed tip loses detail before its root.
-  let blade_width = b.width * GRASS_WIDTH_RANGE * grass.shape.y;
+  let blade_width = b.width * GRASS_WIDTH_RANGE * grass.shape.y * leaf.width;
   // Width perpendicular to the projected stem, not the upright root.
   // A bent leaf can be grazing even when its root faces the eye.
   // When the stem points into the eye the projected axis can turn by
@@ -267,7 +314,7 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   // Use raster width, including LOD widening. At a pointed endpoint the
   // width is always zero; sample a third of a row back so interpolation
   // doesn't dull the whole last triangle on a well-resolved blade.
-  let sample_t = min(t, 1.0 - 1.0 / (3.0 * f32(rows)));
+  let sample_t = min(t, leaf.cut * (1.0 - 1.0 / (3.0 * f32(rows))));
   let sample_width = root_width * widen * leaf_scale * mix(1.0, grass.style.x, pow(sample_t, 1.4));
   let pixels = sample_width * span / max(per_pixel, 1e-6);
   out.uncovered = select(smoothstep(0.5, 1.0, t) * max(1.0 - pixels, 0.0), 0.0, strip || has_tex);
@@ -276,7 +323,9 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   // The keel opens out toward the tip. Use physical width so pixel
   // compensation never inflates the blade's depth in a distant view.
   let keel = select(0.0, blade_width * taper * (0.21 - 0.14 * t), folded && side == 0.0);
-  out.world = b.root + point + across * side * width + normal * keel;
+  // A dead leaf lies on the crumbs, not in the ground's own plane.
+  let lift = select(0.0, 0.006, leaf.lying);
+  out.world = b.root + point + across * side * width + normal * keel + vec3f(0.0, lift, 0.0);
   return out;
 }
 

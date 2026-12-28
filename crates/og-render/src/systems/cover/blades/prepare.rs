@@ -608,7 +608,16 @@ impl GrassRenderer {
                     g.lean,
                 ],
                 trample: view.trample,
-                history: [previous_density, 0., 0., 0.],
+                history: [
+                    previous_density,
+                    if g.crossed || has_texture || scene.look.stylise.is_active() {
+                        1.0
+                    } else {
+                        g.leaves.clamp(1, MAX_LEAVES) as f32
+                    },
+                    0.,
+                    0.,
+                ],
                 shape: [
                     g.tallest(),
                     g.widest(),

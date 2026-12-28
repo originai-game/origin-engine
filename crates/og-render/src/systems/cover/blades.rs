@@ -147,6 +147,11 @@ pub struct Grass {
     pub tip_width: f32,
     /// Each blade is two, crossed at a right angle.
     pub crossed: bool,
+    /// How many leaves a root grows, 1 to [`MAX_LEAVES`]: they share its
+    /// width, and near the eye each bends, tapers and yellows its own way,
+    /// some lying dead beside it. One in a stylised look, and of a crossed or
+    /// textured blade.
+    pub leaves: u32,
     /// Low growth among taller fields: it casts no shadow of its own, bends
     /// in fewer steps, and ends where it is too small to see, not with the
     /// meadow.
@@ -215,6 +220,7 @@ impl Default for Grass {
             recovery: 4.0,
             tip_width: 0.0,
             crossed: false,
+            leaves: 1,
             undergrowth: false,
             texture: None,
             variants: 1,
@@ -334,6 +340,8 @@ pub const FILL_SLICES: u32 = POOL_BLADES / 2 / SLICE;
 /// level a quad of 4 standing for several blades, cover_blades_vertex.wgsl
 /// `grass_strip_cut`).
 pub const LOD_ROWS: [u32; 3] = [7, 3, 1];
+/// The most leaves a root grows ([`Grass::leaves`]).
+pub const MAX_LEAVES: u32 = 3;
 /// Blades one strip of the farthest level stands for
 /// (cover_blades_view.wgsl `GRASS_STRIP_BLADES`).
 const STRIP_BLADES: f32 = 4.0;

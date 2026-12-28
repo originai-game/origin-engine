@@ -199,9 +199,13 @@ fn place(@builtin(global_invocation_id) id: vec3<u32>) {
     // carries two strips. Single-plane folds occupy 7 * 12 indices.
     let flat_start = select(0u, 54u, crossed) + row_indices * (2u - shoot);
     let fold_start = 9u * (6u + 12u) + select(0u, 7u * 12u, crossed);
-    draws_out[draw * 5u] = row_indices * (grass.rows[l] + shoot) * select(1u, 2u, folded);
+    // Then a root's leaves near the eye, runs of two and of three.
+    let leaves = u32(grass.history.y);
+    let leafy = l == 0u && leaves > 1u;
+    let leaf_start = (9u + 14u) * (6u + 12u) + select(0u, 7u * 12u, leaves == 3u);
+    draws_out[draw * 5u] = select(row_indices * (grass.rows[l] + shoot) * select(1u, 2u, folded), 6u * leaves * grass.rows[l], leafy);
     draws_out[draw * 5u + 1u] = shown[l];
-    draws_out[draw * 5u + 2u] = select(flat_start, fold_start, folded);
+    draws_out[draw * 5u + 2u] = select(select(flat_start, fold_start, folded), leaf_start, leafy);
     draws_out[draw * 5u + 3u] = draw * GRASS_LOD_STRIDE;
     draws_out[draw * 5u + 4u] = 0u;
   }

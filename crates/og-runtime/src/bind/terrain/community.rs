@@ -300,6 +300,7 @@ pub(crate) fn fields(v: &record::GroundCover, rules: Grass, p: Pictures) -> Vec<
         // Taller grass in patches of its own.
         Grass {
             density: 300.0,
+            leaves: 2,
             height: 0.5,
             height_variation: 0.75,
             dryness: 0.35,
@@ -313,6 +314,7 @@ pub(crate) fn fields(v: &record::GroundCover, rules: Grass, p: Pictures) -> Vec<
         // Fescue gone to straw.
         Grass {
             density: 260.0,
+            leaves: 2,
             height: 0.38,
             width: 0.01,
             tufts: 0.3,
@@ -411,6 +413,7 @@ pub(crate) fn fields(v: &record::GroundCover, rules: Grass, p: Pictures) -> Vec<
             undergrowth: true,
             roughness: 0.95,
             density: 700.0,
+            leaves: 3,
             height: 0.045,
             height_variation: 0.7,
             width: 0.014,
@@ -432,6 +435,7 @@ pub(crate) fn fields(v: &record::GroundCover, rules: Grass, p: Pictures) -> Vec<
             undergrowth: true,
             roughness: 0.95,
             density: 750.0,
+            leaves: 3,
             height: 0.16,
             height_variation: 0.6,
             width: 0.014,

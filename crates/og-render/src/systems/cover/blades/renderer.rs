@@ -141,7 +141,8 @@ pub(crate) fn show_source(vertex_storage: bool) -> String {
 }
 
 /// Two flat runs (single and crossed) prefixed by the middle tuft's shorter
-/// leaf, then two folded runs for close grass (cover_blades_show `place`).
+/// leaf, then two folded runs for close grass, then a root's two and three
+/// leaves (cover_blades_show `place`).
 pub(super) fn lod_indices() -> Vec<u32> {
     let mut out = Vec::new();
     for planes in 1..=2 {
@@ -161,6 +162,14 @@ pub(super) fn lod_indices() -> Vec<u32> {
                 for i in [l, l + 1] {
                     out.extend_from_slice(&[i, i + 1, i + 3, i + 1, i + 4, i + 3]);
                 }
+            }
+        }
+    }
+    for leaves in 2..=MAX_LEAVES {
+        for row in 0..LOD_ROWS[0] {
+            for leaf in 0..leaves {
+                let l = leaf * 16 + 2 * row;
+                out.extend_from_slice(&[l, l + 1, l + 2, l + 1, l + 3, l + 2]);
             }
         }
     }
