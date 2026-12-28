@@ -172,6 +172,8 @@ pub struct GltfSource {
     /// [`FLAT_PACK`] image in [`Self::images`] that is its roughness map.
     pub flat_roughness: Vec<Option<usize>>,
     pub warnings: Vec<String>,
+    /// Terminal mesh cuts from this cook or from its cached model tables.
+    pub(crate) lod_warnings: std::sync::OnceLock<Vec<String>>,
     /// Import-time skin changes, reported even on incremental cooks.
     pub(crate) skin_notes: Vec<String>,
     pub(crate) influence_losses: Vec<serde_json::Value>,
@@ -879,6 +881,7 @@ fn load_source(
         spreads,
         flat_roughness,
         warnings,
+        lod_warnings: Default::default(),
         skin_notes: Vec::new(),
         influence_losses: Vec::new(),
         skin_rig_hash: None,
@@ -1274,7 +1277,8 @@ fn plan_model<'a>(
             &[],
         )
     };
-    let card = mesh_for(s, options).ok().and_then(|m| m.impostor);
+    let mesh = mesh_for(s, options).ok();
+    let card = mesh.as_ref().and_then(|m| m.impostor);
     // Only the card's model blob and material atlas change with the
     // front-depth encoding. Keep other models and colour/depth cached.
     let st = stamp(
@@ -1282,6 +1286,8 @@ fn plan_model<'a>(
         &[
             if card.is_some() {
                 b"lod-surface-etc1s-normal-front"
+            } else if mesh.as_ref().is_some_and(|m| m.fallback_card) {
+                b"lod-surface-stalled-card-8x16-both"
             } else {
                 b"lod-surface-etc1s-normal"
             },
@@ -1321,6 +1327,20 @@ fn plan_model<'a>(
             .ok()?;
         let strings = blob.raw("strings").ok()?;
         let prefix = format!("{}#lod", s.rel);
+        if let Some(opts) = &mesh
+            && msft_lod(&g.doc, &mut Vec::new()).is_empty()
+        {
+            let prims = blob.table("primitives", row_hash::<PrimitiveRow>()).ok()?;
+            let lods = blob.table("lods", row_hash::<LodRow>()).ok()?;
+            let clusters = blob.table("clusters", row_hash::<ClusterRow>()).ok()?;
+            g.lod_warnings
+                .get_or_init(|| blob::stalled_levels(opts, &prims, &lods, &clusters));
+        }
+        let fallback = card.is_none()
+            && !blob
+                .table::<ImpostorRow>("impostors", row_hash::<ImpostorRow>())
+                .ok()?
+                .is_empty();
         refs.iter()
             .map(|t| {
                 let start = t.id_offset as usize;
@@ -1330,9 +1350,12 @@ fn plan_model<'a>(
             })
             .collect::<Option<Vec<String>>>()
             .map(|ids| {
-                ids.into_iter()
-                    .filter(|id| id.starts_with(&prefix))
-                    .collect::<Vec<_>>()
+                (
+                    fallback,
+                    ids.into_iter()
+                        .filter(|id| id.starts_with(&prefix))
+                        .collect::<Vec<_>>(),
+                )
             })
     })();
     let prepared = std::sync::Arc::new(PreparedModel {
@@ -1452,10 +1475,18 @@ fn plan_model<'a>(
     // Its LOD surfaces, after its other outputs: where a cook that had to
     // name them itself puts them (`plan::derive`), so the manifest reads
     // the same from either.
-    for id in cached.into_iter().flatten() {
-        outs.push(prepared.lod_surface(id));
+    if let Some((fallback, ids)) = cached {
+        outs.extend(prepared.surfaces(ids, fallback));
     }
 }
+
+// Two atlas texels of error: switch when the diameter spans eight
+// pixels. A rigid object, unlike a rooted plant, can be seen from below.
+const FAR_CARD: ImpostorBake = ImpostorBake {
+    grid: 8,
+    frame: 16,
+    below: true,
+};
 
 /// A model's one blob: its meshes, materials and skeleton.
 struct ModelJob<'a>(std::sync::Arc<PreparedModel<'a>>);
@@ -1479,6 +1510,34 @@ pub(crate) struct ModelOutput {
 }
 
 impl<'a> PreparedModel<'a> {
+    fn surfaces(
+        self: &std::sync::Arc<Self>,
+        ids: impl IntoIterator<Item = String>,
+        fallback: bool,
+    ) -> Vec<Out<'a>> {
+        let mut out: Vec<_> = ids.into_iter().map(|id| self.lod_surface(id)).collect();
+        if fallback {
+            for (kind, id) in impostor_ids(&self.source.rel).into_iter().enumerate() {
+                let key = stamp(
+                    &[Area::Model, Area::Texture],
+                    &[
+                        b"far-card",
+                        &self.stamp.to_le_bytes(),
+                        self.tex_desc.as_bytes(),
+                        id.as_bytes(),
+                    ],
+                );
+                out.push((
+                    id,
+                    format::Texture::NAME,
+                    key,
+                    Box::new(ImpostorJob(self.source, FAR_CARD, kind as u8)),
+                ));
+            }
+        }
+        out
+    }
+
     /// The LOD surface `id` of this model, as a planned texture output.
     fn lod_surface(self: &std::sync::Arc<Self>, id: String) -> Out<'a> {
         let stamp = stamp(
@@ -1570,11 +1629,10 @@ impl Job for ModelJob<'_> {
             return Ok(Vec::new());
         }
         let data = self.0.get(ex.options)?;
-        Ok(data
-            .textures
-            .iter()
-            .map(|t| self.0.lod_surface(t.id.clone()))
-            .collect())
+        Ok(self.0.surfaces(
+            data.textures.iter().map(|t| t.id.clone()),
+            data.notes.fallback_card,
+        ))
     }
 
     fn action(&self) -> ActionKey {
