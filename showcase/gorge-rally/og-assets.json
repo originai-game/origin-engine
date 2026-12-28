@@ -482,8 +482,8 @@
     },
     {
       "path": "assets/terrain/valley.png",
-      "sha256": "668017e1dc600233744edffee835b208fdcf0532d0d98fca7ddcba868074ebd1",
-      "size": 1333659,
+      "sha256": "5558f9b6e2d66356a07c4dfe7382f5bb0cbf1a926633b299df591086bc49211e",
+      "size": 1333820,
       "visibility": "public",
       "source": "tools/heights.py from the open Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/); in New Zealand from Toitu Te Whenua LINZ data",
       "licence": "CC-BY-4.0"
