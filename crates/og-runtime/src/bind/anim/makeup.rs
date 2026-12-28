@@ -40,22 +40,13 @@ fn part_materials(eng: &Engine, asset: u64, what: &str) -> Result<(String, Vec<S
 /// The joint of `skeleton`'s first skin that node `bone` is or hangs from,
 /// and `place` in the bone's frame as a place in that joint's bind space.
 fn fix(skeleton: &SkeletonAsset, bone: &str, place: Mat4) -> Option<(u32, Mat4)> {
-    let skin = skeleton.skins.first()?;
-    let rest: Vec<_> = skeleton.nodes.iter().map(|n| n.rest).collect();
-    let at = skeleton.model_space(&rest);
     let node = skeleton.node(bone)?;
-    let mut over = node;
-    let joint = loop {
-        if let Some(j) = skin.joints.iter().position(|&j| j == over) {
-            break j;
-        }
-        over = skeleton.nodes.get(over as usize)?.parent;
-    };
-    let from_joint = at[over as usize].to_mat4().inverse() * at[node as usize].to_mat4();
+    let (joint, bind) = skeleton.joint_over(0, node)?;
+    let rest: Vec<_> = skeleton.nodes.iter().map(|n| n.rest).collect();
+    let at = skeleton.model_space(&rest)[node as usize];
     // As og.BoneAttachment: the bone's frame without its scale.
-    let metres = Mat4::from_scale(at[node as usize].scale.recip());
-    let bind = skin.inverse_bind.get(joint)?.inverse();
-    Some((joint as u32, bind * from_joint * metres * place))
+    let metres = Mat4::from_scale(at.scale.recip());
+    Some((joint, bind * at.to_mat4() * metres * place))
 }
 
 /// Whether two skins bind their joints alike. Files exported one by one

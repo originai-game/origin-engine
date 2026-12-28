@@ -1083,7 +1083,8 @@ fn crowd_parts_match(
 /// skinned primitives as skinned instances posed by the shared baked clip
 /// at the frame of `seconds` (the world's time, between ticks on a frame
 /// drawn between them), with the frame before's clip, frame and transform
-/// for TAA; its other parts as instances, as [`posed_model`] draws them.
+/// for TAA; its other parts (hair among them) as instances carried by the
+/// joints they hang from.
 /// `false` when it cannot (no skin data or skeleton yet): the caller draws
 /// the model at its bind pose.
 #[allow(clippy::too_many_arguments)]
@@ -1168,7 +1169,15 @@ pub(crate) fn crowd_model(
         let texel = 2.0 * radius / settings.resolved().2 as f32;
         (texel * scale * per_unit < 2.0).then_some((center, radius, settings))
     });
-    let (meshes, skin_levels) = ensure_skinned_meshes(scene, info, skin, info.prim_mesh.len());
+    ensure_skinned_meshes(scene, info, skin, info.prim_mesh.len());
+    skin.hung.entry(crowd.skin).or_insert_with(|| {
+        let nodes = 0..skin.skeleton.nodes.len() as u32;
+        let over = nodes.map(|n| skin.skeleton.joint_over(crowd.skin, n));
+        over.collect()
+    });
+    let skin = &fx.skins[&info.id];
+    let (meshes, skin_levels) = (skin.meshes.as_deref().unwrap_or(&[]), &*skin.levels);
+    let hung = &skin.hung[&crowd.skin];
     // The clip's time, then its frame (in f64: a world hours old keeps
     // its sub-frame precision).
     let length = f64::from(length);
@@ -1307,18 +1316,38 @@ pub(crate) fn crowd_model(
             skin: skin_key,
         },
     );
+    // Blended as the shader blends the skin they are on.
+    let clips = &scene.objects.baked_clips;
+    let carried = |joint| {
+        let now = clips[clip as usize].joint(joint, frame);
+        transition.map_or(now, |(from, _)| {
+            let before = clips[from.clip as usize].joint(joint, from.frame);
+            before * from.weight + now * (1.0 - from.weight)
+        })
+    };
+    // (Parts that are not the model's own, a bake's, have no nodes.)
+    let nodes = (info.part_nodes.len() == parts.len()).then_some(&info.part_nodes);
     for (k, &(mesh, material, local)) in parts.iter().enumerate() {
         let p = info.primitive(mesh);
         match meshes.get(p).copied().flatten() {
             Some(_) => {}
             None if !look.hair && k >= bald => {}
             None => {
+                let mut fx = look.fx;
+                if let Some((_, makeup, dealt)) = &crowd.made {
+                    let Some(colour) = makeup.bare(dealt, k) else {
+                        continue;
+                    };
+                    fx.tint *= colour;
+                }
+                let hung = nodes.and_then(|n| *hung.get(n[k])?);
+                let local = hung.map_or(local, |(joint, bind)| carried(joint) * bind * local);
                 scene.objects.instances.push(og_render::Instance {
                     mesh,
                     material,
                     transform: world_matrix * local,
                     material_layer: None,
-                    fx: look.fx,
+                    fx,
                     cast_shadows: look.cast,
                     receive_shadows: look.receive,
                     sway: 0.0,

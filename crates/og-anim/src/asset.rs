@@ -238,6 +238,24 @@ impl SkeletonAsset {
         self.palette_from_model(skin, &self.model_matrices(pose), out);
     }
 
+    /// The joint of `skin` that `node` is or hangs from, and what takes a
+    /// place in the model at rest to the same place in that joint's bind
+    /// space: times the joint's palette matrix, it goes where the joint does.
+    pub fn joint_over(&self, skin: u32, node: u32) -> Option<(u32, Mat4)> {
+        let skin = self.skins.get(skin as usize)?;
+        let mut over = node;
+        let joint = loop {
+            if let Some(j) = skin.joints.iter().position(|&j| j == over) {
+                break j;
+            }
+            over = self.nodes.get(over as usize)?.parent;
+        };
+        let rest: Vec<_> = self.nodes.iter().map(|n| n.rest).collect();
+        let at = self.model_matrices(&rest)[over as usize];
+        let bind = skin.inverse_bind.get(joint)?.inverse();
+        Some((joint as u32, bind * at.inverse()))
+    }
+
     /// A palette from posed node matrices already computed for sockets or
     /// presentation; inverse bind is applied only here, after posing.
     pub fn palette_from_model(&self, skin: u32, model: &[Mat4], out: &mut Vec<Mat4>) {
