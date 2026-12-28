@@ -1177,6 +1177,37 @@ impl ScatterRenderer {
         if let Some(place) = &mut self.place {
             place.upload(device, queue);
         }
+        // A full slot is 64 KiB, repeated for every possible level and
+        // cascade. Bound speculative placement to 16 MiB of source slots;
+        // larger arrivals pay one submission instead of gigabytes of lists.
+        const BULK: usize = 256;
+        let pending = self.counting.load(std::sync::atomic::Ordering::Acquire);
+        if self.placed_chunks.len() + pending >= BULK {
+            if !self.placed_chunks.is_empty() {
+                let mut encoder =
+                    crate::Encoder::new(device.create_command_encoder(&Default::default()), None);
+                self.place_chunks(device, &mut encoder, terrain_draws);
+                queue.submit(Some(encoder.finish()));
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = crate::traffic::poll(device, wgpu::PollType::wait_indefinitely());
+            if self.counting.load(std::sync::atomic::Ordering::Acquire) >= BULK {
+                // Browsers complete the map on a later event loop turn.
+                crate::deferred::skip();
+                batches.clear();
+                planned.clear();
+                cull_items.clear();
+            }
+            for (batch, indices) in batches.iter().zip(&planned) {
+                for (key, index) in batch.chunks.iter().zip(indices) {
+                    if let (Some(i), Some(p)) = (index, &self.chunks[key].placed) {
+                        // Keep a valid vertex slice even for a zero-instance draw.
+                        cull_items[*i].copies =
+                            p.copies.load(std::sync::atomic::Ordering::Relaxed).max(1);
+                    }
+                }
+            }
+        }
         // Cull readiness gates draws, not the descriptors those draws need.
         if let Some((prepass, secondary)) = start_passes {
             self.start_passes(&batches, !impostors.is_empty(), prepass, secondary);
