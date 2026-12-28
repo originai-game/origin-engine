@@ -6,7 +6,7 @@ use crate::{Deferred, GarmentDeformation, GarmentTopology};
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
-pub(crate) const WGSL: &str = wgsl!("garment.wgsl");
+pub(crate) const WGSL: &str = concat!(wgsl!("skinning.wgsl"), wgsl!("garment.wgsl"));
 
 pub(crate) struct Mesh {
     topology: Arc<GarmentTopology>,
