@@ -618,16 +618,16 @@
     },
     {
       "path": "assets/textures/ground/firn-normal.jpg",
-      "sha256": "e3892f60782f988320fb4b2d8aa7fcafe59783a655c7ff20c7c62870ad929e31",
-      "size": 3360690,
+      "sha256": "c19d43aebf53797b06efefc8d59a7e62413823026b9858566f79f4dafc1cbd93",
+      "size": 1675580,
       "visibility": "public",
       "source": "made by tools/ground.py",
       "licence": "CC0-1.0"
     },
     {
       "path": "assets/textures/ground/firn.webp",
-      "sha256": "61b9af4949d857938f2c42bc30db894309a3cf07c68228f3a8c74ea8e56e1c9d",
-      "size": 1566042,
+      "sha256": "ce9ac50c855d730e18149df04dceb97609cc16a04477fd023587ddd4905ef156",
+      "size": 1038582,
       "visibility": "public",
       "source": "made by tools/ground.py",
       "licence": "CC0-1.0"
