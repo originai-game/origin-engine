@@ -18,6 +18,11 @@ const MARKS_HEAD: u32 = 8u;
 // Cells a side of a block.
 const MARKS_BLOCK: u32 = 16u;
 
+// How far a track's side runs at least, in halves of its width, and at most
+// (m) (`row` in terrain/marks.rs).
+const MARKS_ROUND: f32 = 1.2;
+const MARKS_ROUND_MOST: f32 = 0.15;
+
 // False in the lit passes of a frame without marks (pipeline_features).
 override OG_MARKS: bool = true;
 
@@ -212,15 +217,21 @@ fn ground_marks(p: vec3<f32>, footprint: f32, asks: u32) -> Marked {
     // softer where a pixel cannot show them. A deep mark's lean outwards
     // (`flare`): its bed keeps its width. Its rim falls off over a few times
     // its height.
-    let runs = f32(bits >> 24u) * (4.0 / 255.0) * s;
-    let wall = max(clamp(runs, 0.005, 0.45 * hw), footprint);
+    // A shallow track is a round trough, pressed by a tyre's shoulders: as
+    // steep as a deep one, its side took no low sun at all and drew a black
+    // line along it like a crack. A sole's edge cuts.
+    let own = f32(bits >> 24u) * (4.0 / 255.0) * s;
+    let trough = select(min(MARKS_ROUND * hw, MARKS_ROUND_MOST), 0.0, pattern == 3u);
+    let runs = max(own, trough);
+    let give = hw * (0.45 + 0.5 * saturate(1.0 - own / max(trough, 1e-4)));
+    let wall = max(clamp(runs, 0.005, give), footprint);
     let flare = max(runs - wall, 0.15 * wall);
     let throws = clamp(5.0 * stands, 0.03, 0.5) + footprint;
     // How far lumps push its outline about. More, for their size, would
     // fold it into islands.
     let clods = f32((bits >> 16u) & 255u) / 1020.0;
-    // Ground without lumps breaks off in none.
-    let ragged = min(0.5 * wall + 0.12 * throws + 1.2 * clods, 3.0 * clods);
+    // Ground without lumps breaks off in none, nor by more than it is deep.
+    let ragged = min(0.5 * wall + 0.12 * throws + 1.2 * clods, min(3.0 * clods, s));
     let x = e + (broad - 0.5) * min(ragged, 0.08) + (small - 0.5) * min(0.3 * ragged, 0.018);
     // Which way the tread slid here, along its way and across.
     let slides = unpack4x8snorm(made.w);
