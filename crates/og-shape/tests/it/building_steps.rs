@@ -39,6 +39,7 @@ fn a_landing_before_a_door_is_as_wide_clear_as_the_steps_straight_out() {
             height: 3.0,
             inset: 0.0,
             slab: 0.0,
+            rooms: Vec::new(),
         }],
         wall: 0.3,
         stonework: None,

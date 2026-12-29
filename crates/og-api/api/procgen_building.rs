@@ -44,6 +44,9 @@ pub struct BuildingStorey {
     #[og::min(0)]
     #[og::unit(m)]
     pub slab: f64,
+    /// Each of its own rooms' share of its floor (a taproom below, bedrooms above); omitted or empty: BuildingInterior.rooms.
+    #[og::optional]
+    pub rooms: List<f64>,
 }
 
 /// A block standing out of a wall over or under an opening: a sill, a lintel, a canopy.
@@ -507,7 +510,7 @@ pub struct BuildingSpiral {
 ///
 /// A navmesh leads up a flight 2·ceil(agentRadius / cellSize) + 3 cells wide, and through a door 2 cells wider than the same radius: 1 m stairs and 0.9 m doors need `cellSize` 0.1 and `agentRadius` 0.3. The defaults of og.nav.bake (0.25, 0.4) need straight stairs 1.75 m and doors 1.5 m wide, those of file.navmesh (0.2, 0.4) 1.4 m and 1.2 m. Winding stairs need `cellSize` 0.05 with `agentRadius` 0.3: in 0.1 m cells the narrow ends of their steps leave some flights no way up.
 pub struct BuildingStairs {
-    /// The room they climb in, its index in BuildingInterior.rooms; winding stairs go on from there at the same place on every storey.
+    /// The room they climb in, its index on the storey they start from; winding stairs go on from there at the same place on every storey.
     pub room: u32,
     /// Their width.
     #[og::default(1)]
@@ -530,7 +533,7 @@ pub struct BuildingStairs {
 
 /// Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached. The facades are solved first: a cut meets the outer walls between their openings (on a pier), never across the 1.1 m hall behind an outer door, never through the stair well below.
 pub struct BuildingInterior {
-    /// Each room's share of a storey's floor, in the order they are laid out.
+    /// Each room's share of a storey's floor, in the order they are laid out: every storey's that has no BuildingStorey.rooms.
     pub rooms: List<f64>,
     /// A partition wall's thickness.
     #[og::default(0.12)]
@@ -646,8 +649,11 @@ pub struct BuildingSatellite {
 
 /// A group of pieces a room takes, placed whole or not at all: a main piece `at` a wall, a corner or the middle, with its satellites round it (a table and its chairs, a bed and its side tables). Every piece keeps clear of each door's swing and the 0.85 m before it, a 0.8 m way between the room's doors and stair landings, and the stairs; stays `clear` metres from doorways, the stairs and earlier groups; stands under a window only below its sill; and leaves a way on foot between the room's doors and to every front. Seeded candidates (in the open, nearest the middle first) are tried and the first that fits is taken, up to `count` per room; BuildingResult.unplaced lists what found no place.
 pub struct BuildingFurnish {
-    /// The roles of the rooms it furnishes; empty: every room.
+    /// The roles of the rooms it furnishes; empty: every role.
     pub roles: List<BuildingRole>,
+    /// The rooms it furnishes, by their index on their storey, for a room whose purpose the game knows; omitted or empty: every one.
+    #[og::optional]
+    pub rooms: List<u32>,
     /// The first storey, from 0.
     pub from: u32,
     /// The last storey.

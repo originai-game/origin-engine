@@ -141,6 +141,7 @@ pub fn building_of(
                 .iter()
                 .map(|f| b::Furnish {
                     roles: f.roles.iter().map(|r| role_of(*r)).collect(),
+                    rooms: f.rooms.clone().unwrap_or_default(),
                     from: f.from,
                     to: f.to,
                     at: match f.at {
@@ -206,6 +207,7 @@ pub fn building_of(
                 height: s.height,
                 inset: s.inset,
                 slab: s.slab,
+                rooms: s.rooms.clone().unwrap_or_default(),
             })
             .collect(),
         wall: d.wall,

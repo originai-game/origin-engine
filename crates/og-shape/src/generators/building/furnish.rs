@@ -95,8 +95,10 @@ pub struct Satellite {
 /// One furnishing rule: a group placed up to `count` times per room.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Furnish {
-    /// The roles of the rooms it furnishes; empty: every room.
+    /// The roles of the rooms it furnishes; empty: every role.
     pub roles: Vec<Role>,
+    /// The rooms it furnishes, by index on their storey; empty: every one.
+    pub rooms: Vec<u32>,
     pub from: u32,
     pub to: u32,
     pub at: FurnishAt,
@@ -372,9 +374,10 @@ pub(super) fn furnish(
         if rule.main.pieces.is_empty() || rule.count == 0 {
             continue;
         }
-        for r in
-            (0..rooms.len()).filter(|&r| rule.roles.is_empty() || rule.roles.contains(&roles[r]))
-        {
+        for r in (0..rooms.len()).filter(|&r| {
+            (rule.roles.is_empty() || rule.roles.contains(&roles[r]))
+                && (rule.rooms.is_empty() || rule.rooms.contains(&(r as u32)))
+        }) {
             let poly = &rooms[r];
             let n = poly.len();
             let edges: Vec<(DVec2, DVec2, f64)> = (0..n)
