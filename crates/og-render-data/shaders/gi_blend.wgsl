@@ -116,9 +116,12 @@ fn estimate(y_in: vec3<f32>, s_in: Estimate, short_blend: f32) -> Estimate {
     let high = 0.1 * level + s.short_mean + dev * 8.0;
     y -= max(vec3<f32>(0.0), y - high);
   }
-  let delta = y - s.short_mean;
-  s.short_mean = mix(s.short_mean, y, short_blend);
-  let delta2 = y - s.short_mean;
+  // Clip only what reaches the long mean. Learning the noise envelope
+  // from clipped samples keeps a dark texel blind to repeated light
+  // through a small opening, even after the field has settled.
+  let delta = y_in - s.short_mean;
+  s.short_mean = mix(s.short_mean, y_in, short_blend);
+  let delta2 = y_in - s.short_mean;
   // A longer window than the short mean's, so the variance is not biased
   // down as the short mean settles.
   s.variance = mix(s.variance, delta * delta2, short_blend * 0.5);
