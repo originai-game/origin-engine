@@ -130,6 +130,8 @@ pub(super) struct Top {
     objects: usize,
     /// The frames each object has stood.
     age: Vec<u32>,
+    /// Poses before small movements began, until the field wakes again.
+    anchors: FxHashMap<usize, Mat4>,
     /// One past each placed instance's item in the standing tree (0: none).
     at: Vec<u32>,
     /// Each placed instance's [`key`] when that was found.
@@ -269,6 +271,7 @@ impl GiScene {
     /// The top level over `self.last_placed`, just changed, whose bottom
     /// levels all have their slots.
     pub(super) fn lay_top(&mut self) {
+        self.top.anchors.clear();
         let n = self.last_placed.len();
         // The objects before stood first among what was placed.
         let ages: ByKey<u32> = (self.top.keys.iter().copied())
@@ -289,10 +292,15 @@ impl GiScene {
         self.finish_top();
     }
 
+    /// The field woke: measure further travel from the poses it sees now.
+    pub fn anchor(&mut self) {
+        self.top.anchors.clear();
+    }
+
     /// Follows `objects` where they are those of the frame before and only
-    /// moved, if at all: whether any did. None where one is another or looks
-    /// otherwise.
-    pub fn follow(&mut self, objects: &[Placed]) -> Option<bool> {
+    /// moved, if at all. Every change reaches the tree; only movement past
+    /// `tolerance` wakes the entire field. None for a change of look or mesh.
+    pub fn follow(&mut self, objects: &[Placed], tolerance: f32) -> Option<bool> {
         let was = &self.last_placed[..self.top.objects];
         let same = |(a, b): (&Placed, &Placed)| {
             let there = Placed {
@@ -306,12 +314,33 @@ impl GiScene {
         }
         let mut standing = self.top.standing.take();
         let mut moved = false;
+        let mut wake = false;
         for (i, p) in objects.iter().enumerate() {
             if self.last_placed[i].transform == p.transform {
                 self.top.age[i] = self.top.age[i].saturating_add(1);
                 continue;
             }
             moved = true;
+            if !wake {
+                // Bound the displacement of every point, including the tip
+                // of a turning object. Compare to the anchor, not last frame:
+                // slow travel must add up, suspension jitter must not.
+                let anchor = self
+                    .top
+                    .anchors
+                    .entry(i)
+                    .or_insert(self.last_placed[i].transform);
+                let d = p.transform - *anchor;
+                wake = self.levels[&p.source]
+                    .bvh
+                    .nodes
+                    .first()
+                    .is_some_and(|node| {
+                        box_corners(&node.bounds).any(|corner| {
+                            (d * corner.extend(1.0)).length_squared() >= tolerance * tolerance
+                        })
+                    });
+            }
             self.last_placed[i] = *p;
             self.top.keys[i] = key(p);
             self.top.age[i] = 0;
@@ -327,7 +356,7 @@ impl GiScene {
         if moved || self.making() || self.due() {
             self.finish_top();
         }
-        Some(moved)
+        Some(wake)
     }
 
     /// Builds the standing tree on, takes it in when it is done, and writes
@@ -687,6 +716,31 @@ mod tests {
     }
 
     #[test]
+    fn small_motion_reaches_rays_and_accumulated_travel_wakes_probes() {
+        let mut scene = GiScene::default();
+        scene.update(&[at(0.0, 0.0)], sheet);
+        for (x, wake) in [
+            (0.006, false),
+            (-0.006, false),
+            (0.006, false),
+            (0.012, true),
+        ] {
+            let p = at(x, 0.0);
+            assert_eq!(scene.follow(&[p], 0.01), Some(wake));
+            let rec = scene.words[scene.root][3].to_bits() as usize;
+            assert_eq!(-scene.words[rec][3], x);
+        }
+        scene.anchor();
+        let mut p = at(0.012, 0.0);
+        p.transform *= Mat4::from_rotation_y(0.001);
+        assert_eq!(scene.follow(&[p], 0.01), Some(false));
+        p.transform *= Mat4::from_rotation_y(0.1);
+        assert_eq!(scene.follow(&[p], 0.01), Some(true));
+        p.emissive = Vec3::ONE;
+        assert_eq!(scene.follow(&[p], 0.01), None);
+    }
+
+    #[test]
     fn every_frame_traces_what_is_placed_while_the_standing_tree_is_kept_and_made_again() {
         let mut scene = GiScene::default();
         let mut gpu = Gpu::default();
@@ -709,7 +763,7 @@ mod tests {
                 standing = ground(row as i32);
             }
             let placed = [&objects[..], &standing[..]].concat();
-            if changed || scene.follow(&objects).is_none() {
+            if changed || scene.follow(&objects, 0.01).is_none() {
                 scene.standing = standing.len();
                 scene.update(&placed, sheet);
             }

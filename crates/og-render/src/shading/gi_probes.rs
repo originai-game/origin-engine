@@ -1547,6 +1547,7 @@ impl GiProbes {
 
     /// Keep the estimator, visibility and rotation phase on ordinary edits.
     pub fn wake(&mut self) {
+        self.scene.anchor();
         self.convergence.start();
     }
 
@@ -1640,6 +1641,7 @@ impl GiProbes {
                         && prev_cell != cell
                 },
             );
+        let mut refresh = false;
         let moved = if steady_placed {
             if let Some((_, list, _, _, _, _)) = self.last_placed_key.as_mut() {
                 *list = kept_inst.list;
@@ -1655,8 +1657,17 @@ impl GiProbes {
                     (id, asset) == resource_key && (!over || at == cell)
                 });
             let follows = self.follows && known && stands && self.restored.is_none();
-            let followed = (follows.then(|| self.scene.follow(&objects))).flatten();
+            let followed = follows
+                .then(|| {
+                    let spacing = regions
+                        .iter()
+                        .map(|r| r.grid().spacing)
+                        .fold(trace.spacing.max(0.05), f32::min);
+                    self.scene.follow(&objects, spacing * 0.05)
+                })
+                .flatten();
             let moved = if let Some(moved) = followed {
+                refresh = self.scene.tlas_dirty;
                 moved
             } else {
                 let most = crate::gi_scene::MAX_INSTANCES;
@@ -1770,9 +1781,9 @@ impl GiProbes {
         if moved && !chosen {
             self.wake();
         }
-        // A texture written in place, or a finer level of it come: as much of
-        // the light as it changed, the refresh takes in.
-        if painted {
+        // The refresh takes in small displacements and textures written in
+        // place without restarting the whole field.
+        if painted || refresh {
             for (s, slice) in self.convergence.entries.iter_mut().zip(&slices) {
                 s.age = s.age.min(SHOWN * u64::from(slice.period));
             }
@@ -1865,6 +1876,7 @@ impl GiProbes {
         }
         let moved = c.now.as_ref() != Some(&light) || c.chosen;
         if switched || !c.light.as_ref().is_some_and(|was| was.holds(&light)) {
+            self.scene.anchor();
             c.start();
             c.light = Some(light.clone());
         }
