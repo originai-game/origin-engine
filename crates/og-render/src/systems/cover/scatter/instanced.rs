@@ -143,6 +143,7 @@ impl ScatterRenderer {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        si: usize,
         set: &Arc<InstanceSet>,
         inst: ScatterInstances,
         mut s: TerrainScatter,
@@ -171,15 +172,18 @@ impl ScatterRenderer {
         let reach = reach_m / horizontal_scale(model).max(1e-6);
         s.scale = buckets.scale;
         s.density_map = None;
-        let shared = SharedKey::new(ScatterKey {
-            data: usize::MAX,
-            source: ptr as u64,
-            params: vec![u32::from(inst.kind)],
-            transform: turned.to_cols_array().map(f32::to_bits),
-            layers: Vec::new(),
-            mesh,
-            writer,
-        });
+        let (shared, _) = SharedKey::reuse(
+            &mut self.shared[si],
+            ScatterKey {
+                data: usize::MAX,
+                source: ptr as u64,
+                params: vec![u32::from(inst.kind)],
+                transform: turned.to_cols_array().map(f32::to_bits),
+                layers: Vec::new(),
+                mesh,
+                writer,
+            },
+        );
         let grow = mesh_r * s.scale[1] * horizontal_scale(model).max(model.y_axis.length());
         let mut keys = Vec::new();
         for Part { lo, hi, members } in &buckets.chunks {

@@ -755,15 +755,23 @@ struct SharedKey {
 }
 
 impl SharedKey {
-    fn new(key: ScatterKey) -> Self {
+    /// Keep pointer equality on the hot path for every chunk of a scatter.
+    fn reuse(previous: &mut Option<Self>, key: ScatterKey) -> (Self, bool) {
+        if let Some(k) = previous
+            && *k.key == key
+        {
+            return (k.clone(), false);
+        }
+        let replanted = previous.as_ref().is_some_and(|k| k.key.data == key.data);
         use std::hash::{Hash, Hasher};
         // Fixed keys: equal keys hash the same in every map.
         let mut h = std::hash::DefaultHasher::new();
         key.hash(&mut h);
-        SharedKey {
+        let shared = SharedKey {
             key: Arc::new(key),
             hash: h.finish(),
-        }
+        };
+        (previous.insert(shared).clone(), replanted)
     }
 }
 
@@ -1062,7 +1070,7 @@ pub(crate) struct ScatterRenderer {
     uniform_bytes: Vec<u8>,
     slots: u64,
     group: wgpu::BindGroup,
-    chunks: HashMap<ChunkKey, Chunk>,
+    chunks: rustc_hash::FxHashMap<ChunkKey, Chunk>,
     /// Each instance set's copies of a kind by chunk (`instanced.rs`), by
     /// the set's pointer and the kind, the set kept so the pointer is not
     /// reused while it is here.
