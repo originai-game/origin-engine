@@ -117,17 +117,16 @@ fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool) -> GiSam
     // of a cell it only stands in where nothing in front is seen.
     weight *= clamp(1.0 + 8.0 * dot(probe - p, n) / spacing, 0.05, 1.0);
     if (tested) {
-      // How far past the mean distance the probe sees along the way there the
-      // biased point lies, in deviations of it: hidden past one. The rays of
-      // a wide texel that graze a roof differ far more than its depth does,
-      // so the deviation is held to a tenth of the mean. Chebyshev's bound
-      // (Donnelly and Lauritzen 2006, eq. 5) never reaches zero, and a
-      // hundredth of the daylight over a roof is brighter than the room.
+      // A texel straddling a window sees both the reveal and the room.
+      // Fade on the near side over that spread rather than cutting a hard
+      // outline at the mean. On the far side keep the tenth-depth cap:
+      // a wide spread must not carry daylight through a roof.
       let from_probe = e.biased - probe;
       let dist = length(from_probe);
       let m = gi_moments_along(tile + flat, from_probe / max(dist, 1e-5));
-      let deviation = min(sqrt(abs(m.y - m.x * m.x)), 0.1 * m.x);
-      weight *= 1.0 - smoothstep(0.0, 1.0, (dist * inv_range - m.x) / max(deviation, 1e-4));
+      let deviation = sqrt(abs(m.y - m.x * m.x));
+      let far = max(min(deviation, 0.1 * m.x), 1e-4);
+      weight *= 1.0 - smoothstep(-1.5 * deviation, far, dist * inv_range - m.x);
     }
     // Less than any probe that sees the point, however far behind.
     weight = max(weight, 0.001);
@@ -142,7 +141,11 @@ fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool) -> GiSam
     total += weight;
   }
   if (total <= 1e-12) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
-  return GiSample(out.r / total, out.g / total, out.b / total, e.edge);
+  // Eight hidden probes still sum to 2.5e-8 after crushing. Normalising
+  // that to full strength lights the wall from outside. Fade an unsupported
+  // gather to black, keeping its coverage so the sky cannot fill it in.
+  let divisor = select(total, max(total, 0.0005), tested);
+  return GiSample(out.r / divisor, out.g / divisor, out.b / divisor, e.edge);
 }
 
 // The field's harmonics at `p` for `n` seen along `v`: a region holding p,
