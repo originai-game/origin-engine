@@ -527,9 +527,10 @@ impl crate::RenderBackend for Watch {
     }
 }
 
-/// A game drawn in a style of its own keeps the grass it was drawn with.
+/// A stylised look draws one species of grass where a life-like one has a
+/// meadow of several.
 #[test]
-fn a_cover_without_a_form_is_a_meadow_but_plain_grass_under_a_stylised_look() {
+fn a_cover_without_a_form_is_a_meadow_but_one_sward_under_a_stylised_look() {
     let world = make_engine();
     crate::set_render_backend(world, Some(Box::new(Watch(Shown::default(), None)))).unwrap();
     let data = flat(world).data;
@@ -556,7 +557,7 @@ fn a_cover_without_a_form_is_a_meadow_but_plain_grass_under_a_stylised_look() {
     crate::og_engine_write_resource(world, "og.MaterialStyle".into(), &toon).unwrap();
     let plain = fields();
     assert_eq!(plain.len(), 1);
-    assert!(plain[0].texture.is_none() && plain[0].height == og_render::Grass::default().height);
+    assert!(plain[0].texture.is_none());
 }
 
 #[test]
