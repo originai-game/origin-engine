@@ -133,8 +133,9 @@ struct Row {
     gpu: [f32; PASSES],
     /// Each pass's time in flight (begin to end, waits included).
     flight: [f32; PASSES],
-    /// A serial frame ([`SERIAL_EVERY`]): only its passes' `gpu` times
-    /// are reported, as their costs; nothing else of it is a real frame's.
+    /// Isolated counts never contribute to frame timings or hitches.
+    sample: bool,
+    /// Only a serial sample also measures isolated pass costs.
     serial: bool,
     compile_us: u32,
     /// The part of `compile_us` only a scripted frame waits.
@@ -172,6 +173,7 @@ const EMPTY: Row = Row {
     gpu_idle: f32::NAN,
     gpu: [f32::NAN; PASSES],
     flight: [f32::NAN; PASSES],
+    sample: false,
     serial: false,
     compile_us: 0,
     script_us: 0,
@@ -187,7 +189,6 @@ struct Perf {
     // Keep three minutes at 144 Hz without extending the large per-pass ring.
     display: Vec<(u64, f32)>,
     display_frames: u64,
-    #[cfg(not(any(target_arch = "wasm32", feature = "publish")))]
     isolate_passes: bool,
     /// The next row's slot, and rows written in all.
     next: usize,
@@ -214,7 +215,7 @@ impl Perf {
     fn interval(&mut self, slot: usize, ms: f32) {
         let row = &mut self.rows[slot];
         row.interval = ms;
-        if row.serial {
+        if row.sample {
             return;
         }
         let row = *row;
@@ -222,7 +223,7 @@ impl Perf {
         let mut n = 0;
         for back in 1..ROWS.min(self.written as usize) {
             let r = &self.rows[(slot + ROWS - back) % ROWS];
-            if !r.serial && r.interval.is_finite() {
+            if !r.sample && r.interval.is_finite() {
                 before[n] = r.interval;
                 n += 1;
                 if n == HITCH_WINDOW {
@@ -290,11 +291,19 @@ fn on() -> bool {
     PERF.with(|p| !p.borrow().is_empty())
 }
 
-/// Whether `engine` keeps a record now: its frames then read their GPU
-/// counts back (`RenderBackend::count_frames`), so the record's triangles
-/// are the GPU cull's, not the CPU's share alone.
-pub(crate) fn recording(engine: u32) -> bool {
+fn recording(engine: u32) -> bool {
     PERF.with(|p| p.borrow().contains_key(&engine))
+}
+
+pub(crate) fn continuous_counts(engine: u32) -> bool {
+    PERF.with(|p| p.borrow().get(&engine).is_some_and(|pf| !pf.isolate_passes))
+}
+
+/// Use the profiler's isolated frames. A run overriding the GPU serial
+/// cadence still sets aside one frame in thirty for exact native counts.
+pub(crate) fn sample(engine: u32, stats: &og_render::FrameStats) -> bool {
+    (sampled_serial(stats) || (stats.frame + 1).is_multiple_of(u64::from(SERIAL_EVERY)))
+        && PERF.with(|p| p.borrow().get(&engine).is_some_and(|pf| pf.isolate_passes))
 }
 
 /// Names what the frame of `traffic` waited longest for a pipeline to draw
@@ -316,8 +325,6 @@ pub(crate) fn waited_to_draw(
 
 /// Turns an engine's record on (a fresh ring) or off.
 pub fn set(engine: u32, on: bool, isolate_passes: bool) {
-    #[cfg(any(target_arch = "wasm32", feature = "publish"))]
-    let _ = isolate_passes;
     PERF.with(|p| {
         let mut p = p.borrow_mut();
         if on {
@@ -327,8 +334,8 @@ pub fn set(engine: u32, on: bool, isolate_passes: bool) {
                     rows: vec![EMPTY; ROWS],
                     display: Vec::new(),
                     display_frames: 0,
-                    #[cfg(not(any(target_arch = "wasm32", feature = "publish")))]
-                    isolate_passes,
+                    isolate_passes: isolate_passes
+                        && !cfg!(any(target_arch = "wasm32", feature = "publish")),
                     next: 0,
                     written: 0,
                     open: EMPTY,
@@ -481,6 +488,7 @@ pub(crate) fn frame(
     if !on() {
         return;
     }
+    let sampled = sample(engine, stats);
     PERF.with(|p| {
         let mut p = p.borrow_mut();
         let Some(pf) = p.get_mut(&engine) else {
@@ -489,6 +497,7 @@ pub(crate) fn frame(
         let at = now();
         let mut row = std::mem::replace(&mut pf.open, EMPTY);
         row.frame = stats.frame;
+        row.sample = sampled;
         row.serial = sampled_serial(stats);
         row.tick = tick;
         row.work = work_ms as f32;
@@ -499,7 +508,7 @@ pub(crate) fn frame(
             && ms > 0.0
         {
             pf.interval(shown, ms as f32);
-            if !pf.rows[shown].serial {
+            if !pf.rows[shown].sample {
                 pf.display_frames += 1;
                 if pf.display.len() < 32768 {
                     pf.display.push((pf.rows[shown].tick, ms as f32));
@@ -617,9 +626,9 @@ pub fn report(
         };
         let n = (pf.written as usize).min(ROWS);
         let all: Vec<&Row> = (0..n).map(|k| &pf.rows[(pf.next + ROWS - n + k) % ROWS]).collect();
-        // The sampled serial frames give the passes' costs alone; every
-        // other line is the real frames'.
-        let (serial_rows, rows): (Vec<&Row>, Vec<&Row>) = all.into_iter().partition(|r| r.serial);
+        let (samples, rows): (Vec<&Row>, Vec<&Row>) = all.into_iter().partition(|r| r.sample);
+        let serial_rows: Vec<_> = samples.iter().copied().filter(|r| r.serial).collect();
+        let counts = if pf.isolate_passes { &samples } else { &rows };
         let n = rows.len();
         // The lines: name and each row's value.
         let mut lines: Vec<Line> = vec![
@@ -662,8 +671,6 @@ pub fn report(
         lines.push(("readbacks".into(), Box::new(|r: &Row| r.traffic.readbacks as f32)));
         lines.push(("blocking gpu waits".into(), Box::new(|r: &Row| r.traffic.waits as f32)));
         lines.push(("pipelines made".into(), Box::new(|r: &Row| r.traffic.pipelines as f32)));
-        lines.push(("draw calls".into(), Box::new(|r: &Row| r.draws as f32)));
-        lines.push(("triangles".into(), Box::new(|r: &Row| r.triangles as f32)));
         lines.push(("fades held".into(), Box::new(|r: &Row| r.held as f32)));
         lines.push((
             "frames compiling ahead".into(),
@@ -680,9 +687,17 @@ pub fn report(
             matches!(name, "frame interval" | "frame work" | "frame work without tests" | "gpu frame" | "gpu overlapped" | "cpu wait for gpu" | "cpu pipelines made")
                 || (serial && name == "cpu render encode")
         };
+        let count_start = lines.len();
+        lines.push(("draw calls".into(), Box::new(|r: &Row| r.draws as f32)));
+        lines.push(("triangles".into(), Box::new(|r: &Row| r.triangles as f32)));
+        let values = |i: usize, f: &dyn Fn(&Row) -> f32| {
+            let source = if i >= count_start { counts } else { &rows };
+            sorted(source.iter().map(|r| f(r)))
+        };
         let medians: Vec<f64> = lines
             .iter()
-            .map(|(_, f)| at(&sorted(rows.iter().map(|r| f(r))), 0.5))
+            .enumerate()
+            .map(|(i, (_, f))| at(&values(i, f), 0.5))
             .collect();
         let mut out_lines = Vec::new();
         let mut text = match og_probe::BUILD {
@@ -695,8 +710,11 @@ pub fn report(
         text += &format!("og perf: {n} frames\n{:<34} {:>9} {:>9} {:>9}  budget\n", "line", "median", "p95", "max");
         let ticks: u64 = rows.iter().map(|r| u64::from(r.ticks)).sum();
         let frame_median = medians[0].max(1e-6);
-        for ((name, f), &median) in lines.iter().zip(&medians) {
-            let v = sorted(rows.iter().map(|r| f(r)));
+        for (i, ((name, f), &median)) in lines.iter().zip(&medians).enumerate() {
+            if i == count_start && pf.isolate_passes {
+                text += &format!("draw calls and triangles: {} separate samples, excluded from frame times\n", counts.len());
+            }
+            let v = values(i, f);
             if v.is_empty() {
                 continue;
             }
@@ -878,7 +896,6 @@ pub fn report(
         }
         let (sites, sites_text) = sites(n);
         text += &sites_text;
-        let drawn = |f: fn(&Row) -> f32| r2(at(&sorted(rows.iter().map(|r| f(r))), 0.5));
         let json = Some(EnginePerfData {
             build: og_api::wire::BuildProfile::parse(og_probe::BUILD).expect("BUILD names a BuildProfile"),
             display_frames: pf.display_frames as f64,
@@ -886,7 +903,7 @@ pub fn report(
                 tick: tick as f64, interval: f64::from(interval),
             }).collect(),
             frames: n as u32, ticks: ticks as f64, lines: out_lines, costs, hitches, script_waits, sites,
-            draws: drawn(|r| r.draws as f32), triangles: drawn(|r| r.triangles as f32),
+            draws: r2(medians[count_start]), triangles: r2(medians[count_start + 1]),
         });
         EnginePerfReport { json, text }
     })
@@ -1029,6 +1046,29 @@ fn sites(frames: usize) -> (Vec<EnginePerfSite>, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(any(target_arch = "wasm32", feature = "publish")))]
+    #[test]
+    fn sampled_counts_and_frame_times_do_not_mix() {
+        const ENGINE: u32 = u32::MAX - 2;
+        set(ENGINE, true, true);
+        for i in 0..31 {
+            let stats = og_render::FrameStats {
+                frame: i,
+                draw_calls: if i == 29 { 17 } else { 2 },
+                triangles: if i == 29 { 991 } else { 3 },
+                ..Default::default()
+            };
+            let work = if i == 29 { 300.0 } else { 8.0 };
+            frame(ENGINE, i, None, work, 0.0, &[], &[], &stats);
+        }
+        let data = report(ENGINE, &Default::default()).json.unwrap();
+        set(ENGINE, false, false);
+        assert_eq!((data.frames, data.draws, data.triangles), (30, 17.0, 991.0));
+        let line = |name| data.lines.iter().find(|l| l.line == name).unwrap();
+        assert_eq!(line("triangles").frames, 1);
+        assert_eq!(line("frame work").max, 8.0);
+    }
 
     #[test]
     fn a_scripts_wait_for_pipelines_is_listed_apart_from_the_hitches() {

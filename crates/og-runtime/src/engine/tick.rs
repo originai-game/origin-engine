@@ -640,7 +640,7 @@ fn finish_completed_frame(eng: &Engine, mut completed: CompletedFrame) {
     }
     let mut st = eng.state.borrow_mut();
     st.render_ms = completed.render_ms;
-    st.render_serial = perf::sampled_serial(&completed.frame);
+    st.render_serial = perf::sample(eng.id, &completed.frame);
     super::trace::frame(
         eng.id,
         completed.tick,
@@ -754,7 +754,7 @@ fn render(
     let completed = {
         let mut rs = eng.render.borrow_mut();
         let rs = &mut *rs;
-        if perf::recording(eng.id)
+        if perf::continuous_counts(eng.id)
             && let Some(b) = rs.backend.as_mut()
         {
             b.count_frames();

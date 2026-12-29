@@ -790,6 +790,12 @@ impl RenderState {
             passes = b.pass_timings();
             gpu = b.gpu_timings(false);
             frame = b.frame_stats();
+            if crate::author::perf::sample(pending.engine_id, &frame) {
+                // The frame is already excluded from timings. Read its own
+                // counts now, not the previous sample's lagged triangles.
+                b.read_counts();
+                frame = b.frame_stats();
+            }
             // The og.GroundCover the renderer's bounds left out of
             // something: a warning and the entity's probe (`scatterIssue`).
             for limit in b.cover_limits() {
