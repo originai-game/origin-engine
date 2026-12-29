@@ -143,7 +143,7 @@ interface PacingValue {
   stress: number;
   pace: number;
   resting: boolean;
-  rested: number;
+  restedTicks: number;
   maxRestTicks: number;
   kills: number;
 }
@@ -167,7 +167,7 @@ interface GoalValue {
   step: string;
   state: GoalView["state"];
   count: number;
-  elapsed: number;
+  elapsedTicks: number;
   base: number;
   told: number;
 }
@@ -182,7 +182,7 @@ interface RespawnValue {
   yaw: number;
   point: Entity;
   placed: boolean;
-  down: number;
+  downTicks: number;
   out: boolean;
 }
 interface PointValue {
@@ -496,7 +496,7 @@ function census(world: World, views: readonly View[], tick: number, tally: Tally
       tally.of(kind).alive += 1;
       const at = { x: t[3 * i]!, y: t[3 * i + 1]!, z: t[3 * i + 2]! };
       const from = m.from!;
-      const still = m.still!;
+      const still = m.stillTicks!;
       const status = n?.status![i];
       const strives = n && n.seeking![i] && n.drive![i] && status !== NAV_ARRIVED && status !== NAV_ON_LINK && n.heldUntil![i]! <= tick;
       if (!strives || (at.x - from[3 * i]!) ** 2 + (at.y - from[3 * i + 1]!) ** 2 + (at.z - from[3 * i + 2]!) ** 2 > MOVED) {
@@ -565,14 +565,14 @@ function stepPace(world: World, e: Entity, players: readonly Someone[], fell: nu
   for (const s of players) most = Math.max(most, p.missingHealth * s.missing + p.recentHurt * s.hurt);
   const stress = clamp01(most + p.killRate * kills);
   // A rest that ran out does not start again until the stress has been below restAt: a player who cannot heal is not left waiting for good.
-  let { resting, rested } = p;
-  if (stress < p.restAt && !resting) rested = 0;
+  let { resting, restedTicks } = p;
+  if (stress < p.restAt && !resting) restedTicks = 0;
   if (resting) {
-    rested += 1;
-    resting = stress > p.resumeAt && !(p.maxRestTicks > 0 && rested >= p.maxRestTicks);
-  } else resting = p.restAt > 0 && stress >= p.restAt && rested === 0;
+    restedTicks += 1;
+    resting = stress > p.resumeAt && !(p.maxRestTicks > 0 && restedTicks >= p.maxRestTicks);
+  } else resting = p.restAt > 0 && stress >= p.restAt && restedTicks === 0;
   const pace = resting ? 0 : p.eager + (p.calm - p.eager) * stress;
-  set(world, e, EncounterPacing, { kills, stress, resting, rested, pace });
+  set(world, e, EncounterPacing, { kills, stress, resting, restedTicks, pace });
   return pace;
 }
 
@@ -672,7 +672,7 @@ function unstrand(world: World, e: Entity, enc: EncounterValue, around: readonly
     const place = new Search(world, rule, rng, around, living, e, 1).find(k);
     if (!place) continue;
     set(world, l.entity, Transform, { position: place.at, quaternion: turned(place.yaw) });
-    set(world, l.entity, EncounterMember, { from: place.at, still: 0 });
+    set(world, l.entity, EncounterMember, { from: place.at, stillTicks: 0 });
     must(calls.render.snap(w, l.entity));
     l.at = place.at;
     enc.moved += 1;
@@ -728,9 +728,9 @@ function stepGoal(world: World, e: Entity, g: GoalValue, encounters: ReadonlyMap
       done = g.target > 0 && g.count >= g.target;
       break;
   }
-  g.elapsed += 1;
+  g.elapsedTicks += 1;
   const lost = g.subject && (!world.alive(g.subject) || get<HealthValue>(world, g.subject, Health)?.dead);
-  if (lost || (!done && g.limitTicks > 0 && g.elapsed >= g.limitTicks)) g.state = "failed";
+  if (lost || (!done && g.limitTicks > 0 && g.elapsedTicks >= g.limitTicks)) g.state = "failed";
   else if (done) g.state = "done";
   if (g.state === "done" && (g.kind === "reach" || g.kind === "escort")) g.count = 1;
   if (g.state !== "active") emit(world, GoalChanged, { goal: e, state: g.state });
@@ -805,7 +805,7 @@ export const encounterStep = defineSystem(
       const g = get<GoalValue>(world, e, Goal)!;
       stepGoal(world, e, g, encounters, players, living, tally);
       tellQuest(world, g);
-      set(world, e, Goal, { state: g.state, count: g.count, elapsed: g.elapsed, base: g.base, told: g.told });
+      set(world, e, Goal, { state: g.state, count: g.count, elapsedTicks: g.elapsedTicks, base: g.base, told: g.told });
       if (g.optional) continue;
       const n = needs.get(g.encounter) ?? { left: 0, failed: false };
       if (g.state === "failed") n.failed = true;
@@ -858,7 +858,7 @@ export const respawnStep = defineSystem(
       const pose = get<PoseValue>(world, e, Transform);
       const h = get<HealthValue>(world, e, Health);
       if (!pose || !h) continue;
-      const next = { position: r.position, yaw: r.yaw, point: r.point, placed: true, down: 0, out: false, lives: r.lives };
+      const next = { position: r.position, yaw: r.yaw, point: r.point, placed: true, downTicks: 0, out: false, lives: r.lives };
       if (!r.placed) Object.assign(next, { position: pose.position, yaw: yawOf(pose.quaternion) });
       if (!h.dead) {
         for (const p of points) {
@@ -871,7 +871,7 @@ export const respawnStep = defineSystem(
           if (p.save) saves.push(p.save);
         }
       } else if (r.lives === 0) next.out = true;
-      else if (r.down < r.waitTicks) next.down = r.down + 1;
+      else if (r.downTicks < r.waitTicks) next.downTicks = r.downTicks + 1;
       else {
         const position = beside(world, next.position, r, e);
         if (next.lives > 0) next.lives -= 1;
@@ -914,7 +914,7 @@ export function view(world: World, encounter: Entity): EncounterView | null {
       progress: g.state === "done" ? 1 : target > 0 ? Math.min(all && !enc.spent ? 0.99 : 1, g.count / target) : 0,
       count: g.count / unit,
       target: target / unit,
-      left: g.limitTicks > 0 ? Math.max(0, g.limitTicks - g.elapsed) / time.rate : 0,
+      left: g.limitTicks > 0 ? Math.max(0, g.limitTicks - g.elapsedTicks) / time.rate : 0,
       optional: g.optional,
     });
   }
