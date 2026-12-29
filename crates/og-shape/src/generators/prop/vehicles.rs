@@ -6,8 +6,9 @@
 use super::maker::{Grid, Maker, at};
 use super::stuff::{GLASS, MAIN, Stuff, WHEEL};
 use super::{Kind, Make, Use, Wheels, Work};
+use crate::generators::normalize;
 use glam::{DVec2, DVec3};
-use og_core::math::double::{FRAC_PI_2, PI, TAU, sin_cos};
+use og_core::math::double::{self, FRAC_PI_2, PI, TAU, sin_cos};
 
 /// Columns of a half section: from the sill up over the shoulder to the
 /// middle of the bonnet or the roof.
@@ -202,7 +203,208 @@ fn along(line: &[DVec2], s: f64) -> (DVec2, DVec2) {
     (line[line.len() - 1], d / d.length().max(1e-9))
 }
 
+/// The skin of a body as it is drawn: straight between its stations.
+struct Skin<'a> {
+    z: &'a [f64],
+    halves: &'a [[DVec2; COLUMNS]],
+}
+
+impl Skin<'_> {
+    /// The point of the +x side at `z`, `c` columns up from the sill.
+    fn at(&self, z: f64, c: f64) -> DVec3 {
+        let i = self
+            .z
+            .partition_point(|s| *s <= z)
+            .clamp(1, self.z.len() - 1);
+        let (z0, z1) = (self.z[i - 1], self.z[i]);
+        let j = (c.max(0.0) as usize).min(COLUMNS - 2);
+        let u = c - j as f64;
+        let on = |h: &[DVec2; COLUMNS]| h[j].lerp(h[j + 1], u);
+        let p = on(&self.halves[i - 1]).lerp(on(&self.halves[i]), (z - z0) / (z1 - z0));
+        DVec3::new(p.x, p.y, z)
+    }
+
+    /// The column at height `y`.
+    fn column(&self, z: f64, y: f64) -> f64 {
+        let c = (1..COLUMNS)
+            .find(|c| self.at(z, *c as f64).y >= y)
+            .unwrap_or(1);
+        let (lo, hi) = (self.at(z, c as f64 - 1.0).y, self.at(z, c as f64).y);
+        c as f64 - 1.0 + ((y - lo) / (hi - lo).max(1e-6)).clamp(0.0, 1.0)
+    }
+
+    /// A level line from `z0` to `z1` at height `y`.
+    fn level(&self, z0: f64, z1: f64, y: f64) -> Vec<[f64; 2]> {
+        let inner = self
+            .z
+            .iter()
+            .copied()
+            .filter(|z| *z > z0 + 0.02 && *z < z1 - 0.02);
+        std::iter::once(z0)
+            .chain(inner)
+            .chain([z1])
+            .map(|z| [z, self.column(z, y)])
+            .collect()
+    }
+
+    fn normal(&self, z: f64, c: f64) -> DVec3 {
+        let (a, b) = (self.at(z - 0.01, c), self.at(z + 0.01, c));
+        let up = self.at(z, (c + 0.1).min(9.0)) - self.at(z, c - 0.1);
+        normalize(up.cross(b - a))
+    }
+}
+
+/// A line drawn on a body: how wide, how far proud, its colour.
+struct Line {
+    wide: f64,
+    proud: f64,
+    tint: DVec3,
+}
+
 impl Work<'_> {
+    /// A gap, a frame or a strip on both sides of the body, along the straight
+    /// lines between places on its skin: along z, and in columns up from the
+    /// sill. Only what is drawn near by has any.
+    fn trace(&mut self, skin: &Skin<'_>, line: &Line, path: &[[f64; 2]]) {
+        self.trace_on(skin, line, path, &[1.0, -1.0]);
+    }
+
+    fn trace_on(&mut self, skin: &Skin<'_>, line: &Line, path: &[[f64; 2]], sides: &[f64]) {
+        for leg in path.windows(2) {
+            let ([z0, c0], [z1, c1]) = (leg[0], leg[1]);
+            // Where the skin turns, the line turns with it.
+            let turns = |v0: f64, v1: f64, t: &mut Vec<f64>, at: &mut dyn Iterator<Item = f64>| {
+                if (v1 - v0).abs() > 1e-6 {
+                    t.extend(at.map(|v| (v - v0) / (v1 - v0)));
+                }
+            };
+            let mut t = vec![0.0, 1.0];
+            turns(z0, z1, &mut t, &mut skin.z.iter().copied());
+            turns(c0, c1, &mut t, &mut (0..COLUMNS).map(|c| c as f64));
+            t.retain(|t| (0.0..=1.0).contains(t));
+            og_core::sort::sort_by(&mut t, |a, b| a.total_cmp(b));
+            t.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
+            let way = normalize(skin.at(z1, c1) - skin.at(z0, c0));
+            let rows: Vec<Vec<DVec3>> = t
+                .iter()
+                .map(|t| {
+                    let (z, c) = (lerp(z0, z1, *t), lerp(c0, c1, *t));
+                    let (p, n) = (skin.at(z, c), skin.normal(z, c));
+                    let across = normalize(way.cross(n)) * (line.wide / 2.0);
+                    let up = n * line.proud;
+                    if line.proud < 0.006 {
+                        vec![p - across + up, p + across + up]
+                    } else {
+                        vec![
+                            p - across,
+                            p - across * 0.8 + up,
+                            p + across * 0.8 + up,
+                            p + across,
+                        ]
+                    }
+                })
+                .collect();
+            for &s in sides {
+                let rows: Vec<Vec<DVec3>> = rows
+                    .iter()
+                    .map(|r| {
+                        let mut r: Vec<DVec3> =
+                            r.iter().map(|p| DVec3::new(s * p.x, p.y, p.z)).collect();
+                        if s < 0.0 {
+                            r.reverse();
+                        }
+                        r
+                    })
+                    .collect();
+                self.m.grids(
+                    at(0.0, 0.0, 0.0),
+                    &[Grid {
+                        points: &rows,
+                        face: &|_, _| (MAIN, line.tint),
+                    }],
+                );
+            }
+        }
+    }
+
+    /// The rolled lip round a wheel's opening, down to the sill.
+    fn lip(&mut self, b: &Lines, axle: f64, tint: DVec3) {
+        let r = b.arch();
+        let over = [
+            (-0.004, -0.03),
+            (-0.004, 0.009),
+            (0.01, 0.015),
+            (0.037, -0.002),
+        ];
+        let n = 12;
+        let ring = |t: f64, dr: f64| {
+            let (y, z) = sin_cos(PI * t.clamp(0.0, 1.0));
+            (b.wheel + y * (r + dr), axle + z * (r + dr))
+        };
+        for s in [1.0, -1.0] {
+            let rows: Vec<Vec<DVec3>> = (-1..=n + 1)
+                .map(|i| {
+                    let mut row: Vec<DVec3> = over
+                        .iter()
+                        .map(|&(dr, dx)| {
+                            let (y, z) = ring(f64::from(i) / f64::from(n), dr);
+                            let y = if i < 0 || i > n { b.sill } else { y };
+                            DVec3::new(s * (b.out(z, y) + dx), y, z)
+                        })
+                        .collect();
+                    if s > 0.0 {
+                        row.reverse();
+                    }
+                    row
+                })
+                .collect();
+            self.m.grids(
+                at(0.0, 0.0, 0.0),
+                &[Grid {
+                    points: &rows,
+                    face: &|_, _| (MAIN, tint),
+                }],
+            );
+        }
+    }
+
+    /// A headlamp near by: `n` bowls of bright metal in a dark case, a bulb
+    /// or a lens in each, a frame round them.
+    fn headlamp(&mut self, b: &Lines, [from, to]: [f64; 2], [low, high]: [f64; 2], n: usize) {
+        self.set(b, true, [from, to], [low, high], 0.004, DARK);
+        let edge = 0.008;
+        for h in [[low, low + edge], [high - edge, high]] {
+            self.set(b, true, [from, to], h, 0.024, CHROME * 0.6);
+        }
+        for x in [[from, from + edge], [to - edge, to]] {
+            self.set(b, true, x, [low, high], 0.024, CHROME * 0.6);
+        }
+        let step = (to - from - 2.0 * edge) / n as f64;
+        let r = (step.min(high - low - 2.0 * edge) / 2.0) * 0.94;
+        let y = (low + high) / 2.0;
+        let line = b.outline(y, true);
+        for i in 0..n {
+            let (p, d) = along(&line, from + edge + step * (i as f64 + 0.5));
+            for s in [1.0, -1.0] {
+                let turn = double::atan2(-d.y, d.x);
+                let a = at(s * p.x, y, p.y).yaw(s * turn).pitch(FRAC_PI_2);
+                self.m.tint = CHROME * 1.3;
+                let bowl = [(r, 0.02), (r * 0.86, 0.013), (r * 0.34, 0.005)];
+                let round = self.m.round(r).min(12);
+                self.m.lathe(MAIN, a, &bowl, round, [false; 2]);
+                self.m.tint = LENS * 1.2;
+                let bulb = [
+                    (r * 0.38, 0.004),
+                    (r * 0.34, 0.013),
+                    (r * 0.18, 0.019),
+                    (0.0, 0.021),
+                ];
+                self.m.lathe(MAIN, a, &bulb, round, [false; 2]);
+            }
+        }
+        self.m.tint = DVec3::ONE;
+    }
+
     /// Something set into both sides of an end of the body, following it from
     /// `from` to `to` metres round from the middle, between two heights.
     fn inlay(
@@ -226,15 +428,48 @@ impl Work<'_> {
         proud: f64,
         tint: DVec3,
     ) {
-        let (n, tall) = if self.m.detail < 0.5 { (4, 1) } else { (9, 4) };
+        let coarse = self.m.detail < 0.5;
+        let steps = |n: usize| -> Vec<(f64, f64)> {
+            let mut all: Vec<_> = (0..=n).map(|i| (i as f64 / n as f64, proud)).collect();
+            if !coarse {
+                // Near by one sees how thick it is.
+                all.insert(0, (0.0, 0.0));
+                all.push((1.0, 0.0));
+            }
+            all
+        };
+        let (mut across, up) = if coarse {
+            (steps(3), steps(1))
+        } else {
+            // What is narrow bends with the body only along its length.
+            let across = |wide: f64| if wide < 0.05 { 1 } else { 4 };
+            (steps(across(to - from)), steps(across(high - low)))
+        };
+        if !coarse {
+            // It turns a corner where the body does.
+            let mut s = 0.0;
+            for l in b.outline((low + high) / 2.0, front).windows(2) {
+                s += (l[1] - l[0]).length();
+                across.push(((s - from) / (to - from), proud));
+            }
+            across.retain(|(u, _)| (0.0..=1.0).contains(u));
+            // Its edges' own points stay outermost.
+            og_core::sort::sort_by(&mut across, |a, b| {
+                let key = |p: &(f64, f64)| p.0 + if p.1 > 0.0 { 0.0 } else { p.0 * 2.0 - 1.0 };
+                key(a).total_cmp(&key(b))
+            });
+        }
         for side in [1.0, -1.0] {
-            let rows: Vec<Vec<DVec3>> = (0..=tall)
-                .map(|i| {
-                    let y = lerp(low, high, f64::from(i) / f64::from(tall));
+            let rows: Vec<Vec<DVec3>> = up
+                .iter()
+                .map(|&(v, edge)| {
+                    let y = lerp(low, high, v);
                     let line = b.outline(y, front);
-                    let mut row: Vec<DVec3> = (0..n)
-                        .map(|k| {
-                            let (p, d) = along(&line, lerp(from, to, k as f64 / (n - 1) as f64));
+                    let mut row: Vec<DVec3> = across
+                        .iter()
+                        .map(|&(u, by)| {
+                            let proud = by.min(edge);
+                            let (p, d) = along(&line, lerp(from, to, u));
                             let out = if front {
                                 DVec2::new(-d.y, d.x)
                             } else {
@@ -590,14 +825,14 @@ fn body(w: &mut Work<'_>, b: &Lines, paint: DVec3) {
         }
     }
     // Stations: where a line of the body turns, and either side of a seam.
-    const SEAM: f64 = 0.004;
+    const SEAM: f64 = 0.005;
     let mut z: Vec<f64> = Vec::new();
     let ends: &[f64] = if far {
         &[0.0, 0.12]
     } else if coarse {
         &[0.0, 0.05, 0.22]
     } else {
-        &[0.0, 0.012, 0.045, 0.1, 0.17, 0.27]
+        &[0.0, 0.015, 0.05, 0.1, 0.17, 0.26]
     };
     z.extend(ends.iter().flat_map(|d| [b.front - d, b.back + d]));
     z.extend([b.screen[0], b.screen[1], (b.screen[0] + b.front) / 2.0]);
@@ -626,7 +861,11 @@ fn body(w: &mut Work<'_>, b: &Lines, paint: DVec3) {
     }
     z.extend(panes.iter().flatten());
     if !coarse {
-        z.extend(seams.iter().flat_map(|s| [s - SEAM, s + SEAM]));
+        z.extend(
+            seams
+                .iter()
+                .flat_map(|s| [-SEAM, -SEAM / 2.0, SEAM / 2.0, SEAM].map(|d| s + d)),
+        );
     }
     z.retain(|z| (b.back..=b.front).contains(z));
     og_core::sort::sort_by(&mut z, |a, b| a.total_cmp(b));
@@ -649,7 +888,14 @@ fn body(w: &mut Work<'_>, b: &Lines, paint: DVec3) {
         .map(|(h, z)| {
             columns
                 .iter()
-                .map(|&(j, s)| DVec3::new(s * h[j].x, h[j].y, *z))
+                .map(|&(j, s)| {
+                    // A door's gap is a groove one sees into.
+                    let gap = !coarse
+                        && (1..PANE).contains(&j)
+                        && seams.iter().any(|s| (s - z).abs() < SEAM * 0.6);
+                    let x = h[j].x - if gap { 0.012 } else { 0.0 };
+                    DVec3::new(s * x, h[j].y, *z)
+                })
                 .collect()
         })
         .collect();
@@ -706,6 +952,19 @@ fn body(w: &mut Work<'_>, b: &Lines, paint: DVec3) {
         ],
     );
     inside(w, b);
+    if !coarse {
+        let skin = Skin {
+            z: &z,
+            halves: &halves,
+        };
+        let sides = Sides {
+            panes: &panes,
+            seams: &seams,
+            notch,
+            vinyl,
+        };
+        pressings(w, b, &skin, &sides, paint);
+    }
 
     // What an end wears, by its age.
     let wide = b.half.x;
@@ -777,7 +1036,18 @@ fn body(w: &mut Work<'_>, b: &Lines, paint: DVec3) {
         let inner = grille + 0.02;
         let rim = [lamp[0] - 0.014, lamp[1] + 0.008];
         w.inlay(b, true, [inner - 0.014, reach + 0.014], rim, DARK);
-        w.set(b, true, [inner, reach.min(wide * 0.94)], lamp, 0.013, LENS);
+        let main = [inner, reach.min(wide * 0.94)];
+        if coarse {
+            w.set(b, true, main, lamp, 0.013, LENS);
+        } else if slim {
+            // A bright line over a row of small lenses.
+            let line = lamp[1] - 0.3 * (lamp[1] - lamp[0]);
+            w.set(b, true, main, [line, lamp[1]], 0.013, LENS * 1.2);
+            w.headlamp(b, main, [lamp[0], line], 3);
+        } else {
+            let n = ((main[1] - main[0]) / (lamp[1] - lamp[0])).round();
+            w.headlamp(b, main, lamp, (n as usize).clamp(1, 3));
+        }
         if slim {
             w.set(b, true, [wide * 0.94, reach], lamp, 0.013, LENS * 0.8);
         } else {
@@ -800,14 +1070,26 @@ fn body(w: &mut Work<'_>, b: &Lines, paint: DVec3) {
                 DARK,
             ),
         }
-        w.inlay(
+        if !coarse {
+            for front in [true, false].into_iter().filter(|f| *f || tail) {
+                bumper(
+                    w,
+                    b,
+                    front,
+                    low + span * 0.45,
+                    if vinyl { DARK } else { paint },
+                );
+            }
+        }
+        w.set(
             b,
             true,
             [0.0, wide * 0.72],
             [low - 0.02, low + span * 0.2],
+            if coarse { 0.007 } else { 0.017 },
             DARK,
         );
-        if vinyl {
+        if vinyl && coarse {
             for front in [true, false] {
                 w.inlay(
                     b,
@@ -872,7 +1154,8 @@ fn body(w: &mut Work<'_>, b: &Lines, paint: DVec3) {
             b.sill + 0.25
         };
         if front || tail {
-            w.set(b, front, [0.0, 0.25], [y, y + 0.11], 0.014, PLATE);
+            let proud = if coarse { 0.014 } else { 0.02 };
+            w.set(b, front, [0.0, 0.25], [y, y + 0.11], proud, PLATE);
         }
     }
     // Handles, mirrors, a pipe.
@@ -991,6 +1274,140 @@ fn body(w: &mut Work<'_>, b: &Lines, paint: DVec3) {
             at(0.0, b.roof + 0.05, (za + zb) / 2.0),
             DVec3::new(b.half.x * 1.2, 0.5, za - zb),
         );
+    }
+}
+
+/// A bumper round an end to its wheels, up to `top`: a part of its own, with a
+/// gap over it and dark under it.
+fn bumper(w: &mut Work<'_>, b: &Lines, front: bool, top: f64, tint: DVec3) {
+    let line = b.outline(top, front);
+    // As far round as the arch, or as its outline is known.
+    let (end, inward) = if front {
+        (b.front, b.front - b.axles[0] - b.arch() - 0.045)
+    } else {
+        (b.back, b.axles[1] - b.arch() - 0.045 - b.back)
+    };
+    let reach: f64 = line
+        .windows(2)
+        .map(|l| {
+            let (d0, d1) = ((l[0].y - end).abs(), (l[1].y - end).abs());
+            let part = if d1 > inward {
+                ((inward - d0) / (d1 - d0).max(1e-9)).max(0.0)
+            } else {
+                1.0
+            };
+            (l[1] - l[0]).length() * part
+        })
+        .sum();
+    let low = b.sill + 0.02;
+    let skirt = low + 0.4 * (top - low);
+    w.set(b, front, [0.0, reach], [skirt, top], 0.011, tint);
+    w.set(b, front, [0.0, reach], [low, skirt], 0.011, DARK);
+    w.set(b, front, [0.0, reach], [top, top + 0.009], 0.003, DARK);
+}
+
+/// What a body's sides have been cut into.
+struct Sides<'a> {
+    panes: &'a [[f64; 2]],
+    seams: &'a [f64],
+    notch: Option<[f64; 2]>,
+    vinyl: bool,
+}
+
+/// What tells a body's parts from each other near by: the gaps round bonnet,
+/// boot and doors, the frames of its windows, the lips of its arches, strips.
+fn pressings(w: &mut Work<'_>, b: &Lines, skin: &Skin<'_>, sides: &Sides<'_>, paint: DVec3) {
+    let old = matches!(w.make(), Make::Classic | Make::Rustic);
+    let gap = Line {
+        wide: 0.009,
+        proud: 0.003,
+        tint: DARK,
+    };
+    let seal = Line {
+        wide: 0.026,
+        proud: 0.004,
+        tint: if old { CHROME * 0.8 } else { DARK },
+    };
+    let (sill, belt) = (PANE as f64, PANE as f64 + 1.0);
+    let half = seal.wide / 2.0;
+    for p in sides.panes {
+        let (z0, z1) = (p[0].min(p[1]), p[0].max(p[1]));
+        for c in [sill, belt] {
+            w.trace(skin, &seal, &[[z0 - half, c], [z1 + half, c]]);
+        }
+        for z in [z0, z1] {
+            w.trace(skin, &seal, &[[z, sill], [z, belt]]);
+        }
+    }
+    let (edge, mid) = (SCREEN as f64, COLUMNS as f64 - 1.0);
+    for [z0, z1] in [Some(b.screen), sides.notch].into_iter().flatten() {
+        w.trace(skin, &seal, &[[z0, mid], [z0, edge], [z1, edge], [z1, mid]]);
+    }
+    // Wipers lie along the foot of the screen.
+    let foot = b.screen[0];
+    let rise = b.screen[1] - foot;
+    let wiper = Line {
+        wide: 0.016,
+        proud: 0.014,
+        tint: DARK,
+    };
+    w.trace(
+        skin,
+        &wiper,
+        &[
+            [foot + 0.1 * rise, mid - 0.1],
+            [foot + 0.22 * rise, edge + 0.4],
+        ],
+    );
+    // The bonnet, and the lid of a boot.
+    let lid = 5.35;
+    let nose = b.front - 0.1;
+    if nose - foot > 0.2 {
+        let back = foot + 0.03;
+        w.trace(
+            skin,
+            &gap,
+            &[[back, mid], [back, lid], [nose, lid], [nose, mid]],
+        );
+    }
+    if let Some([_, foot]) = sides.notch
+        && foot - b.back > 0.3
+    {
+        let (ahead, tail) = (foot - 0.03, b.back + 0.02);
+        w.trace(skin, &gap, &[[ahead, mid], [ahead, lid], [tail, lid]]);
+    }
+    // Along the foot of the doors, from the first gap to the last or the arch.
+    let first = sides.seams[0];
+    let arch = b.axles[1] + b.arch() + 0.03;
+    let last = sides.seams.iter().fold(first, |a, s| a.min(*s));
+    let last = if arch < first { last.max(arch) } else { last };
+    w.trace(skin, &gap, &[[last, 1.0], [first, 1.0]]);
+    let (ahead, behind) = (b.axles[0] - b.arch() - 0.05, arch.max(b.back + 0.04) + 0.02);
+    if sides.vinyl && ahead - behind > 0.5 {
+        let strip = Line {
+            wide: 0.06,
+            proud: 0.012,
+            tint: DARK,
+        };
+        w.trace(skin, &strip, &skin.level(behind, ahead, b.wheel * 1.5));
+    } else if old {
+        let strip = Line {
+            wide: 0.022,
+            proud: 0.01,
+            tint: CHROME,
+        };
+        let y = b.wheel + b.arch() + 0.06;
+        w.trace(skin, &strip, &skin.level(b.back + 0.28, b.front - 0.28, y));
+    }
+    // Where it is filled up: over the rear wheel, on one side.
+    if b.axles[1] > b.back + b.arch() {
+        let (z, c) = (b.axles[1] - 0.05, 3.35);
+        let (z0, z1, c0, c1) = (z - 0.075, z + 0.075, c - 0.3, c + 0.3);
+        let round = [[z0, c0], [z1, c0], [z1, c1], [z0, c1], [z0, c0]];
+        w.trace_on(skin, &gap, &round, &[-1.0]);
+    }
+    for a in b.axles.into_iter().filter(|a| *a > b.back + b.arch()) {
+        w.lip(b, a, if sides.vinyl { DARK } else { paint });
     }
 }
 
