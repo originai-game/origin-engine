@@ -1,42 +1,50 @@
 import { file } from "@origingame/engine/author";
 
 export default file.look({
-  // A bright, hand-painted open world. The shapes carry it: generated ground,
-  // cliffs, trees and flowers grow round, plain and a little larger than life
-  // (ArtShape's roundness, simplicity and exaggeration), and soft two-tone
-  // light with blue shade lies over them.
+  // A bright, hand-painted open world in life's own proportions. What is
+  // plain is its light and its detail: two or three soft tones with blue
+  // shade, crowns and swards lit as masses, large leaves and few of them,
+  // cliffs in broad beds, and air that turns every ridge bluer than the last.
   name: "Storybook",
   mood: "bright",
   RenderSettings: {
     toneMapping: "agx",
-    agxContrast: 1.15,
+    agxContrast: 1.32,
     agxSaturation: 1.35,
+    exposure: 1.9,
     autoExposure: true,
     adaptSpeedUp: 1,
     adaptSpeedDown: 3,
     bloom: true,
-    bloomThreshold: 1.2,
-    bloomIntensity: 0.15,
+    bloomThreshold: 1.1,
+    bloomIntensity: 0.2,
     volumetricFog: false,
     contactShadows: false,
     screenSpaceGi: false,
+    // Broad soft clouds want no fine march.
+    cloudLayers: 1,
+    cloudDetail: false,
+    cloudTexel: 4,
   },
   MaterialStyle: {
     toon: true,
-    toonSoftness: 4,
-    toonAmbient: 0.35,
+    toonSoftness: 1,
+    toonBlend: 0.16,
+    toonAmbient: 0.5,
     shadowTint: "#4a6a9c",
     shadowTintAmount: 0.25,
     rimColor: "#fff0c8",
-    rimIntensity: 0.25,
+    rimIntensity: 0.1,
     rimPower: 3.5,
   },
   Fog: {
     enabled: true,
-    color: "#c4dcf0",
-    density: 0.0007,
-    start: 40,
-    sky: 0,
+    color: "#a8d4fa",
+    density: 0.00042,
+    start: 60,
+    sky: 0.12,
+    // Far ridges end lighter than the sky behind them.
+    scattering: 1.7,
   },
   PostEffects: {
     ao: false,
@@ -51,8 +59,8 @@ export default file.look({
   ArtShape: {
     propFaces: 6000,
     characterFaces: 12000,
-    roundness: 0.8,
-    simplicity: 0.75,
-    exaggeration: 0.5,
+    roundness: 0.4,
+    simplicity: 0.6,
+    exaggeration: 0.2,
   },
 });
