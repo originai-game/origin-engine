@@ -47,7 +47,7 @@ impl Shadows {
             shadow_pipelines: FxHashMap::default(),
             compact_shadow_pipelines: FxHashMap::default(),
             shadow_cache: Default::default(),
-            cascade_directions: Default::default(),
+            sun_grids: Default::default(),
             cascade_guards: Default::default(),
             cascade_posed: Default::default(),
             shadow_keep: crate::shadow_keep::ShadowKeep::new(device),

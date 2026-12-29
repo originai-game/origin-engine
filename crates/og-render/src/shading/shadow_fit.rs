@@ -129,6 +129,53 @@ pub(crate) fn snap_cell(p_ls: Vec3, cell: f32, rotation: Mat4, origin: Vec3) -> 
     ((p_ls + rest) / cell + 0.5).floor() * cell - rest
 }
 
+/// The grid of one sun map. A sliced cascade follows its own last draw.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SunGrid {
+    direction: Vec3,
+    offset: glam::DVec2,
+}
+
+impl SunGrid {
+    fn fit(
+        &mut self,
+        light: Vec3,
+        anchor: Vec3,
+        origin: Vec3,
+        cell: f32,
+        reach: f32,
+    ) -> (Mat4, Vec3) {
+        let turn = |light: Vec3| {
+            let up = if light.y.abs() > 0.99 {
+                Vec3::Z
+            } else {
+                Vec3::Y
+            };
+            glam::camera::rh::view::look_at_mat4(Vec3::ZERO, -light, up)
+        };
+        let rotation = turn(light);
+        if self.direction != Vec3::ZERO && self.direction != light {
+            // Hold the grid still at the sunward pole of the shaded sphere.
+            // Holding it at the receiver instead lets a long shadow's caster
+            // cross texels while its tip stands still, then jumps. Project the
+            // same absolute pivot both ways, even on an origin shift.
+            let p = anchor.as_dvec3() + origin.as_dvec3() + (light * reach).as_dvec3();
+            let project = |r: Mat4| r.as_dmat4().transform_point3(p).truncate();
+            self.offset += project(rotation) - project(turn(self.direction));
+            self.offset %= f64::from(cell);
+        }
+        self.direction = light;
+        let offset = self.offset.as_vec2().extend(0.0);
+        let centre = snap_cell(
+            rotation.transform_point3(anchor) - offset,
+            cell,
+            rotation,
+            origin,
+        );
+        (rotation, centre + offset)
+    }
+}
+
 /// `d` rounded up to one of [`REACH_STEPS`] steps of its octave.
 fn round_up(d: f32) -> f32 {
     let step = 2f32.powi(d.log2().floor() as i32) / REACH_STEPS;
@@ -150,13 +197,15 @@ pub(crate) fn fit_cascades(
     cam: &Camera,
     frame: &CameraFrame,
     aspect: f32,
-    directions: &[Vec3],
+    grids: &mut [SunGrid],
+    light: Vec3,
+    sliced_refresh: Option<usize>,
     bounds: (Vec3, f32),
     max_distance: f32,
     map_size: u32,
     origin: Vec3,
 ) -> (Vec3, Vec<Cascade>) {
-    let count = directions.len();
+    let count = grids.len();
     let forward = frame.forward;
     let near_depth = cam.near.max(0.0);
     // The anchor, the nearest and farthest distance shaded from it, and
@@ -216,15 +265,15 @@ pub(crate) fn fit_cascades(
     let anchor_depth = (anchor - cam.position).dot(forward);
     let cell_texels = (map_size / GRID).max(1);
     let mut cascades = Vec::with_capacity(count);
-    for (i, &to_light) in directions.iter().enumerate() {
-        let up = if to_light.y.abs() > 0.99 {
-            Vec3::Z
+    for (i, grid) in grids.iter_mut().enumerate() {
+        // A sliced cascade can wait for its turn unless the light cuts.
+        let to_light = if sliced_refresh.is_some_and(|slot| slot != i)
+            && grid.direction.dot(light) >= 0.5_f32.to_radians().cos()
+        {
+            grid.direction
         } else {
-            Vec3::Y
+            light
         };
-        let rotation = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, -to_light, up);
-        let bounds_top = rotation.transform_point3(bounds.0).z + bounds.1;
-        let anchor_ls = rotation.transform_point3(anchor);
         let shaded = splits[i + 1];
         // Half a cell wider than what it shades (the anchor is that far
         // from the snapped centre at most), and the edge.
@@ -232,7 +281,8 @@ pub(crate) fn fit_cascades(
         let radius = shaded / (1.0 - spare as f32 / map_size as f32);
         let texel = 2.0 * radius / map_size as f32;
         let cell = cell_texels as f32 * texel;
-        let c_ls = snap_cell(anchor_ls, cell, rotation, origin);
+        let (rotation, c_ls) = grid.fit(to_light, anchor, origin, cell, shaded);
+        let bounds_top = rotation.transform_point3(bounds.0).z + bounds.1;
         let above = (bounds_top - c_ls.z).max(radius);
         let top = c_ls.z + (above / cell).ceil() * cell + texel;
         let bottom = c_ls.z - radius;
@@ -311,6 +361,7 @@ pub(crate) struct FarView {
 /// (shading out to `near`) already reach the far side of `bounds`, or past
 /// [`FAR_REACH`].
 pub(crate) fn fit_far(
+    grid: &mut SunGrid,
     anchor: Vec3,
     to_light: Vec3,
     bounds: (Vec3, f32),
@@ -321,18 +372,12 @@ pub(crate) fn fit_far(
     if near >= FAR_REACH || (bounds.0 - anchor).length() + bounds.1 <= near {
         return None;
     }
-    let up = if to_light.y.abs() > 0.99 {
-        Vec3::Z
-    } else {
-        Vec3::Y
-    };
-    let rotation = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, -to_light, up);
     let cell_texels = (side / GRID).max(1);
     let spare = (cell_texels + 2 * EDGE).min(side / 2);
     let radius = FAR_REACH / (1.0 - spare as f32 / side as f32);
     let texel = 2.0 * radius / side as f32;
     let cell = cell_texels as f32 * texel;
-    let c_ls = snap_cell(rotation.transform_point3(anchor), cell, rotation, origin);
+    let (rotation, c_ls) = grid.fit(to_light, anchor, origin, cell, FAR_REACH);
     let bounds_top = rotation.transform_point3(bounds.0).z + bounds.1;
     let above = (bounds_top - c_ls.z).max(radius);
     let top = c_ls.z + (above / cell).ceil() * cell + texel;
@@ -353,4 +398,24 @@ pub(crate) fn fit_far(
         normal_offset: texel,
         depth_bias: texel / depth_range,
     })
+}
+
+#[test]
+fn turning_sun_keeps_the_distant_pivot_in_its_cell_across_an_origin_shift() {
+    let mut grid = SunGrid::default();
+    let anchor = Vec3::new(2027.5, 3.5, -1440.25);
+    let cell = 0.93;
+    let sun = crate::sun_at_hour(7.4, 25.0, 90.0);
+    let reach = 14.35;
+    let turned = crate::sun_at_hour(7.401, 25.0, 90.0);
+    let pivot = anchor + turned * reach;
+    let (view, centre) = grid.fit(sun, anchor, Vec3::ZERO, cell, reach);
+    let projected = view.transform_point3(anchor);
+    assert_eq!(centre, snap_cell(projected, cell, view, Vec3::ZERO));
+    let phase = (view.transform_point3(pivot) - centre).truncate();
+    let origin = Vec3::new(2048.0, 0.0, -1024.0);
+    let local = anchor - origin;
+    let (view, centre) = grid.fit(turned, local, origin, cell, reach);
+    let now = (view.transform_point3(pivot - origin) - centre).truncate();
+    assert!(now.distance(phase) < 0.0005);
 }

@@ -583,23 +583,13 @@ impl Pass for CascadePass {
                 }
             };
             fitted = bounds;
-            let directions = &mut r.shadows.cascade_directions[..count];
-            for (i, dir) in directions.iter_mut().enumerate() {
-                // A slow day/night cycle can share the previous direction
-                // until this layer's turn. A light cut refreshes immediately.
-                if !sliced
-                    || r.capturing
-                    || i == refresh
-                    || dir.dot(to_light) < 0.5_f32.to_radians().cos()
-                {
-                    *dir = to_light;
-                }
-            }
             shadow_fit::fit_cascades(
                 camera,
                 cam,
                 aspect,
-                directions,
+                &mut r.shadows.sun_grids[..count],
+                to_light,
+                (sliced && !r.capturing).then_some(refresh),
                 bounds,
                 light.max_shadow_distance,
                 shadow_size,
