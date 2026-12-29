@@ -51,6 +51,17 @@ fn district_buildings_cook_from_building_rules() {
                 .filter(|e| e.name.starts_with("north/town/building-"))
                 .collect();
             assert!(!houses.is_empty(), "no lot took a building");
+            // Its street, for what drives along it.
+            let id = og_cook::format::world_semantics_id("north/town");
+            let laid = bundle.read(&id).unwrap();
+            let laid = bundle.world_semantics(&id, &laid).unwrap();
+            let line: Vec<_> = laid
+                .stations_of(&laid.roads[0])
+                .iter()
+                .map(|s| [s.x, s.y, s.z, s.distance])
+                .collect();
+            assert_eq!((laid.roads.len(), laid.roads[0].width), (1, 4.0));
+            assert_eq!(line, [[0.0; 4], [0.0, 0.0, 24.0, 24.0]]);
             let storey = scene
                 .entities
                 .iter()
