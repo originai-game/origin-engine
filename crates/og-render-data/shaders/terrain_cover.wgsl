@@ -130,7 +130,8 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   if (OG_EXPOSE_SOIL && terrain.expose_soil > 0.0) {
     low = copies + blades * meadow_far(dist, cover_view.info.z);
   }
-  let grain = grad_noise2_deriv(at / 0.7, 0x9a3u) * (1.0 - smoothstep(0.3, 1.5, footprint));
+  var grain = vec3f(0.0);
+  if (!style_toon()) { grain = grad_noise2_deriv(at / 0.7, 0x9a3u) * (1.0 - smoothstep(0.3, 1.5, footprint)); }
   // Between the blades lie their own dead leaves and the soil, darker and
   // browner than the green tips the whole shows from afar. (Exposed soil has
   // blades and no cover drawn under them: `low` is less than `blades` there.)
@@ -145,7 +146,9 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   let green = smoothstep(0.0, 0.25, 1.0 - max(ground.r, ground.b) / max(ground.g, 1e-4));
   let bared = thatch * green * smoothstep(0.0, 0.08, blades);
   ground = mix(ground, luma(ground) * strewn, bared);
-  let sward = mix(c.ground.rgb, luma(c.ground.rgb) * strewn, thatch);
+  var sward = mix(c.ground.rgb, luma(c.ground.rgb) * strewn, thatch);
+  // A drawn sward's floor is its own green, deep between the blades.
+  if (style_toon()) { sward *= 1.0 - 0.4 * min(blades / max(low, 1e-6), 1.0) * (1.0 - meadow_far(dist, cover_view.info.z)); }
   // The blades' own mottles, on past where they end.
   var stand = vec3f(0.0);
   if (blades > 0.0 && cover_view.look.x > 0.0) { stand = sward_at(at, footprint); }
@@ -186,31 +189,37 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
       let wave = 1.0 - smoothstep(0.12, 0.4, footprint / WIND_WAVELENGTH);
       let steady = wind.dir.xy * wind.dir.z;
       let lay = mix(steady, wind_lean_analytic(wind, at), wave);
-      // Integrate along the local lay instead of rotating the whole
-      // texture when the wind turns. The two scales represent a tuft and
-      // its individual leaves. Their phase stays attached to the roots.
       let weight = blades * smoothstep(0.0, 0.55, handoff);
-      let axis = safe_normalize(vec3f(lay + 0.13 * grain.yz, 0.0), vec3f(0.8, -0.6, 0.0)).xy;
-      let tuft = grad_noise2_deriv(at * 5.0 + 0.55 * grain.yz, 0x7d3u);
-      let fine = 1.0 - smoothstep(0.045, 0.13, footprint);
-      var fibres = 0.0;
-      if (fine > 0.0) {
-        let q = at * 18.0 + 0.4 * tuft.yz;
-        fibres = (grad_noise2(q - axis, 0x172u) + 1.5 * grad_noise2(q, 0x172u)
-          + grad_noise2(q + axis, 0x172u)) * (0.52 * fine);
-      }
-      let relief = tuft.yz - axis * dot(tuft.yz, axis);
-      let visible = 1.0 - smoothstep(0.12, 0.42, footprint);
-      // Taller stands catch a low sun and shade what lies behind them.
-      o.slope = weight * (0.12 * visible * relief + 0.32 * lay + 0.45 * stand.yz) * max(n.y, 0.0);
       let exposed = meadow_sheen(length(lay) - wind.dir.z);
-      let marks = 0.55 * fibres + 0.32 * visible * tuft.x - 0.16 * grain.x;
-      o.albedo += c.ground.rgb * (weight * (marks + exposed));
+      if (style_toon()) {
+        // Drawn, it keeps the gusts alone.
+        o.albedo += c.ground.rgb * (weight * exposed);
+      } else {
+        // Integrate along the local lay instead of rotating the whole
+        // texture when the wind turns. The two scales represent a tuft and
+        // its individual leaves. Their phase stays attached to the roots.
+        let axis = safe_normalize(vec3f(lay + 0.13 * grain.yz, 0.0), vec3f(0.8, -0.6, 0.0)).xy;
+        let tuft = grad_noise2_deriv(at * 5.0 + 0.55 * grain.yz, 0x7d3u);
+        let fine = 1.0 - smoothstep(0.045, 0.13, footprint);
+        var fibres = 0.0;
+        if (fine > 0.0) {
+          let q = at * 18.0 + 0.4 * tuft.yz;
+          fibres = (grad_noise2(q - axis, 0x172u) + 1.5 * grad_noise2(q, 0x172u)
+            + grad_noise2(q + axis, 0x172u)) * (0.52 * fine);
+        }
+        let relief = tuft.yz - axis * dot(tuft.yz, axis);
+        let visible = 1.0 - smoothstep(0.12, 0.42, footprint);
+        // Taller stands catch a low sun and shade what lies behind them.
+        o.slope = weight * (0.12 * visible * relief + 0.32 * lay + 0.45 * stand.yz) * max(n.y, 0.0);
+        let marks = 0.55 * fibres + 0.32 * visible * tuft.x - 0.16 * grain.x;
+        o.albedo += c.ground.rgb * (weight * (marks + exposed));
+      }
       // The unresolved tips still transmit low sunlight on a level slope.
       o.through += foliage_tint(c.ground.rgb) * (0.06 * weight * meadow_rim(v, l) * foliage_lobe(v, l));
     }
     let visible_depth = meadow_depth(depth, depth, handoff);
-    o.light.x -= blades * (1.0 - meadow_sun(visible_depth, l.y, handoff));
+    // Under a toon style the sward is one lit surface, as its blades are.
+    if (!style_toon()) { o.light.x -= blades * (1.0 - meadow_sun(visible_depth, l.y, handoff)); }
     o.blades = vec2f(blades, blades * meadow_sky(visible_depth, handoff));
   }
   o.slope += lying.slope * mix(bared, thatch, low);
