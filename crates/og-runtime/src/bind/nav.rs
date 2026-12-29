@@ -102,6 +102,10 @@ pub(crate) fn same_mesh(world: u32, a: u64, b: u64) -> bool {
     a == b || sibling_handles(world, a).contains(&b)
 }
 
+pub fn og_nav_same_mesh(world: u32, a: f64, b: f64) -> bool {
+    same_mesh(world, handle(a), handle(b))
+}
+
 /// Records `h` as a loaded profile handle of cooked navmesh `asset_id` so dynamic
 /// edits (`setObstacle`, `carve`, `setArea`, `setLink`, `setLinkOpen`) synchronize
 /// automatically across sibling profiles.
