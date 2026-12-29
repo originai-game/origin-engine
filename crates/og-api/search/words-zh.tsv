@@ -103,6 +103,27 @@
 击退	knockback
 死亡	death
 复活	revive respawn
+重生	respawn
+重生点	respawn point checkpoint
+遭遇战	encounter wave
+波次	wave
+一波	wave
+刷怪	spawn enemy wave
+刷怪点	enemy spawn point
+刷新点	spawn point
+刷出	spawn
+出生点	player start spawn point
+清场	eliminate clear encounter
+消灭	eliminate enemies
+守住	hold objective
+守点	hold objective
+据点	capture point objective
+护送	escort objective
+存活	survive
+胜负	victory defeat
+胜利	victory win
+失败	defeat lose
+动态难度	dynamic difficulty pacing
 子弹	bullet projectile
 射击	shoot
 枪	gun weapon
@@ -490,6 +511,8 @@
 拾取	pickup
 商店	shop
 任务	quest
+目标	goal objective target
+检查点	checkpoint
 剧情	story
 选项	choice option
 设置	settings
