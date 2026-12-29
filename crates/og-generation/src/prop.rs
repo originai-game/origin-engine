@@ -25,6 +25,7 @@ same!(kind: wire::PropKind => Kind {
     Crate Barrel Bucket Basket Sack Jar Bottle Plate Bowl Mug Jug Pot Pan Book Candlestick Lamp
     FloorLamp Pendant Chandelier Lantern Sconce Stove Hearth Rug Mirror StreetLamp Sign Signpost
     NoticeBoard Stall Fence Gate Bollard Well Cart Bin Mailbox Planter Hydrant Trough Ladder
+    Sedan Hatchback Van Truck
 });
 same!(make: wire::PropMake => Make { Rustic Country Classic Industrial Modern });
 same!(goods: wire::PropGoods => Goods { Mixed Books Jars Bottles Crockery Boxes Produce });
@@ -32,12 +33,12 @@ same!(fill: wire::PropFill => Fill { Open Door Doors Glass Drawer Panel });
 same!(stuff: wire::PropStuff => Stuff {
     Pine Oak Walnut Mahogany Weathered Painted Iron Steel Brass Copper Enamel Lacquer Stone Marble
     Concrete Brick Ceramic Clay Glass Mirror Leather Cloth Canvas Wicker Rope Rubber Plastic Paper
-    Light
+    Light Coachwork Tinted
 });
 same!(stuff_out: Stuff => wire::PropStuff {
     Pine Oak Walnut Mahogany Weathered Painted Iron Steel Brass Copper Enamel Lacquer Stone Marble
     Concrete Brick Ceramic Clay Glass Mirror Leather Cloth Canvas Wicker Rope Rubber Plastic Paper
-    Light
+    Light Coachwork Tinted
 });
 same!(purpose: Use => wire::PropUse { Sit Lie Put Hold Stand Emit Mount });
 
@@ -157,6 +158,8 @@ pub struct StuffLook {
     /// Light it gives off, times its colour.
     pub glow: f64,
     pub clearcoat: f64,
+    /// Sprayed lacquer: StandardMaterialDesc.carPaint, whose finish it then has.
+    pub car_paint: f64,
     /// Its texture: the pattern, one repeat in metres and its relief.
     pub texture: Option<(SurfacePattern, Vec2, f32)>,
     /// How knotty wood is; 1 for all else.
@@ -199,6 +202,7 @@ pub fn stuff_look(s: Stuff) -> StuffLook {
         opacity: 1.0,
         glow: 0.0,
         clearcoat: 0.0,
+        car_paint: 0.0,
         texture: None,
         knots: 1.0,
     };
@@ -307,6 +311,15 @@ pub fn stuff_look(s: Stuff) -> StuffLook {
         Stuff::Rubber => look(0.028, 0.028, 0.028, 0.8, 0.0),
         Stuff::Plastic => look(1.0, 1.0, 1.0, 0.45, 0.0),
         Stuff::Paper => look(1.0, 1.0, 1.0, 0.9, 0.0),
+        Stuff::Coachwork => StuffLook {
+            clearcoat: 1.0,
+            car_paint: 1.0,
+            ..look(1.0, 1.0, 1.0, 0.4, 0.5)
+        },
+        Stuff::Tinted => StuffLook {
+            opacity: 0.6,
+            ..look(1.0, 1.0, 1.0, 0.04, 0.0)
+        },
         Stuff::Light => StuffLook {
             glow: 0.6,
             ..look(1.0, 1.0, 1.0, 0.6, 0.0)
@@ -362,6 +375,7 @@ pub fn og_procgen_prop(desc: Option<&[u8]>) -> Result<wire::PropResult, String> 
                     roughness: l.roughness as f32,
                     metalness: l.metalness as f32,
                     opacity: l.opacity as f32,
+                    car_paint: l.car_paint as f32,
                     emissive: color((c * l.glow).as_vec3()),
                 }
             })
@@ -375,6 +389,7 @@ pub fn og_procgen_prop(desc: Option<&[u8]>) -> Result<wire::PropResult, String> 
                 pivot: v.pivot.as_vec3(),
                 axis: v.axis.as_vec3(),
                 reach: v.reach,
+                like: on(v.like),
             })
             .collect(),
         spots: m
@@ -425,5 +440,10 @@ pub fn og_procgen_prop(desc: Option<&[u8]>) -> Result<wire::PropResult, String> 
         height: m.size.y,
         up: m.up,
         front: m.front,
+        wheels: m.wheels.map(|w| wire::PropWheels {
+            wheel_base: w.base,
+            track: w.track,
+            radius: w.radius,
+        }),
     })
 }

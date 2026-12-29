@@ -1,5 +1,5 @@
-//! Props: furniture, household things and what stands in a street, each made
-//! from a few numbers as a joiner or a smith would make it. A prop faces +z
+//! Props: furniture, household things, what stands in a street and what drives
+//! along it, each made from a few numbers as a joiner or a smith would make it. A prop faces +z
 //! and stands on y = 0 about the middle of its footprint; one that hangs
 //! from a ceiling hangs down from y = 0.
 //!
@@ -22,6 +22,7 @@ mod street;
 pub mod stuff;
 mod support;
 mod tables;
+mod vehicles;
 mod vessels;
 
 use super::Mesh;
@@ -109,6 +110,10 @@ mod list {
         Hydrant: 0.32 0.78 0.32,
         Trough: 1.5 0.5 0.5,
         Ladder: 0.45 2.6 0.09,
+        Sedan: 1.8 1.45 4.6,
+        Hatchback: 1.75 1.49 4.0,
+        Van: 1.95 2.1 5.1,
+        Truck: 2.1 2.6 6.4,
     }
 }
 pub use list::Kind;
@@ -310,6 +315,19 @@ pub struct Move {
     pub pivot: DVec3,
     pub axis: DVec3,
     pub reach: f64,
+    /// It has no parts of its own: they are those of this move, about its
+    /// own pivot.
+    pub like: Option<usize>,
+}
+
+/// What a vehicle stands on: four wheels about its middle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wheels {
+    /// From axle to axle.
+    pub base: f64,
+    /// Between the middles of a pair.
+    pub track: f64,
+    pub radius: f64,
 }
 
 /// What a spot is for.
@@ -388,6 +406,7 @@ pub struct Made {
     pub front: f64,
     /// Its foot's usual height over the floor, or its top's under the ceiling.
     pub up: f64,
+    pub wheels: Option<Wheels>,
 }
 
 /// One prop at work: what is asked for and what it is made with.
@@ -400,6 +419,7 @@ pub(crate) struct Work<'a> {
     pub finishes: Vec<Finish>,
     pub front: f64,
     pub up: f64,
+    pub wheels: Option<Wheels>,
 }
 
 impl Work<'_> {
@@ -511,6 +531,7 @@ pub fn prop(d: &Prop) -> Result<Made, String> {
         finishes: Vec::new(),
         front: 0.0,
         up: 0.0,
+        wheels: None,
     };
     let usual = d.kind.size();
     for i in 0..3 {
@@ -543,6 +564,7 @@ pub fn prop(d: &Prop) -> Result<Made, String> {
         Book | Stove | Hearth | Rug | Mirror => household::household(&mut w),
         Sign | Signpost | NoticeBoard | Stall | Fence | Gate | Bollard | Well | Cart | Bin
         | Mailbox | Planter | Hydrant | Trough | Ladder => street::street(&mut w),
+        Sedan | Hatchback | Van | Truck => vehicles::vehicle(&mut w),
     }
     finish(w)
 }
@@ -615,6 +637,7 @@ pub(crate) fn finish(mut w: Work<'_>) -> Result<Made, String> {
         size: w.size,
         front: w.front,
         up: w.up,
+        wheels: w.wheels,
     })
 }
 
