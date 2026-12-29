@@ -63,13 +63,22 @@ pub(super) fn add(
         add(area, &|p| inside(&r.polygon, p, BODY));
     }
     let [x, z] = w.size.map(|s| s / 2.0);
-    let (off, deep) = (YARD / 2.0, YARD - 2.0 * MARGIN);
+    let [side, back] = w.yard;
+    let across = side - 2.0 * MARGIN;
     let yards = [
-        (0.0, -z - off, 2.0 * (x + YARD - MARGIN), deep),
-        (-x - off, 0.0, deep, 2.0 * z),
-        (x + off, 0.0, deep, 2.0 * z),
+        (
+            0.0,
+            -z - back / 2.0,
+            2.0 * (x + side - MARGIN),
+            back - 2.0 * MARGIN,
+        ),
+        (-x - side / 2.0, 0.0, across, 2.0 * z),
+        (x + side / 2.0, 0.0, across, 2.0 * z),
     ];
     for (n, (x, z, wide, long)) in (1..).zip(yards) {
+        if wide.min(long) < 2.0 * BODY {
+            continue;
+        }
         let area = Area {
             id: format!("spawn-yard-{n}"),
             what: format!("the yard's spawn area {n}"),

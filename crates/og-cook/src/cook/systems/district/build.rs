@@ -721,9 +721,8 @@ pub(super) fn build(
                 placed.push(texts::cell(
                     &base,
                     &scene_id,
-                    centre(*c),
-                    s,
-                    cell.top + 10.0,
+                    (centre(*c), DQuat::IDENTITY),
+                    DVec3::new(s, 2.0 * (cell.top + 10.0), s),
                     cells_desc.load,
                 ));
             }

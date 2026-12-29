@@ -3,7 +3,7 @@
 //! purpose. All of it is a building's own desc, so nothing here is a second
 //! generator.
 use super::kit::Kit;
-use crate::cook::source_schemas::world::place::{Make, PlaceInput, Purpose, Use};
+use crate::cook::source_schemas::world::place::{Building, Make, Purpose, Use};
 use og_core::hash;
 use og_shape::generators::building::{Role, Room};
 use serde_json::{Value, json};
@@ -16,6 +16,8 @@ const BEAM: f64 = 0.16;
 /// A place asked for, with what its use fills in.
 pub(super) struct Wanted {
     pub size: [f64; 2],
+    /// Metres of ground at its sides and behind it.
+    pub yard: [f64; 2],
     pub storeys: usize,
     /// The ground floor's rooms: what each is for and its share.
     pub ground: Vec<(Purpose, f64)>,
@@ -25,9 +27,13 @@ pub(super) struct Wanted {
     pub make: Make,
 }
 
-pub(super) fn wanted(d: &PlaceInput) -> Wanted {
+/// A use's size, storeys and ground floor when nothing is said of them.
+type Usual = ([f64; 2], u32, &'static [(Purpose, f64)]);
+
+/// None: a street, which is no building.
+pub(super) fn usual(of: Use) -> Option<Usual> {
     use Purpose::*;
-    let (size, storeys, ground): (_, _, &[(Purpose, f64)]) = match d.r#use {
+    Some(match of {
         Use::Tavern => (
             [14.0, 10.0],
             2,
@@ -35,8 +41,13 @@ pub(super) fn wanted(d: &PlaceInput) -> Wanted {
         ),
         Use::House => ([10.0, 8.0], 2, &[(Living, 2.0), (Kitchen, 1.2)]),
         Use::Shop => ([9.0, 8.0], 1, &[(Shop, 2.6), (Store, 1.0)]),
-    };
-    let size = d.size.unwrap_or(size);
+        Use::Street => return None,
+    })
+}
+
+/// The building `d`, `size` metres, with `yard` about it.
+pub(super) fn wanted(d: &Building, size: [f64; 2], yard: [f64; 2]) -> Wanted {
+    let (_, storeys, ground) = usual(d.r#use).expect("a building's use");
     let ground = match &d.rooms {
         Some(own) => own
             .iter()
@@ -46,13 +57,14 @@ pub(super) fn wanted(d: &PlaceInput) -> Wanted {
     };
     Wanted {
         size,
+        yard,
         storeys: d.storeys.unwrap_or(storeys) as usize,
         ground,
         upper: ((floor(size) / 16.0) as usize).clamp(2, 7),
         density: d.density.unwrap_or(0.8),
         make: d.make.unwrap_or(match d.r#use {
             Use::Tavern => Make::Rustic,
-            Use::House | Use::Shop => Make::Country,
+            Use::House | Use::Shop | Use::Street => Make::Country,
         }),
     }
 }

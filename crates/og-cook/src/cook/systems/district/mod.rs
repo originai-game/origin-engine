@@ -236,6 +236,39 @@ fn models(
         .collect()
 }
 
+/// The sources of a district's or place's sub-scenes, `content`'s own.
+fn scenes(
+    root: &Path,
+    content: &crate::cook::source_content::Content,
+    records: &std::sync::Arc<BTreeMap<String, crate::cook::source_records::PackedRecord>>,
+    made: Vec<(
+        String,
+        crate::cook::source_schemas::world::scene::SceneInput,
+    )>,
+) -> Result<Vec<Source>, String> {
+    (made.into_iter())
+        .map(|(rel, input)| {
+            let mut doc = scene::Document::scene(input);
+            doc.locate(content);
+            doc.records = records.clone();
+            let bytes = serde_json::to_vec(&doc).map_err(|e| e.to_string())?;
+            let mut source = Source::made(root, rel, &scene::SCENE, bytes);
+            source.scene = Some(std::sync::Arc::new(doc));
+            Ok(source)
+        })
+        .collect()
+}
+
+/// The source of `rel`'s `#semantics`; none without a street.
+fn streets(root: &Path, rel: &str, lines: &terrain::Lines) -> Result<Option<Source>, String> {
+    if lines.is_empty() {
+        return Ok(None);
+    }
+    let bytes = serde_json::to_vec(lines).map_err(|e| e.to_string())?;
+    let rel = format::world_semantics_id(rel);
+    Ok(Some(Source::made(root, rel, &STREETS, bytes)))
+}
+
 /// The source of a model of props, from its `file.model` input, in the style's
 /// `form`.
 fn prop(
@@ -326,28 +359,10 @@ pub(crate) fn expand(
         s.kind = &scene::SCENE;
         // Generated glTF URIs are rooted at the captured material
         // library's assets/. There is no authored model file to re-read.
-        let made = |rel: String, kind: Kind, bytes: Vec<u8>| Source::made(root, rel, kind, bytes);
-        for (rel, input) in out.scenes {
-            let mut doc = scene::Document::scene(input);
-            doc.locate(content);
-            doc.records = packed.clone();
-            let mut source = made(
-                rel,
-                &scene::SCENE,
-                serde_json::to_vec(&doc).map_err(|e| e.to_string())?,
-            );
-            source.scene = Some(std::sync::Arc::new(doc));
-            extra.push(source);
-        }
+        extra.extend(scenes(root, content, &packed, out.scenes)?);
         let relief = d.terrain.as_ref().map(|on| &reliefs[&on.id]);
         let lines = terrain::lines(&plan, relief);
-        if !lines.is_empty() {
-            extra.push(made(
-                format::world_semantics_id(&s.rel),
-                &STREETS,
-                serde_json::to_vec(&lines).map_err(|e| e.to_string())?,
-            ));
-        }
+        extra.extend(streets(root, &s.rel, &lines)?);
         extra.extend(models(root, out.models, images));
     }
     for s in sources.iter_mut() {
@@ -398,6 +413,8 @@ pub(crate) fn expand(
         nav.navmesh = Some(navmesh::Prepared::new(nav.input()?, at).reaching(out.reach));
         extra.push(nav);
         extra.push(declared("spots", &super::table::TABLE, &out.spots)?);
+        extra.extend(scenes(root, content, &packed, out.scenes)?);
+        extra.extend(streets(root, &s.rel, &out.streets)?);
         extra.extend(models(root, out.models, images));
         for (rel, input) in out.props {
             extra.push(prop(root, rel, input, form).map_err(|e| located(&s.rel, e))?);

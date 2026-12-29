@@ -256,6 +256,19 @@ static SPECS: &[Spec] = &[
     spec("jug", 1, false, r#"{"kind":"jug"}"#),
     spec("bottle", 2, false, r#"{"kind":"bottle"}"#),
     spec("pot", 1, false, r#"{"kind":"pot"}"#),
+    // What stands along a street.
+    spec("streetlamp", 1, true, r#"{"kind":"streetLamp"}"#),
+    used(
+        spec(
+            "seat",
+            1,
+            true,
+            r#"{"kind":"bench","size":{"x":1.6,"y":0.85,"z":0.5},"back":{"shape":"ladder"}}"#,
+        ),
+        "seat",
+        ["meet", "", "sit"],
+    ),
+    spec("sign", 1, false, r#"{"kind":"sign"}"#),
 ];
 
 /// The names of all things, for one that is none.
@@ -276,7 +289,12 @@ fn yaw(q: DQuat) -> f64 {
 }
 
 impl Thing {
-    fn new(s: &'static Spec, nth: u32, make: Make, seed: u32, full: f64) -> Result<Self, String> {
+    fn new(
+        s: &'static Spec,
+        nth: u32,
+        (make, seed, full): (Make, u32, f64),
+        tag: &str,
+    ) -> Result<Self, String> {
         let mut desc: Value = serde_json::from_str(s.desc).map_err(|e| e.to_string())?;
         desc["make"] = json!(format!("{make:?}").to_lowercase());
         desc["seed"] = json!(seed.wrapping_mul(31).wrapping_add(nth * 7 + 1) % 9973);
@@ -307,8 +325,8 @@ impl Thing {
         Ok(Thing {
             name: s.name,
             model: match nth {
-                0 => s.name.into(),
-                n => format!("{}-{}", s.name, n + 1),
+                0 => format!("{tag}{}", s.name),
+                n => format!("{tag}{}-{}", s.name, n + 1),
             },
             made,
             front,
@@ -359,11 +377,12 @@ impl Thing {
 pub(super) struct Kit(pub Vec<Thing>);
 
 impl Kit {
-    pub fn new(make: Make, seed: u32, density: f64) -> Result<Self, String> {
-        let full = 0.35 + 0.6 * density;
+    /// `tag` begins its models' names, where a place has several kits.
+    pub fn new(make: Make, seed: u32, density: f64, tag: &str) -> Result<Self, String> {
+        let how = (make, seed, 0.35 + 0.6 * density);
         SPECS
             .iter()
-            .flat_map(|s| (0..s.unlike).map(move |n| Thing::new(s, n, make, seed, full)))
+            .flat_map(|s| (0..s.unlike).map(move |n| Thing::new(s, n, how, tag)))
             .collect::<Result<_, _>>()
             .map(Kit)
     }
