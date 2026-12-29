@@ -868,7 +868,7 @@ impl NavMesh {
             }
             let n = poly.vert_count as usize;
             let d = b - a;
-            let mut exit: Option<(bool, f32, f32, usize)> = None;
+            let mut exit: Option<(bool, f32, usize, PolyRef)> = None;
             for e in 0..n {
                 let p = Self::xz(tile.verts[poly.verts[e] as usize]);
                 let q = Self::xz(tile.verts[poly.verts[(e + 1) % n] as usize]);
@@ -892,17 +892,25 @@ impl NavMesh {
                     0.0
                 };
                 let on = (-1e-4..=1.0 + 1e-4).contains(&s);
+                let link = self.edge_target(ti, tile, poly, e, s);
                 let better = match exit {
                     None => true,
-                    Some((bon, bt, _, _)) => (on && !bon) || (on == bon && t < bt),
+                    Some((bon, ..)) if on != bon => on,
+                    // Where a wall ends at a way through, the way through.
+                    Some((_, bt, _, blink))
+                        if (link == NONE) != (blink == NONE)
+                            && (t - bt).abs() * d.length() < 1e-4 =>
+                    {
+                        link != NONE
+                    }
+                    Some((_, bt, ..)) => t < bt,
                 };
                 if better {
-                    exit = Some((on, t, s, e));
+                    exit = Some((on, t, e, link));
                 }
             }
-            let Some((_, t, s, e)) = exit else { break };
+            let Some((_, t, e, link)) = exit else { break };
             let hit = a + d * t;
-            let link = self.edge_target(ti, tile, poly, e, s);
             if link != NONE && link != prev {
                 prev = cur;
                 cur = link;

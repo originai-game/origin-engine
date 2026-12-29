@@ -90,8 +90,8 @@ pub fn ai_hash() -> u64 {
     const TICKS: u32 = 300;
     const DT: f32 = 1.0 / 60.0;
     let walls = [
-        (Vec2::new(-1.5, -0.35), Vec2::new(1.5, -0.35)),
-        (Vec2::new(-1.5, 0.35), Vec2::new(1.5, 0.35)),
+        orca::Wall::Segment(Vec2::new(-1.5, -0.35), Vec2::new(1.5, -0.35)),
+        orca::Wall::Segment(Vec2::new(-1.5, 0.35), Vec2::new(1.5, 0.35)),
     ];
     let mut pos = Vec::with_capacity(AGENTS);
     let mut goal = Vec::with_capacity(AGENTS);
