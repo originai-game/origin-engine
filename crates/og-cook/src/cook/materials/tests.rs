@@ -78,3 +78,38 @@ fn a_wall_that_names_only_its_colour_is_plaster() {
         assert!(made(aged).unwrap_err().contains("wear"));
     }
 }
+
+/// A pattern brings every map, at the size it repeats at, and stands beside
+/// no other source of them.
+#[test]
+fn a_material_of_a_pattern_wears_its_maps_at_their_real_size() {
+    use crate::cook::source_schemas::world::materials::MaterialsInput;
+    let made = |fields: serde_json::Value| {
+        let mut one = serde_json::json!({
+            "name": "deck", "labels": ["floor"], "surface": {},
+            "pattern": {"pattern": "boards", "side": 64, "size": {"x": 1.2, "y": 2.5}},
+        });
+        for (k, v) in fields.as_object().unwrap() {
+            one[k] = v.clone();
+        }
+        let input = serde_json::json!({ "materials": [one] });
+        declaration(MaterialsInput::schema().decode(input).unwrap()).map(|mut m| m.remove(0))
+    };
+    let m = made(serde_json::json!({})).unwrap();
+    assert!((m.tile[0] - 1.2).abs() < 1e-6 && m.tile[1] == 2.5);
+    let f = &m.fields;
+    for path in [&f.map, &f.normal_map, &f.metalness_map, &f.ao_map] {
+        let bytes = pattern::image(path.as_deref().unwrap(), &m).unwrap();
+        assert_eq!(crate::cook::surface::pack_size(&bytes), Some((64, 64)));
+    }
+    for (other, why) in [
+        (
+            serde_json::json!({"surface": {"map": "a.png"}}),
+            "every map",
+        ),
+        (serde_json::json!({"brief": "oak"}), "every map"),
+        (serde_json::json!({"tile": [1, 1]}), "size"),
+    ] {
+        assert!(made(other).unwrap_err().contains(why), "{why}");
+    }
+}

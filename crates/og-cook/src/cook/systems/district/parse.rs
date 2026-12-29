@@ -254,6 +254,8 @@ pub(crate) struct Material {
     pub roughness_range: Option<[f64; 2]>,
     /// Cavity darkening strength and sampling radius in texels.
     pub occlusion: Option<[f64; 2]>,
+    /// What makes its maps, when they are no images of the author's.
+    pub pattern: Option<og_api::wire::SurfaceDesc>,
     /// Native glTF surface fields; maps name asset ids.
     pub fields: crate::cook::source_schemas::world::materials::Material,
 }

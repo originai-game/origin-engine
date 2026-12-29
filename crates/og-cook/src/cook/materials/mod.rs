@@ -15,6 +15,7 @@
 
 use crate::cook::conform_core::materials::maps;
 
+pub(crate) mod pattern;
 pub(crate) mod plaster;
 #[cfg(test)]
 mod tests;
@@ -66,6 +67,7 @@ pub(crate) fn declaration(
             {
                 super::source_path::relative(path).map_err(|e| format!("{path}: {e}"))?;
             }
+            let pattern = pattern::wear(&mut m)?;
             let render = m.brief.is_none()
                 && m.generate.is_none()
                 && plaster::covers(&m.labels, &m.surface);
@@ -80,6 +82,7 @@ pub(crate) fn declaration(
             }
             Ok(Material {
                 name: m.name,
+                pattern,
                 labels: m.labels,
                 weight: m.weight.unwrap_or(1.0),
                 tile: m.tile.unwrap_or([1.0; 2]),
