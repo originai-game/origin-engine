@@ -4,13 +4,18 @@ use super::*;
 
 impl PostPasses {
     /// The post uniform's exposure row (`Post.exposure` in post.wgsl: the
-    /// manual EV, the mode, the metered range), which the flare passes and
+    /// manual EV or the auto one's compensation, the mode, the metered range), which the flare passes and
     /// TAA read as well. Auto exposure always reads the adapted exposure
     /// (exposure.wgsl, at once at adaptation speed 0).
     pub fn exposure_rows(exposure: Exposure) -> [f32; 4] {
         match exposure {
             Exposure::Manual { ev } => [ev, 0.0, 0.0, 0.0],
-            Exposure::Auto { min_ev, max_ev, .. } => [0.0, 1.0, min_ev, max_ev.max(min_ev)],
+            Exposure::Auto {
+                compensation,
+                min_ev,
+                max_ev,
+                ..
+            } => [compensation, 1.0, min_ev, max_ev.max(min_ev)],
         }
     }
 
