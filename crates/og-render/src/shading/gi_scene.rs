@@ -14,7 +14,7 @@
 //! - The top level is over the instances (each its world-to-local
 //!   transform, its level's root, and its material's albedo, leaf
 //!   transmission and emission), in two trees: one kept over what stands,
-//!   one built every frame over what does not (top.rs).
+//!   one refitted over what moves (top.rs).
 //!
 //! The buffer is `[bottom levels and the standing tree][the rest of the top
 //! level]`. Each bottom level, and the standing tree, keeps its own slot of
@@ -126,6 +126,23 @@ struct Node {
 struct Bvh {
     nodes: Vec<Node>,
     order: Vec<u32>,
+}
+
+/// Refit leaves in tree order, then their parents. Children always follow
+/// their parent in the node array, so one backwards pass suffices.
+fn refit(nodes: &mut [Node], leaf: impl Fn(&mut Aabb, Range<usize>)) {
+    for i in (0..nodes.len()).rev() {
+        let Node { link, count, .. } = nodes[i];
+        let link = link as usize;
+        let mut bounds = Aabb::EMPTY;
+        if count > 0 {
+            leaf(&mut bounds, link..link + count as usize);
+        } else if link > i {
+            bounds.union(&nodes[link].bounds);
+            bounds.union(&nodes[link + 1].bounds);
+        }
+        nodes[i].bounds = bounds;
+    }
 }
 
 /// Builds a hierarchy over items with these bounds, with at most `leaf`
@@ -465,21 +482,11 @@ impl Level {
         let mut bvh = self.bvh.clone();
         let triangles: Vec<[Vec4; 3]> =
             (bvh.order.iter()).map(|&i| triangles[i as usize]).collect();
-        // Children stand after their parent.
-        for i in (0..bvh.nodes.len()).rev() {
-            let Node { link, count, .. } = bvh.nodes[i];
-            let (link, count) = (link as usize, count as usize);
-            let mut bounds = Aabb::EMPTY;
-            if count > 0 {
-                for p in triangles[link..link + count].iter().flatten() {
-                    bounds.grow(p.truncate());
-                }
-            } else if link > i {
-                bounds.union(&bvh.nodes[link].bounds);
-                bounds.union(&bvh.nodes[link + 1].bounds);
+        refit(&mut bvh.nodes, |bounds, range| {
+            for p in triangles[range].iter().flatten() {
+                bounds.grow(p.truncate());
             }
-            bvh.nodes[i].bounds = bounds;
-        }
+        });
         Level {
             outline: outline(&triangles),
             bvh,
