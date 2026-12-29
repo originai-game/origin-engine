@@ -46,7 +46,7 @@ fn crowd_velocity(
     // Recast navmesh borders are already eroded by `mesh.meta.params.agent_radius`:
     // subtracting it avoids double-counting wall clearance in narrow doorways.
     let wall_radius = match mesh {
-        Some((m, _, _)) => (radius - m.meta.params.agent_radius).max(0.05),
+        Some((m, _, _)) => (radius - m.meta.params.agent_radius).max(0.0),
         None => radius,
     };
     let vertical_limit = mesh.map_or(2.0, |(m, _, _)| m.meta.params.agent_height.max(1.5));
@@ -145,12 +145,12 @@ fn crowd_velocity(
     } else {
         preferred
     };
-    let walls: Vec<(Vec2, Vec2)> = match mesh {
+    let walls: Vec<crate::steer::orca::Wall> = match mesh {
         Some((m, poly, k)) if c.obstacle_horizon > 0.0 => m
             .walls_near(poly, row.pos - k, wall_radius + c.obstacle_horizon * speed)
             .into_iter()
             .map(|(a, b)| {
-                (
+                crate::steer::orca::Wall::Edge(
                     plane.to_plane(og_core::math::offset(a, k)),
                     plane.to_plane(og_core::math::offset(b, k)),
                 )
@@ -393,7 +393,7 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                     match st {
                         SlicedStatus::InProgress => {
                             sliced.insert(key, (q_nav, q));
-                            ps.age += 1;
+                            ps.age = ps.age.saturating_add(1);
                             next_cursor = (i + 1) % n_rows;
                             continue;
                         }
@@ -441,7 +441,7 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                     }
                 } else {
                     sliced.insert(key, (q_nav, q));
-                    ps.age += 1;
+                    ps.age = ps.age.saturating_add(1);
                     continue;
                 }
             }
@@ -464,7 +464,7 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                 let filter = row.filter.map(|f| f.filter()).unwrap_or_default();
                 if let Some(Nav::Mesh(m)) = nav {
                     if node_budget == 0 {
-                        ps.age += 1;
+                        ps.age = ps.age.saturating_add(1);
                         continue;
                     }
                     budget -= 1;
@@ -511,7 +511,7 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                                 match st {
                                     SlicedStatus::InProgress => {
                                         sliced.insert(key, (agent.nav, q));
-                                        ps.age += 1;
+                                        ps.age = ps.age.saturating_add(1);
                                         next_cursor = (i + 1) % n_rows;
                                         continue;
                                     }
@@ -604,10 +604,10 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                 planned_this_tick[i] = true;
                 next_cursor = (i + 1) % n_rows;
             } else {
-                ps.age += 1;
+                ps.age = ps.age.saturating_add(1);
             }
         } else {
-            ps.age += 1;
+            ps.age = ps.age.saturating_add(1);
         }
     }
     *plan_cursor = next_cursor as u32;
