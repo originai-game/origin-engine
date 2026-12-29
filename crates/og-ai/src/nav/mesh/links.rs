@@ -46,7 +46,7 @@ pub struct Link {
     pub bidirectional: bool,
     /// What crossing costs a path, in metres; 0 is the link's length.
     pub cost: f32,
-    /// A closed link is never planned across (a shut door).
+    /// A closed link is never planned across (a shut door, but by [`Filter::doors`]).
     pub open: bool,
     /// Seconds a crossing takes; 0 is the kind's own (by the agent's speed; a teleport is instant).
     pub duration: f32,
@@ -57,6 +57,11 @@ pub struct Link {
 }
 
 impl Link {
+    /// Whether a path through `filter` may cross it.
+    pub(in crate::nav::mesh) fn passes(&self, filter: &Filter) -> bool {
+        (self.open || filter.doors && self.kind == LinkKind::Door) && !filter.excludes(self.area)
+    }
+
     /// What crossing costs a path.
     pub fn path_cost(&self) -> f32 {
         if self.cost > 0.0 {
@@ -161,7 +166,7 @@ impl NavMesh {
             }
         }
         self.resolve_links();
-        self.version += 1;
+        self.edited();
         self.link_ends.contains_key(&id)
     }
 
@@ -172,7 +177,11 @@ impl NavMesh {
         };
         if l.open != open {
             l.open = open;
-            self.version += 1;
+            if l.kind == LinkKind::Door {
+                self.version += 1;
+            } else {
+                self.edited();
+            }
         }
         true
     }
@@ -191,7 +200,7 @@ impl NavMesh {
         if want != self.links {
             self.links = want;
             self.resolve_links();
-            self.version += 1;
+            self.edited();
         }
     }
 
