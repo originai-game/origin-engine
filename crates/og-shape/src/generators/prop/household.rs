@@ -305,6 +305,7 @@ fn stove(w: &mut Work<'_>, a: At, size: DVec3, half: DVec2) {
             DVec3::new(2.0 * r, 0.35, 2.0 * r),
         );
     }
+    let leaves = w.m.solids.len();
     let face = half.y - 0.032;
     let door = |w: &mut Work<'_>, name: &str, x: f64, y: f64, d: DVec2, down: bool| {
         let (pivot, axis) = if down {
@@ -477,7 +478,7 @@ fn stove(w: &mut Work<'_>, a: At, size: DVec3, half: DVec2) {
             );
         }
     }
-    w.m.solid(a.go(0.0, size.y / 2.0, 0.0), size.x, size.y, size.z);
+    w.m.shell(a.go(0.0, size.y / 2.0, 0.0), size, leaves);
     w.m.spot(
         "cook",
         Use::Stand,
