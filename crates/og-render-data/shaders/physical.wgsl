@@ -1201,9 +1201,9 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   if (OG_EYE) { at.n = safe_normalize(mix(n, iris.axis, iris.share), n); }
   var around: Gathered;
   if (OG_COAT) {
-    around = surface_gather_from(at, surface_open(at, vec2<f32>(0.0)), bent, n, s.roughness, coat_gi(at.p));
+    around = surface_gather_from(at, surface_open(at, vec2<f32>(0.0)), bent, n, s.roughness, false, coat_gi(at.p));
   } else {
-    around = surface_gather(at, bent, n, s.roughness, vec2<f32>(0.0));
+    around = surface_gather(at, bent, n, s.roughness, vec2<f32>(0.0), false);
   }
   let irradiance = around.irradiance;
   let prefiltered = around.prefiltered;
