@@ -378,7 +378,8 @@ impl Work<'_> {
     }
 
     /// It collides as boxes along it up to its deck, which carry its weight,
-    /// with walls round that; all that stands on them is hollow.
+    /// with ballast on its keel and walls round it; all that stands on them
+    /// is hollow.
     fn floats(&mut self, l: &Lines) {
         let n = 5;
         for i in 0..n {
@@ -411,6 +412,23 @@ impl Work<'_> {
                 );
             }
         }
+        // Ballast along the keel, as heavy as all that: its weight lies low, to
+        // right it when a wave heels it.
+        let hull: f64 = (self.m.solids.iter())
+            .filter(|s| s.density == 1.0)
+            .map(|s| s.collider.shape.volume())
+            .sum();
+        let (foot, deck) = (l.keel(0.5), l.deck(0.5, false));
+        let (z0, z1) = (l.point(0.2, deck).z, l.point(0.8, deck).z);
+        let (wide, high) = (0.6 * l.half, 0.15 * (deck - foot));
+        self.m.density = hull / (wide * high * (z1 - z0));
+        self.m.solid(
+            at(0.0, foot + high / 2.0, (z0 + z1) / 2.0),
+            wide,
+            high,
+            z1 - z0,
+        );
+        self.m.density = 0.06;
         for (u, by, at_bow) in [(l.aft[0], l.aft[1], false), (l.fore[0], l.fore[1], true)] {
             if by <= 0.0 {
                 continue;
@@ -989,6 +1007,22 @@ fn rowboat(w: &mut Work<'_>, l: &Lines) {
     };
     let y = l.sheer * 0.66;
     let oars = w.d.arms.unwrap_or(true);
+    // Its ends hold air up to the seats: with so low a floor a wave would
+    // else put its bow under for good.
+    for (from, to) in [(0.0, 0.16), (0.84, 1.0)] {
+        let u = (from + to) / 2.0;
+        let floor = l.deck(u, false);
+        if floor > y - 0.05 {
+            continue;
+        }
+        let (z0, z1) = (l.point(from, y).z, l.point(to, y).z);
+        w.m.solid(
+            at(0.0, (floor + y) / 2.0, (z0 + z1) / 2.0),
+            2.0 * (l.point(u, y).x - l.thick),
+            y - floor,
+            z1 - z0,
+        );
+    }
     for i in 0..seats {
         let u = 0.2
             + 0.56
