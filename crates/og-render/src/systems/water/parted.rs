@@ -61,6 +61,9 @@ const SHOVES: f32 = 0.2;
 const LOFTS: f32 = 0.35;
 /// The head (m) under which a part of a hull is only just in the water.
 const WETS: f32 = 0.1;
+/// The most of it (m) over what was as good as out of the water, and strikes that
+/// as it comes in.
+const BARE: f32 = 0.15;
 /// Nothing comes down faster than this (m/s).
 const CLOSES: f32 = 30.0;
 
@@ -200,7 +203,7 @@ impl WaterRenderer {
             let Some((tick, cuts)) = wakes.ticks.last() else {
                 continue;
             };
-            let before = wakes.ticks.iter().rev().nth(1).map(|t| t.1.as_slice());
+            let before = &wakes.ticks[..wakes.ticks.len() - 1];
             if seen.contains(&wakes.epoch) {
                 continue;
             }
@@ -431,26 +434,29 @@ fn splashes(dt: f32) -> u64 {
 }
 
 /// What the edges of `c` drive out as they come down into the water, each by how
-/// fast it goes under: from the tick `before` to this. One the tick before knew
-/// nothing of has come from over the water, unless it is deeper in than a tick
-/// takes it: a wave bared it, and it strikes nothing.
+/// fast it goes under: from the last of the ticks `before` to this. One that tick
+/// knew nothing of has come from over the water, unless it is deeper in than a
+/// tick takes it: a wave bared it, and it strikes nothing. Nor does what lay in
+/// the water all of those ticks: that only climbs its sides.
 fn slams(
     c: &WaterCut,
-    before: Option<&[WaterCut]>,
+    before: &[(u64, Vec<WaterCut>)],
     dt: f32,
 ) -> impl Iterator<Item = Throw> + use<> {
-    let was = before.and_then(|b| {
+    let of = |tick: Option<&(u64, Vec<WaterCut>)>| {
         let far = |p: &&WaterCut| (p.centre - c.centre).length_squared();
-        b.iter()
-            .filter(|p| p.entity == c.entity && p.part == c.part && p.stir.is_none())
-            .min_by(|p, q| far(p).total_cmp(&far(q)))
-    });
-    let c = *c;
-    let was = was
+        tick.and_then(|(_, cuts)| {
+            cuts.iter()
+                .filter(|p| p.entity == c.entity && p.part == c.part && p.stir.is_none())
+                .min_by(|p, q| far(p).total_cmp(&far(q)))
+        })
         .map(|p| p.draft)
-        .filter(|d| d.count() == c.draft.count());
+        .filter(|d| d.count() == c.draft.count())
+    };
+    let (was, first) = (of(before.last()), of(before.first()));
+    let c = *c;
     // With no tick before there is none to have come from.
-    let known = before.is_some() && c.part == 0;
+    let known = !before.is_empty() && c.part == 0;
     let deepens = move |now: f32, was: Option<f32>| match was {
         // Deeper by more than anything falls: the water closed over it.
         Some(was) if now - was > CLOSES * dt => None,
@@ -493,7 +499,11 @@ fn slams(
                         return (0.0, 0.0);
                     };
                     let cells = (j..=j + within).take_while(|j| *j < deep);
-                    let hits = cells.map(|j| {
+                    let bare = |j: &usize| {
+                        let first = first.as_ref().map(|d| d.heads()[row(d, k, i, *j)]);
+                        first.is_none_or(|head| head < BARE)
+                    };
+                    let hits = cells.filter(bare).map(|j| {
                         let was = was.as_ref().map(|d| d.heads()[row(d, k, i, j)]);
                         deepens(head(j), was).map_or(0.0, |v| v - closes)
                     });
@@ -883,9 +893,9 @@ pub(super) fn drops() -> ParticleEmitter {
 mod tests {
     use super::*;
 
-    /// A 0.6 m thick mast at 9 m/s, `head` deep all over, `was` in the tick
-    /// before, if that knew of it.
-    fn throws_up(was: Option<f32>, head: f32) -> usize {
+    /// A 0.6 m thick mast at 9 m/s, `head` deep all over, `was` in each of the
+    /// ticks before, if that knew of it.
+    fn throws_up(was: &[Option<f32>], head: f32) -> usize {
         let half = Vec2::new(1.85, 0.3);
         let deep = |head: f32| {
             let mut draft = Draft::dry(2.0 * half);
@@ -907,17 +917,21 @@ mod tests {
             level: 0.0,
             stir: None,
         };
-        let before: Vec<_> = was.map(cut).into_iter().collect();
-        slams(&cut(head), Some(&before), 1.0 / 60.0).count()
+        let before = was.iter().map(|w| (0, w.map(cut).into_iter().collect()));
+        let before: Vec<_> = before.collect();
+        slams(&cut(head), &before, 1.0 / 60.0).count()
     }
 
     #[test]
     fn water_is_struck_by_what_comes_into_it_not_by_what_a_wave_bares() {
-        assert_eq!(throws_up(None, 0.1), 4);
-        assert_eq!(throws_up(None, 0.46), 0);
+        assert_eq!(throws_up(&[None], 0.1), 4);
+        assert_eq!(throws_up(&[None], 0.46), 0);
         // It goes on striking as it goes in, not when the hole closes over it.
-        assert_eq!(throws_up(Some(0.1), 0.25), 4);
-        assert_eq!(throws_up(Some(1.1), 2.3), 0);
+        assert_eq!(throws_up(&[Some(0.1)], 0.25), 4);
+        assert_eq!(throws_up(&[None, Some(0.1), Some(0.25)], 0.4), 4);
+        assert_eq!(throws_up(&[Some(1.1)], 2.3), 0);
+        // Water that climbs the side of what lies in it is struck by nothing.
+        assert_eq!(throws_up(&[Some(1.3), Some(1.3)], 1.45), 0);
     }
 
     /// A hull of half extents `half` at 9 m/s along its length, `deep` in the
