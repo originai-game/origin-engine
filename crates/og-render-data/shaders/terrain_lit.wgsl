@@ -104,6 +104,41 @@ fn toon_dab(at: vec3<f32>, footprint: f32) -> vec4<f32> {
   return vec4<f32>(dab.xyz * seen, mix(0.5, dab.w, seen));
 }
 
+// What a toon ground that nothing covers is painted with over its own colour
+// at world `at` (xz), in the dab of tone `tone`, under a pixel spanning
+// `footprint` metres: dabs a little lighter or deeper in patches, and drifts
+// of pebbles, each a light face and a dark foot.
+fn drawn_earth(at: vec2<f32>, tone: f32, footprint: f32) -> vec3<f32> {
+  let near = 1.0 - smoothstep(0.03, 0.08, footprint);
+  if (near <= 0.0) { return vec3<f32>(1.0); }
+  let patches = value_noise2(at / 4.3, 57);
+  let level = 0.4 * tone + 0.6 * patches;
+  let soft = clamp(2.0 * footprint, 0.03, 0.1);
+  var color = mix(vec3<f32>(0.85, 0.86, 0.9), vec3<f32>(1.0), smoothstep(-soft, soft, level - 0.4));
+  color = mix(color, vec3<f32>(1.13, 1.1, 1.04), smoothstep(-soft, soft, level - 0.6));
+  let held = 1.0 - smoothstep(0.012, 0.03, footprint);
+  if (held > 0.0) {
+    // One a cell at most, whole inside it.
+    let cell = floor(at / 0.34);
+    let own = unpack4x8unorm(pcg(bitcast<u32>(i32(cell.x)) ^ pcg(bitcast<u32>(i32(cell.y)) ^ 0x6d2bu)));
+    if (own.x < 0.9 * smoothstep(0.52, 0.8, patches)) {
+      let radius = mix(0.035, 0.1, own.y * own.y);
+      let d = at - (cell + 0.5) * 0.34 - (0.17 - 1.3 * radius) * (2.0 * own.zw - 1.0);
+      let turn = 2.0 * PI * fract(own.y * 7.0 + own.z);
+      let axis = vec2<f32>(cos(turn), sin(turn));
+      let q = vec2<f32>(dot(d, axis), 1.35 * dot(d, vec2<f32>(-axis.y, axis.x))) / radius;
+      let away = safe_normalize(vec3<f32>(-frame.light_dir.xz, 0.0), vec3<f32>(1.0, 0.0, 0.0)).xy;
+      let foot = d - 0.22 * radius * away;
+      let f = vec2<f32>(dot(foot, axis), 1.35 * dot(foot, vec2<f32>(-axis.y, axis.x))) / radius;
+      let aa = clamp(footprint / radius, 0.02, 0.5);
+      color = mix(color, vec3<f32>(0.55, 0.56, 0.62), held * (1.0 - smoothstep(1.0 - aa, 1.0 + aa, length(f))));
+      let lit = mix(vec3<f32>(0.95), vec3<f32>(1.35, 1.32, 1.28), own.w);
+      color = mix(color, lit, held * (1.0 - smoothstep(1.0 - aa, 1.0 + aa, length(q))));
+    }
+  }
+  return mix(vec3<f32>(1.0), color, near);
+}
+
 // The ground's look at a fragment (world `p`, field coordinates `s`, its
 // resident tile `first` and maps `point`, its drawn face `n_face` lifted
 // `lift` over the field): its layers near the eye (terrain_look), their
@@ -116,12 +151,15 @@ fn ground_look(first: Resident, s: vec2<f32>, p: vec3<f32>, point: TerrainPoint,
   var from_tile = first;
   var at = s;
   var washed = 0.0;
+  var painted = vec3<f32>(1.0);
   if (style_toon()) {
     // A toon ground is painted in broad washes, which the far albedo is at
     // any distance; a cliff keeps its layers' beds.
     washed = 1.0 - smoothstep(0.32, 0.42, 1.0 - n.y);
     // Each dab of paint of the one colour its middle has.
-    let to = toon_dab(p + frame.origin.xyz, footprint).xyz;
+    let dab = toon_dab(p + frame.origin.xyz, footprint);
+    let to = dab.xyz;
+    painted = mix(vec3<f32>(1.0), drawn_earth(p.xz + frame.origin.xz, dab.w, footprint), washed);
     let across = vec2<f32>(dot(to, terrain.model[0].xyz) / dot(terrain.model[0].xyz, terrain.model[0].xyz),
                            dot(to, terrain.model[2].xyz) / dot(terrain.model[2].xyz, terrain.model[2].xyz)) / terrain_cell();
     at += across;
@@ -149,6 +187,7 @@ fn ground_look(first: Resident, s: vec2<f32>, p: vec3<f32>, point: TerrainPoint,
     look.roughness = mix(look.roughness, far.roughness, far.share);
     look.height = mix(look.height, 0.5, far.share);
   }
+  look.albedo *= painted;
   return look;
 }
 
