@@ -29,7 +29,7 @@ impl Work<'_> {
     }
 
     /// A spoked wheel about `a`'s x, its hub 0.
-    fn wheel(&mut self, a: At, r: f64, wide: f64) {
+    pub(super) fn wheel(&mut self, a: At, r: f64, wide: f64) {
         let b = a.roll(FRAC_PI_2);
         let rim = r * 0.12;
         let n = ((r * 22.0).round() as usize).clamp(8, 14);

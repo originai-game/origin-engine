@@ -2,7 +2,7 @@
 
 /// What a prop is. It faces +z, stands on y = 0 about its footprint's middle, and what hangs (pendant, chandelier) hangs down from y = 0. The usual width × height × depth of each is given; PropDesc.size sets another.
 #[og::aliases(
-    "furniture, props, tavern furniture, shop fittings, household objects, street furniture, warehouse goods, vehicles, car body"
+    "furniture, props, tavern furniture, shop fittings, household objects, street furniture, warehouse goods, vehicles, car body, weapons, boats, ships"
 )]
 pub enum PropKind {
     /// 1.6 × 0.75 × 0.85 m: dining, trestle, round, a side table by its size.
@@ -124,6 +124,42 @@ pub enum PropKind {
     van,
     /// 2.1 × 2.6 × 6.4 m: a cab before a box or an open bed.
     truck,
+    /// 0.96 m high, standing on its pommel, its flat to +z and its edge to +x; longer than 1.12 it is held in both hands.
+    sword,
+    /// 0.34 m high, standing as a sword.
+    dagger,
+    /// 0.75 m high, its bit to +x; `weapon.head` single, double, bearded.
+    axe,
+    /// 0.7 m high: a mace or a hammer; `weapon.head` flanged, spiked, ball, hammer.
+    mace,
+    /// 2.1 m high: a spear, a trident, a halberd.
+    spear,
+    /// 1.65 m high: a stick, a crook, or a stone in claws that shines where it is `filled`.
+    staff,
+    /// 1.5 m high, shooting to +z; `open` draws it.
+    bow,
+    /// 0.8 m long, shooting to +z; `open` spans it and `filled` lays a bolt in it.
+    crossbow,
+    /// 0.76 m long, its point to +z; `count` of them in a sheaf.
+    arrow,
+    /// 0.6 × 0.76 m, its face to +z; `top.outline` round, oval, rect, pointed.
+    shield,
+    /// 0.21 m long, its muzzle to +z; `weapon.action` flintlock, breakOpen, revolver, selfLoading.
+    pistol,
+    /// 0.98 m long, its muzzle to +z; `weapon.action` any but revolver.
+    rifle,
+    /// 1.35 × 1.1 × 2.4 m on a field carriage; under 0.95 high, or with a `count` of 4 wheels, on a ship's.
+    cannon,
+    /// 1.45 × 0.75 × 4 m, its bow at +z; `count` thwarts, `arms: false` without oars.
+    rowboat,
+    /// 2.4 × 2.1 × 6.8 m: a wheelhouse, or with `arms: true` an open cockpit.
+    motorboat,
+    /// 2.8 × 11 × 9 m to the masthead: a yacht, or a smack with a gaff.
+    sailboat,
+    /// 7.6 × 26 × 32 m to the masthead: square-rigged on `count` masts, with decks raised fore and aft; rustic, a longship.
+    ship,
+    /// 14 × 22 × 88 m: a steel ship with its house aft, holds and cranes, or stacked with containers as it is `filled`.
+    freighter,
 }
 
 /// The way a prop is put together: what its members, joints, fittings and stuffs are unless they are given.
@@ -210,7 +246,7 @@ pub enum PropStuff {
 /// One slot's stuff and colour.
 #[og::desc]
 pub struct PropFinish {
-    /// Which: main (what it is mostly of), trim (a top, a frame, mouldings), metal (hinges, handles, hoops), soft (cushions, shades, awnings), glass, glow (what shines), goods (what it holds), face (a sign's or notice's picture), inside (a firebox), rubber, wheel (a vehicle's). A vehicle is main (its body: the colour is the paint's, lamps and trim keep theirs), glass and wheel.
+    /// Which: main (what it is mostly of), trim (a top, a frame, mouldings, a hilt, a deck), metal (hinges, handles, hoops, a blade, a barrel), soft (cushions, shades, awnings, a grip's binding, sails), glass, glow (what shines), goods (what it holds), face (a sign's or notice's picture), inside (a firebox), rubber, wheel (a vehicle's). A vehicle is main (its body: the colour is the paint's, lamps and trim keep theirs), glass and wheel.
     pub slot: String,
     /// What it is of; null: as the make has it.
     pub stuff: Option<PropStuff>,
@@ -302,6 +338,168 @@ pub enum PropOutline {
     oval,
     /// Eight sides.
     octagon,
+    /// Flat behind and drawn to a point before, as a shield.
+    pointed,
+}
+
+/// How a blade runs.
+pub enum PropBlade {
+    /// As the make and the seed have it.
+    auto,
+    /// Two edges, narrowing to a point.
+    straight,
+    /// Two edges, widest beyond its middle.
+    leaf,
+    /// One edge, bent back: a sabre, a katana.
+    curved,
+    /// One edge, widening to the point: a cleaver, a machete.
+    broad,
+    /// Narrow, to thrust: a rapier.
+    needle,
+}
+
+/// What keeps a hand from the blade.
+pub enum PropGuard {
+    /// As the make and the seed have it.
+    auto,
+    /// Nothing.
+    none,
+    /// A bar across.
+    cross,
+    /// A round plate.
+    disc,
+    /// A cup and bars round the hand.
+    basket,
+}
+
+/// What a haft carries: an axe takes the first three, a mace the next four, a spear the four after, a staff the last three.
+pub enum PropHead {
+    /// As the make and the seed have it.
+    auto,
+    /// One bit.
+    single,
+    /// A bit on either side.
+    double,
+    /// One drawn down along the haft.
+    bearded,
+    /// Ribs round a core.
+    flanged,
+    /// A ball with spikes.
+    spiked,
+    /// A plain ball.
+    ball,
+    /// A face and a beak.
+    hammer,
+    /// A blade in line.
+    leaf,
+    /// One with hooks that hold.
+    barbed,
+    /// Three prongs.
+    trident,
+    /// An axe under a point.
+    halberd,
+    /// Bent round.
+    crook,
+    /// A stone in claws.
+    orb,
+    /// A knob.
+    knob,
+}
+
+/// How a gun is loaded and fired.
+pub enum PropAction {
+    /// As the make and the seed have it.
+    auto,
+    /// A flint's lock, one shot from the muzzle.
+    flintlock,
+    /// Two barrels that tip down.
+    breakOpen,
+    /// A lever under the hand.
+    lever,
+    /// A bolt drawn back by hand.
+    bolt,
+    /// A grip that slides under the barrel.
+    pump,
+    /// A cylinder of `count` chambers.
+    revolver,
+    /// It loads itself from a magazine; a rifle's is as long as `count` rounds.
+    selfLoading,
+}
+
+/// What a gun is aimed by.
+pub enum PropSight {
+    /// As the make and the seed have it.
+    auto,
+    /// Nothing.
+    none,
+    /// A bead and a notch.
+    iron,
+    /// A window with a dot.
+    dot,
+    /// A telescope.
+    scope,
+}
+
+/// What shapes a weapon, over its make.
+#[og::desc]
+pub struct PropWeapon {
+    /// The blade of a sword, a dagger, a spear or an arrow.
+    pub blade: PropBlade,
+    /// How far a blade bends back from hilt to point, below 0 forward; null: its shape's.
+    #[og::unit(deg)]
+    pub curve: Option<f64>,
+    /// Its guard.
+    pub guard: PropGuard,
+    /// What its haft carries.
+    pub head: PropHead,
+    /// Its action.
+    pub action: PropAction,
+    /// Its sight.
+    pub sight: PropSight,
+    /// How long its hilt or grip is; 0: for one hand or two by its length.
+    #[og::min(0)]
+    #[og::max(3)]
+    #[og::unit(m)]
+    pub grip: f64,
+    /// How long its barrel is; 0: its action's, or what `size` leaves for it.
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(m)]
+    pub barrel: f64,
+}
+
+/// How a hull ends behind.
+pub enum PropStern {
+    /// As the kind and the make have it.
+    auto,
+    /// Drawn in as the bow is.
+    pointed,
+    /// Cut off flat.
+    transom,
+    /// Flat, under decks raised fore and aft.
+    castle,
+}
+
+/// What shapes a boat, over its make.
+#[og::desc]
+pub struct PropHull {
+    /// Its stern.
+    pub stern: PropStern,
+    /// How far its bow leans out over the water, as a share of the hull's depth; below 0 it leans in. Null: the make's.
+    #[og::min(-0.5)]
+    #[og::max(2)]
+    #[og::unit(ratio)]
+    pub rake: Option<f64>,
+    /// How much of the hull's depth is under water; null: the kind's.
+    #[og::min(0.1)]
+    #[og::max(0.9)]
+    #[og::unit(ratio)]
+    pub draught: Option<f64>,
+    /// How far its sails are set: 0 furled, null or 1 full.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub sails: Option<f64>,
 }
 
 /// A table's top or a seat.
@@ -378,7 +576,7 @@ pub enum PropGoods {
     produce,
 }
 
-/// A piece of furniture, street furniture or a road vehicle by a few numbers. Only `kind` is needed: what is left out follows the make and the seed.
+/// A piece of furniture, street furniture, a road vehicle, a weapon or a boat by a few numbers. Only `kind` is needed: what is left out follows the make and the seed.
 #[og::desc]
 pub struct PropDesc {
     /// What it is.
@@ -397,7 +595,7 @@ pub struct PropDesc {
     pub variation: f64,
     /// Width (x), height and depth (z); 0 in one leaves it to the kind and the seed.
     #[og::min(0)]
-    #[og::max(50)]
+    #[og::max(200)]
     #[og::unit(m)]
     pub size: Vector3,
     /// 0 new, 1 old: worn edges, gaps between boards, members out of true, dirt.
@@ -412,19 +610,19 @@ pub struct PropDesc {
     #[og::max(4)]
     #[og::unit(ratio)]
     pub detail: f64,
-    /// How far its doors, drawers and lid stand open.
+    /// How far its doors, drawers and lid stand open, a bow is drawn or a gun's action is back.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
     pub open: f64,
-    /// How full it is of `goods`: a shelf of books, a crate of fruit, a hearth of burning logs.
+    /// How full it is of `goods`: a shelf of books, a crate of fruit, a hearth of burning logs, a freighter's containers.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
     pub filled: f64,
     /// What it holds.
     pub goods: PropGoods,
-    /// What the kind counts: a shelf's boards, a chandelier's lights, a signpost's boards, a fence's rails. 0: its own.
+    /// What the kind counts: a shelf's boards, a chandelier's lights, a signpost's boards, a fence's rails, a ship's masts, a sheaf's arrows. 0: its own.
     #[og::max(64)]
     pub count: u32,
     /// Its legs.
@@ -433,13 +631,17 @@ pub struct PropDesc {
     pub back: PropBack,
     /// Its top or seat.
     pub top: PropTop,
-    /// Arms on a seat, ears on a jar, a basket's handle; null: as the kind has them.
+    /// Arms on a seat, ears on a jar, a basket's handle, a rowboat's oars, a motorboat's open cockpit; null: as the kind has them.
     pub arms: Option<bool>,
     /// How thick a seat is padded; null: the make's.
     #[og::unit(m)]
     pub padding: Option<f64>,
     /// The front of a cabinet, wardrobe, shelf, chest of drawers, counter or desk, from its left as one faces it; empty: laid out by the seed.
     pub bays: List<PropBay>,
+    /// A weapon's blade, guard, head, action and sight.
+    pub weapon: PropWeapon,
+    /// A boat's stern, bow, draught and sails.
+    pub hull: PropHull,
     /// Stuffs and colours by slot, over the make's.
     pub finishes: List<PropFinish>,
 }
@@ -512,6 +714,16 @@ pub struct PropWheels {
     pub radius: f64,
 }
 
+/// How a boat lies in the water, for og.Buoyancy on its body with its colliders.
+pub struct PropAfloat {
+    /// The water's surface over the model's y = 0, its keel.
+    #[og::unit(m)]
+    pub waterline: f64,
+    /// The Buoyancy.waterDensity in which its colliders, each of its own `density`, float it at `waterline`.
+    #[og::unit(kgPerM3)]
+    pub waterDensity: f64,
+}
+
 /// What a PropSpot is for.
 pub enum PropUse {
     /// One sits there.
@@ -526,8 +738,10 @@ pub enum PropUse {
     stand,
     /// It gives something out: a flue its smoke, a fire its flames, a tap.
     emit,
-    /// Something is fixed there: to a wall, a hook, a plant in its soil.
+    /// Something is fixed there: to a wall, a hook, a plant in its soil, an arrow on its string, a gun at its port.
     mount,
+    /// It strikes there: a blade from its foot along the spot's +y, `size` its extents. An og.HitVolume box of that `size` and `quaternion`, its middle half `size.y` up from `position`.
+    strike,
 }
 
 /// A place on or at a prop where something is done.
@@ -539,7 +753,7 @@ pub struct PropSpot {
     /// The middle of its foot: a seat's height under who sits there, a shelf's board.
     #[og::unit(m)]
     pub position: Vector3,
-    /// Its +z is the way who uses it faces.
+    /// Its +z is the way who uses it faces; at a weapon's grip the way it strikes or shoots, +y up the grip.
     pub quaternion: Quaternion,
     /// The room there: width, height, depth.
     #[og::unit(m)]
@@ -566,6 +780,8 @@ pub struct PropCollider {
     pub offset: Vector3,
     /// Its turn.
     pub quaternion: Quaternion,
+    /// Its density: 1, but light for what stands on a boat's deck, so that it floats upright.
+    pub density: f32,
     /// The index in PropResult.moves of what it goes with; -1: it stands still.
     pub on: i32,
 }
@@ -617,9 +833,12 @@ pub struct PropResult {
     pub front: f64,
     /// A vehicle's; null of all else.
     pub wheels: Option<PropWheels>,
+    /// A boat's; null of all else.
+    pub afloat: Option<PropAfloat>,
 }
 
-/// Make a piece of furniture, street furniture or a road vehicle from a few numbers: its surfaces by material, what opens, where one sits, holds and puts things, its colliders and lights. `file.model`'s item `prop` cooks the same PropDesc to a textured model with levels of detail; call this with that desc, at authoring time or in the game, for the rest: `const bed = og.procgen.prop({ kind: "bed" })`, then `{ pieces: [{ kind: 0 }], width: bed.width, depth: bed.depth, height: bed.height, front: bed.front, up: bed.up }` in a BuildingDesc's furnishing. The same desc gives the same prop on every host.
+/// Make a piece of furniture, street furniture, a road vehicle, a weapon or a boat from a few numbers: its surfaces by material, what opens, where one sits, holds and puts things, its colliders and lights. `file.model`'s item `prop` cooks the same PropDesc to a textured model with levels of detail; call this with that desc, at authoring time or in the game, for the rest: `const bed = og.procgen.prop({ kind: "bed" })`, then `{ pieces: [{ kind: 0 }], width: bed.width, depth: bed.depth, height: bed.height, front: bed.front, up: bed.up }` in a BuildingDesc's furnishing. The same desc gives the same prop on every host.
+/// A weapon goes in a hand by its spot `grip`: a child of the hand's og.BoneAttachment turned by the inverse of the spot's quaternion, with the spot's place at the palm. Its spots `edge`, `head` or `point` strike and `muzzle` fires; a gun's slide, bolt, cylinder and magazine are its moves. A boat is a dynamic body with its colliders, their `density` too, and og.Buoyancy `{ waterDensity: made.afloat.waterDensity, samples: 8 }` (a mast's height is shared among fewer samples too coarsely), spawned `afloat.waterline` under the water's level.
 /// A vehicle to drive is two models of one desc, its body (`piece: "still"`) and one wheel (`piece: "wheel-front-left"`) four times; `file.model` without `piece` is the whole car, for one that is parked. Its front is +z and its place is on the road under its middle, so its `depth` and `width` are og.Driver's `length` and `width`:
 #[doc = r#"```ts
 import { defineSystem, og, type Entity, type Quaternion, type Vector3, type World } from "@origingame/engine";
@@ -655,7 +874,7 @@ export const Wheels = defineSystem("Wheels", { reads: [og.Vehicle], writes: [og.
 });
 ```"#]
 #[og::aliases(
-    "procedural furniture, furniture generator, prop generator, parametric furniture, table, chair, bed, cabinet, shelf, barrel, crate, chest, lamp, stove, street lamp, park bench, market stall, fence, well, cart, mailbox, trash can, car body, sedan, van, truck, pickup, lorry, bus, vehicle generator, seat position, socket, interaction point, open drawer"
+    "procedural furniture, furniture generator, prop generator, parametric furniture, table, chair, bed, cabinet, shelf, barrel, crate, chest, lamp, stove, street lamp, park bench, market stall, fence, well, cart, mailbox, trash can, car body, sedan, van, truck, pickup, lorry, bus, vehicle generator, sword, dagger, axe, mace, war hammer, spear, halberd, staff, bow, crossbow, arrow, shield, pistol, revolver, rifle, shotgun, musket, cannon, weapon generator, boat, rowboat, speedboat, yacht, sailing ship, galleon, longship, pirate ship, cargo ship, hull, seat position, socket, interaction point, open drawer"
 )]
 #[og::returns(
     "Refused for a number out of its range, a finish of a slot the prop has not (the slots it has are named), or a bay without cells."
