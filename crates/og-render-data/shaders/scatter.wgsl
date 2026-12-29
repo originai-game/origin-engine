@@ -297,7 +297,7 @@ fn scatter_shaded(in: ScatterOut, h: Hook, params: Params, base: vec3f, emissive
     n = -normalize(cross(dpx, dpy)) * h.front;
   }
   let v = toward_eye(in.world);
-  n *= material_face(h.front);
+  n *= style_face(material_face(h.front), leaf_lit());
   let n_geo = n;
   n = scatter_normal_map(n_geo, in.uv, dpx, dpy, dux, duy);
   n = normalize(surface_normal(h, params, n));
@@ -382,7 +382,7 @@ fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> PrepassTarg
   var n = safe_normalize(in.normal, flat_n);
   let face = select(-1.0, 1.0, front);
   if ((u32(material.flags.w) & 1u) != 0u) { n = -flat_n * face; }
-  let geo_n = n * material_face(face);
+  let geo_n = n * style_face(material_face(face), leaf_lit());
   n = surface_normal(h, params, geo_n);
   let md = moved_motion_depth(scatter.view_proj, scatter.prev_view_proj, in.world, in.moved);
   var o: PrepassTargets;
