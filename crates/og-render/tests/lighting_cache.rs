@@ -1110,6 +1110,18 @@ fn in_the_rock(middle: Vec3, size: Vec3, sky: Background, ev: f32) -> u8 {
     pixels.iter().map(|p| p[1].max(p[2])).max().unwrap()
 }
 
+/// The floor and the wall of a hall that lie between one and two cells inside
+/// the coarsest probes, past all others: those tell their light, and the sky
+/// adds none.
+#[test]
+#[ignore = "requires GPU"]
+fn a_hall_as_deep_as_the_probes_is_dark() {
+    // The coarsest probes, 8 m apart, stand from 40 m under the eye to 16 m over it.
+    let sky = Background::Color(Vec3::splat(16.0));
+    let seen = in_the_rock(Vec3::ZERO, Vec3::new(30.0, 56.0, 30.0), sky, 0.0);
+    assert!(seen < 8, "{seen} of 255");
+}
+
 /// The air in a cave is lit by what comes in: none, in one that is sealed,
 /// however bright the day over it.
 #[test]
