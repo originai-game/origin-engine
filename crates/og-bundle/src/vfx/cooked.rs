@@ -304,6 +304,7 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
             fade,
             color,
             emissive,
+            exposure_weight,
             roughness,
             metallic,
             angle_fade,
@@ -314,6 +315,8 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
                 Some("a negative size: write sizes of 0 or more")
             } else if !fade.is_finite() || *fade < 0.0 {
                 Some("a negative fade: write 0 or more seconds")
+            } else if !(0.0..=1.0).contains(exposure_weight) {
+                Some("an exposureWeight out of range: write 0 to 1")
             } else if !finite(uv)
                 || !finite(color)
                 || !finite(emissive)

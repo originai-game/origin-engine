@@ -154,7 +154,7 @@ fn apply_decals(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, albedo: vec3<f32>, 
     }
     if (emissive.w >= 0.0) { r.roughness = mix(r.roughness, emissive.w, a); }
     if (normal_row.z >= 0.0) { r.metallic = mix(r.metallic, normal_row.z, a); }
-    r.emissive += emissive.rgb * texel.rgb * a;
+    r.emissive += emissive.rgb * texel.rgb * (a * unmetered(normal_row.w));
     var target_normal = n;
     if (normal_row.x != 0.0 && fx.decal_info.y > 0.5) {
       // The atlas holds a normal map's x and y split by sign

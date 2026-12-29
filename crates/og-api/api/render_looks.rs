@@ -679,6 +679,11 @@ pub struct Decal {
     pub uvMax: Vector2,
     /// Linear light added where the decal covers (glowing runes, lava).
     pub emissive: Color,
+    /// How far auto exposure scales emissive. 0: not at all, so a rune glows as bright at night as by day. 1: it is the scene's own light, which a night's exposure brightens by thousands (a lit sign among lamps).
+    #[og::default(0)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub exposureWeight: f32,
     /// The surface roughness under the decal; -1 keeps the surface's.
     #[og::default(-1)]
     #[og::min(-1)]

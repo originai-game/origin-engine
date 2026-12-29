@@ -1873,6 +1873,11 @@ pub enum VfxNode {
         /// Linear emission; HDR values above one are allowed.
         #[schemars(extend("items" = {"type": "number", "format": "float", "minimum": 0}))]
         emissive: Option<[f32; 3]>,
+        /// As an emissive look's: 0 (default) keeps `emissive` as bright at night as by day; 1 makes
+        /// it the scene's own light.
+        #[serde(rename = "exposureWeight")]
+        #[schemars(range(min = 0, max = 1))]
+        exposure_weight: Option<f32>,
         /// Omitted preserves the receiving surface's roughness.
         #[schemars(range(min = 0, max = 1))]
         roughness: Option<f32>,

@@ -20,7 +20,8 @@ pub(crate) struct DecalGpu {
     emissive: [f32; 4],
     /// The normal map's region of the atlas.
     normal_rect: [f32; 4],
-    /// x: the normal map's scale (0 without one), y: wet coverage mode.
+    /// x: the normal map's scale (0 without one), y: wet coverage mode, z: metalness (negative: the surface's), w: the
+    /// emission's exposure weight.
     normal: [f32; 4],
 }
 
@@ -65,7 +66,7 @@ pub(crate) fn pack_decals(
                 },
                 f32::from(d.wet),
                 d.metallic,
-                0.0,
+                d.exposure_weight,
             ],
         });
         // The box's half diagonal around its centre.

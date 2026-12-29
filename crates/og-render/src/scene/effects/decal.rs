@@ -45,6 +45,8 @@ pub struct Decal {
     pub color: [f32; 4],
     /// Linear emitted light added where the decal covers (glowing runes, lava).
     pub emissive: Vec3,
+    /// How far auto exposure scales `emissive`, as [`crate::FxLook::Emissive`]'s.
+    pub exposure_weight: f32,
     /// Surface roughness under the decal (negative: keep the surface's).
     pub roughness: f32,
     /// Surface metalness under the decal (negative: keep the surface's).
@@ -73,6 +75,7 @@ impl Default for Decal {
             uv_rect: [0.0, 0.0, 1.0, 1.0],
             color: [1.0; 4],
             emissive: Vec3::ZERO,
+            exposure_weight: 0.0,
             roughness: -1.0,
             metallic: -1.0,
             wet: false,
