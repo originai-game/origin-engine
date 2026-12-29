@@ -31,6 +31,7 @@ pub(crate) fn build(
     let mut drawn = 0;
     let mut planted = false;
     let mut skins = Vec::new();
+    let mut lights = Vec::new();
     let mut poses = PoseShapes::default();
     let mut hair = (Coats::default(), Vec::<f32>::new());
     // The textures the plant paints, set once the authored images are
@@ -215,6 +216,39 @@ pub(crate) fn build(
                 drawn += d;
                 add_node(n, None, &mut nodes, &mut children, &mut roots);
             }
+            input::ItemInput::Prop(p) => {
+                let placed = super::prop_model::write(
+                    name,
+                    p,
+                    detail,
+                    &material_index,
+                    &worn,
+                    surfaces,
+                    super::prop_model::Out {
+                        bin: &mut bin,
+                        materials: &mut materials,
+                        images: &mut images,
+                        meshes: &mut meshes,
+                        lights: &mut lights,
+                    },
+                )?;
+                drawn += placed.drawn;
+                let mut root = None;
+                let mut levels = placed.levels.into_iter();
+                for mut n in std::iter::once(placed.root).chain(placed.children) {
+                    let mut ids = Vec::new();
+                    for mesh in levels.next().unwrap_or_default() {
+                        nodes.push(serde_json::json!({ "mesh": mesh }));
+                        children.push(Vec::new());
+                        ids.push(nodes.len() - 1);
+                    }
+                    if !ids.is_empty() {
+                        n["extensions"][super::MSFT_LOD] = serde_json::json!({ "ids": ids });
+                    }
+                    let at = add_node(n, root, &mut nodes, &mut children, &mut roots);
+                    root = root.or(Some(at));
+                }
+            }
             input::ItemInput::Creature(c) => {
                 let grown = super::creature_model::grow(name, c)?;
                 let rest: Vec<Rest> = grown
@@ -325,7 +359,9 @@ pub(crate) fn build(
         }
     }
     if meshes.is_empty() {
-        return Err("a model needs at least one part, a plant, a creature or a human".into());
+        return Err(
+            "a model needs at least one part, a prop, a plant, a creature or a human".into(),
+        );
     }
     for m in &mut meshes {
         for p in m["primitives"].as_array_mut().into_iter().flatten() {
@@ -342,6 +378,9 @@ pub(crate) fn build(
     let mut json = serde_json::json!({"asset":{"version":"2.0","generator":"og-cook file.model"},"scene":0,"scenes":[{"nodes":roots}],"nodes":nodes,"meshes":meshes});
     if !skins.is_empty() {
         json["skins"] = skins.into();
+    }
+    if !lights.is_empty() {
+        json["extensions"][LIGHTS] = serde_json::json!({ "lights": lights });
     }
     if !materials.is_empty() {
         json["materials"] = materials.into();

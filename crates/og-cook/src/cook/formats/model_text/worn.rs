@@ -10,6 +10,8 @@ use og_shape::boolean::fracture::box_uv;
 pub(super) const URI: &str = "og-surface/";
 /// The stone's id: a declaration's has a module before it.
 const STONE: &str = "stone";
+/// What the ids of the surfaces props wear begin with.
+pub(super) const STUFF: &str = "stuff/";
 
 /// The surfaces a model's materials name, by id, with the stone's when a
 /// part takes it.
@@ -29,17 +31,25 @@ impl Surfaces {
         self.0.insert(id.into(), desc);
     }
 
-    pub(super) fn with_stone(mut self, model: &input::GeometryModel) -> Self {
+    /// With those the model wears that no declaration names: the stone, and
+    /// what its props are made of.
+    pub(super) fn with_own(mut self, model: &input::GeometryModel) -> Result<Self, String> {
         let bare = |i: &input::Item| matches!(&i.input, input::ItemInput::Part(p) if p.material.is_none() && is_rock(&p.geometry));
         if model.items.iter().any(bare) {
             self.insert(STONE, stone());
         }
-        self
+        for i in &model.items {
+            if let input::ItemInput::Prop(p) = &i.input {
+                self.0.extend(super::prop_model::surfaces(&i.name, p)?);
+            }
+        }
+        Ok(self)
     }
 
     pub(super) fn images(&self) -> impl Iterator<Item = (String, Vec<u8>)> {
         (self.0.iter()).flat_map(|(id, d)| {
-            let declared = (id != STONE).then_some(id.as_str());
+            let own = id == STONE || id.starts_with(STUFF);
+            let declared = (!own).then_some(id.as_str());
             Map::ALL.map(|m| (uri(id, m), surface::pack(declared, d, m)))
         })
     }
@@ -62,6 +72,11 @@ impl Surfaces {
             ));
         }
         Ok(Some((dress(d, id), self.of(id)?)))
+    }
+
+    /// `d` with the maps of the surface `id`.
+    pub(super) fn dressed(&self, d: &Material, id: &str) -> Result<Material, String> {
+        self.of(id).map(|_| dress(d, id))
     }
 
     pub(super) fn stone(&self) -> Result<(Material, &SurfaceDesc), String> {

@@ -35,6 +35,7 @@ const ROOTS: &[&str] = &[
     "BuildingDesc",
     "CorridorSection",
     "CreatureDesc",
+    "PropDesc",
     "PlaceEdit",
     "SuccessionSpecies",
     "SuccessionDisturbance",
