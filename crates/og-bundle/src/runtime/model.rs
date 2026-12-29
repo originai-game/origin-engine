@@ -1586,6 +1586,7 @@ impl CookedModel {
             extinction: crown.extinction,
             crown_reach: crown.reach,
             albedo,
+            coverage: surface.coverage,
             moss: surface.moss,
             level_scales: self.primitives[i]
                 .lods

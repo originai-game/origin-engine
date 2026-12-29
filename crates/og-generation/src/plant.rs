@@ -427,6 +427,7 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
             half_extent: fit.half_extents,
             reach: fit.reach.0.to_vec(),
             extinction: fit.extinction,
+            coverage: covered,
             albedo: colour(albedo),
             leaf_area: stats.leaf_area as f32,
             ground_area: stats.ground_area as f32,

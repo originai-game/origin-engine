@@ -44,6 +44,8 @@ struct GiParams {
 
 // The slice of the probe a thread traces for.
 var<private> gi_slice: u32;
+// Tells the ray a thread casts from any other: whether a leaf stops it.
+var<private> gi_ray: u32;
 
 const GI_MISS: f32 = 1.0e9;
 // Shared TLAS + BLAS traversal stack (`TLAS_MAX_DEPTH + BLAS_MAX_DEPTH = 20 + 20 = 40`).
@@ -109,6 +111,12 @@ fn gi_color(at: u32) -> vec3f {
   return encoded * encoded;
 }
 
+// Whether triangle `at` stops this ray, of those that meet it the share
+// `stops` (gi_scene.rs): a leaf card is mostly gaps.
+fn gi_stops(at: u32, stops: f32) -> bool {
+  return stops >= 1.0 || f32(pcg(at ^ gi_ray) & 0xffffffu) * (1.0 / 16777216.0) < stops;
+}
+
 // The first hit along the ray from `o` along unit `d` within `t_max`; with
 // `shadow`, accumulate thin sheets until an opaque hit. Both levels are walked
 // by one loop, so that threads in one wait for none in the other, over one
@@ -166,13 +174,13 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, shadow: bool) -> GiHit {
       for (var j = 0u; j < count; j++) {
         let tri = link + 3u * j;
         let tuv = gi_triangle(tri, ro, rd);
-        if (tuv.x < best.t) {
+        if (tuv.x < best.t && (shadow || gi_stops(tri, abs(gi_bvh[rec + 3u].y)))) {
           let color = gi_color(tri) * (1.0 - tuv.y - tuv.z) + gi_color(tri + 1u) * tuv.y + gi_color(tri + 2u) * tuv.z;
           best.record = rec;
           if (shadow) {
             let leaf = gi_bvh[rec + 4u];
             // Do not shorten the segment: an opaque blocker may lie beyond this leaf.
-            best.visibility *= foliage_pigment(leaf.rgb * color, leaf.w).transmitted;
+            best.visibility *= mix(vec3f(1.0), foliage_pigment(leaf.rgb * color, leaf.w).transmitted, abs(gi_bvh[rec + 3u].y));
             if (all(best.visibility < vec3f(GI_DARK))) {
               best.visibility = vec3f(0.0);
               return best;
@@ -499,6 +507,9 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
   let offset = select(state.xyz, vec3<f32>(0.0), fresh);
   let o = (vec3<f32>(w) + offset) * gi_params[gi_slice].grid0.w;
   let d = gi_ray_dir(ray, rays, gi_params[gi_slice].rotation);
+  // The rays that do not turn meet the same leaves every frame.
+  let turn = select(0u, pcg(gi_params[gi_slice].misc.x * 9781u), ray >= GI_FIXED_RAYS);
+  gi_ray = pcg((flat * rays + ray) ^ turn);
   let hit = gi_trace(o, d, gi_params[gi_slice].trace.w, false);
   var out = vec4<f32>(gi_sky(d), GI_MISS);
   if (hit.record != 0u) {
@@ -506,8 +517,8 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
     // The face normal in the world: the inverse transform's transpose.
     var n = normalize(gi_bvh[rec].xyz * hit.normal.x + gi_bvh[rec + 1u].xyz * hit.normal.y + gi_bvh[rec + 2u].xyz * hit.normal.z);
     let back = dot(n, d) > 0.0;
-    if (back && gi_bvh[rec + 3u].y > 0.5) { n = -n; }
-    if (back && gi_bvh[rec + 3u].y < 0.5) {
+    if (back && gi_bvh[rec + 3u].y > 0.0) { n = -n; }
+    if (back && gi_bvh[rec + 3u].y < 0.0) {
       // Inside geometry: no light, and the distance marked for the
       // relocation and the classification (gi_blend.wgsl).
       out = vec4<f32>(0.0, 0.0, 0.0, -hit.t);

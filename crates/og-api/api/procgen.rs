@@ -4507,6 +4507,8 @@ pub struct PlantCrown {
     pub reach: Float32Array,
     /// Extinction of light passing through the crown, per metre.
     pub extinction: f32,
+    /// The share of its leaves' triangles their texture covers, 0 to 1; 1 without one.
+    pub coverage: f32,
 }
 
 /// Generated procedural plant meshes and statistics.
