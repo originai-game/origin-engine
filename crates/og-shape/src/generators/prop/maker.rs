@@ -254,6 +254,23 @@ impl Maker {
         self.small = was;
     }
 
+    /// Whether this is the level seen from afar.
+    pub fn far(&self) -> bool {
+        self.least > 0.0
+    }
+
+    /// Many members side by side, or from afar the one surface they look
+    /// like, their outline kept.
+    pub fn merged(&mut self, many: impl FnOnce(&mut Self), one: impl FnOnce(&mut Self)) {
+        if !self.far() {
+            return many(self);
+        }
+        self.fine(many);
+        let after = (self.rng, self.tones);
+        one(self);
+        (self.rng, self.tones) = after;
+    }
+
     pub fn unit(&mut self) -> f64 {
         share(splitmix64_next(&mut self.rng))
     }
@@ -314,7 +331,7 @@ impl Maker {
             let hi = all().fold(DVec3::MIN, |a, p| a.max(*p));
             at.0.transform_vector3(hi - lo).length() < self.least
         };
-        if self.small && self.detail < 0.5 || self.least > 0.0 && short() {
+        if self.small && (self.detail < 0.5 || self.far()) || self.far() && short() {
             self.parts.entry((slot, self.on)).or_default();
             return;
         }
@@ -571,6 +588,7 @@ impl Maker {
     /// (x along the prop's width where it stands).
     pub fn beam(&mut self, slot: Slot, at: At, a: DVec3, b: DVec3, wa: DVec2, wb: DVec2) {
         let e = self.eased(wa.min_element().min(wb.min_element()));
+        let far = self.far();
         self.member(
             slot,
             at,
@@ -582,6 +600,8 @@ impl Maker {
                     half,
                     if e > 0.0 {
                         e * 0.5
+                    } else if far {
+                        0.0
                     } else {
                         0.24 * wa.x.min(wa.y).min(0.02)
                     },
@@ -662,7 +682,7 @@ impl Maker {
         self.lathe(slot, at, profile, n, caps);
     }
 
-    fn lathe(&mut self, slot: Slot, at: At, profile: &[(f64, f64)], n: usize, caps: [bool; 2]) {
+    pub fn lathe(&mut self, slot: Slot, at: At, profile: &[(f64, f64)], n: usize, caps: [bool; 2]) {
         let rings: Vec<Vec<DVec3>> = profile
             .iter()
             .map(|&(r, y)| {
@@ -750,7 +770,7 @@ impl Maker {
     pub fn rod(&mut self, slot: Slot, at: At, path: &[DVec3], r: f64) {
         let n = ((6.0 * self.detail) as usize)
             .clamp(4, 10)
-            .max(if r > 0.012 { 8 } else { 4 });
+            .max(if r > 0.012 && !self.far() { 8 } else { 4 });
         // Across the plane it bends in, which no stretch of it runs along.
         let along = path[path.len() - 1] - path[0];
         let bend = path
@@ -796,6 +816,11 @@ impl Maker {
     ) {
         // With fewer sides it would cut into what it goes round.
         let n = if sides > 0 { sides } else { self.round(r) };
+        if self.far() {
+            let edge = |y: f64| (r + lean * y + thick, y);
+            let profile = [edge(-tall / 2.0), edge(tall / 2.0)];
+            return self.lathe(slot, at, &profile, n, [false; 2]);
+        }
         let (h, e) = (tall / 2.0, thick * 0.3);
         let p = |y: f64, out: f64| (r + lean * y + out, y);
         let profile = [
@@ -812,15 +837,20 @@ impl Maker {
     /// An outline (x, z) `thick` up from `at`, its grain along x, sawn into
     /// `boards` across z that part by a hair.
     pub fn slab(&mut self, slot: Slot, at: At, outline: &[DVec2], thick: f64, boards: usize) {
+        if boards <= 1 {
+            return self.plate(slot, at, outline, thick);
+        }
+        self.merged(
+            |m| m.sawn(slot, at, outline, thick, boards),
+            |m| m.plate(slot, at, outline, thick),
+        );
+    }
+
+    fn sawn(&mut self, slot: Slot, at: At, outline: &[DVec2], thick: f64, boards: usize) {
         let (lo, hi) = outline
             .iter()
             .fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p.y), h.max(p.y)));
-        let boards = boards.max(1);
-        let gap = if boards > 1 {
-            0.0008 + 0.0022 * self.wear
-        } else {
-            0.0
-        };
+        let gap = 0.0008 + 0.0022 * self.wear;
         let mut z = lo;
         for k in 0..boards {
             let even = (hi - lo) / boards as f64;
@@ -829,21 +859,13 @@ impl Maker {
             } else {
                 lo + even * ((k + 1) as f64 + self.stray(0.14))
             };
-            let piece = if boards == 1 {
-                outline.to_vec()
-            } else {
-                strip(outline, z + gap / 2.0, next - gap / 2.0)
-            };
+            let piece = strip(outline, z + gap / 2.0, next - gap / 2.0);
             z = next;
             if piece.len() < 3 {
                 continue;
             }
             // Old boards cup and shrink out of level by a hair.
-            let sink = if boards > 1 {
-                self.unit() * 0.0025 * self.wear
-            } else {
-                0.0
-            };
+            let sink = self.unit() * 0.0025 * self.wear;
             self.plate(slot, at.go(0.0, -sink, 0.0), &piece, thick);
         }
     }

@@ -1,7 +1,7 @@
 //! What stands in a street or a yard: signs, stalls, fences and gates,
 //! wells, carts, bins, letter boxes, planters, bollards.
 
-use super::maker::{At, circle, curve, rounded};
+use super::maker::{At, Maker, circle, curve, rounded};
 use super::stuff::{FACE, MAIN, METAL, RUBBER, SOFT, Stuff, TRIM};
 use super::{Kind, Make, Shape, Use, Work};
 use glam::{DVec2, DVec3};
@@ -33,8 +33,13 @@ impl Work<'_> {
         let b = a.roll(FRAC_PI_2);
         let rim = r * 0.12;
         let n = ((r * 22.0).round() as usize).clamp(8, 14);
-        let k = n * 3;
-        let o = rounded(DVec2::new(rim / 2.0, wide / 2.0), 0.004, 1);
+        // From afar as many sided as its tyre.
+        let (k, soft) = if self.m.far() {
+            (self.m.round(r - 0.006), 0.0)
+        } else {
+            (n * 3, 0.004)
+        };
+        let o = rounded(DVec2::new(rim / 2.0, wide / 2.0), soft, 1);
         self.m.swept(
             MAIN,
             b,
@@ -770,14 +775,14 @@ fn stall(w: &mut Work<'_>, a: At, size: DVec3, half: DVec2) {
     // Its front, boarded.
     let n = (size.x / 0.2).round();
     if w.choose(&[true, true, false]) {
-        for k in 0..n as usize {
-            let b = a.go(
-                (size.x - 0.1) * ((k as f64 + 0.5) / n - 0.5),
-                0.12 + (high - 0.16) / 2.0,
-                front - 0.02,
-            );
-            w.m.board(MAIN, b, (size.x - 0.1) / n - 0.004, high - 0.2, 0.018);
-        }
+        let (y, wide) = (0.12 + (high - 0.16) / 2.0, size.x - 0.1);
+        let boarded = |m: &mut Maker, n: f64, gap: f64| {
+            for k in 0..n as usize {
+                let b = a.go(wide * ((k as f64 + 0.5) / n - 0.5), y, front - 0.02);
+                m.board(MAIN, b, wide / n - gap, high - 0.2, 0.018);
+            }
+        };
+        w.m.merged(|m| boarded(m, n, 0.004), |m| boarded(m, 1.0, 0.0));
     }
     w.m.solid(a.go(0.0, high / 2.0, z), size.x, high, table);
     // The awning: striped cloth that sags between its ends, with a valance.
@@ -1183,65 +1188,79 @@ fn well(w: &mut Work<'_>, a: At, size: DVec3) {
     let rows = (high / 0.15).round().max(2.0);
     let n = ((TAU * r / 0.36).round() as usize).max(8);
     let ease = std::mem::replace(&mut w.m.ease, 0.014);
-    for k in 0..rows as usize {
-        let (y0, y1) = (
-            high * k as f64 / rows,
-            high * (k as f64 + 1.0) / rows - 0.004,
-        );
-        let cap = k + 1 == rows as usize;
-        let mut g = if k % 2 == 0 { 0.0 } else { 0.5 };
-        for i in 0..n {
-            let next = if i + 1 == n {
-                n as f64 + if k % 2 == 0 { 0.0 } else { 0.5 }
-            } else {
-                i as f64 + 1.0 + if k % 2 == 0 { 0.0 } else { 0.5 } + w.m.stray(0.16)
-            };
-            let (p, q) = (TAU * g / n as f64, TAU * next / n as f64 - 0.008);
-            g = next;
-            let out = r - 0.02 + w.m.unit() * 0.02 + if cap { 0.03 } else { 0.0 };
-            let inn = r - wall - if cap { 0.015 } else { 0.0 };
-            // A wedge of the ring.
-            let o = |s: f64| -> Vec<DVec2> {
-                let m = (p + q) / 2.0;
-                let e = s / r;
-                [
-                    (p + e, inn + s),
-                    (p + e, out - s),
-                    (m, out - s),
-                    (q - e, out - s),
-                    (q - e, inn + s),
-                    (m, inn + s),
-                ]
-                .iter()
-                .map(|&(g, r)| {
-                    let (s, c) = sin_cos(g);
-                    DVec2::new(c * r, s * r)
-                })
-                .rev()
-                .collect()
-            };
-            let e = if w.m.detail < 0.5 { 0.001 } else { 0.012 };
-            let ring = |s: f64, y: f64| {
-                o(s).into_iter()
-                    .map(|p| DVec3::new(p.x, y, p.y))
-                    .collect::<Vec<_>>()
-            };
-            let rings = [
-                ring(e, y0),
-                ring(0.0, y0 + e),
-                ring(0.0, y1 - e),
-                ring(e, y1),
-            ];
-            w.m.skin(
-                TRIM,
-                a,
-                &rings,
-                &[],
-                [true; 2],
-                super::maker::Grain::Axis(DVec3::X),
+    let laid = |m: &mut Maker| {
+        for k in 0..rows as usize {
+            let (y0, y1) = (
+                high * k as f64 / rows,
+                high * (k as f64 + 1.0) / rows - 0.004,
             );
+            let cap = k + 1 == rows as usize;
+            let mut g = if k % 2 == 0 { 0.0 } else { 0.5 };
+            for i in 0..n {
+                let next = if i + 1 == n {
+                    n as f64 + if k % 2 == 0 { 0.0 } else { 0.5 }
+                } else {
+                    i as f64 + 1.0 + if k % 2 == 0 { 0.0 } else { 0.5 } + m.stray(0.16)
+                };
+                let (p, q) = (TAU * g / n as f64, TAU * next / n as f64 - 0.008);
+                g = next;
+                let out = r - 0.02 + m.unit() * 0.02 + if cap { 0.03 } else { 0.0 };
+                let inn = r - wall - if cap { 0.015 } else { 0.0 };
+                // A wedge of the ring.
+                let o = |s: f64| -> Vec<DVec2> {
+                    let m = (p + q) / 2.0;
+                    let e = s / r;
+                    [
+                        (p + e, inn + s),
+                        (p + e, out - s),
+                        (m, out - s),
+                        (q - e, out - s),
+                        (q - e, inn + s),
+                        (m, inn + s),
+                    ]
+                    .iter()
+                    .map(|&(g, r)| {
+                        let (s, c) = sin_cos(g);
+                        DVec2::new(c * r, s * r)
+                    })
+                    .rev()
+                    .collect()
+                };
+                let e = if m.detail < 0.5 { 0.001 } else { 0.012 };
+                let ring = |s: f64, y: f64| {
+                    o(s).into_iter()
+                        .map(|p| DVec3::new(p.x, y, p.y))
+                        .collect::<Vec<_>>()
+                };
+                let rings = [
+                    ring(e, y0),
+                    ring(0.0, y0 + e),
+                    ring(0.0, y1 - e),
+                    ring(e, y1),
+                ];
+                m.skin(
+                    TRIM,
+                    a,
+                    &rings,
+                    &[],
+                    [true; 2],
+                    super::maker::Grain::Axis(DVec3::X),
+                );
+            }
         }
-    }
+    };
+    w.m.merged(laid, |m| {
+        let cap = high * (1.0 - 1.0 / rows);
+        let wall = [
+            (r - 0.01, 0.0),
+            (r - 0.01, cap),
+            (r + 0.02, cap),
+            (r + 0.02, high - 0.004),
+            (r - wall - 0.015, high - 0.004),
+            (r - wall, 0.1),
+        ];
+        m.turned_by(TRIM, a, &wall, 14);
+    });
     w.m.ease = ease;
     w.water(a.go(0.0, 0.12, 0.0), DVec2::splat((r - wall) * 0.74));
     // Two posts, a windlass between them, and a little roof.
@@ -1324,10 +1343,16 @@ fn well(w: &mut Work<'_>, a: At, size: DVec3) {
     );
     w.m.on = None;
     w.finish(SOFT, Stuff::Rope);
-    for k in 0..7 {
-        let b = a.go(-0.06 + 0.021 * k as f64, y, 0.0).roll(FRAC_PI_2);
-        w.m.hoop(SOFT, b, 0.068, 0.0105);
-    }
+    let rope = |m: &mut Maker| {
+        for k in 0..7 {
+            let b = a.go(-0.06 + 0.021 * k as f64, y, 0.0).roll(FRAC_PI_2);
+            m.hoop(SOFT, b, 0.068, 0.0105);
+        }
+    };
+    w.m.merged(rope, |m| {
+        let end = |x: f64| DVec3::new(x, y, 0.0);
+        m.pole(SOFT, a, end(-0.07), end(0.077), 0.078, 0.078);
+    });
     let hang = high + 0.12;
     w.m.rod(
         SOFT,
