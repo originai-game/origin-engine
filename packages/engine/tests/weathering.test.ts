@@ -79,7 +79,7 @@ test("the sun's side fades and the other grows moss, turned about south of the e
 
 test("moss follows the climate's damp into the shade and leaves the sun's side clean",()=>{
   // An east-west wall with a low step along half of its shaded foot.
-  const wall={...boxes([-6,0,-0.2,6,3,0.2],[-6,0,0.2,0,0.4,0.9]),step:0.2,years:200,mossYears:60,latitude:45};
+  const wall={...boxes([-6,0,-0.2,6,3,0.2],[-6,0,0.2,0,0.4,0.9]),step:0.2,years:200,mossYears:60,mossCover:1,latitude:45};
   const places={
     step:(p:number[],n:number[])=>n[1]>0.9&&p[1]<0.5&&p[0]<-1&&p[2]>0.3,
     foot:(p:number[],n:number[])=>n[2]>0.9&&p[1]<0.4&&p[0]>1&&p[2]<0.3,
@@ -96,6 +96,21 @@ test("moss follows the climate's damp into the shade and leaves the sun's side c
   expect(mild.foot).toBeGreaterThan(0.1);
   expect(mild.foot).toBeLessThan(0.6);
   expect(Math.max(dry.step,dry.foot,dry.sunny)).toBeLessThan(0.05);
+});
+
+test("damp and light decide how far moss gets, the years only when",()=>{
+  // An east-west wall with a low step along its shaded foot.
+  const wall={...boxes([-3,0,-0.2,3,3,0.2],[-3,0,0.2,3,0.4,0.9]),step:0.25,rain:0.6,patchiness:0,mossYears:30};
+  const places=[(p:number[],n:number[])=>n[1]>0.9&&p[1]<0.5,(_:number[],n:number[])=>n[2]<-0.9];
+  const grown=(desc:object)=>{const {m,mean}=age({...wall,...desc});return places.map(on=>mean(m.moss,on)) as [number,number];};
+  const [young,old,ancient,full]=[{years:20},{years:400},{years:10000},{years:10000,mossCover:1}].map(grown) as [number,number][];
+  expect(young![0]).toBeLessThan(0.5*old![0]);
+  for(const k of [0,1]){
+    expect(ancient![k]!).toBeCloseTo(old![k]!,3);
+    expect(ancient![k]!/full![k]!).toBeCloseTo(0.7,3);
+  }
+  expect(ancient![0]).toBeLessThanOrEqual(0.7);
+  expect(ancient![1]).toBeLessThan(0.5*ancient![0]);
 });
 
 test("water runs off a level top, down what is below, and drips clear of what it hangs over",()=>{

@@ -1130,6 +1130,7 @@ pub fn age_cliffs(
             ("fadeYears", w.fade_years, 0.0, 1e9),
             ("stainYears", w.stain_years, 0.0, 1e9),
             ("mossYears", w.moss_years, 0.0, 1e9),
+            ("mossCover", w.moss_cover, 0.0, 1.0),
             ("patch", w.patch, 0.01, 1e3),
             ("patchiness", w.patchiness, 0.0, 1.0),
         ] {
@@ -1157,6 +1158,7 @@ pub fn age_cliffs(
                     rust: 0.0,
                     stain: w.stain_years,
                     moss: w.moss_years,
+                    moss_cover: w.moss_cover,
                     // Its material cuts the patches.
                     patch: 1.0,
                     patchiness: 0.0,

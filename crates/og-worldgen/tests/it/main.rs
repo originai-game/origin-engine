@@ -1385,6 +1385,7 @@ fn a_cliff_ages_by_the_water_that_seeps_and_runs_down_it() {
             rust: 0.,
             stain: 25.,
             moss: 30.,
+            moss_cover: 1.,
             patch: 1.,
             patchiness: 0.,
         },
