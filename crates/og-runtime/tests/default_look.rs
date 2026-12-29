@@ -286,8 +286,10 @@ fn a_breeze_blows_over_a_lifelike_3d_world_alone_until_a_game_stills_it() {
     assert_eq!(wind(json!({}), &[]), BREEZE);
     assert_eq!(wind(json!({}), &[turned()]), BREEZE);
     assert_eq!(wind(json!({}), &[("og.Wind", json!({ "speed": 0 }))]), None);
-    let toon = ("og.MaterialStyle", json!({ "toon": true }));
-    assert_eq!(wind(json!({}), &[toon]), None);
+    let restyled = |fields: Value| ("og.MaterialStyle", fields);
+    assert_eq!(wind(json!({}), &[restyled(json!({ "toon": true }))]), BREEZE);
+    let flat_faced = restyled(json!({ "flatShading": true }));
+    assert_eq!(wind(json!({}), &[flat_faced]), None);
     assert_eq!(wind(flat(), &[]), None);
     assert_eq!(wind(flat(), &[turned()]), None);
 }

@@ -110,12 +110,12 @@ impl AirLayouts {
     }
 }
 
-/// Gives a 3D world nothing restyles the breeze of og.Wind's defaults when it
+/// Gives a 3D world, lifelike or toon, the breeze of og.Wind's defaults when it
 /// names none, then carries the gusts on by this tick's wind (og.WindState):
 /// before anything reads the air, and only once a wind blows.
 pub(crate) fn before_tick(eng: &crate::engine::Engine, world: &mut World) {
     if world.id_by_name(WIND).is_err()
-        && crate::present::fx::look::lifelike(eng, &Reader::World(world)).unwrap_or(false)
+        && crate::present::fx::look::natural(eng, &Reader::World(world)).unwrap_or(false)
     {
         // (A record without a layout stays unregistered, as og.WindState.)
         let _ = crate::engine::lazy::ensure(eng, world, WIND);
