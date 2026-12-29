@@ -1,5 +1,5 @@
 use super::*;
-use og_ai::nav::{NavMesh, cooked::BundleNav};
+use og_ai::nav::{Filter, NavMesh, cooked::BundleNav};
 use og_core::glam::Vec3;
 
 fn cook(root: &std::path::Path, place: &str) -> Result<(), String> {
@@ -57,8 +57,14 @@ fn a_place_is_whole_from_its_use_alone() {
         let bytes = bundle.read("base/inn#nav").unwrap();
         let (meta, tiles) = bundle.navmesh("base/inn#nav", &bytes).unwrap();
         let links = bundle.navmesh_links("base/inn#nav", &bytes).unwrap();
-        assert!(links.iter().all(|(_, l)| l.open), "its doors stand open");
+        let shut = links.iter().filter(|(_, l)| !l.open).count();
+        assert_eq!(shut, 1, "{use_}: its front door alone is shut");
         let mesh = NavMesh::from_tiles(meta, tiles).unwrap().with_links(links);
+        let opens = Filter {
+            doors: true,
+            ..Default::default()
+        };
+        let way = |from, to, near| mesh.find_path_filtered(from, to, near, &opens);
         let bytes = bundle.read("base/inn#spots").unwrap();
         let spots = bundle.table("base/inn#spots", &bytes).unwrap();
         let schema = &spots.schema;
@@ -88,7 +94,12 @@ fn a_place_is_whole_from_its_use_alone() {
             });
         assert_eq!(entered.map(|r| r.id.as_str()), Some("room-0-0"), "{use_}");
         for spot in goals {
-            let path = mesh.find_path(place("start"), place(spot), Vec3::new(0.7, 0.5, 0.7));
+            let shut = mesh.find_path(place("start"), place(spot), Vec3::new(0.7, 0.5, 0.7));
+            assert!(
+                !shut.is_some_and(|p| p.complete),
+                "{use_}: {spot} through a shut door"
+            );
+            let path = way(place("start"), place(spot), Vec3::new(0.7, 0.5, 0.7));
             assert!(path.is_some_and(|p| p.complete), "{use_}: no way to {spot}");
         }
         // No way leads up on a bed: that is no step an og.Character takes.
@@ -106,7 +117,7 @@ fn a_place_is_whole_from_its_use_alone() {
             let bytes = transforms.get(i).unwrap();
             let axis = |k: usize| f32::from_le_bytes(bytes[4 * k..4 * k + 4].try_into().unwrap());
             let top = Vec3::new(axis(0), axis(1) + 0.45, axis(2));
-            let path = mesh.find_path(place("start"), top, Vec3::new(0.3, 0.2, 0.3));
+            let path = way(place("start"), top, Vec3::new(0.3, 0.2, 0.3));
             assert!(
                 !path.is_some_and(|p| p.complete),
                 "{use_}: up on {}",
@@ -143,8 +154,7 @@ fn a_place_is_whole_from_its_use_alone() {
             let walks = steps(0).any(|x| {
                 steps(1).any(|z| {
                     let to = at + Vec3::new(x, 0.0, z);
-                    mesh.find_path(place("start"), to, Vec3::new(0.1, 0.15, 0.1))
-                        .is_some_and(|p| p.complete)
+                    way(place("start"), to, Vec3::new(0.1, 0.15, 0.1)).is_some_and(|p| p.complete)
                 })
             });
             assert!(walks, "{use_}: no way to {id}");
