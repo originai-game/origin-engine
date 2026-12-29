@@ -11,6 +11,7 @@ pub(crate) fn build(
     input: &input::GeometryModel,
     individual: u32,
     detail: f64,
+    form: og_core::form::Form,
     canopy: og_shape::generators::Canopy,
     models: &geometry::Models<'_>,
     surfaces: &super::worn::Surfaces,
@@ -203,7 +204,7 @@ pub(crate) fn build(
                     models,
                     &material_index,
                     detail,
-                    canopy,
+                    (canopy, form),
                     super::plant_model::Out {
                         bin: &mut bin,
                         materials: &mut materials,

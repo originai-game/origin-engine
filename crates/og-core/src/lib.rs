@@ -49,6 +49,7 @@ pub mod edt;
 pub mod error;
 pub mod error_code;
 pub mod facing;
+pub mod form;
 pub mod half;
 pub mod handle;
 pub mod hash;

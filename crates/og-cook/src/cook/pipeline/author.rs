@@ -167,6 +167,7 @@ pub(crate) fn prepare(
     index: &source_index::Index,
     sources: &mut Vec<Source>,
     mut prepared: BTreeMap<String, source_content::Content>,
+    form: &og_core::form::Form,
 ) -> Result<
     (
         BTreeMap<String, source_content::Content>,
@@ -179,7 +180,7 @@ pub(crate) fn prepare(
     prepared.extend(rig_content);
     crate::cook::materials::prepare(root, project, index, sources, &mut prepared)?;
     imports::prepare(root, project, index, sources, &mut prepared)?;
-    models(root, project, index, sources, &mut prepared)?;
+    models(root, project, index, sources, &mut prepared, form)?;
     let bindings = bindings(root, project, index, sources)?;
     Ok((prepared, rigs, bindings))
 }
@@ -339,6 +340,7 @@ pub(crate) fn models(
     index: &source_index::Index,
     sources: &mut Vec<Source>,
     prepared: &mut BTreeMap<String, source_content::Content>,
+    form: &og_core::form::Form,
 ) -> Result<(), CookError> {
     use source_schemas::{procedural::SurfaceInput, world::model::ModelInput};
     let mut evaluator = source_content::Evaluator::default();
@@ -383,7 +385,7 @@ pub(crate) fn models(
             let desc: SurfaceInput = prepared[id].data().decode_file_value().map_err(CookError)?;
             surfaces.insert(id, desc.0.into_inner());
         }
-        let model = model_text::Prepared::new(input, source.bytes.clone(), surfaces, &read)
+        let model = model_text::Prepared::new(input, source.bytes.clone(), surfaces, *form, &read)
             .map_err(wrong)?;
         // A plant's other individuals: models beside its own.
         let others: Vec<Source> = (model.others().into_iter().enumerate())
@@ -412,6 +414,7 @@ pub(crate) fn sources(
     consumed: &mut BTreeSet<String>,
     provided: &provided::Provided,
     mut prepared: BTreeMap<String, source_content::Content>,
+    form: &og_core::form::Form,
 ) -> Result<source_content::Graph, CookError> {
     let records = source_records::Records::open(root, project).map_err(CookError)?;
     let packed = std::sync::Arc::new(records.packed().map_err(CookError)?);
@@ -752,7 +755,7 @@ pub(crate) fn sources(
                 .ok()?;
             terrain::ground_of(&desc.0.0)
         };
-        let terrain = terrain::declaration(input, &ground).and_then(|doc| {
+        let terrain = terrain::declaration(input, form, &ground).and_then(|doc| {
             terrain::prepare(
                 root,
                 source,

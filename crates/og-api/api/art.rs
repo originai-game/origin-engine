@@ -202,6 +202,21 @@ pub struct ArtShape {
     #[og::min(0)]
     #[og::unit(m)]
     pub silhouette: f32,
+    /// How soft the volumes of generated shapes are, 0 to 1: crowns in full round lobes, rocks and cliffs with worn, swelling faces, hills without small folds. 0 is as the material breaks or is cut. With simplicity and exaggeration it is the style's shape language: every generator the cook runs (file.model plants, file.terrain) builds its shapes from the three, so one description makes a realistic oak or a storybook one.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub roundness: f32,
+    /// How much secondary detail generated shapes leave out, 0 to 1, and with it triangles: twigs, chips, cracks, small ledges. 0 is all of it, 1 only the shapes that read from afar.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub simplicity: f32,
+    /// How far generated shapes push their proportions, 0 to 1: a stout trunk under a wide crown, large flowers, broad beds in a cliff. 0 is life's.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub exaggeration: f32,
 }
 
 /// The style's line: the outline round its sprites and meshes, its colour, where it lies against the shape and how it thins with distance. The frame's own lines are MaterialStyle.outlineWidth and Stylise.ink; this is the line the assets carry. Every field is no constraint at its zero value (color matters only with a width).

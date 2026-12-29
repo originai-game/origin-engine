@@ -79,8 +79,8 @@ pub use succession::{og_procgen_succession, succession};
 pub use surface::{og_procgen_surface, surface};
 pub use terrain::{
     TerrainTiles, age_cliffs, aging, og_procgen_basin, og_procgen_heightmap,
-    og_procgen_terrain_tile, settlement, sills, soft_ground, terrain_recipe, terrain_tiled,
-    tint_cliffs, tracks,
+    og_procgen_terrain_tile, settlement, sills, soft_ground, terrain_recipe, terrain_styled,
+    terrain_tiled, tint_cliffs, tracks,
 };
 pub use volume::og_procgen_terrain_volume;
 pub use weathering::og_procgen_weathering;
