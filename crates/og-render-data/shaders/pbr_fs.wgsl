@@ -663,7 +663,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
     var tinted = (1.0 - shadow) * n_dot_l;
     var tint = frame.shadow_tint.rgb * frame.shadow_tint.w;
     if (EFFECTS && OG_TOON && material.toon.x > 0.5) {
-      tinted = toon_ramp(n_dot_l) - toon_ramp(n_dot_l * shadow);
+      tinted = toon_ramp(n_dot_l) - toon_lit(n_dot_l, shadow);
       // Never more than the diffuse light the ramp took (1 / π of the albedo): a white tint at 1 fills the shadow, never outshines the lit side.
       tint = min(tint, vec3<f32>(1.0 / PI));
     }

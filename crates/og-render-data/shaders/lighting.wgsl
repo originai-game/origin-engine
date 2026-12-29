@@ -251,6 +251,18 @@ fn style_bands(t: f32, aa: f32) -> f32 {
   return 0.22 + 0.38 * style_step(t, 0.08, wide) + 0.4 * style_step(t, 0.45, wide);
 }
 
+// The bands under a cast shadow that leaves `shadow` of the sun: the form's
+// own, `n_dot_l`'s, taken down to the darkest as one soft-edged shape. A sun
+// low over a meadow lights it in one tone, and what stands in its way still
+// draws its shadow there.
+fn style_cast(shadow: f32, aa: f32) -> f32 {
+  return style_step(shadow, 0.5, min(max(aa, 2.0 * frame.toon.w), 0.5));
+}
+
+fn style_lit(n_dot_l: f32, shadow: f32, aa: f32) -> f32 {
+  return mix(style_bands(0.0, 0.0), style_bands(n_dot_l, aa), style_cast(shadow, aa));
+}
+
 // A band edge's half width for a fragment whose ramp input is `t`: its
 // change over a pixel times the style's softness in pixels, never under
 // one pixel (a harder step crawls on blades and leaves). Screen
@@ -292,7 +304,7 @@ fn style_sun_of(sunlit: vec3<f32>, s: Surface, n: vec3<f32>, l: vec3<f32>, shado
   var lit = smoothstep(0.0, 0.25, n_dot_l * shadow);
   if (toon) {
     let dark = style_bands(0.0, 0.0);
-    let band = style_bands(n_dot_l * shadow, aa);
+    let band = style_lit(n_dot_l, shadow, aa);
     direct = mix(s.albedo, s.f0, s.metallic) / PI * band;
     tinted = style_bands(n_dot_l, aa) - band;
     lit = clamp((band - dark) / (1.0 - dark), 0.0, 1.0);
@@ -332,7 +344,7 @@ fn style_irradiance(irradiance: vec3<f32>, p: vec3<f32>, gi: GiSample) -> vec3<f
 // toon the bands, hard-edged.
 fn style_local(s: Surface, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec3<f32>, shadow: f32, ms: vec3<f32>) -> vec3<f32> {
   if (style_toon()) {
-    return mix(s.albedo, s.f0, s.metallic) / PI * style_bands(max(dot(n, l), 0.0) * shadow, 0.0);
+    return mix(s.albedo, s.f0, s.metallic) / PI * style_lit(max(dot(n, l), 0.0), shadow, 0.0);
   }
   return source_brdf_ms(s, n, geo, v, l, l, 0.0, ms) * shadow;
 }
