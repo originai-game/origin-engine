@@ -131,6 +131,7 @@ impl Renderer {
                     .and_then(Option::as_ref)
                     .map(|m| &m.view)
             },
+            |p| (self.gi_probes.as_ref()).and_then(|g| g.lights(p, scene.frame.camera.position)),
         );
         let active_probes: Vec<ReflectionProbe> = probe_frame.active.iter().map(|a| a.0).collect();
         (probe_frame, active_probes)
