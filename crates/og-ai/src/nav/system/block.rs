@@ -435,6 +435,7 @@ impl StateBlock for NavBlock {
     fn apply(&mut self, decoded: Option<Box<dyn Any + Send>>) {
         lock(&self.0.navs).grounds_restored();
         let mut st = lock(&self.0.state);
+        st.found.clear();
         let Some(saved) = decoded.and_then(|d| d.downcast::<Saved>().ok()) else {
             st.paths.clear();
             st.sliced.clear();

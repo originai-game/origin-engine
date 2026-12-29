@@ -7,8 +7,96 @@ struct Row {
     pos: Vec3,
     steer: Option<Steering>,
     vel: Option<Velocity>,
+    /// Read of those who seek: nobody else asks it.
     filter: Option<NavFilter>,
     crowd: Option<Crowd>,
+}
+
+/// An agent as a tick found it, for the next to tell what has changed since.
+///
+/// An idle agent is stepped by what is here and by who is within its
+/// crowd's reach, and by nothing else: when the last tick left it exactly as
+/// it was and all of that is the same, this one would too, and need not
+/// work it out again. It stays among the rows, so everyone else sees it.
+#[derive(Debug)]
+pub(super) struct Found {
+    e: Entity,
+    pos: Vec3,
+    agent: NavAgent,
+    crowd: Option<Crowd>,
+    /// It seeks nothing, steers by nothing and is og.nav's alone to move.
+    idle: bool,
+    /// The faster of what it may go and what it goes.
+    swift: f32,
+    /// The time that passed for it, its nav data's edits and frame.
+    under: (u32, u64, [u32; 3]),
+    /// The tick left it as it found it.
+    rests: bool,
+}
+
+/// To the bit: a place is saved so.
+fn bits(v: Vec3) -> [u32; 3] {
+    v.to_array().map(f32::to_bits)
+}
+
+impl Found {
+    fn same(&self, o: &Found) -> bool {
+        self.idle
+            && o.idle
+            && bits(self.pos) == bits(o.pos)
+            && self.agent == o.agent
+            && self.crowd == o.crowd
+    }
+}
+
+/// Someone who is not as they were: where, how far round them that could
+/// matter besides the other's own reach, and [`Found::swift`].
+struct Stir {
+    at: Vec2,
+    round: f32,
+    swift: f32,
+}
+
+/// Which agents this tick would leave as they are, `before` being the last
+/// tick's.
+fn at_rest(before: &[Found], now: &[Found], plane: Plane) -> Vec<bool> {
+    let mut stirs: Vec<Stir> = (before.iter().zip(now))
+        .filter(|(b, n)| !b.same(n))
+        .map(|(b, n)| Stir {
+            at: plane.to_plane(n.pos),
+            // Where it was, too.
+            round: b.agent.radius.max(n.agent.radius).max(0.0)
+                + plane.to_plane(n.pos).distance(plane.to_plane(b.pos)),
+            swift: b.swift.max(n.swift),
+        })
+        .collect();
+    stirs.sort_by(|a, b| a.at.x.total_cmp(&b.at.x));
+    let most = |f: fn(&Stir) -> f32| stirs.iter().map(f).fold(0.0f32, f32::max);
+    let (round, swift) = (most(|s| s.round), most(|s| s.swift));
+    (before.iter().zip(now))
+        .map(|(b, n)| {
+            if !(b.rests && b.under == n.under && b.same(n)) {
+                return false;
+            }
+            let Some(c) = n.crowd else {
+                return true;
+            };
+            let p = plane.to_plane(n.pos);
+            // As far as crowd_velocity looks, and a little for rounding.
+            let reach = |round: f32, swift: f32| {
+                let own = n.agent.radius.max(0.0) + round;
+                (own + c.horizon.max(0.0) * (n.agent.speed.max(0.0) + swift)) * 1.001 + 0.01
+            };
+            let far = reach(round, swift);
+            if !far.is_finite() {
+                return false;
+            }
+            let first = stirs.partition_point(|s| s.at.x < p.x - far);
+            (stirs[first..].iter())
+                .take_while(|s| s.at.x <= p.x + far)
+                .all(|s| s.at.distance(p) > reach(s.round, s.swift))
+        })
+        .collect()
 }
 
 /// The tick's start-of-tick state crowd agents solve from.
@@ -17,7 +105,8 @@ struct CrowdView<'a> {
     positions: &'a [Vec2],
     velocities: &'a [Vec2],
     index: &'a og_ecs::SpatialHash,
-    at: &'a BTreeMap<u64, usize>,
+    /// The rows by entity, sorted.
+    at: &'a [(u64, usize)],
     max_radius: f32,
     max_speed: f32,
 }
@@ -61,9 +150,11 @@ fn crowd_velocity(
             .index
             .within_iter([p.x, p.y, 0.0], query_reach, k + 1, spatial_scratch)
         {
-            let Some(&j) = view.at.get(&n.entity.to_bits()) else {
+            let of = |(e, _): &(u64, usize)| *e;
+            let Ok(found) = view.at.binary_search_by_key(&n.entity.to_bits(), of) else {
                 continue;
             };
+            let j = view.at[found].1;
             if j == i {
                 continue;
             }
@@ -208,7 +299,12 @@ fn turn_toward(
     }
 }
 
-pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) -> Result<()> {
+pub(super) fn run(
+    ctx: &mut SystemContext<'_>,
+    sys: &NavSystem,
+    desc: &NavDesc,
+    position: FieldRef,
+) -> Result<()> {
     let plane = desc.plane;
     let tick = ctx.time().tick;
     let scaled = ctx.scaled_dt();
@@ -224,16 +320,18 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         let moves = a.has(velocity);
         let filters = filter.is_some_and(|id| a.has(id));
         let crowds = crowd.is_some_and(|id| a.has(id));
-        for &e in a.entities() {
-            let agent = ctx.try_get::<NavAgent>(e)?.expect("queried agent");
-            let t = ctx.try_get::<Transform>(e)?.expect("queried transform");
+        let agents = a.rows_of::<NavAgent>()?;
+        let at = a.read::<Vec3>(position)?;
+        for ((&e, agent), pos) in a.entities().iter().zip(agents).zip(at.iter()) {
             rows.push(Row {
                 e,
                 agent,
-                pos: t.position,
+                pos: *pos,
                 steer: steers.then(|| ctx.get::<Steering>(e).ok()).flatten(),
                 vel: moves.then(|| ctx.get::<Velocity>(e).ok()).flatten(),
-                filter: filters.then(|| ctx.get::<NavFilter>(e).ok()).flatten(),
+                filter: (filters && agent.seeking)
+                    .then(|| ctx.get::<NavFilter>(e).ok())
+                    .flatten(),
                 crowd: crowds.then(|| ctx.get::<Crowd>(e).ok()).flatten(),
             });
         }
@@ -255,12 +353,17 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         ref mut plan_cursor,
         ref mut scratch,
         ref mut mesh_scratch,
+        ref mut found,
     } = *state;
-    // Drop the paths and sliced queries of agents that are gone.
-    let alive: std::collections::BTreeSet<u64> =
-        og_core::sort::set(rows.iter().map(|r| r.e.to_bits()));
-    paths.retain(|k, _| alive.contains(k));
-    sliced.retain(|k, _| alive.contains(k));
+    let before = std::mem::take(found);
+    let nobody_new = before.iter().map(|b| b.e).eq(rows.iter().map(|r| r.e));
+    if !nobody_new {
+        // Drop the paths and sliced queries of agents that are gone.
+        let alive: std::collections::BTreeSet<u64> =
+            og_core::sort::set(rows.iter().map(|r| r.e.to_bits()));
+        paths.retain(|k, _| alive.contains(k));
+        sliced.retain(|k, _| alive.contains(k));
+    }
     let positions: Vec<Vec2> = rows.iter().map(|r| plane.to_plane(r.pos)).collect();
     // Positions for separation, bucketed by 2 m cells only when at least one
     // agent uses separation steering.
@@ -277,9 +380,34 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                 .push(i);
         }
     }
+    *found = (rows.iter())
+        .map(|r| {
+            let version = match navs.get(r.agent.nav) {
+                Some(Nav::Grid(g)) => g.version(),
+                Some(Nav::Mesh(m)) => m.version(),
+                _ => 0,
+            };
+            let dt = ctx.group_dt(groups.as_ref(), r.e, scaled);
+            Found {
+                e: r.e,
+                pos: r.pos,
+                agent: r.agent,
+                crowd: r.crowd,
+                idle: !r.agent.seeking && r.agent.drive && r.steer.is_none() && r.vel.is_none(),
+                swift: r.agent.speed,
+                under: (
+                    dt.to_bits(),
+                    version,
+                    bits(navs.offset(r.agent.nav, origin)),
+                ),
+                rests: false,
+            }
+        })
+        .collect();
     // For crowd agents: every agent's start-of-tick velocity and an index
     // of their positions (spatial hash: neighbours by distance, then
     // entity). Every crowd agent solves from this same state.
+    let mut rests = vec![false; rows.len()];
     let crowd = if rows.iter().any(|r| r.crowd.is_some()) {
         let velocities: Vec<Vec2> = rows
             .iter()
@@ -302,6 +430,23 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                 }
             })
             .collect();
+        for (f, v) in found.iter_mut().zip(&velocities) {
+            f.swift = f.swift.max(v.length());
+        }
+        if nobody_new {
+            rests = at_rest(&before, found, plane);
+        }
+        Some(velocities)
+    } else {
+        if nobody_new {
+            rests = at_rest(&before, found, plane);
+        }
+        None
+    };
+    let solves = |(r, rests): (&Row, &bool)| r.crowd.is_some() && !rests;
+    let crowd = if let Some(velocities) = crowd
+        && rows.iter().zip(&rests).any(solves)
+    {
         // Exclude agents currently mid-traversal on an off-mesh link so jumpers/climbers
         // do not ghost-block walking agents on the surface.
         let points = rows
@@ -314,11 +459,12 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             })
             .map(|(r, p)| (r.e, [p.x, p.y, 0.0]))
             .collect();
-        let index: BTreeMap<u64, usize> = rows
+        let mut index: Vec<(u64, usize)> = rows
             .iter()
             .enumerate()
             .map(|(i, r)| (r.e.to_bits(), i))
             .collect();
+        index.sort_unstable();
         let (mut max_radius, mut max_speed) = (0.0f32, 0.0f32);
         for (r, v) in rows.iter().zip(&velocities) {
             max_radius = max_radius.max(r.agent.radius.max(0.0));
@@ -632,6 +778,10 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
     let mut orca_spatial: Vec<og_ecs::Neighbour> = Vec::new();
     let mut orca_neighbours: Vec<crate::steer::orca::Neighbour> = Vec::new();
     for (i, row) in rows.iter().enumerate() {
+        if rests[i] {
+            found[i].rests = true;
+            continue;
+        }
         let Row {
             e,
             mut agent,
@@ -1244,6 +1394,8 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         }
         if agent != row.agent {
             ctx.set(e, agent)?;
+        } else {
+            found[i].rests = found[i].idle && !changed_pos && t.quaternion == rotation;
         }
     }
     if !reached.is_empty() && ctx.id_by_name(NavLinkReached::NAME).is_ok() {
