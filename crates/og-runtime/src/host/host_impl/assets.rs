@@ -403,6 +403,9 @@ macro_rules! __og_host_bindings_assets {
             fn og_procgen_creature(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_creature(desc.as_deref()))
             }
+            fn og_procgen_prop(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_prop(desc.as_deref()))
+            }
             fn og_procgen_outcrop(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_outcrop(desc.as_deref()))
             }

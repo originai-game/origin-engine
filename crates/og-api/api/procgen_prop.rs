@@ -1,0 +1,602 @@
+#![og::part(procgen)]
+
+/// What a prop is. It faces +z, stands on y = 0 about its footprint's middle, and what hangs (pendant, chandelier) hangs down from y = 0. The usual width × height × depth of each is given; PropDesc.size sets another.
+#[og::aliases(
+    "furniture, props, tavern furniture, shop fittings, household objects, street furniture, warehouse goods"
+)]
+pub enum PropKind {
+    /// 1.6 × 0.75 × 0.85 m: dining, trestle, round, a side table by its size.
+    table,
+    /// 1.35 × 0.75 × 0.65 m, drawers under one end or both.
+    desk,
+    /// 0.46 × 0.92 × 0.5 m.
+    chair,
+    /// 0.74 × 0.95 × 0.78 m: open-armed, or padded all over.
+    armchair,
+    /// 0.36 × 0.46 × 0.36 m; 0.75 high is a bar stool.
+    stool,
+    /// 1.5 × 0.46 × 0.36 m; with a `back.shape` and 0.85 high, a park bench.
+    bench,
+    /// 1.9 × 0.84 × 0.88 m.
+    sofa,
+    /// 1.1 × 1.05 × 2.05 m, its head at -z; 1.6 wide is a double bed.
+    bed,
+    /// 1.1 × 1 × 0.45 m, of doors and drawers; `bays` lays out its front.
+    cabinet,
+    /// 1.2 × 2 × 0.58 m.
+    wardrobe,
+    /// 0.95 × 0.9 × 0.48 m: a chest of drawers.
+    drawers,
+    /// 1 × 1.9 × 0.32 m: a bookcase, a shop's shelves, a warehouse rack.
+    shelf,
+    /// 2.4 × 1.05 × 0.62 m: a bar or a shop's counter; who serves stands at -z.
+    counter,
+    /// 0.95 × 0.52 × 0.5 m, its lid hinged behind.
+    chest,
+    /// 0.7 × 0.5 × 0.5 m, open where it is `filled` or `open`.
+    #[og::name("crate")]
+    crateBox,
+    /// 0.62 × 0.88 × 0.62 m.
+    barrel,
+    /// 0.3 × 0.29 × 0.3 m.
+    bucket,
+    /// 0.42 × 0.27 × 0.42 m, woven.
+    basket,
+    /// 0.42 × 0.62 × 0.34 m, tied at the neck.
+    sack,
+    /// 0.17 × 0.24 × 0.17 m, with a lid.
+    jar,
+    /// 0.078 × 0.29 × 0.078 m, corked.
+    bottle,
+    /// 0.25 m across.
+    plate,
+    /// 0.17 m across.
+    bowl,
+    /// 0.115 m high.
+    mug,
+    /// 0.25 m high.
+    jug,
+    /// 0.32 m across: a kettle on three feet, or a pan with a lid.
+    pot,
+    /// 0.28 m across.
+    pan,
+    /// 0.16 × 0.035 × 0.23 m, lying.
+    book,
+    /// 0.3 m high, its candle lit.
+    candlestick,
+    /// 0.5 m high: an oil lamp, or one with a shade.
+    lamp,
+    /// 1.6 m high.
+    floorLamp,
+    /// 0.9 m from the ceiling to its foot.
+    pendant,
+    /// 0.95 m across, 1 m from the ceiling; `count` candles or bulbs.
+    chandelier,
+    /// 0.34 m high, to carry or hang.
+    lantern,
+    /// 0.34 m high, its back on a wall at -z.
+    sconce,
+    /// 0.8 × 0.85 × 0.62 m: a range with its flue, or a cooker.
+    stove,
+    /// 1.7 × 1.35 × 0.65 m: a fireplace against a wall at -z; `filled` lights it.
+    hearth,
+    /// 2.2 × 1.4 m.
+    rug,
+    /// 0.6 × 0.9 m, its back on a wall at -z.
+    mirror,
+    /// 3.8 m high.
+    streetLamp,
+    /// 0.9 × 0.75 m, hung from a bracket on a wall at -x; its slot `face` takes the game's picture.
+    sign,
+    /// 2.3 m high, `count` boards pointing about.
+    signpost,
+    /// 1.5 × 2 m.
+    noticeBoard,
+    /// 2.4 × 2.4 × 1.5 m: a market stall under an awning, its street at +z.
+    stall,
+    /// 2.4 × 1.05 m: a length, its posts from the left end on, so that lengths join.
+    fence,
+    /// 1.1 × 1.1 m between two posts.
+    gate,
+    /// 0.9 m high.
+    bollard,
+    /// 1.5 × 2.4 × 1.5 m, with a roof, a windlass and a bucket.
+    well,
+    /// 1.3 × 1.1 × 2.7 m, two-wheeled, its shafts at +z.
+    cart,
+    /// 0.48 × 0.95 × 0.48 m.
+    bin,
+    /// 1.45 m high: a box on a post, or a pillar.
+    mailbox,
+    /// 0.9 × 0.45 × 0.4 m, filled with earth.
+    planter,
+    /// 0.78 m high.
+    hydrant,
+    /// 1.5 × 0.5 × 0.5 m.
+    trough,
+    /// 2.6 m high, standing upright.
+    ladder,
+}
+
+/// The way a prop is put together: what its members, joints, fittings and stuffs are unless they are given.
+#[og::aliases("furniture style, rustic, medieval, farmhouse, Victorian, industrial loft, mid-century modern")]
+pub enum PropMake {
+    /// Thick, rough and hand cut: nailed boards, pegs, black iron.
+    rustic,
+    /// A joiner's plain work: turned legs, panelled doors.
+    country,
+    /// A cabinet maker's: mouldings, dark woods, brass.
+    classic,
+    /// Boards on steel.
+    industrial,
+    /// Thin, smooth and unadorned.
+    modern,
+}
+
+/// What a slot of a prop is made of.
+pub enum PropStuff {
+    /// Pale softwood.
+    pine,
+    /// Mid-brown hardwood.
+    oak,
+    /// Dark brown.
+    walnut,
+    /// Dark red.
+    mahogany,
+    /// Wood left outdoors, grey.
+    weathered,
+    /// Wood under paint; takes a colour.
+    painted,
+    /// Black forged or cast.
+    iron,
+    /// Bright.
+    steel,
+    /// Yellow.
+    brass,
+    /// Reddish.
+    copper,
+    /// Metal under enamel; takes a colour.
+    enamel,
+    /// Wood under gloss; takes a colour.
+    lacquer,
+    /// Dressed grey stone.
+    stone,
+    /// Polished.
+    marble,
+    /// Cast.
+    concrete,
+    /// In mortar.
+    brick,
+    /// Glazed; takes a colour.
+    ceramic,
+    /// Bare and red.
+    clay,
+    /// Seen through; takes a colour.
+    glass,
+    /// Silvered glass.
+    mirror,
+    /// Takes a colour.
+    leather,
+    /// Takes a colour.
+    cloth,
+    /// Coarse; takes a colour.
+    canvas,
+    /// Woven willow.
+    wicker,
+    /// Hemp.
+    rope,
+    /// Black.
+    rubber,
+    /// Takes a colour.
+    plastic,
+    /// Takes a colour.
+    paper,
+    /// What shines: a flame, a bulb; takes a colour.
+    light,
+}
+
+/// One slot's stuff and colour.
+#[og::desc]
+pub struct PropFinish {
+    /// Which: main (what it is mostly of), trim (a top, a frame, mouldings), metal (hinges, handles, hoops), soft (cushions, shades, awnings), glass, glow (what shines), goods (what it holds), face (a sign's or notice's picture), inside (a firebox), rubber.
+    pub slot: String,
+    /// What it is of; null: as the make has it.
+    pub stuff: Option<PropStuff>,
+    /// Its linear colour: of a stuff that takes one the colour itself, of one with its own (oak, iron) what that is multiplied with. Null: drawn by the seed.
+    pub color: Option<Color>,
+}
+
+/// What holds a table, a seat or a case up.
+pub enum PropLegShape {
+    /// As the make and the seed have it.
+    auto,
+    /// Four square posts.
+    square,
+    /// Square, narrowing to the foot.
+    taper,
+    /// Turned on a lathe.
+    turned,
+    /// Plain round.
+    round,
+    /// Leaning outward.
+    splayed,
+    /// Two frames and a rail between.
+    trestle,
+    /// Two boards on edge.
+    slab,
+    /// A column on feet.
+    pedestal,
+    /// Two crosses.
+    cross,
+    /// Two loops of bent bar.
+    sled,
+}
+
+/// A prop's legs.
+#[og::desc]
+pub struct PropLegs {
+    /// Their shape.
+    pub shape: PropLegShape,
+    /// Across one; 0: the make's.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub thickness: f64,
+    /// Rails that tie them near the floor; null: as the make has them.
+    pub rails: Option<bool>,
+}
+
+/// What a back, a bed's head or a fence's length is filled with.
+pub enum PropBackShape {
+    /// As the make and the seed have it.
+    auto,
+    /// No back.
+    none,
+    /// Slats across.
+    ladder,
+    /// Rods upright.
+    spindles,
+    /// One shaped board; of a fence, pales.
+    splat,
+    /// Closed boards.
+    panel,
+    /// Covered and stuffed.
+    padded,
+    /// A saltire.
+    cross,
+}
+
+/// A seat's back.
+#[og::desc]
+pub struct PropBack {
+    /// Its filling.
+    pub shape: PropBackShape,
+    /// How far it leans back; null: the make's.
+    #[og::unit(deg)]
+    pub lean: Option<f64>,
+    /// Slats or rods; 0: as many as there is room for.
+    #[og::max(64)]
+    pub count: u32,
+}
+
+/// The outline of a top, a seat, a basket or a planter from above.
+pub enum PropOutline {
+    /// As the make and the seed have it.
+    auto,
+    /// Corners.
+    rect,
+    /// A circle.
+    round,
+    /// An ellipse.
+    oval,
+    /// Eight sides.
+    octagon,
+}
+
+/// A table's top or a seat.
+#[og::desc]
+pub struct PropTop {
+    /// Its outline.
+    pub outline: PropOutline,
+    /// How thick; 0: the make's.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub thickness: f64,
+    /// How far it stands out past the legs; null: the make's.
+    #[og::unit(m)]
+    pub overhang: Option<f64>,
+    /// Boards across it; 0: as many as its depth asks for.
+    #[og::max(64)]
+    pub boards: u32,
+}
+
+/// What closes a cell of a case.
+pub enum PropFill {
+    /// Nothing: open shelves.
+    open,
+    /// One door, hinged at the left.
+    door,
+    /// Two doors.
+    doors,
+    /// A door with panes.
+    glass,
+    /// A drawer.
+    drawer,
+    /// A fixed panel.
+    panel,
+}
+
+/// One cell of a PropBay.
+#[og::desc]
+pub struct PropCell {
+    /// What closes it.
+    pub fill: PropFill,
+    /// Its share of the bay's height.
+    #[og::default(1)]
+    pub share: f64,
+    /// Boards inside it.
+    #[og::max(32)]
+    pub shelves: u32,
+}
+
+/// Cells one over the other between two uprights.
+#[og::desc]
+pub struct PropBay {
+    /// Its share of the case's width.
+    #[og::default(1)]
+    pub share: f64,
+    /// From the top down.
+    pub cells: List<PropCell>,
+}
+
+/// What a filled prop holds.
+pub enum PropGoods {
+    /// Of all kinds.
+    mixed,
+    /// Standing and lying.
+    books,
+    /// Of clay and glaze.
+    jars,
+    /// Dark and clear.
+    bottles,
+    /// Plates, bowls and mugs.
+    crockery,
+    /// Of several sizes.
+    boxes,
+    /// Fruit and roots.
+    produce,
+}
+
+/// A piece of furniture or street furniture by a few numbers. Only `kind` is needed: what is left out follows the make and the seed.
+#[og::desc]
+pub struct PropDesc {
+    /// What it is.
+    pub kind: PropKind,
+    /// How it is made.
+    #[og::default(country)]
+    pub make: PropMake,
+    /// Another seed is another one of its kind: its proportions, legs, back, doors and colours.
+    #[og::default(1)]
+    pub seed: u32,
+    /// How far what is left out strays by the seed: 0 gives every seed the make's plainest.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub variation: f64,
+    /// Width (x), height and depth (z); 0 in one leaves it to the kind and the seed.
+    #[og::min(0)]
+    #[og::max(50)]
+    #[og::unit(m)]
+    pub size: Vector3,
+    /// 0 new, 1 old: worn edges, gaps between boards, members out of true, dirt.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub wear: f64,
+    /// Triangles over the usual: 0.3 for far off, 2 for close by. The cook makes levels of detail of its own.
+    #[og::default(1)]
+    #[og::min(0.1)]
+    #[og::max(4)]
+    #[og::unit(ratio)]
+    pub detail: f64,
+    /// How far its doors, drawers and lid stand open.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub open: f64,
+    /// How full it is of `goods`: a shelf of books, a crate of fruit, a hearth of burning logs.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub filled: f64,
+    /// What it holds.
+    pub goods: PropGoods,
+    /// What the kind counts: a shelf's boards, a chandelier's lights, a signpost's boards, a fence's rails. 0: its own.
+    #[og::max(64)]
+    pub count: u32,
+    /// Its legs.
+    pub legs: PropLegs,
+    /// Its back; a bed's head; a fence's filling.
+    pub back: PropBack,
+    /// Its top or seat.
+    pub top: PropTop,
+    /// Arms on a seat, ears on a jar, a basket's handle; null: as the kind has them.
+    pub arms: Option<bool>,
+    /// How thick a seat is padded; null: the make's.
+    #[og::unit(m)]
+    pub padding: Option<f64>,
+    /// The front of a cabinet, wardrobe, shelf, chest of drawers, counter or desk, from its left as one faces it; empty: laid out by the seed.
+    pub bays: List<PropBay>,
+    /// Stuffs and colours by slot, over the make's.
+    pub finishes: List<PropFinish>,
+}
+
+/// The surface of one slot that stands still, or goes with one move.
+pub struct PropPart {
+    /// Its slot, whose PropResult.finishes entry says what it is of.
+    pub slot: String,
+    /// The index in PropResult.moves of what it goes with; -1: it stands still.
+    pub on: i32,
+    /// xyz per vertex in metres, in the prop's frame.
+    pub positions: Float32Array,
+    /// Unit normals.
+    pub normals: Float32Array,
+    /// u v per vertex in metres, the grain along v; of slot face 0 to 1 over the picture.
+    pub uvs: Float32Array,
+    /// Linear rgba per vertex, to multiply the slot's colour with: tone from board to board, pale worn edges.
+    pub colors: Float32Array,
+    /// Counter-clockwise triangles.
+    pub indices: Uint32Array,
+}
+
+/// What a slot is of, as numbers for og.render.standardMaterial. A file.model prop wears textures of the stuff besides.
+pub struct PropSurface {
+    /// The slot.
+    pub slot: String,
+    /// Its stuff.
+    pub stuff: PropStuff,
+    /// Linear colour.
+    pub color: Color,
+    /// Its roughness.
+    pub roughness: f32,
+    /// Its metalness.
+    pub metalness: f32,
+    /// Below 1 it is seen through.
+    pub opacity: f32,
+    /// Linear light it gives off, in color's units.
+    pub emissive: Color,
+}
+
+/// Something of a prop that opens or turns: a door, a drawer, a lid, a wheel. The game moves it: an og.Interactable at its handle, an og.Door or og.Toggle for its state, and a tween of the entity that carries its parts.
+pub struct PropMove {
+    /// door, door-2, drawer, lid, gate, wheel, crank and so on.
+    pub name: String,
+    /// It slides along `axis` by `reach` metres; else it turns about it by `reach` radians.
+    pub slide: bool,
+    /// A point of its hinge, at rest.
+    #[og::unit(m)]
+    pub pivot: Vector3,
+    /// The unit axis.
+    pub axis: Vector3,
+    /// How far, wide open.
+    pub reach: f64,
+}
+
+/// What a PropSpot is for.
+pub enum PropUse {
+    /// One sits there.
+    sit,
+    /// One lies there.
+    lie,
+    /// Things are put down or kept there.
+    put,
+    /// A hand takes it there.
+    hold,
+    /// One stands there to use it: at a counter, a chair's place at a table.
+    stand,
+    /// It gives something out: a flue its smoke, a fire its flames, a tap.
+    emit,
+    /// Something is fixed there: to a wall, a hook, a plant in its soil.
+    mount,
+}
+
+/// A place on or at a prop where something is done.
+pub struct PropSpot {
+    /// seat, top, shelf, inside, handle, place and so on, numbered from the second: seat, seat-2.
+    pub name: String,
+    /// What it is for.
+    pub purpose: PropUse,
+    /// The middle of its foot: a seat's height under who sits there, a shelf's board.
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// Its +z is the way who uses it faces.
+    pub quaternion: Quaternion,
+    /// The room there: width, height, depth.
+    #[og::unit(m)]
+    pub size: Vector3,
+    /// The index in PropResult.moves of what it goes with; -1: it stands still.
+    pub on: i32,
+}
+
+/// One solid of a prop, as og.Collider takes it: its fields have the same names and meanings. Several make the prop: insert each on a child entity.
+pub struct PropCollider {
+    /// box or cylinder.
+    pub shape: ColliderShape,
+    /// A box's extents.
+    #[og::unit(m)]
+    pub size: Vector3,
+    /// A cylinder's radius.
+    #[og::unit(m)]
+    pub radius: f32,
+    /// A cylinder's height, along its y.
+    #[og::unit(m)]
+    pub height: f32,
+    /// Its middle, in the prop's frame.
+    #[og::unit(m)]
+    pub offset: Vector3,
+    /// Its turn.
+    pub quaternion: Quaternion,
+    /// The index in PropResult.moves of what it goes with; -1: it stands still.
+    pub on: i32,
+}
+
+/// A light a prop gives, for og.PointLight, or og.SpotLight where it has an aim.
+pub struct PropLamp {
+    /// Where.
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// The way it shines; null: all round.
+    pub aim: Option<Vector3>,
+    /// Linear colour.
+    pub color: Color,
+    /// How strong, as og.PointLight.intensity: 1 is 28 571 cd, a candle 0.00005.
+    pub intensity: f32,
+    /// The size of what shines.
+    #[og::unit(m)]
+    pub radius: f32,
+}
+
+/// What og.procgen.prop made. width, depth, height, up and front are a BuildingFurniture's.
+pub struct PropResult {
+    /// Its surfaces, what stands still first.
+    pub parts: List<PropPart>,
+    /// What each slot is of.
+    pub finishes: List<PropSurface>,
+    /// What opens or turns.
+    pub moves: List<PropMove>,
+    /// Where one sits, lies, stands, takes hold and puts things.
+    pub spots: List<PropSpot>,
+    /// What it collides as.
+    pub colliders: List<PropCollider>,
+    /// The lights it gives.
+    pub lamps: List<PropLamp>,
+    /// Its footprint across the way it faces.
+    #[og::unit(m)]
+    pub width: f64,
+    /// Along it.
+    #[og::unit(m)]
+    pub depth: f64,
+    /// Its height.
+    #[og::unit(m)]
+    pub height: f64,
+    /// How far over the floor it usually hangs.
+    #[og::unit(m)]
+    pub up: f64,
+    /// Metres before it that its doors, drawers and who uses it need.
+    #[og::unit(m)]
+    pub front: f64,
+}
+
+/// Make a piece of furniture or street furniture from a few numbers: its surfaces by material, what opens, where one sits, holds and puts things, its colliders and lights. `file.model`'s item `prop` cooks the same PropDesc to a textured model with levels of detail; call this with that desc, at authoring time or in the game, for the rest: `const bed = og.procgen.prop({ kind: "bed" })`, then `{ pieces: [{ kind: 0 }], width: bed.width, depth: bed.depth, height: bed.height, front: bed.front, up: bed.up }` in a BuildingDesc's furnishing. The same desc gives the same prop on every host.
+#[og::aliases(
+    "procedural furniture, furniture generator, prop generator, parametric furniture, table, chair, bed, cabinet, shelf, barrel, crate, chest, lamp, stove, street lamp, park bench, market stall, fence, well, cart, mailbox, trash can, seat position, socket, interaction point, open drawer"
+)]
+#[og::returns(
+    "Refused for a number out of its range, a finish of a slot the prop has not (the slots it has are named), or a bay without cells."
+)]
+pub fn prop(
+    /// Its kind, make, size and seed.
+    desc: PropDesc,
+) -> Result<PropResult> {
+}
