@@ -378,10 +378,19 @@ fn a_door_over_a_landing_and_side_steps_links_onto_the_mesh_for_its_agent() {
             "import {{file,ref}} from '@origingame/engine/author';export default file.district({{seed:7,region:{{kind:'along',street:{{points:[[0,0],[0,12]],width:4,sidewalk:1}},depth:12}},lots:{{width:[12,12],depth:[12,12]}},buildings:{{density:1,rules:[{{setback:[2,1,1],building:{building}}}]}},materials:ref('base/materials')}});"
         ),
     );
-    write(
-        "content/navigation.ts",
-        "import {file,ref} from '@origingame/engine/author';\nexport default file.navmesh({scene:ref('base/town'),agents:[{radius:0.35,height:1.8,climb:0.4,slope:40}],cellSize:0.2,cellHeight:0.1,bounds:{min:[-20,-2,-4],max:[20,8,16]}});",
-    );
+    // Its door turns, on the one navmesh of its scene.
+    let doors = |b: &Bundle| {
+        let scene = b.load_scene("base/town").unwrap();
+        (scene.entities.iter().enumerate())
+            .filter(|(_, e)| e.name.contains("/door-"))
+            .map(|(i, _)| {
+                let bound = scene.bindings.get(&i).and_then(|c| c.get("og.Door"));
+                bound.and_then(|d| d.get("mesh")).cloned()
+            })
+            .collect::<Vec<_>>()
+    };
+    let nav = "import {file,ref} from '@origingame/engine/author';\nexport default file.navmesh({scene:ref('base/town'),agents:[{radius:0.35,height:1.8,climb:0.4,slope:40}],cellSize:0.2,cellHeight:0.1,bounds:{min:[-20,-2,-4],max:[20,8,16]}});";
+    write("content/navigation.ts", nav);
     let options = CookOptions {
         schemas: og_cook::cook::engine_schemas(),
         ..Default::default()
@@ -410,6 +419,16 @@ fn a_door_over_a_landing_and_side_steps_links_onto_the_mesh_for_its_agent() {
         .filter(|w| w.contains("links "))
         .collect();
     assert!(warned.is_empty(), "{warned:?}");
+    assert!(!doors(&b).is_empty());
+    for mesh in doors(&b) {
+        assert!(mesh.is_some_and(|m| m.to_string().contains("base/navigation")));
+    }
+    // On two, the game says which.
+    write("content/other.ts", nav);
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let b = Bundle::open(&root.join("cooked")).unwrap();
+    assert!(doors(&b).iter().all(Option::is_none), "{:?}", doors(&b));
 }
 
 /// Ways this could fail: a plant's others are not cooked, the scatter names
