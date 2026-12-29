@@ -9,22 +9,19 @@ use og_worldgen::ground::Ground;
 use og_worldgen::pavement::{Pavement, Road, Stretch, Tiles};
 use og_worldgen::{Field, Lattice, Region};
 
-/// `d` as a style shapes it ([`og_core::form::Form`]): the hills keep their
-/// large forms and lose their small folds, and a cliff stands in broad worn
-/// beds with few cracks. Life's form leaves it as written.
+/// `d` as a style shapes it ([`og_core::form::Form`]): a cliff stands in
+/// broad worn beds with few cracks, and a hillside is cut by fewer rills.
+/// The relief itself is a place's plan and stays as written, so the streams
+/// run, the cliffs stand and what a game set down on it fits in every style.
+/// Life's form leaves it all as written.
 pub fn terrain_styled(mut d: wire::TerrainDesc, form: &og_core::form::Form) -> wire::TerrainDesc {
     if form.is_life() {
         return d;
     }
     let (round, plain) = (form.roundness as f32, form.simplicity as f32);
     let push = |life: f32, pushed: f64| life * form.push(1.0, pushed) as f32;
-    if let Some(n) = &mut d.noise {
-        n.octaves = form.count(n.octaves, 2);
-        n.gain *= 1.0 - 0.35 * round;
-    }
     for s in &mut d.stages {
         match s {
-            wire::TerrainStage::Gullies(g) => g.strength *= 1.0 - 0.8 * plain,
             wire::TerrainStage::Slopes(s) => s.gully *= 1.0 - 0.8 * plain,
             wire::TerrainStage::Cliffs(c) => {
                 c.step *= 1.0 + 1.2 * plain;
