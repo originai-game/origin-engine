@@ -975,6 +975,8 @@ fn cliff_meshes(
                 og_render::Strata::Tinted
             } else if c.bed > 0.0 {
                 og_render::Strata::Bands(c.bed)
+            } else if c.layer.is_none() {
+                og_render::Strata::Ground
             } else {
                 og_render::Strata::None
             };

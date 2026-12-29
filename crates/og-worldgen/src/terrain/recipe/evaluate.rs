@@ -154,9 +154,9 @@ impl Recipe {
                 decode_cliffs(&v, &t)?
                     .into_iter()
                     .map(|f| crate::cliffs::CliffMesh {
-                        layer: *layer,
-                        bed: *bed,
-                        stage: Some(stage),
+                        layer: layer.filter(|_| !f.ground),
+                        bed: if f.ground { 0.0 } else { *bed },
+                        stage: (!f.ground).then_some(stage),
                         ..f
                     }),
             );

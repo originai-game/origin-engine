@@ -94,6 +94,8 @@ pub struct TerrainCliff {
     pub normals: Vec<[f32; 3]>,
     pub uvs: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
+    /// The layer of its rock, if it says any. A mesh without layer and beds is
+    /// the hill's own surface over the step behind a crest.
     pub layer: Option<u32>,
     /// Metres per colour band of its rock.
     pub bed: f32,

@@ -30,8 +30,26 @@ const CELL: f32 = 0.5;
 /// Metres between two beds that let water out, at least.
 const SPRINGS: f32 = 2.5;
 
-/// Ages the cliff `m`, or `None` if it is too large to.
-pub fn age(m: &CliffMesh, a: &Ageing) -> Option<Aged> {
+/// Ages the cliff `m`, which what falls on the ground `behind` its crest runs
+/// down too, or `None` if it is too large to.
+pub fn age(m: &CliffMesh, behind: Option<&CliffMesh>, a: &Ageing) -> Option<Aged> {
+    let own = m.positions.len();
+    let joined = behind.map(|g| {
+        let mut all = CliffMesh {
+            positions: m.positions.clone(),
+            normals: m.normals.clone(),
+            uvs: m.uvs.clone(),
+            indices: m.indices.clone(),
+            bed: m.bed,
+            ..CliffMesh::default()
+        };
+        all.positions.extend(&g.positions);
+        all.normals.extend(&g.normals);
+        all.uvs.extend(&g.uvs);
+        all.indices.extend(g.indices.iter().map(|v| v + own as u32));
+        all
+    });
+    let m = joined.as_ref().unwrap_or(m);
     let at: Vec<Vec3> = m.positions.iter().map(|&p| p.into()).collect();
     let cell = |p: Vec3| (p / CELL).floor().as_ivec3();
     let mut cells: Vec<[i32; 3]> = at.iter().map(|&p| cell(p).to_array()).collect();
@@ -90,7 +108,7 @@ pub fn age(m: &CliffMesh, a: &Ageing) -> Option<Aged> {
     let amounts: Vec<[f32; 4]> = (0..count)
         .map(|k| [done.wet[k], done.stain[k], done.fade[k], done.moss[k]])
         .collect();
-    let vertices: Vec<usize> = (0..at.len()).collect();
+    let vertices: Vec<usize> = (0..own).collect();
     Some(og_lanes::map(
         og_lanes::Site::Worldgen,
         &vertices,
