@@ -78,6 +78,32 @@ fn marked(look: TerrainLook, m: Marked, point: TerrainPoint) -> TerrainLook {
   return o;
 }
 
+// The dab of paint a toon ground at world point `at` lies in, under a pixel
+// spanning `footprint` metres: xyz the way to its middle, none where dabs
+// are too small to see, w its own draw, 0 to 1. Dabs lie level and long, as a
+// flat brush leaves them, their edges curved and run into one another wet.
+fn toon_dab(at: vec3<f32>, footprint: f32) -> vec4<f32> {
+  let seen = 1.0 - smoothstep(0.03, 0.08, footprint);
+  if (seen <= 0.0) { return vec4<f32>(0.0, 0.0, 0.0, 0.5); }
+  let size = vec3<f32>(0.9, 0.4, 0.9);
+  let bent = vec2<f32>(value_noise2(at.xz * 1.7 + at.y, 43), value_noise2(at.zx * 1.7 - at.y, 47)) - 0.5;
+  let q = at / size + 0.7 * vec3<f32>(bent.x, bent.x - bent.y, bent.y);
+  let base = floor(q - 0.5);
+  var sum = vec4<f32>(0.0);
+  var weight = 0.0;
+  for (var i = 0u; i < 8u; i++) {
+    let cell = base + vec3<f32>(f32(i & 1u), f32((i >> 1u) & 1u), f32(i >> 2u));
+    let c = vec3<i32>(cell);
+    let h = unpack4x8unorm(pcg(bitcast<u32>(c.x) ^ pcg(bitcast<u32>(c.y) ^ pcg(bitcast<u32>(c.z)))));
+    let to = cell + 0.5 + 0.7 * (h.xyz - 0.5) - q;
+    let w = exp(-14.0 * dot(to, to));
+    sum += w * vec4<f32>(to * size, h.w);
+    weight += w;
+  }
+  let dab = sum / max(weight, 1e-9);
+  return vec4<f32>(dab.xyz * seen, mix(0.5, dab.w, seen));
+}
+
 // The ground's look at a fragment (world `p`, field coordinates `s`, its
 // resident tile `first` and maps `point`, its drawn face `n_face` lifted
 // `lift` over the field): its layers near the eye (terrain_look), their
@@ -86,7 +112,22 @@ fn marked(look: TerrainLook, m: Marked, point: TerrainPoint) -> TerrainLook {
 fn ground_look(first: Resident, s: vec2<f32>, p: vec3<f32>, point: TerrainPoint, n_face: vec3<f32>, lift: f32, dpx: vec3<f32>, dpy: vec3<f32>) -> TerrainLook {
   let n = point.normal;
   let footprint = max(length(dpx), length(dpy));
-  let far = terrain_far_from(first, s, dpdxFine(s), dpdyFine(s), footprint);
+  let ds = array<vec2<f32>, 2>(dpdxFine(s), dpdyFine(s));
+  var from_tile = first;
+  var at = s;
+  var washed = 0.0;
+  if (style_toon()) {
+    // A toon ground is painted in broad washes, which the far albedo is at
+    // any distance; a cliff keeps its layers' beds.
+    washed = 1.0 - smoothstep(0.32, 0.42, 1.0 - n.y);
+    // Each dab of paint of the one colour its middle has.
+    let to = toon_dab(p + frame.origin.xyz, footprint).xyz;
+    let across = vec2<f32>(dot(to, terrain.model[0].xyz) / dot(terrain.model[0].xyz, terrain.model[0].xyz),
+                           dot(to, terrain.model[2].xyz) / dot(terrain.model[2].xyz, terrain.model[2].xyz)) / terrain_cell();
+    at += across;
+    from_tile.u += across / f32(1u << first.lvl);
+  }
+  let far = terrain_far_from(from_tile, at, ds[0], ds[1], footprint, washed);
   // The marks ask which layers they are pressed into (`marked`), however far:
   // picking them again there cost as much as the marks themselves.
   var pick: LayerPick;
@@ -96,9 +137,15 @@ fn ground_look(first: Resident, s: vec2<f32>, p: vec3<f32>, point: TerrainPoint,
     look = terrain_look(p, n, pick, ground_lay(n), n_face, lift, dpx, dpy);
   }
   if (far.share > 0.0) {
-    let relief = macro_relief(macro_at(p + frame.origin.xyz, n), n, footprint, terrain.far.x, toward_eye(p));
-    look.albedo = mix(look.albedo, far.albedo * relief.shade, far.share);
-    look.normal = normalize(mix(look.normal, normalize(n + relief.bend), far.share));
+    var albedo = far.albedo;
+    var normal = n;
+    if (!style_toon()) {
+      let relief = macro_relief(macro_at(p + frame.origin.xyz, n), n, footprint, terrain.far.x, toward_eye(p));
+      albedo *= relief.shade;
+      normal = normalize(n + relief.bend);
+    }
+    look.albedo = mix(look.albedo, albedo, far.share);
+    look.normal = normalize(mix(look.normal, normal, far.share));
     look.roughness = mix(look.roughness, far.roughness, far.share);
     look.height = mix(look.height, 0.5, far.share);
   }
@@ -213,6 +260,36 @@ fn shade_step(p: vec3<f32>) -> ShadeStep {
   return ShadeStep(dpdx(p), dpdy(p), length(fwidthFine(p)));
 }
 
+// The washes of colour a toon rock face at world `at`, of normal `n`, is
+// painted in over its own: level beds, cool and warm, each of one tone to a
+// clear edge, that wander as they go, of the breadths a pixel spanning
+// `footprint` metres shows best, so a boulder and a far range are painted
+// alike.
+fn rock_wash(at: vec3<f32>, n: vec3<f32>, footprint: f32) -> vec3<f32> {
+  let steep = smoothstep(0.2, 0.38, 1.0 - abs(n.y));
+  if (steep <= 0.0) { return vec3<f32>(1.0); }
+  let dab = toon_dab(at, footprint);
+  let from_middle = at + dab.xyz;
+  let level = max(log2(max(footprint, 1e-4) * 40.0 / 1.4) * 0.5, -1.0);
+  let k = floor(level);
+  let t = level - k;
+  var tone = 0.5 * (dab.w - 0.5);
+  for (var j = 0u; j < 3u; j++) {
+    // Each four times as broad as the one before it.
+    let wide = 1.4 * exp2(2.0 * (k + f32(j)));
+    let wander = value_noise2(from_middle.xz / (4.0 * wide), 41) - 0.5;
+    let up = from_middle.y / wide + 1.2 * wander;
+    let bed = i32(floor(up));
+    let edge = smoothstep(0.72, 1.0, fract(up));
+    let own = hash_to_unit(pcg(bitcast<u32>(bed) ^ (j * 0x9e3779b9u)));
+    let next = hash_to_unit(pcg(bitcast<u32>(bed + 1) ^ (j * 0x9e3779b9u)));
+    var weights = array<f32, 3>(1.0 - t, 1.0, t);
+    tone += (mix(own, next, edge) - 0.5) * weights[j];
+  }
+  let wash = mix(vec3<f32>(0.74, 0.84, 1.02), vec3<f32>(1.5, 1.28, 0.95), clamp(0.5 + 0.9 * tone, 0.0, 1.0));
+  return mix(vec3<f32>(1.0), wash, steep);
+}
+
 // The terrain's shading of a fragment at world `p` (the ground or one of
 // its stamps): its layers' albedo, shading normal and roughness under
 // the sun's cascades, the local lights and image-based light, caustics
@@ -233,6 +310,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, step: ShadeStep, reads: Resident
   var n = normalize(normal - vec3<f32>(cover.slope.x, 0.0, cover.slope.y) * max(normal.y, 0.0));
   var s: Surface;
   s.albedo = cover.albedo;
+  if (style_toon()) { s.albedo *= rock_wash(p + frame.origin.xyz, n_geo, step.footprint); }
   s.metallic = 0.0;
   s.roughness = clamp(roughness, 0.04, 1.0);
   s.f0 = vec3<f32>(0.04);
@@ -326,7 +404,9 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, step: ShadeStep, reads: Resident
   // the BRDF past the layers' bumps' terminator, or the toon bands, matte;
   // its shadow darkness and tint. The band edges smoothed over the ramp's
   // own change, cast shadows' too.
-  var sun = style_sun_of(source_brdf(s, n, n_lit, v, l, l, SUN_RADIUS) * shadow, s, n, l, shadow, style_edge(n_dot_l * shadow));
+  var sunlit = vec3<f32>(0.0);
+  if (!style_toon()) { sunlit = source_brdf(s, n, n_lit, v, l, l, SUN_RADIUS) * shadow; }
+  var sun = style_sun_of(sunlit, s, n, l, shadow, style_edge(n_dot_l * shadow));
   sun.direct += through + styled_wrap(made, l, shadow);
   // The caustics, the local lights and the light around the ground, as
   // every lit surface's (surface_shade.wgsl): under the sky its horizon
@@ -379,15 +459,19 @@ fn terrain_prepass_out(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, n_geo: vec3<
 fn ground_prepass(in: TerrainOut, s: vec2<f32>, first: Resident) -> PrepassTargets {
   let point = terrain_point_from(first, s, false);
   // Estimate near roughness from the layers, blending to the far
-  // bake at the same distance as the lit pass.
+  // bake at the same distance as the lit pass. A toon ground is matte.
   let p = in.world;
   let dpx = dpdxFine(p);
   let dpy = dpdyFine(p);
+  let ds = array<vec2<f32>, 2>(dpdxFine(s), dpdyFine(s));
   let dl = vec2<f32>(dpdxFine(in.canopy), dpdyFine(in.canopy));
-  let far = terrain_far_from(first, s, dpdxFine(s), dpdyFine(s), max(length(dpx), length(dpy)));
-  var layers = vec2<f32>(far.roughness, 0.5);
-  if (far.share < 1.0) {
-    layers = mix(terrain_roughness(shading_pick(p, ground_rule(point.normal, point.control), 0.0)), layers, far.share);
+  var layers = vec2<f32>(1.0, 0.5);
+  if (!style_toon()) {
+    let far = terrain_far_from(first, s, ds[0], ds[1], max(length(dpx), length(dpy)), 0.0);
+    layers.x = far.roughness;
+    if (far.share < 1.0) {
+      layers = mix(terrain_roughness(shading_pick(p, ground_rule(point.normal, point.control), 0.0)), layers, far.share);
+    }
   }
   let roughness = toksvig_roughness(layers.x, point.variance);
   var pressed = vec2<f32>(0.0);
