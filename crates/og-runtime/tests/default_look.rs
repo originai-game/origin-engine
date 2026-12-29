@@ -208,7 +208,7 @@ fn rain_wets_the_lens_of_a_lifelike_3d_frame_alone() {
 }
 
 #[test]
-fn a_drawn_sky_has_fair_clouds_by_day_that_shade_nothing_until_a_game_names_them() {
+fn a_drawn_sky_has_fair_clouds_by_day_until_a_game_names_them() {
     let clouds = |options, writes: &[(&str, Value)]| {
         let (look, _) = drawn_after(options, |engine| {
             for (name, fields) in writes {
@@ -232,8 +232,12 @@ fn a_drawn_sky_has_fair_clouds_by_day_that_shade_nothing_until_a_game_names_them
     assert_eq!(clouds(json!({}), &[off]), None);
     let plain = ("og.RenderSettings", json!({ "sky": false }));
     assert_eq!(clouds(json!({}), &[plain]), None);
-    let toon = ("og.MaterialStyle", json!({ "toon": true }));
-    assert_eq!(clouds(json!({}), &[toon]), None);
+    // A toon world's are its own, and shade it.
+    let restyled = |fields: Value| ("og.MaterialStyle", fields);
+    let toon = restyled(json!({ "toon": true }));
+    assert_eq!(clouds(json!({}), &[toon]), Some((0.3, 0.8)));
+    let flat_faced = restyled(json!({ "flatShading": true }));
+    assert_eq!(clouds(json!({}), &[flat_faced]), None);
     assert_eq!(clouds(flat, &[]), None);
 }
 
@@ -346,7 +350,7 @@ fn a_mesh_casts_shadows_unless_told_not_to_or_light_passes_its_material() {
 }
 
 #[test]
-fn a_grown_plant_sways_in_a_lifelike_3d_world_and_nothing_else_does_until_asked() {
+fn a_grown_plant_sways_in_a_lifelike_or_toon_3d_world_and_nothing_else_does_until_asked() {
     let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("default-sway-{}", std::process::id()));
     crate::init_project(&root);
@@ -394,10 +398,13 @@ fn a_grown_plant_sways_in_a_lifelike_3d_world_and_nothing_else_does_until_asked(
     assert_eq!(sway("3d", "wall", unset(), None), 0.0);
     assert_eq!(sway("3d", "overgrown", unset(), None), 0.0);
     assert_eq!(sway("3d", "wall", json!({ "sway": 0.5 }), None), 0.5);
-    // A stylised picture moves only what its game moves.
-    let toon = || Some(("og.MaterialStyle", json!({ "toon": true })));
-    assert_eq!(sway("3d", "fern", unset(), toon()), 0.0);
-    assert_eq!(sway("3d", "fern", json!({ "sway": 1 }), toon()), 1.0);
+    // A toon world is as alive; any other stylised picture moves only what
+    // its game moves.
+    let toon = Some(("og.MaterialStyle", json!({ "toon": true })));
+    assert_eq!(sway("3d", "fern", unset(), toon), 1.0);
+    let flat_faced = || Some(("og.MaterialStyle", json!({ "flatShading": true })));
+    assert_eq!(sway("3d", "fern", unset(), flat_faced()), 0.0);
+    assert_eq!(sway("3d", "fern", json!({ "sway": 1 }), flat_faced()), 1.0);
     assert_eq!(sway("2d", "fern", unset(), None), 0.0);
     std::fs::remove_dir_all(root).unwrap();
 }

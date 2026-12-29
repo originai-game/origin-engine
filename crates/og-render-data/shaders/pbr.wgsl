@@ -725,6 +725,12 @@ fn toon_ramp(x: f32) -> f32 {
   return style_bands(t, toon_aa);
 }
 
+// The ramp under a cast shadow, one shape of its own (lighting.wgsl
+// style_lit).
+fn toon_lit(n_dot_l: f32, shadow: f32) -> f32 {
+  return mix(toon_ramp(0.0), toon_ramp(n_dot_l), style_cast(shadow, toon_aa));
+}
+
 // Cel-shaded light: the ramp on the colour and a toon highlight. A metal
 // bands as a matte surface does, in its own colour (f0) times its
 // reflection's bands (toon_metal_lit): the PBR diffuse's (1 - metallic)
@@ -734,7 +740,7 @@ fn toon_ramp(x: f32) -> f32 {
 // normalised peak, shadowed.
 fn toon_light(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, shadow: f32) -> vec3<f32> {
   let n_dot_l = max(dot(n, l), 0.0);
-  let band = toon_ramp(n_dot_l * shadow);
+  let band = toon_lit(n_dot_l, shadow);
   let h = safe_normalize(v + l, n);
   let shine = exp2(10.0 * (1.0 - s.roughness) + 1.0);
   let lobe = pow(max(dot(n, h), 0.0), shine) * shadow * select(0.0, 1.0, n_dot_l > 0.0);
