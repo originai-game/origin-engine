@@ -14,6 +14,7 @@ import { combatModule } from "./systems/combat.ts";
 import { inventoryModule } from "./systems/inventory.ts";
 import { abilitiesModule } from "./systems/abilities.ts";
 import { rigModule } from "./systems/rig.ts";
+import { encounterModule } from "./systems/encounter.ts";
 import { best, submitBest } from "./best-score.ts";
 import { consumables } from "./consumables.ts";
 import { cue, defineCues } from "./audio-cues.ts";
@@ -39,7 +40,7 @@ export * from "./generated/vocabulary.ts";
 
 // The package's own functions and og's namespaces are generated from the IDL
 // (src/generated/calls.ts); what is added here is TypeScript the IDL declares
-// `host false` (og.resetWorld, og.anim.clip, og.load.environmentSunRotation, og.assert's sites, og.Shape, og.combat, og.inventory, og.abilities, og.rig,
+// `host false` (og.resetWorld, og.anim.clip, og.load.environmentSunRotation, og.assert's sites, og.Shape, og.combat, og.inventory, og.abilities, og.rig, og.encounter,
 // og.platform.best and submitBest, og.audio.defineCues and cue, og.nav.gridFromBoxes and slideBox) and og.ui's
 // TypeScript-side scope, memoized frame queries, and formatNumber.
 export const { defineComponent, defineResource, defineEvent, defineSystem, defineHook } = top as unknown as Pick<
@@ -96,5 +97,6 @@ export const og: typeof Api.og = Object.freeze(listingAccess({
   inventory: inventoryModule,
   abilities: abilitiesModule satisfies typeof Api.og.abilities,
   rig: rigModule satisfies typeof Api.og.rig,
+  encounter: encounterModule satisfies typeof Api.og.encounter,
   systems: Object.freeze({ ...systems }),
 })) as unknown as typeof Api.og;

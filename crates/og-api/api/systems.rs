@@ -36,3 +36,7 @@ pub const cast: List<System> = value;
 /// The exhaust system: og.exhaust (each og.Exhaust's flame under throttle and its pops). Idle without that record. Usage: `systems: [...og.systems.exhaust, ...yours]`.
 #[og::value]
 pub const exhaust: List<System> = value;
+
+/// The encounter systems in order: og.respawn (each og.Respawn's checkpoint, wait and return) and og.encounter (waves, places, pace, goals, victory and defeat). Idle without those records. Usage: `systems: [...og.systems.combat, ...og.systems.encounter, ...yours]`.
+#[og::value]
+pub const encounter: List<System> = value;
