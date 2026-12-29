@@ -4680,6 +4680,10 @@ pub struct SurfaceDesc {
     /// How far sandstone has split into leaves as thick as `grain`, 0..1: each stands out by its own much, breaks back along the bed and leaves a dark crack where it parts from the next. The height, normal and colour carry it, so a cliff's rock shows layers finer than its mesh. No other pattern and no cut takes it.
     #[og::unit(ratio)]
     pub lamination: f32,
+    /// How many of its knots wood has, 0..1: at 0 it is clear timber, as joiners pick it, at 1 a sawn plank's. No other pattern and no cut takes less than 1.
+    #[og::default(1.0)]
+    #[og::unit(ratio)]
+    pub knots: f32,
     /// Peak-to-valley scale in metres for the normal map. Use the same displacement on a terrain layer. Zero gives a flat normal.
     #[og::default(0.01)]
     pub relief: f32,
