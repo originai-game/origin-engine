@@ -886,6 +886,9 @@ macro_rules! __og_host_bindings_simulation {
                     world, mesh, id, open,
                 ))
             }
+            fn og_nav_same_mesh(&self, world: u32, a: f64, b: f64) -> bool {
+                $crate::og_nav_same_mesh(world, a, b)
+            }
             fn og_nav_finish_link(&self, world: u32, entity: f64) -> bool {
                 $crate::og_nav_finish_link(world, entity)
             }

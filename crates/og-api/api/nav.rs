@@ -1198,6 +1198,19 @@ pub fn setLinkOpen(
 ) -> Result<Void> {
 }
 
+/// Whether two handles are of one cooked navmesh: each og.nav.load gives a copy of its own, a scene's og.Door names another, and each agent profile has its own, yet all share their links. To find the og.Door an agent waits at (NAV_AT_DOOR), compare its `link` with the agent's `activeLink` and its `mesh` with the agent's `nav` by this, not by `===`.
+#[og::aliases("compare navmesh handles, which door is the agent at, find the door of a link")]
+#[og::returns("True for equal handles too; false for meshes of different assets, and for two og.nav.build made.")]
+pub fn sameMesh(
+    /// The world.
+    world: World,
+    /// A navmesh.
+    a: Navigation,
+    /// Another.
+    b: Navigation,
+) -> bool {
+}
+
 /// End a crossing the game moves (NavLinkDesc.game): the agent lands at the link's end as og.nav next runs and goes on along its path.
 #[og::returns("False when it is not crossing such a link.")]
 pub fn finishLink(
