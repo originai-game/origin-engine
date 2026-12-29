@@ -153,6 +153,7 @@ impl WaterRenderer {
             device,
             queue,
             &FoamFrame {
+                drawn: scene.look.stylise.material.toon,
                 quality: *quality,
                 seconds: frame.seconds,
                 origin: scene.frame.origin.as_dvec3(),

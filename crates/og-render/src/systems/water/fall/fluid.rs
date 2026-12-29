@@ -100,10 +100,13 @@ impl FallFluids {
     /// tall, under the world's `gravity` and in its `air`, at a `tick` of so
     /// many a second, each told
     /// to its river ([`super::super::body::RiverForm::fluids`]) with how the
-    /// air blows over every fall.
+    /// air blows over every fall. Under a `toon` style none is one: its
+    /// curtain is the drawn sheet (`water_curtain.wgsl`), and the device is
+    /// spared the simulation.
     pub fn draw(
         &mut self,
         bodies: &mut [WaterBody],
+        toon: bool,
         (gravity, air): (Vec3, &og_env::air::Air),
         (camera, height): (&Camera, u32),
         (tick, rate): (u64, f32),
@@ -113,7 +116,7 @@ impl FallFluids {
         }
         self.tick = tick;
         let g = gravity.length();
-        let falling = g.is_finite() && g > 1e-3 && gravity.y < 0.0;
+        let falling = !toon && g.is_finite() && g > 1e-3 && gravity.y < 0.0;
         let eye = camera.position;
         let view = (camera.projection).matrix(1.0, camera.near, camera.far);
         // How far off a metre covers one pixel.
@@ -567,7 +570,7 @@ mod tests {
     fn fluids(body: &WaterBody, gravity: Vec3) -> Vec<Fluid3d> {
         let air = Default::default();
         let view = (&Camera::default(), 1080);
-        FallFluids::default().draw(&mut [body.clone()], (gravity, &air), view, (0, 60.0))
+        FallFluids::default().draw(&mut [body.clone()], false, (gravity, &air), view, (0, 60.0))
     }
 
     /// A stream with more falls than the device keeps up with gives the room
@@ -598,7 +601,7 @@ mod tests {
                 ..Camera::default()
             };
             let world = (-Vec3::Y * 9.81, &Default::default());
-            let drawn = choice.draw(&mut bodies, world, (&camera, 1080), (t, 60.0));
+            let drawn = choice.draw(&mut bodies, false, world, (&camera, 1080), (t, 60.0));
             let shapes = drawn.iter().map(|f| f.visual.as_ref().unwrap());
             let work: f32 = shapes.clone().map(|v| work(v)).sum();
             assert!(work <= WORK);
@@ -652,7 +655,7 @@ mod tests {
                 ..Camera::default()
             };
             let world = (-Vec3::Y * 9.81, &Default::default());
-            let drawn = choice.draw(&mut bodies, world, (&camera, 1080), (t, 60.0));
+            let drawn = choice.draw(&mut bodies, false, world, (&camera, 1080), (t, 60.0));
             let WaterForm::River(r) = &bodies[0].form else {
                 unreachable!()
             };
@@ -758,7 +761,7 @@ mod tests {
         };
         let world = (-Vec3::Y * 9.81, &Default::default());
         let mut bodies = [body];
-        FallFluids::default().draw(&mut bodies, world, (&camera, 1080), (0, 60.0));
+        FallFluids::default().draw(&mut bodies, false, world, (&camera, 1080), (0, 60.0));
         let WaterForm::River(r) = &bodies[0].form else {
             unreachable!()
         };
