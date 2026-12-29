@@ -150,7 +150,8 @@ input! {
         /// How much each stone of its pattern takes its own tone.
         #[schemars(range(min = 0, max = 1))]
         cell_variation: Option<f32>,
-        /// Metres from one bed of rock to the next, drawn on its slopes.
+        /// Metres from one bed of rock to the next, drawn on its slopes. 0: none. Left out: 0.3 of
+        /// its `tile` for a layer without maps, on its steep faces; none for one with them.
         #[schemars(range(min = 0, max = 1000), extend("x-og-unit" = "m"))]
         bedding: Option<f32>,
         surface_only: Option<bool>,

@@ -445,12 +445,12 @@ pub(crate) fn declaration(
             macro_relief,
             displacement,
             cell_variation,
-            bedding,
             surface_only,
             detail,
             detail_strength,
             surface_tag
         );
+        layer.bedding = v.bedding;
         let of_albedo = || ground_of(&v.albedo.as_ref()?.id);
         let ground = v.ground.map(|g| g.0).or_else(of_albedo);
         let soft = v.soft.map(|s| s.0).unwrap_or_default();
@@ -1594,7 +1594,7 @@ pub(crate) fn cook_terrain(
                 macro_relief: l.macro_relief,
                 displacement: l.displacement,
                 cell_variation: l.cell_variation,
-                bedding: l.bedding,
+                bedding: l.bedding.unwrap_or(-1.0),
                 surface_only: u32::from(l.surface_only),
                 detail: l.detail,
                 detail_strength: l.detail_strength,

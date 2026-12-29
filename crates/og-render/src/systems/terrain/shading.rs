@@ -74,7 +74,7 @@ pub(super) fn layer_look(l: &TerrainLayer, origin: Vec3) -> LayerGpu {
         shape: [
             fine.max(1.0),
             l.cell_variation.clamp(0.0, 1.0),
-            l.bedding.max(0.0),
+            l.beds(),
             0.0,
         ],
         pressed: [l.pressed.dark, l.pressed.gloss, 0.0, 0.0],

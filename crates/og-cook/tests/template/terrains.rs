@@ -543,3 +543,35 @@ fn a_layers_ground_gives_as_it_says_or_as_its_surface_is() {
     write("textures/dry", &soil(0.6));
     assert_eq!(cook()[5], soft[6]);
 }
+
+/// A layer without maps lies in beds unless it says 0, one with them only
+/// where it says how thick.
+#[test]
+fn a_layer_says_whether_its_rock_lies_in_beds() {
+    let root = crate::temp::TempDir::new("layer-beds");
+    crate::init_project(&root);
+    let path = root.join("content/terrain/land.ts");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        path,
+        "import {file} from '@origingame/engine/author';export default file.terrain({\
+        generate:{size:{x:20,y:20},columns:21,rows:21,noise:{maxHeight:1}},tile:20,\
+        layers:[{tile:5},{tile:5,bedding:0},{tile:5,bedding:2}]});",
+    )
+    .unwrap();
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let id = "base/terrain/land";
+    let terrain = bundle.terrain(id, &bundle.read(id).unwrap()).unwrap();
+    let beds = |albedo| -> Vec<f32> {
+        let layers = terrain
+            .layers
+            .iter()
+            .map(|l| og_render_data::TerrainLayer { albedo, ..l.layer });
+        layers.map(|l| l.beds()).collect()
+    };
+    assert_eq!(beds(None), [1.5, 0.0, 2.0]);
+    let map = Some(og_render_data::TextureHandle::from_index(0));
+    assert_eq!(beds(map), [0.0, 0.0, 2.0]);
+}
