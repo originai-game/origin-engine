@@ -95,6 +95,39 @@ test("a system is refused a component it did not declare, and an og function the
   expect(outcome("SetWriting", { writes: [og.Container] }, (world, bag) => world.set(bag, og.Container, { slots: 3 }).ok)).toBe("answered true");
 });
 
+test("a door's leaf turns about its own hinge to its swing and back, however its frame lies", () => {
+  const h = Math.SQRT1_2;
+  const engine = start(
+    og.game({
+      systems: [...og.systems.interact],
+      start(world: World) {
+        // Lying on its back: its own +y is the world's +z.
+        const door = must(world.spawn({ name: "door", position: { x: 1, y: 2, z: 3 } }));
+        must(world.set(door, og.Transform, { quaternion: { x: h, y: 0, z: 0, w: h } }));
+        must(world.insert(door, og.Door, { open: true, swing: -1.5, swingTicks: 10 }));
+      },
+    }),
+  );
+  const w = engine.world;
+  const door = w.find("door") as Entity;
+  const turn = () => {
+    const { x, y, z, w: r } = must(w.get(door, og.Transform)).quaternion;
+    return [x, y, z, r];
+  };
+  const close = (got: number[], want: number[]) => got.forEach((v, i) => expect(v).toBeCloseTo(want[i]!, 5));
+  must(engine.advance(5));
+  expect(must(w.get(door, og.Door)).turned).toBeCloseTo(-0.75, 5);
+  must(engine.advance(20));
+  expect(must(w.get(door, og.Door)).turned).toBe(-1.5);
+  const [s, c] = [Math.sin(-0.75), Math.cos(-0.75)];
+  close(turn(), [h * c, h * s, h * s, h * c]);
+  must(w.set(door, og.Door, { open: false }));
+  must(engine.advance(11));
+  expect(must(w.get(door, og.Door)).turned).toBe(0);
+  close(turn(), [h, 0, 0, h]);
+  engine.destroy();
+});
+
 test("og.combat.damage and og.combat.heal honor Health.max, Hurt i-frames, bypass and revive", () => {
   const Tally = defineResource("CombatHelperTally", { damaged: u32(), died: u32() });
   const Watch = defineSystem("WatchCombat", { reads: [og.Damaged, og.Died], writes: [Tally], after: ["og.combat"] }, (_q, _t, world) => {

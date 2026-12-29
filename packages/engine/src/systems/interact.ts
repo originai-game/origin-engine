@@ -1,7 +1,8 @@
 // og.systems.interact (IDL `interact`): an og.Interactor focuses one
 // og.Interactable among og.play.candidates by its own rule, uses it on a
 // press of its action (og.input.consume) or once the action has been held on
-// it for its holdTicks, and reports og.Interacted. Using an og.Door flips it,
+// it for its holdTicks, and reports og.Interacted. Using an og.Door flips it
+// (its leaf turns by `swing`),
 // an og.Toggle flips, an og.Grab is picked up and the next press throws it,
 // and an Interactable with `smartTag` toggles a smart-object slot claim.
 // Entities are enumerated via `og.play.entitiesWith` (no 1024 cap).
@@ -11,6 +12,7 @@
 
 import type { Entity, World } from "@origingame/engine";
 import { calls, defineSystem, BUILTINS, type SystemToken, type Token } from "../runtime.ts";
+import { sincos } from "../math.ts";
 import { rotate } from "./cameras.ts";
 
 const T = BUILTINS as unknown as Record<string, Token>;
@@ -55,6 +57,9 @@ interface DoorValue {
   toggle: Entity;
   mesh: number;
   link: number;
+  swing: number;
+  swingTicks: number;
+  turned: number;
   linkOpen: boolean;
   linked: boolean;
 }
@@ -225,6 +230,22 @@ function stepInteractor(world: World, who: Entity): void {
   }
 }
 
+/** Turns a door's leaf a tick's share of its swing toward `open`, about its own +y. */
+function swing(world: World, e: Entity, d: DoorValue, open: boolean): void {
+  const left = (open ? d.swing : 0) - d.turned;
+  const pose = left === 0 ? null : get<TransformValue>(world, e, Transform);
+  if (!pose) return;
+  const most = Math.abs(d.swing) / d.swingTicks;
+  // The last share, or all of it once `swing` itself is 0.
+  const step = Math.abs(left) <= most || most === 0 ? left : left > 0 ? most : -most;
+  const [s, c] = sincos(step / 2);
+  const q = pose.quaternion;
+  set(world, e, Transform, {
+    quaternion: { x: q.x * c - q.z * s, y: q.y * c + q.w * s, z: q.z * c + q.x * s, w: q.w * c - q.y * s },
+  });
+  set(world, e, Door, { turned: d.turned + step });
+}
+
 /** og.interact: each interactor in entity order, then plates, then doors and their links (unbounded). */
 export const interactStep = defineSystem(
   "og.interact",
@@ -249,6 +270,7 @@ export const interactStep = defineSystem(
       const push = d.mesh !== 0 && (!d.linked || open !== d.linkOpen);
       if (push) must(calls.nav.setLinkOpen(world as unknown as W, d.mesh, d.link, open));
       if (open !== d.open || push) set(world, e, Door, push ? { open, linkOpen: open, linked: true } : { open });
+      swing(world, e, d, open);
     }
   },
 );
