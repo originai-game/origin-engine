@@ -86,6 +86,28 @@ fn a_place_is_whole_from_its_use_alone() {
             let path = mesh.find_path(place("start"), place(spot), Vec3::new(0.7, 0.5, 0.7));
             assert!(path.is_some_and(|p| p.complete), "{use_}: no way to {spot}");
         }
+        // No way leads up on a bed: that is no step an og.Character takes.
+        let transforms = (scene.components.iter())
+            .find(|c| c.name == "og.Transform")
+            .unwrap();
+        for (i, e) in scene.entities.iter().enumerate() {
+            if !e
+                .name
+                .strip_prefix("base/inn/bed-")
+                .is_some_and(|n| !n.contains('/'))
+            {
+                continue;
+            }
+            let bytes = transforms.get(i).unwrap();
+            let axis = |k: usize| f32::from_le_bytes(bytes[4 * k..4 * k + 4].try_into().unwrap());
+            let top = Vec3::new(axis(0), axis(1) + 0.45, axis(2));
+            let path = mesh.find_path(place("start"), top, Vec3::new(0.3, 0.2, 0.3));
+            assert!(
+                !path.is_some_and(|p| p.complete),
+                "{use_}: up on {}",
+                e.name
+            );
+        }
         // Enemies come from its rooms and yard, never from before its door.
         let field = |row: &og_core::table::Row, name: &str, k: usize| {
             let i = og_core::Layout::of(schema)
