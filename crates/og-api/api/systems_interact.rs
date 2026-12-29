@@ -99,7 +99,7 @@ pub struct Interacted {
     pub target: Entity,
 }
 
-/// A door: using it (og.Interactable) flips `open`, or it follows an og.Toggle's `on`; with a navmesh link, og.nav.setLinkOpen opens and closes it with the door, so agents path through only while it is open. Moving its leaf is the game's (a tween, a hinge), read from `open`.
+/// A door: using it (og.Interactable) flips `open`, or it follows an og.Toggle's `on`; with a navmesh link, og.nav.setLinkOpen opens and closes it with the door, so agents path through only while it is open. With a `swing` its leaf turns with it, with a `slide` it slides (a drawer); without either, moving the leaf is the game's, read from `open`.
 #[og::aliases("door, gate, open close door, navmesh door, Unity NavMeshLink door, locked passage")]
 #[og::component]
 pub struct Door {
@@ -111,6 +111,23 @@ pub struct Door {
     pub mesh: Navigation,
     /// The link's id on `mesh` (og.nav.setLink, a baked `link` line).
     pub link: u32,
+    /// How far the leaf turns about its own +y, its hinge, from shut to open; negative turns it the other way. The entity's pose as it is spawned is the shut one, open or not. Change it only while shut.
+    #[og::unit(rad)]
+    pub swing: f32,
+    /// How far the leaf slides along its own +z from shut to open: a drawer, a hatch. Change it only while shut.
+    #[og::unit(m)]
+    #[og::worldspace(none)]
+    pub slide: f32,
+    /// How long the leaf takes from shut to open.
+    #[og::default(24)]
+    #[og::min(1)]
+    #[og::unit(ticks)]
+    #[og::tunable]
+    pub leafTicks: u32,
+    /// Written: how far open the leaf stands now, 0 shut to 1.
+    #[og::readonly]
+    #[og::unit(ratio)]
+    pub ajar: f32,
     /// Written: what og.nav.setLinkOpen was last told.
     #[og::readonly]
     pub linkOpen: bool,
