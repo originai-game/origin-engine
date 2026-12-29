@@ -72,8 +72,25 @@ pub enum BuildingFill {
     none,
     /// A pane (`glass`), one face facing out (give its material doubleSided and an opacity or transmission), solid.
     glass,
-    /// A door leaf: no part of the building's meshes or collision but its own mesh in its BuildingDoor.leaf, which the game swings. Only a door (sill 0) takes one.
+    /// A door leaf: no part of the building's meshes or collision but its own meshes in its BuildingDoor.leaf, which the game swings. Only a door (sill 0) takes one.
     leaf,
+}
+
+/// How a door leaf is made, within its own width, height and thickness.
+#[og::desc]
+pub struct BuildingLeafMake {
+    /// A board's width, about: upright boards with a groove between each two outside; 0: one smooth slab.
+    #[og::default(0.16)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub board: f64,
+    /// Level planks across its inner side, holding the boards.
+    #[og::default(3)]
+    #[og::max(16)]
+    pub ledges: u32,
+    /// Ironwork (label `iron`): strap hinges outside and a pull on both sides, standing up to 5 cm out of the leaf.
+    #[og::default(true)]
+    pub iron: bool,
 }
 
 /// An opening's dressing, built as parts: `frame` (its frame and glazing bars), `glass` or `leaf`, `sill`, `lintel`, `canopy`.
@@ -92,6 +109,9 @@ pub struct BuildingDressing {
     pub inset: f64,
     /// What fills it.
     pub fill: BuildingFill,
+    /// How a door leaf is made. Omitted: BuildingLeafMake's defaults, boards on three ledges with their ironwork.
+    #[og::optional]
+    pub leaf: BuildingLeafMake,
     /// Vertical glazing bars.
     pub mullions: u32,
     /// Horizontal glazing bars.
@@ -738,7 +758,7 @@ pub struct BuildingDesc {
     pub quoins: Option<BuildingQuoins>,
 }
 
-/// One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, rail, steps, frame, glass, sill, lintel, canopy, quoin, or a course's own label; of stonework stone, break (the fresh stone a chip or a break lays bare), mortar and rubble (the earth at a ruin's foot) in place of wall, interior, reveal and foundation (a leaf is its BuildingDoor.leaf's own mesh).
+/// One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, rail, steps, frame, glass, sill, lintel, canopy, quoin, or a course's own label; of stonework stone, break (the fresh stone a chip or a break lays bare), mortar and rubble (the earth at a ruin's foot) in place of wall, interior, reveal and foundation (a leaf is its BuildingDoor.leaf's own meshes, `leaf` and `iron`).
 pub struct BuildingPart {
     /// The label.
     pub label: String,
@@ -821,8 +841,10 @@ pub struct BuildingLeaf {
     /// Its thickness, along its z.
     #[og::unit(m)]
     pub thickness: f64,
-    /// Its triangles (label `leaf`), uvs in metres.
+    /// Its boards' triangles (label `leaf`), uvs in metres, v along the grain.
     pub mesh: SplineMesh,
+    /// Its ironwork's (label `iron`), which turns with it; without triangles when it has none.
+    pub iron: SplineMesh,
 }
 
 /// What keeps a furnishing group from a place, in the order it is looked for.

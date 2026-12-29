@@ -57,6 +57,14 @@ fn stonework(s: &wire::StoneworkDesc) -> og_shape::generators::building::Stonewo
     }
 }
 
+fn leaf_make(l: &wire::BuildingLeafMake) -> og_shape::generators::building::LeafMake {
+    og_shape::generators::building::LeafMake {
+        board: l.board,
+        ledges: l.ledges,
+        iron: l.iron,
+    }
+}
+
 fn chimneys(c: &wire::BuildingChimneys) -> og_shape::generators::building::Chimneys {
     og_shape::generators::building::Chimneys {
         count: c.count,
@@ -240,6 +248,7 @@ pub fn building_of(
                             wire::BuildingFill::Glass => b::Fill::Glass,
                             wire::BuildingFill::Leaf => b::Fill::Leaf,
                         },
+                        leaf: leaf_make(&d.leaf.clone().unwrap_or_default()),
                         bars: [d.mullions, d.transoms],
                         bar: d.bar,
                         sill: t(&d.sill),
@@ -396,18 +405,22 @@ pub fn og_procgen_building(desc: Option<&[u8]>) -> Result<wire::BuildingResult, 
                 b: r.rooms[1],
                 position: v3(r.position),
                 width: r.width,
-                leaf: r.leaf.as_ref().map(|l| wire::BuildingLeaf {
-                    position: v3(l.position),
-                    yaw: l.yaw,
-                    width: l.width,
-                    height: l.height,
-                    thickness: l.thickness,
-                    mesh: wire::SplineMesh {
-                        positions: flat3(&l.mesh.positions),
-                        normals: flat3(&l.mesh.normals),
-                        uvs: l.mesh.uvs.iter().flatten().copied().collect(),
-                        indices: l.mesh.indices.clone(),
-                    },
+                leaf: r.leaf.as_ref().map(|l| {
+                    let mesh = |m: &og_shape::generators::Mesh| wire::SplineMesh {
+                        positions: flat3(&m.positions),
+                        normals: flat3(&m.normals),
+                        uvs: m.uvs.iter().flatten().copied().collect(),
+                        indices: m.indices.clone(),
+                    };
+                    wire::BuildingLeaf {
+                        position: v3(l.position),
+                        yaw: l.yaw,
+                        width: l.width,
+                        height: l.height,
+                        thickness: l.thickness,
+                        mesh: mesh(&l.mesh),
+                        iron: mesh(&l.iron),
+                    }
                 }),
             })
             .collect(),

@@ -6,6 +6,7 @@
 use glam::{DVec2, DVec3};
 
 use super::acc::{Acc, SOLID, Use, at, dir};
+use super::leaf::LeafMake;
 use crate::generators::grammar::face;
 
 /// Drawn and not collided: door leaves and stair trim.
@@ -14,7 +15,7 @@ pub(super) const DRAWN: Use = Use {
     walk: false,
 };
 
-/// A door leaf a dressing made: its mesh in its own frame (the hinge's
+/// A door leaf a dressing made: its meshes in its own frame (the hinge's
 /// foot at the origin, +x across the opening, +y up, +z out of the wall)
 /// and where that frame stands in the building's.
 pub(super) struct LeafShape {
@@ -23,6 +24,7 @@ pub(super) struct LeafShape {
     pub height: f64,
     pub thickness: f64,
     pub mesh: crate::generators::Mesh,
+    pub iron: crate::generators::Mesh,
 }
 
 /// A projecting block over an opening or under it.
@@ -57,6 +59,8 @@ pub struct Dressing {
     /// Metres the frame sits in from the wall's outer face.
     pub inset: f64,
     pub fill: Fill,
+    /// How a [`Fill::Leaf`] is made.
+    pub leaf: LeafMake,
     /// Glazing bars: vertical, then horizontal.
     pub bars: [u32; 2],
     /// A glazing bar's width.
@@ -279,24 +283,15 @@ pub(super) fn dress(
             // origin, +x across the opening, +z out of the wall), so the
             // door is an entity the game swings.
             let thick = (fd * 0.5).max(0.02);
-            let mut own = Acc::default();
-            block(
-                &mut own,
-                "leaf",
-                DVec2::ZERO,
-                DVec2::X,
-                -DVec2::X.perp(),
-                [0.0, l1 - l0],
-                [-thick / 2.0, thick / 2.0],
-                [0.0, b1 - b0],
-                DRAWN,
-            );
+            let size = DVec3::new(l1 - l0, b1 - b0, thick);
+            let (mesh, iron) = super::leaf::leaf(&o.leaf, size);
             leaf = Some(LeafShape {
                 hinge: at(a + e * l0 + out * mid, b0),
-                width: l1 - l0,
-                height: b1 - b0,
-                thickness: thick,
-                mesh: own.parts.remove("leaf").unwrap_or_default(),
+                width: size.x,
+                height: size.y,
+                thickness: size.z,
+                mesh,
+                iron,
             });
         }
     }

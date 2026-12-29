@@ -22,10 +22,21 @@ mod tests;
 
 use super::systems::district::parse::Material;
 
-/// Normalize checked author fields once, without an author text adapter.
+/// Normalize checked author fields once, without an author text adapter. A
+/// library that covers no `iron` gets the engine's own: every door leaf is
+/// hung on some.
 pub(crate) fn declaration(
-    input: super::source_schemas::world::materials::MaterialsInput,
+    mut input: super::source_schemas::world::materials::MaterialsInput,
 ) -> Result<Vec<Material>, String> {
+    let iron = |l: &String| l == "iron";
+    if !input.materials.iter().any(|m| m.labels.iter().any(iron)) {
+        let own = serde_json::json!({
+            "name": "#iron",
+            "labels": ["iron"],
+            "surface": {"color": [0.035, 0.034, 0.033], "roughness": 0.55, "metalness": 0.7},
+        });
+        (input.materials).push(serde_json::from_value(own).map_err(|e| e.to_string())?);
+    }
     let mut names = std::collections::BTreeSet::new();
     input
         .materials
