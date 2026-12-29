@@ -835,6 +835,74 @@ fn a_narrow_ridge_between_cliffs_stays_whole() {
     }
 }
 
+/// A gully that comes down through a scarp stays open: the walls end at its
+/// floor. What lies level behind their crests is the hill's own ground.
+#[test]
+fn a_gully_runs_out_between_two_cliffs() {
+    use og_core::glam::Vec3;
+    use og_worldgen::cliffs::{Cliffs, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [161, 121],
+        halo: 0,
+    };
+    let step = 0.5f32;
+    // The scarp drops 20 m from z = 30. The gully starts behind it at a wall of
+    // its own, which joins its two sides; from there, z = 14, its floor falls a
+    // little too gently for a cliff.
+    let floor = |z: f32| (13.0 - (z - 14.0).min(3.0 * (z - 14.0))).clamp(0.0, 20.0);
+    let hill = |x: f32, z: f32| {
+        let scarp = (20.0 - 2.5 * (z - 30.0)).clamp(0.0, 20.0);
+        scarp.min(floor(z) + 2.5 * (x - 40.0).abs())
+    };
+    for seed in 0..8 {
+        let mut field =
+            og_worldgen::Field::from_fn(region, |c, r| hill(c as f32 * step, r as f32 * step));
+        let built = cliffs(
+            &Lattice {
+                spacing: [f64::from(step); 2],
+            },
+            &mut field,
+            &vec![false; region.len()],
+            Default::default(),
+            &Cliffs {
+                strata: Default::default(),
+                slope: 50.0,
+                height: 4.0,
+                step: 0.5,
+                relief: 0.5,
+                bed: 0.7,
+                hard: 0.5,
+                joint: 1.4,
+                batter: 8.0,
+                ledges: None,
+                talus: 0.0,
+                layer: None,
+                apron: None,
+                rock: Default::default(),
+                seed,
+            },
+        )
+        .unwrap();
+        let (mut dam, mut ground) = (0.0f32, 0);
+        for face in &built.faces {
+            ground += usize::from(face.ground);
+            for t in face.indices.as_chunks::<3>().0 {
+                let [a, b, c] = t.map(|v| Vec3::from(face.positions[v as usize]));
+                let mid = (a + b + c) / 3.0;
+                if (mid.x - 40.0).abs() < 0.5 {
+                    dam = dam.max(mid.y - floor(mid.z));
+                }
+            }
+        }
+        assert!(
+            dam < 2.0,
+            "rock {dam} m over the gully's floor, seed {seed}"
+        );
+        assert!(ground > 0, "no ground behind the crests, seed {seed}");
+    }
+}
+
 /// The hill behind a cliff may end with the terrain: so does the rock laid
 /// back over the crest.
 #[test]
@@ -1166,6 +1234,7 @@ fn a_cliffs_rock_follows_its_numbers() {
             },
         );
         let mut faces = built.unwrap().faces;
+        faces.retain(|f| !f.ground);
         assert_eq!(faces.len(), 1);
         let m = faces.remove(0);
         let finite = |v: &[f32; 3]| v.iter().all(|v| v.is_finite());
@@ -1328,12 +1397,12 @@ fn a_cliff_ages_by_the_water_that_seeps_and_runs_down_it() {
         sum / (255. * n as f32)
     };
     let [wet, stained] = [0, 1];
-    let dry = age(rock, &climate(0.5, 0.)).unwrap();
+    let dry = age(rock, None, &climate(0.5, 0.)).unwrap();
     assert_eq!(dry.len(), rock.positions.len());
     assert!(dry.iter().all(|a| a[wet] == 0));
     // It seeps with no rain at all, though what stains is the climate's pace.
-    let desert = age(rock, &climate(0., 1.)).unwrap();
-    let seeps = age(rock, &climate(0.5, 1.)).unwrap();
+    let desert = age(rock, None, &climate(0., 1.)).unwrap();
+    let seeps = age(rock, None, &climate(0.5, 1.)).unwrap();
     for (d, s) in desert.iter().zip(&seeps) {
         assert_eq!(d[wet], s[wet]);
     }
@@ -1344,7 +1413,7 @@ fn a_cliff_ages_by_the_water_that_seeps_and_runs_down_it() {
     );
     let [with, without] = [&seeps, &dry].map(|a| share(rock, a, stained, 1., 4.));
     assert!(with > without + 0.05, "stained {with}, dry {without}");
-    let alone = og_lanes::with_enabled(false, || age(rock, &climate(0.5, 1.)).unwrap());
+    let alone = og_lanes::with_enabled(false, || age(rock, None, &climate(0.5, 1.)).unwrap());
     assert_eq!(alone, seeps);
 }
 
@@ -1567,13 +1636,14 @@ fn cliffs_stages_share_out_the_cliffs_whole() {
     };
     let sorted = |g: &Generated| {
         let mut faces = g.cliffs.clone();
+        faces.retain(|f| !f.ground);
         // Whose stage each is differs by how many are listed.
         faces.iter_mut().for_each(|f| f.stage = None);
         faces.sort_by(|a, b| a.positions[0].partial_cmp(&b.positions[0]).unwrap());
         faces
     };
     let one = run(vec![Step::Cliffs(rock(0.5), None)]);
-    assert_eq!(one.cliffs.len(), 3);
+    assert_eq!(sorted(&one).len(), 3);
     let two = run(vec![
         Step::Cliffs(rock(0.5), Some(half(false))),
         Step::Cliffs(rock(0.5), Some(half(true))),
@@ -1785,8 +1855,9 @@ fn a_cliff_steps_down_to_its_ends() {
                 },
             )
             .unwrap();
-            assert_eq!(built.faces.len(), 1);
-            let m = &built.faces[0];
+            let rock: Vec<_> = built.faces.iter().filter(|f| !f.ground).collect();
+            assert_eq!(rock.len(), 1);
+            let m = rock[0];
             assert_eq!(pinholes(m), 0);
             // How high the face, not what covers it, stands every 0.1 m.
             let mut sky = vec![f32::MIN; 801];
