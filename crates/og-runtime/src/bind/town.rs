@@ -7,6 +7,10 @@
 //! component, so saves, rollbacks and the world hash carry it; the town is
 //! an asset of the engine, its spots named by their og.table handles.
 //!
+//! A person whose og.NavAgent waits at a shut og.Door opens it, holds it for
+//! whoever comes after and shuts it once clear ([`doors`]): og.interact
+//! turns the leaf and opens the link.
+//!
 //! og.residents.look runs after og.nav. A person keeps their
 //! og.CrowdAnimation throughout: near a player they get an og.Skeleton and
 //! an og.AnimationPlayer beside it, which are drawn in its height, build
@@ -21,7 +25,7 @@ use crate::host::codec::{Layout, RowMut};
 use crate::host::wire::{self, ResidentStart, ResidentState, ResidentsDesc, TownDesc, record};
 use crate::present::fx::individuals::Individual;
 use glam::{Vec2, Vec3};
-use og_ai::nav::NavAgent;
+use og_ai::nav::{NavAgent, STATUS_AT_DOOR, STATUS_ON_LINK};
 use og_ai::residents::{self, Danger, Doing, Entry, NONE, Now, Person, Spot, Timetable, Town, Why};
 use og_anim::{AnimationPlayer, Skeleton};
 use og_core::math::{quat_from_axis_angle, wrap_angle};
@@ -38,6 +42,7 @@ const SYSTEM: &str = "og.residents";
 const LOOKS: &str = "og.residents.look";
 const DAY_NIGHT: &str = "og.DayNight";
 const WEATHER: &str = "og.Weather";
+const DOOR: &str = "og.Door";
 const CROWD: &str = "og.CrowdAnimation";
 const MODEL: &str = "og.Model";
 /// Town handles: this tag, then the index plus one.
@@ -48,6 +53,10 @@ const LINGER: f32 = 3.0;
 const WALKING: f32 = 0.25;
 /// How fast a standing person turns, rad/s.
 const TURN: f32 = 4.0;
+/// How far from its hinge one is clear of a door's leaf, and how many doors
+/// one has to shut at most (og.Resident.doors).
+const CLEAR: f32 = 1.2;
+const DOORS: usize = 4;
 
 /// A town, and what its people's looks ask of its spots.
 struct Known {
@@ -90,6 +99,11 @@ pub(crate) fn enable(world: &mut World, name: &str) -> og_core::Result<()> {
     grant_mounted(world, LOOKS, name)
 }
 
+/// Lets og.residents open og.Door.
+pub(crate) fn enable_door(world: &mut World) -> og_core::Result<()> {
+    grant_mounted(world, SYSTEM, DOOR)
+}
+
 /// Lets og.residents.look at og.ResidentLook and the crowd it draws in.
 pub(crate) fn enable_look(world: &mut World) -> og_core::Result<()> {
     grant_mounted(world, LOOKS, LOOK)?;
@@ -107,6 +121,7 @@ pub(crate) fn install(world: &mut World, mount: crate::engine::Mount<'_>) -> Res
         .write::<Transform>()
         .write::<NavAgent>();
     for name in [
+        CharacterController::NAME,
         DAY_NIGHT,
         WEATHER,
         crate::bind::forms::WEATHER,
@@ -192,6 +207,7 @@ fn person(d: &record::Resident, known: &Known, at: Vec3) -> Person {
     p.sent = known.index(d.sent);
     p.spot = known.index(d.spot);
     (p.slot, p.until) = (d.place, d.until_tick);
+    (p.waited, p.refused) = (d.waited_ticks, known.index(d.refused));
     p.entry = d.entry.wrapping_sub(1);
     p.doing = [
         Doing::Idle,
@@ -204,12 +220,140 @@ fn person(d: &record::Resident, known: &Known, at: Vec3) -> Person {
     p
 }
 
+fn reason(e: og_core::Error) -> String {
+    e.reason().to_string()
+}
+
+/// Where the players are.
+fn players(ctx: &SystemContext<'_>, r: &Reader<'_>) -> og_core::Result<Vec<Vec3>> {
+    let mut at = Vec::new();
+    if ctx.id_by_name(CharacterController::NAME).is_ok() {
+        let q = og_ecs::QueryDesc::new().read::<CharacterController>();
+        for a in ctx.query_with(&q)? {
+            at.extend(a.entities().iter().filter_map(|e| r.position(*e)));
+        }
+    }
+    Ok(at)
+}
+
+/// An og.Door as a tick finds it.
+struct Leaf {
+    entity: Entity,
+    bytes: Vec<u8>,
+    door: record::Door,
+    at: Vec3,
+}
+
+/// Opens the doors people wait at and shuts those they opened
+/// (og.Resident.doors) once nobody is in the way.
+fn doors(
+    ctx: &mut SystemContext<'_>,
+    layout: Option<&Layout>,
+    world: u32,
+    rows: &mut [(Row, record::Resident)],
+) -> Result<(), String> {
+    let waits = |a: &NavAgent| a.status == STATUS_AT_DOOR;
+    if !(rows.iter()).any(|(r, d)| waits(&r.agent) || !d.doors.is_empty()) {
+        return Ok(());
+    }
+    let r = Reader::System(ctx);
+    let mut leaves = Vec::new();
+    for (e, bytes) in r.raw_rows(layout)? {
+        let entity = Entity::from_bits(e);
+        if let (Some(layout), Some(at)) = (layout, r.position(entity)) {
+            let door = layout.read::<record::Door>(&bytes)?;
+            leaves.push(Leaf {
+                entity,
+                bytes,
+                door,
+                at,
+            });
+        }
+    }
+    let players = players(ctx, &r).map_err(reason)?;
+    drop(r);
+    let is = |l: &Leaf, a: &NavAgent| {
+        l.door.link == a.active_link && crate::bind::nav::same_mesh(world, l.door.mesh, a.nav)
+    };
+    let mut turned = std::collections::BTreeSet::new();
+
+    for i in 0..rows.len() {
+        for held in std::mem::take(&mut rows[i].1.doors) {
+            let Some(k) = (leaves.iter()).position(|l| l.entity.to_bits() == held) else {
+                continue;
+            };
+            let (row, d) = &rows[i];
+            let l = &leaves[k];
+            let by = |p: Vec3| Vec2::new(p.x - l.at.x, p.z - l.at.z).length() < CLEAR;
+            let crossing = matches!(row.agent.status, STATUS_AT_DOOR | STATUS_ON_LINK);
+            let there = matches!(d.state, ResidentState::There | ResidentState::Talking);
+            let keeps = if !l.door.open {
+                // Theirs until the leaf is shut.
+                l.door.ajar != 0.0
+            } else if crossing && is(l, &row.agent) || by(row.at.position) && !there {
+                true
+            } else if (rows.iter().enumerate()).any(|(n, (_, o))| n != i && o.doors.contains(&held))
+            {
+                false
+            } else if let Some(next) = (0..rows.len()).find(|&n| {
+                let (o, its) = &rows[n];
+                n != i && its.doors.len() < DOORS && o.agent.seeking && by(o.at.position)
+            }) {
+                // Whoever comes right after has it next.
+                rows[next].1.doors.push(held);
+                false
+            } else {
+                if !players.iter().any(|p| by(*p)) {
+                    leaves[k].door.open = false;
+                    turned.insert(k);
+                }
+                true
+            };
+            if keeps {
+                rows[i].1.doors.push(held);
+            }
+        }
+    }
+    for (row, d) in rows.iter_mut().filter(|(r, _)| waits(&r.agent)) {
+        match leaves.iter().position(|l| is(l, &row.agent)) {
+            Some(k) if leaves[k].door.toggle == 0 && !leaves[k].door.open => {
+                leaves[k].door.open = true;
+                turned.insert(k);
+                let door = leaves[k].entity.to_bits();
+                if !d.doors.contains(&door) && d.doors.len() < DOORS {
+                    d.doors.push(door);
+                }
+            }
+            Some(_) => {}
+            // Its entity is streamed out: nobody sees it open. The door sets
+            // its link again as it comes back.
+            None => {
+                let (mesh, link) = (row.agent.nav as f64, row.agent.active_link);
+                crate::bind::nav::og_nav_set_link_open(world, mesh, link, true)?;
+            }
+        }
+    }
+    for k in turned {
+        let (l, Some(layout)) = (&mut leaves[k], layout) else {
+            continue;
+        };
+        RowMut::new(layout, &mut l.bytes).set_bool("open", l.door.open);
+        let id = ctx.id_by_name(DOOR).map_err(reason)?;
+        ctx.set_bytes(l.entity, id, &l.bytes).map_err(reason)?;
+    }
+    Ok(())
+}
+
 fn run(ctx: &mut SystemContext<'_>, eng: &Engine) -> Result<(), String> {
-    let reason = |e: og_core::Error| e.reason().to_string();
-    let (layout, danger, origin) = {
+    let (layout, danger, origin, door) = {
         let st = eng.state.borrow();
         let of = |name: &str| st.layouts.get(name).cloned();
-        (of(RESIDENT), of(DANGER), of(crate::world::origin::RESOURCE))
+        (
+            of(RESIDENT),
+            of(DANGER),
+            of(crate::world::origin::RESOURCE),
+            of(DOOR),
+        )
     };
     let Some(layout) = layout else {
         return Ok(());
@@ -230,7 +374,7 @@ fn run(ctx: &mut SystemContext<'_>, eng: &Engine) -> Result<(), String> {
             });
         }
     }
-    let mut towns: BTreeMap<u64, Vec<(Row, record::Resident)>> = BTreeMap::new();
+    let mut all = Vec::new();
     for (e, bytes) in raw {
         let entity = Entity::from_bits(e);
         let d = layout.read::<record::Resident>(&bytes)?;
@@ -243,6 +387,13 @@ fn run(ctx: &mut SystemContext<'_>, eng: &Engine) -> Result<(), String> {
             at,
             agent,
         };
+        all.push((row, d));
+    }
+    drop(r);
+    doors(ctx, door.as_ref(), eng.id, &mut all)?;
+    let r = Reader::System(ctx);
+    let mut towns: BTreeMap<u64, Vec<(Row, record::Resident)>> = BTreeMap::new();
+    for (row, d) in all {
         towns.entry(d.town).or_default().push((row, d));
     }
     for (h, rows) in towns {
@@ -256,6 +407,7 @@ fn run(ctx: &mut SystemContext<'_>, eng: &Engine) -> Result<(), String> {
         let mut people: Vec<Person> = (rows.iter())
             .map(|(row, d)| {
                 let mut p = person(d, &known, row.at.position + zero);
+                p.barred = row.agent.status == STATUS_AT_DOOR;
                 p.with = who.get(&d.with).copied().unwrap_or(NONE);
                 p.attending = (d.attending != 0)
                     .then(|| r.position(Entity::from_bits(d.attending)))
@@ -266,10 +418,11 @@ fn run(ctx: &mut SystemContext<'_>, eng: &Engine) -> Result<(), String> {
             .collect();
         residents::step(&known.town, &mut people, &dangers, &now);
         let bits: Vec<u64> = rows.iter().map(|(r, _)| r.entity.to_bits()).collect();
-        for ((mut row, _), p) in rows.into_iter().zip(&people) {
+        for ((mut row, d), p) in rows.into_iter().zip(&people) {
             let there = matches!(p.doing, Doing::There | Doing::Talking);
             let mut agent = row.agent;
-            agent.seeking = p.goal.is_some() && !there;
+            // Nobody stops in a doorway.
+            agent.seeking = p.goal.is_some() && !there || agent.status == STATUS_ON_LINK;
             agent.speed = p.speed * p.hurry;
             if let Some(goal) = p.goal {
                 agent.target = goal - zero;
@@ -297,6 +450,9 @@ fn run(ctx: &mut SystemContext<'_>, eng: &Engine) -> Result<(), String> {
             out.set_u32("place", p.slot);
             out.set_u32("entry", p.entry.wrapping_add(1));
             out.set_u32("untilTick", p.until);
+            out.set_handles("doors", &d.doors);
+            out.set_u32("waitedTicks", p.waited);
+            out.set_u64("refused", known.id(p.refused));
             let id = ctx.id_by_name(RESIDENT).map_err(reason)?;
             ctx.set_bytes(row.entity, id, &row.bytes).map_err(reason)?;
         }
@@ -369,13 +525,7 @@ fn draw(ctx: &mut SystemContext<'_>, eng: &Engine) -> og_core::Result<()> {
     let time = ctx.time();
     let r = Reader::System(ctx);
     let rows = r.raw_rows(Some(&looks)).map_err(invalid)?;
-    let mut players = Vec::new();
-    if ctx.id_by_name(CharacterController::NAME).is_ok() {
-        let q = og_ecs::QueryDesc::new().read::<CharacterController>();
-        for a in ctx.query_with(&q)? {
-            players.extend(a.entities().iter().filter_map(|e| r.position(*e)));
-        }
-    }
+    let players = players(ctx, &r)?;
     drop(r);
     for (e, mut bytes) in rows {
         let e = Entity::from_bits(e);
@@ -404,6 +554,7 @@ fn draw(ctx: &mut SystemContext<'_>, eng: &Engine) -> og_core::Result<()> {
         let (clip, speed) = clip(&l, &d, &known, &agent);
 
         let inside = l.hidden_indoors
+            && d.doors.is_empty()
             && matches!(d.state, ResidentState::There | ResidentState::Talking)
             && known.indoors.get(known.index(d.spot) as usize) == Some(&true);
         if let Some(mut model) = model {

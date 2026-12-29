@@ -97,6 +97,11 @@ fn sibling_handles(world: u32, primary: u64) -> Vec<u64> {
     crate::bind::agents::with(world, |m| sibling_handles_in(m, primary)).unwrap_or_default()
 }
 
+/// Whether `a` and `b` are one navmesh, for whichever bodies.
+pub(crate) fn same_mesh(world: u32, a: u64, b: u64) -> bool {
+    a == b || sibling_handles(world, a).contains(&b)
+}
+
 /// Records `h` as a loaded profile handle of cooked navmesh `asset_id` so dynamic
 /// edits (`setObstacle`, `carve`, `setArea`, `setLink`, `setLinkOpen`) synchronize
 /// automatically across sibling profiles.

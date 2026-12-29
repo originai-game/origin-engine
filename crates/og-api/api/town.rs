@@ -108,6 +108,7 @@ pub enum ResidentReason {
 pub struct ResidentReason;
 
 /// Lives in a town: follows its timetable from spot to spot, on an entity with an og.NavAgent, whose target, seeking and speed it writes. Rain (og.Weather) sends them from a spot in the open to the nearest `sheltered` one, an og.Danger nearby away from it; both let them go on after. Two who stand near each other at a spot talk now and then, facing each other.
+/// With og.NavFilter.opensDoors they open a shut og.Door on their way and shut it behind them, but not one that stood open, nor on a player in the doorway; og.systems.interact turns its leaf and opens its link. They know a door by its `mesh` and `link`: a file.place's has both, on a file.district's or file.buildings' the game writes `mesh` once it has loaded the navmesh. One that follows a `toggle` they cannot open: after 10 s before it they give up (`refused`); og.NavFilter.opensDoors says how to have them go another way.
 /// It is the same person near and far, awake or asleep, seen or not: only how they are drawn changes (og.ResidentLook). To talk to one, set `attending` to the player: they stop, turn to them and wait; set it to 0 and they go on with their day.
 #[doc = r#"```ts
 import { og, type Entity, type World } from "@origingame/engine";
@@ -125,6 +126,7 @@ export function spawnTown(world: World): Entity[] {
   return must(og.town.residents(world, town)).map((who, i) => {
     const e = must(world.spawn({ name: `resident/${i}`, position: who.position, quaternion: who.quaternion }));
     must(world.insert(e, og.NavAgent, { nav, faceMovement: true }));
+    must(world.insert(e, og.NavFilter, { opensDoors: true }));
     must(world.insert(e, og.Resident, { town, home: who.home, work: who.work, seed: who.seed, pace: who.pace }));
     must(world.insert(e, og.Model, { asset: model }));
     must(world.insert(e, og.CrowdAnimation, { skeleton: look.skeleton, seed: who.seed, fade: 0.25 }));
@@ -133,7 +135,7 @@ export function spawnTown(world: World): Entity[] {
   });
 }
 ```"#]
-#[og::aliases("NPC schedule, daily routine, villager AI, townspeople, citizens, living world, NPC life simulation, day and night routine, go to work, go home at night, shopkeeper hours, crowd with jobs, Radiant AI")]
+#[og::aliases("NPC schedule, daily routine, villager AI, townspeople, citizens, living world, NPC life simulation, day and night routine, NPC opens doors, go to work, go home at night, shopkeeper hours, crowd with jobs, Radiant AI")]
 #[og::component]
 pub struct Resident {
     /// The town (og.town.open); 0: they stay where they are.
@@ -177,6 +179,16 @@ pub struct Resident {
     #[og::unit(ticks)]
     #[og::readonly]
     pub untilTick: u32,
+    /// Written: the og.Doors they opened and have not shut yet.
+    #[og::readonly]
+    pub doors: List<Entity, 4>,
+    /// Written: how long they have waited at a shut door, wearing off as they walk.
+    #[og::unit(ticks)]
+    #[og::readonly]
+    pub waitedTicks: u32,
+    /// Written: the spot they gave up on after 10 s at a door that stayed shut, until the hour or `reason` changes; 0 none. They go home instead, and stay where they are when that is it.
+    #[og::readonly]
+    pub refused: TableRow,
 }
 
 /// Draws an og.Resident by what they do, on an entity with an og.Model and an og.CrowdAnimation: far away one of the crowd, posed on the GPU for next to nothing, and within `near` of an og.CharacterController a whole person with an og.Skeleton and an og.AnimationPlayer, whose joints, face and hands the game can use. It is the same person at the same moment of the same step either way: height, build and shade are og.CrowdAnimation's by its seed. It writes the clip and speed of both.
@@ -211,7 +223,7 @@ pub struct ResidentLook {
     #[og::unit(m)]
     #[og::tunable]
     pub near: f32,
-    /// Not drawn while at a spot of a building (Spot.building): for houses without an inside.
+    /// Not drawn while at a spot of a building (Spot.building), once the door they came in by is shut: for houses with nothing inside. Put such a spot a step behind the door, 1.3 m in, for them to be seen going in.
     pub hiddenIndoors: bool,
     /// Written: whether they are a whole person now.
     #[og::readonly]

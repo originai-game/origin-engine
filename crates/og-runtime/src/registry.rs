@@ -754,9 +754,10 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: INTERACT[2],
         enable: |_, _| Ok(()),
     },
+    // og.residents opens it for a town's people.
     Lazy {
         name: INTERACT[3],
-        enable: |_, _| Ok(()),
+        enable: |w, _| crate::bind::town::enable_door(w),
     },
     Lazy {
         name: INTERACT[4],
