@@ -124,6 +124,7 @@ fn stairs(spiral: Option<Spiral>) -> Option<Stairs> {
         width: 1.0,
         riser: 0.2,
         tread: 0.25,
+        open: false,
         spiral,
     })
 }
@@ -229,6 +230,7 @@ fn a_character_walks_the_navmesh_from_the_door_to_every_room_and_back() {
             width: 1.0,
             riser,
             tread: 0.28,
+            open: false,
             spiral: spiral(0.3, false, Turn::Either),
         })
     };
@@ -244,6 +246,7 @@ fn a_character_walks_the_navmesh_from_the_door_to_every_room_and_back() {
             width,
             riser: 0.19,
             tread: 0.27,
+            open: false,
             spiral: spiral(0.9, true, Turn::Either),
         })
     };
@@ -402,6 +405,7 @@ fn stairs_that_leave_a_room_no_way_in_are_refused() {
         width: 1.2,
         riser: 0.19,
         tread: 0.27,
+        open: false,
         spiral: spiral(0.15, false, Turn::Either),
     };
     let mut b = building(house, false, &[2.0, 1.5, 1.0], Some(wide));

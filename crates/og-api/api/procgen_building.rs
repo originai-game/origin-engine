@@ -527,6 +527,8 @@ pub struct BuildingStairs {
     #[og::min(0.001)]
     #[og::unit(m)]
     pub tread: f64,
+    /// Whether a straight flight is open beneath: treads and risers between two strings. Else each step is a block down to the floor.
+    pub open: bool,
     /// What they wind round; absent, they climb straight along a wall.
     pub spiral: Option<BuildingSpiral>,
 }
