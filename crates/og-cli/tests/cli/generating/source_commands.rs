@@ -45,7 +45,7 @@ fn find_and_apply_runnable_hud_control() {
         ("how to turn off motion blur", "og.PostEffects/motionBlur"),
     ] {
         let found = run(&["api", "find", words]);
-        let first = &found["entries"].as_array().unwrap()[..4];
+        let first = &found["entries"].as_array().unwrap()[..6];
         assert!(
             first.iter().any(|e| e["name"] == field),
             "{words}: {first:?}"

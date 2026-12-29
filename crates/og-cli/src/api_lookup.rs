@@ -24,7 +24,7 @@ pub fn find<'a>(ix: &'a SearchIndex, query: &str, kind: Option<&str>) -> Vec<(&'
 }
 
 /// How many fields a phrase leads its results with.
-const FIELDS: usize = 4;
+const FIELDS: usize = 6;
 
 /// The fields whose whole name `query` says in words, whatever is around them
 /// ("motion blur" for og.PostEffects.motionBlur, "clear coat" for clearcoat):
