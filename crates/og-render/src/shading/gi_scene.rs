@@ -1162,15 +1162,20 @@ impl GiScene {
     }
 }
 
-/// The world bounds of local bounds `b` under `m`.
-fn transformed(b: &Aabb, m: &Mat4) -> Aabb {
-    let mut out = Aabb::EMPTY;
-    for k in 0..8 {
-        let p = Vec3::new(
+fn box_corners(b: &Aabb) -> impl Iterator<Item = Vec3> {
+    (0..8).map(move |k| {
+        Vec3::new(
             if k & 1 == 0 { b.min.x } else { b.max.x },
             if k & 2 == 0 { b.min.y } else { b.max.y },
             if k & 4 == 0 { b.min.z } else { b.max.z },
-        );
+        )
+    })
+}
+
+/// The world bounds of local bounds `b` under `m`.
+fn transformed(b: &Aabb, m: &Mat4) -> Aabb {
+    let mut out = Aabb::EMPTY;
+    for p in box_corners(b) {
         out.grow(m.transform_point3(p));
     }
     out
