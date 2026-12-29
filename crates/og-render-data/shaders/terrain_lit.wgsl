@@ -81,27 +81,27 @@ fn marked(look: TerrainLook, m: Marked, point: TerrainPoint) -> TerrainLook {
 // The dab of paint a toon ground at world point `at` lies in, under a pixel
 // spanning `footprint` metres: xyz the way to its middle, none where dabs
 // are too small to see, w its own draw, 0 to 1. Dabs lie level and long, as a
-// flat brush leaves them, chipped where one covers another.
+// flat brush leaves them, their edges curved and run into one another wet.
 fn toon_dab(at: vec3<f32>, footprint: f32) -> vec4<f32> {
   let seen = 1.0 - smoothstep(0.03, 0.08, footprint);
   if (seen <= 0.0) { return vec4<f32>(0.0, 0.0, 0.0, 0.5); }
   let size = vec3<f32>(0.9, 0.4, 0.9);
-  let q = at / size;
+  let bent = vec2<f32>(value_noise2(at.xz * 1.7 + at.y, 43), value_noise2(at.zx * 1.7 - at.y, 47)) - 0.5;
+  let q = at / size + 0.7 * vec3<f32>(bent.x, bent.x - bent.y, bent.y);
   let base = floor(q - 0.5);
-  var best = vec4<f32>(0.0);
-  var nearest = 1e9;
+  var sum = vec4<f32>(0.0);
+  var weight = 0.0;
   for (var i = 0u; i < 8u; i++) {
     let cell = base + vec3<f32>(f32(i & 1u), f32((i >> 1u) & 1u), f32(i >> 2u));
     let c = vec3<i32>(cell);
     let h = unpack4x8unorm(pcg(bitcast<u32>(c.x) ^ pcg(bitcast<u32>(c.y) ^ pcg(bitcast<u32>(c.z)))));
     let to = cell + 0.5 + 0.7 * (h.xyz - 0.5) - q;
-    let d = dot(to, to);
-    if (d < nearest) {
-      nearest = d;
-      best = vec4<f32>(to * size, h.w);
-    }
+    let w = exp(-14.0 * dot(to, to));
+    sum += w * vec4<f32>(to * size, h.w);
+    weight += w;
   }
-  return vec4<f32>(best.xyz * seen, mix(0.5, best.w, seen));
+  let dab = sum / max(weight, 1e-9);
+  return vec4<f32>(dab.xyz * seen, mix(0.5, dab.w, seen));
 }
 
 // The ground's look at a fragment (world `p`, field coordinates `s`, its
