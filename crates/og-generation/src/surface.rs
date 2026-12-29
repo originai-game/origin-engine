@@ -31,6 +31,8 @@ struct Fineness {
     most: u32,
     /// How far sandstone has split into its leaves, 0 to 1.
     leaves: f32,
+    /// How many of its knots wood has, 0 to 1.
+    knots: f32,
 }
 
 impl Fineness {
@@ -66,7 +68,11 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Finen
     match pattern {
         SurfacePattern::Wood => {
             let knot = worley2_periodic(seed ^ 70, u * 3., v * 2., 3, 2);
-            let heart = 1. - smoothstep(0.03, 0.34, knot.f1);
+            let heart = if k.knots >= 1. || (knot.cell as f32) < k.knots * u32::MAX as f32 {
+                1. - smoothstep(0.03, 0.34, knot.f1)
+            } else {
+                0.
+            };
             let grain = u + 0.024 * drift + 0.032 * heart + 0.008 * noise(71, u, v, 11, 2);
             let ring = 0.5 + 0.5 * wave(19. * grain + 0.4 * wave(4. * grain) + 3. * heart);
             let late = smoothstep(0.61, 1., ring);
@@ -426,6 +432,7 @@ fn fineness(d: &SurfaceDesc) -> Result<(Fineness, usize), String> {
                 y: 1.,
                 most,
                 leaves,
+                knots: d.knots,
             },
             1,
         ));
@@ -456,6 +463,7 @@ fn fineness(d: &SurfaceDesc) -> Result<(Fineness, usize), String> {
             y: k.y,
             most,
             leaves: d.lamination,
+            knots: d.knots,
         },
         taps,
     ))
@@ -477,13 +485,16 @@ pub fn surface(d: &SurfaceDesc) -> Result<SurfaceMaps, String> {
         || !matches!(d.bands, 0 | 2..=32)
         || !base
             .into_iter()
-            .chain([d.moisture, d.weathering, d.lamination])
+            .chain([d.moisture, d.weathering, d.lamination, d.knots])
             .all(|x| (0. ..=1.).contains(&x))
     {
-        return Err("surface needs side 32..2048, positive size, nonnegative relief, bands 0 or 2..32 and colour, weathering, moisture and lamination in 0..1".into());
+        return Err("surface needs side 32..2048, positive size, nonnegative relief, bands 0 or 2..32 and colour, weathering, moisture, lamination and knots in 0..1".into());
     }
     if d.lamination > 0. && (d.pattern != SurfacePattern::Sandstone || d.cut.is_some()) {
         return Err("lamination splits sandstone, no other pattern and no cut".into());
+    }
+    if d.knots < 1. && (d.pattern != SurfacePattern::Wood || d.cut.is_some()) {
+        return Err("knots are wood's, no other pattern's and no cut's".into());
     }
     let (fineness, taps) = fineness(d)?;
     let n = d.side as usize;

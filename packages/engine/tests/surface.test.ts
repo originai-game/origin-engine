@@ -170,6 +170,14 @@ test("laminated sandstone stands in leaves as thick as its grain, and nothing el
     expect(og.procgen.surface(d).ok).toBe(false);
 });
 
+test("clear timber has none of the dark hearts of knots, and nothing else takes knots", () => {
+  const darkest = (knots?: number) => bake({ pattern: "wood", side: 128, seed: 7, color: { r: 0.4, g: 0.4, b: 0.4 }, ...(knots === undefined ? {} : { knots }) }).albedo.reduce((least, v, i) => i % 4 === 0 ? Math.min(least, v) : least, 255);
+  expect(darkest(1)).toBe(darkest());
+  expect(darkest(0)).toBeGreaterThan(1.2 * darkest(1));
+  for (const d of [{ pattern: "wood", knots: 1.1 }, { pattern: "stone", knots: 0.5 }, { pattern: "wood", knots: 0.5, cut: {} }] as const)
+    expect(og.procgen.surface(d).ok).toBe(false);
+});
+
 test("moss weathering changes exposed tips without tinting the low mat", () => {
   const desc = { pattern: "moss", side: 128, seed: 413 } as const;
   const fresh = bake({ ...desc, weathering: 0 }).albedo;
