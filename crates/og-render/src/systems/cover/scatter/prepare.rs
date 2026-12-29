@@ -366,7 +366,7 @@ impl ScatterRenderer {
             cpu_cards,
             scene.world.scatters.len() + groups.len(),
         );
-        let mut cull_items = Vec::new();
+        let mut cull_items = std::mem::take(&mut self.cull_items);
         // Per batch, per chunk, its item among `cull_items`.
         let mut planned: Vec<Vec<Option<usize>>> = Vec::new();
         let view = crate::frame::Frustum::from_view_proj(view_proj);
@@ -382,6 +382,7 @@ impl ScatterRenderer {
             let frame = self.frame;
             self.retain_chunks(|_, c| frame - c.used < KEEP_FRAMES);
             self.shared.clear();
+            self.footprints.clear();
             self.stood.clear();
             return ScatterBatches {
                 scatters: batches,
@@ -405,6 +406,7 @@ impl ScatterRenderer {
         // Each scatter's terrain draw and parameters: what places before it.
         // A model's further parts are placed by its first.
         let (placing, slots) = ScatterDraw::placing(&scene.world.scatters);
+        self.footprints.resize_with(placing.len(), || None);
         // The card stands for every part, including crowns wider than the trunk.
         let mut tops = vec![0.0f32; placing.len()];
         let mut radii = vec![0.0f32; placing.len()];
@@ -616,19 +618,63 @@ impl ScatterRenderer {
                     &ground.rasters,
                 );
                 let mut keys = Vec::new();
-                // Nearest chunks first, so a budgeted frame builds those.
-                let mut order: Vec<(u32, u32)> = (z0..z1)
-                    .flat_map(|z| (x0..x1).map(move |x| (x, z)))
-                    .collect();
-                let centre = |(x, z): (u32, u32)| {
-                    (Vec2::new(x as f32 + 0.5, z as f32 + 0.5) * span - from - eye).length()
-                };
-                og_core::sort::sort_by(&mut order, |a, b| {
-                    centre(*a).total_cmp(&centre(*b)).then(a.cmp(b))
+                let bounds = [x0, z0, x1, z1];
+                let held = &mut self.footprints[slots[si]];
+                if held.as_ref().is_some_and(|p| {
+                    p.layout != layout || p.span != span || p.halo != halo || p.bounds != bounds
+                }) {
+                    *held = None;
+                }
+                let plan = held.get_or_insert_with(|| {
+                    let mut cells = Vec::new();
+                    for z in z0..z1 {
+                        for x in x0..x1 {
+                            let own = laid.square([first[0] + x as i32, first[1] + z as i32], span);
+                            if own.lo[0] >= own.hi[0] || own.lo[1] >= own.hi[1] {
+                                continue;
+                            }
+                            let area = own.grown(halo);
+                            let tiles =
+                                layout.level0_under(laid.metres(area.lo), laid.metres(area.hi));
+                            cells.push(Cell {
+                                chunk: (x, z),
+                                own,
+                                tiles,
+                                distance: 0.,
+                            });
+                        }
+                    }
+                    Footprint {
+                        layout,
+                        span,
+                        halo,
+                        bounds,
+                        eye: Vec2::NAN,
+                        cells,
+                    }
                 });
+                // Even within a cell a moving eye can change which arrival goes first.
+                if plan.eye != eye {
+                    plan.eye = eye;
+                    for cell in &mut plan.cells {
+                        let (x, z) = cell.chunk;
+                        cell.distance =
+                            (Vec2::new(x as f32 + 0.5, z as f32 + 0.5) * span - from - eye)
+                                .length();
+                    }
+                    og_core::sort::sort_by(&mut plan.cells, |a, b| {
+                        a.distance
+                            .total_cmp(&b.distance)
+                            .then(a.chunk.cmp(&b.chunk))
+                    });
+                }
                 let mut fresh = Vec::new();
                 let mut admitted = Vec::new();
-                for (cx, cz) in order {
+                for cell in &plan.cells {
+                    let Some((k, terrain_layout)) = gpu else {
+                        break;
+                    };
+                    let (cx, cz) = cell.chunk;
                     // The chunk's rectangle in the terrain's space: past the reach, nothing.
                     let edge = |x: u32, z: u32| {
                         (Vec2::new(x as f32, z as f32) * span - from).clamp(-half, half)
@@ -638,16 +684,8 @@ impl ScatterRenderer {
                     if distance > reach {
                         continue;
                     }
-                    let Some((k, terrain_layout)) = gpu else {
-                        continue;
-                    };
-                    let own = laid.square([first[0] + cx as i32, first[1] + cz as i32], span);
-                    if own.lo[0] >= own.hi[0] || own.lo[1] >= own.hi[1] {
-                        continue;
-                    }
-                    let area = own.grown(halo);
-                    let [lo, hi] = [area.lo, area.hi].map(|p| laid.metres(p));
-                    let Some(under) = terrain.level0_slots(di, &layout.level0_under(lo, hi)) else {
+                    let own = cell.own;
+                    let Some(under) = terrain.level0_slots(di, &cell.tiles) else {
                         if let Some(held) = terrain.full(di) {
                             let cover = crate::CoverRef::Copies(d.id);
                             crate::systems::cover::limits::unheld(
@@ -729,6 +767,8 @@ impl ScatterRenderer {
                     if !placed {
                         fresh.push(([cx, cz], own));
                     }
+                    let area = own.grown(halo);
+                    let [lo, hi] = [area.lo, area.hi].map(|p| laid.metres(p));
                     admitted.push((k, key.clone(), own, under, lo, hi));
                     keys.push(key);
                 }
@@ -1268,6 +1308,8 @@ impl ScatterRenderer {
                 b.culled = items.into_iter().map(|i| i.map(|i| places[i])).collect();
             }
         }
+        cull_items.clear();
+        self.cull_items = cull_items;
         ScatterBatches {
             split_depth: self.cull.as_ref().is_some_and(|c| c.split_depth),
             scatters: batches,

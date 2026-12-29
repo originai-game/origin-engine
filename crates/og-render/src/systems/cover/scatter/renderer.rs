@@ -158,6 +158,8 @@ impl ScatterRenderer {
             chunks: Default::default(),
             instance_buckets: HashMap::new(),
             shared: Vec::new(),
+            footprints: Vec::new(),
+            cull_items: Vec::new(),
             revisions: Vec::new(),
             stood: Vec::new(),
             frame: 0,

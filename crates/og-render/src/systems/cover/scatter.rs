@@ -797,6 +797,24 @@ struct ChunkKey {
     chunk: (u32, u32),
 }
 
+/// A model's parts share the same terrain footprint. Cache the tile numbers,
+/// never their resident slots: a tile can arrive or leave between frames.
+struct Footprint {
+    layout: crate::terrain_tiles::TerrainLayout,
+    span: f32,
+    halo: i32,
+    bounds: [u32; 4],
+    eye: Vec2,
+    cells: Vec<Cell>,
+}
+
+struct Cell {
+    chunk: (u32, u32),
+    own: og_cover::grid::Area,
+    tiles: Vec<u32>,
+    distance: f32,
+}
+
 struct Chunk {
     /// Its copies (none: it has none) from `offset`: a page of the GPU
     /// cull's pool at its `slot` (`scatter_cull.rs` ChunkPool), or its own
@@ -1084,6 +1102,8 @@ pub(crate) struct ScatterRenderer {
     /// Per scatter (its index in the scene's), the [`SharedKey`] its
     /// chunks were last looked up by.
     shared: Vec<Option<SharedKey>>,
+    footprints: Vec<Option<Footprint>>,
+    cull_items: Vec<crate::scatter_cull::CullItem>,
     /// Per terrain data, the revision its chunks were last brought to
     /// ([`ScatterRenderer::edited`]).
     revisions: Vec<Option<u64>>,
