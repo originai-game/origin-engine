@@ -470,6 +470,73 @@ fn river_run(path: f32, steep: f32, uv: vec2<f32>) -> f32 {
   return min(path, depth / max(steep, 0.05));
 }
 
+// The strokes a brush lays along a current: noise long in the flow (0 to 1), `at` in metres, `wide` metres across,
+// carried by the current in two phases that fade into each other, so it never shears.
+fn water_strokes(at: vec2<f32>, flow: vec2<f32>, wide: f32, time: f32) -> f32 {
+  let speed = length(flow);
+  let along = select(vec2<f32>(1.0, 0.0), flow / max(speed, 1e-3), speed > 0.02);
+  let across = vec2<f32>(-along.y, along.x);
+  // A stroke is carried its own length before another takes its place.
+  let life = 8.0 * wide / max(speed, 0.2);
+  let phase = fract(vec2<f32>(time / life, time / life + 0.5));
+  let q0 = at - flow * (phase.x * life);
+  let q1 = at - flow * (phase.y * life);
+  let grain = vec2<f32>(0.1, 1.0) / wide;
+  let s0 = value_noise2(vec2<f32>(dot(q0, along), dot(q0, across)) * grain, 51);
+  let s1 = value_noise2(vec2<f32>(dot(q1, along), dot(q1, across)) * grain + 17.0, 51);
+  return mix(s0, s1, abs(2.0 * phase.x - 1.0));
+}
+
+// The surface under a toon style, drawn as a brush would: two flat tones of the water's own hue over the bed that
+// shows through its shallows, the sky laid over it towards grazing views, and white with a clean edge: a line where it
+// meets what stands in it, another breaking off it, and what the current breaks, in long strokes down the flow. The
+// strokes are of a breadth a pixel holds, so a stream is drawn alike from its bank and from a hill. Nothing is traced
+// or bent for it.
+fn water_drawn(
+  in: WaterOut, pw: PixelWaves, uv: vec2<f32>, l: vec3<f32>, v: vec3<f32>, sun: f32, sun_e: vec3<f32>,
+  sky_e: vec3<f32>, straight: f32, lie: vec3<f32>, edge_rate: f32, gi: GiSample,
+) -> WaterShade {
+  let p = in.world;
+  let at = in.rest + frame.origin.xz;
+  let time = water.body.clock.x;
+  let speed = length(pw.flow);
+  let depth = straight * max(-dot(refract(-v, lie, 1.0 / WATER_IOR), lie), 0.05);
+  let aa = clamp(edge_rate, 1e-3, 0.3);
+  // Lit in one tone, and in another where something stands in the sun's way.
+  let light = frame.light_color.rgb * (max(l.y, 0.0) / PI * mix(style_bands(0.0, 0.0), 1.0, style_cast(sun, 0.0))) + sky_e;
+
+  let bed = refracted_color(uv, 0.0, 0.0, pw.footprint);
+  var color = mix(bed, drawn_water(water.body.absorption.rgb, water.body.scattering.rgb, depth, aa) * light, 0.45 + 0.45 * smoothstep(0.05, 0.7, depth));
+  // Its facets as broad planes.
+  let n = normalize(vec3<f32>(-0.4 * pw.slope.x, 1.0, -0.4 * pw.slope.y));
+  let sky = water_environment(reflect(-v, normalize(n + v * max(0.05 - dot(n, v), 0.0))), p, 0.3, gi);
+  color = mix(color, sky, 0.7 * water_fresnel(max(dot(n, v), 0.0), 0.15));
+
+  // The breadth of a stroke: a hand near by, else some pixels, in steps of two that fade into each other.
+  let size = max(log2(max(pw.footprint, 1e-4) * 5.0 / 0.28), 0.0);
+  let octave = floor(size);
+  let wide = 0.28 * exp2(octave);
+  let run = mix(water_strokes(at, pw.flow, wide, time), water_strokes(at, pw.flow, 2.0 * wide, time), size - octave);
+  let broken = clamp(0.75 * pw.white + 0.1 * speed + 0.6 * pw.stir.w, 0.0, 1.0);
+  let soft = clamp(pw.footprint / wide, 0.03, 0.15);
+  let strokes = smoothstep(-soft, soft, run - (0.96 - 0.5 * broken)) * smoothstep(0.04, 0.12, broken);
+  // A few of the shoal's tone tell which way it runs where it breaks nowhere.
+  let threads = smoothstep(-soft, soft, run - 0.78) * smoothstep(0.05, 0.3, speed);
+
+  // The line round what stands in it, wider in quick water, its inner edge wandering.
+  let wander = value_noise2(at * 1.9 + vec2<f32>(0.23, -0.17) * time, 52);
+  // From afar a line a pixel wide, however gently its bank shelves.
+  let band = (0.035 + 0.05 * min(speed, 2.0)) * (0.5 + wander) * (1.0 - 0.7 * smoothstep(0.03, 0.2, pw.footprint)) + 0.4 * aa;
+  let line = 1.0 - smoothstep(band - 0.5 * aa, band + 0.5 * aa, depth);
+  let off = 2.2 * band + 0.03 + 0.02 * sin(time * 1.1 + wander * 6.0);
+  let second = (1.0 - smoothstep(0.012, 0.012 + aa, abs(depth - off))) * smoothstep(0.42, 0.5, wander) * (1.0 - smoothstep(0.02, 0.08, aa));
+  let white = max(max(line, 0.8 * second), strokes) * smoothstep(0.0, 0.5, water.body.absorption.w);
+
+  color = mix(color, drawn_water(water.body.absorption.rgb, water.body.scattering.rgb, 0.0, 0.01) * light, 0.6 * threads);
+  color = mix(color, water.body.foam_color.rgb * light, white);
+  return WaterShade(apply_fog(color, p), vec2<f32>(white * FOAM_REACTIVE, 0.0));
+}
+
 fn water_shade(in: WaterOut, below: bool) -> WaterShade {
   if (frame.light_color.w > 0.5) { return WaterShade(debug_unsupported(in.clip.xy).rgb, vec2<f32>(0.0)); }
   let p = in.world;
@@ -522,6 +589,7 @@ fn water_shade(in: WaterOut, below: bool) -> WaterShade {
 
   // 3. The body: what lies under the surface along the refracted view, and the light the water scatters.
   let straight = max(under_here - here, 0.0) / max(dot(-v, frame.view_forward.xyz), 0.05);
+  if (style_toon()) { return water_drawn(in, pw, uv, l, v, sun, sun_e, sky_e, straight, lie, edge_rate, gi); }
   var ruv = refracted_uv(uv, p, v, n, lie, straight, straight);
   var under_at = textureLoad(under_depth, under_texel(ruv), 0).r;
   if (under_at < here) {

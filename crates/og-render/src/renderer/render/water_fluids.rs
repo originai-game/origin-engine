@@ -273,6 +273,7 @@ mod tests {
         let f = choice
             .draw(
                 &mut [body],
+                false,
                 (-Vec3::Y * 9.81, &air),
                 (&crate::Camera::default(), 1080),
                 (0, 60.0),
