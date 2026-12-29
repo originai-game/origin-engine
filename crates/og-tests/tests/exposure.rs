@@ -4,10 +4,11 @@
 //! the same frames in two runs and after a renderer state restore, and it
 //! settles on the metered exposure.
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use og_render::{
-    AgxLook, Background, Beam, EffectMaterial, EffectMesh, Exposure, FxLook, LightDesc,
-    OutlinePlace, RenderScene, RenderTarget, Renderer, RendererState, RgbaImage, Tonemap,
+    AgxLook, Background, Beam, DepthBands, EffectMaterial, EffectMesh, Exposure, FogOfWar, FxLook,
+    LightDesc, OutlinePlace, RenderScene, RenderTarget, Renderer, RendererState, RgbaImage,
+    SightPlane, Tonemap,
 };
 use og_tests::contract::exposure::dim_light;
 use og_tests::registry;
@@ -277,6 +278,83 @@ fn an_outline_is_alike_by_day_and_at_night() {
         assert!(day > 40.0 && (day - night).abs() < 6.0, "{seen}");
         assert!(dimmed < 0.7 * day, "{seen}");
     }
+}
+
+/// Depth bands and a fog of war are drawn over the scene, not lit: their
+/// colours are the same by day and in the dark, and the ground a team sees is
+/// exposed as it is without them, however bright the colour that covers the rest.
+#[test]
+#[ignore = "requires GPU"]
+fn what_covers_the_scene_is_alike_by_day_and_at_night_and_is_not_metered() {
+    // Greys: the dark takes a little of any other colour (post.wgsl
+    // `night_vision`).
+    const DIM: [f32; 3] = [0.1; 3];
+    const BRIGHT: [f32; 3] = [1.5; 3];
+    let shot = |brightness: f32, cover: &str, color: [f32; 3]| {
+        let mut s = scene(brightness);
+        s.look.post.bloom = None;
+        match cover {
+            // The left half of the ground unseen.
+            "fog" => {
+                s.look.fog_of_war = Some(FogOfWar {
+                    min: Vec2::splat(-20.0),
+                    cell: 1.0,
+                    columns: 40,
+                    rows: 40,
+                    levels: (0..1600).map(|i| if i % 40 < 20 { 0 } else { 2 }).collect(),
+                    plane: SightPlane::Ground,
+                    color: Vec3::from(color),
+                    explored: 0.35,
+                });
+            }
+            "bands" => {
+                s.look.stylise.depth_bands = Some(DepthBands {
+                    count: 2,
+                    fit: false,
+                    near: 0.0,
+                    far: 200.0,
+                    near_color: color,
+                    far_color: color,
+                    flatten: 1.0,
+                });
+            }
+            _ => {}
+        }
+        s.frame.camera.exposure = Exposure::Auto {
+            compensation: 0.0,
+            min_ev: -20.0,
+            max_ev: 20.0,
+            adapt_speed_up: 0.0,
+            adapt_speed_down: 0.0,
+        };
+        run_as_is(&mut renderer(), &mut s, 0, 20)
+    };
+    // The mean of a patch of the ground, left (covered) or right (seen).
+    let patch = |img: &RgbaImage, x: std::ops::Range<usize>| {
+        let px = img.pixels.as_chunks::<4>().0;
+        let mut sum = 0.0;
+        for y in 76..86 {
+            for x in x.clone() {
+                sum += f32::from(px[y * 160 + x][1]);
+            }
+        }
+        sum / (10 * x.len()) as f32
+    };
+    let (left, right) = (10..30, 130..150);
+    for cover in ["fog", "bands"] {
+        let (day, night) = (shot(4.0, cover, DIM), shot(0.004, cover, DIM));
+        let (day, night) = (patch(&day, left.clone()), patch(&night, left.clone()));
+        assert!(
+            day > 40.0 && (day - night).abs() < 4.0,
+            "{cover}: {day} by day, {night} at night"
+        );
+    }
+    let (open, fogged) = (shot(0.004, "nothing", BRIGHT), shot(0.004, "fog", BRIGHT));
+    let (open, fogged) = (patch(&open, right.clone()), patch(&fogged, right));
+    assert!(
+        open > 10.0 && (open - fogged).abs() < 3.0,
+        "the seen ground: {open} without a fog, {fogged} with one"
+    );
 }
 
 /// A game may set AgX's contrast without exposing its frames again: middle

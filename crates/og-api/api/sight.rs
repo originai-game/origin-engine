@@ -29,7 +29,7 @@ pub struct SightMap {
     /// The team whose sight is drawn (the player's).
     #[og::max(31)]
     pub team: u32,
-    /// What covers ground the team has never seen (linear, before exposure).
+    /// What covers ground the team has never seen (linear), the same by day and at night: auto exposure does not scale it.
     #[og::default(0, 0, 0)]
     pub color: Color,
     /// How much of the scene shows on ground the team has seen before and does not see now: 0 covered like the unseen, 1 as if seen.

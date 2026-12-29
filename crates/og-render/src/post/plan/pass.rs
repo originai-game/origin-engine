@@ -17,6 +17,11 @@ pub(in crate::post) struct LitTargets {
     pub(in crate::post) after_blur: Option<GraphTarget>,
     pub(in crate::post) before_custom: Option<GraphTarget>,
     pub(in crate::post) last: Option<GraphTarget>,
+    /// What auto exposure meters: the last, or the scene itself where depth
+    /// bands or a fog of war cover it. Theirs are drawn colours, held against
+    /// the meter (fxpost.wgsl `drawn`): metered as light, one brighter than
+    /// the night would close the exposure further every frame.
+    pub(in crate::post) metering: Option<GraphTarget>,
 }
 
 pub(in crate::post) fn lit_targets(passes: &[FramePass]) -> LitTargets {
@@ -77,6 +82,11 @@ pub(in crate::post) fn lit_targets(passes: &[FramePass]) -> LitTargets {
         after_blur,
         before_custom,
         last,
+        metering: if lit == GraphTarget::Hdr {
+            last
+        } else {
+            Some(GraphTarget::Hdr)
+        },
     }
 }
 

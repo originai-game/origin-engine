@@ -315,10 +315,10 @@ pub struct Stylise {
     #[og::min(0)]
     #[og::unit(m)]
     pub depthBandsFar: f32,
-    /// The nearest band's colour (linear, before exposure).
+    /// The nearest band's colour (linear), the same by day and at night: auto exposure does not scale it.
     #[og::default(0.02, 0.02, 0.03)]
     pub depthBandsNearColor: Color,
-    /// The farthest band's colour (linear, before exposure).
+    /// The farthest band's colour (linear), the same by day and at night: auto exposure does not scale it.
     #[og::default(0.55, 0.6, 0.7)]
     pub depthBandsFarColor: Color,
     /// How far a band replaces the surfaces' own shading: 1 flat silhouettes in the band's colour; 0 a tint over the lit scene, its colours times the band's at unit luminance (a coloured filter: the shading, the value and the surfaces' own hues show through); between, a mix of the two.
