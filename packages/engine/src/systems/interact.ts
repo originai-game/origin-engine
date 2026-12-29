@@ -85,6 +85,13 @@ interface Candidate {
   angle: number;
   visible: boolean;
 }
+interface View {
+  count: number;
+  has(t: Token): boolean;
+  entity(row: number): Entity;
+  column(t: Token): Record<string, Float32Array | Uint32Array | Uint8Array>;
+  release(): void;
+}
 type Got<V> = { ok: true; value: V } | { ok: false; reason?: string };
 
 function get<V>(world: World, e: Entity, token: Token): V | null {
@@ -252,24 +259,51 @@ function moveLeaf(world: World, e: Entity, d: DoorValue, open: boolean): void {
   if (!d.hung) calls.render.snap(world as unknown as W, e);
 }
 
+const inOrder = (a: Entity, b: Entity): number => ((a as number) >>> 0) - ((b as number) >>> 0);
+
+/** The plates, and the doors with something to do, in entity order: a door that stands as its `open` has it costs a look at its columns and no more. */
+function busy(views: readonly View[]): { plates: Entity[]; doors: Entity[] } {
+  const plates: Entity[] = [];
+  const doors: Entity[] = [];
+  for (const a of views) {
+    if (a.has(Toggle)) {
+      const { plate } = a.column(Toggle);
+      for (let i = 0; i < a.count; i++) if (plate![i]) plates.push(a.entity(i));
+    }
+    if (a.has(Door)) {
+      const d = a.column(Door);
+      for (let i = 0; i < a.count; i++) {
+        const open = d.open![i]!;
+        const follows = d.toggle![2 * i] !== 0 || d.toggle![2 * i + 1] !== 0;
+        const links = (d.mesh![2 * i] !== 0 || d.mesh![2 * i + 1] !== 0) && (!d.linked![i] || d.linkOpen![i] !== open);
+        const turns = !d.hung![i] || (d.ajar![i] !== open && (d.swing![i] !== 0 || d.slide![i] !== 0));
+        if (follows || links || turns) doors.push(a.entity(i));
+      }
+    }
+    a.release();
+  }
+  return { plates: plates.sort(inOrder), doors: doors.sort(inOrder) };
+}
+
 /** og.interact: each interactor in entity order, then plates, then doors and their links (unbounded). */
 export const interactStep = defineSystem(
   "og.interact",
   {
+    // Apart from each other, so none comes twice.
+    queries: { doors: { all: [Door] }, toggles: { all: [Toggle], none: [Door] } },
     reads: [Interactable, Contact, Camera],
     writes: [Interactor, Toggle, Door, Grab, Transform, RigidBody, Velocity, Interacted],
   },
-  (_q: unknown, _time: unknown, world: World) => {
+  (q: { archetypes(): readonly View[] }, _time: unknown, world: World) => {
     for (const e of listEntities(world, "og.Interactor")) stepInteractor(world, e);
-    for (const e of listEntities(world, "og.Toggle")) {
-      const t = get<ToggleValue>(world, e, Toggle);
-      if (!t || !t.plate) continue;
+    const { plates, doors } = busy(q.archetypes());
+    for (const e of plates) {
+      const t = get<ToggleValue>(world, e, Toggle)!;
       const on = must<Entity[]>(calls.physics.sensorContents(world as unknown as W, e)).length > 0;
       if (on !== t.on) set(world, e, Toggle, { on });
     }
-    for (const e of listEntities(world, "og.Door")) {
-      const d = get<DoorValue>(world, e, Door);
-      if (!d) continue;
+    for (const e of doors) {
+      const d = get<DoorValue>(world, e, Door)!;
       let open = d.open;
       const t = get<ToggleValue>(world, d.toggle, Toggle);
       if (t) open = t.on;
