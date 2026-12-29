@@ -14,6 +14,7 @@
 //! neighbours inside, the size and the texels per metre.
 
 use crate::cook::conform_core::materials::maps;
+use og_core::form::Form;
 
 pub(crate) mod pattern;
 pub(crate) mod plaster;
@@ -24,9 +25,10 @@ use super::systems::district::parse::Material;
 
 /// Normalize checked author fields once, without an author text adapter. A
 /// library that covers no `iron` gets the engine's own: every door leaf is
-/// hung on some.
+/// hung on some. What the library makes of its own is made in the look's `form`.
 pub(crate) fn declaration(
     mut input: super::source_schemas::world::materials::MaterialsInput,
+    form: Form,
 ) -> Result<Vec<Material>, String> {
     let iron = |l: &String| l == "iron";
     if !input.materials.iter().any(|m| m.labels.iter().any(iron)) {
@@ -89,11 +91,12 @@ pub(crate) fn declaration(
                 ));
             }
             if render {
-                plaster::wear(&mut m);
+                plaster::wear(&mut m, form);
             }
             Ok(Material {
                 window_rooms: 0,
                 name: m.name,
+                form,
                 pattern,
                 labels: m.labels,
                 weight: m.weight.unwrap_or(1.0),
@@ -146,7 +149,7 @@ pub fn requests(
     input: super::source_schemas::world::materials::MaterialsInput,
 ) -> Result<Vec<Request>, String> {
     let mut out = Vec::new();
-    for m in declaration(input)? {
+    for m in declaration(input, Form::LIFE)? {
         if m.brief.is_none() && m.generate.is_none() {
             continue;
         }

@@ -653,7 +653,7 @@ pub(super) fn straight_trim(acc: &mut Acc, fl: &Straight, room: &[DVec2]) {
         let high = fl.floor + fl.rise + RAIL;
         trim::pitched_block(
             acc,
-            "rail",
+            Some("rail"),
             fl.a,
             fl.e,
             fl.side,

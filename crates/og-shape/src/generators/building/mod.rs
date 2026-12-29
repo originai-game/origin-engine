@@ -75,6 +75,7 @@ mod trim;
 mod winding;
 
 use glam::{DVec2, DVec3};
+use og_core::form::Form;
 use og_core::hash;
 use og_core::math::double;
 
@@ -89,7 +90,7 @@ pub use self::rooms::{Role, STORE};
 use self::stairs::{Flight, thick};
 pub use self::stairs::{RAIL, Stairs};
 pub use self::stonework::{Ruin, Stonework};
-pub use self::trim::{Course, Dressing, Fill, Quoins, Trim};
+pub use self::trim::{Course, Dressing, Fill, Quoins, Trim, timber};
 pub use self::winding::{Spiral, Turn};
 use super::Mesh;
 use super::grammar::face::{self, EPS, Face, Uv};
@@ -284,6 +285,10 @@ pub struct Building {
     pub courses: Vec<Course>,
     /// Blocks up every storey's convex corners.
     pub quoins: Option<Quoins>,
+    /// The style's shape language. It changes what is drawn (a heavier roof,
+    /// broad frames and trim, soft edges, fewer bars) and nothing else: the
+    /// storeys, openings, rooms, collision and floors are life's.
+    pub form: Form,
 }
 
 impl Building {
@@ -697,6 +702,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
 
     let mut acc = Acc {
         datum: low.min(base),
+        form: b.form,
         ..Acc::default()
     };
     let mut out = Built {
@@ -1350,9 +1356,27 @@ pub fn build(b: &Building) -> Result<Built, String> {
             rise: b.roof.rise,
             overhang: b.roof.overhang,
             thickness: b.roof.thickness,
+            flare: 1.0,
         };
         let mut slopes = Vec::new();
-        for (role, piece) in roof::roof(&f, b.roof.kind, &pitch, base)? {
+        let life = roof::roof(&f, b.roof.kind, &pitch, base)?;
+        // What a style draws is over what stops a body.
+        let (drawn, how) = if b.form.is_life() {
+            (life, SOLID)
+        } else {
+            for (role, piece) in life {
+                let pts: Vec<DVec3> = piece.poly.iter().map(|p| piece.world(*p)).collect();
+                acc.surface(None, &pts, &[], piece.n, &floor_uv, SOLID);
+                if matches!(role, roof::Role::Slope) {
+                    slopes.push(pts);
+                }
+            }
+            (
+                roof::heavy(&f, b.roof.kind, &pitch, base, b.form)?,
+                trim::DRAWN,
+            )
+        };
+        for (role, piece) in drawn {
             let label = match role {
                 roof::Role::Slope => "roof",
                 roof::Role::Gable => "gable",
@@ -1360,7 +1384,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 roof::Role::Fascia => "fascia",
             };
             let pts: Vec<DVec3> = piece.poly.iter().map(|p| piece.world(*p)).collect();
-            if matches!(role, roof::Role::Slope) {
+            if matches!(role, roof::Role::Slope) && b.form.is_life() {
                 slopes.push(pts.clone());
             }
             let map = |p: DVec3| {
@@ -1370,7 +1394,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 );
                 piece.uv.at(local)
             };
-            acc.poly(label, &pts, &[], piece.n, &map, SOLID);
+            acc.poly(label, &pts, &[], piece.n, &map, how);
         }
         if let Some(c) = &b.roof.chimneys {
             c.stand(&mut acc, slopes, &tl.outer, !panels, b.seed)?;

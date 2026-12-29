@@ -28,6 +28,7 @@ fn house() -> Building {
         plot: vec![],
         faces: Vec::new(),
         seed: 1,
+        form: og_core::form::Form::LIFE,
         ground: None,
         foundation: Foundation {
             level: Level::Fixed,

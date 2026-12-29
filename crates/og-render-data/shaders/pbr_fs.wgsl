@@ -637,10 +637,10 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
     }
   }
   let sun_color = sun_radiance_at(in.world_pos);
-  var color: vec3<f32>;
-  if (EFFECTS && OG_TOON && material.toon.x > 0.5) {
-    color = toon_light(s, n, v, l, shadow) * sun_color;
-  } else {
+  let toon = EFFECTS && OG_TOON && material.toon.x > 0.5;
+  // (A toon material's comes with its shade, under the light around it.)
+  var color = vec3<f32>(0.0);
+  if (!toon) {
     color = source_brdf_ms(s, n, geo_n, v, l, l, SUN_RADIUS, multi) * sun_color * shadow * micro_shadow(ao, raw_ndl);
   }
   if (wrap > 0.0) {
@@ -668,23 +668,6 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   // surface loses that share of the sun's ramp and of the ambient light.
   let keep = shadow_keep(n_dot_l * shadow, mode);
   color *= keep;
-  // The material style's shadow tint: shadowed sunlight moves towards a
-  // colour instead of black (the cool or warm shadow of illustration). A
-  // toon material's tint takes what its ramp lost to the shadow, once, from
-  // the final shadow factor (as the terrain's, terrain_lit.wgsl): inside the
-  // dark band a deeper shadow loses nothing more and gains no more tint, so
-  // overlapping shadows never come out lighter.
-  if (frame.shadow_tint.w > 0.0 && n_dot_l > 0.0 && (mode & 8u) == 0u) {
-    var tinted = (1.0 - shadow) * n_dot_l;
-    var tint = frame.shadow_tint.rgb * frame.shadow_tint.w;
-    if (EFFECTS && OG_TOON && material.toon.x > 0.5) {
-      tinted = toon_ramp(n_dot_l) - toon_lit(n_dot_l, shadow);
-      // Never more than the diffuse light the ramp took (1 / π of the albedo): a white tint at 1 fills the shadow, never outshines the lit side.
-      tint = min(tint, vec3<f32>(1.0 / PI));
-    }
-    color += tinted * tint * s.albedo * sun_color;
-  }
-
   // Point and spot lights: those of this fragment's cluster, in scene
   // order, or every light in a reflection probe's capture (probes.rs),
   // which has no clusters. One loop, so local_light is inlined once.
@@ -699,6 +682,30 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   let n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
   let at = ShadeAt(in.world_pos, n, geo_n, v, in.clip.xy, EFFECTS, !oit_pass && (mode & 4u) == 0u, false);
   var around = surface_ambient(s, at, n, in.crown.x);
+  // The shade a style draws is the sky's light, so a room takes only as much
+  // of it as its windows let in: the ramp's darkest band, which a toon
+  // material keeps where the sun does not reach, and the shadow tint, by which
+  // shadowed sunlight moves towards a colour instead of black (the cool or
+  // warm shadow of illustration). A toon material's tint takes what its ramp
+  // lost to the shadow, once, from the final shadow factor (as the terrain's,
+  // terrain_lit.wgsl): inside the dark band a deeper shadow loses nothing more
+  // and gains no more tint, so overlapping shadows never come out lighter. The
+  // side it turns from the sun is tinted too, as every other toon surface's is
+  // (lighting.wgsl style_sun_of).
+  let open = mix(1.0, gi_open_sky(around.gi), around.gi.w);
+  let reached = ramp_share(n_dot_l * shadow);
+  if (toon) { color += toon_light(s, n, v, l, shadow) * sun_color * (keep * mix(open, 1.0, reached)); }
+  if (frame.shadow_tint.w > 0.0 && (n_dot_l > 0.0 || toon) && (mode & 8u) == 0u) {
+    var tinted = (1.0 - shadow) * n_dot_l;
+    var tint = frame.shadow_tint.rgb * frame.shadow_tint.w;
+    if (toon) {
+      tinted = max(toon_ramp(n_dot_l) - toon_lit(n_dot_l, shadow), 0.5 * (1.0 - reached));
+      // Never more than the diffuse light the ramp took (1 / π of the albedo): a white tint at 1 fills the shadow, never outshines the lit side.
+      tint = min(tint, vec3<f32>(1.0 / PI));
+    }
+    color += tinted * tint * s.albedo * sun_color * open;
+  }
+
   let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));
   around.specular *= specular_horizon_occlusion(r_base, geo_n);
   around = crown_ambient(around, s, n_dot_v, in.crown.x);
@@ -707,8 +714,8 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
     // and below averaged (MToon's equalised ambient), and the environment's
     // reflection as its roughest, flat colour at f0, so the ramp's bands sit
     // on flat colour instead of the PBR gradient that washed them out. The
-    // light from above and below is the probe GI's where it reaches, so the
-    // flat colour keeps the room's occlusion.
+    // light from above and below, and the reflection's, is the probe GI's
+    // where it reaches, so the flat colour keeps the room's occlusion.
     let up = vec3<f32>(0.0, 1.0, 0.0);
     // From above, then below, in one loop (one copy of the light
     // volumes' code: DXC inlines every call).
@@ -723,7 +730,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
     // reflection's bands (toon_metal_bands), not the reflection's colour:
     // the ambient's colour and brightness, the metal's hue.
     let flat_specular = mix(
-      reflected_light(up, in.world_pos, frame.params.y) * s.f0,
+      surface_reflection(at, up, 1.0, around.gi) * s.f0,
       flat_irradiance * s.f0 * toon_metal_lit,
       s.metallic);
     around.diffuse = mix(flat_diffuse, around.diffuse, frame.toon.y);
@@ -776,8 +783,8 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   if (EFFECTS && material.toon.y > 0.0 && !(leaf_lit() && style_toon())) {
     // Silhouette light follows the underlying surface, not the virtual
     // creases of a normal map, procedural bump, decal or weather layer.
-    let rim_dot_v = clamp(dot(n_vertex * face, v), 0.0, 1.0);
-    color += material.rim.rgb * material.toon.y * pow(1.0 - rim_dot_v, material.toon.z);
+    let turn = select(length(dnx) + length(dny), 1.0, flat_face);
+    color += rim_light(shaded.direct + shaded.diffuse + shaded.specular, mix(s.albedo, s.f0, s.metallic), n_vertex * face, v, turn);
   }
   if (EFFECTS && material.toon.w > 0.0) {
     color = mix(color, material.flash.rgb, material.toon.w);

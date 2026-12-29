@@ -264,6 +264,8 @@ pub(crate) struct Material {
     pub roughness_range: Option<[f64; 2]>,
     /// Cavity darkening strength and sampling radius in texels.
     pub occlusion: Option<[f64; 2]>,
+    /// The look's shape language, which the maps it makes are drawn in.
+    pub form: og_core::form::Form,
     /// What makes its maps, when they are no images of the author's.
     pub pattern: Option<og_api::wire::SurfaceDesc>,
     /// The rooms behind its panes, where it is a storey's windows

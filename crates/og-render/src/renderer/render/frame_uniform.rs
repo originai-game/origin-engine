@@ -266,7 +266,7 @@ impl Renderer {
             crate::shadow_atlas::SLOPE_BIAS,
             (dither % 64) as f32,
             0.0,
-            0.0,
+            f32::from(u8::from(scene.look.stylise.material.toon)),
         ];
         // A map drawn again only when its key changes holds its foliage at rest.
         let mut rest_params = pass_params;

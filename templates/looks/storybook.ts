@@ -63,6 +63,11 @@ export default file.look({
     filter: "linear",
     mips: "full",
   },
+  // A photograph on a wall or a road is drawn again in a few flat tones.
+  ArtPalette: {
+    maxColors: 8,
+    rampSteps: 4,
+  },
   ArtShape: {
     propFaces: 6000,
     characterFaces: 12000,

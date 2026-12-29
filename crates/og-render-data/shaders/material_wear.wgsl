@@ -19,6 +19,16 @@ fn material_wear(s_in: Surface, uv: vec2<f32>, alpha: f32, geo: vec3<f32>, p_fra
   if (max(max(dirt, stains), scuffs) <= 0.0) { return s; }
   ledge_run = material_ledge(alpha);
   let p = p_frame + frame.origin.xyz;
+  if (style_toon()) {
+    // A toon wall is painted: one wash of its dirt up from the ground, its
+    // edge a slow wave, and none of the years' knocks and runs.
+    let across = dot(p.xz, normalize(vec2<f32>(-geo.z, geo.x) + vec2<f32>(1e-5, 0.0)));
+    let top = height * (0.32 + 0.2 * weather_noise(vec2<f32>(across * 0.55, 3.0)));
+    let foot = 1.0 - smoothstep(0.75 * top, top, max(-uv.y, 0.0));
+    let cover = 0.4 * dirt * foot * step(abs(geo.y), 0.5);
+    s.albedo = mix(s.albedo, material.grime.rgb + 0.35 * s.albedo, cover);
+    return s;
+  }
   let wall = 1.0 - smoothstep(0.35, 0.75, abs(geo.y));
   // One house has stood wetter than the next.
   let aged = mix(0.6, 1.0, weather_noise(p.xz * 0.11 + 5.0));
