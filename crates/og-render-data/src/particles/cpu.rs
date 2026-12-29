@@ -166,6 +166,7 @@ fn shape_sample(shape: &EmitterShape, r: [f32; 4], points: &[[f32; 4]]) -> (Vec3
             let (near, far) = (inner * inner, radius * radius);
             (d * (near + (far - near) * r[3]).sqrt(), d)
         }
+        EmitterShape::Line { half } => (Vec3::X * (r[0] * 2.0 - 1.0) * half, Vec3::Y),
         EmitterShape::Box { half_extents } => (
             (Vec3::new(r[0], r[1], r[2]) * 2.0 - Vec3::ONE) * half_extents,
             Vec3::Y,

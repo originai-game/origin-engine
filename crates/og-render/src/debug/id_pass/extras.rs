@@ -709,6 +709,7 @@ pub(super) fn append_particles(
             crate::EmitterShape::Point => 0.5,
             crate::EmitterShape::Sphere { radius, .. }
             | crate::EmitterShape::Points { radius }
+            | crate::EmitterShape::Line { half: radius }
             | crate::EmitterShape::Cone { radius, .. }
             | crate::EmitterShape::Ring { radius, .. } => radius.max(0.25),
             crate::EmitterShape::Box { half_extents } => half_extents.length().max(0.25),

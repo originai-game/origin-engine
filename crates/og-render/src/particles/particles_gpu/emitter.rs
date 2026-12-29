@@ -212,7 +212,7 @@ pub(super) fn emitter_draw_gpu(
             match e.precipitation {
                 _ if cheap_light => 1.0,
                 og_render_data::PrecipitationLayer::DistantRain => 2.0,
-                _ if matches!(e.shape, EmitterShape::Points { .. }) => 2.0,
+                _ if e.shape.splashes() => 2.0,
                 _ => 0.0,
             },
         ],
@@ -282,13 +282,14 @@ pub(super) fn emitter_sim_gpu(
             radius,
         } => (2.0, angle_degrees.to_radians(), radius * child_s),
         EmitterShape::Ring { inner, radius } => (6.0, radius * child_s, inner * child_s),
-        EmitterShape::Box { .. } => (3.0, 0.0, 0.0),
+        EmitterShape::Box { .. } | EmitterShape::Line { .. } => (3.0, 0.0, 0.0),
         EmitterShape::Mesh { .. } => (4.0, points_count as f32, 0.0),
         EmitterShape::Spline { .. } => (5.0, points_count as f32, 0.0),
         EmitterShape::Points { .. } => (7.0, points_count as f32, 0.0),
     };
     let half = match shape {
         EmitterShape::Box { half_extents } => half_extents * child_s,
+        EmitterShape::Line { half } => Vec3::X * half * child_s,
         _ => Vec3::ZERO,
     };
     let (bounce, friction) = e.collision.map_or((0.0, 0.0), |c| (c.bounce, c.friction));
