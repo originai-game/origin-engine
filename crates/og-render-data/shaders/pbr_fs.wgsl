@@ -750,9 +750,9 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
 
   if (EFFECTS && fx.decal_info.x > 0.5) { color += decal_emissive; }
   if (EFFECTS && material.rim.w > 0.0) { color += dissolve_edge; }
-  // A leaf has no silhouette of its own; its crown's bright edge is the
-  // light through it (style_sun).
-  if (EFFECTS && material.toon.y > 0.0 && !leaf_lit()) {
+  // Under a toon style a leaf has no silhouette of its own; its crown's
+  // bright edge is the light through it (style_sun).
+  if (EFFECTS && material.toon.y > 0.0 && !(leaf_lit() && style_toon())) {
     // Silhouette light follows the underlying surface, not the virtual
     // creases of a normal map, procedural bump, decal or weather layer.
     let rim_dot_v = clamp(dot(n_vertex * face, v), 0.0, 1.0);
