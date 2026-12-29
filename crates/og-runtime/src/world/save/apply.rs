@@ -139,6 +139,7 @@ pub(crate) fn rewind(
     if world.id_by_name(crate::bind::flow::FLOW).is_ok() {
         crate::bind::flow::after_restore(eng, world);
     }
+    crate::bind::traffic::after_restore(eng, world);
     crate::engine::invalidate(true);
     crate::engine::clear_world_queries();
     Ok(())
@@ -215,6 +216,7 @@ pub(super) fn refresh(eng: &Engine, world: &World, from: u64, to: u64, notify: b
     if world.id_by_name(crate::bind::flow::FLOW).is_ok() {
         crate::bind::flow::after_restore(eng, world);
     }
+    crate::bind::traffic::after_restore(eng, world);
     crate::engine::invalidate(true);
     crate::engine::clear_world_queries();
 }

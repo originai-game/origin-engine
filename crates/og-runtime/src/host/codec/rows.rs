@@ -249,7 +249,8 @@ impl<'a> RowMut<'a> {
         let Some((f, b)) = self.cell_mut(key) else {
             return false;
         };
-        if f.kind != Kind::U32 {
+        // An enum holds its variant's index.
+        if !matches!(f.kind, Kind::U32 | Kind::Enum) {
             return false;
         }
         b[..4].copy_from_slice(&v.to_le_bytes());

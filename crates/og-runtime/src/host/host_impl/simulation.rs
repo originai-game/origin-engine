@@ -664,6 +664,30 @@ macro_rules! __og_host_bindings_simulation {
             }
         }
 
+        impl $crate::host_impl::api::TrafficApi for $host {
+            fn og_traffic_roads(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_traffic_roads(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_traffic_destroy(&self, world: u32, roads: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_traffic_destroy(world, roads))
+            }
+            fn og_traffic_starts(
+                &self,
+                world: u32,
+                roads: f64,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_traffic_starts(
+                    world,
+                    roads,
+                    desc.as_deref(),
+                ))
+            }
+        }
+
         impl $crate::host_impl::api::NavApi for $host {
             fn og_nav_grid(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_nav_grid(world, desc.as_deref()))
