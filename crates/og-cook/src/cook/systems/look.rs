@@ -12,7 +12,7 @@
 //!   handle field names an asset of its kind that the bundle has.
 //! - A handle field may name one of the engine's built-in assets
 //!   ([`BUILTINS`], `templates/looks/assets/`) by its complete ID: the look stores
-//!   its bundle id (`@canvas/paper.png`), and the cook adds the built-in to
+//!   its bundle id (`@canvas/linen.png`), and the cook adds the built-in to
 //!   the game's bundle under that id ([`builtin_references`]), so the
 //!   runtime loads it as any other asset. Paths under `assets/` starting
 //!   with `@` are the engine's, and refused as a game's own.
@@ -64,7 +64,7 @@ pub fn resource_files<'a>(
         .collect()
 }
 
-/// The built-in asset's complete id (`"@canvas/paper.png"`) and bytes.
+/// The built-in asset's complete id (`"@canvas/linen.png"`) and bytes.
 pub fn builtin(name: &str) -> Option<(&'static str, &'static [u8])> {
     BUILTINS.iter().find(|(id, _)| *id == name).copied()
 }
@@ -133,7 +133,16 @@ fn flatten_asked(
         .get(id)
         .or(builtin_looks()?.get(id))
         .cloned()
-        .ok_or_else(|| format!("extends: unknown look {id}"))?;
+        .ok_or_else(|| {
+            if id.contains('/') {
+                return format!("extends: unknown look {id}");
+            }
+            let presets: Vec<_> = PRESETS.iter().map(|(slug, _)| *slug).collect();
+            format!(
+                "no look preset \"{id}\"; extend one of {}, or a look of the game by ref(\"base/looks/<name>\")",
+                presets.join(", ")
+            )
+        })?;
     // The mood asked here: the one asked from above (the nearest look's
     // wins for the whole chain), else this look's own.
     let asked = asked.map(str::to_string).or_else(|| look.mood.clone());

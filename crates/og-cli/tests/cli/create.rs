@@ -33,8 +33,6 @@ fn create_scaffolds_from_an_installed_distribution_and_new_is_rejected() {
             "Installed Game",
             "--view",
             "side-2d",
-            "--look",
-            "pixel",
             "--lang",
             "en,zh",
             "--no-prompt",
@@ -156,9 +154,9 @@ fn create_without_a_terminal_writes_the_chosen_look() {
     let out = create(&[
         "Game Dir",
         "--id",
-        "neon-run",
+        "night-run",
         "--look",
-        "neon",
+        "cinematic",
         "--premise",
         "a cozy fishing village",
         "--force",
@@ -188,20 +186,20 @@ fn create_without_a_terminal_writes_the_chosen_look() {
     )
     .unwrap();
     assert_eq!(manifest["engine"], package["version"]);
-    assert_eq!(manifest["input"]["id"], "neon-run");
-    assert_eq!(manifest["startup"]["look"], "base/looks/neon-run");
-    assert_eq!(manifest["input"]["create"]["look"], "neon");
-    assert!(game.join("content/looks/neon-run.ts").is_file());
+    assert_eq!(manifest["input"]["id"], "night-run");
+    assert_eq!(manifest["startup"]["look"], "base/looks/night-run");
+    assert_eq!(manifest["input"]["create"]["look"], "cinematic");
+    assert!(game.join("content/looks/night-run.ts").is_file());
     assert_eq!(
         std::fs::read_to_string(game.join("notes.txt")).unwrap(),
         "kept"
     );
 
-    let refused = create(&["other", "--look", "no-such-look", "--no-prompt"]);
+    let refused = create(&["other", "--look", "pixel", "--no-prompt"]);
     assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
     let t = text(&refused);
     assert!(
-        t.contains("no look preset 'no-such-look'") && t.contains("neon"),
+        t.contains("no look preset 'pixel'") && t.contains("cinematic"),
         "{t}"
     );
     assert!(!dir.join("other/og-project.json").exists(), "{t}");

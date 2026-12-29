@@ -245,7 +245,7 @@ fn bundle_release_tears_down_textures_sidecars_and_sibling_loaders_and_reopens_f
         "shader.ts",
         "file.shader({mode:{kind:'sprite'},code:'fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> { return c; }'})",
     );
-    write_ts("look.ts", "file.look({extends:['pixel']})");
+    write_ts("look.ts", "file.look({extends:['cinematic']})");
 
     std::fs::write(
         root.join("project.ts"),

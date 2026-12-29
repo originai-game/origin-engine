@@ -1,7 +1,7 @@
 // The art brief (scripts/brief.ts): the expected sizes and
 // parameters below are worked out by hand from the looks' numbers (written
 // beside each), never read back from the code under test. The cases are
-// asymmetric: a 2D pixel style and a 3D shape style ask for different things
+// asymmetric: a 2D pixel look and a 3D drawn look ask for different things
 // for the same kind, a character's cell is taller than wide, and the sizes
 // snap to cells that are not powers of two.
 
@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ART_KINDS, artBrief, audioBrief, presetLook, readAudioChoices, readLook } from "../scripts/brief.ts";
+import type { BriefLook } from "../scripts/brief-types.ts";
 import { sceneUse } from "../scripts/scene.ts";
 import { readOgJson } from "../scripts/project-output.ts";
 
@@ -17,6 +18,10 @@ const temps: string[] = [];
 afterAll(() => {
   for (const t of temps) rmSync(t, { recursive: true, force: true });
 });
+
+/** Looks a game writes itself, extending no preset: 2D pixel art, and drawn 3D volumes. */
+const PIXEL: BriefLook = { extends: null, profile: "2d", art: { ArtPalette: { maxColors: 64, rampSteps: 6 }, ArtPixels: { unit: 16, logicalHeight: 270, spriteSizes: [16, 32, 48] }, ArtLine: { width: 1, place: "inside" } } };
+const DRAWN: BriefLook = { extends: null, profile: "3d", art: { ArtPalette: { maxColors: 32, rampSteps: 3 }, ArtLine: { width: 2, color: "#2a1a10" } } };
 
 const catalogue = JSON.parse(readFileSync(join(import.meta.dir, "..", "looks", "catalogue.json"), "utf8")) as { styles: { slug: string; look: { presetReady: boolean } }[] };
 
@@ -35,8 +40,9 @@ test("every kind for every preset makes a complete brief", () => {
       if (b.model) expect(Math.log2(b.model.textureSize) % 1).toBe(0);
     }
   }
-  expect(() => artBrief(presetLook("pixel"), "mesh" as never, "x")).toThrow(/asset kind/);
-  expect(() => artBrief(presetLook("pixel"), "sprite", "  ")).toThrow(/subject/);
+  expect(() => artBrief(PIXEL, "mesh" as never, "x")).toThrow(/asset kind/);
+  expect(() => artBrief(PIXEL, "sprite", "  ")).toThrow(/subject/);
+  expect(() => presetLook("pixel")).toThrow("no look preset 'pixel'; pick one of cinematic, realistic-indoor, realistic-outdoor");
 });
 
 test("project stdout ends with an ok snapshot after progress and propagates install errors", () => {
@@ -69,7 +75,7 @@ import { choices } from "./lib/choices.ts";
 export default defineProject({ name:"Brief", look: {$ogRef: "base/looks/brief"}, id:"brief", entry: "src/main.ts", create: choices });`);
   writeFileSync(join(dir, "src/main.ts"), "throw new Error('GAME_MUST_NOT_EXECUTE');");
   writeFileSync(join(dir, "lib/grade.ts"), 'export const mood = "cold";');
-  writeFileSync(join(dir, "content/looks/base.ts"), 'import {file,ref} from "@origingame/engine/author"; export default file.look({extends:["pixel"],ArtPalette:{colors:ref("base/palettes/brief")}});');
+  writeFileSync(join(dir, "content/looks/base.ts"), 'import {file,ref} from "@origingame/engine/author"; export default file.look({extends:["cinematic"],ArtPalette:{colors:ref("base/palettes/brief")}});');
   writeFileSync(join(dir, "content/looks/brief.ts"), 'import {file,ref} from "@origingame/engine/author"; import {mood} from "../../lib/grade.ts"; export default file.look({extends:[ref("base/looks/base")],mood});');
   writeFileSync(join(dir, "assets/palettes/brief.hex"), "#123456\n#abcdef\n");
   const choices = join(dir, "lib/choices.ts");
@@ -84,10 +90,10 @@ export default defineProject({ name:"Brief", look: {$ogRef: "base/looks/brief"},
   expect(new TextDecoder().decode(screen("--reference", "play.png").stdout)).toContain("a lantern gauge");
   const own = screen("--json");
   const drawn = readOgJson<{ style: string; palette: { hex: string }[] }>({ status: own.exitCode, stdout: new TextDecoder().decode(own.stdout), stderr: new TextDecoder().decode(own.stderr) });
-  expect([drawn.style, ...drawn.palette.map(c => c.hex)]).toEqual(["pixel", "#123456", "#abcdef"]);
+  expect([drawn.style, ...drawn.palette.map(c => c.hex)]).toEqual(["cinematic", "#123456", "#abcdef"]);
   cook();
   const look = readLook(dir);
-  expect([look.profile, look.style?.slug, look.mood]).toEqual(["2d", "pixel", "cold"]);
+  expect([look.profile, look.style?.slug, look.mood]).toEqual(["2d", "cinematic", "cold"]);
   expect(look.palette?.colours.map(c => c.hex)).toEqual(["#123456", "#abcdef"]);
   expect(readAudioChoices(dir)).toEqual({ music: "ambient", genre: "rpg", mood: "cold" });
   const audio = audioBrief(readAudioChoices(dir));
@@ -152,7 +158,7 @@ export default defineProject({ name:"Brief", look: {$ogRef: "base/looks/brief"},
   cook();
   expect(readLook(dir).profile).toBe("3d");
   expect(readAudioChoices(dir)).toEqual({ music: "orchestral", genre: "strategy", mood: "cold" });
-  // Removing the look must not reuse the old report's pixel/cold contract.
+  // Removing the look must not reuse the old report's cinematic/cold contract.
   const projectSource = join(dir, "project.ts");
   writeFileSync(projectSource, readFileSync(projectSource, "utf8").replace('look: {$ogRef: "base/looks/brief"}, ', ""));
   for (const form of ["2d", "3d"]) {
@@ -174,7 +180,7 @@ export default defineProject({ name:"Brief", look: {$ogRef: "base/looks/brief"},
 }, 120_000);
 
 test("a skin's pictures are held to the game's own once it has any", () => {
-  const look = presetLook("cartoon");
+  const look = presetLook("cinematic");
   const screen = artBrief(look, "uiScreen", "a boss bar, the name GRIM", { references: ["play.png", "menu.png"], aspect: "13:6" });
   expect(screen.references.map((r) => r.path)).toEqual(["play.png", "menu.png"]);
   expect(screen.prompt).toContain("image 1 is a frame of the running game");
@@ -194,23 +200,23 @@ test("a skin's pictures are held to the game's own once it has any", () => {
 });
 
 test("a piece of a pixel-art skin is asked for on its own grid", () => {
-  const look = presetLook("pixel");
+  const look = PIXEL;
   const part = artBrief(look, "uiPart", "a wooden sign", { references: ["screen.png"], pixels: [96, 32] });
   expect(part.image!.grid).toEqual({ width: 96, height: 32, scale: 16 });
   expect(part.prompt).toContain('conform: { kind: "sprite", size: 96 }');
   expect(part.prompt).not.toContain("high resolution");
   // No size to guess at, and none where the look has no grid.
   expect(() => artBrief(look, "uiPart", "a wooden sign", { aspect: "3:1" })).toThrow(/--pixels/);
-  expect(() => artBrief(presetLook("cartoon"), "uiPart", "a wooden sign", { pixels: [96, 32] })).toThrow(/pixel grid/);
+  expect(() => artBrief(DRAWN, "uiPart", "a wooden sign", { pixels: [96, 32] })).toThrow(/pixel grid/);
 });
 
 test("a scene's brief lists what its picture holds, by profile, and a project's sources say which of it they draw", () => {
   const deep = artBrief(presetLook("realistic-outdoor"), "scene", "a quay at night");
-  const flat = artBrief(presetLook("pixel"), "scene", "a quay at night");
+  const flat = artBrief(PIXEL, "scene", "a quay at night");
   expect(deep.scene!.flatMap((p) => Object.values(p.things)).some((t) => t.use.includes("file:terrain"))).toBe(true);
   expect(flat.scene!.flatMap((p) => Object.values(p.things)).some((t) => t.use.includes("file:tilemap"))).toBe(true);
   // A stylised game is not led to weathering and forests grown by the year.
-  const drawn = artBrief({ ...presetLook("anime"), profile: "3d" }, "scene", "a quay at night");
+  const drawn = artBrief(DRAWN, "scene", "a quay at night");
   const entries = drawn.scene!.flatMap((p) => Object.values(p.things).flatMap((t) => t.use));
   expect(entries).toContain("og.MaterialStyle");
   for (const name of ["og.Weathered", "og.WeatherState", "og.procgen.succession", "og.Clouds"]) expect(entries).not.toContain(name);

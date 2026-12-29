@@ -103,6 +103,6 @@ fn embedded_art_covers_the_template_assets() {
     on_disk.sort();
     let ids: Vec<_> = BUILTINS.iter().map(|(id, _)| id.to_string()).collect();
     assert_eq!(ids, on_disk);
-    assert!(builtin("@canvas/paper.png").is_some());
-    assert!(builtin("@canvas/paper").is_none());
+    assert!(builtin("@canvas/linen.png").is_some());
+    assert!(builtin("@canvas/linen").is_none());
 }

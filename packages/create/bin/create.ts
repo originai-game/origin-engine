@@ -115,17 +115,9 @@ export function words(text: string): string[] {
 /** Only an explicitly named visual style suggests a preset; genre never chooses art direction. */
 export function pickStyle(premise: string, styles: readonly Style[], profile: Profile = "3d", view?: string): { style: Style; score: number } | null {
   const names: readonly [string, RegExp][] = [
-    ["retro-handheld", /\bretro[- ]handheld\b|\bhandheld\b|\bgameboy\b|\bgb[- ]?style\b|复古掌机|掌机像素/i],
-    ["pixel", /\bpixel(?:[- ]art)?\b|\b(?:8|16)[- ]?bit\b|像素/i],
-    ["ink-comic", /\bink[- ]comic\b|\bgraphic[- ]novel\b|\bhalftone\b|墨线漫画|美漫|网点漫画/i],
-    ["watercolor", /\bwatercolou?r\b|\bpainterly\b|水彩|手绘水彩/i],
     ["cinematic", /\bcinematic\b|\banamorphic\b|电影感|影视级/i],
     ["realistic-indoor", /\brealistic[- ]indoor\b|\bphotorealistic[- ]interior\b|写实室内/i],
     ["realistic-outdoor", /\brealistic[- ]outdoor\b|\bphotorealistic[- ]outdoor\b|写实户外/i],
-    ["anime", /\banime\b|二次元|动漫/i],
-    ["cartoon", /\bcartoon\b|\bcel[- ]shad(?:ing|ed)\b|\boutlines?\b|\bcomic\b|卡通|漫画|墨线|赛璐璐/i],
-    ["low-poly", /\blow[- ]poly\b|\bfaceted\b|\btoy\b|低多边形|低模|切面|玩具/i],
-    ["neon", /\bneon\b|\bvector\b|霓虹|矢量/i],
   ];
   for (const [slug, pattern] of names) {
     if (!pattern.test(premise)) continue;
@@ -188,14 +180,14 @@ export function resolveCreationChoices(premise: string, input: CreationInput = {
     return inferCreationChoices(premise, { ...input, look: "none" });
   }
   const style = styles.find(s => s.slug === slug && s.look.presetReady);
-  if (!style) throw new Error(`no look preset '${slug}'; pick one of ${creationLooks(styles).join(", ")}`);
+  if (!style) throw new Error(`no look preset '${slug}'; pick one of ${["none", ...creationLooks(styles)].join(", ")}`);
   if (view !== undefined && !style.look.views.includes(view)) {
-    const fits = creationLooks(styles).filter(l => styles.find(s => s.slug === l)!.look.views.includes(view));
+    const fits = ["none", ...creationLooks(styles).filter(l => styles.find(s => s.slug === l)!.look.views.includes(view))];
     throw new Error(`look ${slug} does not draw ${asked.form} (${view}); it draws ${style.look.views.join(", ")}. For ${view} pick one of ${fits.join(", ")}`);
   }
   if (view === undefined && !lookForms(style).includes(asked.form)) {
     const forms = lookForms(style);
-    const fits = creationLooks(styles).filter(l => lookForms(styles.find(s => s.slug === l)!).includes(asked.form));
+    const fits = ["none", ...creationLooks(styles).filter(l => lookForms(styles.find(s => s.slug === l)!).includes(asked.form))];
     throw new Error(`look ${slug} does not draw ${asked.form}; it draws ${forms.join(", ")}. For ${asked.form} pick one of ${fits.join(", ")}`);
   }
   const variants = (style.variants ?? []).map(v => v.name);

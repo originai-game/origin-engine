@@ -13,17 +13,9 @@ const PKG = join(HERE, "..");
 
 /** Built-in look preset slugs synced with `templates/looks/` and `looks/catalogue.json`. */
 export const BUILTIN_LOOK_SLUGS = [
-  "anime",
-  "cartoon",
   "cinematic",
-  "ink-comic",
-  "low-poly",
-  "neon",
-  "pixel",
   "realistic-indoor",
   "realistic-outdoor",
-  "retro-handheld",
-  "watercolor",
 ] as const;
 
 /**
@@ -209,10 +201,10 @@ export function frameLook(projectDir: string): BriefLook {
   return { extends: null, art: {}, style: null, palette: null, mood: null, profile: checkedProject(resolve(projectDir)).startup.profile };
 }
 
-/** A preset's look alone (`presetLook("pixel")`), for a game not written yet, in its own mood or the one `options.mood` asks, as the preset or the variant `options.variant` asks; its profile is the style's only one, else unset. */
+/** A preset's look alone (`presetLook("cinematic")`), for a game not written yet, in its own mood or the one `options.mood` asks, as the preset or the variant `options.variant` asks; its profile is the style's only one, else unset. */
 export function presetLook(slug: string, options: ReadLookOptions = {}): BriefLook {
   const presets = options.presets ?? presetsDir();
-  if (!existsSync(join(presets, `${slug}.json`))) throw new Error(`no look preset '${slug}' in ${presets}`);
+  if (!existsSync(join(presets, `${slug}.json`))) throw new Error(`no look preset '${slug}'; pick one of ${BUILTIN_LOOK_SLUGS.join(", ")}`);
   if (options.mood !== undefined && !(MOODS as readonly string[]).includes(options.mood)) throw new Error(`mood '${options.mood}': one of ${MOODS.join(", ")}`);
   const file = readJson<PresetFile>(join(presets, `${slug}.json`), `the preset ${slug}`);
   const entry = file.looks.find((l) => l.variant === (options.variant ?? null) && l.mood === (options.mood ?? null));

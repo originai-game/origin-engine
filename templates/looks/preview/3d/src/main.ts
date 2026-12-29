@@ -4,12 +4,9 @@
 // village. Every model is cooked, so the cook conforms each to the look's
 // art contract (ArtShape, ArtTexels, ArtPalette); the look's frame does the
 // rest. Round forms and rolling land on purpose: a look's facets, bands,
-// strokes or material must show on them. A look that stands pixel sprites in
-// its set (preview.json's sprites) draws those beats as sprites; a look whose
-// models bring their own ground (content/models/field.ts) stands the scene on it.
+// strokes or material must show on them.
 import { og } from "@origingame/engine";
 import type { World } from "@origingame/engine";
-import { GROUND, SPRITES } from "./sprites.ts";
 
 function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
   if (!r.ok) throw new Error(r.reason);
@@ -18,15 +15,7 @@ function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
 
 function model(world: World, name: string, x: number, z: number, turn = 0) {
   const at = { name, position: { x, y: 0, z }, quaternion: og.transform.fromAxisAngle({ x: 0, y: 1, z: 0 }, turn) };
-  const sprite = SPRITES[name];
-  if (sprite) {
-    const texture = must(og.load.texture(world, sprite.path));
-    const e = must(world.spawn(at));
-    must(world.insert(e, og.Sprite, { texture, width: sprite.width, height: sprite.height, anchor: { x: 0.5, y: 0 }, facing: "cameraY", dropShadow: 0.5 }));
-    return;
-  }
-  const path = name === "ground" ? GROUND : name === "crate" ? "base/models/crate" : `base/models/${name}`;
-  must(world.instantiate(must(og.load.gltf(world, path)), at));
+  must(world.instantiate(must(og.load.gltf(world, `base/models/${name}`)), at));
 }
 
 export default og.game({

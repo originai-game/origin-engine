@@ -266,7 +266,7 @@ function host(): void {
       // The reviewer's other two: og inspect art at desktop and phone size (labelled frames with their tier), and a region
       // of one of them measured by og inspect frame. The default skeleton names no look, so it has no art contract:
       // a game created with one has.
-      const looked = scaffold(step, work, "demo-look", "--name", "Demo Look", "--look", "low-poly");
+      const looked = scaffold(step, work, "demo-look", "--name", "Demo Look", "--look", "cinematic");
       const style = run(step, [...ogCmd, "inspect", "art", "--project", ".", "--title", "wait:0.5;screenshot", "--sizes", "desktop,phone", "--json"], looked, { allowFail: true });
       const styled = JSON.parse(style.stdout.trim().split("\n").at(-1)!) as { frames: Array<{ label: string; path: string; size: number[] }>; frameErrors?: string[] };
       if (renderer?.[1] === "none") {
