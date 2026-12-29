@@ -21,8 +21,6 @@ pub(crate) fn material_row(index: usize) -> usize {
 pub(crate) struct LineColors {
     pub view: wgpu::TextureView,
     texture: wgpu::Texture,
-    /// Counts the texture's remakes: what binds its view rebinds.
-    pub generation: u64,
     held: Vec<[f32; 4]>,
 }
 
@@ -50,7 +48,6 @@ impl LineColors {
         LineColors {
             view: texture.create_view(&Default::default()),
             texture,
-            generation: 0,
             held: Vec::new(),
         }
     }
@@ -80,7 +77,6 @@ impl LineColors {
         if self.texture.height() != height {
             self.texture = texture(device, colors.len());
             self.view = self.texture.create_view(&Default::default());
-            self.generation += 1;
         }
         crate::traffic::write_texture(
             queue,

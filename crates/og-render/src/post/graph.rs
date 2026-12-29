@@ -336,22 +336,25 @@ impl FrameGraph {
         post: &PostPasses,
         persistent: &Persistent,
         field: (&wgpu::Buffer, &wgpu::TextureView),
-        lut: (Option<(u64, usize)>, &wgpu::TextureView),
-        stylise: (
-            &wgpu::TextureView,
-            &wgpu::TextureView,
-            &wgpu::TextureView,
-            u64,
-        ),
+        lut: &wgpu::TextureView,
+        stylise: (&wgpu::TextureView, &wgpu::TextureView, &wgpu::TextureView),
     ) -> Result<(), GraphError> {
         self.epoch = self.epoch.wrapping_add(1);
         let epoch = self.epoch;
         let same_cfg = self.cfg.as_ref() == Some(cfg);
-        let post_key = [post.sight.generation, post.line_colors.generation];
+        let bound = [
+            lut,
+            stylise.0,
+            stylise.1,
+            stylise.2,
+            &post.sight.view,
+            &post.line_colors.view,
+        ];
         let same_inputs = same_cfg
-            && self.layout_key.as_ref().is_some_and(|k| {
-                k.lut_key == lut.0 && k.stylise_key == stylise.3 && k.post_key == post_key
-            });
+            && self
+                .layout_key
+                .as_ref()
+                .is_some_and(|k| k.bound.iter().eq(bound));
         if self.plan.is_some() && same_inputs && passes == self.passes {
             let cutoff = epoch.saturating_sub(POOL_KEEP_FRAMES);
             for &slot in &self.active_pool_slots {
@@ -412,7 +415,8 @@ impl FrameGraph {
         };
         self.order = order;
 
-        let layout_key = TransientLayoutKey::from_plan(&passes, &plan, lut.0, stylise.3, post_key);
+        let layout_key =
+            TransientLayoutKey::from_plan(&passes, &plan, bound.map(Clone::clone).to_vec());
 
         let mut taken = vec![false; self.pool.len()];
         let mut slot_views = Vec::with_capacity(plan.physical().len());
@@ -547,8 +551,8 @@ impl FrameGraph {
             field,
             frame: &self.order,
             cfg,
-            lut: lut.1,
-            stylise: (stylise.0, stylise.1, stylise.2),
+            lut,
+            stylise,
             targets: lit_targets(&self.order),
         }));
         self.generation += 1;

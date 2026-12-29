@@ -384,15 +384,14 @@ impl Renderer {
             },
             water_visible,
         });
-        let PrepareFrameStyliseOutputs { stylise_key } =
-            self.prepare_frame_stylise(PrepareFrameStyliseInputs {
-                scene,
-                camera: &prep.camera,
-                cam: &prep.cam,
-                pixel: prep.pixel,
-                lens,
-                prepass: fx.effects.prepass,
-            });
+        self.prepare_frame_stylise(PrepareFrameStyliseInputs {
+            scene,
+            camera: &prep.camera,
+            cam: &prep.cam,
+            pixel: prep.pixel,
+            lens,
+            prepass: fx.effects.prepass,
+        });
         let adjusted = self.prepare_colour_lut(scene);
         if self.temporal.persistent.ensure_history_storage(
             &self.device,
@@ -455,7 +454,6 @@ impl Renderer {
             diffusion: diffusion.is_some(),
             adjusted,
             lut_index: fx.lut_index,
-            stylise_key,
         })?;
         let fsr = self.prepare_fsr(PrepareFsrInputs {
             scene,

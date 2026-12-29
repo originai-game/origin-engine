@@ -142,7 +142,7 @@ use camera_lists::PlanCameraListsInputs;
 mod pass_list;
 use pass_list::PassListInputs;
 mod stylise_frame;
-use stylise_frame::{PrepareFrameStyliseInputs, PrepareFrameStyliseOutputs};
+use stylise_frame::PrepareFrameStyliseInputs;
 mod fsr_frame;
 mod post_resources;
 use fsr_frame::PrepareFsrInputs;

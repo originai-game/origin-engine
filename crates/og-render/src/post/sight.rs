@@ -75,8 +75,6 @@ impl FogOfWar {
 pub(crate) struct SightTexture {
     pub view: wgpu::TextureView,
     texture: wgpu::Texture,
-    /// Counts the texture's remakes: what binds its view rebinds.
-    pub generation: u64,
     /// The levels it holds.
     held: Option<Arc<[u8]>>,
 }
@@ -114,7 +112,6 @@ impl SightTexture {
         SightTexture {
             view: texture.create_view(&Default::default()),
             texture,
-            generation: 0,
             held: None,
         }
     }
@@ -126,7 +123,6 @@ impl SightTexture {
         if (size.width, size.height) != (fog.columns, fog.rows) {
             self.texture = texture(device, fog.columns, fog.rows);
             self.view = self.texture.create_view(&Default::default());
-            self.generation += 1;
             self.held = None;
         }
         let same = self

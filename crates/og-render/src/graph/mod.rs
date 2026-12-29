@@ -199,7 +199,7 @@ mod tests {
             let plan = g
                 .compile_culled(&[GraphTarget::Output, GraphTarget::LocalShadows])
                 .unwrap();
-            TransientLayoutKey::from_plan(&passes, &plan, None, 0, [0; 2])
+            TransientLayoutKey::from_plan(&passes, &plan, Vec::new())
         };
 
         let key_a = build(1, false);

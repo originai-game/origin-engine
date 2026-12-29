@@ -26,7 +26,6 @@ pub(super) struct PrepareGraphInputs<'a> {
     pub diffusion: bool,
     pub adjusted: bool,
     pub lut_index: Option<usize>,
-    pub stylise_key: u64,
 }
 
 impl Renderer {
@@ -55,7 +54,6 @@ impl Renderer {
             diffusion,
             adjusted,
             lut_index,
-            stylise_key,
         }: PrepareGraphInputs<'_>,
     ) -> Result<(), RenderError> {
         let st = &scene.look.stylise;
@@ -73,13 +71,10 @@ impl Renderer {
             self.post.sight.update(&self.device, &self.queue, fog);
         }
         // The grading table bound: the adjusted one, the scene's, or none.
-        let (lut_key, lut_view) = match (self.post.adjusted_lut().filter(|_| adjusted), lut_index) {
-            (Some(view), _) => (Some((0, 0)), view),
-            (None, Some(i)) => (
-                Some((scene.id(), i)),
-                &self.rw.cache.luts[i].as_ref().expect("checked above").0,
-            ),
-            (None, None) => (None, &self.post.identity_lut),
+        let lut_view = match (self.post.adjusted_lut().filter(|_| adjusted), lut_index) {
+            (Some(view), _) => view,
+            (None, Some(i)) => &self.rw.cache.luts[i].as_ref().expect("checked above").0,
+            (None, None) => &self.post.identity_lut,
         };
         // The stylise passes' palette and canvas.
         let palette_view = st
@@ -150,8 +145,8 @@ impl Renderer {
                 &self.post,
                 &self.temporal.persistent,
                 (&self.lights.field.buffer, &self.lights.field.moments.view),
-                (lut_key, lut_view),
-                (palette_view, canvas_view, &self.rw.conformed.1, stylise_key),
+                lut_view,
+                (palette_view, canvas_view, &self.rw.conformed.1),
             )
             .map_err(|e| RenderError::Graph(e.to_string()))?;
         Ok(())

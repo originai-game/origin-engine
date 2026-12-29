@@ -1,6 +1,5 @@
 //! The stylise passes' frame: the conformed colour table remade when the
-//! scene's colours change, the key their groups are cached under (palette,
-//! canvas, table), the canvas's measured relief, and their uniform.
+//! scene's colours change, the canvas's measured relief, and their uniform.
 
 use super::*;
 
@@ -13,12 +12,8 @@ pub(super) struct PrepareFrameStyliseInputs<'a> {
     pub prepass: bool,
 }
 
-pub(super) struct PrepareFrameStyliseOutputs {
-    pub stylise_key: u64,
-}
-
 impl Renderer {
-    /// Prepares the stylise passes' table, key, canvas statistics and uniform.
+    /// Prepares the stylise passes' table, canvas statistics and uniform.
     #[allow(clippy::too_many_lines)]
     pub(super) fn prepare_frame_stylise(
         &mut self,
@@ -30,7 +25,7 @@ impl Renderer {
             lens,
             prepass,
         }: PrepareFrameStyliseInputs<'_>,
-    ) -> PrepareFrameStyliseOutputs {
+    ) {
         let st = &scene.look.stylise;
         // The stylise passes' parameters, palette and canvas.
         let (colors, revision) = scene.conformed_colors();
@@ -47,19 +42,6 @@ impl Renderer {
                 ),
             );
         }
-        let stylise_key = {
-            // The slot's revision too: a palette added in a freed slot is
-            // another texture under the same index.
-            let p = st.quantize.and_then(|q| q.palette).map_or(u64::MAX, |p| {
-                let revision = self.rw.cache.palette_revisions.get(p.index()).copied();
-                p.index() as u64 ^ revision.unwrap_or(0).rotate_left(24)
-            });
-            let c = st
-                .paint
-                .and_then(|p| p.canvas)
-                .map_or(u64::MAX, |t| t.index() as u64);
-            scene.id() ^ p.rotate_left(16) ^ c.rotate_left(40) ^ self.rw.conformed.0.rotate_left(56)
-        };
         // The canvas's mean height and spread, measured once per texture
         // revision: the wash reads the paper's relief about them.
         if let Some(t) = st.paint.and_then(|p| p.canvas) {
@@ -84,6 +66,5 @@ impl Renderer {
                 self.rw.canvas_stats.1,
             );
         }
-        PrepareFrameStyliseOutputs { stylise_key }
     }
 }

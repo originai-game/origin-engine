@@ -161,3 +161,80 @@ fn the_material_schema_matches_the_idl() {
         );
     }
 }
+
+/// A look's picture kept while another took its place: a canvas that arrives
+/// after its stand-in, or a grading table in a freed slot, shows on the next
+/// frame, though nothing else of the frame changed.
+#[test]
+#[ignore = "requires GPU"]
+fn a_looks_texture_shows_on_the_frame_after_it_is_replaced() {
+    use og_render::{
+        ColorGrading, ColorLut, ColorSpace, Exposure, Mips, Paint, RenderTarget, Renderer,
+        TextureData, Tonemap,
+    };
+    let paper = |v: u8| TextureData {
+        width: 4,
+        height: 4,
+        rgba: [v, v, v, 255].repeat(16),
+        color_space: ColorSpace::Srgb,
+        mips: Mips::None,
+    };
+    let mut s = og_tests::contract::exposure::dim_scene();
+    s.look.post.gi = None;
+    s.look.post.ssr = None;
+    s.look.post.tonemap = Tonemap::None;
+    s.frame.camera.exposure = Exposure::Manual { ev: 2.0 };
+    let mut r = Renderer::new_blocking(&og_render::RenderDesc {
+        width: 160,
+        height: 90,
+        antialias: og_render::Antialias::Off,
+        ..og_tests::registry::default_desc()
+    })
+    .expect("renderer");
+    let mut tick = 0;
+    let mut mean = |s: &mut og_render::RenderScene| {
+        for _ in 0..4 {
+            tick += 1;
+            s.frame.tick = tick;
+            r.render(s, &RenderTarget::Offscreen).expect("render");
+            og_render::settle_pipelines();
+        }
+        let img = r.read_offscreen().expect("the frame");
+        img.pixels.iter().map(|&v| f64::from(v)).sum::<f64>() / img.pixels.len() as f64
+    };
+
+    let canvas = s.add_texture(paper(255));
+    s.look.stylise.paint = Some(Paint {
+        canvas: Some(canvas),
+        canvas_strength: 1.0,
+        ..Paint::DEFAULT
+    });
+    let white = mean(&mut s);
+    assert!(s.set_texture(canvas, paper(0)));
+    let black = mean(&mut s);
+    assert!(
+        black < white - 5.0,
+        "white paper {white}, black paper {black}"
+    );
+
+    s.look.stylise.paint = None;
+    let grade = |lut| {
+        Some(ColorGrading {
+            lut,
+            intensity: 1.0,
+        })
+    };
+    let plain = s.add_lut(ColorLut::identity());
+    s.look.post.color_grading = grade(plain);
+    let graded = mean(&mut s);
+    assert!(s.remove_lut(plain));
+    let mut dark = ColorLut::identity();
+    for p in dark.rgba.as_chunks_mut::<4>().0 {
+        p[..3].fill(0);
+    }
+    let dark = s.add_lut(dark);
+    assert_eq!(dark.index(), plain.index(), "the freed slot");
+    s.look.post.color_grading = grade(dark);
+    let darkened = mean(&mut s);
+    assert!(darkened < graded - 5.0, "plain {graded}, dark {darkened}");
+}

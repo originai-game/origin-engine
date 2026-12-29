@@ -380,10 +380,12 @@ impl TargetDesc {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TransientLayoutKey {
     pub transient_passes: Vec<FramePass>,
-    pub lut_key: Option<(u64, usize)>,
-    pub stylise_key: u64,
-    /// The remakes of the post passes' own textures: the fog of war's, the line colours'.
-    pub post_key: [u64; 2],
+    /// What the passes bind that the graph does not make: the grading table,
+    /// the look's palette, canvas and conformed colours, the fog of war's
+    /// cells, the line colours. The views themselves, not where they are
+    /// kept: a texture that arrives after its stand-in, or takes a freed
+    /// slot, is another view in the same place.
+    pub bound: Vec<wgpu::TextureView>,
 }
 
 impl TransientLayoutKey {
@@ -393,9 +395,7 @@ impl TransientLayoutKey {
     pub fn from_plan(
         passes: &[FramePass],
         plan: &GraphPlan,
-        lut_key: Option<(u64, usize)>,
-        stylise_key: u64,
-        post_key: [u64; 2],
+        bound: Vec<wgpu::TextureView>,
     ) -> Self {
         let transient_passes = plan
             .order()
@@ -407,9 +407,7 @@ impl TransientLayoutKey {
             .collect();
         Self {
             transient_passes,
-            lut_key,
-            stylise_key,
-            post_key,
+            bound,
         }
     }
 }
