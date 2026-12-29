@@ -40,11 +40,13 @@ pub enum Site {
     Groom,
     /// The rivers: their water's step and the ribbons they are drawn on.
     Water,
+    /// og-render: finish native command encoders before submission.
+    Encode,
 }
 
 impl Site {
     /// The number of sites.
-    pub const COUNT: usize = 8;
+    pub const COUNT: usize = 9;
     /// Every site, in report order.
     pub const ALL: [Site; Site::COUNT] = [
         Site::Anim,
@@ -55,18 +57,19 @@ impl Site {
         Site::Mesh,
         Site::Groom,
         Site::Water,
+        Site::Encode,
     ];
 
     pub(crate) fn from_index(i: usize) -> Option<Site> {
         Site::ALL.get(i).copied()
     }
 
-    /// The site of a report name (`anim`, `extract`, `cull`, `physics`, `worldgen`, `mesh`, `groom`, `water`).
+    /// The site of a report name (see [`Site::name`]).
     pub fn from_name(name: &str) -> Option<Site> {
         Site::ALL.into_iter().find(|s| s.name() == name)
     }
 
-    /// The site's name in the report (`anim`, `extract`, `cull`, `physics`, `worldgen`, `mesh`, `groom`, `water`).
+    /// The site's name in the report.
     pub fn name(self) -> &'static str {
         match self {
             Site::Anim => "anim",
@@ -77,6 +80,7 @@ impl Site {
             Site::Mesh => "mesh",
             Site::Groom => "groom",
             Site::Water => "water",
+            Site::Encode => "encode",
         }
     }
 }
