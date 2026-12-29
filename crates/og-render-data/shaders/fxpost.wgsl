@@ -547,7 +547,7 @@ fn fs_outline(in: VsOut) -> @location(0) vec4<f32> {
   // without this a ground's far edge kept a full line along the horizon
   // (stylise-outline-ground) where the width had fallen to a tenth.
   let k = cover * color.a * clamp(width, 0.0, 1.0);
-  return vec4<f32>(mix(c.rgb, line_shown(color.rgb), k), c.a);
+  return vec4<f32>(mix(c.rgb, drawn(color.rgb), k), c.a);
 }
 
 // --- outlines outside the silhouette: a jump flood -----------------------
@@ -681,7 +681,7 @@ fn fs_outline_wide(in: VsOut) -> @location(0) vec4<f32> {
   let color = line_color(packed);
   let dist = length(vec2<f32>(o)) - 0.5;
   let k = clamp(width - dist + 0.5, 0.0, 1.0);
-  return vec4<f32>(mix(c.rgb, line_shown(color), k), c.a);
+  return vec4<f32>(mix(c.rgb, drawn(color), k), c.a);
 }
 
 // Where the surface at a pixel of depth `d0` goes on one step ahead, from
@@ -703,9 +703,10 @@ fn line_color(packed: u32) -> vec3<f32> {
   return vec3<f32>(f32((packed >> 11u) & 31u), f32((packed >> 6u) & 31u), f32(packed & 31u)) / 31.0;
 }
 
-// A line's colour as the HDR target holds it. Ink is drawn, not lit: what the meter does to the scene's light is
-// undone (frame.wgsl `unmetered`), so a dark line stays dark at night; the camera's own exposure stays on it.
-fn line_shown(color: vec3<f32>) -> vec3<f32> {
+// A drawn colour (a line's, a depth band's, the fog of war's) as the HDR target holds it. It is ink, not light: what the
+// meter does to the scene's light is undone (frame.wgsl `unmetered`), so a dark one stays dark at night; the camera's own
+// exposure stays on it.
+fn drawn(color: vec3<f32>) -> vec3<f32> {
   return color * fxp.exposure.x * fxp.exposure.w;
 }
 
@@ -792,7 +793,7 @@ fn fs_depth_bands(in: VsOut) -> @location(0) vec4<f32> {
   let band = min(floor(t * n), n - 1.0) / (n - 1.0);
   let color = band_color(fxp.bands_near.rgb, fxp.bands_far.rgb, band);
   let tinted = c.rgb * color / max(dot(color, LUMA), 1e-4);
-  return vec4<f32>(mix(tinted, color * fxp.exposure.x, fxp.bands.w), c.a);
+  return vec4<f32>(mix(tinted, drawn(color), fxp.bands.w), c.a);
 }
 
 // A view-space point in the frame's world space (`fxp.view` is rigid).
@@ -830,7 +831,7 @@ fn fs_sight(in: VsOut) -> @location(0) vec4<f32> {
   let level = textureSampleLevel(tex_b, fx_linear, uv, 0.0).r;
   let explored = fxp.sight[1].w;
   let shown = mix(explored * min(2.0 * level, 1.0), 1.0, max(2.0 * level - 1.0, 0.0));
-  return vec4<f32>(mix(fxp.sight[1].rgb * fxp.exposure.x, c.rgb, shown), c.a);
+  return vec4<f32>(mix(drawn(fxp.sight[1].rgb), c.rgb, shown), c.a);
 }
 
 // The colour `t` of the way from `a` to `b` (linear RGB) in OkLCh:

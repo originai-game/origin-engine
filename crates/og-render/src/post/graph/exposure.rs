@@ -15,6 +15,12 @@ impl Exposure {
         let passes = cx.passes;
         let auto = cx.has(FramePass::Meter);
         let fragment_reduce = cx.has(FramePass::Reduce(0));
+        let metering = |slot| cx.stage(cx.targets.metering, slot);
+        let size = if cx.targets.metering == cx.targets.last {
+            cx.cfg.post
+        } else {
+            (cx.cfg.width, cx.cfg.height)
+        };
         let source = |view: &wgpu::TextureView, label: &str| {
             cx.group(
                 label,
@@ -25,14 +31,14 @@ impl Exposure {
         let hist = (auto && !fragment_reduce).then(|| {
             let out = cx.view(GraphTarget::Luminance(0));
             (
-                cx.pair(|slot| passes.exposure_hist.bind(cx.device, cx.source(slot), out)),
-                cx.cfg.post,
+                cx.pair(|slot| passes.exposure_hist.bind(cx.device, metering(slot), out)),
+                size,
             )
         });
         let meter = (auto && fragment_reduce).then(|| {
             (
-                cx.pair(|slot| source(cx.source(slot), "meter")),
-                cx.cfg.post.0 * cx.cfg.post.1,
+                cx.pair(|slot| source(metering(slot), "meter")),
+                size.0 * size.1,
             )
         });
         let reduce = if auto && fragment_reduce {

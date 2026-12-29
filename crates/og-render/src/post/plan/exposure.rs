@@ -5,7 +5,7 @@ use super::*;
 use crate::graph::{BufferAccess, GraphBuffer, GraphTarget, PassKey, PassKind};
 
 pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
-    let lit = cx.lit;
+    let metering = cx.targets.metering.unwrap_or(GraphTarget::HistoryWrite);
     let metered = cx.metered;
     let key = PassKey::Frame(p);
     match p {
@@ -16,7 +16,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             } else {
                 PassKind::Raster
             };
-            let mut b = g.pass(key, kind, &[lit], &[GraphTarget::Luminance(0)]);
+            let mut b = g.pass(key, kind, &[metering], &[GraphTarget::Luminance(0)]);
             if compute {
                 b.write_buf(
                     GraphBuffer::ExposureHistogram,
