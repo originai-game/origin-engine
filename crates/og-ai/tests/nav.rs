@@ -636,6 +636,105 @@ fn orca_narrow_doorway_and_head_on_corridor_avoid_deadlock() {
     );
 }
 
+/// On the border an agent's place says nothing of the side it is on, and
+/// where one edge ends the next goes on: neither may hold it.
+#[test]
+fn a_crowd_agent_leaves_every_place_on_a_navmesh_border() {
+    use og_ai::nav::system::Transform;
+    use og_ai::nav::{Crowd, NavMesh, NavParams, enable_crowds};
+
+    // A room over four tiles: a round pillar, whose edges slant, and a wall
+    // with a doorway.
+    let params = NavParams {
+        cell_size: 0.2,
+        agent_radius: 0.3,
+        ..Default::default()
+    };
+    let origin = Vec3::new(-6.0, 0.0, -6.0);
+    let mesh = NavMesh::build_flat(params, origin, 60, 60, |x, z| {
+        let (wx, wz) = (
+            origin.x + x as f32 * 0.2 + 0.1,
+            origin.z + z as f32 * 0.2 + 0.1,
+        );
+        wx.abs().max(wz.abs()) > 5.6
+            || Vec2::new(wx + 2.6, wz + 1.7).length() < 1.7
+            || (wx - 1.7).abs() < 0.5 && (wz - 0.7).abs() > 0.8
+    });
+    let extent = Vec3::new(0.5, 1.0, 0.5);
+    let mut starts: Vec<Vec3> = Vec::new();
+    for i in 0..24 * 24 {
+        let p = origin
+            + Vec3::new(
+                (i % 24) as f32 * 0.5 + 0.25,
+                0.0,
+                (i / 24) as f32 * 0.5 + 0.25,
+            );
+        let Some((poly, p)) = mesh.nearest(p, extent) else {
+            continue;
+        };
+        for (a, b) in mesh.walls_near(poly, p, 0.6) {
+            for t in [0.0, 0.01, 0.37, 0.5, 0.99, 1.0] {
+                let at = a.lerp(b, t);
+                if !starts.contains(&at) {
+                    starts.push(at);
+                }
+            }
+        }
+    }
+    assert!(starts.len() > 100, "{} places", starts.len());
+
+    let targets = [
+        Vec3::new(-5.0, 0.0, -5.0),
+        Vec3::new(5.0, 0.0, -5.0),
+        Vec3::new(5.0, 0.0, 5.0),
+        Vec3::new(-5.0, 0.0, 5.0),
+    ];
+    let mut navs = Navs::default();
+    let nav = navs.insert(Nav::Mesh(Box::new(mesh)));
+    let mut w = world_with(Arc::new(Mutex::new(navs)), Plane::Xz);
+    enable_crowds(&mut w).unwrap();
+    let mut agents = Vec::new();
+    for &position in &starts {
+        for target in targets {
+            let agent = NavAgent {
+                nav,
+                target,
+                seeking: true,
+                radius: 0.3,
+                speed: 1.5,
+                stop_distance: 0.25,
+                ..Default::default()
+            };
+            // It sees the walls and none of the others.
+            let crowd = Crowd {
+                neighbours: 0,
+                ..Default::default()
+            };
+            let at = Transform {
+                position,
+                ..Default::default()
+            };
+            agents.push((position, target, w.spawn((at, agent, crowd)).unwrap()));
+        }
+    }
+    // The longest way round is 20 m.
+    for _ in 0..60 * 20 {
+        w.step().unwrap();
+    }
+    let held: Vec<_> = agents
+        .iter()
+        .filter(|(.., e)| w.get::<NavAgent>(*e).unwrap().status != STATUS_ARRIVED)
+        .map(|(from, to, e)| (*from, *to, w.get::<Transform>(*e).unwrap().position))
+        .collect();
+    assert!(
+        held.is_empty(),
+        "{} of {} never arrive: {:?}",
+        held.len(),
+        agents.len(),
+        &held[..held.len().min(6)]
+    );
+}
+
 #[test]
 fn orca_idle_blocker_yields_and_vertical_floors_are_isolated() {
     use og_ai::nav::system::Transform;

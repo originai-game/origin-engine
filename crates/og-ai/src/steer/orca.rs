@@ -54,6 +54,63 @@ pub struct Agent {
     pub seed: u64,
 }
 
+/// A wall an agent keeps clear of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wall {
+    /// Stands free, open ground on both sides.
+    Segment(Vec2, Vec2),
+    /// An edge of the ground itself, which lies on its left. The edges
+    /// before and after it are among the walls.
+    Edge(Vec2, Vec2),
+}
+
+impl Wall {
+    /// Its ends with the agent at `p` on the right, as RVO2's
+    /// counter-clockwise obstacles have it, for an agent keeping `r` clear;
+    /// None for an edge that another stands before.
+    fn facing(self, p: Vec2, r: f32, walls: &[Wall]) -> Option<(Vec2, Vec2)> {
+        let (a, b) = match self {
+            Wall::Segment(a, b) if det(b - a, p - a) > 0.0 => return Some((b, a)),
+            Wall::Segment(a, b) => return Some((a, b)),
+            Wall::Edge(a, b) => (a, b),
+        };
+        // On the edge itself the agent's place cannot tell the side: that is
+        // rounding.
+        let r = r.max(HAIR);
+        let (along, to) = (b - a, p - a);
+        let side = det(along, to);
+        let near = side * side <= r * r * abs_sq(along);
+        let s = dot(to, along);
+        let beside = (0.0..=abs_sq(along)).contains(&s);
+        // Who has come to an edge's end turns there as it likes.
+        let end = if 2.0 * s < abs_sq(along) { a } else { b };
+        if abs_sq(end - p) <= r * r {
+            return None;
+        }
+        // Seen end on, it is in the way only where the ground turns away
+        // round that end; else the edge that goes on from there is.
+        let goes_on = |w: &Wall| match *w {
+            Wall::Edge(c, d) if s < 0.0 => same(d, a) && det(d - c, along) >= -EPSILON,
+            Wall::Edge(c, d) => same(c, b) && det(along, d - c) >= -EPSILON,
+            Wall::Segment(..) => false,
+        };
+        let faces = if beside {
+            side >= 0.0 || near
+        } else {
+            side >= 0.0 && !(near && walls.iter().any(goes_on))
+        };
+        faces.then_some((b, a))
+    }
+}
+
+/// How far rounding may set a place on an edge off it, or part two edges'
+/// ends across a tile's border.
+const HAIR: f32 = 1e-3;
+
+fn same(a: Vec2, b: Vec2) -> bool {
+    abs_sq(a - b) < HAIR * HAIR
+}
+
 fn det(a: Vec2, b: Vec2) -> f32 {
     a.x * b.y - a.y * b.x
 }
@@ -72,12 +129,12 @@ fn normalize(a: Vec2) -> Vec2 {
 }
 
 /// The new velocity for `agent`: the one nearest its preferred velocity
-/// that stays clear of `walls` (segments, end to end, kept as hard
-/// limits) for its obstacle horizon and of `neighbours` for its horizon,
-/// at most its speed. When no velocity satisfies every neighbour, the one
-/// that violates them least (walls stay hard). `dt` is the tick: agents
+/// that stays clear of `walls` (kept as hard limits) for its obstacle
+/// horizon and of `neighbours` for its horizon, at most its speed. When no
+/// velocity satisfies every neighbour, the one that violates them least
+/// (walls stay hard). `dt` is the tick: agents
 /// already overlapping are pushed apart within it.
-pub fn velocity(agent: &Agent, walls: &[(Vec2, Vec2)], neighbours: &[Neighbour], dt: f32) -> Vec2 {
+pub fn velocity(agent: &Agent, walls: &[Wall], neighbours: &[Neighbour], dt: f32) -> Vec2 {
     let agent = &Agent {
         radius: agent.radius * (1.0 + margin(agent.seed)),
         wall_radius: agent.wall_radius.max(0.0),
@@ -89,15 +146,11 @@ pub fn velocity(agent: &Agent, walls: &[(Vec2, Vec2)], neighbours: &[Neighbour],
     // this agent's to keep), skipping one the lines so far already cover.
     if agent.obstacle_horizon > 0.0 {
         let inv = 1.0 / agent.obstacle_horizon;
-        for &(a, b) in walls {
-            // The agent on the segment's outer (right) side, as RVO2's
-            // counter-clockwise obstacles have it.
-            let (a, b) = if det(b - a, agent.position - a) > 0.0 {
-                (b, a)
-            } else {
-                (a, b)
-            };
+        for wall in walls {
             let r = agent.wall_radius;
+            let Some((a, b)) = wall.facing(agent.position, r, walls) else {
+                continue;
+            };
             let (rel1, rel2) = (a - agent.position, b - agent.position);
             let covered = lines.iter().any(|l| {
                 det(rel1 * inv - l.point, l.direction) - inv * r >= -EPSILON
@@ -177,7 +230,7 @@ fn wall_line(v: Vec2, rel1: Vec2, rel2: Vec2, r: f32, inv: f32) -> Option<Line> 
     if s > 1.0 && d2 <= r_sq {
         return Some(at_zero(normalize(Vec2::new(-rel2.y, rel2.x))));
     }
-    if (0.0..1.0).contains(&s) && dist_line <= r_sq {
+    if (0.0..=1.0).contains(&s) && dist_line <= r_sq {
         return Some(at_zero(-unit));
     }
     let left_leg = |rel: Vec2, d: f32| {
