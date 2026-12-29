@@ -35,12 +35,12 @@ pub(crate) struct SwayModels {
 
 impl SwayModels {
     /// How far a model takes the wind: `written` when a game wrote it
-    /// (0 or above), else 1 for a plant in a `lifelike` world.
-    pub fn of(&self, asset: u64, written: f32, lifelike: bool) -> f32 {
+    /// (0 or above), else 1 for a plant in a `natural` world.
+    pub fn of(&self, asset: u64, written: f32, natural: bool) -> f32 {
         if written >= 0.0 {
             return written;
         }
-        let plant = lifelike && self.models.get(&asset).is_some_and(|m| m.plant);
+        let plant = natural && self.models.get(&asset).is_some_and(|m| m.plant);
         f32::from(u8::from(plant))
     }
 

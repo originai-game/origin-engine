@@ -284,6 +284,10 @@ pub(crate) struct FxState {
     /// og.MaterialStyle restyles: what a world draws without naming it
     /// (og.LensRain) is drawn in no other.
     pub lifelike: bool,
+    /// Whether the last frame was a 3D one either lifelike or under
+    /// og.MaterialStyle's toon: its plants take the wind and its sky has
+    /// clouds unasked. A drawn world is as alive as a photographed one.
+    pub natural: bool,
     /// The GI switch of the last quality preset applied while the world
     /// had no og.GlobalIllumination to write it to (og.render.applyQuality;
     /// `None` once a preset is written there): presentation state, never
