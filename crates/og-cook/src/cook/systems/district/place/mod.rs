@@ -40,6 +40,8 @@ use uses::{Try, Wanted};
 /// The body the navmesh is for, and its cells: a dressed door 0.95 m wide
 /// and the narrow ends of winding steps need them this fine.
 const RADIUS: f32 = 0.3;
+/// The step an og.Character takes by default: a stair, never a bed.
+const CLIMB: f32 = 0.3;
 const CELL: f32 = 0.05;
 /// Metres of ground about the building.
 const YARD: f64 = 6.0;
@@ -278,7 +280,7 @@ fn floor(w: &Wanted, kit: &Kit, desc: &b::Building, made: &b::Built) -> Result<N
         cell_height: CELL,
         agent_radius: RADIUS,
         agent_height: 1.8,
-        agent_climb: 0.4,
+        agent_climb: CLIMB,
         max_slope: 45.0,
         tile_size: 128,
         max_error: 1.3,
@@ -498,7 +500,7 @@ pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result
         models: raiser.models,
         props: props.into_iter().collect(),
         nav: json!({
-            "scene": {"$ogRef": rel}, "agents": [{"radius": RADIUS}],
+            "scene": {"$ogRef": rel}, "agents": [{"radius": RADIUS, "climb": CLIMB}],
             "cellSize": CELL, "cellHeight": CELL, "tileSize": 128,
         }),
         reach: spots.reach,
