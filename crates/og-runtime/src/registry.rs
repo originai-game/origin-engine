@@ -760,6 +760,63 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: "og.Exhaust",
         enable: |_, _| Ok(()),
     },
+    // og.systems.encounter's records, the same way.
+    Lazy {
+        name: ENCOUNTER[0],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: ENCOUNTER[1],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: ENCOUNTER[2],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: ENCOUNTER[3],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: ENCOUNTER[4],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: ENCOUNTER[5],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: ENCOUNTER[6],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: ENCOUNTER[7],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: ENCOUNTER[8],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: ENCOUNTER[9],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: ENCOUNTER[10],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: ENCOUNTER[11],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: ENCOUNTER[12],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: ENCOUNTER[13],
+        enable: |_, _| Ok(()),
+    },
     // og.physics and og.play send the event and count in the resource (TOGETHER).
     Lazy {
         name: og_physics::SurfaceContact::NAME,
@@ -790,6 +847,25 @@ const INTERACT: [&str; 6] = [
 /// The records of og.systems.cast (IDL `cast`), which ships in
 /// TypeScript (packages/engine/src/systems/cast.ts).
 const CAST: [&str; 2] = ["og.Cast", "og.CastHit"];
+
+/// The records of og.systems.encounter (IDL `encounter`), which ships in
+/// TypeScript (packages/engine/src/systems/encounter.ts).
+const ENCOUNTER: [&str; 14] = [
+    "og.Encounter",
+    "og.EncounterWave",
+    "og.EncounterKind",
+    "og.EncounterSpawns",
+    "og.EncounterPacing",
+    "og.EncounterMember",
+    "og.EncounterPlayer",
+    "og.Goal",
+    "og.Respawn",
+    "og.RespawnPoint",
+    "og.EncounterEnded",
+    "og.EncounterWaveStarted",
+    "og.GoalChanged",
+    "og.Respawned",
+];
 
 /// The records of og.systems.combat (IDL `combat`), which ships in
 /// TypeScript (packages/engine/src/systems/combat.ts).
@@ -834,6 +910,7 @@ pub(crate) const TOGETHER: &[&[&str]] = &[
     &COMBAT,
     &INTERACT,
     &CAST,
+    &ENCOUNTER,
     &[
         crate::world::stream::cells::CELL,
         crate::world::stream::cells::MEMBER,
