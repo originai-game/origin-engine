@@ -15,11 +15,15 @@ use std::sync::OnceLock;
 /// room no one can walk to, one without a light, a spot no one can stand on.
 ///
 /// `<id>` is a scene, standing on level ground with its front to +z. `<id>#nav` is its
-/// navmesh (og.nav.load), for a body 0.3 m in radius. Its doors stand open,
-/// each an og.Door on that navmesh, and its cupboards, drawers and chests are
-/// og.Doors that stand shut. Put `...og.systems.interact` in GameDesc.systems:
-/// it turns them, and an og.Interactor opens and shuts them; without it every
-/// one stays shut. `<id>#spots` is its table of og.Spot (og.table.load): `start`
+/// navmesh (og.nav.load), for a body 0.3 m in radius. Its front door is shut
+/// and the doors between its rooms stand open, each an og.Door on that navmesh;
+/// its cupboards, drawers and chests are og.Doors that stand shut. Put
+/// `...og.systems.interact` in GameDesc.systems: it turns them, and an
+/// og.Interactor opens and shuts them. Whoever else is to come in or out opens
+/// the front door too: a resident by `opensDoors` in the og.NavFilter beside
+/// their og.NavAgent, an enemy by og.EncounterKind.opensDoors. Without that
+/// system every one stays shut, and without `opensDoors` its front door is a
+/// wall to them. `<id>#spots` is its table of og.Spot (og.table.load): `start`
 /// before the front door, one `room` for each room, as large as it is, with
 /// its purpose for a `role`, where one sleeps, eats and works, and `spawn` for
 /// where enemies come from (og.EncounterSpawns.place): each room with floor to
