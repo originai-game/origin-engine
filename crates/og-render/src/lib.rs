@@ -149,7 +149,7 @@ use post::glass;
 pub use probe_content::{ProbeContent, ProbeRoom};
 pub use probes::{
     CaptureView, MAX_REFLECTION_PROBES, PROBE_MAX_RESOLUTION, PROBE_MIN_RESOLUTION, ProbeCapture,
-    ProbeMode, ReflectionProbe,
+    ProbeMode, ProbeRead, ReflectionProbe,
 };
 use shader::pipeline_features;
 use shading::gi_colors;

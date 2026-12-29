@@ -77,7 +77,12 @@ pub(crate) struct ProbeBakes {
     #[cfg(not(feature = "publish"))]
     pub at_done: Option<(u64, u64)>,
     incident: BTreeMap<String, Option<f32>>,
-    batch: Vec<(u64, String)>,
+    /// The rooms first shown while loading that the disk cache lacks, with
+    /// their keys: each is written once its capture is one to keep, which may
+    /// be long after the loading screen went.
+    owed: BTreeMap<u64, String>,
+    reading: Vec<Reading>,
+    writing: Vec<std::thread::JoinHandle<std::io::Result<()>>>,
     pub tried: BTreeMap<String, Option<og_render::EnvironmentMapHandle>>,
     /// The rooms' content hashes, kept across frames.
     pub content: og_render::ProbeContent,
@@ -85,10 +90,25 @@ pub(crate) struct ProbeBakes {
     pub rooms: IdMap<u64, (String, og_render::ProbeRoom)>,
 }
 
-/// The asset id of `p`'s bake, whose room hashes to `room`.
-pub(crate) fn key(p: &ReflectionProbe, room: u64) -> String {
+/// A room's capture on its way to the disk cache.
+struct Reading {
+    key: String,
+    sky: Option<f32>,
+    /// Whether the irradiance field lights rooms on this renderer.
+    field: bool,
+    read: og_render::ProbeRead,
+}
+
+/// The asset id of `p`'s bake, whose room hashes to `room`: by its place in
+/// the world, wherever `scene` is drawn from.
+pub(crate) fn key(scene: &og_render::RenderScene, p: &ReflectionProbe, room: u64) -> String {
     let mut h = StableHasher::new();
-    for v in p.position.to_array().into_iter().chain(p.size.to_array()) {
+    let mut at = p.position;
+    // (At the world's zero, the bits as they are: -0 stays -0.)
+    if scene.frame.origin != glam::Vec3::ZERO {
+        at += scene.frame.origin;
+    }
+    for v in at.to_array().into_iter().chain(p.size.to_array()) {
         h.write_u64((v * 1000.0).round() as i64 as u64);
     }
     h.write_u64(p.face_size() as u64);
@@ -210,11 +230,7 @@ pub(crate) fn load_bakes(eng: &Engine, rs: &mut RenderState) {
         i.reflection_probes
             .min(rs.scene.frame.quality.reflection_layers)
     }) as usize;
-    // A capture written to disk is every later run's: it waits for its light.
-    let kept = state.directory.is_some();
-    let due = state.loading_rooms(&rs.scene, layers, |p| {
-        renderer.room_ready(p, &rs.scene) && !(kept && renderer.room_settling(p, &rs.scene))
-    });
+    let due = state.loading_rooms(&rs.scene, layers, |p| renderer.room_ready(p, &rs.scene));
     if due.is_empty() {
         return;
     }
@@ -225,10 +241,8 @@ pub(crate) fn load_bakes(eng: &Engine, rs: &mut RenderState) {
         .reflection_probes
         .sort_by_key(|p| !due.contains(&p.id));
     if state.directory.is_some() {
-        state.batch = due
-            .into_iter()
-            .map(|id| (id, state.views[&id].2.clone()))
-            .collect();
+        let views = &state.views;
+        (state.owed).extend(due.into_iter().map(|id| (id, views[&id].2.clone())));
     }
 }
 
@@ -260,12 +274,7 @@ pub(crate) fn apply_bakes(rs: &mut RenderState) -> Vec<(usize, String)> {
             k.clone()
         } else {
             let room = rs.probe_bakes.content.room(&rs.scene, &p);
-            // Keyed by its place in the world, wherever the frame is drawn from.
-            let mut at = p;
-            if rs.scene.frame.origin != glam::Vec3::ZERO {
-                at.position += rs.scene.frame.origin;
-            }
-            let k = key(&at, room.hash);
+            let k = key(&rs.scene, &p, room.hash);
             if rs.probe_bakes.pending && rs.interp.display {
                 rs.probe_bakes
                     .views
@@ -306,7 +315,8 @@ fn load(eng: &Engine, rs: &mut RenderState, wanted: Vec<(usize, String)>) {
                 return None;
             }
             let dir = rs.probe_bakes.directory.as_ref()?;
-            let (old, map) = read_map(&dir.join(&k), size)?;
+            let renderer = rs.backend.as_ref()?.room_renderer()?;
+            let (old, map) = read_map(&dir.join(&k), size, renderer.traces_field(&rs.scene))?;
             if rs.scene.lighting.reflection_probes[i]
                 .stale(old, ReflectionProbe::sky_light(&rs.scene))
             {
@@ -368,45 +378,73 @@ impl ProbeBakes {
         self.directory = directory;
     }
 
+    /// After a frame: the owed rooms whose capture is now one to keep go to
+    /// the disk cache, without the frame waiting for the GPU or the disk.
     pub(crate) fn captured(
         &mut self,
         backend: &dyn crate::RenderBackend,
         scene: &og_render::RenderScene,
         notes: &mut Vec<String>,
     ) {
-        if self.batch.is_empty() {
+        for done in self.writing.extract_if(.., |w| w.is_finished()) {
+            if let Ok(Err(e)) = done.join() {
+                notes.push(format!("reflection probe cache: {e}"));
+            }
+        }
+        if self.owed.is_empty() && self.reading.is_empty() {
             return;
         }
-        let old = ReflectionProbe::sky_light(scene);
-        let dir = self.directory.as_ref().expect("native batch");
-        for (id, key) in self.batch.drain(..) {
-            if !backend.room_renderer().is_some_and(|r| {
-                scene
-                    .lighting
-                    .reflection_probes
-                    .iter()
-                    .any(|p| p.id == id && r.room_keeps(p, scene))
-            }) {
-                continue;
-            }
-            let (_, levels) = match backend.read_reflection_probe(id) {
-                Some(Ok(data)) => data,
-                Some(Err(error)) => {
-                    notes.push(error);
-                    continue;
+        let (Some(dir), Some(renderer)) = (&self.directory, backend.room_renderer()) else {
+            return;
+        };
+        let writing = &mut self.writing;
+        self.reading.retain(|r| {
+            let levels = match r.read.finish() {
+                None => return true,
+                Some(Ok((_, levels))) => levels,
+                Some(Err(e)) => {
+                    notes.push(e);
+                    return false;
                 }
-                None => continue,
             };
-            let texels = levels
-                .iter()
-                .flat_map(|level| level.as_chunks::<3>().0)
-                .map(|&p| og_render::rgb9e5(p))
-                .collect::<Vec<_>>();
-            if let Err(error) = write_map(&dir.join(&key), old, &texels) {
-                notes.push(format!("reflection probe cache: {error}"));
+            let (dir, path, sky, field) = (dir.clone(), dir.join(&r.key), r.sky, r.field);
+            writing.push(std::thread::spawn(move || {
+                let texels: Vec<u32> = (levels.iter())
+                    .flat_map(|level| level.as_chunks::<3>().0)
+                    .map(|&p| og_render::rgb9e5(p))
+                    .collect();
+                write_map(&path, sky, field, &texels)?;
+                trim_cache(&dir);
+                Ok(())
+            }));
+            false
+        });
+        let (content, reading) = (&mut self.content, &mut self.reading);
+        self.owed.retain(|&id, k| {
+            let probes = &scene.lighting.reflection_probes;
+            let Some(p) = probes.iter().find(|p| p.id == id) else {
+                return true;
+            };
+            if p.baked.is_some() {
+                return false;
             }
-        }
-        trim_cache(dir);
+            if !renderer.room_keeps(p, scene) {
+                return true;
+            }
+            // Played in since it was keyed, the room may hold what the next
+            // start's does not: its image is of this run alone.
+            if key(scene, p, content.room(scene, p).hash) == *k
+                && let Some(read) = renderer.start_probe_read(id)
+            {
+                reading.push(Reading {
+                    key: k.clone(),
+                    sky: ReflectionProbe::sky_light(scene),
+                    field: renderer.traces_field(scene),
+                    read,
+                });
+            }
+            false
+        });
     }
 }
 
@@ -458,33 +496,39 @@ fn reflection_map(size: u32, texels: Vec<u32>) -> og_render::EnvironmentMapData 
     }
 }
 
-/// The checksum of a cached capture: of one drawn in its room's own light. A
-/// file from before captures waited for that fails it, and is drawn again.
-fn check(data: &[u8]) -> u64 {
-    og_core::hash::hash_bytes(data) ^ 1
+/// The checksum of a cached capture: of one drawn in its room's own light, by
+/// the irradiance `field` or on a renderer without. Under the other a file
+/// fails it and its room is drawn again, as one from before captures waited
+/// for that light does.
+fn check(data: &[u8], field: bool) -> u64 {
+    og_core::hash::hash_bytes(data) ^ if field { 1 } else { 2 }
 }
 
-fn write_map(path: &Path, light: Option<f32>, texels: &[u32]) -> std::io::Result<()> {
+fn write_map(path: &Path, light: Option<f32>, field: bool, texels: &[u32]) -> std::io::Result<()> {
     std::fs::create_dir_all(path.parent().expect("probe directory"))?;
     let mut bytes = Vec::with_capacity(12 + 4 * texels.len());
     bytes.extend(light.unwrap_or_default().to_le_bytes());
     for texel in texels {
         bytes.extend(texel.to_le_bytes());
     }
-    bytes.extend(check(&bytes).to_le_bytes());
+    bytes.extend(check(&bytes, field).to_le_bytes());
     let temp = path.with_extension(std::process::id().to_string());
     std::fs::write(&temp, bytes)?;
     std::fs::rename(temp, path)
 }
 
-fn read_map(path: &Path, size: u32) -> Option<(Option<f32>, og_render::EnvironmentMapData)> {
+fn read_map(
+    path: &Path,
+    size: u32,
+    field: bool,
+) -> Option<(Option<f32>, og_render::EnvironmentMapData)> {
     let bytes = std::fs::read(path).ok()?;
     let n = og_render::EnvironmentMapData::texel_count(size);
     if bytes.len() != 12 + n * 4 {
         return None;
     }
     let (data, sum) = bytes.split_at(4 + n * 4);
-    if check(data).to_le_bytes() != sum {
+    if check(data, field).to_le_bytes() != sum {
         return None;
     }
     let light = f32::from_le_bytes(data[..4].try_into().ok()?);
@@ -541,15 +585,17 @@ fn room_cache_evicts_oldest_only_over_budget() {
 fn cached_room_preserves_light_and_rejects_bad_faces() {
     let path = std::env::temp_dir().join(format!("og-room-{}", std::process::id()));
     let pixels: Vec<_> = (0..og_render::EnvironmentMapData::texel_count(4) as u32).collect();
-    write_map(&path, Some(0.125), &pixels).unwrap();
-    let (light, map) = read_map(&path, 4).unwrap();
+    write_map(&path, Some(0.125), true, &pixels).unwrap();
+    let (light, map) = read_map(&path, 4, true).unwrap();
     assert_eq!(light, Some(0.125));
     assert_eq!(map.texels, pixels);
-    assert!(read_map(&path, 8).is_none());
+    assert!(read_map(&path, 8, true).is_none());
+    // Drawn in the field's light: not what a renderer without it shows.
+    assert!(read_map(&path, 4, false).is_none());
     let mut bytes = std::fs::read(&path).unwrap();
     bytes[12] ^= 1;
     std::fs::write(&path, bytes).unwrap();
-    assert!(read_map(&path, 4).is_none());
+    assert!(read_map(&path, 4, true).is_none());
     std::fs::remove_file(path).unwrap();
 }
 

@@ -1027,13 +1027,17 @@ fn a_room_captured_from_afar_is_captured_again_in_its_own_light() {
                     .render(scene, &RenderTarget::Offscreen)
                     .expect("render");
             }
-            renderer.room_captures()
+            let room = &scene.lighting.reflection_probes[0];
+            assert!(renderer.room_ready(room, scene), "no capture to show");
+            (renderer.room_captures(), renderer.room_keeps(room, scene))
         };
-        let before = stand(&mut scene, from, 4);
+        let (before, keeps) = stand(&mut scene, from, 4);
+        assert!(!keeps, "a capture not in the room's light is kept");
         let inside = Vec3::new(0.0, 1.6, 2.0);
-        let settled = stand(&mut scene, inside, 300);
+        let (settled, keeps) = stand(&mut scene, inside, 300);
+        assert!(keeps, "a capture in the room's light is not kept");
         assert_eq!(
-            stand(&mut scene, inside, 300),
+            stand(&mut scene, inside, 300).0,
             settled,
             "it is drawn again at rest"
         );

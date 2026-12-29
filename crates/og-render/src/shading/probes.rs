@@ -1150,93 +1150,112 @@ pub(crate) fn face_frames(base: &Camera, at: Vec3, far: f32) -> [crate::frame::C
 
 pub(crate) use og_core::half::f16_to_f32;
 
-/// Reads a slot's capture back (blocking), prefiltered as a cooked map
+/// One level of a [`ProbeRead`]: its faces' size, a row's bytes, the buffer
+/// and what mapping it answered.
+type LevelRead = (
+    u32,
+    u32,
+    wgpu::Buffer,
+    std::sync::Arc<std::sync::Mutex<Option<Result<(), wgpu::BufferAsyncError>>>>,
+);
+
+/// A slot's capture on its way back from the GPU, prefiltered as a cooked map
 /// is: its face size (at least [`crate::ENVIRONMENT_MAP_MIN_SIZE`]) and its
 /// [`crate::ENVIRONMENT_MAP_LEVELS`] levels, each six faces of linear RGB
 /// floats in `environment::bake::PrefilteredCube`'s layout (what `og bake
-/// probes` turns into an environment map). `None` for a slot that keeps no
-/// radiance.
-pub(crate) fn read_back(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    ibl: &crate::ibl::IblGenerator,
-    slot: &ProbeSlot,
-) -> Option<Result<ProbeCapture, String>> {
-    let (radiance, _) = &slot.filter;
-    let size = slot.size.max(crate::ENVIRONMENT_MAP_MIN_SIZE);
-    let cube = ibl.prefilter_cube(device, queue, radiance, slot.size, size);
-    let mut levels = Vec::new();
-    for mip in 0..crate::ibl::PREFILTER_MIPS {
-        let n = (size >> mip).max(1);
-        let row = (n * 8).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let buffer = crate::traffic::create_buffer(
-            device,
-            &wgpu::BufferDescriptor {
-                label: Some("probe read back"),
-                size: (row * n * 6) as u64,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            },
-        );
+/// probes` turns into an environment map).
+pub struct ProbeRead {
+    size: u32,
+    levels: Vec<LevelRead>,
+}
+
+impl ProbeRead {
+    pub(crate) fn start(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        ibl: &crate::ibl::IblGenerator,
+        slot: &ProbeSlot,
+    ) -> ProbeRead {
+        let (radiance, _) = &slot.filter;
+        let size = slot.size.max(crate::ENVIRONMENT_MAP_MIN_SIZE);
+        let cube = ibl.prefilter_cube(device, queue, radiance, slot.size, size);
         let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &cube,
-                mip_level: mip,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(n),
+        let mut levels: Vec<LevelRead> = Vec::new();
+        for mip in 0..crate::ibl::PREFILTER_MIPS {
+            let n = (size >> mip).max(1);
+            let row = (n * 8).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+            let buffer = crate::traffic::create_buffer(
+                device,
+                &wgpu::BufferDescriptor {
+                    label: Some("probe read back"),
+                    size: (row * n * 6) as u64,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
                 },
-            },
-            wgpu::Extent3d {
-                width: n,
-                height: n,
-                depth_or_array_layers: 6,
-            },
-        );
-        queue.submit(Some(encoder.finish()));
-        let slice = buffer.slice(..);
-        let mapped = std::sync::Arc::new(std::sync::Mutex::new(None));
-        let mapped_cb = mapped.clone();
-        crate::traffic::map_async(&slice, wgpu::MapMode::Read, move |res| {
-            *mapped_cb.lock().unwrap_or_else(|e| e.into_inner()) = Some(res);
-        });
-        if let Err(e) = crate::traffic::poll(device, wgpu::PollType::wait_indefinitely()) {
-            return Some(Err(format!("reading the probe back: {e}")));
+            );
+            encoder.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &cube,
+                    mip_level: mip,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(row),
+                        rows_per_image: Some(n),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: n,
+                    height: n,
+                    depth_or_array_layers: 6,
+                },
+            );
+            levels.push((n, row, buffer, Default::default()));
         }
-        match mapped.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            Some(Ok(())) => {}
-            Some(Err(e)) => return Some(Err(format!("reading the probe back: {e}"))),
-            None => {
-                return Some(Err(
-                    "reading the probe back: map callback did not fire".into()
-                ));
+        queue.submit(Some(encoder.finish()));
+        for (_, _, buffer, mapped) in &levels {
+            let mapped = mapped.clone();
+            crate::traffic::map_async(&buffer.slice(..), wgpu::MapMode::Read, move |res| {
+                *mapped.lock().unwrap_or_else(|e| e.into_inner()) = Some(res);
+            });
+        }
+        ProbeRead { size, levels }
+    }
+
+    /// The capture, once every level has come back; `None` until then.
+    pub fn finish(&self) -> Option<Result<ProbeCapture, String>> {
+        let failed = |e: String| Some(Err(format!("reading the probe back: {e}")));
+        for (.., mapped) in &self.levels {
+            match &*mapped.lock().unwrap_or_else(|e| e.into_inner()) {
+                None => return None,
+                Some(Err(e)) => return failed(e.to_string()),
+                Some(Ok(())) => {}
             }
         }
-        let data = match slice.get_mapped_range() {
-            Ok(d) => d,
-            Err(e) => return Some(Err(format!("reading the probe back: {e:?}"))),
-        };
-        let mut rgb = Vec::with_capacity((n * n * 18) as usize);
-        for y in 0..n * 6 {
-            let line = &data[(y * row) as usize..(y * row + n * 8) as usize];
-            for px in line.as_chunks::<8>().0 {
-                for c in 0..3 {
-                    rgb.push(f16_to_f32(u16::from_le_bytes([px[2 * c], px[2 * c + 1]])).max(0.0));
+        let mut levels = Vec::new();
+        for (n, row, buffer, _) in &self.levels {
+            let data = match buffer.slice(..).get_mapped_range() {
+                Ok(d) => d,
+                Err(e) => return failed(format!("{e:?}")),
+            };
+            let mut rgb = Vec::with_capacity((n * n * 18) as usize);
+            for y in 0..n * 6 {
+                let line = &data[(y * row) as usize..(y * row + n * 8) as usize];
+                for px in line.as_chunks::<8>().0 {
+                    for c in 0..3 {
+                        let half = u16::from_le_bytes([px[2 * c], px[2 * c + 1]]);
+                        rgb.push(f16_to_f32(half).max(0.0));
+                    }
                 }
             }
+            levels.push(rgb);
         }
-        drop(data);
-        buffer.unmap();
-        levels.push(rgb);
+        Some(Ok((self.size, levels)))
     }
-    Some(Ok((size, levels)))
 }
 
 #[cfg(test)]
