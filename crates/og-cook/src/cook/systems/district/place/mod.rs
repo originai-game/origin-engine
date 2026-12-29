@@ -127,7 +127,7 @@ fn settle(
                         .collect();
                     if lacks.is_empty() {
                         let spots = spots(w, kit, &desc, &made, rel)?;
-                        match spots.reach.check(&floor(w, kit, &made)?) {
+                        match spots.reach.check(&floor(w, kit, &desc, &made)?) {
                             Ok(()) => return Ok((desc, made, spots)),
                             Err(e) => (0, e),
                         }
@@ -189,8 +189,10 @@ fn slab(w: &Wanted) -> DVec3 {
     DVec3::new(w.size[0] + 2.0 * YARD, 0.4, w.size[1] + 2.0 * YARD)
 }
 
-/// The floors as the navmesh's bake will find them, to try a plan on.
-fn floor(w: &Wanted, kit: &Kit, made: &b::Built) -> Result<NavMesh, String> {
+/// The floors as the navmesh's bake will find them, to try a plan on: from
+/// all that is drawn and all that is solid, as the bake takes the scene, or
+/// a gap a cell wide is open to one and shut to the other.
+fn floor(w: &Wanted, kit: &Kit, desc: &b::Building, made: &b::Built) -> Result<NavMesh, String> {
     let mut tris: Vec<[Vec3; 3]> = Vec::new();
     let mut stand = |m: &Mesh, at: DVec3, yaw: f64| {
         let turn = DQuat::from_rotation_y(yaw);
@@ -212,12 +214,29 @@ fn floor(w: &Wanted, kit: &Kit, made: &b::Built) -> Result<NavMesh, String> {
         0.0,
     );
     stand(&made.collision, DVec3::ZERO, 0.0);
-    for (p, thing) in things(kit, made) {
-        stand(&thing.blocks(), p.position, p.yaw);
+    for (_, drawn) in &made.parts {
+        stand(drawn, DVec3::ZERO, 0.0);
+    }
+    for drawn in dress::beams(w, kit, made).values() {
+        stand(drawn, DVec3::ZERO, 0.0);
+    }
+    let lying = dress::lay(w, kit, made, desc.seed);
+    let lying = (lying.iter()).map(|l| (&kit.0[l.kind], l.position, l.yaw));
+    for (thing, at, yaw) in things(kit, made)
+        .map(|(p, thing)| (thing, p.position, p.yaw))
+        .chain(lying)
+    {
+        for part in &thing.made.parts {
+            stand(&part.mesh, at, yaw);
+        }
+        if thing.solid {
+            stand(&thing.blocks(), at, yaw);
+        }
     }
     let mut links = Vec::new();
     for (i, (d, l)) in leaves(made).into_iter().enumerate() {
         let size = DVec3::new(l.width, l.height, l.thickness);
+        stand(&l.mesh, l.position, l.yaw);
         for yaw in [l.yaw, l.yaw + swing(d)] {
             stand(&solid(size, size.with_z(0.0) / 2.0), l.position, yaw);
         }
