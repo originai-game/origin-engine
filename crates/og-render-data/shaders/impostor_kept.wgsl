@@ -20,17 +20,18 @@ fn fs_impostor_behind_prepass(in: ImpostorOut) -> ImpostorPrepass {
 }
 
 // The card's colour where the prepass kept the surface it stands for: that
-// point rebuilt from the view depth along the pixel's ray, and the pixel
-// kept where the card owns it (imp_owned, which the prepass asked of the
-// same point; another surface won the prepass there otherwise). The
+// point rebuilt from the view depth along the line the prepass found it on
+// (imp_ray, which leaves the eye's ray where the eye stands under the
+// card), and the pixel kept where the card owns it (imp_owned, which the
+// prepass asked of the same point; another surface won the prepass there
+// otherwise). The
 // prepass's dither (imp_cut) already chose the covered share: dithering
 // again here, on coverage rebuilt a little apart, would hole what it kept.
 @fragment
 fn fs_impostor_kept(in: ImpostorOut) -> @location(0) vec4<f32> {
   imp_set_level(in.uv01.xy);
   let t = textureLoad(imp_view_depth, vec2<i32>(in.clip.xy)).r;
-  let ortho = frame.view_pos.w > 0.5;
-  let dir = select(normalize(in.world - frame.view_pos.xyz), frame.view_forward.xyz, ortho);
+  let dir = -normalize(imp_ray(in).along);
   let along = dot(in.world - frame.view_pos.xyz, frame.view_forward.xyz);
   let world = in.world + dir * (t - along) / max(dot(dir, frame.view_forward.xyz), 1e-4);
   let own = imp_owned(in, world, IMP_KEPT_GIVE);

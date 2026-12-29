@@ -99,8 +99,16 @@ fn imp_normal(f: u32, at: vec2<f32>) -> vec4<f32> {
   return vec4<f32>(r * n.x + u * n.y + d * n.z, s.a * 2.0 - 1.0);
 }
 
-fn imp_surface(in: ImpostorOut) -> ImpSurface {
-  // The card's point and the eye in the baked model's space.
+// The line a pixel's surface point is looked for on, from the card's point
+// `in.world`: in the baked model's space, and in the world for one unit of it.
+struct ImpRay {
+  ray: vec3<f32>,
+  along: vec3<f32>,
+  // The eye stands under the card's centre.
+  below: bool,
+};
+
+fn imp_ray(in: ImpostorOut) -> ImpRay {
   let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
   // The pixel's own eye ray, not the card centre's (the card's vertex
   // stage faces it to the centre): at a few metres they part by several
@@ -113,18 +121,24 @@ fn imp_surface(in: ImpostorOut) -> ImpSurface {
   let eye = normalize(local_eye);
   let centre_eye = normalize(transpose(m3) * toward_eye(in.centre));
   let turn = imp_view(centre_eye) - centre_eye;
-  var ray = eye;
-  // World displacement for one model unit along this particular ray.
-  var along = toward / length(local_eye);
+  var r = ImpRay(eye, toward / length(local_eye), centre_eye.y < 0.0);
   if (any(turn != vec3<f32>(0.0))) {
-    ray = normalize(eye + turn);
-    along = imp_inverse_transpose(m3) * ray;
+    r.ray = normalize(eye + turn);
+    r.along = imp_inverse_transpose(m3) * r.ray;
   }
+  return r;
+}
+
+fn imp_surface(in: ImpostorOut) -> ImpSurface {
+  // The card's point and the eye in the baked model's space.
+  let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
+  let look = imp_ray(in);
+  let ray = look.ray;
   let dd = imp_depths(transpose(m3) * (in.rest - in.centre) / scatter.impostor.w, ray, in.frames);
   let par01 = vec4<f32>(imp_frame_par(ray, in.frames.x), imp_frame_par(ray, in.frames.y));
-  let uvs = imp_uvs(in.uv01, in.uv2, par01, imp_frame_par(ray, in.frames.z), in.frames, dd, in.weights, centre_eye.y < 0.0);
+  let uvs = imp_uvs(in.uv01, in.uv2, par01, imp_frame_par(ray, in.frames.z), in.frames, dd, in.weights, look.below);
   let c = imp_coverage(uvs.uv01, uvs.uv2, in.frames, uvs.weights);
-  return imp_surface_of(in, c, in.world + along * imp_blended_step(c, dd) * scatter.impostor.w);
+  return imp_surface_of(in, c, in.world + look.along * imp_blended_step(c, dd) * scatter.impostor.w);
 }
 
 // The surface the frames blend where coverage `c` samples them, lit at
