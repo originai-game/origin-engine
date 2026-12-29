@@ -728,6 +728,8 @@ fn stall(w: &mut Work<'_>, a: At, size: DVec3, half: DVec2) {
     let fall = size.y * w.m.range(0.12, 0.2);
     let low = size.y - fall;
     let x = half.x - t;
+    // A style's thicker rails stay under the cloth.
+    let under = w.m.form.push(0.0, 0.5 * t);
     for s in [-1.0, 1.0] {
         for (z, y) in [(front - t / 2.0, low), (-half.y + 0.1, size.y - 0.02)] {
             w.m.beam(
@@ -743,8 +745,8 @@ fn stall(w: &mut Work<'_>, a: At, size: DVec3, half: DVec2) {
         w.m.beam(
             MAIN,
             a,
-            DVec3::new(s * x, size.y - 0.04, -half.y + 0.1),
-            DVec3::new(s * x, low - 0.02, front - t / 2.0),
+            DVec3::new(s * x, size.y - 0.04 - under, -half.y + 0.1),
+            DVec3::new(s * x, low - 0.02 - under, front - t / 2.0),
             DVec2::splat(t * 0.7),
             DVec2::splat(t * 0.7),
         );
@@ -752,14 +754,14 @@ fn stall(w: &mut Work<'_>, a: At, size: DVec3, half: DVec2) {
     }
     w.m.board(
         MAIN,
-        a.go(0.0, low - 0.03, front - t / 2.0),
+        a.go(0.0, low - 0.03 - under, front - t / 2.0),
         2.0 * x,
         t * 0.8,
         t * 0.6,
     );
     w.m.board(
         MAIN,
-        a.go(0.0, size.y - 0.04, -half.y + 0.1),
+        a.go(0.0, size.y - 0.04 - under, -half.y + 0.1),
         2.0 * x,
         t * 0.8,
         t * 0.6,
