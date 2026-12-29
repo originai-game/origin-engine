@@ -5,6 +5,7 @@ use og_anim::cooked::{CookedAnimation, SkinStream};
 use og_anim::{MoveProbe, NONE, Pose, SkeletonAsset, Trs};
 use og_cook::runtime::CookedModel;
 use og_core::glam::{DVec3, Vec3};
+use og_render_data::skin::{shares, skin_point};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 
@@ -73,13 +74,7 @@ pub(super) fn body<'a>(
             let Some(p) = model.primitives.get(stream.primitive) else {
                 return Vec::new();
             };
-            if p.vertices.len() != stream.joints.len()
-                || stream.joints.iter().zip(&stream.weights).any(|(j, w)| {
-                    j.iter()
-                        .zip(w)
-                        .any(|(&joint, &weight)| weight > 0. && joint as usize >= holding.len())
-                })
-            {
+            if p.vertices.len() != stream.joints.len() || p.vertices.len() != stream.weights.len() {
                 return Vec::new();
             }
             let lod = p.lods[0];
@@ -108,11 +103,10 @@ fn body_triangles(stream: &SkinStream, holding: &[bool], indices: &[u32]) -> Vec
         .iter()
         .zip(&stream.weights)
         .map(|(j, w)| {
-            j.iter()
-                .zip(w)
-                .filter_map(|(&joint, &weight)| {
-                    (weight > 0. && holding[joint as usize]).then_some(weight)
-                })
+            shares(j, w, holding.len())
+                .into_iter()
+                .flatten()
+                .filter_map(|(joint, weight)| holding[joint].then_some(weight))
                 .sum()
         })
         .collect();
@@ -147,12 +141,8 @@ fn intersections(
         s.palette_from_model(part.skin, &matrices, &mut palette);
         let base = points.len() as u32;
         for (i, &p) in part.positions.iter().enumerate() {
-            let mut q = Vec3::ZERO;
-            for (&j, &w) in part.stream.joints[i].iter().zip(&part.stream.weights[i]) {
-                if w > 0. {
-                    q += palette[j as usize].transform_point3(p) * w;
-                }
-            }
+            let q = skin_point(p, &part.stream.joints[i], &part.stream.weights[i], &palette)
+                .unwrap_or(p);
             lo = lo.min(q);
             hi = hi.max(q);
             points.push(q.as_dvec3());
@@ -368,8 +358,10 @@ mod tests {
             primitive: 0,
             mesh: 0,
             wear: Wear::Painted,
-            joints: vec![[0, 1, 0, 0]; 7],
-            weights: [vec![[1., 0., 0., 0.]; 4], vec![[0.1, 0.9, 0., 0.]; 3]].concat(),
+            // Out-of-range joints clamp to the last joint (the hand), and
+            // non-unit weight sums must not shrink the body or free the grip.
+            joints: vec![[0, 7, 0, 0]; 7],
+            weights: [vec![[0.5, 0., 0., 0.]; 4], vec![[0.05, 0.45, 0., 0.]; 3]].concat(),
         };
         let triangles = body_triangles(
             &stream,

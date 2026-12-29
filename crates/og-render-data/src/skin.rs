@@ -16,7 +16,7 @@ pub fn valid_bind(bind: Mat4) -> bool {
 /// blend skinning's one rule, which `skinning.wgsl` keeps too. Weights count
 /// for their part of their sum, and a joint past the last is the last. `None`
 /// for a vertex without weights or joints, which stays where it is.
-fn shares(
+pub fn shares(
     joints: &[u16; 4],
     weights: &[f32; 4],
     count: usize,
