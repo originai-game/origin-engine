@@ -85,6 +85,8 @@ mod restore_before_first_use;
 mod scene_preload_in_system;
 #[path = "../scope_restore.rs"]
 mod scope_restore;
+#[path = "../spots.rs"]
+mod spots;
 #[path = "../stream_requests.rs"]
 mod stream_requests;
 #[path = "../stream_shared_textures.rs"]
