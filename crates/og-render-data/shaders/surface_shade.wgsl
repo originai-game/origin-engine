@@ -77,9 +77,17 @@ fn surface_reflection(at: ShadeAt, r: vec3<f32>, roughness: f32, gi: GiSample) -
 // (its normal; an anisotropic surface's bent normal; a leaf's own face),
 // its Fresnel taken at `facet`. `cover` is the fraction shaded by a
 // porous canopy rather than screen horizons, and its premultiplied sky visibility.
-fn surface_gather(at: ShadeAt, around: vec3<f32>, facet: vec3<f32>, roughness: f32, cover: vec2<f32>) -> Gathered {
+// A `matte` surface (surface_matte_drawn) reflects nothing.
+fn surface_gather(at: ShadeAt, around: vec3<f32>, facet: vec3<f32>, roughness: f32, cover: vec2<f32>, matte: bool) -> Gathered {
   let open = surface_open(at, cover);
-  return surface_gather_from(at, open, around, facet, roughness, surface_probes(at, open.ambient_n));
+  return surface_gather_from(at, open, around, facet, roughness, matte, surface_probes(at, open.ambient_n));
+}
+
+// Whether a toon style draws `s` in its bands alone, with no reflection of
+// what stands around it: the ground, what grows on it and any leaf, but where
+// they are wet.
+fn surface_matte_drawn(s: Surface, at: ShadeAt) -> bool {
+  return style_toon() && (at.styled || s.translucency > 0.0) && s.metallic <= 0.0 && s.roughness > 0.5;
 }
 
 // The field's harmonics at a surface for `n`, its normal or its reverse
@@ -128,11 +136,12 @@ fn surface_open(at: ShadeAt, cover: vec2<f32>) -> SurfaceOpen {
 // gather, for the diffuse light along the ambient normal and the
 // reflections' stand-in for the sky): the field's own there, or what a
 // surface reads of it from a table of its own (the grass's light grid).
-fn surface_gather_from(at: ShadeAt, open: SurfaceOpen, around: vec3<f32>, facet: vec3<f32>, roughness: f32, gi: GiSample) -> Gathered {
+fn surface_gather_from(at: ShadeAt, open: SurfaceOpen, around: vec3<f32>, facet: vec3<f32>, roughness: f32, matte: bool, gi: GiSample) -> Gathered {
   var o: Gathered;
   o.occlusion = open.occlusion;
   o.gi = gi;
   o.irradiance = surface_irradiance(at, open.ambient_n, gi);
+  if (matte) { return o; }
   // three.js's getIBLRadiance (r170): the reflection bent towards the
   // normal by roughness squared before the prefiltered map is read (a
   // rough surface reflects around its normal, not the mirror direction;
@@ -201,7 +210,7 @@ fn foliage_gather(s: Surface, at: ShadeAt, facet: vec3f, crown: f32) -> Gathered
   // The opaque depth horizon would count the crown twice; the screen's
   // independent bounce and the author's whole-colour AO still apply.
   let own_sky = f32(s.translucency > 0.0 && crown > 0.0);
-  return surface_gather(at, facet, facet, s.roughness, vec2<f32>(own_sky));
+  return surface_gather(at, facet, facet, s.roughness, vec2<f32>(own_sky), surface_matte_drawn(s, at));
 }
 
 // The camera's depth horizon describes only the front hemisphere. The
@@ -229,7 +238,8 @@ fn surface_ambient_from(s: Surface, at: ShadeAt, facet: vec3<f32>, g: Gathered) 
   let paths = foliage_pigment(s.albedo, s.translucency);
   o.diffuse = g.irradiance * paths.reflected * open_to(g.occlusion.ambient, paths.reflected);
   var rear: vec4f;
-  if (g.share_sides) {
+  // A toon crown or sward is lit as one mass, both its sides by one gather.
+  if (g.share_sides || style_toon()) {
     rear = rear_light(-at.n, g.gi, paths);
   } else {
     rear = rear_diffuse(s, at, paths);
@@ -378,7 +388,7 @@ fn surface_shade(s: Surface, at: ShadeAt, sun: StyleSun, sunlit: f32, emissive: 
 // surface_gather_from).
 fn surface_shade_from(s: Surface, at: ShadeAt, sun: StyleSun, sunlit: f32, emissive: vec3<f32>, intensity: f32, keep: f32, gi: GiSample) -> Shaded {
   let direct = surface_direct(s, at, at.geo, sun.direct, sunlit, 1.0);
-  let g = surface_gather_from(at, surface_open(at, vec2<f32>(0.0)), at.n, at.n, s.roughness, gi);
+  let g = surface_gather_from(at, surface_open(at, vec2<f32>(0.0)), at.n, at.n, s.roughness, surface_matte_drawn(s, at), gi);
   return surface_sum(s, direct, surface_ambient_from(s, at, at.n, g), emissive, intensity, keep * sun.keep);
 }
 

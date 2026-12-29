@@ -334,7 +334,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, step: ShadeStep, reads: Resident
   // screen's occlusion: what stands on the ground darkens it round its foot.
   let at = ShadeAt(p, n, n_lit, v, clip, true, true, true);
   let direct = surface_direct(s, at, n_shadow, sun.direct, n_dot_l * shadow, 1.0);
-  let gathered = surface_gather(at, n, n, s.roughness, cover.blades);
+  let gathered = surface_gather(at, n, n, s.roughness, cover.blades, surface_matte_drawn(s, at));
   var around = surface_ambient_from(s, at, n, gathered);
   around.diffuse *= mix(cover.sky_tint, vec3f(1.0), around.gi.w);
   let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));
