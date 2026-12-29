@@ -417,7 +417,7 @@ fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> PrepassTarg
   if ((u32(material.flags.w) & 8u) == 0u) {
     width = style_line_width(width, in.world, true);
   }
-  o.outline = outline_bytes(material.outline.rgb, width, in.object, true);
+  o.outline = outline_bytes(u32(material.outline.x), width, in.object, true);
   if (OG_SEAM && scatter.tint.w > 0.0 && width <= 0.0) {
     o.outline = seam_bytes(scatter.tint.z, scatter.tint.w, in.object, true, join_bits(scatter.moved.w));
   }

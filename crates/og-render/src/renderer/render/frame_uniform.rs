@@ -180,15 +180,12 @@ impl Renderer {
                 f32::from(u8::from(scene.look.stylise.material.toon)),
                 scene.look.stylise.material.outline_near_cap.clamp(1.0, 4.0),
             ],
-            style_line: {
-                let m = &scene.look.stylise.material;
-                [
-                    m.outline_color[0],
-                    m.outline_color[1],
-                    m.outline_color[2],
-                    m.outline_width.clamp(0.0, 31.0),
-                ]
-            },
+            style_line: [
+                0.0,
+                0.0,
+                0.0,
+                scene.look.stylise.material.outline_width.clamp(0.0, 31.0),
+            ],
             view_right: Vec3::from_slice(&cam.axes().0).extend(1.0).to_array(),
             view_up: cam.axes().1,
             material_surface: scene.look.stylise.material.surface_uniform(),

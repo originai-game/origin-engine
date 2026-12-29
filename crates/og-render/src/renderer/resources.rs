@@ -76,6 +76,8 @@ pub(crate) struct GpuMaterial {
     /// Its outline's width in pixels (0: none), before the style's
     /// distance scaling.
     pub(crate) outline_width: f32,
+    /// Its outline's colour (linear).
+    pub(crate) outline_color: [f32; 3],
     /// Uses toon, rim, flash or dissolve.
     pub(crate) effects: bool,
     /// The lit features it draws with (`Features::of_material`).

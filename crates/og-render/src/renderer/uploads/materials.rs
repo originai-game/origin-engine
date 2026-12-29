@@ -73,6 +73,7 @@ impl Renderer {
             material::NormalEncoding::of(g.format, g.normal_ra)
         });
         let mut uniform: MaterialUniform = material::uniform(m, normal_encoding);
+        uniform.outline[0] = crate::post::line_colors::material_row(index) as f32;
         if relief.is_some() {
             [uniform.uv[9][2], uniform.uv[9][3]] = m.relief();
         }

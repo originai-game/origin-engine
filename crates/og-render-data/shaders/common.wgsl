@@ -84,7 +84,7 @@ fn oct_decode(e: vec2<f32>) -> vec3<f32> {
 }
 
 // The outline target's bytes of an object without a line of its own, whose
-// foot blends into the ground (seam_ground.wgsl): in place of the colour no
+// foot blends into the ground (seam_ground.wgsl): in place of the line no
 // pass reads at width 0, the band's `reach` (metres, to 2, finer when
 // narrow) in the top 6 bits and its `strength` in the next 4, then the
 // clump bit (lighting.wgsl `outline_bytes`) and `join_bits`.

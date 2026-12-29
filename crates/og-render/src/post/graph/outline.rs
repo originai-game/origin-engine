@@ -1,14 +1,17 @@
 //! The outlines: the thin one over the object ids, and the wide one's
-//! jump flood (its seed, its jumps and the stroke over the field).
+//! jump flood (its seed, its jumps and the stroke over the field). What
+//! strokes has the lines' colours in the depth pyramid's slot.
 
 use super::*;
 
 pub(super) fn groups(cx: &BindCx, pass: FramePass) -> Option<Pair> {
     let black = &cx.passes.black;
+    let colors = &cx.passes.line_colors.view;
     Some(match pass {
-        FramePass::Outline => {
-            cx.pair(|_| cx.fx(cx.view(cx.targets.lit), cx.view(GraphTarget::OutlineId)))
-        }
+        FramePass::Outline => cx.pair(|_| {
+            let ids = cx.view(GraphTarget::OutlineId);
+            cx.fx_ao(cx.view(cx.targets.lit), cx.depth(), colors, ids)
+        }),
         FramePass::OutlineSeed => cx.pair(|_| cx.fx(black, cx.view(GraphTarget::OutlineId))),
         // The flood's field in the depth's slot (unfilterable).
         FramePass::OutlineJump(i) => {
@@ -16,9 +19,10 @@ pub(super) fn groups(cx: &BindCx, pass: FramePass) -> Option<Pair> {
             cx.pair(|_| cx.fx_depth(black, cx.view(read), black))
         }
         FramePass::OutlineWide => cx.pair(|_| {
-            cx.fx_depth(
+            cx.fx_ao(
                 cx.view(GraphTarget::HdrOutline),
                 cx.view(GraphTarget::OutlineJfaA),
+                colors,
                 black,
             )
         }),

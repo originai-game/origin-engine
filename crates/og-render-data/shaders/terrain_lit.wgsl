@@ -372,7 +372,7 @@ fn terrain_prepass_out(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, n_geo: vec3<
   // The style's outline round the ground as one clump (id 0, the grass's):
   // where it ends against the sky or stands before an object, never along
   // its own folds, which at a grazing angle are a depth step every pixel.
-  o.outline = outline_bytes(frame.style_line.rgb, style_line_width(frame.style_line.w, p, false), 0u, true);
+  o.outline = outline_bytes(1u, style_line_width(frame.style_line.w, p, false), 0u, true);
   return o;
 }
 

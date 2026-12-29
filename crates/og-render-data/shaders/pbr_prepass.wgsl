@@ -181,7 +181,7 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
   if ((u32(material.flags.w) & 8u) == 0u) {
     width = style_line_width(width, in.world_pos, false);
   }
-  o.outline = outline_bytes(material.outline.rgb, width, in.object & 255u, false);
+  o.outline = outline_bytes(u32(material.outline.x), width, in.object & 255u, false);
   // How its foot blends into the ground: its share (`outline_object`) of the
   // material's width. In those bits a thing with its own weather
   // (`worn_prepass`, the tangent's w past 2) holds its snow.

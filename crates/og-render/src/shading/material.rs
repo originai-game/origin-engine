@@ -31,7 +31,8 @@ pub(crate) struct MaterialUniform {
     pub flash: [f32; 4],
     /// rgb: dissolve edge colour, w: noise scale (negative: the dissolve map).
     pub dissolve: [f32; 4],
-    /// rgb: outline colour, w: outline width in pixels.
+    /// x: the row of its line's colour (`post/line_colors.rs`, set with the
+    /// material's index), w: outline width in pixels.
     pub outline: [f32; 4],
     /// x: clearcoat, y: clearcoat roughness, z: leaf translucency, w: optical depth scale.
     pub coat: [f32; 4],
@@ -253,12 +254,7 @@ pub(crate) fn uniform(m: &StandardMaterial, normal_encoding: NormalEncoding) -> 
                 m.dissolveScale.max(1e-3)
             },
         ],
-        outline: [
-            m.outlineColor.x,
-            m.outlineColor.y,
-            m.outlineColor.z,
-            m.outlineWidth.clamp(0.0, 31.0),
-        ],
+        outline: [0.0, 0.0, 0.0, m.outlineWidth.clamp(0.0, 31.0)],
         coat: [
             m.clearcoat.clamp(0.0, 1.0),
             m.clearcoatRoughness.clamp(0.0, 1.0),

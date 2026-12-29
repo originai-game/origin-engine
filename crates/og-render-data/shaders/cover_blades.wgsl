@@ -487,6 +487,6 @@ fn fs_prepass(in: GrassPrepassIn, @builtin(front_facing) front: bool) -> Prepass
   o.depth = vec4<f32>(view_depth_of(in.world), leaf, 0.0, 1.0);
   // No line of its own; a clump with the ground (id 0), so a line filter
   // draws no blade against it.
-  o.outline = outline_bytes(vec3<f32>(0.0), 0.0, 0u, true);
+  o.outline = outline_bytes(0u, 0.0, 0u, true);
   return o;
 }
