@@ -222,6 +222,8 @@ A character or animal without bones, as mesh generators make them, needs no comm
 og process skeleton source.glb --out rigged.glb
 ```
 
+Import `source.glb`, not `rigged.glb`: only an import fits the weights to the clips it names, and without that a walk or run can stretch them more than ten times over. A `rigged.glb` imported all the same needs `relaxSkin: true` beside its `animation`.
+
 For a rigid mesh or one that already has a skeleton:
 
 ```sh
