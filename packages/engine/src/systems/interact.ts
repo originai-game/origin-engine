@@ -1,7 +1,8 @@
 // og.systems.interact (IDL `interact`): an og.Interactor focuses one
 // og.Interactable among og.play.candidates by its own rule, uses it on a
 // press of its action (og.input.consume) or once the action has been held on
-// it for its holdTicks, and reports og.Interacted. Using an og.Door flips it,
+// it for its holdTicks, and reports og.Interacted. Using an og.Door flips it
+// (its leaf turns by `swing`, slides by `slide`),
 // an og.Toggle flips, an og.Grab is picked up and the next press throws it,
 // and an Interactable with `smartTag` toggles a smart-object slot claim.
 // Entities are enumerated via `og.play.entitiesWith` (no 1024 cap).
@@ -11,6 +12,7 @@
 
 import type { Entity, World } from "@origingame/engine";
 import { calls, defineSystem, BUILTINS, type SystemToken, type Token } from "../runtime.ts";
+import { sincos } from "../math.ts";
 import { rotate } from "./cameras.ts";
 
 const T = BUILTINS as unknown as Record<string, Token>;
@@ -55,6 +57,10 @@ interface DoorValue {
   toggle: Entity;
   mesh: number;
   link: number;
+  swing: number;
+  slide: number;
+  leafTicks: number;
+  ajar: number;
   linkOpen: boolean;
   linked: boolean;
 }
@@ -225,6 +231,23 @@ function stepInteractor(world: World, who: Entity): void {
   }
 }
 
+/** Moves a door's leaf a tick's share toward `open`: about its own +y by `swing`, along its own +z by `slide`. */
+function moveLeaf(world: World, e: Entity, d: DoorValue, open: boolean): void {
+  const left = (open ? 1 : 0) - d.ajar;
+  if (left === 0 || (d.swing === 0 && d.slide === 0)) return;
+  const pose = get<TransformValue>(world, e, Transform);
+  if (!pose) return;
+  const most = 1 / d.leafTicks;
+  // The last share lands on it whole.
+  const ajar = Math.abs(left) <= most * 1.0001 ? (open ? 1 : 0) : d.ajar + (left > 0 ? most : -most);
+  const [s, c] = sincos(((ajar - d.ajar) * d.swing) / 2);
+  const q = pose.quaternion;
+  const quaternion = { x: q.x * c - q.z * s, y: q.y * c + q.w * s, z: q.z * c + q.x * s, w: q.w * c - q.y * s };
+  const position = add(pose.position, rotate(q, { x: 0, y: 0, z: (ajar - d.ajar) * d.slide }));
+  set(world, e, Transform, { position, quaternion });
+  set(world, e, Door, { ajar });
+}
+
 /** og.interact: each interactor in entity order, then plates, then doors and their links (unbounded). */
 export const interactStep = defineSystem(
   "og.interact",
@@ -249,6 +272,7 @@ export const interactStep = defineSystem(
       const push = d.mesh !== 0 && (!d.linked || open !== d.linkOpen);
       if (push) must(calls.nav.setLinkOpen(world as unknown as W, d.mesh, d.link, open));
       if (open !== d.open || push) set(world, e, Door, push ? { open, linkOpen: open, linked: true } : { open });
+      moveLeaf(world, e, d, open);
     }
   },
 );
