@@ -97,6 +97,76 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Finen
                 0.92 - 0.18 * face + 0.13 * fine,
             );
         }
+        SurfacePattern::Boards => {
+            // Each board is a cut of its own: its grain starts elsewhere, it
+            // is lighter or darker than the next, and it ends at a joint of
+            // its own along the run.
+            const BOARDS: f32 = 6.;
+            let col = BOARDS * u;
+            let board = col.floor().rem_euclid(BOARDS);
+            let own = |key| {
+                let n = BOARDS as u32;
+                noise(key, (board + 0.5) / BOARDS, 0.5 / BOARDS, n, n)
+            };
+            let along = v + own(97);
+            let across = col - col.floor();
+            let cut = u / 3. + 0.37 * board;
+            let ring = wave(5. * (across + 0.3 * noise(98, cut, v, 3, 2)) + 3. * own(99));
+            let late = smoothstep(0.2, 1., ring);
+            let fibre = noise(72, cut, v, 118, 6);
+            let gap = |t: f32, wide: f32| 1. - smoothstep(0.4 * wide, wide, centre(t).abs());
+            let open = gap(col, 0.022 + 0.02 * age).max(gap(along, 0.0016));
+            let worn = age * smoothstep(0., 0.5, drift + 0.4 * fibre);
+            let value = 1. + 0.55 * own(100) - 0.2 * late + 0.3 * fibre + 0.2 * worn;
+            let value = value * (1. - 0.8 * open);
+            return matte(
+                (0.72 + 0.1 * own(101) - 0.05 * late + 0.1 * fibre) * (1. - open),
+                [
+                    value,
+                    value * (1. - 0.05 * late),
+                    value * (0.95 + 0.2 * worn),
+                ],
+                0.62 + 0.14 * fibre + 0.16 * worn + 0.3 * open,
+            );
+        }
+        SurfacePattern::Tiles => {
+            // A course rises from under the one above to its lower edge, so
+            // it stands proud of the next and shades it.
+            const TILES: f32 = 8.;
+            let row = TILES * v;
+            let course = row.floor();
+            let col = TILES * u + 0.5 * course.rem_euclid(2.);
+            let own = |key| {
+                let n = TILES as u32;
+                noise(
+                    key,
+                    (col.floor() + 0.5) / TILES,
+                    (course + 0.5) / TILES,
+                    n,
+                    n,
+                )
+            };
+            // No two hang quite level.
+            let down = row - course + 0.07 * own(102) + 0.01 * fine;
+            let lip = 1. - smoothstep(0.9, 0.94, down);
+            let shade = 1. - smoothstep(0., 0.16, down);
+            let gap = 1. - smoothstep(0.012, 0.035, centre(col) + 0.004 * fine);
+            let face = lip * (1. - gap);
+            let aside = col - col.floor() - 0.5;
+            let bow = 1. - 4. * aside * aside;
+            let grown = age * smoothstep(0.1, 0.5, drift + 0.6 * noise(103, x, y, 29, 31));
+            let clay = 1. + 0.75 * own(104) + 0.2 * drift + 0.22 * fine;
+            let value = clay * (0.3 + 0.7 * face) * (1. - 0.4 * shade) * (1. - 0.35 * grown);
+            return matte(
+                face * (0.3 + 0.5 * down + 0.08 * bow + 0.08 * own(105)) + 0.03 * fine,
+                [
+                    value * (1. - 0.2 * grown),
+                    value * (1. + 0.12 * grown),
+                    value,
+                ],
+                0.82 + 0.1 * fine + 0.1 * grown,
+            );
+        }
         SurfacePattern::Metal => {
             let brush = noise(75, u, v, 3, 179);
             let pit = smoothstep(0.21, 0.55, noise(76, x, y, 37, 37) + 0.4 * fine);

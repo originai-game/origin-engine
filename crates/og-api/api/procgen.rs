@@ -4627,6 +4627,10 @@ pub enum SurfacePattern {
     moss,
     /// Trowelled lime render: shallow hollows, float strokes and fine sand, hairline cracks with exposure. A repeat of 2 to 3 metres with a relief of a few millimetres is a wall's.
     plaster,
+    /// Six sawn boards side by side along v, each its own grain and tone, open joints between them and where they end: a floor's, at a repeat of 1.2 by 2.4 metres.
+    boards,
+    /// Eight courses of eight lapped tiles, slates or shingles, hanging down v: a roof's, at a repeat of about 1.6 metres.
+    tiles,
 }
 
 /// Absolute metres, including WorldOrigin. Keep both points in double precision until subtraction.
