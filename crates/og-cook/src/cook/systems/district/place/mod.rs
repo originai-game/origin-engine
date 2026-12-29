@@ -19,7 +19,7 @@ mod kit;
 mod spawns;
 mod uses;
 
-use super::buildings::{Raiser, model_glb};
+use super::buildings::{Raiser, leaves, model_glb, swing};
 use super::parse::Material;
 use super::*;
 use crate::cook::source_schemas::desc::Desc;
@@ -203,20 +203,6 @@ fn inside(poly: &[DVec2], p: DVec2, clear: f64) -> bool {
         }
     }
     odd
-}
-
-/// Its doors' leaves, each with its door, in the order [`Raiser`] stands
-/// and links them.
-fn leaves(made: &b::Built) -> Vec<(&b::Door, &b::Leaf)> {
-    (made.doors.iter())
-        .filter_map(|d| Some((d, d.leaf.as_ref()?)))
-        .collect()
-}
-
-/// How far a door's leaf turns as it opens: an outer one into the building,
-/// an inner one into its second room.
-fn swing(d: &b::Door) -> f64 {
-    if d.rooms[1] == b::OUTSIDE { 1.5 } else { -1.5 }
 }
 
 /// The pieces that are things of the kit; an opening's names none.
@@ -459,14 +445,14 @@ pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result
     let id = format!("{rel}#building");
     let (mut entity, _) = raiser.entity(&desc, &made, &id, &house, at, "it")?;
 
-    // Its doors stand open, are on its navmesh and turn as they are used.
+    // Its doors stand open, and are on its navmesh, whatever else it is
+    // baked in.
     let children = entity["children"].as_array_mut().expect("its parts");
     let swung = (children.iter_mut())
         .filter_map(|c| c["components"].get_mut("og.Door"))
         .map(|door| door.as_object_mut().expect("a door"));
-    for (door, (d, _)) in swung.zip(leaves(&made)) {
+    for door in swung {
         door.insert("open".into(), json!(true));
-        door.insert("swing".into(), json!(swing(d)));
         door.insert("mesh".into(), json!({"$ogRef": format!("{rel}#nav")}));
     }
 

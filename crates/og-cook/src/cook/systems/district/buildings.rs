@@ -578,16 +578,11 @@ impl<'a> Raiser<'a> {
         let collision_id = format!("{id}#collision");
         self.models
             .push((collision_id.clone(), collision_glb(&collision)?));
-        // Each door with a leaf an entity the game swings: an og.Door with
-        // its navmesh link (the bake seals the doorway with the leaf and
-        // links its sides), used through og.Interactable, its box
-        // kinematic.
-        for (j, l) in made
-            .doors
-            .iter()
-            .filter_map(|d| d.leaf.as_ref())
-            .enumerate()
-        {
+        // Each door with a leaf an og.Door that turns, with its navmesh link
+        // (the bake seals the doorway with the leaf, links its sides and
+        // names itself as the door's `mesh`), used through og.Interactable,
+        // its box kinematic.
+        for (j, (d, l)) in leaves(made).into_iter().enumerate() {
             let look = self.library.draw("leaf", desc.seed, whose)?;
             let model = self.leaf_model(&look, &l.mesh, depth)?;
             self.link += 1;
@@ -607,7 +602,7 @@ impl<'a> Raiser<'a> {
                         "offset": [l.width / 2.0, l.height / 2.0, 0.0],
                     },
                     "og.Interactable": {},
-                    "og.Door": {"link": self.link},
+                    "og.Door": {"link": self.link, "swing": swing(d)},
                 },
             }));
         }
@@ -654,6 +649,20 @@ impl<'a> Raiser<'a> {
         }
         Ok(model)
     }
+}
+
+/// Its doors' leaves, each with its door, in the order [`Raiser`] stands
+/// and links them.
+pub(super) fn leaves(made: &b::Built) -> Vec<(&b::Door, &b::Leaf)> {
+    (made.doors.iter())
+        .filter_map(|d| Some((d, d.leaf.as_ref()?)))
+        .collect()
+}
+
+/// How far a door's leaf turns as it opens: an outer one into the building,
+/// an inner one into its second room.
+pub(super) fn swing(d: &b::Door) -> f64 {
+    if d.rooms[1] == b::OUTSIDE { 1.5 } else { -1.5 }
 }
 
 /// The furnishing groups `made` has no place for, as a warning.
