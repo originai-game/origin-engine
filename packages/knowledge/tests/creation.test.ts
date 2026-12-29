@@ -21,16 +21,23 @@ test("creation offers the lookless engine default and only explicit style words 
   expect(doc.options).not.toHaveProperty("ui");
   for (const choices of Object.values(doc.defaults.byForm)) expect(choices.look).toBeUndefined();
 
-  for (const [words, look] of [["low poly", "low-poly"], ["toy", "low-poly"], ["低模赛车", "low-poly"], ["comic", "cartoon"], ["漫画射击", "cartoon"], ["卡通", "cartoon"], ["霓虹", "neon"], ["anime", "anime"], ["二次元冒险", "anime"]]) {
+  for (const [words, look] of [["cinematic", "cinematic"], ["电影感", "cinematic"], ["写实户外", "realistic-outdoor"], ["photorealistic interior", "realistic-indoor"]]) {
     expect(resolveCreationChoices(words!, { form: "3d" })).toMatchObject({ form: "3d", look });
   }
-  expect(resolveCreationChoices("像素冒险", { form: "2d" }).look).toBe("pixel");
-  expect(resolveCreationChoices("pixel adventure")).toMatchObject({ form: "2d", look: "pixel" });
-  expect(resolveCreationChoices("cartoon platformer", { form: "2d" }).look).toBe("cartoon");
-  expect(resolveCreationChoices("", { look: "pixel" })).toMatchObject({ form: "2d", look: "pixel" });
-  expect(resolveCreationChoices("pixel interactive film")).toMatchObject({ genre: "interactive-film", form: "2d", look: "pixel" });
-  expect(resolveCreationChoices("", { genre: "interactive-film", look: "anime" })).toMatchObject({ genre: "interactive-film", form: "3d", look: "anime" });
-  expect(() => resolveCreationChoices("", { genre: "interactive-film", form: "3d", look: "pixel" })).toThrow("does not draw 3d");
+  expect(resolveCreationChoices("", { look: "cinematic" })).toMatchObject({ form: "3d", look: "cinematic" });
+  expect(resolveCreationChoices("", { genre: "interactive-film", look: "cinematic" })).toMatchObject({ genre: "interactive-film", form: "3d", look: "cinematic" });
+  // A style without a preset still makes a game, in the engine's own rendering; pixel art is 2D unless the form or view is named.
+  for (const [words, form] of [["pixel adventure", "2d"], ["像素冒险", "2d"], ["a 16-bit role-playing game", "2d"], ["low poly racing", "3d"], ["低模赛车", "3d"], ["二次元冒险", "3d"]]) {
+    const choices = resolveCreationChoices(words!);
+    expect([words, choices.form, choices.look]).toEqual([words, form, undefined]);
+  }
+  expect(resolveCreationChoices("pixel adventure", { form: "3d" }).form).toBe("3d");
+  // A name that is no preset is refused with what there is, `none` among it.
+  for (const form of ["2d", "3d"] as const) {
+    expect(() => resolveCreationChoices("", { form, look: "pixel" })).toThrow("no look preset 'pixel'; pick one of none, realistic-outdoor, realistic-indoor, cinematic");
+  }
+  expect(() => resolveCreationChoices("", { form: "2d", look: "cinematic" })).toThrow("does not draw 2d (side-2d); it draws third-person-3d, first-person-3d, isometric-2.5d. For side-2d pick one of none");
+  expect(() => resolveCreationChoices("", { genre: "interactive-film", form: "2d", look: "cinematic" })).toThrow("does not draw 2d");
 
   const pointers = genrePointers("puzzle-match");
   expect(pointers.genre).toBe("puzzle-match");

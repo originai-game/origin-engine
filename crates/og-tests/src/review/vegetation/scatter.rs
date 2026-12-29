@@ -172,13 +172,13 @@ pub fn winter(g: &mut GfxScene) -> Result<(), String> {
     Ok(())
 }
 
-/// `vegetation-scatter@toon`: the scatter under the anime cel look's
+/// `vegetation-scatter@toon`: the scatter under a cel look's
 /// `MaterialStyle` (two bands, a cool shadow tint, a 2.5 px line outside
 /// the shape), at the wood's edge: the leaves, the cards beyond and the
 /// meadow take the look's bands and its line as masses, as its meshes do.
 pub fn toon(g: &mut GfxScene) -> Result<(), String> {
     let scene = &mut g.scene;
-    // templates/looks/anime-cel-3d.ts, its colours linear.
+    // The colours are linear.
     scene.look.stylise.material = MaterialStyle {
         toon: true,
         shadow_tint: [0.0232, 0.0296, 0.117],

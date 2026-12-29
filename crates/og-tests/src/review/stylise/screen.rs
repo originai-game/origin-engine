@@ -35,11 +35,11 @@ fn dusk_palette() -> Palette {
     }
 }
 
-/// The frame quantized on a pixel grid, as the pixel look draws: the toon
+/// The frame quantized on a pixel grid, as a pixel-art look draws: the toon
 /// market corner on a 240-row grid scaled up by whole numbers and snapped
 /// (`PixelScale`), every pixel the nearest of a 16-colour dusk palette
 /// (the palette's OKLab LUT) through a blue-noise dither. Exposure and tone
-/// are the pixel look's (`templates/looks/pixel.ts`: `autoExposure` false,
+/// are such a look's (`autoExposure` false,
 /// which og-runtime draws as a manual exposure of 0 EV, and `toneMapping`
 /// none), so the palette is matched against the scene's linear colours.
 pub(super) fn quantize(g: &mut GfxScene) -> Result<(), String> {

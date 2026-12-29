@@ -26,7 +26,6 @@ export default defineProject({
     form: "2d",
     genre: "platformer",
     view: "side-2d",
-    look: "pixel",
     platform: "desktop",
     input: "keyboard-mouse",
     players: "single",

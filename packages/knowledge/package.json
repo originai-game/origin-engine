@@ -22,7 +22,6 @@
     "rules",
     "knowledge.json",
     "scripts",
-    "previews",
     "presets"
   ],
   "scripts": {

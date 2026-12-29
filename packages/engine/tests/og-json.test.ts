@@ -509,7 +509,7 @@ gpuTest("og render keeps the exposure history when a clip starts mid-shot", () =
 
 gpuTest("og render records its whole frame grid through New game's snapshot rewind", () => {
   const project = join(root, "render-rewind");
-  const made = og("create", project, "--form", "2d", "--look", "pixel", "--no-prompt");
+  const made = og("create", project, "--form", "2d", "--no-prompt");
   expect(made.code, made.stderr).toBe(0);
   // What the game prints stays out of the frames' stream.
   const main = join(project, "src", "main.ts");

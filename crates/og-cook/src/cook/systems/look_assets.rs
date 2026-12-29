@@ -3,32 +3,8 @@
 /// the knowledge package's catalogue (`packages/knowledge/looks/catalogue.json`).
 pub const PRESETS: &[(&str, &str)] = &[
     (
-        "anime",
-        include_str!("../../../../../templates/looks/anime.ts"),
-    ),
-    (
-        "cartoon",
-        include_str!("../../../../../templates/looks/cartoon.ts"),
-    ),
-    (
         "cinematic",
         include_str!("../../../../../templates/looks/cinematic.ts"),
-    ),
-    (
-        "ink-comic",
-        include_str!("../../../../../templates/looks/ink-comic.ts"),
-    ),
-    (
-        "low-poly",
-        include_str!("../../../../../templates/looks/low-poly.ts"),
-    ),
-    (
-        "neon",
-        include_str!("../../../../../templates/looks/neon.ts"),
-    ),
-    (
-        "pixel",
-        include_str!("../../../../../templates/looks/pixel.ts"),
     ),
     (
         "realistic-indoor",
@@ -37,14 +13,6 @@ pub const PRESETS: &[(&str, &str)] = &[
     (
         "realistic-outdoor",
         include_str!("../../../../../templates/looks/realistic-outdoor.ts"),
-    ),
-    (
-        "retro-handheld",
-        include_str!("../../../../../templates/looks/retro-handheld.ts"),
-    ),
-    (
-        "watercolor",
-        include_str!("../../../../../templates/looks/watercolor.ts"),
     ),
 ];
 
@@ -96,22 +64,13 @@ pub const MOOD_LAYERS: &[(&str, Option<&str>, &str)] = &[
 /// The engine's built-in look assets, by bundle id: the canvas textures a
 /// look names in `Stylise.paintCanvas` and the palettes it names in
 /// `Stylise.palette`, made by `templates/looks/assets/generate.ts` (CC0)
-/// and compiled into the cook. A look writes `"@canvas/paper"` or
-/// `"@canvas/paper.png"`; a game that names one has it cooked into its
+/// and compiled into the cook. A look writes `"@canvas/linen.png"`; a game that names one has it cooked into its
 /// bundle under the id, where `og.load.texture`/`og.load.palette` find it
 /// too.
 pub static BUILTINS: &[(&str, &[u8])] = &[
     (
         "@canvas/linen.png",
         include_bytes!("../../../../../templates/looks/assets/canvas/linen.png"),
-    ),
-    (
-        "@canvas/paper.png",
-        include_bytes!("../../../../../templates/looks/assets/canvas/paper.png"),
-    ),
-    (
-        "@canvas/watercolor.png",
-        include_bytes!("../../../../../templates/looks/assets/canvas/watercolor.png"),
     ),
     (
         "@palettes/1bit-bright.hex",
@@ -144,32 +103,6 @@ pub static BUILTINS: &[(&str, &[u8])] = &[
     (
         "@palettes/dusk16.hex",
         include_bytes!("../../../../../templates/looks/assets/palettes/dusk16.hex"),
-    ),
-    (
-        "@palettes/handheld4-bright.hex",
-        include_bytes!("../../../../../templates/looks/assets/palettes/handheld4-bright.hex"),
-    ),
-    (
-        "@palettes/handheld4-cold.hex",
-        include_bytes!("../../../../../templates/looks/assets/palettes/handheld4-cold.hex"),
-    ),
-    (
-        "@palettes/handheld4-dark.hex",
-        include_bytes!("../../../../../templates/looks/assets/palettes/handheld4-dark.hex"),
-    ),
-    (
-        "@palettes/handheld4-high-contrast.hex",
-        include_bytes!(
-            "../../../../../templates/looks/assets/palettes/handheld4-high-contrast.hex"
-        ),
-    ),
-    (
-        "@palettes/handheld4-warm.hex",
-        include_bytes!("../../../../../templates/looks/assets/palettes/handheld4-warm.hex"),
-    ),
-    (
-        "@palettes/handheld4.hex",
-        include_bytes!("../../../../../templates/looks/assets/palettes/handheld4.hex"),
     ),
     (
         "@palettes/lcd2.hex",

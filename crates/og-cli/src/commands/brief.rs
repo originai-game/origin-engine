@@ -34,7 +34,7 @@ pub struct BriefReq {
     /// Premise line for `"audio"` briefs.
     #[serde(default)]
     pub premise: Option<String>,
-    /// Look preset slug (e.g. `"pixel"`, `"anime"`) instead of a project look.
+    /// Look preset slug (e.g. `"cinematic"`) instead of a project look.
     #[serde(default)]
     pub look: Option<String>,
     /// Variant of the `--look` preset.

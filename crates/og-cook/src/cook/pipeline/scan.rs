@@ -75,7 +75,7 @@ pub(crate) fn scan_with(
             .map_err(|e| CookError(format!("{}: {e}", assets_dir.display())))?;
     }
     // The engine's built-in assets the looks name join the bundle under
-    // their reserved ids (`@canvas/paper.png`, etc.), once each.
+    // their reserved ids (`@canvas/linen.png`, etc.), once each.
     let mut builtins: BTreeMap<String, std::borrow::Cow<'static, [u8]>> = BTreeMap::new();
     for look in looks.values() {
         for (id, bytes) in look::builtin_files(look) {

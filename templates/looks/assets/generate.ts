@@ -2,12 +2,10 @@
 // look as "@canvas/<name>" and "@palettes/<name>"), made by this script and
 // committed with its output: `bun templates/looks/assets/generate.ts`.
 //
-//   canvas/paper.png       a fine, light paper grain with scattered fibres
-//   canvas/linen.png       a rough woven canvas, threads over and under
-//   canvas/watercolor.png  cold-pressed watercolour paper: soft bumps, pits
-//   palettes/*.hex         the palettes, one rrggbb a line
+//   canvas/linen.png  a rough woven canvas, threads over and under
+//   palettes/*.hex    the palettes, one rrggbb a line
 //
-// Every texture is 256 x 256 grey, tileable (each noise wraps at the tile's
+// The canvas is 256 x 256 grey, tileable (each noise wraps at the tile's
 // edge) and made from integer hashes of fixed seeds, so a run writes the same
 // bytes. The paint pass reads the red channel as the grain
 // (stylise.wgsl `paint`): light means no change, darker darkens the frame by
@@ -113,33 +111,6 @@ function image(f: (x: number, y: number) => number): Uint8Array {
   return out;
 }
 
-/** Short fibres laid into `img`, wrapping: each a few pixels darker or lighter. */
-function fibres(img: Uint8Array, count: number, seed: number, strength: number) {
-  for (let i = 0; i < count; i++) {
-    const x0 = hash(i, 1, seed) * SIZE;
-    const y0 = hash(i, 2, seed) * SIZE;
-    const angle = hash(i, 3, seed) * Math.PI;
-    const length = 6 + hash(i, 4, seed) * 22;
-    const shade = (hash(i, 5, seed) < 0.6 ? -1 : 1) * strength * (0.5 + hash(i, 6, seed) * 0.5);
-    const bend = (hash(i, 7, seed) - 0.5) * 0.08;
-    for (let s = 0; s < length; s += 0.5) {
-      const a = angle + bend * s;
-      const x = Math.floor(wrap(x0 + Math.cos(a) * s, SIZE));
-      const y = Math.floor(wrap(y0 + Math.sin(a) * s, SIZE));
-      const k = y * SIZE + x;
-      img[k] = Math.max(0, Math.min(255, img[k]! + shade * 0.5));
-    }
-  }
-}
-
-// A light paper: soft cloudiness, a fine tooth and fibres.
-const paper = image((x, y) => {
-  const cloud = fbm(x, y, 4, 4, 11);
-  const tooth = valueNoise(x, y, 128, 12) * 0.6 + hash(x, y, 13) * 0.4;
-  return 236 + (cloud - 0.5) * 22 + (tooth - 0.5) * 16;
-});
-fibres(paper, 420, 14, 14);
-
 // A rough linen canvas: a plain weave of threads every 4 px, each passing
 // over one crossing and under the next (so it rises and dips along its
 // length), of its own thickness and shade, wobbling a little, with slubs
@@ -166,23 +137,10 @@ const linen = image((x0, y0) => {
   return 160 + top * 72 + (tooth - 0.5) * 36 + (hash(x0, y0, 26) - 0.5) * 10;
 });
 
-// Cold-pressed watercolour paper: soft bumps a dozen pixels across, shallow
-// pits between them, a fine tooth.
-const watercolor = image((x, y) => {
-  const bumps = fbm(x, y, 16, 3, 31);
-  const pits = Math.max(0, 0.42 - fbm(x, y, 24, 2, 32)) * 2.2;
-  const tooth = hash(x, y, 33);
-  return 238 + (bumps - 0.5) * 34 - pits * 40 + (tooth - 0.5) * 8;
-});
-
 const palettes: Record<string, { about: string; colors: string[] }> = {
   lcd2: {
     about: "Two greens of an early monochrome LCD: the dark ink and the lit glass.",
     colors: ["1f3320", "a9c27a"],
-  },
-  handheld4: {
-    about: "Four greens of a green-screen handheld, darkest to lightest.",
-    colors: ["14261b", "3d6234", "84a440", "c9da8f"],
   },
   dusk16: {
     about: "Sixteen colours of a dusk: near-black through purples and oranges to cream, and a cool sea ramp.",
@@ -212,27 +170,7 @@ const palettes: Record<string, { about: string; colors: string[] }> = {
     about: "One bit: black and white.",
     colors: ["000000", "ffffff"],
   },
-  // Mood ramps for games using the handheld4 and 1bit palettes.
-  "handheld4-bright": {
-    about: "Four handheld greens in a bright mood: a lifted lime ramp, darkest to lightest.",
-    colors: ["1f3a1a", "4f8a2e", "a8cf45", "eef7b0"],
-  },
-  "handheld4-dark": {
-    about: "Four handheld greens in a dark mood: deep greens down to near-black, darkest to lightest.",
-    colors: ["0a120c", "1c3320", "3d6234", "78935a"],
-  },
-  "handheld4-warm": {
-    about: "Four handheld tones in a warm mood: amber and sepia, darkest to lightest.",
-    colors: ["2b1a10", "6b4423", "b8823d", "f0d9a0"],
-  },
-  "handheld4-cold": {
-    about: "Four handheld tones in a cold mood: ice blues, darkest to lightest.",
-    colors: ["101c2c", "2f4f6e", "6f9bb8", "c8e4ef"],
-  },
-  "handheld4-high-contrast": {
-    about: "Four handheld greens in a high-contrast mood: a near-black ink and a deep green, then two close light greens so a flat sky dithers between near neighbours.",
-    colors: ["0b0f0a", "2e4a26", "c6de7c", "eaf4c4"],
-  },
+  // Mood ramps for games using the 1bit palette.
   "1bit-bright": {
     about: "One bit in a bright mood: a lifted charcoal ink and white.",
     colors: ["3a3a44", "ffffff"],
@@ -257,11 +195,9 @@ const palettes: Record<string, { about: string; colors: string[] }> = {
 
 mkdirSync(join(here, "canvas"), { recursive: true });
 mkdirSync(join(here, "palettes"), { recursive: true });
-for (const [name, pixels] of [["paper", paper], ["linen", linen], ["watercolor", watercolor]] as const) {
-  const bytes = png(pixels);
-  writeFileSync(join(here, "canvas", `${name}.png`), bytes);
-  console.log(`canvas/${name}.png ${bytes.length} B`);
-}
+const canvas = png(linen);
+writeFileSync(join(here, "canvas/linen.png"), canvas);
+console.log(`canvas/linen.png ${canvas.length} B`);
 for (const [name, p] of Object.entries(palettes)) {
   const text = `; ${p.about}\n; The engine's built-in palette @palettes/${name} (templates/looks/assets/generate.ts), CC0.\n${p.colors.join("\n")}\n`;
   writeFileSync(join(here, "palettes", `${name}.hex`), text);

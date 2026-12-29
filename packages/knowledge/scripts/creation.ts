@@ -87,17 +87,9 @@ export function localized([en, zh, enDescription, zhDescription]: Copy) {
 
 /** Chinese catalogue copy; English names and descriptions remain catalogue-owned. */
 export const LOOK_ZH: Readonly<Record<string, readonly [string, string]>> = {
-  "low-poly": ["低模", "简洁厚实的造型、可见切面与玩具般明亮的材质色；柔和接触阴影，清晰的游戏区域。"],
-  cartoon: ["卡通", "二维平涂插画与三维赛璐璐描边共用夸张造型、两三个色阶与暖深色轮廓。"],
-  anime: ["二次元", "二维横版动画绘画与三维赛璐璐体积，冷紫阴影、细致轮廓与明亮天空。"],
-  pixel: ["像素", "严格像素网格、阶梯色阶；横版视差与俯视瓦片地图直接由视角选择。"],
-  neon: ["霓虹", "暗色背景上的发光细线、网格与明亮粒子；光晕不掩盖轮廓。"],
   "realistic-outdoor": ["写实户外", "基于物理的户外日光与黄金时段 PBR，物理大气天空、柔和接触阴影与 AgX 电影级色调映射。"],
   "realistic-indoor": ["写实室内", "均衡的室内曝光窗口、暖色间接弹射光、清晰镜面反射与柔和辉光。"],
   cinematic: ["电影感", "变形宽银幕电影质感，ACES 宽容度对比、冷暗暖亮分离、浅景深与细腻胶片颗粒。"],
-  watercolor: ["水彩", "柔和手绘水彩晕染、颜料边缘沉淀、物体空间水彩纸纹理与温暖通透阴影。"],
-  "ink-comic": ["墨线漫画", "粗犷漫画外轮廓线、阶梯赛璐璐明暗、暗部网点排线与印刷纸面肌理。"],
-  "retro-handheld": ["复古掌机", "180 线低分辨率像素网格、经典四色掌机色板量化与有序 Bayer 抖动。"],
 };
 
 /** Chinese copy of the catalogue's variants, keyed `<look>.<variant>`; English titles and descriptors remain catalogue-owned. */
@@ -374,7 +366,7 @@ export type CreationInput = { -readonly [K in keyof CreationChoices]?: CreationC
 
 const RULES: Partial<Record<ChoiceKey, readonly (readonly [string, RegExp])[]>> = {
   genre: [["interactive-film", /interactive.(film|movie)|\bfmv\b|互动影游|互动电影|影游/i], ["arena", /arena|竞技|对战/i], ["shooter", /shoot|\bfps\b|射击/i], ["rpg", /\brpg\b|role.play|角色扮演/i], ["puzzle-match", /puzzle|match.?3|解谜|消除/i], ["strategy-tower-defense", /strategy|tower.defen|策略|塔防/i], ["racing", /rac(e|ing)|赛车/i], ["runner", /runner|跑酷/i], ["roguelike-card", /rogue|deck|card|卡牌/i], ["idle", /idle|incremental|放置/i], ["rhythm", /rhythm|节奏/i], ["open-world", /open.world|探索/i], ["action-platformer", /platform|action|动作|跳跃/i]],
-  view: [["isometric-2.5d", /isometric|2\.5d|等距/i], ["first-person-3d", /first.person|\bfps\b|第一人称/i], ["third-person-3d", /third.person|\b3d\b|第三人称/i], ["top-down-2d", /top.down|俯视/i], ["side-2d", /side.scroll|platform|\b2d\b|横版|跳跃/i]],
+  view: [["isometric-2.5d", /isometric|2\.5d|等距/i], ["first-person-3d", /first.person|\bfps\b|第一人称/i], ["third-person-3d", /third.person|\b3d\b|第三人称/i], ["top-down-2d", /top.down|俯视/i], ["side-2d", /side.scroll|platform|\b2d\b|\bpixel\b|\b(?:8|16)[- ]?bit\b|\bgameboy\b|\bhandheld\b|横版|跳跃|像素|掌机/i]],
   platform: [["phone-landscape", /phone.landscape|手机横屏/i], ["phone-portrait", /portrait|mobile|phone|手机|竖屏/i], ["multi", /multi.platform|cross.platform|多端/i]],
   input: [["gamepad", /gamepad|controller|手柄/i], ["touch", /touch|触屏/i]],
   players: [["online-lockstep", /online|lockstep|联网/i], ["local-multiplayer", /local.multiplayer|couch|同屏/i]],

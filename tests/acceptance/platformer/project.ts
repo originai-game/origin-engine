@@ -9,5 +9,5 @@ export default defineProject({
   tick: 60,
   seed: 1,
   look: ref("base/looks/platformer"),
-  create: { form: "2d", view: "side-2d", look: "pixel", lang: ["en"] },
+  create: { form: "2d", view: "side-2d", lang: ["en"] },
 });

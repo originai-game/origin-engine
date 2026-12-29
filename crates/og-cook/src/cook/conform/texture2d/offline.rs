@@ -80,23 +80,37 @@ mod tests {
     use crate::cook::conform_core::texture2d::Rgba;
     use std::fs;
 
+    const WASH: &str = r##"{ Stylise: { paintRadius: 3.5, paintAnisotropy: 0.65, paintEdgeDarkening: 0.35, paintBleed: 0.25,
+        paintStrokes: 0.3, paintCanvas: ref("@canvas/linen.png"), paintCanvasStrength: 0.42, watercolorEdgeDarkening: 0.55,
+        watercolorGranulation: 0.42, watercolorTurbulence: 0.3, watercolorDryBrush: 0.22, watercolorWobble: 1.1,
+        watercolorDilution: 0.32, watercolorPaper: "#f7f1e3" }, ArtPalette: { maxColors: 48, rampSteps: 5 } }"##;
+
     fn project(look: &str) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         fs::create_dir(root.join("src")).unwrap();
+        fs::create_dir(root.join("content")).unwrap();
         fs::write(root.join("src/main.ts"), "export {};").unwrap();
         fs::write(root.join("og-project.json"), r#"{"engine":"0.1.1"}"#).unwrap();
-        let ts = format!(
-            r#"import {{ defineProject }} from "@origingame/engine/author";
-export default defineProject({{ name: "Paint", id: "paint", entry: "src/main.ts", look: "{look}" }});"#
-        );
-        fs::write(root.join("project.ts"), ts).unwrap();
+        fs::write(
+            root.join("project.ts"),
+            r#"import { defineProject, ref } from "@origingame/engine/author";
+export default defineProject({ name: "Paint", id: "paint", entry: "src/main.ts", look: ref("base/look") });"#,
+        )
+        .unwrap();
+        fs::write(
+            root.join("content/look.ts"),
+            format!(
+                "import {{ file, ref }} from \"@origingame/engine/author\";\nexport default file.look({look});"
+            ),
+        )
+        .unwrap();
         dir
     }
 
     #[test]
     fn watercolor_keeps_soft_edges_without_hidden_colour_bleed() {
-        let dir = project("watercolor");
+        let dir = project(WASH);
         let mut src = Rgba::new(13, 11);
         for (i, p) in src.px.iter_mut().enumerate() {
             *p = [
@@ -134,14 +148,13 @@ export default defineProject({{ name: "Paint", id: "paint", entry: "src/main.ts"
     #[test]
     fn typed_import_skips_the_second_pass() {
         use crate::cook::{ConformAction, imports};
-        let dir = project("watercolor");
+        let dir = project(WASH);
         let root = dir.path();
         let mut src = Rgba::new(3, 3);
         src.px[4] = [80, 90, 100, 127];
         let result = paint_sprite(root, &src.png()).unwrap();
         assert_ne!(decode_rgba(&result.png).unwrap().px[4], src.px[4]);
         fs::create_dir(root.join("assets")).unwrap();
-        fs::create_dir(root.join("content")).unwrap();
         fs::write(root.join("assets/paint.png"), &result.png).unwrap();
         fs::write(
             root.join("content/paint.ts"),
@@ -183,8 +196,11 @@ export default defineProject({{ name: "Paint", id: "paint", entry: "src/main.ts"
     }
 
     #[test]
-    fn handheld_png_uses_the_grid_and_only_the_named_palette() {
-        let dir = project("retro-handheld");
+    fn pixel_art_uses_the_grid_and_only_the_named_palette() {
+        let dir = project(
+            r#"{ ArtPalette: { colors: ref("@palettes/lcd2.hex"), strict: true, dither: "bayer4" },
+                ArtPixels: { unit: 16, logicalHeight: 180, spriteSizes: [16, 32], rotation: "nearest", snap: true } }"#,
+        );
         let src = Rgba {
             w: 64,
             h: 32,
@@ -194,7 +210,7 @@ export default defineProject({{ name: "Paint", id: "paint", entry: "src/main.ts"
         assert!(output.pixel);
         let img = decode_rgba(&output.png).unwrap();
         assert_eq!((img.w, img.h), (16, 8));
-        let (id, bytes) = look::builtin("@palettes/handheld4.hex").unwrap();
+        let (id, bytes) = look::builtin("@palettes/lcd2.hex").unwrap();
         let palette = crate::look::parse_palette(id, std::str::from_utf8(bytes).unwrap()).unwrap();
         assert!(
             img.px

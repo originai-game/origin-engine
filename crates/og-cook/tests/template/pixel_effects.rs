@@ -77,7 +77,7 @@ fn typed_pixel_effects_cook_native_frames_and_events() {
     );
     write(
         "content/look.ts",
-        "import {file} from '@origingame/engine/author';export default file.look({extends:['pixel']});",
+        "import {file} from '@origingame/engine/author';export default file.look({ArtPalette:{maxColors:64,rampSteps:6},ArtPixels:{unit:16,logicalHeight:270,spriteSizes:[16,32,48]},ArtLine:{width:1,place:'inside'}});",
     );
     for _ in 0..2 {
         let report = cook_project(&root, &opts).unwrap();

@@ -37,7 +37,7 @@ fn procedural_inputs_share_their_registry_value_and_typescript_contracts() {
             "look",
             "LookInput",
             json!({
-                "name": "Cold pixel", "extends": ["pixel", {"$ogRef": "base/look/common"}],
+                "name": "Cold film", "extends": ["cinematic", {"$ogRef": "base/look/common"}],
                 "mood": "cold", "variant": "topdown", "antialias": "taa",
                 "RenderSettings": {"exposure": 1.25, "toneMapping": "agx"},
                 "PostEffects": {"outlineColor": "#1b1420", "lut": {"$ogRef": "base/lut/dusk"}}

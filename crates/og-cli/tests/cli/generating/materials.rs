@@ -109,7 +109,7 @@ fn typed_material_libraries_generate_maps_and_drive_author_tools() {
         "project.ts",
         &std::fs::read_to_string(root.join("project.ts"))
             .unwrap()
-            .replace("name:'materials'", "name:'Materials',look:'pixel'"),
+            .replace("name:'materials'", "name:'Materials',look:'cinematic'"),
     );
     let out = cook();
     assert!(out.status.success(), "{}", text(&out));
@@ -219,7 +219,7 @@ fn a_brief_needs_no_cook_and_follows_the_look() {
     let root = TempDir::new("og-brief-look");
     let look = |mood: &str| {
         format!(
-            "import {{file}} from '@origingame/engine/author'; export default file.look({{extends:['pixel'],mood:'{mood}'}});"
+            "import {{file}} from '@origingame/engine/author'; export default file.look({{extends:['cinematic'],mood:'{mood}'}});"
         )
     };
     for (file, text) in [
