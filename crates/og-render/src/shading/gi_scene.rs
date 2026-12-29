@@ -32,7 +32,8 @@
 //!   `count` triangles (or instances at the top), `link` the first.
 //! - a triangle, three: its corners (xyz position, w packed pigment).
 //! - an instance, [`INSTANCE_STRIDE`]: the three rows of its world-to-local
-//!   transform, `(its level's root, two-sided, one past its colours' first
+//!   transform, `(its level's root, the share of the rays that meet it which
+//!   it stops, less than 0 where it has one side, one past its colours' first
 //!   word in gi_colors.rs's buffer or 0, its level's first triangle)`,
 //!   `(albedo, without the map where it has colours, foliage)`,
 //!   `(emission, how wide it shows where the probes sample it: top.rs glow)`.
@@ -373,6 +374,9 @@ pub(crate) struct Level {
     uvs: Vec<[Vec2; 3]>,
     /// What it shows from afar ([`outline`]).
     outline: Vec4,
+    /// The area of the mesh it was made from over its own: simplified, a
+    /// crown of small leaves is fewer and far larger ones.
+    share: f32,
 }
 
 /// The areas `triangles` show along each axis of their space, and where between
@@ -440,6 +444,7 @@ impl LevelBuild {
             outline: outline(&triangles),
             triangles,
             uvs: Vec::new(),
+            share: 1.0,
         })
     }
 }
@@ -480,12 +485,21 @@ impl Level {
             bvh,
             triangles,
             uvs: Vec::new(),
+            share: self.share,
         }
     }
 
-    /// The level of a mesh's `triangles` with their texture coordinates.
-    pub fn textured((triangles, uvs): (Vec<[Vec4; 3]>, Vec<[Vec2; 3]>)) -> Level {
+    /// The level of a mesh ([`mesh_triangles`]) with its texture coordinates.
+    pub fn textured(mesh: &crate::MeshData, max: usize, cell: f32) -> Level {
+        let area = |[a, b, c]: [Vec3; 3]| (b - a).cross(c - a).length();
+        let (triangles, uvs) = mesh_triangles(mesh, max, cell);
+        let own: f32 = triangles.iter().map(|t| area(t.map(Vec4::truncate))).sum();
+        let whole: f32 = (mesh.indices.as_chunks::<3>().0.iter())
+            .filter(|t| t.iter().all(|&i| (i as usize) < mesh.vertices.len()))
+            .map(|t| area(t.map(|i| mesh.vertices[i as usize].position.into())))
+            .sum();
         let mut level = Level::new(triangles);
+        level.share = if own > 0.0 { whole / own } else { 1.0 };
         level.uvs = (level.bvh.order.iter()).map(|&i| uvs[i as usize]).collect();
         level
     }
@@ -811,6 +825,8 @@ pub(crate) struct Placed {
     /// Its map, where a hit can read the colour there (gi_colors.rs).
     pub map: Option<Map>,
     pub foliage: f32,
+    /// The share of its area a mesh of leaf cards covers; any other has none.
+    pub coverage: Option<f32>,
     pub emissive: Vec3,
     pub two_sided: bool,
 }
@@ -1235,6 +1251,50 @@ mod tests {
         assert!(left(&sheet(Vec2::splat(0.2), 100), 1.0) >= 100);
     }
 
+    /// Whatever leaves are simplified to stops as much light as they cover.
+    #[test]
+    fn a_crown_stops_no_more_light_than_its_leaves_cover() {
+        // `n` leaves `size` across, strewn over four metres.
+        let crown = |n: u32, size: f32| crate::MeshData {
+            vertices: (0..3 * n)
+                .map(|i| {
+                    let at = Vec3::new(0.755, 0.57, 0.438) * (i / 3) as f32;
+                    let corner = [Vec3::ZERO, Vec3::X, Vec3::Y][i as usize % 3];
+                    crate::Vertex {
+                        position: (at.fract() * 4.0 + corner * size).to_array(),
+                        ..Default::default()
+                    }
+                })
+                .collect(),
+            indices: (0..3 * n).collect(),
+        };
+        let stopped = |mesh: &crate::MeshData, coverage, two_sided| {
+            let mut scene = GiScene::default();
+            let placed = Placed {
+                coverage,
+                two_sided,
+                ..place(Source::Mesh(0, 0, 0))
+            };
+            let level = Arc::new(Level::textured(mesh, MAX_BLAS_TRIANGLES, CELL));
+            scene.update(&[placed], |_| level.clone());
+            let area: f32 = (level.triangles().iter())
+                .map(|t| t.map(Vec4::truncate))
+                .map(|[a, b, c]| 0.5 * (b - a).cross(c - a).length())
+                .sum();
+            let record = scene.words[scene.root][3].to_bits() as usize;
+            (scene.words[record + 3][1], area)
+        };
+        let few = crown(100, 0.1);
+        assert_eq!(stopped(&few, Some(0.25), true).0, 0.25);
+        assert_eq!(stopped(&few, Some(0.25), false).0, -0.25);
+        assert_eq!(stopped(&few, None, true).0, 1.0);
+        let (n, size) = (9_000, 0.3f32);
+        let (share, area) = stopped(&crown(n, size), Some(0.05), true);
+        let covered = 0.05 * n as f32 * 0.5 * size * size;
+        assert!(area > 2.0 * covered, "{area} for {covered}");
+        assert!((share * area - covered).abs() < 0.01 * covered, "{share}");
+    }
+
     #[test]
     fn an_object_that_only_turns_keeps_its_detail() {
         for scale in [0.5, 1.0, 4.0] {
@@ -1275,6 +1335,7 @@ mod tests {
             albedo: Vec3::ONE,
             map: None,
             foliage: 0.0,
+            coverage: None,
             emissive: Vec3::ZERO,
             two_sided: false,
         }

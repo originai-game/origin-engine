@@ -53,7 +53,14 @@ fn key(p: &Placed) -> u64 {
     h = floats(h, &p.transform.to_cols_array());
     h = floats(h, &p.albedo.to_array());
     h = floats(h, &p.emissive.to_array());
-    h = floats(h, &[p.foliage, f32::from(u8::from(p.two_sided))]);
+    h = floats(
+        h,
+        &[
+            p.foliage,
+            p.coverage.unwrap_or(-1.0),
+            f32::from(u8::from(p.two_sided)),
+        ],
+    );
     if let Some(m) = p.map {
         h = mix(h, m.texture.index() as u64 + 1);
         h = floats(h, &[m.uv.offset.x, m.uv.offset.y, m.uv.rotation]);
@@ -235,6 +242,11 @@ impl GiScene {
         colors: u32,
     ) -> [[f32; 4]; INSTANCE_STRIDE] {
         let inv = p.transform.inverse();
+        // Leaves let past what crosses their cut-out, and what the larger
+        // ones they were simplified to have too much of.
+        let stops = p.coverage.map_or(1.0, |covered| {
+            (covered * self.levels[&p.source].share).clamp(1e-3, 1.0)
+        });
         let albedo = match p.map {
             Some(m) if colors != 0 => m.albedo,
             _ => p.albedo,
@@ -245,7 +257,7 @@ impl GiScene {
             inv.row(2).to_array(),
             [
                 f32::from_bits(root),
-                p.two_sided as u32 as f32,
+                if p.two_sided { stops } else { -stops },
                 f32::from_bits(colors),
                 f32::from_bits(first),
             ],
@@ -617,6 +629,7 @@ mod tests {
             albedo: Vec3::ONE,
             map: None,
             foliage: 0.0,
+            coverage: None,
             emissive: Vec3::ZERO,
             two_sided: false,
         }

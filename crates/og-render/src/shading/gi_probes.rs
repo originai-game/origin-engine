@@ -510,6 +510,9 @@ fn surface(
         albedo: albedo.clamp(Vec3::ZERO, Vec3::ONE),
         map,
         foliage: m.foliage.clamp(0.0, 1.0),
+        coverage: (scene.mesh_foliage(handle))
+            .filter(|f| f.leaves)
+            .map(|f| f.coverage),
         emissive,
         two_sided: m.side != 0,
     })
@@ -640,6 +643,7 @@ fn standing(
             albedo,
             map: None,
             foliage: 0.0,
+            coverage: None,
             emissive: Vec3::ZERO,
             two_sided: false,
         });
@@ -671,6 +675,7 @@ fn standing(
             albedo,
             map: None,
             foliage: 0.0,
+            coverage: None,
             emissive: Vec3::ZERO,
             two_sided: false,
         });
@@ -788,23 +793,13 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     assert_eq!(first.albedo, Vec3::new(0.5, 1.0, 0.25));
     assert_eq!(first.foliage, 0.75);
     gi.update(&[first], |_| {
-        Level::textured(crate::gi_scene::mesh_triangles(
-            scene.mesh(mesh).unwrap(),
-            1,
-            1.0,
-        ))
-        .into()
+        Level::textured(scene.mesh(mesh).unwrap(), 1, 1.0).into()
     });
     assert_eq!(gi.words[2][3], 0x5ab480 as f32);
     assert!(scene.set_mesh(mesh, leaf(0.25)));
     let revised = traced(&scene, &mut gi)[0];
     gi.update(&[revised], |_| {
-        Level::textured(crate::gi_scene::mesh_triangles(
-            scene.mesh(mesh).unwrap(),
-            1,
-            1.0,
-        ))
-        .into()
+        Level::textured(scene.mesh(mesh).unwrap(), 1, 1.0).into()
     });
     assert_eq!(gi.words[2][3], 0x5a8080 as f32);
 
@@ -1678,11 +1673,11 @@ impl GiProbes {
                         Source::Mesh(i, _, detail) => (scene.mesh_handle(i))
                             .and_then(|h| scene.mesh(h))
                             .map(|m| {
-                                Level::textured(crate::gi_scene::mesh_triangles(
+                                Level::textured(
                                     m,
                                     crate::gi_scene::MAX_BLAS_TRIANGLES,
                                     crate::gi_scene::mesh_cell(detail),
-                                ))
+                                )
                             })
                             .unwrap_or_else(|| Level::new(Vec::new()))
                             .into(),

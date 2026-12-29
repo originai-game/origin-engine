@@ -373,6 +373,10 @@ pub struct MeshFoliage {
     /// for a model without leaf cards (a trunk's foliage, a sway-only
     /// mesh): read it as "no leaves", not as black leaves.
     pub albedo: Vec3,
+    /// The share of its leaf cards' area their material covers, for what
+    /// takes a card for a sheet (the light traced for the probes). A mesh
+    /// without leaf cards has none.
+    pub coverage: f32,
     /// The wood of a mossy plant (`leaves` false): what moss makes of its
     /// vertex colour, by their alpha on the side away from the sun
     /// (foliage_canopy.wgsl `wood_moss`). Zero: none, and their alpha is

@@ -260,6 +260,7 @@ fn foliage_of(
             ),
         },
         albedo: crown.map_or(glam::Vec3::ZERO, |c| colour(&c.albedo).into()),
+        coverage: crown.map_or(1.0, |c| c.coverage),
         moss: d
             .moss
             .as_ref()
