@@ -212,6 +212,8 @@ impl FrameMarks {
 /// through `Deref`.
 pub(crate) struct Encoder {
     raw: wgpu::CommandEncoder,
+    #[cfg(not(target_arch = "wasm32"))]
+    earlier: Vec<wgpu::CommandEncoder>,
     marks: Option<FrameMarks>,
     /// Debug builds: the device's capabilities and what the pass being
     /// encoded declared it needs ([`Encoder::expect`]).
@@ -242,6 +244,8 @@ impl Encoder {
     pub fn new(raw: wgpu::CommandEncoder, marks: Option<FrameMarks>) -> Encoder {
         Encoder {
             raw,
+            #[cfg(not(target_arch = "wasm32"))]
+            earlier: Vec::new(),
             marks,
             #[cfg(all(debug_assertions, not(feature = "publish")))]
             expected: None,
@@ -427,8 +431,42 @@ impl Encoder {
         let _ = crate::traffic::poll(device, wgpu::PollType::wait_indefinitely());
     }
 
-    /// `wgpu::CommandEncoder::finish`.
+    /// Start another native command buffer without submitting, keeping the
+    /// frame's timestamp set and cursor. Serial frames only use `cut`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn split(&mut self, device: &wgpu::Device) {
+        let next = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("frame"),
+        });
+        self.earlier.push(std::mem::replace(&mut self.raw, next));
+    }
+
+    /// Native wgpu writes driver commands at finish. Finish independent
+    /// stretches on the lanes, but submit them in recording order.
+    pub fn finish_frame(self) -> Vec<wgpu::CommandBuffer> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if !self.earlier.is_empty() {
+            let mut parts: Vec<_> = self
+                .earlier
+                .into_iter()
+                .chain([self.raw])
+                .map(|e| (Some(e), None))
+                .collect();
+            og_lanes::for_each_mut(og_lanes::Site::Encode, &mut parts, 1, |(encoder, done)| {
+                *done = encoder.take().map(wgpu::CommandEncoder::finish);
+            });
+            return parts
+                .into_iter()
+                .map(|(_, done)| done.expect("finished on a lane"))
+                .collect();
+        }
+        vec![self.finish()]
+    }
+
+    /// `wgpu::CommandEncoder::finish` for a single encoder.
     pub fn finish(self) -> wgpu::CommandBuffer {
+        #[cfg(not(target_arch = "wasm32"))]
+        debug_assert!(self.earlier.is_empty());
         self.raw.finish()
     }
 }
