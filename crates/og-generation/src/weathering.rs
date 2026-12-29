@@ -47,6 +47,7 @@ pub fn og_procgen_weathering(desc: Option<&[u8]>) -> Result<WeatheringResult, St
         ("rustYears", d.rust_years, 0.0, 1e9),
         ("stainYears", d.stain_years, 0.0, 1e9),
         ("mossYears", d.moss_years, 0.0, 1e9),
+        ("mossCover", d.moss_cover, 0.0, 1.0),
         ("patch", d.patch, 1e-3, 1e6),
         ("patchiness", d.patchiness, 0.0, 1.0),
     ];
@@ -137,6 +138,7 @@ pub fn og_procgen_weathering(desc: Option<&[u8]>) -> Result<WeatheringResult, St
             rust: d.rust_years,
             stain: d.stain_years,
             moss: d.moss_years,
+            moss_cover: d.moss_cover,
             patch: d.patch,
             patchiness: d.patchiness,
         },
