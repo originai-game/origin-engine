@@ -162,6 +162,11 @@ impl Renderer {
                 Some(_) => fluid3d.visual.as_slice(),
                 None => &[],
             };
+            // Another view, a mirror or a probe may look where the camera does not.
+            let one_eye = scene.frame.views.is_empty()
+                && scene.lighting.reflection_probes.is_empty()
+                && reflections.is_empty();
+            let view = frame::Frustum::from_view_proj(cam.view_proj);
             fluids.prepare(
                 &self.device,
                 &self.queue,
@@ -173,6 +178,7 @@ impl Renderer {
                 scene.frame.tick_rate,
                 scene.frame.origin,
                 fluid3d.instances(),
+                &|at, radius| !one_eye || view.intersects_sphere(at, radius),
             );
         }
         // The 3D fluids as each due capture face draws them: the frame's
@@ -308,6 +314,7 @@ mod tests {
                 60.0,
                 Vec3::ZERO,
                 &instances,
+                &|_, _| true,
             );
             let mut enc =
                 crate::Encoder::new(device.create_command_encoder(&Default::default()), None);
