@@ -5,6 +5,7 @@
 use super::kit::{self, Kit, Thing};
 use super::uses::Wanted;
 use super::{inside, things};
+use crate::cook::source_schemas::world::place::Purpose;
 use glam::{DQuat, DVec2, DVec3, Vec3Swizzles};
 use og_core::hash;
 use og_shape::generators::Mesh;
@@ -150,6 +151,71 @@ pub(super) fn lay(w: &Wanted, kit: &Kit, made: &b::Built, seed: u64) -> Vec<Laid
         out.append(&mut t.out);
     }
     out
+}
+
+/// What stands before a building's front along a street: a sign where one
+/// sells, a seat or what is sold by the wall, clear of the door's steps.
+pub(super) fn front(w: &Wanted, kit: &Kit, made: &b::Built, seed: u64) -> Vec<Laid> {
+    /// Metres off a door's middle its steps reach, and off the wall one stands.
+    const DOOR: f64 = 1.3;
+    const OFF: f64 = 0.08;
+    let door = (made.doors.iter()).find(|d| d.rooms[1] == b::OUTSIDE);
+    let Some(leaf) = door.and_then(|d| d.leaf.as_ref()) else {
+        return Vec::new();
+    };
+    let half = DVec2::from(w.size) / 2.0;
+    let turn = DQuat::from_rotation_y(leaf.yaw);
+    let at = leaf.position.x + (turn * DVec3::X).x * leaf.width / 2.0;
+    // The side of the door with the more wall.
+    let more = if at > 0.0 { -1.0 } else { 1.0 };
+    let mut t = Table {
+        kit,
+        draw: Draw(seed << 8 ^ 0x6672_6f6e),
+        at: DVec3::new(0.0, 0.0, half.y),
+        yaw: 0.0,
+        out: Vec::new(),
+    };
+    let purpose = w.ground[0].0;
+    // Rightwards from the building's corner, or leftwards from its other.
+    let corner = |t: &mut Table<'_>, side: f64, names: &[&str]| {
+        let mut x = half.x - 0.15;
+        for name in names {
+            let size = kit
+                .called(name)
+                .next()
+                .expect("a thing of the kit")
+                .1
+                .made
+                .size;
+            x -= size.x / 2.0;
+            if x - size.x / 2.0 < side * at + DOOR {
+                break;
+            }
+            t.put(name, side * x, 0.0, size.z / 2.0 + OFF);
+            if size.x > 1.0 {
+                t.out.last_mut().expect("it").yaw = 0.0;
+            }
+            x -= size.x / 2.0 + 0.12;
+        }
+    };
+    match purpose {
+        Purpose::Taproom => {
+            corner(&mut t, more, &["barrel", "seat"]);
+            corner(&mut t, -more, &["barrel", "barrel"]);
+        }
+        Purpose::Shop => {
+            corner(&mut t, more, &["crate", "crate", "sack", "basket"]);
+            corner(&mut t, -more, &["barrel"]);
+        }
+        _ if t.draw.unit() < 0.5 => corner(&mut t, more, &["barrel", "seat"]),
+        _ => corner(&mut t, more, &["barrel"]),
+    }
+    if matches!(purpose, Purpose::Taproom | Purpose::Shop) {
+        let size = kit.called("sign").next().expect("a sign").1.made.size;
+        t.put("sign", at + more * 0.85, 2.5, size.x / 2.0);
+        t.out.last_mut().expect("the sign").yaw = -std::f64::consts::FRAC_PI_2;
+    }
+    t.out
 }
 
 /// Where the seats drawn up to a table are, in its frame.

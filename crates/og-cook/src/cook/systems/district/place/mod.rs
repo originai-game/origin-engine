@@ -1,5 +1,5 @@
-//! Places (`file.place`): one building to walk into and play in, from what
-//! it is for. Each layer is one the engine already has: og-shape's
+//! Places (`file.place`): one building to walk into and play in, or a street
+//! of them ([`town`]), from what it is for. Each layer is one the engine already has: og-shape's
 //! `building` lays out the rooms, doors, stairs and furniture ([`uses`] is
 //! the desc of each use), [`Raiser`] stands it as a district stands its
 //! own, the navmesh is `file.navmesh`'s bake of the scene this makes, and
@@ -17,17 +17,18 @@
 mod dress;
 mod kit;
 mod spawns;
+mod town;
 mod uses;
 
-use super::buildings::{Raiser, leaves, model_glb, swing};
+use super::buildings::{Raiser, collision_glb, leaves, model_glb, swing};
 use super::parse::Material;
 use super::*;
-use crate::cook::source_schemas::desc::Desc;
 use crate::cook::source_schemas::world::{
     materials::MaterialsInput,
-    place::{PlaceInput, Purpose},
+    place::{Building, PlaceInput, Purpose, Use},
     scene::SceneInput,
 };
+use crate::cook::source_schemas::{ContentRef, desc::Desc};
 use glam::{DQuat, DVec2, DVec3, Vec3};
 use kit::{Kit, Thing};
 use og_ai::nav::{Link, LinkKind, NavMesh, NavParams};
@@ -44,7 +45,7 @@ const RADIUS: f32 = 0.3;
 /// The step an og.Character takes by default: a stair, never a bed.
 const CLIMB: f32 = 0.3;
 const CELL: f32 = 0.05;
-/// Metres of ground about the building.
+/// Metres of ground about a building alone, and before one along a street.
 const YARD: f64 = 6.0;
 /// Metres before the front door one starts.
 const START: f64 = 3.2;
@@ -58,6 +59,9 @@ const LIT: f64 = 6.0;
 /// What a place expands to.
 pub(super) struct Output {
     pub scene: SceneInput,
+    /// Its sub-scenes, and its streets as they are driven.
+    pub scenes: Vec<(String, SceneInput)>,
+    pub streets: terrain::Lines,
     pub models: Vec<(String, Vec<u8>)>,
     pub warnings: Vec<String>,
     /// Its props' models, as `file.model` takes them.
@@ -90,7 +94,7 @@ fn room<'a>(made: &'a b::Built, u: &b::Unplaced) -> &'a b::Room {
 type Settled = (b::Building, b::Built, Spots);
 
 /// The building of `w` that can be played, `seed`'s first, and its spots.
-fn settle(w: &Wanted, kit: &Kit, seed: u32, rel: &str) -> Result<Settled, String> {
+fn settle(w: &Wanted, kit: &Kit, seed: u32, house: &str) -> Result<Settled, String> {
     /// Seeds tried with the door in each of its places.
     const SEEDS: u32 = 8;
     let tries: Vec<Try> = [(0, false), (0, true), (1, false), (1, true)]
@@ -114,7 +118,7 @@ fn settle(w: &Wanted, kit: &Kit, seed: u32, rel: &str) -> Result<Settled, String
             if i >= first.load(Ordering::Relaxed) {
                 return own;
             }
-            let tried = attempt(w, kit, tries[i], rel);
+            let tried = attempt(w, kit, tries[i], house);
             if tried.is_ok() {
                 first.fetch_min(i, Ordering::Relaxed);
             }
@@ -148,7 +152,7 @@ fn settle(w: &Wanted, kit: &Kit, seed: u32, rel: &str) -> Result<Settled, String
 
 /// The building `t` makes; one that cannot be played, how many things it
 /// lacks, and which.
-fn attempt(w: &Wanted, kit: &Kit, t: Try, rel: &str) -> Result<Settled, (usize, String)> {
+fn attempt(w: &Wanted, kit: &Kit, t: Try, house: &str) -> Result<Settled, (usize, String)> {
     let broken = |e| (usize::MAX, e);
     let (desc, rules) = uses::building(w, kit, t);
     let desc: Desc<BuildingDesc> =
@@ -176,7 +180,7 @@ fn attempt(w: &Wanted, kit: &Kit, t: Try, rel: &str) -> Result<Settled, (usize, 
     if !lacks.is_empty() {
         return Err((lacks.len(), lacks.join("; ")));
     }
-    let mut spots = spots(w, kit, &desc, &made, rel).map_err(broken)?;
+    let mut spots = spots(w, kit, &desc, &made, house).map_err(broken)?;
     let floor = floor(w, kit, &desc, &made).map_err(broken)?;
     spawns::add(&mut spots, w, &desc, &made, &floor);
     spots.reach.check(&floor).map_err(|e| (0, e))?;
@@ -210,9 +214,12 @@ fn things<'a>(kit: &'a Kit, made: &'a b::Built) -> impl Iterator<Item = (&'a b::
     (made.pieces.iter()).filter_map(|p| Some((p, kit.of(p.kind)?)))
 }
 
-/// The ground's size, 0.4 m thick.
-fn slab(w: &Wanted) -> DVec3 {
-    DVec3::new(w.size[0] + 2.0 * YARD, 0.4, w.size[1] + 2.0 * YARD)
+/// The ground about a building, 0.4 m thick: its top's middle and its size.
+fn slab(w: &Wanted) -> (DVec3, DVec3) {
+    let ([wide, deep], [side, back]) = (w.size, w.yard);
+    let middle = DVec3::new(0.0, 0.0, (YARD - back) / 2.0);
+    let size = DVec3::new(wide + 2.0 * side, 0.4, deep + YARD + back);
+    (middle, size)
 }
 
 /// The floors as the navmesh's bake will find them, to try a plan on: from
@@ -233,12 +240,8 @@ fn floor(w: &Wanted, kit: &Kit, desc: &b::Building, made: &b::Built) -> Result<N
         kit::cuboid(&mut m, middle, size / 2.0);
         m
     };
-    let ground = slab(w);
-    stand(
-        &solid(ground, DVec3::Y * (-ground.y / 2.0)),
-        DVec3::ZERO,
-        0.0,
-    );
+    let (middle, ground) = slab(w);
+    stand(&solid(ground, DVec3::Y * (-ground.y / 2.0)), middle, 0.0);
     stand(&made.collision, DVec3::ZERO, 0.0);
     for (_, drawn) in &made.parts {
         stand(drawn, DVec3::ZERO, 0.0);
@@ -312,9 +315,8 @@ fn spots(
     kit: &Kit,
     desc: &b::Building,
     made: &b::Built,
-    rel: &str,
+    house: &str,
 ) -> Result<Spots, String> {
-    let house = format!("{rel}/building");
     let leaves = leaves(made);
     let front = (leaves.iter().position(|(d, _)| d.rooms[1] == b::OUTSIDE))
         .ok_or("no front door fits its front")?;
@@ -413,6 +415,166 @@ fn numbered<'a, T>(all: impl Iterator<Item = (&'a Thing, T)>) -> Vec<(String, &'
     .collect()
 }
 
+/// The building of `w` that can be played, as [`settle`]; one whose storeys
+/// no one `asked` for loses them when their stairs find no place, and says so.
+fn settle_down(
+    w: &mut Wanted,
+    kit: &Kit,
+    seed: u32,
+    house: &str,
+    asked: bool,
+) -> Result<(Settled, Option<String>), String> {
+    let mut settled = settle(w, kit, seed, house);
+    let mut warning = None;
+    while let Err(why) = &settled
+        && !asked
+        && w.storeys > 1
+    {
+        w.storeys -= 1;
+        warning = Some(format!(
+            "it stands {} storeys high, not more: {why}",
+            w.storeys
+        ));
+        settled = settle(w, kit, seed, house).map_err(|_| why.clone());
+    }
+    Ok((settled?, warning))
+}
+
+/// Puts a place's entities together, with their models.
+struct Stand<'a> {
+    rel: &'a str,
+    /// The author's models in place of its own things.
+    own: &'a BTreeMap<String, ContentRef>,
+    materials: &'a [Material],
+    raiser: Raiser<'a>,
+    props: BTreeMap<String, Value>,
+}
+
+impl<'a> Stand<'a> {
+    fn new(rel: &'a str, d: &'a PlaceInput, materials: &'a [Material]) -> Self {
+        Stand {
+            rel,
+            own: &d.models,
+            materials,
+            raiser: Raiser::new(materials, rel),
+            props: BTreeMap::new(),
+        }
+    }
+
+    /// The model `id` of `mesh`, in what `seed` draws for `label`.
+    fn model(&mut self, id: &str, label: &str, mesh: &Mesh, seed: u64) -> Result<(), String> {
+        let mut acc = build::Acc::new();
+        let look = self.raiser.library.draw(label, seed, "it")?;
+        build::add_mesh(&mut acc, &look, mesh, DVec3::ZERO);
+        let glb = model_glb(&acc, self.materials, self.rel.matches('/').count())?;
+        self.raiser.models.push((id.into(), glb));
+        Ok(())
+    }
+
+    /// Level ground of `size`, its top's middle at `at` and drawn `under`
+    /// metres lower.
+    fn ground(
+        &mut self,
+        (at, size): (DVec3, DVec3),
+        under: f64,
+        seed: u64,
+    ) -> Result<Value, String> {
+        let mut mesh = Mesh::default();
+        let middle = DVec3::Y * (-size.y / 2.0 - under);
+        kit::cuboid(&mut mesh, middle, size / 2.0);
+        let id = format!("{}#ground", self.rel);
+        self.model(&id, "ground", &mesh, seed)?;
+        Ok(json!({
+            "name": format!("{}/ground", self.rel),
+            "model": {"$ogRef": id},
+            "static": true,
+            "components": {
+                "og.Transform": {"position": at.as_vec3().to_array()},
+                "og.Collider": {"shape": "box", "size": size.to_array(), "offset": [0.0, -size.y / 2.0, 0.0]},
+            },
+        }))
+    }
+
+    /// A building as entity `house`, its models under `id`, about its own
+    /// middle; and what stands in its rooms, in its frame, named `within`.
+    fn building(
+        &mut self,
+        [id, house, within]: [&str; 3],
+        (w, kit): (&Wanted, &Kit),
+        (desc, made): (&b::Building, &b::Built),
+    ) -> Result<(Value, Vec<Value>), String> {
+        let at = DVec3::new(0.0, made.floor, 0.0);
+        let (mut entity, _) = self.raiser.entity(desc, made, id, house, at, "it")?;
+        // Its inner doors stand open; all are on its navmesh, whatever else
+        // it is baked in.
+        let children = entity["children"].as_array_mut().expect("its parts");
+        let swung = (children.iter_mut())
+            .filter_map(|c| c["components"].get_mut("og.Door"))
+            .map(|door| door.as_object_mut().expect("a door"));
+        for (door, (d, _)) in swung.zip(leaves(made)) {
+            door.insert("open".into(), json!(d.rooms[1] != b::OUTSIDE));
+            door.insert(
+                "mesh".into(),
+                json!({"$ogRef": format!("{}#nav", self.rel)}),
+            );
+        }
+        let mut inside = Vec::new();
+        if w.beams() > 0.0 {
+            for (storey, mesh) in dress::beams(w, kit, made) {
+                let own = format!("{id}#beams-{storey}");
+                self.model(&own, "frame", &mesh, desc.seed)?;
+                inside.push(json!({
+                    "name": format!("{within}/beams-{storey}"),
+                    "model": {"$ogRef": own},
+                    "static": true,
+                    "components": {"og.Transform": {}},
+                }));
+            }
+        }
+        let standing = things(kit, made).map(|(p, t)| (t, (p.position, p.yaw)));
+        let lying = dress::lay(w, kit, made, desc.seed);
+        let lying = lying.iter().map(|l| (&kit.0[l.kind], (l.position, l.yaw)));
+        for (name, thing, (position, yaw)) in numbered(standing.chain(lying)) {
+            inside.push(self.thing(&format!("{within}/{name}"), thing, position, yaw));
+        }
+        Ok((entity, inside))
+    }
+
+    /// A thing's entity `name`: its model and lights, its colliders where it
+    /// is in a body's way, and what opens as og.Door children.
+    fn thing(&mut self, name: &str, thing: &Thing, position: DVec3, yaw: f64) -> Value {
+        let own = self.own.get(thing.name).map(|m| m.id.as_str());
+        entity_of(self.rel, name, thing, position, yaw, own, &mut self.props)
+    }
+
+    /// The place, its spots `rows` and what one must be able to walk to.
+    fn finish(
+        self,
+        entities: Vec<Value>,
+        Spots { rows, reach }: Spots,
+        warnings: Vec<String>,
+    ) -> Result<Output, String> {
+        Ok(Output {
+            scene: scene_of(entities)?,
+            scenes: Vec::new(),
+            streets: Vec::new(),
+            warnings,
+            models: self.raiser.models,
+            props: self.props.into_iter().collect(),
+            nav: json!({
+                "scene": {"$ogRef": self.rel}, "agents": [{"radius": RADIUS, "climb": CLIMB}],
+                "cellSize": CELL, "cellHeight": CELL, "tileSize": 128,
+            }),
+            reach,
+            spots: json!({ "record": "og.Spot", "rows": rows }),
+        })
+    }
+}
+
+fn scene_of(entities: Vec<Value>) -> Result<SceneInput, String> {
+    serde_json::from_value(json!({ "entities": entities })).map_err(|e| format!("its scene: {e}"))
+}
+
 pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result<Output, String> {
     if let Some(name) = (d.models.keys()).find(|n| !kit::names().any(|k| k == *n)) {
         let all: Vec<&str> = kit::names().collect();
@@ -421,107 +583,37 @@ pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result
             all.join(", ")
         ));
     }
-    let mut w = uses::wanted(d);
-    let seed = d.seed.unwrap_or(0);
-    let kit = Kit::new(w.make, seed, w.density)?;
-    let mut settled = settle(&w, &kit, seed, rel);
-    let mut warnings = Vec::new();
-    // Storeys no one asked for go when their stairs find no place.
-    while let Err(why) = &settled
-        && d.storeys.is_none()
-        && w.storeys > 1
-    {
-        w.storeys -= 1;
-        warnings = vec![format!(
-            "it stands {} storeys high, not more: {why}",
-            w.storeys
-        )];
-        settled = settle(&w, &kit, seed, rel).map_err(|_| why.clone());
-    }
-    let (desc, made, spots) = settled?;
-    let mut raiser = Raiser::new(materials, rel);
-    let house = format!("{rel}/building");
-    let at = DVec3::new(0.0, made.floor, 0.0);
-    let id = format!("{rel}#building");
-    let (mut entity, _) = raiser.entity(&desc, &made, &id, &house, at, "it")?;
-
-    // Its inner doors stand open; all are on its navmesh, whatever else it
-    // is baked in.
-    let children = entity["children"].as_array_mut().expect("its parts");
-    let swung = (children.iter_mut())
-        .filter_map(|c| c["components"].get_mut("og.Door"))
-        .map(|door| door.as_object_mut().expect("a door"));
-    for (door, (d, _)) in swung.zip(leaves(&made)) {
-        door.insert("open".into(), json!(d.rooms[1] != b::OUTSIDE));
-        door.insert("mesh".into(), json!({"$ogRef": format!("{rel}#nav")}));
-    }
-
-    let depth = rel.matches('/').count();
-    let mut model = |id: String, parts: Vec<(&str, Mesh)>| {
-        let mut acc = build::Acc::new();
-        for (label, mesh) in parts {
-            let look = raiser.library.draw(label, desc.seed, "it")?;
-            build::add_mesh(&mut acc, &look, &mesh, DVec3::ZERO);
-        }
-        raiser.models.push((id, model_glb(&acc, materials, depth)?));
-        Ok::<_, String>(())
+    let Some((usual, ..)) = uses::usual(d.r#use) else {
+        return town::build(rel, d, materials);
     };
-    let ground = slab(&w);
-    let mut mesh = Mesh::default();
-    kit::cuboid(&mut mesh, DVec3::Y * (-ground.y / 2.0), ground / 2.0);
-    model(format!("{rel}#ground"), vec![("ground", mesh)])?;
-    let mut entities = vec![
-        json!({
-            "name": format!("{rel}/ground"),
-            "model": {"$ogRef": format!("{rel}#ground")},
-            "static": true,
-            "components": {
-                "og.Transform": {},
-                "og.Collider": {"shape": "box", "size": ground.to_array(), "offset": [0.0, -ground.y / 2.0, 0.0]},
-            },
-        }),
-        entity,
-    ];
-    if w.beams() > 0.0 {
-        for (storey, mesh) in dress::beams(&w, &kit, &made) {
-            let own = format!("{rel}#beams-{storey}");
-            model(own.clone(), vec![("frame", mesh)])?;
-            entities.push(json!({
-                "name": format!("{rel}/beams-{storey}"),
-                "model": {"$ogRef": own},
-                "static": true,
-                "components": {"og.Transform": {}},
-            }));
-        }
+    if d.plan.is_some() {
+        return Err("plan: only a street has one".into());
     }
-    let mut props = BTreeMap::new();
-    let standing = things(&kit, &made).map(|(p, t)| (t, (p.position, p.yaw)));
-    let lying = dress::lay(&w, &kit, &made, desc.seed);
-    let lying = lying.iter().map(|l| (&kit.0[l.kind], (l.position, l.yaw)));
-    for (name, thing, (position, yaw)) in numbered(standing.chain(lying)) {
-        let own = d.models.get(thing.name).map(|m| m.id.as_str());
-        entities.push(entity_of(rel, &name, thing, position, yaw, own, &mut props));
-    }
-
-    let scene = serde_json::from_value(json!({ "entities": entities }))
-        .map_err(|e| format!("its scene: {e}"))?;
-    Ok(Output {
-        scene,
-        warnings,
-        models: raiser.models,
-        props: props.into_iter().collect(),
-        nav: json!({
-            "scene": {"$ogRef": rel}, "agents": [{"radius": RADIUS, "climb": CLIMB}],
-            "cellSize": CELL, "cellHeight": CELL, "tileSize": 128,
-        }),
-        reach: spots.reach,
-        spots: json!({ "record": "og.Spot", "rows": spots.rows }),
-    })
+    let one = Building {
+        r#use: d.r#use,
+        share: None,
+        size: d.size,
+        storeys: d.storeys,
+        rooms: d.rooms.clone(),
+        make: d.make,
+        density: d.density,
+    };
+    let mut w = uses::wanted(&one, d.size.unwrap_or(usual), [YARD; 2]);
+    let seed = d.seed.unwrap_or(0);
+    let kit = Kit::new(w.make, seed, w.density, "")?;
+    let house = format!("{rel}/building");
+    let ((desc, made, spots), warning) =
+        settle_down(&mut w, &kit, seed, &house, d.storeys.is_some())?;
+    let mut stand = Stand::new(rel, d, materials);
+    let id = format!("{rel}#building");
+    let (entity, inside) = stand.building([&id, &house, rel], (&w, &kit), (&desc, &made))?;
+    let mut entities = vec![stand.ground(slab(&w), 0.0, desc.seed)?, entity];
+    entities.extend(inside);
+    stand.finish(entities, spots, warning.into_iter().collect())
 }
 
-/// A thing's entity: its model and lights, its colliders where it is in a
-/// body's way, and what opens as og.Door children. `own` is the author's
-/// model in its place; the models it wants of its own go into `props`.
+/// [`Stand::thing`]: `own` is the author's model in its place; the models it
+/// wants of its own go into `props`.
 fn entity_of(
     rel: &str,
     name: &str,
@@ -548,7 +640,7 @@ fn entity_of(
     let mut children = Vec::new();
     for (n, c) in solids(None).enumerate() {
         children.push(json!({
-            "name": format!("{rel}/{name}/solid-{n}"),
+            "name": format!("{name}/solid-{n}"),
             "components": {"og.Transform": {}, "og.Collider": collider(c, DVec3::ZERO, DQuat::IDENTITY)},
         }));
     }
@@ -560,7 +652,7 @@ fn entity_of(
         .enumerate()
     {
         children.push(json!({
-            "name": format!("{rel}/{name}/light-{n}"),
+            "name": format!("{name}/light-{n}"),
             "components": {
                 "og.Transform": {"position": l.position.to_array()},
                 "og.PointLight": {
@@ -571,7 +663,11 @@ fn entity_of(
             },
         }));
     }
-    let moves = if own.is_some() { &[][..] } else { &made.moves };
+    // A sign only sways.
+    let moves = match own.is_some() || thing.name == "sign" {
+        true => &[][..],
+        false => &made.moves,
+    };
     for (i, m) in moves.iter().enumerate() {
         // A door turns about its own +y and slides along its own +z.
         let (frame, how, by) = if m.slide {
@@ -592,7 +688,7 @@ fn entity_of(
             components["og.Collider"] = collider(c, m.pivot, back);
         }
         children.push(json!({
-            "name": format!("{rel}/{name}/{}", m.name),
+            "name": format!("{name}/{}", m.name),
             "model": {"$ogRef": wear(Some(&m.name), back)},
             "components": components,
         }));
@@ -611,7 +707,7 @@ fn entity_of(
         components["og.Model"] = json!({"castShadow": false});
     }
     json!({
-        "name": format!("{rel}/{name}"),
+        "name": name,
         "model": {"$ogRef": model},
         "static": true,
         "components": components,

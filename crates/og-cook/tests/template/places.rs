@@ -174,3 +174,110 @@ fn a_place_too_small_for_its_use_is_refused_naming_the_room_and_what_it_lacks() 
         "{e}"
     );
 }
+
+/// A street by nothing but its name: buildings on both sides, each to walk
+/// into from the street's start by its own doors, all on one navmesh with a
+/// link to every door, their rooms' things in sub-scenes of their own and the
+/// roadway where traffic finds it.
+#[test]
+fn a_street_is_one_walk_into_every_building_along_it() {
+    let root = crate::temp::TempDir::new("places-street");
+    crate::init_project(&root);
+    cook(&root, "{use:'street',seed:3}").unwrap_or_else(|e| panic!("{e}"));
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let scene = bundle.load_scene("base/inn").unwrap();
+    let buildings: Vec<String> = (scene.entities.iter())
+        .filter_map(|e| e.name.strip_prefix("base/inn/"))
+        .filter(|n| n.starts_with("building-") && !n.contains('/'))
+        .map(str::to_owned)
+        .collect();
+    assert!((6..=9).contains(&buildings.len()), "{buildings:?}");
+    assert!(
+        !(scene.entities.iter()).any(|e| e.name.contains("/hearth-")),
+        "rooms are drawn from afar"
+    );
+    let bytes = bundle.read("base/inn#nav").unwrap();
+    let (meta, tiles) = bundle.navmesh("base/inn#nav", &bytes).unwrap();
+    let links = bundle.navmesh_links("base/inn#nav", &bytes).unwrap();
+    let doors = (scene.entities.iter())
+        .filter(|e| e.name.contains("/door-"))
+        .count();
+    let ids: std::collections::BTreeSet<u32> = links.iter().map(|(id, _)| *id).collect();
+    assert_eq!((links.len(), ids.len()), (doors, doors));
+    let door = |id: u32| links.iter().find(|(i, _)| *i == id).unwrap().1.clone();
+    // Whoever opens doors, but for the one shut below.
+    let all = links.iter().cloned().map(|(id, mut l)| {
+        l.open = true;
+        (id, l)
+    });
+    let open = NavMesh::from_tiles(meta, tiles)
+        .unwrap()
+        .with_links(all.collect());
+
+    let bytes = bundle.read("base/inn#spots").unwrap();
+    let spots = bundle.table("base/inn#spots", &bytes).unwrap();
+    let schema = &spots.schema;
+    let at = |name: &str| {
+        og_core::Layout::of(schema)
+            .range(schema.field_index(name).unwrap())
+            .start
+    };
+    let word = |row: &og_core::table::Row, i: usize| -> [u8; 4] {
+        row.bytes[i..i + 4].try_into().unwrap()
+    };
+    let place = |row: &og_core::table::Row| {
+        let axis = |k: usize| f32::from_le_bytes(word(row, at("position") + 4 * k));
+        Vec3::new(axis(0), axis(1), axis(2))
+    };
+    let start = place(spots.rows.iter().find(|r| r.id == "start").unwrap());
+    let near = Vec3::new(0.7, 0.5, 0.7);
+    for name in &buildings {
+        let row = (spots.rows.iter())
+            .find(|r| r.id == format!("{name}/room-0-0"))
+            .unwrap_or_else(|| panic!("{name} has no room"));
+        // Its spots name its own front door: shut it and no way leads in to
+        // where one stands beyond it, and the ways to the others stay.
+        let link = u32::from_le_bytes(word(row, at("link")));
+        let outer = door(link);
+        let beyond = if start.distance(outer.start) < start.distance(outer.end) {
+            outer.end
+        } else {
+            outer.start
+        };
+        let walks = |mesh: &NavMesh| {
+            mesh.find_path(start, beyond, near)
+                .is_some_and(|p| p.complete)
+        };
+        assert!(walks(&open), "{name}: no way in");
+        let mut shut = open.clone();
+        assert!(shut.set_link_open(link, false));
+        assert!(!walks(&shut), "{name}: in by another's door {link}");
+        let rooms = format!("base/inn#{name}#rooms");
+        assert!(
+            (bundle.load_scene(&rooms).unwrap().entities.iter())
+                .any(|e| e.name.starts_with(&format!("base/inn/{name}/"))),
+            "{rooms}"
+        );
+    }
+    assert!(
+        bundle
+            .read(&og_cook::format::world_semantics_id("base/inn"))
+            .is_ok(),
+        "no roadway for traffic"
+    );
+}
+
+#[test]
+fn a_street_with_no_lot_for_one_of_its_buildings_is_refused_naming_it() {
+    let root = crate::temp::TempDir::new("places-street-small");
+    crate::init_project(&root);
+    let e = cook(
+        &root,
+        "{use:'street',plan:{buildings:[{use:'tavern',size:[30,12]},{use:'house'}]}}",
+    )
+    .expect_err("refused");
+    assert!(
+        e.contains("content/inn.ts") && e.contains("tavern of 30 by 12 m"),
+        "{e}"
+    );
+}

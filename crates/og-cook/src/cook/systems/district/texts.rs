@@ -65,16 +65,15 @@ pub(super) fn placed(
 pub(super) fn cell(
     name: &str,
     scene: &str,
-    at: DVec3,
-    size: f64,
-    height: f64,
+    (at, turn): (DVec3, DQuat),
+    size: DVec3,
     load: f64,
 ) -> EntityInput {
-    let mut e = entity(name, at, DQuat::IDENTITY);
+    let mut e = entity(name, at, turn);
     e.scene = Some(ContentRef { id: scene.into() });
     e.components.insert(
         "og.Volume".into(),
-        json!({"size":numbers(&[size,2.0*height,size])})
+        json!({"size":numbers(&size.to_array())})
             .as_object()
             .unwrap()
             .clone(),

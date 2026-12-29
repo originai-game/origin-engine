@@ -2,13 +2,15 @@
 //! takes over. What each use is made of when nothing is said is the cook's
 //! (`district::place`).
 use super::super::ContentRef;
+use super::district::{Lots, Street};
 use og_core::reflect::source::{InputSchema, schemars::JsonSchema};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-/// A building to walk into and play in, whole from what it is for: a tavern,
-/// a house, a shop. `file.place({ use: "tavern" })` is a finished one: its
+/// A building to walk into and play in, or a street of them, whole from what
+/// it is for: a tavern, a house, a shop, a street.
+/// `file.place({ use: "tavern" })` is a finished one: its
 /// rooms, doors and stairs, furnished and lit, its colliders, its navmesh and
 /// the spots where people stand. Every field changes one layer and leaves the
 /// rest. The cook refuses one that cannot be played, naming what is wrong: a
@@ -30,8 +32,17 @@ use std::sync::OnceLock;
 /// stand on, and the yard behind and beside the building, never before its
 /// front door. A spawn's `capacity` is how many bodies 0.4 m in radius fit
 /// among the furniture.
+///
+/// A `street` is a roadway between pavements with a building on every lot
+/// along it (`plan`), each to walk into, on one navmesh and in one table of
+/// spots: the buildings are `<id>/building-0` and on, their spots
+/// `building-0/bed-1`, every link its own. `start` is on the pavement at the
+/// street's first end, a `spawn` at its last. What stands in a building's
+/// rooms, and its lamps, are there only near it (`plan.interiors`): an
+/// og.StreamCell round each, loaded by og.StreamAnchor or the camera. Its
+/// roadway is what og.traffic.roads takes by `content`.
 #[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "scene", "x-og-aliases" = "tavern, inn, pub, bar, house, home, cottage, shop, store, interior, furnished rooms, walkable building, level, playable scene, enterable building"))]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "scene", "x-og-aliases" = "tavern, inn, pub, bar, house, home, cottage, shop, store, interior, furnished rooms, walkable building, street, high street, row of houses, level, playable scene, enterable building"))]
 #[serde(deny_unknown_fields)]
 pub struct PlaceInput {
     /// Another seed is another of the same: other rooms, other furniture.
@@ -57,8 +68,9 @@ pub struct PlaceInput {
     #[schemars(range(min = 0, max = 1))]
     pub density: Option<f64>,
     /// Its surfaces by label, as a district's; omitted, limewash, oak and
-    /// clay tiles. Besides a building's labels it needs `ground`; its
-    /// furniture is of its own stuffs, and its beams of `frame`.
+    /// clay tiles. Besides a building's labels it needs `ground`, and a street
+    /// `road`, `pavement` and `kerb`; its furniture is of its own stuffs, and
+    /// its beams of `frame`.
     #[schemars(extend("x-og-ref-kinds" = ["materials"]))]
     pub materials: Option<ContentRef>,
     /// Models in place of its own things, by name: `table`, `trestle` (a long
@@ -66,13 +78,70 @@ pub struct PlaceInput {
     /// `backbar` (the shelf behind a counter), `shelf`, `cabinet`,
     /// `wardrobe`, `drawers`, `bed`, `chest`, `crate`, `barrel`, `sack`,
     /// `basket`, `hearth`, `stove`, `chandelier`, `pendant`, `sconce`, `rug`,
-    /// `candlestick`, `plate`, `bowl`, `mug`, `jug`, `bottle`, `pot`. Each
+    /// `candlestick`, `plate`, `bowl`, `mug`, `jug`, `bottle`, `pot`; along a
+    /// street `streetlamp`, `seat` and `sign` (its wall at -x). Each
     /// stands on its origin (a chandelier and a pendant hang from it), faces
     /// +z, and takes the room of the one it replaces, whose colliders, spots
     /// and lights stay; its doors and drawers go.
     #[serde(default)]
     #[schemars(extend("additionalProperties" = {"$ref":"#/$defs/ContentRef","x-og-ref-kinds":["model"]}))]
     pub models: BTreeMap<String, ContentRef>,
+    /// A street's: where it runs and what stands along it. Its buildings' own
+    /// sizes, storeys and rooms are said here.
+    pub plan: Option<Plan>,
+}
+
+/// The ground of a street; what is left out is filled in.
+#[derive(Default, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct Plan {
+    /// Its line, roadway and pavements, as a district's; omitted, 60 m along
+    /// x, 6.5 m wide between pavements of 2.4 m.
+    pub street: Option<Street>,
+    /// How far the pavement stands over the roadway; omitted, 0.12.
+    #[schemars(range(min = 0, max = 0.25), extend("x-og-unit" = "m"))]
+    pub kerb: Option<f64>,
+    /// How wide and deep its lots are, least and greatest.
+    pub lots: Option<Lots>,
+    /// Metres at least from a lot's front, sides and back to its building;
+    /// omitted, 2, 1.2 and 4.
+    #[schemars(inner(range(min = 0, max = 20)), extend("x-og-unit" = "m"))]
+    pub setback: Option<[f64; 3]>,
+    /// What stands there, each at least once, the other lots shared out by
+    /// `share`; omitted, a tavern, a shop and houses. The cook refuses one no
+    /// lot holds, and warns of a lot left empty.
+    #[schemars(length(min = 1, max = 32))]
+    pub buildings: Option<Vec<Building>>,
+    /// Metres from a building within which what stands in its rooms is there;
+    /// omitted, 14.
+    #[schemars(range(min = 1), extend("x-og-unit" = "m"))]
+    pub interiors: Option<f64>,
+}
+
+/// One kind of building along a street: a place's own fields, and its share.
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct Building {
+    /// Any but `street`.
+    pub r#use: Use,
+    /// Its share of the lots each kind has not taken once; omitted, 1. 0: it
+    /// stands once.
+    #[schemars(range(min = 0))]
+    pub share: Option<f64>,
+    /// Omitted, what its use needs, or a little more where its lot has it.
+    #[schemars(extend("items" = {"type":"number", "minimum":5, "maximum":40}, "x-og-unit" = "m"))]
+    pub size: Option<[f64; 2]>,
+    #[schemars(range(min = 1, max = 4))]
+    pub storeys: Option<u32>,
+    #[schemars(length(min = 1, max = 8))]
+    pub rooms: Option<Vec<Room>>,
+    /// Omitted, the street's `make`, else what its use has.
+    pub make: Option<Make>,
+    /// Omitted, the street's.
+    #[schemars(range(min = 0, max = 1))]
+    pub density: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -82,6 +151,7 @@ pub enum Use {
     Tavern,
     House,
     Shop,
+    Street,
 }
 
 /// How furniture is made, as og.procgen.prop's PropMake.
