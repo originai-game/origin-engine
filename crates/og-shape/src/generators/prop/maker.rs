@@ -1,0 +1,1037 @@
+//! What every prop is put together from: boards, turned and bent members,
+//! slabs cut to an outline, cushions and sheets, each in a slot of the
+//! prop's materials and on what moves. Every shape goes through [`Maker::skin`],
+//! which lays the grain, eases the edges and shades them, so how a prop is
+//! made is decided in one place.
+
+use super::{Collider, Lamp, Move, Part, Shape, Solid, Spot, Use, stuff::Slot};
+use crate::generators::shape::triangulate_shape;
+use crate::generators::{Mesh, normalize};
+use glam::{DMat3, DMat4, DVec2, DVec3};
+use og_core::hash::splitmix64_next;
+use og_core::math::double;
+use std::collections::BTreeMap;
+
+/// Two faces this far apart (its cosine) still shade as one: an eased edge
+/// rounds into both faces beside it, a corner of a box does not.
+const CREASE: f64 = 0.45;
+
+/// How a member's texture lies: the grain runs along v.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Grain {
+    /// Along the rings, u round them.
+    Rings,
+    /// Along this axis of the member's own frame, laid from the side each
+    /// face looks to.
+    Axis(DVec3),
+}
+
+/// A place in the prop: rows of helpers over a matrix.
+#[derive(Clone, Copy)]
+pub struct At(pub DMat4);
+
+pub fn at(x: f64, y: f64, z: f64) -> At {
+    At(DMat4::from_translation(DVec3::new(x, y, z)))
+}
+
+impl At {
+    pub fn go(self, x: f64, y: f64, z: f64) -> At {
+        At(self.0 * DMat4::from_translation(DVec3::new(x, y, z)))
+    }
+
+    /// Turned about an axis of its own by `angle` radians.
+    pub fn turn(self, axis: DVec3, angle: f64) -> At {
+        let (s, c) = double::sin_cos(angle);
+        let (x, y, z) = (axis.x, axis.y, axis.z);
+        let t = 1.0 - c;
+        At(self.0
+            * DMat4::from_mat3(DMat3::from_cols(
+                DVec3::new(t * x * x + c, t * x * y + s * z, t * x * z - s * y),
+                DVec3::new(t * x * y - s * z, t * y * y + c, t * y * z + s * x),
+                DVec3::new(t * x * z + s * y, t * y * z - s * x, t * z * z + c),
+            )))
+    }
+
+    pub fn yaw(self, angle: f64) -> At {
+        self.turn(DVec3::Y, angle)
+    }
+
+    pub fn pitch(self, angle: f64) -> At {
+        self.turn(DVec3::X, angle)
+    }
+
+    pub fn roll(self, angle: f64) -> At {
+        self.turn(DVec3::Z, angle)
+    }
+
+    pub fn point(&self, p: DVec3) -> DVec3 {
+        self.0.transform_point3(p)
+    }
+}
+
+/// `n` points of a circle of radius `r`, counter-clockwise.
+pub fn circle(r: f64, n: usize) -> Vec<DVec2> {
+    oval(DVec2::splat(r), n)
+}
+
+pub fn oval(r: DVec2, n: usize) -> Vec<DVec2> {
+    (0..n)
+        .map(|i| {
+            let (s, c) = double::sin_cos(double::TAU * i as f64 / n as f64);
+            DVec2::new(c * r.x, s * r.y)
+        })
+        .collect()
+}
+
+/// A rectangle about the middle, its corners rounded by `r` in `n` steps
+/// (1: cut straight), counter-clockwise.
+pub fn rounded(half: DVec2, r: f64, n: usize) -> Vec<DVec2> {
+    let r = r.min(half.x * 0.999).min(half.y * 0.999);
+    if r <= 1e-6 {
+        return vec![
+            DVec2::new(half.x, -half.y),
+            half,
+            DVec2::new(-half.x, half.y),
+            -half,
+        ];
+    }
+    let mut out = Vec::with_capacity(4 * (n + 1));
+    for (k, (sx, sy)) in [(1.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0)]
+        .into_iter()
+        .enumerate()
+    {
+        let c = DVec2::new(sx * (half.x - r), sy * (half.y - r));
+        for i in 0..=n {
+            let a = double::FRAC_PI_2 * (k as f64 - 1.0 + i as f64 / n as f64);
+            let (s, cs) = double::sin_cos(a);
+            out.push(c + DVec2::new(cs, s) * r);
+        }
+    }
+    out
+}
+
+/// A convex outline moved in by `d` all round.
+pub fn inset(outline: &[DVec2], d: f64) -> Vec<DVec2> {
+    let n = outline.len();
+    (0..n)
+        .map(|i| {
+            let (a, b, c) = (outline[(i + n - 1) % n], outline[i], outline[(i + 1) % n]);
+            let (u, v) = ((b - a).normalize_or_zero(), (c - b).normalize_or_zero());
+            // The sum of the two inward normals, long enough to clear both.
+            let m = u.perp() + v.perp();
+            let l = m.length_squared();
+            if l < 1e-9 {
+                b
+            } else {
+                b + m * (2.0 * d / l).min(4.0 * d)
+            }
+        })
+        .collect()
+}
+
+/// What of a convex outline lies between `lo` and `hi` along y.
+fn strip(outline: &[DVec2], lo: f64, hi: f64) -> Vec<DVec2> {
+    let cut = |poly: Vec<DVec2>, keep: &dyn Fn(DVec2) -> f64| -> Vec<DVec2> {
+        let n = poly.len();
+        let mut out = Vec::new();
+        for i in 0..n {
+            let (a, b) = (poly[i], poly[(i + 1) % n]);
+            let (da, db) = (keep(a), keep(b));
+            if da >= 0.0 {
+                out.push(a);
+            }
+            if (da > 0.0 && db < 0.0) || (da < 0.0 && db > 0.0) {
+                out.push(a + (b - a) * (da / (da - db)));
+            }
+        }
+        out.dedup_by(|a, b| (*a - *b).length_squared() < 1e-12);
+        while out.len() > 1 && (out[0] - out[out.len() - 1]).length_squared() < 1e-12 {
+            out.pop();
+        }
+        out
+    };
+    cut(cut(outline.to_vec(), &|p| p.y - lo), &|p| hi - p.y)
+}
+
+/// A draw as 0 to 1.
+fn share(v: u64) -> f64 {
+    (v >> 11) as f64 / (1u64 << 53) as f64
+}
+
+pub struct Maker {
+    /// Draws what is made.
+    rng: u64,
+    /// Draws each member's tone and where its texture starts, apart from
+    /// `rng`: a coarser level leaves members out and is still the same prop.
+    tones: u64,
+    /// Segments round what is round, over the usual.
+    pub detail: f64,
+    pub wear: f64,
+    /// The edge a sawn or cast member is eased by.
+    pub ease: f64,
+    /// How far a member strays from true, in radians and shares of itself.
+    pub rough: f64,
+    /// The colour of the members added now, over their slot's.
+    pub tint: DVec3,
+    /// The members added now are too fine for a coarse level.
+    small: bool,
+    /// Members shorter than this many metres are left out.
+    pub least: f64,
+    /// What the members added now move with: an index into `moves`.
+    pub on: Option<usize>,
+    parts: BTreeMap<(Slot, Option<usize>), Mesh>,
+    pub moves: Vec<Move>,
+    pub spots: Vec<Spot>,
+    pub solids: Vec<Solid>,
+    pub lamps: Vec<Lamp>,
+}
+
+impl Maker {
+    pub fn new(seed: u64, detail: f64, wear: f64) -> Self {
+        Maker {
+            rng: seed,
+            tones: !seed,
+            detail,
+            wear,
+            ease: 0.003,
+            rough: 0.0,
+            tint: DVec3::ONE,
+            small: false,
+            least: 0.0,
+            on: None,
+            parts: BTreeMap::new(),
+            moves: Vec::new(),
+            spots: Vec::new(),
+            solids: Vec::new(),
+            lamps: Vec::new(),
+        }
+    }
+
+    /// Members a coarse level leaves out: they are drawn for all the same, so
+    /// that what follows them is as in the full level.
+    pub fn fine(&mut self, make: impl FnOnce(&mut Self)) {
+        let was = std::mem::replace(&mut self.small, true);
+        make(self);
+        self.small = was;
+    }
+
+    pub fn unit(&mut self) -> f64 {
+        share(splitmix64_next(&mut self.rng))
+    }
+
+    pub fn range(&mut self, lo: f64, hi: f64) -> f64 {
+        lo + (hi - lo) * self.unit()
+    }
+
+    /// Either way of 0 by up to `by`.
+    pub fn stray(&mut self, by: f64) -> f64 {
+        self.range(-by, by)
+    }
+
+    pub fn chance(&mut self, p: f64) -> bool {
+        self.unit() < p
+    }
+
+    pub fn pick<T: Copy>(&mut self, of: &[T]) -> T {
+        of[((self.unit() * of.len() as f64) as usize).min(of.len() - 1)]
+    }
+
+    /// Segments round something `r` across the middle.
+    pub fn round(&self, r: f64) -> usize {
+        // What is round shows its corners long before its small members go.
+        let n = (8.0 + 36.0 * r.max(0.0).sqrt()) * self.detail.sqrt();
+        (n as usize).clamp(5, 64)
+    }
+
+    /// Steps to a span of a turned curve.
+    pub fn smooth(&self) -> usize {
+        if self.detail < 0.6 {
+            1
+        } else {
+            (2.0 * self.detail).ceil().min(4.0) as usize
+        }
+    }
+
+    /// The one way in: a skin over rings of as many points each,
+    /// counter-clockwise seen from the last ring's side; an `edges` band
+    /// (from ring i to the next) is an eased edge, worn paler.
+    pub fn skin(
+        &mut self,
+        slot: Slot,
+        at: At,
+        rings: &[Vec<DVec3>],
+        edges: &[bool],
+        caps: [bool; 2],
+        grain: Grain,
+    ) {
+        let n = rings[0].len();
+        // Faces: their points, whether an edge, and for rings where they lie.
+        struct Face {
+            p: Vec<DVec3>,
+            uv: Vec<DVec2>,
+            normal: DVec3,
+            area: f64,
+            shade: f64,
+        }
+        let mut draw = || share(splitmix64_next(&mut self.tones));
+        let shift = DVec2::new(draw(), draw()) * 7.0;
+        let tone = 0.91 + 0.18 * draw();
+        let pale = 1.0 + 0.55 * self.wear;
+        let short = || {
+            let all = || rings.iter().flatten();
+            let lo = all().fold(DVec3::MAX, |a, p| a.min(*p));
+            let hi = all().fold(DVec3::MIN, |a, p| a.max(*p));
+            at.0.transform_vector3(hi - lo).length() < self.least
+        };
+        if self.small && self.detail < 0.5 || self.least > 0.0 && short() {
+            self.parts.entry((slot, self.on)).or_default();
+            return;
+        }
+        let mut faces: Vec<Face> = Vec::new();
+        let round = rings
+            .iter()
+            .map(|r| {
+                (0..n)
+                    .map(|i| (r[(i + 1) % n] - r[i]).length())
+                    .sum::<f64>()
+            })
+            .fold(0.0, f64::max);
+        let mut along = vec![0.0; rings.len()];
+        for k in 1..rings.len() {
+            let mean = (0..n)
+                .map(|i| (rings[k][i] - rings[k - 1][i]).length())
+                .sum::<f64>()
+                / n as f64;
+            along[k] = along[k - 1] + mean;
+        }
+        let lay = |p: DVec3, normal: DVec3| match grain {
+            Grain::Axis(g) => {
+                let a = normal.abs();
+                let (x, y) = if g.cross(normal).length_squared() < 0.25 {
+                    // End grain: any way across.
+                    if a.x > 0.7 {
+                        (DVec3::Z, DVec3::Y)
+                    } else if a.y > 0.7 {
+                        (DVec3::X, DVec3::Z)
+                    } else {
+                        (DVec3::X, DVec3::Y)
+                    }
+                } else {
+                    let across = if a.x >= a.y && a.x >= a.z {
+                        DVec3::X
+                    } else if a.y >= a.z {
+                        DVec3::Y
+                    } else {
+                        DVec3::Z
+                    };
+                    (normalize(g.cross(across)), g)
+                };
+                DVec2::new(p.dot(x), p.dot(y))
+            }
+            Grain::Rings => DVec2::ZERO,
+        };
+        let mut add = |p: Vec<DVec3>, uv: Option<Vec<DVec2>>, shade: f64| {
+            let mut c = DVec3::ZERO;
+            for i in 1..p.len() - 1 {
+                c += (p[i] - p[0]).cross(p[i + 1] - p[0]);
+            }
+            let area = c.length();
+            if area < 1e-14 {
+                return;
+            }
+            let normal = c / area;
+            let uv = uv.unwrap_or_else(|| p.iter().map(|q| lay(*q, normal)).collect());
+            faces.push(Face {
+                p,
+                uv,
+                normal,
+                area,
+                shade,
+            });
+        };
+        for k in 0..rings.len() - 1 {
+            let edge = edges.get(k).copied().unwrap_or(false);
+            for i in 0..n {
+                let j = (i + 1) % n;
+                let q = [rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]];
+                let uv = (grain == Grain::Rings).then(|| {
+                    let u = |i: usize| round * i as f64 / n as f64;
+                    vec![
+                        DVec2::new(u(i), along[k]),
+                        DVec2::new(u(i + 1), along[k]),
+                        DVec2::new(u(i + 1), along[k + 1]),
+                        DVec2::new(u(i), along[k + 1]),
+                    ]
+                });
+                let shade = if edge { pale } else { 1.0 };
+                // A quad that folds is two triangles, each its own plane.
+                let (a, b) = (q[0].distance_squared(q[2]), q[1].distance_squared(q[3]));
+                let pieces: [[usize; 3]; 2] = if a <= b {
+                    [[0, 1, 2], [0, 2, 3]]
+                } else {
+                    [[0, 1, 3], [1, 2, 3]]
+                };
+                for t in pieces {
+                    add(
+                        t.map(|i| q[i]).to_vec(),
+                        uv.as_ref().map(|uv| t.map(|i| uv[i]).to_vec()),
+                        shade,
+                    );
+                }
+            }
+        }
+        for (end, on) in caps.into_iter().enumerate() {
+            if !on {
+                continue;
+            }
+            let ring = if end == 0 {
+                &rings[0]
+            } else {
+                &rings[rings.len() - 1]
+            };
+            let mut c = DVec3::ZERO;
+            for i in 1..n - 1 {
+                c += (ring[i] - ring[0]).cross(ring[i + 1] - ring[0]);
+            }
+            let z = normalize(c);
+            if z == DVec3::ZERO {
+                continue;
+            }
+            let x = normalize(if z.x.abs() < 0.8 {
+                DVec3::X - z * z.x
+            } else {
+                DVec3::Z - z * z.z
+            });
+            let y = z.cross(x);
+            let mut flat: Vec<DVec2> = ring
+                .iter()
+                .map(|p| DVec2::new(p.dot(x), p.dot(y)))
+                .collect();
+            for t in triangulate_shape(&mut flat, &mut []) {
+                let t = if end == 0 { [t[2], t[1], t[0]] } else { t };
+                let p: Vec<DVec3> = t.iter().map(|&i| ring[i]).collect();
+                let uv = (grain == Grain::Rings).then(|| t.iter().map(|&i| flat[i]).collect());
+                add(p, uv, 1.0);
+            }
+        }
+        // Corners that meet share the normals of the faces within a crease,
+        // each by its area.
+        let key = |p: DVec3| (p * 1e6).round().to_array().map(|v| v as i64);
+        let mut meet: BTreeMap<[i64; 3], Vec<usize>> = BTreeMap::new();
+        for (f, face) in faces.iter().enumerate() {
+            for p in &face.p {
+                let list = meet.entry(key(*p)).or_default();
+                if list.last() != Some(&f) {
+                    list.push(f);
+                }
+            }
+        }
+        let linear = DMat3::from_mat4(at.0);
+        let flip = linear.determinant() < 0.0;
+        let turn = linear.inverse().transpose();
+        let on = self.on;
+        let mesh = self.parts.entry((slot, on)).or_default();
+        let mut seen: BTreeMap<[u32; 9], u32> = BTreeMap::new();
+        for face in &faces {
+            let mut out = [0u32; 3];
+            for (o, (p, uv)) in out.iter_mut().zip(face.p.iter().zip(&face.uv)) {
+                let mut normal = DVec3::ZERO;
+                for &g in &meet[&key(*p)] {
+                    if faces[g].normal.dot(face.normal) > CREASE {
+                        normal += faces[g].normal * faces[g].area;
+                    }
+                }
+                let p = at.point(*p).as_vec3().to_array();
+                let normal = normalize(turn * normal).as_vec3().to_array();
+                let uv = *uv + shift;
+                let uv = [uv.x as f32, uv.y as f32];
+                let shade = (self.tint * (tone * face.shade)).as_vec3().to_array();
+                let bits = [
+                    p[0], p[1], p[2], normal[0], normal[1], normal[2], uv[0], uv[1], shade[0],
+                ]
+                .map(f32::to_bits);
+                *o = *seen.entry(bits).or_insert_with(|| {
+                    mesh.positions.push(p);
+                    mesh.normals.push(normal);
+                    mesh.uvs.push(uv);
+                    mesh.colors.push([shade[0], shade[1], shade[2], 1.0]);
+                    mesh.positions.len() as u32 - 1
+                });
+            }
+            if flip {
+                out.swap(1, 2);
+            }
+            mesh.indices.extend(out);
+        }
+    }
+
+    /// The edge eased off something `least` thick.
+    fn eased(&self, least: f64) -> f64 {
+        if self.detail < 0.5 {
+            0.0
+        } else {
+            self.ease.min(least * 0.24)
+        }
+    }
+
+    /// A box about the middle of `at`, its grain along its longest side.
+    pub fn board(&mut self, slot: Slot, at: At, x: f64, y: f64, z: f64) {
+        let size = DVec3::new(x, y, z).max(DVec3::splat(1e-4));
+        // Along its grain first; the other two follow it round.
+        let (g, a, b) = if size.x >= size.y && size.x >= size.z {
+            (DVec3::X, DVec3::Y, DVec3::Z)
+        } else if size.y >= size.z {
+            (DVec3::Y, DVec3::Z, DVec3::X)
+        } else {
+            (DVec3::Z, DVec3::X, DVec3::Y)
+        };
+        let half = |v: DVec3| size.dot(v) / 2.0;
+        let (at, thin) = (self.skewed(at, half(g)), size.min_element());
+        let e = self.eased(thin);
+        let s = DVec2::new(half(a), half(b));
+        let ring = |s: DVec2, r: f64, l: f64| -> Vec<DVec3> {
+            rounded(s, r, 1)
+                .into_iter()
+                .map(|p| a * p.x + b * p.y + g * l)
+                .collect()
+        };
+        let l = half(g);
+        if e <= 0.0 {
+            let rings = [ring(s, 0.0, -l), ring(s, 0.0, l)];
+            self.skin(slot, at, &rings, &[], [true; 2], Grain::Axis(g));
+        } else {
+            let i = s - DVec2::splat(e);
+            let rings = [
+                ring(i, e * 0.5, -l),
+                ring(s, e, e - l),
+                ring(s, e, l - e),
+                ring(i, e * 0.5, l),
+            ];
+            let edges = [true, false, true];
+            self.skin(slot, at, &rings, &edges, [true; 2], Grain::Axis(g));
+        }
+    }
+
+    /// `at` off true by as much as the work is rough: a turn that moves its
+    /// ends, `half` from the middle, a little.
+    fn skewed(&mut self, at: At, half: f64) -> At {
+        if self.rough <= 0.0 {
+            return at;
+        }
+        let by = self.rough * (0.3 / half.max(0.3));
+        let mut draw = || by * (2.0 * share(splitmix64_next(&mut self.tones)) - 1.0);
+        let (a, b, c) = (draw(), draw(), draw());
+        at.pitch(a).yaw(b).roll(c)
+    }
+
+    /// A squared member from `a` to `b`, `wa` and `wb` across at its ends
+    /// (x along the prop's width where it stands).
+    pub fn beam(&mut self, slot: Slot, at: At, a: DVec3, b: DVec3, wa: DVec2, wb: DVec2) {
+        let e = self.eased(wa.min_element().min(wb.min_element()));
+        self.member(
+            slot,
+            at,
+            a,
+            b,
+            &|t, e| {
+                let half = (wa + (wb - wa) * t) / 2.0 - DVec2::splat(e);
+                rounded(
+                    half,
+                    if e > 0.0 {
+                        e * 0.5
+                    } else {
+                        0.24 * wa.x.min(wa.y).min(0.02)
+                    },
+                    1,
+                )
+            },
+            e,
+        );
+    }
+
+    /// A round member from `a` to `b`, `ra` and `rb` at its ends.
+    pub fn pole(&mut self, slot: Slot, at: At, a: DVec3, b: DVec3, ra: f64, rb: f64) {
+        let n = self.round(ra.max(rb));
+        let e = self.eased(ra.min(rb));
+        self.member(
+            slot,
+            at,
+            a,
+            b,
+            &|t, e| circle((ra + (rb - ra) * t - e).max(1e-4), n),
+            e,
+        );
+    }
+
+    fn member(
+        &mut self,
+        slot: Slot,
+        at: At,
+        a: DVec3,
+        b: DVec3,
+        section: &dyn Fn(f64, f64) -> Vec<DVec2>,
+        e: f64,
+    ) {
+        let d = b - a;
+        let l = d.length();
+        if l < 1e-6 {
+            return;
+        }
+        let t = d / l;
+        let x = normalize(if t.x.abs() < 0.9 {
+            DVec3::X - t * t.x
+        } else {
+            DVec3::Z - t * t.z
+        });
+        let y = t.cross(x);
+        let ring = |k: f64, e: f64| -> Vec<DVec3> {
+            section(k, e)
+                .into_iter()
+                .map(|p| a + d * k + x * p.x + y * p.y)
+                .collect()
+        };
+        let s = (e / l).min(0.2);
+        if e > 0.0 {
+            let rings = [ring(0.0, e), ring(s, 0.0), ring(1.0 - s, 0.0), ring(1.0, e)];
+            self.skin(
+                slot,
+                at,
+                &rings,
+                &[true, false, true],
+                [true; 2],
+                Grain::Rings,
+            );
+        } else {
+            let rings = [ring(0.0, 0.0), ring(1.0, 0.0)];
+            self.skin(slot, at, &rings, &[], [true; 2], Grain::Rings);
+        }
+    }
+
+    /// Something turned about y: its radius at each height, from the foot up.
+    pub fn turned(&mut self, slot: Slot, at: At, profile: &[(f64, f64)]) {
+        let r = profile.iter().map(|p| p.0).fold(0.0, f64::max);
+        let n = self.round(r);
+        self.turned_by(slot, at, profile, n);
+    }
+
+    pub fn turned_by(&mut self, slot: Slot, at: At, profile: &[(f64, f64)], n: usize) {
+        let caps = [profile[0].0 > 1e-6, profile[profile.len() - 1].0 > 1e-6];
+        self.lathe(slot, at, profile, n, caps);
+    }
+
+    fn lathe(&mut self, slot: Slot, at: At, profile: &[(f64, f64)], n: usize, caps: [bool; 2]) {
+        let rings: Vec<Vec<DVec3>> = profile
+            .iter()
+            .map(|&(r, y)| {
+                // Counter-clockwise seen from above.
+                circle(r.max(0.0), n)
+                    .into_iter()
+                    .map(|p| DVec3::new(p.x, y, -p.y))
+                    .collect()
+            })
+            .collect();
+        self.skin(slot, at, &rings, &[], caps, Grain::Rings);
+    }
+
+    /// A vessel's wall about y: its outside from the foot up to the rim and
+    /// its inside `thick` in, down to a floor `floor` over the foot.
+    pub fn hollow(&mut self, slot: Slot, at: At, outside: &[(f64, f64)], thick: f64, floor: f64) {
+        let mut all = outside.to_vec();
+        let foot = outside[0].1 + floor;
+        for &(r, y) in outside.iter().rev() {
+            if y > foot + 1e-6 {
+                all.push(((r - thick).max(1e-4), y));
+            }
+        }
+        // As wide as the outside leaves room for where the floor is.
+        let k = outside.iter().position(|p| p.1 > foot).unwrap_or(1).max(1);
+        let ((r, y), (s, z)) = (outside[k - 1], outside[k]);
+        let wall = r + (s - r) * ((foot - y) / (z - y)).clamp(0.0, 1.0);
+        all.push(((wall - thick).max(1e-4), foot));
+        all.push((0.0, foot));
+        self.turned(slot, at, &all);
+    }
+
+    /// `section` carried along `path`, x of it to the side and y of it up
+    /// from the way it goes as nearly as `up` allows; scaled by `scale` over
+    /// the path.
+    #[allow(clippy::too_many_arguments)]
+    pub fn swept(
+        &mut self,
+        slot: Slot,
+        at: At,
+        path: &[DVec3],
+        section: &[DVec2],
+        up: DVec3,
+        closed: bool,
+        scale: &dyn Fn(f64) -> f64,
+    ) {
+        let m = path.len();
+        if m < 2 {
+            return;
+        }
+        let mut y = up;
+        let mut rings: Vec<Vec<DVec3>> = (0..m)
+            .map(|i| {
+                let (p, q) = if closed {
+                    (path[(i + m - 1) % m], path[(i + 1) % m])
+                } else {
+                    (path[i.saturating_sub(1)], path[(i + 1).min(m - 1)])
+                };
+                let t = normalize(q - p);
+                let side = y.cross(t);
+                // Straight up: keep the side of the point before.
+                let side = if side.length_squared() < 1e-6 {
+                    normalize(DVec3::X - t * t.x)
+                } else {
+                    normalize(side)
+                };
+                let u = t.cross(side);
+                if up == DVec3::ZERO {
+                    y = u;
+                }
+                let k = scale(i as f64 / (m - 1) as f64);
+                section
+                    .iter()
+                    .map(|s| path[i] + (side * s.x + u * s.y) * k)
+                    .collect()
+            })
+            .collect();
+        if closed {
+            rings.push(rings[0].clone());
+        }
+        self.skin(slot, at, &rings, &[], [!closed; 2], Grain::Rings);
+    }
+
+    /// A round bar bent along `path`.
+    pub fn rod(&mut self, slot: Slot, at: At, path: &[DVec3], r: f64) {
+        let n = ((6.0 * self.detail) as usize)
+            .clamp(4, 10)
+            .max(if r > 0.012 { 8 } else { 4 });
+        // Across the plane it bends in, which no stretch of it runs along.
+        let along = path[path.len() - 1] - path[0];
+        let bend = path
+            .iter()
+            .map(|p| along.cross(*p - path[0]))
+            .fold(DVec3::ZERO, |a, b| {
+                if b.length_squared() > a.length_squared() {
+                    b
+                } else {
+                    a
+                }
+            });
+        let up = if bend.length() > 0.02 * along.length_squared() {
+            normalize(bend)
+        } else if along.y.abs() > 0.9 * along.length() {
+            DVec3::Z
+        } else {
+            DVec3::Y
+        };
+        self.swept(slot, at, path, &circle(r, n), up, false, &|_| 1.0);
+    }
+
+    /// A ring of round bar about y.
+    pub fn hoop(&mut self, slot: Slot, at: At, r: f64, thick: f64) {
+        let n = self.round(r);
+        let path = ring_path(r, n);
+        let k = ((6.0 * self.detail) as usize).clamp(4, 10);
+        self.swept(slot, at, &path, &circle(thick, k), DVec3::Y, true, &|_| 1.0);
+    }
+
+    /// A band of flat iron about y, `tall` high, on what is `r` from the
+    /// middle and has `sides`, 0 where it is as round as the band.
+    #[allow(clippy::too_many_arguments)]
+    pub fn band(
+        &mut self,
+        slot: Slot,
+        at: At,
+        r: f64,
+        tall: f64,
+        thick: f64,
+        lean: f64,
+        sides: usize,
+    ) {
+        // With fewer sides it would cut into what it goes round.
+        let n = if sides > 0 { sides } else { self.round(r) };
+        let (h, e) = (tall / 2.0, thick * 0.3);
+        let p = |y: f64, out: f64| (r + lean * y + out, y);
+        let profile = [
+            p(-h, 0.0),
+            p(-h, thick - e),
+            p(e - h, thick),
+            p(h - e, thick),
+            p(h, thick - e),
+            p(h, 0.0),
+        ];
+        self.lathe(slot, at, &profile, n, [false; 2]);
+    }
+
+    /// An outline (x, z) `thick` up from `at`, its grain along x, sawn into
+    /// `boards` across z that part by a hair.
+    pub fn slab(&mut self, slot: Slot, at: At, outline: &[DVec2], thick: f64, boards: usize) {
+        let (lo, hi) = outline
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p.y), h.max(p.y)));
+        let boards = boards.max(1);
+        let gap = if boards > 1 {
+            0.0008 + 0.0022 * self.wear
+        } else {
+            0.0
+        };
+        let mut z = lo;
+        for k in 0..boards {
+            let even = (hi - lo) / boards as f64;
+            let next = if k + 1 == boards {
+                hi
+            } else {
+                lo + even * ((k + 1) as f64 + self.stray(0.14))
+            };
+            let piece = if boards == 1 {
+                outline.to_vec()
+            } else {
+                strip(outline, z + gap / 2.0, next - gap / 2.0)
+            };
+            z = next;
+            if piece.len() < 3 {
+                continue;
+            }
+            // Old boards cup and shrink out of level by a hair.
+            let sink = if boards > 1 {
+                self.unit() * 0.0025 * self.wear
+            } else {
+                0.0
+            };
+            self.plate(slot, at.go(0.0, -sink, 0.0), &piece, thick);
+        }
+    }
+
+    /// A convex outline (x, z), `thick` up from `at`, its edges eased.
+    pub fn plate(&mut self, slot: Slot, at: At, outline: &[DVec2], thick: f64) {
+        let e = self.eased(thick);
+        // Counter-clockwise from above is clockwise in (x, z).
+        let ring = |d: f64, y: f64| -> Vec<DVec3> {
+            let o = if d > 0.0 {
+                inset(outline, d)
+            } else {
+                outline.to_vec()
+            };
+            o.into_iter()
+                .rev()
+                .map(|p| DVec3::new(p.x, y, p.y))
+                .collect()
+        };
+        let grain = Grain::Axis(DVec3::X);
+        if e > 0.0 {
+            let rings = [
+                ring(e, 0.0),
+                ring(0.0, e),
+                ring(0.0, thick - e),
+                ring(e, thick),
+            ];
+            self.skin(slot, at, &rings, &[true, false, true], [true; 2], grain);
+        } else {
+            self.skin(
+                slot,
+                at,
+                &[ring(0.0, 0.0), ring(0.0, thick)],
+                &[],
+                [true; 2],
+                grain,
+            );
+        }
+    }
+
+    /// A stuffed pad standing on `at`, fullest in the middle by `puff`.
+    pub fn cushion(&mut self, slot: Slot, at: At, x: f64, y: f64, z: f64, puff: f64) {
+        let n = if self.detail < 0.6 { 2 } else { 4 };
+        let half = DVec2::new(x, z) / 2.0;
+        let r = (half.min_element() * 0.35).min(y * 0.8);
+        let ring = |d: f64, h: f64, k: f64| -> Vec<DVec3> {
+            // Its sides bow out between the corners.
+            rounded(half - DVec2::splat(d), (r - d * 0.3).max(0.01), n)
+                .into_iter()
+                .rev()
+                .map(|p| {
+                    let q = DVec2::new(p.x / half.x, p.y / half.y);
+                    let bow = 1.0 - 0.035 * k * (q.x * q.y).abs();
+                    DVec3::new(p.x * bow, h, p.y * bow)
+                })
+                .collect()
+        };
+        let e = (y * 0.3).min(half.min_element() * 0.4);
+        let m = half.min_element();
+        let top = y * (1.0 - puff * 0.45);
+        let rings = [
+            ring(e, 0.0, 0.0),
+            ring(e * 0.25, y * 0.14, 1.0),
+            ring(0.0, y * 0.45, 1.0),
+            ring(e * 0.25, y * 0.75, 1.0),
+            ring(e, top, 1.0),
+            ring(m * 0.55, y * (1.0 - puff * 0.1), 0.5),
+            ring(m * 0.85, y, 0.0),
+        ];
+        self.skin(slot, at, &rings, &[], [true; 2], Grain::Axis(DVec3::X));
+    }
+
+    /// Cloth, hide or thin metal over a grid of points (rows of as many),
+    /// `thick`, its face to the side its rows and columns turn to.
+    pub fn sheet(&mut self, slot: Slot, at: At, rows: &[Vec<DVec3>], thick: f64) {
+        let (m, n) = (rows.len(), rows[0].len());
+        let normal = |i: usize, j: usize| {
+            let d = rows[(i + 1).min(m - 1)][j] - rows[i.saturating_sub(1)][j];
+            let e = rows[i][(j + 1).min(n - 1)] - rows[i][j.saturating_sub(1)];
+            normalize(d.cross(e))
+        };
+        // Each row's ring goes along the face and back along the back.
+        let rings: Vec<Vec<DVec3>> = (0..m)
+            .map(|i| {
+                let face = (0..n)
+                    .rev()
+                    .map(|j| rows[i][j] + normal(i, j) * (thick / 2.0));
+                let back = (0..n).map(|j| rows[i][j] - normal(i, j) * (thick / 2.0));
+                back.chain(face).collect()
+            })
+            .collect();
+        self.skin(slot, at, &rings, &[], [true; 2], Grain::Rings);
+    }
+
+    /// A flat face whose uvs run 0 to 1 over it, from its lower left corner
+    /// round, for a picture.
+    pub fn quad(&mut self, slot: Slot, corners: [[f32; 3]; 4], normal: [f32; 3]) {
+        let mesh = self.parts.entry((slot, self.on)).or_default();
+        let base = mesh.positions.len() as u32;
+        mesh.positions.extend(corners);
+        mesh.normals.extend([normal; 4]);
+        mesh.uvs
+            .extend([[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]);
+        mesh.colors.extend([[1.0; 4]; 4]);
+        mesh.indices.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
+    }
+
+    /// The head of a nail or bolt, its face along `at`'s y.
+    pub fn nail(&mut self, slot: Slot, at: At, r: f64) {
+        self.fine(|m| {
+            m.turned_by(
+                slot,
+                at,
+                &[(r, -r * 0.2), (r * 0.8, r * 0.3), (0.0, r * 0.55)],
+                6,
+            );
+        });
+    }
+
+    /// A box that collides, about the middle of `at`.
+    pub fn solid(&mut self, at: At, x: f64, y: f64, z: f64) {
+        self.collide(at, Shape::Box(DVec3::new(x, y, z)));
+    }
+
+    pub fn collide(&mut self, at: At, shape: Shape) {
+        let (_, rotation, position) = at.0.to_scale_rotation_translation();
+        self.solids.push(Solid {
+            on: self.on,
+            collider: Collider {
+                shape,
+                position,
+                rotation,
+            },
+        });
+    }
+
+    /// Where someone or something uses it: `at`'s z is the way it faces.
+    pub fn spot(&mut self, name: &str, kind: Use, at: At, size: DVec3) {
+        let (_, rotation, position) = at.0.to_scale_rotation_translation();
+        let count = self
+            .spots
+            .iter()
+            .filter(|s| s.kind == kind && s.name.starts_with(name))
+            .count();
+        self.spots.push(Spot {
+            name: if count == 0 {
+                name.into()
+            } else {
+                format!("{name}-{}", count + 1)
+            },
+            kind,
+            position,
+            rotation,
+            size,
+            on: self.on,
+        });
+    }
+
+    /// Adds something that turns (radians) or slides (metres) by up to
+    /// `reach` about `pivot`, and makes what follows part of it.
+    pub fn moving(&mut self, name: &str, slide: bool, pivot: DVec3, axis: DVec3, reach: f64) {
+        let count = self
+            .moves
+            .iter()
+            .filter(|m| m.name.starts_with(name))
+            .count();
+        self.moves.push(Move {
+            name: if count == 0 {
+                name.into()
+            } else {
+                format!("{name}-{}", count + 1)
+            },
+            slide,
+            pivot,
+            axis,
+            reach,
+        });
+        self.on = Some(self.moves.len() - 1);
+    }
+
+    /// Everything made, by material and by what it moves with, still first.
+    pub fn parts(&mut self) -> Vec<Part> {
+        let mut parts: Vec<Part> = std::mem::take(&mut self.parts)
+            .into_iter()
+            .map(|((slot, on), mesh)| Part { slot, on, mesh })
+            .collect();
+        og_core::sort::sort_by(&mut parts, |a, b| (a.on, a.slot).cmp(&(b.on, b.slot)));
+        parts
+    }
+}
+
+/// A turned profile rounded through its points, `steps` to a span.
+pub fn flowing(profile: &[(f64, f64)], steps: usize) -> Vec<(f64, f64)> {
+    let points: Vec<DVec3> = profile.iter().map(|p| DVec3::new(p.0, p.1, 0.0)).collect();
+    curve(&points, steps)
+        .into_iter()
+        .map(|p| (p.x.max(0.0), p.y))
+        .collect()
+}
+
+/// `n` points of a circle about y.
+pub fn ring_path(r: f64, n: usize) -> Vec<DVec3> {
+    circle(r, n)
+        .into_iter()
+        .map(|p| DVec3::new(p.x, 0.0, -p.y))
+        .collect()
+}
+
+/// A curve through `points`, `steps` to a span (Catmull-Rom).
+pub fn curve(points: &[DVec3], steps: usize) -> Vec<DVec3> {
+    let n = points.len();
+    let mut out = Vec::with_capacity((n - 1) * steps + 1);
+    for i in 0..n - 1 {
+        let (b, c) = (points[i], points[i + 1]);
+        let a = if i == 0 { b * 2.0 - c } else { points[i - 1] };
+        let d = if i + 2 < n {
+            points[i + 2]
+        } else {
+            c * 2.0 - b
+        };
+        for k in 0..steps {
+            let t = k as f64 / steps as f64;
+            out.push(
+                (b * 2.0
+                    + (c - a) * t
+                    + (a * 2.0 - b * 5.0 + c * 4.0 - d) * (t * t)
+                    + (b * 3.0 - a - c * 3.0 + d) * (t * t * t))
+                    * 0.5,
+            );
+        }
+    }
+    out.push(points[n - 1]);
+    out
+}

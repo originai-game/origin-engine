@@ -34,6 +34,7 @@ pub mod merge;
 pub mod path2;
 pub mod plant;
 pub mod polyhedron;
+pub mod prop;
 pub mod rock;
 mod scatter;
 pub mod shape;

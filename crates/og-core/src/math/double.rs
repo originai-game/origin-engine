@@ -12,10 +12,12 @@
 use super::{
     FRAC_2_PI, INV_FACT, LN2_HI, LN2_LO, LOG2_E, atan64, cos_kernel, horner, ln64, sin_kernel,
 };
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
+use std::f64::consts::FRAC_PI_4;
 
 /// The circle constant π.
 pub const PI: f64 = std::f64::consts::PI;
+/// π/2, a quarter turn in radians.
+pub const FRAC_PI_2: f64 = std::f64::consts::FRAC_PI_2;
 /// 2π, one full turn in radians.
 pub const TAU: f64 = std::f64::consts::TAU;
 
