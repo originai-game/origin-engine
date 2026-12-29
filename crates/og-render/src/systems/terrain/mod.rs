@@ -50,7 +50,9 @@
 //! its own footprint (`renderer/far.rs`, `terrain_far_bake.wgsl`), made
 //! when the tile arrives or the layers change. Where a pixel spans a
 //! texel of the finest resident tile or more, the lit pass and the
-//! prepass read it once instead of the layers (`terrain_far.wgsl`).
+//! prepass read it once instead of the layers (`terrain_far.wgsl`). A toon
+//! style reads it at any distance on all but cliffs, a dab of paint at a time
+//! (`terrain_lit.wgsl` `toon_dab`), and stands no stone up.
 //! `RenderQuality::terrain` decides the hex-tiling, the macro relief's
 //! octaves, the detail normals and a stamp's sky reads.
 //!
