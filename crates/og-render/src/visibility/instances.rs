@@ -1131,21 +1131,26 @@ impl SortedInstances {
     ) -> usize {
         let instances = &scene.objects.instances;
         let static_count = scene.objects.static_count.min(instances.len());
-        let mut order: Vec<usize> = (0..instances.len()).collect();
+        // The keys already resolve material aliases and layers. Read the
+        // transform once per instance, not twice per sort comparison.
+        let mut order: Vec<_> = instances
+            .iter()
+            .enumerate()
+            .map(|(i, inst)| (i, mirrors(&inst.transform)))
+            .collect();
         // Stable: instances of one batch keep their submission order. A
         // (mesh, material) pair's casters come first, then each layer mask
         // a run of its own (a camera draws or skips a run whole).
-        let layers = |i: usize| crate::views::layer_of(&scene.objects.instance_layers, i);
-        og_core::sort::sort_by_key(&mut order, |&i| {
-            let inst = &instances[i];
+        og_core::sort::sort_by_key(&mut order, |&(i, mirrored)| {
+            let (mesh, material, flags, layers) = self.keys[i];
             (
-                inst.mesh,
-                drawn(scene, &self.params_moved, inst.material.index()),
-                !inst.cast_shadows,
-                (self.keys[i].2 & FADING, self.keys[i].2 & OWN_PLACE),
-                layers(i),
-                mirrors(&inst.transform),
-                !(i < static_count),
+                mesh,
+                material,
+                flags & 1 == 0,
+                (flags & FADING, flags & OWN_PLACE),
+                layers,
+                mirrored,
+                i >= static_count,
             )
         });
         self.order.clear();
@@ -1162,18 +1167,12 @@ impl SortedInstances {
         self.seen.extend_from_slice(instances);
         self.slots.clear();
         self.slots.resize(instances.len(), u32::MAX);
-        for &i in &order {
+        for (i, mirrored) in order {
             let inst = &instances[i];
-            let (mesh, material, cast, reveal, worn, mask, mirrored, is_static) = (
-                inst.mesh.index(),
-                drawn(scene, &self.params_moved, inst.material.index()),
-                inst.cast_shadows,
-                self.keys[i].2 & FADING != 0,
-                self.keys[i].2 & OWN_PLACE != 0,
-                layers(i),
-                mirrors(&inst.transform),
-                i < static_count,
-            );
+            let (mesh, material, flags, mask) = self.keys[i];
+            let (mesh, material) = (mesh as usize, material as usize);
+            let (cast, is_static) = (inst.cast_shadows, i < static_count);
+            let (reveal, worn) = (flags & FADING != 0, flags & OWN_PLACE != 0);
             let (bounds, empty) = mesh_info(mesh);
             // Sorted by mesh: a mesh's instances are together.
             if self.meshes.last().is_none_or(|&(m, _)| m != mesh) {
