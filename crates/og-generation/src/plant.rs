@@ -500,6 +500,7 @@ pub fn og_procgen_herb_cards(desc: Option<&[u8]>) -> Result<wire::PlantImage, St
         droop: f64::from(d.droop),
         outline: outline(&d.outline),
         spike: f64::from(d.spike),
+        petals: 0,
         leaf_color: [d.leaf_color.r, d.leaf_color.g, d.leaf_color.b].map(f64::from),
         spike_color: [d.spike_color.r, d.spike_color.g, d.spike_color.b].map(f64::from),
     });

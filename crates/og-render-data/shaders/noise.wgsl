@@ -353,6 +353,17 @@ fn sward_tone(rise: f32, amount: f32) -> f32 {
   return 1.0 + 1.7 * amount * rise;
 }
 
+// The hue a drawn meadow takes at world point `at` from ground `damp` of 0 to
+// 1, over its own colour: hollows blue-green, crests and dry slopes yellow,
+// in broad drifts, as much as its colour varies (`amount`).
+fn sward_hue(at: vec2<f32>, damp: f32, amount: f32) -> vec3<f32> {
+  let q = vec2<f32>(at.x * 0.8 - at.y * 0.6, at.x * 0.6 + at.y * 0.8);
+  let drift = 0.65 * value_noise2(q / 58.0, 29) + 0.35 * value_noise2(q / 19.0, 31);
+  let dry = clamp(0.5 + 1.3 * (0.5 - damp) + 1.5 * (drift - 0.5), 0.0, 1.0);
+  let hue = mix(vec3<f32>(0.52, 0.84, 1.35), vec3<f32>(1.3, 1.08, 0.62), dry * dry * (3.0 - 2.0 * dry));
+  return mix(vec3<f32>(1.0), hue, clamp(2.0 * amount, 0.0, 1.0));
+}
+
 // How cured the ground's grass is at world point `at` (0 green, 1 straw),
 // `dryness` of it on average: drifts tens of metres across where the
 // ground is drier, softer patches a dozen metres across within them
