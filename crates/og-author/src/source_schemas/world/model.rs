@@ -38,7 +38,8 @@ pub mod wear;
     deny_unknown_fields
 )]
 #[schemars(extend("x-og-aliases" = "generated model, procedural model, mesh asset"))]
-/// A model the cook makes from numbers: a list of items, each of one kind. A `plant`, a `human` or a
+/// A model the cook makes from numbers: a list of items, each of one kind. A `prop` is a finished piece of
+/// furniture or street furniture from its kind and a few numbers. A `plant`, a `human` or a
 /// `creature` is grown whole, with its bark and leaves, or its skeleton and skin; a `part` is a
 /// shape in a `material`, many of which make a thing. The page of a kind has its fields and an
 /// example: `og api show file:model/plant`. A model file under assets/ is brought in with `file.import`.
@@ -108,8 +109,11 @@ pub enum ItemInput {
     /// A named frame parts turn about: a door's hinge, a crane's arm.
     Pivot(Pivot),
     /// A shape in a material, once or at many `placements`: a crate, a bollard, a lamp post, a hull of several.
-    #[schemars(extend("x-og-aliases" = "prop, crate, lamp post, furniture, box model, primitive shapes, hard surface model"))]
+    #[schemars(extend("x-og-aliases" = "box model, primitive shapes, hard surface model"))]
     Part(Box<Part>),
+    #[schemars(extend("x-og-aliases" = "furniture, table, chair, stool, bench, bed, sofa, cabinet, wardrobe, shelf, bookcase, bar counter, chest, crate, barrel, sack, jar, bottle, tableware, lamp, candle, chandelier, lantern, stove, fireplace, rug, street lamp, park bench, shop sign, signpost, notice board, market stall, fence, gate, well, cart, trash can, mailbox, planter, hydrant, ladder, tavern, shop, warehouse, household"))]
+    /// A piece of furniture, a household thing or street furniture: og.procgen.prop's PropDesc, cooked in the textures of what it is made of, with levels of detail and the lights it gives. `{ kind: "chair" }` is enough; another `seed` is another chair, `make`, `size`, `wear`, `finishes`, `legs`, `back` and `bays` shape it. Its colliders, where one sits, holds and puts things, what opens and the footprint og.procgen.building's furnishing wants are og.procgen.prop's answer to the same desc.
+    Prop(Box<Desc<og_api::wire::PropDesc, PropLook>>),
     /// A tree, a shrub, a fern, a reed or a flower, grown from its kind and a seed with its bark and leaves.
     #[schemars(extend("x-og-aliases" = "procedural tree, tree, plant, foliage, vegetation, pine, fir, oak, birch, willow, palm, bamboo, shrub, bush, fern, reed, flower, dead tree, old tree, snag"))]
     Plant(Box<plant::Plant>),
@@ -268,6 +272,24 @@ input!(Girths {
     #[schemars(range(min = 0.3, max = 1), extend("x-og-unit" = "m"))]
     thigh: f64,
 });
+
+input!(PropLook {
+    /// Materials declared above it for its slots, in place of its stuffs': `{ face: "inn-sign" }`. A
+    /// `surface` lies at its real size; an image repeats every metre, and on the slot `face` once.
+    #[serde(default)]
+    materials: BTreeMap<String, String>,
+    /// One piece alone, for a game that opens it: `still` what does not move, or a name of
+    /// og.procgen.prop's `moves` (`door`, `drawer-2`, `lid`), its hinge at the model's origin. Absent:
+    /// the whole, opened as far as `open`.
+    piece: Option<String>,
+    /// Its lamps light what is round them: each world.instantiate spawns a light. Off, they only glow.
+    #[schemars(extend("default" = true))]
+    lights: Option<bool>,
+    /// Where it stands in the model, to put several in one: a table laid with plates.
+    transform: Option<Reflected<Transform>>,
+});
+
+impl Cooked for PropLook {}
 
 input!(CreatureLook {
     /// The body's material, declared above it. A part the creature paints (its `texels`) wears a copy of its material under its paint, so that one carries no maps.

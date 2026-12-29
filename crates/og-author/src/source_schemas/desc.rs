@@ -60,6 +60,7 @@ idl_types!(
     BuildingDesc,
     CorridorSection,
     CreatureDesc,
+    PropDesc,
     SuccessionSpecies,
     SuccessionDisturbance,
     SurfaceDesc,
