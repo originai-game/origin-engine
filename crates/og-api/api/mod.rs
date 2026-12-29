@@ -48,6 +48,7 @@ pub const PARTS: &[&str] = &[
     "audio.rs",
     "nav.rs",
     "traffic.rs",
+    "town.rs",
     "ai.rs",
     "story.rs",
     "platform.rs",

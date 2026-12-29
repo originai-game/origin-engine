@@ -53,6 +53,7 @@ const sound = runAsset(calls.audio.createSynthSound, calls.audio.destroySound);
 const grid = runAsset(calls.nav.gridFromTilemap, calls.nav.destroy);
 const ground = runAsset(calls.nav.fromVoxels, calls.nav.destroy);
 const lanes = runAsset(calls.traffic.roads, calls.traffic.destroy);
+const town = runAsset(calls.town.open, calls.town.close);
 
 /** og's namespaces, each function that lists reads or writes (the IDL's `reads` and `writes`) refusing at the call a system that lacks them. */
 function listingAccess<T extends object>(namespaces: T): T {
@@ -90,6 +91,7 @@ export const og: typeof Api.og = Object.freeze(listingAccess({
   platform: Object.freeze({ ...calls.platform, ...({ best, submitBest, consumables } satisfies Pick<typeof Api.og.platform, "best" | "submitBest" | "consumables">) }),
   audio: Object.freeze({ ...calls.audio, createSynthSound: sound.create, destroySound: sound.destroy, ...({ defineCues, cue } satisfies Pick<typeof Api.og.audio, "defineCues" | "cue">) }),
   nav: Object.freeze({ ...calls.nav, gridFromTilemap: grid.create, fromVoxels: ground.create, destroy: grid.destroy, formationSlots, ...({ gridFromBoxes, slideBox } satisfies Pick<typeof Api.og.nav, "gridFromBoxes" | "slideBox">) }),
+  town: Object.freeze({ ...calls.town, open: town.create, close: town.destroy }),
   traffic: Object.freeze({ ...calls.traffic, roads: lanes.create, destroy: lanes.destroy }),
   assert: Object.freeze({ ...calls.assert, ...assertModule }),
   ui: Object.freeze({ ...ui, formatNumber: formatNotation }),

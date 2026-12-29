@@ -99,6 +99,8 @@ mod terrain_layers;
 mod terrain_semantics;
 #[path = "../tilemap_colliders_nav.rs"]
 mod tilemap_colliders_nav;
+#[path = "../town.rs"]
+mod town;
 #[path = "../traffic.rs"]
 mod traffic;
 #[path = "../tween_system_access.rs"]

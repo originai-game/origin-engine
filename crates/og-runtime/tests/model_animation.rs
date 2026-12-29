@@ -682,7 +682,7 @@ fn a_part_draws_its_own_level_seen_from_where_it_stands() {
 }
 
 /// An XY triangle on one joint that turns 90 degrees about Y in one second.
-fn turning_triangle(root: &std::path::Path) {
+pub(super) fn turning_triangle(root: &std::path::Path) {
     crate::init_project(root);
     std::fs::create_dir_all(root.join("assets")).unwrap();
     std::fs::create_dir_all(root.join("content")).unwrap();
