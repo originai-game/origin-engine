@@ -237,10 +237,8 @@ impl Recipe {
                     ));
                     let w = g.port(at, "apron")?;
                     aprons.push(w);
-                    if c.layer.is_none() {
-                        let wall = g.port(at, "wall")?;
-                        walls = Some(union(&mut g, walls, wall)?);
-                    }
+                    let wall = g.port(at, "wall")?;
+                    walls = Some(union(&mut g, walls, wall)?);
                     if let Some(l) = c.apron {
                         overlay = paint_step(&mut g, w, l, &overlay)?;
                     }

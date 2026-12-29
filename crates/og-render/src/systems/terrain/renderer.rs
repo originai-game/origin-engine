@@ -229,12 +229,23 @@ impl GroundGpu for TerrainRenderer {
                 }
             }
         }
+        // And what is laid over them.
+        if let Some(laid) = &d.laid {
+            for h in (lo[1]..=hi[1])
+                .flat_map(|r| (lo[0]..=hi[0]).filter_map(move |c| laid.sample(c, r)))
+                .map(|[h, _]| h)
+            {
+                low = low.min(h);
+                high = high.max(h);
+            }
+        }
         Some((low, high))
     }
 
     fn extent_of(&self, data: usize) -> Option<(Vec2, (f32, f32))> {
         let d = self.datas.get(data)?.as_ref()?;
-        Some((d.layout.size, d.range))
+        let (lo, hi) = d.laid.as_ref().map_or(d.range, |l| l.range());
+        Some((d.layout.size, (d.range.0.min(lo), d.range.1.max(hi))))
     }
 
     fn layout_of(&self, data: usize) -> Option<crate::terrain_tiles::TerrainLayout> {

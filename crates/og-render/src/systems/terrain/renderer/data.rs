@@ -2,6 +2,19 @@
 
 use super::*;
 
+/// What a frame's terrains draw of one data.
+struct Wanted {
+    /// Its tiles, best first.
+    tiles: Vec<u32>,
+    capacity: u32,
+    laid: Option<Arc<LaidGround>>,
+}
+
+/// The bytes of what is laid over a field.
+fn laid_bytes(laid: &Option<Arc<LaidGround>>) -> u64 {
+    laid.as_ref().map_or(0, |l| l.words().len() as u64 * 4)
+}
+
 impl TerrainRenderer {
     /// The tile arrays for `layout` with `capacity` slots.
     pub(super) fn make_data(
@@ -10,8 +23,8 @@ impl TerrainRenderer {
         layout: TerrainLayout,
         capacity: u32,
         revision: u64,
-        range: (f32, f32),
-        streamed: bool,
+        source: &TerrainSource,
+        laid: Option<Arc<LaidGround>>,
     ) -> GpuData {
         // `capacity` slots.
         let layers = capacity;
@@ -44,12 +57,13 @@ impl TerrainRenderer {
             device,
             &wgpu::BufferDescriptor {
                 label: Some("terrain heights"),
-                // The slots, then the field's halo.
+                // The slots, the field's halo, then what is laid over it.
                 size: u64::from(layout.heights_side())
                     * u64::from(layout.heights_rows())
                     * u64::from(layers)
                     * 4
-                    + u64::from(layout.ring_words()) * 4,
+                    + u64::from(layout.ring_words()) * 4
+                    + laid_bytes(&laid),
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             },
@@ -98,9 +112,10 @@ impl TerrainRenderer {
             last_settled: None,
             slots: (0..capacity).map(|_| None).collect(),
             by_tile: Default::default(),
+            laid,
             ring_current: false,
-            range,
-            streamed,
+            range: source.range(),
+            streamed: source.handed().is_some(),
             drawn: false,
         }
     }
@@ -339,7 +354,7 @@ impl TerrainRenderer {
         let (sources, revisions) = scene.terrain_sources();
         self.datas.resize_with(sources.len(), || None);
         // Each data's wanted tiles, over every terrain drawing it, best first.
-        let mut wanted: og_core::IdMap<usize, (Vec<u32>, u32)> = Default::default();
+        let mut wanted: og_core::IdMap<usize, Wanted> = Default::default();
         for (ti, t) in scene.world.terrains.iter().enumerate() {
             let i = t.terrain.index();
             let Some(source) = sources.get(i) else {
@@ -356,7 +371,7 @@ impl TerrainRenderer {
             let height_slots = device
                 .limits()
                 .max_storage_buffer_binding_size
-                .saturating_sub(u64::from(layout.ring_words()) * 4)
+                .saturating_sub(u64::from(layout.ring_words()) * 4 + laid_bytes(&t.laid))
                 / height_bytes;
             if height_slots == 0 {
                 return Err(crate::RenderError::InvalidData(format!(
@@ -375,21 +390,31 @@ impl TerrainRenderer {
                 ..view
             };
             let list = terrain_tiles_wanted(&layout, t, source.range(), &view, capacity as usize);
-            let entry = wanted.entry(i).or_insert((Vec::new(), capacity));
-            entry.1 = entry.1.max(capacity);
+            let entry = wanted.entry(i).or_insert(Wanted {
+                tiles: Vec::new(),
+                capacity,
+                laid: t.laid.clone(),
+            });
+            entry.capacity = entry.capacity.max(capacity);
             for tile in list {
-                if !entry.0.contains(&tile) {
-                    entry.0.push(tile);
+                if !entry.tiles.contains(&tile) {
+                    entry.tiles.push(tile);
                 }
             }
         }
-        for (i, (list, capacity)) in wanted {
+        for (i, want) in wanted {
+            let Wanted {
+                tiles: list,
+                capacity,
+                laid,
+            } = want;
             let source = &sources[i];
             let layout = source.layout().map_err(crate::RenderError::InvalidData)?;
             let streamed = source.handed().is_some();
             let keep = self.datas[i]
                 .take()
-                .filter(|g| g.layout == layout && g.capacity == capacity);
+                .filter(|g| g.layout == layout && g.capacity == capacity)
+                .filter(|g| g.laid.as_ref().map(Arc::as_ptr) == laid.as_ref().map(Arc::as_ptr));
             // The tiles held whose ground is another now.
             let mut remade = std::collections::HashSet::new();
             let mut gpu = match keep {
@@ -423,23 +448,24 @@ impl TerrainRenderer {
                     g.streamed = streamed;
                     g
                 }
-                None => self.make_data(
-                    device,
-                    layout,
-                    capacity,
-                    revisions[i],
-                    source.range(),
-                    streamed,
-                ),
+                None => self.make_data(device, layout, capacity, revisions[i], source, laid),
             };
             gpu.range = source.range();
             if !gpu.ring_current {
+                let slots = u64::from(layout.heights_side())
+                    * u64::from(layout.heights_rows())
+                    * u64::from(capacity);
+                if let Some(laid) = &gpu.laid {
+                    crate::traffic::write_buffer(
+                        queue,
+                        &gpu.heights,
+                        (slots + u64::from(layout.ring_words())) * 4,
+                        bytemuck::cast_slice(laid.words()),
+                    );
+                }
                 if let TerrainSource::Data(d, ..) = source
                     && layout.halo > 0
                 {
-                    let slots = u64::from(layout.heights_side())
-                        * u64::from(layout.heights_rows())
-                        * u64::from(capacity);
                     crate::traffic::write_buffer(
                         queue,
                         &gpu.heights,

@@ -427,7 +427,7 @@ pub use crowd::{
     member_level,
 };
 pub use ground::{
-    DEFAULT_HEIGHT_BLEND, DEFAULT_TERRAIN_BUDGET, GroundMoisture, MAX_TERRAIN_LAYERS,
+    DEFAULT_HEIGHT_BLEND, DEFAULT_TERRAIN_BUDGET, GroundMoisture, LaidGround, MAX_TERRAIN_LAYERS,
     MAX_TERRAIN_LEVELS, Terrain, TerrainClipmap, TerrainControl, TerrainData, TerrainHalo,
     TerrainLayer, TerrainLevel, TerrainLod, TerrainRoad, TerrainSampler, TrackLook,
 };
