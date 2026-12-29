@@ -198,6 +198,18 @@ pub enum EmitterShape {
     /// as a share of the speed.
     #[serde(skip)]
     Points { radius: f32 },
+    /// Along x, `half` to either side of the origin, moving along +y: the edge a
+    /// sheet of water leaves from, of a system of the renderer's own.
+    #[serde(skip)]
+    Line { half: f32 },
+}
+
+impl EmitterShape {
+    /// Whether what it throws is a splash's: a white mist too fine to tell its
+    /// streaks apart, out in the open.
+    pub fn splashes(&self) -> bool {
+        matches!(self, Self::Points { .. } | Self::Line { .. })
+    }
 }
 
 /// The most control points of an [`EmitterShape::Spline`].
@@ -1101,7 +1113,9 @@ impl ParticleEmitter {
         let size = |v: f32| v.is_finite() && v >= 0.0;
         let shape = match self.shape {
             EmitterShape::Point | EmitterShape::Mesh { .. } => true,
-            EmitterShape::Sphere { radius, .. } | EmitterShape::Points { radius } => size(radius),
+            EmitterShape::Sphere { radius, .. }
+            | EmitterShape::Points { radius }
+            | EmitterShape::Line { half: radius } => size(radius),
             EmitterShape::Cone {
                 angle_degrees,
                 radius,

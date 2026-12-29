@@ -851,7 +851,9 @@ fn reach(
         .max_element();
     let shape = match e.shape {
         EmitterShape::Point => 0.0,
-        EmitterShape::Sphere { radius, .. } | EmitterShape::Points { radius } => radius,
+        EmitterShape::Sphere { radius, .. }
+        | EmitterShape::Points { radius }
+        | EmitterShape::Line { half: radius } => radius,
         EmitterShape::Cone { radius, .. } | EmitterShape::Ring { radius, .. } => radius,
         EmitterShape::Box { half_extents } => half_extents.length(),
         EmitterShape::Mesh { .. } => shape_radius.max(0.5),
