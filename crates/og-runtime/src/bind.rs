@@ -103,8 +103,8 @@ pub mod exports {
         og_nav_from_voxels, og_nav_grid, og_nav_grid_from_tilemap, og_nav_load,
         og_nav_load_for_radius, og_nav_nearest, og_nav_path_of, og_nav_profiles,
         og_nav_random_point, og_nav_raycast, og_nav_rebuild_tile, og_nav_remove_tile,
-        og_nav_set_area, og_nav_set_cost, og_nav_set_flow_targets, og_nav_set_link,
-        og_nav_set_link_open, og_nav_set_obstacle, world_handle_names,
+        og_nav_same_mesh, og_nav_set_area, og_nav_set_cost, og_nav_set_flow_targets,
+        og_nav_set_link, og_nav_set_link_open, og_nav_set_obstacle, world_handle_names,
     };
     pub use super::net::{
         og_net_command, og_net_commands, og_net_final_hash, og_net_hash, og_net_resimulating,
