@@ -24,16 +24,18 @@ impl Renderer {
         })
     }
 
-    /// Whether the main pass draws a rigid batch's cut-out over the depth
-    /// the prepass wrote for it ([`Cut::Over`]), in a frame whose main pass
-    /// goes on in that depth (`shared`: `post::shares_prepass_depth`). A
-    /// transparent batch is in no prepass, and alpha to coverage keeps a
-    /// rim of pixels the prepass cut; a material shader's pipelines and the
-    /// lean ones always write.
+    /// Whether the main pass draws a rigid batch over the depth the prepass
+    /// wrote for it ([`Cut::Over`]), in a frame whose main pass goes on in
+    /// that depth (`shared`: `post::shares_prepass_depth`): one whose lit
+    /// pipeline may cut ([`Batch::may_cut`]). A transparent batch is in no
+    /// prepass, and alpha to coverage keeps a rim of pixels the prepass cut;
+    /// a surface its shader describes finds its depth as it is shaded, and
+    /// the lean pipelines always write.
     pub(crate) fn over_prepass(&self, b: &Batch, shared: bool) -> bool {
         shared
+            && b.may_cut(self.samples)
+            && !b.faces.shape
             && !b.transparent
-            && b.shader.is_none()
             && !b.lean
             && !self.rw.cache.materials[b.material].coverage
     }
@@ -78,15 +80,12 @@ impl Renderer {
                     .expect("a physical batch")
                     .pipelines[&(key, b.coat, diffused)]
                     .get(features),
-                (true, Some(sh)) => {
-                    let hook_key = (b.faces, b.blend, skinned, Cut::Writes);
-                    self.rw.cache.physical_hook_pipelines
-                        [&(sh, hook_key, filter_idx, b.coat, own, diffused)]
-                        .get()
-                }
-                (false, Some(sh)) => self.rw.cache.hook_pipelines
-                    [&(sh, b.faces, b.blend, skinned, filter_idx, own)]
+                (true, Some(sh)) => self.rw.cache.physical_hook_pipelines
+                    [&(sh, key, filter_idx, b.coat, own, diffused)]
                     .get(),
+                (false, Some(sh)) => {
+                    self.rw.cache.hook_pipelines[&(sh, key, filter_idx, own)].get()
+                }
                 (false, None) => self.lit.pbr_pipelines[&key].get(features),
             }
         })
@@ -115,7 +114,7 @@ impl Renderer {
                     .rw
                     .cache
                     .hook_prepass_pipelines
-                    .get(&(sh, b.faces, skinned, own))
+                    .get(&(sh, b.faces, skinned, b.lit_discard(1), own))
                     .and_then(|p| p.get(self.frame_features));
             }
             self.built_in_prepass(b, skinned)
@@ -227,11 +226,15 @@ impl Renderer {
         let _asks = crate::deferred::Skipping::staged();
         let physical = b.physical && self.lit.physical.is_some();
         let shared = crate::post::shares_prepass_depth(prepass, self.samples);
-        let over = b.lit_discard(self.samples) && self.over_prepass(b, shared);
+        let over = self.over_prepass(b, shared);
         let lit = self.lit_pipeline_of(b, false, physical, over, false, true);
+        // A mirror, a view and a probe draw a material shader's with the one
+        // that writes, which is made behind the main pass's.
+        let elsewhere = !(over && b.shader.is_some() && self.rw.instances.secondary)
+            || (self.lit_pipeline_of(b, false, false, false, false, false)).is_some();
         let depth = !prepass || b.transparent || self.prepass_pipeline_of(b, false).is_some();
         let shadow = !b.cast || self.shadow_pipeline_of(b).is_some();
-        lit.is_some() && depth && shadow
+        lit.is_some() && elsewhere && depth && shadow
     }
 
     /// Whether the main pass can draw a skinned batch of the frame now: its
@@ -322,27 +325,56 @@ impl Renderer {
     /// yet, [`Renderer::ahead_batches`]) behind those of the frame's own, and
     /// waits for none: natively they compile on the compile workers while
     /// the frames go on, and [`Renderer::pipelines_compiling`] says when
-    /// they are made, on every host.
+    /// they are made, on every host. `secondary`: [`Renderer::pipeline_jobs`].
     ///
     /// A browser compiles few at a time, so there a batch the meshlet path is
     /// to draw gets its clusters' alone (`encode_gpu_cull`).
-    pub(crate) fn ensure_ahead(&mut self, scene: &RenderScene, ahead: &[Batch], prepass: bool) {
+    pub(crate) fn ensure_ahead(
+        &mut self,
+        scene: &RenderScene,
+        ahead: &[Batch],
+        prepass: bool,
+        secondary: bool,
+    ) {
         self.rw.instances.ahead = !ahead.is_empty();
+        self.rw.instances.secondary = secondary;
         let plain: Vec<Batch> = (ahead.iter())
             .filter(|b| !(cfg!(target_arch = "wasm32") && self.clusters_ahead(scene, b)))
             .cloned()
             .collect();
         if !plain.is_empty() {
-            self.ensure_pipelines_now(&plain, &[], (prepass, true), true, Priority::Background);
+            let passes = (prepass, secondary);
+            self.ensure_pipelines_now(&plain, &[], passes, true, Priority::Background);
         }
     }
 
     /// Whether a batch pipeline started for this frame's features is not
     /// made yet, without waiting for any. A pass waits for the pipeline of
     /// a batch it draws, so at the end of a frame only those made ahead
-    /// ([`Renderer::ensure_ahead`]) can still compile.
+    /// ([`Renderer::ensure_ahead`]) can still compile. A material shader's
+    /// pipeline is long to make, and where the main pass draws over the
+    /// prepass the one that writes is a mirror's, a view's or a probe's: with
+    /// none of them drawn, nothing waits for it.
     pub(crate) fn pipelines_compiling(&self) -> bool {
         let f = self.frame_features;
+        let secondary = self.rw.instances.secondary;
+        let hooks = &self.rw.cache.hook_pipelines;
+        let physical_hooks = &self.rw.cache.physical_hook_pipelines;
+        let over = |(faces, blend, skinned, _): PbrKey| (faces, blend, skinned, Cut::Over);
+        let hooked = (hooks.iter())
+            .filter(|&(&(sh, key, filter, own), _)| {
+                secondary
+                    || key.3 == Cut::Over
+                    || !hooks.contains_key(&(sh, over(key), filter, own))
+            })
+            .map(|(_, p)| p);
+        let physical_hooked = (physical_hooks.iter())
+            .filter(|&(&(sh, key, filter, coat, own, diffused), _)| {
+                secondary
+                    || key.3 == Cut::Over
+                    || !physical_hooks.contains_key(&(sh, over(key), filter, coat, own, diffused))
+            })
+            .map(|(_, p)| p);
         let varying = self
             .lit
             .lean_pipelines
@@ -356,8 +388,8 @@ impl Renderer {
             .chain(self.lit.array_maps.iter().flat_map(|a| a.prepass.values()))
             .any(|v| v.compiling(f));
         let array = self.lit.array_maps.iter();
-        let once = (self.rw.cache.hook_pipelines.values())
-            .chain(self.rw.cache.physical_hook_pipelines.values())
+        let once = hooked
+            .chain(physical_hooked)
             .chain(array.clone().flat_map(|a| a.lit.values()))
             .any(|p| p.asked() && p.poll().is_none());
         let shadows = (self.shadows.shadow_pipelines.values())

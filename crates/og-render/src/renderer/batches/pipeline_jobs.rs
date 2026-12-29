@@ -75,15 +75,11 @@ impl Renderer {
             // the passes that are not the camera's.
             let own_features = b.own(is_skinned).with(Features::GI_OWN, b.gathers());
             let secondary_features = b.own(is_skinned) | Features::GI_OWN;
-            let discard = b.lit_discard(samples);
             // The cuts its lit pipelines are made with: the main pass's over
             // the prepass's depth past the one every pass without it draws.
             let over = !is_skinned
                 && self.over_prepass(b, crate::post::shares_prepass_depth(prepass, samples));
-            let cuts = [
-                Some(Cut::of(discard)),
-                (discard && over).then_some(Cut::Over),
-            ];
+            let cuts = [Some(b.lit_cut(samples, false)), over.then_some(Cut::Over)];
             // Whether the camera's passes draw it with its lit pipelines at
             // all: the cluster path and the order-independent pass have their
             // own.
@@ -93,7 +89,9 @@ impl Renderer {
                 && b.blend
                 && self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND)
                 && !self.frame_features.contains(Features::DEBUG);
-            let main = |cut| !clustered && !ordered && Some(cut) == cuts[1].or(cuts[0]);
+            // Of its cuts, the main pass draws with one.
+            let spare = |cut| Some(cut) != cuts[1].or(cuts[0]);
+            let main = |cut| !clustered && !ordered && !spare(cut);
             let prepass_discard = b.lit_discard(1);
             let own = b.own_weather(is_skinned);
             let key = (b.shader, b.faces, b.array, own);
@@ -268,61 +266,70 @@ impl Renderer {
                             }
                         }
                         Some(sh) => {
-                            let hook_key = (b.faces, b.blend, is_skinned, Cut::Writes);
-                            let map_key = (sh, hook_key, filter_idx, b.coat, own, diffused);
-                            add_job!(
-                                (jobs, own_features),
-                                Slot::PhysicalHook(map_key),
-                                self.rw.cache.physical_hook_pipelines.contains_key(&map_key),
-                                {
-                                    let layouts = physical.layouts.clone();
-                                    let module = self.rw.cache.physical_shaders[&sh].clone();
-                                    let mut constants =
-                                        self.frame_features.constants(Features::FILTERS);
-                                    constants.extend_from_slice(&coat);
-                                    constants.extend(Features::worn_constants(own));
-                                    Work::Once(Box::new(move || {
-                                        Made::Desc(leave(lit_pipeline_desc(
-                                            (&layouts.0, &layouts.1),
-                                            &module,
-                                            hook_key,
-                                            samples,
-                                            true,
-                                            &constants,
-                                        )))
-                                    }))
-                                },
-                                later: ordered || diffused != spreads
-                            );
+                            for cut in cuts.into_iter().flatten() {
+                                let key = (b.faces, b.blend, is_skinned, cut);
+                                let map_key = (sh, key, filter_idx, b.coat, own, diffused);
+                                add_job!(
+                                    (jobs, own_features),
+                                    Slot::PhysicalHook(map_key),
+                                    self.rw.cache.physical_hook_pipelines.contains_key(&map_key),
+                                    {
+                                        let layouts = physical.layouts.clone();
+                                        let module = self.rw.cache.physical_shaders[&sh].clone();
+                                        let mut constants =
+                                            self.frame_features.constants(Features::FILTERS);
+                                        constants.extend_from_slice(&coat);
+                                        constants.extend(Features::worn_constants(own));
+                                        Work::Once(Box::new(move || {
+                                            Made::Desc(leave(lit_pipeline_desc(
+                                                (&layouts.0, &layouts.1),
+                                                &module,
+                                                key,
+                                                samples,
+                                                true,
+                                                &constants,
+                                            )))
+                                        }))
+                                    },
+                                    later: ordered || spare(cut) || diffused != spreads
+                                );
+                            }
                         }
                     }
                 }
             }
             if let Some(sh) = b.shader {
-                let key = (sh, b.faces, b.blend, is_skinned, filter_idx, own);
-                let lit = (b.faces, b.blend, is_skinned, Cut::Writes);
-                add_job!(
-                    (jobs, own_features),
-                    Slot::Hook(key),
-                    self.rw.cache.hook_pipelines.contains_key(&key),
-                    {
-                        let (layouts, module) = (pbr.clone(), self.rw.cache.shaders[sh].clone());
-                        let mut constants = self.frame_features.constants(Features::FILTERS);
-                        constants.extend(Features::worn_constants(own));
-                        Work::Once(Box::new(move || {
-                            Made::Desc(lit_pipeline_desc(
-                                (&layouts.0, &layouts.1),
-                                &module,
-                                lit,
-                                samples,
-                                false,
-                                &constants,
-                            ))
-                        }))
-                    }
-                );
+                // A physical one's are a mirror's, a view's and a probe's,
+                // which draw it standard and over no prepass.
+                let cuts = if b.physical { [cuts[0], None] } else { cuts };
+                for cut in cuts.into_iter().flatten() {
+                    let lit = (b.faces, b.blend, is_skinned, cut);
+                    let key = (sh, lit, filter_idx, own);
+                    add_job!(
+                        (jobs, own_features),
+                        Slot::Hook(key),
+                        self.rw.cache.hook_pipelines.contains_key(&key),
+                        {
+                            let (layouts, module) =
+                                (pbr.clone(), self.rw.cache.shaders[sh].clone());
+                            let mut constants = self.frame_features.constants(Features::FILTERS);
+                            constants.extend(Features::worn_constants(own));
+                            Work::Once(Box::new(move || {
+                                Made::Desc(lit_pipeline_desc(
+                                    (&layouts.0, &layouts.1),
+                                    &module,
+                                    lit,
+                                    samples,
+                                    false,
+                                    &constants,
+                                ))
+                            }))
+                        },
+                        later: (b.physical || spare(cut)) && !secondary
+                    );
+                }
                 // Shadows and the prepass see the material shader's offset.
-                let key = (sh, b.faces, is_skinned, own);
+                let key = (sh, b.faces, is_skinned, prepass_discard, own);
                 let shadow = (b.faces, is_skinned, b.dissolve, b.coat.is_some());
                 let cast = (sh, b.faces, is_skinned, b.coat.is_some());
                 add_job!(
@@ -356,7 +363,7 @@ impl Renderer {
                                     &module,
                                     side,
                                     is_skinned,
-                                    true,
+                                    prepass_discard,
                                     None,
                                     None,
                                     &Features::prepass_constants(off, own),
@@ -369,6 +376,7 @@ impl Renderer {
             if b.lean && !is_skinned {
                 // A plain material: the lean lit and prepass pipelines (its
                 // shadows take the shadow pipeline below, lean as well).
+                let discard = b.lit_discard(samples);
                 let key = (b.faces, discard, b.compact);
                 add_job!(
                     (jobs, own_features),
@@ -534,7 +542,7 @@ pub(super) enum Slot {
     PhysicalHook(PhysicalHookKey),
     Hook(HookKey),
     HookShadow((usize, Faces, bool, bool)),
-    HookPrepass((usize, Faces, bool, bool)),
+    HookPrepass((usize, Faces, bool, bool, bool)),
     Lean(LeanKey),
     LeanPrepass((Faces, bool, bool)),
     CompactShadow(Faces),

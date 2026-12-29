@@ -125,6 +125,7 @@ impl InstanceRecords {
             last_changed_valid: false,
             ahead: false,
             withholds_skinned: false,
+            secondary: false,
             debris: Default::default(),
         }
     }

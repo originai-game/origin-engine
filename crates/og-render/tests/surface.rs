@@ -4,12 +4,13 @@
 //! drawing as the plain material. And a physical material's maps, bound as
 //! they came or packed, with near detail over them or none. And the debug
 //! views of a surface's light, in the frame's exposure. And the style's line
-//! along a wall's corner.
+//! along a wall's corner. And a material shader's surface, solid or cut.
 
 use glam::{Mat4, Vec3};
 use og_render::{
-    Camera, ColorSpace, DebugView, Exposure, Material, MaterialStyle, MaterialSurface, MeshData,
-    Mips, RenderDesc, RenderScene, StandardMaterial, TextureData, Vertex, render_to_rgba, shapes,
+    AlphaMode, Antialias, Camera, ColorSpace, DebugView, Exposure, Material, MaterialShader,
+    MaterialStyle, MaterialSurface, MeshData, Mips, ParamKind, RenderDesc, RenderScene, ShaderMode,
+    ShaderParam, StandardMaterial, TextureData, Vertex, render_to_rgba, shapes,
 };
 
 fn ball(style: MaterialStyle) -> RenderScene {
@@ -409,4 +410,98 @@ fn a_corners_line_is_unbroken_and_a_rounded_one_has_none() {
     }
     let (inked, _) = lined_rows(24, 0.6);
     assert_eq!(inked, 0, "a rounded corner drew a line");
+}
+
+/// Three sheets behind one another, added in this order or the other, each
+/// with a material shader that leaves holes in it or none, in a material
+/// that cuts by its alpha or is solid. The shader's normal is what its
+/// colour left it.
+fn sheets(mode: ShaderMode, holes: bool, cuts: bool, far_first: bool) -> Vec<u8> {
+    let code = match mode {
+        ShaderMode::Full { .. } => {
+            "fn fragment(f: FragmentInput, p: Params) -> SurfaceOutput {
+               var s = standard_surface(f);
+               let wave = sin(f.local * 9.0);
+               s.color.a = select(1.0, 0.0, p.holes > 0.5 && wave.x * wave.y > 0.3);
+               s.normal = normalize(f.normal + 0.6 * vec3<f32>(wave.y, wave.x, 0.0));
+               return s;
+             }"
+        }
+        _ => {
+            "var<private> wave: vec3<f32>;
+             fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> {
+               wave = sin(h.local * 9.0);
+               return vec4<f32>(c.rgb, select(1.0, 0.0, p.holes > 0.5 && wave.x * wave.y > 0.3));
+             }
+             fn surface_normal(h: Hook, p: Params, n: vec3<f32>) -> vec3<f32> {
+               return normalize(n + 0.6 * vec3<f32>(wave.y, wave.x, 0.0));
+             }"
+        }
+    };
+    let mut scene = RenderScene::new();
+    let sheet = scene.add_mesh(shapes::cuboid(Vec3::new(3.0, 3.0, 0.05)));
+    let shader = scene.add_shader(MaterialShader {
+        name: "sheets".into(),
+        code: code.into(),
+        params: vec![ShaderParam {
+            name: "holes".into(),
+            kind: ParamKind::Float,
+            default: [f32::from(u8::from(holes)), 0.0, 0.0, 0.0],
+        }],
+        mode,
+    });
+    let mut layers = [
+        ([0.8, 0.1, 0.1, 1.0], 0.0),
+        ([0.1, 0.8, 0.1, 1.0], -0.4),
+        ([0.1, 0.1, 0.8, 1.0], -0.8),
+    ];
+    if far_first {
+        layers.reverse();
+    }
+    for (base_color, z) in layers {
+        let material = scene.add_material(Material {
+            base_color,
+            roughness: 0.4,
+            alpha_mode: match cuts {
+                true => AlphaMode::Mask { cutoff: 0.5 },
+                false => AlphaMode::Opaque,
+            },
+            ..Default::default()
+        });
+        assert!(scene.set_material_shader(material, Some(shader)));
+        // (Aside, so that its holes are not behind the last one's.)
+        let at = Vec3::new(z * 0.45, z * 0.3, z);
+        scene.add_instance(sheet, material, Mat4::from_translation(at));
+    }
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.3, 0.4, 3.0),
+        target: Vec3::ZERO,
+        ..Default::default()
+    };
+    let desc = RenderDesc {
+        width: 192,
+        height: 144,
+        antialias: Antialias::Off,
+        ..Default::default()
+    };
+    render_to_rgba(&desc, &scene).expect("renders").pixels
+}
+
+/// A solid material with a shader draws as one whose alpha test cuts nothing,
+/// to the light the prepass's normals bring, and one that is cut shows the
+/// nearest sheet of each pixel whichever was drawn first.
+#[test]
+#[ignore = "requires GPU"]
+fn a_material_shaders_surface_is_the_same_however_it_is_cut() {
+    for mode in [ShaderMode::Hooks, ShaderMode::Full { lit: true }] {
+        let solid = sheets(mode, false, false, false);
+        let tested = sheets(mode, false, true, false);
+        assert!(solid == tested, "{mode:?}: solid is not as cut nowhere");
+        let near_first = sheets(mode, true, true, false);
+        let far_first = sheets(mode, true, true, true);
+        // (Where two faces of a sheet meet, a shade; another sheet is a colour.)
+        let apart = (near_first.iter().zip(&far_first)).map(|(a, b)| a.abs_diff(*b));
+        assert!(apart.max() < Some(16), "{mode:?}: the order shows");
+        assert!(near_first != tested, "{mode:?}: no hole is cut");
+    }
 }

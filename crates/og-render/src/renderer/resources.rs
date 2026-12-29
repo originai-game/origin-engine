@@ -299,12 +299,12 @@ pub(crate) struct SceneCache {
     pub(crate) shadow_shaders: Vec<wgpu::ShaderModule>,
     /// Their lit pipelines.
     pub(crate) hook_pipelines: FxHashMap<HookKey, Deferred<wgpu::RenderPipeline>>,
-    /// Their shadow and prepass pipelines by (shader, side, skinned), the
-    /// prepass's by `Batch::own_weather` too.
+    /// Their shadow pipelines by (shader, side, skinned, coat), and their
+    /// prepass ones by (shader, side, skinned, discard, `Batch::own_weather`).
     pub(crate) hook_shadow_pipelines:
         FxHashMap<(usize, Faces, bool, bool), Deferred<wgpu::RenderPipeline>>,
     pub(crate) hook_prepass_pipelines:
-        FxHashMap<(usize, Faces, bool, bool), crate::pipeline_features::RenderVariants>,
+        FxHashMap<(usize, Faces, bool, bool, bool), crate::pipeline_features::RenderVariants>,
     pub(crate) surface_prepass_pipelines:
         FxHashMap<(Option<usize>, Faces, bool, bool), crate::pipeline_features::RenderVariants>,
     pub(crate) garments: FxHashMap<(u64, usize), crate::garment_gpu::Mesh>,
@@ -567,9 +567,9 @@ impl Cut {
 /// ones', made with every feature, always carry it. The physical pipelines
 /// are keyed the same (`physical.rs`).
 pub(crate) type PbrKey = (Faces, bool, bool, Cut);
-/// The material shaders' lit pipelines: (shader, side, blended, skinned,
+/// The material shaders' lit pipelines: (shader, key,
 /// `Features::filter_index`, [`Batch::own_weather`]).
-pub(crate) type HookKey = (usize, Faces, bool, bool, usize, bool);
+pub(crate) type HookKey = (usize, PbrKey, usize, bool);
 /// The material shaders' physical lit pipelines: (shader, key,
 /// `Features::filter_index`, coat, [`Batch::own_weather`], whether the light
 /// under it is spread over the screen: diffusion.rs).
@@ -638,14 +638,26 @@ impl Batch {
         cfg!(target_arch = "wasm32") && samples == 1
     }
 
+    /// Whether the prepass cuts it, and the main pass what no material shader
+    /// draws: its alpha test or a fade, or the surface its shader describes,
+    /// which leaves open what of its box no ray meets.
     pub(crate) fn lit_discard(&self, samples: u32) -> bool {
-        self.dissolve || (Self::shared_discard(samples) && !self.compact && !self.blend)
+        self.dissolve
+            || self.faces.shape
+            || (Self::shared_discard(samples) && !self.compact && !self.blend)
+    }
+
+    /// Whether its lit pipeline may cut. A material shader's always may: a
+    /// solid material is drawn whole and, while it fades in, cut, and each
+    /// pipeline of a shader is long to make.
+    pub(crate) fn may_cut(&self, samples: u32) -> bool {
+        self.shader.is_some() || self.lit_discard(samples)
     }
 
     /// How its lit pipeline cuts ([`Cut`]). `over`: the pass draws it over
     /// the depth the prepass wrote for it ([`Renderer::over_prepass`]).
     pub(crate) fn lit_cut(&self, samples: u32, over: bool) -> Cut {
-        match self.lit_discard(samples) {
+        match self.may_cut(samples) {
             false => Cut::No,
             true if over => Cut::Over,
             true => Cut::Writes,

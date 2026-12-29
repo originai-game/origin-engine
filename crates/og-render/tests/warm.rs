@@ -4,10 +4,11 @@
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_render::{
     AlphaMode, Antialias, Background, Camera, DebrisPiece, DrawnWeather, Exposure, InstanceFx,
-    LakeForm, LakeOutline, LensRain, LightDesc, Material, ParticleEmitter, ParticleSystem,
-    QualityPreset, RenderDesc, RenderScene, RenderTarget, Renderer, SkinData, SkinnedInstance,
-    StandardMaterial, SurfaceWeather, WaterBody, WaterForm, WaterReflection, WeatherAhead,
-    WeatherBody, WeatherKind, frame_skipped, pipeline_counts, shapes, weather,
+    LakeForm, LakeOutline, LensRain, LightDesc, Material, MaterialShader, ParticleEmitter,
+    ParticleSystem, QualityPreset, RenderDesc, RenderScene, RenderTarget, Renderer, ShaderMode,
+    SkinData, SkinnedInstance, StandardMaterial, SurfaceWeather, WaterBody, WaterForm,
+    WaterReflection, WeatherAhead, WeatherBody, WeatherKind, frame_skipped, pipeline_counts,
+    shapes, traffic, weather,
 };
 
 const SIZE: u32 = 128;
@@ -403,6 +404,61 @@ fn what_starts_to_fade_stays_whole_until_its_pipelines_are_made() {
     assert!((whole - none).abs() > 20.0, "{whole}, {none}");
     assert!(part(first) > 0.95, "{whole}, {first}, {none}");
     assert!((0.1..0.9).contains(&part(half)), "{whole}, {half}, {none}");
+}
+
+/// A shader's lit pipeline is the longest to make: a solid material's is one,
+/// drawn whole or fading in, so a fade does not wait for another.
+#[test]
+#[ignore = "requires GPU"]
+fn a_material_shader_fades_with_the_lit_pipeline_it_is_whole_with() {
+    let mut scene = RenderScene::new();
+    let cube = scene.add_mesh(shapes::cuboid(Vec3::splat(2.0)));
+    let red = scene.add_material(Material::default());
+    let shader = scene.add_shader(MaterialShader {
+        name: "red".into(),
+        code: "fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> {
+                 return vec4<f32>(1.0, 0.0, 0.0, c.a);
+               }"
+        .into(),
+        params: Vec::new(),
+        mode: ShaderMode::Hooks,
+    });
+    assert!(scene.set_material_shader(red, Some(shader)));
+    scene.add_instance(cube, red, Mat4::IDENTITY);
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 0.0, 4.0),
+        ..Default::default()
+    };
+    scene.frame.display = true;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    scene.frame.awaited = true;
+    let mut shown = |scene: &mut RenderScene, reveal: f32| {
+        scene.objects.instances[0].fx.reveal = reveal;
+        let mut mean = 0.0;
+        for _ in 0..3 {
+            for _ in 0..4 {
+                mean = draw(&mut renderer, scene);
+            }
+            settle();
+        }
+        mean
+    };
+    let whole = shown(&mut scene, 1.0);
+    traffic::set_clock(Some(|| 0.0));
+    let half = shown(&mut scene, 0.5);
+    let lit = (traffic::made().iter())
+        .filter(|m| m.label == "pbr")
+        .count();
+    traffic::set_clock(None);
+    let none = shown(&mut scene, 0.0);
+    assert_eq!(lit, 0, "the fade made a lit pipeline of its own");
+    let part = (half - none) / (whole - none);
+    assert!((0.1..0.9).contains(&part), "{whole}, {half}, {none}");
 }
 
 #[test]

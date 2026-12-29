@@ -6,6 +6,8 @@
 // colour as returned.
 
 override EFFECTS: bool = true;
+// False for a material that cuts nothing (pbr_fs.wgsl).
+override DISCARD: bool = true;
 
 fn camera() -> Camera {
   var c: Camera;
@@ -71,7 +73,7 @@ fn custom_fragment(in: CustomOut, front: bool) -> vec4<f32> {
   let dpy = dpdy(in.world);
   let v = toward_eye(in.world);
   let out = custom_surface(in, v);
-  if (custom_cut(out)) { discard; }
+  if (DISCARD && custom_cut(out)) { discard; }
   let mode = u32(material.flags.w);
   let alpha = select(1.0, out.color.a, (mode & 4u) != 0u);
   if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { return vec4<f32>(out.color.rgb, alpha); }
@@ -218,7 +220,7 @@ fn fs_prepass(in: CustomPrepassOut, @builtin(front_facing) front: bool) -> Prepa
   o.moves = in.moves;
   let v = toward_eye(in.world);
   let out = custom_surface(o, v);
-  if (custom_cut(out)) { discard; }
+  if (DISCARD && custom_cut(out)) { discard; }
   let face = material_face(select(-1.0, 1.0, front));
   var n = normalize(out.normal) * face;
   // The reflectivity screen-space reflections read (pbr_prepass.wgsl): a

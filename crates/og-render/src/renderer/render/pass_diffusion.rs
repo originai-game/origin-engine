@@ -71,7 +71,6 @@ impl Renderer {
         let _skipping = crate::deferred::Skipping::open();
         let made = (rigid.iter()).all(|b| {
             let over = self.over_prepass(b, over) && self.prepass_pipeline_of(b, false).is_some();
-            let over = over && b.lit_discard(self.samples);
             self.lit_pipeline_of(b, false, true, over, true, true)
                 .is_some()
         }) && (skinned.iter()).all(|b| {

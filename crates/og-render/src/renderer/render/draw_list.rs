@@ -186,8 +186,7 @@ impl Renderer {
         // A cut-out the prepass drew (as pass_prepass.rs: with its prepass
         // pipeline, once that is made) meets its own depth there.
         let over_of = |batch: &Batch| {
-            batch.lit_discard(self.samples)
-                && self.over_prepass(batch, over_prepass)
+            self.over_prepass(batch, over_prepass)
                 && self.prepass_pipeline_of(batch, false).is_some()
         };
         let mut idx = 0;

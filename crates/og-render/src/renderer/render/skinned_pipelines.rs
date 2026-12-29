@@ -58,6 +58,7 @@ impl Renderer {
                             sh,
                             b.faces,
                             true,
+                            b.lit_discard(1),
                             b.own_weather(true),
                         ))
                     });

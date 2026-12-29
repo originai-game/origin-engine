@@ -41,7 +41,9 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
   }
   let params = shader_params();
 //#if !BINDLESS
-  if (DISCARD) {
+  // A material shader's colour is asked for even where nothing is cut: its
+  // later hooks may read what the colour left in the shader's own variables.
+  if (DISCARD || HOOKS_COLOR) {
     var base_sample = vec4<f32>(1.0);
     if ((mode & 64u) != 0u) {
       let base_uv = material_uv(UV_MAP, uv);
@@ -55,12 +57,14 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
       }
     }
     let base = surface_color(hook, params, material.base_color * base_sample * in.color);
-    let dissolved = dissolve_at(uv, in.local_pos).w > 0.5;
-    // An instance fading in: the pixels the lit pass cuts (instance.wgsl
-    // `look_cut`), from the bits `outline_object` put above its id.
-    let hidden = look_cut(in.object, in.local_pos, in.clip.xy, frame.drawn.w) || dither_cut(sightline_share(in.object, in.world_pos), in.clip.xy, frame.drawn.w);
-    if ((material.emissive.w >= 0.0 && base.a < material.emissive.w) || dissolved || hidden || shape_missed) {
-      discard;
+    if (DISCARD) {
+      let dissolved = dissolve_at(uv, in.local_pos).w > 0.5;
+      // An instance fading in: the pixels the lit pass cuts (instance.wgsl
+      // `look_cut`), from the bits `outline_object` put above its id.
+      let hidden = look_cut(in.object, in.local_pos, in.clip.xy, frame.drawn.w) || dither_cut(sightline_share(in.object, in.world_pos), in.clip.xy, frame.drawn.w);
+      if ((material.emissive.w >= 0.0 && base.a < material.emissive.w) || dissolved || hidden || shape_missed) {
+        discard;
+      }
     }
   }
 //#endif

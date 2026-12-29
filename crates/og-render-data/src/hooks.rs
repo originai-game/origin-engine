@@ -36,7 +36,11 @@
 //! frame draws it (`foliage::FoliageWind`'s first row, which every pass already has): xyz where it
 //! blows (horizontal, normalised), w its lean per metre of height (0.05 for each m/s of og.Wind's speed, 0 in still air), the previous drawn frame's
 //! where the prepass evaluates the previous position. An alpha below the material's `alphaTest`
-//! discards the fragment (a dissolve). The hooks apply to static and
+//! discards the fragment (a dissolve). A material without one, whose shader
+//! has no `discard` of its own, is solid: the GPU tests its depth before it
+//! shades it. The prepass and the shadows cut by a `c` without the season's
+//! and the instance's tint, so an alpha that follows `c.rgb` parts from the
+//! lit one's. The hooks apply to static and
 //! skinned meshes alike, and the shadow passes and the depth prepass see
 //! the mesh where `vertex_offset` moved it and cut where `surface_color`'s
 //! alpha falls below the alpha test (the shadow shader is built with the
@@ -340,6 +344,11 @@ pub(crate) fn section(params: &[ShaderParam], code: &str, shading: &str) -> Stri
         "material.custom",
         Some(("material.previous_custom", "params_moved(material.stamp.x)")),
     );
+    // The prepass asks for a snippet's colour whatever it cuts (pbr_prepass.wgsl).
+    s.push_str(&format!(
+        "const HOOKS_COLOR: bool = {};\n",
+        defines(code, "surface_color")
+    ));
     s.push_str(if defines(code, "vertex_offset") {
         MOVED_CLIP_OFFSET
     } else {

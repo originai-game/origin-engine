@@ -231,7 +231,7 @@ impl Renderer {
             }
         }
         // The instances fading in whose first frame is still to come.
-        self.ensure_ahead(scene, ahead, need_prepass);
+        self.ensure_ahead(scene, ahead, need_prepass, secondary);
         // A view may draw a skinned batch the main camera culled or hides.
         for v in &*view_skinned {
             self.ensure_pipelines(&[], v, view_depth, true);

@@ -577,6 +577,8 @@ pub(crate) struct InstanceRecords {
     pub(crate) ahead: bool,
     /// The frame left out a skinned body until its pipeline is made.
     pub(crate) withholds_skinned: bool,
+    /// Whether a mirror, a view or a probe was drawn with them.
+    pub(crate) secondary: bool,
     /// The debris layer's bodies (`debris.rs`).
     pub(crate) debris: debris::DebrisLayer,
 }
