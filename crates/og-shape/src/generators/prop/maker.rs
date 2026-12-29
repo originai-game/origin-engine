@@ -1064,6 +1064,7 @@ impl Maker {
             pivot,
             axis,
             reach,
+            like: None,
         });
         self.on = Some(self.moves.len() - 1);
     }
