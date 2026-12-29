@@ -1056,3 +1056,66 @@ fn a_room_captured_from_afar_is_captured_again_in_its_own_light() {
         "{afar} captured from afar, {near} from inside"
     );
 }
+
+/// The brightest an eye sees in a hollow of `size` round `middle`, sealed in
+/// 60 m of rock under `sky`, at an exposure of `ev`; of 255.
+fn in_the_rock(middle: Vec3, size: Vec3, sky: Background, ev: f32) -> u8 {
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 64,
+        height: 64,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut scene = RenderScene::new();
+    scene.frame.camera = Camera {
+        position: middle - Vec3::X * (0.4 * size.x),
+        target: middle + Vec3::new(size.x, -0.3 * size.y, 0.2 * size.z),
+        near: 0.02,
+        exposure: Exposure::Manual { ev },
+        ..Default::default()
+    };
+    scene.lighting.environment.background = sky;
+    scene.lighting.light.intensity = 0.0;
+    scene.look.post.tonemap = Tonemap::None;
+    scene.look.post.bloom = None;
+    scene.look.post.ssr = None;
+    scene.look.post.ao = None;
+    scene.look.post.gi = Some(og_render::GlobalIllumination {
+        spacing: 2.0,
+        ..Default::default()
+    });
+    // Dark, so what the probes start from does not bounce on for long.
+    let rock = scene.add_material(Material {
+        base_color: [0.2, 0.2, 0.2, 1.0],
+        roughness: 0.6,
+        ..Default::default()
+    });
+    const THICK: f32 = 60.0;
+    for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+        let around = size + 2.0 * THICK;
+        let wall = scene.add_mesh(shapes::cuboid(around + axis * (THICK - around)));
+        for side in [-0.5, 0.5] {
+            let at = middle + axis * (side * (THICK + size.dot(axis)));
+            scene.add_instance(wall, rock, Mat4::from_translation(at));
+        }
+    }
+    for _ in 0..160 {
+        scene.frame.tick += 1;
+        renderer
+            .render(&scene, &RenderTarget::Offscreen)
+            .expect("render");
+    }
+    let image = renderer.read_offscreen().expect("frame");
+    let pixels = image.pixels.as_chunks::<4>().0;
+    pixels.iter().map(|p| p[1].max(p[2])).max().unwrap()
+}
+
+/// The air in a cave is lit by what comes in: none, in one that is sealed,
+/// however bright the day over it.
+#[test]
+#[ignore = "requires GPU"]
+fn the_air_in_a_cave_takes_none_of_the_sky() {
+    let hall = Vec3::new(80.0, 9.0, 40.0);
+    let seen = in_the_rock(Vec3::Y * 1.3, hall, Background::Procedural, 5.0);
+    assert!(seen < 8, "{seen} of 255");
+}
