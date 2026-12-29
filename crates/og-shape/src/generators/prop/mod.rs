@@ -1,0 +1,730 @@
+//! Props: furniture, household things and what stands in a street, each made
+//! from a few numbers as a joiner or a smith would make it. A prop faces +z
+//! and stands on y = 0 about the middle of its footprint; one that hangs
+//! from a ceiling hangs down from y = 0.
+//!
+//! - A kind (`Kind`) is a routine that puts members together ([`Maker`]):
+//!   boards with their grain along them and eased edges, turned and bent
+//!   members, cushions, cloth. No kind writes triangles.
+//! - A make (`Make`) says how the work is done: its woods, how thick and how
+//!   true its members are and which legs and backs it is given.
+//! - The seed draws what the description leaves out, and moves each measure
+//!   by `variation`; a measure given is met exactly.
+//! - What can be sat on, opened, held or stood on is marked ([`Spot`],
+//!   [`Move`]), and it collides as a few boxes and cylinders ([`Solid`]).
+
+mod case;
+mod household;
+mod lights;
+pub mod maker;
+mod seating;
+mod street;
+pub mod stuff;
+mod support;
+mod tables;
+mod vessels;
+
+use super::Mesh;
+use glam::{DMat4, DQuat, DVec2, DVec3};
+use maker::Maker;
+use std::collections::BTreeMap;
+use stuff::{Finish, Slot, Stuff};
+
+macro_rules! kinds {
+    ($($name:ident: $x:literal $y:literal $z:literal,)*) => {
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub enum Kind {
+            #[default]
+            $($name,)*
+        }
+
+        impl Kind {
+            pub const ALL: &[Kind] = &[$(Kind::$name,)*];
+
+            /// Its usual width, height and depth in metres.
+            pub fn size(self) -> DVec3 {
+                match self {
+                    $(Kind::$name => DVec3::new($x, $y, $z),)*
+                }
+            }
+        }
+    };
+}
+#[rustfmt::skip]
+mod list {
+    use super::*;
+    kinds! {
+        Table: 1.6 0.75 0.85,
+        Desk: 1.35 0.75 0.65,
+        Chair: 0.46 0.92 0.5,
+        Armchair: 0.74 0.95 0.78,
+        Stool: 0.36 0.46 0.36,
+        Bench: 1.5 0.46 0.36,
+        Sofa: 1.9 0.84 0.88,
+        Bed: 1.1 1.05 2.05,
+        Cabinet: 1.1 1.0 0.45,
+        Wardrobe: 1.2 2.0 0.58,
+        Drawers: 0.95 0.9 0.48,
+        Shelf: 1.0 1.9 0.32,
+        Counter: 2.4 1.05 0.62,
+        Chest: 0.95 0.52 0.5,
+        Crate: 0.7 0.5 0.5,
+        Barrel: 0.62 0.88 0.62,
+        Bucket: 0.3 0.29 0.3,
+        Basket: 0.42 0.27 0.42,
+        Sack: 0.42 0.62 0.34,
+        Jar: 0.17 0.24 0.17,
+        Bottle: 0.078 0.29 0.078,
+        Plate: 0.25 0.024 0.25,
+        Bowl: 0.17 0.075 0.17,
+        Mug: 0.085 0.115 0.085,
+        Jug: 0.16 0.25 0.16,
+        Pot: 0.32 0.27 0.32,
+        Pan: 0.28 0.05 0.28,
+        Book: 0.16 0.035 0.23,
+        Candlestick: 0.1 0.3 0.1,
+        Lamp: 0.3 0.5 0.3,
+        FloorLamp: 0.42 1.6 0.42,
+        Pendant: 0.38 0.9 0.38,
+        Chandelier: 0.95 1.0 0.95,
+        Lantern: 0.18 0.34 0.18,
+        Sconce: 0.14 0.34 0.17,
+        Stove: 0.8 0.85 0.62,
+        Hearth: 1.7 1.35 0.65,
+        Rug: 2.2 0.0 1.4,
+        Mirror: 0.6 0.9 0.04,
+        StreetLamp: 0.5 3.8 0.5,
+        Sign: 0.9 0.75 0.06,
+        Signpost: 1.0 2.3 0.2,
+        NoticeBoard: 1.5 2.0 0.35,
+        Stall: 2.4 2.4 1.5,
+        Fence: 2.4 1.05 0.12,
+        Gate: 1.1 1.1 0.12,
+        Bollard: 0.18 0.9 0.18,
+        Well: 1.5 2.4 1.5,
+        Cart: 1.3 1.1 2.7,
+        Bin: 0.48 0.95 0.48,
+        Mailbox: 0.45 1.45 0.4,
+        Planter: 0.9 0.45 0.4,
+        Hydrant: 0.32 0.78 0.32,
+        Trough: 1.5 0.5 0.5,
+        Ladder: 0.45 2.6 0.09,
+    }
+}
+pub use list::Kind;
+
+/// How the work is done.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Make {
+    Rustic,
+    #[default]
+    Country,
+    Classic,
+    Industrial,
+    Modern,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LegShape {
+    Square,
+    Taper,
+    Turned,
+    Round,
+    Splayed,
+    Trestle,
+    Slab,
+    Pedestal,
+    Cross,
+    Sled,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Legs {
+    pub shape: Option<LegShape>,
+    /// Across a leg; 0 takes the make's.
+    pub thickness: f64,
+    /// Rails between them near the floor.
+    pub rails: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackShape {
+    None,
+    Ladder,
+    Spindles,
+    Splat,
+    Panel,
+    Padded,
+    Cross,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Back {
+    pub shape: Option<BackShape>,
+    /// How far it leans, in radians.
+    pub lean: Option<f64>,
+    /// Its slats or spindles; 0 as many as it has room for.
+    pub count: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outline {
+    Rect,
+    Round,
+    Oval,
+    Octagon,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Top {
+    pub outline: Option<Outline>,
+    /// 0 takes the make's.
+    pub thickness: f64,
+    /// How far it stands out past what bears it.
+    pub overhang: Option<f64>,
+    /// The boards it is of; 0 as many as its depth asks for.
+    pub boards: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Fill {
+    #[default]
+    Open,
+    Door,
+    Doors,
+    Glass,
+    Drawer,
+    Panel,
+}
+
+/// One cell of a bay, from the top down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cell {
+    pub fill: Fill,
+    /// Its share of the bay's height.
+    pub share: f64,
+    /// Boards inside it.
+    pub shelves: u32,
+}
+
+/// A stack of cells between two uprights, from the left as one faces it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bay {
+    pub share: f64,
+    pub cells: Vec<Cell>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Goods {
+    #[default]
+    Mixed,
+    Books,
+    Jars,
+    Bottles,
+    Crockery,
+    Boxes,
+    Produce,
+}
+
+/// What is asked for of a finish: its stuff, its colour, or both.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wanted {
+    pub slot: String,
+    pub stuff: Option<Stuff>,
+    pub color: Option<DVec3>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Prop {
+    pub kind: Kind,
+    pub make: Make,
+    /// Width, height and depth; 0 takes the kind's, moved by the seed.
+    pub size: DVec3,
+    pub seed: u32,
+    /// How far what is not given strays: 0 the same every time.
+    pub variation: f64,
+    /// 0 new, 1 old.
+    pub wear: f64,
+    pub detail: f64,
+    /// Members shorter than this share of it are left out: for a level seen
+    /// from afar.
+    pub least: f64,
+    /// How far its doors, drawers and lids stand open.
+    pub open: f64,
+    /// How full it is.
+    pub filled: f64,
+    pub goods: Goods,
+    /// Shelves, candles, boards of a signpost: what the kind counts. 0 its own.
+    pub count: u32,
+    pub legs: Legs,
+    pub back: Back,
+    pub top: Top,
+    pub arms: Option<bool>,
+    /// How thick a seat is padded; none the make's.
+    pub padding: Option<f64>,
+    pub bays: Vec<Bay>,
+    pub finishes: Vec<Wanted>,
+}
+
+impl Default for Prop {
+    fn default() -> Self {
+        Prop {
+            kind: Kind::default(),
+            make: Make::default(),
+            size: DVec3::ZERO,
+            seed: 1,
+            variation: 0.5,
+            wear: 0.3,
+            detail: 1.0,
+            least: 0.0,
+            open: 0.0,
+            filled: 0.0,
+            goods: Goods::default(),
+            count: 0,
+            legs: Legs::default(),
+            back: Back::default(),
+            top: Top::default(),
+            arms: None,
+            padding: None,
+            bays: Vec::new(),
+            finishes: Vec::new(),
+        }
+    }
+}
+
+/// Triangles of one slot that stand still, or move with `on`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    pub slot: Slot,
+    /// The index of the move it goes with.
+    pub on: Option<usize>,
+    pub mesh: Mesh,
+}
+
+/// Something of it that opens or turns.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Move {
+    pub name: String,
+    /// It slides `reach` metres, else turns `reach` radians.
+    pub slide: bool,
+    pub pivot: DVec3,
+    pub axis: DVec3,
+    pub reach: f64,
+}
+
+/// What a spot is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Use {
+    Sit,
+    Lie,
+    /// Something is put down or kept there.
+    Put,
+    /// A hand takes it there.
+    Hold,
+    /// Someone stands there to use it.
+    Stand,
+    /// It gives out: a muzzle, a flue, a tap.
+    Emit,
+    /// Something is fixed there.
+    Mount,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spot {
+    pub name: String,
+    pub kind: Use,
+    pub position: DVec3,
+    /// Its +z is the way who uses it faces.
+    pub rotation: DQuat,
+    /// The room there: width, height, depth.
+    pub size: DVec3,
+    pub on: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shape {
+    Box(DVec3),
+    /// Radius and height, about y.
+    Cylinder(f64, f64),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Collider {
+    pub shape: Shape,
+    pub position: DVec3,
+    pub rotation: DQuat,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Solid {
+    pub on: Option<usize>,
+    pub collider: Collider,
+}
+
+/// A light it gives.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lamp {
+    pub position: DVec3,
+    /// The way a lamp that throws a cone shines; none shines all round.
+    pub aim: Option<DVec3>,
+    pub color: DVec3,
+    pub candela: f64,
+    pub radius: f64,
+}
+
+/// A finished prop.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Made {
+    pub parts: Vec<Part>,
+    /// One for each slot its parts are in.
+    pub finishes: Vec<Finish>,
+    pub moves: Vec<Move>,
+    pub spots: Vec<Spot>,
+    pub solids: Vec<Solid>,
+    pub lamps: Vec<Lamp>,
+    /// Width, height and depth of what it takes up standing closed.
+    pub size: DVec3,
+    /// Metres before it that its doors and whoever uses it need.
+    pub front: f64,
+    /// Its foot's usual height over the floor, or its top's under the ceiling.
+    pub up: f64,
+}
+
+/// One prop at work: what is asked for and what it is made with.
+pub(crate) struct Work<'a> {
+    pub d: &'a Prop,
+    pub m: Maker,
+    pub size: DVec3,
+    /// What the make thickens or thins every member by.
+    pub stout: f64,
+    pub finishes: Vec<Finish>,
+    pub front: f64,
+    pub up: f64,
+}
+
+impl Work<'_> {
+    pub fn make(&self) -> Make {
+        self.d.make
+    }
+
+    /// The finish of `slot` unless one is asked for.
+    pub fn finish(&mut self, slot: Slot, stuff: Stuff) {
+        let asked = self.d.finishes.iter().find(|w| w.slot == slot);
+        let stuff = asked.and_then(|w| w.stuff).unwrap_or(stuff);
+        let drawn = stuff.colour(&mut self.m);
+        let color = asked.and_then(|w| w.color).unwrap_or(drawn);
+        self.finishes.retain(|f| f.slot != slot);
+        self.finishes.push(Finish { slot, stuff, color });
+    }
+
+    /// As [`Work::finish`], in a colour of the kind's own.
+    pub fn coloured(&mut self, slot: Slot, stuff: Stuff, color: DVec3) {
+        self.finish(slot, stuff);
+        let asked = self.d.finishes.iter().find(|w| w.slot == slot);
+        if asked.is_none_or(|w| w.color.is_none() && w.stuff.is_none()) {
+            let last = self.finishes.last_mut().expect("just added");
+            last.color = color;
+        }
+    }
+
+    /// The finishes a make is in: its wood, fittings and covers.
+    pub fn joinery(&mut self) {
+        let make = self.make();
+        let wood = stuff::wood(make, &mut self.m);
+        self.finish(stuff::MAIN, wood);
+        let metal = stuff::fittings(make, &mut self.m);
+        self.finish(stuff::METAL, metal);
+        let covers = stuff::covers(make, &mut self.m);
+        self.finish(stuff::SOFT, covers);
+        self.coloured(stuff::GOODS, Stuff::Ceramic, DVec3::ONE);
+        self.finish(stuff::GLASS, Stuff::Glass);
+    }
+
+    /// A measure of its own, moved by the seed.
+    pub fn about(&mut self, v: f64, by: f64) -> f64 {
+        let k = by * self.d.variation * 2.0;
+        v * (1.0 + self.m.stray(k))
+    }
+
+    /// One of several by the seed, the first without variation.
+    pub fn choose<T: Copy>(&mut self, of: &[T]) -> T {
+        let drawn = self.m.pick(of);
+        if self.d.variation > 0.0 { drawn } else { of[0] }
+    }
+}
+
+fn check(d: &Prop) -> Result<(), String> {
+    if !d.size.is_finite() || d.size.min_element() < 0.0 || d.size.max_element() > 50.0 {
+        return Err("size is 0 to 50 m each way".into());
+    }
+    for (name, v, lo, hi) in [
+        ("variation", d.variation, 0.0, 1.0),
+        ("wear", d.wear, 0.0, 1.0),
+        ("detail", d.detail, 0.1, 4.0),
+        ("open", d.open, 0.0, 1.0),
+        ("filled", d.filled, 0.0, 1.0),
+    ] {
+        if !(lo..=hi).contains(&v) {
+            return Err(format!("{name} is {lo} to {hi}, not {v}"));
+        }
+    }
+    if d.count > 64 || d.back.count > 64 || d.top.boards > 64 {
+        return Err("a count is at most 64".into());
+    }
+    if d.bays.len() > 32 || d.bays.iter().any(|b| b.cells.len() > 32) {
+        return Err("a prop has at most 32 bays of 32 cells".into());
+    }
+    for (i, b) in d.bays.iter().enumerate() {
+        let shares = std::iter::once(b.share).chain(b.cells.iter().map(|c| c.share));
+        if b.cells.is_empty() || shares.into_iter().any(|s| !(s > 0.0 && s.is_finite())) {
+            return Err(format!("bay {i} needs a cell, and shares above 0"));
+        }
+    }
+    Ok(())
+}
+
+/// Makes a prop. Refused for a number out of its range, a finish of a slot
+/// the prop has not, or parts its kind does not take.
+pub fn prop(d: &Prop) -> Result<Made, String> {
+    check(d)?;
+    let stout = match d.make {
+        Make::Rustic => 1.35,
+        Make::Country => 1.0,
+        Make::Classic => 0.92,
+        Make::Industrial => 0.95,
+        Make::Modern => 0.78,
+    };
+    let seed = og_core::hash::mix64(u64::from(d.seed) << 8 | d.kind as u64);
+    let mut m = Maker::new(seed, d.detail, d.wear);
+    (m.ease, m.rough) = match d.make {
+        Make::Rustic => (0.007, 0.006 + 0.014 * d.wear),
+        Make::Country => (0.0035, 0.004 * d.wear),
+        Make::Classic => (0.003, 0.002 * d.wear),
+        Make::Industrial => (0.003, 0.003 * d.wear),
+        Make::Modern => (0.0025, 0.0),
+    };
+    let mut w = Work {
+        d,
+        m,
+        size: DVec3::ZERO,
+        stout,
+        finishes: Vec::new(),
+        front: 0.0,
+        up: 0.0,
+    };
+    let usual = d.kind.size();
+    for i in 0..3 {
+        let drawn = w.about(usual[i], 0.11);
+        w.size[i] = if d.size[i] > 0.0 { d.size[i] } else { drawn };
+    }
+    w.m.least = d.least * w.size.max_element();
+    // What is round is round until told otherwise.
+    if usual.x == usual.z {
+        match (d.size.x > 0.0, d.size.z > 0.0) {
+            (_, false) => w.size.z = w.size.x,
+            (false, true) => w.size.x = w.size.z,
+            _ => {}
+        }
+    }
+    w.joinery();
+    use Kind::*;
+    match d.kind {
+        Table | Desk => tables::table(&mut w),
+        Chair | Armchair | Stool | Bench | Sofa => seating::seat(&mut w),
+        Bed => seating::bed(&mut w),
+        Cabinet | Wardrobe | Drawers | Shelf | Counter => case::case(&mut w),
+        Chest => case::chest(&mut w),
+        Crate | Barrel | Bucket | Basket | Sack | Jar | Bottle => vessels::container(&mut w),
+        Plate | Bowl | Mug | Jug | Pot | Pan => vessels::tableware(&mut w),
+        Candlestick | Lamp | FloorLamp | Pendant | Chandelier | Lantern | Sconce => {
+            lights::light(&mut w)
+        }
+        StreetLamp => lights::street(&mut w),
+        Book | Stove | Hearth | Rug | Mirror => household::household(&mut w),
+        Sign | Signpost | NoticeBoard | Stall | Fence | Gate | Bollard | Well | Cart | Bin
+        | Mailbox | Planter | Hydrant | Trough | Ladder => street::street(&mut w),
+    }
+    finish(w)
+}
+
+/// What a workbench holds, as a finished prop: opened as far as asked, its
+/// slots checked against the finishes given.
+pub(crate) fn finish(mut w: Work<'_>) -> Result<Made, String> {
+    let mut parts = w.m.parts();
+    // What stands on the floor is dirtied from it up.
+    if w.d.wear > 0.0 && w.up == 0.0 && w.size.y > 0.4 {
+        let hard = |p: &&mut Part| matches!(p.slot, stuff::MAIN | stuff::TRIM | stuff::METAL);
+        for p in parts.iter_mut().filter(hard) {
+            soil(&mut p.mesh, 0.7 * w.d.wear);
+        }
+    }
+    let (moves, mut spots, mut solids) = (w.m.moves, w.m.spots, w.m.solids);
+    if w.d.open > 0.0 {
+        for (i, v) in moves.iter().enumerate() {
+            let by = moved(v, w.d.open * v.reach);
+            for p in parts.iter_mut().filter(|p| p.on == Some(i)) {
+                let placed = super::place(&p.mesh, by)?;
+                p.mesh.positions = placed
+                    .positions
+                    .iter()
+                    .map(|q| q.as_vec3().to_array())
+                    .collect();
+                p.mesh.normals = placed
+                    .normals
+                    .iter()
+                    .map(|q| q.as_vec3().to_array())
+                    .collect();
+            }
+            let turn = DQuat::from_mat4(&by);
+            for s in spots.iter_mut().filter(|s| s.on == Some(i)) {
+                (s.position, s.rotation) = (by.transform_point3(s.position), turn * s.rotation);
+            }
+            for s in solids.iter_mut().filter(|s| s.on == Some(i)) {
+                let c = &mut s.collider;
+                (c.position, c.rotation) = (by.transform_point3(c.position), turn * c.rotation);
+            }
+        }
+    }
+    let mut finishes = w.finishes;
+    finishes.retain(|f| parts.iter().any(|p| p.slot == f.slot));
+    // A coarse level has slots whose every member is too fine for it.
+    parts.retain(|p| !p.mesh.indices.is_empty());
+    for want in &w.d.finishes {
+        if !finishes.iter().any(|f| f.slot == want.slot) {
+            let has: Vec<&str> = finishes.iter().map(|f| f.slot).collect();
+            return Err(format!(
+                "it has no slot '{}' to finish; it has {}",
+                want.slot,
+                has.join(", ")
+            ));
+        }
+    }
+    if let Some(p) = parts
+        .iter()
+        .find(|p| !finishes.iter().any(|f| f.slot == p.slot))
+    {
+        return Err(format!("its slot '{}' has no finish", p.slot));
+    }
+    Ok(Made {
+        parts,
+        finishes,
+        moves,
+        spots,
+        solids,
+        lamps: w.m.lamps,
+        size: w.size,
+        front: w.front,
+        up: w.up,
+    })
+}
+
+/// How high dirt climbs from the floor, in metres.
+const SOILED: f32 = 0.22;
+
+/// Darkens a mesh from the floor up by `much`. A long board has corners only
+/// at its ends, so its faces are cut where the dirt ends.
+fn soil(mesh: &mut Mesh, much: f64) {
+    let mut cuts: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+    for t in std::mem::take(&mut mesh.indices).as_chunks::<3>().0 {
+        let above = t.map(|i| mesh.positions[i as usize][1] > SOILED);
+        let Some(lone) =
+            (0..3).find(|&i| above[i] != above[(i + 1) % 3] && above[i] != above[(i + 2) % 3])
+        else {
+            mesh.indices.extend(t);
+            continue;
+        };
+        // The corner alone on its side, and the two over the line from it.
+        let [a, b, c] = [0, 1, 2].map(|k| t[(lone + k) % 3]);
+        let mut cut = |b: u32| {
+            *cuts.entry((a.min(b), a.max(b))).or_insert_with(|| {
+                let (a, b) = (a.min(b) as usize, a.max(b) as usize);
+                let (p, q) = (mesh.positions[a][1], mesh.positions[b][1]);
+                let k = (SOILED - p) / (q - p);
+                fn mix<const N: usize>(v: &mut Vec<[f32; N]>, a: usize, b: usize, k: f32) {
+                    let (a, b) = (v[a], v[b]);
+                    v.push(std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k));
+                }
+                mix(&mut mesh.positions, a, b, k);
+                mix(&mut mesh.normals, a, b, k);
+                mix(&mut mesh.uvs, a, b, k);
+                mix(&mut mesh.colors, a, b, k);
+                mesh.positions.len() as u32 - 1
+            })
+        };
+        let (ab, ac) = (cut(b), cut(c));
+        mesh.indices.extend([a, ab, ac, ab, b, c, ab, c, ac]);
+    }
+    let dirt = DVec3::new(0.42, 0.36, 0.29);
+    for (p, c) in mesh.positions.iter().zip(&mut mesh.colors) {
+        let low = 1.0 - f64::from(p[1] / SOILED).clamp(0.0, 1.0);
+        let k = DVec3::ONE.lerp(dirt, much * low).as_vec3();
+        for (c, k) in c.iter_mut().zip(k.to_array()) {
+            *c *= k;
+        }
+    }
+}
+
+/// Where a move takes its parts when it has gone `by`.
+pub fn moved(v: &Move, by: f64) -> DMat4 {
+    if v.slide {
+        return DMat4::from_translation(v.axis * by);
+    }
+    maker::at(v.pivot.x, v.pivot.y, v.pivot.z)
+        .turn(v.axis, by)
+        .go(-v.pivot.x, -v.pivot.y, -v.pivot.z)
+        .0
+}
+
+/// The four corners of a rectangle, `half` from its middle: front right
+/// (+x +z) first, round to back right.
+pub(crate) fn corners(half: DVec2) -> [DVec2; 4] {
+    [
+        half,
+        DVec2::new(-half.x, half.y),
+        -half,
+        DVec2::new(half.x, -half.y),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The game asks for a prop's places and colliders apart from the model
+    /// the cook wrote of it, and draws a coarser one from afar: what is not
+    /// its mesh must not depend on how finely it is drawn.
+    #[test]
+    fn a_coarser_prop_is_the_same_prop() {
+        let makes = [
+            Make::Rustic,
+            Make::Country,
+            Make::Classic,
+            Make::Industrial,
+            Make::Modern,
+        ];
+        for &kind in Kind::ALL {
+            for (seed, make) in (3..).zip(makes) {
+                let at = |detail, least| {
+                    let d = Prop {
+                        kind,
+                        make,
+                        seed,
+                        detail,
+                        least,
+                        wear: 0.8,
+                        filled: 0.7,
+                        ..Default::default()
+                    };
+                    let mut m = prop(&d).unwrap();
+                    let n: usize = m.parts.iter().map(|p| p.mesh.triangle_count()).sum();
+                    m.parts.clear();
+                    (m, n)
+                };
+                let (full, most) = at(1.0, 0.0);
+                let (far, few) = at(0.15, 0.05);
+                assert_eq!(full, far, "{kind:?} {make:?}");
+                assert!(few < most, "{kind:?} {make:?}: {few} of {most} triangles");
+            }
+        }
+    }
+}
