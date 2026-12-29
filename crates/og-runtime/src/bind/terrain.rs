@@ -243,6 +243,8 @@ pub(crate) struct TerrainState {
     pub showing: BTreeMap<u64, usize>,
     /// What the herbs of a cover without a form wear, drawn with the first.
     pub meadow: Option<community::Pictures>,
+    /// The same of a stylised look's.
+    pub drawn_meadow: Option<community::Drawn>,
     /// What the trees that stand on them have shed.
     pub litter: litter::Litter,
     /// The seabeds made from these terrains (og.Sea.seabed), for the

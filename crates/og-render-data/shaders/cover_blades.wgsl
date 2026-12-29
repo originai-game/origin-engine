@@ -69,12 +69,13 @@ fn grass_color(r: GrassRef, t: f32, far: f32, resolved: f32) -> vec3<f32> {
   let v = grass.variation.x;
   // Recess the heart of each tussock. Fade its tint at the rim so
   // neighbouring cells meet without outlining their Voronoi boundary.
-  let core = select(1.0 - smoothstep(0.0, 0.7, dot(b.away, b.away)), 0.0, grass_lies(grass.motion.w));
+  let core = select(1.0 - smoothstep(0.0, 0.7, dot(b.away, b.away)), 0.0, grass.history.w > 0.5);
   let clump = core * (0.85 * (b.clump - 0.5) - 0.32 * (1.0 - t));
   let shade = 1.0 + v * (clump + 0.1 * resolved * (b.seed - 0.5)) * (1.0 - far);
   let profile = mix(pow(t, 0.7), 0.6, far);
   var c = mix(grass.base_color.rgb, grass.tip_color.rgb, profile) * shade;
   c *= 1.0 + r.tones.x * mix(1.4, 1.0, far);
+  if (grass.history.z < 0.5 && grass.style.z < 0.5) { c *= sward_hue(world, select(0.5, b.clump, grass.history.w > 0.5), v); }
   // The year: the sward cures from the leaves' turn and lies dormant over
   // the winter, each clump on its own day, the meadow in patches.
   let year = season_grass(b.clump, foliage_tree(vec3<f32>(world.x, 0.0, world.y)), grass.canopy.w, LeafYear(frame.leaf_year[0], frame.leaf_year[1]));
@@ -109,11 +110,11 @@ fn grass_far(root: vec3f) -> f32 {
 fn grass_normal(normal: vec3f, front: bool, resolved: f32, far: f32) -> vec3f {
   // Even a resolved ribbon gets some light from its neighbours. Keep
   // authored cards at their full contrast.
-  // Under a toon style a sward is one surface: its blades take the ground's
-  // light, and only their colour tells them apart.
+  // An even sward's is the ground's already (cover_blades_vertex.wgsl).
+  let up = vec3f(0.0, 1.0, 0.0);
+  if (grass.history.w > 0.5 && !grass_lies(grass.motion.w)) { return safe_normalize(normal, up); }
   let own = select(select(0.78, 1.0, grass.style.z > 0.5), 0.28, style_toon());
   let leaf = mix(0.08, own, resolved) * (1.0 - far);
-  let up = vec3f(0.0, 1.0, 0.0);
   let face = safe_normalize(normal, up) * select(-1.0, 1.0, front);
   return safe_normalize(mix(up, face, leaf), up);
 }
@@ -166,7 +167,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   let sample_t = mix(0.51, mix(v.t, 0.43, v.uncovered), mix(0.32, 1.0, v.resolved));
   // Sheltered troughs and exposed tips share the stem's simulated lay.
   let band = grass.motion.x * (0.35 + 1.2 * sample_t);
-  let lay = meadow_sheen(r.tones.z) * mix(band, 1.0, o.far) * select(1.0, 3.0, style_toon());
+  let lay = meadow_sheen(r.tones.z) * mix(band, 1.0, o.far) * select(1.0, 1.8, style_toon());
   var color = grass_color(r, sample_t, o.far, v.resolved);
   color = mix(color, grass.dry_color.rgb * v.wear.y, v.wear.x);
   o.color = color * (1.0 + lay);
@@ -367,7 +368,9 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
   s = made.s;
   n0 = made.n;
   if (view == 3u) { return vec4<f32>(s.albedo, out_a); }
-  let backlit = dot(n0, l) < 0.0;
+  // Under a toon style a sward is one surface: no side of a blade is lit
+  // through another.
+  let backlit = !style_toon() && dot(n0, l) < 0.0;
   // The blade's sunward side: the face the sun lights, or through which
   // it comes to a backlit one.
   let n = select(n0, -n0, backlit);
@@ -380,10 +383,11 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
   // The sun reaching the blade, the clouds' shadow always in it.
   var shadow = 1.0;
   var transmitted = 0.0;
-  // The sun on the sward's tips, which nothing of the field stands over.
-  var open = 0.0;
   let wrap_lit = made.wrap > 0.0 && dot(n, l) + made.wrap > 0.0;
-  if (n_dot_l > 0.0 || rim > 0.0 || wrap_lit) {
+  if (style_toon()) {
+    // What stands on the ground it grows from, and no blade of its own.
+    shadow = sun_visibility(p - in.local + vec3f(0.0, 0.1, 0.0), n, true);
+  } else if (n_dot_l > 0.0 || rim > 0.0 || wrap_lit) {
     // The field's own canopy over the blade; a far blade under the
     // field's mean, as the ground it stands on. So is a card wherever this
     // stands in for its shadows: the depth is that of a full field, and
@@ -398,9 +402,6 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
       // cascade.
       var through = grass_transmittance(p);
       let sky = cloud_shadow(p) * puff_shadow(p);
-      // Where the field casts, its own blades have taken their part of it;
-      // past there the share they would is taken alike, so no line shows.
-      open = sky * select(through, 0.6 * through, cascade_index(p) >= grass.rows.w);
       if (cascade_index(p) >= grass.rows.w) { through *= canopy; }
       transmitted = sky * through;
       shadow = transmitted;
@@ -459,9 +460,8 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
   }
   var own = style_sun_of(direct, s, n, l, shadow, style_edge(n_dot_l * shadow));
   if (style_toon()) {
-    if (backlit) { own.direct *= grass.base_color.w; }
     // Against the sun the tips glow: the light comes through them.
-    own.direct += foliage_tint(s.albedo) * frame.light_color.rgb * (3.2 * rim * open * grass.base_color.w / PI);
+    own.direct += foliage_tint(s.albedo) * frame.light_color.rgb * (3.2 * rim * style_cast(shadow, 0.0) * grass.base_color.w / PI);
   }
   own.direct += styled_wrap(StyledSurface(s, n, made.wrap, made.tint), l, shadow);
   // The caustics (through a backlit blade, dimmed by its translucency),

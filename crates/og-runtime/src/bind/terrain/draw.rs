@@ -330,10 +330,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             cover_mesh(rs, e, &v, m, terrain, instances, density_map);
         } else if terrain != usize::MAX {
             let rules = cover_grass(&v, density_map);
-            // A stylised look has one even sward in place of the meadow's
-            // species.
-            let sward = rs.scene.look.stylise.is_active().then(sward);
-            let fields = if let Some(b) = blades.get(&e).cloned().or(sward) {
+            let fields = if let Some(b) = blades.get(&e) {
                 let texture = |h: u64| {
                     crate::world::assets::index_of(h as f64)
                         .and_then(|i| rs.textures.get(i).copied())
@@ -366,6 +363,12 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                     height_map: texture(b.height_map),
                     ..rules
                 }]
+            } else if rs.scene.look.stylise.is_active() {
+                let pictures = *rs
+                    .terrain
+                    .drawn_meadow
+                    .get_or_insert_with(|| community::Drawn::draw(&mut rs.scene));
+                community::drawn(&v, rules, pictures)
             } else {
                 let pictures = *rs
                     .terrain
@@ -575,29 +578,6 @@ type CoverPart = (
     og_render::ScatterLevels,
     [Option<og_render::MaterialHandle>; og_render::SCATTER_LEVELS - 1],
 );
-
-/// The default grass of a stylised look: one even sward, dense enough to read
-/// as a single surface with lighter tips.
-fn sward() -> record::CoverBlades {
-    let rgb = |r, g, b| og_api::wire::Color { r, g, b };
-    record::CoverBlades {
-        density: 340.0,
-        height: 0.5,
-        height_variation: 0.3,
-        width: 0.026,
-        curve: 0.6,
-        lean: 0.35,
-        clump_size: 2.4,
-        clump_lean: 0.5,
-        tufts: 0.0,
-        base_color: rgb(0.065, 0.17, 0.04),
-        tip_color: rgb(0.3, 0.5, 0.115),
-        dry_color: rgb(0.55, 0.5, 0.2),
-        dryness: 0.05,
-        translucency: 0.7,
-        ..Default::default()
-    }
-}
 
 /// The rules of an og.GroundCover as a field of blades keeps them.
 fn cover_grass(

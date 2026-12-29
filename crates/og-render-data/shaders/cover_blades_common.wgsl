@@ -90,8 +90,7 @@ struct GrassBlade {
   away: vec2<f32>,
 };
 
-// Whether a field of this lean lies on the ground: its blades then keep the
-// ground's slope (its rise along x and z) as their `away`.
+// Whether a field of this lean lies on the ground.
 fn grass_lies(lean: f32) -> bool {
   return lean >= 3.0;
 }

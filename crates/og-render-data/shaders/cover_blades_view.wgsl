@@ -26,7 +26,7 @@ struct GrassUniform {
   limits: vec4<f32>,    // x: the widest a thinned blade widens, y: the narrowest a blade draws (px), z: how far an edge-on blade turns to the eye, w: the snow's weight on the blades (0..1)
   motion: vec4<f32>,    // x: sway, y: stiffness, z: the trample's recovery (s), w: lean
   trample: vec4<f32>,   // the trample map (trample.rs): its min corner (x, z from the frame's origin), cell (m), cells a side (0: none)
-  history: vec4<f32>,   // x: previous frame's pool density, y: the leaves a root grows near the eye (blades.rs Grass::leaves), z: 1 but under a stylised look
+  history: vec4<f32>,   // x: previous frame's pool density, y: the leaves a root grows near the eye (blades.rs Grass::leaves), z: 1 but under a stylised look, w: 1 where blades keep the ground's slope (its rise along x and z) as their `away` (blades.rs Grass::slopes)
   shape: vec4<f32>,     // x: the tallest blade (m), y: its root width (m), z: curve (droop), w: flutter
   base_color: vec4<f32>,  // rgb: the roots' colour (linear), w: translucency
   tip_color: vec4<f32>,   // rgb: the tips', w: sheen

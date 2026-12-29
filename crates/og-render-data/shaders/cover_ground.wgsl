@@ -75,6 +75,16 @@ fn cover_ground_height(s: vec2<f32>) -> f32 {
   return slot_height_zigzag(o.r, o.u);
 }
 
+// How far field coordinates `s` lie in a hollow, 0 (a crest) to 1, by the
+// land 16 m about: the damp a drawn meadow's hue follows (noise.wgsl
+// sward_hue), the blades' and the far ground's alike.
+fn cover_hollow(s: vec2<f32>) -> f32 {
+  let reach = vec2<f32>(16.0) / terrain_cell();
+  let round = cover_ground_height(s + vec2<f32>(reach.x, 0.0)) + cover_ground_height(s - vec2<f32>(reach.x, 0.0))
+    + cover_ground_height(s + vec2<f32>(0.0, reach.y)) + cover_ground_height(s - vec2<f32>(0.0, reach.y));
+  return smoothstep(-2.5, 2.5, 0.25 * round - cover_ground_height(s));
+}
+
 fn cover_texel(raster: u32, c: u32, r: u32) -> u32 {
   let layers = cover_ground_layers();
   // The texel's place on the field, past its halo's.

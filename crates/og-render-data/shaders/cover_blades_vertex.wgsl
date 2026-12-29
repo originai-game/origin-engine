@@ -326,12 +326,18 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   // A dead leaf lies on the crumbs, not in the ground's own plane.
   let lift = select(0.0, 0.006, leaf.lying);
   var from_root = point + across * side * width + normal * keel + vec3f(0.0, lift, 0.0);
-  if (grass_lies(grass.motion.w)) {
-    // Laid level, then tilted with the ground under it.
+  if (grass.history.w > 0.5) {
     let slope = (grass.model * vec4<f32>(b.away.x, 0.0, b.away.y, 0.0)).xz / max(length(grass.model[0].xyz), 1e-6);
-    from_root.y += dot(from_root.xz, slope);
-    out.normal = normalize(out.normal - vec3f(slope.x, 0.0, slope.y) * out.normal.y);
-    out.tangent = normalize(axis + vec3f(0.0, dot(axis.xz, slope), 0.0));
+    if (grass_lies(grass.motion.w)) {
+      // Laid level, then tilted with the ground under it.
+      from_root.y += dot(from_root.xz, slope);
+      out.normal = normalize(out.normal - vec3f(slope.x, 0.0, slope.y) * out.normal.y);
+      out.tangent = normalize(axis + vec3f(0.0, dot(axis.xz, slope), 0.0));
+    } else {
+      // The ground's, turned a little each blade's own way: a sward is one
+      // surface, whose tones break up along their edges.
+      out.normal = normalize(vec3f(-slope.x, 1.0, -slope.y) + 0.16 * vec3f(face0.x, 0.0, face0.y));
+    }
   }
   out.world = b.root + from_root;
   return out;
