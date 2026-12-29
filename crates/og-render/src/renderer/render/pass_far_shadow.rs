@@ -84,6 +84,7 @@ impl Pass for FarShadowPass {
             return FarFrame::default();
         };
         let Some(view) = shadow_fit::fit_far(
+            &mut r.shadows.sun_grids[crate::frame::CASCADES],
             cascades.anchor,
             to_light,
             cascades.bounds,
