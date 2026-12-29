@@ -451,7 +451,7 @@ pub struct MaterialStyle {
     #[og::min(0.1)]
     pub rimPower: f32,
     #[og::group("Outlines")]
-    /// The outline colour for materials without their own (linear).
+    /// The outline colour for materials without their own (linear), the same by day and at night: auto exposure does not scale it.
     #[og::default(0.02, 0.02, 0.03)]
     pub outlineColor: Color,
     /// The outline width in pixels at outlineDistance for materials without their own; 0 is none. A hull outline (StandardMaterialDesc.outlineWidth): silhouettes and creases against other objects, never the faces of one. A surface seen at a grazing angle is lined only where it ends.

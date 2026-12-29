@@ -233,7 +233,7 @@ pub struct PostEffects {
     #[og::group("Outlines")]
     /// Outlines every opaque surface from depth and normal edges, creases between the faces of one object included (materials with outlineWidth get their own hull outline instead).
     pub outline: bool,
-    /// The line colour, linear.
+    /// The line colour, linear, the same by day and at night: auto exposure does not scale it.
     #[og::default(0.02, 0.02, 0.03)]
     pub outlineColor: Color,
     /// Line width in pixels, drawn inside the silhouette.

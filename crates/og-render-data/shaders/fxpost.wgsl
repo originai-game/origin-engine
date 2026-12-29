@@ -547,7 +547,7 @@ fn fs_outline(in: VsOut) -> @location(0) vec4<f32> {
   // without this a ground's far edge kept a full line along the horizon
   // (stylise-outline-ground) where the width had fallen to a tenth.
   let k = cover * color.a * clamp(width, 0.0, 1.0);
-  return vec4<f32>(mix(c.rgb, color.rgb * fxp.exposure.x, k), c.a);
+  return vec4<f32>(mix(c.rgb, line_shown(color.rgb), k), c.a);
 }
 
 // --- outlines outside the silhouette: a jump flood -----------------------
@@ -681,7 +681,7 @@ fn fs_outline_wide(in: VsOut) -> @location(0) vec4<f32> {
   let color = line_color(packed);
   let dist = length(vec2<f32>(o)) - 0.5;
   let k = clamp(width - dist + 0.5, 0.0, 1.0);
-  return vec4<f32>(mix(c.rgb, color * fxp.exposure.x, k), c.a);
+  return vec4<f32>(mix(c.rgb, line_shown(color), k), c.a);
 }
 
 // Where the surface at a pixel of depth `d0` goes on one step ahead, from
@@ -701,6 +701,12 @@ fn surface_ahead(d0: f32, back: f32) -> f32 {
 // the clump bit between green and blue).
 fn line_color(packed: u32) -> vec3<f32> {
   return vec3<f32>(f32((packed >> 11u) & 31u), f32((packed >> 6u) & 31u), f32(packed & 31u)) / 31.0;
+}
+
+// A line's colour as the HDR target holds it. Ink is drawn, not lit: what the meter does to the scene's light is
+// undone (frame.wgsl `unmetered`), so a dark line stays dark at night; the camera's own exposure stays on it.
+fn line_shown(color: vec3<f32>) -> vec3<f32> {
+  return color * fxp.exposure.x * fxp.exposure.w;
 }
 
 // Whether the clump `id` goes on beyond its edge at `px` towards `dir`: a
