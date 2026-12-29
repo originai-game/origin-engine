@@ -9,7 +9,9 @@
 //! they drive visual bodies: a frame steps the ticks since the one it last
 //! drew (up to [`crate::fields::MAX_CATCH_UP`]); a world that went
 //! back, jumped further, or a fluid whose spawn changed starts again from
-//! its spawn box (no preroll: the box falls as a dam breaks).
+//! its spawn box (no preroll: the box falls as a dam breaks). A fall that
+//! has run long enough to look the same from one second to the next
+//! ([`SETTLED`]) holds still while no eye can see it, and runs on from there.
 //!
 //! Units: the solver works in grid cells and in upstream's time unit of
 //! which one step is 0.2; a step is `1 / (tick rate · substeps)` seconds,
@@ -159,6 +161,10 @@ struct Emission {
     ticks: u32,
     births: f64,
 }
+
+/// The seconds a fall runs before it may hold still out of view: past the
+/// first arrival of its water in the pool.
+const SETTLED: f32 = 6.0;
 
 /// What a frame does with a fluid: start again, and the ticks it steps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -589,7 +595,8 @@ impl VisualFluids {
 
     /// Plans the frame's fluids (`slots`: each with its draw and the first
     /// of its instances) at `tick`, writing their headers and binding them
-    /// to the instance buffer `instances`.
+    /// to the instance buffer `instances`. `seen`: whether an eye may see
+    /// anything within a radius of a point.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare(
         &mut self,
@@ -603,6 +610,7 @@ impl VisualFluids {
         tick_rate: f32,
         origin: Vec3,
         instances: &wgpu::Buffer,
+        seen: &dyn Fn(Vec3, f32) -> bool,
     ) {
         self.jobs.clear();
         let shift = self.origin - origin;
@@ -649,7 +657,14 @@ impl VisualFluids {
             previous.spawn_at = grid.spawn_at;
             let fresh =
                 !same_spawn(&sim.shape, f) || sim.shape.centre != f.centre || previous != grid;
-            let plan = plan(if fresh { None } else { sim.last }, tick);
+            let mut plan = plan(if fresh { None } else { sim.last }, tick);
+            let settled = f.lip.is_some() && sim.emission.ticks as f32 * tick_dt > SETTLED;
+            if settled && !plan.reset {
+                let half = Vec3::from(grid.dims.map(|d| d as f32)) * (0.5 * grid.cell);
+                if !seen(grid.origin + half, half.length()) {
+                    plan.steps = 0;
+                }
+            }
             sim.last = Some(tick);
             sim.grid = grid;
             sim.shape = (**f).clone();
@@ -940,6 +955,7 @@ fn parcels_after(
             60.0,
             origin(tick),
             &instances,
+            &|_, _| true,
         );
         let mut enc = crate::Encoder::new(device.create_command_encoder(&Default::default()), None);
         solver.encode(&mut enc);
