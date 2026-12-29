@@ -14,6 +14,10 @@ pub const PRESETS: &[(&str, &str)] = &[
         "realistic-outdoor",
         include_str!("../../../../../templates/looks/realistic-outdoor.ts"),
     ),
+    (
+        "storybook",
+        include_str!("../../../../../templates/looks/storybook.ts"),
+    ),
 ];
 
 /// The presets' variants (`templates/looks/variants/<slug>/`), compiled into

@@ -134,6 +134,7 @@ pub fn read(root: &Path) -> Result<BTreeMap<String, Timeline>, String> {
         &source_index,
         &mut sources,
         scanned.prepared,
+        &scanned.form,
     )
     .map_err(|e| e.to_string())?;
     super::super::pipeline::author::sources(
@@ -145,6 +146,7 @@ pub fn read(root: &Path) -> Result<BTreeMap<String, Timeline>, String> {
         &mut consumed,
         &project.provided,
         prepared,
+        &scanned.form,
     )
     .map_err(|e| e.to_string())?;
     Ok(sources

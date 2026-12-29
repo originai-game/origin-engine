@@ -162,6 +162,10 @@ pub(crate) fn prepare(
         .collect();
     let mut hash = og_core::hash::StableHasher::new();
     hash.write_u64(s.hash);
+    if let Some(d) = &doc.generate {
+        // As the project's look has it made.
+        hash.write(&og_api::wire::encode_value(d));
+    }
     let mut inputs = std::collections::BTreeMap::new();
     let mut paths = Vec::new();
     for path in &files {
@@ -320,10 +324,11 @@ pub(crate) fn ground_of(desc: &og_api::wire::SurfaceDesc) -> Option<og_api::wire
 /// makes it.
 pub(crate) fn declaration(
     input: crate::cook::source_schemas::procedural::terrain::TerrainInput,
+    form: &og_core::form::Form,
     ground_of: &dyn Fn(&str) -> Option<og_api::wire::TerrainGround>,
 ) -> Result<TerrainDoc, String> {
     use crate::cook::source_schemas::procedural::terrain::TerrainSource;
-    let generate = input.generate.map(|d| d.0);
+    let generate = (input.generate).map(|d| og_generation::terrain_styled(d.0, form));
     let mut heightmap = None;
     let mut heightfield = None;
     let mut cut = None;
