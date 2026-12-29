@@ -97,6 +97,7 @@ fn placed(
     transform: glam::Mat4,
     budget: u64,
     fade_in: bool,
+    toon: bool,
 ) -> og_render::Terrain {
     og_render::Terrain {
         terrain: t.render,
@@ -123,7 +124,12 @@ fn placed(
         visible: v.visible,
         horizon_shadows: v.horizon_shadows,
         expose_soil: v.expose_soil,
-        displacement_distance: v.displacement_distance.max(0.0),
+        // A toon ground is painted flat: no stone of its maps stands up.
+        displacement_distance: if toon {
+            0.0
+        } else {
+            v.displacement_distance.max(0.0)
+        },
         moisture: og_render::GroundMoisture::of(
             v.moisture,
             v.moisture_slope,
@@ -170,6 +176,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     let layout = rs.draw.terrain.clone();
     let mut settle = std::mem::take(&mut rs.terrain.settle) || rs.terrain.resident;
     let budget = rs.terrain.budget;
+    let toon = rs.scene.look.stylise.material.toon;
     let mut streamed = Vec::new();
     // The drawn terrains with cooked cliffs: their load and draw indices.
     let mut cliffed = Vec::new();
@@ -193,7 +200,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         rs.scene
             .world
             .terrains
-            .push(placed(t, &v, world, budget, !settle));
+            .push(placed(t, &v, world, budget, !settle, toon));
         rs.ids.terrains.push(e);
         // A field's tiles are made for a renderer only.
         if (t.cooked.is_some() && !t.edited) || rs.backend.is_some() {
@@ -223,7 +230,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         rs.scene
             .world
             .terrains
-            .push(placed(old, &v, world, budget, true));
+            .push(placed(old, &v, world, budget, true, toon));
         rs.ids.terrains.push(e);
         showing.insert(e, before);
         streamed.push((before, k + 1));

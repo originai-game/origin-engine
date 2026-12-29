@@ -110,7 +110,7 @@ fn unfolded_at(
 // How much of layer `i`'s detail read a point `p` takes (0: none).
 fn detail_near(i: u32, p: vec3<f32>) -> f32 {
   let strength = terrain.layers[i].detail.w;
-  if (strength <= 0.0 || (u32(terrain.layers[i].mapping.w) & 2u) == 0u || terrain.quality.z < 0.5) { return 0.0; }
+  if (style_toon() || strength <= 0.0 || (u32(terrain.layers[i].mapping.w) & 2u) == 0u || terrain.quality.z < 0.5) { return 0.0; }
   let repeat = 1.0 / max(terrain.layers[i].mapping.x * terrain.layers[i].shape.x, 1e-6);
   return strength * (1.0 - smoothstep(32.0 * repeat, 64.0 * repeat, distance(p, frame.view_pos.xyz)));
 }
@@ -249,8 +249,12 @@ fn shading_pick(p: vec3<f32>, rule: Rule, under: f32) -> LayerPick {
 // layers' reads take scaled by the frame's texture_grad_scale
 // (frame.wgsl), as a mesh's maps do.
 fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, pick: LayerPick, lay: Lay, face: vec3<f32>, lift: f32, dx: vec3<f32>, dy: vec3<f32>) -> TerrainLook {
-  let dpx = dx * texture_grad_scale();
-  let dpy = dy * texture_grad_scale();
+  // A toon ground is painted broad: its maps give their washes of colour,
+  // without the cracks and the grit, and its relief a hint of its slopes.
+  let broad = texture_grad_scale() * select(1.0, 16.0, style_toon());
+  let relieved = select(1.0, 0.3, style_toon());
+  let dpx = dx * broad;
+  let dpy = dy * broad;
   let footprint = max(length(dx), length(dy));
   let across = sqrt(abs(dot(cross(dx, dy), toward_eye(p))));
   let mat = macro_at(p + frame.origin.xyz, n_geo);
@@ -284,8 +288,8 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, pick: LayerPick, lay: Lay, face:
   }
   let relief = macro_relief(mat, n_geo, footprint, relief_share, toward_eye(p));
   return TerrainLook(
-    albedo * relief.shade,
-    normalize(normalize(normal) + relief.bend + beds),
+    albedo * mix(1.0, relief.shade, relieved),
+    normalize(normalize(normal) + (relief.bend + beds) * relieved),
     blended_roughness(pick, w),
     layers_height(pick, w, heights_of),
     pick,
