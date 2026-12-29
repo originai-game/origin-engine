@@ -259,8 +259,9 @@ impl WeatherLook {
     pub fn close(&self, clouds: &mut Clouds) {
         let cover = self.cover.clamp(0.0, 1.0);
         if clouds.unasked {
-            // They shade the world as the weather takes them for its own.
-            clouds.shadows = (cover / 0.4).min(1.0);
+            // They shade the world as the weather takes them for its own,
+            // and no less than they did under a clear sky.
+            clouds.shadows = clouds.shadows.max((cover / 0.4).min(1.0));
         }
         if let Some(deck) = self.deck.filter(|_| cover > 0.0) {
             let low = &mut clouds.low;
