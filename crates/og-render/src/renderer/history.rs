@@ -82,6 +82,7 @@ pub(crate) struct FrameSave {
     cloud_drift: Option<crate::clouds::CloudDrift>,
     previous_sway: Vec<f32>,
     drawn_origin: Vec3,
+    sun_grids: [crate::shadow_fit::SunGrid; crate::frame::CASCADES + 1],
     stylise_chain: Option<u16>,
     terrain: terrain::TerrainSave,
     /// `None` once dropped for [`HISTORY_BYTES`].
@@ -225,6 +226,7 @@ impl Renderer {
             cloud_drift: self.temporal.history.cloud_drift,
             previous_sway: self.rw.instances.previous_sway.clone(),
             drawn_origin: self.temporal.history.drawn_origin,
+            sun_grids: self.shadows.sun_grids,
             stylise_chain: self.temporal.stylise_chain,
             terrain: self
                 .world
@@ -299,6 +301,7 @@ impl Renderer {
         self.rw.instances.sway_serial = None;
         self.rw.instances.sway_rev = None;
         self.temporal.history.drawn_origin = s.drawn_origin;
+        self.shadows.sun_grids = s.sun_grids;
         self.temporal.stylise_chain = s.stylise_chain;
         if let Some(t) = self.world.terrain.get_mut() {
             t.restore(&s.terrain);

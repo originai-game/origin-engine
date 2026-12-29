@@ -724,6 +724,7 @@ impl Renderer {
     /// Everything a frame carries from the frame before it, forgotten.
     pub(super) fn forget_frames(&mut self) {
         self.reset_history();
+        self.shadows.sun_grids = Default::default();
         if let Some(g) = &mut self.gi_probes {
             g.restart();
         }
