@@ -900,6 +900,33 @@ pub(crate) fn contract_from(full: &LookFile) -> LookFile {
     look
 }
 
+/// The project's shape language: what its look's `ArtShape` hands every
+/// generator ([`og_core::form::Form`]); life's shapes without a look.
+pub(crate) fn form(
+    project: &super::source_project::Project,
+    looks: &BTreeMap<String, LookFile>,
+) -> og_core::form::Form {
+    use super::source_schemas::procedural::LookBase;
+    let id = match &project.input.look {
+        Some(LookBase::Asset(look)) => look.id.clone(),
+        Some(LookBase::Preset(slug)) => format!("@looks/{slug}"),
+        None => return og_core::form::Form::LIFE,
+    };
+    // A name that is no look is the contract stage's error.
+    let shape = (looks.get(&id)).and_then(|l| l.blocks.iter().find(|b| b.resource == "ArtShape"));
+    let share = |field: &str| {
+        (shape.and_then(|b| b.get(field)))
+            .and_then(|v| v.first())
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0)
+    };
+    og_core::form::Form {
+        roundness: share("roundness"),
+        simplicity: share("simplicity"),
+        exaggeration: share("exaggeration"),
+    }
+}
+
 /// Cooks one checked look patch.
 pub(crate) fn cook_look(
     s: &Source,

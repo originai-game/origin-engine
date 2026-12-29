@@ -282,7 +282,16 @@ pub(super) fn cards(
         )
     };
     let emit = |cs: &[Cluster], templates: &[usize], tiles: &[Tile]| {
-        emit(cs, templates, tiles, sk, env, &leaves_seen, &atlas_cut)
+        emit(
+            cs,
+            templates,
+            tiles,
+            sk,
+            env,
+            plant.form,
+            &leaves_seen,
+            &atlas_cut,
+        )
     };
     let near = emit(&near, &near_t, &near_tiles);
     let far = emit(&far, &far_t, &far_tiles);
@@ -693,13 +702,17 @@ fn strip_triangles(steps: usize) -> impl Iterator<Item = [u32; 3]> {
 
 /// The cards of `cs`, each with the template (of `templates`, baked as
 /// `tiles`) nearest its shape, as two orthogonal crossed quads per cluster
-/// so silhouettes stay volumetric from every angle.
+/// so silhouettes stay volumetric from every angle. In a style's `form` its
+/// roundness turns every card's light towards the crown's dome, so a crown
+/// lights as a few soft masses with a ragged edge, not leaf by leaf.
+#[allow(clippy::too_many_arguments)]
 fn emit(
     cs: &[Cluster],
     templates: &[usize],
     tiles: &[Tile],
     sk: &Skeleton,
     env: Option<&Envelope>,
+    form: og_core::form::Form,
     leaves_seen: &dyn Fn(&Cluster) -> [f64; 7],
     atlas: &Cut,
 ) -> PlantMesh {
@@ -793,7 +806,14 @@ fn emit(
                 // keeps the same normal hemisphere across both triangles.
                 let radial = (p - mid).normalize_or_zero();
                 let tangent = radial - n * radial.dot(n);
-                let corner = (n + 0.45 * tangent).normalize_or(n);
+                let own = (n + 0.45 * tangent).normalize_or(n);
+                let corner = match env {
+                    Some(e) if form.roundness > 0.0 => {
+                        let soft = form.roundness.sqrt();
+                        (own.lerp(e.outward(p), soft)).normalize_or(own)
+                    }
+                    _ => own,
+                };
                 m.normals.push(corner.as_vec3().to_array());
                 m.uvs.push(uv.map(|v| v as f32));
                 m.colors.push([tint[0], tint[1], tint[2], 1.0]);

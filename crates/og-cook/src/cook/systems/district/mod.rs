@@ -236,15 +236,21 @@ fn models(
         .collect()
 }
 
-/// The source of a model of props, from its `file.model` input.
-fn prop(root: &Path, rel: String, input: serde_json::Value) -> Result<Source, String> {
+/// The source of a model of props, from its `file.model` input, in the style's
+/// `form`.
+fn prop(
+    root: &Path,
+    rel: String,
+    input: serde_json::Value,
+    form: og_core::form::Form,
+) -> Result<Source, String> {
     use crate::cook::source_schemas::world::model::ModelInput;
     let bytes = serde_json::to_vec(&input).map_err(|e| e.to_string())?;
     let ModelInput::Geometry(model) =
         serde_json::from_value(input).map_err(|e| format!("{rel}: {e}"))?;
     let none = |path: &str| Err(format!("{path}: a prop reads no file"));
     let surfaces = model_text::Surfaces::default();
-    let prepared = model_text::Prepared::new(model, bytes.clone(), surfaces, &none)?;
+    let prepared = model_text::Prepared::new(model, bytes.clone(), surfaces, form, &none)?;
     let mut source = Source::made(root, rel, &crate::cook::model::MODEL, bytes);
     source.authored_model = Some(std::sync::Arc::new(prepared));
     Ok(source)
@@ -259,6 +265,7 @@ pub(crate) fn expand(
     records: &crate::cook::source_records::Records,
     declarations: &BTreeMap<String, crate::cook::source_content::Content>,
     terrains: &super::terrain::Terrains,
+    form: og_core::form::Form,
 ) -> Result<(), String> {
     let packed = std::sync::Arc::new(records.packed()?);
     let (libraries, generated) = libraries(sources)?;
@@ -393,7 +400,7 @@ pub(crate) fn expand(
         extra.push(declared("spots", &super::table::TABLE, &out.spots)?);
         extra.extend(models(root, out.models, images));
         for (rel, input) in out.props {
-            extra.push(prop(root, rel, input).map_err(|e| located(&s.rel, e))?);
+            extra.push(prop(root, rel, input, form).map_err(|e| located(&s.rel, e))?);
         }
     }
     // Settings enter the cook stamp. A nav bake reading this terrain

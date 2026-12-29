@@ -8,6 +8,8 @@ pub(crate) struct Prepared {
     input: Arc<input::GeometryModel>,
     /// Which of its plant's individuals this is; 0 is the plant as written.
     individual: u32,
+    /// The shape language of the project's look.
+    form: og_core::form::Form,
     pub operands: OnceLock<BTreeMap<(String, Option<String>), Mesh>>,
     images: BTreeMap<String, Vec<u8>>,
     surfaces: Surfaces,
@@ -19,8 +21,14 @@ impl Prepared {
         input: Box<input::GeometryModel>,
         mut hash: Vec<u8>,
         surfaces: Surfaces,
+        form: og_core::form::Form,
         read: &dyn Fn(&str) -> Result<Vec<u8>, String>,
     ) -> Result<Self, String> {
+        if !form.is_life() {
+            for share in [form.roundness, form.simplicity, form.exaggeration] {
+                hash.extend(share.to_le_bytes());
+            }
+        }
         let mut paths = Vec::new();
         let mut surface = |m: &crate::cook::source_schemas::world::materials::Material| {
             paths.extend(
@@ -66,6 +74,7 @@ impl Prepared {
         Ok(Self {
             input: Arc::from(input),
             individual: 0,
+            form,
             operands: OnceLock::new(),
             images,
             surfaces,
@@ -102,6 +111,7 @@ impl Prepared {
                 Self {
                     input: self.input.clone(),
                     individual,
+                    form: self.form,
                     operands: OnceLock::new(),
                     images: self.images.clone(),
                     surfaces: self.surfaces.clone(),
@@ -193,7 +203,15 @@ impl Prepared {
         let input = &self.input;
         let models = |id: &str, node: Option<&str>| self.operand(id, node);
         let worn = &self.surfaces;
-        let b = native::build(input, self.individual, 1.0, canopy, &models, worn)?;
+        let b = native::build(
+            input,
+            self.individual,
+            1.0,
+            self.form,
+            canopy,
+            &models,
+            worn,
+        )?;
         if budget == 0 || b.drawn <= budget as usize {
             return Ok((b.bin.finish(b.json)?, 1.0));
         }
@@ -204,6 +222,7 @@ impl Prepared {
                 input,
                 self.individual,
                 f64::from(mid) / 256.0,
+                self.form,
                 canopy,
                 &models,
                 worn,
@@ -217,7 +236,15 @@ impl Prepared {
             }
         }
         let detail = f64::from(lo) / 256.0;
-        let b = native::build(input, self.individual, detail, canopy, &models, worn)?;
+        let b = native::build(
+            input,
+            self.individual,
+            detail,
+            self.form,
+            canopy,
+            &models,
+            worn,
+        )?;
         Ok((b.bin.finish(b.json)?, detail))
     }
 }

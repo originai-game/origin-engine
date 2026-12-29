@@ -201,6 +201,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         },
     );
     let mut p = Plant {
+        form: og_core::form::Form::LIFE,
         botanical: d.botanical,
         seed: d.seed,
         growth: match d.growth {
