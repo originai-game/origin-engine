@@ -119,6 +119,7 @@ pub fn prop_desc(d: wire::PropDesc) -> Prop {
         wear: d.wear,
         detail: d.detail,
         least: 0.0,
+        form: og_core::form::Form::LIFE,
         open: d.open,
         filled: d.filled,
         goods: goods(d.goods),

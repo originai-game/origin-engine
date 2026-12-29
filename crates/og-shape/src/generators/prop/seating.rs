@@ -651,7 +651,7 @@ pub(super) fn bed(w: &mut Work<'_>) {
                 .iter()
                 .map(|&(r, y)| (r * t, y * l))
                 .collect();
-                w.m.turned(slot, a.go(s * x, deck + 0.05, z), &turn);
+                w.m.post(slot, a.go(s * x, deck + 0.05, z), &turn);
                 w.m.turned(
                     slot,
                     a.go(s * x, tall - 0.03, z),

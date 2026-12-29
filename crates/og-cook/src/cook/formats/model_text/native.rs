@@ -221,7 +221,7 @@ pub(crate) fn build(
                 let placed = super::prop_model::write(
                     name,
                     p,
-                    detail,
+                    (detail, form),
                     &material_index,
                     &worn,
                     surfaces,
