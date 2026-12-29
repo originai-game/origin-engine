@@ -475,6 +475,22 @@ fn agx_contrast_turns_round_middle_grey() {
 
 #[test]
 #[ignore = "requires GPU"]
+fn a_dark_room_reads_within_half_a_second_without_brightening_the_return() {
+    let mut r = renderer();
+    let mut s = scene(16.0);
+    s.frame.camera.exposure = Exposure::default();
+    let outside = mean_luma(&run(&mut r, &mut s, 1, 5));
+    let inside = mean_luma(&run(&mut r, &mut s, 6, 35));
+    dim_light(&mut s, 16.0);
+    let back = mean_luma(&run_as_is(&mut r, &mut s, 36, 65));
+    r.restore_state(RendererState::default());
+    let settled = mean_luma(&run(&mut r, &mut s, 6, 6));
+    assert!(inside > 0.6 * settled, "inside {inside}, settled {settled}");
+    assert!(back < 1.1 * outside, "back {back}, outside {outside}");
+}
+
+#[test]
+#[ignore = "requires GPU"]
 fn adaptation_converges_identically_and_survives_a_restore() {
     // Instant metering of the dim scene: where the adaptation must land.
     let mut instant = scene(1.0);

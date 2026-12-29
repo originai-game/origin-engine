@@ -101,10 +101,17 @@ fn fs_adapt(in: VsOut) -> @location(0) vec4<f32> {
     // fraction of its distance in stops. The latter opens several stops
     // between strokes precisely when the initial flash was strongest.
     let excess = max(avg - adapting_log(exp2(ev)), 0.0);
-    let held = max(finite_or(before.r - before.b - adapt.speed.x / 0.16, 0.0), 0.0);
+    let gain = adapt.speed.x / 0.16;
+    let held = max(finite_or(before.r - before.b - gain, 0.0), 0.0);
     show = min(show, ev - min(excess, held));
     let room = DARK_ROOM + log2(metered_key(avg) / metered_key(0.0));
     if (goal > ev + room) { show = goal - room; }
+    // On entering a dark room the same fast response opens the display
+    // from the last shown frame. Leave the last stop to slow adaptation;
+    // never carry the extra gain into a brighter view or pre-exposure.
+    if (goal > ev + 1.0) {
+      show = max(show, min(goal - 1.0, before.b + gain));
+    }
   }
   return vec4<f32>(ev, finite_or(show - pre, 0.0), finite_or(show, ev), finite_or(stored.y, 1.0));
 }
