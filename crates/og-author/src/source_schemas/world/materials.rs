@@ -1,7 +1,8 @@
 //! glTF-source materials, shared by authored models, fracture interiors and
 //! material libraries. These are not runtime StandardMaterial handles/records:
 //! source images, doubleSided and extension fields have different semantics.
-use super::super::ContentRef;
+use super::super::{ContentRef, desc::Desc};
+use og_api::wire::SurfaceDesc;
 use og_core::reflect::source::{InputSchema, schemars::JsonSchema};
 use serde::Deserialize;
 use std::sync::OnceLock;
@@ -140,6 +141,12 @@ pub struct LibraryMaterial {
     #[schemars(extend("items" = {"type":"number", "exclusiveMinimum":0}, "x-og-unit" = "m"))]
     pub tile: Option<[f64; 2]>,
     pub vary: Option<Variation>,
+    /// The maps the cook makes for it, as `file.surface`'s: what it is
+    /// (`wood`, `boards`, `tiles`, `brick`, `stone`...), the metres of one
+    /// repeat (`size`, in place of `tile`) and its own `color`, which
+    /// `surface`'s color, roughness and metalness multiply. It brings every
+    /// map, so none, no `brief` and no `generate` stands beside it.
+    pub pattern: Option<Desc<SurfaceDesc>>,
     /// How many years show on a plaster wall (see `surface`): 1 as left out,
     /// 0 a new coat, clean and whole.
     #[schemars(range(min = 0, max = 1))]
@@ -171,7 +178,7 @@ pub struct LibraryMaterial {
     /// climbing from the ground (`grime`), knocks at its foot (`scuffs`),
     /// rain runs under sills, courses and eaves (`stains`), no two houses
     /// alike (`vary`). Any of these fields given is taken as given. A map,
-    /// `brief` or `generate` of its own replaces it all.
+    /// `pattern`, `brief` or `generate` of its own replaces it all.
     pub surface: Material,
 }
 

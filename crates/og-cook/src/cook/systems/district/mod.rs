@@ -145,7 +145,9 @@ pub(crate) fn library_images(
         .flatten()
         {
             let asset = format!("assets/{path}");
-            let bytes = if let Some(bytes) = crate::cook::materials::plaster::image(path, m.tile) {
+            use crate::cook::materials::{pattern, plaster};
+            let made = pattern::image(path, m).or_else(|| plaster::image(path, m.tile));
+            let bytes = if let Some(bytes) = made {
                 bytes
             } else if let Some(bytes) = generated.get(&module.join(&asset)) {
                 bytes.clone()
