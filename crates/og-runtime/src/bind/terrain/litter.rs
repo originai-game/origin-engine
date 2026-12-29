@@ -94,6 +94,7 @@ fn cards(s: &LeafSeason) -> [Herbs; 2] {
             base,
         },
         spike: 0.0,
+        petals: 0,
         leaf_color: [1.0, 1.0, 1.0],
         spike_color: [0.74, 0.5, 0.42],
     };
@@ -111,7 +112,7 @@ fn cards(s: &LeafSeason) -> [Herbs; 2] {
 
 /// Strews over each of `terrains` what the trees that stand have shed.
 pub(crate) fn lay(rs: &mut RenderState, terrains: &[usize]) {
-    // A stylised look draws one even sward and no litter.
+    // A stylised look draws no litter.
     if rs.scene.look.stylise.is_active() {
         return;
     }

@@ -52,7 +52,7 @@ struct GrassFill {
   // what is drawn from a hash counts from the world's first sample.
   first: vec4<i32>,     // xy: the world's chunk the terrain's first is, zw: its corner in the cover frame (units)
   into: vec4<f32>,      // xy: how far into that chunk its corner lies (m), zw: into its clump (clumps)
-  clumps: vec4<i32>,    // xy: the world's clump at its corner
+  clumps: vec4<i32>,    // xy: the world's clump at its corner, z: 1 where its blades keep the ground's slope (blades.rs Grass::slopes)
   swales: vec4<f32>,    // its corner in the swales' two noises
 };
 
@@ -222,9 +222,13 @@ fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
   let fan = 0.55 + 0.45 * hash_to_unit(pcg(clump_hash ^ 0xb3u));
   let parts = radial * (1.0 + tight * tight / (1.0 - tight));
   b.away = parts * (fan / max(length(parts), 1.0));
-  if (grass_lies(fill.maps.w)) {
-    // Over a card's length, not a sample's: it bridges what is smaller.
-    let reach = max(0.5 * fill.shape.x, 0.05);
+  if (fill.clumps.z != 0) {
+    // Over a card's length, not a sample's: it bridges what is smaller. A
+    // sward is lit by the lie of the land, not by its lumps.
+    let lies = grass_lies(fill.maps.w);
+    let reach = select(2.0, max(0.5 * fill.shape.x, 0.05), lies);
+    // It has no tufts to tint: its colour follows the land.
+    if (!lies) { b.clump = cover_hollow(samples); }
     let cell = terrain_cell();
     let dx = vec2<f32>(reach, 0.0) / cell;
     let dz = vec2<f32>(0.0, reach) / cell;
