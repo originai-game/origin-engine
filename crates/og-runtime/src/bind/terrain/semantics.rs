@@ -155,7 +155,7 @@ fn with_semantics<R>(
 }
 
 /// Loads optional persisted `<terrain_id>#semantics` (`og.WorldSemantics`) if present in the bundle.
-pub(super) fn load_optional_semantics(
+pub(crate) fn load_optional_semantics(
     eng: &Engine,
     terrain_id: &str,
 ) -> Option<Arc<CookedWorldSemantics>> {

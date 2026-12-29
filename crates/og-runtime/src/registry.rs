@@ -37,6 +37,7 @@ pub(crate) struct Modules {
     pub particles: particles::ModuleState,
     pub vfx: vfx::ModuleState,
     pub timeline: timeline::ModuleState,
+    pub traffic: crate::bind::traffic::ModuleState,
     pub terrain: terrain::ModuleState,
     pub video: video::ModuleState,
     pub cells: stream::cells::ModuleState,
@@ -592,6 +593,11 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: crate::bind::season::STATE,
         enable: |w, _| crate::bind::season::enable(w),
     },
+    // Cars on their lanes; og.traffic drives them.
+    Lazy {
+        name: crate::bind::traffic::DRIVER,
+        enable: |w, _| crate::bind::traffic::enable(w),
+    },
     // og.sight: read by the runtime's before-tick hook (bind::sight); no
     // module to grant. Naming any registers the three and the state block.
     Lazy {
@@ -1005,6 +1011,8 @@ pub(crate) const MIDDLE: &[MountFn] = &[
     // Solve foot anchors and sockets against the agent's final root, not
     // the position it occupied before this tick's navigation step.
     |w, a| agents::mount_nav(w, a.mount, a.profile, a.physics),
+    // After the walkers moved, so a car stops for where they are.
+    |w, a| crate::bind::traffic::install(w, a.mount, a.physics),
 ];
 
 /// Mounted after og-anim and game feel's middle, before physics' back.
