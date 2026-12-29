@@ -41,21 +41,27 @@ const FIRST_ROOM: f32 = 6.0;
 @fragment
 fn fs_pre_exposure(in: VsOut) -> @location(0) vec4<f32> {
   var ev = pre.mode.y;
+  // What the picture is taken to be shown with: the scale's EV, but on a first frame without the room it leaves.
+  var shown = ev;
   var inverse_before = pre.mode.w;
   if (pre.mode.x > 0.5) {
     let samples = incident_log(incident);
     let seen = metered_ev(samples.x, pre.meter.x, pre.meter.y, pre.meter.z);
     ev = seen - FIRST_ROOM;
+    shown = seen;
     // An unlit dome can still have a visible clear colour. Its known
     // contribution bounds the initial gain, otherwise exposure-independent
     // effects are divided by the gain of a pitch-black room.
     let background = pre.meter.w * samples.z;
     if (background > 0.0) {
-      ev = min(ev, metered_ev(log2(background), pre.meter.x, pre.meter.y, pre.meter.z));
+      let clear = metered_ev(log2(background), pre.meter.x, pre.meter.y, pre.meter.z);
+      ev = min(ev, clear);
+      shown = min(shown, clear);
     }
     if (pre.mode.z > 0.5) {
       let before = textureLoad(adapted, vec2<i32>(0), 0);
       ev = clamp(finite_or(before.r, ev), ev, seen + FLASH_ROOM);
+      shown = ev;
       inverse_before = finite_or(before.a, 0.0);
     }
   }
@@ -63,6 +69,6 @@ fn fs_pre_exposure(in: VsOut) -> @location(0) vec4<f32> {
   ev = clamp(finite_or(ev, 0.0), -126.0, 126.0);
   let scale = exp2(ev);
   if (!finite(inverse_before) || inverse_before <= 0.0) { inverse_before = 1.0 / scale; }
-  let unmetered = select(1.0, exp2(clamp(pre.meter.x - ev, -126.0, 126.0)), pre.mode.x > 0.5);
+  let unmetered = select(1.0, exp2(clamp(pre.meter.x - finite_or(shown, ev), -126.0, 126.0)), pre.mode.x > 0.5);
   return vec4<f32>(scale, 1.0 / scale, inverse_before, unmetered);
 }

@@ -140,6 +140,7 @@ impl Renderer {
             scene.frame.tick_rate,
             scene.frame.frame_dt_s,
             (self.temporal.frame_index % 2) as usize,
+            self.capturing,
         );
     }
 }
