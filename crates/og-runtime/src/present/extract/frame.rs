@@ -58,7 +58,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
     let b = begin(world, rs, &mut h);
     let view = camera(rs, &b);
     settings(world, rs, &b, view.exposure);
-    let mut keys = std::mem::take(&mut rs.extract_keys);
+    let mut keys = std::mem::take(&mut rs.scene.objects.instance_keys);
     keys.clear();
     weathered::name(world, rs, &mut h);
     models(world, rs, &mut h, &b, &mut keys);
@@ -91,7 +91,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
     rs.touched_list = rs.scene.objects.kept.list;
     std::mem::swap(&mut rs.touched, &mut touched);
     rs.touched_scratch = touched;
-    rs.extract_keys = keys;
+    rs.scene.objects.instance_keys = keys;
 }
 
 /// The frame begins: the hierarchy, timelines' materials and the art

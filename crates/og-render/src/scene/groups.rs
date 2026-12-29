@@ -347,6 +347,9 @@ pub struct KeptInstances {
 pub struct SceneObjects {
     /// Objects to draw this frame, in any order.
     pub instances: Vec<Instance>,
+    /// Stable (entity, part) names in submission order, when supplied. The
+    /// two levels of a fading part share its name.
+    pub instance_keys: Vec<(u64, u32)>,
     /// (mesh, material) pairs that instances drawn on a later frame will
     /// draw with: a model decoded now, before any entity draws it. The
     /// frame starts their pipelines (lit, prepass and shadow, whole and

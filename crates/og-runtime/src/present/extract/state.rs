@@ -446,8 +446,6 @@ pub(crate) struct RenderState {
     pub touched: Vec<(u32, super::frame::Touch)>,
     /// Reusable scratch for this frame's.
     pub touched_scratch: Vec<(u32, super::frame::Touch)>,
-    /// Reusable scratch for `(entity, part)` instance keys during extraction.
-    pub extract_keys: Vec<(u64, u32)>,
     /// Empty swap-in `RenderScene` held while `self.scene` is owned by a
     /// pipelined render worker, so `self.scene` keeps its retained `scene.id()`
     /// across frames without allocation or identity reset.
@@ -775,7 +773,6 @@ impl RenderState {
             touched_list: 0,
             touched: Vec::new(),
             touched_scratch: Vec::new(),
-            extract_keys: Vec::new(),
             spare_scene: None,
             pending_frame: None,
             last_completed: None,

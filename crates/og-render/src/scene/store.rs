@@ -94,6 +94,7 @@ impl RenderScene {
                 prepare_area_lights: false,
                 prepare_debris: false,
                 instances: Vec::new(),
+                instance_keys: Vec::new(),
                 instance_layers: Vec::new(),
                 instance_levels: Vec::new(),
                 worn: Vec::new(),

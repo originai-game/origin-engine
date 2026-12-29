@@ -23,9 +23,9 @@
 //! moves once the camera has walked a sixteenth of what it shades, and until
 //! then the error a level was picked for has hardly grown.
 //!
-//! An instance is known by what its shadow is drawn from, wherever the
-//! submission has it: a level of detail that came or went shifts every
-//! index after it and moves nothing. Batches are the unit of
+//! Follow a caster by entity and part when known, then by what draws its
+//! shadow. A level of detail that came or went shifts every index after it
+//! without moving those casters. Batches are the unit of
 //! the split: an instance that moves makes its whole batch (mesh and
 //! material) dynamic while it moves. A layer's content lives in the live
 //! shadow array, which the lit shaders read; the static content a layer
@@ -290,6 +290,7 @@ impl DynamicFirsts {
 #[derive(Debug, Default)]
 pub(crate) struct ShadowCache {
     instances: Vec<Tracked>,
+    keys: Vec<(u64, u32)>,
     layers: Vec<Layer>,
     /// The frame counter: a layer not drawn the frame before missed that
     /// frame's invalidations and is drawn afresh.
@@ -610,7 +611,7 @@ impl ShadowCache {
         update_serial: u64,
         hashes_full_rebuilt: bool,
         sorted_changed: Option<&[u32]>,
-        submitted: usize,
+        (submitted, keys): (usize, &[(u64, u32)]),
         batches: &[BatchInfo],
         submission: &[u32],
         (hashes, surfaces): (&[u64], &[u64]),
@@ -624,7 +625,9 @@ impl ShadowCache {
         if std::mem::replace(&mut self.pending, true) {
             self.layers.clear();
         }
-        if let Some(s) = &self.settled
+        let same_order = self.keys == keys;
+        if same_order
+            && let Some(s) = &self.settled
             && s.key == Some(key)
             && s.submitted == submitted
             && s.batches == batches
@@ -637,7 +640,8 @@ impl ShadowCache {
         let structure_key = (key.0, key.1);
         // Incremental unsettled path: O(|changed| + |unquiet|) when the batch
         // layout and submission count did not change and no frame was skipped.
-        if self.last_structure == Some(structure_key)
+        if same_order
+            && self.last_structure == Some(structure_key)
             && submitted == self.instances.len()
             && !hashes_full_rebuilt
             && self.last_batches == batches
@@ -782,7 +786,11 @@ impl ShadowCache {
             }
             return self.last_split.clone();
         }
-        self.follow(submitted, submission, hashes, surfaces);
+        self.follow(submitted, keys, submission, hashes, surfaces);
+        if !same_order {
+            self.keys.clear();
+            self.keys.extend_from_slice(keys);
+        }
         self.unquiet.clear();
         for (k, &i) in submission.iter().enumerate() {
             if i != u32::MAX && self.instances[i as usize].quiet < QUIET_FRAMES {
@@ -844,26 +852,55 @@ impl ShadowCache {
         split
     }
 
-    /// Brings the tracked instances to this submission. One whose shadow is
-    /// drawn from the same as last frame is the same one, at whatever index;
-    /// of the rest, one that shows the same surface has turned to another
-    /// level, and one where another such stood has moved from there. The
-    /// cached shadows of those gone, or not drawn this frame, go with them.
-    fn follow(&mut self, submitted: usize, submission: &[u32], hashes: &[u64], surfaces: &[u64]) {
+    /// Follow a moving part even when both its transform and its slot change.
+    /// A fade submits two levels under one name; follow the one casting the
+    /// shadow. Unnamed submissions still match by shadow, surface, then slot.
+    fn follow(
+        &mut self,
+        submitted: usize,
+        keys: &[(u64, u32)],
+        submission: &[u32],
+        hashes: &[u64],
+        surfaces: &[u64],
+    ) {
         let mut old = std::mem::replace(&mut self.instances, vec![Tracked::default(); submitted]);
-        // Most are where they were. The others, by hash then index.
         let mut new: Vec<([u64; 2], u32)> = Vec::new();
         for ((&i, &hash), &surface) in submission.iter().zip(hashes).zip(surfaces) {
             if i == u32::MAX {
                 continue;
             }
-            match old.get_mut(i as usize) {
-                Some(t) if t.seen && t.hash == hash => {
+            let slot = i as usize;
+            match old.get_mut(slot) {
+                Some(t)
+                    if t.seen
+                        && keys.get(slot) == self.keys.get(slot)
+                        && (t.hash == hash
+                            || (slot < keys.len() && t.hash != NO_SHADOW && hash != NO_SHADOW)) =>
+                {
                     self.instances[i as usize] = std::mem::take(t);
                     self.instances[i as usize].see(hash, surface);
                 }
                 _ => new.push(([hash, surface], i)),
             }
+        }
+        if !new.is_empty() && !keys.is_empty() && !self.keys.is_empty() {
+            let mut displaced = rustc_hash::FxHashMap::default();
+            for (i, (&key, t)) in self.keys.iter().zip(&old).enumerate() {
+                if t.seen && t.hash != NO_SHADOW {
+                    displaced.insert(key, i);
+                }
+            }
+            new.retain(|&([hash, surface], i)| {
+                if hash != NO_SHADOW
+                    && let Some(from) = keys.get(i as usize).and_then(|k| displaced.remove(k))
+                {
+                    let t = &mut self.instances[i as usize];
+                    *t = std::mem::take(&mut old[from]);
+                    t.see(hash, surface);
+                    return false;
+                }
+                true
+            });
         }
         // By what the shadow is drawn from, then by the surface alone.
         for by in 0..2 {
@@ -894,10 +931,11 @@ impl ShadowCache {
         if !new.is_empty() {
             for ([hash, surface], i) in new {
                 let t = &mut self.instances[i as usize];
-                *t = old
-                    .get_mut(i as usize)
-                    .map(std::mem::take)
-                    .unwrap_or_default();
+                if i as usize >= keys.len()
+                    && let Some(previous) = old.get_mut(i as usize)
+                {
+                    *t = std::mem::take(previous);
+                }
                 t.see(hash, surface);
             }
         }
@@ -1179,6 +1217,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_moving_part_keeps_its_overlay_when_its_submission_index_changes() {
+        let mut cache = ShadowCache::default();
+        let mut frame = |tick, inserted: bool| {
+            // A non-caster appears before the car, then leaves. The building stays.
+            let start = usize::from(!inserted);
+            let hashes = &[NO_SHADOW, 100 + tick, 20][start..];
+            let batches: Vec<_> = (0..hashes.len() as u32)
+                .map(|first| BatchInfo {
+                    first,
+                    count: 1,
+                    cast: hashes[first as usize] != NO_SHADOW,
+                    triangles: 1000,
+                    always_dynamic: false,
+                    sways: false,
+                })
+                .collect();
+            let split = cache.split(
+                (1, tick, tick, 1, 1, tick, false),
+                tick,
+                true,
+                None,
+                (hashes.len(), &[(1, 0), (2, 3), (2, 4)][start..]),
+                &batches,
+                &[0, 1, 2][..hashes.len()],
+                (hashes, hashes),
+                &[(Vec3::ZERO, 1.0); 3][start..],
+            );
+            let plan = cache.plan(
+                0,
+                1,
+                &Frustum(Vec::new()),
+                split.dynamic.contains(&true),
+                false,
+                true,
+                1,
+                0,
+                Swaying::None,
+            );
+            cache.submitted();
+            (plan.draw_static, plan.overlay)
+        };
+        assert_eq!(frame(1, false), (true, false));
+        assert_eq!(frame(2, false), (true, true));
+        assert_eq!(frame(3, false), (false, true));
+        assert_eq!(frame(4, true), (false, true));
+        assert_eq!(frame(5, false), (false, true));
+    }
+
+    #[test]
     fn incremental_shadow_split_matches_full_path_through_move_and_settle() {
         let batches = vec![
             BatchInfo {
@@ -1226,7 +1313,7 @@ mod tests {
                 update_serial,
                 false,
                 changed,
-                4,
+                (4, &[]),
                 batches,
                 submission,
                 (hashes, hashes),
@@ -1247,7 +1334,7 @@ mod tests {
                 update_serial,
                 true,
                 None,
-                4,
+                (4, &[]),
                 batches,
                 submission,
                 (hashes, hashes),
@@ -1385,7 +1472,7 @@ mod tests {
                 serial,
                 true,
                 None,
-                drawn.len(),
+                (drawn.len(), &[]),
                 &batches,
                 &submission,
                 (&hashes, &surfaces),
@@ -1427,7 +1514,17 @@ mod tests {
             serial += 1;
             cache.at_once = at_once;
             let key = (1, 1, 1, 1, 1, 1, false);
-            cache.split(key, serial, false, None, 0, &[], &[], (&[], &[]), &[]);
+            cache.split(
+                key,
+                serial,
+                false,
+                None,
+                (0, &[]),
+                &[],
+                &[],
+                (&[], &[]),
+                &[],
+            );
             let level = |k: u64| Part {
                 hash: hash_words([
                     ground as u32,
@@ -1512,7 +1609,7 @@ mod tests {
                 serial,
                 false,
                 Some(&[]),
-                2,
+                (2, &[]),
                 &grove,
                 &[0, 1],
                 (&[5, 6], &[5, 6]),
