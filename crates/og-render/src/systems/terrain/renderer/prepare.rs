@@ -940,6 +940,25 @@ mod tests {
     }
 
     #[test]
+    fn only_a_layer_without_maps_has_beds_unasked() {
+        let texture = Some(crate::TextureHandle::from_index(0));
+        let beds = |albedo, normal, bedding| {
+            let layer = crate::TerrainLayer {
+                albedo,
+                normal,
+                bedding,
+                tile: 5.0,
+                ..Default::default()
+            };
+            layer_look(&layer, Vec3::ZERO).shape[2]
+        };
+        assert_eq!(beds(None, None, 0.0), 1.5);
+        assert_eq!(beds(None, None, 2.0), 2.0);
+        assert_eq!(beds(texture, None, 0.0), 0.0);
+        assert_eq!(beds(None, texture, 0.0), 0.0);
+    }
+
+    #[test]
     fn displacement_reach_excludes_coarse_levels_outside_reach() {
         let size = Vec2::new(2048.0, 2048.0);
         let cam = Vec2::new(1024.0, 1024.0);

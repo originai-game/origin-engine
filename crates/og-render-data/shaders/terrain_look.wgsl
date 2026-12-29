@@ -256,10 +256,12 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, pick: LayerPick, lay: Lay, face:
   let mat = macro_at(p + frame.origin.xyz, n_geo);
   // The picked layers' colours and normals.
   var samples: array<LayerSample, 4>;
+  var walls: array<WallFace, 4>;
   var heights_of = vec4<f32>(1.0);
   // To the picked count, not to a constant 4 (as `sample_layer`'s reads).
   for (var k = 0u; k < pick.n; k++) {
-    samples[k] = sample_layer(pick.ids[k], p, n_geo, lay, face, lift, dpx, dpy, mat, footprint);
+    walls[k] = wall_face(pick.ids[k], p + frame.origin.xyz, mat, n_geo, toward_eye(p), across, lay.ground);
+    samples[k] = sample_layer(pick.ids[k], p, n_geo, lay, face, lift, dpx, dpy, walls[k].at, footprint);
     heights_of[k] = samples[k].albedo.a;
   }
   let w = blend_weights(pick, heights_of);
@@ -270,9 +272,12 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, pick: LayerPick, lay: Lay, face:
   for (var k = 0u; k < pick.n; k++) {
     if (w[k] > 0.0) {
       let l = pick.ids[k];
-      let bed = bedding(l, mat, n_geo, footprint, across, lay.ground);
+      let at = walls[k].at;
+      let bed = bedding(l, at, n_geo, footprint, across, lay.ground);
+      // What lies back sees less of the sky.
+      let hollow = 1.0 - 0.45 * smoothstep(0.4, 1.0, walls[k].sunk);
       beds += bed.bend * w[k];
-      albedo += samples[k].albedo.rgb * terrain.layers[l].color.rgb * macro_tint(l, mat, footprint) * bed.tint * w[k];
+      albedo += samples[k].albedo.rgb * terrain.layers[l].color.rgb * macro_tint(l, at, footprint) * bed.tint * hollow * w[k];
       normal += samples[k].normal * w[k];
       relief_share += terrain.layers[l].macro_color.w * w[k];
     }

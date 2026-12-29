@@ -216,6 +216,8 @@ fn macro_relief(at: MacroAt, n: vec3<f32>, footprint: f32, m: f32, eye: vec3<f32
 // gentle enough for soil, and none near the eye, where the layer's maps are
 // its rock: a bed there, metres thick on ground that has no such ledge, is a
 // patch with a hard edge. They fade in as one shrinks from 110 pixels to 60.
+// A layer without maps has them on its walls at every distance, and in depth
+// near the eye (`wall_face`).
 
 struct Bedded {
   tint: vec3<f32>,
@@ -241,17 +243,40 @@ fn uneven_cell(x: f32, sway: f32, row: i32) -> vec3<f32> {
   return vec3<f32>(f32(c + min(side, 0)), f - min(own, other), max(own, other) - f);
 }
 
-// The beds about `thick` metres apart at `at` (macro_at) on ground of normal
-// `n`, under a pixel spanning `px` of them. What moves a bed is read over the
-// ground plane: along `at.side` all would step where its axis changes.
-fn bed_row(at: MacroAt, n: vec3<f32>, thick: f32, px: f32, seed: i32) -> BedRow {
+// Where a point lies in its bed and that bed's block, both counted in beds.
+struct BedPlace {
+  // uneven_cell's: up the pile, and along the bed (`wide` beds to a block).
+  cell: vec3<f32>,
+  across: vec3<f32>,
+  wide: f32,
+  // Whether the block runs along z, or x.
+  on_z: bool,
+  // The bed's own chances, and the block's.
+  h: vec4<f32>,
+  block: vec4<f32>,
+  // How hard it is, how hard the one above, and how far it stands out here.
+  hard: f32,
+  over: f32,
+  stands: f32,
+};
+
+// How far beds about `thick` metres apart lie moved up at `at` (macro_at) by
+// the slow dip they share (counted in beds).
+fn bed_dip(at: MacroAt, thick: f32, seed: i32) -> f32 {
+  return value_noise(at.top / (45.0 * thick) + vec2<f32>(f32(seed) * 7.3, 2.9));
+}
+
+// Among the beds about `thick` metres apart at `at` (macro_at) on ground of
+// normal `n`, under a pixel spanning `px` of them, `dip` bed_dip's, their
+// edges `ragged` (0 straight to 1). What moves a bed is read over the ground
+// plane: along `at.side` all would step where its axis changes.
+fn bed_place(at: MacroAt, n: vec3<f32>, thick: f32, px: f32, seed: i32, dip: f32, ragged: f32) -> BedPlace {
   let top = at.top / thick;
   let up = at.side.y / thick;
   let salt = f32(seed);
   // Rough edges, a slow dip, and a step at each great joint: two sets of
   // them, square to each other, that wind on their way up.
-  let rough = (value_noise(top / 0.6 + vec2<f32>(0.0, salt * 3.1)) - 0.5) * (1.0 - smoothstep(0.15, 0.5, px));
-  let dip = value_noise(top / 45.0 + vec2<f32>(salt * 7.3, 2.9));
+  let rough = ragged * (value_noise(top / 0.6 + vec2<f32>(0.0, salt * 3.1)) - 0.5) * (1.0 - smoothstep(0.15, 0.5, px));
   let great = vec2<f32>(0.9 * top.x + 0.44 * top.y, 0.9 * top.y - 0.44 * top.x) / 4.0
     + 0.16 * sin(vec2<f32>(1.3, 0.9) * up + 9.0 * dip) + 0.2 * rough;
   let step = hex_hash(vec2<i32>(floor(great)) + vec2<i32>(51 + seed, 0)).x - 0.5;
@@ -267,19 +292,106 @@ fn bed_row(at: MacroAt, n: vec3<f32>, thick: f32, px: f32, seed: i32) -> BedRow 
   let block = hex_hash(vec2<i32>(i32(across.x), bed * 31 + seed));
   // No bed stands out all along.
   let stands = smoothstep(0.12, 0.34, value_noise(top / 5.0 + h.zw * 97.0) + 0.5 * (block.z - 0.5));
+  return BedPlace(cell, across, wide, on_z, h, block, hard, over, stands);
+}
+
+fn bed_row(at: MacroAt, n: vec3<f32>, thick: f32, px: f32, seed: i32, ragged: f32) -> BedRow {
+  let b = bed_place(at, n, thick, px, seed, bed_dip(at, thick, seed), ragged);
   let e = max(0.04, 0.5 * px);
-  let shade = over * (1.0 - 0.3 * hard) * (1.0 - smoothstep(0.0, 0.16 + 0.3 * block.w + e, cell.z));
-  let lip = hard * (1.0 - smoothstep(0.1, 0.1 + 2.0 * e, cell.y));
-  let bench = hard * (1.0 - smoothstep(0.1, 0.22 + e, cell.z));
-  let joint = hard * block.w * block.w * (1.0 - smoothstep(0.02, 0.02 + 1.6 * e, min(across.y, across.z) * wide));
-  let bright = (1.0 + 0.5 * (h.y - 0.5) + stands * (0.34 * hard * (block.x - 0.5) - 0.3 * (1.0 - hard)))
-    * (1.0 - 0.75 * stands * shade) * (1.0 - 0.5 * stands * joint) * (1.0 - 0.25 * stands * lip);
-  let warm = 0.12 * (h.w - 0.5);
-  let along = stands * 1.3 * hard * (block.z - 0.5);
+  let shade = b.over * (1.0 - 0.3 * b.hard) * (1.0 - smoothstep(0.0, 0.16 + 0.3 * b.block.w + e, b.cell.z));
+  let lip = b.hard * (1.0 - smoothstep(0.1, 0.1 + 2.0 * e, b.cell.y));
+  let bench = b.hard * (1.0 - smoothstep(0.1, 0.22 + e, b.cell.z));
+  let joint = b.hard * b.block.w * b.block.w * (1.0 - smoothstep(0.02, 0.02 + 1.6 * e, min(b.across.y, b.across.z) * b.wide));
+  let bright = (1.0 + 0.5 * (b.h.y - 0.5) + b.stands * (0.34 * b.hard * (b.block.x - 0.5) - 0.3 * (1.0 - b.hard)))
+    * (1.0 - 0.75 * b.stands * shade) * (1.0 - 0.5 * b.stands * joint) * (1.0 - 0.25 * b.stands * lip);
+  let warm = 0.12 * (b.h.w - 0.5);
+  let along = b.stands * 1.3 * b.hard * (b.block.z - 0.5);
   return BedRow(
     bright * vec3<f32>(1.0 + warm, 1.0, 1.0 - warm),
-    vec3<f32>(select(along, 0.0, on_z), stands * (bench - shade + 0.7 * hard * (block.y - 0.5)), select(0.0, along, on_z)),
+    vec3<f32>(select(along, 0.0, b.on_z), b.stands * (bench - shade + 0.7 * b.hard * (b.block.y - 0.5)), select(0.0, along, b.on_z)),
   );
+}
+
+// Whether layer `li` has no maps: loose ground on the level, and rock with
+// beds of its own from where that no longer lies (`wall_share`).
+fn unmapped(li: u32) -> bool {
+  return (u32(terrain.layers[li].mapping.w) & 3u) == 0u;
+}
+
+// How much of ground of normal `n` in a layer without maps is rock: loose
+// ground lies no steeper than some 45 degrees, and from 53 all is.
+fn wall_share(n: vec3<f32>) -> f32 {
+  return smoothstep(0.29, 0.4, 1.0 - abs(n.y));
+}
+
+// ── A wall's depth ──────────────────────────────────────────────────────
+// The beds of a layer without maps stand out of its wall and lie back in it.
+// The clipmap's points lie apart by their distance over the ground, metres
+// down a steep face, and cannot carry a bed; so each pixel follows its ray
+// into the rock to the bed it meets, which the near ones hide behind
+// themselves and shift against as the eye moves. The wall's outline, its depth
+// and what it casts stay the ground's.
+
+// Where along its way in a ray looks for the rock.
+const WALL_STEPS: u32 = 7u;
+// A bare wall's blocks break straight: it is seen from near by.
+const WALL_RAGGED: f32 = 0.5;
+
+// How far a wall whose beds are `thick` metres apart is drawn in depth,
+// `across` metres to a pixel: none where it would shift them by less than a few.
+fn wall_depth(thick: f32, across: f32) -> f32 {
+  return 1.0 - smoothstep(0.012, 0.03, across / max(thick, 1e-4));
+}
+
+struct WallFace {
+  at: MacroAt,
+  // How far back it lies, 0 the outermost to 1.
+  sunk: f32,
+};
+
+// How far a bed about `thick` metres high lies back at `at` (macro_at), 0 the
+// outermost to 1: hard ones stand out by their blocks, no two alike, soft ones
+// are worn back between them.
+fn bed_sunk(at: MacroAt, n: vec3<f32>, thick: f32, px: f32, dip: f32) -> f32 {
+  let b = bed_place(at, n, thick, px, 0, dip, WALL_RAGGED);
+  let worn = max(0.05, 1.5 * px);
+  let edge = smoothstep(0.0, worn, min(b.cell.y, b.cell.z));
+  let joint = smoothstep(0.0, worn, min(b.across.y, b.across.z) * b.wide);
+  let out = mix(-0.35, (0.25 + 0.4 * b.block.x) * (0.4 + 0.6 * joint), b.hard);
+  return 0.65 - (0.35 + 0.65 * b.stands) * edge * out;
+}
+
+// Where the ray to `eye` (a direction) from `world` on a wall of normal `n`
+// in layer `li` meets its rock, `across` metres to a pixel.
+fn wall_face(li: u32, world: vec3<f32>, at: MacroAt, n: vec3<f32>, eye: vec3<f32>, across: f32, share: f32) -> WallFace {
+  var o = WallFace(at, 0.0);
+  let thick = terrain.layers[li].shape.z;
+  let px = across / max(thick, 1e-4);
+  let k = share * wall_share(n) * wall_depth(thick, across);
+  if (!unmapped(li) || k <= 0.0) { return o; }
+  // Bounded where the wall is seen aslant, and flat at its outline: there the
+  // ray would run along the beds and smear them.
+  let facing = max(dot(eye, n), 0.3);
+  let deep = 0.45 * min(thick, 1.6) * k * smoothstep(0.08, 0.5, dot(eye, n));
+  let run = (eye - n * dot(eye, n)) * (-deep / facing);
+  let dip = bed_dip(at, thick, 0);
+  var last = 0.0;
+  var last_over = -1.0;
+  for (var j = 1u; j <= WALL_STEPS; j++) {
+    let t = f32(j) / f32(WALL_STEPS);
+    let here = macro_at(world + run * t, n);
+    let over = t - bed_sunk(here, n, thick, px, dip);
+    if (over >= 0.0 || j == WALL_STEPS) {
+      // Between the last point before the rock and the first in it.
+      let hit = mix(last, t, clamp(last_over / min(last_over - over, -1e-4), 0.0, 1.0));
+      o.at = macro_at(world + run * hit, n);
+      o.sunk = k * hit;
+      break;
+    }
+    last = t;
+    last_over = over;
+  }
+  return o;
 }
 
 // Layer `li`'s beds at `at` (macro_at) on ground of normal `n`, a pixel
@@ -288,15 +400,19 @@ fn bed_row(at: MacroAt, n: vec3<f32>, thick: f32, px: f32, seed: i32) -> BedRow 
 fn bedding(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32, across: f32, share: f32) -> Bedded {
   var o = Bedded(vec3<f32>(1.0), vec3<f32>(0.0));
   let thick = terrain.layers[li].shape.z;
-  let off = 1.0 - smoothstep(60.0, 110.0, thick / max(across, 1e-4));
-  let k = share * off * smoothstep(0.06, 0.24, 1.0 - abs(n.y));
+  let bare = unmapped(li);
+  let off = select(1.0 - smoothstep(60.0, 110.0, thick / max(across, 1e-4)), 1.0, bare);
+  let k = share * off * select(smoothstep(0.06, 0.24, 1.0 - abs(n.y)), wall_share(n), bare);
   if (thick <= 0.0 || k <= 0.0) { return o; }
   var turn = vec3<f32>(0.0);
-  var each = thick;
-  for (var j = 0; j < 2; j++) {
-    let seen = k * octave_seen(each, footprint);
+  // In a bare wall's beds lie thinner ones.
+  var each = select(thick, 0.25 * thick, bare);
+  for (var j = select(0, -1, bare); j < 2; j++) {
+    // Nor its banks of four where the beds themselves stand out.
+    let bank = select(1.0, 1.0 - wall_depth(thick, across), bare && j == 1);
+    let seen = k * bank * octave_seen(each, footprint);
     if (seen > 0.0) {
-      let row = bed_row(at, n, each, footprint / each, j);
+      let row = bed_row(at, n, each, footprint / each, j, select(1.0, WALL_RAGGED, bare));
       o.tint *= mix(vec3<f32>(1.0), row.tint, seen);
       turn += seen * row.turn;
     }
@@ -472,12 +588,10 @@ struct LayerGrain {
 };
 
 // The grain of layer `li` at `at` (macro_at) on ground of normal `n`.
-// Loose ground lies no steeper than some 45 degrees: from there to 53 it gives
-// way to rock.
 fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32) -> LayerGrain {
   var tint = vec3<f32>(0.0);
   var bend = vec3<f32>(0.0);
-  let wall = smoothstep(0.29, 0.4, 1.0 - abs(n.y));
+  let wall = wall_share(n);
   if (wall < 1.0) {
     let g = grain_plane(li, at.top, footprint);
     tint += g.tint * (1.0 - wall);

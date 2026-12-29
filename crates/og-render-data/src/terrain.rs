@@ -395,6 +395,7 @@ pub struct TerrainLayer {
     /// Metres from one bed of its rock to the next where it lies on a slope
     /// (0: none): each bed its own tone, shaded where it is worn back under
     /// the next (terrain_macro.wgsl `bedding`). Never on a stamp's own rock.
+    /// 0 without maps: a share of its `tile`, on what is rock of it.
     pub bedding: f32,
     /// Shown only on the ground and on what stands above it: never on a
     /// terrain stamp's faces under the ground's surface (a cave's floor

@@ -45,6 +45,10 @@ pub(super) fn hex_lattice(origin: Vec3, tile: f32) -> ([[f32; 4]; 3], [[i32; 4];
     )
 }
 
+/// A layer without maps that says nothing of its beds has them this share of
+/// its `tile` apart on its walls.
+const WALL_BED: f32 = 0.3;
+
 /// A layer's anti-tiling, blend and macro fields at the scene's origin.
 pub(super) fn layer_look(l: &TerrainLayer, origin: Vec3) -> LayerGpu {
     let (hex, hex_base) = hex_lattice(origin, l.tile);
@@ -74,7 +78,12 @@ pub(super) fn layer_look(l: &TerrainLayer, origin: Vec3) -> LayerGpu {
         shape: [
             fine.max(1.0),
             l.cell_variation.clamp(0.0, 1.0),
-            l.bedding.max(0.0),
+            // A wall without maps is rock, and rock lies in beds.
+            if l.bedding <= 0.0 && l.albedo.is_none() && l.normal.is_none() {
+                WALL_BED * l.tile
+            } else {
+                l.bedding.max(0.0)
+            },
             0.0,
         ],
         pressed: [l.pressed.dark, l.pressed.gloss, 0.0, 0.0],
