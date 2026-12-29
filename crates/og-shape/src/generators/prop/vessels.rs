@@ -1,7 +1,7 @@
 //! What holds things: crates, coopered barrels and buckets, baskets,
 //! sacks, jars and bottles, and what is set on a table.
 
-use super::maker::{At, Grain, circle, curve, flowing, rounded};
+use super::maker::{At, Grain, Maker, circle, curve, flowing, oval, rounded};
 use super::stuff::{GLASS, GOODS, MAIN, METAL, SOFT, Stuff, TRIM};
 use super::{Goods, Kind, Make, Shape, Use, Work};
 use glam::{DVec2, DVec3};
@@ -31,28 +31,40 @@ impl Work<'_> {
         } else {
             0.0025 + 0.002 * self.d.wear
         };
-        for k in 0..n {
-            let (p, q) = (TAU * k as f64 / n as f64, TAU * (k + 1) as f64 / n as f64);
-            let proud = self.m.unit() * 0.0025 * self.d.wear;
-            let rings: Vec<Vec<DVec3>> = (0..=rows)
-                .map(|i| {
-                    let u = i as f64 / rows as f64;
-                    let r = radius(u) + proud;
-                    let c = e / r;
-                    let mid = (p + q) / 2.0;
-                    let outer = [(p, r - e), (p + c, r), (mid, r), (q - c, r), (q, r - e)];
-                    outer
-                        .into_iter()
-                        .chain([(q, r - t), (p, r - t)])
-                        .map(|(g, r)| {
-                            let (s, c) = sin_cos(g);
-                            DVec3::new(c * r, u * tall, -s * r)
-                        })
-                        .collect()
-                })
+        let worn = 0.0025 * self.d.wear;
+        let staves = |m: &mut Maker| {
+            for k in 0..n {
+                let (p, q) = (TAU * k as f64 / n as f64, TAU * (k + 1) as f64 / n as f64);
+                let proud = m.unit() * worn;
+                let rings: Vec<Vec<DVec3>> = (0..=rows)
+                    .map(|i| {
+                        let u = i as f64 / rows as f64;
+                        let r = radius(u) + proud;
+                        let c = e / r;
+                        let mid = (p + q) / 2.0;
+                        let outer = [(p, r - e), (p + c, r), (mid, r), (q - c, r), (q, r - e)];
+                        outer
+                            .into_iter()
+                            .chain([(q, r - t), (p, r - t)])
+                            .map(|(g, r)| {
+                                let (s, c) = sin_cos(g);
+                                DVec3::new(c * r, u * tall, -s * r)
+                            })
+                            .collect()
+                    })
+                    .collect();
+                m.skin(MAIN, a, &rings, &[], [true; 2], Grain::Rings);
+            }
+        };
+        // From afar one turned wall, as many sided as its hoops.
+        let sides = if self.m.far() { self.m.round(r) } else { 2 * n };
+        self.m.merged(staves, |m| {
+            let out = (0..=4).map(|i| (radius(f64::from(i) / 4.0), tall * f64::from(i) / 4.0));
+            let wall: Vec<_> = out
+                .chain([(radius(1.0) - t, tall), (radius(0.5) - t, tall * 0.5)])
                 .collect();
-            self.m.skin(MAIN, a, &rings, &[], [true; 2], Grain::Rings);
-        }
+            m.lathe(MAIN, a, &wall, sides, [false; 2]);
+        });
         for (k, on) in heads.into_iter().enumerate() {
             if on {
                 let y = if k == 0 {
@@ -60,7 +72,7 @@ impl Work<'_> {
                 } else {
                     tall - 0.04_f64.min(tall * 0.2)
                 };
-                let o = circle(radius(y / tall) - t * 0.8, n);
+                let o = circle(radius(y / tall) - t * 0.8, sides.min(n));
                 self.m.slab(
                     MAIN,
                     a.go(0.0, y, 0.0),
@@ -82,7 +94,7 @@ impl Work<'_> {
                 0.0025,
                 lean,
                 // A stave has a corner in its middle too.
-                2 * n,
+                sides,
             );
         }
     }
@@ -102,42 +114,67 @@ impl Work<'_> {
             _ => self.dye(1.0),
         };
         let (nx, nz) = ((half.x / each) as i32, (half.y / each) as i32);
-        for i in -nx..=nx {
-            for k in -nz..=nz {
-                let p = DVec2::new(i as f64 + 0.5 * f64::from(k & 1), k as f64 * 0.9) * each * 1.7;
-                let q = p / half;
-                let out = if round {
-                    q.length()
-                } else {
-                    q.abs().max_element()
-                };
-                if out > 0.92 {
-                    continue;
+        let dome = |q: f64| (1.0 - q * q * 0.6).max(0.0) * each * 1.4;
+        let things = |m: &mut Maker| {
+            for i in -nx..=nx {
+                for k in -nz..=nz {
+                    let p =
+                        DVec2::new(i as f64 + 0.5 * f64::from(k & 1), k as f64 * 0.9) * each * 1.7;
+                    let q = p / half;
+                    let out = if round {
+                        q.length()
+                    } else {
+                        q.abs().max_element()
+                    };
+                    if out > 0.92 {
+                        continue;
+                    }
+                    let dome = dome(q.length());
+                    let r = each * m.range(0.82, 1.08);
+                    let v = m.range(0.75, 1.2);
+                    m.tint = base * v;
+                    let at = a.go(
+                        p.x + m.stray(each * 0.2),
+                        dome - each * 0.7,
+                        p.y + m.stray(each * 0.2),
+                    );
+                    let (pitch, roll) = (m.stray(0.7), m.stray(0.7));
+                    m.turned_by(
+                        GOODS,
+                        at.pitch(pitch).roll(roll),
+                        &[
+                            (0.0, -r * 0.86),
+                            (r * 0.62, -r * 0.7),
+                            (r, -r * 0.05),
+                            (r * 0.66, r * 0.66),
+                            (0.0, r * 0.74),
+                        ],
+                        8,
+                    );
                 }
-                let dome = (1.0 - q.length_squared() * 0.6).max(0.0) * each * 1.4;
-                let r = each * self.m.range(0.82, 1.08);
-                let v = self.m.range(0.75, 1.2);
-                self.m.tint = base * v;
-                let at = a.go(
-                    p.x + self.m.stray(each * 0.2),
-                    dome - each * 0.7,
-                    p.y + self.m.stray(each * 0.2),
-                );
-                let (pitch, roll) = (self.m.stray(0.7), self.m.stray(0.7));
-                self.m.turned_by(
-                    GOODS,
-                    at.pitch(pitch).roll(roll),
-                    &[
-                        (0.0, -r * 0.86),
-                        (r * 0.62, -r * 0.7),
-                        (r, -r * 0.05),
-                        (r * 0.66, r * 0.66),
-                        (0.0, r * 0.74),
-                    ],
-                    8,
-                );
             }
-        }
+        };
+        self.m.merged(things, |m| {
+            // Their tops as one mound.
+            m.tint = base * 0.9;
+            let ring = |q: f64| -> Vec<DVec3> {
+                let o = if round {
+                    oval(half * q, 10)
+                } else {
+                    rounded(half * q, 0.0, 1)
+                };
+                let y = dome(q) + each * 0.1;
+                o.iter().map(|p| DVec3::new(p.x, y, -p.y)).collect()
+            };
+            m.skin(
+                GOODS,
+                a,
+                &[ring(0.96), ring(0.6), ring(0.25)],
+                &[],
+                [false, true],
+                Grain::Rings,
+            );
+        });
         self.m.tint = DVec3::ONE;
     }
 }
@@ -388,29 +425,50 @@ pub(super) fn container(w: &mut Work<'_>) {
             let out = |u: f64| 0.78 + 0.22 * sin_cos(u * 1.9).0 / 0.946;
             let seg = w.m.round(r).max(16);
             // Rows of willow one over the other, waving about the stakes.
-            for k in 0..=n as usize {
-                let u = k as f64 / n;
-                let edge = k == n as usize;
-                let o = if shape {
-                    super::maker::oval(half * out(u), seg)
-                } else {
-                    rounded(half * out(u), r * 0.4, 4)
+            let woven = |m: &mut Maker| {
+                for k in 0..=n as usize {
+                    let u = k as f64 / n;
+                    let edge = k == n as usize;
+                    let o = if shape {
+                        super::maker::oval(half * out(u), seg)
+                    } else {
+                        rounded(half * out(u), r * 0.4, 4)
+                    };
+                    let path: Vec<DVec3> = o
+                        .iter()
+                        .enumerate()
+                        .map(|(i, p)| {
+                            let wave = if edge {
+                                1.0
+                            } else {
+                                1.0 + 0.016 * if (i + k) % 2 == 0 { 1.0 } else { -1.0 }
+                            };
+                            DVec3::new(p.x * wave, u * (size.y - 0.012) + 0.008, -p.y * wave)
+                        })
+                        .collect();
+                    let t = if edge { 0.013 } else { size.y / n * 0.58 };
+                    m.swept(MAIN, a, &path, &circle(t, 5), DVec3::Y, true, &|_| 1.0);
+                }
+            };
+            w.m.merged(woven, |m| {
+                let ring = |u: f64, thin: f64| -> Vec<DVec3> {
+                    let half = half * out(u) - DVec2::splat(thin);
+                    let o = if shape {
+                        super::maker::oval(half, 12)
+                    } else {
+                        rounded(half, r * 0.4, 2)
+                    };
+                    (o.iter().map(|p| DVec3::new(p.x, u * size.y, -p.y))).collect()
                 };
-                let path: Vec<DVec3> = o
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| {
-                        let wave = if edge {
-                            1.0
-                        } else {
-                            1.0 + 0.016 * if (i + k) % 2 == 0 { 1.0 } else { -1.0 }
-                        };
-                        DVec3::new(p.x * wave, u * (size.y - 0.012) + 0.008, -p.y * wave)
-                    })
-                    .collect();
-                let t = if edge { 0.013 } else { size.y / n * 0.58 };
-                w.m.swept(MAIN, a, &path, &circle(t, 5), DVec3::Y, true, &|_| 1.0);
-            }
+                let rings = [
+                    ring(0.0, 0.0),
+                    ring(0.5, 0.0),
+                    ring(1.0, 0.0),
+                    ring(1.0, 0.02),
+                    ring(0.0, 0.02),
+                ];
+                m.skin(MAIN, a, &rings, &[], [false; 2], Grain::Rings);
+            });
             let floor = if shape {
                 super::maker::oval(half * 0.78, seg)
             } else {
