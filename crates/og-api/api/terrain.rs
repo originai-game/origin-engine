@@ -89,7 +89,7 @@ pub struct Terrain {
     #[og::max(64)]
     #[og::tunable]
     pub lodError: f32,
-    /// Metres from the camera within which layers with a `displacement` raise and lower the drawn ground, fading out over the last 40%. Near the camera the clipmap's levels then grow finer and denser to carry the relief (`lodSpacing` and `lodRing` above 0 decide instead). 0: no displacement.
+    /// Metres from the camera within which layers with a `displacement` raise and lower the drawn ground, fading out over the last 40%. Near the camera the clipmap's levels then grow finer and denser to carry the relief (`lodSpacing` and `lodRing` above 0 decide instead). 0: no displacement, as always under og.MaterialStyle's `toon`, whose ground is painted flat.
     #[og::default(40)]
     #[og::min(0)]
     #[og::max(1000)]
