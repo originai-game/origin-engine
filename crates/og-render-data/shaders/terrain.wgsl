@@ -62,7 +62,8 @@ struct TerrainUniform {
   water: vec4<f32>,     // x: the standing water's level in the layers' relief (0..1, weather_surface.wgsl weather_flood; 0: none)
   // Its halo past the tiles' slots in `heights` (terrain_tiles/ring.rs): x
   // its first word, y how many samples wide (0: none), z the control
-  // channels each of its cells holds (cover_ground.wgsl).
+  // channels each of its cells holds (cover_ground.wgsl); w: the first word
+  // of the ground laid over the field (`laid_height`; 0: none).
   ring: vec4<u32>,
   // How its roads' ruts are drawn (terrain_tracks.wgsl; TrackLook): x
   // brighter, y smoother, z the depth they are shaded (m), w the loose
@@ -282,6 +283,44 @@ fn terrain_height_zigzag(s: vec2<f32>) -> f32 {
     }
   }
   return h;
+}
+
+// The ground laid over the field (ground/laid.rs), kept at its samples in
+// blocks of this many a side.
+const LAID_BLOCK: u32 = 16u;
+
+// At sample `p`: how high it lies (below -1e8: none is near) and how far in
+// from its edge that is (m, below 0 past it).
+fn laid_sample(p: vec2<u32>) -> vec2<f32> {
+  let first = terrain.ring.w;
+  let which = p / LAID_BLOCK;
+  let block = u32(heights[first + which.y * ((u32(terrain.extent.z) + LAID_BLOCK - 1u) / LAID_BLOCK) + which.x]);
+  if (block == 0u) { return vec2<f32>(-1e9, -1.0); }
+  let own = p % LAID_BLOCK;
+  let at = first + block + 2u * (own.y * LAID_BLOCK + own.x);
+  return vec2<f32>(heights[at], heights[at + 1u]);
+}
+
+// The height of the ground at field coordinates `s`, where the field's is
+// `field`: what stands on it stands on what is laid over it.
+fn laid_height(s: vec2<f32>, field: f32) -> f32 {
+  if (terrain.ring.w == 0u) { return field; }
+  let i = clamp(floor(s), vec2<f32>(0.0), terrain.extent.zw - 2.0);
+  let f = clamp(s - i, vec2<f32>(0.0), vec2<f32>(1.0));
+  var at = vec2<f32>(0.0);
+  for (var j = 0u; j < 4u; j++) {
+    let c = vec2<u32>(j & 1u, j >> 1u);
+    let v = laid_sample(vec2<u32>(i) + c);
+    if (v.x < -1e8) { return field; }
+    let w = select(1.0 - f, f, c == vec2<u32>(1u));
+    at += w.x * w.y * v;
+  }
+  return select(field, max(field, at.x), at.y > 0.0);
+}
+
+// The height at `s` of what blades stand on.
+fn terrain_root_height(s: vec2<f32>) -> f32 {
+  return laid_height(s, terrain_height_zigzag(s));
 }
 
 // `terrain_height_at` from the resident tile `first` already looked up

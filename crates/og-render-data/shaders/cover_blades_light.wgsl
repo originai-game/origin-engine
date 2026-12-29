@@ -37,7 +37,7 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
   let at = grass.light.xy + (vec2<f32>(id.xy) + 0.5) * grass.light.z;
   let local = (grass.unmodel * vec4<f32>(at.x, 0.0, at.y, 1.0)).xz;
   let rel = clamp(local + terrain.extent.xy * 0.5, vec2<f32>(0.0), terrain.extent.xy);
-  let height = terrain_height_zigzag(rel / terrain_cell());
+  let height = terrain_root_height(rel / terrain_cell());
   let up = vec3<f32>(0.0, 1.0, 0.0);
   let p = (grass.model * vec4<f32>(local.x, height, local.y, 1.0)).xyz + up * grass.light.w;
   let v = select(safe_normalize(grass.eye.xyz - p, up), -grass.forward.xyz, grass.eye.w > 0.5);

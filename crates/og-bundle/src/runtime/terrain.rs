@@ -109,6 +109,11 @@ pub struct TerrainCliff {
 }
 
 impl TerrainCliff {
+    /// Whether it is the hill's own surface, not rock.
+    pub fn is_ground(&self) -> bool {
+        self.layer.is_none() && self.bed <= 0.0 && self.tint.is_empty()
+    }
+
     /// Its triangles for what collides with them or casts rays at them,
     /// each from its least corner on. The cook orders triangles and turns
     /// their corners as they compress best, and a hit's last bits hang on

@@ -290,6 +290,7 @@ struct IdCoverTexels<'a> {
     terrain_idx: usize,
     heights: &'a IdHeights<'a>,
     layout: crate::TerrainLayout,
+    laid: Option<&'a crate::LaidGround>,
 }
 
 impl og_cover::raster::Texels for IdCoverTexels<'_> {
@@ -304,6 +305,10 @@ impl og_cover::raster::Texels for IdCoverTexels<'_> {
                     ),
                     None => (self.heights)(self.terrain_idx, c, r).map_or(0.0, |(h, _)| h),
                 };
+                let own = |v: u32| v.checked_sub(self.layout.halo);
+                let laid =
+                    (self.laid.zip(own(c).zip(own(r)))).and_then(|(l, (c, r))| l.sample(c, r));
+                let h = laid.map_or(h, |[y, _]| h.max(y));
                 og_cover::raster::height_of(h) as u32
             }
             1 => {
@@ -441,6 +446,7 @@ pub(super) fn append_scatters<'a>(
             terrain_idx: sd.terrain,
             heights,
             layout,
+            laid: terrain.laid.as_deref(),
         };
         let rasters = og_cover::raster::Rasters {
             table: &cover_ground.rasters,
@@ -490,6 +496,7 @@ pub(super) fn append_scatters<'a>(
                     heights(sd.terrain, col, row).map_or(0.0, |(h, _)| h)
                 }
             };
+            let y = terrain.laid.as_ref().map_or(y, |l| l.height(xz, y));
             let t = (c.draw & 0xffff) as f32 / 65535.0;
             let s = scale_lo + (scale_hi - scale_lo) * t;
             let yaw = ((c.draw >> 16) as f32 / 65535.0) * std::f32::consts::TAU;
