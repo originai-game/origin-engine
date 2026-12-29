@@ -38,6 +38,7 @@ fn house() -> Building {
             height: 5.0,
             inset: 0.0,
             slab: 0.0,
+            rooms: Vec::new(),
         }],
         wall: 0.3,
         stonework: None,

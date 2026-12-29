@@ -50,6 +50,7 @@ fn building(footprint: Vec<DVec2>, stone: bool, rooms: &[f64], stairs: Option<St
                 height: 3.2,
                 inset: 0.0,
                 slab,
+                rooms: Vec::new(),
             })
             .to_vec(),
         wall: if stone { 0.9 } else { 0.3 },
@@ -291,6 +292,12 @@ fn a_character_walks_the_navmesh_from_the_door_to_every_room_and_back() {
             "a house's straight flights",
             building(house(11.0, 9.0), false, &three, stairs(None)),
         ),
+        ("an inn's bedrooms over its taproom", {
+            let mut b = building(house(14.0, 10.0), false, &[3.0, 1.0], stairs(None));
+            b.storeys[1].rooms = vec![1.0; 4];
+            b.storeys[2].rooms = vec![1.0, 1.5, 1.0];
+            b
+        }),
         // Partitions stand close by both wells.
         ("a well as wide as its room", low(9.6, 8.32, 0.9)),
         ("a well by a door", low(11.2, 9.44, 1.2)),
@@ -331,7 +338,11 @@ fn a_character_walks_the_navmesh_from_the_door_to_every_room_and_back() {
         let ground = solid(&built);
         let mesh = navmesh(&ground, cell, radius);
         let rooms = desc.interior.as_ref().unwrap().rooms.len();
-        assert_eq!(built.rooms.len(), 3 * rooms);
+        let each = desc.storeys.iter().map(|s| match s.rooms.len() {
+            0 => rooms,
+            own => own,
+        });
+        assert_eq!(built.rooms.len(), each.sum::<usize>());
         for r in &built.rooms {
             let n = r.polygon.len() as f64;
             let mid = r.polygon.iter().copied().sum::<DVec2>() / n;
@@ -459,6 +470,7 @@ fn furniture_opens_and_leaves_a_way_to_every_door_and_to_itself() {
     let [wardrobe, bed, desk, chair, shelf, lamp] = things();
     let rule = |at, main: Furniture, satellites, count, clear| Furnish {
         roles: Vec::new(),
+        rooms: Vec::new(),
         from: 0,
         to: 9,
         at,
@@ -630,6 +642,7 @@ fn a_group_without_a_place_says_what_is_in_its_way() {
         desc.interior.as_mut().unwrap().furnish = (mains.iter())
             .map(|main| Furnish {
                 roles: Vec::new(),
+                rooms: Vec::new(),
                 from: 0,
                 to: 0,
                 at: FurnishAt::Wall,
@@ -661,6 +674,49 @@ fn a_group_without_a_place_says_what_is_in_its_way() {
     assert!(left.iter().any(|u| u.4 == Unfit::Group), "{left:?}");
 }
 
+/// A rule that names rooms furnishes those of its storeys and no others,
+/// whatever roles the plan reads into them.
+#[test]
+fn a_rule_furnishes_the_rooms_it_names() {
+    let q = [(-6.0, 5.0), (6.0, 5.0), (6.0, -5.0), (-6.0, -5.0)];
+    let q = q.map(|(x, z)| DVec2::new(x, z)).to_vec();
+    let mut desc = building(q, false, &[3.0, 1.0], stairs(None));
+    desc.storeys.truncate(2);
+    desc.storeys[1].rooms = vec![1.0; 4];
+    desc.interior.as_mut().unwrap().furnish = vec![Furnish {
+        roles: Vec::new(),
+        rooms: vec![1, 3],
+        from: 1,
+        to: 1,
+        at: FurnishAt::Wall,
+        main: thing(1, [0.6, 0.4, 0.5], 0.0, 0.0),
+        satellites: Vec::new(),
+        count: 1,
+        clear: 0.1,
+    }];
+    let built = build(&desc).unwrap();
+    assert_eq!(built.unplaced, []);
+    let mut held: Vec<(u32, u32)> = (built.pieces.iter().filter(|p| p.kind == 1))
+        .map(|p| {
+            let at = DVec2::new(p.position.x, p.position.z);
+            let room = (built.rooms.iter())
+                .find(|r| {
+                    let n = r.polygon.len();
+                    // Counter-clockwise from above, where z runs down.
+                    r.storey == p.storey
+                        && (0..n).all(|i| {
+                            let e = r.polygon[(i + 1) % n] - r.polygon[i];
+                            e.perp_dot(at - r.polygon[i]) < 0.0
+                        })
+                })
+                .expect("it stands in a room");
+            (room.storey, room.room)
+        })
+        .collect();
+    held.sort_unstable();
+    assert_eq!(held, [(1, 1), (1, 3)]);
+}
+
 #[test]
 fn a_count_past_what_fits_places_what_fits_and_tells_the_rest() {
     let q = [(-3.0, 3.0), (3.0, 3.0), (3.0, -3.0), (-3.0, -3.0)];
@@ -674,6 +730,7 @@ fn a_count_past_what_fits_places_what_fits_and_tells_the_rest() {
         desc.storeys.truncate(1);
         desc.interior.as_mut().unwrap().furnish = vec![Furnish {
             roles: Vec::new(),
+            rooms: Vec::new(),
             from: 0,
             to: 0,
             at,
