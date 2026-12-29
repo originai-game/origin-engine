@@ -114,6 +114,21 @@ fn soil_detail(at: vec2<f32>, footprint: f32, grown: f32) -> SoilDetail {
   return o;
 }
 
+// How much of a drawn meadow covers the ground at `at` seen from afar where
+// `share` of it is grown: all, or none where little is, but for an edge a
+// pixel spanning `footprint` wide, that wanders in tongues some twenty pixels
+// long.
+fn sward_edge(at: vec2<f32>, share: f32, footprint: f32) -> f32 {
+  let size = log2(max(footprint * 20.0, 1.0));
+  let octave = floor(size);
+  let cell = exp2(octave);
+  let wander = mix(grad_noise2(at / cell, 0x3b5u), grad_noise2(at / (2.0 * cell), 0x3b5u), size - octave);
+  let level = share + 0.5 * wander;
+  // The wander's own slope over a pixel, the share's being less.
+  let soft = clamp(footprint / cell, 0.03, 0.2);
+  return smoothstep(0.28 - soft, 0.28 + soft, level);
+}
+
 // The ground of albedo `albedo` at `p` (frame), normal `n`, a pixel
 // reaching `footprint` metres across it.
 fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) -> TerrainCover {
@@ -144,7 +159,8 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   // Between the blades lie their own dead leaves and the soil, darker and
   // browner than the green tips the whole shows from afar. (Exposed soil has
   // blades and no cover drawn under them: `low` is less than `blades` there.)
-  let thatch = cover_view.look.x * min(blades / max(low, 1e-6), 1.0) * (1.0 - meadow_far(dist, cover_view.info.z));
+  // A drawn sward has none: its floor is its own green.
+  let thatch = select(cover_view.look.x * min(blades / max(low, 1e-6), 1.0) * (1.0 - meadow_far(dist, cover_view.info.z)), 0.0, style_toon());
   var lying = SoilDetail();
   if (thatch > 0.0 && footprint < 0.16) { lying = soil_detail(strewn_at(at, p.y + frame.origin.y, n), footprint, blades); }
   // Dead blades from rotten, near the soil's own tone, to this year's straw.
@@ -155,8 +171,19 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   let green = smoothstep(0.0, 0.25, 1.0 - max(ground.r, ground.b) / max(ground.g, 1e-4));
   let bared = thatch * green * smoothstep(0.0, 0.08, blades);
   ground = mix(ground, luma(ground) * strewn, bared);
+  if (style_toon()) {
+    // From afar a drawn meadow ends at an edge, as a brush leaves it, not in
+    // a mist of its colour over the rock's: the ground on its far side keeps
+    // none of the green the layers' blend gave it.
+    let drawn = smoothstep(0.02, 0.08, footprint) * smoothstep(0.0, 0.1, blades);
+    if (drawn > 0.0) {
+      let edge = sward_edge(at, max(low, green), footprint);
+      ground = mix(ground, luma(ground) * vec3<f32>(1.5, 1.22, 0.98), green * (1.0 - edge) * drawn);
+      low = mix(low, edge, drawn);
+    }
+  }
   var sward = mix(c.ground.rgb, luma(c.ground.rgb) * strewn, thatch);
-  // A drawn sward's floor is its own green, deep between the blades.
+  // Deep between the blades.
   if (style_toon()) { sward *= 1.0 - 0.4 * min(blades / max(low, 1e-6), 1.0) * (1.0 - meadow_far(dist, cover_view.info.z)); }
   // The blades' own mottles, on past where they end.
   var stand = vec3f(0.0);
