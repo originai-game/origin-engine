@@ -159,8 +159,23 @@ impl Renderer {
         // The passes over the finished frame are drawn again each frame:
         // they may skip a draw whose pipeline is not ready (deferred.rs).
         let mut tail = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut split_at = 0;
         for &pass in self.graph.order() {
             let timed = pass.timed();
+            // Separate the cascades, far shadow, prepass and main when
+            // enough draws precede them to pay for another driver buffer.
+            #[cfg(not(target_arch = "wasm32"))]
+            if matches!(
+                pass,
+                FramePass::FarShadow | FramePass::Prepass | FramePass::Main
+            ) && stats.draw_calls - split_at >= 96
+                && !super::settings::gpu_serial(self.temporal.frame_index)
+                && og_lanes::threads() > 1
+            {
+                encoder.split(&self.device);
+                split_at = stats.draw_calls;
+            }
             if timed != Timed::OwnQueries {
                 self.serial_cut(encoder);
             }

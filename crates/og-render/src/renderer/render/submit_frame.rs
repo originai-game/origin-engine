@@ -118,7 +118,7 @@ impl Renderer {
                 .into_iter()
                 .chain(cull_commands)
                 .chain(draw_copies)
-                .chain(Some(encoder.finish())),
+                .chain(encoder.finish_frame()),
         );
         // The web cannot wait on the device: each frame's completion is
         // kept for the Worker, whose harness frames the display does not
