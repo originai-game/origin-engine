@@ -501,11 +501,17 @@ pub const NO_ENGINE: &str = "no engine package: run og through its launcher (cur
 /// that may host a game has it, so none outlives og.
 pub const NO_ORPHANS: &str = "BUN_FEATURE_FLAG_NO_ORPHANS";
 
+/// JavaScriptCore's switch for how many threads mark in a collection. By
+/// default they grow with the machine's cores; a game's heap is some ten
+/// megabytes, and waking and awaiting many costs a frame more than they mark.
+pub const GC_MARKERS: (&str, &str) = ("BUN_JSC_numberOfGCMarkers", "2");
+
 /// `bun <script> <args>` with the script resolved in the engine package.
 pub fn bun(package: &Path, script: &str) -> Command {
     let mut c = Command::new("bun");
     c.env(ENGINE_BUILD, og_core::build_identity::engine());
     c.env(NO_ORPHANS, "1");
+    c.env(GC_MARKERS.0, GC_MARKERS.1);
     if let Ok(binary) = std::env::current_exe() {
         c.env("OG_BIN", binary);
     }

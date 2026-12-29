@@ -550,6 +550,7 @@ fn profiled(package: &Path, out: &Path) -> std::process::Command {
     let mut c = std::process::Command::new("bun");
     c.env(project::ENGINE_BUILD, og_core::build_identity::engine());
     c.env(project::NO_ORPHANS, "1");
+    c.env(project::GC_MARKERS.0, project::GC_MARKERS.1);
     c.arg("--cpu-prof");
     let dir = json.parent().unwrap_or(Path::new("."));
     c.arg(format!("--cpu-prof-dir={}", dir.display()));
