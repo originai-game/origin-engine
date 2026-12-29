@@ -263,6 +263,14 @@ pub fn og_physics_vehicle_wheels(
     world: u32,
     e: f64,
 ) -> Result<Vec<crate::host::wire::WheelPose>, String> {
+    // A car og.traffic carries along: physics turns no wheel of it.
+    if let Ok(eng) = engine(world)
+        && let Some(wheels) = entity(e)
+            .ok()
+            .and_then(|e| crate::bind::traffic::wheels(&eng, e))
+    {
+        return Ok(wheels);
+    }
     readout(
         world,
         e,

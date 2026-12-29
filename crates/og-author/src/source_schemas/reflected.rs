@@ -360,6 +360,7 @@ fn runtime_handle(column: &str) -> bool {
         "Material"
             | "RenderTarget"
             | "Path"
+            | "Roads"
             | "Tween"
             | "SharedState"
             | "Simulation"
