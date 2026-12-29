@@ -42,7 +42,7 @@
 //!   `(its middle, its record)`, `(its outline in its own space, for the
 //!   world's areas)`.
 
-use glam::{Mat4, Vec2, Vec3, Vec4};
+use glam::{IVec3, Mat4, Vec2, Vec3, Vec4};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -58,6 +58,9 @@ const CELL: f32 = 0.25;
 /// The fewest cells along such a mesh's longest side (a small lamp keeps its
 /// shape), and the most.
 const CELLS: [f32; 2] = [8.0, 64.0];
+/// A rim is kept where it takes no more than one in this many of a mesh's
+/// triangles.
+const RIM_SHARE: usize = 4;
 /// A terrain's samples a side in its bottom level, at most.
 pub(crate) const TERRAIN_SAMPLES: u32 = 129;
 /// And at least, where the scene would not fit the device's buffer
@@ -553,11 +556,52 @@ pub(crate) fn mesh_cell(detail: i32) -> f32 {
     CELL * (-detail as f32).exp2()
 }
 
+/// The vertices of `mesh` on an edge that one triangle alone has, each with
+/// the first vertex at its place: where a surface cut into meshes goes on in
+/// the next. None where they are more than `most`: leaves are all rim, and
+/// meet nothing.
+fn rim(mesh: &crate::MeshData, most: usize) -> FxHashMap<u32, u32> {
+    let mut places = FxHashMap::default();
+    let first: Vec<u32> = (0..)
+        .zip(&mesh.vertices)
+        .map(|(i, v)| {
+            // Adding 0 makes one of the two zeros.
+            *places
+                .entry(v.position.map(|x| (x + 0.0).to_bits()))
+                .or_insert(i)
+        })
+        .collect();
+    let mut edges: FxHashMap<(u32, u32), u32> = FxHashMap::default();
+    for t in mesh.indices.as_chunks::<3>().0 {
+        let place = |i: u32| first.get(i as usize).copied();
+        let (Some(a), Some(b), Some(c)) = (place(t[0]), place(t[1]), place(t[2])) else {
+            continue;
+        };
+        if a == b || b == c || c == a {
+            continue;
+        }
+        for (a, b) in [(a, b), (b, c), (c, a)] {
+            *edges.entry((a.min(b), a.max(b))).or_default() += 1;
+        }
+    }
+    let on: FxHashSet<u32> = (edges.iter().filter(|&(_, &n)| n == 1))
+        .flat_map(|(&(a, b), _)| [a, b])
+        .collect();
+    if on.len() > most {
+        return FxHashMap::default();
+    }
+    (0..)
+        .zip(first)
+        .filter(|(_, own)| on.contains(own))
+        .collect()
+}
+
 /// A mesh's triangles; of one with more than `max`, those left by vertex
 /// clustering (Rossignac and Borrel 1993) onto cells `cell` wide, as many as
 /// [`CELLS`] allows, or wider ones until at most `max` are left. Degenerate
 /// ones are dropped, and of those that fall together all but one. With each
-/// its texture coordinates, those of the triangle it was made from.
+/// its texture coordinates, those of the triangle it was made from. A rim
+/// stays where it is ([`rim`]), so that a mesh still meets the one beside it.
 pub(crate) fn mesh_triangles(
     mesh: &crate::MeshData,
     max: usize,
@@ -582,11 +626,16 @@ pub(crate) fn mesh_triangles(
     vertices.iter().for_each(|v| bounds.grow(v.position.into()));
     let size = (bounds.max - bounds.min).max(Vec3::splat(1e-6));
     let mut cells = (size.max_element() / cell).clamp(CELLS[0], CELLS[1]);
+    let rim = rim(mesh, max / RIM_SHARE);
     let mut keys = Vec::with_capacity(vertices.len());
     loop {
         let cell = size.max_element() / cells;
         keys.clear();
-        keys.extend(vertices.iter().map(|v| {
+        keys.extend(vertices.iter().enumerate().map(|(i, v)| {
+            // A cell of its own, outside the grid.
+            if let Some(&own) = rim.get(&(i as u32)) {
+                return IVec3::new(-1, own as i32, 0);
+            }
             ((Vec3::from(v.position) - bounds.min) / cell)
                 .floor()
                 .as_ivec3()
@@ -1238,7 +1287,8 @@ mod tests {
                 })
                 .collect(),
         };
-        let left = |mesh: &crate::MeshData, scale: f32| {
+        // Less those along its rim, which stays whole: one an edge.
+        let left = |size: f32, n: u32, scale: f32| {
             let mut placed = [Placed {
                 transform: Mat4::from_scale(Vec3::splat(scale)),
                 ..place(Source::Mesh(0, 0, 0))
@@ -1247,20 +1297,20 @@ mod tests {
             let Source::Mesh(_, _, detail) = placed[0].source else {
                 unreachable!()
             };
-            mesh_triangles(mesh, MAX_BLAS_TRIANGLES, mesh_cell(detail))
-                .0
-                .len()
+            let mesh = sheet(Vec2::splat(size), n);
+            let kept = mesh_triangles(&mesh, MAX_BLAS_TRIANGLES, mesh_cell(detail)).0;
+            kept.len() - 4 * n as usize
         };
-        let whole = left(&sheet(Vec2::splat(8.0), 200), 1.0);
-        let quarter = left(&sheet(Vec2::splat(4.0), 100), 1.0);
+        let whole = left(8.0, 200, 1.0);
+        let quarter = left(4.0, 100, 1.0);
         assert!((1500..2600).contains(&whole), "{whole}");
         assert!(
             (4 * quarter).abs_diff(whole) < whole / 5,
             "{quarter}, {whole}"
         );
-        assert_eq!(left(&sheet(Vec2::splat(1.0), 200), 8.0), whole);
+        assert_eq!(left(1.0, 200, 8.0), whole);
         // One smaller than a cell keeps its shape.
-        assert!(left(&sheet(Vec2::splat(0.2), 100), 1.0) >= 100);
+        assert!(left(0.2, 100, 1.0) >= 100);
     }
 
     /// Whatever leaves are simplified to stops as much light as they cover.
@@ -1527,6 +1577,54 @@ mod tests {
             }
         }
         best.is_finite().then_some(best)
+    }
+
+    /// Each of two meshes is simplified alone, onto cells of its own, and the
+    /// ground they are cut from must stay whole: a ray that slips between
+    /// them brings the sky into a cave.
+    #[test]
+    fn meshes_that_meet_still_meet_once_simplified() {
+        const N: u32 = 100;
+        let height = |x: f32, z: f32| 0.4 * (1.7 * x).sin() * (1.3 * z).cos();
+        // 10 m square, cut along a line that wanders.
+        let piece = |left: bool| {
+            let at = |i: u32, j: u32| {
+                let (x, z) = (i as f32 * 0.1, j as f32 * 0.1);
+                crate::Vertex {
+                    position: [x, height(x, z), z],
+                    ..Default::default()
+                }
+            };
+            let vertices = (0..=N).flat_map(|j| (0..=N).map(move |i| at(i, j)));
+            let cells = (0..N).flat_map(|j| (0..N).map(move |i| (i, j)));
+            let indices = cells
+                .filter(|&(i, j)| (i < 47 + (j * j / 7) % 5) == left)
+                .flat_map(|(i, j)| {
+                    let a = j * (N + 1) + i;
+                    [a, a + N + 1, a + 1, a + 1, a + N + 1, a + N + 2]
+                })
+                .collect();
+            crate::MeshData {
+                vertices: vertices.collect(),
+                indices,
+            }
+        };
+        let halves = [true, false].map(|left| {
+            let mesh = piece(left);
+            let level = Level::textured(&mesh, 2000, mesh_cell(0));
+            assert!(level.triangles.len() <= 2000 && mesh.indices.len() / 3 > 8000);
+            level
+        });
+        // Down onto the strip the cut runs through.
+        let missed = (0..200 * 90)
+            .map(|k| ((k % 200) as f32, (k / 200) as f32))
+            .map(|(x, z)| Vec3::new(4.0 + x * 0.0101, 5.0, 0.5 + z * 0.1003))
+            .filter(|&o| {
+                let down = Vec3::new(1e-4, -1.0, 2e-4);
+                halves.iter().all(|h| trace(h, o, down).is_none())
+            })
+            .count();
+        assert_eq!(missed, 0);
     }
 
     /// Rays from over and under `field`, in every direction.
