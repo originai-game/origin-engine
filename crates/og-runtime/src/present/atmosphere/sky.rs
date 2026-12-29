@@ -124,19 +124,28 @@ fn sun_at(d: &record::DayNight, season: Option<&SeasonNow>, hours: f64) -> Vec3 
     }
 }
 
-/// The clouds of a lifelike world that never names og.Clouds: the record's,
+/// The clouds of a natural world that never names og.Clouds: the record's,
 /// where the sky is drawn and no environment map lights the scene. They
 /// neither shade nor dim anything (`og_render::Clouds::unasked`), so a
 /// room's sunlight stays as it was lit, and dissolve
 /// over the 6 degrees the sun sinks under the horizon, as heaps do without
-/// its warmth: a night sky keeps its stars.
-fn fair(lighting: &og_render::SceneLighting) -> Option<record::Clouds> {
+/// its warmth: a night sky keeps its stars. A `drawn` world's are a few broad
+/// soft heaps under brushed wisps, without the small ones between.
+fn fair(lighting: &og_render::SceneLighting, drawn: bool) -> Option<record::Clouds> {
     if lighting.background() != Background::Procedural || lighting.environment_map.is_some() {
         return None;
     }
     let up = lighting.environment.sky.sun_direction.y;
     let share = (1.0 + up / 0.105).clamp(0.0, 1.0);
-    let c = record::Clouds::default();
+    let mut c = record::Clouds::default();
+    if drawn {
+        c.detail = 0.12;
+        c.scale = 20000.0;
+        c.low_coverage = 0.3;
+        c.low_density = 0.014;
+        c.low_mix = 0.0;
+        c.middle_coverage = 0.0;
+    }
     (share > 0.0).then_some(record::Clouds {
         shadows: 0.0,
         low_coverage: c.low_coverage * share,
@@ -161,7 +170,7 @@ pub(super) fn extract(
     scene: &mut og_render::RenderScene,
     layouts: &AtmoLayouts,
     world_wind: WorldWind,
-    lifelike: bool,
+    fx: &crate::present::fx::FxState,
 ) {
     scene.atmosphere.leaves = leaf_calendar(world, layouts.season.as_ref());
     scene.atmosphere.shade = away_from_noon(
@@ -177,7 +186,11 @@ pub(super) fn extract(
     let asked = read_resource::<record::Clouds>(world, layouts.clouds.as_ref());
     let unasked = asked.is_none();
     scene.atmosphere.clouds = asked
-        .or_else(|| lifelike.then(|| fair(&scene.lighting)).flatten())
+        .or_else(|| {
+            fx.natural
+                .then(|| fair(&scene.lighting, !fx.lifelike))
+                .flatten()
+        })
         .filter(|c| c.enabled)
         .map(|c| {
             // og.Wind carries each layer the faster the higher it stands.
