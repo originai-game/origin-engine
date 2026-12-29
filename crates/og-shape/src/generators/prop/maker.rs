@@ -267,8 +267,10 @@ impl Maker {
         }
         self.fine(many);
         let after = (self.rng, self.tones);
+        // No part of what stands for them all is too short for it.
+        let least = std::mem::take(&mut self.least);
         one(self);
-        (self.rng, self.tones) = after;
+        (self.rng, self.tones, self.least) = (after.0, after.1, least);
     }
 
     pub fn unit(&mut self) -> f64 {

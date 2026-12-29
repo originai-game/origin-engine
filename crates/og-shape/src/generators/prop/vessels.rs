@@ -155,25 +155,42 @@ impl Work<'_> {
             }
         };
         self.m.merged(things, |m| {
-            // Their tops as one mound.
-            m.tint = base * 0.9;
-            let ring = |q: f64| -> Vec<DVec3> {
-                let o = if round {
-                    oval(half * q, 10)
-                } else {
-                    rounded(half * q, 0.0, 1)
-                };
-                let y = dome(q) + each * 0.1;
-                o.iter().map(|p| DVec3::new(p.x, y, -p.y)).collect()
+            // Fewer and broader tops, no higher, over the dark between them.
+            // One smooth mound mirrors the sky and pales; these are steep
+            // enough, and their colour such, that a heap is as light as the
+            // near one within 6 in 255, by day, evening and against the sun.
+            let wide = (half.x * half.y / 30.0).sqrt().max(each);
+            m.tint = base * 0.1;
+            let floor = if round {
+                oval(half * 0.96, 8)
+            } else {
+                rounded(half * 0.96, 0.0, 1)
             };
-            m.skin(
-                GOODS,
-                a,
-                &[ring(0.96), ring(0.6), ring(0.25)],
-                &[],
-                [false, true],
-                Grain::Rings,
-            );
+            m.plate(GOODS, a.go(0.0, -each * 0.4, 0.0), &floor, 0.002);
+            m.tint = base * 0.8;
+            let (nx, nz) = ((half.x / wide) as i32, (half.y / wide) as i32);
+            for i in -nx..=nx {
+                for k in -nz..=nz {
+                    let p =
+                        DVec2::new(i as f64 + 0.5 * f64::from(k & 1), k as f64 * 0.9) * wide * 1.7;
+                    let q = p / half;
+                    let out = if round {
+                        q.length()
+                    } else {
+                        q.abs().max_element()
+                    };
+                    if out > 0.92 {
+                        continue;
+                    }
+                    let y = dome(q.length()) - each * 0.7;
+                    let top = [
+                        (wide, -each * 0.7),
+                        (wide * 0.66, each * 0.25),
+                        (0.0, each * 0.74),
+                    ];
+                    m.lathe(GOODS, a.go(p.x, y, p.y), &top, 6, [false; 2]);
+                }
+            }
         });
         self.m.tint = DVec3::ONE;
     }
