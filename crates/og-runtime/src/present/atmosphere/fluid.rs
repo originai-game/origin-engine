@@ -39,7 +39,9 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     let view = (&scene.frame.camera, height);
     let clock = (scene.frame.tick, scene.frame.tick_rate);
     let air = scene.atmosphere.air(scene.frame.origin);
-    scene.world.fluids_3d = (atmo.falls).draw(&mut scene.world.water, (gravity, &air), view, clock);
+    let toon = scene.look.stylise.material.toon;
+    scene.world.fluids_3d =
+        (atmo.falls).draw(&mut scene.world.water, toon, (gravity, &air), view, clock);
     let Some(physics) = layouts.physics.as_ref() else {
         return;
     };

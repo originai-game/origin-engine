@@ -93,6 +93,9 @@ const FIELD_HOLD: f64 = 0.5;
 
 /// What [`FoamSystem::prepare`] reads of a frame.
 pub(crate) struct FoamFrame<'a> {
+    /// Its surfaces are drawn under a toon style, whose white is the moment's
+    /// alone (`water_drawn`): the field takes no step.
+    pub drawn: bool,
     pub quality: WaterQuality,
     /// The tick's time (s): the field's clock.
     pub seconds: f64,
@@ -280,7 +283,7 @@ impl FoamSystem {
             velocity: winds.sea.unwrap_or(winds.inland),
             along: winds.wind.try_normalize().unwrap_or(Vec2::X),
         };
-        if !self.compute {
+        if !self.compute || frame.drawn {
             return self.still(device, queue, size, origin, frame.seconds, drift);
         }
         let levels = frame.quality.foam_levels.clamp(1, MAX_LEVELS as u32);
@@ -511,6 +514,7 @@ fn step_uniforms(
 #[test]
 fn only_the_last_foam_step_reads_the_contact_raster() {
     let frame = FoamFrame {
+        drawn: false,
         quality: WaterQuality::default(),
         seconds: 1.0,
         origin: glam::DVec3::ZERO,

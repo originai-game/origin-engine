@@ -187,7 +187,10 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   let until = in.part.y + min(in.part.y, CURTAIN_PART) - in.sheet.z;
   let whole = clamp(min(since, until) / CURTAIN_PART, 0.0, 1.0);
   let parted = smoothstep(0.0, 0.3, 1.3 * whole - (0.5 - 0.35 * clamp(core, -1.4, 1.4)));
-  let cover = sheet_cover * side * film * above_pool * parted;
+  let drawn = style_toon();
+  // A drawn curtain is one whole sheet with a clean edge.
+  let sheet = side * film * above_pool * parted;
+  let cover = select(sheet_cover * sheet, smoothstep(0.3, 0.45, sheet), drawn);
   if (cover < 0.003) { discard; }
 
   let p = in.world;
@@ -217,6 +220,25 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   // The light around a point in the open, half of it the sky's (surface_irradiance is what a matte face of albedo 1
   // returns of it, as fx_light.wgsl reads it).
   let around = sky_e * 0.5;
+  if (drawn) {
+    // A few broad bands down the fall, of its water's two tones and white, the more white the further it has fallen,
+    // and white where it strikes and along its sides.
+    let light = sun_e * (0.35 + 0.65 * max(dot(ng, l), 0.0)) / PI + sky_e;
+    let bend = 0.12 * turb.x;
+    let lane = value_noise2(vec2<f32>(x * 0.9 + bend + seed * 37.0, left * 0.5), 53);
+    let narrow = value_noise2(vec2<f32>(x * 3.4 + 2.0 * bend - seed * 19.0, left * 0.9), 54);
+    let run = 0.5 * lane + 0.5 * narrow;
+    let soft = clamp(1.7 * fx, 0.03, 0.2);
+    let deep = drawn_water(water.body.absorption.rgb, water.body.scattering.rgb, 1.0, 0.01);
+    let light_tone = drawn_water(water.body.absorption.rgb, water.body.scattering.rgb, 0.0, 0.01);
+    let shade = 0.35 + 0.4 * smoothstep(-soft, soft, run - 0.42);
+    let edge = smoothstep(0.86, 0.9, abs(x) / max(half_width, 1e-3) + 0.06 * turb.x);
+    let stroke = smoothstep(-soft, soft, run - mix(0.72, 0.52, smoothstep(0.0, 3.0, in.sheet.w)));
+    let foot = smoothstep(0.45, 0.55, boiling);
+    let white = max(max(edge, stroke), foot);
+    let color = mix(mix(deep, light_tone, shade), water.body.foam_color.rgb, white) * light;
+    return vec4<f32>(apply_fog_over(color, p) * cover, cover);
+  }
 
   // The bubbles: how many the view crosses, the streaks the turbulence draws in them (and strands are air through).
   // Its edges take air from the side as well as the faces, so they whiten first and fray into spray.

@@ -171,3 +171,17 @@ fn refracted_uv(uv: vec2f, p: vec3f, v: vec3f, n: vec3f, level: vec3f, straight:
   let run = min(min(straight, path), 6.0);
   return water_capture_uv(uv, screen_uv(p - v * straight + (bent - flat) * run));
 }
+
+// ---- Drawn water ----------------------------------------------------------------------------------------------------
+
+// The colour drawn water (og.MaterialStyle toon) has where it is `depth` metres deep, a matte face's albedo in two flat
+// tones, the shoal's and the deep's: the clear blue-green a brush gives water, dimmed by what its medium absorbs beyond
+// the open sea's, and the medium's own hue (what it scatters over what it absorbs) once it is too thick to be clear.
+// `aa` is how much of a metre a pixel covers.
+fn drawn_water(absorption: vec3<f32>, scattering: vec3<f32>, depth: f32, aa: f32) -> vec3<f32> {
+  let clear = mix(vec3<f32>(0.26, 0.62, 0.62), vec3<f32>(0.055, 0.32, 0.42), smoothstep(0.5 - aa, 0.7 + aa, depth));
+  let dimmed = clear / (1.0 + 0.6 * max(absorption - vec3<f32>(0.23, 0.06, 0.02), vec3<f32>(0.0)));
+  let own = scattering / max(absorption, vec3<f32>(1e-3));
+  let thick = own / max(max(own.r, max(own.g, own.b)), 1e-3) * 0.36;
+  return mix(dimmed, thick, smoothstep(0.8, 8.0, absorption.b));
+}
