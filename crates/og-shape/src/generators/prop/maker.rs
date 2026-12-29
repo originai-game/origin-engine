@@ -158,6 +158,45 @@ fn share(v: u64) -> f64 {
     (v >> 11) as f64 / (1u64 << 53) as f64
 }
 
+/// A triangle of a skin: where its texture lies, and its colour.
+struct Face {
+    slot: Slot,
+    p: [DVec3; 3],
+    uv: [DVec2; 3],
+    normal: DVec3,
+    area: f64,
+    color: DVec3,
+}
+
+impl Face {
+    /// None where it has no area; `uv` is asked for by corner and normal.
+    fn new(
+        slot: Slot,
+        p: [DVec3; 3],
+        color: DVec3,
+        uv: impl Fn(usize, DVec3) -> DVec2,
+    ) -> Option<Self> {
+        let c = (p[1] - p[0]).cross(p[2] - p[0]);
+        let area = c.length();
+        let normal = c / area;
+        (area >= 1e-14).then(|| Face {
+            slot,
+            p,
+            uv: [0, 1, 2].map(|i| uv(i, normal)),
+            normal,
+            area,
+            color,
+        })
+    }
+}
+
+/// Rows of as many points each, and the slot and colour of the quad after
+/// row i and column j.
+pub struct Grid<'a> {
+    pub points: &'a [Vec<DVec3>],
+    pub face: &'a dyn Fn(usize, usize) -> (Slot, DVec3),
+}
+
 pub struct Maker {
     /// Draws what is made.
     rng: u64,
@@ -265,14 +304,6 @@ impl Maker {
         grain: Grain,
     ) {
         let n = rings[0].len();
-        // Faces: their points, whether an edge, and for rings where they lie.
-        struct Face {
-            p: Vec<DVec3>,
-            uv: Vec<DVec2>,
-            normal: DVec3,
-            area: f64,
-            shade: f64,
-        }
         let mut draw = || share(splitmix64_next(&mut self.tones));
         let shift = DVec2::new(draw(), draw()) * 7.0;
         let tone = 0.91 + 0.18 * draw();
@@ -330,24 +361,11 @@ impl Maker {
             }
             Grain::Rings => DVec2::ZERO,
         };
-        let mut add = |p: Vec<DVec3>, uv: Option<Vec<DVec2>>, shade: f64| {
-            let mut c = DVec3::ZERO;
-            for i in 1..p.len() - 1 {
-                c += (p[i] - p[0]).cross(p[i + 1] - p[0]);
-            }
-            let area = c.length();
-            if area < 1e-14 {
-                return;
-            }
-            let normal = c / area;
-            let uv = uv.unwrap_or_else(|| p.iter().map(|q| lay(*q, normal)).collect());
-            faces.push(Face {
-                p,
-                uv,
-                normal,
-                area,
-                shade,
-            });
+        let tint = self.tint * tone;
+        let mut add = |p: [DVec3; 3], uv: Option<[DVec2; 3]>, shade: f64| {
+            faces.extend(Face::new(slot, p, tint * shade, |q, normal| {
+                uv.map_or_else(|| lay(p[q], normal), |uv| uv[q]) + shift
+            }));
         };
         for k in 0..rings.len() - 1 {
             let edge = edges.get(k).copied().unwrap_or(false);
@@ -356,7 +374,7 @@ impl Maker {
                 let q = [rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]];
                 let uv = (grain == Grain::Rings).then(|| {
                     let u = |i: usize| round * i as f64 / n as f64;
-                    vec![
+                    [
                         DVec2::new(u(i), along[k]),
                         DVec2::new(u(i + 1), along[k]),
                         DVec2::new(u(i + 1), along[k + 1]),
@@ -372,11 +390,7 @@ impl Maker {
                     [[0, 1, 3], [1, 2, 3]]
                 };
                 for t in pieces {
-                    add(
-                        t.map(|i| q[i]).to_vec(),
-                        uv.as_ref().map(|uv| t.map(|i| uv[i]).to_vec()),
-                        shade,
-                    );
+                    add(t.map(|i| q[i]), uv.map(|uv| t.map(|i| uv[i])), shade);
                 }
             }
         }
@@ -409,13 +423,44 @@ impl Maker {
                 .collect();
             for t in triangulate_shape(&mut flat, &mut []) {
                 let t = if end == 0 { [t[2], t[1], t[0]] } else { t };
-                let p: Vec<DVec3> = t.iter().map(|&i| ring[i]).collect();
-                let uv = (grain == Grain::Rings).then(|| t.iter().map(|&i| flat[i]).collect());
-                add(p, uv, 1.0);
+                let uv = (grain == Grain::Rings).then(|| t.map(|i| flat[i]));
+                add(t.map(|i| ring[i]), uv, 1.0);
             }
         }
-        // Corners that meet share the normals of the faces within a crease,
-        // each by its area.
+        self.lay(at, &faces);
+    }
+
+    /// Sheets of quads over grids of points that meet at their rims, seen from
+    /// the side a row crossed with the step to the next one points to: a
+    /// pressed body, each quad of its own slot and colour.
+    pub fn grids(&mut self, at: At, grids: &[Grid<'_>]) {
+        let mut faces = Vec::new();
+        for g in grids {
+            for (i, rows) in g.points.windows(2).enumerate() {
+                for j in 0..rows[0].len() - 1 {
+                    let (slot, color) = (g.face)(i, j);
+                    let q = [rows[0][j], rows[0][j + 1], rows[1][j + 1], rows[1][j]];
+                    let (a, b) = (q[0].distance_squared(q[2]), q[1].distance_squared(q[3]));
+                    let pieces: [[usize; 3]; 2] = if a <= b {
+                        [[0, 1, 2], [0, 2, 3]]
+                    } else {
+                        [[0, 1, 3], [1, 2, 3]]
+                    };
+                    for t in pieces {
+                        let p = t.map(|i| q[i]);
+                        faces.extend(Face::new(slot, p, color, |i, _| {
+                            DVec2::new(p[i].z, p[i].y + p[i].x.abs())
+                        }));
+                    }
+                }
+            }
+        }
+        self.lay(at, &faces);
+    }
+
+    /// Adds faces of one skin. Corners that meet share the normals of the
+    /// faces within a crease, each by its area.
+    fn lay(&mut self, at: At, faces: &[Face]) {
         let key = |p: DVec3| (p * 1e6).round().to_array().map(|v| v as i64);
         let mut meet: BTreeMap<[i64; 3], Vec<usize>> = BTreeMap::new();
         for (f, face) in faces.iter().enumerate() {
@@ -429,10 +474,9 @@ impl Maker {
         let linear = DMat3::from_mat4(at.0);
         let flip = linear.determinant() < 0.0;
         let turn = linear.inverse().transpose();
-        let on = self.on;
-        let mesh = self.parts.entry((slot, on)).or_default();
-        let mut seen: BTreeMap<[u32; 9], u32> = BTreeMap::new();
-        for face in &faces {
+        let mut seen: BTreeMap<(Slot, [u32; 11]), u32> = BTreeMap::new();
+        for face in faces {
+            let mesh = self.parts.entry((face.slot, self.on)).or_default();
             let mut out = [0u32; 3];
             for (o, (p, uv)) in out.iter_mut().zip(face.p.iter().zip(&face.uv)) {
                 let mut normal = DVec3::ZERO;
@@ -442,19 +486,18 @@ impl Maker {
                     }
                 }
                 let p = at.point(*p).as_vec3().to_array();
-                let normal = normalize(turn * normal).as_vec3().to_array();
-                let uv = *uv + shift;
-                let uv = [uv.x as f32, uv.y as f32];
-                let shade = (self.tint * (tone * face.shade)).as_vec3().to_array();
+                let n = normalize(turn * normal).as_vec3().to_array();
+                let uv = uv.as_vec2().to_array();
+                let c = face.color.as_vec3().to_array();
                 let bits = [
-                    p[0], p[1], p[2], normal[0], normal[1], normal[2], uv[0], uv[1], shade[0],
+                    p[0], p[1], p[2], n[0], n[1], n[2], uv[0], uv[1], c[0], c[1], c[2],
                 ]
                 .map(f32::to_bits);
-                *o = *seen.entry(bits).or_insert_with(|| {
+                *o = *seen.entry((face.slot, bits)).or_insert_with(|| {
                     mesh.positions.push(p);
-                    mesh.normals.push(normal);
+                    mesh.normals.push(n);
                     mesh.uvs.push(uv);
-                    mesh.colors.push([shade[0], shade[1], shade[2], 1.0]);
+                    mesh.colors.push([c[0], c[1], c[2], 1.0]);
                     mesh.positions.len() as u32 - 1
                 });
             }
