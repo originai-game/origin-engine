@@ -7,7 +7,7 @@
 use glam::{Mat4, Vec3};
 use og_render::{
     AgxLook, Background, Beam, EffectMaterial, EffectMesh, Exposure, FxLook, LightDesc,
-    RenderScene, RenderTarget, Renderer, RendererState, RgbaImage, Tonemap,
+    OutlinePlace, RenderScene, RenderTarget, Renderer, RendererState, RgbaImage, Tonemap,
 };
 use og_tests::contract::exposure::dim_light;
 use og_tests::registry;
@@ -237,6 +237,46 @@ fn a_capture_of_an_effect_is_what_play_settles_on() {
     let seen = format!("captured {first}, played {played}, captured again {after}");
     assert!((first - after).abs() < 0.5, "{seen}");
     assert!((played / after - 1.0).abs() < 0.04, "{seen}");
+}
+
+/// Ink is drawn, not lit: an outline, inside a silhouette or round it, is the
+/// same by day and in the dark, and follows the camera's own exposure.
+#[test]
+#[ignore = "requires GPU"]
+fn an_outline_is_alike_by_day_and_at_night() {
+    for place in [OutlinePlace::Inside, OutlinePlace::Outside] {
+        let line = |brightness: f32, compensation: f32| {
+            let mut s = scene(brightness);
+            // The line's own light alone: none spread from what is round it.
+            s.look.post.bloom = None;
+            s.look.stylise.material.outline_color = [0.0, 0.1, 0.0];
+            // Thin: lines that fill much of the picture set its exposure.
+            s.look.stylise.material.outline_width = 2.0;
+            s.look.stylise.material.outline_place = place;
+            s.frame.camera.exposure = Exposure::Auto {
+                compensation,
+                min_ev: -20.0,
+                max_ev: 20.0,
+                adapt_speed_up: 0.0,
+                adapt_speed_down: 0.0,
+            };
+            let img = run_as_is(&mut renderer(), &mut s, 0, 7);
+            // The commonest green: the pixels the line covers whole, not
+            // those it shares with what lies behind.
+            let mut greens = [0u32; 256];
+            for p in img.pixels.as_chunks::<4>().0 {
+                if p[1] > p[0].max(p[2]).saturating_add(15) {
+                    greens[usize::from(p[1])] += 1;
+                }
+            }
+            (0..256).max_by_key(|&g| greens[g]).expect("a green") as f32
+        };
+        let (day, night, dimmed) = (line(4.0, 0.0), line(0.004, 0.0), line(4.0, -2.0));
+        let seen = format!("{place:?}: {day} by day, {night} at night, {dimmed} at -2 EV");
+        // The dark takes a little of any colour (post.wgsl `night_vision`).
+        assert!(day > 40.0 && (day - night).abs() < 6.0, "{seen}");
+        assert!(dimmed < 0.7 * day, "{seen}");
+    }
 }
 
 /// A game may set AgX's contrast without exposing its frames again: middle

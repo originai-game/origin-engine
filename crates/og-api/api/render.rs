@@ -439,7 +439,7 @@ pub struct StandardMaterialDesc {
     #[og::default(4)]
     #[og::min(0)]
     pub dissolveScale: f32,
-    /// This material's outline colour (linear).
+    /// This material's outline colour (linear), the same by day and at night: auto exposure does not scale it.
     pub outlineColor: Color,
     /// This material's hull outline width in pixels; 0 is none (PostEffects.outline outlines everything). It lines the silhouette, where one part passes in front of another and creases against other objects, never edges between its own faces; a face at a grazing angle is lined only where it ends.
     #[og::min(0)]
