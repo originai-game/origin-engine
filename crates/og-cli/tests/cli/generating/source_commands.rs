@@ -323,10 +323,19 @@ fn apply_and_source_commands_handle_tables_scenes_assets_and_rollback() {
         "content/tables/broken.ts",
         "import {file,ref} from '@origingame/engine/author';\nexport default file.table({record:'Enemy',rows:[{id:'dup',values:{hp:10,loot:{table:ref('base/tables/loot'),row:'no-such-row'}}},{id:'dup',values:{hp:20,loot:{table:ref('base/tables/loot'),row:'pouch'}}}]});\n",
     );
+    // The engine's own records are rows too, and declared nowhere.
+    write(
+        "content/tables/spots.ts",
+        "import {file} from '@origingame/engine/author';\nexport default file.table({record:'og.Spot',rows:[{id:'gate',values:{kind:'spawn',position:[1,0,2]}}]});\n",
+    );
     let checked = call(&["check", "--json"]);
     assert!(!checked.status.success(), "{}", text(&checked));
     let report = terminal_json(&checked);
     let diags = report["diagnostics"].as_array().unwrap();
+    assert!(
+        !diags.iter().any(|d| d["file"] == "content/tables/spots.ts"),
+        "{report}"
+    );
     let table_diags: Vec<&Value> = diags
         .iter()
         .filter(|d| d["code"] == 9122 || d["code"] == "OG9122")
