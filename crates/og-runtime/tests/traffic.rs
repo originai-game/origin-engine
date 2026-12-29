@@ -260,6 +260,94 @@ fn a_car_is_solid_near_a_player_and_stops_for_them() {
     assert_eq!(kind(), "kinematic");
 }
 
+/// A car at (75, 0) that goes +x along the first of `streets`, 4.8 m wide,
+/// and a player near where that ends.
+fn beside_a_player(streets: &[[[f32; 3]; 2]]) -> (u32, f64) {
+    let engine = world();
+    let streets = (streets.iter())
+        .map(|[a, b]| json!({ "points": [at(*a), at(*b)], "width": 4.8 }))
+        .collect::<Vec<_>>();
+    let roads = og_traffic_roads(engine, Some(&wire(json!({ "streets": streets })))).unwrap();
+    let floor = json!({ "shape": "box", "size": at([400.0, 1.0, 400.0]) });
+    spawn(engine, [0.0, -0.5, 50.0], AHEAD, &[("og.Collider", floor)]);
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let car = spawn(
+        engine,
+        [75.0, 0.9, 1.2],
+        [0.0, half, 0.0, half],
+        &[
+            ("og.RigidBody", json!({ "mass": 1400, "kind": "kinematic" })),
+            (
+                "og.Collider",
+                json!({ "shape": "box", "size": at([1.7, 0.7, 4.2]), "offset": at([0.0, 0.2, 0.0]) }),
+            ),
+            ("og.Vehicle", json!({ "engineForce": 1200, "maxSpeed": 45 })),
+            ("og.Driver", json!({ "roads": roads })),
+        ],
+    );
+    let player = json!({ "shape": "capsule", "radius": 0.35, "height": 1.8 });
+    let parts = [
+        ("og.CharacterController", json!({})),
+        ("og.Collider", player),
+    ];
+    spawn(engine, [85.0, 0.95, 12.0], AHEAD, &parts);
+    (engine, car)
+}
+
+/// Round a corner tighter than its wheels steer, a car keeps to its lane.
+#[test]
+fn a_car_beside_a_player_keeps_its_lane_round_a_tight_corner() {
+    let (engine, car) = beside_a_player(&[
+        [[0.0; 3], [100.0, 0.0, 0.0]],
+        [[100.0, 0.0, 0.0], [100.0, 0.0, 100.0]],
+    ]);
+    let mut most = 0.0f64;
+    for _ in 0..900 {
+        run(engine, 1);
+        let WireValue::Object(off) = field(engine, car, "og.Driver", "offset") else {
+            panic!("an offset");
+        };
+        let off = ["x", "z"].map(|k| match off[k] {
+            WireValue::Number(n) => n,
+            _ => panic!("a number"),
+        });
+        most = most.max((off[0] * off[0] + off[1] * off[1]).sqrt());
+        if place(engine, car)[2] > 30.0 {
+            assert_eq!(text(engine, car, "og.RigidBody", "kind"), "dynamic");
+            assert!(most < 0.3, "it got {most} m off its lane");
+            return;
+        }
+    }
+    panic!("it is stuck at {:?}", place(engine, car));
+}
+
+/// No car steers round the end of a lane this narrow by its wheels.
+#[test]
+fn a_car_turns_back_at_a_lanes_end_beside_a_player() {
+    let (engine, car) = beside_a_player(&[[[0.0; 3], [100.0, 0.0, 0.0]]]);
+    let (mut far, mut back) = (75.0f64, None);
+    for t in 0..1800 {
+        let was = place(engine, car);
+        run(engine, 1);
+        let now = place(engine, car);
+        let step = glam::DVec3::from(now).distance(was.into());
+        assert!(step < 0.25, "it jumped {step} m at {t}: {was:?} {now:?}");
+        far = far.max(now[0]);
+        if far > 90.0 && now[0] < 80.0 {
+            back = Some((t, now, text(engine, car, "og.RigidBody", "kind")));
+            break;
+        }
+    }
+    let Some((_, now, kind)) = back else {
+        panic!(
+            "it is stuck at {:?}, having got to {far}",
+            place(engine, car)
+        );
+    };
+    assert!((now[2] + 1.2).abs() < 0.4, "on the other side: {now:?}");
+    assert_eq!(kind, "dynamic");
+}
+
 /// Wheels that hang from the car and are moved to where they are drawn
 /// keep the mount they started with.
 #[test]
