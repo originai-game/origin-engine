@@ -6,6 +6,7 @@ mod input;
 mod native;
 mod plant_input;
 mod plant_model;
+mod prop_model;
 mod skinned;
 mod surface;
 mod worn;
@@ -21,6 +22,7 @@ use std::collections::BTreeMap;
 
 const DIFFUSE_TRANSMISSION: &str = "KHR_materials_diffuse_transmission";
 const MSFT_LOD: &str = "MSFT_lod";
+const LIGHTS: &str = "KHR_lights_punctual";
 
 /// Only nondefault foliage fields are written; the loader supplies the rest.
 fn foliage_extras(s: &og_render_data::foliage::LeafSeason) -> Option<serde_json::Value> {
