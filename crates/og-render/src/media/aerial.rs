@@ -25,10 +25,11 @@
 //! the clouds in front of them and the lit fog, so the lit pipelines spend
 //! no texture slot on it (WebGPU's compatibility mode has sixteen, all
 //! taken). Those surfaces then leave both to it (`frame.aerial.x` 2); the
-//! blended ones drawn after it march their own. Without compute or a
-//! prepass (the mini-game and GL tiers), in planar reflections, probe faces
-//! and views, every surface marches its own ([`RenderQuality::air_steps`]
-//! samples at most).
+//! blended ones drawn after it march their own. A single-sample planar
+//! reflection alongside that pass marches once at its final opaque depth
+//! (`fs_mirror_air`), never sampling the main camera's volume. Other mirrors,
+//! probe faces, views and tiers without the volume march per surface
+//! ([`RenderQuality::air_steps`] samples at most).
 //!
 //! What the volume holds per texel is the same march at the column's
 //! direction and the slice's distance; it is filled every frame (the camera
@@ -97,6 +98,8 @@ pub(crate) struct Aerial {
     sampler: wgpu::Sampler,
     module: Option<wgpu::ShaderModule>,
     fill: Option<crate::deferred::Deferred<wgpu::ComputePipeline>>,
+    mirror: Option<super::volumetric::Apply>,
+    pub(crate) mirror_active: bool,
     /// The apply pipeline (plain and reactive-attached twin) and the base sample
     /// count it is made for.
     apply: Option<(
@@ -107,7 +110,8 @@ pub(crate) struct Aerial {
     volume: Option<Volume>,
     /// The fill's group 0, made again when the clouds' shadow is.
     fill_frame_cache: crate::gpu::bind_cache::SingleBindCache<wgpu::TextureView>,
-    apply_cache: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<wgpu::TextureView>>,
+    /// The camera and each mirror keep their own depth binding.
+    apply_cache: std::cell::RefCell<crate::gpu::bind_cache::BindCache<wgpu::TextureView>>,
 }
 
 struct Volume {
@@ -193,10 +197,12 @@ impl Aerial {
             sampler,
             module: None,
             fill: None,
+            mirror: None,
+            mirror_active: false,
             apply: None,
             volume: None,
             fill_frame_cache: Default::default(),
-            apply_cache: Default::default(),
+            apply_cache: crate::gpu::bind_cache::BindCache::new(1).into(),
         }
     }
 
@@ -271,7 +277,7 @@ impl Aerial {
                     &layout,
                     ("aerial apply", "vs_aerial", "fs_aerial"),
                     &[],
-                    samples,
+                    Some(samples),
                 )
             };
             let plain = match self.apply.take() {
@@ -281,6 +287,7 @@ impl Aerial {
             let marked = want_marked.then(|| make(1 | crate::post::reactive::MARKED));
             self.apply = Some((base_samples, plain, marked));
         }
+        self.apply_cache.get_mut().begin_frame();
         let size = [AIR_ACROSS, AIR_ACROSS, quality.air_slices()];
         if self.volume.as_ref().is_none_or(|v| v.size != size) {
             let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -307,7 +314,7 @@ impl Aerial {
                     resource: wgpu::BindingResource::TextureView(&view),
                 }],
             });
-            self.apply_cache.borrow_mut().clear();
+            self.apply_cache.get_mut().clear();
             self.volume = Some(Volume {
                 view,
                 size,
@@ -332,6 +339,36 @@ impl Aerial {
                     ],
                 })
             });
+    }
+
+    // Decide before writing the mirror's frame uniform, even if the pipeline
+    // becomes ready between upload and draw.
+    pub(crate) fn prepare_mirror(
+        &mut self,
+        device: &wgpu::Device,
+        frame: &wgpu::BindGroupLayout,
+        on: bool,
+    ) {
+        self.mirror_active = on
+            && self
+                .mirror
+                .get_or_insert_with(|| {
+                    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some("mirror air"),
+                        bind_group_layouts: &[Some(frame), Some(&self.apply_layout)],
+                        immediate_size: 0,
+                    });
+                    super::volumetric::apply_pipeline(
+                        device,
+                        self.module.as_ref().expect("air prepared"),
+                        &layout,
+                        ("mirror air", "vs_aerial", "fs_mirror_air"),
+                        &[],
+                        None,
+                    )
+                })
+                .ready()
+                .is_some();
     }
 
     /// Fills the volume from the frame uniform as it is this frame.
@@ -380,6 +417,50 @@ impl Aerial {
         let Some(pipeline) = pipeline.ready() else {
             return 0;
         };
+        self.blend(device, pass, frame_group, depth, pipeline, v);
+        1
+    }
+
+    pub(crate) fn draw_mirror(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut crate::Encoder,
+        frame: &wgpu::BindGroup,
+        view: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("mirror air"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        self.blend(
+            device,
+            &mut pass,
+            frame,
+            depth,
+            self.mirror.as_ref().expect("active mirror").wait(),
+            self.volume.as_ref().expect("air prepared"),
+        );
+    }
+
+    fn blend(
+        &self,
+        device: &wgpu::Device,
+        pass: &mut wgpu::RenderPass<'_>,
+        frame_group: &wgpu::BindGroup,
+        depth: &wgpu::TextureView,
+        pipeline: &wgpu::RenderPipeline,
+        v: &Volume,
+    ) {
         let mut cache = self.apply_cache.borrow_mut();
         let group = cache.get_or_insert_with(depth.clone(), || {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -405,6 +486,5 @@ impl Aerial {
         pass.set_bind_group(0, frame_group, &[]);
         pass.set_bind_group(1, group, &[]);
         pass.draw(0..3, 0..1);
-        1
     }
 }

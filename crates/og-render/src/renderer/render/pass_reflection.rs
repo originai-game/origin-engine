@@ -258,33 +258,39 @@ impl Renderer {
             let groups = [&reflection_frame_group[k], sky_group];
             self.mirror_clouds(k as u8, cut.then_some(depth), groups, encoder, stats)
         });
+        let mut colors = [Some(wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(clear),
+                store: if resolve_target.is_some() {
+                    wgpu::StoreOp::Discard
+                } else {
+                    wgpu::StoreOp::Store
+                },
+            },
+        })];
+        let attachments = |resume: bool| wgpu::RenderPassDepthStencilAttachment {
+            view: depth,
+            depth_ops: Some(wgpu::Operations {
+                load: if load_depth || resume {
+                    wgpu::LoadOp::Load
+                } else {
+                    wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR)
+                },
+                store: if self.aerial.mirror_active && !resume {
+                    wgpu::StoreOp::Store
+                } else {
+                    wgpu::StoreOp::Discard
+                },
+            }),
+            stencil_ops: None,
+        };
         let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("planar reflection"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
-                depth_slice: None,
-                resolve_target,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(clear),
-                    store: if resolve_target.is_some() {
-                        wgpu::StoreOp::Discard
-                    } else {
-                        wgpu::StoreOp::Store
-                    },
-                },
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: depth,
-                depth_ops: Some(wgpu::Operations {
-                    load: if load_depth {
-                        wgpu::LoadOp::Load
-                    } else {
-                        wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR)
-                    },
-                    store: wgpu::StoreOp::Discard,
-                }),
-                stencil_ops: None,
-            }),
+            color_attachments: &colors,
+            depth_stencil_attachment: Some(attachments(false)),
             timestamp_writes: None,
             occlusion_query_set: None,
             multiview_mask: None,
@@ -380,7 +386,31 @@ impl Renderer {
             stats.draw_calls += 1;
             stats.reflection_draws += 1;
         }
-        // Transparent meshes over the mirrored scene and sky, back to front.
+        // The final opaque depth locates the air's end. Blended meshes
+        // still march to their own depths over the result, back to front.
+        if self.aerial.mirror_active {
+            drop(pass);
+            self.aerial.draw_mirror(
+                &self.device,
+                encoder,
+                &reflection_frame_group[k],
+                view,
+                depth,
+            );
+            stats.draw_calls += 1;
+            stats.reflection_draws += 1;
+            if reflection_blended[k].ranges.is_empty() {
+                return;
+            }
+            colors[0].as_mut().unwrap().ops.load = wgpu::LoadOp::Load;
+            let blended = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("planar reflection blended"),
+                color_attachments: &colors,
+                depth_stencil_attachment: Some(attachments(true)),
+                ..Default::default()
+            });
+            pass = MirrorPass::new(blended, self, count.as_ref());
+        }
         pass.set_bind_group(0, &reflection_frame_group[k], &[]);
         pass.set_bind_group(2, &reflection_fx_group[k], &[]);
         let list = &reflection_blended[k];

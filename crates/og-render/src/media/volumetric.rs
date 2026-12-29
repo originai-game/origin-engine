@@ -641,7 +641,7 @@ pub(super) fn apply_pipeline(
     layout: &wgpu::PipelineLayout,
     (label, vs, fs): (&'static str, &'static str, &'static str),
     constants: &[(&'static str, f64)],
-    samples: u32,
+    attached_samples: Option<u32>,
 ) -> Apply {
     use crate::deferred::{OwnedFragmentState, OwnedRenderPipelineDesc, Start};
     // colour × transmittance + in-scattered light.
@@ -658,7 +658,7 @@ pub(super) fn apply_pipeline(
         },
     });
     // Beside the reactive target, which the fog leaves (post/reactive.rs).
-    let (samples, reactive) = crate::post::reactive::split(samples, blend);
+    let (samples, reactive) = crate::post::reactive::split(attached_samples.unwrap_or(1), blend);
     let targets = [
         Some(wgpu::ColorTargetState {
             format: crate::HDR_FORMAT,
@@ -679,7 +679,7 @@ pub(super) fn apply_pipeline(
             primitive: Default::default(),
             // Runs directly inside the open Main render pass (which binds
             // DEPTH_FORMAT) without ending and reopening the MSAA HDR pass.
-            depth_stencil: Some(wgpu::DepthStencilState {
+            depth_stencil: attached_samples.map(|_| wgpu::DepthStencilState {
                 format: crate::DEPTH_FORMAT,
                 depth_write_enabled: Some(false),
                 depth_compare: Some(wgpu::CompareFunction::Always),
@@ -1359,7 +1359,7 @@ impl Volumetric {
                     layout,
                     entries,
                     Medium::constants(water),
-                    base_samples,
+                    Some(base_samples),
                 ));
             }
             if want_marked && slot[1].is_none() {
@@ -1369,7 +1369,7 @@ impl Volumetric {
                     layout,
                     entries,
                     Medium::constants(water),
-                    1 | crate::post::reactive::MARKED,
+                    Some(1 | crate::post::reactive::MARKED),
                 ));
             }
         }
