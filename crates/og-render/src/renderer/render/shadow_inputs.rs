@@ -210,7 +210,7 @@ impl Renderer {
                 sorted_revisions.update,
                 hashes_full_rebuilt,
                 sorted_changed,
-                scene.objects.instances.len(),
+                (scene.objects.instances.len(), &scene.objects.instance_keys),
                 &info,
                 &submission[..sorted as usize],
                 (hashes.hashes(), hashes.surfaces()),
