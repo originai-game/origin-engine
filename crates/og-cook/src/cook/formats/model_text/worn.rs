@@ -46,11 +46,14 @@ impl Surfaces {
         Ok(self)
     }
 
-    pub(super) fn images(&self) -> impl Iterator<Item = (String, Vec<u8>)> {
-        (self.0.iter()).flat_map(|(id, d)| {
+    pub(super) fn images(
+        &self,
+        form: og_core::form::Form,
+    ) -> impl Iterator<Item = (String, Vec<u8>)> {
+        (self.0.iter()).flat_map(move |(id, d)| {
             let own = id == STONE || id.starts_with(STUFF);
             let declared = (!own).then_some(id.as_str());
-            Map::ALL.map(|m| (uri(id, m), surface::pack(declared, d, m)))
+            Map::ALL.map(|m| (uri(id, m), surface::pack(declared, d, form, m)))
         })
     }
 

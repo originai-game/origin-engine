@@ -4,6 +4,7 @@
 use super::*;
 use og_api::wire::{self, SurfaceDesc, SurfaceMaps};
 use og_author::source_schemas::procedural::SurfaceInput;
+use og_core::form::Form;
 use std::sync::{Arc, OnceLock};
 
 pub(crate) static SURFACE: KindDef = KindDef {
@@ -62,6 +63,7 @@ fn generator() -> u64 {
         &[
             include_bytes!("surface.rs"),
             include_bytes!("../../../../og-generation/src/surface.rs"),
+            include_bytes!("../../../../og-generation/src/surface/drawn.rs"),
             include_bytes!("../../../../og-generation/src/surface/solid.rs"),
             include_bytes!("../../../../og-core/src/noise.rs"),
         ],
@@ -69,11 +71,18 @@ fn generator() -> u64 {
 }
 
 /// A map as a model's image: this mark, the generator, the map, its
-/// parameters and the declaration they are of, if any. Nothing is made until [`texture::decode`] reads it, so an
+/// parameters, the look's shape language and the declaration they are of, if
+/// any. Nothing is made until [`texture::decode`] reads it, so an
 /// unchanged model's cook makes no maps.
 pub(crate) const PACK: &[u8; 8] = b"og-surf\0";
 
-pub(crate) fn pack(id: Option<&str>, desc: &SurfaceDesc, map: Map) -> Vec<u8> {
+pub(crate) fn pack(id: Option<&str>, desc: &SurfaceDesc, form: Form, map: Map) -> Vec<u8> {
+    // The declaration's own maps are the ground's too, and never drawn.
+    let drawn = og_generation::drawn(desc.pattern, form);
+    let (id, simplicity) = match drawn {
+        true => (None, form.simplicity),
+        false => (id, 0.0),
+    };
     let mut out = PACK.to_vec();
     out.extend_from_slice(&generator().to_le_bytes());
     out.push(map as u8);
@@ -81,22 +90,30 @@ pub(crate) fn pack(id: Option<&str>, desc: &SurfaceDesc, map: Map) -> Vec<u8> {
     let id = id.unwrap_or_default();
     out.extend_from_slice(&(id.len() as u32).to_le_bytes());
     out.extend_from_slice(id.as_bytes());
+    out.extend_from_slice(&simplicity.to_le_bytes());
     out.extend(wire::encode_value(desc));
     out
 }
 
-/// A [`PACK`]'s map, side, declaration (empty: none) and parameters.
-fn packed(bytes: &[u8]) -> Option<(Map, u32, &str, &[u8])> {
+/// A [`PACK`]'s map, side, declaration (empty: none), the form it is drawn in
+/// and parameters.
+fn packed(bytes: &[u8]) -> Option<(Map, u32, &str, Form, &[u8])> {
     let (_, rest) = bytes.strip_prefix(PACK)?.split_first_chunk::<8>()?;
     let (&map, rest) = rest.split_first()?;
     let (side, rest) = rest.split_first_chunk::<4>()?;
     let (len, rest) = rest.split_first_chunk::<4>()?;
-    let (id, desc) = rest.split_at_checked(u32::from_le_bytes(*len) as usize)?;
+    let (id, rest) = rest.split_at_checked(u32::from_le_bytes(*len) as usize)?;
+    let (simplicity, desc) = rest.split_first_chunk::<8>()?;
+    let form = Form {
+        simplicity: f64::from_le_bytes(*simplicity),
+        ..Form::LIFE
+    };
     let map = *Map::ALL.get(usize::from(map))?;
     Some((
         map,
         u32::from_le_bytes(*side),
         std::str::from_utf8(id).ok()?,
+        form,
         desc,
     ))
 }
@@ -109,15 +126,16 @@ pub(crate) fn pack_size(bytes: &[u8]) -> Option<(u32, u32)> {
 /// opaque material to draw from in place of a copy: its colour's alpha is
 /// height. A model's roughness is never it, as it holds the normal's spread.
 pub(crate) fn declared(bytes: &[u8]) -> Option<String> {
-    let (map, _, id, _) = packed(bytes)?;
+    let (map, _, id, ..) = packed(bytes)?;
     (map != Map::Orm && !id.is_empty()).then(|| map.output(id))
 }
 
 /// Decodes a [`PACK`]. A model's colour is opaque: the height in its alpha
 /// is a terrain's.
 pub(crate) fn decode_pack(bytes: &[u8]) -> Result<texture::Image, String> {
-    let (map, _, _, desc) = packed(bytes).ok_or("a truncated surface pack")?;
-    let mut image = map.image(&og_generation::og_procgen_surface(Some(desc))?);
+    let (map, _, _, form, desc) = packed(bytes).ok_or("a truncated surface pack")?;
+    let desc = wire::decode(Some(desc), "desc")?;
+    let mut image = map.image(&og_generation::surface(&desc, form)?);
     for p in image.rgba.as_chunks_mut::<4>().0 {
         p[3] = 255;
     }
@@ -139,7 +157,7 @@ struct Surface {
 impl Surface {
     fn maps(&self) -> Result<&SurfaceMaps, String> {
         self.maps
-            .get_or_init(|| og_generation::surface(&self.desc))
+            .get_or_init(|| og_generation::surface(&self.desc, Form::LIFE))
             .as_ref()
             .map_err(Clone::clone)
     }

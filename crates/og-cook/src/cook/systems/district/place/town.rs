@@ -195,7 +195,12 @@ fn pavements(blocks: &[og_shape::generators::layout::Block], kerb: f64) -> Mesh 
     m
 }
 
-pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result<Output, String> {
+pub(super) fn build(
+    rel: &str,
+    d: &PlaceInput,
+    materials: &[Material],
+    form: Form,
+) -> Result<Output, String> {
     if d.size.is_some() || d.storeys.is_some() || d.rooms.is_some() {
         return Err("a street has no size, storeys or rooms: its plan's buildings have".into());
     }
@@ -415,6 +420,7 @@ pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result
             &house,
             asked,
             Some((to, corner)),
+            form,
         )
         .map_err(|e| format!("{name}: {e}"))?;
         warnings.extend(warning.map(|e| format!("{name}: {e}")));

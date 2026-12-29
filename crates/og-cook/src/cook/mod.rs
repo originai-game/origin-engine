@@ -484,10 +484,11 @@ fn cook_locked(
         content,
         rigs,
         threads,
+        form,
     } = authored(root, options, &cook_index, texture_cache, &mut laps)?;
     // Projected scatter needs both resolved mesh operands and the checked
     // TS field snapshot, just like the terrain writer and navmesh baker.
-    scene::expand(root, &mut sources, &content);
+    scene::expand(root, &mut sources, &content, form);
     for s in sources.iter_mut().filter(|s| s.kind == &scene::SCENE) {
         s.hash = stage::source_hash(s);
     }
@@ -746,6 +747,7 @@ struct Authored {
     content: source_content::Graph,
     rigs: anim::Rigs,
     threads: usize,
+    form: og_core::form::Form,
 }
 
 fn authored(
@@ -896,6 +898,7 @@ fn authored(
         content,
         rigs,
         threads,
+        form,
     })
 }
 

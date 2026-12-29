@@ -893,7 +893,7 @@ pub(crate) fn sources(
         source.terrains = prepared.clone();
     }
     // Buildings read the terrains' cooked plots, so they expand last.
-    district::buildings::expand(root, sources, &graph, consumed).map_err(CookError)?;
+    district::buildings::expand(root, sources, &graph, consumed, *form).map_err(CookError)?;
     Ok(graph)
 }
 

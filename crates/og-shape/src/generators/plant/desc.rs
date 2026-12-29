@@ -771,9 +771,13 @@ impl Plant {
     }
 }
 
+/// The leaf area over the ground of a crown that lets little light through.
+const FULL_CROWN: f64 = 8.0;
+
 impl Plant {
     /// This plant with its style's proportions: a stem a little stouter, and
-    /// fewer, larger leaves that shade as much ground between them. How it
+    /// fewer, larger leaves that shade as much ground between them, or more
+    /// where its crown is a thin one. How it
     /// branches is its own, so a kind keeps its outline and its gaps.
     pub(super) fn styled(&self) -> Plant {
         let mut p = self.clone();
@@ -791,6 +795,11 @@ impl Plant {
             // Their area between them, and the style's larger leaf.
             let kept = f64::from(l.count.max(1)) / f64::from(all);
             l.size *= form.push(1.0, 1.25) / kept.sqrt();
+            // A crown is one mass to a painter: a kind light falls through
+            // closes, near as thick as a beech's.
+            if let Some(i) = &mut l.area_index {
+                *i += (FULL_CROWN - *i).max(0.0) * form.simplicity;
+            }
         }
         // Fewer tones, farther apart: light leaves on dark wood.
         let tone = |c: &mut [f32; 3], full: f32| {

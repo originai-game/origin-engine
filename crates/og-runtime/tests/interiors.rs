@@ -38,6 +38,7 @@ fn building(footprint: Vec<DVec2>, stone: bool, rooms: &[f64], stairs: Option<St
         footprint,
         plot: Vec::new(),
         seed: 3,
+        form: og_core::form::Form::LIFE,
         ground: None,
         foundation: Foundation {
             level: Level::Fixed,

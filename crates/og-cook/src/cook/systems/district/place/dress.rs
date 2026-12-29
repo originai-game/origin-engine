@@ -7,6 +7,7 @@ use super::uses::Wanted;
 use super::{inside, things};
 use crate::cook::source_schemas::world::place::Purpose;
 use glam::{DQuat, DVec2, DVec3, Vec3Swizzles};
+use og_core::form::Form;
 use og_core::hash;
 use og_shape::generators::Mesh;
 use og_shape::generators::{building as b, prop};
@@ -278,7 +279,7 @@ fn rug(t: &mut Table<'_>, thing: &Thing, p: &b::Piece, made: &b::Built) {
 
 /// The beams under each storey's ceilings, across each room, one over every
 /// lamp that hangs there; none where the ceiling is open over the stairs.
-pub(super) fn beams(w: &Wanted, kit: &Kit, made: &b::Built) -> BTreeMap<u32, Mesh> {
+pub(super) fn beams(w: &Wanted, kit: &Kit, made: &b::Built, form: Form) -> BTreeMap<u32, Mesh> {
     /// Metres between two, about, and across one.
     const APART: f64 = 1.5;
     const WIDE: f64 = 0.14;
@@ -351,7 +352,12 @@ pub(super) fn beams(w: &Wanted, kit: &Kit, made: &b::Built) -> BTreeMap<u32, Mes
                                 DVec3::new(a.distance(b) / 2.0, deep / 2.0, WIDE / 2.0)
                             };
                             let middle = (a + b) / 2.0 - DVec3::Y * (deep / 2.0);
-                            kit::cuboid(out.entry(r.storey).or_default(), middle, half);
+                            let beams: &mut Mesh = out.entry(r.storey).or_default();
+                            if form.is_life() {
+                                kit::cuboid(beams, middle, half);
+                            } else {
+                                b::timber(beams, middle, half, form);
+                            }
                         }
                     }
                     _ => {}

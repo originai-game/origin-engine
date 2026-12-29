@@ -22,6 +22,7 @@ fn a_landing_before_a_door_is_as_wide_clear_as_the_steps_straight_out() {
             .map(DVec2::from_array)
             .to_vec(),
         seed: 1,
+        form: og_core::form::Form::LIFE,
         ground: Some(Ground {
             spacing: DVec2::ONE,
             start: DVec2::splat(-10.0),

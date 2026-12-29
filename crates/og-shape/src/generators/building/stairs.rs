@@ -533,7 +533,7 @@ pub(super) fn straight_steps(acc: &mut Acc, fl: &Straight) {
         for d in [[0.0, string], [fl.width - string, fl.width]] {
             trim::pitched_block(
                 acc,
-                "stairs",
+                Some("stairs"),
                 fl.a,
                 fl.e,
                 fl.side,
@@ -621,7 +621,7 @@ pub(super) fn straight_trim(acc: &mut Acc, fl: &Straight, room: &[DVec2]) {
         let high = fl.floor + fl.rise + RAIL;
         trim::pitched_block(
             acc,
-            "rail",
+            Some("rail"),
             fl.a,
             fl.e,
             fl.side,

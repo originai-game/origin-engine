@@ -20,6 +20,7 @@
 //! `<asset>#instances`, drawn and collided per kind as a scatter's.
 
 use glam::{DQuat, DVec2, Vec3};
+use og_core::form::Form;
 use og_core::hash::splitmix64;
 use og_render_data::instances::{Instance, InstanceSet};
 use og_shape::generators::Mesh;
@@ -145,15 +146,16 @@ pub(crate) struct Rule {
 }
 
 impl Rule {
-    /// The rule a `file.buildings` declares.
-    fn of(r: &BuildingsRule) -> Result<Rule, String> {
+    /// The rule a `file.buildings` declares, its building in the look's `form`.
+    fn of(r: &BuildingsRule, form: Form) -> Result<Rule, String> {
+        let building = og_generation::building_of(&r.building.0)?;
         Ok(Rule {
             weight: r.weight.unwrap_or(1.0),
             area: r.area,
             frontage: r.frontage,
             slope: r.slope,
             setback: r.setback,
-            building: og_generation::building_of(&r.building.0)?,
+            building: b::Building { form, ..building },
         })
     }
 
@@ -762,6 +764,7 @@ fn make(
     graph: &Graph,
     libraries: &BTreeMap<String, (Vec<parse::Material>, std::path::PathBuf)>,
     generated: &BTreeMap<std::path::PathBuf, Vec<u8>>,
+    form: Form,
 ) -> Result<Made, String> {
     let input: BuildingsInput = s.input()?;
     let field = crate::cook::systems::terrain::get(s, &graph.outputs[&input.terrain.id].asset)?
@@ -782,7 +785,7 @@ fn make(
         .rules
         .iter()
         .enumerate()
-        .map(|(i, r)| Rule::of(r).map_err(|e| format!("rule {i}: {e}")))
+        .map(|(i, r)| Rule::of(r, form).map_err(|e| format!("rule {i}: {e}")))
         .collect::<Result<Vec<_>, _>>()?;
     let rules: Vec<(usize, &Rule)> = rules.iter().enumerate().collect();
     let mut warnings = Vec::new();
@@ -977,8 +980,9 @@ pub(crate) fn expand(
     sources: &mut Vec<Source>,
     graph: &Graph,
     consumed: &mut BTreeSet<String>,
+    form: Form,
 ) -> Result<(), String> {
-    let (libraries, generated) = super::libraries(sources)?;
+    let (libraries, generated) = super::libraries(sources, form)?;
     let mut extra = Vec::new();
     for s in sources.iter_mut() {
         if s.error.is_some()
@@ -989,7 +993,7 @@ pub(crate) fn expand(
         {
             continue;
         }
-        match make(s, graph, &libraries, &generated) {
+        match make(s, graph, &libraries, &generated, form) {
             Ok(m) => {
                 if let Ok(input) = s.input::<BuildingsInput>() {
                     consumed.insert(input.materials.id);

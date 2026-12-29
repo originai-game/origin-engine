@@ -453,7 +453,7 @@ impl Winding {
             let pitch = self.rise / run;
             trim::pitched_block(
                 acc,
-                "rail",
+                Some("rail"),
                 a,
                 e,
                 e.perp(),

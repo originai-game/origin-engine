@@ -50,5 +50,5 @@ pub(crate) fn image(path: &str, m: &Material) -> Option<Vec<u8>> {
     let map = Map::ALL
         .into_iter()
         .find(|map| uri(&m.name, *map) == path)?;
-    Some(surface::pack(None, desc, map))
+    Some(surface::pack(None, desc, m.form, map))
 }

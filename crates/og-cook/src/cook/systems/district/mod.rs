@@ -130,7 +130,7 @@ fn plan_check<'a>(
 ) {
     let checked = s
         .input()
-        .and_then(crate::cook::materials::declaration)
+        .and_then(|input| crate::cook::materials::declaration(input, og_core::form::Form::LIFE))
         .map(|_| ());
     if let Err(e) = checked {
         state.early_errors.push((s.rel.clone(), s.kind.name, e));
@@ -145,8 +145,12 @@ pub(crate) type Libraries = (
 );
 
 /// Every material library among `sources` (its materials and the assets
-/// root its maps are under), and the images generated for them by path.
-pub(crate) fn libraries(sources: &[Source]) -> Result<Libraries, String> {
+/// root its maps are under), its own maps made in the look's `form`, and the
+/// images generated for them by path.
+pub(crate) fn libraries(
+    sources: &[Source],
+    form: og_core::form::Form,
+) -> Result<Libraries, String> {
     let libraries: BTreeMap<_, _> = sources
         .iter()
         .filter(|s| s.kind == &MATERIALS)
@@ -154,7 +158,7 @@ pub(crate) fn libraries(sources: &[Source]) -> Result<Libraries, String> {
             Ok((
                 s.rel.clone(),
                 (
-                    crate::cook::materials::declaration(s.input()?)?,
+                    crate::cook::materials::declaration(s.input()?, form)?,
                     assets_root(s),
                 ),
             ))
@@ -195,7 +199,7 @@ pub(crate) fn library_images(
         {
             let asset = format!("assets/{path}");
             use crate::cook::materials::{pattern, plaster};
-            let made = pattern::image(path, m).or_else(|| plaster::image(path, m.tile));
+            let made = pattern::image(path, m).or_else(|| plaster::image(path, m.tile, m.form));
             let bytes = if let Some(bytes) = made {
                 bytes
             } else if let Some(bytes) = generated.get(&module.join(&asset)) {
@@ -301,7 +305,7 @@ pub(crate) fn expand(
     form: og_core::form::Form,
 ) -> Result<(), String> {
     let packed = std::sync::Arc::new(records.packed()?);
-    let (libraries, generated) = libraries(sources)?;
+    let (libraries, generated) = libraries(sources, form)?;
     let located = |rel: &str, e: String| {
         let content = &declarations[rel];
         crate::cook::source_content::diagnostic(content.source(), &content.entry().file, "", e)
@@ -314,7 +318,10 @@ pub(crate) fn expand(
         if s.kind != &DISTRICT || s.error.is_some() {
             continue;
         }
-        let d = parse::district(s.input()?).map_err(|e| located(&s.rel, e))?;
+        let mut d = parse::district(s.input()?).map_err(|e| located(&s.rel, e))?;
+        for r in &mut d.buildings.rules {
+            r.rule.building.form = form;
+        }
         let plan = build::plan(&d).map_err(|e| located(&s.rel, e))?;
         if let Some(on) = &d.terrain {
             if !terrains.contains_key(&on.id) {
@@ -382,12 +389,12 @@ pub(crate) fn expand(
                     (materials, module.as_path())
                 }
                 None => {
-                    own = place::materials()?;
+                    own = place::materials(form)?;
                     (&own, root)
                 }
             };
             let images = library_images(&s.rel, materials, module, &generated)?;
-            Ok((place::build(&s.rel, &d, materials)?, images))
+            Ok((place::build(&s.rel, &d, materials, form)?, images))
         })()
         .map_err(|e: String| located(&s.rel, e))?;
         let mut doc = scene::Document::scene(out.scene);
