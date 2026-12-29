@@ -347,11 +347,10 @@ impl FrameGraph {
         self.epoch = self.epoch.wrapping_add(1);
         let epoch = self.epoch;
         let same_cfg = self.cfg.as_ref() == Some(cfg);
+        let post_key = [post.sight.generation, post.line_colors.generation];
         let same_inputs = same_cfg
             && self.layout_key.as_ref().is_some_and(|k| {
-                k.lut_key == lut.0
-                    && k.stylise_key == stylise.3
-                    && k.sight_key == post.sight.generation
+                k.lut_key == lut.0 && k.stylise_key == stylise.3 && k.post_key == post_key
             });
         if self.plan.is_some() && same_inputs && passes == self.passes {
             let cutoff = epoch.saturating_sub(POOL_KEEP_FRAMES);
@@ -413,8 +412,7 @@ impl FrameGraph {
         };
         self.order = order;
 
-        let layout_key =
-            TransientLayoutKey::from_plan(&passes, &plan, lut.0, stylise.3, post.sight.generation);
+        let layout_key = TransientLayoutKey::from_plan(&passes, &plan, lut.0, stylise.3, post_key);
 
         let mut taken = vec![false; self.pool.len()];
         let mut slot_views = Vec::with_capacity(plan.physical().len());

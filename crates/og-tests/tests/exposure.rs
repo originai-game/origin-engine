@@ -7,8 +7,8 @@
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{
     AgxLook, Background, Beam, DepthBands, EffectMaterial, EffectMesh, Exposure, FogOfWar, FxLook,
-    LightDesc, OutlinePlace, RenderScene, RenderTarget, Renderer, RendererState, RgbaImage,
-    SightPlane, Tonemap,
+    LightDesc, MaterialHandle, Outline, OutlinePlace, RenderScene, RenderTarget, Renderer,
+    RendererState, RgbaImage, SightPlane, StandardMaterial, Tonemap,
 };
 use og_tests::contract::exposure::dim_light;
 use og_tests::registry;
@@ -355,6 +355,74 @@ fn what_covers_the_scene_is_alike_by_day_and_at_night_and_is_not_metered() {
         open > 10.0 && (open - fogged).abs() < 3.0,
         "the seen ground: {open} without a fog, {fogged} with one"
     );
+}
+
+/// An outline is drawn in the very colour it was given, whoever gives it (the
+/// style, a material of its own, the scene) and wherever its line lies: a dark
+/// ink keeps its hue, and no two inks run into one.
+#[test]
+#[ignore = "requires GPU"]
+fn an_outline_keeps_the_colour_it_was_given() {
+    // #141028, and an ink a step of 8 bits from it, in linear light.
+    let srgb = |hex: [u8; 3]| {
+        hex.map(|v| {
+            let v = f32::from(v) / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    };
+    let (ink, near) = ([20u8, 16, 40], [20u8, 17, 44]);
+    for place in [OutlinePlace::Inside, OutlinePlace::Outside] {
+        for by in ["style", "materials", "scene"] {
+            let mut s = scene(4.0);
+            s.look.post.bloom = None;
+            s.look.post.tonemap = Tonemap::None;
+            s.look.post.vignette = None;
+            s.frame.camera.exposure = Exposure::Manual { ev: 0.0 };
+            s.look.stylise.material.outline_place = place;
+            let mut inks = vec![ink];
+            match by {
+                "style" => {
+                    s.look.stylise.material.outline_color = srgb(ink);
+                    s.look.stylise.material.outline_width = 4.0;
+                }
+                "materials" => {
+                    // The ground is material 0, the spheres' 1 and the blocks' 2.
+                    inks.push(near);
+                    for (i, c) in [(1, ink), (2, near)] {
+                        let m = StandardMaterial {
+                            outlineColor: Vec3::from(srgb(c)),
+                            outlineWidth: 4.0,
+                            ..Default::default()
+                        };
+                        assert!(s.set_standard_material(MaterialHandle::from_index(i), m));
+                    }
+                }
+                _ => {
+                    let [r, g, b] = srgb(ink);
+                    s.look.post.outline = Some(Outline {
+                        color: [r, g, b, 1.0],
+                        width: 4.0,
+                        ..Default::default()
+                    });
+                }
+            }
+            let img = run_as_is(&mut renderer(), &mut s, 0, 2);
+            for ink in inks {
+                let n = img
+                    .pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|p| p[..3] == ink)
+                    .count();
+                assert!(n > 40, "{place:?} by the {by}: {n} pixels of {ink:?}");
+            }
+        }
+    }
 }
 
 /// A game may set AgX's contrast without exposing its frames again: middle

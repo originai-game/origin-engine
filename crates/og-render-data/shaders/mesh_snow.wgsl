@@ -226,7 +226,7 @@ fn depth_snow(in: SnowOut) -> PrepassTargets {
   o.gbuffer = vec4f(oct_encode(finish.n), md.xy);
   o.motion_depth = md.z;
   o.depth = vec4f(view_depth_of(p), reflectivity_bits(finish.roughness, 0.0), 0.0, 1.0);
-  o.outline = outline_bytes(vec3f(0.0), 0.0, 0u, true);
+  o.outline = outline_bytes(0u, 0.0, 0u, true);
   return o;
 }
 

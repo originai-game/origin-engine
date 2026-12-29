@@ -18,6 +18,7 @@ pub(crate) mod glass;
 mod graph;
 pub(crate) mod incident;
 pub(crate) mod lens_rain;
+pub(crate) mod line_colors;
 mod passes;
 pub(crate) mod plan;
 pub(crate) mod post_custom;
@@ -668,6 +669,8 @@ pub(crate) struct PostPasses {
     pub(crate) black: wgpu::TextureView,
     /// The fog of war's cells (`sight.rs`).
     pub(crate) sight: sight::SightTexture,
+    /// The outlines' colours (`line_colors.rs`).
+    pub(crate) line_colors: line_colors::LineColors,
     /// The identity 32³ grading LUT (bound when no grading is set).
     pub identity_lut: wgpu::TextureView,
     /// The table the tonemap samples while [`crate::ColorAdjust`] is on:

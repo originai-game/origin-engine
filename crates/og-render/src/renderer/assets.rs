@@ -894,6 +894,7 @@ impl Renderer {
                 features: crate::pipeline_features::Features::of_material(material),
                 outline: material.outlineWidth > 0.0,
                 outline_width: material.outlineWidth.clamp(0.0, 31.0),
+                outline_color: material.outlineColor.to_array(),
                 shader: hooked.map(|h| h.0.index()),
                 // An array-map instance's transform carries its layer: the
                 // occluder depth pass reads transforms as they are.
@@ -968,6 +969,12 @@ impl Renderer {
             self.rw.cache.material_features = features;
             self.rw.cache.any_effects = any_effects;
             self.rw.cache.any_wire = any_wire;
+            self.post.line_colors.update(
+                &self.device,
+                &self.queue,
+                self.rw.cache.material_style.outline_color,
+                self.rw.cache.materials.iter().map(|m| m.outline_color),
+            );
             if self
                 .info
                 .caps

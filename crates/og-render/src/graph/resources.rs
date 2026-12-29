@@ -382,7 +382,8 @@ pub struct TransientLayoutKey {
     pub transient_passes: Vec<FramePass>,
     pub lut_key: Option<(u64, usize)>,
     pub stylise_key: u64,
-    pub sight_key: u64,
+    /// The remakes of the post passes' own textures: the fog of war's, the line colours'.
+    pub post_key: [u64; 2],
 }
 
 impl TransientLayoutKey {
@@ -394,7 +395,7 @@ impl TransientLayoutKey {
         plan: &GraphPlan,
         lut_key: Option<(u64, usize)>,
         stylise_key: u64,
-        sight_key: u64,
+        post_key: [u64; 2],
     ) -> Self {
         let transient_passes = plan
             .order()
@@ -408,7 +409,7 @@ impl TransientLayoutKey {
             transient_passes,
             lut_key,
             stylise_key,
-            sight_key,
+            post_key,
         }
     }
 }

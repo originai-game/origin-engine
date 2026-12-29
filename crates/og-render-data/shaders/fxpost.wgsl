@@ -562,7 +562,7 @@ fn fs_outline(in: VsOut) -> @location(0) vec4<f32> {
 //
 // The field (Rgba32Float, outline-jfa.a/b): x the offset to the nearest
 // seed, packed ((dx + 64) + 128 (dy + 64)), -1 none; y the seed's line,
-// its colour and clump bit in the low 16 bits and its width in eighths of a pixel
+// its row and clump bit in the low 16 bits and its width in eighths of a pixel
 // above them; z the seed's depth; w the pixel's own depth (carried along).
 
 fn jfa_pack(o: vec2<i32>) -> f32 {
@@ -593,8 +593,7 @@ fn fs_outline_seed(in: VsOut) -> @location(0) vec4<f32> {
   var packed = (id.x << 8u) | id.y;
   if (width <= 0.0) {
     width = fxp.outline.x;
-    let c = vec3<u32>(round(clamp(fxp.outline_color.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * 31.0));
-    packed = (c.r << 11u) | (c.g << 6u) | c.b;
+    packed = 0u;
   }
   if (width <= 0.0) { return none; }
   let clump = line_clump(packed);
@@ -697,10 +696,13 @@ fn surface_ahead(d0: f32, back: f32) -> f32 {
   return select(d0 * 2.0, clamp(1.0 / inv, d0, d0 * 2.0), inv > 0.5 / d0);
 }
 
-// A line's colour from its 16 bits (lighting.wgsl outline_bytes: 5:5:5,
-// the clump bit between green and blue).
+// A line's colour from its 16 bits (lighting.wgsl outline_bytes: its row,
+// the clump bit in it): the scene's, or the table's (post/line_colors.rs,
+// 256 rows to a line of texels), in the depth pyramid's slot.
 fn line_color(packed: u32) -> vec3<f32> {
-  return vec3<f32>(f32((packed >> 11u) & 31u), f32((packed >> 6u) & 31u), f32(packed & 31u)) / 31.0;
+  let row = ((packed >> 6u) << 5u) | (packed & 31u);
+  if (row == 0u) { return fxp.outline_color.rgb; }
+  return textureLoad(tex_depth_mips, vec2<u32>(row & 255u, row >> 8u), 0).rgb;
 }
 
 // A drawn colour (a line's, a depth band's, the fog of war's) as the HDR target holds it. It is ink, not light: what the

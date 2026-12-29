@@ -34,7 +34,8 @@ impl BindCx<'_> {
         )
     }
 
-    /// An effect group with full-res depth `d` and half..sixteenth pyramid `d_mips`.
+    /// An effect group with full-res depth `d` and half..sixteenth pyramid `d_mips`
+    /// (the outlines' colours, for them).
     pub fn fx_ao(
         &self,
         a: &wgpu::TextureView,

@@ -11,7 +11,7 @@ struct MaterialFactors {
   rim: vec4<f32>,         // rgb: rim colour, w: dissolve amount
   flash: vec4<f32>,       // rgb: flash colour, w: dissolve edge width
   dissolve: vec4<f32>,    // rgb: dissolve edge colour, w: noise scale (<0: the dissolve map, minus its repeat)
-  outline: vec4<f32>,     // rgb: outline colour, w: outline width (px)
+  outline: vec4<f32>,     // x: its line's row in the line colours (lighting.wgsl outline_bytes), w: outline width (px)
   coat: vec4<f32>,        // x: clearcoat (0 none), y: clearcoat roughness, z: leaf translucency, w: optical depth scale
   grime: vec4<f32>,       // rgb: dirt colour, w: cover
   variation: vec4<f32>,   // x: grime fade height (m), y: dry stains and twice the 64ths of the scuffs, z: stochastic tiling, w: the light its shadow lets through (transmission)

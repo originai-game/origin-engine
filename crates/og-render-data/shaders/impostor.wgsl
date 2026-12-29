@@ -538,7 +538,7 @@ fn imp_prepass(in: ImpostorOut, behind: bool) -> ImpostorPrepass {
   if ((u32(material.flags.w) & 8u) == 0u) {
     width = style_line_width(width, surface.world, true);
   }
-  o.outline = outline_bytes(material.outline.rgb, width, in.object, true);
+  o.outline = outline_bytes(u32(material.outline.x), width, in.object, true);
   o.frag_depth = imp_depth(surface.world);
   return o;
 }
