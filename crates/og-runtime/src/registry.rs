@@ -37,6 +37,7 @@ pub(crate) struct Modules {
     pub particles: particles::ModuleState,
     pub vfx: vfx::ModuleState,
     pub timeline: timeline::ModuleState,
+    pub town: crate::bind::town::ModuleState,
     pub traffic: crate::bind::traffic::ModuleState,
     pub terrain: terrain::ModuleState,
     pub video: video::ModuleState,
@@ -593,6 +594,20 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: crate::bind::season::STATE,
         enable: |w, _| crate::bind::season::enable(w),
     },
+    // A town's people; og.residents leads them and og.residents.look draws
+    // them.
+    Lazy {
+        name: crate::bind::town::RESIDENT,
+        enable: |w, _| crate::bind::town::enable(w, crate::bind::town::RESIDENT),
+    },
+    Lazy {
+        name: crate::bind::town::DANGER,
+        enable: |w, _| crate::bind::town::enable(w, crate::bind::town::DANGER),
+    },
+    Lazy {
+        name: crate::bind::town::LOOK,
+        enable: |w, _| crate::bind::town::enable_look(w),
+    },
     // Cars on their lanes; og.traffic drives them.
     Lazy {
         name: crate::bind::traffic::DRIVER,
@@ -931,6 +946,10 @@ pub(crate) const NEEDS: &[(&[&str], &[&str])] = &[
     (&crate::bind::flow::RECORDS, &[crate::bind::video::PLAYER]),
     (&["og.Sea", "og.TerrainWater"], &["og.Terrain"]),
     (
+        &[crate::bind::town::LOOK],
+        &[crate::bind::town::RESIDENT, "og.CrowdAnimation"],
+    ),
+    (
         &crate::bind::bounds::RECORDS,
         &[crate::bind::bounds::BOUNDS],
     ),
@@ -1085,9 +1104,13 @@ pub(crate) const MIDDLE: &[MountFn] = &[
     |w, a| video::install(w, a.mount, a.layouts),
     |w, a| crate::bind::weather::install(w, a.layouts),
     |w, a| crate::bind::season::install(w, a.layouts),
+    // Where a town's people want to be, before they are walked there.
+    |w, a| crate::bind::town::install(w, a.mount),
     // Solve foot anchors and sockets against the agent's final root, not
     // the position it occupied before this tick's navigation step.
     |w, a| agents::mount_nav(w, a.mount, a.profile, a.physics),
+    // How they are drawn, before og-anim poses those who are near.
+    |w, a| crate::bind::town::install_look(w, a.mount),
     // After the walkers moved, so a car stops for where they are.
     |w, a| crate::bind::traffic::install(w, a.mount, a.physics),
 ];

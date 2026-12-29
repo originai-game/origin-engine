@@ -186,6 +186,33 @@ fn build(
     Ok(info)
 }
 
+/// The rows of the table at `path`, loaded now unless it is, by their handles.
+pub(crate) fn typed_rows<T: wire::FromPacked + Default>(
+    eng: &Engine,
+    path: &str,
+    schema: &str,
+) -> Result<Vec<(u64, T)>, String> {
+    let id = asset_id(path);
+    if !eng.modules.table.0.borrow().by_path.contains_key(&id) {
+        og_table_load(eng.id, path.into(), schema.into())?;
+    }
+    let layout = component(eng, schema)?;
+    let tb = eng.modules.table.0.borrow();
+    let t = &tb.by_path[&id];
+    if t.schema != layout.schema {
+        return Err(format!(
+            "the table {id} holds {} rows, not {schema}",
+            t.schema
+        ));
+    }
+    (t.rows.iter())
+        .map(|r| {
+            let bytes = layout.encode(None, Some(&r.wire.to_json()))?;
+            Ok((r.handle, layout.read::<T>(&bytes)?))
+        })
+        .collect()
+}
+
 /// Resolves a cooked `TableRow` content binding for a scene or prefab,
 /// auto-loading the table once by its declared component schema if it has not
 /// been loaded yet, and verifying the referenced row exists.

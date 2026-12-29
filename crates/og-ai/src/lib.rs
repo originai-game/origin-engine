@@ -16,6 +16,7 @@
 
 pub mod decide;
 pub mod nav;
+pub mod residents;
 pub mod sense;
 pub mod steer;
 pub mod system;

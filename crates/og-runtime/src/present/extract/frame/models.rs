@@ -46,6 +46,8 @@ pub(super) fn models(
     // GPU crowds (og.CrowdAnimation): the world's time of this frame,
     // between ticks on a frame drawn between them.
     let crowds = super::fx::crowds(world, rs);
+    #[cfg(not(feature = "publish"))]
+    let led = crate::bind::town::led(world);
     let crowd_time = |alpha: Option<f32>| {
         let t = world.time();
         let ticks = match alpha {
@@ -581,21 +583,30 @@ pub(super) fn models(
                 });
                 continue;
             }
+            // One of a crowd og.anim poses for now (og.ResidentLook's near
+            // people) keeps the height, the build and the shade it has there.
+            let (mut body, mut own_look) = (m, look);
+            if posed.contains(&e)
+                && let Some(c) = crowds.get(&e).filter(|c| c.made.is_none())
+            {
+                body *= Mat4::from_scale(c.own.scale);
+                own_look.fx.tint *= c.own.tint;
+            }
             if posed.contains(&e)
                 && super::fx::posed_model(
                     world,
                     rs,
                     e,
                     asset,
-                    m,
+                    body,
                     h.blend_alpha(e),
                     &parts,
-                    look,
+                    own_look,
                     keys,
                 )
             {
                 #[cfg(not(feature = "publish"))]
-                if crowds.contains_key(&e) {
+                if crowds.contains_key(&e) && !led.contains(&e) {
                     rs.notes.push(format!(
                         "og.CrowdAnimation on {} is not drawn: the entity has an og.Skeleton, so og.anim poses it (its rest pose without a player or graph); remove og.Skeleton to draw the crowd clip, or og.CrowdAnimation to keep og.anim",
                         og_ecs::Entity::from_bits(e),

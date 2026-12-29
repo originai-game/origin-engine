@@ -361,6 +361,7 @@ fn runtime_handle(column: &str) -> bool {
             | "RenderTarget"
             | "Path"
             | "Roads"
+            | "Town"
             | "Tween"
             | "SharedState"
             | "Simulation"
