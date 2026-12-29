@@ -471,8 +471,16 @@ impl Renderer {
             &probe_positions,
             &face_lights,
         );
+        self.aerial.prepare_mirror(
+            &self.device,
+            &self.shared.frame_layout,
+            aerial_volume && self.samples == 1 && !reflections.is_empty(),
+        );
         for (k, (_, mirrored, f, view_proj, size)) in reflections.iter().enumerate() {
             let mut u = uniform;
+            if self.aerial.mirror_active {
+                u.aerial[0] = 2.0;
+            }
             u.params[3] = size.1 as f32;
             u.view_proj = view_proj.to_cols_array_2d();
             // The sky's view rays: the mirrored camera's own projection

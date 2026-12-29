@@ -59,3 +59,18 @@ fn fs_aerial(in: AirOut) -> @location(0) vec4<f32> {
   let o = media_between(FogRay(frame.view_pos.xyz, dir, t), volume_end(dir), 1.0, air_at(uv, t));
   return finite_half(vec4<f32>(exposed(o.light), o.through.x));
 }
+
+// The mirror's reversed depth uses the water's oblique clip plane. Solve
+// clip.z = depth * clip.w along the sky ray, not the main camera's ray.
+@fragment
+fn fs_mirror_air(in: AirOut) -> @location(0) vec4f {
+  let depth = textureLoad(air_depth, vec2i(in.pos.xy), 0).r;
+  if (depth <= 0.0 || depth >= 1.0) { discard; }
+  let dir = air_ray(in.pos.xy / vec2f(textureDimensions(air_depth)));
+  let eye = frame.view_proj * vec4f(frame.view_pos.xyz, 1.0);
+  let step = frame.view_proj * vec4f(dir, 0.0);
+  let t = (eye.z - depth * eye.w) / max(depth * step.w - step.z, 1e-9);
+  let p = frame.view_pos.xyz + t * dir;
+  let o = media_between(fog_ray(p), 0.0, 1.0, air_to(p));
+  return finite_half(vec4f(exposed(o.light), o.through.x));
+}
