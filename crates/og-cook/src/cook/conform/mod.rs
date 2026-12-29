@@ -145,8 +145,16 @@ pub fn model_roles(root: &Path) -> Result<BTreeMap<String, ModelRole>, String> {
     let index = super::source_index::Index::open(root, &project).map_err(|e| e.to_string())?;
     super::imports::prepare(root, &project, &index, &mut sources, &mut BTreeMap::new())
         .map_err(|e| e.to_string())?;
-    super::pipeline::author::models(root, &project, &index, &mut sources, &mut BTreeMap::new())
-        .map_err(|e| e.to_string())?;
+    // What a model is does not depend on the look's shapes.
+    super::pipeline::author::models(
+        root,
+        &project,
+        &index,
+        &mut sources,
+        &mut BTreeMap::new(),
+        &og_core::form::Form::LIFE,
+    )
+    .map_err(|e| e.to_string())?;
     let mut out = BTreeMap::new();
     for s in sources
         .iter()

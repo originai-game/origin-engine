@@ -137,6 +137,7 @@ pub struct PlantModel {
 /// sections and sides.
 pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
     p.check()?;
+    let p = &p.styled();
     let topo = skeleton::check(p)?;
     let sk = grow::grow(p, &topo)?;
     if p.botanical {
@@ -165,7 +166,18 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
     let mut grown = PlantMesh::default();
     let spans = leaves::grow_leaves(&mut grown, p, &sk, leaves::Detail::Full);
     let deepest = sk.limbs.iter().map(|l| l.level).max().unwrap_or(0);
+    // A style's crown is leaf-cluster cards however near; a palm's or a
+    // flower's few leaves are its outline, and stay leaves.
+    let mut drawn = (!p.form.is_life()
+        && p.canopy == Canopy::Leaves
+        && p.growth != Growth::Rosette
+        && sk.envelope.is_some())
+    .then(|| clusters::cards(&sk, &spans, &grown.leaves, p))
+    .flatten();
     let mut full = match p.canopy {
+        _ if drawn.is_some() => {
+            levels::wood_of(&sk, &p.bark, |l| l.level < deepest.max(1), 2, 0.75 * detail)
+        }
         Canopy::Leaves => levels::wood_of(&sk, &p.bark, |_| true, stride, detail),
         Canopy::Masses => levels::wood_of(
             &sk,
@@ -176,13 +188,17 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
         ),
     };
     match p.canopy {
+        _ if drawn.is_some() => {
+            let near = &mut drawn.as_mut().expect("checked").near;
+            full.take_leaves(std::mem::take(near));
+        }
         Canopy::Leaves => full.take_leaves(grown.clone()),
         Canopy::Masses => {
             let count = (sk.leaves.len() / 300).clamp(3, 20);
             full.take_leaves(masses::masses(&sk, &spans.leaves, &grown.leaves, count, 40));
         }
     }
-    let (mut levels, atlas) = levels::chain(p, &sk, &full, &grown.leaves, &spans);
+    let (mut levels, atlas) = levels::chain(p, &sk, &full, &grown.leaves, &spans, drawn);
     if let Some(tint) = wood::moss_tint(p) {
         for m in std::iter::once(&mut full).chain(&mut levels) {
             wood::moss(p, tint, &mut m.wood);
