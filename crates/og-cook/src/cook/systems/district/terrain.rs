@@ -11,6 +11,8 @@ use og_shape::generators::{
     layout::{Layout, Poly},
 };
 
+use crate::format::{self, CookedWorldSemantics, WorldRoadRow, WorldRoadStationRow};
+
 use super::{build, parse::District, parse::OnTerrain};
 pub(crate) use crate::cook::systems::terrain::Relief;
 
@@ -83,6 +85,65 @@ pub(super) fn roadway(d: &District, plan: &Layout) -> Vec<Vec<DVec2>> {
         })
         .map(|p| p.points)
         .collect()
+}
+
+/// Streets as they are driven: each its roadway's width and its centre line
+/// on the ground.
+pub(super) type Lines = Vec<(f32, Vec<[f32; 3]>)>;
+
+/// The streets of `plan` with a roadway, as they lie on `relief`.
+pub(super) fn lines(plan: &Layout, relief: Option<&Relief>) -> Lines {
+    let on = |p: DVec2| {
+        [
+            p.x as f32,
+            relief.map_or(0.0, |r| r.at(p)) as f32,
+            p.y as f32,
+        ]
+    };
+    (plan.streets.iter())
+        .filter(|s| s.width > 0.0)
+        .map(|s| {
+            let mut line = vec![on(s.points[0])];
+            for w in s.points.windows(2) {
+                // Over a relief, a point every sample of its ground.
+                let each = relief.map_or(f64::INFINITY, |r| r.spacing().max(1.0));
+                let n = (w[0].distance(w[1]) / each).ceil().max(1.0) as u32;
+                line.extend((1..=n).map(|i| on(w[0].lerp(w[1], f64::from(i) / f64::from(n)))));
+            }
+            (s.width as f32, line)
+        })
+        .collect()
+}
+
+/// `lines` as the roads of an og.WorldSemantics.
+pub(super) fn semantics(lines: &Lines) -> CookedWorldSemantics {
+    let mut out = CookedWorldSemantics::default();
+    for (id, (width, line)) in (0..).zip(lines) {
+        let first = out.road_stations.len() as u32;
+        let mut distance = 0.0;
+        for (i, p) in line.iter().enumerate() {
+            if i > 0 {
+                distance += glam::Vec3::from(line[i - 1]).distance((*p).into());
+            }
+            out.road_stations.push(WorldRoadStationRow {
+                x: p[0],
+                y: p[1],
+                z: p[2],
+                distance,
+                crossing: format::crossing_kind::GROUND,
+            });
+        }
+        out.roads.push(WorldRoadRow {
+            id,
+            from_site: format::NONE,
+            to_site: format::NONE,
+            station_first: first,
+            station_count: line.len() as u32,
+            width: *width,
+            flags: format::road_flag::PAVED,
+        });
+    }
+    out
 }
 
 /// The district's streets on terrain `on`: each street of its plan with a

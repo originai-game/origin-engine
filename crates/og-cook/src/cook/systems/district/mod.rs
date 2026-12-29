@@ -58,8 +58,47 @@ pub(crate) static MATERIALS: KindDef = KindDef {
     plan: plan_check,
 };
 
+/// A district's streets, for what drives along them.
+static STREETS: KindDef = KindDef {
+    name: "streets",
+    extensions: &[],
+    by_content: false,
+    streams: false,
+    plan: plan_streets,
+};
+
 /// The kinds this module cooks.
-pub(crate) static KINDS: &[&KindDef] = &[&DISTRICT, &MATERIALS];
+pub(crate) static KINDS: &[&KindDef] = &[&DISTRICT, &MATERIALS, &STREETS];
+
+fn plan_streets<'a>(
+    _: &Cx<'a>,
+    _: &mut PlanState,
+    s: &'a Source,
+    hash: [u8; 8],
+    outs: &mut Vec<Out<'a>>,
+) {
+    outs.push((
+        s.rel.clone(),
+        format::WorldSemantics::NAME,
+        stamp(&[Area::Terrain], &[b"streets", &hash]),
+        Box::new(StreetsJob(s)),
+    ));
+}
+
+/// A district's `#semantics`: its streets as a terrain's has its roads.
+struct StreetsJob<'a>(&'a Source);
+
+impl Job for StreetsJob<'_> {
+    fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
+        let streets: terrain::Lines =
+            serde_json::from_slice(&self.0.bytes).map_err(|e| CookError(e.to_string()))?;
+        Ok((terrain::semantics(&streets).to_blob(p.stamp), Vec::new()))
+    }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, false)
+    }
+}
 
 fn plan_nothing<'a>(
     _: &Cx<'a>,
@@ -244,6 +283,15 @@ pub(crate) fn expand(
             );
             source.scene = Some(std::sync::Arc::new(doc));
             extra.push(source);
+        }
+        let relief = d.terrain.as_ref().map(|on| &reliefs[&on.id]);
+        let lines = terrain::lines(&plan, relief);
+        if !lines.is_empty() {
+            extra.push(made(
+                format::world_semantics_id(&s.rel),
+                &STREETS,
+                serde_json::to_vec(&lines).map_err(|e| e.to_string())?,
+            ));
         }
         let images: std::collections::BTreeMap<String, std::sync::Arc<[u8]>> =
             images.into_iter().map(|(k, v)| (k, v.into())).collect();
