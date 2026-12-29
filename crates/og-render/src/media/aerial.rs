@@ -33,7 +33,10 @@
 //!
 //! What the volume holds per texel is the same march at the column's
 //! direction and the slice's distance; it is filled every frame (the camera
-//! and the sun move it), at about a thousandth of the frame's pixels.
+//! and the sun move it), at about a thousandth of the frame's pixels. It
+//! alone knows of roofs: with the eye under one, the air round it takes as
+//! much light as the irradiance field sees of the sky there. A surface that
+//! marches its own air takes it as in the open.
 //!
 //! The sun lights the air as the clouds over it let it through (their
 //! shadow, frame.wgsl `cloud_shadow`, at each sample of the march), so the
@@ -90,8 +93,9 @@ pub(crate) fn source() -> String {
 
 /// The volume, its passes and their bindings.
 pub(crate) struct Aerial {
-    /// The fill's group 0 (the frame uniform and the clouds' shadow, as the
-    /// compute stage sees them) and group 1 (the volume it writes).
+    /// The fill's group 0 (the frame uniform, the irradiance field and the
+    /// clouds' shadow, as the compute stage sees them) and group 1 (the
+    /// volume it writes).
     fill_frame_layout: wgpu::BindGroupLayout,
     fill_layout: wgpu::BindGroupLayout,
     apply_layout: wgpu::BindGroupLayout,
@@ -108,11 +112,15 @@ pub(crate) struct Aerial {
         Option<super::volumetric::Apply>,
     )>,
     volume: Option<Volume>,
-    /// The fill's group 0, made again when the clouds' shadow is.
-    fill_frame_cache: crate::gpu::bind_cache::SingleBindCache<wgpu::TextureView>,
+    /// The fill's group 0, made again when the clouds' shadow or the field is.
+    fill_frame_cache: crate::gpu::bind_cache::SingleBindCache<FillKey>,
     /// The camera and each mirror keep their own depth binding.
     apply_cache: std::cell::RefCell<crate::gpu::bind_cache::BindCache<wgpu::TextureView>>,
 }
+
+/// The clouds' shadow and the irradiance field's moments, its buffer and the
+/// sampler its moments are read with.
+type FillKey = ([wgpu::TextureView; 2], wgpu::Buffer, wgpu::Sampler);
 
 struct Volume {
     view: wgpu::TextureView,
@@ -122,12 +130,13 @@ struct Volume {
 
 impl Aerial {
     pub(crate) fn new(device: &wgpu::Device) -> Aerial {
+        let compute = wgpu::ShaderStages::COMPUTE;
         let fill_frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("aerial fill frame"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::COMPUTE,
+                    visibility: compute,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -135,15 +144,33 @@ impl Aerial {
                     },
                     count: None,
                 },
+                // The irradiance field (gi_probes.wgsl).
+                crate::field_moments::layout_entry(4, compute),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: compute,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 8,
+                    visibility: compute,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
                 // The clouds' shadow (frame.wgsl `cloud_shadow`).
-                crate::clouds::CloudShadow::layout_entry(12, wgpu::ShaderStages::COMPUTE),
+                crate::clouds::CloudShadow::layout_entry(12, compute),
             ],
         });
         let fill_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("aerial fill"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 3,
-                visibility: wgpu::ShaderStages::COMPUTE,
+                visibility: compute,
                 ty: wgpu::BindingType::StorageTexture {
                     access: wgpu::StorageTextureAccess::WriteOnly,
                     format: AIR_FORMAT,
@@ -247,12 +274,16 @@ impl Aerial {
 
     /// Makes the apply pipelines for `samples` and the volume of `quality`'s
     /// slices, filled from the main camera's frame uniform `frame` under the
-    /// clouds' shadow `cloud_shadow`.
+    /// clouds' shadow `cloud_shadow`, with the irradiance field `ambient`.
     pub(crate) fn prepare(
         &mut self,
         device: &wgpu::Device,
         frame_layout: &wgpu::BindGroupLayout,
-        (frame, cloud_shadow): (&wgpu::Buffer, &wgpu::TextureView),
+        (frame, cloud_shadow, ambient): (
+            &wgpu::Buffer,
+            &wgpu::TextureView,
+            super::volumetric::FroxelAmbient<'_>,
+        ),
         quality: &RenderQuality,
         samples: u32,
     ) {
@@ -322,23 +353,39 @@ impl Aerial {
             });
         }
         let layout = &self.fill_frame_layout;
-        self.fill_frame_cache
-            .get_or_insert_with(cloud_shadow.clone(), || {
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("aerial fill frame"),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: frame.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 12,
-                            resource: wgpu::BindingResource::TextureView(cloud_shadow),
-                        },
-                    ],
-                })
-            });
+        let key = (
+            [cloud_shadow, ambient.moments].map(Clone::clone),
+            ambient.probes.clone(),
+            ambient.sampler.clone(),
+        );
+        self.fill_frame_cache.get_or_insert_with(key, || {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("aerial fill frame"),
+                layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: frame.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(ambient.moments),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: wgpu::BindingResource::Sampler(ambient.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 8,
+                        resource: ambient.probes.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 12,
+                        resource: wgpu::BindingResource::TextureView(cloud_shadow),
+                    },
+                ],
+            })
+        });
     }
 
     // Decide before writing the mirror's frame uniform, even if the pipeline

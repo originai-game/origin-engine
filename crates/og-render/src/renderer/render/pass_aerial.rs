@@ -36,7 +36,15 @@ impl Pass for AerialPass {
         r.aerial.prepare(
             &r.device,
             &r.shared.frame_layout,
-            (&r.lights.frame_buffer, &r.sky.cloud_shadow.view),
+            (
+                &r.lights.frame_buffer,
+                &r.sky.cloud_shadow.view,
+                crate::volumetric::FroxelAmbient {
+                    sampler: &r.lights.ibl.views().sampler,
+                    probes: &r.lights.field.buffer,
+                    moments: &r.lights.field.moments.view,
+                },
+            ),
             &scene.frame.quality,
             samples,
         );
