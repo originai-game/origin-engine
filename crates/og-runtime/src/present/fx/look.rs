@@ -16,32 +16,52 @@ pub(crate) fn unstyled(
         && surfaces.is_none_or(|m| *m == Default::default())
 }
 
-/// Whether the world is a 3D one nothing restyles: what the engine gives a
-/// lifelike world unasked keys on it.
-pub(crate) fn lifelike(
+/// Whether the frame is [`unstyled`], or drawn under og.MaterialStyle's toon:
+/// a drawn world is as alive as a photographed one.
+fn alive(restyled: Option<&record::Stylise>, surfaces: Option<&record::MaterialStyle>) -> bool {
+    unstyled(restyled, surfaces) || surfaces.is_some_and(|m| m.toon)
+}
+
+/// Whether the world is a 3D one whose styles are as `asked`.
+fn styled(
     eng: &crate::engine::Engine,
     r: &crate::bind::physics_ext::Reader<'_>,
+    asked: fn(Option<&record::Stylise>, Option<&record::MaterialStyle>) -> bool,
 ) -> Result<bool, String> {
     let st = eng.state.borrow();
     Ok(st.profile != og_physics::PROFILE_2D
-        && unstyled(
+        && asked(
             r.declared_resource(st.layouts.get("og.Stylise"))?.as_ref(),
             r.declared_resource(st.layouts.get("og.MaterialStyle"))?
                 .as_ref(),
         ))
 }
 
+/// Whether the world is a 3D one nothing restyles: what the engine gives a
+/// lifelike world unasked keys on it.
+pub(crate) fn lifelike(
+    eng: &crate::engine::Engine,
+    r: &crate::bind::physics_ext::Reader<'_>,
+) -> Result<bool, String> {
+    styled(eng, r, unstyled)
+}
+
+/// Whether the world is a 3D one, lifelike or toon: the air moves in both.
+pub(crate) fn natural(
+    eng: &crate::engine::Engine,
+    r: &crate::bind::physics_ext::Reader<'_>,
+) -> Result<bool, String> {
+    styled(eng, r, alive)
+}
+
 /// Settles [`FxState::lifelike`] and [`FxState::natural`] for this frame, before what is drawn asks it.
 pub(crate) fn settle_lifelike(world: &World, rs: &mut RenderState) {
     let layouts = &rs.draw.fx;
+    let restyled = read_resource::<record::Stylise>(world, layouts.stylise.as_ref());
     let surfaces = read_resource::<record::MaterialStyle>(world, layouts.material_style.as_ref());
-    rs.fx.lifelike = rs.fx.realistic
-        && unstyled(
-            read_resource::<record::Stylise>(world, layouts.stylise.as_ref()).as_ref(),
-            surfaces.as_ref(),
-        );
-    let toon = surfaces.is_some_and(|m| m.toon);
-    rs.fx.natural = rs.fx.lifelike || rs.fx.realistic && toon;
+    let (restyled, surfaces) = (restyled.as_ref(), surfaces.as_ref());
+    rs.fx.lifelike = rs.fx.realistic && unstyled(restyled, surfaces);
+    rs.fx.natural = rs.fx.realistic && alive(restyled, surfaces);
 }
 
 /// `PostEffects` and `Lighting2D` into the scene's post stack, shake and 2D lighting.
