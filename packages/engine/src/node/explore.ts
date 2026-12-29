@@ -59,6 +59,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createEngine, declaredGameExplore, fixedClock, type Engine, type GameToken } from "../runtime.ts";
 import { localPlatform } from "../platform-local.ts";
 import { readProject } from "./project.ts";
+import { MANIFEST_FILE } from "../bundle-manifest.ts";
 import { PLAYTEST_CLOCK, timeline, type At } from "../playtest.ts";
 import { og } from "../index.ts";
 
@@ -142,7 +143,7 @@ async function loadHost(host: string): Promise<void> {
     await loadWebHost(glue, readFileSync(join(dir, "origin-engine_bg.wasm")));
     installInflater(glue);
     installTranscoder(glue, undefined);
-    if (root && existsSync(join(root, "cooked", "manifest.ogb"))) {
+    if (root && existsSync(join(root, "cooked", MANIFEST_FILE))) {
       const fetched = await preloadBundle(glue, pathToFileURL(root).href, () => {});
       installFetcher(glue, fetched.integrity, fetched.integrityByDir);
     } else {
