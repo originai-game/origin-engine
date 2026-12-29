@@ -832,7 +832,7 @@ fn physical_alpha_mark(in: PhysicalOut) -> f32 {
   }
   let v = toward_eye(in.world_pos);
   let n_vertex = n;
-  let geo_n = normalize(n_vertex * material_face(hook_front));
+  let geo_n = normalize(n_vertex * style_face(material_face(hook_front), leaf_lit()));
   var base_sample = vec4<f32>(1.0);
   if ((mode & 64u) != 0u) {
     let base_uv_ref = material_uv(UV_MAP, uv);
@@ -913,7 +913,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   }
   let v = toward_eye(in.world_pos);
   let n_vertex = n;
-  let face = material_face(hook_front);
+  let face = style_face(material_face(hook_front), leaf_lit());
   let geo_n = safe_normalize(n_vertex * face, vec3<f32>(0.0, 1.0, 0.0));
   n = n * face;
   // The vertex tangent frame (pbr_fs.wgsl's), for the normal maps, the stretch and the iris.
