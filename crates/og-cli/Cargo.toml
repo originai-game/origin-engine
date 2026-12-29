@@ -43,6 +43,7 @@ og-input = { path = "../og-input" }
 og-i18n = { path = "../og-i18n" }
 og-core = { path = "../og-core", features = ["source"] }
 og-author = { path = "../og-author" }
+og-records = { path = "../og-records" }
 og-audio = { path = "../og-audio" }
 og-build-id = { path = "../og-build-id" }
 og-cook = { path = "../og-cook" }

@@ -306,7 +306,10 @@ fn validate_tables(
         let Some(record_name) = value.get("record").and_then(|v| v.as_str()) else {
             continue;
         };
-        let Some(decl) = records.declarations.get(record_name) else {
+        let declared = records.declarations.get(record_name);
+        // The engine's own records (og.Spot) are declared in no schema file.
+        let builtin = og_records::RECORDS.iter().find(|r| r.schema == record_name);
+        if declared.is_none() && builtin.is_none() {
             error_at(
                 root,
                 report,
@@ -319,7 +322,7 @@ fn validate_tables(
                 ),
             );
             continue;
-        };
+        }
         let Some(rows) = value.get("rows").and_then(|v| v.as_array()) else {
             continue;
         };
@@ -329,21 +332,22 @@ fn validate_tables(
                 continue;
             };
             for (field, val) in values {
-                let is_table_row = decl
-                    .record
-                    .fields
-                    .iter()
-                    .any(|f| f.name == *field && f.kind == "TableRow")
-                    || decl
-                        .schema
-                        .pointer(&format!("/properties/{field}/x-og-handle-column"))
-                        .and_then(|v| v.as_str())
-                        == Some("TableRow")
-                    || decl
-                        .schema
-                        .pointer(&format!("/properties/{field}/items/x-og-handle-column"))
-                        .and_then(|v| v.as_str())
-                        == Some("TableRow");
+                let is_table_row = builtin.is_some_and(|r| {
+                    r.fields
+                        .iter()
+                        .any(|f| f.name == field && f.column == "TableRow")
+                }) || declared.is_some_and(|decl| {
+                    decl.record
+                        .fields
+                        .iter()
+                        .any(|f| f.name == *field && f.kind == "TableRow")
+                        || ["", "/items"].iter().any(|of| {
+                            decl.schema
+                                .pointer(&format!("/properties/{field}{of}/x-og-handle-column"))
+                                .and_then(|v| v.as_str())
+                                == Some("TableRow")
+                        })
+                });
                 if !is_table_row {
                     continue;
                 }
