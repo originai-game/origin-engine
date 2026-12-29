@@ -151,6 +151,8 @@ pub struct Storey {
     pub inset: f64,
     /// Its floor slab's thickness (the ceiling below it is this far down).
     pub slab: f64,
+    /// Each of its rooms' share of its floor; empty: [`Interior::rooms`].
+    pub rooms: Vec<f64>,
 }
 
 /// An opening a facade part holds.
@@ -687,16 +689,11 @@ pub fn build(b: &Building) -> Result<Built, String> {
         })?;
         let pw = positive(int.partition, "a partition's thickness")?;
         let front = (fp[1] - fp[0]).normalize();
-        let stairs = match &int.stairs {
-            Some(st) if st.room >= int.rooms.len() => {
-                return Err(format!(
-                    "the stairs climb in room {}, of {}",
-                    st.room,
-                    int.rooms.len()
-                ));
-            }
-            st => st.as_ref(),
+        let shares = |k: usize| match &b.storeys[k].rooms[..] {
+            [] => &int.rooms[..],
+            own => own,
         };
+        let stairs = int.stairs.as_ref();
         let heights = |k: usize| [laid[k].floor, laid[k + 1].floor, laid[k].ceiling];
         // Storey `k`'s rooms, the flight that goes on there from `below`,
         // and what stairs to climb there keep clear of.
@@ -717,7 +714,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
             }
             let p = rooms::plan(
                 &l.inner,
-                &int.rooms,
+                shares(k),
                 front,
                 pw,
                 door.width,
@@ -757,6 +754,13 @@ pub fn build(b: &Building) -> Result<Built, String> {
             let below = k.checked_sub(1).and_then(|j| flights[j].clone());
             let (p, mut up, keep) = lay(k, below.as_ref()).map_err(name)?;
             if let (Some(st), None) = (stairs.filter(|_| k + 1 < laid.len()), &up) {
+                if st.room >= p.rooms.len() {
+                    return Err(name(format!(
+                        "the stairs climb in room {}, of {}",
+                        st.room,
+                        p.rooms.len()
+                    )));
+                }
                 // The doors' passages and the outer doors' halls.
                 let mut avoid: Vec<[DVec2; 4]> = thick(&keep).collect();
                 for d in &p.doors {

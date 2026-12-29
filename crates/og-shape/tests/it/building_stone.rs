@@ -41,6 +41,7 @@ fn tower(sides: u32, radius: f64, ruin: Option<Ruin>) -> Building {
                 height: 3.4,
                 inset: 0.0,
                 slab: 0.2,
+                rooms: Vec::new(),
             };
             3
         ],
