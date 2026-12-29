@@ -1,6 +1,6 @@
 //! What else a room has: stoves and hearths, rugs, mirrors, books.
 
-use super::maker::{At, curve, rounded};
+use super::maker::{At, Grid, curve, rounded};
 use super::stuff::{FACE, GLOW, GOODS, MAIN, METAL, SOFT, Stuff, TRIM};
 use super::{Kind, Lamp, Make, Use, Work};
 use glam::{DVec2, DVec3};
@@ -65,17 +65,28 @@ pub(super) fn household(w: &mut Work<'_>) {
             let pick = w.dye(1.0);
             w.coloured(SOFT, Stuff::Cloth, pick);
             let round = w.d.top.outline.is_some_and(|o| o != super::Outline::Rect);
-            let o = match w.d.top.outline {
-                Some(o) => super::tables::outline(o, half, 0.01, 40),
-                None => rounded(half, 0.01, 1),
+            let shape = w.d.top.outline.unwrap_or(super::Outline::Rect);
+            let (soft, n) = if w.m.detail < 0.5 {
+                (0.0, 16)
+            } else {
+                (0.01, 40)
+            };
+            // As many points at every size, counter-clockwise from above.
+            let edge = |by: f64, y: f64| -> Vec<DVec3> {
+                let o = super::tables::outline(shape, half - DVec2::splat(by), soft, n);
+                (o.iter().rev().chain(o.last()))
+                    .map(|p| DVec3::new(p.x, y, p.y))
+                    .collect()
             };
             let t = 0.012;
-            // Borders woven in: bands one within the other, each a hair up.
+            // Borders woven in, side by side: one face from the floor up over
+            // the edge and in to the middle.
             let rings = if w.d.count > 0 {
                 w.d.count.min(6) as usize
             } else {
                 w.choose(&[3, 2, 4])
             };
+            let (mut rows, mut tints) = (vec![edge(0.0, 0.0)], vec![DVec3::ONE]);
             let mut by = 0.0;
             for k in 0..rings {
                 let c = w.m.pick(&[
@@ -84,15 +95,19 @@ pub(super) fn household(w: &mut Work<'_>) {
                     DVec3::new(0.45, 0.45, 0.5),
                     DVec3::new(1.2, 0.9, 0.6),
                 ]);
-                w.m.tint = if k == 0 { DVec3::ONE } else { c };
-                let ring = if by > 0.0 {
-                    super::maker::inset(&o, by)
-                } else {
-                    o.clone()
-                };
-                w.m.plate(SOFT, a.go(0.0, k as f64 * 0.0006, 0.0), &ring, t);
-                by += half.min_element() * w.m.range(0.07, 0.2);
+                rows.push(edge(by, t));
+                tints.push(if k == 0 { DVec3::ONE } else { c });
+                let least = half.min_element();
+                by = (by + least * w.m.range(0.07, 0.2)).min(least * 0.9);
             }
+            rows.push(vec![DVec3::new(0.0, t, 0.0); rows[0].len()]);
+            w.m.grids(
+                a,
+                &[Grid {
+                    points: &rows,
+                    face: &|i, _| (SOFT, tints[i]),
+                }],
+            );
             w.m.tint = DVec3::new(1.5, 1.4, 1.15);
             if !round && make != Make::Modern {
                 w.m.fine(|m| {
