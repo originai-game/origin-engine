@@ -95,7 +95,7 @@ test("a system is refused a component it did not declare, and an og function the
   expect(outcome("SetWriting", { writes: [og.Container] }, (world, bag) => world.set(bag, og.Container, { slots: 3 }).ok)).toBe("answered true");
 });
 
-test("a door's leaf turns by its swing or slides by its slide and comes back, however its frame lies", () => {
+test("a door's leaf stands open as it is spawned open, then turns by its swing or slides by its slide, however its frame lies", () => {
   const h = Math.SQRT1_2;
   const engine = start(
     og.game({
@@ -119,25 +119,33 @@ test("a door's leaf turns by its swing or slides by its slide and comes back, ho
     return [x, y, z, r];
   };
   const close = (got: number[], want: number[]) => got.forEach((v, i) => expect(v).toBeCloseTo(want[i]!, 5));
-  must(engine.advance(5));
-  expect(must(w.get(door, og.Door)).ajar).toBeCloseTo(0.5, 5);
   const drawer = w.find("drawer") as Entity;
   const slid = () => {
     const { x, y, z } = must(w.get(drawer, og.Transform)).position;
     return [x, y, z];
   };
-  close(slid(), [1.2, 2, 3]);
-  must(engine.advance(20));
-  expect(must(w.get(door, og.Door)).ajar).toBe(1);
-  close(slid(), [1.4, 2, 3]);
   const [s, c] = [Math.sin(-0.75), Math.cos(-0.75)];
-  close(turn(), [h * c, h * s, h * s, h * c]);
+  const open = () => {
+    expect(must(w.get(door, og.Door)).ajar).toBe(1);
+    close(slid(), [1.4, 2, 3]);
+    close(turn(), [h * c, h * s, h * s, h * c]);
+  };
+  must(engine.advance(1));
+  open();
+  const save = must(w.snapshot());
   must(w.set(door, og.Door, { open: false }));
   must(w.set(drawer, og.Door, { open: false }));
-  must(engine.advance(11));
+  must(engine.advance(5));
+  expect(must(w.get(door, og.Door)).ajar).toBeCloseTo(0.5, 5);
+  close(slid(), [1.2, 2, 3]);
+  must(engine.advance(6));
   expect(must(w.get(door, og.Door)).ajar).toBe(0);
   close(turn(), [h, 0, 0, h]);
   close(slid(), [1, 2, 3]);
+  must(w.restore(save));
+  open();
+  must(engine.advance(1));
+  open();
   engine.destroy();
 });
 
