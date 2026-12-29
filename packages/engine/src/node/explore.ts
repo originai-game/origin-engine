@@ -239,8 +239,10 @@ async function replay(engine: Engine, save: string, steps: readonly Step[], end:
   if (!restored.ok) fail(`the start snapshot does not restore: ${restored.reason}`);
   engine.probe.assertions(true);
   engine.probe.assertionEvents();
-  // Without the script's quit: a quit stays with the engine, and the next replay would end at once.
-  const scheduled = steps.length === 0 || engine.probe.commands(script(steps, engine.rate, null));
+  // Without the script's quit, and without the steps this replay stops short of: both stay with
+  // the engine, and the next replay would end at once, or be given presses that are not its own.
+  const due = steps.filter((s) => s.tick < end);
+  const scheduled = due.length === 0 || engine.probe.commands(script(due, engine.rate, null));
   drain(engine);
   if (!scheduled) fail("a trace's script is malformed (the reason is above)");
   // One tick a step, as the search played it: due command steps run before each tick.
