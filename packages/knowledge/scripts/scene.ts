@@ -71,6 +71,8 @@ export const SCENE_3D = [
       hung: { seen: "ropes, cables, flags, awnings and sheets that hang and blow", use: ["og.Rope", "og.Cloth"] },
       machines: { seen: "pipes, ducts, gears, a machine at work", use: ["og.procgen.pipes", "og.procgen.machine"] },
       furnished: { seen: "what stands in a room or a street: tables, chairs, beds, cupboards, shelves of goods, barrels, crates, lamps, a stove; stalls, signs, benches, fences, a well, a cart", use: ["file:model/prop", "og.procgen.prop"], write: "og api show file:model/inn-table" },
+      armed: { seen: "weapons in a hand, on a rack or a wall: swords, axes, spears, bows, shields, guns; cannon", use: ["file:model/prop", "og.procgen.prop", "og.BoneAttachment", "og.HitVolume"], write: "og api show og.procgen.prop" },
+      boats: { seen: "boats and ships, moored or under way: rowboats, motorboats, sailing ships, freighters", use: ["file:model/prop", "og.procgen.prop", "og.Buoyancy"], write: "og api show og.procgen.prop" },
       vehicles: { seen: "cars, vans and trucks, parked or driving: each of its own make, colour and age", use: ["file:model/prop", "og.procgen.prop", "og.Vehicle", "og.Driver"], write: "og api show og.procgen.prop" },
     },
   },
