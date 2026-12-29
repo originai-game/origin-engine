@@ -87,6 +87,8 @@ pub struct NavModel {
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NavTerrain {
+    /// Its ground with the holes cut out, and the cliffs and foundations that
+    /// stand on it.
     #[schemars(extend("x-og-ref-kinds" = ["terrain"]))]
     pub terrain: ContentRef,
     #[schemars(extend("x-og-unit" = "m"))]

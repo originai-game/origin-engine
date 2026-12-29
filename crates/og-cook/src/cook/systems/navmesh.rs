@@ -7,7 +7,7 @@ use crate::cook::source_schemas::world::{bake as input, scene::EntityInput};
 use crate::cook::{formats::geometry, source_content::Graph};
 use crate::format::{self, Area, BlobKind};
 use og_blob::BlobWriter;
-use og_core::glam::{Mat4, Quat, Vec3};
+use og_core::glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles};
 use og_render_data::instances::{Instance, InstanceSet};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -583,11 +583,13 @@ fn scene_triangles(
     Ok(scenes)
 }
 
-/// Sample the renderer's diagonals and holes, without a quantized reload.
+/// The terrain as a body meets it: its field, with the renderer's diagonals
+/// and holes and without a quantized reload, and what stands on it.
 fn terrain_triangles(
     source: &Source,
     terrain: &input::NavTerrain,
     bounds: Option<(Vec3, Vec3)>,
+    column: f32,
     out: &mut Vec<[Vec3; 3]>,
 ) -> Result<usize, String> {
     let field = super::terrain::get(source, &terrain.terrain.id)?.surface()?;
@@ -640,7 +642,73 @@ fn terrain_triangles(
             }
         }
     }
+    // The rock faces, foundations and laid ground standing on the field: the
+    // solid a body meets there.
+    let stands = out.len();
+    out.extend(
+        (field.cliffs.solid()?.into_iter())
+            .map(|t| t.map(|v| v + position))
+            .filter(|&[a, b, c]| {
+                let (low, high) = (a.min(b).min(c), a.max(b).max(c));
+                bounds.is_none_or(|(lo, hi)| {
+                    high.x >= lo.x && low.x <= hi.x && high.z >= lo.z && low.z <= hi.z
+                })
+            }),
+    );
+    let inside = filling(&out[before..stands], &out[stands..], column);
+    out.extend(inside);
     Ok(out.len() - before)
+}
+
+/// What fills the solid `rock` standing on `field`, in columns `side` wide. A
+/// bake knows surfaces alone, and the rock is a shell round air: the field
+/// goes on under it as a floor. A place is in the rock where the next surface
+/// over it faces up, and under a roof or in a cave where it faces down.
+fn filling(field: &[[Vec3; 3]], rock: &[[Vec3; 3]], side: f32) -> Vec<[Vec3; 3]> {
+    // Each column's surfaces: how high, and whether each faces up.
+    let mut columns: BTreeMap<(i32, i32), Vec<(f32, bool)>> = BTreeMap::new();
+    let mut cross = |&[a, b, c]: &[Vec3; 3], standing: bool| {
+        let (ab, ac) = ((b - a).xz(), (c - a).xz());
+        let whole = ab.perp_dot(ac);
+        if whole.abs() < 1e-9 {
+            return;
+        }
+        let low = (a.min(b).min(c).xz() / side - 0.5).ceil().as_ivec2();
+        let high = (a.max(b).max(c).xz() / side - 0.5).floor().as_ivec2();
+        for z in low.y..=high.y {
+            for x in low.x..=high.x {
+                let at = (Vec2::new(x as f32, z as f32) + 0.5) * side - a.xz();
+                let (v, w) = (at.perp_dot(ac) / whole, ab.perp_dot(at) / whole);
+                if v < 0.0 || w < 0.0 || v + w > 1.0 {
+                    continue;
+                }
+                let surface = (a.y + v * (b.y - a.y) + w * (c.y - a.y), whole < 0.0);
+                if standing {
+                    columns.entry((x, z)).or_default().push(surface);
+                } else if let Some(column) = columns.get_mut(&(x, z)) {
+                    column.push(surface);
+                }
+            }
+        }
+    };
+    rock.iter().for_each(|t| cross(t, true));
+    field.iter().for_each(|t| cross(t, false));
+    let mut out = Vec::new();
+    for ((x, z), mut surfaces) in columns {
+        surfaces.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for pair in surfaces.windows(2) {
+            // Short of the surface over it, which slopes within the column.
+            let (low, high) = (pair[0].0, pair[1].0 - side);
+            if pair[1].1 && high > low {
+                // Upright, across the column: a bake takes one for solid from
+                // its foot to its top.
+                let at = |k: i32, y| Vec3::new((x + k) as f32 * side, y, (z + k) as f32 * side);
+                let (a, b, c, d) = (at(0, low), at(1, low), at(1, high), at(0, high));
+                out.extend([[a, b, c], [a, c, d]]);
+            }
+        }
+    }
+    out
 }
 
 /// Emits NavMesh area shapes for a terrain's cooked sea, rivers and lakes
@@ -877,7 +945,8 @@ pub(crate) fn cook_navmesh(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<Strin
     });
     let mut tris = prepared.triangles.clone();
     for terrain in &input.terrains {
-        let n = terrain_triangles(s, terrain, bounds, &mut tris).map_err(CookError)?;
+        let column = input.cell_size.unwrap_or(0.2);
+        let n = terrain_triangles(s, terrain, bounds, column, &mut tris).map_err(CookError)?;
         notes.push(format!("terrain '{}': {n} triangles", terrain.terrain.id));
     }
     if tris.iter().flatten().any(|v| !v.is_finite()) {

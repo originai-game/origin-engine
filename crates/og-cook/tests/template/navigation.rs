@@ -431,6 +431,75 @@ fn a_door_over_a_landing_and_side_steps_links_onto_the_mesh_for_its_agent() {
     assert!(doors(&b).iter().all(Option::is_none), "{:?}", doors(&b));
 }
 
+/// The floor over a terrain's cliffs is the rock a body stands on. Under
+/// them the field goes on, metres below: a floor there is one inside the hill.
+#[test]
+fn a_navmesh_walks_on_a_terrains_cliffs_and_not_inside_them() {
+    use og_ai::nav::cooked::BundleNav;
+    use og_core::glam::{Vec2, Vec3};
+    let root = crate::temp::TempDir::new("nav-cliffs");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    // A plain and a plateau 12 m over it, 55 degrees between them.
+    std::fs::write(
+        root.join("content/land.ts"),
+        "import {file} from '@origingame/engine/author';const heights=[];for(let j=0;j<65;j++)for(let i=0;i<65;i++)heights.push(Math.min(12,Math.max(0,((i-28)*1.4))));export default file.terrain({source:{kind:'heightfield',field:{columns:65,rows:65,heights}},generate:{size:{x:64,y:64},columns:65,rows:65,seed:4,stages:[{kind:'cliffs'}]},layers:[{color:[0.3,0.3,0.3]}]});",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("content/navigation.ts"),
+        "import {file,ref} from '@origingame/engine/author';\nexport default file.navmesh({terrains:[{terrain:ref('base/land')}]});",
+    )
+    .unwrap();
+    let options = CookOptions {
+        schemas: og_cook::cook::engine_schemas(),
+        ..Default::default()
+    };
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let b = Bundle::open(&root.join("cooked")).unwrap();
+    let land = b
+        .terrain("base/land", &b.read("base/land").unwrap())
+        .unwrap();
+    let rock: Vec<[Vec3; 3]> = (land.cliffs.iter())
+        .flat_map(|c| {
+            c.faces()
+                .map(|t| t.map(|i| Vec3::from(c.positions[i as usize])))
+        })
+        .collect();
+    assert!(!rock.is_empty(), "the slope made no cliff");
+    // Whether the next face over a place looks up: it stands in the rock.
+    let inside = |p: Vec3| {
+        let over = rock.iter().filter_map(|&[a, b, c]| {
+            let (ab, ac, at) = (b - a, c - a, p - a);
+            let flat = |u: Vec3, v: Vec3| Vec2::new(u.x, u.z).perp_dot(Vec2::new(v.x, v.z));
+            let whole = flat(ab, ac);
+            let (v, w) = (flat(at, ac) / whole, flat(ab, at) / whole);
+            let gap = v * ab.y + w * ac.y - at.y;
+            (v >= 0.0 && w >= 0.0 && v + w <= 1.0 && gap > 0.6).then_some((gap, whole < 0.0))
+        });
+        over.min_by(|a, b| a.0.total_cmp(&b.0))
+            .is_some_and(|(_, up)| up)
+    };
+    let bytes = b.read("base/navigation").unwrap();
+    let (_, tiles) = b.navmesh("base/navigation", &bytes).unwrap();
+    let floors: Vec<Vec3> = (tiles.iter())
+        .flat_map(|t| {
+            t.polys.iter().map(|p| {
+                let n = p.vert_count as usize;
+                p.verts[..n]
+                    .iter()
+                    .map(|&v| t.verts[v as usize])
+                    .sum::<Vec3>()
+                    / n as f32
+            })
+        })
+        .collect();
+    assert!(floors.iter().any(|p| p.y > 11.0) && floors.iter().any(|p| p.y < 1.0));
+    let buried: Vec<_> = floors.iter().filter(|&&p| inside(p)).collect();
+    assert!(buried.is_empty(), "floors inside the rock: {buried:?}");
+}
+
 /// Ways this could fail: a plant's others are not cooked, the scatter names
 /// models that do not exist or draws one tree for all, a felled wood leaves
 /// no trunks, trees come up or fall where they are kept out, or a published game
