@@ -138,13 +138,16 @@ test("a place in a wall, in sight, too near or full is refused by name", () => {
   expect(none.held).toContain("no og.Spot row of that kind");
 
   // Over a nav: off it, and on an island no path leaves.
-  const nav = (world: World, cut: boolean) => {
+  const nav = (world: World, cut: boolean, chair = false) => {
     const blocked = [{ min: { x: -3, y: 0, z: 17 }, max: { x: 3, y: 3, z: 23 } }];
+    if (chair) blocked.push({ min: { x: -0.4, y: 0, z: -0.4 }, max: { x: 0.4, y: 3, z: 0.4 } });
     if (cut) blocked.splice(0, 1, { min: { x: -30, y: 0, z: 10 }, max: { x: 30, y: 3, z: 12 } });
     return must(og.nav.build(world, { min: { x: -30, y: 0, z: -30 }, max: { x: 30, y: 3, z: 30 }, blocked })).mesh;
   };
   expect(refusal((w) => ({ nav: nav(w, false) }), [{ x: 0, z: 20 }])).toMatchObject({ refusal: "unwalkable", alive: 0 });
   expect(refusal((w) => ({ nav: nav(w, true) }), [{ x: 0, z: 20 }])).toMatchObject({ refusal: "unreachable", alive: 0 });
+  // Nor for a player sat on a chair the nav goes round.
+  expect(refusal((w) => ({ nav: nav(w, true, true) }), [{ x: 0, z: 20 }])).toMatchObject({ refusal: "unreachable", alive: 0 });
   expect(refusal((w) => ({ nav: nav(w, false) }), [{ x: 10, z: 20 }]).alive).toBe(1);
 });
 

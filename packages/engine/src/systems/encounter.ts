@@ -69,6 +69,8 @@ const RETRY = 10;
 const MOVED = 0.25;
 /** A body is tested this far off the ground, so the floor it stands on is not in its way. */
 const LIFT = 0.1;
+/** Metres off the nav a player may be and still be walked to: sat on a chair, or close to a wall. */
+const BESIDE = 1;
 /** Metres each body of a group has, over its diameter. */
 const ELBOW = 1.1;
 const NAV_ARRIVED = 2;
@@ -431,14 +433,14 @@ class Search {
     if (seen(w, rule, this.players, at, kind.height)) return "seen";
     if (rule.nav && nearest) {
       const way = calls.nav.findPath(w, { nav: rule.nav, from: at, to: nearest.at }) as Got<{ complete: boolean }>;
-      // A player in the air or on a crate is off the nav: that says nothing of the place.
-      if ((!way.ok || !way.value.complete) && footing(w, rule.nav, nearest.at, kind.radius)) return "unreachable";
+      // A player further off the nav than that, on a roof, says nothing of the place.
+      if ((!way.ok || !way.value.complete) && footing(w, rule.nav, nearest.at, BESIDE)) return "unreachable";
     }
     return "none";
   }
 }
 
-/** The nav's surface at a point, or null where nobody can stand. */
+/** The nav's surface within `radius` of a point, or null where nobody can stand. */
 function footing(w: W, nav: number, at: V3, radius: number): V3 | null {
   const r = calls.nav.findPath(w, { nav, from: at, to: at }) as Got<{ points: V3[] }>;
   const p = r.ok ? r.value.points[0] : undefined;
