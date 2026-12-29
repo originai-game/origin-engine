@@ -106,12 +106,12 @@ test("a wave spends its budget in groups on time, under the cap, and the next be
 });
 
 test("a place in a wall, in sight, too near or full is refused by name", () => {
-  const refusal = (build: (world: World) => Partial<Value<typeof og.EncounterSpawns>>, rows: SpotAt[], group = 1) => {
+  const refusal = (build: (world: World) => Partial<Value<typeof og.EncounterSpawns>>, rows: SpotAt[], group = 1, kind: Partial<Value<typeof og.EncounterKind>> = {}) => {
     let e = 0 as Entity;
     const engine = start((world) => {
       spots(world, rows);
       player(world, 0, 0);
-      e = fight(world, [{ budget: group, group }], {}, build(world));
+      e = fight(world, [{ budget: group, group }], {}, build(world), kind);
     }, false);
     run(engine, 5);
     const v = must(engine.world.get(e, og.Encounter));
@@ -149,6 +149,17 @@ test("a place in a wall, in sight, too near or full is refused by name", () => {
   // Nor for a player sat on a chair the nav goes round.
   expect(refusal((w) => ({ nav: nav(w, true, true) }), [{ x: 0, z: 20 }])).toMatchObject({ refusal: "unreachable", alive: 0 });
   expect(refusal((w) => ({ nav: nav(w, false) }), [{ x: 10, z: 20 }]).alive).toBe(1);
+
+  // A door is the one way through: shut, only a kind that opens doors comes from behind it.
+  const door = (open: boolean, opensDoors: boolean, kind: "door" | "jump" = "door") => refusal((w) => {
+    const mesh = nav(w, true);
+    must(og.nav.setLink(w, mesh, 1, { start: { x: 0, y: 0, z: 9 }, end: { x: 0, y: 0, z: 13 }, kind, open }));
+    return { nav: mesh };
+  }, [{ x: 0, z: 20 }], 1, { opensDoors });
+  expect(door(false, true)).toEqual({ refusal: "none", alive: 1, held: "" });
+  expect(door(false, false)).toMatchObject({ refusal: "unreachable", alive: 0 });
+  expect(door(true, false).alive).toBe(1);
+  expect(door(false, true, "jump")).toMatchObject({ refusal: "unreachable", alive: 0 });
 });
 
 test("without a table they come from anywhere on the nav between the two distances, never overlapping, none in a wall", () => {
@@ -372,4 +383,48 @@ test("a save restored mid-wave goes on to the hash the unbroken run has", () => 
   expect(must(whole.world.get(must(og.play.entitiesWith(whole.world, "og.Encounter"))[0]!, og.Encounter)).wave).toBeGreaterThanOrEqual(2);
   whole.destroy();
   other.destroy();
+});
+
+test("one that opens doors comes from behind a shut one, opens it and walks out to the player", () => {
+  const play = (kind: Partial<Value<typeof og.EncounterKind>>, lever = false) => {
+    let hinge = 0 as Entity;
+    let e = 0 as Entity;
+    const Walk = defineHook("Walk", og.EncounterMember, { on: "add", reads: [og.EncounterSpawns], writes: [og.EncounterMember, og.Health, og.NavAgent] }, (world, foe) => {
+      must(world.insert(foe, og.Health, { value: 10, max: 10 }));
+      must(world.insert(foe, og.NavAgent, { nav: must(world.get(e, og.EncounterSpawns)).nav, speed: 4, seeking: true, target: { x: 0, y: 0, z: 0 } }));
+    });
+    const engine = must(createEngine(og.game({
+      systems: [...og.systems.interact, ...og.systems.combat, ...og.systems.encounter],
+      hooks: [Walk],
+      seed: 7,
+      start(world) {
+        spots(world, [{ x: 0, z: 20 }]);
+        player(world, 0, 0);
+        // A wall across the floor, a shut door the one way through.
+        const nav = must(og.nav.build(world, { min: { x: -30, y: 0, z: -30 }, max: { x: 30, y: 3, z: 30 }, blocked: [{ min: { x: -30, y: 0, z: 10 }, max: { x: 30, y: 3, z: 12 } }] })).mesh;
+        must(og.nav.setLink(world, nav, 1, { start: { x: 0, y: 0, z: 9 }, end: { x: 0, y: 0, z: 13 }, kind: "door", open: false }));
+        const toggle = lever ? put(world, og.Toggle, {}) : (0 as Entity);
+        hinge = put(world, og.Door, { mesh: nav, link: 1, swing: 1.5, toggle }, { x: -0.5, y: 0, z: 11 });
+        e = fight(world, [{ budget: 1 }], {}, { nav }, kind);
+      },
+    }) as unknown as GameToken));
+    const w = engine.world;
+    run(engine, 5);
+    const { alive, refusal } = must(w.get(e, og.Encounter));
+    const open = [must(w.get(hinge, og.Door)).open];
+    run(engine, 600);
+    open.push(must(w.get(hinge, og.Door)).open);
+    const at = members(w).map((m) => must(w.get(m, og.Transform)).position.z);
+    engine.destroy();
+    return { alive, refusal, open, at };
+  };
+  const out = play({ opensDoors: true });
+  expect(out).toMatchObject({ alive: 1, refusal: "none", open: [false, true] });
+  expect(out.at.length).toBe(1);
+  expect(Math.abs(out.at[0]!)).toBeLessThan(1);
+  expect(play({})).toEqual({ alive: 0, refusal: "unreachable", open: [false, false], at: [] });
+  // A lever's door is not its to open: it waits on its own side.
+  const held = play({ opensDoors: true }, true);
+  expect(held).toMatchObject({ alive: 1, open: [false, false] });
+  expect(held.at[0]!).toBeGreaterThan(12);
 });
