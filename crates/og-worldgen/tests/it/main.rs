@@ -2010,7 +2010,7 @@ fn a_crest_below_the_ground_behind_stays_level() {
         halo: 0,
     };
     let mut level = 0;
-    for seed in 0..64 {
+    for seed in 0..112 {
         let mut field = og_worldgen::Field::from_fn(region, |c, _| {
             20.0 - 9.0 * ((c as f32 * 0.5 - 14.0) / 3.0).clamp(0.0, 1.0)
         });

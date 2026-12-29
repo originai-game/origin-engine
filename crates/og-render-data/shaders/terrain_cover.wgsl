@@ -65,6 +65,15 @@ struct SoilDetail {
   slope: vec2<f32>,
 };
 
+// Where the ground at `at`, `y` metres high, lies in what is strewn on it: on
+// a bank steeper than some 40 degrees also by how far up it, along the nearest
+// of eight ways it faces, or a bank drew each clod and dead blade out to its
+// foot. (0.65 keeps a length within a third of itself from there to upright.)
+fn strewn_at(at: vec2<f32>, y: f32, n: vec3<f32>) -> vec2<f32> {
+  if (abs(n.y) > 0.77) { return at; }
+  return at - nearest_way(n) * (0.65 * y);
+}
+
 // `grown`: the share of the ground blades hold there, which dead ones lie
 // near.
 fn soil_detail(at: vec2<f32>, footprint: f32, grown: f32) -> SoilDetail {
@@ -137,7 +146,7 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   // blades and no cover drawn under them: `low` is less than `blades` there.)
   let thatch = cover_view.look.x * min(blades / max(low, 1e-6), 1.0) * (1.0 - meadow_far(dist, cover_view.info.z));
   var lying = SoilDetail();
-  if (thatch > 0.0 && footprint < 0.16) { lying = soil_detail(at, footprint, blades); }
+  if (thatch > 0.0 && footprint < 0.16) { lying = soil_detail(strewn_at(at, p.y + frame.origin.y, n), footprint, blades); }
   // Dead blades from rotten, near the soil's own tone, to this year's straw.
   let straw = mix(vec3f(0.95, 0.85, 0.75), vec3f(3.7, 3.6, 3.3), lying.straw.y);
   let strewn = mix(COVER_SOIL * (1.0 + lying.crumb), COVER_SOIL * straw, lying.straw.x);

@@ -16,18 +16,20 @@
 
 mod clipmap;
 mod gpu;
+mod laid;
 mod sample;
 mod source;
 pub(crate) mod terrain_tiles;
 
 pub use clipmap::*;
 pub(crate) use gpu::*;
+pub use laid::*;
 pub(crate) use sample::*;
 pub(crate) use source::*;
 
 use crate::scene::TerrainHandle;
 use crate::terrain_tiles::{FieldTiles, TERRAIN_TILE, TerrainLayout, TerrainTile};
-use glam::{Mat4, UVec2, Vec2, Vec3};
+use glam::{Mat4, UVec2, Vec2, Vec3, Vec3Swizzles as _};
 /// How damp a terrain's ground is, as what grows over it reads it.
 pub use og_cover::rules::Moisture as GroundMoisture;
 pub use og_render_data::terrain::*;
@@ -72,6 +74,9 @@ pub struct Terrain {
     pub moisture: GroundMoisture,
     /// Its roads off their bridges: what the covers over it grow beside.
     pub roads: Arc<[TerrainRoad]>,
+    /// What of its ground lies over its field ([`crate::Strata::Ground`]
+    /// stamps): the covers over it stand on that.
+    pub laid: Option<Arc<LaidGround>>,
 }
 
 /// A stretch of road over a terrain's ground.
@@ -100,6 +105,7 @@ impl Terrain {
             displacement_distance: DEFAULT_DISPLACEMENT_DISTANCE,
             moisture: GroundMoisture::default(),
             roads: Arc::from([]),
+            laid: None,
         }
     }
 

@@ -1630,7 +1630,7 @@ pub(super) fn build(
 
 /// How many times what covers a crest bends on its way back, and the triangles
 /// it has for each open edge: the last two run into the ground.
-const ROWS: u32 = 5;
+const ROWS: u32 = 8;
 pub(super) const COVER: usize = 2 * ROWS as usize + 2;
 
 /// Runs a wall's open edges `back` to the `ground` behind (as it lies now, as
@@ -1752,11 +1752,15 @@ pub(super) fn cover(
                 }
                 // Nor is a joint beside a round as deep as one in fresh rock.
                 let sunk = if round.is_some() { 0.3 * sunk } else { sunk };
+                let [near, next] = [92, 93].map(|k| unit(block, k));
                 let rows = [
                     (round.map_or(joints[0], |_| worn / run), 0.0),
-                    (joints[0] + 0.04, unit(block, 92)),
-                    (joints[1], unit(block, 92)),
-                    (joints[1] + 0.04, unit(block, 93)),
+                    (joints[0] + 0.04, near),
+                    (0.5 * (joints[0] + joints[1]) + 0.02, near),
+                    (joints[1], near),
+                    (joints[1] + 0.04, next),
+                    (joints[1] + 0.35 * (0.96 - joints[1]), next),
+                    (joints[1] + 0.7 * (0.96 - joints[1]), 0.5 * next),
                     // The hill is met where it lies.
                     (1.0, 0.0),
                 ];
@@ -1765,17 +1769,41 @@ pub(super) fn cover(
                 for (part, off) in rows {
                     let q = at + into * (run * part);
                     let q = q.with_y(at.y + (end - at.y) * part) + sunk * off;
+                    // What lies on it has slumped and washed out unevenly, so
+                    // its edges run as no block's do.
+                    let loose = (4.0 * part * (1.0 - part)).min(0.6 * run).min(1.0);
+                    let wander = |salt: u64, long: f32| {
+                        let at = (Vec2::new(q.x, q.z) + 0.7 * q.y) / long;
+                        super::value(at.x, at.y, salt)
+                    };
+                    let slumped = Vec3::new(
+                        0.22 * wander(0x5b1, 0.9),
+                        0.06 * wander(0x5b2, 1.3),
+                        0.22 * wander(0x5b3, 0.9),
+                    );
                     let q = if part < 1.0 {
-                        q + strayed(p, q) - on
+                        q + strayed(p, q) - on + loose * slumped
                     } else {
                         q
                     };
                     m.positions.push(q.to_array());
                     m.uvs.push([s, uv + run * part + at.y - q.y]);
                 }
+                // Where it ends a step above the ground it lies down to that
+                // as loose earth does, or it would stand there as a slab.
+                let mut low = end - 1.2;
+                let hill = |step: f32| ground(at + into * step, s).map(|[now, ..]| now);
+                let drop = hill(run).map_or(0.0, |now| end - now);
+                if past > 0.0 && (0.15..2.5).contains(&drop) {
+                    let toe = (1.8 * drop).max(1.0);
+                    // Unless the hill falls away there.
+                    if let Some(now) = hill(run + toe).filter(|now| end - now < drop + 0.5) {
+                        (past, low) = (toe, now.min(end) - 0.3);
+                    }
+                }
                 let q = at + into * (run + past);
-                m.positions.push(q.with_y(end - 1.2).to_array());
-                m.uvs.push([s, uv + run + past + at.y - end + 1.2]);
+                m.positions.push(q.with_y(low).to_array());
+                m.uvs.push([s, uv + run + past + at.y - low]);
                 let of = m.beds[v as usize];
                 m.beds.resize(m.positions.len(), of);
                 first

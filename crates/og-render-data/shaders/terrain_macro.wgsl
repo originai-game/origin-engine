@@ -65,6 +65,13 @@ fn macro_at(world: vec3<f32>, n: vec3<f32>) -> MacroAt {
   return o;
 }
 
+// The nearest of eight ways, level, to the one a slope of normal `n` faces.
+fn nearest_way(n: vec3<f32>) -> vec2<f32> {
+  let m = abs(n.xz);
+  // (tan 22.5 degrees parts the four along the axes from the diagonals.)
+  return normalize(sign(n.xz) * step(vec2<f32>(0.4142), m / max(m.yx, vec2<f32>(1e-6))) + vec2<f32>(0.0, 1e-6));
+}
+
 // Each octave's turn (cos, sin of 0.3 + 1.13 j radians): each turned
 // off the last and off the axes, so value noise's lattice never lines up
 // into rows and squares.
@@ -589,11 +596,29 @@ fn rock_plane(li: u32, at: vec2<f32>, footprint: f32) -> Grain {
 
 struct LayerGrain {
   tint: vec3<f32>,
+  // Its normal (`rock_grain`: what turns it).
   normal: vec3<f32>,
 };
 
-// The grain of layer `li` at `at` (macro_at) on ground of normal `n`.
-fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32) -> LayerGrain {
+// The grain of bare rock at `at` (macro_at), read in a plane that lies as the
+// rock does: along the nearest of eight ways to its strike, and up a wall or up
+// a slope of 45 degrees (or one that hangs over as far), whichever the face
+// drawn (square to `face`) is nearer to. Read along x or z and straight up, a
+// slope that faces between those drew its grain out to nearly twice its length.
+fn rock_grain(li: u32, at: MacroAt, n: vec3<f32>, face: vec3<f32>, footprint: f32) -> LayerGrain {
+  let out = nearest_way(n);
+  let along = vec3<f32>(-out.y, 0.0, out.x);
+  let lean = select(0.70711, -0.70711, n.y >= 0.0) * out;
+  // (sin 22.5 degrees.)
+  let up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(lean.x, 0.70711, lean.y), abs(face.y) > 0.3827 * length(face));
+  let p = vec3<f32>(at.top.x, at.side.y, at.top.y);
+  let g = rock_plane(li, vec2<f32>(dot(p, along), dot(p, up)), footprint);
+  return LayerGrain(g.tint, -g.slope.x * along - g.slope.y * up);
+}
+
+// The grain of layer `li` at `at` (macro_at) on ground of normal `n`, the face
+// drawn there square to `face`.
+fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, face: vec3<f32>, footprint: f32) -> LayerGrain {
   var tint = vec3<f32>(0.0);
   var bend = vec3<f32>(0.0);
   let wall = wall_share(n);
@@ -604,9 +629,9 @@ fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32) -> LayerGrain
   }
   if (wall > 0.0) {
     // Down to a pixel and a half, as the stones: walls are seen aslant too.
-    let g = rock_plane(li, at.side, 0.5 * footprint);
+    let g = rock_grain(li, at, n, face, 0.5 * footprint);
     tint += g.tint * wall;
-    bend += select(vec3<f32>(-g.slope.x, -g.slope.y, 0.0), vec3<f32>(0.0, -g.slope.y, -g.slope.x), at.axis == 1u) * wall;
+    bend += g.normal * wall;
   }
   return LayerGrain(tint, normalize(n + bend - n * dot(bend, n)));
 }

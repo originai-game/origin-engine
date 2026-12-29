@@ -219,7 +219,8 @@ struct TerrainGpu {
     /// x: the standing water's level in the layers' relief ([`flood`]).
     water: [f32; 4],
     /// Its halo after the tiles' slots: its first word, its samples and
-    /// the control channels its cells hold (`cover_ground.wgsl`).
+    /// the control channels its cells hold (`cover_ground.wgsl`); and the
+    /// first word of what is laid over it (0: nothing is).
     ring: [u32; 4],
     /// [`crate::TrackLook`], and whether it has tracks (terrain_tracks.wgsl).
     track: [f32; 4],
@@ -427,6 +428,8 @@ struct GpuData {
     last_settled: Option<bool>,
     slots: Vec<Option<SlotTile>>,
     by_tile: std::collections::HashMap<u32, usize>,
+    /// What is laid over its field, after its halo's words.
+    laid: Option<Arc<LaidGround>>,
     /// Its halo's words after the slots are its data's.
     ring_current: bool,
     range: (f32, f32),

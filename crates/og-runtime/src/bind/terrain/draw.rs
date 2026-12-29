@@ -139,6 +139,7 @@ fn placed(
             v.moisture_bank,
         ),
         roads: t.roads.clone(),
+        laid: t.laid.clone(),
     }
 }
 
@@ -986,7 +987,7 @@ fn cliff_meshes(
                 og_render::Strata::Tinted
             } else if c.bed > 0.0 {
                 og_render::Strata::Bands(c.bed)
-            } else if c.layer.is_none() {
+            } else if c.is_ground() {
                 og_render::Strata::Ground
             } else {
                 og_render::Strata::None
