@@ -21,7 +21,11 @@ use std::sync::OnceLock;
 /// it turns them, and an og.Interactor opens and shuts them; without it every
 /// one stays shut. `<id>#spots` is its table of og.Spot (og.table.load): `start`
 /// before the front door, one `room` for each room, as large as it is, with
-/// its purpose for a `role`, and where one sleeps, eats and works.
+/// its purpose for a `role`, where one sleeps, eats and works, and `spawn` for
+/// where enemies come from (og.EncounterSpawns.place): each room with floor to
+/// stand on, and the yard behind and beside the building, never before its
+/// front door. A spawn's `capacity` is how many bodies 0.4 m in radius fit
+/// among the furniture.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "scene", "x-og-aliases" = "tavern, inn, pub, bar, house, home, cottage, shop, store, interior, furnished rooms, walkable building, level, playable scene, enterable building"))]
 #[serde(deny_unknown_fields)]
