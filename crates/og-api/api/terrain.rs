@@ -442,7 +442,7 @@ pub struct TerrainLayerDesc {
     pub albedo: Texture,
     /// Its tangent-space normal map (og.load.texture's, cooked with `texture { kind normal }`; linear). 0: none.
     pub normal: Texture,
-    /// Multiplies the layer's texture (linear). A layer without textures is this colour under a procedural grain, patches of two `tile`s down to clods a twentieth of one, with loose grey stones on it, 7 cm down to 8 mm at the default `tile`, so it never reads as flat paint; on a face steeper than about 50° it is bare weathered rock of this colour, streaked by water.
+    /// Multiplies the layer's texture (linear). A layer without textures is this colour under a procedural grain, patches of two `tile`s down to clods a twentieth of one, with loose grey stones on it, 7 cm down to 8 mm at the default `tile`, so it never reads as flat paint; on a face steeper than about 50° it is bare weathered rock of this colour, laid in beds (`bedding`) and streaked by water.
     #[og::default(1, 1, 1)]
     pub color: Color,
     /// Its roughness.
@@ -500,11 +500,11 @@ pub struct TerrainLayerDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub cellVariation: f32,
-    /// Metres from one bed of the layer's rock to the next, drawn where it lies on a slope: level beds, each its own tone, lit on top and in shade where it is worn back under the next, parted by joints, so rock still reads as rock where its maps have filtered down to their mean. Four together show from farther off, and none show so near that one would span some 110 pixels: the maps alone are the rock there. Shading alone: the ground keeps its shape, and cliffs have beds of their own. 0: none.
+    /// Metres from one bed of the layer's rock to the next, drawn where it lies on a slope: level beds, each its own tone, lit on top and in shade where it is worn back under the next, parted by joints, so rock still reads as rock where its maps have filtered down to their mean. Four together show from farther off, and none show so near that one would span some 110 pixels: the maps alone are the rock there. Shading alone: the ground keeps its shape, and cliffs have beds of their own. A layer without textures has them where it is rock, on faces steeper than about 50°, at every distance, and near the eye in depth: its blocks stand out by up to some 40 cm, hide what lies behind them and shift against it as the camera moves, inside the ground's own outline. 0: none, so a layer without textures has smooth weathered walls. Left out: 0.3 of its `tile` without textures, none with them, and none under a stylised look (og.Stylise, og.MaterialStyle), as long as it is on.
     #[og::min(0)]
     #[og::max(1000)]
     #[og::unit(m)]
-    pub bedding: f32,
+    pub bedding: Option<f32>,
     /// How strongly its normal map bends the surface.
     #[og::default(1)]
     #[og::min(0)]

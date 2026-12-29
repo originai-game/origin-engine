@@ -230,7 +230,7 @@ impl TerrainRenderer {
                         at(slices.normal),
                     ],
                     offset: layer_offset(scene.frame.origin, l),
-                    ..layer_look(l, scene.frame.origin)
+                    ..layer_look(l, scene)
                 };
             }
             let lay = data.layout;
@@ -937,6 +937,26 @@ mod tests {
         l0.offset[3] = 0.25;
         let h_disp = far_look_hash(&[l0], &params, &quality, &far, &model0, origin0, &maps);
         assert_ne!(h0, h_disp);
+    }
+
+    #[test]
+    fn unsaid_beds_come_and_go_with_a_stylised_look() {
+        let mut scene = crate::RenderScene::new();
+        let unsaid = crate::TerrainLayer {
+            tile: 5.0,
+            ..Default::default()
+        };
+        let said = crate::TerrainLayer {
+            bedding: Some(2.0),
+            ..unsaid
+        };
+        let mut beds = |toon| {
+            scene.look.stylise.material.toon = toon;
+            [unsaid, said].map(|l| layer_look(&l, &scene).shape[2])
+        };
+        assert_eq!(beds(false), [1.5, 2.0]);
+        assert_eq!(beds(true), [0.0, 2.0]);
+        assert_eq!(beds(false), [1.5, 2.0]);
     }
 
     #[test]

@@ -395,7 +395,8 @@ pub struct TerrainLayer {
     /// Metres from one bed of its rock to the next where it lies on a slope
     /// (0: none): each bed its own tone, shaded where it is worn back under
     /// the next (terrain_macro.wgsl `bedding`). Never on a stamp's own rock.
-    pub bedding: f32,
+    /// `None`: what [`TerrainLayer::beds`] says.
+    pub bedding: Option<f32>,
     /// Shown only on the ground and on what stands above it: never on a
     /// terrain stamp's faces under the ground's surface (a cave's floor
     /// and walls), where the other layers' own rules decide.
@@ -447,7 +448,7 @@ impl Default for TerrainLayer {
             macro_relief: 0.35,
             displacement: 0.0,
             cell_variation: 0.5,
-            bedding: 0.0,
+            bedding: None,
             surface_only: false,
             detail: 6.0,
             detail_strength: 0.35,
@@ -459,6 +460,20 @@ impl Default for TerrainLayer {
 }
 
 impl TerrainLayer {
+    /// Metres from one bed of its rock to the next, 0 for none: its own
+    /// `bedding`, else 0.3 of its `tile` without maps (its steep faces are
+    /// bare rock, which lies in beds) and none with them or under a
+    /// `stylised` look, whose plain faces they would break up.
+    pub fn beds(&self, stylised: bool) -> f32 {
+        let bare = self.albedo.is_none() && self.normal.is_none();
+        let unsaid = if bare && !stylised {
+            0.3 * self.tile
+        } else {
+            0.0
+        };
+        self.bedding.unwrap_or(unsaid).max(0.0)
+    }
+
     /// The ground a terrain without layers is drawn with: turf on gentle
     /// ground, bare earth from about 25°, rock from about 40°, each its
     /// own colour under its grain (a layer without maps,

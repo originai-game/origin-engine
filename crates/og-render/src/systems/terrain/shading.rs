@@ -45,8 +45,10 @@ pub(super) fn hex_lattice(origin: Vec3, tile: f32) -> ([[f32; 4]; 3], [[i32; 4];
     )
 }
 
-/// A layer's anti-tiling, blend and macro fields at the scene's origin.
-pub(super) fn layer_look(l: &TerrainLayer, origin: Vec3) -> LayerGpu {
+/// A layer's anti-tiling, blend and macro fields at the scene's origin and
+/// under its look.
+pub(super) fn layer_look(l: &TerrainLayer, scene: &crate::RenderScene) -> LayerGpu {
+    let origin = scene.frame.origin;
     let (hex, hex_base) = hex_lattice(origin, l.tile);
     let fine = l.detail.clamp(0.0, 64.0);
     LayerGpu {
@@ -74,7 +76,7 @@ pub(super) fn layer_look(l: &TerrainLayer, origin: Vec3) -> LayerGpu {
         shape: [
             fine.max(1.0),
             l.cell_variation.clamp(0.0, 1.0),
-            l.bedding.max(0.0),
+            l.beds(scene.look.stylise.is_active()),
             0.0,
         ],
         pressed: [l.pressed.dark, l.pressed.gloss, 0.0, 0.0],
