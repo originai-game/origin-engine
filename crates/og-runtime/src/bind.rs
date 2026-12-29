@@ -16,6 +16,7 @@ pub(crate) mod forces;
 pub(crate) mod forms;
 pub(crate) mod garment;
 pub(crate) mod i18n;
+pub(crate) mod kept;
 pub(crate) mod mind;
 pub(crate) mod modules;
 pub(crate) mod nav;

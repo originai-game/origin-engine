@@ -197,6 +197,29 @@ pub struct Person {
     pub face: Option<f32>,
     /// How much faster than they walk.
     pub hurry: f32,
+    /// What was worked out for them before.
+    pub memo: Memo,
+}
+
+/// What a step worked out for a person that holds until something changes,
+/// so the next need not again: the timetable's word and where their place
+/// is. No state: a person without it, or with an old one, does the same. It
+/// is of one town.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Memo {
+    agenda: Option<Agenda>,
+    /// Of a spot and a place: [`Spot::stand`].
+    stand: Option<(u32, u32, (Vec3, f32))>,
+}
+
+/// The entry a person follows over some hours.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Agenda {
+    due: u32,
+    /// From the one hour on to before the other.
+    hours: [f64; 2],
+    /// What of the person and the clock it was worked out by.
+    by: (u64, u32, u32, u32, u32),
 }
 
 impl Person {
@@ -223,6 +246,7 @@ impl Person {
             goal: None,
             face: None,
             hurry: 1.0,
+            memo: Memo::default(),
         }
     }
 }
@@ -276,13 +300,34 @@ impl Town {
             .or_else(|| self.timetables.iter().find(|t| t.role.is_empty()))
     }
 
-    /// The entry `p` follows at `now`, counted over all days. One sets out
-    /// for work and for home early enough to be there on time, but not
-    /// before half of what comes before is over: where the clock runs fast
-    /// a walk takes hours.
-    fn due(&self, p: &Person, now: &Now) -> u32 {
+    /// The entry `p` follows at `now`, counted over all days ([`NONE`]:
+    /// none).
+    fn due(&self, p: &mut Person, now: &Now) -> u32 {
+        let by = (
+            p.seed,
+            p.home,
+            p.work,
+            p.speed.to_bits(),
+            now.rate.to_bits(),
+        );
+        match p.memo.agenda {
+            Some(a) if a.by == by && a.hours[0] <= now.hours && now.hours < a.hours[1] => a.due,
+            _ => {
+                let (due, until) = self.agenda(p, now);
+                let hours = [now.hours, until];
+                p.memo.agenda = Some(Agenda { due, hours, by });
+                due
+            }
+        }
+    }
+
+    /// The entry `p` follows at `now`, and the hour to ask again at. One
+    /// sets out for work and for home early enough to be there on time, but
+    /// not before half of what comes before is over: where the clock runs
+    /// fast a walk takes hours.
+    fn agenda(&self, p: &Person, now: &Now) -> (u32, f64) {
         let Some(table) = self.timetable(p.work) else {
-            return NONE;
+            return (NONE, f64::INFINITY);
         };
         let way = match (self.spot(p.home), self.spot(p.work)) {
             (Some(a), Some(b)) => flat(a.position).distance(flat(b.position)),
@@ -294,6 +339,8 @@ impl Town {
         let today = (now.hours / 24.0).floor().max(0.0) as u32;
         let mut due = NONE;
         let mut latest = f64::NEG_INFINITY;
+        // The days looked at are others past midnight.
+        let mut until = f64::from(today + 1) * 24.0;
         // The day before too: its last entry lasts into the morning.
         for day in today.saturating_sub(1)..=today + 1 {
             for (i, e) in (0..DAY).zip(&table.entries) {
@@ -307,12 +354,18 @@ impl Town {
                     0.0
                 };
                 let at = f64::from(day) * 24.0 + f64::from(e.hour + own - early);
-                if at <= now.hours && at > latest && unit(p.seed, 2, n) < e.chance {
-                    (due, latest) = (n, at);
+                let next = at > now.hours && at < until;
+                let last = at <= now.hours && at > latest;
+                if (next || last) && unit(p.seed, 2, n) < e.chance {
+                    if next {
+                        until = at;
+                    } else {
+                        (due, latest) = (n, at);
+                    }
                 }
             }
         }
-        due
+        (due, until)
     }
 
     /// The kind of spot entry `n` leads to; home before the first.
@@ -328,6 +381,16 @@ impl Town {
 struct Places(Vec<Vec<u32>>);
 
 impl Places {
+    fn of(town: &Town, people: &[Person]) -> Self {
+        let mut places = Self(vec![Vec::new(); town.spots.len()]);
+        for p in people {
+            if let Some(held) = places.0.get_mut(p.spot as usize) {
+                held.push(p.slot);
+            }
+        }
+        places
+    }
+
     fn free(&self, town: &Town, spot: u32) -> bool {
         (self.0[spot as usize].len() as u32) < town.spots[spot as usize].capacity.max(1)
     }
@@ -420,6 +483,9 @@ fn choose(town: &Town, places: &Places, p: &Person, dangers: &[Danger]) -> u32 {
 
 /// Whether `p` minds the rain at `now` where the timetable has them.
 fn minds(p: &Person, now: &Now) -> bool {
+    if now.rain <= 0.0 {
+        return false;
+    }
     let most = WET + SOAKED * unit(p.seed, 0, 7);
     // In from it, one waits for it to stop.
     now.rain > if p.why == Why::Rain { most / 3.0 } else { most }
@@ -427,16 +493,17 @@ fn minds(p: &Person, now: &Now) -> bool {
 
 /// Every person a tick on.
 pub fn step(town: &Town, people: &mut [Person], dangers: &[Danger], now: &Now) {
-    let mut places = Places(vec![Vec::new(); town.spots.len()]);
     for p in people.iter_mut() {
-        match places.0.get_mut(p.spot as usize) {
-            Some(held) => held.push(p.slot),
-            None => p.spot = NONE,
+        if town.spot(p.spot).is_none() {
+            p.spot = NONE;
         }
     }
+    // Counted once someone sets out: most ticks nobody does.
+    let mut places: Option<Places> = None;
     let after = |seconds: f32| now.tick + (seconds * now.hz) as u32;
 
-    for p in people.iter_mut() {
+    for i in 0..people.len() {
+        let p = &mut people[i];
         let due = town.due(p, now);
         let near = (dangers.iter()).any(|d| flat(d.position).distance(flat(p.position)) < d.radius);
         let why = if near || (p.why == Why::Danger && now.tick < p.until) {
@@ -468,13 +535,15 @@ pub fn step(town: &Town, people: &mut [Person], dangers: &[Danger], now: &Now) {
             p.waited = 0;
         }
         if due != p.entry || why != p.why || moved || tired || p.doing == Doing::Idle {
+            let places = places.get_or_insert_with(|| Places::of(town, people));
+            let p = &mut people[i];
             places.leave(p);
             if p.why == Why::Danger && why != Why::Danger {
                 p.until = 0;
             }
             (p.entry, p.why) = (due, why);
             let was = p.spot;
-            p.spot = choose(town, &places, p, dangers);
+            p.spot = choose(town, places, p, dangers);
             if p.spot != NONE {
                 // The same spot again is the same place.
                 let kept = p.spot == was && !places.0[was as usize].contains(&p.slot);
@@ -486,7 +555,15 @@ pub fn step(town: &Town, people: &mut [Person], dangers: &[Danger], now: &Now) {
             }
         }
 
-        let stand = town.spot(p.spot).map(|s| s.stand(p.slot));
+        let p = &mut people[i];
+        let stand = town.spot(p.spot).map(|s| match p.memo.stand {
+            Some((spot, slot, stand)) if (spot, slot) == (p.spot, p.slot) => stand,
+            _ => {
+                let stand = s.stand(p.slot);
+                p.memo.stand = Some((p.spot, p.slot, stand));
+                stand
+            }
+        });
         p.goal = stand.map(|s| s.0);
         p.face = None;
         p.hurry = match p.why {
@@ -534,16 +611,25 @@ pub fn step(town: &Town, people: &mut [Person], dangers: &[Danger], now: &Now) {
 /// Two who stand in each other's way to their places at a spot take each
 /// other's.
 fn exchange(people: &mut [Person]) {
+    if people.iter().all(|p| p.doing != Doing::Going) {
+        return;
+    }
+    // Those of one spot together, in their own order.
+    let mut by_spot: Vec<(u32, usize)> = (people.iter().enumerate())
+        .map(|(i, p)| (p.spot, i))
+        .collect();
+    by_spot.sort_unstable();
     for i in 0..people.len() {
         let p = people[i];
         let (Doing::Going, Some(own)) = (p.doing, p.goal) else {
             continue;
         };
         let far = |a: Vec3, b: Vec3| flat(a).distance_squared(flat(b));
-        let other = (0..people.len()).find(|&k| {
+        let first = by_spot.partition_point(|(spot, _)| *spot < p.spot);
+        let same = by_spot[first..].iter().take_while(|(s, _)| *s == p.spot);
+        let other = same.map(|(_, k)| *k).find(|&k| {
             let q = &people[k];
             k != i
-                && q.spot == p.spot
                 && q.why == p.why
                 && far(q.position, p.position) < REACH * REACH
                 && q.goal.is_some_and(|its| {
@@ -593,16 +679,29 @@ fn talk(town: &Town, people: &mut [Person], now: &Now) {
             && now.tick >= p.until
             && town.spot(p.spot).is_some_and(|s| s.kind != HOME)
     };
-    for i in 0..people.len() {
+    // Along one axis, so each looks only at those near on it.
+    let mut idle: Vec<(f32, usize)> = (people.iter().enumerate())
+        .filter(|(_, p)| free(p))
+        .map(|(i, p)| (p.position.x, i))
+        .collect();
+    idle.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut in_turn: Vec<(usize, usize)> = (idle.iter().enumerate())
+        .map(|(at, (_, i))| (*i, at))
+        .collect();
+    in_turn.sort_unstable();
+    for (i, at) in in_turn {
         if !free(&people[i]) {
             continue;
         }
         let here = flat(people[i].position);
-        let other = (i + 1..people.len())
-            .filter(|&k| free(&people[k]))
+        let near = |(x, _): &&(f32, usize)| (x - here.x).abs() < EARSHOT * 1.01;
+        let before = idle[..at].iter().rev().take_while(near);
+        let other = (before.chain(idle[at + 1..].iter().take_while(near)))
+            .map(|(_, k)| *k)
+            .filter(|&k| k > i && free(&people[k]))
             .map(|k| (k, flat(people[k].position).distance(here)))
             .filter(|(_, d)| *d < EARSHOT)
-            .min_by(|a, b| a.1.total_cmp(&b.1));
+            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
         if let Some((k, _)) = other {
             let until = between(&people[i], TALK);
             for (a, b) in [(i, k), (k, i)] {
