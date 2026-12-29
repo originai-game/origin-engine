@@ -16,6 +16,7 @@
 
 mod dress;
 mod kit;
+mod spawns;
 mod uses;
 
 use super::buildings::{Raiser, model_glb};
@@ -131,8 +132,10 @@ fn settle(
                             format!("no front door opens into the {}", named(w.ground[0].0)),
                         )
                     } else if lacks.is_empty() {
-                        let spots = spots(w, kit, &desc, &made, rel)?;
-                        match spots.reach.check(&floor(w, kit, &desc, &made)?) {
+                        let mut spots = spots(w, kit, &desc, &made, rel)?;
+                        let floor = floor(w, kit, &desc, &made)?;
+                        spawns::add(&mut spots, w, &desc, &made, &floor);
+                        match spots.reach.check(&floor) {
                             Ok(()) => return Ok((desc, made, spots)),
                             Err(e) => (0, e),
                         }
