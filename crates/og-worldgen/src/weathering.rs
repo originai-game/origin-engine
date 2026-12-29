@@ -57,6 +57,9 @@ pub struct Weathering {
     pub rust: f32,
     pub stain: f32,
     pub moss: f32,
+    /// How much of it moss covers in the end where it is dampest, lit and out
+    /// of the sun, 0 to 1; less elsewhere, however long it stands.
+    pub moss_cover: f32,
     /// How large its patches are and how far they part, 0 to 1.
     pub patch: f32,
     pub patchiness: f32,
@@ -83,6 +86,9 @@ pub const VERTICES: usize = 1 << 22;
 pub const VIEWS: usize = 1 << 20;
 /// How far off the surface a ray starts (m).
 const OFF: f32 = 0.004;
+/// How well a place suits moss, of the best there is, for half the cover it
+/// has there.
+const SUITS: f32 = 0.25;
 /// Vertices a task takes.
 const GRAIN: usize = 256;
 /// A face looking down further than this sheds no water along it.
@@ -669,7 +675,9 @@ pub fn weather(s: &Surface, shelters: &[Shelter], w: &Weathering) -> Result<Weat
     turns.dedup();
     let mut out = Weathered::default();
     // Years at full pace that each has had.
-    let mut dose = vec![[0.0f32; 4]; count];
+    let mut dose = vec![[0.0f32; 3]; count];
+    // What moss has covered, and how much of what grew earlier is left.
+    let mut mossed = vec![(0.0f32, 1.0f32); count];
     for (n, &since) in turns.iter().enumerate() {
         let until = turns.get(n + 1).copied();
         if until.is_none() && n > 0 {
@@ -710,10 +718,18 @@ pub fn weather(s: &Surface, shelters: &[Shelter], w: &Weathering) -> Result<Weat
                 // Even dry air rusts a little; coats fail at an edge first.
                 (0.05 * w.rain + damp[v]) * (0.7 + 0.6 * slopes.arris[k]),
                 (w.rain * run(felt.runoff[v])).max(run(felt.wet[v])),
-                1.6 * damp[v] * shade.sqrt() * hold,
             ];
             for (dose, pace) in dose[v].iter_mut().zip(pace) {
                 *dose += years * pace.min(1.0);
+            }
+            // The place sets how far moss gets, the years only how near.
+            if w.moss > 0.0 {
+                let suits = (1.6 * damp[v] * shade.sqrt() * hold).min(1.0);
+                let most = w.moss_cover * (1.0 - pow(0.5, suits / SUITS));
+                let old = pow(0.5, years / w.moss);
+                let (covered, left) = &mut mossed[v];
+                *covered += most * (1.0 - old) * *left;
+                *left *= old;
             }
         }
         if n == 0 {
@@ -722,12 +738,13 @@ pub fn weather(s: &Surface, shelters: &[Shelter], w: &Weathering) -> Result<Weat
             out.damp = damp;
         }
     }
-    let halves = [w.fade, w.rust, w.stain, w.moss];
+    let halves = [w.fade, w.rust, w.stain];
     let done = |v: usize, what: usize| {
-        if halves[what] <= 0.0 {
-            return 0.0;
-        }
-        let done = 1.0 - pow(0.5, dose[v][what] / halves[what]);
+        let done = match halves.get(what) {
+            None => mossed[v].0,
+            Some(&half) if half > 0.0 => 1.0 - pow(0.5, dose[v][what] / half),
+            Some(_) => 0.0,
+        };
         // It takes in patches that grow and meet, each change its own.
         let q = s.positions[v] / w.patch;
         let seed = w.seed ^ [0x6a09, 0xbb67, 0x3c6e, 0xa54f][what];

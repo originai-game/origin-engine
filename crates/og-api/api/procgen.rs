@@ -2127,7 +2127,7 @@ pub struct CliffWeatheringDesc {
     #[og::default(90)]
     #[og::unit(deg)]
     pub azimuth: f32,
-    /// How wet the climate is: 0 a desert, 1 a rainforest. Stains and moss go at its pace.
+    /// How wet the climate is: 0 a desert, 1 a rainforest. Stains go at its pace, and moss gets as far as it lets it.
     #[og::default(0.5)]
     #[og::min(0)]
     #[og::max(1)]
@@ -2149,10 +2149,16 @@ pub struct CliffWeatheringDesc {
     #[og::default(25)]
     #[og::min(0)]
     pub stainYears: f32,
-    /// Years for moss to half cover what is dampest, lit and out of the sun; 0: none grows.
+    /// Years for moss to come half way to as far as it gets, which damp and light decide place by place (`mossCover`); 0: none grows.
     #[og::default(30)]
     #[og::min(0)]
     pub mossYears: f32,
+    /// How much moss covers in the end, however long it stands, of what is dampest, lit and out of the sun. Drier, sunnier and steeper places stay barer in proportion.
+    #[og::default(0.7)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub mossCover: f32,
     /// The size of the patches each change takes hold in; streaks are a third as wide.
     #[og::default(0.8)]
     #[og::min(0.01)]
@@ -6291,7 +6297,7 @@ pub struct WeatheringDesc {
     #[og::default(90)]
     #[og::unit(deg)]
     pub azimuth: f32,
-    /// How wet the climate is: 0 a desert, 1 a rainforest. Rust, stains and moss go at its pace.
+    /// How wet the climate is: 0 a desert, 1 a rainforest. Rust and stains go at its pace, and moss gets as far as it lets it.
     #[og::default(0.5)]
     #[og::min(0)]
     #[og::max(1)]
@@ -6318,10 +6324,16 @@ pub struct WeatheringDesc {
     #[og::default(25)]
     #[og::min(0)]
     pub stainYears: f32,
-    /// Years for moss to half cover what is dampest, lit and out of the sun; 0: none grows.
+    /// Years for moss to come half way to as far as it gets, which damp and light decide place by place (`mossCover`); 0: none grows.
     #[og::default(30)]
     #[og::min(0)]
     pub mossYears: f32,
+    /// How much moss covers in the end, however long it stands, of what is dampest, lit and out of the sun. Drier, sunnier and steeper places stay barer in proportion.
+    #[og::default(0.7)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub mossCover: f32,
     /// The size of the patches each change takes hold in.
     #[og::default(0.4)]
     #[og::min(0.001)]
