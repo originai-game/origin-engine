@@ -500,8 +500,20 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
     let levels = band.y;
     let regions = levels + band.z;
     let earlier = lane_counts[lane][s] - mine[s];
+    let packed = s >= 2u && view.camera.w != 0.0;
+    let slots = select(levels, 1u, packed);
+    let base = item.item.x + before * item.bins.x;
     var at: array<u32, CULL_REGIONS>;
-    for (var r = 0u; r < regions; r++) { at[r] = region_count(earlier, r); }
+    // Cascade meshes do not crossfade with one another. Concatenate their
+    // runs in level order; the card still has its own fixed vertex slice.
+    var prefix = 0u;
+    for (var r = 0u; r < levels; r++) {
+      at[r] = base + (prefix + region_count(earlier, r)) * item.source.w;
+      prefix += select(item.bins.x, region_count(lane_counts[CULL_LANES - 1u][s], r), packed);
+    }
+    if (band.z != 0u) {
+      at[levels] = base + slots * item.source.w * item.bins.x + region_count(earlier, levels);
+    }
     for (var j = 0u; j < length_here; j++) {
       let k = start + j;
       let t = faded[j][s];
@@ -511,7 +523,7 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
       for (var r = 0u; r < regions; r++) {
         if ((mask & (1u << r)) == 0u) { continue; }
         let step = select(1u, item.source.w, r < levels);
-        let to = item.item.x + (before + r * item.source.w) * item.bins.x + at[r] * step;
+        let to = at[r];
         if (step == 2u) {
           list[to * 4u + 4u] = roots[j][0].branch;
           list[to * 4u + 5u] = roots[j][0].trunk;
@@ -535,10 +547,10 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
           look.z = select(1.0 - t, -t, r == finer);
         }
         list[to * 4u + 3u] = look;
-        at[r] += 1u;
+        at[r] += step;
       }
     }
-    before += regions + levels * (item.source.w - 1u);
+    before += slots * item.source.w + band.z;
   }
   if (lane == CULL_LANES - 1u) {
     var first_copy = item.item.x;
@@ -547,6 +559,8 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
       let band = cull_band(s);
       let first = band.x;
       let count = band.y;
+      let packed = s >= 2u && view.camera.w != 0.0;
+      let base = first_copy;
       for (var l = 0u; l < CULL_LEVELS; l++) {
         let listed = l >= first && l < first + count;
         let row = draw_word(s, l);
@@ -556,8 +570,9 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
         draws[row + 2u] = 0u;
         draws[row + 3u] = 0u;
         draws[row + 4u] = select(0u, first_copy / item.source.w, view.camera.w != 0.0 && listed);
-        if (listed) { first_copy += item.source.w * item.bins.x; }
+        if (listed) { first_copy += item.source.w * select(item.bins.x, region_count(total, l), packed); }
       }
+      if (packed) { first_copy = base + item.source.w * item.bins.x; }
       // The card's vertices (scatter.rs IMPOSTOR_CARD_VERTICES).
       let card = draw_word(s, CULL_LEVELS);
       draws[card] = 10u;

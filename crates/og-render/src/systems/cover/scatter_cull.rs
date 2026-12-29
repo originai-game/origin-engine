@@ -391,6 +391,7 @@ pub(crate) struct Culled {
     /// Each set's regions (the second's empty when it lists none).
     bands: [Band; 2],
     shadow: Band,
+    shadow_slots: u32,
     sets: u32,
     cascades: u32,
 }
@@ -433,7 +434,7 @@ impl Culled {
             CullSet::Cascade(i) => {
                 self.bands[0].regions(self.stride)
                     + self.bands[1].regions(self.stride)
-                    + i * self.shadow.regions(self.stride)
+                    + i * (self.shadow_slots * self.stride + u32::from(self.shadow.card))
             }
         };
         u64::from(self.first + (before + region * self.stride) * self.places) * COPY_BYTES
@@ -444,7 +445,11 @@ impl Culled {
         self.region_offset(set, level - self.band(set).first)
     }
     pub fn card_offset(&self, set: CullSet) -> u64 {
-        self.region_offset(set, self.band(set).count)
+        let slots = match set {
+            CullSet::Cascade(_) => self.shadow_slots,
+            _ => self.band(set).count,
+        };
+        self.region_offset(set, slots)
     }
     /// The byte offsets in the draws buffer of `set`'s indexed draw of
     /// `level` and of its plain (card) draw.
@@ -1236,13 +1241,18 @@ impl ScatterCull {
             count: items[k].levels(),
             card: items[k].card,
         };
+        // A cascade chooses one mesh level per copy, with no mesh fade.
+        // Indirect first_instance lets the GPU pack those levels together.
+        // Keep the card separate: it can fade against the mesh.
+        let packed = self.multi_draw;
+        let shadow_slots = |k: usize| if packed { 1 } else { items[k].levels() };
         let stride = |k: usize| 1 + u32::from(items[k].root_motion.is_some());
         let span = |k: usize| {
             let step = stride(k);
             items[k].places()
                 * (bands[k][0].regions(step)
                     + bands[k][1].regions(step)
-                    + cascades(k) * shadow(k).regions(step))
+                    + cascades(k) * (shadow_slots(k) * step + u32::from(items[k].card)))
         };
         let limit = page_copies(&device.limits());
         let (placed, used) = paginate((0..items.len()).map(|k| u64::from(span(k))), limit);
@@ -1343,6 +1353,7 @@ impl ScatterCull {
                 stride: stride(k),
                 bands: bands[k],
                 shadow: shadow(k),
+                shadow_slots: shadow_slots(k),
                 sets: i.sets(),
                 cascades: cascades(k),
             };
