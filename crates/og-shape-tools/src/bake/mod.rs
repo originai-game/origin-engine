@@ -73,7 +73,7 @@ use crate::surface::{CornerFrame, corner_frames};
 mod dilate;
 mod raster;
 mod sample;
-pub(crate) use dilate::*;
+pub use dilate::{dilate, dilation};
 pub use raster::*;
 pub use sample::*;
 

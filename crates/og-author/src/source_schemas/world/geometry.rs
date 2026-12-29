@@ -19,6 +19,7 @@ use std::sync::OnceLock;
 )]
 pub enum Geometry {
     ModelGeometry(ModelGeometry),
+    SdfGeometry(SdfGeometry),
     BufferGeometry(Desc<wire::BufferGeometryDesc>),
     BoxGeometry(Desc<wire::BoxGeometryDesc>),
     PlaneGeometry(Desc<wire::PlaneGeometryDesc>),
@@ -75,6 +76,64 @@ pub struct ModelGeometry {
     /// Select a mesh node, or merge the visible default scene at rest.
     pub node: Option<String>,
     /// Scale the imported UVs. Unset means [1, 1].
+    pub uv_repeat: Option<[f32; 2]>,
+}
+
+/// A shape written as a function: WGSL that answers how far any place is from the surface, negative
+/// inside. What boxes and booleans cannot make: limbs that run into each other, worn edges, strata,
+/// carving, a thing bent or repeated. The cook finds the surface, keeps the edges the function makes
+/// sharp and leaves out every triangle `error` does not need; `options.lods` makes the coarser levels.
+///
+/// ```wgsl
+/// fn shape(p: vec3f) -> f32 {                       // metres; Y up
+///   let body = sd_ellipsoid(p - vec3f(0, 0.2, 0), vec3f(0.15, 0.2, 0.15));
+///   let grip = sd_torus((p - vec3f(0.16, 0.25, 0)).xzy, 0.07, 0.014);
+///   return join(body, grip, 0.03) + 0.002 * fbm3(p, 12.0, 4, 1u);
+/// }
+/// fn paint(p: vec3f, n: vec3f) -> Paint {           // optional; n is the surface's normal
+///   let worn = edge_at(p, n, 0.01);                 // 0 on a flat face, 1 at an edge; hollow_at: 1 in a groove
+///   return Paint(mix(vec3f(0.3, 0.12, 0.06), vec3f(0.6, 0.4, 0.3), worn), 0.8, 0.0);  // linear colour, roughness, metalness
+/// }
+/// ```
+///
+/// Paint by what else is near by asking its own function: `smoothstep(0.03, 0.0, hoops(p))` is the dirt
+/// round a barrel's hoops. A scanned or tiled material keeps its size in metres, and each plank its own
+/// piece of it, with `fn texture_at(p: vec3f) -> vec3f`: where to read it, moved and turned for each piece.
+///
+/// Solids, centred on the origin (ask at `p - place`): `sd_sphere(p, radius)`, `sd_box(p, half, round)`,
+/// `sd_ellipsoid(p, radii)`, `sd_cylinder(p, radius, half, round)`, `sd_cone(p, low, high, half)`,
+/// `sd_capsule(p, a, b, ra, rb)`, `sd_torus(p, ring, tube)`, `sd_bezier(p, a, b, c, radius)`,
+/// `sd_plane(p, n, d)`; outlines `sd_box2(p, half, round)`, `sd_segment2(p, a, b)` and
+/// `sd_extrude(outline, y, half, round)`, which makes one solid; at `length(p.xz), p.y` one is turned
+/// on a lathe. Together: `join(a, b, k)`, `cut(a, b, k)` takes b away, `both(a, b, k)`, each rounded
+/// over k metres, `chamfer_both(a, b, k)`. Places: `turn_x`, `turn_y`, `turn_z`, `twist`, `bend`
+/// `(p, angle or rate)`, `repeat(x, step, count)`, `repeat_round(p, n)`. Wear: `fbm3(p, scale, octaves, seed)`,
+/// `facets(d, p, n, reach, spread, seed)` breaks flat faces off, `value_noise3(p, seed)`,
+/// `grad_noise3(p, seed)`, `lattice3(cell, seed)` a random number for a whole-number cell.
+/// Loops, ifs, arrays, structs and functions of your own all work; textures and `dpdx` do not.
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SdfGeometry {
+    /// The WGSL; `input.text` reads it from a file.
+    pub code: String,
+    /// The box the shape is in; what reaches past it is cut off flat.
+    #[schemars(extend("x-og-unit" = "m"))]
+    pub min: [f64; 3],
+    #[schemars(extend("x-og-unit" = "m"))]
+    pub max: [f64; 3],
+    /// The smallest thing the mesh can hold. Default a 160th of the box's longest side; at most 512 to a side.
+    #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "m"))]
+    pub cell: Option<f64>,
+    /// How far the mesh may lie from the shape to save triangles. Default a quarter of `cell`.
+    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+    pub error: Option<f64>,
+    /// The side of the colour, normal and finish maps made from the functions, finer than any triangle: 256 to 4096.
+    /// The part's material then carries no maps of its own. Absent, `paint` colours the vertices, as densely as its
+    /// colours change, and tints a tiled material: a `surface` at its real size, or image maps once a metre.
+    #[schemars(range(min = 0, max = 4096), extend("x-og-unit" = "px"))]
+    pub texels: Option<u32>,
+    /// Repeats a metre of a tiled image material. Unset means [1, 1].
     pub uv_repeat: Option<[f32; 2]>,
 }
 

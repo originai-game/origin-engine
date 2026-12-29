@@ -5,12 +5,14 @@ use super::*;
 use crate::cook::formats::anim::pose_shapes::{self, PoseShapes};
 use crate::cook::formats::geometry;
 use crate::cook::formats::model::coats::{self, Coats};
-use crate::cook::source_schemas::world::model as input;
+use crate::cook::source_schemas::world::{geometry::Geometry, model as input};
 
+/// The model at `detail` of its triangles, a shape's own maps left out
+/// unless `mapped`.
 pub(crate) fn build(
     input: &input::GeometryModel,
     individual: u32,
-    detail: f64,
+    (detail, mapped): (f64, bool),
     form: og_core::form::Form,
     canopy: og_shape::generators::Canopy,
     models: &geometry::Models<'_>,
@@ -157,10 +159,30 @@ pub(crate) fn build(
                 if places.is_empty() {
                     return Err(format!("part '{name}' needs a placement"));
                 }
-                let mut mesh = geometry::build_at(&p.geometry, models, detail)
-                    .map_err(|e| format!("part '{name}': {e}"))?;
+                let at = |e| format!("part '{name}': {e}");
+                let (mut mesh, material) = match &p.geometry {
+                    Geometry::SdfGeometry(d) if d.texels.is_some_and(|t| t > 0) => {
+                        let made =
+                            crate::cook::formats::sdf::make(d, detail, mapped).map_err(at)?;
+                        let own = match &made.maps {
+                            Some(maps) => super::surface::paint(
+                                &format!("part '{name}' paints its texels"),
+                                name,
+                                maps,
+                                material,
+                                &mut materials,
+                                &mut embedded,
+                                &mut bin,
+                            )?,
+                            None => material,
+                        };
+                        (made.mesh, own)
+                    }
+                    g => (geometry::build_at(g, models, detail).map_err(at)?, material),
+                };
                 if let Some(surface) = worn.get(&material) {
-                    mesh = super::worn::lay(mesh, rock, surface);
+                    let metres = super::worn::in_metres(&p.geometry);
+                    mesh = super::worn::lay(mesh, metres, surface);
                 }
                 drawn += mesh.triangle_count() * places.len();
                 for (k, (p, m)) in places.iter().enumerate() {

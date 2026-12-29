@@ -1,0 +1,637 @@
+//! `sdfGeometry`: a shape given as a function of place, its distance in
+//! metres, made a mesh by the cook. [`program`] runs the function, [`net`]
+//! finds its surface, and this thins the mesh to what the wanted error needs
+//! and gives it uvs, normals and, from the function itself, its maps.
+
+mod lanes;
+mod maps;
+mod net;
+mod program;
+
+use crate::cook::source_schemas::world::geometry::SdfGeometry;
+use glam::{DVec3, Vec2, Vec3};
+use og_shape::generators::{Mesh, creature::Maps};
+use program::{LANES, Program, Source};
+
+/// Cells along a box's longest side where none are asked for.
+const CELLS: f64 = 160.0;
+/// Corner normals further apart than this are an edge's.
+const CREASE: f32 = 0.82;
+
+/// What stands before `shape` and `paint` beside the shaders' own library.
+const TYPES: &str = "
+struct Paint {
+  color: vec3<f32>,
+  roughness: f32,
+  metalness: f32,
+}
+fn edge_at(p: vec3<f32>, n: vec3<f32>, width: f32) -> f32 {
+  return saturate(1.0 + shape(p - n * width) / width);
+}
+fn hollow_at(p: vec3<f32>, n: vec3<f32>, width: f32) -> f32 {
+  return saturate(1.0 - shape(p + n * width) / width);
+}
+";
+const SHAPE: &str = "fn shape(p: vec3f) -> f32";
+const PAINT: &str = "fn paint(p: vec3f, n: vec3f) -> Paint";
+const TEXTURE: &str = "fn texture_at(p: vec3f) -> vec3f";
+
+struct Functions {
+    shape: Program,
+    paint: Option<Program>,
+    texture: Option<Program>,
+}
+
+impl Functions {
+    fn new(code: &str) -> Result<Self, String> {
+        // The library calls `shape`, so its absence is said first.
+        let bare: String = code.split_whitespace().collect();
+        if !bare.contains("fnshape(") {
+            return Err(format!("code has no `{SHAPE}`"));
+        }
+        let library = [
+            TYPES,
+            og_render_data::LIBRARY_WGSL,
+            og_render_data::SHAPES_WGSL,
+        ]
+        .concat();
+        let source = Source::new(code, &library).map_err(|e| format!("code: {e}"))?;
+        let of = |name: &str, whole: &str, takes: &[&str], gives: &str| {
+            source
+                .program(name, whole, takes, gives)
+                .map_err(|e| format!("code: {e}"))
+        };
+        Ok(Self {
+            shape: of("shape", SHAPE, &["vec3f"], "f32")?,
+            paint: source
+                .has("paint")
+                .then(|| of("paint", PAINT, &["vec3f", "vec3f"], "Paint"))
+                .transpose()?,
+            texture: source
+                .has("texture_at")
+                .then(|| of("texture_at", TEXTURE, &["vec3f"], "vec3f"))
+                .transpose()?,
+        })
+    }
+}
+
+/// `f` over `n` points' batches on every core, in order.
+fn spread<const IN: usize, const OUT: usize>(
+    program: &Program,
+    n: usize,
+    input: impl Fn(usize) -> [f32; IN] + Sync,
+) -> Result<Vec<[f32; OUT]>, String> {
+    let mut out = vec![[0.0; OUT]; n];
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let share = n.div_ceil(LANES).div_ceil(threads).max(4) * LANES;
+    let work = |first: usize, out: &mut [[f32; OUT]]| -> Result<(), String> {
+        let mut m = program.machine();
+        for (b, batch) in out.chunks_mut(LANES).enumerate() {
+            let mut columns = [[0f32; LANES]; IN];
+            for k in 0..batch.len() {
+                let row = input(first + b * LANES + k);
+                for (c, x) in columns.iter_mut().zip(row) {
+                    c[k] = x;
+                }
+            }
+            for (i, c) in columns.iter().enumerate() {
+                m.input(i, &c[..batch.len()]);
+            }
+            m.run()?;
+            for i in 0..OUT {
+                for (to, x) in batch.iter_mut().zip(m.output(i)) {
+                    to[i] = x;
+                }
+            }
+        }
+        Ok(())
+    };
+    if n <= share {
+        work(0, &mut out)?;
+        return Ok(out);
+    }
+    std::thread::scope(|s| {
+        let work = &work;
+        let handles: Vec<_> = out
+            .chunks_mut(share)
+            .enumerate()
+            .map(|(i, part)| s.spawn(move || work(i * share, part)))
+            .collect();
+        handles
+            .into_iter()
+            .try_for_each(|h| h.join().expect("a batch of the function"))
+    })?;
+    Ok(out)
+}
+
+/// The shape's distance, wherever it is asked.
+pub(crate) struct Field<'a>(&'a Program);
+
+impl Field<'_> {
+    fn at(&self, points: &[Vec3]) -> Result<Vec<f32>, String> {
+        self.through(points.len(), |i| points[i])
+    }
+
+    fn through(&self, n: usize, point: impl Fn(usize) -> Vec3 + Sync) -> Result<Vec<f32>, String> {
+        let v = spread::<3, 1>(self.0, n, |i| point(i).to_array())
+            .map_err(|e| format!("`shape`: {e}"))?;
+        if let Some(i) = v.iter().position(|v| !v[0].is_finite()) {
+            let p = point(i);
+            return Err(format!(
+                "`shape` is not a number at [{}, {}, {}]: it divides by zero, or takes the root or the power of a negative there",
+                p.x, p.y, p.z
+            ));
+        }
+        Ok(v.into_iter().map(|v| v[0]).collect())
+    }
+
+    /// Which way it grows at each point, and how fast, over `step` metres.
+    fn slope(&self, points: &[Vec3], step: f64) -> Result<Vec<Vec3>, String> {
+        // A tetrahedron's corners: four samples for three axes, unbiased.
+        const K: [Vec3; 4] = [
+            Vec3::new(1.0, -1.0, -1.0),
+            Vec3::new(-1.0, -1.0, 1.0),
+            Vec3::new(-1.0, 1.0, -1.0),
+            Vec3::new(1.0, 1.0, 1.0),
+        ];
+        let h = step as f32;
+        let v = self.through(points.len() * 4, |i| points[i / 4] + K[i % 4] * h)?;
+        Ok((v.as_chunks::<4>().0.iter())
+            .map(|v| (0..4).map(|k| K[k] * v[k]).sum::<Vec3>() / (4.0 * h))
+            .collect())
+    }
+}
+
+/// A shape's mesh, with its maps when it asks for some.
+pub(crate) struct Made {
+    pub mesh: Mesh,
+    pub maps: Option<Maps>,
+}
+
+/// The mesh alone: an operand's, or a part's whose material brings its own maps.
+pub(crate) fn mesh(d: &SdfGeometry, detail: f64) -> Result<Mesh, String> {
+    if d.texels.is_some_and(|t| t > 0) {
+        return Err("only an `sdfGeometry` that is a part's whole geometry paints maps: leave out texels here".into());
+    }
+    make(d, detail, false).map(|m| m.mesh)
+}
+
+/// The shape as it asks to be, its maps left out unless `mapped`: they take
+/// most of the time, and a triangle budget's search only counts.
+pub(crate) fn make(d: &SdfGeometry, detail: f64, mapped: bool) -> Result<Made, String> {
+    let texels = d.texels.unwrap_or(0);
+    let (low, high) = (DVec3::from(d.min), DVec3::from(d.max));
+    if !(low.is_finite() && high.is_finite() && low.cmplt(high).all()) {
+        return Err("min must be below max on every axis".into());
+    }
+    let long = (high - low).max_element();
+    let cell = d.cell.unwrap_or(long / CELLS);
+    if !(cell.is_finite() && cell > 0.0) {
+        return Err("cell must be above 0".into());
+    }
+    let error = d.error.unwrap_or(cell * 0.25);
+    let functions = Functions::new(&d.code)?;
+    let field = Field(&functions.shape);
+    let net = net::net(&field, low, high, cell)?;
+    let colors = match &functions.paint {
+        Some(paint) if texels == 0 => {
+            let at = &net.points;
+            let slope = field.slope(at, cell * 0.25)?;
+            let c = painted(paint, at.len(), |i| (at[i], slope[i].normalize_or(Vec3::Y)))?;
+            Some(c.iter().map(|c| [c[0], c[1], c[2]]).collect::<Vec<_>>())
+        }
+        _ => None,
+    };
+    let (points, triangles) = thin(
+        net.points,
+        net.triangles,
+        colors.as_deref(),
+        error as f32,
+        detail,
+    )?;
+    if mapped && texels > 0 {
+        maps::paint(&functions, points, triangles, texels, cell)
+    } else {
+        bare(&functions, &points, &triangles, cell).map(|mesh| Made { mesh, maps: None })
+    }
+}
+
+/// The mesh with as few triangles as keep it within `error` metres, and what
+/// each point is `painted` recognisable.
+fn thin(
+    mut points: Vec<Vec3>,
+    triangles: Vec<[u32; 3]>,
+    painted: Option<&[[f32; 3]]>,
+    error: f32,
+    detail: f64,
+) -> Result<(Vec<Vec3>, Vec<[u32; 3]>), String> {
+    let simplify = |indices: &[u32], target: usize, error: f32| -> Result<Vec<u32>, String> {
+        let adapter = meshopt::VertexDataAdapter::new(bytemuck::cast_slice(&points), 12, 0)
+            .map_err(|e| e.to_string())?;
+        let options = meshopt::SimplifyOptions::ErrorAbsolute;
+        Ok(match painted {
+            None => meshopt::simplify(indices, &adapter, target, error, options, None),
+            // A colour a third of the way from black to white off counts as
+            // the whole error.
+            Some(colors) => meshopt::simplify_with_attributes_and_locks(
+                indices,
+                &adapter,
+                bytemuck::cast_slice(colors),
+                &[3.0 * error; 3],
+                12,
+                &vec![false; points.len()],
+                target,
+                error,
+                options,
+                None,
+            ),
+        })
+    };
+    let mut kept: Vec<u32> = triangles.as_flattened().to_vec();
+    if error > 0.0 {
+        kept = simplify(&kept, 0, error)?;
+    }
+    if detail < 1.0 {
+        let target = ((kept.len() / 3) as f64 * detail).ceil() as usize * 3;
+        let span = points.iter().fold(0f32, |m, p| m.max(p.length()));
+        kept = simplify(&kept, target, span)?;
+    }
+    let mut kept = kept.as_chunks::<3>().0.to_vec();
+    net::compact(&mut points, &mut kept);
+    if kept.is_empty() {
+        return Err("error is larger than the shape: lower it".into());
+    }
+    Ok((points, kept))
+}
+
+/// Unit triangle normals, and each one's area twice over.
+fn faces(points: &[Vec3], triangles: &[[u32; 3]]) -> Vec<Vec3> {
+    (triangles.iter())
+        .map(|t| {
+            let p = t.map(|i| points[i as usize]);
+            (p[1] - p[0]).cross(p[2] - p[0])
+        })
+        .collect()
+}
+
+/// The mesh with the function's own normals, parted along its edges, and its
+/// paint at the vertices.
+fn bare(
+    functions: &Functions,
+    points: &[Vec3],
+    triangles: &[[u32; 3]],
+    cell: f64,
+) -> Result<Mesh, String> {
+    let face = faces(points, triangles);
+    // A corner's normal is asked a little inside its triangle, on its own
+    // side of an edge that runs along it.
+    let asked: Vec<Vec3> = triangles
+        .iter()
+        .flat_map(|t| {
+            let p = t.map(|i| points[i as usize]);
+            let middle = (p[0] + p[1] + p[2]) / 3.0;
+            p.map(|c| c + (middle - c).clamp_length_max(cell as f32 * 0.35))
+        })
+        .collect();
+    let slope = Field(&functions.shape).slope(&asked, cell * 0.1)?;
+    let normal: Vec<Vec3> = (slope.iter().enumerate())
+        .map(|(i, g)| {
+            let f = face[i / 3].normalize_or(Vec3::Y);
+            let n = g.normalize_or(f);
+            if n.dot(f) < 0.2 { f } else { n }
+        })
+        .collect();
+    let uv = tiled(functions, points, triangles)?;
+    // A point's normals, one for each side of an edge through it, and its
+    // vertices, one for each normal and place in the texture.
+    let mut sums: Vec<Vec3> = Vec::new();
+    let mut sides: Vec<Vec<(u32, Vec3)>> = vec![Vec::new(); points.len()];
+    let mut of: Vec<Vec<(u32, u32, Vec2)>> = vec![Vec::new(); points.len()];
+    let mut out = Mesh::default();
+    let mut side = Vec::new();
+    for ((&t, corner), uv) in triangles.as_flattened().iter().zip(&normal).zip(uv) {
+        let own = &mut sides[t as usize];
+        let s = match own.iter().find(|(_, n)| n.dot(*corner) > CREASE) {
+            Some((s, _)) => *s,
+            None => {
+                own.push((sums.len() as u32, *corner));
+                sums.push(Vec3::ZERO);
+                sums.len() as u32 - 1
+            }
+        };
+        sums[s as usize] += *corner;
+        let own = &mut of[t as usize];
+        let near = |v: &&(u32, u32, Vec2)| v.1 == s && v.2.abs_diff_eq(uv, 1e-4);
+        let i = match own.iter().find(near) {
+            Some((i, ..)) => *i,
+            None => {
+                let i = out.positions.len() as u32;
+                own.push((i, s, uv));
+                out.positions.push(points[t as usize].to_array());
+                out.uvs.push(uv.to_array());
+                side.push(s);
+                i
+            }
+        };
+        out.indices.push(i);
+    }
+    let normals: Vec<Vec3> = side
+        .iter()
+        .map(|&s| sums[s as usize].normalize_or(Vec3::Y))
+        .collect();
+    if let Some(paint) = &functions.paint {
+        let p = &out.positions;
+        let painted = painted(paint, p.len(), |i| (Vec3::from(p[i]), normals[i]))?;
+        out.colors = painted.iter().map(|c| [c[0], c[1], c[2], 1.0]).collect();
+    }
+    out.normals = normals.iter().map(|n| n.to_array()).collect();
+    Ok(out)
+}
+
+/// Where each corner reads a tiled material, in metres: on the side of a box
+/// its triangle looks to most, at the place `texture_at` gives.
+fn tiled(
+    functions: &Functions,
+    points: &[Vec3],
+    triangles: &[[u32; 3]],
+) -> Result<Vec<Vec2>, String> {
+    let placed = |t: &[u32; 3]| t.map(|i| points[i as usize]);
+    let read: Vec<[Vec3; 3]> = match &functions.texture {
+        None => triangles.iter().map(placed).collect(),
+        Some(f) => {
+            // One piece's texture may end and another's begin within a
+            // triangle or along its side. It reads the piece its middle is
+            // in: a corner that lands elsewhere than the middle's own slope
+            // leads to is in another, and is led there instead.
+            const NEAR: f32 = 0.02;
+            let asked = |k: usize| {
+                let p = placed(&triangles[k / 6]);
+                let middle = (p[0] + p[1] + p[2]) / 3.0;
+                match k % 6 {
+                    0 => middle,
+                    c @ 1..=2 => middle.lerp(p[c - 1], NEAR),
+                    c => p[c - 3],
+                }
+            };
+            let at: Vec<Vec3> = spread::<3, 3>(f, triangles.len() * 6, |k| asked(k).to_array())
+                .map_err(|e| format!("`texture_at`: {e}"))?
+                .into_iter()
+                .map(Vec3::from)
+                .collect();
+            if let Some(k) = at.iter().position(|p| !p.is_finite()) {
+                return Err(format!("`texture_at` is not a number at {}", asked(k)));
+            }
+            (at.as_chunks::<6>().0.iter())
+                .map(|&[middle, a, b, corners @ ..]| {
+                    let (a, b) = ((a - middle) / NEAR, (b - middle) / NEAR);
+                    let led = [a, b, -a - b];
+                    let long = led.iter().fold(0f32, |m, v| m.max(v.length()));
+                    let whole = (corners.iter().zip(led))
+                        .all(|(c, l)| c.distance(middle + l) <= 0.25 * long);
+                    if whole {
+                        corners
+                    } else {
+                        led.map(|l| middle + l)
+                    }
+                })
+                .collect()
+        }
+    };
+    Ok((read.iter())
+        .flat_map(|r| {
+            let n = (r[1] - r[0]).cross(r[2] - r[0]).as_dvec3();
+            r.map(|p| Vec2::from(og_shape::boolean::fracture::box_uv(p.as_dvec3(), n, 1.0)))
+        })
+        .collect())
+}
+
+/// `paint` at `n` places and the normals there: linear colour, roughness and
+/// metalness, each within 0..1.
+fn painted(
+    paint: &Program,
+    n: usize,
+    at: impl Fn(usize) -> (Vec3, Vec3) + Sync,
+) -> Result<Vec<[f32; 5]>, String> {
+    let mut out = spread::<6, 5>(paint, n, |i| {
+        let (p, n) = at(i);
+        [p.x, p.y, p.z, n.x, n.y, n.z]
+    })
+    .map_err(|e| format!("`paint`: {e}"))?;
+    if let Some(i) = out.iter().position(|v| v.iter().any(|x| !x.is_finite())) {
+        let (p, _) = at(i);
+        return Err(format!(
+            "`paint` is not a number at [{}, {}, {}]",
+            p.x, p.y, p.z
+        ));
+    }
+    for x in out.as_flattened_mut() {
+        *x = x.clamp(0.0, 1.0);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(code: &str, points: &[Vec3]) -> Vec<f32> {
+        let f = Functions::new(code).unwrap();
+        Field(&f.shape).at(points).unwrap()
+    }
+
+    /// Branches, loops that lanes leave at different turns, early returns,
+    /// arrays indexed at run time, pointers, structs and matrices, against
+    /// the same function written in Rust.
+    #[test]
+    fn runs_what_the_text_says() {
+        let code = "
+struct Leaf { at: vec3f, r: f32 }
+const LEAVES = array<Leaf, 3>(Leaf(vec3f(1, 0, 0), 0.5), Leaf(vec3f(0, 2, 0), 0.25), Leaf(vec3f(0, 0, 3), 1));
+fn nudge(x: ptr<function, f32>, by: f32) { if (by > 0.5) { return; } *x += by; }
+fn first(p: vec3f) -> i32 {
+  for (var i = 0; i < 9; i++) {
+    if (i == 1) { continue; }
+    if (p.x * f32(i) > 2.0) { return i; }
+    if (p.y < -1.0 && i == 3) { break; }
+  }
+  return -1;
+}
+fn shape(p: vec3f) -> f32 {
+  var table = array<f32, 4>(1.0, 2.0, 3.0, 4.0);
+  let k = u32(abs(p.z)) % 4u;
+  table[k] = p.x;
+  let leaf = LEAVES[k % 3u];
+  var d = distance(p, leaf.at) - leaf.r + table[(k + 1u) % 4u] * 10.0 + table[k];
+  nudge(&d, fract(p.y));
+  let m = mat3x3f(1, 2, 3, 4, 5, 6, 7, 8, 10);
+  d += (m * p).y + (p * m).z * 0.5;
+  switch (first(p)) { case 2, 3: { d *= 2.0; } case -1: { d -= 7.0; } default: { d += 0.25; } }
+  var n = i32(p.x * 3.0);
+  while (n > 1) { n = select(3 * n + 1, n / 2, n % 2 == 0); d += 1.0; }
+  return d;
+}";
+        let points: Vec<Vec3> = (0..300)
+            .map(|i| {
+                let f = i as f32;
+                Vec3::new(
+                    f * 0.037 - 3.0,
+                    (f * 0.71) % 5.0 - 2.5,
+                    (f * 1.37) % 9.0 - 4.5,
+                )
+            })
+            .collect();
+        let first = |p: Vec3| -> i32 {
+            for i in 0..9 {
+                if i == 1 {
+                    continue;
+                }
+                if p.x * i as f32 > 2.0 {
+                    return i;
+                }
+                if p.y < -1.0 && i == 3 {
+                    break;
+                }
+            }
+            -1
+        };
+        let want = |p: Vec3| -> f32 {
+            let mut table = [1.0, 2.0, 3.0, 4.0f32];
+            let k = p.z.abs() as usize % 4;
+            table[k] = p.x;
+            let (at, r) = [(Vec3::X, 0.5), (Vec3::Y * 2.0, 0.25), (Vec3::Z * 3.0, 1.0)][k % 3];
+            let mut d = p.distance(at) - r + table[(k + 1) % 4] * 10.0 + table[k];
+            let by = p.y - p.y.floor();
+            if by <= 0.5 {
+                d += by;
+            }
+            d += 2.0 * p.x + 5.0 * p.y + 8.0 * p.z + (7.0 * p.x + 8.0 * p.y + 10.0 * p.z) * 0.5;
+            match first(p) {
+                2 | 3 => d *= 2.0,
+                -1 => d -= 7.0,
+                _ => d += 0.25,
+            }
+            let mut n = (p.x * 3.0) as i32;
+            while n > 1 {
+                n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 };
+                d += 1.0;
+            }
+            d
+        };
+        for (p, got) in points.iter().zip(run(code, &points)) {
+            let want = want(*p);
+            assert!((got - want).abs() < 1e-3, "{p}: {got}, not {want}");
+        }
+    }
+
+    /// A mistake names its line of the author's text, or what is missing.
+    #[test]
+    fn says_what_is_wrong() {
+        let of = |code: &str| Functions::new(code).err().unwrap();
+        assert!(
+            of("fn form(p: vec3f) -> f32 { return 1.0; }").contains("fn shape(p: vec3f) -> f32")
+        );
+        let e = of("fn shape(p: vec3f) -> f32 {\n  return sd_sphere(p);\n}");
+        assert!(e.contains("line 2"), "{e}");
+        let e = of("fn shape(p: vec3f) -> f32 {\n  return lenght(p);\n}");
+        assert!(e.contains("line 2") && e.contains("lenght"), "{e}");
+        let e = of("fn shape(p: vec2f) -> f32 { return p.x; }");
+        assert!(e.contains("does not take what it should"), "{e}");
+        let e = of("fn shape(p: vec3f) -> f32 { return sd_sphere(p, 1.0);");
+        assert!(e.contains("not closed"), "{e}");
+        let f = Functions::new(
+            "fn shape(p: vec3f) -> f32 { var x = 1.0; while (x > 0.0) { x += 1.0; } return x; }",
+        )
+        .unwrap();
+        assert!(
+            Field(&f.shape)
+                .at(&[Vec3::ZERO])
+                .unwrap_err()
+                .contains("loop")
+        );
+        let f = Functions::new("fn shape(p: vec3f) -> f32 { return sqrt(p.x); }").unwrap();
+        assert!(
+            Field(&f.shape)
+                .at(&[Vec3::ONE, Vec3::NEG_ONE])
+                .unwrap_err()
+                .contains("[-1, -1, -1]")
+        );
+    }
+
+    /// A box keeps its corners and has no more triangles than it needs; the
+    /// mesh of a round thing lies within the error asked for.
+    #[test]
+    fn finds_the_surface() {
+        let d = |code: &str, texels| SdfGeometry {
+            code: code.into(),
+            min: [-1.0; 3],
+            max: [1.0; 3],
+            cell: Some(0.05),
+            error: Some(0.004),
+            texels,
+            uv_repeat: None,
+        };
+        let cube = make(&d("fn shape(p: vec3f) -> f32 { return sd_box(turn_y(p, 0.4), vec3f(0.6, 0.4, 0.5), 0.0); }", None), 1.0, false)
+            .unwrap()
+            .mesh;
+        assert!((cube.volume() - 0.96).abs() < 0.002, "{}", cube.volume());
+        assert!(cube.triangle_count() < 100, "{}", cube.triangle_count());
+        let ball = make(&d("fn shape(p: vec3f) -> f32 { return cut(sd_sphere(p, 0.8), sd_sphere(p, 0.5), 0.0); }", None), 1.0, false)
+            .unwrap()
+            .mesh;
+        for t in ball.indices.as_chunks::<3>().0 {
+            let p = t.map(|i| Vec3::from(ball.positions[i as usize]));
+            let r = ((p[0] + p[1] + p[2]) / 3.0).length();
+            assert!((r - 0.8).abs().min((r - 0.5).abs()) < 0.009, "{r}");
+        }
+        let solid = 4.0 / 3.0 * std::f64::consts::PI * (0.512 - 0.125);
+        assert!((ball.volume() / solid - 1.0).abs() < 0.02);
+    }
+
+    /// No triangle's texture is stretched over the seam between two pieces.
+    #[test]
+    fn reads_one_piece() {
+        let d = SdfGeometry {
+            code: "fn shape(p: vec3f) -> f32 { return sd_cylinder(p, 0.8, 0.8, 0.0); }
+fn texture_at(p: vec3f) -> vec3f { return p + vec3f(0.0, 5.0 * floor(p.y * 3.0 + 0.5), 0.0); }"
+                .into(),
+            min: [-1.0; 3],
+            max: [1.0; 3],
+            cell: Some(0.05),
+            error: None,
+            texels: None,
+            uv_repeat: None,
+        };
+        let mesh = make(&d, 1.0, false).unwrap().mesh;
+        for t in mesh.indices.as_chunks::<3>().0 {
+            let p = t.map(|i| Vec3::from(mesh.positions[i as usize]));
+            let uv = t.map(|i| Vec2::from(mesh.uvs[i as usize]));
+            for k in 0..3 {
+                let (l, r) = (k, (k + 1) % 3);
+                assert!(
+                    uv[l].distance(uv[r]) <= p[l].distance(p[r]) * 1.02,
+                    "{p:?} {uv:?}"
+                );
+            }
+        }
+    }
+
+    /// The same text and box give the same bytes, however the work is cut up.
+    #[test]
+    fn repeats() {
+        let d = SdfGeometry {
+            code:
+                "fn shape(p: vec3f) -> f32 { return sd_sphere(p, 0.7) + 0.1 * fbm3(p, 4.0, 3, 1u); }
+fn paint(p: vec3f, n: vec3f) -> Paint { return Paint(abs(n), edge_at(p, n, 0.05), 0.0); }"
+                    .into(),
+            min: [-1.0; 3],
+            max: [1.0; 3],
+            cell: Some(0.05),
+            error: None,
+            texels: Some(256),
+            uv_repeat: None,
+        };
+        let (a, b) = (make(&d, 1.0, true).unwrap(), make(&d, 1.0, true).unwrap());
+        assert_eq!(a.mesh.bits(), b.mesh.bits());
+        assert_eq!(a.maps, b.maps);
+    }
+}

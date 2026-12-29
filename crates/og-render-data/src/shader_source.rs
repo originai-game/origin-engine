@@ -13,6 +13,9 @@ pub const LIBRARY_WGSL: &str = concat!(
     wgsl!("color.wgsl"),
     wgsl!("noise.wgsl")
 );
+/// Distances to solids and what joins, cuts and bends them (shapes.wgsl),
+/// over [`LIBRARY_WGSL`]'s noise.
+pub const SHAPES_WGSL: &str = wgsl!("shapes.wgsl");
 /// The frame group (frame.wgsl) after the library ([`LIBRARY_WGSL`]), with
 /// the physical sky's scattering (sky_scatter.wgsl) and the air it puts
 /// between the eye and the scene (aerial.wgsl), what the air, the fog and

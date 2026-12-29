@@ -157,6 +157,11 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
     add("pre-exposure", crate::post::pre_exposure::source());
     add("ssr", crate::ssr::source(false));
     add("ribbon", crate::ribbon_source());
+    // What the cook runs for a distance function (og-cook's sdf).
+    add(
+        "shapes",
+        [og_render_data::LIBRARY_WGSL, og_render_data::SHAPES_WGSL].concat(),
+    );
     add("volumetric", crate::volumetric::source(true));
     // RenderDesc::volumetric's raymarch.
     add("volumetric raymarch", crate::volumetric::source(false));
