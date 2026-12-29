@@ -681,13 +681,16 @@ fn needles(
 
 /// Needles on a shoot, and half of one's width as a share of its length.
 const SHOOT: u32 = 24;
+/// How many of a full shoot's needles, one after another along it, grow from
+/// one point of the twig: of 6, they show as whorls close up.
+const ROOTED: u32 = 4;
 const SHOOT_NEEDLE: f64 = 0.018;
 
 /// A shoot stays attached as a unit in the wind. Stagger insertion points
 /// along a tapered twig; young needles close around the bud at its tip. Each
 /// needle shows the light one side of its round, the next another. Drawn
 /// `one_of` several, each is a triangle of the area and the mean shade of
-/// those it stands for; they hide the twig.
+/// those it stands for, two and two as one kite; they hide the twig.
 fn shoot(
     out: &mut PlantMesh,
     f: &Frame,
@@ -710,7 +713,7 @@ fn shoot(
         verts.push((y, DVec3::Y, uv, 0.85));
     }
     let few = SHOOT / one_of;
-    for j in 0..few {
+    let needle = |j: u32| {
         // One of each few along the twig, a place earlier in every second
         // few: the same place in each would leave whole sides bare.
         let k = (j + 1) * one_of - 1 - if one_of > 2 { j / 2 } else { 0 };
@@ -731,27 +734,48 @@ fn shoot(
         } else {
             (f64::from(j * 7 % few) + 0.5) / f64::from(few)
         };
-        let round = double::PI * (turn - 0.5);
-        let (sin, cos) = double::sin_cos(round);
+        let (sin, cos) = double::sin_cos(double::PI * (turn - 0.5));
         let normal = face * cos + side.normalize_or(DVec3::X) * sin;
-        let first = verts.len() as u32;
-        if one_of > 1 {
-            let side = side * f64::from(one_of);
+        (root, mid, tip, side, normal)
+    };
+    // Where needles meet the twig they share their vertices: nothing shows
+    // there, and a crown holds hundreds of thousands of them.
+    if one_of == 1 {
+        for some in 0..few / ROOTED {
+            let own: [_; ROOTED as usize] =
+                std::array::from_fn(|i| needle(some * ROOTED + i as u32));
+            let root = own.iter().map(|n| n.0).sum::<DVec3>() / f64::from(ROOTED);
+            let normal = own.iter().map(|n| n.4).sum::<DVec3>();
+            let first = verts.len() as u32;
+            verts.push((root, normal.normalize_or(DVec3::NEG_Y), uv, 0.58));
+            for (_, mid, tip, side, normal) in own {
+                let at = verts.len() as u32;
+                verts.extend([
+                    (mid - side, normal, uv, 0.86),
+                    (mid + side, normal, uv, 1.0),
+                    (tip, normal, uv, 1.12),
+                ]);
+                tris.extend([first, at, at + 1, at + 1, at, at + 2]);
+            }
+        }
+    } else {
+        // Four places along the twig is half a turn round it: two needles
+        // there are one kite across it.
+        let apart = 4 / one_of;
+        for j in (0..few).filter(|j| j / apart % 2 == 0) {
+            let (a, b) = (needle(j), needle(j + apart));
+            let root = 0.5 * (a.0 + b.0);
+            let side = 0.5 * (a.3 - b.3) * f64::from(one_of);
+            let normal = (a.4 + b.4).normalize_or(DVec3::NEG_Y);
+            let first = verts.len() as u32;
             verts.extend([
                 (root + side, normal, uv, 0.77),
                 (root - side, normal, uv, 0.77),
-                (tip, normal, uv, 1.12),
+                (a.2, a.4, uv, 1.12),
+                (b.2, b.4, uv, 1.12),
             ]);
-            tris.extend([first, first + 1, first + 2]);
-            continue;
+            tris.extend([first, first + 1, first + 2, first + 1, first, first + 3]);
         }
-        verts.extend([
-            (root, normal, uv, 0.58),
-            (mid - side, normal, uv, 0.86),
-            (mid + side, normal, uv, 1.0),
-            (tip, normal, uv, 1.12),
-        ]);
-        tris.extend([first, first + 1, first + 2, first + 2, first + 1, first + 3]);
     }
     out.error = (out.error).max(f64::from(one_of - 1) * SHOOT_NEEDLE * length);
     piece(out, f, &verts, &tris, color, wind);

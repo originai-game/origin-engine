@@ -807,10 +807,13 @@ mod tests {
     fn a_conifers_tuft_never_shines_as_one() {
         for kind in [Kind::Pine, Kind::Fir, Kind::Spruce] {
             let grown = plant(&kind.plant().0, 1.0).unwrap().full;
-            // Four vertices of the twig, then four of each needle.
-            for tuft in grown.leaves.normals.chunks(100) {
-                let needles: Vec<glam::Vec3> =
-                    tuft[4..].iter().step_by(4).map(|n| (*n).into()).collect();
+            // Three triangles of the twig, then two of each needle, the second
+            // of which ends in its tip.
+            for tuft in grown.leaves.indices.chunks(3 * (3 + 2 * 24)) {
+                let needles: Vec<glam::Vec3> = tuft[9..]
+                    .chunks(6)
+                    .map(|n| grown.leaves.normals[n[5] as usize].into())
+                    .collect();
                 for n in &needles {
                     let alike = needles.iter().filter(|m| m.dot(*n).abs() > 0.9).count();
                     assert!(
