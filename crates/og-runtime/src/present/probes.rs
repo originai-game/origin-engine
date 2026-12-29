@@ -15,7 +15,8 @@
 //! `og.EnvironmentMap` output of the manifest). A baked probe whose key is
 //! in the bundle samples that map; one whose key is not (never baked,
 //! moved, or its room changed since) captures once the room has faded in and
-//! refreshes after two stops of live sky change. A realtime probe captures
+//! refreshes after two stops of live sky change, or once the irradiance
+//! field lights a room it did not reach. A realtime probe captures
 //! every `intervalTicks` ticks.
 
 use crate::engine::Engine;
@@ -209,7 +210,11 @@ pub(crate) fn load_bakes(eng: &Engine, rs: &mut RenderState) {
         i.reflection_probes
             .min(rs.scene.frame.quality.reflection_layers)
     }) as usize;
-    let due = state.loading_rooms(&rs.scene, layers, |p| renderer.room_ready(p, &rs.scene));
+    // A capture written to disk is every later run's: it waits for its light.
+    let kept = state.directory.is_some();
+    let due = state.loading_rooms(&rs.scene, layers, |p| {
+        renderer.room_ready(p, &rs.scene) && !(kept && renderer.room_settling(p, &rs.scene))
+    });
     if due.is_empty() {
         return;
     }
@@ -380,7 +385,7 @@ impl ProbeBakes {
                     .lighting
                     .reflection_probes
                     .iter()
-                    .any(|p| p.id == id && r.room_ready(p, scene))
+                    .any(|p| p.id == id && r.room_keeps(p, scene))
             }) {
                 continue;
             }
@@ -453,6 +458,12 @@ fn reflection_map(size: u32, texels: Vec<u32>) -> og_render::EnvironmentMapData 
     }
 }
 
+/// The checksum of a cached capture: of one drawn in its room's own light. A
+/// file from before captures waited for that fails it, and is drawn again.
+fn check(data: &[u8]) -> u64 {
+    og_core::hash::hash_bytes(data) ^ 1
+}
+
 fn write_map(path: &Path, light: Option<f32>, texels: &[u32]) -> std::io::Result<()> {
     std::fs::create_dir_all(path.parent().expect("probe directory"))?;
     let mut bytes = Vec::with_capacity(12 + 4 * texels.len());
@@ -460,7 +471,7 @@ fn write_map(path: &Path, light: Option<f32>, texels: &[u32]) -> std::io::Result
     for texel in texels {
         bytes.extend(texel.to_le_bytes());
     }
-    bytes.extend(og_core::hash::hash_bytes(&bytes).to_le_bytes());
+    bytes.extend(check(&bytes).to_le_bytes());
     let temp = path.with_extension(std::process::id().to_string());
     std::fs::write(&temp, bytes)?;
     std::fs::rename(temp, path)
@@ -472,8 +483,8 @@ fn read_map(path: &Path, size: u32) -> Option<(Option<f32>, og_render::Environme
     if bytes.len() != 12 + n * 4 {
         return None;
     }
-    let (data, check) = bytes.split_at(4 + n * 4);
-    if og_core::hash::hash_bytes(data).to_le_bytes() != check {
+    let (data, sum) = bytes.split_at(4 + n * 4);
+    if check(data).to_le_bytes() != sum {
         return None;
     }
     let light = f32::from_le_bytes(data[..4].try_into().ok()?);

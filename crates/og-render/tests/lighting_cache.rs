@@ -986,3 +986,69 @@ fn a_bulb_lights_the_ground_evenly_at_every_spacing() {
         }
     }
 }
+
+/// A room captured from a street away is drawn again once the camera's
+/// irradiance field lights it, once, and in that light: the open sky's, which
+/// stood in for it, is not left on the walls.
+#[test]
+#[ignore = "requires GPU"]
+fn a_room_captured_from_afar_is_captured_again_in_its_own_light() {
+    let captured = |from: Vec3| {
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: 128,
+            height: 128,
+            ..Default::default()
+        })
+        .expect("renderer");
+        let mut scene = RenderScene::new();
+        let slab = scene.add_mesh(shapes::cuboid(Vec3::ONE));
+        let wall = scene.add_material(Material::default());
+        // A closed room, 8 by 4 by 8.
+        for (at, size) in [
+            (Vec3::new(0.0, -0.25, 0.0), Vec3::new(9.0, 0.5, 9.0)),
+            (Vec3::new(0.0, 4.25, 0.0), Vec3::new(9.0, 0.5, 9.0)),
+            (Vec3::new(4.25, 2.0, 0.0), Vec3::new(0.5, 5.0, 9.0)),
+            (Vec3::new(-4.25, 2.0, 0.0), Vec3::new(0.5, 5.0, 9.0)),
+            (Vec3::new(0.0, 2.0, 4.25), Vec3::new(9.0, 5.0, 0.5)),
+            (Vec3::new(0.0, 2.0, -4.25), Vec3::new(9.0, 5.0, 0.5)),
+        ] {
+            let at = Mat4::from_translation(at) * Mat4::from_scale(size);
+            scene.add_instance(slab, wall, at);
+        }
+        let mut room = ReflectionProbe::new(1, Vec3::Y * 2.0, Vec3::new(8.0, 4.0, 8.0));
+        room.resolution = 32;
+        scene.lighting.reflection_probes.push(room);
+        let mut stand = |scene: &mut RenderScene, eye: Vec3, frames: usize| {
+            scene.frame.camera.position = eye;
+            scene.frame.camera.target = eye - Vec3::Z;
+            for _ in 0..frames {
+                scene.frame.tick += 1;
+                renderer
+                    .render(scene, &RenderTarget::Offscreen)
+                    .expect("render");
+            }
+            renderer.room_captures()
+        };
+        let before = stand(&mut scene, from, 4);
+        let inside = Vec3::new(0.0, 1.6, 2.0);
+        let settled = stand(&mut scene, inside, 300);
+        assert_eq!(
+            stand(&mut scene, inside, 300),
+            settled,
+            "it is drawn again at rest"
+        );
+        let (_, levels) = (renderer.read_reflection_probe(1))
+            .expect("a capture")
+            .expect("read back");
+        let rough = levels.last().expect("levels");
+        let light = rough.iter().sum::<f32>() / rough.len() as f32;
+        (settled - before, light)
+    };
+    let (again, afar) = captured(Vec3::new(0.0, 1.6, 400.0));
+    assert_eq!(again, 1, "captures once inside");
+    let (_, near) = captured(Vec3::new(0.0, 1.6, 2.0));
+    assert!(
+        (afar - near).abs() <= 0.1 * near.max(1e-4),
+        "{afar} captured from afar, {near} from inside"
+    );
+}

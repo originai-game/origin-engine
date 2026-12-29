@@ -1565,6 +1565,49 @@ impl GiProbes {
         self.slices.clear();
     }
 
+    /// Whether the field lights `room`: `None` where no entry holds it (its
+    /// capture point alone, with the `eye` inside: more never comes), else
+    /// whether the probes there were traced for long enough to show their
+    /// light. Counted in frames traced, not since the light last changed: a
+    /// fire that flickers never lets that settle.
+    pub fn lights(&self, room: &crate::ReflectionProbe, eye: Vec3) -> Option<bool> {
+        let half = 0.5 * room.size;
+        let half = if (eye - room.position).abs().cmple(half).all() {
+            Vec3::ZERO
+        } else {
+            half
+        };
+        let mut lit = None;
+        for (k, (e, s)) in self
+            .entries
+            .iter()
+            .zip(&self.convergence.entries)
+            .enumerate()
+        {
+            let Grid {
+                start,
+                counts,
+                spacing,
+            } = e.grid;
+            let lo = ((room.position - half) / spacing).floor().as_ivec3();
+            let hi = ((room.position + half) / spacing).ceil().as_ivec3();
+            let holds = |start: IVec3| lo.cmpge(start).all() && hi.cmplt(start + counts).all();
+            if !holds(start) {
+                continue;
+            }
+            let period = if e.region {
+                region_period(&self.regions)
+            } else {
+                1 << (k - self.regions.len())
+            };
+            let window = SHOWN * u64::from(period);
+            let shown = self.frame >= window
+                && (s.left.iter()).all(|&(at, was)| self.frame >= at + window || holds(was));
+            lit = Some(lit.unwrap_or(false) || shown);
+        }
+        lit
+    }
+
     /// This frame's live entries, for the field's header.
     pub fn entries(&self) -> &[Entry] {
         &self.entries

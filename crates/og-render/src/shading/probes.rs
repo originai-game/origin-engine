@@ -26,7 +26,8 @@
 //! only a realtime probe keeps them between its captures.
 //!
 //! A baked probe uses its map ([`ReflectionProbe::baked`]) or caches a
-//! capture of the settled room until the live sky changes by two stops. A realtime probe
+//! capture of the settled room until the live sky changes by two stops, or the
+//! irradiance field comes to light a room it did not reach. A realtime probe
 //! publishes a complete cube every [`ReflectionProbe::interval`] ticks.
 //! A stationary probe can draw the faces over the last six ticks while
 //! materials keep sampling the previous filtered layer. A probe keeps
@@ -207,14 +208,32 @@ impl ReflectionProbe {
     }
 }
 
+/// When a probe's faces were drawn, and under what.
+#[derive(Clone, Copy)]
+pub(crate) struct Captured {
+    pub tick: u64,
+    pub sky: Option<f32>,
+    pub view: CaptureView,
+    /// Whether the irradiance field lit the room ([`crate::gi_probes::GiProbes::lights`]).
+    /// Where it did not reach, the faces hold the open sky's light indoors.
+    pub lit: bool,
+}
+
+impl Captured {
+    /// Whether `p`'s faces are to be drawn again: the sky's light changed, or
+    /// the field, which did not light its room then, does (`lit`).
+    fn stale(&self, p: &ReflectionProbe, sky: Option<f32>, lit: Option<bool>) -> bool {
+        p.stale(self.sky, sky) || (p.mode == ProbeMode::Baked && !self.lit && lit == Some(true))
+    }
+}
+
 /// One probe's cube and what draws and filters it.
 pub(crate) struct ProbeSlot {
     pub backgrounds: std::sync::Mutex<[Option<BackgroundFace>; 6]>,
     pub id: u64,
     pub size: u32,
     samples: u32,
-    /// Tick, incident sky luminance and view when the faces were drawn.
-    pub captured: Option<(u64, Option<f32>, CaptureView)>,
+    pub captured: Option<Captured>,
     /// The view when the last cube finished and its next cube's progress.
     pub refresh: Refresh,
     /// The atlas layer its last capture was filtered into.
@@ -498,8 +517,7 @@ pub(crate) struct FaceCameraCache {
 struct SavedRoom {
     id: u64,
     size: u32,
-    view: CaptureView,
-    sky: Option<f32>,
+    captured: Captured,
     image: crate::reflection_atlas::AtlasLayers,
 }
 
@@ -536,17 +554,22 @@ pub(crate) struct Probes {
 }
 
 impl Probes {
-    pub fn ready(&self, p: &ReflectionProbe, scene: &crate::RenderScene) -> bool {
+    /// The capture that stands for `p` under the scene's sky and the field's
+    /// light on its room (`lit`).
+    pub fn ready(
+        &self,
+        p: &ReflectionProbe,
+        scene: &crate::RenderScene,
+        lit: Option<bool>,
+    ) -> Option<Captured> {
         let view = p.capture_view(scene);
         let sky = ReflectionProbe::sky_light(scene);
-        self.saved.iter().any(|s| {
-            s.id == p.id && s.size == p.face_size() && s.view == view && !p.stale(s.sky, sky)
-        }) || self.slots.iter().any(|s| {
-            s.id == p.id
-                && s.size == p.face_size()
-                && s.captured
-                    .is_some_and(|(_, old, v)| v == view && !p.stale(old, sky))
-        })
+        let saved = (self.saved.iter()).map(|s| (s.id, s.size, Some(s.captured)));
+        let slots = (self.slots.iter()).map(|s| (s.id, s.size, s.captured));
+        saved
+            .chain(slots)
+            .filter(|&(id, size, _)| id == p.id && size == p.face_size())
+            .find_map(|(.., c)| c.filter(|c| c.view == view && !c.stale(p, sky, lit)))
     }
 
     /// GPU bytes of the probes' faces and their capture targets.
@@ -608,7 +631,8 @@ impl Probes {
     /// `probe_table`): the probes whose layer holds their light (a baked
     /// map, or a capture), so one not captured yet (or never, on a device
     /// without the probes' pass) leaves its box to the sky and the
-    /// irradiance field rather than reflecting a black layer.
+    /// irradiance field rather than reflecting a black layer. `lit`: whether
+    /// the field lights a probe's room.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare<'m>(
         &mut self,
@@ -619,6 +643,7 @@ impl Probes {
         scene: &crate::RenderScene,
         samples: u32,
         baked: impl Fn(EnvironmentMapHandle) -> Option<&'m wgpu::TextureView>,
+        lit: impl Fn(&ReflectionProbe) -> Option<bool>,
     ) -> ProbeFrame {
         let mut frame = ProbeFrame::default();
         let probes = &scene.lighting.reflection_probes;
@@ -643,8 +668,8 @@ impl Probes {
                     && p.mode == ProbeMode::Baked
                     && p.baked.is_none()
                     && p.face_size() == s.size
-                    && p.capture_view(scene) == s.view
-                    && !p.stale(s.sky, frame.sky_light)
+                    && p.capture_view(scene) == s.captured.view
+                    && !s.captured.stale(p, frame.sky_light, lit(p))
             })
         });
         let mut copies = None;
@@ -657,13 +682,14 @@ impl Probes {
             }
             *owner = None;
             if let Some(slot) = self.slots.iter().find(|s| s.id == id)
-                && let Some((_, sky, view @ CaptureView::Room { .. })) = slot.captured
+                && let Some(captured) = slot.captured
+                && captured.view != CaptureView::Realtime
                 && probes.iter().any(|p| {
                     p.id == id
                         && p.baked.is_none()
-                        && p.capture_view(scene) == view
+                        && p.capture_view(scene) == captured.view
                         && p.face_size() == slot.size
-                        && !p.stale(sky, frame.sky_light)
+                        && !captured.stale(p, frame.sky_light, lit(p))
                 })
             {
                 let image = crate::reflection_atlas::AtlasLayers::new(
@@ -681,8 +707,7 @@ impl Probes {
                 self.saved.push(SavedRoom {
                     id,
                     size: slot.size,
-                    view,
-                    sky,
+                    captured,
                     image,
                 });
             }
@@ -769,8 +794,7 @@ impl Probes {
             };
             let s = &mut self.slots[slot];
             if !(p.mode == ProbeMode::Baked && p.defer_capture)
-                && let Some((_, _, view)) = s.captured
-                && view != p.capture_view(scene)
+                && s.captured.is_some_and(|c| c.view != p.capture_view(scene))
             {
                 s.captured = None;
             }
@@ -778,7 +802,7 @@ impl Probes {
             // environment stand in while refreshing the nearest stale room first.
             let stale = s
                 .captured
-                .is_some_and(|(_, old, ..)| p.stale(old, frame.sky_light));
+                .is_some_and(|c| c.stale(p, frame.sky_light, lit(p)));
             if !stale && s.captured.is_some() && s.layer == Some(layer) {
                 table.push((*p, layer));
             }
@@ -791,7 +815,7 @@ impl Probes {
                 (_, None) => 0..6,
                 (ProbeMode::Baked, Some(_)) if stale && !refreshing => 0..6,
                 (ProbeMode::Baked, Some(_)) => 0..0,
-                (ProbeMode::Realtime, Some((at, ..))) => s.refresh.faces(p, scene, at),
+                (ProbeMode::Realtime, Some(c)) => s.refresh.faces(p, scene, c.tick),
             };
             if !faces.is_empty() && !(p.mode == ProbeMode::Baked && p.defer_capture) {
                 refreshing |= stale;

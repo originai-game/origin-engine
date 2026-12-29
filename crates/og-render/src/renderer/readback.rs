@@ -435,7 +435,25 @@ impl Renderer {
 
     /// Completed GPU room images need no pixel readback to open the play gate.
     pub fn room_ready(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> bool {
-        self.probes.ready(p, scene)
+        (self.probes.ready(p, scene, self.room_lit(p, scene))).is_some()
+    }
+
+    /// Whether `p`'s capture is one to keep for as long as its room stands:
+    /// drawn in the irradiance field's light, or in a scene without one.
+    pub fn room_keeps(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> bool {
+        (self.probes.ready(p, scene, self.room_lit(p, scene)))
+            .is_some_and(|c| c.lit || scene.look.post.gi.is_none())
+    }
+
+    /// Whether the irradiance field reaches `p`'s room and does not show its
+    /// light there yet: a capture to keep is some frames away.
+    pub fn room_settling(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> bool {
+        self.room_lit(p, scene) == Some(false) && !self.room_keeps(p, scene)
+    }
+
+    /// Whether the irradiance field lights `p`'s room (`None`: it does not reach it).
+    pub(crate) fn room_lit(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> Option<bool> {
+        (self.gi_probes.as_ref()).and_then(|g| g.lights(p, scene.frame.camera.position))
     }
 
     pub fn room_captures(&self) -> u64 {
