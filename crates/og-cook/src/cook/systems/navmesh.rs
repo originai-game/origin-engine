@@ -21,7 +21,45 @@ pub(crate) struct Prepared {
     /// Each door link's og.Door entity, by link id.
     door_names: BTreeMap<u32, String>,
     notes: Vec<String>,
+    /// What the default profile's mesh must lead to.
+    reach: Option<Reach>,
     hash: u64,
+}
+
+/// Somewhere a walk from [`Reach::start`] must end: `what` it is, for the
+/// error, the points any of which will do, and how far off the mesh one may
+/// be.
+pub(crate) struct Goal {
+    pub what: String,
+    pub at: Vec<Vec3>,
+    pub slack: f32,
+}
+
+/// What the bake must lead to for its cook to stand, through the doors its
+/// scene has open.
+pub(crate) struct Reach {
+    pub start: Vec3,
+    pub goals: Vec<Goal>,
+}
+
+impl Reach {
+    pub(crate) fn check(&self, mesh: &og_ai::nav::NavMesh) -> Result<(), String> {
+        let walks = |p: Vec3, slack: f32| {
+            (mesh.find_path(self.start, p, Vec3::new(slack, 0.5, slack)))
+                .is_some_and(|path| path.complete)
+        };
+        let short: Vec<&str> = (self.goals.iter())
+            .filter(|g| !g.at.iter().any(|p| walks(*p, g.slack)))
+            .map(|g| g.what.as_str())
+            .collect();
+        if short.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "no one can walk from its start to {}",
+            short.join("; ")
+        ))
+    }
 }
 
 impl Prepared {
@@ -36,8 +74,15 @@ impl Prepared {
             doors: Vec::new(),
             door_names: BTreeMap::new(),
             notes: Vec::new(),
+            reach: None,
             hash: 0,
         }
+    }
+
+    /// Its cook refused unless the bake leads where `reach` says.
+    pub(crate) fn reaching(mut self, reach: Reach) -> Self {
+        self.reach = Some(reach);
+        self
     }
 
     fn error(&self, message: String) -> CookError {
@@ -165,6 +210,12 @@ pub(crate) fn bind(sources: &mut [Source], graph: &Graph) -> Result<(), CookErro
                 hash.write_u64(super::terrain::get(source, &terrain.terrain.id)?.hash);
                 hash.write_u32(u32::from(terrain.water_area.unwrap_or(0)));
                 hash.write_u32(terrain.water_depth.unwrap_or(0.3).to_bits());
+            }
+            if let Some(r) = &prepared.reach {
+                let points = r.goals.iter().flat_map(|g| &g.at);
+                for v in points.chain([&r.start]).flat_map(|v| v.to_array()) {
+                    hash.write_u32(v.to_bits());
+                }
             }
             prepared.triangles = triangles;
             prepared.doors = doors;
@@ -802,6 +853,11 @@ pub(crate) fn cook_navmesh(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<Strin
             l.start = mid - dir * half_span;
             l.end = mid + dir * half_span;
             profile_links.push((*id, l));
+        }
+        if let Some(reach) = prepared.reach.as_ref().filter(|_| baked.is_empty()) {
+            let mesh = og_ai::nav::NavMesh::build_with_areas(baked_grid.clone(), areas.clone());
+            let mesh = mesh.with_links(profile_links.clone());
+            reach.check(&mesh).map_err(CookError)?;
         }
         let mut own = Vec::new();
         let (w, polys, tiles) = navmesh_blob(

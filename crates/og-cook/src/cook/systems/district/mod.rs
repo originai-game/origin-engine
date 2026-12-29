@@ -34,6 +34,7 @@ mod build;
 pub(crate) mod buildings;
 pub(crate) mod glb;
 pub(crate) mod parse;
+mod place;
 pub(crate) mod terrain;
 mod texts;
 
@@ -43,6 +44,15 @@ use super::*;
 /// nothing of its own (an expansion that failed carries its error).
 pub(crate) static DISTRICT: KindDef = KindDef {
     name: "district",
+    extensions: &[],
+    by_content: false,
+    streams: false,
+    plan: plan_nothing,
+};
+
+/// A place's kind: expanded by the scan into a scene, as a district is.
+pub(crate) static PLACE: KindDef = KindDef {
+    name: "place",
     extensions: &[],
     by_content: false,
     streams: false,
@@ -68,7 +78,7 @@ static STREETS: KindDef = KindDef {
 };
 
 /// The kinds this module cooks.
-pub(crate) static KINDS: &[&KindDef] = &[&DISTRICT, &MATERIALS, &STREETS];
+pub(crate) static KINDS: &[&KindDef] = &[&DISTRICT, &PLACE, &MATERIALS, &STREETS];
 
 fn plan_streets<'a>(
     _: &Cx<'a>,
@@ -204,7 +214,43 @@ pub(crate) fn library_images(
     Ok(images)
 }
 
-/// Every district becomes a scene and the sources it places; the
+/// The sources of models made as `Raiser` makes them, their materials' maps
+/// `images`.
+fn models(
+    root: &Path,
+    made: Vec<(String, Vec<u8>)>,
+    images: BTreeMap<String, Vec<u8>>,
+) -> Vec<Source> {
+    let images: BTreeMap<String, std::sync::Arc<[u8]>> =
+        images.into_iter().map(|(k, v)| (k, v.into())).collect();
+    (made.into_iter())
+        .map(|(rel, glb)| {
+            let collision = rel.ends_with("#collision");
+            let mut source = Source::made(root, rel, &crate::cook::model::MODEL, glb);
+            if !collision {
+                source.settings.files = images.clone();
+            }
+            source.settings.role = crate::cook::conform::ModelRole::Architecture;
+            source
+        })
+        .collect()
+}
+
+/// The source of a model of props, from its `file.model` input.
+fn prop(root: &Path, rel: String, input: serde_json::Value) -> Result<Source, String> {
+    use crate::cook::source_schemas::world::model::ModelInput;
+    let bytes = serde_json::to_vec(&input).map_err(|e| e.to_string())?;
+    let ModelInput::Geometry(model) =
+        serde_json::from_value(input).map_err(|e| format!("{rel}: {e}"))?;
+    let none = |path: &str| Err(format!("{path}: a prop reads no file"));
+    let surfaces = model_text::Surfaces::default();
+    let prepared = model_text::Prepared::new(model, bytes.clone(), surfaces, &none)?;
+    let mut source = Source::made(root, rel, &crate::cook::model::MODEL, bytes);
+    source.authored_model = Some(std::sync::Arc::new(prepared));
+    Ok(source)
+}
+
+/// Every district and place becomes a scene and the sources it places; the
 /// libraries they name are consumed.
 pub(crate) fn expand(
     root: &Path,
@@ -295,16 +341,59 @@ pub(crate) fn expand(
                 serde_json::to_vec(&lines).map_err(|e| e.to_string())?,
             ));
         }
-        let images: std::collections::BTreeMap<String, std::sync::Arc<[u8]>> =
-            images.into_iter().map(|(k, v)| (k, v.into())).collect();
-        for (rel, glb) in out.models {
-            let collision = rel.ends_with("#collision");
-            let mut source = made(rel, &crate::cook::model::MODEL, glb);
-            if !collision {
-                source.settings.files = images.clone();
-            }
-            source.settings.role = crate::cook::conform::ModelRole::Architecture;
-            extra.push(source);
+        extra.extend(models(root, out.models, images));
+    }
+    for s in sources.iter_mut() {
+        if s.kind != &PLACE || s.error.is_some() {
+            continue;
+        }
+        let content = &declarations[&s.rel];
+        let d: crate::cook::source_schemas::world::place::PlaceInput = s.input()?;
+        let (out, images) = (|| {
+            let own;
+            let (materials, module) = match &d.materials {
+                Some(m) => {
+                    consumed.insert(m.id.clone());
+                    let (materials, module) = (libraries.get(&m.id)).ok_or_else(|| {
+                        format!("`{}` is not a material library content ID", m.id)
+                    })?;
+                    (materials, module.as_path())
+                }
+                None => {
+                    own = place::materials()?;
+                    (&own, root)
+                }
+            };
+            let images = library_images(&s.rel, materials, module, &generated)?;
+            Ok((place::build(&s.rel, &d, materials)?, images))
+        })()
+        .map_err(|e: String| located(&s.rel, e))?;
+        let mut doc = scene::Document::scene(out.scene);
+        doc.locate(content);
+        doc.warnings = out.warnings;
+        doc.records = packed.clone();
+        s.bytes = serde_json::to_vec(&doc).map_err(|e| e.to_string())?;
+        s.scene = Some(std::sync::Arc::new(doc));
+        s.kind = &scene::SCENE;
+        let declared = |suffix: &str, kind: Kind, value: &serde_json::Value| {
+            let file = serde_json::json!({"$ogFile": kind.name, "value": value});
+            let data = crate::cook::generator::value::Data::from_json(&file)?;
+            let rel = format!("{}#{suffix}", s.rel);
+            Ok::<_, String>(Source::made(root, rel, kind, data.as_bytes().to_vec()))
+        };
+        let mut nav = declared("nav", &navmesh::NAVMESH, &out.nav)?;
+        let at = crate::cook::source_content::diagnostic(
+            content.source(),
+            &content.entry().file,
+            "",
+            "",
+        );
+        nav.navmesh = Some(navmesh::Prepared::new(nav.input()?, at).reaching(out.reach));
+        extra.push(nav);
+        extra.push(declared("spots", &super::table::TABLE, &out.spots)?);
+        extra.extend(models(root, out.models, images));
+        for (rel, input) in out.props {
+            extra.push(prop(root, rel, input).map_err(|e| located(&s.rel, e))?);
         }
     }
     // Settings enter the cook stamp. A nav bake reading this terrain

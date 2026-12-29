@@ -227,7 +227,7 @@ pub(super) fn write(
         }
     }
     if look.lights.unwrap_or(true) && piece.flatten().is_none() && !made.lamps.is_empty() {
-        for (i, l) in lamps(&made).iter().enumerate() {
+        for (i, l) in lights(&made).iter().enumerate() {
             let mut n = node(
                 &format!(
                     "{name}/light{}",
@@ -249,8 +249,8 @@ pub(super) fn write(
             let mut light = serde_json::json!({
                 "type": if l.aim.is_some() { "spot" } else { "point" },
                 "color": l.color.to_array(),
-                "intensity": l.candela * og_generation::CANDELA,
-                "range": 1.5 + 1.2 * l.candela.sqrt(),
+                "intensity": l.intensity,
+                "range": l.range,
             });
             if l.aim.is_some() {
                 light["spot"] =
@@ -283,21 +283,41 @@ fn speck(full: &og_shape::generators::Mesh) -> og_shape::generators::Mesh {
     }
 }
 
+/// A light a prop gives, as og.PointLight and a glTF punctual light take it.
+pub(crate) struct Light {
+    pub position: DVec3,
+    pub aim: Option<DVec3>,
+    pub color: DVec3,
+    pub intensity: f64,
+    pub range: f64,
+}
+
 /// Its lights, those of many flames as one in their middle: a chandelier
 /// lights a room, no flame of it a corner.
-fn lamps(made: &Made) -> Vec<shape::Lamp> {
+pub(crate) fn lights(made: &Made) -> Vec<Light> {
     let n = made.lamps.len();
+    let of = |l: &shape::Lamp, position: DVec3, candela: f64| Light {
+        position,
+        aim: l.aim,
+        color: l.color,
+        intensity: candela * og_generation::CANDELA,
+        range: 1.5 + 1.2 * candela.sqrt(),
+    };
     if n < 3 {
-        return made.lamps.clone();
+        return (made.lamps.iter())
+            .map(|l| of(l, l.position, l.candela))
+            .collect();
     }
-    let first = &made.lamps[0];
-    vec![shape::Lamp {
-        position: made.lamps.iter().map(|l| l.position).sum::<DVec3>() / n as f64,
+    let first = shape::Lamp {
         aim: None,
-        color: first.color,
-        candela: made.lamps.iter().map(|l| l.candela).sum(),
-        radius: first.radius,
-    }]
+        ..made.lamps[0].clone()
+    };
+    let middle = made.lamps.iter().map(|l| l.position).sum::<DVec3>() / n as f64;
+    vec![of(
+        &first,
+        middle,
+        made.lamps.iter().map(|l| l.candela).sum(),
+    )]
 }
 
 /// The material of a slot in its stuff.
