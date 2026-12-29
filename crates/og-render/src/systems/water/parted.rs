@@ -927,10 +927,9 @@ mod tests {
     #[test]
     fn a_wide_hull_throws_higher_and_broader_with_as_many_drops() {
         let high = |t: &[Throw]| t.iter().map(|t| t.velocity.y).fold(0.0, f32::max);
-        let many = |t: &[Throw]| {
-            t.iter()
-                .map(|t| sheet(t, 1.0, 1.0))
-                .map(|e| e.rate * e.emission)
+        let many = |t: &[Throw]| -> f32 {
+            let each = t.iter().map(|t| sheet(t, 1.0, 1.0));
+            each.map(|e| e.rate * e.emission).sum()
         };
         let dinghy = sheets(Vec2::new(2.0, 0.6), 0.2, 2.0);
         let boat = sheets(Vec2::new(7.0, 2.2), 0.6, 7.0);
@@ -938,7 +937,7 @@ mod tests {
         assert!(high(&boat) > 1.3 * high(&dinghy));
         assert!(boat[0].size > 1.5 * dinghy[0].size);
         assert!(boat[0].along.length() > 2.0 * dinghy[0].along.length());
-        assert!(many(&boat).sum::<f32>() <= many(&dinghy).sum::<f32>() * 1.01);
+        assert!(many(&boat) <= many(&dinghy) * 1.01);
     }
 
     #[test]
