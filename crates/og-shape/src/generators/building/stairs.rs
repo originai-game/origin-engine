@@ -2,7 +2,7 @@
 //! storey's rooms and doors, its steps and rails, and the well it leaves in
 //! the floor above.
 
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 
 use super::acc::{Acc, SOLID, at, dir};
 use super::furnish::{self, PATH};
@@ -19,6 +19,9 @@ pub struct Stairs {
     pub riser: f64,
     /// A tread's depth, at the middle of the width where they wind.
     pub tread: f64,
+    /// Whether a straight flight is open beneath: treads and risers between
+    /// two strings; else each step is a block down to the floor.
+    pub open: bool,
     /// What they wind round; None: straight along a wall.
     pub spiral: Option<Spiral>,
 }
@@ -191,6 +194,7 @@ pub(super) struct Straight {
     pub rise: f64,
     pub tread: f64,
     pub floor: f64,
+    pub open: bool,
 }
 
 impl Straight {
@@ -290,6 +294,7 @@ pub(super) fn straight(
                     rise: height / steps as f64,
                     tread,
                     floor,
+                    open: st.open,
                 };
                 let start = [
                     a - d * landing,
@@ -391,6 +396,7 @@ pub(super) fn straight_on(
             rise: height / steps as f64,
             tread,
             floor,
+            open: st.open,
         };
         let (body, start, top) = (fix(fl.rect), fix(fl.start()), fix(fl.landing()));
         if within(inner, &body)
@@ -474,9 +480,14 @@ pub(super) fn straight_rim(
 pub const RAIL: f64 = 0.95;
 pub(super) const RAIL_WIDTH: f64 = 0.05;
 
-/// A flight's steps, each a block down to the floor, and the riser up
-/// to the floor above at its end.
+/// How thick an open flight's treads, risers and strings are.
+const BOARD: [f64; 3] = [0.045, 0.02, RAIL_WIDTH];
+
+/// A flight's steps, each a block down to the floor or, open beneath, a
+/// tread and a riser between two strings, and the riser up to the floor
+/// above at its end.
 pub(super) fn straight_steps(acc: &mut Acc, fl: &Straight) {
+    let [tread, riser, string] = BOARD;
     for j in 1..fl.steps {
         let (d0, d1) = ((j - 1) as f64 * fl.tread, j as f64 * fl.tread);
         let q = [
@@ -490,7 +501,49 @@ pub(super) fn straight_steps(acc: &mut Acc, fl: &Straight) {
         } else {
             q
         };
-        acc.block("stairs", q, fl.floor + j as f64 * fl.rise, fl.floor, true);
+        let top = fl.floor + j as f64 * fl.rise;
+        if !fl.open {
+            acc.block("stairs", q, top, fl.floor, true);
+            continue;
+        }
+        let under = top - tread.min(fl.rise / 2.0);
+        acc.block("stairs", q, top, under, true);
+        acc.poly(
+            "stairs",
+            &q.map(|p| at(p, under)),
+            &[],
+            -DVec3::Y,
+            &|p| DVec2::new(p.x, p.z),
+            SOLID,
+        );
+        trim::block(
+            acc,
+            "stairs",
+            fl.a,
+            fl.e,
+            fl.side,
+            [d0, d0 + riser.min(fl.tread / 2.0)],
+            [0.0, fl.width],
+            [top - fl.rise, under],
+            SOLID,
+        );
+    }
+    if fl.open {
+        // From under the treads' backs up to the line of their fronts.
+        for d in [[0.0, string], [fl.width - string, fl.width]] {
+            trim::pitched_block(
+                acc,
+                "stairs",
+                fl.a,
+                fl.e,
+                fl.side,
+                [0.0, (fl.steps - 1) as f64 * fl.tread],
+                d,
+                [fl.floor - tread - 0.02, fl.floor + fl.rise - 0.003],
+                fl.rise / fl.tread,
+                trim::DRAWN,
+            );
+        }
     }
     // The last riser, from the top tread to the floor above.
     let end = fl.a + fl.e * ((fl.steps - 1) as f64 * fl.tread);

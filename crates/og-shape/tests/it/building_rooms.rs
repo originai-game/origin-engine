@@ -84,6 +84,7 @@ fn no_wall_between_rooms_stands_across_the_stairs() {
                     width: 1.0,
                     riser: 0.19,
                     tread: 0.26,
+                    open: false,
                     spiral: None,
                 }),
                 furnish: Vec::new(),

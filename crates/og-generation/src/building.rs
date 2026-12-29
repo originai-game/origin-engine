@@ -124,6 +124,7 @@ pub fn building_of(
                 width: s.width,
                 riser: s.riser,
                 tread: s.tread,
+                open: s.open,
                 spiral: s.spiral.as_ref().map(|sp| b::Spiral {
                     newel: sp.newel,
                     open: sp.open,

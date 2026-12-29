@@ -8,6 +8,7 @@ fn stairs(width: f64, depth: f64) -> (Straight, [DVec2; 4]) {
         width,
         riser: 0.2,
         tread: 0.25,
+        open: false,
         spiral: None,
     };
     let mut fl = None;
