@@ -37,6 +37,8 @@ const Transform = T.Transform!;
 const Health = T.Health!;
 const Hurt = T.Hurt!;
 const NavAgent = T.NavAgent!;
+const NavFilter = T.NavFilter!;
+const Door = T.Door!;
 const Velocity = T.Velocity!;
 const Collector = T.Collector!;
 const Container = T.Container!;
@@ -75,6 +77,7 @@ const BESIDE = 1;
 const ELBOW = 1.1;
 const NAV_ARRIVED = 2;
 const NAV_ON_LINK = 5;
+const NAV_AT_DOOR = 6;
 const QUERY_FIXED = 2;
 
 interface EncounterValue {
@@ -118,6 +121,7 @@ interface KindValue {
   maxAlive: number;
   radius: number;
   height: number;
+  opensDoors: boolean;
   alive: number;
   spawned: number;
 }
@@ -227,6 +231,8 @@ interface Living {
   at: V3;
   radius: number;
   stranded: number;
+  /** The shut door it waits at: its agent's navmesh and the link there. */
+  door: { nav: number; link: number } | null;
 }
 /** A player. */
 interface Someone {
@@ -432,7 +438,7 @@ class Search {
     if (!clear(w, at, kind.radius, kind.height, rule.mask, null)) return "blocked";
     if (seen(w, rule, this.players, at, kind.height)) return "seen";
     if (rule.nav && nearest) {
-      const way = calls.nav.findPath(w, { nav: rule.nav, from: at, to: nearest.at }) as Got<{ complete: boolean }>;
+      const way = calls.nav.findPath(w, { nav: rule.nav, from: at, to: nearest.at, opensDoors: kind.opensDoors }) as Got<{ complete: boolean }>;
       // A player further off the nav than that, on a roof, says nothing of the place.
       if ((!way.ok || !way.value.complete) && footing(w, rule.nav, nearest.at, BESIDE)) return "unreachable";
     }
@@ -507,7 +513,7 @@ function census(world: World, views: readonly View[], tick: number, tally: Tally
         from[3 * i + 2] = at.z;
         still[i] = 0;
       } else still[i]! += 1;
-      living.push({ entity: handle(a.entities, i), encounter, kind, at, radius: tally.radius(world, kind), stranded: still[i]! });
+      living.push({ entity: handle(a.entities, i), encounter, kind, at, radius: tally.radius(world, kind), stranded: still[i]!, door: n && status === NAV_AT_DOOR ? { nav: handle(n.nav!, i) as number, link: n.activeLink![i]! } : null });
     }
     a.release();
   }
@@ -632,8 +638,10 @@ function stepWave(world: World, e: Entity, enc: EncounterValue, players: readonl
         break;
       }
       const born = must<Entity>((world.spawn as (d: object) => unknown)({ position: place.at, quaternion: turned(place.yaw) }));
+      // Before the member, whose hook may put its own in its place.
+      if (pick.k.opensDoors) must((world.insert as (e: Entity, t: Token, v: object) => unknown)(born, NavFilter, { opensDoors: true }));
       must((world.insert as (e: Entity, t: Token, v: object) => unknown)(born, EncounterMember, { encounter: e, kind: pick.kind, wave: enc.wave, counted: true, from: place.at }));
-      living.push({ entity: born, encounter: e, kind: pick.kind, at: place.at, radius: pick.k.radius, stranded: 0 });
+      living.push({ entity: born, encounter: e, kind: pick.kind, at: place.at, radius: pick.k.radius, stranded: 0, door: null });
       for (const who of [e, pick.kind]) {
         tally.of(who).came += 1;
         tally.of(who).alive += 1;
@@ -656,6 +664,17 @@ function stepWave(world: World, e: Entity, enc: EncounterValue, players: readonl
   } else if (over || tally.of(e).alive <= wave.nextAtAlive) {
     enc.wave += 1;
     enc.waveTicks = 0;
+  }
+}
+
+/** Opens the doors that those who open doors wait at. */
+function openDoors(world: World, living: readonly Living[]): void {
+  const waiting = living.filter((l) => l.door && get<KindValue>(world, l.kind, EncounterKind)?.opensDoors);
+  if (waiting.length === 0) return;
+  for (const e of listEntities(world, "og.Door")) {
+    const d = get<{ open: boolean; toggle: Entity; mesh: number; link: number }>(world, e, Door)!;
+    if (d.open || d.toggle || !d.mesh) continue;
+    if (waiting.some((l) => l.door!.link === d.link && calls.nav.sameMesh(world as unknown as W, l.door!.nav, d.mesh))) set(world, e, Door, { open: true });
   }
 }
 
@@ -766,6 +785,8 @@ export const encounterStep = defineSystem(
       EncounterPlayer,
       Goal,
       Transform,
+      NavFilter,
+      Door,
       EncounterEnded,
       EncounterWaveStarted,
       GoalChanged,
@@ -777,6 +798,7 @@ export const encounterStep = defineSystem(
     const dt = time.scaledDt;
     const tally = new Tally();
     const living = census(world, q.archetypes(), time.tick, tally);
+    openDoors(world, living);
     const players = readPlayers(world, dt);
     const up = players.filter((p) => !p.dead);
     const around = up.length > 0 ? up : players;

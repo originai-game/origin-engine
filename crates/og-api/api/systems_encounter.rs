@@ -217,6 +217,8 @@ pub struct EncounterKind {
     #[og::max(40)]
     #[og::unit(m)]
     pub height: f32,
+    /// It opens doors: a place behind shut ones will do, each comes with an og.NavFilter whose `opensDoors` is true, and at a shut og.Door on its way og.encounter opens it and leaves it open; og.systems.interact turns the leaf and opens the link. A door that follows a `toggle` or has no og.Door is the game's to open: before one it waits, and counts as stuck (Encounter.strandedTicks). A hook that inserts an og.NavFilter of its own replaces this one: set `opensDoors` in it too. False: a shut door is a wall, and a place behind it refused as unreachable.
+    pub opensDoors: bool,
     /// Written: how many of it live, over every encounter.
     #[og::readonly]
     pub alive: u32,
