@@ -29,8 +29,9 @@ mod vehicles;
 mod vessels;
 
 use super::Mesh;
-use glam::{DMat4, DQuat, DVec2, DVec3};
+use glam::{DMat4, DQuat, DVec2, DVec3, Vec3};
 use maker::Maker;
+use og_core::form::Form;
 use og_core::math::double::PI;
 use std::collections::BTreeMap;
 use stuff::{Finish, Slot, Stuff};
@@ -413,6 +414,9 @@ pub struct Prop {
     /// Members shorter than this share of it are left out: for a level seen
     /// from afar.
     pub least: f64,
+    /// The style's shape language, the cook's to say: what it is and does,
+    /// its size, places, moves and colliders are the same in all.
+    pub form: Form,
     /// How far its doors, drawers and lids stand open.
     pub open: f64,
     /// How full it is.
@@ -443,6 +447,7 @@ impl Default for Prop {
             wear: 0.3,
             detail: 1.0,
             least: 0.0,
+            form: Form::LIFE,
             open: 0.0,
             filled: 0.0,
             goods: Goods::default(),
@@ -860,6 +865,8 @@ pub fn prop(d: &Prop) -> Result<Made, String> {
         w.size[i] = if d.size[i] > 0.0 { d.size[i] } else { drawn };
     }
     w.m.least = d.least * w.size.max_element();
+    w.m.form = d.form;
+    w.m.plain = 0.15 * d.form.simplicity * w.size.max_element();
     // What is round is round until told otherwise.
     if usual.x == usual.z {
         match (d.size.x > 0.0, d.size.z > 0.0) {
@@ -892,7 +899,35 @@ pub fn prop(d: &Prop) -> Result<Made, String> {
         Pistol | Rifle | Cannon => guns::gun(&mut w),
         Rowboat | Motorboat | Sailboat | Ship | Freighter => hulls::hull(&mut w),
     }
-    finish(w)
+    let mut made = finish(w)?;
+    if d.form.exaggeration > 0.0 {
+        let life = prop(&Prop {
+            form: Form::LIFE,
+            ..d.clone()
+        })?;
+        hold(&mut made.parts, &life.parts);
+    }
+    Ok(made)
+}
+
+/// Keeps what a style thickened within what the same prop takes up in life:
+/// it goes through the same door and against the same wall.
+fn hold(parts: &mut [Part], life: &[Part]) {
+    let mut room: BTreeMap<Option<usize>, (Vec3, Vec3)> = BTreeMap::new();
+    for p in life {
+        let (lo, hi) = room.entry(p.on).or_insert((Vec3::MAX, Vec3::MIN));
+        for v in &p.mesh.positions {
+            (*lo, *hi) = (lo.min(Vec3::from(*v)), hi.max(Vec3::from(*v)));
+        }
+    }
+    for p in parts {
+        let Some(&(lo, hi)) = room.get(&p.on) else {
+            continue;
+        };
+        for v in &mut p.mesh.positions {
+            *v = Vec3::from(*v).clamp(lo, hi).to_array();
+        }
+    }
 }
 
 /// What a workbench holds, as a finished prop: opened as far as asked, its
@@ -1042,9 +1077,10 @@ mod tests {
 
     /// The game asks for a prop's places and colliders apart from the model
     /// the cook wrote of it, and draws a coarser one from afar: what is not
-    /// its mesh must not depend on how finely it is drawn.
+    /// its mesh must not depend on how finely it is drawn, nor on the style,
+    /// which only the cook knows.
     #[test]
-    fn a_coarser_prop_is_the_same_prop() {
+    fn a_coarser_or_styled_prop_is_the_same_prop() {
         let makes = [
             Make::Rustic,
             Make::Country,
@@ -1054,13 +1090,14 @@ mod tests {
         ];
         for &kind in Kind::ALL {
             for (seed, make) in (3..).zip(makes) {
-                let at = |detail, least| {
+                let at = |detail, least, form| {
                     let d = Prop {
                         kind,
                         make,
                         seed,
                         detail,
                         least,
+                        form,
                         wear: 0.8,
                         filled: 0.7,
                         ..Default::default()
@@ -1070,10 +1107,16 @@ mod tests {
                     m.parts.clear();
                     (m, n)
                 };
-                let (full, most) = at(1.0, 0.0);
-                let (far, few) = at(0.15, 0.05);
+                let (full, most) = at(1.0, 0.0, Form::LIFE);
+                let (far, few) = at(0.15, 0.05, Form::LIFE);
                 assert_eq!(full, far, "{kind:?} {make:?}");
                 assert!(few < most, "{kind:?} {make:?}: {few} of {most} triangles");
+                let bold = Form {
+                    roundness: 1.0,
+                    simplicity: 1.0,
+                    exaggeration: 1.0,
+                };
+                assert_eq!(full, at(1.0, 0.0, bold).0, "{kind:?} {make:?} in a style");
             }
         }
     }

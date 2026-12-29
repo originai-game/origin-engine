@@ -4,10 +4,14 @@
 //! which lays the grain, eases the edges and shades them, so how a prop is
 //! made is decided in one place.
 
-use super::{Collider, Lamp, Move, Part, Shape, Solid, Spot, Use, stuff::Slot};
+use super::{
+    Collider, Lamp, Move, Part, Shape, Solid, Spot, Use,
+    stuff::{MAIN, Slot, TRIM},
+};
 use crate::generators::shape::triangulate_shape;
 use crate::generators::{Mesh, normalize};
 use glam::{DMat3, DMat4, DVec2, DVec3};
+use og_core::form::Form;
 use og_core::hash::splitmix64_next;
 use og_core::math::double;
 use std::collections::BTreeMap;
@@ -216,6 +220,11 @@ pub struct Maker {
     small: bool,
     /// Members shorter than this many metres are left out.
     pub least: f64,
+    /// The style's shape language.
+    pub form: Form,
+    /// Fine members shorter than this many metres are left out at any level:
+    /// a simple style has no nails, hinges and beads.
+    pub plain: f64,
     /// The density of the solids added now.
     pub density: f64,
     /// What the members added now move with: an index into `moves`.
@@ -239,6 +248,8 @@ impl Maker {
             tint: DVec3::ONE,
             small: false,
             least: 0.0,
+            form: Form::LIFE,
+            plain: 0.0,
             density: 1.0,
             on: None,
             parts: BTreeMap::new(),
@@ -300,7 +311,9 @@ impl Maker {
     /// Segments round something `r` across the middle.
     pub fn round(&self, r: f64) -> usize {
         // What is round shows its corners long before its small members go.
-        let n = (8.0 + 36.0 * r.max(0.0).sqrt()) * self.detail.sqrt();
+        let n = (8.0 + 36.0 * r.max(0.0).sqrt())
+            * self.detail.sqrt()
+            * (1.0 - 0.3 * self.form.simplicity);
         (n as usize).clamp(5, 64)
     }
 
@@ -330,13 +343,15 @@ impl Maker {
         let shift = DVec2::new(draw(), draw()) * 7.0;
         let tone = 0.91 + 0.18 * draw();
         let pale = 1.0 + 0.55 * self.wear;
-        let short = || {
+        let short = |least: f64| {
             let all = || rings.iter().flatten();
             let lo = all().fold(DVec3::MAX, |a, p| a.min(*p));
             let hi = all().fold(DVec3::MIN, |a, p| a.max(*p));
-            at.0.transform_vector3(hi - lo).length() < self.least
+            at.0.transform_vector3(hi - lo).length() < least
         };
-        if self.small && (self.detail < 0.5 || self.far()) || self.far() && short() {
+        if self.small && (self.detail < 0.5 || self.far() || short(self.plain))
+            || self.far() && short(self.least)
+        {
             self.parts.entry((slot, self.on)).or_default();
             return;
         }
@@ -539,18 +554,51 @@ impl Maker {
         }
     }
 
-    /// The edge eased off something `least` thick.
+    /// The edge eased off something `least` thick: a hair, or in a round style
+    /// up to most of it, which its shading makes a rounded bar.
     fn eased(&self, least: f64) -> f64 {
-        if self.detail < 0.5 {
+        let life = if self.detail < 0.5 {
             0.0
         } else {
             self.ease.min(least * 0.24)
+        };
+        let round = if self.far() {
+            0.0
+        } else {
+            (least * 0.42).min(0.05)
+        };
+        life + (round - life).max(0.0) * self.form.roundness
+    }
+
+    /// How much thicker the style has a member `thick`. A body is no member:
+    /// it would grow over what is on its faces.
+    fn swell(&self, slot: Slot, thick: f64) -> f64 {
+        if matches!(slot, MAIN | TRIM) && thick < 0.12 {
+            self.form.push(1.0, 1.8)
+        } else {
+            1.0
         }
     }
 
     /// A box about the middle of `at`, its grain along its longest side.
     pub fn board(&mut self, slot: Slot, at: At, x: f64, y: f64, z: f64) {
-        let size = DVec3::new(x, y, z).max(DVec3::splat(1e-4));
+        let mut size = DVec3::new(x, y, z).max(DVec3::splat(1e-4));
+        let thin = size.min_element();
+        let swell = self.swell(slot, thin);
+        // Things stand on a shelf and hang on a panel: one thickens from below,
+        // the other not at all.
+        let panel = size.x + size.y + size.z - thin - size.max_element() > 4.0 * thin;
+        let at = if !panel {
+            for v in size.as_mut().iter_mut().filter(|v| **v < thin * 1.5) {
+                *v *= swell;
+            }
+            at
+        } else if y <= thin {
+            size.y *= swell;
+            at.go(0.0, (y - size.y) / 2.0, 0.0)
+        } else {
+            at
+        };
         // Along its grain first; the other two follow it round.
         let (g, a, b) = if size.x >= size.y && size.x >= size.z {
             (DVec3::X, DVec3::Y, DVec3::Z)
@@ -601,8 +649,21 @@ impl Maker {
     /// A squared member from `a` to `b`, `wa` and `wb` across at its ends
     /// (x along the prop's width where it stands).
     pub fn beam(&mut self, slot: Slot, at: At, a: DVec3, b: DVec3, wa: DVec2, wb: DVec2) {
+        let swell = self.swell(slot, wa.max_element().max(wb.max_element()));
+        let (wa, wb) = (wa * swell, wb * swell);
         let e = self.eased(wa.min_element().min(wb.min_element()));
-        let far = self.far();
+        // Along it, its edges are as round as at its ends.
+        let usual = if self.far() {
+            0.0
+        } else {
+            0.24 * wa.x.min(wa.y).min(0.02)
+        };
+        let bar = e > 0.1 * wa.min_element().min(wb.min_element());
+        let (soft, corners) = if self.form.roundness > 0.0 && self.detail >= 0.5 && bar {
+            (usual.max(e), 2)
+        } else {
+            (usual, 1)
+        };
         self.member(
             slot,
             at,
@@ -610,17 +671,8 @@ impl Maker {
             b,
             &|t, e| {
                 let half = (wa + (wb - wa) * t) / 2.0 - DVec2::splat(e);
-                rounded(
-                    half,
-                    if e > 0.0 {
-                        e * 0.5
-                    } else if far {
-                        0.0
-                    } else {
-                        0.24 * wa.x.min(wa.y).min(0.02)
-                    },
-                    1,
-                )
+                let inner = if corners > 1 { soft - e * 0.5 } else { e * 0.5 };
+                rounded(half, if e > 0.0 { inner } else { soft }, corners)
             },
             e,
         );
@@ -628,6 +680,8 @@ impl Maker {
 
     /// A round member from `a` to `b`, `ra` and `rb` at its ends.
     pub fn pole(&mut self, slot: Slot, at: At, a: DVec3, b: DVec3, ra: f64, rb: f64) {
+        let swell = self.swell(slot, 2.0 * ra.max(rb));
+        let (ra, rb) = (ra * swell, rb * swell);
         let n = self.round(ra.max(rb));
         let e = self.eased(ra.min(rb));
         self.member(
@@ -682,6 +736,14 @@ impl Maker {
             let rings = [ring(0.0, 0.0), ring(1.0, 0.0)];
             self.skin(slot, at, &rings, &[], [true; 2], Grain::Rings);
         }
+    }
+
+    /// A turned leg or post: a member, as a [`Maker::beam`] is.
+    pub fn post(&mut self, slot: Slot, at: At, profile: &[(f64, f64)]) {
+        let r = profile.iter().map(|p| p.0).fold(0.0, f64::max);
+        let k = self.swell(slot, 2.0 * r);
+        let profile: Vec<_> = profile.iter().map(|&(r, y)| (r * k, y)).collect();
+        self.turned(slot, at, &profile);
     }
 
     /// Something turned about y: its radius at each height, from the foot up.
@@ -865,7 +927,10 @@ impl Maker {
             .iter()
             .fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p.y), h.max(p.y)));
         let gap = 0.0008 + 0.0022 * self.wear;
-        let mut z = lo;
+        // A simple style's boards are fewer and broader. All are drawn for the
+        // same, for what follows them.
+        let broad = boards.div_ceil(self.form.count(boards as u32, 1) as usize);
+        let (mut z, mut from) = (lo, lo);
         for k in 0..boards {
             let even = (hi - lo) / boards as f64;
             let next = if k + 1 == boards {
@@ -873,19 +938,35 @@ impl Maker {
             } else {
                 lo + even * ((k + 1) as f64 + self.stray(0.14))
             };
-            let piece = strip(outline, z + gap / 2.0, next - gap / 2.0);
+            let cut = |z: f64| strip(outline, z + gap / 2.0, next - gap / 2.0);
+            let own = cut(z);
             z = next;
+            // Old boards cup and shrink out of level by a hair.
+            let sink = if own.len() < 3 {
+                0.0
+            } else {
+                self.unit() * 0.0025 * self.wear
+            };
+            if (k + 1) % broad != 0 && k + 1 < boards {
+                continue;
+            }
+            let piece = if broad > 1 { cut(from) } else { own };
+            from = next;
             if piece.len() < 3 {
                 continue;
             }
-            // Old boards cup and shrink out of level by a hair.
-            let sink = self.unit() * 0.0025 * self.wear;
             self.plate(slot, at.go(0.0, -sink, 0.0), &piece, thick);
         }
     }
 
-    /// A convex outline (x, z), `thick` up from `at`, its edges eased.
+    /// A convex outline (x, z), `thick` up from `at`, its edges eased. A style
+    /// thickens it from below: what stands on it stays where it is.
     pub fn plate(&mut self, slot: Slot, at: At, outline: &[DVec2], thick: f64) {
+        let more = thick * (self.swell(slot, thick) - 1.0);
+        self.flat(slot, at.go(0.0, -more, 0.0), outline, thick + more);
+    }
+
+    fn flat(&mut self, slot: Slot, at: At, outline: &[DVec2], thick: f64) {
         let e = self.eased(thick);
         // Counter-clockwise from above is clockwise in (x, z).
         let ring = |d: f64, y: f64| -> Vec<DVec3> {
@@ -994,13 +1075,14 @@ impl Maker {
         let area: f64 = (0..n)
             .map(|i| outline[i].perp_dot(outline[(i + 1) % n]))
             .sum();
+        let thick = thick * self.swell(slot, thick);
         let turned = At(at.0 * DMat4::from_mat3(DMat3::from_cols(DVec3::Z, DVec3::X, DVec3::Y)))
             .go(0.0, -thick / 2.0, 0.0);
         if area > 0.0 {
-            self.plate(slot, turned, outline, thick);
+            self.flat(slot, turned, outline, thick);
         } else {
             let back: Vec<DVec2> = outline.iter().rev().copied().collect();
-            self.plate(slot, turned, &back, thick);
+            self.flat(slot, turned, &back, thick);
         }
     }
 

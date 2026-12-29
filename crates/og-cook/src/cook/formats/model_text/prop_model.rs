@@ -10,6 +10,7 @@ use super::*;
 use crate::cook::formats::geometry;
 use crate::cook::source_schemas::{desc::Desc, world::materials::Material, world::model as input};
 use og_api::wire::{PropDesc, SurfaceDesc};
+use og_core::form::Form;
 use og_generation::stuff_look;
 use og_shape::generators::prop::{self as shape, Made, stuff};
 use std::collections::btree_map::Entry;
@@ -39,8 +40,9 @@ pub(super) struct Out<'a> {
     pub lights: &'a mut Vec<serde_json::Value>,
 }
 
-pub(super) fn make(name: &str, p: &Item, detail: f64) -> Result<Made, String> {
+pub(super) fn make(name: &str, p: &Item, detail: f64, form: Form) -> Result<Made, String> {
     let mut d = og_generation::prop_desc(p.0.clone());
+    d.form = form;
     d.detail = (d.detail * detail).max(0.1);
     shape::prop(&d).map_err(|e| format!("prop '{name}': {e}"))
 }
@@ -48,7 +50,7 @@ pub(super) fn make(name: &str, p: &Item, detail: f64) -> Result<Made, String> {
 /// The surfaces its stuffs wear, by the ids their materials name.
 pub(super) fn surfaces(name: &str, p: &Item) -> Result<Vec<(String, SurfaceDesc)>, String> {
     let old = p.0.wear >= 0.5;
-    Ok(make(name, p, 1.0)?
+    Ok(make(name, p, 1.0, Form::LIFE)?
         .finishes
         .iter()
         .filter(|f| !p.1.materials.contains_key(f.slot))
@@ -73,14 +75,14 @@ pub(super) struct Placed {
 pub(super) fn write(
     name: &str,
     p: &Item,
-    detail: f64,
+    (detail, form): (f64, Form),
     named: &BTreeMap<String, usize>,
     worn: &BTreeMap<usize, &SurfaceDesc>,
     surfaces: &Surfaces,
     out: Out<'_>,
 ) -> Result<Placed, String> {
     let look = &p.1;
-    let mut made = make(name, p, detail)?;
+    let mut made = make(name, p, detail, form)?;
     // The piece asked for: all of it, what stands still, or one move.
     let piece = match look.piece.as_deref() {
         None => None,
@@ -151,6 +153,7 @@ pub(super) fn write(
         let mut d = og_generation::prop_desc(p.0.clone());
         d.detail = (d.detail * detail * segments).max(0.1);
         d.least = least;
+        d.form = form;
         coarser.push(shape::prop(&d).map_err(|e| format!("prop '{name}': {e}"))?);
     }
     let span = made.size.max_element();

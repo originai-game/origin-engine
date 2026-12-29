@@ -116,7 +116,7 @@ impl Work<'_> {
                                 .iter()
                                 .map(|&(r, y)| (r * t, y * h))
                                 .collect();
-                            self.m.turned(slot, a.go(p.x, 0.0, p.y), &turn);
+                            self.m.post(slot, a.go(p.x, 0.0, p.y), &turn);
                             self.m
                                 .beam(slot, a, DVec3::new(p.x, block, p.y), top, square, square);
                         }
@@ -294,7 +294,7 @@ impl Work<'_> {
                             .iter()
                             .map(|&(q, y)| (q * r * 2.0, h * (0.2 + 0.72 * y)))
                             .collect();
-                        self.m.turned(slot, b, &turn);
+                        self.m.post(slot, b, &turn);
                         self.m.turned(
                             slot,
                             b,
