@@ -540,6 +540,15 @@ pub enum Shape {
     Cylinder(f64, f64),
 }
 
+impl Shape {
+    fn volume(&self) -> f64 {
+        match *self {
+            Shape::Box(d) => d.x * d.y * d.z,
+            Shape::Cylinder(r, h) => PI * r * r * h,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Collider {
     pub shape: Shape,
@@ -553,6 +562,12 @@ pub struct Solid {
     /// How heavy it is for its room: og.Collider.density.
     pub density: f64,
     pub collider: Collider,
+}
+
+impl Solid {
+    fn weight(&self) -> f64 {
+        self.collider.shape.volume() * self.density
+    }
 }
 
 /// A light it gives.
@@ -654,19 +669,7 @@ impl Work<'_> {
     /// was asked for each way that was, and says how big it came out. What it
     /// collides as is what it measures.
     pub fn fit(&mut self) {
-        let (mut lo, mut hi) = (DVec3::MAX, DVec3::MIN);
-        for s in &self.m.solids {
-            let c = &s.collider;
-            let half = match c.shape {
-                Shape::Box(size) => size / 2.0,
-                Shape::Cylinder(r, h) => DVec3::new(r, h / 2.0, r),
-            };
-            let turn = glam::DMat3::from_quat(c.rotation);
-            let reach = turn.x_axis.abs() * half.x
-                + turn.y_axis.abs() * half.y
-                + turn.z_axis.abs() * half.z;
-            (lo, hi) = (lo.min(c.position - reach), hi.max(c.position + reach));
-        }
+        let (lo, hi) = extents(&self.m.solids);
         let is = hi - lo;
         let by = DVec3::from_array(std::array::from_fn(|i| {
             if self.d.size[i] > 0.0 {
@@ -682,16 +685,22 @@ impl Work<'_> {
         );
         if let Some(a) = &mut self.afloat {
             a.waterline = (a.waterline - lo.y) * by.y;
-            let (mut weight, mut under) = (0.0, 0.0);
+            let (under, middle) = displaced(&self.m.solids, a.waterline);
+            // Ballasted along its keel for its weight to lie over the middle
+            // of what it displaces: else it trims by the bow or the stern.
+            let (mut moment, mut lever) = (0.0, 0.0);
             for s in &self.m.solids {
-                let (room, half) = match s.collider.shape {
-                    Shape::Box(d) => (d.x * d.y * d.z, d.y / 2.0),
-                    Shape::Cylinder(r, h) => (PI * r * r * h, h / 2.0),
-                };
-                weight += room * s.density;
-                let foot = s.collider.position.y - half;
-                under += room * ((a.waterline - foot) / (2.0 * half)).clamp(0.0, 1.0);
+                let (weight, off) = (s.weight(), s.collider.position.z - middle);
+                moment += weight * off;
+                if s.density == 1.0 {
+                    lever += weight * off * off;
+                }
             }
+            let k = moment / lever.max(1e-9);
+            for s in self.m.solids.iter_mut().filter(|s| s.density == 1.0) {
+                s.density = (1.0 - k * (s.collider.position.z - middle)).clamp(0.3, 1.7);
+            }
+            let weight: f64 = self.m.solids.iter().map(Solid::weight).sum();
             a.density = weight / under.max(1e-9);
         }
     }
@@ -701,6 +710,57 @@ impl Work<'_> {
         let drawn = self.m.pick(of);
         if self.d.variation > 0.0 { drawn } else { of[0] }
     }
+}
+
+/// The box about all of them.
+fn extents(solids: &[Solid]) -> (DVec3, DVec3) {
+    let (mut lo, mut hi) = (DVec3::MAX, DVec3::MIN);
+    for s in solids {
+        let c = &s.collider;
+        let half = match c.shape {
+            Shape::Box(size) => size / 2.0,
+            Shape::Cylinder(r, h) => DVec3::new(r, h / 2.0, r),
+        };
+        let turn = glam::DMat3::from_quat(c.rotation);
+        let reach =
+            turn.x_axis.abs() * half.x + turn.y_axis.abs() * half.y + turn.z_axis.abs() * half.z;
+        (lo, hi) = (lo.min(c.position - reach), hi.max(c.position + reach));
+    }
+    (lo, hi)
+}
+
+/// What they displace in water up to `level` and its middle along z, as og.Buoyancy counts it with
+/// `samples` 8: their volume shared evenly among the cells of their box whose
+/// middles are in one. A hull's thin walls fill few cells or many, so by its
+/// true volume it would float beside its waterline.
+fn displaced(solids: &[Solid], level: f64) -> (f64, f64) {
+    const SAMPLES: u32 = 8;
+    let (lo, hi) = extents(solids);
+    let cell = (hi - lo) / f64::from(SAMPLES);
+    let (mut filled, mut under, mut along) = (0.0, 0.0, 0.0);
+    for i in 0..SAMPLES.pow(3) {
+        let at = [i % SAMPLES, i / SAMPLES % SAMPLES, i / SAMPLES.pow(2)];
+        let p = lo + cell * (DVec3::from_array(at.map(f64::from)) + 0.5);
+        let inside = |s: &Solid| {
+            let c = &s.collider;
+            let q = (c.rotation.inverse() * (p - c.position)).abs();
+            match c.shape {
+                Shape::Box(size) => q.cmple(size / 2.0).all(),
+                Shape::Cylinder(r, h) => q.y <= h / 2.0 && q.x * q.x + q.z * q.z <= r * r,
+            }
+        };
+        if solids.iter().any(inside) {
+            filled += 1.0;
+            let wet = ((level - p.y) / cell.y + 0.5).clamp(0.0, 1.0);
+            under += wet;
+            along += wet * p.z;
+        }
+    }
+    let volume: f64 = solids.iter().map(|s| s.collider.shape.volume()).sum();
+    (
+        volume * under / f64::max(filled, 1.0),
+        along / f64::max(under, 1e-9),
+    )
 }
 
 fn check(d: &Prop) -> Result<(), String> {
