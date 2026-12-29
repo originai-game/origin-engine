@@ -190,6 +190,51 @@ fn a_town_lives_by_its_clock_and_the_same_after_a_restore() {
     assert!(og_engine_destroy(t.engine));
 }
 
+/// One who moves to another town lives by its places, not by those worked out
+/// for them in the first.
+#[test]
+fn one_who_moves_to_another_town_goes_to_its_places() {
+    let root = super::temp::TempDir::new("town-move");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(root.join("content/spots.ts"), SPOTS).unwrap();
+    // The same rows, their houses along another street.
+    let other = SPOTS.replace("i*8,0,2", "i*8,60,2");
+    assert_ne!(other, SPOTS);
+    std::fs::write(root.join("content/other.ts"), other).unwrap();
+    let cooked = og_cook::cook_project(&root, &Default::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    let t = town(
+        &root,
+        json!({ "enabled": true, "start": 2, "speed": 0.0001 }),
+    );
+    let desc = json!({ "spots": ["base/other"] });
+    let second = og_town_open(t.engine, Some(&wire(desc))).unwrap();
+    let one = t.settle(1)[0];
+    t.run(10);
+    let goal = || num(&t.get(one, "og.NavAgent")["target"]["z"]);
+    assert!(goal().abs() < 5.0, "home in the first: {}", goal());
+
+    let was = t.get(one, "og.Resident");
+    let house = (0..4)
+        .map(|i| format!("house-{i}"))
+        .find(|id| {
+            let row = og_table_row(t.engine, "base/spots".into(), id.clone()).unwrap();
+            was["home"].as_f64() == Some(row as f64)
+        })
+        .unwrap();
+    let home = og_table_row(t.engine, "base/other".into(), house).unwrap();
+    let moved = json!({ "town": second, "home": home, "spot": home, "work": 0 });
+    t.set(one, "og.Resident", moved);
+    t.run(10);
+    assert!(
+        (goal() - 60.0).abs() < 5.0,
+        "home in the second: {}",
+        goal()
+    );
+    assert!(og_engine_destroy(t.engine));
+}
+
 /// Each skinned body a frame draws: its joint in the world and its tint.
 type Bodies = Vec<(Mat4, Vec3)>;
 struct Drawn(Rc<RefCell<(Bodies, Bodies)>>);
