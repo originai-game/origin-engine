@@ -56,6 +56,8 @@ pub const STATUS_UNREACHABLE: u32 = 3;
 pub const STATUS_PARTIAL: u32 = 4;
 /// Crossing an off-mesh link (a jump, a ladder, a door, a teleport).
 pub const STATUS_ON_LINK: u32 = 5;
+/// Waiting before a shut door its path goes through (`NavFilter.opensDoors`), the link `active_link`.
+pub const STATUS_AT_DOOR: u32 = 6;
 
 /// Sent when an agent reaches an off-mesh link and starts across it (
 /// registered only once a navmesh has a link, [`enable_links`]).
@@ -264,7 +266,7 @@ pub struct NavAgent {
     pub remaining: f32,
     /// Paths planned so far (written by og.nav).
     pub plans: u32,
-    /// Id of the off-mesh link currently being crossed when `status == NAV_ON_LINK` (written by og.nav).
+    /// Id of the off-mesh link being crossed at `NAV_ON_LINK`, or of the shut door waited at (`NAV_AT_DOOR`).
     #[reflect(name = "activeLink")]
     pub active_link: u32,
     /// Kind of the active off-mesh link (0 jump, 1 ladder, 2 door, 3 teleport; written by og.nav).
@@ -445,6 +447,9 @@ pub struct NavFilter {
     pub area_costs: og_core::List<f32, 64>,
     /// Area ids the agent never enters (0 to 63).
     pub excluded: og_core::List<u32, 64>,
+    /// It opens doors.
+    #[reflect(name = "opensDoors")]
+    pub opens_doors: bool,
 }
 
 impl NavFilter {
@@ -459,6 +464,7 @@ impl NavFilter {
         Filter {
             costs: self.area_costs.as_slice().to_vec(),
             excluded,
+            doors: self.opens_doors,
         }
     }
 }
@@ -737,6 +743,8 @@ pub struct PathState {
     pub target: Vec3,
     pub nav: u64,
     pub version: u64,
+    /// Whether it was made for one who opens doors.
+    pub doors: bool,
     /// Ticks since the plan.
     pub age: u32,
     /// The navmesh polygon the agent stands on; [`crate::nav::mesh::NONE`] until it is
@@ -761,6 +769,7 @@ impl Default for PathState {
             target: Vec3::ZERO,
             nav: 0,
             version: 0,
+            doors: false,
             age: 0,
             poly: NO_POLY,
             status: 0,

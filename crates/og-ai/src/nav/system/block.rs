@@ -16,6 +16,7 @@ struct Saved {
     rows_down: Vec<u64>,
     plan_cursor: u32,
     tile_salts: BTreeMap<u64, Vec<u16>>,
+    laid: BTreeMap<u64, u64>,
     sliced: IdMap<u64, (u64, SlicedPathQuery)>,
 }
 
@@ -156,10 +157,10 @@ impl StateBlock for NavBlock {
                 }
                 match &p.traverse {
                     Some(t) => {
-                        w.u8(1);
+                        w.u8(1 | u8::from(p.doors) << 1);
                         put_traverse(&mut w, t);
                     }
-                    None => w.u8(0),
+                    None => w.u8(u8::from(p.doors) << 1),
                 }
                 w.u32(p.stuck_ticks);
                 w.vec3(p.last_progress_pos);
@@ -209,16 +210,18 @@ impl StateBlock for NavBlock {
                     w.u8(*area);
                     put_shape(&mut w, shape);
                 }
+                let laid = m.laid();
+                w.u8(u8::from(m.links_moved()) | u8::from(laid.is_some()) << 1);
+                if let Some(v) = laid {
+                    w.u64(v);
+                }
                 if m.links_moved() {
-                    w.u8(1);
                     let list: Vec<(u32, &Link)> = m.links().collect();
                     w.u32(list.len() as u32);
                     for (id, l) in list {
                         w.u32(id);
                         l.write(w.out());
                     }
-                } else {
-                    w.u8(0);
                 }
                 if m.tile_salts.iter().any(|&s| s != 1) {
                     w.u32(m.tile_salts.len() as u32);
@@ -308,7 +311,8 @@ impl StateBlock for NavBlock {
                     reverse: r.take(1)?[0] != 0,
                 });
             }
-            let traverse = match r.take(1)?[0] {
+            let flags = r.take(1)?[0];
+            let traverse = match flags & 1 {
                 0 => None,
                 _ => Some(get_traverse(&mut r)?),
             };
@@ -320,6 +324,7 @@ impl StateBlock for NavBlock {
                 target,
                 nav,
                 version,
+                doors: flags & 2 != 0,
                 age,
                 poly,
                 status,
@@ -344,6 +349,7 @@ impl StateBlock for NavBlock {
         let mut areas = BTreeMap::new();
         let mut links = BTreeMap::new();
         let mut tile_salts = BTreeMap::new();
+        let mut laid = BTreeMap::new();
         for _ in 0..r.u32()? {
             let h = r.u64()?;
             let mut list = Vec::new();
@@ -360,7 +366,11 @@ impl StateBlock for NavBlock {
             if !area_list.is_empty() {
                 areas.insert(h, area_list);
             }
-            if r.take(1)?[0] != 0 {
+            let flags = r.take(1)?[0];
+            if flags & 2 != 0 {
+                laid.insert(h, r.u64()?);
+            }
+            if flags & 1 != 0 {
                 let mut link_list = Vec::new();
                 for _ in 0..r.u32()? {
                     let id = r.u32()?;
@@ -417,6 +427,7 @@ impl StateBlock for NavBlock {
             rows_down,
             plan_cursor,
             tile_salts,
+            laid,
             sliced,
         }))
     }
@@ -483,7 +494,7 @@ impl StateBlock for NavBlock {
         for (h, v) in versions {
             match navs.get_mut(h) {
                 Some(Nav::Grid(g)) => g.restore_version(v),
-                Some(Nav::Mesh(m)) => m.restore_version(v),
+                Some(Nav::Mesh(m)) => m.restore_version(v, saved.laid.get(&h).copied()),
                 _ => {}
             }
         }
@@ -558,6 +569,7 @@ impl StateBlock for NavBlock {
                     .field("target", Field::of(&v3(p.target)))
                     .field("nav", Field::of(&named(p.nav)))
                     .field("version", Field::of(&p.version))
+                    .field("doors", Field::of(&p.doors))
                     .field("age", Field::of(&p.age))
                     .field("poly", Field::of(&p.poly))
                     .field("status", Field::of(&p.status))
@@ -706,6 +718,107 @@ mod tests {
             p_cont.distance(Vec3::new(1.5, 0.0, 1.5)) > 0.5,
             "agent must finish sliced planning and move toward goal"
         );
+    }
+
+    /// Doors opened and shut while one who opens doors is still planning
+    /// neither start its search over nor part a restored world from the
+    /// first; one who opens none starts over.
+    #[test]
+    fn a_sliced_plan_through_doors_outlives_their_opening_and_a_restore() {
+        let make_world = |opens_doors: bool| -> (World, NavSystem, Entity) {
+            let mut w = World::new(&WorldDesc {
+                tick_rate: 60,
+                seed: 7,
+            })
+            .unwrap();
+            let params = crate::nav::NavParams {
+                tile_size: 8,
+                cell_size: 0.5,
+                agent_radius: 0.25,
+                ..Default::default()
+            };
+            let door = |x: f32, z: f32| crate::nav::Link {
+                start: Vec3::new(x - 0.75, 0.0, z),
+                end: Vec3::new(x + 0.75, 0.0, z),
+                kind: LinkKind::Door,
+                bidirectional: true,
+                cost: 0.0,
+                open: false,
+                duration: 0.0,
+                game: false,
+                area: 0,
+            };
+            let mesh = NavMesh::build_flat(params, Vec3::ZERO, 32, 32, |x, z| {
+                x == 12 || (x == 22 && z > 6)
+            })
+            .with_links(vec![(1, door(6.25, 14.25)), (2, door(6.25, 1.25))]);
+            assert!(mesh.link_ends(1).is_some() && mesh.link_ends(2).is_some());
+            let mut navs = Navs::default();
+            let nav = navs.insert(Nav::Mesh(Box::new(mesh)));
+            let desc = NavDesc {
+                plane: Plane::Xz,
+                raycast: None,
+                cells: None,
+                plans_per_tick: PLANS_PER_TICK,
+            };
+            let sys = install(&mut w, Arc::new(Mutex::new(navs)), desc).unwrap();
+            crate::nav::enable_filters(&mut w).unwrap();
+            lock(&sys.state).node_budget = 4;
+            let agent = NavAgent {
+                nav,
+                target: Vec3::new(14.5, 0.0, 14.5),
+                seeking: true,
+                speed: 4.0,
+                repath_ticks: 0,
+                ..Default::default()
+            };
+            let at = Transform {
+                position: Vec3::new(1.5, 0.0, 1.5),
+                ..Default::default()
+            };
+            let filter = NavFilter {
+                opens_doors,
+                ..Default::default()
+            };
+            let e = w.spawn((at, agent, filter)).unwrap();
+            (w, sys, e)
+        };
+        let flip = |sys: &NavSystem, tick: u32| {
+            for n in lock(&sys.navs).entries.values_mut() {
+                if let Nav::Mesh(m) = n {
+                    m.set_link_open(1, tick % 2 == 0);
+                }
+            }
+        };
+        let expanded = |sys: &NavSystem| {
+            let st = lock(&sys.state);
+            st.sliced.values().next().map(|(_, q)| q.expanded)
+        };
+
+        let (mut w, sys, e) = make_world(true);
+        for tick in 0..3 {
+            flip(&sys, tick);
+            w.step().unwrap();
+        }
+        assert_eq!(expanded(&sys), Some(12), "the search went on");
+        let snap = w.snapshot();
+        let (mut again, sys_again, _) = make_world(true);
+        again.restore(&snap).unwrap();
+        for tick in 3..200 {
+            for (w, sys) in [(&mut w, &sys), (&mut again, &sys_again)] {
+                flip(sys, tick);
+                w.step().unwrap();
+            }
+            assert_eq!(w.world_hash(), again.world_hash(), "tick {tick}");
+        }
+        assert_eq!(w.get::<NavAgent>(e).unwrap().plans, 1);
+
+        let (mut w, sys, _) = make_world(false);
+        for tick in 0..3 {
+            flip(&sys, tick);
+            w.step().unwrap();
+        }
+        assert_eq!(expanded(&sys), Some(4), "the search started over");
     }
 
     /// A grid made again names what the first did, whatever was made
