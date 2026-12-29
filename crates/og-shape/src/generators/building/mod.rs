@@ -13,7 +13,10 @@
 //!   to fill, or repeated as often as fits. A part may hold an opening,
 //!   cut through the wall's thickness with its reveals, and placed as a
 //!   piece (the game's window or door model). Which facade a wall takes
-//!   is the last of the game's uses naming its storey and side.
+//!   is the last of the game's uses naming its storey and side. A ground
+//!   floor door the next wall runs close behind, at an acute corner,
+//!   changes places with the parts beside it until one can walk in; a
+//!   building with no such place is an error.
 //! - **Stonework** (`stonework.rs`). The outer walls may be laid stone by
 //!   stone instead ([`super::masonry`]), openings arched, and broken down to
 //!   a line: the floors, rooms and roof that lay on what fell go with it.
@@ -1310,7 +1313,20 @@ fn facade(
                 .iter()
                 .map(|p| Ok((p.size, positive(p.length, "a facade part's length")?)))
                 .collect::<Result<_, String>>()?;
-            for (pi, s0, s1) in split::pieces(&parts, len)? {
+            let door = |pi: usize| {
+                let o = &b.openings[fac[pi].opening?];
+                (o.sill == 0.0).then_some(o.width)
+            };
+            let hall = |mid: f64, width: f64| {
+                let (a, e) = w.line([mid - width / 2.0, mid + width / 2.0]);
+                let from = a + e * (mid - width / 2.0) + e.perp() * b.wall;
+                clear(&l.inner, from, e, width)
+            };
+            let mut pieces = split::pieces(&parts, len)?;
+            if k == 0 {
+                pieces = lead_in(pieces, &door, &hall);
+            }
+            for (pi, s0, s1) in pieces {
                 let Some(oi) = fac[pi].opening else { continue };
                 let o = &b.openings[oi];
                 if o.width > s1 - s0 + 1e-9 {
@@ -1328,6 +1344,14 @@ fn facade(
                     ));
                 }
                 let mid = (s0 + s1) / 2.0;
+                if k == 0 && o.sill == 0.0 {
+                    let deep = hall(mid, o.width);
+                    if deep < HALL - 1e-6 {
+                        return Err(format!(
+                            "storey {k} wall {i}: nowhere along it can one walk in at opening {oi}, a door: the floor behind it is {deep:.1} m deep at most, {HALL} m needed"
+                        ));
+                    }
+                }
                 let (a, e) = w.line([mid - o.width / 2.0, mid + o.width / 2.0]);
                 holes.push(Hole {
                     opening: oi,
@@ -1346,6 +1370,91 @@ fn facade(
         out.push(holes);
     }
     Ok(out)
+}
+
+/// Metres of floor a body needs straight in from a door: a step past its
+/// leaf, and itself.
+const HALL: f64 = 1.4;
+
+/// How far straight in from the inner face, up to [`HALL`], the floor runs
+/// clear of the walls behind an opening `width` wide from `from` along `e`.
+fn clear(inner: &[DVec2], from: DVec2, e: DVec2, width: f64) -> f64 {
+    const STEP: f64 = 0.1;
+    // Past the inner face, which on a round wall bows in before the way.
+    const PAST: usize = 3;
+    let from = from + e.perp() * (PAST as f64 * STEP);
+    let n = inner.len();
+    let free = |deep: f64| {
+        let q = rect(from, e, width, deep);
+        q.iter().all(|p| rooms::inside(inner, *p))
+            && (0..n).all(|i| {
+                (0..4).all(|k| !crosses(q[k], q[(k + 1) % 4], inner[i], inner[(i + 1) % n]))
+            })
+    };
+    let steps = (HALL / STEP).round() as usize - PAST;
+    match (1..=steps).take_while(|k| free(*k as f64 * STEP)).count() {
+        0 => 0.0,
+        k => (PAST + k) as f64 * STEP,
+    }
+}
+
+/// A wall's `pieces` (each its part and its span) with every door where one
+/// can walk in: behind one near an acute corner the next wall runs across the
+/// way, so it changes places with the parts beside it until its `hall` (by
+/// its middle and width) is [`HALL`] deep, the fewest that will do; on a wall
+/// with no such place it is where the hall is deepest.
+fn lead_in(
+    pieces: Vec<(usize, f64, f64)>,
+    door: &dyn Fn(usize) -> Option<f64>,
+    hall: &dyn Fn(f64, f64) -> f64,
+) -> Vec<(usize, f64, f64)> {
+    let start = pieces.first().map_or(0.0, |p| p.1);
+    let laid = |order: &[(usize, f64)]| {
+        let mut at = start;
+        (order.iter())
+            .map(|(part, len)| {
+                at += len;
+                (*part, at - len, at)
+            })
+            .collect::<Vec<_>>()
+    };
+    // The shallowest of its halls, as whole steps so that alike are equal.
+    let worst = |laid: &[(usize, f64, f64)]| {
+        (laid.iter())
+            .filter_map(|(part, s0, s1)| Some(hall((s0 + s1) / 2.0, door(*part)?)))
+            .map(|deep| (deep * 100.0).round() as u32)
+            .min()
+    };
+    let enough = (HALL * 100.0).round() as u32;
+    let Some(mut deepest) = worst(&pieces).filter(|deep| *deep < enough) else {
+        return pieces;
+    };
+    let order: Vec<(usize, f64)> = pieces.iter().map(|(k, s0, s1)| (*k, s1 - s0)).collect();
+    let doors: Vec<usize> = (0..order.len())
+        .filter(|i| door(order[*i].0).is_some())
+        .collect();
+    let mut best = pieces;
+    for by in 1..order.len() {
+        for from in &doors {
+            for to in [from.checked_add(by), from.checked_sub(by)] {
+                let Some(to) = to.filter(|to| *to < order.len()) else {
+                    continue;
+                };
+                let mut moved = order.clone();
+                let part = moved.remove(*from);
+                moved.insert(to, part);
+                let moved = laid(&moved);
+                let deep = worst(&moved).unwrap_or(enough);
+                if deep > deepest {
+                    (best, deepest) = (moved, deep);
+                }
+            }
+        }
+        if deepest >= enough {
+            break;
+        }
+    }
+    best
 }
 
 /// The least metres a landing reaches before a straight flight's first
