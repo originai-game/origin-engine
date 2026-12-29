@@ -124,7 +124,7 @@ pub struct Driver {
     pub travelling: bool,
     /// Which ways it takes as it wanders; 0: by where it starts.
     pub seed: u32,
-    /// With an og.RigidBody and an og.Vehicle: it is a solid, driven car within this distance of an og.CharacterController or an og.Vehicle no og.Driver drives, and glides along its lane beyond. 0 never.
+    /// With an og.RigidBody and an og.Vehicle: it is a solid, driven car within this distance of an og.CharacterController or an og.Vehicle no og.Driver drives, and glides along its lane beyond, and round a bend tighter than its wheels steer (og.Vehicle.wheelBase, maxSteer), such as where a street's end turns it back. Two solid cars pass only where the road is wide enough for both: on a track of one car's width keep them gliding. 0 never.
     #[og::default(40)]
     #[og::min(0)]
     #[og::unit(m)]

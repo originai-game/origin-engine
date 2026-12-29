@@ -428,10 +428,17 @@ impl Round<'_> {
                 work(net, car, v, r.body.map_or(0.0, |b| b.mass), &r.at, zero);
                 ctx.set(r.entity, *v)?;
             }
+            // Where a lane bends tighter than its wheels steer, it glides,
+            // whoever is near, till its tail is through.
+            let least = r.vehicle.as_ref().map_or(0.0, tightest);
+            let tight =
+                |lane: u32| (net.lanes.get(lane as usize)).is_some_and(|l| l.tightest < least);
+            let back = tight(car.lane) || car.go && (tight(car.next) || tight(car.last));
             // Solid near a player, once it is on its lane to be so.
             if let (Some(body), Some(_)) = (&mut r.body, &r.vehicle) {
                 let reach = r.row.solid_within + if solid { LINGER } else { 0.0 };
                 let near = r.row.solid_within > 0.0
+                    && !back
                     && self
                         .players
                         .iter()
@@ -530,6 +537,11 @@ fn hub(r: &Reader<'_>, e: Entity) -> Option<(u64, VehicleWheel)> {
         wheel.mount = mount;
     }
     Some((on.to_bits(), wheel))
+}
+
+/// The tightest bend `v` steers round, by its front wheels.
+fn tightest(v: &Vehicle) -> f32 {
+    v.wheel_base / og_core::math::sin(v.max_steer).max(0.05)
 }
 
 /// Keeps the wheels of `r` where its driver `d` has them, if it glides.
@@ -647,7 +659,8 @@ fn work(net: &Network, car: &Car, v: &mut Vehicle, mass: f32, at: &Transform, ze
         (v.throttle, v.brake) = (0.0, 1.0);
     }
     let rear = v.wheel_base / 2.0;
-    let ahead = 3.5 + 0.55 * car.speed;
+    // Nearer it weaves on rough ground, farther it cuts the bends.
+    let ahead = 2.5 + 0.3 * car.speed;
     let (to, _) = net.along(car, car.at - rear + ahead);
     let from = at.position - at.quaternion * Vec3::Z * rear;
     let local = at.quaternion.inverse() * (to - zero - from);

@@ -122,6 +122,8 @@ pub struct Lane {
     pub conflicts: Vec<u32>,
     /// Across a junction: how far it turns, 0 straight on, 1 right about.
     pub turn: f32,
+    /// The radius of its tightest bend.
+    pub tightest: f32,
 }
 
 /// Where streets meet or end.
@@ -183,23 +185,38 @@ fn apart(a: &Line, b: &Line) -> f32 {
         .fold(f32::INFINITY, f32::min)
 }
 
-/// How fast `line` is driven at each point: `speed`, less where it bends.
-fn speeds(line: &Line, speed: f32) -> Vec<f32> {
+/// The radius `line` bends with at each point.
+fn radii(line: &Line) -> Vec<f32> {
     let p = &line.points;
     (0..p.len())
         .map(|i| {
             if i == 0 || i + 1 == p.len() {
-                return speed;
+                return f32::INFINITY;
             }
             let (a, b) = (flat(p[i]) - flat(p[i - 1]), flat(p[i + 1]) - flat(p[i]));
             // The circle through the three points: its radius from the sine
             // of the bend and the chord across it.
             let sine = (a.perp_dot(b) / (a.length() * b.length()).max(1e-6)).abs();
             let sine = if a.dot(b) < 0.0 { 1.0 } else { sine };
-            let radius = (a + b).length().max(1.0) / (2.0 * sine).max(1e-4);
-            speed.min((BEND * radius).sqrt().max(1.5))
+            (a + b).length().max(1.0) / (2.0 * sine).max(1e-4)
         })
         .collect()
+}
+
+/// A lane along `line`, driven at `speed`, less where it bends.
+fn lane(line: Line, speed: f32, along: Along, from: u32) -> Lane {
+    let radii = radii(&line);
+    let bent = |r: &f32| speed.min((BEND * r).sqrt().max(1.5));
+    Lane {
+        speed: radii.iter().map(bent).collect(),
+        tightest: radii.iter().copied().fold(f32::INFINITY, f32::min),
+        line,
+        along,
+        from,
+        next: Vec::new(),
+        conflicts: Vec::new(),
+        turn: 0.0,
+    }
 }
 
 impl Network {
@@ -313,15 +330,8 @@ impl Network {
                 out[*from as usize].push((id, e));
                 into[*to as usize].push((id, e));
                 let line = Line::new(beside(points, side));
-                lanes.push(Lane {
-                    speed: speeds(&line, of(*street)),
-                    line,
-                    along: Along::Street { street: *street },
-                    from: id,
-                    next: Vec::new(),
-                    conflicts: Vec::new(),
-                    turn: 0.0,
-                });
+                let along = Along::Street { street: *street };
+                lanes.push(lane(line, of(*street), along, id));
             }
         }
 
@@ -349,14 +359,11 @@ impl Network {
                     let id = lanes.len() as u32;
                     let line = Line::new(points.collect());
                     let over = (lanes[a as usize].speed[0]).min(lanes[b as usize].speed[0]);
+                    let along = Along::Junction { junction: k as u32 };
                     lanes.push(Lane {
-                        speed: speeds(&line, over),
-                        line,
-                        along: Along::Junction { junction: k as u32 },
-                        from: a,
                         next: vec![b],
-                        conflicts: Vec::new(),
                         turn: (1.0 - flat(u).dot(flat(v))) / 2.0,
+                        ..lane(line, over, along, a)
                     });
                     lanes[a as usize].next.push(id);
                     from.push((a, b));
