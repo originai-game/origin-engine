@@ -59,12 +59,14 @@ pub(super) fn cook(
     models: &geometry::Models<'_>,
     material_index: &BTreeMap<String, usize>,
     detail: f64,
+    form: og_core::form::Form,
     canopy: Canopy,
     mut out: Out<'_>,
 ) -> Result<(serde_json::Value, usize), String> {
     let (desc, look) = super::plant_input::plant(p, models)?;
     let mut desc = plant::individual(&desc, individual).plant;
     desc.canopy = canopy;
+    desc.form = form;
     let grown = plant(&desc, detail).map_err(|e| format!("plant '{name}': {e}"))?;
     let named = |m: &Option<String>| -> Result<Option<usize>, String> {
         m.as_ref()
@@ -209,9 +211,10 @@ pub(super) fn cook(
         }
         (m, _) => (m, None),
     };
-    // The masses: solid, one side, no light through them.
+    // The masses: solid, no light through them. A round one's fringe of single
+    // leaves is seen from both sides.
     let masses = leafy(LeafKind::Masses).then(|| {
-        out.materials.push(serde_json::json!({"name":format!("{name} canopy"), "pbrMetallicRoughness":{"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":0.0,"roughnessFactor":0.85}}));
+        out.materials.push(serde_json::json!({"name":format!("{name} canopy"), "pbrMetallicRoughness":{"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":0.0,"roughnessFactor":0.85},"doubleSided":!form.is_life()}));
         out.materials.len() - 1
     });
     let level = |label: &str, l: &PlantMesh, out: &mut Out<'_>| -> usize {

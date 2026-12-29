@@ -9,6 +9,41 @@ use og_worldgen::ground::Ground;
 use og_worldgen::pavement::{Pavement, Road, Stretch, Tiles};
 use og_worldgen::{Field, Lattice, Region};
 
+/// `d` as a style shapes it ([`og_core::form::Form`]): the hills keep their
+/// large forms and lose their small folds, and a cliff stands in broad worn
+/// beds with few cracks. Life's form leaves it as written.
+pub fn terrain_styled(mut d: wire::TerrainDesc, form: &og_core::form::Form) -> wire::TerrainDesc {
+    if form.is_life() {
+        return d;
+    }
+    let (round, plain) = (form.roundness as f32, form.simplicity as f32);
+    let push = |life: f32, pushed: f64| life * form.push(1.0, pushed) as f32;
+    if let Some(n) = &mut d.noise {
+        n.octaves = form.count(n.octaves, 2);
+        n.gain *= 1.0 - 0.35 * round;
+    }
+    for s in &mut d.stages {
+        match s {
+            wire::TerrainStage::Gullies(g) => g.strength *= 1.0 - 0.8 * plain,
+            wire::TerrainStage::Slopes(s) => s.gully *= 1.0 - 0.8 * plain,
+            wire::TerrainStage::Cliffs(c) => {
+                c.step *= 1.0 + 1.2 * plain;
+                c.bed = push(c.bed, 1.9) * (1.0 + 0.6 * plain);
+                c.joint = push(c.joint, 1.7) * (1.0 + 0.8 * plain);
+                c.relief = push(c.relief, 1.6);
+                c.fracture *= 1.0 - plain;
+                c.disorder *= 1.0 - 0.7 * plain;
+                c.etch *= 1.0 - plain;
+                c.lamina *= 1.0 + 3.0 * plain;
+                c.wear += (0.5 - c.wear).max(0.0) * round;
+                c.swell += 0.35 * round;
+            }
+            _ => {}
+        }
+    }
+    d
+}
+
 /// A TerrainDesc as og-worldgen's recipe, with the sample arrays given
 /// beside it: `heights` is the source when the desc has no noise, and
 /// `preserve` the preserve stages' weights. `og cook` builds `file.terrain`

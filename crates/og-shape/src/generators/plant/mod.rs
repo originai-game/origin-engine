@@ -16,6 +16,7 @@
 //!   dome, shaded by its depth.
 //! - `clusters`: leaf-cluster cards and their atlas.
 //! - `masses`: the crown as solid masses (a faceted look).
+//! - `lobes`: the crown in a style's round shapes ([`og_core::form::Form`]).
 //! - `levels`: the chain of coarser levels.
 //! - `textures`: the needle-cluster and bark textures.
 //!
@@ -35,6 +36,7 @@ mod individuals;
 mod kinds;
 mod leaves;
 mod levels;
+mod lobes;
 mod masses;
 mod outline;
 mod raster;
@@ -68,7 +70,7 @@ pub enum LeafKind {
     /// half coverage. With an atlas the full level's leaves read it too
     /// (its own tile), so one material draws both.
     Cards,
-    /// Solid masses, one flat colour a face: no leaf's light passes them.
+    /// Solid masses, faceted or round: no leaf's light passes them.
     Masses,
 }
 
@@ -137,6 +139,7 @@ pub struct PlantModel {
 /// sections and sides.
 pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
     p.check()?;
+    let p = &p.styled();
     let topo = skeleton::check(p)?;
     let sk = grow::grow(p, &topo)?;
     if p.botanical {
@@ -165,7 +168,14 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
     let mut grown = PlantMesh::default();
     let spans = leaves::grow_leaves(&mut grown, p, &sk, leaves::Detail::Full);
     let deepest = sk.limbs.iter().map(|l| l.level).max().unwrap_or(0);
+    // A tree's crown in round shapes; a palm's or a flower's few leaves are
+    // its outline, and stay leaves.
+    let round = p.form.roundness > 0.0
+        && p.canopy == Canopy::Leaves
+        && p.growth != Growth::Rosette
+        && sk.envelope.is_some();
     let mut full = match p.canopy {
+        _ if round => levels::wood_of(&sk, &p.bark, levels::bearing(p, 1), 2, 0.75 * detail),
         Canopy::Leaves => levels::wood_of(&sk, &p.bark, |_| true, stride, detail),
         Canopy::Masses => levels::wood_of(
             &sk,
@@ -176,13 +186,21 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
         ),
     };
     match p.canopy {
+        _ if round => {
+            let finish = lobes::Finish {
+                lobes: lobes::count(p, sk.leaves.len()),
+                detail: 3,
+                fringe: p.form.count(1600, 420) as usize,
+            };
+            full.take_leaves(lobes::lobes(p, &sk, &spans.leaves, finish));
+        }
         Canopy::Leaves => full.take_leaves(grown.clone()),
         Canopy::Masses => {
             let count = (sk.leaves.len() / 300).clamp(3, 20);
             full.take_leaves(masses::masses(&sk, &spans.leaves, &grown.leaves, count, 40));
         }
     }
-    let (mut levels, atlas) = levels::chain(p, &sk, &full, &grown.leaves, &spans);
+    let (mut levels, atlas) = levels::chain(p, &sk, &full, &grown.leaves, &spans, round);
     if let Some(tint) = wood::moss_tint(p) {
         for m in std::iter::once(&mut full).chain(&mut levels) {
             wood::moss(p, tint, &mut m.wood);

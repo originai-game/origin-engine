@@ -278,6 +278,8 @@ pub(crate) struct Scanned {
     /// The scan's warnings ([`scan::Scan::warnings`]).
     pub(crate) warnings: Vec<String>,
     pub(crate) prepared: BTreeMap<String, crate::cook::source_content::Content>,
+    /// The shape language of the project's look ([`look::form`]).
+    pub(crate) form: og_core::form::Form,
 }
 
 pub(crate) fn scan_sources(
@@ -326,6 +328,7 @@ pub(crate) fn scan_project(
     let consumed: BTreeSet<String> = BTreeSet::new();
     Ok((
         Scanned {
+            form: look::form(&project.source, &looks),
             sources,
             ignored,
             early_errors,
