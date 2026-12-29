@@ -40,6 +40,8 @@ mod motion;
 mod navigation;
 #[path = "template/pixel_effects.rs"]
 mod pixel_effects;
+#[path = "template/places.rs"]
+mod places;
 #[path = "template/rigs.rs"]
 mod rigs;
 #[path = "template/skeletons.rs"]
