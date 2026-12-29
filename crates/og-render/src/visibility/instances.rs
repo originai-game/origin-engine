@@ -36,7 +36,8 @@ pub(crate) const NO_RECEIVE_SHADOWS_BIT: u32 = 1 << 24;
 ///   during fade), `[8..16]` outline group (`0` = none, `1..=255`), `[16..24]`
 ///   hidden fade steps (`0..=255`), `[24]` cross-fade out flag, `[25..28]`
 ///   sightlines, `[28..32]` the step of the noise it dissolves by.
-/// - `flash_rgb`: flash colour `8:8:8` in low 24 bits; above, the low byte of
+/// - `flash_rgb`: flash colour `8:8:8` in low 24 bits, or without a flash
+///   [`crate::InstanceFx::lit`]; above, the low byte of
 ///   [`crate::InstanceFx::worn`].
 /// - `tint_rgb`: tint distance from white `8:8:8` in low 24 bits (`0` = white);
 ///   above, the high byte of [`crate::InstanceFx::worn`].
@@ -69,7 +70,7 @@ pub(crate) fn fx_bits(fx: &crate::InstanceFx, scale: f32) -> [u32; 3] {
     let flash_rgb = if flash_q > 0 {
         pack_rgb(fx.flash_color)
     } else {
-        0
+        fx.lit & 0xFF_FFFF
     };
     let group = match fx.outline {
         0 => 0u32,
@@ -633,6 +634,7 @@ fn same_fx(a: &crate::InstanceFx, b: &crate::InstanceFx) -> bool {
             f.tint.y.to_bits(),
             f.tint.z.to_bits(),
             f.outline,
+            f.lit,
             f.reveal.to_bits(),
             f.grain.to_bits(),
             u32::from(f.sightlines)
@@ -2009,6 +2011,7 @@ mod tests {
             seam: 0,
             join: 0,
             worn: 0x1234,
+            lit: 0x5A_5A5A,
         };
         let [fx_packed, flash_rgb, tint_rgb] = fx_bits(&fx, 1.0);
         // Full 8-bit flash precision preserved even with fade + outline active!
@@ -2021,6 +2024,26 @@ mod tests {
         assert_eq!(flash_rgb & 0xFF_FFFF, (255 << 16) | (128 << 8));
         assert_ne!(tint_rgb & 0xFF_FFFF, 0);
         assert_eq!((flash_rgb >> 24, tint_rgb >> 24), (0x34, 0x12));
+    }
+
+    /// The lit rooms share a word with the flash's colour and with what the
+    /// weather left: a flash is never read as lights, no light reaches the
+    /// record's number, and one room more is another look.
+    #[test]
+    fn lit_rooms_give_way_to_a_flash_and_leave_the_weather_alone() {
+        let lit = crate::InstanceFx {
+            worn: 0x1234,
+            lit: 0xFF80_0001,
+            ..crate::InstanceFx::NONE
+        };
+        assert_eq!(fx_bits(&lit, 1.0), [0, 0x3480_0001, 0x1200_0000]);
+        let flash = crate::InstanceFx {
+            flash: 1.0,
+            flash_color: Vec3::X,
+            ..lit
+        };
+        assert_eq!(fx_bits(&flash, 1.0)[1], 0x34FF_0000);
+        assert!(!same_fx(&lit, &crate::InstanceFx { lit: 3, ..lit }));
     }
 
     /// What blends into the ground still fades and dissolves as it would

@@ -117,7 +117,7 @@ impl RowIn {
                 c(f.flash_color),
                 c(f.tint),
                 (
-                    f.outline,
+                    (f.outline, f.lit),
                     (r.look.cast, r.look.receive, r.look.hair),
                     f.reveal.to_bits(),
                     f.seam,

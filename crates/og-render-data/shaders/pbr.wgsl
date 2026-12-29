@@ -143,6 +143,37 @@ fn look_flash(c: vec3<f32>, look: vec4<u32>) -> vec3<f32> {
   return mix(c, look_rgb(look.z), flash);
 }
 
+// What a window pane gives off with a light on in the room behind it. The
+// instance's lit rooms are the low bits of `look.z` while it does not flash
+// (instances.rs `fx_bits`); none but panes have any. Its uv is twice its room's number and twice a
+// number of its own, plus 0 to 1 across it and up it. Curtains hang at its
+// sides, or are drawn; the lamp is high in the room. `dpx` and `dpy`: the
+// pixel on it (m), a pane being about a metre wide.
+fn window_glow(look: vec4<u32>, uv: vec2<f32>, alpha: f32, dpx: vec3<f32>, dpy: vec3<f32>) -> vec3<f32> {
+  let rooms = look.z & 0xffffffu;
+  if (rooms == 0u || look_flash_amount(look) > 0.0) { return vec3<f32>(0.0); }
+  let cell = floor(uv * 0.5 + 0.25);
+  if ((rooms & (1u << (u32(max(cell.x, 0.0)) % 24u))) == 0u) { return vec3<f32>(0.0); }
+  let at = saturate(uv - 2.0 * cell);
+  // (Alike in a room; of the pane alone.)
+  let own = fract(cell.x * vec2<f32>(0.618, 0.755) + 0.37);
+  let pane = fract(cell.y * vec2<f32>(0.569, 0.324) + own);
+  let drawn = pane.x < 0.3;
+  let side = min(at.x, 1.0 - at.x);
+  let hem = select(0.1 + 0.18 * pane.y, 1.0, drawn);
+  let soft = max(max(length(dpx), length(dpy)), 0.004);
+  let cloth = 1.0 - smoothstep(hem - soft, hem + soft, side);
+  // Folds, gone where a pixel no longer shows them.
+  let folds = 0.5 + 0.5 * sin(at.x * (60.0 + 25.0 * own.y));
+  let seen = 1.0 - smoothstep(0.02, 0.08, soft);
+  let lamp = mix(0.35, 1.0, smoothstep(0.0, 1.0, at.y)) * mix(0.75, 1.0, 1.0 - abs(at.x - 0.5) * 1.6);
+  let through = mix(0.34, mix(0.2, 0.5, folds), seen);
+  let warm = mix(vec3<f32>(1.0, 0.86, 0.72), vec3<f32>(1.0, 1.06, 1.2), own.x);
+  let lit = frame.window_light.rgb * warm * mix(vec3<f32>(lamp), vec3<f32>(1.0, 0.8, 0.6) * through, cloth);
+  // The blend takes the pane's cover off again.
+  return lit * unmetered(0.0) / max(alpha, 0.05);
+}
+
 // The metres in a unit of an instance's space, by its first column, in steps
 // of a quarter octave from 1: how both passes hold the patterns on it to size.
 fn metre_step(m0: vec3<f32>) -> u32 {

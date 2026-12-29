@@ -21,6 +21,7 @@ pub mod sense;
 pub mod steer;
 pub mod system;
 pub mod traffic;
+pub mod windows;
 
 pub use decide::agent::{
     AiActionStarted, AiActionStopped, AiAgent, AiChanged, enable_action_started,

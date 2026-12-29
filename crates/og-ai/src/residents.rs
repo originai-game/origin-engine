@@ -277,7 +277,7 @@ fn flat(p: Vec3) -> Vec2 {
 }
 
 /// A number from 0 to 1 of a person's seed and what it is for.
-fn unit(seed: u64, what: u32, n: u32) -> f32 {
+pub(crate) fn unit(seed: u64, what: u32, n: u32) -> f32 {
     let mut h = StableHasher::new();
     h.write_u64(seed);
     h.write_u32(what);

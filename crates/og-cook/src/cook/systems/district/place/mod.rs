@@ -466,7 +466,7 @@ impl<'a> Stand<'a> {
         let mut acc = build::Acc::new();
         let look = self.raiser.library.draw(label, seed, "it")?;
         build::add_mesh(&mut acc, &look, mesh, DVec3::ZERO);
-        let glb = model_glb(&acc, self.materials, self.rel.matches('/').count())?;
+        let glb = model_glb(&acc, self.materials, self.rel.matches('/').count(), 0)?;
         self.raiser.models.push((id.into(), glb));
         Ok(())
     }

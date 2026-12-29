@@ -270,6 +270,7 @@ impl RenderScene {
                 wind_drift: Default::default(),
                 leaves: None,
                 shade: glam::Vec2::Y,
+                window_light: glam::Vec3::ZERO,
                 wind_motors: Vec::new(),
                 grass_pushers: Vec::new(),
             },

@@ -744,7 +744,8 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   if ((mode & 512u) != 0u && any(emissive_in != vec3<f32>(0.0))) {
     emissive_in *= sample_emissive_map(uv).rgb;
   }
-  let emitted = surface_emissive(hook, params, emissive_in);
+  var emitted = surface_emissive(hook, params, emissive_in);
+  if ((mode & 4u) != 0u) { emitted += window_glow(in.look, in.uv, alpha, dpx, dpy); }
   let shaded = surface_sum(s, color, around, emitted, material.flags.z, kept);
   color = shaded_color(shaded);
 

@@ -243,6 +243,7 @@ impl Renderer {
             exposure: frame::UNEXPOSED,
             puffs,
             lee: [[0.0; 4]; 5],
+            window_light: scene.atmosphere.window_light.extend(0.0).to_array(),
         };
         if let Some(water) = &underwater {
             water.fog(&mut uniform.atmosphere);

@@ -173,6 +173,9 @@ pub(crate) struct ModelInfo {
     /// Per `KHR_materials_variants` variant, each part's material
     /// (`ModelParts::variants`): og.Model.variant draws with these.
     pub part_variants: Vec<Vec<og_render::MaterialHandle>>,
+    /// Per part, the rooms its panes are before (`og.ModelMaterial`'s
+    /// `window_rooms`): 0 for what is no window. Empty without any.
+    pub part_rooms: Vec<u32>,
     /// The first of its parts that is a coat of hair; the rest are too.
     pub first_coat: usize,
     /// A skinned model's coarser levels by primitive (empty for a model

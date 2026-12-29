@@ -30,6 +30,71 @@ fn cook(root: &std::path::Path, place: &str) -> Result<(), String> {
     }
 }
 
+/// Ways a window could light up wrong (og.WindowLight): two rooms share a
+/// number or one has two, two panes of a storey are alike, a pane's picture
+/// is not upright and whole on it, or rooms past the count given are named.
+fn panes_name_the_rooms_behind_them(
+    bundle: &Bundle,
+    whose: &str,
+    room_at: &dyn Fn(Vec3) -> Option<String>,
+) {
+    let mut numbers = std::collections::BTreeMap::new();
+    let scene = bundle.load_scene("base/inn").unwrap();
+    for id in (scene.entities.iter().filter_map(|e| e.instance.as_deref()))
+        .filter(|m| m.contains("#storey-"))
+    {
+        let model = bundle.load_model(id).unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        for p in &model.primitives {
+            let rooms = model.materials[p.material].surface.window_rooms;
+            if rooms == 0 {
+                continue;
+            }
+            let v = &p.mesh(0).vertices;
+            for (n, pane) in v.chunks(4).enumerate() {
+                let cell = |k: usize| {
+                    pane.iter()
+                        .map(|v| v.uv[k] / 2.0)
+                        .fold(9e9, f32::min)
+                        .round()
+                };
+                let (room, own) = (cell(0), cell(1));
+                assert!(
+                    room < rooms as f32,
+                    "{whose}: {id} names room {room} of {rooms}"
+                );
+                assert!(
+                    seen.insert(own as u32),
+                    "{whose}: {id} has pane {own} twice"
+                );
+                let high = pane.iter().map(|v| v.position[1]).fold(f32::MIN, f32::max);
+                for v in pane {
+                    let at = [v.uv[0] - 2.0 * room, v.uv[1] - 2.0 * own];
+                    assert!(
+                        at.iter().all(|t| t.abs() < 1e-3 || (t - 1.0).abs() < 1e-3),
+                        "{at:?}"
+                    );
+                    assert_eq!(
+                        at[1] > 0.5,
+                        v.position[1] > high - 1e-3,
+                        "{whose}: {id} pane {n}"
+                    );
+                }
+                let mid = pane.iter().map(|v| Vec3::from(v.position)).sum::<Vec3>() / 4.0;
+                let within = mid - Vec3::from(pane[0].normal) * 0.5;
+                let Some(behind) = room_at(within) else {
+                    panic!("{whose}: no room behind a pane at {mid}");
+                };
+                let was = numbers.insert(behind.clone(), room as u32);
+                assert!(was.is_none_or(|w| w == room as u32), "{whose}: {behind}");
+            }
+        }
+    }
+    assert!(!numbers.is_empty(), "{whose} has no windows");
+    let apart: std::collections::BTreeSet<_> = numbers.values().collect();
+    assert_eq!(apart.len(), numbers.len(), "{whose}: {numbers:?}");
+}
+
 /// Each use, by nothing but its name, is a building one can play in: a lit,
 /// furnished scene, a navmesh and spots a body walks to from its start.
 #[test]
@@ -124,6 +189,16 @@ fn a_place_is_whole_from_its_use_alone() {
                 e.name
             );
         }
+        panes_name_the_rooms_behind_them(&bundle, use_, &|p| {
+            let within = |id: &str| {
+                let (d, s) = ((p - place(id)).abs(), vector(id, size));
+                2.0 * d.x <= s.x + 0.01 && 2.0 * d.z <= s.z + 0.01
+            };
+            let up = |id: &str| place(id).y <= p.y;
+            (spots.rows.iter().map(|r| r.id.clone()))
+                .filter(|id| id.starts_with("room-") && within(id) && up(id))
+                .max_by(|a, b| place(a).y.total_cmp(&place(b).y))
+        });
         // Enemies come from its rooms and yard, never from before its door.
         let field = |row: &og_core::table::Row, name: &str, k: usize| {
             let i = og_core::Layout::of(schema)

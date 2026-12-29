@@ -256,6 +256,9 @@ pub(crate) struct Material {
     pub occlusion: Option<[f64; 2]>,
     /// What makes its maps, when they are no images of the author's.
     pub pattern: Option<og_api::wire::SurfaceDesc>,
+    /// The rooms behind its panes, where it is a storey's windows
+    /// (`buildings::windows`); 0 as the library has it.
+    pub window_rooms: u32,
     /// Native glTF surface fields; maps name asset ids.
     pub fields: crate::cook::source_schemas::world::materials::Material,
 }

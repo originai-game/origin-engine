@@ -81,6 +81,9 @@ pub(crate) fn write(
                 }
             }
         }
+        if m.window_rooms > 0 {
+            material["extras"]["ogMaterial"]["windowRooms"] = m.window_rooms.into();
+        }
         mats.push(material);
     }
     let index = |name: &str| {

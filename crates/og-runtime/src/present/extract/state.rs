@@ -265,6 +265,8 @@ pub(crate) struct RenderState {
     pub reveal: crate::present::reveal::Reveal,
     /// What blends into the ground (`crate::present::seam`).
     pub seams: crate::present::seam::Seams,
+    /// The rooms with a light on (`crate::present::windows`).
+    pub windows: crate::present::windows::Windows,
     /// og.render.compile asked for the renderer's pipelines, and some are
     /// still to make: each frame makes a few ([`crate::present::loading`]).
     pub compile: bool,
@@ -692,6 +694,7 @@ impl RenderState {
             lod_part_fades: IdMap::new(),
             kept_models: KeptModels::default(),
             seams: Default::default(),
+            windows: Default::default(),
             origin_memo: og_render::OriginMemo::default(),
             reveal: Default::default(),
             compile: false,

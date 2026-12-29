@@ -145,6 +145,9 @@ pub struct SurfaceExtras {
     pub iris_depth: f32,
     pub min_width: f32,
     pub car_paint: f32,
+    /// `windowRooms` (`og.ModelMaterial`): no material's look, but which of
+    /// a model's parts are panes with rooms behind them.
+    pub window_rooms: u32,
     /// Only read: the cook folds it into the physical extensions.
     pub thickness: Option<f32>,
 }
@@ -159,6 +162,7 @@ impl SurfaceExtras {
         iris_depth: 0.4,
         min_width: 0.0,
         car_paint: 0.0,
+        window_rooms: 0,
         thickness: None,
     };
 
@@ -177,6 +181,7 @@ impl SurfaceExtras {
             iris_depth: n("irisDepth", d.iris_depth, 2.0),
             min_width: n("minWidth", d.min_width, 16.0),
             car_paint: n("carPaint", d.car_paint, 1.0),
+            window_rooms: n("windowRooms", 0.0, 65535.0) as u32,
             thickness: og_material
                 .get("thickness")
                 .and_then(Value::as_f64)

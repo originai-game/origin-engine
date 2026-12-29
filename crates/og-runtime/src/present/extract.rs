@@ -133,6 +133,10 @@ pub(crate) struct DrawLayouts {
     /// its edges (`crate::present::seam`).
     pub body: Option<Layout>,
     pub character: Option<Layout>,
+    /// og.WindowLight, and og.Resident for who is at home
+    /// (`crate::present::windows`).
+    pub window_light: Option<Layout>,
+    pub resident: Option<Layout>,
     /// og.CoverClearing (`crate::bind::terrain`): where nothing grows.
     pub cover_clearing: Option<Layout>,
     /// og.Collider: what CPU-simulated particles bounce off.
@@ -192,6 +196,8 @@ pub(crate) fn extract_layouts(
             weathered: get(crate::bind::weathered::NAME),
             body: get("og.RigidBody"),
             character: get("og.CharacterController"),
+            window_light: get(crate::present::windows::STATE),
+            resident: get(crate::bind::town::RESIDENT),
             cover_clearing: get("og.CoverClearing"),
             collider: get("og.Collider"),
             force_field: get("og.ForceField"),

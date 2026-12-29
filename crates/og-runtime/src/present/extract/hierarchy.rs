@@ -546,6 +546,11 @@ impl Hierarchy {
         self.nearest(e, |x| (x == ancestor).then_some(())).is_some()
     }
 
+    /// The entity `e` is a child of (bits).
+    pub(crate) fn parent_of(&self, e: u64) -> Option<u64> {
+        self.parent.get(&e).copied()
+    }
+
     /// What `of` answers first of `e` and then its parents, going up.
     pub(crate) fn nearest<T>(&self, e: u64, of: impl Fn(u64) -> Option<T>) -> Option<T> {
         let mut cur = e;
