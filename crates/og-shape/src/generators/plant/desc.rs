@@ -249,7 +249,9 @@ pub enum LeafShape {
     /// as the leaf faces, for an alpha texture of a branchlet's needles
     /// ([`super::tuft_texture`]; uv 0..1, the twig's foot at the bottom).
     Tuft,
-    /// A tapered stem bearing a spiral of individual needles.
+    /// A conifer's shoot, `size` long: a twig and the lesser ones that leave
+    /// it to half its `width`, each clad in needles [`Leaves::needle`] long,
+    /// which a texture cuts ([`super::textures::Sprig`]).
     Shoot,
 }
 
@@ -307,6 +309,9 @@ pub struct Leaves {
     pub size: f64,
     pub width: f64,
     pub outline: LeafOutline,
+    /// How long a [`LeafShape::Shoot`]'s needles are (m): a spruce's 0.017,
+    /// a Scots pine's 0.055.
+    pub needle: f64,
     /// Each leaf's size varies by this share either way (0..1).
     pub size_variance: f64,
     /// Diffuse reflectance (linear): each leaf takes one between the two,
@@ -476,6 +481,7 @@ impl Default for Leaves {
             size: 0.22,
             width: 0.55,
             outline: LeafOutline::default(),
+            needle: 0.03,
             size_variance: 0.35,
             color: [0.032, 0.067, 0.008],
             color2: [0.064, 0.097, 0.01],
@@ -735,6 +741,7 @@ impl Plant {
             range("leaves outline widest", o.widest, 0.1, 0.9)?;
             range("leaves outline tip", o.tip, 0.0, 1.0)?;
             range("leaves outline base", o.base, 0.0, 1.0)?;
+            range("leaves needle length", l.needle, 0.004, 0.3)?;
             range("leaves size variance", l.size_variance, 0.0, 1.0)?;
             colour("leaves colour", l.color)?;
             colour("leaves colour2", l.color2)?;

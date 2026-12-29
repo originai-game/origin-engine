@@ -28,7 +28,7 @@ use super::desc::{
 use super::leaves::{Detail, grow_leaves};
 use super::outline::{Outline, VARIANTS, hull};
 use super::skeleton::{Topology, inside};
-use super::textures::tuft_texture;
+use super::textures::{Sprig, tuft_texture};
 
 use glam::{DQuat, DVec3};
 use og_core::math::double;
@@ -210,6 +210,8 @@ fn unit_leaf(p: &Plant, lv: &Leaves) -> f64 {
         let variants = if p.botanical { 1 } else { VARIANTS * VARIANTS };
         let area = |v| Outline::new(&lv.outline, lv.width, v).area();
         (0..variants).map(area).sum::<f64>() / f64::from(variants) / whole
+    } else if lv.shape == LeafShape::Shoot && p.leaf_mesh.is_none() {
+        Sprig::new(lv).fill
     } else if lv.shape == LeafShape::Tuft && p.leaf_mesh.is_none() {
         let texels = tuft_texture();
         let texels = texels.as_chunks::<4>().0;

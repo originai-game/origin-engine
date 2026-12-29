@@ -223,6 +223,7 @@ pub(super) fn plant(
                 .outline
                 .as_ref()
                 .map_or(l.outline, |o| outline(o, l.outline)),
+            needle: d.needle_length.unwrap_or(l.needle),
             size_variance: d.size_variance.unwrap_or(l.size_variance),
             color: d.color.unwrap_or(l.color),
             color2: d.color2.or(d.color).unwrap_or(l.color2),

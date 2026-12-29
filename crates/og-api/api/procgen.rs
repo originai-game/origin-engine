@@ -3799,7 +3799,7 @@ pub enum PlantLeafShape {
     needles,
     /// A conifer's needle cluster: two crossed UV-mapped cards for a branchlet's needle texture (PlantMeshResult.textures.leaves; a `file.model` plant's take it as made).
     tuft,
-    /// A tapered shoot carrying individual spiralling needles. Size is shoot length; width sets the span of its sprays. The pine default.
+    /// A conifer's shoot, `size` long: a twig and the lesser ones that leave it as wide as `width` says, clad in needles `needleLength` long, which PlantMeshResult.textures.leaves cuts (its alpha). Draw it with that map and alphaTest 0.5. What pine, fir and spruce bear.
     shoot,
 }
 
@@ -4234,6 +4234,12 @@ pub struct PlantLeavesDesc {
     pub width: f32,
     /// A blade's outline: lobes, teeth, tip and base. Refused with another `shape` or a `leafMesh`.
     pub outline: PlantLeafOutlineDesc,
+    /// How long a `shoot`'s needles are: a spruce's 0.017, a fir's 0.024, a Scots pine's 0.055. Longer ones lie closer along their twig. `size` and `width` alone say how leafy a shoot is. Read by no other `shape`.
+    #[og::default(0.03)]
+    #[og::min(0.004)]
+    #[og::max(0.3)]
+    #[og::unit(m)]
+    pub needleLength: f32,
     /// Per-leaf random size variation share (0..1).
     #[og::default(0.35)]
     #[og::min(0)]

@@ -5,7 +5,7 @@
 //! ([`bark_texture`]: a colour and a normal map that tile, in one of five
 //! patterns). Rows from the top, RGBA8.
 
-use super::desc::{Bark, BarkPattern, LeafOutline, LeafShape, Plant};
+use super::desc::{Bark, BarkPattern, LeafOutline, LeafShape, Leaves, Plant};
 use super::outline::{Outline, VARIANTS};
 
 use og_core::math::double;
@@ -177,7 +177,8 @@ pub fn leaf_texture(p: &Plant) -> Option<(u32, Vec<u8>)> {
     match lv.shape {
         LeafShape::Tuft => Some((TUFT_TEXELS, tuft_texture())),
         LeafShape::Blade => Some((LEAF_TEXELS, blade_texture(&lv.outline, lv.width))),
-        LeafShape::Needles | LeafShape::Shoot => None,
+        LeafShape::Shoot => Some((LEAF_TEXELS, Sprig::new(lv).rgba)),
+        LeafShape::Needles => None,
     }
 }
 
@@ -234,40 +235,11 @@ fn blade_texture(o: &LeafOutline, width: f64) -> Vec<u8> {
 /// keep the edge's colour.
 pub(super) fn tuft_texture() -> Vec<u8> {
     let n = TUFT_TEXELS as usize;
-    let size = n as f64;
     let mut rng = Rng::new(0x7f1e);
-    // Straight colour (luminance) and coverage per texel.
-    let mut lum = vec![0.82f64; n * n];
-    let mut cover = vec![0.0f64; n * n];
-    let mut stroke = |a: [f64; 2], b: [f64; 2], width: f64, shade: f64| {
-        let (a, b) = ([a[0] * size, a[1] * size], [b[0] * size, b[1] * size]);
-        let half = 0.5 * width * size;
-        let lo = [a[0].min(b[0]) - half - 1.0, a[1].min(b[1]) - half - 1.0];
-        let hi = [a[0].max(b[0]) + half + 1.0, a[1].max(b[1]) + half + 1.0];
-        let d = [b[0] - a[0], b[1] - a[1]];
-        let len2 = (d[0] * d[0] + d[1] * d[1]).max(1e-9);
-        for y in (lo[1].max(0.0) as usize)..(hi[1].min(size) as usize) {
-            for x in (lo[0].max(0.0) as usize)..(hi[0].min(size) as usize) {
-                let p = [x as f64 + 0.5 - a[0], y as f64 + 0.5 - a[1]];
-                let t = ((p[0] * d[0] + p[1] * d[1]) / len2).clamp(0.0, 1.0);
-                let (ex, ey) = (p[0] - d[0] * t, p[1] - d[1] * t);
-                let dist = (ex * ex + ey * ey).sqrt();
-                // Full width to two thirds along, then to its point.
-                let w = half * (1.0 - ((t - 0.66) / 0.34).max(0.0)).max(0.15);
-                let c = (w - dist + 0.5).clamp(0.0, 1.0);
-                if c <= 0.0 {
-                    continue;
-                }
-                let i = y * n + x;
-                let a = c + cover[i] * (1.0 - c);
-                lum[i] = (shade * c + lum[i] * cover[i] * (1.0 - c)) / a;
-                cover[i] = a;
-            }
-        }
-    };
+    let mut ink = Ink::new([n; 2], [1.0 / n as f64; 2], 0.82);
     // The twig, leaning a little, from the foot to near the top.
     let tip = [0.5 + rng.range(-0.04, 0.04), 0.15];
-    stroke([0.5, 1.0], tip, 0.012, 0.55);
+    ink.stroke([0.5, 1.0], tip, 0.012, [0.55; 3]);
     let at = |t: f64| [0.5 + (tip[0] - 0.5) * t, 1.0 + (tip[1] - 1.0) * t];
     let needle = |rng: &mut Rng, from: [f64; 2], angle: f64, length: f64| {
         let (s, c) = double::sin_cos(angle);
@@ -309,12 +281,192 @@ pub(super) fn tuft_texture() -> Vec<u8> {
         strokes.push(needle(&mut rng, tip, angle, length));
     }
     for (a, b, w, shade) in strokes {
-        stroke(a, b, w, shade);
+        ink.stroke(a, b, w, [shade; 3]);
     }
-    lum.iter()
-        .zip(&cover)
-        .flat_map(|(l, c)| [unorm(*l), unorm(*l), unorm(*l), unorm(*c)])
-        .collect()
+    ink.rgba().into_flattened()
+}
+
+/// Strokes laid one over another on a picture, in its own units.
+struct Ink {
+    /// Its texels across and down, and how large each is.
+    n: [usize; 2],
+    texel: [f64; 2],
+    /// Straight colour and coverage per texel.
+    color: Vec<[f64; 3]>,
+    cover: Vec<f64>,
+}
+
+impl Ink {
+    fn new(n: [usize; 2], texel: [f64; 2], ground: f64) -> Self {
+        Ink {
+            n,
+            texel,
+            color: vec![[ground; 3]; n[0] * n[1]],
+            cover: vec![0.0; n[0] * n[1]],
+        }
+    }
+
+    /// A line `width` wide from `a` to its point at `b`.
+    fn stroke(&mut self, a: [f64; 2], b: [f64; 2], width: f64, color: [f64; 3]) {
+        let half = 0.5 * width;
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let len2 = (d[0] * d[0] + d[1] * d[1]).max(1e-18);
+        let span = |k: usize| {
+            let lo = (a[k].min(b[k]) - half) / self.texel[k] - 1.0;
+            let hi = (a[k].max(b[k]) + half) / self.texel[k] + 1.0;
+            (lo.max(0.0) as usize)..(hi.clamp(0.0, self.n[k] as f64) as usize)
+        };
+        let soft = 0.5 * (self.texel[0] + self.texel[1]);
+        for y in span(1) {
+            for x in span(0) {
+                let p = [
+                    (x as f64 + 0.5) * self.texel[0] - a[0],
+                    (y as f64 + 0.5) * self.texel[1] - a[1],
+                ];
+                let t = ((p[0] * d[0] + p[1] * d[1]) / len2).clamp(0.0, 1.0);
+                let (ex, ey) = (p[0] - d[0] * t, p[1] - d[1] * t);
+                let dist = (ex * ex + ey * ey).sqrt();
+                // Full width to two thirds along, then to its point.
+                let w = half * (1.0 - ((t - 0.66) / 0.34).max(0.0)).max(0.15);
+                let c = ((w - dist) / soft + 0.5).clamp(0.0, 1.0);
+                if c <= 0.0 {
+                    continue;
+                }
+                let i = y * self.n[0] + x;
+                let under = self.cover[i] * (1.0 - c);
+                let a = c + under;
+                for (own, new) in self.color[i].iter_mut().zip(color) {
+                    *own = (new * c + *own * under) / a;
+                }
+                self.cover[i] = a;
+            }
+        }
+    }
+
+    fn rgba(&self) -> Vec<[u8; 4]> {
+        let texels = self.color.iter().zip(&self.cover);
+        texels
+            .map(|(c, a)| [unorm(c[0]), unorm(c[1]), unorm(c[2]), unorm(*a)])
+            .collect()
+    }
+}
+
+/// The spot of a [`Sprig`]'s texture that is opaque and white, for what is
+/// drawn whole beside it.
+pub(super) const OPAQUE: [f32; 2] = [0.5, 0.5];
+
+/// A twig clad in needles as one flat picture, at their real size: what a
+/// [`LeafShape::Shoot`] is made of.
+pub(super) struct Sprig {
+    /// Across it and along it (m).
+    pub size: [f64; 2],
+    /// The share of it the needles cover, and their mean light.
+    pub fill: f64,
+    pub light: f64,
+    rgba: Vec<u8>,
+}
+
+impl Sprig {
+    /// How many lie side by side in the texture, each a little unlike.
+    pub const PICTURES: u32 = 2;
+    /// The gutter round each, in texels.
+    const GUTTER: usize = 4;
+
+    /// Where `[across, along]` (0..1 each, along from its foot) of picture
+    /// `k` lies in the texture.
+    pub fn uv(k: u32, [across, along]: [f64; 2]) -> [f32; 2] {
+        let g = Self::GUTTER as f64 / f64::from(LEAF_TEXELS);
+        let wide = 1.0 / f64::from(Self::PICTURES);
+        [
+            (f64::from(k) * wide + g + across * (wide - 2.0 * g)) as f32,
+            (g + (1.0 - along) * (1.0 - 2.0 * g)) as f32,
+        ]
+    }
+
+    pub fn new(lv: &Leaves) -> Self {
+        let long = lv.needle.clamp(0.004, 0.3);
+        // A spruce's 17 mm needle is 1.1 mm across and stands off its twig, a
+        // pine's 55 mm one 1.6 mm and lies along it.
+        let thick = 0.0009 + 0.013 * long;
+        let lean = (62.0 - 350.0 * long).clamp(28.0, 60.0).to_radians();
+        // How far one strays from the next: the longer, the looser.
+        let stray = 0.1 + 3.0 * long;
+        let size = [
+            2.0 * long * double::sin_cos(lean + 0.6 * stray).0 + 2.0 * thick,
+            (3.2 * long).max(0.12),
+        ];
+        let n = LEAF_TEXELS as usize;
+        let (wide, g) = (n / Self::PICTURES as usize, Self::GUTTER);
+        let inner = [wide - 2 * g, n - 2 * g];
+        let texel = [size[0] / inner[0] as f64, size[1] / inner[1] as f64];
+        let mut rng = Rng::new(0x5b21);
+        let mut rgba = vec![[217, 217, 217, 0]; n * n];
+        let (mut fill, mut light) = (0.0, 0.0);
+        for k in 0..Self::PICTURES as usize {
+            let mut ink = Ink::new(inner, texel, 0.85);
+            let middle = 0.5 * size[0];
+            // From the foot at the bottom, to where the last needles reach
+            // the top.
+            let twig = size[1] - 0.8 * long;
+            ink.stroke(
+                [middle, size[1]],
+                [middle, size[1] - twig],
+                1.5 * thick,
+                [0.8, 0.5, 0.5],
+            );
+            // Long needles come in pairs, off the younger part of the twig.
+            let (pair, bare) = if long > 0.035 { (2, 0.22) } else { (1, 0.0) };
+            // Room between long ones, or a few metres off a sprig is one leaf.
+            let step = if pair > 1 { 9.6 } else { 2.2 } * thick;
+            let ranks = (twig * (1.0 - bare) / step).round().max(4.0) as u32;
+            for r in 0..ranks {
+                for side in [-1.0, 1.0] {
+                    let at = (f64::from(r) + rng.range(0.1, 0.9)) / f64::from(ranks);
+                    let up = twig * (bare + (1.0 - bare) * at);
+                    // Needles stand all round a twig: seen from one side most
+                    // reach out short. A flat spray's are combed to its sides.
+                    let round = if lv.rows == 2 {
+                        rng.range(0.8, 1.0)
+                    } else {
+                        double::sin_cos(0.5 * double::PI * rng.range(0.2, 1.0)).0
+                    };
+                    // Those near its end close round the bud.
+                    let close = 1.0 - 0.6 * at * at;
+                    let (sin, cos) = double::sin_cos(lean * close + stray * rng.range(-1.0, 1.0));
+                    for k in 0..pair {
+                        let splay = 0.09 * (f64::from(k) - 0.5 * f64::from(pair - 1));
+                        let reach = long * rng.range(0.82, 1.0);
+                        let out = (reach * (sin + splay * cos) * round).min(middle - 0.5 * thick);
+                        let to = [
+                            middle + side * out,
+                            (size[1] - up - reach * (cos - splay * sin)).max(0.0),
+                        ];
+                        let shade = rng.range(0.72, 1.0);
+                        ink.stroke([middle, size[1] - up], to, thick, [shade; 3]);
+                    }
+                }
+            }
+            for (i, texel) in ink.rgba().into_iter().enumerate() {
+                let (x, y) = (i % inner[0], i / inner[0]);
+                rgba[(y + g) * n + k * wide + g + x] = texel;
+                if texel[3] >= 128 {
+                    fill += 1.0;
+                    light += f64::from(og_core::color::srgb8_to_linear(texel[1]));
+                }
+            }
+        }
+        light /= fill;
+        fill /= (Self::PICTURES as usize * inner[0] * inner[1]) as f64;
+        for y in n / 2 - 2..n / 2 + 2 {
+            rgba[y * n + n / 2 - 2..y * n + n / 2 + 2].fill([255; 4]);
+        }
+        Sprig {
+            size,
+            fill,
+            light,
+            rgba: rgba.into_flattened(),
+        }
+    }
 }
 
 pub(super) fn unorm(v: f64) -> u8 {

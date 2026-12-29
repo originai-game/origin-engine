@@ -270,6 +270,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
             size: f64::from(l.size),
             width: f64::from(l.width),
             outline: outline(&l.outline),
+            needle: f64::from(l.needle_length),
             size_variance: f64::from(l.size_variance),
             color: [l.color.r, l.color.g, l.color.b],
             color2: [l.color2.r, l.color2.g, l.color2.b],
