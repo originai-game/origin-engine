@@ -36,8 +36,8 @@ pub(crate) struct Goal {
     pub slack: f32,
 }
 
-/// What the bake must lead to for its cook to stand, through the doors its
-/// scene has open.
+/// What the bake must lead to for its cook to stand, through its scene's
+/// doors, open or shut.
 pub(crate) struct Reach {
     pub start: Vec3,
     pub goals: Vec<Goal>,
@@ -45,8 +45,12 @@ pub(crate) struct Reach {
 
 impl Reach {
     pub(crate) fn check(&self, mesh: &og_ai::nav::NavMesh) -> Result<(), String> {
+        let opens = og_ai::nav::Filter {
+            doors: true,
+            ..Default::default()
+        };
         let walks = |p: Vec3, slack: f32| {
-            (mesh.find_path(self.start, p, Vec3::new(slack, 0.5, slack)))
+            (mesh.find_path_filtered(self.start, p, Vec3::new(slack, 0.5, slack), &opens))
                 .is_some_and(|path| path.complete)
         };
         let short: Vec<&str> = (self.goals.iter())

@@ -445,14 +445,14 @@ pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result
     let id = format!("{rel}#building");
     let (mut entity, _) = raiser.entity(&desc, &made, &id, &house, at, "it")?;
 
-    // Its doors stand open, and are on its navmesh, whatever else it is
-    // baked in.
+    // Its inner doors stand open; all are on its navmesh, whatever else it
+    // is baked in.
     let children = entity["children"].as_array_mut().expect("its parts");
     let swung = (children.iter_mut())
         .filter_map(|c| c["components"].get_mut("og.Door"))
         .map(|door| door.as_object_mut().expect("a door"));
-    for door in swung {
-        door.insert("open".into(), json!(true));
+    for (door, (d, _)) in swung.zip(leaves(&made)) {
+        door.insert("open".into(), json!(d.rooms[1] != b::OUTSIDE));
         door.insert("mesh".into(), json!({"$ogRef": format!("{rel}#nav")}));
     }
 
