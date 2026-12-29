@@ -111,7 +111,7 @@ pub struct Door {
     pub mesh: Navigation,
     /// The link's id on `mesh` (og.nav.setLink, a baked `link` line).
     pub link: u32,
-    /// How far the leaf turns about its own +y, its hinge, from shut to open; negative turns it the other way. The entity's pose as it is spawned is the shut one, open or not. Change it only while shut.
+    /// How far the leaf turns about its own +y, its hinge, from shut to open; negative turns it the other way. The entity's pose as it is spawned is the shut one, open or not: one that is open then stands open from its first tick, without moving there. Change it only while shut.
     #[og::unit(rad)]
     pub swing: f32,
     /// How far the leaf slides along its own +z from shut to open: a drawer, a hatch. Change it only while shut.
@@ -134,6 +134,9 @@ pub struct Door {
     /// Written: the link has been set at least once (on the first run, to `open`).
     #[og::readonly]
     pub linked: bool,
+    /// Written: the leaf has been stood where `open` has it (on the first run); from then on it moves.
+    #[og::readonly]
+    pub hung: bool,
 }
 
 /// Something on or off: using it (og.Interactable) flips `on`; a `plate` is on exactly while its entity's sensor collider holds anything (og.physics.sensorContents), and using it does nothing. An og.Door with this as its `toggle` follows it.

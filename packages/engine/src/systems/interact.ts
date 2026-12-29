@@ -2,7 +2,8 @@
 // og.Interactable among og.play.candidates by its own rule, uses it on a
 // press of its action (og.input.consume) or once the action has been held on
 // it for its holdTicks, and reports og.Interacted. Using an og.Door flips it
-// (its leaf turns by `swing`, slides by `slide`),
+// (its leaf turns by `swing`, slides by `slide`; one open as it is spawned
+// stands open at once),
 // an og.Toggle flips, an og.Grab is picked up and the next press throws it,
 // and an Interactable with `smartTag` toggles a smart-object slot claim.
 // Entities are enumerated via `og.play.entitiesWith` (no 1024 cap).
@@ -63,6 +64,7 @@ interface DoorValue {
   ajar: number;
   linkOpen: boolean;
   linked: boolean;
+  hung: boolean;
 }
 interface ToggleValue {
   on: boolean;
@@ -231,13 +233,14 @@ function stepInteractor(world: World, who: Entity): void {
   }
 }
 
-/** Moves a door's leaf a tick's share toward `open`: about its own +y by `swing`, along its own +z by `slide`. */
+/** Moves a door's leaf a tick's share toward `open`, the first time all the way: about its own +y by `swing`, along its own +z by `slide`. */
 function moveLeaf(world: World, e: Entity, d: DoorValue, open: boolean): void {
+  if (!d.hung) set(world, e, Door, { hung: true });
   const left = (open ? 1 : 0) - d.ajar;
   if (left === 0 || (d.swing === 0 && d.slide === 0)) return;
   const pose = get<TransformValue>(world, e, Transform);
   if (!pose) return;
-  const most = 1 / d.leafTicks;
+  const most = d.hung ? 1 / d.leafTicks : 1;
   // The last share lands on it whole.
   const ajar = Math.abs(left) <= most * 1.0001 ? (open ? 1 : 0) : d.ajar + (left > 0 ? most : -most);
   const [s, c] = sincos(((ajar - d.ajar) * d.swing) / 2);
@@ -246,6 +249,7 @@ function moveLeaf(world: World, e: Entity, d: DoorValue, open: boolean): void {
   const position = add(pose.position, rotate(q, { x: 0, y: 0, z: (ajar - d.ajar) * d.slide }));
   set(world, e, Transform, { position, quaternion });
   set(world, e, Door, { ajar });
+  if (!d.hung) calls.render.snap(world as unknown as W, e);
 }
 
 /** og.interact: each interactor in entity order, then plates, then doors and their links (unbounded). */
