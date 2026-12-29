@@ -430,8 +430,9 @@ pub(crate) struct StrandMesh {
     pub(crate) coat: Arc<StrandCoat>,
     words: wgpu::Buffer,
     pose: wgpu::Buffer,
-    /// What `pose` holds.
+    /// What `pose` holds, and the mesh's revision it is of.
     rows: Vec<[f32; 4]>,
+    revision: Option<u64>,
     group: wgpu::BindGroup,
     /// The vertices the coat expands into.
     pub(super) output: wgpu::Buffer,
@@ -523,6 +524,7 @@ impl StrandPipelines {
             words,
             pose,
             rows: Vec::new(),
+            revision: None,
             group,
             output: output.clone(),
             posed: 0,
@@ -563,7 +565,10 @@ impl StrandPipelines {
         (pose, group)
     }
 
-    /// Uploads this frame's pose, seen from `eye`.
+    /// Uploads this frame's pose, seen from `eye`: all of it when the mesh,
+    /// at `revision`, has another than it had, else only the eye. A coat on
+    /// someone who walks sees the eye move every frame.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare(
         &self,
         device: &wgpu::Device,
@@ -571,17 +576,23 @@ impl StrandPipelines {
         strands: &mut StrandMesh,
         draw: &StrandDraw,
         mesh: &MeshData,
+        revision: u64,
         eye: Vec3,
     ) {
-        let rows = pose(draw, mesh, eye);
-        if rows == strands.rows {
-            return;
-        }
         // The first row is the eye's.
-        if rows.get(1..) != strands.rows.get(1..) {
-            self.poses.set(self.poses.get() + 1);
-            strands.posed = self.poses.get();
-        }
+        let first = eye.extend(draw.coat.width).to_array();
+        let rows = (strands.revision != Some(revision)).then(|| pose(draw, mesh, eye));
+        strands.revision = Some(revision);
+        let Some(rows) = rows.filter(|rows| rows.get(1..) != strands.rows.get(1..)) else {
+            if strands.rows[0] != first {
+                strands.rows[0] = first;
+                crate::traffic::write_buffer(queue, &strands.pose, 0, bytemuck::bytes_of(&first));
+                strands.history.change();
+            }
+            return;
+        };
+        self.poses.set(self.poses.get() + 1);
+        strands.posed = self.poses.get();
         if strands.pose.size() < rows.len() as u64 * 16 {
             (strands.pose, strands.group) =
                 self.pose(device, &strands.words, &strands.output, rows.len());

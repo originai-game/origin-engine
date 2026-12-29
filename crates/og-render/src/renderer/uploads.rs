@@ -249,17 +249,26 @@ impl Renderer {
             return;
         };
         let cache = &mut self.rw.cache;
+        // Each coat's first instance.
+        let mut at = vec![None; cache.strands.len()];
+        for i in &scene.objects.instances {
+            if let Some(Some(_)) = cache.strands.get(i.mesh.index()) {
+                at[i.mesh.index()].get_or_insert(i.transform);
+            }
+        }
         for (i, slot) in cache.strands.iter_mut().enumerate() {
             let (Some(strands), Some(Some(draw))) = (slot, scene.mesh_strands.get(i)) else {
                 continue;
             };
+            let transform = at[i].unwrap_or(Mat4::IDENTITY);
             pipelines.prepare(
                 &self.device,
                 &self.queue,
                 strands,
                 draw,
                 &scene.meshes()[i],
-                crate::strands::eye(&scene.frame.camera, &strands_transform(scene, i)),
+                scene.mesh_revisions()[i],
+                crate::strands::eye(&scene.frame.camera, &transform),
             );
         }
     }
