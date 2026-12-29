@@ -32,6 +32,9 @@ pub const NAV_PARTIAL: u32 = 4;
 /// NavAgent.status: crossing an off-mesh link (a jump, a ladder, a door, a teleport).
 pub const NAV_ON_LINK: u32 = 5;
 
+/// NavAgent.status: before a shut door on its path, waiting for it to open (NavFilter.opensDoors); activeLink is the door's.
+pub const NAV_AT_DOOR: u32 = 6;
+
 /// The grid search a path query runs.
 pub enum NavAlgorithm {
     /// Jump point search: the same optimal paths as A* with fewer nodes; on a grid with weighted cells it runs A*.
@@ -147,7 +150,7 @@ pub struct NavAgent {
     /// Paths planned so far (written by og.nav).
     #[og::readonly]
     pub plans: u32,
-    /// Id of the off-mesh link currently being crossed when status is NAV_ON_LINK (written by og.nav).
+    /// Id of the off-mesh link being crossed when status is NAV_ON_LINK, or of the shut door waited at when it is NAV_AT_DOOR (written by og.nav).
     #[og::readonly]
     pub activeLink: u32,
     /// Kind of the active off-mesh link: 0 jump, 1 ladder, 2 door, 3 teleport (written by og.nav).
@@ -261,7 +264,7 @@ pub struct Steering {
 
 /// Which navmesh areas an agent crosses and what a metre in each costs: beside an og.NavAgent, its plans weigh every polygon's length by its area's cost and never enter an excluded area. Areas are marked at cook time (`area` in a navmesh asset) or at run time (og.nav.setArea); 0 is ground. Without one every area costs 1.
 #[og::aliases(
-    "area cost, terrain cost, Unity NavMesh area mask, NavMeshQueryFilter, Recast dtQueryFilter, Godot navigation layers"
+    "open doors, walk through closed doors, area cost, terrain cost, Unity NavMesh area mask, NavMeshQueryFilter, Recast dtQueryFilter, Godot navigation layers"
 )]
 #[og::component]
 pub struct NavFilter {
@@ -269,6 +272,8 @@ pub struct NavFilter {
     pub areaCosts: List<f32, 64>,
     /// Area ids the agent never enters (0 to 63): `{ excluded: [4] }` keeps it out of area 4 (lava).
     pub excluded: List<u32, 64>,
+    /// It opens doors: its path goes through shut ones (links of kind `door`) as through open ones, and before a shut one it waits at NAV_AT_DOOR until the link opens (og.nav.setLinkOpen, og.Door), which is the game's to do. A door it cannot open (a lever's, a locked one): give the link an `area` of its own (og.nav.setLink) and list that in `excluded`, and its path goes another way. False: a shut door is a wall.
+    pub opensDoors: bool,
 }
 
 /// Reciprocal crowd avoidance (ORCA) for an agent: beside an og.NavAgent, each tick its velocity is the one nearest what its path and steering want that keeps it clear of its nearest agents for `horizon` seconds and of the navmesh's walls for `obstacleHorizon`, each pair sharing the avoidance. Every agent solves from the same start-of-tick state in a fixed order, so crowds replay identically on every host; perfectly symmetric meetings are kept from locking by the engine. Without one an agent has only og.Steering's separation.
@@ -691,6 +696,8 @@ pub struct PathDesc {
     pub areaCosts: List<f32>,
     /// On a navmesh: area ids the path never enters.
     pub excluded: List<u32>,
+    /// On a navmesh: through shut doors too, as an agent with og.NavFilter's `opensDoors` goes.
+    pub opensDoors: bool,
 }
 
 /// A path.

@@ -376,6 +376,11 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             Some(Nav::Mesh(m)) => m.version(),
             _ => 0,
         };
+        let doors = row.filter.is_some_and(|f| f.opens_doors);
+        let current = |v: u64| match nav {
+            Some(Nav::Mesh(m)) => m.current(v, doors),
+            _ => v == version,
+        };
 
         // 1. Continue an in-flight sliced navmesh query if still valid for this target & version.
         if let Some(Nav::Mesh(m)) = nav
@@ -383,7 +388,8 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         {
             let target_local = agent.target - k;
             let valid = q_nav == agent.nav
-                && q.mesh_version == version
+                && q.filter.doors == doors
+                && current(q.mesh_version)
                 && q.end.distance(target_local) <= agent.repath_distance.max(1e-4);
             if valid {
                 if node_budget > 0 {
@@ -428,6 +434,7 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                             ps.target = agent.target;
                             ps.nav = agent.nav;
                             ps.version = version;
+                            ps.doors = doors;
                             ps.age = 0;
                             ps.status = st_code;
                             if poly != NO_POLY || ps.poly == NO_POLY {
@@ -458,7 +465,11 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             p2.distance(og_core::math::closest_on_segment(p2, a, b))
                 > OFF_PATH.max(agent.radius * 4.0)
         };
-        let stale = ps.nav != agent.nav || ps.version != version || ps.corners.is_empty() || off;
+        let stale = ps.nav != agent.nav
+            || ps.doors != doors
+            || !current(ps.version)
+            || ps.corners.is_empty()
+            || off;
         if moved || due || stale {
             if budget > 0 {
                 let filter = row.filter.map(|f| f.filter()).unwrap_or_default();
@@ -556,6 +567,7 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                     ps.target = agent.target;
                     ps.nav = agent.nav;
                     ps.version = version;
+                    ps.doors = doors;
                     ps.age = 0;
                     ps.status = st;
                     if poly != NO_POLY || ps.poly == NO_POLY {
@@ -596,6 +608,7 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                 ps.target = agent.target;
                 ps.nav = agent.nav;
                 ps.version = version;
+                ps.doors = doors;
                 ps.age = 0;
                 ps.status = st;
                 if poly != NO_POLY || ps.poly == NO_POLY {
@@ -625,7 +638,7 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             pos,
             steer: steering,
             vel,
-            filter: _,
+            filter,
             crowd: crowding,
         } = *row;
         let dt = ctx.group_dt(groups.as_ref(), e, scaled);
@@ -780,6 +793,7 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             STATUS_IDLE
         };
         let seek_w = steering.map_or(1.0, |s| s.seek);
+        let mut waits = false;
         if agent.seeking {
             match nav {
                 Some(Nav::Flow { field, .. }) => {
@@ -898,6 +912,17 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                                     ctx.set(e, agent)?;
                                     continue;
                                 }
+                                // Shut, for one who opens it: before it until it is.
+                                Some(l)
+                                    if l.kind == LinkKind::Door
+                                        && filter.is_some_and(|f| f.opens_doors) =>
+                                {
+                                    ps.next = pl.corner;
+                                    waits = true;
+                                    status = STATUS_AT_DOOR;
+                                    agent.active_link = pl.link;
+                                    agent.active_link_kind = l.kind as u32;
+                                }
                                 // Shut (or gone) since the plan: back to its start to
                                 // wait; the re-plan the change asked for finds
                                 // another way, or none.
@@ -924,7 +949,17 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                         } else {
                             goal.distance(p2)
                         };
-                        if (ps.next as usize) == last && left <= agent.stop_distance.max(1e-3) {
+                        if waits {
+                            desired = steer::arrive(
+                                p2,
+                                w2,
+                                agent.speed,
+                                agent.slow_radius,
+                                agent.stop_distance.max(agent.radius * 0.5),
+                            );
+                        } else if (ps.next as usize) == last
+                            && left <= agent.stop_distance.max(1e-3)
+                        {
                             if status == STATUS_MOVING {
                                 status = STATUS_ARRIVED;
                             }

@@ -133,7 +133,7 @@ impl NavMesh {
         }
         self.relink_dirty_tiles(&dirty);
         self.resolve_links_for(&dirty);
-        self.version += 1;
+        self.edited();
         dirty
     }
 
