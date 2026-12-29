@@ -190,6 +190,7 @@ struct Perf {
     display: Vec<(u64, f32)>,
     display_frames: u64,
     isolate_passes: bool,
+    sampled: bool,
     /// The next row's slot, and rows written in all.
     next: usize,
     written: u64,
@@ -299,11 +300,19 @@ pub(crate) fn continuous_counts(engine: u32) -> bool {
     PERF.with(|p| p.borrow().get(&engine).is_some_and(|pf| !pf.isolate_passes))
 }
 
-/// Use the profiler's isolated frames. A run overriding the GPU serial
-/// cadence still sets aside one frame in thirty for exact native counts.
+/// Also sample the first drawn frame, even when recording starts mid-run.
 pub(crate) fn sample(engine: u32, stats: &og_render::FrameStats) -> bool {
-    (sampled_serial(stats) || (stats.frame + 1).is_multiple_of(u64::from(SERIAL_EVERY)))
-        && PERF.with(|p| p.borrow().get(&engine).is_some_and(|pf| pf.isolate_passes))
+    PERF.with(|p| {
+        let mut p = p.borrow_mut();
+        let Some(pf) = p.get_mut(&engine) else {
+            return false;
+        };
+        pf.open.sample = pf.isolate_passes
+            && (!pf.sampled
+                || sampled_serial(stats)
+                || (stats.frame + 1).is_multiple_of(u64::from(SERIAL_EVERY)));
+        pf.open.sample
+    })
 }
 
 /// Names what the frame of `traffic` waited longest for a pipeline to draw
@@ -336,6 +345,7 @@ pub fn set(engine: u32, on: bool, isolate_passes: bool) {
                     display_frames: 0,
                     isolate_passes: isolate_passes
                         && !cfg!(any(target_arch = "wasm32", feature = "publish")),
+                    sampled: false,
                     next: 0,
                     written: 0,
                     open: EMPTY,
@@ -488,7 +498,6 @@ pub(crate) fn frame(
     if !on() {
         return;
     }
-    let sampled = sample(engine, stats);
     PERF.with(|p| {
         let mut p = p.borrow_mut();
         let Some(pf) = p.get_mut(&engine) else {
@@ -496,8 +505,8 @@ pub(crate) fn frame(
         };
         let at = now();
         let mut row = std::mem::replace(&mut pf.open, EMPTY);
+        pf.sampled |= row.sample;
         row.frame = stats.frame;
-        row.sample = sampled;
         row.serial = sampled_serial(stats);
         row.tick = tick;
         row.work = work_ms as f32;
@@ -711,7 +720,9 @@ pub fn report(
         let ticks: u64 = rows.iter().map(|r| u64::from(r.ticks)).sum();
         let frame_median = medians[0].max(1e-6);
         for (i, ((name, f), &median)) in lines.iter().zip(&medians).enumerate() {
-            if i == count_start && pf.isolate_passes {
+            if i == count_start && counts.is_empty() {
+                text += "draw calls and triangles: no count samples\n";
+            } else if i == count_start && pf.isolate_passes {
                 text += &format!("draw calls and triangles: {} separate samples, excluded from frame times\n", counts.len());
             }
             let v = values(i, f);
@@ -903,7 +914,8 @@ pub fn report(
                 tick: tick as f64, interval: f64::from(interval),
             }).collect(),
             frames: n as u32, ticks: ticks as f64, lines: out_lines, costs, hitches, script_waits, sites,
-            draws: r2(medians[count_start]), triangles: r2(medians[count_start + 1]),
+            draws: (!counts.is_empty()).then(|| r2(medians[count_start])),
+            triangles: (!counts.is_empty()).then(|| r2(medians[count_start + 1])),
         });
         EnginePerfReport { json, text }
     })
@@ -1052,21 +1064,32 @@ mod tests {
     fn sampled_counts_and_frame_times_do_not_mix() {
         const ENGINE: u32 = u32::MAX - 2;
         set(ENGINE, true, true);
-        for i in 0..31 {
+        let empty = report(ENGINE, &Default::default());
+        assert!(empty.text.contains("no count samples"));
+        let empty = empty.json.unwrap();
+        assert_eq!((empty.draws, empty.triangles), (None, None));
+        for i in 9..31 {
             let stats = og_render::FrameStats {
                 frame: i,
-                draw_calls: if i == 29 { 17 } else { 2 },
-                triangles: if i == 29 { 991 } else { 3 },
+                draw_calls: if i == 9 || i == 29 { 17 } else { 2 },
+                triangles: if i == 9 || i == 29 { 991 } else { 3 },
                 ..Default::default()
             };
-            let work = if i == 29 { 300.0 } else { 8.0 };
+            let work = if sample(ENGINE, &stats) { 300.0 } else { 8.0 };
             frame(ENGINE, i, None, work, 0.0, &[], &[], &stats);
+            if i == 9 {
+                let one = report(ENGINE, &Default::default()).json.unwrap();
+                assert_eq!((one.draws, one.triangles), (Some(17.0), Some(991.0)));
+            }
         }
         let data = report(ENGINE, &Default::default()).json.unwrap();
         set(ENGINE, false, false);
-        assert_eq!((data.frames, data.draws, data.triangles), (30, 17.0, 991.0));
+        assert_eq!(
+            (data.frames, data.draws, data.triangles),
+            (20, Some(17.0), Some(991.0))
+        );
         let line = |name| data.lines.iter().find(|l| l.line == name).unwrap();
-        assert_eq!(line("triangles").frames, 1);
+        assert_eq!(line("triangles").frames, 2);
         assert_eq!(line("frame work").max, 8.0);
     }
 

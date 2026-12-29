@@ -327,10 +327,10 @@ pub struct EnginePerfData {
     pub scriptWaits: List<EnginePerfHitch>,
     /// GPU traffic call sites.
     pub sites: List<EnginePerfSite>,
-    /// Median draw count.
-    pub draws: f64,
-    /// Median triangle count.
-    pub triangles: f64,
+    /// Median draw count, null without a count sample.
+    pub draws: Option<f64>,
+    /// Median triangle count, null without a count sample.
+    pub triangles: Option<f64>,
 }
 
 /// Statistics for one performance line.
