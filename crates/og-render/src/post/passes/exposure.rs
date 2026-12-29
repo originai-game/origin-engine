@@ -20,7 +20,10 @@ impl PostPasses {
     /// of the metered luminance (`incident::weight`). The frame's
     /// pre-exposure and adapt passes do the rest. Auto exposure adapts (at
     /// once in a direction whose speed is 0, [`Exposure::adaptation`]); a
-    /// manual one starts the next auto frame afresh.
+    /// manual one starts the next auto frame afresh. `at_once`: it reaches
+    /// the metered exposure this frame (a capture's frames, between which no
+    /// time passes: an effect that undoes the meter is drawn by the frame
+    /// before's, so they settle on it together).
     #[allow(clippy::too_many_arguments)]
     pub fn advance_exposure(
         &mut self,
@@ -32,6 +35,7 @@ impl PostPasses {
         tick_rate: f32,
         frame_dt_s: f32,
         slot: usize,
+        at_once: bool,
     ) {
         let before = self
             .exposure
@@ -63,7 +67,7 @@ impl PostPasses {
         // seconds were brighter on the web, which adapted from its tick 0
         // frame).
         let (dt, snap) = match self.exposure.last {
-            _ if tick == 0 => (0.0, true),
+            _ if tick == 0 || at_once => (0.0, true),
             Some((t, written, both)) if tick >= t && (written != slot || both) => {
                 let dt = if frame_dt_s > 0.0 {
                     frame_dt_s.clamp(1e-4, 1.0)

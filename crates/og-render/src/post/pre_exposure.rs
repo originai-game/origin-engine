@@ -56,6 +56,9 @@ pub(crate) struct PreExposure {
     pub(crate) pipeline: crate::deferred::Deferred<wgpu::RenderPipeline>,
     /// The manual EV of the frame before, when it was drawn with one.
     manual: Cell<Option<f32>>,
+    /// Whether the frame before left its exposure to this one; `None` under
+    /// a manual exposure, which undoes no meter.
+    follows: Cell<Option<bool>>,
 }
 
 impl PreExposure {
@@ -142,6 +145,7 @@ impl PreExposure {
             groups,
             pipeline,
             manual: Cell::new(None),
+            follows: Cell::new(None),
         }
     }
 
@@ -165,6 +169,8 @@ impl PreExposure {
         adapted: bool,
         background_luma: f32,
     ) {
+        self.follows
+            .set(matches!(exposure, crate::Exposure::Auto { .. }).then_some(adapted));
         let u = match exposure {
             crate::Exposure::Manual { ev } => Uniform {
                 mode: [
@@ -195,9 +201,14 @@ impl PreExposure {
     /// into the exposure row at `at` of the frame uniform `buffer`, for the
     /// passes that light by it before [`Self::encode`] has this frame's: the
     /// probes' trace and the incident meter (frame.wgsl `local_falloff`).
-    /// 0, no such light, on a first frame.
+    /// 0, no such light, on a first frame; the row's own 1 under a manual
+    /// exposure.
     pub fn encode_before(&self, encoder: &mut crate::Encoder, buffer: &wgpu::Buffer, at: u64) {
-        encoder.copy_buffer_to_buffer(&self.staging, 12, buffer, at + 12, 4);
+        match self.follows.get() {
+            Some(true) => encoder.copy_buffer_to_buffer(&self.staging, 12, buffer, at + 12, 4),
+            Some(false) => encoder.clear_buffer(buffer, at + 12, Some(4)),
+            None => {}
+        }
     }
 
     /// Draws the frame's scale into its texel (from the adapted exposure

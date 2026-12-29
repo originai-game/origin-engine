@@ -49,6 +49,16 @@ fn run(r: &mut Renderer, s: &mut RenderScene, from: u64, to: u64) -> RgbaImage {
     r.read_offscreen().expect("capture")
 }
 
+/// [`run`] with the scene's light left as it is.
+fn run_as_is(r: &mut Renderer, s: &mut RenderScene, from: u64, to: u64) -> RgbaImage {
+    for tick in from..=to {
+        s.frame.tick = tick;
+        s.frame.tick_rate = 60.0;
+        r.render(s, &RenderTarget::Offscreen).expect("render");
+    }
+    r.read_offscreen().expect("capture")
+}
+
 fn mean_luma(img: &RgbaImage) -> f32 {
     let px = img.pixels.as_chunks::<4>().0;
     px.iter()
@@ -192,6 +202,41 @@ fn an_effects_light_shows_in_the_dark_and_does_not_burn() {
     assert!(night[1] > night[0] + 30.0, "{seen}");
     assert!(night[1] < 215.0 && night[2] > 240.0, "{seen}");
     assert!((darker - night[1]).abs() < 12.0, "{seen}");
+}
+
+/// A capture shows an effect's light as play has settled on it, and the same
+/// each time: what the effect is scaled by and what the meter makes of it
+/// depend on each other, so a capture's frames meter until they agree.
+#[test]
+#[ignore = "requires GPU"]
+fn a_capture_of_an_effect_is_what_play_settles_on() {
+    let mut s = scene(0.004);
+    s.lighting.lights.push(LightDesc {
+        position: Vec3::new(0.0, 1.5, 4.0),
+        intensity: 1.0,
+        range: 9.0,
+        exposure_weight: 0.0,
+        ..Default::default()
+    });
+    let mut r = Renderer::new_blocking(&og_render::RenderDesc {
+        width: 160,
+        height: 90,
+        antialias: og_render::Antialias::Taa,
+        ..registry::default_desc()
+    })
+    .expect("renderer");
+    let captured = |r: &mut Renderer, s: &RenderScene| {
+        r.render_capture(s, &RenderTarget::Offscreen)
+            .expect("capture");
+        mean_luma(&r.read_offscreen().expect("the capture"))
+    };
+    s.frame.tick = 1;
+    let first = captured(&mut r, &s);
+    let played = mean_luma(&run_as_is(&mut r, &mut s, 2, 200));
+    let after = captured(&mut r, &s);
+    let seen = format!("captured {first}, played {played}, captured again {after}");
+    assert!((first - after).abs() < 0.5, "{seen}");
+    assert!((played / after - 1.0).abs() < 0.04, "{seen}");
 }
 
 /// A game may set AgX's contrast without exposing its frames again: middle

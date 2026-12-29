@@ -504,8 +504,8 @@ impl Renderer {
     /// history starts afresh (TAA's and the upscaler's history, the GI and
     /// reflections' accumulation, the previous frame's camera, time, wind
     /// and sway, the phase that turns the jitter, the shadow filters'
-    /// spiral and the screen noise: [`Renderer::phase`]), auto exposure meters this
-    /// frame at once, and frames of the same scene are drawn, the last kept:
+    /// spiral and the screen noise: [`Renderer::phase`]), auto exposure meters each of
+    /// its frames at once, and frames of the same scene are drawn, the last kept:
     /// complete jitter cycles until TAA's initial weight falls below 1%
     /// (also accumulating AO, which has no separate temporal history),
     /// [`CAPTURE_WARMUP`] for screen GI/SSR, and before these screen
