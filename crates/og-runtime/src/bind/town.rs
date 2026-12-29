@@ -303,6 +303,8 @@ struct Note {
     /// Whether the row says what `person` would be written as.
     exact: bool,
     memo: Memo,
+    /// The og.town `memo` is of.
+    town: u64,
     /// The turn they stood in and the way they were to face when there was
     /// no more to turn.
     faced: Option<([u32; 4], u32)>,
@@ -554,7 +556,9 @@ fn run(
                 Some(p) if note.of == own.version => p,
                 _ => {
                     let mut p = person(d, &known, row.body.position);
-                    p.memo = note.memo;
+                    if note.town == h {
+                        p.memo = note.memo;
+                    }
                     let id = if with == NONE { 0 } else { d.with };
                     let same = written(&layout, &known, own.bytes.clone(), &p, id, &d.doors);
                     note.exact = same == own.bytes;
@@ -603,7 +607,7 @@ fn run(
                     }
                 }
             }
-            own.note.memo = p.memo;
+            (own.note.memo, own.note.town) = (p.memo, h);
             let with = (rows.get(p.with as usize)).map_or(0, |r| r.entity.to_bits());
             let said = |p: &Person| {
                 (
