@@ -463,7 +463,9 @@ pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result
             let look = raiser.library.draw(label, desc.seed, "it")?;
             build::add_mesh(&mut acc, &look, &mesh, DVec3::ZERO);
         }
-        raiser.models.push((id, model_glb(&acc, materials, depth)?));
+        raiser
+            .models
+            .push((id, model_glb(&acc, materials, depth, 0)?));
         Ok::<_, String>(())
     };
     let ground = slab(&w);

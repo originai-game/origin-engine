@@ -839,6 +839,14 @@ pub(crate) fn insert_model(
             rs.scene.set_mesh_levels(&levels);
         }
     }
+    let part_rooms: Vec<u32> = match model.materials.iter().any(|m| m.surface.window_rooms > 0) {
+        true => (parts.parts.iter())
+            .map(|(_, m, _)| parts.materials.iter().position(|own| own == m))
+            .map(|i| i.and_then(|i| model.materials.get(i)))
+            .map(|m| m.map_or(0, |m| m.surface.window_rooms))
+            .collect(),
+        false => Vec::new(),
+    };
     rs.models.insert(handle(index), parts.parts);
     // A merged geometry of its old parts no longer draws it.
     rs.merged_models.remove(&handle(index));
@@ -864,6 +872,7 @@ pub(crate) fn insert_model(
             part_offsets: parts.node_offsets,
             part_shown: parts.shown,
             part_variants: parts.variants,
+            part_rooms,
             first_coat,
             lod_sources,
         },

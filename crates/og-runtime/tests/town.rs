@@ -342,6 +342,181 @@ fn one_near_a_player_is_the_same_person_as_far_away() {
     assert!(og_engine_destroy(t.engine));
 }
 
+/// The lit rooms of each instance a frame draws, by where it stands, and
+/// what a pane gives off.
+type Lights = (Vec<(i32, u32)>, Vec3);
+struct Panes(Rc<RefCell<Lights>>);
+impl RenderBackend for Panes {
+    fn tier(&self) -> String {
+        "none".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        let lit = scene.objects.instances.iter();
+        let lit = lit.map(|i| (i.transform.w_axis.x.round() as i32, i.fx.lit));
+        *self.0.borrow_mut() = (lit.collect(), scene.atmosphere.window_light);
+        Ok(())
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
+        None
+    }
+}
+
+/// Ways the windows could be lit wrong: by day, in a house whose people are
+/// out or asleep, dark over someone awake, on a wall, lit in an abandoned
+/// house or against og.WindowLight, or the world is another for it.
+#[test]
+fn windows_are_lit_where_someone_is_home_and_awake() {
+    let root = super::temp::TempDir::new("town-windows");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::write(root.join("content/spots.ts"), SPOTS).unwrap();
+    let corners = [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+    let bytes: Vec<u8> = corners.iter().flat_map(|f| f.to_le_bytes()).collect();
+    std::fs::write(root.join("assets/pane.bin"), &bytes).unwrap();
+    let pane = json!({
+        "asset":{"version":"2.0"}, "buffers":[{"uri":"pane.bin","byteLength":36}],
+        "bufferViews":[{"buffer":0,"byteLength":36}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],
+        "materials":[{"name":"wall"},{"name":"glass","alphaMode":"BLEND",
+            "pbrMetallicRoughness":{"baseColorFactor":[1,1,1,0.5]},"extras":{"ogMaterial":{"windowRooms":6}}}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0},{"attributes":{"POSITION":0},"material":1}]}],
+        "nodes":[{"mesh":0}], "scenes":[{"nodes":[0]}], "scene":0
+    });
+    std::fs::write(root.join("assets/pane.gltf"), pane.to_string()).unwrap();
+    std::fs::write(
+        root.join("content/pane.ts"),
+        "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/pane.gltf'});",
+    )
+    .unwrap();
+    let cooked = og_cook::cook_project(&root, &Default::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+
+    // The four houses of the street and one nobody has to do with, 99 m on.
+    let night = |hour: f32, people: u32| {
+        let t = town(&root, json!({ "enabled": true, "start": hour, "speed": 0 }));
+        let drawn = Rc::new(RefCell::new(Default::default()));
+        set_render_backend(t.engine, Some(Box::new(Panes(drawn.clone())))).unwrap();
+        let pane = og_load_gltf(t.engine, "base/pane".into(), None).unwrap();
+        let storeys: Vec<f64> = (0..5)
+            .map(|i| {
+                let (name, x) = match i {
+                    4 => ("ruin".to_string(), 99.0),
+                    i => (format!("house-{i}"), i as f32 * 8.0),
+                };
+                let at = json!({ "name": name, "position": place(Vec3::X * x) });
+                let house = og_world_spawn(t.engine, Some(&wire(at))).unwrap() as f64;
+                let own = json!({ "name": format!("{name}/storey-0"), "parent": house });
+                let storey = og_world_spawn(t.engine, Some(&wire(own))).unwrap() as f64;
+                t.insert(storey, "og.Model", json!({ "asset": pane }));
+                storey
+            })
+            .collect();
+        let people = if people > 0 {
+            t.settle(people)
+        } else {
+            Vec::new()
+        };
+        t.run(60);
+        (t, drawn, storeys, people)
+    };
+    // The house at each `x` that has a light on, and how many walls do.
+    let look = |t: &Town, drawn: &Rc<RefCell<Lights>>| {
+        assert!(og_engine_frame(t.engine, 0.0).ok);
+        let (all, light) = drawn.borrow().clone();
+        assert_eq!(all.len(), 10, "a wall and a pane each");
+        let mut lit: Vec<i32> = all
+            .iter()
+            .filter(|(_, l)| *l != 0)
+            .map(|(x, _)| *x)
+            .collect();
+        lit.sort_unstable();
+        assert!(
+            lit.windows(2).all(|w| w[0] != w[1]),
+            "a wall is lit: {all:?}"
+        );
+        assert!(lit.is_empty() || light.min_element() > 0.0);
+        lit
+    };
+    let share = |t: &Town, value: Value| {
+        og_engine_write_resource(t.engine, "og.WindowLight".into(), &wire(value)).unwrap();
+    };
+
+    let (t, drawn, storeys, people) = night(21.8, 3);
+    let homes: std::collections::BTreeSet<i32> = (people.iter())
+        .map(|e| t.get(*e, "og.Resident"))
+        .filter(|r| r["state"] == "there")
+        .map(|r| {
+            let row = |i: &i32| {
+                let row = og_table_row(t.engine, "base/spots".into(), format!("house-{}", i / 8));
+                row.unwrap() as f64
+            };
+            let at = r["spot"].as_f64().unwrap();
+            [0, 8, 16, 24]
+                .into_iter()
+                .find(|i| row(i) == at)
+                .expect("they are home")
+        })
+        .collect();
+    assert!(!homes.is_empty() && homes.len() < 4, "{homes:?}");
+    let hash = t.hash();
+    let at_home = |lit: &[i32]| lit.iter().copied().filter(|x| *x < 99).collect::<Vec<_>>();
+    // Nobody lives in the fourth house, so it has its share of lights too.
+    share(&t, json!({ "share": 0 }));
+    assert_eq!(look(&t, &drawn), homes.iter().copied().collect::<Vec<_>>());
+    share(&t, json!({ "share": 1 }));
+    assert_eq!(look(&t, &drawn), [0, 8, 16, 24, 99]);
+    // One flashes: its light is gone, and back after.
+    let x = *homes.first().unwrap();
+    t.set(storeys[x as usize / 8], "og.Model", json!({ "flash": 1 }));
+    assert_eq!(at_home(&look(&t, &drawn)).len(), 4, "the bits stay its own");
+    t.set(storeys[x as usize / 8], "og.Model", json!({ "flash": 0 }));
+    // They walk out at once.
+    let square = og_table_row(t.engine, "base/spots".into(), "square".into()).unwrap();
+    for e in &people {
+        t.set(*e, "og.Resident", json!({ "sent": square }));
+    }
+    t.run(5);
+    let mut others = vec![0, 8, 16, 24, 99];
+    others.retain(|x| !homes.contains(x));
+    assert_eq!(look(&t, &drawn), others, "everyone is out");
+    share(&t, json!({ "share": 1, "enabled": false }));
+    assert_eq!(look(&t, &drawn), [0; 0]);
+    assert_ne!(t.hash(), hash, "(named, it is a resource as any)");
+    assert!(og_engine_destroy(t.engine));
+
+    // Never named, it lights them, and the world is no other for a frame.
+    let (t, drawn, ..) = night(21.8, 0);
+    let hash = t.hash();
+    assert!(!look(&t, &drawn).is_empty());
+    assert_eq!(t.hash(), hash);
+    assert!(og_engine_destroy(t.engine));
+    // Without a clock it is evening once the light drawn, the sun, has set.
+    let (t, drawn, ..) = night(12.0, 0);
+    og_engine_write_resource(
+        t.engine,
+        "og.DayNight".into(),
+        &wire(json!({ "enabled": false })),
+    )
+    .unwrap();
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let light = |x: f32| json!({ "quaternion": { "x": x, "y": 0, "z": 0, "w": half } });
+    let sun = og_world_spawn(t.engine, Some(&wire(light(-half)))).unwrap() as f64;
+    t.insert(sun, "og.DirectionalLight", json!({}));
+    assert_eq!(look(&t, &drawn), [0; 0], "it stands overhead");
+    t.set(sun, "og.Transform", light(half));
+    assert!(!look(&t, &drawn).is_empty(), "it has set");
+    assert!(og_engine_destroy(t.engine));
+    for (hour, people) in [(3.0, 8), (12.0, 8)] {
+        let (t, drawn, ..) = night(hour, people);
+        assert_eq!(look(&t, &drawn), [0; 0], "at {hour}");
+        assert!(og_engine_destroy(t.engine));
+    }
+}
+
 /// A house of two rooms, one behind the other, and the street before it.
 const HOUSE: &str = "import {file} from '@origingame/engine/author';
 const spot=(id,kind,x,capacity,more={})=>({id,values:{kind,position:[x,0,0],capacity,...more}});

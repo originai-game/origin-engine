@@ -93,6 +93,9 @@ pub struct SceneAtmosphere {
     /// The way from the noon sun over the ground, x and z, a unit vector:
     /// moss keeps to the side of a stem that faces it.
     pub shade: glam::Vec2,
+    /// The light in the rooms behind lit panes ([`crate::InstanceFx::lit`]):
+    /// what a pane gives off, linear, as bright by any exposure of the meter.
+    pub window_light: glam::Vec3,
     /// Local pushes on the simulated wind field (og.WindMotor,
     /// `wind_field.rs`): the nearest [`crate::wind_field::MAX_MOTORS`] drive it.
     pub wind_motors: Vec<crate::WindMotor>,

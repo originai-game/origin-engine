@@ -429,17 +429,74 @@ fn by_storey(m: &Mesh, floors: &[f64]) -> Vec<Mesh> {
     out
 }
 
-/// The glb of `acc` with the library's materials it uses.
+/// What a storey's windows are kept under among its triangles, after their
+/// material's name.
+const WINDOWS: &str = " windows";
+
+/// `m`, a building's panes (a quad each, their uvs in metres from a corner),
+/// with uvs that say which room each is before and which pane it is
+/// (`extras.ogMaterial.windowRooms`), and how many rooms have one. A room is
+/// one of `made`'s; without an interior, four metres of a floor.
+fn windows(m: &Mesh, made: &b::Built) -> (Mesh, u32) {
+    let mut out = m.clone();
+    let mut rooms: BTreeMap<[i64; 4], u32> = BTreeMap::new();
+    for (n, i) in (0..m.positions.len()).step_by(4).enumerate() {
+        let p: [Vec3; 4] = std::array::from_fn(|k| Vec3::from(m.positions[i + k]));
+        let mid = p.iter().sum::<Vec3>() / 4.0;
+        // Half a metre in from the pane, past the wall.
+        let within = (mid - Vec3::from(m.normals[i]) * 0.5).as_dvec3();
+        let room = (made.rooms.iter().enumerate())
+            .filter(|(_, r)| r.floor <= within.y && r.holds(DVec2::new(within.x, within.z)))
+            .max_by(|(_, a), (_, b)| a.floor.total_cmp(&b.floor));
+        let key = room.map_or_else(
+            || {
+                let [x, y, z] = [(mid.x, 4.0), (mid.y, 3.0), (mid.z, 4.0)]
+                    .map(|(at, step)| (at / step).floor() as i64);
+                [1, x, y, z]
+            },
+            |(r, _)| [0, r as i64, 0, 0],
+        );
+        let next = rooms.len() as u32;
+        let room = *rooms.entry(key).or_insert(next);
+        // Metres across, and down from its foot (`Acc::poly`).
+        let over = |k: usize| {
+            let of = m.uvs[i..i + 4].iter().map(|uv| uv[k].abs());
+            of.fold(1e-3, f32::max)
+        };
+        let size = [over(0), over(1)];
+        for uv in &mut out.uvs[i..i + 4] {
+            *uv = [
+                2.0 * room as f32 + uv[0].abs() / size[0],
+                2.0 * n as f32 + uv[1].abs() / size[1],
+            ];
+        }
+    }
+    (out, rooms.len() as u32)
+}
+
+/// The glb of `acc` with the library's materials it uses, its [`WINDOWS`]
+/// before `rooms` rooms.
 pub(super) fn model_glb(
     acc: &Acc,
     materials: &[parse::Material],
     depth: usize,
+    rooms: u32,
 ) -> Result<Vec<u8>, String> {
     let used: BTreeSet<&str> = acc.keys().map(String::as_str).collect();
     let mats: Vec<&parse::Material> = materials
         .iter()
         .filter(|m| used.contains(m.name.as_str()))
         .collect();
+    let windows: Vec<parse::Material> = (materials.iter())
+        .map(|m| (format!("{}{WINDOWS}", m.name), m))
+        .filter(|(name, _)| used.contains(name.as_str()))
+        .map(|(name, m)| parse::Material {
+            name,
+            window_rooms: rooms,
+            ..m.clone()
+        })
+        .collect();
+    let mats: Vec<&parse::Material> = mats.into_iter().chain(&windows).collect();
     glb::write(acc, &mats, &|id| format!("{}{id}", "../".repeat(depth)))
 }
 
@@ -531,8 +588,18 @@ impl<'a> Raiser<'a> {
         }
         let mut storeys: Vec<Acc> = vec![BTreeMap::new(); floors.len()];
         let mut top = made.top;
+        let mut rooms = 0;
         for (label, m) in &made.parts {
-            let look = self.library.draw(label, desc.seed, whose)?;
+            let mut look = self.library.draw(label, desc.seed, whose)?;
+            // Glass with a texture keeps the uvs that lay it.
+            let panes = (label == "glass" && !self.library.textured(&look)).then(|| {
+                look.windows(WINDOWS);
+                windows(m, made)
+            });
+            if let Some((_, n)) = &panes {
+                rooms = *n;
+            }
+            let m = panes.as_ref().map_or(m, |(m, _)| m);
             top = m.positions.iter().fold(top, |t, p| t.max(f64::from(p[1])));
             for (k, part) in by_storey(m, &floors).iter().enumerate() {
                 if !part.indices.is_empty() {
@@ -547,7 +614,7 @@ impl<'a> Raiser<'a> {
             }
             let model = format!("{id}#storey-{k}");
             self.models
-                .push((model.clone(), model_glb(acc, self.materials, depth)?));
+                .push((model.clone(), model_glb(acc, self.materials, depth, rooms)?));
             children.push(json!({
                 "name": format!("{name}/storey-{k}"),
                 "model": {"$ogRef": model},
@@ -645,7 +712,7 @@ impl<'a> Raiser<'a> {
             .clone();
         if self.leaves.len() > next {
             self.models
-                .push((model.clone(), model_glb(&acc, self.materials, depth)?));
+                .push((model.clone(), model_glb(&acc, self.materials, depth, 0)?));
         }
         Ok(model)
     }

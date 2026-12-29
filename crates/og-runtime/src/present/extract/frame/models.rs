@@ -116,6 +116,7 @@ pub(super) fn models(
                             seam: 0,
                             join: 0,
                             worn: 0,
+                            lit: 0,
                         },
                         cast: on(&cast, true),
                         receive: on(&receive, true),
@@ -286,6 +287,15 @@ pub(super) fn models(
     (rs.seams).frame((world, h), (&rs.draw, loaded), rs.reveal.now(), b.zero);
     let on = crate::present::seam::On { scene, loaded };
     (rs.seams).models((world, &rs.draw), on, h, &model_lods, &parts_of, &mut rows);
+    let glow = crate::present::windows::light(
+        (world, &rs.draw),
+        &rs.baked,
+        h,
+        &rs.fx.models,
+        &mut rows,
+        &mut rs.windows,
+    );
+    rs.scene.atmosphere.window_light = glow;
     let view = kept::ModelsView::of(rs, view_height, settings_bias, debug_lod, baked);
     let mut build = std::mem::take(&mut rs.kept_models).begin(view, rows);
     // HLOD (`crate::present::hlod`): the proxies of this frame, and the
@@ -653,6 +663,7 @@ pub(super) fn models(
                 .get(&asset)
                 .map(|i| &i.part_shown)
                 .filter(|s| s.len() == parts.len());
+            let part_rooms: &[u32] = rs.fx.models.get(&asset).map_or(&[], |i| &i.part_rooms);
             let bald = match rs.fx.models.get(&asset) {
                 Some(i) if !look.hair => i.first_coat.min(parts.len()),
                 _ => parts.len(),
@@ -708,7 +719,13 @@ pub(super) fn models(
                         material,
                         transform: m * local,
                         material_layer: None,
-                        fx: look.fx,
+                        fx: og_render::InstanceFx {
+                            lit: match part_rooms.get(k) {
+                                Some(&rooms) if rooms > 0 => look.fx.lit,
+                                _ => 0,
+                            },
+                            ..look.fx
+                        },
                         cast_shadows: look.cast,
                         receive_shadows: look.receive,
                         sway,

@@ -207,6 +207,43 @@ pub struct DayNight {
     pub azimuth: f32,
 }
 
+/// The lights in the windows at night: every building of a file.buildings, file.district or file.place (cooked since this exists) has a light on in some of its rooms while the sun is down, warm or cool by room, some behind drawn curtains. A world that never names it has these defaults; `enabled` false keeps every window dark. A building og.Residents live or work in (the Spot.building of their home and work, its entity's name) is lit while somebody is in and awake, and dark once they are all out or in bed. One nobody is registered in is lit until its people would sleep. The hour is og.DayNight's, and 21 where none runs; the sun is og.DayNight's, else the og.DirectionalLight drawn, whose windows are dark while it stands above the horizon. They are drawn on the glass and light nothing round them: put an og.PointLight where one should. They look alike under any auto exposure. A model of the game's own has them by `windowRooms` in its glass (`og api ogMaterial`). Visual only: drawn from the world, never written to it.
+#[og::aliases("lit windows at night, window glow, house lights, city lights, night town, emissive windows, lights go out at bedtime, abandoned village dark windows, room lights, window lights on when home")]
+#[og::resource]
+pub struct WindowLight {
+    /// Light them.
+    #[og::default(true)]
+    pub enabled: bool,
+    /// The lamps' colour (linear); a room is a little warmer or cooler.
+    #[og::default(1, 0.49, 0.15)]
+    pub color: Color,
+    /// How bright a pane is, the same on the screen at any exposure.
+    #[og::default(1.4)]
+    #[og::min(0)]
+    #[og::max(20)]
+    #[og::tunable]
+    pub brightness: f32,
+    /// The share of a building's rooms with a light on. 0: a building no og.Resident lives or works in stays dark, as in an abandoned village, and one with somebody in has their own rooms lit alone.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub share: f32,
+    /// The hour people go to bed around, each up to an hour earlier or later.
+    #[og::default(23)]
+    #[og::min(0)]
+    #[og::max(24)]
+    #[og::tunable]
+    pub sleep: f32,
+    /// The hour they get up around, each up to 45 minutes earlier or later.
+    #[og::default(6.5)]
+    #[og::min(0)]
+    #[og::max(24)]
+    #[og::tunable]
+    pub wake: f32,
+}
+
 /// The time of year: a calendar date, a latitude and a climate. With og.DayNight it sets where the sun rises, how high it climbs and how long the day is; og.atmosphere.season gives the date, the season, the temperature and how far the leaves and the grass are through their year. The date is start plus the simulated seconds times speed, wrapped to 365 days, the same on every run and after a restore. Registered the first time a game names it: a world that never does keeps its type table and hash.
 #[og::resource]
 pub struct Season {

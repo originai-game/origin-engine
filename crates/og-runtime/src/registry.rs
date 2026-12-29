@@ -594,6 +594,11 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: crate::bind::season::STATE,
         enable: |w, _| crate::bind::season::enable(w),
     },
+    // The lights in the windows: the renderer reads it.
+    Lazy {
+        name: crate::present::windows::STATE,
+        enable: |_, _| Ok(()),
+    },
     // A town's people; og.residents leads them and og.residents.look draws
     // them.
     Lazy {

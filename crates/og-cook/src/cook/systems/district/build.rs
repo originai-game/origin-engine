@@ -146,12 +146,32 @@ impl<'a> Library<'a> {
     }
 }
 
+impl Library<'_> {
+    /// Whether what `look` draws has a map.
+    pub(super) fn textured(&self, look: &Look) -> bool {
+        let of = |m: &&Material| m.name == look.material;
+        self.materials.iter().find(of).is_some_and(|m| {
+            let f = &m.fields;
+            let maps = [&f.map, &f.normal_map, &f.metalness_map, &f.ao_map];
+            maps.iter().any(|m| m.is_some()) || m.pattern.is_some() || m.generate.is_some()
+        })
+    }
+}
+
 /// A part's material as one building draws it.
 pub(super) struct Look {
     pub(super) material: String,
     tile: DVec2,
     phase: DVec2,
     color: [f32; 4],
+}
+
+impl Look {
+    /// This, for uvs that are no metres, kept apart under its name and `mark`.
+    pub(super) fn windows(&mut self, mark: &str) {
+        self.material += mark;
+        (self.tile, self.phase) = (DVec2::ONE, DVec2::ZERO);
+    }
 }
 
 /// Appends a mesh whose uvs are in metres, as `look` draws it over the

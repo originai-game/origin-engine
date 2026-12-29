@@ -304,6 +304,13 @@ pub struct Room {
     pub polygon: Vec<DVec2>,
 }
 
+impl Room {
+    /// Whether it lies round `p`.
+    pub fn holds(&self, p: DVec2) -> bool {
+        rooms::inside(&self.polygon, p)
+    }
+}
+
 /// No room: the outside, through an outer door.
 pub const OUTSIDE: u32 = u32::MAX;
 

@@ -678,6 +678,10 @@ row!(
         detail_normal_texture: u32,
         detail_normal_scale: f32,
         detail_repeat: f32,
+        /// `extras.ogMaterial.windowRooms`: how many rooms its panes are
+        /// before, numbered in their uvs (pbr.wgsl `window_glow`); 0: it
+        /// is no window's.
+        window_rooms: u32,
     }
 );
 

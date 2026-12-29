@@ -76,6 +76,8 @@ struct Known {
     /// Which spots are sat at, and which are in a building.
     seats: Vec<bool>,
     indoors: Vec<bool>,
+    /// The buildings the spots are in, by name; empty: outdoors.
+    buildings: Vec<String>,
 }
 
 impl Known {
@@ -674,6 +676,72 @@ fn clip(
     (or(own, l.idle), 1.0)
 }
 
+/// Who is in which building, by its name, for its windows
+/// (`crate::present::windows`): every one somebody lives or works in, and
+/// every one somebody is in.
+pub(crate) type Inside = BTreeMap<String, Vec<Indoors>>;
+
+/// Someone in a building: their seed, and whether it is their home, where
+/// they sleep.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Indoors {
+    pub seed: u64,
+    pub home: bool,
+}
+
+/// [`Inside`] in `world` if it is another than when `seen` was its mark.
+pub(crate) fn inside(
+    world: &World,
+    layout: &Layout,
+    engine: u32,
+    seen: &mut u64,
+) -> Option<Inside> {
+    use crate::host::codec::Rec;
+    let rows = crate::present::extract::column_rows(world, layout);
+    let slot = |key| crate::host::codec::Slot::of(layout, key);
+    let ids = ["town", "home", "work", "spot", "seed"].map(slot);
+    let state = slot("state");
+    let mut mark = og_core::hash::StableHasher::new();
+    let mut people = Vec::new();
+    for (_, row) in rows.iter() {
+        let ids = ids.each_ref().map(|s| row.uint(s).unwrap_or(0));
+        let there = (row.text(&state))
+            .and_then(|s| ResidentState::parse(&s).ok())
+            .is_some_and(|s| matches!(s, ResidentState::There | ResidentState::Talking));
+        ids.iter().for_each(|id| mark.write_u64(*id));
+        mark.write_u64(u64::from(there));
+        people.push((ids, there));
+    }
+    let mark = mark.finish();
+    if std::mem::replace(seen, mark) == mark {
+        return None;
+    }
+    let mut inside = Inside::new();
+    let Ok(eng) = crate::engine::engine(engine) else {
+        return Some(inside);
+    };
+    for ([town, home, work, spot, seed], there) in people {
+        let Some(known) = known(&eng, town) else {
+            continue;
+        };
+        let building = |id: u64| {
+            let name = known.buildings.get(known.index(id) as usize);
+            name.filter(|n| !n.is_empty())
+        };
+        for name in [home, work].into_iter().filter_map(building) {
+            inside.entry(name.clone()).or_default();
+        }
+        if let Some(name) = building(spot).filter(|_| there) {
+            let home = building(home) == Some(name);
+            inside
+                .entry(name.clone())
+                .or_default()
+                .push(Indoors { seed, home });
+        }
+    }
+    Some(inside)
+}
+
 /// The entities whose og.CrowdAnimation og.residents.look minds: one with an
 /// og.Skeleton beside it is no mistake.
 #[cfg(not(feature = "publish"))]
@@ -895,6 +963,7 @@ pub fn og_town_open(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         by_id: IdMap::new(),
         seats: Vec::new(),
         indoors: Vec::new(),
+        buildings: Vec::new(),
     };
     for path in &d.spots {
         for (id, s) in crate::bind::table::typed_rows::<record::Spot>(&eng, path, "og.Spot")? {
@@ -904,6 +973,7 @@ pub fn og_town_open(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
             all.by_id.insert(id, all.town.spots.len() as u32);
             all.seats.push(s.r#use == "sit");
             all.indoors.push(!s.building.is_empty());
+            all.buildings.push(s.building);
             all.town.spots.push(Spot {
                 id,
                 round: s.r#use != "sit" && s.kind != residents::HOME && s.kind != residents::WORK,

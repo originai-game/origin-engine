@@ -1425,6 +1425,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     emissive_in *= stochastic_texel(emissive_tex, emissive_uv, dpdxFine(emissive_uv), dpdyFine(emissive_uv), 4u).rgb;
   }
   color += surface_emissive(hook, params, emissive_in);
+  color += window_glow(in.look, in.uv, alpha, dpx, dpy);
   if (EFFECTS && fx.decal_info.x > 0.5) { color += decal_emissive; }
   if (EFFECTS && material.rim.w > 0.0) { color += dissolve.rgb; }
   if (EFFECTS && material.toon.y > 0.0) {

@@ -81,6 +81,7 @@ pub(crate) fn declaration(
                 plaster::wear(&mut m);
             }
             Ok(Material {
+                window_rooms: 0,
                 name: m.name,
                 pattern,
                 labels: m.labels,

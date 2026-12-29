@@ -106,6 +106,9 @@ pub struct InstanceFx {
     /// more than its record's place in [`crate::SceneObjects::worn`]. 0 (the
     /// default): as wet, snowed on and dusty as the ground there.
     pub worn: u16,
+    /// Which rooms behind its window panes have a light on, a bit each of the
+    /// low 24. They go dark while it flashes, whose colour takes their place.
+    pub lit: u32,
 }
 
 /// What lies on a thing that moves ([`InstanceFx::worn`]), each 0 to 1.
@@ -174,6 +177,7 @@ impl InstanceFx {
         seam: 0,
         join: 0,
         worn: 0,
+        lit: 0,
     };
 
     /// [`Self::reveal`] as the GPU reads it: how much is hidden, in 255
