@@ -45,8 +45,8 @@ fn gi_moments_along(tile: u32, dir: vec3<f32>) -> vec2<f32> {
 // from (off the surface along its normal and towards the eye, so a probe
 // test is never made at the surface, where shadowed and lit meet), that
 // point in the entry's cells and the entry's weight there (`edge`: 0
-// outside it; 1 two cells inside a cascade's faces, one cell inside a
-// region's: on its box).
+// outside it; 1 two cells inside its faces, or one where it is `last`: a
+// region, whose box that is, and the cascade that no other lies under).
 struct GiEntry {
   r0: vec4<f32>,
   r1: vec4<f32>,
@@ -56,7 +56,7 @@ struct GiEntry {
   edge: f32,
 };
 
-fn gi_entry(c: u32, region: bool, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> GiEntry {
+fn gi_entry(c: u32, last: bool, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> GiEntry {
   let head = probe_data.v[GI_HEADER_AT];
   let at = GI_HEADER_AT + 2u + GI_ENTRY_ROWS * c;
   let r0 = probe_data.v[at];
@@ -66,7 +66,7 @@ fn gi_entry(c: u32, region: bool, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> G
   let g = biased / r0.w - r0.xyz;
   let cmax = r1.xyz - vec3<f32>(1.0);
   let inside = min(min(g.x, min(g.y, g.z)), min(cmax.x - g.x, min(cmax.y - g.y, cmax.z - g.z)));
-  let edge = clamp(inside * select(0.5, 1.0, region), 0.0, 1.0);
+  let edge = clamp(inside * select(0.5, 1.0, last), 0.0, 1.0);
   return GiEntry(r0, r1, tile, biased, g, edge);
 }
 
@@ -151,13 +151,15 @@ fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool) -> GiSam
 // The field's harmonics at `p` for `n` seen along `v`: a region holding p,
 // else the finest cascade holding it, each fading into what lies under it
 // (the next entry; past the last, the caller's own light) over its outer
-// cells, where the two blend.
+// cells, where the two blend. The caller's own is the whole sky's, which a
+// cave's roof must not take, so the last cascade fades over its outermost cell
+// alone.
 fn gi_gather(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, visibility: bool) -> GiSample {
   var out = GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0);
   let entries = min(u32(probe_data.v[GI_HEADER_AT].x), GI_ENTRIES);
   let regions = u32(probe_data.v[GI_HEADER_AT + 1u].x);
   for (var c = 0u; c < entries; c++) {
-    let e = gi_entry(c, c < regions, p, n, v);
+    let e = gi_entry(c, c < regions || c + 1u == entries, p, n, v);
     if (e.edge <= 0.0) { continue; }
     let s = gi_cascade(e, p, n, visibility);
     if (s.w <= 0.0) { continue; }
