@@ -67,8 +67,8 @@ pub struct Clouds {
     /// How dark their shadow falls on the world: 1 the shadow they cast, 0
     /// none (`clouds/shadow.rs`).
     pub shadows: f32,
-    /// Fair-weather clouds no game asked for: seen in the sky alone, they
-    /// neither shade nor dim the world until a weather closes them
+    /// Fair-weather clouds no game asked for: they dim nothing, and shade
+    /// it only by [`Clouds::shadows`], until a weather closes them
     /// ([`crate::WeatherLook::close`]).
     pub unasked: bool,
     /// How long a heap lives, from forming to gone, in seconds of the clock

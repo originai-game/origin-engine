@@ -126,11 +126,12 @@ fn sun_at(d: &record::DayNight, season: Option<&SeasonNow>, hours: f64) -> Vec3 
 
 /// The clouds of a natural world that never names og.Clouds: the record's,
 /// where the sky is drawn and no environment map lights the scene. They
-/// neither shade nor dim anything (`og_render::Clouds::unasked`), so a
+/// dim nothing (`og_render::Clouds::unasked`) and cast no shadow, so a
 /// room's sunlight stays as it was lit, and dissolve
 /// over the 6 degrees the sun sinks under the horizon, as heaps do without
 /// its warmth: a night sky keeps its stars. A `drawn` world's are a few broad
-/// soft heaps under brushed wisps, without the small ones between.
+/// soft heaps under brushed wisps, without the small ones between, whose
+/// shadows lie over the land in shapes as broad.
 fn fair(lighting: &og_render::SceneLighting, drawn: bool) -> Option<record::Clouds> {
     if lighting.background() != Background::Procedural || lighting.environment_map.is_some() {
         return None;
@@ -147,7 +148,7 @@ fn fair(lighting: &og_render::SceneLighting, drawn: bool) -> Option<record::Clou
         c.middle_coverage = 0.0;
     }
     (share > 0.0).then_some(record::Clouds {
-        shadows: 0.0,
+        shadows: if drawn { 0.8 } else { 0.0 },
         low_coverage: c.low_coverage * share,
         middle_coverage: c.middle_coverage * share,
         high_coverage: c.high_coverage * share,
