@@ -828,6 +828,7 @@ fn authored(
         mut consumed,
         warnings: scan_warnings,
         prepared,
+        form,
     } = scan_sources(&project, &source_index, cook_index, &options.code)?;
     // Tool entries can import UI without a game entry. Their built-ins
     // come from the code graph, outside the selected content declarations.
@@ -842,8 +843,14 @@ fn authored(
         );
     }
     laps.lap("scan");
-    let (prepared, rigs, model_bindings) =
-        pipeline::author::prepare(root, &project.source, &source_index, &mut sources, prepared)?;
+    let (prepared, rigs, model_bindings) = pipeline::author::prepare(
+        root,
+        &project.source,
+        &source_index,
+        &mut sources,
+        prepared,
+        &form,
+    )?;
     let mut imported = import(
         &mut sources,
         &mut consumed,
@@ -863,6 +870,7 @@ fn authored(
         &mut consumed,
         &project.provided,
         prepared,
+        &form,
     )?;
     // Districts expanded after TS terrain discovery can add model sources.
     // Import only those new sources; never re-import the captured originals.

@@ -7,12 +7,14 @@
 //!   leaf-cluster cards on all the wood at half its sections and sides;
 //!   then far cards on the trunk and its limbs alone, at a quarter. The
 //!   cook bakes the impostor past them.
+//! - in a style ([`og_core::form::Form`]): the near cards from the start, on
+//!   all the wood but its last twigs; then the far ones.
 //! - a faceted crown ([`Canopy::Masses`]): masses of up to 40 hull points
 //!   on the wood to its first level of limbs; then masses of up to 14 on
 //!   the trunk and its limbs at half their sides.
 
 use super::PlantMesh;
-use super::clusters::cards;
+use super::clusters::{Cards, cards};
 use super::desc::{Bark, Canopy, Growth, LeafShape, Plant};
 use super::grow::{Limb, Skeleton};
 use super::leaves::{Detail, FoliageSpans, grow_leaves};
@@ -51,18 +53,30 @@ pub(super) fn wood_of(
 /// The coarser levels and, for cards, their atlas and where the leaves'
 /// own texture lies in it (see the module's doc).
 /// `full` is the full level; `leaves` every leaf as grown, each one's
-/// place in it `spans`.
+/// place in it `spans`. `drawn`: a style's cards, whose near ones `full`
+/// already is.
 pub(super) fn chain(
     p: &Plant,
     sk: &Skeleton,
     full: &PlantMesh,
     leaves: &Mesh,
     spans: &FoliageSpans,
+    drawn: Option<Cards>,
 ) -> (Vec<PlantMesh>, Option<Atlas>) {
     let deepest = sk.limbs.iter().map(|l| l.level).max().unwrap_or(0);
     let tris = |m: &PlantMesh| m.wood.triangle_count() + m.leaves.triangle_count();
     let mut levels = Vec::new();
     let mut atlas = None;
+    if let Some(c) = drawn {
+        let mut far = wood_of(sk, &p.bark, |l| l.level < deepest.clamp(1, 2), 4, 0.35);
+        far.take_leaves(c.far);
+        far.error = (0.045 * c.bough).clamp(0.045, 0.13);
+        let atlas = Atlas {
+            rgba: c.atlas,
+            own: c.own,
+        };
+        return (vec![far], Some(atlas));
+    }
     match p.canopy {
         Canopy::Leaves => {
             if let Some(c) = cards(sk, spans, leaves, p) {
