@@ -99,7 +99,9 @@ pub struct Lots {
 /// The lots' buildings: each lot takes one with chance `density`, by the
 /// rules as a file.buildings plot does (og.procgen.building's mechanism,
 /// one entity per building with its storeys' models, probes, trimesh
-/// collider and og.Door leaves), standing on the lot's ground.
+/// collider and og.Door leaves), standing on the lot's ground. Its doors
+/// stand shut: og.systems.interact turns them, a file.navmesh of the scene
+/// links them, and whoever has og.NavFilter's `opensDoors` paths through.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(deny_unknown_fields)]

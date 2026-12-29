@@ -107,7 +107,7 @@ pub struct Door {
     pub open: bool,
     /// An og.Toggle (a lever, a pressure plate) whose `on` it follows; 0: using it flips it.
     pub toggle: Entity,
-    /// The navmesh its link is on (og.nav.build, og.nav.load); 0: no link.
+    /// The navmesh its link is on (og.nav.build, og.nav.load); 0: no link. The cook writes it in a scene one file.navmesh bakes, for each door with a `link` and no `mesh`; in a scene of several write which.
     pub mesh: Navigation,
     /// The link's id on `mesh` (og.nav.setLink, a baked `link` line).
     pub link: u32,
