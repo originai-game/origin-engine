@@ -8,7 +8,7 @@ use super::crown::Envelope;
 use super::desc::{LeafOutline, LeafShape, Plant};
 use super::grow::{Leaf, Skeleton, turn};
 use super::outline::{Hull, VARIANTS, hull};
-use super::textures::variant_uv;
+use super::textures::{OPAQUE, Sprig, variant_uv};
 use super::{PlantMesh, wind_of};
 use crate::generators::Mesh;
 
@@ -62,18 +62,13 @@ pub(super) enum Detail {
     /// florets; [`PlantMesh::error`] is how far that lies from the full
     /// one. Any other leaf as in full.
     Bent,
-    /// One of so many of a shoot's needles, as much wider, the rest left
-    /// out; [`PlantMesh::error`] is how far their edges moved. Any other
-    /// leaf as in full.
+    /// A shoot as a few plain needles, each standing for so many of the 24
+    /// that hold its leaf; [`PlantMesh::error`] is how far their edges moved.
+    /// Any other leaf as in full.
     Sparse(u32),
     /// Flat pieces of the leaf's area.
     Outline,
 }
-
-/// Of how many needles a shoot's levels draw one, finest first: a near
-/// shadow map's texels take the first, the next one's the second, which
-/// leaves a tenth of a shoot's triangles before its cards.
-pub(super) const SPARSE: [u32; 2] = [2, 4];
 
 /// A lamina's cells along it and across it.
 const LAMINA: [u32; 2] = [16, 8];
@@ -128,11 +123,12 @@ pub(super) fn grow_leaves(
     let env = sk.envelope.as_ref();
     let limbs = limb_tints(p, sk);
     let mut spans = FoliageSpans::default();
-    // Broad leaves are cut by their texture, so what grows beside them on
+    // Broad leaves and shoots are cut by their texture, so what grows beside them on
     // the same material reads one opaque spot of it.
     let cut = !p.botanical
         && p.leaf_mesh.is_none()
-        && p.leaves.is_some_and(|l| l.shape == LeafShape::Blade);
+        && p.leaves
+            .is_some_and(|l| matches!(l.shape, LeafShape::Blade | LeafShape::Shoot));
     if let Some(lv) = &p.leaves {
         let around = if coarse {
             Hull {
@@ -143,6 +139,7 @@ pub(super) fn grow_leaves(
         } else {
             hull(&lv.outline, lv.width)
         };
+        let sprig = (lv.shape == LeafShape::Shoot && p.leaf_mesh.is_none()).then(|| Sprig::new(lv));
         for leaf in &sk.leaves {
             let u = colour.next_f64() as f32;
             let shade =
@@ -188,11 +185,13 @@ pub(super) fn grow_leaves(
                     LeafShape::Needles | LeafShape::Shoot => {
                         let f = Frame { dome: None, ..f };
                         if lv.shape == LeafShape::Shoot {
-                            let one_of = match detail {
-                                Detail::Sparse(n) => n,
-                                _ => 1,
-                            };
-                            shoot(out, &f, [len, width], one_of, c, wind);
+                            let size = [len, width];
+                            if let Detail::Sparse(one_of) = detail {
+                                far_shoot(out, &f, size, one_of, c, wind);
+                            } else {
+                                let sprig = sprig.as_ref().expect("a shoot's sprig");
+                                shoot(out, &f, size, lv.rows, sprig, c, wind);
+                            }
                         } else {
                             needles(out, &f, len, width, c, wind);
                         }
@@ -268,7 +267,11 @@ pub(super) fn grow_leaves(
             }
             if cut {
                 for uv in &mut out.leaves.uvs[v0 as usize..] {
-                    *uv = variant_uv(0, [0.5, 0.5]);
+                    *uv = if p.leaves.is_some_and(|l| l.shape == LeafShape::Shoot) {
+                        OPAQUE
+                    } else {
+                        variant_uv(0, [0.5, 0.5])
+                    };
                 }
             }
             out.flower_count += 1;
@@ -679,19 +682,98 @@ fn needles(
     piece(out, f, &verts, &tris, color, wind);
 }
 
-/// Needles on a shoot, and half of one's width as a share of its length.
+/// The most sprigs of needles a full shoot takes, two crossed on each twig,
+/// and the angle its lesser twigs leave it at (degrees).
+const SPRIGS: u32 = 14;
+const FORK: f64 = 50.0;
+/// The leaf a shoot of `length` and `width` bears (m²): what its size says
+/// of how leafy it is, however long its needles are.
+fn shoot_area(length: f64, width: f64) -> f64 {
+    0.5 * length * (0.17 * width * width + 0.052 * length * length).sqrt()
+}
+
+/// A shoot stays attached as a unit in the wind: sprigs of needles, two
+/// crossed on each twig, end to end along its own and on the lesser ones that
+/// leave it, all round it, or to its two sides where its leaves stand in two
+/// `rows`.
+fn shoot(
+    out: &mut PlantMesh,
+    f: &Frame,
+    [length, width]: [f64; 2],
+    rows: u32,
+    sprig: &Sprig,
+    color: [f32; 3],
+    wind: [f32; 8],
+) {
+    let area = shoot_area(length, width);
+    let unit = sprig.size[0] * sprig.size[1] * sprig.fill;
+    let twigs = ((0.5 * area / unit).round() as u32).clamp(2, SPRIGS / 2);
+    let scale = (area / (f64::from(twigs * 2) * unit)).sqrt();
+    let [across, along] = sprig.size.map(|s| s * scale);
+    let mut verts = Vec::with_capacity(4 + 8 * twigs as usize);
+    let mut tris = Vec::with_capacity(9 + 12 * twigs as usize);
+    for k in 0..3 {
+        let (s, c) = double::sin_cos(double::TAU * f64::from(k) / 3.0);
+        let radial = DVec3::new(s, 0.0, c);
+        verts.push((radial * length * 0.009, radial, OPAQUE, 0.42));
+        tris.extend([k, (k + 1) % 3, 3]);
+    }
+    verts.push((DVec3::Y * length * 0.95, DVec3::Y, OPAQUE, 0.6));
+    let core = ((length / along).round() as u32).clamp(1, twigs.div_ceil(2));
+    for j in 0..twigs {
+        let (root, dir, side) = if j < core {
+            // The last ends where the shoot does.
+            let from = (length - f64::from(j + 1) * along * 0.95).max(0.0);
+            let (s, c) = double::sin_cos(f64::from(j) * 2.4);
+            (DVec3::Y * from, DVec3::Y, DVec3::new(c, 0.0, s))
+        } else {
+            let k = j - core;
+            let t = 0.06 + 0.72 * (f64::from(k) + 0.5) / f64::from(twigs - core);
+            let round = if rows == 2 {
+                0.5 * double::PI
+                    + double::PI * f64::from(k)
+                    + 0.5 * double::sin_cos(5.1 * f64::from(k)).0
+            } else {
+                2.399963229728653 * f64::from(k)
+            };
+            let (s, c) = double::sin_cos(round);
+            let out = DVec3::new(s, 0.0, c);
+            // Lower ones stand further out, as the older they are.
+            let (s, c) = double::sin_cos((FORK + 14.0 * (0.5 - t)).to_radians());
+            let dir = DVec3::Y * c + out * s;
+            (DVec3::Y * (t * length), dir, out.cross(DVec3::Y))
+        };
+        let over = side.cross(dir);
+        for (plane, (side, face)) in [(side, over), (over, -side)].into_iter().enumerate() {
+            let first = verts.len() as u32;
+            let picture = (j + plane as u32) % Sprig::PICTURES;
+            for (u, t) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+                // Lit as the round brush it stands for.
+                let normal = face * 0.62 + side * (1.57 * (u - 0.5));
+                verts.push((
+                    root + dir * (t * along) + side * ((u - 0.5) * across),
+                    normal.normalize(),
+                    Sprig::uv(picture, [u, t]),
+                    ((0.72 + 0.25 * t) / sprig.light) as f32,
+                ));
+            }
+            tris.extend([first, first + 1, first + 2, first + 2, first + 1, first + 3]);
+        }
+    }
+    piece(out, f, &verts, &tris, color, wind);
+}
+
+/// The needles that hold a far shoot's leaf, and half of one's width as a
+/// share of the shoot's length.
 const SHOOT: u32 = 24;
-/// How many of a full shoot's needles, one after another along it, grow from
-/// one point of the twig: of 6, they show as whorls close up.
-const ROOTED: u32 = 4;
 const SHOOT_NEEDLE: f64 = 0.018;
 
-/// A shoot stays attached as a unit in the wind. Stagger insertion points
-/// along a tapered twig; young needles close around the bud at its tip. Each
-/// needle shows the light one side of its round, the next another. Drawn
-/// `one_of` several, each is a triangle of the area and the mean shade of
-/// those it stands for, two and two as one kite; they hide the twig.
-fn shoot(
+/// A shoot from where no needle of it covers a pixel: a cut-out's gaps would
+/// close there and each sprig show as one broad leaf. [`SHOOT`] wide needles
+/// all round it hold the same leaf, `one_of` several drawn, as a triangle of
+/// the area and the mean shade of those it stands for, two and two as one
+/// kite.
+fn far_shoot(
     out: &mut PlantMesh,
     f: &Frame,
     [length, width]: [f64; 2],
@@ -699,20 +781,10 @@ fn shoot(
     color: [f32; 3],
     wind: [f32; 8],
 ) {
-    let mut verts = Vec::with_capacity(100);
-    let mut tris = Vec::with_capacity(153);
-    let y = DVec3::Y * length;
-    let uv = [0.5, 0.5];
-    if one_of == 1 {
-        for k in 0..3 {
-            let (s, c) = double::sin_cos(double::TAU * f64::from(k) / 3.0);
-            let radial = DVec3::new(s, 0.0, c);
-            verts.push((radial * length * 0.018, radial, uv, 0.42));
-            tris.extend([k, (k + 1) % 3, 3]);
-        }
-        verts.push((y, DVec3::Y, uv, 0.85));
-    }
     let few = SHOOT / one_of;
+    let mut verts = Vec::with_capacity(2 * few as usize);
+    let mut tris = Vec::with_capacity(3 * few as usize);
+    let y = DVec3::Y * length;
     let needle = |j: u32| {
         // One of each few along the twig, a place earlier in every second
         // few: the same place in each would leave whole sides bare.
@@ -722,62 +794,38 @@ fn shoot(
         let radial = DVec3::new(s, 0.0, c);
         let root = y * (0.035 + 0.9 * t);
         let reach = (0.5 - 0.36 * (t * t * t)) * (0.9 + 0.1 * c);
-        let ray = radial * width * reach;
-        let tip = root + ray + y * (0.34 * (1.0 - t * t));
-        let mid = root.lerp(tip, 0.58) + ray * 0.08 - y * (0.045 * (1.0 - t));
+        let tip = root + radial * width * reach + y * (0.34 * (1.0 - t * t));
         let side = radial.cross(DVec3::Y) * (length * SHOOT_NEEDLE);
         let face = (tip - root).cross(side).normalize_or(DVec3::Y);
-        // The few left are spread evenly: by chance they would face the light
-        // more, or less, than all of them do.
-        let turn = if one_of == 1 {
-            (f64::from(k) * 0.7548776662466927).fract()
-        } else {
-            (f64::from(j * 7 % few) + 0.5) / f64::from(few)
-        };
+        // They are spread evenly: by chance they would face the light more, or
+        // less, than all of them do.
+        let turn = (f64::from(j * 7 % few) + 0.5) / f64::from(few);
         let (sin, cos) = double::sin_cos(double::PI * (turn - 0.5));
         let normal = face * cos + side.normalize_or(DVec3::X) * sin;
-        (root, mid, tip, side, normal)
+        (root, tip, side, normal)
     };
-    // Where needles meet the twig they share their vertices: nothing shows
-    // there, and a crown holds hundreds of thousands of them.
-    if one_of == 1 {
-        for some in 0..few / ROOTED {
-            let own: [_; ROOTED as usize] =
-                std::array::from_fn(|i| needle(some * ROOTED + i as u32));
-            let root = own.iter().map(|n| n.0).sum::<DVec3>() / f64::from(ROOTED);
-            let normal = own.iter().map(|n| n.4).sum::<DVec3>();
-            let first = verts.len() as u32;
-            verts.push((root, normal.normalize_or(DVec3::NEG_Y), uv, 0.58));
-            for (_, mid, tip, side, normal) in own {
-                let at = verts.len() as u32;
-                verts.extend([
-                    (mid - side, normal, uv, 0.86),
-                    (mid + side, normal, uv, 1.0),
-                    (tip, normal, uv, 1.12),
-                ]);
-                tris.extend([first, at, at + 1, at + 1, at, at + 2]);
-            }
-        }
-    } else {
-        // Four places along the twig is half a turn round it: two needles
-        // there are one kite across it.
-        let apart = 4 / one_of;
-        for j in (0..few).filter(|j| j / apart % 2 == 0) {
-            let (a, b) = (needle(j), needle(j + apart));
-            let root = 0.5 * (a.0 + b.0);
-            let side = 0.5 * (a.3 - b.3) * f64::from(one_of);
-            let normal = (a.4 + b.4).normalize_or(DVec3::NEG_Y);
-            let first = verts.len() as u32;
-            verts.extend([
-                (root + side, normal, uv, 0.77),
-                (root - side, normal, uv, 0.77),
-                (a.2, a.4, uv, 1.12),
-                (b.2, b.4, uv, 1.12),
-            ]);
-            tris.extend([first, first + 1, first + 2, first + 1, first, first + 3]);
-        }
+    // Four places along the twig is half a turn round it: two needles
+    // there are one kite across it.
+    let apart = 4 / one_of;
+    // All of them are a tenth wider, for the twigs that go.
+    let wide = if one_of == 1 { 1.1 } else { f64::from(one_of) };
+    for j in (0..few).filter(|j| j / apart % 2 == 0) {
+        let (a, b) = (needle(j), needle(j + apart));
+        let root = 0.5 * (a.0 + b.0);
+        let side = 0.5 * (a.2 - b.2) * wide;
+        let normal = (a.3 + b.3).normalize_or(DVec3::NEG_Y);
+        let first = verts.len() as u32;
+        verts.extend([
+            (root + side, normal, OPAQUE, 0.77),
+            (root - side, normal, OPAQUE, 0.77),
+            (a.1, a.3, OPAQUE, 1.12),
+            (b.1, b.3, OPAQUE, 1.12),
+        ]);
+        tris.extend([first, first + 1, first + 2, first + 1, first, first + 3]);
     }
-    out.error = (out.error).max(f64::from(one_of - 1) * SHOOT_NEEDLE * length);
+    // All of them stray half a width from the needles they stand for.
+    let strays = f64::from(one_of - 1).max(0.5);
+    out.error = (out.error).max(strays * SHOOT_NEEDLE * length);
     piece(out, f, &verts, &tris, color, wind);
 }
 

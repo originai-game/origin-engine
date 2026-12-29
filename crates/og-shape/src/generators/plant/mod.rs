@@ -189,7 +189,7 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
         }
     }
     // With cards, the leaves drawn as leaves read the atlas too (its own
-    // tile: a blade, needles or white), so one material draws them all.
+    // tile: blades, sprigs, needles or white), so one material draws them all.
     let atlas = atlas.map(
         |levels::Atlas {
              rgba,
@@ -611,7 +611,9 @@ mod tests {
             let mut p = kind.plant().0;
             // One that has kept its lead.
             p.veteran.rounding = 0.0;
-            let m = plant(&p, 1.).unwrap().full;
+            // The level of plain needles: the full one's pictures have empty
+            // corners.
+            let m = plant(&p, 1.).unwrap().levels.swap_remove(0);
             let top = m.leaves.positions.iter().fold(0f32, |t, p| t.max(p[1]));
             let stem = m.wood.positions.iter().fold(0f32, |t, p| t.max(p[1]));
             let tip =
@@ -802,19 +804,52 @@ mod tests {
         assert!(f.full.flower_count > 0 && a.full.flower_count == 0);
     }
 
+    /// Ways this could fail: needles grow with the shoot that bears them, as
+    /// wide as leaves up close, or a shoot told longer ones bears more leaf.
+    #[test]
+    fn a_shoots_needles_are_as_long_as_told_and_change_no_crown() {
+        let sprigs = |needle: f64, size: f64| {
+            let (mut p, _) = Kind::Pine.plant();
+            let l = p.leaves.as_mut().unwrap();
+            (l.needle, l.size) = (needle, size);
+            let grown = plant(&p, 1.0).unwrap();
+            // A sprig's first triangle starts with its foot, corner to corner
+            // of its picture.
+            let mesh = &grown.full.leaves;
+            let wide: Vec<f64> = (mesh.indices.as_chunks::<3>().0.iter())
+                .map(|t| t.map(|v| v as usize))
+                .filter(|&[a, b, _]| {
+                    let (a, b) = (mesh.uvs[a], mesh.uvs[b]);
+                    a[1] == b[1] && a[0] != b[0]
+                })
+                .map(|[a, b, _]| Vec3::from(mesh.positions[a]).distance(mesh.positions[b].into()))
+                .map(f64::from)
+                .collect();
+            let mean = wide.iter().sum::<f64>() / wide.len() as f64;
+            (mean, grown.crown.unwrap().leaf_area)
+        };
+        let (long, leaf) = sprigs(0.055, 0.5);
+        let (short, same) = sprigs(0.02, 0.5);
+        let (small, _) = sprigs(0.055, 0.3);
+        assert!(short < 0.6 * long, "{short} {long}");
+        assert!((small / long - 1.0).abs() < 0.3, "{small} {long}");
+        assert!((same / leaf - 1.0).abs() < 0.1, "{same} {leaf}");
+    }
+
     /// A tuft whose needles all face its crown's way shines white at once.
     #[test]
     fn a_conifers_tuft_never_shines_as_one() {
         for kind in [Kind::Pine, Kind::Fir, Kind::Spruce] {
             let grown = plant(&kind.plant().0, 1.0).unwrap().full;
-            // Three triangles of the twig, then two of each needle, the second
-            // of which ends in its tip.
-            for tuft in grown.leaves.indices.chunks(3 * (3 + 2 * 24)) {
-                let needles: Vec<glam::Vec3> = tuft[9..]
-                    .chunks(6)
-                    .map(|n| grown.leaves.normals[n[5] as usize].into())
-                    .collect();
-                for n in &needles {
+            let mut tufts: std::collections::BTreeMap<_, Vec<glam::Vec3>> = Default::default();
+            for (n, w) in grown.leaves.normals.iter().zip(&grown.leaf_wind) {
+                let joint = w.map(f32::to_bits);
+                tufts.entry(joint).or_default().push((*n).into());
+            }
+            for tuft in tufts.values() {
+                // After the four of its twig.
+                let needles = &tuft[4..];
+                for n in needles {
                     let alike = needles.iter().filter(|m| m.dot(*n).abs() > 0.9).count();
                     assert!(
                         2 * alike < needles.len(),

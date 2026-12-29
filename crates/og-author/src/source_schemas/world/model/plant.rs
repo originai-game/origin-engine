@@ -306,6 +306,9 @@ input!(Leaves {
     width: Option<f64>,
     /// A blade's outline, over the kind's.
     outline: Option<LeafOutline>,
+    /// How long a `shoot`'s needles are, over the kind's: a spruce's 0.017, a fir's 0.024, a Scots pine's 0.055. Longer ones lie closer along their twig. `size` and `width` alone say how leafy a shoot is.
+    #[schemars(range(min = 0.004, max = 0.3), extend("x-og-unit" = "m"))]
+    needle_length: Option<f64>,
     #[schemars(range(min = 0, max = 1))]
     size_variance: Option<f64>,
     /// Their colour, linear RGB, over the kind's own: a fern's is [0.03, 0.075, 0.012] to [0.055, 0.1, 0.016], a shrub's [0.034, 0.069, 0.008] to [0.064, 0.097, 0.01]. Its coarser levels and impostor take it too.

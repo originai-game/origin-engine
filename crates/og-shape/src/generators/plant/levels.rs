@@ -3,7 +3,7 @@
 //!
 //! - a realistic crown ([`Canopy::Leaves`]): every leaf; then, of
 //!   botanical ones, every leaf on fewer cells ([`Detail::Bent`]), and of a
-//!   conifer's shoots, fewer and wider needles ([`Detail::Sparse`]); then near
+//!   conifer's shoots, a few wide needles ([`Detail::Sparse`]); then near
 //!   leaf-cluster cards on all the wood at half its sections and sides;
 //!   then far cards on the trunk and its limbs alone, at a quarter. The
 //!   cook bakes the impostor past them.
@@ -15,7 +15,7 @@ use super::PlantMesh;
 use super::clusters::cards;
 use super::desc::{Bark, Canopy, Growth, LeafShape, Plant};
 use super::grow::{Limb, Skeleton};
-use super::leaves::{Detail, FoliageSpans, SPARSE, grow_leaves};
+use super::leaves::{Detail, FoliageSpans, grow_leaves};
 use super::masses::masses;
 use super::wood::{Wrap, wood};
 use crate::generators::Mesh;
@@ -137,21 +137,25 @@ pub(super) fn chain(
             levels.insert(0, bent);
         }
     }
-    if (p.leaves.as_ref()).is_some_and(|l| l.shape == LeafShape::Shoot)
-        && !p.botanical
-        && p.leaf_mesh.is_none()
-    {
-        for one_of in SPARSE.into_iter().rev() {
+    let shoot = (p.leaves).filter(|l| l.shape == LeafShape::Shoot && !p.botanical);
+    // Needles all round a twig show from where its sprigs close up; those of a
+    // flat spray half as well.
+    let round = shoot.is_some_and(|l| l.rows != 2) && p.leaf_mesh.is_none();
+    if shoot.is_some() && p.leaf_mesh.is_none() {
+        let sparse = |one_of: u32| {
             // On all its sides: a trunk with half of them stands as far
             // off as the cards do.
-            let stride = if one_of == SPARSE[0] { 1 } else { 2 };
-            let mut sparse = wood_of(sk, &p.bark, |_| true, stride, 1.0);
+            let stride = if one_of == 4 { 2 } else { 1 };
+            let mut level = wood_of(sk, &p.bark, |_| true, stride, 1.0);
             let mut grown = PlantMesh::default();
             grow_leaves(&mut grown, p, sk, Detail::Sparse(one_of));
-            sparse.error = grown.error;
-            sparse.take_leaves(grown);
-            if levels.first().is_none_or(|l| sparse.error < l.error) {
-                levels.insert(0, sparse);
+            level.error = grown.error;
+            level.take_leaves(grown);
+            level
+        };
+        for level in [sparse(4), sparse(if round { 1 } else { 2 })] {
+            if levels.first().is_none_or(|l| level.error < l.error) {
+                levels.insert(0, level);
             }
         }
     }
@@ -159,13 +163,17 @@ pub(super) fn chain(
     let leafy = !full.leaves.indices.is_empty();
     let kept = levels
         .into_iter()
-        .filter(|l| {
-            let keep = tris(l) < drawn && (!leafy || !l.leaves.indices.is_empty());
+        .enumerate()
+        .filter(|(i, l)| {
+            // (A small shoot's needles are a few more to draw than its sprigs.)
+            let keep =
+                (tris(l) < drawn || round && *i == 0) && (!leafy || !l.leaves.indices.is_empty());
             if keep {
                 drawn = tris(l);
             }
             keep
         })
+        .map(|(_, l)| l)
         .collect();
     (kept, atlas)
 }
