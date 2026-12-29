@@ -557,7 +557,7 @@ impl Action for SkeletonAction {
     type Resp = Value;
     const NAME: &'static str = "process.skeleton";
     const CLI_PATH: &'static str = "process skeleton";
-    const SUMMARY: &'static str = "Give a model without bones a measured skeleton and skin weights, as `skeleton: {}` on its import does. `notes` prints the joints; `skinStretch` the largest edge stretch in each stress pose. Example: og process skeleton hero.glb --out rigged.glb";
+    const SUMMARY: &'static str = "Give a model without bones a measured skeleton and skin weights, as `skeleton: {}` on its import does. `notes` prints the joints; `skinStretch` the largest edge stretch in each stress pose. The file is for looking at: a game imports the source itself with `skeleton: {}`, for only an import fits the weights to the clips it plays. Example: og process skeleton hero.glb --out rigged.glb";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = ProcessDecimateAction::POSITIONALS;
     fn run(&self, ctx: &ProjectCtx, req: SkeletonReq) -> Result<ActionOutput<Value>, OgCliError> {
@@ -570,12 +570,21 @@ impl Action for SkeletonAction {
             let spec = serde_json::from_slice(&spec).map_err(|e| {
                 super::Failure::Usage(format!("{}: {e}", req.spec.as_deref().unwrap_or("{}")))
             })?;
-            super::source::edit(
+            let made = super::source::edit(
                 &Local,
                 &ctx.resolve_caller_path(&req.input),
                 &ctx.resolve_caller_path(&req.out),
                 og_cook::cook::asset::Edit::Skeleton(&spec),
-            )
+            )?;
+            let mut report: Value = serde_json::from_str(&made).map_err(super::failed)?;
+            let given = req.spec.as_deref().map_or("{}".into(), |p| {
+                format!("<what {p} holds, its places moved as height and pivot move the model>")
+            });
+            report["next"] = serde_json::json!([format!(
+                "These weights have met no clip, and a walk or run can stretch them more than ten times over. In a game import the source, not this file: file.import({{ kind: 'model', source: '{}', skeleton: {given} }}), with the clips it plays in `animation` (libraries and moves are for a person). The cook then fits the weights to every one of them. To import this file all the same, name its clips there too and set relaxSkin: true; og process relax-skin sees no library's clips.",
+                req.input
+            )]);
+            Ok(report.to_string())
         })
     }
 }
