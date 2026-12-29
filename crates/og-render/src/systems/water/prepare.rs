@@ -28,7 +28,7 @@ use super::foam::FoamSystem;
 use super::pipelines::{Geometry, WaterPipelines};
 use super::quality::WaterQuality;
 use super::river::RiverMesh;
-use super::uniform::{BodyLook, WaterGpu};
+use super::uniform::{BodyLook, WaterGpu, falls_gpu};
 use super::waves::{WaveFrame, WaveSystem};
 use crate::pipeline_features::Features;
 use glam::{Mat4, Vec2, Vec3};
@@ -380,6 +380,11 @@ impl WaterRenderer {
             seconds: frame.seconds,
             dt,
             blur_mips: frame.blur_mips,
+            falls: if scene.look.stylise.material.toon {
+                falls_gpu(&self.falls_frame.impacts, eye)
+            } else {
+                Default::default()
+            },
         };
         let line = super::underwater::waterline(bodies, camera, frame.seconds, origin);
         let sea = nearest_sea(bodies, eye);

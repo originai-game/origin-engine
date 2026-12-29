@@ -70,6 +70,9 @@ struct FormBlock {
   stir: vec4<f32>,
   // og.WaterSurface's heights (binding 8): x its side (m), y its points along a side, z 1 with them, w unused.
   heights: vec4<f32>,
+  // Where falls land, under a toon style: the centre and the radius of one's plunge, then the line from its centre to
+  // an end (frame xz), how white it is (0: no more of them) and how far off the centre's height its pool may stand.
+  falls: array<array<vec4<f32>, 2>, 16>,
 };
 
 struct WaterUniform {
@@ -487,6 +490,75 @@ fn water_strokes(at: vec2<f32>, flow: vec2<f32>, wide: f32, time: f32) -> f32 {
   return mix(s0, s1, abs(2.0 * phase.x - 1.0));
 }
 
+// How far round a pixel a drawn shore is read (m): past the ground's own triangles' bends.
+const SHOAL_REACH: f32 = 0.75;
+
+// The depth (m, straight down) under a drawn surface at `p`, `lie` the plane it lies in, `straight` metres of the view
+// along `v` from its bed: the mean of what lies round it, heights over the water counting under zero, so a shelving
+// shore bends as a brush does where the ground's triangles meet in corners; the depth itself against a face too steep
+// for its corners to show (x); and how far the drawn edge stands in from the ground's own waterline (y, 0 to 1).
+fn drawn_shoal(p: vec3<f32>, lie: vec3<f32>, v: vec3<f32>, straight: f32, footprint: f32) -> vec2<f32> {
+  let here = straight * max(v.y, 0.0);
+  let near = 1.0 - smoothstep(0.1, 0.25, footprint);
+  if (near <= 0.0 || here > 2.0 || frame.view_pos.w > 0.5) { return vec2<f32>(here, 0.0); }
+  let size = vec2<f32>(textureDimensions(under_depth));
+  let own = clamp(here, 0.0, 1.2);
+  var sum = vec3<f32>(own, own * own, 1.0);
+  // Read in pairs across the point, whose mean over an even slope is the depth there: a pair the screen does not hold
+  // is left out without a bend.
+  for (var k = 0u; k < 6u; k++) {
+    let turn = 2.39996 * f32(k);
+    let off = SHOAL_REACH * sqrt((f32(k) + 0.7) / 6.0) * vec2<f32>(cos(turn), sin(turn));
+    var pair = vec2<f32>(0.0);
+    var held = 1.0;
+    for (var side = 0u; side < 2u; side++) {
+      let to = select(off, -off, side == 1u);
+      let uv = screen_uv(p + vec3<f32>(to.x, -dot(to, lie.xz) / lie.y, to.y));
+      let inside = min(uv, 1.0 - uv);
+      held *= smoothstep(0.0, 0.015, min(inside.x, inside.y));
+      if (held <= 0.0) { break; }
+      // The point its texel holds.
+      let texel = floor(uv * size);
+      let ndc = (texel + 0.5) / size * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0);
+      let through = frame.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0);
+      let ray = through.xyz / through.w - frame.view_pos.xyz;
+      let seen = textureLoad(under_depth, vec2<i32>(texel), 0).r / dot(ray, frame.view_forward.xyz) * ray
+        + frame.view_pos.xyz - p;
+      // What stands between the eye and the shore is none of it.
+      if (dot(seen.xz, seen.xz) > 9.0 && seen.y > -0.5) { held = 0.0; break; }
+      pair[side] = clamp(-dot(seen, lie) / lie.y, -0.12, 1.2);
+    }
+    sum += held * vec3<f32>(pair.x + pair.y, dot(pair, pair), 2.0);
+  }
+  let mean = sum.x / sum.z;
+  let spread = sqrt(max(sum.y / sum.z - mean * mean, 0.0));
+  let shelving = near * (1.0 - smoothstep(0.28, 0.45, spread));
+  return vec2<f32>(mix(here, mean, shelving), shelving);
+}
+
+// The froth where falls land on a drawn surface at `p` (0 to 1): solid where the water strikes, breaking into lumps
+// that ride out over the pool and thin.
+fn fall_froth(p: vec3<f32>, time: f32, footprint: f32) -> f32 {
+  var froth = 0.0;
+  for (var k = 0u; k < 16u; k++) {
+    let at = water.form.falls[k][0];
+    let how = water.form.falls[k][1];
+    if (how.z <= 0.0) { break; }
+    let d = p.xz - at.xz;
+    let long = max(length(how.xy), 1e-3);
+    let reach = 0.5 + (at.w - long) * how.z;
+    let axis = how.xy / long;
+    let across = dot(d, axis);
+    let out = length(d - axis * clamp(across, -long, long));
+    if (abs(p.y - at.y) > how.w || out > 3.0 * reach) { continue; }
+    let q = vec2<f32>(across, out - 0.7 * time);
+    let lumps = 0.6 * value_noise2(q * vec2<f32>(1.5, 2.2), 55) + 0.4 * value_noise2(q * vec2<f32>(3.7, 5.1), 56);
+    let soft = clamp(3.0 * footprint, 0.03, 0.3);
+    froth = max(froth, smoothstep(-soft, soft, lumps - mix(0.1, 0.9, smoothstep(0.0, 3.0, out / reach))));
+  }
+  return froth;
+}
+
 // The surface under a toon style, drawn as a brush would: two flat tones of the water's own hue over the bed that
 // shows through its shallows, the sky laid over it towards grazing views, and white with a clean edge: a line where it
 // meets what stands in it, another breaking off it, and what the current breaks, in long strokes down the flow. The
@@ -494,14 +566,19 @@ fn water_strokes(at: vec2<f32>, flow: vec2<f32>, wide: f32, time: f32) -> f32 {
 // or bent for it.
 fn water_drawn(
   in: WaterOut, pw: PixelWaves, uv: vec2<f32>, l: vec3<f32>, v: vec3<f32>, sun: f32, sun_e: vec3<f32>,
-  sky_e: vec3<f32>, straight: f32, lie: vec3<f32>, edge_rate: f32, gi: GiSample,
+  sky_e: vec3<f32>, lie: vec3<f32>, shoal: vec2<f32>, shoal_rate: f32, gi: GiSample,
 ) -> WaterShade {
   let p = in.world;
   let at = in.rest + frame.origin.xz;
   let time = water.body.clock.x;
   let speed = length(pw.flow);
-  let depth = straight * max(-dot(refract(-v, lie, 1.0 / WATER_IOR), lie), 0.05);
-  let aa = clamp(edge_rate, 1e-3, 0.3);
+  let wander = value_noise2(at * 1.9 + vec2<f32>(0.23, -0.17) * time, 52);
+  // Its bed as far down as it looks through the water, which grazing views see drawn out. A drawn shore stands a hand
+  // in from the ground's own waterline, and laps.
+  let bent = max(-dot(refract(-v, lie, 1.0 / WATER_IOR), lie), 0.05) / max(v.y, 0.05);
+  let lap = shoal.y * (0.045 + 0.012 * sin(0.9 * time + 5.0 * wander));
+  let depth = (shoal.x - lap) * bent;
+  let aa = clamp(shoal_rate * bent, 1e-3, 0.3);
   // Lit in one tone, and in another where something stands in the sun's way.
   let light = frame.light_color.rgb * (max(l.y, 0.0) / PI * mix(style_bands(0.0, 0.0), 1.0, style_cast(sun, 0.0))) + sky_e;
 
@@ -519,22 +596,25 @@ fn water_drawn(
   let run = mix(water_strokes(at, pw.flow, wide, time), water_strokes(at, pw.flow, 2.0 * wide, time), size - octave);
   let broken = clamp(0.75 * pw.white + 0.1 * speed + 0.6 * pw.stir.w, 0.0, 1.0);
   let soft = clamp(pw.footprint / wide, 0.03, 0.15);
-  let strokes = smoothstep(-soft, soft, run - (0.96 - 0.5 * broken)) * smoothstep(0.04, 0.12, broken);
+  let strokes = max(smoothstep(-soft, soft, run - (0.96 - 0.5 * broken)) * smoothstep(0.04, 0.12, broken),
+    fall_froth(p, time, pw.footprint));
   // A few of the shoal's tone tell which way it runs where it breaks nowhere.
   let threads = smoothstep(-soft, soft, run - 0.78) * smoothstep(0.05, 0.3, speed);
 
   // The line round what stands in it, wider in quick water, its inner edge wandering.
-  let wander = value_noise2(at * 1.9 + vec2<f32>(0.23, -0.17) * time, 52);
   // From afar a line a pixel wide, however gently its bank shelves.
   let band = (0.035 + 0.05 * min(speed, 2.0)) * (0.5 + wander) * (1.0 - 0.7 * smoothstep(0.03, 0.2, pw.footprint)) + 0.4 * aa;
   let line = 1.0 - smoothstep(band - 0.5 * aa, band + 0.5 * aa, depth);
   let off = 2.2 * band + 0.03 + 0.02 * sin(time * 1.1 + wander * 6.0);
-  let second = (1.0 - smoothstep(0.012, 0.012 + aa, abs(depth - off))) * smoothstep(0.42, 0.5, wander) * (1.0 - smoothstep(0.02, 0.08, aa));
+  // It thins out to its ends.
+  let thin = smoothstep(0.4, 0.56, wander);
+  let second = (1.0 - smoothstep(0.0, aa, abs(depth - off) - 0.018 * thin + aa * (1.0 - thin))) * (1.0 - smoothstep(0.02, 0.08, aa));
   let white = max(max(line, 0.8 * second), strokes) * smoothstep(0.0, 0.5, water.body.absorption.w);
 
   color = mix(color, drawn_water(water.body.absorption.rgb, water.body.scattering.rgb, 0.0, 0.01) * light, 0.6 * threads);
   color = mix(color, water.body.foam_color.rgb * light, white);
-  return WaterShade(apply_fog(color, p), vec2<f32>(white * FOAM_REACTIVE, 0.0));
+  let held = smoothstep(-0.5 * aa, 0.5 * aa, depth);
+  return WaterShade(apply_fog(mix(bed, color, held), p), vec2<f32>(held * white * FOAM_REACTIVE, 0.0));
 }
 
 fn water_shade(in: WaterOut, below: bool) -> WaterShade {
@@ -560,6 +640,12 @@ fn water_shade(in: WaterOut, below: bool) -> WaterShade {
   let here = view_depth_of(p);
   let under_here = textureLoad(under_depth, under_texel(uv), 0).r;
   let edge_rate = fwidthFine(under_here - here);
+  let straight = max(under_here - here, 0.0) / max(dot(-v, frame.view_forward.xyz), 0.05);
+  // The plane the surface lies in: level, but a river's reach lies down its course's slope.
+  let plane = normalize(vec3<f32>(-in.bed_slope.x, 1.0, -in.bed_slope.y));
+  var shoal = vec2<f32>(0.0);
+  if (style_toon()) { shoal = drawn_shoal(p, plane, v, straight, pw.footprint); }
+  let shoal_rate = fwidthFine(shoal.x);
 
   // 2. The key light and the light around the surface.
   var sun = 1.0;
@@ -582,14 +668,12 @@ fn water_shade(in: WaterOut, below: bool) -> WaterShade {
   // The facets turned from the eye at a grazing view are the ones it cannot see: the normal is bent to just face it
   // (else the bright sky mirrored at Fresnel 1 along every crest's silhouette).
   n = normalize(n + v * max(0.05 - dot(n, v), 0.0));
-  // The plane the surface lies in, how steeply the eye looks at it told against this: level, but a river's reach lies
-  // down its course's slope, and where a crest stands over the eye it just faces it.
-  var lie = normalize(vec3<f32>(-in.bed_slope.x, 1.0, -in.bed_slope.y));
-  lie = normalize(lie + v * max(1e-3 - dot(lie, v), 0.0));
+  // How steeply the eye looks at the surface is told against its plane; where a crest stands over the eye it just
+  // faces it.
+  let lie = normalize(plane + v * max(1e-3 - dot(plane, v), 0.0));
 
   // 3. The body: what lies under the surface along the refracted view, and the light the water scatters.
-  let straight = max(under_here - here, 0.0) / max(dot(-v, frame.view_forward.xyz), 0.05);
-  if (style_toon()) { return water_drawn(in, pw, uv, l, v, sun, sun_e, sky_e, straight, lie, edge_rate, gi); }
+  if (style_toon()) { return water_drawn(in, pw, uv, l, v, sun, sun_e, sky_e, lie, shoal, shoal_rate, gi); }
   var ruv = refracted_uv(uv, p, v, n, lie, straight, straight);
   var under_at = textureLoad(under_depth, under_texel(ruv), 0).r;
   if (under_at < here) {

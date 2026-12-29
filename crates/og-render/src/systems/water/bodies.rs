@@ -74,6 +74,7 @@ impl WaterRenderer {
                 _ => [0.0; 4],
             },
             map: [0.0, 0.0, 0.0, MAP_NONE],
+            falls: look.falls,
             ..Default::default()
         };
         let mut form_map = None;

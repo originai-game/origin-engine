@@ -55,6 +55,34 @@ pub(crate) struct FormGpu {
     /// og.WaterSurface's heights: x its side (m), y its points along a
     /// side, z 1 with them.
     pub heights: [f32; 4],
+    /// Where falls land, under a toon style ([`BodyLook::falls`]).
+    pub falls: [[[f32; 4]; 2]; FALLS],
+}
+
+/// The most falls a drawn surface froths under: the nearest to the eye.
+pub(crate) const FALLS: usize = 16;
+
+/// Where the falls that struck pools at `impacts` land, the nearest to `eye`
+/// first: the centre and the radius, then the line from the centre to an end
+/// (frame xz), how white the plunge is (0 for none) and how far over or under
+/// the centre its pool may stand.
+pub(crate) fn falls_gpu(
+    impacts: &[super::foam::FoamImpact],
+    eye: glam::Vec3,
+) -> [[[f32; 4]; 2]; FALLS] {
+    let mut nearest: Vec<_> = impacts.iter().filter(|i| i.strength > 0.0).collect();
+    nearest.sort_by(|a, b| {
+        let [a, b] = [a, b].map(|i| i.centre.distance_squared(eye));
+        a.total_cmp(&b)
+    });
+    let mut falls = [[[0.0; 4]; 2]; FALLS];
+    for (fall, i) in falls.iter_mut().zip(nearest) {
+        *fall = [
+            i.centre.extend(i.radius).to_array(),
+            [i.line.x, i.line.y, i.strength, i.within],
+        ];
+    }
+    falls
 }
 
 /// The forms as `BodyGpu::kind.x` names them.
@@ -101,6 +129,9 @@ pub(crate) struct BodyLook {
     pub dt: f32,
     /// The scene's copy's mips past its first the refraction blurs by.
     pub blur_mips: u32,
+    /// Where falls land ([`falls_gpu`]), none but under a toon style: the
+    /// foam field holds their froth otherwise.
+    pub falls: [[[f32; 4]; 2]; FALLS],
 }
 
 /// Body `body`'s own block with its `waves` (its block of the composer):
