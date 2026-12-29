@@ -530,10 +530,21 @@ pub(super) fn furnish(
                                 (Rect { c, t, half }, nrm)
                             }));
                         }
+                        // Over the whole room, from its middle out.
                         let step = 0.25;
-                        let steps = [0.0, -1.0, 1.0, -2.0, 2.0, -3.0, 3.0, -4.0, 4.0];
-                        for j in steps.into_iter().filter(|_| rule.at == FurnishAt::Middle) {
-                            for d in [0.0, -1.0, 1.0, -2.0, 2.0] {
+                        let reach = |along: DVec2| {
+                            (floor_poly
+                                .iter()
+                                .map(|p| (*p - centre).dot(along).abs() / step))
+                            .fold(0.0, f64::max) as i32
+                        };
+                        let (far, deep) = match rule.at {
+                            FurnishAt::Middle => (reach(t), reach(nrm)),
+                            _ => (-1, -1),
+                        };
+                        let out = |n: i32| (0..=n).flat_map(|j| [-j, j]).skip(1).map(f64::from);
+                        for j in out(far) {
+                            for d in out(deep) {
                                 cands.push((
                                     Rect {
                                         c: centre + t * (j * step) + nrm * (d * step),
