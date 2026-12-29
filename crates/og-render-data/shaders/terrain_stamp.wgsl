@@ -225,7 +225,7 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
 //#hook stamp_aged_look
   // What grows on the ground stands only at the very foot: it fades out
   // over the blend's lower part, the ground's own layers on above it.
-  let lush = g.ground * g.ground;
+  let lush = select(g.ground * g.ground, 1.0, stamp.params.z < 0.0);
   var cover = TerrainCover(look.albedo, vec2<f32>(1.0), vec3f(1.0), vec3<f32>(0.0), vec2<f32>(0.0), vec2<f32>(0.0));
   if (lush > 0.0) {
     let foot = terrain_cover(look.albedo, p, g.normal, max(length(dpx), length(dpy)));

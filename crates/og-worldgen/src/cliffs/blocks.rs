@@ -1666,6 +1666,7 @@ pub(super) fn cover(
         let [a1, b1] = [a, b].map(|v| {
             *behind.entry(v).or_insert_with(|| {
                 let at = Vec3::from(m.positions[v as usize]);
+                let into = inward[v as usize];
                 let [s, uv] = m.uvs[v as usize];
                 let [far, most] = back(s);
                 // Over the hill as it was, to where the ground still lies so
@@ -1674,12 +1675,21 @@ pub(super) fn cover(
                 // Where that hangs in the air because the face's own hill has
                 // come down, it runs down to where that lies now.
                 let mut past = 1.0;
+                // Whether the ground there climbs on towards the edge, faster
+                // than one can walk: the side of the step behind the rock,
+                // which what covers it must reach the top of.
+                let climbs = |step: f32| {
+                    let on = |step: f32| Some(ground(at + into * step, s)?[0]);
+                    let (Some(here), Some(next)) = (on(step), on(step + 0.2)) else {
+                        return false;
+                    };
+                    here < at.y - 0.1 && next > here + 0.2
+                };
                 let mut over = |down_hill: bool| {
                     let (mut run, mut on, mut high, mut hangs) = (far, at.y, f32::MIN, false);
                     for k in 0..=(far / 0.2) as u32 {
                         let step = (0.4 + 0.2 * k as f32).min(far);
-                        let Some([now, was, down]) = ground(at + inward[v as usize] * step, s)
-                        else {
+                        let Some([now, was, down]) = ground(at + into * step, s) else {
                             // Nothing lies past the end of the terrain.
                             if high == f32::MIN {
                                 run = 0.0;
@@ -1694,7 +1704,7 @@ pub(super) fn cover(
                         if hill > high + 0.02 {
                             (run, on, high) = (step, hill, hill);
                         }
-                        if now > hill - 0.1 {
+                        if now > hill - 0.1 && !climbs(step) {
                             // Not down the far side of a narrow ridge.
                             if high - hill <= 1.5 * (step - run) {
                                 (run, on) = (step, hill);
@@ -1712,20 +1722,19 @@ pub(super) fn cover(
                 // to it where that is some metres nearer.
                 let slopes = (0..=(run / 0.2) as u32).find_map(|k| {
                     let step = 0.4 + 0.2 * k as f32;
-                    let [now, ..] = ground(at + inward[v as usize] * step, s)?;
-                    (now > at.y - step).then_some((step, now.min(at.y)))
+                    let [now, ..] = ground(at + into * step, s)?;
+                    (now > at.y - step && !climbs(step)).then_some((step, now.min(at.y)))
                 });
                 if let Some(nearer) = slopes.filter(|&(step, _)| run > step + 2.0) {
                     (run, on) = nearer;
                 }
-                if ground(at + inward[v as usize] * (run + past), s).is_none() {
+                if ground(at + into * (run + past), s).is_none() {
                     past = 0.0;
                 }
                 let first = m.positions.len() as u32;
                 let end = (on + 0.03).min(at.y).max(at.y - most);
                 // The beds run on round the corner of the last block, and
                 // joints part them there as they do in the face.
-                let into = inward[v as usize];
                 let bed = (uv / (0.8 * p.bed)).floor() as i64 as u64;
                 let block = mix64(bed ^ mix64((s / p.joint).floor() as i64 as u64));
                 // Only a side has them: a step's tread lies in one bed.

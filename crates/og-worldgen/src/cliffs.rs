@@ -177,6 +177,10 @@ pub struct CliffMesh {
     pub tint: Vec<[u8; 3]>,
     /// How it has weathered ([`ageing::age`]); empty: not at all.
     pub aged: ageing::Aged,
+    /// It is no rock but the hill's own surface, laid over the step behind a
+    /// crest: it has no layer, beds or weathering of its own, and follows the
+    /// rock it lies behind.
+    pub ground: bool,
 }
 
 /// Metres from the water a cliff keeps clear of: the channel's banks and
@@ -375,18 +379,19 @@ pub fn cliffs(
                     [a[0] + c * sx as f32, a[1] + r * sz as f32]
                 })
                 .collect();
-            if let Some(face) = face(
-                lattice,
-                &before,
-                field,
-                &mut aprons,
-                &mut walls,
-                owned,
-                &xz,
-                p,
-                id as u64,
-            ) {
-                out.push(face);
+            for xz in parted(lattice, &before, &xz, p.step, tan) {
+                let faces = face(
+                    lattice,
+                    &before,
+                    field,
+                    &mut aprons,
+                    &mut walls,
+                    owned,
+                    xz,
+                    p,
+                    id as u64,
+                );
+                out.extend(faces.into_iter().flatten());
             }
         }
     }
@@ -661,6 +666,12 @@ impl Beds {
         }
         Beds { beds, first }
     }
+
+    /// The bed that lies at height `y` in the pile, or the nearest.
+    fn at(&self, y: f32) -> i32 {
+        let above = self.beds.partition_point(|b| b.0 <= y);
+        (self.first + above.max(1) as i64 - 1) as i32
+    }
 }
 
 /// The contours of `f` at `level` through the cells `near` admits, as
@@ -757,10 +768,75 @@ fn contours(
     lines
 }
 
+/// The stretches of the traced line `xz` that are each one scarp. Where it runs
+/// up one side of a gully and back down the other, over a floor that falls more
+/// gently than a cliff (`tan`), one ends and another begins: a wall right
+/// through would dam the gully, and show whoever stands above it its back.
+fn parted<'a>(
+    lattice: &Lattice,
+    ground: &Field<f32>,
+    xz: &'a [[f32; 2]],
+    step: f32,
+    tan: f32,
+) -> Vec<&'a [[f32; 2]]> {
+    // How steep the ground is from a sample before a place to one past it, as
+    // the bands read it: a floor may be no wider than the crease between two.
+    let cell = lattice.spacing.map(|s| s as f32);
+    let on_ground = |q: Vec2| crate::ground::value(lattice, ground, f64::from(q.x), f64::from(q.y));
+    let steep = |q: Vec2| {
+        let over = |to: Vec2| {
+            let rise = on_ground(q + to)?.height - on_ground(q - to)?.height;
+            Some(rise / (2.0 * to.length()))
+        };
+        Some(
+            Vec2::new(
+                over(Vec2::new(cell[0], 0.0))?,
+                over(Vec2::new(0.0, cell[1]))?,
+            )
+            .length(),
+        )
+    };
+    // Places along the line, closer than a gully's floor is wide: where, the
+    // way the ground falls, how steeply, and after which point.
+    let apart = 0.125 * step;
+    let mut on: Vec<(Vec2, Vec2, f32, usize)> = Vec::new();
+    for (k, ends) in xz.windows(2).enumerate() {
+        let [a, b] = [0, 1].map(|n| Vec2::from(ends[n]));
+        let cuts = (a.distance(b) / apart).ceil().max(1.0);
+        for i in 0..cuts as usize {
+            let q = a.lerp(b, i as f32 / cuts);
+            let rise: Vec2 = on_ground(q).map_or(Vec2::ZERO, |at| at.slope.into());
+            let steep = steep(q).unwrap_or(f32::MAX);
+            on.push((q, -rise.normalize_or_zero(), steep, k));
+        }
+    }
+    let side = (step / apart) as usize;
+    let mut out = Vec::new();
+    let (mut from, mut k) = (0, side);
+    while k + side < on.len() {
+        let (a, b) = (&on[k - side], &on[k + side]);
+        // Both sides fall towards each other.
+        let facing = a.1.dot(b.1) < 0.0 && (b.0 - a.0).dot(b.1 - a.1) < 0.0;
+        let floor = (k - side..=k + side).min_by(|&a, &b| on[a].2.total_cmp(&on[b].2));
+        match floor.filter(|&f| facing && on[f].2 < tan) {
+            Some(floor) => {
+                let at = on[floor].3;
+                out.push(&xz[from..=at]);
+                from = at;
+                k = floor + 2 * side;
+            }
+            None => k += 1,
+        }
+    }
+    out.push(&xz[from..]);
+    out
+}
+
 /// One scarp along the traced line `xz` (world metres), or `None` where it
 /// is too short or nowhere a cliff: cuts and fills `field` (the ground as
-/// it stands) under it and returns its face. `before` is the ground the
-/// bands were found on, which the stations walk.
+/// it stands) under it and returns its rock, and the ground laid over the step
+/// behind it. `before` is the ground the bands were found on, which the
+/// stations walk.
 #[allow(clippy::too_many_arguments)]
 fn face(
     lattice: &Lattice,
@@ -772,7 +848,7 @@ fn face(
     xz: &[[f32; 2]],
     p: &Cliffs,
     salt: u64,
-) -> Option<CliffMesh> {
+) -> Option<Vec<CliffMesh>> {
     let dist = |a: [f32; 2], b: [f32; 2]| {
         ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])).sqrt()
     };
@@ -1390,7 +1466,57 @@ fn face(
     for [s, y] in &mut m.uvs {
         *y += arm.sunk(*s);
     }
-    Some(m)
+    let beds = Beds::new(p, pile[0], pile[1]);
+    let of = |s: f32, y: f32| beds.at(y + bend_at(s) + arm.sunk(s));
+    Some(turfed(m, rest.wall, steep, of))
+}
+
+/// The face `m` as its rock and the ground laid over the step behind it: past
+/// its `wall` (indices), each strip that runs back to the hill lying flatter
+/// than a cliff does (`steep`, its normal's height). What drops there is rock,
+/// a side of the same beds: the one `bed` says a height along the strike is of.
+fn turfed(
+    mut m: CliffMesh,
+    wall: usize,
+    steep: f32,
+    bed: impl Fn(f32, f32) -> i32,
+) -> Vec<CliffMesh> {
+    let (mut rock, mut turf) = (m.indices[..wall].to_vec(), Vec::new());
+    for strip in m.indices[wall..].chunks(3 * blocks::COVER) {
+        let lies = face_normal(&m, &strip[..3]).normalize_or_zero().y >= steep;
+        if lies { &mut turf } else { &mut rock }.extend(strip);
+    }
+    for &v in &rock[wall..] {
+        let v = v as usize;
+        m.beds[v] = bed(m.uvs[v][0], m.positions[v][1]);
+    }
+    let of = |indices: Vec<u32>, ground: bool| {
+        let mut to = vec![u32::MAX; m.positions.len()];
+        let mut out = CliffMesh {
+            layer: m.layer,
+            bed: m.bed,
+            ground,
+            ..CliffMesh::default()
+        };
+        for v in indices {
+            let at = &mut to[v as usize];
+            if *at == u32::MAX {
+                *at = out.positions.len() as u32;
+                let v = v as usize;
+                out.positions.push(m.positions[v]);
+                out.normals.push(m.normals[v]);
+                out.uvs.push(m.uvs[v]);
+                out.beds.push(m.beds[v]);
+            }
+            out.indices.push(*at);
+        }
+        out
+    };
+    let mut out = vec![of(rock, false)];
+    if !turf.is_empty() {
+        out.push(of(turf, true));
+    }
+    out
 }
 
 fn face_normal(m: &CliffMesh, t: &[u32]) -> og_core::glam::Vec3 {

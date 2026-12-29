@@ -136,6 +136,9 @@ pub enum Strata {
     Bands(f32),
     /// Its vertices carry what multiplies it, in their tangents' xyz.
     Tinted,
+    /// It has no rock: it is the hill's own surface, all of it drawn as the
+    /// ground is, with what grows there.
+    Ground,
 }
 
 /// How a stamp's weathering looks: what the rock's colour is multiplied by
@@ -356,9 +359,12 @@ impl StampGpu {
             params: [
                 s.blend.max(0.0),
                 terrain.y_axis.truncate().length(),
-                s.layer.map_or(0.0, |l| l as f32 + 1.0),
                 match s.strata {
-                    Strata::None => 0.0,
+                    Strata::Ground => -1.0,
+                    _ => s.layer.map_or(0.0, |l| l as f32 + 1.0),
+                },
+                match s.strata {
+                    Strata::None | Strata::Ground => 0.0,
                     Strata::Bands(metres) => metres.max(0.0),
                     Strata::Tinted => -1.0,
                 },

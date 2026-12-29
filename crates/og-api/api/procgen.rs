@@ -2840,11 +2840,11 @@ pub struct CliffAging {
     pub moss: Color,
 }
 
-/// One bedded rock face, in metres from the terrain's negative x,z corner.
+/// One bedded rock face, in metres from the terrain's negative x,z corner, or the hill's own ground laid over the step behind its crest.
 pub struct BasinCliff {
-    /// Layer and bed spacing used by the cliff generator.
+    /// The terrain layer its rock is drawn with; null: the layers' rules decide.
     pub layer: Option<u32>,
-    /// Mean bed spacing in metres.
+    /// Mean bed spacing in metres. 0 without a layer: it is the hill's ground, drawn as the terrain is, with what grows there.
     pub bed: f32,
     /// How high each face stands in metres where the mesh holds many, one above another up a hill, as a cliffs stage's `ledges` do. Over a quarter of it, 0.6 m at most, a face's foot takes the look of the ground. Absent: the mesh is one face, as high as it is.
     #[og::optional]

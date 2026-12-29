@@ -764,8 +764,9 @@ test("bedded faces keep their layer, indexed normals and UVs separate from the h
   expect(b.apron!.every(v => v >= 0 && v <= 1)).toBe(true);
   expect(must(og.procgen.basin({ columns, rows, size, stages: [{ kind: "thermal", iterations: 2 }] }, heights)).apron).toBeNull();
   expect(b.cliffs.length).toBeGreaterThan(0);
-  for (const {layer, mesh} of b.cliffs) {
-    expect(layer).toBe(2);
+  for (const {layer, bed, mesh} of b.cliffs) {
+    // What has no beds is the hill's own ground behind a crest.
+    expect(layer).toBe(bed > 0 ? 2 : null);
     expect(mesh.indices.every(i => 3*i < mesh.positions.length)).toBe(true);
     expect(mesh.normals.length).toBe(mesh.positions.length);
     expect(mesh.uvs.length*3).toBe(mesh.positions.length*2);
@@ -777,7 +778,7 @@ test("bedded faces keep their layer, indexed normals and UVs separate from the h
 
 test("a cliff ages only where its stage says, by what its climate gives it", () => {
   const faces = (weathering?: object) =>
-    must(og.procgen.basin({ columns, rows, size, stages: [{ kind: "cliffs", slope: 42, height: 3, ...(weathering && { weathering }) }] }, heights)).cliffs;
+    must(og.procgen.basin({ columns, rows, size, stages: [{ kind: "cliffs", slope: 42, height: 3, ...(weathering && { weathering }) }] }, heights)).cliffs.filter(c => c.bed > 0);
   const plain = faces();
   expect(plain.length).toBeGreaterThan(0);
   expect(plain.every(c => c.aging === undefined)).toBe(true);
@@ -805,7 +806,8 @@ test("each bed of a cliff is of one of its rocks, wherever its dip takes it", ()
   const [red, blue] = [{ color: { r: 1, g: 0, b: 0 }, share: 2 }, { color: { r: 0, g: 0, b: 1 } }];
   const faces = (rocks?: object[]) => og.procgen.basin({ columns, rows, size, strata: { thickness: 1.6, dip: 12, azimuth: 90 },
     stages: [{ kind: "cliffs", slope: 42, height: 3, disorder: 0, ...(rocks && { rocks }) }] }, heights);
-  const plain = must(faces()).cliffs, tinted = must(faces([red, blue])).cliffs;
+  const rock = (rocks?: object[]) => must(faces(rocks)).cliffs.filter(c => c.bed > 0);
+  const plain = rock(), tinted = rock([red, blue]);
   expect(plain.every(c => c.tint === undefined)).toBe(true);
   // How far the rock is one at one height, in the pile and in the world.
   const alike = (height: (c: typeof plain[number], i: number) => number) => {
@@ -833,7 +835,7 @@ test("each bed of a cliff is of one of its rocks, wherever its dip takes it", ()
   const [pile, level] = [alike((c, i) => c.mesh.uvs[2 * i + 1]!), alike((c, i) => c.mesh.positions[3 * i + 1]!)];
   expect(pile).toBeGreaterThan(0.85);
   expect(pile).toBeGreaterThan(level + 0.05);
-  expect(must(faces([red, { ...blue, share: 0 }])).cliffs.every(c => c.tint!.every((v, i) => (v > 0) === (i % 3 === 0)))).toBe(true);
+  expect(rock([red, { ...blue, share: 0 }]).every(c => c.tint!.every((v, i) => (v > 0) === (i % 3 === 0)))).toBe(true);
   for (const rocks of [[], [{ share: 0 }], [{ color: { r: 2.5, g: 1, b: 1 } }]]) expect(faces(rocks).ok).toBe(false);
 });
 

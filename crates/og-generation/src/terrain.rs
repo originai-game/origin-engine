@@ -1113,7 +1113,9 @@ pub fn age_cliffs(
     faces: &mut [og_worldgen::cliffs::CliffMesh],
 ) -> Result<(), String> {
     use og_worldgen::cliffs::ageing::{Ageing, age};
-    let aged = og_lanes::map(og_lanes::Site::Worldgen, faces, 1, |m| {
+    let each: Vec<usize> = (0..faces.len()).collect();
+    let aged = og_lanes::map(og_lanes::Site::Worldgen, &each, 1, |&k| {
+        let m = &faces[k];
         let Some(w) = weathered(d, m.stage) else {
             return Ok(Vec::new());
         };
@@ -1139,6 +1141,7 @@ pub fn age_cliffs(
         }
         age(
             m,
+            faces.get(k + 1).filter(|g| g.ground),
             &Ageing {
                 seep: w.seep,
                 weathering: og_worldgen::weathering::Weathering {
