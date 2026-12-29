@@ -499,6 +499,11 @@ pub struct MaterialStyle {
     #[og::max(4)]
     #[og::tunable]
     pub toonSoftness: f32,
+    /// How softly the built-in bands run into each other, in the cosine of the light's angle either side of an edge: 0 cel shading's clean steps, 0.2 a brush's two or three tones without a line between them.
+    #[og::min(0)]
+    #[og::max(0.5)]
+    #[og::tunable]
+    pub toonBlend: f32,
     #[og::group("Outline placement")]
     /// Where outlines lie against an object's silhouette: inside (the zero value, its own edge pixels), outside (round it, at any width, anti-aliased) or both. Creases between objects stay inside.
     pub outlinePlace: OutlinePlace,
