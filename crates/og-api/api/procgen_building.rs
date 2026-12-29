@@ -329,7 +329,7 @@ pub struct BuildingFacadePart {
     pub opening: Option<u32>,
 }
 
-/// A facade: its parts along a wall, left to right seen from outside.
+/// A facade: its parts along a wall, left to right seen from outside. A ground floor door (an opening with `sill` 0) that would have the next wall across its way in, near an acute corner, changes places with the parts beside it until there are 1.4 m of floor behind it; a building with no such place is an error, and a plot or lot it was for goes to another rule or stays empty.
 pub struct BuildingFacade {
     /// Its parts.
     pub parts: List<BuildingFacadePart>,
