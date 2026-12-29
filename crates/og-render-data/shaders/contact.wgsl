@@ -127,7 +127,7 @@ fn cs_contact(@builtin(workgroup_id) group_id: vec3<u32>, @builtin(local_invocat
   let contrast = params.z;
   // At most the depths read past the thread's own (every thread's first
   // sample is the next pixel's).
-  let samples = i32(params.w);
+  var samples = i32(params.w);
   let light = dispatch.light;
   let direction = -light.w;
   // ComputeWavefrontExtents: the run's first pixel, its distance from the
@@ -224,6 +224,15 @@ fn cs_contact(@builtin(workgroup_id) group_id: vec3<u32>, @builtin(local_invocat
   let depth_scale = min(sample_distance[0] + direction, 1.0 / thickness) * sample_distance[0] / start_depth;
   let start = (start_depth - light.z) / sample_distance[0] * depth_scale + 1.0;
   let first = i32(tid) + 1;
+  // Supplement the local shadow map at the receiver. Near the emitter
+  // the screen depth includes the lamp's own housing, even when it casts
+  // no shadow. Stop at the projected midpoint of the segment, preserving
+  // the hard contact and its fade. A light behind the eye has no screen
+  // endpoint to run into, and the sun's rays have no midpoint.
+  if (dispatch.index != 3u && reverse) {
+    let midpoint = select(start_depth / (start_depth + light.z), 0.5, fxp.cam.y > 0.5);
+    samples = clamp(i32(midpoint * pixel_distance), CONTACT_HARD_SAMPLES + CONTACT_FADE_SAMPLES, samples);
+  }
   var hard = 1.0;
   var shadow = vec4<f32>(1.0);
   for (var k = 0; k < CONTACT_HARD_SAMPLES; k++) {
