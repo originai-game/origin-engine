@@ -2,7 +2,7 @@
 
 /// What a prop is. It faces +z, stands on y = 0 about its footprint's middle, and what hangs (pendant, chandelier) hangs down from y = 0. The usual width × height × depth of each is given; PropDesc.size sets another.
 #[og::aliases(
-    "furniture, props, tavern furniture, shop fittings, household objects, street furniture, warehouse goods"
+    "furniture, props, tavern furniture, shop fittings, household objects, street furniture, warehouse goods, vehicles, car body"
 )]
 pub enum PropKind {
     /// 1.6 × 0.75 × 0.85 m: dining, trestle, round, a side table by its size.
@@ -116,6 +116,14 @@ pub enum PropKind {
     trough,
     /// 2.6 m high, standing upright.
     ladder,
+    /// 1.8 × 1.45 × 4.6 m: a car with four doors and a boot, its bonnet at +z.
+    sedan,
+    /// 1.75 × 1.49 × 4 m: a car with a tailgate, of two or four doors.
+    hatchback,
+    /// 1.95 × 2.1 × 5.1 m: a delivery van, or a bus with windows all along.
+    van,
+    /// 2.1 × 2.6 × 6.4 m: a cab before a box or an open bed.
+    truck,
 }
 
 /// The way a prop is put together: what its members, joints, fittings and stuffs are unless they are given.
@@ -193,12 +201,16 @@ pub enum PropStuff {
     paper,
     /// What shines: a flame, a bulb; takes a colour.
     light,
+    /// Sprayed and lacquered metal, as StandardMaterialDesc.carPaint; takes a colour.
+    coachwork,
+    /// Dark glass; takes a colour.
+    tinted,
 }
 
 /// One slot's stuff and colour.
 #[og::desc]
 pub struct PropFinish {
-    /// Which: main (what it is mostly of), trim (a top, a frame, mouldings), metal (hinges, handles, hoops), soft (cushions, shades, awnings), glass, glow (what shines), goods (what it holds), face (a sign's or notice's picture), inside (a firebox), rubber.
+    /// Which: main (what it is mostly of), trim (a top, a frame, mouldings), metal (hinges, handles, hoops), soft (cushions, shades, awnings), glass, glow (what shines), goods (what it holds), face (a sign's or notice's picture), inside (a firebox), rubber, wheel (a vehicle's). A vehicle is main (its body: the colour is the paint's, lamps and trim keep theirs), glass and wheel.
     pub slot: String,
     /// What it is of; null: as the make has it.
     pub stuff: Option<PropStuff>,
@@ -366,7 +378,7 @@ pub enum PropGoods {
     produce,
 }
 
-/// A piece of furniture or street furniture by a few numbers. Only `kind` is needed: what is left out follows the make and the seed.
+/// A piece of furniture, street furniture or a road vehicle by a few numbers. Only `kind` is needed: what is left out follows the make and the seed.
 #[og::desc]
 pub struct PropDesc {
     /// What it is.
@@ -464,6 +476,8 @@ pub struct PropSurface {
     pub metalness: f32,
     /// Below 1 it is seen through.
     pub opacity: f32,
+    /// Its lacquer, as StandardMaterialDesc.carPaint.
+    pub carPaint: f32,
     /// Linear light it gives off, in color's units.
     pub emissive: Color,
 }
@@ -481,6 +495,21 @@ pub struct PropMove {
     pub axis: Vector3,
     /// How far, wide open.
     pub reach: f64,
+    /// -1, or the index of the move whose parts are its own too, about its own pivot: three wheels of a car are its first one again.
+    pub like: i32,
+}
+
+/// What a vehicle stands on, for og.Vehicle: four wheels evenly about its middle.
+pub struct PropWheels {
+    /// From axle to axle: Vehicle.wheelBase.
+    #[og::unit(m)]
+    pub wheelBase: f64,
+    /// Between the wheels of a pair: Vehicle.track.
+    #[og::unit(m)]
+    pub track: f64,
+    /// Vehicle.wheelRadius.
+    #[og::unit(m)]
+    pub radius: f64,
 }
 
 /// What a PropSpot is for.
@@ -586,11 +615,47 @@ pub struct PropResult {
     /// Metres before it that its doors, drawers and who uses it need.
     #[og::unit(m)]
     pub front: f64,
+    /// A vehicle's; null of all else.
+    pub wheels: Option<PropWheels>,
 }
 
-/// Make a piece of furniture or street furniture from a few numbers: its surfaces by material, what opens, where one sits, holds and puts things, its colliders and lights. `file.model`'s item `prop` cooks the same PropDesc to a textured model with levels of detail; call this with that desc, at authoring time or in the game, for the rest: `const bed = og.procgen.prop({ kind: "bed" })`, then `{ pieces: [{ kind: 0 }], width: bed.width, depth: bed.depth, height: bed.height, front: bed.front, up: bed.up }` in a BuildingDesc's furnishing. The same desc gives the same prop on every host.
+/// Make a piece of furniture, street furniture or a road vehicle from a few numbers: its surfaces by material, what opens, where one sits, holds and puts things, its colliders and lights. `file.model`'s item `prop` cooks the same PropDesc to a textured model with levels of detail; call this with that desc, at authoring time or in the game, for the rest: `const bed = og.procgen.prop({ kind: "bed" })`, then `{ pieces: [{ kind: 0 }], width: bed.width, depth: bed.depth, height: bed.height, front: bed.front, up: bed.up }` in a BuildingDesc's furnishing. The same desc gives the same prop on every host.
+/// A vehicle to drive is two models of one desc, its body (`piece: "still"`) and one wheel (`piece: "wheel-front-left"`) four times; `file.model` without `piece` is the whole car, for one that is parked. Its front is +z and its place is on the road under its middle, so its `depth` and `width` are og.Driver's `length` and `width`:
+#[doc = r#"```ts
+import { defineSystem, og, type Entity, type Quaternion, type Vector3, type World } from "@origingame/engine";
+
+function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
+  if (!r.ok) throw Error(r.reason);
+  return r.value;
+}
+
+// The desc of the models content/models/sedan-body.ts and sedan-wheel.ts, which add their `piece`.
+const sedan = { kind: "sedan", make: "modern", seed: 4 } as const;
+
+export function spawnSedan(world: World, name: string, position: Vector3, quaternion: Quaternion): Entity {
+  const made = must(og.procgen.prop(sedan)), wheels = made.wheels!;
+  const car = must(world.spawn({ name, position, quaternion }));
+  must(world.insert(car, og.RigidBody, { mass: 1400 }));
+  for (const c of made.colliders) {
+    must(world.insert(must(world.spawn({ parent: car })), og.Collider, { shape: c.shape, size: c.size, offset: c.offset, quaternion: c.quaternion }));
+  }
+  // Four springs under its own weight give by 9.81 / (4 * stiffness): it then stands with its place on the road.
+  const suspensionRest = 0.35, suspensionStiffness = 30;
+  const mountHeight = -(wheels.radius + suspensionRest - 9.81 / (4 * suspensionStiffness));
+  must(world.insert(car, og.Vehicle, { wheelBase: wheels.wheelBase, track: wheels.track, wheelRadius: wheels.radius, suspensionRest, suspensionStiffness, mountHeight }));
+  must(world.instantiate(must(og.load.gltf(world, "base/models/sedan-body")), { parent: car }));
+  for (let i = 0; i < 4; i++) must(world.instantiate(must(og.load.gltf(world, "base/models/sedan-wheel")), { name: `${name}/wheel/${i}` }));
+  return car;
+}
+
+export const Wheels = defineSystem("Wheels", { reads: [og.Vehicle], writes: [og.Transform], phase: "late" }, (_q, _time, world) => {
+  const wheels = og.physics.vehicleWheels(world, world.find("car")!);
+  if (!wheels.ok) return; // before the car's first step
+  wheels.value.forEach((w, i) => must(world.set(world.find(`car/wheel/${i}`)!, og.Transform, { position: w.position, quaternion: w.quaternion })));
+});
+```"#]
 #[og::aliases(
-    "procedural furniture, furniture generator, prop generator, parametric furniture, table, chair, bed, cabinet, shelf, barrel, crate, chest, lamp, stove, street lamp, park bench, market stall, fence, well, cart, mailbox, trash can, seat position, socket, interaction point, open drawer"
+    "procedural furniture, furniture generator, prop generator, parametric furniture, table, chair, bed, cabinet, shelf, barrel, crate, chest, lamp, stove, street lamp, park bench, market stall, fence, well, cart, mailbox, trash can, car body, sedan, van, truck, pickup, lorry, bus, vehicle generator, seat position, socket, interaction point, open drawer"
 )]
 #[og::returns(
     "Refused for a number out of its range, a finish of a slot the prop has not (the slots it has are named), or a bay without cells."
