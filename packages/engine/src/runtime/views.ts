@@ -48,6 +48,10 @@ function layoutOf(component: Token): { names: string[]; kinds: ColumnSpec[] } {
  * while a column stays put, so the same object is handed back with them:
  * a system's views cost no allocation from one tick to the next. The object
  * is plain data; the ArchetypeView is what refuses stale use.
+ *
+ * A column that moved leaves its old arrays detached, of length 0. Kept here
+ * they would grow old, and only a full collection, the longest pause there
+ * is, could free them: each new view drops them.
  */
 const views = new WeakMap<Token, Array<{ arrays: ColumnArray[]; view: Record<string, ColumnArray> }>>();
 
@@ -59,6 +63,7 @@ function viewOf(component: Token, names: string[], arrays: ColumnArray[]): Recor
   }
   const view: Record<string, ColumnArray> = {};
   for (let i = 0; i < names.length; i++) view[names[i]!] = arrays[i]!;
+  for (let i = list.length; i-- > 0; ) if (list[i]!.arrays.some((a) => a.length === 0)) list.splice(i, 1);
   if (list.length >= 64) list.shift();
   list.push({ arrays, view });
   return view;
