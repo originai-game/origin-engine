@@ -341,7 +341,7 @@ pub struct EncounterPacing {
     /// Written: how long the last rest was, until the stress has been below `restAt`.
     #[og::readonly]
     #[og::unit(ticks)]
-    pub rested: u32,
+    pub restedTicks: u32,
     /// Written: kills a second.
     #[og::readonly]
     pub kills: f32,
@@ -368,7 +368,7 @@ pub struct EncounterMember {
     /// Written: moving ticks it has seeked without moving from there.
     #[og::unit(ticks)]
     #[og::readonly]
-    pub still: u32,
+    pub stillTicks: u32,
 }
 
 /// One of the players encounters are for, on an entity with an og.Transform and an og.Health: enemies come out of its sight, its state paces them, and goals count who stands where.
@@ -491,7 +491,7 @@ pub struct Goal {
     /// Written: moving ticks since it began to count.
     #[og::unit(ticks)]
     #[og::readonly]
-    pub elapsed: u32,
+    pub elapsedTicks: u32,
     /// Written: how many had fallen when it began to count.
     #[og::readonly]
     pub base: u32,
@@ -557,7 +557,7 @@ pub struct Respawn {
     /// Written: moving ticks it has been down.
     #[og::unit(ticks)]
     #[og::readonly]
-    pub down: u32,
+    pub downTicks: u32,
     /// Written: it is dead and has no life left.
     #[og::readonly]
     pub out: bool,
