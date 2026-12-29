@@ -648,7 +648,7 @@ pub(crate) struct CrowdPlay {
     pub looping: bool,
     pub rate: f32,
     pub variation: f32,
-    own: Individual,
+    pub own: Individual,
     /// The makeup it is dealt from and what it was dealt; `skeleton` and
     /// `clip` are then its body's.
     pub made: Option<(u64, Arc<Makeup>, Dealt)>,

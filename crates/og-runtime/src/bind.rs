@@ -36,6 +36,7 @@ pub(crate) mod terrain;
 pub(crate) mod terrain_stream;
 pub(crate) mod terrain_water;
 pub(crate) mod timeline;
+pub(crate) mod town;
 pub(crate) mod traffic;
 pub(crate) mod vfx;
 pub(crate) mod video;
@@ -181,6 +182,7 @@ pub mod exports {
         og_path_nearest, og_path_sample, og_path_sample_many, og_timeline_captions,
         og_timeline_info, og_timeline_pause, og_timeline_play, og_timeline_seek, og_timeline_stop,
     };
+    pub use super::town::{og_town_close, og_town_open, og_town_residents};
     pub use super::traffic::{og_traffic_destroy, og_traffic_roads, og_traffic_starts};
     pub use super::vfx::{og_load_vfx, og_vfx_info, og_vfx_select, og_vfx_spawn};
     pub use super::video::{
