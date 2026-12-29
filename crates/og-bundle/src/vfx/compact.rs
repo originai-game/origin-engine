@@ -427,6 +427,7 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             fade,
             color,
             emissive,
+            exposure_weight,
             roughness,
             metallic,
             wet,
@@ -457,6 +458,9 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             }
             if *emissive != [0.0; 3] {
                 n.insert("emissive".into(), json_vec3(*emissive));
+            }
+            if *exposure_weight != 0.0 {
+                n.insert("exposureWeight".into(), json_num(*exposure_weight));
             }
             if *roughness >= 0.0 {
                 n.insert("roughness".into(), json_num(*roughness));
@@ -1059,6 +1063,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                 fade: opt_f32(node, "fade", 0.0)?,
                 color: opt_vec4(node, "color", [1.0; 4])?,
                 emissive: opt_vec3(node, "emissive", [0.0; 3])?,
+                exposure_weight: opt_f32(node, "exposureWeight", 0.0)?,
                 roughness: opt_f32(node, "roughness", -1.0)?,
                 metallic: opt_f32(node, "metallic", -1.0)?,
                 wet: node.get("wet").and_then(Value::as_bool).unwrap_or(false),

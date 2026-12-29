@@ -437,6 +437,8 @@ pub enum VfxKind {
         fade: f32,
         color: [f32; 4],
         emissive: [f32; 3],
+        /// How far auto exposure scales `emissive` (`FxLook::Emissive`).
+        exposure_weight: f32,
         /// The surface's under it; negative keeps the surface's own.
         roughness: f32,
         metallic: f32,
