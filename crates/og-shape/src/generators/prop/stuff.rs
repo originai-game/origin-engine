@@ -28,6 +28,8 @@ pub const FACE: Slot = "face";
 pub const INSIDE: Slot = "inside";
 /// Tyres, hoses, soles.
 pub const RUBBER: Slot = "rubber";
+/// A vehicle's wheels, tyre and rim: white, coloured by its vertices.
+pub const WHEEL: Slot = "wheel";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stuff {
@@ -60,6 +62,8 @@ pub enum Stuff {
     Plastic,
     Paper,
     Light,
+    Coachwork,
+    Tinted,
 }
 
 /// A slot's stuff and its colour: for a stuff with one of its own (oak,
@@ -97,6 +101,22 @@ const DYES: [DVec3; 7] = [
     rgb(0.46, 0.43, 0.37),
 ];
 
+/// What cars are sprayed in: mostly greys, few bright.
+const COATS: [DVec3; 12] = [
+    rgb(0.68, 0.68, 0.66),
+    rgb(0.42, 0.43, 0.44),
+    rgb(0.14, 0.15, 0.16),
+    rgb(0.018, 0.018, 0.02),
+    rgb(0.025, 0.06, 0.17),
+    rgb(0.33, 0.018, 0.014),
+    rgb(0.10, 0.22, 0.33),
+    rgb(0.03, 0.09, 0.055),
+    rgb(0.45, 0.38, 0.27),
+    rgb(0.52, 0.25, 0.02),
+    rgb(0.24, 0.27, 0.25),
+    rgb(0.12, 0.02, 0.03),
+];
+
 impl Stuff {
     /// Whether its colour is given, not its own.
     pub fn takes_colour(self) -> bool {
@@ -114,6 +134,8 @@ impl Stuff {
                 | Plastic
                 | Paper
                 | Light
+                | Coachwork
+                | Tinted
         )
     }
 
@@ -147,6 +169,8 @@ impl Stuff {
             Stuff::Glass => m.pick(&[rgb(0.75, 0.82, 0.78), rgb(0.70, 0.78, 0.80)]),
             Stuff::Paper => rgb(0.66, 0.58, 0.43) * near,
             Stuff::Light => rgb(1.0, 0.72, 0.42),
+            Stuff::Coachwork => m.pick(&COATS) * k,
+            Stuff::Tinted => rgb(0.02, 0.026, 0.026),
             _ => near,
         }
     }

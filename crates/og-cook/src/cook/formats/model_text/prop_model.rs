@@ -12,6 +12,7 @@ use crate::cook::source_schemas::{desc::Desc, world::materials::Material, world:
 use og_api::wire::{PropDesc, SurfaceDesc};
 use og_generation::stuff_look;
 use og_shape::generators::prop::{self as shape, Made, stuff};
+use std::collections::btree_map::Entry;
 
 type Item = Desc<PropDesc, input::PropLook>;
 
@@ -112,8 +113,11 @@ pub(super) fn write(
             has.join(", ")
         ));
     }
+    // A move without parts of its own wears those of another.
+    let moves = made.moves.clone();
+    let parts_of = |i: usize| moves[i].like.unwrap_or(i);
     if let Some(of) = piece {
-        made.parts.retain(|p| p.on == of);
+        made.parts.retain(|p| p.on == of.map(parts_of));
     }
     let mut dresses = BTreeMap::new();
     for f in &made.finishes {
@@ -201,9 +205,23 @@ pub(super) fn write(
             .filter_map(|l| mesh(None, &label(name, l), DVec3::ZERO, l))
             .collect(),
     );
-    for (i, v) in made.moves.iter().enumerate() {
+    let mut own_meshes: BTreeMap<usize, (usize, Vec<usize>)> = BTreeMap::new();
+    for (i, v) in moves.iter().enumerate() {
+        if piece.is_some_and(|of| of != Some(i)) {
+            continue;
+        }
         let own = format!("{name}/{}", v.name);
-        if let Some(m) = mesh(Some(i), &own, v.pivot, 0) {
+        let of = parts_of(i);
+        if let Entry::Vacant(e) = own_meshes.entry(of) {
+            let pivot = moves[of].pivot;
+            if let Some(m) = mesh(Some(of), &own, pivot, 0) {
+                let coarse = (1..=LEVELS.len())
+                    .filter_map(|l| mesh(Some(of), &label(&own, l), pivot, l))
+                    .collect();
+                e.insert((m, coarse));
+            }
+        }
+        if let Some((m, coarse)) = own_meshes.get(&of) {
             // Alone it stands with its hinge at the model's origin.
             let position = if piece.is_some() {
                 DVec3::ZERO
@@ -217,13 +235,9 @@ pub(super) fn write(
                     ..Default::default()
                 },
             );
-            n["mesh"] = m.into();
+            n["mesh"] = (*m).into();
             children.push(n);
-            levels.push(
-                (1..=LEVELS.len())
-                    .filter_map(|l| mesh(Some(i), &label(&own, l), v.pivot, l))
-                    .collect(),
-            );
+            levels.push(coarse.clone());
         }
     }
     if look.lights.unwrap_or(true) && piece.flatten().is_none() && !made.lamps.is_empty() {
@@ -344,6 +358,7 @@ fn own(
         color: Some(color.to_array()),
         opacity: Some(l.opacity),
         clearcoat: Some(l.clearcoat * (1.0 - 0.6 * wear)),
+        car_paint: (l.car_paint > 0.0).then_some(l.car_paint),
         emissive: (l.glow > 0.0).then(|| (l.color * f.color).to_array()),
         emissive_intensity: (l.glow > 0.0).then_some(l.glow),
         ..Default::default()
