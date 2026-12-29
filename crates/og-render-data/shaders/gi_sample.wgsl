@@ -70,6 +70,13 @@ fn gi_entry(c: u32, region: bool, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> G
   return GiEntry(r0, r1, tile, biased, g, edge);
 }
 
+// A little light is very visible: a probe's weight with the tiny ones
+// crushed, keeping the curve continuous, before the trilinear weights.
+fn gi_crushed(weight: f32) -> f32 {
+  let crush = 0.2;
+  return select(weight, weight * weight * weight / (crush * crush), weight < crush);
+}
+
 // Entry `e`'s harmonics at `p` for normal `n`, with `visibility` the live
 // probes' distance test (Wicked's ddgi_sample_irradiance, the bias of
 // RTXGI's DDGIGetSurfaceBias, which the paper's section 5 describes; a
@@ -92,6 +99,7 @@ fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool) -> GiSam
   let base_wrap = (base - base_slot) / counts;
   let inv_range = 1.0 / (GI_DEPTH_RANGE * spacing);
   var total = 0.0;
+  var seen = 0.0;
   for (var i = 0u; i < 8u; i++) {
     let o = vec3<i32>(vec3<u32>(i, i >> 1u, i >> 2u) & vec3<u32>(1u));
     let w = base + o;
@@ -116,6 +124,7 @@ fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool) -> GiSam
     // One behind the surface's plane lights its other side: past an eighth
     // of a cell it only stands in where nothing in front is seen.
     weight *= clamp(1.0 + 8.0 * dot(probe - p, n) / spacing, 0.05, 1.0);
+    var sees = 1.0;
     if (tested) {
       // A texel straddling a window sees both the reveal and the room.
       // Fade on the near side over that spread rather than cutting a hard
@@ -126,15 +135,13 @@ fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool) -> GiSam
       let m = gi_moments_along(tile + flat, from_probe / max(dist, 1e-5));
       let deviation = sqrt(abs(m.y - m.x * m.x));
       let far = max(min(deviation, 0.1 * m.x), 1e-4);
-      weight *= 1.0 - smoothstep(-1.5 * deviation, far, dist * inv_range - m.x);
+      sees = 1.0 - smoothstep(-1.5 * deviation, far, dist * inv_range - m.x);
+      weight *= sees;
     }
+    let near = trilinear.x * trilinear.y * trilinear.z;
+    seen += gi_crushed(sees) * near;
     // Less than any probe that sees the point, however far behind.
-    weight = max(weight, 0.001);
-    // A little light is very visible: crush tiny weights, keeping the
-    // curve continuous, before the trilinear weights.
-    let crush = 0.2;
-    if (weight < crush) { weight *= weight * weight / (crush * crush); }
-    weight *= trilinear.x * trilinear.y * trilinear.z;
+    weight = gi_crushed(max(weight, 0.001)) * near;
     out.r += probe_data.v[at + GI_SH_AT] * weight;
     out.g += probe_data.v[at + GI_SH_AT + 1u] * weight;
     out.b += probe_data.v[at + GI_SH_AT + 2u] * weight;
@@ -143,9 +150,11 @@ fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool) -> GiSam
   if (total <= 1e-12) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
   // Eight hidden probes still sum to 2.5e-8 after crushing. Normalising
   // that to full strength lights the wall from outside. Fade an unsupported
-  // gather to black, keeping its coverage so the sky cannot fill it in.
-  let divisor = select(total, max(total, 0.0005), tested);
-  return GiSample(out.r / divisor, out.g / divisor, out.b / divisor, e.edge);
+  // gather to black, keeping its coverage so the sky cannot fill it in. (By
+  // what the probes see alone: a leaf turned to a wall has every probe that
+  // sees it behind its plane, and is lit by them.)
+  let support = select(1.0, min(seen / 0.0005, 1.0), tested) / total;
+  return GiSample(out.r * support, out.g * support, out.b * support, e.edge);
 }
 
 // The field's harmonics at `p` for `n` seen along `v`: a region holding p,
