@@ -666,8 +666,9 @@ fn geometry_author_contracts() {
         json!({"kind":"sweepGeometry", "desc":{"section":commands,"path":path,"scale":[{"t":0,"value":1},{"t":1,"value":2}]}}),
         json!({"kind":"csgGeometry", "desc":{"op":"subtract", "a":leaf, "b":leaf}}),
         json!({"kind":"mergeGeometries", "desc":{"parts":[leaf]}}),
+        json!({"kind":"sdfGeometry", "desc":{"code":"fn shape(p: vec3f) -> f32 { return length(p) - 1.0; }", "min":[-1.1,-1.1,-1.1], "max":[1.1,1.1,1.1]}}),
     ]);
-    assert_eq!(geometries.len(), 23);
+    assert_eq!(geometries.len(), 24);
     geometries.extend([
         json!({"kind":"bufferGeometry", "desc":{"positions":[0,0,0],"indices":[0,0,0]}}),
         json!({"kind":"polyhedronGeometry", "desc":{"vertices":[1,0,0],"indices":[0,0,0]}}),

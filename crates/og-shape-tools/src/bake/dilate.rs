@@ -4,7 +4,7 @@
 /// by layer `k`, `u32::MAX` never) and the layers' texels in increasing
 /// index. Layer `k` is the empty texels next (8-neighbours) to a texel of
 /// a lower layer; `limit` layers (0: until none is left).
-pub(crate) fn dilation(filled: &[bool], n: usize, limit: u32) -> (Vec<u32>, Vec<Vec<usize>>) {
+pub fn dilation(filled: &[bool], n: usize, limit: u32) -> (Vec<u32>, Vec<Vec<usize>>) {
     let mut level: Vec<u32> = filled
         .iter()
         .map(|&f| if f { 0 } else { u32::MAX })
@@ -46,7 +46,7 @@ pub(crate) fn neighbours(k: usize, n: usize) -> impl Iterator<Item = usize> {
 /// Fills an image's texels layer by layer, each the rounded mean of its
 /// neighbours of lower layers, channel by channel. Texel `y · n + x` is the
 /// image's row `n − 1 − y`.
-pub(crate) fn dilate(rgba: &mut [u8], n: usize, level: &[u32], layers: &[Vec<usize>]) {
+pub fn dilate(rgba: &mut [u8], n: usize, level: &[u32], layers: &[Vec<usize>]) {
     let px = |k: usize| ((n - 1 - k / n) * n + k % n) * 4;
     for (l, layer) in layers.iter().enumerate() {
         let l = l as u32 + 1;
