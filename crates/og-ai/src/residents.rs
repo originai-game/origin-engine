@@ -29,6 +29,8 @@ const REACH: f32 = 1.5;
 /// Seconds a talk lasts and the pause after it, the least and the most.
 const TALK: [f32; 2] = [8.0, 24.0];
 const PAUSE: [f32; 2] = [4.0, 14.0];
+/// Seconds one waits at a door nobody opens before giving up.
+const PATIENCE: f32 = 10.0;
 /// How much longer a way is than the straight line.
 const WINDING: f32 = 1.3;
 /// Hours either way that people differ from their timetable.
@@ -171,6 +173,8 @@ pub struct Person {
     pub sent: u32,
     /// Whom they stand and face.
     pub attending: Option<Vec3>,
+    /// Whether they stand before a shut door on their way.
+    pub barred: bool,
     pub position: Vec3,
     /// The entry of the timetable they follow ([`NONE`]: none yet).
     pub entry: u32,
@@ -183,6 +187,11 @@ pub struct Person {
     pub with: u32,
     /// The tick a talk, a pause or a fright is over.
     pub until: u32,
+    /// Ticks they have been barred, wearing off as they walk.
+    pub waited: u32,
+    /// The spot they gave up on for want of a way in ([`NONE`]: none), until
+    /// they set out anew.
+    pub refused: u32,
     /// Where they want to be, and which way to face once there or attending.
     pub goal: Option<Vec3>,
     pub face: Option<f32>,
@@ -200,6 +209,7 @@ impl Person {
             speed: 1.35,
             sent: NONE,
             attending: None,
+            barred: false,
             position,
             entry: NONE,
             why: Why::Routine,
@@ -208,6 +218,8 @@ impl Person {
             doing: Doing::Idle,
             with: NONE,
             until: 0,
+            waited: 0,
+            refused: NONE,
             goal: None,
             face: None,
             hurry: 1.0,
@@ -364,6 +376,13 @@ fn choose(town: &Town, places: &Places, p: &Person, dangers: &[Danger]) -> u32 {
     let safe = |s: &Spot| {
         (dangers.iter()).all(|d| flat(d.position).distance(flat(s.position)) > d.radius * 1.2)
     };
+    // Turned away at a door one goes home, and from there nowhere.
+    if p.refused != NONE && (p.why != Why::Sent || p.sent == p.refused) {
+        return known(p.home)
+            .filter(|h| *h != p.refused)
+            .filter(|h| p.why != Why::Danger || safe(&town.spots[*h as usize]))
+            .unwrap_or(NONE);
+    }
     // Another's bed or bench is no place to go.
     let open = |s: &Spot| s.kind != HOME && s.kind != WORK;
     let found = match p.why {
@@ -434,7 +453,21 @@ pub fn step(town: &Town, people: &mut [Person], dangers: &[Danger], now: &Now) {
         }
         // Set out again when the hour, the reason or the order is another.
         let moved = why == Why::Sent && p.spot != p.sent;
-        if due != p.entry || why != p.why || moved || p.doing == Doing::Idle {
+        p.waited = if p.barred {
+            p.waited + 1
+        } else {
+            p.waited.saturating_sub(1)
+        };
+        let tired = p.waited as f32 > PATIENCE * now.hz;
+        if due != p.entry || why != p.why {
+            p.refused = NONE;
+        } else if tired {
+            p.refused = p.spot;
+        }
+        if tired {
+            p.waited = 0;
+        }
+        if due != p.entry || why != p.why || moved || tired || p.doing == Doing::Idle {
             places.leave(p);
             if p.why == Why::Danger && why != Why::Danger {
                 p.until = 0;
@@ -847,6 +880,44 @@ mod tests {
         people[4].sent = NONE;
         live(&town, &mut people, &[], &at(12.9, 4));
         assert_eq!(people[4].why, Why::Routine);
+    }
+
+    /// Barred at work one goes home, barred there too one stands, and the
+    /// next hour one tries again. A door that opens in time is waited for.
+    #[test]
+    fn one_gives_up_at_a_door_nobody_opens() {
+        let town = town();
+        let mut people = settle(&town, 1, 3, &at(4.0, 0));
+        let (home, work) = (people[0].home, people[0].work);
+        let mut tick = 0;
+        let mut wait = |people: &mut [Person], hours: f64, seconds: f32, barred: bool| {
+            for _ in 0..(seconds * HZ) as u32 {
+                tick += 1;
+                people[0].barred = barred;
+                step(&town, people, &[], &at(hours, tick));
+            }
+            people[0].spot
+        };
+        assert_eq!(wait(&mut people, 9.5, 1.0, false), work);
+        assert_eq!(wait(&mut people, 9.5, 9.0, true), work);
+        assert_eq!(wait(&mut people, 9.5, 9.0, false), work);
+        assert_eq!(wait(&mut people, 9.5, 11.0, true), home);
+        assert_eq!(
+            wait(&mut people, 9.5, 60.0, false),
+            home,
+            "not back at once"
+        );
+        assert_eq!(wait(&mut people, 9.5, 11.0, true), NONE);
+        assert_eq!((people[0].doing, people[0].goal), (Doing::Idle, None));
+        assert_eq!(wait(&mut people, 9.5, 60.0, false), NONE);
+        // Sent somewhere else they go.
+        people[0].sent = 15;
+        assert_eq!(wait(&mut people, 9.5, 1.0, false), 15);
+        assert_eq!(wait(&mut people, 9.5, 11.0, true), home);
+        people[0].sent = 16;
+        assert_eq!(wait(&mut people, 9.5, 1.0, false), 16);
+        people[0].sent = NONE;
+        assert_eq!(wait(&mut people, 15.0, 1.0, false), work);
     }
 
     #[test]

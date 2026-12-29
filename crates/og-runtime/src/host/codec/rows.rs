@@ -305,6 +305,27 @@ impl<'a> RowMut<'a> {
         true
     }
 
+    /// Sets a list of handles; false past its capacity.
+    pub(crate) fn set_handles<K: Key + ?Sized>(&mut self, key: &K, v: &[u64]) -> bool {
+        let field = key
+            .index_in(self.layout)
+            .and_then(|(i, at)| Some((self.layout.fields.get(i)?, at)))
+            .filter(|(f, _)| f.ty.is_list() && f.kind.is_handle());
+        let Some((f, at)) = field else {
+            return false;
+        };
+        let lanes: Vec<[u8; 8]> = v.iter().map(|h| h.to_le_bytes()).collect();
+        let lanes: Vec<&[u8]> = lanes.iter().map(|l| &l[..]).collect();
+        let Ok(packed) = og_core::pack_list(f.ty, &lanes) else {
+            return false;
+        };
+        match self.bytes.get_mut(at..at + packed.len()) {
+            Some(b) => b.copy_from_slice(&packed),
+            None => return false,
+        }
+        true
+    }
+
     #[inline]
     pub fn set_vec2<K: Key + ?Sized>(&mut self, key: &K, v: [f32; 2]) -> bool {
         let Some((f, b)) = self.cell_mut(key) else {

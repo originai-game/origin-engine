@@ -296,3 +296,213 @@ fn one_near_a_player_is_the_same_person_as_far_away() {
     assert_eq!(t.hash(), hash);
     assert!(og_engine_destroy(t.engine));
 }
+
+/// A house of two rooms, one behind the other, and the street before it.
+const HOUSE: &str = "import {file} from '@origingame/engine/author';
+const spot=(id,kind,x,capacity,more={})=>({id,values:{kind,position:[x,0,0],capacity,...more}});
+const indoors={sheltered:true,building:'house',yaw:Math.PI/2};
+export default file.table({record:'og.Spot',rows:[
+ spot('bed','home',1.3,2,indoors),
+ spot('cellar','work',4.4,2,indoors),
+ spot('square','meet',-6,4),
+]});";
+
+/// Ways going in at a door could fail: they walk through the shut leaf, the
+/// first shuts it on the second or on a player, it stays open behind them or
+/// one that stood open is shut, they vanish while it still stands ajar, two
+/// from either side block each other, one held open by a player keeps its
+/// opener from the next, one whose entity is unloaded holds them up, they
+/// wait for ever at one they cannot open, or a world restored with someone in
+/// the doorway goes on another way.
+#[test]
+fn people_open_doors_go_in_and_shut_them() {
+    let root = super::temp::TempDir::new("town-door");
+    super::model_animation::turning_triangle(&root);
+    std::fs::write(root.join("content/spots.ts"), HOUSE).unwrap();
+    let cooked = og_cook::cook_project(&root, &Default::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    let t = town(&root, json!({ "enabled": true, "start": 10, "speed": 0 }));
+    let body = og_load_gltf(t.engine, "base/body".into(), None).unwrap();
+    let rig = og_load_animation(t.engine, "base/body".into()).unwrap();
+    const WALLS: [f32; 2] = [0.0, 2.6];
+    let wall = |x: f32| json!({ "min": place(Vec3::new(x - 0.1, 0.0, -4.0)), "max": place(Vec3::new(x + 0.1, 2.0, 4.0)) });
+    let floor = json!({ "min": place(Vec3::new(-10.0, 0.0, -4.0)),
+        "max": place(Vec3::new(8.0, 2.0, 4.0)), "agentRadius": 0.3, "blocked": WALLS.map(wall) });
+    let mesh = og_nav_build(t.engine, Some(&wire(floor))).unwrap().mesh as f64;
+    let doors = [0, 1].map(|i| {
+        let (x, id) = (WALLS[i], 3 + i as u32);
+        let link = json!({ "start": place(Vec3::X * (x - 0.65)),
+            "end": place(Vec3::X * (x + 0.65)), "kind": "door", "open": false });
+        assert!(og_nav_set_link(t.engine, mesh, id, Some(&wire(link))).unwrap());
+        let at = json!({ "position": place(Vec3::new(x, 0.0, -0.45)) });
+        let e = og_world_spawn(t.engine, Some(&wire(at))).unwrap() as f64;
+        t.insert(
+            e,
+            "og.Door",
+            json!({ "mesh": mesh, "link": id, "swing": 1.5 }),
+        );
+        e
+    });
+    let [front, inner] = doors;
+    let reaches = |opens: bool| {
+        let desc = json!({ "nav": mesh, "from": place(Vec3::X * -6.0), "to": place(Vec3::X * 4.4),
+            "opensDoors": opens });
+        og_nav_find_path(t.engine, Some(&wire(desc)))
+            .unwrap()
+            .complete
+    };
+    assert_eq!((reaches(false), reaches(true)), (false, true));
+
+    let row = |id: &str| og_table_row(t.engine, "base/spots".into(), id.into()).unwrap() as f64;
+    let [bed, cellar, square] = ["bed", "cellar", "square"].map(row);
+    let clip = rig.clips[0].clip;
+    let people = t.settle(0);
+    assert_eq!(people.len(), 2);
+    for (i, e) in people.iter().enumerate() {
+        t.insert(*e, "og.NavFilter", json!({ "opensDoors": true }));
+        t.insert(*e, "og.Model", json!({ "asset": body }));
+        let crowd = json!({ "skeleton": rig.skeleton, "seed": i + 1 });
+        t.insert(*e, "og.CrowdAnimation", crowd);
+        let look = json!({ "idle": clip, "walk": clip, "hiddenIndoors": true });
+        t.insert(*e, "og.ResidentLook", look);
+        t.set(*e, "og.NavAgent", json!({ "nav": mesh, "radius": 0.3 }));
+    }
+    let x = |e: f64| position(&t.get(e, "og.Transform")).x;
+    let leaf = |door: f64| {
+        let d = t.get(door, "og.Door");
+        (d["open"] == true, num(&d["ajar"]))
+    };
+    let shut = || doors.iter().all(|d| leaf(*d) == (false, 0.0));
+    // A tick, and what og.interact does for doors.
+    let tick = || {
+        let was: Vec<f32> = people.iter().map(|e| x(*e)).collect();
+        for (i, door) in doors.iter().enumerate() {
+            if t.has(*door, "og.Door") {
+                let (open, ajar) = leaf(*door);
+                og_nav_set_link_open(t.engine, mesh, 3 + i as u32, open).unwrap();
+                let to = if open { 1.0 } else { 0.0 };
+                let ajar = ajar + (to - ajar).clamp(-1.0 / 24.0, 1.0 / 24.0);
+                let ajar = if (ajar - to).abs() < 1e-3 { to } else { ajar };
+                t.set(*door, "og.Door", json!({ "ajar": ajar, "linkOpen": open }));
+            }
+        }
+        t.run(1);
+        for (e, was) in people.iter().zip(was) {
+            for (wall, door) in WALLS.iter().zip(doors) {
+                if (was > *wall) != (x(*e) > *wall) && t.has(door, "og.Door") {
+                    assert!(leaf(door).1 > 0.8, "through a leaf {} open", leaf(door).1);
+                }
+            }
+            if t.get(*e, "og.Model")["visible"] == false {
+                assert!(x(*e) > 0.8, "gone at {}", x(*e));
+                let own = t.get(*e, "og.Resident")["doors"].clone();
+                for door in own.as_array().unwrap() {
+                    let ajar = leaf(door.as_f64().unwrap()).1;
+                    assert!(ajar == 0.0, "gone with the door {ajar} open");
+                }
+            }
+        }
+    };
+    let until = |what: &str, most: u32, done: &dyn Fn() -> bool| {
+        let n = (0..most).find(|_| {
+            tick();
+            done()
+        });
+        assert!(n.is_some(), "never {what}");
+    };
+    let is_at = |e: f64, spot: f64| {
+        let r = t.get(e, "og.Resident");
+        (r["state"] == "there" || r["state"] == "talking") && r["spot"].as_f64() == Some(spot)
+    };
+    let all_at = |spot: f64| people.iter().all(|e| is_at(*e, spot));
+    let send = |e: f64, to: f64| t.set(e, "og.Resident", json!({ "sent": to }));
+    let send_all = |to: f64| people.iter().for_each(|e| send(*e, to));
+    let in_doorway = || people.iter().any(|e| x(*e).abs() < 0.3);
+
+    // Out of the house by both doors.
+    send_all(square);
+    until("on the square", 1200, &|| all_at(square));
+    assert!(shut(), "shut behind them");
+
+    // In again a step apart, a save taken with one in the doorway.
+    let nearer = usize::from(x(people[1]) > x(people[0]));
+    send(people[nearer], bed);
+    (0..30).for_each(|_| tick());
+    send(people[1 - nearer], bed);
+    until("in the doorway", 900, &in_doorway);
+    let save = og_world_snapshot(t.engine, None).unwrap();
+    let home = || {
+        let mut shuts = 0;
+        for _ in 0..400 {
+            let was = leaf(front).0;
+            tick();
+            shuts += u32::from(was && !leaf(front).0);
+        }
+        assert!(all_at(bed) && shut());
+        assert_eq!(shuts, 1, "held for the second");
+        let hidden = |e: &f64| t.get(*e, "og.Model")["visible"] == false;
+        assert!(people.iter().all(hidden));
+        t.hash()
+    };
+    let first = home();
+    og_world_restore(t.engine, save, None).unwrap();
+    assert_eq!(home(), first);
+
+    // One goes out as the other comes in.
+    send(people[0], square);
+    until("out", 900, &|| is_at(people[0], square));
+    (0..60).for_each(|_| tick());
+    // (Both before the door at once: the one inside sets out later.)
+    send(people[0], bed);
+    until("at the door", 900, &|| x(people[0]) > -1.4);
+    send(people[1], square);
+    until("past each other", 900, &|| {
+        is_at(people[0], bed) && is_at(people[1], square)
+    });
+    until("shut", 90, &shut);
+
+    // A player in the doorway keeps it open until they go, and its opener
+    // goes on through the next.
+    let player = t.player(Vec3::new(-6.0, 0.0, 3.0));
+    send_all(cellar);
+    until("in the doorway", 900, &in_doorway);
+    t.set(
+        player,
+        "og.Transform",
+        json!({ "position": place(Vec3::ZERO) }),
+    );
+    until("in the cellar", 1200, &|| all_at(cellar));
+    until("the inner one shut", 90, &|| leaf(inner) == (false, 0.0));
+    assert!(leaf(front).0, "not on the player");
+    t.set(
+        player,
+        "og.Transform",
+        json!({ "position": place(Vec3::Z * 3.0) }),
+    );
+    until("shut", 60, &shut);
+
+    // One that stood open stays so.
+    t.set(front, "og.Door", json!({ "open": true }));
+    send_all(square);
+    until("on the square", 1200, &|| all_at(square));
+    (0..60).for_each(|_| tick());
+    assert_eq!((leaf(front).0, leaf(inner).0), (true, false));
+
+    // One on a lever they wait at, and give up.
+    let lever = og_world_spawn(t.engine, None).unwrap() as f64;
+    t.insert(lever, "og.Toggle", json!({}));
+    t.set(front, "og.Door", json!({ "open": false, "toggle": lever }));
+    send_all(bed);
+    let refuses = |e: &f64| {
+        let r = t.get(*e, "og.Resident");
+        r["state"] == "idle" && r["refused"].as_f64() == Some(bed)
+    };
+    until("given up", 1500, &|| people.iter().all(refuses));
+    assert!(people.iter().all(|e| x(*e) < 0.0) && !leaf(front).0);
+
+    // One that is unloaded lets them through.
+    og_world_despawn(t.engine, front).unwrap();
+    send_all(cellar);
+    until("in the cellar", 1200, &|| all_at(cellar));
+    assert!(og_engine_destroy(t.engine));
+}
