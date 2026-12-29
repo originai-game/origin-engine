@@ -54,6 +54,7 @@ fn house() -> Building {
                 frame_depth: 0.05,
                 inset: 0.1,
                 fill: Fill::Glass,
+                leaf: Default::default(),
                 bars: [0, 0],
                 bar: 0.0,
                 sill: Some(sill),

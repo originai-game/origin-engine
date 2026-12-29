@@ -1,9 +1,10 @@
 //! A building's front door leads in, whatever corner its lot is cut to.
 
 use glam::DVec2;
+use og_shape::generators::Mesh;
 use og_shape::generators::building::{
-    Building, FacadePart, FacadeUse, Foundation, Ground, Level, OUTSIDE, Opening, Roof, RoofKind,
-    Sides, Size, Steps, Storey, build,
+    Building, Dressing, FacadePart, FacadeUse, Fill, Foundation, Ground, LeafMake, Level, OUTSIDE,
+    Opening, Roof, RoofKind, Sides, Size, Steps, Storey, build,
 };
 use og_shape::generators::layout::{GridDesc, LayoutDesc, LotsDesc, Region, StreetDesc, layout};
 
@@ -199,4 +200,87 @@ fn every_front_door_of_a_town_leads_in_whatever_its_seed() {
         }
     }
     assert!(houses > 1000 && corners > 100, "{houses} {corners}");
+}
+
+/// The leaf of a front door made as `make` says.
+fn leaf(make: LeafMake) -> og_shape::generators::building::Leaf {
+    let square = [[0.0, 0.0], [12.0, 0.0], [12.0, 9.0], [0.0, 9.0]].map(DVec2::from_array);
+    let mut house = house(&square, &[(Size::Fill, 1.0, true)]);
+    house.openings[0].dressing = Some(Dressing {
+        frame: 0.08,
+        frame_depth: 0.12,
+        inset: 0.05,
+        fill: Fill::Leaf,
+        leaf: make,
+        bars: [0, 0],
+        bar: 0.0,
+        sill: None,
+        lintel: None,
+        canopy: None,
+    });
+    let made = build(&house).unwrap();
+    made.doors.into_iter().find_map(|d| d.leaf).expect("a leaf")
+}
+
+/// What `m`'s triangles cover seen along z, those facing +z and those facing
+/// -z, and its bounds.
+fn seen(m: &Mesh) -> ([f64; 2], [[f64; 2]; 3]) {
+    let p = |i: u32| m.positions[i as usize].map(f64::from);
+    let mut faces = [0.0; 2];
+    for t in m.indices.chunks(3) {
+        let [a, b, c] = [p(t[0]), p(t[1]), p(t[2])];
+        let area = ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2.0;
+        faces[usize::from(area < 0.0)] += area.abs();
+        // Its normals are its winding's.
+        let n = f64::from(m.normals[t[0] as usize][2]);
+        assert!(area.abs() < 1e-7 || n * area > 0.0, "{area} {n}");
+    }
+    let across = |k: usize| {
+        (m.positions.iter().map(|p| f64::from(p[k])))
+            .fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], v| {
+                [lo.min(v), hi.max(v)]
+            })
+    };
+    (faces, [across(0), across(1), across(2)])
+}
+
+/// What turns, collides and is walked past is the leaf's own box, so its
+/// boards fill it and nothing but ironwork stands out.
+#[test]
+fn a_leaf_of_boards_shuts_its_doorway_and_only_its_ironwork_stands_out() {
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-5;
+    for make in [
+        LeafMake::default(),
+        LeafMake {
+            board: 0.0,
+            ledges: 0,
+            iron: false,
+        },
+        LeafMake {
+            board: 0.3,
+            ledges: 2,
+            iron: true,
+        },
+    ] {
+        let l = leaf(make);
+        let ([out, _], bounds) = seen(&l.mesh);
+        assert!(near(out, l.width * l.height), "{make:?}: a gap, {out}");
+        let half = l.thickness / 2.0;
+        for (got, want) in bounds
+            .iter()
+            .zip([[0.0, l.width], [0.0, l.height], [-half, half]])
+        {
+            assert!(
+                near(got[0], want[0]) && near(got[1], want[1]),
+                "{make:?}: {got:?}"
+            );
+        }
+        assert_eq!(make.iron, !l.iron.indices.is_empty());
+        if make.iron {
+            let (_, [x, y, z]) = seen(&l.iron);
+            assert!(x[0] >= -0.0121 && x[1] <= l.width, "{x:?}");
+            assert!(y[0] >= 0.0 && y[1] <= l.height, "{y:?}");
+            assert!(z[0] >= -half - 0.05 && z[1] <= half + 0.05, "{z:?}");
+        }
+    }
 }

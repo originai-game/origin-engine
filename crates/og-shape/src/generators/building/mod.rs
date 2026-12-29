@@ -62,6 +62,7 @@
 mod acc;
 mod chimney;
 mod furnish;
+mod leaf;
 mod ledge;
 pub mod modular;
 mod reach;
@@ -82,6 +83,7 @@ pub use self::chimney::Chimneys;
 pub use self::furnish::{
     Facing, Furnish, FurnishAt, Furniture, PATH, Satellite, Side, Unfit, Unplaced,
 };
+pub use self::leaf::LeafMake;
 use self::ledge::Ledge;
 pub use self::rooms::{Role, STORE};
 use self::stairs::{Flight, thick};
@@ -321,7 +323,8 @@ pub struct Door {
     pub leaf: Option<Leaf>,
 }
 
-/// A door leaf: its own mesh (label `leaf`) in its own frame, the hinge's
+/// A door leaf: its own meshes, its boards (label `leaf`) and its ironwork
+/// (`iron`, empty without any), in its own frame, the hinge's
 /// foot at the origin, +x across the doorway, +y up and +z out of its wall
 /// (out of the building, or toward its door's second room), placed at
 /// `position` turned `yaw` about +y. It is no part of the building's
@@ -334,6 +337,7 @@ pub struct Leaf {
     pub height: f64,
     pub thickness: f64,
     pub mesh: Mesh,
+    pub iron: Mesh,
 }
 
 impl Leaf {
@@ -345,6 +349,7 @@ impl Leaf {
             height: s.height,
             thickness: s.thickness,
             mesh: s.mesh,
+            iron: s.iron,
         }
     }
 }

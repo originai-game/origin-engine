@@ -26,7 +26,7 @@ use og_shape::generators::Mesh;
 use og_shape::generators::building::{self as b, Ground};
 use serde_json::json;
 
-use super::build::{Acc, Library, Look, add_mesh};
+use super::build::{Acc, Library, add_mesh};
 use super::*;
 use crate::cook::source_content::Graph;
 use crate::cook::source_schemas::procedural::{
@@ -583,8 +583,14 @@ impl<'a> Raiser<'a> {
         // names itself as the door's `mesh`), used through og.Interactable,
         // its box kinematic.
         for (j, (d, l)) in leaves(made).into_iter().enumerate() {
-            let look = self.library.draw("leaf", desc.seed, whose)?;
-            let model = self.leaf_model(&look, &l.mesh, depth)?;
+            let mut parts: Acc = BTreeMap::new();
+            for (label, mesh) in [("leaf", &l.mesh), ("iron", &l.iron)] {
+                if !mesh.indices.is_empty() {
+                    let look = self.library.draw(label, desc.seed, whose)?;
+                    add_mesh(&mut parts, &look, mesh, glam::DVec3::ZERO);
+                }
+            }
+            let model = self.leaf_model(&parts, depth)?;
             self.link += 1;
             let p = l.position - origin;
             children.push(json!({
@@ -617,13 +623,11 @@ impl<'a> Raiser<'a> {
         Ok((entity, top))
     }
 
-    /// The model of a leaf's mesh as `look` draws it: leaves alike (the
-    /// same mesh in its own frame, the same drawn look) share one.
-    fn leaf_model(&mut self, look: &Look, mesh: &Mesh, depth: usize) -> Result<String, String> {
-        let mut acc: Acc = BTreeMap::new();
-        add_mesh(&mut acc, look, mesh, glam::DVec3::ZERO);
+    /// The model of a leaf's drawn parts: leaves alike (the same meshes in
+    /// their own frame, the same drawn looks) share one.
+    fn leaf_model(&mut self, acc: &Acc, depth: usize) -> Result<String, String> {
         let mut key = og_core::hash::StableHasher::new();
-        for (m, mesh) in &acc {
+        for (m, mesh) in acc {
             key.write_str(m);
             for v in mesh.positions.iter().chain(&mesh.normals).flatten() {
                 key.write_u32(v.to_bits());
@@ -645,7 +649,7 @@ impl<'a> Raiser<'a> {
             .clone();
         if self.leaves.len() > next {
             self.models
-                .push((model.clone(), model_glb(&acc, self.materials, depth)?));
+                .push((model.clone(), model_glb(acc, self.materials, depth)?));
         }
         Ok(model)
     }

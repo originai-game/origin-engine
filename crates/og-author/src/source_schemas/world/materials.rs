@@ -132,7 +132,7 @@ pub struct MaterialsInput {
 pub struct LibraryMaterial {
     #[schemars(length(min = 1))]
     pub name: String,
-    /// Material labels produced by building, district and road surfaces.
+    /// Material labels produced by building, district and road surfaces. A library without `iron`, a door leaf's hinges and pulls, gets a dark wrought one.
     #[schemars(length(min = 1), inner(length(min = 1)))]
     pub labels: Vec<String>,
     #[schemars(extend("exclusiveMinimum" = 0))]
