@@ -527,10 +527,10 @@ impl crate::RenderBackend for Watch {
     }
 }
 
-/// A stylised look draws one species of grass where a life-like one has a
-/// meadow of several.
+/// A stylised look draws an even sward with a few plants in patches where a
+/// life-like one has a meadow of many species.
 #[test]
-fn a_cover_without_a_form_is_a_meadow_but_one_sward_under_a_stylised_look() {
+fn a_cover_without_a_form_is_a_meadow_and_an_even_sward_under_a_stylised_look() {
     let world = make_engine();
     crate::set_render_backend(world, Some(Box::new(Watch(Shown::default(), None)))).unwrap();
     let data = flat(world).data;
@@ -552,12 +552,14 @@ fn a_cover_without_a_form_is_a_meadow_but_one_sward_under_a_stylised_look() {
         let grass = eng.render.borrow().scene.world.grass.clone();
         grass.into_iter().map(|g| g.grass).collect::<Vec<_>>()
     };
-    assert!(fields().len() > 4);
+    let natural = fields().len();
     let toon = wire(json!({ "toon": true }));
     crate::og_engine_write_resource(world, "og.MaterialStyle".into(), &toon).unwrap();
-    let plain = fields();
-    assert_eq!(plain.len(), 1);
-    assert!(plain[0].texture.is_none());
+    let drawn = fields();
+    assert!(drawn.len() < natural);
+    let even: Vec<_> = drawn.iter().filter(|g| g.noise_threshold <= 0.0).collect();
+    assert_eq!(even.len(), 1, "only the sward grows everywhere");
+    assert!(even[0].texture.is_none());
 }
 
 #[test]
