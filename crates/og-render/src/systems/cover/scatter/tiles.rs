@@ -192,6 +192,9 @@ fn drawn(renderer: &mut Renderer, scene: &RenderScene) -> Vec<(usize, Vec3)> {
             continue;
         };
         let d = &scene.world.scatters[index];
+        if d.instances.is_some() {
+            continue;
+        }
         let at = scene.world.terrains[d.terrain].transform.w_axis.truncate();
         let Some(buffer) = &chunk.buffer else {
             continue;

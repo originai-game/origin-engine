@@ -470,6 +470,7 @@ impl ScatterRenderer {
                 let (keys, s, at, frame, reach_m) = self.instance_chunks(
                     device,
                     queue,
+                    si,
                     set,
                     inst,
                     s,
@@ -575,22 +576,9 @@ impl ScatterRenderer {
                     mesh: d.mesh.index(),
                     writer,
                 };
-                let kept = self.shared[si]
-                    .as_ref()
-                    .filter(|k| *k.key == scatter_key)
-                    .cloned();
                 // Placed by other parameters the frame before: its copies
                 // are replaced in one frame.
-                let replanted =
-                    kept.is_none() && self.shared[si].as_ref().is_some_and(|k| k.key.data == di);
-                let shared = match kept {
-                    Some(k) => k,
-                    None => {
-                        let k = SharedKey::new(scatter_key);
-                        self.shared[si] = Some(k.clone());
-                        k
-                    }
-                };
+                let (shared, replanted) = SharedKey::reuse(&mut self.shared[si], scatter_key);
                 let settle = whole || replanted || !t.fade_in;
                 let streamed = matches!(source, TerrainSource::Stream { .. });
                 // Placed on the GPU where compute runs and the terrain is
@@ -684,8 +672,10 @@ impl ScatterRenderer {
                     // through an edit away from it, over those held now).
                     // A copy whose shade changed is no flaw to see: it stays
                     // until the frame's budget reaches its chunk.
+                    let mut held = self.chunks.get_mut(&key);
                     let stale = shaded
-                        && (self.chunks.get_mut(&key))
+                        && held
+                            .as_mut()
                             .is_some_and(|c| !c.shade_holds(&clear.shade, &mut told));
                     let again = stale
                         && (settle
@@ -693,7 +683,7 @@ impl ScatterRenderer {
                             || self
                                 .arrivals
                                 .admit(distance * along, crate::cover_place::work(&rules, own)));
-                    if let Some(c) = self.chunks.get_mut(&key)
+                    if let Some(c) = held
                         && !again
                         && *c.under.get_or_insert_with(|| under.clone()) == under
                     {

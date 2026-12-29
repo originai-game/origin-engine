@@ -155,7 +155,7 @@ impl ScatterRenderer {
             uniform_bytes: Vec::new(),
             slots: 4,
             group,
-            chunks: HashMap::new(),
+            chunks: Default::default(),
             instance_buckets: HashMap::new(),
             shared: Vec::new(),
             revisions: Vec::new(),
