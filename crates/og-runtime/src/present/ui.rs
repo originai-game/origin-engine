@@ -996,7 +996,7 @@ pub fn og_engine_ui_patch(world: u32, bytes: &[u8]) -> Vec<u8> {
 }
 
 /// Patches mutate the tick's UI tree and only read the submitted material
-/// definitions. Painting into the glyph atlas still needs a joined scene.
+/// definitions.
 fn patch_inputs(rs: &mut super::extract::RenderState) -> (&mut Ui, &mut super::faces::Faces) {
     let super::extract::RenderState {
         ui,
@@ -1007,15 +1007,7 @@ fn patch_inputs(rs: &mut super::extract::RenderState) -> (&mut Ui, &mut super::f
         pending_frame,
         ..
     } = rs;
-    let inputs = if pending_frame.is_some() {
-        backend
-            .as_ref()
-            .and_then(|b| b.submitted_frame())
-            .expect("frame inputs")
-            .scene
-    } else {
-        &*scene
-    };
+    let inputs = super::extract::inputs(scene, backend, pending_frame);
     let next = ui.get_or_insert_with(|| Box::new(Ui::new()));
     next.sync_materials(ui_draw, inputs);
     (next, ui_faces)

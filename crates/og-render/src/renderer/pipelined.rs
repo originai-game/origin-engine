@@ -3,7 +3,9 @@
 //!
 //! `PipelinedRenderer` owns a [`Renderer`] in `Idle` state on the caller's
 //! thread and moves it to a lazily spawned `"og-render"` worker per frame.
-//! During the draw both threads can read the scene via an `Arc`. The worker
+//! During the draw both threads can read the scene via an `Arc`; the glyph
+//! atlas in it, which the caller goes on filling, keeps what the frame reads
+//! ([`og_draw::glyphs::Atlas::hold`]). The worker
 //! drops its reference before signalling completion, so [`PipelinedRenderer::finish_render`]
 //! recovers the original scene. That preserves zero-copy `RenderScene`
 //! identity (`scene.id()`), `KeptInstances`, and direct `&Renderer`/`&mut Renderer`
@@ -58,6 +60,11 @@ pub struct PipelinedRenderer {
     tx: Option<mpsc::SyncSender<Job>>,
     rx: Option<mpsc::Receiver<Done>>,
     thread: Option<JoinHandle<()>>,
+}
+
+fn hold_glyphs(scene: &RenderScene, drawing: bool) {
+    let mut glyphs = scene.ui.glyphs.lock().unwrap_or_else(|e| e.into_inner());
+    glyphs.hold(drawing);
 }
 
 impl PipelinedRenderer {
@@ -170,6 +177,7 @@ impl PipelinedRenderer {
         let State::Idle(r) = &self.state else {
             panic!("PipelinedRenderer::start_render called without an idle renderer");
         };
+        hold_glyphs(&scene, true);
         let scene = Arc::new(scene);
         let running = State::Running {
             scene: scene.clone(),
@@ -208,6 +216,7 @@ impl PipelinedRenderer {
             unreachable!()
         };
         let scene = Arc::into_inner(scene).expect("worker released scene before completion");
+        hold_glyphs(&scene, false);
         Some((scene, done.result))
     }
 

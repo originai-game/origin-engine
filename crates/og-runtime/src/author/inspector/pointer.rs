@@ -15,7 +15,7 @@ pub(crate) fn filter(engine_id: u32, _world: &World, event: &InjectedInput) -> b
             .and_then(|st| st.actions.clone())
             .is_some_and(|a| model::game_binds(&og_input::actions::lock(&a), key))
     };
-    let Ok(mut rs) = eng.render.try_borrow_mut() else {
+    let Ok(mut rs) = eng.render.try_borrow_mut_detached() else {
         return false;
     };
     let ins = of(&mut rs);

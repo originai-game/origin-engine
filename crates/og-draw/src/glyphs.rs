@@ -13,9 +13,11 @@
 //! of frames; a glyph used this frame or the last is never moved, so text
 //! drawn every other frame never pushes out text drawn on the others. A
 //! tier adds a page only when every plot of its pages was used this frame
-//! or the last. Each plot counts the times it was emptied
-//! ([`Atlas::emptied`]): whoever keeps quads of its glyphs checks only the
-//! plots they read.
+//! or the last. While the renderer draws a frame beside the ticks after it
+//! ([`Atlas::hold`]), both are counted from that frame, so the plots it reads
+//! stay as they are however many ticks go by. Each plot counts the times it
+//! was emptied ([`Atlas::emptied`]): whoever keeps quads of its glyphs checks
+//! only the plots they read.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -245,6 +247,9 @@ pub struct Atlas {
     /// Interned variation locations; entry 0 is the default (empty).
     locations: Vec<Vec<i16>>,
     frame: u64,
+    /// [`Atlas::frame`] when the renderer took the frame it is drawing
+    /// ([`Atlas::hold`]).
+    held: Option<u64>,
     /// Moves whenever any plot's pixels change.
     revision: u64,
     evicted: u64,
@@ -287,6 +292,7 @@ impl Atlas {
             map: BTreeMap::new(),
             locations: vec![Vec::new()],
             frame: 0,
+            held: None,
             revision: 0,
             evicted: 0,
             refused: 0,
@@ -354,6 +360,17 @@ impl Atlas {
     /// budget counts against.
     pub fn frame(&self) -> u64 {
         self.frame
+    }
+
+    /// Whether the renderer draws the frame painted so far while others are
+    /// painted: until it is done, no plot that frame may read is emptied.
+    pub fn hold(&mut self, drawing: bool) {
+        self.held = drawing.then_some(self.frame);
+    }
+
+    /// The frame a plot's last use is counted against.
+    fn oldest(&self) -> u64 {
+        self.held.unwrap_or(self.frame)
     }
 
     /// Puts `key`'s raster in: `width` × `height` pixels of its tier's
@@ -439,7 +456,7 @@ impl Atlas {
     /// emptied, unless every plot was used this frame or the last, when a
     /// page is added if the tier may have one more.
     fn place(&mut self, tier: GlyphTier, w: u32, h: u32) -> Option<(usize, usize, u32, u32)> {
-        let frame = self.frame;
+        let frame = self.oldest();
         let t = &mut self.tiers[tier as usize];
         for (pi, page) in t.pages.iter_mut().enumerate() {
             for (ki, plot) in page.plots.iter_mut().enumerate() {
@@ -501,7 +518,7 @@ impl Atlas {
                             let at = ((y + dy) * per + x + dx) as usize;
                             let root = page.plots[at].owner.unwrap_or(at);
                             let p = &page.plots[root];
-                            p.keys.is_empty() || idle(p.used, self.frame)
+                            p.keys.is_empty() || idle(p.used, self.oldest())
                         })
                     });
                     if available {
@@ -586,11 +603,12 @@ impl Atlas {
         if !self.frame.is_multiple_of(UNUSED_FRAMES) {
             return;
         }
+        let oldest = self.oldest();
         for tier in GlyphTier::ALL {
             for page in 0..self.tiers[tier as usize].pages.len() {
                 for plot in 0..self.tiers[tier as usize].pages[page].plots.len() {
                     let p = &self.tiers[tier as usize].pages[page].plots[plot];
-                    if !p.keys.is_empty() && p.used + UNUSED_FRAMES <= self.frame {
+                    if !p.keys.is_empty() && p.used + UNUSED_FRAMES <= oldest {
                         self.empty(tier, page, plot);
                     }
                 }
@@ -656,4 +674,37 @@ fn shelve(plot: &mut Plot, w: u32, h: u32) -> Option<(u32, u32)> {
     }
     plot.shelves.push(Shelf { y, height: h, x: w });
     Some((0, y))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_being_drawn_keeps_its_glyphs_however_many_ticks_go_by() {
+        let one_plot = AtlasDesc {
+            coverage_side: PLOT,
+            color_side: PLOT,
+            field_side: PLOT,
+            max_pages: [1; 3],
+        };
+        let mut atlas = Atlas::new(one_plot);
+        let side = PLOT - GUTTER;
+        let pixels = vec![255; (side * side) as usize];
+        let key = |glyph| GlyphKey::new(GlyphTier::Coverage, 0, 0, glyph, 64);
+        let put =
+            |atlas: &mut Atlas, glyph| atlas.insert(key(glyph), (0, 0), (side, side), &pixels);
+        let drawn = put(&mut atlas, 1).unwrap();
+        atlas.advance();
+        atlas.hold(true);
+        for _ in 0..2 * UNUSED_FRAMES {
+            assert_eq!(put(&mut atlas, 2), None);
+            atlas.advance();
+        }
+        assert_eq!(atlas.emptied(drawn.plot), 0);
+        // Drawn: what nothing used since makes room.
+        atlas.hold(false);
+        assert!(put(&mut atlas, 2).is_some());
+        assert_eq!(atlas.emptied(drawn.plot), 1);
+    }
 }

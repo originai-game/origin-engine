@@ -643,6 +643,20 @@ impl Drop for RenderCell {
     }
 }
 
+/// The scene a tick reads: the submitted frame's while the renderer draws it
+/// ([`RenderCell::try_borrow_inputs`]), else the state's own.
+pub(crate) fn inputs<'a>(
+    scene: &'a RenderScene,
+    backend: &'a Option<Box<dyn RenderBackend>>,
+    pending: &Option<PendingFrame>,
+) -> &'a RenderScene {
+    if pending.is_none() {
+        return scene;
+    }
+    let submitted = backend.as_ref().and_then(|b| b.submitted_frame());
+    submitted.expect("frame inputs").scene
+}
+
 impl RenderState {
     /// Only read-only inputs are available until the renderer returns.
     /// Backends that cannot share them fall back to a normal borrow.
@@ -959,6 +973,17 @@ mod tests {
         fn size(&self) -> (u32, u32) {
             (64, 64)
         }
+        fn texture_formats(&self) -> Option<og_render::TextureFormats> {
+            let any = og_render::TextureFormat::Rgba8;
+            Some(og_render::TextureFormats {
+                color: any,
+                color_opaque: any,
+                normal: any,
+                data: any,
+                single: any,
+                supported: vec![any],
+            })
+        }
         fn render(&mut self, _scene: &RenderScene) -> Result<(), String> {
             self.frame_counter += 1;
             Ok(())
@@ -1145,6 +1170,103 @@ mod tests {
         assert_eq!(joins.load(Ordering::SeqCst), 1);
         drop(eng);
         crate::og_engine_destroy(id);
+    }
+
+    /// The UI's boxes, states and paint at the end of each of a few ticks, a
+    /// pointer and a key coming in before each, and the frames joined on the
+    /// way: with a frame in flight all along, or none.
+    fn ui_ticks(drawing: bool) -> (Vec<String>, usize) {
+        use og_api::wire::{self, UiHostTag, UiOp};
+        let input = |v| crate::wire::encode_value(&crate::wire::WireValue::from(v));
+        crate::og_host_begin_bundle();
+        let empty = input(serde_json::json!({}));
+        let id = crate::og_engine_create(crate::og_game_game(Some(&empty)), &empty).unwrap();
+        let eng = crate::engine::engine(id).unwrap();
+        let cell = &eng.render;
+        let joins = Arc::new(AtomicUsize::new(0));
+        let texture = {
+            let mut rs = cell.borrow_mut();
+            rs.backend = Some(Box::new(MockPipelinedBackend::new(
+                joins.clone(),
+                Default::default(),
+                Default::default(),
+                Default::default(),
+            )));
+            let tex = rs.scene.add_texture(og_render::TextureData {
+                width: 8,
+                height: 8,
+                rgba: vec![255; 8 * 8 * 4],
+                ..crate::world::stream::placeholder()
+            });
+            crate::world::assets::handle(rs.textures.put(None, tex))
+        };
+        let mut ops = Vec::new();
+        // An image fitted by its texture's size, and a button under the pointer.
+        for (id, tag, class, props) in [
+            (
+                1,
+                UiHostTag::Image,
+                "absolute left-0 top-0 object-contain w-[40px] h-[20px]",
+                vec![("src", texture.to_string())],
+            ),
+            (
+                2,
+                UiHostTag::View,
+                "absolute left-0 top-0 w-[30px] h-[30px]",
+                vec![("role", "button".into()), ("tabIndex", "0".into())],
+            ),
+        ] {
+            ops.push(UiOp::Create(wire::UiCreateOp { id, tag }));
+            let text = class.into();
+            ops.push(UiOp::SetClass(wire::UiTextOp { id, text }));
+            ops.extend(props.into_iter().map(|(name, value)| {
+                let name = name.into();
+                UiOp::SetProp(wire::UiPropOp { id, name, value })
+            }));
+            ops.push(UiOp::Insert(wire::UiInsertOp {
+                parent: 0,
+                child: id,
+                before: u32::MAX,
+            }));
+        }
+        let patch = wire::encode_value(&wire::UiPatch {
+            ops,
+            ..Default::default()
+        });
+        let reply = crate::present::ui::og_engine_ui_patch(id, &patch);
+        let reply: wire::UiPatchReply = wire::decode(Some(&reply), "reply").unwrap();
+        assert!(reply.refusal.is_empty(), "{}", reply.refusal);
+        assert!(crate::og_engine_advance(id, 1).ok);
+        if drawing {
+            dispatch_in_flight(cell, 1);
+        }
+        let mut ticks = Vec::new();
+        for (pointer, key) in [("move", "down"), ("down", "up"), ("up", "down")] {
+            for event in [
+                serde_json::json!({ "kind": "pointer", "action": pointer, "x": 9, "y": 9, "button": "left" }),
+                serde_json::json!({ "kind": "key", "key": "Tab", "action": key }),
+            ] {
+                assert!(crate::og_runtime_probe_input(id, &input(event)));
+            }
+            assert!(crate::og_engine_advance(id, 1).ok);
+            let rs = cell.borrow_detached();
+            let ui = rs.ui.as_ref().unwrap();
+            ticks.push(format!("{:?} {:?}", ui.elements(), ui.paint.quads));
+        }
+        assert_eq!(cell.is_in_flight(), drawing);
+        let joined = joins.load(Ordering::SeqCst);
+        drop(eng);
+        crate::og_engine_destroy(id);
+        (ticks, joined)
+    }
+
+    #[test]
+    fn input_and_the_ui_of_a_tick_leave_the_frame_in_flight_and_come_out_the_same() {
+        let (alone, _) = ui_ticks(false);
+        let (beside, joined) = ui_ticks(true);
+        assert_eq!(joined, 0);
+        assert_eq!(beside, alone);
+        assert_ne!(alone[0], alone[1], "the press shows");
     }
 
     #[test]

@@ -317,6 +317,7 @@ struct UiEnd {
 
 /// The UI takes its frame's input, lays out and paints. `view` answers the
 /// camera anchored elements project with, `position` where an entity is.
+/// The scene is only read, so a frame being drawn is not waited for.
 fn end_ui(
     engine_id: u32,
     router: &crate::host::input_router::SharedInputRouter,
@@ -334,7 +335,7 @@ fn end_ui(
     if let Some(eng) = engine(engine_id)
         .ok()
         .filter(|e| e.render.borrow_detached().ui.is_some())
-        && let rs = &mut *eng.render.borrow_mut()
+        && let rs = &mut *eng.render.try_borrow_inputs().expect("render state")
         && let crate::present::extract::RenderState {
             ui: Some(next),
             ui_draw,
@@ -346,9 +347,12 @@ fn end_ui(
             models,
             geometries,
             fx,
+            backend,
+            pending_frame,
             ..
         } = rs
     {
+        let scene = crate::present::extract::inputs(scene, backend, pending_frame);
         // Apply visual-only touch zone feedback from HostInputRouter.
         next.sync_materials(ui_draw, scene);
         {
