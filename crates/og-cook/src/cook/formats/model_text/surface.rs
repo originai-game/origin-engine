@@ -1,7 +1,9 @@
 //! One glTF material writer for native model and surface declarations.
-use super::{DIFFUSE_TRANSMISSION, foliage_extras};
+use super::plant_model::{Embedded, Slot, png};
+use super::{Bin, DIFFUSE_TRANSMISSION, foliage_extras};
 use crate::cook::source_schemas::world::materials::Material;
 use glam::DVec3;
+use og_shape::generators::creature::Maps;
 
 pub(crate) fn material(
     name: &str,
@@ -162,4 +164,55 @@ pub(crate) fn material(
 /// `x` as it is written: 0.03, not the f64 nearest to its f32.
 fn shortest(x: f32) -> f64 {
     x.to_string().parse().expect("a number as written")
+}
+
+/// A copy of material `from`, called `name`, that carries the maps a part
+/// paints itself, its colour the material's times the paint's.
+pub(super) fn paint(
+    who: &str,
+    name: &str,
+    maps: &Maps,
+    from: usize,
+    materials: &mut Vec<serde_json::Value>,
+    embedded: &mut Vec<Embedded>,
+    bin: &mut Bin,
+) -> Result<usize, String> {
+    let mut own = materials
+        .get(from)
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({ "pbrMetallicRoughness": {} }));
+    let pbr = &own["pbrMetallicRoughness"];
+    if [
+        &pbr["baseColorTexture"],
+        &pbr["metallicRoughnessTexture"],
+        &own["normalTexture"],
+    ]
+    .iter()
+    .any(|t| !t.is_null())
+    {
+        return Err(format!(
+            "{who}: that part's material carries no maps of its own"
+        ));
+    }
+    own["name"] = name.into();
+    // The painted map is the roughness and the metalness themselves.
+    own["pbrMetallicRoughness"]["roughnessFactor"] = 1.into();
+    own["pbrMetallicRoughness"]["metallicFactor"] = 1.into();
+    if own["alphaMode"].is_null() && maps.color.iter().skip(3).step_by(4).any(|a| *a < 255) {
+        own["alphaMode"] = "BLEND".into();
+    }
+    materials.push(own);
+    let material = materials.len() - 1;
+    for (slot, rgba, what) in [
+        (Slot::Colour, &maps.color, "colour"),
+        (Slot::Normal, &maps.normal, "normal"),
+        (Slot::Finish, &maps.orm, "finish"),
+    ] {
+        embedded.push(Embedded {
+            view: png(bin, rgba, [maps.side; 2], &format!("{name} {what}"))?,
+            material,
+            slot,
+        });
+    }
+    Ok(material)
 }
