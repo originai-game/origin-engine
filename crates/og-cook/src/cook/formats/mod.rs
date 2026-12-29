@@ -16,6 +16,7 @@ pub mod model_text;
 pub(super) mod normal2d;
 pub mod prefab;
 pub(super) mod scene;
+pub(super) mod sdf;
 pub(super) mod sfx;
 pub(super) mod sway2d;
 pub(super) mod texture;
