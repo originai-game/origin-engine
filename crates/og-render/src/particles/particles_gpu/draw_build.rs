@@ -81,7 +81,7 @@ pub(super) fn cover(
 /// hidden behind the half-resolution depth outright (`particle_soft`).
 /// Uses `main_oit_capable` (not `oit_order_free`) so alpha billboards do not
 /// double-draw in both OIT and half-res when reflection probes or secondary views exist.
-/// The mist a splash throws up ([`EmitterShape::Points`]) is too fine to tell its
+/// The mist a splash throws up ([`EmitterShape::splashes`]) is too fine to tell its
 /// streaks apart and fills the view where it is near, so it goes there at every
 /// quality, over whatever else is blended.
 pub(super) fn qualifies_half_res(
@@ -94,7 +94,7 @@ pub(super) fn qualifies_half_res(
     main_oit_capable: bool,
 ) -> bool {
     let budget = crate::particles::budget::FxBudget::of(scene.frame.quality.effects);
-    let mist = matches!(e.shape, EmitterShape::Points { .. });
+    let mist = e.shape.splashes();
     let least = if mist {
         MIST_SIZE
     } else {

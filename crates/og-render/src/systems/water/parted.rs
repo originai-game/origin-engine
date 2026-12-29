@@ -130,9 +130,15 @@ impl Throw {
     }
 
     /// The share of its emitter's that it throws: fewer a second of what flies
-    /// longer.
+    /// longer. A weak blow drives up a thin sheet of finer wisps, not a few of a
+    /// strong one's.
     fn emission(&self) -> f32 {
-        self.share / self.fullest() * (FLIGHT / self.flight()).min(1.0)
+        let share = if self.slams() {
+            self.share.sqrt()
+        } else {
+            self.share / self.fullest()
+        };
+        share * (FLIGHT / self.flight()).min(1.0)
     }
 
     /// How coarse its drops are: a larger sheet has larger wisps, but tears into
@@ -145,8 +151,8 @@ impl Throw {
     /// how much each strays from that way (degrees), if the shape does not say.
     fn shape(&self, angle_degrees: f32) -> (EmitterShape, f32) {
         if self.hull() {
-            let half_extents = Vec3::X * self.along.length();
-            (EmitterShape::Box { half_extents }, angle_degrees)
+            let half = self.along.length();
+            (EmitterShape::Line { half }, angle_degrees)
         } else {
             let radius = self.radius;
             (
@@ -404,7 +410,7 @@ impl Parted {
             start: known.as_ref().map_or(tick, |j| j.system.start),
             points: None,
         });
-        let down = at + f64::from(system.emitter.lifetime[1]) + 0.5;
+        let down = at + f64::from(system.emitter.lifetime[1].max(FLIGHT)) + 0.5;
         let down = known.as_ref().map_or(down, |j| j.down.max(down));
         let jet = Jet { at, down, system };
         if let Some(j) = known {
@@ -513,7 +519,7 @@ fn slams(
                 velocity,
                 share,
                 radius: 0.0,
-                size: broad(along, velocity.y),
+                size: broad(along, velocity.y) * share.powf(0.25),
                 along,
             })
         })
