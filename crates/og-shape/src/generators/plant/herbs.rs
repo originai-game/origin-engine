@@ -37,6 +37,9 @@ pub struct Herbs {
     /// The share of an upright stem its spike of flowers or seeds takes
     /// (0 none).
     pub spike: f64,
+    /// Petals of the open flower a stem ends in, as long as `spike` says,
+    /// in place of the florets (0: florets).
+    pub petals: u32,
     /// What colours its leaves and stalks, and its spikes (linear). Each leaf
     /// that fell is of a colour between the two.
     pub leaf_color: [f64; 3],
@@ -230,6 +233,44 @@ fn draw(d: &Herbs, rng: &mut Rng, target: &mut Target, cut: &Cut) {
         if d.spike <= 0.0 || d.fallen {
             break;
         }
+        if d.petals > 0 {
+            // Its face looks up and out, half turned to the eye.
+            let away = top - foot;
+            let face = DVec3::new(1.2 * away.x, 0.25, 1.0 + 0.4 * away.z).normalize();
+            let side = face.cross(DVec3::Y).normalize();
+            let up = side.cross(face);
+            let turn = rng.range(0.0, double::TAU);
+            for i in 0..=d.petals {
+                let heart = i == d.petals;
+                let (sin, cos) =
+                    double::sin_cos(turn + double::TAU * f64::from(i) / f64::from(d.petals));
+                let out = side * cos + up * sin;
+                let across = up * cos - side * sin;
+                let long = d.spike * rng.range(0.9, 1.1);
+                // The heart lies over the petals' feet.
+                let (from, to, half) = if heart {
+                    let r = 0.3 * long;
+                    (top - out * r + face * 0.02, top + out * r + face * 0.02, r)
+                } else {
+                    let half = 2.4 * long / f64::from(d.petals);
+                    (top, top + out * long, half)
+                };
+                let uv = |x: f64, y: f64| variant_uv(i % 4, [x, y]).map(f64::from);
+                let uvs = if heart {
+                    [uv(0.5, 0.5); 4]
+                } else {
+                    [uv(0.0, 0.0), uv(1.0, 0.0), uv(1.0, 1.0), uv(0.0, 1.0)]
+                };
+                let across = across * half;
+                quads.push((
+                    [from - across, from + across, to + across, to - across],
+                    uvs,
+                    if heart { [0.5; 2] } else { [0.85, 1.0] },
+                    1.0,
+                ));
+            }
+            continue;
+        }
         // Florets wound round the stem's end, smaller to its tip.
         let long = d.spike * foot.distance(top);
         let florets = (long / 0.012).ceil().max(6.0) as u32;
@@ -301,6 +342,7 @@ mod tests {
             droop: 0.6,
             outline: Leaves::default().outline,
             spike: 0.0,
+            petals: 0,
             leaf_color: [1.0; 3],
             spike_color: [1.0; 3],
         };
@@ -337,6 +379,7 @@ mod tests {
                 droop: 0.5,
                 outline: Leaves::default().outline,
                 spike: 0.3,
+                petals: 0,
                 leaf_color: [1.0; 3],
                 spike_color: [1.0; 3],
             };

@@ -169,7 +169,10 @@ impl GrassRenderer {
             {
                 continue;
             }
+            // A toon field is lit as one surface, which its own blades'
+            // shadows would only speckle.
             let cast = !g.undergrowth
+                && !scene.look.stylise.material.toon
                 && budget.blade_cascades > 0
                 && scene.lighting.light.cast_shadows
                 && sun_on;
@@ -262,7 +265,12 @@ impl GrassRenderer {
                 ],
                 first: [first[0], first[1], corner[0], corner[1]],
                 into: [into.x, into.y, clump_into.x / clump, clump_into.y / clump],
-                clumps: [clumps[0], clumps[1], 0, 0],
+                clumps: [
+                    clumps[0],
+                    clumps[1],
+                    i32::from(g.slopes(scene.look.stylise.is_active())),
+                    0,
+                ],
                 swales: swales(place.corner_in(clump)),
             };
             // Where blades grow: the placement kernel's chance (og-cover),
@@ -622,7 +630,7 @@ impl GrassRenderer {
                         g.leaves.clamp(1, MAX_LEAVES) as f32
                     },
                     f32::from(u8::from(!scene.look.stylise.is_active())),
-                    0.,
+                    f32::from(u8::from(g.slopes(scene.look.stylise.is_active()))),
                 ],
                 shape: [
                     g.tallest(),

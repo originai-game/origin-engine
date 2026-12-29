@@ -281,6 +281,13 @@ impl Grass {
         own / taper(0.0) * if self.crossed { 1.4 } else { 1.0 }
     }
 
+    /// Whether its blades keep the slope of the ground they grow from
+    /// (cover_blades_fill.wgsl): those that lie on it, and under a
+    /// `stylised` look an even sward, which no clump leans or tints.
+    pub(crate) fn slopes(&self, stylised: bool) -> bool {
+        self.lean >= 3.0 || (stylised && self.texture.is_none() && self.clump_lean <= 0.0)
+    }
+
     /// The size (m) of the patches its tone varies in: six clumps, as the
     /// swales its blades' heights lie in (cover_blades_fill.wgsl).
     pub(crate) fn patch(&self) -> f32 {

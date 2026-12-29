@@ -182,6 +182,8 @@ fn field_texel(id: vec3<u32>, groups: vec2<u32>, locate: bool) {
   let world = vec2<f32>(w) * texel;
   let place = foliage_tree(vec3<f32>(world.x, 0.0, world.y));
   let uv = (local + size * 0.5) / size;
+  var hollow = 0.0;
+  if (update.ground.y < 0.5) { hollow = cover_hollow(s); }
   var ground = vec4<f32>(0.0);
   var canopy = vec4<f32>(0.0);
   var tall = 0.0;
@@ -219,7 +221,9 @@ fn field_texel(id: vec3<u32>, groups: vec2<u32>, locate: bool) {
       let resolved = 1.0 - smoothstep(0.25, 1.0, texel / max(c.look.x, 0.1));
       let tone = patch_tone(world + 0.5 * texel, c.look.x, c.look.y * resolved);
       let cured = max(grass_dry_share(world + 0.5 * texel, c.dry.w), 0.18 * c.dry.w);
-      var col = mix(c.color.rgb * tone, c.dry.rgb, max(s.turn, cured));
+      var own = c.color.rgb * tone;
+      if (update.ground.y < 0.5) { own *= sward_hue(world + 0.5 * texel, hollow, c.look.y); }
+      var col = mix(own, c.dry.rgb, max(s.turn, cured));
       col = mix(col, c.dry.rgb * vec3<f32>(0.72, 0.62, 0.52), s.brown);
       let open = share * (1.0 - ground.a);
       ground = vec4<f32>(ground.rgb + col * open, ground.a + open);

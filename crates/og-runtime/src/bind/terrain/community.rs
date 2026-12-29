@@ -46,6 +46,7 @@ const HERB: Herbs = Herbs {
     droop: 0.5,
     outline: LEAF,
     spike: 0.0,
+    petals: 0,
     leaf_color: [1.0; 3],
     spike_color: [1.0; 3],
 };
@@ -231,6 +232,84 @@ const SHADE: [Herbs; 2] = [
     },
 ];
 
+/// The open flowers of a drawn meadow: a few large blooms to a plant, white,
+/// yellow and blue.
+const BLOOMS: [Herbs; 3] = [
+    Herbs {
+        seed: 61,
+        stems: 6,
+        leaves: 12,
+        length: 0.3,
+        width: 0.2,
+        spike: 0.085,
+        petals: 7,
+        leaf_color: GREEN,
+        spike_color: [0.9, 0.88, 0.78],
+        ..HERB
+    },
+    Herbs {
+        seed: 63,
+        stems: 5,
+        leaves: 12,
+        length: 0.3,
+        width: 0.24,
+        spike: 0.08,
+        petals: 5,
+        leaf_color: GREEN,
+        spike_color: [0.95, 0.68, 0.06],
+        ..HERB
+    },
+    Herbs {
+        seed: 67,
+        stems: 6,
+        leaves: 12,
+        length: 0.3,
+        width: 0.2,
+        spike: 0.085,
+        petals: 5,
+        leaf_color: GREEN,
+        spike_color: [0.24, 0.32, 0.9],
+        ..HERB
+    },
+];
+/// The broad-leaved bushes among its grass.
+const BUSHES: [Herbs; 2] = [
+    Herbs {
+        seed: 71,
+        stems: 13,
+        leaves: 150,
+        length: 0.15,
+        width: 0.75,
+        droop: 0.35,
+        ..HERB
+    },
+    Herbs {
+        seed: 73,
+        stems: 11,
+        leaves: 110,
+        length: 0.18,
+        width: 0.68,
+        droop: 0.5,
+        ..HERB
+    },
+];
+
+/// The pictures a drawn meadow's plants wear.
+#[derive(Clone, Copy)]
+pub(crate) struct Drawn {
+    blooms: TextureHandle,
+    bushes: TextureHandle,
+}
+
+impl Drawn {
+    pub(crate) fn draw(scene: &mut RenderScene) -> Drawn {
+        Drawn {
+            blooms: picture(scene, &BLOOMS),
+            bushes: picture(scene, &BUSHES),
+        }
+    }
+}
+
 /// The herbs' pictures side by side in one.
 pub(super) fn picture(scene: &mut RenderScene, herbs: &[Herbs]) -> TextureHandle {
     let each: Vec<Vec<u8>> = herbs.iter().map(herb_cards).collect();
@@ -269,10 +348,9 @@ fn within(asked: ([f32; 2], f32), own: ([f32; 2], f32)) -> ([f32; 2], f32) {
     (both, if both == own.0 { own.1 } else { asked.1 })
 }
 
-/// The meadow's fields inside the cover `v`, whose own rules `rules` holds.
-/// A cover gathered into patches has all of them in its patches.
-pub(crate) fn fields(v: &record::GroundCover, rules: Grass, p: Pictures) -> Vec<Grass> {
-    let card = |texture, kinds: usize| Grass {
+/// A field of crossed cards, each a picture of one of `kinds` herbs.
+fn card(texture: TextureHandle, kinds: usize) -> Grass {
+    Grass {
         texture: Some(texture),
         variants: PLANTS * kinds as u32,
         variant_by_clump: kinds > 1,
@@ -285,13 +363,105 @@ pub(crate) fn fields(v: &record::GroundCover, rules: Grass, p: Pictures) -> Vec<
         shade: [0.0, 0.5],
         shade_fade: 0.3,
         ..Grass::default()
-    };
-    // As painted, darker towards the roots.
-    let painted = |g: Grass| Grass {
+    }
+}
+
+/// `g` as painted, darker towards the roots.
+fn painted(g: Grass) -> Grass {
+    Grass {
         base_color: Vec3::splat(0.45),
         tip_color: Vec3::ONE,
         ..g
-    };
+    }
+}
+
+/// The meadow under a stylised look: one even sward dense enough to read as a
+/// single surface, and gathered in patches over it, never sown evenly, tall
+/// tufts, drifts of flowers of one kind each, and low bushes.
+pub(crate) fn drawn(v: &record::GroundCover, rules: Grass, p: Drawn) -> Vec<Grass> {
+    let species = [
+        (
+            0,
+            Grass {
+                density: 340.0,
+                height: 0.5,
+                height_variation: 0.3,
+                width: 0.026,
+                curve: 0.6,
+                lean: 0.35,
+                clump_size: 2.4,
+                clump_lean: 0.0,
+                tufts: 0.0,
+                base_color: Vec3::new(0.065, 0.17, 0.04),
+                tip_color: Vec3::new(0.3, 0.5, 0.115),
+                dry_color: Vec3::new(0.55, 0.5, 0.2),
+                dryness: 0.05,
+                translucency: 0.7,
+                ..Grass::default()
+            },
+        ),
+        (
+            1,
+            Grass {
+                undergrowth: true,
+                density: 60.0,
+                height: 0.95,
+                height_variation: 0.45,
+                width: 0.044,
+                curve: 0.75,
+                lean: 0.3,
+                clump_size: 1.5,
+                clump_lean: 0.8,
+                tufts: 0.8,
+                noise_scale: 15.0,
+                noise_threshold: 0.54,
+                base_color: Vec3::new(0.02, 0.075, 0.03),
+                tip_color: Vec3::new(0.12, 0.27, 0.065),
+                dryness: 0.05,
+                translucency: 0.7,
+                shade: [0.0, 0.6],
+                shade_fade: 0.3,
+                ..Grass::default()
+            },
+        ),
+        (
+            2,
+            Grass {
+                undergrowth: true,
+                density: 9.0,
+                height: 0.7,
+                height_variation: 0.3,
+                width: 0.32,
+                clump_size: 6.0,
+                noise_scale: 12.0,
+                noise_threshold: 0.54,
+                ..painted(card(p.blooms, BLOOMS.len()))
+            },
+        ),
+        (
+            3,
+            Grass {
+                undergrowth: true,
+                density: 0.7,
+                height: 1.0,
+                height_variation: 0.35,
+                width: 1.2,
+                clump_size: 4.5,
+                clump_lean: 0.5,
+                tufts: 0.85,
+                noise_scale: 26.0,
+                noise_threshold: 0.5,
+                base_color: Vec3::new(0.012, 0.045, 0.015),
+                tip_color: Vec3::new(0.075, 0.18, 0.035),
+                ..card(p.bushes, BUSHES.len())
+            },
+        ),
+    ];
+    placed(v, &rules, species)
+}
+
+/// The meadow's fields inside the cover `v`, whose own rules `rules` holds.
+pub(crate) fn fields(v: &record::GroundCover, rules: Grass, p: Pictures) -> Vec<Grass> {
     // The dry ground's patches, which its grass and its bents share.
     let dry = Grass {
         noise_scale: 9.0,
@@ -454,9 +624,19 @@ pub(crate) fn fields(v: &record::GroundCover, rules: Grass, p: Pictures) -> Vec<
         },
     ];
     // Which patches each keeps to: the straw and the bents share theirs.
-    [1u32, 2, 2, 3, 4, 5, 6, 7, 8, 0]
+    let patches = [1u32, 2, 2, 3, 4, 5, 6, 7, 8, 0];
+    placed(v, &rules, patches.into_iter().zip(species))
+}
+
+/// `species`, each beside the patches it keeps to, inside the cover `v`. A
+/// cover gathered into patches has all of them in its patches.
+fn placed(
+    v: &record::GroundCover,
+    rules: &Grass,
+    species: impl IntoIterator<Item = (u32, Grass)>,
+) -> Vec<Grass> {
+    species
         .into_iter()
-        .zip(species)
         .map(|(k, own)| {
             let gathered = v.patch_threshold > 0.0;
             let (water_depth, water_depth_fade) = within(
