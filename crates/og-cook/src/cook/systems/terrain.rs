@@ -844,6 +844,18 @@ impl Cliffs {
         Ok(out)
     }
 
+    /// Every face's triangles, about the terrain's centre: what stands on the
+    /// field as a solid.
+    pub(crate) fn solid(&self) -> Result<Vec<[glam::Vec3; 3]>, String> {
+        let mut out = Vec::with_capacity(self.triangles());
+        for f in &self.faces {
+            let (v, i) = og_bundle::runtime::cliff_mesh(f, &self.vertices, &self.indices)?;
+            let at = |k: u32| glam::Vec3::new(v[k as usize].x, v[k as usize].y, v[k as usize].z);
+            out.extend(i.as_chunks::<3>().0.iter().map(|t| t.map(at)));
+        }
+        Ok(out)
+    }
+
     /// The triangles of every face.
     pub(crate) fn triangles(&self) -> usize {
         self.faces.iter().map(|f| f.index_count as usize / 3).sum()
