@@ -25,7 +25,8 @@ same!(kind: wire::PropKind => Kind {
     Crate Barrel Bucket Basket Sack Jar Bottle Plate Bowl Mug Jug Pot Pan Book Candlestick Lamp
     FloorLamp Pendant Chandelier Lantern Sconce Stove Hearth Rug Mirror StreetLamp Sign Signpost
     NoticeBoard Stall Fence Gate Bollard Well Cart Bin Mailbox Planter Hydrant Trough Ladder
-    Sedan Hatchback Van Truck
+    Sedan Hatchback Van Truck Sword Dagger Axe Mace Spear Staff Bow Crossbow Arrow Shield Pistol
+    Rifle Cannon Rowboat Motorboat Sailboat Ship Freighter
 });
 same!(make: wire::PropMake => Make { Rustic Country Classic Industrial Modern });
 same!(goods: wire::PropGoods => Goods { Mixed Books Jars Bottles Crockery Boxes Produce });
@@ -40,7 +41,7 @@ same!(stuff_out: Stuff => wire::PropStuff {
     Concrete Brick Ceramic Clay Glass Mirror Leather Cloth Canvas Wicker Rope Rubber Plastic Paper
     Light Coachwork Tinted
 });
-same!(purpose: Use => wire::PropUse { Sit Lie Put Hold Stand Emit Mount });
+same!(purpose: Use => wire::PropUse { Sit Lie Put Hold Stand Emit Mount Strike });
 
 fn legs(v: wire::PropLegShape) -> Option<LegShape> {
     use wire::PropLegShape as W;
@@ -81,8 +82,31 @@ fn outline(v: wire::PropOutline) -> Option<Outline> {
         W::Round => Outline::Round,
         W::Oval => Outline::Oval,
         W::Octagon => Outline::Octagon,
+        W::Pointed => Outline::Pointed,
     })
 }
+
+/// One enum as another with the same variants, but for `Auto`: none.
+macro_rules! drawn {
+    ($name:ident: $from:ty => $to:ty { $($v:ident)* }) => {
+        fn $name(v: $from) -> Option<$to> {
+            Some(match v {
+                <$from>::Auto => return None,
+                $(<$from>::$v => <$to>::$v,)*
+            })
+        }
+    };
+}
+drawn!(blade: wire::PropBlade => shape::Blade { Straight Leaf Curved Broad Needle });
+drawn!(guard: wire::PropGuard => shape::Guard { None Cross Disc Basket });
+drawn!(head: wire::PropHead => shape::Head {
+    Single Double Bearded Flanged Spiked Ball Hammer Leaf Barbed Trident Halberd Crook Orb Knob
+});
+drawn!(action: wire::PropAction => shape::Action {
+    Flintlock BreakOpen Lever Bolt Pump Revolver SelfLoading
+});
+drawn!(sight: wire::PropSight => shape::Sight { None Iron Dot Scope });
+drawn!(stern: wire::PropStern => shape::Stern { Pointed Transom Castle });
 
 /// A described prop as og-shape makes it.
 pub fn prop_desc(d: wire::PropDesc) -> Prop {
@@ -133,6 +157,22 @@ pub fn prop_desc(d: wire::PropDesc) -> Prop {
                     .collect(),
             })
             .collect(),
+        weapon: shape::Weapon {
+            blade: blade(d.weapon.blade),
+            curve: d.weapon.curve.map(to_radians),
+            guard: guard(d.weapon.guard),
+            head: head(d.weapon.head),
+            action: action(d.weapon.action),
+            sight: sight(d.weapon.sight),
+            grip: d.weapon.grip,
+            barrel: d.weapon.barrel,
+        },
+        hull: shape::Hull {
+            stern: stern(d.hull.stern),
+            rake: d.hull.rake,
+            draught: d.hull.draught,
+            sails: d.hull.sails,
+        },
         finishes: d
             .finishes
             .into_iter()
@@ -420,6 +460,7 @@ pub fn og_procgen_prop(desc: Option<&[u8]>) -> Result<wire::PropResult, String> 
                     height: height as f32,
                     offset: c.position.as_vec3(),
                     quaternion: c.rotation.as_quat(),
+                    density: s.density as f32,
                     on: on(s.on),
                 }
             })
@@ -444,6 +485,10 @@ pub fn og_procgen_prop(desc: Option<&[u8]>) -> Result<wire::PropResult, String> 
             wheel_base: w.base,
             track: w.track,
             radius: w.radius,
+        }),
+        afloat: m.afloat.map(|a| wire::PropAfloat {
+            waterline: a.waterline,
+            water_density: a.density,
         }),
     })
 }

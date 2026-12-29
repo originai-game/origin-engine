@@ -216,6 +216,8 @@ pub struct Maker {
     small: bool,
     /// Members shorter than this many metres are left out.
     pub least: f64,
+    /// The density of the solids added now.
+    pub density: f64,
     /// What the members added now move with: an index into `moves`.
     pub on: Option<usize>,
     parts: BTreeMap<(Slot, Option<usize>), Mesh>,
@@ -237,6 +239,7 @@ impl Maker {
             tint: DVec3::ONE,
             small: false,
             least: 0.0,
+            density: 1.0,
             on: None,
             parts: BTreeMap::new(),
             moves: Vec::new(),
@@ -467,8 +470,17 @@ impl Maker {
                     };
                     for t in pieces {
                         let p = t.map(|i| q[i]);
-                        faces.extend(Face::new(slot, p, color, |i, _| {
-                            DVec2::new(p[i].z, p[i].y + p[i].x.abs())
+                        faces.extend(Face::new(slot, p, color, |i, normal| {
+                            // Its grain runs along the prop, or up what
+                            // faces its ends.
+                            let (p, n) = (p[i], normal.abs());
+                            if n.z > n.x.max(n.y) {
+                                DVec2::new(p.x, p.y)
+                            } else if n.y > n.x {
+                                DVec2::new(p.x, p.z)
+                            } else {
+                                DVec2::new(p.y, p.z)
+                            }
                         }));
                     }
                 }
@@ -975,6 +987,69 @@ impl Maker {
         mesh.indices.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
     }
 
+    /// An outline (z along the prop, y up) cut from a plate `thick` across x,
+    /// whose middle is `at`'s; its corners may turn in.
+    pub fn cut(&mut self, slot: Slot, at: At, outline: &[DVec2], thick: f64) {
+        let n = outline.len();
+        let area: f64 = (0..n)
+            .map(|i| outline[i].perp_dot(outline[(i + 1) % n]))
+            .sum();
+        let turned = At(at.0 * DMat4::from_mat3(DMat3::from_cols(DVec3::Z, DVec3::X, DVec3::Y)))
+            .go(0.0, -thick / 2.0, 0.0);
+        if area > 0.0 {
+            self.plate(slot, turned, outline, thick);
+        } else {
+            let back: Vec<DVec2> = outline.iter().rev().copied().collect();
+            self.plate(slot, turned, &back, thick);
+        }
+    }
+
+    /// Moves everything made by `shift`, then scales it about the origin.
+    pub fn rescale(&mut self, by: DVec3, shift: DVec3) {
+        let place = |p: DVec3| (p + shift) * by;
+        for mesh in self.parts.values_mut() {
+            for p in &mut mesh.positions {
+                *p = place(glam::Vec3::from(*p).as_dvec3()).as_vec3().to_array();
+            }
+            for n in &mut mesh.normals {
+                *n = normalize(glam::Vec3::from(*n).as_dvec3() / by)
+                    .as_vec3()
+                    .to_array();
+            }
+        }
+        // A turned thing's own axes, each longer by what lies along it.
+        let own = |turn: glam::DQuat| {
+            let m = DMat3::from_quat(turn);
+            DVec3::new(
+                (m.x_axis * by).length(),
+                (m.y_axis * by).length(),
+                (m.z_axis * by).length(),
+            )
+        };
+        for v in &mut self.moves {
+            v.pivot = place(v.pivot);
+            if v.slide {
+                v.reach *= (v.axis * by).length();
+            }
+        }
+        for s in &mut self.spots {
+            s.position = place(s.position);
+            s.size *= own(s.rotation);
+        }
+        for s in &mut self.solids {
+            let c = &mut s.collider;
+            c.position = place(c.position);
+            let k = own(c.rotation);
+            c.shape = match c.shape {
+                Shape::Box(size) => Shape::Box(size * k),
+                Shape::Cylinder(r, h) => Shape::Cylinder(r * k.x.max(k.z), h * k.y),
+            };
+        }
+        for l in &mut self.lamps {
+            l.position = place(l.position);
+        }
+    }
+
     /// The head of a nail or bolt, its face along `at`'s y.
     pub fn nail(&mut self, slot: Slot, at: At, r: f64) {
         self.fine(|m| {
@@ -1016,6 +1091,7 @@ impl Maker {
         let (_, rotation, position) = at.0.to_scale_rotation_translation();
         self.solids.push(Solid {
             on: self.on,
+            density: self.density,
             collider: Collider {
                 shape,
                 position,

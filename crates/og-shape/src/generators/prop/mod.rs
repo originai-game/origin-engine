@@ -13,8 +13,11 @@
 //! - What can be sat on, opened, held or stood on is marked ([`Spot`],
 //!   [`Move`]), and it collides as a few boxes and cylinders ([`Solid`]).
 
+mod arms;
 mod case;
+mod guns;
 mod household;
+mod hulls;
 mod lights;
 pub mod maker;
 mod seating;
@@ -28,6 +31,7 @@ mod vessels;
 use super::Mesh;
 use glam::{DMat4, DQuat, DVec2, DVec3};
 use maker::Maker;
+use og_core::math::double::PI;
 use std::collections::BTreeMap;
 use stuff::{Finish, Slot, Stuff};
 
@@ -114,9 +118,54 @@ mod list {
         Hatchback: 1.75 1.49 4.0,
         Van: 1.95 2.1 5.1,
         Truck: 2.1 2.6 6.4,
+        Sword: 0.2 0.96 0.035,
+        Dagger: 0.1 0.34 0.028,
+        Axe: 0.2 0.75 0.035,
+        Mace: 0.13 0.7 0.11,
+        Spear: 0.09 2.1 0.035,
+        Staff: 0.09 1.65 0.08,
+        Bow: 0.035 1.5 0.24,
+        Crossbow: 0.62 0.17 0.8,
+        Arrow: 0.03 0.03 0.76,
+        Shield: 0.6 0.76 0.12,
+        Pistol: 0.034 0.14 0.21,
+        Rifle: 0.055 0.24 0.98,
+        Cannon: 1.35 1.1 2.4,
+        Rowboat: 1.45 0.75 4.0,
+        Motorboat: 2.4 2.1 6.8,
+        Sailboat: 2.8 11.0 9.0,
+        Ship: 7.6 26.0 32.0,
+        Freighter: 14.0 22.0 88.0,
     }
 }
 pub use list::Kind;
+
+impl Kind {
+    /// Whether no floor dirties it: it is carried in the hand, or floats.
+    fn off_ground(self) -> bool {
+        use Kind::*;
+        matches!(
+            self,
+            Sword
+                | Dagger
+                | Axe
+                | Mace
+                | Spear
+                | Staff
+                | Bow
+                | Crossbow
+                | Arrow
+                | Shield
+                | Pistol
+                | Rifle
+                | Rowboat
+                | Motorboat
+                | Sailboat
+                | Ship
+                | Freighter
+        )
+    }
+}
 
 /// How the work is done.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -178,6 +227,8 @@ pub enum Outline {
     Round,
     Oval,
     Octagon,
+    /// Flat above and pointed below, as a shield.
+    Pointed,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -231,6 +282,114 @@ pub enum Goods {
     Produce,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blade {
+    /// Two edges, narrowing to a point.
+    Straight,
+    /// Two edges, widest beyond its middle.
+    Leaf,
+    /// One edge, bent back.
+    Curved,
+    /// One edge, widening to the point.
+    Broad,
+    /// Narrow, to thrust.
+    Needle,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Guard {
+    None,
+    Cross,
+    Disc,
+    /// Bars round the hand.
+    Basket,
+}
+
+/// What a haft carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Head {
+    /// An axe's bit, one or two, or one drawn down.
+    Single,
+    Double,
+    Bearded,
+    /// A mace's: ribs, spikes, a ball, or a hammer with a beak.
+    Flanged,
+    Spiked,
+    Ball,
+    Hammer,
+    /// A spear's: a blade, one with barbs, three prongs, or an axe under a
+    /// point.
+    Leaf,
+    Barbed,
+    Trident,
+    Halberd,
+    /// A staff's: a crook, a stone in claws, a knob.
+    Crook,
+    Orb,
+    Knob,
+}
+
+/// How a gun is loaded and fired.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Flintlock,
+    /// Barrels side by side that tip down.
+    BreakOpen,
+    Lever,
+    Bolt,
+    Pump,
+    /// A cylinder of chambers.
+    Revolver,
+    /// It loads itself from a magazine.
+    SelfLoading,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sight {
+    None,
+    Iron,
+    Dot,
+    Scope,
+}
+
+/// What is asked for of a weapon.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Weapon {
+    pub blade: Option<Blade>,
+    /// How far the blade bends back from hilt to point, in radians.
+    pub curve: Option<f64>,
+    pub guard: Option<Guard>,
+    pub head: Option<Head>,
+    pub action: Option<Action>,
+    pub sight: Option<Sight>,
+    /// Metres of hilt; 0 one or two hands by its length.
+    pub grip: f64,
+    /// Metres of barrel; 0 the action's.
+    pub barrel: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stern {
+    /// Drawn in as the bow is.
+    Pointed,
+    /// Cut off flat.
+    Transom,
+    /// Flat, under decks raised aft.
+    Castle,
+}
+
+/// What is asked for of a hull.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Hull {
+    pub stern: Option<Stern>,
+    /// How far the bow leans out over the water, as a share of its height.
+    pub rake: Option<f64>,
+    /// How much of the hull's depth is under water.
+    pub draught: Option<f64>,
+    /// How far its sails are set, 0 furled.
+    pub sails: Option<f64>,
+}
+
 /// What is asked for of a finish: its stuff, its colour, or both.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wanted {
@@ -268,6 +427,8 @@ pub struct Prop {
     /// How thick a seat is padded; none the make's.
     pub padding: Option<f64>,
     pub bays: Vec<Bay>,
+    pub weapon: Weapon,
+    pub hull: Hull,
     pub finishes: Vec<Wanted>,
 }
 
@@ -292,6 +453,8 @@ impl Default for Prop {
             arms: None,
             padding: None,
             bays: Vec::new(),
+            weapon: Weapon::default(),
+            hull: Hull::default(),
             finishes: Vec::new(),
         }
     }
@@ -330,6 +493,15 @@ pub struct Wheels {
     pub radius: f64,
 }
 
+/// How a hull lies in the water.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Afloat {
+    /// The water's surface over its keel.
+    pub waterline: f64,
+    /// The density of water in which its colliders float it there.
+    pub density: f64,
+}
+
 /// What a spot is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Use {
@@ -345,6 +517,8 @@ pub enum Use {
     Emit,
     /// Something is fixed there.
     Mount,
+    /// It strikes there: from its place up its own y.
+    Strike,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -376,6 +550,8 @@ pub struct Collider {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Solid {
     pub on: Option<usize>,
+    /// How heavy it is for its room: og.Collider.density.
+    pub density: f64,
     pub collider: Collider,
 }
 
@@ -407,6 +583,7 @@ pub struct Made {
     /// Its foot's usual height over the floor, or its top's under the ceiling.
     pub up: f64,
     pub wheels: Option<Wheels>,
+    pub afloat: Option<Afloat>,
 }
 
 /// One prop at work: what is asked for and what it is made with.
@@ -420,6 +597,7 @@ pub(crate) struct Work<'a> {
     pub front: f64,
     pub up: f64,
     pub wheels: Option<Wheels>,
+    pub afloat: Option<Afloat>,
 }
 
 impl Work<'_> {
@@ -466,6 +644,58 @@ impl Work<'_> {
         v * (1.0 + self.m.stray(k))
     }
 
+    /// Between two numbers by the seed, their middle without variation.
+    pub fn range_of(&mut self, lo: f64, hi: f64) -> f64 {
+        let mid = (lo + hi) / 2.0;
+        mid + self.m.stray((hi - lo) / 2.0) * (self.d.variation * 2.0).min(1.0)
+    }
+
+    /// Stands what was made freely about its place, as wide, high and deep as
+    /// was asked for each way that was, and says how big it came out. What it
+    /// collides as is what it measures.
+    pub fn fit(&mut self) {
+        let (mut lo, mut hi) = (DVec3::MAX, DVec3::MIN);
+        for s in &self.m.solids {
+            let c = &s.collider;
+            let half = match c.shape {
+                Shape::Box(size) => size / 2.0,
+                Shape::Cylinder(r, h) => DVec3::new(r, h / 2.0, r),
+            };
+            let turn = glam::DMat3::from_quat(c.rotation);
+            let reach = turn.x_axis.abs() * half.x
+                + turn.y_axis.abs() * half.y
+                + turn.z_axis.abs() * half.z;
+            (lo, hi) = (lo.min(c.position - reach), hi.max(c.position + reach));
+        }
+        let is = hi - lo;
+        let by = DVec3::from_array(std::array::from_fn(|i| {
+            if self.d.size[i] > 0.0 {
+                self.d.size[i] / is[i]
+            } else {
+                1.0
+            }
+        }));
+        self.size = is * by;
+        self.m.rescale(
+            by,
+            DVec3::new(-(lo.x + hi.x) / 2.0, -lo.y, -(lo.z + hi.z) / 2.0),
+        );
+        if let Some(a) = &mut self.afloat {
+            a.waterline = (a.waterline - lo.y) * by.y;
+            let (mut weight, mut under) = (0.0, 0.0);
+            for s in &self.m.solids {
+                let (room, half) = match s.collider.shape {
+                    Shape::Box(d) => (d.x * d.y * d.z, d.y / 2.0),
+                    Shape::Cylinder(r, h) => (PI * r * r * h, h / 2.0),
+                };
+                weight += room * s.density;
+                let foot = s.collider.position.y - half;
+                under += room * ((a.waterline - foot) / (2.0 * half)).clamp(0.0, 1.0);
+            }
+            a.density = weight / under.max(1e-9);
+        }
+    }
+
     /// One of several by the seed, the first without variation.
     pub fn choose<T: Copy>(&mut self, of: &[T]) -> T {
         let drawn = self.m.pick(of);
@@ -474,8 +704,8 @@ impl Work<'_> {
 }
 
 fn check(d: &Prop) -> Result<(), String> {
-    if !d.size.is_finite() || d.size.min_element() < 0.0 || d.size.max_element() > 50.0 {
-        return Err("size is 0 to 50 m each way".into());
+    if !d.size.is_finite() || d.size.min_element() < 0.0 || d.size.max_element() > 200.0 {
+        return Err("size is 0 to 200 m each way".into());
     }
     for (name, v, lo, hi) in [
         ("variation", d.variation, 0.0, 1.0),
@@ -483,6 +713,12 @@ fn check(d: &Prop) -> Result<(), String> {
         ("detail", d.detail, 0.1, 4.0),
         ("open", d.open, 0.0, 1.0),
         ("filled", d.filled, 0.0, 1.0),
+        ("weapon.curve", d.weapon.curve.unwrap_or(0.0), -1.6, 1.6),
+        ("weapon.grip", d.weapon.grip, 0.0, 3.0),
+        ("weapon.barrel", d.weapon.barrel, 0.0, 10.0),
+        ("hull.rake", d.hull.rake.unwrap_or(0.0), -0.5, 2.0),
+        ("hull.draught", d.hull.draught.unwrap_or(0.5), 0.1, 0.9),
+        ("hull.sails", d.hull.sails.unwrap_or(0.0), 0.0, 1.0),
     ] {
         if !(lo..=hi).contains(&v) {
             return Err(format!("{name} is {lo} to {hi}, not {v}"));
@@ -493,6 +729,30 @@ fn check(d: &Prop) -> Result<(), String> {
     }
     if d.bays.len() > 32 || d.bays.iter().any(|b| b.cells.len() > 32) {
         return Err("a prop has at most 32 bays of 32 cells".into());
+    }
+    if let Some(head) = d.weapon.head {
+        use Head::*;
+        let of: &[Head] = match d.kind {
+            Kind::Axe => &[Single, Double, Bearded],
+            Kind::Mace => &[Flanged, Spiked, Ball, Hammer],
+            Kind::Spear => &[Leaf, Barbed, Trident, Halberd],
+            Kind::Staff => &[Crook, Orb, Knob],
+            _ => &[],
+        };
+        if !of.contains(&head) {
+            return Err(format!(
+                "weapon.head of this kind is one of {of:?}, not {head:?}"
+            ));
+        }
+    }
+    if d.kind == Kind::Pistol
+        && matches!(
+            d.weapon.action,
+            Some(Action::Lever | Action::Bolt | Action::Pump)
+        )
+        || d.kind == Kind::Rifle && d.weapon.action == Some(Action::Revolver)
+    {
+        return Err("a pistol's weapon.action is flintlock, breakOpen, revolver or selfLoading, a rifle's any but revolver".into());
     }
     for (i, b) in d.bays.iter().enumerate() {
         let shares = std::iter::once(b.share).chain(b.cells.iter().map(|c| c.share));
@@ -532,6 +792,7 @@ pub fn prop(d: &Prop) -> Result<Made, String> {
         front: 0.0,
         up: 0.0,
         wheels: None,
+        afloat: None,
     };
     let usual = d.kind.size();
     for i in 0..3 {
@@ -565,6 +826,11 @@ pub fn prop(d: &Prop) -> Result<Made, String> {
         Sign | Signpost | NoticeBoard | Stall | Fence | Gate | Bollard | Well | Cart | Bin
         | Mailbox | Planter | Hydrant | Trough | Ladder => street::street(&mut w),
         Sedan | Hatchback | Van | Truck => vehicles::vehicle(&mut w),
+        Sword | Dagger | Axe | Mace | Spear | Staff | Bow | Crossbow | Arrow | Shield => {
+            arms::arm(&mut w)
+        }
+        Pistol | Rifle | Cannon => guns::gun(&mut w),
+        Rowboat | Motorboat | Sailboat | Ship | Freighter => hulls::hull(&mut w),
     }
     finish(w)
 }
@@ -574,7 +840,7 @@ pub fn prop(d: &Prop) -> Result<Made, String> {
 pub(crate) fn finish(mut w: Work<'_>) -> Result<Made, String> {
     let mut parts = w.m.parts();
     // What stands on the floor is dirtied from it up.
-    if w.d.wear > 0.0 && w.up == 0.0 && w.size.y > 0.4 {
+    if w.d.wear > 0.0 && w.up == 0.0 && w.size.y > 0.4 && !w.d.kind.off_ground() {
         let hard = |p: &&mut Part| matches!(p.slot, stuff::MAIN | stuff::TRIM | stuff::METAL);
         for p in parts.iter_mut().filter(hard) {
             soil(&mut p.mesh, 0.7 * w.d.wear);
@@ -638,6 +904,7 @@ pub(crate) fn finish(mut w: Work<'_>) -> Result<Made, String> {
         front: w.front,
         up: w.up,
         wheels: w.wheels,
+        afloat: w.afloat,
     })
 }
 
