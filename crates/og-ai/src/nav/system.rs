@@ -33,7 +33,7 @@ use crate::steer;
 use og_core::IdMap;
 use og_core::glam::{Vec2, Vec3};
 use og_core::{Error, ErrorKind, Reflect, Result};
-use og_ecs::{Entity, QueryDesc, StateBlock, SystemContext, SystemDesc, World};
+use og_ecs::{Entity, FieldRef, QueryDesc, StateBlock, SystemContext, SystemDesc, World};
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -821,6 +821,9 @@ struct State {
     scratch: Box<Scratch>,
     /// Persistent navmesh A* scratch reused across ticks.
     mesh_scratch: PathScratch,
+    /// The agents as the last tick found them. No state: the first tick
+    /// after a restore has none and steps everyone, to the same end.
+    found: Vec<tick::Found>,
 }
 
 impl Default for State {
@@ -833,6 +836,7 @@ impl Default for State {
             plan_cursor: 0,
             scratch: Box::default(),
             mesh_scratch: PathScratch::default(),
+            found: Vec::new(),
         }
     }
 }
@@ -923,6 +927,7 @@ pub fn install(world: &mut World, navs: SharedNavs, desc: NavDesc) -> Result<Nav
         state: Arc::new(Mutex::new(State::default())),
     };
     let run_sys = sys.clone();
+    let position = world.field::<Transform>("position")?;
     world.add_system(
         SystemDesc::new(SYSTEM_NAME)
             .write::<NavAgent>()
@@ -930,7 +935,7 @@ pub fn install(world: &mut World, navs: SharedNavs, desc: NavDesc) -> Result<Nav
             .write::<Velocity>()
             .write::<Steering>()
             .query(QueryDesc::new().write::<NavAgent>().write::<Transform>()),
-        move |ctx| run(ctx, &run_sys, &desc),
+        move |ctx| run(ctx, &run_sys, &desc, position),
     )?;
     world.add_state_block(SYSTEM_NAME, Box::new(NavBlock(sys.clone())))?;
     Ok(sys)
