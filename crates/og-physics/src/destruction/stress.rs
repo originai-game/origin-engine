@@ -22,7 +22,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use wide::f32x4 as V;
 
-// Only solver scratch uses SIMD. The lanes are xyz and padding, never
+// The solver's SIMD lanes are xyz and padding, never
 // different joints: every node and norm still sums in joint order.
 fn pack(v: Vec3) -> V {
     V::new([v.x, v.y, v.z, 0.])
@@ -48,28 +48,39 @@ fn cross(a: [V; 2], b: [V; 2]) -> V {
     a[0] * b[1] - b[0] * a[1]
 }
 
-fn mul(m: [V; 3], v: Vec3) -> V {
-    m[0] * v.x + m[1] * v.y + m[2] * v.z
+fn mul(m: [V; 3], v: V) -> V {
+    let [x, y, z, _] = v.to_array();
+    m[0] * x + m[1] * y + m[2] * z
 }
 
-#[derive(Clone, Copy, Default)]
+// Keep vectors packed between iterations, but never save the padding.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(from = "AngLin6", into = "AngLin6")]
 struct Balance {
     ang: V,
     lin: V,
 }
 
 impl Balance {
-    fn pack(v: AngLin6) -> Self {
+    fn norm_squared(&self) -> f32 {
+        sq(self.ang) + sq(self.lin)
+    }
+}
+
+impl From<AngLin6> for Balance {
+    fn from(v: AngLin6) -> Self {
         Self {
             ang: pack(v.ang),
             lin: pack(v.lin),
         }
     }
+}
 
-    fn unpack(self) -> AngLin6 {
-        AngLin6 {
-            ang: unpack(self.ang),
-            lin: unpack(self.lin),
+impl From<Balance> for AngLin6 {
+    fn from(v: Balance) -> Self {
+        Self {
+            ang: unpack(v.ang),
+            lin: unpack(v.lin),
         }
     }
 }
@@ -263,10 +274,10 @@ pub struct StressProcessor {
 /// solve. Reconstructing the residual from the forces would round it again.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Progress {
-    y: Vec<AngLin6>,
+    y: Vec<Balance>,
     owed: Vec<AngLin6>,
-    residual: Vec<AngLin6>,
-    direction: Vec<AngLin6>,
+    residual: Vec<Balance>,
+    direction: Vec<Balance>,
     last: f32,
     taken: u32,
 }
@@ -352,15 +363,15 @@ impl StressProcessor {
         } else {
             6 * self.scale.len().max(self.couplings.len()) as u32
         };
-        let b: Vec<AngLin6> = loads
+        let b: Vec<Balance> = loads
             .iter()
             .zip(&self.scale)
-            .map(|(l, s)| AngLin6 {
-                ang: l.ang * -s[1],
-                lin: l.lin * -s[0],
+            .map(|(l, s)| Balance {
+                ang: pack(l.ang) * -s[1],
+                lin: pack(l.lin) * -s[0],
             })
             .collect();
-        let enough = 1e-2 * 1e-2 * b.iter().map(|v| v.dot(*v)).sum::<f32>();
+        let enough = 1e-2 * 1e-2 * b.iter().map(Balance::norm_squared).sum::<f32>();
         let mut work = resume.unwrap_or_else(|| Progress {
             y: forces
                 .iter()
@@ -374,11 +385,12 @@ impl StressProcessor {
                             Vec3::ZERO
                         },
                     })
+                    .into()
                 })
                 .collect(),
             owed: vec![AngLin6::default(); forces.len()],
-            residual: vec![AngLin6::default(); b.len()],
-            direction: vec![AngLin6::default(); forces.len()],
+            residual: vec![Balance::default(); b.len()],
+            direction: vec![Balance::default(); forces.len()],
             last: 0.0,
             taken: 0,
         });
@@ -387,7 +399,7 @@ impl StressProcessor {
         let held = loop {
             if work.last == 0.0 {
                 self.balance(&mut work.residual, &b, &work.y, &mut s);
-                if work.residual.iter().map(|v| v.dot(*v)).sum::<f32>() <= enough {
+                if work.residual.iter().map(Balance::norm_squared).sum::<f32>() <= enough {
                     break true;
                 }
                 if work.taken >= cap {
@@ -404,15 +416,16 @@ impl StressProcessor {
             }
             work.last = 0.0;
             for ((y, o), c) in work.y.iter_mut().zip(&mut work.owed).zip(&self.limits) {
-                let asked = y.madd(1.0, *o);
-                *y = c.press(asked);
-                *o = asked.madd(-1.0, *y);
+                let asked = AngLin6::from(*y).madd(1.0, *o);
+                let pressed = c.press(asked);
+                *y = pressed.into();
+                *o = asked.madd(-1.0, pressed);
             }
         };
         for ((f, y), c) in forces.iter_mut().zip(&work.y).zip(&self.couplings) {
             *f = AngLin6 {
                 ang: unpack(mul(c.twist, y.ang)),
-                lin: y.lin * c.lin,
+                lin: unpack(y.lin) * c.lin,
             };
         }
         let owed = work.owed.iter().map(|o| o.dot(*o).sqrt()).collect();
@@ -420,10 +433,11 @@ impl StressProcessor {
     }
 
     /// What the joint forces `y` leave of `b`.
-    fn balance(&self, r: &mut [AngLin6], b: &[AngLin6], y: &[AngLin6], s: &mut [Balance]) {
-        self.on_nodes(s, y.iter().copied().map(Balance::pack));
+    fn balance(&self, r: &mut [Balance], b: &[Balance], y: &[Balance], s: &mut [Balance]) {
+        self.on_nodes(s, y.iter().copied());
         for ((r, b), result) in r.iter_mut().zip(b).zip(s) {
-            *r = b.madd(-1.0, result.unpack());
+            r.ang = b.ang + result.ang * -1.0;
+            r.lin = b.lin + result.lin * -1.0;
         }
     }
 
@@ -432,7 +446,7 @@ impl StressProcessor {
     fn on_nodes(&self, out: &mut [Balance], y: impl Iterator<Item = Balance>) -> f32 {
         out.fill(Balance::default());
         for (c, y) in self.couplings.iter().zip(y) {
-            let (lin, ang) = (y.lin * c.lin, mul(c.twist, unpack(y.ang)));
+            let (lin, ang) = (y.lin * c.lin, mul(c.twist, y.ang));
             let [a, b] = c.node.map(|n| n as usize);
             let force = swizzles(lin);
             out[a].lin += lin;
@@ -444,26 +458,26 @@ impl StressProcessor {
         for (o, s) in out.iter_mut().zip(&self.scale) {
             o.lin *= s[0];
             o.ang *= s[1];
-            norm += sq(o.ang) + sq(o.lin);
+            norm += o.norm_squared();
         }
         norm
     }
 
     /// The transpose of [`Self::on_nodes`].
-    fn on_joints(&self, out: &mut [Balance], x: &[AngLin6], scaled: &mut [Balance]) -> f32 {
+    fn on_joints(&self, out: &mut [Balance], x: &[Balance], scaled: &mut [Balance]) -> f32 {
         for ((v, x), s) in scaled.iter_mut().zip(x).zip(&self.scale) {
-            v.ang = pack(x.ang) * s[1];
-            v.lin = pack(x.lin) * s[0];
+            v.ang = x.ang * s[1];
+            v.lin = x.lin * s[0];
         }
         let mut norm = 0.0;
         for (o, c) in out.iter_mut().zip(&self.couplings) {
             let [a, b] = c.node.map(|n| scaled[n as usize]);
-            let ang = mul(c.trans, unpack(a.ang - b.ang));
+            let ang = mul(c.trans, a.ang - b.ang);
             let lin = (a.lin - b.lin + cross(swizzles(a.ang), c.offset[0])
                 - cross(swizzles(b.ang), c.offset[1]))
                 * c.lin;
             *o = Balance { ang, lin };
-            norm += sq(ang) + sq(lin);
+            norm += o.norm_squared();
         }
         norm
     }
@@ -476,18 +490,17 @@ impl StressProcessor {
         if z_sq <= 0.0 {
             return 0.0;
         }
-        // Use each new direction while it is still packed, storing only the
-        // six components a paused solve needs. A restart ignores the old p.
+        // Feed each new direction straight into the node sum. A restart ignores the old p.
         let beta = (work.last != 0.0).then_some(z_sq / work.last);
         let directions = work.direction.iter_mut().zip(z).map(|(p, z)| {
             let next = match beta {
                 None => *z,
                 Some(b) => Balance {
-                    ang: z.ang + pack(p.ang) * b,
-                    lin: z.lin + pack(p.lin) * b,
+                    ang: z.ang + p.ang * b,
+                    lin: z.lin + p.lin * b,
                 },
             };
-            *p = next.unpack();
+            *p = next;
             next
         });
         work.last = z_sq;
@@ -497,14 +510,14 @@ impl StressProcessor {
         }
         let mu = z_sq / s_sq;
         for (y, p) in work.y.iter_mut().zip(&work.direction) {
-            *y = y.madd(mu, *p);
+            y.ang += p.ang * mu;
+            y.lin += p.lin * mu;
         }
         let mut norm = 0.0;
         for (r, s) in work.residual.iter_mut().zip(s) {
-            let ang = pack(r.ang) + s.ang * -mu;
-            let lin = pack(r.lin) + s.lin * -mu;
-            *r = Balance { ang, lin }.unpack();
-            norm += sq(ang) + sq(lin);
+            r.ang += s.ang * -mu;
+            r.lin += s.lin * -mu;
+            norm += r.norm_squared();
         }
         norm
     }
