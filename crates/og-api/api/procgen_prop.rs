@@ -719,7 +719,7 @@ pub struct PropAfloat {
     /// The water's surface over the model's y = 0, its keel.
     #[og::unit(m)]
     pub waterline: f64,
-    /// The Buoyancy.waterDensity in which its colliders, each of its own `density`, float it at `waterline`.
+    /// The Buoyancy.waterDensity in which its colliders, each of its own `density`, float it at `waterline` with Buoyancy.samples 8.
     #[og::unit(kgPerM3)]
     pub waterDensity: f64,
 }
@@ -780,7 +780,7 @@ pub struct PropCollider {
     pub offset: Vector3,
     /// Its turn.
     pub quaternion: Quaternion,
-    /// Its density: 1, but light for what stands on a boat's deck, so that it floats upright.
+    /// Its density: 1, but a boat's is heavy on its keel and light on deck, so that it floats level and rights itself.
     pub density: f32,
     /// The index in PropResult.moves of what it goes with; -1: it stands still.
     pub on: i32,
@@ -838,7 +838,7 @@ pub struct PropResult {
 }
 
 /// Make a piece of furniture, street furniture, a road vehicle, a weapon or a boat from a few numbers: its surfaces by material, what opens, where one sits, holds and puts things, its colliders and lights. `file.model`'s item `prop` cooks the same PropDesc to a textured model with levels of detail; call this with that desc, at authoring time or in the game, for the rest: `const bed = og.procgen.prop({ kind: "bed" })`, then `{ pieces: [{ kind: 0 }], width: bed.width, depth: bed.depth, height: bed.height, front: bed.front, up: bed.up }` in a BuildingDesc's furnishing. The same desc gives the same prop on every host.
-/// A weapon goes in a hand by its spot `grip`: a child of the hand's og.BoneAttachment turned by the inverse of the spot's quaternion, with the spot's place at the palm. Its spots `edge`, `head` or `point` strike and `muzzle` fires; a gun's slide, bolt, cylinder and magazine are its moves. A boat is a dynamic body with its colliders, their `density` too, and og.Buoyancy `{ waterDensity: made.afloat.waterDensity, samples: 8 }` (a mast's height is shared among fewer samples too coarsely), spawned `afloat.waterline` under the water's level.
+/// A weapon goes in a hand by its spot `grip`: a child of the hand's og.BoneAttachment turned by the inverse of the spot's quaternion, with the spot's place at the palm. Its spots `edge`, `head` or `point` strike and `muzzle` fires; a gun's slide, bolt, cylinder and magazine are its moves. A boat is a dynamic body with its colliders, their `density` too, and og.Buoyancy `{ waterDensity: made.afloat.waterDensity, samples: 8 }`, spawned `afloat.waterline` under the water's level.
 /// A vehicle to drive is two models of one desc, its body (`piece: "still"`) and one wheel (`piece: "wheel-front-left"`) four times; `file.model` without `piece` is the whole car, for one that is parked. Its front is +z and its place is on the road under its middle, so its `depth` and `width` are og.Driver's `length` and `width`:
 #[doc = r#"```ts
 import { defineSystem, og, type Entity, type Quaternion, type Vector3, type World } from "@origingame/engine";
