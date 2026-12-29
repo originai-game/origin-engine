@@ -70,6 +70,7 @@ export const SCENE_3D = [
       age: { seen: "rust, streaks, bleaching, moss and dirt on what has stood or driven outside: walls, rails, cars, machines", use: ["og.procgen.weathering", "file:model/material"] },
       hung: { seen: "ropes, cables, flags, awnings and sheets that hang and blow", use: ["og.Rope", "og.Cloth"] },
       machines: { seen: "pipes, ducts, gears, a machine at work", use: ["og.procgen.pipes", "og.procgen.machine"] },
+      furnished: { seen: "what stands in a room or a street: tables, chairs, beds, cupboards, shelves of goods, barrels, crates, lamps, a stove; stalls, signs, benches, fences, a well, a cart", use: ["file:model/prop", "og.procgen.prop"], write: "og api show file:model/inn-table" },
     },
   },
   {
@@ -135,7 +136,8 @@ export const SCENE_STYLISED = [
     show: "each thing's silhouette, what is exaggerated in it and what is left out, and how no two of a kind are quite alike",
     things: {
       plants: { seen: "plants in the style's own shapes", use: ["file:model/part", "file:scatter", "og.CoverMesh"] },
-      built: { seen: "houses, bridges, machines, furniture", use: ["file:model", "og.procgen.building", "file:district"] },
+      built: { seen: "houses, bridges, machines", use: ["file:model", "og.procgen.building", "file:district"] },
+      furnished: { seen: "furniture, household things and street furniture", use: ["file:model/prop", "og.procgen.prop"] },
       hung: SCENE_3D[3].things.hung,
     },
   },
