@@ -31,14 +31,17 @@ pub(crate) fn lifelike(
         ))
 }
 
-/// Settles [`FxState::lifelike`] for this frame, before what is drawn asks it.
+/// Settles [`FxState::lifelike`] and [`FxState::natural`] for this frame, before what is drawn asks it.
 pub(crate) fn settle_lifelike(world: &World, rs: &mut RenderState) {
     let layouts = &rs.draw.fx;
+    let surfaces = read_resource::<record::MaterialStyle>(world, layouts.material_style.as_ref());
     rs.fx.lifelike = rs.fx.realistic
         && unstyled(
             read_resource::<record::Stylise>(world, layouts.stylise.as_ref()).as_ref(),
-            read_resource::<record::MaterialStyle>(world, layouts.material_style.as_ref()).as_ref(),
+            surfaces.as_ref(),
         );
+    let toon = surfaces.is_some_and(|m| m.toon);
+    rs.fx.natural = rs.fx.lifelike || rs.fx.realistic && toon;
 }
 
 /// `PostEffects` and `Lighting2D` into the scene's post stack, shake and 2D lighting.
