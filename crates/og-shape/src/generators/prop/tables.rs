@@ -6,7 +6,7 @@ use super::stuff::{MAIN, METAL, TRIM};
 use super::support::Frame;
 use super::{Bay, Cell, Fill, Kind, LegShape, Make, Outline, Use, Work, corners};
 use glam::{DVec2, DVec3};
-use og_core::math::double::{FRAC_PI_2, PI};
+use og_core::math::double::{FRAC_PI_2, PI, pow};
 
 pub(super) fn outline(o: Outline, half: DVec2, soft: f64, n: usize) -> Vec<DVec2> {
     match o {
@@ -17,6 +17,24 @@ pub(super) fn outline(o: Outline, half: DVec2, soft: f64, n: usize) -> Vec<DVec2
         }
         Outline::Oval => oval(half, n),
         Outline::Octagon => rounded(half, half.min_element() * 0.58, 1),
+        Outline::Pointed => {
+            // Its sides fall straight, then draw in to the point.
+            let n = (n / 2).max(3);
+            let side = (0..=n).map(|i| {
+                let t = i as f64 / n as f64;
+                let k = 1.0 - (1.0 - t) * (1.0 - t);
+                let y = 0.35 - 1.35 * k;
+                let x = (1.0 - pow((0.35 - y) / 1.35, 1.9)).max(0.0);
+                DVec2::new(x, y) * half
+            });
+            let left: Vec<DVec2> = side.collect();
+            let right = left[..n].iter().rev().copied();
+            std::iter::once(half * DVec2::new(-1.0, 1.0))
+                .chain(left.iter().map(|p| DVec2::new(-p.x, p.y)))
+                .chain(right)
+                .chain([half])
+                .collect()
+        }
     }
 }
 
