@@ -1209,3 +1209,142 @@ fn who_opens_doors_waits_at_a_shut_one_and_the_others_stay() {
     let b = agent(&w, other);
     assert!(b.status == STATUS_PARTIAL || x(&w, other) > 0.5, "{b:?}");
 }
+
+/// Who rests is not stepped until something round them changes. A world
+/// restored before every tick has nothing to go by and steps everyone: the
+/// two must stay one and the same, whoever walks by, is pushed, carried off
+/// or gone, and whatever is edited.
+///
+/// Ways it could fail: someone does not make way for a walker, stays pushed
+/// against one who has left, misses an edit of the navmesh or that time
+/// passes again, or is saved where they stood before they were moved.
+#[test]
+fn a_crowd_at_rest_lives_as_one_that_is_stepped_whole() {
+    use og_ai::nav::system::{Transform, Velocity};
+    use og_ai::nav::{Crowd, enable_crowds};
+
+    let make = |plane: Plane| {
+        let mut navs = Navs::default();
+        let nav = match plane {
+            Plane::Xz => navs.insert(Nav::Mesh(Box::new(flat_navmesh_with_doorway(0.8, 0.3)))),
+            Plane::Xy => 0,
+        };
+        let navs = Arc::new(Mutex::new(navs));
+        let mut w = world_with(navs.clone(), plane);
+        enable_crowds(&mut w).unwrap();
+        (w, navs, nav)
+    };
+    for (plane, seed) in [(Plane::Xz, 5), (Plane::Xz, 77), (Plane::Xy, 9)] {
+        let flat = |x: f32, y: f32| match plane {
+            Plane::Xz => Vec3::new(x, 0.0, y),
+            // Far apart: most have only the runner near.
+            Plane::Xy => Vec3::new(x, y, 0.0) * 4.0,
+        };
+        let mut s = seed;
+        let somewhere = move |s: &mut u32| {
+            let mut one = || (xorshift(s) % 1000) as f32 / 100.0 - 5.0;
+            flat(one(), one())
+        };
+        let (mut kept, kept_navs, nav) = make(plane);
+        let (mut whole, whole_navs, _) = make(plane);
+        let mut agents = Vec::new();
+        for i in 0..40u32 {
+            let t = Transform {
+                position: somewhere(&mut s),
+                ..Default::default()
+            };
+            let agent = NavAgent {
+                nav,
+                target: somewhere(&mut s),
+                seeking: i % 8 == 0,
+                radius: 0.3,
+                speed: 1.5,
+                face_movement: true,
+                drive: i != 1,
+                ..Default::default()
+            };
+            let e = [&mut kept, &mut whole].map(|w| {
+                let e = w.spawn((t, agent)).unwrap();
+                if i % 5 != 4 {
+                    w.insert(e, Crowd::default()).unwrap();
+                }
+                if i == 2 {
+                    w.insert(e, Velocity::default()).unwrap();
+                }
+                e
+            });
+            assert_eq!(e[0], e[1]);
+            agents.push(e[0]);
+        }
+        for tick in 0..900u32 {
+            let what = xorshift(&mut s) % 40;
+            let k = xorshift(&mut s) as usize % agents.len();
+            let (e, to) = (agents[k], somewhere(&mut s));
+            // Long still, then busy again.
+            let what = if tick % 300 > 200 { 99 } else { what };
+            for (w, navs) in [(&mut kept, &kept_navs), (&mut whole, &whole_navs)] {
+                // Who is pushed while time stands goes once it passes again.
+                w.set_time_scale(if tick % 70 < 8 { 0.0 } else { 1.0 })
+                    .unwrap();
+                let mut agent = w.get::<NavAgent>(e).unwrap();
+                let mut t = w.get::<Transform>(e).unwrap();
+                match what {
+                    0 | 1 => (agent.seeking, agent.target) = (true, to),
+                    2 | 3 => agent.seeking = false,
+                    4 => agent.push_velocity = to,
+                    5 => t.position = to,
+                    // The other zero is another save.
+                    6 => t.position = -t.position,
+                    7 => match plane {
+                        Plane::Xz => t.position.y = -t.position.y,
+                        Plane::Xy => t.position.z = -t.position.z,
+                    },
+                    8 => agent.radius = 0.2 + to.x.abs() * 0.05,
+                    9 => {
+                        let weight = to.x.abs() / 5.0;
+                        let crowd = Crowd {
+                            weight,
+                            ..Default::default()
+                        };
+                        w.insert(e, crowd).unwrap();
+                    }
+                    10 => {
+                        let _ = w.remove::<Crowd>(e);
+                    }
+                    11 => {
+                        if let Some(Nav::Mesh(m)) = navs.lock().unwrap().get_mut(nav) {
+                            let (min, max) = (to - Vec3::splat(0.4), to + Vec3::splat(0.4));
+                            m.carve(tick % 3, Some(og_ai::nav::Shape::Box { min, max }));
+                        }
+                    }
+                    _ => {}
+                }
+                // The one the game moves runs at one after the other.
+                let mut led = w.get::<Transform>(agents[1]).unwrap();
+                led.position += flat(0.075, 0.0);
+                if tick % 100 == 0 {
+                    let at = agents[3 + tick as usize / 100];
+                    led.position = w.get::<Transform>(at).unwrap().position - flat(5.0, 0.0);
+                }
+                w.insert(e, agent).unwrap();
+                w.insert(e, t).unwrap();
+                if tick % 300 < 200 {
+                    w.insert(agents[1], led).unwrap();
+                }
+            }
+            if what == 12 && agents.len() > 20 && k > 2 {
+                kept.despawn(e).unwrap();
+                whole.despawn(e).unwrap();
+                agents.swap_remove(k);
+            }
+            let save = whole.snapshot();
+            whole.restore(&save).unwrap();
+            kept.step().unwrap();
+            whole.step().unwrap();
+            assert!(
+                kept.snapshot() == whole.snapshot(),
+                "{plane:?} {seed}: they part at tick {tick}, after {what} to {e}"
+            );
+        }
+    }
+}
