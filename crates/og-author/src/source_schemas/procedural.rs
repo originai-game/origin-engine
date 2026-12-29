@@ -474,9 +474,11 @@ input! {
     /// storey boxed to its rooms, its solid surfaces as one triangle mesh
     /// (`<id>#building-<n>#collision`, floors and treads included, which
     /// its trimesh og.Collider names and a file.navmesh walks) and each
-    /// door leaf a child og.Door (kinematic box, og.Interactable, its
-    /// navmesh link numbered from 1 across the asset, which a navmesh
-    /// bake seals and links). The pieces its openings, corners and
+    /// door leaf a child og.Door that stands shut (kinematic box,
+    /// og.Interactable, its navmesh link numbered from 1 across the asset,
+    /// which a file.navmesh of the scene seals, links and is named by):
+    /// og.systems.interact turns it, and whoever has og.NavFilter's
+    /// `opensDoors` paths through it. The pieces its openings, corners and
     /// furnishing rules place are one instance set (`<id>#instances`)
     /// drawn and collided per kind, as a scatter's.
     /// Everything is terrain-local: place this scene where the terrain's

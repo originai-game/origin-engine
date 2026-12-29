@@ -2,8 +2,9 @@
 //! Geometry is captured from imported models and scene snapshots; planning and
 //! execution never reopen author files. Terrain consumers share its surface.
 use super::{CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, stamp};
-use crate::cook::formats::prefab;
-use crate::cook::{formats::geometry, source_content::Graph, source_schemas::world::bake as input};
+use crate::cook::formats::{prefab, scene::Document};
+use crate::cook::source_schemas::world::{bake as input, scene::EntityInput};
+use crate::cook::{formats::geometry, source_content::Graph};
 use crate::format::{self, Area, BlobKind};
 use og_blob::BlobWriter;
 use og_core::glam::{Mat4, Quat, Vec3};
@@ -96,7 +97,9 @@ impl Prepared {
     }
 }
 
-/// Capture geometry only after generated scenes and all model imports exist.
+/// Capture geometry only after generated scenes and all model imports exist;
+/// and give the doors of a scene in one navmesh that navmesh (og.Door's
+/// `mesh`), which they could not name before it was.
 pub(crate) fn bind(sources: &mut [Source], graph: &Graph) -> Result<(), CookError> {
     let documents: BTreeMap<_, _> = sources
         .iter()
@@ -115,6 +118,8 @@ pub(crate) fn bind(sources: &mut [Source], graph: &Graph) -> Result<(), CookErro
         .enumerate()
         .filter_map(|(index, source)| source.navmesh.take().map(|p| (index, p)))
         .collect();
+    // The navmeshes each scene is baked in.
+    let mut baked_in: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (index, mut prepared) in pending {
         let source = &sources[index];
         (|| {
@@ -164,6 +169,7 @@ pub(crate) fn bind(sources: &mut [Source], graph: &Graph) -> Result<(), CookErro
                     let doc = documents
                         .get(&asset)
                         .ok_or_else(|| format!("scene '{asset}' has not been captured"))?;
+                    (baked_in.entry(asset.clone()).or_default()).insert(source.rel.clone());
                     let nodes = flatten.scene(&asset, doc).map_err(|e| e.0)?;
                     let mut out = Baked {
                         clearance,
@@ -227,7 +233,51 @@ pub(crate) fn bind(sources: &mut [Source], graph: &Graph) -> Result<(), CookErro
         .map_err(|e| prepared.error(e))?;
         sources[index].navmesh = Some(prepared);
     }
+    for s in sources.iter_mut() {
+        // In several navmeshes a door goes by the one the game says.
+        let only = baked_in.get(&s.rel).filter(|navs| navs.len() == 1);
+        let (Some(nav), Some(doc)) = (only.and_then(BTreeSet::first), &s.scene) else {
+            continue;
+        };
+        let mut doc = doc.as_ref().clone();
+        if !hang(&mut doc, nav) {
+            continue;
+        }
+        s.scene = Some(std::sync::Arc::new(doc));
+        let mut hash = og_core::hash::StableHasher::new();
+        hash.write_u64(s.hash);
+        hash.write_str(nav);
+        s.hash = hash.finish();
+    }
     Ok(())
+}
+
+/// Puts the og.Doors of `doc` that have a link and no navmesh on `nav`;
+/// whether there were any.
+fn hang(doc: &mut Document, nav: &str) -> bool {
+    fn walk(e: &mut EntityInput, path: String, nav: &str, hung: &mut Vec<String>) {
+        if let Some(door) = e.components.get_mut("og.Door")
+            && !door.contains_key("mesh")
+            && (door.get("link").and_then(serde_json::Value::as_u64)).is_some_and(|id| id > 0)
+        {
+            door.insert("mesh".into(), serde_json::json!({"$ogRef": nav}));
+            hung.push(format!("{path}/components/og.Door"));
+        }
+        for (i, child) in e.children.iter_mut().enumerate() {
+            walk(child, format!("{path}/children/{i}"), nav, hung);
+        }
+    }
+    let mut hung = Vec::new();
+    for (i, e) in doc.scene.entities.iter_mut().enumerate() {
+        walk(e, format!("/entities/{i}"), nav, &mut hung);
+    }
+    // Said to be where its link is.
+    for door in &hung {
+        if let Some(site) = doc.site(&format!("{door}/link")) {
+            doc.sites.insert(format!("{door}/mesh"), site);
+        }
+    }
+    !hung.is_empty()
 }
 
 fn vector(value: Option<[f32; 3]>, default: Vec3) -> Vec3 {

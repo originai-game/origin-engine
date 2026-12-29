@@ -12,6 +12,10 @@ use std::sync::OnceLock;
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NavmeshInput {
+    /// Its solid colliders and models, the scenes in it included. Each og.Door
+    /// with a `link` becomes a door link across its leaf, and the cook names
+    /// this navmesh as its `mesh`, unless it has one or another navmesh bakes
+    /// the same scene.
     #[schemars(extend("x-og-ref-kinds" = ["scene", "scatter", "buildings"]))]
     pub scene: Option<ContentRef>,
     /// Ordered profiles; unnamed profile is the default, otherwise the first.
