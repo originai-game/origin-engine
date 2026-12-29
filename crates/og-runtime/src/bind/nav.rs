@@ -1308,11 +1308,13 @@ pub fn og_nav_load(
 
 /// Loads a cooked navmesh profile (`asset` or `asset#profile`) once per
 /// `(asset_id, profile)` key for scene and prefab `Navigation` column bindings,
-/// sharing the handle across agents.
+/// sharing the handle across agents. An asset's own id may hold a `#`
+/// (`town#nav`, a place's).
 pub(crate) fn bind_navmesh(eng: &Engine, world: &mut World, path: &str) -> Result<u64, String> {
-    let (raw_path, want_profile) = match path.split_once('#') {
-        Some((p, prof)) => (p, prof),
-        None => (path, ""),
+    let whole = og_bundle::runtime::asset_id(path);
+    let (raw_path, want_profile) = match path.rsplit_once('#') {
+        Some(split) if eng.assets.borrow().source(whole, None).is_err() => split,
+        _ => (path, ""),
     };
     let id = og_bundle::runtime::asset_id(raw_path).to_string();
     let cache_key = format!("{id}#{want_profile}");
