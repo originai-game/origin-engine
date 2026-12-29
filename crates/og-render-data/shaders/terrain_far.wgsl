@@ -24,13 +24,13 @@ fn far_decode(t: vec4<f32>) -> vec4<f32> {
 // The far albedo at field coordinates `s` from the resident tile `first`
 // looked up there (mixed with its parent while it fades in, as
 // terrain_maps_from), `gx`, `gy` the field coordinates' screen derivatives
-// and `footprint` the metres a pixel spans.
-fn terrain_far_from(first: Resident, s: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, footprint: f32) -> FarRead {
+// and `footprint` the metres a pixel spans; its share `least` at the least.
+fn terrain_far_from(first: Resident, s: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, footprint: f32, least: f32) -> FarRead {
   var o = FarRead(vec3<f32>(0.0), 1.0, 0.0);
   if (first.r.slot < 0.0) { return o; }
   // A texel of the tile: its level's sample spacing in world metres.
   let texel = terrain_cell().x * f32(1u << first.lvl) * terrain.far.y;
-  o.share = smoothstep(1.0, 2.0, footprint / max(texel, 1e-4));
+  o.share = max(smoothstep(1.0, 2.0, footprint / max(texel, 1e-4)), least);
   if (o.share <= 0.0) { return o; }
   let top = u32(terrain.tiles.z) - 1u;
   let t = terrain.tiles.x;
