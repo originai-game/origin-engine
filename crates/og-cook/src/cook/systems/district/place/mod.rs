@@ -8,10 +8,10 @@
 //! before the door, what lies about ([`dress`]), and the proof that it can
 //! be played.
 //!
-//! The front door's place and the seed are tried until every room holds
-//! what it cannot do without and a body walks from `start` to every room
-//! and spot; when no try does, the cook refuses the place naming what is
-//! wrong. The navmesh's own bake proves the walk again, with whatever
+//! The front door's place and the seed are tried until it opens into the
+//! first room, every room holds what it cannot do without and a body walks
+//! from `start` to every room and spot; when no try does, the cook refuses
+//! the place naming what is wrong. The navmesh's own bake proves the walk again, with whatever
 //! models the author put in the furniture's place ([`navmesh::Reach`]).
 
 mod dress;
@@ -125,7 +125,12 @@ fn settle(
                             )
                         })
                         .collect();
-                    if lacks.is_empty() {
+                    if !opens_into_first(&made) {
+                        (
+                            usize::MAX,
+                            format!("no front door opens into the {}", named(w.ground[0].0)),
+                        )
+                    } else if lacks.is_empty() {
                         let spots = spots(w, kit, &desc, &made, rel)?;
                         match spots.reach.check(&floor(w, kit, &desc, &made)?) {
                             Ok(()) => return Ok((desc, made, spots)),
@@ -146,6 +151,11 @@ fn settle(
         "{}; give it more than {wide} by {deep} m, fewer rooms, or a room it lacks space in a larger share",
         nearest.expect("tried").1
     ))
+}
+
+/// Whether the front door opens into the first room.
+fn opens_into_first(made: &b::Built) -> bool {
+    (made.doors.iter()).any(|d| d.storey == 0 && d.rooms == [0, b::OUTSIDE])
 }
 
 /// Whether `p` is in `poly`, `clear` metres or more off its edges.

@@ -59,7 +59,10 @@ fn a_place_is_whole_from_its_use_alone() {
         let schema = &spots.schema;
         let at = schema.field_index("position").unwrap();
         let offset = og_core::Layout::of(schema).range(at).start;
-        let place = |id: &str| {
+        let size = og_core::Layout::of(schema)
+            .range(schema.field_index("size").unwrap())
+            .start;
+        let vector = |id: &str, offset: usize| {
             let row = (spots.rows.iter().find(|r| r.id == id)).unwrap_or_else(|| panic!("{id}"));
             let axis = |k: usize| {
                 let i = offset + 4 * k;
@@ -67,6 +70,18 @@ fn a_place_is_whole_from_its_use_alone() {
             };
             Vec3::new(axis(0), axis(1), axis(2))
         };
+        let place = |id: &str| vector(id, offset);
+        // Straight in from the start is the first room, not a kitchen.
+        let entered = (spots.rows.iter().filter(|r| r.id.starts_with("room-0-")))
+            .filter(|r| {
+                let half = vector(&r.id, size).x / 2.0;
+                (place("start").x - place(&r.id).x).abs() < half
+            })
+            .max_by(|a, b| {
+                let front = |id: &str| place(id).z + vector(id, size).z / 2.0;
+                front(&a.id).total_cmp(&front(&b.id))
+            });
+        assert_eq!(entered.map(|r| r.id.as_str()), Some("room-0-0"), "{use_}");
         for spot in goals {
             let path = mesh.find_path(place("start"), place(spot), Vec3::new(0.7, 0.5, 0.7));
             assert!(path.is_some_and(|p| p.complete), "{use_}: no way to {spot}");
