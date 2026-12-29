@@ -57,7 +57,8 @@ fn area(poly: &[DVec2]) -> f64 {
 }
 
 /// Plans `poly` (counter-clockwise) into rooms weighted `weights`, cut
-/// square to `front`, every cut `wall / 2` clear of each `keep` rectangle;
+/// square to `front`, every cut `wall / 2` clear of each rectangle of the
+/// first `keep`, or where no place is, of the second, which no cut may cross;
 /// each door `door` wide in a partition `wall` thick, where `stairs` leave
 /// its passage free, if anywhere.
 #[allow(clippy::too_many_arguments)]
@@ -68,7 +69,7 @@ pub(super) fn plan(
     wall: f64,
     door: f64,
     loops: f64,
-    keep: &[[DVec2; 4]],
+    keep: [&[[DVec2; 4]]; 2],
     stairs: &[[DVec2; 4]],
     seed: u64,
 ) -> Result<Plan, String> {
@@ -84,10 +85,8 @@ pub(super) fn plan(
         doors: Vec::new(),
     };
     let ids: Vec<usize> = (0..weights.len()).collect();
-    let keep = Keep {
-        rects: keep,
-        margin: wall / 2.0 + 0.02,
-    };
+    let margin = wall / 2.0 + 0.02;
+    let keep = keep.map(|rects| Keep { rects, margin });
     split(
         &mut p,
         poly.to_vec(),
@@ -96,6 +95,17 @@ pub(super) fn plan(
         [front, front.perp()],
         &keep,
     );
+    let through = |c: &Cut| {
+        let t = c.g.perp();
+        let well = Keep {
+            margin: 0.0,
+            ..keep[1]
+        };
+        !well.clear(c.g, c.c, c.a.dot(t), c.b.dot(t))
+    };
+    if p.cuts.iter().any(through) {
+        return Err("its rooms leave no wall between two clear of the stairs".into());
+    }
     for (i, r) in p.rooms.iter().enumerate() {
         if r.len() < 3 || area(r) <= 1e-9 {
             return Err(format!(
@@ -148,6 +158,7 @@ pub(super) fn plan(
 }
 
 /// What cuts keep clear of.
+#[derive(Clone, Copy)]
 struct Keep<'a> {
     rects: &'a [[DVec2; 4]],
     margin: f64,
@@ -189,7 +200,7 @@ fn split(
     ids: &[usize],
     weights: &[f64],
     axes: [DVec2; 2],
-    keep: &Keep,
+    keep: &[Keep; 2],
 ) {
     if ids.len() == 1 {
         p.rooms[ids[0]] = poly;
@@ -232,20 +243,18 @@ fn split(
     }
     let mut c = (a + b) / 2.0;
     // Moved to the nearest place, in 2 cm steps, clear of what the cuts
-    // keep off; none: where the areas fall.
-    let fits = |c: f64| {
-        let (t0, t1) = extent(&poly, g, c);
-        c - lo >= LEAST && hi - c >= LEAST && keep.clear(g, c, t0, t1)
-    };
-    if !fits(c) {
-        let steps = ((hi - lo) / 0.02).ceil() as usize;
-        if let Some(d) = (1..=steps)
-            .flat_map(|j| [j as f64 * 0.02, -(j as f64) * 0.02])
-            .find(|d| fits(c + d))
-        {
-            c += d;
-        }
-    }
+    // keep off, or else of the stairs and their landings alone; none: where the areas fall.
+    let steps = ((hi - lo) / 0.02).ceil() as usize;
+    let place = keep.iter().find_map(|keep| {
+        std::iter::once(0.0)
+            .chain((1..=steps).flat_map(|j| [j as f64 * 0.02, -(j as f64) * 0.02]))
+            .map(|d| c + d)
+            .find(|&c| {
+                let (t0, t1) = extent(&poly, g, c);
+                c - lo >= LEAST && hi - c >= LEAST && keep.clear(g, c, t0, t1)
+            })
+    });
+    c = place.unwrap_or(c);
     let low = face::simplify(&face::clip(&poly, g, c));
     let high = face::simplify(&face::clip(&poly, -g, -c));
     let t = g.perp();
