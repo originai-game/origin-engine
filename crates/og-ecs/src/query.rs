@@ -511,6 +511,34 @@ impl<'w> ArchetypeView<'w> {
             .collect()
     }
 
+    /// Component `T` of every row, in row order.
+    pub fn rows_of<T: Reflect>(&self) -> Result<Vec<T>> {
+        let id = self.registry.id_by_name(T::NAME)?;
+        let columns = self.component_bytes(id)?;
+        let layout = &self.registry.info(id).layout;
+        let mut bad = None;
+        let rows = (0..self.len())
+            .map(|row| {
+                T::read_fields(&mut |i, cell| {
+                    let n = cell.len();
+                    match columns.get(i) {
+                        Some(c) if n == layout.range(i).len() => {
+                            cell.copy_from_slice(&c[row * n..(row + 1) * n]);
+                        }
+                        _ => bad = Some(i),
+                    }
+                })
+            })
+            .collect();
+        match bad {
+            None => Ok(rows),
+            Some(i) => Err(Error::new(
+                ErrorKind::Invalid,
+                format!("{}: field {i} is not of its schema's size", T::NAME),
+            )),
+        }
+    }
+
     pub fn write_bytes(&self, field: FieldRef) -> Result<RefMut<'w, [u8]>> {
         let c = self.column(field, true)?;
         let stamp = self.write_clock.next();
