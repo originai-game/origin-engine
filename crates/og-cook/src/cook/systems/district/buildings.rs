@@ -430,7 +430,11 @@ fn by_storey(m: &Mesh, floors: &[f64]) -> Vec<Mesh> {
 }
 
 /// The glb of `acc` with the library's materials it uses.
-fn model_glb(acc: &Acc, materials: &[parse::Material], depth: usize) -> Result<Vec<u8>, String> {
+pub(super) fn model_glb(
+    acc: &Acc,
+    materials: &[parse::Material],
+    depth: usize,
+) -> Result<Vec<u8>, String> {
     let used: BTreeSet<&str> = acc.keys().map(String::as_str).collect();
     let mats: Vec<&parse::Material> = materials
         .iter()
@@ -481,7 +485,7 @@ fn probe_box(rooms: &[&b::Room], floor: f64, up: f64) -> Option<(DVec2, DVec2)> 
 /// from, the models made so far by asset id, the leaves' shared models
 /// and the navmesh links numbered so far, for one asset at `rel`.
 pub(crate) struct Raiser<'a> {
-    library: Library<'a>,
+    pub(super) library: Library<'a>,
     materials: &'a [parse::Material],
     rel: &'a str,
     pub models: Vec<(String, Vec<u8>)>,
@@ -911,17 +915,7 @@ pub(crate) fn expand(
                     consumed.insert(input.materials.id);
                 }
                 s.scene = Some(std::sync::Arc::new(m.doc));
-                let images: std::collections::BTreeMap<String, std::sync::Arc<[u8]>> =
-                    m.images.into_iter().map(|(k, v)| (k, v.into())).collect();
-                for (rel, glb) in m.models {
-                    let collision = rel.ends_with("#collision");
-                    let mut model = Source::made(root, rel, &crate::cook::model::MODEL, glb);
-                    if !collision {
-                        model.settings.files = images.clone();
-                    }
-                    model.settings.role = crate::cook::conform::ModelRole::Architecture;
-                    extra.push(model);
-                }
+                extra.extend(super::models(root, m.models, m.images));
             }
             Err(e) => s.error = Some(e),
         }

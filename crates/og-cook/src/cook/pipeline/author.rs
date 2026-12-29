@@ -44,6 +44,7 @@ pub(crate) const KINDS: &[(&str, Kind)] = &[
     ("model", &model::MODEL),
     ("table", &table::TABLE),
     ("district", &district::DISTRICT),
+    ("place", &district::PLACE),
     ("behaviour", &behaviour::BEHAVIOUR),
     ("dialogue", &story::DIALOGUE),
     ("quest", &story::QUEST),
@@ -671,7 +672,7 @@ pub(crate) fn sources(
         })?;
         if flipbooks.contains_key(&entry.id) {
             deferred_flipbooks.insert(entry.id.clone(), content);
-        } else if entry.factory == "district" {
+        } else if matches!(entry.factory.as_str(), "district" | "place") {
             districts.insert(entry.id.clone(), content);
         } else {
             graph
@@ -785,6 +786,10 @@ pub(crate) fn sources(
                 .entry(id)
                 .or_default()
                 .insert(suffix.to_owned(), source.kind.name.to_owned());
+            // A place's spots: a mistake in them is its declaration's.
+            if source.kind == &table::TABLE {
+                table_sources.insert(source.rel.clone(), districts[id].source().clone());
+            }
         }
     }
     for (id, content) in &districts {

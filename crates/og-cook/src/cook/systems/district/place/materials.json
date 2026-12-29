@@ -1,0 +1,12 @@
+{ "materials": [
+  {"name": "limewash", "labels": ["wall", "reveal"], "surface": {"color": [0.66, 0.61, 0.52], "roughness": 0.92}, "weight": 3},
+  {"name": "ochre", "labels": ["wall", "reveal"], "surface": {"color": [0.55, 0.41, 0.24], "roughness": 0.92}, "weight": 2},
+  {"name": "inner-plaster", "labels": ["interior", "ceiling"], "pattern": {"pattern": "plaster", "side": 1024, "size": {"x": 2.4, "y": 2.4}, "relief": 0.007, "color": {"r": 0.56, "g": 0.5, "b": 0.41}}, "surface": {}},
+  {"name": "boards", "labels": ["floor", "stairs"], "pattern": {"pattern": "boards", "side": 1024, "size": {"x": 1.2, "y": 2.4}, "relief": 0.006, "weathering": 0.4, "color": {"r": 0.19, "g": 0.11, "b": 0.058}}, "surface": {}, "vary": {"value": 0.1}},
+  {"name": "clay-tiles", "labels": ["roof"], "pattern": {"pattern": "tiles", "side": 1024, "size": {"x": 1.6, "y": 1.6}, "relief": 0.035, "weathering": 0.5, "color": {"r": 0.36, "g": 0.13, "b": 0.07}}, "surface": {"stains": 0.6}, "weight": 2, "vary": {"value": 0.12, "warmth": 0.06}},
+  {"name": "slates", "labels": ["roof"], "pattern": {"pattern": "tiles", "side": 1024, "size": {"x": 2.0, "y": 1.6}, "relief": 0.018, "weathering": 0.4, "color": {"r": 0.12, "g": 0.13, "b": 0.15}}, "surface": {"stains": 0.5}, "weight": 1},
+  {"name": "oak", "labels": ["frame", "leaf", "eave", "fascia", "gable", "rail"], "pattern": {"pattern": "wood", "size": {"x": 0.5, "y": 1.5}, "relief": 0.003, "weathering": 0.4, "color": {"r": 0.12, "g": 0.064, "b": 0.032}}, "surface": {"stains": 0.3}},
+  {"name": "panes", "labels": ["glass"], "surface": {"color": [0.42, 0.52, 0.54], "opacity": 0.4, "roughness": 0.08, "doubleSided": true}},
+  {"name": "fieldstone", "labels": ["sill", "lintel", "plinth", "foundation", "steps"], "pattern": {"pattern": "concrete", "side": 1024, "size": {"x": 1.5, "y": 1.5}, "relief": 0.012, "weathering": 0.6, "color": {"r": 0.27, "g": 0.255, "b": 0.22}}, "surface": {"grime": 0.5, "grimeHeight": 0.5, "grimeColor": [0.07, 0.06, 0.045], "stains": 0.5}},
+  {"name": "yard", "labels": ["ground"], "pattern": {"pattern": "soil", "side": 1024, "size": {"x": 3.0, "y": 3.0}, "relief": 0.04, "color": {"r": 0.17, "g": 0.13, "b": 0.085}}, "surface": {}}
+] }

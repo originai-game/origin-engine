@@ -8,6 +8,7 @@ pub mod import;
 pub mod localization;
 pub mod materials;
 pub mod model;
+pub mod place;
 pub(crate) mod records;
 pub mod scene;
 pub mod source_data;
@@ -30,6 +31,10 @@ pub(super) const KINDS: &[Kind] = &[
     Kind {
         name: "district",
         schema: || district::DistrictInput::schema(),
+    },
+    Kind {
+        name: "place",
+        schema: || place::PlaceInput::schema(),
     },
     Kind {
         name: "navmesh",

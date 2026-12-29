@@ -12,6 +12,7 @@ mod surface;
 mod worn;
 
 pub(crate) use input::Prepared;
+pub(crate) use prop_model::lights as prop_lights;
 pub(crate) use surface::material;
 pub(crate) use worn::Surfaces;
 
