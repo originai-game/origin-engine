@@ -533,6 +533,7 @@ pub(super) fn stylise(
             surface_scale: m.surface_scale,
             toon_ambient: m.toon_ambient,
             toon_softness: m.toon_softness,
+            toon_blend: m.toon_blend,
             outline_place: match m.outline_place {
                 wire::OutlinePlace::Outside => og_render::OutlinePlace::Outside,
                 wire::OutlinePlace::Both => og_render::OutlinePlace::Both,

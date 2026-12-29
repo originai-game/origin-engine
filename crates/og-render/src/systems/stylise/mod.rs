@@ -726,6 +726,9 @@ pub struct MaterialStyle {
     /// The toon bands' and highlight's edges, anti-aliased over this many
     /// pixels (lilToon's screen-space smoothing); 0 hard steps.
     pub toon_softness: f32,
+    /// How softly the built-in bands run into each other, in N·L either
+    /// side of an edge; 0 clean steps.
+    pub toon_blend: f32,
     /// Where outlines lie against the shape (the outline pass, and
     /// `ArtLine.place`).
     pub outline_place: OutlinePlace,
@@ -795,6 +798,7 @@ impl Default for MaterialStyle {
             surface_scale: 0.0,
             toon_ambient: 0.0,
             toon_softness: DEFAULT_TOON_SOFTNESS,
+            toon_blend: 0.0,
             outline_place: OutlinePlace::Inside,
             wireframe: false,
             wireframe_angle: DEFAULT_WIREFRAME_ANGLE,

@@ -231,6 +231,13 @@ fn style_toon() -> bool {
   return frame.outline_style.z > 0.5;
 }
 
+// The side a surface is lit from: its `face`, but under a toon style a
+// `leaf` keeps the normal it grew with on both sides. Its crown is lit as
+// one mass, and a card seen from behind is no hole in it.
+fn style_face(face: f32, leaf: bool) -> f32 {
+  return select(face, 1.0, leaf && style_toon());
+}
+
 // A band's step at `edge`: 0 below, 1 above, over `aa` either side (hard at 0).
 fn style_step(x: f32, edge: f32, aa: f32) -> f32 {
   if (aa <= 0.0) { return select(0.0, 1.0, x > edge); }
@@ -238,9 +245,10 @@ fn style_step(x: f32, edge: f32, aa: f32) -> f32 {
 }
 
 // The built-in toon ramp: N·L (times shadow) to the light received, in
-// three bands, each edge over `aa`.
+// three bands, each edge over `aa` or the style's blend, whichever is wider.
 fn style_bands(t: f32, aa: f32) -> f32 {
-  return 0.22 + 0.38 * style_step(t, 0.08, aa) + 0.4 * style_step(t, 0.45, aa);
+  let wide = max(aa, frame.toon.w);
+  return 0.22 + 0.38 * style_step(t, 0.08, wide) + 0.4 * style_step(t, 0.45, wide);
 }
 
 // A band edge's half width for a fragment whose ramp input is `t`: its
@@ -263,7 +271,14 @@ struct StyleSun {
 // metal in its own colour). Then the style's shadow darkness and its
 // shadow tint, which takes what the shadow took of the light, once.
 fn style_sun(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, shadow: f32, aa: f32) -> StyleSun {
-  return style_sun_of(brdf(s, n, v, l) * shadow, s, n, l, shadow, aa);
+  var o = style_sun_of(brdf(s, n, v, l) * shadow, s, n, l, shadow, aa);
+  // The bands are matte: looking towards the sun, a leaf still glows with
+  // the light that comes through it, so a crown has a bright edge.
+  if (style_toon() && s.translucency > 0.0) {
+    let toward = smoothstep(0.5, 0.96, dot(-v, l));
+    o.direct += foliage_tint(s.albedo) * frame.light_color.rgb * (2.0 * toward * s.translucency * shadow / PI);
+  }
+  return o;
 }
 
 // style_sun for a surface with its own lit term, `sunlit`: the sun's light
