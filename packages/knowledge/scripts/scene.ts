@@ -80,6 +80,7 @@ export const SCENE_3D = [
       acts: { seen: "what they do: walk, carry, pull, sit, talk (og api show humanoid-motion; og inspect move)", use: ["file:move", "og.anim.libraryClip", "og.AnimationGraph", "og.BoneAttachment"] },
       reach: { seen: "a hand reaching a handle (on a separate chain entity)", use: ["og.IkChain"], write: "world.insert(chain, og.IkChain, { skeleton: person, bone: handName, target: handlePosition })" },
       many: { seen: "many of them, going about without walking into each other", use: ["og.CrowdAnimation", "og.Crowd", "og.NavAgent"], write: "og api show og.Crowd", unasked: "build, shade and stride vary per member; `variation: 0` for identical copies" },
+      foes: { seen: "those who come for the player: from where, how many at once, and what they are after", use: ["og.Encounter", "og.EncounterSpawns", "og.Goal"], write: "og api show og.Encounter" },
       animals: { seen: "animals, on the ground, in the air, in the water", use: ["file:model/creature", "og.Gait", "og.Stroke"] },
       soaked: { seen: "wet, snowy or dusty people and vehicles", use: ["og.Weathered"], write: "world.insert(person, og.Weathered, {})" },
     },
@@ -146,6 +147,7 @@ export const SCENE_STYLISED = [
       acts: SCENE_3D[4].things.acts,
       reach: SCENE_3D[4].things.reach,
       many: SCENE_3D[4].things.many,
+      foes: SCENE_3D[4].things.foes,
       animals: SCENE_3D[4].things.animals,
     },
   },
@@ -177,6 +179,7 @@ export const SCENE_2D = [
     things: {
       drawn: { seen: "characters drawn frame by frame", use: ["og.Flipbook", "file:flipbook"] },
       jointed: { seen: "characters made of jointed parts", use: ["file:rig2d", "og.Skeleton2D"] },
+      foes: SCENE_3D[4].things.foes,
     },
   },
   {

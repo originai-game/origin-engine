@@ -152,6 +152,7 @@ const BODIES: GenreNeed = { need: "Bodies, ground and walls", use: ["physics", "
 const FIGHT: GenreNeed = { need: "Attacks, hits, health and death", use: ["combat", "og.systems.combat", "og.Health", "og.Projectile"] };
 const POWERS: GenreNeed = { need: "Abilities with charges and cooldowns, stats, modifiers and status effects", use: ["abilities", "og.systems.abilities", "og.abilities.statValue"] };
 const MINDS: GenreNeed = { need: "Enemies and other characters that think and find their way", use: ["ai", "file:behaviour", "nav", "og.NavAgent"] };
+const WAVES: GenreNeed = { need: "Enemies who come in waves, from where nobody looks, at a pace that follows the player; what is to be done, won or lost; and the way back after a death", use: ["encounter", "og.systems.encounter", "og.Goal", "og.Respawn"] };
 const ITEMS: GenreNeed = { need: "Items held, picked up and dropped", use: ["inventory", "og.systems.inventory", "og.Pickup"] };
 const DATA: GenreNeed = { need: "The game's rows as data: items, levels, waves, cards", use: ["table", "file:table"] };
 const FEEL: GenreNeed = { need: "Feedback: sound cues and motion", use: ["og.audio.defineCues", "og.audio.cue", "tween"] };
@@ -184,31 +185,31 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "DialogueBox", "ChoiceList", "Subtitles", "Backlog", "RichText", "InputGlyph", "MenuPage", "Confirm"],
   },
   "action-platformer": {
-    scene: ["land", "far", "soils", "loose", "river", "trees", "under", "climbing", "building", "age", "hung", "acts", "animals", "clouds", "falls", "lies", "wind", "lamps", "beams", "smoke"],
+    scene: ["land", "far", "soils", "loose", "river", "trees", "under", "climbing", "building", "age", "hung", "acts", "foes", "animals", "clouds", "falls", "lies", "wind", "lamps", "beams", "smoke"],
     needs: [
       HERO,
       { need: "Running, jumping and ground", use: ["physics", "og.PlatformerController", "og.CharacterController", "og.CharacterEvent"] },
       { need: "Levels", use: ["tilemap", "file:tilemap", "file:tileset", "file:scene", "file:prefab"] },
-      FIGHT, MINDS, ITEMS,
+      FIGHT, MINDS, WAVES, ITEMS,
       { need: "Animated characters", use: ["anim", "og.Flipbook", "og.Skeleton2D", "og.AnimationGraph"] },
       EFFECTS, FEEL, BEST,
     ],
     ui: ["Hud", "IconMeter", "BossBar", "DamageNumbers", "AbilitySlot", "Progress", "WorldAnchor", "KeyHints", "MenuList"],
   },
   shooter: {
-    scene: ["land", "far", "soils", "paving", "loose", "tracks", "trees", "under", "street", "building", "rooms", "age", "hung", "machines", "person", "acts", "soaked", "hour", "clouds", "falls", "lies", "drops", "wind", "lamps", "beams", "mirrors", "bounce", "smoke", "lens"],
+    scene: ["land", "far", "soils", "paving", "loose", "tracks", "trees", "under", "street", "building", "rooms", "age", "hung", "machines", "person", "acts", "foes", "soaked", "hour", "clouds", "falls", "lies", "drops", "wind", "lamps", "beams", "mirrors", "bounce", "smoke", "lens"],
     needs: [
       HERO,
       { need: "Aiming and mouse look", use: ["og.rig.aim", "og.rig.pointerLock", "og.PointerLock"] },
       { need: "Shots, hits and health", use: ["combat", "og.systems.combat", "og.Projectile", "og.HitVolume", "og.Health"] },
       { need: "Weapons, ammunition and cooldowns", use: ["abilities", "og.systems.abilities", "table"] },
-      MINDS, BODIES, ITEMS, EFFECTS, FEEL, BEST,
+      MINDS, WAVES, BODIES, ITEMS, EFFECTS, FEEL, BEST,
     ],
     ui: ["Hud", "Readout", "Compass", "Minimap", "Progress", "WorldAnchor", "Prompt", "MenuPage", "Confirm"],
   },
   rpg: {
-    scene: ["land", "far", "soils", "paving", "loose", "tracks", "river", "bank", "trees", "under", "climbing", "street", "building", "rooms", "age", "hung", "person", "acts", "many", "animals", "soaked", "hour", "clouds", "falls", "lies", "wind", "lamps", "beams", "mirrors", "smoke", "lens"],
-    needs: [HERO, POWERS, FIGHT, { need: "Items, loot and equipment", use: ["inventory", "og.systems.inventory", "table", "file:table"] }, TALK, USE, MINDS,
+    scene: ["land", "far", "soils", "paving", "loose", "tracks", "river", "bank", "trees", "under", "climbing", "street", "building", "rooms", "age", "hung", "person", "acts", "foes", "many", "animals", "soaked", "hour", "clouds", "falls", "lies", "wind", "lamps", "beams", "mirrors", "smoke", "lens"],
+    needs: [HERO, POWERS, FIGHT, { need: "Items, loot and equipment", use: ["inventory", "og.systems.inventory", "table", "file:table"] }, TALK, USE, MINDS, WAVES,
       { need: "Places", use: ["file:scene", "tilemap", "procgen"] }, SAVES, EFFECTS, FEEL],
     ui: ["Hud", "InventoryGrid", "ItemDetail", "Currency", "QuestTracker", "StatusGrid", "DialogueBox", "ChoiceList", "WorldAnchor", "MenuPage", "Confirm", "Viewport3D"],
   },
@@ -225,7 +226,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "Button", "Progress", "MenuPage", "Confirm", "Tooltip"],
   },
   "strategy-tower-defense": {
-    scene: ["land", "far", "soils", "paving", "loose", "tracks", "river", "bank", "trees", "under", "street", "building", "age", "hung", "machines", "acts", "many", "animals", "soaked", "hour", "clouds", "falls", "lies", "wind", "lamps", "beams", "smoke"],
+    scene: ["land", "far", "soils", "paving", "loose", "tracks", "river", "bank", "trees", "under", "street", "building", "age", "hung", "machines", "acts", "foes", "many", "animals", "soaked", "hour", "clouds", "falls", "lies", "wind", "lamps", "beams", "smoke"],
     needs: [
       { need: "A camera that pans and zooms over the field", use: ["og.PanCamera", "og.systems.cameras"] },
       { need: "Routes over the field", use: ["nav", "og.nav.gridFromBoxes", "og.NavAgent", "path"] },
@@ -233,6 +234,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Shots, hits and health", use: ["combat", "og.systems.combat", "og.Projectile", "og.Health"] },
       POWERS,
       { need: "Placing and selecting with a pointer", use: ["input", "og.Pointers", "createDragDrop", "WorldAnchor", "Pressable"] },
+      WAVES,
       { need: "Many units at once", use: ["og.Crowd", "og.CrowdAnimation", "og.anim.crowdMakeup"] },
       { need: "What each side sees", use: ["sight"] },
       EFFECTS, FEEL, BEST,
@@ -298,9 +300,9 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["SafeFrame", "Progress", "Slider", "InputGlyph", "MenuList"],
   },
   arena: {
-    scene: ["far", "soils", "paving", "loose", "climbing", "building", "age", "hung", "person", "acts", "many", "soaked", "hour", "clouds", "falls", "lies", "wind", "lamps", "beams", "mirrors", "smoke", "lens"],
+    scene: ["far", "soils", "paving", "loose", "climbing", "building", "age", "hung", "person", "acts", "foes", "many", "soaked", "hour", "clouds", "falls", "lies", "wind", "lamps", "beams", "mirrors", "smoke", "lens"],
     needs: [
-      HERO, BODIES, FIGHT, POWERS, MINDS,
+      HERO, BODIES, FIGHT, POWERS, MINDS, WAVES,
       { need: "Rounds between players on one room", use: ["net", "og.Lockstep"] },
       { need: "Standings", use: ["platform"] },
       EFFECTS, FEEL,
@@ -308,11 +310,11 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["Hud", "Progress", "BossBar", "DamageNumbers", "AbilitySlot", "StatusGrid", "WorldAnchor", "InputGlyph", "MenuPage", "Confirm"],
   },
   "open-world": {
-    scene: ["land", "far", "soils", "paving", "loose", "tracks", "river", "sea", "bank", "trees", "under", "climbing", "street", "building", "rooms", "age", "hung", "machines", "person", "acts", "many", "animals", "soaked", "hour", "clouds", "falls", "lies", "drops", "wind", "lamps", "beams", "mirrors", "bounce", "smoke", "lens"],
+    scene: ["land", "far", "soils", "paving", "loose", "tracks", "river", "sea", "bank", "trees", "under", "climbing", "street", "building", "rooms", "age", "hung", "machines", "person", "acts", "foes", "many", "animals", "soaked", "hour", "clouds", "falls", "lies", "drops", "wind", "lamps", "beams", "mirrors", "bounce", "smoke", "lens"],
     needs: [
       HERO,
       { need: "A large world loaded in pieces", use: ["stream", "scene"] },
-      BODIES, USE, ITEMS, TALK, MINDS, SAVES, EFFECTS, FEEL,
+      BODIES, USE, ITEMS, TALK, MINDS, WAVES, SAVES, EFFECTS, FEEL,
     ],
     ui: ["Hud", "QuestTracker", "Compass", "Minimap", "Prompt", "Progress", "WorldAnchor", "Toaster", "KeyHints", "MenuPage", "Confirm"],
   },
