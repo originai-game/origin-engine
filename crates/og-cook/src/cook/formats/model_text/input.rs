@@ -206,7 +206,7 @@ impl Prepared {
         let b = native::build(
             input,
             self.individual,
-            1.0,
+            (1.0, true),
             self.form,
             canopy,
             &models,
@@ -221,7 +221,7 @@ impl Prepared {
             if native::build(
                 input,
                 self.individual,
-                f64::from(mid) / 256.0,
+                (f64::from(mid) / 256.0, false),
                 self.form,
                 canopy,
                 &models,
@@ -239,7 +239,7 @@ impl Prepared {
         let b = native::build(
             input,
             self.individual,
-            detail,
+            (detail, true),
             self.form,
             canopy,
             &models,

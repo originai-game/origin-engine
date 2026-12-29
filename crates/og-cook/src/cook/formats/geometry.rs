@@ -201,6 +201,7 @@ pub(crate) fn build_at(
     // consuming model or terrain pipeline.
     macro_rules! repeat { ($($kind:ident),+ $(,)?) => { match value {
         ModelGeometry(d) => d.uv_repeat,
+        SdfGeometry(d) => d.uv_repeat,
         BufferGeometry(_) => None,
         $($kind(d) => Some(d.0.uv_repeat.to_array())),+
     } }; }
@@ -230,6 +231,7 @@ pub(crate) fn build_at(
     );
     let mut mesh = match value {
         ModelGeometry(d) => models(&d.source.id, d.node.as_deref())?,
+        SdfGeometry(d) => super::sdf::mesh(d, detail)?,
         BufferGeometry(Desc(d, ())) => from_render(og_render_data::geometry::buffer_geometry(
             &og_render_data::geometry::BufferAttributes {
                 positions: &d.positions,

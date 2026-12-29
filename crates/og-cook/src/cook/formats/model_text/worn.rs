@@ -128,20 +128,30 @@ fn stone() -> SurfaceDesc {
 
 /// Whether it is rock all through: its uvs are in metres, a facet at a time.
 pub(super) fn is_rock(g: &Geometry) -> bool {
+    all_of(g, |g| matches!(g, Geometry::RockGeometry(_)))
+}
+
+/// Whether its uvs are in metres already.
+pub(super) fn in_metres(g: &Geometry) -> bool {
+    all_of(g, |g| {
+        matches!(g, Geometry::RockGeometry(_) | Geometry::SdfGeometry(_))
+    })
+}
+
+fn all_of(g: &Geometry, is: fn(&Geometry) -> bool) -> bool {
     match g {
-        Geometry::RockGeometry(_) => true,
-        Geometry::CsgGeometry(d) => is_rock(&d.1.a.geometry),
-        Geometry::MergeGeometries(d) => d.1.parts.iter().all(|p| is_rock(&p.geometry)),
-        _ => false,
+        Geometry::CsgGeometry(d) => all_of(&d.1.a.geometry, is),
+        Geometry::MergeGeometries(d) => d.1.parts.iter().all(|p| all_of(&p.geometry, is)),
+        g => is(g),
     }
 }
 
 /// `mesh` with a repeat of `d` every `size` metres.
-pub(super) fn lay(mesh: Mesh, rock: bool, d: &SurfaceDesc) -> Mesh {
+pub(super) fn lay(mesh: Mesh, in_metres: bool, d: &SurfaceDesc) -> Mesh {
     if d.cut.is_some() {
         return mesh;
     }
-    let mut out = if rock { mesh } else { project(&mesh) };
+    let mut out = if in_metres { mesh } else { project(&mesh) };
     for uv in &mut out.uvs {
         *uv = [uv[0] / d.size.x, uv[1] / d.size.y];
     }
