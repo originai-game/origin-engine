@@ -701,6 +701,8 @@ pub fn build(b: &Building) -> Result<Built, String> {
             let l = &laid[k];
             let mut keep = keep_of(l, &facades[k], wall, below);
             let mut blocks = below.map(Flight::open).unwrap_or_default();
+            let mut well = blocks.clone();
+            well.extend(below.into_iter().flat_map(Flight::landing));
             // Above the ground floor the well stacks: the next flight
             // turns back beside the one below (a dog-leg), sharing its
             // landing, planned before the rooms so no partition crosses it.
@@ -708,7 +710,9 @@ pub fn build(b: &Building) -> Result<Built, String> {
             if let (Some(st), Some(fb)) = (stairs.filter(|_| k + 1 < laid.len()), below) {
                 stacked = fb.on(st, [&l.inner, &laid[k + 1].inner], heights(k), &keep)?;
                 if let Some(fl) = &stacked {
-                    keep.extend([fl.steps(), fl.start(), fl.landing()].concat());
+                    let next = [fl.steps(), fl.start(), fl.landing()].concat();
+                    keep.extend(&next);
+                    well.extend(next);
                     blocks.extend(fl.steps());
                 }
             }
@@ -719,7 +723,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 pw,
                 door.width,
                 int.loops,
-                &keep,
+                [&keep, &well],
                 &blocks,
                 b.seed ^ (k as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15),
             )?;
