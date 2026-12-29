@@ -35,6 +35,7 @@ use og_api::wire::BuildingDesc;
 use og_shape::generators::Mesh;
 use og_shape::generators::{building as b, prop};
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use uses::{Try, Wanted};
 
 /// The body the navmesh is for, and its cells: a dressed door 0.95 m wide
@@ -85,70 +86,57 @@ fn room<'a>(made: &'a b::Built, u: &b::Unplaced) -> &'a b::Room {
     made.rooms.iter().find(is).expect("a furnished room")
 }
 
+/// A building that can be played, and its spots.
+type Settled = (b::Building, b::Built, Spots);
+
 /// The building of `w` that can be played, `seed`'s first, and its spots.
-fn settle(
-    w: &Wanted,
-    kit: &Kit,
-    seed: u32,
-    rel: &str,
-) -> Result<(b::Building, b::Built, Spots), String> {
+fn settle(w: &Wanted, kit: &Kit, seed: u32, rel: &str) -> Result<Settled, String> {
     /// Seeds tried with the door in each of its places.
     const SEEDS: u32 = 8;
-    let mut nearest: Option<(usize, String)> = None;
-    for (fewer, winding) in [(0, false), (0, true), (1, false), (1, true)] {
-        for n in 0..SEEDS * 3 {
-            let t = Try {
+    let tries: Vec<Try> = [(0, false), (0, true), (1, false), (1, true)]
+        .into_iter()
+        .flat_map(|(fewer, winding)| {
+            (0..SEEDS * 3).map(move |n| Try {
                 door: seed.wrapping_add(n) as usize % 3,
                 seed: seed.wrapping_add((n / 3).wrapping_mul(0x9e37_79b9)),
                 fewer,
                 winding,
-            };
-            let (desc, rules) = uses::building(w, kit, t);
-            let desc: Desc<BuildingDesc> =
-                serde_json::from_value(desc).map_err(|e| format!("its building: {e}"))?;
-            let desc = og_generation::building_of(&desc.0)?;
-            let (short, why) = match b::build(&desc) {
-                Err(e) => (usize::MAX, e),
-                Ok(made) => {
-                    let lacks: Vec<String> = (made.unplaced.iter())
-                        .filter(|u| {
-                            let rule = &desc.interior.as_ref().expect("rooms").furnish;
-                            rules[u.rule as usize] && u.groups >= rule[u.rule as usize].count
-                        })
-                        .map(|u| {
-                            let rule =
-                                &desc.interior.as_ref().expect("rooms").furnish[u.rule as usize];
-                            format!(
-                                "the {} (room {} of storey {}) has no place for its {}: {}",
-                                named(w.purpose(room(&made, u))),
-                                u.room,
-                                u.storey,
-                                kit.0[rule.main.pieces[0].0 as usize].name,
-                                u.why
-                            )
-                        })
-                        .collect();
-                    if !opens_into_first(&made) {
-                        (
-                            usize::MAX,
-                            format!("no front door opens into the {}", named(w.ground[0].0)),
-                        )
-                    } else if lacks.is_empty() {
-                        let mut spots = spots(w, kit, &desc, &made, rel)?;
-                        let floor = floor(w, kit, &desc, &made)?;
-                        spawns::add(&mut spots, w, &desc, &made, &floor);
-                        match spots.reach.check(&floor) {
-                            Ok(()) => return Ok((desc, made, spots)),
-                            Err(e) => (0, e),
-                        }
-                    } else {
-                        (lacks.len(), lacks.join("; "))
-                    }
-                }
-            };
-            if nearest.as_ref().is_none_or(|(n, _)| short < *n) {
-                nearest = Some((short, why));
+            })
+        })
+        .collect();
+    // At once, as many as there are cores; the first in order that can be
+    // played is the one, so none after it is begun once it is found.
+    let (next, first) = (AtomicUsize::new(0), AtomicUsize::new(tries.len()));
+    let run = || {
+        let mut own = Vec::new();
+        loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            if i >= first.load(Ordering::Relaxed) {
+                return own;
             }
+            let tried = attempt(w, kit, tries[i], rel);
+            if tried.is_ok() {
+                first.fetch_min(i, Ordering::Relaxed);
+            }
+            own.push((i, tried));
+        }
+    };
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let mut tried: Vec<_> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..cores.min(tries.len()))
+            .map(|_| scope.spawn(run))
+            .collect();
+        (threads.into_iter())
+            .flat_map(|t| t.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
+            .collect()
+    });
+    tried.sort_by_key(|(i, _)| *i);
+    let mut nearest: Option<(usize, String)> = None;
+    for (_, tried) in tried {
+        match tried {
+            Ok(settled) => return Ok(settled),
+            Err(e) if nearest.as_ref().is_none_or(|n| e.0 < n.0) => nearest = Some(e),
+            Err(_) => {}
         }
     }
     let [wide, deep] = w.size;
@@ -156,6 +144,43 @@ fn settle(
         "{}; give it more than {wide} by {deep} m, fewer rooms, or a room it lacks space in a larger share",
         nearest.expect("tried").1
     ))
+}
+
+/// The building `t` makes; one that cannot be played, how many things it
+/// lacks, and which.
+fn attempt(w: &Wanted, kit: &Kit, t: Try, rel: &str) -> Result<Settled, (usize, String)> {
+    let broken = |e| (usize::MAX, e);
+    let (desc, rules) = uses::building(w, kit, t);
+    let desc: Desc<BuildingDesc> =
+        serde_json::from_value(desc).map_err(|e| broken(format!("its building: {e}")))?;
+    let desc = og_generation::building_of(&desc.0).map_err(broken)?;
+    let made = b::build(&desc).map_err(broken)?;
+    if !opens_into_first(&made) {
+        let first = named(w.ground[0].0);
+        return Err(broken(format!("no front door opens into the {first}")));
+    }
+    let furnish = &desc.interior.as_ref().expect("rooms").furnish;
+    let lacks: Vec<String> = (made.unplaced.iter())
+        .filter(|u| rules[u.rule as usize] && u.groups >= furnish[u.rule as usize].count)
+        .map(|u| {
+            format!(
+                "the {} (room {} of storey {}) has no place for its {}: {}",
+                named(w.purpose(room(&made, u))),
+                u.room,
+                u.storey,
+                kit.0[furnish[u.rule as usize].main.pieces[0].0 as usize].name,
+                u.why
+            )
+        })
+        .collect();
+    if !lacks.is_empty() {
+        return Err((lacks.len(), lacks.join("; ")));
+    }
+    let mut spots = spots(w, kit, &desc, &made, rel).map_err(broken)?;
+    let floor = floor(w, kit, &desc, &made).map_err(broken)?;
+    spawns::add(&mut spots, w, &desc, &made, &floor);
+    spots.reach.check(&floor).map_err(|e| (0, e))?;
+    Ok((desc, made, spots))
 }
 
 /// Whether the front door opens into the first room.

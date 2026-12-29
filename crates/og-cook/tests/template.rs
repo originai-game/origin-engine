@@ -11,7 +11,7 @@
 //! - a sound's takes are the same sound, change the sound itself, ignore
 //!   `spread` or are dropped by a publish → `a_sound_declaration_cooks_its_takes`.
 
-use og_cook::cook::{CookOptions, cook_project};
+use og_cook::cook::{CookOptions, TextureOptions, cook_project};
 use og_cook::runtime::Bundle;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
