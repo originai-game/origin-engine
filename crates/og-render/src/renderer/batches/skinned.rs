@@ -170,11 +170,8 @@ impl Renderer {
         if self.rw.instances.skinned_clip_boxes.len() > 2048 {
             self.rw.instances.skinned_clip_boxes.clear();
         }
-        let mut pre_skin: Vec<crate::mesh::pre_skin::PreSkinJob> = Vec::new();
-        let mut pre_skin_cache = rustc_hash::FxHashMap::default();
+        let mut wanted_pre_skin = Vec::new();
         let mut pending_garments: Vec<(usize, u32, usize)> = Vec::new();
-        let mut pending_pre_skin_refs: Vec<(usize, usize)> = Vec::new();
-        let mut reserved_gpu_slots: usize = 0;
         let mut previous_slots = Vec::new();
         let mut baked_moved = false;
         let taa = self.info.antialias.temporal() || scene.look.post.motion_blur.is_some();
@@ -352,7 +349,6 @@ impl Renderer {
                 if self.world.garments.is_some() && now.garment.is_some() {
                     let slots_needed = n.div_ceil(2);
                     pending_garments.push((data.len(), d, slots_needed));
-                    reserved_gpu_slots += slots_needed;
                     deformed_at = 0.0;
                 } else {
                     matrices.extend(skin::deformed_slots(now));
@@ -363,34 +359,23 @@ impl Renderer {
                 && (count > 0 || weights_at > 0.0)
             {
                 let n = scene.mesh(s.mesh).map_or(0, |m| m.vertices.len());
-                let slots_needed = n.div_ceil(2);
                 if n > 0 {
                     // Current vertices are local; the previous joint palette
                     // is already world-space. Only the jointless morph path
                     // reads the transform, and has a unique weight slot.
                     let key = (mesh, s.palette, weights_at as u32);
-                    if let Some(&job_idx) = pre_skin_cache.get(&key) {
-                        pending_pre_skin_refs.push((data.len(), job_idx));
-                    } else if (matrices.len() + reserved_gpu_slots + slots_needed) * 2 <= MAX_JOINTS
-                        && matrices.len() + reserved_gpu_slots + slots_needed + baked_joints
-                            <= MAX_JOINTS
-                    {
-                        let job_idx = pre_skin.len();
-                        pre_skin_cache.insert(key, job_idx);
-                        pre_skin.push(crate::mesh::pre_skin::PreSkinJob {
-                            mesh,
-                            vertex_count: n as u32,
-                            palette_first: first,
-                            palette_count: count,
-                            morph_first,
-                            morph_targets: targets,
-                            weights_slot: weights_at as u32,
-                            out_slot: 0,
-                            transform: s.transform,
-                        });
-                        reserved_gpu_slots += slots_needed;
-                        pending_pre_skin_refs.push((data.len(), job_idx));
-                    }
+                    let job = crate::mesh::pre_skin::PreSkinJob {
+                        mesh,
+                        vertex_count: n as u32,
+                        palette_first: first,
+                        palette_count: count,
+                        morph_first,
+                        morph_targets: targets,
+                        weights_slot: weights_at as u32,
+                        out_slot: 0,
+                        transform: s.transform,
+                    };
+                    wanted_pre_skin.push((data.len(), key, job));
                 }
             }
             data.push(skin::SkinnedInstanceGpu {
@@ -442,15 +427,27 @@ impl Renderer {
             data[data_idx].morph0[1] = (out_slot + 1) as f32;
             total_slots += slots_needed;
         }
-        let mut pre_skin_slots = vec![0u32; pre_skin.len()];
-        for (job_idx, job) in pre_skin.iter_mut().enumerate() {
-            let out_slot = total_slots as u32;
-            job.out_slot = out_slot;
-            pre_skin_slots[job_idx] = out_slot;
-            total_slots += (job.vertex_count as usize).div_ceil(2);
-        }
-        for (data_idx, job_idx) in pending_pre_skin_refs {
-            data[data_idx].morph0[2] = (pre_skin_slots[job_idx] + 1) as f32;
+        // Skinning ahead takes what every other slot leaves; who finds no
+        // room skins in the vertex stage.
+        let mut pre_skin = Vec::new();
+        let mut pre_skin_slots = rustc_hash::FxHashMap::default();
+        for (data_idx, key, mut job) in wanted_pre_skin {
+            let end = total_slots + (job.vertex_count as usize).div_ceil(2);
+            let out_slot = match pre_skin_slots.get(&key) {
+                Some(&at) => at,
+                // The crowds' go behind both sections (`plan_crowds`).
+                None if end * 2 + crowds.previous.len() <= MAX_JOINTS
+                    && end + baked_joints <= MAX_JOINTS =>
+                {
+                    job.out_slot = total_slots as u32;
+                    pre_skin_slots.insert(key, job.out_slot);
+                    total_slots = end;
+                    pre_skin.push(job);
+                    job.out_slot
+                }
+                None => continue,
+            };
+            data[data_idx].morph0[2] = (out_slot + 1) as f32;
         }
         self.rw.instances.skinned_scratch.offsets = offsets;
         self.rw.instances.skinned_scratch.order = order;
