@@ -63,7 +63,7 @@ fn shape(s: NavShape) -> Result<Shape, String> {
     })
 }
 
-/// A path filter from areaCosts and excluded (PathDesc, og.NavFilter);
+/// A path filter from areaCosts, excluded and opensDoors (PathDesc, as og.NavFilter);
 /// area ids past 63 exclude nothing.
 fn filter(d: &PathDesc) -> Filter {
     let mut excluded = 0u64;
@@ -73,6 +73,7 @@ fn filter(d: &PathDesc) -> Filter {
     Filter {
         costs: d.area_costs.clone(),
         excluded,
+        doors: d.opens_doors,
     }
 }
 
@@ -1542,6 +1543,7 @@ pub(crate) fn path_json(engine: u32, world: &World, e: Entity) -> Option<Value> 
         "unreachable",
         "partial",
         "onLink",
+        "atDoor",
     ]
     .get(p.status as usize)
     .copied()

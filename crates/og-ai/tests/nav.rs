@@ -1069,8 +1069,8 @@ fn off_mesh_link_lifecycle_filter_cancel_and_snapshot_parity() {
                 ..Default::default()
             },
             NavFilter {
-                area_costs: og_core::List::new(),
                 excluded,
+                ..Default::default()
             },
         ))
         .unwrap();
@@ -1086,4 +1086,126 @@ fn off_mesh_link_lifecycle_filter_cancel_and_snapshot_parity() {
         wf.get::<Transform>(ef).unwrap().position.x < -0.5,
         "agent must remain on west island when jump link area is excluded"
     );
+}
+
+/// Two rooms with a shut door between, and another door off the way. One who
+/// opens doors walks up to it, waits, says so and goes through once it is
+/// open; one who does not stays in the room. Ways it could fail: the waiting
+/// one drifts or counts as stuck, every door that moves makes everyone plan
+/// again, an edit of the floor does not once a door has moved after it, or a
+/// world restored while one waits goes another way.
+#[test]
+fn who_opens_doors_waits_at_a_shut_one_and_the_others_stay() {
+    use og_ai::nav::system::Transform;
+    use og_ai::nav::{
+        Link, LinkKind, NavFilter, NavMesh, STATUS_AT_DOOR, STATUS_PARTIAL, Shape, enable_filters,
+        enable_links,
+    };
+    const WAY: u32 = 7;
+    const OTHER: u32 = 8;
+    let scene = || {
+        let params = og_ai::nav::NavParams {
+            cell_size: 0.25,
+            agent_radius: 0.3,
+            agent_height: 1.8,
+            tile_size: 32,
+            ..Default::default()
+        };
+        let door = |z: f32| Link {
+            start: Vec3::new(-0.75, 0.0, z),
+            end: Vec3::new(0.75, 0.0, z),
+            kind: LinkKind::Door,
+            bidirectional: true,
+            cost: 0.0,
+            open: false,
+            duration: 0.0,
+            game: false,
+            area: 0,
+        };
+        let mesh = NavMesh::build_flat(params, Vec3::new(-5.0, 0.0, -5.0), 40, 40, |x, _| {
+            (18..22).contains(&x)
+        })
+        .with_links(vec![(WAY, door(0.0)), (OTHER, door(4.5))]);
+        assert!(mesh.link_ends(WAY).is_some() && mesh.link_ends(OTHER).is_some());
+        let navs = Arc::new(Mutex::new(Navs::default()));
+        let nav = navs.lock().unwrap().insert(Nav::Mesh(Box::new(mesh)));
+        let mut w = world_with(navs.clone(), Plane::Xz);
+        enable_links(&mut w).unwrap();
+        enable_filters(&mut w).unwrap();
+        let mut walker = |z: f32, opens_doors: bool| {
+            let at = Transform {
+                position: Vec3::new(-3.0, 0.0, z),
+                ..Default::default()
+            };
+            let agent = NavAgent {
+                nav,
+                target: Vec3::new(3.0, 0.0, z),
+                seeking: true,
+                speed: 2.0,
+                repath_ticks: 0,
+                ..Default::default()
+            };
+            let filter = NavFilter {
+                opens_doors,
+                ..Default::default()
+            };
+            w.spawn((at, agent, filter)).unwrap()
+        };
+        let (opener, other) = (walker(0.0, true), walker(1.0, false));
+        (w, navs, nav, opener, other)
+    };
+    let edit = |navs: &Arc<Mutex<Navs>>, nav: u64, f: &dyn Fn(&mut NavMesh)| {
+        let mut navs = navs.lock().unwrap();
+        let Some(Nav::Mesh(m)) = navs.get_mut(nav) else {
+            panic!("a navmesh");
+        };
+        f(m);
+    };
+
+    let (mut w, navs, nav, opener, other) = scene();
+    let agent = |w: &World, e| w.get::<NavAgent>(e).unwrap();
+    let x = |w: &World, e| w.get::<Transform>(e).unwrap().position.x;
+    for tick in 0..240 {
+        edit(&navs, nav, &|m| {
+            m.set_link_open(OTHER, tick % 40 >= 20);
+        });
+        w.step().unwrap();
+    }
+    let (a, b) = (agent(&w, opener), agent(&w, other));
+    assert_eq!((a.status, a.active_link), (STATUS_AT_DOOR, WAY));
+    assert!(a.seeking && a.drive, "it still means to go");
+    assert!((x(&w, opener) + 0.75).abs() < 0.35, "{}", x(&w, opener));
+    assert_eq!(a.velocity, Vec3::ZERO);
+    assert_eq!(a.plans, 1);
+    assert!(b.plans > 5, "{}", b.plans);
+    assert!(x(&w, other) < -0.5);
+
+    // The floor changes, then a door moves: that is a new plan, and one.
+    edit(&navs, nav, &|m| {
+        let (min, max) = (Vec3::new(3.5, 0.0, 3.5), Vec3::new(4.0, 1.0, 4.0));
+        m.carve(1, Some(Shape::Box { min, max }));
+        m.set_link_open(OTHER, true);
+    });
+    w.step().unwrap();
+    assert_eq!(agent(&w, opener).plans, 2);
+
+    // Restored in a world that never saw the edits, it waits on and goes through.
+    let snap = w.snapshot();
+    let (mut again, navs_again, nav_again, ..) = scene();
+    again.restore(&snap).unwrap();
+    for tick in 0..240 {
+        for (w, navs, nav) in [(&mut w, &navs, nav), (&mut again, &navs_again, nav_again)] {
+            edit(navs, nav, &|m| {
+                m.set_link_open(OTHER, tick % 40 >= 20);
+                m.set_link_open(WAY, (60..120).contains(&tick));
+            });
+            w.step().unwrap();
+        }
+        assert_eq!(w.world_hash(), again.world_hash(), "tick {tick}");
+    }
+    assert_eq!(agent(&w, opener).status, STATUS_ARRIVED);
+    assert_eq!(agent(&w, opener).plans, 2);
+    assert!(x(&w, opener) > 2.5);
+    let b = agent(&w, other);
+    assert!(b.status == STATUS_PARTIAL || x(&w, other) > 0.5, "{b:?}");
 }

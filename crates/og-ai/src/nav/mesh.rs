@@ -291,6 +291,8 @@ pub struct Filter {
     pub costs: Vec<f32>,
     /// Bit `a` set: area `a` (0 to 63) is never entered.
     pub excluded: u64,
+    /// Whether shut doors are planned through: whoever asks opens them.
+    pub doors: bool,
 }
 
 /// The least area cost a filter takes.
@@ -355,6 +357,8 @@ pub struct NavMesh {
     link_from: BTreeMap<PolyRef, Vec<(u32, bool)>>,
     /// Bumped by every rebuild or tile stream edit.
     version: u64,
+    /// `version` at the last edit that was more than a door opened or shut.
+    laid: u64,
     /// Deterministic binary hash of the mesh as constructed (for O(1) naming).
     asset_hash: u64,
 }
@@ -509,6 +513,7 @@ impl NavMesh {
             link_ends: IdMap::new(),
             link_from: BTreeMap::new(),
             version: 1,
+            laid: 1,
             asset_hash: 0,
         }
     }
@@ -525,7 +530,7 @@ impl NavMesh {
         self.tiles[t] = tile;
         self.relink_dirty_tiles(&[t]);
         self.resolve_links_for(&[t]);
-        self.version += 1;
+        self.edited();
         true
     }
 
@@ -541,7 +546,7 @@ impl NavMesh {
         let old = std::mem::take(&mut self.tiles[t]);
         self.relink_dirty_tiles(&[t]);
         self.resolve_links_for(&[t]);
-        self.version += 1;
+        self.edited();
         Some(old)
     }
 
@@ -560,7 +565,7 @@ impl NavMesh {
         self.tiles[t] = self.build_tile_from_lz4(t, layer_lz4);
         self.relink_dirty_tiles(&[t]);
         self.resolve_links_for(&[t]);
-        self.version += 1;
+        self.edited();
         Some(t)
     }
 
@@ -573,7 +578,7 @@ impl NavMesh {
         for &t in tiles {
             self.bump_salt(t);
         }
-        self.version += 1;
+        self.edited();
     }
 
     /// Builds the tiles that come with a new layer, and links each to its
@@ -674,9 +679,27 @@ impl NavMesh {
     }
 
     /// Sets the edit count a restore found saved, so the paths planned on
-    /// it before the save stay current.
-    pub fn restore_version(&mut self, version: u64) {
-        self.version = version;
+    /// it before the save stay current, and its [`Self::laid`].
+    pub fn restore_version(&mut self, version: u64, laid: Option<u64>) {
+        (self.version, self.laid) = (version, laid.unwrap_or(version));
+    }
+
+    /// The edit count before the doors opened or shut since the last other
+    /// edit; `None` while none has.
+    pub(in crate::nav) fn laid(&self) -> Option<u64> {
+        (self.laid != self.version).then_some(self.laid)
+    }
+
+    /// Counts an edit that can change any path.
+    fn edited(&mut self) {
+        self.version += 1;
+        self.laid = self.version;
+    }
+
+    /// Whether a path planned at `version` is still the one to take: for one
+    /// who opens doors (`doors`), also after doors opened and shut.
+    pub fn current(&self, version: u64, doors: bool) -> bool {
+        version == self.version || doors && (self.laid..self.version).contains(&version)
     }
 
     pub fn poly_count(&self) -> usize {

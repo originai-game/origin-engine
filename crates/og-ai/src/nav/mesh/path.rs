@@ -126,7 +126,9 @@ impl SlicedPathQuery {
         w.u32(self.expanded);
         w.f32(self.best_dist);
         w.u64(self.best_ref);
-        w.u8(u8::from(self.found) | (u8::from(self.any_via) << 1));
+        w.u8(u8::from(self.found)
+            | (u8::from(self.any_via) << 1)
+            | (u8::from(self.filter.doors) << 2));
         let mut open_sorted: Vec<(u32, u32, PolyRef)> = self.open.iter().map(|r| r.0).collect();
         open_sorted.sort_unstable();
         w.u32(open_sorted.len() as u32);
@@ -220,7 +222,11 @@ impl SlicedPathQuery {
             end_ref,
             start_pt,
             end_pt,
-            filter: Filter { costs, excluded },
+            filter: Filter {
+                costs,
+                excluded,
+                doors: flags & 4 != 0,
+            },
             mesh_version,
             status,
             seq,
@@ -428,7 +434,7 @@ impl NavMesh {
                         continue;
                     }
                     let there = area_of(nb);
-                    if !l.open || nb == cur || filter.excludes(there) || filter.excludes(l.area) {
+                    if !l.passes(filter) || nb == cur || filter.excludes(there) {
                         continue;
                     }
                     let ni = scratch.idx(nb);
@@ -573,7 +579,7 @@ impl NavMesh {
         if q.status != SlicedStatus::InProgress {
             return q.status;
         }
-        if q.mesh_version != self.version {
+        if !self.current(q.mesh_version, q.filter.doors) {
             q.status = SlicedStatus::Failed;
             return q.status;
         }
@@ -648,10 +654,9 @@ impl NavMesh {
                         continue;
                     };
                     let there = np.area;
-                    if !l.open
+                    if !l.passes(&q.filter)
                         || nb == cur
                         || q.filter.excludes(there)
-                        || q.filter.excludes(l.area)
                         || q.closed.contains(&nb)
                     {
                         continue;
@@ -690,7 +695,7 @@ impl NavMesh {
 
     /// Finalises a completed [`SlicedPathQuery`] into its funnelled [`MeshPath`].
     pub fn finalize_sliced_find_path(&self, q: &SlicedPathQuery) -> Option<MeshPath> {
-        if q.status != SlicedStatus::Complete || q.mesh_version != self.version {
+        if q.status != SlicedStatus::Complete || !self.current(q.mesh_version, q.filter.doors) {
             return None;
         }
         let last = if q.found { q.end_ref } else { q.best_ref };
