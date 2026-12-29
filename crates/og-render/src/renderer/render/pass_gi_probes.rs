@@ -80,6 +80,15 @@ impl Renderer {
         self.queue.submit(Some(encoder.finish()));
     }
 
+    /// Whether the probe GI lights `scene` on this renderer, in this frame or
+    /// once its probes wait no longer.
+    pub fn traces_field(&self, scene: &RenderScene) -> bool {
+        self.runs(FramePass::GiProbes)
+            && scene.frame.quality.global_illumination
+            && !self.info.without.contains(LitFeatures::GI)
+            && (scene.look.post.gi.is_some() || !scene.lighting.live_regions.is_empty())
+    }
+
     /// What the probe GI traces this frame on this renderer: its cascades
     /// (the quality's count and rays; none, with live regions alone) and
     /// the live regions; none when it has neither, or the quality's GI
@@ -89,14 +98,10 @@ impl Renderer {
         &self,
         scene: &'s RenderScene,
     ) -> Option<(crate::gi_probes::Trace, &'s [crate::IrradianceRegion])> {
-        let q = &scene.frame.quality;
-        if !self.runs(FramePass::GiProbes)
-            || !q.global_illumination
-            || scene.frame.probes_wait
-            || self.info.without.contains(LitFeatures::GI)
-        {
+        if !self.traces_field(scene) || scene.frame.probes_wait {
             return None;
         }
+        let q = &scene.frame.quality;
         let regions = &scene.lighting.live_regions;
         let regions = &regions[..regions.len().min(crate::field::REGIONS)];
         let rays = q.gi_rays.clamp(32, 256);

@@ -439,21 +439,17 @@ impl Renderer {
     }
 
     /// Whether `p`'s capture is one to keep for as long as its room stands:
-    /// drawn in the irradiance field's light, or in a scene without one.
+    /// drawn in the irradiance field's light, or where there is none.
     pub fn room_keeps(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> bool {
         (self.probes.ready(p, scene, self.room_lit(p, scene)))
-            .is_some_and(|c| c.lit || scene.look.post.gi.is_none())
-    }
-
-    /// Whether the irradiance field reaches `p`'s room and does not show its
-    /// light there yet: a capture to keep is some frames away.
-    pub fn room_settling(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> bool {
-        self.room_lit(p, scene) == Some(false) && !self.room_keeps(p, scene)
+            .is_some_and(|c| c.lit || !self.traces_field(scene))
     }
 
     /// Whether the irradiance field lights `p`'s room (`None`: it does not reach it).
     pub(crate) fn room_lit(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> Option<bool> {
-        (self.gi_probes.as_ref()).and_then(|g| g.lights(p, scene.frame.camera.position))
+        (self.gi_probes.as_ref())
+            .filter(|_| self.traces_field(scene))
+            .and_then(|g| g.lights(p, scene.frame.camera.position))
     }
 
     pub fn room_captures(&self) -> u64 {
@@ -466,12 +462,23 @@ impl Renderer {
     /// [`ENVIRONMENT_MAP_LEVELS`] prefiltered levels, each six faces of
     /// linear RGB floats (`og bake probes`).
     pub fn read_reflection_probe(&self, id: u64) -> Option<Result<ProbeCapture, String>> {
-        let slot = self
-            .probes
-            .slots
-            .iter()
-            .find(|s| s.id == id && s.captured.is_some())?;
-        probes::read_back(&self.device, &self.queue, &self.lights.ibl, slot)
+        let read = self.start_probe_read(id)?;
+        if let Err(e) = crate::traffic::poll(&self.device, wgpu::PollType::wait_indefinitely()) {
+            return Some(Err(format!("reading the probe back: {e}")));
+        }
+        read.finish()
+    }
+
+    /// Starts what [`Self::read_reflection_probe`] waits for: the read is
+    /// finished some frames later.
+    pub fn start_probe_read(&self, id: u64) -> Option<crate::ProbeRead> {
+        let slot = (self.probes.slots.iter()).find(|s| s.id == id && s.captured.is_some())?;
+        Some(probes::ProbeRead::start(
+            &self.device,
+            &self.queue,
+            &self.lights.ibl,
+            slot,
+        ))
     }
 
     /// The linked lists' fragment counts of the last frame (blocking;
