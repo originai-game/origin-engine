@@ -203,8 +203,7 @@ pub(crate) fn build(
                     models,
                     &material_index,
                     detail,
-                    form,
-                    canopy,
+                    (canopy, form),
                     super::plant_model::Out {
                         bin: &mut bin,
                         materials: &mut materials,

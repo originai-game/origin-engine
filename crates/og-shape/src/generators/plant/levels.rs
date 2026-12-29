@@ -7,15 +7,14 @@
 //!   leaf-cluster cards on all the wood at half its sections and sides;
 //!   then far cards on the trunk and its limbs alone, at a quarter. The
 //!   cook bakes the impostor past them.
-//! - a round crown ([`og_core::form::Form`]): lobes with their fringe on the wood to
-//!   its first level of limbs; then fewer, coarser lobes; then those alone on
-//!   the trunk.
+//! - in a style ([`og_core::form::Form`]): the near cards from the start, on
+//!   all the wood but its last twigs; then the far ones.
 //! - a faceted crown ([`Canopy::Masses`]): masses of up to 40 hull points
 //!   on the wood to its first level of limbs; then masses of up to 14 on
 //!   the trunk and its limbs at half their sides.
 
 use super::PlantMesh;
-use super::clusters::cards;
+use super::clusters::{Cards, cards};
 use super::desc::{Bark, Canopy, Growth, LeafShape, Plant};
 use super::grow::{Limb, Skeleton};
 use super::leaves::{Detail, FoliageSpans, grow_leaves};
@@ -51,47 +50,34 @@ pub(super) fn wood_of(
     out
 }
 
-/// The limbs a round crown shows: to branch level `deepest`, and of a
-/// conifer, whose skirts hide its boughs, the stem alone.
-pub(super) fn bearing(p: &Plant, deepest: usize) -> impl Fn(&Limb) -> bool {
-    let stem = p.growth == Growth::Evergreen;
-    move |l| l.level <= if stem { 0 } else { deepest }
-}
-
 /// The coarser levels and, for cards, their atlas and where the leaves'
 /// own texture lies in it (see the module's doc).
 /// `full` is the full level; `leaves` every leaf as grown, each one's
-/// place in it `spans`.
+/// place in it `spans`. `drawn`: a style's cards, whose near ones `full`
+/// already is.
 pub(super) fn chain(
     p: &Plant,
     sk: &Skeleton,
     full: &PlantMesh,
     leaves: &Mesh,
     spans: &FoliageSpans,
-    round: bool,
+    drawn: Option<Cards>,
 ) -> (Vec<PlantMesh>, Option<Atlas>) {
     let deepest = sk.limbs.iter().map(|l| l.level).max().unwrap_or(0);
     let tris = |m: &PlantMesh| m.wood.triangle_count() + m.leaves.triangle_count();
     let mut levels = Vec::new();
     let mut atlas = None;
+    if let Some(c) = drawn {
+        let mut far = wood_of(sk, &p.bark, |l| l.level < deepest.clamp(1, 2), 4, 0.35);
+        far.take_leaves(c.far);
+        far.error = (0.045 * c.bough).clamp(0.045, 0.13);
+        let atlas = Atlas {
+            rgba: c.atlas,
+            own: c.own,
+        };
+        return (vec![far], Some(atlas));
+    }
     match p.canopy {
-        _ if round => {
-            let height = sk.envelope.map_or(4.0, |e| e.height());
-            let lobes = super::lobes::count(p, sk.leaves.len());
-            for (share, detail, fringe, wood, error) in
-                [(2, 1, 160, 0.5, 0.012), (3, 1, 0, 0.25, 0.035)]
-            {
-                let mut level = wood_of(sk, &p.bark, bearing(p, 2 / share), 4, wood);
-                let finish = super::lobes::Finish {
-                    lobes: (lobes * 2).div_ceil(share + 1).max(3),
-                    detail,
-                    fringe,
-                };
-                level.take_leaves(super::lobes::lobes(p, sk, &spans.leaves, finish));
-                level.error = error * height;
-                levels.push(level);
-            }
-        }
         Canopy::Leaves => {
             if let Some(c) = cards(sk, spans, leaves, p) {
                 // Calibrate near and far card errors to stay strictly ordered
@@ -150,7 +136,7 @@ pub(super) fn chain(
             levels.push(coarse);
         }
     }
-    if p.botanical && !round {
+    if p.botanical {
         let mut grown = PlantMesh::default();
         grow_leaves(&mut grown, p, sk, Detail::Bent);
         if levels.first().is_none_or(|l| grown.error < l.error) {
@@ -165,10 +151,10 @@ pub(super) fn chain(
             levels.insert(0, bent);
         }
     }
-    let shoot = (p.leaves).filter(|l| l.shape == LeafShape::Shoot && !p.botanical && !round);
+    let shoot = (p.leaves).filter(|l| l.shape == LeafShape::Shoot && !p.botanical);
     // Needles all round a twig show from where its sprigs close up; those of a
     // flat spray half as well.
-    let bushy = shoot.is_some_and(|l| l.rows != 2) && p.leaf_mesh.is_none();
+    let round = shoot.is_some_and(|l| l.rows != 2) && p.leaf_mesh.is_none();
     if shoot.is_some() && p.leaf_mesh.is_none() {
         let sparse = |one_of: u32| {
             // On all its sides: a trunk with half of them stands as far
@@ -181,7 +167,7 @@ pub(super) fn chain(
             level.take_leaves(grown);
             level
         };
-        for level in [sparse(4), sparse(if bushy { 1 } else { 2 })] {
+        for level in [sparse(4), sparse(if round { 1 } else { 2 })] {
             if levels.first().is_none_or(|l| level.error < l.error) {
                 levels.insert(0, level);
             }
@@ -195,7 +181,7 @@ pub(super) fn chain(
         .filter(|(i, l)| {
             // (A small shoot's needles are a few more to draw than its sprigs.)
             let keep =
-                (tris(l) < drawn || bushy && *i == 0) && (!leafy || !l.leaves.indices.is_empty());
+                (tris(l) < drawn || round && *i == 0) && (!leafy || !l.leaves.indices.is_empty());
             if keep {
                 drawn = tris(l);
             }

@@ -51,7 +51,7 @@ pub(super) fn png(
 
 /// Cooks plant `name` (described by `p`, materials by name in
 /// `material_index`), the `individual`th of its set, at `detail`, its
-/// crown as `canopy`: answers its root node (its levels its `MSFT_lod`)
+/// crown as `canopy`, in its look's `form`: answers its root node (its levels its `MSFT_lod`)
 /// and the triangles it draws.
 pub(super) fn cook(
     name: &str,
@@ -59,8 +59,7 @@ pub(super) fn cook(
     models: &geometry::Models<'_>,
     material_index: &BTreeMap<String, usize>,
     detail: f64,
-    form: og_core::form::Form,
-    canopy: Canopy,
+    (canopy, form): (Canopy, og_core::form::Form),
     mut out: Out<'_>,
 ) -> Result<(serde_json::Value, usize), String> {
     let (desc, look) = super::plant_input::plant(p, models)?;
@@ -211,10 +210,9 @@ pub(super) fn cook(
         }
         (m, _) => (m, None),
     };
-    // The masses: solid, no light through them. A round one's fringe of single
-    // leaves is seen from both sides.
+    // The masses: solid, one side, no light through them.
     let masses = leafy(LeafKind::Masses).then(|| {
-        out.materials.push(serde_json::json!({"name":format!("{name} canopy"), "pbrMetallicRoughness":{"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":0.0,"roughnessFactor":0.85},"doubleSided":!form.is_life()}));
+        out.materials.push(serde_json::json!({"name":format!("{name} canopy"), "pbrMetallicRoughness":{"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":0.0,"roughnessFactor":0.85}}));
         out.materials.len() - 1
     });
     let level = |label: &str, l: &PlantMesh, out: &mut Out<'_>| -> usize {

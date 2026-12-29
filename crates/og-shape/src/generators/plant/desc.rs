@@ -772,9 +772,9 @@ impl Plant {
 }
 
 impl Plant {
-    /// This plant with its style's proportions: a stouter, shorter stem, and
-    /// on the ground fewer, larger leaves and flowers. Its crown is drawn
-    /// round by [`super::plant`] itself.
+    /// This plant with its style's proportions: a stem a little stouter, and
+    /// fewer, larger leaves that shade as much ground between them. How it
+    /// branches is its own, so a kind keeps its outline and its gaps.
     pub(super) fn styled(&self) -> Plant {
         let mut p = self.clone();
         let form = self.form;
@@ -782,21 +782,29 @@ impl Plant {
             return p;
         }
         if self.levels > 0 {
-            p.level[0].radius *= form.push(1.0, 1.9);
-            p.level[0].length *= form.push(1.0, 0.86);
-            p.level[1].radius *= form.push(1.0, 1.2);
-        } else {
-            let bigger = form.push(1.0, 1.6);
-            if let Some(l) = &mut p.leaves {
-                l.count = form.count(l.count, (l.count / 3).max(1));
-                l.size *= bigger;
-                l.width *= form.push(1.0, 1.35);
-            }
-            if let Some(f) = &mut p.flowers {
-                f.petals = form.count(f.petals, 5);
-                f.size *= bigger;
-                f.width *= form.push(1.0, 1.3);
-            }
+            p.level[0].radius *= form.push(1.0, 1.5);
+            p.level[1].radius *= form.push(1.0, 1.3);
+        }
+        if let Some(l) = &mut p.leaves {
+            let all = l.count.max(1);
+            l.count = form.count(l.count, (l.count / 4).max(1));
+            // Their area between them, and the style's larger leaf.
+            let kept = f64::from(l.count.max(1)) / f64::from(all);
+            l.size *= form.push(1.0, 1.25) / kept.sqrt();
+        }
+        // Fewer tones, farther apart: light leaves on dark wood.
+        let tone = |c: &mut [f32; 3], full: f32| {
+            let by = 1.0 + (full - 1.0) * form.simplicity as f32;
+            *c = c.map(|v| (v * by).min(1.0));
+        };
+        if let (true, Some(l)) = (self.levels > 0, &mut p.leaves) {
+            tone(&mut l.color, 2.0);
+            tone(&mut l.color2, 2.0);
+            tone(&mut p.bark.color, 0.4);
+        }
+        if let (0, Some(f)) = (self.levels, &mut p.flowers) {
+            f.petals = form.count(f.petals, 5);
+            f.size *= form.push(1.0, 1.6);
         }
         p
     }
