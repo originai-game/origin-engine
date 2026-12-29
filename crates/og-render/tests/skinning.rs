@@ -164,3 +164,78 @@ fn the_shader_and_the_cpu_put_a_skinned_vertex_in_one_place() {
         }
     }
 }
+
+/// People near by whose vertices are skinned ahead take what the palette has
+/// left; the crowd behind them needs its own of it, and so does everyone
+/// whose slots are counted after theirs.
+#[test]
+#[ignore = "requires GPU"]
+fn detailed_people_leave_room_for_the_crowd_behind_them() {
+    use og_render::*;
+    let mut scene = RenderScene::new();
+    let material = scene.add_material(Material::default());
+    let mut man = shapes::cuboid(Vec3::new(0.6, 2.0, 0.6));
+    let one = man.vertices[0];
+    man.vertices.resize(4096, one);
+    let skin = SkinData {
+        joints: vec![[0; 4]; man.vertices.len()],
+        weights: vec![[1.0, 0.0, 0.0, 0.0]; man.vertices.len()],
+    };
+    let other = man.clone();
+    let man = scene.add_skinned_mesh(man, skin.clone());
+    // (Drawn after `man`: batches go by mesh.)
+    let other = scene.add_skinned_mesh(other, skin);
+    // Two of a palette's slots for each of a man's vertex pairs: more men
+    // than it holds.
+    for i in 0..300u32 {
+        let at = Mat4::from_translation(Vec3::new(i as f32 - 150.0, 0.0, -20.0));
+        let palette = JointPalette { matrices: vec![at] };
+        scene.objects.joint_palettes.push(palette.clone());
+        scene.objects.previous_joint_palettes.push(palette);
+        scene
+            .objects
+            .skinned_instances
+            .push(SkinnedInstance::new(man, material, at, i));
+    }
+    scene.objects.baked_clips.push(BakedClip {
+        joints: 1,
+        frames: [Mat4::IDENTITY; 2].into(),
+        ..Default::default()
+    });
+    // Each keeps one slot for its transform of the frame before.
+    for i in 0..2000u32 {
+        let at = Mat4::from_translation(Vec3::new((i % 100) as f32, 0.0, -80.0));
+        let mut one = SkinnedInstance::new(other, material, at, 1000 + i);
+        one.baked = Some(BakedPose {
+            clip: 0,
+            frame: 0.0,
+            previous_clip: 0,
+            previous_frame: 0.0,
+            previous_transform: at,
+        });
+        scene.objects.skinned_instances.push(one);
+    }
+    scene.objects.crowds.push(Crowd {
+        parts: vec![CrowdPart {
+            levels: vec![man],
+            material,
+            level_materials: Vec::new(),
+        }],
+        radius: 1.1,
+        members: (0..4000)
+            .map(|i| Vec3::new((i % 100) as f32, 0.0, -30.0 - (i / 100) as f32))
+            .map(|at| CrowdMember::new(Mat4::from_translation(at), 0, 0.0))
+            .collect(),
+        ..Default::default()
+    });
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 64,
+        height: 64,
+        ..Default::default()
+    })
+    .unwrap();
+    for _ in 0..3 {
+        scene.frame.tick += 1;
+        renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+    }
+}
