@@ -383,6 +383,17 @@ impl Renderer {
                 .draw(d, mesh_snow::Draw::Depth));
             stats.prepass_draws += 1;
         }
+        // The grass before the ground: it hides most of what it grows on.
+        part!("prepass: grass");
+        if let Some(x) = self.world.grass.get() {
+            stats.prepass_draws += bundled!("prepass: grass", |p| x.draw(
+                p,
+                blades::GrassPass::Prepass,
+                grass_frame,
+                Some(fx_group),
+                f32::INFINITY,
+            ));
+        }
         part!("prepass: terrain");
         if let Some(indices) = terrain_indices
             && let Some(t) = self.world.terrain.get()
@@ -447,16 +458,6 @@ impl Renderer {
                 ));
                 stats.prepass_draws += n;
             }
-        }
-        part!("prepass: grass");
-        if let Some(x) = self.world.grass.get() {
-            stats.prepass_draws += bundled!("prepass: grass", |p| x.draw(
-                p,
-                blades::GrassPass::Prepass,
-                grass_frame,
-                Some(fx_group),
-                f32::INFINITY,
-            ));
         }
         stats.draw_calls += stats.prepass_draws;
         drop(p);
