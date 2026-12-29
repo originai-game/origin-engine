@@ -16,7 +16,7 @@
 //! hashed once per revision ([`ProbeContent`] keeps them).
 
 use crate::probes::ReflectionProbe;
-use crate::{MaterialHandle, MeshHandle, RenderScene, TextureHandle};
+use crate::{MaterialHandle, MeshHandle, RenderScene, StandardMaterial, TextureHandle};
 use glam::{Mat4, Vec3};
 use og_core::hash::StableHasher;
 use std::collections::HashMap;
@@ -44,6 +44,9 @@ pub struct ProbeContent {
     textures: HashMap<(usize, u64), u64>,
     /// Materials hashed during one [`ProbeContent::room`].
     materials: HashMap<MaterialHandle, u64>,
+    /// Each material's factors as they were last hashed: writing them out is
+    /// most of a room's cost, and few change from a frame to the next.
+    factors: HashMap<MaterialHandle, (StandardMaterial, StableHasher)>,
 }
 
 fn mm(h: &mut StableHasher, v: f32) {
@@ -135,8 +138,15 @@ impl ProbeContent {
         ] {
             *slot = 0;
         }
-        let mut h = StableHasher::new();
-        h.write_str(&format!("{plain:?}"));
+        let mut h = match self.factors.get(&m) {
+            Some((last, h)) if *last == plain => *h,
+            _ => {
+                let mut h = StableHasher::new();
+                h.write_str(&format!("{plain:?}"));
+                self.factors.insert(m, (plain, h));
+                h
+            }
+        };
         for t in textures {
             h.write_u64(t.map_or(0, |t| self.texture(scene, t)));
         }
