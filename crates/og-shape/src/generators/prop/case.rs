@@ -147,9 +147,8 @@ impl Work<'_> {
                     size.y,
                     0.01,
                 );
-                self.m
-                    .solid(a.go(mid, size.y / 2.0, 0.0), wide, size.y, size.z);
             }
+            let leaves = self.m.solids.len();
             let inner = wide - if own { 2.0 * t } else { t };
             let shares: f64 = b.cells.iter().map(|c| c.share).sum();
             let floor = if own { t } else { 0.0 };
@@ -193,6 +192,10 @@ impl Work<'_> {
                     );
                 }
                 top = foot;
+            }
+            if own {
+                let size = DVec3::new(wide, size.y, size.z);
+                self.m.shell(a.go(mid, size.y / 2.0, 0.0), size, leaves);
             }
         }
     }
@@ -955,6 +958,7 @@ pub(super) fn case(w: &mut Work<'_>) {
             );
         }
     }
+    let leaves = w.m.solids.len();
     w.bays(shelf_at.go(0.0, foot + t, 0.0), inner, &bays, false);
     // The top, and a moulding under it where the make has one.
     let half = DVec2::new(size.x, size.z) / 2.0;
@@ -987,7 +991,7 @@ pub(super) fn case(w: &mut Work<'_>) {
     }
     let on = w.m.on;
     w.m.on = None;
-    w.m.solid(a.go(0.0, size.y / 2.0, 0.0), size.x, size.y, size.z);
+    w.m.shell(a.go(0.0, size.y / 2.0, 0.0), size, leaves);
     w.m.on = on;
     w.m.spot(
         "top",

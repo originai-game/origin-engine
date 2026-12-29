@@ -990,6 +990,26 @@ impl Maker {
         self.collide(at, Shape::Box(DVec3::new(x, y, z)));
     }
 
+    /// The box of a case whose doors and drawers are the solids from the
+    /// `leaves`th on: it ends behind them, so that they are not inside it.
+    pub fn shell(&mut self, at: At, size: DVec3, leaves: usize) {
+        let into = at.0.inverse();
+        let (mut lo, mut hi) = (-size.z / 2.0, size.z / 2.0);
+        for s in self.solids[leaves..].iter().filter(|s| s.on.is_some()) {
+            let Shape::Box(leaf) = s.collider.shape else {
+                continue;
+            };
+            let z = into.transform_point3(s.collider.position).z;
+            if z > 0.0 {
+                hi = hi.min(z - leaf.z / 2.0);
+            } else {
+                lo = lo.max(z + leaf.z / 2.0);
+            }
+        }
+        let mid = at.go(0.0, 0.0, (lo + hi) / 2.0);
+        self.solid(mid, size.x, size.y, hi - lo);
+    }
+
     pub fn collide(&mut self, at: At, shape: Shape) {
         let (_, rotation, position) = at.0.to_scale_rotation_translation();
         self.solids.push(Solid {
