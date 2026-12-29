@@ -160,6 +160,13 @@ fn ssr_decode_roughness(packed: f32) -> f32 {
   return 1.0 - (g - metal * 256.0) / 255.0;
 }
 
+// Whether a surface is too rough to trace. The fade into the probes leaves the
+// last fortieth below the roughest under a thirtieth of its reflection, which
+// no eye tells from none, at a ray's whole cost: many leaves lie there.
+fn ssr_too_rough(roughness: f32) -> bool {
+  return roughness > 0.975 * ssr.trace.w;
+}
+
 fn ssr_world_normal(px: vec2<i32>) -> vec3<f32> {
   return oct_decode(textureLoad(ssr_gbuffer, ssr_clamp_px(px), 0).xy);
 }
@@ -465,7 +472,7 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     let oct = textureLoad(ssr_gbuffer, px, 0).xy;
     let r = ssr_decode_roughness(candidate.g);
     let rep_r = ssr_decode_roughness(dr_rep.g);
-    if (!ssr_is_sky(candidate.r) && r <= ssr.trace.w && (r < SSR_MIRROR) == (rep_r < SSR_MIRROR)
+    if (!ssr_is_sky(candidate.r) && !ssr_too_rough(r) && (r < SSR_MIRROR) == (rep_r < SSR_MIRROR)
         && ssr_disocclusion(oct_decode(oct_rep), oct_decode(oct), dr_rep.r, candidate.r) > SSR_DISOCCLUSION_THRESHOLD) {
       dr = candidate;
       n_oct = oct;
@@ -476,7 +483,7 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
   let d = dr.r;
   let roughness = ssr_decode_roughness(dr.g);
   // w 0: no ray (the sky, a surface too rough to trace).
-  if (ssr_is_sky(d) || roughness > ssr.trace.w) {
+  if (ssr_is_sky(d) || ssr_too_rough(roughness)) {
     textureStore(ray_radiance_out, rt, vec4<f32>(0.0));
     textureStore(ray_hit_out, rt, vec4<f32>(0.0));
     return;
@@ -591,7 +598,7 @@ fn resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
   let dr = textureLoad(ssr_depth, rp, 0).rg;
   let d = dr.r;
   let roughness = ssr_decode_roughness(dr.g);
-  if (ssr_is_sky(d) || roughness > ssr.trace.w) {
+  if (ssr_is_sky(d) || ssr_too_rough(roughness)) {
     textureStore(resolved_out, px, vec4<f32>(0.0));
     return;
   }
@@ -698,7 +705,7 @@ fn ssr_prefilter(px: vec2<i32>, step: f32, stream: u32) {
   let roughness = own.w;
   let sky_log = log2(max(ssr.params.z * 0.999, 1e-4));
   // A mirror keeps its own ray: a blur would soften what it reflects.
-  if (d_log >= sky_log || roughness > ssr.trace.w || roughness < SSR_MIRROR) {
+  if (d_log >= sky_log || ssr_too_rough(roughness) || roughness < SSR_MIRROR) {
     textureStore(filtered_out, px, finite_half(center));
     return;
   }
@@ -781,7 +788,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
   let gb = textureLoad(ssr_gbuffer, rp, 0);
   let world_n = oct_decode(gb.xy);
   let d_meta = clamp(log2(max(finite_or(d, SKY_VIEW_DEPTH), 1e-4)), -14.0, 30.0);
-  if (ssr_is_sky(d) || roughness > ssr.trace.w) {
+  if (ssr_is_sky(d) || ssr_too_rough(roughness)) {
     textureStore(history_out, px, vec4<f32>(0.0));
     textureStore(meta_out, px, finite_half(vec4<f32>(0.0, d_meta, gb.xy)));
     textureStore(fast_out, px, vec4<f32>(0.0));
@@ -937,7 +944,7 @@ fn upsample(@builtin(global_invocation_id) gid: vec3<u32>) {
   let dr = textureLoad(ssr_depth, px, 0).rg;
   let d = dr.r;
   let roughness = ssr_decode_roughness(dr.g);
-  if (ssr_is_sky(d) || roughness > ssr.trace.w) {
+  if (ssr_is_sky(d) || ssr_too_rough(roughness)) {
     textureStore(lit_out, px, vec4<f32>(0.0));
     return;
   }

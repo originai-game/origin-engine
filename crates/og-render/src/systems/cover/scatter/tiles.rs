@@ -332,6 +332,55 @@ fn tiles_grow_the_copies_the_whole_grows() {
     }
 }
 
+/// Copies over ground laid over the field stand on it, the trench under it
+/// too steep for them or not, and past its edge on the field.
+#[test]
+#[ignore = "requires GPU; skipped under OG_RENDERER=none"]
+fn copies_stand_on_ground_laid_over_the_field() {
+    let mut renderer = Renderer::new_blocking(&crate::RenderDesc {
+        width: 64,
+        height: 64,
+        ..Default::default()
+    })
+    .unwrap();
+    let field = Field {
+        start: [0, 0],
+        cell: 1.0,
+    };
+    let mut scene = scene(whole(field), field.cell);
+    let field = scene
+        .terrain(scene.world.terrains[0].terrain)
+        .unwrap()
+        .clone();
+    let corners = [
+        [-31.3, 12.0, -40.2],
+        [22.6, 14.0, -40.2],
+        [22.6, 13.0, -9.7],
+        [-31.3, 11.0, -9.7],
+    ];
+    let laid = crate::LaidGround::new(
+        field.size,
+        [field.columns, field.rows],
+        [(&corners[..], &[0u32, 2, 1, 0, 3, 2][..])],
+    )
+    .unwrap();
+    let laid = Arc::new(laid);
+    scene.world.terrains[0].laid = Some(laid.clone());
+    let (mut on, mut off) = (0, 0);
+    for (_, at) in placed(&mut renderer, &scene) {
+        let p = Vec2::new(at.x, at.z);
+        let own = field.height(p);
+        let y = laid.height(p, own);
+        if y > own {
+            on += 1
+        } else {
+            off += 1
+        }
+        assert!((at.y - y).abs() < 0.01, "{at} for {y}, the field at {own}");
+    }
+    assert!(on > 100 && off > 100, "{on} on it, {off} off it");
+}
+
 /// Ways this could fail: a copy is drawn by two of a set's plants or by
 /// none, one plant takes most, or the set clears its own footprint and moves
 /// the copies of the covers placed after it.

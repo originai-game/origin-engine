@@ -144,7 +144,7 @@ fn sample_layer(i: u32, p: vec3<f32>, n: vec3<f32>, lay: Lay, face: vec3<f32>, l
   s.albedo = vec4<f32>(1.0);
   s.normal = n;
   if (!has_albedo && !has_normal) {
-    let g = layer_grain(i, mat, n, footprint);
+    let g = layer_grain(i, mat, n, cross(dpx, dpy), footprint);
     s.albedo = vec4<f32>(g.tint, 1.0);
     s.normal = g.normal;
     return s;
@@ -254,13 +254,18 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, pick: LayerPick, lay: Lay, face:
   let footprint = max(length(dx), length(dy));
   let across = sqrt(abs(dot(cross(dx, dy), toward_eye(p))));
   let mat = macro_at(p + frame.origin.xyz, n_geo);
+  // A ray goes in by the ground's smooth normal: where the face drawn turns
+  // another way, it would draw the rock out along itself.
+  let drawn = cross(dx, dy);
+  let true_to = abs(dot(drawn, n_geo)) / max(length(drawn), 1e-20);
+  let depth = lay.ground * smoothstep(0.82, 0.96, true_to);
   // The picked layers' colours and normals.
   var samples: array<LayerSample, 4>;
   var walls: array<WallFace, 4>;
   var heights_of = vec4<f32>(1.0);
   // To the picked count, not to a constant 4 (as `sample_layer`'s reads).
   for (var k = 0u; k < pick.n; k++) {
-    walls[k] = wall_face(pick.ids[k], p + frame.origin.xyz, mat, n_geo, toward_eye(p), across, lay.ground);
+    walls[k] = wall_face(pick.ids[k], p + frame.origin.xyz, mat, n_geo, toward_eye(p), across, depth);
     samples[k] = sample_layer(pick.ids[k], p, n_geo, lay, face, lift, dpx, dpy, walls[k].at, footprint);
     heights_of[k] = samples[k].albedo.a;
   }

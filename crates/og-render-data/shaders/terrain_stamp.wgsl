@@ -108,7 +108,9 @@ fn ground_share(above: f32, reach: f32, at: vec2<f32>) -> f32 {
 fn stamp_ground(p: vec3<f32>, n_mesh: vec3<f32>) -> StampGround {
   let local = (stamp.to_terrain * vec4<f32>(p, 1.0)).xyz;
   let n_local = (stamp.to_terrain * vec4<f32>(n_mesh, 0.0)).xyz;
-  let s = ground_beside(local, n_local);
+  // The hill's own surface is the ground it lies over, not what it faces.
+  let laid = stamp.params.z < 0.0;
+  let s = ground_beside(local, select(n_local, vec3<f32>(0.0), laid));
   let ds = array<vec2<f32>, 2>(dpdxFine(s), dpdyFine(s));
   let first = resident_from(0u, s);
   let above = (local.y - terrain_height_from(first, s)) * stamp.params.y;

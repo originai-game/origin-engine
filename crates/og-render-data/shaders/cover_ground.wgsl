@@ -66,13 +66,13 @@ fn cover_ground_control(layer: u32, g: vec2<u32>) -> u32 {
 }
 
 // The drawn ground's height at field coordinates `s`, on the triangles its
-// samples span where they are resident. A copy keeps its place while tiles
+// samples span where they are resident, or on what is laid over it. A copy keeps its place while tiles
 // fade in, so it takes no part of a parent's.
 fn cover_ground_height(s: vec2<f32>) -> f32 {
   let o = resident_from(cover_lod, s);
   if (o.r.slot < 0.0) { return 0.0; }
-  if (o.lvl > 0u) { return slot_height(o.r, o.u); }
-  return slot_height_zigzag(o.r, o.u);
+  if (o.lvl > 0u) { return laid_height(s, slot_height(o.r, o.u)); }
+  return laid_height(s, slot_height_zigzag(o.r, o.u));
 }
 
 fn cover_texel(raster: u32, c: u32, r: u32) -> u32 {
@@ -90,6 +90,8 @@ fn cover_texel(raster: u32, c: u32, r: u32) -> u32 {
       let o = resident_from(cover_lod, vec2<f32>(p - h));
       if (o.r.slot < 0.0) { return 0u; }
       y = slot_height(o.r, o.u);
+      // What is laid over it is the ground that is steep or level there.
+      if (terrain.ring.w != 0u) { y = max(y, laid_sample(p - h).x); }
     }
     return bitcast<u32>(i32(floor(y * 1024.0)));
   }

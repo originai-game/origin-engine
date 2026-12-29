@@ -307,12 +307,11 @@ impl TerrainRenderer {
                     };
                     [level, 0.0, 0.0, 0.0]
                 },
-                ring: [
-                    data.capacity * lay.heights_side() * lay.heights_rows(),
-                    lay.halo,
-                    lay.ring_channels(),
-                    0,
-                ],
+                ring: {
+                    let ring = data.capacity * lay.heights_side() * lay.heights_rows();
+                    let laid = data.laid.as_ref().map_or(0, |_| ring + lay.ring_words());
+                    [ring, lay.halo, lay.ring_channels(), laid]
+                },
                 track: [
                     t.tracks.bright,
                     t.tracks.smooth,

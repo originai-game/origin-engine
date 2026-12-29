@@ -164,7 +164,7 @@ fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
     if (length(radial) > grass_tuft(edge, own) * lobes * (0.5 + 1.2 * out * out)) { return none; }
   }
   let samples = rel / terrain_cell();
-  let height = terrain_height_zigzag(samples);
+  let height = terrain_root_height(samples);
   let uv = rel / terrain.extent.xy;
   var painted = 1.0;
   if (fill.maps.x > 0.5) { painted = textureSampleLevel(grass_density_map, grass_map_sampler, uv, 0.0).r; }
@@ -229,8 +229,8 @@ fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
     let dx = vec2<f32>(reach, 0.0) / cell;
     let dz = vec2<f32>(0.0, reach) / cell;
     b.away = vec2<f32>(
-      terrain_height_zigzag(samples + dx) - terrain_height_zigzag(samples - dx),
-      terrain_height_zigzag(samples + dz) - terrain_height_zigzag(samples - dz),
+      terrain_root_height(samples + dx) - terrain_root_height(samples - dx),
+      terrain_root_height(samples + dz) - terrain_root_height(samples - dz),
     ) / (2.0 * reach);
   }
   let words = grass_pack(b, corner, fill.chunk.x, fill.clump.z, fill.clump.w);

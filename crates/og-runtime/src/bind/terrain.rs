@@ -124,6 +124,8 @@ pub(crate) struct LoadedTerrain {
     pub semantics: Option<Arc<og_bundle::format::CookedWorldSemantics>>,
     /// Its roads over the ground, as its covers read them.
     pub(super) roads: Arc<[og_render::TerrainRoad]>,
+    /// What of its cliffs is ground, as its covers stand on it.
+    pub(super) laid: Option<Arc<og_render::LaidGround>>,
     /// The runtime bundle it was loaded from (an asset entry index); `None`
     /// for the boot bundle's or runtime-created terrains.
     pub bundle: Option<usize>,
@@ -588,6 +590,20 @@ fn stamps_of(cliffs: &[og_bundle::runtime::TerrainCliff]) -> Stamps {
         .collect()
 }
 
+/// What of `cliffs` is the hill's own surface over a field of `layout`.
+fn laid_of(
+    layout: &TerrainLayout,
+    cliffs: &[og_bundle::runtime::TerrainCliff],
+) -> Option<Arc<og_render::LaidGround>> {
+    let ground = cliffs.iter().filter(|c| c.is_ground());
+    og_render::LaidGround::new(
+        layout.size,
+        [layout.columns, layout.rows],
+        ground.map(|c| (&c.positions[..], &c.indices[..])),
+    )
+    .map(Arc::new)
+}
+
 /// The stamps registered with `geometry`'s field (none: none yet).
 fn stamps(eng: &Engine, geometry: u64) -> Stamps {
     eng.state
@@ -790,6 +806,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
         render,
         cooked: Some(cooked.clone()),
         water: Some(cooked.water.clone()),
+        laid: laid_of(&layout, &cooked.cliffs),
         cliffs: cooked.cliffs.clone(),
         solid: Default::default(),
         cliff_meshes: Default::default(),
@@ -1229,6 +1246,7 @@ pub fn og_terrain_create(
         render,
         cooked: None,
         water,
+        laid: laid_of(&layout, &cliffs),
         cliffs: Arc::new(cliffs),
         solid: Default::default(),
         cliff_meshes: Default::default(),

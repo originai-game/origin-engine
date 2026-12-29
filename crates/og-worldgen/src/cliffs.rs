@@ -1379,9 +1379,9 @@ fn face(
     let cell = lattice.spacing[0].min(lattice.spacing[1]) as f32;
     let steep = og_core::math::sin_cos(p.slope.to_radians()).1;
     // A sample has one slope. Where the sides of steps in the crest and the
-    // level rock between them read the same one, the larger share has it, a
-    // side counting double: snow on a wall shows more than a bare patch on top.
+    // level ground between them read the same one, the larger share has it.
     let mut shares: BTreeMap<usize, f32> = BTreeMap::new();
+    let sides = sides(&m, rest.wall, steep);
     for (k, t) in m.indices.as_chunks::<3>().0.iter().enumerate() {
         let normal = face_normal(&m, t);
         let mut side = None;
@@ -1393,14 +1393,19 @@ fn face(
                 continue;
             }
             // The joints in a side face every way; the whole strip tells.
-            let strip = rest.wall + 3 * (k - k % blocks::COVER);
+            let (strip, drops) = (k / blocks::COVER, sides[k / blocks::COVER]);
+            let strip = rest.wall + 3 * strip * blocks::COVER;
             let n = face_normal(&m, &m.indices[strip..strip + 3]).normalize_or_zero();
             let out = stations[station(m.uvs[t[0] as usize][0]).0].1;
-            let drops = n.y < steep;
             if !drops || (n.x * out[0] + n.z * out[1]).abs() < 0.5 {
-                side = Some(if drops { 2.0 } else { -1.0 });
+                // Rock with a layer of its own reads none here.
+                side = Some(if drops && p.layer.is_none() {
+                    1.0
+                } else {
+                    -1.0
+                });
             }
-        } else if normal.normalize_or_zero().y >= steep {
+        } else if p.layer.is_some() || normal.normalize_or_zero().y >= steep {
             // What lies this level in the face is no cliff.
             continue;
         }
@@ -1468,23 +1473,80 @@ fn face(
     }
     let beds = Beds::new(p, pile[0], pile[1]);
     let of = |s: f32, y: f32| beds.at(y + bend_at(s) + arm.sunk(s));
-    Some(turfed(m, rest.wall, steep, of))
+    Some(turfed(m, rest.wall, &sides, of))
+}
+
+/// The most metres a step in what covers a crest stands and is still a bank of
+/// the hill's earth: past it, it is a side of the rock.
+const BANK: f32 = 1.0;
+
+/// Which strips that run back from a crest (past the `wall`, in indices) are
+/// sides of the rock: those that stand steeper than a cliff does (`steep`, a
+/// normal's height) and, with those they join, higher than a [`BANK`].
+fn sides(m: &CliffMesh, wall: usize, steep: f32) -> Vec<bool> {
+    // Vertices part where the shading turns: a place is where it lies.
+    let place = |v: u32| m.positions[v as usize].map(f32::to_bits);
+    // Where each such strip's edge on the crest ends: the corner its first two
+    // triangles begin at, and the one the second lacks.
+    let edges: Vec<Option<[[u32; 3]; 2]>> = (m.indices[wall..].chunks(3 * blocks::COVER))
+        .map(|s| {
+            let drops = face_normal(m, &s[..3]).normalize_or_zero().y < steep;
+            let next = [s[3], s[4], s[5]].map(place);
+            let own = s[1..3]
+                .iter()
+                .map(|&v| place(v))
+                .find(|v| !next.contains(v));
+            own.filter(|_| drops).map(|own| [place(s[0]), own])
+        })
+        .collect();
+    // The strips at each place of the crest.
+    let mut at: BTreeMap<[u32; 3], Vec<usize>> = BTreeMap::new();
+    for (k, e) in edges.iter().enumerate() {
+        for v in e.iter().flatten() {
+            at.entry(*v).or_default().push(k);
+        }
+    }
+    let mut side = vec![false; edges.len()];
+    let mut seen = vec![false; edges.len()];
+    for k in 0..edges.len() {
+        if seen[k] || edges[k].is_none() {
+            continue;
+        }
+        seen[k] = true;
+        let (mut run, mut next) = (vec![k], 0);
+        let (mut low, mut high) = (f32::MAX, f32::MIN);
+        while let Some(&k) = run.get(next) {
+            next += 1;
+            for v in edges[k].iter().flatten() {
+                let y = f32::from_bits(v[1]);
+                (low, high) = (low.min(y), high.max(y));
+                for &other in &at[v] {
+                    if !std::mem::replace(&mut seen[other], true) {
+                        run.push(other);
+                    }
+                }
+            }
+        }
+        for k in run {
+            side[k] = high - low > BANK;
+        }
+    }
+    side
 }
 
 /// The face `m` as its rock and the ground laid over the step behind it: past
-/// its `wall` (indices), each strip that runs back to the hill lying flatter
-/// than a cliff does (`steep`, its normal's height). What drops there is rock,
-/// a side of the same beds: the one `bed` says a height along the strike is of.
+/// its `wall` (indices), each strip that runs back to the hill but the `sides`.
+/// Those are rock of the same beds: the one `bed` says a height along the
+/// strike is of.
 fn turfed(
     mut m: CliffMesh,
     wall: usize,
-    steep: f32,
+    sides: &[bool],
     bed: impl Fn(f32, f32) -> i32,
 ) -> Vec<CliffMesh> {
     let (mut rock, mut turf) = (m.indices[..wall].to_vec(), Vec::new());
-    for strip in m.indices[wall..].chunks(3 * blocks::COVER) {
-        let lies = face_normal(&m, &strip[..3]).normalize_or_zero().y >= steep;
-        if lies { &mut turf } else { &mut rock }.extend(strip);
+    for (strip, &side) in m.indices[wall..].chunks(3 * blocks::COVER).zip(sides) {
+        if side { &mut rock } else { &mut turf }.extend(strip);
     }
     for &v in &rock[wall..] {
         let v = v as usize;
