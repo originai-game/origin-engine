@@ -286,7 +286,7 @@ fn reference(v: Option<&serde_json::Value>) -> Option<&str> {
 /// model as one world box per segment; a trimesh or convex shape as its mesh;
 /// a collider over an instance set at each instance of its kind; and each
 /// og.Door with a link a door link across its leaf, which the leaf's own
-/// box seals.
+/// box seals and, where it swings or slides to, stands in the way of too.
 fn scene_triangles(
     nodes: &[prefab::Node],
     parent: Mat4,
@@ -436,6 +436,22 @@ fn scene_triangles(
                 .map_or(1.0, |s| s[0]);
             if id > 0 {
                 out.door_names.insert(id, e.name.clone());
+                let far = |name| {
+                    d.get(name)
+                        .and_then(serde_json::Value::as_f64)
+                        .unwrap_or(0.0)
+                };
+                let (swing, slide) = (far("swing") as f32, far("slide") as f32);
+                let c = e.components.get("og.Collider");
+                if let Some(size) = numbers::<3>(c, "size").filter(|_| swing != 0.0 || slide != 0.0)
+                {
+                    let open =
+                        m * Mat4::from_rotation_y(swing) * Mat4::from_translation(Vec3::Z * slide);
+                    let offset = vector(numbers(c, "offset"), Vec3::ZERO);
+                    let leaf = og_ai::nav::bake::box_triangles(offset, Vec3::from(size) / 2.0);
+                    (out.triangles)
+                        .extend(leaf.iter().map(|t| t.map(|v| open.transform_point3(v))));
+                }
                 // From a step before the closed leaf to a step past it.
                 let across = |z: f32| m.transform_point3(Vec3::new(width / 2.0, 0.0, z));
                 out.doors.push((

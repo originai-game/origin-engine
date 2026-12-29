@@ -315,6 +315,39 @@ fn a_door_link_with_an_end_off_the_mesh_is_a_cook_warning_naming_its_door() {
     assert!(!links[0].contains("far door"), "{}", links[0]);
 }
 
+/// A door's leaf is in the way where it swings to, not only where it is
+/// shut: a path from one side of the open leaf to the other goes round it.
+#[test]
+fn a_path_goes_round_the_leaf_of_an_open_door() {
+    use og_ai::nav::{NavMesh, cooked::BundleNav};
+    use og_core::glam::Vec3;
+    let root = crate::temp::TempDir::new("nav-door-open");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    // Shut it lies along +x from the origin, open along +z.
+    std::fs::write(
+        root.join("content/scene.ts"),
+        "import {file} from '@origingame/engine/author';export default file.scene({entities:[{name:'floor',components:{'og.Transform':{position:[0,-0.1,0]},'og.Collider':{size:[10,0.2,10]}}},{name:'door',components:{'og.Transform':{},'og.Collider':{size:[1,2,0.1],offset:[0.5,1,0]},'og.Door':{link:1,open:true,swing:-1.5}}}]});",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("content/navigation.ts"),
+        "import {file,ref} from '@origingame/engine/author';\nexport default file.navmesh({scene:ref('base/scene'),agents:[{radius:0.3}],cellSize:0.1,cellHeight:0.1});",
+    )
+    .unwrap();
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let bytes = bundle.read("base/navigation").unwrap();
+    let (meta, tiles) = bundle.navmesh("base/navigation", &bytes).unwrap();
+    let mesh = NavMesh::from_tiles(meta, tiles).unwrap();
+    let at = |x: f32| Vec3::new(x, 0.0, 0.5);
+    let path = (mesh.find_path(at(-0.8), at(0.8), Vec3::splat(0.3))).expect("a path");
+    assert!(path.complete);
+    let long: f32 = path.points.windows(2).map(|p| p[0].distance(p[1])).sum();
+    assert!(long > 2.0, "straight through the leaf: {long} m");
+}
+
 /// A building on a raised floor whose plot leaves room for a landing but
 /// not for its steps straight out (a landing and steps down along the
 /// facade) bakes walkable for a 0.35 m agent: its door link has both ends
