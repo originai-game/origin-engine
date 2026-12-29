@@ -1,6 +1,6 @@
 //! The top level, in two trees under one root: what has stood still keeps a
 //! tree of its own from frame to frame, in a slot among the bottom levels,
-//! and the rest, a small one, is built and written every frame it changes.
+//! and the rest, a small one, is refitted and written every frame it changes.
 //!
 //! What stands is told from the instances alone: one whose transform, mesh
 //! and look have not changed for [`SETTLED`] frames, or one of the
@@ -138,6 +138,9 @@ pub(super) struct Top {
     keys: Vec<u64>,
     standing: Option<Standing>,
     making: Option<Making>,
+    /// The last layout of moving instances and its traversal cost at build time.
+    loose: Bvh,
+    built_cost: f32,
     /// The frames since the standing tree was made.
     since: u32,
     /// Whether it was due to be made again the frame before: a frame that
@@ -595,7 +598,29 @@ impl GiScene {
             self.list_glows(&[]);
             return;
         }
-        let tree = build(&boxes, LEAF_INSTANCES, DEPTH);
+        // A tree is a permutation of slots, not identities. Even when two
+        // objects trade slots, refitting every leaf and then every parent
+        // encloses exactly this frame's geometry. Repartition when motion
+        // raises the surface-area cost by a fifth over the original build.
+        let tree = &mut self.top.loose;
+        if tree.order.len() == boxes.len() {
+            refit(&mut tree.nodes, |bounds, range| {
+                for &item in &tree.order[range] {
+                    bounds.union(&boxes[item as usize]);
+                }
+            });
+        }
+        let cost = |tree: &Bvh| -> f32 {
+            tree.nodes
+                .iter()
+                .map(|n| n.bounds.area() * n.count.max(1) as f32)
+                .sum()
+        };
+        if tree.order.len() != boxes.len() || cost(tree) > 1.2 * self.top.built_cost {
+            *tree = build(&boxes, LEAF_INSTANCES, DEPTH);
+            self.top.built_cost = cost(tree);
+        }
+        let tree = &self.top.loose;
         // Its root beside the standing one's, their parent before them.
         let at = self.root + if standing.is_some() { 4 } else { 0 };
         self.words.resize(at, [0.0; 4]);
@@ -610,7 +635,7 @@ impl GiScene {
             self.words.copy_within(other..other + 2, self.root + 2);
         }
         let records = at + 2 * tree.nodes.len();
-        pack_nodes(&tree, at, records, INSTANCE_STRIDE, &mut self.words);
+        pack_nodes(tree, at, records, INSTANCE_STRIDE, &mut self.words);
         let mut loose = Vec::with_capacity(keep.len());
         for &k in &tree.order {
             let i = keep[k as usize];
@@ -755,7 +780,13 @@ mod tests {
         let mut slots = FxHashSet::default();
         let mut kept = 0;
         for frame in 0..400 {
-            let objects = [truck(frame), crate_at(frame)];
+            // Several moving leaves, in a different order than their slots.
+            let objects = [
+                truck(frame),
+                crate_at(frame),
+                truck(frame + 9),
+                truck(frame + 3),
+            ];
             // The camera takes others among those traced, a row at a time.
             let row = frame / 40;
             let changed = frame % 40 == 0;
