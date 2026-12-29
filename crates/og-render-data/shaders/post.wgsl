@@ -10,7 +10,7 @@
 // pass adds the top level. `fs` writes the output as fullscreen.wgsl
 // `to_output` encodes it.
 struct Post {
-  exposure: vec4<f32>,  // x: manual ev, y: manual (0) or auto (1: `luminance` holds the adapted exposure and what the frame is shown with), z: min ev, w: max ev
+  exposure: vec4<f32>,  // x: manual ev, or auto exposure's compensation, y: manual (0) or auto (1: `luminance` holds the adapted exposure and what the frame is shown with), z: min ev, w: max ev
   bloom: vec4<f32>,     // x: threshold, y: knee, z: intensity (0: off)
   mode: vec4<f32>,      // x: tonemap (0 ACES, 1 none, 2 AgX, 3 Khronos PBR Neutral), y: 1 when the lit image's alpha is the tone-mapped fraction (untonemapped sprites), z: 1 when the lit image feeds bloom, w: 1 when the glow buffer does
   grade: vec4<f32>,     // x: LUT intensity (0 off), y: vignette intensity (0 off), z: vignette radius, w: vignette smoothness
@@ -41,12 +41,13 @@ fn exposure() -> f32 {
 // luminance, their spectral response (peak at 507 nm: blue-green bright,
 // red dark). The adapting luminance is the one the adapted exposure was
 // metered for (fullscreen.wgsl `adapting_log`, in cd/m² by
-// CANDELAS_PER_UNIT); a pixel far brighter than it (a lamp, the moon) is
+// CANDELAS_PER_UNIT), the compensation taken out: a picture shown brighter is
+// of no darker a night. A pixel far brighter than it (a lamp, the moon) is
 // seen by its cones. `c` is the pixel as the frame shows it.
 fn night_vision(c: vec3<f32>) -> vec3<f32> {
   if (post.exposure.y < 0.5) { return c; }
   let ev = textureLoad(luminance, vec2<i32>(0), 0);
-  let adapting = adapting_log(exp2(ev.r));
+  let adapting = adapting_log(exp2(ev.r - post.exposure.x));
   let night = 1.0 - smoothstep(-2.5, 0.5, (adapting + log2(CANDELAS_PER_UNIT)) * 0.30103);
   if (night <= 0.0) { return c; }
   // The pixel's luminance over the adapting one: `c` is it exposed by
