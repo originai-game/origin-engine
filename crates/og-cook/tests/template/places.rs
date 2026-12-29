@@ -71,6 +71,44 @@ fn a_place_is_whole_from_its_use_alone() {
             let path = mesh.find_path(place("start"), place(spot), Vec3::new(0.7, 0.5, 0.7));
             assert!(path.is_some_and(|p| p.complete), "{use_}: no way to {spot}");
         }
+        // Enemies come from its rooms and yard, never from before its door.
+        let field = |row: &og_core::table::Row, name: &str, k: usize| {
+            let i = og_core::Layout::of(schema)
+                .range(schema.field_index(name).unwrap())
+                .start
+                + 4 * k;
+            <[u8; 4]>::try_from(&row.bytes[i..i + 4]).unwrap()
+        };
+        let mut from = [0, 0];
+        for row in spots.rows.iter().filter(|r| r.id.starts_with("spawn-")) {
+            let id = &row.id;
+            let axis = |name: &str, k: usize| f32::from_le_bytes(field(row, name, k));
+            let (at, size) = (place(id), [axis("size", 0), axis("size", 2)]);
+            let off = place("start") - at;
+            assert!(
+                2.0 * off.x.abs() > size[0] || 2.0 * off.z.abs() > size[1],
+                "{use_}: {id} holds the start"
+            );
+            // Bodies 0.8 m apart that fit whole in the box, at the very most.
+            let holds = u32::from_le_bytes(field(row, "capacity", 0)) as f32;
+            assert!(
+                holds >= 1.0 && holds * 0.55 <= (size[0] + 0.8) * (size[1] + 0.8),
+                "{use_}: {id} holds {holds}"
+            );
+            let steps = |k: usize| {
+                (0..=(size[k] / 0.2) as usize).map(move |i| i as f32 * 0.2 - size[k] / 2.0)
+            };
+            let walks = steps(0).any(|x| {
+                steps(1).any(|z| {
+                    let to = at + Vec3::new(x, 0.0, z);
+                    mesh.find_path(place("start"), to, Vec3::new(0.1, 0.15, 0.1))
+                        .is_some_and(|p| p.complete)
+                })
+            });
+            assert!(walks, "{use_}: no way to {id}");
+            from[usize::from(id.starts_with("spawn-yard-"))] += 1;
+        }
+        assert!(from[0] >= 2 && from[1] == 3, "{use_}: {from:?} spawn areas");
     }
 }
 

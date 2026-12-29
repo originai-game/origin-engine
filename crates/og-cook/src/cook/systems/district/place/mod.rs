@@ -14,6 +14,7 @@
 //! models the author put in the furniture's place ([`navmesh::Reach`]).
 
 mod kit;
+mod spawns;
 mod uses;
 
 use super::buildings::{Raiser, model_glb};
@@ -111,8 +112,10 @@ fn settle(w: &Wanted, seed: u32, rel: &str) -> Result<(b::Building, b::Built, Sp
                         })
                         .collect();
                     if lacks.is_empty() {
-                        let spots = spots(w, &desc, &made, rel)?;
-                        match spots.reach.check(&floor(w, &made)?) {
+                        let mut spots = spots(w, &desc, &made, rel)?;
+                        let floor = floor(w, &made)?;
+                        spawns::add(&mut spots, w, &desc, &made, &floor);
+                        match spots.reach.check(&floor) {
                             Ok(()) => return Ok((desc, made, spots)),
                             Err(e) => (0, e),
                         }
