@@ -660,11 +660,13 @@ fn paved(r: &og_worldgen::terrain::Road, [x, z]: [f32; 2]) -> Result<Road, Strin
         .ok_or_else(|| "a road has two stations or more".into())
 }
 
-/// Where wheels run on the roads of a terrain made whole, RGBA8 for each of
-/// its `columns` × `rows` samples ([`Pavement::tracks`]).
+/// Where wheels run on the roads of a terrain made whole and on the
+/// `streets` laid into it, RGBA8 for each of its `columns` × `rows` samples
+/// ([`Pavement::tracks`]).
 pub fn tracks(
     d: &wire::TerrainDesc,
     out: &og_worldgen::terrain::Generated,
+    streets: &[og_worldgen::road::Streets],
     [columns, rows]: [u32; 2],
 ) -> Result<Option<Vec<u8>>, String> {
     let size = [d.size.x, d.size.y];
@@ -682,7 +684,23 @@ pub fn tracks(
         size: [columns, rows],
         halo: 0,
     };
-    let tracks = Pavement::new(roads).tracks(&lattice, region);
+    let mut pavement = Pavement::new(roads);
+    if !streets.is_empty() {
+        let height = Field {
+            region,
+            data: out.heights.clone(),
+        };
+        for s in streets {
+            for road in s
+                .about(size.map(|v| f64::from(v) * 0.5))
+                .laid(&lattice, &height)?
+                .roads()
+            {
+                pavement.add(road.clone());
+            }
+        }
+    }
+    let tracks = pavement.tracks(&lattice, region);
     Ok(tracks.map(Vec::into_flattened))
 }
 
@@ -871,7 +889,7 @@ pub(crate) fn heightmap(
     preserve: Option<&[u8]>,
 ) -> Result<wire::HeightmapResult, String> {
     let (out, columns, rows) = generate(d, heights, preserve)?;
-    let tracks = tracks(d, &out, [columns, rows])?;
+    let tracks = tracks(d, &out, &[], [columns, rows])?;
     heightmap_result(d, columns, rows, 0, out, tracks, Vec::new())
 }
 
@@ -980,7 +998,7 @@ pub fn og_procgen_basin(
             }
         })
         .collect();
-    let tracks = tracks(&d, &out, [columns, rows])?;
+    let tracks = tracks(&d, &out, &[], [columns, rows])?;
     Ok(wire::BasinResult {
         cliffs,
         water: wire::BasinWater {

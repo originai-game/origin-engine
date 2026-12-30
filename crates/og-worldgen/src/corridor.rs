@@ -963,6 +963,11 @@ impl<'a> Grader<'a> {
         }
     }
 
+    /// The lines it laid.
+    pub fn into_laid(self) -> Pavement {
+        self.laid
+    }
+
     /// The height of the earlier line whose bed a bed `own` metres either
     /// side of (`x`, `z`) overlaps (off its bridges), the nearest if
     /// several do; between two legs of it about as near, a height between.
