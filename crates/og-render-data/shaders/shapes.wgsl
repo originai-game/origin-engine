@@ -198,7 +198,7 @@ fn scratches(p: vec3<f32>, n: vec3<f32>, long: f32, wide: f32, amount: f32, seed
       // Two of the six cross the rest.
       let sheet = normalize(main + turn * select(0.35, 3.0, j > 3) + 1e-4);
       // Most run nearly straight, a few turn hard.
-      let bent = 2.4 * turn.x * abs(turn.x);
+      let bent = 5.0 * turn.x * turn.x * turn.x;
       let slope = sheet + 2.0 * bent * d;
       let across = length(slope - n * dot(n, slope));
       let press = lattice3(cell, s + 7u);
