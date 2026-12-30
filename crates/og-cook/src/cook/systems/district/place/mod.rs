@@ -45,6 +45,10 @@ const RADIUS: f32 = 0.3;
 /// The step an og.Character takes by default: a stair, never a bed.
 const CLIMB: f32 = 0.3;
 const CELL: f32 = 0.05;
+/// The body a plan is tried with first, a cell wider: a gap this one passes
+/// stays open wherever its walls fall on the cells. Written out: the sum
+/// rounds up to two cells.
+const TRIED: f32 = 0.35;
 /// Metres of ground about a building alone, and before one along a street.
 const YARD: f64 = 6.0;
 /// Metres before the front door one starts.
@@ -93,8 +97,35 @@ fn room<'a>(made: &'a b::Built, u: &b::Unplaced) -> &'a b::Room {
 /// A building that can be played, and its spots.
 type Settled = (b::Building, b::Built, Spots);
 
+/// A rigid move: turned about +y, then to a place.
+#[derive(Clone, Copy)]
+struct Move {
+    to: DVec3,
+    yaw: f64,
+}
+
+impl Move {
+    fn turn(self) -> DQuat {
+        DQuat::from_rotation_y(self.yaw)
+    }
+
+    fn of(self, p: DVec3) -> DVec3 {
+        self.to + self.turn() * p
+    }
+}
+
+/// Where a building stands among others, and the corner their navmesh counts
+/// its cells from.
+type Among = (Move, DVec3);
+
 /// The building of `w` that can be played, `seed`'s first, and its spots.
-fn settle(w: &Wanted, kit: &Kit, seed: u32, house: &str) -> Result<Settled, String> {
+fn settle(
+    w: &Wanted,
+    kit: &Kit,
+    seed: u32,
+    house: &str,
+    among: Option<Among>,
+) -> Result<Settled, String> {
     /// Seeds tried with the door in each of its places.
     const SEEDS: u32 = 8;
     let tries: Vec<Try> = [(0, false), (0, true), (1, false), (1, true)]
@@ -118,7 +149,7 @@ fn settle(w: &Wanted, kit: &Kit, seed: u32, house: &str) -> Result<Settled, Stri
             if i >= first.load(Ordering::Relaxed) {
                 return own;
             }
-            let tried = attempt(w, kit, tries[i], house);
+            let tried = attempt(w, kit, tries[i], house, among);
             if tried.is_ok() {
                 first.fetch_min(i, Ordering::Relaxed);
             }
@@ -152,7 +183,13 @@ fn settle(w: &Wanted, kit: &Kit, seed: u32, house: &str) -> Result<Settled, Stri
 
 /// The building `t` makes; one that cannot be played, how many things it
 /// lacks, and which.
-fn attempt(w: &Wanted, kit: &Kit, t: Try, house: &str) -> Result<Settled, (usize, String)> {
+fn attempt(
+    w: &Wanted,
+    kit: &Kit,
+    t: Try,
+    house: &str,
+    among: Option<Among>,
+) -> Result<Settled, (usize, String)> {
     let broken = |e| (usize::MAX, e);
     let (desc, rules) = uses::building(w, kit, t);
     let desc: Desc<BuildingDesc> =
@@ -181,9 +218,25 @@ fn attempt(w: &Wanted, kit: &Kit, t: Try, house: &str) -> Result<Settled, (usize
         return Err((lacks.len(), lacks.join("; ")));
     }
     let mut spots = spots(w, kit, &desc, &made, house).map_err(broken)?;
-    let floor = floor(w, kit, &desc, &made).map_err(broken)?;
-    spawns::add(&mut spots, w, &desc, &made, &floor);
-    spots.reach.check(&floor).map_err(|e| (0, e))?;
+    let alone = floor(w, kit, &desc, &made, TRIED, None).map_err(broken)?;
+    spawns::add(&mut spots, w, &desc, &made, &alone);
+    spots.reach.check(&alone).map_err(|e| (0, e))?;
+    // Then with the body it is for and where it will stand. That one gets
+    // into gaps the wider does not, and a gap no way leads into draws to it
+    // whoever makes for the seat or the door beside it.
+    let there = floor(w, kit, &desc, &made, RADIUS, among).map_err(broken)?;
+    let at = |p: &Vec3| among.map_or(*p, |(to, _)| to.of(p.as_dvec3()).as_vec3());
+    let reach = navmesh::Reach {
+        start: at(&spots.reach.start),
+        goals: (spots.reach.goals.iter())
+            .map(|g| navmesh::Goal {
+                what: g.what.clone(),
+                at: g.at.iter().map(at).collect(),
+                slack: g.slack,
+            })
+            .collect(),
+    };
+    reach.check(&there).map_err(|e| (0, e))?;
     Ok((desc, made, spots))
 }
 
@@ -224,8 +277,16 @@ fn slab(w: &Wanted) -> (DVec3, DVec3) {
 
 /// The floors as the navmesh's bake will find them, to try a plan on: from
 /// all that is drawn and all that is solid, as the bake takes the scene, or
-/// a gap a cell wide is open to one and shut to the other.
-fn floor(w: &Wanted, kit: &Kit, desc: &b::Building, made: &b::Built) -> Result<NavMesh, String> {
+/// a gap a cell wide is open to one and shut to the other. `among` others it
+/// is where it stands there, on the cells and tiles of their navmesh.
+fn floor(
+    w: &Wanted,
+    kit: &Kit,
+    desc: &b::Building,
+    made: &b::Built,
+    radius: f32,
+    among: Option<Among>,
+) -> Result<NavMesh, String> {
     let mut tris: Vec<[Vec3; 3]> = Vec::new();
     let mut stand = |m: &Mesh, at: DVec3, yaw: f64| {
         let turn = DQuat::from_rotation_y(yaw);
@@ -266,6 +327,7 @@ fn floor(w: &Wanted, kit: &Kit, desc: &b::Building, made: &b::Built) -> Result<N
     for (i, (d, l)) in leaves(made).into_iter().enumerate() {
         let size = DVec3::new(l.width, l.height, l.thickness);
         stand(&l.mesh, l.position, l.yaw);
+        stand(&l.iron, l.position, l.yaw);
         for yaw in [l.yaw, l.yaw + swing(d)] {
             stand(&solid(size, size.with_z(0.0) / 2.0), l.position, yaw);
         }
@@ -292,14 +354,36 @@ fn floor(w: &Wanted, kit: &Kit, desc: &b::Building, made: &b::Built) -> Result<N
     let params = NavParams {
         cell_size: CELL,
         cell_height: CELL,
-        agent_radius: RADIUS,
+        agent_radius: radius,
         agent_height: 1.8,
         agent_climb: CLIMB,
         max_slope: 45.0,
         tile_size: 128,
         max_error: 1.3,
     };
-    let grid = og_ai::nav::bake::bake(&tris, &params, None)?;
+    let bounds = among.map(|(to, corner)| {
+        let at = |p: Vec3| to.of(p.as_dvec3()).as_vec3();
+        for p in tris.iter_mut().flatten() {
+            *p = at(*p);
+        }
+        for (_, link) in &mut links {
+            (link.start, link.end) = (at(link.start), at(link.end));
+        }
+        let (lo, hi) = (tris.iter().flatten())
+            .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |a, p| {
+                (a.0.min(*p), a.1.max(*p))
+            });
+        let tile = f64::from(CELL) * f64::from(params.tile_size);
+        let from = |lo: f32, corner: f64| corner + ((f64::from(lo) - corner) / tile).floor() * tile;
+        // Its foundations can reach below the ground they stand in.
+        let lo = DVec3::new(
+            from(lo.x, corner.x),
+            corner.y.min(lo.y.into()),
+            from(lo.z, corner.z),
+        );
+        (lo.as_vec3(), hi)
+    });
+    let grid = og_ai::nav::bake::bake(&tris, &params, bounds)?;
     Ok(NavMesh::build_with_areas(grid, Vec::new()).with_links(links))
 }
 
@@ -423,8 +507,9 @@ fn settle_down(
     seed: u32,
     house: &str,
     asked: bool,
+    among: Option<Among>,
 ) -> Result<(Settled, Option<String>), String> {
-    let mut settled = settle(w, kit, seed, house);
+    let mut settled = settle(w, kit, seed, house, among);
     let mut warning = None;
     while let Err(why) = &settled
         && !asked
@@ -435,7 +520,7 @@ fn settle_down(
             "it stands {} storeys high, not more: {why}",
             w.storeys
         ));
-        settled = settle(w, kit, seed, house).map_err(|_| why.clone());
+        settled = settle(w, kit, seed, house, among).map_err(|_| why.clone());
     }
     Ok((settled?, warning))
 }
@@ -603,7 +688,7 @@ pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result
     let kit = Kit::new(w.make, seed, w.density, "")?;
     let house = format!("{rel}/building");
     let ((desc, made, spots), warning) =
-        settle_down(&mut w, &kit, seed, &house, d.storeys.is_some())?;
+        settle_down(&mut w, &kit, seed, &house, d.storeys.is_some(), None)?;
     let mut stand = Stand::new(rel, d, materials);
     let id = format!("{rel}#building");
     let (entity, inside) = stand.building([&id, &house, rel], (&w, &kit), (&desc, &made))?;
