@@ -83,6 +83,8 @@ pub(super) fn write(
 ) -> Result<Placed, String> {
     let look = &p.1;
     let mut made = make(name, p, detail, form)?;
+    // Whether nothing of it moves, in its coarser levels too.
+    let mut coarse_still = false;
     // The piece asked for: all of it, what stands still, or one move.
     let piece = match look.piece.as_deref() {
         None => None,
@@ -121,9 +123,24 @@ pub(super) fn write(
     if let Some(of) = piece {
         made.parts.retain(|p| p.on == of.map(parts_of));
     }
+    // The slot each is worn as, and what its colours are times there.
+    let joins = if look.joined.unwrap_or(false) {
+        made.parts.iter_mut().for_each(|p| p.on = None);
+        coarse_still = true;
+        joined(&made, look)
+    } else {
+        BTreeMap::new()
+    };
+    let worn_as = |slot| joins.get(slot).copied().unwrap_or((slot, glam::Vec3::ONE));
+    let boarded = |m: &mut Made| {
+        (m.parts.iter_mut())
+            .filter(|p| p.slot == stuff::FACE && worn_as(p.slot).0 != p.slot)
+            .for_each(|p| board(&mut p.mesh));
+    };
+    boarded(&mut made);
     let mut dresses = BTreeMap::new();
     for f in &made.finishes {
-        let parts = || made.parts.iter().filter(|p| p.slot == f.slot);
+        let parts = || made.parts.iter().filter(|p| worn_as(p.slot).0 == f.slot);
         if parts().next().is_none() {
             continue;
         }
@@ -140,34 +157,92 @@ pub(super) fn write(
             }
             None => {
                 let raised = parts()
-                    .flat_map(|p| &p.mesh.colors)
-                    .flat_map(|c| &c[..3])
-                    .fold(1.0_f32, |a, b| a.max(*b));
+                    .flat_map(|p| p.mesh.colors.iter().map(move |c| (c, worn_as(p.slot).1)))
+                    .flat_map(|(c, by)| [c[0] * by.x, c[1] * by.y, c[2] * by.z])
+                    .fold(1.0_f32, f32::max);
                 own(name, p, f, raised, surfaces, out.materials, out.images)?
             }
         };
         dresses.insert(f.slot, dress);
     }
-    let mut coarser = Vec::with_capacity(LEVELS.len());
-    for (segments, least, ..) in LEVELS {
+    let steps = if coarse_still {
+        &LEVELS[1..]
+    } else {
+        &LEVELS[..]
+    };
+    let mut coarser = Vec::with_capacity(steps.len());
+    for &(segments, least, ..) in steps {
         let mut d = og_generation::prop_desc(p.0.clone());
         d.detail = (d.detail * detail * segments).max(0.1);
         d.least = least;
         d.form = form;
-        coarser.push(shape::prop(&d).map_err(|e| format!("prop '{name}': {e}"))?);
+        let mut level = shape::prop(&d).map_err(|e| format!("prop '{name}': {e}"))?;
+        if coarse_still {
+            level.parts.iter_mut().for_each(|p| p.on = None);
+        }
+        boarded(&mut level);
+        coarser.push(level);
     }
     let span = made.size.max_element();
     // Level 0 is the full one.
     let mut mesh = |on: Option<usize>, label: &str, pivot: DVec3, level: usize| -> Option<usize> {
         let mut primitives = Vec::new();
+        let mut slots = Vec::new();
         for part in made.parts.iter().filter(|p| p.on == on) {
-            let dress = &dresses[part.slot];
-            let mut m = match level.checked_sub(1) {
-                None => part.mesh.clone(),
-                Some(l) => (coarser[l].parts.iter())
-                    .find(|p| p.on == on && p.slot == part.slot)
-                    .map_or_else(|| speck(&part.mesh), |p| p.mesh.clone()),
-            };
+            let slot = worn_as(part.slot).0;
+            if !slots.contains(&slot) {
+                slots.push(slot);
+            }
+        }
+        for slot in slots {
+            let dress = &dresses[slot];
+            let parts = || (made.parts.iter()).filter(|p| p.on == on && worn_as(p.slot).0 == slot);
+            let mut m = og_shape::generators::Mesh::default();
+            // What hangs from a line swings about it in the wind.
+            let mut wind: Vec<[f32; 8]> = Vec::new();
+            let mut seen = Vec::new();
+            for part in parts() {
+                if seen.contains(&part.slot) {
+                    continue;
+                }
+                seen.push(part.slot);
+                let by = worn_as(part.slot).1.extend(1.0).to_array();
+                let of = match level.checked_sub(1) {
+                    None => &made.parts,
+                    Some(l) => &coarser[l].parts,
+                };
+                for p in of.iter().filter(|p| p.on == on && p.slot == part.slot) {
+                    add(&mut m, &p.mesh, by);
+                    if let Some(l) = made.line {
+                        let still = if part.slot == l.slot { -0.05 } else { -1.0 };
+                        wind.extend(p.mesh.positions.iter().map(|p| {
+                            let y = l.at(p[0].into()) as f32;
+                            [p[0], y, 0.0, still, 0.0, 0.0, 0.0, 0.0]
+                        }));
+                    }
+                }
+            }
+            if m.indices.is_empty() {
+                let Some(full) = parts().next() else {
+                    continue;
+                };
+                m = speck(&full.mesh);
+                if let Some(l) = made.line {
+                    let of = |p: &[f32; 3]| {
+                        [
+                            p[0],
+                            l.at(p[0].into()) as f32,
+                            0.0,
+                            -1.0,
+                            0.0,
+                            0.0,
+                            0.0,
+                            0.0,
+                        ]
+                    };
+                    wind = m.positions.iter().map(of).collect();
+                }
+            }
             for p in &mut m.positions {
                 *p = (DVec3::from(glam::Vec3::from(*p)) - pivot)
                     .as_vec3()
@@ -183,27 +258,10 @@ pub(super) fn write(
                     *v = (*v / dress.raised.unwrap_or(1.0)).min(1.0);
                 }
             }
-            // What hangs from a line swings about it in the wind.
-            let wind: Option<Vec<[f32; 8]>> = made.line.map(|l| {
-                let still = if part.slot == l.slot { -0.05 } else { -1.0 };
-                let of = |p: &[f32; 3]| {
-                    [
-                        p[0],
-                        l.at(p[0].into()) as f32,
-                        0.0,
-                        still,
-                        0.0,
-                        0.0,
-                        0.0,
-                        0.0,
-                    ]
-                };
-                m.positions.iter().map(of).collect()
-            });
-            let wind = wind.as_deref().map(|w| (w, false));
+            let wind = made.line.map(|_| (&wind[..], false));
             let mut primitive = write_primitive(out.bin, &m, dress.material, wind);
             if let Some(l) = level.checked_sub(1) {
-                let (.., metres, share) = LEVELS[l];
+                let (.., metres, share) = steps[l];
                 primitive["extras"]["ogLevelError"] = (metres + share * span).into();
             }
             primitives.push(primitive);
@@ -222,7 +280,7 @@ pub(super) fn write(
     }
     let label = |name: &str, l: usize| format!("{name} lod {l}");
     levels.push(
-        (1..=LEVELS.len())
+        (1..=steps.len())
             .filter_map(|l| mesh(None, &label(name, l), DVec3::ZERO, l))
             .collect(),
     );
@@ -236,7 +294,7 @@ pub(super) fn write(
         if let Entry::Vacant(e) = own_meshes.entry(of) {
             let pivot = moves[of].pivot;
             if let Some(m) = mesh(Some(of), &own, pivot, 0) {
-                let coarse = (1..=LEVELS.len())
+                let coarse = (1..=steps.len())
                     .filter_map(|l| mesh(Some(of), &label(&own, l), pivot, l))
                     .collect();
                 e.insert((m, coarse));
@@ -302,6 +360,72 @@ pub(super) fn write(
         drawn,
         levels,
     })
+}
+
+/// Appends `part`, its colours times `by`.
+fn add(m: &mut og_shape::generators::Mesh, part: &og_shape::generators::Mesh, by: [f32; 4]) {
+    let first = m.positions.len() as u32;
+    m.positions.extend(&part.positions);
+    m.normals.extend(&part.normals);
+    m.uvs.extend(&part.uvs);
+    let tinted = |c: &[f32; 4]| std::array::from_fn(|k| c[k] * by[k]);
+    m.colors.extend(part.colors.iter().map(tinted));
+    m.indices.extend(part.indices.iter().map(|i| first + i));
+}
+
+/// For each slot of `made` without a material of the game's own, the slot it
+/// is worn as when they are joined, and what its colours are times there: a
+/// lamp's glass as its glow, all that is solid as the widest of what takes any
+/// colour, else as the widest.
+fn joined(
+    made: &Made,
+    look: &input::PropLook,
+) -> BTreeMap<shape::stuff::Slot, (shape::stuff::Slot, glam::Vec3)> {
+    let own = |f: &stuff::Finish| stuff_look(f.stuff).color * f.color;
+    let area = |slot| -> f32 {
+        let parts = made.parts.iter().filter(|p| p.slot == slot);
+        let faces = parts.flat_map(|p| {
+            let at = |i: u32| glam::Vec3::from(p.mesh.positions[i as usize]);
+            let faces = p.mesh.indices.as_chunks::<3>().0.iter();
+            faces.map(move |&[a, b, c]| (at(b) - at(a)).cross(at(c) - at(a)).length())
+        });
+        faces.sum()
+    };
+    let used = |f: &&stuff::Finish| {
+        !look.materials.contains_key(f.slot) && made.parts.iter().any(|p| p.slot == f.slot)
+    };
+    let shines = |f: &stuff::Finish| stuff_look(f.stuff).glow > 0.0;
+    let clear = |f: &stuff::Finish| stuff_look(f.stuff).opacity < 1.0;
+    let all = || made.finishes.iter().filter(used);
+    let glow = all().find(|f| shines(f));
+    let takes_any = |f: &stuff::Finish| stuff_look(f.stuff).color == DVec3::ONE;
+    let body = all().filter(|f| !shines(f) && !clear(f)).max_by(|a, b| {
+        (takes_any(a).cmp(&takes_any(b))).then(area(a.slot).total_cmp(&area(b.slot)))
+    });
+    all()
+        .filter_map(|f| {
+            let to = match clear(f) || shines(f) {
+                true => glow?,
+                false => body?,
+            };
+            let by = own(f) / own(to).max(DVec3::splat(1e-3));
+            let by = if clear(f) { DVec3::ONE } else { by };
+            Some((f.slot, (to.slot, by.as_vec3())))
+        })
+        .collect()
+}
+
+/// Lays the uvs of a picture's face, 0 to 1 over it, in metres with the grain
+/// along it, as a board's: it is worn in the textures of what is round it.
+fn board(face: &mut og_shape::generators::Mesh) {
+    let corners = face.positions.as_chunks::<4>().0.iter();
+    for (p, uvs) in corners.zip(face.uvs.as_chunks_mut::<4>().0) {
+        let [a, b, _, d] = p.map(glam::Vec3::from);
+        let (wide, tall) = (a.distance(b), a.distance(d));
+        for uv in uvs {
+            *uv = [uv[1] * tall, uv[0] * wide];
+        }
+    }
 }
 
 /// One triangle of a mesh, for a level that leaves all of it out: a level has
