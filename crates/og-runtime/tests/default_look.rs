@@ -61,6 +61,8 @@ struct Look {
     floors: Vec<bool>,
     /// How far each instance's model takes the wind.
     sways: Vec<f32>,
+    /// How strong each lamp shines.
+    lamps: Vec<f32>,
 }
 
 impl Look {
@@ -87,6 +89,10 @@ impl Look {
                 })
                 .collect(),
             sways: scene.objects.instances.iter().map(|i| i.sway).collect(),
+            lamps: (scene.lighting.lights.iter())
+                .filter(|l| l.kind == og_render::LightKind::Point)
+                .map(|l| l.intensity)
+                .collect(),
         }
     }
 }
@@ -239,6 +245,29 @@ fn a_drawn_sky_has_fair_clouds_by_day_until_a_game_names_them() {
     let flat_faced = restyled(json!({ "flatShading": true }));
     assert_eq!(clouds(json!({}), &[flat_faced]), None);
     assert_eq!(clouds(flat, &[]), None);
+}
+
+#[test]
+fn a_lamp_of_the_night_shines_once_the_sun_is_down_and_a_plain_one_always() {
+    let lamps = |clock: Option<Value>| {
+        let (look, _) = drawn_after(json!({}), |engine| {
+            if let Some(clock) = clock {
+                og_engine_write_resource(engine, "og.DayNight".into(), &wire(clock)).unwrap();
+            }
+            for fields in [
+                json!({ "intensity": 7 }),
+                json!({ "intensity": 3, "nightOnly": true }),
+            ] {
+                let e = og_world_spawn(engine, None).unwrap() as f64;
+                og_world_insert(engine, e, "og.PointLight".into(), Some(&wire(fields))).unwrap();
+            }
+        });
+        look.lamps
+    };
+    let at = |hour: f64| Some(json!({ "enabled": true, "speed": 0, "start": hour }));
+    assert_eq!(lamps(None), [7.0], "a world without a clock has its sun up");
+    assert_eq!(lamps(at(12.0)), [7.0]);
+    assert_eq!(lamps(at(0.0)), [7.0, 3.0]);
 }
 
 #[test]

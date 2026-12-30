@@ -89,11 +89,25 @@ pub(super) fn lights(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
             slot("distance"),
             slot("radius"),
         );
-        let draw_distance = slot("drawDistance");
+        let (draw_distance, night_only) = (slot("drawDistance"), slot("nightOnly"));
+        // How far those of the night are on: asked where the scene has one.
+        let mut night = None;
         let (cast_shadow, cookie_slot, mob) =
             (slot("castShadow"), slot("cookie"), slot("mobility"));
         for (e, v) in column_rows(world, pl).iter() {
             if baked.baked_light(e) {
+                continue;
+            }
+            let on = if v.flag(&night_only).unwrap_or(false) {
+                let [dusk, dark] = og_ai::windows::DUSK;
+                *night.get_or_insert_with(|| {
+                    let sun = crate::present::windows::sun(world, layouts, baked, h);
+                    ((dusk - sun) / (dusk - dark)).clamp(0.0, 1.0)
+                })
+            } else {
+                1.0
+            };
+            if on == 0.0 {
                 continue;
             }
             let m = h.world_of(e);
@@ -119,7 +133,7 @@ pub(super) fn lights(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                     kind: og_render::LightKind::Point,
                     position: m.transform_point3(Vec3::ZERO),
                     color: rgb,
-                    intensity: shown * v.num(&intensity).map_or(10.0, |x| x as f32),
+                    intensity: on * shown * v.num(&intensity).map_or(10.0, |x| x as f32),
                     range: v.num(&distance).map_or(10.0, |x| x as f32),
                     radius: v.num(&radius).map_or(0.0, |x| x as f32),
                     cast_shadows: v.flag(&cast_shadow).unwrap_or(false),

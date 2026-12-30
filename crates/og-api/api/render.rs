@@ -840,6 +840,8 @@ pub struct PointLight {
     #[og::unit(m)]
     #[og::tunable]
     pub drawDistance: f32,
+    /// On only while the sun is down, coming on as it sets at the hour og.WindowLight's windows do: by og.DayNight's clock, else by how high the scene's og.DirectionalLight stands. For a street's lamps, which at noon light nothing one sees and cost what they do at night; a light that is off costs a frame nothing.
+    pub nightOnly: bool,
     /// Cast shadows: six cube faces of the shadow atlas, those the camera can see drawn.
     pub castShadow: bool,
     /// A light cookie projected all around the light: six square faces stacked top to bottom as +X, -X, +Y, -Y, +Z, -Z, six times as tall as wide (a KTX2 cube's face order, a cube map's orientation, world axes). The light's colour is multiplied by the texel its direction meets. 0 is none.
