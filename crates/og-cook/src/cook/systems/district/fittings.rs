@@ -446,7 +446,7 @@ impl<'a> Fitter<'a> {
                         "og.PointLight": {
                             "color": l.color.to_array(), "intensity": l.intensity * DIM,
                             "distance": l.range * REACH, "radius": 0.04,
-                            "drawDistance": NEAR,
+                            "drawDistance": NEAR, "nightOnly": true,
                         },
                     },
                 }));
