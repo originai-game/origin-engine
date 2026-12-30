@@ -5,10 +5,10 @@
 //!
 //! - Each mesh and terrain an instance draws is one bottom level, built
 //!   once per mesh revision: its triangles in its own space (a mesh past
-//!   [`MAX_BLAS_TRIANGLES`] is simplified by vertex clustering first, onto
-//!   cells [`CELL`] or more wide in the world, so what it costs to trace goes by
-//!   its size and not by how it was cut into meshes; a
-//!   terrain's heights at no more than [`TERRAIN_SAMPLES`] a side), under a
+//!   [`MAX_BLAS_TRIANGLES`], and a crown past [`MAX_LEAVES`], is simplified by
+//!   vertex clustering first, onto cells [`CELL`] or more wide in the world, so
+//!   what it costs to trace goes by its size and not by how it was cut into
+//!   meshes; a terrain's heights at no more than [`TERRAIN_SAMPLES`] a side), under a
 //!   binned surface-area-heuristic BVH. A terrain that joins a world being
 //!   played brings its levels, made away from the frame ([`TracedGround`]).
 //! - The top level is over the instances (each its world-to-local
@@ -51,6 +51,10 @@ mod top;
 
 /// The most triangles a bottom level keeps; a larger mesh is simplified.
 pub(crate) const MAX_BLAS_TRIANGLES: usize = 8192;
+/// The most leaves of a crown kept as they are; of one with more, as few are
+/// left as can stop the light it stops, down to so many. A ray through a crown
+/// walks most of the leaves on its way.
+pub(crate) const MAX_LEAVES: usize = 1024;
 /// The least side of the cells a mesh past that is simplified onto, in metres
 /// of the world as its largest copy stands there (and under twice that): a
 /// quarter of the finest probes' usual spacing.
@@ -500,14 +504,15 @@ impl Level {
     }
 
     /// The level of a mesh ([`mesh_triangles`]) with its texture coordinates.
-    pub fn textured(mesh: &crate::MeshData, max: usize, cell: f32) -> Level {
-        let area = |[a, b, c]: [Vec3; 3]| (b - a).cross(c - a).length();
-        let (triangles, uvs) = mesh_triangles(mesh, max, cell);
-        let own: f32 = triangles.iter().map(|t| area(t.map(Vec4::truncate))).sum();
-        let whole: f32 = (mesh.indices.as_chunks::<3>().0.iter())
-            .filter(|t| t.iter().all(|&i| (i as usize) < mesh.vertices.len()))
-            .map(|t| area(t.map(|i| mesh.vertices[i as usize].position.into())))
-            .sum();
+    pub fn textured(
+        mesh: &crate::MeshData,
+        max: usize,
+        cell: Option<f32>,
+        coverage: Option<f32>,
+    ) -> Level {
+        let (triangles, uvs) = mesh_triangles(mesh, max, cell, coverage);
+        let own = area(&triangles);
+        let whole = mesh_area(mesh);
         let mut level = Level::new(triangles);
         level.share = if own > 0.0 { whole / own } else { 1.0 };
         level.uvs = (level.bvh.order.iter()).map(|&i| uvs[i as usize]).collect();
@@ -539,6 +544,23 @@ impl Level {
         }
         out.copy_from_slice(&packed);
     }
+}
+
+/// Twice the area of `triangles`.
+fn area(triangles: &[[Vec4; 3]]) -> f32 {
+    (triangles.iter())
+        .map(|t| t.map(Vec4::truncate))
+        .map(|[a, b, c]| (b - a).cross(c - a).length())
+        .sum()
+}
+
+/// Twice the area of `mesh`.
+fn mesh_area(mesh: &crate::MeshData) -> f32 {
+    (mesh.indices.as_chunks::<3>().0.iter())
+        .filter(|t| t.iter().all(|&i| (i as usize) < mesh.vertices.len()))
+        .map(|t| t.map(|i| Vec3::from(mesh.vertices[i as usize].position)))
+        .map(|[a, b, c]| (b - a).cross(c - a).length())
+        .sum()
 }
 
 // The fourth lane holds an exact 24-bit integer. Square-root encoding keeps
@@ -596,22 +618,28 @@ fn rim(mesh: &crate::MeshData, most: usize) -> FxHashMap<u32, u32> {
         .collect()
 }
 
-/// A mesh's triangles; of one with more than `max`, those left by vertex
-/// clustering (Rossignac and Borrel 1993) onto cells `cell` wide, as many as
-/// [`CELLS`] allows, or wider ones until at most `max` are left. Degenerate
-/// ones are dropped, and of those that fall together all but one. With each
-/// its texture coordinates, those of the triangle it was made from. A rim
-/// stays where it is ([`rim`]), so that a mesh still meets the one beside it.
+/// Triangles, and the texture coordinates of each.
+type Triangles = (Vec<[Vec4; 3]>, Vec<[Vec2; 3]>);
+
+/// A mesh's triangles; with a `cell`, those left by vertex clustering
+/// (Rossignac and Borrel 1993) onto cells so wide, as many as [`CELLS`] allows,
+/// or wider ones until at most `max` are left. Degenerate ones are dropped, and
+/// of those that fall together all but one. With each its texture coordinates,
+/// those of the triangle it was made from. A rim stays where it is ([`rim`]),
+/// so that a mesh still meets the one beside it. Of leaves that cover
+/// `coverage` of their area the cells widen until [`MAX_LEAVES`] are left, or
+/// as many as still have the area the whole crown covers.
 pub(crate) fn mesh_triangles(
     mesh: &crate::MeshData,
     max: usize,
-    cell: f32,
-) -> (Vec<[Vec4; 3]>, Vec<[Vec2; 3]>) {
+    cell: Option<f32>,
+    coverage: Option<f32>,
+) -> Triangles {
     let vertices = &mesh.vertices;
     let uvs = |t: &[u32; 3]| t.map(|i| Vec2::from(vertices[i as usize].uv));
     let faces = mesh.indices.as_chunks::<3>().0;
     let valid = |t: &&[u32; 3]| t.iter().all(|&i| (i as usize) < vertices.len());
-    if faces.len() <= max || faces.iter().filter(valid).nth(max).is_none() {
+    let Some(cell) = cell else {
         let corners = |t: &[u32; 3]| {
             t.map(|i| {
                 let v = &vertices[i as usize];
@@ -621,14 +649,15 @@ pub(crate) fn mesh_triangles(
         return (faces.iter().filter(valid))
             .map(|t| (corners(t), uvs(t)))
             .unzip();
-    }
+    };
     let mut bounds = Aabb::EMPTY;
     vertices.iter().for_each(|v| bounds.grow(v.position.into()));
     let size = (bounds.max - bounds.min).max(Vec3::splat(1e-6));
     let mut cells = (size.max_element() / cell).clamp(CELLS[0], CELLS[1]);
     let rim = rim(mesh, max / RIM_SHARE);
     let mut keys = Vec::with_capacity(vertices.len());
-    loop {
+    // What is left on so many cells; none where that is more than `max`.
+    let mut clustered = |cells: f32| -> Option<Triangles> {
         let cell = size.max_element() / cells;
         keys.clear();
         keys.extend(vertices.iter().enumerate().map(|(i, v)| {
@@ -653,28 +682,46 @@ pub(crate) fn mesh_triangles(
             seen.insert(corners)
         });
         let mut kept: Vec<_> = distinct.by_ref().take(max + 1).collect();
-        if cells <= 2.0 || kept.len() <= max {
-            kept.extend(distinct);
-            let mut sums = FxHashMap::default();
-            for (&key, v) in keys.iter().zip(vertices) {
-                let (p, color, n) = sums.entry(key).or_insert((Vec3::ZERO, Vec3::ZERO, 0u32));
-                *p += Vec3::from(v.position);
-                *color += Vec3::from_slice(&v.color);
-                *n += 1;
-            }
-            return kept
-                .into_iter()
-                .map(|(t, face)| {
-                    let corners = t.map(|key| {
-                        let (s, color, n) = sums[&key];
-                        corner(s / n as f32, color / n as f32)
-                    });
-                    (corners, uvs(face))
-                })
-                .unzip();
+        if cells > 2.0 && kept.len() > max {
+            return None;
+        }
+        kept.extend(distinct);
+        let mut sums = FxHashMap::default();
+        for (&key, v) in keys.iter().zip(vertices) {
+            let (p, color, n) = sums.entry(key).or_insert((Vec3::ZERO, Vec3::ZERO, 0u32));
+            *p += Vec3::from(v.position);
+            *color += Vec3::from_slice(&v.color);
+            *n += 1;
+        }
+        let corners = |t: [IVec3; 3]| {
+            t.map(|key| {
+                let (s, color, n) = sums[&key];
+                corner(s / n as f32, color / n as f32)
+            })
+        };
+        Some(
+            (kept.into_iter())
+                .map(|(t, face)| (corners(t), uvs(face)))
+                .unzip(),
+        )
+    };
+    let mut left = loop {
+        if let Some(left) = clustered(cells) {
+            break left;
         }
         cells *= 0.7;
+    };
+    if let Some(coverage) = coverage {
+        let covered = coverage * mesh_area(mesh);
+        while left.0.len() > MAX_LEAVES && cells > 2.0 {
+            cells *= 0.7;
+            match clustered(cells) {
+                Some(fewer) if area(&fewer.0) >= covered => left = fewer,
+                _ => break,
+            }
+        }
     }
+    left
 }
 
 /// A terrain's triangles in its own space: its heights at no more than
@@ -1373,10 +1420,10 @@ mod tests {
             indices: vec![0, 1, 2, 0, 3, 2],
         };
         assert_eq!(
-            mesh_triangles(&mesh, 2, 1.0).0[0].map(|p| p.w as u32),
+            mesh_triangles(&mesh, 2, None, None).0[0].map(|p| p.w as u32),
             [255, 65280, 16711680]
         );
-        let (coarse, _) = mesh_triangles(&mesh, 1, 1.0);
+        let (coarse, _) = mesh_triangles(&mesh, 1, Some(1.0), None);
         assert_eq!(coarse.len(), 1);
         assert_eq!(coarse[0].map(|p| p.w as u32), [0xb400b4, 65280, 16711680]);
     }
@@ -1412,7 +1459,7 @@ mod tests {
                 unreachable!()
             };
             let mesh = sheet(Vec2::splat(size), n);
-            let kept = mesh_triangles(&mesh, MAX_BLAS_TRIANGLES, mesh_cell(detail)).0;
+            let kept = mesh_triangles(&mesh, MAX_BLAS_TRIANGLES, Some(mesh_cell(detail)), None).0;
             kept.len() - 4 * n as usize
         };
         let whole = left(8.0, 200, 1.0);
@@ -1451,7 +1498,8 @@ mod tests {
                 two_sided,
                 ..place(Source::Mesh(0, 0, 0))
             };
-            let level = Arc::new(Level::textured(mesh, MAX_BLAS_TRIANGLES, CELL));
+            let cell = (mesh.indices.len() / 3 > MAX_LEAVES).then_some(CELL);
+            let level = Arc::new(Level::textured(mesh, MAX_BLAS_TRIANGLES, cell, coverage));
             scene.update(&[placed], |_| level.clone());
             let area: f32 = (level.triangles().iter())
                 .map(|t| t.map(Vec4::truncate))
@@ -1467,8 +1515,20 @@ mod tests {
         let (n, size) = (9_000, 0.3f32);
         let (share, area) = stopped(&crown(n, size), Some(0.05), true);
         let covered = 0.05 * n as f32 * 0.5 * size * size;
-        assert!(area > 2.0 * covered, "{area} for {covered}");
         assert!((share * area - covered).abs() < 0.01 * covered, "{share}");
+        // A thin crown is traced with few leaves; a dense one keeps as many as
+        // it takes to stop its light.
+        let left = |coverage| {
+            let mesh = crown(n, size);
+            let level = Level::textured(&mesh, MAX_BLAS_TRIANGLES, Some(CELL), Some(coverage));
+            (level.triangles().len(), coverage * level.share)
+        };
+        let (thin, dense) = (left(0.05), left(0.11));
+        assert!(
+            thin.0 <= MAX_LEAVES && dense.0 > MAX_LEAVES,
+            "{thin:?} {dense:?}"
+        );
+        assert!(dense.1 <= 1.0, "{dense:?}");
     }
 
     #[test]
@@ -1725,7 +1785,7 @@ mod tests {
         };
         let halves = [true, false].map(|left| {
             let mesh = piece(left);
-            let level = Level::textured(&mesh, 2000, mesh_cell(0));
+            let level = Level::textured(&mesh, 2000, Some(mesh_cell(0)), None);
             assert!(level.triangles.len() <= 2000 && mesh.indices.len() / 3 > 8000);
             level
         });

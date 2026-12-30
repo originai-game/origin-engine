@@ -459,8 +459,17 @@ fn nearest(all: &[Placed], eye: Vec3, most: usize) -> Vec<Placed> {
 
 /// Whether the GI traces less than the whole of mesh `i`.
 fn simplified(scene: &crate::RenderScene, i: usize) -> bool {
-    (scene.mesh_handle(i).and_then(|h| scene.mesh(h)))
-        .is_some_and(|m| m.indices.len() / 3 > crate::gi_scene::MAX_BLAS_TRIANGLES)
+    let most = match leaves(scene, i) {
+        Some(_) => crate::gi_scene::MAX_LEAVES,
+        None => crate::gi_scene::MAX_BLAS_TRIANGLES,
+    };
+    (scene.mesh_handle(i).and_then(|h| scene.mesh(h))).is_some_and(|m| m.indices.len() / 3 > most)
+}
+
+/// The share of its area mesh `i` covers, one of leaf cards.
+fn leaves(scene: &crate::RenderScene, i: usize) -> Option<f32> {
+    let foliage = scene.mesh_handle(i).and_then(|h| scene.mesh_foliage(h));
+    foliage.filter(|f| f.leaves).map(|f| f.coverage)
 }
 
 /// Whether the GPU holds a texture's colours ([`crate::gi_colors::Textures`]).
@@ -510,9 +519,7 @@ fn surface(
         albedo: albedo.clamp(Vec3::ZERO, Vec3::ONE),
         map,
         foliage: m.foliage.clamp(0.0, 1.0),
-        coverage: (scene.mesh_foliage(handle))
-            .filter(|f| f.leaves)
-            .map(|f| f.coverage),
+        coverage: leaves(scene, handle.index()),
         emissive,
         two_sided: m.side != 0,
     })
@@ -789,13 +796,13 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     assert_eq!(first.albedo, Vec3::new(0.5, 1.0, 0.25));
     assert_eq!(first.foliage, 0.75);
     gi.update(&[first], |_| {
-        Level::textured(scene.mesh(mesh).unwrap(), 1, 1.0).into()
+        Level::textured(scene.mesh(mesh).unwrap(), 1, Some(1.0), None).into()
     });
     assert_eq!(gi.words[2][3], 0x5ab480 as f32);
     assert!(scene.set_mesh(mesh, leaf(0.25)));
     let revised = traced(&scene, &mut gi)[0];
     gi.update(&[revised], |_| {
-        Level::textured(scene.mesh(mesh).unwrap(), 1, 1.0).into()
+        Level::textured(scene.mesh(mesh).unwrap(), 1, Some(1.0), None).into()
     });
     assert_eq!(gi.words[2][3], 0x5a8080 as f32);
 
@@ -1749,7 +1756,9 @@ impl GiProbes {
                                 Level::textured(
                                     m,
                                     crate::gi_scene::MAX_BLAS_TRIANGLES,
-                                    crate::gi_scene::mesh_cell(detail),
+                                    simplified(scene, i)
+                                        .then(|| crate::gi_scene::mesh_cell(detail)),
+                                    leaves(scene, i),
                                 )
                             })
                             .unwrap_or_else(|| Level::new(Vec::new()))
