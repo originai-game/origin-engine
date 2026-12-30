@@ -890,7 +890,8 @@ fn face(
     // along the strike.
     let mut stations: Vec<([f32; 2], [f32; 2], f32, f32)> = Vec::with_capacity(n);
     for i in 0..n {
-        let s = length * i as f32 / (n - 1) as f32;
+        // The last may round to past the end.
+        let s = (length * i as f32 / (n - 1) as f32).min(length);
         let k = along.partition_point(|&a| a < s).clamp(1, xz.len() - 1);
         let t = ((s - along[k - 1]) / (along[k] - along[k - 1]).max(1e-6)).clamp(0.0, 1.0);
         let o = [
