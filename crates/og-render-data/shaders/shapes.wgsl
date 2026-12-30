@@ -156,7 +156,7 @@ fn repeat(x: f32, step: f32, count: f32) -> f32 {
 
 // `n` copies about Y: p in the slice whose middle is +X. Z runs across it.
 fn repeat_round(p: vec3<f32>, n: f32) -> vec3<f32> {
-  let slice = 6.2831853 / n;
+  let slice = TAU / n;
   let a = atan2(p.z, p.x);
   let b = a - slice * round(a / slice);
   let r = length(p.xz);
@@ -183,7 +183,7 @@ fn facets(a: f32, p: vec3<f32>, n: i32, reach: f32, spread: f32, seed: u32) -> f
   for (var i = 0; i < n; i++) {
     let y = 1.0 - 2.0 * (f32(i) + 0.5) / f32(n);
     let r = sqrt(max(1.0 - y * y, 0.0));
-    let turn = f32(i) * 2.3999632 + 6.2831853 * lattice3(vec3<i32>(i, 0, 0), seed);
+    let turn = f32(i) * 2.3999632 + TAU * lattice3(vec3<i32>(i, 0, 0), seed);
     let lean = vec3<f32>(r * cos(turn), y, r * sin(turn));
     d = max(d, dot(p, lean) - reach - spread * lattice3(vec3<i32>(i, 1, 0), seed));
   }
