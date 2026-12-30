@@ -282,6 +282,10 @@ input!(PropLook {
     /// og.procgen.prop's `moves` (`door`, `drawer-2`, `lid`), its hinge at the model's origin. Absent:
     /// the whole, opened as far as `open`.
     piece: Option<String>,
+    /// Its slots in one material, the main one's, told apart by colour alone, its lamps' glass and
+    /// glow in another, and what opens held as it is: for a model placed by the hundred, where each
+    /// material is a draw. Near by, iron looks painted and cloth has the grain of what carries it.
+    joined: Option<bool>,
     /// Its lamps light what is round them: each world.instantiate spawns a light. Off, they only glow.
     #[schemars(extend("default" = true))]
     lights: Option<bool>,
