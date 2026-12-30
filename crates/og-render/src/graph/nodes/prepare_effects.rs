@@ -19,7 +19,8 @@ impl Renderer {
             && scene.frame.debug == DebugView::None;
         // No view or probe draws the effects beside the main camera.
         let one_eye = scene.frame.views.is_empty() && scene.lighting.reflection_probes.is_empty();
-        let oit_order_free = main_oit_capable && one_eye;
+        // Views, probes and mirrors blend them in order.
+        let oit_order_free = main_oit_capable && one_eye && prep.reflections.is_empty();
         let simulate_particles = self.particles.simulation == ParticleSimulation::Auto
             && self.runs(FramePass::Particles);
         let focal = if one_eye {

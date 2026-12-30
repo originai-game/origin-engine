@@ -72,6 +72,8 @@ pub(crate) struct GraphConfig {
     pub fluid_fields: u32,
     /// The planar reflections' sizes (`Some` with [`super::FramePass::Reflection`] of that slot).
     pub reflection: [Option<(u32, u32)>; 2],
+    /// Effects in them read the depth behind them (`reflection-view-depth`).
+    pub reflection_depth: bool,
     /// Stylise lays a pattern in object space: the prepass also writes
     /// `object-space` (stylise_object.rs), which the paint and lines
     /// passes read.

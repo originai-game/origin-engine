@@ -303,6 +303,7 @@ impl ReflectionTargets {
             reflection_light_tables,
             reflection_clusters,
             tiles: std::sync::OnceLock::new(),
+            depth: std::sync::OnceLock::new(),
             warned_planar: false,
         }
     }

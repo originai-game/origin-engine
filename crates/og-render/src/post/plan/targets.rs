@@ -420,6 +420,12 @@ fn composed(g: &mut RenderGraph, cx: &PlanCx) {
                 ),
             );
         }
+        if cfg.reflection_depth {
+            g.transient(
+                GraphTarget::ReflectionViewDepth(k),
+                desc(rw, rh, wgpu::TextureFormat::R32Float, 1, ATTACH_BIND),
+            );
+        }
         if has(FramePass::Clouds) && !msaa {
             let (cw, ch) = crate::clouds::low_size(rw, rh, crate::clouds::MIRROR_TEXEL);
             g.transient(

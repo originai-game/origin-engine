@@ -186,6 +186,7 @@ impl Renderer {
                     terrain_draws: &cw.world_frame.terrain_draws,
                     scatter_batches: &cw.world_frame.scatter_batches,
                     grass_frame: &cw.world_frame.grass_frame,
+                    particle_frame: &fx.particle_frame,
                 },
             );
             plans.probes = ProbesPass::bind(

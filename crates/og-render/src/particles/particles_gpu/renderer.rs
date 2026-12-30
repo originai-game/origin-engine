@@ -27,6 +27,13 @@ impl ParticleFrame {
                     s.slots.iter().any(|r| !r.is_empty()) && s.visible(u32::MAX, false, Some(face))
                 }))
     }
+
+    /// Whether a mirror that sees `mask` through `view` shows any of them.
+    pub(crate) fn mirrored(&self, mask: u32, view: &crate::frame::Frustum) -> bool {
+        (self.effect_meshes.batches.iter())
+            .any(|b| b.layers & mask != 0 && b.layer.is_none() && b.blend != FxBlend::Distort)
+            || (self.systems.iter()).any(|s| s.visible(mask, false, Some(view)))
+    }
 }
 
 impl ParticleRenderer {
@@ -1053,7 +1060,7 @@ impl ParticleRenderer {
     #[allow(clippy::too_many_arguments)]
     pub fn draw<'b>(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut impl crate::gpu::bundle::Encode,
         frame: &ParticleFrame,
         samples: u32,
         group: &wgpu::BindGroup,
