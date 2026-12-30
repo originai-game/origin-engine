@@ -1210,6 +1210,57 @@ fn who_opens_doors_waits_at_a_shut_one_and_the_others_stay() {
     assert!(b.status == STATUS_PARTIAL || x(&w, other) > 0.5, "{b:?}");
 }
 
+/// Set down a step beside the navmesh among others who stand there, as at a
+/// shop's front, an agent walks onto it at its own pace and goes on.
+#[test]
+fn an_agent_beside_the_navmesh_walks_onto_it_past_who_stands_there() {
+    use og_ai::nav::system::Transform;
+    use og_ai::nav::{Crowd, enable_crowds};
+
+    // The ground to walk on ends at x = 5.6. How far beyond it one starts,
+    // and where the others stand from there.
+    let few: &[[f32; 2]] = &[[0.04, 0.78], [0.0, -0.7]];
+    let many: &[[f32; 2]] = &[[-1.17, 1.22], [0.58, 0.71], [-0.51, 1.52], [-0.74, -0.48]];
+    for (off, others) in [(0.02, few), (0.45, many)] {
+        let mut navs = Navs::default();
+        let nav = navs.insert(Nav::Mesh(Box::new(flat_navmesh_with_doorway(0.8, 0.3))));
+        let mut w = world_with(Arc::new(Mutex::new(navs)), Plane::Xz);
+        enable_crowds(&mut w).unwrap();
+        let from = Vec3::new(5.6 + off, 0.0, 1.0);
+        let mut body = |position: Vec3, seeking: bool| {
+            let agent = NavAgent {
+                nav,
+                target: Vec3::new(5.0, 0.0, -4.0),
+                seeking,
+                radius: 0.3,
+                speed: 1.35,
+                acceleration: 6.0,
+                stop_distance: 0.25,
+                ..Default::default()
+            };
+            let at = Transform {
+                position,
+                ..Default::default()
+            };
+            w.spawn((at, agent, Crowd::default())).unwrap()
+        };
+        let e = body(from, true);
+        for [x, z] in others {
+            body(from + Vec3::new(*x, 0.0, *z), false);
+        }
+        let mut was = from;
+        // 5 m and a way round.
+        for _ in 0..60 * 9 {
+            w.step().unwrap();
+            let now = w.get::<Transform>(e).unwrap().position;
+            assert!(now.distance(was) < 1.36 / 60.0, "{off}: {was} to {now}");
+            was = now;
+        }
+        let status = w.get::<NavAgent>(e).unwrap().status;
+        assert_eq!(status, STATUS_ARRIVED, "{off} m off, still at {was}");
+    }
+}
+
 /// Who rests is not stepped until something round them changes. A world
 /// restored before every tick has nothing to go by and steps everyone: the
 /// two must stay one and the same, whoever walks by, is pushed, carried off
@@ -1346,5 +1397,189 @@ fn a_crowd_at_rest_lives_as_one_that_is_stepped_whole() {
                 "{plane:?} {seed}: they part at tick {tick}, after {what} to {e}"
             );
         }
+    }
+}
+
+/// Two at a door that stands open, one just come through it as the other is
+/// about to go in: who goes in lets them out first. The floor there narrows to
+/// a notch with the door at its tip, as beside a wall it often does, so there
+/// is no way past each other in it.
+#[test]
+fn who_goes_in_at_a_door_lets_out_who_comes_through_it() {
+    use og_ai::nav::system::Transform;
+    use og_ai::nav::{Crowd, Link, LinkKind, enable_crowds, enable_links};
+
+    let params = og_ai::nav::NavParams {
+        cell_size: 0.05,
+        agent_radius: 0.3,
+        ..Default::default()
+    };
+    let origin = Vec3::new(-6.0, 0.0, -6.0);
+    let mesh = og_ai::nav::NavMesh::build_flat(params, origin, 240, 240, |x, z| {
+        let (x, z) = (x as f32 * 0.05 - 5.975, z as f32 * 0.05 - 5.975);
+        let room = z > 0.0 && x < if z < 0.45 { 0.05 } else { 0.65 };
+        let notch = z > -0.3 && z <= 0.0 && x < 0.05 && x > -0.25 - z;
+        !(room || notch || z < -1.25)
+    })
+    .with_links(vec![(
+        7,
+        Link {
+            start: Vec3::new(0.0, 0.0, 0.02),
+            end: Vec3::new(0.0, 0.0, -1.3),
+            kind: LinkKind::Door,
+            bidirectional: true,
+            cost: 0.0,
+            open: true,
+            duration: 0.0,
+            game: false,
+            area: 0,
+        },
+    )]);
+    assert!(mesh.link_ends(7).is_some());
+    let mut navs = Navs::default();
+    let nav = navs.insert(Nav::Mesh(Box::new(mesh)));
+    let mut w = world_with(Arc::new(Mutex::new(navs)), Plane::Xz);
+    enable_crowds(&mut w).unwrap();
+    enable_links(&mut w).unwrap();
+    let mut body = |from: [f32; 2], to: [f32; 2]| {
+        let agent = NavAgent {
+            nav,
+            target: Vec3::new(to[0], 0.0, to[1]),
+            seeking: true,
+            radius: 0.3,
+            speed: 1.35,
+            acceleration: 6.0,
+            ..Default::default()
+        };
+        let at = Transform {
+            position: Vec3::new(from[0], 0.0, from[1]),
+            ..Default::default()
+        };
+        w.spawn((at, agent, Crowd::default())).unwrap()
+    };
+    let comes = body([0.04, -0.15], [-0.04, 0.95]);
+    let goes = body([-0.1, 0.42], [3.0, -4.0]);
+    // 6 m, and the wait.
+    for _ in 0..60 * 9 {
+        w.step().unwrap();
+    }
+    for (who, e) in [("comes", comes), ("goes", goes)] {
+        let at = w.get::<Transform>(e).unwrap().position;
+        let status = w.get::<NavAgent>(e).unwrap().status;
+        assert_eq!(status, STATUS_ARRIVED, "who {who}: at {at}");
+    }
+}
+
+/// A way that turns off round a corner of a wall, the way a shop is left by
+/// its door: from a hand's breadth short of the corner, alone and with someone
+/// who stands on the side the way does not lead to, an agent gets round it. So
+/// it does where the way turns back along the wall's other side, and it is
+/// nearer to that way's end than the corner is.
+#[test]
+fn an_agent_gets_round_a_corner_it_stands_just_short_of() {
+    use og_ai::nav::system::Transform;
+    use og_ai::nav::{Crowd, enable_crowds};
+
+    // Open below z = 0, a passage up from there between x = 0 and 0.8, and
+    // beyond the wall beside it, which reaches lower on the passage's side.
+    let params = og_ai::nav::NavParams {
+        cell_size: 0.1,
+        agent_radius: 0.3,
+        ..Default::default()
+    };
+    let origin = Vec3::new(-6.0, 0.0, -6.0);
+    let (up, beside) = ([0.02, 4.0], [2.0, 2.0]);
+    let back = (0..8).map(|n| ([0.45, -0.7 + 0.05 * n as f32], None, beside));
+    for (from, other, to) in [
+        ([-0.01, -0.02], None, up),
+        ([-0.05, -0.02], None, up),
+        ([-0.11, -0.01], None, up),
+        ([-0.11, -0.01], Some([0.33, -0.45]), up),
+    ]
+    .into_iter()
+    .chain(back)
+    {
+        let mesh = og_ai::nav::NavMesh::build_flat(params, origin, 120, 120, |x, z| {
+            let (x, z) = (x as f32 * 0.1 - 5.95, z as f32 * 0.1 - 5.95);
+            let wall = z > if x < 0.9 { -0.3 } else { 0.0 };
+            !((0.0..0.8).contains(&x) || x > 1.0) && (x > 0.0 || z > 0.0) && wall
+        });
+        let mut navs = Navs::default();
+        let nav = navs.insert(Nav::Mesh(Box::new(mesh)));
+        let mut w = world_with(Arc::new(Mutex::new(navs)), Plane::Xz);
+        enable_crowds(&mut w).unwrap();
+        let mut body = |[x, z]: [f32; 2], seeking: bool| {
+            let agent = NavAgent {
+                nav,
+                target: Vec3::new(to[0], 0.0, to[1]),
+                seeking,
+                radius: 0.3,
+                speed: 1.35,
+                acceleration: 6.0,
+                ..Default::default()
+            };
+            let at = Transform {
+                position: Vec3::new(x, 0.0, z),
+                ..Default::default()
+            };
+            w.spawn((at, agent, Crowd::default())).unwrap()
+        };
+        let e = body(from, true);
+        if let Some(at) = other {
+            body(at, false);
+        }
+        // 4 m, slowing down for the last.
+        for _ in 0..60 * 6 {
+            w.step().unwrap();
+        }
+        let status = w.get::<NavAgent>(e).unwrap().status;
+        let at = w.get::<Transform>(e).unwrap().position;
+        assert_eq!(status, STATUS_ARRIVED, "from {from:?}, {other:?}: at {at}");
+    }
+}
+
+/// The same round the tip of a wedge, where the way turns back: beside the
+/// tip an agent is already past it as the next leg goes, with the wedge still
+/// between, and straight on would slide it away from the tip.
+#[test]
+fn an_agent_gets_round_the_tip_of_a_wedge() {
+    use og_ai::nav::system::Transform;
+    use og_ai::nav::{Crowd, enable_crowds};
+
+    let params = og_ai::nav::NavParams {
+        cell_size: 0.05,
+        agent_radius: 0.3,
+        ..Default::default()
+    };
+    let origin = Vec3::new(-6.0, 0.0, -6.0);
+    for up in [0.16f32, 0.2, 0.25, 0.3] {
+        let mesh = og_ai::nav::NavMesh::build_flat(params, origin, 240, 240, |x, z| {
+            let (x, z) = (x as f32 * 0.05 - 5.975, z as f32 * 0.05 - 5.975);
+            z > if x > 0.0 { x / 3.0 } else { -7.0 * x }
+        });
+        let mut navs = Navs::default();
+        let nav = navs.insert(Nav::Mesh(Box::new(mesh)));
+        let mut w = world_with(Arc::new(Mutex::new(navs)), Plane::Xz);
+        enable_crowds(&mut w).unwrap();
+        let agent = NavAgent {
+            nav,
+            target: Vec3::new(2.4, 0.0, 0.7),
+            seeking: true,
+            radius: 0.3,
+            speed: 1.35,
+            acceleration: 6.0,
+            ..Default::default()
+        };
+        let at = Transform {
+            position: Vec3::new(-up / 7.0 - 0.02, 0.0, up),
+            ..Default::default()
+        };
+        let e = w.spawn((at, agent, Crowd::default())).unwrap();
+        for _ in 0..60 * 5 {
+            w.step().unwrap();
+        }
+        let status = w.get::<NavAgent>(e).unwrap().status;
+        let at = w.get::<Transform>(e).unwrap().position;
+        assert_eq!(status, STATUS_ARRIVED, "from {up} up: at {at}");
     }
 }

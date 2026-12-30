@@ -34,6 +34,14 @@ pub(super) struct Found {
     rests: bool,
 }
 
+/// An agent farther than this off the navmesh stands beside it, not on its
+/// border: more than rounding puts it there.
+const BESIDE_MESH: f32 = 2e-3;
+/// How far an agent looks along its next leg before it leaves a corner, and
+/// the ticks held there after which it does without.
+const AHEAD: f32 = 0.3;
+const TURN_ANYWAY: u32 = 60;
+
 /// To the bit: a place is saved so.
 fn bits(v: Vec3) -> [u32; 3] {
     v.to_array().map(f32::to_bits)
@@ -104,6 +112,11 @@ struct CrowdView<'a> {
     rows: &'a [Row],
     positions: &'a [Vec2],
     velocities: &'a [Vec2],
+    /// The place each seeks next: its path's next corner, or its target
+    /// without a path.
+    bound: &'a [Vec2],
+    /// Whether that is a link's start.
+    enters: &'a [bool],
     index: &'a og_ecs::SpatialHash,
     /// The rows by entity, sorted.
     at: &'a [(u64, usize)],
@@ -169,7 +182,12 @@ fn crowd_velocity(
             if n.distance > f64::from(reach) {
                 continue;
             }
-            if wants_idle_yield {
+            // Out of a door first, then in.
+            let lets = view.enters[i]
+                && other.agent.seeking
+                && view.bound[j].distance(view.bound[i]) > 0.1
+                && view.positions[j].distance(view.bound[i]) < radius + r;
+            if wants_idle_yield || lets {
                 let to_me = p - view.positions[j];
                 let dist = to_me.length();
                 let yield_reach = (radius + r) * 2.5;
@@ -180,7 +198,7 @@ fn crowd_velocity(
                         && other.agent.seeking
                         && matches!(other.agent.status, STATUS_MOVING | STATUS_PARTIAL)
                     {
-                        (plane.to_plane(other.agent.target) - view.positions[j]).normalize_or_zero()
+                        (view.bound[j] - view.positions[j]).normalize_or_zero()
                     } else {
                         Vec2::ZERO
                     };
@@ -208,7 +226,7 @@ fn crowd_velocity(
                     let wo = oc.weight.clamp(0.0, 1.0);
                     let mut s = if ws + wo > 1e-6 { ws / (ws + wo) } else { 0.5 };
                     // Idle/arrived doorway blockers yield smoothly to oncoming movers.
-                    if idle_or_arrived && other.agent.seeking {
+                    if (idle_or_arrived || lets) && other.agent.seeking {
                         s = (s + 0.35).min(0.95);
                     }
                     // Stalled agents break symmetry deterministically by entity id.
@@ -231,7 +249,7 @@ fn crowd_velocity(
             }
         }
     }
-    let effective_preferred = if wants_idle_yield && yield_pref.length_squared() > 1e-6 {
+    let effective_preferred = if yield_pref.length_squared() > 1e-6 {
         yield_pref.clamp_length_max(speed)
     } else {
         preferred
@@ -465,6 +483,16 @@ pub(super) fn run(
             .map(|(i, r)| (r.e.to_bits(), i))
             .collect();
         index.sort_unstable();
+        // From the paths, not og.NavAgent.waypoint: that one is behind the
+        // agent once a link is crossed or given up.
+        let (bound, enters): (Vec<Vec2>, Vec<bool>) = (rows.iter())
+            .map(|r| {
+                let path = (paths.get(&r.e.to_bits())).filter(|ps| ps.nav == r.agent.nav);
+                let next = path.and_then(|ps| ps.corners.get(ps.next as usize));
+                let enters = path.is_some_and(|ps| ps.links.iter().any(|l| l.corner == ps.next));
+                (plane.to_plane(*next.unwrap_or(&r.agent.target)), enters)
+            })
+            .unzip();
         let (mut max_radius, mut max_speed) = (0.0f32, 0.0f32);
         for (r, v) in rows.iter().zip(&velocities) {
             max_radius = max_radius.max(r.agent.radius.max(0.0));
@@ -472,6 +500,8 @@ pub(super) fn run(
         }
         Some((
             velocities,
+            bound,
+            enters,
             og_ecs::SpatialHash::new(points, 0.0)?,
             index,
             max_radius,
@@ -975,12 +1005,30 @@ pub(super) fn run(
                             .max(agent.radius * 0.5)
                             .max(agent.speed * dt * 1.5)
                             .max(0.05);
+                        // At a corner whose wall is still in the way of the
+                        // next leg: a little past it first.
+                        let mut round = None;
                         while (ps.next as usize) < last {
                             let c = plane.to_plane(ps.corners[ps.next as usize]);
                             let n = plane.to_plane(ps.corners[ps.next as usize + 1]);
                             let d = c.distance(p2);
                             let past = (p2 - c).dot(n - c) > 0.0 && d < reach * 4.0 + agent.radius;
                             if d <= reach || past {
+                                // A link's start is left across the link.
+                                if ps.stuck_ticks < TURN_ANYWAY
+                                    && ps.links.iter().all(|l| l.corner != ps.next)
+                                    && let Some(Nav::Mesh(m)) = nav
+                                {
+                                    let on = locate(m, ps.poly, pos - k, agent.radius);
+                                    let to = p2 + (n - p2).clamp_length_max(AHEAD);
+                                    let to = plane.to_world(to, plane.height(pos)) - k;
+                                    let (_, at) = m.move_along(on, pos - k, to);
+                                    if plane.to_plane(at).distance(plane.to_plane(to)) > 0.01 {
+                                        let from = plane.to_plane(ps.corners[ps.next as usize - 1]);
+                                        round = Some(c + (c - from).normalize_or_zero() * 0.1);
+                                        break;
+                                    }
+                                }
                                 ps.next += 1;
                                 // Never past a link's start: it is crossed, not walked.
                                 if ps.links.iter().any(|l| l.corner + 1 == ps.next) {
@@ -1122,7 +1170,7 @@ pub(super) fn run(
                                 agent.stop_distance,
                             );
                         } else {
-                            desired = steer::seek(p2, w2, agent.speed);
+                            desired = steer::seek(p2, round.unwrap_or(w2), agent.speed);
                         }
                     } else if status != STATUS_UNREACHABLE {
                         status = STATUS_ARRIVED;
@@ -1280,13 +1328,16 @@ pub(super) fn run(
             desired *= alignment * alignment;
         }
         let idle_or_arrived = !agent.seeking || status == STATUS_ARRIVED;
-        if let (Some(c), Some((velocities, index, at, max_radius, max_speed))) = (crowding, &crowd)
+        if let (Some(c), Some((velocities, bound, enters, index, at, max_radius, max_speed))) =
+            (crowding, &crowd)
         {
             desired = crowd_velocity(
                 &CrowdView {
                     rows: &rows,
                     positions: &positions,
                     velocities,
+                    bound,
+                    enters,
                     index,
                     at,
                     max_radius: *max_radius,
@@ -1326,8 +1377,29 @@ pub(super) fn run(
                 ctx.set(e, v)?;
             }
             None => {
-                let step = p2 + (v2 + push) * dt;
+                let mut step = p2 + (v2 + push) * dt;
                 new_pos = plane.to_world(step, height);
+                // Who seeks from beside the mesh, set down there by the game,
+                // first walks onto it: the surface has no way for them yet.
+                let goes = agent.seeking && matches!(status, STATUS_MOVING | STATUS_PARTIAL);
+                let beside = match nav {
+                    Some(Nav::Mesh(m)) if goes && !held && dt > 0.0 => {
+                        let poly = locate(m, ps.poly, pos - k, agent.radius);
+                        m.poly(poly).and_then(|(tile, p)| {
+                            let (_, _, pi) = crate::nav::mesh::split_ref(poly);
+                            let on = NavMesh::closest_on_idx(tile, pi, p, pos - k);
+                            let on = og_core::math::offset(on, k);
+                            (plane.to_plane(on).distance(p2) > BESIDE_MESH).then_some(on)
+                        })
+                    }
+                    _ => None,
+                };
+                if let Some(on) = beside {
+                    let onto = (plane.to_plane(on) - p2).clamp_length_max(speed_cap * dt);
+                    v2 = onto / dt;
+                    new_pos = plane.to_world(p2 + onto, plane.height(on));
+                    step = p2;
+                }
                 // An agent at rest is left where it stands; one that moves is
                 // walked along the surface from the polygon it stands on.
                 if let Some(Nav::Mesh(m)) = nav
