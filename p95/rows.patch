@@ -1,0 +1,23 @@
+diff --git a/crates/og-runtime/src/author/perf.rs b/crates/og-runtime/src/author/perf.rs
+index 7194a96343..1447583a1a 100644
+--- a/crates/og-runtime/src/author/perf.rs
++++ b/crates/og-runtime/src/author/perf.rs
+@@ -905,6 +905,18 @@ pub fn report(
+                 text += &format!("  tick {:>7}  {:>8.2} ms  {} ticks  work {:.2} ms  {}\n", h.tick, h.interval, h.ticks, h.work, h.cause);
+             }
+         }
++        if let Ok(path) = std::env::var("OG_PERF_ROWS") {
++            let names = CPU.iter().map(|c| c.to_string()).chain(pf.passes.iter().map(|p| format!("gpu {p}")));
++            let mut csv = format!("tick,ticks,interval,work,gpu,draws,compile_us,{}\n", names.map(|n| n.replace(',', ";")).collect::<Vec<_>>().join(","));
++            for r in &rows {
++                csv += &format!("{},{},{},{},{},{},{}", r.tick, r.ticks, r.interval, r.work, r.gpu_frame, r.draws, r.compile_us);
++                for ms in r.cpu.iter().chain(&r.gpu[..pf.passes.len()]) {
++                    csv += &format!(",{ms}");
++                }
++                csv.push('\n');
++            }
++            std::fs::write(path, csv).unwrap();
++        }
+         let (sites, sites_text) = sites(n);
+         text += &sites_text;
+         let json = Some(EnginePerfData {
