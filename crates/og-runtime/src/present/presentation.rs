@@ -285,8 +285,8 @@ pub(crate) fn hash(rs: &RenderState) -> u64 {
 }
 
 /// A settled tick can read the submitted inputs while the worker draws.
-/// New fades need the previous frame's compile result. Streamed emitter
-/// arrays and composed effects may rebind assets in the scene.
+/// New fades need the previous frame's compile result. A streamed emitter
+/// whose array changed needs the scene back to bind it.
 pub(crate) fn tick_state<'a>(
     eng: &'a crate::engine::Engine,
     world: &World,
@@ -295,10 +295,7 @@ pub(crate) fn tick_state<'a>(
     if let Some(frame) = rs.submitted_frame()
         && (!rs.reveal.settled(world)
             || !rs.decoded.hidden_models.is_empty()
-            || !crate::present::fx::arrays_bound(&rs, frame.scene)
-            // A UI pack can load effects even in a world without Vfx
-            // components. With no rows, collection just clears old sweeps.
-            || (rs.effects.vfx.is_some() && crate::present::extract::any_rows(world, crate::bind::vfx::COMPONENT)))
+            || !crate::present::fx::arrays_bound(&rs, frame.scene))
     {
         drop(rs);
         return eng.render.try_borrow_mut().ok();

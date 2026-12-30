@@ -14,7 +14,7 @@
 use crate::bind::vfx::{Link, UNSET, index, lock};
 use crate::host::codec::{Layout, Rec, Slot};
 use crate::present::extract::Touch;
-use crate::present::extract::{Hierarchy, RenderState};
+use crate::present::extract::{Hierarchy, RenderState, inputs};
 use glam::{Mat4, Vec3};
 use og_bundle::vfx::{Vfx, VfxDraw, VfxDrawKind, VfxInstance};
 use og_core::IdMap;
@@ -289,6 +289,7 @@ fn collect_playing<'a>(
     let stopped_s = Slot::of(layout, "stoppedAt");
     let ended_s = Slot::of(layout, "ended");
     let drawing = matches!(poses, Poses::Frame(_));
+    let scene = inputs(&rs.scene, &rs.backend, &rs.pending_frame);
     let interpolated = matches!(&poses, Poses::Frame(h) if h.frame_alpha().is_some());
     // Resolve from the current world, never a cache of pre-restore ids.
     static PART: std::sync::LazyLock<Layout> = std::sync::LazyLock::new(|| {
@@ -488,8 +489,7 @@ fn collect_playing<'a>(
         let slots = draws
             .iter()
             .map(|d| match &l.links[d.element] {
-                Link::Emitter(_, handle) if matches!(d.kind, VfxDrawKind::Emitter { .. }) => rs
-                    .scene
+                Link::Emitter(_, handle) if matches!(d.kind, VfxDrawKind::Emitter { .. }) => scene
                     .emitter(*handle)
                     .map_or(0, |m| u64::from(m.max_particles)),
                 _ => 0,
@@ -505,7 +505,7 @@ fn collect_playing<'a>(
             elapsed: elapsed_now as f32,
             priority: v.int(&priority_s).unwrap_or(0) as i32,
             significance: significance(
-                &rs.scene.frame.camera,
+                &scene.frame.camera,
                 at_tick.w_axis.truncate(),
                 match v.num(&radius_s) {
                     Some(r) if r > 0.0 => r as f32,
@@ -623,7 +623,8 @@ pub(crate) fn extract_particles(
     if playing.is_empty() {
         return;
     }
-    let kept = kept(&playing, &rs.scene.frame.quality, |_, _, _| {});
+    let scene = inputs(&rs.scene, &rs.backend, &rs.pending_frame);
+    let kept = kept(&playing, &scene.frame.quality, |_, _, _| {});
     let mut air = None;
     for (p, share) in playing.into_iter().zip(kept).filter(|(_, k)| *k > 0.0) {
         if !p.l.has_emitters {
@@ -641,13 +642,16 @@ pub(crate) fn extract_particles(
                 Link::Emitter(index, handle),
             ) = (d.kind, &p.l.links[d.element])
             {
-                if !crate::present::fx::emitter_ready(
-                    &mut rs.scene,
-                    &rs.fx,
-                    &rs.texture_arrays,
-                    *index,
-                    *handle,
-                ) {
+                // tick_state already checked every array on a submitted frame.
+                if rs.pending_frame.is_none()
+                    && !crate::present::fx::emitter_ready(
+                        &mut rs.scene,
+                        &rs.fx,
+                        &rs.texture_arrays,
+                        *index,
+                        *handle,
+                    )
+                {
                     continue;
                 }
                 let air = air.get_or_insert_with(|| {
