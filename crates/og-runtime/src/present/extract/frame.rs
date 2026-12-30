@@ -404,8 +404,9 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
     };
 }
 
-/// Whether the frame has terrain work to extract: a terrain loaded, one
-/// drawn last frame, an og.Terrain (which names no loaded terrain yet), or
+/// Whether the frame has terrain work to extract: a terrain loaded, one or
+/// a cover drawn last frame (the last to go would stay in the picture), an
+/// og.Terrain (which names no loaded terrain yet), or
 /// an og.GroundCover, whose instance set stands without any terrain
 /// (skipped with none, a world of scattered sets drew no copies).
 fn uses_terrain(world: &World, rs: &RenderState) -> bool {
@@ -415,6 +416,7 @@ fn uses_terrain(world: &World, rs: &RenderState) -> bool {
     };
     rs.terrain.loaded.iter().next().is_some()
         || !rs.scene.world.terrains.is_empty()
+        || !rs.scene.world.scatters.is_empty()
         || rows(&rs.draw.terrain)
         || rows(&rs.draw.cover)
 }
