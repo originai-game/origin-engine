@@ -257,6 +257,25 @@ unsafe extern "C" {
     fn xatlasUvMeshDeclInit(decl: *mut XUvMeshDecl);
 }
 
+// What xatlas.cpp calls in place of the host's libm, so that a mesh's charts
+// are the same whichever machine cooks it.
+#[unsafe(no_mangle)]
+extern "C" fn og_xatlas_sin(x: f32) -> f32 {
+    og_core::math::sin(x)
+}
+#[unsafe(no_mangle)]
+extern "C" fn og_xatlas_cos(x: f32) -> f32 {
+    og_core::math::cos(x)
+}
+#[unsafe(no_mangle)]
+extern "C" fn og_xatlas_acos(x: f32) -> f32 {
+    og_core::math::acos(x)
+}
+#[unsafe(no_mangle)]
+extern "C" fn og_xatlas_atan2(y: f32, x: f32) -> f32 {
+    og_core::math::atan2(y, x)
+}
+
 /// Repack existing charts without reparameterizing or rotating them. Input
 /// coordinates are in texels; shared vertex indices define chart connectivity.
 /// A single page is returned at its fitted size, not stretched to a fixed page.
