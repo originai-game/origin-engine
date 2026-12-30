@@ -56,10 +56,19 @@ const COVER_MAX_COPIES: u32 = 1024u;
 
 var<workgroup> lane_counts: array<u32, COVER_LANES>;
 
+// Where a copy of shape `s` stands on the terrain, in field coordinates.
+fn cover_foot(s: CoverShaped) -> vec2<f32> {
+  return (chunk.origin.xz + s.at.xz - terrain_min()) / terrain_cell();
+}
+
 // Whether a cell's record is a copy this draws.
-fn cover_mine(rec: vec4<u32>) -> bool {
-  return rec.z != 0u
-    && (cover_draw16(rec.w, 70u) * chunk.individual.y) >> 16u == chunk.individual.x;
+fn cover_mine(k: u32, rec: vec4<u32>) -> bool {
+  if (rec.z == 0u || (cover_draw16(rec.w, 70u) * chunk.individual.y) >> 16u != chunk.individual.x) {
+    return false;
+  }
+  // The kernel asks at the middle of a terrain's cell whether what is laid over
+  // a cut reaches it: one out past the edge there would stand over the cut.
+  return terrain.ring.w == 0u || !terrain_gone(cover_foot(cover_shape(k, rec)));
 }
 
 // A kept record's transform columns in the frame.
@@ -84,7 +93,7 @@ fn cover_columns(k: u32, rec: vec4<u32>) -> array<vec3<f32>, 4> {
   c[1] = m * (vec3<f32>(xy - wz, 1.0 - (xx + zz), yz + wx) * s.scale.y);
   c[2] = m * (vec3<f32>(xz + wy, yz - wx, 1.0 - (xx + yy)) * s.scale.z);
   var local = vec3<f32>(chunk.origin.x, 0.0, chunk.origin.z) + s.at;
-  local.y += cover_ground_height((local.xz - terrain_min()) / terrain_cell());
+  local.y += cover_ground_height(cover_foot(s));
   c[3] = (chunk.model * vec4<f32>(local, 1.0)).xyz;
   return c;
 }
@@ -100,7 +109,7 @@ fn cover_chunk(@builtin(local_invocation_index) lane: u32) {
     var mine = 0u;
     for (var j = 0u; j < COVER_PER_LANE; j++) {
       let slot = (w * COVER_LANES + lane) * COVER_PER_LANE + j;
-      if (slot < n && cover_mine(cover_copies[first + slot])) { mine += 1u; }
+      if (slot < n && cover_mine(k, cover_copies[first + slot])) { mine += 1u; }
     }
     lane_counts[lane] = mine;
     workgroupBarrier();
@@ -117,7 +126,7 @@ fn cover_chunk(@builtin(local_invocation_index) lane: u32) {
       let slot = (w * COVER_LANES + lane) * COVER_PER_LANE + j;
       if (slot >= n) { break; }
       let rec = cover_copies[first + slot];
-      if (!cover_mine(rec)) { continue; }
+      if (!cover_mine(k, rec)) { continue; }
       if (at < COVER_MAX_COPIES) {
         let c = cover_columns(k, rec);
         // instances.rs GpuTransform: the columns' xyz, layer 0, no look.

@@ -111,7 +111,8 @@ fn field_owner(slot: u32) -> u32 { return arrayLength(&field_sites) - 1u - slot;
 // each other, which their samples cannot tell apart, and none in its holes.
 fn field_claim(slot: u32, local: vec2<f32>, s: vec2<f32>) -> bool {
   let first = resident_from(0u, s);
-  if (first.r.slot < 0.0 || terrain_hole_from(first)) { return false; }
+  if (first.r.slot < 0.0) { return false; }
+  if (terrain_gone(s)) { return false; }
   let y = (terrain.model * vec4<f32>(local.x, terrain_height_from(first, s), local.y, 1.0)).y;
   let at = field_owner(slot);
   let held = field_sites[at];

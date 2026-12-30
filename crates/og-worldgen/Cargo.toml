@@ -14,6 +14,8 @@ og-cover = { path = "../og-cover" }
 # The sun's path over the year (weathering.rs).
 og-env = { path = "../og-env" }
 og-lanes = { path = "../og-lanes" }
+# The rocks that lie in a cave are its (caves.rs).
+og-shape = { path = "../og-shape" }
 # Splines are its arc-length paths.
 og-timeline = { path = "../og-timeline" }
 # The control map's layer count is the cooked terrain format's.

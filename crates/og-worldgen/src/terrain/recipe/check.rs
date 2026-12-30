@@ -86,6 +86,8 @@ impl Recipe {
         // The latest materials step: it reads the final ground, so no
         // later step may move it.
         let mut laid: Option<usize> = None;
+        // The latest caves step.
+        let mut caved: Option<usize> = None;
         for (i, step) in self.steps.iter().enumerate() {
             let at = |key: &str| format!("stages[{i}].{key}");
             let moves = match step {
@@ -99,6 +101,12 @@ impl Recipe {
                     step.kind()
                 ));
             }
+            if let Some(c) = caved.filter(|_| moves && !matches!(step, Step::Caves(_))) {
+                return Err(format!(
+                    "stages[{i}]: {} moves the ground the caves of stages[{c}] open in; list the caves after it",
+                    step.kind()
+                ));
+            }
             let ground = moves
                 && !matches!(
                     step,
@@ -108,6 +116,7 @@ impl Recipe {
                         | Step::Streets(_)
                         | Step::Cliffs(..)
                         | Step::Slopes(_)
+                        | Step::Caves(_)
                 );
             if watered && ground {
                 return Err(format!(
@@ -124,7 +133,7 @@ impl Recipe {
             let phase = match step {
                 Step::Water(_) => Some(1),
                 Step::Roads(_) | Step::Plots { .. } | Step::Streets(_) => Some(2),
-                Step::Cliffs(..) | Step::Slopes(_) | Step::Volumes(_) => Some(3),
+                Step::Cliffs(..) | Step::Slopes(_) | Step::Volumes(_) | Step::Caves(_) => Some(3),
                 Step::Materials(_) | Step::Edit(_) => None,
                 _ => Some(0),
             };
@@ -188,6 +197,34 @@ impl Recipe {
                             "{}: expected a layer of 0 to 15, got {l}",
                             at("layer")
                         ));
+                    }
+                }
+                Step::Caves(plans) => {
+                    caved = Some(i);
+                    for (j, p) in plans.iter().enumerate() {
+                        for (k, v, lo, hi) in [
+                            ("width", p.width, 2.4, 20.0),
+                            ("height", p.height, 2.4, 20.0),
+                            ("rooms", p.rooms as f32, 1.0, 12.0),
+                            ("room", p.room, 3.0, 30.0),
+                            ("fall", p.fall, 0.0, 0.3),
+                            ("bed", p.bed, 0.1, 10.0),
+                            ("relief", p.relief, 0.0, 2.0),
+                            ("drip", p.drip, 0.0, 1.0),
+                        ] {
+                            number(&at(&format!("caves[{j}].{k}")), v, lo, hi)?;
+                        }
+                        let placed = [p.mouth.map(|m| m.x), p.mouth.map(|m| m.y), p.heading];
+                        if placed.iter().flatten().any(|v| !v.is_finite()) {
+                            return Err(format!(
+                                "stages[{i}].caves[{j}]: its mouth and heading must be finite"
+                            ));
+                        }
+                        if let Some(l) = p.rock.into_iter().chain(p.floor).find(|&l| l > 15) {
+                            return Err(format!(
+                                "stages[{i}].caves[{j}]: expected layers of 0 to 15, got {l}"
+                            ));
+                        }
                     }
                 }
                 Step::Volumes(v) => {
