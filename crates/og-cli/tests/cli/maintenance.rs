@@ -502,4 +502,5 @@ fn a_short_api_page_names_every_field_it_leaves_out() {
     );
     assert!(show(&["creation"]).len() < 8000);
     assert!(show(&["creation/genre"]).contains("open-world"));
+    assert!(show(&["commands/screenshot"]).contains("pass="));
 }

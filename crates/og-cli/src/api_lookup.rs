@@ -173,7 +173,11 @@ fn match_docs<'a>(ix: &'a SearchIndex, name: &str, kind: Option<&str>) -> Vec<&'
             .filter(|d| d.kind == want && d.name == trimmed && kind.is_none_or(|k| k == want))
             .collect()
     };
-    let found = whole("module");
+    // The catalogues of steps and of choices, before the modules they share a name with.
+    let found = match trimmed {
+        "commands" | "creation" if kind.is_none() => whole(trimmed),
+        _ => whole("module"),
+    };
     if !found.is_empty() {
         return found;
     }
@@ -257,14 +261,7 @@ fn show_data(
     every: bool,
     need_human: bool,
 ) -> Result<(Value, String), String> {
-    let matched = if kind.is_none() && matches!(query, "commands" | "creation") {
-        ix.docs
-            .iter()
-            .filter(|d| d.name == query && d.kind == query)
-            .collect()
-    } else {
-        match_docs(ix, query, kind)
-    };
+    let matched = match_docs(ix, query, kind);
     if matched.is_empty()
         && let Some((at, text)) = named_part(ix, query, kind)
     {
