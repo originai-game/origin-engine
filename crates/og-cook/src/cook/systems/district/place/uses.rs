@@ -13,8 +13,40 @@ const WALL: f64 = 0.35;
 /// How deep a ceiling's beams are.
 const BEAM: f64 = 0.16;
 
+/// How a building looks from outside: its roof, og.procgen's BuildingRoof
+/// less its chimneys, whether a porch on posts or a slab keeps the rain off
+/// its door, and whether its ground floor's gable walls are blank, something
+/// standing against one.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Look {
+    pub roof: &'static str,
+    pub angle: f64,
+    pub upper: f64,
+    pub rise: f64,
+    pub overhang: f64,
+    pub porch: bool,
+    pub canopy: bool,
+    pub blank: bool,
+}
+
+impl Default for Look {
+    fn default() -> Look {
+        Look {
+            roof: "gable",
+            angle: 42.0,
+            upper: 0.0,
+            rise: 0.0,
+            overhang: 0.4,
+            porch: false,
+            canopy: false,
+            blank: false,
+        }
+    }
+}
+
 /// A place asked for, with what its use fills in.
 pub(super) struct Wanted {
+    pub look: Look,
     pub size: [f64; 2],
     /// Metres of ground at its sides and behind it.
     pub yard: [f64; 2],
@@ -46,7 +78,7 @@ pub(super) fn usual(of: Use) -> Option<Usual> {
 }
 
 /// The building `d`, `size` metres, with `yard` about it.
-pub(super) fn wanted(d: &Building, size: [f64; 2], yard: [f64; 2]) -> Wanted {
+pub(super) fn wanted(d: &Building, size: [f64; 2], yard: [f64; 2], look: Look) -> Wanted {
     let (_, storeys, ground) = usual(d.r#use).expect("a building's use");
     let ground = match &d.rooms {
         Some(own) => own
@@ -56,6 +88,7 @@ pub(super) fn wanted(d: &Building, size: [f64; 2], yard: [f64; 2]) -> Wanted {
         None => ground.to_vec(),
     };
     Wanted {
+        look,
         size,
         yard,
         storeys: d.storeys.unwrap_or(storeys) as usize,
@@ -304,6 +337,18 @@ pub(super) fn building(w: &Wanted, kit: &Kit, t: Try) -> (Value, Vec<bool>) {
         .collect();
     let (x, z) = (wide / 2.0, deep / 2.0);
     let corners = [[-x, z], [x, z], [x, -z], [-x, -z]];
+    let look = w.look;
+    let mut front_door = dressing("leaf", Value::Null, 0);
+    if look.canopy {
+        front_door["canopy"] = trim(0.08, 0.65, 0.3);
+    }
+    let mut on = vec![
+        json!({ "facade": 0, "from": 0, "to": last, "sides": "all" }),
+        json!({ "facade": 1, "from": 0, "to": 0, "sides": "front" }),
+    ];
+    if look.blank {
+        on.push(json!({ "facade": 2, "from": 0, "to": 0, "sides": "sides" }));
+    }
     let desc = json!({
         "footprint": corners.map(|[x, z]| json!({ "x": x, "y": z })),
         "seed": t.seed,
@@ -312,15 +357,12 @@ pub(super) fn building(w: &Wanted, kit: &Kit, t: Try) -> (Value, Vec<bool>) {
         "wall": WALL,
         "openings": [
             opening(1.0, 1.3, 0.95, dressing("glass", trim(0.08, 0.1, 0.08), 1)),
-            opening(1.1, 2.15, 0.0, dressing("leaf", Value::Null, 0)),
+            opening(1.1, 2.15, 0.0, front_door),
             opening(0.95, 2.1, 0.0, dressing("leaf", Value::Null, 0)),
         ],
-        "facades": [{ "parts": [window(3.0)] }, { "parts": front }],
-        "uses": [
-            { "facade": 0, "from": 0, "to": last, "sides": "all" },
-            { "facade": 1, "from": 0, "to": 0, "sides": "front" },
-        ],
-        "roof": { "kind": "gable", "angle": 42, "upper": 0, "rise": 0, "overhang": 0.4, "thickness": 0.18, "parapet": 0, "coping": 0 },
+        "facades": [{ "parts": [window(3.0)] }, { "parts": front }, { "parts": [{ "size": "repeat", "length": 1, "opening": null }] }],
+        "uses": on,
+        "roof": { "kind": look.roof, "angle": look.angle, "upper": look.upper, "rise": look.rise, "overhang": look.overhang, "thickness": 0.18, "parapet": 0, "coping": 0 },
         "interior": { "rooms": [], "partition": 0.14, "door": 2, "loops": 0.25, "stairs": stairs, "furnish": furnish },
         "steps": { "riser": 0.17, "tread": 0.3, "margin": 0.25 },
         "courses": [{ "label": "plinth", "from": 0, "to": 0, "bottom": -0.34, "height": 0.6, "projection": 0.05 }],

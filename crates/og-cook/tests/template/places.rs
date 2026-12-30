@@ -259,6 +259,37 @@ fn a_street_is_one_walk_into_every_building_along_it() {
     let root = crate::temp::TempDir::new("places-street");
     crate::init_project(&root);
     cook(&root, "{use:'street',seed:3}").unwrap_or_else(|e| panic!("{e}"));
+    let buildings = walked(&root);
+    assert!((6..=9).contains(&buildings.len()), "{buildings:?}");
+}
+
+/// The same of a village, on slopes that rise several metres across it: the
+/// ground is level under each house and its yard comes down to the lane.
+#[test]
+fn a_village_on_a_slope_is_one_walk_into_every_building() {
+    let root = crate::temp::TempDir::new("places-village");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(
+        root.join("content/hills.ts"),
+        "import {file} from '@origingame/engine/author';export default file.terrain({generate:{
+            size:{x:320,y:320},columns:641,rows:641,seed:21,
+            noise:{minHeight:0,maxHeight:26,octaves:4,frequency:1.6,gain:0.38},stages:[]},
+            layers:[{color:[0.1,0.1,0.05]},{color:[0.2,0.15,0.1]}]});",
+    )
+    .unwrap();
+    cook(
+        &root,
+        "{use:'village',seed:3,plan:{terrain:{terrain:{$ogRef:'base/hills'}}}}",
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let buildings = walked(&root);
+    assert_eq!(buildings.len(), 12, "{buildings:?}");
+}
+
+/// The buildings of the place cooked at `root`, each with a way in from
+/// where one starts by its own front door alone.
+fn walked(root: &std::path::Path) -> Vec<String> {
     let bundle = Bundle::open(&root.join("cooked")).unwrap();
     let scene = bundle.load_scene("base/inn").unwrap();
     let buildings: Vec<String> = (scene.entities.iter())
@@ -266,7 +297,6 @@ fn a_street_is_one_walk_into_every_building_along_it() {
         .filter(|n| n.starts_with("building-") && !n.contains('/'))
         .map(str::to_owned)
         .collect();
-    assert!((6..=9).contains(&buildings.len()), "{buildings:?}");
     assert!(
         !(scene.entities.iter()).any(|e| e.name.contains("/hearth-")),
         "rooms are drawn from afar"
@@ -314,10 +344,11 @@ fn a_street_is_one_walk_into_every_building_along_it() {
         // where one stands beyond it, and the ways to the others stay.
         let link = u32::from_le_bytes(word(row, at("link")));
         let outer = door(link);
-        let beyond = if start.distance(outer.start) < start.distance(outer.end) {
-            outer.end
-        } else {
+        let room = place(row);
+        let beyond = if room.distance(outer.start) < room.distance(outer.end) {
             outer.start
+        } else {
+            outer.end
         };
         let walks = |mesh: &NavMesh| {
             mesh.find_path(start, beyond, near)
@@ -340,6 +371,7 @@ fn a_street_is_one_walk_into_every_building_along_it() {
             .is_ok(),
         "no roadway for traffic"
     );
+    buildings
 }
 
 #[test]

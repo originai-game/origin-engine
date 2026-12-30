@@ -3,7 +3,7 @@
 //! and along a counter, rugs, and the beams its lamps hang from. All of it
 //! is out of a body's way, so nothing here can shut a room.
 use super::kit::{self, Kit, Thing};
-use super::uses::Wanted;
+use super::uses::{Look, Wanted};
 use super::{inside, things};
 use crate::cook::source_schemas::world::place::Purpose;
 use glam::{DQuat, DVec2, DVec3, Vec3Swizzles};
@@ -212,7 +212,13 @@ pub(super) fn front(w: &Wanted, kit: &Kit, made: &b::Built, seed: u64) -> Vec<La
     }
     if matches!(purpose, Purpose::Taproom | Purpose::Shop) {
         let size = kit.called("sign").next().expect("a sign").1.made.size;
-        t.put("sign", at + more * 0.85, 2.5, size.x / 2.0);
+        // Beside what is over the door.
+        let off = match w.look {
+            Look { porch: true, .. } => 1.6,
+            Look { canopy: true, .. } => 1.15,
+            _ => 0.85,
+        };
+        t.put("sign", at + more * off, 2.5, size.x / 2.0);
         t.out.last_mut().expect("the sign").yaw = -std::f64::consts::FRAC_PI_2;
     }
     t.out
