@@ -1,5 +1,5 @@
 //! Places (`file.place`): one building to walk into and play in, or a street
-//! of them ([`town`]), from what it is for. Each layer is one the engine already has: og-shape's
+//! ([`town`]) or a village ([`village`]) of them, from what it is for. Each layer is one the engine already has: og-shape's
 //! `building` lays out the rooms, doors, stairs and furniture ([`uses`] is
 //! the desc of each use), [`Raiser`] stands it as a district stands its
 //! own, the navmesh is `file.navmesh`'s bake of the scene this makes, and
@@ -16,16 +16,18 @@
 
 mod dress;
 mod kit;
+mod settlement;
 mod spawns;
 mod town;
 mod uses;
+pub(super) mod village;
 
 use super::buildings::{Raiser, collision_glb, leaves, model_glb, swing};
 use super::parse::Material;
 use super::*;
 use crate::cook::source_schemas::world::{
     materials::MaterialsInput,
-    place::{Building, PlaceInput, Purpose, Use},
+    place::{Building, Make, PlaceInput, Purpose, Use},
     scene::SceneInput,
 };
 use crate::cook::source_schemas::{ContentRef, desc::Desc};
@@ -75,6 +77,8 @@ pub(super) struct Output {
     pub reach: navmesh::Reach,
     /// `#spots`' input.
     pub spots: Value,
+    /// `#instances`: what grows there.
+    pub instances: Option<og_render_data::instances::InstanceSet>,
 }
 
 /// The surfaces of a place that names no library.
@@ -658,6 +662,7 @@ impl<'a> Stand<'a> {
             }),
             reach,
             spots: json!({ "record": "og.Spot", "rows": rows }),
+            instances: None,
         })
     }
 }
@@ -666,7 +671,8 @@ fn scene_of(entities: Vec<Value>) -> Result<SceneInput, String> {
     serde_json::from_value(json!({ "entities": entities })).map_err(|e| format!("its scene: {e}"))
 }
 
-pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result<Output, String> {
+/// Err: `d` has a model for a thing no place holds.
+fn known(d: &PlaceInput) -> Result<(), String> {
     if let Some(name) = (d.models.keys()).find(|n| !kit::names().any(|k| k == *n)) {
         let all: Vec<&str> = kit::names().collect();
         return Err(format!(
@@ -674,11 +680,17 @@ pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result
             all.join(", ")
         ));
     }
+    Ok(())
+}
+
+/// Builds all but a village.
+pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result<Output, String> {
+    known(d)?;
     let Some((usual, ..)) = uses::usual(d.r#use) else {
         return town::build(rel, d, materials);
     };
     if d.plan.is_some() {
-        return Err("plan: only a street has one".into());
+        return Err("plan: only a street or a village has one".into());
     }
     let one = Building {
         r#use: d.r#use,

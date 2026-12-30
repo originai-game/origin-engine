@@ -1,0 +1,218 @@
+//! A place of several buildings: each a place's own, tried in its own frame as
+//! one alone is and then stood where its street ([`super::town`]) or village
+//! ([`super::village`]) has it; and all of them share one navmesh, one table of
+//! spots and one count of door links. A building's walls and doors are always
+//! there; what stands in its rooms is an og.StreamCell's, there while someone
+//! is near.
+use super::*;
+use crate::cook::systems::district::texts;
+
+impl Move {
+    /// A building's own spots where it stands: with its name before their
+    /// ids, on `street`, their links after `links` others. Where one starts
+    /// before it is not where one starts on the street.
+    fn spots(self, own: Spots, name: &str, street: &str, links: u32, all: &mut Spots) {
+        for mut row in own.rows {
+            if row["id"] == "start" {
+                continue;
+            }
+            row["id"] = json!(format!("{name}/{}", row["id"].as_str().expect("an id")));
+            let v = &mut row["values"];
+            let at: [f64; 3] = std::array::from_fn(|k| v["position"][k].as_f64().expect("metres"));
+            v["position"] = json!(self.of(at.into()).to_array());
+            v["yaw"] = json!(v["yaw"].as_f64().unwrap_or(0.0) + self.yaw);
+            v["street"] = json!(street);
+            if let Some(link) = v["link"].as_u64() {
+                v["link"] = json!(link + u64::from(links));
+            }
+            all.rows.push(row);
+        }
+        for goal in own.reach.goals {
+            all.reach.goals.push(navmesh::Goal {
+                what: format!("{} in {name}", goal.what),
+                at: (goal.at.iter())
+                    .map(|p| self.of(p.as_dvec3()).as_vec3())
+                    .collect(),
+                slack: goal.slack,
+            });
+        }
+    }
+}
+
+/// Where a building goes.
+pub(super) struct Stands<'a> {
+    pub name: String,
+    /// The street its door is on.
+    pub street: &'a str,
+    pub seed: u64,
+    pub to: Move,
+    /// Metres of ground at its sides and behind it.
+    pub yard: [f64; 2],
+}
+
+/// Buildings and what stands among them, as they are put up one by one.
+pub(super) struct Settlement<'a> {
+    rel: &'a str,
+    seed: u32,
+    /// Metres from a building within which its rooms' things are there.
+    near: f64,
+    /// Where the navmesh of them all counts its cells from.
+    corner: DVec3,
+    pub stand: Stand<'a>,
+    pub entities: Vec<Value>,
+    pub spots: Spots,
+    pub warnings: Vec<String>,
+    /// Before each front door.
+    pub doors: Vec<DVec2>,
+    /// What stands outdoors: its kit, its kind there, its place and how it is
+    /// drawn out.
+    pub outside: Vec<(usize, usize, Move, DVec3)>,
+    kits: Vec<((String, u64), Kit)>,
+    links: u32,
+    scenes: Vec<(String, SceneInput)>,
+}
+
+impl<'a> Settlement<'a> {
+    pub fn new(
+        rel: &'a str,
+        d: &PlaceInput,
+        stand: Stand<'a>,
+        corner: DVec3,
+        spots: Spots,
+    ) -> Self {
+        Settlement {
+            rel,
+            seed: d.seed.unwrap_or(0),
+            near: (d.plan.as_ref()).and_then(|p| p.interiors).unwrap_or(14.0),
+            corner,
+            stand,
+            entities: Vec::new(),
+            spots,
+            warnings: Vec::new(),
+            doors: Vec::new(),
+            outside: Vec::new(),
+            kits: Vec::new(),
+            links: 0,
+            scenes: Vec::new(),
+        }
+    }
+
+    /// The kit of things made so, by its number.
+    fn kit(&mut self, make: Make, density: f64) -> Result<usize, String> {
+        let how = (format!("{make:?}"), density.to_bits());
+        if let Some(at) = self.kits.iter().position(|(h, _)| *h == how) {
+            return Ok(at);
+        }
+        let tag = match self.kits.len() {
+            0 => String::new(),
+            n => format!("kit-{}-", n + 1),
+        };
+        let kit = Kit::new(make, self.seed, density, &tag)?;
+        self.kits.push((how, kit));
+        Ok(self.kits.len() - 1)
+    }
+
+    /// What stands outdoors is of the first building's making.
+    pub fn first(&self) -> Result<&Kit, String> {
+        Ok(&self.kits.first().ok_or("no building stands in it")?.1)
+    }
+
+    /// Puts up a building of `kind`, `size` metres.
+    pub fn raise(&mut self, kind: &Building, size: [f64; 2], at: Stands<'_>) -> Result<(), String> {
+        let Stands {
+            name,
+            street,
+            seed,
+            to,
+            yard,
+        } = at;
+        let mut w = uses::wanted(kind, size, yard);
+        let own = self.kit(w.make, w.density)?;
+        let kit = &self.kits[own].1;
+        let house = format!("{}/{name}", self.rel);
+        let asked = kind.storeys.is_some();
+        let among = Some((to, self.corner));
+        let ((desc, made, spots), warning) =
+            settle_down(&mut w, kit, seed as u32, &house, asked, among)
+                .map_err(|e| format!("{name}: {e}"))?;
+        (self.warnings).extend(warning.map(|e| format!("{name}: {e}")));
+        let front = to.of(spots.reach.start.as_dvec3());
+        self.doors.push(DVec2::new(front.x, front.z));
+        to.spots(spots, &name, street, self.links, &mut self.spots);
+        self.links += leaves(&made).len() as u32;
+        for l in dress::front(&w, kit, &made, seed) {
+            let place = Move {
+                to: to.of(l.position),
+                yaw: to.yaw + l.yaw,
+            };
+            self.outside.push((own, l.kind, place, DVec3::ONE));
+        }
+        let id = format!("{}#{name}", self.rel);
+        let (mut entity, inside) =
+            (self.stand).building([&id, &house, &house], (&w, kit), (&desc, &made))?;
+        let turn = to.turn().as_quat().to_array();
+        entity["components"]["og.Transform"] = json!({
+            "position": to.of(DVec3::Y * made.floor).as_vec3().to_array(), "quaternion": turn,
+        });
+        self.entities.push(entity);
+        // Its rooms, there while someone is near.
+        let rooms = format!("{id}#rooms");
+        let mut scene = scene_of(inside)?;
+        let beams = (self.stand.raiser.models.iter())
+            .map(|(m, _)| m)
+            .filter(|m| m.starts_with(&format!("{id}#beams-")));
+        let group = og_core::hash::hash_bytes(self.rel.as_bytes()) as u32;
+        scene.streams = serde_json::from_value(json!({
+            format!("place-{group:08x}-{name}"): {
+                "assets": beams.map(|m| json!({"$ogRef": m})).collect::<Vec<_>>(),
+                "trigger": {"kind": "cell"},
+            },
+        }))
+        .map_err(|e| format!("its scene: {e}"))?;
+        self.scenes.push((rooms.clone(), scene));
+        let bounds = DVec3::new(size[0], 2.0 * made.top, size[1]);
+        let cell = texts::cell(
+            &format!("{house}/rooms"),
+            &rooms,
+            (to.to, to.turn()),
+            bounds,
+            self.near,
+        );
+        (self.entities).push(serde_json::to_value(cell).map_err(|e| e.to_string())?);
+        Ok(())
+    }
+
+    /// All of it, with what stands outdoors and what one does there, on
+    /// `street`.
+    pub fn finish(mut self, street: &str) -> Result<Output, String> {
+        let outside = (self.outside.iter())
+            .map(|(kit, kind, place, scale)| (&self.kits[*kit].1.0[*kind], (*place, *scale)));
+        for (name, thing, (place, scale)) in numbered(outside) {
+            let id = format!("{}/{name}", self.rel);
+            let mut entity = self.stand.thing(&id, thing, place.to, place.yaw);
+            if scale != DVec3::ONE {
+                entity["components"]["og.Transform"]["scale"] = json!(scale.to_array());
+            }
+            self.entities.push(entity);
+            for (n, u) in thing.uses.iter().enumerate() {
+                let stands = place.of(DVec3::new(u.at[0], 0.0, u.at[1]));
+                self.spots
+                    .rows
+                    .push(json!({"id": format!("{name}-{}", n + 1), "values": {
+                        "kind": u.does.kind, "role": u.does.role, "use": u.does.r#use,
+                        "position": stands.to_array(), "yaw": place.yaw + u.turn, "street": street,
+                    }}));
+                self.spots.reach.goals.push(navmesh::Goal {
+                    what: format!("where one can {} at {name}", u.does.r#use),
+                    at: vec![stands.as_vec3()],
+                    slack: 0.7,
+                });
+            }
+        }
+        let mut out = self
+            .stand
+            .finish(self.entities, self.spots, self.warnings)?;
+        out.scenes = self.scenes;
+        Ok(out)
+    }
+}

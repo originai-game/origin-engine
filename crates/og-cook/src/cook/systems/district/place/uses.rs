@@ -30,7 +30,7 @@ pub(super) struct Wanted {
 /// A use's size, storeys and ground floor when nothing is said of them.
 type Usual = ([f64; 2], u32, &'static [(Purpose, f64)]);
 
-/// None: a street, which is no building.
+/// None: a street or a village, which is no building.
 pub(super) fn usual(of: Use) -> Option<Usual> {
     use Purpose::*;
     Some(match of {
@@ -41,7 +41,7 @@ pub(super) fn usual(of: Use) -> Option<Usual> {
         ),
         Use::House => ([10.0, 8.0], 2, &[(Living, 2.0), (Kitchen, 1.2)]),
         Use::Shop => ([9.0, 8.0], 1, &[(Shop, 2.6), (Store, 1.0)]),
-        Use::Street => return None,
+        Use::Street | Use::Village => return None,
     })
 }
 
@@ -64,7 +64,7 @@ pub(super) fn wanted(d: &Building, size: [f64; 2], yard: [f64; 2]) -> Wanted {
         density: d.density.unwrap_or(0.8),
         make: d.make.unwrap_or(match d.r#use {
             Use::Tavern => Make::Rustic,
-            Use::House | Use::Shop | Use::Street => Make::Country,
+            _ => Make::Country,
         }),
     }
 }
