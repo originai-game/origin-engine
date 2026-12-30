@@ -389,6 +389,10 @@ pub(crate) struct SkyCapture {
     last_seconds: std::cell::Cell<f32>,
     complete: std::cell::Cell<bool>,
     active: std::cell::Cell<bool>,
+    /// A sky waits for its pipelines ([`Self::missed`]), and the light of
+    /// one that did is bound since [`Self::came_late`] was last asked.
+    late: std::cell::Cell<bool>,
+    came: std::cell::Cell<bool>,
     _textures: [wgpu::Texture; 2],
 }
 
@@ -479,6 +483,8 @@ impl SkyCapture {
             last_seconds: std::cell::Cell::new(f32::NAN),
             complete: std::cell::Cell::new(false),
             active: std::cell::Cell::new(true),
+            late: std::cell::Cell::new(false),
+            came: std::cell::Cell::new(false),
             _textures: [capture, radiance],
         }
     }
@@ -521,7 +527,13 @@ impl SkyCapture {
     pub fn missed(&self) {
         if self.active.get() && self.next.get() == 0 {
             self.captured.borrow_mut().take();
+            self.late.set(true);
         }
+    }
+
+    /// Whether a sky's light came after frames lit by the one before it, once.
+    pub fn came_late(&self) -> bool {
+        self.came.take()
     }
 
     pub fn active(&self) -> bool {
@@ -675,6 +687,7 @@ impl SkyCapture {
             self.record_step(encoder, pipeline, ibl, step, frame, sky_group);
         }
         if copied {
+            self.came.set(self.late.take() || self.came.get());
             let eased = self.complete.replace(true) && !leap;
             if !eased || !self.ease.begin(encoder, atlas, &ibl.sh) {
                 self.ease.end();

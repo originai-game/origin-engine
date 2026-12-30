@@ -1901,6 +1901,7 @@ impl GiProbes {
         frame: &crate::frame::FrameUniform,
         lights: &[LightDesc],
         environment: Option<super::environment::EnvironmentKey>,
+        sky_came_late: bool,
         stirred: bool,
     ) {
         let Some(trace) = self.trace_desc else { return };
@@ -1954,6 +1955,14 @@ impl GiProbes {
             self.scene.anchor();
             c.start();
             c.light = Some(light.clone());
+        }
+        if sky_came_late {
+            // They settled on the sky before it, a day's perhaps: what is
+            // left of that after any mean outshines a night.
+            c.start();
+            for e in &mut c.entries {
+                e.share = 1.0;
+            }
         }
         if c.locals != lights {
             c.locals.clear();

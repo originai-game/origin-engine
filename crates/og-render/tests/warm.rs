@@ -130,6 +130,63 @@ fn the_first_clear_night_lights_the_ground_though_its_sky_compiles() {
     );
 }
 
+/// The probes settle on the day's sky while the first clear night's compiles:
+/// they let go of it once the night's comes, or it outshines the moon.
+#[test]
+#[ignore = "requires GPU"]
+fn the_first_clear_night_leaves_no_day_in_the_probes() {
+    let night = |scene: &mut RenderScene| {
+        scene.atmosphere.clouds = None;
+        scene.lighting.environment.sky.sun_direction = Vec3::new(0.0, -0.8, 0.6);
+        // A moon, as bright beside the sun as it is.
+        scene.lighting.light.intensity = 3.0e-6;
+        scene.frame.camera.exposure = Exposure::Manual { ev: 18.0 };
+    };
+    let shown = |days: usize| {
+        let mut scene = RenderScene::new();
+        let white = scene.add_material(Material::default());
+        for (size, y) in [((60.0, 0.2, 60.0), 0.0), ((6.0, 4.0, 0.4), 2.0)] {
+            let block = scene.add_mesh(shapes::cuboid(size.into()));
+            let at = Vec3::new(0.0, y, -1.5 * y);
+            scene.add_instance(block, white, Mat4::from_translation(at));
+        }
+        scene.lighting.environment.background = Background::Procedural;
+        scene.lighting.environment.sky.sun_direction = Vec3::new(0.0, 0.8, 0.6);
+        scene.atmosphere.clouds = Some(Default::default());
+        scene.look.post.gi = Some(og_render::GlobalIllumination::default());
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 5.0, 5.0),
+            target: Vec3::new(0.0, 0.5, -1.0),
+            exposure: Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.frame.display = true;
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: SIZE,
+            height: SIZE,
+            ..Default::default()
+        })
+        .expect("a GPU adapter");
+        for frame in 0..days {
+            draw(&mut renderer, &mut scene);
+            if frame == 8 {
+                settle();
+            }
+        }
+        night(&mut scene);
+        for _ in 0..8 {
+            draw(&mut renderer, &mut scene);
+        }
+        settle();
+        (0..120).fold(0.0, |_, _| draw(&mut renderer, &mut scene))
+    };
+    let (alone, after) = (shown(0), shown(100));
+    assert!(
+        alone > 20.0 && (after - alone).abs() < 0.05 * alone,
+        "{alone} by night, {after} after a day"
+    );
+}
+
 #[test]
 #[ignore = "requires GPU"]
 fn what_starts_to_fade_stays_whole_until_its_pipelines_are_made() {
