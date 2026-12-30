@@ -4,7 +4,7 @@
 
 use glam::{DVec2, DVec3};
 
-use super::acc::{Acc, SOLID, at, dir};
+use super::acc::{Acc, FLOOR, SOLID, Use, at, dir};
 use super::furnish::{self, PATH};
 use super::winding::{Spiral, Winding};
 use super::{LANDING, positive, rooms, trim};
@@ -483,13 +483,78 @@ pub(super) const RAIL_WIDTH: f64 = 0.05;
 /// How thick an open flight's treads, risers and strings are.
 const BOARD: [f64; 3] = [0.045, 0.02, RAIL_WIDTH];
 
+/// How far an open flight's strings stand over the line of its nosings.
+const OVER: f64 = 0.05;
+
+/// One board of a flight: a box `s` along its rise, `d` across it and `y` up,
+/// rising `pitch` metres a metre, its grain (v) along its length.
+fn board(
+    acc: &mut Acc,
+    fl: &Straight,
+    [s, d, y]: [[f64; 2]; 3],
+    pitch: f64,
+    [top, rest]: [Use; 2],
+) {
+    let (e, side) = (dir(fl.e), dir(fl.side));
+    let p =
+        |i: usize, j: usize, k: usize| at(fl.a + fl.e * s[i] + fl.side * d[j], y[k] + pitch * s[i]);
+    let rise = (e + DVec3::Y * pitch).normalize();
+    let long = if d[1] - d[0] > s[1] - s[0] {
+        side
+    } else {
+        rise
+    };
+    let up = (DVec3::Y - e * pitch).normalize();
+    let faces = [
+        (up, [(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]),
+        (-up, [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]),
+        (e, [(1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)]),
+        (-e, [(0, 0, 0), (0, 1, 0), (0, 1, 1), (0, 0, 1)]),
+        (side, [(0, 1, 0), (1, 1, 0), (1, 1, 1), (0, 1, 1)]),
+        (-side, [(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)]),
+    ];
+    for (n, (out, corners)) in faces.into_iter().enumerate() {
+        // The ends of the grain show it end on.
+        let (v, u) = match out.dot(long).abs() > 0.7 {
+            true => (up, out.cross(up)),
+            false => (long, out.cross(long)),
+        };
+        let q = corners.map(|(i, j, k)| p(i, j, k));
+        let how = if n == 0 { top } else { rest };
+        acc.poly(
+            "stairs",
+            &q,
+            &[],
+            out,
+            &|x| DVec2::new(x.dot(u), x.dot(v)),
+            how,
+        );
+    }
+}
+
 /// A flight's steps, each a block down to the floor or, open beneath, a
-/// tread and a riser between two strings, and the riser up to the floor
-/// above at its end.
+/// tread and a riser of one board each let into two strings, and the riser up
+/// to the floor above at its end.
 pub(super) fn straight_steps(acc: &mut Acc, fl: &Straight) {
     let [tread, riser, string] = BOARD;
+    let (tread, riser) = (tread.min(fl.rise / 2.0), riser.min(fl.tread / 2.0));
     for j in 1..fl.steps {
         let (d0, d1) = ((j - 1) as f64 * fl.tread, j as f64 * fl.tread);
+        let top = fl.floor + j as f64 * fl.rise;
+        if fl.open {
+            let across = [0.0, fl.width];
+            let (under, solid) = (top - tread, [SOLID; 2]);
+            board(
+                acc,
+                fl,
+                [[d0, d1], across, [under, top]],
+                0.0,
+                [FLOOR, SOLID],
+            );
+            let up = [top - fl.rise, under];
+            board(acc, fl, [[d0, d0 + riser], across, up], 0.0, solid);
+            continue;
+        }
         let q = [
             fl.a + fl.e * d0,
             fl.a + fl.e * d1,
@@ -501,54 +566,26 @@ pub(super) fn straight_steps(acc: &mut Acc, fl: &Straight) {
         } else {
             q
         };
-        let top = fl.floor + j as f64 * fl.rise;
-        if !fl.open {
-            acc.block("stairs", q, top, fl.floor, true);
-            continue;
-        }
-        let under = top - tread.min(fl.rise / 2.0);
-        acc.block("stairs", q, top, under, true);
-        acc.poly(
-            "stairs",
-            &q.map(|p| at(p, under)),
-            &[],
-            -DVec3::Y,
-            &|p| DVec2::new(p.x, p.z),
-            SOLID,
-        );
-        trim::block(
-            acc,
-            "stairs",
-            fl.a,
-            fl.e,
-            fl.side,
-            [d0, d0 + riser.min(fl.tread / 2.0)],
-            [0.0, fl.width],
-            [top - fl.rise, under],
-            SOLID,
-        );
+        acc.block("stairs", q, top, fl.floor, true);
     }
     if fl.open {
-        // From under the treads' backs up to the line of their fronts.
-        for d in [[0.0, string], [fl.width - string, fl.width]] {
-            trim::pitched_block(
-                acc,
-                "stairs",
-                fl.a,
-                fl.e,
-                fl.side,
-                [0.0, (fl.steps - 1) as f64 * fl.tread],
-                d,
-                [fl.floor - tread - 0.02, fl.floor + fl.rise - 0.003],
-                fl.rise / fl.tread,
-                trim::DRAWN,
-            );
+        // From under the treads' backs up past the line of their fronts, and
+        // a hair out of their ends.
+        let run = [0.0, (fl.steps - 1) as f64 * fl.tread];
+        let up = [fl.floor - tread - 0.02, fl.floor + fl.rise + OVER];
+        for d in [[-0.003, string], [fl.width - string, fl.width + 0.003]] {
+            board(acc, fl, [run, d, up], fl.rise / fl.tread, [trim::DRAWN; 2]);
         }
     }
     // The last riser, from the top tread to the floor above.
     let end = fl.a + fl.e * ((fl.steps - 1) as f64 * fl.tread);
     let top = fl.floor + fl.steps as f64 * fl.rise;
     let y0 = fl.floor + (fl.steps - 1) as f64 * fl.rise;
+    if fl.open {
+        let run = (fl.steps - 1) as f64 * fl.tread;
+        let last = [[run, run + riser], [0.0, fl.width], [y0, top - 0.002]];
+        return board(acc, fl, last, 0.0, [SOLID; 2]);
+    }
     let (p, q) = (end, end + fl.side * fl.width);
     let n = -fl.e;
     let along = (q - p).normalize();
@@ -582,20 +619,15 @@ pub(super) fn straight_trim(acc: &mut Acc, fl: &Straight, room: &[DVec2]) {
         let y = fl.floor + j as f64 * fl.rise;
         // A slightly proud nosing, lipped over the preceding tread only.
         let lip = 0.022_f64.min(fl.tread * 0.1);
-        trim::block(
-            acc,
-            "stairs",
-            fl.a,
-            fl.e,
-            fl.side,
+        let nosing = [
             [if j == 1 { 0.002 } else { s - lip }, s + 2.0 * lip],
             [0.002, fl.width - 0.002],
             [
                 y - 0.03_f64.min(fl.rise * 0.2),
                 y + 0.004_f64.min(fl.rise * 0.1),
             ],
-            trim::DRAWN,
-        );
+        ];
+        board(acc, fl, nosing, 0.0, [trim::DRAWN; 2]);
         if rail {
             let mid = s + fl.tread / 2.0;
             let axis = fl.width - RAIL_WIDTH / 2.0;
