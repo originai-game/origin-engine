@@ -453,10 +453,11 @@ impl Round<'_> {
         };
         let mut obstacles = self.obstacles.clone();
         for (e, at, who) in &self.walkers {
-            let Some(c) = drive::crossing(net, &cars, who) else {
+            let c = drive::crossing(net, &cars, who);
+            obstacles[*at] = obstacles[*at].crossing(c);
+            let Some(c) = c else {
                 continue;
             };
-            (obstacles[*at].over, obstacles[*at].asks) = (c.over, c.waits);
             if let (Some(round), Some(layout)) = (c.round, self.resident) {
                 let id = ctx.id_by_name(crate::bind::town::RESIDENT)?;
                 let mut bytes = ctx.get_bytes(*e, id)?;
