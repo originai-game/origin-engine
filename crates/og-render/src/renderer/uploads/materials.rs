@@ -24,6 +24,8 @@ impl Renderer {
         custom: Option<[[f32; 4]; MAX_SHADER_PARAMS]>,
         previous: Option<[[f32; 4]; MAX_SHADER_PARAMS]>,
         relief: Option<&wgpu::TextureView>,
+        // One of its textures is drawn anew each frame (a video, a view).
+        live: bool,
     ) -> Result<MaterialBindOutput, RenderError> {
         let [
             map,
@@ -94,13 +96,18 @@ impl Renderer {
                     &ao_view,
                 ]),
             );
+        if live {
+            uniform.flags[3] += 8192.0;
+        }
+        // The frame its colour may have changed in (hooks.rs `colour_moves`).
+        uniform.stamp[0] = self.temporal.frame_index as u32;
         if let Some(c) = custom {
             uniform.custom = c;
             // The parameters the frames before drew, read in this frame
             // only (engine s100): a colour or texture edit keeps the
             // vertex's motion.
             uniform.previous_custom = previous.unwrap_or(c);
-            uniform.stamp = [self.temporal.frame_index as u32, 0, 0, 0];
+            uniform.stamp = [uniform.stamp[0], 0, 0, 0];
         }
         let tex_slot = |t: Option<TextureHandle>, default: u32| -> Option<u32> {
             match t {

@@ -20,7 +20,8 @@ pub(crate) struct MaterialUniform {
     /// metalness and roughness from one texture, read once; 2048 an
     /// alpha-hashed shadow, [`casts_hashed`]; 4096 a solid transmissive
     /// body, whose curved faces bend the light out of its shadow,
-    /// material.wgsl `material_shadow_coverage`).
+    /// material.wgsl `material_shadow_coverage`; 8192 a map drawn anew each
+    /// frame, a video or a view: `Renderer::material_bind_group`).
     pub flags: [f32; 4],
     /// x: toon (0 off, 1 gradient map, 2 built-in bands), y: rim intensity,
     /// z: rim power, w: flash amount.
@@ -58,7 +59,7 @@ pub(crate) struct MaterialUniform {
     /// The parameters the frames before `stamp`'s drew, for vertex motion
     /// vectors in that frame.
     pub previous_custom: [[f32; 4]; crate::MAX_SHADER_PARAMS],
-    /// x: the drawn frame `custom` was written in (`FrameUniform::drawn`):
+    /// x: the drawn frame the material was last written in (`FrameUniform::drawn`):
     /// `previous_shader_params()` reads `previous_custom` in that frame
     /// only (frame.wgsl `params_moved`). y: `heightRepeat`, an f32's bits (a
     /// material with a shader has no relief). z: `carPaint`, the same way. w

@@ -6,7 +6,7 @@ struct MaterialFactors {
   base_color: vec4<f32>,  // rgb: colour, a: opacity
   mr: vec4<f32>,          // x: metalness, y: roughness, zw: normal scale
   emissive: vec4<f32>,    // rgb: emissive x intensity, w: alpha cutoff (<0 = none)
-  flags: vec4<f32>,       // x: normal map (0 none, 1 rgb, 2 two-channel), y: ao intensity (<0 no map), z: env intensity, w: mode bits (1 flat, 2 unlit, 4 blended, 2048 an alpha-hashed shadow, 4096 a solid transmissive body)
+  flags: vec4<f32>,       // x: normal map (0 none, 1 rgb, 2 two-channel), y: ao intensity (<0 no map), z: env intensity, w: mode bits (1 flat, 2 unlit, 4 blended, 2048 an alpha-hashed shadow, 4096 a solid transmissive body, 8192 a map drawn anew each frame)
   toon: vec4<f32>,        // x: toon (0 off, 1 gradient map, 2 built-in bands), y: rim intensity, z: rim power, w: flash amount
   rim: vec4<f32>,         // rgb: rim colour, w: dissolve amount
   flash: vec4<f32>,       // rgb: flash colour, w: dissolve edge width
@@ -18,7 +18,7 @@ struct MaterialFactors {
   uv: array<vec4<f32>, 10>,  // per slot (UV_MAP and on): [a, b, c, d], [tx, ty, 0, 0]; uv[1].zw holds base/normal array layers, uv[3].z paintDetail, uv[3].w weathering and twice the 64ths of its own snow (weather_surface.wgsl weather_share), uv[5].z minWidth, uv[5].w detailRepeat, uv[9].zw the detail normal's strength and the relief's depth
   custom: array<vec4<f32>, 8>,  // a material shader's parameters (hooks.rs)
   previous_custom: array<vec4<f32>, 8>,  // the parameters the frame before `stamp.x` drew, not the last simulation tick
-  stamp: vec4<u32>,  // x: the drawn frame `custom` was written in (frame.wgsl `params_moved`), y: heightRepeat's bits, z: carPaint's, w unused
+  stamp: vec4<u32>,  // x: the drawn frame the material was last written in (frame.wgsl `params_moved`), y: heightRepeat's bits, z: carPaint's, w unused
 };
 
 //#if !BINDLESS
@@ -97,8 +97,11 @@ fn cutout_coverage(alpha: f32, slope: f32, samples: f32) -> f32 {
 // A leaf can share a pixel with several other depth layers. Mark it for
 // TAA without spending another attachment: subtracting 2^24 preserves
 // all 24 integer bits (SSR reads modulo 65536, paint reads the next byte).
-fn prepass_material(packed: f32) -> f32 {
-  return select(packed, packed - 16777216.0, leaf_cutout());
+// Adding it marks a surface whose colour moves by itself (`moving`,
+// hooks.rs `colour_moves`), at the cost of the gloss's last bit.
+fn prepass_material(packed: f32, moving: bool) -> f32 {
+  if (leaf_cutout()) { return packed - 16777216.0; }
+  return select(packed, packed + 16777216.0, moving);
 }
 
 // The texture slots' uv transforms (KHR_texture_transform, three.js

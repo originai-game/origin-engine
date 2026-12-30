@@ -328,6 +328,12 @@ const DEFAULT_HOOKS: [&str; 8] = [
 /// parameters only in the frame `material.stamp` names: `params_moved`,
 /// frame.wgsl, false in the casters' shadow_pass.wgsl; engine s100).
 pub fn hooks_section(params: &[ShaderParam], code: &str) -> String {
+    section(params, code, code)
+}
+
+/// [`hooks_section`] of the hooks `code`, in a module whose colour is
+/// `shading`'s: a full shader's, which has no hooks (custom.rs).
+pub(crate) fn section(params: &[ShaderParam], code: &str, shading: &str) -> String {
     let mut s = hook_functions_from(
         params,
         code,
@@ -339,7 +345,39 @@ pub fn hooks_section(params: &[ShaderParam], code: &str) -> String {
     } else {
         MOVED_CLIP
     });
+    s.push_str(&format!(
+        "// Whether the colour here may differ from the last frame's though nothing moved:
+// the shader reads the clock, the material was written in this frame, or a map
+// of its is drawn anew each frame. The temporal resolve then looks for what is
+// new before it trusts its history (taa.wgsl `colour_news`).
+fn colour_moves() -> bool {{
+  return {} || params_moved(material.stamp.x) || (u32(material.flags.w) & 8192u) != 0u;
+}}\n",
+        reads_clock(shading)
+    ));
     s
+}
+
+/// Whether `code` reads a clock (`h.time`, `frame.time`) anywhere but in
+/// `vertex_offset`, whose motion the prepass draws.
+fn reads_clock(code: &str) -> bool {
+    let reads = |code: &str| {
+        code.match_indices(".time").any(|(i, m)| {
+            !code[i + m.len()..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        })
+    };
+    let Some(start) = code.find("fn vertex_offset") else {
+        return reads(code);
+    };
+    let mut depth = 0;
+    let end = code[start..]
+        .char_indices()
+        .find(|&(_, c)| {
+            depth += i32::from(c == '{') - i32::from(c == '}');
+            c == '}' && depth == 0
+        })
+        .map_or(code.len(), |(i, _)| start + i);
+    reads(&code[..start]) || reads(&code[end..])
 }
 
 /// The hook functions of a module that declares a `material` uniform with
