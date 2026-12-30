@@ -28,7 +28,7 @@ pub fn stage(name: &'static str, start: f64, end: f64, cpu: f64) {
 pub fn flush(tick: u64, thread: &str) {
     use std::fmt::Write;
     SPANS.with_borrow_mut(|v| {
-        if matches!(tick, 1035..=1227 | 1339..=1503) {
+        if matches!(tick, 1112..=1429) {
             let mut log = String::new();
             for &(name, a, b, cpu) in v.iter() {
                 write!(log, "@span {tick} {thread} {a:.5} {b:.5} ").unwrap();

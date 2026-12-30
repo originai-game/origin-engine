@@ -11,7 +11,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 
-WINDOWS = [(1035, 1227), (1339, 1503)]
+WINDOWS = [(1112, 1304), (1305, 1429)]
 MODES = ("present",)
 RUN = """
 const {run} = await import(process.env.OG_ENGINE_PACKAGE + '/src/node/run.ts');

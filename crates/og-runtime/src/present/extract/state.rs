@@ -885,7 +885,7 @@ impl RenderState {
         let pending = self.pending_frame.take();
         #[cfg(feature = "frame-bench")]
         if let Some(frame) = &pending
-            && matches!(frame.tick, 1035..=1227 | 1339..=1503)
+            && matches!(frame.tick, 1112..=1429)
         {
             eprintln!("@join {} {}", frame.tick, std::panic::Location::caller());
         }
