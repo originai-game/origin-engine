@@ -170,9 +170,9 @@ impl LaidGround {
         (first > 0 && self.words[k] > NONE).then(|| [self.words[k], self.words[k + 1]])
     }
 
-    /// The ground's height at `p`, where the field's is `field`
-    /// (terrain.wgsl `laid_height`).
-    pub fn height(&self, p: Vec2, field: f32) -> f32 {
+    /// The height at `p` of what is laid over the field there, which is cut out
+    /// there or not (terrain.wgsl `laid_over_cut`); `None` where nothing is.
+    pub fn on(&self, p: Vec2, cut: bool) -> Option<f32> {
         let last = Vec2::new((self.columns - 1) as f32, (self.rows - 1) as f32);
         let s = (p + 0.5 * self.size) * last / self.size;
         let i = s.floor().clamp(Vec2::ZERO, last - 1.0);
@@ -181,10 +181,17 @@ impl LaidGround {
         let [Some(a), Some(b), Some(c), Some(d)] =
             [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)]
         else {
-            return field;
+            return None;
         };
         let at = a.lerp(b, f.x).lerp(c.lerp(d, f.x), f.y);
-        if at.y > 0.0 { field.max(at.x) } else { field }
+        let past = if cut { 0.3 * self.size.x / last.x } else { 0.0 };
+        (at.y > -past).then_some(at.x)
+    }
+
+    /// The ground's height at `p`, where the field's is `field`, cut out or not
+    /// (terrain.wgsl `laid_height`).
+    pub fn height(&self, p: Vec2, field: f32, cut: bool) -> f32 {
+        self.on(p, cut).map_or(field, |y| field.max(y))
     }
 }
 
@@ -212,7 +219,7 @@ mod tests {
         for k in 0..4000u32 {
             let p = Vec2::new((k % 80) as f32, (k / 80) as f32) * 0.31 - Vec2::new(12.0, 7.0);
             let inside = (p.x + 6.4).min(5.3 - p.x).min(p.y + 3.7).min(8.2 - p.y);
-            let on = laid.height(p, 0.5);
+            let on = laid.height(p, 0.5, false);
             // The edge is as true as the samples let it be.
             if inside > 0.35 {
                 let y = 4.0 + 0.2 * p.x - 0.1 * p.y;
@@ -222,7 +229,7 @@ mod tests {
             }
         }
         // Where the field has come up over it, that is the ground.
-        assert_eq!(laid.height(Vec2::ZERO, 9.0), 9.0);
+        assert_eq!(laid.height(Vec2::ZERO, 9.0, false), 9.0);
     }
 
     #[test]

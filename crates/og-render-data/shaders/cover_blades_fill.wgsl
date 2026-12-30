@@ -164,6 +164,7 @@ fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
     if (length(radial) > grass_tuft(edge, own) * lobes * (0.5 + 1.2 * out * out)) { return none; }
   }
   let samples = rel / terrain_cell();
+  if (terrain_gone(samples)) { return none; }
   let height = terrain_root_height(samples);
   let uv = rel / terrain.extent.xy;
   var painted = 1.0;
