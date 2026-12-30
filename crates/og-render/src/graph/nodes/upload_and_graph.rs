@@ -470,11 +470,7 @@ impl Renderer {
         stages.end("graph targets");
         let surface_frame = self.acquire_surface_frame(target, cw.cull.gpu_cull)?;
         stages.end("acquire surface");
-        self.update_fx_groups(
-            scene,
-            fx.effects.ao_target || fx.effects.contact,
-            !prep.reflections.is_empty(),
-        );
+        self.update_fx_groups(scene, fx.effects.ao_array, !prep.reflections.is_empty());
         let water_fluids = self.prepare_water_and_fluids(PrepareWaterAndFluidsInputs {
             scene,
             cam: &prep.cam,

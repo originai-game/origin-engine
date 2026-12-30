@@ -13,8 +13,7 @@ pub(super) struct BindFrameInputs<'a> {
     pub oit_mode: Option<oit::Oit>,
     pub probe_frame: &'a probes::ProbeFrame,
     pub skinned_visible: &'a [Batch],
-    pub ao_target: bool,
-    pub contact: bool,
+    pub ao_array: bool,
     pub transmission_view: Option<(&'a wgpu::TextureView, &'a mips::MipChain)>,
     pub particle_frame: &'a particles_gpu::ParticleFrame,
 }
@@ -47,8 +46,7 @@ impl Renderer {
             oit_mode,
             probe_frame,
             skinned_visible,
-            ao_target,
-            contact,
+            ao_array,
             transmission_view,
             particle_frame,
         }: BindFrameInputs<'a>,
@@ -143,7 +141,7 @@ impl Renderer {
                     .any(|b| b.physical)
                     .then(|| {
                         let atlas_view = self.decal_atlas_view();
-                        let ao_view = if ao_target || contact {
+                        let ao_view = if ao_array {
                             self.graph.view(GraphTarget::Ao)
                         } else {
                             &self.post.white_ao

@@ -315,7 +315,7 @@ fn ao(g: &mut RenderGraph, cx: &PlanCx) {
         g.transient(GraphTarget::AoRaw, desc(w, h, ao_format, 1, ATTACH_BIND));
     }
     let probe_light = has(FramePass::ProbeLight);
-    if has(FramePass::Ao) || cx.contact {
+    if has(FramePass::Ao) || cx.contact || probe_light {
         let mut target = desc(w, h, crate::ssgi::GI_FORMAT, 1, denoised);
         target.layers = if probe_light { probe_light::LAYERS } else { 2 };
         if cx.contact || probe_light {

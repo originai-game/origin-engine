@@ -147,8 +147,7 @@ impl Renderer {
                 oit_mode: cw.oit_mode,
                 probe_frame: &prep.probe_frame,
                 skinned_visible: &prep.skinned_visible,
-                ao_target: fx.effects.ao_target,
-                contact: fx.effects.contact,
+                ao_array: fx.effects.ao_array,
                 transmission_view,
                 particle_frame: &fx.particle_frame,
             });

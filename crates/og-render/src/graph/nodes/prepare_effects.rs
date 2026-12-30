@@ -161,7 +161,7 @@ impl Renderer {
         let (face_fluid, face_depth, object_space) =
             self.prepare_frame_pipelines(PrepareFramePipelinesInputs {
                 scene,
-                ao: effects.ao_target || effects.contact,
+                ao: effects.ao_array,
                 batches: &mut prep.batches,
                 ahead: &mut prep.ahead,
                 skinned_batches: &mut prep.skinned_batches,
