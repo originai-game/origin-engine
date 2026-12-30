@@ -171,10 +171,37 @@ fn shortest(x: f32) -> f64 {
     x.to_string().parse().expect("a number as written")
 }
 
+/// Whether the material `m` of a model's JSON draws maps.
+pub(super) fn mapped(m: &serde_json::Value) -> bool {
+    let pbr = &m["pbrMetallicRoughness"];
+    [
+        &pbr["baseColorTexture"],
+        &pbr["metallicRoughnessTexture"],
+        &m["normalTexture"],
+    ]
+    .iter()
+    .any(|t| !t.is_null())
+}
+
+/// Takes the maps off the material `m` of a model's JSON.
+pub(super) fn strip(m: &mut serde_json::Value) {
+    for (of, maps) in [
+        (
+            "/pbrMetallicRoughness",
+            &["baseColorTexture", "metallicRoughnessTexture"][..],
+        ),
+        ("", &["normalTexture", "occlusionTexture"]),
+    ] {
+        if let Some(o) = m.pointer_mut(of).and_then(|o| o.as_object_mut()) {
+            maps.iter().for_each(|t| drop(o.remove(*t)));
+        }
+    }
+}
+
 /// A copy of material `from`, called `name`, that carries the maps a part
-/// paints itself, its colour the material's times the paint's.
+/// paints itself in place of its own, its colour the material's times the
+/// paint's.
 pub(super) fn paint(
-    who: &str,
     name: &str,
     maps: &Maps,
     from: usize,
@@ -186,19 +213,7 @@ pub(super) fn paint(
         .get(from)
         .cloned()
         .unwrap_or_else(|| serde_json::json!({ "pbrMetallicRoughness": {} }));
-    let pbr = &own["pbrMetallicRoughness"];
-    if [
-        &pbr["baseColorTexture"],
-        &pbr["metallicRoughnessTexture"],
-        &own["normalTexture"],
-    ]
-    .iter()
-    .any(|t| !t.is_null())
-    {
-        return Err(format!(
-            "{who}: that part's material carries no maps of its own"
-        ));
-    }
+    strip(&mut own);
     own["name"] = name.into();
     // The painted map is the roughness and the metalness themselves.
     own["pbrMetallicRoughness"]["roughnessFactor"] = 1.into();

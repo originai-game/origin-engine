@@ -5,14 +5,18 @@ use super::*;
 use crate::cook::formats::anim::pose_shapes::{self, PoseShapes};
 use crate::cook::formats::geometry;
 use crate::cook::formats::model::coats::{self, Coats};
+use crate::cook::formats::sdf::Under;
 use crate::cook::source_schemas::world::{geometry::Geometry, model as input};
 
+/// Reads a model's image by its path.
+pub(crate) type Read<'a> = dyn Fn(&str) -> Result<Vec<u8>, String> + 'a;
+
 /// The model at `detail` of its triangles, a shape's own maps left out
-/// unless `mapped`.
+/// without `read`, which reads the images under them.
 pub(crate) fn build(
     input: &input::GeometryModel,
     individual: u32,
-    (detail, mapped): (f64, bool),
+    (detail, read): (f64, Option<&Read<'_>>),
     form: og_core::form::Form,
     canopy: og_shape::generators::Canopy,
     models: &geometry::Models<'_>,
@@ -22,6 +26,8 @@ pub(crate) fn build(
     // The surface each material wears, and the stone's material.
     let mut worn = BTreeMap::new();
     let mut stone = None;
+    // The materials that parts paint over.
+    let mut laid = std::collections::BTreeSet::new();
     let mut images = Vec::new();
     let mut material_index = BTreeMap::new();
     let mut nodes = Vec::new();
@@ -161,11 +167,22 @@ pub(crate) fn build(
                 let at = |e| format!("part '{name}': {e}");
                 let (mut mesh, material) = match &p.geometry {
                     Geometry::SdfGeometry(d) if d.texels.is_some_and(|t| t > 0) => {
-                        let made =
-                            crate::cook::formats::sdf::make(d, detail, mapped).map_err(at)?;
+                        let under = read
+                            .map(|read| {
+                                let [u, v] = d.uv_repeat.unwrap_or([1.0; 2]);
+                                let size = match worn.get(&material) {
+                                    Some(s) if s.cut.is_none() => s.size,
+                                    _ => glam::Vec2::ONE,
+                                };
+                                let repeat = glam::Vec2::new(u, v) / size;
+                                Under::of(materials.get(material), &images, repeat, read)
+                            })
+                            .transpose()
+                            .map_err(at)?;
+                        let made = crate::cook::formats::sdf::make(d, detail, under.as_ref())
+                            .map_err(at)?;
                         let own = match &made.maps {
                             Some(maps) => super::surface::paint(
-                                &format!("part '{name}' paints its texels"),
                                 name,
                                 maps,
                                 material,
@@ -175,6 +192,7 @@ pub(crate) fn build(
                             )?,
                             None => material,
                         };
+                        laid.insert(material);
                         (made.mesh, own)
                     }
                     g => (geometry::build_at(g, models, detail).map_err(at)?, material),
@@ -450,6 +468,20 @@ pub(crate) fn build(
         );
         json["extensions"][coats::EXTENSION] =
             serde_json::to_value(&table).map_err(|e| e.to_string())?;
+    }
+    // A material whose every part paints its own maps over it draws nothing
+    // itself, so its maps are not cooked.
+    let drawn_with = |m: usize| {
+        (json["meshes"].as_array().into_iter().flatten())
+            .flat_map(|mesh| mesh["primitives"].as_array().into_iter().flatten())
+            .any(|p| p["material"] == m)
+    };
+    for m in laid
+        .into_iter()
+        .filter(|m| !drawn_with(*m))
+        .collect::<Vec<_>>()
+    {
+        super::surface::strip(&mut json["materials"][m]);
     }
     let used = extensions_used(&json);
     if !used.is_empty() {

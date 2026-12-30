@@ -47,8 +47,12 @@ pub(super) fn mesh(
         })?;
         if let Some(maps) = &p.maps {
             let part = if p.name.is_empty() { "body" } else { &p.name };
+            if materials.get(material).is_some_and(super::surface::mapped) {
+                return Err(format!(
+                    "creature '{name}' paints its {part}: that part's material carries no maps of its own"
+                ));
+            }
             material = super::surface::paint(
-                &format!("creature '{name}' paints its {part}"),
                 &format!("{name}-{part}"),
                 maps,
                 material,

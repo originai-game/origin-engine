@@ -100,6 +100,18 @@ pub struct ModelGeometry {
 /// round a barrel's hoops. A scanned or tiled material keeps its size in metres, and each plank its own
 /// piece of it, with `fn texture_at(p: vec3f) -> vec3f`: where to read it, moved and turned for each piece.
 ///
+/// Over a scanned material, with `texels`, `paint` takes what the scan shows at its real size and gives it
+/// back changed: salt, rust, soot, paint that has come off. Vary by its colour, so the edge follows its grain.
+///
+/// ```wgsl
+/// // Layer { color, roughness, metalness, normal, occlusion }; normal is the scan's bumps, n the bare shape's
+/// fn paint(p: vec3f, n: vec3f, under: Layer) -> Layer {
+///   let salt = Layer(vec3f(0.65, 0.57, 0.47), 0.95, 0.0, mix(under.normal, n, 0.5), 1.0);
+///   let grain = 0.5 + fbm3(p, 200.0, 4, 1u) - under.color.r;
+///   return mix_layer(under, salt, smoothstep(grain, grain + 0.2, fbm3(p, 6.0, 4, 2u)));
+/// }
+/// ```
+///
 /// Solids, centred on the origin (ask at `p - place`): `sd_sphere(p, radius)`, `sd_box(p, half, round)`,
 /// `sd_ellipsoid(p, radii)`, `sd_cylinder(p, radius, half, round)`, `sd_cone(p, low, high, half)`,
 /// `sd_capsule(p, a, b, ra, rb)`, `sd_torus(p, ring, tube)`, `sd_bezier(p, a, b, c, radius)`,
@@ -129,8 +141,10 @@ pub struct SdfGeometry {
     #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
     pub error: Option<f64>,
     /// The side of the colour, normal and finish maps made from the functions, finer than any triangle: 256 to 4096.
-    /// The part's material then carries no maps of its own. Absent, `paint` colours the vertices, as densely as its
-    /// colours change, and tints a tiled material: a `surface` at its real size, or image maps once a metre.
+    /// For one thing seen close: it takes maps of its own, 16 MB of video memory at 2048 and four times that at 4096.
+    /// Its material's maps, a `surface` or images each `tile` metres, lie in them at their real size, and `paint` works
+    /// on them. Leave it out for what stands about in numbers or variants, which then share one tiled material: `paint`
+    /// colours the vertices, as densely as its colours change, and tints it.
     #[schemars(range(min = 0, max = 4096), extend("x-og-unit" = "px"))]
     pub texels: Option<u32>,
     /// Repeats a metre of a tiled image material. Unset means [1, 1].
