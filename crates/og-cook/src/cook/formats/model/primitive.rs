@@ -189,7 +189,7 @@ pub(crate) fn weld<T: bytemuck::Pod>(
 /// A primitive's foliage (og-render's `meshlet::MeshFoliage`): each
 /// vertex's `_OG_PIVOT` (branch pivot, stiffness) and `_OG_ANCHOR` (leaf
 /// anchor, flutter), VEC4 floats in the mesh's own space. `None` without
-/// them; both or neither, stiffness and flutter within 0..1.
+/// them; both or neither, stiffness (below 0: hung) within -1..1, flutter 0..1.
 pub(in crate::cook) fn read_foliage(
     src: &GltfSource,
     prim: &gltf::Primitive,
@@ -219,9 +219,9 @@ pub(in crate::cook) fn read_foliage(
     let mut out = Vec::with_capacity(count);
     for (i, (p, a)) in pivot.iter().zip(&anchor).enumerate() {
         let unit = |x: f32| (0.0..=1.0).contains(&x);
-        if !p.iter().chain(a).all(|x| x.is_finite()) || !unit(p[3]) || !unit(a[3]) {
+        if !p.iter().chain(a).all(|x| x.is_finite()) || !unit(p[3].abs()) || !unit(a[3]) {
             return Err(format!(
-                "foliage vertex {i}: pivot {p:?}, anchor {a:?} (finite, stiffness and flutter 0..1)"
+                "foliage vertex {i}: pivot {p:?}, anchor {a:?} (finite, stiffness -1..1, flutter 0..1)"
             ));
         }
         out.push([p[0], p[1], p[2], p[3], a[0], a[1], a[2], a[3]]);
