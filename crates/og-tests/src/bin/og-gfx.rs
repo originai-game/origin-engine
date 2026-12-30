@@ -267,6 +267,18 @@ fn time_frames(
     let ms = t.elapsed().as_secs_f64() * 1000.0 / frames as f64;
     renderer.finish_stats(&mut stats);
     let per_frame = |s: f64| s * 1000.0 / frames as f64;
+    // Each timed frame's GPU wait in ms, a line each, added to this file.
+    if let Some(path) = std::env::var_os("OG_GFX_FRAME_TIMES") {
+        use std::io::Write as _;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .map_err(|e| e.to_string())?;
+        for s in &gpu {
+            writeln!(file, "{:.4}", s * 1000.0).map_err(|e| e.to_string())?;
+        }
+    }
     gpu.sort_by(f64::total_cmp);
     let gpu = serial.then(|| [per_frame(gpu.iter().sum()), gpu[gpu.len() / 4] * 1000.0]);
     Ok((ms, per_frame(cpu), gpu, stats))
