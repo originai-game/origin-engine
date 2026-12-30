@@ -42,6 +42,8 @@ pub struct Settings {
 #[derive(Default)]
 pub struct Hits {
     pub damage: Vec<(Damage, u32, Vec<bool>)>,
+    /// Kinetic energy above the impact threshold, in joules.
+    pub impact_energy: f32,
     pub fracture: bool,
 }
 
