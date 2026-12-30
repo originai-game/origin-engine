@@ -41,7 +41,9 @@ fn names(i: usize, collision: bool) -> impl Fn(&crate::host::codec::Layout, &Val
 #[inline(never)]
 pub(crate) fn free_released(eng: &Engine) {
     let candidates: Vec<(usize, bool)> = {
-        let rs = eng.render.borrow();
+        // The registry and draw layouts stay on the tick thread. Only
+        // free() needs the scene back from the renderer.
+        let rs = eng.render.borrow_detached();
         let a = eng.assets.borrow();
         rs.terrain
             .loaded
@@ -60,7 +62,7 @@ pub(crate) fn free_released(eng: &Engine) {
     // (cheap), so a released bundle's terrain still drawn costs no scan of
     // every record each tick.
     let drawn: BTreeSet<u64> = {
-        let layout = eng.render.borrow().draw.terrain.clone();
+        let layout = eng.render.borrow_detached().draw.terrain.clone();
         kept_rows(&world, layout.as_ref())
             .iter()
             .filter_map(|(_, v)| v["data"].as_u64())
