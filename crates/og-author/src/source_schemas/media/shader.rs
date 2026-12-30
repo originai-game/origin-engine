@@ -279,8 +279,9 @@ pub struct Graph {
 ///
 /// `ink(d, pixel)` is 1 inside an outline `d` away and 0 outside, over one pixel between. `uv_pixel()` is
 /// a pixel's width for outlines asked at `h.uv`, `local_pixel()` in metres for ones asked at `h.local`,
-/// as on a `shape_at` surface; ask at a place times k and it is k times as wide. Outlines and what joins
-/// and cuts them are listed under `sdfGeometry` in og api file.model.
+/// as on a `shape_at` surface; ask at a place times k and it is k times as wide. On scattered copies and
+/// in shadows both are 0 and an outline's edge is hard. Outlines and what joins and cuts them are listed
+/// under `sdfGeometry` in og api file.model.
 ///
 /// `h` holds `world`, `local`, `normal`, `uv`,
 /// `color`, `time` (seconds), `eye`, `front` (+1 or -1), `origin` and `wind`; `p` the `params` by
