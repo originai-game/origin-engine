@@ -6,7 +6,8 @@ use glam::Vec3;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct FoliageVertex {
-    /// xyz: branch pivot; w: stiffness (0 flexible, 1 rigid).
+    /// xyz: branch pivot; w: stiffness (0 flexible, 1 rigid); below 0, less its
+    /// sign: hung from a pivot no trunk carries, as washing from a line.
     pub branch: [f32; 4],
     /// xyz: leaf anchor; w: flutter (0 for bark, up to 1 for leaves).
     pub leaf: [f32; 4],
@@ -42,7 +43,7 @@ impl FoliageBounds {
         let leaf = Vec3::new(x, y, z);
         self.branch_radius = self.branch_radius.max(position.distance(branch));
         self.leaf_radius = self.leaf_radius.max(position.distance(leaf));
-        self.flexibility = self.flexibility.max(1.0 - vertex.branch[3]);
+        self.flexibility = self.flexibility.max(1.0 - vertex.branch[3].abs());
         self.flutter = self.flutter.max(vertex.leaf[3]);
     }
 

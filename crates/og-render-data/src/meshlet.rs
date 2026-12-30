@@ -481,7 +481,7 @@ impl MeshFoliage {
         for (i, v) in self.vertices.iter().enumerate() {
             let finite = v.branch.iter().chain(&v.leaf).all(|x| x.is_finite());
             let unit = |x: f32| (0.0..=1.0).contains(&x);
-            if !finite || !unit(v.branch[3]) || !unit(v.leaf[3]) {
+            if !finite || !unit(v.branch[3].abs()) || !unit(v.leaf[3]) {
                 return Err(format!("vertex {i}: {v:?}"));
             }
         }
