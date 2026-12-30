@@ -399,3 +399,37 @@ fn a_drawn_shape_cooks_and_a_wrong_one_is_refused() {
     let signature = cook("fn shape_at(q: vec3f) -> f32 { return q.x; }");
     assert!(signature.contains("shape_at"), "{signature}");
 }
+
+/// `surface_color` draws with the outlines and `ink` on every kind of draw, and a
+/// function of the author's own by one of their names stays the author's.
+#[test]
+fn outlines_and_ink_cook_on_materials_effects_and_sprites() {
+    let cook = |code: &str, mode: &str| {
+        let root = crate::temp::TempDir::new("ink");
+        crate::init_project(&root);
+        write(
+            &root,
+            "content/eye.ts",
+            &format!(
+                "import {{file}} from '@origingame/engine/author';export default file.shader({{code:`{code}`{mode}}});"
+            ),
+        );
+        if mode.is_empty() {
+            write(
+                &root,
+                "content/glow.ts",
+                "import {file,ref} from '@origingame/engine/author';export default file.effect({shader:ref('base/eye')});",
+            );
+        }
+        match cook_project(&root, &CookOptions::default()) {
+            Ok(report) if report.ok() => String::new(),
+            Ok(report) => format!("{:?}", report.errors()),
+            Err(e) => e.to_string(),
+        }
+    };
+    let drawn = "fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> { let d = min(sd_bezier2(h.uv, vec2f(0.0), vec2f(0.5), vec2f(1.0, 0.0)) - 0.01, sd_ellipse2(h.uv - 0.5, vec2f(0.2, 0.1))); return c * ink(d, uv_pixel()); }";
+    assert_eq!(cook(drawn, ""), "");
+    assert_eq!(cook(drawn, ",mode:{kind:'sprite'}"), "");
+    let own = "fn ink(a: f32) -> f32 { return a; } fn join(a: f32) -> f32 { return a; } fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> { return c * ink(join(h.uv.x)); }";
+    assert_eq!(cook(own, ""), "");
+}

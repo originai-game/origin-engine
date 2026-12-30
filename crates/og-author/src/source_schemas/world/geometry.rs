@@ -118,7 +118,8 @@ pub struct ModelGeometry {
 /// Solids, centred on the origin (ask at `p - place`): `sd_sphere(p, radius)`, `sd_box(p, half, round)`,
 /// `sd_ellipsoid(p, radii)`, `sd_cylinder(p, radius, half, round)`, `sd_cone(p, low, high, half)`,
 /// `sd_capsule(p, a, b, ra, rb)`, `sd_torus(p, ring, tube)`, `sd_bezier(p, a, b, c, radius)`,
-/// `sd_plane(p, n, d)`; outlines `sd_box2(p, half, round)`, `sd_segment2(p, a, b)` and
+/// `sd_plane(p, n, d)`; outlines `sd_box2(p, half, round)`, `sd_ellipse2(p, radii)`,
+/// `sd_segment2(p, a, b)`, `sd_bezier2(p, a, b, c)` (the curve b draws towards it) and
 /// `sd_extrude(outline, y, half, round)`, which makes one solid; at `length(p.xz), p.y` one is turned
 /// on a lathe. Together: `join(a, b, k)`, `cut(a, b, k)` takes b away, `both(a, b, k)`, each rounded
 /// over k metres, `chamfer_both(a, b, k)`. Places: `turn_x`, `turn_y`, `turn_z`, `twist`, `bend`
