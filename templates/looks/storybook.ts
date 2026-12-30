@@ -18,8 +18,10 @@ export default file.look({
     nightColor: "#8299c6",
     nightDepth: 1,
     bloom: true,
-    bloomThreshold: 1.1,
-    bloomIntensity: 0.2,
+    // Only lamps and the sun glow, and narrowly: a wide halo whitens the
+    // wall round a daylit window.
+    bloomThreshold: 2,
+    bloomIntensity: 0.04,
     volumetricFog: false,
     contactShadows: false,
     screenSpaceGi: false,
@@ -43,6 +45,11 @@ export default file.look({
     rimColor: "#fff0c8",
     rimIntensity: 0.1,
     rimPower: 3.5,
+  },
+  // Panes of deep gold: the tone curve pales a lamp as it brightens it.
+  WindowLight: {
+    brightness: 7,
+    color: [1, 0.4, 0.02],
   },
   Fog: {
     enabled: true,
