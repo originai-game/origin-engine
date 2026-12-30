@@ -433,7 +433,8 @@ fn fs_effect_mesh_oit(in: EffectMeshOut, @builtin(front_facing) front: bool) -> 
 
 @fragment
 fn fs_effect_mesh_oit_list(in: EffectMeshOut, @builtin(sample_mask) mask: u32, @builtin(front_facing) front: bool) -> OitOutput {
-  oit_leave_out(em_place(in));
+  // (A volume stands where its march says, not at its far side.)
+  if (!EM_VOLUME) { oit_leave_out(in.clip); }
   let o = effect_mesh_fx(in, front);
   oit_store_fx(volume_at, o.over, o.emit, mask, in.oit_key);
   return oit_weighted_fx(o.over, o.emit, volume_at.z);
@@ -441,7 +442,8 @@ fn fs_effect_mesh_oit_list(in: EffectMeshOut, @builtin(sample_mask) mask: u32, @
 
 @fragment
 fn fs_effect_mesh_oit_front(in: EffectMeshOut, @builtin(front_facing) front: bool) -> OitOutput {
-  oit_leave_out(em_place(in));
+  // (A volume stands where its march says, not at its far side.)
+  if (!EM_VOLUME) { oit_leave_out(in.clip); }
   let o = effect_mesh_fx(in, front);
   return oit_hybrid_fx(o.over, o.emit, volume_at);
 }
