@@ -246,6 +246,9 @@ pub struct Generated {
     /// The faces its cliffs stages built, in the lattice's frame (sample 0
     /// at 0).
     pub cliffs: Vec<crate::cliffs::CliffMesh>,
+    /// Each cliffs stage that built none, counted from 0, with how many samples
+    /// are steep enough and how many of those are its own.
+    pub faceless: Vec<[u32; 3]>,
     /// The ground each cliffs stage with a mask read it on, in stage order.
     pub found: Vec<Vec<f32>>,
     /// One byte per cell (`(columns - 1)` × `(rows - 1)`), non-zero cut

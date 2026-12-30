@@ -636,6 +636,7 @@ impl TerrainTiles {
             sites,
             plots,
             cliffs: Vec::new(),
+            faceless: Vec::new(),
             found: Vec::new(),
             holes: None,
             shore: None,

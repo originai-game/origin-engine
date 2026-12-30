@@ -2334,7 +2334,7 @@ pub struct CliffsDesc {
     pub apron: Option<u32>,
     /// The rocks its beds are of, up to 16: each bed, or a few that follow one another, is one of them by its share, along the whole face and in the wall a fall comes down. Absent: all of one rock, a little lighter here than there.
     pub rocks: Option<List<CliffRockDesc>>,
-    /// Which cliffs become this rock: each whole one that lies in it by half or more, found on the ground as it was before any cliffs stage; absent, all. Stages listed one after another so give one terrain several rocks, and a cliff an earlier one has taken stays its own.
+    /// Where the ground's cliffs become this rock, found on the ground as it was before any cliffs stage: from half its weight on; absent, everywhere. A cliff that runs on past its edge ends there, its rock coming down into the slope over up to a third of its length. Stages listed one after another so give one terrain several rocks, and what an earlier one has built on stays its own. A stage that makes no cliff is warned of at cook.
     pub mask: Option<EditMaskDesc>,
     /// How its faces have aged in sun and rain, and what water comes out of them; absent, they are as fresh as their layer.
     pub weathering: Option<CliffWeatheringDesc>,

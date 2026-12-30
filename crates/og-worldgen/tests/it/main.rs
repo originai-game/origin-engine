@@ -1568,12 +1568,13 @@ fn a_cliffs_beds_lie_as_the_strata_do() {
     );
 }
 
-/// Stages one after another give a terrain several rocks. Each cliff goes
-/// whole to one of them, the first that asks, so there are as many as one
-/// stage would make, and of one rock they are the same to the bit.
+/// Stages one after another give a terrain several rocks, each on its own
+/// ground: a scarp that lies in one stage's from end to end is the one that
+/// stage alone would make, and one that runs across two is cut between them,
+/// the rock of both coming down into the slope there.
 #[test]
-fn cliffs_stages_share_out_the_cliffs_whole() {
-    use og_worldgen::cliffs::{Cliffs, Rock};
+fn cliffs_stages_share_out_the_ground() {
+    use og_worldgen::cliffs::{CliffMesh, Cliffs, Rock};
     use og_worldgen::edit::{Area, Mask, Shape};
     use og_worldgen::graph::NoStore;
     use og_worldgen::terrain::{Generated, Recipe, Source, Step};
@@ -1623,8 +1624,7 @@ fn cliffs_stages_share_out_the_cliffs_whole() {
         .run(&mut NoStore, &mut |_, _| {})
         .unwrap()
     };
-    // The half of the terrain towards -z, a little more than half of it so
-    // that the long scarp is its own, or all but that.
+    // The terrain towards -z, 26 of its 48 m, or all but that.
     let half = |invert: bool| Mask {
         areas: vec![Area {
             shape: Shape::Polygon {
@@ -1644,29 +1644,64 @@ fn cliffs_stages_share_out_the_cliffs_whole() {
         faces
     };
     let one = run(vec![Step::Cliffs(rock(0.5), None)]);
-    assert_eq!(sorted(&one).len(), 3);
+    let one = sorted(&one);
+    assert_eq!(one.len(), 3);
+    let along = |f: &CliffMesh| {
+        let z = f.positions.iter().map(|p| p[2]);
+        [
+            z.clone().fold(f32::MAX, f32::min),
+            z.fold(f32::MIN, f32::max),
+        ]
+    };
+    let long = (one.iter())
+        .position(|f| along(f)[1] - along(f)[0] > 40.0)
+        .unwrap();
+    let edge = 26.0;
     let two = run(vec![
         Step::Cliffs(rock(0.5), Some(half(false))),
         Step::Cliffs(rock(0.5), Some(half(true))),
     ]);
-    assert!(sorted(&two) == sorted(&one), "{} cliffs", two.cliffs.len());
-    assert!(two.heights == one.heights, "the ground differs");
-    // Of two rocks each is what its own stage alone makes, and where both ask
-    // for one the first has it.
-    let [sound, rubble] = [0.0, 1.0].map(|f| sorted(&run(vec![Step::Cliffs(rock(f), None)])));
-    for (first, whole) in [(false, 2), (true, 1)] {
-        let mixed = sorted(&run(vec![
-            Step::Cliffs(rock(0.0), Some(half(first))),
-            Step::Cliffs(rock(1.0), None),
-        ]));
-        assert_eq!(mixed.len(), 3);
-        for (k, face) in mixed.iter().enumerate() {
-            assert!((*face == sound[k]) != (*face == rubble[k]), "cliff {k}");
-            assert_eq!(pinholes(face), 0);
-        }
-        let taken = (0..3).filter(|&k| mixed[k] == sound[k]).count();
-        assert_eq!(taken, whole, "the long scarp goes to the larger part");
+    let shared = sorted(&two);
+    assert_eq!(shared.len(), 4);
+    for (k, face) in one.iter().enumerate() {
+        assert_eq!(shared.contains(face), k != long, "scarp {k}");
     }
+    let parts: Vec<_> = shared.iter().filter(|f| !one.contains(f)).collect();
+    // Either part ends at the edge, no further past it than a block, and its
+    // rock there stands no higher over the slope than half a bed.
+    let slope = |x: f32| 9.0 * ((x - 26.0) / 3.0).clamp(0.0, 1.0) + 8.0;
+    for part in parts {
+        assert_eq!(pinholes(part), 0);
+        let [from, to] = along(part);
+        assert!(
+            (from - edge).abs().min((to - edge).abs()) < 2.0,
+            "{from} to {to}"
+        );
+        let highest = (part.positions.iter())
+            .filter(|p| (p[2] - edge).abs() < 0.5)
+            .map(|p| p[1] - slope(p[0]))
+            .fold(f32::MIN, f32::max);
+        assert!(highest < 0.7, "{highest} m over the slope at the cut");
+    }
+    // A stage takes nothing an earlier one has built on, and the rest is its.
+    let mixed = run(vec![
+        Step::Cliffs(rock(0.5), Some(half(false))),
+        Step::Cliffs(rock(0.5), None),
+    ]);
+    assert!(sorted(&mixed) == shared, "{} cliffs", mixed.cliffs.len());
+    assert_eq!(two.faceless, [[0; 3]; 0]);
+    // One with no scarp on its ground says how steep that is.
+    let none = run(vec![
+        Step::Cliffs(rock(0.5), None),
+        Step::Cliffs(rock(0.0), None),
+    ]);
+    let [[stage, steep, own]] = none.faceless[..] else {
+        panic!("{:?}", none.faceless)
+    };
+    assert!(
+        stage == 1 && steep > 500 && own < steep / 10,
+        "{steep} {own}"
+    );
 }
 
 /// A broken-up mask keeps its areas beyond its reach and mixes them within

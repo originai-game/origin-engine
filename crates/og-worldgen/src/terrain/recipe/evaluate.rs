@@ -145,11 +145,16 @@ impl Recipe {
             None => None,
         };
         let mut cliffs = Vec::new();
+        let mut faceless = Vec::new();
         for (stage, (_, layer, bed)) in out.cliffs.iter().enumerate() {
-            let (Some(Layer::Table(v)), Some(Layer::Table(t))) = (layers.next(), layers.next())
-            else {
-                return Err("a cliffs stage's faces are missing".into());
+            let mut table = || match layers.next() {
+                Some(Layer::Table(t)) => Ok(t),
+                _ => Err("a cliffs stage's faces are missing"),
             };
+            let (v, t, steep) = (table()?, table()?, table()?);
+            if t.data.is_empty() {
+                faceless.push([stage as u32, steep.data[0], steep.data[1]]);
+            }
             cliffs.extend(
                 decode_cliffs(&v, &t)?
                     .into_iter()
@@ -235,6 +240,7 @@ impl Recipe {
             plots,
             water,
             cliffs,
+            faceless,
             found,
             holes,
             shore,
