@@ -173,6 +173,9 @@ fn a_cover_model_whose_group_is_not_resident_draws_no_copies() {
         .unwrap();
         assert_eq!(frames(1) > 0, visible, "toggle without reloading the set");
     }
+    // The world has no terrain: its last cover to go leaves the picture too.
+    og_world_despawn(engine, wood).unwrap();
+    assert_eq!(frames(1), 0, "copies drawn of a cover despawned");
     assert!(og_engine_destroy(engine));
     std::fs::remove_dir_all(root).unwrap();
 }
