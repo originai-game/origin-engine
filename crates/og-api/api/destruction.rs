@@ -113,11 +113,11 @@ pub struct Destructible {
     /// Whether its anchors (the chunks on its floor) hold it to the world; false, every island falls.
     #[og::default(true)]
     pub anchored: bool,
-    /// A one-shot emitter (og.load.emitter, `looping false`) burst where each island breaks loose, at its broken faces: the material's own, a lit dust puff for stone and brick, splinters and a little dust for wood, shards and glints for glass. 0 none.
+    /// A one-shot emitter (og.load.emitter, `looping false`) distributed over freshly broken faces. Its amount follows Destruction.breakEmission. 0 none.
     pub breakFx: ParticleEmitter,
     /// A one-shot emitter burst at each hit that damages it: the material's own, grit and a puff off stone, splinters off wood, glints off glass; sparks only off metal, and a few. 0 none.
     pub hitFx: ParticleEmitter,
-    /// A composed effect (og.load.vfx) played where each island breaks loose, beside breakFx: dust, grit, a sound and a shake in one file, each played to its end. 0 none.
+    /// A composed effect (og.load.vfx) beside breakFx. Emitter-only effects spread over the crack. Effects with sounds, shake or other elements keep their island's original position and only thin their particles. 0 none.
     pub breakVfx: VfxAsset,
     /// A composed effect (og.load.vfx) played at each hit that damages it, beside hitFx. 0 none.
     pub hitVfx: VfxAsset,
@@ -214,6 +214,11 @@ pub struct Destruction {
     #[og::min(0)]
     #[og::unit(s)]
     pub fxLifetime: f32,
+    /// Multiply breakFx and breakVfx emission. Each square metre of fresh fracture and each 10 kJ of impact energy above threshold contributes one burst, shared equally among detached islands with effect slots. Above one burst per island, breakFx and emitter-only breakVfx grow in area up to four times (twice the diameter). Mixed effects stop at full emission so sound and shake stay unchanged. 0 suppresses break particles without changing entity allocation. At most eight effects including hits and debris per tick across all props.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub breakEmission: f32,
     /// Contact projection rounds per solve. 0 (default) checks for equilibrium or overload for up to 600 rounds and breaks the most strained joints if still unresolved. A positive cap uses the forces reached at that round without forcing a break.
     #[og::default(0)]
     #[og::min(0)]
