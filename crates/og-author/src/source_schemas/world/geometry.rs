@@ -112,6 +112,9 @@ pub struct ModelGeometry {
 /// }
 /// ```
 ///
+/// Two materials, rust that has spread over iron, plaster off its bricks: name the second in `beneath`, and
+/// `fn paint(p: vec3f, n: vec3f, under: Layer, beneath: Layer) -> Layer` says where each one shows.
+///
 /// Solids, centred on the origin (ask at `p - place`): `sd_sphere(p, radius)`, `sd_box(p, half, round)`,
 /// `sd_ellipsoid(p, radii)`, `sd_cylinder(p, radius, half, round)`, `sd_cone(p, low, high, half)`,
 /// `sd_capsule(p, a, b, ra, rb)`, `sd_torus(p, ring, tube)`, `sd_bezier(p, a, b, c, radius)`,
@@ -150,6 +153,9 @@ pub struct SdfGeometry {
     /// colours the vertices, as densely as its colours change, and tints it.
     #[schemars(range(min = 0, max = 4096), extend("x-og-unit" = "px"))]
     pub texels: Option<u32>,
+    /// A second material, one of the model's items before this part, that `paint` takes as its fourth argument: its
+    /// colour, roughness, metalness and maps. Only the cook reads it; the part still draws with one set of maps.
+    pub beneath: Option<String>,
     /// Repeats a metre of a tiled image material. Unset means [1, 1].
     pub uv_repeat: Option<[f32; 2]>,
 }

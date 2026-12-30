@@ -167,19 +167,37 @@ pub(crate) fn build(
                 let at = |e| format!("part '{name}': {e}");
                 let (mut mesh, material) = match &p.geometry {
                     Geometry::SdfGeometry(d) if d.texels.is_some_and(|t| t > 0) => {
+                        let beneath = (d.beneath.as_ref())
+                            .map(|m| {
+                                material_index.get(m).copied().ok_or_else(|| {
+                                    format!("part '{name}': `beneath` is '{m}', which is not a material defined above it")
+                                })
+                            })
+                            .transpose()?;
+                        let under = |read, material| {
+                            let [u, v] = d.uv_repeat.unwrap_or([1.0; 2]);
+                            let size = match worn.get(&material) {
+                                Some(s) if s.cut.is_none() => s.size,
+                                _ => glam::Vec2::ONE,
+                            };
+                            let repeat = glam::Vec2::new(u, v) / size;
+                            Under::of(materials.get(material), &images, repeat, read)
+                        };
                         let under = read
                             .map(|read| {
-                                let [u, v] = d.uv_repeat.unwrap_or([1.0; 2]);
-                                let size = match worn.get(&material) {
-                                    Some(s) if s.cut.is_none() => s.size,
-                                    _ => glam::Vec2::ONE,
-                                };
-                                let repeat = glam::Vec2::new(u, v) / size;
-                                Under::of(materials.get(material), &images, repeat, read)
+                                let mut all = vec![under(read, material)?];
+                                if let Some(b) = beneath {
+                                    let color = |m| super::surface::color(materials.get(m));
+                                    if color(material) != glam::Vec3::ONE {
+                                        return Err("with `beneath`, its material's `color` would tint both: leave it white and colour it in `paint`".into());
+                                    }
+                                    all.push(Under { tint: color(b), ..under(read, b)? });
+                                }
+                                Ok(all)
                             })
                             .transpose()
                             .map_err(at)?;
-                        let made = crate::cook::formats::sdf::make(d, detail, under.as_ref())
+                        let made = crate::cook::formats::sdf::make(d, detail, under.as_deref())
                             .map_err(at)?;
                         let own = match &made.maps {
                             Some(maps) => super::surface::paint(
@@ -192,7 +210,7 @@ pub(crate) fn build(
                             )?,
                             None => material,
                         };
-                        laid.insert(material);
+                        laid.extend([material].into_iter().chain(beneath));
                         (made.mesh, own)
                     }
                     g => (geometry::build_at(g, models, detail).map_err(at)?, material),
