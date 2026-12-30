@@ -196,6 +196,8 @@ struct Perf {
     written: u64,
     /// The row being filled by the ticks before the frame that ends it.
     open: Row,
+    /// The worker's frame can finish after the next frame's ticks.
+    in_flight: Option<Row>,
     tick_start: f64,
     /// The last display frame's row, until the next one gives its interval.
     shown: Option<usize>,
@@ -211,6 +213,10 @@ struct Perf {
 }
 
 impl Perf {
+    fn rendered(&mut self) -> &mut Row {
+        self.in_flight.as_mut().unwrap_or(&mut self.open)
+    }
+
     /// Gives the frame in `slot` its interval: whether it is a hitch, by
     /// the frames before it, and its place in the binned frames.
     fn interval(&mut self, slot: usize, ms: f32) {
@@ -300,6 +306,14 @@ pub(crate) fn continuous_counts(engine: u32) -> bool {
     PERF.with(|p| p.borrow().get(&engine).is_some_and(|pf| !pf.isolate_passes))
 }
 
+pub(crate) fn dispatched(engine: u32) {
+    PERF.with(|p| {
+        if let Some(pf) = p.borrow_mut().get_mut(&engine) {
+            pf.in_flight = Some(std::mem::replace(&mut pf.open, EMPTY));
+        }
+    });
+}
+
 /// Also sample the first drawn frame, even when recording starts mid-run.
 pub(crate) fn sample(engine: u32, stats: &og_render::FrameStats) -> bool {
     PERF.with(|p| {
@@ -307,11 +321,12 @@ pub(crate) fn sample(engine: u32, stats: &og_render::FrameStats) -> bool {
         let Some(pf) = p.get_mut(&engine) else {
             return false;
         };
-        pf.open.sample = pf.isolate_passes
+        let sample = pf.isolate_passes
             && (!pf.sampled
                 || sampled_serial(stats)
                 || (stats.frame + 1).is_multiple_of(u64::from(SERIAL_EVERY)));
-        pf.open.sample
+        pf.rendered().sample = sample;
+        sample
     })
 }
 
@@ -349,6 +364,7 @@ pub fn set(engine: u32, on: bool, isolate_passes: bool) {
                     next: 0,
                     written: 0,
                     open: EMPTY,
+                    in_flight: None,
                     tick_start: 0.0,
                     shown: None,
                     // The first frame's interval runs from here: a first
@@ -450,7 +466,7 @@ pub(crate) fn stages(engine: u32, stages: &[og_render::PassTiming]) {
         let Some(pf) = p.get_mut(&engine) else {
             return;
         };
-        let row = &mut pf.open;
+        let row = pf.rendered();
         for stage in stages {
             let line = match stage.name.as_str() {
                 "wait for frame N-2" => WAIT,
@@ -473,8 +489,9 @@ pub(crate) fn held(engine: u32, compiling_ahead: bool, fades: u32) {
     }
     PERF.with(|p| {
         if let Some(pf) = p.borrow_mut().get_mut(&engine) {
-            pf.open.held = fades;
-            pf.open.compiling_ahead = compiling_ahead;
+            let row = pf.rendered();
+            row.held = fades;
+            row.compiling_ahead = compiling_ahead;
         }
     });
 }
@@ -504,7 +521,10 @@ pub(crate) fn frame(
             return;
         };
         let at = now();
-        let mut row = std::mem::replace(&mut pf.open, EMPTY);
+        let mut row = pf
+            .in_flight
+            .take()
+            .unwrap_or_else(|| std::mem::replace(&mut pf.open, EMPTY));
         pf.sampled |= row.sample;
         row.frame = stats.frame;
         row.serial = sampled_serial(stats);
