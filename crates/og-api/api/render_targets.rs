@@ -152,7 +152,7 @@ pub struct CameraView {
     pub active: bool,
 }
 
-/// A planar mirror: the main camera reflected in the entity's xy plane (its local +Z the mirror's facing side), drawn into target fitted to a width by height rect centred on the entity, as a mirrored og.CameraView. Give the mirror's mesh (an og.render.planeGeometry of the same size) a material that reads the target: an hdr target as emissiveMap with color black, or an ldr target as an unlit map. Nothing behind the glass is drawn; seen from behind, it draws nothing.
+/// A planar mirror: the main camera reflected in the entity's xy plane (its local +Z the mirror's facing side), drawn into target fitted to a width by height rect centred on the entity, as a mirrored og.CameraView. Give the mirror's mesh (an og.render.planeGeometry of the same size) a material that reads the target: an hdr target as emissiveMap with color black, or an ldr target as an unlit map. Nothing behind the glass is drawn; seen from behind, it draws nothing. It draws the scene a second time at the target's size: a target with as many pixels as the screen costs at least what the screen's own lit pass does (`gpu view-<n>` of `og run --perf`), so give it no more than the glass covers.
 #[og::component]
 pub struct Mirror {
     /// The target it draws into.

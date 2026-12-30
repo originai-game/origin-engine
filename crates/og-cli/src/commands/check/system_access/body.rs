@@ -364,7 +364,7 @@ impl<'a> Visit<'a> for BodyChecker<'a, '_> {
                             DETERMINISM_CODE,
                             call.span.start,
                             format!("system '{sys}' calls Math.random() which breaks simulation determinism"),
-                            "Use og.rng (seeded deterministic RNG) instead".into(),
+                            "Draw from world.resource(og.Rng) (seeded, in every snapshot) instead".into(),
                         );
                     } else if (obj.name == "Date" || obj.name == "performance")
                         && m.property.name == "now"
