@@ -4,7 +4,8 @@
 //! - [`HumanoidMap`]: which node of a skeleton is each of the 52 standard
 //!   humanoid bones ([`HUMAN_BONES`]), from imported roles, rest chains and the
 //!   common naming schemes ([`SCHEMES`]: Mixamo, VRM, Unity's humanoid,
-//!   Blender Rigify, Unreal's mannequin, plain Blender names, NVIDIA's SOMA) or written in
+//!   Blender Rigify, Unreal's mannequin, plain Blender names, NVIDIA's SOMA,
+//!   Tripo) or written in
 //!   a checked TS rig declaration ([`RigAsset`]), which can name the scheme and
 //!   override single bones.
 //! - [`retarget`]: a clip of the source rig rewritten for the target rig;
@@ -107,7 +108,9 @@ pub const HUMAN_BONES: [&str; HUMAN_BONE_COUNT] = [
 pub const HUMAN_BONE_COUNT: usize = 52;
 
 /// The naming schemes [`HumanoidMap::detect`] tries, in tie-break order.
-pub const SCHEMES: [&str; 7] = ["mixamo", "vrm", "unity", "rigify", "ue", "blender", "soma"];
+pub const SCHEMES: [&str; 8] = [
+    "mixamo", "vrm", "unity", "rigify", "ue", "blender", "soma", "tripo",
+];
 
 const HIPS: usize = 0;
 const SPINE: usize = 1;
@@ -516,6 +519,32 @@ fn classify(scheme: &str, name: &str) -> Option<usize> {
                     };
                     finger(&format!("{name}{k}"))?
                 }
+            };
+            bone_of(side, part)
+        }
+        "tripo" => {
+            // Tripo's rigs: Hip, Spine01, NeckTwist01, L_Thigh, L_ToeBase.
+            // Waist stands on the Hip, so the spine begins at Spine01.
+            let (side, rest) = match lower.split_at_checked(2) {
+                Some(("l_", r)) => (Side::Left, r),
+                Some(("r_", r)) => (Side::Right, r),
+                _ => (Side::Centre, lower.as_str()),
+            };
+            let part = match rest {
+                "hip" => Part::Hips,
+                "spine01" => Part::Spine,
+                "spine02" => Part::Chest,
+                "necktwist01" => Part::Neck,
+                "head" => Part::Head,
+                "clavicle" => Part::Shoulder,
+                "upperarm" => Part::UpperArm,
+                "forearm" => Part::LowerArm,
+                "hand" => Part::Hand,
+                "thigh" => Part::UpperLeg,
+                "calf" => Part::LowerLeg,
+                "foot" => Part::Foot,
+                "toebase" => Part::Toes,
+                r => finger(r)?,
             };
             bone_of(side, part)
         }

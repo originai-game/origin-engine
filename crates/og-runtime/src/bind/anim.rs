@@ -76,6 +76,8 @@ pub(crate) struct AnimAssets {
     rig_ids: BTreeMap<String, u64>,
     /// Store IDs, not handles: a rig's bundle may unload independently.
     skeleton_rigs: IdMap<u64, String>,
+    /// The source skeletons whose missing limbs were warned of.
+    limbs_warned: std::collections::HashSet<u64>,
     /// What og.anim.retarget answered per (clip, source, target, source rig,
     /// target rig, options), so asking again answers the same clip.
     retargeted: BTreeMap<(u64, u64, u64, u64, u64, og_anim::RetargetOptions), ClipInfo>,
@@ -1145,6 +1147,51 @@ fn foot_rig(
     Ok(rig)
 }
 
+/// Warns, once for each source, of the arm and leg joints a clip's own
+/// skeleton was not recognised to have and the character has: they keep
+/// still. A joint its rig sets to null is left out on purpose.
+fn warn_of_missing_limbs(
+    st: &mut crate::engine::State,
+    source: u64,
+    from: &HumanoidMap,
+    to: &HumanoidMap,
+) {
+    let limb = |bone: &str| {
+        [
+            "UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot",
+        ]
+        .iter()
+        .any(|part| bone.strip_prefix("left").or(bone.strip_prefix("right")) == Some(part))
+    };
+    let missing: Vec<&str> = og_anim::HUMAN_BONES
+        .into_iter()
+        .enumerate()
+        .filter(|&(b, bone)| {
+            limb(bone)
+                && from.nodes[b] == og_anim::NONE
+                && from.sources[b] != "custom"
+                && to.nodes[b] != og_anim::NONE
+        })
+        .map(|(_, bone)| bone)
+        .collect();
+    let assets = &mut st.anim_assets;
+    if missing.is_empty() || from.node("hips").is_none() || !assets.limbs_warned.insert(source) {
+        return;
+    }
+    let model = assets
+        .loaded
+        .iter()
+        .find(|(_, a)| a.skeleton == source)
+        .map_or("the clip's model", |(id, _)| id.trim_end_matches("#anim"));
+    let text = format!(
+        "og.anim: no {} recognised in the skeleton of '{model}', so its clips leave them still on another character; name them in a file.rig (bones: {{{}: '<node>'}}) and set it as that import's animation.rig",
+        missing.join(", "),
+        missing[0],
+    );
+    st.log
+        .push(json!({ "tick": og_ecs::last_tick(), "warning": true, "text": text }));
+}
+
 pub(crate) fn retarget(eng: &Engine, d: &RetargetDesc) -> Result<ClipInfo, String> {
     let sys = system(eng)?;
     let clip_h = d.clip;
@@ -1175,6 +1222,9 @@ pub(crate) fn retarget(eng: &Engine, d: &RetargetDesc) -> Result<ClipInfo, Strin
     let out = og_anim::retarget(&source, &source_map, &target, &target_map, &clip, &options)
         .map_err(|e| format!("og.anim.retarget: {}", e.reason()))?;
     let mut st = eng.state.borrow_mut();
+    if options.bones.is_empty() {
+        warn_of_missing_limbs(&mut st, source_h, &source_map, &target_map);
+    }
     let assets = &mut st.anim_assets;
     let solved = if out.legs > 0 {
         let key = (target_h, target_rig);

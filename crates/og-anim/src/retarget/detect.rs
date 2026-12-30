@@ -80,6 +80,10 @@ pub(super) fn infer(
     let mut choices: [Vec<u32>; HUMAN_BONE_COUNT] = std::array::from_fn(|_| Vec::new());
     let mut named_by = vec!["none"; s.nodes.len()];
     for (i, node) in s.nodes.iter().enumerate() {
+        // Tripo hangs the legs from a Pelvis under its Hip, the hips of others.
+        if primary.scheme == "tripo" && local_name(&node.name) == "Pelvis" {
+            continue;
+        }
         for m in &schemes {
             let Some(b) = m
                 .nodes
