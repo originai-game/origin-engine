@@ -563,7 +563,8 @@ fn standing(
     // camera can shade a probe in front of it. Parts share one placement.
     let draws = &scene.world.scatters;
     for (i, draw) in draws.iter().enumerate() {
-        let Some(inst) = draws[crate::ScatterDraw::placed_by(draws, i)].instances else {
+        let placed = &draws[crate::ScatterDraw::placed_by(draws, i)];
+        let Some(inst) = placed.instances.filter(|_| placed.scatter.traced) else {
             continue;
         };
         let (mesh, material) = scene.traced(draw.mesh, draw.material);
@@ -878,6 +879,11 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     assert!(matches!(near[1].source, Source::Terrain(..)));
     scene.world.terrains.clear();
 
+    // A set the probes are to pass by, all its parts.
+    scene.world.scatters[0].scatter.traced = false;
+    assert!(kept.update(&scene, &mut gi, (1, 1), &|_| false));
+    assert!(kept.all.is_empty());
+
     let bark = scene.add_standard_material(crate::StandardMaterial {
         color: Vec3::new(0.5, 0.25, 0.125),
         ..Default::default()
@@ -923,7 +929,8 @@ fn standing_hash(scene: &crate::RenderScene) -> u64 {
     );
     let draws = &scene.world.scatters;
     for (i, draw) in draws.iter().enumerate() {
-        let Some(inst) = draws[crate::ScatterDraw::placed_by(draws, i)].instances else {
+        let placed = &draws[crate::ScatterDraw::placed_by(draws, i)];
+        let Some(inst) = placed.instances.filter(|_| placed.scatter.traced) else {
             continue;
         };
         words.push((inst.set as u64) << 16 | u64::from(inst.kind));
