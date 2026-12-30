@@ -146,7 +146,7 @@ fn sample_layer(i: u32, p: vec3<f32>, n: vec3<f32>, lay: Lay, face: vec3<f32>, l
   if (!has_albedo && !has_normal) {
     // (0.35: the strength a layer has unless it says.)
     let fine = select(terrain.layers[i].detail.w / 0.35, 0.0, style_toon());
-    let g = layer_grain(i, mat, n, lay.n, footprint, fine);
+    let g = layer_grain(i, mat, n, lay, footprint, fine);
     s.albedo = vec4<f32>(g.tint, 1.0);
     s.normal = g.normal;
     return s;

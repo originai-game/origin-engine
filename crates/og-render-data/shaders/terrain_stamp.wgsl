@@ -156,9 +156,10 @@ fn stamp_ground(p: vec3<f32>, n_mesh: vec3<f32>) -> StampGround {
 // How a stamp lays the layers on its mesh: by the mesh's own normal,
 // whichever layers the blend picks (the ground's layer laid by the
 // ground's normal would be read from above onto a wall: one texel's
-// column streaked up the band).
-fn stamp_lay(n_mesh: vec3<f32>, under: f32, ground: f32) -> Lay {
-  return Lay(normalize(n_mesh), under, ground);
+// column streaked up the band). Past the band it is rock, but for the hill's own
+// surface (`laid`).
+fn stamp_lay(n_mesh: vec3<f32>, under: f32, ground: f32, laid: bool) -> Lay {
+  return Lay(normalize(n_mesh), under, ground, select(1.0 - ground, 0.0, laid));
 }
 
 // The share of the sky a stamp's fragment sees past the height field
@@ -222,7 +223,7 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
   let dpx = dpdxFine(p);
   let dpy = dpdyFine(p);
   let g = stamp_ground(p, normalize(in.normal));
-  var look = terrain_look(p, g.normal, g.pick, stamp_lay(in.normal, g.under, g.ground), g.normal, 0.0, dpx, dpy);
+  var look = terrain_look(p, g.normal, g.pick, stamp_lay(in.normal, g.under, g.ground, stamp.params.z < 0.0), g.normal, 0.0, dpx, dpy);
   look.albedo *= stamp_strata(g.local, in.tint, 1.0 - g.ground);
 //#hook stamp_aged_look
   // What grows on the ground stands only at the very foot: it fades out
