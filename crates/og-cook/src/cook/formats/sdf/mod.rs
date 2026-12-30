@@ -53,6 +53,7 @@ const AS_IT_IS: &str =
 const SHAPE: &str = "fn shape(p: vec3f) -> f32";
 const PAINT: &str = "fn paint(p: vec3f, n: vec3f) -> Paint";
 const OVER: &str = "fn paint(p: vec3f, n: vec3f, under: Layer) -> Layer";
+const OVER_TWO: &str = "fn paint(p: vec3f, n: vec3f, under: Layer, beneath: Layer) -> Layer";
 const TEXTURE: &str = "fn texture_at(p: vec3f) -> vec3f";
 
 struct Functions {
@@ -60,6 +61,8 @@ struct Functions {
     paint: Option<Program>,
     /// `paint` over the material's own maps.
     over: Option<Program>,
+    /// Whether `over` takes a second material's too.
+    two: bool,
     texture: Option<Program>,
 }
 
@@ -93,7 +96,9 @@ impl Functions {
                 .program(name, whole, takes, gives)
                 .map_err(|e| format!("code: {e}"))
         };
+        let two = source.takes("paint") == Some(4);
         Ok(Self {
+            two,
             shape: of("shape", SHAPE, &["vec3f"], "f32")?,
             paint: (source.takes("paint") == Some(2))
                 .then(|| of("paint", PAINT, &["vec3f", "vec3f"], "Paint"))
@@ -101,7 +106,14 @@ impl Functions {
             over: source
                 .takes("paint")
                 .filter(|n| *n != 2)
-                .map(|_| of("paint", OVER, &["vec3f", "vec3f", "Layer"], "Layer"))
+                .map(|_| {
+                    let takes = ["vec3f", "vec3f", "Layer", "Layer"];
+                    if two {
+                        of("paint", OVER_TWO, &takes, "Layer")
+                    } else {
+                        of("paint", OVER, &takes[..3], "Layer")
+                    }
+                })
                 .transpose()?,
             texture: source
                 .takes("texture_at")
@@ -212,10 +224,10 @@ pub(crate) fn mesh(d: &SdfGeometry, detail: f64) -> Result<Mesh, String> {
     make(d, detail, None).map(|m| m.mesh)
 }
 
-/// The shape as it asks to be, its maps made over those `under` them and left
-/// out without it: they take most of the time, and a triangle budget's search
-/// only counts.
-pub(crate) fn make(d: &SdfGeometry, detail: f64, under: Option<&Under>) -> Result<Made, String> {
+/// The shape as it asks to be, its maps made over its material's and those of
+/// the one `beneath`, and left out without them: they take most of the time,
+/// and a triangle budget's search only counts.
+pub(crate) fn make(d: &SdfGeometry, detail: f64, under: Option<&[Under]>) -> Result<Made, String> {
     let texels = d.texels.unwrap_or(0);
     let (low, high) = (DVec3::from(d.min), DVec3::from(d.max));
     if !(low.is_finite() && high.is_finite() && low.cmplt(high).all()) {
@@ -227,12 +239,17 @@ pub(crate) fn make(d: &SdfGeometry, detail: f64, under: Option<&Under>) -> Resul
         return Err("cell must be above 0".into());
     }
     let error = d.error.unwrap_or(cell * 0.25);
-    let mapped = under.is_some_and(Under::mapped);
+    let mapped = under.is_some_and(|u| u.iter().any(Under::mapped));
     let functions = Functions::new(&d.code, mapped)?;
     if functions.over.is_some() && texels == 0 {
         return Err(
             "a `paint` that takes the material's Layer needs `texels`, the maps it makes".into(),
         );
+    }
+    if functions.two != d.beneath.is_some() {
+        return Err(format!(
+            "`beneath` names the material that `{OVER_TWO}` takes: write both or neither"
+        ));
     }
     if functions.paint.is_some() && mapped {
         return Err(format!(
@@ -618,6 +635,7 @@ fn shape(p: vec3f) -> f32 {
             cell: Some(0.05),
             error: Some(0.004),
             texels,
+            beneath: None,
             uv_repeat: None,
         };
         let cube = make(&d("fn shape(p: vec3f) -> f32 { return sd_box(turn_y(p, 0.4), vec3f(0.6, 0.4, 0.5), 0.0); }", None), 1.0, None)
@@ -649,6 +667,7 @@ fn texture_at(p: vec3f) -> vec3f { return p + vec3f(0.0, 5.0 * floor(p.y * 3.0 +
             cell: Some(0.05),
             error: None,
             texels: None,
+            beneath: None,
             uv_repeat: None,
         };
         let mesh = make(&d, 1.0, None).unwrap().mesh;
@@ -680,6 +699,7 @@ fn texture_at(p: vec3f) -> vec3f { return turn_y(p + vec3f(0.13, 0.05, 0.31), 1.
             cell: Some(0.05),
             error: Some(0.001),
             texels,
+            beneath: None,
             uv_repeat: None,
         };
         let side = 32u32;
@@ -704,6 +724,7 @@ fn texture_at(p: vec3f) -> vec3f { return turn_y(p + vec3f(0.13, 0.05, 0.31), 1.
             occlusion: None,
             roughness: 0.6,
             metalness: 0.0,
+            tint: Vec3::ONE,
             repeat: REPEAT,
             alpha: false,
         };
@@ -723,7 +744,7 @@ fn texture_at(p: vec3f) -> vec3f { return turn_y(p + vec3f(0.13, 0.05, 0.31), 1.
             data
         };
         let plain = laid(make(&d(None), 1.0, None).unwrap().mesh);
-        let made = make(&d(Some(512)), 1.0, Some(&under)).unwrap();
+        let made = make(&d(Some(512)), 1.0, Some(std::slice::from_ref(&under))).unwrap();
         let (own, maps) = (laid(made.mesh), made.maps.unwrap());
         // The normal a map's texel gives at a corner, as the renderer reads it.
         let bent = |v: &og_render_data::Vertex, m: Vec3| {
@@ -779,6 +800,59 @@ fn texture_at(p: vec3f) -> vec3f { return turn_y(p + vec3f(0.13, 0.05, 0.31), 1.
         assert!(seen > 8, "{seen} places");
     }
 
+    /// `paint` gets the part's material third and the one `beneath` fourth,
+    /// each with its own colour and finish.
+    #[test]
+    fn lays_two_materials() {
+        let d = |paint: &str, beneath: bool| SdfGeometry {
+            code: format!("fn shape(p: vec3f) -> f32 {{ return sd_sphere(p, 0.7); }}\n{paint}"),
+            min: [-1.0; 3],
+            max: [1.0; 3],
+            cell: Some(0.05),
+            error: None,
+            texels: Some(256),
+            beneath: beneath.then(|| "steel".into()),
+            uv_repeat: None,
+        };
+        let of = |tint: Vec3, roughness: f32, metalness: f32| Under {
+            color: Some(texture_image(4, &|_| [255; 4])),
+            normal: None,
+            normal_scale: 1.0,
+            finish: None,
+            occlusion: None,
+            roughness,
+            metalness,
+            tint,
+            repeat: Vec2::ONE,
+            alpha: false,
+        };
+        let both = [of(Vec3::X, 0.8, 0.0), of(Vec3::Z, 0.2, 1.0)];
+        let split = "fn paint(p: vec3f, n: vec3f, under: Layer, beneath: Layer) -> Layer { return mix_layer(under, beneath, step(0.0, p.y)); }";
+        let made = make(&d(split, true), 1.0, Some(&both)).unwrap();
+        let maps = made.maps.unwrap();
+        for t in made.mesh.indices.as_chunks::<3>().0 {
+            let mean =
+                |of: &dyn Fn(usize) -> Vec3| t.iter().map(|&i| of(i as usize)).sum::<Vec3>() / 3.0;
+            let y = mean(&|i| Vec3::from(made.mesh.positions[i])).y;
+            if y.abs() < 0.1 {
+                continue;
+            }
+            let uv = mean(&|i| Vec2::from(made.mesh.uvs[i]).extend(0.0)) * maps.side as f32;
+            let k = (uv.y as usize * maps.side as usize + uv.x as usize) * 4;
+            let (color, finish) = if y < 0.0 {
+                ([255, 0, 0], [204, 0])
+            } else {
+                ([0, 0, 255], [51, 255])
+            };
+            assert_eq!(maps.color[k..k + 3], color, "{y}");
+            assert_eq!(maps.orm[k + 1..k + 3], finish, "{y}");
+        }
+        for (paint, beneath) in [(split, false), ("", true)] {
+            let e = make(&d(paint, beneath), 1.0, Some(&both)).err().unwrap();
+            assert!(e.contains("beneath"), "{e}");
+        }
+    }
+
     fn texture_image(
         side: u32,
         of: &dyn Fn(Vec2) -> [u8; 4],
@@ -806,10 +880,11 @@ fn paint(p: vec3f, n: vec3f) -> Paint { return Paint(abs(n), edge_at(p, n, 0.05)
             cell: Some(0.05),
             error: None,
             texels: Some(256),
+            beneath: None,
             uv_repeat: None,
         };
         let under = Under::of(None, &[], Vec2::ONE, &|_| Err("no map".into())).unwrap();
-        let made = || make(&d, 1.0, Some(&under)).unwrap();
+        let made = || make(&d, 1.0, Some(std::slice::from_ref(&under))).unwrap();
         let (a, b) = (made(), made());
         assert_eq!(a.mesh.bits(), b.mesh.bits());
         assert_eq!(a.maps, b.maps);

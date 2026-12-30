@@ -22,6 +22,9 @@ pub(crate) struct Under {
     pub occlusion: Option<Image>,
     pub roughness: f32,
     pub metalness: f32,
+    /// Times the colour; white for the material the part draws with, whose
+    /// own colour the renderer multiplies in.
+    pub tint: Vec3,
     /// Repeats a metre.
     pub repeat: Vec2,
     /// Whether the colour's alpha counts.
@@ -57,6 +60,7 @@ impl Under {
         };
         let number = |v: &serde_json::Value, unset: f64| v.as_f64().unwrap_or(unset) as f32;
         let out = Self {
+            tint: Vec3::ONE,
             color: map(&pbr["baseColorTexture"])?,
             normal: map(&m["normalTexture"])?,
             normal_scale: number(&m["normalTexture"]["scale"], 1.0),
@@ -135,7 +139,7 @@ impl Under {
                     .map_or([1.0; 4], |image| sample(image, uv, srgb))
             };
             let [r, g, b, a] = read_of(&self.color, true);
-            color += s * Vec3::new(r, g, b);
+            color += s * Vec3::new(r, g, b) * self.tint;
             alpha += s * a;
             let [_, rough, metal, _] = read_of(&self.finish, false);
             let [open, ..] = read_of(&self.occlusion, false);
