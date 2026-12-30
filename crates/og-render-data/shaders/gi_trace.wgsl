@@ -46,6 +46,8 @@ struct GiParams {
 var<private> gi_slice: u32;
 // Tells the ray a thread casts from any other: whether a leaf stops it.
 var<private> gi_ray: u32;
+// Whether the ray passes every leaf: what it measures is how far walls are.
+var<private> gi_walls: bool = false;
 
 const GI_MISS: f32 = 1.0e9;
 // Shared TLAS + BLAS traversal stack (`TLAS_MAX_DEPTH + BLAS_MAX_DEPTH = 20 + 20 = 40`).
@@ -114,6 +116,7 @@ fn gi_color(at: u32) -> vec3f {
 // Whether triangle `at` stops this ray, of those that meet it the share
 // `stops` (gi_scene.rs): a leaf card is mostly gaps.
 fn gi_stops(at: u32, stops: f32) -> bool {
+  if (gi_walls) { return stops >= 1.0; }
   return stops >= 1.0 || f32(pcg(at ^ gi_ray) & 0xffffffu) * (1.0 / 16777216.0) < stops;
 }
 
@@ -485,6 +488,13 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, t: f32, record: u32, color
   return diffuse * gi_params[gi_slice].trace.z + emissive;
 }
 
+// The normal of the face `hit` met in the world: by the inverse transform's
+// transpose.
+fn gi_face(hit: GiHit) -> vec3<f32> {
+  let rec = hit.record;
+  return normalize(gi_bvh[rec].xyz * hit.normal.x + gi_bvh[rec + 1u].xyz * hit.normal.y + gi_bvh[rec + 2u].xyz * hit.normal.z);
+}
+
 // 2D coherent dispatch: id.x = probe index `k`, id.y = ray direction `ray`.
 // Every thread in a 64-wide workgroup traces the identical direction `d`
 // across 64 neighbouring probes for coherent BVH traversal and cache hits.
@@ -514,8 +524,7 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
   var out = vec4<f32>(gi_sky(d), GI_MISS);
   if (hit.record != 0u) {
     let rec = hit.record;
-    // The face normal in the world: the inverse transform's transpose.
-    var n = normalize(gi_bvh[rec].xyz * hit.normal.x + gi_bvh[rec + 1u].xyz * hit.normal.y + gi_bvh[rec + 2u].xyz * hit.normal.z);
+    var n = gi_face(hit);
     let back = dot(n, d) > 0.0;
     if (back && gi_bvh[rec + 3u].y > 0.0) { n = -n; }
     if (back && gi_bvh[rec + 3u].y < 0.0) {
@@ -529,6 +538,16 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
       let seed = pcg(linear_id ^ pcg(gi_params[gi_slice].misc.x * 9781u));
       out = vec4<f32>(gi_shade(o + d * hit.t, n, d, hit.t, rec, gi_hit_color(hit), seed), hit.t);
     }
+  }
+  // A crown between a probe and a wall filters its light, which this ray
+  // brought, and hides none of the wall: measured to the leaves, no probe
+  // round a tree saw the wall behind it, and it was drawn black.
+  let range = gi_params[gi_slice].blend.x;
+  if (hit.record != 0u && hit.t < range && abs(gi_bvh[hit.record + 3u].y) < 1.0) {
+    gi_walls = true;
+    let wall = gi_trace(o, d, range, false);
+    let inside = wall.record != 0u && gi_bvh[wall.record + 3u].y < 0.0 && dot(gi_face(wall), d) > 0.0;
+    out.w = select(range, select(wall.t, -wall.t, inside), wall.record != 0u);
   }
   if (ray >= GI_FIXED_RAYS && out.w >= 0.0) {
     out += vec4f(gi_glows(o, d, pcg((k * rays + ray) ^ pcg(gi_params[gi_slice].misc.x * 6271u))), 0.0);
