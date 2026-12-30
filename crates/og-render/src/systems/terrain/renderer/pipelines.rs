@@ -54,8 +54,8 @@ impl TerrainRenderer {
             count: None,
         };
         // The normals, the control map and the two packed layer arrays;
-        // then the far albedo (`far.rs`), which its bake writes and so
-        // binds the rest without it.
+        // then the far albedo (`far.rs`), which its bake writes, and the
+        // rock's detail, too fine for it: it binds the rest without them.
         let ground = [
             uniform(0, false),
             uniform(1, true),
@@ -70,6 +70,16 @@ impl TerrainRenderer {
         ];
         let mut entries = ground.to_vec();
         entries.push(tex(10));
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: 11,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("terrain"),
             entries: &entries,
@@ -232,6 +242,7 @@ impl TerrainRenderer {
             vertex_storage: p.vertex_storage,
             layer_sampler,
             map_sampler,
+            rock_detail: super::rock_detail::rock_detail(device, queue),
             white_array,
             indices: None,
             scene: 0,

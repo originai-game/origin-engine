@@ -519,6 +519,10 @@ impl TerrainRenderer {
                     binding: 10,
                     resource: wgpu::BindingResource::TextureView(&far.view),
                 });
+                all.push(wgpu::BindGroupEntry {
+                    binding: 11,
+                    resource: wgpu::BindingResource::TextureView(&self.rock_detail),
+                });
                 let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("terrain"),
                     layout: &self.layout,

@@ -510,12 +510,12 @@ pub struct TerrainLayerDesc {
     #[og::min(0)]
     #[og::max(4)]
     pub normalStrength: f32,
-    /// Close to the camera its normal map is read again this many times finer and the two reads' slopes added, so the ground keeps grain where one repeat spans metres (a detail normal; its mips flatten it with distance, it is not read past 64 of its repeats, nor below high terrainQuality). A layer without a normal map has none. 0 or 1: none.
+    /// Close to the camera its normal map is read again this many times finer and the two reads' slopes added, so the ground keeps grain where one repeat spans metres (a detail normal; its mips flatten it with distance, it is not read past 64 of its repeats, nor below high terrainQuality). A layer without textures takes the engine's own grain and pits of rock on its steep faces, repeated this many times in one `tile`, so the finest are some 3 mm at the default `tile`; a layer with an albedo alone has none. 0 or 1: none.
     #[og::default(6)]
     #[og::min(0)]
     #[og::max(64)]
     pub detail: f32,
-    /// How strongly the detail read bends the surface. 0: not read.
+    /// How strongly the detail read bends the surface, and, on a layer without textures, darkens and lightens it. 0: not read.
     #[og::default(0.35)]
     #[og::min(0)]
     #[og::max(4)]
