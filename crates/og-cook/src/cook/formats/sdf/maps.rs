@@ -3,7 +3,8 @@
 //! its occlusion from how near the rest of the shape is. The mesh may so be
 //! far coarser than what it shows.
 
-use super::{Field, Functions, Made, faces, painted};
+use super::under::{self, LAYER, Under};
+use super::{Field, Functions, Made, faces, painted, spread};
 use glam::{DVec2, Vec2, Vec3};
 use og_core::color::linear_to_srgb8;
 use og_shape::generators::{Mesh, creature::Maps};
@@ -14,9 +15,12 @@ const PADDING: u32 = 4;
 /// Directions a texel looks for what shades it, and steps along each.
 const LOOKS: usize = 8;
 const STEPS: [f32; 3] = [0.15, 0.45, 1.0];
+/// Texels painted over a material at once: what one holds is not small.
+const AT_ONCE: usize = 1 << 18;
 
 pub(super) fn paint(
     functions: &Functions,
+    under: &Under,
     points: Vec<Vec3>,
     triangles: Vec<[u32; 3]>,
     side: u32,
@@ -125,26 +129,68 @@ pub(super) fn paint(
         normal: [128, 128, 255, 255].repeat(n * n),
         orm: vec![255; n * n * 4],
     };
-    for (i, &k) in filled.iter().enumerate() {
+    // Writes a texel's normal in its triangle's tangent frame; gives the
+    // texel's place in the images.
+    let face_to = |maps: &mut Maps, i: usize, m: Vec3| -> usize {
+        let k = filled[i];
         let tangent = mixed(k, &|v| Vec3::from_slice(&v.tangent[..3]));
         let hand = data.vertices[corners[owner[k] as usize][0]].tangent[3];
         let up = flat[i];
         let along = (tangent - up * up.dot(tangent)).normalize_or(up.any_orthonormal_vector());
         let across = up.cross(along) * hand;
-        let m = normal[i];
         let local = Vec3::new(m.dot(along), m.dot(across), m.dot(up).max(0.02)).normalize();
         let to = ((n - 1 - k / n) * n + k % n) * 4;
         for (a, x) in local.to_array().into_iter().enumerate() {
             maps.normal[to + a] = (x * 127.5 + 127.5).round() as u8;
         }
-        maps.orm[to] = (occlusion[i] * 255.0).round() as u8;
-        if let Some(look) = &look {
-            let l = look[i];
-            for a in 0..3 {
-                maps.color[to + a] = linear_to_srgb8(l[a]);
+        to
+    };
+    let byte = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+    if let Some(over) = &functions.over {
+        let under = under.shrunk(texel);
+        for from in (0..filled.len()).step_by(AT_ONCE) {
+            let count = AT_ONCE.min(filled.len() - from);
+            let reads = under::reads(functions.texture.as_ref(), &place[from..from + count])?;
+            let given = |i: usize| under.at(&reads[i], normal[from + i], flat[from + i]);
+            let layers = spread::<{ 6 + LAYER }, LAYER>(over, count, |i| {
+                let mut row = [0.0; 6 + LAYER];
+                row[..3].copy_from_slice(&place[from + i].to_array());
+                row[3..6].copy_from_slice(&normal[from + i].to_array());
+                row[6..].copy_from_slice(&given(i).0);
+                row
+            })
+            .map_err(|e| format!("`paint`: {e}"))?;
+            for (i, l) in layers.iter().enumerate() {
+                let at = from + i;
+                if l.iter().any(|x| !x.is_finite()) {
+                    let p = place[at];
+                    return Err(format!("`paint` is not a number at {p}"));
+                }
+                let m = Vec3::from_slice(&l[5..8]).normalize_or(normal[at]);
+                let to = face_to(&mut maps, at, m);
+                for a in 0..3 {
+                    maps.color[to + a] = linear_to_srgb8(l[a]);
+                }
+                if under.alpha {
+                    maps.color[to + 3] = byte(given(i).1);
+                }
+                maps.orm[to] = byte(occlusion[at] * l[8].clamp(0.0, 1.0));
+                maps.orm[to + 1] = byte(l[3]);
+                maps.orm[to + 2] = byte(l[4]);
             }
-            maps.orm[to + 1] = (l[3] * 255.0).round() as u8;
-            maps.orm[to + 2] = (l[4] * 255.0).round() as u8;
+        }
+    } else {
+        for i in 0..filled.len() {
+            let to = face_to(&mut maps, i, normal[i]);
+            maps.orm[to] = byte(occlusion[i]);
+            if let Some(look) = &look {
+                let l = look[i];
+                for a in 0..3 {
+                    maps.color[to + a] = linear_to_srgb8(l[a]);
+                }
+                maps.orm[to + 1] = byte(l[3]);
+                maps.orm[to + 2] = byte(l[4]);
+            }
         }
     }
     let full: Vec<bool> = owner.iter().map(|&o| o != u32::MAX).collect();

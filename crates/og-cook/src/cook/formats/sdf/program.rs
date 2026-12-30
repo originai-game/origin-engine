@@ -191,8 +191,10 @@ impl Source {
             .map(|(h, _)| h)
     }
 
-    pub fn has(&self, name: &str) -> bool {
-        self.function(name).is_some()
+    /// How many arguments the function `name` takes, when there is one.
+    pub fn takes(&self, name: &str) -> Option<usize> {
+        self.function(name)
+            .map(|h| self.module.functions[h].arguments.len())
     }
 
     /// `name` ready to run, when it takes and gives as many numbers as the

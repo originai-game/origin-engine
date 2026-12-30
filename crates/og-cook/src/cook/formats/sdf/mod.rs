@@ -7,11 +7,13 @@ mod lanes;
 mod maps;
 mod net;
 mod program;
+mod under;
 
 use crate::cook::source_schemas::world::geometry::SdfGeometry;
 use glam::{DVec3, Vec2, Vec3};
 use og_shape::generators::{Mesh, creature::Maps};
 use program::{LANES, Program, Source};
+pub(crate) use under::Under;
 
 /// Cells along a box's longest side where none are asked for.
 const CELLS: f64 = 160.0;
@@ -32,25 +34,55 @@ fn hollow_at(p: vec3<f32>, n: vec3<f32>, width: f32) -> f32 {
   return saturate(1.0 - shape(p + n * width) / width);
 }
 ";
+/// What a `paint` over the material's own maps takes and gives, and one laid
+/// over another; the maps as they are when the code has no `paint`.
+const LAYERS: &str = "
+struct Layer {
+  color: vec3<f32>,
+  roughness: f32,
+  metalness: f32,
+  normal: vec3<f32>,
+  occlusion: f32,
+}
+fn mix_layer(a: Layer, b: Layer, t: f32) -> Layer {
+  return Layer(mix(a.color, b.color, t), mix(a.roughness, b.roughness, t), mix(a.metalness, b.metalness, t), mix(a.normal, b.normal, t), mix(a.occlusion, b.occlusion, t));
+}
+";
+const AS_IT_IS: &str =
+    "fn paint(p: vec3<f32>, n: vec3<f32>, under: Layer) -> Layer { return under; }\n";
 const SHAPE: &str = "fn shape(p: vec3f) -> f32";
 const PAINT: &str = "fn paint(p: vec3f, n: vec3f) -> Paint";
+const OVER: &str = "fn paint(p: vec3f, n: vec3f, under: Layer) -> Layer";
 const TEXTURE: &str = "fn texture_at(p: vec3f) -> vec3f";
 
 struct Functions {
     shape: Program,
     paint: Option<Program>,
+    /// `paint` over the material's own maps.
+    over: Option<Program>,
     texture: Option<Program>,
 }
 
 impl Functions {
-    fn new(code: &str) -> Result<Self, String> {
+    /// `mapped`: the maps it makes begin as the material's own.
+    fn new(code: &str, mapped: bool) -> Result<Self, String> {
         // The library calls `shape`, so its absence is said first.
         let bare: String = code.split_whitespace().collect();
         if !bare.contains("fnshape(") {
             return Err(format!("code has no `{SHAPE}`"));
         }
+        // Only for code that works on layers: other code may use the names.
+        let paints = bare.contains("fnpaint(");
+        let layers = if mapped && !paints {
+            [LAYERS, AS_IT_IS].concat()
+        } else if code.contains("Layer") && !bare.contains("structLayer{") {
+            LAYERS.into()
+        } else {
+            String::new()
+        };
         let library = [
             TYPES,
+            &layers,
             og_render_data::LIBRARY_WGSL,
             og_render_data::SHAPES_WGSL,
         ]
@@ -63,13 +95,17 @@ impl Functions {
         };
         Ok(Self {
             shape: of("shape", SHAPE, &["vec3f"], "f32")?,
-            paint: source
-                .has("paint")
+            paint: (source.takes("paint") == Some(2))
                 .then(|| of("paint", PAINT, &["vec3f", "vec3f"], "Paint"))
                 .transpose()?,
+            over: source
+                .takes("paint")
+                .filter(|n| *n != 2)
+                .map(|_| of("paint", OVER, &["vec3f", "vec3f", "Layer"], "Layer"))
+                .transpose()?,
             texture: source
-                .has("texture_at")
-                .then(|| of("texture_at", TEXTURE, &["vec3f"], "vec3f"))
+                .takes("texture_at")
+                .map(|_| of("texture_at", TEXTURE, &["vec3f"], "vec3f"))
                 .transpose()?,
         })
     }
@@ -173,12 +209,13 @@ pub(crate) fn mesh(d: &SdfGeometry, detail: f64) -> Result<Mesh, String> {
     if d.texels.is_some_and(|t| t > 0) {
         return Err("only an `sdfGeometry` that is a part's whole geometry paints maps: leave out texels here".into());
     }
-    make(d, detail, false).map(|m| m.mesh)
+    make(d, detail, None).map(|m| m.mesh)
 }
 
-/// The shape as it asks to be, its maps left out unless `mapped`: they take
-/// most of the time, and a triangle budget's search only counts.
-pub(crate) fn make(d: &SdfGeometry, detail: f64, mapped: bool) -> Result<Made, String> {
+/// The shape as it asks to be, its maps made over those `under` them and left
+/// out without it: they take most of the time, and a triangle budget's search
+/// only counts.
+pub(crate) fn make(d: &SdfGeometry, detail: f64, under: Option<&Under>) -> Result<Made, String> {
     let texels = d.texels.unwrap_or(0);
     let (low, high) = (DVec3::from(d.min), DVec3::from(d.max));
     if !(low.is_finite() && high.is_finite() && low.cmplt(high).all()) {
@@ -190,7 +227,18 @@ pub(crate) fn make(d: &SdfGeometry, detail: f64, mapped: bool) -> Result<Made, S
         return Err("cell must be above 0".into());
     }
     let error = d.error.unwrap_or(cell * 0.25);
-    let functions = Functions::new(&d.code)?;
+    let mapped = under.is_some_and(Under::mapped);
+    let functions = Functions::new(&d.code, mapped)?;
+    if functions.over.is_some() && texels == 0 {
+        return Err(
+            "a `paint` that takes the material's Layer needs `texels`, the maps it makes".into(),
+        );
+    }
+    if functions.paint.is_some() && mapped {
+        return Err(format!(
+            "its material has maps, which `paint` works on as its third argument: write `{OVER}`"
+        ));
+    }
     let field = Field(&functions.shape);
     let net = net::net(&field, low, high, cell)?;
     let colors = match &functions.paint {
@@ -209,10 +257,11 @@ pub(crate) fn make(d: &SdfGeometry, detail: f64, mapped: bool) -> Result<Made, S
         error as f32,
         detail,
     )?;
-    if mapped && texels > 0 {
-        maps::paint(&functions, points, triangles, texels, cell)
-    } else {
-        bare(&functions, &points, &triangles, cell).map(|mesh| Made { mesh, maps: None })
+    match under {
+        Some(under) if texels > 0 => {
+            maps::paint(&functions, under, points, triangles, texels, cell)
+        }
+        _ => bare(&functions, &points, &triangles, cell).map(|mesh| Made { mesh, maps: None }),
     }
 }
 
@@ -435,7 +484,7 @@ mod tests {
     use super::*;
 
     fn run(code: &str, points: &[Vec3]) -> Vec<f32> {
-        let f = Functions::new(code).unwrap();
+        let f = Functions::new(code, false).unwrap();
         Field(&f.shape).at(points).unwrap()
     }
 
@@ -526,7 +575,7 @@ fn shape(p: vec3f) -> f32 {
     /// A mistake names its line of the author's text, or what is missing.
     #[test]
     fn says_what_is_wrong() {
-        let of = |code: &str| Functions::new(code).err().unwrap();
+        let of = |code: &str| Functions::new(code, false).err().unwrap();
         assert!(
             of("fn form(p: vec3f) -> f32 { return 1.0; }").contains("fn shape(p: vec3f) -> f32")
         );
@@ -540,6 +589,7 @@ fn shape(p: vec3f) -> f32 {
         assert!(e.contains("not closed"), "{e}");
         let f = Functions::new(
             "fn shape(p: vec3f) -> f32 { var x = 1.0; while (x > 0.0) { x += 1.0; } return x; }",
+            false,
         )
         .unwrap();
         assert!(
@@ -548,7 +598,7 @@ fn shape(p: vec3f) -> f32 {
                 .unwrap_err()
                 .contains("loop")
         );
-        let f = Functions::new("fn shape(p: vec3f) -> f32 { return sqrt(p.x); }").unwrap();
+        let f = Functions::new("fn shape(p: vec3f) -> f32 { return sqrt(p.x); }", false).unwrap();
         assert!(
             Field(&f.shape)
                 .at(&[Vec3::ONE, Vec3::NEG_ONE])
@@ -570,12 +620,12 @@ fn shape(p: vec3f) -> f32 {
             texels,
             uv_repeat: None,
         };
-        let cube = make(&d("fn shape(p: vec3f) -> f32 { return sd_box(turn_y(p, 0.4), vec3f(0.6, 0.4, 0.5), 0.0); }", None), 1.0, false)
+        let cube = make(&d("fn shape(p: vec3f) -> f32 { return sd_box(turn_y(p, 0.4), vec3f(0.6, 0.4, 0.5), 0.0); }", None), 1.0, None)
             .unwrap()
             .mesh;
         assert!((cube.volume() - 0.96).abs() < 0.002, "{}", cube.volume());
         assert!(cube.triangle_count() < 100, "{}", cube.triangle_count());
-        let ball = make(&d("fn shape(p: vec3f) -> f32 { return cut(sd_sphere(p, 0.8), sd_sphere(p, 0.5), 0.0); }", None), 1.0, false)
+        let ball = make(&d("fn shape(p: vec3f) -> f32 { return cut(sd_sphere(p, 0.8), sd_sphere(p, 0.5), 0.0); }", None), 1.0, None)
             .unwrap()
             .mesh;
         for t in ball.indices.as_chunks::<3>().0 {
@@ -601,7 +651,7 @@ fn texture_at(p: vec3f) -> vec3f { return p + vec3f(0.0, 5.0 * floor(p.y * 3.0 +
             texels: None,
             uv_repeat: None,
         };
-        let mesh = make(&d, 1.0, false).unwrap().mesh;
+        let mesh = make(&d, 1.0, None).unwrap().mesh;
         for t in mesh.indices.as_chunks::<3>().0 {
             let p = t.map(|i| Vec3::from(mesh.positions[i as usize]));
             let uv = t.map(|i| Vec2::from(mesh.uvs[i as usize]));
@@ -612,6 +662,134 @@ fn texture_at(p: vec3f) -> vec3f { return p + vec3f(0.0, 5.0 * floor(p.y * 3.0 +
                     "{p:?} {uv:?}"
                 );
             }
+        }
+    }
+
+    /// A material's maps lie in the maps a shape makes as they lie on the
+    /// shape without `texels`: at each place the same colour and the same
+    /// normal, turned and moved as `texture_at` says.
+    #[test]
+    fn lays_the_material_under() {
+        const REPEAT: Vec2 = Vec2::new(1.25, 0.8);
+        let code = "fn shape(p: vec3f) -> f32 { return sd_box(p, vec3f(0.6, 0.4, 0.5), 0.0); }
+fn texture_at(p: vec3f) -> vec3f { return turn_y(p + vec3f(0.13, 0.05, 0.31), 1.5707963); }";
+        let d = |texels| SdfGeometry {
+            code: code.into(),
+            min: [-0.7; 3],
+            max: [0.7; 3],
+            cell: Some(0.05),
+            error: Some(0.001),
+            texels,
+            uv_repeat: None,
+        };
+        let side = 32u32;
+        // Smooth over the repeat, and unlike itself mirrored or turned.
+        let wave = |uv: Vec2| {
+            let a = uv * std::f32::consts::TAU;
+            [0.5 + 0.4 * a.x.sin(), 0.5 + 0.4 * (a.y + 0.6).sin(), 0.3]
+        };
+        let image = |of: &dyn Fn(Vec2) -> [u8; 4]| texture_image(side, of);
+        let tilt = Vec3::new(0.48, 0.36, 0.8);
+        let under = Under {
+            color: Some(image(&|uv| {
+                let c = wave(uv).map(og_core::color::linear_to_srgb8);
+                [c[0], c[1], c[2], 255]
+            })),
+            normal: Some(image(&|_| {
+                let c = (tilt * 127.5 + 127.5).round();
+                [c.x as u8, c.y as u8, c.z as u8, 255]
+            })),
+            normal_scale: 1.0,
+            finish: None,
+            occlusion: None,
+            roughness: 0.6,
+            metalness: 0.0,
+            repeat: REPEAT,
+            alpha: false,
+        };
+        let laid = |mesh: Mesh| {
+            let mut data = og_render_data::MeshData {
+                vertices: (0..mesh.positions.len())
+                    .map(|i| og_render_data::Vertex {
+                        position: mesh.positions[i],
+                        normal: mesh.normals[i],
+                        uv: mesh.uvs[i],
+                        ..Default::default()
+                    })
+                    .collect(),
+                indices: mesh.indices,
+            };
+            data.generate_tangents();
+            data
+        };
+        let plain = laid(make(&d(None), 1.0, None).unwrap().mesh);
+        let made = make(&d(Some(512)), 1.0, Some(&under)).unwrap();
+        let (own, maps) = (laid(made.mesh), made.maps.unwrap());
+        // The normal a map's texel gives at a corner, as the renderer reads it.
+        let bent = |v: &og_render_data::Vertex, m: Vec3| {
+            let (n, t) = (Vec3::from(v.normal), Vec3::from_slice(&v.tangent[..3]));
+            (t * m.x + n.cross(t) * v.tangent[3] * m.y + n * m.z).normalize()
+        };
+        let mut seen = 0;
+        for t in own.indices.as_chunks::<3>().0 {
+            let v = t.map(|i| own.vertices[i as usize]);
+            let mean =
+                |of: fn(&og_render_data::Vertex) -> Vec3| v.iter().map(of).sum::<Vec3>() / 3.0;
+            let p = mean(|v| v.position.into());
+            let uv = mean(|v| Vec2::from(v.uv).extend(0.0)) * maps.side as f32;
+            let k = (uv.y as usize * maps.side as usize + uv.x as usize) * 4;
+            // The same place on the mesh that wears the tiled material.
+            let on = plain.indices.as_chunks::<3>().0.iter().find_map(|t| {
+                let v = t.map(|i| plain.vertices[i as usize]);
+                let c = v.map(|v| Vec3::from(v.position));
+                let n = (c[1] - c[0]).cross(c[2] - c[0]);
+                let part = |i: usize| {
+                    let (a, b) = (c[(i + 1) % 3], c[(i + 2) % 3]);
+                    (b - a).cross(p - a).dot(n) / n.length_squared()
+                };
+                let w = [part(0), part(1), part(2)];
+                let near = (p - c[0]).dot(n.normalize()).abs() < 1e-3;
+                (near && w.iter().all(|w| *w > -1e-3)).then(|| {
+                    let uv: Vec2 = (0..3).map(|i| Vec2::from(v[i].uv) * w[i]).sum();
+                    (uv * REPEAT, bent(&v[0], tilt))
+                })
+            });
+            let Some((uv, normal)) = on else { continue };
+            seen += 1;
+            let color = [0, 1, 2].map(|a| og_core::color::srgb8_to_linear(maps.color[k + a]));
+            for (got, want) in color.into_iter().zip(wave(uv)) {
+                assert!(
+                    (got - want).abs() < 0.04,
+                    "{p}: {color:?}, not {:?}",
+                    wave(uv)
+                );
+            }
+            let m = [0, 1, 2].map(|a| f32::from(maps.normal[k + a]) / 127.5 - 1.0);
+            // Between its corners, whose normals lean at the box's edges.
+            let mut middle = v[0];
+            middle.normal = mean(|v| v.normal.into()).normalize().to_array();
+            let along = mean(|v| Vec3::from_slice(&v.tangent[..3]));
+            let up = Vec3::from(middle.normal);
+            let along = (along - up * up.dot(along)).normalize();
+            middle.tangent[..3].copy_from_slice(&along.to_array());
+            let got = bent(&middle, m.into());
+            assert!(got.dot(normal) > 0.98, "{p}: {got}, not {normal}");
+            assert_eq!(maps.orm[k + 1], 153);
+        }
+        assert!(seen > 8, "{seen} places");
+    }
+
+    fn texture_image(
+        side: u32,
+        of: &dyn Fn(Vec2) -> [u8; 4],
+    ) -> crate::cook::formats::texture::Image {
+        let at = |i: u32| (i as f32 + 0.5) / side as f32;
+        crate::cook::formats::texture::Image {
+            width: side,
+            height: side,
+            rgba: (0..side * side)
+                .flat_map(|k| of(Vec2::new(at(k % side), at(k / side))))
+                .collect(),
         }
     }
 
@@ -630,7 +808,9 @@ fn paint(p: vec3f, n: vec3f) -> Paint { return Paint(abs(n), edge_at(p, n, 0.05)
             texels: Some(256),
             uv_repeat: None,
         };
-        let (a, b) = (make(&d, 1.0, true).unwrap(), make(&d, 1.0, true).unwrap());
+        let under = Under::of(None, &[], Vec2::ONE, &|_| Err("no map".into())).unwrap();
+        let made = || make(&d, 1.0, Some(&under)).unwrap();
+        let (a, b) = (made(), made());
         assert_eq!(a.mesh.bits(), b.mesh.bits());
         assert_eq!(a.maps, b.maps);
     }

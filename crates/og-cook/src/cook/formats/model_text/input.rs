@@ -203,10 +203,11 @@ impl Prepared {
         let input = &self.input;
         let models = |id: &str, node: Option<&str>| self.operand(id, node);
         let worn = &self.surfaces;
+        let read: &native::Read<'_> = &|file| self.read(file);
         let b = native::build(
             input,
             self.individual,
-            (1.0, true),
+            (1.0, Some(read)),
             self.form,
             canopy,
             &models,
@@ -221,7 +222,7 @@ impl Prepared {
             if native::build(
                 input,
                 self.individual,
-                (f64::from(mid) / 256.0, false),
+                (f64::from(mid) / 256.0, None),
                 self.form,
                 canopy,
                 &models,
@@ -239,7 +240,7 @@ impl Prepared {
         let b = native::build(
             input,
             self.individual,
-            (detail, true),
+            (detail, Some(read)),
             self.form,
             canopy,
             &models,
