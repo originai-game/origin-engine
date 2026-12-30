@@ -342,7 +342,7 @@ pub struct StandardMaterialDesc {
     #[og::default(8)]
     #[og::min(0)]
     pub detailRepeat: f32,
-    /// How high the surface stands, from the texture's red channel: white is the mesh's own surface, darker lies under it. The maps then shift with the view as real relief would, near stones hiding the joints behind them (parallax occlusion): cobbles, rubble, brick, bark, deep planks. Read at map's offset and repeat times heightRepeat, so make the other maps match; cook it as linear data. The outline stays the mesh's, and the relief casts no shadow of its own. It fades out where it spans few pixels, and is left out at RenderSettings.terrainQuality low, in reflections and other cameras, and with every material detailNormalMap is not drawn with.
+    /// How high the surface stands, from the texture's red channel: white is the mesh's own surface, darker lies under it. The maps then shift with the view as real relief would, near stones hiding the joints behind them (parallax occlusion): cobbles, rubble, brick, bark, deep planks. Read at map's offset and repeat times heightRepeat, so make the other maps match; cook it as linear data. The outline stays the mesh's. Its heights shade one another from the sun; lamps shine past them, and they cast nothing on what stands before the surface. It fades out where it spans few pixels, and is left out at RenderSettings.terrainQuality low, in reflections and other cameras, and with every material detailNormalMap is not drawn with.
     pub heightMap: Option<Texture>,
     /// How deep heightMap's black lies, as a share of one repeat of map: 0.03 of a 2 m tile is 6 cm. Past about 0.08 the steps begin to show at grazing angles.
     #[og::default(0.03)]
