@@ -57,6 +57,18 @@ pub(crate) fn settle(eng: &Engine) {
 /// a terrain not drawn before its tiles are made, snow near the eye still settling, pipelines compiling, a stream group loading or preparing, a tick held
 /// for a cell's files, a tile of a generated world or a building asked for and not ready, a remote call, or the host's own (its page).
 pub(crate) fn busy(eng: &Engine) -> bool {
+    let compiling = {
+        let rs = eng.render.borrow();
+        // Taken after a drawn frame, which these runs have none of.
+        (rs.compile && rs.backend.is_some() && !crate::present::display::draws_none(&rs))
+            || crate::present::loading::compiling(&rs)
+    };
+    compiling || scene_arriving(eng)
+}
+
+/// Background pipeline warmup need not change a single pixel. A frame
+/// that actually skips a draw already invalidates its meter on submission.
+pub(crate) fn scene_arriving(eng: &Engine) -> bool {
     let now = crate::present::reveal::tick(eng);
     let drawing = {
         let rs = eng.render.borrow();
@@ -68,9 +80,6 @@ pub(crate) fn busy(eng: &Engine) -> bool {
                 .is_some_and(|s| s.placement_pending || s.snow_pending)
             || rs.terrain.streamer.any_arriving()
             || rs.reveal.active(now)
-            // Taken after a drawn frame, which these runs have none of.
-            || (rs.compile && rs.backend.is_some() && !crate::present::display::draws_none(&rs))
-            || crate::present::loading::compiling(&rs)
             || rs.probe_bakes.pending
     };
     let streaming = {
