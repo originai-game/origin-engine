@@ -1092,6 +1092,32 @@ mod tests {
     }
 
     #[test]
+    fn a_completed_frame_does_not_count_the_next_frames_ticks() {
+        use crate::author::perf;
+        crate::og_host_begin_bundle();
+        let empty = crate::wire::encode_value(&crate::wire::WireValue::from(serde_json::json!({})));
+        let id = crate::og_engine_create(crate::og_game_game(Some(&empty)), &empty).unwrap();
+        let eng = crate::engine::engine(id).unwrap();
+        eng.render.borrow_mut().backend = Some(Box::new(MockPipelinedBackend::new(
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        )));
+        perf::set(id, true, false);
+        let first = crate::og_present_frame(id, 1000.0);
+        let second = crate::og_present_frame(id, 1050.0);
+        assert!(first.ok && second.ok && second.ticks > first.ticks);
+        assert!(eng.render.is_in_flight());
+        let report = perf::report(id, &Default::default()).json.unwrap();
+        perf::set(id, false, false);
+        drop(eng);
+        crate::og_engine_destroy(id);
+        assert_eq!(report.frames, 1);
+        assert_eq!(report.ticks, f64::from(first.ticks.unwrap_or_default()));
+    }
+
+    #[test]
     fn tick_inputs_and_uniforms_preserve_the_submitted_frame() {
         use crate::world::assets::handle;
         crate::og_host_begin_bundle();

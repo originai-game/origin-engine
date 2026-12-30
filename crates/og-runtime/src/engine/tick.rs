@@ -777,6 +777,7 @@ fn render(
             };
             match started {
                 Ok(None) => {
+                    perf::dispatched(eng.id);
                     rs.pending_frame = Some(pending);
                     None
                 }
