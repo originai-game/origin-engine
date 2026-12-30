@@ -80,6 +80,7 @@ pub(super) fn lights(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         crate::present::baked::mobility(m)
     };
     let mut locals: Vec<(u64, og_render::LightDesc, Option<og_render::TextureHandle>)> = Vec::new();
+    let eye = scene.frame.camera.position;
     if let Some(pl) = &layouts.point {
         let slot = |key| FieldSlot::of(pl, key);
         let (color, intensity, distance, radius) = (
@@ -88,6 +89,7 @@ pub(super) fn lights(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
             slot("distance"),
             slot("radius"),
         );
+        let draw_distance = slot("drawDistance");
         let (cast_shadow, cookie_slot, mob) =
             (slot("castShadow"), slot("cookie"), slot("mobility"));
         for (e, v) in column_rows(world, pl).iter() {
@@ -95,6 +97,16 @@ pub(super) fn lights(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                 continue;
             }
             let m = h.world_of(e);
+            let shown = match v.num(&draw_distance).map_or(0.0, |x| x as f32) {
+                far if far > 0.0 => {
+                    let away = m.transform_point3(Vec3::ZERO).distance(eye);
+                    ((far - away) / (0.2 * far)).clamp(0.0, 1.0)
+                }
+                _ => 1.0,
+            };
+            if shown == 0.0 {
+                continue;
+            }
             let rgb = Vec3::new(
                 v.lane(&color, "r").map_or(1.0, |x| x as f32),
                 v.lane(&color, "g").map_or(1.0, |x| x as f32),
@@ -107,7 +119,7 @@ pub(super) fn lights(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                     kind: og_render::LightKind::Point,
                     position: m.transform_point3(Vec3::ZERO),
                     color: rgb,
-                    intensity: v.num(&intensity).map_or(10.0, |x| x as f32),
+                    intensity: shown * v.num(&intensity).map_or(10.0, |x| x as f32),
                     range: v.num(&distance).map_or(10.0, |x| x as f32),
                     radius: v.num(&radius).map_or(0.0, |x| x as f32),
                     cast_shadows: v.flag(&cast_shadow).unwrap_or(false),
