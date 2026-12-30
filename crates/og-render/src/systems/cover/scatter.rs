@@ -99,6 +99,9 @@ pub struct TerrainScatter {
     /// Whether the copies' feet blend into the ground, by their material's
     /// `seamWidth` ([`crate::InstanceFx::seam`]). Not part of the placement.
     pub seam: bool,
+    /// Whether the light probes trace the copies of an instance set. Not part
+    /// of the placement.
+    pub traced: bool,
     /// Patches: copies grow only where a smooth noise of patches
     /// `noise_scale` metres across rises past `noise_threshold` (0..1; 0
     /// everywhere), their edges thinning out and their copies shrinking
@@ -257,6 +260,7 @@ impl Default for TerrainScatter {
             sway: 0.0,
             tint: [0.0; 2],
             seam: false,
+            traced: true,
             noise_scale: 8.0,
             noise_threshold: 0.0,
             footprint: 0.0,

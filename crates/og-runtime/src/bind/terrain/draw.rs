@@ -634,6 +634,7 @@ fn cover_placement(
         girth: v.girth,
         tint: [v.color_variation, v.hue_variation],
         seam: v.seam,
+        traced: v.global_illumination,
         align: v.align,
         seed: v.seed,
         sway,
