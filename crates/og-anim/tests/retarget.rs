@@ -52,6 +52,79 @@ fn mixed_names_resolve_below_the_right_parent_but_not_between_siblings() {
     assert_eq!(rig.map(&s).unwrap().node("leftHand"), Some(13));
 }
 
+/// The legs hang from Pelvis and the spine from Waist, both on the Hip; twist
+/// helpers lie on their limbs, and the feet have next to no toes.
+#[test]
+fn tripo_names_map_the_whole_body() {
+    let mut s = SkeletonAsset::default();
+    for (name, parent, at) in [
+        ("Root", NONE, Vec3::ZERO),
+        ("Hip", 0, Vec3::new(0., 0.48, 0.)),
+        ("Pelvis", 1, Vec3::ZERO),
+        ("L_Thigh", 2, Vec3::new(0.06, 0., 0.)),
+        ("L_Calf", 3, Vec3::new(0., -0.22, 0.)),
+        ("L_Foot", 4, Vec3::new(0., -0.25, 0.)),
+        ("L_ToeBase", 5, Vec3::new(0., 0., 0.015)),
+        ("L_CalfTwist01", 4, Vec3::ZERO),
+        ("R_Thigh", 2, Vec3::new(-0.06, 0., 0.)),
+        ("R_Calf", 8, Vec3::new(0., -0.22, 0.)),
+        ("R_Foot", 9, Vec3::new(0., -0.25, 0.)),
+        ("R_ToeBase", 10, Vec3::new(0., 0., 0.015)),
+        ("Waist", 1, Vec3::ZERO),
+        ("Spine01", 12, Vec3::new(0., 0.05, 0.)),
+        ("Spine02", 13, Vec3::new(0., 0.11, 0.)),
+        ("NeckTwist01", 14, Vec3::new(0., 0.09, 0.)),
+        ("NeckTwist02", 15, Vec3::new(0., 0.04, 0.)),
+        ("Head", 16, Vec3::new(0., 0.03, 0.)),
+        ("L_Clavicle", 14, Vec3::new(0.02, 0.09, 0.)),
+        ("L_Upperarm", 18, Vec3::new(0.08, 0., 0.)),
+        ("L_Forearm", 19, Vec3::new(0.17, 0., 0.)),
+        ("L_Hand", 20, Vec3::new(0.14, 0., 0.)),
+        ("L_UpperarmTwist01", 19, Vec3::ZERO),
+        ("R_Clavicle", 14, Vec3::new(-0.02, 0.09, 0.)),
+        ("R_Upperarm", 23, Vec3::new(-0.08, 0., 0.)),
+        ("R_Forearm", 24, Vec3::new(-0.17, 0., 0.)),
+        ("R_Hand", 25, Vec3::new(-0.14, 0., 0.)),
+    ] {
+        s.nodes.push(SkeletonNode {
+            name: name.into(),
+            parent,
+            rest: Trs::new(at, Quat::IDENTITY, Vec3::ONE),
+            mesh: NONE,
+        });
+    }
+    let map = RigAsset::default().map(&s).unwrap();
+    assert_eq!(map.scheme, "tripo");
+    assert_eq!(
+        map.bones(&s),
+        [
+            ("hips", "Hip"),
+            ("spine", "Spine01"),
+            ("chest", "Spine02"),
+            ("neck", "NeckTwist01"),
+            ("head", "Head"),
+            ("leftShoulder", "L_Clavicle"),
+            ("leftUpperArm", "L_Upperarm"),
+            ("leftLowerArm", "L_Forearm"),
+            ("leftHand", "L_Hand"),
+            ("rightShoulder", "R_Clavicle"),
+            ("rightUpperArm", "R_Upperarm"),
+            ("rightLowerArm", "R_Forearm"),
+            ("rightHand", "R_Hand"),
+            ("leftUpperLeg", "L_Thigh"),
+            ("leftLowerLeg", "L_Calf"),
+            ("leftFoot", "L_Foot"),
+            ("leftToes", "L_ToeBase"),
+            ("rightUpperLeg", "R_Thigh"),
+            ("rightLowerLeg", "R_Calf"),
+            ("rightFoot", "R_Foot"),
+            ("rightToes", "R_ToeBase"),
+        ]
+    );
+    let rest = s.model_space(&s.rest_pose());
+    assert!(map.inspect_rest(&s, &rest).invalid_chains.is_empty());
+}
+
 fn at(s: &SkeletonAsset, c: &ClipAsset, t: f32) -> Vec<Trs> {
     let mut p = Pose::rest(s);
     sample(s, c, &bind(s, c), t, NONE, &mut p);

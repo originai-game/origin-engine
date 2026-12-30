@@ -174,6 +174,86 @@ fn library_clip_shares_retarget_cache_until_its_source_pack_unloads() {
     assert!(og_engine_destroy(engine));
 }
 
+/// A clip whose own skeleton has limbs the engine does not know plays with
+/// them still: the log says which, once however many clips are taken, and
+/// not of one that a rig leaves out on purpose.
+#[test]
+fn a_library_clip_warns_of_the_limbs_its_skeleton_is_not_known_to_have() {
+    let root = temp::TempDir::new("library-limbs");
+    crate::init_project(&root);
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/motion/assets");
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::copy(
+        fixtures.join("models/strider.glb"),
+        root.join("assets/hero.glb"),
+    )
+    .unwrap();
+    let mut glb = std::fs::read(fixtures.join("anims/humanoid-clips.glb")).unwrap();
+    for (name, unknown) in [(b"hand.L", b"grip.L"), (b"foot.R", b"hoof.R")] {
+        let at = glb.windows(6).position(|w| w == name).unwrap();
+        glb[at..at + 6].copy_from_slice(unknown);
+    }
+    std::fs::write(root.join("assets/library.glb"), glb).unwrap();
+    for (name, body) in [
+        (
+            "hero",
+            "file.import({kind:'model',source:'assets/hero.glb'})",
+        ),
+        ("some", "file.rig({scheme:'blender'})"),
+        (
+            "all",
+            "file.rig({scheme:'blender',bones:{leftHand:'grip.L',rightFoot:null}})",
+        ),
+        (
+            "vague",
+            "file.import({kind:'model',source:'assets/library.glb',animation:{rig:ref('base/some')}})",
+        ),
+        (
+            "told",
+            "file.import({kind:'model',source:'assets/library.glb',animation:{rig:ref('base/all')}})",
+        ),
+    ] {
+        std::fs::write(
+            root.join(format!("content/{name}.ts")),
+            format!("import {{file,ref}} from '@origingame/engine/author';export default {body};"),
+        )
+        .unwrap();
+    }
+    let report = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    set_hooks(Rc::new(Fetched::default()));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&encode(json!({"seed":1}))));
+    let engine = og_engine_create(game, &encode(json!({"root":root.to_str().unwrap()}))).unwrap();
+    og_runtime::og_load_gltf(engine, "base/hero".into(), None).unwrap();
+    let target = og_runtime::og_load_animation(engine, "base/hero".into())
+        .unwrap()
+        .skeleton;
+    let warned = |ids: &[&str]| {
+        for id in ids {
+            og_runtime::og_anim_library_clip(
+                engine,
+                Some(&encode(json!({"target":target,"id":id}))),
+            )
+            .unwrap();
+        }
+        let log = og_runtime::og_engine_take_log(engine);
+        log.into_iter()
+            .filter(|l| l.warning && l.text.starts_with("og.anim:"))
+            .map(|l| l.text)
+            .collect::<Vec<_>>()
+    };
+    assert!(warned(&["base/told#walk"]).is_empty());
+    let [text] = &warned(&["base/vague#walk", "base/vague#idle"])[..] else {
+        panic!("one warning a skeleton");
+    };
+    for part in ["leftHand, rightFoot ", "'base/vague'", "file.rig"] {
+        assert!(text.contains(part), "{text}");
+    }
+    assert!(og_engine_destroy(engine));
+}
+
 #[test]
 fn bundle_release_tears_down_textures_sidecars_and_sibling_loaders_and_reopens_fresh() {
     let root = temp::TempDir::new("bundle-release-ownership");

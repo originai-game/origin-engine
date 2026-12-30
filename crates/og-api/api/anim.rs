@@ -1722,7 +1722,7 @@ pub struct HumanBone {
 
 /// Which node of a skeleton is each standard humanoid bone (what retargeting maps).
 pub struct Humanoid {
-    /// The primary source: vrm for embedded roles or VRM names, mixamo, unity, rigify, ue, blender or soma for other names, topology for rest-pose inference, custom for explicit roles, none when nothing matched.
+    /// The primary source: vrm for embedded roles or VRM names, mixamo, unity, rigify, ue, blender, soma or tripo for other names, topology for rest-pose inference, custom for explicit roles, none when nothing matched.
     pub scheme: String,
     /// The bones found, in the standard order (hips first).
     pub bones: List<HumanBone>,
@@ -1771,7 +1771,7 @@ pub struct LibraryClipDesc {
     pub footIk: bool,
 }
 
-/// Load one library clip by ID and adapt it to target, using each model's animation.rig or automatic humanoid detection. Shares og.anim.retarget's cache. No animation.libraries import needed. A travelling clip still needs Skeleton.rootMotion and rootJoint set for extraction.
+/// Load one library clip by ID and adapt it to target, using each model's animation.rig or automatic humanoid detection. Shares og.anim.retarget's cache. No animation.libraries import needed. An arm or leg joint not recognised in the library's skeleton stays still, and the log names it: name it in a file.rig. A travelling clip still needs Skeleton.rootMotion and rootJoint set for extraction.
 #[og::returns("A ClipInfo for AnimationPlayer or a graph. Refused for missing assets, absent or ambiguous clip names, or incompatible skeletons.")]
 pub fn libraryClip(
     /// The world that owns both models.
