@@ -46,7 +46,7 @@ pub(crate) struct Windows {
 
 /// The height of the sun `world` has: og.DayNight's, else the one its
 /// og.DirectionalLights stand for.
-fn sun(
+pub(crate) fn sun(
     world: &World,
     layouts: &DrawLayouts,
     baked: &crate::present::baked::BakedState,
