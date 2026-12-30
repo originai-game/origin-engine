@@ -50,7 +50,7 @@ fn media_ambient(p: vec3f, dir: vec3f) -> MediaAmbient {
   let phase = 1.5 * g;
   let sky = max(mean + frame.params.x * (phase * sky_linear(dir) + 4.0 * g * g * sky_quadratic(dir)), vec3f(0.0));
   if (!OG_GI || probe_data.v[GI_HEADER_AT].x < 0.5) { return MediaAmbient(mean, sky); }
-  let s = gi_gather(p, vec3<f32>(0.0), vec3<f32>(0.0), true);
+  let s = gi_gather(p, vec3<f32>(0.0), vec3<f32>(0.0), 0.0, true);
   let even = max(vec3f(s.r.w, s.g.w, s.b.w), vec3f(0.0));
   let band = vec3f(dot(s.r.xyz, dir), dot(s.g.xyz, dir), dot(s.b.xyz, dir));
   // The second order comes from the open sky (gi_probes.wgsl `gi_ambient_from`), or fog under

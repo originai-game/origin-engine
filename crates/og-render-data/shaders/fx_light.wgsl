@@ -20,7 +20,7 @@ fn medium_around(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, around: u32) -> ve
   if (around != AROUND_FIELD) {
     var mean = sky_mean() * frame.params.x;
     if (OG_GI && around == AROUND_OPEN) {
-      let s = gi_gather(p, vec3<f32>(0.0), vec3<f32>(0.0), false);
+      let s = gi_gather(p, vec3<f32>(0.0), vec3<f32>(0.0), 0.0, false);
       mean = mix(mean, max(vec3<f32>(s.r.w, s.g.w, s.b.w), vec3<f32>(0.0)), s.w);
     }
     return mean;

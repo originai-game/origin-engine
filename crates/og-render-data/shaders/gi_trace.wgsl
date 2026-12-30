@@ -474,7 +474,7 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, t: f32, record: u32, color
   // The bounces before: the probes' light where the hit is, slightly less
   // than all of it so the feedback converges (Wicked's 0.95); past the
   // probes, the environment's.
-  let bounce = gi_gather(p, n, -d, true);
+  let bounce = gi_gather(p, n, -d, t, true);
   let env = sky_irradiance(n) * frame.params.x;
   // Artistic gain can brighten the first bounce but must not amplify
   // the previous frame recursively in a white enclosure.
@@ -482,7 +482,7 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, t: f32, record: u32, color
   let indirect = mix(env, gi_eval(bounce, n) * feedback, bounce.w);
   var diffuse = direct / PI + albedo * indirect;
   if (pigment.w > 0.0) {
-    let back = gi_gather(p, -n, d, true);
+    let back = gi_gather(p, -n, d, 0.0, true);
     diffuse += through * mix(sky_irradiance(-n) * frame.params.x, gi_eval(back, -n) * feedback, back.w);
   }
   return diffuse * gi_params[gi_slice].trace.z + emissive;

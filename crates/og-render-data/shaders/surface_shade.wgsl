@@ -98,7 +98,10 @@ fn surface_probes(at: ShadeAt, n: vec3<f32>) -> GiSample {
   if (OG_GI && at.screen && at.opaque) { s = screen_probes(at.frag, at.p, n); }
   // Returning from inside the branch above crashed Apple's shader compiler in
   // the shaders that discard, wherever OG_LOCAL_LIGHTS was off.
-  if (!(s.w >= 0.0)) { return gi_sample_side(at.p, n, select(-at.v, at.v, dot(n, at.n) >= 0.0)); }
+  if (!(s.w >= 0.0)) {
+    let front = dot(n, at.n) >= 0.0;
+    return gi_sample_side(at.p, n, select(-at.v, at.v, front), select(0.0, gi_open(at.p), front));
+  }
   return GiSample(s.r, s.g, s.b, s.w);
 }
 

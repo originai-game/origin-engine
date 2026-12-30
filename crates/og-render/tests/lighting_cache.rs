@@ -1131,3 +1131,75 @@ fn the_air_in_a_cave_takes_none_of_the_sky() {
     let seen = in_the_rock(Vec3::Y * 1.3, hall, Background::Procedural, 5.0);
     assert!(seen < 8, "{seen} of 255");
 }
+
+/// Two houses stand 0.3 m apart, less than the probes: every one near is in a
+/// house, and none sees between them. An eye does, and the day comes in there.
+#[test]
+#[ignore = "requires GPU"]
+fn a_gap_between_houses_too_narrow_for_a_probe_is_lit() {
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 256,
+        height: 256,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut scene = RenderScene::new();
+    let eye = Vec3::new(0.6, 1.5, -3.0);
+    scene.frame.camera = Camera {
+        position: eye,
+        target: eye + Vec3::Z,
+        projection: Projection::Perspective {
+            fov_y_degrees: 30.0,
+        },
+        exposure: Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.lighting.environment.background = Background::Color(Vec3::ONE);
+    scene.lighting.light.intensity = 0.0;
+    scene.look.post.tonemap = Tonemap::None;
+    scene.look.post.bloom = None;
+    scene.look.post.ssr = None;
+    scene.look.post.ao = None;
+    scene.look.post.gi = Some(og_render::GlobalIllumination {
+        spacing: 1.0,
+        ..Default::default()
+    });
+    let plaster = scene.add_material(Material {
+        base_color: [0.6, 0.6, 0.6, 1.0],
+        roughness: 1.0,
+        ..Default::default()
+    });
+    // Each a hollow box, its walls 0.2 m thick: from the gap 4 m aside, 4 m
+    // high and 6 m deep, its front at z = 0.
+    let size = Vec3::new(4.0, 4.0, 6.0);
+    for aside in [0.35 - 0.5 * size.x, 0.65 + 0.5 * size.x] {
+        let middle = Vec3::new(aside, 0.5 * size.y, 0.5 * size.z);
+        for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+            let wall = scene.add_mesh(shapes::cuboid(size + axis * (0.2 - size)));
+            for side in [-0.5, 0.5] {
+                let at = middle + axis * (side * (size - 0.2));
+                scene.add_instance(wall, plaster, Mat4::from_translation(at));
+            }
+        }
+    }
+    for _ in 0..160 {
+        scene.frame.tick += 1;
+        renderer
+            .render(&scene, &RenderTarget::Offscreen)
+            .expect("render");
+    }
+    let image = renderer.read_offscreen().expect("frame");
+    let light = |p: Vec3| {
+        let to = p - eye;
+        let at = |along: f32| 128.0 * (1.0 + along / to.z / 15f32.to_radians().tan());
+        // Looking along z, x grows to the left.
+        let k = at(-to.y) as usize * 256 + at(-to.x) as usize;
+        (f32::from(image.pixels.as_chunks::<4>().0[k][1]) / 255.0).powf(2.2)
+    };
+    let front = light(Vec3::new(0.0, 1.5, 0.0));
+    let between = [0.3, 0.6, 0.9].map(|deep| light(Vec3::new(0.35, 1.5, deep)));
+    assert!(
+        front > 0.05 && between.iter().all(|&l| l > 0.05 * front && l < front),
+        "between them {between:?}, on the front {front}"
+    );
+}

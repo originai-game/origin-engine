@@ -21,7 +21,7 @@ const AIR_ROUND: f32 = 128.0;
 // How open the sky stands over the eye, by the irradiance field; 1 where it does not reach.
 fn air_open() -> f32 {
   if (probe_data.v[GI_HEADER_AT].x < 0.5) { return 1.0; }
-  let s = gi_gather(frame.view_pos.xyz, vec3<f32>(0.0), vec3<f32>(0.0), true);
+  let s = gi_gather(frame.view_pos.xyz, vec3<f32>(0.0), vec3<f32>(0.0), 0.0, true);
   return mix(1.0, gi_open_sky(s), s.w);
 }
 

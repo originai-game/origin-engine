@@ -23,15 +23,22 @@ override OG_GI: bool = true;
 // the light, a night facade under 10% history: TAA's luma weights also
 // favour the darker pick, a fifth darker there.)
 fn gi_sample_at(p: vec3<f32>, n: vec3<f32>) -> GiSample {
-  return gi_sample_side(p, n, toward_eye(p));
+  return gi_sample_side(p, n, toward_eye(p), gi_open(p));
+}
+
+// How far it is clear from a lit fragment's `p` toward the eye.
+fn gi_open(p: vec3<f32>) -> f32 {
+  let to = p - frame.view_pos.xyz;
+  return select(length(to), dot(to, frame.view_forward.xyz), frame.view_pos.w > 0.5);
 }
 
 // The visibility test biases the gather along both the normal and the view.
-// Reverse both for light arriving through a sheet, as in gi_shade.
-fn gi_sample_side(p: vec3f, n: vec3f, v: vec3f) -> GiSample {
+// Reverse both for light arriving through a sheet, as in gi_shade; nothing
+// is known to be clear behind one (`open` 0).
+fn gi_sample_side(p: vec3f, n: vec3f, v: vec3f, open: f32) -> GiSample {
   if (!OG_GI) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
   if (probe_data.v[GI_HEADER_AT].x < 0.5) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
-  return gi_gather(p, n, v, true);
+  return gi_gather(p, n, v, open, true);
 }
 
 // How open the sky stands over the point of the field's gather `s`: the
