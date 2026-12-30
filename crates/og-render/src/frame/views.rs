@@ -143,7 +143,7 @@ impl Views {
     /// and depth cleared to `clear`.
     pub fn begin<'e>(
         &self,
-        encoder: &'e mut wgpu::CommandEncoder,
+        encoder: &'e mut crate::Encoder,
         plan: &ViewPlan,
         clear: wgpu::Color,
         load_depth: Option<&wgpu::TextureView>,
