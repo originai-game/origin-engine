@@ -759,8 +759,13 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
     emissive_in *= sample_emissive_map(uv).rgb;
   }
   var emitted = surface_emissive(hook, params, emissive_in);
-  if ((mode & 4u) != 0u) { emitted += window_glow(in.look, in.uv, alpha, dpx, dpy); }
-  let shaded = surface_sum(s, color, around, emitted, material.flags.z, kept);
+  var glow = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  if ((mode & 4u) != 0u) { glow = window_glow(in.look, in.uv, alpha, dpx, dpy); }
+  emitted += glow.rgb;
+  var shaded = surface_sum(s, color, around, emitted, material.flags.z, kept);
+  shaded.direct *= glow.w;
+  shaded.diffuse *= glow.w;
+  shaded.specular *= glow.w;
   color = shaded_color(shaded);
 
   if (EFFECTS && fx.decal_info.x > 0.5) { color += decal_emissive; }
