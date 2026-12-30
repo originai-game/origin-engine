@@ -778,14 +778,17 @@ fn toon_lit(n_dot_l: f32, shadow: f32) -> f32 {
 // would leave it only its reflection, which never bands.
 // The highlight is a band of the Blinn-Phong lobe, as large as the
 // roughness makes it, anti-aliased, in f0's colour at the lobe's
-// normalised peak, shadowed.
+// normalised peak, shadowed. A matte surface, no metal and rougher than 0.5, has
+// none (as surface_matte_drawn): its lobe is wider than the things it lies on, and
+// the band's edge would cross a flat roof as an ellipse.
 fn toon_light(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, shadow: f32) -> vec3<f32> {
   let n_dot_l = max(dot(n, l), 0.0);
   let band = toon_lit(n_dot_l, shadow);
   let h = safe_normalize(v + l, n);
   let shine = exp2(10.0 * (1.0 - s.roughness) + 1.0);
   let lobe = pow(max(dot(n, h), 0.0), shine) * shadow * select(0.0, 1.0, n_dot_l > 0.0);
-  let spec = toon_step(lobe, 0.5);
+  let glossy = max(1.0 - smoothstep(0.4, 0.5, s.roughness), s.metallic);
+  let spec = toon_step(lobe, 0.5) * glossy;
   let peak = min((shine + 2.0) / 8.0, 4.0);
   let kd = mix(s.albedo, s.f0 * toon_metal_lit, s.metallic) / PI;
   return kd * band + s.f0 * spec * peak * mix(1.0 - s.roughness, 1.0, s.metallic);
