@@ -25,7 +25,7 @@ export default file.look({
     screenSpaceGi: false,
     // Flat ambient tones ask little of the light around them.
     giCascades: 2,
-    giRays: 32,
+    giRays: 64,
     // Broad soft clouds want no fine march.
     cloudLayers: 1,
     cloudDetail: false,
