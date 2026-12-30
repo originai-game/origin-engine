@@ -3,9 +3,9 @@
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_render::{
-    Camera, DebrisPiece, InstanceFx, LakeForm, LakeOutline, LightDesc, Material, RenderDesc,
-    RenderScene, RenderTarget, Renderer, SkinData, SkinnedInstance, WaterBody, WaterForm,
-    frame_skipped, pipeline_counts, shapes,
+    Background, Camera, DebrisPiece, Exposure, InstanceFx, LakeForm, LakeOutline, LightDesc,
+    Material, RenderDesc, RenderScene, RenderTarget, Renderer, SkinData, SkinnedInstance,
+    WaterBody, WaterForm, frame_skipped, pipeline_counts, shapes,
 };
 
 const SIZE: u32 = 128;
@@ -82,6 +82,52 @@ fn settle() {
     while pipeline_counts().0 != pipeline_counts().1 {
         std::thread::yield_now();
     }
+}
+
+/// A clear night after a cloudy day draws its sky with a pipeline the day
+/// had no use for: the ground takes the night's light once that is made.
+#[test]
+#[ignore = "requires GPU"]
+fn the_first_clear_night_lights_the_ground_though_its_sky_compiles() {
+    let mut scene = RenderScene::new();
+    let slab = scene.add_mesh(shapes::cuboid(Vec3::new(40.0, 0.2, 40.0)));
+    let white = scene.add_material(Material::default());
+    scene.add_instance(slab, white, Mat4::IDENTITY);
+    scene.lighting.light.intensity = 0.0;
+    scene.lighting.environment.background = Background::Procedural;
+    scene.lighting.environment.sky.sun_direction = Vec3::new(0.0, 0.8, 0.6);
+    scene.atmosphere.clouds = Some(Default::default());
+    scene.frame.camera = Camera {
+        position: Vec3::Y * 4.0,
+        target: Vec3::ZERO,
+        up: Vec3::NEG_Z,
+        exposure: Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.frame.display = true;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    let mut shown = |scene: &mut RenderScene| {
+        for _ in 0..3 {
+            for _ in 0..4 {
+                draw(&mut renderer, scene);
+            }
+            settle();
+        }
+        draw(&mut renderer, scene)
+    };
+    let day = shown(&mut scene);
+    scene.atmosphere.clouds = None;
+    scene.lighting.environment.sky.sun_direction = Vec3::new(0.0, -0.8, 0.6);
+    let night = shown(&mut scene);
+    assert!(
+        day > 20.0 && night < 0.25 * day,
+        "{day} by day, {night} by night"
+    );
 }
 
 #[test]
