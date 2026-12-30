@@ -165,7 +165,7 @@ fn foliage_bend(p: vec3f, f0: vec4f, f1: vec4f, time: f32, top: f32, root: Folia
   // Vertically stacked pivots share the passing gust, not their natural
   // oscillation. Turning the wind must not reset the branch or leaf phase.
   let branch_phase = 2.0 * PI * (seed + seeds.x);
-  let branch = foliage_turn(axis, sway_branch(lean, f0.w, branch_phase, time));
+  let branch = foliage_turn(axis, sway_branch(lean, abs(f0.w), branch_phase, time));
   var moved = p;
   var turn = basis;
   if (f1.w > 0.0) {
@@ -181,7 +181,8 @@ fn foliage_bend(p: vec3f, f0: vec4f, f1: vec4f, time: f32, top: f32, root: Folia
   }
   moved = f0.xyz + branch * (moved - f0.xyz);
   turn = branch * turn;
-  if (root.trunk.z > 0.0) {
+  // What hangs from a fixed point (its stiffness below 0) no trunk carries.
+  if (root.trunk.z > 0.0 && f0.w >= 0.0) {
     // Carry the entire bough with its joint to avoid shearing the crown.
     let joint = select(p.y, f0.y, any(f0.xyz != vec3f(0.0)));
     let height = clamp(joint / top, 0.0, 1.0);
