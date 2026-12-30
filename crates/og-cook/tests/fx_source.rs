@@ -972,4 +972,19 @@ fn a_model_wears_a_surface_in_metres_and_a_bare_rock_is_stone() {
         Err(e) => e.to_string(),
     };
     assert!(refused.contains("brings every map"), "{refused}");
+
+    // A cooked vertex cannot hold a colour past 1: said, not cut off.
+    model(
+        "content/block.ts",
+        "",
+        "{name:'bright',input:{kind:'part',desc:{geometry:{kind:'bufferGeometry',desc:{\
+         positions:[0,0,0, 1,0,0, 0,1,0],colors:[1,0,0.5, 1,1.5,0, 0,1,1]}}}}}",
+    );
+    let refused = match og_cook::cook_project(root, &og_cook::CookOptions::default()) {
+        Ok(report) => format!("{:?}", report.errors()),
+        Err(e) => e.to_string(),
+    };
+    for said in ["base/block", "part 'bright'", "colors[4] is 1.5"] {
+        assert!(refused.contains(said), "{said}: {refused}");
+    }
 }
