@@ -311,6 +311,25 @@ fn local_reach(light: LocalLight, translucency: f32, p: vec3<f32>, n: vec3<f32>)
   return o;
 }
 
+// The least a light may add to a pixel, as the frame shows it, and be drawn: an
+// eighth of an 8-bit step at middle grey.
+const LAMP_SEEN: f32 = 0.0005;
+
+// How much of a light that sends `radiance` to `s` is drawn: none of one that
+// would add less than LAMP_SEEN where it shines brightest, by the surface's colour
+// or at the peak of its highlight, all of one that adds twice that. A candle by
+// day costs its shadow and its shading and shows nothing. All of it in a view
+// whose exposure is not known (frame/mod.rs UNEXPOSED).
+fn lamp_seen(s: Surface, radiance: vec3<f32>) -> f32 {
+  if (all(frame.exposure == vec4<f32>(1.0))) { return 1.0; }
+  let a = max(s.roughness * s.roughness, 0.002);
+  let c = max(s.coat_roughness * s.coat_roughness, 0.002);
+  let f = max(s.f0.r, max(s.f0.g, s.f0.b));
+  let peak = max(s.albedo.r, max(s.albedo.g, s.albedo.b)) / PI + (f / (a * a) + 0.04 * s.coat / (c * c)) / (4.0 * PI);
+  let most = max(radiance.r, max(radiance.g, radiance.b)) * frame.exposure.x * peak;
+  return clamp(most / LAMP_SEEN - 1.0, 0.0, 1.0);
+}
+
 // A point, spot or rect light's light on a surface for the lit shaders
 // that draw no material effects (terrain, scattered copies, the 3D fluid):
 // a rect light through linearly transformed cosines (area_light), a point
@@ -322,8 +341,11 @@ fn local_reach(light: LocalLight, translucency: f32, p: vec3<f32>, n: vec3<f32>)
 fn surface_local_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: vec3<f32>, face: vec3<f32>, v: vec3<f32>, styled: bool, ms: vec3<f32>, pixel: vec2f, ao: f32) -> vec3<f32> {
   if (!OG_LOCAL_LIGHTS) { return vec3<f32>(0.0); }
   let rect = light.color_kind.w < -0.5;
-  let r = local_reach(light, s.translucency, p, n);
-  if (!rect && !r.lit) { return vec3<f32>(0.0); }
+  var r = local_reach(light, s.translucency, p, n);
+  if (!rect) {
+    r.radiance *= lamp_seen(s, r.radiance);
+    if (!r.lit || all(r.radiance <= vec3<f32>(0.0))) { return vec3<f32>(0.0); }
+  }
   let shadow = light_visibility(ShadowLight(light, false), p, leaf_shadow_normal(s, face, r.l), ShadowReceiver(true, pixel)) * micro_shadow(ao, dot(n, r.l));
   if (rect) {
     let a = area_shade(light, s, p, n, geo, v);
