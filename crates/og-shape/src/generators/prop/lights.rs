@@ -10,10 +10,17 @@ use og_core::math::double::{FRAC_PI_2, PI, TAU, sin_cos};
 
 /// A flame's and a filament's light.
 const FLAME: DVec3 = DVec3::new(1.0, 0.58, 0.24);
-const WARM: DVec3 = DVec3::new(1.0, 0.74, 0.46);
+pub(super) const WARM: DVec3 = DVec3::new(1.0, 0.74, 0.46);
 
 impl Work<'_> {
-    fn lamp(&mut self, at: DVec3, aim: Option<DVec3>, color: DVec3, candela: f64, radius: f64) {
+    pub(super) fn lamp(
+        &mut self,
+        at: DVec3,
+        aim: Option<DVec3>,
+        color: DVec3,
+        candela: f64,
+        radius: f64,
+    ) {
         self.m.lamps.push(Lamp {
             position: at,
             aim,
@@ -56,7 +63,7 @@ impl Work<'_> {
         self.lamp(p, None, FLAME, 1.4, 0.008);
     }
 
-    fn bulb(&mut self, a: At, r: f64, candela: f64) {
+    pub(super) fn bulb(&mut self, a: At, r: f64, candela: f64) {
         self.m.turned(
             GLOW,
             a,
@@ -74,7 +81,7 @@ impl Work<'_> {
     }
 
     /// A cone or drum of cloth, or a spun metal bowl, `r` at its foot.
-    fn shade(&mut self, slot: super::stuff::Slot, a: At, r: f64, top: f64, h: f64) {
+    pub(super) fn shade(&mut self, slot: super::stuff::Slot, a: At, r: f64, top: f64, h: f64) {
         let t = 0.0015;
         if slot == METAL {
             let p = [
