@@ -515,6 +515,15 @@ impl SkyCapture {
         }
     }
 
+    /// This frame could not take its step. A capture that has drawn nothing
+    /// yet holds nothing of the sky it was to show: the next frame sets out
+    /// again, though its sky is the same.
+    pub fn missed(&self) {
+        if self.active.get() && self.next.get() == 0 {
+            self.captured.borrow_mut().take();
+        }
+    }
+
     pub fn active(&self) -> bool {
         self.active.get() || self.ease.active()
     }
