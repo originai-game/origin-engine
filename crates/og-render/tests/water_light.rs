@@ -3,15 +3,15 @@
 //! through the same absorption, scattering and phase function, refracted
 //! and reflected at the surface by Fresnel's equations; that a surface is
 //! lit where it lies, not where the water it hides does; that it mirrors
-//! as much where only what it reads of the mirror is drawn, and a crowd
-//! near and far.
+//! as much where only what it reads of the mirror is drawn, a crowd near
+//! and far, and an effect.
 
 use glam::{Mat4, Vec2, Vec3};
 use og_render::wgpu::{self, util::DeviceExt};
 use og_render::{
-    Background, BakedClip, Camera, Crowd, CrowdImpostor, CrowdMember, CrowdPart, LakeForm,
-    LakeOutline, Material, RenderDesc, RenderScene, RenderTarget, Renderer, SkinData, WaterBody,
-    WaterForm, WaterOptics, WaterReflection, shapes,
+    Background, BakedClip, Camera, Crowd, CrowdImpostor, CrowdMember, CrowdPart, EffectMaterial,
+    EffectMesh, FxLook, LakeForm, LakeOutline, Material, RenderDesc, RenderScene, RenderTarget,
+    Renderer, SkinData, WaterBody, WaterForm, WaterOptics, WaterReflection, shapes,
 };
 
 /// Absorption and scattering (1/m), the sun's and the view's cosines from
@@ -385,6 +385,89 @@ fn a_lake_mirrors_the_decals_on_a_wall() {
         let [r, g, _] = pixel(0.0, y);
         assert!((r - g).abs() < 20, "bare wall at {y}: {r} {g}");
     }
+}
+
+/// A calm lake mirrors a glowing effect that leans into it, but only the half
+/// that stands out of the water.
+#[test]
+#[ignore = "requires GPU"]
+fn a_lake_mirrors_an_effect_down_to_the_water() {
+    const SIDE: u32 = 256;
+    let shown = |glows: bool| {
+        let mut scene = RenderScene::new();
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 3.0, 9.0),
+            target: Vec3::new(0.0, 3.0, 0.0),
+            projection: og_render::Projection::Perspective {
+                fov_y_degrees: 60.0,
+            },
+            exposure: og_render::Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.lighting.environment.background = Background::Color(Vec3::splat(0.1));
+        scene.look.post.bloom = None;
+        scene.look.post.ssr = None;
+        if glows {
+            let bar = scene.add_mesh(shapes::cuboid(Vec3::new(6.0, 0.8, 0.8)));
+            let material = scene.add_effect_material(EffectMaterial::default());
+            // Its left end is over the water, its right end as deep under it.
+            let lean = Mat4::from_rotation_z(-std::f32::consts::FRAC_PI_4);
+            scene.effects.effect_meshes.push(EffectMesh {
+                id: 1,
+                mesh: bar,
+                material,
+                transform: Mat4::from_translation(Vec3::new(0.0, 0.0, -6.0)) * lean,
+                life: 0.5,
+                seed: 1,
+                color: [8.0, 0.0, 0.0, 1.0],
+                look: FxLook::Emissive {
+                    opacity: 0.0,
+                    exposure_weight: 1.0,
+                },
+                layers: 1,
+                hue: 0.0,
+                facing: Default::default(),
+                layer: None,
+                time: None,
+                dress: None,
+            });
+        }
+        // Far enough that the sunk half, were it mirrored, would lie on it.
+        scene.world.water = vec![WaterBody {
+            transform: Mat4::from_translation(Vec3::new(0.0, 0.0, -21.0)),
+            reflection: WaterReflection::Planar,
+            form: WaterForm::Lake(LakeForm {
+                outline: LakeOutline::Rect(Vec2::new(40.0, 48.0)),
+                exposure: 0.0,
+                seep: 0.0,
+            }),
+            ..Default::default()
+        }];
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: SIDE,
+            height: SIDE,
+            ..Default::default()
+        })
+        .expect("a GPU adapter");
+        for _ in 0..48 {
+            scene.frame.tick += 1;
+            renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+        }
+        renderer.read_offscreen().unwrap().pixels
+    };
+    let (with, without) = (shown(true), shown(false));
+    // How much red the bar adds at a point of its plane, seen level along -z.
+    let red = |x: f32, y: f32| {
+        let reach = (9.0 + 6.0) * 30f32.to_radians().tan();
+        let at = |v: f32| ((v * 0.5 + 0.5) * SIDE as f32) as u32;
+        let i = ((at((3.0 - y) / reach) * SIDE + at(x / reach)) * 4) as usize;
+        i32::from(with[i]) - i32::from(without[i])
+    };
+    let (itself, mirrored, sunk) = (red(-1.3, 1.3), red(-1.3, -1.3), red(1.3, 1.3));
+    println!("red: {itself} itself, {mirrored} mirrored, {sunk} where the sunk half would be");
+    assert!(itself > 60, "the bar itself: {itself}");
+    assert!(mirrored > 30, "its mirror image: {mirrored}");
+    assert!(sunk.abs() < 8, "the sunk half's mirror image: {sunk}");
 }
 
 /// A board in the trough of a swell, far below the sea's rest level: the
