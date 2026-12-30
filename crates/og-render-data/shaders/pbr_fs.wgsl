@@ -14,6 +14,10 @@
 override DISCARD: bool = true;
 override OG_LEAF_DEPTH: bool = true;
 
+// The pixel's ray meets no surface in the box it entered (shape_lit.wgsl):
+// cut with the rest, as a fragment stage may have one discard.
+var<private> shape_missed: bool = false;
+
 // The visibility buffer's resolve (meshlet.wgsl) shades pixels of one
 // full-screen pass whose 2x2 neighbours are other triangles, other
 // batches' or no one's, so screen derivatives there mean nothing (a
@@ -339,7 +343,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
     }
     // An instance fading in is cut by the dither (material_dissolve.wgsl `look_cut`).
     let hidden = look_cut(in.look.y, in.local_pos, in.clip.xy, frame.drawn.w) || dither_cut(sightline_share(in.look.y, in.world_pos), in.clip.xy, frame.drawn.w);
-    if ((material.emissive.w >= 0.0 && select(base.a < material.emissive.w, coverage <= 0.0, a2c)) || dissolve.w > 0.5 || hidden) {
+    if ((material.emissive.w >= 0.0 && select(base.a < material.emissive.w, coverage <= 0.0, a2c)) || dissolve.w > 0.5 || hidden || shape_missed) {
       discard;
     }
   }

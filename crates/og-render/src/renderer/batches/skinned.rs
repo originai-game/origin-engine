@@ -607,6 +607,7 @@ impl Renderer {
             faces: Faces {
                 side: m.side,
                 mirrored,
+                shape: false,
             },
             transparent: m.transparent,
             blend: m.blend,

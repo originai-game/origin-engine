@@ -522,9 +522,13 @@ fn surface(
 /// at a level of detail the camera has no say in.
 fn objects(scene: &crate::RenderScene, gi: &mut GiScene, held: Held<'_>) -> Vec<Placed> {
     let mut out = Vec::with_capacity(scene.objects.instances.len());
+    // A surface drawn in its mesh's box (`shape_at`) is none of the box's
+    // walls, which would shut the probes round it in the dark.
+    let drawn: Vec<bool> = scene.shaders().iter().map(|s| s.draws_shape()).collect();
+    let boxed = |m| (scene.material_shader(m)).is_some_and(|(s, _)| drawn[s.index()]);
     for inst in &scene.objects.instances {
         // Of two levels of detail that cross-fade, the one coming in.
-        if !inst.cast_shadows || inst.fx.fade_out {
+        if !inst.cast_shadows || inst.fx.fade_out || boxed(inst.material) {
             continue;
         }
         let (mesh, material) = scene.traced(inst.mesh, inst.material);

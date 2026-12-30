@@ -188,6 +188,7 @@ pub fn lit_source_with(hooks: &str, planar: bool) -> String {
             PBR_LEAN_WGSL,
             LIGHTMAP_PAGES_WGSL,
             LIGHTMAP_WGSL,
+            shape_wgsl(hooks, concat!(wgsl!("shape.wgsl"), wgsl!("shape_lit.wgsl"))),
         ],
         &Capability::HOOKS_CALL,
     )
@@ -233,6 +234,16 @@ pub fn physical_source(hooks: &str) -> String {
 pub fn lit_source(hooks: &str) -> String {
     lit_source_with(hooks, planar_slot(MAX_PLANAR_REFLECTIONS))
 }
+
+/// `entries`, the passes' of a surface a distance function draws, where
+/// `hooks` have one (`shape_at`).
+fn shape_wgsl(hooks: &str, entries: &'static str) -> &'static str {
+    match crate::hooks::defines(hooks, "shape_at") {
+        true => entries,
+        false => "",
+    }
+}
+
 pub const SHADOW_WGSL: &str = wgsl!("shadow.wgsl");
 /// The shadow pass's slot and what every caster does with it.
 pub const SHADOW_PASS_WGSL: &str = wgsl!("shadow_pass.wgsl");
@@ -253,6 +264,10 @@ pub fn shadow_source(hooks: &str) -> String {
             wgsl!("shadow_material.wgsl"),
             INSTANCE_WGSL,
             SHADOW_WGSL,
+            shape_wgsl(
+                hooks,
+                concat!(wgsl!("shape.wgsl"), wgsl!("shape_shadow.wgsl")),
+            ),
         ],
         &Capability::HOOKS_CALL,
     )

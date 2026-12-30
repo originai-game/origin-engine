@@ -365,3 +365,37 @@ fn a_medium_cooks_on_an_effect_and_a_wrong_one_is_refused() {
         cook("fn medium_at(q: vec3f) -> Medium { return Medium(q.x, vec3f(0.5), vec3f(0.0)); }");
     assert!(bad.contains("medium_at"), "{bad}");
 }
+
+/// A `shape_at` cooks with the shape functions in reach on a material, and what is
+/// wrong with one is said of the author's own line.
+#[test]
+fn a_drawn_shape_cooks_and_a_wrong_one_is_refused() {
+    let cook = |code: &str| {
+        let root = crate::temp::TempDir::new("shape");
+        crate::init_project(&root);
+        write(
+            &root,
+            "content/slime.ts",
+            &format!(
+                "import {{file}} from '@origingame/engine/author';export default file.shader({{code:`{code}`}});"
+            ),
+        );
+        match cook_project(&root, &CookOptions::default()) {
+            Ok(report) if report.ok() => String::new(),
+            Ok(report) => format!("{:?}", report.errors()),
+            Err(e) => e.to_string(),
+        }
+    };
+    let good = cook(
+        "fn shape_at(h: Hook, p: Params) -> f32 { return join(sd_sphere(h.local, 0.5), h.local.y + 0.1 * fbm3(h.local, 2.0, 2, 1u), 0.2); }",
+    );
+    assert!(good.is_empty(), "{good}");
+    let misspelt =
+        cook("fn shape_at(h: Hook, p: Params) -> f32 {\n return sd_shpere(h.local, 0.5); }");
+    assert!(
+        misspelt.contains("sd_shpere") && misspelt.contains("hooks:2"),
+        "{misspelt}"
+    );
+    let signature = cook("fn shape_at(q: vec3f) -> f32 { return q.x; }");
+    assert!(signature.contains("shape_at"), "{signature}");
+}
