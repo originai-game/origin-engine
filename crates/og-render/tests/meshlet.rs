@@ -873,3 +873,152 @@ fn moss_keeps_to_the_worlds_shaded_side() {
         );
     }
 }
+
+/// A mesh that comes into a warmed display draws whole or not at all: neither
+/// it nor its shadow is seen without the other, and once shown it stays, while
+/// its pipelines and those of its clusters are made.
+#[test]
+#[ignore = "requires GPU"]
+fn what_comes_into_view_has_its_shadow_and_stays_while_its_pipelines_are_made() {
+    // Its sides front, it can draw with what the floor does before the
+    // pipelines of its clusters are made.
+    use og_render::Side;
+    comes_whole(Kind::Clustered, Side::Front);
+    comes_whole(Kind::Clustered, Side::Double);
+    comes_whole(Kind::Plain, Side::Double);
+    comes_whole(Kind::Skinned, Side::Double);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Plain,
+    Clustered,
+    Skinned,
+}
+
+fn comes_whole(kind: Kind, side: og_render::Side) {
+    const SIZE: u32 = 128;
+    let mut scene = RenderScene::new();
+    let floor = scene.add_mesh(og_render::shapes::cuboid(Vec3::new(40.0, 0.2, 40.0)));
+    let white = scene.add_material(Material::default());
+    scene.add_instance(floor, white, Mat4::from_translation(Vec3::Y * -0.1));
+    let cube = og_render::shapes::cuboid(Vec3::ONE);
+    let mut indices = cube.indices.clone();
+    let count = indices.len() as u32;
+    let clusters = vec![Cluster {
+        triangles: count / 3,
+        radius: 1.0,
+        cone_cutoff: 1.0,
+        ..Default::default()
+    }];
+    og_render::meshlet::share_corners([(&clusters[..], &mut indices[..])]);
+    let clusters = MeshClusters {
+        levels: vec![ClusterLevel {
+            count,
+            clusters: 0..1,
+            ..Default::default()
+        }],
+        indices,
+        clusters,
+        ..Default::default()
+    };
+    scene.lighting.light.direction_to_light = Vec3::new(1.0, 1.0, 0.2).normalize();
+    scene.look.post.gi = None;
+    scene.look.post.ssr = None;
+    scene.look.post.bloom = None;
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 5.0, 5.0),
+        target: Vec3::ZERO,
+        exposure: Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.frame.display = true;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        antialias: og_render::Antialias::Off,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    let mut draw = |scene: &mut RenderScene| {
+        scene.frame.tick += 1;
+        let stats = renderer.render(scene, &RenderTarget::Offscreen).unwrap();
+        let pixels = renderer.read_offscreen().unwrap().pixels;
+        (pixels, stats.meshlet_draws)
+    };
+    let made = || {
+        let (asked, made) = og_render::pipeline_counts();
+        asked == made
+    };
+    let mut bare = Vec::new();
+    for _ in 0..4 {
+        for _ in 0..4 {
+            bare = draw(&mut scene).0;
+        }
+        while !made() {
+            std::thread::yield_now();
+        }
+    }
+    let red = scene.add_standard_material(og_render::StandardMaterial {
+        color: Vec3::X,
+        side: side as u32,
+        // A skinned body's plain pipelines are made with the first frame's.
+        clearcoat: f32::from(u8::from(kind == Kind::Skinned)),
+        ..Default::default()
+    });
+    let at = Mat4::from_translation(Vec3::Y * 0.5);
+    if kind == Kind::Skinned {
+        let count = cube.vertices.len();
+        let skin = og_render::SkinData {
+            joints: vec![[0; 4]; count],
+            weights: vec![[1.0, 0.0, 0.0, 0.0]; count],
+        };
+        let cube = scene.add_skinned_mesh(cube, skin);
+        scene.objects.joint_palettes.push(vec![at].into());
+        let body = og_render::SkinnedInstance::new(cube, red, Mat4::IDENTITY, 0);
+        scene.objects.skinned_instances.push(body);
+    } else {
+        let cube = scene.add_mesh(cube);
+        if kind == Kind::Clustered {
+            assert!(scene.set_mesh_clusters(cube, Some(clusters)));
+        }
+        scene.add_instance(cube, red, at);
+    }
+    // The pixels it covers, and those of the floor it darkens.
+    let mut seen = |scene: &mut RenderScene| {
+        let (now, clusters) = draw(scene);
+        let (mut body, mut shadow) = (0, 0);
+        for (now, bare) in now.as_chunks::<4>().0.iter().zip(bare.as_chunks::<4>().0) {
+            if now[0] > now[1].saturating_add(30) {
+                body += 1;
+            } else if bare[1] > now[1].saturating_add(30) {
+                shadow += 1;
+            }
+        }
+        ((body, shadow), clusters)
+    };
+    let mut frames = Vec::new();
+    let mut clusters = 0;
+    let mut quiet = 0;
+    while quiet < 8 {
+        let (frame, drawn) = seen(&mut scene);
+        frames.push(frame);
+        clusters = drawn;
+        quiet = if made() { quiet + 1 } else { 0 };
+    }
+    let &(body, shadow) = frames.last().unwrap();
+    assert!(body > 200 && shadow > 100, "{frames:?}");
+    assert_eq!(
+        clusters > 0,
+        kind == Kind::Clustered,
+        "drawn by its clusters in the end"
+    );
+    let first = frames.iter().position(|f| f.0 > 0).unwrap();
+    for (i, f) in frames.iter().enumerate() {
+        let whole = f.0 * 10 > body * 9 && f.1 * 10 > shadow * 9;
+        assert!(
+            if i < first { *f == (0, 0) } else { whole },
+            "frame {i} of {frames:?}"
+        );
+    }
+}

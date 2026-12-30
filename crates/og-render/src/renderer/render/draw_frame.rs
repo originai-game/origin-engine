@@ -306,6 +306,11 @@ impl Renderer {
         // 5. Pre-graph compute, bindings, graph execution & frame submission.
         let stats =
             self.node_bind_and_encode(scene, target, prep, fx, cw, ug, frames, plans, &mut stages)?;
+        // The frame is whole as drawn, so what it metered and cached holds,
+        // but not yet the scene's.
+        if self.rw.instances.sorted.withholds() || self.rw.instances.withholds_skinned {
+            crate::deferred::skip();
+        }
         // A device lost while the frame was made drew none of it.
         if let Some(reason) = self.lost() {
             return Err(RenderError::DeviceLost(reason));

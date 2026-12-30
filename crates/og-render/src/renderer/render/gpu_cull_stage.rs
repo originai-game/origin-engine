@@ -251,6 +251,7 @@ impl Renderer {
         self.rw.instances.last_structure_rev = sorted_revisions.structure;
         let mut commands = vec![commands];
         let dither = self.phase() as u32;
+        let without = self.withholds().then_some((prepass, self.frame_features));
         // The clustered batches' culling, after GPU culling's (it
         // reads the camera pass's survivors and the pyramid).
         if let Some(m) = self.rw.visibility.meshlet.as_mut() {
@@ -339,26 +340,26 @@ impl Renderer {
                 |mesh| meshes[mesh].vertex_binding(),
                 |b| materials[b.material].occluder,
                 !self.rw.visibility.lean,
+                without,
             ));
-            // A reveal can be the first cutout on an otherwise opaque mesh.
-            // Native compiles both ends in the background. Web shares the
-            // discard variant and gates presentation on pending requests.
-            let clustered: Vec<_> = if cfg!(target_arch = "wasm32") {
-                Vec::new()
-            } else {
-                ahead
-                    .iter()
-                    .filter(|b| {
-                        meshlet_gpu::takes(
-                            scene,
-                            b,
-                            m.clustered(b.mesh),
-                            self.lights.lightmaps.group(b.mesh).is_some(),
-                        ) && !materials[b.material].wire_only
-                    })
-                    .collect()
-            };
-            if !m.frame.is_empty() || !clustered.is_empty() {
+            // What the path is to draw once it can: the batches that draw
+            // without their clusters until then, and those not drawn yet (a
+            // reveal can be the first cutout on an otherwise opaque mesh).
+            // In the background: a browser holds its first frame for the
+            // others.
+            let ahead = ahead.iter().filter(|b| {
+                meshlet_gpu::takes(
+                    scene,
+                    b,
+                    m.clustered(b.mesh),
+                    self.lights.lightmaps.group(b.mesh).is_some(),
+                ) && !materials[b.material].wire_only
+            });
+            let clustered: Vec<_> = (self.rw.visibility.clusters_awaited.iter())
+                .chain(ahead)
+                .collect();
+            let clustered = (&clustered[..], crate::deferred::Priority::Background);
+            if !m.frame.is_empty() || !clustered.0.is_empty() {
                 m.ensure_pipelines(
                     &self.device,
                     [
@@ -370,7 +371,7 @@ impl Renderer {
                     &self.info,
                     &self.lit.pbr_shader,
                     batches,
-                    &clustered,
+                    clustered,
                     prepass,
                     self.samples,
                     self.frame_features,
@@ -382,7 +383,7 @@ impl Renderer {
                         &self.shared.material_layout,
                     ),
                     batches,
-                    &clustered,
+                    clustered,
                 );
             }
         }

@@ -141,12 +141,13 @@ fn an_evicted_texture_draws_its_tail_not_the_stand_in_it_loaded_behind() {
 /// A display of paced uploads: `behind`, none of the scene's textures is on
 /// its GPU; `None`, models do not wait for them. `shown`: how much the last
 /// frame drew of each instance. `busy`: it passes frames over, its last still
-/// being read back.
+/// being read back. `compiling`: the pipelines of what it holds are not made.
 #[derive(Clone, Default)]
 struct Paced {
     behind: Rc<Cell<Option<bool>>>,
     shown: Rc<RefCell<Vec<f32>>>,
     busy: Rc<Cell<bool>>,
+    compiling: Rc<Cell<bool>>,
     drawn: u64,
 }
 impl RenderBackend for Paced {
@@ -167,6 +168,12 @@ impl RenderBackend for Paced {
         let reveals = scene.objects.instances.iter().map(|i| i.fx.reveal);
         self.shown.replace(reveals.collect());
         Ok(())
+    }
+    fn frame_stats(&self) -> og_render::FrameStats {
+        og_render::FrameStats {
+            compiling_ahead: self.compiling.get(),
+            ..Default::default()
+        }
     }
     fn textures_awaited(&self, scene: &RenderScene) -> Option<HashSet<TextureHandle>> {
         let all = || {
@@ -242,7 +249,12 @@ fn a_model_waits_unseen_for_its_textures_uploads() {
         assert_eq!(display.shown.borrow().len(), 2, "not in the scene");
         assert!(og_loading_idle(engine), "loading waits for the upload");
     }
+    display.compiling.set(true);
+    frames(1);
     display.behind.set(Some(false));
+    assert_eq!(frames(20), Some(0.0), "fades in before it can be drawn");
+    display.compiling.set(false);
+    frames(1);
     let part = frames(10).unwrap();
     assert!(
         (0.2..0.8).contains(&part),

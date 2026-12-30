@@ -37,9 +37,9 @@
 //! Where uploads are paced (a browser: 4 MB a frame), a model's textures
 //! reach the GPU some frames after it could be drawn, and until then it
 //! would show grey stand-ins. There the display's frames also draw nothing
-//! of a model or proxy new to them until its textures are on the GPU
-//! ([`textures`]), then fade it in; one that waited a single frame is
-//! drawn whole, as it would have been. A streamed texture's mip tail is
+//! of a model or proxy new to them until its textures are on the GPU and
+//! no pipeline made ahead of it is compiling ([`textures`]), then fade it
+//! in; one that waited a single frame is drawn whole, as it would have been. A streamed texture's mip tail is
 //! enough, [`LONGEST_WAIT`] is the most it waits, and a model once shown is
 //! never taken away again. This wait is the frames' alone, counted by the
 //! intervals of those the renderer drew: only they upload, and one it
@@ -143,7 +143,7 @@ impl Fade {
 
 /// The longest the display's frames hold a model for its textures, in
 /// seconds of frames shown: 120 uploads at 60 Hz. Past it the model fades
-/// in with the stand-ins it has.
+/// in with the stand-ins it has, once the renderer can draw it.
 const LONGEST_WAIT: f32 = 2.0;
 
 /// The most one frame's interval counts for, in seconds: a stall is no
@@ -445,7 +445,10 @@ pub(crate) fn textures(
             continue;
         }
         let held = a.held.get(&h).copied();
-        if waits(&h) && held.is_none_or(|w| w.seconds < LONGEST_WAIT) {
+        // The frames that held it asked for its pipelines: a fade begun
+        // before they are made would be over by the time it shows.
+        let late = waits(&h) || (held.is_some() && rs.reveal.compiling);
+        if late && held.is_none_or(|w| w.seconds < LONGEST_WAIT) {
             a.held.entry(h).or_default();
             continue;
         }

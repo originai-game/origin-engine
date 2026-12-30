@@ -32,8 +32,8 @@ impl Renderer {
             &batches,
             self.rw.instances.sorted.ahead(),
         );
-        let fades = self.rw.instances.sorted.fades();
-        ahead.extend(fades.iter().map(|f| self.fade_batch(scene, f)));
+        let awaited = self.rw.instances.sorted.awaited();
+        ahead.extend(awaited.iter().map(|d| self.draws_batch(scene, d)));
         if !scene.objects.prepare.is_empty() {
             let pairs: Vec<instances::Ahead> = scene
                 .objects

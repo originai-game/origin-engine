@@ -17,6 +17,8 @@ impl Visibility {
             records: cfg!(not(feature = "publish")).then(Default::default),
             lean: false,
             clusters_occlude: false,
+            clusters_drawn: None,
+            clusters_awaited: Vec::new(),
         }
     }
 }
@@ -122,6 +124,7 @@ impl InstanceRecords {
             last_changed_scratch: Vec::new(),
             last_changed_valid: false,
             ahead: false,
+            withholds_skinned: false,
             debris: Default::default(),
         }
     }
