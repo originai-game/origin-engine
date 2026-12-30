@@ -72,11 +72,6 @@ pub(crate) fn image(path: &str, tile: [f64; 2], form: Form) -> Option<Vec<u8>> {
         side: 1024,
         size: glam::DVec2::from_array(tile).as_vec2(),
         relief: 0.009,
-        // A drawn wall says its age in bare brick; the grime tells the other's.
-        weathering: match og_generation::drawn(SurfacePattern::Plaster, form) {
-            true => 0.5,
-            false => 0.0,
-        },
         // The tones alone: the wall has a colour.
         color: wire::Color {
             r: 0.8,

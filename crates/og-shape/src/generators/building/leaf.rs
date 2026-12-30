@@ -4,6 +4,7 @@
 //! is all that collides; the ironwork stands a hand's breadth out of it.
 
 use glam::{DVec2, DVec3};
+use og_core::form::Form;
 
 use super::acc::Acc;
 use super::trim::DRAWN;
@@ -103,8 +104,9 @@ fn cut(lo: DVec2, hi: DVec2, cut: f64) -> [DVec2; 8] {
 
 /// The leaf `size` wide, high and thick in its own frame (its hinge's foot at
 /// the origin, +x across the opening, +z out of the wall): its boards and
-/// ledges, and its ironwork.
-pub(super) fn leaf(make: &LeafMake, size: DVec3) -> (Mesh, Mesh) {
+/// ledges, and its ironwork. A style's `form` has fewer, broader boards and
+/// deeper grooves between them.
+pub(super) fn leaf(make: &LeafMake, size: DVec3, form: Form) -> (Mesh, Mesh) {
     let [x, y, z] = [DVec3::X, DVec3::Y, DVec3::Z];
     let shown = |_: DVec2, _: DVec2| false;
     let (front, inner) = (size.z / 2.0, -size.z / 2.0);
@@ -115,7 +117,12 @@ pub(super) fn leaf(make: &LeafMake, size: DVec3) -> (Mesh, Mesh) {
     };
     let mut acc = Acc::default();
     let (boards, groove) = match make.board > 0.0 {
-        true => ((size.x / make.board).round().max(1.0) as u32, GROOVE),
+        true => {
+            let life = (size.x / make.board).round().max(1.0) as u32;
+            // No deeper than the boards.
+            let deep = form.push(GROOVE, 0.05).min((front - back) * 0.6);
+            (form.count(life, 3), deep.max(GROOVE))
+        }
         false => (1, 0.0),
     };
     let wide = size.x / f64::from(boards);

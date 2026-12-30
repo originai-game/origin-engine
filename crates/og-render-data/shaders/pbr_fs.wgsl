@@ -703,7 +703,10 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
       // Never more than the diffuse light the ramp took (1 / π of the albedo): a white tint at 1 fills the shadow, never outshines the lit side.
       tint = min(tint, vec3<f32>(1.0 / PI));
     }
-    color += tinted * tint * s.albedo * sun_color * open;
+    // Some of it lies over the surface's own colour, as a glaze: a yellow
+    // wall's shade is blue, not brown. Leaves keep theirs.
+    let under = select(s.albedo, mix(s.albedo, vec3<f32>(dot(s.albedo, LUMA)), 0.25), toon && !leaf_lit());
+    color += tinted * tint * under * sun_color * open;
   }
 
   let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));

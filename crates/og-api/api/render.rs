@@ -1053,6 +1053,15 @@ pub struct RenderSettings {
     #[og::unit(evPerSecond)]
     #[og::tunable]
     pub adaptSpeedDown: f32,
+    /// The colour a night fades into under autoExposure, as the eye loses its colours in the dark (linear; its brightness does not count). The default is the pale blue-grey of a photographed moonlit night.
+    #[og::default(0.78, 0.9, 1.15)]
+    pub nightColor: Color,
+    /// How far a night's shade sinks below its moonlight under autoExposure: 0 as it is lit, 1 a painted night, a deep sky and shade in nightColor while what the moon lights stays pale and bright. Its darkest parts are lifted to nightColor, so nothing goes black. Lamps and lit windows keep their own colours.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub nightDepth: f32,
     /// Tone mapping by toneMapping; false clamps, so 2D colours come out exactly as authored at exposure 1.
     #[og::default(true)]
     pub toneMapped: bool,

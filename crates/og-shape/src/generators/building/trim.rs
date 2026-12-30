@@ -6,6 +6,7 @@
 use glam::{DVec2, DVec3};
 
 use og_core::form::Form;
+use og_core::rng::Rng;
 
 use super::acc::{Acc, SOLID, Use, at, dir};
 use super::leaf::LeafMake;
@@ -420,7 +421,7 @@ pub(super) fn dress(
             // door is an entity the game swings.
             let thick = (fd * 0.5).max(0.02);
             let size = DVec3::new(l1 - l0, b1 - b0, thick);
-            let (mesh, iron) = super::leaf::leaf(&o.leaf, size);
+            let (mesh, iron) = super::leaf::leaf(&o.leaf, size, form);
             leaf = Some(LeafShape {
                 hinge: at(a + e * l0 + out * mid, b0),
                 width: size.x,
@@ -633,17 +634,37 @@ fn band(
     Ok(())
 }
 
-/// Quoins at `outer`'s convex corners from `y0` to `y1`; a style lays fewer
-/// and larger ones.
+/// Quoins at `outer`'s convex corners from `y0` to `y1`; a style draws fewer
+/// and larger ones over life's, which stop a body.
 pub(super) fn quoins(acc: &mut Acc, outer: &[DVec2], y: [f64; 2], q: &Quoins) {
     let form = acc.form;
-    let q = &Quoins {
+    if form.is_life() {
+        return quoins_of(outer, y, q, |a, [e, out], [s, d, y]| {
+            block(acc, "quoin", a, e, out, s, d, y, SOLID);
+        });
+    }
+    quoins_of(outer, y, q, |a, [e, out], [s, d, y]| {
+        pitched_block(acc, None, a, e, out, s, d, y, 0.0, SOLID);
+    });
+    let drawn = Quoins {
         long: q.long + form.push(0.0, 0.5),
         short: q.short + form.push(0.0, 0.3),
         height: q.height * (1.0 + 0.8 * form.simplicity),
         gap: q.gap,
         projection: q.projection + form.push(0.0, 0.2),
     };
+    quoins_of(outer, y, &drawn, |a, [e, out], span| {
+        soft_block(acc, "quoin", [a, e, out], span);
+    });
+}
+
+/// Hands `lay` each block of `q` at its corner, in a wall's frame.
+fn quoins_of(
+    outer: &[DVec2],
+    y: [f64; 2],
+    q: &Quoins,
+    mut lay: impl FnMut(DVec2, [DVec2; 2], Span),
+) {
     let n = outer.len();
     let step = q.height + q.gap;
     if q.height <= 0.0 || q.projection <= 0.0 || step <= 0.0 {
@@ -656,7 +677,6 @@ pub(super) fn quoins(acc: &mut Acc, outer: &[DVec2], y: [f64; 2], q: &Quoins) {
             continue;
         }
         let (len0, len1) = (prev.distance(c), c.distance(next));
-        let (out0, out1) = (-e0.perp(), -e1.perp());
         let mut k = 0u32;
         let mut y0 = y[0];
         while y0 + q.height <= y[1] + 1e-9 {
@@ -665,33 +685,98 @@ pub(super) fn quoins(acc: &mut Acc, outer: &[DVec2], y: [f64; 2], q: &Quoins) {
             } else {
                 (q.short, q.long)
             };
-            let yy = [y0, y0 + q.height];
-            // Along the wall after the corner, covering the corner's square.
-            block(
-                acc,
-                "quoin",
+            let (d, yy) = ([0.0, q.projection], [y0, y0 + q.height]);
+            // Along the wall after the corner, covering the corner's square,
+            // and along the wall before it, back from the corner.
+            lay(
                 c,
-                e1,
-                out1,
-                [-q.projection, l1.min(len1 / 2.0)],
-                [0.0, q.projection],
-                yy,
-                SOLID,
+                [e1, -e1.perp()],
+                [[-q.projection, l1.min(len1 / 2.0)], d, yy],
             );
-            // Along the wall before it, back from the corner.
-            block(
-                acc,
-                "quoin",
-                c,
-                e0,
-                out0,
-                [-l0.min(len0 / 2.0), 0.0],
-                [0.0, q.projection],
-                yy,
-                SOLID,
-            );
+            lay(c, [e0, -e0.perp()], [[-l0.min(len0 / 2.0), 0.0], d, yy]);
             k += 1;
             y0 += step;
+        }
+    }
+}
+
+/// The bricks a style draws where a plastered wall shows them: a few
+/// together, no two alike, at its corners, along its foot and under its
+/// windows. `frame` is the wall's `[a, e, out]`, `len` its length, `y` from
+/// what stands along its foot to its top, `holes` its openings; `corners` says
+/// whether its corners are bare.
+pub(super) fn bricks(
+    acc: &mut Acc,
+    frame: [DVec2; 3],
+    len: f64,
+    y: [f64; 2],
+    holes: &[[f64; 4]],
+    corners: bool,
+    rng: &mut Rng,
+) {
+    /// A brick as drawn: its length and height, and how much either differs.
+    const BRICK: [f64; 2] = [0.36, 0.15];
+    const APART: f64 = 0.03;
+    /// Clear wall round an opening's surround and its sill.
+    const CLEAR: f64 = 0.3;
+    let share = acc.form.simplicity;
+    // Where each patch starts, and which way it runs along the wall.
+    let mut patches: Vec<([f64; 2], f64)> = Vec::new();
+    if corners {
+        for (s, way) in [(0.0, 1.0), (len, -1.0)] {
+            if rng.next_f64() < 0.5 * share {
+                patches.push(([s, rng.range(y[0], y[0].max(y[1] - 1.0))], way));
+            }
+        }
+    }
+    if len > 3.0 && rng.next_f64() < 0.7 * share {
+        patches.push(([rng.range(0.5, len - 1.5), y[0]], 1.0));
+    }
+    for h in holes {
+        let under = h[2] - CLEAR - 3.0 * BRICK[1];
+        if under > y[0] && rng.next_f64() < 0.35 * share {
+            patches.push(([rng.range(h[0] - 0.2, h[1] - 0.4), under], 1.0));
+        }
+    }
+    for ([s0, y0], way) in patches {
+        let mut foot = y0;
+        let courses = rng.integer(2, 3);
+        for course in 0..courses {
+            let high = BRICK[1] * rng.range(0.85, 1.2);
+            // Each course breaks off somewhere else than the one under it.
+            let mut from = match course % 2 {
+                0 => 0.0,
+                _ => BRICK[0] * rng.range(0.3, 0.6),
+            };
+            for _ in 0..rng.integer(1, 2) {
+                let long = BRICK[0] * rng.range(0.7, 1.35);
+                let (a, b) = (s0 + way * from, s0 + way * (from + long));
+                let s = [a.min(b), a.max(b)];
+                from += long + APART;
+                let clear = s[0] >= -1e-9
+                    && s[1] <= len + 1e-9
+                    && foot + high < y[1]
+                    && holes.iter().all(|h| {
+                        s[1] < h[0] - CLEAR
+                            || s[0] > h[1] + CLEAR
+                            || foot + high < h[2] - 0.8 * CLEAR
+                            || foot > h[3] + CLEAR
+                    });
+                if !clear {
+                    continue;
+                }
+                let d = [-0.01, rng.range(0.012, 0.03)];
+                // The wall's own colour, a tone or two down.
+                let tone = rng.range(0.66, 0.86) as f32;
+                let first = acc.parts.get("wall").map_or(0, |m| m.positions.len());
+                soft_block(acc, "wall", frame, [s, d, [foot, foot + high]]);
+                if let Some(m) = acc.parts.get_mut("wall") {
+                    m.colors.resize(first, [1.0; 4]);
+                    m.colors
+                        .resize(m.positions.len(), [tone, tone * 0.94, tone * 0.9, 1.0]);
+                }
+            }
+            foot += high + APART;
         }
     }
 }

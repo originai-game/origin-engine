@@ -235,7 +235,7 @@ pub(crate) fn heavy(
         f,
         kind,
         &Pitch {
-            overhang: p.overhang + form.push(0.0, 0.9),
+            overhang: p.overhang + form.push(0.0, 1.8),
             thickness: p.thickness + form.push(0.0, 0.35),
             flare: form.push(1.0, -1.0).max(0.1),
             ..*p
@@ -416,6 +416,12 @@ fn wall_uv(f: &Face, origin: DVec3, a: DVec2, e: DVec2, u: f64, base: f64) -> Uv
     }
 }
 
+/// Whether the slopes of `lift` change pitch over the wall, `ov` in from the
+/// eaves.
+fn bends(ov: f64, lift: &dyn Fn(f64) -> f64) -> bool {
+    ov > 0.0 && (lift(2.0 * ov) + lift(0.0)).abs() > EPS
+}
+
 /// A gable end's face in the wall's plane: the skeleton's vertical face
 /// over the eaves' edge, moved in by the overhang and cut off below the
 /// wall's top.
@@ -433,8 +439,17 @@ fn gable(
 ) -> Option<Face> {
     let a = o[edge];
     let (e, inward) = face::edge(o, edge);
-    // In the wall's plane: along the edge from its start, and height.
-    let flat: Vec<DVec2> = pts
+    // In the wall's plane: along the edge from its start, and height. Where the
+    // eave bends over the wall (`faces`), so does its top.
+    let mut bent = Vec::with_capacity(pts.len() + 2);
+    for (i, &(q, t)) in pts.iter().enumerate() {
+        let (to, u) = pts[(i + 1) % pts.len()];
+        bent.push((q, t));
+        if bends(ov, lift) && (t - ov) * (u - ov) < 0.0 {
+            bent.push((q.lerp(to, (ov - t) / (u - t)), ov));
+        }
+    }
+    let flat: Vec<DVec2> = bent
         .iter()
         .map(|&(q, t)| DVec2::new((q + inward * ov - a).dot(e), lift(t)))
         .collect();
@@ -481,8 +496,7 @@ fn faces(
             .collect();
         let (e, inward) = face::edge(r, sf.edge);
         // An eave that sweeps out bends over the wall: two slopes, each flat.
-        let bend = ov > 0.0 && (lift(2.0 * ov) + lift(0.0)).abs() > EPS;
-        let parts = if bend {
+        let parts = if bends(ov, lift) {
             let a = r[sf.edge];
             let flat: Vec<DVec2> = (sf.points.iter())
                 .map(|&(q, t)| DVec2::new((q - a).dot(e), t))
