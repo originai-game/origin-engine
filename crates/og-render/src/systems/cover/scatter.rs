@@ -32,7 +32,7 @@ use crate::ground::{GroundDraw, GroundGpu, TerrainSource, horizontal_scale};
 use crate::material::Side;
 use crate::pipeline_features::{Features, Variants};
 use crate::scene::{MaterialHandle, MeshHandle};
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -829,6 +829,9 @@ struct Chunk {
     center: Vec3,
     radius: f32,
     root_radius: f32,
+    /// Each copy's sphere, about what the chunk is, where they are few
+    /// enough to ask one by one ([`instanced::FEW`]); else none.
+    copies: Vec<Vec4>,
     used: u64,
     /// The level-0 tiles of its terrain under the ground it read, as the GPU
     /// held them when it was placed (none for an instance set's); `None`

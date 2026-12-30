@@ -27,6 +27,10 @@ const INSTANCE_CHUNK_MOST: f32 = 128.0;
 /// so few chunks pass it (one that does is halved, [`halve`]).
 const INSTANCE_CHUNK_FILL: usize = crate::scatter_cull::MAX_CHUNK_COPIES as usize / 2;
 
+/// The most copies a list packs, and the most whose distance and view are
+/// asked one by one on the CPU: one a lane (scatter_cull.wgsl CULL_LANES).
+const FEW: usize = 128;
+
 /// A set's instances of one kind by chunk, one workgroup's at most, how many
 /// they are, how many stand on a square metre of the cells they stand in, and
 /// the range of their scale.
@@ -57,8 +61,7 @@ fn pack_lists(mut parts: &mut [Part]) {
             copies += p.members.len();
             lo = lo.min(p.lo);
             hi = hi.max(p.hi);
-            // One copy per lane (scatter_cull.wgsl CULL_LANES).
-            if copies > 128 || (hi - lo).max_element() > 4.0 * INSTANCE_CHUNK_MOST {
+            if copies > FEW || (hi - lo).max_element() > 4.0 * INSTANCE_CHUNK_MOST {
                 break;
             }
             first.list_len += 1;
@@ -250,13 +253,19 @@ impl ScatterRenderer {
             }
             self.built += 1;
             let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-            let mut transforms = Vec::with_capacity(list.iter().map(|p| p.members.len()).sum());
+            let count = list.iter().map(|p| p.members.len()).sum();
+            let mut transforms = Vec::with_capacity(count);
+            let mut copies = Vec::with_capacity(if count <= FEW { count } else { 0 });
             for &k in list.iter().flat_map(|p| &p.members) {
                 let m = turned * set.instances[k as usize].transform();
                 let p = m.w_axis.truncate();
                 lo = lo.min(p);
                 hi = hi.max(p);
                 transforms.push(crate::instances::gpu_transform(&m));
+                if count <= FEW {
+                    let axes = [m.x_axis, m.y_axis, m.z_axis].map(|a| a.length_squared());
+                    copies.push(p.extend(mesh_r * axes.iter().sum::<f32>().sqrt()));
+                }
             }
             let contents: &[u8] = bytemuck::cast_slice(&transforms);
             let (buffer, slot) = match &mut self.cull {
@@ -286,6 +295,7 @@ impl ScatterRenderer {
                     center: (lo + hi) * 0.5,
                     radius: (hi - lo).length() * 0.5 + grow,
                     root_radius: (hi.x - lo.x).hypot(hi.z - lo.z) * 0.5,
+                    copies,
                     used: self.frame,
                     under: Some(Vec::new()),
                     reads: (Vec2::ZERO, Vec2::ZERO),
