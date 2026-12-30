@@ -217,18 +217,18 @@ fn checked_report(result: Result<Report, og_cook::CookError>) -> Result<Report, 
     let report = result.map_err(|e| format!("og cook: {e}"))?;
     if report.ok() {
         Ok(report)
-    } else if let Some(missing) = missing_checkout_pins() {
-        // The failures are this checkout's, not the game's: say the one fix.
-        Err(format!(
-            "og cook: {} asset(s) failed, and this engine checkout lacks {missing}; run bun scripts/assets.ts ensure templates",
-            report.errors().len()
-        ))
     } else {
-        Err(format!(
+        let mut said = format!(
             "og cook: {} asset(s) failed:\n  {}",
             report.errors().len(),
             report.errors().join("\n  ")
-        ))
+        );
+        if let Some(missing) = missing_checkout_pins() {
+            said.push_str(&format!(
+                "\nThis engine checkout lacks {missing}, which can be why; run bun scripts/assets.ts ensure templates"
+            ));
+        }
+        Err(said)
     }
 }
 
