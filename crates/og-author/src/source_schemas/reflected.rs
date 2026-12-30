@@ -340,10 +340,11 @@ fn content_kinds(column: &str) -> Option<&'static [&'static str]> {
         "Rig" => &["rig"],
         "GraphAsset" => &["animgraph"],
         "ClipAsset" | "SkeletonAsset" => &["model"],
-        // A model as drawn (og.Collider.mesh, og.Mesh.geometry), and a model
-        // or scene to place (og.Model.asset, og.StreamCell.scene): the
-        // runtime binds each as og.load does (world::assets::bindings).
-        "Geometry" => &["model"],
+        // A model as drawn or a terrain's height field (og.Collider.mesh,
+        // og.Mesh.geometry), and a model or scene to place (og.Model.asset,
+        // og.StreamCell.scene): the runtime binds each as og.load does
+        // (world::assets::bindings).
+        "Geometry" => &["model", "terrain"],
         "Asset" => &["model", "scene"],
         "Behaviour" => &["behaviour"],
         "Navigation" => &["navmesh"],

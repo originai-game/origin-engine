@@ -82,7 +82,7 @@ fn reflected_patches_validate_without_a_factory_and_generate_typescript() {
     let collider = schema_for_record("Collider").unwrap();
     assert_eq!(
         collider["properties"]["mesh"]["x-og-ref-kinds"],
-        json!(["model"])
+        json!(["model", "terrain"])
     );
     assert_eq!(
         collider["properties"]["mesh"]["required"],
