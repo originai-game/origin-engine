@@ -4,6 +4,7 @@
 //! spots and one count of door links. A building's walls and doors are always
 //! there; what stands in its rooms is an og.StreamCell's, there while someone
 //! is near.
+use super::outhouse::{Open, Outhouse};
 use super::*;
 use crate::cook::systems::district::texts;
 
@@ -48,6 +49,33 @@ pub(super) struct Stands<'a> {
     pub to: Move,
     /// Metres of ground at its sides and behind it.
     pub yard: [f64; 2],
+    pub look: Look,
+    /// What is built by it, its porch aside.
+    pub about: Vec<Outhouse>,
+}
+
+/// Metres out from a front its porch reaches.
+pub(super) const PORCH: f64 = 1.7;
+
+/// The porch over the front door of `made`, `size` metres: its back posts
+/// are let into the wall.
+fn before(made: &b::Built, size: [f64; 2]) -> Result<Outhouse, String> {
+    const INTO: f64 = 0.06;
+    let door = (made.doors.iter()).find(|d| d.rooms[1] == b::OUTSIDE);
+    let at = door.ok_or("no front door fits its front")?.position;
+    Ok(Outhouse {
+        name: "porch",
+        size: [2.3, PORCH + INTO],
+        low: 2.32,
+        angle: 20.0,
+        open: Open {
+            front: true,
+            back: true,
+            sides: true,
+        },
+        at: DVec2::new(at.x, size[1] / 2.0 + (PORCH - INTO) / 2.0),
+        yaw: 0.0,
+    })
 }
 
 /// Buildings and what stands among them, as they are put up one by one.
@@ -125,17 +153,23 @@ impl<'a> Settlement<'a> {
             seed,
             to,
             yard,
+            look,
+            mut about,
         } = at;
-        let mut w = uses::wanted(kind, size, yard);
+        let mut w = uses::wanted(kind, size, yard, look);
         let own = self.kit(w.make, w.density)?;
         let kit = &self.kits[own].1;
         let house = format!("{}/{name}", self.rel);
         let asked = kind.storeys.is_some();
         let among = Some((to, self.corner));
-        let ((desc, made, spots), warning) =
+        let ((desc, mut made, spots), warning) =
             settle_down(&mut w, kit, seed as u32, &house, asked, among)
                 .map_err(|e| format!("{name}: {e}"))?;
         (self.warnings).extend(warning.map(|e| format!("{name}: {e}")));
+        // Of wood, as all that is built on to it is.
+        for (label, _) in made.parts.iter_mut().filter(|p| p.0 == "canopy") {
+            *label = "frame".into();
+        }
         let front = to.of(spots.reach.start.as_dvec3());
         self.doors.push(DVec2::new(front.x, front.z));
         to.spots(spots, &name, street, self.links, &mut self.spots);
@@ -155,6 +189,20 @@ impl<'a> Settlement<'a> {
             "position": to.of(DVec3::Y * made.floor).as_vec3().to_array(), "quaternion": turn,
         });
         self.entities.push(entity);
+        if look.porch {
+            about.push(before(&made, size)?);
+        }
+        for o in &about {
+            let (desc, made) = o.build(desc.seed as u32)?;
+            let (id, name) = (format!("{id}-{}", o.name), format!("{house}/{}", o.name));
+            let there = o.stands(to);
+            let at = there.of(DVec3::Y * made.floor);
+            let (mut entity, _) =
+                (self.stand.raiser).entity(&desc, &made, &id, &name, at, o.name)?;
+            entity["components"]["og.Transform"]["quaternion"] =
+                json!(there.turn().as_quat().to_array());
+            self.entities.push(entity);
+        }
         // Its rooms, there while someone is near.
         let rooms = format!("{id}#rooms");
         let mut scene = scene_of(inside)?;

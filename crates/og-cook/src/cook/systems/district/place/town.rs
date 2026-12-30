@@ -444,6 +444,8 @@ pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result
                 yaw: s.yaw,
             },
             yard: [setback[1], s.back],
+            look: Look::default(),
+            about: Vec::new(),
         };
         all.raise(&kinds[*k], s.size, at)?;
     }

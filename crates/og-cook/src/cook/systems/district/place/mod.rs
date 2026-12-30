@@ -16,6 +16,7 @@
 
 mod dress;
 mod kit;
+mod outhouse;
 mod settlement;
 mod spawns;
 mod town;
@@ -39,7 +40,7 @@ use og_shape::generators::Mesh;
 use og_shape::generators::{building as b, prop};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use uses::{Try, Wanted};
+use uses::{Look, Try, Wanted};
 
 /// The body the navmesh is for, and its cells: a dressed door 0.95 m wide
 /// and the narrow ends of winding steps need them this fine.
@@ -701,7 +702,7 @@ pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result
         make: d.make,
         density: d.density,
     };
-    let mut w = uses::wanted(&one, d.size.unwrap_or(usual), [YARD; 2]);
+    let mut w = uses::wanted(&one, d.size.unwrap_or(usual), [YARD; 2], Look::default());
     let seed = d.seed.unwrap_or(0);
     let kit = Kit::new(w.make, seed, w.density, "")?;
     let house = format!("{rel}/building");
