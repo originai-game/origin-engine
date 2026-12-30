@@ -20,6 +20,7 @@ struct Post {
   hdr: vec4<f32>,       // the HDR curves (post/display.rs `curve`): x headroom (0 SDR), y ACES's input scale
   flare: vec4<f32>,     // the lens flare (lens_flare.wgsl): x intensity (0 off), y 1 with the starburst, z its turn with the camera
   agx: vec4<f32>,       // AgX's look (post/display.rs `agx`): x contrast, y saturation, z input scale
+  night: vec4<f32>,     // rgb: the colour a night fades into, of luminance 1, w: how far its shade sinks (0: as lit)
 };
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var linear_sampler: sampler;
@@ -32,6 +33,11 @@ struct Post {
 fn exposure() -> f32 {
   return exposure_from(post.exposure, luminance);
 }
+
+// What moonlight shows on a pale surface, as the frame shows it, and how
+// bright a painted night's darkest shade is.
+const MOONLIT: f32 = 1.2;
+const NIGHT_FLOOR: f32 = 0.06;
 
 // The eye's night vision under auto exposure (Kirk and O'Brien,
 // "Perceptually Based Tone Mapping for Low-Light Conditions", 2011, in the
@@ -53,10 +59,18 @@ fn night_vision(c: vec3<f32>) -> vec3<f32> {
   // The pixel's luminance over the adapting one: `c` is it exposed by
   // the exposure the frame is shown with (ev.b).
   let over = log2(max(dot(c, LUMA), 1e-30)) - ev.b - adapting;
-  let rods_share = clamp(1.0 - over * 0.25, 0.0, 1.0);
+  let depth = post.night.w;
+  // (A painted night keeps its colour on what the moon lights too.)
+  let rods_share = clamp(1.0 - (over - 2.0 * depth) * 0.25, 0.0, 1.0);
   let rods = dot(c, vec3<f32>(0.02, 0.55, 0.43));
-  let tint = vec3<f32>(0.78, 0.9, 1.15) / dot(vec3<f32>(0.78, 0.9, 1.15), LUMA);
-  return mix(c, rods * tint, night * rods_share);
+  // A painted night: shade falls away from the moonlight, which pales, the
+  // darkest of it stops at the night's own colour, and leaves stay a little
+  // green in it, walls a little warm.
+  let lit = clamp(rods / MOONLIT, 1e-4, 1.0);
+  let sunk = rods * pow(lit, 1.1 * depth) + NIGHT_FLOOR * depth;
+  let own = min(c / max(dot(c, LUMA), 1e-30), vec3<f32>(3.0));
+  let hue = mix(post.night.rgb, vec3<f32>(1.0), 0.7 * depth * lit * lit) * mix(vec3<f32>(1.0), own, 0.5 * depth);
+  return mix(c, sunk * hue, night * rods_share);
 }
 
 fn tonemapped(uv: vec2<f32>) -> vec3<f32> {

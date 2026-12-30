@@ -78,6 +78,7 @@ use glam::{DVec2, DVec3};
 use og_core::form::Form;
 use og_core::hash;
 use og_core::math::double;
+use og_core::rng::Rng;
 
 use self::acc::{Acc, FLOOR, SOLID, at, dir};
 pub use self::chimney::Chimneys;
@@ -1037,6 +1038,26 @@ pub fn build(b: &Building) -> Result<Built, String> {
                     &ledges,
                     share,
                 );
+                if !b.form.is_life() {
+                    // Over whatever runs along its foot.
+                    let foot = (b.courses.iter())
+                        .filter(|c| {
+                            (c.from as usize..=c.to as usize).contains(&k) && c.bottom < 0.5
+                        })
+                        .map(|c| c.bottom + c.height)
+                        .fold(0.0, f64::max);
+                    let head = if last && eaved[i] { soffit } else { wall_top };
+                    let mut rng = Rng::new(b.seed as u32).fork(&format!("bricks {k} {i}"));
+                    trim::bricks(
+                        &mut acc,
+                        [a, e, out_n],
+                        len,
+                        [l.floor + foot + 0.02, head],
+                        holes,
+                        b.quoins.is_none(),
+                        &mut rng,
+                    );
+                }
                 // The inner face, from corner to corner of the inner polygon.
                 let (ia, ib) = (l.inner[i], l.inner[(i + 1) % n]);
                 let (sa, sb) = ((ia - a).dot(e), (ib - a).dot(e));

@@ -735,6 +735,32 @@ impl Default for AgxLook {
     }
 }
 
+/// How a night looks under auto exposure (post.wgsl `night_vision`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NightLook {
+    /// The colour everything fades into, whatever its brightness.
+    pub color: Vec3,
+    /// How far shade sinks below what the moon lights, 0..1.
+    pub depth: f32,
+}
+
+impl Default for NightLook {
+    fn default() -> Self {
+        NightLook {
+            color: Vec3::new(0.78, 0.9, 1.15),
+            depth: 0.0,
+        }
+    }
+}
+
+impl NightLook {
+    /// The colour at luminance 1, then the depth.
+    pub(crate) fn uniform(self) -> [f32; 4] {
+        let light = self.color.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+        (self.color / light.max(1e-4)).extend(self.depth).to_array()
+    }
+}
+
 /// Bloom: light above a threshold bleeds into its surroundings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bloom {
@@ -771,6 +797,7 @@ pub struct PostEffects {
     pub tonemap: Tonemap,
     /// The look under [`Tonemap::Agx`].
     pub agx: AgxLook,
+    pub night: NightLook,
     /// Screen-space ambient occlusion (GTAO / SSAO).
     pub ao: Option<AmbientOcclusion>,
     /// Outlines for every opaque surface (materials can set their own).
@@ -818,6 +845,7 @@ impl Default for PostEffects {
             bloom: Some(Bloom::default()),
             tonemap: Tonemap::default(),
             agx: AgxLook::default(),
+            night: NightLook::default(),
             ao: Some(AmbientOcclusion::default()),
             outline: None,
             depth_of_field: None,

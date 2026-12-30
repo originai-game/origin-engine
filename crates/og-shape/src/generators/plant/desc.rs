@@ -771,14 +771,19 @@ impl Plant {
     }
 }
 
-/// The leaf area over the ground of a crown that lets little light through.
-const FULL_CROWN: f64 = 8.0;
+/// The leaf area over the ground of a crown painted as closed masses, and the
+/// length (m) of the leaves that draw one.
+const FULL_CROWN: f64 = 14.0;
+const BROAD_LEAF: f64 = 0.22;
+/// The crown density from which a kind's own masses are closed enough.
+const CLOSED: f64 = 0.7;
 
 impl Plant {
     /// This plant with its style's proportions: a stem a little stouter, and
-    /// fewer, larger leaves that shade as much ground between them, or more
-    /// where its crown is a thin one. How it
-    /// branches is its own, so a kind keeps its outline and its gaps.
+    /// fewer, larger leaves that shade as much ground between them. A tree
+    /// whose crown light falls through closes into masses: more leaf over its
+    /// ground, in broader leaves, on limbs that reach its outline. How it
+    /// branches is its own, so a kind keeps that outline.
     pub(super) fn styled(&self) -> Plant {
         let mut p = self.clone();
         let form = self.form;
@@ -795,10 +800,17 @@ impl Plant {
             // Their area between them, and the style's larger leaf.
             let kept = f64::from(l.count.max(1)) / f64::from(all);
             l.size *= form.push(1.0, 1.25) / kept.sqrt();
-            // A crown is one mass to a painter: a kind light falls through
-            // closes, near as thick as a beech's.
             if let Some(i) = &mut l.area_index {
-                *i += (FULL_CROWN - *i).max(0.0) * form.simplicity;
+                // All of it at half that density and under.
+                let thin = (2.0 * (1.0 - self.crown.density / CLOSED)).clamp(0.0, 1.0);
+                let by = form.simplicity * thin;
+                let towards = |v: f64, full: f64| v + (full - v).max(0.0) * by;
+                *i = towards(*i, FULL_CROWN);
+                l.size = towards(l.size, BROAD_LEAF);
+                p.crown.density = towards(p.crown.density, 1.0);
+                if self.growth == Growth::Deciduous && self.crown.competition > 0.0 {
+                    p.crown.fill = towards(p.crown.fill, 1.0);
+                }
             }
         }
         // Fewer tones, farther apart: light leaves on dark wood.

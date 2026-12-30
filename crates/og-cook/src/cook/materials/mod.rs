@@ -93,6 +93,9 @@ pub(crate) fn declaration(
             if render {
                 plaster::wear(&mut m, form);
             }
+            if let Some(c) = &mut m.surface.color {
+                *c = painted(*c, &m.labels, form);
+            }
             Ok(Material {
                 window_rooms: 0,
                 name: m.name,
@@ -117,6 +120,39 @@ pub(crate) fn declaration(
             })
         })
         .collect()
+}
+
+/// What stands round a wall's openings, along its edges and under its roof.
+const TRIM: [&str; 12] = [
+    "frame", "eave", "fascia", "gable", "sill", "lintel", "canopy", "plinth", "band", "cornice",
+    "quoin", "steps",
+];
+
+/// The linear `color` as a style's `form` paints it: fuller, a wall's drawn
+/// to a middle tone and its trim's away from it, so that each house reads as
+/// a coloured wall in a light or a dark surround.
+fn painted(color: [f64; 3], labels: &[String], form: Form) -> [f64; 3] {
+    /// A painter's middle tone, and the tones its lights and darks go to.
+    const MIDDLE: f64 = 0.3;
+    const LIGHT: f64 = 0.8;
+    const DARK: f64 = 0.02;
+    /// How much farther from grey a full style's colours are.
+    const FULLER: f64 = 0.6;
+    let light = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let is = |all: &[&str]| labels.iter().any(|l| all.contains(&l.as_str()));
+    let own = light(color);
+    if form.is_life() || own <= 0.0 {
+        return color;
+    }
+    let to = match own {
+        _ if is(&["wall"]) => MIDDLE,
+        _ if !is(&TRIM) => own,
+        l if l > MIDDLE => LIGHT.max(l),
+        l => DARK.min(l),
+    };
+    let tone = own + (to - own) * form.simplicity;
+    let fuller = 1.0 + FULLER * form.simplicity;
+    color.map(|v| (tone * (1.0 + (v / own - 1.0) * fuller)).clamp(0.0, 1.0))
 }
 
 /// One image a library asks for.

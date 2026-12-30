@@ -66,21 +66,14 @@ fn line(t: f32, wide: f32) -> f32 {
 }
 
 /// Bricks laid `across` by `up` to the repeat: how dark the outline is at the
-/// point, and the tone of the brick there (never 0 on one), for those `shown`
-/// says are drawn by their middle and a number of their own.
-fn bricks(
-    seed: u32,
-    at: [f32; 2],
-    [across, up]: [f32; 2],
-    shown: impl Fn([f32; 2], f32) -> bool,
-) -> (f32, f32) {
+/// point, and the tone of the brick there, for the `share` of them drawn.
+fn bricks(seed: u32, at: [f32; 2], [across, up]: [f32; 2], share: f32) -> (f32, f32) {
     let row = at[1] * up;
     let course = row.floor().rem_euclid(up);
     let shift = 0.5 * course.rem_euclid(2.);
     let col = at[0] * across + shift;
     let brick = col.floor().rem_euclid(across);
-    let middle = [(brick + 0.5 - shift) / across, (course + 0.5) / up];
-    if !shown(middle, own(seed, 20, brick, course)) {
+    if own(seed, 20, brick, course) >= share {
         return (0., 0.);
     }
     // An outline by a loose hand: thick here, thin there.
@@ -146,22 +139,13 @@ pub(super) fn sample(d: &SurfaceDesc, u: f32, v: f32) -> Grain {
             )
         }
         P::Brick => {
-            let (edge, own) = bricks(seed, at, [4., 8.], |_, n| n < 0.45);
+            let (edge, own) = bricks(seed, at, [4., 8.], 0.45);
             let value = 1. + 0.06 * wash(seed, 1, at, 2, 2) + 0.36 * own;
             flat(0.7 - 0.4 * edge, tone(value * (1. - 0.4 * edge)), 0.9)
         }
         P::Plaster => {
             let value = 1. + 0.035 * wash(seed, 1, at, 2, 2);
-            // An old wall shows its brick here and there, a few together.
-            let old = d.weathering > 0.25 && d.size.min_element() >= 1.5;
-            let across = (d.size.x / 0.34).round().max(1.);
-            let up = 2. * (d.size.y / 0.3).round().max(1.);
-            let (edge, own) = bricks(seed, at, [across, up], |[x, y], n| {
-                old && n < 0.8 && perlin2_periodic(seed ^ 80, x * 3., y * 3., 3, 3) > 0.26
-            });
-            let bare = f32::from(own != 0.);
-            let value = value * (1. - 0.26 * edge) + 0.14 * own - 0.06 * bare;
-            flat(0.7 - 0.3 * edge, tone(value), 0.95)
+            flat(0.7, tone(value), 0.95)
         }
         P::Concrete => {
             let value = 1. + 0.08 * wash(seed, 1, at, 3, 3);

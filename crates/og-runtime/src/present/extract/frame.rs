@@ -297,6 +297,11 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
         contrast: s.agx_contrast.clamp(0.5, 2.0),
         saturation: s.agx_saturation.clamp(0.0, 2.0),
     };
+    let night = &s.night_color;
+    scene.look.post.night = og_render::NightLook {
+        color: glam::Vec3::new(night.r, night.g, night.b),
+        depth: s.night_depth.clamp(0.0, 1.0),
+    };
     scene.look.post.exposure_meter = og_render::ExposureMeter {
         low: s.auto_exposure_low,
         high: s.auto_exposure_high,
