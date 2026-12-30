@@ -15,6 +15,7 @@
 
 mod arms;
 mod case;
+mod facade;
 mod guns;
 mod household;
 mod hulls;
@@ -137,6 +138,15 @@ mod list {
         Sailboat: 2.8 11.0 9.0,
         Ship: 7.6 26.0 32.0,
         Freighter: 14.0 22.0 88.0,
+        Fascia: 3.0 0.6 0.16,
+        Awning: 2.6 0.85 1.2,
+        WindowBox: 1.0 0.2 0.22,
+        Shutters: 1.0 1.25 0.05,
+        Gutter: 4.0 0.15 0.13,
+        Downpipe: 0.2 5.2 0.16,
+        Letterbox: 0.34 0.32 0.12,
+        WallLamp: 0.24 0.5 0.36,
+        Clothesline: 4.2 1.15 0.1,
     }
 }
 pub use list::Kind;
@@ -507,6 +517,25 @@ pub struct Afloat {
     pub density: f64,
 }
 
+/// A line between two points at ±`half` along x, and the slot of what hangs
+/// from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Line {
+    pub half: f64,
+    pub top: f64,
+    /// How far under its ends its middle sags.
+    pub dip: f64,
+    pub slot: Slot,
+}
+
+impl Line {
+    /// Its height at `x`.
+    pub fn at(&self, x: f64) -> f64 {
+        let q = x / self.half;
+        self.top - self.dip * (1.0 - q * q)
+    }
+}
+
 /// What a spot is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Use {
@@ -604,6 +633,8 @@ pub struct Made {
     pub up: f64,
     pub wheels: Option<Wheels>,
     pub afloat: Option<Afloat>,
+    /// What the wind moves hangs from it.
+    pub line: Option<Line>,
 }
 
 /// One prop at work: what is asked for and what it is made with.
@@ -618,6 +649,7 @@ pub(crate) struct Work<'a> {
     pub up: f64,
     pub wheels: Option<Wheels>,
     pub afloat: Option<Afloat>,
+    pub line: Option<Line>,
 }
 
 impl Work<'_> {
@@ -858,6 +890,7 @@ pub fn prop(d: &Prop) -> Result<Made, String> {
         up: 0.0,
         wheels: None,
         afloat: None,
+        line: None,
     };
     let usual = d.kind.size();
     for i in 0..3 {
@@ -898,6 +931,8 @@ pub fn prop(d: &Prop) -> Result<Made, String> {
         }
         Pistol | Rifle | Cannon => guns::gun(&mut w),
         Rowboat | Motorboat | Sailboat | Ship | Freighter => hulls::hull(&mut w),
+        Fascia | Awning | WindowBox | Shutters | Gutter | Downpipe | Letterbox | WallLamp
+        | Clothesline => facade::facade(&mut w),
     }
     let mut made = finish(w)?;
     if d.form.exaggeration > 0.0 {
@@ -1000,6 +1035,7 @@ pub(crate) fn finish(mut w: Work<'_>) -> Result<Made, String> {
         up: w.up,
         wheels: w.wheels,
         afloat: w.afloat,
+        line: w.line,
     })
 }
 
