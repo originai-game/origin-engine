@@ -27,6 +27,8 @@ pub(super) struct FrameEffects {
     pub gi: Option<crate::ssgi::ScreenSpaceGlobalIllumination>,
     pub ao_target: bool,
     pub contact: bool,
+    /// Some pass writes a layer of the AO's array, which the lit passes bind.
+    pub ao_array: bool,
     /// The camera's opaque surfaces read the field's light from the screen
     /// (`post/probe_light.rs`).
     pub probe_light: bool,
@@ -222,14 +224,11 @@ impl Renderer {
                         .iter()
                         .any(|l| l.cast_shadows && !matches!(l.kind, LightKind::Rect { .. })));
         // The field's light for the camera's opaque surfaces, gathered on
-        // the screen. It follows the AO's targets rather than ask for a
-        // prepass of its own: without one the fragments gather.
+        // the screen where a prepass is drawn (below).
         let field = post_fx.gi.is_some_and(|g| g.intensity > 0.0)
             && scene.frame.quality.global_illumination
             && !self.info.without.contains(LitFeatures::GI);
         let water_light = field && !scene_water.is_empty() && self.runs(FramePass::WaterLight);
-        let probe_light =
-            field && has_3d_geometry && (ao_target || contact) && self.runs(FramePass::ProbeLight);
         // GTAO's bent normals for the field's gather (fxpost.wgsl
         // `fs_gtao_bent`): the AO layer holds them in gba, where screen
         // GI's bounce would be, so screen GI takes their place. Contact
@@ -374,6 +373,9 @@ impl Renderer {
                     || instances_moved
                     || wind_animated
                     || custom_displaced));
+        // It follows the prepass rather than ask for one of its own: without
+        // one the fragments gather.
+        let probe_light = field && has_3d_geometry && prepass && self.runs(FramePass::ProbeLight);
         // Every effect below reads the prepass's depth, normals or motion:
         // a frame an opaque plate covers draws none of them, nor does a
         // device that cannot draw the prepass (schedule.rs `PASSES`).
@@ -384,6 +386,7 @@ impl Renderer {
                 gi: None,
                 ao_target: false,
                 contact: false,
+                ao_array: false,
                 probe_light: false,
                 water_light: false,
                 bent: false,
@@ -416,6 +419,7 @@ impl Renderer {
             gi,
             ao_target,
             contact,
+            ao_array: ao_target || contact || probe_light,
             probe_light,
             water_light,
             bent,

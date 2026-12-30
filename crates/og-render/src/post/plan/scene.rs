@@ -419,7 +419,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if has(FramePass::Aerial) {
                 reads.push(GraphTarget::Air);
             }
-            if has(FramePass::Ao) || contact {
+            if has(FramePass::Ao) || contact || has(FramePass::ProbeLight) {
                 reads.push(GraphTarget::Ao);
             }
             if prepass {
