@@ -407,10 +407,41 @@ pub(crate) fn before_tick(engine: u32) {
     });
 }
 
+// The benchmark runs one engine on the host thread. A join can occur inside
+// a script callback: charge it only to the wait, never subtract it as test work.
+#[cfg(feature = "frame-bench")]
+pub(crate) mod bench {
+    use std::cell::Cell;
+
+    thread_local! {
+        static TIMES: Cell<[f64; 3]> = const { Cell::new([0.0; 3]) };
+    }
+
+    pub(crate) fn time<T>(line: usize, f: impl FnOnce() -> T) -> T {
+        let before = TIMES.get();
+        let start = super::now();
+        let result = f();
+        let mut after = TIMES.get();
+        let nested = after.iter().sum::<f64>() - before.iter().sum::<f64>();
+        after[line] += (super::now() - start - nested).max(0.0);
+        TIMES.set(after);
+        result
+    }
+
+    pub(crate) fn boundary() {
+        let [script, checks, wait] = TIMES.take();
+        eprintln!("@boundary {} {script} {checks} {wait}", super::now());
+    }
+}
+
 /// Runs `f` and adds its time to `line` of the engine's open row, less what
 /// the other lines took within it, so no two lines count the same time.
 pub(crate) fn timed<T>(engine: u32, line: usize, f: impl FnOnce() -> T) -> T {
     if !recording(engine) {
+        #[cfg(feature = "frame-bench")]
+        if matches!(line, SCRIPT | INVARIANTS) {
+            return bench::time(line - SCRIPT, f);
+        }
         return f();
     }
     let counted = || PERF.with(|p| p.borrow().get(&engine).map_or(0.0, |pf| pf.open.counted()));

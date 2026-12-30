@@ -156,7 +156,14 @@ pub(crate) fn frame_value(id: u32, elapsed_ms: f64, interval_ms: Option<f64>) ->
     };
     og_lanes::with_context(&eng.lane_ctx, || {
         og_lanes::with_enabled(eng.lanes.get(), || {
-            frame_here(id, &eng, elapsed_ms, interval_ms)
+            #[cfg(feature = "frame-bench")]
+            perf::bench::boundary();
+            let answer = frame_here(id, &eng, elapsed_ms, interval_ms);
+            #[cfg(feature = "frame-bench")]
+            if let (Some(tick), Some(steps)) = (answer.tick, answer.ticks) {
+                eprintln!("@host {tick} {steps} {}", eng.render.is_in_flight());
+            }
+            answer
         })
     })
 }

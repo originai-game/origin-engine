@@ -874,6 +874,9 @@ impl RenderState {
     pub(crate) fn finish_in_flight(&mut self) {
         let pending = self.pending_frame.take();
         let finished = self.backend.as_mut().map(|b| {
+            #[cfg(feature = "frame-bench")]
+            let (returned, res) = crate::author::perf::bench::time(2, || b.finish_render());
+            #[cfg(not(feature = "frame-bench"))]
             let (returned, res) = b.finish_render();
             if let Some((target, copy)) = self.deferred_text_entry.take() {
                 b.text_entry(&target, copy.as_deref());
