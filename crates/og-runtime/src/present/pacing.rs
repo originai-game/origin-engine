@@ -150,6 +150,8 @@ impl Pacer {
 
 /// `og_present_frame`.
 pub fn frame(id: u32, now_ms: f64) -> EngineFrameAnswer {
+    #[cfg(feature = "frame-bench")]
+    let start = crate::author::probe::now_ms();
     let eng = match engine(id) {
         Ok(e) => e,
         Err(e) => {
@@ -171,6 +173,8 @@ pub fn frame(id: u32, now_ms: f64) -> EngineFrameAnswer {
         (rs.display.pacer.frame(now_ms, cap), cap)
     };
     drop(eng);
+    #[cfg(feature = "frame-bench")]
+    og_lanes::bench::span("pacer", start, crate::author::probe::now_ms());
     let mut answer = match drawn {
         Some(since) => {
             let mut a = crate::engine::frame_value(id, since, Some(since));
