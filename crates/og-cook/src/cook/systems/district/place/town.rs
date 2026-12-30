@@ -177,6 +177,64 @@ fn pavements(blocks: &[og_shape::generators::layout::Block], kerb: f64) -> Mesh 
     m
 }
 
+/// The ground let down behind the blocks, from the height of their pavements
+/// to the ground about them, so that no step shows along the back of the lots.
+fn aprons(blocks: &[og_shape::generators::layout::Block], kerb: f64) -> Mesh {
+    /// Metres it takes.
+    const WIDE: f64 = 2.5;
+    let mut m = Mesh::default();
+    let mut face = |points: &[DVec3], out: DVec3| {
+        let first = m.positions.len() as u32;
+        let n = (points[1] - points[0])
+            .cross(points[2] - points[0])
+            .normalize();
+        let over = n.dot(out) > 0.0;
+        for p in points {
+            m.positions.push(p.as_vec3().to_array());
+            let n = if over { n } else { -n };
+            m.normals.push(n.as_vec3().to_array());
+            m.uvs.push([p.x as f32, -p.z as f32]);
+        }
+        for i in 1..points.len() as u32 - 1 {
+            let (a, b) = if over { (i, i + 1) } else { (i + 1, i) };
+            m.indices.extend([first, first + a, first + b]);
+        }
+    };
+    for block in blocks {
+        let (p, streets) = (&block.poly.points, &block.poly.streets);
+        let n = p.len();
+        let out = |i: usize| -(p[(i + 1) % n] - p[i]).normalize().perp();
+        let top = |q: DVec2| DVec3::new(q.x, kerb, q.y);
+        let foot = |q: DVec2| DVec3::new(q.x, -UNDER, q.y);
+        for i in (0..n).filter(|i| streets[*i].is_none()) {
+            let (a, b, by) = (p[i], p[(i + 1) % n], out(i) * WIDE);
+            face(&[top(a), top(b), foot(b + by), foot(a + by)], DVec3::Y);
+            // Round the corner to the next, or closed where a street is.
+            let next = (i + 1) % n;
+            if streets[next].is_none() {
+                face(
+                    &[top(b), foot(b + by), foot(b + out(next) * WIDE)],
+                    DVec3::Y,
+                );
+            } else {
+                let along = b - a;
+                face(
+                    &[top(b), foot(b), foot(b + by)],
+                    DVec3::new(along.x, 0.0, along.y),
+                );
+            }
+            if streets[(i + n - 1) % n].is_some() {
+                let along = a - b;
+                face(
+                    &[top(a), foot(a), foot(a + by)],
+                    DVec3::new(along.x, 0.0, along.y),
+                );
+            }
+        }
+    }
+    m
+}
+
 pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result<Output, String> {
     if d.size.is_some() || d.storeys.is_some() || d.rooms.is_some() {
         return Err("a street has no size, storeys or rooms: its plan's buildings have".into());
@@ -305,7 +363,19 @@ pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result
     }
     if kerb > 0.0 {
         let id = format!("{rel}#pavements");
-        let glb = collision_glb(&pavements(&laid.blocks, kerb))?;
+        let (mut solid, apron) = (pavements(&laid.blocks, kerb), aprons(&laid.blocks, kerb));
+        let first = solid.positions.len() as u32;
+        solid.positions.extend(&apron.positions);
+        solid
+            .indices
+            .extend(apron.indices.iter().map(|i| first + i));
+        let own = format!("{rel}#aprons");
+        stand.model(&own, "ground", &apron, seed.into())?;
+        entities.push(json!({
+            "name": format!("{rel}/aprons"), "model": {"$ogRef": own}, "static": true,
+            "components": {"og.Transform": {}},
+        }));
+        let glb = collision_glb(&solid)?;
         stand.raiser.models.push((format!("{id}#collision"), glb));
         entities.push(json!({
             "name": format!("{rel}/pavements"),
