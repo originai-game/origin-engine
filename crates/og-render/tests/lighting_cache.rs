@@ -375,6 +375,52 @@ fn a_terrain_tile_fades_in_without_drawing_the_shadows_every_frame() {
     assert!(drawn(&mut scene) > 1);
 }
 
+/// A pane over bare ground, where nothing grows: a probe that sees both draws
+/// the pane after the terrain, and its frame still comes out.
+#[test]
+#[ignore = "requires GPU"]
+fn a_probe_sees_glass_over_bare_terrain() {
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 64,
+        height: 64,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut scene = RenderScene::new();
+    scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+    let ground = scene.add_terrain(og_render::TerrainData::flat(
+        glam::Vec2::splat(64.0),
+        65,
+        65,
+    ));
+    scene.world.terrains.push(og_render::Terrain::new(ground));
+    let pane = scene.add_mesh(shapes::cuboid(Vec3::new(4.0, 4.0, 0.1)));
+    let glass = scene.add_material(Material {
+        emissive: [1.0; 3],
+        alpha_mode: og_render::AlphaMode::Blend,
+        ..Default::default()
+    });
+    scene.add_instance(
+        pane,
+        glass,
+        Mat4::from_translation(Vec3::new(0.0, 2.0, -3.0)),
+    );
+    let mut room = ReflectionProbe::new(1, Vec3::Y * 2.0, Vec3::splat(8.0));
+    room.resolution = 32;
+    scene.lighting.reflection_probes.push(room);
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 2.0, 3.0),
+        target: Vec3::new(0.0, 2.0, -3.0),
+        ..Default::default()
+    };
+    renderer
+        .render_capture(&scene, &RenderTarget::Offscreen)
+        .expect("render");
+    let seen = renderer.read_offscreen().expect("frame");
+    let middle = seen.pixels.as_chunks::<4>().0[32 * 64 + 32];
+    assert!(middle[0] > 0, "{middle:?}");
+}
+
 /// The web uploads a scene's textures over some frames, each drawn from a
 /// clear one until then: what an alpha test cuts with it casts nothing.
 #[test]

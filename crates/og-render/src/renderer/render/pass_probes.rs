@@ -478,9 +478,8 @@ impl Renderer {
                         crowd_card::CardSource::Cpu,
                     )
                 });
-                if n > 0 {
-                    pass.set_bind_group(2, fx_group, &[]);
-                }
+                // The terrain and the copies bind their own group 2.
+                pass.set_bind_group(2, fx_group, &[]);
                 stats.draw_calls += n;
                 if let Some(sky) = sky.filter(|_| tiles.is_none()) {
                     pass.set_pipeline(sky);
