@@ -164,7 +164,7 @@ impl Edits {
 enum Work {
     Tile(Box<Tiles>),
     Beside(Box<Job>),
-    Traced(Box<og_render::TracedGroundBuild>),
+    Traced(Box<traced::Ground>),
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -210,7 +210,7 @@ impl Worker {
                                 Made::Tile(tile, matches!(*terrain, Tiles::Field(_)))
                             }
                             Work::Beside(job) => Made::Beside(job.run()),
-                            Work::Traced(job) => Made::Traced(job.finish()),
+                            Work::Traced(ground) => Made::Traced(ground.build().finish()),
                         };
                         if tx.send((id, key, made)).is_err() {
                             break;
@@ -1063,6 +1063,33 @@ mod tests {
         d
     }
 
+    /// A cooked field of the same ground, as a bundle holds it.
+    fn cooked() -> CookedTerrain {
+        let root = crate::world::assets::free_tests::temp::TempDir::new("traced-cooked");
+        for dir in ["content", "assets", "src"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::fs::write(root.join("og-project.json"), r#"{"engine":"0.9.0"}"#).unwrap();
+        std::fs::write(root.join("src/main.ts"), "export default {};").unwrap();
+        std::fs::write(
+            root.join("project.ts"),
+            "import {defineProject} from '@origingame/engine/author';\
+             export default defineProject({name:'lit',id:'lit',entry:'src/main.ts'});",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("content/land.ts"),
+            "import {file} from '@origingame/engine/author';\
+             export default file.terrain({generate:{size:{x:256,y:256},columns:257,rows:257,\
+             seed:3,noise:{maxHeight:20,octaves:3,frequency:2}},tile:64,layers:[{}]});",
+        )
+        .unwrap();
+        let report = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+        assert!(report.ok(), "{:?}", report.errors());
+        let bundle = og_bundle::runtime::Bundle::open(&root.join("cooked")).unwrap();
+        bundle.load_terrain("base/land").unwrap()
+    }
+
     struct World {
         scene: RenderScene,
         streamer: Streamer,
@@ -1216,6 +1243,39 @@ mod tests {
         };
         joined(false, 1);
         assert_eq!(joined(true, 0), joined(true, 12));
+    }
+
+    #[test]
+    fn the_light_traces_a_cooked_terrain_and_waits_for_it() {
+        let land = cooked();
+        let mut scene = RenderScene::new();
+        let render = scene.add_terrain_stream(land.layout, land.range);
+        let terrain = Terrain::new(render);
+        scene.world.terrains.push(terrain.clone());
+        let mut streamer = Streamer::default();
+        let mut waited = false;
+        for _ in 0..2000 {
+            scene.frame.tick += 1;
+            let drawn = [Drawn {
+                index: 0,
+                render,
+                tiles: Tiles::Cooked(land.clone()),
+                range: land.range,
+                terrain: &terrain,
+                detail: 60.0,
+            }];
+            let view = TerrainView::of(&Camera::default(), 720);
+            let mut notes = Vec::new();
+            streamer.update(&drawn, &mut scene, view, true, false, None, &mut notes);
+            assert!(notes.is_empty(), "{notes:?}");
+            if !streamer.light_waits() {
+                break;
+            }
+            waited = true;
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(waited && scene.traced_terrain(render).is_some());
+        assert!(scene.terrain(render).is_none(), "it stays streamed");
     }
 
     #[test]

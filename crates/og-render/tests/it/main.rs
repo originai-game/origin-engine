@@ -30,6 +30,8 @@ mod meshlet;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "../pipelined.rs"]
 mod pipelined;
+#[path = "../pit_light.rs"]
+mod pit_light;
 #[path = "../pixel.rs"]
 mod pixel;
 #[path = "../puffs.rs"]

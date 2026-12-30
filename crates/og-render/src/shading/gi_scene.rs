@@ -678,7 +678,9 @@ pub(crate) fn mesh_triangles(
 }
 
 /// A terrain's triangles in its own space: its heights at no more than
-/// `samples` a side, holes left out, wound to face up.
+/// `samples` a side, holes left out, wound to face up. One cut open has sides
+/// and a bottom too, facing out: a probe in the rock beside a cave saw the sky
+/// where its rays ran out under the ground, and lit the walls with it.
 pub(crate) fn terrain_triangles(t: &crate::TerrainData, samples: u32) -> Vec<[Vec4; 3]> {
     let (cols, rows) = (t.columns.max(2), t.rows.max(2));
     let step = ((cols.max(rows) - 1).div_ceil(samples - 1)).max(1);
@@ -718,6 +720,27 @@ pub(crate) fn terrain_triangles(t: &crate::TerrainData, samples: u32) -> Vec<[Ve
         }
         r = r1;
     }
+    if t.holes.as_ref().is_some_and(|h| h.iter().any(|&h| h != 0)) {
+        // Deep under what is cut into it.
+        let low = t.heights.iter().copied().fold(f32::INFINITY, f32::min);
+        let y = low - 0.125 * t.size.max_element();
+        let under = |p: Vec4| p.with_y(y);
+        let along = |last: u32| (0..last).step_by(step as usize);
+        let (right, far) = (cols - 1, rows - 1);
+        let rim: Vec<Vec4> = (along(right).map(|c| at(c, 0)))
+            .chain(along(far).map(|r| at(right, r)))
+            .chain(along(right).map(|c| at(right - c, far)))
+            .chain(along(far).map(|r| at(0, far - r)))
+            .collect();
+        for (k, &a) in rim.iter().enumerate() {
+            let b = rim[(k + 1) % rim.len()];
+            out.push([a, b, under(a)]);
+            out.push([b, under(b), under(a)]);
+        }
+        let [p00, p10, p01, p11] = [at(0, 0), at(right, 0), at(0, far), at(right, far)].map(under);
+        out.push([p00, p10, p01]);
+        out.push([p10, p11, p01]);
+    }
     out
 }
 
@@ -733,11 +756,39 @@ fn coarser(samples: u32) -> Option<u32> {
 /// of samples the scene may take it at, so none is built in a frame, not
 /// even in the one where the device's buffer first holds only coarser ones.
 #[derive(Clone, Debug)]
-pub struct TracedGround(Vec<(u32, Arc<Level>)>);
+pub struct TracedGround {
+    levels: Vec<(u32, Arc<Level>)>,
+    /// How much of it each layer covers ([`layer_shares`]), for a streamed
+    /// terrain, whose paint the scene does not hold.
+    pub(crate) shares: Vec<f64>,
+}
+
+/// How much of a field each layer of its control map covers, of any total
+/// (empty without one).
+pub(crate) fn layer_shares(field: &crate::TerrainData) -> Vec<f64> {
+    let Some(control) = &field.control else {
+        return Vec::new();
+    };
+    let texels = control.width as usize * control.height as usize;
+    let step = (texels / 4096).max(1);
+    let pages = control.rgba.chunks_exact((texels * 4).max(1));
+    pages
+        .take(control.pages() as usize)
+        .flat_map(|page| {
+            let mut sums = [0.0; 4];
+            for texel in page.as_chunks::<4>().0.iter().step_by(step) {
+                for (sum, &v) in sums.iter_mut().zip(texel) {
+                    *sum += f64::from(v);
+                }
+            }
+            sums
+        })
+        .collect()
+}
 
 impl TracedGround {
     pub(crate) fn level(&self, samples: u32) -> Option<&Arc<Level>> {
-        self.0.iter().find(|l| l.0 == samples).map(|l| &l.1)
+        self.levels.iter().find(|l| l.0 == samples).map(|l| &l.1)
     }
 
     /// Makes it that of `field`, the one it was made from after an edit in
@@ -745,7 +796,7 @@ impl TracedGround {
     /// part of what building them takes. A level whose holes are more or
     /// fewer is built again.
     pub(crate) fn follow(&mut self, field: &crate::TerrainData) {
-        for (samples, level) in &mut self.0 {
+        for (samples, level) in &mut self.levels {
             let triangles = terrain_triangles(field, *samples);
             *level = Arc::new(if triangles.len() == level.triangles.len() {
                 level.refit(&triangles)
@@ -767,6 +818,10 @@ pub struct TracedGroundBuild {
 }
 
 impl TracedGroundBuild {
+    /// The quads along a field's longer side the finest level is made of: no
+    /// more of it is read.
+    pub const QUADS: u32 = TERRAIN_SAMPLES - 1;
+
     pub fn new(field: crate::TerrainData) -> TracedGroundBuild {
         TracedGroundBuild {
             field,
@@ -788,7 +843,12 @@ impl TracedGroundBuild {
         self.made.push((self.samples, Arc::new(level)));
         match coarser(self.samples) {
             Some(samples) => self.samples = samples,
-            None => return Some(TracedGround(std::mem::take(&mut self.made))),
+            None => {
+                return Some(TracedGround {
+                    levels: std::mem::take(&mut self.made),
+                    shares: layer_shares(&self.field),
+                });
+            }
         }
         None
     }
@@ -1676,7 +1736,7 @@ mod tests {
         let mut field = hills();
         let mut followed = TracedGroundBuild::new(field.clone()).finish();
         let hits = |ground: &TracedGround, field: &crate::TerrainData| -> Vec<Option<f32>> {
-            (ground.0.iter())
+            (ground.levels.iter())
                 .flat_map(|(_, level)| rays(field).map(|(o, d)| trace(level, o, d)))
                 .collect()
         };
@@ -1697,6 +1757,41 @@ mod tests {
             let anew = hits(&TracedGroundBuild::new(field.clone()).finish(), &field);
             assert!(hits(&followed, &field) == anew, "after edit {step}");
             assert!(before != anew);
+        }
+    }
+
+    /// What lies under ground is seen where it is cut open, and is earth, not
+    /// sky, below that and to every side.
+    #[test]
+    fn a_ray_from_under_ground_that_is_cut_open_meets_its_back() {
+        let mut field = hills();
+        let down = |field: &crate::TerrainData| {
+            let level = Level::new(terrain_triangles(field, TERRAIN_SAMPLES));
+            trace(&level, Vec3::new(3.0, -20.0, 5.0), Vec3::NEG_Y)
+        };
+        assert_eq!(down(&field), None);
+        field.holes = Some((0..256 * 256).map(|i| u8::from(i == 900)).collect());
+        // The hills go down to -14, an eighth of 256 m over the bottom.
+        let deep = down(&field).expect("a bottom");
+        assert!((25.0..26.5).contains(&deep), "{deep}");
+        let level = terrain_triangles(&field, TERRAIN_SAMPLES);
+        // Its sides and bottom face out, and leave no way past them.
+        let from = Vec3::new(3.0, -20.0, 5.0);
+        let ground = 2 * (128 * 128 - 1);
+        for t in &level[ground..] {
+            let [a, b, c] = t.map(|v| v.truncate());
+            assert!((b - a).cross(c - a).dot(a - from) > 0.0, "{a} {b} {c}");
+        }
+        let level = Level::new(level);
+        for k in 0..400 {
+            let y = 1.0 - (2.0 * k as f32 + 1.0) / 400.0;
+            let (sin, cos) = (
+                og_core::math::sin(k as f32 * 2.4),
+                og_core::math::cos(k as f32 * 2.4),
+            );
+            let r = (1.0 - y * y).sqrt();
+            let d = Vec3::new(cos * r, y, sin * r);
+            assert!(trace(&level, from, d).is_some(), "the sky at {d}");
         }
     }
 
