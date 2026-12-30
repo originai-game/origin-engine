@@ -46,7 +46,7 @@ pub(crate) use release::release_bundle;
 // The terrain frees itself with its bundle by the same search.
 pub(crate) use release::resolve_releases;
 pub(crate) use release::{Naming, naming, refuse_named};
-pub(crate) use slots::Slots;
+pub(crate) use slots::{Slots, TICKS};
 pub(crate) use sound::*;
 pub(crate) use spawn::*;
 pub use textures::prepare_textures;

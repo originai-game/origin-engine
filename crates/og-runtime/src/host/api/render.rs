@@ -339,8 +339,8 @@ fn warn_color_normal_maps(
         let blob_srgb =
             (eng.assets.borrow().texture_facts(id, None).ok()).map(|t| t.meta.color_space == 0);
         let in_stream_group = blob_srgb.is_none() && eng.assets.borrow().group_of(id).is_some();
-        let scene_is_srgb =
-            rs.scene.texture_color_space(handle) == Some(og_render::ColorSpace::Srgb);
+        let scene = crate::present::extract::inputs(&rs.scene, &rs.backend, &rs.pending_frame);
+        let scene_is_srgb = scene.texture_color_space(handle) == Some(og_render::ColorSpace::Srgb);
         let Some(text) =
             normal_map_srgb_warning(call, field, id, blob_srgb, in_stream_group, scene_is_srgb)
         else {
@@ -391,7 +391,7 @@ pub fn og_render_standard_material(world: u32, desc: Option<&[u8]>) -> Result<u6
         let raw: wire::WireValue = wire::decode(desc, "desc")?;
         // three.js MeshStandardMaterial defaults: white, metalness 0, roughness 1.
         let m = {
-            let rs = eng.render.borrow();
+            let rs = eng.render.borrow_detached();
             let standard = og_render::StandardMaterial::default();
             material(standard, &d, &raw, &rs.textures, &rs.texture_arrays)?
         };
@@ -401,10 +401,23 @@ pub fn og_render_standard_material(world: u32, desc: Option<&[u8]>) -> Result<u6
             assets::numbers::Place::Held(i) => return Ok(material_handle(i)),
             assets::numbers::Place::New(number) => number,
         };
-        let mut rs = eng.render.borrow_mut();
+        let mut rs = eng.render.try_borrow_inputs().expect("render state");
         warn_color_normal_maps(&eng, &mut rs, "og.render.standardMaterial", &d);
-        let handle = rs.scene.add_standard_material(m);
-        let handle = material_handle(rs.materials.put(number, handle));
+        let index = if rs.pending_frame.is_some() {
+            let index = number.unwrap_or_else(|| {
+                rs.deferred_materials
+                    .iter()
+                    .rev()
+                    .find(|(i, _)| *i < assets::TICKS)
+                    .map_or_else(|| rs.materials.next(), |(i, _)| i + 1)
+            });
+            rs.deferred_materials.push((index, m));
+            index
+        } else {
+            let h = rs.scene.add_standard_material(m);
+            rs.materials.put(number, h)
+        };
+        let handle = material_handle(index);
         eng.assets.borrow_mut().made_as("Material", handle, name);
         Ok(handle)
     })()

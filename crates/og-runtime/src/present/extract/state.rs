@@ -462,6 +462,9 @@ pub(crate) struct RenderState {
     /// Ordered uniform writes for the next frame, already validated
     /// against the immutable material and post definitions on the worker.
     pub deferred_params: Vec<ParamUpdate>,
+    /// Public slots issued this tick. Only the worker's scene can allocate
+    /// the corresponding renderer handles, in creation order on return.
+    pub deferred_materials: Vec<(usize, og_render::StandardMaterial)>,
     /// Text-entry update deferred while a pipelined frame was in flight.
     pub deferred_text_entry: Option<(Value, Option<String>)>,
     /// Cursor shape update deferred while a pipelined frame was in flight.
@@ -786,6 +789,7 @@ impl RenderState {
             last_completed: None,
             last_error: None,
             deferred_params: Vec::new(),
+            deferred_materials: Vec::new(),
             deferred_text_entry: None,
             deferred_cursor: None,
         }
@@ -913,6 +917,12 @@ impl RenderState {
             // A shader cannot be replaced or its handle released without
             // taking a normal borrow first. Even a failed draw returns the
             // scene and must keep the next tick's writes.
+            for (index, material) in self.deferred_materials.drain(..) {
+                let h = self.scene.add_standard_material(material);
+                let number = (index >= crate::world::assets::TICKS).then_some(index);
+                let placed = self.materials.put(number, h);
+                debug_assert_eq!(placed, index);
+            }
             for update in self.deferred_params.drain(..) {
                 let applied = match update {
                     ParamUpdate::Material(h, name, value) => {

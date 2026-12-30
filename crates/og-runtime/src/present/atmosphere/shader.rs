@@ -128,16 +128,21 @@ pub fn og_render_set_shader_param(
         let mut rs = eng.render.try_borrow_inputs().expect("render state");
         let submitted = rs.submitted_frame();
         let scene = submitted.map_or_else(|| &rs.scene, |f| f.scene);
-        let h = crate::world::assets::index_of(material)
+        let no_shader = || {
+            format!(
+                "material {material} has no shader (make it with og.render.shaderMaterial or give it one with og.render.setMaterialShader)"
+            )
+        };
+        let index = index_of(material);
+        if rs.deferred_materials.iter().any(|(i, _)| Some(*i) == index) {
+            return Err(no_shader());
+        }
+        let h = index
             .and_then(|i| rs.materials.get(i).copied())
             .filter(|m| scene.contains_material(*m))
             .ok_or_else(|| format!("material {material} is not alive"))?;
-        let Some((shader, _)) = scene.material_shader(h) else {
-            return Err(format!(
-                "material {material} has no shader (make it with og.render.shaderMaterial or give it one with og.render.setMaterialShader)"
-            ));
-        };
-        numbers::changed(&eng, index_of(material).expect("a live material's"));
+        let (shader, _) = scene.material_shader(h).ok_or_else(no_shader)?;
+        numbers::changed(&eng, index.expect("a live material's"));
         let accepted = if submitted.is_some() {
             if scene.shaders()[shader.index()].param(&name).is_some() {
                 rs.deferred_params

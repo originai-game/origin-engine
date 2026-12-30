@@ -360,10 +360,17 @@ pub(crate) fn sweep(eng: &Engine) {
 
 /// Whether asset `index` is there.
 fn alive(eng: &Engine, kind: Kind, index: usize) -> bool {
-    let rs = eng.render.borrow();
+    let rs = eng.render.try_borrow_frame().expect("render state");
+    let scene = crate::present::extract::inputs(&rs.scene, &rs.backend, &rs.pending_frame);
     match kind {
-        Kind::Geometry => (rs.geometries.get(index)).is_some_and(|m| rs.scene.contains_mesh(*m)),
-        Kind::Material => (rs.materials.get(index)).is_some_and(|m| rs.scene.contains_material(*m)),
+        Kind::Geometry => (rs.geometries.get(index)).is_some_and(|m| scene.contains_mesh(*m)),
+        Kind::Material => {
+            rs.deferred_materials.iter().any(|(i, _)| *i == index)
+                || rs
+                    .materials
+                    .get(index)
+                    .is_some_and(|m| scene.contains_material(*m))
+        }
         Kind::Target => rs.views.targets.get(index).is_some_and(Option::is_some),
         Kind::Depth => rs.textures.get(index).is_some(),
         Kind::Terrain => rs.terrain.loaded.get(index).is_some(),
