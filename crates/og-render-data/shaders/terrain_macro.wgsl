@@ -333,9 +333,9 @@ fn unmapped(li: u32) -> bool {
 }
 
 // How much of ground of normal `n` in a layer without maps is rock: loose
-// ground lies no steeper than some 45 degrees, and from 53 all is, roofs too.
+// ground lies no steeper than some 41 degrees, and from 45 all is, roofs too.
 fn wall_share(n: vec3<f32>) -> f32 {
-  return smoothstep(0.29, 0.4, 1.0 - n.y);
+  return smoothstep(0.245, 0.293, 1.0 - n.y);
 }
 
 // ── A wall's depth ──────────────────────────────────────────────────────
