@@ -789,6 +789,9 @@ impl std::hash::Hash for SharedKey {
     }
 }
 
+/// Spheres (centre, radius): [`Chunk::bounds`].
+type Bounds = Arc<[Vec4]>;
+
 /// What a chunk was built from: its scatter's [`ScatterKey`] and the
 /// chunk's place.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -828,10 +831,15 @@ struct Chunk {
     placed: Option<Placed>,
     center: Vec3,
     radius: f32,
+    /// Spheres about its copies where they stand, for a view its own sphere
+    /// reaches: one a copy where they are few enough to ask one by one
+    /// ([`instanced::FEW`]), else one a clump of them. None for a chunk
+    /// placed on the GPU: its own tells.
+    bounds: Bounds,
     root_radius: f32,
-    /// Each copy's sphere, about what the chunk is, where they are few
-    /// enough to ask one by one ([`instanced::FEW`]); else none.
-    copies: Vec<Vec4>,
+    /// Where the copy in each of `bounds` stands, which its level is told
+    /// by; none where they bound clumps.
+    roots: Vec<Vec3>,
     used: u64,
     /// The level-0 tiles of its terrain under the ground it read, as the GPU
     /// held them when it was placed (none for an instance set's); `None`
@@ -846,6 +854,29 @@ struct Chunk {
     /// it reads none) and the last known to be the same over it.
     shade: u64,
     shade_read: u64,
+}
+
+/// Casting copies as the shadow layers ask for them: one sphere about all,
+/// then those in it.
+pub(crate) struct CasterBound {
+    pub center: Vec3,
+    pub radius: f32,
+    bounds: Bounds,
+    /// What the centres and radii of `bounds` lack.
+    at: Vec3,
+    sway: f32,
+}
+
+impl CasterBound {
+    pub(crate) fn reaches(&self, visible: impl Fn(Vec3, f32) -> bool) -> bool {
+        visible(self.center, self.radius) && in_bounds(&self.bounds, self.at, self.sway, visible)
+    }
+}
+
+/// Whether `visible` keeps any of `bounds` drawn about `at`, each `sway`
+/// wider; it does where there are none to ask.
+fn in_bounds(bounds: &[Vec4], at: Vec3, sway: f32, visible: impl Fn(Vec3, f32) -> bool) -> bool {
+    bounds.is_empty() || (bounds.iter()).any(|b| visible(b.truncate() + at, b.w + sway))
 }
 
 impl Chunk {

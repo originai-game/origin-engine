@@ -410,13 +410,14 @@ impl ScatterRenderer {
         // The card stands for every part, including crowns wider than the trunk.
         let mut tops = vec![0.0f32; placing.len()];
         let mut radii = vec![0.0f32; placing.len()];
+        let mut boxes = vec![(Vec3::MAX, Vec3::MIN); placing.len()];
         for (d, &slot) in scene.world.scatters.iter().zip(&slots) {
             if let Some(g) = mesh(d.mesh.index()) {
-                let (radius, top) = g
-                    .bounds
-                    .map_or((1.0, 1.0), |(c, e)| (c.length() + e.length(), c.y + e.y));
-                tops[slot] = tops[slot].max(top);
-                radii[slot] = radii[slot].max(radius);
+                let (c, e) = g.bounds.unwrap_or((Vec3::ZERO, Vec3::ONE));
+                tops[slot] = tops[slot].max(c.y + e.y);
+                radii[slot] = radii[slot].max(c.length() + e.length());
+                let (lo, hi) = &mut boxes[slot];
+                (*lo, *hi) = (lo.min(c - e), hi.max(c + e));
             }
         }
         let has_other_views = !scene.world.water.is_empty()
@@ -479,6 +480,7 @@ impl ScatterRenderer {
                     d.mesh.index(),
                     writer,
                     mesh_r,
+                    boxes[slots[si]],
                     camera,
                     &vegetation,
                     focal,
@@ -856,8 +858,9 @@ impl ScatterRenderer {
                             }),
                             center,
                             radius,
+                            bounds: Arc::default(),
                             root_radius: radius,
-                            copies: Vec::new(),
+                            roots: Vec::new(),
                             used: self.frame,
                             under: Some(under),
                             reads,
@@ -1091,13 +1094,10 @@ impl ScatterRenderer {
                 // A list of a few copies may spread over a whole town: what
                 // the view and the levels take is asked of each, or every
                 // level of every model is drawn for a box about them all.
-                let sphere = |c: &Vec4| (c.truncate() + at, c.w + sway);
-                let in_view = |c: &&Vec4| {
-                    let (c, r) = sphere(c);
-                    view.intersects_sphere(c, r)
-                };
+                let few = !c.roots.is_empty();
+                let in_view = |b: &Vec4| view.intersects_sphere(b.truncate() + at, b.w + sway);
                 let in_camera = view.intersects_sphere(center, bound_r)
-                    && (c.copies.is_empty() || c.copies.iter().any(|c| in_view(&c)));
+                    && (!few || c.bounds.iter().any(in_view));
                 if !in_camera {
                     // A probe has its own per-copy list. Without a row here a
                     // single-level tree behind the camera draws its entire
@@ -1124,8 +1124,8 @@ impl ScatterRenderer {
                     }
                 }
                 let flat = |c: Vec3| (c.x - camera.x).hypot(c.z - camera.z);
-                let span = |of: &mut dyn Iterator<Item = &Vec4>| {
-                    of.map(|c| flat(sphere(c).0))
+                let span = |of: &mut dyn Iterator<Item = &Vec3>| {
+                    of.map(|&root| flat(root + at))
                         .fold((f32::MAX, 0.0f32), |(a, b), d| (a.min(d), b.max(d)))
                 };
                 cull_items.push(crate::scatter_cull::CullItem {
@@ -1158,14 +1158,16 @@ impl ScatterRenderer {
                     card: impostor.is_some() && d.with.is_none(),
                     off_camera,
                     cascades: listed,
-                    reach: if c.copies.is_empty() {
+                    reach: if few {
+                        span(&mut c.roots.iter())
+                    } else {
                         let flat = flat(center);
                         (flat - c.root_radius, flat + c.root_radius)
-                    } else {
-                        span(&mut c.copies.iter())
                     },
-                    seen: (!c.copies.is_empty())
-                        .then(|| span(&mut c.copies.iter().filter(in_view))),
+                    seen: few.then(|| {
+                        let copies = c.roots.iter().zip(&*c.bounds);
+                        span(&mut copies.filter(|(_, b)| in_view(b)).map(|(root, _)| root))
+                    }),
                     scale,
                 });
                 culled.push(Some(cull_items.len() - 1));

@@ -31,6 +31,11 @@ const INSTANCE_CHUNK_FILL: usize = crate::scatter_cull::MAX_CHUNK_COPIES as usiz
 /// asked one by one on the CPU: one a lane (scatter_cull.wgsl CULL_LANES).
 const FEW: usize = 128;
 
+/// The side of the squares of ground the copies of a chunk of more are
+/// bounded by, in metres: a lamp's reach. A sparse chunk's own sphere takes
+/// in every lamp of a village, few of which have a tree by them.
+const CLUMP: f32 = 8.0;
+
 /// A set's instances of one kind by chunk, one workgroup's at most, how many
 /// they are, how many stand on a square metre of the cells they stand in, and
 /// the range of their scale.
@@ -166,6 +171,21 @@ fn bucket(set: &InstanceSet, kind: u16) -> Buckets {
     }
 }
 
+/// Spheres about those of `copies`, one for each [`CLUMP`] of ground any
+/// stands over.
+fn clumps(copies: &[Vec4]) -> Bounds {
+    let mut boxes: BTreeMap<(i32, i32), (Vec3, Vec3, f32)> = BTreeMap::new();
+    for c in copies {
+        let p = c.truncate();
+        let cell = [p.x, p.z].map(|v| (v / CLUMP).floor() as i32);
+        let (lo, hi, r) = boxes.entry(cell.into()).or_insert((p, p, c.w));
+        (*lo, *hi, *r) = (lo.min(p), hi.max(p), r.max(c.w));
+    }
+    (boxes.into_values())
+        .map(|(lo, hi, r)| ((lo + hi) * 0.5).extend((hi - lo).length() * 0.5 + r))
+        .collect()
+}
+
 impl Buckets {
     /// How far its copies of a mesh of radius `mesh_r` are drawn, in metres:
     /// to where the largest shrinks to the budget's least size on screen,
@@ -197,6 +217,7 @@ impl ScatterRenderer {
         mesh: usize,
         writer: Option<usize>,
         mesh_r: f32,
+        (low, high): (Vec3, Vec3),
         camera: Vec3,
         budget: &VegetationBudget,
         focal: f32,
@@ -231,7 +252,9 @@ impl ScatterRenderer {
                 writer,
             },
         );
-        let grow = mesh_r * s.scale[1] * horizontal_scale(model).max(model.y_axis.length());
+        let stretch = horizontal_scale(model).max(model.y_axis.length());
+        let grow = mesh_r * s.scale[1] * stretch;
+        let (middle, half) = ((low + high) * 0.5, (high - low).length() * 0.5);
         let mut keys = Vec::new();
         // Cards carry per-slot history. Keep their slots stable when the
         // camera crosses the reach of another cell, as on the CPU fallback.
@@ -255,16 +278,19 @@ impl ScatterRenderer {
             let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
             let count = list.iter().map(|p| p.members.len()).sum();
             let mut transforms = Vec::with_capacity(count);
-            let mut copies = Vec::with_capacity(if count <= FEW { count } else { 0 });
+            let mut copies = Vec::with_capacity(count);
+            let mut roots = Vec::with_capacity(if count <= FEW { count } else { 0 });
             for &k in list.iter().flat_map(|p| &p.members) {
-                let m = turned * set.instances[k as usize].transform();
+                let i = &set.instances[k as usize];
+                let m = turned * i.transform();
                 let p = m.w_axis.truncate();
                 lo = lo.min(p);
                 hi = hi.max(p);
+                let r = half * i.scale().abs().max_element() * stretch;
+                copies.push(m.transform_point3(middle).extend(r));
                 transforms.push(crate::instances::gpu_transform(&m));
                 if count <= FEW {
-                    let axes = [m.x_axis, m.y_axis, m.z_axis].map(|a| a.length_squared());
-                    copies.push(p.extend(mesh_r * axes.iter().sum::<f32>().sqrt()));
+                    roots.push(p);
                 }
             }
             let contents: &[u8] = bytemuck::cast_slice(&transforms);
@@ -294,8 +320,13 @@ impl ScatterRenderer {
                     placed: None,
                     center: (lo + hi) * 0.5,
                     radius: (hi - lo).length() * 0.5 + grow,
+                    bounds: if count <= FEW {
+                        copies.into()
+                    } else {
+                        clumps(&copies)
+                    },
                     root_radius: (hi.x - lo.x).hypot(hi.z - lo.z) * 0.5,
-                    copies,
+                    roots,
                     used: self.frame,
                     under: Some(Vec::new()),
                     reads: (Vec2::ZERO, Vec2::ZERO),
@@ -390,6 +421,23 @@ mod tests {
             (held / budget.max_copies as f32 - 1.0).abs() < 1e-3,
             "{dense}"
         );
+    }
+
+    /// Two trees at either end of a sparse chunk: a view of either finds its
+    /// clump, one of the open ground between them none.
+    #[test]
+    fn a_sparse_chunk_is_out_of_a_view_between_its_copies() {
+        let trees = [3.0, 120.0].map(|z| Vec4::new(3.0, 5.0, z, 6.0));
+        let found = clumps(&trees);
+        let lit = |at: Vec3, reach: f32| {
+            super::super::in_bounds(&found, Vec3::X * 40.0, 2.0, |c, r| {
+                c.distance(at) <= r + reach
+            })
+        };
+        assert!(lit(Vec3::new(43.0, 5.0, 18.0), 7.1));
+        assert!(!lit(Vec3::new(43.0, 5.0, 18.0), 6.9));
+        assert!(lit(Vec3::new(43.0, 5.0, 105.0), 7.1));
+        assert!(!lit(Vec3::new(43.0, 5.0, 60.0), 7.0));
     }
 
     /// A kind's chunks are sized by how densely it stands: a wood's hold
