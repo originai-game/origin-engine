@@ -2014,6 +2014,58 @@ fn a_scarp_cut_off_by_a_mask_digs_no_pit() {
     }
 }
 
+/// A scarp is built whatever length its mask leaves it: where its last station
+/// rounds to past its end, that has no rock, not less than none.
+#[test]
+fn a_scarp_cut_off_at_any_length_is_built() {
+    use og_worldgen::cliffs::{Cliffs, Share, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [41, 65],
+        halo: 0,
+    };
+    let w = region.columns();
+    // The stage has the middle of a scarp 15 m high.
+    let mask: Vec<f32> = (0..region.len())
+        .map(|i| f32::from(u8::from((8..50).contains(&(i / w)))))
+        .collect();
+    for k in 0..60 {
+        let mut field =
+            og_worldgen::Field::from_fn(region, |c, _| (1.5 * (c as f32 - 16.0)).clamp(0.0, 15.0));
+        let spacing = 1.0 + 0.0007 * f64::from(k);
+        let built = cliffs(
+            &Lattice {
+                spacing: [spacing; 2],
+            },
+            &mut field,
+            &vec![false; region.len()],
+            Share {
+                mask: Some(&mask),
+                ..Default::default()
+            },
+            &Cliffs {
+                strata: Default::default(),
+                slope: 45.0,
+                height: 6.0,
+                step: 3.6,
+                relief: 0.8,
+                bed: 3.0,
+                hard: 0.5,
+                joint: 6.0,
+                batter: 12.0,
+                ledges: None,
+                talus: 0.25,
+                layer: None,
+                apron: None,
+                rock: Default::default(),
+                seed: 0,
+            },
+        )
+        .unwrap();
+        assert!(!built.faces.is_empty(), "no face at {spacing} m");
+    }
+}
+
 /// Round the bends of a tall face and to its ends the hill comes down with the
 /// rock: hardly any of it stands clear of the ground behind, as a wall would.
 #[test]
