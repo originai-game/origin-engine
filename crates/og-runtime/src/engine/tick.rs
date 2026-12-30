@@ -603,7 +603,7 @@ pub(crate) fn extract_frame(
     let loading = display
         && !eng.render.borrow().loaded
         && !crate::present::loading::done(eng)
-        && crate::present::barrier::busy(eng);
+        && crate::present::barrier::scene_arriving(eng);
     let mut rs = eng.render.borrow_mut();
     rs.loaded |= display && !loading;
     rs.scene.frame.loading = loading;

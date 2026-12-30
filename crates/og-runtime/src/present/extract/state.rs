@@ -280,8 +280,8 @@ pub(crate) struct RenderState {
     /// reaches ([`crate::present::loading::warm_tick`]), done after the
     /// next frame.
     pub warm_tick: bool,
-    /// The scene was whole once (og.loading.idle answered true, or the game
-    /// called og.loading.done): display frames from then on adapt their
+    /// The scene was whole once (even if pipelines were still warming), or
+    /// the game called og.loading.done: display frames from then on adapt their
     /// exposure; before it each meters its own (`SceneFrame::loading`).
     pub loaded: bool,
     /// The swaying models (og.Model.sway, `sway.rs`): their tops and the
@@ -1116,6 +1116,26 @@ mod tests {
         for h in [a, b] {
             crate::og_render_destroy_material(id, h as f64).unwrap();
         }
+        drop(eng);
+        crate::og_engine_destroy(id);
+    }
+
+    #[test]
+    fn pipeline_warmup_keeps_loading_busy_without_resetting_the_meter() {
+        crate::og_host_begin_bundle();
+        let empty = crate::wire::encode_value(&crate::wire::WireValue::from(serde_json::json!({})));
+        let id = crate::og_engine_create(crate::og_game_game(Some(&empty)), &empty).unwrap();
+        let eng = crate::engine::engine(id).unwrap();
+        eng.render.borrow_mut().backend = Some(Box::new(MockPipelinedBackend::new(
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        )));
+        crate::og_render_compile(id);
+        assert!(!crate::og_loading_idle(id));
+        crate::engine::extract_frame(&eng, &eng.world_ref().unwrap(), None, true).unwrap();
+        assert!(!eng.render.borrow().scene.frame.loading);
         drop(eng);
         crate::og_engine_destroy(id);
     }
