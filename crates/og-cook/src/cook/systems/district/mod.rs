@@ -39,6 +39,7 @@ pub(crate) mod terrain;
 mod texts;
 
 use super::*;
+use crate::cook::source_schemas::world::place::{PlaceInput, Use};
 
 /// A district's kind: expanded by the scan into a scene, so it plans
 /// nothing of its own (an expansion that failed carries its error).
@@ -289,6 +290,26 @@ fn prop(
     Ok(source)
 }
 
+/// The terrain `<place>#terrain` a place brings with it, from its `file.terrain`
+/// input `land`.
+fn own_land(
+    root: &Path,
+    place: &Source,
+    land: &serde_json::Value,
+    form: &og_core::form::Form,
+    at: crate::cook::generator::source::Diagnostic,
+) -> Result<(Source, super::terrain::Prepared), String> {
+    use super::terrain::{TERRAIN, declaration, prepare};
+    let file = serde_json::json!({"$ogFile": TERRAIN.name, "value": land});
+    let data = crate::cook::generator::value::Data::from_json(&file)?;
+    let rel = format!("{}#terrain", place.rel);
+    let mut source = Source::made(root, rel, &TERRAIN, data.as_bytes().to_vec());
+    source.hash = crate::cook::pipeline::stage::source_hash(&source);
+    let doc = declaration(source.input()?, form, &|_| None)?;
+    let prepared = prepare(root, &source, doc, at)?;
+    Ok((source, prepared))
+}
+
 /// Every district and place becomes a scene and the sources it places; the
 /// libraries they name are consumed.
 pub(crate) fn expand(
@@ -297,7 +318,7 @@ pub(crate) fn expand(
     consumed: &mut BTreeSet<String>,
     records: &crate::cook::source_records::Records,
     declarations: &BTreeMap<String, crate::cook::source_content::Content>,
-    terrains: &super::terrain::Terrains,
+    terrains: &mut super::terrain::Terrains,
     form: og_core::form::Form,
 ) -> Result<(), String> {
     let packed = std::sync::Arc::new(records.packed()?);
@@ -327,6 +348,44 @@ pub(crate) fn expand(
         }
         planned.push((at, d, plan));
     }
+    // A village's lanes and yards are its terrain's as a district's are.
+    let mut villages = BTreeMap::new();
+    let mut lands = Vec::new();
+    for s in sources.iter() {
+        if s.kind != &PLACE || s.error.is_some() {
+            continue;
+        }
+        let mut d: PlaceInput = s.input()?;
+        if d.r#use != Use::Village {
+            continue;
+        }
+        (|| {
+            let v = place::village::plan(&s.rel, &mut d)?;
+            if v.own() {
+                let (land, prepared) = {
+                    let content = &declarations[&s.rel];
+                    let at = crate::cook::source_content::diagnostic(
+                        content.source(),
+                        &content.entry().file,
+                        "",
+                        "",
+                    );
+                    own_land(root, s, &v.land(d.seed.unwrap_or(0)), &form, at)?
+                };
+                terrains.insert(land.rel.clone(), prepared);
+                lands.push(land);
+            } else if !terrains.contains_key(&v.on.id) {
+                return Err(format!("terrain `{}` is not a terrain content ID", v.on.id));
+            }
+            laid.entry(v.on.id.clone())
+                .or_default()
+                .push(terrain::streets(&v.layout(), &v.on));
+            villages.insert(s.rel.clone(), v);
+            Ok(())
+        })()
+        .map_err(|e| located(&s.rel, e))?;
+    }
+    sources.extend(lands);
     // The ground each terrain's districts lie on: its surface with every
     // district's streets laid.
     let mut reliefs = BTreeMap::new();
@@ -370,7 +429,7 @@ pub(crate) fn expand(
             continue;
         }
         let content = &declarations[&s.rel];
-        let d: crate::cook::source_schemas::world::place::PlaceInput = s.input()?;
+        let d: PlaceInput = s.input()?;
         let (out, images) = (|| {
             let own;
             let (materials, module) = match &d.materials {
@@ -387,13 +446,21 @@ pub(crate) fn expand(
                 }
             };
             let images = library_images(&s.rel, materials, module, &generated)?;
-            Ok((place::build(&s.rel, &d, materials)?, images))
+            let out = match villages.get(&s.rel) {
+                Some(v) => {
+                    let relief = &reliefs[&v.on.id];
+                    place::village::build(&s.rel, &d, v, materials, relief)?
+                }
+                None => place::build(&s.rel, &d, materials)?,
+            };
+            Ok((out, images))
         })()
         .map_err(|e: String| located(&s.rel, e))?;
         let mut doc = scene::Document::scene(out.scene);
         doc.locate(content);
         doc.warnings = out.warnings;
         doc.records = packed.clone();
+        doc.instances = (out.instances).map(|set| std::sync::Arc::new(set.encode()));
         s.bytes = serde_json::to_vec(&doc).map_err(|e| e.to_string())?;
         s.scene = Some(std::sync::Arc::new(doc));
         s.kind = &scene::SCENE;
