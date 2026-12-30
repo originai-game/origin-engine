@@ -22,6 +22,8 @@ struct Part {
     name: String,
     /// The line it opens with, and what each of its fields says.
     head: String,
+    /// The same with all a type says of itself, where that is more.
+    whole: String,
     fields: Vec<Field>,
     is: Is,
 }
@@ -243,6 +245,16 @@ fn parts(
             _ => rest.push(at),
         }
     }
+    // With all that fits in place, the types say the rest of what they say.
+    for part in order.iter().map(|&i| &entry.parts[i]) {
+        let (short, long) = (format!("\n{}\n", part.head), format!("\n{}\n", part.whole));
+        if !part.whole.is_empty()
+            && out.len() + long.len() <= room + short.len()
+            && let Some(at) = out.find(&short)
+        {
+            out.replace_range(at..at + short.len(), &long);
+        }
+    }
     rest.extend(others.into_iter().filter(|i| !order.contains(i)));
     left_out.extend(rest.into_iter().map(|at| {
         let part = &entry.parts[at];
@@ -358,6 +370,7 @@ fn parse(body: &str) -> Entry {
             entry.parts.push(Part {
                 name: stem.trim_end_matches(".ts").to_owned(),
                 head: String::new(),
+                whole: String::new(),
                 fields: Vec::new(),
                 is: Is::Example(format!("`{file}`:\n\n```ts\n{}\n```\n", code.join("\n"))),
             });
@@ -388,6 +401,7 @@ fn parse(body: &str) -> Entry {
             entry.parts.push(Part {
                 name,
                 head,
+                whole: String::new(),
                 fields,
                 is: Is::Fields,
             });
@@ -452,6 +466,7 @@ fn listed(parts: &mut Vec<Part>, json: &str) {
                 parts.push(Part {
                     name: name.clone(),
                     head: format!("--{name}"),
+                    whole: String::new(),
                     fields,
                     is: Is::Fields,
                 });
@@ -476,6 +491,7 @@ fn listed(parts: &mut Vec<Part>, json: &str) {
             parts.push(Part {
                 head: name.clone(),
                 name,
+                whole: String::new(),
                 fields,
                 is: Is::Fields,
             });
@@ -486,7 +502,19 @@ fn listed(parts: &mut Vec<Part>, json: &str) {
 /// The parts of a file's input: each type of the outline.
 fn outline<'a>(parts: &mut Vec<Part>, lines: impl Iterator<Item = &'a str>) {
     let mut open: Option<Part> = None;
-    for line in lines {
+    let mut lines = lines.peekable();
+    while let Some(line) = lines.next() {
+        // More of what the line over it says.
+        let more = |l: &str| l.starts_with("    ");
+        let blank = line.is_empty() && lines.peek().is_some_and(|l| more(l));
+        if blank || more(line) {
+            if let Some(part) = &mut open
+                && part.fields.is_empty()
+            {
+                let _ = write!(part.whole, "\n{line}");
+            }
+            continue;
+        }
         if line.is_empty() {
             parts.extend(open.take());
             continue;
@@ -510,6 +538,11 @@ fn outline<'a>(parts: &mut Vec<Part>, lines: impl Iterator<Item = &'a str>) {
             }
             open = Some(Part {
                 name,
+                whole: if head.is_empty() {
+                    String::new()
+                } else {
+                    line.to_owned()
+                },
                 head,
                 fields,
                 is: Is::Type,

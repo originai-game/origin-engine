@@ -157,7 +157,8 @@ fn a_mistake_names_its_field_and_what_to_write() {
 }
 
 /// An outline says each field's type, unit, range and meaning, in the order
-/// they are declared in, and gives the variants of a long union a page each.
+/// they are declared in, with its paragraphs, lists and code as they were
+/// written, and gives the variants of a long union a page each.
 #[test]
 fn an_outline_is_read_a_field_a_line_and_a_long_union_a_page_each() {
     let part = |kind: &str| {
@@ -169,7 +170,7 @@ fn an_outline_is_read_a_field_a_line_and_a_long_union_a_page_each() {
         &json!({"type": "object", "required": ["part"], "properties": {
                 "part": {"$ref": "#/$defs/Part"},
                 "wait": {"type": ["number", "null"], "minimum": 0, "maximum": 2, "x-og-unit": "s", "description": "Before\nit starts."}
-            }, "$defs": {"Part": {"oneOf": kinds}, "Size": {"type": "object", "description": "How large.",
+            }, "$defs": {"Part": {"oneOf": kinds}, "Size": {"type": "object", "description": "How large\nit is.\n\n```wgsl\nfn a() {\n  b();\n\n}\n```\n\nAs\nsaid:\n- wide\n- deep\n1. one\n2. two",
                 "x-og-order": ["wide", "deep"], "properties": {"deep": {"type": "number"}, "wide": {"type": "number"}}}}}),
         "file:thing",
     );
@@ -185,7 +186,7 @@ fn an_outline_is_read_a_field_a_line_and_a_long_union_a_page_each() {
     assert_eq!(pages[2].doc, "A b. More.");
     assert_eq!(
         pages[2].text,
-        "{ kind: \"b\" }\n  size?: Size\n\nSize — How large.\n  wide?: number\n  deep?: number\n"
+        "{ kind: \"b\" }\n  size?: Size\n\nSize — How large it is.\n\n    ```wgsl\n    fn a() {\n      b();\n\n    }\n    ```\n\n    As said:\n    - wide\n    - deep\n    1. one\n    2. two\n  wide?: number\n  deep?: number\n"
     );
 }
 

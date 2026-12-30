@@ -122,6 +122,7 @@ impl<'a> Outline<'a> {
                     continue;
                 }
                 let first = said(variant);
+                let first = first.lines().next().unwrap_or_default();
                 let first = first.split_inclusive(". ").next().unwrap_or_default();
                 let _ = writeln!(out, "  {}{}", word(&tag), first.trim_end());
                 if !self.paged.iter().any(|(u, t, _)| u == name && *t == tag) {
@@ -339,12 +340,30 @@ fn limits(schema: &Value) -> String {
     }
 }
 
-/// Its description after a dash, on one line.
+/// Its description after a dash: the first paragraph on the line, and what
+/// follows it, paragraphs, lists and code, set in under it.
 fn said(schema: &Value) -> String {
     let text = schema.get("description").and_then(Value::as_str);
-    let line: Vec<_> = text.unwrap_or_default().split_whitespace().collect();
-    match line.is_empty() {
-        true => String::new(),
-        false => format!(" — {}", line.join(" ")),
+    let (mut out, mut code, mut open) = (String::new(), false, false);
+    for line in text.unwrap_or_default().trim().lines() {
+        let bare = line.trim();
+        let fence = bare.starts_with("```");
+        let number = bare.trim_start_matches(|c: char| c.is_ascii_digit());
+        let item = bare.starts_with("- ") || number.len() < bare.len() && number.starts_with(". ");
+        if bare.is_empty() {
+            open = false;
+            out.push('\n');
+        } else if open && !code && !fence && !item {
+            // A paragraph's own line breaks are only its source's.
+            let _ = write!(out, " {bare}");
+        } else if out.is_empty() {
+            let _ = write!(out, " — {bare}");
+            open = true;
+        } else {
+            let _ = write!(out, "\n    {}", if code { line.trim_end() } else { bare });
+            open = !fence;
+        }
+        code ^= fence;
     }
+    out
 }
