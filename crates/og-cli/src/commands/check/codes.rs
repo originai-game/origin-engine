@@ -140,6 +140,12 @@ For a missing file, put it at the path the message gives, from the project's roo
 ```sh
 bun scripts/assets.ts ensure <project>
 ```"#;
+
+    BAD_WGSL = 9125: r#"WGSL that a file under `content/` declares does not compile.
+
+It is a shader's, a post pass's, a UI material's or that of a model's `sdfGeometry`. The message names the line, `hooks:12` being line 12 of the code, and what was wrong with it. The page of the file lists the functions the code may call, with what each takes and gives: `og api show file:shader`, `og api show SdfGeometry`.
+
+Some plain words are reserved in WGSL, `from`, `target` and `mod` among them: when a name is refused as a keyword, take another."#;
 }
 
 /// The code and what it says, for the reference: its entry's name and body.

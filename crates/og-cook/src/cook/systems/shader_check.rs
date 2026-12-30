@@ -7,7 +7,10 @@
 use super::{
     BlobKind, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, format, stamp,
 };
+use crate::cook::formats::sdf;
+use crate::cook::source_content;
 use crate::cook::source_schemas::media::shader as input;
+use crate::cook::source_schemas::world::geometry::SdfGeometry;
 use crate::format::Area;
 use og_render_data::{MaterialShader, ParamKind, ShaderMode, ShaderParam};
 
@@ -311,6 +314,84 @@ fn user_lines(report: &str, first: usize, lines: usize) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// What is wrong with a declaration's WGSL.
+pub struct WgslError {
+    pub message: String,
+    /// The line of the code it names, to be looked for in the files the code is written in.
+    pub line: Option<String>,
+}
+
+/// Compiles the WGSL that `content` declares, as its cook would, and makes
+/// nothing of it: a shader's, a post pass's, a UI material's and that of a
+/// model's `sdfGeometry`.
+pub fn check_wgsl(content: &source_content::Content) -> Vec<WgslError> {
+    fn shapes(value: &serde_json::Value, found: &mut Vec<SdfGeometry>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                if map.get("kind").is_some_and(|k| k == "sdfGeometry")
+                    && let Some(d) = map.get("desc")
+                    && let Ok(d) = serde_json::from_value(d.clone())
+                {
+                    found.push(d);
+                }
+                map.values().for_each(|v| shapes(v, found));
+            }
+            serde_json::Value::Array(all) => all.iter().for_each(|v| shapes(v, found)),
+            _ => {}
+        }
+    }
+    let error = |code: &str, message: String| {
+        let line = ["hooks:", "line "].iter().find_map(|mark| {
+            let after = &message[message.find(mark)? + mark.len()..];
+            let digits = after.chars().take_while(char::is_ascii_digit).count();
+            let line = after[..digits].parse::<usize>().ok()?.checked_sub(1)?;
+            Some(code.lines().nth(line)?.trim().to_owned())
+        });
+        WgslError { message, line }
+    };
+    let name = &content.entry().id;
+    let data = content.data();
+    let failed = match content.entry().factory.as_str() {
+        "shader" => {
+            (data.decode_file_value().ok()).and_then(|input| match material_shader(name, input) {
+                Err(e) => Some(error("", e)),
+                // One an effect names is compiled as an effect's where that is read.
+                Ok(shader) => (validate_shader(&shader).err()).map(|e| error(&shader.code, e)),
+            })
+        }
+        "post" => (data.decode_file_value::<input::Post>().ok()).and_then(|input| {
+            let post = og_render_data::PostShader {
+                name: name.clone(),
+                code: input.code,
+                params: params(input.params),
+            };
+            let checked = post.check().and_then(|()| validate_post(&post).map(drop));
+            checked.err().map(|e| error(&post.code, e))
+        }),
+        "ui-material" => (data.decode_file_value::<input::UiMaterial>().ok()).and_then(|input| {
+            let material = og_render_data::UiMaterialShader {
+                name: name.clone(),
+                code: input.code,
+                params: params(input.params),
+            };
+            let checked =
+                (material.check()).and_then(|()| validate_ui_material(&material).map(drop));
+            checked.err().map(|e| error(&material.code, e))
+        }),
+        "model" => {
+            let mut found = Vec::new();
+            if let Ok(value) = data.decode_file_value::<serde_json::Value>() {
+                shapes(&value, &mut found);
+            }
+            return (found.iter())
+                .filter_map(|d| Some(error(&d.code, sdf::check(d).err()?)))
+                .collect();
+        }
+        _ => None,
+    };
+    failed.into_iter().collect()
 }
 
 pub(crate) static SHADER: KindDef = KindDef {
