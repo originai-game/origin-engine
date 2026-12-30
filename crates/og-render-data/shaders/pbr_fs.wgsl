@@ -731,9 +731,12 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
     let flat_diffuse = flat_irradiance * s.albedo * open_to(around.occlusion.ambient, s.albedo);
     // A metal takes the flat ambient as a matte surface in f0 times its
     // reflection's bands (toon_metal_bands), not the reflection's colour:
-    // the ambient's colour and brightness, the metal's hue.
+    // the ambient's colour and brightness, the metal's hue. What drew no
+    // reflection yet takes its flat colour here; the rest have theirs.
+    var mirrored = around.specular;
+    if (surface_matte_drawn(s, at)) { mirrored = surface_reflection(at, up, 1.0, around.gi) * s.f0; }
     let flat_specular = mix(
-      surface_reflection(at, up, 1.0, around.gi) * s.f0,
+      mirrored,
       flat_irradiance * s.f0 * toon_metal_lit,
       s.metallic);
     around.diffuse = mix(flat_diffuse, around.diffuse, frame.toon.y);
