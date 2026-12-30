@@ -784,3 +784,171 @@ fn exposed_soil_among_blades_is_lit_as_ground() {
     assert!(covered > 20, "{covered}: nothing is lit");
     assert!(exposed < 230, "{exposed} against {covered}");
 }
+
+/// A dome in the middle of the map, as wide as four fifths of it: its height
+/// as a grey, and its normals (glTF: red to the right, green up the image).
+fn dome() -> [og_render::TextureData; 2] {
+    use og_render::{ColorSpace, Mips, TextureData};
+    const SIDE: u32 = 128;
+    let (mut grey, mut normals) = (Vec::new(), Vec::new());
+    for at in 0..SIDE * SIDE {
+        let part = |k: u32| (k as f32 + 0.5) / SIDE as f32 - 0.5;
+        let (right, down) = (part(at % SIDE), part(at / SIDE));
+        let high = (1.0 - Vec2::new(right, down).length_squared() / 0.16).max(0.0);
+        let steep = if high > 0.0 { 2.0 } else { 0.0 };
+        let n = Vec3::new(steep * right, -steep * down, 1.0).normalize();
+        let byte = |v: f32| (v * 255.0).round() as u8;
+        grey.extend([byte(0.5 + 0.4 * high); 3]);
+        grey.push(255);
+        normals.extend((n * 0.5 + 0.5).to_array().map(byte));
+        normals.push(255);
+    }
+    let map = |rgba, color_space| TextureData {
+        width: SIDE,
+        height: SIDE,
+        rgba,
+        color_space,
+        mips: Mips::Generate,
+    };
+    [
+        map(grey, ColorSpace::Srgb),
+        map(normals, ColorSpace::Linear),
+    ]
+}
+
+/// What wears the domes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Domed {
+    /// Ground seen from above, and slopes of 76 degrees that face -x and -z,
+    /// their maps broken up by so much `anti_tiling`.
+    Ground(f32),
+    FacingX(f32),
+    FacingZ(f32),
+    /// A mesh's material.
+    Mesh,
+}
+
+/// How far the sides of `what`'s domes that face up the picture (or, `aside`,
+/// to its right) are the lit ones under a light from there: 1 all, -1 none.
+fn lit_side(renderer: &mut og_render::Renderer, what: Domed, aside: bool) -> f32 {
+    use og_render::{Background, Camera, Exposure, RenderTarget, TerrainLayer};
+    let mut scene = RenderScene::new();
+    let [grey, normals] = dome().map(|map| scene.add_texture(map));
+    let (out, up) = match what {
+        Domed::Ground(_) | Domed::Mesh => (Vec3::Y, Vec3::Z),
+        Domed::FacingX(_) => (Vec3::new(-4.0, 1.0, 0.0).normalize(), Vec3::Y),
+        Domed::FacingZ(_) => (Vec3::new(0.0, 1.0, -4.0).normalize(), Vec3::Y),
+    };
+    if let Domed::Ground(anti_tiling) | Domed::FacingX(anti_tiling) | Domed::FacingZ(anti_tiling) =
+        what
+    {
+        let mut data = TerrainData::flat(Vec2::splat(32.0), 33, 33);
+        let rise = |at: usize| match what {
+            Domed::FacingX(_) => 4.0 * (at % 33) as f32 - 64.0,
+            Domed::FacingZ(_) => 4.0 * (at / 33) as f32 - 64.0,
+            _ => 0.0,
+        };
+        data.heights = (0..33 * 33).map(rise).collect();
+        let handle = scene.add_terrain(data);
+        scene.world.terrains.push(Terrain {
+            layers: vec![TerrainLayer {
+                albedo: Some(grey),
+                normal: Some(normals),
+                roughness: 1.0,
+                tile: 1.0,
+                anti_tiling,
+                macro_tint: 0.0,
+                macro_relief: 0.0,
+                ..Default::default()
+            }],
+            horizon_shadows: false,
+            ..Terrain::new(handle)
+        });
+    } else {
+        let sheet = scene.add_mesh(og_render::shapes::plane(1.0, 1.0));
+        let material = scene.add_standard_material(og_render::StandardMaterial {
+            map: grey.slot(),
+            normalMap: normals.slot(),
+            ..Default::default()
+        });
+        scene.add_instance(sheet, material, glam::Mat4::IDENTITY);
+    }
+    let wide = if what == Domed::Mesh { 1.6 } else { 7.0 };
+    scene.frame.camera = Camera {
+        position: out * wide,
+        target: Vec3::ZERO,
+        up,
+        exposure: Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.atmosphere.fog = None;
+    scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+    scene.lighting.environment.intensity = 0.0;
+    scene.look.post.tonemap = og_render::Tonemap::None;
+    scene.look.post.bloom = None;
+    scene.look.post.gi = None;
+    scene.look.post.ssr = None;
+    scene.look.post.ao = None;
+    let right = (-out).cross(up).normalize();
+    let from = if aside { right } else { right.cross(-out) };
+    let mut under = |sun: Vec3| {
+        let light = &mut scene.lighting.light;
+        light.direction_to_light = sun.normalize();
+        light.color = Vec3::ONE;
+        light.intensity = 2.0;
+        for _ in 0..6 {
+            scene.frame.tick += 1;
+            renderer
+                .render_capture(&scene, &RenderTarget::Offscreen)
+                .expect("render");
+        }
+        let image = renderer.read_offscreen().expect("capture");
+        let pixels = image.pixels.as_chunks::<4>().0.iter();
+        let light = pixels.map(|p| (f32::from(p[1]) / 255.0).powf(2.2) + 1e-3);
+        light.collect::<Vec<_>>()
+    };
+    // Lit from the eye the domes show how high they are.
+    let (high, low_sun) = (under(out), under(out + from));
+    let (mut both, mut a, mut b) = (0.0, 0.0, 0.0);
+    for y in 32..SEEN as usize - 32 {
+        for x in 32..SEEN as usize - 32 {
+            let at = y * SEEN as usize + x;
+            let step = if aside { 1 } else { SEEN as usize };
+            let falls = if aside {
+                high[at - step] - high[at + step]
+            } else {
+                high[at + step] - high[at - step]
+            };
+            // (What level ground takes of a light 45 degrees up.)
+            let lit = low_sun[at] / high[at] - std::f32::consts::FRAC_1_SQRT_2;
+            both += lit * falls;
+            a += lit * lit;
+            b += falls * falls;
+        }
+    }
+    both / (a * b).sqrt().max(1e-9)
+}
+
+/// The side in pixels of what `lit_side` reads.
+const SEEN: u32 = 256;
+
+#[test]
+#[ignore = "requires GPU"]
+fn a_layers_bumps_are_lit_from_the_side_a_materials_are() {
+    let mut renderer = og_render::Renderer::new_blocking(&og_render::RenderDesc {
+        width: SEEN,
+        height: SEEN,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let faces = [Domed::Ground, Domed::FacingX, Domed::FacingZ];
+    let ground = faces.into_iter().flat_map(|face| [face(0.0), face(1.0)]);
+    let wrong: Vec<_> = ground
+        .chain([Domed::Mesh])
+        .flat_map(|what| [(what, false), (what, true)])
+        .map(|(what, aside)| (what, aside, lit_side(&mut renderer, what, aside)))
+        .inspect(|(what, aside, lit)| println!("{what:?}, aside {aside}: {lit:.2}"))
+        .filter(|(.., lit)| *lit < 0.1)
+        .collect();
+    assert!(wrong.is_empty(), "lit from the wrong side: {wrong:?}");
+}

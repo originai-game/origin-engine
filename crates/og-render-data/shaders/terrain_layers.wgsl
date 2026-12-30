@@ -10,7 +10,7 @@ fn layer_albedo(i: u32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32
   return textureSampleGrad(albedo_array, layer_sampler, uv, i32(terrain.layers[i].slope.w), dx, dy);
 }
 
-// xyz: the tangent-space normal, w: the map's alpha (its cell's id,
+// xyz: the normal along the plane's axes, w: the map's alpha (its cell's id,
 // `cell_tone`).
 fn layer_normal_map(i: u32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
   let t = textureSampleGrad(normal_array, layer_sampler, uv, i32(terrain.layers[i].altitude.w), dx, dy);
@@ -23,20 +23,20 @@ fn layer_normal_map(i: u32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4
 // from them, as pbr_fs.wgsl rebuilds a material's: read as stored it was
 // -1, a normal into the ground (no sunlight on a layer read from above)
 // and, hex-tiled, a slope twenty times too steep (plane_taps divides by
-// z, held at 0.05).
+// z, held at 0.05). A map's green is up its image, as a material's is, and
+// the plane's second axis runs down it.
 fn layer_normal_texel(i: u32, t: vec4<f32>) -> vec4<f32> {
   let bits = u32(terrain.layers[i].mapping.w);
   var n = t.xyz * 2.0 - 1.0;
   if ((bits & 16u) != 0u) {
     // Dual-plane normal map (ASTC 4x4, BC7, ETC2 RGBA8): X in R, Y in A.
     let xy = t.xw * 2.0 - 1.0;
-    n = vec3<f32>(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
-    return vec4<f32>(n, 1.0);
+    return vec4<f32>(xy.x, -xy.y, sqrt(max(1.0 - dot(xy, xy), 0.0)), 1.0);
   }
   if ((bits & 4u) != 0u) {
     n.z = sqrt(max(1.0 - dot(n.xy, n.xy), 0.0));
   }
-  return vec4<f32>(n, t.w);
+  return vec4<f32>(n.x, -n.y, n.z, t.w);
 }
 
 // The mean slope of layer `i`'s normal map: its smallest mip, the box
@@ -348,7 +348,7 @@ fn cell_tone(c: f32, s: f32) -> vec3<f32> {
   return bright * vec3<f32>(1.0 + warm, 1.0 + 0.3 * warm, 1.0 - warm);
 }
 
-// A plane's tangent-space normal `m` as a world normal about `n`:
+// A plane's normal `m` (along its axes) as a world normal about `n`:
 // whiteout blending about the plane's axis.
 fn plane_normal(plane: u32, m: vec3<f32>, n: vec3<f32>, strength: f32) -> vec3<f32> {
   if (plane == 1u) {

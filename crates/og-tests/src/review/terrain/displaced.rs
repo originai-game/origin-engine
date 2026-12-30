@@ -235,7 +235,7 @@ fn displaced_way() -> RenderScene {
         let per_metre = displacement / (2.0 * e * COBBLE_TILE);
         let dx = (cobble_at(u + e, v).height - cobble_at(u - e, v).height) * per_metre;
         let dy = (cobble_at(u, v + e).height - cobble_at(u, v - e).height) * per_metre;
-        let n = Vec3::new(-dx, -dy, 1.0).normalize();
+        let n = Vec3::new(-dx, dy, 1.0).normalize();
         [
             ((n.x * 0.5 + 0.5) * 255.0) as u8,
             ((n.y * 0.5 + 0.5) * 255.0) as u8,
