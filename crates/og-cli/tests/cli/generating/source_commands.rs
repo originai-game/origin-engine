@@ -112,7 +112,7 @@ fn find_and_apply_runnable_hud_control() {
 /// End-to-end transactional authoring via `og apply`, `og set`, `og mv`, `og rm`,
 /// semantic `file.table` row addressing, dry-run, rollback, structured
 /// `computed-source` diagnostics, and `og check` `OG9122` table integrity, `OG9123` name checks and
-/// `OG9124` unreadable content.
+/// `OG9124` unreadable content, and `OG9125` WGSL that does not compile.
 #[test]
 fn apply_and_source_commands_handle_tables_scenes_assets_and_rollback() {
     let root = TempDir::new("og-source-commands");
@@ -370,6 +370,31 @@ fn apply_and_source_commands_handle_tables_scenes_assets_and_rollback() {
     assert_eq!(
         told,
         [(&json!(9124), &json!("content/gone.ts"))],
+        "{report}"
+    );
+    std::fs::remove_file(root.join("content/gone.ts")).unwrap();
+
+    // 12. ... and `OG9125` on WGSL that does not compile, at its line in the file it is written in.
+    write(
+        "lib/pot.ts",
+        "export const pot = `fn shape(p: vec3f) -> f32 {\n  let q = repeat_round(p.xz, 6.0);\n  return sd_sphere(p, 1.0);\n}`;\n",
+    );
+    write(
+        "content/pot.ts",
+        "import {file} from '@origingame/engine/author';\nimport {pot} from '../lib/pot.ts';\nexport default file.model({kind:'geometry',desc:{items:[{name:'clay',input:{kind:'material',desc:{}}},{name:'pot',input:{kind:'part',desc:{material:'clay',geometry:{kind:'sdfGeometry',desc:{code:pot,min:[-1,-1,-1],max:[1,1,1]}}}}}]}});\n",
+    );
+    write(
+        "content/glow.ts",
+        "import {file} from '@origingame/engine/author';\nexport default file.shader({code:`fn surface_emissive(h: Hook, p: Params, e: vec3<f32>) -> vec3<f32> {\n  return e * lenght(h.local);\n}`});\n",
+    );
+    let report = terminal_json(&call(&["check", "--json"]));
+    let told: Vec<_> = (report["diagnostics"].as_array().unwrap().iter())
+        .filter(|d| d["code"] == 9125)
+        .map(|d| (d["file"].as_str().unwrap(), d["line"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(
+        told,
+        [("content/glow.ts", 3), ("lib/pot.ts", 2)],
         "{report}"
     );
 }

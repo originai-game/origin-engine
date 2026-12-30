@@ -26,7 +26,7 @@ use pipeline::{
 mod systems;
 pub use systems::effect::Prepared;
 pub use systems::rig2d::export_rig2d;
-pub use systems::shader_check::material_shader;
+pub use systems::shader_check::{check_wgsl, material_shader};
 pub use systems::{animated, look, probes, strings_extract, tilemap, vfx2d};
 use systems::{
     animgraph, behaviour, district, effect, effect_texture, environment, field, flipbook, fracture,

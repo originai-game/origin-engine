@@ -45,6 +45,13 @@ impl Content {
         &self.data
     }
 
+    /// The files its value is written in: its own, then what it imports and reads.
+    pub fn files(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.entry.file.as_str())
+            .chain(self.imports.keys().map(String::as_str))
+            .chain(self.input_dependencies.iter().map(String::as_str))
+    }
+
     /// Resolve the declaration closure before scanning or importing raw assets.
     pub fn selection(
         root: &Path,

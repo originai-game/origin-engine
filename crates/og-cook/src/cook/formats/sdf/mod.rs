@@ -95,6 +95,27 @@ struct Functions {
 }
 
 impl Functions {
+    /// Those of `d`, which has every field they need.
+    fn of(d: &SdfGeometry, mapped: bool) -> Result<Self, String> {
+        let functions = Self::new(&d.code, mapped)?;
+        let texels = d.texels.unwrap_or(0);
+        if functions.over.is_some() && texels == 0 {
+            return Err(
+                "a `paint` that takes the material's Layer needs `texels`, the maps it makes"
+                    .into(),
+            );
+        }
+        if functions.texels.is_some() && texels == 0 {
+            return Err(format!("`{TEXELS}` shares out `texels`: say how many"));
+        }
+        if functions.two != d.beneath.is_some() {
+            return Err(format!(
+                "`beneath` names the material that `{OVER_TWO}` takes: write both or neither"
+            ));
+        }
+        Ok(functions)
+    }
+
     /// `mapped`: the maps it makes begin as the material's own.
     fn new(code: &str, mapped: bool) -> Result<Self, String> {
         // The library calls `shape`, so its absence is said first.
@@ -257,6 +278,11 @@ pub(crate) struct Made {
     pub maps: Option<Maps>,
 }
 
+/// Refuses code that no mesh could be made from, without making one.
+pub(crate) fn check(d: &SdfGeometry) -> Result<(), String> {
+    Functions::of(d, false).map(drop)
+}
+
 /// The mesh alone: an operand's, or a part's whose material brings its own maps.
 pub(crate) fn mesh(d: &SdfGeometry, detail: f64) -> Result<Mesh, String> {
     if d.texels.is_some_and(|t| t > 0) {
@@ -281,20 +307,7 @@ pub(crate) fn make(d: &SdfGeometry, detail: f64, under: Option<&[Under]>) -> Res
     }
     let error = d.error.unwrap_or(cell * 0.25);
     let mapped = under.is_some_and(|u| u.iter().any(Under::mapped));
-    let functions = Functions::new(&d.code, mapped)?;
-    if functions.over.is_some() && texels == 0 {
-        return Err(
-            "a `paint` that takes the material's Layer needs `texels`, the maps it makes".into(),
-        );
-    }
-    if functions.texels.is_some() && texels == 0 {
-        return Err(format!("`{TEXELS}` shares out `texels`: say how many"));
-    }
-    if functions.two != d.beneath.is_some() {
-        return Err(format!(
-            "`beneath` names the material that `{OVER_TWO}` takes: write both or neither"
-        ));
-    }
+    let functions = Functions::of(d, mapped)?;
     if functions.paint.is_some() && mapped {
         return Err(format!(
             "its material has maps, which `paint` works on as its third argument: write `{OVER}`"

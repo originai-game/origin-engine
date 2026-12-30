@@ -1,7 +1,9 @@
-//! Project content contract validation (`OG9115`–`OG9118`, `OG9122`, `OG9124`): prefabs,
-//! translations, flow cuts, and tables, with clickable source locations.
+//! Project content contract validation (`OG9115`–`OG9118`, `OG9122`, `OG9124`,
+//! `OG9125`): prefabs, translations, flow cuts, tables and WGSL, with clickable source locations.
 
-use super::codes::{BAD_FLOW_CUT, BAD_PREFAB, BAD_STRINGS, BAD_TABLE, UNREADABLE_CONTENT};
+use super::codes::{
+    BAD_FLOW_CUT, BAD_PREFAB, BAD_STRINGS, BAD_TABLE, BAD_WGSL, UNREADABLE_CONTENT,
+};
 use super::{Diagnostic, Report};
 use crate::project::Project;
 use std::path::Path;
@@ -189,7 +191,40 @@ pub(super) fn content_with(
         Err(message) => error_at(&p.root, report, UNREADABLE_CONTENT, None, None, message),
     }
     validate_tables(&p.root, source_project, source_index, report);
+    if let (Some(project), Some(index)) = (source_project, source_index) {
+        validate_wgsl(&p.root, project, index, report);
+    }
     findings
+}
+
+/// Compiles the WGSL that content declares (`OG9125`), which a cook would
+/// refuse only after everything else it makes.
+fn validate_wgsl(
+    root: &Path,
+    project: &og_cook::cook::source_project::Project,
+    index: &og_cook::cook::source_index::Index,
+    report: &mut Report,
+) {
+    let mut evaluator = og_cook::cook::source_content::Evaluator::default();
+    let written = ["shader", "post", "ui-material", "model"];
+    let entries = index.entries.values();
+    for entry in entries.filter(|e| written.contains(&e.factory.as_str())) {
+        // What cannot be read has been said (`OG9124`).
+        let Ok(content) = evaluator.evaluate(root, project, entry, &Default::default(), None)
+        else {
+            continue;
+        };
+        for e in og_cook::cook::check_wgsl(&content) {
+            let holds = |file: &&str| {
+                let text = std::fs::read_to_string(root.join(file));
+                (e.line.as_ref()).is_some_and(|l| text.is_ok_and(|t| t.contains(l)))
+            };
+            let file = content.files().find(holds).unwrap_or(&entry.file);
+            let message = format!("{}: {}", entry.id, e.message);
+            let file = Some(file.to_owned());
+            error_at(root, report, BAD_WGSL, file, e.line.as_deref(), message);
+        }
+    }
 }
 
 /// Evaluate all `file.table` declarations and validate unique row IDs,
