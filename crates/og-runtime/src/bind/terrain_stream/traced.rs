@@ -1,4 +1,4 @@
-//! What og.GlobalIllumination traces the fields drawn as
+//! What og.GlobalIllumination traces the terrains drawn as
 //! ([`og_render::TracedGround`]), made away from the frame.
 //!
 //! A terrain that joins others arrives with it. When the light starts among
@@ -10,7 +10,26 @@
 use super::{Drawn, Streamer, Tiles, field_ticks};
 #[cfg(not(target_arch = "wasm32"))]
 use super::{Made, Work, is};
-use og_render::{RenderScene, TracedGround, TracedGroundBuild};
+use og_bundle::runtime::CookedTerrain;
+use og_render::{RenderScene, TerrainData, TracedGround, TracedGroundBuild};
+
+/// The ground of a terrain drawn: its field in memory, or its cooked tiles, of
+/// which a coarse level is decoded where the work is done.
+pub(super) enum Ground {
+    Field(TerrainData),
+    Cooked(CookedTerrain),
+}
+
+impl Ground {
+    pub fn build(self) -> TracedGroundBuild {
+        TracedGroundBuild::new(match self {
+            Ground::Field(field) => field,
+            // One that does not decode says so where its tiles are drawn.
+            Ground::Cooked(c) => (c.coarse_field(TracedGroundBuild::QUADS))
+                .unwrap_or_else(|_| TerrainData::flat(c.layout.size, 2, 2)),
+        })
+    }
+}
 
 /// Whether the light traces the terrains drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -64,24 +83,28 @@ impl Streamer {
             scene.retrace_terrain(d.render);
         }
         let lacks = |s: &Streamer, scene: &RenderScene, d: &Drawn| {
-            matches!(d.tiles, Tiles::Field(_))
-                && scene.traced_terrain(d.render).is_none()
-                && !s.overdue(d)
+            scene.traced_terrain(d.render).is_none() && !s.overdue(d)
         };
         let need: Vec<&Drawn> = drawn
             .iter()
             .filter(|d| {
-                lacks(self, scene, d) && (self.light == Light::Waits || self.arriving(d.index))
+                // One restored to its cook is made again beside the frame.
+                let waited = self.light == Light::Waits || self.arriving(d.index);
+                lacks(self, scene, d) && (waited || matches!(d.tiles, Tiles::Cooked(_)))
             })
             .collect();
         self.tracing
             .retain(|i, _| need.iter().any(|d| d.index == *i));
         for d in &need {
-            if let Some(field) = scene.terrain(d.render)
-                && !self.tracing.contains_key(&d.index)
-            {
-                self.start_tracing(d.index, field.clone());
+            if self.tracing.contains_key(&d.index) {
+                continue;
             }
+            let ground = match (scene.terrain(d.render), &d.tiles) {
+                (Some(field), _) => Ground::Field(field.clone()),
+                (None, Tiles::Cooked(c)) => Ground::Cooked(c.clone()),
+                (None, Tiles::Field(_)) => continue,
+            };
+            self.start_tracing(d, ground);
         }
         self.traced_now(settle, over);
         let (tick, by_tick) = (self.frame, self.by_tick);
@@ -114,19 +137,19 @@ impl Streamer {
         }
     }
 
-    /// Starts terrain `index`'s, on a worker where there is one.
-    fn start_tracing(&mut self, index: usize, field: og_render::TerrainData) {
+    /// Starts `d`'s, made from `ground`, on a worker where there is one.
+    fn start_tracing(&mut self, d: &Drawn, ground: Ground) {
+        let (index, layout) = (d.index, d.tiles.layout());
         let due = (self.trace_due.remove(&index))
-            .unwrap_or(self.frame + field_ticks(field.columns, field.rows));
-        let job = Box::new(TracedGroundBuild::new(field));
+            .unwrap_or(self.frame + field_ticks(layout.columns, layout.rows));
         #[cfg(not(target_arch = "wasm32"))]
-        let (sent, job) = match self.send((index, 0), Work::Traced(job)) {
+        let (sent, job) = match self.send((index, 0), Work::Traced(Box::new(ground))) {
             Ok(sent) => (Some(sent), None),
-            Err(Work::Traced(job)) => (None, Some(job)),
+            Err(Work::Traced(ground)) => (None, Some(Box::new(ground.build()))),
             Err(_) => (None, None),
         };
         #[cfg(target_arch = "wasm32")]
-        let job = Some(job);
+        let job = Some(Box::new(ground.build()));
         self.tracing.insert(
             index,
             Tracing {

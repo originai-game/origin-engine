@@ -173,10 +173,10 @@ impl RenderScene {
         }
     }
 
-    /// Hands a field in memory what og.GlobalIllumination traces it as, made
-    /// from the data it has now ([`crate::TracedGroundBuild`]). It holds until
-    /// the data changes: the renderer makes what it traces of a field that
-    /// has none in the frame.
+    /// Hands a terrain what og.GlobalIllumination traces it as, made from the
+    /// data it has now ([`crate::TracedGroundBuild`]). It holds until the data
+    /// changes: the renderer makes what it traces of a field in memory that
+    /// has none in the frame, and traces no streamed terrain that has none.
     pub fn trace_terrain(&mut self, handle: TerrainHandle, ground: crate::TracedGround) {
         let i = handle.index();
         if let Some(t) = self.terrain_traced.get_mut(i) {

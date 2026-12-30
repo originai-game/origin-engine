@@ -228,3 +228,82 @@ fn a_terrain_preview_that_fails_removes_the_one_before() {
     );
     assert!(!report("dale").exists());
 }
+
+/// What the light traces a cooked terrain as: a coarse level alone, with the
+/// ground where the whole field has it and the larger holes open.
+#[test]
+fn a_cooked_terrains_coarse_field_is_its_ground_and_keeps_its_holes() {
+    let root = TempDir::new("terrain-coarse");
+    for dir in ["content", "assets", "src"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let write = |path: &str, text: &str| std::fs::write(root.join(path), text).unwrap();
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
+    write("src/main.ts", "export default {};");
+    write(
+        "project.ts",
+        "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'coarse',id:'coarse',entry:'src/main.ts'});",
+    );
+    write(
+        "content/land.ts",
+        "import {file} from '@origingame/engine/author'; export default file.terrain({source:{kind:'image',source:'assets/height.png',height:[0,40]},size:[512,256],tile:64,control:['assets/control.png'],holes:'assets/holes.png',layers:[{},{}]});",
+    );
+    image::ImageBuffer::<image::Luma<u16>, _>::from_fn(513, 257, |x, z| {
+        image::Luma([(30000.0 + 20000.0 * (x as f32 * 0.03).sin() + 30.0 * z as f32) as u16])
+    })
+    .save(root.join("assets/height.png"))
+    .unwrap();
+    // The second layer covers the right quarter.
+    image::RgbaImage::from_fn(513, 257, |x, _| {
+        let second = 255 * u8::from(x >= 384);
+        image::Rgba([255 - second, second, 0, 0])
+    })
+    .save(root.join("assets/control.png"))
+    .unwrap();
+    // A cave's mouth off the middle, and one cell alone.
+    let hole =
+        |x: u32, z: u32| (100..120).contains(&x) && (40..52).contains(&z) || (x, z) == (301, 9);
+    image::GrayImage::from_fn(512, 256, |x, z| image::Luma([255 * u8::from(!hole(x, z))]))
+        .save(root.join("assets/holes.png"))
+        .unwrap();
+    let out = og()
+        .args(["cook", ".", "--json"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let land = og_cook::runtime::Bundle::open(&root.join("cooked"))
+        .unwrap()
+        .load_terrain("base/land")
+        .unwrap();
+    let whole = land.height_field().unwrap();
+    let coarse = land.coarse_field(128).unwrap();
+    assert_eq!(
+        (coarse.columns, coarse.rows, coarse.size),
+        (129, 65, whole.size)
+    );
+    for (r, c) in (0..65).flat_map(|r| (0..129).map(move |c| (r, c))) {
+        let (a, b) = (
+            coarse.heights[r * 129 + c],
+            whole.heights[4 * r * 513 + 4 * c],
+        );
+        // A coarser sample is a mean about its place; one sample off is 1.5 m.
+        assert!((a - b).abs() < 0.5, "{a} for {b} at {c}, {r}");
+    }
+    let open: Vec<(usize, usize)> = (0..64 * 128)
+        .filter(|i| coarse.holes.as_ref().unwrap()[*i] != 0)
+        .map(|i| (i % 128, i / 128))
+        .collect();
+    let mouth: Vec<_> = (10..13)
+        .flat_map(|z| (25..30).map(move |x| (x, z)))
+        .collect();
+    assert!(open == mouth, "{:?} of {} open", open.first(), open.len());
+    let paint = coarse.control.as_ref().unwrap();
+    let second = (paint.rgba.as_chunks::<4>().0.iter())
+        .map(|t| f64::from(t[1]) / 255.0)
+        .sum::<f64>()
+        / f64::from(paint.width * paint.height);
+    assert!((second - 0.25).abs() < 0.01, "{second}");
+    // One no coarser level fits exactly is read whole.
+    assert_eq!(land.coarse_field(4096).unwrap().columns, 513);
+}

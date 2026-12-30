@@ -583,43 +583,22 @@ fn standing(
         if t.layers.is_empty() {
             return Vec3::splat(0.5);
         }
-        if t.layers.len() > 1
-            && let Some(data) = scene.terrain(t.terrain)
-            && let Some(ctrl) = &data.control
-        {
-            let pages = ctrl.pages() as usize;
-            let texels = (ctrl.width as usize).saturating_mul(ctrl.height as usize);
-            let page_bytes = texels.saturating_mul(4);
-            if texels > 0 && page_bytes > 0 {
-                let layer_count = t.layers.len().min(pages * 4);
-                let step = (texels / 4096).max(1);
-                let mut sums = [0.0f64; crate::MAX_TERRAIN_LAYERS];
-                for p in 0..pages {
-                    let base = p * page_bytes;
-                    if base + page_bytes > ctrl.rgba.len() {
-                        break;
-                    }
-                    let slice = &ctrl.rgba[base..base + page_bytes];
-                    for i in (0..texels).step_by(step) {
-                        let o = i * 4;
-                        for c in 0..4 {
-                            let idx = p * 4 + c;
-                            if idx < layer_count {
-                                sums[idx] += f64::from(slice[o + c]);
-                            }
-                        }
+        if t.layers.len() > 1 {
+            let ground = scene.traced_terrain(t.terrain);
+            let shares = match scene.terrain(t.terrain) {
+                Some(field) => crate::gi_scene::layer_shares(field),
+                None => ground.map_or_else(Vec::new, |g| g.shares.clone()),
+            };
+            let shares = &shares[..shares.len().min(t.layers.len())];
+            let total: f64 = shares.iter().sum();
+            if total > 0.0 {
+                let mut weighted = Vec3::ZERO;
+                for (layer, share) in t.layers.iter().zip(shares) {
+                    if *share > 0.0 {
+                        weighted += layer_albedo(gi, layer) * (share / total) as f32;
                     }
                 }
-                let total: f64 = sums[..layer_count].iter().sum();
-                if total > 0.0 {
-                    let mut weighted = Vec3::ZERO;
-                    for (idx, layer) in t.layers[..layer_count].iter().enumerate() {
-                        if sums[idx] > 0.0 {
-                            weighted += layer_albedo(gi, layer) * (sums[idx] / total) as f32;
-                        }
-                    }
-                    return weighted.clamp(Vec3::ZERO, Vec3::ONE);
-                }
+                return weighted.clamp(Vec3::ZERO, Vec3::ONE);
             }
         }
         layer_albedo(gi, &t.layers[0]).clamp(Vec3::ZERO, Vec3::ONE)
@@ -629,7 +608,10 @@ fn standing(
         .map(|t| terrain_albedo(gi, t))
         .collect();
     for (t, &albedo) in scene.world.terrains.iter().zip(&grounds) {
-        if !t.visible || scene.terrain(t.terrain).is_none() {
+        // A streamed one is traced as what it was handed.
+        if !t.visible
+            || scene.terrain(t.terrain).is_none() && scene.traced_terrain(t.terrain).is_none()
+        {
             continue;
         }
         let index = t.terrain.index();
@@ -695,7 +677,10 @@ struct Standing {
     /// written, and one held here keeps its address its own.
     sets: Vec<std::sync::Arc<og_render_data::instances::InstanceSet>>,
     parts: Vec<(Option<crate::ScatterInstances>, Placed)>,
+    /// The copies, then the ground: terrains and what is laid over them.
     all: Vec<Placed>,
+    /// How many of `all` are ground.
+    ground: usize,
     /// The nearest of `all` to the middle of the eye's cell, as many as are
     /// traced, when they are more.
     near: Option<(Vec3, usize, Vec<Placed>)>,
@@ -742,19 +727,26 @@ impl Standing {
                 });
             }
         }
+        self.ground = self.parts.iter().filter(|p| p.0.is_none()).count();
         crate::gi_scene::set_details(&mut self.all, |i| simplified(scene, i));
         self.near = None;
         true
     }
 
-    /// The `most` of them the probes about the cell `cell` can trace.
+    /// The `most` of them the probes about the cell `cell` can trace: the
+    /// ground, whose origin may lie far from where one stands on it, and the
+    /// nearest copies.
     fn near(&mut self, cell: Vec3, most: usize) -> &[Placed] {
         if self.all.len() <= most {
             self.near = None;
             return &self.all;
         }
         if (self.near.as_ref()).is_none_or(|n| (n.0, n.1) != (cell, most)) {
-            self.near = Some((cell, most, nearest(&self.all, cell, most)));
+            let (copies, ground) = self.all.split_at(self.all.len() - self.ground);
+            let ground = &ground[..ground.len().min(most)];
+            let mut near = nearest(copies, cell, most - ground.len());
+            near.extend_from_slice(ground);
+            self.near = Some((cell, most, near));
         }
         &self.near.as_ref().expect("chosen above").2
     }
@@ -869,6 +861,19 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     assert!(kept.update(&scene, &mut gi, (1, 1), &|_| false));
     assert_eq!(kept.near(Vec3::ZERO, 9)[0].transform.w_axis.x, 15.);
 
+    // Among more copies than are traced the ground one stands on is, however
+    // far off its origin lies.
+    let ground = scene.add_terrain(crate::TerrainData::flat(glam::Vec2::splat(9e3), 2, 2));
+    scene.world.terrains.push(crate::Terrain {
+        transform: glam::Mat4::from_translation(Vec3::X * 4e3),
+        ..crate::Terrain::new(ground)
+    });
+    assert!(kept.update(&scene, &mut gi, (1, 1), &|_| false));
+    let near = kept.near(Vec3::X * 15., 2);
+    assert_eq!(near.len(), 2);
+    assert!(matches!(near[1].source, Source::Terrain(..)));
+    scene.world.terrains.clear();
+
     let bark = scene.add_standard_material(crate::StandardMaterial {
         color: Vec3::new(0.5, 0.25, 0.125),
         ..Default::default()
@@ -908,7 +913,7 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
 /// reads but the sets' own instances and the resources.
 fn standing_hash(scene: &crate::RenderScene) -> u64 {
     let mut words = Vec::with_capacity(
-        3 + scene.world.terrains.len() * 24
+        3 + scene.world.terrains.len() * 25
             + scene.world.terrain_stamps.len() * 18
             + scene.world.scatters.len() * 20,
     );
@@ -929,6 +934,8 @@ fn standing_hash(scene: &crate::RenderScene) -> u64 {
         let idx = t.terrain.index();
         words.push(idx as u64);
         words.push(scene.terrain_revision(idx));
+        // One made beside the frame may come to a light that is on.
+        words.push(u64::from(scene.traced_terrain(t.terrain).is_some()));
         for f in t.transform.to_cols_array() {
             words.push(u64::from(f.to_bits()));
         }
