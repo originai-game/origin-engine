@@ -42,7 +42,9 @@ impl MeshletGpu {
     /// clusters are culled in two phases: those visible last frame first,
     /// drawn into the occluders' depth (the batches `occluder` names), the
     /// pyramid built again, then the rest tested against it. `view_proj`
-    /// is the camera's. Leaves [`Self::frame`] empty, and encodes nothing,
+    /// is the camera's. `without`: a batch goes without the visibility
+    /// buffer until that can resolve it in this frame (with a prepass, and
+    /// its features). Leaves [`Self::frame`] empty, and encodes nothing,
     /// when the work would not fit the device.
     #[allow(clippy::too_many_arguments)]
     pub fn encode<'a>(
@@ -63,8 +65,10 @@ impl MeshletGpu {
         vertices: impl Fn(usize) -> wgpu::BufferBinding<'a>,
         occluder: impl Fn(&Batch) -> bool,
         visibility_buffer: bool,
+        without: Option<(bool, crate::pipeline_features::Features)>,
     ) -> Option<wgpu::CommandBuffer> {
         self.frame.clear();
+        self.soft_awaited.clear();
         let pools = self.pools.as_mut()?;
         // Direct-pull tile-classified VisBuffer uses 9 fragment storage buffers
         // in `fs_meshlet_resolve`; devices below 10 fall back cleanly to the
@@ -89,6 +93,13 @@ impl MeshletGpu {
                     && occluder(b)
                     && !b.faces.mirrored
                     && *usable.get_or_insert_with(|| self.vis_buffer.usable())
+                    && without.is_none_or(|(prepass, features)| {
+                        let made = self.vis_buffer.resolves(b.effects, prepass, features);
+                        if !made && !self.soft_awaited.contains(&b.effects) {
+                            self.soft_awaited.push(b.effects);
+                        }
+                        made
+                    })
             },
         );
         if rows.is_empty() || items as u64 * 8 > self.max_binding {

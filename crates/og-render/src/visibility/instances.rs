@@ -317,11 +317,14 @@ pub(crate) struct SortedInstances {
     /// Per submitted instance, its (mesh, material) indices, its caster
     /// and fading flags ([`run_flags`]) and layer mask.
     keys: Vec<(u32, u32, u8, u32)>,
-    /// The instances drawn whole though they are fading, ascending: what
-    /// they fade with is not made yet, and they were whole before.
+    /// The instances not drawn as they ask, ascending, what they would draw
+    /// with not being made yet: whole though they are fading, having been
+    /// whole before, or left out ([`WITHHELD`]), having been in no picture.
     held: Vec<u32>,
-    /// What those will fade with, once each ([`SortedInstances::fades`]).
-    fades: Vec<Fade>,
+    /// What those will draw with, once each ([`SortedInstances::awaited`]).
+    awaited: Vec<Draws>,
+    /// Whether some are left out ([`SortedInstances::withholds`]).
+    withholds: bool,
     /// Per drawn mesh the runs were built with: its index, local bounds
     /// and whether it was empty (an empty mesh's instances are dropped).
     meshes: Vec<(usize, MeshInfo)>,
@@ -564,8 +567,12 @@ fn hidden(inst: &Instance) -> bool {
 
 /// In an instance's flags: it draws in a fading run ([`Run::reveal`]).
 const FADING: u8 = 1 << 1;
-/// In an instance's flags: it is still hidden.
+/// In an instance's flags: it is still hidden, or [`WITHHELD`].
 const HIDDEN: u8 = 1 << 2;
+/// In an instance's flags: in no run, though it asks to be drawn, for what
+/// it draws with is not made. A pass each would leave it out until its own
+/// pipeline is, and the shadow's is made first: a shadow of nothing.
+const WITHHELD: u8 = 1 << 5;
 /// In an instance's flags: it draws in a run of its own place ([`Run::worn`]).
 const OWN_PLACE: u8 = 1 << 4;
 
@@ -586,9 +593,14 @@ fn run_flags(inst: &Instance, is_static: bool, held: bool) -> u8 {
         | if own { OWN_PLACE } else { 0 }
 }
 
-/// What a fading instance draws with, and whether by its own place
-/// ([`Run::worn`]).
-pub(crate) type Fade = (Ahead, bool);
+/// What an instance the camera sees draws with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Draws {
+    pub what: Ahead,
+    /// [`Run::reveal`] and [`Run::worn`].
+    pub reveal: bool,
+    pub worn: bool,
+}
 
 /// What a still hidden instance will draw with once its fade starts: the
 /// frame starts the pipelines of its run, fading in and whole, without
@@ -674,9 +686,10 @@ impl SortedInstances {
     /// `mesh` describes the mesh at an index below `meshes`, `dequant` a
     /// (mesh, material) run's [`Run::dequant`], `array` whether a material
     /// samples texture arrays ([`Run::array`]), `skip` whether a material's
-    /// instances are left out (a wireframe material, `lines.rs`), `fades`
-    /// whether what a fading run draws with is made: until it is, an
-    /// instance that was whole when its fade began stays so.
+    /// instances are left out (a wireframe material, `lines.rs`), `made`
+    /// whether what an instance draws with is: until it is, one that was
+    /// whole when its fade began stays so, and one new to the picture is
+    /// left out of every pass.
     #[allow(clippy::too_many_arguments)]
     pub fn update(
         &mut self,
@@ -687,7 +700,7 @@ impl SortedInstances {
         dequant: impl Fn(usize, usize) -> Option<Mat4>,
         array: impl Fn(usize) -> bool,
         skip: impl Fn(usize) -> bool,
-        fades: impl Fn(&Fade) -> bool,
+        made: impl Fn(&Draws) -> bool,
     ) -> Result<Sorted, RenderError> {
         let instances = &scene.objects.instances;
         let n = instances.len();
@@ -885,11 +898,23 @@ impl SortedInstances {
             differ.dedup();
         }
         self.held.clear();
-        self.fades.clear();
+        self.awaited.clear();
+        self.withholds = false;
         let key_result = {
             let (keys, table) = (&mut self.keys, &self.keyed.0);
-            let (held, waiting) = (&mut self.held, &mut self.fades);
-            let mut made: Vec<Fade> = Vec::new();
+            let (held, awaited) = (&mut self.held, &mut self.awaited);
+            let withholds = &mut self.withholds;
+            // Each asked for once: a town's instances share a few hundred.
+            let mut asked = rustc_hash::FxHashMap::<Draws, bool>::default();
+            let mut waits = |draws: Draws| {
+                !*asked.entry(draws).or_insert_with(|| {
+                    let ready = made(&draws);
+                    if !ready {
+                        awaited.push(draws);
+                    }
+                    ready
+                })
+            };
             let mut check_one = |i: usize| -> Result<(), RenderError> {
                 let (key, inst) = (&mut keys[i], &instances[i]);
                 let k = (inst.mesh.index(), inst.material.index());
@@ -902,34 +927,38 @@ impl SortedInstances {
                 }
                 // A material batches under the one it is an alias of
                 // (RenderScene::alias_material): its instances join that run.
-                let whole = i < known
-                    && ((key.0, key.1) != (k.0 as u32, table[k.1])
-                        || key.2 & (FADING | HIDDEN) == 0);
+                let shown = i < known && key.2 & HIDDEN == 0;
+                let other = (key.0, key.1) != (k.0 as u32, table[k.1]);
+                let whole = shown && (other || key.2 & FADING == 0);
                 // Bit 2 of its sightlines keeps it from the camera altogether.
-                let hold =
-                    whole && revealing(inst) && !hidden(inst) && inst.fx.sightlines & 4 == 0 && {
-                        let ahead = Ahead {
-                            mesh: k.0,
-                            material: table[k.1] as usize,
-                            cast: inst.cast_shadows,
-                            mirrored: mirrors(&inst.transform),
-                        };
-                        let fade = (ahead, inst.fx.own_place());
-                        let waits = waiting.contains(&fade)
-                            || (!made.contains(&fade) && {
-                                let ready = fades(&fade);
-                                if ready { &mut made } else { &mut *waiting }.push(fade);
-                                !ready
-                            });
-                        if waits {
-                            held.push(i as u32);
-                        }
-                        waits
-                    };
+                let seen = !hidden(inst) && inst.fx.sightlines & 4 == 0;
+                let draws = |reveal, worn| Draws {
+                    what: Ahead {
+                        mesh: k.0,
+                        material: table[k.1] as usize,
+                        cast: inst.cast_shadows,
+                        mirrored: mirrors(&inst.transform),
+                    },
+                    reveal,
+                    worn,
+                };
+                let fading = revealing(inst);
+                let hold = whole && seen && fading && waits(draws(true, inst.fx.own_place()));
+                let mut flags = run_flags(inst, i < static_count, hold);
+                let withheld = seen
+                    && (!shown || other)
+                    && waits(draws(flags & FADING != 0, flags & OWN_PLACE != 0));
+                if withheld {
+                    flags |= HIDDEN | WITHHELD;
+                    *withholds = true;
+                }
+                if hold || withheld {
+                    held.push(i as u32);
+                }
                 let k = (
                     k.0 as u32,
                     table[k.1],
-                    run_flags(inst, i < static_count, hold),
+                    flags,
                     crate::views::layer_of(layers, i),
                 );
                 if *key != k {
@@ -1078,9 +1107,15 @@ impl SortedInstances {
         &self.matrices[first as usize..(first + count) as usize]
     }
 
-    /// What the instances held whole will fade with, not made yet.
-    pub fn fades(&self) -> &[Fade] {
-        &self.fades
+    /// What the instances not drawn as they ask will draw with, not made yet.
+    pub fn awaited(&self) -> &[Draws] {
+        &self.awaited
+    }
+
+    /// Whether an instance that asks to be drawn is left out until what it
+    /// draws with is made.
+    pub fn withholds(&self) -> bool {
+        self.withholds
     }
 
     /// Hidden instances whose pipelines are warmed ahead.
@@ -1107,14 +1142,15 @@ impl SortedInstances {
     /// wireframe material's (the lines pass draws it), one fading in that
     /// shows nothing yet, else one with nothing to draw.
     pub(crate) fn record_left_out(&self, scene: &RenderScene, seen: &mut [crate::Culled]) {
-        for ((&slot, inst), seen) in self.slots.iter().zip(&scene.objects.instances).zip(seen) {
+        let instances = scene.objects.instances.iter().zip(&self.keys);
+        for ((&slot, (inst, key)), seen) in self.slots.iter().zip(instances).zip(seen) {
             if slot != u32::MAX {
                 continue;
             }
             let material = drawn(scene, &self.params_moved, inst.material.index()) as u32;
             *seen = if self.skipped.binary_search(&material).is_ok() {
                 crate::Culled::Lines
-            } else if hidden(inst) {
+            } else if key.2 & HIDDEN != 0 {
                 crate::Culled::FadingIn
             } else {
                 crate::Culled::Empty
@@ -1195,6 +1231,9 @@ impl SortedInstances {
                     self.ahead.push(ahead);
                 }
                 *count += 1;
+                continue;
+            }
+            if flags & WITHHELD != 0 {
                 continue;
             }
             match self.runs.last_mut() {
@@ -1539,8 +1578,9 @@ impl SortedInstances {
             let mesh = inst.mesh.index();
             let (bounds, empty) = mesh_info(mesh);
             self.record_mesh_info(mesh, (bounds, empty));
-            let drawable =
-                !empty && self.skipped.binary_search(&(new_mat as u32)).is_err() && !hidden(inst);
+            let drawable = !empty
+                && self.skipped.binary_search(&(new_mat as u32)).is_err()
+                && self.keys[i].2 & HIDDEN == 0;
             let new_key = BinKey {
                 mesh,
                 material: new_mat,
@@ -1655,6 +1695,9 @@ impl SortedInstances {
                         ahead_dirty = true;
                     }
                     *c += 1;
+                    continue;
+                }
+                if self.keys[i].2 & WITHHELD != 0 {
                     continue;
                 }
                 let new_key = BinKey {
@@ -2464,21 +2507,23 @@ mod tests {
                     (s.transforms[k as usize].fx_packed >> 16) & 0xFF,
                 ))
             });
-            let fades = sorted.fades().len();
+            let awaited = sorted.awaited().len();
             sorted.restore(s.transforms, s.spheres, s.submission);
-            (seen, fades)
+            (seen, awaited)
         };
         let whole = Some((false, 0));
-        assert_eq!(step(&scene, false), ([whole, None, whole], 0));
+        // In no picture yet, they stay out of it until they can be drawn,
+        // though no instance changed when they can.
+        assert_eq!(step(&scene, false), ([None; 3], 1));
+        assert_eq!(step(&scene, true), ([whole, None, whole], 0));
         // The second was not in the picture: whole, it would jump into it.
         hide(&mut scene.objects.instances[0], 0.8);
         hide(&mut scene.objects.instances[1], 0.2);
-        let hidden = Some((true, 204));
-        assert_eq!(step(&scene, false), ([whole, hidden, whole], 1));
+        assert_eq!(step(&scene, false), ([whole, None, whole], 1));
         hide(&mut scene.objects.instances[0], 0.6);
-        assert_eq!(step(&scene, false), ([whole, hidden, whole], 1));
+        assert_eq!(step(&scene, false), ([whole, None, whole], 1));
         // Made, though the instance itself did not change.
-        let part = Some((true, 102));
+        let (part, hidden) = (Some((true, 102)), Some((true, 204)));
         assert_eq!(step(&scene, true), ([part, hidden, whole], 0));
         // Faded out while it was held, it is not drawn.
         hide(&mut scene.objects.instances[2], 0.5);

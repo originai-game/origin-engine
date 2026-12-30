@@ -19,6 +19,21 @@ impl Renderer {
             && !scene.objects.previous_transforms.is_empty()
             && scene.objects.previous_transforms.len() == scene.objects.instances.len();
         let blur_motion = fx.effects.motion_blur.is_some() && previous_valid;
+        // A body whose pipeline is not made is left out of every pass, as a
+        // rigid instance is (`SortedInstances::withholds`): emptied, for the
+        // GPU's draws go by a batch's place. A crowd's count is the GPU's, so
+        // it only casts nothing.
+        self.rw.instances.withholds_skinned = false;
+        if self.withholds() {
+            let bodies = prep.skinned_batches.iter_mut();
+            for b in bodies.chain(prep.skinned_visible.iter_mut()) {
+                if (b.count == 0 && b.crowd.is_none()) || self.skinned_made(b) {
+                    continue;
+                }
+                (b.count, b.cast) = (0, false);
+                self.rw.instances.withholds_skinned = true;
+            }
+        }
         let sorted = prep.transforms.len() as u32;
         let skinned_n = prep
             .skinned_batches

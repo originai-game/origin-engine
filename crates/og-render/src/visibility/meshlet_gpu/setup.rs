@@ -234,6 +234,7 @@ impl MeshletGpu {
             frame: Vec::new(),
             max_binding,
             vis_buffer: vis::VisBuffer::new(device, wind_field.clone()),
+            soft_awaited: Vec::new(),
             wind_field,
         }
     }

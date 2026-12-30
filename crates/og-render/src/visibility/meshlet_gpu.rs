@@ -379,6 +379,9 @@ pub(crate) struct MeshletGpu {
     /// The visibility buffer: the camera's small clusters rasterised in
     /// compute and resolved per batch ([`vis`]).
     vis_buffer: vis::VisBuffer,
+    /// Whether the effects are on of the batches whose small clusters go to
+    /// the visibility buffer once it can resolve them.
+    soft_awaited: Vec<bool>,
     /// The wind field's lean the foliage sways by (`wind_field.rs`).
     wind_field: wgpu::TextureView,
     inst_layout: wgpu::BindGroupLayout,

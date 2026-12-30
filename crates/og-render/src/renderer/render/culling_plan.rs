@@ -191,7 +191,8 @@ impl Renderer {
             None => None,
         }
         .unwrap_or(u64::MAX);
-        if meshlet_items > meshlet_max {
+        let over = meshlet_items > meshlet_max;
+        if over {
             meshlet_taken.clear();
             meshlet_items = 0;
         }
@@ -204,6 +205,26 @@ impl Renderer {
             gc.fits(sorted, skinned_n, max_passes)
                 && gc.draws_fit((batches.len() + skinned_batches.len()) as u32, max_passes)
         };
+        // On display, what the path has no pipelines for yet keeps drawing
+        // with the ordinary ones it has.
+        let candidates = !meshlet_taken.is_empty();
+        self.rw.visibility.clusters_drawn = (meshlet_on && fits && !over).then_some(prepass);
+        self.rw.visibility.clusters_awaited.clear();
+        if candidates && self.withholds() {
+            let made: Vec<bool> = (meshlet_taken.iter())
+                .map(|&i| &batches[i as usize])
+                .map(|b| self.clusters_made(b, prepass) || !self.plain_made(b, prepass))
+                .collect();
+            let mut made = made.into_iter();
+            let awaited = &mut self.rw.visibility.clusters_awaited;
+            meshlet_taken.retain(|&i| {
+                let made = made.next().expect("one a batch");
+                if !made {
+                    awaited.push(batches[i as usize].clone());
+                }
+                made
+            });
+        }
         let gpu_cull = fits
             // Culled on the CPU while the cull's pipelines (or the meshlet
             // path's, which follows it) are not ready, and the host draws
@@ -240,7 +261,7 @@ impl Renderer {
                 &self.info,
                 &self.lit.pbr_shader,
                 batches,
-                &ahead,
+                (&ahead, crate::deferred::Priority::Frame),
                 prepass,
                 self.samples,
                 self.frame_features,
@@ -252,7 +273,7 @@ impl Renderer {
                     &self.shared.material_layout,
                 ),
                 batches,
-                &ahead,
+                (&ahead, crate::deferred::Priority::Frame),
             );
         }
         if !gpu_cull {

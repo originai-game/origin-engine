@@ -35,7 +35,7 @@ impl Renderer {
             |mesh, material| Self::dequant(meshes, materials, mesh, material),
             |material| materials[material].array.is_some(),
             |material| materials[material].wire_only,
-            |fade| self.fade_made(scene, fade),
+            |draws| self.draws_made(scene, draws),
         );
         self.rw.instances.sorted = sort;
         let sorted = sorted?;
@@ -166,20 +166,24 @@ impl Renderer {
         }
     }
 
-    /// The batch `fade` draws in.
-    pub(crate) fn fade_batch(&self, scene: &RenderScene, (a, worn): &instances::Fade) -> Batch {
-        let materials = &self.rw.cache.materials;
+    /// The batch an instance that draws with `draws` is in.
+    pub(crate) fn draws_batch(&self, scene: &RenderScene, draws: &instances::Draws) -> Batch {
+        let (meshes, materials) = (&self.rw.cache.meshes, &self.rw.cache.materials);
+        let (a, own) = (draws.what, draws.reveal || draws.worn);
         let run = instances::Run {
             mesh: a.mesh,
             material: a.material,
             cast: a.cast,
-            reveal: true,
-            worn: *worn,
+            reveal: draws.reveal,
+            worn: draws.worn,
             layers: 1,
             first: 0,
             count: 0,
             capacity: 0,
-            dequant: None,
+            dequant: match own {
+                true => None,
+                false => Self::dequant(meshes, materials, a.mesh, a.material),
+            },
             array: materials[a.material].array.is_some(),
             mirrored: a.mirrored,
             is_static: false,
@@ -566,6 +570,8 @@ pub(crate) struct InstanceRecords {
     /// The frame made pipelines ahead of instances still hidden
     /// ([`Renderer::ensure_ahead`]): its stats say whether they compile.
     pub(crate) ahead: bool,
+    /// The frame left out a skinned body until its pipeline is made.
+    pub(crate) withholds_skinned: bool,
     /// The debris layer's bodies (`debris.rs`).
     pub(crate) debris: debris::DebrisLayer,
 }
@@ -597,6 +603,13 @@ pub(crate) struct Visibility {
     /// themselves ([`CLUSTER_OCCLUSION_TRIANGLES`]); the other instances
     /// neither hide nor are hidden.
     pub(crate) clusters_occlude: bool,
+    /// The last frame's plan had the meshlet path take what it can, with a
+    /// prepass or without: a clustered batch new to the picture is made for
+    /// it.
+    pub(crate) clusters_drawn: Option<bool>,
+    /// The clustered batches this frame draws with the ordinary pipelines
+    /// while those of their clusters are made, which it asks for.
+    pub(crate) clusters_awaited: Vec<Batch>,
 }
 
 impl Visibility {

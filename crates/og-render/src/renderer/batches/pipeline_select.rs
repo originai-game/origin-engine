@@ -155,27 +155,73 @@ impl Renderer {
         .get()
     }
 
-    /// Whether every pass can draw `fade` now. In a frame that waits it can:
-    /// the passes wait for what is not made. A blended batch fades with the
-    /// pipelines it is whole with.
-    pub(crate) fn fade_made(&self, scene: &RenderScene, fade: &instances::Fade) -> bool {
-        let b = self.fade_batch(scene, fade);
-        if crate::deferred::waits() || (b.transparent && b.blend) {
+    /// Whether a frame may leave out of the picture, or draw as before, what
+    /// it has no pipelines for: one on display. A frame that waits makes
+    /// them, and a display's first is shown once it has them all.
+    pub(crate) fn withholds(&self) -> bool {
+        !crate::deferred::waits() && !self.awaiting_display
+    }
+
+    /// Whether every pass can draw what draws with `draws` now, by its
+    /// clusters or without. A blended batch's own pipelines are the
+    /// order-independent pass's, made as it is drawn: it is not waited for.
+    pub(crate) fn draws_made(&self, scene: &RenderScene, draws: &instances::Draws) -> bool {
+        if !self.withholds() {
+            return true;
+        }
+        let b = self.draws_batch(scene, draws);
+        if (b.transparent && b.blend) || self.rw.cache.materials[b.material].wire_only {
             return true;
         }
         // As the last frame's: this one's passes are not planned yet.
         let prepass = (self.rw.phases.pipelines_key).is_some_and(|k| k.need_prepass);
-        if !(self.pipeline_jobs(std::slice::from_ref(&b), &[], prepass, false)).is_empty() {
+        let clusters = self.rw.visibility.clusters_drawn;
+        clusters.is_some_and(|p| self.clusters_ahead(scene, &b) && self.clusters_made(&b, p))
+            || self.plain_made(&b, prepass)
+    }
+
+    /// Whether the meshlet path is to draw `b`, were it in the frame.
+    pub(crate) fn clusters_ahead(&self, scene: &RenderScene, b: &Batch) -> bool {
+        let v = &self.rw.visibility;
+        v.clusters_drawn.is_some()
+            && !self.rw.cache.materials[b.material].wire_only
+            && v.meshlet.as_ref().is_some_and(|m| {
+                let lightmapped = self.lights.lightmaps.group(b.mesh).is_some();
+                meshlet_gpu::takes(scene, b, m.clustered(b.mesh), lightmapped)
+            })
+    }
+
+    /// Whether the meshlet path has every pipeline it draws `b` with.
+    pub(crate) fn clusters_made(&self, b: &Batch, prepass: bool) -> bool {
+        let made =
+            |m: &meshlet_gpu::MeshletGpu| m.made(b, prepass, self.samples, self.frame_features);
+        self.rw.visibility.meshlet.as_ref().is_some_and(made)
+    }
+
+    /// Whether a frame can draw `b` with the ordinary pipelines in every
+    /// pass. Those made for it are asked for, none is made
+    /// ([`Renderer::ensure_pipelines`]).
+    pub(crate) fn plain_made(&self, b: &Batch, prepass: bool) -> bool {
+        if !(self.pipeline_jobs(std::slice::from_ref(b), &[], prepass, false)).is_empty() {
             return false;
         }
         let _asks = crate::deferred::Skipping::staged();
         let physical = b.physical && self.lit.physical.is_some();
         let shared = crate::post::shares_prepass_depth(prepass, self.samples);
-        let over = b.lit_discard(self.samples) && self.over_prepass(&b, shared);
-        let lit = self.lit_pipeline_of(&b, false, physical, over, false);
-        let depth = !prepass || b.transparent || self.prepass_pipeline_of(&b, false).is_some();
-        let shadow = !b.cast || self.shadow_pipeline_of(&b).is_some();
+        let over = b.lit_discard(self.samples) && self.over_prepass(b, shared);
+        let lit = self.lit_pipeline_of(b, false, physical, over, false);
+        let depth = !prepass || b.transparent || self.prepass_pipeline_of(b, false).is_some();
+        let shadow = !b.cast || self.shadow_pipeline_of(b).is_some();
         lit.is_some() && depth && shadow
+    }
+
+    /// Whether the main pass can draw a skinned batch of the frame now: its
+    /// pipeline is asked for. Not of a blended one ([`Self::draws_made`]).
+    pub(crate) fn skinned_made(&self, b: &Batch) -> bool {
+        let _asks = crate::deferred::Skipping::staged();
+        let physical = b.physical && self.lit.physical.is_some();
+        (b.transparent && b.blend)
+            || (self.lit_pipeline_of(b, true, physical, false, false)).is_some()
     }
 
     /// Makes the lit, shadow and prepass pipelines this frame's batches
@@ -211,10 +257,17 @@ impl Renderer {
     /// waits for none: natively they compile on the compile workers while
     /// the frames go on, and [`Renderer::pipelines_compiling`] says when
     /// they are made, on every host.
-    pub(crate) fn ensure_ahead(&mut self, ahead: &[Batch], prepass: bool) {
+    ///
+    /// A browser compiles few at a time, so there a batch the meshlet path is
+    /// to draw gets its clusters' alone (`encode_gpu_cull`).
+    pub(crate) fn ensure_ahead(&mut self, scene: &RenderScene, ahead: &[Batch], prepass: bool) {
         self.rw.instances.ahead = !ahead.is_empty();
-        if !ahead.is_empty() {
-            self.ensure_pipelines_now(ahead, &[], (prepass, true), true, Priority::Background);
+        let plain: Vec<Batch> = (ahead.iter())
+            .filter(|b| !(cfg!(target_arch = "wasm32") && self.clusters_ahead(scene, b)))
+            .cloned()
+            .collect();
+        if !plain.is_empty() {
+            self.ensure_pipelines_now(&plain, &[], (prepass, true), true, Priority::Background);
         }
     }
 

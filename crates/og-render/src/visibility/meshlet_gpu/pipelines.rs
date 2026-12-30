@@ -1,7 +1,7 @@
 //! The meshlet path's pipelines and bind groups, made when first drawn.
 
 use super::*;
-use crate::deferred::{Deferred, Start};
+use crate::deferred::{Deferred, Priority};
 use crate::pipeline_features::{Features, Variants};
 
 impl MeshletGpu {
@@ -35,6 +35,19 @@ impl MeshletGpu {
                 .any(|p| p.asked() && p.poll().is_none())
     }
 
+    /// Whether every pass can draw the clusters of `b`: none is waited for,
+    /// and the cull's own are asked for.
+    pub(crate) fn made(&self, b: &Batch, prepass: bool, samples: u32, features: Features) -> bool {
+        let has = |v: Option<&Variants<Deferred<wgpu::RenderPipeline>>>| {
+            v.is_some_and(|v| v.poll(features).is_some())
+        };
+        let shadow = self.shadow.get(&(b.faces, b.dissolve));
+        (self.cull.ahead() & self.compact.pipelines.ahead())
+            && has((self.lit).get(&(b.faces, b.effects, b.lit_discard(samples))))
+            && (!prepass || has(self.prepass.get(&(b.faces, b.lit_discard(1)))))
+            && (!b.cast || shadow.is_some_and(|p| p.poll().is_some()))
+    }
+
     pub(crate) fn warm_full(&self, features: Features) -> bool {
         use crate::deferred::Warm;
         self.lit.values().any(|v| v.full_for(features).warm())
@@ -42,7 +55,8 @@ impl MeshletGpu {
     }
 
     /// Schedules the lit and prepass pipelines for the frame's clustered
-    /// batches asynchronously through [`Variants`] / [`Deferred`].
+    /// batches asynchronously through [`Variants`] / [`Deferred`], and those
+    /// of `ahead`, which it does not draw, at their priority.
     #[allow(clippy::too_many_arguments)]
     pub fn ensure_pipelines(
         &mut self,
@@ -52,7 +66,7 @@ impl MeshletGpu {
         info: &crate::RenderInfo,
         pbr: &crate::deferred::Module,
         batches: &[Batch],
-        ahead: &[&Batch],
+        (ahead, later): (&[&Batch], Priority),
         prepass: bool,
         samples: u32,
         features: Features,
@@ -80,6 +94,7 @@ impl MeshletGpu {
             .iter()
             .filter(|d| d.soft)
             .map(|d| batches[d.batch as usize].effects)
+            .chain(self.soft_awaited.drain(..))
             .collect();
         if !soft.is_empty() {
             self.vis_buffer
@@ -87,16 +102,23 @@ impl MeshletGpu {
         }
         let mut layout: Option<wgpu::PipelineLayout> = None;
         for i in 0..self.frame.len() + ahead.len() {
-            let b = match self.frame.get(i) {
-                Some(d) if d.lit => &batches[d.batch as usize],
+            let (b, at) = match self.frame.get(i) {
+                Some(d) if d.lit => (&batches[d.batch as usize], Priority::Frame),
                 Some(_) => continue,
-                None => ahead[i - self.frame.len()],
+                None => (ahead[i - self.frame.len()], later),
             };
             let lit_key = (b.faces, b.effects, b.lit_discard(samples));
-            self.ensure_lit(device, layouts, &mut layout, lit_key, samples, features);
+            self.ensure_lit(
+                device,
+                layouts,
+                &mut layout,
+                lit_key,
+                samples,
+                (features, at),
+            );
             if prepass {
                 let key = (b.faces, b.lit_discard(1));
-                self.ensure_prepass(device, layouts, &mut layout, key, features);
+                self.ensure_prepass(device, layouts, &mut layout, key, (features, at));
             }
         }
     }
@@ -118,6 +140,7 @@ impl MeshletGpu {
         let prepass = (self.prepass.keys())
             .map(|&(faces, _)| (faces, true))
             .find(|k| !self.prepass.contains_key(k));
+        let features = (features, Priority::Frame);
         if let Some(key) = lit {
             self.ensure_lit(device, layouts, &mut layout, key, samples, features);
         }
@@ -135,7 +158,7 @@ impl MeshletGpu {
         layouts: [&wgpu::BindGroupLayout; 3],
         layout: &mut Option<wgpu::PipelineLayout>,
         (faces, dissolve): (Faces, bool),
-        features: Features,
+        (features, at): (Features, Priority),
     ) {
         if self.prepass.contains_key(&(faces, dissolve)) {
             return;
@@ -164,7 +187,7 @@ impl MeshletGpu {
                 )
             })
         });
-        p.start(features);
+        p.start_at(features, at);
         self.prepass.insert((faces, dissolve), p);
     }
 
@@ -200,7 +223,7 @@ impl MeshletGpu {
         layout: &mut Option<wgpu::PipelineLayout>,
         lit_key: (Faces, bool, bool),
         samples: u32,
-        features: Features,
+        (features, at): (Features, Priority),
     ) {
         if self.lit.contains_key(&lit_key) {
             return;
@@ -253,7 +276,7 @@ impl MeshletGpu {
                 )
             })
         });
-        v.start(features);
+        v.start_at(features, at);
         self.lit.insert(lit_key, v);
     }
 
@@ -277,6 +300,7 @@ impl MeshletGpu {
             .map(|(&(faces, _, discard), _)| (faces, true, discard))
             .collect();
         let mut layout = None;
+        let features = (features, Priority::Frame);
         for lit_key in drawn {
             self.ensure_lit(device, layouts, &mut layout, lit_key, samples, features);
         }
@@ -290,16 +314,16 @@ impl MeshletGpu {
         device: &wgpu::Device,
         (pass, material): (&wgpu::BindGroupLayout, &wgpu::BindGroupLayout),
         batches: &[Batch],
-        ahead: &[&Batch],
+        (ahead, later): (&[&Batch], Priority),
     ) {
         let keys = self
             .frame
             .iter()
             .filter(|d| !d.lit)
-            .map(|d| &batches[d.batch as usize])
-            .chain(ahead.iter().copied().filter(|b| b.cast))
-            .map(|b| (b.faces, b.dissolve));
-        if keys.clone().all(|k| self.shadow.contains_key(&k)) {
+            .map(|d| (&batches[d.batch as usize], Priority::Frame))
+            .chain(ahead.iter().filter(|b| b.cast).map(|b| (*b, later)))
+            .map(|(b, at)| ((b.faces, b.dissolve), at));
+        if keys.clone().all(|(k, _)| self.shadow.contains_key(&k)) {
             return;
         }
         let module = self
@@ -313,7 +337,7 @@ impl MeshletGpu {
             bind_group_layouts: &[Some(pass), Some(material), None, Some(&self.draw_layout)],
             immediate_size: 0,
         });
-        for k in keys {
+        for (k, at) in keys {
             self.shadow.entry(k).or_insert_with(|| {
                 let dev = device.clone();
                 let layout = layout.clone();
@@ -321,7 +345,7 @@ impl MeshletGpu {
                 let p = Deferred::anywhere(move || {
                     crate::meshlet_shadow_pipeline(&dev, &layout, module.get(), k.0, k.1)
                 });
-                p.start();
+                p.start_at(at);
                 p
             });
         }
@@ -387,7 +411,7 @@ impl MeshletGpu {
                 },
             )
         });
-        p.start();
+        p.start_at(Priority::Frame);
         p
     }
 

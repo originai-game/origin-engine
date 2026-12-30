@@ -281,6 +281,14 @@ impl VisBuffer {
             && self.compute.poll().is_some()
     }
 
+    /// Whether what it rasterises of a batch with or without `effects` can
+    /// be resolved into the lit pass, and the `prepass`.
+    pub fn resolves(&self, effects: bool, prepass: bool, features: Features) -> bool {
+        let made = |v: &crate::pipeline_features::RenderVariants| v.poll(features).is_some();
+        self.lit.get(&effects).is_some_and(made)
+            && (!prepass || self.prepass.as_ref().is_some_and(made))
+    }
+
     pub fn settle(&mut self) {
         for v in self.lit.values_mut() {
             v.settle();
