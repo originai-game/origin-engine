@@ -1445,7 +1445,7 @@ mod tests {
             let data = og_render::TextureSource::Rgba(og_render::TextureData {
                 width: 8,
                 height: 8,
-                rgba: vec![255; 8 * 8 * 4],
+                rgba: [19, 42, 83, 255].repeat(8 * 8),
                 ..crate::world::stream::placeholder()
             });
             let tex = rs.register_image(
@@ -1456,6 +1456,9 @@ mod tests {
             assert_ne!(tex, old);
             crate::world::assets::handle(rs.textures.put(None, tex))
         };
+        let desc = input(serde_json::json!({ "map": texture }));
+        let material = crate::og_render_standard_material(id, Some(&desc)).unwrap();
+        let index = crate::world::assets::index_of(material as f64).unwrap();
         let mut ops = Vec::new();
         // An image fitted by its texture's size, and a button under the pointer.
         for (id, tag, class, props) in [
@@ -1511,6 +1514,12 @@ mod tests {
         {
             let rs = cell.borrow();
             assert_eq!(rs.scene.texture_size(rs.textures[0]), Some((8, 8)));
+            let maps = rs.scene.material_textures(rs.materials[index]);
+            assert_eq!(maps, [rs.textures[0]]);
+            assert_eq!(
+                rs.scene.texture(maps[0]).unwrap().rgba,
+                [19, 42, 83, 255].repeat(8 * 8)
+            );
         }
         drop(eng);
         crate::og_engine_destroy(id);
