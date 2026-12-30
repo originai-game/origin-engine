@@ -81,7 +81,7 @@ impl Volume {
 
     /// The box along the world's axes that holds the region placed at `at`
     /// (its fade not counted): what a region read along the world's axes
-    /// covers (a reflection probe's box projection, an irradiance region's grid).
+    /// covers (an irradiance region's grid).
     pub fn bounds(&self, at: &Placement) -> (Vec3, Vec3) {
         let half = self.half_extent(at);
         (at.position - half, at.position + half)

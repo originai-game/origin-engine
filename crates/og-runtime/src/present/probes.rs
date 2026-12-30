@@ -111,6 +111,11 @@ pub(crate) fn key(scene: &og_render::RenderScene, p: &ReflectionProbe, room: u64
     for v in at.to_array().into_iter().chain(p.size.to_array()) {
         h.write_u64((v * 1000.0).round() as i64 as u64);
     }
+    if p.rotation != glam::Quat::IDENTITY {
+        for v in p.rotation.to_array() {
+            h.write_u64((v * 1000.0).round() as i64 as u64);
+        }
+    }
     h.write_u64(p.face_size() as u64);
     h.write_u64(room);
     format!("probes/{:016x}", h.finish())
@@ -134,12 +139,17 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
             continue;
         }
         let (at, shape) = region(world, volume.as_ref(), h, e);
-        let (size, fade) = shape.map_or((glam::Vec3::splat(EVERYWHERE), 0.0), |s| {
-            let (lo, hi) = s.bounds(&at);
-            (hi - lo, s.fade.max(0.0))
-        });
-        let mut p = ReflectionProbe::new(e, at.position, size);
-        p.fade = fade;
+        let mut p = ReflectionProbe::new(e, at.position, glam::Vec3::splat(EVERYWHERE));
+        if let Some(s) = shape {
+            // A sphere's box has no turn of its own.
+            if s.radius > 0.0 {
+                p.size = s.half_extent(&at) * 2.0;
+            } else {
+                p.size = s.size.abs() * at.scale.abs();
+                p.rotation = at.quaternion.normalize();
+            }
+            p.fade = s.fade.max(0.0);
+        }
         p.resolution = v.resolution;
         p.mode = match v.mode {
             ReflectionProbeMode::Baked => ProbeMode::Baked,
