@@ -1150,6 +1150,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
       shadow = coat_visibility(SUN_LIGHT, in.world_pos, l, 1e9);
     } else {
       shadow = light_visibility(SUN_LIGHT, in.world_pos + l * shadow_reach(k), leaf_shadow_normal(s, geo_n, l), ShadowReceiver(true, select(vec2f(-1), in.clip.xy, n_dot_l > 0.0)));
+      if (shadow > 0.0) { shadow *= relief_sun(); }
     }
   }
   if (shadowed && !OG_ONLY_HAIR) { skin_crossed = subsurface_crossed(SUN_LIGHT, k, in.world_pos, geo_n, l, in.clip.xy); }

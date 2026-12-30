@@ -615,6 +615,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   if (frame.light_dir.w > 0.5 && (n_dot_l > 0.0 || s.translucency > 0.0 || wrap_lit) && receives) {
     let sh_n = select(leaf_shadow_normal(s, geo_n, l), l, n_dot_l <= 0.0 && s.translucency <= 0.0 && dot(geo_n, l) <= 0.0);
     shadow = light_visibility(SUN_LIGHT, in.world_pos, sh_n, ShadowReceiver(true, select(vec2f(-1), in.clip.xy, n_dot_l > 0.0)));
+    if (shadow > 0.0) { shadow *= relief_sun(); }
   }
   // Inside a tree's crown, what its leaves let through (crown_sun).
   let map_shadow = shadow;

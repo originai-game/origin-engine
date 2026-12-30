@@ -1,8 +1,8 @@
 // A material's detail up close: a height map that shifts its maps with the
-// view, as the relief they show would (parallax occlusion), and a finer
-// normal map over its own. After the material's textures, whose
-// `relief_texel` reads their pack (physical.rs `relief_plan`): g the
-// height, ba the detail normal's x and y.
+// view, as the relief they show would (parallax occlusion), and shades its
+// hollows from the sun (`relief_sun`), and a finer normal map over its own.
+// After the material's textures, whose `relief_texel` reads their pack
+// (physical.rs `relief_plan`): g the height, ba the detail normal's x and y.
 
 // Whether a pipeline has either (a material's `heightMap` or
 // `detailNormalMap`: pipeline_features.rs).
@@ -10,6 +10,14 @@ override OG_RELIEF: bool = true;
 
 // How far the relief moved the fragment's uv.
 var<private> relief_shift: vec2<f32>;
+
+// Where the eye's ray met the relief, for `relief_sun`: the uv, how deep (0
+// its top, 1 its floor), the maps' level, and the uv a ray towards the sun
+// crosses from the floor to the top.
+var<private> relief_met: vec2<f32>;
+var<private> relief_deep: f32;
+var<private> relief_mip: f32;
+var<private> relief_sunward: vec2<f32>;
 
 // Slot `slot`'s uv as the mesh has it: what a map's level is taken from,
 // for the shifted one jumps where the relief hides itself.
@@ -64,7 +72,26 @@ fn relief_uv(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, normal: vec3<f32>, tan
     }
     over = under;
   }
-  return uv + reach * at;
+  let l = normalize(frame.light_dir.xyz);
+  relief_met = uv + reach * at;
+  relief_deep = at;
+  relief_mip = level;
+  relief_sunward = vec2<f32>(dot(l, along), -dot(l, across)) * (depth * shown / (repeats * max(dot(l, n), 0.2)));
+  return relief_met;
+}
+
+// How much of the sun the relief's own heights let through to where the
+// eye's ray met it: a ray from there up to the relief's top, dimmed by how
+// far the highest stone in its way stands over it.
+fn relief_sun() -> f32 {
+  if (!OG_RELIEF || relief_deep <= 0.0) { return 1.0; }
+  var over = 0.0;
+  for (var i = 1; i <= 8; i++) {
+    let rise = relief_deep * f32(i) / 8.0;
+    let ground = 1.0 - relief_height(relief_met + relief_sunward * rise, relief_mip);
+    over = max(over, relief_deep - rise - ground);
+  }
+  return 1.0 - smoothstep(0.0, 0.15, over);
 }
 
 // The tangent-space normal `map` with the detail's over it, `at` the normal
