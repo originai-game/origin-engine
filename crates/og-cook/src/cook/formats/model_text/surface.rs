@@ -16,6 +16,11 @@ pub(crate) fn material(
             "material '{name}': only a material among a file.model's items takes a `surface`; name image maps here"
         ));
     }
+    if d.tile.is_some() {
+        return Err(format!(
+            "material '{name}': only a material among a file.model's items takes a `tile`"
+        ));
+    }
     let paint = d.car_paint.unwrap_or(0.0);
     let base = if paint > 0.0 {
         og_render_data::StandardMaterial::car_paint()

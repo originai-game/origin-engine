@@ -77,7 +77,7 @@ pub(super) fn write(
     p: &Item,
     (detail, form): (f64, Form),
     named: &BTreeMap<String, usize>,
-    worn: &BTreeMap<usize, &SurfaceDesc>,
+    worn: &BTreeMap<usize, SurfaceDesc>,
     surfaces: &Surfaces,
     out: Out<'_>,
 ) -> Result<Placed, String> {

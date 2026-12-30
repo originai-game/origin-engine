@@ -863,7 +863,8 @@ fn a_surface_cooks_to_the_maps_the_runtime_makes() {
 }
 
 /// A model's material wears a `file.surface` at its real size: a repeat every `size` metres on a
-/// box whose uvs are 0 to 1 a face. A rock of no named material is stone, with maps.
+/// box whose uvs are 0 to 1 a face, and its own images one every `tile`. A rock of no named
+/// material is stone, with maps.
 #[test]
 fn a_model_wears_a_surface_in_metres_and_a_bare_rock_is_stone() {
     let temp = crate::temp::TempDir::new("og-cook-worn");
@@ -903,6 +904,17 @@ fn a_model_wears_a_surface_in_metres_and_a_bare_rock_is_stone() {
             "{{name:'wall',input:{{kind:'material',desc:{{surface:ref('base/wall')}}}}}},{block}"
         ),
     );
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    image::RgbImage::from_fn(4, 4, |x, y| image::Rgb([x as u8 * 60, y as u8 * 60, 0]))
+        .save(root.join("assets/scan.png"))
+        .unwrap();
+    model(
+        "content/scan.ts",
+        "",
+        &format!(
+            "{{name:'wall',input:{{kind:'material',desc:{{map:'assets/scan.png',tile:[0.5,0.25]}}}}}},{block}"
+        ),
+    );
     model(
         "content/rock.ts",
         "",
@@ -921,15 +933,17 @@ fn a_model_wears_a_surface_in_metres_and_a_bare_rock_is_stone() {
     let id = |t: Option<usize>| m.textures[t.expect("a map")].id.as_str();
     assert_eq!(id(m.materials[0].base_color_texture), "base/wall");
     assert_eq!(id(m.materials[0].normal_texture), "base/wall#normal");
-    let uvs: Vec<_> = (m.primitives[0].vertices.iter())
-        .map(|v| glam::Vec2::from(v.uv))
-        .collect();
-    let low = uvs.iter().copied().reduce(glam::Vec2::min).unwrap();
-    let high = uvs.iter().copied().reduce(glam::Vec2::max).unwrap();
-    assert!(
-        (high - low).abs_diff_eq(glam::Vec2::new(2.0, 4.0), 1e-3),
-        "{low} to {high}"
-    );
+    for m in [&m, &bundle.load_model("base/scan").unwrap()] {
+        let uvs: Vec<_> = (m.primitives[0].vertices.iter())
+            .map(|v| glam::Vec2::from(v.uv))
+            .collect();
+        let low = uvs.iter().copied().reduce(glam::Vec2::min).unwrap();
+        let high = uvs.iter().copied().reduce(glam::Vec2::max).unwrap();
+        assert!(
+            (high - low).abs_diff_eq(glam::Vec2::new(2.0, 4.0), 1e-3),
+            "{low} to {high}"
+        );
+    }
 
     let m = bundle.load_model("base/rock").unwrap();
     let stone = &m.materials[m.primitives[0].material];
