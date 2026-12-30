@@ -834,6 +834,12 @@ pub struct PointLight {
     #[og::unit(m)]
     #[og::tunable]
     pub radius: f32,
+    /// How far from the camera it still lights, fading out over the last fifth; 0: from anywhere. For one of a town's many lamps, whose glowing glass is all that shows from afar: a light not drawn costs a frame nothing.
+    #[og::default(0)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub drawDistance: f32,
     /// Cast shadows: six cube faces of the shadow atlas, those the camera can see drawn.
     pub castShadow: bool,
     /// A light cookie projected all around the light: six square faces stacked top to bottom as +X, -X, +Y, -Y, +Z, -Z, six times as tall as wide (a KTX2 cube's face order, a cube map's orientation, world axes). The light's colour is multiplied by the texel its direction meets. 0 is none.
