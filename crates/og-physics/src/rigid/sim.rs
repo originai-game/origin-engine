@@ -722,20 +722,40 @@ impl Sim {
                 .filter_map(|(h, c)| (entity_of(c) == entity).then_some(h))
                 .collect()
         };
+        self.touches(own.into_iter().flat_map(|h| {
+            w.narrow_phase
+                .contact_pairs_with(h)
+                .map(move |pair| (pair, h))
+        }))
+    }
+
+    /// Visit the narrow phase once, including sleeping pairs. A newly placed
+    /// collider need not exist in the physics world until the next step.
+    pub(crate) fn contacts_for(&self, include: &dyn Fn(Entity) -> bool) -> Vec<Touch> {
+        let w = &self.world;
+        self.touches(w.narrow_phase.contact_pairs().flat_map(|pair| {
+            [pair.collider1, pair.collider2]
+                .into_iter()
+                .filter(|&h| include(entity_of(&w.colliders[h])))
+                .map(move |h| (pair, h))
+        }))
+    }
+
+    fn touches<'a>(
+        &self,
+        pairs: impl Iterator<Item = (&'a rp::ContactPair, rp::ColliderHandle)>,
+    ) -> Vec<Touch> {
         let mut touches = Vec::new();
-        for h in own {
-            for pair in w.narrow_phase.contact_pairs_with(h) {
-                if !in_touch(pair, w) {
-                    continue;
-                }
-                let theirs = if pair.collider1 == h {
-                    pair.collider2
-                } else {
-                    pair.collider1
-                };
-                if let Some(touch) = self.touch(pair, h, theirs) {
-                    touches.push((touch, h, theirs));
-                }
+        for (pair, mine) in pairs {
+            let other = if mine == pair.collider1 {
+                pair.collider2
+            } else {
+                pair.collider1
+            };
+            if in_touch(pair, &self.world)
+                && let Some(touch) = self.touch(pair, mine, other)
+            {
+                touches.push((touch, mine, other));
             }
         }
         // Two entities may touch with several colliders (a terrain's chunks).
