@@ -112,7 +112,7 @@ impl Recipe {
             f64::from(self.columns - 1) * lattice.spacing[0] * 0.5,
             f64::from(self.rows - 1) * lattice.spacing[1] * 0.5,
         ];
-        for step in &self.steps {
+        for (k, step) in self.steps.iter().enumerate() {
             let node = match step {
                 Step::Erosion(e) => g.add(ErosionStage(Fluvial { sea, ..*e }), &[heights])?,
                 Step::Gullies(filter) => {
@@ -248,6 +248,12 @@ impl Recipe {
                         mask: mask.clone(),
                         origin: [f64::from(size[0]) * 0.5, f64::from(size[1]) * 0.5],
                         follows: before.is_some(),
+                        later: (self.steps[k + 1..].iter())
+                            .map_while(|s| match s {
+                                Step::Cliffs(c, mask) => Some((*c, mask.clone())),
+                                _ => None,
+                            })
+                            .collect(),
                         water: shore.is_some(),
                         corridor: corridor.is_some(),
                     };

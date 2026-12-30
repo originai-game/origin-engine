@@ -761,6 +761,8 @@ struct CliffsStage {
     /// Whether it follows another: it reads the ground that one found and the
     /// samples taken so far.
     follows: bool,
+    /// The cliffs and masks of those that follow it.
+    later: Vec<(crate::cliffs::Cliffs, Option<crate::edit::Mask>)>,
     water: bool,
     corridor: bool,
 }
@@ -818,10 +820,19 @@ impl Stage for CliffsStage {
         h.write_u32(c.apron.unwrap_or(u32::MAX));
         h.write_u32(c.seed);
         h.write_u32(u32::from(self.follows));
-        if let Some(mask) = &self.mask {
-            mask.feed(h);
-            h.write_u64(self.origin[0].to_bits());
-            h.write_u64(self.origin[1].to_bits());
+        let mask = |h: &mut StableHasher, mask: &Option<crate::edit::Mask>| {
+            h.write_u32(u32::from(mask.is_some()));
+            if let Some(mask) = mask {
+                mask.feed(h);
+                h.write_u64(self.origin[0].to_bits());
+                h.write_u64(self.origin[1].to_bits());
+            }
+        };
+        mask(h, &self.mask);
+        h.write_u32(self.later.len() as u32);
+        for (c, of) in &self.later {
+            float(h, &[c.slope, c.height]);
+            mask(h, of);
         }
     }
     fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
@@ -834,11 +845,23 @@ impl Stage for CliffsStage {
         } else {
             (i[0].f32()?, None)
         };
-        let mask = (self.mask.as_ref()).map(|m| m.over(cx.lattice, self.origin, before));
+        let over = |m: &Option<crate::edit::Mask>| {
+            (m.as_ref()).map(|m| m.over(cx.lattice, self.origin, before))
+        };
+        let mask = over(&self.mask);
+        let masks: Vec<_> = self.later.iter().map(|l| over(&l.1)).collect();
+        let later: Vec<_> = (self.later.iter().zip(&masks))
+            .map(|((c, _), mask)| crate::cliffs::Later {
+                mask: mask.as_ref().map(|m| m.data.as_slice()),
+                slope: c.slope,
+                height: c.height,
+            })
+            .collect();
         let share = crate::cliffs::Share {
             before: Some(before),
             taken: taken.map(Vec::as_slice),
             mask: mask.as_ref().map(|m| m.data.as_slice()),
+            later: &later,
         };
         let mut k = if self.follows { 3 } else { 1 };
         if self.water {
