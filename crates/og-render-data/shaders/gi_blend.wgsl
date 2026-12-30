@@ -198,6 +198,8 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
   let tile = gi_params[gi_slice].tiles.x + flat;
   let state = probes[at];
   let fresh = abs(state.w) != key;
+  // It cast the fixed rays alone (gi_trace.wgsl).
+  let asleep = state.w == -key;
   // Inside geometry a probe sees the dark in there, so it learns nothing:
   // its light and distances wait for it to come out. One that has not been
   // outside starts them from the first update that finds it there. One a
@@ -212,6 +214,7 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
   let inv_range = 1.0 / max(range, 1e-4);
   let keep = range * KEEP;
   let first_ray = k * rays;
+  let sent = select(rays, GI_FIXED_RAYS, asleep);
 
   // This thread's distance texel, and its radiance texel for the first
   // 36.
@@ -232,7 +235,7 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
   var local_backs = 0u;
   var local_nearest = vec4<f32>(0.0, 0.0, 0.0, 3.4e38);
   for (var base = 0u; base < rays; base += THREADS) {
-    let n = min(THREADS, rays - base);
+    let n = min(THREADS, max(sent, base) - base);
     if (t < n) {
       let loaded = gi_rays[first_ray + base + t];
       let dir = gi_ray_dir(base + t, rays, gi_params[gi_slice].rotation);
@@ -261,8 +264,8 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
       }
       // Only the rays that turn: a small lamp one of the others met would
       // light its probe in every update, as if it filled that ray's share of
-      // the sphere.
-      if (t < TEXELS && base + r >= GI_FIXED_RAYS) {
+      // the sphere. One just out of geometry has no others yet.
+      if (t < TEXELS && (asleep || base + r >= GI_FIXED_RAYS)) {
         let cr = max(dot(radiance_dir, dir), 0.0);
         let wr = cr * cr * cr * cr;
         if (wr > 1e-4) {
@@ -307,11 +310,16 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
   }
   workgroupBarrier();
   let inside = cache[0].y > 0.5;
-  if (t < TEXELS && inside) {
+  let anew = restart || cache[0].x >= 0.75 * f32(TEXELS);
+  // One that comes out learns from the next update, which casts all its rays,
+  // and shows until then what little it sees, if that is news, or what it knew.
+  let blind = inside || (asleep && !restart);
+  if (t < TEXELS && (inside || asleep)) {
     radiance[t] = select(s.mean, vec3<f32>(0.0), restart);
+    if (!inside && anew) { radiance[t] = y; }
     if (t == 0u) { estimator[word + 2u].w = known * (1.0 - bitcast<f32>(gi_params[gi_slice].slice.z)); }
   } else if (t < TEXELS) {
-    if (restart || cache[0].x >= 0.75 * f32(TEXELS)) {
+    if (anew) {
       s.mean = y;
       s.short_mean = y;
       s.variance = vec3<f32>(0.0);
@@ -325,9 +333,13 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
   }
 
   // Distances: blended in time, then the tile with its border.
-  if (!inside) { depth[t] = blend_depth(tile * DEPTH_TEXELS, t, moments, moment_weight, restart); }
+  if (!blind) {
+    depth[t] = blend_depth(tile * DEPTH_TEXELS, t, moments, moment_weight, restart);
+    // So few rays leave gaps, and what none looked at hides nothing.
+    if (asleep && moment_weight <= 1e-4) { depth[t] = vec2<f32>(1.0); }
+  }
   workgroupBarrier();
-  if (!inside) {
+  if (!blind) {
     write_moments(tile, t);
     if (t < BORDER) { write_moments(tile, DEPTH_TEXELS + t); }
   }
