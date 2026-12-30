@@ -70,6 +70,11 @@ Halton sequence are `ffxFsr3UpscalerGetJitterPhaseCount` and
   reading the shading-change pyramid directly at each render pixel's
   unjittered UV (avoiding a dispatch and double bilinear blur) and updating
   luma history and instability from the pixel's own masks.
+- **Colours that move by themselves.** A surface whose shader moves its
+  colour has no motion to follow. The prepass marks it, and the reactivity
+  pass gives its history up where the frame, reconstructed from the 3x3
+  samples, differs from the history under the same kernel (`reactive.wgsl`
+  `colour_news`, which TAA uses too).
 - **The history's colour is the engine's previous output.** AMD keeps
   an internal history (colour, lock in alpha) beside the output it
   writes; the engine's output already persists as its TAA history (the

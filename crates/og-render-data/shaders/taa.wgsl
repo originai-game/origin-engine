@@ -6,7 +6,7 @@
 // neighbourhood's colour box, and blended with luminance weights so bright
 // pixels do not flicker. A surface whose colour moves by itself, which has no
 // motion to follow, gives the history up where it shows something else than
-// it did (`colour_news`). Under TAAU (`upscale.z`) the scene is drawn
+// it did (reactive.wgsl `colour_news`). Under TAAU (`upscale.z`) the scene is drawn
 // smaller than the output and this pass writes the output-sized history:
 // each output pixel takes the scene sample nearest its centre this frame
 // (the jitter walks those samples over it), weighted by how near it lies,
@@ -53,22 +53,15 @@
 // before's scale.
 @group(0) @binding(11) var pre_exposure: texture_2d<f32>;
 
+// What brings the history's light to this frame's scale.
+fn history_scale() -> f32 {
+  let pre = textureLoad(pre_exposure, vec2<i32>(0), 0);
+  return pre.x * pre.z;
+}
+
 // A history texel's light (its alpha is none) in this frame's scale.
 fn history_now(h: vec4<f32>) -> vec4<f32> {
-  let pre = textureLoad(pre_exposure, vec2<i32>(0), 0);
-  return vec4<f32>(h.rgb * (pre.x * pre.z), h.a);
-}
-
-// Reversible Karis tonemap in YCoCg so HDR fireflies do not inflate the
-// neighbourhood variance box during temporal clipping; `c` pre-exposed.
-fn tonemap_ycocg(c: vec3<f32>) -> vec3<f32> {
-  let yc = rgb_to_ycocg(max(c, vec3<f32>(0.0)));
-  return yc / (1.0 + max(yc.x, 0.0));
-}
-
-fn untonemap_ycocg(yc: vec3<f32>) -> vec3<f32> {
-  let inv = 1.0 / max(1.0 - yc.x, 1e-4);
-  return max(ycocg_to_rgb(yc * inv), vec3<f32>(0.0));
+  return vec4<f32>(h.rgb * history_scale(), h.a);
 }
 
 // 5-tap Catmull-Rom over the 4x4 texels around `uv` (Jimenez, "Filmic SMAA",
@@ -146,13 +139,6 @@ fn surface_history(uv: vec2<f32>, expected: f32) -> SurfaceHistory {
   }
   if (weight > 1e-5) { return SurfaceHistory(sum / weight, weight); }
   return SurfaceHistory(vec4f(0.0), 0.0);
-}
-
-// Blackman-Harris spatial window weight for squared distance `d2` (in scene
-// pixels squared, support radius 1.5): smooth anti-aliased spatial fallback
-// on disocclusion under TAA and TAAU without ringing.
-fn blackman_harris(d2: f32) -> f32 {
-  return exp(-2.29 * d2);
 }
 
 // A new history takes only the current frame, with the same jittered
@@ -430,11 +416,10 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   let reactive_size = vec2<i32>(textureDimensions(reactive_tex));
   let mask = textureLoad(reactive_tex, min(at, reactive_size - 1), 0).rg;
   var react = reactivity(mask, max(dot(cur, LUMA), 0.0));
-  if (taa.still.y > 0.5 && textureLoad(view_depth_tex, at, 0).g >= 16777216.0 && prepass_matches_hw(at, center_depth)) {
+  if (taa.still.y > 0.5 && moving_colour(textureLoad(view_depth_tex, at, 0)) && prepass_matches_hw(at, center_depth)) {
     let seen = footprint.xyz / footprint.w;
-    // (Most of it shows what it did: only the rest reads the history around.)
-    if (length(seen - hist_tm) > 0.5 * NEWS.x * max(length(max(hi, hist_tm) - min(lo, hist_tm)), 0.05)) {
-      let news = colour_news(seen, lo, hi, here - motion, max(round(out_size * inv_size), vec2<f32>(1.0)));
+    if (may_be_news(seen, hist_tm, lo, hi)) {
+      let news = colour_news(history, history_scale(), seen, lo, hi, here - motion, max(round(out_size * inv_size), vec2<f32>(1.0)));
       cur = mix(cur, untonemap_ycocg(seen), news);
       react = max(react, REACTIVE_CAP * news);
     }
@@ -453,35 +438,6 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   let blended = (vec4f(cur, cur4.a) * wc + vec4f(hist, hist_a) * wh) / (wc + wh);
   return mix(fallback, blended, history_weight);
 }
-
-// Whether a surface whose colour moves by itself (material.wgsl
-// `prepass_material`) shows something else than its history does, 0 to 1:
-// this frame's reconstruction of the pixel (`seen`, its Blackman-Harris
-// footprint) against the history around `uv` under the same kernel, as a
-// share of the colours of the frame's box `lo` to `hi` and the history's.
-// An edge that stands still is the same under both, whatever the jitter
-// hits, and stays antialiased; `step` is a scene pixel in history texels.
-fn colour_news(seen: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>, uv: vec2<f32>, step: vec2<f32>) -> f32 {
-  let last = vec2<i32>(taa.upscale.xy) - 1;
-  let place = uv * taa.upscale.xy;
-  let at = floor(place) + 0.5;
-  var was = vec4<f32>(0.0);
-  var least = lo;
-  var most = hi;
-  for (var y = -1; y <= 1; y++) {
-    for (var x = -1; x <= 1; x++) {
-      let q = at + step * vec2<f32>(f32(x), f32(y));
-      let h = tonemap_ycocg(history_now(textureLoad(history, clamp(vec2<i32>(floor(q)), vec2<i32>(0), last), 0)).rgb);
-      let delta = (q - place) / step;
-      was += vec4<f32>(h, 1.0) * blackman_harris(dot(delta, delta));
-      least = min(least, h);
-      most = max(most, h);
-    }
-  }
-  return smoothstep(NEWS.x, NEWS.y, length(seen - was.xyz / was.w) / max(length(most - least), 0.05));
-}
-// (Under 0.2 the jitter alone made a still line flicker.)
-const NEWS: vec2<f32> = vec2<f32>(0.25, 0.5);
 
 // Whether the prepass surface at `q` matches the final hardware depth `hw_d`
 // (rejecting the prepass's velocity under a surface it does not hold: a blended one in front).

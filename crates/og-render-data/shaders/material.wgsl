@@ -98,7 +98,9 @@ fn cutout_coverage(alpha: f32, slope: f32, samples: f32) -> f32 {
 // TAA without spending another attachment: subtracting 2^24 preserves
 // all 24 integer bits (SSR reads modulo 65536, paint reads the next byte).
 // Adding it marks a surface whose colour moves by itself (`moving`,
-// hooks.rs `colour_moves`), at the cost of the gloss's last bit.
+// hooks.rs `colour_moves`), at the cost of the gloss's last bit. (A gloss of
+// 255 would carry over: the materials keep roughness at 0.04 or more. Below
+// that, take the low byte even before adding.)
 fn prepass_material(packed: f32, moving: bool) -> f32 {
   if (leaf_cutout()) { return packed - 16777216.0; }
   return select(packed, packed + 16777216.0, moving);

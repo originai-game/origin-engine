@@ -349,7 +349,7 @@ pub(crate) fn section(params: &[ShaderParam], code: &str, shading: &str) -> Stri
         "// Whether the colour here may differ from the last frame's though nothing moved:
 // the shader reads the clock, the material was written in this frame, or a map
 // of its is drawn anew each frame. The temporal resolve then looks for what is
-// new before it trusts its history (taa.wgsl `colour_news`).
+// new before it trusts its history (reactive.wgsl `colour_news`).
 fn colour_moves() -> bool {{
   return {} || params_moved(material.stamp.x) || (u32(material.flags.w) & 8192u) != 0u;
 }}\n",

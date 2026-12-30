@@ -6,7 +6,10 @@
 // stepped a third a frame), and new locks on thin features, scattered to
 // the output pixel the sample lands in. The reactive mask is the frame's
 // reactive target (post/reactive.rs) read against the pixel's own luma
-// (reactive.wgsl `reactivity`); black, none, without one. There is no
+// (reactive.wgsl `reactivity`); black, none, without one. A surface whose
+// colour moves by itself is marked by the prepass instead, and gives its
+// history up where it shows something else than it did, as under TAA
+// (reactive.wgsl `colour_news`). There is no
 // transparency and composition mask. The same pass keeps the luma history and its
 // instability (ffx_fsr3upscaler_luma_instability.h), which AMD runs as a
 // pass of its own reading these masks back bilinearly at the jittered
@@ -27,6 +30,9 @@
 @group(0) @binding(12) var luma_history_tex: texture_2d<f32>;
 @group(0) @binding(13) var luma_history_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(14) var luma_instability_out: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(15) var color_tex: texture_2d<f32>;
+@group(0) @binding(16) var view_depth_tex: texture_2d<f32>;
+@group(0) @binding(17) var previous_output_tex: texture_2d<f32>;
 
 fn load_reconstructed_prev_depth(p: vec2<i32>) -> f32 {
   let v = reconstructed_depth[u32(p.y) * u32(max_render_size().x) + u32(p.x)];
@@ -259,6 +265,31 @@ fn update_luma_instability(p: vec2<i32>, uv: vec2<f32>, mv: vec2<f32>, masks: ve
   textureStore(luma_instability_out, p, vec4<f32>(saturate(instability), 0.0, 0.0, 0.0));
 }
 
+// `colour_news` of render pixel `p`, whose centre moved by `mv`: 0 but on a
+// surface the prepass marked.
+fn news_at(p: vec2<i32>, uv: vec2<f32>, mv: vec2<f32>) -> f32 {
+  let was_at = uv + mv;
+  if (fsr.extra.z < 0.5 || frame_index() == 0.0 || !is_uv_inside(was_at) || !moving_colour(textureLoad(view_depth_tex, p, 0))) { return 0.0; }
+  var sum = vec4<f32>(0.0);
+  var lo = vec3<f32>(1e9);
+  var hi = vec3<f32>(-1e9);
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let c = tonemap_ycocg(textureLoad(color_tex, clamp_load(p, vec2<i32>(x, y), render_size()), 0).rgb);
+      let off = vec2<f32>(f32(x), f32(y)) - jitter();
+      sum += vec4<f32>(c, 1.0) * blackman_harris(dot(off, off));
+      lo = min(lo, c);
+      hi = max(hi, c);
+    }
+  }
+  let seen = sum.xyz / sum.w;
+  let size = vec2<i32>(textureDimensions(previous_output_tex));
+  let was = textureLoad(previous_output_tex, clamp(vec2<i32>(was_at * vec2<f32>(size)), vec2<i32>(0), size - 1), 0).rgb;
+  if (!may_be_news(seen, tonemap_ycocg(was * delta_pre_exposure()), lo, hi)) { return 0.0; }
+  let step = max(round(vec2<f32>(size) / vec2<f32>(render_size())), vec2<f32>(1.0));
+  return colour_news(previous_output_tex, delta_pre_exposure(), seen, lo, hi, was_at, step);
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn cs(@builtin(global_invocation_id) id: vec3<u32>) {
   let p = vec2<i32>(id.xy);
@@ -269,8 +300,10 @@ fn cs(@builtin(global_invocation_id) id: vec3<u32>) {
 
   let disocclusion = compute_disocclusions(uv, mv, view_depth(dilated_depth));
   let sampled_change = sample_shading_change(uv);
-  let reactive = dilate_reactive_masks(p);
-  let shading_change = max(reactive, sampled_change);
+  let news = news_at(p, uv, mv);
+  let reactive = max(dilate_reactive_masks(p), REACTIVE_CAP * news);
+  // (Uncapped here, so that nothing is left of a history of something else.)
+  let shading_change = max(max(reactive, sampled_change), news);
   let motion_divergence = compute_motion_divergence(uv, mv, dilated_depth);
   let final_reactiveness = max(motion_divergence, reactive);
   let accumulation = update_accumulation(p, uv, mv, disocclusion, shading_change);

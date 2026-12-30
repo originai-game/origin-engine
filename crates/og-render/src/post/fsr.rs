@@ -163,6 +163,9 @@ const PREPARE_REACTIVITY: &[B] = &[
     B::Tex(true),
     B::Storage(F::Rgba16Float),
     B::Storage(F::Rgba8Unorm),
+    B::Tex(false),
+    B::Tex(false),
+    B::Tex(false),
 ];
 const ACCUMULATE: &[B] = &[
     B::Uniform,
@@ -318,7 +321,7 @@ struct State {
     /// Dynamic bind caches keyed by external frame views so steady-state frames
     /// reuse bind groups with zero allocations.
     cache_prepare: [crate::gpu::bind_cache::SingleBindCache<[wgpu::TextureView; 4]>; 2],
-    cache_reactivity: [crate::gpu::bind_cache::SingleBindCache<wgpu::TextureView>; 2],
+    cache_reactivity: [crate::gpu::bind_cache::SingleBindCache<[wgpu::TextureView; 4]>; 2],
     cache_accumulate: crate::gpu::bind_cache::BindCache<(
         usize,
         wgpu::TextureView,
@@ -747,29 +750,35 @@ impl FsrPasses {
             )
             .clone();
         let masks = s.cache_reactivity[cur]
-            .get_or_insert_with(f.reactive.clone(), || {
-                make_group(
-                    device,
-                    uniform,
-                    &reactivity.layout,
-                    &[
-                        t(&s.dilated_motion),
-                        t(&s.dilated_depth),
-                        buf(&s.reconstructed_depth),
-                        t(f.reactive),
-                        t(&s.spd_mips),
-                        t(&s.accumulation[prev]),
-                        t(&s.luma[cur]),
-                        sampler.clone(),
-                        t(&s.dilated_reactive),
-                        t(&s.accumulation[cur]),
-                        buf(&s.new_locks),
-                        t(&s.luma_history[prev]),
-                        t(&s.luma_history[cur]),
-                        t(&s.luma_instability),
-                    ],
-                )
-            })
+            .get_or_insert_with(
+                [f.reactive, f.color, view_depth, f.previous_output].map(Clone::clone),
+                || {
+                    make_group(
+                        device,
+                        uniform,
+                        &reactivity.layout,
+                        &[
+                            t(&s.dilated_motion),
+                            t(&s.dilated_depth),
+                            buf(&s.reconstructed_depth),
+                            t(f.reactive),
+                            t(&s.spd_mips),
+                            t(&s.accumulation[prev]),
+                            t(&s.luma[cur]),
+                            sampler.clone(),
+                            t(&s.dilated_reactive),
+                            t(&s.accumulation[cur]),
+                            buf(&s.new_locks),
+                            t(&s.luma_history[prev]),
+                            t(&s.luma_history[cur]),
+                            t(&s.luma_instability),
+                            t(f.color),
+                            t(view_depth),
+                            t(f.previous_output),
+                        ],
+                    )
+                },
+            )
             .clone();
         let output = s
             .cache_accumulate
