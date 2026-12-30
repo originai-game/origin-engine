@@ -239,9 +239,11 @@ const WIDEN: f32 = 0.2;
 /// Metres a face eased back to the ground lies sunk in it.
 const SUNK: f32 = 0.3;
 
-/// Which ground a stage's cliffs stand on, where others share it. A scarp that
-/// runs on past that ground is cut there: its rock comes down into the slope,
-/// as it does wherever a scarp ends on ground still steep.
+/// Which ground a stage's cliffs stand on, where others share it. Where a scarp
+/// runs on past that ground and another stage goes on with it, the two rocks
+/// meet at their full height, each running a joint into the other. Where none
+/// does it is cut: its rock comes down into the slope, as it does wherever a
+/// scarp ends on ground still steep.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Share<'a> {
     /// The ground as it lay before the first of them cut it, which all find
@@ -251,6 +253,17 @@ pub struct Share<'a> {
     pub taken: Option<&'a [f32]>,
     /// How far each sample is its own: from half on it is (`None`: all).
     pub mask: Option<&'a [f32]>,
+    /// The stages after it, which build on what it leaves.
+    pub later: &'a [Later<'a>],
+}
+
+/// What a stage has to know of one that comes after it: where it finds cliffs.
+#[derive(Clone, Copy, Debug)]
+pub struct Later<'a> {
+    /// Its [`Share::mask`], [`Cliffs::slope`] and [`Cliffs::height`].
+    pub mask: Option<&'a [f32]>,
+    pub slope: f32,
+    pub height: f32,
 }
 
 /// Finds the cliffs of `field` and builds their faces, cutting and filling
@@ -297,20 +310,33 @@ pub fn cliffs(
         let [x, z] = lattice.position(region.index(c, r));
         [x as f32, z as f32]
     };
-    let tan = {
-        let (s, c) = og_core::math::sin_cos(p.slope.to_radians());
+    let tangent = |deg: f32| {
+        let (s, c) = og_core::math::sin_cos(deg.to_radians());
         s / c
     };
-    let steep: Vec<bool> = (0..w * h)
+    let tan = tangent(p.slope);
+    let falls: Vec<f32> = (0..w * h)
         .map(|i| {
             let (c, r) = (i % w, i / w);
             let (c0, c1) = (c.saturating_sub(1), (c + 1).min(w - 1));
             let (r0, r1) = (r.saturating_sub(1), (r + 1).min(h - 1));
             let dx = (before.at(c1, r) - before.at(c0, r)) / ((c1 - c0) as f64 * sx) as f32;
             let dz = (before.at(c, r1) - before.at(c, r0)) / ((r1 - r0) as f64 * sz) as f32;
-            !owned[i] && (dx * dx + dz * dz).sqrt() >= tan
+            if owned[i] {
+                0.0
+            } else {
+                (dx * dx + dz * dz).sqrt()
+            }
         })
         .collect();
+    let steep: Vec<bool> = falls.iter().map(|&f| f > 0.0 && f >= tan).collect();
+    // The middle height of a band, if it drops enough for a scarp.
+    let scarp = |cells: &[usize], height: f32| {
+        let mut ys: Vec<f32> = cells.iter().map(|&i| before.data[i]).collect();
+        ys.sort_by(f32::total_cmp);
+        let q = |t: f32| ys[((ys.len() - 1) as f32 * t) as usize];
+        (cells.len() >= 3 && q(0.95) - q(0.05) >= height).then(|| q(0.5))
+    };
     let own = |i: usize| {
         share.mask.is_none_or(|m| m[i] >= 0.5) && share.taken.is_none_or(|t| t[i] == 0.0)
     };
@@ -322,6 +348,29 @@ pub fn cliffs(
         .collect();
     let (band, bands) = steep_runs(&mine, w, h);
     let mut parts = vec![0u64; runs.len()];
+    // Where the rock of another stage stands, or will.
+    let mut theirs: Vec<bool> = (0..w * h)
+        .map(|i| steep[i] && share.taken.is_some_and(|t| t[i] > 0.0))
+        .collect();
+    for l in share.later {
+        let tan = tangent(l.slope);
+        let on: Vec<bool> = (0..w * h)
+            .map(|i| {
+                let on = l.mask.is_none_or(|m| m[i] >= 0.5) && !own(i);
+                on && falls[i] > 0.0 && falls[i] >= tan
+            })
+            .collect();
+        for cells in steep_runs(&on, w, h).1 {
+            if scarp(&cells, l.height).is_some() {
+                cells.iter().for_each(|&i| theirs[i] = steep[i]);
+            }
+        }
+    }
+    // Two that meet stand on one line: that of the whole they make.
+    let both: Vec<bool> = mine.iter().zip(&theirs).map(|(a, b)| a | b).collect();
+    let (joined, wholes) = steep_runs(&both, w, h);
+    // How many samples a scarp runs into another's rock, where it meets one.
+    let lap = (1.5 * p.joint / sx.min(sz) as f32).ceil().max(2.0) as usize;
     let steep = [&steep, &mine].map(|s| s.iter().filter(|&&s| s).count() as u32);
     let mut taken = vec![0.0f32; w * h];
     let mut out = Vec::new();
@@ -331,17 +380,22 @@ pub fn cliffs(
         let whole = run[cells[0]] as usize;
         let salt = whole as u64 | parts[whole] << 32;
         parts[whole] += 1;
-        let mut ys: Vec<f32> = cells.iter().map(|&i| before.data[i]).collect();
-        ys.sort_by(f32::total_cmp);
-        let q = |t: f32| ys[((ys.len() - 1) as f32 * t) as usize];
-        if cells.len() < 3 || q(0.95) - q(0.05) < p.height {
+        if scarp(cells, p.height).is_none() {
             continue;
         }
+        let Some(level) = scarp(&wholes[joined[cells[0]] as usize], 0.0) else {
+            continue;
+        };
         cells.iter().for_each(|&i| taken[i] = 1.0);
-        let level = q(0.5);
+        let on = run_on(cells, &theirs, lap, [w, h]);
         // Cells next to the band (a sample of it at a corner, or beside).
         let near = |c: usize, r: usize| {
-            (0..2).any(|a| (0..2).any(|b| band[(r + b) * w + c + a] == id as u32))
+            (0..2).any(|a| {
+                (0..2).any(|b| {
+                    let i = (r + b) * w + c + a;
+                    band[i] == id as u32 || on.contains(&i)
+                })
+            })
         };
         for line in contours(&before, w, h, level, &near) {
             let xz: Vec<[f32; 2]> = line
@@ -353,6 +407,27 @@ pub fn cliffs(
                 .collect();
             // Its own two ends: where it is parted, another wall goes on.
             let open = xz.first() != xz.last();
+            // How far either runs into another's rock.
+            let laps = |back: bool| {
+                let at = |k: usize| if back { line.len() - 1 - k } else { k };
+                let of = |k: usize| {
+                    let (c, r) = line[at(k)];
+                    let i = r.round() as usize * w + c.round() as usize;
+                    (band[i] == id as u32, on.contains(&i))
+                };
+                let own = (0..line.len()).find(|&k| of(k).0);
+                let own = own.filter(|&own| (0..own).any(|k| of(k).1));
+                let far: f32 = (1..=own.unwrap_or(0))
+                    .map(|k| Vec2::from(xz[at(k)]).distance(xz[at(k - 1)].into()))
+                    .sum();
+                // Less would leave a gap where their ground is parted.
+                if far > 1.5 * sx.max(sz) as f32 {
+                    far
+                } else {
+                    0.0
+                }
+            };
+            let laps = [false, true].map(|back| if open { laps(back) } else { 0.0 });
             let pieces = parted(lattice, &before, &xz, p.step, tan);
             let last = pieces.len() - 1;
             for (k, xz) in pieces.into_iter().enumerate() {
@@ -365,6 +440,8 @@ pub fn cliffs(
                     owned,
                     xz,
                     [open && k == 0, open && k == last],
+                    [(0, laps[0]), (last, laps[1])]
+                        .map(|(at, lap)| if k == at { lap } else { 0.0 }),
                     p,
                     salt,
                 );
@@ -426,6 +503,27 @@ fn steep_runs(steep: &[bool], w: usize, h: usize) -> (Vec<u32>, Vec<Vec<usize>>)
         runs.push(cells);
     }
     (run, runs)
+}
+
+/// The samples of `theirs` that lie up to `far` on from the band `cells`.
+fn run_on(cells: &[usize], theirs: &[bool], far: usize, [w, h]: [usize; 2]) -> BTreeSet<usize> {
+    let mut on = BTreeSet::new();
+    let mut from = cells.to_vec();
+    for _ in 0..far {
+        let mut next = Vec::new();
+        for i in from {
+            let (c, r) = (i % w, i / w);
+            for r in r.saturating_sub(1)..(r + 2).min(h) {
+                for c in c.saturating_sub(1)..(c + 2).min(w) {
+                    if theirs[r * w + c] && on.insert(r * w + c) {
+                        next.push(r * w + c);
+                    }
+                }
+            }
+        }
+        from = next;
+    }
+    on
 }
 
 /// The samples of `lifts` (metres each is raised) that are of a ridge: of a
@@ -848,8 +946,10 @@ fn parted<'a>(
 /// One scarp along the traced line `xz` (world metres), or `None` where it
 /// is too short or nowhere a cliff: cuts and fills `field` (the ground as
 /// it stands) under it and returns its rock, and the ground laid over the step
-/// behind it. `outer` says which ends of `xz` no other scarp goes on from. `before` is the ground the bands were found on, which the
-/// stations walk.
+/// behind it. `outer` says which ends of `xz` no other scarp goes on from, and
+/// `laps` how many metres of either lie in the rock of another stage, which goes
+/// on there. `before` is the ground the bands were found on, which the stations
+/// walk.
 #[allow(clippy::too_many_arguments)]
 fn face(
     lattice: &Lattice,
@@ -860,6 +960,7 @@ fn face(
     owned: &[bool],
     xz: &[[f32; 2]],
     outer: [bool; 2],
+    laps: [f32; 2],
     p: &Cliffs,
     salt: u64,
 ) -> Option<Vec<CliffMesh>> {
@@ -871,9 +972,16 @@ fn face(
         along.push(along[k - 1] + dist(xz[k - 1], xz[k]));
     }
     let length = *along.last()?;
-    if length < 2.0 * p.step.max(1.0) {
+    if length - laps[0] - laps[1] < 2.0 * p.step.max(1.0) {
         return None;
     }
+    // How far a place along the strike lies from either end the rock has, and
+    // how far past where another's begins.
+    let to_ends = |s: f32| {
+        let to = |lap: f32, s: f32| if lap > 0.0 { f32::INFINITY } else { s };
+        [to(laps[0], s), to(laps[1], length - s)]
+    };
+    let past = |s: f32| (laps[0] - s).max(s - (length - laps[1]));
     let n = ((length / p.step).ceil() as usize + 1).clamp(2, MAX_STATIONS);
     let natural = |x: f32, z: f32| {
         crate::ground::value(lattice, before, f64::from(x), f64::from(z))
@@ -968,7 +1076,10 @@ fn face(
             }
         }
     }
-    let eases = [0, n - 1].map(|end| stations[end].2 <= EASED * tan);
+    let mut eases = [0, n - 1].map(|end| stations[end].2 <= EASED * tan);
+    for (eases, lap) in eases.iter_mut().zip(laps) {
+        *eases &= lap == 0.0;
+    }
     // Whether the end nearer to a station is where the scarp is cut off, by the
     // edge of the terrain or of its stage's mask, and the slope goes on.
     let cut = |i: usize| {
@@ -987,8 +1098,9 @@ fn face(
             } else {
                 (0.8 * (hi - lo)).min(0.25 * length).max(TAPER)
             };
-            smooth(0.0, taper, s)
-                * smooth(0.0, taper, length - s)
+            let [a, b] = to_ends(s);
+            smooth(0.0, taper, a)
+                * smooth(0.0, taper, b)
                 * smooth(0.5 * tan, tan, g)
                 * smooth(0.5 * p.height, p.height, hi - lo)
         })
@@ -1003,7 +1115,7 @@ fn face(
     // another until the last lies in the slope: with the ground
     // where that eases, and by length alone where it does not.
     let from_end: Vec<f32> = (stations.iter())
-        .map(|st| st.3.min(length - st.3))
+        .map(|st| to_ends(st.3).into_iter().fold(f32::INFINITY, f32::min))
         .collect();
     let tallest = ends.iter().map(|e| e[3] - e[1]).fold(0.0, f32::max);
     let fall = (tallest / (0.35 * length)).max(END_FALL);
@@ -1027,8 +1139,18 @@ fn face(
         let near = (from_end[i] / run).max(steep[i]).min(1.0);
         let gone = 0.35 + 0.9 * value(s / (2.6 * p.joint), 0.5, salt ^ 0xc4e5);
         let gone = (gone.clamp(0.0, 1.0) * 1.6 * p.bed).min(0.35 * high);
+        // Where it meets another rock both reach the hill's own brow.
+        let met = (0..2)
+            .filter(|&end| laps[end] > 0.0)
+            .map(|end| [s - laps[end], length - laps[end] - s][end])
+            .fold(f32::INFINITY, f32::min);
+        let gone = gone * smooth(0.0, 2.0 * TAPER, met);
         let left = lo + (high * near).min(fall * from_end[i]);
-        tops.push((hi - gone).min(left));
+        // In the other's it comes down, block by block, to nothing, though not
+        // before the other's own blocks are sure to have begun.
+        let end = usize::from(s > 0.5 * length);
+        let into = ((past(s) / laps[end].max(1e-3) - 0.3) / 0.7).clamp(0.0, 1.0);
+        tops.push((hi - gone).min(left).min(hi - high * into));
         // What is left of a scarp cut off stands as much lower on the slope,
         // and the hill over it is as it was: brought down to the rock from
         // where the whole scarp stood, it would lie in a pit.
@@ -1199,8 +1321,9 @@ fn face(
     }
     // The hill that has come down climbs along the strike as it does behind
     // the rock, or the ground would step where one block stands by a gap.
-    for (top, e) in crest.iter_mut().zip(&ends) {
-        *top = top.max(e[1]);
+    // Behind what lies in another's rock it is that which holds it up.
+    for ((top, e), st) in crest.iter_mut().zip(&ends).zip(&stations) {
+        *top = top.max(if past(st.3) > 0.0 { e[3] } else { e[1] });
     }
     for i in 1..n {
         crest[i] = crest[i].min(crest[i - 1] + fall * apart);
@@ -1297,6 +1420,10 @@ fn face(
             let first = (0..near.len()).min_by(|&a, &b| near[a].0.total_cmp(&near[b].0));
             let k = first.unwrap_or(0);
             let (away, t) = near[k];
+            // Another rock's ground is its own to cut.
+            if past(stations[k].3 + (stations[k + 1].3 - stations[k].3) * t) > cell {
+                continue;
+            }
             let blend = cell + WIDEN * away;
             // None past an end, whatever still stands farther in; and where a
             // face bends round, no more than an end about as near allows, or
@@ -1461,7 +1588,7 @@ fn face(
         let held = t.iter().all(|&v| {
             let (i, t) = station(m.uvs[v as usize][0]);
             weight[i] + (weight[i + 1] - weight[i]) * t >= 0.5
-        });
+        }) && t.iter().all(|&v| past(m.uvs[v as usize][0]) <= cell);
         if !held {
             continue;
         }

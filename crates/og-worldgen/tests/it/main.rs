@@ -1666,23 +1666,51 @@ fn cliffs_stages_share_out_the_ground() {
     for (k, face) in one.iter().enumerate() {
         assert_eq!(shared.contains(face), k != long, "scarp {k}");
     }
-    let parts: Vec<_> = shared.iter().filter(|f| !one.contains(f)).collect();
-    // Either part ends at the edge, no further past it than a block, and its
-    // rock there stands no higher over the slope than half a bed.
-    let slope = |x: f32| 9.0 * ((x - 26.0) / 3.0).clamp(0.0, 1.0) + 8.0;
-    for part in parts {
-        assert_eq!(pinholes(part), 0);
-        let [from, to] = along(part);
-        assert!(
-            (from - edge).abs().min((to - edge).abs()) < 2.0,
-            "{from} to {to}"
-        );
-        let highest = (part.positions.iter())
+    // The two parts of the third meet: either runs a few blocks past the edge,
+    // stands there as high as anywhere, and the hill over them is whole.
+    let reaches = |part: &CliffMesh| {
+        (part.positions.iter())
             .filter(|p| (p[2] - edge).abs() < 0.5)
-            .map(|p| p[1] - slope(p[0]))
-            .fold(f32::MIN, f32::max);
-        assert!(highest < 0.7, "{highest} m over the slope at the cut");
+            .map(|p| p[1])
+            .fold(f32::MIN, f32::max)
+    };
+    let parts = |of: &[CliffMesh]| -> Vec<CliffMesh> {
+        of.iter().filter(|f| !one.contains(f)).cloned().collect()
+    };
+    for part in parts(&shared) {
+        assert_eq!(pinholes(&part), 0);
+        let [from, to] = along(&part);
+        let past = (to - edge).min(edge - from);
+        assert!((0.5..6.0).contains(&past), "{from} to {to}");
+        // (Its topmost block is a whole one: up to two beds of 1.4 m under the brow.)
+        assert!(reaches(&part) > 14.2, "{} m at the edge", reaches(&part));
     }
+    for r in 40..64 {
+        let hill = two.heights[r * columns + 64];
+        assert!(hill > 16.0, "{hill} m over the brow in row {r}");
+    }
+    // Where the other stage has no cliff there, it is cut: its rock stands no
+    // higher over the slope at the edge than half a bed.
+    let alone = run(vec![
+        Step::Cliffs(rock(0.5), Some(half(false))),
+        Step::Cliffs(
+            Cliffs {
+                slope: 80.0,
+                ..rock(0.5)
+            },
+            Some(half(true)),
+        ),
+    ]);
+    let slope = |x: f32| 9.0 * ((x - 26.0) / 3.0).clamp(0.0, 1.0) + 8.0;
+    let cut = parts(&sorted(&alone));
+    assert_eq!(cut.len(), 1);
+    let [_, to] = along(&cut[0]);
+    assert!((to - edge).abs() < 2.0, "to {to}");
+    let highest = (cut[0].positions.iter())
+        .filter(|p| (p[2] - edge).abs() < 0.5)
+        .map(|p| p[1] - slope(p[0]))
+        .fold(f32::MIN, f32::max);
+    assert!(highest < 0.7, "{highest} m over the slope at the cut");
     // A stage takes nothing an earlier one has built on, and the rest is its.
     let mixed = run(vec![
         Step::Cliffs(rock(0.5), Some(half(false))),
