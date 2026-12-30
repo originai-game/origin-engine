@@ -127,7 +127,7 @@ pub(super) fn write(
     let joins = if look.joined.unwrap_or(false) {
         made.parts.iter_mut().for_each(|p| p.on = None);
         coarse_still = true;
-        joined(&made, look)
+        joined(&mut made, look)
     } else {
         BTreeMap::new()
     };
@@ -374,13 +374,23 @@ fn add(m: &mut og_shape::generators::Mesh, part: &og_shape::generators::Mesh, by
 }
 
 /// For each slot of `made` without a material of the game's own, the slot it
-/// is worn as when they are joined, and what its colours are times there: a
-/// lamp's glass as its glow, all that is solid as the widest of what takes any
-/// colour, else as the widest.
+/// is worn as when they are joined, and what its colours are times there: all
+/// that is solid as the widest of what takes any colour, else as the widest. A
+/// lamp's clear glass is left out: worn as its glow, it would shine all over.
 fn joined(
-    made: &Made,
+    made: &mut Made,
     look: &input::PropLook,
 ) -> BTreeMap<shape::stuff::Slot, (shape::stuff::Slot, glam::Vec3)> {
+    let shines = |f: &stuff::Finish| stuff_look(f.stuff).glow > 0.0;
+    let clear = |f: &stuff::Finish| stuff_look(f.stuff).opacity < 1.0;
+    if made.finishes.iter().any(shines) {
+        let glass = |f: &&stuff::Finish| clear(f) && !look.materials.contains_key(f.slot);
+        let glass: Vec<_> = (made.finishes.iter().filter(glass))
+            .map(|f| f.slot)
+            .collect();
+        made.parts.retain(|p| !glass.contains(&p.slot));
+    }
+    let made = &*made;
     let own = |f: &stuff::Finish| stuff_look(f.stuff).color * f.color;
     let area = |slot| -> f32 {
         let parts = made.parts.iter().filter(|p| p.slot == slot);
@@ -394,8 +404,6 @@ fn joined(
     let used = |f: &&stuff::Finish| {
         !look.materials.contains_key(f.slot) && made.parts.iter().any(|p| p.slot == f.slot)
     };
-    let shines = |f: &stuff::Finish| stuff_look(f.stuff).glow > 0.0;
-    let clear = |f: &stuff::Finish| stuff_look(f.stuff).opacity < 1.0;
     let all = || made.finishes.iter().filter(used);
     let glow = all().find(|f| shines(f));
     let takes_any = |f: &stuff::Finish| stuff_look(f.stuff).color == DVec3::ONE;
@@ -403,13 +411,10 @@ fn joined(
         (takes_any(a).cmp(&takes_any(b))).then(area(a.slot).total_cmp(&area(b.slot)))
     });
     all()
+        .filter(|f| !clear(f))
         .filter_map(|f| {
-            let to = match clear(f) || shines(f) {
-                true => glow?,
-                false => body?,
-            };
+            let to = if shines(f) { glow? } else { body? };
             let by = own(f) / own(to).max(DVec3::splat(1e-3));
-            let by = if clear(f) { DVec3::ONE } else { by };
             Some((f.slot, (to.slot, by.as_vec3())))
         })
         .collect()
