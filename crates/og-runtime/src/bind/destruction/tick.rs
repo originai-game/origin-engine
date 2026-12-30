@@ -313,7 +313,7 @@ pub(super) fn publish(
     st: &mut State,
     t: &Clock,
     events: Vec<Vec<u8>>,
-    bursts: Vec<(u64, Vec3)>,
+    bursts: Vec<(u64, Vec3, f32)>,
 ) -> og_core::Result<()> {
     let tick = t.tick;
     for (&k, p) in &st.props {
@@ -345,7 +345,7 @@ pub(super) fn publish(
         .id_by_name(crate::bind::vfx::COMPONENT)
         .ok()
         .zip(crate::bind::vfx::layout_decl());
-    for (i, (emitter, at)) in bursts.into_iter().take(MAX_BURSTS).enumerate() {
+    for (i, (emitter, at, emission)) in bursts.into_iter().take(MAX_BURSTS).enumerate() {
         let tr = l
             .transform
             .1
@@ -359,7 +359,7 @@ pub(super) fn publish(
                 ));
             };
             let v = json!({
-                "asset": emitter as f64, "seed": seed.max(1), "startTick": tick as u32, "despawn": true,
+                "asset": emitter as f64, "seed": seed.max(1), "startTick": tick as u32, "despawn": true, "emission": emission,
             });
             let b = layout.encode(None, Some(&v)).map_err(invalid)?;
             ctx.spawn_bytes(vec![(l.transform.0, tr), (*id, b)])?;
@@ -367,7 +367,7 @@ pub(super) fn publish(
         }
         let ps = l.particles.1.enc(
             None,
-            Some(&json!({ "emitter": emitter as f64, "seed": seed, "startTick": tick as u32 })),
+            Some(&json!({ "emitter": emitter as f64, "seed": seed, "startTick": tick as u32, "emission": emission })),
         )?;
         let e = ctx.spawn_bytes(vec![(l.transform.0, tr), (l.particles.0, ps)])?;
         st.fx.push((e.to_bits(), tick + fx_life));
