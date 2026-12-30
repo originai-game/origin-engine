@@ -14,6 +14,9 @@ const LAYOUTS: u64 = 64;
 /// How much larger than its use needs a building is where its lot has room.
 const GROWN: f64 = 1.15;
 
+/// Metres the ground lies under the roadway.
+const UNDER: f64 = 0.02;
+
 /// Where a building stands: its size, its middle on the ground, the way it
 /// faces and the ground behind it.
 #[derive(Clone, Copy)]
@@ -24,22 +27,7 @@ struct Site {
     back: f64,
 }
 
-/// A rigid move: turned about +y, then to a place.
-#[derive(Clone, Copy)]
-struct Move {
-    to: DVec3,
-    yaw: f64,
-}
-
 impl Move {
-    fn turn(self) -> DQuat {
-        DQuat::from_rotation_y(self.yaw)
-    }
-
-    fn of(self, p: DVec3) -> DVec3 {
-        self.to + self.turn() * p
-    }
-
     /// A building's own spots where it stands: with its name before their
     /// ids, on `street`, their links after `links` others. Where one starts
     /// before it is not where one starts on the street.
@@ -322,8 +310,11 @@ pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result
         DVec3::new(mid.x, 0.0, mid.y),
         DVec3::new(size.x, 0.4, size.y),
     );
+    // Where the street's navmesh counts its cells from: the least corner of
+    // all it is baked of.
+    let corner = ground.0 - DVec3::new(size.x / 2.0, ground.1.y + UNDER, size.y / 2.0);
     // The roadway lies on it.
-    let mut entities = vec![stand.ground(ground, 0.02, seed.into())?];
+    let mut entities = vec![stand.ground(ground, UNDER, seed.into())?];
     for e in surface.scene.entities {
         entities.push(serde_json::to_value(e).map_err(|e| e.to_string())?);
     }
@@ -413,13 +404,20 @@ pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result
         let name = format!("building-{n}");
         let house = format!("{rel}/{name}");
         let asked = kind.storeys.is_some();
-        let ((desc, made, own), warning) = settle_down(&mut w, kit, lot.seed as u32, &house, asked)
-            .map_err(|e| format!("{name}: {e}"))?;
-        warnings.extend(warning.map(|e| format!("{name}: {e}")));
         let to = Move {
             to: DVec3::new(s.middle.x, kerb, s.middle.y),
             yaw: s.yaw,
         };
+        let ((desc, made, own), warning) = settle_down(
+            &mut w,
+            kit,
+            lot.seed as u32,
+            &house,
+            asked,
+            Some((to, corner)),
+        )
+        .map_err(|e| format!("{name}: {e}"))?;
+        warnings.extend(warning.map(|e| format!("{name}: {e}")));
         let front = to.of(own.reach.start.as_dvec3());
         doors.push(DVec2::new(front.x, front.z));
         to.spots(own, &name, &street.name, links, &mut spots);

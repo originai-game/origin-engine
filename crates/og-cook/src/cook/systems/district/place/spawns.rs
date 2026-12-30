@@ -107,8 +107,8 @@ fn standing(
         (floor.nearest(p, near))
             .is_some_and(|(_, q)| (q.x - p.x).hypot(q.z - p.z) < 0.01 && (q.y - p.y).abs() < FLUSH)
     };
-    // The navmesh keeps its own radius off things; the rest of the body's.
-    let more = BODY as f32 - RADIUS;
+    // The floor keeps its own radius off things; the rest of the body's.
+    let more = BODY as f32 - TRIED;
     let clear = |p: Vec3| {
         on(p)
             && [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z]
