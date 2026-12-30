@@ -5,10 +5,11 @@
 // harmonics are linear in the direction, so a fragment still evaluates them
 // along its own normal and reflected ray.
 //
-// A texel takes one of its four pixels' surfaces, by turns over the texels
-// the nearest and the farthest: a needle a pixel wide has a texel of its own
-// and so has what stands behind it, and a fragment finds its surface among
-// the four texels round it.
+// A texel takes the first of its four pixels where they show one face, so the
+// points gathered along it are evenly spaced. Where they do not, it takes one
+// of their surfaces, by turns over the texels the nearest and the farthest: a
+// needle a pixel wide has a texel of its own and so has what stands behind
+// it, and a fragment finds its surface among the four texels round it.
 //
 // Each texel is gathered twice: for the prepass's normal and for its
 // reverse, which a leaf lit through and a surface facing the other way
@@ -79,6 +80,22 @@ fn light_reach(at: Seen, n: vec3<f32>, d: f32) -> f32 {
   return d;
 }
 
+// Whether the four pixels from `first` show one face.
+fn one_face(first: vec2<i32>, last: vec2<i32>) -> bool {
+  let d = textureLoad(tex_depth, first, 0).r;
+  if (d >= fxp.cam.x * 0.999) { return false; }
+  let n = oct_decode(textureLoad(tex_gbuffer, first, 0).xy);
+  let p = seen_at(first, d).p;
+  for (var i = 1; i < 4; i++) {
+    let px = min(first + vec2<i32>(i & 1, i >> 1u), last);
+    let z = textureLoad(tex_depth, px, 0).r;
+    if (z >= fxp.cam.x * 0.999 || dot(oct_decode(textureLoad(tex_gbuffer, px, 0).xy), n) < 0.9) { return false; }
+    let to = seen_at(px, z).p - p;
+    if (abs(dot(to, n)) > 0.2 * length(to)) { return false; }
+  }
+  return true;
+}
+
 @compute @workgroup_size(8, 8)
 fn cs_probe_light(@builtin(global_invocation_id) id: vec3<u32>) {
   let half = vec2<i32>(textureDimensions(out_front)) / 2;
@@ -90,7 +107,8 @@ fn cs_probe_light(@builtin(global_invocation_id) id: vec3<u32>) {
   let nearest = ((q.x ^ q.y) & 1) == 0;
   var px = q * 2;
   var d = -1.0;
-  for (var i = 0; i < 4; i++) {
+  let pixels = select(4, 1, one_face(px, last));
+  for (var i = 0; i < pixels; i++) {
     let at = min(q * 2 + vec2<i32>(i & 1, i >> 1u), last);
     let z = textureLoad(tex_depth, at, 0).r;
     if (z >= fxp.cam.x * 0.999) { continue; }

@@ -92,11 +92,12 @@ struct ScreenProbes {
 // pixel `frag` of the camera's opaque surfaces, from what the screen
 // gathered (probe_light.wgsl): blended over the four texels round it where
 // all lie on its surface (nearer in depth than a share of the probes'
-// spacing), else the nearest of those that do, else the one nearest in
-// depth. w below 0 where none of them holds a surface: the fragment then
-// gathers for itself. It does not for texels that only lie a little off: the
-// GPU shades fragments by the dozen and one that gathers costs them all the
-// gather, which in a pine forest was nearly every dozen.
+// spacing, and facing one way), else the one of those near it that faces most
+// as it does, else the one nearest in depth. w below 0 where none of them
+// holds a surface: the fragment then gathers for itself. It does not for
+// texels that only lie a little off: the GPU shades fragments by the dozen
+// and one that gathers costs them all the gather, which in a pine forest was
+// nearly every dozen.
 //
 // A texel's reverse is for a fragment turned well away from its surface (a
 // leaf lit through). One at a corner with it, a jamb beside its wall, has
@@ -128,9 +129,11 @@ fn screen_probes(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>) -> ScreenProbes {
   let ahead = turned >= vec4<f32>(-0.5);
   var texel = at;
   var front = ahead.x;
-  if (!(all(on) && (all(ahead) || !any(ahead)))) {
+  let least = min(min(turned.x, turned.y), min(turned.z, turned.w));
+  let most = max(max(turned.x, turned.y), max(turned.z, turned.w));
+  if (!(all(on) && (all(ahead) || !any(ahead)) && most - least < 0.5)) {
     // An edge runs between them.
-    let w = select(vec4<f32>(-3.4e38), select(-off, share, on), held);
+    let w = select(vec4<f32>(-3.4e38), select(-off, share + 2.0 * turned + 2.0, on), held);
     let best = max(max(w.x, w.y), max(w.z, w.w));
     if (w.x == best) { texel = base + vec2<f32>(0.0, 1.0); front = ahead.x; }
     else if (w.y == best) { texel = base + 1.0; front = ahead.y; }
