@@ -139,6 +139,7 @@ fn crowd_velocity(
     dt: f32,
     stuck_ticks: u32,
     idle_or_arrived: bool,
+    held: bool,
     spatial_scratch: &mut Vec<og_ecs::Neighbour>,
     neighbours: &mut Vec<crate::steer::orca::Neighbour>,
 ) -> Vec2 {
@@ -182,8 +183,9 @@ fn crowd_velocity(
             if n.distance > f64::from(reach) {
                 continue;
             }
-            // Out of a door first, then in.
-            let lets = view.enters[i]
+            // Out of a door first, then in. One held means to go nowhere.
+            let lets = !held
+                && view.enters[i]
                 && other.agent.seeking
                 && view.bound[j].distance(view.bound[i]) > 0.1
                 && view.positions[j].distance(view.bound[i]) < radius + r;
@@ -1355,6 +1357,7 @@ pub(super) fn run(
                 dt,
                 ps.stuck_ticks,
                 idle_or_arrived,
+                held,
                 &mut orca_spatial,
                 &mut orca_neighbours,
             );
@@ -1389,15 +1392,25 @@ pub(super) fn run(
                             let (_, _, pi) = crate::nav::mesh::split_ref(poly);
                             let on = NavMesh::closest_on_idx(tile, pi, p, pos - k);
                             let on = og_core::math::offset(on, k);
-                            (plane.to_plane(on).distance(p2) > BESIDE_MESH).then_some(on)
+                            (plane.to_plane(on).distance(p2) > BESIDE_MESH).then_some((m, poly, on))
                         })
                     }
                     _ => None,
                 };
-                if let Some(on) = beside {
+                if let Some((m, poly, on)) = beside {
                     let onto = (plane.to_plane(on) - p2).clamp_length_max(speed_cap * dt);
                     v2 = onto / dt;
                     new_pos = plane.to_world(p2 + onto, plane.height(on));
+                    // A push carries them on as from the edge, which takes
+                    // the part of it that leads off the mesh.
+                    if push != Vec2::ZERO {
+                        let to = on + plane.to_world(push * dt, 0.0);
+                        let (_, at) = m.move_along(poly, on - k, to - k);
+                        let at = og_core::math::offset(at, k);
+                        let slid = plane.to_plane(at) - plane.to_plane(on);
+                        push = (slid / dt).clamp_length_max(push.length());
+                        new_pos = plane.to_world(p2 + onto + slid, plane.height(at));
+                    }
                     step = p2;
                 }
                 // An agent at rest is left where it stands; one that moves is
