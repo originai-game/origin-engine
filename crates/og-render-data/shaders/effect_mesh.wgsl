@@ -47,6 +47,8 @@ struct EffectMeshOut {
   @location(1) color: vec4<f32>,
   @location(2) depth: f32,
   @location(3) world: vec3<f32>,
+  // A volume's: where the ray to the point starts, on the mesh at rest. (The
+  // web counts sixteen of these at most, `front_facing` among them.)
   @location(4) normal: vec3<f32>,
   @location(5) @interpolate(flat, either) oit_key: vec2<u32>,
   @location(6) @interpolate(flat, either) fx_a: vec4<f32>,
@@ -167,6 +169,19 @@ fn effect_mesh_vertex(inst: EffectMeshInst, xform: mat4x4<f32>, m: EffectMeshVer
       soft = 0.25 * min(length(m3[0]), length(m3[1]));
     }
   }
+  if (EM_VOLUME) {
+    // Its march ends at the scene, so its far side is drawn whatever stands
+    // before it; in a view that keeps no depth (one texel) that hides it.
+    if (textureDimensions(scene_depth).x > 1u) { o.clip.z = 0.9999 * o.clip.w; }
+    let start = select(frame.view_pos.xyz, world - view.cam_forward.xyz * o.depth, frame.view_pos.w > 0.5) - xform[3].xyz;
+    let sq = vec3<f32>(dot(m3[0], m3[0]), dot(m3[1], m3[1]), dot(m3[2], m3[2]));
+    o.normal = vec3<f32>(dot(m3[0], start), dot(m3[1], start), dot(m3[2], start)) / max(sq, vec3<f32>(1e-12));
+    // Its size and its axes, for its march, where a surface has its offset, erosion
+    // and custom data; the intensity stays.
+    o.fx_a = vec4<f32>(sqrt(sq), o.fx_a.w);
+    o.fx_c1 = vec4<f32>(normalize(m3[0]), 0.0);
+    o.fx_c2 = vec4<f32>(normalize(m3[1]), 0.0);
+  }
   o.fx_meta = vec4<f32>(inst.life_hue.y, inst.life_hue.z, soft, dress.w);
   o.fx_look = vec4<f32>(inst.life_hue.z, bitcast<f32>(inst.seed_flags.z), bitcast<f32>(inst.seed_flags.w), f32((inst.seed_flags.y >> 2u) & 1u));
   return o;
@@ -183,6 +198,13 @@ fn em_left(in: EffectMeshOut) -> f32 {
   if (edge <= 0.0) { return 1.0; }
   let near = 1.0 - saturate(past / edge);
   return near * near;
+}
+
+// Where the fragment stands: a volume's far side is drawn nearer than it is.
+fn em_place(in: EffectMeshOut) -> vec4<f32> {
+  if (!EM_VOLUME) { return in.clip; }
+  let at = frame.view_proj * vec4<f32>(in.world, 1.0);
+  return vec4<f32>(in.clip.xy, at.z / at.w, in.clip.w);
 }
 
 // Metres from the fragment to the scene behind it.
@@ -243,10 +265,132 @@ fn effect_mesh_bent(in: EffectMeshOut, c: vec4<f32>) -> FxOut {
   return fx_bent(scene_color, sprite_sampler, scene_depth, in.clip.xy, in.depth, bend, in.fx_look.y, clamp(c.a, 0.0, 1.0));
 }
 
+const VOLUME_STEPS: f32 = 40.0;
+const VOLUME_SUN_STEPS: i32 = 3;
+// Light turns slower through a medium than its density does: lit once in so many steps.
+const VOLUME_LIGHT_EVERY: i32 = 4;
+var<private> volume_at: vec4<f32>;
+
+// The light a medium of unit albedo scatters to the eye at `h`: the sun's
+// through the medium (`m_l` towards it, on the mesh at rest), and what comes from
+// every side.
+fn volume_light(in: EffectMeshOut, h: Hook, p: Params, m_l: vec3<f32>, phase: f32) -> vec3<f32> {
+  let grid = froxel_light(h.world, in.clip.xy);
+  let held = grid.a >= 0.0;
+  // The casters' shadows themselves: the grid is too coarse for the shafts
+  // they cut close to the eye.
+  let sun = sun_past_casters(h.world, normalize(frame.light_dir.xyz), false);
+  let side = select(sky_mean() * frame.params.x, grid.rgb, held);
+  if (sun <= 0.0) { return side; }
+  let to = (select(vec3<f32>(-0.5), vec3<f32>(0.5), m_l > vec3<f32>(0.0)) * in.fx_a.xyz - h.local)
+    / select(m_l, vec3<f32>(1e-6), abs(m_l) < vec3<f32>(1e-6));
+  let out = max(min(to.x, min(to.y, to.z)), 0.0);
+  var at = h;
+  var depth = 0.0;
+  var last = 0.0;
+  for (var k = 1; k <= VOLUME_SUN_STEPS; k++) {
+    let f = f32(k) / f32(VOLUME_SUN_STEPS);
+    let edge = out * f * f;
+    at.local = h.local + m_l * (0.5 * (edge + last));
+    depth += max(medium_at(at, p).density, 0.0) * (edge - last);
+    last = edge;
+  }
+  // Once scattered, then the many times scattered that reach deeper.
+  let through = phase * exp(-depth) + 0.25 / PI * 0.5 * exp(-0.25 * depth);
+  return sun_radiance_at(h.world) * (sun * through) + side * mix(0.35, 1.0, exp(-0.3 * depth));
+}
+
+// The medium the hook puts in the box, marched from where the ray enters it
+// (the eye, inside it) to where it leaves or the scene stands.
+fn effect_volume(in: EffectMeshOut) -> FxOut {
+  let start = select(frame.view_pos.xyz, in.world - view.cam_forward.xyz * in.depth, frame.view_pos.w > 0.5);
+  let ray = in.world - start;
+  let whole = length(ray);
+  let local_ray = in.rest.xyz - in.normal;
+  let inv = 1.0 / select(local_ray, vec3<f32>(1e-9), abs(local_ray) < vec3<f32>(1e-9));
+  let a = (vec3<f32>(-0.5) - in.normal) * inv;
+  let b = (vec3<f32>(0.5) - in.normal) * inv;
+  let near = min(a, b);
+  let far = max(a, b);
+  let t0 = max(max(near.x, max(near.y, near.z)), 0.0);
+  let gap = em_gap(in);
+  let t1 = min(min(far.x, min(far.y, far.z)), (in.depth + gap) / in.depth);
+  if (t1 <= t0) { return fx_covering(vec3<f32>(0.0), 0.0); }
+  let size = max(in.fx_a.x, max(in.fx_a.y, in.fx_a.z));
+  let span = (t1 - t0) * whole;
+  let steps = clamp(ceil(span / size * VOLUME_STEPS), 4.0, 1.75 * VOLUME_STEPS);
+  let dt = span / steps;
+  let dir = ray / whole;
+  let jitter = ign(floor(in.clip.xy) + IGN_FRAME_SHIFT * f32(frame.drawn.w % 64u));
+  let l = normalize(frame.light_dir.xyz);
+  // Towards the sun, on the mesh at rest, a metre.
+  let m_l = em_volume_turn(in, l);
+  let g = select(0.3, in.fx_look.y, fx_kind(in.fx_look) == FX_MEDIUM);
+  let cos_l = dot(dir, l);
+  let phase = mix(hg_phase(cos_l, g), 0.25 / PI, 0.4);
+  var h: Hook;
+  h.time = select(frame.time.x, in.fx_b.w, in.fx_b.w >= 0.0);
+  h.eye = frame.view_pos.xyz;
+  h.origin = frame.origin.xyz;
+  h.wind = frame.foliage_wind[0][0];
+  h.color = in.color;
+  hook_effect = in.fx_b.yz;
+  let p = shader_params();
+  var lit = vec3<f32>(0.0);
+  var glow = vec3<f32>(0.0);
+  var through = 1.0;
+  var mean = 0.0;
+  var light = vec3<f32>(0.0);
+  var lit_for = 0;
+  for (var i = 0.0; i < steps; i += 1.0) {
+    let t = mix(t0, t1, (i + jitter) / steps);
+    h.local = mix(in.normal, in.rest.xyz, t) * in.fx_a.xyz;
+    h.world = start + ray * t;
+    let m = medium_at(h, p);
+    if (m.density <= 0.0 && dot(m.glow, vec3<f32>(1.0)) <= 0.0) { lit_for -= 1; continue; }
+    let density = max(m.density, 0.0);
+    let tr = exp(-density * dt);
+    let held = select(dt, (1.0 - tr) / density, density > 1e-4);
+    glow += through * held * max(m.glow, vec3<f32>(0.0));
+    if (density > 0.0) {
+      if (lit_for <= 0) {
+        lit_for = VOLUME_LIGHT_EVERY;
+        light = volume_light(in, h, p, m_l, phase);
+      }
+      lit += through * density * held * m.color * light;
+    }
+    lit_for -= 1;
+    mean += through * (1.0 - tr) * t;
+    through *= tr;
+    if (through < 0.01) { through = 0.0; break; }
+  }
+  let tint = in.color.rgb * effect.color.rgb * in.fx_a.w;
+  let alpha = in.color.a * effect.color.a * in.fx_b.x;
+  let cover = (1.0 - through) * clamp(alpha, 0.0, 1.0);
+  let at = select(0.5 * (t0 + t1), mean / max(1.0 - through, 1e-4), through < 0.999);
+  let world = start + ray * clamp(at, t0, t1);
+  let clip = frame.view_proj * vec4<f32>(world, 1.0);
+  volume_at.z = clip.z / clip.w;
+  var o: FxOut;
+  o.over = vec4<f32>(lit * tint / max(1.0 - through, 1e-4), cover);
+  // Alike by day and at night.
+  o.emit = glow * tint * alpha * unmetered(0.0);
+  o = fx_aired(o, FX_MEDIUM, world, in.clip.xy);
+  return o;
+}
+
+// The world direction `d` in the mesh's own axes, metres kept.
+fn em_volume_turn(in: EffectMeshOut, d: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(dot(in.fx_c1.xyz, d), dot(in.fx_c2.xyz, d), dot(cross(in.fx_c1.xyz, in.fx_c2.xyz), d));
+}
+
 // The mesh's fragment as its look draws it.
 fn effect_mesh_fx(in: EffectMeshOut, front: bool) -> FxOut {
-  let c = effect_mesh_surface(in, front);
+  volume_at = em_place(in);
+  var c = in.color;
+  if (!EM_VOLUME) { c = effect_mesh_surface(in, front); }
   if (c.a <= 0.0 || oit_left_out) { discard; }
+  if (EM_VOLUME) { return effect_volume(in); }
   let kind = fx_kind(in.fx_look);
   var o = fx_covering(c.rgb, c.a);
   if (kind == FX_EMISSIVE) {
@@ -271,6 +415,7 @@ fn fs_effect_mesh(in: EffectMeshOut, @builtin(front_facing) front: bool) -> Mark
 // shading, no light, no fog.
 @fragment
 fn fs_effect_mesh_reactive(in: EffectMeshOut) -> @location(0) vec4<f32> {
+  if (EM_VOLUME) { return fx_reactive(effect_volume(in), FX_MEDIUM); }
   var c = in.color;
   c.a *= em_soft(in) * em_left(in);
   let kind = fx_kind(in.fx_look);
@@ -283,28 +428,30 @@ fn fs_effect_mesh_reactive(in: EffectMeshOut) -> @location(0) vec4<f32> {
 @fragment
 fn fs_effect_mesh_oit(in: EffectMeshOut, @builtin(front_facing) front: bool) -> OitOutput {
   let o = effect_mesh_fx(in, front);
-  return oit_weighted_fx(o.over, o.emit, in.clip.z);
+  return oit_weighted_fx(o.over, o.emit, volume_at.z);
 }
 
 @fragment
 fn fs_effect_mesh_oit_list(in: EffectMeshOut, @builtin(sample_mask) mask: u32, @builtin(front_facing) front: bool) -> OitOutput {
-  oit_leave_out(in.clip);
+  oit_leave_out(em_place(in));
   let o = effect_mesh_fx(in, front);
-  oit_store_fx(in.clip, o.over, o.emit, mask, in.oit_key);
-  return oit_weighted_fx(o.over, o.emit, in.clip.z);
+  oit_store_fx(volume_at, o.over, o.emit, mask, in.oit_key);
+  return oit_weighted_fx(o.over, o.emit, volume_at.z);
 }
 
 @fragment
 fn fs_effect_mesh_oit_front(in: EffectMeshOut, @builtin(front_facing) front: bool) -> OitOutput {
-  oit_leave_out(in.clip);
+  oit_leave_out(em_place(in));
   let o = effect_mesh_fx(in, front);
-  return oit_hybrid_fx(o.over, o.emit, in.clip);
+  return oit_hybrid_fx(o.over, o.emit, volume_at);
 }
 
 // Front-layer depth mark: alpha-only, skipping medium lighting, GI and fog.
 @fragment
 fn fs_effect_mesh_oit_mark(in: EffectMeshOut, @builtin(front_facing) front: bool) {
-  let c = effect_mesh_surface(in, front);
+  // A volume has no front to mark.
+  var c = vec4<f32>(0.0);
+  if (!EM_VOLUME) { c = effect_mesh_surface(in, front); }
   if (c.a <= 0.0) { discard; }
   let kind = fx_kind(in.fx_look);
   let cover = select(clamp(c.a, 0.0, 1.0), clamp(c.a, 0.0, 1.0) * clamp(in.fx_look.y, 0.0, 1.0), kind == FX_EMISSIVE);

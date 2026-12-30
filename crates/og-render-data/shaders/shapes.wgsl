@@ -169,7 +169,7 @@ fn fbm3(p: vec3<f32>, scale: f32, octaves: i32, seed: u32) -> f32 {
   var sum = 0.0;
   var share = 0.5;
   for (var i = 0; i < octaves; i++) {
-    sum += share * grad_noise3(q, seed + u32(i));
+    sum += share * swell3(q, seed + u32(i));
     q = q * 2.03 + vec3<f32>(17.1, 5.7, 11.3);
     share *= 0.5;
   }

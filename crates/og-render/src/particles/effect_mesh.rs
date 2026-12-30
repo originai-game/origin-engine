@@ -142,6 +142,8 @@ pub(crate) struct Kind {
     pub hook: Option<usize>,
     /// It follows a skinned instance's pose.
     pub posed: bool,
+    /// Its hook fills it (`medium_at`): marched through from its far side.
+    pub volume: bool,
 }
 
 impl Kind {
@@ -154,6 +156,7 @@ impl Kind {
             },
             hook: None,
             posed: false,
+            volume: false,
         }
     }
 
@@ -227,6 +230,14 @@ pub(crate) struct EffectMeshFrame {
     pub batches: Vec<EffectMeshBatch>,
 }
 
+impl EffectMeshFrame {
+    /// Whether a medium fills one: the frame then makes the light grid
+    /// (froxel_light.rs).
+    pub(crate) fn volumes(&self) -> bool {
+        self.batches.iter().any(|b| b.kind.volume)
+    }
+}
+
 /// WGSL source for the standalone instanced effect mesh module, after the
 /// lit prelude (a medium mesh is lit).
 pub(crate) fn source(hook: Option<&crate::MaterialShader>) -> String {
@@ -238,8 +249,10 @@ pub(crate) fn source(hook: Option<&crate::MaterialShader>) -> String {
             &format!("@group(1) @binding({})", b + 2),
         )
     });
+    let volume = hook.is_some_and(|h| crate::hooks::defines(&h.code, "medium_at"));
     crate::assemble(
         &[
+            &format!("const EM_VOLUME: bool = {volume};\n"),
             &crate::fluid_shared_source(),
             crate::oit::OIT_WGSL,
             crate::oit::ARENA_WGSL,
@@ -248,6 +261,7 @@ pub(crate) fn source(hook: Option<&crate::MaterialShader>) -> String {
             &crate::effect::hooks_source(hook),
             FX_LOOK_WGSL,
             FX_LIGHT_WGSL,
+            crate::froxel_light::FROXEL_LIGHT_WGSL,
             EFFECT_MESH_WGSL,
             &skin,
             POSED_WGSL,
@@ -464,6 +478,15 @@ impl EffectMeshRenderer {
                 hook: material.shader.map(|h| h.index()),
                 ..Kind::rigid(material.double_sided)
             };
+            if crate::effect::fills(scene, material) {
+                kind.volume = true;
+                kind.sides = if crate::instances::mirrors(&m.transform) {
+                    Sides::Front
+                } else {
+                    Sides::Back
+                };
+                *needs_depth = true;
+            }
             let (mut palette, mut morph0) = ([0.0; 4], [0.0; 4]);
             if let Some(dress) = m.dress {
                 let mut left = left_bits(&dress, &m.transform);

@@ -408,7 +408,7 @@ impl Renderer {
                 ui_depth,
                 prepass: ui_depth,
                 instances_moved: false,
-                froxel_light: false,
+                froxel_light: particle_frame.effect_meshes.volumes(),
             };
         }
         FrameEffects {
@@ -436,7 +436,7 @@ impl Renderer {
             ui_depth,
             prepass,
             instances_moved,
-            froxel_light: false,
+            froxel_light: particle_frame.effect_meshes.volumes(),
         }
     }
 }

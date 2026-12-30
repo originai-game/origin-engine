@@ -218,7 +218,26 @@ pub struct Graph {
 /// fn surface_roughness(h: Hook, p: Params, r: f32) -> f32             // also surface_metalness, surface_ao
 /// ```
 ///
-/// An effect's material calls `surface_color` and `surface_emissive` alone. `h` holds `world`, `local`, `normal`, `uv`,
+/// An effect's material calls `surface_color` and `surface_emissive` alone, or `medium_at`, which
+/// fills a box with smoke, sand, plasma or a nebula instead of drawing a surface:
+///
+/// ```wgsl
+/// fn medium_at(h: Hook, p: Params) -> Medium {
+///   let r = length(h.local);                                   // metres from the box's middle, on its own axes
+///   let d = max(1.0 - r + fbm3(h.local - vec3f(0.0, h.time, 0.0), 1.5, 3, 7u), 0.0);
+///   return Medium(4.0 * d, vec3f(0.6, 0.5, 0.4), vec3f(0.0));  // density a metre, colour, light it gives off a metre
+/// }
+/// ```
+///
+/// Give it to an og.EffectMesh whose geometry is a box 1 m a side, scaled to the size it fills, its
+/// look `medium`; a particle, a strip or a `file.material` never calls it. The sun, the lamps and
+/// what stands in it light, shade and hide it, and the camera can enter; it casts no shadow. (A mini-game
+/// host keeps no scene depth: there what stands inside hides all of it behind.) It is
+/// asked about 40 times across the box for every pixel: return
+/// `Medium(0.0, vec3f(0.0), vec3f(0.0))` early where it is empty, and keep to 3 octaves of noise.
+/// It may call what `sdfGeometry`'s `shape` may (`fbm3`, `turn2`, `twist`, `sd_sphere`, ...). Take noise
+/// from `fbm3`: it is read from a texture here, several times cheaper than `grad_noise3`, and
+/// repeats after 8 of its largest swells. `h` holds `world`, `local`, `normal`, `uv`,
 /// `color`, `time` (seconds), `eye`, `front` (+1 or -1), `origin` and `wind`; `p` the `params` by
 /// name. On an effect `color` is the same as `c`, its picture through channel, ramp, tint and
 /// erosion, and `local.xy` is the shape's uv, not a place on it: noise without a seam comes from

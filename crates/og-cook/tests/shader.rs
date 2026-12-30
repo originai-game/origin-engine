@@ -331,3 +331,37 @@ fn shaders_that_do_not_compile_are_refused_with_the_reason() {
         assert!(error.contains("shader"), "{error}");
     }
 }
+
+/// A `medium_at` cooks with the shape and noise functions in reach, and one of
+/// another signature is refused at the cook, not by the device in the game.
+#[test]
+fn a_medium_cooks_on_an_effect_and_a_wrong_one_is_refused() {
+    let cook = |code: &str| {
+        let root = crate::temp::TempDir::new("medium");
+        crate::init_project(&root);
+        write(
+            &root,
+            "content/smoke.ts",
+            &format!(
+                "import {{file}} from '@origingame/engine/author';export default file.shader({{code:`{code}`}});"
+            ),
+        );
+        write(
+            &root,
+            "content/puff.ts",
+            "import {file,ref} from '@origingame/engine/author';export default file.effect({shader:ref('base/smoke')});",
+        );
+        match cook_project(&root, &CookOptions::default()) {
+            Ok(report) if report.ok() => String::new(),
+            Ok(report) => format!("{:?}", report.errors()),
+            Err(e) => e.to_string(),
+        }
+    };
+    let good = cook(
+        "fn medium_at(h: Hook, p: Params) -> Medium { let d = fbm3(turn_y(h.local, h.time), 1.5, 3, 7u) - sd_sphere(h.local, 1.0); return Medium(max(d, 0.0), vec3f(0.5), vec3f(0.0)); }",
+    );
+    assert!(good.is_empty(), "{good}");
+    let bad =
+        cook("fn medium_at(q: vec3f) -> Medium { return Medium(q.x, vec3f(0.5), vec3f(0.0)); }");
+    assert!(bad.contains("medium_at"), "{bad}");
+}

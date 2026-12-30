@@ -1202,12 +1202,21 @@ impl Volumetric {
         self.froxel_distance
     }
 
+    /// The patches' noise, made on first use: what a medium of the effects
+    /// reads its own from (effect_noise.wgsl).
+    pub(crate) fn noise(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> &wgpu::TextureView {
+        let wind = &self.wind;
+        &(self.air)
+            .get_or_insert_with(|| AirMaps::new(device, queue, wind.clone()))
+            .noise
+    }
+
     /// The light grid the effects' lit media read (froxel_light.rs), once
     /// made: what their group binds (froxel_light.wgsl `fx_light_grid`).
-    #[expect(
-        dead_code,
-        reason = "the effect group binds it once the effects read the grid"
-    )]
     pub(crate) fn light_grid(&self) -> Option<&wgpu::TextureView> {
         self.froxels.as_ref()?.light.view()
     }
@@ -1329,8 +1338,7 @@ impl Volumetric {
                 bind_group_layouts: &[Some(frame_layout), Some(&self.apply_layout)],
                 immediate_size: 0,
             });
-            let air = AirMaps::new(device, queue, self.wind.clone());
-            self.air = Some(air);
+            self.noise(device, queue);
             if froxel {
                 self.froxels = Some(Froxels::new(device, &module, &self.uniform, grid));
             }

@@ -222,9 +222,13 @@ impl Renderer {
             ),
         );
         plans.aerial = AerialPass::bind(self, &mut frames.aerial, ());
+        let noise = (fx.effects.froxel_light)
+            .then(|| self.volumetric.noise(&self.device, &self.queue).clone());
         self.particles.gpu.effects.set_froxel(
             &self.device,
             self.volumetric.froxel_info().map(|(v, _, _)| v),
+            self.volumetric.light_grid(),
+            noise.as_ref(),
         );
         let mut parts: Vec<crate::shadow_cache::Part> = world_frame
             .terrain_draws
