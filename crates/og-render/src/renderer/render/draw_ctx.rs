@@ -485,11 +485,11 @@ impl<'f> DrawCtx<'f> {
 
     /// Trails, ribbons and beams drawn with the 3D scene (layered 2D
     /// trails go with the sprites): the main camera's runs (`StripPart::All`)
-    /// or a view's (`StripPart::View`);
+    /// or a view's or a mirror's (`StripPart::View`);
     /// `marked` as [`Renderer::frame_draw_sprites`].
     pub(super) fn draw_strips(
         &self,
-        pass: &mut wgpu::RenderPass,
+        pass: &mut impl Encode,
         runs: &[ribbons::RibbonRun],
         part: StripPart,
         marked: bool,

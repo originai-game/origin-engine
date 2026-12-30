@@ -187,6 +187,7 @@ impl Renderer {
                     scatter_batches: &cw.world_frame.scatter_batches,
                     grass_frame: &cw.world_frame.grass_frame,
                     particle_frame: &fx.particle_frame,
+                    ribbons: &fx.arenas.mirror_ribbons,
                 },
             );
             plans.probes = ProbesPass::bind(

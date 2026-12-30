@@ -411,6 +411,7 @@ impl Renderer {
             aspect: prep.aspect,
             view_frustum: &prep.view_frustum,
             view_plans: &prep.view_plans,
+            reflections: &prep.reflections,
             particle_frame: &particle_frame,
             probe_frame: &prep.probe_frame,
             probe_faces: &prep.probe_faces,
