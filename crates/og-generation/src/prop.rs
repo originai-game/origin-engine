@@ -26,7 +26,8 @@ same!(kind: wire::PropKind => Kind {
     FloorLamp Pendant Chandelier Lantern Sconce Stove Hearth Rug Mirror StreetLamp Sign Signpost
     NoticeBoard Stall Fence Gate Bollard Well Cart Bin Mailbox Planter Hydrant Trough Ladder
     Sedan Hatchback Van Truck Sword Dagger Axe Mace Spear Staff Bow Crossbow Arrow Shield Pistol
-    Rifle Cannon Rowboat Motorboat Sailboat Ship Freighter
+    Rifle Cannon Rowboat Motorboat Sailboat Ship Freighter Fascia Awning WindowBox
+    Shutters Gutter Downpipe Letterbox WallLamp Clothesline
 });
 same!(make: wire::PropMake => Make { Rustic Country Classic Industrial Modern });
 same!(goods: wire::PropGoods => Goods { Mixed Books Jars Bottles Crockery Boxes Produce });
