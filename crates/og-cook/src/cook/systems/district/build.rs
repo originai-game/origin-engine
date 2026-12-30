@@ -12,6 +12,7 @@ use og_shape::generators::earcut::earcut;
 use og_shape::generators::layout::{self, Layout, LayoutDesc, Poly, Region};
 
 use super::buildings::{Place, Raiser, Rule, misfit, raise};
+use super::fittings::Fitter;
 use super::parse::{District, Material};
 use super::terrain::Relief;
 use super::{glb, texts};
@@ -25,6 +26,10 @@ pub(super) struct Output {
         crate::cook::source_schemas::world::scene::SceneInput,
     )>,
     pub models: Vec<(String, Vec<u8>)>,
+    /// What hangs outside its buildings, as `file.model` takes them.
+    pub props: Vec<(String, serde_json::Value)>,
+    /// The copies of them a scene draws, by its asset id.
+    pub sets: BTreeMap<String, Vec<u8>>,
     /// Lots its building rules leave empty, and why.
     pub warnings: Vec<String>,
 }
@@ -44,14 +49,14 @@ struct Cell {
 }
 
 /// Draws from a seed.
-struct Draw(u64);
+pub(super) struct Draw(u64);
 
 impl Draw {
-    fn new(seed: u64, what: &str) -> Draw {
+    pub(super) fn new(seed: u64, what: &str) -> Draw {
         Draw(splitmix64(seed ^ hash_bytes(what.as_bytes())))
     }
 
-    fn unit(&mut self) -> f64 {
+    pub(super) fn unit(&mut self) -> f64 {
         (splitmix64_next(&mut self.0) >> 11) as f64 / (1u64 << 53) as f64
     }
 
@@ -446,6 +451,10 @@ pub(super) fn build(
             )
         })
     };
+    let scene_of = |c: (i64, i64)| match size {
+        None => rel.to_string(),
+        Some(_) => format!("{rel}#cell-{}-{}", c.0, c.1),
+    };
     let mut cells: BTreeMap<(i64, i64), Cell> = BTreeMap::new();
     let kerb = d.kerb;
     let street_look = |label: &str| library.draw(label, d.seed, "the streets");
@@ -575,6 +584,7 @@ pub(super) fn build(
         None => lattice(q, 1.0, &|_| kerb),
     };
     let mut pieces = 0usize;
+    let mut fitter = b.fittings.as_ref().map(|f| Fitter::new(f, rel));
     let mut warnings = Vec::new();
     let mut stood = BTreeSet::new();
     let mut places: Vec<(usize, Place)> = Vec::new();
@@ -658,6 +668,22 @@ pub(super) fn build(
             ));
             pieces += 1;
         }
+        if let Some(f) = &mut fitter {
+            f.stand(desc, made, lot, c);
+        }
+    }
+
+    let mut props = Vec::new();
+    let mut sets = BTreeMap::new();
+    if let Some(mut f) = fitter {
+        f.hang_all(&|p| surface(p) + kerb)?;
+        for (c, hung) in &f.hung {
+            let scene = scene_of(*c);
+            let (entities, set) = f.entities(hung, &scene, centre(*c))?;
+            cells.entry(*c).or_default().entities.extend(entities);
+            sets.insert(scene, set.encode());
+        }
+        props = f.models.into_iter().map(|k| (k.id, k.input)).collect();
     }
 
     for (i, r) in b.rules.iter().enumerate() {
@@ -699,15 +725,14 @@ pub(super) fn build(
         scene: Default::default(),
         scenes: Vec::new(),
         models: Vec::new(),
+        props,
+        sets,
         warnings,
     };
     let mut placed = Vec::new();
     let group = format!("district-{:08x}", hash_bytes(rel.as_bytes()) as u32);
     for (c, cell) in &cells {
-        let base = match size {
-            None => rel.to_string(),
-            Some(_) => format!("{rel}#cell-{}-{}", c.0, c.1),
-        };
+        let base = scene_of(*c);
         let mut entities = Vec::new();
         let mut ids = Vec::new();
         if !cell.model.is_empty() {
