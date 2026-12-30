@@ -288,6 +288,7 @@ impl Renderer {
                 &frame_uniforms.uniform,
                 &scene.lighting.lights,
                 self.lights.baked_environment,
+                (self.sky.sky_capture.as_ref()).is_some_and(|c| c.came_late()),
                 stirred,
             );
         }
