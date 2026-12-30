@@ -277,9 +277,12 @@ pub(super) fn models(
         .unzip();
     // The rows still fading in carry how much of them is drawn.
     let mut rows = rows;
+    let dt = rs.scene.frame.frame_dt_s;
+    let drawn_models = rows.iter().map(|r| (r.entity, r.asset));
+    crate::present::reveal::textures(rs, world, &models, drawn_models, dt);
     if rs.reveal.fading() {
         for r in &mut rows {
-            r.look.fx.reveal = rs.reveal.entity(r.entity);
+            r.look.fx.reveal = rs.reveal.entity(r.entity, r.asset);
         }
     }
     // What blends into the ground, and how far up.
@@ -643,6 +646,9 @@ pub(super) fn models(
                     parts: &models,
                     lods: &model_lods,
                 };
+                if rs.reveal.waits(asset) {
+                    continue;
+                }
                 // A crowd draws whole: its cards read the look's flash word as is.
                 let mut look = look;
                 look.fx.reveal = 1.0;

@@ -741,6 +741,8 @@ fn render(
     {
         eng.render.borrow_mut().drawn_frame = None;
     }
+    eng.render.borrow_mut().scene.frame.frame_dt_s =
+        interval_ms.map_or(0.0, |ms| (ms / 1000.0) as f32);
     perf::timed(eng.id, perf::EXTRACT, || {
         extract_frame(eng, &*eng.world_ref()?, alpha, true)
     })?;
@@ -760,7 +762,6 @@ fn render(
             b.count_frames();
         }
         rs.display.drawn = Some(tick);
-        rs.scene.frame.frame_dt_s = interval_ms.map_or(0.0, |ms| (ms / 1000.0) as f32);
         let pipeline = interval_ms.is_some()
             && !rs.display.capture_only
             && !rs.warm_tick

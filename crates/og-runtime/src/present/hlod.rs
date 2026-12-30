@@ -638,7 +638,7 @@ pub(crate) fn inputs(world: &World, rs: &RenderState, h: &mut Hierarchy) -> Vec<
                 .tree
                 .proxies
                 .iter()
-                .filter(|h| rs.decoded.hidden_models.contains_key(h))
+                .filter(|&&h| undrawn(&rs.decoded, &rs.reveal, h))
                 .copied()
                 .collect(),
             fading: rs.reveal.proxy_bits(&p.tree.proxies),
@@ -646,6 +646,18 @@ pub(crate) fn inputs(world: &World, rs: &RenderState, h: &mut Hierarchy) -> Vec<
         }
     });
     places.collect()
+}
+
+/// Whether this frame draws nothing of the model or proxy `h` for its
+/// textures' sake: they are being prepared, or are on their way to the GPU
+/// (`crate::present::reveal`). A proxy stands in for such a model, and what
+/// is under such a proxy is drawn in its place.
+fn undrawn(
+    decoded: &crate::world::assets::Decoded,
+    reveal: &crate::present::reveal::Reveal,
+    h: u64,
+) -> bool {
+    decoded.hidden_models.contains_key(&h) || reveal.waits(h)
 }
 
 /// og.StreamCell's `loaded` of `cell`; none when it is no cell (despawned).
@@ -784,7 +796,7 @@ pub(crate) fn draw(
     if let Some(rows) = &rows
         && places.iter().any(|p| !p.cells.is_empty())
     {
-        let hidden = |a: u64| rs.decoded.hidden_models.contains_key(&a);
+        let hidden = |a: u64| undrawn(&rs.decoded, &rs.reveal, a);
         for p in places.iter().filter(|p| p.cell) {
             let Some(cell) = p.root else { continue };
             let loaded = cell_loaded(world, cell).unwrap_or(false);
@@ -837,7 +849,7 @@ pub(crate) fn draw(
         let nodes = &tree.hlod.nodes;
         // Per member, how it stands to the cook's; asked once.
         let mut members: Vec<Option<Member>> = vec![None; place.members.len()];
-        let hidden = |a: u64| rs.decoded.hidden_models.contains_key(&a);
+        let hidden = |a: u64| undrawn(&rs.decoded, &rs.reveal, a);
         let mut member = |k: usize, h: &mut Hierarchy| -> Member {
             *members[k].get_or_insert_with(|| {
                 member_state(
@@ -864,7 +876,7 @@ pub(crate) fn draw(
             let lit_parts = lit.get(&handle).filter(|_| view.baked).map(|l| &l.parts);
             let parts = lit_parts
                 .or_else(|| view.models.get(&handle))
-                .filter(|_| !rs.decoded.hidden_models.contains_key(&handle));
+                .filter(|_| !undrawn(&rs.decoded, &rs.reveal, handle));
             // Every member under it: its children's, then its own.
             let under = node.members.0..node.members.1;
             let children: Vec<usize> = tree.hlod.children(Some(n)).collect();

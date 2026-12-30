@@ -28,6 +28,9 @@ mod mesh_snow;
 #[path = "../meshlet.rs"]
 mod meshlet;
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "../paced_uploads.rs"]
+mod paced_uploads;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "../pipelined.rs"]
 mod pipelined;
 #[path = "../pixel.rs"]

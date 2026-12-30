@@ -12,6 +12,36 @@ impl Renderer {
                 == Some(&scene.texture_revision(texture.index()))
     }
 
+    /// The scene's textures a display frame would draw with none of their
+    /// own texels: no revision of them reached the GPU yet, or only the 1x1
+    /// a texture shows while it is decoded. One drawn from an earlier
+    /// revision (a streamed texture's mip tail under its whole chain) is
+    /// not among them.
+    pub fn textures_awaited(
+        &self,
+        scene: &RenderScene,
+    ) -> std::collections::HashSet<TextureHandle> {
+        let cache = &self.rw.cache;
+        let same = cache.scene_id == scene.id();
+        let revisions = scene.texture_revisions();
+        (0..scene.texture_count())
+            .filter_map(|i| {
+                let on_gpu = cache.texture_revisions.get(i).filter(|_| same);
+                if on_gpu == Some(&revisions[i]) {
+                    return None;
+                }
+                let (handle, added) = scene.texture_added(i)?;
+                let own = on_gpu.is_some_and(|&r| {
+                    let texture = cache.textures[i].view.texture();
+                    r != DEFERRED_REVISION
+                        && r >= added
+                        && (texture.width(), texture.height()) != (1, 1)
+                });
+                (!own).then_some(handle)
+            })
+            .collect()
+    }
+
     /// Whether this scene mesh's current revision reached the GPU,
     /// rather than its upload being deferred behind the frame budget.
     pub fn mesh_uploaded(&self, scene: &RenderScene, mesh: MeshHandle) -> bool {

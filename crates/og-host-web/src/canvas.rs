@@ -36,6 +36,10 @@ struct CanvasBackend {
     warming_surface: bool,
     /// The last visible cover went away before the world finished warming.
     waiting_for_scene: bool,
+    /// A display frame drew the whole scene with nothing left to upload,
+    /// which is when the page shows its first (`run.ts` `relay`). Before it
+    /// no model waits for its textures: the page does.
+    shown_whole: bool,
     /// Owned by this backend so a late result cannot reach another engine.
     recovering: Option<Recovery>,
     /// While the device is lost: when the loss was found and when the
@@ -288,6 +292,13 @@ impl RenderBackend for CanvasBackend {
     ) -> bool {
         self.renderer.texture_uploaded(scene, texture)
     }
+    fn textures_awaited(
+        &self,
+        scene: &og_render::RenderScene,
+    ) -> Option<std::collections::HashSet<og_render::TextureHandle>> {
+        self.shown_whole
+            .then(|| self.renderer.textures_awaited(scene))
+    }
     fn texture_formats(&self) -> Option<og_render::TextureFormats> {
         Some(self.renderer.info().texture_formats.clone())
     }
@@ -420,9 +431,10 @@ impl RenderBackend for CanvasBackend {
             }
             Err(e) => return Err(e.to_string()),
         }
-        SCENE_WHOLE.with(|w| {
-            w.set(self.renderer.history().0 != previous && og_render::frame_skipped() == 0);
-        });
+        let whole = self.renderer.history().0 != previous && og_render::frame_skipped() == 0;
+        SCENE_WHOLE.with(|w| w.set(whole));
+        self.shown_whole |=
+            whole && og_render::textures_deferred() == 0 && og_render::meshes_deferred() == 0;
         if self.warming_surface {
             let (pending, snow) = (self.stats.placement_pending, self.stats.snow_pending);
             let ground_made = self.stats.ground_made;
@@ -841,6 +853,7 @@ async fn attach(
             losses: 0,
             warming_surface: false,
             waiting_for_scene: false,
+            shown_whole: false,
             recovering: None,
             lost_at: None,
             surface_warned_at: None,
