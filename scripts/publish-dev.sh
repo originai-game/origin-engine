@@ -30,6 +30,8 @@
 #                                                     written after the files it names; the launcher installs an
 #                                                     x.y.z+<sha> pin through it
 #   main/install.sh, main/install.ps1                 that build's launcher installers, under a name that stays
+#   main/releases.json                                what each of the last builds of main brought (scripts/release-history.ts),
+#                                                     Cache-Control no-cache, before main/latest.json moves; one missed joins the next
 #   main/latest.json                                  build.json's bytes, Cache-Control no-cache, last, and only
 #                                                     when <sha> descends from the build it names: it only moves forward
 #
@@ -130,6 +132,19 @@ if [ -n "$current" ] && ! { git cat-file -e "$current^{commit}" 2>/dev/null && g
 fi
 mkdir -p "$dir/main"
 cp "$dir/$sha/build.json" "$dir/main/latest.json"
+# The list never holds a release back: one it misses joins the next, which starts from the list's newest build.
+list_release() {
+  local status from=()
+  status="$(curl -sS --retry 3 -H 'Cache-Control: no-cache' -o "$dir/main/releases.before.json" -w '%{http_code}' "$BASE/main/releases.json?t=$(date +%s%N)")" || return 1
+  case "$status" in
+    200) from=(--from "$dir/main/releases.before.json") ;;
+    403|404) ;; # not written yet: the bucket answers 403 for an object it does not have
+    *) return 1 ;;
+  esac
+  bun scripts/release-history.ts "$sha" --out "$dir/main/releases.json" "${from[@]}" || return 1
+  put main/releases.json application/json -H 'Cache-Control: no-cache'
+}
+list_release || og_err "publish-dev: main/releases.json is not updated; the next build of main catches it up"
 for f in install.sh install.ps1; do curl -fsS --retry 3 -o "$dir/main/$f" "$BASE/$sha/$f"; done
 put main/install.sh text/x-shellscript -H 'Cache-Control: no-cache'
 put main/install.ps1 text/plain -H 'Cache-Control: no-cache'
