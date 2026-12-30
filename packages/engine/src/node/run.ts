@@ -645,17 +645,18 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     // --forks: snapshots at evenly spaced ticks of the script (to --ticks or
     // its last step), each with og.platform's state, and the run's world hash
     // on every tick from the first of them.
-    type Fork = { id: string; tick: number; platform: ReturnType<typeof platform.checkpoint> };
+    type Fork = { id: string; tick: number; step: number; platform: ReturnType<typeof platform.checkpoint> };
     const forkEnd = ticks ?? untilTick;
     const forkTicks = [...new Set(Array.from({ length: forks }, (_, k) => Math.floor((forkEnd * (k + 1)) / (forks + 1))))].filter((t) => t > 0);
     const forkSnaps: Fork[] = [];
     const runHashes = new Map<number, string>();
-    function atTick(tick: number): void {
-      if (forkTicks.length > 0 && tick >= forkTicks[0]!) runHashes.set(tick, engine.hash());
-      while (forkSnaps.length < forkTicks.length && tick >= forkTicks[forkSnaps.length]!) {
+    function atTick(step: number, tick: number): void {
+      // A checkpoint can rewind world time. Only the script's step is unique.
+      if (step >= forkTicks[0]!) runHashes.set(step, engine.hash());
+      while (forkSnaps.length < forkTicks.length && step >= forkTicks[forkSnaps.length]!) {
         const s = engine.probe.snapshot() as unknown as { id: string; tick: number } | null;
         if (!s) fail(`--forks: the probe refused a snapshot at tick ${tick}`);
-        forkSnaps.push({ id: s!.id, tick: s!.tick, platform: platform.checkpoint() });
+        forkSnaps.push({ id: s!.id, tick: s!.tick, step, platform: platform.checkpoint() });
       }
     }
     if (forks > 0 && forkTicks.length === 0) fail(`--forks: the script ends at tick ${forkEnd}, too soon to fork`);
@@ -990,9 +991,9 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         drain();
         const tick = answer.tick ?? 0;
         at = { tick, behind: answer.behind ?? 0 };
-        if (forks > 0) atTick(tick);
         // Counted by the ticks run, not og.Time: a restart that restores the start's world turns it back.
         ticksRun += answer.ticks ?? 0;
+        if (forks > 0 && answer.ticks) atTick(ticksRun, tick);
         // GameDesc.start, which ran before the first tick, is the last place a game registers its actions:
         // a name still unknown is a mistake, and the run would only say so at that step's time.
         if (commands !== undefined && !actionsChecked && ticksRun > 0) {
@@ -1131,7 +1132,8 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
           platform.restore(f.platform);
           drain();
           let idle = 0;
-          while (worldTick() < dump.tick) {
+          let step = f.step;
+          while (step < ticksRun) {
             cancelled();
             const answer = engine.frame(tickMs);
             if (!answer.ok) {
@@ -1140,11 +1142,18 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
             }
             sink.pump();
             drain();
-            const t = answer.tick ?? 0;
+            if (!answer.ticks) {
+              if (++idle > 600) {
+                mismatches.push(`the fork stalled at step ${step} of ${ticksRun}`);
+                break;
+              }
+              continue;
+            }
+            idle = 0;
+            step += answer.ticks;
             const h = engine.hash();
-            const was = runHashes.get(t);
-            if (was !== undefined && was !== h) mismatches.push(`tick ${t}: world hash ${h}, the run's ${was}`);
-            if ((answer.ticks ?? 0) === 0 && ++idle > 600) break;
+            const was = runHashes.get(step);
+            if (was !== h) mismatches.push(`tick ${answer.tick} (step ${step}): world hash ${h}, the run's ${was}`);
           }
           if (worldTick() !== dump.tick) mismatches.push(`the fork stopped at tick ${worldTick()}, the run at ${dump.tick}`);
           const end = presentationOf();

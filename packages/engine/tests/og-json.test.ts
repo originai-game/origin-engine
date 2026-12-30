@@ -473,6 +473,21 @@ test("og build --json prints check and build events; the build lands in dist/ or
   expect(existsSync(join(elsewhere, "og-build.json"))).toBe(true);
 }, BUILD_WALL_MS);
 
+test("run --forks distinguishes the same world tick before and after a restart", () => {
+  writeFileSync(join(game, "src/main.ts"), `import { og } from "@origingame/engine";
+    export default og.game({ tick: 60, start(w) { w.saveCheckpoint("fresh"); }, commands: {
+      mark(w) { w.spawn({ name: "marker" }); },
+      again(w) { if (!w.restoreCheckpoint("fresh").ok) throw Error("restore"); },
+    } });`);
+  const r = og("run", game, "--headless", "--no-render", "--no-check", "--commands", "mark;wait:0.4;again;wait:0.6;quit", "--forks", "2", "--json");
+  expect(r.code, r.stderr).toBe(0);
+  const result = lines(r.stdout).at(-1)!;
+  expect(result).toMatchObject({ tick: 36, forks: [
+    { tick: 20, hash: result.hash, mismatches: [] },
+    { tick: 16, hash: result.hash, mismatches: [] },
+  ] });
+}, 30_000);
+
 test("commands files preserve script steps and arguments across run and replay", () => {
   writeFileSync(join(game, "src/main.ts"), `import { og } from "@origingame/engine"; export default og.game({});`);
   const script = join(root, "commands.txt");
