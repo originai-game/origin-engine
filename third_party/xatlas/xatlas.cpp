@@ -160,6 +160,20 @@ Copyright (c) 2012 Brandon Pelfrey
 #define XA_SPRINTF(_buffer, _size, _format, ...) sprintf(_buffer, _format, __VA_ARGS__)
 #endif
 
+// origin-engine: the host's libm rounds these differently from one release and
+// platform to the next, and a last bit decides where a chart is cut. og-bake
+// (atlas.rs) gives the engine's own.
+extern "C" {
+float og_xatlas_sin(float);
+float og_xatlas_cos(float);
+float og_xatlas_acos(float);
+float og_xatlas_atan2(float, float);
+}
+#define sinf og_xatlas_sin
+#define cosf og_xatlas_cos
+#define acosf og_xatlas_acos
+#define atan2f og_xatlas_atan2
+
 namespace xatlas {
 namespace internal {
 
