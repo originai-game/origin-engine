@@ -61,6 +61,8 @@ use og_shape::boolean::fracture::{self, Piece, seeds};
 use og_shape::generators::Mesh;
 use std::collections::BTreeMap;
 
+mod surface;
+
 /// An outer triangle's material when its primitive names none (glTF's
 /// default material).
 const DEFAULT_MATERIAL: u32 = u32::MAX - 1;
@@ -106,6 +108,8 @@ pub(crate) struct Settings {
     impact: Option<(DVec3, f64)>,
     anchor: Anchor,
     interior_scale: f64,
+    relief: f64,
+    chipping: f64,
     interior: Option<crate::cook::source_schemas::world::materials::Material>,
     mortar: Option<crate::cook::source_schemas::world::materials::Material>,
 }
@@ -174,6 +178,13 @@ impl Settings {
             }
         };
         let [w, h] = input.brick.unwrap_or([0.25, 0.1]);
+        // Keep a typical two-metre slab within one concrete tile, including
+        // its flat LOD. Authored textures retain their original UV scale.
+        let scale = if style == Style::Concrete && input.interior.as_ref().is_none_or(untextured) {
+            0.4
+        } else {
+            1.
+        };
         Ok(Self {
             chunks: input.chunks.unwrap_or(16),
             seed: input.seed.unwrap_or(1),
@@ -193,7 +204,9 @@ impl Settings {
                 .as_ref()
                 .map(|i| (DVec3::from_array(i.position), i.radius)),
             anchor,
-            interior_scale: input.interior_scale.unwrap_or(1.0),
+            interior_scale: input.interior_scale.unwrap_or(scale),
+            relief: input.relief.unwrap_or(1.0),
+            chipping: input.chipping.unwrap_or(1.0),
             interior: input.interior.clone(),
             mortar: input.mortar.clone(),
         })
@@ -290,12 +303,12 @@ fn flatten(g: &model::GltfSource) -> Result<(Mesh, Vec<u32>), String> {
 fn relaxed(
     mesh: &Mesh,
     material: &[u32],
-    mut seeds: Vec<DVec3>,
+    seeds: &mut [DVec3],
     metric: DVec3,
     relax: u32,
     uv_scale: f64,
 ) -> Result<fracture::Fracture, String> {
-    let mut f = fracture::voronoi(mesh, material, &seeds, metric, uv_scale)
+    let mut f = fracture::voronoi(mesh, material, seeds, metric, uv_scale)
         .map_err(|e| format!("fracture: {e}"))?;
     for _ in 0..relax {
         let mut acc = vec![(0.0, DVec3::ZERO); seeds.len()];
@@ -309,7 +322,7 @@ fn relaxed(
                 seeds[i] = c / v;
             }
         }
-        f = fracture::voronoi(mesh, material, &seeds, metric, uv_scale)
+        f = fracture::voronoi(mesh, material, seeds, metric, uv_scale)
             .map_err(|e| format!("fracture: {e}"))?;
     }
     Ok(f)
@@ -323,34 +336,32 @@ fn cells_children(
     rng: &mut Rng,
     metric: DVec3,
     relax: u32,
-) -> Result<Vec<Vec<Piece>>, String> {
+    child_sites: &mut Vec<Vec<DVec3>>,
+) -> Result<Vec<fracture::Fracture>, String> {
     let mut out = Vec::new();
     for p in &level1.pieces {
+        child_sites.push(Vec::new());
         if s.children < 2 {
-            out.push(Vec::new());
+            out.push(fracture::Fracture::default());
             continue;
         }
         let mats: Vec<u32> = p.material.iter().map(|m| m.unwrap_or(INTERIOR)).collect();
-        let cs = seeds(&p.mesh, s.children, rng, None, None);
+        let mut cs = seeds(&p.mesh, s.children, rng, None, None);
         if cs.len() < 2 {
-            out.push(Vec::new());
+            out.push(fracture::Fracture::default());
             continue;
         }
-        let f = relaxed(&p.mesh, &mats, cs, metric, relax, s.interior_scale)
+        let mut f = relaxed(&p.mesh, &mats, &mut cs, metric, relax, s.interior_scale)
             .map_err(|e| format!("a chunk's children: {e}"))?;
-        out.push(
-            f.pieces
-                .into_iter()
-                .map(|mut c| {
-                    for m in &mut c.material {
-                        if *m == Some(INTERIOR) {
-                            *m = None;
-                        }
-                    }
-                    c
-                })
-                .collect(),
-        );
+        child_sites[out.len()] = cs;
+        for c in &mut f.pieces {
+            for m in &mut c.material {
+                if *m == Some(INTERIOR) {
+                    *m = None;
+                }
+            }
+        }
+        out.push(f);
     }
     Ok(out)
 }
@@ -486,7 +497,7 @@ fn brick(
     material: &[u32],
     s: &Settings,
     rng: &mut Rng,
-) -> Result<(fracture::Fracture, Vec<Vec<Piece>>), String> {
+) -> Result<(fracture::Fracture, Vec<fracture::Fracture>), String> {
     use fracture::Plane;
     let (lo, hi) = fracture::bounds(mesh);
     let ext = hi - lo;
@@ -618,7 +629,7 @@ fn brick(
     let level1 = fracture::merge(&f, &support_groups);
     let children = child_groups
         .iter()
-        .map(|g| fracture::merge(&f, g).pieces)
+        .map(|g| fracture::merge(&f, g))
         .collect();
     Ok((level1, children))
 }
@@ -687,6 +698,10 @@ fn anchor_of(p: &Piece, lo: DVec3, hi: DVec3, anchor: Anchor, tol: f64) -> (f64,
         if area > 0.0 { sum / area } else { DVec3::ZERO },
         normal.normalize_or_zero(),
     )
+}
+
+fn untextured(m: &crate::cook::source_schemas::world::materials::Material) -> bool {
+    m.map.is_none() && m.normal_map.is_none() && m.metalness_map.is_none() && m.ao_map.is_none()
 }
 
 /// The material lines of the cut faces: the settings' `interior` block,
@@ -913,33 +928,34 @@ pub(crate) fn fracture_glb(
         (_, Pattern::Auto) => (ext[thin] * 4.0 <= others).then_some(thin),
     };
     let mut rng = Rng::new(s.seed);
+    let grain = s.grain.unwrap_or_else(|| {
+        (0..3)
+            .max_by(|&a, &b| ext[a].total_cmp(&ext[b]))
+            .expect("three axes")
+    });
+    let mut child_sites = Vec::new();
+    let mut metric = DVec3::ONE;
     let (level1, children) = match s.style {
         Style::Brick => brick(&mesh, &material, s, &mut rng)?,
         Style::Glass => {
             let cells = radial(&mesh, s, thin);
             let f = fracture::cut(&mesh, &material, &cells, s.interior_scale)
                 .map_err(|e| format!("fracture: {e}"))?;
-            let ch = cells_children(&f, s, &mut rng, DVec3::ONE, 0)?;
+            let ch = cells_children(&f, s, &mut rng, metric, 0, &mut child_sites)?;
             (f, ch)
         }
         style => {
-            let (metric, relax) = match style {
-                Style::Concrete => (DVec3::ONE, 2),
+            let relax = match style {
+                Style::Concrete => 2,
                 Style::Wood => {
                     // Long cells along the grain: distance across it counts
                     // three times as much.
-                    let along = s.grain.unwrap_or_else(|| {
-                        (0..3)
-                            .max_by(|&a, &b| ext[a].total_cmp(&ext[b]))
-                            .expect("three axes")
-                    });
-                    let mut m = DVec3::ONE;
-                    m[along] = 1.0 / 3.0;
-                    (m, 0)
+                    metric[grain] = 1.0 / 3.0;
+                    0
                 }
-                _ => (DVec3::ONE, 0),
+                _ => 0,
             };
-            let seeds_1 = if s.sites.is_empty() {
+            let mut seeds_1 = if s.sites.is_empty() {
                 seeds(&mesh, s.chunks, &mut rng, slab, s.impact)
             } else {
                 s.sites.clone()
@@ -949,8 +965,15 @@ pub(crate) fn fracture_glb(
                     "fewer than 2 seeds fell inside the model: is it closed and facing out?".into(),
                 );
             }
-            let f = relaxed(&mesh, &material, seeds_1, metric, relax, s.interior_scale)?;
-            let ch = cells_children(&f, s, &mut rng, metric, relax)?;
+            let f = relaxed(
+                &mesh,
+                &material,
+                &mut seeds_1,
+                metric,
+                relax,
+                s.interior_scale,
+            )?;
+            let ch = cells_children(&f, s, &mut rng, metric, relax, &mut child_sites)?;
             (f, ch)
         }
     };
@@ -1007,7 +1030,10 @@ pub(crate) fn fracture_glb(
     // The interior's own maps, read beside the model, each a repeating
     // texture after the model's.
     let mut read = g.external_files();
-    if !maps.is_empty() {
+    let display = surface::relief(&level1, s, grain);
+    let inside = &mut materials_json[index[&INTERIOR]];
+    let grain_map = !display.is_empty() && s.interior.as_ref().is_none_or(untextured);
+    if !maps.is_empty() || grain_map {
         let sampler = json["samplers"].as_array().map_or(0, Vec::len);
         let mut samplers = json["samplers"].as_array().cloned().unwrap_or_default();
         samplers.push(serde_json::json!({ "wrapS": 10497, "wrapT": 10497 }));
@@ -1019,6 +1045,27 @@ pub(crate) fn fracture_glb(
             images.push(serde_json::json!({ "bufferView": view, "mimeType": mime(&bytes) }));
             textures.push(serde_json::json!({ "source": images.len() - 1, "sampler": sampler }));
             read.push((file.clone(), bytes));
+        }
+        if grain_map {
+            let tile = surface::tile(s.style)?;
+            let mut add = |pixels: &[u8]| {
+                textures.push(serde_json::json!({"source":images.len(),"sampler":sampler}));
+                images.push(
+                    serde_json::json!({"bufferView":bin.view(pixels),"mimeType":"image/png"}),
+                );
+                textures.len() - 1
+            };
+            if let Some([color, rough]) = &tile.mineral {
+                let pbr = &mut inside["pbrMetallicRoughness"];
+                pbr["baseColorTexture"] = serde_json::json!({"index":add(color)});
+                pbr["metallicRoughnessTexture"] = serde_json::json!({"index":add(rough)});
+            }
+            let normal = add(&tile.normal);
+            inside["normalTexture"] = serde_json::json!({"index":normal,"scale":s.relief});
+            if s.style == Style::Concrete {
+                inside["extras"]["ogMaterial"]["detailNormalTexture"] =
+                    serde_json::json!({"index":normal,"scale":0.38 * s.relief,"repeat":6.0});
+            }
         }
         json["images"] = images.into();
         json["textures"] = textures.into();
@@ -1046,9 +1093,13 @@ pub(crate) fn fracture_glb(
         nodes.push(n);
         (nodes.len() - 1) as u32
     };
+    let mut flat = Vec::new();
     for (i, p) in level1.pieces.iter().enumerate() {
+        if !display.is_empty() {
+            flat.push((nodes.len(), p));
+        }
         let node = place(
-            p,
+            display.get(i).unwrap_or(p),
             format!("chunk{i}"),
             true,
             &mut nodes,
@@ -1070,14 +1121,55 @@ pub(crate) fn fracture_glb(
             anchor_normal: anchor_normal.as_vec3(),
         });
     }
-    for (i, cs) in children.iter().enumerate() {
+    for (i, child) in children.iter().enumerate() {
+        let cs = &child.pieces;
         if cs.is_empty() {
             continue;
         }
         chunks[i].children = (chunks.len() as u32, cs.len() as u32);
+        // Recut only the display shell, using the final relaxed sites. A
+        // changed cell count cannot safely be paired to the physics chunks.
+        let inherited = display.get(i).and_then(|parent| {
+            let mats: Vec<_> = parent
+                .material
+                .iter()
+                .map(|m| m.unwrap_or(INTERIOR))
+                .collect();
+            let rough = fracture::voronoi(
+                &parent.mesh,
+                &mats,
+                &child_sites[i],
+                metric,
+                s.interior_scale,
+            )
+            .ok()?;
+            rough
+                .pieces
+                .iter()
+                .map(|p| p.cell)
+                .eq(cs.iter().map(|p| p.cell))
+                .then_some(rough)
+        });
+        let mut display = surface::relief(inherited.as_ref().unwrap_or(child), s, grain);
+        if let Some(rough) = inherited {
+            if display.is_empty() {
+                display = rough.pieces;
+            }
+            for (src, dst) in display.iter_mut().zip(cs) {
+                src.centroid = dst.centroid;
+                for m in &mut src.material {
+                    if *m == Some(INTERIOR) {
+                        *m = None;
+                    }
+                }
+            }
+        }
         for (k, c) in cs.iter().enumerate() {
+            if !display.is_empty() {
+                flat.push((nodes.len(), c));
+            }
             let node = place(
-                c,
+                display.get(k).unwrap_or(c),
                 format!("chunk{i}.{k}"),
                 true,
                 &mut nodes,
@@ -1148,6 +1240,22 @@ pub(crate) fn fracture_glb(
         .unwrap_or_default();
     if !used.iter().any(|e| e == "KHR_node_visibility") {
         used.push("KHR_node_visibility".into());
+    }
+    // Append levels after the real nodes so chunk IDs and scene roots do
+    // not change. Use the exact undisturbed cut when relief is subpixel.
+    if !flat.is_empty() && !used.iter().any(|e| e == "MSFT_lod") {
+        used.push("MSFT_lod".into());
+    }
+    for (node, p) in flat {
+        let far = place(
+            p,
+            format!("flat{node}"),
+            true,
+            &mut nodes,
+            &mut meshes,
+            &mut bin,
+        );
+        nodes[node]["extensions"]["MSFT_lod"] = serde_json::json!({"ids":[far]});
     }
     let mut out = serde_json::json!({
         "asset": { "version": "2.0", "generator": "og-cook fracture" },

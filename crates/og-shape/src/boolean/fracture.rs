@@ -23,6 +23,9 @@ use crate::generators::{Mesh, Placement};
 use glam::DVec3;
 use std::collections::BTreeMap;
 
+mod section;
+pub use section::resample;
+
 /// A cut face's tag in [`Piece::faces`]: the bounds of the cells (a cell
 /// face no neighbour shares).
 pub const BOUNDS: u32 = u32::MAX;
