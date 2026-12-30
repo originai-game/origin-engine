@@ -521,6 +521,7 @@ fn cook_locked(
         &mut sources,
         &known,
         options,
+        texture_cache,
         &mut early_errors,
     )?;
     laps.lap("contract");
@@ -856,6 +857,7 @@ fn authored(
         &mut consumed,
         texture_cache,
         threads,
+        options.progress,
         &rigs,
         &model_bindings,
     );
@@ -879,6 +881,7 @@ fn authored(
         &mut consumed,
         texture_cache,
         threads,
+        options.progress,
         &rigs,
         &model_bindings,
     );

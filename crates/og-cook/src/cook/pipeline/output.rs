@@ -76,80 +76,96 @@ pub(crate) fn execute(
     let running: Vec<Mutex<Option<(usize, Instant)>>> =
         (0..workers).map(|_| Mutex::new(None)).collect();
     let finished = std::sync::atomic::AtomicUsize::new(0);
-    // Every worker holds a sender; the last one to finish wakes the ticker.
-    let (alive, ended) = std::sync::mpsc::channel::<()>();
-    std::thread::scope(|scope| {
-        for worker in 0..workers {
-            let (next, results, plan, schemas, known, todo, prefab_texts) =
-                (&next, &results, plan, schemas, known, &todo, prefab_texts);
-            let left = &left;
-            let (running, finished, alive) = (&running, &finished, alive.clone());
-            scope.spawn(move || {
-                let _alive = alive;
-                loop {
-                    let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(&(i, cost)) = todo.get(k) else { break };
-                    let p = &plan[i];
-                    let lanes = lanes(
-                        threads,
-                        cost,
-                        left.load(std::sync::atomic::Ordering::Relaxed),
-                    );
-                    let t = Instant::now();
-                    *running[worker].lock().expect("no poisoning") = Some((i, t));
-                    let start = t.duration_since(started).as_secs_f64() * 1000.0;
-                    let r = action_cache::run(texture_cache, p, options, project_key, || {
-                        texture::with_encode_threads(lanes, workers, || {
-                            run(p, options, schemas, known, prefab_texts, budgets)
-                        })
-                    });
-                    left.fetch_sub(cost, std::sync::atomic::Ordering::Relaxed);
-                    let took = t.elapsed();
-                    let done = finished.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                    if options.progress && took >= SLOW {
-                        eprintln!(
-                            "og cook: {done}/{} {} took {:.1} s",
-                            todo.len(),
-                            p.id,
-                            took.as_secs_f64()
+    let begun = Instant::now();
+    let still = || {
+        let longest = running
+            .iter()
+            .filter_map(|r| *r.lock().expect("no poisoning"))
+            .min_by_key(|&(_, since)| since);
+        let longest = longest
+            .map(|(i, since)| {
+                format!(
+                    "; longest running: {} ({:.0} s)",
+                    plan[i].id,
+                    since.elapsed().as_secs_f64()
+                )
+            })
+            .unwrap_or_default();
+        Some(format!(
+            "{}/{} outputs cooked in {:.0} s{longest}",
+            finished.load(std::sync::atomic::Ordering::Relaxed),
+            todo.len(),
+            begun.elapsed().as_secs_f64()
+        ))
+    };
+    telling(options.progress, still, || {
+        std::thread::scope(|scope| {
+            for worker in 0..workers {
+                let (next, results, plan, schemas, known, todo, prefab_texts) =
+                    (&next, &results, plan, schemas, known, &todo, prefab_texts);
+                let left = &left;
+                let (running, finished) = (&running, &finished);
+                scope.spawn(move || {
+                    loop {
+                        let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(&(i, cost)) = todo.get(k) else { break };
+                        let p = &plan[i];
+                        let lanes = lanes(
+                            threads,
+                            cost,
+                            left.load(std::sync::atomic::Ordering::Relaxed),
                         );
+                        let t = Instant::now();
+                        *running[worker].lock().expect("no poisoning") = Some((i, t));
+                        let start = t.duration_since(started).as_secs_f64() * 1000.0;
+                        let r = action_cache::run(texture_cache, p, options, project_key, || {
+                            texture::with_encode_threads(lanes, workers, || {
+                                run(p, options, schemas, known, prefab_texts, budgets)
+                            })
+                        });
+                        left.fetch_sub(cost, std::sync::atomic::Ordering::Relaxed);
+                        let took = t.elapsed();
+                        let done = finished.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                        if options.progress && took >= SLOW {
+                            eprintln!(
+                                "og cook: {done}/{} {} took {:.1} s",
+                                todo.len(),
+                                p.id,
+                                took.as_secs_f64()
+                            );
+                        }
+                        *running[worker].lock().expect("no poisoning") = None;
+                        *results[i].lock().expect("no poisoning") =
+                            Some((r, took.as_secs_f64() * 1000.0, start, worker as u32));
                     }
-                    *running[worker].lock().expect("no poisoning") = None;
-                    *results[i].lock().expect("no poisoning") =
-                        Some((r, took.as_secs_f64() * 1000.0, start, worker as u32));
-                }
-            });
-        }
-        drop(alive);
-        if options.progress && !todo.is_empty() {
-            let (running, finished, total) = (&running, &finished, todo.len());
-            scope.spawn(move || {
-                let begun = Instant::now();
-                while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = ended.recv_timeout(TICK)
-                {
-                    let longest = running
-                        .iter()
-                        .filter_map(|r| *r.lock().expect("no poisoning"))
-                        .min_by_key(|&(_, since)| since);
-                    let longest = longest
-                        .map(|(i, since)| {
-                            format!(
-                                "; longest running: {} ({:.0} s)",
-                                plan[i].id,
-                                since.elapsed().as_secs_f64()
-                            )
-                        })
-                        .unwrap_or_default();
-                    eprintln!(
-                        "og cook: {}/{total} outputs cooked in {:.0} s{longest}",
-                        finished.load(std::sync::atomic::Ordering::Relaxed),
-                        begun.elapsed().as_secs_f64()
-                    );
-                }
-            });
-        }
+                });
+            }
+        })
     });
     results
+}
+
+/// Does `work`, saying on stderr every [`TICK`] what `still` finds going on.
+pub(crate) fn telling<R>(
+    progress: bool,
+    still: impl Fn() -> Option<String> + Send,
+    work: impl FnOnce() -> R,
+) -> R {
+    use std::sync::mpsc::RecvTimeoutError::Timeout;
+    if !progress {
+        return work();
+    }
+    std::thread::scope(|scope| {
+        let (_alive, ended) = std::sync::mpsc::channel::<()>();
+        scope.spawn(move || {
+            while let Err(Timeout) = ended.recv_timeout(TICK) {
+                if let Some(said) = still() {
+                    eprintln!("og cook: {said}");
+                }
+            }
+        });
+        work()
+    })
 }
 
 /// The plan and its results with the derived outputs and theirs
