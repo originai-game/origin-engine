@@ -410,13 +410,14 @@ impl ScatterRenderer {
         // The card stands for every part, including crowns wider than the trunk.
         let mut tops = vec![0.0f32; placing.len()];
         let mut radii = vec![0.0f32; placing.len()];
+        let mut boxes = vec![(Vec3::MAX, Vec3::MIN); placing.len()];
         for (d, &slot) in scene.world.scatters.iter().zip(&slots) {
             if let Some(g) = mesh(d.mesh.index()) {
-                let (radius, top) = g
-                    .bounds
-                    .map_or((1.0, 1.0), |(c, e)| (c.length() + e.length(), c.y + e.y));
-                tops[slot] = tops[slot].max(top);
-                radii[slot] = radii[slot].max(radius);
+                let (c, e) = g.bounds.unwrap_or((Vec3::ZERO, Vec3::ONE));
+                tops[slot] = tops[slot].max(c.y + e.y);
+                radii[slot] = radii[slot].max(c.length() + e.length());
+                let (lo, hi) = &mut boxes[slot];
+                (*lo, *hi) = (lo.min(c - e), hi.max(c + e));
             }
         }
         let has_other_views = !scene.world.water.is_empty()
@@ -479,6 +480,7 @@ impl ScatterRenderer {
                     d.mesh.index(),
                     writer,
                     mesh_r,
+                    boxes[slots[si]],
                     camera,
                     &vegetation,
                     focal,
@@ -856,6 +858,7 @@ impl ScatterRenderer {
                             }),
                             center,
                             radius,
+                            clumps: Arc::default(),
                             root_radius: radius,
                             used: self.frame,
                             under: Some(under),

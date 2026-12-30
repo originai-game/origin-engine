@@ -177,13 +177,13 @@ impl ScatterRenderer {
         }
     }
 
-    /// World bounding spheres of all shadow-casting scatter chunks and model
+    /// World bounds of all shadow-casting scatter chunks and model
     /// impostor batches, plus whether any crowd card batch casts shadows
     /// (unbounded in world space). Used by shadow cache overlay culling so
     /// static shadow faces outside all casting scatter/impostor bounds stay
     /// cached.
-    pub(crate) fn shadow_bounds(&self, all: &ScatterBatches) -> (Vec<(Vec3, f32)>, bool) {
-        let mut spheres = Vec::new();
+    pub(crate) fn shadow_bounds(&self, all: &ScatterBatches) -> (Vec<CasterBound>, bool) {
+        let mut bounds = Vec::new();
         for b in &all.scatters {
             // A still cover's shadow is kept (`still_shadow_parts`).
             if !b.cast_shadows || b.still_shadow {
@@ -193,20 +193,32 @@ impl ScatterRenderer {
                 if let Some(c) = self.chunks.get(k)
                     && c.buffer.is_some()
                 {
-                    spheres.push((c.center + b.at, c.radius + b.sway));
+                    bounds.push(CasterBound {
+                        center: c.center + b.at,
+                        radius: c.radius + b.sway,
+                        clumps: c.clumps.clone(),
+                        at: b.at,
+                        sway: b.sway,
+                    });
                 }
             }
         }
         for b in &all.impostors {
             if b.cast_shadows {
-                spheres.push((b.center, b.radius));
+                bounds.push(CasterBound {
+                    center: b.center,
+                    radius: b.radius,
+                    clumps: Arc::default(),
+                    at: Vec3::ZERO,
+                    sway: 0.0,
+                });
             }
         }
         let cards_cast = all
             .cards
             .iter()
             .any(|b| b.input.cast_shadows && b.group.is_some());
-        (spheres, cards_cast)
+        (bounds, cards_cast)
     }
 
     /// The still covers' chunks that cast (each its key's hash and world
@@ -492,7 +504,8 @@ impl ScatterRenderer {
             chunks.extend(b.chunks.iter().enumerate().filter_map(|(n, k)| {
                 let c = self.chunks.get(k)?;
                 let buffer = c.buffer.as_ref()?;
-                let shown = visible(c.center + b.at, c.radius + b.sway);
+                let shown = visible(c.center + b.at, c.radius + b.sway)
+                    && in_clumps(&c.clumps, b.at, b.sway, &visible);
                 Some((c, buffer, culled_of(b, n), shown))
             }));
             // The mesh, then its coarser levels: each draws its region of

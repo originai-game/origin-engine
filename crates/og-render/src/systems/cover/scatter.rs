@@ -789,6 +789,9 @@ impl std::hash::Hash for SharedKey {
     }
 }
 
+/// The centres and radii of [`Chunk::clumps`].
+type Clumps = Arc<[(Vec3, f32)]>;
+
 /// What a chunk was built from: its scatter's [`ScatterKey`] and the
 /// chunk's place.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -828,6 +831,9 @@ struct Chunk {
     placed: Option<Placed>,
     center: Vec3,
     radius: f32,
+    /// Spheres about its copies where they stand, for a view its own sphere
+    /// reaches (none for a chunk placed on the GPU: its own tells).
+    clumps: Clumps,
     root_radius: f32,
     used: u64,
     /// The level-0 tiles of its terrain under the ground it read, as the GPU
@@ -843,6 +849,34 @@ struct Chunk {
     /// it reads none) and the last known to be the same over it.
     shade: u64,
     shade_read: u64,
+}
+
+/// Casting copies as the shadow layers ask for them: one sphere about all,
+/// then the clumps in it.
+pub(crate) struct CasterBound {
+    pub center: Vec3,
+    pub radius: f32,
+    clumps: Clumps,
+    /// What the clumps' centres and radii lack.
+    at: Vec3,
+    sway: f32,
+}
+
+impl CasterBound {
+    pub(crate) fn reaches(&self, visible: impl Fn(Vec3, f32) -> bool) -> bool {
+        visible(self.center, self.radius) && in_clumps(&self.clumps, self.at, self.sway, visible)
+    }
+}
+
+/// Whether `visible` keeps any of `clumps` drawn about `at`, each `sway`
+/// wider; it does where there are none to ask.
+fn in_clumps(
+    clumps: &[(Vec3, f32)],
+    at: Vec3,
+    sway: f32,
+    visible: impl Fn(Vec3, f32) -> bool,
+) -> bool {
+    clumps.is_empty() || clumps.iter().any(|&(c, r)| visible(c + at, r + sway))
 }
 
 impl Chunk {
