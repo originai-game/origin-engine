@@ -120,22 +120,14 @@ fn noise_grad2(h: u32) -> vec2<f32> {
   }
 }
 
-// 12 unbiased cube-edge 3D gradients, matching og_core::noise::GRAD3.
+// 12 unbiased cube-edge 3D gradients, matching og_core::noise::GRAD3: 0 on
+// the axis its third of the table leaves out, 1 or -1 on the other two. Worked
+// out, not looked up: a branch at each of a cell's corners is most of the noise's cost.
 fn noise_grad3(h: u32) -> vec3<f32> {
-  switch (h % 12u) {
-    case 0u: { return vec3<f32>(1.0, 1.0, 0.0); }
-    case 1u: { return vec3<f32>(-1.0, 1.0, 0.0); }
-    case 2u: { return vec3<f32>(1.0, -1.0, 0.0); }
-    case 3u: { return vec3<f32>(-1.0, -1.0, 0.0); }
-    case 4u: { return vec3<f32>(1.0, 0.0, 1.0); }
-    case 5u: { return vec3<f32>(-1.0, 0.0, 1.0); }
-    case 6u: { return vec3<f32>(1.0, 0.0, -1.0); }
-    case 7u: { return vec3<f32>(-1.0, 0.0, -1.0); }
-    case 8u: { return vec3<f32>(0.0, 1.0, 1.0); }
-    case 9u: { return vec3<f32>(0.0, -1.0, 1.0); }
-    case 10u: { return vec3<f32>(0.0, 1.0, -1.0); }
-    default: { return vec3<f32>(0.0, -1.0, -1.0); }
-  }
+  let k = h % 12u;
+  let a = 1.0 - 2.0 * f32(k & 1u);
+  let b = 1.0 - 2.0 * f32((k >> 1u) & 1u);
+  return select(select(vec3<f32>(0.0, a, b), vec3<f32>(a, 0.0, b), k < 8u), vec3<f32>(a, b, 0.0), k < 4u);
 }
 
 // C2 quintic 2D gradient noise in [-1, 1], with optional integer periods (0 = none).
