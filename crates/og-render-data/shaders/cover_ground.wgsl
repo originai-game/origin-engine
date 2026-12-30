@@ -117,7 +117,9 @@ fn cover_texel(raster: u32, c: u32, r: u32) -> u32 {
       }
     }
     if (hole) {
-      return select(0u, 255u, terrain_hole_from(resident_from(cover_lod, vec2<f32>(p - h) + 0.5)));
+      let s = vec2<f32>(p - h) + 0.5;
+      let cut = terrain_hole_from(resident_from(cover_lod, s));
+      return select(0u, 255u, cut && !laid_over_cut(laid_at(s)));
     }
     return cover_ground_control(raster - 2u, p - select(0u, h, terrain.ring.z > 0u));
   }

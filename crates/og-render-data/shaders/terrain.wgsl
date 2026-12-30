@@ -301,21 +301,39 @@ fn laid_sample(p: vec2<u32>) -> vec2<f32> {
   return vec2<f32>(heights[at], heights[at + 1u]);
 }
 
-// The height of the ground at field coordinates `s`, where the field's is
-// `field`: what stands on it stands on what is laid over it.
-fn laid_height(s: vec2<f32>, field: f32) -> f32 {
-  if (terrain.ring.w == 0u) { return field; }
+// The ground laid over the field at field coordinates `s`: how high it lies and
+// how far in from its edge that is (m); both -1e9 where none is near.
+fn laid_at(s: vec2<f32>) -> vec2<f32> {
+  if (terrain.ring.w == 0u) { return vec2<f32>(-1e9); }
   let i = clamp(floor(s), vec2<f32>(0.0), terrain.extent.zw - 2.0);
   let f = clamp(s - i, vec2<f32>(0.0), vec2<f32>(1.0));
   var at = vec2<f32>(0.0);
   for (var j = 0u; j < 4u; j++) {
     let c = vec2<u32>(j & 1u, j >> 1u);
     let v = laid_sample(vec2<u32>(i) + c);
-    if (v.x < -1e8) { return field; }
+    if (v.x < -1e8) { return vec2<f32>(-1e9); }
     let w = select(1.0 - f, f, c == vec2<u32>(1u));
     at += w.x * w.y * v;
   }
-  return select(field, max(field, at.x), at.y > 0.0);
+  return at;
+}
+
+// Whether ground laid over a cut in the field, `at` (`laid_at`), is there. It is
+// all the ground there is, and goes on a little past its edge: a strip a cell
+// wide has every sample on its edge.
+fn laid_over_cut(at: vec2<f32>) -> bool { return at.y > -0.3 * terrain_cell().x; }
+
+// The height of the ground at field coordinates `s`, where the field's is
+// `field`: what stands on it stands on what is laid over it.
+fn laid_height(s: vec2<f32>, field: f32) -> f32 {
+  let at = laid_at(s);
+  return select(field, max(field, at.x), at.y > 0.0 || (laid_over_cut(at) && terrain_hole(s)));
+}
+
+// Whether there is no ground at field coordinates `s`: the field is cut out,
+// and nothing is laid over it.
+fn terrain_gone(s: vec2<f32>) -> bool {
+  return terrain_hole(s) && !laid_over_cut(laid_at(s));
 }
 
 // The height at `s` of what blades stand on.

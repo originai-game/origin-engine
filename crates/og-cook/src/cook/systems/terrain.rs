@@ -134,6 +134,66 @@ impl Prepared {
     }
 }
 
+/// The outputs of the terrain `d` generates beside its own: `#spots` where it
+/// has caves.
+pub(crate) fn outputs(
+    d: Option<&og_api::wire::TerrainDesc>,
+) -> std::collections::BTreeMap<String, String> {
+    let caves = d.is_some_and(|d| {
+        (d.stages.iter()).any(|s| matches!(s, og_api::wire::TerrainStage::Caves(_)))
+    });
+    let spots = caves.then(|| ("spots".into(), super::table::TABLE.name.into()));
+    spots.into_iter().collect()
+}
+
+/// The table of og.Spot of the terrain `id`'s caves ([`outputs`]).
+pub(crate) fn spots(
+    root: &std::path::Path,
+    id: &str,
+    p: &Prepared,
+) -> Result<Option<Source>, String> {
+    if outputs(p.doc.generate.as_ref()).is_empty() {
+        return Ok(None);
+    }
+    let mut lights = 0;
+    let mut rooms = 0;
+    let rows: Vec<_> = (p.surface()?.spots.iter())
+        .map(|&[cave, kind, x, y, z, yaw]| {
+            let cave = cave as u32 + 1;
+            let (kind, name) = match kind as u32 {
+                0 => {
+                    (lights, rooms) = (0, 0);
+                    ("entrance", format!("cave{cave}-entrance"))
+                }
+                1 => {
+                    rooms += 1;
+                    ("spawn", format!("cave{cave}-room{rooms}"))
+                }
+                2 => ("treasure", format!("cave{cave}-treasure")),
+                _ => {
+                    lights += 1;
+                    ("light", format!("cave{cave}-light{lights}"))
+                }
+            };
+            serde_json::json!({"id": name, "values": {
+                "kind": kind, "position": [x, y, z], "yaw": yaw,
+                "sheltered": kind != "entrance",
+            }})
+        })
+        .collect();
+    let file = serde_json::json!({"$ogFile": super::table::TABLE.name, "value": {
+        "record": "og.Spot", "rows": rows,
+    }});
+    let data = crate::cook::generator::value::Data::from_json(&file)?;
+    let bytes = data.as_bytes().to_vec();
+    Ok(Some(Source::made(
+        root,
+        format!("{id}#spots"),
+        &super::table::TABLE,
+        bytes,
+    )))
+}
+
 pub(crate) type Terrains = std::collections::BTreeMap<String, Prepared>;
 
 pub(crate) fn get<'a>(s: &'a Source, id: &str) -> Result<&'a Prepared, String> {
@@ -576,6 +636,9 @@ pub(crate) struct Field {
     /// Its cliffs stages that built nothing
     /// ([`og_worldgen::terrain::Generated::faceless`]).
     pub faceless: Vec<[u32; 3]>,
+    /// Its caves' spots, about its centre: which cave, the
+    /// [`og_worldgen::caves::Kind`], x, y, z and yaw.
+    pub spots: Vec<[f32; 6]>,
     /// Its water stage's rivers and lakes, about the terrain's centre.
     pub water: Option<Water>,
     /// Its cliffs stages' faces, about the terrain's centre.
@@ -1075,6 +1138,14 @@ impl Field {
                     [0, 4, 8].map(|k| u32::from_le_bytes([b[k], b[k + 1], b[k + 2], b[k + 3]]))
                 })
                 .collect(),
+            spots: (blob.raw_opt("spots").unwrap_or_default())
+                .as_chunks::<24>()
+                .0
+                .iter()
+                .map(|b| {
+                    std::array::from_fn(|k| f32::from_le_bytes([0, 1, 2, 3].map(|i| b[4 * k + i])))
+                })
+                .collect(),
             tight: (blob.raw_opt("tight").unwrap_or_default())
                 .as_chunks::<12>()
                 .0
@@ -1145,6 +1216,10 @@ impl Field {
         if !self.faceless.is_empty() {
             let bytes = self.faceless.iter().flatten().flat_map(|v| v.to_le_bytes());
             blob.raw("faceless", bytes.collect::<Vec<u8>>(), 16);
+        }
+        if !self.spots.is_empty() {
+            let bytes = self.spots.iter().flatten().flat_map(|v| v.to_le_bytes());
+            blob.raw("spots", bytes.collect::<Vec<u8>>(), 16);
         }
         if let Some(w) = &self.water {
             w.write(&mut blob);
@@ -1366,6 +1441,14 @@ pub(crate) fn field(
             generated: Some((d.sea, made.river_length)),
             settled,
             faceless: made.faceless,
+            spots: (made.spots.iter().enumerate())
+                .flat_map(|(cave, spots)| {
+                    spots.iter().map(move |s| {
+                        let (x, z) = (s.at.x - 0.5 * size[0], s.at.z - 0.5 * size[1]);
+                        [cave as f32, s.kind as u32 as f32, x, s.at.y, z, s.yaw]
+                    })
+                })
+                .collect(),
             tight: made.roads.iter().flat_map(|r| r.tight.clone()).collect(),
             water: made.water.as_ref().map(|w| Water::of(w, size)),
             cliffs: Cliffs::of(d, &made.cliffs)?,
@@ -1437,6 +1520,7 @@ pub(crate) fn field(
         settled: None,
         tight: Vec::new(),
         faceless: Vec::new(),
+        spots: Vec::new(),
         water: None,
         cliffs: Cliffs::default(),
         shore: None,

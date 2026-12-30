@@ -88,7 +88,7 @@ fn reach(blend: f32) -> f64 {
 
 /// How a volume combines with the ground.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Op {
+pub(crate) enum Op {
     Carve,
     Add,
 }
@@ -453,13 +453,13 @@ impl Density {
         Some((first, last))
     }
 
-    fn combine(
+    pub(crate) fn combine(
         &mut self,
         lo: [f64; 3],
         hi: [f64; 3],
         op: Op,
         blend: f64,
-        sdf: impl Fn([f64; 3]) -> f64,
+        sdf: impl Fn([f64; 3]) -> f64 + Sync,
     ) {
         let (Some((i0, i1)), Some((j0, j1)), Some((k0, k1))) = (
             self.span(self.columns(), |i| self.along(0, i), lo[0], hi[0]),
@@ -468,20 +468,25 @@ impl Density {
         ) else {
             return;
         };
-        for j in j0..=j1 {
+        // A row of columns to a lane: no voxel reads another.
+        let (columns, layers) = (self.columns(), self.layers as usize);
+        let mut value = std::mem::take(&mut self.value);
+        let mut rows: Vec<&mut [f32]> = value.chunks_mut(columns * layers).collect();
+        og_lanes::for_each_indexed(og_lanes::Site::Worldgen, &mut rows[j0..=j1], 1, |n, row| {
             for i in i0..=i1 {
                 for k in k0..=k1 {
-                    let at = self.index(i, j, k);
-                    let s = f64::from(self.value[at]);
-                    let v = sdf(self.position(i, j, k));
+                    let at = i * layers + k;
+                    let s = f64::from(row[at]);
+                    let v = sdf(self.position(i, j0 + n, k));
                     let out = match op {
                         Op::Carve => -smin(-s, v, blend),
                         Op::Add => smin(s, v, blend),
                     };
-                    self.value[at] = out as f32;
+                    row[at] = out as f32;
                 }
             }
-        }
+        });
+        self.value = value;
     }
 }
 

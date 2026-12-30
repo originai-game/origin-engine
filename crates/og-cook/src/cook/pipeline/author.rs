@@ -641,11 +641,12 @@ pub(crate) fn sources(
             }
             "terrain" => {
                 let input: source_schemas::procedural::terrain::TerrainInput = source.input()?;
+                let derived = terrain::outputs(input.generate.as_ref().map(|d| &d.0));
                 terrains.insert(
                     entry.id.clone(),
                     (input, content.source().clone(), entry.file.clone()),
                 );
-                Ok(BTreeMap::new())
+                Ok(derived)
             }
             "video" => {
                 let decl = video::declaration(source.input()?)?;
@@ -743,6 +744,9 @@ pub(crate) fn sources(
     field::bind(sources, fields);
     let mut prepared = terrain::Terrains::new();
     for (id, (input, captured, file)) in terrains {
+        if !terrain::outputs(input.generate.as_ref().map(|d| &d.0)).is_empty() {
+            table_sources.insert(format!("{id}#spots"), captured.clone());
+        }
         let source = sources
             .iter()
             .find(|s| s.rel == id)
@@ -781,6 +785,7 @@ pub(crate) fn sources(
                 .find(|s| &s.rel == id)
                 .expect("checked terrain source"),
         );
+        sources.extend(terrain::spots(root, id, p).map_err(CookError)?);
     }
     let mut district_outputs: BTreeMap<_, BTreeMap<_, _>> = BTreeMap::new();
     for source in sources.iter() {

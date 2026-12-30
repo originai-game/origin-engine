@@ -24,6 +24,7 @@ impl Recipe {
         wanted.extend(out.plots.iter().map(|p| p.0));
         wanted.extend(out.water.iter().flatten());
         wanted.extend(out.cliffs.iter().flat_map(|c| c.0));
+        wanted.extend(out.caves.iter().flatten());
         wanted.extend(&out.found);
         wanted.extend(out.shore);
         wanted.extend(out.scree);
@@ -166,6 +167,16 @@ impl Recipe {
                     }),
             );
         }
+        let mut spots = Vec::new();
+        for _ in &out.caves {
+            let mut table = || match layers.next() {
+                Some(Layer::Table(t)) => Ok(t),
+                _ => Err("a cave's tables are missing"),
+            };
+            let (meshes, of) = crate::caves::decode([table()?, table()?, table()?, table()?]);
+            cliffs.extend(meshes);
+            spots.push(of);
+        }
         let mut found = Vec::new();
         for _ in &out.found {
             let Some(Layer::F32(f)) = layers.next() else {
@@ -241,6 +252,7 @@ impl Recipe {
             water,
             cliffs,
             faceless,
+            spots,
             found,
             holes,
             shore,
