@@ -55,6 +55,7 @@ const PAINT: &str = "fn paint(p: vec3f, n: vec3f) -> Paint";
 const OVER: &str = "fn paint(p: vec3f, n: vec3f, under: Layer) -> Layer";
 const OVER_TWO: &str = "fn paint(p: vec3f, n: vec3f, under: Layer, beneath: Layer) -> Layer";
 const TEXTURE: &str = "fn texture_at(p: vec3f) -> vec3f";
+const TEXELS: &str = "fn texels_at(p: vec3f) -> f32";
 
 struct Functions {
     shape: Program,
@@ -64,6 +65,8 @@ struct Functions {
     /// Whether `over` takes a second material's too.
     two: bool,
     texture: Option<Program>,
+    /// How fine its maps are, place by place.
+    texels: Option<Program>,
 }
 
 impl Functions {
@@ -118,6 +121,10 @@ impl Functions {
             texture: source
                 .takes("texture_at")
                 .map(|_| of("texture_at", TEXTURE, &["vec3f"], "vec3f"))
+                .transpose()?,
+            texels: source
+                .takes("texels_at")
+                .map(|_| of("texels_at", TEXELS, &["vec3f"], "f32"))
                 .transpose()?,
         })
     }
@@ -195,6 +202,15 @@ impl Field<'_> {
 
     /// Which way it grows at each point, and how fast, over `step` metres.
     fn slope(&self, points: &[Vec3], step: f64) -> Result<Vec<Vec3>, String> {
+        self.slope_by(points, |_| step)
+    }
+
+    /// The same, over a step of each point's own.
+    fn slope_by(
+        &self,
+        points: &[Vec3],
+        step: impl Fn(usize) -> f64 + Sync,
+    ) -> Result<Vec<Vec3>, String> {
         // A tetrahedron's corners: four samples for three axes, unbiased.
         const K: [Vec3; 4] = [
             Vec3::new(1.0, -1.0, -1.0),
@@ -202,10 +218,10 @@ impl Field<'_> {
             Vec3::new(-1.0, 1.0, -1.0),
             Vec3::new(1.0, 1.0, 1.0),
         ];
-        let h = step as f32;
-        let v = self.through(points.len() * 4, |i| points[i / 4] + K[i % 4] * h)?;
-        Ok((v.as_chunks::<4>().0.iter())
-            .map(|v| (0..4).map(|k| K[k] * v[k]).sum::<Vec3>() / (4.0 * h))
+        let h = |i: usize| step(i) as f32;
+        let v = self.through(points.len() * 4, |i| points[i / 4] + K[i % 4] * h(i / 4))?;
+        Ok((v.as_chunks::<4>().0.iter().enumerate())
+            .map(|(i, v)| (0..4).map(|k| K[k] * v[k]).sum::<Vec3>() / (4.0 * h(i)))
             .collect())
     }
 }
@@ -245,6 +261,9 @@ pub(crate) fn make(d: &SdfGeometry, detail: f64, under: Option<&[Under]>) -> Res
         return Err(
             "a `paint` that takes the material's Layer needs `texels`, the maps it makes".into(),
         );
+    }
+    if functions.texels.is_some() && texels == 0 {
+        return Err(format!("`{TEXELS}` shares out `texels`: say how many"));
     }
     if functions.two != d.beneath.is_some() {
         return Err(format!(
@@ -851,6 +870,46 @@ fn texture_at(p: vec3f) -> vec3f { return turn_y(p + vec3f(0.13, 0.05, 0.31), 1.
             let e = make(&d(paint, beneath), 1.0, Some(&both)).err().unwrap();
             assert!(e.contains("beneath"), "{e}");
         }
+    }
+
+    /// `texels_at` gives a part fewer texels, and the rest what they leave.
+    #[test]
+    fn shares_out_the_texels() {
+        let d = |share: &str| SdfGeometry {
+            code: format!(
+                "fn shape(p: vec3f) -> f32 {{ return sd_box(p, vec3f(0.6, 0.4, 0.5), 0.0); }}\n{share}"
+            ),
+            min: [-0.7; 3],
+            max: [0.7; 3],
+            cell: Some(0.05),
+            error: None,
+            texels: Some(512),
+            beneath: None,
+            uv_repeat: None,
+        };
+        let under = Under::of(None, &[], Vec2::ONE, &|_| Err("no map".into())).unwrap();
+        let made = |share: &str| make(&d(share), 1.0, Some(std::slice::from_ref(&under)));
+        // Texels along a metre, above the middle and below it.
+        let fine = |mesh: &Mesh| {
+            let mut sums = [[0f32; 2]; 2];
+            for t in mesh.indices.as_chunks::<3>().0 {
+                let p = t.map(|i| Vec3::from(mesh.positions[i as usize]));
+                let uv = t.map(|i| Vec2::from(mesh.uvs[i as usize]) * 512.0);
+                let low = usize::from(p[0].y + p[1].y + p[2].y < 0.0);
+                sums[low][0] += (uv[1] - uv[0]).perp_dot(uv[2] - uv[0]).abs();
+                sums[low][1] += (p[1] - p[0]).cross(p[2] - p[0]).length();
+            }
+            sums.map(|[texels, area]| (texels / area).sqrt())
+        };
+        let even = fine(&made("").unwrap().mesh);
+        let code = "fn texels_at(p: vec3f) -> f32 { return select(0.25, 1.0, p.y > 0.0); }";
+        let [high, low] = fine(&made(code).unwrap().mesh);
+        assert!((high / low - 4.0).abs() < 0.2, "{high} and {low}");
+        assert!(high > even[0] * 1.15, "{high}, {} without", even[0]);
+        let e = made("fn texels_at(p: vec3f) -> f32 { return p.y; }")
+            .err()
+            .unwrap();
+        assert!(e.contains("texels_at"), "{e}");
     }
 
     fn texture_image(

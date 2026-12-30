@@ -149,7 +149,8 @@ pub struct SdfGeometry {
     /// The side of the colour, normal and finish maps made from the functions, finer than any triangle: 256 to 4096.
     /// For one thing seen close: it takes maps of its own, 16 MB of video memory at 2048 and four times that at 4096.
     /// Its material's maps, a `surface` or images each `tile` metres, lie in them at their real size, and `paint` works
-    /// on them. Leave it out for what stands about in numbers or variants, which then share one tiled material: `paint`
+    /// on them. `fn texels_at(p: vec3f) -> f32` in the code shares them out: 1 what is looked at, 0.5, 0.25 or 0.125 as
+    /// fine for an inside or an underside, and the rest is sharper for it. Leave it out for what stands about in numbers or variants, which then share one tiled material: `paint`
     /// colours the vertices, as densely as its colours change, and tints it.
     #[schemars(range(min = 0, max = 4096), extend("x-og-unit" = "px"))]
     pub texels: Option<u32>,

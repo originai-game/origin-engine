@@ -15,6 +15,8 @@ const PADDING: u32 = 4;
 /// Directions a texel looks for what shades it, and steps along each.
 const LOOKS: usize = 8;
 const STEPS: [f32; 3] = [0.15, 0.45, 1.0];
+/// How many times `texels_at` may halve the maps' fineness.
+const HALVINGS: usize = 3;
 /// Texels painted over a material at once: what one holds is not small.
 const AT_ONCE: usize = 1 << 18;
 
@@ -33,35 +35,68 @@ pub(super) fn paint(
             smooth[i as usize] += *f;
         }
     }
-    let atlas = og_bake::unwrap_with_options(
-        &[og_bake::UnwrapMesh {
-            positions: points.iter().map(|p| p.to_array()).collect(),
-            normals: smooth
-                .iter()
-                .map(|n| n.normalize_or(Vec3::Y).to_array())
+    // What is to be half as fine is unwrapped at half its size.
+    let halved = halved(functions.texels.as_ref(), &points, &triangles)?;
+    let mut parts: Vec<(usize, Vec<u32>, og_bake::UnwrapMesh)> = Vec::new();
+    for level in 0..=HALVINGS {
+        let of = || (triangles.iter().zip(&halved)).filter(|(_, h)| **h == level);
+        let mut place = vec![u32::MAX; points.len()];
+        of().for_each(|(t, _)| t.iter().for_each(|&i| place[i as usize] = 0));
+        let from: Vec<u32> = (0..points.len() as u32)
+            .filter(|&i| place[i as usize] == 0)
+            .collect();
+        for (to, &i) in from.iter().enumerate() {
+            place[i as usize] = to as u32;
+        }
+        if from.is_empty() {
+            continue;
+        }
+        let size = 0.5f32.powi(level as i32);
+        let mesh = og_bake::UnwrapMesh {
+            positions: (from.iter())
+                .map(|&i| (points[i as usize] * size).to_array())
                 .collect(),
-            indices: triangles.as_flattened().to_vec(),
-        }],
+            normals: (from.iter())
+                .map(|&i| smooth[i as usize].normalize_or(Vec3::Y).to_array())
+                .collect(),
+            indices: of()
+                .flat_map(|(t, _)| t.map(|i| place[i as usize]))
+                .collect(),
+        };
+        parts.push((level, from, mesh));
+    }
+    let (levels, meshes): (Vec<_>, Vec<_>) =
+        parts.into_iter().map(|(l, from, m)| ((l, from), m)).unzip();
+    let atlas = og_bake::unwrap_with_options(
+        &meshes,
         &og_bake::UnwrapSettings {
             max_size: side,
             padding: PADDING,
             ..Default::default()
         },
     )?;
-    let charted = &atlas.meshes[0];
     let scale = Vec2::new(atlas.width as f32, atlas.height as f32);
-    let mut vertices: Vec<og_render_data::Vertex> = (charted.vertices.iter())
-        .map(|v| og_render_data::Vertex {
-            position: points[v.xref as usize].to_array(),
-            normal: smooth[v.xref as usize].normalize_or(Vec3::Y).to_array(),
-            uv: (Vec2::from(v.uv) / scale).to_array(),
-            ..Default::default()
-        })
-        .collect();
     let mut data = og_render_data::MeshData {
-        vertices: std::mem::take(&mut vertices),
-        indices: charted.indices.clone(),
+        vertices: Vec::new(),
+        indices: Vec::new(),
     };
+    // Per triangle, how often it is halved.
+    let mut level: Vec<usize> = Vec::new();
+    for (charted, (l, from)) in atlas.meshes.iter().zip(&levels) {
+        let first = data.vertices.len() as u32;
+        data.vertices.extend(charted.vertices.iter().map(|v| {
+            let i = from[v.xref as usize] as usize;
+            og_render_data::Vertex {
+                position: points[i].to_array(),
+                normal: smooth[i].normalize_or(Vec3::Y).to_array(),
+                uv: (Vec2::from(v.uv) / scale).to_array(),
+                ..Default::default()
+            }
+        }));
+        data.indices
+            .extend(charted.indices.iter().map(|i| first + i));
+        level.resize(data.indices.len() / 3, *l);
+    }
     data.generate_tangents();
 
     // Each texel's triangle and place in it. Its rows run from the bottom,
@@ -95,20 +130,29 @@ pub(super) fn paint(
         .collect();
     // From the mesh onto the surface itself, along the mesh's normal where
     // the slope does not lead there.
-    let texel = {
-        let area: f64 = face.iter().map(|f| f64::from(f.length()) * 0.5).sum();
-        (area / filled.len().max(1) as f64).sqrt()
-    };
-    let step = (texel * 0.5).clamp(cell * 0.01, cell * 0.5);
+    let texel: Vec<f64> = (0..=HALVINGS)
+        .map(|l| {
+            let area: f64 = (face.iter().zip(&halved))
+                .filter(|(_, h)| **h == l)
+                .map(|(f, _)| f64::from(f.length()) * 0.5)
+                .sum();
+            let count = (filled.iter())
+                .filter(|&&k| level[owner[k] as usize] == l)
+                .count();
+            (area / count.max(1) as f64).sqrt()
+        })
+        .collect();
+    let of = |i: usize| level[owner[filled[i]] as usize];
+    let step = |i: usize| (texel[of(i)] * 0.5).clamp(cell * 0.01, cell * 0.5);
     // Two steps: by the slope at the mesh, then by what that left.
-    let g = field.slope(&place, step)?;
+    let g = field.slope_by(&place, step)?;
     for _ in 0..2 {
         let f = field.at(&place)?;
         for ((p, f), g) in place.iter_mut().zip(f).zip(&g) {
             *p -= (g * (f / g.length_squared().max(0.05))).clamp_length_max(cell as f32 * 0.5);
         }
     }
-    let normal: Vec<Vec3> = (field.slope(&place, step)?.iter().zip(&flat))
+    let normal: Vec<Vec3> = (field.slope_by(&place, step)?.iter().zip(&flat))
         .map(|(g, &f)| {
             let n = g.normalize_or(f);
             // A face the mesh turns from is another sheet's.
@@ -147,12 +191,21 @@ pub(super) fn paint(
     };
     let byte = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
     if let Some(over) = &functions.over {
-        let under: Vec<Under> = under.iter().map(|u| u.shrunk(texel)).collect();
+        let alpha = under[0].alpha;
+        // None for a fineness nothing has.
+        let under: Vec<Vec<Under>> = (texel.iter())
+            .map(|&t| {
+                (under.iter().filter(|_| t > 0.0))
+                    .map(|u| u.shrunk(t))
+                    .collect()
+            })
+            .collect();
         for from in (0..filled.len()).step_by(AT_ONCE) {
             let count = AT_ONCE.min(filled.len() - from);
             let reads = under::reads(functions.texture.as_ref(), &place[from..from + count])?;
-            let given =
-                |m: usize, i: usize| under[m].at(&reads[i], normal[from + i], flat[from + i]);
+            let given = |m: usize, i: usize| {
+                under[of(from + i)][m].at(&reads[i], normal[from + i], flat[from + i])
+            };
             let at = |i: usize| (place[from + i], normal[from + i]);
             let layers = if functions.two {
                 layered::<{ 6 + 2 * LAYER }>(over, count, at, |m, i| given(m, i).0)
@@ -171,7 +224,7 @@ pub(super) fn paint(
                 for a in 0..3 {
                     maps.color[to + a] = linear_to_srgb8(l[a]);
                 }
-                if under[0].alpha {
+                if alpha {
                     maps.color[to + 3] = byte(given(0, i).1);
                 }
                 maps.orm[to] = byte(occlusion[at] * l[8].clamp(0.0, 1.0));
@@ -211,6 +264,35 @@ pub(super) fn paint(
         },
         maps: Some(maps),
     })
+}
+
+/// How often `texels_at` halves each triangle's texels.
+fn halved(
+    texels: Option<&Program>,
+    points: &[Vec3],
+    triangles: &[[u32; 3]],
+) -> Result<Vec<usize>, String> {
+    let Some(f) = texels else {
+        return Ok(vec![0; triangles.len()]);
+    };
+    let middle = |t: usize| {
+        triangles[t]
+            .map(|i| points[i as usize])
+            .iter()
+            .sum::<Vec3>()
+            / 3.0
+    };
+    let share = spread::<3, 1>(f, triangles.len(), |t| middle(t).to_array())
+        .map_err(|e| format!("`texels_at`: {e}"))?;
+    (share.iter().enumerate())
+        .map(|(t, [s])| {
+            if !(*s > 0.0 && *s <= 1.0) {
+                let p = middle(t);
+                return Err(format!("`texels_at` is {s} at {p}: above 0, to 1"));
+            }
+            Ok((-s.log2()).round().min(HALVINGS as f32) as usize)
+        })
+        .collect()
 }
 
 /// `over` at `count` places and normals, each with the layers it takes there.
