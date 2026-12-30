@@ -146,6 +146,37 @@ impl Patch {
     }
 }
 
+/// The room something hung takes up.
+struct Bulk {
+    kind: &'static str,
+    middle: DVec3,
+    yaw: f64,
+    half: DVec3,
+}
+
+impl Bulk {
+    fn cuts(&self, o: &Bulk) -> bool {
+        // A pipe hangs from its gutter's outlet.
+        if [self.kind, o.kind]
+            .iter()
+            .all(|k| ["gutter", "downpipe"].contains(k))
+            && self.kind != o.kind
+        {
+            return false;
+        }
+        /// What may touch.
+        const HAIR: f64 = 0.01;
+        let d = o.middle - self.middle;
+        let reach = |b: &Bulk, axis: DVec3| {
+            along(b.yaw).dot(axis).abs() * b.half.x + out(b.yaw).dot(axis).abs() * b.half.z
+        };
+        d.y.abs() < self.half.y + o.half.y - HAIR
+            && [along(self.yaw), out(self.yaw), along(o.yaw), out(o.yaw)]
+                .into_iter()
+                .all(|a| d.dot(a).abs() < reach(self, a) + reach(o, a) - HAIR)
+    }
+}
+
 fn out(yaw: f64) -> DVec3 {
     DQuat::from_rotation_y(yaw) * DVec3::Z
 }
@@ -172,6 +203,8 @@ pub(super) struct Fitter<'a> {
     /// What covers the walls of the building at hand, and of all before it.
     taken: Vec<Patch>,
     ties: Vec<Patch>,
+    /// All that hangs.
+    bulks: Vec<Bulk>,
     sides: Vec<Side>,
     /// The last building's street, make and seed.
     last: Option<(usize, usize, u32)>,
@@ -191,6 +224,7 @@ impl<'a> Fitter<'a> {
             hung: BTreeMap::new(),
             taken: Vec::new(),
             ties: Vec::new(),
+            bulks: Vec::new(),
             sides: Vec::new(),
             last: None,
             seed: 0,
@@ -265,14 +299,26 @@ impl<'a> Fitter<'a> {
         (spots.iter().find(|s| s.name == name)).map_or(DVec3::ZERO, |s| s.position * model.stretch)
     }
 
-    /// Hangs `model` with its origin at `at`.
-    fn hang(&mut self, cell: (i64, i64), model: &Model, at: DVec3, yaw: f64) {
+    /// Hangs `model` with its origin at `at`, unless it would cut through what
+    /// hangs already, on a wall beside it too.
+    fn hang(&mut self, cell: (i64, i64), model: &Model, at: DVec3, yaw: f64) -> bool {
+        let bulk = Bulk {
+            kind: self.models[model.index].kind,
+            middle: at + DVec3::Y * (model.size.y / 2.0),
+            yaw,
+            half: model.size / 2.0,
+        };
+        if self.bulks.iter().any(|b| b.cuts(&bulk)) {
+            return false;
+        }
+        self.bulks.push(bulk);
         let hung = self.hung.entry(cell).or_default();
         let copy = (model.index, at, yaw, model.stretch);
         hung.copies.push(copy);
         if !self.models[model.index].made.lamps.is_empty() {
             hung.lamps.push(copy);
         }
+        true
     }
 
     /// The entities that draw and light what hangs in a cell whose middle is
@@ -607,7 +653,9 @@ impl<'a> Fitter<'a> {
         let at = mid.with_y(eave.height + eave.depth - size.y - 0.01)
             + n * (eave.out + size.z / 2.0 + 0.003);
         let outlet = self.spot(&gutter, "outlet");
-        self.hang(cell, &gutter, at, w.yaw);
+        if !self.hang(cell, &gutter, at, w.yaw) {
+            return Ok(());
+        }
 
         let head = at + e * outlet.x + DVec3::Y * outlet.y;
         let foot = ground(DVec2::new(head.x, head.z));
@@ -684,8 +732,9 @@ impl<'a> Fitter<'a> {
                     if clear {
                         let at = (start + n * (gap / 2.0)).with_y(high - size.y);
                         let yaw = a.wall.yaw - std::f64::consts::FRAC_PI_2;
-                        self.hang(a.cell, &line, at, yaw);
-                        break;
+                        if self.hang(a.cell, &line, at, yaw) {
+                            break;
+                        }
                     }
                 }
                 break;
