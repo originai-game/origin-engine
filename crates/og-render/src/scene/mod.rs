@@ -85,6 +85,9 @@ pub struct RenderScene {
     textures: Vec<Texture>,
     /// Per texture: how many times [`RenderScene::set_texture`] replaced it.
     texture_revisions: Vec<u64>,
+    /// Per texture: its slot's revision when it was added, past every one
+    /// of the textures the slot held before.
+    texture_added: Vec<u64>,
     /// What every material draws as.
     materials: Vec<StandardMaterial>,
     /// Per material: its shader and parameters.

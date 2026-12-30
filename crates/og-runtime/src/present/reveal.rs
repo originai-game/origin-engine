@@ -34,6 +34,20 @@
 //! reproduce run to run, read the fade by its ticks, and neither the hold
 //! nor the delay is hashed.
 //!
+//! Where uploads are paced (a browser: 4 MB a frame), a model's textures
+//! reach the GPU some frames after it could be drawn, and until then it
+//! would show grey stand-ins. There the display's frames also draw nothing
+//! of a model or proxy new to them until its textures are on the GPU
+//! ([`textures`]), then fade it in; one that waited a single frame is
+//! drawn whole, as it would have been. A streamed texture's mip tail is
+//! enough, [`LONGEST_WAIT`] is the most it waits, and a model once shown is
+//! never taken away again. This wait is the frames' alone, counted by the
+//! intervals of those the renderer drew: only they upload, and one it
+//! passes over (its last is still being read back) shows nothing. No fade
+//! above starts or ends by it, so neither StreamStatus.ready nor
+//! og.loading.idle waits for it, a capture does not read it, and it is not
+//! hashed.
+//!
 //! Stepped by the tick, never by the frames: [`step`] compares the world
 //! each tick left with the one before it, as the next tick starts
 //! (`crate::present::presentation::before_tick`) or when a frame is drawn
@@ -127,6 +141,54 @@ impl Fade {
     }
 }
 
+/// The longest the display's frames hold a model for its textures, in
+/// seconds of frames shown: 120 uploads at 60 Hz. Past it the model fades
+/// in with the stand-ins it has.
+const LONGEST_WAIT: f32 = 2.0;
+
+/// The most one frame's interval counts for, in seconds: a stall is no
+/// time in which the textures could have been uploaded or a fade seen.
+const LONGEST_FRAME: f32 = 0.1;
+
+/// A model the display's frames hold until its textures are on the GPU:
+/// the frames that would have drawn it, and their seconds.
+#[derive(Clone, Copy, Debug, Default)]
+struct Wait {
+    frames: u32,
+    seconds: f32,
+}
+
+/// The fade after such a wait, in seconds of frames shown.
+#[derive(Clone, Copy, Debug)]
+struct Arrival {
+    at: f32,
+    seconds: f32,
+}
+
+impl Arrival {
+    /// How much is drawn, eased as [`Fade::at`].
+    fn part(&self) -> f32 {
+        let t = (self.at / self.seconds).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+}
+
+/// The models and proxies the display's frames hold for their textures
+/// ([`textures`]).
+#[derive(Clone, Default)]
+struct Arrivals {
+    /// Those shown, or whose textures were on the GPU: never held again.
+    shown: IdMap<u64, ()>,
+    held: IdMap<u64, Wait>,
+    /// The frames the renderer had drawn when this was last read
+    /// (`RenderBackend::history`), and the seconds read since it drew one.
+    drawn: Option<u64>,
+    since: f32,
+    /// The entities and the proxies fading in after the wait.
+    entities: IdMap<u64, Arrival>,
+    proxies: IdMap<u64, Arrival>,
+}
+
 /// The fades running and what the last step saw of the world.
 #[derive(Clone, Default)]
 pub(crate) struct Reveal {
@@ -154,6 +216,7 @@ pub(crate) struct Reveal {
     /// pipeline made ahead compiling ([`Reveal::drawn`]).
     drawn: u64,
     compiling: bool,
+    arrivals: Arrivals,
 }
 
 impl Reveal {
@@ -327,6 +390,111 @@ pub(crate) fn step(rs: &mut RenderState, world: &World) {
     rs.reveal = r;
 }
 
+/// Before a display frame draws `rows` (each an entity and its model) and
+/// the HLOD's proxies: which of `models` it holds for their textures, and
+/// the fades of those whose textures came. `dt`: the frame's interval in
+/// seconds (0: unknown).
+pub(crate) fn textures(
+    rs: &mut RenderState,
+    world: &World,
+    models: &IdMap<u64, crate::present::extract::Parts>,
+    rows: impl Iterator<Item = (u64, u64)> + Clone,
+    dt: f32,
+) {
+    if !rs.reveal.display {
+        return;
+    }
+    let awaited = (rs.backend.as_ref())
+        .filter(|_| rs.display.kind.displayed())
+        .and_then(|b| b.textures_awaited(&rs.scene));
+    let Some(awaited) = awaited else {
+        rs.reveal.arrivals = Arrivals::default();
+        return;
+    };
+    let mut a = std::mem::take(&mut rs.reveal.arrivals);
+    a.since += if dt > 0.0 { dt } else { 1.0 / 60.0 };
+    // Time passes for a wait or a fade only as frames are drawn.
+    let drawn = rs.backend.as_ref().and_then(|b| b.history()).map(|h| h.0);
+    let passed = drawn.is_none() || drawn != a.drawn;
+    let dt = match passed {
+        true => std::mem::take(&mut a.since).min(LONGEST_FRAME),
+        false => 0.0,
+    };
+    a.drawn = drawn;
+    for fades in [&mut a.entities, &mut a.proxies] {
+        fades.retain(|_, f| {
+            f.at += dt;
+            f.at < f.seconds
+        });
+    }
+    // A model hidden again (its group left) comes back with new textures.
+    let hidden = &rs.decoded.hidden_models;
+    let here = |h: &u64| models.contains_key(h) && !hidden.contains_key(h);
+    a.shown.retain(|h, _| here(h));
+    a.held.retain(|h, _| here(h));
+    let waits = |h: &u64| {
+        let materials = rs.fx.model_materials.get(h).into_iter().flatten();
+        !awaited.is_empty()
+            && materials
+                .flat_map(|&m| rs.scene.material_textures(m))
+                .any(|t| awaited.contains(&t))
+    };
+    let mut released: Vec<u64> = Vec::new();
+    for &h in models.keys().filter(|h| !hidden.contains_key(h)) {
+        if a.shown.contains_key(&h) {
+            continue;
+        }
+        let held = a.held.get(&h).copied();
+        if waits(&h) && held.is_none_or(|w| w.seconds < LONGEST_WAIT) {
+            a.held.entry(h).or_default();
+            continue;
+        }
+        a.shown.insert(h, ());
+        // One frame late is no arrival to soften.
+        if held.is_some_and(|w| w.frames > 1) {
+            released.push(h);
+        }
+    }
+    if !released.is_empty() {
+        released.sort_unstable();
+        let was_hidden = |h: u64| hidden.contains_key(&h) || a.held.contains_key(&h);
+        let member = world.id_by_name(crate::world::stream::cells::MEMBER).ok();
+        let cell_of = |e: u64| -> Option<u64> {
+            let bytes = world.get_bytes(Entity::from_bits(e), member?).ok()?;
+            Some(u64::from_le_bytes(bytes.get(..8)?.try_into().ok()?))
+        };
+        // Where a proxy was showing a cell's models, they do not fade.
+        let stood = rs.hlod.stood(|h| !was_hidden(h));
+        for (e, model) in rows.clone() {
+            if released.binary_search(&model).is_ok()
+                && !stood.contains_key(&e)
+                && let Some(seconds) = rs.reveal.seconds(Some(e), cell_of(e))
+            {
+                a.entities.insert(e, Arrival { at: 0.0, seconds });
+            }
+        }
+        for (proxy, cell) in rs.hlod.fresh(world, &released, was_hidden) {
+            if let Some(seconds) = rs.reveal.seconds(None, cell) {
+                a.proxies.insert(proxy, Arrival { at: 0.0, seconds });
+            }
+        }
+    }
+    a.held.retain(|h, _| !a.shown.contains_key(h));
+    // Only a frame that would have drawn a model counts as its wait.
+    if passed && !a.held.is_empty() {
+        let drawn: IdMap<u64, ()> = (rows.map(|(_, model)| (model, ())))
+            .chain(rs.hlod.proxies.keys().map(|&h| (h, ())))
+            .collect();
+        for (h, w) in &mut a.held {
+            if drawn.contains_key(h) {
+                w.frames += 1;
+                w.seconds += dt;
+            }
+        }
+    }
+    rs.reveal.arrivals = a;
+}
+
 /// The world's tick, inside a system or between ticks: when the readiness
 /// queries ask ([`Reveal::pending`], [`Reveal::active`]).
 pub(crate) fn tick(eng: &crate::engine::Engine) -> f64 {
@@ -343,6 +511,7 @@ impl Reveal {
         self.settings.insert(entity, seconds);
         if seconds == 0.0 {
             self.entities.remove(&entity);
+            self.arrivals.entities.remove(&entity);
             self.lights.remove(&entity);
         }
     }
@@ -394,14 +563,34 @@ impl Reveal {
         self.compiling = compiling;
     }
 
-    /// Whether any entity is fading in: the rows then ask [`Self::entity`].
+    /// Whether any entity is fading in or waits for its textures: the rows
+    /// then ask [`Self::entity`].
     pub(crate) fn fading(&self) -> bool {
         !self.entities.is_empty()
+            || (self.display
+                && !(self.arrivals.held.is_empty() && self.arrivals.entities.is_empty()))
     }
 
-    /// How much of `entity`'s model is drawn on this frame, 0 to 1.
-    pub(crate) fn entity(&self, entity: u64) -> f32 {
-        self.entities.get(&entity).map_or(1.0, |f| self.part(f))
+    /// How much of `entity`'s model `model` is drawn on this frame, 0 to 1.
+    pub(crate) fn entity(&self, entity: u64, model: u64) -> f32 {
+        let fade = self.entities.get(&entity).map_or(1.0, |f| self.part(f));
+        fade.min(self.arrived(model, self.arrivals.entities.get(&entity)))
+    }
+
+    /// Whether this frame holds the model or proxy `handle` until its
+    /// textures are on the GPU ([`textures`]).
+    pub(crate) fn waits(&self, handle: u64) -> bool {
+        self.display && self.arrivals.held.contains_key(&handle)
+    }
+
+    /// How much of the model or proxy `handle` this frame draws for its
+    /// textures' sake, `fade` being the one after its wait.
+    fn arrived(&self, handle: u64, fade: Option<&Arrival>) -> f32 {
+        match fade {
+            _ if self.waits(handle) => 0.0,
+            Some(f) if self.display => f.part(),
+            _ => 1.0,
+        }
     }
 
     /// How much of the light `entity`'s intensity shines on this frame,
@@ -412,17 +601,19 @@ impl Reveal {
 
     /// How much of the proxy `handle` is drawn on this frame, 0 to 1.
     pub(crate) fn proxy(&self, handle: u64) -> f32 {
-        self.proxies.get(&handle).map_or(1.0, |f| self.part(f))
+        let fade = self.proxies.get(&handle).map_or(1.0, |f| self.part(f));
+        fade.min(self.arrived(handle, self.arrivals.proxies.get(&handle)))
     }
 
     /// Of `handles`, the proxies fading in and how much of each is drawn,
     /// for what keeps the HLOD's draws ([`crate::present::hlod::PlaceIn`]):
     /// a fading proxy is built again every frame.
     pub(crate) fn proxy_bits(&self, handles: &[u64]) -> Vec<(u64, u32)> {
-        if self.proxies.is_empty() {
+        if self.proxies.is_empty() && self.arrivals.proxies.is_empty() {
             return Vec::new();
         }
-        let drawn = |h: &u64| Some((*h, self.part(self.proxies.get(h)?).to_bits()));
+        let fades = |h: &u64| self.proxies.contains_key(h) || self.arrivals.proxies.contains_key(h);
+        let drawn = |h: &u64| fades(h).then(|| (*h, self.proxy(*h).to_bits()));
         handles.iter().filter_map(drawn).collect()
     }
 
