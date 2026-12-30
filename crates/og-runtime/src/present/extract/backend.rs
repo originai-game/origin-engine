@@ -95,6 +95,16 @@ pub trait RenderBackend {
     fn texture_uploaded(&self, _scene: &RenderScene, _texture: og_render::TextureHandle) -> bool {
         false
     }
+    /// The textures the next display frame may draw from stand-ins
+    /// (og-render's `Renderer::textures_awaited`), for the models that
+    /// sample them to wait unseen (`crate::present::reveal`). `None`: models
+    /// do not wait here, the default.
+    fn textures_awaited(
+        &self,
+        _scene: &RenderScene,
+    ) -> Option<std::collections::HashSet<og_render::TextureHandle>> {
+        None
+    }
     /// Times each render-graph pass's encoding with `clock` (og-render's
     /// `Renderer::set_clock`); a backend without passes ignores it.
     fn set_clock(&mut self, _clock: Option<fn() -> f64>) {}

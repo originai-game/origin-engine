@@ -340,6 +340,14 @@ impl RenderScene {
         &self.texture_revisions
     }
 
+    /// The live texture in slot `index` and the slot's revision when it was
+    /// added: an older one is another texture's.
+    pub(crate) fn texture_added(&self, index: usize) -> Option<(TextureHandle, u64)> {
+        let handle = TextureHandle::from_parts(index, self.texture_slots.generation(index));
+        self.contains_texture(handle)
+            .then(|| (handle, self.texture_added[index]))
+    }
+
     /// Adds a texture whose mip levels are already encoded, in one of
     /// [`crate::RenderInfo::texture_formats`]. Checked (and refused with
     /// [`crate::RenderError::InvalidData`] or `Unsupported`) when uploaded.
@@ -353,6 +361,7 @@ impl RenderScene {
         if reused {
             self.textures[i] = Texture::new(source);
             self.texture_revisions[i] += 1;
+            self.texture_added[i] = self.texture_revisions[i];
             if let Some(f) = self.texture_filters.get_mut(i)
                 && *f != TextureFilter::Linear
             {
@@ -368,6 +377,7 @@ impl RenderScene {
         } else {
             self.textures.push(Texture::new(source));
             self.texture_revisions.push(0);
+            self.texture_added.push(0);
         }
         TextureHandle::from_parts(i, generation)
     }
