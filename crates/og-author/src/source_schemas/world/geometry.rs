@@ -122,8 +122,10 @@ pub struct ModelGeometry {
 /// Two materials, rust that has spread over iron, plaster off its bricks: name the second in `beneath`, and
 /// `fn paint(p: vec3f, n: vec3f, under: Layer, beneath: Layer) -> Layer` says where each one shows.
 ///
-/// `og api show example:models/fire-bucket` chips paint off edges, lays grime round fittings and dirt where a
-/// hand goes, and gives an inside fewer texels, each in lines of its own.
+/// Wear that is even all over reads as a pattern. Work out one zone first, how near an edge, a fitting or the
+/// ground a place is, and multiply chips, scratches and stains by it; multiply the `width` of `edge_at` by a slow
+/// noise, so that an edge wears wide here and thin there. `og api show example:models/fire-bucket` does both, lays
+/// grime round fittings and dirt where a hand goes, and gives an inside fewer texels.
 ///
 /// Solids, centred on the origin (ask at `p - place`): `sd_sphere(p, radius)`, `sd_box(p, half, round)`,
 /// `sd_ellipsoid(p, radii)`, `sd_cylinder(p, radius, half, round)`, `sd_cone(p, low, high, half)`,

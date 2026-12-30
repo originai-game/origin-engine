@@ -1,8 +1,8 @@
 import { file } from "@origingame/engine/author";
 
-// A painted steel bucket with chipped paint, worn edges, grime round its
-// fittings and dirt where a hand takes it. Four ways to age an `sdfGeometry`,
-// each a few lines that work alone.
+// A painted steel bucket with chipped paint, worn edges, scratches, grime round
+// its fittings and dirt where a hand takes it. One zone says where an
+// `sdfGeometry` is worn, and what ages it is held to that zone.
 const code = `
 const GRIP = vec3f(0.0, 0.345, 0.0);
 fn pail(p: vec3f) -> f32 {
@@ -22,7 +22,7 @@ fn fittings(p: vec3f) -> f32 {
 }
 fn shape(p: vec3f) -> f32 { return min(pail(p), fittings(p)); }
 
-// 4. Texels: half as many a metre for the inside and the underside, the rest for what is left.
+// 5. Texels: half as many a metre for the inside and the underside, the rest for what is left.
 fn texels_at(p: vec3f) -> f32 {
   let inside = length(p.xz) < 0.093 + 0.2 * p.y && p.y < 0.215;
   return select(1.0, 0.5, inside);
@@ -34,16 +34,24 @@ fn paint(p: vec3f, n: vec3f, under: Layer, beneath: Layer) -> Layer {
   var coat = under;
   coat.color = vec3f(0.42, 0.02, 0.015);
 
-  // 1. Chipped paint: noise has to pass a bar, and an edge lowers it. 0.008: how far from the edge, in metres.
-  let chipped = smoothstep(0.0, 0.03, 0.4 * edge_at(p, n, 0.008) + 0.7 * big + 0.5 * fine - 0.33);
-  var out = mix_layer(coat, beneath, chipped);
+  // 1. The zone, 0 to 1: metres from an edge, from what is fitted on and from the ground. far is noise wider than
+  // a chip, 0.3 to 2: each reach times it, so the worn strip along an edge is broad here and thin there.
+  let far = clamp(1.0 + 5.0 * fbm3(p, 9.0, 3, 3u), 0.3, 2.0);
+  let edge = edge_at(p, n, 0.005 * far);
+  let zone = max(edge, max(smoothstep(0.04 * far, 0.0, fittings(p)), smoothstep(0.05 * far, 0.0, p.y)));
 
-  // 2. Grime round fittings: their own distance, 0.02 m out, its rim broken by noise; and what is in a corner of the shape.
+  // 2. Chips and scratches: noise has to pass a bar, which the zone lowers, an edge most; out of it the noise is a third as strong.
+  let chipped = smoothstep(0.0, 0.03, 0.4 * max(edge, 0.5 * zone) + (0.7 * big + 0.5 * fine) * mix(0.33, 1.0, zone) - 0.33);
+  let scratched = smoothstep(0.2, 0.4, scratches(p, n, 0.04, 0.002, zone, 4u));
+  var out = mix_layer(coat, beneath, max(chipped, scratched));
+
+  // 3. Grime: round fittings by their own distance, its rim broken by noise; in a corner of the shape; in blots, times the zone.
   let near = smoothstep(0.02, 0.0, fittings(p) + 0.02 * big + 0.01 * fine) * step(pail(p), fittings(p));
+  let blots = 0.7 * zone * smoothstep(0.0, 0.25, 0.5 * fine - big);
   let grime = Layer(vec3f(0.018, 0.013, 0.01), 0.9, 0.0, n, 1.0);
-  out = mix_layer(out, grime, 0.85 * max(near, hollow_at(p, n, 0.008)));
+  out = mix_layer(out, grime, 0.85 * max(max(near, blots), hollow_at(p, n, 0.008)));
 
-  // 3. Hands: a place only the author knows, and how far round it they reach.
+  // 4. Hands: a place only the author knows, and how far round it they reach.
   let held = smoothstep(0.07, 0.03, distance(p, GRIP)) * smoothstep(-0.25, 0.2, big + 0.5 * fine);
   out.color = mix(out.color, vec3f(0.05, 0.03, 0.02), 0.7 * held);
   out.roughness = mix(out.roughness, 0.35, held);
