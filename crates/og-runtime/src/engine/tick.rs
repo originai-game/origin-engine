@@ -156,7 +156,20 @@ pub(crate) fn frame_value(id: u32, elapsed_ms: f64, interval_ms: Option<f64>) ->
     };
     og_lanes::with_context(&eng.lane_ctx, || {
         og_lanes::with_enabled(eng.lanes.get(), || {
-            frame_here(id, &eng, elapsed_ms, interval_ms)
+            #[cfg(feature = "frame-bench")]
+            let entry = {
+                og_lanes::bench::CLOCK.get_or_init(rprobe::render_clock);
+                perf::bench::boundary();
+                rprobe::now_ms()
+            };
+            let answer = frame_here(id, &eng, elapsed_ms, interval_ms);
+            #[cfg(feature = "frame-bench")]
+            if let (Some(tick), Some(steps)) = (answer.tick, answer.ticks) {
+                og_lanes::bench::span("host", entry, rprobe::now_ms());
+                og_lanes::bench::flush(tick as u64, "main");
+                eprintln!("@host {tick} {steps} {}", eng.render.is_in_flight());
+            }
+            answer
         })
     })
 }
@@ -228,10 +241,16 @@ fn frame_here(
     let stepped = (|| -> Result<og_core::Result<u32>, String> {
         let mut taken = 0;
         loop {
+            #[cfg(feature = "frame-bench")]
+            let step = rprobe::now_ms();
             let n = match rprobe::with_probe(eng, false, |p, w| p.frame(w, u32::from(due > 0)))? {
                 Ok(n) => n,
                 Err(e) => return Ok(Err(e)),
             };
+            #[cfg(feature = "frame-bench")]
+            if n > 0 {
+                og_lanes::bench::span("step", step, rprobe::now_ms());
+            }
             taken += n;
             if n == 0 || taken >= due {
                 return Ok(Ok(taken));
@@ -264,6 +283,8 @@ fn frame_here(
     if ticks > 0 {
         eng.state.borrow_mut().step_ms = step_ms(eng, t0) / f64::from(ticks);
     }
+    #[cfg(feature = "frame-bench")]
+    og_lanes::bench::span("simulation", t0, rprobe::now_ms());
     // Handed no time, the page's first screen is drawn again behind the play gate.
     if elapsed_ms == 0.0 && interval_ms.is_none() && ticks == 0 {
         super::modules::landed_ui(eng);
@@ -718,12 +739,16 @@ fn render(
 ) -> Result<bool, String> {
     // Joining any previous pipelined frame happens here via `borrow()` before
     // we touch the renderer or extract the next frame.
+    #[cfg(feature = "frame-bench")]
+    let join = rprobe::now_ms();
     if eng.render.borrow().backend.is_none() {
         drain_completed_frame(eng)?;
         return Ok(false);
     }
     drain_completed_frame(eng)?;
     let t0 = rprobe::now_ms();
+    #[cfg(feature = "frame-bench")]
+    og_lanes::bench::span("collect", join, t0);
     // A lost device is replaced before the frame is extracted, and what the
     // new one takes in other encodings is decoded again for it first.
     if let Some(b) = eng.render.borrow_mut().backend.as_mut() {
@@ -743,9 +768,18 @@ fn render(
     }
     eng.render.borrow_mut().scene.frame.frame_dt_s =
         interval_ms.map_or(0.0, |ms| (ms / 1000.0) as f32);
+    #[cfg(feature = "frame-bench")]
+    let extract = rprobe::now_ms();
     perf::timed(eng.id, perf::EXTRACT, || {
         extract_frame(eng, &*eng.world_ref()?, alpha, true)
     })?;
+    #[cfg(feature = "frame-bench")]
+    let dispatch = {
+        let now = rprobe::now_ms();
+        og_lanes::bench::span("prepare", t0, extract);
+        og_lanes::bench::span("extract", extract, now);
+        now
+    };
     let pending = PendingFrame {
         tick,
         interval_ms,
@@ -800,6 +834,8 @@ fn render(
             Some(rs.apply_rendered_frame(pending))
         }
     };
+    #[cfg(feature = "frame-bench")]
+    og_lanes::bench::span("dispatch", dispatch, rprobe::now_ms());
     match completed {
         None => {
             eng.render.mark_in_flight();

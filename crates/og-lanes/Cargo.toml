@@ -6,6 +6,9 @@ license.workspace = true
 rust-version.workspace = true
 description = "Origin Engine lanes: deterministic data-parallel work inside a system or a frame step, on rayon natively and on a pool of Workers sharing the wasm memory when the page is cross-origin isolated; serial everywhere else, with the same results"
 
+[features]
+frame-bench = []
+
 [dependencies]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

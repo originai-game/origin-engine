@@ -938,6 +938,12 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
     }));
     // A world.restore a system asked for applies as its tick ends.
     probe.set_after_tick(Box::new(move |world| {
+        #[cfg(feature = "frame-bench")]
+        let start = now_ms();
+        #[cfg(feature = "frame-bench")]
+        world.each_system_span(world.time().tick.saturating_sub(1), |name, a, ms| {
+            og_lanes::bench::detail(format!("system {name}"), a, a + ms);
+        });
         crate::author::trace::after_tick(id, world);
         crate::author::perf::after_tick(id, world);
         if let Ok(eng) = engine(id) {
@@ -956,6 +962,8 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
             }
             crate::author::seam5::after_tick(id, world);
         });
+        #[cfg(feature = "frame-bench")]
+        og_lanes::bench::span("after_tick", start, now_ms());
     }));
     // A tick that would load a cell whose sub-scene's pack has not landed
     // is held; then og.net's lockstep holds it until every player's
