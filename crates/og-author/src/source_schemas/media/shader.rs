@@ -257,9 +257,30 @@ pub struct Graph {
 /// shadows, hides and is hidden, and the camera can enter the box. It is always opaque, without
 /// transmission, sheen or subsurface; skinned and scattered meshes draw the box itself. It is asked 10
 /// to 30 times a pixel, twice: far from the surface return a distance without its noise
-/// (`if (d > 0.2) { return d - 0.1; }`, the noise being at most 0.1 deep). A shape with holes or missing
-/// slivers returns more than the distance: multiply it by 0.7. It collides with nothing: give the entity
-/// spheres or capsules that follow the same numbers.
+/// (`if (d > 0.2) { return d - 0.1; }`, the noise being at most 0.1 deep), and put fine grain in
+/// `surface_normal`, `surface_color` and `surface_roughness`, which are asked once or twice. A shape
+/// with holes or missing slivers returns more than the distance: multiply it by 0.7. It collides with
+/// nothing: give the entity spheres or capsules that follow the same numbers.
+///
+/// Eyes, faces, signs and patterns that stay sharp however near are drawn from outlines instead of a
+/// texture, in `surface_color` of a material, an effect or a sprite:
+///
+/// ```wgsl
+/// fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> {
+///   let q = h.uv - 0.5;
+///   let open = 0.15 * smoothstep(0.0, 0.08, abs(fract(h.time / 3.0) - 0.5));             // blinks every 3 s
+///   let lid = sd_ellipse2(q, vec2f(0.2, max(open, 0.004)));
+///   let iris = both(length(q) - 0.09, lid, 0.0);
+///   let brow = sd_bezier2(q, vec2f(-0.2, -0.2), vec2f(0.0, -0.3), vec2f(0.2, -0.2)) - 0.012;
+///   let white = mix(c.rgb, vec3f(0.9), ink(lid, uv_pixel()));
+///   return vec4f(mix(white, vec3f(0.02), ink(min(iris, brow), uv_pixel())), c.a);
+/// }
+/// ```
+///
+/// `ink(d, pixel)` is 1 inside an outline `d` away and 0 outside, over one pixel between. `uv_pixel()` is
+/// a pixel's width for outlines asked at `h.uv`, `local_pixel()` in metres for ones asked at `h.local`,
+/// as on a `shape_at` surface; ask at a place times k and it is k times as wide. Outlines and what joins
+/// and cuts them are listed under `sdfGeometry` in og api file.model.
 ///
 /// `h` holds `world`, `local`, `normal`, `uv`,
 /// `color`, `time` (seconds), `eye`, `front` (+1 or -1), `origin` and `wind`; `p` the `params` by

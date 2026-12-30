@@ -94,6 +94,19 @@ fn sd_segment2(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
   return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
 }
 
+// To the curve from `a` to `c` that `b` draws towards it.
+fn sd_bezier2(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>) -> f32 {
+  return sd_bezier(vec3<f32>(p, 0.0), vec3<f32>(a, 0.0), vec3<f32>(b, 0.0), vec3<f32>(c, 0.0), 0.0);
+}
+
+// However flat: inside, no deeper than half its thickness there.
+fn sd_ellipse2(p: vec2<f32>, radii: vec2<f32>) -> f32 {
+  let a = length(p / radii);
+  let b = length(p / (radii * radii));
+  let least = -min(radii.x, radii.y);
+  return max(select(a * (a - 1.0) / b, least, b < 1e-6), least * sqrt(max(1.0 - a * a, 0.0)));
+}
+
 fn sd_box2(p: vec2<f32>, half: vec2<f32>, round: f32) -> f32 {
   let q = abs(p) - half + round;
   return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - round;

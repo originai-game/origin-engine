@@ -344,6 +344,7 @@ fn effect_shade(f: EffectFragment, surface: texture_2d<f32>) -> vec4<f32> {
   h.front = f.front;
   h.origin = frame.origin.xyz;
   h.wind = frame.foliage_wind[0][0];
+  hook_measure(dpdxFine(uv_main), dpdyFine(uv_main), dpdxFine(h.local), dpdyFine(h.local));
   let p = shader_params();
   c = surface_color(h, p, c);
   c = vec4<f32>(c.rgb + surface_emissive(h, p, vec3<f32>(0.0)), c.a);

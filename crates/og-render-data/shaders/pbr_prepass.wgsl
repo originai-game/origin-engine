@@ -34,6 +34,11 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
   hook_parallel_ray = frame.view_forward.xyz * frame.view_pos.w;
   hook.front = hook_front;
   hook.wind = frame.foliage_wind[0][0];
+  if (ANALYTIC) {
+    hook_measure(analytic_uv.xy, analytic_uv.zw, analytic_local_dx, analytic_local_dy);
+  } else {
+    hook_measure(dpdxFine(uv), dpdyFine(uv), dpdxFine(in.local_pos), dpdyFine(in.local_pos));
+  }
   let params = shader_params();
 //#if !BINDLESS
   if (DISCARD) {
