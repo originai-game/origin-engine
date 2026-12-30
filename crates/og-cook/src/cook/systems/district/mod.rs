@@ -22,7 +22,9 @@
 //!   building is its own entity (`<district>/building-<k>`) with its
 //!   storeys' models, a probe per storey, its trimesh collider and its
 //!   doors' og.Door leaves, streamed with its cell; props and pieces are
-//!   entities placing their own model, so copies draw instanced. A prop
+//!   entities placing their own model, so copies draw instanced. What
+//!   hangs outside the buildings ([`fittings`]) is a scene's instance set
+//!   (`<scene>#instances`), an og.CoverModel for each unlike model. A prop
 //!   collides as the shape its `collider` line states. Every entity is
 //!   named under the district's id, as names are unique in the whole
 //!   world, across cells and districts.
@@ -32,6 +34,7 @@
 
 mod build;
 pub(crate) mod buildings;
+pub(crate) mod fittings;
 pub(crate) mod glb;
 pub(crate) mod parse;
 mod place;
@@ -305,8 +308,9 @@ pub(crate) fn expand(
     for (at, d, plan) in planned {
         let s = &mut sources[at];
         let content = &declarations[&s.rel];
+        let content_rel = s.rel.clone();
         let mut images = BTreeMap::new();
-        let out = (|| {
+        let mut out = (|| {
             let (materials, module) = libraries
                 .get(&d.materials)
                 .ok_or_else(|| format!("`{}` is not a material library content ID", d.materials))?;
@@ -321,6 +325,7 @@ pub(crate) fn expand(
         doc.locate(content);
         doc.records = packed.clone();
         doc.warnings = out.warnings;
+        doc.instances = out.sets.remove(&s.rel).map(std::sync::Arc::new);
         s.bytes = serde_json::to_vec(&doc).map_err(|e| e.to_string())?;
         s.scene = Some(std::sync::Arc::new(doc));
         s.kind = &scene::SCENE;
@@ -331,6 +336,7 @@ pub(crate) fn expand(
             let mut doc = scene::Document::scene(input);
             doc.locate(content);
             doc.records = packed.clone();
+            doc.instances = out.sets.remove(&rel).map(std::sync::Arc::new);
             let mut source = made(
                 rel,
                 &scene::SCENE,
@@ -349,6 +355,9 @@ pub(crate) fn expand(
             ));
         }
         extra.extend(models(root, out.models, images));
+        for (rel, input) in out.props {
+            extra.push(prop(root, rel, input, form).map_err(|e| located(&content_rel, e))?);
+        }
     }
     for s in sources.iter_mut() {
         if s.kind != &PLACE || s.error.is_some() {

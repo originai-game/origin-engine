@@ -34,6 +34,8 @@ pub(crate) struct Buildings {
     pub rules: Vec<RuleUse>,
     /// The model each piece kind places (None: nothing); None: no pieces.
     pub pieces: Option<Vec<Option<String>>>,
+    /// What hangs outside them (None: nothing).
+    pub fittings: Option<super::fittings::Shares>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -134,11 +136,13 @@ pub(crate) fn district(d: input::DistrictInput) -> Result<District, String> {
             pieces: b
                 .pieces
                 .map(|p| p.into_iter().map(|m| m.map(|m| m.id)).collect()),
+            fittings: super::fittings::Shares::of(b.fittings),
         },
         None => Buildings {
             density: 0.0,
             rules: Vec::new(),
             pieces: None,
+            fittings: None,
         },
     };
     if buildings.density > 0.0 && buildings.rules.is_empty() {
