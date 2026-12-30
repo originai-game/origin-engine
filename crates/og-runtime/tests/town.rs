@@ -366,7 +366,8 @@ impl RenderBackend for Panes {
 
 /// Ways the windows could be lit wrong: by day, in a house whose people are
 /// out or asleep, dark over someone awake, on a wall, lit in an abandoned
-/// house or against og.WindowLight, or the world is another for it.
+/// house or against og.WindowLight, brighter with the look's exposure, or the
+/// world is another for it.
 #[test]
 fn windows_are_lit_where_someone_is_home_and_awake() {
     let root = super::temp::TempDir::new("town-windows");
@@ -493,6 +494,12 @@ fn windows_are_lit_where_someone_is_home_and_awake() {
     let hash = t.hash();
     assert!(!look(&t, &drawn).is_empty());
     assert_eq!(t.hash(), hash);
+    // A look's exposure brightens the frame, not them.
+    let own = drawn.borrow().1;
+    let brighter = wire(json!({ "exposure": 1.9 }));
+    og_engine_write_resource(t.engine, "og.RenderSettings".into(), &brighter).unwrap();
+    look(&t, &drawn);
+    assert!((drawn.borrow().1 * 1.9).abs_diff_eq(own, 1e-4));
     assert!(og_engine_destroy(t.engine));
     // Without a clock it is evening once the light drawn, the sun, has set.
     let (t, drawn, ..) = night(12.0, 0);

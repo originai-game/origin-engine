@@ -295,7 +295,10 @@ pub(super) fn models(
         &mut rows,
         &mut rs.windows,
     );
-    rs.scene.atmosphere.window_light = glow;
+    // The exposure a look or a game sets is not the windows': they are as
+    // bright under any.
+    let shown = settings.map_or(1.0, |s| s.exposure).max(1e-3);
+    rs.scene.atmosphere.window_light = glow / shown;
     let view = kept::ModelsView::of(rs, view_height, settings_bias, debug_lod, baked);
     let mut build = std::mem::take(&mut rs.kept_models).begin(view, rows);
     // HLOD (`crate::present::hlod`): the proxies of this frame, and the
