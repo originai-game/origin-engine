@@ -144,7 +144,9 @@ fn sample_layer(i: u32, p: vec3<f32>, n: vec3<f32>, lay: Lay, face: vec3<f32>, l
   s.albedo = vec4<f32>(1.0);
   s.normal = n;
   if (!has_albedo && !has_normal) {
-    let g = layer_grain(i, mat, n, footprint);
+    // (0.35: the strength a layer has unless it says.)
+    let fine = select(terrain.layers[i].detail.w / 0.35, 0.0, style_toon());
+    let g = layer_grain(i, mat, n, lay.n, footprint, fine);
     s.albedo = vec4<f32>(g.tint, 1.0);
     s.normal = g.normal;
     return s;
@@ -263,6 +265,13 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, pick: LayerPick, lay: Lay, face:
   let drawn = cross(dx, dy);
   let true_to = abs(dot(drawn, n_geo)) / max(length(drawn), 1e-20);
   let depth = lay.ground * smoothstep(0.82, 0.96, true_to);
+  // Where a face turns far from the normal it is given (smoothed over a sharp
+  // edge), maps laid by that normal would be drawn out along it into stripes:
+  // there they are laid by the face itself
+  // (some 47 degrees off).
+  var laid = lay;
+  let along = dot(drawn, lay.n);
+  if (along * along < 0.46 * dot(drawn, drawn)) { laid.n = drawn * (sign(along) / max(length(drawn), 1e-20)); }
   // The picked layers' colours and normals.
   var samples: array<LayerSample, 4>;
   var walls: array<WallFace, 4>;
@@ -270,7 +279,7 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, pick: LayerPick, lay: Lay, face:
   // To the picked count, not to a constant 4 (as `sample_layer`'s reads).
   for (var k = 0u; k < pick.n; k++) {
     walls[k] = wall_face(pick.ids[k], p + frame.origin.xyz, mat, n_geo, toward_eye(p), across, depth);
-    samples[k] = sample_layer(pick.ids[k], p, n_geo, lay, face, lift, dpx, dpy, walls[k].at, footprint);
+    samples[k] = sample_layer(pick.ids[k], p, n_geo, laid, face, lift, dpx, dpy, walls[k].at, footprint);
     heights_of[k] = samples[k].albedo.a;
   }
   let w = blend_weights(pick, heights_of);

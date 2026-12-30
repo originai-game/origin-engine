@@ -404,9 +404,11 @@ pub struct TerrainLayer {
     /// How many times finer than its repeat its normal map is read again
     /// close to the camera, the two reads' slopes added (a detail normal;
     /// 0 or 1: none). The far read's mips flatten it with distance; the
-    /// read stops past 64 of its repeats.
+    /// read stops past 64 of its repeats. Without maps, how many times the
+    /// engine's grain of rock repeats in one of its own on its steep faces.
     pub detail: f32,
-    /// How strongly the detail read bends the surface (0: not read).
+    /// How strongly the detail read bends the surface and, without maps,
+    /// shades it (0: not read).
     pub detail_strength: f32,
     /// What physics answers for the ground where this layer shows most
     /// (og.Collider.surfaceTag; 0: the collider's own). Never drawn.

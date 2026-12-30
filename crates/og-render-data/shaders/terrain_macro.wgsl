@@ -549,29 +549,55 @@ fn grain_plane(li: u32, at: vec2<f32>, footprint: f32) -> Grain {
   return Grain(shade * tint * vec3<f32>(1.0 + warm, 1.0, 1.0 - warm), slope);
 }
 
-// A wall's: bare weathered rock, whatever the layer is on the level. Seven
-// octaves from two of its repeats down to a 330th. The broader are ridged,
+// The grain and pits of any rock (terrain/rock_detail.rs), all layers' alike:
+// red how light it is, green and blue its slope along the map's axes.
+@group(1) @binding(11) var rock_map: texture_2d<f32>;
+
+// Layer `li`'s fine grain at `at` in a rock's plane, `strength` of it: the map
+// repeated `detail` times in one of the layer's. Every patch of wall some two
+// repeats wide reads another part of it, so none is seen to come back.
+fn rock_detail(li: u32, at: vec2<f32>, footprint: f32, strength: f32) -> vec3<f32> {
+  let repeat = 1.0 / max(terrain.layers[li].mapping.x * terrain.layers[li].shape.x, 1e-6);
+  // Its widest grain is some twentieth of a repeat.
+  let seen = strength * octave_seen(repeat / 16.0, footprint);
+  if (seen <= 0.0) { return vec3<f32>(0.0); }
+  let uv = at / repeat;
+  let level = log2(max(footprint / repeat * f32(textureDimensions(rock_map).x), 1.0));
+  let part = 9.0 * value_noise(uv * 0.6 + vec2<f32>(f32(li) * 3.7, 19.1));
+  // Each patch is as rough as it has weathered; where two meet, nothing so
+  // small shows the join.
+  let h = hex_hash(vec2<i32>(i32(round(part)), 613));
+  let read = textureSampleLevel(rock_map, layer_sampler, uv + h.xy, level).xyz - 0.5;
+  // (The slopes are held over 1.5.)
+  return seen * (0.7 + 0.55 * h.z) * read * vec3<f32>(2.0, 3.0, 3.0);
+}
+
+// A wall's: bare weathered rock, whatever the layer is on the level. Five
+// octaves from two of its repeats down to a 40th. The broader are ridged,
 // each slid along the ridges of the one before, so they run together into
 // ledges and hollows; the finer are its grain. All shade its colour as much as
 // they turn its normal, since a wall away from the sun shows its colour alone.
 // Water has run down it in dark streaks.
 fn rock_plane(li: u32, at: vec2<f32>, footprint: f32) -> Grain {
   let tile = 1.0 / max(terrain.layers[li].mapping.x, 1e-6);
-  let period = array<f32, 7>(2.0, 0.6, 0.21, 0.075, 0.026, 0.009, 0.003);
-  let amount = array<f32, 7>(0.4, 0.33, 0.3, 0.3, 0.4, 0.36, 0.28);
-  let steep = array<f32, 7>(0.0, 0.26, 0.32, 0.32, 0.2, 0.2, 0.18);
+  let period = array<f32, 5>(2.0, 0.6, 0.21, 0.075, 0.026);
+  let amount = array<f32, 5>(0.4, 0.33, 0.3, 0.3, 0.4);
+  let steep = array<f32, 5>(0.0, 0.26, 0.32, 0.32, 0.2);
   let flat_beds = vec2<f32>(1.0, 1.35);
   var shade = 1.0;
   var warm = 0.0;
   var slope = vec2<f32>(0.0);
   var slide = 0.0;
-  for (var j = 0u; j < 7u; j++) {
+  // Where water has run: the second octave's own patches.
+  var wet = 0.0;
+  for (var j = 0u; j < 5u; j++) {
     let each = period[j] * tile;
     let seen = octave_seen(each, footprint);
     // The rest are finer still.
     if (seen <= 0.0) { break; }
     let q = at * flat_beds + slide * each * vec2<f32>(1.2, -0.8);
     let v = octave_noise(q, each, j, vec2<f32>(f32(j) * 31.7 + f32(li) * 7.9, f32(j) * 11.3));
+    if (j == 1u) { wet = v.x; }
     let turn = seen * steep[j] * v.yz * flat_beds;
     if (j == 0u || j > 3u) {
       shade *= 1.0 + seen * amount[j] * (v.x - 0.5);
@@ -588,7 +614,6 @@ fn rock_plane(li: u32, at: vec2<f32>, footprint: f32) -> Grain {
   let run = octave_seen(0.11 * tile, footprint);
   if (run > 0.0) {
     let streak = value_noise(at / (tile * vec2<f32>(0.11, 1.7)));
-    let wet = value_noise(at / (tile * vec2<f32>(0.45, 1.1)) + vec2<f32>(7.0, 3.0));
     shade *= 1.0 + run * (0.030 - 0.38 * smoothstep(0.45, 0.95, streak) * smoothstep(0.4, 0.8, wet));
   }
   return Grain(shade * vec3<f32>(1.0 + warm, 1.0, 1.0 - warm), slope);
@@ -606,14 +631,26 @@ struct LayerGrain {
 // to. A level roof's plane is level. Where `n` is near two of any, one runs into
 // the other: rock that bends would part there. Read along x or z and straight up,
 // a slope that faces between those drew its grain out to nearly twice its length.
-fn rock_grain(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32) -> LayerGrain {
+// The finest (`rock_detail`, `fine` of it) is read once, in the nearest plane.
+fn rock_grain(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32, fine: f32) -> LayerGrain {
   let p = vec3<f32>(at.top.x, at.side.y, at.top.y);
   // In eighths of a turn.
   let way = atan2(n.z, n.x) * 1.2732395;
-  let past = smoothstep(0.38, 0.62, fract(way));
+  let past = smoothstep(0.45, 0.55, fract(way));
   // (sin 22.5 degrees.)
-  let sloped = smoothstep(0.3, 0.465, abs(n.y));
+  let sloped = smoothstep(0.35, 0.42, abs(n.y));
+  let lean = select(0.70711, -0.70711, n.y >= 0.0);
   var o = LayerGrain(vec3<f32>(0.0), vec3<f32>(0.0));
+  let nearest = round(way) * 0.7853982;
+  var right = vec3<f32>(-sin(nearest), 0.0, cos(nearest));
+  var rise = vec3<f32>(0.0, 1.0, 0.0);
+  if (sloped > 0.5) { rise = vec3<f32>(lean * right.z, 0.70711, -lean * right.x); }
+  if (n.y < -0.92) {
+    right = vec3<f32>(1.0, 0.0, 0.0);
+    rise = vec3<f32>(0.0, 0.0, 1.0);
+  }
+  let d = rock_detail(li, vec2<f32>(dot(p, right), dot(p, rise)), footprint, fine);
+  let bend = d.y * right + d.z * rise;
   let roof = smoothstep(0.87, 0.97, -n.y);
   if (roof > 0.0) {
     let g = rock_plane(li, p.xz, footprint);
@@ -626,17 +663,19 @@ fn rock_grain(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32) -> LayerGrain 
     let turn = (way - fract(way) + select(0.0, 1.0, next)) * 0.7853982;
     let out = vec2<f32>(cos(turn), sin(turn));
     let along = vec3<f32>(-out.y, 0.0, out.x);
-    let lean = select(0.70711, -0.70711, n.y >= 0.0) * out;
-    let up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(lean.x, 0.70711, lean.y), j > 1u);
+    let up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(lean * out.x, 0.70711, lean * out.y), j > 1u);
     let g = rock_plane(li, vec2<f32>(dot(p, along), dot(p, up)), footprint);
     o.tint += k * g.tint;
     o.normal -= k * (g.slope.x * along + g.slope.y * up);
   }
+  o.tint *= max(1.0 + d.x, 0.2);
+  o.normal -= bend;
   return o;
 }
 
-// The grain of layer `li` at `at` (macro_at) on ground of normal `n`.
-fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32) -> LayerGrain {
+// The grain of layer `li` at `at` (macro_at) on ground of normal `n`, its rock's
+// laid by `lay_n`, with `fine` of the detail near the eye.
+fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, lay_n: vec3<f32>, footprint: f32, fine: f32) -> LayerGrain {
   var tint = vec3<f32>(0.0);
   var bend = vec3<f32>(0.0);
   let wall = wall_share(n);
@@ -647,7 +686,7 @@ fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32) -> LayerGrain
   }
   if (wall > 0.0) {
     // Down to a pixel and a half, as the stones: walls are seen aslant too.
-    let g = rock_grain(li, at, n, 0.5 * footprint);
+    let g = rock_grain(li, at, lay_n, 0.5 * footprint, fine);
     tint += g.tint * wall;
     bend += g.normal * wall;
   }

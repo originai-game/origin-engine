@@ -80,6 +80,7 @@ mod renderer;
 pub(crate) use renderer::*;
 
 mod passes;
+mod rock_detail;
 pub(crate) mod seam;
 mod shading;
 use passes::*;
@@ -513,6 +514,8 @@ pub(crate) struct TerrainRenderer {
     vertex_storage: bool,
     layer_sampler: wgpu::Sampler,
     map_sampler: wgpu::Sampler,
+    /// The grain of the layers without maps near the eye (`rock_detail.rs`).
+    rock_detail: wgpu::TextureView,
     /// A white array for terrains without a control map.
     white_array: wgpu::TextureView,
     /// One index buffer holding every ring size drawn so far
