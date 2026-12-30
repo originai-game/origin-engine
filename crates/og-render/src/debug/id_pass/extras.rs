@@ -295,6 +295,7 @@ struct IdCoverTexels<'a> {
 
 impl og_cover::raster::Texels for IdCoverTexels<'_> {
     fn texel(&self, raster: u32, c: u32, r: u32) -> u32 {
+        let own = |v: u32| v.checked_sub(self.layout.halo);
         match raster {
             0 => {
                 // HEIGHT: a field's rasters begin at its halo's corner.
@@ -305,7 +306,6 @@ impl og_cover::raster::Texels for IdCoverTexels<'_> {
                     ),
                     None => (self.heights)(self.terrain_idx, c, r).map_or(0.0, |(h, _)| h),
                 };
-                let own = |v: u32| v.checked_sub(self.layout.halo);
                 let laid =
                     (self.laid.zip(own(c).zip(own(r)))).and_then(|(l, (c, r))| l.sample(c, r));
                 let h = laid.map_or(h, |[y, _]| h.max(y));
@@ -313,17 +313,15 @@ impl og_cover::raster::Texels for IdCoverTexels<'_> {
             }
             1 => {
                 // HOLE
+                let past = self.layout.halo as f32;
+                let xz = (Vec2::new(c as f32, r as f32) + 0.5 - past) * self.layout.cell()
+                    - 0.5 * self.layout.size;
                 let is_hole = match self.field {
-                    Some(d) => {
-                        let lo = -self.layout.size * 0.5;
-                        let cell = self.layout.cell();
-                        let past = self.layout.halo as f32;
-                        let xz = lo + (Vec2::new(c as f32, r as f32) + 0.5 - past) * cell;
-                        d.hole(xz)
-                    }
+                    Some(d) => d.hole(xz),
                     None => (self.heights)(self.terrain_idx, c, r).is_some_and(|(_, hole)| hole),
                 };
-                if is_hole { 255 } else { 0 }
+                let laid = self.laid.is_some_and(|l| l.on(xz, true).is_some());
+                if is_hole && !laid { 255 } else { 0 }
             }
             _ => {
                 // Control layer weights: default full weight on layer 0 when unmapped.
@@ -496,7 +494,10 @@ pub(super) fn append_scatters<'a>(
                     heights(sd.terrain, col, row).map_or(0.0, |(h, _)| h)
                 }
             };
-            let y = terrain.laid.as_ref().map_or(y, |l| l.height(xz, y));
+            let y = terrain
+                .laid
+                .as_ref()
+                .map_or(y, |l| l.height(xz, y, field.is_some_and(|d| d.hole(xz))));
             let t = (c.draw & 0xffff) as f32 / 65535.0;
             let s = scale_lo + (scale_hi - scale_lo) * t;
             let yaw = ((c.draw >> 16) as f32 / 65535.0) * std::f32::consts::TAU;

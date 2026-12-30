@@ -333,9 +333,9 @@ fn unmapped(li: u32) -> bool {
 }
 
 // How much of ground of normal `n` in a layer without maps is rock: loose
-// ground lies no steeper than some 45 degrees, and from 53 all is.
+// ground lies no steeper than some 45 degrees, and from 53 all is, roofs too.
 fn wall_share(n: vec3<f32>) -> f32 {
-  return smoothstep(0.29, 0.4, 1.0 - abs(n.y));
+  return smoothstep(0.29, 0.4, 1.0 - n.y);
 }
 
 // ── A wall's depth ──────────────────────────────────────────────────────
@@ -602,23 +602,41 @@ struct LayerGrain {
 
 // The grain of bare rock at `at` (macro_at), read in a plane that lies as the
 // rock does: along the nearest of eight ways to its strike, and up a wall or up
-// a slope of 45 degrees (or one that hangs over as far), whichever the face
-// drawn (square to `face`) is nearer to. Read along x or z and straight up, a
-// slope that faces between those drew its grain out to nearly twice its length.
-fn rock_grain(li: u32, at: MacroAt, n: vec3<f32>, face: vec3<f32>, footprint: f32) -> LayerGrain {
-  let out = nearest_way(n);
-  let along = vec3<f32>(-out.y, 0.0, out.x);
-  let lean = select(0.70711, -0.70711, n.y >= 0.0) * out;
-  // (sin 22.5 degrees.)
-  let up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(lean.x, 0.70711, lean.y), abs(face.y) > 0.3827 * length(face));
+// a slope of 45 degrees (or one that hangs over as far), whichever `n` is nearer
+// to. A level roof's plane is level. Where `n` is near two of any, one runs into
+// the other: rock that bends would part there. Read along x or z and straight up,
+// a slope that faces between those drew its grain out to nearly twice its length.
+fn rock_grain(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32) -> LayerGrain {
   let p = vec3<f32>(at.top.x, at.side.y, at.top.y);
-  let g = rock_plane(li, vec2<f32>(dot(p, along), dot(p, up)), footprint);
-  return LayerGrain(g.tint, -g.slope.x * along - g.slope.y * up);
+  // In eighths of a turn.
+  let way = atan2(n.z, n.x) * 1.2732395;
+  let past = smoothstep(0.38, 0.62, fract(way));
+  // (sin 22.5 degrees.)
+  let sloped = smoothstep(0.3, 0.465, abs(n.y));
+  var o = LayerGrain(vec3<f32>(0.0), vec3<f32>(0.0));
+  let roof = smoothstep(0.87, 0.97, -n.y);
+  if (roof > 0.0) {
+    let g = rock_plane(li, p.xz, footprint);
+    o = LayerGrain(roof * g.tint, -roof * vec3<f32>(g.slope.x, 0.0, g.slope.y));
+  }
+  for (var j = 0u; j < 4u; j++) {
+    let next = (j & 1u) == 1u;
+    let k = (1.0 - roof) * select(1.0 - past, past, next) * select(1.0 - sloped, sloped, j > 1u);
+    if (k <= 0.0) { continue; }
+    let turn = (way - fract(way) + select(0.0, 1.0, next)) * 0.7853982;
+    let out = vec2<f32>(cos(turn), sin(turn));
+    let along = vec3<f32>(-out.y, 0.0, out.x);
+    let lean = select(0.70711, -0.70711, n.y >= 0.0) * out;
+    let up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(lean.x, 0.70711, lean.y), j > 1u);
+    let g = rock_plane(li, vec2<f32>(dot(p, along), dot(p, up)), footprint);
+    o.tint += k * g.tint;
+    o.normal -= k * (g.slope.x * along + g.slope.y * up);
+  }
+  return o;
 }
 
-// The grain of layer `li` at `at` (macro_at) on ground of normal `n`, the face
-// drawn there square to `face`.
-fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, face: vec3<f32>, footprint: f32) -> LayerGrain {
+// The grain of layer `li` at `at` (macro_at) on ground of normal `n`.
+fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32) -> LayerGrain {
   var tint = vec3<f32>(0.0);
   var bend = vec3<f32>(0.0);
   let wall = wall_share(n);
@@ -629,7 +647,7 @@ fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, face: vec3<f32>, footprint: f
   }
   if (wall > 0.0) {
     // Down to a pixel and a half, as the stones: walls are seen aslant too.
-    let g = rock_grain(li, at, n, face, 0.5 * footprint);
+    let g = rock_grain(li, at, n, 0.5 * footprint);
     tint += g.tint * wall;
     bend += g.normal * wall;
   }

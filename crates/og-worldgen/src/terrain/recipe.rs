@@ -131,6 +131,11 @@ pub enum Step {
     /// the corridors, before the materials. With a mask, as far as they lie in
     /// it; what an earlier step has built on stays that step's.
     Cliffs(crate::cliffs::Cliffs, Option<crate::edit::Mask>),
+    /// Caves in the hills as they stand ([`crate::caves`]), each cutting
+    /// the place before its mouth into the ground and the cells its rock
+    /// replaces out as holes. After the cliffs, before the materials.
+    /// Mouths are metres about the terrain's centre.
+    Caves(Vec<crate::caves::Plan>),
     /// The ground steeper than loose earth lies cut by gullies and stepped
     /// by its beds ([`crate::steep`]). After the corridors and the cliffs,
     /// whose ground it keeps, as it does the water's.
@@ -162,6 +167,7 @@ impl Step {
             Step::Cliffs(..) => "cliffs",
             Step::Slopes(_) => "slopes",
             Step::Volumes(_) => "volumes",
+            Step::Caves(_) => "caves",
         }
     }
 }
@@ -209,6 +215,8 @@ pub struct Outputs {
     /// The holes (one byte per cell), when the recipe starts from some or
     /// an edit or volume stage cuts them.
     pub holes: Option<Port>,
+    /// Each cave's vertices, triangles, meshes and spots (tables).
+    pub caves: Vec<[Port; 4]>,
     /// Each volumes stage's extracted surface mesh port (`Layer::Mesh`).
     pub volumes: Vec<Port>,
 }
