@@ -17,6 +17,7 @@
 
 pub mod analyse;
 pub mod classify;
+pub mod caves;
 pub mod cliffs;
 pub mod climb;
 pub mod corridor;

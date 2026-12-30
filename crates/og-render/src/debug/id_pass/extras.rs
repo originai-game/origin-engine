@@ -295,6 +295,7 @@ struct IdCoverTexels<'a> {
 
 impl og_cover::raster::Texels for IdCoverTexels<'_> {
     fn texel(&self, raster: u32, c: u32, r: u32) -> u32 {
+        let own = |v: u32| v.checked_sub(self.layout.halo);
         match raster {
             0 => {
                 // HEIGHT: a field's rasters begin at its halo's corner.
@@ -305,7 +306,6 @@ impl og_cover::raster::Texels for IdCoverTexels<'_> {
                     ),
                     None => (self.heights)(self.terrain_idx, c, r).map_or(0.0, |(h, _)| h),
                 };
-                let own = |v: u32| v.checked_sub(self.layout.halo);
                 let laid =
                     (self.laid.zip(own(c).zip(own(r)))).and_then(|(l, (c, r))| l.sample(c, r));
                 let h = laid.map_or(h, |[y, _]| h.max(y));
@@ -323,7 +323,8 @@ impl og_cover::raster::Texels for IdCoverTexels<'_> {
                     }
                     None => (self.heights)(self.terrain_idx, c, r).is_some_and(|(_, hole)| hole),
                 };
-                if is_hole { 255 } else { 0 }
+                let laid = (self.laid.zip(own(c).zip(own(r)))).is_some_and(|(l, (c, r))| l.covers(c, r));
+                if is_hole && !laid { 255 } else { 0 }
             }
             _ => {
                 // Control layer weights: default full weight on layer 0 when unmapped.

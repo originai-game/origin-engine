@@ -170,6 +170,13 @@ impl LaidGround {
         (first > 0 && self.words[k] > NONE).then(|| [self.words[k], self.words[k + 1]])
     }
 
+    /// Whether the cell at sample (`c`, `r`) is laid over from corner to corner
+    /// (terrain.wgsl `laid_over`).
+    pub(crate) fn covers(&self, c: u32, r: u32) -> bool {
+        let on = |x, z| self.sample(c + x, r + z).is_some_and(|[_, far]| far >= 0.0);
+        on(0, 0) && on(1, 0) && on(0, 1) && on(1, 1)
+    }
+
     /// The ground's height at `p`, where the field's is `field`
     /// (terrain.wgsl `laid_height`).
     pub fn height(&self, p: Vec2, field: f32) -> f32 {

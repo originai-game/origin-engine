@@ -2105,6 +2105,8 @@ pub enum TerrainStage {
     edit(TerrainEditDesc),
     /// Cliffs: each steep band of the ground as it stands cut into a scarp, the ground stepped and a bedded rock face standing over the step, drawn with the terrain. After the corridors, before the materials.
     cliffs(CliffsDesc),
+    /// Natural caves one can walk into, each from a mouth in a hillside through passages to its deepest room. After the cliffs, before the materials.
+    caves(TerrainCavesDesc),
     /// Hillsides too steep for loose earth cut by gullies, their beds standing out as ledges. After the cliffs, before the materials.
     slopes(SlopesDesc),
 }
@@ -2228,6 +2230,76 @@ pub struct CliffLedgesDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub fill: f32,
+}
+
+/// Natural caves in the terrain's hills. Each opens in a step cut into the foot of a slope, a wall of the hill's own beds, and winds through passages into rooms, its floor level enough to walk from the mouth to the deepest room and back. It needs no lamp: where the hill over a room is under 26 m thick its roof has fallen in, and the day comes down the shaft. The ground's cells it opens in are holes, its rock is drawn and collided as the cliffs are, and a file.navmesh of the terrain goes in. The terrain's `#spots` table (og.Spot, `og.table.load`) names its places. For rooms built by people use file.place.
+#[og::desc]
+#[og::aliases("cavern, grotto, tunnel, underground, dungeon entrance, mine")]
+pub struct TerrainCavesDesc {
+    /// The caves. Empty: one, where it suits the ground best.
+    pub caves: List<TerrainCave>,
+}
+
+/// What a cave is worn into.
+pub enum CaveRock {
+    /// Uneven grey beds, and dripstone as far as it is `damp`.
+    limestone,
+    /// Thicker, warmer beds, their edges rounded, without dripstone.
+    sandstone,
+}
+
+/// One natural cave. The terrain's seed and its place in the list give it its shape.
+#[og::desc]
+pub struct TerrainCave {
+    /// Where its mouth is, x and z from the terrain's centre: at the foot of a slope that rises 1.25 times `height` and 1.8 m more within 16 m. Absent: the place that suits one best.
+    #[og::unit(m)]
+    pub mouth: Option<Vector2>,
+    /// The way in from the mouth, about +y turning +z. Absent: up the slope.
+    #[og::unit(deg)]
+    pub heading: Option<f32>,
+    /// How wide its passages are in the middle of their range; they narrow and widen along the way, and always let a person through.
+    #[og::default(4.6)]
+    #[og::min(2.4)]
+    #[og::max(20)]
+    #[og::unit(m)]
+    pub width: f32,
+    /// How high its passages are, likewise.
+    #[og::default(3.6)]
+    #[og::min(2.4)]
+    #[og::max(20)]
+    #[og::unit(m)]
+    pub height: f32,
+    /// How many rooms, one after another.
+    #[og::default(3)]
+    #[og::min(1)]
+    #[og::max(12)]
+    pub rooms: u32,
+    /// The rooms' mean radius; none is of another's size.
+    #[og::default(6.5)]
+    #[og::min(3)]
+    #[og::max(30)]
+    #[og::unit(m)]
+    pub room: f32,
+    /// Metres it goes down for each metre in.
+    #[og::default(0.12)]
+    #[og::min(0)]
+    #[og::max(0.3)]
+    pub fall: f32,
+    /// What it is worn into.
+    pub rock: CaveRock,
+    /// How much dripstone hangs and stands in limestone.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub damp: f32,
+    /// Whether the roofs of its rooms have fallen in where the hill over them is thin enough. Off, it is dark past the mouth: hang lamps at its `light` spots.
+    #[og::default(true)]
+    pub shafts: bool,
+    /// The terrain layer its rock is drawn with (0 to 15); absent, the one the materials stage paints the steepest ground with.
+    pub layer: Option<u32>,
+    /// The layer its floor is drawn with; absent, its rock's, which lies loose where it is level.
+    pub floor: Option<u32>,
 }
 
 /// Cliffs on the ground as it stands: each band steeper than `slope` dropping `height` or more becomes a scarp. The ground is cut to the band's foot in front of it (under a talus apron) and filled to its top behind it, so the collision surface steps where the rock does, and a near-vertical bedded rock face stands over the step: hard beds jutting over recessed soft rock every `bed` metres, cut by joints about `joint` metres apart, drawn with `layer`. The wall a fall comes down is of the same rock, its beds at the same heights. For thin beds that run on across a whole face, as in flagstone, take a `bed` of 0.2 to 0.35, a `joint` of 4 or more, a low `disorder`, and a low `fracture`; thin beds cost triangles, 0.25 about a quarter more than 0.35.

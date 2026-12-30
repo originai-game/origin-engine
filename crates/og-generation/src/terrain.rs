@@ -115,6 +115,7 @@ pub fn terrain_recipe(
                 cliffs(d, c, laid),
                 c.mask.as_ref().map(crate::edit::edit_mask),
             ),
+            wire::TerrainStage::Caves(c) => Step::Caves(caves(d, c)),
             wire::TerrainStage::Slopes(s) => Step::Slopes(og_worldgen::steep::Steep {
                 repose: s.repose,
                 gully: s.gully,
@@ -637,6 +638,7 @@ impl TerrainTiles {
             plots,
             cliffs: Vec::new(),
             faceless: Vec::new(),
+            spots: Vec::new(),
             found: Vec::new(),
             holes: None,
             shore: None,
@@ -1278,6 +1280,54 @@ fn cliffs(
         strata: laid,
         seed: d.seed,
     }
+}
+
+/// The layer the materials paint a rock wall with: of those that reach ground
+/// this steep for its slope, the one of most weight.
+fn wall_layer(d: &wire::TerrainDesc) -> Option<u32> {
+    const WALL: f32 = 75.0;
+    let rules = (d.stages.iter().rev()).find_map(|s| match s {
+        wire::TerrainStage::Materials(m) => Some(&m.rules),
+        _ => None,
+    })?;
+    let holds = |b: &wire::MaterialBand| {
+        !matches!(b.input, wire::MaterialInput::Slope) || (b.min..=b.max).contains(&WALL)
+    };
+    (rules.iter())
+        .filter(|r| r.weight > 0.0 && r.bands.iter().all(holds))
+        .max_by(|a, b| a.weight.total_cmp(&b.weight))
+        .map(|r| r.layer)
+}
+
+/// A caves stage's caves.
+fn caves(d: &wire::TerrainDesc, c: &wire::TerrainCavesDesc) -> Vec<og_worldgen::caves::Plan> {
+    let one = [wire::TerrainCave::default()];
+    let all = if c.caves.is_empty() { &one[..] } else { &c.caves[..] };
+    (all.iter().enumerate())
+        .map(|(k, c)| {
+            // Beds and dripstone by the rock.
+            let (bed, relief, drip): (f32, f32, f32) = match c.rock {
+                wire::CaveRock::Limestone => (0.75, 0.42, 1.25 * c.damp),
+                wire::CaveRock::Sandstone => (1.5, 0.3, 0.0),
+            };
+            og_worldgen::caves::Plan {
+                seed: d.seed ^ (k as u32) << 20,
+                mouth: c.mouth.as_ref().map(|m| Vec2::new(m.x, m.y)),
+                heading: c.heading.map(f32::to_radians),
+                width: c.width,
+                height: c.height,
+                rooms: c.rooms,
+                room: c.room,
+                fall: c.fall,
+                bed,
+                relief,
+                drip: drip.min(1.0),
+                shafts: c.shafts,
+                rock: c.layer.or_else(|| wall_layer(d)),
+                floor: c.floor.or(c.layer).or_else(|| wall_layer(d)),
+            }
+        })
+        .collect()
 }
 
 /// The bedrock under a generated terrain's rivers' steps and falls, for

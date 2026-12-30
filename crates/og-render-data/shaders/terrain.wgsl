@@ -318,6 +318,16 @@ fn laid_height(s: vec2<f32>, field: f32) -> f32 {
   return select(field, max(field, at.x), at.y > 0.0);
 }
 
+// Whether the cell at sample `p` is laid over from corner to corner: ground,
+// though the field is cut out under it.
+fn laid_over(p: vec2<u32>) -> bool {
+  if (terrain.ring.w == 0u) { return false; }
+  for (var j = 0u; j < 4u; j++) {
+    if (laid_sample(p + vec2<u32>(j & 1u, j >> 1u)).y < 0.0) { return false; }
+  }
+  return true;
+}
+
 // The height at `s` of what blades stand on.
 fn terrain_root_height(s: vec2<f32>) -> f32 {
   return laid_height(s, terrain_height_zigzag(s));

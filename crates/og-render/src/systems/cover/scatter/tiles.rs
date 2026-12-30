@@ -333,7 +333,8 @@ fn tiles_grow_the_copies_the_whole_grows() {
 }
 
 /// Copies over ground laid over the field stand on it, the trench under it
-/// too steep for them or not, and past its edge on the field.
+/// too steep for them or not, or cut out, and past its edge on the field, where
+/// a cut has none.
 #[test]
 #[ignore = "requires GPU; skipped under OG_RENDERER=none"]
 fn copies_stand_on_ground_laid_over_the_field() {
@@ -347,7 +348,13 @@ fn copies_stand_on_ground_laid_over_the_field() {
         start: [0, 0],
         cell: 1.0,
     };
-    let mut scene = scene(whole(field), field.cell);
+    let mut parts = whole(field);
+    let d = &mut parts[0].0;
+    let (columns, rows) = (d.columns - 1, d.rows - 1);
+    // A strip across the slab's edge.
+    let cut = |c: u32| c.abs_diff(columns / 2) < 12;
+    d.holes = Some((0..columns * rows).map(|k| u8::from(cut(k % columns))).collect());
+    let mut scene = scene(parts, field.cell);
     let field = scene
         .terrain(scene.world.terrains[0].terrain)
         .unwrap()
@@ -366,19 +373,24 @@ fn copies_stand_on_ground_laid_over_the_field() {
     .unwrap();
     let laid = Arc::new(laid);
     scene.world.terrains[0].laid = Some(laid.clone());
-    let (mut on, mut off) = (0, 0);
+    let (mut on, mut off, mut over) = (0, 0, 0);
     for (_, at) in placed(&mut renderer, &scene) {
         let p = Vec2::new(at.x, at.z);
         let own = field.height(p);
         let y = laid.height(p, own);
         if y > own {
-            on += 1
+            on += 1;
+            over += u32::from(field.hole(p));
         } else {
-            off += 1
+            off += 1;
+            assert!(!field.hole(p), "{at} stands over a cut");
         }
         assert!((at.y - y).abs() < 0.01, "{at} for {y}, the field at {own}");
     }
-    assert!(on > 100 && off > 100, "{on} on it, {off} off it");
+    assert!(
+        on > 100 && off > 100 && over > 30,
+        "{on} on it, {over} of them over the cut, {off} off it"
+    );
 }
 
 /// Ways this could fail: a copy is drawn by two of a set's plants or by
