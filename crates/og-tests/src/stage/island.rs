@@ -279,7 +279,7 @@ pub fn island_layers(scene: &mut RenderScene) -> Vec<TerrainLayer> {
         let h = |u: f32, v: f32| tiling_fbm(u, v, 16, 21) + 0.4 * tiling_fbm(u, v, 64, 22);
         let dx = (h(u + e, v) - h(u - e, v)) * 18.0;
         let dy = (h(u, v + e) - h(u, v - e)) * 18.0;
-        let n = Vec3::new(-dx, -dy, 1.0).normalize();
+        let n = Vec3::new(-dx, dy, 1.0).normalize();
         [
             ((n.x * 0.5 + 0.5) * 255.0) as u8,
             ((n.y * 0.5 + 0.5) * 255.0) as u8,
