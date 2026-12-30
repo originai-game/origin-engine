@@ -825,6 +825,70 @@ pub struct BuildingLeaf {
     pub mesh: SplineMesh,
 }
 
+/// What an outer opening is.
+pub enum BuildingOutwardUse {
+    /// A door: its sill is the floor.
+    door,
+    /// A window.
+    window,
+    /// A shop's window: the ground floor's, 1.8 m wide or more.
+    shop,
+}
+
+/// An opening in an outer wall, seen from outside: where a sign, an awning, a shutter or a window box goes, or which windows light up at night.
+pub struct BuildingOutward {
+    /// Its index in BuildingDesc.openings.
+    pub opening: u32,
+    /// A door, a window or a shop's window.
+    pub r#use: BuildingOutwardUse,
+    /// Its storey, from 0.
+    pub storey: u32,
+    /// The room behind it, as BuildingRoom.room (4294967295: none).
+    pub room: u32,
+    /// Its wall, the index in BuildingResult.walls.
+    pub wall: u32,
+    /// Its bottom middle on the wall's outer face.
+    pub position: Vector3,
+    /// Radians about +y turning +z out of its wall.
+    pub yaw: f64,
+    /// Its width.
+    #[og::unit(m)]
+    pub width: f64,
+    /// Its height.
+    #[og::unit(m)]
+    pub height: f64,
+}
+
+/// A pitched roof's edge over a wall, where a gutter hangs.
+pub struct BuildingEave {
+    /// The height of its underside.
+    #[og::unit(m)]
+    pub height: f64,
+    /// How far it stands out from the wall's outer face.
+    #[og::unit(m)]
+    pub out: f64,
+    /// How deep the board along it is, up from `height`.
+    #[og::unit(m)]
+    pub depth: f64,
+}
+
+/// A stretch of outer wall on one storey, between two corners.
+pub struct BuildingWall {
+    /// Its storey, from 0.
+    pub storey: u32,
+    /// Its left end seen from outside, on the outer face at its foot.
+    pub from: Vector3,
+    /// Its right end.
+    pub to: Vector3,
+    /// Radians about +y turning +z out of it.
+    pub yaw: f64,
+    /// The height of its top.
+    #[og::unit(m)]
+    pub top: f64,
+    /// The eaves over it; null under a gable, a parapet or another storey.
+    pub eave: Option<BuildingEave>,
+}
+
 /// What keeps a furnishing group from a place, in the order it is looked for.
 pub enum BuildingUnfit {
     /// The room is too small or too low.
@@ -873,6 +937,10 @@ pub struct BuildingResult {
     pub rooms: List<BuildingRoom>,
     /// Outer doors and the doors between rooms, each with its leaf; every room reaches every other on its storey.
     pub doors: List<BuildingDoor>,
+    /// Every opening of the outer walls, doors too, storey by storey; none of a ruin's.
+    pub outward: List<BuildingOutward>,
+    /// The outer walls, storey by storey; none of a ruin's.
+    pub walls: List<BuildingWall>,
     /// The ground floor's height.
     #[og::unit(m)]
     pub floor: f64,

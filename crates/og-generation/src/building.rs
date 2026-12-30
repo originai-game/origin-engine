@@ -411,6 +411,41 @@ pub fn og_procgen_building(desc: Option<&[u8]>) -> Result<wire::BuildingResult, 
                 }),
             })
             .collect(),
+        outward: built
+            .outward
+            .iter()
+            .map(|o| wire::BuildingOutward {
+                opening: o.opening,
+                r#use: match o.r#use {
+                    b::OutwardUse::Door => wire::BuildingOutwardUse::Door,
+                    b::OutwardUse::Window => wire::BuildingOutwardUse::Window,
+                    b::OutwardUse::Shop => wire::BuildingOutwardUse::Shop,
+                },
+                storey: o.storey,
+                room: o.room,
+                wall: o.wall,
+                position: v3(o.position),
+                yaw: o.yaw,
+                width: o.width,
+                height: o.height,
+            })
+            .collect(),
+        walls: built
+            .walls
+            .iter()
+            .map(|w| wire::BuildingWall {
+                storey: w.storey,
+                from: v3(w.from),
+                to: v3(w.to),
+                yaw: w.yaw,
+                top: w.top,
+                eave: w.eave.map(|e| wire::BuildingEave {
+                    height: e.height,
+                    out: e.out,
+                    depth: e.depth,
+                }),
+            })
+            .collect(),
         floor: built.floor,
         top: built.top,
     })
