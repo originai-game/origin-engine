@@ -1,5 +1,5 @@
 //! Material shader hooks (the E5 round): a [`MaterialShader`] is a WGSL
-//! snippet that defines any of seven fixed hooks of the lit shader, with
+//! snippet that defines any of eight fixed hooks of the lit shader, with
 //! uniforms it declares. A material given the shader draws with a pipeline
 //! built from the lit shader and the snippet; every other material keeps
 //! the built-in hooks (identities, so its frames are unchanged).
@@ -16,6 +16,7 @@
 //! fn surface_roughness(h: Hook, p: Params, r: f32) -> f32          // roughness in 0.04..1 (r)
 //! fn surface_metalness(h: Hook, p: Params, m: f32) -> f32          // metalness in 0..1 (m)
 //! fn surface_ao(h: Hook, p: Params, ao: f32) -> f32                // ambient occlusion in 0..1 (ao)
+//! fn medium_at(h: Hook, p: Params) -> Medium                       // what fills an effect mesh's unit box (nothing)
 //! fn hook_texel(uv: vec2<f32>) -> vec4<f32> // base or effect texture, constrained to the current sheet cell
 //! fn hook_frame_texel(uv: vec2<f32>) -> vec4<f32> // UV in the current cell
 //! fn hook_mask_texel(uv: vec2<f32>) -> vec4<f32> // also hook_noise_texel and hook_flow_texel
@@ -50,7 +51,7 @@ pub const MAX_SHADER_PARAMS: usize = 8;
 
 /// The hooks a snippet may define, in the order the module documentation
 /// lists them.
-pub const SHADER_HOOKS: [&str; 7] = [
+pub const SHADER_HOOKS: [&str; 8] = [
     "vertex_offset",
     "surface_color",
     "surface_normal",
@@ -58,6 +59,7 @@ pub const SHADER_HOOKS: [&str; 7] = [
     "surface_roughness",
     "surface_metalness",
     "surface_ao",
+    "medium_at",
 ];
 
 /// A parameter's WGSL type.
@@ -220,7 +222,13 @@ pub fn defines(code: &str, name: &str) -> bool {
     })
 }
 
-const HOOK_STRUCT: &str = "struct Hook {
+const HOOK_STRUCT: &str = "// What fills a place of an effect mesh's box (`medium_at`).
+struct Medium {
+  density: f32,
+  color: vec3<f32>,
+  glow: vec3<f32>,
+};
+struct Hook {
   world: vec3<f32>,
   local: vec3<f32>,
   normal: vec3<f32>,
@@ -255,7 +263,7 @@ fn effect_custom1() -> vec4<f32> { return hook_custom1; }
 fn effect_custom2() -> vec4<f32> { return hook_custom2; }
 ";
 
-const DEFAULT_HOOKS: [&str; 7] = [
+const DEFAULT_HOOKS: [&str; 8] = [
     "fn vertex_offset(h: Hook, p: Params) -> vec3<f32> { return vec3<f32>(0.0); }\n",
     "fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> { return c; }\n",
     "fn surface_normal(h: Hook, p: Params, n: vec3<f32>) -> vec3<f32> { return n; }\n",
@@ -263,6 +271,7 @@ const DEFAULT_HOOKS: [&str; 7] = [
     "fn surface_roughness(h: Hook, p: Params, r: f32) -> f32 { return r; }\n",
     "fn surface_metalness(h: Hook, p: Params, m: f32) -> f32 { return m; }\n",
     "fn surface_ao(h: Hook, p: Params, ao: f32) -> f32 { return ao; }\n",
+    "fn medium_at(h: Hook, p: Params) -> Medium { return Medium(0.0, vec3<f32>(1.0), vec3<f32>(0.0)); }\n",
 ];
 
 /// The `Hook` and `Params` structs, `shader_params()`, the snippet, the
@@ -311,6 +320,15 @@ pub fn hook_functions_from(
     s.push_str(HOOK_STRUCT);
     if code.contains("hook_interior") && !defines(code, "hook_interior") {
         s.push_str(wgsl!("interior.wgsl"));
+    }
+    if defines(code, "medium_at") {
+        // An effect marches it through a function that asks for noise at
+        // every step, and the noise worked out is most of such a function.
+        s.push_str(if current == "effect.params" {
+            concat!(wgsl!("shapes.wgsl"), wgsl!("effect_noise.wgsl"))
+        } else {
+            crate::SHAPES_WGSL
+        });
     }
     // Use the draw's existing texture and sampler. Emit only on demand:
     // array-map and full shader modules reuse the default hooks without
@@ -467,7 +485,9 @@ pub fn effect_hook_module_source(shader: &MaterialShader) -> String {
         "\n@fragment fn fs_effect_hook_check(@builtin(front_facing) front: bool) -> @location(0) vec4<f32> {\n\
            var f: EffectFragment;\n\
            f.front = select(-1.0, 1.0, front);\n\
-           return effect_shade(f, sprite_tex);\n\
+           var h: Hook;\n\
+           let m = medium_at(h, shader_params());\n\
+           return effect_shade(f, sprite_tex) + vec4<f32>(m.color * m.density + m.glow, 0.0);\n\
          }\n",
     );
     s

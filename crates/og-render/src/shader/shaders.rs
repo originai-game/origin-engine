@@ -165,7 +165,7 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
     add("volumetric", crate::volumetric::source(true));
     // RenderDesc::volumetric's raymarch.
     add("volumetric raymarch", crate::volumetric::source(false));
-    // The light grid's reader on its own, until the effect modules read it.
+    // The light grid's reader on its own.
     add(
         "froxel light",
         format!(
@@ -184,6 +184,16 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
         ),
     );
     add("effect meshes", crate::particles::effect_mesh::source(None));
+    // One a hook fills (`medium_at`).
+    add(
+        "effect meshes (volume)",
+        crate::particles::effect_mesh::source(Some(&crate::MaterialShader {
+            name: "volume".into(),
+            code: "fn medium_at(h: Hook, p: Params) -> Medium { return Medium(h.local.x, h.world, vec3<f32>(h.time)); }".into(),
+            params: Vec::new(),
+            mode: Default::default(),
+        })),
+    );
     add(
         "fx upsample",
         crate::particles::half_res::FX_UPSAMPLE_WGSL.to_string(),

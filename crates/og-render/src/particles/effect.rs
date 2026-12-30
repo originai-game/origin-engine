@@ -264,6 +264,9 @@ pub(crate) fn group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
                 },
                 count: None,
             },
+            crate::froxel_light::layout_entry(8, wgpu::ShaderStages::FRAGMENT),
+            // The noise of a medium's function (effect_noise.wgsl).
+            crate::froxel_light::layout_entry(9, wgpu::ShaderStages::FRAGMENT),
         ],
     })
 }
@@ -288,6 +291,15 @@ pub(crate) fn reads_gap(scene: &crate::RenderScene, material: &EffectMaterial) -
         .is_some_and(|s| s.code.contains("effect_gap"))
 }
 
+/// Whether `material`'s hook fills its mesh with a medium (hooks.rs
+/// `medium_at`).
+pub(crate) fn fills(scene: &crate::RenderScene, material: &EffectMaterial) -> bool {
+    material
+        .shader
+        .and_then(|h| scene.shaders().get(h.index()))
+        .is_some_and(|s| crate::hooks::defines(&s.code, "medium_at"))
+}
+
 /// The renderer's effect materials this frame: their uniform entries
 /// (entry 0 is the surfaces without one) and a bind group per material
 /// over its textures (white where it has none), all at the effect group's
@@ -305,6 +317,10 @@ pub(crate) struct EffectRenderer {
     froxel_empty: wgpu::TextureView,
     /// Currently bound integrated 3D froxel volume (if any).
     froxel: Option<wgpu::TextureView>,
+    /// The light grid (froxel_light.rs), once a frame made one.
+    light: Option<wgpu::TextureView>,
+    /// The noise of a medium's function, once a frame drew one.
+    noise: Option<wgpu::TextureView>,
     /// By material index + 1 (0: none), each with the texture views it was
     /// made with: a material whose views are the same keeps its group.
     groups: Vec<([Option<wgpu::TextureView>; 4], wgpu::BindGroup)>,
@@ -324,6 +340,8 @@ impl EffectRenderer {
             label: Some("effect material"),
             address_mode_u: wgpu::AddressMode::Repeat,
             address_mode_v: wgpu::AddressMode::Repeat,
+            // (A medium's noise is a volume.)
+            address_mode_w: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
@@ -404,6 +422,8 @@ impl EffectRenderer {
             white,
             froxel_empty,
             froxel: None,
+            light: None,
+            noise: None,
             groups: Vec::new(),
             bytes: Vec::new(),
             cached: Vec::new(),
@@ -468,6 +488,18 @@ impl EffectRenderer {
                     binding: 6,
                     resource: wgpu::BindingResource::TextureView(froxel),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: wgpu::BindingResource::TextureView(
+                        self.light.as_ref().unwrap_or(&self.froxel_empty),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 9,
+                    resource: wgpu::BindingResource::TextureView(
+                        self.noise.as_ref().unwrap_or(&self.froxel_empty),
+                    ),
+                },
             ],
         })
     }
@@ -475,11 +507,21 @@ impl EffectRenderer {
     /// Binds the integrated 3D volumetric froxel texture into every cached
     /// effect group when its view changes (rebuilding only on first creation or
     /// froxel slice-count change).
-    pub(crate) fn set_froxel(&mut self, device: &wgpu::Device, froxel: Option<&wgpu::TextureView>) {
-        if self.froxel.as_ref() == froxel {
+    pub(crate) fn set_froxel(
+        &mut self,
+        device: &wgpu::Device,
+        froxel: Option<&wgpu::TextureView>,
+        light: Option<&wgpu::TextureView>,
+        noise: Option<&wgpu::TextureView>,
+    ) {
+        // (Kept once made: a medium that comes and goes makes no group again.)
+        let noise = noise.or(self.noise.as_ref()).cloned();
+        if self.froxel.as_ref() == froxel && self.light.as_ref() == light && self.noise == noise {
             return;
         }
+        self.noise = noise;
         self.froxel = froxel.cloned();
+        self.light = light.cloned();
         let rebuilt: Vec<_> = self
             .groups
             .iter()

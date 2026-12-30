@@ -852,7 +852,7 @@ pub struct Trail {
     pub layer: i32,
 }
 
-/// A mesh drawn with an effect material (og.load.effect) at the entity's MatrixWorld: a shockwave dome, a slash arc, a portal's swirl, with the material's scrolling textures, erosion and fresnel. Its curves run on `life`, which the game or a tween drives from 0 to 1 (a composed effect's `mesh` element is one og.vfx drives).
+/// A mesh drawn with an effect material (og.load.effect) at the entity's MatrixWorld: a shockwave dome, a slash arc, a portal's swirl, with the material's scrolling textures, erosion and fresnel. Its curves run on `life`, which the game or a tween drives from 0 to 1 (a composed effect's `mesh` element is one og.vfx drives). With a shader that defines `medium_at` (og api file.shader) and a 1 m box for its geometry, it is a volume: smoke, sand, plasma the camera can enter.
 #[og::aliases("effect mesh, VFX mesh, shockwave mesh, Effekseer model, Niagara mesh renderer")]
 #[og::component]
 pub struct EffectMesh {

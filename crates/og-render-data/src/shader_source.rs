@@ -15,7 +15,12 @@ pub const LIBRARY_WGSL: &str = concat!(
 );
 /// Distances to solids and what joins, cuts and bends them (shapes.wgsl),
 /// over [`LIBRARY_WGSL`]'s noise.
-pub const SHAPES_WGSL: &str = wgsl!("shapes.wgsl");
+/// `swell3` is one octave of it: worked out here, read from a texture in a
+/// medium an effect marches through (effect.wgsl).
+pub const SHAPES_WGSL: &str = concat!(
+    wgsl!("shapes.wgsl"),
+    "fn swell3(p: vec3<f32>, seed: u32) -> f32 { return grad_noise3(p, seed); }\n"
+);
 /// The frame group (frame.wgsl) after the library ([`LIBRARY_WGSL`]), with
 /// the physical sky's scattering (sky_scatter.wgsl) and the air it puts
 /// between the eye and the scene (aerial.wgsl), what the air, the fog and
