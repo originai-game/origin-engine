@@ -180,11 +180,16 @@ impl World {
     /// milliseconds, in run order, copying nothing: the per-frame reader's
     /// [`World::system_ms`].
     pub fn each_system_ms(&self, tick: u64, mut f: impl FnMut(&str, f64)) {
+        self.each_system_span(tick, |name, _, ms| f(name, ms));
+    }
+
+    /// Benchmark reader: same runs, including their start on the host clock.
+    pub fn each_system_span(&self, tick: u64, mut f: impl FnMut(&str, f64, f64)) {
         for s in &self.systems {
             if s.last_tick == Some(tick)
-                && let Some(ms) = s.ms
+                && let (Some(start), Some(ms)) = (s.start, s.ms)
             {
-                f(&s.name, ms);
+                f(&s.name, start, ms);
             }
         }
     }

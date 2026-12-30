@@ -129,6 +129,8 @@ impl PipelinedRenderer {
             .name("og-render".into())
             .spawn(move || {
                 while let Ok(mut job) = job_rx.recv() {
+                    #[cfg(feature = "frame-bench")]
+                    let start = og_lanes::bench::now();
                     let target = match job.target {
                         PipelinedTarget::Offscreen => RenderTarget::Offscreen,
                         #[cfg(not(target_os = "macos"))]
@@ -142,6 +144,11 @@ impl PipelinedRenderer {
                     }
                     // The completion message releases the caller to take
                     // unique ownership of the very same scene again.
+                    #[cfg(feature = "frame-bench")]
+                    {
+                        og_lanes::bench::span("worker", start, og_lanes::bench::now());
+                        og_lanes::bench::flush(job.scene.frame.tick, "render");
+                    }
                     drop(job.scene);
                     let done = Done {
                         renderer: job.renderer,

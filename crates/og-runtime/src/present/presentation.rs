@@ -333,6 +333,8 @@ pub(crate) fn before_tick(eng: &crate::engine::Engine, world: &World) {
     // Only a drawn frame needs the full hierarchy. Between frames follow
     // the chains of the emitters, their sockets, targets and wind motors.
     let frames = world.parent_frames_arc().unwrap_or_default();
+    #[cfg(feature = "frame-bench")]
+    let start = og_lanes::bench::now();
     // Extract ONLY particle emitters (og.ParticleSystem and composed VFX
     // emitters) into a scratch list so before_tick never touches unrelated
     // scene lists (lights, trails, trail_layers, beams, decals, effect_meshes)
@@ -386,4 +388,6 @@ pub(crate) fn before_tick(eng: &crate::engine::Engine, world: &World) {
     if live.len() != particle_history.len() {
         particle_history.retain(|id, _| live.binary_search(id).is_ok());
     }
+    #[cfg(feature = "frame-bench")]
+    og_lanes::bench::span("particle_history", start, og_lanes::bench::now());
 }
