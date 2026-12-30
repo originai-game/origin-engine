@@ -2,7 +2,7 @@
 mod solid;
 use og_api::wire::{self, SurfaceDesc, SurfaceMaps, SurfacePattern};
 use og_core::color::{linear_to_srgb8, srgb8_to_linear};
-use og_core::math::{sin, smoothstep};
+use og_core::math::{Vec2, sin, smoothstep};
 use og_core::noise::{perlin2_periodic, worley2_periodic};
 use std::f32::consts::TAU;
 
@@ -33,6 +33,8 @@ struct Fineness {
     leaves: f32,
     /// How many of its knots wood has, 0 to 1.
     knots: f32,
+    /// The metres of a repeat.
+    size: Vec2,
 }
 
 impl Fineness {
@@ -67,18 +69,30 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Finen
     let centre = |t: f32| (t - t.round()).abs();
     match pattern {
         SurfacePattern::Wood => {
-            let knot = worley2_periodic(seed ^ 70, u * 3., v * 2., 3, 2);
-            let heart = if k.knots >= 1. || (knot.cell as f32) < k.knots * u32::MAX as f32 {
-                1. - smoothstep(0.03, 0.34, knot.f1)
-            } else {
-                0.
+            // A knot has the size of the branch it was, however long the
+            // repeat: a thumb across, and twice that along the grain.
+            let apart = Vec2::new(0.25, 0.5);
+            let [nx, ny] = [k.size.x / apart.x, k.size.y / apart.y].map(|n| n.round().max(1.));
+            let knot = worley2_periodic(seed ^ 70, u * nx, v * ny, nx as u32, ny as u32);
+            let kept = k.knots >= 1. || (knot.cell as f32) < k.knots * u32::MAX as f32;
+            let thick = 0.6 + 0.8 * (knot.cell & 255) as f32 / 255.;
+            let away = knot.f1 * k.size.x / nx / thick;
+            let round = |from, to| {
+                if kept {
+                    1. - smoothstep(from, to, away)
+                } else {
+                    0.
+                }
             };
-            let grain = u + 0.024 * drift + 0.032 * heart + 0.008 * noise(71, u, v, 11, 2);
+            // The grain flows round it from three times as far.
+            let (core, heart) = (round(0.006, 0.016), round(0.008, 0.05));
+            let grain =
+                u + 0.024 * drift + 0.012 / k.size.x * heart + 0.008 * noise(71, u, v, 11, 2);
             let ring = 0.5 + 0.5 * wave(19. * grain + 0.4 * wave(4. * grain) + 3. * heart);
             let late = smoothstep(0.61, 1., ring);
             let fibre = noise(72, grain, v, 118, 6);
             let split = age * smoothstep(0.26, 0.56, noise(73, grain, v, 67, 3));
-            let value = 1.12 - 0.38 * late - 0.65 * heart + 0.42 * fibre - 0.48 * split;
+            let value = 1.12 - 0.38 * late - 0.6 * core + 0.42 * fibre - 0.48 * split;
             return matte(
                 0.51 + 0.12 * late + 0.21 * fibre + 0.045 * fine - 0.35 * split,
                 [
@@ -503,6 +517,7 @@ fn fineness(d: &SurfaceDesc) -> Result<(Fineness, usize), String> {
                 most,
                 leaves,
                 knots: d.knots,
+                size: d.size,
             },
             1,
         ));
@@ -534,6 +549,7 @@ fn fineness(d: &SurfaceDesc) -> Result<(Fineness, usize), String> {
             most,
             leaves: d.lamination,
             knots: d.knots,
+            size: d.size,
         },
         taps,
     ))
