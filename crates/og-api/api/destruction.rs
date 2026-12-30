@@ -219,6 +219,11 @@ pub struct Destruction {
     #[og::min(0)]
     #[og::tunable]
     pub breakEmission: f32,
+    /// Scale sustained loads from other objects on destructible chunks. 1 applies normal force and friction at the contact point, including their bending moment. 0 leaves only self-weight. The first contact still deals impact damage independently. Pieces of the same prop do not load each other through their broken faces.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub contactLoad: f32,
     /// Contact projection rounds per solve. 0 (default) checks for equilibrium or overload for up to 600 rounds and breaks the most strained joints if still unresolved. A positive cap uses the forces reached at that round without forcing a break.
     #[og::default(0)]
     #[og::min(0)]
