@@ -2,6 +2,30 @@ import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 
 describe("destruction", () => {
+  test("a weakened deck holds an empty span and a car over the pier, but fails under the same car at the edge", async () => {
+    for (const [x, result] of [[0, "deckHealth==0.5"], [2.2, "deckHealth==0"]] as const) {
+      const run = await runPlaytest({ commands: [
+        "wait:0.1;deck;wait:0.2;weaken;wait:0.5;expect:state:deckHealth==0.5",
+        `park:${x};wait:2;expect:state:${result};quit`,
+      ].join(";") });
+      expect(run.quit).toBe(true);
+    }
+  });
+
+  test("an intact deck holds the parked car and fails identically after reloading under load", async () => {
+    const hashes = [];
+    for (const restore of [false, true]) {
+      const run = await runPlaytest({ commands: [
+        "wait:0.1;deck;wait:0.2;park:2.2;wait:0.7",
+        ...(restore ? ["reload"] : []),
+        "wait:0.3;expect:state:deckHealth==1;weaken;wait:2;expect:state:deckHealth==0;expect:state:carHeight<2;quit",
+      ].join(";") });
+      expect(run.quit).toBe(true);
+      hashes.push(run.hashes[0]);
+    }
+    expect(hashes[1]).toBe(hashes[0]);
+  });
+
   test("a wall, a pillar and a pane break on their beats, scatter sound grains, and stay above the floor", async () => {
     const run = await runPlaytest({
       runs: 2,

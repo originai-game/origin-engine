@@ -2,6 +2,7 @@
 //! solver breaking what can no longer hold itself up.
 
 use super::*;
+use og_physics::destruction::stress::AngLin6;
 
 /// A hit that breaks pieces off drives them on: its prop, its point, the
 /// striker's direction, impactRadius, the impulse past the threshold and
@@ -18,6 +19,7 @@ pub(super) struct Gathered {
 }
 
 /// The hits: impacts, then the calls in the order made.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn gather_hits(
     ctx: &SystemContext<'_>,
     m: &ModuleState,
@@ -26,18 +28,24 @@ pub(super) fn gather_hits(
     assets: &Assets,
     settings: &BTreeMap<u64, Settings>,
     poses: &Poses,
+    t: &Clock,
 ) -> og_core::Result<Gathered> {
     let mut hits: BTreeMap<u64, Hits> = BTreeMap::new();
     let mut bursts = Vec::new();
-    let mut owner: BTreeMap<u64, u64> = BTreeMap::new();
+    let mut owner = BTreeMap::new();
+    let mut compounds = std::collections::BTreeSet::new();
     for (&k, p) in &st.props {
         if !p.placed {
-            owner.insert(k, k);
+            owner.insert(k, (k, usize::MAX));
         }
-        for &e in p.entities.iter().filter(|&&e| e != 0) {
-            owner.insert(e, k);
+        for (i, &e) in p.entities.iter().enumerate().filter(|&(_, &e)| e != 0) {
+            owner.insert(e, (k, i));
+            if p.body[i] != 0 && p.body[i] != e {
+                compounds.insert(p.body[i]);
+            }
         }
     }
+    let mut started = std::collections::BTreeSet::new();
     let mut strikes: Vec<Strike> = Vec::new();
     for ev in ctx.events_bytes(l.collision.0)? {
         let v: record::CollisionStarted = row(&l.collision.1, &ev)?;
@@ -62,9 +70,10 @@ pub(super) fn gather_hits(
         let impulse = reduced.map_or(v.impulse, |m| closing * m);
         let mut seen = None;
         for (side, of) in [("a", ea), ("b", eb)] {
-            let Some(&k) = owner.get(&of) else {
+            let Some(&(k, _)) = owner.get(&of) else {
                 continue;
             };
+            started.insert((ea.min(eb), ea.max(eb)));
             if seen == Some(k) {
                 continue;
             }
@@ -107,6 +116,55 @@ pub(super) fn gather_hits(
                 );
             }
         }
+    }
+    // The first impulse belongs to impact damage. Subsequent steps apply
+    // the pair's resultant at its centre of pressure, in the chunk frame.
+    let mut loads: BTreeMap<u64, Vec<(u32, AngLin6)>> = BTreeMap::new();
+    if t.res.contact_load > 0.
+        && !owner.is_empty()
+        && let Some(ph) = physics(m)
+    {
+        for touch in ph.contacts_for(&|e| {
+            // A loose, single chunk has no joints left to stress.
+            owner.get(&e.to_bits()).is_some_and(|&(k, i)| {
+                let p = &st.props[&k];
+                i < p.inst.shattered.len() && (p.body[i] == 0 || compounds.contains(&p.body[i]))
+            })
+        }) {
+            let (e, other) = (touch.collider.to_bits(), touch.other.to_bits());
+            let (k, i) = owner[&e];
+            let p = &st.props[&k];
+            // Only external loads: a prop's separating pieces still make
+            // collision impulses against its own broken faces. Loose islands
+            // already have upward reactions from supports_of.
+            if started.contains(&(e.min(other), e.max(other)))
+                || owner
+                    .get(&other)
+                    .is_some_and(|&(other_key, _)| other_key == k)
+                || !ctx.is_alive(touch.other)
+                || !ctx.is_alive(touch.other_body)
+                || (p.body[i] != 0 && touch.normal.dot(t.gravity) < 0.)
+            {
+                continue;
+            }
+            let Some((centre, rotation, _)) = poses[&k][i] else {
+                continue;
+            };
+            let force = (touch.normal * touch.force + touch.friction) * t.res.contact_load;
+            if force == Vec3::ZERO {
+                continue;
+            }
+            let list = loads.entry(k).or_default();
+            if list.last().is_none_or(|&(c, _)| c != i as u32) {
+                list.push((i as u32, Default::default()));
+            }
+            let load = &mut list.last_mut().unwrap().1;
+            load.lin += rotation.inverse() * force;
+            load.ang += rotation.inverse() * (touch.point - centre).cross(force);
+        }
+    }
+    for (&k, p) in &mut st.props {
+        p.inst.set_contacts(loads.remove(&k).unwrap_or_default());
     }
     let mut explosions: Vec<Explosion> = Vec::new();
     for op in std::mem::take(&mut st.ops) {
