@@ -1554,7 +1554,7 @@ pub struct ReflectionProbeMode;
 
 /// A local reflection of a room or alcove. Put the probe near the centre and fit og.Volume to the walls. What stands inside the box, such as a lamp, is reflected where it stands; a map from `og bake probes` holds no distances and spreads it over the box face, so in a long box with a lamp close to the probe keep the live capture. For wet ground outdoors start with the screen reflections of og.PostEffects.ssr; add a probe for each sheltered space that needs reflections from outside the view.
 ///
-/// Every lit surface inside the box samples a cube captured at the entity, projected onto the box and fading into the environment over og.Volume.fade past its faces. The volume turns with the entity; without one the reflection is everywhere, at infinity. The smallest overlapping probe wins. The capture leaves out the probe itself and reflections from other probes.
+/// Every lit surface inside the box samples a cube captured at the entity, projected onto the box and fading into the environment over og.Volume.fade past its faces. The volume turns with the entity; without one the reflection is everywhere, at infinity. The smallest overlapping probe wins. The capture leaves out the probe itself and reflections from other probes. A mesh around the probe hides the room from it: for one shiny object, stand the probe beside it, not inside.
 #[og::component]
 pub struct ReflectionProbe {
     /// The side of each cube face in texels; it is rounded to a power of two.

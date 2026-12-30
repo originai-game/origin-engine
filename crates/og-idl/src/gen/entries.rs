@@ -130,6 +130,10 @@ fn find<'b, 'a>(
 
 fn field_notes(f: &Field) -> String {
     let mut n = Vec::new();
+    // `number` in TypeScript, refused with a fraction when it is written.
+    if matches!(f.ty.name(), "u32" | "i32") {
+        n.push("a whole number".to_string());
+    }
     if f.tunable {
         n.push("tunable".to_string());
     }
