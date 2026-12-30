@@ -16,6 +16,7 @@
 //! [`terrain::Recipe`]; noise is `og_core::noise`.
 
 pub mod analyse;
+pub mod caves;
 pub mod classify;
 pub mod cliffs;
 pub mod climb;

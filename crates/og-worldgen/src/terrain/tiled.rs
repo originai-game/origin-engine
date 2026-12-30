@@ -456,6 +456,9 @@ impl Tiled {
         if !out.cliffs.is_empty() {
             return Err("cliffs: a tiled terrain's detail moves the ground its macro cliffs would stand on; list cliffs on an untiled terrain".into());
         }
+        if !out.caves.is_empty() {
+            return Err("caves: a tiled terrain's detail moves the ground they open in; list caves on an untiled terrain".into());
+        }
         let mut wanted = vec![out.heights];
         wanted.extend(&out.lengths);
         wanted.extend(out.gathered);
@@ -1089,6 +1092,7 @@ impl Tiled {
             plots: m.plots.clone(),
             cliffs: Vec::new(),
             faceless: Vec::new(),
+            spots: Vec::new(),
             found: Vec::new(),
             shore,
             scree,

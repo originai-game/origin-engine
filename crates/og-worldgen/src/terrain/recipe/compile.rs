@@ -83,6 +83,7 @@ impl Recipe {
         let mut plots = Vec::new();
         let mut cliffs = Vec::new();
         let mut volumes = Vec::new();
+        let mut caves = Vec::new();
         // Every roads and streets step's weight so far, as one.
         let mut corridor: Option<Port> = None;
         // The ground the latest cliffs step left, the one it found its cliffs
@@ -206,6 +207,34 @@ impl Recipe {
                         None => vol_holes,
                     });
                     volumes.push(vol_mesh);
+                    continue;
+                }
+                Step::Caves(plans) => {
+                    for p in plans {
+                        let middle = og_core::glam::Vec2::from(size) * 0.5;
+                        let plan = crate::caves::Plan {
+                            mouth: p.mouth.map(|m| m + middle),
+                            ..*p
+                        };
+                        let at = g.add(crate::caves::CaveStage(plan), &[heights])?;
+                        let cut = g.port(at, "holes")?;
+                        holes = Some(match holes {
+                            Some(prev) => {
+                                let merged = g.add(HolesOrStage, &[prev, cut])?;
+                                g.port(merged, "holes")?
+                            }
+                            None => cut,
+                        });
+                        caves.push([
+                            g.port(at, "vertices")?,
+                            g.port(at, "triangles")?,
+                            g.port(at, "meshes")?,
+                            g.port(at, "spots")?,
+                        ]);
+                        heights = g.port(at, "heights")?;
+                        let wall = g.port(at, "wall")?;
+                        walls = Some(union(&mut g, walls, wall)?);
+                    }
                     continue;
                 }
                 Step::Cliffs(c, mask) => {
@@ -508,6 +537,7 @@ impl Recipe {
                 plots,
                 water,
                 cliffs,
+                caves,
                 shore,
                 scree,
                 levelled,
