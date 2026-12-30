@@ -88,6 +88,8 @@ impl Renderer {
         // this one holds only the transparent draws.
         let copy_counts = self.rw.visibility.culling_counts;
         let (cull_commands, gpu_counts) = if gpu_cull {
+            #[cfg(feature = "frame-bench")]
+            let start = og_lanes::bench::now();
             let (commands, counts) = self.encode_gpu_cull(GpuCullInputs {
                 scene,
                 batches,
@@ -114,6 +116,8 @@ impl Renderer {
                 copy_counts,
                 content,
             });
+            #[cfg(feature = "frame-bench")]
+            og_lanes::bench::span("encode_gpu_cull", start, og_lanes::bench::now());
             // The cull record's opaque and skinned verdicts are the camera
             // pass's words, read back after the frame (cull_record.rs).
             // Crowd counters alone produce no per-instance words to wait for.
@@ -155,6 +159,8 @@ impl Renderer {
         if let Some(c) = sorted_changed {
             self.rw.instances.last_changed_scratch.extend_from_slice(c);
         }
+        #[cfg(feature = "frame-bench")]
+        let start = og_lanes::bench::now();
         let (instance_upload_bytes, debris_commands) =
             self.upload_instance_records(InstanceUploadInputs {
                 scene,
@@ -167,6 +173,8 @@ impl Renderer {
                 auxiliary_instances,
                 previous_valid,
             });
+        #[cfg(feature = "frame-bench")]
+        og_lanes::bench::span("upload_records", start, og_lanes::bench::now());
         for &(s, old) in debris_saved_spheres {
             spheres[s as usize] = old;
         }

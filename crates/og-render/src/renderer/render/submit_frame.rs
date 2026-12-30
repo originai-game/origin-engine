@@ -113,13 +113,23 @@ impl Renderer {
             .as_ref()
             .filter(|_| gpu_cull)
             .and_then(|gc| gc.draw_copies(&self.device));
+        #[cfg(feature = "frame-bench")]
+        let start = og_lanes::bench::now();
+        let commands = encoder.finish_frame();
+        #[cfg(feature = "frame-bench")]
+        let finished = og_lanes::bench::now();
         let _submission = self.queue.submit(
             debris_commands
                 .into_iter()
                 .chain(cull_commands)
                 .chain(draw_copies)
-                .chain(encoder.finish_frame()),
+                .chain(commands),
         );
+        #[cfg(feature = "frame-bench")]
+        {
+            og_lanes::bench::span("finish_encoders", start, finished);
+            og_lanes::bench::span("queue_submit", finished, og_lanes::bench::now());
+        }
         // The web cannot wait on the device: each frame's completion is
         // kept for the Worker, whose harness frames the display does not
         // pace (`frames_in_flight`).
