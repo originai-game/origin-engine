@@ -4,7 +4,7 @@ Edit TypeScript only; never write Rust or touch `.og/`, `cooked/`, `og-out/`, `d
 
 ## Layout & Discovery
 
-- `project.ts` (`defineProject`), `og-project.json`, `content/**/*.ts` (`file.<type>`, referenced via `ref("base/...")`), `assets/`, `src/main.ts`, `src/screens.tsx` (optional routes via `showScreen`), `src/skin.ts` (what every UI piece looks like; the screens hold content and places), `tests/*.og.ts`.
+- `project.ts` (`defineProject`), `og-project.json`, `content/**/*.ts` (each default-exports one `file.<type>({...})` call, referenced via `ref("base/...")`), `lib/` (what content files share: they import from here and `src/schema/` alone), `assets/`, `src/main.ts`, `src/screens.tsx` (optional routes via `showScreen`), `src/skin.ts` (what every UI piece looks like; the screens hold content and places), `tests/*.og.ts`.
 - Look up APIs via `og api find <words>`, `og api show <name>` (e.g. `og api show physics`, `og api show file:terrain`, `og api show useRecord`), `og api show <genre> --kind genre`, and `og api list --kind <kind>`.
 
 ## Scenes

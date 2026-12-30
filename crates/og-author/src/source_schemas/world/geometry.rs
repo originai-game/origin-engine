@@ -20,7 +20,7 @@ use std::sync::OnceLock;
 pub enum Geometry {
     ModelGeometry(ModelGeometry),
     /// A shape written as a WGSL function, and its surface as another: what wears off at edges, gathers in grooves and round fittings, or is scratched.
-    #[schemars(extend("x-og-aliases" = "signed distance function, sdf, smooth union, worn edges, edge wear, chipped paint, flaking paint, rust, grime, dirt, dirt round bolts, oil stains, scratches, scuffs, worn metal, weathered prop, aged"))]
+    #[schemars(extend("x-og-aliases" = "signed distance function, sdf, smooth union, sculpt, carved, statue, stone figure, idol, basin, bowl, vessel, patina, verdigris, polished by hands, worn edges, edge wear, chipped paint, flaking paint, rust, grime, dirt, dirt round bolts, oil stains, scratches, scuffs, worn metal, weathered prop, aged"))]
     SdfGeometry(SdfGeometry),
     BufferGeometry(Desc<wire::BufferGeometryDesc>),
     BoxGeometry(Desc<wire::BoxGeometryDesc>),
@@ -125,21 +125,26 @@ pub struct ModelGeometry {
 /// `og api show example:models/fire-bucket` chips paint off edges, lays grime round fittings and dirt where a
 /// hand goes, and gives an inside fewer texels, each in lines of its own.
 ///
-/// Solids, centred on the origin (ask at `p - place`): `sd_sphere(p, radius)`, `sd_box(p, half, round)`,
-/// `sd_ellipsoid(p, radii)`, `sd_cylinder(p, radius, half, round)`, `sd_cone(p, low, high, half)`,
-/// `sd_capsule(p, a, b, ra, rb)`, `sd_torus(p, ring, tube)`, `sd_bezier(p, a, b, c, radius)`,
-/// `sd_plane(p, n, d)`; outlines `sd_box2(p, half, round)`, `sd_ellipse2(p, radii)`,
-/// `sd_segment2(p, a, b)`, `sd_bezier2(p, a, b, c)` (the curve b draws towards it) and
-/// `sd_extrude(outline, y, half, round)`, which makes one solid; at `length(p.xz), p.y` one is turned
-/// on a lathe. Together: `join(a, b, k)`, `cut(a, b, k)` takes b away, `both(a, b, k)`, each rounded
-/// over k metres, `chamfer_both(a, b, k)`. Places: `turn_x`, `turn_y`, `turn_z`, `twist`, `bend`
-/// `(p, angle or rate)`, `repeat(x, step, count)`, `repeat_round(p, n)`. Wear: `fbm3(p, scale, octaves, seed)`,
-/// `facets(d, p, n, reach, spread, seed)` breaks flat faces off, `value_noise3(p, seed)`,
-/// `grad_noise3(p, seed)`, `lattice3(cell, seed)` a random number for a whole-number cell.
-/// `scratches(p, n, long, wide, amount, seed)`: how deep a scratch is here, 0 to 1, and more of them the higher
+/// What each takes: `p` and `n` are vec3f, `seed` a u32 (`7u`), and what has no type here an f32. All give
+/// an f32 but the places, which give the p to ask at.
+///
+/// Solids, centred on the origin (ask at `p - place`), `round` lying within `half`: `sd_sphere(p, radius)`,
+/// `sd_box(p, half: vec3f, round)`, `sd_ellipsoid(p, radii: vec3f)`, `sd_cylinder(p, radius, half, round)`,
+/// `sd_cone(p, low, high, half)`, `sd_capsule(p, a: vec3f, b: vec3f, ra, rb)`, `sd_torus(p, ring, tube)`,
+/// `sd_bezier(p, a: vec3f, b: vec3f, c: vec3f, radius)`, `sd_plane(p, n, d)`. Outlines, all their places
+/// and sizes vec2f: `sd_box2(p, half, round: f32)`, `sd_ellipse2(p, radii)`, `sd_segment2(p, a, b)`,
+/// `sd_bezier2(p, a, b, c)` (the curve b draws towards it). `sd_extrude(outline, y, half, round)` makes one
+/// solid; at `length(p.xz), p.y` one is turned on a lathe. Together: `join(a, b, k)`, `cut(a, b, k)` takes b
+/// away, `both(a, b, k)`, each rounded over k metres, `chamfer_both(a, b, k)`. Places: `turn_x(p, angle)`,
+/// `turn_y`, `turn_z`, `twist(p, rate)` about Y, `bend(p, rate)`, `repeat_round(p, count)`: copies round Y, p in
+/// the one towards +X; `repeat(x, step, count)` moves one axis alone. Wear: `fbm3(p, scale, octaves: i32, seed)`,
+/// `facets(d, p, count: i32, reach, spread, seed)` breaks `count` flat faces off the solid of distance d, each
+/// `reach` to `reach + spread` metres from the origin, `value_noise3(p, seed)`, `grad_noise3(p, seed)`,
+/// `lattice3(cell: vec3i, seed)` a random number, 0 to 1, for a whole-number cell.
+/// `scratches(p, n, long, wide, amount, seed)`, `n` the surface's normal: how deep a scratch is here, 0 to 1, and more of them the higher
 /// `amount` is. Raise that by edges, latches and handles; let light ones scuff the paint and deep ones reach the metal.
 /// One narrower than two or three of the map's texels breaks into dots.
-/// Loops, ifs, arrays, structs and functions of your own all work; textures and `dpdx` do not.
+/// Loops, ifs, arrays, structs and functions of your own all work; textures and `dpdx` do not. `og check` compiles it.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -159,6 +164,7 @@ pub struct SdfGeometry {
     pub error: Option<f64>,
     /// The side of the colour, normal and finish maps made from the functions, finer than any triangle: 256 to 4096.
     /// For one thing seen close: it takes maps of its own, 16 MB of video memory at 2048 and four times that at 4096.
+    /// The cook's time grows with them as fast: 1024 while the shape still changes, more once it is right.
     /// Its material's maps, a `surface` or images each `tile` metres, lie in them at their real size, and `paint` works
     /// on them. `fn texels_at(p: vec3f) -> f32` in the code shares them out: 1 what is looked at, 0.5, 0.25 or 0.125 as
     /// fine for an inside or an underside, and the rest is sharper for it. Leave it out for what stands about in numbers or variants, which then share one tiled material: `paint`

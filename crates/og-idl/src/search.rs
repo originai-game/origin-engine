@@ -38,7 +38,7 @@ fn clip_summary(s: &str) -> String {
 
 /// The first sentence of a doc, cut at 200 characters: an entry's summary.
 pub fn first_sentence(s: &str) -> String {
-    let s = s.trim();
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
     let end = s
         .match_indices(". ")
         .map(|(i, _)| i + 1)
