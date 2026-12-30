@@ -122,6 +122,9 @@ pub struct ModelGeometry {
 /// `(p, angle or rate)`, `repeat(x, step, count)`, `repeat_round(p, n)`. Wear: `fbm3(p, scale, octaves, seed)`,
 /// `facets(d, p, n, reach, spread, seed)` breaks flat faces off, `value_noise3(p, seed)`,
 /// `grad_noise3(p, seed)`, `lattice3(cell, seed)` a random number for a whole-number cell.
+/// `scratches(p, n, long, wide, amount, seed)`: how deep a scratch is here, 0 to 1, and more of them the higher
+/// `amount` is. Raise that by edges, latches and handles; let light ones scuff the paint and deep ones reach the metal.
+/// One narrower than two or three of the map's texels breaks into dots.
 /// Loops, ifs, arrays, structs and functions of your own all work; textures and `dpdx` do not.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
