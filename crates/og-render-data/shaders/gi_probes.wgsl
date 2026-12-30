@@ -50,6 +50,15 @@ fn gi_open_sky(s: GiSample) -> f32 {
   return saturate(dot(gi_eval(s, up), LUMA) / max(sky, 1e-20));
 }
 
+// How much of a style's shade a point of the field's gather `s` takes. The
+// shade is a share of the sun's own light, standing for a whole sky's: a
+// street or the ground under a tree has it, a room, whose windows show it a
+// tenth of a sky, has the light the field brings it alone.
+fn gi_style_open(s: GiSample) -> f32 {
+  let open = gi_open_sky(s);
+  return mix(1.0, open * smoothstep(0.1, 0.3, open), s.w);
+}
+
 // `env` (the sky's irradiance over π along `n`, already scaled by
 // frame.params.x) with the field's `s` over it where the field reaches: the
 // light the scene sends the point, its sky occluded by what stands around

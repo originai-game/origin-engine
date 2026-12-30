@@ -692,7 +692,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   // and gains no more tint, so overlapping shadows never come out lighter. The
   // side it turns from the sun is tinted too, as every other toon surface's is
   // (lighting.wgsl style_sun_of).
-  let open = mix(1.0, gi_open_sky(around.gi), around.gi.w);
+  let open = gi_style_open(around.gi);
   let reached = ramp_share(n_dot_l * shadow);
   if (toon) { color += toon_light(s, n, v, l, shadow) * sun_color * (keep * mix(open, 1.0, reached)); }
   if (frame.shadow_tint.w > 0.0 && (n_dot_l > 0.0 || toon) && (mode & 8u) == 0u) {
