@@ -252,9 +252,13 @@ fn geometry(src: &GltfSource, out: &mut plain::Out, opts: &MeshOptions) -> Resul
             .filter(|n| n.mesh().is_some_and(|m| m.index() == mi))
         {
             let mut ids = Vec::new();
-            for &index in &meshes {
+            for (k, &index) in meshes.iter().enumerate() {
                 let mut n = src.json["nodes"][node.index()].clone();
                 n.as_object_mut().unwrap().remove("children");
+                // The name stays the full mesh's alone: `node` finds it by that.
+                if let Some(name) = node.name() {
+                    n["name"] = json!(format!("{name}-lod{}", k + 1));
+                }
                 n["mesh"] = json!(index);
                 ids.push(append(out, "nodes", n));
             }
@@ -778,6 +782,10 @@ mod tests {
         assert_eq!(src.doc.scenes().next().unwrap().nodes().count(), 1);
         let chains = msft_lod(&src.doc, &mut Vec::new());
         assert_eq!(chains[&0], [1, 2]);
+        // `file.import`'s `node` takes the full mesh by its name, its levels with it.
+        let picked = super::super::orient::pick(&bytes, "panel").unwrap();
+        let picked = gltf::Gltf::from_slice(&picked).unwrap();
+        assert_eq!(msft_lod(&picked, &mut Vec::new())[&0], [1, 2]);
         let levels: Vec<_> = src
             .doc
             .meshes()
