@@ -19,7 +19,9 @@ use crate::probes::ReflectionProbe;
 use crate::{MaterialHandle, MeshHandle, RenderScene, StandardMaterial, TextureHandle};
 use glam::{Mat4, Vec3};
 use og_core::hash::StableHasher;
+use og_render_data::instances::InstanceSet;
 use std::collections::HashMap;
+use std::sync::{Arc, Weak};
 
 /// A probe's room: its hash, and the meshes and materials drawn in it (by
 /// which `og bake probes` names the assets a bake depends on).
@@ -32,6 +34,13 @@ pub struct ProbeRoom {
 
 /// A mesh's content hash and local bounds (min, max).
 type MeshEntry = (u64, Option<(Vec3, Vec3)>);
+
+/// A set and kind, a mesh and its revision, and the bits of the transform
+/// the set is drawn under and of a room's box.
+type NearKey = ((usize, u16), (usize, u64), [u32; 22]);
+
+/// The most rooms' copies kept; past it they are all found again.
+const NEAR: usize = 1 << 14;
 
 /// The hashes of meshes and textures by (index, revision), and each mesh's
 /// local bounds, kept across frames.
@@ -47,6 +56,10 @@ pub struct ProbeContent {
     /// Each material's factors as they were last hashed: writing them out is
     /// most of a room's cost, and few change from a frame to the next.
     factors: HashMap<MaterialHandle, (StandardMaterial, StableHasher)>,
+    /// The copies of a set that may reach a room. A set in use never changes,
+    /// and a wood has thousands, few of them by any room. The set is held
+    /// weakly, so that no other comes to stand at its address.
+    near: HashMap<NearKey, (Weak<InstanceSet>, Vec<u32>)>,
 }
 
 fn mm(h: &mut StableHasher, v: f32) {
@@ -151,6 +164,55 @@ impl ProbeContent {
             h.write_u64(t.map_or(0, |t| self.texture(scene, t)));
         }
         h.finish()
+    }
+
+    /// The copies of `set` of `kind` whose `mesh`, however each is turned,
+    /// may reach the box from `lo` to `hi` where `model` stands the set.
+    fn near(
+        &mut self,
+        scene: &RenderScene,
+        (set, kind): (&Arc<InstanceSet>, u16),
+        mesh: MeshHandle,
+        model: &Mat4,
+        (lo, hi): (Vec3, Vec3),
+    ) -> Vec<u32> {
+        let mut bits = [0; 22];
+        let placed = model.to_cols_array().into_iter();
+        for (b, v) in bits
+            .iter_mut()
+            .zip(placed.chain(lo.to_array()).chain(hi.to_array()))
+        {
+            *b = v.to_bits();
+        }
+        let revision = scene.mesh_revision(mesh.index());
+        let of = (Arc::as_ptr(set) as usize, kind);
+        let key = (of, (mesh.index(), revision), bits);
+        if let Some((_, near)) = self.near.get(&key) {
+            return near.clone();
+        }
+        let far = (self.mesh(scene, mesh).1).map_or(0.0, |(a, b)| {
+            (a + b).length() * 0.5 + (b - a).length() * 0.5
+        });
+        let grown = [model.x_axis, model.y_axis, model.z_axis]
+            .map(|v| v.truncate().length_squared())
+            .iter()
+            .sum::<f32>()
+            .sqrt();
+        let near: Vec<u32> = (0u32..)
+            .zip(&set.instances)
+            .filter(|(_, i)| i.kind == kind)
+            .filter(|(_, i)| {
+                let at = model.transform_point3(Vec3::from_array(i.position));
+                let reach = far * grown * i.scale().abs().max_element();
+                touches(lo, hi, at, reach * 1.001 + 0.01)
+            })
+            .map(|(k, _)| k)
+            .collect();
+        if self.near.len() >= NEAR {
+            self.near.clear();
+        }
+        self.near.insert(key, (Arc::downgrade(set), near.clone()));
+        near
     }
 
     /// The room of `probe` in `scene`. Its hash is of the room in the
@@ -281,7 +343,8 @@ impl ProbeContent {
             let model = inst.transform
                 * Mat4::from_translation(Vec3::from_array(set.origin.map(|o| o as f32)));
             let before = items.len();
-            for i in set.instances.iter().filter(|i| i.kind == inst.kind) {
+            for k in self.near(scene, (set, inst.kind), s.mesh, &model, (lo, hi)) {
+                let i = &set.instances[k as usize];
                 let t = model * i.transform();
                 items.extend(draw(self, &mut room, 5, s.mesh, s.material, &t));
             }
