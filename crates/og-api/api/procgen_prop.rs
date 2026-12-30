@@ -1,8 +1,8 @@
 #![og::part(procgen)]
 
-/// What a prop is. It faces +z, stands on y = 0 about its footprint's middle, and what hangs (pendant, chandelier) hangs down from y = 0. The usual width × height × depth of each is given; PropDesc.size sets another.
+/// What a prop is. It faces +z, stands on y = 0 about its footprint's middle, and what hangs (pendant, chandelier) hangs down from y = 0. What is fixed to a wall has its back to it at -z and a `mount` spot named `wall` on the wall's face, its +z out of the wall: put that spot on the wall, turned as the wall faces. A `clothesline` has one at either end. The usual width × height × depth of each is given; PropDesc.size sets another.
 #[og::aliases(
-    "furniture, props, tavern furniture, shop fittings, household objects, street furniture, warehouse goods, vehicles, car body, weapons, boats, ships"
+    "furniture, props, tavern furniture, shop fittings, household objects, street furniture, warehouse goods, vehicles, car body, weapons, boats, ships, shop front, awning, window box, shutters, gutter, downpipe, letter box, porch light, clothesline"
 )]
 pub enum PropKind {
     /// 1.6 × 0.75 × 0.85 m: dining, trestle, round, a side table by its size.
@@ -160,6 +160,24 @@ pub enum PropKind {
     ship,
     /// 14 × 22 × 88 m: a steel ship with its house aft, holds and cranes, or stacked with containers as it is `filled`.
     freighter,
+    /// 3 × 0.6 × 0.16 m: the board over a shop's front, its picture the slot `face`; lamps over it by its make.
+    fascia,
+    /// 2.6 × 0.85 × 1.2 m: cloth on a frame over a shop front or a door, or ribbed iron.
+    awning,
+    /// 1 × 0.2 × 0.22 m: a box of flowers under a window, in bloom as it is `filled`; deeper, its brackets reach out over a sill.
+    windowBox,
+    /// 1 × 1.25 × 0.05 m, the window's own width and height: two leaves that cover it; at `open` 1 they lie against the wall beside it.
+    shutters,
+    /// 4 × 0.15 × 0.13 m: a gutter along the eaves, its back to their board; its spot `outlet`, near its +x end, is where a downpipe's `inlet` goes.
+    gutter,
+    /// 0.2 × 5.2 × 0.16 m, from the ground to its spot `inlet`, under a gutter's `outlet`; as deep as the eaves stand out, its head reaches under them.
+    downpipe,
+    /// 0.34 × 0.32 × 0.12 m: a letter box on a wall.
+    letterbox,
+    /// 0.24 × 0.5 × 0.36 m: a lamp beside a door.
+    wallLamp,
+    /// 4.2 m between two walls at its ends, with washing on it as it is `filled`.
+    clothesline,
 }
 
 /// The way a prop is put together: what its members, joints, fittings and stuffs are unless they are given.
