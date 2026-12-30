@@ -7,6 +7,9 @@
 macro_rules! __og_host_bindings_simulation {
     ($host:ty) => {
         impl $crate::host_impl::api::PhysicsApi for $host {
+            fn og_physics_fabric(&self, world: u32, kind: u32) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_fabric(world, kind))
+            }
             fn og_physics_rope_points(&self, world: u32, entity: f64) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_physics_rope_points(world, entity))
             }

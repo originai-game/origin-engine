@@ -1,5 +1,40 @@
 #![og::part(physics)]
 
+/// Plain cotton, sample C5 (Kuijpers, Manchester, 2017, tables 3.1 and 5.1, appendix 7).
+pub const FABRIC_COTTON: u32 = 0;
+/// Finished denim (Soni, Kolhatkar & Laddha, Fiber Fabric & Fashion Research Journal 1(2), 2021, tables 2 and 3).
+pub const FABRIC_DENIM: u32 = 1;
+/// Single jersey cotton knit (Ramaiah, Radhalakshmi & Nachane, fibre2fashion 5963, sample A, tables 2 and 3).
+pub const FABRIC_JERSEY: u32 = 2;
+/// Silk, sample S2 (Kuijpers, Manchester, 2017, tables 3.1 and 5.1, appendix 7).
+pub const FABRIC_SILK: u32 = 3;
+/// Sheep garment leather (Materials 14, 4553, 2021, L4). Only bending and thickness were measured. Density, stretch and friction are estimates.
+pub const FABRIC_LEATHER: u32 = 4;
+/// Soft rubber sheet, estimated from 1 mm thickness, 2 MPa Young's modulus and 1100 kg/m³ density. No measurements.
+pub const FABRIC_RUBBER: u32 = 5;
+
+/// Fields shared by og.Cloth and og.Garment. The solver uses one stiffness in both directions, so warp and weft contribute equally. Collision radius and self-contact spacing depend on the mesh, not the measured sheet thickness.
+pub struct Fabric {
+    /// Surface mass in kg/m².
+    pub density: f32,
+    /// Edge stiffness in N/m.
+    pub stiffness: f32,
+    /// Dihedral stiffness in N m.
+    pub bending: f32,
+    /// Fraction of sliding lost per contact step, approximated by the fabric's friction coefficient.
+    pub friction: f32,
+}
+
+/// Spread a FABRIC_* preset into og.Cloth or og.Garment, e.g. `{ ...must(og.physics.fabric(world, FABRIC_DENIM)), pins: PIN_LEFT }`. Override individual fields after the spread. Cotton, denim, jersey and silk use measured fabric data. Use more substeps on fine grids to limit numerical stretch.
+#[og::returns("Refused for an unknown fabric.")]
+pub fn fabric(
+    /// The world.
+    world: World,
+    /// FABRIC_*.
+    kind: u32,
+) -> Result<Fabric> {
+}
+
 /// A small-step XPBD rope with explicit velocities and point masses. Its start and end follow any Transform entity. Changing length reels it without rebuilding its points; coupling applies endpoint and solid contact impulses to dynamic bodies. Points, velocities and broken links are world state.
 #[og::aliases("chain, cable, swinging lantern, hanging rope, XPBD rope")]
 #[og::component]

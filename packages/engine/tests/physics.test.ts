@@ -13,6 +13,8 @@ import {
   defineSystem,
   u32,
   CHARACTER_JUMPED,
+  FABRIC_DENIM,
+  FABRIC_SILK,
   PIN_TOP,
 } from "@origingame/engine";
 import type { World } from "@origingame/engine";
@@ -497,6 +499,24 @@ test("what carries og.Weathered soaks in the rain and in water, whitens in snow,
   must(third.advance(20));
   expect(all(third)).toEqual(after);
   for (const e of [first, second, third]) e.destroy();
+});
+
+test("a named fabric supplies the same physical fields to cloth and garments", () => {
+  const engine = start(og.game({}));
+  const { world } = engine;
+  const denim = must(og.physics.fabric(world, FABRIC_DENIM));
+  const silk = must(og.physics.fabric(world, FABRIC_SILK));
+  expect(denim.density).toBeCloseTo(0.3536, 5);
+  expect(silk.stiffness).toBe(2172);
+  expect(silk.bending).toBeCloseTo(2.3045e-6, 10);
+  expect(og.physics.fabric(world, 99).ok).toBeFalse();
+  const flag = must(world.spawn({}));
+  const cape = must(world.spawn({}));
+  must(world.insert(flag, og.Cloth, { ...denim, friction: 0.5 }));
+  must(world.insert(cape, og.Garment, denim));
+  expect(must(world.get(flag, og.Cloth)).friction).toBe(0.5);
+  expect(must(world.get(cape, og.Garment)).friction).toBeCloseTo(0.207, 5);
+  engine.destroy();
 });
 
 test("a soaked og.Cloth weighs more: the same wind lifts it less, its own or its parent's water, and again after a restore", () => {
