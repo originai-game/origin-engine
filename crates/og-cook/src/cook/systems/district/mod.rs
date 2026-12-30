@@ -22,7 +22,9 @@
 //!   building is its own entity (`<district>/building-<k>`) with its
 //!   storeys' models, a probe per storey, its trimesh collider and its
 //!   doors' og.Door leaves, streamed with its cell; props and pieces are
-//!   entities placing their own model, so copies draw instanced. A prop
+//!   entities placing their own model, so copies draw instanced. What
+//!   hangs outside the buildings ([`fittings`]) is a scene's instance set
+//!   (`<scene>#instances`), an og.CoverModel for each unlike model. A prop
 //!   collides as the shape its `collider` line states. Every entity is
 //!   named under the district's id, as names are unique in the whole
 //!   world, across cells and districts.
@@ -32,6 +34,7 @@
 
 mod build;
 pub(crate) mod buildings;
+pub(crate) mod fittings;
 pub(crate) mod glb;
 pub(crate) mod parse;
 mod place;
@@ -237,7 +240,8 @@ fn models(
         .collect()
 }
 
-/// The sources of a district's or place's sub-scenes, `content`'s own.
+/// The sources of a district's or place's sub-scenes, `content`'s own, each
+/// with its instance set of `sets`.
 fn scenes(
     root: &Path,
     content: &crate::cook::source_content::Content,
@@ -246,12 +250,14 @@ fn scenes(
         String,
         crate::cook::source_schemas::world::scene::SceneInput,
     )>,
+    sets: &mut BTreeMap<String, Vec<u8>>,
 ) -> Result<Vec<Source>, String> {
     (made.into_iter())
         .map(|(rel, input)| {
             let mut doc = scene::Document::scene(input);
             doc.locate(content);
             doc.records = records.clone();
+            doc.instances = sets.remove(&rel).map(std::sync::Arc::new);
             let bytes = serde_json::to_vec(&doc).map_err(|e| e.to_string())?;
             let mut source = Source::made(root, rel, &scene::SCENE, bytes);
             source.scene = Some(std::sync::Arc::new(doc));
@@ -397,8 +403,9 @@ pub(crate) fn expand(
     for (at, d, plan) in planned {
         let s = &mut sources[at];
         let content = &declarations[&s.rel];
+        let content_rel = s.rel.clone();
         let mut images = BTreeMap::new();
-        let out = (|| {
+        let mut out = (|| {
             let (materials, module) = libraries
                 .get(&d.materials)
                 .ok_or_else(|| format!("`{}` is not a material library content ID", d.materials))?;
@@ -413,16 +420,20 @@ pub(crate) fn expand(
         doc.locate(content);
         doc.records = packed.clone();
         doc.warnings = out.warnings;
+        doc.instances = out.sets.remove(&s.rel).map(std::sync::Arc::new);
         s.bytes = serde_json::to_vec(&doc).map_err(|e| e.to_string())?;
         s.scene = Some(std::sync::Arc::new(doc));
         s.kind = &scene::SCENE;
         // Generated glTF URIs are rooted at the captured material
         // library's assets/. There is no authored model file to re-read.
-        extra.extend(scenes(root, content, &packed, out.scenes)?);
+        extra.extend(scenes(root, content, &packed, out.scenes, &mut out.sets)?);
         let relief = d.terrain.as_ref().map(|on| &reliefs[&on.id]);
         let lines = terrain::lines(&plan, relief);
         extra.extend(streets(root, &s.rel, &lines)?);
         extra.extend(models(root, out.models, images));
+        for (rel, input) in out.props {
+            extra.push(prop(root, rel, input, form).map_err(|e| located(&content_rel, e))?);
+        }
     }
     for s in sources.iter_mut() {
         if s.kind != &PLACE || s.error.is_some() {
@@ -480,7 +491,13 @@ pub(crate) fn expand(
         nav.navmesh = Some(navmesh::Prepared::new(nav.input()?, at).reaching(out.reach));
         extra.push(nav);
         extra.push(declared("spots", &super::table::TABLE, &out.spots)?);
-        extra.extend(scenes(root, content, &packed, out.scenes)?);
+        extra.extend(scenes(
+            root,
+            content,
+            &packed,
+            out.scenes,
+            &mut BTreeMap::new(),
+        )?);
         extra.extend(streets(root, &s.rel, &out.streets)?);
         extra.extend(models(root, out.models, images));
         for (rel, input) in out.props {

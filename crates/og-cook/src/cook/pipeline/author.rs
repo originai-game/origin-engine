@@ -795,9 +795,18 @@ pub(crate) fn sources(
     }
     let mut district_outputs: BTreeMap<_, BTreeMap<_, _>> = BTreeMap::new();
     for source in sources.iter() {
-        if let Some((id, suffix)) = source.rel.split_once('#')
-            && districts.contains_key(id)
+        let (id, suffix) = source.rel.split_once('#').unwrap_or((&source.rel, ""));
+        // The copies its scenes draw.
+        if districts.contains_key(id)
+            && source.scene.as_ref().is_some_and(|d| d.instances.is_some())
         {
+            let own = if suffix.is_empty() { "" } else { "#" };
+            (district_outputs.entry(id).or_default()).insert(
+                format!("{suffix}{own}{}", scene::INSTANCES),
+                "instances".into(),
+            );
+        }
+        if !suffix.is_empty() && districts.contains_key(id) {
             district_outputs
                 .entry(id)
                 .or_default()
