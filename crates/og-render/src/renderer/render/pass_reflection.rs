@@ -10,8 +10,9 @@
 //! cards and the grass) and the sky, so a shore's woods and reeds stand
 //! in the water as its hills do; then the particles, effect meshes and
 //! volumes, against the mirror's own view depth (systems/water/mirror_depth.rs),
-//! but for those that bend the image. Only the tiles the water in view reads are
-//! shaded, where nothing else reads the mirror (systems/water/mirror_tiles.rs).
+//! and the trails, ribbons and beams, but for those that bend the image.
+//! Only the tiles the water in view reads are shaded, where nothing else
+//! reads the mirror (systems/water/mirror_tiles.rs).
 //! Its clouds are marched before it at a quarter of its size each way
 //! (pass_clouds.rs), since a march is a sky's whole cost.
 
@@ -193,6 +194,8 @@ pub(super) struct ReflectionPlan<'f> {
     pub(super) particle_frame: &'f particles_gpu::ParticleFrame,
     /// Each mirror's effects, where it shows any.
     pub(super) effects: &'f [Option<MirrorEffects>],
+    /// Each mirror's trails, ribbons and beams.
+    pub(super) ribbons: &'f [Vec<ribbons::RibbonRun>],
     /// The layers a mirror sees.
     pub(super) mask: u32,
 }
@@ -230,12 +233,14 @@ impl Renderer {
             clouds,
             particle_frame,
             effects,
+            ribbons,
             mask,
         } = plan;
         let (ctx, encoder, stats, sky_group) =
             (cx.ctx, &mut *cx.encoder, &mut *cx.stats, cx.sky_group);
         let k = k as usize;
         let effects = effects[k].as_ref();
+        let ribbons = &ribbons[k];
         let read = effects.is_some_and(|e| e.read);
         // As the main pass: the background drawn in the sky's place.
         let clear = wgpu::Color::BLACK;
@@ -427,7 +432,7 @@ impl Renderer {
                 stats.draw_calls += 1;
                 stats.reflection_draws += 1;
             }
-            if reflection_blended[k].ranges.is_empty() && effects.is_none() {
+            if reflection_blended[k].ranges.is_empty() && effects.is_none() && ribbons.is_empty() {
                 return;
             }
             colors[0].as_mut().unwrap().ops.load = wgpu::LoadOp::Load;
@@ -478,6 +483,9 @@ impl Renderer {
             stats.draw_calls += n;
             stats.reflection_draws += n;
         }
+        let n = ctx.draw_strips(&mut pass, ribbons, StripPart::View, false);
+        stats.draw_calls += n;
+        stats.reflection_draws += n;
     }
 
     fn mirror_depth(&self) -> &water::MirrorDepth {
@@ -601,6 +609,7 @@ pub(super) struct ReflectionBindIn<'f> {
     pub scatter_batches: &'f scatter::ScatterBatches,
     pub grass_frame: &'f blades::GrassFrame,
     pub particle_frame: &'f particles_gpu::ParticleFrame,
+    pub ribbons: &'f [Vec<ribbons::RibbonRun>],
 }
 
 impl Pass for ReflectionPass {
@@ -721,6 +730,7 @@ impl Pass for ReflectionPass {
             scatter_batches,
             grass_frame,
             particle_frame,
+            ribbons,
         }: ReflectionBindIn<'f>,
     ) -> Option<ReflectionPlan<'f>> {
         let cut_from = match r.info.caps.contains(Caps::COMPUTE)
@@ -838,6 +848,7 @@ impl Pass for ReflectionPass {
             reflection_blended: &frame.blended,
             particle_frame,
             effects: &frame.effects,
+            ribbons,
             mask,
         })
     }

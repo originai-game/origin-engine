@@ -10,8 +10,8 @@ use super::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum StripPart {
     All,
-    /// Every one, for a camera other than the main one: the scene's depth is
-    /// not its own.
+    /// Every one, for a camera other than the main one (a view's, a mirror's):
+    /// the scene's depth is not its own.
     View,
     Oit(oit::Oit),
     After,
@@ -27,7 +27,7 @@ impl Renderer {
     /// pass's part with the reactive target (post/reactive.rs).
     pub(super) fn frame_draw_strips(
         &self,
-        pass: &mut wgpu::RenderPass,
+        pass: &mut impl Encode,
         runs: &[ribbons::RibbonRun],
         diagnostic: bool,
         part: StripPart,
@@ -141,7 +141,7 @@ impl Renderer {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_strip_run(
         &self,
-        pass: &mut wgpu::RenderPass,
+        pass: &mut impl Encode,
         // An OIT pipeline in place of the run's own (oit.rs).
         pipeline: Option<&wgpu::RenderPipeline>,
         look: ribbons::StripLook,

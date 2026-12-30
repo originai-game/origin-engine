@@ -15,6 +15,7 @@ pub(super) struct SpriteArenaInputs<'a> {
     pub aspect: f32,
     pub view_frustum: &'a Frustum,
     pub view_plans: &'a [views::ViewPlan],
+    pub reflections: &'a [camera::PlanarReflection],
     pub particle_frame: &'a particles_gpu::ParticleFrame,
     pub probe_frame: &'a probes::ProbeFrame,
     pub probe_faces: &'a [[frame::CameraFrame; 6]],
@@ -27,6 +28,8 @@ pub(super) struct SpriteArenas {
     pub light_slots: light2d::LightSlots,
     pub lit_range: Option<(i32, i32)>,
     pub view_ribbons: Vec<Vec<ribbons::RibbonRun>>,
+    /// Each planar reflection's strips, facing its mirrored eye.
+    pub mirror_ribbons: Vec<Vec<ribbons::RibbonRun>>,
     pub fluids: usize,
     pub gpu_sprites: sprites::GpuSprites,
     pub sprite_frame: sprites::SpriteFrame,
@@ -49,6 +52,7 @@ impl Renderer {
             aspect,
             view_frustum,
             view_plans,
+            reflections,
             particle_frame,
             probe_frame,
             probe_faces,
@@ -117,32 +121,32 @@ impl Renderer {
             Projection::Perspective { .. } | Projection::PerspectiveShifted { .. } => None,
         };
         water::water_2d_strips(&scene.sprite.water_2d, &mut ribbon_frame);
-        // Each view's strips facing its own eye (views.rs): the same strip
-        // points and 2D water (the vertex shader faces the view's camera),
-        // or, built on the CPU, its own after the main camera's in the
-        // strip buffer.
+        // Each view's and mirror's strips facing its own eye (views.rs): the
+        // same strip points and 2D water (the vertex shader faces the
+        // view's camera), or, built on the CPU, its own after the main
+        // camera's in the strip buffer.
         let gpu_strips = self.strips.gpu_trails.is_some();
-        let view_ribbons: Vec<Vec<ribbons::RibbonRun>> = view_plans
-            .iter()
-            .map(|p| {
-                if gpu_strips {
-                    return ribbon_frame.runs.clone();
-                }
-                let mut f =
-                    self.strips
-                        .trails
-                        .emit(p.position, p.frame.forward, p.frame.orthographic);
-                water::water_2d_strips(&scene.sprite.water_2d, &mut f);
-                let base = ribbon_frame.vertices.len() as u32;
-                ribbon_frame.vertices.extend_from_slice(&f.vertices);
-                f.runs
-                    .into_iter()
-                    .map(|mut r| {
-                        r.first += base;
-                        r
-                    })
-                    .collect()
-            })
+        let mut facing = |eye: Vec3, cam: &frame::CameraFrame| -> Vec<ribbons::RibbonRun> {
+            if gpu_strips {
+                return ribbon_frame.runs.clone();
+            }
+            let mut f = (self.strips.trails).emit(eye, cam.forward, cam.orthographic);
+            water::water_2d_strips(&scene.sprite.water_2d, &mut f);
+            let base = ribbon_frame.vertices.len() as u32;
+            ribbon_frame.vertices.extend_from_slice(&f.vertices);
+            f.runs
+                .into_iter()
+                .map(|mut r| {
+                    r.first += base;
+                    r
+                })
+                .collect()
+        };
+        let view_ribbons: Vec<_> = (view_plans.iter())
+            .map(|p| facing(p.position, &p.frame))
+            .collect();
+        let mirror_ribbons = (reflections.iter())
+            .map(|(_, eye, cam, ..)| facing(eye.position, cam))
             .collect();
         let mut layered: Vec<sprites::LayeredStrip> = ribbon_frame
             .runs
@@ -352,6 +356,7 @@ impl Renderer {
             light_slots,
             lit_range,
             view_ribbons,
+            mirror_ribbons,
             fluids,
             gpu_sprites,
             sprite_frame,

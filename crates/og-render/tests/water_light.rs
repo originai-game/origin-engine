@@ -9,9 +9,9 @@
 use glam::{Mat4, Vec2, Vec3};
 use og_render::wgpu::{self, util::DeviceExt};
 use og_render::{
-    Background, BakedClip, Camera, Crowd, CrowdImpostor, CrowdMember, CrowdPart, EffectMaterial,
-    EffectMesh, FxLook, LakeForm, LakeOutline, Material, RenderDesc, RenderScene, RenderTarget,
-    Renderer, SkinData, WaterBody, WaterForm, WaterOptics, WaterReflection, shapes,
+    Background, BakedClip, Beam, Camera, Crowd, CrowdImpostor, CrowdMember, CrowdPart,
+    EffectMaterial, EffectMesh, FxLook, LakeForm, LakeOutline, Material, RenderDesc, RenderScene,
+    RenderTarget, Renderer, SkinData, WaterBody, WaterForm, WaterOptics, WaterReflection, shapes,
 };
 
 /// Absorption and scattering (1/m), the sun's and the view's cosines from
@@ -393,7 +393,8 @@ fn a_lake_mirrors_the_decals_on_a_wall() {
 #[ignore = "requires GPU"]
 fn a_lake_mirrors_an_effect_down_to_the_water() {
     const SIDE: u32 = 256;
-    let shown = |glows: bool| {
+    // A mesh, a beam, or neither.
+    let shown = |mesh: bool, beam: bool| {
         let mut scene = RenderScene::new();
         scene.frame.camera = Camera {
             position: Vec3::new(0.0, 3.0, 9.0),
@@ -407,19 +408,30 @@ fn a_lake_mirrors_an_effect_down_to_the_water() {
         scene.lighting.environment.background = Background::Color(Vec3::splat(0.1));
         scene.look.post.bloom = None;
         scene.look.post.ssr = None;
-        if glows {
+        // Its left end is over the water, its right end as deep under it.
+        let lean = Mat4::from_translation(Vec3::new(0.0, 0.0, -6.0))
+            * Mat4::from_rotation_z(-std::f32::consts::FRAC_PI_4);
+        let color = [8.0, 0.0, 0.0, 1.0];
+        if beam {
+            scene.effects.beams.push(Beam {
+                start: lean.transform_point3(-3.0 * Vec3::X),
+                end: lean.transform_point3(3.0 * Vec3::X),
+                width: 0.8,
+                color,
+                ..Default::default()
+            });
+        }
+        if mesh {
             let bar = scene.add_mesh(shapes::cuboid(Vec3::new(6.0, 0.8, 0.8)));
             let material = scene.add_effect_material(EffectMaterial::default());
-            // Its left end is over the water, its right end as deep under it.
-            let lean = Mat4::from_rotation_z(-std::f32::consts::FRAC_PI_4);
             scene.effects.effect_meshes.push(EffectMesh {
                 id: 1,
                 mesh: bar,
                 material,
-                transform: Mat4::from_translation(Vec3::new(0.0, 0.0, -6.0)) * lean,
+                transform: lean,
                 life: 0.5,
                 seed: 1,
-                color: [8.0, 0.0, 0.0, 1.0],
+                color,
                 look: FxLook::Emissive {
                     opacity: 0.0,
                     exposure_weight: 1.0,
@@ -455,19 +467,26 @@ fn a_lake_mirrors_an_effect_down_to_the_water() {
         }
         renderer.read_offscreen().unwrap().pixels
     };
-    let (with, without) = (shown(true), shown(false));
-    // How much red the bar adds at a point of its plane, seen level along -z.
-    let red = |x: f32, y: f32| {
-        let reach = (9.0 + 6.0) * 30f32.to_radians().tan();
-        let at = |v: f32| ((v * 0.5 + 0.5) * SIDE as f32) as u32;
-        let i = ((at((3.0 - y) / reach) * SIDE + at(x / reach)) * 4) as usize;
-        i32::from(with[i]) - i32::from(without[i])
-    };
-    let (itself, mirrored, sunk) = (red(-1.3, 1.3), red(-1.3, -1.3), red(1.3, 1.3));
-    println!("red: {itself} itself, {mirrored} mirrored, {sunk} where the sunk half would be");
-    assert!(itself > 60, "the bar itself: {itself}");
-    assert!(mirrored > 30, "its mirror image: {mirrored}");
-    assert!(sunk.abs() < 8, "the sunk half's mirror image: {sunk}");
+    let without = shown(false, false);
+    for (name, with) in [("mesh", shown(true, false)), ("beam", shown(false, true))] {
+        // How much red it adds at a point of its plane, seen level along -z.
+        let red = |x: f32, y: f32| {
+            let reach = (9.0 + 6.0) * 30f32.to_radians().tan();
+            let at = |v: f32| ((v * 0.5 + 0.5) * SIDE as f32) as u32;
+            let i = ((at((3.0 - y) / reach) * SIDE + at(x / reach)) * 4) as usize;
+            i32::from(with[i]) - i32::from(without[i])
+        };
+        let (itself, mirrored, sunk) = (red(-1.3, 1.3), red(-1.3, -1.3), red(1.3, 1.3));
+        println!(
+            "{name}: {itself} itself, {mirrored} mirrored, {sunk} where the sunk half would be"
+        );
+        assert!(itself > 60, "the {name} itself: {itself}");
+        assert!(mirrored > 30, "the {name}'s mirror image: {mirrored}");
+        assert!(
+            sunk.abs() < 8,
+            "the {name}'s sunk half in the mirror: {sunk}"
+        );
+    }
 }
 
 /// A board in the trough of a swell, far below the sea's rest level: the
