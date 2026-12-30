@@ -351,7 +351,11 @@ pub fn cliffs(
                     [a[0] + c * sx as f32, a[1] + r * sz as f32]
                 })
                 .collect();
-            for xz in parted(lattice, &before, &xz, p.step, tan) {
+            // Its own two ends: where it is parted, another wall goes on.
+            let open = xz.first() != xz.last();
+            let pieces = parted(lattice, &before, &xz, p.step, tan);
+            let last = pieces.len() - 1;
+            for (k, xz) in pieces.into_iter().enumerate() {
                 let faces = face(
                     lattice,
                     &before,
@@ -360,6 +364,7 @@ pub fn cliffs(
                     &mut walls,
                     owned,
                     xz,
+                    [open && k == 0, open && k == last],
                     p,
                     salt,
                 );
@@ -843,7 +848,7 @@ fn parted<'a>(
 /// One scarp along the traced line `xz` (world metres), or `None` where it
 /// is too short or nowhere a cliff: cuts and fills `field` (the ground as
 /// it stands) under it and returns its rock, and the ground laid over the step
-/// behind it. `before` is the ground the bands were found on, which the
+/// behind it. `outer` says which ends of `xz` no other scarp goes on from. `before` is the ground the bands were found on, which the
 /// stations walk.
 #[allow(clippy::too_many_arguments)]
 fn face(
@@ -854,6 +859,7 @@ fn face(
     walls: &mut [f32],
     owned: &[bool],
     xz: &[[f32; 2]],
+    outer: [bool; 2],
     p: &Cliffs,
     salt: u64,
 ) -> Option<Vec<CliffMesh>> {
@@ -961,13 +967,25 @@ fn face(
             }
         }
     }
+    let eases = [0, n - 1].map(|end| stations[end].2 <= EASED * tan);
+    // Whether the end nearer to a station is where the scarp is cut off, by the
+    // edge of the terrain or of its stage's mask, and the slope goes on.
+    let cut = |i: usize| {
+        let end = usize::from(i >= n / 2);
+        outer[end] && !eases[end]
+    };
     // How much of a scarp each station is: none at the ends, where the
     // ground is no cliff or where it drops too little.
     let weight: Vec<f32> = (0..n)
         .map(|i| {
             let (_, _, g, s) = stations[i];
             let [_, lo, _, hi] = ends[i];
-            let taper = (0.8 * (hi - lo)).min(0.25 * length).max(TAPER);
+            // Where it is cut off its height alone runs out.
+            let taper = if cut(i) {
+                TAPER
+            } else {
+                (0.8 * (hi - lo)).min(0.25 * length).max(TAPER)
+            };
             smooth(0.0, taper, s)
                 * smooth(0.0, taper, length - s)
                 * smooth(0.5 * tan, tan, g)
@@ -978,6 +996,57 @@ fn face(
     // would be a slab leaning out of the slope.
     if weight.iter().all(|&k| k < 0.5) {
         return None;
+    }
+    // The rock does not end at the hill's old brow. Its top beds have gone,
+    // more of them here and fewer there, and towards either end one after
+    // another until the last lies in the slope: with the ground
+    // where that eases, and by length alone where it does not.
+    let from_end: Vec<f32> = (stations.iter())
+        .map(|st| st.3.min(length - st.3))
+        .collect();
+    let tallest = ends.iter().map(|e| e[3] - e[1]).fold(0.0, f32::max);
+    let fall = (tallest / (0.35 * length)).max(END_FALL);
+    let mut steep = vec![0.0f32; n];
+    let halves: [Vec<usize>; 2] = [(0..n / 2).collect(), (n / 2..n).rev().collect()];
+    for (half, _) in halves.iter().zip(eases).filter(|(_, eases)| *eases) {
+        let mut most = 0.0f32;
+        for &i in half {
+            most = most.max((stations[i].2 / tan - 1.0) / (EASED - 1.0));
+            let high = ends[i][3] - ends[i][1];
+            steep[i] = most.min(fall.min(ROCK_FALL) * from_end[i] / high.max(1e-3));
+        }
+    }
+    let deepest = blocks::DEEPEST * p.relief;
+    let mut tops: Vec<f32> = Vec::with_capacity(n);
+    for i in 0..n {
+        let [_, lo, _, hi] = ends[i];
+        let (o, out, _, s) = stations[i];
+        let high = hi - lo;
+        let run = (1.5 * high).min(0.35 * length).max(1e-3);
+        let near = (from_end[i] / run).max(steep[i]).min(1.0);
+        let gone = 0.35 + 0.9 * value(s / (2.6 * p.joint), 0.5, salt ^ 0xc4e5);
+        let gone = (gone.clamp(0.0, 1.0) * 1.6 * p.bed).min(0.35 * high);
+        let left = lo + (high * near).min(fall * from_end[i]);
+        tops.push((hi - gone).min(left));
+        // What is left of a scarp cut off stands as much lower on the slope,
+        // and the hill over it is as it was: brought down to the rock from
+        // where the whole scarp stood, it would lie in a pit.
+        if left < hi && cut(i) {
+            let at = |y: f32| {
+                let over = |d: f32| natural(o[0] + out[0] * d, o[1] + out[1] * d);
+                let mut d = ends[i][0];
+                while d > ends[i][2] && over(d).is_some_and(|on| on.0 < y) {
+                    d -= 0.25;
+                }
+                d
+            };
+            let d = (at(0.5 * (lo + left)) - at(0.5 * (lo + hi))).max(0.0);
+            // Its deepest blocks reach no farther out than the slope's foot.
+            let d = d.min((ends[i][0] - deepest - 0.5 * (left - lo) * lean).max(0.0));
+            let top = at(left);
+            stations[i].0 = [o[0] + out[0] * d, o[1] + out[1] * d];
+            ends[i] = [ends[i][0] - d, lo, top - d, left];
+        }
     }
     // The face's way out from its middle at height `y` of station `i`
     // (leaning back by the batter), its foot's and its top's.
@@ -1026,36 +1095,6 @@ fn face(
             .fold(f32::MIN, f32::max)
             + p.bed,
     ];
-    // The rock does not end at the hill's old brow. Its top beds have gone,
-    // more of them here and fewer there, and towards either end one after
-    // another until the last lies in the slope: with the ground
-    // where that eases, and by length alone where it does not.
-    let eases = [0, n - 1].map(|end| stations[end].2 <= EASED * tan);
-    let from_end = |i: usize| stations[i].3.min(length - stations[i].3);
-    let tallest = ends.iter().map(|e| e[3] - e[1]).fold(0.0, f32::max);
-    let fall = (tallest / (0.35 * length)).max(END_FALL);
-    let mut steep = vec![0.0f32; n];
-    let halves: [Vec<usize>; 2] = [(0..n / 2).collect(), (n / 2..n).rev().collect()];
-    for (half, _) in halves.iter().zip(eases).filter(|(_, eases)| *eases) {
-        let mut most = 0.0f32;
-        for &i in half {
-            most = most.max((stations[i].2 / tan - 1.0) / (EASED - 1.0));
-            let high = ends[i][3] - ends[i][1];
-            steep[i] = most.min(fall.min(ROCK_FALL) * from_end(i) / high.max(1e-3));
-        }
-    }
-    let tops: Vec<f32> = (0..n)
-        .map(|i| {
-            let [_, lo, _, hi] = ends[i];
-            let s = stations[i].3;
-            let high = hi - lo;
-            let run = (1.5 * high).min(0.35 * length).max(1e-3);
-            let near = (from_end(i) / run).max(steep[i]).min(1.0);
-            let gone = 0.35 + 0.9 * value(s / (2.6 * p.joint), 0.5, salt ^ 0xc4e5);
-            let gone = (gone.clamp(0.0, 1.0) * 1.6 * p.bed).min(0.35 * high);
-            (hi - gone).min(lo + (high * near).min(fall * from_end(i)))
-        })
-        .collect();
     let top_at = |s: f32| {
         let (i, t) = station(s);
         tops[i] + (tops[i + 1] - tops[i]) * t + bend_at(s)
@@ -1180,7 +1219,6 @@ fn face(
     let cell = sx.max(sz) as f32;
     // The lip leans into the hillside; on fine lattices its setback can
     // exceed the cell diagonal. Leave room for the deepest blocks as well.
-    let deepest = blocks::DEEPEST * p.relief;
     let setback = |e: &[f32; 4]| 1.5 * cell + deepest + 0.5 * (e[3] - e[1]) * lean;
     // Behind the step the ground lies level with the rock for a cell's
     // diagonal, or the lattice's ramp down the step would stand out over it as
