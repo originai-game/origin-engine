@@ -60,8 +60,10 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
     if (DISCARD) {
       let dissolved = dissolve_at(uv, in.local_pos).w > 0.5;
       // An instance fading in: the pixels the lit pass cuts (instance.wgsl
-      // `look_cut`), from the bits `outline_object` put above its id.
-      let hidden = look_cut(in.object, in.local_pos, in.clip.xy, frame.drawn.w) || dither_cut(sightline_share(in.object, in.world_pos), in.clip.xy, frame.drawn.w);
+      // `look_cut`), from the bits `outline_object` put above its id. (Where
+      // `worn_prepass` put dust in a grain's bits, the instance has none.)
+      let bits = select(in.object, in.object & 0xfffffffu, OG_WORN && abs(in.tangent.w) >= 2.0);
+      let hidden = look_cut(bits, in.local_pos, in.clip.xy, frame.drawn.w) || dither_cut(sightline_share(in.object, in.world_pos), in.clip.xy, frame.drawn.w);
       if ((material.emissive.w >= 0.0 && base.a < material.emissive.w) || dissolved || hidden || shape_missed) {
         discard;
       }

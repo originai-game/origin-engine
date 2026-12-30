@@ -542,7 +542,10 @@ fn no_pass_leaves_a_hole_in_a_body() {
         reveal: 0.5,
         ..whole
     };
-    let grained = InstanceFx { grain: 0.2, ..half };
+    let (dusty, grained) = (
+        InstanceFx { worn: 1, ..half },
+        InstanceFx { grain: 0.2, ..half },
+    );
     // The body's shader, whether it cuts by its alpha, its look, and whether
     // it shows whole, in part or not at all.
     let cases = [
@@ -576,6 +579,14 @@ fn no_pass_leaves_a_hole_in_a_body() {
             grained,
             0.5,
         ),
+        (
+            "fading under dust",
+            Some((plain, ShaderMode::Hooks)),
+            false,
+            dusty,
+            0.5,
+        ),
+        ("fading under dust, no shader", None, false, dusty, 0.5),
     ];
     let mut wrong = Vec::new();
     for (what, shader, cuts, fx, shown) in cases {
@@ -615,6 +626,10 @@ fn no_pass_leaves_a_hole_in_a_body() {
                     scene.add_instance(ball, material, Mat4::from_scale(Vec3::splat(2.0)));
                     scene.objects.instances.last_mut().expect("the body").fx = fx;
                 }
+                scene.objects.worn = vec![og_render::Worn {
+                    dust: 0.6,
+                    ..Default::default()
+                }];
                 scene.lighting.environment.background = Background::Color(Vec3::Z);
                 scene.frame.camera = Camera {
                     position: Vec3::new(0.0, 0.0, 3.2),
