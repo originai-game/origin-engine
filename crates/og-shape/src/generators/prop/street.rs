@@ -728,6 +728,17 @@ fn stall(w: &mut Work<'_>, a: At, size: DVec3, half: DVec2) {
     let fall = size.y * w.m.range(0.12, 0.2);
     let low = size.y - fall;
     let x = half.x - t;
+    // The cloth sags between its ends.
+    let (back_z, front_z) = (-half.y - 0.02, half.y + 0.12);
+    let sag = 0.05 + 0.04 * w.d.wear;
+    let height = |x: f64, u: f64| {
+        let q = x / (half.x + 0.08);
+        let wave = sin_cos(x * 7.0).0 * 0.008;
+        size.y + 0.045
+            - fall * u * (front_z - back_z) / (front - back_z).max(0.1)
+            - sag * (1.0 - q * q) * (1.0 - (2.0 * u - 1.0) * (2.0 * u - 1.0))
+            + wave * u
+    };
     // A style's thicker rails stay under the cloth.
     let under = w.m.form.push(0.0, 0.5 * t);
     for s in [-1.0, 1.0] {
@@ -759,13 +770,11 @@ fn stall(w: &mut Work<'_>, a: At, size: DVec3, half: DVec2) {
         t * 0.8,
         t * 0.6,
     );
-    w.m.board(
-        MAIN,
-        a.go(0.0, size.y - 0.04 - under, -half.y + 0.1),
-        2.0 * x,
-        t * 0.8,
-        t * 0.6,
-    );
+    // The rail at the back is low enough for the cloth to sag over it.
+    let rail = -half.y + 0.1;
+    let over = height(0.0, (rail + 0.3 * t - back_z) / (front_z - back_z));
+    let y = (size.y - 0.04).min(over - 0.4 * t - 0.012) - under;
+    w.m.board(MAIN, a.go(0.0, y, rail), 2.0 * x, t * 0.8, t * 0.6);
     let boards = ((table / 0.16).round() as usize).max(1);
     w.m.slab(
         MAIN,
@@ -802,19 +811,9 @@ fn stall(w: &mut Work<'_>, a: At, size: DVec3, half: DVec2) {
     } else {
         DVec3::ONE
     };
-    let (back_z, front_z) = (-half.y - 0.02, half.y + 0.12);
-    let sag = 0.05 + 0.04 * w.d.wear;
     let rows = if w.m.detail < 0.5 { 3 } else { 7 };
     let cols = if w.m.detail < 0.5 { 1 } else { 3 };
     let edge = 0.2;
-    let height = |x: f64, u: f64| {
-        let q = x / (half.x + 0.08);
-        let wave = sin_cos(x * 7.0).0 * 0.008;
-        size.y + 0.045
-            - fall * u * (front_z - back_z) / (front - back_z).max(0.1)
-            - sag * (1.0 - q * q) * (1.0 - (2.0 * u - 1.0) * (2.0 * u - 1.0))
-            + wave * u
-    };
     for k in 0..stripes {
         let at = |j: usize| {
             (size.x + 0.16) * ((k as f64 + j as f64 / cols as f64) / stripes as f64 - 0.5)
