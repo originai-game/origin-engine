@@ -202,5 +202,7 @@ fn gi_gather(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, open: f32, visibility: bo
     if (out.w >= 0.999) { break; }
   }
   if (out.w <= 0.0) { return out; }
-  return GiSample(out.r / out.w, out.g / out.w, out.b / out.w, out.w);
+  // Stopped just short of whole, it is whole: a thousandth of the sky is more
+  // than all the light deep in a cave, and drew lines there where entries end.
+  return GiSample(out.r / out.w, out.g / out.w, out.b / out.w, select(out.w, 1.0, out.w >= 0.999));
 }
