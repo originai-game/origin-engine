@@ -361,6 +361,64 @@ impl Leaf {
     }
 }
 
+/// What an outer opening is, by its shape and storey.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutwardUse {
+    /// Its sill is the floor.
+    Door,
+    Window,
+    /// The ground floor's window [`SHOP`] wide or more.
+    Shop,
+}
+
+/// Metres wide the ground floor's window is that shows a shop's goods.
+pub const SHOP: f64 = 1.8;
+
+/// An opening in an outer wall that stands: its bottom middle on the wall's
+/// outer face, `yaw` turning +z out of the wall.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outward {
+    /// Its index in [`Building::openings`].
+    pub opening: u32,
+    pub r#use: OutwardUse,
+    pub storey: u32,
+    /// The room behind it, or [`OUTSIDE`] without rooms.
+    pub room: u32,
+    /// Its wall in [`Built::walls`].
+    pub wall: u32,
+    pub position: DVec3,
+    pub yaw: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// A pitched roof's edge over a wall.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Eave {
+    /// Its underside's height.
+    pub height: f64,
+    /// Metres it stands out from the wall's outer face.
+    pub out: f64,
+    /// How deep the board along it is.
+    pub depth: f64,
+}
+
+/// A stretch of outer wall: an edge of a storey's outline, left to right seen
+/// from outside.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OuterWall {
+    pub storey: u32,
+    /// Its ends on the outer face, at its bottom.
+    pub from: DVec3,
+    pub to: DVec3,
+    /// Radians about +y turning +z out of it.
+    pub yaw: f64,
+    /// Its top's height.
+    pub top: f64,
+    /// None under a gable, a parapet or another storey.
+    pub eave: Option<Eave>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Built {
     /// One mesh per label, by label.
@@ -372,6 +430,10 @@ pub struct Built {
     pub unplaced: Vec<Unplaced>,
     pub rooms: Vec<Room>,
     pub doors: Vec<Door>,
+    /// Every opening of the outer walls, doors too.
+    pub outward: Vec<Outward>,
+    /// The outer walls, storey by storey; a ruin's are left out.
+    pub walls: Vec<OuterWall>,
     /// The ground floor's height.
     pub floor: f64,
     /// The top of the walls (where the roof starts).
@@ -933,6 +995,23 @@ pub fn build(b: &Building) -> Result<Built, String> {
         let u = perimeter(&l.outer);
         let wall_top = l.floor + l.height + if last { parapet } else { 0.0 };
         let own = stonework::round(&l.outer);
+        let first = out.walls.len();
+        let ruined = b.stonework.as_ref().is_some_and(|s| s.ruin.is_some());
+        for i in 0..if ruined { 0 } else { n } {
+            let (a, bq) = (l.outer[i], l.outer[(i + 1) % n]);
+            out.walls.push(OuterWall {
+                storey: k as u32,
+                from: at(a, l.floor),
+                to: at(bq, l.floor),
+                yaw: yaw(-(bq - a).normalize().perp()),
+                top: wall_top,
+                eave: (last && !flat_roof && eaved[i]).then(|| Eave {
+                    height: soffit,
+                    out: b.roof.overhang.max(0.0),
+                    depth: b.roof.thickness,
+                }),
+            });
+        }
         for (i, (w, hs)) in walls[k].iter().zip(&facades[k]).enumerate() {
             for hole in hs {
                 let &Hole {
@@ -973,13 +1052,30 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 } else if door && floored(k) {
                     threshold(&mut acc, a, e, wall, h, true);
                 }
-                if !door || !floored(k) {
-                    continue;
-                }
                 let inside = foot - out_n * (wall + 0.05);
                 let room = (plans.get(k).filter(|_| closed(k)))
                     .and_then(|p| p.rooms.iter().position(|r| rooms::inside(r, inside)))
                     .map_or(OUTSIDE, |r| r as u32);
+                if holds && !ruined {
+                    out.outward.push(Outward {
+                        opening: oi as u32,
+                        r#use: match () {
+                            () if door => OutwardUse::Door,
+                            () if k == 0 && o.width >= SHOP => OutwardUse::Shop,
+                            () => OutwardUse::Window,
+                        },
+                        storey: k as u32,
+                        room,
+                        wall: (first + w.edge) as u32,
+                        position: at(foot, h[2]),
+                        yaw: yaw(out_n),
+                        width: o.width,
+                        height: o.height,
+                    });
+                }
+                if !door || !floored(k) {
+                    continue;
+                }
                 out.doors.push(Door {
                     storey: k as u32,
                     rooms: [room, OUTSIDE],
