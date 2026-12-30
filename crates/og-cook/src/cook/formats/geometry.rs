@@ -174,6 +174,29 @@ fn from_render(m: og_render_data::MeshData) -> Mesh {
     }
 }
 
+/// A cooked vertex holds its colour in 0..1 and would cut the rest off,
+/// turning its hue.
+fn storable(colors: &[f32]) -> Result<(), String> {
+    let out = |c: &&f32| !(0.0..=1.0).contains(*c);
+    let Some(first) = colors.iter().position(|c| out(&c)) else {
+        return Ok(());
+    };
+    let most = colors.iter().copied().fold(0.0, f32::max);
+    let brighter = if most > 1.0 {
+        format!(
+            "; for brighter, divide them all by {most} and multiply the material's `color` by it"
+        )
+    } else {
+        String::new()
+    };
+    Err(format!(
+        "colors[{first}] is {}: a cooked model's vertex colours lie in 0..1, and {} of these {} do not{brighter}",
+        colors[first],
+        colors.iter().filter(out).count(),
+        colors.len(),
+    ))
+}
+
 pub(crate) fn build(value: &input::Geometry, models: &Models<'_>) -> Result<Mesh, String> {
     build_at(value, models, 1.0)
 }
@@ -232,17 +255,20 @@ pub(crate) fn build_at(
     let mut mesh = match value {
         ModelGeometry(d) => models(&d.source.id, d.node.as_deref())?,
         SdfGeometry(d) => super::sdf::mesh(d, detail)?,
-        BufferGeometry(Desc(d, ())) => from_render(og_render_data::geometry::buffer_geometry(
-            &og_render_data::geometry::BufferAttributes {
-                positions: &d.positions,
-                normals: d.normals.as_deref(),
-                uvs: d.uvs.as_deref(),
-                colors: d.colors.as_deref(),
-                tangents: d.tangents.as_deref(),
-                indices: d.indices.as_deref(),
-                crease: d.crease,
-            },
-        )?),
+        BufferGeometry(Desc(d, ())) => {
+            storable(d.colors.as_deref().unwrap_or_default())?;
+            from_render(og_render_data::geometry::buffer_geometry(
+                &og_render_data::geometry::BufferAttributes {
+                    positions: &d.positions,
+                    normals: d.normals.as_deref(),
+                    uvs: d.uvs.as_deref(),
+                    colors: d.colors.as_deref(),
+                    tangents: d.tangents.as_deref(),
+                    indices: d.indices.as_deref(),
+                    crease: d.crease,
+                },
+            )?)
+        }
         BoxGeometry(Desc(d, ())) => {
             let size = Vec3::new(d.width, d.height, d.depth);
             let mut mesh = og_render_data::shapes::cuboid(size);
