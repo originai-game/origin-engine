@@ -9,6 +9,8 @@
 //! - Explicit [`PoolState`] (`pool_state.rs`) surfaces clear diagnostics when
 //!   `og_lanes_ready` sees premature serial rayon binding or single-core pools.
 
+#[cfg(feature = "frame-bench")]
+pub mod bench;
 mod context;
 mod mailbox;
 mod pool_state;
@@ -755,6 +757,9 @@ mod imp {
         match &pool_of().0 {
             Some(p) => {
                 let ctx = crate::context::current();
+                #[cfg(feature = "frame-bench")]
+                return crate::bench::install(p, || crate::with_context(ctx, || super::job(0, f)));
+                #[cfg(not(feature = "frame-bench"))]
                 p.install(|| crate::with_context(ctx, || super::job(0, f)))
             }
             None => serial(f),
@@ -788,6 +793,9 @@ mod imp {
             return f();
         }
         match &pool_of().0 {
+            #[cfg(feature = "frame-bench")]
+            Some(p) => crate::bench::install(p, f),
+            #[cfg(not(feature = "frame-bench"))]
             Some(p) => p.install(f),
             None => f(),
         }

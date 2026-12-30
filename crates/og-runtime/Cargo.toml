@@ -63,6 +63,8 @@ image = { workspace = true, features = ["exr", "webp"] }
 
 [features]
 default = ["fetch"]
+# Host-boundary counters for scripts/siege-pipeline.py, without GPU profiling.
+frame-bench = ["og-render/frame-bench"]
 # A published game: the probe keeps only its player-facing members, the
 # renderer times no pass on the GPU (og-render's `publish`), and the
 # reflected and record field docs are empty (og-core's and og-api's

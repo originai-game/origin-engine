@@ -173,6 +173,8 @@ impl Renderer {
                 && !super::settings::gpu_serial(self.temporal.frame_index)
                 && og_lanes::threads() > 1
             {
+                #[cfg(feature = "frame-bench")]
+                encoder.cuts.push((format!("{pass:?}"), stats.draw_calls));
                 encoder.split(&self.device);
                 split_at = stats.draw_calls;
             }
