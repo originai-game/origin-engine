@@ -1100,6 +1100,7 @@ fn pairs(points: &[[f64; 2]]) -> Vec<(usize, usize)> {
 // ── the terrain stage's kernel ───────────────────────────────────────────
 
 use crate::corridor::{Grader, Laid, Section, curve, distances};
+use crate::pavement::Pavement;
 use crate::spline::{Height, Profile};
 use crate::surface::{SURFACES, Surface};
 use crate::vary::Vary;
@@ -1515,11 +1516,12 @@ fn crossed(t: Terrain, cost: &Cost, half: f64, mut road: Road) -> Result<Road, S
 }
 
 /// A street a [`Streets`] step lays: the points (world x and z) its line
-/// runs straight between, and its cross-section.
+/// runs straight between, its cross-section and how that changes along it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Street {
     pub points: Vec<[f64; 2]>,
     pub section: Section,
+    pub vary: Vary,
 }
 
 /// Streets laid where they are given (a district's), each a corridor of
@@ -1574,6 +1576,7 @@ impl Streets {
         h.write_u64(self.streets.len() as u64);
         for s in &self.streets {
             s.section.params(h);
+            s.vary.params(h);
             h.write_u64(s.points.len() as u64);
             for p in &s.points {
                 h.write_u64(p[0].to_bits());
@@ -1598,6 +1601,36 @@ impl Streets {
         lattice: &Lattice,
         height: &mut Field<f32>,
     ) -> Result<(Field<f32>, Field<f32>), String> {
+        let grader = self.grade(lattice, height)?;
+        let blocked = Field {
+            region: height.region,
+            data: grader.weight.data.iter().map(|&w| w > 0.0).collect(),
+        };
+        crate::settle::level(lattice, height, &blocked, &self.lots, self.bank);
+        Ok((grader.weight, grader.distance))
+    }
+
+    /// These with the lattice's zero `half` metres before the world's.
+    pub fn about(&self, half: [f64; 2]) -> Streets {
+        let mut out = self.clone();
+        let points = (out.streets.iter_mut().flat_map(|s| &mut s.points))
+            .chain(out.lots.iter_mut().flatten());
+        for p in points {
+            *p = [p[0] + half[0], p[1] + half[1]];
+        }
+        out
+    }
+
+    /// The streets as they lie on `height`, the ground [`Self::run`] left.
+    pub fn laid(&self, lattice: &Lattice, height: &Field<f32>) -> Result<Pavement, String> {
+        Ok(self.grade(lattice, &mut height.clone())?.into_laid())
+    }
+
+    fn grade<'a>(
+        &self,
+        lattice: &'a Lattice,
+        height: &mut Field<f32>,
+    ) -> Result<Grader<'a>, String> {
         self.check()?;
         let profile = Profile {
             height: Height::Ground,
@@ -1605,22 +1638,14 @@ impl Streets {
             ..Profile::default()
         };
         let mut grader = Grader::new(lattice, height.region, &[]);
-        for s in &self.streets {
+        for (i, s) in (0..).zip(&self.streets) {
             let road = given(lattice, height, &s.points);
-            grader.lay(
-                height,
-                &road,
-                PathKind::Linear,
-                &profile,
-                &s.section,
-                &Vary::EVEN,
-            )?;
+            let vary = Vary {
+                seed: s.vary.seed.wrapping_add(i),
+                ..s.vary
+            };
+            grader.lay(height, &road, PathKind::Linear, &profile, &s.section, &vary)?;
         }
-        let blocked = Field {
-            region: height.region,
-            data: grader.weight.data.iter().map(|&w| w > 0.0).collect(),
-        };
-        crate::settle::level(lattice, height, &blocked, &self.lots, self.bank);
-        Ok((grader.weight, grader.distance))
+        Ok(grader)
     }
 }

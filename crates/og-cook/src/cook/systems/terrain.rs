@@ -1411,7 +1411,11 @@ pub(crate) fn field(
         og_generation::tint_cliffs(d, &mut made.cliffs)?;
         // The materials' pages, then empty ones up to the layers', then the
         // roads' wheel tracks.
-        let tracks = og_generation::tracks(d, &made, [columns, rows])?;
+        let laid: Vec<_> = (streets.iter())
+            .filter(|_| !is_tiled)
+            .map(|s| s.streets.clone())
+            .collect();
+        let tracks = og_generation::tracks(d, &made, &laid, [columns, rows])?;
         let control = match made.control {
             Some(mut rgba) => {
                 let page = (columns * rows * 4) as usize;

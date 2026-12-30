@@ -59,6 +59,7 @@ idl_types!(
     SplineAlongDesc,
     BuildingDesc,
     CorridorSection,
+    CorridorVaryDesc,
     CreatureDesc,
     PropDesc,
     SuccessionSpecies,

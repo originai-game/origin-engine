@@ -495,7 +495,7 @@ pub fn plots(
             .zip(&samples_of)
             .map(|(plot, at)| (&plot.footprint[..], &at[..]))
             .collect();
-        level_pads(lattice, height, blocked, &pads, p.bank, !p.level);
+        level_pads(lattice, height, blocked, &pads, p.bank, !p.level, None);
         for (plot, at) in out.iter_mut().zip(&samples_of) {
             let (mean, low, high, slope) = ground(lattice, height, at);
             (plot.height, plot.low, plot.high, plot.slope) = (mean, low, high, slope);
@@ -521,7 +521,8 @@ type Pad<'a> = (&'a [[f64; 2]], &'a [(usize, usize)]);
 /// `cut` only lowers the ground above it, blending back to the ground over
 /// `bank` metres. Roads and water (`blocked`) and
 /// the other pads keep their ground; where two banks meet, the one nearer
-/// its pad wins.
+/// its pad wins. `clear`, each sample's metres from `blocked`, has a bank
+/// that would run into it end at its edge instead of stopping there.
 fn level_pads(
     lattice: &Lattice,
     height: &mut Field<f32>,
@@ -529,6 +530,7 @@ fn level_pads(
     pads: &[Pad],
     bank: f32,
     cut: bool,
+    clear: Option<&Field<f32>>,
 ) {
     let region = height.region;
     let cols = region.columns();
@@ -554,8 +556,9 @@ fn level_pads(
             }
             let q = lattice.position(region.index(c, r));
             let dist = outside(footprint, q);
-            let t = if grow > 0.0 {
-                (1.0 - dist / grow).clamp(0.0, 1.0)
+            let room = clear.map_or(grow, |c| grow.min(dist + f64::from(c.data[i])));
+            let t = if room > 0.0 {
+                (1.0 - dist / room).clamp(0.0, 1.0)
             } else {
                 1.0
             };
@@ -573,8 +576,8 @@ fn level_pads(
 /// Levels each of `lots` (world x and z, convex and counter-clockwise) as
 /// [`plots`] levels its plots: to the mean of the samples inside it that
 /// neither `blocked` (roads, water) nor an earlier lot takes, blending
-/// back to the ground over `bank` metres. A lot no free sample falls in
-/// is left.
+/// back to the ground over `bank` metres, less where a road or water is
+/// nearer. A lot no free sample falls in is left.
 pub fn level(
     lattice: &Lattice,
     height: &mut Field<f32>,
@@ -598,5 +601,6 @@ pub fn level(
         }
     }
     let pads: Vec<Pad> = inside.iter().map(|(q, at)| (*q, &at[..])).collect();
-    level_pads(lattice, height, blocked, &pads, bank, false);
+    let clear = distance(lattice, blocked);
+    level_pads(lattice, height, blocked, &pads, bank, false, Some(&clear));
 }

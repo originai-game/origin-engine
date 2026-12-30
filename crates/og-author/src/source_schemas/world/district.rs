@@ -206,13 +206,18 @@ pub struct Cells {
 pub struct Terrain {
     #[schemars(extend("x-og-ref-kinds" = ["terrain"]))]
     pub terrain: ContentRef,
-    /// The streets' cross-section, og.procgen's CorridorSection: its
-    /// first part each street's roadway (half of it, either side of the
-    /// line) and its second the street's pavement, their widths each
-    /// street's own; further parts lie beyond (a verge, a shoulder). Its
-    /// parts' layers paint the terrain's paint overlay; its clearance is
-    /// the ground under the district's roadway surface.
+    /// The streets' cross-section, og.procgen's CorridorSection. The parts
+    /// before the one named `pavement` share half of each street's roadway
+    /// out by their widths (one, or a crown, ruts and shoulders); `pavement`
+    /// is as wide as the street's own and left out where it has none; the
+    /// parts after it lie beyond (a verge). Its parts' layers paint the
+    /// terrain's paint overlay; its clearance is the ground under the
+    /// district's roadway surface.
     pub section: Option<Desc<wire::CorridorSection>>,
+    /// How the section changes along each street, og.procgen's
+    /// CorridorVaryDesc; omitted, not at all, and in a village by its
+    /// defaults.
+    pub vary: Option<Desc<wire::CorridorVaryDesc>>,
     /// Metres a street's height is smoothed over along it (default 40).
     #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
     pub smooth: Option<f32>,

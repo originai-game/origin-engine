@@ -13,7 +13,7 @@ use og_shape::generators::{
 
 use crate::format::{self, CookedWorldSemantics, WorldRoadRow, WorldRoadStationRow};
 
-use super::{build, parse::District, parse::OnTerrain};
+use super::{build, parse::District, parse::OnTerrain, parse::PAVEMENT};
 pub(crate) use crate::cook::systems::terrain::Relief;
 
 /// A district's streets and lots as a step of its terrain's recipe,
@@ -147,9 +147,9 @@ pub(super) fn semantics(lines: &Lines) -> CookedWorldSemantics {
 }
 
 /// The district's streets on terrain `on`: each street of its plan with a
-/// roadway a corridor of `on`'s section, its first part as wide as half
-/// the street's roadway and its second as its pavement (none without
-/// one), and its lots.
+/// roadway a corridor of `on`'s section, half the street's roadway shared by
+/// the parts before the pavement's, which is as wide as the street's (none
+/// without one), and its lots.
 pub(super) fn streets(plan: &Layout, on: &OnTerrain) -> DistrictStreets {
     let xz = |p: &DVec2| [p.x, p.y];
     DistrictStreets {
@@ -161,15 +161,22 @@ pub(super) fn streets(plan: &Layout, on: &OnTerrain) -> DistrictStreets {
                 .filter(|s| s.width > 0.0)
                 .map(|s| {
                     let mut section = on.section.clone();
-                    section.parts[0].width = (s.width * 0.5) as f32;
+                    let paved = (section.parts.iter())
+                        .position(|p| p.name == PAVEMENT)
+                        .expect("a pavement");
+                    let whole: f32 = section.parts[..paved].iter().map(|p| p.width).sum();
+                    for p in &mut section.parts[..paved] {
+                        p.width *= (s.width * 0.5) as f32 / whole;
+                    }
                     if s.sidewalk > 0.0 {
-                        section.parts[1].width = s.sidewalk as f32;
+                        section.parts[paved].width = s.sidewalk as f32;
                     } else {
-                        section.parts.remove(1);
+                        section.parts.remove(paved);
                     }
                     og_worldgen::road::Street {
                         points: s.points.iter().map(xz).collect(),
                         section,
+                        vary: on.vary,
                     }
                 })
                 .collect(),

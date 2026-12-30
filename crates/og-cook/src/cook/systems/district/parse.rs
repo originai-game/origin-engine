@@ -46,9 +46,10 @@ pub(crate) struct Cells {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct OnTerrain {
     pub id: String,
-    /// Its streets' section: its first part each street's roadway, its
-    /// second each street's pavement, their widths the street's own.
+    /// Its streets' section: the parts before `pavement` share half of each
+    /// street's roadway, `pavement` is as wide as the street's own.
     pub section: og_worldgen::corridor::Section,
+    pub vary: og_worldgen::vary::Vary,
     /// Metres a street's height is smoothed over along it.
     pub smooth: f32,
     /// Metres a levelled lot blends back to the ground over.
@@ -190,6 +191,9 @@ pub(crate) fn district(d: input::DistrictInput) -> Result<District, String> {
     })
 }
 
+/// The part of a terrain's section that is a street's pavement.
+pub(super) const PAVEMENT: &str = "pavement";
+
 /// The terrain a layout is laid on, its section checked.
 pub(crate) fn on_terrain(t: input::Terrain) -> Result<OnTerrain, String> {
     let section = match t.section {
@@ -208,15 +212,17 @@ pub(crate) fn on_terrain(t: input::Terrain) -> Result<OnTerrain, String> {
             ..og_generation::corridor_section(&Default::default())
         },
     };
-    if section.parts.len() < 2 {
-        return Err(
-            "district terrain.section: needs two parts or more, the roadway and the pavement"
-                .into(),
-        );
+    if (section.parts.iter().position(|p| p.name == PAVEMENT)).is_none_or(|k| k == 0) {
+        return Err(format!(
+            "terrain.section: needs the roadway's parts and after them one named `{PAVEMENT}`"
+        ));
     }
     Ok(OnTerrain {
         id: t.terrain.id,
         section,
+        vary: (t.vary).map_or(og_worldgen::vary::Vary::EVEN, |v| {
+            og_generation::corridor_vary(&v.into_inner())
+        }),
         smooth: t.smooth.unwrap_or(40.0),
         bank: t.bank.unwrap_or(6.0),
     })
