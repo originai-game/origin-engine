@@ -183,7 +183,25 @@ pub(super) fn write(
                     *v = (*v / dress.raised.unwrap_or(1.0)).min(1.0);
                 }
             }
-            let mut primitive = write_primitive(out.bin, &m, dress.material, None);
+            // What hangs from a line swings about it in the wind.
+            let wind: Option<Vec<[f32; 8]>> = made.line.map(|l| {
+                let still = if part.slot == l.slot { -0.05 } else { -1.0 };
+                let of = |p: &[f32; 3]| {
+                    [
+                        p[0],
+                        l.at(p[0].into()) as f32,
+                        0.0,
+                        still,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                    ]
+                };
+                m.positions.iter().map(of).collect()
+            });
+            let wind = wind.as_deref().map(|w| (w, false));
+            let mut primitive = write_primitive(out.bin, &m, dress.material, wind);
             if let Some(l) = level.checked_sub(1) {
                 let (.., metres, share) = LEVELS[l];
                 primitive["extras"]["ogLevelError"] = (metres + share * span).into();
