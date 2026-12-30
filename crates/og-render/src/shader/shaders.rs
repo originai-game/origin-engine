@@ -88,6 +88,13 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
             ),
         );
     }
+    // One a distance function draws (`shape_at`).
+    let shape = crate::hooks::hooks_section(
+        &[],
+        "fn shape_at(h: Hook, p: Params) -> f32 { return sd_sphere(h.local, 0.5) - 0.1 * fbm3(h.local, 2.0, 2, 1u); }",
+    );
+    add("pbr shape", crate::lit_source_with(&shape, false));
+    add("shadow shape", crate::shadow_source(&shape));
     add("physical", crate::physical_source(&hooks));
     add(
         "stochastic histogram",

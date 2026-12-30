@@ -93,6 +93,9 @@ pub(crate) struct GpuMaterial {
     /// with fewer attributes read, fewer varyings and (unless fading in)
     /// no discard.
     pub(crate) lean: bool,
+    /// Its shader draws a surface of its own in the mesh's box
+    /// ([`crate::MaterialShader::draws_shape`]).
+    pub(crate) shape: bool,
     /// Its triangles' edges drawn as lines (`lines.rs`): every edge, or
     /// with a feature angle above 0 its borders and creases past that
     /// angle (`lines::feature_edges`).

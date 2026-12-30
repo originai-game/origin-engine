@@ -237,7 +237,31 @@ pub struct Graph {
 /// `Medium(0.0, vec3f(0.0), vec3f(0.0))` early where it is empty, and keep to 3 octaves of noise.
 /// It may call what `sdfGeometry`'s `shape` may (`fbm3`, `turn2`, `twist`, `sd_sphere`, ...). Take noise
 /// from `fbm3`: it is read from a texture here, several times cheaper than `grad_noise3`, and
-/// repeats after 8 of its largest swells. `h` holds `world`, `local`, `normal`, `uv`,
+/// repeats after 8 of its largest swells.
+///
+/// A material's (`og.render.shaderMaterial`) may define `shape_at`, the distance to a surface it draws
+/// in the place of the mesh, a box: slime that runs together, lava, liquid metal, whatever changes its
+/// shape every frame. (One that keeps its shape is cheaper baked: `sdfGeometry` in og api file.model.)
+///
+/// ```wgsl
+/// fn shape_at(h: Hook, p: Params) -> f32 {                     // metres to the surface, below 0 inside
+///   let apart = 0.5 + 0.3 * sin(h.time);
+///   let a = sd_sphere(h.local - vec3f(apart, 0.0, 0.0), 0.4);  // from the box's middle, on its own axes
+///   return join(a, sd_sphere(h.local + vec3f(apart, 0.0, 0.0), 0.4), 0.3);
+/// }
+/// ```
+///
+/// Put the material on an og.Mesh whose geometry is a box centred on its origin (`boxGeometry`), just
+/// large enough: the surface ends at its walls, and the empty box is paid for as well. The `surface_`
+/// hooks see the surface: `h.local` and `h.normal` are its own, `h.uv` is 0. It is lit, casts and takes
+/// shadows, hides and is hidden, and the camera can enter the box. It is always opaque, without
+/// transmission, sheen or subsurface; skinned and scattered meshes draw the box itself. It is asked 10
+/// to 30 times a pixel, twice: far from the surface return a distance without its noise
+/// (`if (d > 0.2) { return d - 0.1; }`, the noise being at most 0.1 deep). A shape with holes or missing
+/// slivers returns more than the distance: multiply it by 0.7. It collides with nothing: give the entity
+/// spheres or capsules that follow the same numbers.
+///
+/// `h` holds `world`, `local`, `normal`, `uv`,
 /// `color`, `time` (seconds), `eye`, `front` (+1 or -1), `origin` and `wind`; `p` the `params` by
 /// name. On an effect `color` is the same as `c`, its picture through channel, ramp, tint and
 /// erosion, and `local.xy` is the shape's uv, not a place on it: noise without a seam comes from

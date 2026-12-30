@@ -372,6 +372,9 @@ pub(crate) fn cull_mode(side: Side) -> Option<wgpu::Face> {
 pub(crate) struct Faces {
     pub side: Side,
     pub mirrored: bool,
+    /// Its material's shader draws a surface of its own in the mesh's box
+    /// (`shape_at`, shape.wgsl), over the box's far faces.
+    pub shape: bool,
 }
 
 impl From<Side> for Faces {
@@ -380,6 +383,7 @@ impl From<Side> for Faces {
         Self {
             side,
             mirrored: false,
+            shape: false,
         }
     }
 }
@@ -427,6 +431,9 @@ pub(crate) fn lit_pipeline_desc(
     if !discard {
         constants.push(("DISCARD", 0.0));
     }
+    if faces.shape {
+        constants.push(("ANALYTIC", 1.0));
+    }
     let skin = [
         Some(VERTEX_LAYOUT),
         Some(skin::SKINNED_INSTANCE_LAYOUT),
@@ -448,12 +455,13 @@ pub(crate) fn lit_pipeline_desc(
             layout: if skinned { layouts.1 } else { layouts.0 },
             module,
             vs: match (physical, skinned) {
+                _ if faces.shape => "vs_shape",
                 (false, false) => "vs",
                 (false, true) => "vs_skinned",
                 (true, false) => "vs_physical",
                 (true, true) => "vs_physical_skinned",
             },
-            fs: "fs",
+            fs: if faces.shape { "fs_shape" } else { "fs" },
             buffers: if skinned { &skin } else { &plain },
             cull: faces.cull(),
             // Blended surfaces test against the opaque depth but do not write
@@ -632,7 +640,7 @@ fn prepass_variant_desc(
     if !discard {
         constants.push(("DISCARD", 0.0));
     }
-    if meshlet.is_some_and(|m| m.2) {
+    if faces.shape || meshlet.is_some_and(|m| m.2) {
         constants.push(("ANALYTIC", 1.0));
     }
     let overrides: Vec<(Cow<'static, str>, f64)> = constants
@@ -665,6 +673,7 @@ fn prepass_variant_desc(
     let vs_entry: Cow<'static, str> = match (skinned, lean) {
         _ if let Some(vs) = surface => Cow::Owned(vs.to_string()),
         _ if let Some((vs, _, _)) = meshlet => Cow::Owned(vs.to_string()),
+        _ if faces.shape => Cow::Borrowed("vs_prepass_shape"),
         (true, _) => Cow::Borrowed("vs_prepass_skinned"),
         (false, true) if compact => Cow::Borrowed("vs_prepass_lean_compact"),
         (false, true) => Cow::Borrowed("vs_prepass_lean"),
@@ -672,6 +681,7 @@ fn prepass_variant_desc(
     };
     let fs_entry: Cow<'static, str> = match meshlet {
         Some((_, fs, _)) => Cow::Owned(fs.to_string()),
+        None if faces.shape => Cow::Borrowed("fs_prepass_shape"),
         None if lean && !skinned => Cow::Borrowed("fs_prepass_lean"),
         None => Cow::Borrowed("fs_prepass"),
     };
@@ -749,6 +759,7 @@ pub(crate) fn shadow_pipeline_desc(
     };
     let buffers: &[Option<wgpu::VertexBufferLayout<'_>>] = if skinned { &skin } else { &plain };
     let fs_entry = match (hooked, dissolve) {
+        _ if faces.shape => Some("fs_shape"),
         (true, _) => Some("fs_hooked"),
         (false, true) => Some("fs_dissolve"),
         (false, false) => None,
@@ -758,6 +769,7 @@ pub(crate) fn shadow_pipeline_desc(
         layout: Some(layout.clone()),
         vertex_module: module.clone(),
         vertex_entry: Cow::Borrowed(match (skinned, hooked) {
+            _ if faces.shape => "vs_shape",
             (true, true) => "vs_skinned_hooked",
             (true, false) => "vs_skinned",
             (false, true) => "vs_hooked",

@@ -818,7 +818,10 @@ impl Renderer {
             let full = hooked.is_some_and(|(sh, _)| {
                 scene.shaders()[sh.index()].mode != hooks::ShaderMode::Hooks
             });
-            let physical = if material.is_physical() && !full {
+            // A surface drawn in the mesh's box is opaque and standard,
+            // whatever else its material asks for.
+            let shape = hooked.is_some_and(|(sh, _)| scene.shaders()[sh.index()].draws_shape());
+            let physical = if material.is_physical() && !full && !shape {
                 if let Some((sh, _)) = hooked
                     && !self.rw.cache.physical_shaders.contains_key(&sh.index())
                 {
@@ -865,9 +868,10 @@ impl Renderer {
                 bind_group,
                 physical,
                 array,
-                side: material.side(),
-                transparent: material.is_transparent() || transmissive,
-                blend: material.is_transparent(),
+                side: if shape { Side::Back } else { material.side() },
+                shape,
+                transparent: (material.is_transparent() && !shape) || transmissive,
+                blend: material.is_transparent() && !shape,
                 transmissive,
                 volumetric: transmissive && material.thickness > 0.0,
                 hair: material.hair > 0.0,

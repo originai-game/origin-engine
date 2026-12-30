@@ -1,5 +1,5 @@
 //! Material shader hooks (the E5 round): a [`MaterialShader`] is a WGSL
-//! snippet that defines any of eight fixed hooks of the lit shader, with
+//! snippet that defines any of nine fixed hooks of the lit shader, with
 //! uniforms it declares. A material given the shader draws with a pipeline
 //! built from the lit shader and the snippet; every other material keeps
 //! the built-in hooks (identities, so its frames are unchanged).
@@ -17,6 +17,7 @@
 //! fn surface_metalness(h: Hook, p: Params, m: f32) -> f32          // metalness in 0..1 (m)
 //! fn surface_ao(h: Hook, p: Params, ao: f32) -> f32                // ambient occlusion in 0..1 (ao)
 //! fn medium_at(h: Hook, p: Params) -> Medium                       // what fills an effect mesh's unit box (nothing)
+//! fn shape_at(h: Hook, p: Params) -> f32                           // distance to the surface drawn in the mesh's box in the mesh's place (shape.wgsl)
 //! fn hook_texel(uv: vec2<f32>) -> vec4<f32> // base or effect texture, constrained to the current sheet cell
 //! fn hook_frame_texel(uv: vec2<f32>) -> vec4<f32> // UV in the current cell
 //! fn hook_mask_texel(uv: vec2<f32>) -> vec4<f32> // also hook_noise_texel and hook_flow_texel
@@ -51,7 +52,7 @@ pub const MAX_SHADER_PARAMS: usize = 8;
 
 /// The hooks a snippet may define, in the order the module documentation
 /// lists them.
-pub const SHADER_HOOKS: [&str; 8] = [
+pub const SHADER_HOOKS: [&str; 9] = [
     "vertex_offset",
     "surface_color",
     "surface_normal",
@@ -60,6 +61,7 @@ pub const SHADER_HOOKS: [&str; 8] = [
     "surface_metalness",
     "surface_ao",
     "medium_at",
+    "shape_at",
 ];
 
 /// A parameter's WGSL type.
@@ -202,6 +204,12 @@ impl MaterialShader {
         Ok(())
     }
 
+    /// Whether it draws a surface of its own in the mesh's box (`shape_at`),
+    /// opaque and lit as a standard material.
+    pub fn draws_shape(&self) -> bool {
+        self.mode == ShaderMode::Hooks && defines(&self.code, "shape_at")
+    }
+
     /// The hooks section of the lit shader for this snippet.
     pub fn hooks_wgsl(&self) -> String {
         hooks_section(&self.params, &self.code)
@@ -321,7 +329,7 @@ pub fn hook_functions_from(
     if code.contains("hook_interior") && !defines(code, "hook_interior") {
         s.push_str(wgsl!("interior.wgsl"));
     }
-    if defines(code, "medium_at") {
+    if defines(code, "medium_at") || defines(code, "shape_at") {
         // An effect marches it through a function that asks for noise at
         // every step, and the noise worked out is most of such a function.
         s.push_str(if current == "effect.params" {

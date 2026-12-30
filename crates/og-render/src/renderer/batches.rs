@@ -103,6 +103,7 @@ impl Renderer {
             faces: Faces {
                 side: m.side,
                 mirrored: r.mirrored,
+                shape: m.shape,
             },
             transparent: m.transparent,
             blend: m.blend,

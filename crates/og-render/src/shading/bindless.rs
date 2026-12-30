@@ -250,7 +250,11 @@ impl BindlessTable {
         for side in sides {
             for mirrored in [false, true] {
                 for effects in [false, true] {
-                    let faces = Faces { side, mirrored };
+                    let faces = Faces {
+                        side,
+                        mirrored,
+                        shape: false,
+                    };
                     if self.pipeline(faces, effects, features).is_some() {
                         mask |= 1u16 << bit;
                     }

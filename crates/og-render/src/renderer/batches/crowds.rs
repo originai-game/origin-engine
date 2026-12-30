@@ -62,6 +62,7 @@ impl Renderer {
                     faces: crate::Faces {
                         side: m.side,
                         mirrored: c.mirrored(),
+                        shape: false,
                     },
                     transparent: m.transparent,
                     blend: m.blend,

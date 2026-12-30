@@ -105,6 +105,7 @@ pub(super) fn terrain_passes(
         crate::Faces {
             side: crate::Side::Front,
             mirrored,
+            shape: false,
         }
         .front()
     };
