@@ -120,6 +120,7 @@ impl RenderScene {
             },
             textures: Vec::new(),
             texture_revisions: Vec::new(),
+            texture_added: Vec::new(),
             materials: Vec::new(),
             material_shaders: Vec::new(),
             shaders: Vec::new(),
