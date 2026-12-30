@@ -38,7 +38,7 @@
 //! cook validates its modules with naga (WGSL, SPIR-V and MSL) as it does
 //! the hooks'.
 
-use crate::hooks::{MaterialShader, ShaderMode, defines, hooks_section};
+use crate::hooks::{self, MaterialShader, ShaderMode, defines};
 
 /// The entries a full shader may define (both optional, at least one).
 pub const FULL_SHADER_ENTRIES: [&str; 2] = ["vertex", "fragment"];
@@ -56,7 +56,10 @@ const DEFAULT_FRAGMENT: &str =
 fn user_section(shader: &MaterialShader) -> String {
     // The hooks section declares `Params` and `shader_params()` (its
     // built-in hooks are unused here).
-    let mut s = format!("{COMMON_WGSL}{}", hooks_section(&shader.params, ""));
+    let mut s = format!(
+        "{COMMON_WGSL}{}",
+        hooks::section(&shader.params, "", &shader.code)
+    );
     s.push_str("// The shader's code (custom.rs).\n");
     s.push_str(&shader.code);
     s.push('\n');

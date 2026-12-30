@@ -237,7 +237,7 @@ fn fs_prepass(in: CustomPrepassOut, @builtin(front_facing) front: bool) -> Prepa
   var t: PrepassTargets;
   t.gbuffer = vec4<f32>(oct_encode(n), md.xy);
   t.motion_depth = md.z;
-  t.depth = vec4<f32>(view_depth_of(in.world), reflectivity, 0.0, 1.0);
+  t.depth = vec4<f32>(view_depth_of(in.world), prepass_material(reflectivity, colour_moves()), 0.0, 1.0);
   // No outline of its own (the scene's outline still lines it).
   t.outline = vec4<f32>(0.0);
   return t;

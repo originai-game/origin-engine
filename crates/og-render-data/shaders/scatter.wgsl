@@ -409,7 +409,7 @@ fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> PrepassTarg
     reflectivity = reflectivity_bits(roughness, gloss.y);
     o.gbuffer = vec4<f32>(oct_encode(n), md.xy);
   }
-  o.depth = vec4<f32>(dot(in.world - frame.view_pos.xyz, frame.view_forward.xyz), prepass_material(reflectivity), 0.0, 1.0);
+  o.depth = vec4<f32>(dot(in.world - frame.view_pos.xyz, frame.view_forward.xyz), prepass_material(reflectivity, colour_moves()), 0.0, 1.0);
   // The material's outline (the style's, material.rs), as a clump: round
   // the copy, never between its leaves; an unstyled material's (mode bit
   // 8) keeps its width at any distance.
