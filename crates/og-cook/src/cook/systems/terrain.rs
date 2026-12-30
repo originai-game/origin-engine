@@ -573,6 +573,9 @@ pub(crate) struct Field {
     /// Where its roads bend tighter than their `cost.radius`, for want of
     /// room: x, z and the radius there.
     pub tight: Vec<[f32; 3]>,
+    /// Its cliffs stages that built nothing
+    /// ([`og_worldgen::terrain::Generated::faceless`]).
+    pub faceless: Vec<[u32; 3]>,
     /// Its water stage's rivers and lakes, about the terrain's centre.
     pub water: Option<Water>,
     /// Its cliffs stages' faces, about the terrain's centre.
@@ -1064,6 +1067,14 @@ impl Field {
                 Some(b) => Some(og_api::wire::decode(Some(b), "settled").ok()?),
                 None => None,
             },
+            faceless: (blob.raw_opt("faceless").unwrap_or_default())
+                .as_chunks::<12>()
+                .0
+                .iter()
+                .map(|b| {
+                    [0, 4, 8].map(|k| u32::from_le_bytes([b[k], b[k + 1], b[k + 2], b[k + 3]]))
+                })
+                .collect(),
             tight: (blob.raw_opt("tight").unwrap_or_default())
                 .as_chunks::<12>()
                 .0
@@ -1130,6 +1141,10 @@ impl Field {
         if !self.tight.is_empty() {
             let bytes = self.tight.iter().flatten().flat_map(|v| v.to_le_bytes());
             blob.raw("tight", bytes.collect::<Vec<u8>>(), 16);
+        }
+        if !self.faceless.is_empty() {
+            let bytes = self.faceless.iter().flatten().flat_map(|v| v.to_le_bytes());
+            blob.raw("faceless", bytes.collect::<Vec<u8>>(), 16);
         }
         if let Some(w) = &self.water {
             w.write(&mut blob);
@@ -1350,6 +1365,7 @@ pub(crate) fn field(
             exr: false,
             generated: Some((d.sea, made.river_length)),
             settled,
+            faceless: made.faceless,
             tight: made.roads.iter().flat_map(|r| r.tight.clone()).collect(),
             water: made.water.as_ref().map(|w| Water::of(w, size)),
             cliffs: Cliffs::of(d, &made.cliffs)?,
@@ -1420,6 +1436,7 @@ pub(crate) fn field(
         generated: None,
         settled: None,
         tight: Vec::new(),
+        faceless: Vec::new(),
         water: None,
         cliffs: Cliffs::default(),
         shore: None,
@@ -1743,6 +1760,23 @@ pub(crate) fn cook_terrain(
             t.sites.len(),
             t.roads.len(),
             t.plots.len()
+        ));
+    }
+    let stages = doc
+        .generate
+        .iter()
+        .flat_map(|g| g.stages.iter().enumerate());
+    let cliffs: Vec<_> = stages
+        .filter_map(|(at, s)| match s {
+            og_api::wire::TerrainStage::Cliffs(c) => Some((at, c)),
+            _ => None,
+        })
+        .collect();
+    for &[stage, steep, own] in &source.faceless {
+        let (at, c) = cliffs[stage as usize];
+        notes.push(format!(
+            "warning: cliffs: stages[{at}] made none: {steep} of the terrain's samples are {}° or steeper, {own} of them in its mask and not on an earlier stage's cliffs, and no stretch of those drops {} m (lower slope or height, move the mask, or drop the stage)",
+            c.slope, c.height,
         ));
     }
     if !source.tight.is_empty() {

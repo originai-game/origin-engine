@@ -128,8 +128,8 @@ pub enum Step {
     Streets(crate::road::Streets),
     /// The cliffs of the ground as it stands cut into scarps, each a
     /// stepped ground under a bedded rock face ([`crate::cliffs`]). After
-    /// the corridors, before the materials. With a mask, those that lie in it;
-    /// one an earlier step has taken stays that step's.
+    /// the corridors, before the materials. With a mask, as far as they lie in
+    /// it; what an earlier step has built on stays that step's.
     Cliffs(crate::cliffs::Cliffs, Option<crate::edit::Mask>),
     /// The ground steeper than loose earth lies cut by gullies and stepped
     /// by its beds ([`crate::steep`]). After the corridors and the cliffs,
@@ -191,9 +191,9 @@ pub struct Outputs {
     pub plots: Vec<(Port, Port)>,
     /// The water step's rivers, lakes and lake map.
     pub water: Option<[Port; 3]>,
-    /// Each cliffs step's faces' vertices and triangles (tables) and the
-    /// layer they are drawn with.
-    pub cliffs: Vec<([Port; 2], Option<u32>, f32)>,
+    /// Each cliffs step's faces' vertices and triangles and its steep
+    /// samples (tables), and the layer they are drawn with.
+    pub cliffs: Vec<([Port; 3], Option<u32>, f32)>,
     /// The ground each cliffs step with a mask reads it on.
     pub found: Vec<Port>,
     /// The water step's metres to the nearest water (0 in it).
@@ -781,6 +781,7 @@ impl Stage for CliffsStage {
             "apron",
             "wall",
             "weight",
+            "steep",
         ]
     }
     fn reach(&self) -> Reach {
@@ -880,6 +881,7 @@ impl Stage for CliffsStage {
             }),
             heights(cx, built.walls),
             heights(cx, built.taken),
+            table(&["steep", "own"], built.steep.to_vec()),
         ])
     }
 }

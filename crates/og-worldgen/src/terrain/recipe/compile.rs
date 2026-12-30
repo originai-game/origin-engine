@@ -231,7 +231,11 @@ impl Recipe {
                     masked.extend(mask.is_some().then_some(found));
                     cut = Some([g.port(at, "heights")?, found, taken]);
                     cliffs.push((
-                        [g.port(at, "vertices")?, g.port(at, "triangles")?],
+                        [
+                            g.port(at, "vertices")?,
+                            g.port(at, "triangles")?,
+                            g.port(at, "steep")?,
+                        ],
                         c.layer,
                         c.bed,
                     ));

@@ -239,17 +239,17 @@ const WIDEN: f32 = 0.2;
 /// Metres a face eased back to the ground lies sunk in it.
 const SUNK: f32 = 0.3;
 
-/// Which cliffs a stage takes, where others share the ground with it. Each
-/// cliff goes whole to one of them, so no two rocks meet within one.
+/// Which ground a stage's cliffs stand on, where others share it. A scarp that
+/// runs on past that ground is cut there: its rock comes down into the slope,
+/// as it does wherever a scarp ends on ground still steep.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Share<'a> {
     /// The ground as it lay before the first of them cut it, which all find
     /// their cliffs on (`None`: as it lies).
     pub before: Option<&'a Field<f32>>,
-    /// The samples whose cliffs stages before it have taken.
+    /// The samples whose ground stages before it have built on.
     pub taken: Option<&'a [f32]>,
-    /// How far each sample is its own: it takes the cliffs that on the mean
-    /// are so by half (`None`: all).
+    /// How far each sample is its own: from half on it is (`None`: all).
     pub mask: Option<&'a [f32]>,
 }
 
@@ -311,58 +311,30 @@ pub fn cliffs(
             !owned[i] && (dx * dx + dz * dz).sqrt() >= tan
         })
         .collect();
-    // The bands: 8-connected runs of steep samples.
-    let mut band = vec![u32::MAX; w * h];
-    let mut bands: Vec<Vec<usize>> = Vec::new();
-    for s in 0..w * h {
-        if !steep[s] || band[s] != u32::MAX {
-            continue;
-        }
-        let id = bands.len() as u32;
-        let mut cells = vec![s];
-        band[s] = id;
-        let mut k = 0;
-        while k < cells.len() {
-            let (c, r) = ((cells[k] % w) as i64, (cells[k] / w) as i64);
-            k += 1;
-            for (dc, dr) in [
-                (-1, -1),
-                (0, -1),
-                (1, -1),
-                (-1, 0),
-                (1, 0),
-                (-1, 1),
-                (0, 1),
-                (1, 1),
-            ] {
-                let (nc, nr) = (c + dc, r + dr);
-                if nc < 0 || nr < 0 || nc >= w as i64 || nr >= h as i64 {
-                    continue;
-                }
-                let n = nr as usize * w + nc as usize;
-                if steep[n] && band[n] == u32::MAX {
-                    band[n] = id;
-                    cells.push(n);
-                }
-            }
-        }
-        bands.push(cells);
-    }
+    let own = |i: usize| {
+        share.mask.is_none_or(|m| m[i] >= 0.5) && share.taken.is_none_or(|t| t[i] == 0.0)
+    };
+    // A scarp's rock is of the run it lies in on the whole ground, so one that
+    // is a stage's own from end to end is what it would be without the others.
+    let (run, runs) = steep_runs(&steep, w, h);
+    let mine: Vec<bool> = (steep.iter().enumerate())
+        .map(|(i, &s)| s && own(i))
+        .collect();
+    let (band, bands) = steep_runs(&mine, w, h);
+    let mut parts = vec![0u64; runs.len()];
+    let steep = [&steep, &mine].map(|s| s.iter().filter(|&&s| s).count() as u32);
     let mut taken = vec![0.0f32; w * h];
     let mut out = Vec::new();
     let mut aprons = vec![0.0f32; w * h];
     let mut walls = vec![-1.0f32; w * h];
     for (id, cells) in bands.iter().enumerate() {
+        let whole = run[cells[0]] as usize;
+        let salt = whole as u64 | parts[whole] << 32;
+        parts[whole] += 1;
         let mut ys: Vec<f32> = cells.iter().map(|&i| before.data[i]).collect();
         ys.sort_by(f32::total_cmp);
         let q = |t: f32| ys[((ys.len() - 1) as f32 * t) as usize];
         if cells.len() < 3 || q(0.95) - q(0.05) < p.height {
-            continue;
-        }
-        let within = |of: &[f32]| cells.iter().map(|&i| of[i]).sum::<f32>();
-        if share.taken.is_some_and(|t| within(t) > 0.0)
-            || (share.mask).is_some_and(|m| within(m) < 0.5 * cells.len() as f32)
-        {
             continue;
         }
         cells.iter().for_each(|&i| taken[i] = 1.0);
@@ -389,10 +361,16 @@ pub fn cliffs(
                     owned,
                     xz,
                     p,
-                    id as u64,
+                    salt,
                 );
                 out.extend(faces.into_iter().flatten());
             }
+        }
+    }
+    // A face reaches to its scarp's foot and top, past where its ground ends.
+    for (taken, (&apron, &wall)) in taken.iter_mut().zip(aprons.iter().zip(&walls)) {
+        if apron >= 0.5 || wall >= 0.0 {
+            *taken = 1.0;
         }
     }
     bare_ribs(lattice, field, &mut aprons);
@@ -402,20 +380,47 @@ pub fn cliffs(
         aprons,
         walls,
         taken,
+        steep,
     };
     if let Some(l) = &p.ledges {
         let rock = ledges::tops(lattice, field, &built.faces);
         let open: Vec<bool> = (0..w * h)
-            .map(|i| {
-                !owned[i]
-                    && rock[i] < field.data[i] - 0.15
-                    && share.mask.is_none_or(|m| m[i] >= 0.5)
-                    && share.taken.is_none_or(|t| t[i] == 0.0)
-            })
+            .map(|i| !owned[i] && rock[i] < field.data[i] - 0.15 && own(i))
             .collect();
         ledges::ledges(lattice, field, &open, owned, &mut built, p, l);
     }
     Ok(built)
+}
+
+/// The runs of samples that are `steep` and touch, at a corner or beside: which
+/// each sample is in (`u32::MAX`: none) and the samples of each.
+fn steep_runs(steep: &[bool], w: usize, h: usize) -> (Vec<u32>, Vec<Vec<usize>>) {
+    let mut run = vec![u32::MAX; w * h];
+    let mut runs: Vec<Vec<usize>> = Vec::new();
+    for s in 0..w * h {
+        if !steep[s] || run[s] != u32::MAX {
+            continue;
+        }
+        let id = runs.len() as u32;
+        let mut cells = vec![s];
+        run[s] = id;
+        let mut k = 0;
+        while k < cells.len() {
+            let (c, r) = (cells[k] % w, cells[k] / w);
+            k += 1;
+            for r in r.saturating_sub(1)..(r + 2).min(h) {
+                for c in c.saturating_sub(1)..(c + 2).min(w) {
+                    let n = r * w + c;
+                    if steep[n] && run[n] == u32::MAX {
+                        run[n] = id;
+                        cells.push(n);
+                    }
+                }
+            }
+        }
+        runs.push(cells);
+    }
+    (run, runs)
 }
 
 /// The samples of `lifts` (metres each is raised) that are of a ridge: of a
@@ -576,6 +581,9 @@ pub struct Built {
     pub walls: Vec<f32>,
     /// 1 at the samples of the cliffs taken.
     pub taken: Vec<f32>,
+    /// How many samples are steeper than [`Cliffs::slope`], and how many of
+    /// those are the stage's own.
+    pub steep: [u32; 2],
 }
 
 /// The beds the faces of one terrain cut: from a fixed origin, so every
