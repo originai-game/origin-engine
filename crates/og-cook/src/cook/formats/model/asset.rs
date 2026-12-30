@@ -35,6 +35,45 @@ pub(super) struct Level {
     pub error: f32,
 }
 
+impl Level {
+    /// Corners that would be written alike become one vertex. Two sides of
+    /// a UV seam come of two source vertices and stay apart.
+    fn weld(&mut self) {
+        if self.sources.is_empty() {
+            return; // Its indices are the source mesh's own.
+        }
+        let mut made = std::collections::HashMap::new();
+        let mut kept = Vec::new();
+        let new: Vec<u32> = (0..self.sources.len())
+            .map(|i| {
+                let v = self.vertices.get(i);
+                let key = (
+                    self.sources[i],
+                    self.positions.as_ref().map(|p| p[i].map(f32::to_bits)),
+                    v.map(|v| v.n.map(f32::to_bits)),
+                    v.filter(|_| self.tangents).map(|v| v.t.map(f32::to_bits)),
+                    v.filter(|_| self.pages.is_some())
+                        .map(|v| v.uv.map(f32::to_bits)),
+                );
+                *made.entry(key).or_insert_with(|| {
+                    kept.push(i);
+                    kept.len() as u32 - 1
+                })
+            })
+            .collect();
+        for i in &mut self.indices {
+            *i = new[*i as usize];
+        }
+        self.sources = kept.iter().map(|&i| self.sources[i]).collect();
+        if !self.vertices.is_empty() {
+            self.vertices = kept.iter().map(|&i| self.vertices[i]).collect();
+        }
+        if let Some(p) = &mut self.positions {
+            *p = kept.iter().map(|&i| p[i]).collect();
+        }
+    }
+}
+
 fn append(out: &mut plain::Out, key: &str, item: Value) -> usize {
     let list = out.list(key);
     list.push(item);
@@ -91,9 +130,14 @@ fn write_level(
     src: &GltfSource,
     out: &mut plain::Out,
     mut p: Value,
-    level: Level,
+    mut level: Level,
     smooth: bool,
 ) -> Result<Value, String> {
+    if !smooth {
+        // A frame generated from the UVs is a reader's to generate again.
+        level.tangents &= !p["attributes"]["TANGENT"].is_null();
+        level.weld();
+    }
     let view = out.view(bytemuck::cast_slice(&level.indices));
     p["indices"] = json!(append(
         out,
