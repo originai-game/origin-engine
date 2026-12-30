@@ -4,13 +4,15 @@
 //! drawing as the plain material. And a physical material's maps, bound as
 //! they came or packed, with near detail over them or none. And the debug
 //! views of a surface's light, in the frame's exposure. And the style's line
-//! along a wall's corner. And a material shader's surface, solid or cut.
+//! along a wall's corner. And a material shader's surface, solid or cut, and
+//! that no pass leaves a hole in one.
 
 use glam::{Mat4, Vec3};
 use og_render::{
-    AlphaMode, Antialias, Camera, ColorSpace, DebugView, Exposure, Material, MaterialShader,
-    MaterialStyle, MaterialSurface, MeshData, Mips, ParamKind, RenderDesc, RenderScene, ShaderMode,
-    ShaderParam, StandardMaterial, TextureData, Vertex, render_to_rgba, shapes,
+    AlphaMode, Antialias, Background, Camera, ColorSpace, DebugView, Exposure, InstanceFx,
+    Material, MaterialShader, MaterialStyle, MaterialSurface, MeshData, Mips, ParamKind,
+    RenderDesc, RenderScene, ShaderMode, ShaderParam, StandardMaterial, TextureData, Vertex,
+    render_to_rgba, shapes,
 };
 
 fn ball(style: MaterialStyle) -> RenderScene {
@@ -504,4 +506,149 @@ fn a_material_shaders_surface_is_the_same_however_it_is_cut() {
         assert!(apart.max() < Some(16), "{mode:?}: the order shows");
         assert!(near_first != tested, "{mode:?}: no hole is cut");
     }
+}
+
+/// The prepass cuts and places a body as the lit pass does: before a green
+/// wall that fills the view, each pixel is the one's or the other's, and it is
+/// the same picture whichever of the two is drawn first.
+#[test]
+#[ignore = "requires GPU"]
+fn no_pass_leaves_a_hole_in_a_body() {
+    let offset = "fn vertex_offset(h: Hook, p: Params) -> vec3<f32> {
+        let at = h.world + h.origin;
+        return h.normal * 0.2 * sin(at.x * 7.3 + h.time * 1.7) * cos(at.y * 9.1 - h.time) / (1.0 + 0.1 * at.z * at.z);
+      }";
+    let vertex = "fn vertex(v: VertexInput, model: mat4x4<f32>, p: Params) -> VertexOutput {
+        var o = standard_vertex(v, model);
+        o.world += o.normal * 0.2 * sin(o.world.x * 7.3 + camera().time * 1.7) * cos(o.world.y * 9.1);
+        return o;
+      }";
+    let alpha = |keep: &str| {
+        format!(
+            "fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> {{
+               return vec4<f32>(c.rgb, select(0.0, 1.0, {keep}));
+             }}"
+        )
+    };
+    let (under, over) = (alpha("c.g < 0.2"), alpha("c.g > 0.2"));
+    let plain = "fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> { return c; }";
+    let full = ShaderMode::Full { lit: true };
+    let whole = InstanceFx::NONE;
+    let tinted = InstanceFx {
+        tint: Vec3::new(1.0, 0.25, 1.0),
+        ..whole
+    };
+    let half = InstanceFx {
+        reveal: 0.5,
+        ..whole
+    };
+    let grained = InstanceFx { grain: 0.2, ..half };
+    // The body's shader, whether it cuts by its alpha, its look, and whether
+    // it shows whole, in part or not at all.
+    let cases = [
+        (
+            "moved",
+            Some((offset, ShaderMode::Hooks)),
+            false,
+            whole,
+            1.0,
+        ),
+        ("moved, full", Some((vertex, full)), false, whole, 1.0),
+        (
+            "kept by its tint",
+            Some((&*under, ShaderMode::Hooks)),
+            true,
+            tinted,
+            1.0,
+        ),
+        (
+            "cut by its tint",
+            Some((&*over, ShaderMode::Hooks)),
+            true,
+            tinted,
+            0.0,
+        ),
+        ("fading", Some((plain, ShaderMode::Hooks)), false, half, 0.5),
+        (
+            "dissolving",
+            Some((plain, ShaderMode::Hooks)),
+            false,
+            grained,
+            0.5,
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (what, shader, cuts, fx, shown) in cases {
+        for coat in [0.0, 0.5] {
+            let drawn = |body_first: bool| {
+                let mut scene = RenderScene::new();
+                let ball = scene.add_mesh(shapes::sphere(48, 32));
+                let slab = scene.add_mesh(shapes::cuboid(Vec3::new(20.0, 20.0, 0.1)));
+                for body in [body_first, !body_first] {
+                    let material = scene.add_standard_material(StandardMaterial {
+                        color: if body {
+                            Vec3::new(0.8, 0.3, 0.05)
+                        } else {
+                            Vec3::new(0.05, 0.6, 0.05)
+                        },
+                        roughness: 0.9,
+                        clearcoat: if body { coat } else { 0.0 },
+                        alphaTest: if body && cuts { 0.5 } else { 0.0 },
+                        ..Default::default()
+                    });
+                    // (The wall has a shader where the body has one, else
+                    // it is always drawn first.)
+                    let wall = shader.map(|_| (plain, ShaderMode::Hooks));
+                    if let Some((code, mode)) = if body { shader } else { wall } {
+                        let shader = scene.add_shader(MaterialShader {
+                            name: "body".into(),
+                            code: code.into(),
+                            params: Vec::new(),
+                            mode,
+                        });
+                        assert!(scene.set_material_shader(material, Some(shader)));
+                    }
+                    if !body {
+                        scene.add_instance(slab, material, Mat4::from_translation(Vec3::Z * -3.0));
+                        continue;
+                    }
+                    scene.add_instance(ball, material, Mat4::from_scale(Vec3::splat(2.0)));
+                    scene.objects.instances.last_mut().expect("the body").fx = fx;
+                }
+                scene.lighting.environment.background = Background::Color(Vec3::Z);
+                scene.frame.camera = Camera {
+                    position: Vec3::new(0.0, 0.0, 3.2),
+                    target: Vec3::ZERO,
+                    ..Default::default()
+                };
+                let desc = RenderDesc {
+                    width: 192,
+                    height: 144,
+                    antialias: Antialias::Off,
+                    ..Default::default()
+                };
+                render_to_rgba(&desc, &scene).expect("renders").pixels
+            };
+            let (near_first, far_first) = (drawn(true), drawn(false));
+            let count = |of: fn(&[u8]) -> bool| {
+                [&near_first, &far_first].map(|all| all.chunks(4).filter(|&p| of(p)).count())
+            };
+            let holes = count(|p| p[2] >= p[0].max(p[1]));
+            let body = count(|p| p[0] > p[1]);
+            let other = (near_first.chunks(4).zip(far_first.chunks(4)))
+                .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 16))
+                .count();
+            // (The ball covers about a third of the picture.)
+            let right = body.iter().all(|&n| {
+                let share = n as f32 / (192.0 * 144.0);
+                (0.2 * shown..=0.6 * shown).contains(&share)
+            });
+            if holes != [0, 0] || other > 0 || !right {
+                wrong.push(format!(
+                    "{what}, coat {coat}: {holes:?} holes, {body:?} of the body, {other} by the order"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

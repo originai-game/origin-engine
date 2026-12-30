@@ -153,6 +153,7 @@ fn fs_prepass_shape(in: ShapeOut) -> ShapePrepass {
   s.normal = seen.normal;
   s.color = vec4<f32>(1.0);
   s.object = in.object;
+  s.tint = in.look.w;
   // Where the place was with its instance, and how far the surface itself has
   // come along its normal since: the distance to where it stood.
   s.moved = seen.hit.world - (mat3x3<f32>(in.p0, in.p1, in.p2) * seen.hit.local + in.p3);

@@ -286,9 +286,10 @@ fn wear_own(look: vec4<u32>, hand: f32, moves: u32, reach: f32, local: vec3<f32>
 // The same in the prepass, for its gloss and normal: in the size of the
 // tangent's w how wet the vertex is, or below 0 how muddy, two and four times
 // its `metre_step` over it (at most 1 without a record), and in the bits `outline_object` leaves free (9 to 15, 28 to 31)
-// its snow and dust.
+// its snow and dust. And the look's tint, with a record or without.
 fn worn_prepass(p_in: PrepassOut, look: vec4<u32>, step: u32) -> PrepassOut {
   var p = p_in;
+  p.tint = look.w & 0xffffffu;
   let k = look_worn(look);
   if (!OG_WORN) { return p; }
   // (A strand of hair keeps its skin there: strands.wgsl. One dissolving
@@ -386,6 +387,9 @@ struct PrepassOut {
   @location(9) affine: vec3<f32>,
   // Tangent frame for normal-mapped G-buffer normals in fs_prepass.
   @location(10) tangent: vec4<f32>,
+  // The instance's tint (`look_tint`), which a material shader's colour may
+  // cut by.
+  @location(11) @interpolate(flat, either) tint: u32,
 };
 
 // An object's id in the prepass's outline target, 1 to 255, from its

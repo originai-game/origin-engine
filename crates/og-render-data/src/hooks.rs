@@ -38,9 +38,9 @@
 //! where the prepass evaluates the previous position. An alpha below the material's `alphaTest`
 //! discards the fragment (a dissolve). A material without one, whose shader
 //! has no `discard` of its own, is solid: the GPU tests its depth before it
-//! shades it. The prepass and the shadows cut by a `c` without the season's
-//! and the instance's tint, so an alpha that follows `c.rgb` parts from the
-//! lit one's. The hooks apply to static and
+//! shades it. The prepass cuts by the lit pass's `c`; the shadows by one
+//! without the season's and the instance's tint, so where an alpha follows
+//! `c.rgb` they part from it. The hooks apply to static and
 //! skinned meshes alike, and the shadow passes and the depth prepass see
 //! the mesh where `vertex_offset` moved it and cut where `surface_color`'s
 //! alpha falls below the alpha test (the shadow shader is built with the

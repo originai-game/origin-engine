@@ -56,7 +56,7 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
         base_sample = base_texel(base_uv, dpdxFine(base_flat), dpdyFine(base_flat));
       }
     }
-    let base = surface_color(hook, params, material.base_color * base_sample * in.color);
+    let base = surface_color(hook, params, look_tint(material.base_color * base_sample * in.color, vec4<u32>(0u, 0u, 0u, in.tint)));
     if (DISCARD) {
       let dissolved = dissolve_at(uv, in.local_pos).w > 0.5;
       // An instance fading in: the pixels the lit pass cuts (instance.wgsl
