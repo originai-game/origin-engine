@@ -176,6 +176,45 @@ fn fbm3(p: vec3<f32>, scale: f32, octaves: i32, seed: u32) -> f32 {
   return sum;
 }
 
+// How deep a surface of normal `n` is scratched at `p`, 0 to 1: curved
+// strokes up to `long` and `wide` metres, most of them short and light, in
+// clusters that run one way. `amount`: 0 none here to 1 all there are. Each
+// is where a bent sheet meets the surface, so it runs on over an edge.
+fn scratches(p: vec3<f32>, n: vec3<f32>, long: f32, wide: f32, amount: f32, seed: u32) -> f32 {
+  let q = p / long + 0.05 * grad_noise3(p * (2.5 / long), seed);
+  let low = vec3<i32>(floor(q - 0.5));
+  var deep = 0.0;
+  for (var i = 0; i < 8; i++) {
+    let cell = low + vec3<i32>(i & 1, (i >> 1u) & 1, i >> 2u);
+    let main = vec3<f32>(lattice3(cell, seed + 1u), lattice3(cell, seed + 2u), lattice3(cell, seed + 3u)) - 0.5;
+    let rare = lattice3(cell, seed + 4u);
+    for (var j = 0; j < 6; j++) {
+      let s = seed + 8u * u32(j + 1);
+      let d = q - vec3<f32>(cell) - vec3<f32>(lattice3(cell, s), lattice3(cell, s + 1u), lattice3(cell, s + 2u));
+      let size = lattice3(cell, s + 3u);
+      let reach = mix(0.12, 0.5, size * size);
+      let left = 1.0 - dot(d, d) / (reach * reach);
+      let turn = vec3<f32>(lattice3(cell, s + 4u), lattice3(cell, s + 5u), lattice3(cell, s + 6u)) - 0.5;
+      // Two of the six cross the rest.
+      let sheet = normalize(main + turn * select(0.35, 3.0, j > 3) + 1e-4);
+      // Most run nearly straight, a few turn hard.
+      let bent = 2.4 * turn.x * abs(turn.x);
+      let slope = sheet + 2.0 * bent * d;
+      let across = length(slope - n * dot(n, slope));
+      let press = lattice3(cell, s + 7u);
+      let heavy = press * press * press;
+      let shown = smoothstep(0.0, 0.2, amount - mix(press, rare, 0.65));
+      if (left <= 0.0 || across < 0.3 || shown <= 0.0) {
+        continue;
+      }
+      let width = 0.5 * wide / long * mix(0.4, 1.0, heavy) * (0.4 + 0.6 * left);
+      let off = abs(dot(d, sheet) + bent * dot(d, d)) / across;
+      deep = max(deep, smoothstep(width, width * 0.4, off) * mix(0.3, 1.0, heavy) * shown * sqrt(left));
+    }
+  }
+  return deep;
+}
+
 // `a` broken along `n` flat faces that lean every way, each at least `reach`
 // metres from the origin and up to `spread` more.
 fn facets(a: f32, p: vec3<f32>, n: i32, reach: f32, spread: f32, seed: u32) -> f32 {
