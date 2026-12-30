@@ -1,0 +1,1 @@
+tree:oak:-58:40:0.6:0.9;wind:6;sun:16.2:60;from:-78:31:3.4:22:66:-3;wait:6;screenshot:front.png;record:start:wind-front.mp4:1920x1080:60;wait:5;record:stop;sun:17.2:270;wait:5;screenshot:back.png;record:start:wind-back.mp4:1920x1080:60;wait:5;record:stop;quit

@@ -82,8 +82,10 @@ fn gi_crushed(weight: f32) -> f32 {
 // RTXGI's DDGIGetSurfaceBias, which the paper's section 5 describes; a
 // baked region's probes take none), normalised; w the entry's edge
 // weight, 0 where no probe around p holds its cell yet or every one lies
-// inside geometry.
-fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool) -> GiSample {
+// inside geometry. `known` is how far the probes see p: under 1 the light
+// is faded by it.
+fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool, known: ptr<function, f32>) -> GiSample {
+  *known = 1.0;
   var out = GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0);
   let spacing = e.r0.w;
   let counts = vec3<i32>(e.r1.xyz);
@@ -153,7 +155,8 @@ fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool) -> GiSam
   // gather to black, keeping its coverage so the sky cannot fill it in. (By
   // what the probes see alone: a leaf turned to a wall has every probe that
   // sees it behind its plane, and is lit by them.)
-  let support = select(1.0, min(seen / 0.0005, 1.0), tested) / total;
+  *known = select(1.0, min(seen / 0.0005, 1.0), tested);
+  let support = *known / total;
   return GiSample(out.r * support, out.g * support, out.b * support, e.edge);
 }
 
@@ -163,15 +166,36 @@ fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool) -> GiSam
 // cells, where the two blend. The caller's own is the whole sky's, which a
 // cave's roof must not take, so the last cascade fades over its outermost cell
 // alone.
-fn gi_gather(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, visibility: bool) -> GiSample {
+//
+// A gap narrower than the probes stand apart holds none, and none outside
+// sees into it: the strip of roof between two houses was drawn black. What
+// is known of it is that `open` metres from p along `v` are clear (to the
+// eye, or to the probe whose ray met p; 0: nothing is known), so its light
+// is read further out along them, less of it the further it is to come. No
+// wall lies between, so a room keeps its own dark.
+fn gi_gather(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, open: f32, visibility: bool) -> GiSample {
   var out = GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0);
   let entries = min(u32(probe_data.v[GI_HEADER_AT].x), GI_ENTRIES);
   let regions = u32(probe_data.v[GI_HEADER_AT + 1u].x);
   for (var c = 0u; c < entries; c++) {
-    let e = gi_entry(c, c < regions || c + 1u == entries, p, n, v);
+    let last = c < regions || c + 1u == entries;
+    let e = gi_entry(c, last, p, n, v);
     if (e.edge <= 0.0) { continue; }
-    let s = gi_cascade(e, p, n, visibility);
+    var known = 1.0;
+    var s = gi_cascade(e, p, n, visibility, &known);
     if (s.w <= 0.0) { continue; }
+    for (var cells = 0.5; known < 1.0 && cells <= 1.5 && cells * e.r0.w <= open; cells += 0.5) {
+      let q = p + v * (cells * e.r0.w);
+      let further = gi_entry(c, last, q, n, v);
+      if (further.edge <= 0.0) { break; }
+      var there = 1.0;
+      let light = gi_cascade(further, q, n, visibility, &there);
+      let share = (1.0 - known) / (1.0 + cells * cells);
+      s.r += light.r * share;
+      s.g += light.g * share;
+      s.b += light.b * share;
+      known += (1.0 - known) * there;
+    }
     // Under what the entries before it took (front to back).
     let take = s.w * (1.0 - out.w);
     out = GiSample(out.r + s.r * take, out.g + s.g * take, out.b + s.b * take, out.w + take);

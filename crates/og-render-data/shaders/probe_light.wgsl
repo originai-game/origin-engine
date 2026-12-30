@@ -52,6 +52,8 @@ fn held(c: vec4<f32>) -> vec4<f32> {
 struct Seen {
   p: vec3<f32>,
   v: vec3<f32>,
+  // How far it is from p to the eye along v.
+  open: f32,
 };
 
 // What the camera sees at view depth `d` in pixel `px`.
@@ -60,8 +62,9 @@ fn seen_at(px: vec2<i32>, d: f32) -> Seen {
   let to_world = transpose(mat3x3<f32>(fxp.view[0].xyz, fxp.view[1].xyz, fxp.view[2].xyz));
   let p = to_world * (view_point(fxp.inv_proj, uv, d) - fxp.view[3].xyz);
   let axis = to_world * vec3<f32>(0.0, 0.0, 1.0);
-  let v = select(safe_normalize(-(to_world * fxp.view[3].xyz) - p, axis), axis, fxp.cam.y > 0.5);
-  return Seen(p, v);
+  let eye = -(to_world * fxp.view[3].xyz);
+  let flat = fxp.cam.y > 0.5;
+  return Seen(p, select(safe_normalize(eye - p, axis), axis, flat), select(distance(eye, p), d, flat));
 }
 
 // How far in depth the light gathered at `at`, `d` deep, for normal `n` stands for.
@@ -105,8 +108,8 @@ fn cs_probe_light(@builtin(global_invocation_id) id: vec3<u32>) {
   let packed = textureLoad(tex_gbuffer, px, 0).xy;
   let n = oct_decode(packed);
   let at = seen_at(px, d);
-  let front = gi_gather(at.p, n, at.v, true);
-  let back = gi_gather(at.p, -n, -at.v, true);
+  let front = gi_gather(at.p, n, at.v, at.open, true);
+  let back = gi_gather(at.p, -n, -at.v, 0.0, true);
   let reach = light_reach(at, n, d);
   textureStore(out_front, q, held(front.r));
   textureStore(out_front, q + right, held(front.g));
@@ -150,7 +153,7 @@ fn cs_water_light(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   let at = seen_at(px, d);
   let up = vec3<f32>(0.0, 1.0, 0.0);
-  let light = gi_gather(at.p, up, at.v, true);
+  let light = gi_gather(at.p, up, at.v, at.open, true);
   textureStore(out_front, q, held(light.r));
   textureStore(out_front, q + right, held(light.g));
   textureStore(out_front, q + down, held(light.b));

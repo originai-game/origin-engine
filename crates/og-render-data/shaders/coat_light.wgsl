@@ -210,7 +210,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups)
     open += l * coat_open(o, e) * exp(-0.1 * sqrt(3.0) / dot(select(down, up, l > vec3<f32>(0.0)), vec3<f32>(1.0)));
   }
   let way = safe_normalize(x.xyz * open.x + y.xyz * open.y + z.xyz * open.z, vec3<f32>(0.0, 1.0, 0.0));
-  let s = gi_gather(p, way, way, true);
+  let s = gi_gather(p, way, way, 0.0, true);
   let i = 4u * (id.z / most * (most * most * most) + (c.z * side + c.y) * side + c.x);
   lit[i] = s.r;
   lit[i + 1u] = s.g;
