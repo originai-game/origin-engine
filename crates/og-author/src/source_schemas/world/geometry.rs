@@ -19,6 +19,8 @@ use std::sync::OnceLock;
 )]
 pub enum Geometry {
     ModelGeometry(ModelGeometry),
+    /// A shape written as a WGSL function, and its surface as another: what wears off at edges, gathers in grooves and round fittings, or is scratched.
+    #[schemars(extend("x-og-aliases" = "signed distance function, sdf, smooth union, worn edges, edge wear, chipped paint, flaking paint, rust, grime, dirt, dirt round bolts, oil stains, scratches, scuffs, worn metal, weathered prop, aged"))]
     SdfGeometry(SdfGeometry),
     BufferGeometry(Desc<wire::BufferGeometryDesc>),
     BoxGeometry(Desc<wire::BoxGeometryDesc>),
@@ -119,6 +121,9 @@ pub struct ModelGeometry {
 ///
 /// Two materials, rust that has spread over iron, plaster off its bricks: name the second in `beneath`, and
 /// `fn paint(p: vec3f, n: vec3f, under: Layer, beneath: Layer) -> Layer` says where each one shows.
+///
+/// `og api show example:models/fire-bucket` chips paint off edges, lays grime round fittings and dirt where a
+/// hand goes, and gives an inside fewer texels, each in lines of its own.
 ///
 /// Solids, centred on the origin (ask at `p - place`): `sd_sphere(p, radius)`, `sd_box(p, half, round)`,
 /// `sd_ellipsoid(p, radii)`, `sd_cylinder(p, radius, half, round)`, `sd_cone(p, low, high, half)`,

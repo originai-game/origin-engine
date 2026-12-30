@@ -67,14 +67,21 @@ fn said_fields(hits: &[(&Doc, Hit)], query: &str) -> Vec<(String, usize, String)
     first
 }
 
-/// The content files a word is written in, as a field or a kind of something:
-/// their entries' names. Words of the engine's API lead the ranking of most
+/// The content files a word is written in, as a field, a kind of something or
+/// a shader's function (`edge_at`, of which a search keeps `edge`): their
+/// entries' names. Words of the engine's API lead the ranking of most
 /// of them ("seed", "fill"), and none of those is what a file calls so.
 fn written_in<'a>(ix: &'a SearchIndex, word: &str) -> Vec<&'a str> {
     (ix.docs.iter())
         .filter(|d| {
             let page = d.body.rsplit_once("```text\n").map_or("", |(_, page)| page);
-            d.kind == "file" && declared(page).any(|name| name.eq_ignore_ascii_case(word))
+            let called = |page: &str| {
+                page.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .any(|w| w == word)
+            };
+            d.kind == "file"
+                && (declared(page).any(|name| name.eq_ignore_ascii_case(word))
+                    || word.contains('_') && called(page))
         })
         .map(|d| d.name.as_str())
         .collect()
