@@ -14,9 +14,10 @@ const REFLECT_CONTENT: f32 = 0.875;
 // The probe table in probe_data's header (reflection_atlas.rs
 // `probe_table`): row REFLECT_AT xyz the least corner of every probe's
 // reach, w how many probes; REFLECT_AT + 1 xyz its greatest; then per
-// probe, smallest box first, three rows: its box's min corner (w: its
-// layer), its max corner (w: its intensity), its capture point (w: how far
-// past the box's faces it fades, m; 0: a hard edge).
+// probe, smallest box first, three rows: half its box's size (w: its
+// layer), how the box is turned, a unit quaternion's x, y and z where its w
+// is not negative (w: its intensity), its capture point, the box's middle
+// (w: how far past the box's faces it fades, m; 0: a hard edge).
 const REFLECT_AT: u32 = 50u;
 
 // The texture coordinate of unit direction `d` on a layer.
@@ -49,10 +50,17 @@ fn lod_roughness(lod: f32) -> f32 {
 // A box whose faces are farther than this is none (og-runtime's EVERYWHERE): its probe reflects as at infinity.
 const AT_INFINITY: f32 = 1e5;
 
+// `v` along the axes of a box turned by the quaternion `q`, xyz of it.
+fn in_box(v: vec3<f32>, q: vec3<f32>) -> vec3<f32> {
+  let w = sqrt(max(1.0 - dot(q, q), 0.0));
+  return v + 2.0 * cross(q, cross(q, v) - w * v);
+}
+
 // Where a probe's capture, layer `layer` read at `lod`, is read for the
 // ray from `p` along unit `r` by a surface of `roughness`: where the ray
-// leaves the box `lo`..`hi`, seen from the capture point `at`. Where the
-// capture saw something nearer than the box that way (its alpha: one over
+// leaves the box, half of whose size is `extent`, seen from the capture
+// point `at`; `box_r` and `box_p` are the ray's along the box's own axes,
+// from its middle. Where the capture saw something nearer than the box that way (its alpha: one over
 // the distance, probe_distance.wgsl), the point of the ray nearest that
 // thing instead: a lamp well inside the box is seen where it stands, not
 // spread over the box's face. A wall on the box, what lies beyond it, the
@@ -60,11 +68,11 @@ const AT_INFINITY: f32 = 1e5;
 // (AT_INFINITY) keep the box's answer. It turns to
 // the ray's own direction as the surface roughens (Unreal's fade), so a
 // wide lobe across the box's edges blurs without a seam.
-fn probe_lookup(r: vec3<f32>, p: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>, at: vec3<f32>, roughness: f32, layer: u32, lod: f32) -> vec3<f32> {
+fn probe_lookup(r: vec3<f32>, p: vec3<f32>, box_r: vec3<f32>, box_p: vec3<f32>, extent: vec3<f32>, at: vec3<f32>, roughness: f32, layer: u32, lod: f32) -> vec3<f32> {
   let own = smoothstep(0.25, 0.75, roughness);
   if (own >= 1.0) { return r; }
-  let safe = select(r, vec3<f32>(1e-6), abs(r) < vec3<f32>(1e-6));
-  let f = max((hi - p) / safe, (lo - p) / safe);
+  let safe = select(box_r, vec3<f32>(1e-6), abs(box_r) < vec3<f32>(1e-6));
+  let f = max((extent - box_p) / safe, (-extent - box_p) / safe);
   let t = max(min(f.x, min(f.y, f.z)), 0.0);
   let out = p + r * t - at;
   var projected = safe_normalize(out, r);
@@ -103,15 +111,15 @@ fn reflection_at(r_in: vec3<f32>, p: vec3<f32>, lod: f32) -> Reflection {
     var taken = 0u;
     for (var i = 0u; i < u32(head.w); i++) {
       let at = REFLECT_AT + 2u + 3u * i;
-      let lo = probe_data.v[at];
-      let hi = probe_data.v[at + 1u];
-      let outside = box_outside(p, lo.xyz, hi.xyz);
+      let extent = probe_data.v[at];
+      let turn = probe_data.v[at + 1u];
       let c = probe_data.v[at + 2u];
-      let w = region_weight(outside, c.w) * (1.0 - cover);
+      let box_p = in_box(p - c.xyz, turn.xyz);
+      let w = region_weight(box_outside(box_p, -extent.xyz, extent.xyz), c.w) * (1.0 - cover);
       if (w <= 0.0) { continue; }
-      let layer = u32(lo.w);
-      let seen = probe_lookup(r_in, p, lo.xyz, hi.xyz, c.xyz, roughness, layer, lod);
-      o.probes += textureSampleLevel(reflection_atlas, ibl_sampler, reflect_uv(seen), layer, lod).rgb * (w * hi.w);
+      let layer = u32(extent.w);
+      let seen = probe_lookup(r_in, p, in_box(r_in, turn.xyz), box_p, extent.xyz, c.xyz, roughness, layer, lod);
+      o.probes += textureSampleLevel(reflection_atlas, ibl_sampler, reflect_uv(seen), layer, lod).rgb * (w * turn.w);
       cover += w;
       taken += 1u;
       if (taken == 2u || cover >= 0.999) { break; }

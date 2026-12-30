@@ -1,5 +1,5 @@
 //! Observe scheduled passes, not the pixels produced by different adapters.
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use og_render::{
     Background, Camera, Exposure, Fog, IrradianceRegion, LightDesc, LightKind, Material,
     Projection, ReflectionProbe, RenderDesc, RenderScene, RenderTarget, Renderer, SurfaceWeather,
@@ -1130,4 +1130,77 @@ fn the_air_in_a_cave_takes_none_of_the_sky() {
     let hall = Vec3::new(80.0, 9.0, 40.0);
     let seen = in_the_rock(Vec3::Y * 1.3, hall, Background::Procedural, 5.0);
     assert!(seen < 8, "{seen} of 255");
+}
+
+/// A long box turned an eighth about: the ground along it shows what its
+/// probe saw, and the ground beside it, within the box along the world's
+/// axes that holds it, does not.
+#[test]
+#[ignore = "requires GPU"]
+fn a_turned_rooms_reflection_stays_in_its_walls() {
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 128,
+        height: 128,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut scene = RenderScene::new();
+    scene.frame.camera = Camera {
+        position: Vec3::Y * 6.0,
+        target: Vec3::ZERO,
+        up: Vec3::NEG_Z,
+        projection: Projection::Perspective {
+            fov_y_degrees: 90.0,
+        },
+        exposure: Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+    scene.lighting.environment.intensity = 0.0;
+    scene.lighting.light.intensity = 0.0;
+    scene.look.post.tonemap = Tonemap::None;
+    scene.look.post.bloom = None;
+    scene.look.post.ssr = None;
+    scene.look.post.ao = None;
+    let metal = scene.add_material(Material {
+        metallic: 1.0,
+        roughness: 0.4,
+        ..Default::default()
+    });
+    let lamp = scene.add_material(Material {
+        emissive: [1.0; 3],
+        ..Default::default()
+    });
+    let slab = scene.add_mesh(shapes::cuboid(Vec3::new(100.0, 1.0, 100.0)));
+    for (material, y) in [(metal, -0.5), (lamp, 12.0)] {
+        scene.add_instance(slab, material, Mat4::from_translation(Vec3::Y * y));
+    }
+    let turn = Quat::from_rotation_y(std::f32::consts::FRAC_PI_4);
+    let mut room = ReflectionProbe::new(1, Vec3::Y, Vec3::new(6.0, 2.5, 2.0));
+    room.rotation = turn;
+    room.resolution = 32;
+    let mut drawn = |scene: &mut RenderScene| {
+        for _ in 0..4 {
+            scene.frame.tick += 1;
+            renderer
+                .render_capture(scene, &RenderTarget::Offscreen)
+                .expect("render");
+        }
+        renderer.read_offscreen().expect("frame")
+    };
+    let without = drawn(&mut scene);
+    scene.lighting.reflection_probes.push(room);
+    let with = drawn(&mut scene);
+    let changed = |along: Vec3| {
+        let p = turn * along;
+        let [x, y] = [p.x, p.z].map(|v| (64.0 * (1.0 + v / 6.0)) as usize);
+        let [a, b] = [&without, &with].map(|i| i.pixels.as_chunks::<4>().0[y * 128 + x][1]);
+        a.abs_diff(b)
+    };
+    let inside = [Vec3::ZERO, Vec3::X * 2.4, Vec3::X * -2.4].map(changed);
+    let beside = [Vec3::Z * 2.4, Vec3::Z * -2.4].map(changed);
+    assert!(
+        inside.iter().min() > Some(&8) && beside.iter().max() < Some(&2),
+        "{inside:?} inside, {beside:?} beside"
+    );
 }
