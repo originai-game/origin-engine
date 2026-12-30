@@ -775,7 +775,13 @@ pub(crate) fn sources(
         );
     }
     district::expand(
-        root, sources, consumed, &records, &districts, &prepared, *form,
+        root,
+        sources,
+        consumed,
+        &records,
+        &districts,
+        &mut prepared,
+        *form,
     )
     .map_err(CookError)?;
     for (id, p) in prepared.iter_mut() {
@@ -803,7 +809,11 @@ pub(crate) fn sources(
         }
     }
     for (id, content) in &districts {
-        let derived = district_outputs.remove(id.as_str()).unwrap_or_default();
+        let mut derived = district_outputs.remove(id.as_str()).unwrap_or_default();
+        let made = sources.iter().find(|s| &s.rel == id);
+        if made.is_some_and(|s| s.scene.as_ref().is_some_and(|d| d.instances.is_some())) {
+            derived.insert(scene::INSTANCES.into(), "instances".into());
+        }
         graph
             .insert(content, &derived)
             .map_err(|e| CookError(e.to_string()))?;

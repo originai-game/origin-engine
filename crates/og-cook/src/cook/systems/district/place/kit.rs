@@ -269,6 +269,16 @@ static SPECS: &[Spec] = &[
         ["meet", "", "sit"],
     ),
     spec("sign", 1, false, r#"{"kind":"sign"}"#),
+    // What stands about a village.
+    spec("well", 1, true, r#"{"kind":"well"}"#),
+    spec("cart", 1, true, r#"{"kind":"cart"}"#),
+    spec("trough", 1, true, r#"{"kind":"trough"}"#),
+    spec(
+        "fence",
+        3,
+        true,
+        r#"{"kind":"fence","size":{"x":2.4,"y":1.05,"z":0.12}}"#,
+    ),
 ];
 
 /// The names of all things, for one that is none.
