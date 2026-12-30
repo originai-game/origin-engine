@@ -37,6 +37,7 @@ impl Pass for LiveSkyPass {
         // are, and a later frame takes the step (gpu/deferred.rs).
         let pipeline = r.sky.sky_look_pipeline.single().ready();
         let (Some(pipeline), true) = (pipeline, r.lights.ibl.live_ready()) else {
+            c.missed();
             return;
         };
         let frame = |uniform: wgpu::BindingResource| {
