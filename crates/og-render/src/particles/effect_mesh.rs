@@ -776,7 +776,7 @@ impl EffectMeshRenderer {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw<'b>(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut impl crate::gpu::bundle::Encode,
         frame: &EffectMeshFrame,
         samples: u32,
         // The device and the particles' draw layout the reactive pipelines

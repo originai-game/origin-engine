@@ -39,6 +39,7 @@ pub(crate) mod fall;
 mod fields;
 pub(crate) mod foam;
 mod medium;
+mod mirror_depth;
 mod mirror_tiles;
 mod parted;
 mod pipelines;
@@ -65,6 +66,7 @@ pub use two_d::Water2d;
 pub(crate) use caustics::{caustic_buffer, caustic_layout_entry, caustics};
 pub(crate) use draw::WaterDraw;
 pub(crate) use extent::{in_view, seconds, surface, surface_height};
+pub(crate) use mirror_depth::MirrorDepth;
 pub(crate) use mirror_tiles::{MirrorTiles, MirrorTilesInputs};
 pub(crate) use prepare::{Face, WaterFrame, WaterRenderer};
 pub(crate) use quality::WaterQuality;
@@ -123,5 +125,6 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     disturbance::shader_sources(add);
     caustics::shader_sources(add);
     under_depth::shader_sources(add);
+    mirror_depth::shader_sources(add);
     mirror_tiles::shader_sources(add);
 }

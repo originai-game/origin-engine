@@ -93,6 +93,8 @@ pub enum GraphTarget {
     ReflectionClouds(u8),
     ReflectionCloudsDepth(u8),
     ReflectionCloudsRead(u8),
+    /// A mirror's view depth, which the effects in it end and fade at.
+    ReflectionViewDepth(u8),
     Glow,
     Clouds,
     CloudsDepth,
@@ -215,6 +217,7 @@ impl GraphTarget {
             Self::ReflectionClouds(k) => format!("reflection.{k}-clouds"),
             Self::ReflectionCloudsDepth(k) => format!("reflection.{k}-clouds-depth"),
             Self::ReflectionCloudsRead(k) => format!("reflection.{k}-clouds-read"),
+            Self::ReflectionViewDepth(k) => format!("reflection.{k}-view-depth"),
             Self::Glow => "glow".into(),
             Self::Clouds => "clouds".into(),
             Self::CloudsDepth => "clouds.depth".into(),

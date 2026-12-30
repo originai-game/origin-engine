@@ -266,10 +266,26 @@ fn effect_mesh_bent(in: EffectMeshOut, c: vec4<f32>) -> FxOut {
 }
 
 const VOLUME_STEPS: f32 = 40.0;
+// In a mirror, whose pixels are larger: no difference shows in a still one.
+const VOLUME_MIRROR_STEPS: f32 = 24.0;
 const VOLUME_SUN_STEPS: i32 = 3;
 // Light turns slower through a medium than its density does: lit once in so many steps.
 const VOLUME_LIGHT_EVERY: i32 = 4;
 var<private> volume_at: vec4<f32>;
+
+// What comes from every side where no grid holds it (another eye than the
+// camera's): the sky's, and the lamps' of the pixel's cluster.
+fn volume_around(p: vec3<f32>, dir: vec3<f32>, frag: vec2<f32>) -> vec3<f32> {
+  var sum = sky_mean() * frame.params.x;
+  let lights = frame_lights(frag, p);
+  for (var k = 0u; k < lights.y; k++) {
+    let one = frame_light(lights, k);
+    let r = local_reach(one, 1.0, p, dir);
+    if (!r.lit) { continue; }
+    sum += r.radiance * (0.25 / PI * light_visibility(ShadowLight(one, false), p, r.l, INTEGRATED));
+  }
+  return sum;
+}
 
 // The light a medium of unit albedo scatters to the eye at `h`: the sun's
 // through the medium (`m_l` towards it, on the mesh at rest), and what comes from
@@ -280,7 +296,8 @@ fn volume_light(in: EffectMeshOut, h: Hook, p: Params, m_l: vec3<f32>, phase: f3
   // The casters' shadows themselves: the grid is too coarse for the shafts
   // they cut close to the eye.
   let sun = sun_past_casters(h.world, normalize(frame.light_dir.xyz), false);
-  let side = select(sky_mean() * frame.params.x, grid.rgb, held);
+  var side = grid.rgb;
+  if (!held) { side = volume_around(h.world, normalize(h.world - frame.view_pos.xyz), in.clip.xy); }
   if (sun <= 0.0) { return side; }
   let to = (select(vec3<f32>(-0.5), vec3<f32>(0.5), m_l > vec3<f32>(0.0)) * in.fx_a.xyz - h.local)
     / select(m_l, vec3<f32>(1e-6), abs(m_l) < vec3<f32>(1e-6));
@@ -312,13 +329,19 @@ fn effect_volume(in: EffectMeshOut) -> FxOut {
   let b = (vec3<f32>(0.5) - in.normal) * inv;
   let near = min(a, b);
   let far = max(a, b);
-  let t0 = max(max(near.x, max(near.y, near.z)), 0.0);
+  // Not before the near plane, which in a mirror is the mirror.
+  let eye_clip = frame.view_proj * vec4<f32>(start, 1.0);
+  let end_clip = frame.view_proj * vec4<f32>(in.world, 1.0);
+  let before = eye_clip.z - eye_clip.w;
+  let plane = before / max(before - end_clip.z + end_clip.w, 1e-6);
+  let t0 = max(max(near.x, max(near.y, near.z)), select(0.0, plane, before > 0.0));
   let gap = em_gap(in);
   let t1 = min(min(far.x, min(far.y, far.z)), (in.depth + gap) / in.depth);
   if (t1 <= t0) { return fx_covering(vec3<f32>(0.0), 0.0); }
   let size = max(in.fx_a.x, max(in.fx_a.y, in.fx_a.z));
   let span = (t1 - t0) * whole;
-  let steps = clamp(ceil(span / size * VOLUME_STEPS), 4.0, 1.75 * VOLUME_STEPS);
+  let most = select(VOLUME_STEPS, VOLUME_MIRROR_STEPS, frame.drawn.z == 2u);
+  let steps = clamp(ceil(span / size * most), 4.0, 1.75 * most);
   let dt = span / steps;
   let dir = ray / whole;
   let jitter = ign(floor(in.clip.xy) + IGN_FRAME_SHIFT * f32(frame.drawn.w % 64u));

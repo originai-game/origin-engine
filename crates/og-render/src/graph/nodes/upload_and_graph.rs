@@ -448,6 +448,7 @@ impl Renderer {
             transmission: cw.transmission,
             fluids: fx.arenas.fluids,
             reflections: &prep.reflections,
+            reflection_depth: self.mirror_view_depth(&prep.reflections, &fx.particle_frame),
             object_space: fx.object_space,
             oit_mode: cw.oit_mode,
             fx_half,

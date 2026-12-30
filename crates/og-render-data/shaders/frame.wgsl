@@ -122,7 +122,7 @@ struct Frame {
   // each other (N·L either side of an edge).
   toon: vec4<f32>,
   ssr: vec4<f32>,             // screen-space reflections (ssr.rs): x 1 when ssr_tex holds this camera's, y intensity
-  drawn: vec4<u32>,           // x: the renderer's frames drawn before this one (it counts on while the clock is paused), y: 1 for View::lod_debug, 2 for live sky capture, z: 1 in a cube face (probes.rs face_uniform), w: the frames drawn since the last capture (common.wgsl dither_cut's turn)
+  drawn: vec4<u32>,           // x: the renderer's frames drawn before this one (it counts on while the clock is paused), y: 1 for View::lod_debug, 2 for live sky capture, z: 1 in a cube face (probes.rs face_uniform), 2 in a planar reflection, w: the frames drawn since the last capture (common.wgsl dither_cut's turn)
   sightlines: array<vec4<f32>, 3>,
   // The year the seasonal leaves are drawn in: foliage_season.wgsl's
   // LeafYear (foliage.rs LeafCalendar::gpu; zero: every leaf as modelled).

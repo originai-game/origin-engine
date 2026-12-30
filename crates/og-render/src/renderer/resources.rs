@@ -923,6 +923,8 @@ pub(crate) struct ReflectionTargets {
     pub(crate) reflection_clusters: Vec<clusters::ClusterBuilder>,
     /// The tiles of a mirror its water reads (made on first use).
     pub(crate) tiles: std::sync::OnceLock<crate::water::MirrorTiles>,
+    /// What the effects in a mirror read of it (made on first use).
+    pub(crate) depth: std::sync::OnceLock<crate::water::MirrorDepth>,
     /// A second water surface asked for a planar reflection the renderer
     /// does not draw ([`RenderDesc::planar_reflections`] 1), and the log
     /// said so once.
