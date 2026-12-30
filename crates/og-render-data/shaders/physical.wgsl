@@ -1411,6 +1411,9 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     behind = share * radiance;
     passed = share * clear;
   }
+  let glow = window_glow(in.look, in.uv, alpha, dpx, dpy);
+  diffuse *= glow.w;
+  specular *= glow.w;
   var color = diffuse + specular;
   // The light that spreads under the surface leaves on a target of its own.
   var under = vec3<f32>(0.0);
@@ -1425,7 +1428,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     emissive_in *= stochastic_texel(emissive_tex, emissive_uv, dpdxFine(emissive_uv), dpdyFine(emissive_uv), 4u).rgb;
   }
   color += surface_emissive(hook, params, emissive_in);
-  color += window_glow(in.look, in.uv, alpha, dpx, dpy);
+  color += glow.rgb;
   if (EFFECTS && fx.decal_info.x > 0.5) { color += decal_emissive; }
   if (EFFECTS && material.rim.w > 0.0) { color += dissolve.rgb; }
   if (EFFECTS && material.toon.y > 0.0) {

@@ -143,17 +143,26 @@ fn look_flash(c: vec3<f32>, look: vec4<u32>) -> vec3<f32> {
   return mix(c, look_rgb(look.z), flash);
 }
 
-// What a window pane gives off with a light on in the room behind it. The
+// The luminance of a room with its lamps on, 50 cd/m², in the scene's units
+// (fullscreen.wgsl CANDELAS_PER_UNIT).
+const LAMPLIT: f32 = 0.00175;
+
+// What a window pane gives off with a light on in the room behind it, and in w
+// what is left beside it of the light the glass itself throws back. The pane is
+// as bright on the screen at any exposure, far dimmer by night than the meter
+// would show a lamp: what the moon and the street put on the glass is dimmed
+// alike, or it would lie over the lamplight as a pale veil. The
 // instance's lit rooms are the low bits of `look.z` while it does not flash
 // (instances.rs `fx_bits`); none but panes have any. Its uv is twice its room's number and twice a
 // number of its own, plus 0 to 1 across it and up it. Curtains hang at its
 // sides, or are drawn; the lamp is high in the room. `dpx` and `dpy`: the
 // pixel on it (m), a pane being about a metre wide.
-fn window_glow(look: vec4<u32>, uv: vec2<f32>, alpha: f32, dpx: vec3<f32>, dpy: vec3<f32>) -> vec3<f32> {
+fn window_glow(look: vec4<u32>, uv: vec2<f32>, alpha: f32, dpx: vec3<f32>, dpy: vec3<f32>) -> vec4<f32> {
+  let dark = vec4<f32>(0.0, 0.0, 0.0, 1.0);
   let rooms = look.z & 0xffffffu;
-  if (rooms == 0u || look_flash_amount(look) > 0.0) { return vec3<f32>(0.0); }
+  if (rooms == 0u || look_flash_amount(look) > 0.0 || all(frame.window_light.rgb <= vec3<f32>(0.0))) { return dark; }
   let cell = floor(uv * 0.5 + 0.25);
-  if ((rooms & (1u << (u32(max(cell.x, 0.0)) % 24u))) == 0u) { return vec3<f32>(0.0); }
+  if ((rooms & (1u << (u32(max(cell.x, 0.0)) % 24u))) == 0u) { return dark; }
   let at = saturate(uv - 2.0 * cell);
   // (Alike in a room; of the pane alone.)
   let own = fract(cell.x * vec2<f32>(0.618, 0.755) + 0.37);
@@ -171,7 +180,8 @@ fn window_glow(look: vec4<u32>, uv: vec2<f32>, alpha: f32, dpx: vec3<f32>, dpy: 
   let warm = mix(vec3<f32>(1.0, 0.86, 0.72), vec3<f32>(1.0, 1.06, 1.2), own.x);
   let lit = frame.window_light.rgb * warm * mix(vec3<f32>(lamp), vec3<f32>(1.0, 0.8, 0.6) * through, cloth);
   // The blend takes the pane's cover off again.
-  return lit * unmetered(0.0) / max(alpha, 0.05);
+  let shown = unmetered(0.0);
+  return vec4<f32>(lit * shown / max(alpha, 0.05), min(shown / LAMPLIT, 1.0));
 }
 
 // The metres in a unit of an instance's space, by its first column, in steps

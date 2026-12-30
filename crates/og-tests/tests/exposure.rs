@@ -205,6 +205,55 @@ fn an_effects_light_shows_in_the_dark_and_does_not_burn() {
     assert!((darker - night[1]).abs() < 12.0, "{seen}");
 }
 
+/// A window with a light on by night: the glass throws back too little of the
+/// moon beside a lamp to be seen, so a white pane is as deep a colour as a
+/// black one. By day it throws back the sun's.
+#[test]
+#[ignore = "requires GPU"]
+fn moonlight_does_not_pale_a_lit_window() {
+    let panes = |brightness: f32, light: Vec3| {
+        let mut s = scene(brightness);
+        s.frame.camera.exposure = Exposure::Auto {
+            compensation: 0.0,
+            min_ev: -30.0,
+            max_ev: 30.0,
+            adapt_speed_up: 0.0,
+            adapt_speed_down: 0.0,
+        };
+        s.lighting.light.direction_to_light = Vec3::new(0.0, 0.3, 1.0);
+        s.atmosphere.window_light = light;
+        let mesh = s.add_mesh(og_render::shapes::plane_xy(0.8, 0.8));
+        for (x, color) in [(-1.0, 0.8), (1.0, 0.0)] {
+            let glass = s.add_standard_material(StandardMaterial {
+                color: Vec3::splat(color),
+                opacity: 0.9,
+                transparent: 1,
+                ..Default::default()
+            });
+            s.add_instance(mesh, glass, Mat4::from_translation(Vec3::new(x, 2.4, 6.7)));
+            s.objects.instances.last_mut().unwrap().fx.lit = 1;
+        }
+        let mut r = renderer();
+        for tick in 0..8 {
+            s.frame.tick = tick;
+            s.frame.tick_rate = 60.0;
+            r.render(&s, &RenderTarget::Offscreen).expect("render");
+        }
+        let img = r.read_offscreen().expect("capture");
+        [52, 108].map(|x| f32::from(img.pixels[(45 * 160 + x) * 4 + 2]))
+    };
+    let amber = Vec3::new(1.4, 0.7, 0.2);
+    let night = panes(1e-5, amber);
+    let unlit = panes(1e-5, Vec3::ZERO);
+    let day = panes(4.0, amber);
+    let seen = format!(
+        "blue of the white pane and the black one: {night:?} lit at night, {unlit:?} dark, {day:?} by day"
+    );
+    assert!((night[0] - night[1]).abs() < 8.0, "{seen}");
+    assert!(unlit[0] > unlit[1] + 40.0, "{seen}");
+    assert!(day[0] > day[1] + 40.0, "{seen}");
+}
+
 /// A capture shows an effect's light as play has settled on it, and the same
 /// each time: what the effect is scaled by and what the meter makes of it
 /// depend on each other, so a capture's frames meter until they agree.
