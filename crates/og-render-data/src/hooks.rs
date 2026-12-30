@@ -261,6 +261,13 @@ var<private> hook_custom1: vec4<f32>;
 var<private> hook_custom2: vec4<f32>;
 // How far behind an effect's fragment the scene stands, set as the above.
 var<private> hook_gap: f32 = 1e6;
+// A pixel's width at the fragment, in the uv and in the local axes (metres):
+// 0 where no hook's colour is seen. Taken before a hook runs, which may not
+// take a derivative itself inside a branch.
+var<private> hook_pixel: vec2<f32>;
+fn hook_measure(uv_dx: vec2<f32>, uv_dy: vec2<f32>, dx: vec3<f32>, dy: vec3<f32>) {
+  hook_pixel = sqrt(vec2<f32>(abs(uv_dx.x * uv_dy.y - uv_dx.y * uv_dy.x), length(cross(dx, dy))));
+}
 fn effect_life() -> f32 { return hook_effect.x; }
 // Metres along the view from the fragment to the opaque scene behind it (a
 // shield's glow where it meets the ground): 1e6 in a lit material, in 2D and
@@ -270,6 +277,39 @@ fn effect_random() -> f32 { return hook_effect.y; }
 fn effect_custom1() -> vec4<f32> { return hook_custom1; }
 fn effect_custom2() -> vec4<f32> { return hook_custom2; }
 ";
+
+/// What a hook draws lines and patches with, beside the shape functions.
+const INK: [(&str, &str); 3] = [
+    (
+        "ink",
+        "// 1 inside an outline `d` away, 0 outside, over a pixel `pixel` wide between.
+fn ink(d: f32, pixel: f32) -> f32 { return clamp(0.5 - d / max(pixel, 1e-9), 0.0, 1.0); }\n",
+    ),
+    (
+        "uv_pixel",
+        "fn uv_pixel() -> f32 { return hook_pixel.x; }\n",
+    ),
+    (
+        "local_pixel",
+        "fn local_pixel() -> f32 { return hook_pixel.y; }\n",
+    ),
+];
+
+/// Whether `code` calls a function of shapes.wgsl it does not define.
+fn calls_shapes(code: &str) -> bool {
+    wgsl!("shapes.wgsl")
+        .lines()
+        .filter_map(|l| l.strip_prefix("fn ")?.split_once('('))
+        .any(|(name, _)| calls(code, name) && !defines(code, name))
+}
+
+/// Whether `code` has a call of `name`, or its definition.
+fn calls(code: &str, name: &str) -> bool {
+    code.match_indices(name).any(|(at, _)| {
+        !code[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+            && code[at + name.len()..].trim_start().starts_with('(')
+    })
+}
 
 const DEFAULT_HOOKS: [&str; 8] = [
     "fn vertex_offset(h: Hook, p: Params) -> vec3<f32> { return vec3<f32>(0.0); }\n",
@@ -329,7 +369,7 @@ pub fn hook_functions_from(
     if code.contains("hook_interior") && !defines(code, "hook_interior") {
         s.push_str(wgsl!("interior.wgsl"));
     }
-    if defines(code, "medium_at") || defines(code, "shape_at") {
+    if defines(code, "medium_at") || defines(code, "shape_at") || calls_shapes(code) {
         // An effect marches it through a function that asks for noise at
         // every step, and the noise worked out is most of such a function.
         s.push_str(if current == "effect.params" {
@@ -379,6 +419,11 @@ pub fn hook_functions_from(
             s.push_str(&format!(
                 "fn {name}(uv: vec2<f32>) -> vec4<f32> {{ return {sample}; }}\n"
             ));
+        }
+    }
+    for (name, wgsl) in INK {
+        if calls(code, name) && !defines(code, name) {
+            s.push_str(wgsl);
         }
     }
     s.push_str("struct Params {\n");

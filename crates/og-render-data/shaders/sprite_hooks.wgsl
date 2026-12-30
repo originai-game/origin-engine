@@ -57,6 +57,8 @@ fn fragment_hook(in: SpriteOut) -> Hook {
 // The sprite's colour through surface_color. A drop shadow keeps its
 // black and takes only the alpha (a dissolve cuts the shadow too).
 fn hooked_color(in: SpriteOut) -> vec4<f32> {
+  let local = vec3<f32>(in.corner, 0.0);
+  hook_measure(dpdxFine(in.uv), dpdyFine(in.uv), dpdxFine(local), dpdyFine(local));
   let c = surface_color(fragment_hook(in), shader_params(), sprite_color(in));
   if (in.shadow > 0.5) { return vec4<f32>(0.0, 0.0, 0.0, c.a); }
   return c;

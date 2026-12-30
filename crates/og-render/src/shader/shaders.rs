@@ -72,6 +72,16 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
         }",
     );
     add("pbr interior", crate::lit_source_with(&interior, false));
+    let ink = crate::hooks::hooks_section(
+        &[],
+        "fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> {
+            let brow = sd_bezier2(h.uv, vec2<f32>(0.2), vec2<f32>(0.5, 0.0), vec2<f32>(0.8, 0.2));
+            let eye = sd_ellipse2(h.local.xy, vec2<f32>(0.1, 0.2));
+            return mix(c, vec4<f32>(0.0), max(ink(brow - 0.02, uv_pixel()), ink(eye, local_pixel())));
+        }",
+    );
+    add("pbr ink", crate::lit_source_with(&ink, false));
+    add("physical ink", crate::physical_source(&ink));
     // With two planar reflections (RenderDesc::planar_reflections) the lit
     // module reads the effect group's planar reflection.
     for (planars, planar) in planar_variants() {
