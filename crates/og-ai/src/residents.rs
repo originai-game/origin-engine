@@ -9,6 +9,7 @@
 //! the last seat, the first has it. Who walks them there is not here:
 //! a step says where each wants to be ([`Person::goal`]).
 
+use crate::traffic::drive::REACHED;
 use og_core::glam::{Vec2, Vec3};
 use og_core::hash::StableHasher;
 use og_core::math::{atan2, cos, sin};
@@ -22,7 +23,7 @@ const SOAKED: f32 = 1.2;
 /// Seconds one keeps away once out of danger.
 const SHAKEN: f32 = 20.0;
 /// How near its place one has arrived, and how near two talk.
-const THERE: f32 = 0.45;
+pub const THERE: f32 = 0.45;
 const EARSHOT: f32 = 2.5;
 /// How near two are who are in each other's way.
 const REACH: f32 = 1.5;
@@ -175,6 +176,9 @@ pub struct Person {
     pub attending: Option<Vec3>,
     /// Whether they stand before a shut door on their way.
     pub barred: bool,
+    /// The place they have walked to, as near as the floor goes: a spot may
+    /// lie a little beside it.
+    pub reached: Option<Vec3>,
     pub position: Vec3,
     /// The entry of the timetable they follow ([`NONE`]: none yet).
     pub entry: u32,
@@ -192,6 +196,8 @@ pub struct Person {
     /// The spot they gave up on for want of a way in ([`NONE`]: none), until
     /// they set out anew.
     pub refused: u32,
+    /// Where they go first, round something on the way ([`crate::traffic`]).
+    pub via: Option<Vec3>,
     /// Where they want to be, and which way to face once there or attending.
     pub goal: Option<Vec3>,
     pub face: Option<f32>,
@@ -233,6 +239,7 @@ impl Person {
             sent: NONE,
             attending: None,
             barred: false,
+            reached: None,
             position,
             entry: NONE,
             why: Why::Routine,
@@ -243,6 +250,7 @@ impl Person {
             until: 0,
             waited: 0,
             refused: NONE,
+            via: None,
             goal: None,
             face: None,
             hurry: 1.0,
@@ -588,9 +596,10 @@ pub fn step(town: &Town, people: &mut [Person], dangers: &[Danger], now: &Now) {
             p.doing = Doing::Attending;
             continue;
         }
-        let there = p
-            .goal
-            .is_some_and(|g| flat(g).distance(flat(p.position)) < THERE);
+        let there = p.goal.is_some_and(|g| {
+            let got = p.reached.is_some_and(|r| flat(r).distance(flat(g)) < 0.01);
+            got || flat(g).distance(flat(p.position)) < THERE
+        });
         p.doing = match (stand, there) {
             (Some((_, yaw)), true) => {
                 p.face = Some(yaw);
@@ -603,6 +612,8 @@ pub fn step(town: &Town, people: &mut [Person], dangers: &[Danger], now: &Now) {
             _ if p.goal.is_some() => Doing::Going,
             _ => Doing::Idle,
         };
+        let near = |v: Vec3| flat(v).distance(flat(p.position)) < REACHED;
+        p.via = p.via.filter(|v| p.doing == Doing::Going && !near(*v));
     }
     exchange(people);
     talk(town, people, now);
@@ -1017,6 +1028,27 @@ mod tests {
         assert_eq!(wait(&mut people, 9.5, 1.0, false), 16);
         people[0].sent = NONE;
         assert_eq!(wait(&mut people, 15.0, 1.0, false), work);
+    }
+
+    /// A place beside the floor is reached where the floor ends, and only
+    /// by who walked to that one.
+    #[test]
+    fn a_place_beside_the_floor_is_reached_from_its_edge() {
+        let town = town();
+        let mut people = settle(&town, 1, 3, &at(4.0, 0));
+        step(&town, &mut people, &[], &at(9.5, 1));
+        let goal = people[0].goal.unwrap();
+        people[0].position = goal + Vec3::new(0.0, 0.0, 0.6);
+        for (reached, doing) in [
+            (None, Doing::Going),
+            (Some(goal + Vec3::X), Doing::Going),
+            (Some(goal), Doing::There),
+            (None, Doing::Going),
+        ] {
+            people[0].reached = reached;
+            step(&town, &mut people, &[], &at(9.5, 2));
+            assert_eq!(people[0].doing, doing, "{reached:?}");
+        }
     }
 
     #[test]

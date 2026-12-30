@@ -2,6 +2,8 @@
 //! (the intelligent driver model), slows for bends, stops for what stands or
 //! walks in its way, and waits at a junction until the way across is its
 //! own: first come, first served, and never into one it could not leave.
+//! Who crosses the street waits for the cars too near to stop ([`crossing`]),
+//! and the others stop for them.
 //!
 //! A [`Car`] is all a car's state, and a step reads nothing else but the
 //! lanes and what is in the way, so a world that keeps its cars keeps its
@@ -34,6 +36,23 @@ const FORK: f32 = 7.0;
 /// expects what walks to have got.
 const BESIDE: f32 = 0.35;
 const FORESEE: f32 = 1.2;
+/// Who crosses looks this far short of the first lane, and no farther over
+/// the street than this. Less than an island between two lanes is none.
+const KERB: f32 = 0.6;
+const ACROSS: f32 = 14.0;
+const ISLAND: f32 = 1.0;
+/// Half the width of a lane that a car sweeps, and the seconds they want to
+/// be over before one is there.
+const SWEEP: f32 = 1.3;
+const SPARE: f32 = 0.5;
+/// A car slower than this stands, for one on foot.
+const STANDS: f32 = 0.3;
+/// They walk round one in their way that is slower than they are.
+const CRAWLS: f32 = 1.3;
+/// How far off its corners they walk round it, and how near a corner is
+/// reached.
+const ROUND: f32 = 0.25;
+pub const REACHED: f32 = 0.3;
 
 /// Why a car is not at its speed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -87,6 +106,253 @@ pub struct Obstacle {
     pub position: Vec3,
     pub velocity: Vec3,
     pub radius: f32,
+    /// The rest of its way over the street, for one who crosses it
+    /// ([`crossing`]); zero: as far as it gets in a moment.
+    pub over: Vec3,
+    /// It stands and waits to go on: a car that cannot stop well before its
+    /// way only keeps off where it stands.
+    pub asks: bool,
+}
+
+/// How far apart a car looks along its path.
+const LOOK: f32 = 0.8;
+
+impl Obstacle {
+    /// Where it gets to from where it is.
+    fn gone(&self) -> Vec2 {
+        if self.over == Vec3::ZERO {
+            flat(self.velocity) * FORESEE
+        } else {
+            flat(self.over)
+        }
+    }
+
+    /// Whether a car `width` wide with its nose at `p` on its path, going
+    /// `way`, comes within `air` of it or of where it gets to by `gone`.
+    fn meets(&self, p: Vec2, way: Vec2, width: f32, gone: Vec2, air: f32) -> bool {
+        let d = flat(self.position) - p;
+        let t = (-d.dot(gone) / gone.length_squared().max(1e-6)).clamp(0.0, 1.0);
+        let d = d + gone * t;
+        d.dot(way).abs() < LOOK / 2.0 + self.radius
+            && d.perp_dot(way).abs() < width / 2.0 + air + self.radius
+    }
+
+    /// How far before `car`'s nose its way begins to be in the car's,
+    /// within `reach`.
+    fn before(&self, net: &Network, car: &Car, reach: f32) -> Option<f32> {
+        let mut gap = 0.0;
+        while gap < reach {
+            let (p, way) = net.along(car, car.at + car.length / 2.0 + gap);
+            let way = flat(way).normalize_or_zero();
+            if self.meets(flat(p), way, car.width, self.gone(), BESIDE) {
+                return Some(gap);
+            }
+            gap += LOOK;
+        }
+        None
+    }
+}
+
+/// Someone on foot who minds the traffic.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Walker {
+    pub position: Vec3,
+    /// To where they turn next.
+    pub way: Vec3,
+    pub speed: f32,
+    pub radius: f32,
+}
+
+/// What someone about to cross does this tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Crossing {
+    /// [`Obstacle::over`].
+    pub over: Vec3,
+    /// They stand still.
+    pub waits: bool,
+    /// Where to go first, round a car that stands in the way.
+    pub round: Option<Vec3>,
+}
+
+/// How far a car at `v` goes before it stands, braking as it likes to, and
+/// the room it leaves.
+fn halt(v: f32) -> f32 {
+    v * v / (2.0 * BRAKE) + STAND * (v / 3.0).min(1.0) + 0.3
+}
+
+/// The part of the way from `from` along `dir` that lies on lanes, from the
+/// first lane to the last without an island between: where it begins (below
+/// 0: behind) and ends. None when they are not at its kerb yet.
+fn roadway(net: &Network, who: &Walker, dir: Vec2, long: f32) -> Option<(f32, f32)> {
+    let from = flat(who.position);
+    let mut parts: Vec<(f32, f32)> = Vec::new();
+    // Most are nowhere near a kerb: the lanes one could begin at come first.
+    let slantest = 0.3;
+    let first = (KERB + (SWEEP + who.radius) / slantest).min(long);
+    for reach in [first, long] {
+        parts.clear();
+        for lane in &net.lanes {
+            let (middle, round) = lane.line.round;
+            if middle.distance(from) > round + reach {
+                continue;
+            }
+            for ab in lane.line.points.windows(2) {
+                let (a, d) = (flat(ab[0]), flat(ab[1]) - flat(ab[0]));
+                let slant = dir.perp_dot(d);
+                if slant.abs() < slantest * d.length() || d == Vec2::ZERO {
+                    continue;
+                }
+                let t = (a - from).perp_dot(d) / slant;
+                let u = (a - from).perp_dot(dir) / slant;
+                let half = (SWEEP + who.radius) * d.length() / slant.abs();
+                let level = ab[0].y + (ab[1].y - ab[0].y) * u - who.position.y;
+                if (0.0..=1.0).contains(&u) && t + half > 0.0 && t < long && level.abs() < 2.5 {
+                    parts.push((t - half, t + half));
+                }
+            }
+        }
+        if parts.iter().all(|p| p.0 > KERB) {
+            return None;
+        }
+    }
+    parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    parts.into_iter().reduce(|all, next| {
+        if next.0 < all.1 + ISLAND {
+            (all.0, all.1.max(next.1))
+        } else {
+            all
+        }
+    })
+}
+
+/// A standing car, as one on foot walks round it: its middle, the way it
+/// faces, and half its length and width with their own radius.
+struct Standing {
+    middle: Vec2,
+    ahead: Vec2,
+    half: Vec2,
+}
+
+impl Standing {
+    /// Along the car and across it, from its middle.
+    fn seen(&self, p: Vec2) -> Vec2 {
+        let d = p - self.middle;
+        Vec2::new(d.dot(self.ahead), self.ahead.perp_dot(d))
+    }
+
+    /// Whether the straight way from `a` to `b`, both as [`Standing::seen`],
+    /// misses it.
+    fn misses(&self, a: Vec2, b: Vec2) -> bool {
+        let (mut from, mut to) = (0.0f32, 1.0f32);
+        for i in 0..2 {
+            let (d, half) = (b[i] - a[i], self.half[i]);
+            if d.abs() < 1e-6 {
+                if a[i].abs() >= half {
+                    return true;
+                }
+                continue;
+            }
+            let (s, t) = ((-half - a[i]) / d, (half - a[i]) / d);
+            from = from.max(s.min(t));
+            to = to.min(s.max(t));
+        }
+        from >= to
+    }
+
+    /// The first corner to walk to on the shortest way round from `from` to
+    /// `to`.
+    fn round(&self, from: Vec2, to: Vec2) -> Option<Vec2> {
+        let (from, to) = (self.seen(from), self.seen(to));
+        let out = self.half + Vec2::splat(ROUND);
+        let corners = [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)]
+            .map(|(x, y)| out * Vec2::new(x, y));
+        let mut best: Option<(f32, Vec2)> = None;
+        for c in corners {
+            // One they stand at they have reached.
+            if from.distance(c) < REACHED || !self.misses(from, c) {
+                continue;
+            }
+            let on = if self.misses(c, to) {
+                c.distance(to)
+            } else {
+                (corners.iter())
+                    .filter(|e| self.misses(c, **e) && self.misses(**e, to))
+                    .map(|e| c.distance(*e) + e.distance(to))
+                    .fold(f32::INFINITY, f32::min)
+            };
+            let long = from.distance(c) + on;
+            if long.is_finite() && best.is_none_or(|b| long < b.0) {
+                best = Some((long, c));
+            }
+        }
+        best.map(|(_, c)| self.middle + self.ahead * c.x + self.ahead.perp() * c.y)
+    }
+}
+
+/// Whether `who` is crossing a street or about to, and whether they had
+/// better stand: before the first lane while a car comes that is too near
+/// to stop, and anywhere before the side of one that moves. One that stands
+/// they walk round.
+pub fn crossing(net: &Network, cars: &[Car], who: &Walker) -> Option<Crossing> {
+    let (from, way) = (flat(who.position), flat(who.way));
+    let long = way.length().min(ACROSS);
+    if long < 0.05 {
+        return None;
+    }
+    let dir = way.normalize();
+    let (begins, ends) = roadway(net, who, dir, long)?;
+    let kerb = begins > 0.0;
+    let ends = ends.min(long);
+    let (mut waits, mut round) = (false, None);
+    let over = dir * ends;
+    let over = Vec3::new(over.x, 0.0, over.y);
+    let walks = Obstacle {
+        position: who.position,
+        velocity: Vec3::ZERO,
+        radius: who.radius,
+        over,
+        asks: false,
+    };
+    for car in cars {
+        let (nose, halts) = (car.length / 2.0, halt(car.speed));
+        let (middle, ahead) = net.along(car, car.at);
+        let far = flat(middle).distance(from);
+        if far > ends + nose + halts + 2.0 || (middle.y - who.position.y).abs() > 2.5 {
+            continue;
+        }
+        // It is in the way itself: of all of it from the kerb, of the next
+        // step on the street.
+        let ahead = flat(ahead).normalize_or_zero();
+        let within = |t: f32| {
+            let d = from + dir * t - flat(middle);
+            d.dot(ahead).abs() < nose + who.radius
+                && d.perp_dot(ahead).abs() < car.width / 2.0 + who.radius + 0.1
+        };
+        let steps = (if kerb { ends } else { KERB.min(long) } / 0.3).ceil() as u32;
+        if !within(0.0) && (1..=steps).any(|n| within(n as f32 * 0.3)) {
+            waits = true;
+            if car.speed < CRAWLS && round.is_none() {
+                let car = Standing {
+                    middle: flat(middle),
+                    ahead,
+                    half: Vec2::new(nose + who.radius, car.width / 2.0 + who.radius + 0.1),
+                };
+                round = car.round(from, from + way);
+            }
+        }
+        // It comes, too near to stop and too soon. One that stands lets them
+        // pass before it.
+        if kerb
+            && car.speed > STANDS
+            && let Some(gap) = walks.before(net, car, halts)
+        {
+            let at = flat(net.along(car, car.at + nose + gap).0) - from;
+            let clear = at.dot(dir) + car.width / 2.0 + who.radius + BESIDE;
+            waits |= gap / car.speed < clear / who.speed.max(0.1) + SPARE;
+        }
+    }
+    let round = round.map(|p| Vec3::new(p.x, who.position.y, p.y));
+    Some(Crossing { over, waits, round })
 }
 
 fn flat(p: Vec3) -> Vec2 {
@@ -244,6 +510,8 @@ struct Scene<'a> {
     /// The obstacles by the square they stand in.
     squares: Vec<((i32, i32), u32)>,
     obstacles: &'a [Obstacle],
+    /// How far from where it stands any of them gets, at most.
+    across: f32,
 }
 
 const SQUARE: f32 = 24.0;
@@ -294,8 +562,8 @@ impl Scene<'_> {
         let nose = car.length / 2.0;
         let (middle, _) = self.net.along(car, car.at);
         let (lo, hi) = (
-            square(flat(middle) - Vec2::splat(reach)),
-            square(flat(middle) + Vec2::splat(reach)),
+            square(flat(middle) - Vec2::splat(reach + self.across)),
+            square(flat(middle) + Vec2::splat(reach + self.across)),
         );
         let mut near: Vec<&Obstacle> = Vec::new();
         for x in lo.0..=hi.0 {
@@ -311,38 +579,48 @@ impl Scene<'_> {
         let near: Vec<&Obstacle> = (near.into_iter())
             .filter(|o| {
                 let d = o.position - middle;
-                d.y.abs() < 2.5 && flat(d).length() < reach + o.radius
+                d.y.abs() < 2.5 && flat(d).length() < reach + o.radius + flat(o.over).length()
             })
             .collect();
         if near.is_empty() {
             return None;
         }
-        // Along the car's path in steps of its own half width.
-        let step = 0.8;
+        // Who asks to go on is let, or is where they stand and no more.
+        let halts = halt(car.speed);
+        // With how far along the path nothing of it can be met yet.
+        let mut near: Vec<(&Obstacle, Vec2, f32, f32)> = (near.into_iter())
+            .map(|o| {
+                if o.asks && o.before(self.net, car, halts).is_some() {
+                    (o, Vec2::ZERO, 0.0, 0.0)
+                } else {
+                    (o, o.gone(), BESIDE, 0.0)
+                }
+            })
+            .collect();
         let mut s = nose;
         while s < reach {
             let (p, way) = self.net.along(car, car.at + s);
             let (p, way) = (flat(p), flat(way).normalize_or_zero());
             let mut met: Option<f32> = None;
-            for o in &near {
-                let beside = car.width / 2.0 + BESIDE + o.radius;
-                let velocity = flat(o.velocity);
-                let gone = velocity * FORESEE;
-                let d = flat(o.position) - p;
-                // Where it is and where it walks to, a capsule.
-                let t = (-d.dot(gone) / gone.length_squared().max(1e-6)).clamp(0.0, 1.0);
-                let d = d + gone * t;
-                if d.dot(way).abs() < step / 2.0 + o.radius
-                    && (d - way * d.dot(way)).length() < beside
-                {
-                    let v = velocity.dot(way);
+            for (o, gone, air, clear) in &mut near {
+                if s < *clear {
+                    continue;
+                }
+                // The path gets no nearer than it goes on, with a metre for
+                // where two lanes join.
+                let room = gone.length() + 2.0 * o.radius + car.width / 2.0 + *air + LOOK + 1.0;
+                let far = flat(o.position).distance(p) - room;
+                if far > 0.0 {
+                    *clear = s + far;
+                } else if o.meets(p, way, car.width, *gone, *air) {
+                    let v = flat(o.velocity).dot(way);
                     met = Some(met.map_or(v, |m| m.min(v)));
                 }
             }
             if let Some(v) = met {
-                return Some((s - nose - step / 2.0, v.max(0.0)));
+                return Some((s - nose - LOOK / 2.0, v.max(0.0)));
             }
-            s += step;
+            s += LOOK;
         }
         None
     }
@@ -412,6 +690,9 @@ pub fn step(
         on,
         squares,
         obstacles,
+        across: (obstacles.iter())
+            .map(|o| o.radius + flat(o.over).length())
+            .fold(0.0, f32::max),
     };
 
     // Whose the junctions are.
@@ -681,6 +962,8 @@ mod tests {
             position: at,
             velocity: Vec3::ZERO,
             radius: 0.35,
+            over: Vec3::ZERO,
+            asks: false,
         };
         run(&net, &mut one, &[person], 900);
         let gap = 45.0 - one[0].at - 2.2 - 0.35;
@@ -706,6 +989,123 @@ mod tests {
         };
         run(&net, &mut one, &[into], 120);
         assert!(one[0].speed < 0.05, "{one:?}");
+    }
+
+    /// Someone who crosses the street of lane 0 from `off` metres beside it,
+    /// whenever the traffic lets them: how long they stood in one go, how
+    /// long they took, and the least air between them and a car. `others`
+    /// are in the street besides.
+    fn cross(
+        net: &Network,
+        cars: &mut [Car],
+        at: f32,
+        off: f32,
+        others: &[Obstacle],
+    ) -> (f32, f32, f32) {
+        let (middle, way) = net.lanes[0].line.sample(at);
+        let side = Vec3::new(-way.z, 0.0, way.x);
+        let mut p = middle + side * off;
+        let to = middle - side * off * 2.0;
+        let (mut stood, mut most, mut near) = (0.0f32, 0.0f32, f32::INFINITY);
+        let mut via: Option<Vec3> = None;
+        for tick in 0..60 * 60 {
+            let who = Walker {
+                position: p,
+                way: via.unwrap_or(to) - p,
+                speed: 1.35,
+                radius: 0.3,
+            };
+            if (to - p).length() < 0.1 {
+                return (most, tick as f32 / 60.0, near);
+            }
+            let c = crossing(net, cars, &who);
+            let round = c.and_then(|c| c.round);
+            via = (round.or(via)).filter(|v| v.distance(p) > REACHED);
+            let waits = c.is_some_and(|c| c.waits);
+            let velocity = if waits {
+                Vec3::ZERO
+            } else {
+                who.way.normalize() * 1.35
+            };
+            stood = if waits && round.is_none() {
+                stood + 1.0 / 60.0
+            } else {
+                0.0
+            };
+            most = most.max(stood);
+            p += velocity / 60.0;
+            let person = Obstacle {
+                position: p,
+                velocity,
+                radius: 0.3,
+                over: c.map_or(Vec3::ZERO, |c| c.over),
+                asks: waits,
+            };
+            run(net, cars, &[&[person], others].concat(), 1);
+            for c in cars.iter() {
+                let (m, way) = net.along(c, c.at);
+                let (d, way) = (flat(p) - flat(m), flat(way).normalize());
+                let out = Vec2::new(
+                    d.dot(way).abs() - c.length / 2.0,
+                    d.perp_dot(way).abs() - c.width / 2.0,
+                );
+                near = near.min(out.max(Vec2::ZERO).length());
+            }
+        }
+        panic!("never over: at {p}, stood {stood} s, {cars:?}");
+    }
+
+    #[test]
+    fn who_crosses_is_let_over_within_four_seconds_and_never_run_into() {
+        let net = town(2);
+        // One alone at every distance: past, too near to stop, far enough.
+        for back in 0..60 {
+            let at = 60.0 - back as f32;
+            let mut one = [Car {
+                speed: 10.0,
+                ..car(1, (0, at))
+            }];
+            let (stood, took, near) = cross(&net, &mut one, 60.0, 5.0, &[]);
+            assert!(stood < 4.0 && near > 0.2, "{back} m: {stood} s, {near} m");
+            assert!(took < 20.0, "{back} m: {took} s");
+        }
+        // A file of them, one behind the other.
+        let mut file: Vec<Car> = (0..5)
+            .map(|i| Car {
+                speed: 9.0,
+                ..car(i, (0, 58.0 - 13.0 * i as f32))
+            })
+            .collect();
+        let (stood, _, near) = cross(&net, &mut file, 60.0, 5.0, &[]);
+        assert!(stood < 4.0 && near > 0.2, "a file: {stood} s, {near} m");
+        // Two that stand in the way for good, for something before them.
+        let held = |c: &Car| {
+            let (p, way) = net.along(c, c.at + c.length / 2.0 + 1.0);
+            Obstacle {
+                position: p + way * 0.3,
+                velocity: Vec3::ZERO,
+                radius: 0.35,
+                over: Vec3::ZERO,
+                asks: false,
+            }
+        };
+        for back in 0..10 {
+            let at = 62.5 - 0.5 * back as f32;
+            let mut two = [car(1, (0, at)), car(2, (0, at - 6.5))];
+            let before = held(&two[0]);
+            let (stood, took, near) = cross(&net, &mut two, 60.0, 5.0, &[before]);
+            assert!(stood < 1.0 && near > 0.2, "{at}: {stood} s, {near} m");
+            assert!(took < 20.0 && two[0].at < at + 1.0, "{at}: {took} s");
+        }
+        // On the pavement, along the street, nobody minds them.
+        let (p, way) = net.lanes[0].line.sample(40.0);
+        let beside = Walker {
+            position: p + Vec3::new(-way.z, 0.0, way.x) * 3.2,
+            way: way * 30.0,
+            speed: 1.35,
+            radius: 0.3,
+        };
+        assert_eq!(crossing(&net, &file, &beside), None);
     }
 
     #[test]

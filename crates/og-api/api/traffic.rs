@@ -69,7 +69,7 @@ pub enum DriverState {
 #[og::column(array = Uint32Array, stride = 1, value = DriverState)]
 pub struct DriverState;
 
-/// Drives its entity along og.traffic.roads: a car, a bus, a cart, its +Z forward. It starts on the lane nearest where the entity stands, going the way it faces, and wanders the town, or goes to `destination`. It keeps its distance behind the car ahead, takes bends slower, crosses a junction in the order cars came to it, and stops for every og.NavAgent, og.CharacterController and og.Vehicle in its way. Moving its og.Transform elsewhere sets it down there.
+/// Drives its entity along og.traffic.roads: a car, a bus, a cart, its +Z forward. It starts on the lane nearest where the entity stands, going the way it faces, and wanders the town, or goes to `destination`. It keeps its distance behind the car ahead, takes bends slower, crosses a junction in the order cars came to it, and stops for every og.NavAgent, og.CharacterController and og.Vehicle in its way. An og.Resident looks before crossing its street: they wait at the kerb while it is too near to stop, and it stops for them when it is not. Moving its og.Transform elsewhere sets it down there.
 /// Without a body it moves its og.Transform. With an og.RigidBody it carries the body along, and with an og.Vehicle on it too, near a player (`solidWithin`), it drives that car by its pedals and wheel: a car that can be hit, pushed and blocked close by, and costs next to nothing far away, the same car throughout (og.physics.vehicleWheels turns its wheels either way).
 #[doc = r#"```ts
 import { og, type Entity, type World } from "@origingame/engine";
