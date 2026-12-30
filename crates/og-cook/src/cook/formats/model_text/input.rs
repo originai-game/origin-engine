@@ -194,8 +194,52 @@ impl Prepared {
     }
 
     /// The model as a glTF binary within `budget` triangles (0: as written),
-    /// a plant's crown drawn as `canopy`.
+    /// a plant's crown drawn as `canopy`. One with an `sdfGeometry`, whose
+    /// function takes seconds to minutes to mesh and paint, is made once and
+    /// then read from `cache`.
     pub fn glb(
+        &self,
+        budget: u32,
+        canopy: og_shape::generators::Canopy,
+        cache: Option<&std::path::Path>,
+    ) -> Result<(Vec<u8>, f64), String> {
+        fn sdf(g: &Geometry) -> bool {
+            match g {
+                Geometry::SdfGeometry(_) => true,
+                Geometry::CsgGeometry(d) => sdf(&d.1.a.geometry) || sdf(&d.1.b.geometry),
+                Geometry::MergeGeometries(d) => d.1.parts.iter().any(|p| sdf(&p.geometry)),
+                _ => false,
+            }
+        }
+        let slow = (self.input.items.iter())
+            .any(|i| matches!(&i.input, input::ItemInput::Part(p) if sdf(&p.geometry)));
+        // Another model's mesh is no part of the key.
+        let store = cache
+            .filter(|_| slow && self.references().is_empty())
+            .map(|p| crate::cook::cache::Store::new(p.to_owned()));
+        let Some(store) = store else {
+            return self.build(budget, canopy);
+        };
+        let of = [budget.to_le_bytes(), (canopy as u32).to_le_bytes()].concat();
+        let mut inputs = vec![self.hash.as_slice(), &of];
+        for (name, bytes) in &self.images {
+            inputs.extend([name.as_bytes(), bytes]);
+        }
+        // The functions it may call are shaders' as well.
+        let areas = [crate::format::Area::Model, crate::format::Area::Shader];
+        let key = crate::cook::cache::key(&areas, "sdf-model", &inputs);
+        if let Some((mut glb, _)) = store.action(&key)
+            && let Some(at) = glb.len().checked_sub(8)
+            && let Ok(detail) = glb.split_off(at).try_into()
+        {
+            return Ok((glb, f64::from_le_bytes(detail)));
+        }
+        let (glb, detail) = self.build(budget, canopy)?;
+        let _ = store.put_action(&key, &[&glb[..], &detail.to_le_bytes()].concat(), &[]);
+        Ok((glb, detail))
+    }
+
+    fn build(
         &self,
         budget: u32,
         canopy: og_shape::generators::Canopy,

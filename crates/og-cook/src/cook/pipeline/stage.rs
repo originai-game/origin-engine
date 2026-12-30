@@ -365,6 +365,7 @@ pub(crate) fn import(
     consumed: &mut BTreeSet<String>,
     texture_cache: Option<&Path>,
     threads: usize,
+    progress: bool,
     rigs: &anim::Rigs,
     bindings: &BTreeMap<String, source_content::Output>,
 ) -> Imported {
@@ -419,6 +420,14 @@ pub(crate) fn import(
         .collect();
     let mut pending: BTreeSet<_> = (0..sources.len()).collect();
     let mut made: Vec<Option<Made>> = (0..sources.len()).map(|_| None).collect();
+    // What is being imported, and since when, for the progress lines.
+    let running = Mutex::new(BTreeMap::<usize, (String, Instant)>::new());
+    let still = || {
+        let running = running.lock().expect("no poisoning");
+        let (name, since) = running.values().min_by_key(|(_, since)| *since)?;
+        let took = since.elapsed().as_secs_f64();
+        Some(format!("importing; longest running: {name} ({took:.0} s)"))
+    };
     while !pending.is_empty() {
         let ready: BTreeSet<_> = pending
             .iter()
@@ -516,8 +525,12 @@ pub(crate) fn import(
             .filter(|(i, _)| ready.contains(i))
             .map(|(i, s)| (i, Mutex::new(s)))
             .collect();
-        for (i, result) in each(&slots, threads, |(i, slot)| {
+        let importing = |(i, slot): &(usize, Mutex<&mut Source>)| {
             let s: &mut Source = &mut slot.lock().expect("no poisoning");
+            running
+                .lock()
+                .expect("no poisoning")
+                .insert(*i, (s.rel.clone(), Instant::now()));
             let result = if s.error.is_some() {
                 None
             } else {
@@ -527,8 +540,11 @@ pub(crate) fn import(
                 files.collect(model);
             }
             s.hash = source_hash(s);
+            running.lock().expect("no poisoning").remove(i);
             (*i, result)
-        }) {
+        };
+        let results = output::telling(progress, still, || each(&slots, threads, importing));
+        for (i, result) in results {
             made[i] = result;
         }
         pending.retain(|i| !ready.contains(i));
@@ -805,7 +821,7 @@ fn import_source(
     let mut imported: Option<Imported> = None;
     // Checked declarations write native geometry directly to glTF.
     if let Some(model) = &authored {
-        match model.glb(0, og_shape::generators::Canopy::Leaves) {
+        match model.glb(0, og_shape::generators::Canopy::Leaves, texture_cache) {
             Ok((glb, _)) => s.bytes = glb,
             Err(e) => {
                 s.error = Some(e);
@@ -1088,6 +1104,7 @@ pub(crate) fn contract(
     sources: &mut Vec<Source>,
     known: &BTreeSet<String>,
     options: &CookOptions,
+    texture_cache: Option<&Path>,
     early_errors: &mut Vec<EarlyError>,
 ) -> Result<Contracted, CookError> {
     let assets_dir = project.assets_dir.as_path();
@@ -1285,7 +1302,7 @@ pub(crate) fn contract(
             if model.grows_plant() && c.solid_canopies() {
                 let role = g.role;
                 match model
-                    .glb(0, og_shape::generators::Canopy::Masses)
+                    .glb(0, og_shape::generators::Canopy::Masses, texture_cache)
                     .and_then(|(glb, _)| {
                         Ok((model::load_with(&glb, &|file| model.read(file))?, glb))
                     }) {
@@ -1305,7 +1322,7 @@ pub(crate) fn contract(
             let role = g.role;
             let written = conform::mesh::drawn_triangles(g);
             let rebuilt = model
-                .glb(budget, og_shape::generators::Canopy::Leaves)
+                .glb(budget, og_shape::generators::Canopy::Leaves, texture_cache)
                 .and_then(|(glb, detail)| {
                     if detail >= 1.0 {
                         return Ok(None);
