@@ -4,7 +4,7 @@
 //! far coarser than what it shows.
 
 use super::under::{self, LAYER, Under};
-use super::{Field, Functions, Made, faces, painted, spread};
+use super::{Field, Functions, Made, Program, faces, painted, spread};
 use glam::{DVec2, Vec2, Vec3};
 use og_core::color::linear_to_srgb8;
 use og_shape::generators::{Mesh, creature::Maps};
@@ -20,7 +20,7 @@ const AT_ONCE: usize = 1 << 18;
 
 pub(super) fn paint(
     functions: &Functions,
-    under: &Under,
+    under: &[Under],
     points: Vec<Vec3>,
     triangles: Vec<[u32; 3]>,
     side: u32,
@@ -147,18 +147,18 @@ pub(super) fn paint(
     };
     let byte = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
     if let Some(over) = &functions.over {
-        let under = under.shrunk(texel);
+        let under: Vec<Under> = under.iter().map(|u| u.shrunk(texel)).collect();
         for from in (0..filled.len()).step_by(AT_ONCE) {
             let count = AT_ONCE.min(filled.len() - from);
             let reads = under::reads(functions.texture.as_ref(), &place[from..from + count])?;
-            let given = |i: usize| under.at(&reads[i], normal[from + i], flat[from + i]);
-            let layers = spread::<{ 6 + LAYER }, LAYER>(over, count, |i| {
-                let mut row = [0.0; 6 + LAYER];
-                row[..3].copy_from_slice(&place[from + i].to_array());
-                row[3..6].copy_from_slice(&normal[from + i].to_array());
-                row[6..].copy_from_slice(&given(i).0);
-                row
-            })
+            let given =
+                |m: usize, i: usize| under[m].at(&reads[i], normal[from + i], flat[from + i]);
+            let at = |i: usize| (place[from + i], normal[from + i]);
+            let layers = if functions.two {
+                layered::<{ 6 + 2 * LAYER }>(over, count, at, |m, i| given(m, i).0)
+            } else {
+                layered::<{ 6 + LAYER }>(over, count, at, |m, i| given(m, i).0)
+            }
             .map_err(|e| format!("`paint`: {e}"))?;
             for (i, l) in layers.iter().enumerate() {
                 let at = from + i;
@@ -171,8 +171,8 @@ pub(super) fn paint(
                 for a in 0..3 {
                     maps.color[to + a] = linear_to_srgb8(l[a]);
                 }
-                if under.alpha {
-                    maps.color[to + 3] = byte(given(i).1);
+                if under[0].alpha {
+                    maps.color[to + 3] = byte(given(0, i).1);
                 }
                 maps.orm[to] = byte(occlusion[at] * l[8].clamp(0.0, 1.0));
                 maps.orm[to + 1] = byte(l[3]);
@@ -210,6 +210,25 @@ pub(super) fn paint(
             indices: data.indices,
         },
         maps: Some(maps),
+    })
+}
+
+/// `over` at `count` places and normals, each with the layers it takes there.
+fn layered<const IN: usize>(
+    over: &Program,
+    count: usize,
+    at: impl Fn(usize) -> (Vec3, Vec3) + Sync,
+    given: impl Fn(usize, usize) -> [f32; LAYER] + Sync,
+) -> Result<Vec<[f32; LAYER]>, String> {
+    spread::<IN, LAYER>(over, count, |i| {
+        let mut row = [0.0; IN];
+        let (p, n) = at(i);
+        row[..3].copy_from_slice(&p.to_array());
+        row[3..6].copy_from_slice(&n.to_array());
+        for (m, to) in row[6..].as_chunks_mut().0.iter_mut().enumerate() {
+            *to = given(m, i);
+        }
+        row
     })
 }
 

@@ -183,6 +183,14 @@ pub(super) fn mapped(m: &serde_json::Value) -> bool {
     .any(|t| !t.is_null())
 }
 
+/// The colour of the material `m` of a model's JSON, which its map is times.
+pub(super) fn color(m: Option<&serde_json::Value>) -> glam::Vec3 {
+    let factor = m.map(|m| &m["pbrMetallicRoughness"]["baseColorFactor"]);
+    glam::Vec3::from_array(std::array::from_fn(|a| {
+        factor.and_then(|f| f[a].as_f64()).unwrap_or(1.0) as f32
+    }))
+}
+
 /// Takes the maps off the material `m` of a model's JSON.
 pub(super) fn strip(m: &mut serde_json::Value) {
     for (of, maps) in [
