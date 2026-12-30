@@ -152,6 +152,15 @@ input!(Fracture {
     anchor: Option<Anchor>,
     #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "1/m"))]
     interior_scale: Option<f64>,
+    /// Cut face relief, 1 by default. Set 0 for flat cuts. Voronoi makes
+    /// coarse stone, concrete finer chips and wood follows the grain.
+    /// Brick joints and glass stay flat. Only the drawn mesh changes.
+    #[schemars(range(min = 0, max = 2))]
+    relief: Option<f64>,
+    /// Depth of chips along exposed stone and concrete edges, relative to
+    /// relief. Default 1; 0 leaves the edges straight.
+    #[schemars(range(min = 0, max = 2))]
+    chipping: Option<f64>,
     interior: Option<Material>,
     mortar: Option<Material>,
 });

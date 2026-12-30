@@ -1,6 +1,43 @@
 use super::*;
 
 #[test]
+fn fractured_wall_relief_stays_in_budget_and_preserves_physics() {
+    let root = crate::temp::TempDir::new("fracture-relief");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    let mut flat = None;
+    for option in [",relief:0", ""] {
+        let source = r#"import {file} from '@origingame/engine/author';
+            export default file.model({kind:'geometry',desc:{items:[
+              {name:'stone',input:{kind:'material',desc:{}}},
+              {name:'wall',input:{kind:'part',desc:{material:'stone',geometry:{kind:'boxGeometry',desc:{width:4,height:2.4,depth:0.42}}}}}
+            ],fracture:{pattern:'volume',chunks:30,seed:11OPTION}}});"#;
+        std::fs::write(
+            root.join("content/wall.ts"),
+            source.replace("OPTION", option),
+        )
+        .unwrap();
+        let report = cook_project(&root, &CookOptions::default()).unwrap();
+        assert!(report.ok(), "{:?}", report.errors());
+        let cooked = root.join("cooked");
+        let stats = og_cook::cook::stats::cook_report_json(&report, &cooked, &Default::default());
+        let count = stats["assets"][0]["model"]["triangles"].as_u64().unwrap();
+        let bundle = Bundle::open(&cooked).unwrap();
+        let blob = bundle.read("base/wall#fracture").unwrap();
+        let bytes = bundle
+            .fracture("base/wall#fracture", &blob)
+            .unwrap()
+            .to_vec();
+        if let Some((original, physics)) = &flat {
+            assert_eq!(&bytes, physics);
+            assert!(count > *original && count <= 6000, "{count} triangles");
+        } else {
+            flat = Some((count, bytes));
+        }
+    }
+}
+
+#[test]
 fn a_pinched_scan_keeps_its_mesh_and_bakes_a_distant_card_unless_disabled() {
     let root = crate::temp::TempDir::new("pinched-scan");
     crate::init_project(&root);
