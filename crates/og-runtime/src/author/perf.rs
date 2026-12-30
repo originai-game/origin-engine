@@ -423,7 +423,9 @@ pub(crate) mod bench {
         let result = f();
         let mut after = TIMES.get();
         let nested = after.iter().sum::<f64>() - before.iter().sum::<f64>();
-        after[line] += (super::now() - start - nested).max(0.0);
+        let end = super::now();
+        after[line] += (end - start - nested).max(0.0);
+        og_lanes::bench::span(["script", "checks", "join"][line], start, end);
         TIMES.set(after);
         result
     }

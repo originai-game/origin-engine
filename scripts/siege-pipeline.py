@@ -1,23 +1,24 @@
 """Run from a Linux GPU host: python3 scripts/siege-pipeline.py ENGINE_CHECKOUT."""
 
+import csv
 import os
 import re
 import shutil
 import statistics
 import subprocess
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 
 WINDOWS = [(1035, 1227), (1339, 1503)]
-MODES = ("serial", "present")
+MODES = ("serial", "present", "private")
 RUN = """
 const {run} = await import(process.env.OG_ENGINE_PACKAGE + '/src/node/run.ts');
 const [mode, ...args] = process.argv.slice(1);
 const control = {
   beforeFrame(engine) {
-    const step = mode === 'present' ? () => engine.present(performance.now()) : engine.frame.bind(engine);
+    const step = mode === 'serial' ? engine.frame.bind(engine) : () => engine.present(performance.now());
     engine.frame = elapsed => {
       const answer = step(elapsed);
       if (answer.ok && answer.rendered === false) throw Error('Missing renderer');
@@ -82,7 +83,7 @@ def read(log, mode):
         raise ValueError(f'{log}: missing endpoint')
     for lo, hi in WINDOWS:
         window = [r for r in rows if lo <= r[0] <= hi]
-        if not window or any(r[2] != (mode == 'present') for r in window):
+        if not window or any(r[2] != (mode != 'serial') for r in window):
             raise ValueError(f'{log}: missing window or wrong render path at {lo}')
     return rows, ':'.join(end)
 
@@ -108,8 +109,50 @@ def table(results):
     return '\n'.join(lines) + '\n'
 
 
+def timeline(log):
+    spans = defaultdict(lambda: defaultdict(list))
+    sites = {}
+    with log.with_suffix('.csv').open('w') as f:
+        writer = csv.writer(f)
+        writer.writerow(['tick', 'thread', 'start_ms', 'end_ms', 'stage'])
+        for line in log.read_text().splitlines():
+            if line.startswith('@join '):
+                _, tick, caller = line.split(maxsplit=2)
+                sites[int(tick)] = caller
+            if line.startswith('@span '):
+                _, tick, thread, start, end, stage = line.split(maxsplit=5)
+                writer.writerow([tick, thread, start, end, stage])
+                key = thread + '_' + stage if stage.startswith('lane_') else stage
+                spans[int(tick)][key].append((float(start), float(end)))
+    report = []
+    for lo, hi in WINDOWS:
+        ticks = sorted(t for t in spans if lo <= t <= hi)
+        totals = defaultdict(list)
+        for i, t in enumerate(ticks):
+            frame = spans[t]
+            for stage, pairs in frame.items():
+                totals[stage].append(sum(b-a for a, b in pairs))
+            # A worker submitted at N can run beside the NEXT simulation.
+            # A join inside that simulation is blocked time, not overlap.
+            if frame.get('worker') and i + 1 < len(ticks):
+                nxt = spans[ticks[i + 1]]
+                a, b = frame['worker'][0]
+                c, d = nxt['simulation'][0]
+                left, right = max(a, c), min(b, d)
+                blocked = sum(max(0, min(y, right)-max(x, left)) for x, y in nxt['join'])
+                totals['overlap'].append(max(0, right-left-blocked))
+                if nxt['join']:
+                    totals['join_at'].append(nxt['join'][0][0] - a)
+        callers = Counter(sites[t] for t in ticks if t in sites)
+        values = ' '.join(f'{k}={statistics.median(v):.3f}' for k, v in sorted(totals.items()) if v)
+        report.append(f'{log.stem} {lo} median ms: {values} joins={dict(callers)}')
+    return '\n'.join(report)
+
+
 def measure(game, out):
     results = {}
+    summaries = []
+    os.environ.pop('OG_BENCH_SEPARATE', None)
     for i in range(1, 4):
         for mode in MODES:
             name = f'{mode}-{i}'
@@ -117,6 +160,7 @@ def measure(game, out):
             if log.exists():
                 print('Resume:', log, flush=True)
                 results[name] = read(log, mode)
+                summaries.append(timeline(log))
                 continue
             partial = log.with_suffix('.partial')
             print('Running:', partial, flush=True)
@@ -124,9 +168,13 @@ def measure(game, out):
                 subprocess.run(['bun', '-e', RUN, '--', mode, '--entry', out / 'game.js', '--root', game,
                                 '--realtime', '--size', '1920x1080', '--audio', 'null', '--out', out / name,
                                 '--commands', 'wait:15;ui:activate:#newgame;wait:1;play:night:26;quit'],
+                               env=dict(os.environ, OG_BENCH_SEPARATE='1') if mode == 'private' else None,
                                cwd=game, stdout=f, stderr=subprocess.STDOUT, check=True)
             results[name] = read(partial, mode)
             partial.replace(log)
+            summaries.append(timeline(log))
+            print(summaries[-1], flush=True)
+    (out / 'timeline.txt').write_text('\n'.join(summaries) + '\n')
     report = table(results)
     (out / 'table.txt').write_text(report)
     print(report, end='')

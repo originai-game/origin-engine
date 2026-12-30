@@ -167,6 +167,8 @@ impl Renderer {
         }
 
         // Match surface two-frame latency for offscreen submissions.
+        #[cfg(feature = "frame-bench")]
+        stages.end("before poll");
         #[cfg(not(target_arch = "wasm32"))]
         if matches!(target, RenderTarget::Offscreen) && self.offscreen_submissions.len() == 2 {
             crate::traffic::poll(

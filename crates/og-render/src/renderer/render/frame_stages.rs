@@ -23,9 +23,11 @@ impl Stages {
     }
 
     /// Ends the current stage as `name`; the next begins now.
-    pub fn end(&mut self, name: &str) {
+    pub fn end(&mut self, name: &'static str) {
         if let Some(c) = self.clock {
             let now = c();
+            #[cfg(feature = "frame-bench")]
+            og_lanes::bench::span(name, self.at, now);
             self.done.push(PassTiming {
                 name: name.to_string(),
                 start: self.at,

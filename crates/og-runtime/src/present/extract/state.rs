@@ -532,6 +532,7 @@ impl RenderCell {
     /// Waits for an in-flight pipelined render to finish, restoring `rs.scene`
     /// and running post-render `RenderState` bookkeeping. Safe to call when
     /// idle (no-op) and panic-safe (`in_flight` is cleared before borrowing).
+    #[cfg_attr(feature = "frame-bench", track_caller)]
     pub(crate) fn flush(&self) {
         if !self.in_flight.get() {
             return;
@@ -540,16 +541,19 @@ impl RenderCell {
         self.inner.borrow_mut().finish_in_flight();
     }
 
+    #[cfg_attr(feature = "frame-bench", track_caller)]
     pub(crate) fn borrow(&self) -> std::cell::Ref<'_, RenderState> {
         self.flush();
         self.inner.borrow()
     }
 
+    #[cfg_attr(feature = "frame-bench", track_caller)]
     pub(crate) fn borrow_mut(&self) -> std::cell::RefMut<'_, RenderState> {
         self.flush();
         self.inner.borrow_mut()
     }
 
+    #[cfg_attr(feature = "frame-bench", track_caller)]
     pub(crate) fn try_borrow(
         &self,
     ) -> Result<std::cell::Ref<'_, RenderState>, std::cell::BorrowError> {
@@ -571,6 +575,7 @@ impl RenderCell {
         self.inner.try_borrow()
     }
 
+    #[cfg_attr(feature = "frame-bench", track_caller)]
     pub(crate) fn try_borrow_mut(
         &self,
     ) -> Result<std::cell::RefMut<'_, RenderState>, std::cell::BorrowMutError> {
@@ -871,8 +876,15 @@ impl RenderState {
     /// Joins an in-flight pipelined render, restoring `self.scene` (preserving
     /// its retained `scene.id()`), flushing deferred `text_entry`/`cursor`
     /// updates, and recording `last_completed` or `last_error`.
+    #[cfg_attr(feature = "frame-bench", track_caller)]
     pub(crate) fn finish_in_flight(&mut self) {
         let pending = self.pending_frame.take();
+        #[cfg(feature = "frame-bench")]
+        if let Some(frame) = &pending
+            && matches!(frame.tick, 1035..=1227 | 1339..=1503)
+        {
+            eprintln!("@join {} {}", frame.tick, std::panic::Location::caller());
+        }
         let finished = self.backend.as_mut().map(|b| {
             #[cfg(feature = "frame-bench")]
             let (returned, res) = crate::author::perf::bench::time(2, || b.finish_render());
