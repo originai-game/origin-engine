@@ -394,6 +394,7 @@ struct Fetches {
 pub(crate) struct Streams {
     budget: Option<u64>,
     groups: Vec<Group>,
+    pub(crate) deferred_images: bool,
     /// Per group name, its loaded assets and whether each is upgraded.
     slots: BTreeMap<String, Vec<(Slot, bool)>>,
     /// Per group name, its models' textures in place by id: the group's

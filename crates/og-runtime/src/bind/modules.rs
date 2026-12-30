@@ -342,6 +342,7 @@ fn end_ui(
             ui_faces,
             ui_icons,
             textures,
+            decoded,
             geo,
             scene,
             models,
@@ -367,7 +368,9 @@ fn end_ui(
             engine_id,
             (ui_faces, &mut atlas, ui_icons),
             view,
-            (textures, &|h| scene.texture_size(h)),
+            (textures, &|h| {
+                decoded.queued_size(h).or_else(|| scene.texture_size(h))
+            }),
             (end.seconds, end.tick),
             end.rate.max(1),
             // What an `<Effect>` plays, by the handle the game

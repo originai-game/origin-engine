@@ -22,6 +22,15 @@ pub(super) struct Slots {
 }
 
 impl Slots {
+    /// The nth allocation while a submitted scene is read-only.
+    pub(super) fn upcoming(&self, n: usize) -> (usize, u8) {
+        if let Some(&slot) = self.free.iter().rev().nth(n) {
+            (slot as usize, self.generation[slot as usize])
+        } else {
+            (self.generation.len() + (n - self.free.len()), 0)
+        }
+    }
+
     /// The slot to fill: a freed one, or a new one at `len` (the kind's
     /// length). Returns the slot, its generation and whether it was reused.
     pub(super) fn take(&mut self, len: usize) -> (usize, u8, bool) {

@@ -302,6 +302,18 @@ pub(crate) fn refresh(eng: &Engine) {
             .collect()
     };
     for name in names {
+        if eng.render.is_in_flight() {
+            let mut assets = eng.assets.borrow_mut();
+            let stream = &mut assets.stream;
+            if stream.find(&name).is_some_and(|i| stream.groups[i].ready)
+                && stream.slots[&name]
+                    .iter()
+                    .all(|(slot, up)| *up || matches!(slot, Slot::Texture { .. }))
+            {
+                stream.deferred_images = true;
+                continue;
+            }
+        }
         let start = crate::author::trace::start();
         let answer = upgrade(eng, &name);
         crate::author::trace::preparation(&format!("stream group {name}"), start);

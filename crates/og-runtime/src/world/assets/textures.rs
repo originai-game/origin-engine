@@ -93,7 +93,11 @@ pub(crate) fn prepare_texture(
     texture: &og_bundle::runtime::CookedTexture,
     formats: Option<&og_render::TextureFormats>,
 ) -> Fetch<og_render::TextureSource> {
-    prepare_texture_with(&mut eng.render.borrow_mut().decoded, texture, formats)
+    prepare_texture_with(
+        &mut eng.render.borrow_mut_detached().decoded,
+        texture,
+        formats,
+    )
 }
 
 pub(crate) fn prepare_texture_with(
@@ -281,6 +285,11 @@ pub(crate) fn forget_prepared(eng: &Engine, ids: &[String]) {
 /// The encodings the attached renderer takes (`None` before one is attached:
 /// textures then load as RGBA8).
 pub(crate) fn texture_formats(eng: &Engine) -> Option<og_render::TextureFormats> {
+    if eng.render.is_in_flight() {
+        // Recovery and the format check precede submission. The worker
+        // owns the renderer until the next check.
+        return eng.render.borrow_detached().decoded.formats.clone();
+    }
     eng.render
         .borrow()
         .backend
@@ -299,46 +308,28 @@ pub(crate) fn load_texture(eng: &Engine, path: &str) -> Result<usize, String> {
         let assets = eng.assets.borrow();
         (assets.group_of(&id), assets.source(&id, None).ok())
     };
-    if let Some(group) = group {
-        // A placeholder until its group is resident, then the texture.
-        // Record bundle ownership and asset id before upgrade() so bundle
-        // release tears down placeholders cleanly even before streaming completes.
-        let mut rs = eng.render.borrow_mut();
-        let handle = rs.scene.add_texture(crate::world::stream::placeholder());
-        rs.decoded.ids.insert(handle, id.clone());
-        if let Some(b) = owner {
-            rs.decoded.bundles.insert(handle, b);
-        }
-        let i = rs.textures.put(None, handle);
-        drop(rs);
-        eng.assets
-            .borrow_mut()
-            .by_path
-            .insert(format!("texture:{id}"), i);
-        crate::world::stream::add_texture(eng, &group, &id, handle);
-        return Ok(i);
-    }
-    let (data, pixel, orientation, pending) = decode_texture(eng, &id)?;
-    let mut rs = eng.render.borrow_mut();
-    let handle = rs.scene.add_texture_source(data);
-    rs.scene.set_texture_orientation(handle, orientation);
-    rs.decoded.ids.insert(handle, id.clone());
-    if let Some(b) = owner {
-        rs.decoded.bundles.insert(handle, b);
-    }
-    if pending {
-        rs.decoded.pending.push((handle, id.clone()));
-    }
-    if pixel {
-        rs.scene
-            .set_texture_filter(handle, og_render::TextureFilter::Nearest);
-    }
+    let image = if group.is_some() {
+        (
+            og_render::TextureSource::Rgba(crate::world::stream::placeholder()),
+            false,
+            og_render::UiOrientation::UPRIGHT,
+            false,
+        )
+    } else {
+        decode_texture(eng, &id)?
+    };
+    let mut rs = eng.render.try_borrow_inputs().expect("render state");
+    let handle = rs.register_image(id.clone(), owner, image);
     let i = rs.textures.put(None, handle);
     drop(rs);
     eng.assets
         .borrow_mut()
         .by_path
         .insert(format!("texture:{id}"), i);
+    if let Some(group) = group {
+        crate::world::stream::add_texture(eng, &group, &id, handle);
+        return Ok(i);
+    }
     link_index(eng, &id, handle);
     link_normal(eng, &id, handle);
     link_sway(eng, &id, handle);
@@ -360,7 +351,12 @@ fn link_conformed(eng: &Engine, id: &str) {
         bundle.palette(&name, bytes.bytes())
     };
     if let Ok(colors) = colors {
-        eng.render.borrow_mut().scene.add_conformed_colors(&colors);
+        let mut rs = eng.render.try_borrow_inputs().expect("render state");
+        if rs.pending_frame.is_some() {
+            rs.decoded.colors.extend(colors);
+        } else {
+            rs.scene.add_conformed_colors(&colors);
+        }
     }
 }
 
@@ -378,18 +374,19 @@ fn link_normal(eng: &Engine, id: &str, texture: og_render::TextureHandle) {
         assets.source(&name, None).ok()
     };
     let decoded = decode_texture(eng, &name);
-    let mut rs = eng.render.borrow_mut();
+    let mut rs = eng.render.try_borrow_inputs().expect("render state");
     match decoded {
         Ok((data, _, _, pending)) => {
-            let h = rs.scene.add_texture_source(data);
-            if pending {
-                rs.decoded.pending.push((h, name.clone()));
+            let h = rs.register_image(
+                name,
+                owner,
+                (data, false, og_render::UiOrientation::UPRIGHT, pending),
+            );
+            if rs.pending_frame.is_some() {
+                rs.decoded.normals.push((texture, h));
+            } else {
+                rs.scene.set_texture_normal(texture, Some(h));
             }
-            rs.decoded.ids.insert(h, name);
-            if let Some(b) = owner {
-                rs.decoded.bundles.insert(h, b);
-            }
-            rs.scene.set_texture_normal(texture, Some(h));
         }
         Err(e) => rs
             .notes
@@ -504,6 +501,80 @@ pub(super) fn decode_from(
     }
 }
 
+struct Image {
+    data: og_render::TextureSource,
+    pixel: bool,
+    orientation: og_render::UiOrientation,
+}
+
+impl Image {
+    fn install(self, scene: &mut og_render::RenderScene) -> og_render::TextureHandle {
+        let handle = scene.add_texture_source(self.data);
+        scene.set_texture_orientation(handle, self.orientation);
+        if self.pixel {
+            scene.set_texture_filter(handle, og_render::TextureFilter::Nearest);
+        }
+        handle
+    }
+}
+
+impl crate::present::extract::RenderState {
+    pub(crate) fn register_image(
+        &mut self,
+        id: String,
+        owner: Option<usize>,
+        (data, pixel, orientation, pending): (
+            og_render::TextureSource,
+            bool,
+            og_render::UiOrientation,
+            bool,
+        ),
+    ) -> og_render::TextureHandle {
+        let image = Image {
+            data,
+            pixel,
+            orientation,
+        };
+        let h = if let Some(frame) = self.submitted_frame() {
+            let h = frame.scene.upcoming_texture(self.decoded.queued.len());
+            self.decoded.queued.push((h, image));
+            h
+        } else {
+            image.install(&mut self.scene)
+        };
+        if pending {
+            self.decoded.pending.push((h, id.clone()));
+        }
+        self.decoded.ids.insert(h, id);
+        if let Some(b) = owner {
+            self.decoded.bundles.insert(h, b);
+        }
+        h
+    }
+}
+
+impl Decoded {
+    pub(crate) fn install_queued(&mut self, scene: &mut og_render::RenderScene) {
+        for (expected, image) in self.queued.drain(..) {
+            assert_eq!(image.install(scene), expected);
+        }
+        for (h, n) in self.normals.drain(..) {
+            scene.set_texture_normal(h, Some(n));
+        }
+        if !self.colors.is_empty() {
+            scene.add_conformed_colors(&self.colors);
+            self.colors.clear();
+        }
+    }
+
+    pub(crate) fn queued_size(&self, h: og_render::TextureHandle) -> Option<(u32, u32)> {
+        self.queued
+            .iter()
+            .find(|(id, _)| *id == h)
+            .map(|(_, image)| image.data.size())
+    }
+}
+
 /// The cooked textures in the renderer and the device encodings they
 /// were last checked against. A renderer made again after a lost device
 /// may take other encodings than the old one did (another adapter, a
@@ -512,6 +583,11 @@ pub(super) fn decode_from(
 /// old device's encoding.
 #[derive(Default)]
 pub(crate) struct Decoded {
+    /// Scene mutations take a joining borrow, so these slots stay reserved
+    /// until the worker returns. UI layout needs their dimensions immediately.
+    queued: Vec<(og_render::TextureHandle, Image)>,
+    normals: Vec<(og_render::TextureHandle, og_render::TextureHandle)>,
+    colors: Vec<[u8; 3]>,
     #[cfg(not(target_arch = "wasm32"))]
     native: native::Textures,
     /// Models with textures still being prepared. Only extraction reads it:
@@ -605,14 +681,10 @@ impl Decoded {
 /// where a texture whose CPU copy was released cannot be read back at once,
 /// each of those is decoded again too, whatever the new device takes.
 pub(crate) fn retranscode(eng: &Engine) {
+    // The next extraction polls again after recovery, before drawing. No
+    // prepared image can be installed into the submitted frame meanwhile.
     if eng.render.is_in_flight() {
-        let rs = eng.render.borrow_detached();
-        if rs.decoded.pending.is_empty()
-            && rs.decoded.arrays_pending.is_empty()
-            && rs.decoded.formats.is_some()
-        {
-            return;
-        }
+        return;
     }
     let formats = texture_formats(eng);
     let losses = (eng.render.borrow().backend.as_ref()).map_or(0, |b| b.device_losses());
@@ -762,22 +834,15 @@ fn link_sway(eng: &Engine, id: &str, texture: og_render::TextureHandle) {
         )
     };
     let decoded = decode_texture(eng, &name);
-    let mut rs = eng.render.borrow_mut();
+    let mut rs = eng.render.try_borrow_inputs().expect("render state");
     match (parts, decoded) {
         (Ok(Some(parts)), Ok((data, pixel, _, pending))) => {
             let (w, h) = data.size();
-            let added = rs.scene.add_texture_source(data);
-            if pending {
-                rs.decoded.pending.push((added, name.clone()));
-            }
-            if pixel {
-                rs.scene
-                    .set_texture_filter(added, og_render::TextureFilter::Nearest);
-            }
-            rs.decoded.ids.insert(added, name);
-            if let Some(b) = owner {
-                rs.decoded.bundles.insert(added, b);
-            }
+            let added = rs.register_image(
+                name,
+                owner,
+                (data, pixel, og_render::UiOrientation::UPRIGHT, pending),
+            );
             rs.feel.sway.insert(
                 texture,
                 crate::present::feel::SwayTexture {
@@ -816,26 +881,22 @@ fn link_index(eng: &Engine, id: &str, texture: og_render::TextureHandle) {
         };
         match known.then(|| decode_texture(eng, &name)) {
             Some(Ok((data, pixel, _, pending))) => {
-                let mut rs = eng.render.borrow_mut();
-                let h = rs.scene.add_texture_source(data);
-                if pending {
-                    rs.decoded.pending.push((h, name.clone()));
-                }
-                if pixel {
-                    rs.scene
-                        .set_texture_filter(h, og_render::TextureFilter::Nearest);
-                }
-                rs.decoded.ids.insert(h, name);
-                if let Some(b) = owner {
-                    rs.decoded.bundles.insert(h, b);
-                }
-                Some(h)
+                let mut rs = eng.render.try_borrow_inputs().expect("render state");
+                Some(rs.register_image(
+                    name,
+                    owner,
+                    (data, pixel, og_render::UiOrientation::UPRIGHT, pending),
+                ))
             }
             _ => None,
         }
     };
     if let Some(index) = index {
-        eng.render.borrow_mut().art.index_of.insert(texture, index);
+        eng.render
+            .borrow_mut_detached()
+            .art
+            .index_of
+            .insert(texture, index);
     }
 }
 

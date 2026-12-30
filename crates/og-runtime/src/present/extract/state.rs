@@ -889,6 +889,7 @@ impl RenderState {
         });
         if let Some((returned, res)) = finished {
             self.spare_scene = Some(std::mem::replace(&mut self.scene, returned));
+            self.decoded.install_queued(&mut self.scene);
             match res {
                 Ok(()) => {
                     if let Some(pending) = pending {
@@ -1429,12 +1430,30 @@ mod tests {
                 Default::default(),
                 Default::default(),
             )));
-            let tex = rs.scene.add_texture(og_render::TextureData {
+            let old = rs.scene.add_texture(crate::world::stream::placeholder());
+            assert!(rs.scene.remove_texture(old));
+            drop(rs);
+            // Mount the pack's materials before submission. The picture
+            // arrives later, while the previous frame is still drawing.
+            let mount = wire::encode_value(&wire::UiPatch::default());
+            crate::present::ui::og_engine_ui_patch(id, &mount);
+            assert!(crate::og_engine_advance(id, 1).ok);
+            if drawing {
+                dispatch_in_flight(cell, 1);
+            }
+            let mut rs = cell.try_borrow_inputs().unwrap();
+            let data = og_render::TextureSource::Rgba(og_render::TextureData {
                 width: 8,
                 height: 8,
                 rgba: vec![255; 8 * 8 * 4],
                 ..crate::world::stream::placeholder()
             });
+            let tex = rs.register_image(
+                "icon".into(),
+                None,
+                (data, false, og_render::UiOrientation::UPRIGHT, false),
+            );
+            assert_ne!(tex, old);
             crate::world::assets::handle(rs.textures.put(None, tex))
         };
         let mut ops = Vec::new();
@@ -1474,9 +1493,6 @@ mod tests {
         let reply: wire::UiPatchReply = wire::decode(Some(&reply), "reply").unwrap();
         assert!(reply.refusal.is_empty(), "{}", reply.refusal);
         assert!(crate::og_engine_advance(id, 1).ok);
-        if drawing {
-            dispatch_in_flight(cell, 1);
-        }
         let mut ticks = Vec::new();
         for (pointer, key) in [("move", "down"), ("down", "up"), ("up", "down")] {
             for event in [
@@ -1492,6 +1508,10 @@ mod tests {
         }
         assert_eq!(cell.is_in_flight(), drawing);
         let joined = joins.load(Ordering::SeqCst);
+        {
+            let rs = cell.borrow();
+            assert_eq!(rs.scene.texture_size(rs.textures[0]), Some((8, 8)));
+        }
         drop(eng);
         crate::og_engine_destroy(id);
         (ticks, joined)

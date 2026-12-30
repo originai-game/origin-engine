@@ -1,6 +1,12 @@
 use super::*;
 
 impl RenderScene {
+    /// The nth texture added after submission, provided no texture is removed first.
+    pub fn upcoming_texture(&self, n: usize) -> TextureHandle {
+        let (slot, generation) = self.texture_slots.upcoming(n);
+        TextureHandle::from_parts(slot, generation)
+    }
+
     /// Samples a texture of this scene nearest (pixel art) or linear (the
     /// default) wherever sprites, tiles and particles draw it. `false` for
     /// a handle of another scene.

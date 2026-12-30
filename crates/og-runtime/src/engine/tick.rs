@@ -729,6 +729,9 @@ fn render(
     if let Some(b) = eng.render.borrow_mut().backend.as_mut() {
         b.recover()?;
     }
+    if std::mem::take(&mut eng.assets.borrow_mut().stream.deferred_images) {
+        super::stream::refresh(eng);
+    }
     super::assets::retranscode(eng);
     // The tick this frame shows: its notes (and a missing glyph) are this tick's.
     let tick = eng.world_ref().map(|w| w.time().tick).unwrap_or(0);
