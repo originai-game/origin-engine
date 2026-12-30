@@ -1,7 +1,7 @@
 //! Copies from a cooked instance set ([`ScatterInstances`]): its instances
 //! of one kind, bucketed once into square chunks of the set's frame, each
 //! chunk's transforms built on the CPU when it first comes within the
-//! distance and drawn as the placed ones.
+//! distance. Sparse neighbours can share one GPU cull and indirect list.
 //!
 //! A kind's chunks are sized by how densely it stands, as a placed
 //! scatter's are by its rule's grid (cover/place.rs `CHUNK_CELLS`): the
@@ -42,6 +42,44 @@ struct Part {
     lo: Vec2,
     hi: Vec2,
     members: Vec<u32>,
+    /// On a packed list's first cell, the number of cells it owns.
+    list_len: usize,
+}
+
+/// Pack consecutive sparse cells within a single draw, never across kinds
+/// or entities. Bound the spread as well as the work: a list spanning the
+/// whole world would intersect every shadow cascade. Keep the source cells
+/// for the distance cut, and the original copy order even inside a list.
+fn pack_lists(mut parts: &mut [Part]) {
+    while let Some((first, rest)) = parts.split_first_mut() {
+        let (mut lo, mut hi, mut copies) = (first.lo, first.hi, first.members.len());
+        for p in rest.iter() {
+            copies += p.members.len();
+            lo = lo.min(p.lo);
+            hi = hi.max(p.hi);
+            // One copy per lane (scatter_cull.wgsl CULL_LANES).
+            if copies > 128 || (hi - lo).max_element() > 4.0 * INSTANCE_CHUNK_MOST {
+                break;
+            }
+            first.list_len += 1;
+        }
+        parts = &mut rest[first.list_len - 1..];
+    }
+}
+
+/// Reach selects whole immutable lists. The GPU checks each copy against
+/// the same distance, so crossing a cell never rekeys its neighbours.
+fn lists(mut pending: &[Part], eye: Vec2, reach: f32, pack: bool) -> impl Iterator<Item = &[Part]> {
+    std::iter::from_fn(move || {
+        let first = pending.first()?;
+        let (list, rest) = pending.split_at(if pack { first.list_len } else { 1 });
+        pending = rest;
+        Some(list)
+    })
+    .filter(move |list| {
+        list.iter()
+            .any(|p| (eye.clamp(p.lo, p.hi) - eye).length() <= reach)
+    })
 }
 
 /// Halves `members` across the longer way they spread until each part is
@@ -55,7 +93,12 @@ fn halve(set: &InstanceSet, mut members: Vec<u32>, out: &mut Vec<Part>) {
         (lo.min(at(k)), hi.max(at(k)))
     });
     if members.len() <= crate::scatter_cull::MAX_CHUNK_COPIES as usize {
-        out.push(Part { lo, hi, members });
+        out.push(Part {
+            lo,
+            hi,
+            members,
+            list_len: 1,
+        });
         return;
     }
     let axis = usize::from(hi.x - lo.x < hi.y - lo.y);
@@ -111,6 +154,7 @@ fn bucket(set: &InstanceSet, kind: u16) -> Buckets {
     for members in chunks.into_values() {
         halve(set, members, &mut parts);
     }
+    pack_lists(&mut parts);
     Buckets {
         count: members.len(),
         density,
@@ -186,14 +230,18 @@ impl ScatterRenderer {
         );
         let grow = mesh_r * s.scale[1] * horizontal_scale(model).max(model.y_axis.length());
         let mut keys = Vec::new();
-        for Part { lo, hi, members } in &buckets.chunks {
-            if (eye.clamp(*lo, *hi) - eye).length() > reach {
-                continue;
-            }
-            // Its first member names each immutable chunk.
+        // Cards carry per-slot history. Keep their slots stable when the
+        // camera crosses the reach of another cell, as on the CPU fallback.
+        for list in lists(
+            &buckets.chunks,
+            eye,
+            reach,
+            self.cull.is_some() && writer.is_none(),
+        ) {
+            // First member and length name a contiguous run of immutable cells.
             let key = ChunkKey {
                 scatter: shared.clone(),
-                chunk: (members[0], 0),
+                chunk: (list[0].members[0], list.len() as u32),
             };
             if let Some(c) = self.chunks.get_mut(&key) {
                 c.used = self.frame;
@@ -202,8 +250,8 @@ impl ScatterRenderer {
             }
             self.built += 1;
             let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-            let mut transforms = Vec::with_capacity(members.len());
-            for &k in members {
+            let mut transforms = Vec::with_capacity(list.iter().map(|p| p.members.len()).sum());
+            for &k in list.iter().flat_map(|p| &p.members) {
                 let m = turned * set.instances[k as usize].transform();
                 let p = m.w_axis.truncate();
                 lo = lo.min(p);
@@ -266,6 +314,50 @@ mod tests {
                 Instance::new(at, Quat::IDENTITY, Vec3::ONE, kind, 0)
             })
             .collect()
+    }
+
+    #[test]
+    fn sparse_lists_preserve_the_distance_cut_and_copy_order() {
+        let set = InstanceSet::new([0.; 3], grid(1024., 128., 0));
+        let cells = bucket(&set, 0).chunks;
+        let eye = Vec2::new(256., 128.);
+        for reach in [127., 128., 383., 710.] {
+            let expected: Vec<_> = cells
+                .iter()
+                .filter(|p| eye.distance(p.lo) <= reach)
+                .flat_map(|p| &p.members)
+                .collect();
+            for pack in [false, true] {
+                let runs: Vec<_> = lists(&cells, eye, reach, pack).collect();
+                if pack && reach >= 128. {
+                    assert!(runs.len() < expected.len());
+                }
+                let actual: Vec<_> = runs
+                    .into_iter()
+                    .flatten()
+                    .filter(|p| !pack || eye.distance(p.lo) <= reach)
+                    .flat_map(|p| &p.members)
+                    .collect();
+                assert_eq!(actual, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn crossing_a_cells_reach_keeps_its_neighbours_list() {
+        let set = InstanceSet::new([0.; 3], grid(1024., 128., 0));
+        let cells = bucket(&set, 0).chunks;
+        let members = |z, pack| {
+            lists(&cells, Vec2::new(0., z), 128., pack)
+                .find(|list| list.iter().any(|p| p.lo == Vec2::new(0., 128.)))
+                .unwrap()
+                .iter()
+                .flat_map(|p| &p.members)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(members(127., false).len(), 1);
+        assert!(members(127., true).len() > 1);
+        assert_eq!(members(127., true), members(129., true));
     }
 
     /// A lone tree is drawn while it is large enough to see, whatever the
