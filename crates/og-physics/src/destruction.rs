@@ -6,7 +6,7 @@
 //! pixel terrain ([`terrain2d`]), and a prop's tick over them ([`prop`]).
 //! og-runtime's `destruction` system drives it from the world.
 //!
-//! Everything is f32 with `+ - * /` and `sqrt`, in fixed orders: the same
+//! Arithmetic uses `+ - * /` and `sqrt` in fixed orders: the same
 //! bits on every host, so a fracture replays.
 
 pub mod prop;
@@ -319,8 +319,8 @@ impl Instance {
     /// of them. Answers how many bonds broke; clears `dirty` when nothing
     /// took damage (the graph is at rest).
     ///
-    /// `budget` is the tick's solver work left, in bond-iterations (one
-    /// iteration over one bond). Finish the current iteration, then resume
+    /// `budget` is the tick's solver work left in weighted 6×6 block
+    /// operations. Finish the current joint, pivot or round, then resume
     /// next tick. Never apply damage from a half-finished solve.
     #[allow(clippy::too_many_arguments)]
     pub fn stress(
@@ -482,7 +482,14 @@ impl Instance {
                 }
             })
             .collect();
-        let (held, owed) = match sp.solve(&mut j, &loads, iterations, budget, resume) {
+        let (held, owed) = match sp.solve(
+            &mut j,
+            &loads,
+            limits.compression_fatal,
+            iterations,
+            budget,
+            resume,
+        ) {
             Ok(answer) => answer,
             Err(work) => {
                 self.pending = Some(Box::new((graph, work)));
@@ -494,8 +501,9 @@ impl Instance {
         for (&(kind, idx), &impulse) in which.iter().zip(&j) {
             self.impulses.push((kind, idx, impulse));
         }
-        // Run to its own end without an answer, there is none: it comes apart
-        // at the joints asked most for what they cannot carry.
+        // During separation open the moving joints and crush contacts
+        // already past their fatal load. Do not accumulate partial wear
+        // from trial forces until the remaining structure balances.
         let most = owed.iter().copied().fold(0.0, f32::max);
         let parts = |k: usize| !held && iterations == 0 && most > 0.0 && owed[k] >= 0.5 * most;
         let mut broke = 0;
@@ -523,7 +531,7 @@ impl Instance {
             } else {
                 limits.damage(stress::bond_stress(j[k], &bonds[k]))
             };
-            if mult <= 0.0 {
+            if mult <= 0.0 || (!held && iterations == 0 && mult < 1.0) {
                 continue;
             }
             // Only bonds between chunks give way under load: an anchor is

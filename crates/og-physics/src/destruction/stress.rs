@@ -7,13 +7,12 @@
 //! `blast/source/sdk/extensions/stress/NvBlastExtStressSolver.cpp` of
 //! NVIDIA-Omniverse/PhysX, Copyright (c) 2008-2025 NVIDIA Corporation,
 //! BSD-3-Clause, `third_party/blast/LICENSE.md`,
-//! `third_party/blast/README.md`): conjugate gradients on the normal
-//! equations in f32.
+//! `third_party/blast/README.md`). The sparse factor uses f64, forces f32.
 //!
 //! A wall has far more joints than it needs to stand, so endless sets of
 //! forces hold it. Blast answers the one of least force, whatever the joints
-//! are; this one weighs each joint by its section and answers the one of
-//! least strain energy, which is what an elastic wall settles on. And a
+//! are; this one starts at the least strain energy solution and projects
+//! onto the allowed forces of the contacts. A
 //! contact only presses: masonry's joints and what the world holds a chunk
 //! by. Everything is `+ - * /` and `sqrt` in one order, the same bits on
 //! every host.
@@ -21,6 +20,7 @@
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use wide::f32x4 as V;
+mod factor;
 
 // Only solver scratch uses SIMD. The lanes are xyz and padding, never
 // different joints: every node and norm still sums in joint order.
@@ -173,7 +173,7 @@ struct Coupling {
     trans: [V; 3],
 }
 
-// Only the contact projection needs these, not the inner gradient steps.
+// The same pressure limits govern projection and the work bound.
 #[derive(Clone, Copy, Debug, Default)]
 struct Limit {
     section: Section,
@@ -193,11 +193,7 @@ impl Limit {
         ])
     }
 
-    /// The nearest force a contact can carry.
-    fn press(&self, y: AngLin6) -> AngLin6 {
-        let Some(friction) = self.contact else {
-            return y;
-        };
+    fn parts(&self, y: AngLin6, friction: f32) -> [(f32, f32); 4] {
         let n = self.section.normal;
         let pull = y.lin.dot(n);
         let tangent = y.lin - n * pull;
@@ -206,7 +202,7 @@ impl Limit {
         let over = |a: f32, b: f32| if b > 0.0 { a * self.lin / b } else { 0.0 };
         let [along, across] = self.section.reach.map(|r| r * EDGE);
         // Each part, and the most of it a unit of pressure holds.
-        let parts = [
+        [
             (slide, friction),
             (
                 turn[0].abs(),
@@ -214,7 +210,19 @@ impl Limit {
             ),
             (turn[1].abs(), over(along, self.ang[1])),
             (turn[2].abs(), over(across, self.ang[2])),
-        ];
+        ]
+    }
+
+    /// The nearest force a contact can carry.
+    fn press(&self, y: AngLin6) -> AngLin6 {
+        let Some(friction) = self.contact else {
+            return y;
+        };
+        let n = self.section.normal;
+        let pull = y.lin.dot(n);
+        let tangent = y.lin - n * pull;
+        let turn = self.section.parts(y.ang);
+        let parts = self.parts(y, friction);
         // The pressure p that brings (p - p0)² + Σ (part - most·p)²₊ lowest.
         let mut pressure = (-pull).max(0.0);
         let mut last = f32::NAN;
@@ -259,16 +267,21 @@ pub struct StressProcessor {
     limits: Vec<Limit>,
 }
 
-/// A budget pause may bisect both a contact projection and its inner CG
-/// solve. Reconstructing the residual from the forces would round it again.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// Only the iterate and progress counters are state. The factor is a
+/// deterministic function of the frozen graph and the paid pivot count.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Progress {
-    y: Vec<AngLin6>,
-    owed: Vec<AngLin6>,
-    residual: Vec<AngLin6>,
-    direction: Vec<AngLin6>,
-    last: f32,
+    iterate: Vec<AngLin6>,
+    paid: usize,
+    #[serde(skip)]
+    factor: Box<factor::Factor>,
     taken: u32,
+}
+
+impl PartialEq for Progress {
+    fn eq(&self, other: &Self) -> bool {
+        self.paid == other.paid && self.taken == other.taken && self.iterate == other.iterate
+    }
 }
 
 impl StressProcessor {
@@ -330,28 +343,20 @@ impl StressProcessor {
         }
     }
 
-    /// The joint forces that hold every node against `loads` (its force and
-    /// moment), started from `forces`: of all that do, the ones an elastic
-    /// structure settles on, by conjugate gradients, then, while a contact
-    /// is asked for what it cannot carry, by turns the nearest the contacts
-    /// can carry and the nearest that holds (Dykstra). A pause returns
-    /// the work in progress, never partial forces. Otherwise answers whether
-    /// the structure held, and what each contact was asked
-    /// for past what it can carry: where nothing holds the nodes, that grows
-    /// at the joints they come apart by.
+    /// Douglas–Rachford between the polar contact cone and the virtual
+    /// motions Aᵀd doing fixed positive work against b. A separating motion
+    /// rules out equilibrium. Otherwise the cone reaction grows in the
+    /// direction of a supporting force. Check that force on the graph.
     pub(super) fn solve(
         &self,
         forces: &mut [AngLin6],
         loads: &[AngLin6],
+        compression: f32,
         max_iter: u32,
         budget: &mut u64,
         resume: Option<Progress>,
     ) -> Result<(bool, Vec<f32>), Progress> {
-        let cap = if max_iter > 0 {
-            max_iter
-        } else {
-            6 * self.scale.len().max(self.couplings.len()) as u32
-        };
+        let cap = if max_iter > 0 { max_iter } else { 600 };
         let b: Vec<AngLin6> = loads
             .iter()
             .zip(&self.scale)
@@ -361,62 +366,129 @@ impl StressProcessor {
             })
             .collect();
         let enough = 1e-2 * 1e-2 * b.iter().map(|v| v.dot(*v)).sum::<f32>();
-        let mut work = resume.unwrap_or_else(|| Progress {
-            y: forces
-                .iter()
-                .zip(&self.limits)
-                .map(|(f, c)| {
-                    c.press(AngLin6 {
-                        ang: c.untwist(f.ang),
-                        lin: if c.lin > 0.0 {
-                            f.lin / c.lin
-                        } else {
-                            Vec3::ZERO
-                        },
-                    })
+        let mut y: Vec<_> = forces
+            .iter()
+            .zip(&self.limits)
+            .map(|(f, c)| {
+                c.press(AngLin6 {
+                    ang: c.untwist(f.ang),
+                    lin: if c.lin > 0.0 {
+                        f.lin / c.lin
+                    } else {
+                        Vec3::ZERO
+                    },
                 })
-                .collect(),
-            owed: vec![AngLin6::default(); forces.len()],
-            residual: vec![AngLin6::default(); b.len()],
-            direction: vec![AngLin6::default(); forces.len()],
-            last: 0.0,
-            taken: 0,
-        });
+            })
+            .collect();
         let mut z = vec![Balance::default(); forces.len()];
         let mut s = vec![Balance::default(); b.len()];
-        let held = loop {
-            if work.last == 0.0 {
-                self.balance(&mut work.residual, &b, &work.y, &mut s);
-                if work.residual.iter().map(|v| v.dot(*v)).sum::<f32>() <= enough {
-                    break true;
-                }
-                if work.taken >= cap {
-                    break false;
-                }
-            }
+        let mut d = vec![AngLin6::default(); b.len()];
+        self.balance(&mut d, &b, &y, &mut s);
+        if d.iter().map(|v| v.dot(*v)).sum::<f32>() <= enough {
+            self.write_forces(forces, &y, 1.);
+            return Ok((true, Vec::new()));
+        }
+        let mut work = resume.unwrap_or_else(|| Progress {
+            iterate: Vec::new(),
+            paid: 0,
+            factor: Box::default(),
+            taken: 0,
+        });
+        if !work.factor.advance(self, &mut work.paid, budget) {
+            return Err(work);
+        }
+        let mut scratch = vec![[0.; 6]; b.len()];
+        if work.iterate.is_empty() {
             if *budget == 0 {
                 return Err(work);
             }
-            *budget = budget.saturating_sub(forces.len() as u64);
-            work.taken += 1;
-            if self.descend(&mut work, &mut z, &mut s) > 1e-4 * enough && work.taken < cap {
-                continue;
+            *budget = budget.saturating_sub(work.factor.cost);
+        }
+        if work.factor.seed.is_empty() {
+            let mut seed = b.clone();
+            work.factor.solve(&mut seed, &mut scratch);
+            work.factor.norm = self.on_joints(&mut z, &seed, &mut s);
+            if work.factor.norm <= 0. || !work.factor.norm.is_finite() {
+                return Ok((false, vec![0.; forces.len()]));
             }
-            work.last = 0.0;
-            for ((y, o), c) in work.y.iter_mut().zip(&mut work.owed).zip(&self.limits) {
-                let asked = y.madd(1.0, *o);
-                *y = c.press(asked);
-                *o = asked.madd(-1.0, *y);
+            work.factor.seed = seed;
+        }
+        if work.iterate.is_empty() {
+            work.iterate.extend(z.iter().map(|v| v.unpack()));
+        }
+        let bounds = self.pressure_bounds(loads, compression);
+        let (held, scale) = loop {
+            if *budget == 0 {
+                return Err(work);
+            }
+            *budget = budget.saturating_sub(work.factor.cost);
+            work.taken += 1;
+            for ((q, c), u) in y.iter_mut().zip(&self.limits).zip(&work.iterate) {
+                *q = c.press(*u);
+            }
+            let q2 = self.on_nodes(&mut s, y.iter().copied().map(Balance::pack));
+            let qb = s
+                .iter()
+                .zip(&b)
+                .map(|(v, t)| v.unpack().dot(*t))
+                .sum::<f32>();
+            let scale = if q2 > 0. { (qb / q2).max(0.) } else { 0. };
+            if s.iter()
+                .zip(&b)
+                .map(|(v, t)| {
+                    let e = t.madd(-scale, v.unpack());
+                    e.dot(e)
+                })
+                .sum::<f32>()
+                <= enough
+            {
+                break (true, scale);
+            }
+            // Reflect u through the polar cone, then project onto the
+            // affine slice by correcting only along (AAᵀ)⁻¹b.
+            self.on_nodes(
+                &mut s,
+                work.iterate
+                    .iter()
+                    .zip(&y)
+                    .map(|(u, q)| Balance::pack(u.madd(-2., *q))),
+            );
+            for (v, t) in d.iter_mut().zip(&s) {
+                *v = t.unpack();
+            }
+            work.factor.solve(&mut d, &mut scratch);
+            let dot = b.iter().zip(&d).map(|(a, v)| a.dot(*v)).sum::<f32>();
+            for (v, t) in d.iter_mut().zip(&work.factor.seed) {
+                *v = v.madd(1. - dot / work.factor.norm, *t);
+            }
+            self.on_joints(&mut z, &d, &mut s);
+            if work.taken >= cap
+                || bounds
+                    .as_ref()
+                    .is_some_and(|p| self.separates(&b, &d, &z, p))
+            {
+                break (false, scale);
+            }
+            for ((u, v), q) in work.iterate.iter_mut().zip(&z).zip(&y) {
+                *u = v.unpack().madd(1., *q);
             }
         };
-        for ((f, y), c) in forces.iter_mut().zip(&work.y).zip(&self.couplings) {
-            *f = AngLin6 {
-                ang: unpack(mul(c.twist, y.ang)),
-                lin: y.lin * c.lin,
-            };
-        }
-        let owed = work.owed.iter().map(|o| o.dot(*o).sqrt()).collect();
+        self.write_forces(forces, &y, scale);
+        let owed = if held {
+            Vec::new()
+        } else {
+            z.iter().map(|o| (sq(o.lin) + sq(o.ang)).sqrt()).collect()
+        };
         Ok((held, owed))
+    }
+
+    fn write_forces(&self, forces: &mut [AngLin6], y: &[AngLin6], scale: f32) {
+        for ((f, y), c) in forces.iter_mut().zip(y).zip(&self.couplings) {
+            *f = AngLin6 {
+                ang: unpack(mul(c.twist, y.ang * scale)),
+                lin: y.lin * scale * c.lin,
+            }
+        }
     }
 
     /// What the joint forces `y` leave of `b`.
@@ -468,45 +540,59 @@ impl StressProcessor {
         norm
     }
 
-    /// One conjugate gradient step on the normal equations (Golub and
-    /// Van Loan §11.3.9, as Blast's `math/cgnr.h`). Returns the squared
-    /// residual, or zero when the direction cannot advance the solve.
-    fn descend(&self, work: &mut Progress, z: &mut [Balance], s: &mut [Balance]) -> f32 {
-        let z_sq = self.on_joints(z, &work.residual, s);
-        if z_sq <= 0.0 {
-            return 0.0;
+    /// At a single anchor equilibrium bounds its reaction by the load
+    /// plus every incident joint at crushing pressure and full friction.
+    /// Multiple supports may oppose each other without bound.
+    fn pressure_bounds(&self, loads: &[AngLin6], compression: f32) -> Option<Vec<f32>> {
+        let mut reactions: Vec<_> = loads.iter().map(|l| l.lin.length()).collect();
+        let mut anchored = vec![false; loads.len()];
+        for (c, l) in self.couplings.iter().zip(&self.limits) {
+            let f = l.contact?;
+            let [a, b] = c.node.map(|n| n as usize);
+            if self.scale[a][0] == 0. {
+                if std::mem::replace(&mut anchored[b], true) {
+                    return None;
+                }
+            } else {
+                let force = compression * c.lin * c.lin * (1. + f * f).sqrt();
+                reactions[a] += force;
+                reactions[b] += force;
+            }
         }
-        // Use each new direction while it is still packed, storing only the
-        // six components a paused solve needs. A restart ignores the old p.
-        let beta = (work.last != 0.0).then_some(z_sq / work.last);
-        let directions = work.direction.iter_mut().zip(z).map(|(p, z)| {
-            let next = match beta {
-                None => *z,
-                Some(b) => Balance {
-                    ang: z.ang + pack(p.ang) * b,
-                    lin: z.lin + pack(p.lin) * b,
-                },
-            };
-            *p = next.unpack();
-            next
-        });
-        work.last = z_sq;
-        let s_sq = self.on_nodes(s, directions);
-        if s_sq <= 0.0 {
-            return 0.0;
+        Some(
+            self.couplings
+                .iter()
+                .map(|c| {
+                    let [a, b] = c.node.map(|n| n as usize);
+                    if self.scale[a][0] == 0. {
+                        reactions[b] / c.lin
+                    } else {
+                        compression * c.lin
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    /// If Ay=b then b·d=y·(Aᵀd). Maximise the right side separately
+    /// at each contact: open it or take maximum pressure, aligning each
+    /// sliding and rotational component with its virtual motion.
+    fn separates(&self, b: &[AngLin6], d: &[AngLin6], z: &[Balance], bounds: &[f32]) -> bool {
+        let work = b.iter().zip(d).map(|(a, v)| a.dot(*v) as f64).sum::<f64>();
+        let mut limit = 0.;
+        for ((l, v), p) in self.limits.iter().zip(z).zip(bounds) {
+            let u = v.unpack();
+            let shear = l
+                .parts(u, l.contact.expect("bounded contact"))
+                .iter()
+                .map(|(x, k)| x * k)
+                .sum::<f32>();
+            limit += f64::from(*p) * f64::from((shear - u.lin.dot(l.section.normal)).max(0.));
+            if work <= limit {
+                return false;
+            }
         }
-        let mu = z_sq / s_sq;
-        for (y, p) in work.y.iter_mut().zip(&work.direction) {
-            *y = y.madd(mu, *p);
-        }
-        let mut norm = 0.0;
-        for (r, s) in work.residual.iter_mut().zip(s) {
-            let ang = pack(r.ang) + s.ang * -mu;
-            let lin = pack(r.lin) + s.lin * -mu;
-            *r = Balance { ang, lin }.unpack();
-            norm += sq(ang) + sq(lin);
-        }
-        norm
+        work > 1.001 * limit
     }
 }
 

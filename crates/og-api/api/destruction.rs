@@ -1,5 +1,5 @@
 //! Props that break (walls, crates, pillars, glass) and 2D ground that carves. A model cooked with a `fracture { }` block is cut by the cook into Voronoi chunks bonded where they touch; hits, og.destruction.damage and explode break an og.Destructible's bonds, each unanchored island falls as one body, and a stress solver (NVIDIA Blast's) breaks what can no longer carry its own weight. og.PixelTerrain is 2D ground of cells.
-//! It runs in the tick after the game's systems, before og.physics, in fixed f32 arithmetic; bonds, islands, chunks and cells are world state on both hosts.
+//! It runs in the tick after the game's systems, before og.physics, in fixed arithmetic order; bonds, islands, chunks and cells are world state on both hosts.
 #![og::module(
     destruction,
     split(destruction, physics),
@@ -214,13 +214,13 @@ pub struct Destruction {
     #[og::min(0)]
     #[og::unit(s)]
     pub fxLifetime: f32,
-    /// The stress solver's iterations when a destructible's support changes (Blast's maxIter). 0, the default, solves until it converges (at most six times its bonds); a capped, unconverged solve loads distant bonds too little, and what should fall can stand.
+    /// Contact projection rounds per solve. 0 (default) checks for equilibrium or overload for up to 600 rounds and breaks the most strained joints if still unresolved. A positive cap uses the forces reached at that round without forcing a break.
     #[og::default(0)]
     #[og::min(0)]
     #[og::max(1000)]
     pub stressIterations: u32,
-    /// The stress solver's work in one tick, across every destructible in entity order, in bond-iterations (one solver iteration over one bond or support). Finish the current iteration, then resume next tick. Stress damages surviving joints only after the solve finishes. Further hits take effect immediately and the next solve takes the new load. Lower budgets spread a collapse over more ticks; 0 sets no limit.
-    #[og::default(200000)]
+    /// Sparse block work per tick across destructibles in entity order. One 6×6 matrix-vector product costs one unit, a block product six. Assembly costs 24 per joint; a projection costs four per joint plus one per free node and two per factor link. Finish the current joint, pivot or round before pausing. Lower budgets spread a collapse over more ticks; 0 sets no limit. Only a finished solve damages joints, and hits during a pause still apply immediately.
+    #[og::default(39000)]
     #[og::min(0)]
     #[og::tunable]
     pub stressBudget: u32,

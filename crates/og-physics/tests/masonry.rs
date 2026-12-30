@@ -238,6 +238,51 @@ fn a_hole_in_masonry_brings_down_only_what_it_bore() {
     }
 }
 
+#[test]
+fn a_masonry_foot_redistributes_pressure_or_proves_it_cannot_hold() {
+    let a = wall();
+    // A gap between two piers can arch; a cantilever beyond one cannot.
+    for stands in [true, false] {
+        let mut wall = Instance::new(&a);
+        for (i, c) in a.chunks.iter().enumerate() {
+            let x = c.centroid.x;
+            let gap = if stands { x.abs() < 0.8 } else { x > -2. };
+            if gap {
+                wall.anchors[i] = 0.;
+            }
+        }
+        let islands = wall.islands(&a);
+        let solve = |w: &mut Instance, mut budget| {
+            w.stress(
+                &a,
+                &islands,
+                &[],
+                -Vec3::Y * G,
+                1.,
+                &stone(if stands { 1e6 } else { 24e3 }, 0.),
+                0,
+                &mut budget,
+            )
+        };
+        let mut reference = wall.clone();
+        let broken = solve(&mut reference, u64::MAX);
+        assert_eq!(broken == 0, stands, "{broken} joints broke");
+        // Even without the factor links, 600 projections cost more than
+        // this entire allowance. A fall here needs an overload witness.
+        for _ in 0..20 {
+            solve(&mut wall, 16000);
+            if !wall.impulses.is_empty() {
+                break;
+            }
+            let restored = bincode::deserialize(&bincode::serialize(&wall).unwrap()).unwrap();
+            assert_eq!(wall, restored);
+            wall = restored;
+        }
+        assert!(!wall.impulses.is_empty(), "stands {stands}: unfinished");
+        assert_eq!(wall, reference);
+    }
+}
+
 /// The wall's weight lies over its middle, x = 0: it stands on a foot that
 /// reaches past there, and goes over on one that does not.
 #[test]
