@@ -19,7 +19,7 @@ export default file.model({
     fracture: {
       style: "brick", brick: [0.8, COURSE], chunks: 170, seed: 4, children: 6,
       anchor: { kind: "supports", bottom: true, ends: true },
-      interior: { map: "assets/textures/rock-diff.jpg", normalMap: "assets/textures/rock-nor.png", normalScale: 1.6, color: [0.75, 0.68, 0.6], roughness: 1 }, interiorScale: 1.1, mortar: { color: [0.3, 0.28, 0.25], roughness: 1 },
+      interior: { map: "assets/textures/rock-diff.jpg", normalMap: "assets/textures/rock-nor.png", normalScale: 0.8, color: [0.75, 0.68, 0.6], roughness: 1 }, interiorScale: 1.1, mortar: { color: [0.3, 0.28, 0.25], roughness: 1 },
     },
     options: { streamTextures: true },
   },
