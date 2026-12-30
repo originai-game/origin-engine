@@ -38,7 +38,7 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, m: &ModuleState, l: &Ls) -> og_co
         bursts,
         strikes,
         explosions,
-    } = gather_hits(ctx, m, l, st, &assets, &settings, &poses)?;
+    } = gather_hits(ctx, m, l, st, &assets, &settings, &poses, &t)?;
 
     let mut out = Broken {
         bursts,

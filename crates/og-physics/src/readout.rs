@@ -913,6 +913,11 @@ impl PhysicsSystem {
         touches
     }
 
+    /// Last step's contacts on the selected colliders, in collider-pair order.
+    pub fn contacts_for(&self, include: &dyn Fn(Entity) -> bool) -> Vec<Touch> {
+        (|| with_sim!(self.shared, |s| Some(s.contacts_for(include))))().unwrap_or_default()
+    }
+
     /// The solver's mass properties for `entity`'s body (`None` if not yet stepped or not a body).
     pub fn mass_properties(&self, entity: Entity) -> Option<MassProperties> {
         with_sim!(self.shared, |s| s.mass_properties(entity.to_bits()))
