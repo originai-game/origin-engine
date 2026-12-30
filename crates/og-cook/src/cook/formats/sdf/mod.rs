@@ -27,11 +27,36 @@ struct Paint {
   roughness: f32,
   metalness: f32,
 }
+// The shape at six places round `p`, 0.8 of `width` along the surface and 0.2
+// of it out: x how far they fall away together, as round an edge, y how far
+// they run into it, as in a groove. An even face's all lie as far out as they
+// were moved, however thin what is under it; each place counts to one of the
+// two, so an edge beside a groove is both.
+fn falls_and_rises(p: vec3<f32>, n: vec3<f32>, width: f32) -> vec2<f32> {
+  let side = select(-1.0, 1.0, n.z >= 0.0);
+  let a = -1.0 / (side + n.z);
+  let b = n.x * n.y * a;
+  let u = vec3<f32>(1.0 + side * n.x * n.x * a, side * b, -side * n.x) * width * 0.8;
+  let v = vec3<f32>(b, side + n.y * n.y * a, -n.y) * width * 0.8;
+  let w = u * 0.5 + v * 0.8660254;
+  let out = width * 0.2;
+  let o = p + n * out;
+  let one = vec3<f32>(shape(o + u), shape(o + w), shape(o + w - u)) - out;
+  let two = vec3<f32>(shape(o - u), shape(o - w), shape(o - w + u)) - out;
+  let none = vec3<f32>(0.0);
+  // No deeper than it was moved out: what stands there may be thin.
+  let deep = vec3<f32>(2.0 * out);
+  return vec2<f32>(
+    dot(max(one, none) + max(two, none), vec3<f32>(1.0)),
+    dot(clamp(-one, none, deep) + clamp(-two, none, deep), vec3<f32>(1.0)),
+  ) / width;
+}
+// Over what a right angle's six add up to at its line, whichever way they lie.
 fn edge_at(p: vec3<f32>, n: vec3<f32>, width: f32) -> f32 {
-  return saturate(1.0 + shape(p - n * width) / width);
+  return saturate(falls_and_rises(p, n, width).x / 1.04);
 }
 fn hollow_at(p: vec3<f32>, n: vec3<f32>, width: f32) -> f32 {
-  return saturate(1.0 - shape(p + n * width) / width);
+  return saturate(falls_and_rises(p, n, width).y / 1.2);
 }
 ";
 /// What a `paint` over the material's own maps takes and gives, and one laid
@@ -606,6 +631,64 @@ fn shape(p: vec3f) -> f32 {
             let want = want(*p);
             assert!((got - want).abs() < 1e-3, "{p}: {got}, not {want}");
         }
+    }
+
+    /// `edge_at` and `hollow_at`: nothing on a face, however thin the sheet,
+    /// 1 along a sharp edge and in a right angle, and nothing past their
+    /// width; both where an edge is beside a groove.
+    #[test]
+    fn finds_edges_and_grooves() {
+        let of = |shape: &str, at: &[(Vec3, Vec3)]| -> Vec<[f32; 2]> {
+            let code = format!(
+                "fn shape(p: vec3f) -> f32 {{ return {shape}; }}
+fn paint(p: vec3f, n: vec3f) -> Paint {{ return Paint(vec3f(edge_at(p, n, 0.012), hollow_at(p, n, 0.012), 0.0), 0.0, 0.0); }}"
+            );
+            let f = Functions::new(&code, false).unwrap();
+            let look = painted(f.paint.as_ref().unwrap(), at.len(), |i| at[i]).unwrap();
+            look.iter().map(|l| [l[0], l[1]]).collect()
+        };
+        let near = |got: &[[f32; 2]], want: &[[f32; 2]]| {
+            for (i, (g, w)) in got.iter().zip(want).enumerate() {
+                let off = (g[0] - w[0]).abs().max((g[1] - w[1]).abs());
+                assert!(off < 0.02, "{i}: {got:?}, not {want:?}");
+            }
+        };
+        let up = Vec3::Y;
+        let slant = Vec3::new(1.0, 1.0, 0.0).normalize();
+        let corner = Vec3::ONE.normalize();
+        // A sheet 2.4 mm thick: its face, its rim, and near and off that.
+        let sheet = "sd_box(p, vec3f(0.1, 0.0012, 0.1), 0.0)";
+        let at = |x: f32| (Vec3::new(x, 0.0012, 0.013), up);
+        near(
+            &of(sheet, &[at(0.0), at(0.1), at(0.089)]),
+            &[[0.0; 2], [1.0, 0.0], [0.0; 2]],
+        );
+        // A block rounded over 8.5 mm: a face, an edge's ridge, a corner's. By
+        // hand the ridge's six stand 2 x 3.62 and 4 x 1.01 mm further off.
+        let block = "sd_box(p, vec3f(0.1), 0.0085)";
+        let ridge = |n: Vec3, on: Vec3| (on * 0.0915 + n * 0.0085, n);
+        let [face, edge, tip] = [
+            (Vec3::new(0.0, 0.1, 0.02), up),
+            ridge(slant, Vec3::new(1.0, 1.0, 0.1)),
+            ridge(corner, Vec3::ONE),
+        ];
+        near(
+            &of(block, &[face, edge, tip]),
+            &[[0.0; 2], [0.905, 0.0], [1.0, 0.0]],
+        );
+        // A plate 5 mm thick on a slab: beside it, further off, past it.
+        let plate =
+            "min(p.y, sd_box(p - vec3f(-0.05, 0.0025, 0.0), vec3f(0.05, 0.0025, 0.1), 0.0))";
+        let off = |x: f32| (Vec3::new(x, 0.0, 0.01), up);
+        let got = of(plate, &[off(0.0), off(0.006), off(0.0121)]);
+        near(&[got[0], got[2]], &[[0.0, 1.0], [0.0; 2]]);
+        assert!(got[1][1] > 0.15 && got[1][1] < 0.85, "{got:?}");
+        // A step's tread, 4 mm deep, between its edge and the next riser.
+        let step = "min(max(p.x - 0.004, p.y), p.x)";
+        let [both] = of(step, &[(Vec3::new(0.002, 0.0, 0.0), up)])[..] else {
+            unreachable!()
+        };
+        assert!(both[0] > 0.3 && both[1] > 0.3, "{both:?}");
     }
 
     /// A mistake names its line of the author's text, or what is missing.

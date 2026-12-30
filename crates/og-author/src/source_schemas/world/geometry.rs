@@ -91,10 +91,15 @@ pub struct ModelGeometry {
 ///   return join(body, grip, 0.03) + 0.002 * fbm3(p, 12.0, 4, 1u);
 /// }
 /// fn paint(p: vec3f, n: vec3f) -> Paint {           // optional; n is the surface's normal
-///   let worn = edge_at(p, n, 0.01);                 // 0 on a flat face, 1 at an edge; hollow_at: 1 in a groove
+///   let worn = edge_at(p, n, 0.01);                 // 1 along an edge, 0 from 0.01 m off it
 ///   return Paint(mix(vec3f(0.3, 0.12, 0.06), vec3f(0.6, 0.4, 0.3), worn), 0.8, 0.0);  // linear colour, roughness, metalness
 /// }
 /// ```
+///
+/// `edge_at(p, n, width)` is 0 on a face, of a thin sheet too, and 1 along a sharp edge, less the rounder it is:
+/// 0.9 where its radius is 0.7 of `width`. `hollow_at(p, n, width)` is 1 in a right-angled groove or beside what
+/// stands 0.4 of `width` or more over the surface, less beside what is lower, and 0 from `width` metres off. Each asks `shape` six times. A slit narrower than
+/// `width` is no groove to the face it is cut in: paint by its own distance.
 ///
 /// Paint by what else is near by asking its own function: `smoothstep(0.03, 0.0, hoops(p))` is the dirt
 /// round a barrel's hoops. A scanned or tiled material keeps its size in metres, and each plank its own
