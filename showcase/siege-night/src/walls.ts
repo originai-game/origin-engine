@@ -32,8 +32,8 @@ export const Rampart = defineResource("Rampart", {
   /** The stones a fallen bay lies in, made before the fight. */
   heap: list(Geometry(), 4),
   gate: f32(GATE_HEALTH), gateDown: bool(false),
-  /** Bays open, a bit each in WEAK's order, and the tick to look at them again. */
-  open: u32(0), look: u32(0), breaches: u32(0),
+  /** Bays open, a bit each in WEAK's order, and each bay's next check (0: none). */
+  open: u32(0), look: list(u32(), WEAK.length), breaches: u32(0),
   pressed: u32(0), hewn: u32(0),
   /** When a way in last opened, and whether it was the gate. */
   fellAt: u32(0), fellGate: bool(false),
@@ -82,6 +82,7 @@ function aim(world: World): void {
 
 export function startWalls(world: World): void {
   const r = must(world.resource(Rampart));
+  r.look = WEAK.map(() => 0);
   const grid: Navigation = must(og.nav.grid(world, { width: GRID.width, height: GRID.height, cellSize: CELL, origin: { x: GRID.x, y: GRID.z }, costs: costs() }));
   r.grid = grid;
   r.flow = must(og.nav.flowField(world, { grid, targets: [{ x: 0, y: 0, z: -2.6 }] }));
@@ -133,7 +134,8 @@ export function hew(world: World, x: number, _z: number, damage: number): void {
 /** A boulder's or a hammer's blow on the wall. */
 export function batter(world: World, at: Vector3, power: number): void {
   must(og.destruction.explode(world, { point: at, radius: 2.8 * power, innerRadius: 1.4 * power, damage: 1300 * power, impulse: 5200 * power }));
-  must(world.resource(Rampart)).look = world.tick + 20;
+  const r = must(world.resource(Rampart));
+  r.look = r.look.map((tick, i) => Math.abs(WEAK[i]!.x - at.x) <= WALL.bay / 2 + 2.8 * power ? Math.max(tick, world.tick + 20) : tick);
 }
 
 /** The middle of a shaken bay goes in, stubs and all, thrown into the yard. */
@@ -206,14 +208,29 @@ export const Breaching = defineSystem(
       clear(world, chunks);
     }
     let fallen = 0;
-    for (const f of world.events(og.Fractured)) fallen += f.mass;
-    if (fallen > 0) {
-      must(og.camera.shake(world, Math.min(0.55, fallen / 30000)));
-      r.look = Math.max(r.look, time.tick + 25);
+    const shaken = new Set<Entity>();
+    for (const f of world.events(og.Fractured)) {
+      fallen += f.mass;
+      if (f.mass > 0) shaken.add(f.entity);
     }
-    for (const b of world.events(Blow)) if ((b.side & ATTACKER) !== 0 && b.y > 0 && Math.abs(b.z) < b.radius + 1.2 && b.damage >= 60) r.look = Math.max(r.look, time.tick + 25);
-    if (r.look === 0 || time.tick < r.look) return;
-    r.look = 0;
+    if (fallen > 0) must(og.camera.shake(world, Math.min(0.55, fallen / 30000)));
+    let hit = 0;
+    for (const b of world.events(Blow)) {
+      if ((b.side & ATTACKER) === 0 || b.y <= 0 || Math.abs(b.z) >= b.radius + WALL.thick / 2 || b.damage < 60) continue;
+      for (const [i, bay] of WEAK.entries()) if (Math.abs(bay.x - b.x) <= b.radius + WALL.bay / 2) hit |= 1 << i;
+    }
+    const look = [...r.look];
+    let due = 0;
+    for (const [i, bay] of WEAK.entries()) {
+      if ((r.open & (1 << i)) !== 0) continue;
+      if ((hit & (1 << i)) !== 0 || (shaken.size > 0 && shaken.has(world.find(bayName(bay.id))!))) look[i] = time.tick + 25;
+      if (look[i]! > 0 && time.tick >= look[i]!) {
+        due |= 1 << i;
+        look[i] = 0;
+      }
+    }
+    if (hit || shaken.size || due) r.look = look;
+    if (!due) return;
     // What still stands is counted, not what lies loose: fallen stone goes away.
     const standing = new Map<Entity, number>();
     for (const a of q.archetypes()) {
@@ -224,7 +241,7 @@ export const Breaching = defineSystem(
       a.release();
     }
     for (const [i, bay] of WEAK.entries()) {
-      if ((r.open & (1 << i)) !== 0) continue;
+      if ((due & (1 << i)) === 0) continue;
       const e = world.find(bayName(bay.id))!;
       if (!must(world.get(e, og.Destructible)).fractured || (standing.get(e) ?? 0) > SHAKEN) continue;
       breach(world, i);
