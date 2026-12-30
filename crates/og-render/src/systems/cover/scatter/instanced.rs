@@ -42,36 +42,43 @@ struct Part {
     lo: Vec2,
     hi: Vec2,
     members: Vec<u32>,
+    /// On a packed list's first cell, the number of cells it owns.
+    list_len: usize,
 }
 
 /// Pack consecutive sparse cells within a single draw, never across kinds
 /// or entities. Bound the spread as well as the work: a list spanning the
 /// whole world would intersect every shadow cascade. Keep the source cells
 /// for the distance cut, and the original copy order even inside a list.
-fn lists(parts: &[Part], eye: Vec2, reach: f32, pack: bool) -> impl Iterator<Item = &[Part]> {
-    let mut pending = parts;
-    std::iter::from_fn(move || {
-        let within = |p: &Part| (eye.clamp(p.lo, p.hi) - eye).length() <= reach;
-        pending = &pending[pending.iter().position(within)?..];
-        let first = &pending[0];
-        let mut n = 1;
-        if pack {
-            let (mut lo, mut hi, mut copies) = (first.lo, first.hi, first.members.len());
-            for p in &pending[1..] {
-                copies += p.members.len();
-                lo = lo.min(p.lo);
-                hi = hi.max(p.hi);
-                // One copy per lane (scatter_cull.wgsl CULL_LANES).
-                if copies > 128 || (hi - lo).max_element() > 4.0 * INSTANCE_CHUNK_MOST || !within(p)
-                {
-                    break;
-                }
-                n += 1;
+fn pack_lists(mut parts: &mut [Part]) {
+    while let Some((first, rest)) = parts.split_first_mut() {
+        let (mut lo, mut hi, mut copies) = (first.lo, first.hi, first.members.len());
+        for p in rest.iter() {
+            copies += p.members.len();
+            lo = lo.min(p.lo);
+            hi = hi.max(p.hi);
+            // One copy per lane (scatter_cull.wgsl CULL_LANES).
+            if copies > 128 || (hi - lo).max_element() > 4.0 * INSTANCE_CHUNK_MOST {
+                break;
             }
+            first.list_len += 1;
         }
-        let (list, rest) = pending.split_at(n);
+        parts = &mut rest[first.list_len - 1..];
+    }
+}
+
+/// Reach selects whole immutable lists. The GPU checks each copy against
+/// the same distance, so crossing a cell never rekeys its neighbours.
+fn lists(mut pending: &[Part], eye: Vec2, reach: f32, pack: bool) -> impl Iterator<Item = &[Part]> {
+    std::iter::from_fn(move || {
+        let first = pending.first()?;
+        let (list, rest) = pending.split_at(if pack { first.list_len } else { 1 });
         pending = rest;
         Some(list)
+    })
+    .filter(move |list| {
+        list.iter()
+            .any(|p| (eye.clamp(p.lo, p.hi) - eye).length() <= reach)
     })
 }
 
@@ -86,7 +93,12 @@ fn halve(set: &InstanceSet, mut members: Vec<u32>, out: &mut Vec<Part>) {
         (lo.min(at(k)), hi.max(at(k)))
     });
     if members.len() <= crate::scatter_cull::MAX_CHUNK_COPIES as usize {
-        out.push(Part { lo, hi, members });
+        out.push(Part {
+            lo,
+            hi,
+            members,
+            list_len: 1,
+        });
         return;
     }
     let axis = usize::from(hi.x - lo.x < hi.y - lo.y);
@@ -142,6 +154,7 @@ fn bucket(set: &InstanceSet, kind: u16) -> Buckets {
     for members in chunks.into_values() {
         halve(set, members, &mut parts);
     }
+    pack_lists(&mut parts);
     Buckets {
         count: members.len(),
         density,
@@ -322,11 +335,29 @@ mod tests {
                 let actual: Vec<_> = runs
                     .into_iter()
                     .flatten()
+                    .filter(|p| !pack || eye.distance(p.lo) <= reach)
                     .flat_map(|p| &p.members)
                     .collect();
                 assert_eq!(actual, expected);
             }
         }
+    }
+
+    #[test]
+    fn crossing_a_cells_reach_keeps_its_neighbours_list() {
+        let set = InstanceSet::new([0.; 3], grid(1024., 128., 0));
+        let cells = bucket(&set, 0).chunks;
+        let members = |z, pack| {
+            lists(&cells, Vec2::new(0., z), 128., pack)
+                .find(|list| list.iter().any(|p| p.lo == Vec2::new(0., 128.)))
+                .unwrap()
+                .iter()
+                .flat_map(|p| &p.members)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(members(127., false).len(), 1);
+        assert!(members(127., true).len() > 1);
+        assert_eq!(members(127., true), members(129., true));
     }
 
     /// A lone tree is drawn while it is large enough to see, whatever the
