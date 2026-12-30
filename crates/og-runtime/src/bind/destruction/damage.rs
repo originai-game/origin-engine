@@ -12,7 +12,7 @@ pub(super) type Strike = (u64, Vec3, Vec3, f32, f32, f32);
 /// strikes and the explosions.
 pub(super) struct Gathered {
     pub(super) hits: BTreeMap<u64, Hits>,
-    pub(super) bursts: Vec<(u64, Vec3)>,
+    pub(super) bursts: Vec<(u64, Vec3, f32)>,
     pub(super) strikes: Vec<Strike>,
     pub(super) explosions: Vec<Explosion>,
 }
@@ -28,7 +28,7 @@ pub(super) fn gather_hits(
     poses: &Poses,
 ) -> og_core::Result<Gathered> {
     let mut hits: BTreeMap<u64, Hits> = BTreeMap::new();
-    let mut bursts: Vec<(u64, Vec3)> = Vec::new();
+    let mut bursts = Vec::new();
     let mut owner: BTreeMap<u64, u64> = BTreeMap::new();
     for (&k, p) in &st.props {
         if !p.placed {
@@ -87,7 +87,9 @@ pub(super) fn gather_hits(
                     let along = v.normal * if side == "b" { 1.0 } else { -1.0 };
                     strikes.push((k, point, rel.normalize_or(along), s.radius, amount, closing));
                 }
-                hits.entry(k).or_default().damage.push((
+                let hit = hits.entry(k).or_default();
+                hit.impact_energy += 0.5 * closing * amount;
+                hit.damage.push((
                     Damage {
                         point,
                         min_radius: s.radius / 3.0,
@@ -101,7 +103,7 @@ pub(super) fn gather_hits(
                     [s.hit_fx, s.hit_vfx]
                         .into_iter()
                         .filter(|&h| h != 0)
-                        .map(|h| (h, point)),
+                        .map(|h| (h, point, 1.)),
                 );
             }
         }
@@ -140,7 +142,7 @@ pub(super) fn gather_hits(
                         [s.hit_fx, s.hit_vfx]
                             .into_iter()
                             .filter(|&h| h != 0)
-                            .map(|h| (h, point)),
+                            .map(|h| (h, point, 1.)),
                     );
                 }
             }
@@ -269,8 +271,50 @@ pub(super) struct Broken {
     /// Joints broken this tick that shed grit, and the mass of the piece
     /// beside each (which the blast's push is shared by).
     pub(super) crumbs: Vec<(Crumb, f32)>,
-    /// breakFx, hitFx and debris bursts: (emitter, where).
-    pub(super) bursts: Vec<(u64, Vec3)>,
+    /// breakFx, hitFx and debris bursts: (emitter, where, emission).
+    pub(super) bursts: Vec<(u64, Vec3, f32)>,
+    pub(super) break_sites: Vec<std::ops::Range<usize>>,
+}
+
+impl Broken {
+    // Keep one slot per configured effect per island, in event order.
+    // Changing the number of ECS spawns would renumber later bodies.
+    pub(super) fn break_at(&mut self, effects: [u64; 2], point: Vec3) {
+        let start = self.bursts.len();
+        for h in effects {
+            if h != 0 && self.bursts.len() < MAX_BURSTS {
+                self.bursts.push((h, point, 1.));
+            }
+        }
+        if self.bursts.len() > start {
+            self.break_sites.push(start..self.bursts.len());
+        }
+    }
+
+    fn size_breaks(&mut self, area: f32, joules: f32, multiplier: f32, mixed: u64) {
+        let share = multiplier * (area + joules / 10000.).sqrt() / self.break_sites.len() as f32;
+        for range in &self.break_sites {
+            for (h, _, amount) in &mut self.bursts[range.clone()] {
+                // Full emission already uses all the emitter's particles.
+                // Increase projected area instead, never a sound or shake.
+                *amount = share.min(if *h == mixed { 1. } else { 4. });
+            }
+        }
+    }
+}
+
+#[test]
+fn larger_cuts_grow_the_same_bursts_without_scaling_mixed_effects() {
+    let mut out = Broken::default();
+    out.break_at([1, 2], Vec3::ZERO);
+    for (area, multiplier, expected) in [(1., 1., 1_f32), (4., 1., 2.), (4., 10., 4.), (4., 0., 0.)]
+    {
+        out.size_breaks(area, 0., multiplier, 2);
+        assert_eq!(
+            out.bursts,
+            [(1, Vec3::ZERO, expected), (2, Vec3::ZERO, expected.min(1.))]
+        );
+    }
 }
 
 /// One prop's tick: its hits wear its bonds, stress breaks what can no
@@ -342,6 +386,7 @@ pub(super) fn break_prop(
         place(ctx, l, k, p, a, s.mat.density)?;
     }
     p.fractured = true;
+    out.break_sites.clear();
     free_islands(
         ctx,
         l,
@@ -355,7 +400,86 @@ pub(super) fn break_prop(
         cause,
         out,
     )?;
-    shatter_chunks(ctx, l, t, at, p, scale, inherit, &shatter, out)
+    shatter_chunks(ctx, l, t, at, p, scale, inherit, &shatter, out)?;
+    // Count a new face once, even when both sides become separate islands.
+    // Sample equal shares of area so a shower of tiny chips cannot crowd
+    // a large fracture out of the tick's burst budget.
+    let count = out.break_sites.len();
+    if count > 0 {
+        let faces =
+            a.bonds
+                .iter()
+                .zip(&broken_now)
+                .filter(|(_, fresh)| **fresh)
+                .map(|(b, _)| {
+                    (
+                        b.area,
+                        b.a,
+                        b.centroid,
+                        b.normal.cross(b.section_axis) * b.section_reach[1],
+                    )
+                })
+                .chain(a.chunks.iter().zip(&anchors_before).enumerate().filter_map(
+                    |(i, (c, old))| {
+                        (*old > 0. && p.inst.anchors[i] <= 0.).then_some((
+                            c.anchor_area,
+                            i as u32,
+                            c.anchor_centroid,
+                            Vec3::ZERO,
+                        ))
+                    },
+                ))
+                .chain(shatter.iter().map(|&i| {
+                    // Child interfaces have no support bonds. Approximate a
+                    // cross section by volume divided by the longest span.
+                    let c = &a.chunks[i as usize];
+                    let span = c
+                        .hull
+                        .iter()
+                        .map(|v| v.abs().max_element())
+                        .fold(0., f32::max)
+                        * 2.;
+                    (c.volume / span.max(1e-6), i, c.centroid, Vec3::ZERO)
+                }));
+        let area = faces.clone().map(|f| f.0).sum::<f32>();
+        let spread = crate::bind::vfx::index(s.break_vfx).is_some_and(|id| {
+            lock(&l.effects).get(id).is_some_and(|effect| {
+                effect
+                    .vfx
+                    .elements
+                    .iter()
+                    .all(|e| matches!(e.kind, og_bundle::vfx::VfxKind::Emitter { .. }))
+            })
+        });
+        out.size_breaks(
+            area * scale * scale,
+            h.impact_energy,
+            t.res.break_emission,
+            if spread { 0 } else { s.break_vfx },
+        );
+        if area > 0. {
+            let mut sites = faces.peekable();
+            let mut offset = 0.;
+            for (i, range) in out.break_sites.iter().enumerate() {
+                let target = area * (i as f32 + 0.5) / count as f32;
+                while let Some(&(size, chunk, point, reach)) = sites.peek() {
+                    if offset + size >= target {
+                        let point = point + reach * ((target - offset) / size - 0.5);
+                        let at = place_chunk(at, &frame, chunk, point);
+                        for (h, pos, _) in &mut out.bursts[range.clone()] {
+                            if *h == s.break_fx || spread {
+                                *pos = at;
+                            }
+                        }
+                        break;
+                    }
+                    offset += size;
+                    sites.next();
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The stress solver on what stands (when something changed) and, every
