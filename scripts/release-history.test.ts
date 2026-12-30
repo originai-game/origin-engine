@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { added, features } from "./release-history.ts";
+import { added, features, told } from "./release-history.ts";
 
 const sha = (c: string) => c.repeat(40);
 
@@ -21,4 +21,15 @@ test("added entries are new by name and kind, once each, without fields and memb
   expect(added([e("og.town", "module"), e("open", "fn")], [
     e("og.town", "module"), e("open", "fn"), e("open", "type"), e("Desc", "type"), e("Desc", "type", "other"), e("Desc", "column"), e("World.town", "member"),
   ])).toEqual([e("open", "type"), e("Desc", "type")]);
+});
+
+test("a model's notes go to their own commits, leads first in its order, and an answer that misses one is refused", () => {
+  const commits = features(["a", "b", "c"].map(c => `${sha(c)}\tfeat(x): Subject ${c}`).join("\n"));
+  const note = (id: number) => ({ id, en: `English ${id}`, zh: `中文 ${id}` });
+  const answer = (notes: unknown[], leads: number[]) => JSON.stringify({ notes, leads });
+  const out = told(commits, `\`\`\`json\n${answer([note(2), note(0), note(1)], [2, 1])}\n\`\`\``);
+  expect(out.map(f => [f.revision[0], f.text?.zh, f.lead])).toEqual([["c", "中文 2", true], ["b", "中文 1", true], ["a", "中文 0", undefined]]);
+  expect(() => told(commits, answer([note(0), note(1)], []))).toThrow();
+  expect(() => told(commits, answer([note(0), note(1), { id: 2, en: "English", zh: "English" }], []))).toThrow();
+  expect(() => told(commits, answer([note(0), note(1), note(2)], [7]))).toThrow();
 });
