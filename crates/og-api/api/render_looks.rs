@@ -418,7 +418,7 @@ pub struct Stylise {
 #[og::resource]
 pub struct MaterialStyle {
     #[og::group("Toon")]
-    /// Cel shading for every lit material, as StandardMaterialDesc.toon: light quantised by the ramp, hard highlights. A material with a physical lobe (clearcoat, transmission and the rest) keeps its physical shading; set its own toon to make it toon anyway.
+    /// Cel shading for every lit material, as StandardMaterialDesc.toon: light quantised by the ramp, hard highlights on metal and on what is smoother than roughness 0.5 alone. A material with a physical lobe (clearcoat, transmission and the rest) keeps its physical shading; set its own toon to make it toon anyway.
     pub toon: bool,
     /// The toon ramp for materials without their own (StandardMaterialDesc.gradientMap, og.load.texture): its first row maps the light's angle to the light received, read without filtering; 0 is three built-in bands.
     pub gradientMap: Texture,

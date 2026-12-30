@@ -396,7 +396,7 @@ pub struct StandardMaterialDesc {
     )]
     /// No lighting at all, as three.js MeshBasicMaterial: the colour (times map) plus emissive.
     pub unlit: bool,
-    /// Cel shading, as three.js MeshToonMaterial: light is quantized by gradientMap (three built-in bands without one), highlights are hard.
+    /// Cel shading, as three.js MeshToonMaterial: light is quantized by gradientMap (three built-in bands without one), and highlights are hard, on metal and on what is smoother than roughness 0.5 alone.
     pub toon: bool,
     /// The toon ramp: a texture whose first row maps the light's angle (left dark, right lit) to the light received, read without filtering.
     pub gradientMap: Option<Texture>,
