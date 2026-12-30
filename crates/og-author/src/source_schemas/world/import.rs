@@ -38,7 +38,7 @@ pub mod animation;
 #[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "file texture, file sound, import an image, import a png, import a glb, import an mp3, image file, audio file, music file, font file"))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ImportInput {
-    /// A model file: its meshes, materials, skeleton and clips. One without bones gets them with `skeleton: {}`: a person, a four-legged animal, or the bones its author gives.
+    /// A model file: its meshes, materials, skeleton and clips, as one model; a wheel, a lid or a door that game code turns is another import of the file, by its `node`. One without bones gets them with `skeleton: {}`: a person, a four-legged animal, or the bones its author gives.
     #[schemars(extend("x-og-aliases" = "auto rig, autorig, auto rigging, auto skinning, rig a model, rig a mesh without bones, add bones, skin weights, weight painting, bind mesh, unrigged model, static character, quadruped skeleton, generated character, Mixamo, Tripo, Meshy"))]
     Model(Box<Model>),
     Texture(Texture),
@@ -70,7 +70,7 @@ input!(Model {
     options: super::model::ModelOptions,
     /// Gives a model without bones a skeleton and skin weights. `skeleton: {}` tells a person from a four-legged animal, measures the joints and binds the mesh. A person then plays what any humanoid does: animation.libraries, og.anim.retarget, animation.moves, foot and hand IK. A four-legged animal walks, trots and gallops with og.Gait and an og.GaitLeg `{bone: 'leftFrontToes', bones: 3}` on each leg. The cook's report prints the joints it measured and, for each stress pose and the worst of its clips, the largest edge stretch; what it cannot tell apart it refuses, naming the joints to give. It relaxes the weights too, unless relaxSkin is false. Best from a model that stands straight with its limbs apart.
     skeleton: Option<Skeleton>,
-    /// Import only the node of this name, with its children, from a file that lays several models side by side. Its own origin becomes the model's; it keeps the turn and scale it has in the file. front, up, pivot and height then read it alone. Static: a skinned node is refused and the file's clips are left out.
+    /// Import only the node of this name, with its children: a part that moves by itself (stand it where the node stands in the file), or one of several models a file lays side by side. Its own origin becomes the model's; it keeps the turn and scale it has in the file. front, up, pivot and height then read it alone. Static: a skinned node is refused and the file's clips are left out.
     #[schemars(length(min = 1))]
     node: Option<String>,
     process: Option<Process>,
