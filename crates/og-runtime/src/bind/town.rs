@@ -32,7 +32,7 @@ use crate::host::codec::{Layout, RowMut};
 use crate::host::wire::{self, ResidentStart, ResidentState, ResidentsDesc, TownDesc, record};
 use crate::present::fx::individuals::Individual;
 use glam::{Quat, Vec2, Vec3};
-use og_ai::nav::{NavAgent, STATUS_AT_DOOR, STATUS_ON_LINK};
+use og_ai::nav::{NavAgent, STATUS_ARRIVED, STATUS_AT_DOOR, STATUS_ON_LINK, STATUS_PARTIAL};
 use og_ai::residents::{
     self, Danger, Doing, Entry, Memo, NONE, Now, Person, Spot, Timetable, Town, Why,
 };
@@ -108,6 +108,8 @@ pub(crate) fn enable(world: &mut World, name: &str) -> og_core::Result<()> {
     if name == DANGER {
         return Ok(());
     }
+    // Who crosses a street is sent round a standing car.
+    grant_mounted(world, crate::bind::traffic::SYSTEM, name)?;
     grant_mounted(world, LOOKS, name)
 }
 
@@ -211,6 +213,7 @@ struct Fields {
     nav: FieldRef,
     link: FieldRef,
     status: FieldRef,
+    remaining: FieldRef,
     seeking: FieldRef,
     speed: FieldRef,
     target: FieldRef,
@@ -225,6 +228,7 @@ impl Fields {
             nav: world.field::<NavAgent>("nav")?,
             link: world.field::<NavAgent>("activeLink")?,
             status: world.field::<NavAgent>("status")?,
+            remaining: world.field::<NavAgent>("remaining")?,
             seeking: world.field::<NavAgent>("seeking")?,
             speed: world.field::<NavAgent>("speed")?,
             target: world.field::<NavAgent>("target")?,
@@ -241,6 +245,7 @@ struct Body {
     nav: u64,
     link: u32,
     status: u32,
+    remaining: f32,
     seeking: bool,
     speed: f32,
     target: Vec3,
@@ -265,6 +270,7 @@ fn bodies<T, N>(
         let nav = a.read::<u64>(fields.nav)?;
         let link = a.read::<u32>(fields.link)?;
         let status = a.read::<u32>(fields.status)?;
+        let remaining = a.read::<f32>(fields.remaining)?;
         let seeking = a.read::<Bool8>(fields.seeking)?;
         let speed = a.read::<f32>(fields.speed)?;
         let target = a.read::<Vec3>(fields.target)?;
@@ -278,6 +284,7 @@ fn bodies<T, N>(
                     nav: nav[i],
                     link: link[i],
                     status: status[i],
+                    remaining: remaining[i],
                     seeking: seeking[i].get(),
                     speed: speed[i],
                     target: target[i],
@@ -324,7 +331,7 @@ struct Row {
     there: bool,
 }
 
-fn person(d: &record::Resident, known: &Known, at: Vec3) -> Person {
+fn person(d: &record::Resident, known: &Known, at: Vec3, zero: Vec3) -> Person {
     let mut p = Person::new(
         u64::from(d.seed),
         known.index(d.home),
@@ -337,6 +344,7 @@ fn person(d: &record::Resident, known: &Known, at: Vec3) -> Person {
     (p.slot, p.until) = (d.place, d.until_tick);
     (p.waited, p.refused) = (d.waited_ticks, known.index(d.refused));
     p.entry = d.entry.wrapping_sub(1);
+    p.via = d.rounding.then(|| d.via + zero);
     p.doing = [
         Doing::Idle,
         Doing::Going,
@@ -465,6 +473,7 @@ fn written(
     known: &Known,
     mut bytes: Vec<u8>,
     p: &Person,
+    zero: Vec3,
     with: u64,
     doors: &[u64],
 ) -> Vec<u8> {
@@ -479,6 +488,9 @@ fn written(
     out.set_handles("doors", doors);
     out.set_u32("waitedTicks", p.waited);
     out.set_u64("refused", known.id(p.refused));
+    out.set_bool("rounding", p.via.is_some());
+    let via = p.via.map_or(Vec3::ZERO, |v| v - zero);
+    out.set_vec3("via", via.to_array());
     bytes
 }
 
@@ -557,19 +569,23 @@ fn run(
             let mut p = match note.person {
                 Some(p) if note.of == own.version => p,
                 _ => {
-                    let mut p = person(d, &known, row.body.position);
+                    let mut p = person(d, &known, row.body.position, zero);
                     if note.town == h {
                         p.memo = note.memo;
                     }
                     let id = if with == NONE { 0 } else { d.with };
-                    let same = written(&layout, &known, own.bytes.clone(), &p, id, &d.doors);
+                    let same = written(&layout, &known, own.bytes.clone(), &p, zero, id, &d.doors);
                     note.exact = same == own.bytes;
                     (note.of, note.person) = (own.version, Some(p));
                     p
                 }
             };
             p.position = row.body.position + zero;
-            p.barred = row.body.status == STATUS_AT_DOOR;
+            // At a shut door, or where a way that does not lead there ends.
+            let ended = row.body.status == STATUS_PARTIAL && row.body.remaining < 0.5;
+            p.barred = row.body.status == STATUS_AT_DOOR || row.body.seeking && ended;
+            p.reached = (row.body.seeking && row.body.status == STATUS_ARRIVED)
+                .then_some(row.body.target + zero);
             p.with = with;
             p.attending = (d.attending != 0)
                 .then(|| r.position(Entity::from_bits(d.attending)))
@@ -579,12 +595,19 @@ fn run(
         }
         residents::step(&known.town, &mut people, &dangers, &now);
         for (row, p) in rows.iter().zip(&people) {
-            let there = matches!(p.doing, Doing::There | Doing::Talking);
             let body = &row.body;
+            // Who got only near goes on seeking, or og.nav would no longer
+            // say that they have arrived.
+            let near = |goal: Vec3| {
+                let d = goal - p.position;
+                Vec2::new(d.x, d.z).length() < residents::THERE
+            };
+            let there =
+                matches!(p.doing, Doing::There | Doing::Talking) && p.goal.is_some_and(near);
             // Nobody stops in a doorway.
             let seeking = p.goal.is_some() && !there || body.status == STATUS_ON_LINK;
             let speed = p.speed * p.hurry;
-            let target = p.goal.map_or(body.target, |goal| goal - zero);
+            let target = p.via.or(p.goal).map_or(body.target, |goal| goal - zero);
             if (seeking, speed, target) != (body.seeking, body.speed, body.target) {
                 let mut agent = ctx.get::<NavAgent>(row.entity).map_err(reason)?;
                 (agent.seeking, agent.speed, agent.target) = (seeking, speed, target);
@@ -614,7 +637,7 @@ fn run(
             let said = |p: &Person| {
                 (
                     (p.spot, p.slot, p.entry, p.until, p.waited, p.refused),
-                    (p.doing, p.why),
+                    (p.doing, p.why, p.via),
                 )
             };
             let before = own.note.person.as_mut().expect("read above");
@@ -626,7 +649,15 @@ fn run(
             {
                 continue;
             }
-            let bytes = written(&layout, &known, own.bytes.clone(), p, with, &row.doors);
+            let bytes = written(
+                &layout,
+                &known,
+                own.bytes.clone(),
+                p,
+                zero,
+                with,
+                &row.doors,
+            );
             if bytes != own.bytes {
                 kept.write(ctx, &layout, row.at, bytes)?;
                 wrote = true;

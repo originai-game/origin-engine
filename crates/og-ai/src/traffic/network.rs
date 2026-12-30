@@ -34,6 +34,8 @@ pub struct Street {
 pub struct Line {
     pub points: Vec<Vec3>,
     pub at: Vec<f32>,
+    /// A circle round it, seen from above: its middle and radius.
+    pub round: (Vec2, f32),
 }
 
 impl Line {
@@ -47,7 +49,11 @@ impl Line {
                 s
             })
             .collect();
-        Self { points, at }
+        let lo = points.iter().map(|p| flat(*p)).reduce(Vec2::min);
+        let hi = points.iter().map(|p| flat(*p)).reduce(Vec2::max);
+        let (lo, hi) = (lo.unwrap_or_default(), hi.unwrap_or_default());
+        let round = ((lo + hi) / 2.0, lo.distance(hi) / 2.0);
+        Self { points, at, round }
     }
 
     pub fn length(&self) -> f32 {

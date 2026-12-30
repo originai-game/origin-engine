@@ -18,8 +18,8 @@ use crate::engine::{Engine, engine};
 use crate::host::codec::{Layout, RowMut};
 use crate::host::wire::{self, DriverStart, DriverStartsDesc, TrafficRoadsDesc, WheelPose, record};
 use glam::{Quat, Vec2, Vec3};
-use og_ai::nav::NavAgent;
-use og_ai::traffic::drive::{self, Car, Doing, NONE, Obstacle};
+use og_ai::nav::{NavAgent, STATUS_MOVING, STATUS_PARTIAL};
+use og_ai::traffic::drive::{self, Car, Doing, NONE, Obstacle, Walker};
 use og_ai::traffic::network::{Network, Street};
 use og_core::math::{atan2, quat_from_axis_angle};
 use og_core::{IdMap, Reflect, lock};
@@ -105,7 +105,7 @@ pub(crate) fn install(
     let physics = physics.clone();
     let mut desc = SystemDesc::new(SYSTEM)
         .read::<CharacterController>()
-        .read::<NavAgent>()
+        .write::<NavAgent>()
         .write::<Transform>()
         .write::<Velocity>()
         .write::<RigidBody>()
@@ -153,6 +153,20 @@ impl Row {
     }
 }
 
+/// The og.Residents.
+fn residents(ctx: &SystemContext<'_>) -> og_core::Result<IdMap<u64, ()>> {
+    let mut out = IdMap::new();
+    let Ok(id) = ctx.id_by_name(crate::bind::town::RESIDENT) else {
+        return Ok(out);
+    };
+    for a in ctx.query_with(&QueryDesc::new().read::<NavAgent>())? {
+        if a.has(id) {
+            out.extend(a.entities().iter().map(|e| (e.to_bits(), ())));
+        }
+    }
+    Ok(out)
+}
+
 /// Every `T` and the place of its entity, in entity order.
 fn standing<T: Reflect>(ctx: &SystemContext<'_>) -> og_core::Result<Vec<(Entity, T, Vec3)>> {
     let mut entities: Vec<Entity> = Vec::new();
@@ -179,10 +193,14 @@ fn axles(net: &Network, car: &Car, base: f32) -> (Vec3, Vec3) {
 
 fn run(ctx: &mut SystemContext<'_>, eng: &Engine, physics: &PhysicsSystem) -> Result<(), String> {
     let reason = |e: og_core::Error| e.reason().to_string();
-    let (layout, origin) = {
+    let (layout, origin, resident) = {
         let st = eng.state.borrow();
-        let origin = st.layouts.get(crate::world::origin::RESOURCE).cloned();
-        (st.layouts.get(DRIVER).cloned(), origin)
+        let of = |name: &str| st.layouts.get(name).cloned();
+        (
+            of(DRIVER),
+            of(crate::world::origin::RESOURCE),
+            of(crate::bind::town::RESIDENT),
+        )
     };
     let Some(layout) = layout else {
         return Ok(());
@@ -220,11 +238,25 @@ fn run(ctx: &mut SystemContext<'_>, eng: &Engine, physics: &PhysicsSystem) -> Re
     // Who is about: people, and the cars no driver drives.
     let mut obstacles = Vec::new();
     let mut players = Vec::new();
-    for (_, a, at) in standing::<NavAgent>(ctx).map_err(reason)? {
+    let mut walkers = Vec::new();
+    let minds = residents(ctx).map_err(reason)?;
+    for (e, a, at) in standing::<NavAgent>(ctx).map_err(reason)? {
+        let goes = a.seeking && a.drive && matches!(a.status, STATUS_MOVING | STATUS_PARTIAL);
+        if goes && minds.contains_key(&e.to_bits()) {
+            let who = Walker {
+                position: at + zero,
+                way: a.waypoint - at,
+                speed: a.speed,
+                radius: a.radius,
+            };
+            walkers.push((e, obstacles.len(), who));
+        }
         obstacles.push(Obstacle {
             position: at + zero,
             velocity: a.velocity,
             radius: a.radius,
+            over: Vec3::ZERO,
+            asks: false,
         });
     }
     for (_, c, at) in standing::<CharacterController>(ctx).map_err(reason)? {
@@ -233,6 +265,8 @@ fn run(ctx: &mut SystemContext<'_>, eng: &Engine, physics: &PhysicsSystem) -> Re
             position: at + zero,
             velocity: c.velocity,
             radius: 0.4,
+            over: Vec3::ZERO,
+            asks: false,
         });
     }
     for (e, v, at) in standing::<Vehicle>(ctx).map_err(reason)? {
@@ -247,6 +281,8 @@ fn run(ctx: &mut SystemContext<'_>, eng: &Engine, physics: &PhysicsSystem) -> Re
                 position: at + zero + way * along * v.wheel_base,
                 velocity: velocity.map_or(Vec3::ZERO, |v| v.linear),
                 radius: v.track / 2.0,
+                over: Vec3::ZERO,
+                asks: false,
             });
         }
     }
@@ -270,7 +306,9 @@ fn run(ctx: &mut SystemContext<'_>, eng: &Engine, physics: &PhysicsSystem) -> Re
         eng,
         physics,
         layout: &layout,
+        resident: resident.as_ref(),
         obstacles,
+        walkers,
         players,
         hubs,
         zero,
@@ -289,7 +327,12 @@ struct Round<'a> {
     eng: &'a Engine,
     physics: &'a PhysicsSystem,
     layout: &'a Layout,
+    /// og.Resident's, once a world names it.
+    resident: Option<&'a Layout>,
     obstacles: Vec<Obstacle>,
+    /// Who minds the cars before crossing, with their place among
+    /// `obstacles`.
+    walkers: Vec<(Entity, usize, Walker)>,
     /// Who makes a car near them solid.
     players: Vec<Vec3>,
     hubs: Hubs,
@@ -408,14 +451,27 @@ impl Round<'_> {
                 .or_insert_with(|| net.towards(goal).into())
                 .clone()
         };
-        drive::step(
-            net,
-            &mut cars,
-            &self.obstacles,
-            |i| rows[i].solid(),
-            towards,
-            dt,
-        );
+        let mut obstacles = self.obstacles.clone();
+        for (e, at, who) in &self.walkers {
+            let Some(c) = drive::crossing(net, &cars, who) else {
+                continue;
+            };
+            (obstacles[*at].over, obstacles[*at].asks) = (c.over, c.waits);
+            if let (Some(round), Some(layout)) = (c.round, self.resident) {
+                let id = ctx.id_by_name(crate::bind::town::RESIDENT)?;
+                let mut bytes = ctx.get_bytes(*e, id)?;
+                let mut row = RowMut::new(layout, &mut bytes);
+                row.set_bool("rounding", true);
+                row.set_vec3("via", (round - zero).to_array());
+                ctx.set_bytes(*e, id, &bytes)?;
+            } else if c.waits {
+                // Through og.nav's next tick.
+                let mut agent = ctx.get::<NavAgent>(*e)?;
+                agent.held_until = agent.held_until.max(ctx.time().tick as u32 + 2);
+                ctx.set(*e, agent)?;
+            }
+        }
+        drive::step(net, &mut cars, &obstacles, |i| rows[i].solid(), towards, dt);
 
         for (r, car) in rows.iter_mut().zip(&cars) {
             let base = r.base();

@@ -517,7 +517,8 @@ fn windows_are_lit_where_someone_is_home_and_awake() {
     }
 }
 
-/// A house of two rooms, one behind the other, and the street before it.
+/// A house of two rooms, one behind the other, a vault behind them without a
+/// door, and the street before it, with a bench beside its end.
 const HOUSE: &str = "import {file} from '@origingame/engine/author';
 const spot=(id,kind,x,capacity,more={})=>({id,values:{kind,position:[x,0,0],capacity,...more}});
 const indoors={sheltered:true,building:'house',yaw:Math.PI/2};
@@ -525,6 +526,8 @@ export default file.table({record:'og.Spot',rows:[
  spot('bed','home',1.3,2,indoors),
  spot('cellar','work',4.4,2,indoors),
  spot('square','meet',-6,4),
+ spot('vault','meet',7.3,2),
+ spot('bench','meet',-10.5,2),
 ]});";
 
 /// Ways going in at a door could fail: they walk through the shut leaf, the
@@ -532,7 +535,8 @@ export default file.table({record:'og.Spot',rows:[
 /// one that stood open is shut, they vanish while it still stands ajar, two
 /// from either side block each other, one held open by a player keeps its
 /// opener from the next, one whose entity is unloaded holds them up, they
-/// wait for ever at one they cannot open, or a world restored with someone in
+/// wait for ever at one they cannot open or before a room without one, never
+/// get to a spot beside the floor, or a world restored with someone in
 /// the doorway goes on another way.
 #[test]
 fn people_open_doors_go_in_and_shut_them() {
@@ -545,9 +549,11 @@ fn people_open_doors_go_in_and_shut_them() {
     let body = og_load_gltf(t.engine, "base/body".into(), None).unwrap();
     let rig = og_load_animation(t.engine, "base/body".into()).unwrap();
     const WALLS: [f32; 2] = [0.0, 2.6];
+    const BLIND: f32 = 6.2;
     let wall = |x: f32| json!({ "min": place(Vec3::new(x - 0.1, 0.0, -4.0)), "max": place(Vec3::new(x + 0.1, 2.0, 4.0)) });
+    let walls = [WALLS[0], WALLS[1], BLIND].map(wall);
     let floor = json!({ "min": place(Vec3::new(-10.0, 0.0, -4.0)),
-        "max": place(Vec3::new(8.0, 2.0, 4.0)), "agentRadius": 0.3, "blocked": WALLS.map(wall) });
+        "max": place(Vec3::new(8.0, 2.0, 4.0)), "agentRadius": 0.3, "blocked": walls });
     let mesh = og_nav_build(t.engine, Some(&wire(floor))).unwrap().mesh as f64;
     let doors = [0, 1].map(|i| {
         let (x, id) = (WALLS[i], 3 + i as u32);
@@ -575,6 +581,7 @@ fn people_open_doors_go_in_and_shut_them() {
 
     let row = |id: &str| og_table_row(t.engine, "base/spots".into(), id.into()).unwrap() as f64;
     let [bed, cellar, square] = ["bed", "cellar", "square"].map(row);
+    let [vault, bench] = ["vault", "bench"].map(row);
     let clip = rig.clips[0].clip;
     let people = t.settle(0);
     assert_eq!(people.len(), 2);
@@ -724,5 +731,101 @@ fn people_open_doors_go_in_and_shut_them() {
     og_world_despawn(t.engine, front).unwrap();
     send_all(cellar);
     until("in the cellar", 1200, &|| all_at(cellar));
+
+    // No door leads into the vault: they go as far as they can, and give up.
+    send_all(vault);
+    let turns_back = |e: &f64| t.get(*e, "og.Resident")["refused"].as_f64() == Some(vault);
+    until("given up", 1200, &|| people.iter().all(turns_back));
+    until("in bed", 1200, &|| all_at(bed));
+
+    // The floor ends short of the bench: from there they are at it, and stay.
+    send_all(bench);
+    until("at the bench", 1200, &|| all_at(bench));
+    for _ in 0..120 {
+        tick();
+        assert!(all_at(bench) && people.iter().all(|e| x(*e) > -10.0));
+    }
+    assert!(og_engine_destroy(t.engine));
+}
+
+/// Ways crossing a street could fail at this boundary: a car drives through
+/// someone, people stand at the kerb for as long as traffic goes by, both
+/// wait for each other for ever, or a restored town crosses otherwise.
+#[test]
+fn people_and_cars_let_each_other_by_at_a_street() {
+    let root = super::temp::TempDir::new("town-street");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(root.join("content/spots.ts"), SPOTS).unwrap();
+    let cooked = og_cook::cook_project(&root, &Default::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    // To work and the square, all over one street, in the first half minute.
+    let t = town(
+        &root,
+        json!({ "enabled": true, "start": 7.1, "speed": 0.03 }),
+    );
+    let end = |x: f32| place(Vec3::new(x, 0.0, 7.0));
+    let streets = json!({ "streets": [{ "points": [end(-40.0), end(70.0)] }] });
+    let roads = og_traffic_roads(t.engine, Some(&wire(streets))).unwrap() as f64;
+    let many = json!({ "count": 12, "apart": 9 });
+    let cars: Vec<f64> = (og_traffic_starts(t.engine, roads, Some(&wire(many)))
+        .unwrap()
+        .iter())
+    .map(|s| {
+        let q = s.quaternion;
+        let at = json!({ "position": place(s.position),
+                "quaternion": { "x": q.x, "y": q.y, "z": q.z, "w": q.w } });
+        let e = og_world_spawn(t.engine, Some(&wire(at))).unwrap() as f64;
+        t.insert(e, "og.Driver", json!({ "roads": roads }));
+        e
+    })
+    .collect();
+    let people = t.settle(0);
+    let save = og_world_snapshot(t.engine, None).unwrap();
+    let mut stood = vec![0u32; people.len()];
+    let (mut longest, mut waited) = (0, 0);
+    for tick in 0..2400 {
+        t.run(1);
+        let drives: Vec<(Vec3, Vec3, f32)> = (cars.iter())
+            .map(|c| {
+                let at = t.get(*c, "og.Transform");
+                let q = &at["quaternion"];
+                let q = og_core::glam::Quat::from_xyzw(
+                    num(&q["x"]),
+                    num(&q["y"]),
+                    num(&q["z"]),
+                    num(&q["w"]),
+                );
+                let speed = num(&t.get(*c, "og.Driver")["speed"]);
+                (position(&at), q * Vec3::Z, speed)
+            })
+            .collect();
+        for (i, e) in people.iter().enumerate() {
+            let agent = t.get(*e, "og.NavAgent");
+            let p = position(&t.get(*e, "og.Transform"));
+            for (at, way, speed) in &drives {
+                let d = p - *at;
+                let hit = d.dot(*way).abs() < 2.25 && d.cross(*way).length() < 0.9;
+                assert!(
+                    !hit || *speed < 0.1,
+                    "{tick}: {speed} m/s through one at {p}"
+                );
+            }
+            let holds = num(&agent["heldUntil"]) > tick as f32;
+            waited += u32::from(holds);
+            stood[i] = if holds { stood[i] + 1 } else { 0 };
+            longest = longest.max(stood[i]);
+        }
+    }
+    assert!(waited > 0, "nobody ever met a car");
+    assert!(longest <= 240, "one stood {longest} ticks at the kerb");
+    for e in &people {
+        let who = t.get(*e, "og.Resident");
+        assert!(who["state"] != "going", "still on the way: {who}");
+    }
+    let hash = t.hash();
+    og_world_restore(t.engine, save, None).unwrap();
+    t.run(2400);
+    assert_eq!(t.hash(), hash);
     assert!(og_engine_destroy(t.engine));
 }

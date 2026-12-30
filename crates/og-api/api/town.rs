@@ -107,7 +107,7 @@ pub enum ResidentReason {
 #[og::column(array = Uint32Array, stride = 1, value = ResidentReason)]
 pub struct ResidentReason;
 
-/// Lives in a town: follows its timetable from spot to spot, on an entity with an og.NavAgent, whose target, seeking and speed it writes. Rain (og.Weather) sends them from a spot in the open to the nearest `sheltered` one, an og.Danger nearby away from it; both let them go on after. Two who stand near each other at a spot talk now and then, facing each other.
+/// Lives in a town: follows its timetable from spot to spot, on an entity with an og.NavAgent, whose target, seeking and speed it writes. Rain (og.Weather) sends them from a spot in the open to the nearest `sheltered` one, an og.Danger nearby away from it; both let them go on after. Two who stand near each other at a spot talk now and then, facing each other. Before a street of og.traffic they stand while a car is too near to stop (NavAgent.heldUntil), cars stop for who crosses, and one that stands in the way they walk round; put a spot people stand at a few metres from where streets are crossed.
 /// With og.NavFilter.opensDoors they open a shut og.Door on their way and shut it behind them, but not one that stood open, nor on a player in the doorway; og.systems.interact turns its leaf and opens its link. They know a door by its `mesh` and `link`: a file.place's has both, on a file.district's or file.buildings' the game writes `mesh` once it has loaded the navmesh. One that follows a `toggle` they cannot open: after 10 s before it they give up (`refused`); og.NavFilter.opensDoors says how to have them go another way.
 /// It is the same person near and far, awake or asleep, seen or not: only how they are drawn changes (og.ResidentLook). To talk to one, set `attending` to the player: they stop, turn to them and wait; set it to 0 and they go on with their day.
 #[doc = r#"```ts
@@ -186,9 +186,17 @@ pub struct Resident {
     #[og::unit(ticks)]
     #[og::readonly]
     pub waitedTicks: u32,
-    /// Written: the spot they gave up on after 10 s at a door that stayed shut, until the hour or `reason` changes; 0 none. They go home instead, and stay where they are when that is it.
+    /// Written: the spot they gave up on after 10 s at a door that stayed shut or where the navmesh ends short of it, until the hour or `reason` changes; 0 none. They go home instead, and stay where they are when that is it.
     #[og::readonly]
     pub refused: TableRow,
+    /// Written by og.traffic: they go to `via` first, round a car that stands in their way.
+    #[og::readonly]
+    pub rounding: bool,
+    /// Written by og.traffic: where that is.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    #[og::readonly]
+    pub via: Vector3,
 }
 
 /// Draws an og.Resident by what they do, on an entity with an og.Model and an og.CrowdAnimation: far away one of the crowd, posed on the GPU for next to nothing, and within `near` of an og.CharacterController a whole person with an og.Skeleton and an og.AnimationPlayer, whose joints, face and hands the game can use. It is the same person at the same moment of the same step either way: height, build and shade are og.CrowdAnimation's by its seed. It writes the clip and speed of both.
