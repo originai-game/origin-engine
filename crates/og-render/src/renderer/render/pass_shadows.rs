@@ -35,8 +35,8 @@ pub(super) struct Casters<'a> {
     unbounded_overlay: bool,
     /// World AABBs of casting skinned instances (bounded overlay check).
     skinned_boxes: Vec<(Vec3, Vec3)>,
-    /// World spheres of casting scatter chunks and model impostor batches.
-    scatter_spheres: Vec<(Vec3, f32)>,
+    /// World bounds of casting scatter chunks and model impostor batches.
+    scatter_bounds: Vec<scatter::CasterBound>,
     /// The sun's cascades the frame's grass casts into.
     grass_cascades: usize,
     terrain_casters: bool,
@@ -80,7 +80,7 @@ impl<'a> Casters<'a> {
             .filter(|(i, (s, d))| **s && !**d && seen.batches[*i as usize].cast)
             .map(|(i, _)| i)
             .collect();
-        let (scatter_spheres, cards_cast) = scatter_renderer.map_or_else(
+        let (scatter_bounds, cards_cast) = scatter_renderer.map_or_else(
             || (Vec::new(), scatter_batches.casts()),
             |s| s.shadow_bounds(scatter_batches),
         );
@@ -122,7 +122,7 @@ impl<'a> Casters<'a> {
             sway,
             unbounded_overlay,
             skinned_boxes,
-            scatter_spheres,
+            scatter_bounds,
             grass_cascades: grass_frame.cascades(),
             terrain_casters,
             terrain_draws,
@@ -228,9 +228,9 @@ impl<'a> Casters<'a> {
     fn overlay_in(&self, slot: usize, f: &Frustum, swaying: Swaying) -> bool {
         self.posed_in(f)
             || self
-                .scatter_spheres
+                .scatter_bounds
                 .iter()
-                .any(|&(c, r)| f.intersects_sphere(c, r))
+                .any(|b| b.reaches(|c, r| f.intersects_sphere(c, r)))
             || self.meshlet_casters.iter().any(|&bi| {
                 let b = &self.seen.batches[bi as usize];
                 self.moving.contains(b.first, b.count) && self.reaches(bi, f)
@@ -571,7 +571,10 @@ impl Pass for CascadePass {
                         (s.transform.w_axis.truncate(), r)
                     });
                     let all = instances::fold_box(sphere_box, skinned);
-                    let all = instances::fold_box(all, casters.scatter_spheres.iter().copied());
+                    let all = instances::fold_box(
+                        all,
+                        casters.scatter_bounds.iter().map(|b| (b.center, b.radius)),
+                    );
                     Renderer::instance_bounds(instances::fold_box(
                         all,
                         r.world
