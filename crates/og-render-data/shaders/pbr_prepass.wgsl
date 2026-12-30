@@ -59,7 +59,7 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
     }
   }
 //#endif
-  let face = material_face(hook_front);
+  let face = style_face(material_face(hook_front), leaf_lit());
   let n_vertex = safe_normalize(in.normal, vec3<f32>(0.0, 1.0, 0.0));
   let geo_n = safe_normalize(n_vertex * face, vec3<f32>(0.0, 1.0, 0.0));
   var n = geo_n;
