@@ -130,6 +130,7 @@ fn invalid(m: impl Into<String>) -> Error {
 
 /// The records the system reads and writes.
 struct Ls {
+    effects: crate::bind::vfx::Registry,
     destructible: (SchemaId, Layout),
     chunk: (SchemaId, Layout),
     fractured: (SchemaId, Layout),
@@ -181,6 +182,7 @@ pub(crate) fn enable(world: &mut World, mount: Mount<'_>) -> og_core::Result<()>
     };
     use RecordKind::{Component as C, Event as E, Resource as R};
     let ls = Ls {
+        effects: mount.modules.vfx.0.clone(),
         destructible: layout(DESTRUCTIBLE, C)?,
         chunk: layout(CHUNK, C)?,
         fractured: layout(FRACTURED, E)?,
