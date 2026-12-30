@@ -24,7 +24,11 @@ impl Renderer {
         let samples_changed = (cfg!(not(target_arch = "wasm32")) && self.samples != samples)
             .then(|| crate::deferred::FramePolicy::open(true));
         let (probe_frame, active_probes) = self.prepare_frame_probes(scene);
+        #[cfg(feature = "frame-bench")]
+        let start = og_lanes::bench::now();
         let (mut batches, sorted_instances) = self.build_batches(scene)?;
+        #[cfg(feature = "frame-bench")]
+        og_lanes::bench::span("build_batches", start, og_lanes::bench::now());
         let mut ahead = Self::ahead_batches(
             &self.rw.cache.meshes,
             &self.rw.cache.materials,
