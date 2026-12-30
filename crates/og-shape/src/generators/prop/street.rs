@@ -10,7 +10,7 @@ use og_core::math::double::{FRAC_PI_2, PI, TAU, sin_cos, to_radians};
 impl Work<'_> {
     /// A board for the game's own picture: its uvs run 0 to 1 over the side
     /// that looks along `a`'s z, and the frame round it is wood or iron.
-    fn face(&mut self, a: At, d: DVec2, t: f64) {
+    pub(super) fn face(&mut self, a: At, d: DVec2, t: f64) {
         let h = d / 2.0;
         let z = t / 2.0 + 0.0012;
         let at = |x: f64, y: f64| {
