@@ -214,6 +214,8 @@ pub(crate) struct Encoder {
     raw: wgpu::CommandEncoder,
     #[cfg(not(target_arch = "wasm32"))]
     earlier: Vec<wgpu::CommandEncoder>,
+    #[cfg(feature = "frame-bench")]
+    pub(crate) cuts: Vec<(String, u32)>,
     marks: Option<FrameMarks>,
     /// Debug builds: the device's capabilities and what the pass being
     /// encoded declared it needs ([`Encoder::expect`]).
@@ -246,6 +248,8 @@ impl Encoder {
             raw,
             #[cfg(not(target_arch = "wasm32"))]
             earlier: Vec::new(),
+            #[cfg(feature = "frame-bench")]
+            cuts: Vec::new(),
             marks,
             #[cfg(all(debug_assertions, not(feature = "publish")))]
             expected: None,
@@ -450,17 +454,50 @@ impl Encoder {
                 .earlier
                 .into_iter()
                 .chain([self.raw])
-                .map(|e| (Some(e), None))
+                .map(|e| {
+                    #[cfg(feature = "frame-bench")]
+                    {
+                        (Some(e), None, (0.0, 0.0))
+                    }
+                    #[cfg(not(feature = "frame-bench"))]
+                    {
+                        (Some(e), None, ())
+                    }
+                })
                 .collect();
-            og_lanes::for_each_mut(og_lanes::Site::Encode, &mut parts, 1, |(encoder, done)| {
-                *done = encoder.take().map(wgpu::CommandEncoder::finish);
-            });
+            og_lanes::for_each_mut(
+                og_lanes::Site::Encode,
+                &mut parts,
+                1,
+                |(encoder, done, _time)| {
+                    #[cfg(feature = "frame-bench")]
+                    let start = og_lanes::bench::now();
+                    *done = encoder.take().map(wgpu::CommandEncoder::finish);
+                    #[cfg(feature = "frame-bench")]
+                    {
+                        *_time = (start, og_lanes::bench::now());
+                    }
+                },
+            );
+            #[cfg(feature = "frame-bench")]
+            {
+                let mut previous = 0;
+                for (i, ((_, _, (a, b)), (end, draws))) in parts.iter().zip(self.cuts).enumerate() {
+                    og_lanes::bench::detail(format!("part {i} {end} {}", draws - previous), *a, *b);
+                    previous = draws;
+                }
+            }
             return parts
                 .into_iter()
-                .map(|(_, done)| done.expect("finished on a lane"))
+                .map(|(_, done, _)| done.expect("finished on a lane"))
                 .collect();
         }
-        vec![self.finish()]
+        #[cfg(feature = "frame-bench")]
+        let (draws, start) = (self.cuts[0].1, og_lanes::bench::now());
+        let command = self.finish();
+        #[cfg(feature = "frame-bench")]
+        og_lanes::bench::detail(format!("part 0 End {draws}"), start, og_lanes::bench::now());
+        vec![command]
     }
 
     /// `wgpu::CommandEncoder::finish` for a single encoder.
