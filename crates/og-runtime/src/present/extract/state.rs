@@ -1092,6 +1092,35 @@ mod tests {
     }
 
     #[test]
+    fn pipelined_terrain_tick_keeps_the_previous_frame_in_flight() {
+        crate::og_host_begin_bundle();
+        let input = |v| crate::wire::encode_value(&crate::wire::WireValue::from(v));
+        let empty = input(serde_json::json!({}));
+        let id = crate::og_engine_create(crate::og_game_game(Some(&empty)), &empty).unwrap();
+        let eng = crate::engine::engine(id).unwrap();
+        let terrain = input(serde_json::json!({
+            "size": { "x": 8, "y": 8 }, "columns": 5, "rows": 5, "heights": vec![0.0; 25],
+        }));
+        let data = crate::og_terrain_create(id, Some(&terrain)).unwrap().data;
+        eng.render.borrow_mut().backend = Some(Box::new(MockPipelinedBackend::new(
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        )));
+        let first = crate::og_present_frame(id, 1000.0);
+        assert!(first.ok && eng.render.is_in_flight());
+        let answer = crate::og_engine_advance(id, 1);
+        assert!(answer.ok, "{:?}", answer.reason);
+        assert_eq!(answer.value, first.tick.map(|t| t + 1.0));
+        assert!(eng.render.is_in_flight());
+        crate::og_terrain_destroy(id, data as f64).unwrap();
+        assert!(!eng.render.is_in_flight());
+        drop(eng);
+        crate::og_engine_destroy(id);
+    }
+
+    #[test]
     fn a_completed_frame_does_not_count_the_next_frames_ticks() {
         use crate::author::perf;
         crate::og_host_begin_bundle();
