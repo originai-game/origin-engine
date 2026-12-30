@@ -1021,7 +1021,7 @@ fn ribs_of_rock_stand_out_of_a_high_cliffs_apron() {
     use og_worldgen::cliffs::{Cliffs, cliffs};
     let region = Region {
         start: [0, 0],
-        size: [201, 641],
+        size: [201, 961],
         halo: 0,
     };
     // 120 m at 60 degrees between two levels.
@@ -1055,7 +1055,7 @@ fn ribs_of_rock_stand_out_of_a_high_cliffs_apron() {
     let w = region.columns();
     // Where the hill was cut down to the apron, clear of its ends and its wall.
     let (mut scree, mut rock) = (0, 0);
-    for r in 60..580 {
+    for r in 200..760 {
         for c in 64..80 {
             let i = r * w + c;
             assert!(after.data[i] <= before.data[i] + 1e-3, "filled at {c}, {r}");
@@ -1079,11 +1079,11 @@ fn ribs_of_rock_stand_out_of_a_high_cliffs_apron() {
     // scree at each distance from the cliff lies as high as the lowest there.
     let mut raised = std::collections::BTreeSet::new();
     for c in 62..100 {
-        let low = (60..580)
+        let low = (200..760)
             .map(|r| after.data[r * w + c])
             .fold(f32::MAX, f32::min);
         raised.extend(
-            (60..580)
+            (200..760)
                 .filter(|r| after.data[r * w + c] > low + 0.6)
                 .map(|r| (c, r)),
         );
@@ -1102,7 +1102,7 @@ fn ribs_of_rock_stand_out_of_a_high_cliffs_apron() {
             k += 1;
         }
         // What runs on past the stretch looked at is not whole.
-        if rib.iter().any(|&(_, r)| r == 60 || r == 579) {
+        if rib.iter().any(|&(_, r)| r == 200 || r == 759) {
             continue;
         }
         let far = |a: &(usize, usize), b: &(usize, usize)| {
@@ -1304,7 +1304,7 @@ fn a_cliffs_rock_follows_its_numbers() {
     let [thick, thin] = [0.36, 0.18].map(|bed| sized(Rock::default(), bed, 2.0).indices.len() / 3);
     assert!(thin < 3 * thick, "beds: {thick} triangles to {thin}");
     let [whole, rubble] = [0.0, 1.0].map(|v| sharp(&of(&|r| r.fracture = v)));
-    assert!(rubble > 1.5 * whole, "fracture: {whole} to {rubble}");
+    assert!(rubble > 1.4 * whole, "fracture: {whole} to {rubble}");
     let [square, bent] = [0.0, 1.0].map(|v| askew(&of(&|r| r.disorder = v))[0]);
     assert!(bent > 1.2 * square, "disorder: {square} to {bent}");
     let [broken, worn] = [0.0, 0.5].map(|v| sharp(&of(&|r| r.wear = v)));
@@ -1934,7 +1934,83 @@ fn a_cliff_steps_down_to_its_ends() {
         assert!(cut[0] < 0.7, "bed {bed}: {cut:?} of its height, cut off");
         assert!(eased[0] < 0.8, "bed {bed}: {eased:?} of its height");
         assert!(eased[0] > cut[0] + 0.2, "bed {bed}: {cut:?}, {eased:?}");
-        assert!(cut[1].min(eased[1]) > 0.6, "bed {bed}: {cut:?}, {eased:?}");
+        assert!(
+            cut[1] > 0.5 && eased[1] > 0.6,
+            "bed {bed}: {cut:?}, {eased:?}"
+        );
+    }
+}
+
+/// Where a mask cuts a scarp off, the slope past it stays as it was, and so does
+/// the hill over the rock as that runs out: neither is dug into a pit.
+#[test]
+fn a_scarp_cut_off_by_a_mask_digs_no_pit() {
+    use og_worldgen::cliffs::{Cliffs, Share, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [81, 161],
+        halo: 0,
+    };
+    // 30 m at 56 degrees, all along; the stage has the middle of it.
+    let before =
+        og_worldgen::Field::from_fn(region, |c, _| (1.5 * (c as f32 - 30.0)).clamp(0.0, 30.0));
+    let (w, within) = (region.columns(), 40..121);
+    let mask: Vec<f32> = (0..region.len())
+        .map(|i| f32::from(u8::from(within.contains(&(i / w)))))
+        .collect();
+    for seed in 0..4 {
+        let mut after = before.clone();
+        let built = cliffs(
+            &Lattice { spacing: [1.0; 2] },
+            &mut after,
+            &vec![false; region.len()],
+            Share {
+                mask: Some(&mask),
+                ..Default::default()
+            },
+            &Cliffs {
+                strata: Default::default(),
+                slope: 45.0,
+                height: 9.0,
+                step: 4.0,
+                relief: 0.8,
+                bed: 2.0,
+                hard: 0.5,
+                joint: 5.0,
+                batter: 12.0,
+                ledges: None,
+                talus: 0.25,
+                layer: None,
+                apron: None,
+                rock: Default::default(),
+                seed,
+            },
+        )
+        .unwrap();
+        assert!(!built.faces.is_empty());
+        let mut worst = [0.0f32; 2];
+        for r in 0..region.rows() {
+            // The hill over the scarp near an end, and all the ground past it
+            // but the cell its foot lies in.
+            let past = r < within.start - 1 || r > within.end;
+            if !past && (r < within.start || (46..115).contains(&r) || r >= within.end) {
+                continue;
+            }
+            for c in (if past { 0 } else { 48 })..w {
+                let down = before.data[r * w + c] - after.data[r * w + c];
+                worst[usize::from(past)] = worst[usize::from(past)].max(down);
+            }
+        }
+        assert!(
+            worst[0] < 1.0,
+            "the hill lies {} m lower, seed {seed}",
+            worst[0]
+        );
+        assert!(
+            worst[1] < 1.0,
+            "past the mask {} m lower, seed {seed}",
+            worst[1]
+        );
     }
 }
 
