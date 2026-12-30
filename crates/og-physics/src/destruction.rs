@@ -111,6 +111,8 @@ pub struct Instance {
     /// Saved with the instance so a capped solve resumes identically after restore.
     pub impulses: Vec<(u8, u32, AngLin6)>,
     pub supports: Vec<Support>,
+    /// Local force (N) and moment about each loaded chunk's centre (N·m).
+    contacts: Vec<(u32, AngLin6)>,
     pending: Option<Box<(Problem, stress::Progress)>>,
 }
 
@@ -127,6 +129,7 @@ struct Problem {
     limits: StressLimits,
     iterations: u32,
     supports: Vec<Support>,
+    contacts: Vec<(u32, AngLin6)>,
 }
 
 impl Instance {
@@ -142,7 +145,27 @@ impl Instance {
             dirty: false,
             impulses: Vec::new(),
             supports: Vec::new(),
+            contacts: Vec::new(),
             pending: None,
+        }
+    }
+
+    /// Ignore solver jitter relative to the last accepted load, never to the
+    /// preceding sample: a slowly moving load must eventually wake the graph.
+    pub fn set_contacts(&mut self, contacts: Vec<(u32, AngLin6)>) {
+        // A centred load can have zero moment. Ignore centre-of-pressure
+        // drift below a millimetre even there.
+        if self.contacts.len() != contacts.len()
+            || self.contacts.iter().zip(&contacts).any(|((i, a), (j, b))| {
+                let force2 = a.lin.length_squared();
+                i != j
+                    || a.lin.distance_squared(b.lin) > 0.0001 * force2
+                    || a.ang.distance_squared(b.ang)
+                        > (0.0001 * a.ang.length_squared()).max(0.000001 * force2)
+            })
+        {
+            self.contacts = contacts;
+            self.dirty = true;
         }
     }
 
@@ -353,6 +376,7 @@ impl Instance {
             limits: m.limits,
             iterations,
             supports: supports.to_vec(),
+            contacts: self.contacts.clone(),
         };
         let (graph, resume, changed) = match self.pending.take_if(|p| {
             if supports.is_empty() {
@@ -393,6 +417,12 @@ impl Instance {
                 ang: Vec3::ZERO,
                 lin: gravity * mass,
             });
+        }
+        for &(chunk, load) in &graph.contacts {
+            if let Some(node) = loads.get_mut(node_of[chunk as usize] as usize) {
+                node.lin += load.lin;
+                node.ang += load.ang;
+            }
         }
         if nodes.is_empty() {
             self.dirty = false;

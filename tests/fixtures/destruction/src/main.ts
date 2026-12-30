@@ -65,6 +65,8 @@ function hurl(world: World, name: Piece): void {
 
 /** Lets a block go from `height` above the brick wall's top. */
 function load(world: World, height: number): void {
+  // Isolate impact damage from the weight of the 30-tonne block.
+  must(world.resource(og.Destruction)).contactLoad = 0;
   const p = PIECES["brick-wall"].at;
   const e = must(world.spawn({ name: "load", position: { x: p.x, y: LOAD.top + LOAD.size / 2 + height, z: p.z } }));
   must(world.insert(e, og.RigidBody, { kind: "dynamic", mass: LOAD.mass, ccd: true }));
@@ -112,6 +114,20 @@ const Flagstones = defineSystem(
 );
 
 const commands: Record<string, CommandHandler> = {
+  deck: (world) => {
+    const model = must(og.load.gltf(world, "base/props/deck"));
+    const e = must(world.instantiate(model, { name: "deck", position: { x: 0, y: 0, z: 0 } }));
+    must(world.insert(e, og.Destructible, { density: 350, strength: 32000, impactThreshold: 1e6 }));
+  },
+  weaken: (world) => {
+    must(og.destruction.damage(world, world.find("deck")!, { point: { x: 0, y: 2.8, z: 0 }, radius: 0.1, amount: 1920 }));
+  },
+  park: (world, [x]) => {
+    const e = must(world.spawn({ name: "car", position: { x: Number(x), y: 3.75, z: 0 } }));
+    must(world.insert(e, og.RigidBody, { kind: "dynamic", mass: 1500 }));
+    must(world.insert(e, og.Collider, { shape: "box", size: { x: 1.5, y: 1.2, z: 3.6 } }));
+  },
+  reload: (world) => must(world.restore(must(world.snapshot()))),
   load: (world, [height = "0"]) => load(world, Number(height)),
   quake: (world, [x = "0", z = "0"]) => quake(world, { x: Number(x), y: 0, z: Number(z) }),
   blow: (world, [name = "cast-pillar"]) => {
@@ -171,8 +187,12 @@ export default og.game({
       return r?.ok ? r.value : null;
     };
     const [wall, pillar, pane] = [info("brick-wall"), info("cast-pillar"), info("ward-glass")];
+    const deck = world.find("deck");
+    const car = world.find("car");
     const grains = (name: keyof typeof SCATTERS) => must(world.get(world.find(name)!, og.SoundScatter));
     return {
+      deckHealth: deck === null ? -1 : must(og.destruction.info(world, deck)).health,
+      carHeight: car === null ? -1 : must(world.get(car, og.Transform)).position.y,
       masonryFractures: m.fractures,
       quakes: m.quakes,
       masonryBlows: m.blows,
