@@ -257,6 +257,8 @@ pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result
         kerb,
         lots,
         buildings: parse::Buildings {
+            // A place dresses its fronts itself.
+            fittings: None,
             density: 0.0,
             rules: Vec::new(),
             pieces: None,

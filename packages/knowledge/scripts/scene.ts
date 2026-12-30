@@ -65,6 +65,7 @@ export const SCENE_3D = [
     show: "how each is put together, what it is for, how old it is and what use and weather did to it; what shows through its windows; what hangs on and runs between them",
     things: {
       street: { seen: "a street or a village: houses, kerbs, lots", use: ["file:district", "file:buildings"] },
+      fronts: { seen: "what hangs on a house: shop signs, awnings, shutters, flower boxes, gutters and downpipes, a lamp and a letter box at the door, washing across an alley", use: ["file:district", "file:model/prop", "og.procgen.prop"], write: "buildings: { fittings: { shutters: 0.8, awning: 1 } }", unasked: "a district hangs the usual ones; `fittings: false` for bare walls" },
       building: { seen: "one building, with its roof, openings and trim", use: ["og.procgen.building"] },
       rooms: { seen: "lit rooms behind the windows", use: ["file:shader/interior"] },
       age: { seen: "rust, streaks, bleaching, moss and dirt on what has stood or driven outside: walls, rails, cars, machines", use: ["og.procgen.weathering", "file:model/material"] },
