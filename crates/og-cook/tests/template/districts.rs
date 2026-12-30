@@ -336,3 +336,81 @@ fn a_building_with_a_footprint_of_its_own_faces_its_street() {
     }
     assert_eq!(sides, [true; 2], "a building on each side of the street");
 }
+
+/// What hangs on a district's houses is one cover a model over the scene's
+/// instance set, a lit lamp the only entity of its own; its shares and
+/// `false` say how much.
+#[test]
+fn a_districts_fittings_hang_by_their_shares() {
+    let root = crate::temp::TempDir::new("district-fittings");
+    crate::init_project(&root);
+    let write = |file: &str, text: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "content/materials.ts",
+        "import {file} from '@origingame/engine/author';export default file.materials({materials:[{name:'stone',labels:['wall','interior','reveal','floor','ceiling','foundation','roof','gable','eave','fascia','road','pavement','ground','kerb'],surface:{color:[0.5,0.5,0.5]}}]});",
+    );
+    let bay = |opening: u32| {
+        format!(
+            "{{parts:[{{size:'fill',length:1,opening:null}},{{size:'abs',length:3,opening:{opening}}},{{size:'fill',length:1,opening:null}}]}}"
+        )
+    };
+    let building = format!(
+        "{{foundation:{{level:'lowest',height:0,plinth:0,depth:0.5}},storeys:[{{height:3,inset:0,slab:0}},{{height:3,inset:0,slab:0.2}}],wall:0.3,openings:[{{width:1.1,height:2.2,sill:0,rise:0,kind:0,depth:0.1,dressing:null}},{{width:1,height:1.4,sill:0.9,rise:0,kind:0,depth:0.1,dressing:null}}],facades:[{},{}],uses:[{{facade:0,from:0,to:0,sides:'front'}},{{facade:1,from:1,to:1,sides:'front'}}],roof:{{kind:'flat',angle:0,upper:0,rise:0,overhang:0,thickness:0.2,parapet:0,coping:0}},steps:{{riser:0,tread:0.3,margin:0}},courses:[]}}",
+        bay(0),
+        bay(1)
+    );
+    let options = CookOptions {
+        schemas: og_cook::cook::engine_schemas(),
+        ..Default::default()
+    };
+    // Its houses, covers and lamps.
+    let hung = |fittings: &str| {
+        write(
+            "content/town.ts",
+            &format!(
+                "import {{file,ref}} from '@origingame/engine/author';export default file.district({{seed:7,region:{{kind:'along',street:{{points:[[0,0],[0,24]],width:4,sidewalk:1}},depth:10}},lots:{{width:[8,8],depth:[8,8]}},buildings:{{density:1,{fittings}rules:[{{building:{building}}}]}},materials:ref('base/materials')}});"
+            ),
+        );
+        let report = cook_project(&root, &options).unwrap();
+        assert!(report.ok(), "{:?}", report.errors());
+        let bundle = Bundle::open(&root.join("cooked")).unwrap();
+        let scene = bundle.load_scene("base/town").unwrap();
+        for m in scene
+            .bindings
+            .values()
+            .filter_map(|b| b.get("og.CoverModel"))
+        {
+            let id = m["model"]["$ogRef"].as_str().unwrap();
+            assert!(bundle.load_model(id).is_ok(), "{id}");
+        }
+        let named = |what: &str| {
+            let at = format!("base/town/{what}-");
+            scene
+                .entities
+                .iter()
+                .filter(move |e| e.name.starts_with(&at))
+        };
+        [
+            named("building")
+                .filter(|e| !e.name.contains("/storey-"))
+                .count(),
+            named("fitting").count(),
+            named("lamp").count(),
+        ]
+    };
+    let none =
+        "fascia:0,awning:0,shutters:0,windowBox:0,gutter:0,wallLamp:0,letterbox:0,clothesline:0";
+    let lamps = none.replace("wallLamp:0", "wallLamp:1");
+    let [houses, covers, lit] = hung(&format!("fittings:{{{lamps},makes:['classic']}},"));
+    assert!(houses > 2, "{houses} houses");
+    assert_eq!(lit, houses, "a lamp at each street door");
+    assert!((1..=2).contains(&covers), "{covers} covers of one kind");
+    assert!(hung("")[1] > covers, "unasked, the usual ones");
+    for bare in [format!("fittings:{{{none}}},"), "fittings:false,".into()] {
+        assert_eq!(hung(&bare), [houses, 0, 0], "{bare}");
+    }
+}

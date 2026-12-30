@@ -117,6 +117,59 @@ pub struct Buildings {
     /// that kind; absent, no pieces are placed.
     #[schemars(length(max = 65_536), extend("x-og-ref-kinds" = ["model"]))]
     pub pieces: Option<Vec<Option<ContentRef>>>,
+    /// What hangs outside the buildings, hung unless this says otherwise:
+    /// `false` nothing, or the share of the places for each kind that has
+    /// it. Signs and awnings go to the shop windows on the street, shutters
+    /// and window boxes to the windows above, gutters under the eaves with
+    /// a downpipe each, a lamp and a letter box beside a street door,
+    /// washing lines across alleys and back yards, never over a street.
+    pub fittings: Option<Fittings>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(untagged)]
+pub enum Fittings {
+    /// false: none; true: the usual ones.
+    Hung(bool),
+    Shares(FittingShares),
+}
+
+/// Shares from 0 (none) to 1 (every place it fits); one left out is as usual.
+/// Each is an og.procgen.prop kind.
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FittingShares {
+    /// The makes (og.procgen.prop's PropMake) its buildings draw from, a
+    /// building's fittings all of one (default country and classic).
+    #[schemars(length(min = 1))]
+    pub makes: Option<Vec<super::place::Make>>,
+    /// Shop fronts with a sign (default 0.85).
+    #[schemars(range(min = 0, max = 1))]
+    pub fascia: Option<f64>,
+    /// Shop fronts with awnings, where they clear the pavement by 2.2 m
+    /// (default 0.7).
+    #[schemars(range(min = 0, max = 1))]
+    pub awning: Option<f64>,
+    /// Buildings with shutters on the windows above (default 0.45).
+    #[schemars(range(min = 0, max = 1))]
+    pub shutters: Option<f64>,
+    /// Windows above with a box of flowers (default 0.25).
+    #[schemars(range(min = 0, max = 1))]
+    pub window_box: Option<f64>,
+    /// Buildings with gutters and downpipes (default 1).
+    #[schemars(range(min = 0, max = 1))]
+    pub gutter: Option<f64>,
+    /// Street doors with a lamp, lit (default 0.5).
+    #[schemars(range(min = 0, max = 1))]
+    pub wall_lamp: Option<f64>,
+    /// Street doors with a letter box (default 0.6).
+    #[schemars(range(min = 0, max = 1))]
+    pub letterbox: Option<f64>,
+    /// Alleys and yards between two walls with a washing line (default 0.5).
+    #[schemars(range(min = 0, max = 1))]
+    pub clothesline: Option<f64>,
 }
 
 /// A rule: which lots it takes and the building it puts on one.
