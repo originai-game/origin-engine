@@ -54,24 +54,49 @@ impl Surfaces {
         })
     }
 
-    /// The material `d` with its surface's maps, and the surface.
+    /// The material `d` with its surface's maps, and the surface; one whose
+    /// own maps have a `tile` lies as a surface of that size.
     pub(super) fn wear(
         &self,
         name: &str,
         d: &Material,
-    ) -> Result<Option<(Material, &SurfaceDesc)>, String> {
-        let Some(id) = d.surface.as_ref().map(|s| s.id.as_str()) else {
-            return Ok(None);
-        };
-        if [&d.map, &d.normal_map, &d.metalness_map, &d.ao_map]
+    ) -> Result<Option<(Material, SurfaceDesc)>, String> {
+        let mapped = [&d.map, &d.normal_map, &d.metalness_map, &d.ao_map]
             .iter()
-            .any(|m| m.is_some())
-        {
+            .any(|m| m.is_some());
+        let Some(id) = d.surface.as_ref().map(|s| s.id.as_str()) else {
+            let Some([x, y]) = d.tile else {
+                return Ok(None);
+            };
+            if !mapped {
+                return Err(format!(
+                    "material '{name}': `tile` is the size of its maps, and it has none"
+                ));
+            }
+            if !(x > 0.0 && y > 0.0 && x.is_finite() && y.is_finite()) {
+                return Err(format!("material '{name}': `tile` is above 0, in metres"));
+            }
+            let laid = SurfaceDesc {
+                size: glam::DVec2::new(x, y).as_vec2(),
+                ..Default::default()
+            };
+            let own = Material {
+                tile: None,
+                ..d.clone()
+            };
+            return Ok(Some((own, laid)));
+        };
+        if d.tile.is_some() {
+            return Err(format!(
+                "material '{name}': a `surface` has its own `size`; leave out `tile`"
+            ));
+        }
+        if mapped {
             return Err(format!(
                 "material '{name}': `surface` brings every map; leave out map, normalMap, metalnessMap and aoMap"
             ));
         }
-        Ok(Some((dress(d, id), self.of(id)?)))
+        Ok(Some((dress(d, id), self.of(id)?.clone())))
     }
 
     /// `d` with the maps of the surface `id`.
@@ -79,8 +104,8 @@ impl Surfaces {
         self.of(id).map(|_| dress(d, id))
     }
 
-    pub(super) fn stone(&self) -> Result<(Material, &SurfaceDesc), String> {
-        Ok((dress(&Material::default(), STONE), self.of(STONE)?))
+    pub(super) fn stone(&self) -> Result<(Material, SurfaceDesc), String> {
+        Ok((dress(&Material::default(), STONE), self.of(STONE)?.clone()))
     }
 
     fn of(&self, id: &str) -> Result<&SurfaceDesc, String> {

@@ -275,7 +275,8 @@ input!(Girths {
 
 input!(PropLook {
     /// Materials declared above it for its slots, in place of its stuffs': `{ face: "inn-sign" }`. A
-    /// `surface` lies at its real size; an image repeats every metre, and on the slot `face` once.
+    /// `surface` lies at its real size; an image repeats every metre, or every `tile` its material
+    /// gives, and on the slot `face` once.
     #[serde(default)]
     materials: BTreeMap<String, String>,
     /// One piece alone, for a game that opens it: `still` what does not move, or a name of

@@ -74,15 +74,14 @@ pub(crate) fn build(
                 if material_index.contains_key(name) {
                     return Err(format!("material '{name}' is defined twice"));
                 }
-                let dressed = surfaces.wear(name, m)?;
-                let m = match &dressed {
+                let made = match surfaces.wear(name, m)? {
                     Some((dressed, surface)) => {
-                        worn.insert(materials.len(), *surface);
-                        dressed
+                        worn.insert(materials.len(), surface);
+                        super::surface::material(name, &dressed, &mut images, 0)?
                     }
-                    None => &**m,
+                    None => super::surface::material(name, m, &mut images, 0)?,
                 };
-                materials.push(super::surface::material(name, m, &mut images, 0)?);
+                materials.push(made);
                 material_index.insert(name.clone(), materials.len() - 1);
             }
             input::ItemInput::Pivot(p) => {

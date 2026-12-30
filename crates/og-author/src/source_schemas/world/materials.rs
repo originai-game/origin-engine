@@ -23,6 +23,14 @@ pub struct Material {
     /// Only a material among a `file.model`'s items takes one.
     #[schemars(extend("x-og-ref-factories" = ["surface"]))]
     pub surface: Option<ContentRef>,
+    /// The metres one repeat of its maps covers, across and up: what a scan's
+    /// page gives as its real size. A `part` or a `prop` then wears the maps as
+    /// it wears a `surface`, in metres whatever its shape; without it a part
+    /// wears them over its own uvs. A plant, creature or human wears them over
+    /// its uvs either way. Only a material among a `file.model`'s items takes
+    /// one, and a `surface` has its own `size`.
+    #[schemars(extend("items" = {"type":"number", "exclusiveMinimum":0}, "x-og-unit" = "m"))]
+    pub tile: Option<[f64; 2]>,
     #[schemars(range(min = 0, max = 1))]
     pub opacity: Option<f64>,
     #[schemars(range(min = 0, max = 1))]
