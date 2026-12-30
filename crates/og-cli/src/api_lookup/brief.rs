@@ -323,15 +323,24 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
 /// Prose of long lines at [`WIDTH`]; a table, code or a list keeps its lines.
 fn wrap(text: &str) -> String {
     let mut out = String::new();
+    let mut code = false;
     for line in text.lines() {
+        let fence = line.starts_with("```");
+        if code || fence {
+            code ^= fence;
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
         let indent = line.len() - line.trim_start().len();
-        let mut width = 0;
-        for word in line.split(' ') {
+        let mut width = indent;
+        out.push_str(&line[..indent]);
+        for word in line[indent..].split(' ') {
             let long = word.chars().count();
-            if width > 0 && width + 1 + long > WIDTH {
+            if width > indent && width + 1 + long > WIDTH {
                 let _ = write!(out, "\n{:indent$}", "");
                 width = indent;
-            } else if width > 0 || out.ends_with(' ') {
+            } else if width > indent {
                 out.push(' ');
                 width += 1;
             }

@@ -203,12 +203,15 @@ pub struct Graph {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "custom shader, WGSL, shader hooks, ShaderMaterial, onBeforeCompile, lava, magma, molten, slime, metaballs, blobs that merge, liquid metal, raymarching, ray marched surface, signed distance function every frame, animated implicit surface, volumetric smoke, volumetric shader, density function, plasma, energy ball, nebula, tornado, dust devil, portal swirl, painted eyes, blinking eyes, face, eyelid, mouth, decal lines, sharp vector drawing on a model"))]
 #[serde(deny_unknown_fields)]
-/// What a material (`file.material`), an effect's material (`shader` in `file.effect` and in a
-/// `file.vfx` element) or a sprite does to its surface. A typed graph covers patterns, masks and
-/// fades. WGSL in hooks mode defines any of these, each returning what it was given to change
-/// nothing:
+/// Code that draws: what a surface looks like, smoke or a nebula that fills a box (`medium_at`), slime or
+/// lava that flows and runs together (`shape_at`), eyes and signs sharp however near (`ink`).
+///
+/// `og.render.shaderMaterial` gives it to a mesh, `og.render.setMaterialShader` to a material a model has,
+/// `shader` in `file.effect` and in a `file.vfx` element to an effect; a sprite takes one too. A typed
+/// graph covers patterns, masks and fades. WGSL in hooks mode defines any of these, each returning what
+/// it was given to change nothing:
 ///
 /// ```wgsl
 /// fn vertex_offset(h: Hook, p: Params) -> vec3<f32>                   // metres, in the world
@@ -230,7 +233,7 @@ pub struct Graph {
 /// ```
 ///
 /// Give it to an og.EffectMesh whose geometry is a box 1 m a side, scaled to the size it fills, its
-/// look `medium`; a particle, a strip or a `file.material` never calls it. The sun, the lamps and
+/// look `medium`; a particle, a strip or a mesh's material never calls it. The sun, the lamps and
 /// what stands in it light, shade and hide it, and the camera can enter; it casts no shadow. (A mini-game
 /// host keeps no scene depth: there what stands inside hides all of it behind.) It is
 /// asked about 40 times across the box for every pixel: return

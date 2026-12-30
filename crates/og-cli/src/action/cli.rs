@@ -50,6 +50,11 @@ pub fn main_dispatch(args: &[&str]) -> ExitCode {
     }
 
     let Some((action, matched)) = registry::match_cli_path(args) else {
+        // A group of commands named alone (`og api`): what is in it.
+        if let Some(help) = render_help(args) {
+            eprint!("{help}");
+            return ExitCode::from(2);
+        }
         eprintln!("og: unknown command `{}`; use og --help", args.join(" "));
         return ExitCode::from(2);
     };
