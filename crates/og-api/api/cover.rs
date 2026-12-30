@@ -200,6 +200,9 @@ pub struct GroundCover {
     /// Whether its copies' feet (og.CoverMesh, og.CoverModel) blend into the ground they stand in, over their material's seamWidth, as Mesh.seam: rocks and trunks grow out of it instead of standing on it. Copies of an og.render.rockGeometry, or of a BufferGeometryDesc that `joins`, run into the rocks they touch too (SeamMode's join). Blades have no foot to blend, and cut-out leaves keep their edges.
     #[og::default(true)]
     pub seam: bool,
+    /// Whether og.GlobalIllumination's probes see the copies of `instances`: the light they stop and the colour they give back. Each copy costs every ray that passes it, so say false for what is many, small and flat against something larger (shutters and pipes on a wall): the wall behind bounces nearly the same light. They are lit and cast shadows either way. Copies placed over data are never traced.
+    #[og::default(true)]
+    pub globalIllumination: bool,
     /// Whether its leaves and blades follow og.Season: they turn, dry, brown and fall by the leaf calendar (a mesh only where it carries leaf data). False: evergreen.
     #[og::default(true)]
     pub seasonal: bool,
