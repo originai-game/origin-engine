@@ -152,7 +152,7 @@ fn rules(w: &Wanted, kit: &Kit, purpose: Purpose, area: f64) -> Vec<Rule> {
             lamp("chandelier", 24.0),
             rule("backbar", "wall", 1.0, 0.5, bar(), true),
             rule("hearth", "wall", 1.0, 0.8, json!([]), true),
-            rule("table", "middle", 1.0, 0.55, seats("stool", &four), true),
+            // The longest first, while there is most room.
             rule(
                 "trestle",
                 "middle",
@@ -161,6 +161,7 @@ fn rules(w: &Wanted, kit: &Kit, purpose: Purpose, area: f64) -> Vec<Rule> {
                 seats("bench", &[0.0]),
                 area > 45.0,
             ),
+            rule("table", "middle", 1.0, 0.55, seats("stool", &four), true),
             rule(
                 "table",
                 "middle",

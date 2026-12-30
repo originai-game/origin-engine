@@ -128,7 +128,13 @@ fn settle(
 ) -> Result<Settled, String> {
     /// Seeds tried with the door in each of its places.
     const SEEDS: u32 = 8;
-    let tries: Vec<Try> = [(0, false), (0, true), (1, false), (1, true)]
+    // Straight stairs where all its rooms fit beside them. Where they do not,
+    // every other seed gives up a room upstairs for them, the rest wind.
+    let mut order = [(0, false), (1, false), (0, true), (1, true)];
+    if seed % 2 == 1 {
+        order.swap(1, 2);
+    }
+    let tries: Vec<Try> = order
         .into_iter()
         .flat_map(|(fewer, winding)| {
             (0..SEEDS * 3).map(move |n| Try {
