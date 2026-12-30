@@ -492,7 +492,11 @@ impl ScatterRenderer {
             chunks.extend(b.chunks.iter().enumerate().filter_map(|(n, k)| {
                 let c = self.chunks.get(k)?;
                 let buffer = c.buffer.as_ref()?;
-                let shown = visible(c.center + b.at, c.radius + b.sway);
+                let sees = |at: Vec3, r: f32| visible(at + b.at, r + b.sway);
+                // The camera's lists already leave out what it does not see.
+                let few = !camera && !c.copies.is_empty();
+                let shown = sees(c.center, c.radius)
+                    && (!few || c.copies.iter().any(|k| sees(k.truncate(), k.w)));
                 Some((c, buffer, culled_of(b, n), shown))
             }));
             // The mesh, then its coarser levels: each draws its region of

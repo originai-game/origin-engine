@@ -857,6 +857,7 @@ impl ScatterRenderer {
                             center,
                             radius,
                             root_radius: radius,
+                            copies: Vec::new(),
                             used: self.frame,
                             under: Some(under),
                             reads,
@@ -1087,7 +1088,16 @@ impl ScatterRenderer {
                 // Its bounds are about the terrain, as its copies are.
                 let center = c.center + at;
                 let bound_r = c.radius + sway;
-                let in_camera = view.intersects_sphere(center, bound_r);
+                // A list of a few copies may spread over a whole town: what
+                // the view and the levels take is asked of each, or every
+                // level of every model is drawn for a box about them all.
+                let sphere = |c: &Vec4| (c.truncate() + at, c.w + sway);
+                let in_view = |c: &&Vec4| {
+                    let (c, r) = sphere(c);
+                    view.intersects_sphere(c, r)
+                };
+                let in_camera = view.intersects_sphere(center, bound_r)
+                    && (c.copies.is_empty() || c.copies.iter().any(|c| in_view(&c)));
                 if !in_camera {
                     // A probe has its own per-copy list. Without a row here a
                     // single-level tree behind the camera draws its entire
@@ -1113,6 +1123,11 @@ impl ScatterRenderer {
                         }
                     }
                 }
+                let flat = |c: Vec3| (c.x - camera.x).hypot(c.z - camera.z);
+                let span = |of: &mut dyn Iterator<Item = &Vec4>| {
+                    of.map(|c| flat(sphere(c).0))
+                        .fold((f32::MAX, 0.0f32), |(a, b), d| (a.min(d), b.max(d)))
+                };
                 cull_items.push(crate::scatter_cull::CullItem {
                     probe: None,
                     bounds: center.extend(bound_r),
@@ -1143,11 +1158,14 @@ impl ScatterRenderer {
                     card: impostor.is_some() && d.with.is_none(),
                     off_camera,
                     cascades: listed,
-                    reach: {
-                        let to = center - camera;
-                        let flat = to.x.hypot(to.z);
+                    reach: if c.copies.is_empty() {
+                        let flat = flat(center);
                         (flat - c.root_radius, flat + c.root_radius)
+                    } else {
+                        span(&mut c.copies.iter())
                     },
+                    seen: (!c.copies.is_empty())
+                        .then(|| span(&mut c.copies.iter().filter(in_view))),
                     scale,
                 });
                 culled.push(Some(cull_items.len() - 1));

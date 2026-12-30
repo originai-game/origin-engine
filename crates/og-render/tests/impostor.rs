@@ -204,6 +204,68 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
     }
 }
 
+/// A few copies strewn wide are one list. The camera draws the levels those
+/// it sees take, not those of the ones beside it and behind.
+#[test]
+#[ignore = "requires GPU"]
+fn a_list_strewn_wide_draws_the_levels_of_the_copies_in_view() {
+    use og_render::{InstanceSet, ScatterDraw, ScatterInstances, VegetationBudget};
+    use og_render_data::instances::Instance;
+
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 128,
+        height: 128,
+        antialias: Antialias::Off,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut scene = RenderScene::new();
+    scene.flat();
+    scene.lighting.light.cast_shadows = false;
+    scene.frame.camera.position = Vec3::ZERO;
+    scene.frame.camera.target = Vec3::NEG_Z;
+    scene.frame.camera.projection = Projection::Perspective { fov_y_degrees: 90. };
+    let mesh = scene.add_mesh(shapes::cuboid(Vec3::splat(4.)));
+    let coarse = scene.add_mesh(shapes::cuboid(Vec3::splat(4.)));
+    let material = scene.add_standard_material(StandardMaterial::basic(Vec3::ONE));
+    // 64 px focal length: the coarse mesh from 20 m on.
+    let pixels = VegetationBudget::of(scene.frame.quality.vegetation).lod_pixels;
+    let mut lods: og_render::ScatterLevels = Default::default();
+    lods[0] = Some((coarse, 20. * pixels / 64.));
+    scene.world.scatters.push(ScatterDraw {
+        id: 1,
+        terrain: 0,
+        mesh,
+        material,
+        scatter: Default::default(),
+        impostor: None,
+        with: None,
+        lods,
+        lod_materials: Default::default(),
+        instances: Some(ScatterInstances {
+            set: 0,
+            kind: 0,
+            transform: Mat4::IDENTITY,
+        }),
+    });
+    let mut draw = |at: &[Vec3]| {
+        let copy = |&at: &Vec3| Instance::new(at, glam::Quat::IDENTITY, Vec3::ONE, 0, 0);
+        let set = InstanceSet::new([0.; 3], at.iter().map(copy).collect());
+        scene.world.instance_sets.insert(0, set.into());
+        let mut stats = renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+        renderer.finish_stats(&mut stats);
+        let lists = renderer.scatter_counts().unwrap().scatters[0].1;
+        (stats.draw_calls, lists.camera.levels)
+    };
+    let (near, far, behind) = (Vec3::Z * -8., Vec3::Z * -60., Vec3::Z * 8.);
+    let (one, levels) = draw(&[far]);
+    assert_eq!(levels, [0, 1, 0, 0, 0]);
+    assert_eq!(draw(&[far, behind]), (one, levels));
+    let (both, levels) = draw(&[far, near, behind]);
+    assert_eq!(levels, [1, 1, 0, 0, 0]);
+    assert!(both > one);
+}
+
 #[test]
 #[ignore = "requires GPU"]
 fn parallel_rays_select_the_same_frame_but_depth_follows_the_copy_scale() {

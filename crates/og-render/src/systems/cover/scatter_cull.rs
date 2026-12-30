@@ -259,6 +259,9 @@ pub(crate) struct CullItem {
     /// camera along x and z (m), and the least and the greatest scale of
     /// one: the levels it has places for ([`CullItem::band`]).
     pub reach: (f32, f32),
+    /// The same of those in the camera's view, where each was asked; the
+    /// camera's set has no place for a level none of them draws.
+    pub seen: Option<(f32, f32)>,
     pub scale: (f32, f32),
 }
 
@@ -296,14 +299,14 @@ impl CullItem {
     /// error has places for: the levels a copy between its nearest and
     /// its farthest may draw (the shader holds a copy to them), a card
     /// when one may stand in its crossfade or past it.
-    fn band(&self, lod: f32) -> Band {
+    fn band(&self, lod: f32, reach: (f32, f32)) -> Band {
         let (near, far) = if let Some((probe, _)) = self.probe {
             let depth = (self.bounds.truncate() - probe.truncate())
                 .abs()
                 .max_element();
             ((depth - self.bounds.w).max(0.0), depth + self.bounds.w)
         } else {
-            (self.reach.0.max(0.0), self.reach.1.min(self.distance))
+            (reach.0.max(0.0), reach.1.min(self.distance))
         };
         if near > far {
             return Band::default();
@@ -345,11 +348,12 @@ impl CullItem {
     /// Its two sets' regions; the second's are empty when it lists none.
     fn bands(&self, lod: [f32; 2]) -> [Band; 2] {
         if let Some((probe, _)) = self.probe {
-            return [self.band(lod[0] * probe.w), Band::default()];
+            return [self.band(lod[0] * probe.w, self.reach), Band::default()];
         }
+        let camera = self.band(lod[0], self.seen.unwrap_or(self.reach));
         match self.off_camera {
-            true => [self.band(lod[0]), self.band(lod[1])],
-            false => [self.band(lod[0]), Band::default()],
+            true => [camera, self.band(lod[1], self.reach)],
+            false => [camera, Band::default()],
         }
     }
 }
