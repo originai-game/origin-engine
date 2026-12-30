@@ -610,10 +610,10 @@
     },
     {
       "path": "assets/textures/rock-nor.png",
-      "sha256": "4699587be4d505c551c365f9c8265b6a67e67333352368434f1de0aab360babb",
-      "size": 11287191,
+      "sha256": "584e83f3ee5f46103408a47dbd65d1a12d7bfb754dfb1d86ce0d1466ede879f0",
+      "size": 5539071,
       "visibility": "public",
-      "source": "origingame-mcp/gpt-image",
+      "source": "tools/rock_normal.py, from assets/textures/rock-diff.jpg",
       "licence": "generated"
     },
     {
