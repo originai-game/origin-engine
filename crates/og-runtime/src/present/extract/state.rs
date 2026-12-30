@@ -462,6 +462,9 @@ pub(crate) struct RenderState {
     /// Ordered uniform writes for the next frame, already validated
     /// against the immutable material and post definitions on the worker.
     pub deferred_params: Vec<ParamUpdate>,
+    /// Public slots issued this tick. Only the worker's scene can allocate
+    /// the corresponding renderer handles, in creation order on return.
+    pub deferred_materials: Vec<(usize, og_render::StandardMaterial)>,
     /// Text-entry update deferred while a pipelined frame was in flight.
     pub deferred_text_entry: Option<(Value, Option<String>)>,
     /// Cursor shape update deferred while a pipelined frame was in flight.
@@ -781,6 +784,7 @@ impl RenderState {
             last_completed: None,
             last_error: None,
             deferred_params: Vec::new(),
+            deferred_materials: Vec::new(),
             deferred_text_entry: None,
             deferred_cursor: None,
         }
@@ -898,6 +902,12 @@ impl RenderState {
             // A shader cannot be replaced or its handle released without
             // taking a normal borrow first. Even a failed draw returns the
             // scene and must keep the next tick's writes.
+            for (index, material) in self.deferred_materials.drain(..) {
+                let h = self.scene.add_standard_material(material);
+                let number = (index >= crate::world::assets::TICKS).then_some(index);
+                let placed = self.materials.put(number, h);
+                debug_assert_eq!(placed, index);
+            }
             for update in self.deferred_params.drain(..) {
                 let applied = match update {
                     ParamUpdate::Material(h, name, value) => {
@@ -1048,6 +1058,65 @@ mod tests {
             });
         }
         cell.mark_in_flight();
+    }
+
+    #[test]
+    fn standard_materials_wait_for_the_scene_without_joining_the_worker() {
+        struct Make;
+        impl crate::Hooks for Make {
+            fn dispatch(&self, call: &crate::Dispatch) -> Result<Value, String> {
+                if call.id == 71 {
+                    let desc = crate::wire::encode_value(&crate::wire::WireValue::from(
+                        serde_json::json!({"roughness":0.25}),
+                    ));
+                    let handle = crate::og_render_standard_material(call.engine, Some(&desc))?;
+                    assert_eq!(
+                        handle,
+                        crate::world::assets::handle(crate::world::assets::TICKS)
+                    );
+                }
+                Ok(Value::Null)
+            }
+        }
+        crate::set_hooks(std::rc::Rc::new(Make));
+        crate::og_host_begin_bundle();
+        let empty = crate::wire::encode_value(&crate::wire::WireValue::from(serde_json::json!({})));
+        let system = crate::og_system_define_system("Paint".into(), &empty, 71);
+        let game = crate::wire::encode_value(&crate::wire::WireValue::from(
+            serde_json::json!({"systems":[system]}),
+        ));
+        let id = crate::og_engine_create(crate::og_game_game(Some(&game)), &empty).unwrap();
+        let eng = crate::engine::engine(id).unwrap();
+        let joins = Arc::new(AtomicUsize::new(0));
+        eng.render.borrow_mut().backend = Some(Box::new(MockPipelinedBackend::new(
+            joins.clone(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        )));
+        let first = crate::og_present_frame(id, 1000.0);
+        assert!(first.ok && eng.render.is_in_flight());
+        let a = crate::og_render_standard_material(id, Some(&empty)).unwrap();
+        assert!(crate::og_engine_advance(id, 1).ok);
+        let b = crate::og_render_standard_material(id, Some(&empty)).unwrap();
+        assert_ne!(a, b);
+        assert_eq!(joins.load(Ordering::SeqCst), 0);
+        dispatch_in_flight(&eng.render, 1);
+        {
+            let rs = eng.render.borrow_detached();
+            let scene = rs.submitted_frame().unwrap().scene;
+            let paint = rs.materials[crate::world::assets::TICKS];
+            assert_eq!(scene.standard_material(paint).unwrap().roughness, 0.25);
+        }
+        // Replay the same asset number, as restoring the count block does.
+        eng.modules.numbers.store(0, Ordering::Relaxed);
+        assert!(crate::og_engine_advance(id, 1).ok);
+        assert_eq!(joins.load(Ordering::SeqCst), 1);
+        for h in [a, b] {
+            crate::og_render_destroy_material(id, h as f64).unwrap();
+        }
+        drop(eng);
+        crate::og_engine_destroy(id);
     }
 
     #[test]
