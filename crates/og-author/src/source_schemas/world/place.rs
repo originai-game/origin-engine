@@ -124,6 +124,8 @@ pub struct Plan {
     pub count: Option<u32>,
     /// The terrain a village lies on, as a district's; omitted, its own.
     /// Its lanes and green are then in that terrain's metres.
+    /// It levels the ground under each building alone; its `section` paints
+    /// the lanes, so give its parts that terrain's layers.
     pub terrain: Option<Terrain>,
     /// How far a street's pavement stands over the roadway; omitted, 0.12.
     #[schemars(range(min = 0, max = 0.25), extend("x-og-unit" = "m"))]
@@ -159,6 +161,7 @@ pub struct Building {
     /// Omitted, what its use needs, or a little more where its lot has it.
     #[schemars(extend("items" = {"type":"number", "minimum":5, "maximum":40}, "x-og-unit" = "m"))]
     pub size: Option<[f64; 2]>,
+    /// Omitted, what its use has, and a village's houses one or two.
     #[schemars(range(min = 1, max = 4))]
     pub storeys: Option<u32>,
     #[schemars(length(min = 1, max = 8))]

@@ -1,10 +1,11 @@
 //! A village (`use: "village"`): lanes that meet at a green, and houses along
 //! them in yards of their own. [`plan`] decides where everything is, in the
-//! plane; the lanes and the yards then join a terrain as a district's streets
-//! and lots do ([`terrain::streets`]), and [`build`] stands the buildings
+//! plane; the lanes and the ground under each building then join a terrain as
+//! a district's streets and lots do ([`terrain::streets`]), and [`build`] stands the buildings
 //! ([`Settlement`]) and what is about them on the ground that leaves. A
 //! village that names no terrain brings its own ([`land`]).
-use super::settlement::{Settlement, Stands};
+use super::outhouse::{Open, Outhouse};
+use super::settlement::{PORCH, Settlement, Stands};
 use super::*;
 use crate::cook::systems::district::parse::{OnTerrain, on_terrain};
 use crate::cook::systems::district::terrain::Relief;
@@ -64,9 +65,56 @@ enum Bound {
 struct House {
     kind: usize,
     size: [f64; 2],
+    /// One storey, where its author asks for no number.
+    low: bool,
     at: DVec2,
     /// How far it is turned from facing the lane squarely.
     turn: f64,
+    look: Look,
+    beside: Beside,
+}
+
+/// What is built by a house on its garden's side.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Beside {
+    Nothing,
+    /// Against its gable, so far out from it and so long.
+    LeanTo([f64; 2]),
+    /// On its own, its middle in the yard's frame.
+    Shed(DVec2),
+}
+
+/// A shed's size.
+const SHED: [f64; 2] = [3.0, 2.2];
+
+/// How a house of `size` of one storey or more looks, by its own draw.
+fn look(d: &mut Draw, low: bool) -> Look {
+    let look = Look {
+        overhang: d.range(0.3, 0.55),
+        ..Look::default()
+    };
+    match d.unit() {
+        x if x < 0.6 => Look {
+            angle: if low {
+                d.range(42.0, 52.0)
+            } else {
+                d.range(36.0, 47.0)
+            },
+            ..look
+        },
+        x if x < 0.82 => Look {
+            roof: "hip",
+            angle: d.range(38.0, 47.0),
+            ..look
+        },
+        _ => Look {
+            roof: "gambrel",
+            angle: d.range(60.0, 66.0),
+            upper: d.range(26.0, 32.0),
+            rise: d.range(1.5, 1.9),
+            ..look
+        },
+    }
 }
 
 /// A yard on a lane, its front towards it.
@@ -94,6 +142,39 @@ impl Yard {
         self.front + DVec2::new(self.out.y, -self.out.x) * p.x - self.out * p.y
     }
 
+    /// A rectangle in its house's frame, metres right of the house's middle
+    /// and in from it, cornered as [`Self::quad`] is.
+    fn about(&self, h: &House, x: [f64; 2], z: [f64; 2]) -> [DVec2; 4] {
+        let (s, c) = sin_cos(-h.turn);
+        [[x[0], z[0]], [x[0], z[1]], [x[1], z[1]], [x[1], z[0]]]
+            .map(|p| self.of(h.at + DVec2::new(c * p[0] - s * p[1], s * p[0] + c * p[1])))
+    }
+
+    /// Which side of its house its garden is on: 1 right of it, seen from
+    /// within.
+    fn garden(h: &House) -> f64 {
+        if h.at.x > 0.0 { -1.0 } else { 1.0 }
+    }
+
+    /// The level ground its buildings stand on, room to walk round them.
+    fn pads(&self) -> Vec<[DVec2; 4]> {
+        let Some(h) = &self.house else {
+            return Vec::new();
+        };
+        let ([x, z], s) = (h.size.map(|s| s / 2.0), Self::garden(h));
+        let mut wide = [-x - 0.9, x + 0.9];
+        if let Beside::LeanTo([out, _]) = h.beside {
+            wide[usize::from(s > 0.0)] += s * out;
+        }
+        let front = -z - if h.look.porch { PORCH + 0.5 } else { 1.1 };
+        let mut all = vec![self.about(h, wide, [front, z + 0.9])];
+        if let Beside::Shed(at) = h.beside {
+            let [x, z] = SHED.map(|s| s / 2.0 + 0.3);
+            all.push([[-x, -z], [-x, z], [x, z], [x, -z]].map(|p| self.of(at + DVec2::from(p))));
+        }
+        all
+    }
+
     /// Its corners, `more` metres out all round, counter-clockwise in x and z.
     fn quad(&self, more: f64) -> [DVec2; 4] {
         let x = self.wide / 2.0 + more;
@@ -116,6 +197,8 @@ pub(crate) struct Village {
     pub on: OnTerrain,
     /// Whether the terrain is its own.
     own: bool,
+    /// Whether its lanes paint no layer of a terrain that is not.
+    bare: bool,
 }
 
 /// How far `p` is from the line `points`.
@@ -258,18 +341,36 @@ pub(crate) fn plan(rel: &str, d: &mut PlaceInput) -> Result<Village, String> {
         }
     }
     let own = terrain.is_none();
-    let on = match terrain {
-        Some(t) => on_terrain(t)?,
-        None => on_terrain(
-            serde_json::from_value(json!({
-                "terrain": {"$ogRef": format!("{rel}#terrain")}, "smooth": 24, "bank": 5,
-                "section": {"parts": [
-                    {"name": "lane", "width": 1, "top": {"x": 0.03, "y": 0}, "layer": TRODDEN},
-                    {"name": "pavement", "width": 1, "layer": TRODDEN},
-                ]},
-            }))
-            .map_err(|e| e.to_string())?,
-        )?,
+    let (on, bare) = {
+        let mut t = match terrain {
+            Some(t) => t,
+            None => {
+                serde_json::from_value(json!({"terrain": {"$ogRef": format!("{rel}#terrain")}}))
+                    .map_err(|e| e.to_string())?
+            }
+        };
+        // Two ruts with grass between them, and a verge that falls away. Only
+        // its own land's layers are known.
+        let layer = |l: u32| own.then_some(l);
+        let part = |name: &str, width: f64, top: [f64; 2], layer: Option<u32>| json!({"name": name, "width": width, "top": {"x": top[0], "y": top[1]}, "layer": layer});
+        let section = json!({"under": "shaped", "parts": [
+            part("crown", 0.45, [0.05, 0.03], layer(MEADOW)),
+            part("rut", 0.45, [-0.035, -0.035], layer(TRODDEN)),
+            part("side", 0.8, [0.02, 0.0], layer(TRODDEN)),
+            part("pavement", 1.0, [0.0, 0.0], layer(TRODDEN)),
+            part("verge", 0.8, [0.0, -0.05], layer(MEADOW)),
+        ]});
+        let bare = t.section.is_none() && !own;
+        if t.section.is_none() {
+            t.section = Some(serde_json::from_value(section).map_err(|e| e.to_string())?);
+        }
+        if t.vary.is_none() {
+            let vary = json!({"seed": seed as u32, "wavelength": 30, "holes": 1});
+            t.vary = Some(serde_json::from_value(vary).map_err(|e| e.to_string())?);
+        }
+        t.smooth.get_or_insert(24.0);
+        t.bank.get_or_insert(5.0);
+        (on_terrain(t)?, bare)
     };
     let kinds = super::town::kinds(d, "village")?;
     let width = (plan.lanes.iter().flatten())
@@ -313,6 +414,7 @@ pub(crate) fn plan(rel: &str, d: &mut PlaceInput) -> Result<Village, String> {
         kinds,
         on,
         own,
+        bare,
     };
     v.share_out(
         seed,
@@ -372,14 +474,51 @@ impl Village {
             .map(|k| k.size.or(uses::usual(k.r#use).map(|u| u.0)))
             .map(|s| s.expect("a building's use"))
             .collect();
+        let kinds = self.kinds.clone();
         let home = |d: &mut Draw, kind: usize, roomy: f64| {
-            let [w, h] = sizes[kind];
+            let k = &kinds[kind];
+            let mut own = Draw(og_core::hash::hash_words([d.0, 0x6c6f_6f6b]));
+            let free = k.storeys.is_none() && k.rooms.is_none() && k.r#use == Use::House;
+            let low = match k.storeys {
+                Some(n) => n == 1,
+                None => k.r#use == Use::Shop || (free && own.unit() < 0.45),
+            };
+            // A house of one storey is longer and shallower.
+            let [w, h] = match (k.size, k.r#use) {
+                (None, Use::House) => {
+                    let (w, h) = match low {
+                        true => (own.range(10.8, 13.0), own.range(7.0, 8.2)),
+                        false => (own.range(9.4, 11.4), own.range(7.6, 9.0)),
+                    };
+                    [w, h].map(|v| (v * 10.0).round() / 10.0)
+                }
+                _ => sizes[kind],
+            };
+            let mut look = look(&mut own, low);
+            let shelter = own.unit();
+            look.porch = shelter < 0.4;
+            look.canopy = !look.porch && shelter < 0.75;
+            let (by, there) = (own.unit(), own.unit());
             // One long side of its yard is the garden's.
             let spare = d.range(0.0, 7.0) * roomy;
             let to = [-1.0, 1.0][d.below(2)] * spare / 2.0;
             let set = front + d.range(0.0, 1.0).powi(2) * 6.0 * roomy;
             let deep = set + h + back + d.range(0.0, 6.0) * roomy;
             let turn = d.range(-0.09, 0.09);
+            // From its gable to its garden's fence.
+            let room = side + spare;
+            let beside = match by {
+                x if x < 0.45 && room > 2.1 => {
+                    Beside::LeanTo([(room - 0.4).min(2.5), (h * 0.55).min(4.2)])
+                }
+                x if x < 0.85 && room > 4.9 => {
+                    let across = w / 2.0 + side + spare / 2.0 - 0.6 - SHED[0] / 2.0;
+                    let s = if to > 0.0 { -1.0 } else { 1.0 };
+                    Beside::Shed(DVec2::new(s * across, set + h * (0.4 + 0.5 * there)))
+                }
+                _ => Beside::Nothing,
+            };
+            look.blank = matches!(beside, Beside::LeanTo(_));
             let bound = match d.unit() {
                 x if x < 0.55 => Bound::Fence,
                 x if x < 0.8 => Bound::Hedge,
@@ -397,8 +536,11 @@ impl Village {
                 house: Some(House {
                     kind,
                     size: [w, h],
+                    low: low && free,
                     at: DVec2::new(to, set + h / 2.0),
                     turn,
+                    look,
+                    beside,
                 }),
             }
         };
@@ -511,19 +653,24 @@ impl Village {
         self.own
     }
 
-    /// Its lanes and yards as a layout has streets and lots.
+    /// Its lanes, and the ground its buildings stand on, as a layout has
+    /// streets and lots.
     pub fn layout(&self) -> Layout {
-        let lot = |y: &Yard| Lot {
-            block: 0,
-            street: y.lane,
-            footprint: y.quad(0.4).to_vec(),
-            frontage: y.wide,
-            depth: y.deep,
-            seed: y.seed,
-        };
+        // The ground is level under a house, not all over its yard: what is
+        // left of the yard has room to come down to the lane.
+        let lots = self.yards.iter().flat_map(|y| {
+            y.pads().into_iter().map(|pad| Lot {
+                block: 0,
+                street: y.lane,
+                footprint: pad.to_vec(),
+                frontage: y.wide,
+                depth: y.deep,
+                seed: y.seed,
+            })
+        });
         Layout {
             streets: self.lanes.clone(),
-            lots: self.yards.iter().map(lot).collect(),
+            lots: lots.collect(),
             ..Layout::default()
         }
     }
@@ -579,16 +726,7 @@ impl Village {
             if let Some(h) = y.house {
                 let [x, z] = h.size.map(|s| s / 2.0);
                 let about = |m: f64| {
-                    let c = [
-                        [-x - m, -z - m],
-                        [-x - m, z + m],
-                        [x + m, z + m],
-                        [x + m, -z - m],
-                    ];
-                    let (s, c0) = sin_cos(-h.turn);
-                    let at = c.map(|p| {
-                        y.of(h.at + DVec2::new(c0 * p[0] - s * p[1], s * p[0] + c0 * p[1]))
-                    });
+                    let at = y.about(&h, [-x - m, x + m], [-z - m, z + m]);
                     json!({"kind": "polygon", "points": at.map(xy)})
                 };
                 paint(about(0.2), 0.7, TRODDEN, 1.0);
@@ -632,6 +770,7 @@ impl Village {
 
 /// The plants of a village by model, and where each stands.
 struct Plants {
+    /// Each one's name, its file.model's items and whether it is a tree.
     names: Vec<(&'static str, Value, bool)>,
     set: Vec<Instance>,
 }
@@ -639,8 +778,21 @@ struct Plants {
 impl Plants {
     fn new() -> Plants {
         // A model each, so that no two trees side by side are the same.
-        let tree = |kind: &str, seed: u32, stand: u32| json!({"kind": kind, "seed": seed, "stand": stand, "variants": 1});
-        let herb = |kind: &str, seed: u32| json!({"kind": kind, "seed": seed, "variants": 1});
+        let plant =
+            |desc: Value| json!([{"name": "plant", "input": {"kind": "plant", "desc": desc}}]);
+        let tree = |kind: &str, seed: u32, stand: u32| {
+            plant(json!({"kind": kind, "seed": seed, "stand": stand, "variants": 1}))
+        };
+        let herb =
+            |kind: &str, seed: u32| plant(json!({"kind": kind, "seed": seed, "variants": 1}));
+        let stone = |seed: u32, color: [f64; 3]| {
+            json!([
+                {"name": "rock", "input": {"kind": "material", "desc": {"color": color, "roughness": 0.95}}},
+                {"name": "stone", "input": {"kind": "part", "desc": {"material": "rock", "geometry": {
+                    "kind": "rockGeometry", "desc": {"size": {"x": 1, "y": 0.55, "z": 0.8}, "seed": seed, "detail": 1, "physics": false},
+                }}}},
+            ])
+        };
         Plants {
             names: vec![
                 ("oak-1", tree("oak", 3, 0), true),
@@ -652,6 +804,9 @@ impl Plants {
                 ("fern", herb("fern", 2), false),
                 ("daisy", herb("daisy", 5), false),
                 ("tulip", herb("tulip", 7), false),
+                ("stone-1", stone(3, [0.25, 0.235, 0.2]), false),
+                ("stone-2", stone(8, [0.19, 0.175, 0.15]), false),
+                ("stone-3", stone(15, [0.3, 0.27, 0.22]), false),
             ],
             set: Vec::new(),
         }
@@ -770,11 +925,11 @@ pub(crate) fn build(
     let size = v.lanes[0].width;
     let abreast = (size / 0.8).floor().max(1.0) as u32;
     let (green, radius) = v.green;
-    let by = |p: DVec2| {
+    let well = |p: DVec2| {
         let to = (p - green).normalize_or(DVec2::Y);
         on(green + to * 2.1)
     };
-    let meets = by(from);
+    let meets = well(from);
     let spots = Spots {
         rows: vec![
             json!({"id": "start", "values": {
@@ -827,19 +982,28 @@ pub(crate) fn build(
             if !stand.raiser.models.iter().any(|(m, _)| *m == id) {
                 stand.model(&id, "ground", &bed(long), seed.into())?;
             }
-            let middle = on(y.of(at));
+            // Along the ground it is dug in.
+            let [a, b] = [-0.5, 0.5].map(|t| on(y.of(at + DVec2::new(t * long, 0.0))));
+            let turn =
+                DQuat::from_rotation_y(y.yaw()) * DQuat::from_rotation_z(atan2(b.y - a.y, long));
             beds += 1;
             entities.push(json!({
                 "name": format!("{rel}/bed-{beds}"), "model": {"$ogRef": id}, "static": true,
                 "components": {"og.Transform": {
-                    "position": middle.to_array(),
-                    "quaternion": DQuat::from_rotation_y(y.yaw()).as_quat().to_array(),
+                    "position": ((a + b) / 2.0).to_array(),
+                    "quaternion": turn.as_quat().to_array(),
                 }},
             }));
         }
     }
 
     let mut all = Settlement::new(rel, d, stand, corner, spots);
+    if v.bare {
+        all.warnings.push(format!(
+            "plan.terrain.section: the lanes paint no layer of `{}`, so only their ruts show: give its parts the layer of trodden earth",
+            v.on.id
+        ));
+    }
     all.entities = entities;
     for (n, y) in v.yards.iter().enumerate() {
         let Some(h) = &y.house else { continue };
@@ -855,8 +1019,17 @@ pub(crate) fn build(
                 yaw: y.yaw() + h.turn,
             },
             yard: [beside, behind],
+            look: h.look,
+            about: by(h),
         };
-        all.raise(&v.kinds[h.kind], h.size, at)?;
+        let mut kind = v.kinds[h.kind].clone();
+        if h.low {
+            // All its rooms are on the ground.
+            let rooms = json!([{"purpose": "living", "share": 1.8}, {"purpose": "kitchen"}, {"purpose": "bedroom"}]);
+            kind.storeys = Some(1);
+            kind.rooms = serde_json::from_value(rooms).map_err(|e| e.to_string())?;
+        }
+        all.raise(&kind, h.size, at)?;
     }
     furnish(v, &mut all, &mut plants, &on)?;
     let mut out = all.finish(&main.name)?;
@@ -866,7 +1039,7 @@ pub(crate) fn build(
 
     // The plants: a set of copies, drawn and collided with by kind.
     let set = json!({"$ogRef": format!("{rel}#{}", scene::INSTANCES)});
-    for (k, (name, desc, tall)) in plants.names.iter().enumerate() {
+    for (k, (name, items, tall)) in plants.names.iter().enumerate() {
         if !plants.set.iter().any(|i| usize::from(i.kind) == k) {
             continue;
         }
@@ -874,7 +1047,7 @@ pub(crate) fn build(
         let mut components = json!({
             "og.Transform": still,
             "og.GroundCover": {"instances": set, "kind": k, "colorVariation": 0.12, "hueVariation": 0.06},
-            "og.CoverModel": {"model": {"$ogRef": id}, "sway": 1.0},
+            "og.CoverModel": {"model": {"$ogRef": id}, "sway": if name.starts_with("stone") { 0.0 } else { 1.0 }},
         });
         if *tall {
             components["og.Collider"] = json!({
@@ -888,7 +1061,7 @@ pub(crate) fn build(
             id,
             json!({"kind": "geometry", "desc": {
                 "options": {"impostor": tall},
-                "items": [{"name": name, "input": {"kind": "plant", "desc": desc}}],
+                "items": items,
             }}),
         ));
     }
@@ -899,6 +1072,53 @@ pub(crate) fn build(
     });
     out.streets = terrain::lines(&v.layout(), Some(relief));
     Ok(out)
+}
+
+/// What is built by house `h`, in its frame.
+fn by(h: &House) -> Vec<Outhouse> {
+    /// How far a lean-to's posts are let into the wall.
+    const INTO: f64 = 0.06;
+    let (s, front) = (
+        Yard::garden(h),
+        Open {
+            front: true,
+            ..Open::default()
+        },
+    );
+    match h.beside {
+        Beside::Nothing => Vec::new(),
+        // Towards the back, its lower side and its way in outwards.
+        Beside::LeanTo([out, long]) => vec![Outhouse {
+            name: "lean-to",
+            size: [long, out + INTO],
+            low: 2.05,
+            angle: 24.0,
+            open: front,
+            at: DVec2::new(
+                s * (h.size[0] / 2.0 + (out - INTO) / 2.0),
+                -(h.size[1] - long) / 2.0 + 0.3,
+            ),
+            yaw: s * PI / 2.0,
+        }],
+        // Open to the lane under the higher side of its roof.
+        Beside::Shed(at) => {
+            let (sin, cos) = sin_cos(h.turn);
+            let p = at - h.at;
+            let p = DVec2::new(cos * p.x - sin * p.y, sin * p.x + cos * p.y);
+            vec![Outhouse {
+                name: "shed",
+                size: SHED,
+                low: 1.95,
+                angle: 17.0,
+                open: Open {
+                    back: true,
+                    ..Open::default()
+                },
+                at: DVec2::new(p.x, -p.y),
+                yaw: PI - h.turn,
+            }]
+        }
+    }
 }
 
 /// What stands about the yards and on the green.
@@ -936,6 +1156,40 @@ fn furnish(
     put(all, "trough", 0, p, yaw + 1.2, DVec3::ONE)?;
     let (p, yaw) = about(0.9, radius * 0.8);
     put(all, "streetlamp", 0, p, yaw, DVec3::ONE)?;
+
+    // Stones and weeds the wheels have left along the lanes' edges, more of
+    // them in some places than in others.
+    let mut d = Draw::new(v.yards[0].seed, "verge");
+    for (n, l) in v.lanes.iter().enumerate() {
+        let clear = |p: DVec2| {
+            (v.lanes.iter().enumerate())
+                .all(|(k, o)| k == n || off(&o.points, p) > o.width / 2.0 + 0.3)
+        };
+        for (at, (p, way)) in stations(&l.points, 0.55).into_iter().enumerate() {
+            if p.distance(green) > REACH + 40.0 {
+                continue;
+            }
+            let thick = 0.5 + 0.5 * sin_cos(at as f64 * 0.11 + n as f64).0;
+            for side in [-1.0, 1.0] {
+                let what = d.unit();
+                let edge = l.width / 2.0 + 0.9 * d.unit().powi(2) - 0.12;
+                let (turn, size) = (d.range(0.0, TAU), d.unit());
+                let p = p + way.perp() * (side * edge);
+                if !clear(p) {
+                    continue;
+                }
+                if what < 0.2 + 0.4 * thick {
+                    let name = ["stone-1", "stone-2", "stone-3"][at % 3];
+                    let across = 0.05 + 0.17 * size.powi(3);
+                    plants.put(name, on(p) - DVec3::Y * (across * 0.12), turn, across);
+                } else if what > 0.94 - 0.16 * thick && edge > l.width / 2.0 + 0.2 {
+                    let name = ["fern", "daisy", "shrub-2"][at % 3];
+                    let scale = [0.3, 0.9, 0.2][at % 3] * (0.7 + 0.5 * size);
+                    plants.put(name, on(p), turn, scale);
+                }
+            }
+        }
+    }
 
     for y in &v.yards {
         let mut d = Draw::new(y.seed, "yard");
@@ -1020,11 +1274,41 @@ fn furnish(
         let Some(h) = y.house else { continue };
         // A tree in a corner behind the house, clear of its roof, and
         // flowers under its front.
-        let side = if h.at.x > 0.0 { -1.0 } else { 1.0 };
+        let side = Yard::garden(&h);
         if d.unit() < 0.8 {
             let name = ["birch-2", "oak-1", "birch-1"][d.below(3)];
             let p = DVec2::new(side * (x - 1.6), y.deep - d.range(1.4, 2.4));
             plants.put(name, on(y.of(p)), d.range(0.0, TAU), d.range(0.4, 0.55));
+        }
+        // What the outbuilding keeps dry.
+        let kept = match h.beside {
+            Beside::Nothing => None,
+            Beside::LeanTo([_, long]) => Some((
+                h.at + DVec2::new(
+                    side * (h.size[0] / 2.0 + 0.5),
+                    (h.size[1] - long) / 2.0 - 0.3,
+                ),
+                DVec2::new(0.0, long / 2.0 - 0.6),
+                yaw + h.turn + side * PI / 2.0,
+            )),
+            Beside::Shed(at) => Some((
+                at + DVec2::new(0.0, SHED[1] / 2.0 - 0.55),
+                DVec2::new(SHED[0] / 2.0 - 0.65, 0.0),
+                yaw,
+            )),
+        };
+        if let Some((middle, half, facing)) = kept {
+            for (t, name) in [(-1.0, "barrel"), (0.0, "crate"), (1.0, "sack")] {
+                let n = d.below(4);
+                put(
+                    all,
+                    if n == 0 { "crate" } else { name },
+                    n,
+                    y.of(middle + half * t),
+                    facing + d.range(-0.15, 0.15),
+                    DVec3::ONE,
+                )?;
+            }
         }
         if v.kinds[h.kind].r#use == Use::Tavern {
             let p = DVec2::new(side * (x - 1.3), h.at.y - h.size[1] / 2.0 - 1.4);
