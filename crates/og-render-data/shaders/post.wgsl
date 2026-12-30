@@ -37,7 +37,11 @@ fn exposure() -> f32 {
 // What moonlight shows on a pale surface, as the frame shows it, and how
 // bright a painted night's darkest shade is.
 const MOONLIT: f32 = 1.2;
-const NIGHT_FLOOR: f32 = 0.06;
+const NIGHT_FLOOR: f32 = 0.05;
+// The colour of a painted moonlight, of luminance 1, and how much of its own
+// colour a thing keeps in it.
+const MOON: vec3<f32> = vec3<f32>(1.1, 0.99, 0.83);
+const OWN_COLOR: f32 = 0.6;
 
 // The eye's night vision under auto exposure (Kirk and O'Brien,
 // "Perceptually Based Tone Mapping for Low-Light Conditions", 2011, in the
@@ -62,14 +66,18 @@ fn night_vision(c: vec3<f32>) -> vec3<f32> {
   let depth = post.night.w;
   // (A painted night keeps its colour on what the moon lights too.)
   let rods_share = clamp(1.0 - (over - 2.0 * depth) * 0.25, 0.0, 1.0);
-  let rods = dot(c, vec3<f32>(0.02, 0.55, 0.43));
-  // A painted night: shade falls away from the moonlight, which pales, the
-  // darkest of it stops at the night's own colour, and leaves stay a little
-  // green in it, walls a little warm.
+  // (Its reds stay as bright as they are, or a brick wall would go black.)
+  let rods = mix(dot(c, vec3<f32>(0.02, 0.55, 0.43)), dot(c, LUMA), 0.7 * depth);
+  // A painted night: shade falls away from the moonlight, which is pale and a
+  // little warm, the darkest of it stops at the night's own colour, and every
+  // thing keeps part of its own colour, so that walls, doors and leaves are
+  // told apart. (Between the two, not one times the other: shade is blue
+  // already.)
   let lit = clamp(rods / MOONLIT, 1e-4, 1.0);
-  let sunk = rods * pow(lit, 1.1 * depth) + NIGHT_FLOOR * depth;
+  let sunk = rods * pow(lit, 0.8 * depth) + NIGHT_FLOOR * depth;
   let own = min(c / max(dot(c, LUMA), 1e-30), vec3<f32>(3.0));
-  let hue = mix(post.night.rgb, vec3<f32>(1.0), 0.7 * depth * lit * lit) * mix(vec3<f32>(1.0), own, 0.5 * depth);
+  let light = mix(post.night.rgb, MOON, depth * smoothstep(0.25, 0.8, lit));
+  let hue = mix(light, own * mix(vec3<f32>(1.0), light, 0.35), OWN_COLOR * depth);
   return mix(c, sunk * hue, night * rods_share);
 }
 

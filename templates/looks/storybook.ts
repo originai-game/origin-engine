@@ -15,7 +15,7 @@ export default file.look({
     autoExposure: true,
     adaptSpeedUp: 1,
     adaptSpeedDown: 3,
-    nightColor: "#6f8fc8",
+    nightColor: "#8299c6",
     nightDepth: 1,
     bloom: true,
     bloomThreshold: 1.1,

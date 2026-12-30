@@ -1208,7 +1208,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     around = surface_gather(at, bent, n, s.roughness, vec2<f32>(0.0), false);
   }
   // The style's shade is the sky's light: indoors only what comes in (pbr_fs.wgsl).
-  diffuse -= shade * (around.gi.w * (1.0 - gi_open_sky(around.gi)));
+  diffuse -= shade * (1.0 - gi_style_open(around.gi));
   let irradiance = around.irradiance;
   let prefiltered = around.prefiltered;
   let env_brdf = multi_scatter_ibl(f0_ibl, around.lut) * base_facing(s);
