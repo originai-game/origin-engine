@@ -824,7 +824,8 @@ fn local_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: v
   var r: LocalReach;
   if (!rect) {
     r = local_reach(light, s.translucency, p, n);
-    if (!r.lit) { return vec3<f32>(0.0); }
+    r.radiance *= lamp_seen(s, r.radiance);
+    if (!r.lit || all(r.radiance <= vec3<f32>(0.0))) { return vec3<f32>(0.0); }
   }
   var shadow = 1.0;
   if (receives) { shadow = light_visibility(ShadowLight(light, false), p, leaf_shadow_normal(s, geo, light.position_range.xyz - p), ShadowReceiver(true, frag)); }
