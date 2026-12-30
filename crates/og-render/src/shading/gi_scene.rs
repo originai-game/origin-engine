@@ -678,19 +678,19 @@ pub(crate) fn mesh_triangles(
 }
 
 /// A terrain's triangles in its own space: its heights at no more than
-/// `samples` a side, holes left out, wound to face up.
+/// `samples` a side, holes left out, wound to face up. It lies nowhere over
+/// the ground drawn ([`lowered`]). One cut open has sides
+/// and a bottom too, facing out: a probe in the rock beside a cave saw the sky
+/// where its rays ran out under the ground, and lit the walls with it.
 pub(crate) fn terrain_triangles(t: &crate::TerrainData, samples: u32) -> Vec<[Vec4; 3]> {
     let (cols, rows) = (t.columns.max(2), t.rows.max(2));
     let step = ((cols.max(rows) - 1).div_ceil(samples - 1)).max(1);
     let cell = t.size / Vec2::new(cols as f32 - 1.0, rows as f32 - 1.0);
     let half = t.size * 0.5;
+    let (heights, across) = lowered(t, step);
     let at = |c: u32, r: u32| {
         let (c, r) = (c.min(cols - 1), r.min(rows - 1));
-        let h = t
-            .heights
-            .get((r * t.columns + c) as usize)
-            .copied()
-            .unwrap_or(0.0);
+        let h = heights[(r.div_ceil(step) * across + c.div_ceil(step)) as usize];
         corner(
             Vec3::new(c as f32 * cell.x - half.x, h, r as f32 * cell.y - half.y),
             Vec3::ONE,
@@ -718,7 +718,84 @@ pub(crate) fn terrain_triangles(t: &crate::TerrainData, samples: u32) -> Vec<[Ve
         }
         r = r1;
     }
+    if t.holes.as_ref().is_some_and(|h| h.iter().any(|&h| h != 0)) {
+        // Deep under what is cut into it.
+        let low = t.heights.iter().copied().fold(f32::INFINITY, f32::min);
+        let y = low - 0.125 * t.size.max_element();
+        let under = |p: Vec4| p.with_y(y);
+        let along = |last: u32| (0..last).step_by(step as usize);
+        let (right, far) = (cols - 1, rows - 1);
+        let rim: Vec<Vec4> = (along(right).map(|c| at(c, 0)))
+            .chain(along(far).map(|r| at(right, r)))
+            .chain(along(right).map(|c| at(right - c, far)))
+            .chain(along(far).map(|r| at(0, far - r)))
+            .collect();
+        for (k, &a) in rim.iter().enumerate() {
+            let b = rim[(k + 1) % rim.len()];
+            out.push([a, b, under(a)]);
+            out.push([b, under(b), under(a)]);
+        }
+        let [p00, p10, p01, p11] = [at(0, 0), at(right, 0), at(0, far), at(right, far)].map(under);
+        out.push([p00, p10, p01]);
+        out.push([p10, p11, p01]);
+    }
     out
+}
+
+/// The heights of the corners `step` samples apart, row by row, and how many a
+/// row has: each let down by the most the triangles that meet in it would
+/// stand over the ground between. A probe just over a hollow that such a
+/// triangle bridges is buried in what is traced, and draws the hollow black.
+/// The ground is read at a quarter of `step`.
+fn lowered(t: &crate::TerrainData, step: u32) -> (Vec<f32>, u32) {
+    let last = (t.columns.max(2) - 1, t.rows.max(2) - 1);
+    let height = |c: u32, r: u32| {
+        let h = t.heights.get((r * t.columns + c) as usize);
+        h.copied().unwrap_or(0.0)
+    };
+    let (across, down) = (last.0.div_ceil(step) + 1, last.1.div_ceil(step) + 1);
+    let corner = |i: u32, last: u32| (i * step).min(last);
+    let mut down_by = vec![0.0f32; (across * down) as usize];
+    let read = (step / 4).max(1);
+    for j in 0..down - 1 {
+        let (r0, r1) = (corner(j, last.1), corner(j + 1, last.1));
+        for i in 0..across - 1 {
+            let (c0, c1) = (corner(i, last.0), corner(i + 1, last.0));
+            let [h00, h10, h01, h11] =
+                [(c0, r0), (c1, r0), (c0, r1), (c1, r1)].map(|(c, r)| height(c, r));
+            // Over the half with the first corner, and over the other.
+            let mut over = [0.0f32; 2];
+            for r in (r0..r1).step_by(read as usize).chain([r1]) {
+                let v = (r - r0) as f32 / (r1 - r0) as f32;
+                for c in (c0..c1).step_by(read as usize).chain([c1]) {
+                    let u = (c - c0) as f32 / (c1 - c0) as f32;
+                    let h = height(c, r);
+                    if u + v <= 1.0 {
+                        over[0] = over[0].max(h00 + u * (h10 - h00) + v * (h01 - h00) - h);
+                    }
+                    if u + v >= 1.0 {
+                        let (u, v) = (1.0 - u, 1.0 - v);
+                        over[1] = over[1].max(h11 + u * (h01 - h11) + v * (h10 - h11) - h);
+                    }
+                }
+            }
+            let k = (j * across + i) as usize;
+            let (right, far) = (k + 1, k + across as usize);
+            for (k, over) in [
+                (k, over[0]),
+                (right, over[0].max(over[1])),
+                (far, over[0].max(over[1])),
+                (far + 1, over[1]),
+            ] {
+                down_by[k] = down_by[k].max(over);
+            }
+        }
+    }
+    for (k, h) in down_by.iter_mut().enumerate() {
+        let k = k as u32;
+        *h = height(corner(k % across, last.0), corner(k / across, last.1)) - *h;
+    }
+    (down_by, across)
 }
 
 /// The samples a side tried after `samples` where the scene does not fit
@@ -733,11 +810,39 @@ fn coarser(samples: u32) -> Option<u32> {
 /// of samples the scene may take it at, so none is built in a frame, not
 /// even in the one where the device's buffer first holds only coarser ones.
 #[derive(Clone, Debug)]
-pub struct TracedGround(Vec<(u32, Arc<Level>)>);
+pub struct TracedGround {
+    levels: Vec<(u32, Arc<Level>)>,
+    /// How much of it each layer covers ([`layer_shares`]), for a streamed
+    /// terrain, whose paint the scene does not hold.
+    pub(crate) shares: Vec<f64>,
+}
+
+/// How much of a field each layer of its control map covers, of any total
+/// (empty without one).
+pub(crate) fn layer_shares(field: &crate::TerrainData) -> Vec<f64> {
+    let Some(control) = &field.control else {
+        return Vec::new();
+    };
+    let texels = control.width as usize * control.height as usize;
+    let step = (texels / 4096).max(1);
+    let pages = control.rgba.chunks_exact((texels * 4).max(1));
+    pages
+        .take(control.pages() as usize)
+        .flat_map(|page| {
+            let mut sums = [0.0; 4];
+            for texel in page.as_chunks::<4>().0.iter().step_by(step) {
+                for (sum, &v) in sums.iter_mut().zip(texel) {
+                    *sum += f64::from(v);
+                }
+            }
+            sums
+        })
+        .collect()
+}
 
 impl TracedGround {
     pub(crate) fn level(&self, samples: u32) -> Option<&Arc<Level>> {
-        self.0.iter().find(|l| l.0 == samples).map(|l| &l.1)
+        self.levels.iter().find(|l| l.0 == samples).map(|l| &l.1)
     }
 
     /// Makes it that of `field`, the one it was made from after an edit in
@@ -745,7 +850,7 @@ impl TracedGround {
     /// part of what building them takes. A level whose holes are more or
     /// fewer is built again.
     pub(crate) fn follow(&mut self, field: &crate::TerrainData) {
-        for (samples, level) in &mut self.0 {
+        for (samples, level) in &mut self.levels {
             let triangles = terrain_triangles(field, *samples);
             *level = Arc::new(if triangles.len() == level.triangles.len() {
                 level.refit(&triangles)
@@ -767,6 +872,10 @@ pub struct TracedGroundBuild {
 }
 
 impl TracedGroundBuild {
+    /// The quads along a field's longer side that are read of it: four to
+    /// each of the finest level's ([`lowered`]).
+    pub const QUADS: u32 = 4 * (TERRAIN_SAMPLES - 1);
+
     pub fn new(field: crate::TerrainData) -> TracedGroundBuild {
         TracedGroundBuild {
             field,
@@ -788,7 +897,12 @@ impl TracedGroundBuild {
         self.made.push((self.samples, Arc::new(level)));
         match coarser(self.samples) {
             Some(samples) => self.samples = samples,
-            None => return Some(TracedGround(std::mem::take(&mut self.made))),
+            None => {
+                return Some(TracedGround {
+                    levels: std::mem::take(&mut self.made),
+                    shares: layer_shares(&self.field),
+                });
+            }
         }
         None
     }
@@ -1676,7 +1790,7 @@ mod tests {
         let mut field = hills();
         let mut followed = TracedGroundBuild::new(field.clone()).finish();
         let hits = |ground: &TracedGround, field: &crate::TerrainData| -> Vec<Option<f32>> {
-            (ground.0.iter())
+            (ground.levels.iter())
                 .flat_map(|(_, level)| rays(field).map(|(o, d)| trace(level, o, d)))
                 .collect()
         };
@@ -1697,6 +1811,79 @@ mod tests {
             let anew = hits(&TracedGroundBuild::new(field.clone()).finish(), &field);
             assert!(hits(&followed, &field) == anew, "after edit {step}");
             assert!(before != anew);
+        }
+    }
+
+    /// A point just over the ground, on a crest or in a hollow narrower than
+    /// what is traced is fine, is over what is traced too.
+    #[test]
+    fn traced_ground_lies_nowhere_over_the_ground() {
+        for (columns, rows) in [(1025, 1025), (641, 897), (300, 211)] {
+            let mut field = crate::TerrainData::flat(Vec2::new(512.0, 448.0), columns, rows);
+            let cell = field.size / Vec2::new(columns as f32 - 1.0, rows as f32 - 1.0);
+            // Gullies 11 m apart and a road's bank across them.
+            let height = |x: f32, z: f32| {
+                3.0 * og_core::math::sin(x * 0.57 + z * 0.13) + if z > 190.0 { 4.0 } else { 0.0 }
+            };
+            field.heights = (0..columns * rows)
+                .map(|k| height((k % columns) as f32 * cell.x, (k / columns) as f32 * cell.y))
+                .collect();
+            let ground = TracedGroundBuild::new(field.clone()).finish();
+            for (samples, level) in &ground.levels {
+                let step = (columns.max(rows) - 1).div_ceil(samples - 1);
+                let read = (step / 4).max(1);
+                let along = |n: u32| {
+                    (step + 1..n - 1)
+                        .step_by(17)
+                        .map(move |k| k - k % step % read)
+                };
+                let mut deepest = 0.0f32;
+                for (c, r) in along(columns).flat_map(|c| along(rows).map(move |r| (c, r))) {
+                    let h = field.heights[(r * columns + c) as usize];
+                    let (x, z) = (c as f32 * cell.x, r as f32 * cell.y);
+                    let over = Vec3::new(x - field.size.x / 2.0, h + 0.01, z - field.size.y / 2.0);
+                    let down = trace(level, over, Vec3::NEG_Y);
+                    let down = down.unwrap_or_else(|| panic!("{samples}: buried at {x} {z}"));
+                    deepest = deepest.max(down);
+                }
+                // Let down by no more than the ground's own relief.
+                assert!(deepest < 21.0, "{samples}: {deepest}");
+            }
+        }
+    }
+
+    /// What lies under ground is seen where it is cut open, and is earth, not
+    /// sky, below that and to every side.
+    #[test]
+    fn a_ray_from_under_ground_that_is_cut_open_meets_its_back() {
+        let mut field = hills();
+        let down = |field: &crate::TerrainData| {
+            let level = Level::new(terrain_triangles(field, TERRAIN_SAMPLES));
+            trace(&level, Vec3::new(3.0, -20.0, 5.0), Vec3::NEG_Y)
+        };
+        assert_eq!(down(&field), None);
+        field.holes = Some((0..256 * 256).map(|i| u8::from(i == 900)).collect());
+        // The hills go down to -14, an eighth of 256 m over the bottom.
+        let deep = down(&field).expect("a bottom");
+        assert!((25.0..26.5).contains(&deep), "{deep}");
+        let level = terrain_triangles(&field, TERRAIN_SAMPLES);
+        // Its sides and bottom face out, and leave no way past them.
+        let from = Vec3::new(3.0, -20.0, 5.0);
+        let ground = 2 * (128 * 128 - 1);
+        for t in &level[ground..] {
+            let [a, b, c] = t.map(|v| v.truncate());
+            assert!((b - a).cross(c - a).dot(a - from) > 0.0, "{a} {b} {c}");
+        }
+        let level = Level::new(level);
+        for k in 0..400 {
+            let y = 1.0 - (2.0 * k as f32 + 1.0) / 400.0;
+            let (sin, cos) = (
+                og_core::math::sin(k as f32 * 2.4),
+                og_core::math::cos(k as f32 * 2.4),
+            );
+            let r = (1.0 - y * y).sqrt();
+            let d = Vec3::new(cos * r, y, sin * r);
+            assert!(trace(&level, from, d).is_some(), "the sky at {d}");
         }
     }
 

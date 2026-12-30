@@ -309,16 +309,38 @@ impl CookedTerrain {
     /// Decodes ONLY level-0 heights and holes (for physics, NavMesh, and
     /// raycast) without decompressing any splat control maps.
     pub fn height_field(&self) -> Result<og_render_data::TerrainData, LoadError> {
+        self.level_field(0)
+    }
+
+    /// The field of its coarsest level that has `quads` along its
+    /// longer side and ends where the ground does: a small part of the whole
+    /// to decode where a rough shape is enough.
+    pub fn coarse_field(&self, quads: u32) -> Result<og_render_data::TerrainData, LoadError> {
+        let (x, z) = (self.layout.columns - 1, self.layout.rows - 1);
+        let level = (0..self.layout.levels)
+            .rev()
+            .find(|&k| (x | z) % (1 << k) == 0 && x.max(z) >> k >= quads);
+        let level = level.unwrap_or(0);
+        let mut data = self.level_field(level)?;
+        data.control = self.level_control(level)?;
+        data.check().map_err(|e| self.bad(e))?;
+        Ok(data)
+    }
+
+    /// The heights and holes of `level`, whose samples end where the ground
+    /// does.
+    fn level_field(&self, level: u32) -> Result<og_render_data::TerrainData, LoadError> {
         let l = &self.layout;
-        let (cols, rows) = (l.columns as usize, l.rows as usize);
+        let (columns, rows) = l.samples(level);
+        let (cols, rows) = (columns as usize, rows as usize);
         let t = l.tile as usize;
         let side = l.heights_side() as usize;
-        let (tx, tz) = l.tiles(0);
+        let (tx, tz) = l.tiles(level);
         let mut heights = vec![0.0f32; cols * rows];
         let mut holes = vec![0u8; (cols - 1) * (rows - 1)];
         for z in 0..tz as usize {
             for x in 0..tx as usize {
-                let index = l.index(0, x as u32, z as u32);
+                let index = l.index(level, x as u32, z as u32);
                 let raw = self.inflate_heights_only(index)?;
                 let h = self.heights_from(index, &raw)?;
                 let mask = self.holes_from(&raw);
@@ -342,8 +364,8 @@ impl CookedTerrain {
         }
         let data = og_render_data::TerrainData {
             size: l.size,
-            columns: l.columns,
-            rows: l.rows,
+            columns,
+            rows: rows as u32,
             heights: heights.into(),
             control: None,
             holes: l.holes.then(|| holes.into()),
@@ -357,20 +379,28 @@ impl CookedTerrain {
     /// Decodes ONLY the level-0 splat control map on demand (for rendering)
     /// without decompressing height streams.
     pub fn splat_control(&self) -> Result<Option<og_render_data::TerrainControl>, LoadError> {
+        self.level_control(0)
+    }
+
+    /// The control map of `level`, whose samples end where the ground does.
+    fn level_control(
+        &self,
+        level: u32,
+    ) -> Result<Option<og_render_data::TerrainControl>, LoadError> {
         let l = &self.layout;
         let c = l.control as usize;
         if c == 0 {
             return Ok(None);
         }
         let t = l.tile as usize;
-        let (tx, tz) = l.tiles(0);
+        let (tx, tz) = l.tiles(level);
         let cside = l.control_side() as usize;
         let (cw, ch) = (c * tx as usize, c * tz as usize);
         let pages = l.pages.max(1) as usize;
         let mut rgba = vec![0u8; cw * ch * 4 * pages];
         for z in 0..tz as usize {
             for x in 0..tx as usize {
-                let index = l.index(0, x as u32, z as u32);
+                let index = l.index(level, x as u32, z as u32);
                 if let Some(cz) = self.inflate_control_only(index)? {
                     for p in 0..pages {
                         for j in 0..c {
@@ -382,7 +412,8 @@ impl CookedTerrain {
                 }
             }
         }
-        let quads = ((l.columns - 1) as f32, (l.rows - 1) as f32);
+        let (columns, rows) = l.samples(level);
+        let quads = ((columns - 1) as f32, (rows - 1) as f32);
         let per = c as f32 / t as f32;
         let w = ((quads.0 * per).round() as usize).max(1);
         let hgt = ((quads.1 * per).round() as usize).max(1);
