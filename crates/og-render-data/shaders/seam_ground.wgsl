@@ -69,7 +69,7 @@ fn fs_seam(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
   let level = smoothstep(0.5, 0.9, dot(face, n_ground));
   let along = mix(0.5, 1.0, level);
   let n = normalize(mix(face, n_ground, band.share * along));
-  var look = terrain_look(lie, n, shading_pick(lie, ground_rule(n_ground, maps.control), 0.0), stamp_lay(face, 0.0, 1.0), n, 0.0, lie_dx, lie_dy);
+  var look = terrain_look(lie, n, shading_pick(lie, ground_rule(n_ground, maps.control), 0.0), stamp_lay(face, 0.0, 1.0, false), n, 0.0, lie_dx, lie_dy);
   // Against a wall damp ground stays wet: darker, smoother, and its crumbs
   // stick. Earth holds water, dark as it is. Pale ground is sand, dust or
   // concrete, which dries first and only lies heaped: a dark line there was

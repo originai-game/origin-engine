@@ -577,8 +577,8 @@ fn rock_detail(li: u32, at: vec2<f32>, footprint: f32, strength: f32) -> vec3<f3
 // each slid along the ridges of the one before, so they run together into
 // ledges and hollows; the finer are its grain. All shade its colour as much as
 // they turn its normal, since a wall away from the sun shows its colour alone.
-// Water has run down it in dark streaks.
-fn rock_plane(li: u32, at: vec2<f32>, footprint: f32) -> Grain {
+// Water has run down it in dark streaks, where it is `upright` (0 a level one, to 1).
+fn rock_plane(li: u32, at: vec2<f32>, footprint: f32, upright: f32) -> Grain {
   let tile = 1.0 / max(terrain.layers[li].mapping.x, 1e-6);
   let period = array<f32, 5>(2.0, 0.6, 0.21, 0.075, 0.026);
   let amount = array<f32, 5>(0.4, 0.33, 0.3, 0.3, 0.4);
@@ -611,7 +611,7 @@ fn rock_plane(li: u32, at: vec2<f32>, footprint: f32) -> Grain {
       slide = crest - 0.5;
     }
   }
-  let run = octave_seen(0.11 * tile, footprint);
+  let run = upright * octave_seen(0.11 * tile, footprint);
   if (run > 0.0) {
     let streak = value_noise(at / (tile * vec2<f32>(0.11, 1.7)));
     shade *= 1.0 + run * (0.030 - 0.38 * smoothstep(0.45, 0.95, streak) * smoothstep(0.4, 0.8, wet));
@@ -628,7 +628,7 @@ struct LayerGrain {
 // The grain of bare rock at `at` (macro_at), read in a plane that lies as the
 // rock does: along the nearest of eight ways to its strike, and up a wall or up
 // a slope of 45 degrees (or one that hangs over as far), whichever `n` is nearer
-// to. A level roof's plane is level. Where `n` is near two of any, one runs into
+// to. A level top's or roof's plane is level. Where `n` is near two of any, one runs into
 // the other: rock that bends would part there. Read along x or z and straight up,
 // a slope that faces between those drew its grain out to nearly twice its length.
 // The finest (`rock_detail`, `fine` of it) is read once, in the nearest plane.
@@ -645,26 +645,26 @@ fn rock_grain(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32, fine: f32) -> 
   var right = vec3<f32>(-sin(nearest), 0.0, cos(nearest));
   var rise = vec3<f32>(0.0, 1.0, 0.0);
   if (sloped > 0.5) { rise = vec3<f32>(lean * right.z, 0.70711, -lean * right.x); }
-  if (n.y < -0.92) {
+  if (abs(n.y) > 0.92) {
     right = vec3<f32>(1.0, 0.0, 0.0);
     rise = vec3<f32>(0.0, 0.0, 1.0);
   }
   let d = rock_detail(li, vec2<f32>(dot(p, right), dot(p, rise)), footprint, fine);
   let bend = d.y * right + d.z * rise;
-  let roof = smoothstep(0.87, 0.97, -n.y);
-  if (roof > 0.0) {
-    let g = rock_plane(li, p.xz, footprint);
-    o = LayerGrain(roof * g.tint, -roof * vec3<f32>(g.slope.x, 0.0, g.slope.y));
+  let level = smoothstep(0.87, 0.97, abs(n.y));
+  if (level > 0.0) {
+    let g = rock_plane(li, p.xz, footprint, 0.0);
+    o = LayerGrain(level * g.tint, -level * vec3<f32>(g.slope.x, 0.0, g.slope.y));
   }
   for (var j = 0u; j < 4u; j++) {
     let next = (j & 1u) == 1u;
-    let k = (1.0 - roof) * select(1.0 - past, past, next) * select(1.0 - sloped, sloped, j > 1u);
+    let k = (1.0 - level) * select(1.0 - past, past, next) * select(1.0 - sloped, sloped, j > 1u);
     if (k <= 0.0) { continue; }
     let turn = (way - fract(way) + select(0.0, 1.0, next)) * 0.7853982;
     let out = vec2<f32>(cos(turn), sin(turn));
     let along = vec3<f32>(-out.y, 0.0, out.x);
     let up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(lean * out.x, 0.70711, lean * out.y), j > 1u);
-    let g = rock_plane(li, vec2<f32>(dot(p, along), dot(p, up)), footprint);
+    let g = rock_plane(li, vec2<f32>(dot(p, along), dot(p, up)), footprint, 1.0);
     o.tint += k * g.tint;
     o.normal -= k * (g.slope.x * along + g.slope.y * up);
   }
@@ -673,12 +673,12 @@ fn rock_grain(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32, fine: f32) -> 
   return o;
 }
 
-// The grain of layer `li` at `at` (macro_at) on ground of normal `n`, its rock's
-// laid by `lay_n`, with `fine` of the detail near the eye.
-fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, lay_n: vec3<f32>, footprint: f32, fine: f32) -> LayerGrain {
+// The grain of layer `li` at `at` (macro_at) on ground of normal `n`, laid as
+// `lay` says, with `fine` of the detail near the eye.
+fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, lay: Lay, footprint: f32, fine: f32) -> LayerGrain {
   var tint = vec3<f32>(0.0);
   var bend = vec3<f32>(0.0);
-  let wall = wall_share(n);
+  let wall = mix(wall_share(n), 1.0, lay.rock);
   if (wall < 1.0) {
     let g = grain_plane(li, at.top, footprint);
     tint += g.tint * (1.0 - wall);
@@ -686,7 +686,7 @@ fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, lay_n: vec3<f32>, footprint: 
   }
   if (wall > 0.0) {
     // Down to a pixel and a half, as the stones: walls are seen aslant too.
-    let g = rock_grain(li, at, lay_n, 0.5 * footprint, fine);
+    let g = rock_grain(li, at, lay.n, 0.5 * footprint, fine);
     tint += g.tint * wall;
     bend += g.normal * wall;
   }
