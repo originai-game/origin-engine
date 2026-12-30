@@ -2,6 +2,7 @@
 //! Cooked rows never contain process-local asset handles.
 use super::*;
 use crate::{bind, host::api, present};
+use og_bundle::format::BlobKind;
 use og_ecs::World;
 
 pub(super) fn has_entity_ref(value: &Value) -> bool {
@@ -216,7 +217,7 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
         // A record's plain Asset (og.GroundCover, og.Model.asset,
         // og.StreamCell.scene): what its cooked output is.
         "Asset" => {
-            use og_bundle::format::{BlobKind, Model, Scene};
+            use og_bundle::format::{Model, Scene};
             let ty = {
                 let id = og_bundle::runtime::asset_id(&path);
                 let assets = eng.assets.borrow();
@@ -231,7 +232,17 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
         }
         // A record's Geometry (og.Collider.mesh, og.Mesh.geometry): the
         // model as it is drawn, in its own space (model_geometry).
+        // A terrain's is its height field.
         "Geometry" => {
+            let terrain = {
+                let id = og_bundle::runtime::asset_id(&path);
+                let assets = eng.assets.borrow();
+                let (bundle, _) = assets.bundle_for(id)?;
+                (bundle.output(id)).is_ok_and(|o| o.ty == og_bundle::format::Terrain::NAME)
+            };
+            if terrain {
+                return Ok(json!(bind::terrain::load(eng, &path)?.geometry));
+            }
             let index = load_gltf(eng, &path)?;
             json!(model_geometry(eng, index, &path)?)
         }
