@@ -22,8 +22,8 @@ use serde::{Deserialize, Serialize};
 use wide::f32x4 as V;
 mod factor;
 
-// Only solver scratch uses SIMD. The lanes are xyz and padding, never
-// different joints: every node and norm still sums in joint order.
+// Lanes hold xyz and padding or four limits of one joint. Every node
+// and norm still sums in joint order.
 fn pack(v: Vec3) -> V {
     V::new([v.x, v.y, v.z, 0.])
 }
@@ -179,7 +179,7 @@ struct Limit {
     section: Section,
     lin: f32,
     ang: [f32; 3],
-    contact: Option<f32>,
+    contact: Option<V>,
 }
 
 impl Limit {
@@ -193,66 +193,50 @@ impl Limit {
         ])
     }
 
-    fn parts(&self, y: AngLin6, friction: f32) -> [(f32, f32); 4] {
+    fn parts(&self, y: AngLin6) -> (f32, Vec3, [f32; 3], V) {
         let n = self.section.normal;
         let pull = y.lin.dot(n);
         let tangent = y.lin - n * pull;
-        let slide = tangent.length();
         let turn = self.section.parts(y.ang);
-        let over = |a: f32, b: f32| if b > 0.0 { a * self.lin / b } else { 0.0 };
-        let [along, across] = self.section.reach.map(|r| r * EDGE);
-        // Each part, and the most of it a unit of pressure holds.
-        [
-            (slide, friction),
-            (
-                turn[0].abs(),
-                over(friction * 0.5 * (along + across), self.ang[0]),
-            ),
-            (turn[1].abs(), over(along, self.ang[1])),
-            (turn[2].abs(), over(across, self.ang[2])),
-        ]
+        let parts = V::new([tangent.length(), turn[0], turn[1], turn[2]]).abs();
+        (pull, tangent, turn, parts)
     }
 
     /// The nearest force a contact can carry.
     fn press(&self, y: AngLin6) -> AngLin6 {
-        let Some(friction) = self.contact else {
+        let Some(c) = self.contact else {
             return y;
         };
         let n = self.section.normal;
-        let pull = y.lin.dot(n);
-        let tangent = y.lin - n * pull;
-        let turn = self.section.parts(y.ang);
-        let parts = self.parts(y, friction);
+        let (pull, tangent, turn, x) = self.parts(y);
         // The pressure p that brings (p - p0)² + Σ (part - most·p)²₊ lowest.
         let mut pressure = (-pull).max(0.0);
-        let mut last = f32::NAN;
+        // An unchanged set of active limits gives the same quotient.
+        // Keep the four additions in order for deterministic replay.
+        let mut last = 0;
         for _ in 0..8 {
-            if pressure == last {
+            let active = x.simd_gt(c * pressure);
+            if active.to_bitmask() == last {
                 break;
             }
-            last = pressure;
-            let (mut num, mut den) = (-pull, 1.0);
-            for (x, c) in parts {
-                if x > c * last {
-                    num += c * x;
-                    den += c * c;
-                }
-            }
+            last = active.to_bitmask();
+            let sum = |base, terms: V| {
+                (active & terms)
+                    .to_array()
+                    .into_iter()
+                    .fold(base, |a, b| a + b)
+            };
+            let num = sum(-pull, c * x);
+            let den = sum(1., c * c);
             pressure = (num / den).max(0.0);
         }
-        let hold = |i: usize| {
-            let (x, c) = parts[i];
-            if x > c * pressure {
-                c * pressure / x
-            } else {
-                1.0
-            }
-        };
+        let max = c * pressure;
+        let hold = x.simd_gt(max).select(max / x, V::ONE).to_array();
         AngLin6 {
             ang: self
                 .section
-                .moment([turn[0] * hold(1), turn[1] * hold(2), turn[2] * hold(3)]),
-            lin: tangent * hold(0) - n * pressure,
+                .moment([turn[0] * hold[1], turn[1] * hold[2], turn[2] * hold[3]]),
+            lin: tangent * hold[0] - n * pressure,
         }
     }
 }
@@ -314,7 +298,17 @@ impl StressProcessor {
                 section: s,
                 lin: c.lin,
                 ang,
-                contact: bond.contact,
+                contact: bond.contact.map(|friction| {
+                    // Slide, twist and the two bends per unit of pressure.
+                    let over = |a: f32, b: f32| if b > 0.0 { a * c.lin / b } else { 0.0 };
+                    let [along, across] = s.reach.map(|r| r * EDGE);
+                    V::new([
+                        friction,
+                        over(friction * 0.5 * (along + across), ang[0]),
+                        over(along, ang[1]),
+                        over(across, ang[2]),
+                    ])
+                }),
             });
             for (n, o) in c.node.iter().zip(offset) {
                 let t = &mut sum[*n as usize];
@@ -547,7 +541,7 @@ impl StressProcessor {
         let mut reactions: Vec<_> = loads.iter().map(|l| l.lin.length()).collect();
         let mut anchored = vec![false; loads.len()];
         for (c, l) in self.couplings.iter().zip(&self.limits) {
-            let f = l.contact?;
+            let f = l.contact?.to_array()[0];
             let [a, b] = c.node.map(|n| n as usize);
             if self.scale[a][0] == 0. {
                 if std::mem::replace(&mut anchored[b], true) {
@@ -582,12 +576,12 @@ impl StressProcessor {
         let mut limit = 0.;
         for ((l, v), p) in self.limits.iter().zip(z).zip(bounds) {
             let u = v.unpack();
-            let shear = l
-                .parts(u, l.contact.expect("bounded contact"))
-                .iter()
-                .map(|(x, k)| x * k)
+            let (pull, _, _, parts) = l.parts(u);
+            let shear = (parts * l.contact.expect("bounded contact"))
+                .to_array()
+                .into_iter()
                 .sum::<f32>();
-            limit += f64::from(*p) * f64::from((shear - u.lin.dot(l.section.normal)).max(0.));
+            limit += f64::from(*p) * f64::from((shear - pull).max(0.));
             if work <= limit {
                 return false;
             }
