@@ -70,6 +70,8 @@ export interface ShellOptions {
   readonly content?: string;
   /** The content base comes later (setContent, once a Player's hello named it or did not); og.load.data loads wait for it. */
   readonly contentLater?: boolean;
+  /** What carries the rooms comes later: the page always calls setRooms, with null for none; a room the game asks for before then waits for it. */
+  readonly roomsLater?: boolean;
   /** The Basis transcoder's script and module URLs (as the Worker resolves them). */
   readonly basis?: { readonly js: string; readonly wasm: string };
   /** The rav1d AV1 fallback's module URL (as the Worker resolves it), fetched only where WebCodecs cannot decode AV1. */

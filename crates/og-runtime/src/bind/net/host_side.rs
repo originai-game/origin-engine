@@ -3,12 +3,28 @@
 use super::*;
 
 pub(crate) fn has_outbox(engine: u32) -> bool {
-    with(engine, |n| !n.outbox.is_empty())
+    with(engine, |n| !n.host_later && !n.outbox.is_empty())
 }
 
-/// `og_room_take`: the ops since the last call, oldest first.
+/// `og_room_take`: the ops since the last call, oldest first; none while the
+/// host has yet to name what carries the rooms.
 pub fn og_room_take(engine: u32) -> Vec<RoomHostOp> {
-    with(engine, |n| std::mem::take(&mut n.outbox))
+    with(engine, |n| {
+        if n.host_later {
+            return Vec::new();
+        }
+        std::mem::take(&mut n.outbox)
+    })
+}
+
+pub(super) const CANCELLED: &str = "cancelled: roomLeave while joining";
+
+/// og.RoomJoined for a room this engine did not get into.
+pub(super) fn not_joined(reason: &str) -> (&'static str, Value) {
+    (
+        JOINED,
+        json!({ "ok": false, "room": "", "peer": 0, "peers": 0, "reason": reason }),
+    )
 }
 
 /// `og_room_set_host`: what carries the rooms, and with `join` the room a
@@ -17,31 +33,39 @@ pub fn og_room_take(engine: u32) -> Vec<RoomHostOp> {
 /// same og.RoomJoined as for its own roomJoin, and a roomJoin of its own
 /// meanwhile is refused as one already being joined. Without a host, or
 /// with a malformed id, og.RoomJoined says why.
+///
+/// A request the game made before the host was named (CreateOptions.roomsLater)
+/// goes to it now, or og.RoomJoined says there is none. A Play link takes its
+/// place: the player asked for that room.
 pub fn og_room_set_host(engine: u32, info: &[u8]) -> Result<(), String> {
     let RoomHostInfo { host, join } = wire::decode(Some(info), "info")?;
     with(engine, |n| {
         n.host = host;
+        let waited = std::mem::take(&mut n.host_later) && n.stage == Stage::Joining;
+        let linked = protocol::valid_room(&join);
+        if waited && (linked || !n.carries_rooms()) {
+            n.outbox.clear();
+            n.stage = Stage::None;
+            if !linked {
+                n.pending
+                    .push(not_joined("unavailable: this page carries no rooms"));
+            }
+        }
         if join.is_empty() || n.link == join {
             return;
         }
         n.link = join.clone();
-        let refused = |reason: String| {
-            (
-                JOINED,
-                json!({ "ok": false, "room": "", "peer": 0, "peers": 0, "reason": reason }),
-            )
-        };
-        if !protocol::valid_room(&join) {
-            n.pending.push(refused(format!(
+        if !linked {
+            n.pending.push(not_joined(&format!(
                 "the Play link's room '{join}' is not a room id: 1 to 64 of letters, digits, '.', '_' and '-'"
             )));
             return;
         }
-        if n.host.is_empty() || n.host == "none" {
+        if !n.carries_rooms() {
             n.link.clear();
             if n.link_waiting != join {
                 n.link_waiting = join.clone();
-                n.pending.push(refused(format!(
+                n.pending.push(not_joined(&format!(
                     "the Play link's room '{join}': this page carries no rooms (the platform's Player answers room.join)"
                 )));
             }
@@ -57,7 +81,7 @@ pub fn og_room_set_host(engine: u32, info: &[u8]) -> Result<(), String> {
             }
             Err(e) => n
                 .pending
-                .push(refused(format!("the Play link's room '{join}': {e}"))),
+                .push(not_joined(&format!("the Play link's room '{join}': {e}"))),
         }
     });
     Ok(())
@@ -123,10 +147,7 @@ pub fn og_room_deliver(engine: u32, event: &[u8]) -> Result<(), String> {
             }
             Event::Left { .. } => {
                 if n.stage == Stage::Joining {
-                    n.pending.push((
-                        JOINED,
-                        json!({ "ok": false, "room": "", "peer": 0, "peers": 0, "reason": "cancelled: roomLeave while joining" }),
-                    ));
+                    n.pending.push(not_joined(CANCELLED));
                 }
                 let was = (n.stage == Stage::In).then_some(n.peer);
                 n.stage = Stage::None;
@@ -140,10 +161,7 @@ pub fn og_room_deliver(engine: u32, event: &[u8]) -> Result<(), String> {
             Event::Error { op, code, message } => {
                 if matches!(op.as_str(), "create" | "join" | "quick") && n.stage != Stage::In {
                     n.stage = Stage::None;
-                    n.pending.push((
-                        JOINED,
-                        json!({ "ok": false, "room": "", "peer": 0, "peers": 0, "reason": format!("{code}: {message}") }),
-                    ));
+                    n.pending.push(not_joined(&format!("{code}: {message}")));
                 } else if let Ok(eng) = engine_of(engine)
                     && let Ok(mut st) = eng.state.try_borrow_mut()
                 {

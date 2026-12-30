@@ -118,6 +118,9 @@ struct Message {
 #[derive(Default)]
 pub(crate) struct Net {
     host: String,
+    /// The host has yet to name what carries the rooms (CreateOptions.roomsLater):
+    /// a game's request waits in the outbox, untaken, until og_room_set_host.
+    pub(crate) host_later: bool,
     /// The room a Play link named (`?room=<id>`, og_room_set_host's `join`),
     /// once the engine asked to join it.
     link: String,
@@ -149,6 +152,12 @@ pub(crate) struct Net {
     /// others' silence as of then: a long catch-up frame is this peer's own
     /// pause, not the room's silence.
     frame_clock: Option<u64>,
+}
+
+impl Net {
+    fn carries_rooms(&self) -> bool {
+        !self.host.is_empty() && self.host != "none"
+    }
 }
 
 /// An engine frame begins (`Some` with the wall clock) or ends (`None`).

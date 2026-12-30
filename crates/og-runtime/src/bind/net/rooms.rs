@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) fn can_join(n: &Net) -> Result<(), String> {
-    if n.host.is_empty() || n.host == "none" {
+    if !n.host_later && !n.carries_rooms() {
         return Err("no rooms here: natively start the game with `og run --room ws://127.0.0.1:<port>/<room>` beside `og relay`; on the web the platform's rooms answer (og.platform.roomInfo's host)".into());
     }
     match n.stage {
@@ -87,7 +87,14 @@ pub fn og_platform_room_leave(world: u32) -> Result<(), String> {
         if n.stage == Stage::None {
             return Err("in no room".into());
         }
-        n.outbox.push(RoomHostOp::Leave);
+        if n.host_later {
+            // Nothing was asked of a host yet: the request ends here.
+            n.outbox.clear();
+            n.stage = Stage::None;
+            n.pending.push(not_joined(CANCELLED));
+        } else {
+            n.outbox.push(RoomHostOp::Leave);
+        }
         Ok(())
     })
 }

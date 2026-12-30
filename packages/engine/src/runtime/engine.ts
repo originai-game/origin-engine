@@ -195,6 +195,8 @@ export interface CreateOptions {
   readonly content?: string;
   /** The host names the content base after the engine starts (og_engine_set_content: a page waiting for its Player's hello); og.load.data loads wait for it. */
   readonly contentLater?: boolean;
+  /** The host names what carries the rooms after the engine starts (setRoomHost: a page waiting for its Player's hello); a room the game asks for before then waits for it. */
+  readonly roomsLater?: boolean;
   /**
    * Normalized startup data from the checked project (`og run`, `og test`,
    * `og dev` and `og build` pass it): `tick`, `seed`, `scenes` and `scene` fill the

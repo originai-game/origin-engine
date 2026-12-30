@@ -42,7 +42,7 @@ import { deferredPlatform, HELLO_WAIT_MS, pageProviders, playerPlatform, playerR
 import type { Providers } from "../src/provider.ts";
 import { httpServerHost } from "../src/server-http.ts";
 import { localPlatform, memoryPersistence, type PlatformHost, type PlatformNotice } from "../src/platform-local.ts";
-import type { HostError } from "../src/web/shell.ts";
+import type { HostError, RoomHost } from "../src/web/shell.ts";
 import type { FrameStats } from "./telemetry.ts";
 import { mapStack } from "../src/sourcemap.ts";
 import { fetchResource } from "../src/web/fetch.js";
@@ -810,6 +810,7 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
       ...(config.assets ? { root: config.assets.base.replace(/\/$/, ""), rootIntegrity: config.assets.manifest } : { root: new URL(".", location.href).href.replace(/\/$/, "") }),
       ...(content ? { content } : {}),
       ...(deferred ? { contentLater: true } : {}),
+      roomsLater: true,
       ...(config.noBasis ? {} : { basis: { js: at("basis/basis_transcoder.js"), wasm: at("basis/basis_transcoder.wasm") } }),
       ...(config.noAv1 ? {} : { av1: at("av1/og-cap-av1.wasm") }),
       // The decoders' Workers from the page's own files: no `blob:` script (a strict CSP).
@@ -1001,6 +1002,11 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   // A Player owns the gate: start on its `start` (or a hello that says play began).
   // A top-level page owns its own gate; its hello only names what its play origin answers.
   let byPlayer = player.hosted && !page;
+  let roomsNamed = false;
+  const nameRooms = (rooms: RoomHost | null) => {
+    roomsNamed = true;
+    shell.setRooms(rooms, roomLink);
+  };
   if (page) {
     playerEvents.hello = () => {
       helloForPlatform();
@@ -1014,7 +1020,7 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
     shell.setPlatform(playerPlatform(player, platformStore));
     // Rooms ride the Player's postMessage link (pushed events): a framed Player's, never the HTTP page's.
     const rooms = playerRooms(player);
-    shell.setRooms(rooms ?? provided.rooms ?? null, roomLink);
+    nameRooms(rooms ?? provided.rooms ?? null);
     playerEvents.room = (e) => rooms?.push(e);
     pausedByPlayer = m.paused;
     if (m.started && phase === "gate") start();
@@ -1042,10 +1048,15 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   pausedByPlayer = player.paused;
   // A framed page (or the Stage overlay's own document) waits briefly for a Player's hello before drawing its own gate.
   if (linked && !byPlayer) await new Promise((r) => setTimeout(r, 300));
-  // A page no Player answered: the page's rooms provider carries the rooms (a Play link's room
-  // through it); without one, a Play link's game hears why it is in none (og.RoomJoined, ok
-  // false). A Player's hello later carries them.
-  if (!byPlayer && (provided.rooms || roomLink)) shell.setRooms(provided.rooms ?? null, roomLink);
+  // No Player's hello named the rooms: the page's rooms provider carries them (a Play link's room
+  // through it); without one, a game that asked for a room or came by a Play link hears why it is
+  // in none (og.RoomJoined, ok false). A page a Player may answer first waits as long as
+  // og.platform does (hostReady); a hello later still carries them.
+  const roomsAlone = () => {
+    if (!roomsNamed) nameRooms(provided.rooms ?? null);
+  };
+  if (linked) void hostReady.then(roomsAlone);
+  else roomsAlone();
   // og.shared's sessions: the page's provider (a Player's own comes with its protocol), else none.
   shell.setSessions(provided.sessions ?? null);
   // og.server: explicit provider, else same-origin `./_server` when the build includes a game server.

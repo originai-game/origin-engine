@@ -885,13 +885,13 @@ pub struct RoomInfo {
     pub state: String,
     /// The room's id; empty in none.
     pub room: String,
-    /// What carries rooms here: `relay` (natively, `og run --room` through `og relay`), `player` (the platform's rooms through the Player, on the web) or `none` (roomCreate and roomJoin are refused).
+    /// What carries rooms here: `relay` (natively, `og run --room` through `og relay`), `player` (the platform's rooms through the Player, on the web) or `none` (roomCreate, roomJoin and quickPlay are refused). On the web it is also `none` for the first ticks, until the page knows what carries its rooms: a request made then is taken, waits as `joining`, and og.RoomJoined answers it.
     pub host: String,
     /// This engine's peer number; 0 in none.
     pub peer: u32,
     /// Every peer present, this one included, by number.
     pub peers: List<RoomPeer>,
-    /// The room a Play link to a room (`?room=<id>` on the play page) named: the engine joined it at load (og.RoomJoined answers, as for roomJoin); empty without one.
+    /// The room a Play link to a room (`?room=<id>` on the play page) named: the engine joined it at load (og.RoomJoined answers, as for roomJoin), in place of a room the game asked for before the page knew what carries its rooms; empty without one.
     pub link: String,
 }
 
@@ -955,7 +955,7 @@ pub struct RoomMessage {
 
 /// Create a room and join it. The answer is og.RoomJoined, with the room's id to share (natively the relay names it `room-N`; on the web the platform does).
 #[og::returns(
-    "Refused with no room host (og.platform.roomInfo's host `none`), while in or joining a room (roomLeave first), or for a malformed name."
+    "Refused with no room host (og.platform.roomInfo's host `none`; in the first ticks on the web the request waits for the page to name one, and og.RoomJoined says `unavailable` when there is none), while in or joining a room (roomLeave first), or for a malformed name."
 )]
 pub fn roomCreate(
     /// The world.
@@ -968,7 +968,7 @@ pub fn roomCreate(
 
 /// Join a room by its id. The answer is og.RoomJoined (with ok false and `not_found` or `full` when it cannot); then og.RoomPeerJoined and og.RoomPeerLeft as others come and go.
 #[og::aliases("join lobby, join match, join session")]
-#[og::returns("Refused with no room host, while in or joining a room, or for a malformed id.")]
+#[og::returns("Refused with no room host (as roomCreate), while in or joining a room, or for a malformed id.")]
 pub fn roomJoin(
     /// The world.
     world: World,
@@ -979,7 +979,7 @@ pub fn roomJoin(
 
 /// Quick play: wait to be matched with other players asking for the same mode and number of players, then play in a room of their own. The answer is og.RoomJoined once the room has filled (every matched peer hears it at once, numbered in the order they asked), or ok false with `timeout` after timeoutMs. roomLeave stops waiting (og.RoomJoined with `cancelled`). Natively `og relay` matches the engines connected to it (`og run --room ws://127.0.0.1:<port>/`); on the web the platform's matchmaking does (platform ask 21: until then the Player answers `unavailable`).
 #[og::returns(
-    "Refused with no room host, while in or joining a room, or for a malformed mode or name."
+    "Refused with no room host (as roomCreate), while in or joining a room, or for a malformed mode or name."
 )]
 pub fn quickPlay(
     /// The world.

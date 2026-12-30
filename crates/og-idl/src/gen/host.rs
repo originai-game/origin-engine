@@ -636,7 +636,7 @@ const LIFECYCLE: &[LifecycleMember] = &[
         "og_room_take",
         &[("engine", "u32", "number")],
         "Self::Bytes",
-        "Ordered room operations as an OGWire list of RoomHostOp. Binary payloads are Uint8Array, never base64. Channels starting `og.` belong to the engine.",
+        "Ordered room operations as an OGWire list of RoomHostOp. Binary payloads are Uint8Array, never base64. Channels starting `og.` belong to the engine. Empty until og_room_set_host for an engine created with `roomsLater`.",
     ),
     (
         "og_room_deliver",
@@ -654,7 +654,7 @@ const LIFECYCLE: &[LifecycleMember] = &[
             ("info", "Self::Bytes", "Uint8Array"),
         ],
         "Self::Bytes",
-        "Set OGWire RoomHostInfo: provider name and optional Play-link room (empty for none). The engine joins the link once. Returns an OGWire Result.",
+        "Set OGWire RoomHostInfo: provider name and optional Play-link room (empty for none). The engine joins the link once. An engine created with `roomsLater` keeps a game's room request until this names the provider; with `none` og.RoomJoined then says there are no rooms. Returns an OGWire Result.",
     ),
     (
         "og_shared_take",

@@ -81,6 +81,8 @@ mod query_after_restore;
 mod render_compile;
 #[path = "../restore_before_first_use.rs"]
 mod restore_before_first_use;
+#[path = "../rooms_later.rs"]
+mod rooms_later;
 #[path = "../scene_preload_in_system.rs"]
 mod scene_preload_in_system;
 #[path = "../scope_restore.rs"]

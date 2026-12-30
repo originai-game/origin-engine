@@ -171,6 +171,7 @@ export async function bootWorker(options: ShellOptions): Promise<Booted> {
       ...(options.rootIntegrity ? { rootIntegrity: options.rootIntegrity } : {}),
       ...(options.content ? { content: options.content } : {}),
       ...(options.contentLater ? { contentLater: true } : {}),
+      ...(options.roomsLater ? { roomsLater: true } : {}),
       basis: options.basis,
       ...(options.av1 ? { av1: options.av1 } : {}),
       ...(options.decoders ? { decoders: options.decoders } : {}),

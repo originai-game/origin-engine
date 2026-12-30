@@ -38,6 +38,7 @@ fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result
         og_physics::PROFILE_3D
     };
     let modules = super::Modules::default();
+    modules.net.borrow_mut().host_later = options.rooms_later;
     let mount = super::Mount {
         id: engine_id,
         modules: &modules,

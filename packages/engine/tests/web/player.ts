@@ -10,7 +10,10 @@
 // its best score; the shell holds that call until the Player's hello, then
 // sends `store.get { key: "best" }` as a protocol 2 `call` (the keyed store
 // the Player's hello lists), and the answer's value becomes the game's best
-// (its `state()` facts).
+// (its `state()` facts). The runner's first tick also creates a room: the
+// Player hears `room.create` once its hello says it carries rooms, once
+// however often it says hello; under a Play link (`?room=`) it hears
+// `room.join` for that room instead; and a page alone answers that there is none.
 //
 // Then the same build as a top-level page on its play origin (the HTTP
 // transport):
@@ -65,8 +68,8 @@ const outFile = resolve(opt("--out") ?? join(work, "player-result.json"));
 const b = await webBuild(project, join(project, "src", "main.ts"), join(work, "publish"), true, settingsOf(project));
 if (!b.ok) throw new Error(b.reason);
 
-const player = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0">
-<iframe id="g" src="/game/index.html" style="width:800px;height:450px;border:0"></iframe>
+const framing = (query: string) => `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0">
+<iframe id="g" src="/game/index.html${query}" style="width:800px;height:450px;border:0"></iframe>
 <script>
 const g = document.getElementById("g");
 window.got = [];
@@ -75,12 +78,14 @@ addEventListener("message", (e) => {
   const m = e.data;
   if (!m || m.og !== "player" || m.protocol !== 2) return;
   got.push({ ...m, at: Math.round(performance.now()) });
-  if (m.kind === "hello") g.contentWindow.postMessage({ og: "player", protocol: 2, kind: "hello", locale: "en", region: "global", capabilities: ["pause", "save.read", "save.set", "store.get", "store.set", "store.list", "leaderboard.submit", "leaderboard.top", "leaderboard.around", "point.award", "ai.mark"], started: false, paused: false }, location.origin);
+  if (m.kind === "hello") hello();
   if (m.kind === "call") {
     const data = m.method === "store.get" ? { key: m.args.key, value: m.args.key === "best" ? 4321 : null, revision: m.args.key === "best" ? 3 : 0 } : {};
     g.contentWindow.postMessage({ og: "player", protocol: 2, kind: "result", id: m.id, ok: true, data }, location.origin);
+    if (m.method === "room.create" || m.method === "room.join") g.contentWindow.postMessage({ og: "player", protocol: 2, kind: "room", event: { type: "joined", room: m.args.room ?? "made", peer: 0, peers: [{ peer: 0, name: "" }] } }, location.origin);
   }
 });
+window.hello = () => g.contentWindow.postMessage({ og: "player", protocol: 2, kind: "hello", locale: "en", region: "global", capabilities: ["room.create", "room.join", "room.leave", "room.send", "pause", "save.read", "save.set", "store.get", "store.set", "store.list", "leaderboard.submit", "leaderboard.top", "leaderboard.around", "point.award", "ai.mark"], started: false, paused: false }, location.origin);
 window.send = (kind) => g.contentWindow.postMessage({ og: "player", protocol: 2, kind }, location.origin);
 </script></body></html>`;
 
@@ -89,7 +94,7 @@ const check = (ok: boolean, what: string, detail?: unknown) => {
   checks.push({ check: what, ok, ...(ok ? {} : { detail }) });
   console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok ? "" : `: ${String(JSON.stringify(detail)).slice(0, 400)}`}`);
 };
-const server = serve({ dist: join(work, "publish"), isolate: true, extra: { "/g/runner": player } });
+const server = serve({ dist: join(work, "publish"), isolate: true, extra: { "/g/runner": framing(""), "/g/linked": framing("?room=friends") } });
 const browser = await launch();
 let got: Array<{ kind: string; value?: number; substrate?: string; at: number }> = [];
 try {
@@ -127,6 +132,20 @@ try {
   check(best === 4321, "the store's best is the game's best score", state);
   const sample = (await page.eval<typeof got>("got")).find((m) => m.kind === "sample") as { timings?: Record<string, number>; renderer?: string } | undefined;
   check(!!sample?.timings?.["firstFrame"] && sample.renderer === "webgpu", "a sample with the first-frame time and the renderer", sample);
+  type Facts = { facts?: { asked?: boolean; room?: string } };
+  const roomCalls = "got.filter((m) => m.kind === 'call' && m.method.startsWith('room.')).map((m) => `${m.method} ${m.args.room ?? ''}`.trim())";
+  await page.eval("hello()");
+  await page.until(`${TICK}.then((t) => t > ${Number(t5) + 40})`, 30_000).catch(() => null);
+  const made = await page.eval<Facts>("g.contentWindow.__runtime_probe__.state()");
+  const asks = await page.eval<string[]>(roomCalls);
+  check(made.facts?.asked === true && made.facts.room === "in made" && asks.join() === "room.create", "the room the first tick asked for reaches the Player once, and the game is in it", { made: made.facts, asks });
+  const linked = await browser.open(`http://127.0.0.1:${server.port}/g/linked`);
+  await linked.until("got.some((m) => m.kind === 'ready')", 60_000);
+  await linked.eval("send('start')");
+  await linked.until(`${TICK}.then((t) => t > 20)`, 30_000).catch(() => null);
+  const inLink = await linked.eval<Facts>("g.contentWindow.__runtime_probe__.state()");
+  const linkAsks = await linked.eval<string[]>(roomCalls);
+  check(inLink.facts?.room === "in friends" && linkAsks.join() === "room.join friends", "a Play link's room takes the place of the one the first tick asked for", { inLink: inLink.facts, linkAsks });
 } finally {
   await browser.close();
   server.stop();
@@ -239,6 +258,8 @@ for (const view of [{ name: "desktop", width: 1280, height: 720, mobile: false }
     check(typeof t2 === "number", `${v}: the gate's tap starts play`, { t1, t2 });
     const best = (await page.eval<{ facts?: { best?: number } }>("__runtime_probe__.state()")).facts?.best;
     check(best === 777, `${v}: the play origin's stored best is the game's best`, best);
+    const alone = (await page.eval<{ facts?: { asked?: boolean; room?: string } }>("__runtime_probe__.state()")).facts;
+    check(alone?.asked === true && alone.room === "none", `${v}: with no rooms here, the room the first tick asked for is answered`, alone);
     // `start` is reported at the tap and `ready` at once after it (the transport's first batch).
     await waitFor(() => requests.some((r) => r.path === "report" && ((r.body?.["messages"] as Array<{ kind?: string }>) ?? []).some((m) => m.kind === "ready")), "the report carrying ready", 30_000).catch(() => null);
     const reports = requests.filter((r) => r.path === "report").flatMap((r) => (r.body?.["messages"] as Array<Record<string, unknown>>) ?? []);

@@ -23,6 +23,8 @@ pub struct EngineCreateOptions {
     pub content: String,
     /// The host will provide the content base after startup.
     pub contentLater: bool,
+    /// The host will name what carries the rooms after startup (og_room_set_host).
+    pub roomsLater: bool,
     /// Checked project startup data.
     #[og::optional]
     pub project: ProjectStartup,

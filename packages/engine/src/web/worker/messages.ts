@@ -56,6 +56,8 @@ export interface Start {
   content?: string;
   /** The page names the content base later (a `content` message, once its Player answered). */
   contentLater?: boolean;
+  /** The page names what carries the rooms later (a `room-host` message). */
+  roomsLater?: boolean;
   /** The Basis transcoder's script and module. */
   basis?: { js: string; wasm: string };
   /** The rav1d fallback decoder's module URL (dist/av1/og-cap-av1.wasm by default). */
