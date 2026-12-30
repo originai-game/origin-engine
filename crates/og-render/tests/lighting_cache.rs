@@ -1203,3 +1203,95 @@ fn a_gap_between_houses_too_narrow_for_a_probe_is_lit() {
         "between them {between:?}, on the front {front}"
     );
 }
+
+/// A block that stood before a board in a closed room goes: the board is lit in
+/// the first frame without it, and comes to what it is in a room that had none.
+#[test]
+#[ignore = "requires GPU"]
+fn a_block_that_moves_away_leaves_no_dark_behind() {
+    let seen = |blocked: bool| {
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: 64,
+            height: 64,
+            ..Default::default()
+        })
+        .expect("renderer");
+        let mut scene = RenderScene::new();
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 1.5, -5.0),
+            target: Vec3::new(0.0, 1.5, 0.0),
+            projection: Projection::Perspective {
+                fov_y_degrees: 20.0,
+            },
+            exposure: Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+        scene.lighting.light.intensity = 0.0;
+        scene.look.post.tonemap = Tonemap::None;
+        scene.look.post.bloom = None;
+        scene.look.post.ssr = None;
+        scene.look.post.ao = None;
+        scene.look.post.gi = Some(og_render::GlobalIllumination {
+            spacing: 1.0,
+            ..Default::default()
+        });
+        let plaster = scene.add_material(Material {
+            base_color: [0.7, 0.7, 0.7, 1.0],
+            roughness: 1.0,
+            ..Default::default()
+        });
+        // Six metres to a wall either way, and as high; the lamp is past the board.
+        for (axis, size) in [
+            (Vec3::X, Vec3::new(1.0, 8.0, 14.0)),
+            (Vec3::Y, Vec3::new(14.0, 1.0, 14.0)),
+            (Vec3::Z, Vec3::new(14.0, 8.0, 1.0)),
+        ] {
+            let wall = scene.add_mesh(shapes::cuboid(size));
+            for side in [-1.0, 1.0] {
+                let off = if axis == Vec3::Y { 3.5 } else { 6.5 };
+                let at = Vec3::Y * 3.0 + axis * (side * off);
+                scene.add_instance(wall, plaster, Mat4::from_translation(at));
+            }
+        }
+        let board = scene.add_mesh(shapes::cuboid(Vec3::new(3.0, 3.0, 0.2)));
+        scene.add_instance(board, plaster, Mat4::from_translation(Vec3::Y * 1.5));
+        scene.lighting.lights.push(LightDesc {
+            kind: LightKind::Point,
+            position: Vec3::new(0.0, 3.0, 4.0),
+            range: 20.0,
+            intensity: 40.0,
+            ..Default::default()
+        });
+        let block = scene.add_mesh(shapes::cuboid(Vec3::new(8.0, 5.0, 3.6)));
+        let stood = scene.objects.instances.len();
+        let mut light = [0.0f32; 2];
+        for stands in [blocked, false] {
+            scene.objects.instances.truncate(stood);
+            if stands {
+                let at = Vec3::new(0.0, 2.5, -2.0);
+                scene.add_instance(block, plaster, Mat4::from_translation(at));
+            }
+            for frame in 0..160 {
+                scene.frame.tick += 1;
+                renderer
+                    .render(&scene, &RenderTarget::Offscreen)
+                    .expect("render");
+                if !stands && [0, 159].contains(&frame) {
+                    let image = renderer.read_offscreen().expect("frame");
+                    let (pixels, _) = image.pixels.as_chunks::<4>();
+                    let sum: f32 = (pixels.iter())
+                        .map(|p| (f32::from(p[1]) / 255.0).powf(2.2))
+                        .sum();
+                    light[usize::from(frame > 0)] = sum / pixels.len() as f32;
+                }
+            }
+        }
+        light
+    };
+    let ([first, after], [_, never]) = (seen(true), seen(false));
+    assert!(
+        never > 0.01 && first > 0.2 * never && after > 0.75 * never,
+        "{first}, then {after} where a block stood, {never} where none did"
+    );
+}

@@ -56,6 +56,9 @@ const GI_STACK: u32 = 40u;
 // a crown is dozens of leaves deep, and all but the first few are walked for
 // light no eye sees.
 const GI_DARK: f32 = 0.001;
+// The share of the other light at a hit past which a local light's shadow is
+// always asked for.
+const GI_TELLS: f32 = 0.1;
 
 struct GiHit {
   t: f32,
@@ -118,6 +121,17 @@ fn gi_color(at: u32) -> vec3f {
 fn gi_stops(at: u32, stops: f32) -> bool {
   if (gi_walls) { return stops >= 1.0; }
   return stops >= 1.0 || f32(pcg(at ^ gi_ray) & 0xffffffu) * (1.0 / 16777216.0) < stops;
+}
+
+// Which instances a ray meets: all, those light passes in part (gi_thin), or
+// the others.
+const GI_ALL: u32 = 0u;
+const GI_THIN: u32 = 1u;
+const GI_SOLID: u32 = 2u;
+var<private> gi_sorts: u32;
+
+fn gi_thin(rec: u32) -> bool {
+  return gi_bvh[rec + 4u].w > 0.0 || abs(gi_bvh[rec + 3u].y) < 1.0;
 }
 
 // The first hit along the ray from `o` along unit `d` within `t_max`; with
@@ -215,6 +229,7 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, shadow: bool) -> GiHit {
         rec = next;
         next += 6u;
         left -= 1u;
+        if (gi_sorts != GI_ALL && gi_thin(rec) != (gi_sorts == GI_THIN)) { continue; }
         let r0 = gi_bvh[rec];
         let r1 = gi_bvh[rec + 1u];
         let r2 = gi_bvh[rec + 2u];
@@ -303,9 +318,17 @@ fn gi_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, n_dot_l: f32, q: vec
     if (at.inside) {
       let open = shadow_read(cascade_rect(c), at.uv, at.depth);
       if (open >= 1.0) { return vec3f(1.0); }
-      let hit = gi_trace(q, l, gi_params[gi_slice].trace.w, true);
-      if (hit.record == 0u) { return vec3f(open); }
-      return mix(hit.visibility, vec3f(1.0), open);
+      // What is solid only confirms the map: most rays end with the leaves,
+      // and there are none in most of what lies in shadow.
+      gi_sorts = GI_THIN;
+      let leaves = gi_trace(q, l, gi_params[gi_slice].trace.w, true);
+      var through = vec3f(0.0);
+      if (leaves.record != 0u && any(leaves.visibility > vec3f(0.0))) {
+        gi_sorts = GI_SOLID;
+        if (gi_trace(q, l, gi_params[gi_slice].trace.w, true).record == 0u) { through = leaves.visibility; }
+      }
+      gi_sorts = GI_ALL;
+      return mix(through, vec3f(1.0), open);
     }
   }
   return gi_trace(q, l, gi_params[gi_slice].trace.w, true).visibility;
@@ -411,6 +434,16 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, t: f32, record: u32, color
       direct += sun_radiance_at(p) * gi_response(albedo, through, -d, l, n_dot_l) * clouds * visibility;
     }
   }
+  // The bounces before: the probes' light where the hit is, slightly less
+  // than all of it so the feedback converges (Wicked's 0.95); past the
+  // probes, the environment's.
+  let bounce = gi_gather(p, n, -d, t, true);
+  let env = sky_irradiance(n) * frame.params.x;
+  // Artistic gain can brighten the first bounce but must not amplify
+  // the previous frame recursively in a white enclosure.
+  let feedback = 0.95 / max(1.0, gi_params[gi_slice].trace.z);
+  let indirect = mix(env, gi_eval(bounce, n) * feedback, bounce.w);
+  let rest = luma(direct / PI + albedo * indirect);
   // Resampled Importance Sampling (RIS) over up to 8 candidate local lights
   // weighted by unshadowed contribution, tracing at most one shadow ray for
   // the winning reservoir light (dramatically reduces multi-light probe noise).
@@ -466,20 +499,16 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, t: f32, record: u32, color
     }
     let origin = select(q, p - bias, dot(chosen_lv, n) < 0.0);
     if (chosen_w > 0.0) {
-      let visibility = gi_trace(origin, chosen_lv, chosen_dist, true).visibility;
-      let scale = (w_sum / chosen_w) * (f32(lights) / f32(candidates));
-      direct += chosen_contrib * visibility * scale;
+      let sent = chosen_contrib * ((w_sum / chosen_w) * (f32(lights) / f32(candidates)));
+      // Light too little to tell beside the rest there is asked for its shadow
+      // now and then, and counts for the times it was not.
+      let odds = clamp(luma(sent) / max(GI_TELLS * PI * rest, 1e-30), 0.0625, 1.0);
+      rng = pcg(rng);
+      if (f32(rng & 0xffffffu) * (1.0 / 16777216.0) < odds) {
+        direct += sent * gi_trace(origin, chosen_lv, chosen_dist, true).visibility / odds;
+      }
     }
   }
-  // The bounces before: the probes' light where the hit is, slightly less
-  // than all of it so the feedback converges (Wicked's 0.95); past the
-  // probes, the environment's.
-  let bounce = gi_gather(p, n, -d, t, true);
-  let env = sky_irradiance(n) * frame.params.x;
-  // Artistic gain can brighten the first bounce but must not amplify
-  // the previous frame recursively in a white enclosure.
-  let feedback = 0.95 / max(1.0, gi_params[gi_slice].trace.z);
-  let indirect = mix(env, gi_eval(bounce, n) * feedback, bounce.w);
   var diffuse = direct / PI + albedo * indirect;
   if (pigment.w > 0.0) {
     let back = gi_gather(p, -n, d, 0.0, true);
@@ -513,7 +542,13 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
   let w = start + (((slot - gi_slot(start, counts)) % counts) + counts) % counts;
   let at = u32(gi_params[gi_slice].grid1.w) + flat * GI_RECORD;
   let state = probe_data.v[at];
-  let fresh = abs(state.w) != gi_key(w, counts);
+  let key = gi_key(w, counts);
+  // Inside geometry it only looks whether it still is, and what those rays see
+  // is its first light once it is not (gi_blend.wgsl).
+  let asleep = state.w == -key;
+  if (asleep && ray >= GI_FIXED_RAYS) { return; }
+  let lit = asleep || ray >= GI_FIXED_RAYS;
+  let fresh = abs(state.w) != key;
   let offset = select(state.xyz, vec3<f32>(0.0), fresh);
   let o = (vec3<f32>(w) + offset) * gi_params[gi_slice].grid0.w;
   let d = gi_ray_dir(ray, rays, gi_params[gi_slice].rotation);
@@ -531,7 +566,7 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
       // Inside geometry: no light, and the distance marked for the
       // relocation and the classification (gi_blend.wgsl).
       out = vec4<f32>(0.0, 0.0, 0.0, -hit.t);
-    } else if (ray < GI_FIXED_RAYS) {
+    } else if (!lit) {
       out = vec4<f32>(0.0, 0.0, 0.0, hit.t);
     } else {
       let linear_id = k * rays + ray;
@@ -550,7 +585,7 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
     let inside = wall.record != 0u && gi_bvh[wall.record + 3u].y < 0.0 && dot(gi_face(wall), d) > 0.0;
     out.w = select(range, select(wall.t, -wall.t, inside), wall.record != 0u);
   }
-  if (ray >= GI_FIXED_RAYS && out.w >= 0.0) {
+  if (lit && out.w >= 0.0) {
     out += vec4f(gi_glows(o, d, pcg((k * rays + ray) ^ pcg(gi_params[gi_slice].misc.x * 6271u))), 0.0);
   }
   out = vec4<f32>(clamp(out.rgb, vec3<f32>(0.0), vec3<f32>(6.0e4)), out.w);
