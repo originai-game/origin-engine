@@ -245,8 +245,9 @@ pub(crate) fn layout_entry(
 /// The probe table's rows (reflect.wgsl `REFLECT_AT`) for `probes`, each
 /// with its layer: the least and greatest corners of every probe's reach
 /// (w of the first: how many), then per probe, the smallest box first (a
-/// cupboard's before its room's), its box's min corner (w: its layer), its
-/// max corner (w: its intensity), its capture point (w: its fade).
+/// cupboard's before its room's), half its box's size (w: its layer), how
+/// the box is turned, a unit quaternion's x, y and z where its w is not
+/// negative (w: its intensity), its capture point (w: its fade).
 pub(crate) fn probe_table(probes: &[(ReflectionProbe, u32)]) -> [[f32; 4]; REFLECT_ROWS] {
     let mut rows = [[0.0; 4]; REFLECT_ROWS];
     let mut sorted: Vec<&(ReflectionProbe, u32)> =
@@ -262,13 +263,14 @@ pub(crate) fn probe_table(probes: &[(ReflectionProbe, u32)]) -> [[f32; 4]; REFLE
     });
     let (mut lo, mut hi) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
     for (i, (p, layer)) in sorted.iter().enumerate() {
-        let (min, max) = p.bounds();
         let (reach_lo, reach_hi) = p.reach();
         lo = lo.min(reach_lo);
         hi = hi.max(reach_hi);
         let at = 2 + 3 * i;
-        rows[at] = min.extend(*layer as f32).to_array();
-        rows[at + 1] = max.extend(p.intensity.max(0.0)).to_array();
+        let turn = p.rotation.normalize();
+        let turn = turn.xyz() * if turn.w < 0.0 { -1.0 } else { 1.0 };
+        rows[at] = (p.size.abs() * 0.5).extend(*layer as f32).to_array();
+        rows[at + 1] = turn.extend(p.intensity.max(0.0)).to_array();
         rows[at + 2] = p.position.extend(p.fade.max(0.0)).to_array();
     }
     if !sorted.is_empty() {

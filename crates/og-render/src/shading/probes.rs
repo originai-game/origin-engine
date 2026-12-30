@@ -44,7 +44,7 @@
 use crate::frame::FrameUniform;
 use crate::scene::{Camera, Projection};
 use crate::{DEPTH_FORMAT, EnvironmentMapHandle, HDR_FORMAT};
-use glam::{Vec2, Vec3};
+use glam::{Mat3, Quat, Vec2, Vec3};
 
 pub(crate) mod distance;
 
@@ -70,17 +70,20 @@ pub enum ProbeMode {
     Realtime,
 }
 
-/// A reflection probe of a [`crate::RenderScene`]: an axis-aligned box
-/// centred on `position` whose surfaces reflect the cube captured there,
-/// fading into the environment past its faces.
+/// A reflection probe of a [`crate::RenderScene`]: a box centred on
+/// `position` whose surfaces reflect the cube captured there, fading into
+/// the environment past its faces. The cube's own faces look along the
+/// world's axes, however the box is turned.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ReflectionProbe {
     /// Who it is across frames (an entity id): its cube is kept by it.
     pub id: u64,
     /// The capture point and the box's centre (world).
     pub position: Vec3,
-    /// The box's full extents (world units).
+    /// The box's full extents along its own axes (world units).
     pub size: Vec3,
+    /// How the box is turned.
+    pub rotation: Quat,
     /// The face size it captures at: rounded up to a power of two and
     /// clamped to [`PROBE_MIN_RESOLUTION`]..=[`PROBE_MAX_RESOLUTION`].
     pub resolution: u32,
@@ -116,6 +119,7 @@ impl ReflectionProbe {
             id,
             position,
             size,
+            rotation: Quat::IDENTITY,
             resolution: 128,
             mode: ProbeMode::Baked,
             interval: 30,
@@ -133,13 +137,20 @@ impl ReflectionProbe {
             .next_power_of_two()
     }
 
-    /// The box's min and max corners.
+    /// The size of the box along the world's axes that holds its own.
+    fn span(&self) -> Vec3 {
+        let (m, s) = (Mat3::from_quat(self.rotation), self.size.abs());
+        m.x_axis.abs() * s.x + m.y_axis.abs() * s.y + m.z_axis.abs() * s.z
+    }
+
+    /// The min and max corners of the box along the world's axes that holds
+    /// its own.
     pub fn bounds(&self) -> (Vec3, Vec3) {
-        let h = self.size.abs() * 0.5;
+        let h = self.span() * 0.5;
         (self.position - h, self.position + h)
     }
 
-    /// The box its light reaches: its own grown by its fade.
+    /// The box its light stays in: its bounds grown by its fade.
     pub fn reach(&self) -> (Vec3, Vec3) {
         let (lo, hi) = self.bounds();
         let fade = Vec3::splat(self.fade.max(0.0));
@@ -201,7 +212,7 @@ impl ReflectionProbe {
             ProbeMode::Realtime => CaptureView::Realtime,
             ProbeMode::Baked => CaptureView::Room {
                 position: self.position + scene.frame.origin,
-                size: self.size,
+                size: self.span(),
                 far: scene.frame.camera.far,
             },
         }
@@ -261,7 +272,7 @@ impl Refresh {
     fn view(p: &ReflectionProbe, scene: &crate::RenderScene) -> (Vec3, Vec3, f32, u32) {
         (
             p.position + scene.frame.origin,
-            p.size,
+            p.span(),
             scene.frame.camera.far,
             p.interval,
         )
