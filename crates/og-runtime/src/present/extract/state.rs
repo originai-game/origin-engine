@@ -1121,6 +1121,119 @@ mod tests {
     }
 
     #[test]
+    fn pipelined_vfx_reads_bound_arrays_and_waits_to_rebind() {
+        use crate::bind::vfx::{Link, Loaded};
+        use og_bundle::vfx::{Vfx, VfxElement, VfxKind};
+        use serde_json::json;
+
+        crate::og_host_begin_bundle();
+        let input = |v| crate::wire::encode_value(&crate::wire::WireValue::from(v));
+        let empty = input(json!({}));
+        let id = crate::og_engine_create(crate::og_game_game(Some(&empty)), &empty).unwrap();
+        let eng = crate::engine::engine(id).unwrap();
+        let array = og_render::TextureArrayHandle::from_slot(1).unwrap();
+        let emitter = {
+            let mut rs = eng.render.borrow_mut();
+            rs.backend = Some(Box::new(MockPipelinedBackend::new(
+                Default::default(),
+                Default::default(),
+                Default::default(),
+                Default::default(),
+            )));
+            rs.effects.vfx = Some(eng.modules.vfx.0.clone());
+            rs.scene.frame.quality.max_vfx_particles = 64;
+            let h = rs.scene.add_emitter(og_render::ParticleEmitter {
+                max_particles: 256,
+                array: Some(array),
+                ..Default::default()
+            });
+            rs.fx.emitters.push(h);
+            rs.fx.emitter_arrays.insert(0, 0);
+            rs.texture_arrays.push(crate::world::assets::LoadedArray {
+                id: "sparks".into(),
+                bundle: None,
+                handle: Some(array),
+                layers: 1,
+                size: (1, 1),
+            });
+            h
+        };
+        og_core::lock(&eng.modules.vfx.0).push(Arc::new(Loaded {
+            id: "effect".into(),
+            bundle: None,
+            has_emitters: true,
+            has_sim_elements: true,
+            links: vec![Link::Emitter(0, emitter)],
+            contacts: vec![None],
+            lives: vec![1.5],
+            vfx: Vfx {
+                duration: 1.0,
+                looping: false,
+                sustain: None,
+                events: vec![],
+                params: vec![],
+                elements: vec![VfxElement {
+                    muted: false,
+                    at: 0.0,
+                    life: 1.0,
+                    offset: Default::default(),
+                    rotate: Default::default(),
+                    velocity: Default::default(),
+                    acceleration: Default::default(),
+                    when: None,
+                    amount: None,
+                    stretch: None,
+                    color_source: None,
+                    kind: VfxKind::Emitter {
+                        id: "sparks".into(),
+                        seed: 1,
+                    },
+                }],
+            },
+        }));
+        let asset = crate::og_load_vfx(id, "effect".into()).unwrap();
+        crate::og_vfx_spawn(id, Some(&input(json!({"asset": asset})))).unwrap();
+        let tick = || crate::present::presentation::before_tick(&eng, &eng.world_ref().unwrap());
+        tick();
+        let reference = eng.render.borrow().particle_history.clone();
+        assert_eq!(reference.len(), 1);
+        assert_eq!(
+            reference
+                .values()
+                .next()
+                .unwrap()
+                .ticks()
+                .last()
+                .unwrap()
+                .emission,
+            0.25
+        );
+        for handle in [
+            Some(array),
+            og_render::TextureArrayHandle::from_slot(2),
+            None,
+        ] {
+            {
+                let mut rs = eng.render.borrow_mut();
+                rs.particle_history.clear();
+                rs.texture_arrays[0].handle = handle;
+            }
+            dispatch_in_flight(&eng.render, 0);
+            tick();
+            assert_eq!(eng.render.is_in_flight(), handle == Some(array));
+            let rs = eng.render.borrow();
+            if handle.is_some() {
+                assert_eq!(rs.scene.emitter(emitter).unwrap().array, handle);
+                assert_eq!(rs.particle_history, reference);
+            } else {
+                assert!(rs.particle_history.is_empty());
+            }
+        }
+        drop(eng);
+        crate::og_engine_destroy(id);
+    }
+
+    #[test]
     fn a_completed_frame_does_not_count_the_next_frames_ticks() {
         use crate::author::perf;
         crate::og_host_begin_bundle();
