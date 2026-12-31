@@ -4,7 +4,7 @@ import sys,json,struct;sys.path.insert(0,'/home/user/stride');from bvhio import 
 from pathlib import Path
 from scipy.spatial.transform import Slerp
 from scipy.ndimage import gaussian_filter1d as G
-MAP=['Hips','Spine','Spine1','ChestExtra','Spine2','Neck','Head','Head_end']+[s+j for s in ['Right','Left'] for j in ['Shoulder','Arm','ForeArm','Hand','Hand_end']]+[s+j for s in ['Right','Left'] for j in ['UpLeg','Leg','Foot','ToeBase','Toe_end']]
+MAP=['hips','spine','chest','chestBetween','upperChest','neck','head','head_end']+[s+j for s in ['right','left'] for j in ['Shoulder','UpperArm','LowerArm','Hand','Hand_end']]+[s+j for s in ['right','left'] for j in ['UpperLeg','LowerLeg','Foot','Toes','Toes_end']]
 C={}
 def rec(f):
     if f not in C:
@@ -66,10 +66,13 @@ def slip(p,q,v):                                        # mm a frame the ball of
     return np.array(o) if o else np.array([999.])
 def loop(name,f,a,b):
     p,q,v=close(f,a,b);P=fkine(p,q);k=int(np.argmax(P[:-1,25,2]-P[:-1,20,2]));I=np.r_[np.arange(k,len(p)-1),np.arange(0,k+1)];p,q=p[I],q[I];s=slip(p,q,v);print(name,'planted slip p95 %.1f max %.1f of %.0f mm a frame'%(np.percentile(s,95),s.max(),v/60*1000));write(name,p,q,(b-a)/60,v);return p,q
-def travel(name,f,a,b,ahead,away=False):
-    # a start or stop, stepped by the distance its hips cover, so the body's own travel plays it
-    p,q=cut(f,a,b);h=head(q);d=p[-1]-p[0];dirn=np.arctan2(d[0],d[2]) if ahead is None else h[ahead-a];p,q=face(p,q,dirn,p[0] if not away else p[-1])
-    s=np.maximum.accumulate(G(p[:,2],3,mode='nearest'));s+=np.arange(len(s))*1e-5;D=s[-1]-s[0];n=max(len(p),40);t=np.interp(np.linspace(s[0],s[-1],n),s,np.arange(len(s)));P,Q=at(p,q,t)
-    P[:,2]-=np.linspace(P[0,2],P[-1,2],n);return P,Q,D,(b-a)/60
+def travel(name,f,a,b,stand,walk):
+    # a start, stepped by the distance the body covers. The body sets off from between the standing shoes, not from under
+    # the hips, which lean over the carrying foot first: the left shoe opens where it stands and the end meets the walk
+    p,q=cut(f,a,b);h=head(q);d=p[-1]-p[0];p,q=face(p,q,np.arctan2(d[0],d[2]),p[0]);F=fkine(p,q)
+    s=np.maximum.accumulate(G(p[:,2],3,mode='nearest'));s+=np.arange(len(s))*1e-5
+    o=np.array([(stand[25]-(F[0,25]-p[0]))[[0,2]],(walk[[20,25]].mean(0)-(F[-1,[20,25]].mean(0)-p[-1]))[[0,2]]]);D=s[-1]-s[0]+o[0,1]-o[1,1];n=max(len(p),40)
+    t=np.interp(np.linspace(s[0],s[-1],n),s,np.arange(len(s)));P,Q=at(p,q,t);u=np.linspace(0,1,n)[:,None];base=p[0]+u*(p[-1]-p[0])
+    P[:,[0,2]]+=-base[:,[0,2]]+o[0]*(1-u)+o[1]*u;return P,Q,D,(b-a)/60
 exec(open('/home/user/stride/cuts.py').read())
 doc['buffers']=[dict(byteLength=len(data))];j=json.dumps(doc,separators=(',',':')).encode();j+=b' '*(-len(j)%4);Path(sys.argv[1]).write_bytes(struct.pack('<4sIIII',b'glTF',2,28+len(j)+len(data),len(j),0x4e4f534a)+j+struct.pack('<II',len(data),0x004e4942)+data)

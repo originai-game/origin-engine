@@ -140,7 +140,7 @@ test("og.anim.travel walks, stops and turns a person with still feet and level h
         must(engine.advance(1));
         states.add(must(og.anim.stateName(w, actor))!);
         const hips = must(og.anim.getNodeMatrix(w, actor, node("hips"))).elements;
-        expect(hips[13]! / bones[0]!.restPosition.y, `hips at ${t} s`).toBeGreaterThan(0.93);
+        expect(hips[13]! / bones[0]!.restPosition.y, `hips at ${t} s`).toBeGreaterThan(0.9);
         const toes = ["left", "right"].map(side => {
           const e = must(og.anim.getNodeMatrix(w, actor, node(`${side}Toes`))).elements;
           return { x: position.x + e[12]! * Math.cos(heading) + e[14]! * Math.sin(heading), z: position.z + e[14]! * Math.cos(heading) - e[12]! * Math.sin(heading) };

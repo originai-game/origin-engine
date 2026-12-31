@@ -9,7 +9,11 @@ def src(f,a,b,rest=.12):
     A=[[row(p[i,J(s+'Hip')],p[i,J(s+'Knee')],p[i,J(s+'Ankle')],0,rest) for i in range(a,b+1)] for s in('Left','Right')];A=np.array(A)
     fo=(p[a:b+1,J('LeftAnkle')]-p[a:b+1,J('RightAnkle')])@d
     return A[0,np.argmax(fo),0],A[1,np.argmin(fo),0],A[...,1].mean(),A[...,1].min(),A[...,1].max()
-S={'walk':src('Neutral_FW',575,656),'brisk':src('Proud_FW',659,734),'run':src('Rushed_FR',2285,2332)}
+def srcrun():
+    import booca
+    _,p,_,rest_=booca.clip('la_lauf');A=np.array([[row(p[i,k],p[i,k+1],p[i,k+2],0,rest_[k+2,1]) for i in range(len(p))] for k in(18,14)]);fo=p[:,20,2]-p[:,16,2]
+    return A[0,np.argmax(fo),0],A[1,np.argmin(fo),0],A[...,1].mean(),A[...,1].min(),A[...,1].max()
+S={'walk':src('Neutral_FW',575,656),'run':srcrun()}
 for k,v in S.items():print('source %-5s landing knee L %.1f R %.1f  hip mean %.3f (%.3f-%.3f)'%((k,)+v))
 C={}
 for path in sys.argv[1:]:

@@ -43,7 +43,7 @@ const MAX_ENTRIES = 20_000;
 /** Every entry's mtime in an archive, so two builds of one pack are the same bytes. */
 const MTIME = 0;
 const PREVIEW = "preview";
-const NAME_RE = { vfx: /^[a-z][a-z0-9-]*$/, anim: /^[a-z0-9][a-z0-9-]*$/ };
+const NAME_RE = /^[a-z][a-z0-9-]*$/;
 
 export type PackKind = "vfx" | "anim";
 export const archivePath = (kind: PackKind, name: string) => `${kind}/${name}.tar.gz`;
@@ -244,7 +244,7 @@ async function get(base: string, path: string, cap: number): Promise<Uint8Array>
 /** Fetches engine `version`'s pack `name`, verified, into `into/<name>/`; returns its manifest entry. */
 export async function fetchPack(o: { kind: PackKind; name: string; version: string; into: string; downloads?: string; pubkey?: string }): Promise<PackEntry> {
   const { kind, name, version, into } = o;
-  if (!NAME_RE[kind].test(name)) fail(`\`${name}\` is not a pack name (lowercase letters, digits and -)`);
+  if (!NAME_RE.test(name)) fail(`\`${name}\` is not a pack name (lowercase letters, digits and -)`);
   if (!/^\d+\.\d+\.\d+$/.test(version)) fail(`${version} is not an engine version`);
   const base = `${(o.downloads || process.env.ORIGIN_ENGINE_DOWNLOADS || DOWNLOADS).replace(/\/+$/, "")}/${version}`;
   const sums = await get(base, "SHA256SUMS", 1 << 20);
