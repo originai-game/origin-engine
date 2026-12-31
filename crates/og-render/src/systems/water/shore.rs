@@ -213,6 +213,7 @@ fn reaches_of(course: &River) -> Vec<Reach> {
     let (points, widths) = (course.points(), course.widths());
     let (speeds, depths) = (course.speeds(), course.depths());
     let lips: Vec<usize> = course.falls().iter().map(|f| f.point).collect();
+    let wet: Vec<_> = (0..points.len()).map(|i| course.soaked(i)).collect();
     // How far the points between `a` and `b` stand off the line between
     // the two: across it (m), and in level (m).
     let off = |a: usize, b: usize| {
@@ -246,7 +247,7 @@ fn reaches_of(course: &River) -> Vec<Reach> {
                 found.push([
                     [lip.x, lip.z, foot.x, foot.z],
                     [still, still, 0.5 * widths[a + 1], head],
-                    [depths[a + 1], 0.0, course.soaked(a + 1), 0.0],
+                    [depths[a + 1], 0.0, wet[a + 1], 0.0],
                 ]);
             }
             a += 1;
@@ -255,7 +256,7 @@ fn reaches_of(course: &River) -> Vec<Reach> {
         let film = LAP + run_up(speeds[a]);
         let mut b = a + 1;
         while b + 1 < points.len() && !lips.contains(&b) {
-            let alike = (course.soaked(b + 1) - course.soaked(a)).abs() <= 0.25 * film
+            let alike = (wet[b + 1] - wet[a]).abs() <= 0.25 * film
                 && (LAP + run_up(speeds[b + 1]) - film).abs() <= 0.25 * film
                 && (widths[b + 1] - widths[a]).abs() <= REACH_BEND;
             let (across, bend) = off(a, b + 1);
@@ -274,12 +275,7 @@ fn reaches_of(course: &River) -> Vec<Reach> {
                 0.5 * over(widths) + off(a, b).0,
                 run_up(over(speeds)),
             ],
-            [
-                over(depths),
-                f32::from(lips.contains(&b)),
-                (a..=b).map(|i| course.soaked(i)).fold(0.0, f32::max),
-                0.0,
-            ],
+            [over(depths), f32::from(lips.contains(&b)), over(&wet), 0.0],
         ]);
         a = b;
     }
@@ -322,11 +318,16 @@ fn reaches(course: &Arc<River>) -> Arc<[Reach]> {
 /// them.
 pub(crate) fn river_shores(bodies: &[WaterBody], eye: Vec3) -> [[f32; 4]; 3 * RIVER_SHORES] {
     let mut found: Vec<(f32, Reach)> = Vec::new();
-    for body in bodies {
-        let WaterForm::River(river) = &body.form else {
-            continue;
-        };
-        for reach in reaches(&river.course).iter() {
+    let courses: Vec<_> = bodies
+        .iter()
+        .filter_map(|body| match &body.form {
+            WaterForm::River(river) => Some(&river.course),
+            _ => None,
+        })
+        .collect();
+    // Keep course order for equal distances, even when the banks are read in parallel.
+    for bank in og_lanes::map(og_lanes::Site::Water, &courses, 1, |course| reaches(course)) {
+        for reach in bank.iter() {
             let from = Vec3::new(reach[0][0], reach[1][0], reach[0][1]);
             let ab = Vec3::new(reach[0][2], reach[1][1], reach[0][3]) - from;
             let t = ((eye - from).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);

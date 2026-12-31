@@ -175,6 +175,8 @@ pub struct Place {
 /// moved as far as an eye can see from where it is ([`Surface::follow`]).
 pub struct Surface {
     channels: Vec<Looked>,
+    /// Changed readings in channel order, indexed directly by ribbon rows.
+    moved: Vec<bool>,
 }
 
 /// A channel as last looked at.
@@ -182,15 +184,13 @@ struct Looked {
     /// Its cells' water when each was last read, and what it read as.
     water: Vec<shallow::Cell>,
     cells: Vec<channel::Reading>,
-    /// The first of its [`BLOCK`]s among the river's.
-    first: u32,
+    /// The first cell of this channel in the surface.
+    first: usize,
     /// The middle of each and how far its cells reach from there (m).
     blocks: Vec<(Vec3, f32)>,
-    /// Its blocks the last look read anew.
-    moved: Vec<bool>,
 }
 
-/// The cells, one beside the other, whose moving is told together.
+/// Cells sharing a distance threshold.
 const BLOCK: usize = 8;
 
 /// How far the water in a cell goes from what it was read as before it is read
@@ -203,8 +203,8 @@ impl Surface {
     /// as it is farther. Whether any of it has moved.
     pub fn follow(&mut self, river: &River, eye: Vec3, near: f32) -> bool {
         let mut any = false;
+        self.moved.fill(false);
         for (look, channel) in self.channels.iter_mut().zip(&river.channels) {
-            look.moved.fill(false);
             let cells = &channel.grid.cells;
             let mut moved = vec![false; cells.len()];
             let mut some = false;
@@ -235,8 +235,9 @@ impl Surface {
             any = true;
             for (i, cell) in look.cells.iter_mut().enumerate() {
                 if moved[i] || channel.reads_beside(i).any(|j| moved[j]) {
-                    *cell = channel.reading(i);
-                    look.moved[i / BLOCK] = true;
+                    let next = channel.reading(i);
+                    self.moved[look.first + i] = next != *cell;
+                    *cell = next;
                 }
             }
         }
@@ -244,30 +245,23 @@ impl Surface {
     }
 
     /// The river at `place`, as [`River::on_reach`] gives it.
+    #[inline]
     pub fn at(&self, river: &River, place: &Place) -> RiverPoint {
         river.read(place, |c, i| self.channels[c].cells[i])
     }
 
     /// The parts of the water read at `place`, put with those in `parts`.
+    #[inline]
     pub fn parts(&self, place: &Place, parts: &mut Vec<u32>) {
         if let Some((c, among)) = &place.cells {
             let first = self.channels[*c].first;
-            for &(i, ..) in among {
-                let part = first + (i / BLOCK) as u32;
-                if !parts.contains(&part) {
-                    parts.push(part);
-                }
-            }
+            parts.extend(among.iter().map(|&(i, ..)| (first + i) as u32));
         }
     }
 
     /// Whether the last look read any of `parts` ([`Surface::parts`]) anew.
     pub fn moved(&self, parts: &[u32]) -> bool {
-        parts.iter().any(|&part| {
-            let c = self.channels.partition_point(|look| look.first <= part) - 1;
-            let look = &self.channels[c];
-            look.moved[(part - look.first) as usize]
-        })
+        parts.iter().any(|&part| self.moved[part as usize])
     }
 }
 
@@ -884,11 +878,11 @@ impl River {
 
     /// The water as it stands, to be read at many places.
     pub fn surface(&self) -> Surface {
-        let mut first = 0;
+        let mut count = 0;
         let look = |channel: &channel::Channel| {
             let water = channel.grid.cells.clone();
-            let moved = vec![true; water.len().div_ceil(BLOCK)];
-            first += moved.len() as u32;
+            let first = count;
+            count += water.len();
             let y = self.points[channel.segments.start].y;
             let at = |i| (self.grid_origin + channel.grid.middle(i)).extend(y).xzy();
             let blocks = (0..water.len()).step_by(BLOCK).map(|from| {
@@ -903,16 +897,17 @@ impl River {
             Looked {
                 water,
                 cells: channel.readings(),
-                first: first - moved.len() as u32,
+                first,
                 blocks,
-                moved,
             }
         };
         Surface {
             channels: self.channels.iter().map(look).collect(),
+            moved: vec![true; count],
         }
     }
 
+    #[inline]
     fn read(&self, place: &Place, read: impl Fn(usize, usize) -> channel::Reading) -> RiverPoint {
         let mut point = place.course;
         if let Some((c, among)) = &place.cells {

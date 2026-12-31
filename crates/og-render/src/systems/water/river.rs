@@ -348,10 +348,6 @@ struct Ribbon {
     flow: Vec<[u16; 4]>,
 }
 
-/// The fewest rows as they were between two that are not that are left out
-/// when these are uploaded.
-const APART: usize = 32;
-
 #[test]
 fn each_reach_has_one_section_per_flow_row() {
     let river = River::new(
@@ -650,6 +646,8 @@ fn only_the_rows_whose_water_moved_are_laid_again() {
     });
     let bed = |p: Vec3| if p.z.abs() < 1.8 { -0.8 } else { 0.5 };
     let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+    let mut reference = sweep(&river, Course::of(&river, &[]));
+    let mut full = ribbon(&river, &mut reference);
     let mut sweep = sweep(&river, Course::of(&river, &[]));
     let mut surface = river.surface();
     let mut made = ribbon(&river, &mut sweep);
@@ -661,6 +659,17 @@ fn only_the_rows_whose_water_moved_are_laid_again() {
         river.advance(1. / 60.);
         if surface.follow(&river, eye, 10.) {
             let laid = lay(&river, &surface, false, &mut sweep, &mut made);
+            // Apply only the uploads to the previous frame, then compare
+            // against a complete rebuild from the same visible readings.
+            for rows in &laid {
+                let vertices = rows.start * SECTION..rows.end * SECTION;
+                full.vertices[vertices.clone()].copy_from_slice(&made.vertices[vertices]);
+                let texels = rows.start * ACROSS as usize..rows.end * ACROSS as usize;
+                full.flow[texels.clone()].copy_from_slice(&made.flow[texels]);
+            }
+            lay(&river, &surface, true, &mut reference, &mut made);
+            assert_eq!(made.vertices, full.vertices);
+            assert_eq!(made.flow, full.flow);
             most = most.max(laid.iter().map(Range::len).sum());
         }
     }
@@ -874,7 +883,7 @@ fn lay(
     let depth = deepest(river);
     let mut laid: Vec<Range<usize>> = Vec::new();
     let mut note = |rows: Range<usize>| match laid.last_mut() {
-        Some(last) if rows.start <= last.end + APART => last.end = last.end.max(rows.end),
+        Some(last) if rows.start <= last.end => last.end = last.end.max(rows.end),
         _ => laid.push(rows),
     };
     let ends: Vec<usize> = (reaches.iter().skip(1).map(|r| r.base))
@@ -885,7 +894,14 @@ fn lay(
             start: from,
             end: to,
         } = reach.rows;
-        let stale = |i: usize| all || surface.moved(&parts[i]);
+        // The rounded head and the row behind a fall are derived from the
+        // first full section. Upload them with it, not on their own.
+        let first = if from < course.head {
+            course.head
+        } else {
+            from + usize::from(course.station[from].1 == 1.0)
+        };
+        let stale = |i: usize| all || i >= first && surface.moved(&parts[i]);
         let stale: Vec<bool> = (from..to).map(stale).collect();
         if !stale.contains(&true) {
             continue;
@@ -898,14 +914,8 @@ fn lay(
             if !stale[i - from] {
                 continue;
             }
-            // The rows behind its first point or a fall's foot go by those on.
-            note(if i <= from + HEAD {
-                from..i + 1
-            } else {
-                i..i + 1
-            });
-            *row = swept[i - from];
-            flow[i * ACROSS as usize..][..ACROSS as usize].fill([0; 4]);
+            let mut next = swept[i - from];
+            let mut texels = [[0; 4]; ACROSS as usize];
             let parts = &mut parts[i];
             parts.clear();
             let mut sampled = [false; SECTION];
@@ -921,7 +931,7 @@ fn lay(
             let mut bed = *beside;
             // At a lip it runs to, it draws down onto the water that leaves.
             let lip = course.ends_at_lip(i, to);
-            for (k, (vertex, spot)) in row.iter_mut().zip(spots).enumerate() {
+            for (k, (vertex, spot)) in next.iter_mut().zip(spots).enumerate() {
                 let water = spot.as_ref().map(|spot| {
                     surface.parts(&spot.at, parts);
                     surface.at(river, &spot.at)
@@ -958,13 +968,13 @@ fn lay(
                             let place = place.as_ref()?;
                             surface.parts(place, parts);
                             let water = surface.at(river, place);
-                            water.dry.is_none().then_some(water)
+                            water.dry.is_none().then_some(water.level)
                         })
                     });
                     // Where the water begins there is only what lies ahead.
                     let grade = after.map(|after| match before {
-                        Some(before) => (after.level - before.level) / (2. * run),
-                        None => (after.level - water.level) / run,
+                        Some(before) => (after - before) / (2. * run),
+                        None => (after - water.level) / run,
                     });
                     if let Some(grade) = grade {
                         slope += water.tangent * (grade - slope.dot(water.tangent));
@@ -979,13 +989,21 @@ fn lay(
                     let breaking = ((grade - 0.04).max(0.) * 2.).sqrt().min(1.);
                     let white = course.at(river.white(), i).max(breaking)
                         * (1.0 - water.across * water.across);
-                    flow[i * ACROSS as usize + k - 1] =
+                    texels[k - 1] =
                         [v.x, v.y, white, water.depth / depth].map(og_core::half::f32_to_f16);
                 } else if let Some(ground) = ground[k].or_else(|| water?.dry) {
                     vertex.position[1] = ground - SKIRT_DEPTH;
                 }
             }
-            extend_banks(row, &sampled, &bed, &ground, lip);
+            extend_banks(&mut next, &sampled, &bed, &ground, lip);
+            let old = &mut flow[i * ACROSS as usize..][..ACROSS as usize];
+            let start = if i == first { from } else { i };
+            if start == i && !all && *row == next && old == texels {
+                continue;
+            }
+            note(start..i + 1);
+            *row = next;
+            old.copy_from_slice(&texels);
             if i == course.head {
                 reach.met = [1, SECTION - 2].map(|k| meets(row[k].position[1], bed[k]));
             }
