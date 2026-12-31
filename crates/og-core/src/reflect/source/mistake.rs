@@ -26,6 +26,12 @@ pub(super) fn diagnostic(document: &Value, e: &ValidationError<'_>) -> Diagnosti
                     path,
                 };
             }
+            if let Some([one, other]) = apart(document, e, context.len()) {
+                return at(format!(
+                    "{one} and {other} do not go together. It takes one of {}",
+                    alternatives(document, e, context.len())
+                ));
+            }
             match meant(e, context) {
                 Some(error) => diagnostic(document, error),
                 None => at(format!(
@@ -110,6 +116,36 @@ fn meant<'a, 'v>(
         .or_else(|| errors.first())
 }
 
+/// Two of the fields given that no one of a union's `n` branches takes together, when each field
+/// given is some branch's.
+fn apart<'v>(document: &Value, union: &'v ValidationError<'_>, n: usize) -> Option<[&'v str; 2]> {
+    let given = union.instance().as_object()?;
+    let branches: Vec<_> = (0..n)
+        .filter_map(|i| {
+            let schema = document.pointer(&format!("{}/{i}", union.schema_path()))?;
+            resolved(document, schema)?.get("properties")?.as_object()
+        })
+        .collect();
+    let known = |key: &String| branches.iter().any(|b| b.contains_key(key));
+    if !given.keys().all(known) {
+        return None;
+    }
+    let most =
+        (branches.iter()).max_by_key(|b| given.keys().filter(|k| b.contains_key(*k)).count())?;
+    let other = given.keys().find(|k| !most.contains_key(*k))?;
+    let one = (given.keys())
+        .find(|k| !(branches.iter()).any(|b| b.contains_key(*k) && b.contains_key(other)))?;
+    Some([one, other])
+}
+
+/// `schema`, or what its references lead to.
+fn resolved<'a>(document: &'a Value, mut schema: &'a Value) -> Option<&'a Value> {
+    while let Some(to) = schema.get("$ref").and_then(Value::as_str) {
+        schema = document.pointer(to.strip_prefix('#')?)?;
+    }
+    Some(schema)
+}
+
 /// Where the branches of a union keep their discriminator and the words they
 /// want there, if every branch that is an object fails on it.
 fn discriminators(
@@ -181,10 +217,8 @@ fn alternatives(document: &Value, union: &ValidationError<'_>, n: usize) -> Stri
 }
 
 /// What a schema takes, in a few words; `None` if that is nothing to write.
-fn takes<'a>(document: &'a Value, mut schema: &'a Value) -> Option<String> {
-    while let Some(to) = schema.get("$ref").and_then(Value::as_str) {
-        schema = document.pointer(to.strip_prefix('#')?)?;
-    }
+fn takes<'a>(document: &'a Value, schema: &'a Value) -> Option<String> {
+    let schema = resolved(document, schema)?;
     if let Some(word) = schema.get("const") {
         return Some(brief(word));
     }
