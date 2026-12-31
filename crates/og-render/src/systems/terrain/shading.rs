@@ -6,11 +6,11 @@ pub(super) const HEX_SCALE: f64 = 3.464_101_615_137_754_6;
 
 /// Where the hex-tiling lattice of a layer of `tile` metres stands at the
 /// scene's `origin`, per projection plane (xz, zy, xy): the origin's place
-/// in its skewed cell and that cell's centre in uv (whole repeats
-/// dropped), and the cell's ids. Computed in f64 from the world's zero,
+/// in its skewed cell and that cell's centre in uv (whole `repeat`s
+/// dropped, [`uv_offset`]), and the cell's ids. Computed in f64 from the world's zero,
 /// so a hexagon covers the same ground wherever the origin is: the
 /// shader adds the point's uv from the origin to these.
-pub(super) fn hex_lattice(origin: Vec3, tile: f32) -> ([[f32; 4]; 3], [[i32; 4]; 2]) {
+pub(super) fn hex_lattice(origin: Vec3, tile: f32, repeat: f64) -> ([[f32; 4]; 3], [[i32; 4]; 2]) {
     let k = f64::from(1.0 / tile.max(1e-3));
     let o = [
         f64::from(origin.x),
@@ -24,8 +24,8 @@ pub(super) fn hex_lattice(origin: Vec3, tile: f32) -> ([[f32; 4]; 3], [[i32; 4];
         let skewed = [st[0] - st[1] / 3f64.sqrt(), st[1] * 2.0 / 3f64.sqrt()];
         let base = skewed.map(f64::floor);
         let centre = [
-            ((base[0] + 0.5 * base[1]) / HEX_SCALE).rem_euclid(1.0),
-            (base[1] * 3f64.sqrt() * 0.5 / HEX_SCALE).rem_euclid(1.0),
+            ((base[0] + 0.5 * base[1]) / HEX_SCALE).rem_euclid(repeat),
+            (base[1] * 3f64.sqrt() * 0.5 / HEX_SCALE).rem_euclid(repeat),
         ];
         hex[plane] = [
             (skewed[0] - base[0]) as f32,
@@ -46,10 +46,15 @@ pub(super) fn hex_lattice(origin: Vec3, tile: f32) -> ([[f32; 4]; 3], [[i32; 4];
 }
 
 /// A layer's anti-tiling, blend and macro fields at the scene's origin and
-/// under its look.
-pub(super) fn layer_look(l: &TerrainLayer, scene: &crate::RenderScene) -> LayerGpu {
+/// under its look, its image of the shape `[across, down]` in lowest terms.
+pub(super) fn layer_look(
+    l: &TerrainLayer,
+    [across, down]: [u32; 2],
+    scene: &crate::RenderScene,
+) -> LayerGpu {
     let origin = scene.frame.origin;
-    let (hex, hex_base) = hex_lattice(origin, l.tile);
+    let repeat = f64::from(down);
+    let (hex, hex_base) = hex_lattice(origin, l.tile, repeat);
     let fine = l.detail.clamp(0.0, 64.0);
     LayerGpu {
         look: [
@@ -61,7 +66,7 @@ pub(super) fn layer_look(l: &TerrainLayer, scene: &crate::RenderScene) -> LayerG
         hex,
         hex_base,
         detail: {
-            let mut d = uv_offset(origin, l.tile / fine.max(1.0));
+            let mut d = uv_offset(origin, l.tile / fine.max(1.0), repeat);
             d[3] = if fine > 1.0 {
                 l.detail_strength.clamp(0.0, 4.0)
             } else {
@@ -79,7 +84,12 @@ pub(super) fn layer_look(l: &TerrainLayer, scene: &crate::RenderScene) -> LayerG
             l.beds(scene.look.stylise.is_active()),
             0.0,
         ],
-        pressed: [l.pressed.dark, l.pressed.gloss, 0.0, 0.0],
+        pressed: [
+            l.pressed.dark,
+            l.pressed.gloss,
+            across as f32 / down as f32,
+            0.0,
+        ],
         ..LayerGpu::default()
     }
 }

@@ -43,7 +43,7 @@ fn terrain_debug(clip: vec2<f32>, world: vec3<f32>, local: vec3<f32>, point: Ter
       let mapping = terrain.layers[pick.ids.x].mapping;
       if ((u32(mapping.w) & 1u) == 0u) { return debug_unsupported(clip).rgb; }
       let dy = vertical * mapping.x;
-      let size = vec2<f32>(textureDimensions(albedo_array));
+      let size = vec2<f32>(textureDimensions(albedo_array)) * vec2<f32>(1.0, terrain.layers[pick.ids.x].pressed.z);
       let density = vec3<f32>(length(dy.zy * size), length(dy.xz * size), length(dy.xy * size));
       // Linear RGB = d/(1+d): black 0, half intensity 1 texel per
       // screen pixel, approaching white as the footprint grows.

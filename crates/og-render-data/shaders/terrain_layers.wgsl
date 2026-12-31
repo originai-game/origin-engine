@@ -6,14 +6,19 @@
 // the same layers at the same point (the drawn displacement,
 // terrain_vertex.wgsl, is the same in both).
 
+// A layer's uv is in `tile`s along both axes (so what turns and shifts it,
+// the hexagons, does so on the ground); its image is one `tile` wide and as
+// long as its shape makes it.
 fn layer_albedo(i: u32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
-  return textureSampleGrad(albedo_array, layer_sampler, uv, i32(terrain.layers[i].slope.w), dx, dy);
+  let s = vec2<f32>(1.0, terrain.layers[i].pressed.z);
+  return textureSampleGrad(albedo_array, layer_sampler, uv * s, i32(terrain.layers[i].slope.w), dx * s, dy * s);
 }
 
 // xyz: the normal along the plane's axes, w: the map's alpha (its cell's id,
 // `cell_tone`).
 fn layer_normal_map(i: u32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
-  let t = textureSampleGrad(normal_array, layer_sampler, uv, i32(terrain.layers[i].altitude.w), dx, dy);
+  let s = vec2<f32>(1.0, terrain.layers[i].pressed.z);
+  let t = textureSampleGrad(normal_array, layer_sampler, uv * s, i32(terrain.layers[i].altitude.w), dx * s, dy * s);
   return layer_normal_texel(i, t);
 }
 
