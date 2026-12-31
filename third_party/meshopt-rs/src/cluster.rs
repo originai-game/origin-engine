@@ -80,8 +80,9 @@ fn compute_bounding_sphere(points: &[[f32; 3]]) -> [f32; 4] {
         let p1 = pmin[axis];
         let p2 = pmax[axis];
 
-        let d2 =
-            (p2[0] - p1[0]) * (p2[0] - p1[0]) + (p2[1] - p1[1]) * (p2[1] - p1[1]) + (p2[2] - p1[2]) * (p2[2] - p1[2]);
+        let d2 = (p2[0] - p1[0]) * (p2[0] - p1[0])
+            + (p2[1] - p1[1]) * (p2[1] - p1[1])
+            + (p2[2] - p1[2]) * (p2[2] - p1[2]);
 
         if d2 > paxisd2 {
             paxisd2 = d2;
@@ -123,7 +124,11 @@ fn compute_bounding_sphere(points: &[[f32; 3]]) -> [f32; 4] {
 }
 
 /// Returns worst case size requirement for [build_meshlets].
-pub fn build_meshlets_bound(index_count: usize, max_vertices: usize, max_triangles: usize) -> usize {
+pub fn build_meshlets_bound(
+    index_count: usize,
+    max_vertices: usize,
+    max_triangles: usize,
+) -> usize {
     assert!(index_count % 3 == 0);
     assert!(max_vertices >= 3);
     assert!(max_triangles >= 1);
@@ -132,7 +137,8 @@ pub fn build_meshlets_bound(index_count: usize, max_vertices: usize, max_triangl
     // the worst case is that the input is an unindexed stream since this equally stresses both limits
     // note that we assume that in the worst case, we leave 2 vertices unpacked in each meshlet - if we have space for 3 we can pack any triangle
     let max_vertices_conservative = max_vertices - 2;
-    let meshlet_limit_vertices = (index_count + max_vertices_conservative - 1) / max_vertices_conservative;
+    let meshlet_limit_vertices =
+        (index_count + max_vertices_conservative - 1) / max_vertices_conservative;
     let meshlet_limit_triangles = (index_count / 3 + max_triangles - 1) / max_triangles;
 
     if meshlet_limit_vertices > meshlet_limit_triangles {
@@ -179,9 +185,13 @@ pub fn build_meshlets(
 
         assert!(a < vertex_count && b < vertex_count && c < vertex_count);
 
-        let used_extra = [used[a], used[b], used[c]].iter().filter(|v| **v == UNUSED).count();
+        let used_extra = [used[a], used[b], used[c]]
+            .iter()
+            .filter(|v| **v == UNUSED)
+            .count();
 
-        if meshlet.vertex_count as usize + used_extra > max_vertices || meshlet.triangle_count as usize >= max_triangles
+        if meshlet.vertex_count as usize + used_extra > max_vertices
+            || meshlet.triangle_count as usize >= max_triangles
         {
             destination[offset] = meshlet.clone();
             offset += 1;
@@ -211,7 +221,8 @@ pub fn build_meshlets(
             meshlet.vertex_count += 1;
         }
 
-        meshlet.indices[meshlet.triangle_count as usize][..].copy_from_slice(&[used[a], used[b], used[c]]);
+        meshlet.indices[meshlet.triangle_count as usize][..]
+            .copy_from_slice(&[used[a], used[b], used[c]]);
 
         meshlet.triangle_count += 1;
     }
@@ -397,8 +408,9 @@ where
     let cone_axis_s8_e2 = (bounds.cone_axis_s8[2] as f32 / 127.0 - bounds.cone_axis[2]).abs();
 
     // note that we need to round this up instead of rounding to nearest, hence +1
-    let cone_cutoff_s8 =
-        (127.0 * (bounds.cone_cutoff + cone_axis_s8_e0 + cone_axis_s8_e1 + cone_axis_s8_e2) + 1.0) as i32;
+    let cone_cutoff_s8 = (127.0
+        * (bounds.cone_cutoff + cone_axis_s8_e0 + cone_axis_s8_e1 + cone_axis_s8_e2)
+        + 1.0) as i32;
 
     bounds.cone_cutoff_s8 = if cone_cutoff_s8 > 127 {
         127
@@ -488,8 +500,14 @@ mod test {
         assert!(bounds2.cone_cutoff_s8 == 127);
 
         // however, the bounding sphere needs to be in tact (here we only check bbox for simplicity)
-        assert!(bounds2.center[0] - bounds2.radius <= 0.0 && bounds2.center[0] + bounds2.radius >= 1.0);
-        assert!(bounds2.center[1] - bounds2.radius <= 0.0 && bounds2.center[1] + bounds2.radius >= 1.0);
-        assert!(bounds2.center[2] - bounds2.radius <= 0.0 && bounds2.center[2] + bounds2.radius >= 1.0);
+        assert!(
+            bounds2.center[0] - bounds2.radius <= 0.0 && bounds2.center[0] + bounds2.radius >= 1.0
+        );
+        assert!(
+            bounds2.center[1] - bounds2.radius <= 0.0 && bounds2.center[1] + bounds2.radius >= 1.0
+        );
+        assert!(
+            bounds2.center[2] - bounds2.radius <= 0.0 && bounds2.center[2] + bounds2.radius >= 1.0
+        );
     }
 }

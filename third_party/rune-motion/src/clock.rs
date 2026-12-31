@@ -31,26 +31,41 @@ enum Source {
 impl Clock {
     /// Driven by host timestamps (seconds, any epoch).
     pub fn display() -> Clock {
-        Clock { base: 0.0, source: Source::Host { anchor: None }, scale: 1.0, paused: false, frame: 0, now: 0.0 }
+        Clock {
+            base: 0.0,
+            source: Source::Host { anchor: None },
+            scale: 1.0,
+            paused: false,
+            frame: 0,
+            now: 0.0,
+        }
     }
 
     /// Driven by `step()` at a fixed rate, starting at τ = 0.
     pub fn manual(hz: f64) -> Clock {
         assert!(hz > 0.0);
-        Clock { source: Source::Manual { hz }, ..Clock::display() }
+        Clock {
+            source: Source::Manual { hz },
+            ..Clock::display()
+        }
     }
 
     /// Animation time for a host timestamp, without advancing.
     pub fn time_at(&self, host: f64) -> f64 {
         match self.source {
-            Source::Host { anchor: Some(anchor) } if !self.paused => self.base + (host - anchor) * self.scale,
+            Source::Host {
+                anchor: Some(anchor),
+            } if !self.paused => self.base + (host - anchor) * self.scale,
             _ => self.base,
         }
     }
 
     /// Advances to the frame presented at host time `host` and returns τ.
     pub fn frame(&mut self, host: f64) -> f64 {
-        if let Source::Host { anchor: anchor @ None } = &mut self.source {
+        if let Source::Host {
+            anchor: anchor @ None,
+        } = &mut self.source
+        {
             *anchor = Some(host);
         }
         self.now = self.time_at(host);
@@ -60,7 +75,9 @@ impl Clock {
 
     /// Manual mode: one frame (`1/hz` seconds × scale, or nothing while paused). Returns τ.
     pub fn step(&mut self) -> f64 {
-        let Source::Manual { hz } = self.source else { panic!("Clock::step needs Clock::manual") };
+        let Source::Manual { hz } = self.source else {
+            panic!("Clock::step needs Clock::manual")
+        };
         self.frame += 1;
         if !self.paused {
             self.base += self.scale / hz;
@@ -152,7 +169,11 @@ mod tests {
         c.resume(9.0);
         assert!((c.frame(10.0) - 1.0).abs() < 1e-12);
         c.seek(4.0);
-        assert_eq!(c.time_at(50.0), 4.0, "a seek shows its time until a frame anchors it");
+        assert_eq!(
+            c.time_at(50.0),
+            4.0,
+            "a seek shows its time until a frame anchors it"
+        );
         assert_eq!(c.frame(50.0), 4.0);
         assert!((c.frame(50.5) - 4.5).abs() < 1e-12);
         // A seek while paused shows at once and runs from there on resume.

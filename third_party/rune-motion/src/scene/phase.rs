@@ -18,7 +18,17 @@ pub(super) const FX_ID: Fx = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 
 pub(super) fn fx_of(e: &Effect) -> Fx {
     let hidden = if e.reveal.is_some() { 1.0 } else { 0.0 };
-    [e.opacity, e.scale, e.offset.x, e.offset.y, e.offset_fraction.x, e.offset_fraction.y, e.blur, hidden, e.draw]
+    [
+        e.opacity,
+        e.scale,
+        e.offset.x,
+        e.offset.y,
+        e.offset_fraction.x,
+        e.offset_fraction.y,
+        e.blur,
+        hidden,
+        e.draw,
+    ]
 }
 
 /// Exact at both ends: `a` at p = 0, `b` at p = 1.
@@ -42,7 +52,10 @@ pub(super) enum Presence {
 impl Presence {
     /// A node that has not entered yet: the placeholder a new node is built with, before its
     /// first [`step`].
-    pub(super) const LANDED: Presence = Presence::Present { at0: FX_ID, at1: FX_ID };
+    pub(super) const LANDED: Presence = Presence::Present {
+        at0: FX_ID,
+        at1: FX_ID,
+    };
 
     /// The looks at presence 0 and at presence 1.
     pub(super) fn pair(&self) -> (&Fx, &Fx) {
@@ -83,7 +96,11 @@ impl Presence {
 /// What asks a node's phase to change.
 pub(super) enum Event {
     /// A keyed node appears: entering from `ins` when `animate`, else landing present.
-    Mount { ins: Effect, animate: bool, entrance: Anim },
+    Mount {
+        ins: Effect,
+        animate: bool,
+        entrance: Anim,
+    },
     /// The app brought it back at presence `p` (a re-inserted key, or `reenter`).
     Revive { p: f32, ins: Effect, entrance: Anim },
     /// The app made it present at once, with its insertion look.
@@ -135,7 +152,10 @@ pub(super) struct Acts {
 
 impl Acts {
     fn none() -> Acts {
-        Acts { items: [Act::Dirty; 6], len: 0 }
+        Acts {
+            items: [Act::Dirty; 6],
+            len: 0,
+        }
     }
 
     fn push(&mut self, act: Act) {
@@ -167,18 +187,34 @@ pub(super) fn step(state: &mut Presence, generation: &mut u32, event: Event) -> 
     use Presence::{Entering, Exiting, Present};
     let mut acts = Acts::none();
     match event {
-        Event::Mount { ins, animate, entrance } => {
+        Event::Mount {
+            ins,
+            animate,
+            entrance,
+        } => {
             let look = fx_of(&ins);
             if animate {
                 acts.extend([
                     Act::Land(0.0),
-                    Act::Run { target: 1.0, anim: entrance },
-                    Act::Intent { bits: Intent::TRANSITION | Intent::OPACITY, seconds: entrance.curve.logical_duration() },
+                    Act::Run {
+                        target: 1.0,
+                        anim: entrance,
+                    },
+                    Act::Intent {
+                        bits: Intent::TRANSITION | Intent::OPACITY,
+                        seconds: entrance.curve.logical_duration(),
+                    },
                 ]);
-                *state = Entering { at0: look, at1: FX_ID };
+                *state = Entering {
+                    at0: look,
+                    at1: FX_ID,
+                };
             } else {
                 acts.push(Act::LandIfNeeded(1.0));
-                *state = Present { at0: look, at1: FX_ID };
+                *state = Present {
+                    at0: look,
+                    at1: FX_ID,
+                };
             }
         }
         Event::Revive { p, ins, entrance } => {
@@ -199,14 +235,27 @@ pub(super) fn step(state: &mut Presence, generation: &mut u32, event: Event) -> 
             *state = Entering { at0, at1: FX_ID };
             acts.extend([
                 Act::Dirty,
-                Act::Run { target: 1.0, anim: entrance },
-                Act::Intent { bits: Intent::TRANSITION | Intent::OPACITY, seconds: entrance.curve.logical_duration() },
+                Act::Run {
+                    target: 1.0,
+                    anim: entrance,
+                },
+                Act::Intent {
+                    bits: Intent::TRANSITION | Intent::OPACITY,
+                    seconds: entrance.curve.logical_duration(),
+                },
             ]);
         }
         Event::Land { ins } => {
             *generation += 1;
-            *state = Present { at0: fx_of(&ins), at1: FX_ID };
-            acts.extend([Act::Anchor(ins.anchor), Act::Reveal(ins.reveal), Act::Land(1.0)]);
+            *state = Present {
+                at0: fx_of(&ins),
+                at1: FX_ID,
+            };
+            acts.extend([
+                Act::Anchor(ins.anchor),
+                Act::Reveal(ins.reveal),
+                Act::Land(1.0),
+            ]);
         }
         Event::Appear => {
             // Fully present, no presence effect. Only the absent look is replaced: an exit that
@@ -218,7 +267,13 @@ pub(super) fn step(state: &mut Presence, generation: &mut u32, event: Event) -> 
         Event::FadeIn { entrance } => {
             let (at0, at1) = state.looks();
             *state = Entering { at0, at1 };
-            acts.extend([Act::Land(0.0), Act::Run { target: 1.0, anim: entrance }]);
+            acts.extend([
+                Act::Land(0.0),
+                Act::Run {
+                    target: 1.0,
+                    anim: entrance,
+                },
+            ]);
         }
         Event::Exit { p, rem, exit } => {
             if state.exiting() {
@@ -263,13 +318,24 @@ pub(super) fn step(state: &mut Presence, generation: &mut u32, event: Event) -> 
                 acts.push(Act::Ensure);
             }
             acts.extend([
-                Act::Run { target: 0.0, anim: exit },
-                Act::Intent { bits: Intent::TRANSITION | Intent::OPACITY, seconds: exit.curve.logical_duration() },
+                Act::Run {
+                    target: 0.0,
+                    anim: exit,
+                },
+                Act::Intent {
+                    bits: Intent::TRANSITION | Intent::OPACITY,
+                    seconds: exit.curve.logical_duration(),
+                },
             ]);
         }
         Event::Settle => match state {
             Present { .. } => {}
-            Entering { at0, at1 } => *state = Present { at0: *at0, at1: *at1 },
+            Entering { at0, at1 } => {
+                *state = Present {
+                    at0: *at0,
+                    at1: *at1,
+                }
+            }
             Exiting { .. } => acts.push(Act::Retire),
         },
         Event::Faded { p } => {

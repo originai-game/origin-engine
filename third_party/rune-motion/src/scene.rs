@@ -34,7 +34,9 @@ pub enum Phase {
     Entering,
     Present,
     /// Removed by the app; still drawn until its exit settles. `generation` guards against stale exits.
-    Exiting { generation: u32 },
+    Exiting {
+        generation: u32,
+    },
 }
 
 /// Whether an insert is part of the first build (no animation, Kit rule 6) or a later change.
@@ -68,10 +70,20 @@ pub struct LayoutAnim {
 impl LayoutAnim {
     pub fn new(anim: impl Into<Anim>) -> LayoutAnim {
         let a = anim.into();
-        LayoutAnim { x: a, y: a, lead: None, travel: Travel::Parent }
+        LayoutAnim {
+            x: a,
+            y: a,
+            lead: None,
+            travel: Travel::Parent,
+        }
     }
     pub fn axes(x: impl Into<Anim>, y: impl Into<Anim>) -> LayoutAnim {
-        LayoutAnim { x: x.into(), y: y.into(), lead: None, travel: Travel::Parent }
+        LayoutAnim {
+            x: x.into(),
+            y: y.into(),
+            lead: None,
+            travel: Travel::Parent,
+        }
     }
     /// The X axis springs faster (duration × 0.78), so a widening surface fits its content first
     /// (Kit rule 9: "the width should animate much faster").
@@ -91,8 +103,12 @@ impl LayoutAnim {
         self.travel = Travel::Screen;
         self
     }
-    pub const INSTANT: LayoutAnim =
-        LayoutAnim { x: Anim::INSTANT, y: Anim::INSTANT, lead: None, travel: Travel::Parent };
+    pub const INSTANT: LayoutAnim = LayoutAnim {
+        x: Anim::INSTANT,
+        y: Anim::INSTANT,
+        lead: None,
+        travel: Travel::Parent,
+    };
 }
 
 impl From<Spring> for LayoutAnim {
@@ -283,7 +299,11 @@ struct Rest {
     moving: bool,
 }
 
-const REST_ZERO: Rest = Rest { rect: Rect::ZERO, origin: Vec2::ZERO, moving: false };
+const REST_ZERO: Rest = Rest {
+    rect: Rect::ZERO,
+    origin: Vec2::ZERO,
+    moving: false,
+};
 
 /// The render thread's animated tree.
 pub struct Scene {
@@ -352,7 +372,9 @@ impl Scene {
         if !self.keep || !self.store.is_animating(id, prop) {
             return false;
         }
-        let Some(to) = self.store.target(id, prop) else { return false };
+        let Some(to) = self.store.target(id, prop) else {
+            return false;
+        };
         let (mut a, mut b) = ([0.0; MAX_LANES], [0.0; MAX_LANES]);
         to.write_lanes(&mut a[..T::LANES]);
         value.write_lanes(&mut b[..T::LANES]);
@@ -382,7 +404,9 @@ impl Scene {
         let previous = self.store.pixel_scale();
         self.store.set_pixel_scale(s);
         if self.store.pixel_scale() != previous {
-            for node in self.nodes.iter_mut().filter(|n| n.alive) { node.dirty = true; }
+            for node in self.nodes.iter_mut().filter(|n| n.alive) {
+                node.dirty = true;
+            }
         }
     }
     pub fn set_reduced_motion(&mut self, on: bool) {
@@ -395,19 +419,37 @@ impl Scene {
     /// Records every frame as motion-lint JSONL.
     pub fn set_trace(&mut self, trace: Option<MotionTrace>) {
         self.trace = trace;
-        for node in self.nodes.iter_mut().filter(|n| n.alive) { node.dirty = true; }
+        for node in self.nodes.iter_mut().filter(|n| n.alive) {
+            node.dirty = true;
+        }
     }
-    pub fn tracing(&self) -> bool { self.trace.is_some() }
-    pub fn trace_mut(&mut self) -> Option<&mut MotionTrace> { self.trace.as_mut() }
+    pub fn tracing(&self) -> bool {
+        self.trace.is_some()
+    }
+    pub fn trace_mut(&mut self) -> Option<&mut MotionTrace> {
+        self.trace.as_mut()
+    }
     /// Updates metadata even if the node's geometry has not changed.
     pub fn trace_name(&mut self, id: NodeId, name: Option<&'static str>) {
-        if self.trace.as_mut().is_some_and(|trace| trace.name(id, name)) {
-            if let Some(i) = self.slot(id) { self.nodes[i].dirty = true; }
+        if self
+            .trace
+            .as_mut()
+            .is_some_and(|trace| trace.name(id, name))
+        {
+            if let Some(i) = self.slot(id) {
+                self.nodes[i].dirty = true;
+            }
         }
     }
     pub fn trace_namespace(&mut self, id: NodeId, namespace: Option<(&'static str, &'static str)>) {
-        if self.trace.as_mut().is_some_and(|trace| trace.namespace(id, namespace)) {
-            if let Some(i) = self.slot(id) { self.nodes[i].dirty = true; }
+        if self
+            .trace
+            .as_mut()
+            .is_some_and(|trace| trace.namespace(id, namespace))
+        {
+            if let Some(i) = self.slot(id) {
+                self.nodes[i].dirty = true;
+            }
         }
     }
     pub fn take_trace(&mut self) -> Option<MotionTrace> {
@@ -431,12 +473,14 @@ impl Scene {
     /// node whose [`Presented::flags`] has `ANIMATED` or `ANCESTOR_ANIMATED` can be moving.
     pub fn rest(&self, id: NodeId) -> Option<Rect> {
         let r = &self.rests[self.slot(id)?];
-        r.moving.then(|| snap_rect(r.rect, self.store.pixel_scale()))
+        r.moving
+            .then(|| snap_rect(r.rect, self.store.pixel_scale()))
     }
     /// Root-space layout rect this frame (without this node's own offset or presence offset),
     /// snapped to the same 1/64 device-px grid as [`Presented::rect`].
     pub fn world(&self, id: NodeId) -> Option<Rect> {
-        self.slot(id).map(|i| snap_rect(self.nodes[i].world, self.store.pixel_scale()))
+        self.slot(id)
+            .map(|i| snap_rect(self.nodes[i].world, self.store.pixel_scale()))
     }
     pub fn len(&self) -> usize {
         self.index.len()
@@ -480,7 +524,11 @@ impl Scene {
             self.nodes[prev as usize].next_sibling = next;
         }
         if next == NONE {
-            if parent == NONE { self.root_tail = prev; } else { self.nodes[parent as usize].last_child = prev; }
+            if parent == NONE {
+                self.root_tail = prev;
+            } else {
+                self.nodes[parent as usize].last_child = prev;
+            }
         } else {
             self.nodes[next as usize].prev_sibling = prev;
         }
@@ -519,4 +567,3 @@ impl Scene {
         self.order_dirty = false;
     }
 }
-

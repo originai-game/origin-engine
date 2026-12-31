@@ -13,7 +13,11 @@ use crate::css;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Calc {
     /// `px` + `w` × the window's width + `h` × its height.
-    Linear { px: f32, w: f32, h: f32 },
+    Linear {
+        px: f32,
+        w: f32,
+        h: f32,
+    },
     Min(Box<[Calc]>),
     Max(Box<[Calc]>),
     /// Their sum, each times its factor.
@@ -25,8 +29,14 @@ impl Calc {
     pub(crate) fn eval(&self, width: f32, height: f32) -> f32 {
         match self {
             Calc::Linear { px, w, h } => px + w * width + h * height,
-            Calc::Min(v) => v.iter().map(|c| c.eval(width, height)).fold(f32::INFINITY, f32::min),
-            Calc::Max(v) => v.iter().map(|c| c.eval(width, height)).fold(f32::NEG_INFINITY, f32::max),
+            Calc::Min(v) => v
+                .iter()
+                .map(|c| c.eval(width, height))
+                .fold(f32::INFINITY, f32::min),
+            Calc::Max(v) => v
+                .iter()
+                .map(|c| c.eval(width, height))
+                .fold(f32::NEG_INFINITY, f32::max),
             Calc::Sum(v) => v.iter().map(|(k, c)| k * c.eval(width, height)).sum(),
         }
     }
@@ -55,11 +65,22 @@ fn or(a: (bool, bool), b: (bool, bool)) -> (bool, bool) {
 /// viewport unit, so a plain length keeps its own path.
 pub(crate) fn parse(value: &str, rem: f32) -> Option<Calc> {
     let value = value.trim();
-    let math = ["calc(", "min(", "max(", "clamp("].iter().any(|f| value.starts_with(f));
-    if !math && !value.ends_with("vw") && !value.ends_with("vh") && !value.ends_with("vmin") && !value.ends_with("vmax") {
+    let math = ["calc(", "min(", "max(", "clamp("]
+        .iter()
+        .any(|f| value.starts_with(f));
+    if !math
+        && !value.ends_with("vw")
+        && !value.ends_with("vh")
+        && !value.ends_with("vmin")
+        && !value.ends_with("vmax")
+    {
         return None;
     }
-    let mut p = Parser { s: value.as_bytes(), at: 0, rem };
+    let mut p = Parser {
+        s: value.as_bytes(),
+        at: 0,
+        rem,
+    };
     let (calc, number) = p.sum()?;
     p.space();
     (p.at == p.s.len() && !number).then_some(calc)
@@ -187,7 +208,11 @@ impl Parser<'_> {
         }
         // A number and its unit.
         let start = self.at;
-        while self.s.get(self.at).is_some_and(|c| c.is_ascii_digit() || *c == b'.') {
+        while self
+            .s
+            .get(self.at)
+            .is_some_and(|c| c.is_ascii_digit() || *c == b'.')
+        {
             self.at += 1;
         }
         let n = css::number(std::str::from_utf8(&self.s[start..self.at]).ok()?)?;
@@ -197,17 +222,52 @@ impl Parser<'_> {
         }
         let lin = |px, w, h| Some((Calc::Linear { px, w, h }, false));
         match std::str::from_utf8(&self.s[unit_at..self.at]).ok()? {
-            "" => Some((Calc::Linear { px: n, w: 0.0, h: 0.0 }, true)),
+            "" => Some((
+                Calc::Linear {
+                    px: n,
+                    w: 0.0,
+                    h: 0.0,
+                },
+                true,
+            )),
             "px" => lin(n, 0.0, 0.0),
             "rem" => lin(n * self.rem, 0.0, 0.0),
             "vw" | "dvw" | "svw" | "lvw" => lin(0.0, n / 100.0, 0.0),
             "vh" | "dvh" | "svh" | "lvh" => lin(0.0, 0.0, n / 100.0),
             "vmin" => Some((
-                Calc::Min([Calc::Linear { px: 0.0, w: n / 100.0, h: 0.0 }, Calc::Linear { px: 0.0, w: 0.0, h: n / 100.0 }].into()),
+                Calc::Min(
+                    [
+                        Calc::Linear {
+                            px: 0.0,
+                            w: n / 100.0,
+                            h: 0.0,
+                        },
+                        Calc::Linear {
+                            px: 0.0,
+                            w: 0.0,
+                            h: n / 100.0,
+                        },
+                    ]
+                    .into(),
+                ),
                 false,
             )),
             "vmax" => Some((
-                Calc::Max([Calc::Linear { px: 0.0, w: n / 100.0, h: 0.0 }, Calc::Linear { px: 0.0, w: 0.0, h: n / 100.0 }].into()),
+                Calc::Max(
+                    [
+                        Calc::Linear {
+                            px: 0.0,
+                            w: n / 100.0,
+                            h: 0.0,
+                        },
+                        Calc::Linear {
+                            px: 0.0,
+                            w: 0.0,
+                            h: n / 100.0,
+                        },
+                    ]
+                    .into(),
+                ),
                 false,
             )),
             _ => None,
@@ -218,7 +278,11 @@ impl Parser<'_> {
 /// `c` times `k`.
 fn scale(c: Calc, k: f32) -> Calc {
     match c {
-        Calc::Linear { px, w, h } => Calc::Linear { px: px * k, w: w * k, h: h * k },
+        Calc::Linear { px, w, h } => Calc::Linear {
+            px: px * k,
+            w: w * k,
+            h: h * k,
+        },
         c => Calc::Sum([(k, c)].into()),
     }
 }

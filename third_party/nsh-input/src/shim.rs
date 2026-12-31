@@ -393,55 +393,54 @@ pub enum ViewKind {
 
 pub mod keymap {
     // nsh-core/src/keymap.rs:25-74
-/// The modifiers of a keystroke.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct Modifiers {
-    /// Control.
-    pub ctrl: bool,
-    /// Option on Apple platforms, Alt elsewhere.
-    pub alt: bool,
-    /// Shift.
-    pub shift: bool,
-    /// Command on Apple platforms; the Super (Windows) key elsewhere.
-    pub cmd: bool,
-}
+    /// The modifiers of a keystroke.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+    pub struct Modifiers {
+        /// Control.
+        pub ctrl: bool,
+        /// Option on Apple platforms, Alt elsewhere.
+        pub alt: bool,
+        /// Shift.
+        pub shift: bool,
+        /// Command on Apple platforms; the Super (Windows) key elsewhere.
+        pub cmd: bool,
+    }
 
-/// A key, by what it is on the US layout.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Key {
-    /// A key typing a printable ASCII character without Shift: a lower
-    /// case letter, a digit, punctuation, or `' '` (space).
-    Char(char),
-    /// Return / Enter (the keypad's too).
-    Enter,
-    /// Escape.
-    Escape,
-    /// Tab.
-    Tab,
-    /// Backspace (the Mac's Delete).
-    Backspace,
-    /// Forward delete.
-    Delete,
-    /// Insert (Help on Apple keyboards).
-    Insert,
-    /// Up arrow.
-    Up,
-    /// Down arrow.
-    Down,
-    /// Left arrow.
-    Left,
-    /// Right arrow.
-    Right,
-    /// Home.
-    Home,
-    /// End.
-    End,
-    /// Page Up.
-    PageUp,
-    /// Page Down.
-    PageDown,
-    /// A function key, F1 to F24.
-    F(u8),
-}
-
+    /// A key, by what it is on the US layout.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum Key {
+        /// A key typing a printable ASCII character without Shift: a lower
+        /// case letter, a digit, punctuation, or `' '` (space).
+        Char(char),
+        /// Return / Enter (the keypad's too).
+        Enter,
+        /// Escape.
+        Escape,
+        /// Tab.
+        Tab,
+        /// Backspace (the Mac's Delete).
+        Backspace,
+        /// Forward delete.
+        Delete,
+        /// Insert (Help on Apple keyboards).
+        Insert,
+        /// Up arrow.
+        Up,
+        /// Down arrow.
+        Down,
+        /// Left arrow.
+        Left,
+        /// Right arrow.
+        Right,
+        /// Home.
+        Home,
+        /// End.
+        End,
+        /// Page Up.
+        PageUp,
+        /// Page Down.
+        PageDown,
+        /// A function key, F1 to F24.
+        F(u8),
+    }
 }

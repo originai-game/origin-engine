@@ -4,7 +4,10 @@ fn sequence_delays_interpolates_holds_and_finishes_without_restarting() {
     const BEATS: &[Beat] = &[
         Beat::new(0.0).opacity(0.0).scale(0.8),
         Beat::new(0.3).easing(Easing::LINEAR),
-        Beat::new(0.6).opacity(0.5).scale(1.1).easing(Easing::LINEAR),
+        Beat::new(0.6)
+            .opacity(0.5)
+            .scale(1.1)
+            .easing(Easing::LINEAR),
         Beat::new(0.9).easing(Easing::LINEAR),
     ];
     let spec = LoopSpec::sequence(Sequence::new(BEATS).delay(0.2));
@@ -32,15 +35,31 @@ fn a_finished_sequence_stays_done_when_enabled_again() {
     t.finish();
     assert!(!t.active(0.3), "a finished sequence asks for no frames");
     assert_eq!(t.pending_start(0.3), None);
-    assert_eq!(t.pose(0.3, false).unwrap().opacity, 1.0, "and holds its last pose");
+    assert_eq!(
+        t.pose(0.3, false).unwrap().opacity,
+        1.0,
+        "and holds its last pose"
+    );
     t.advance(1.0);
-    assert_eq!(t.pose(0.3, false).unwrap().opacity, 1.0, "a sequence keeps its place");
+    assert_eq!(
+        t.pose(0.3, false).unwrap().opacity,
+        1.0,
+        "a sequence keeps its place"
+    );
     t.enabled(false, 1.0);
     assert!(!t.active(10.0), "cooled to rest");
     t.enabled(true, 2.0);
-    assert_eq!(t.pending_start(2.0), None, "enabling again doesn't wait on a delay");
+    assert_eq!(
+        t.pending_start(2.0),
+        None,
+        "enabling again doesn't wait on a delay"
+    );
     assert!(!t.active(2.1), "and asks for no frames");
-    assert_eq!(t.pose(2.1, false).unwrap().opacity, 1.0, "holding its last pose");
+    assert_eq!(
+        t.pose(2.1, false).unwrap().opacity,
+        1.0,
+        "holding its last pose"
+    );
     assert_eq!(t.pose(0.3, false).unwrap().opacity, 1.0, "it never replays");
 }
 #[test]
@@ -54,7 +73,11 @@ fn a_sequence_that_ran_out_while_cooled_rests_instead_of_replaying() {
     t.enabled(true, 2.0);
     assert_eq!(t.pending_start(2.0), None, "the delay is not paid again");
     assert!(!t.active(2.1));
-    assert_eq!(t.pose(2.1, false).unwrap().opacity, 1.0, "it rests where it ran out");
+    assert_eq!(
+        t.pose(2.1, false).unwrap().opacity,
+        1.0,
+        "it rests where it ran out"
+    );
 }
 #[test]
 fn enabling_a_cooled_sequence_carries_on_from_its_presented_phase() {
@@ -70,8 +93,15 @@ fn enabling_a_cooled_sequence_carries_on_from_its_presented_phase() {
     assert!(!t.active(0.7), "cooled to rest");
     t.enabled(true, 0.9);
     assert!(t.active(0.9), "it warms back up and asks for frames");
-    assert_eq!(t.pending_start(0.9), None, "it does not wait out the delay again");
-    assert!((t.phase(0.9) - 0.7).abs() < 1e-9, "it carries on from where it had reached");
+    assert_eq!(
+        t.pending_start(0.9),
+        None,
+        "it does not wait out the delay again"
+    );
+    assert!(
+        (t.phase(0.9) - 0.7).abs() < 1e-9,
+        "it carries on from where it had reached"
+    );
     assert!(
         (t.pose(0.9, false).unwrap().opacity - 0.7).abs() < 1e-5,
         "presenting the pose its phase reached, not its first pose"
@@ -94,14 +124,21 @@ fn enabling_leaves_a_looping_tracks_phase_alone() {
         cooled.enabled(true, 1.1);
         for i in 0..50 {
             let now = 1.1 + i as f64 * 0.037;
-            assert_eq!(cooled.phase(now), plain.phase(now), "{spec:?} keeps its phase");
+            assert_eq!(
+                cooled.phase(now),
+                plain.phase(now),
+                "{spec:?} keeps its phase"
+            );
             assert_eq!(cooled.active(now), plain.active(now));
             assert_eq!(cooled.pending_start(now), plain.pending_start(now));
         }
         assert!((cooled.sample(5.0, false) - plain.sample(5.0, false)).abs() < 1e-6);
         match (cooled.offset(5.0, false), plain.offset(5.0, false)) {
             (Some(warmed), Some(never)) => {
-                assert!((warmed[0] - never[0]).abs() < 1e-6, "its amplitude warms back to full");
+                assert!(
+                    (warmed[0] - never[0]).abs() < 1e-6,
+                    "its amplitude warms back to full"
+                );
             }
             (None, None) => {}
             _ => panic!("the same spec asks for the same offsets"),
@@ -113,15 +150,29 @@ fn a_delayed_loop_shifts_and_advances_its_start() {
     let mut t = LoopTrack::new(LoopSpec::opacity(1.0, 2.0, 0.0, 1.0), 3.0);
     assert_eq!(t.pending_start(3.0), Some(5.0));
     t.shift(0.5);
-    assert_eq!(t.pending_start(3.0), Some(5.5), "a clock shift moves the start with it");
+    assert_eq!(
+        t.pending_start(3.0),
+        Some(5.5),
+        "a clock shift moves the start with it"
+    );
     t.advance(0.25);
-    assert_eq!(t.pending_start(3.0), Some(5.25), "time the clock didn't see starts it sooner");
+    assert_eq!(
+        t.pending_start(3.0),
+        Some(5.25),
+        "time the clock didn't see starts it sooner"
+    );
     assert!(!t.active(5.0));
     assert!(t.active(5.25));
 }
 #[test]
 fn cycle_preserves_wall_phase_stops_still_and_cadence() {
-    let c = Cycle { period: 1.7, phase: 0.3, stops: &[(0.0, 0.2), (0.2, 1.0), (0.7, 0.1), (1.0, 0.2)], still: 0.4, fps: 30.0 };
+    let c = Cycle {
+        period: 1.7,
+        phase: 0.3,
+        stops: &[(0.0, 0.2), (0.2, 1.0), (0.7, 0.1), (1.0, 0.2)],
+        still: 0.4,
+        fps: 30.0,
+    };
     let track = LoopTrack::new(LoopSpec::cycle(c), 4.0);
     for i in 0..200 {
         let wall = i as f64 * 0.037;
@@ -158,11 +209,19 @@ fn slide_sweeps_wraps_holds_midpoint_reduced_and_cools_to_rest() {
     assert_eq!(t.offset(0.0, false), Some([-1.0, 0.0]));
     assert_eq!(t.offset(1.0, false), Some([1.0, 0.0]));
     assert_eq!(t.offset(2.0, false), t.offset(0.0, false));
-    let xs: Vec<f32> = (0..200).map(|i| t.offset(i as f64 * 0.01, false).unwrap()[0]).collect();
-    assert!(xs.windows(2).all(|w| w[1] >= w[0]), "a sweep only moves forward within a period");
+    let xs: Vec<f32> = (0..200)
+        .map(|i| t.offset(i as f64 * 0.01, false).unwrap()[0])
+        .collect();
+    assert!(
+        xs.windows(2).all(|w| w[1] >= w[0]),
+        "a sweep only moves forward within a period"
+    );
     assert_eq!(t.offset(0.37, true), Some([1.0, 0.0]));
     assert_eq!(t.sample(0.37, false), 1.0, "a slide never changes opacity");
-    assert_eq!(LoopTrack::new(LoopSpec::rotation(1.0), 0.0).offset(0.5, false), None);
+    assert_eq!(
+        LoopTrack::new(LoopSpec::rotation(1.0), 0.0).offset(0.5, false),
+        None
+    );
     t.enabled(false, 1.0);
     assert!(t.active(1.01));
     assert!(!t.active(10.0));
@@ -173,23 +232,55 @@ fn a_linear_slide_sweeps_at_a_constant_speed_and_holds_its_midpoint_reduced() {
     let spec = LoopSpec::slide(2.0, [-1.0, 0.0], [3.0, 0.0]).easing(Easing::LINEAR);
     let t = LoopTrack::new(spec, 0.0);
     // 240 frames at 120 Hz: one period, each frame the same step forward.
-    let xs: Vec<f32> = (0..240).map(|i| t.offset(i as f64 / 120.0, false).unwrap()[0]).collect();
+    let xs: Vec<f32> = (0..240)
+        .map(|i| t.offset(i as f64 / 120.0, false).unwrap()[0])
+        .collect();
     assert_eq!(xs[0], -1.0);
     for pair in xs.windows(2) {
-        assert!((pair[1] - pair[0] - 4.0 / 240.0).abs() < 1e-4, "step {} -> {}", pair[0], pair[1]);
+        assert!(
+            (pair[1] - pair[0] - 4.0 / 240.0).abs() < 1e-4,
+            "step {} -> {}",
+            pair[0],
+            pair[1]
+        );
     }
-    assert_eq!(t.offset(2.0, false), Some([-1.0, 0.0]), "wraps after a period");
-    assert_eq!(t.offset(0.37, true), Some([1.0, 0.0]), "reduced motion holds the midpoint");
+    assert_eq!(
+        t.offset(2.0, false),
+        Some([-1.0, 0.0]),
+        "wraps after a period"
+    );
+    assert_eq!(
+        t.offset(0.37, true),
+        Some([1.0, 0.0]),
+        "reduced motion holds the midpoint"
+    );
     assert_eq!(t.sample(0.37, false), 1.0);
     // The default stays ease-in-out, and naming it is the same spec.
     let eased = LoopSpec::slide(2.0, [-1.0, 0.0], [3.0, 0.0]);
-    assert_eq!(eased.easing(Easing::LINEAR).easing(Easing::EASE_IN_OUT).kind,
-        LoopKind::SlideEased { from: [-1.0, 0.0], to: [3.0, 0.0], easing: Easing::EASE_IN_OUT });
+    assert_eq!(
+        eased
+            .easing(Easing::LINEAR)
+            .easing(Easing::EASE_IN_OUT)
+            .kind,
+        LoopKind::SlideEased {
+            from: [-1.0, 0.0],
+            to: [3.0, 0.0],
+            easing: Easing::EASE_IN_OUT
+        }
+    );
     let e = LoopTrack::new(eased, 0.0);
-    let steps: Vec<f32> = (0..121).map(|i| e.offset(i as f64 / 120.0, false).unwrap()[0]).collect::<Vec<_>>()
-        .windows(2).map(|w| w[1] - w[0]).collect();
+    let steps: Vec<f32> = (0..121)
+        .map(|i| e.offset(i as f64 / 120.0, false).unwrap()[0])
+        .collect::<Vec<_>>()
+        .windows(2)
+        .map(|w| w[1] - w[0])
+        .collect();
     assert!(steps[60] > steps[0] * 4.0, "ease-in-out starts slow");
-    assert_eq!(LoopSpec::rotation(1.0).easing(Easing::LINEAR), LoopSpec::rotation(1.0), "only slides take a curve");
+    assert_eq!(
+        LoopSpec::rotation(1.0).easing(Easing::LINEAR),
+        LoopSpec::rotation(1.0),
+        "only slides take a curve"
+    );
 }
 #[test]
 fn cooling_keeps_phase_and_settles() {
@@ -206,10 +297,14 @@ fn clock_pause_scale_step_and_seek_match_reference() {
     let spec = LoopSpec::rotation(0.9);
     let t = LoopTrack::new(spec, 0.0);
     let mut clock = crate::Clock::manual(120.0);
-    for _ in 0..17 { clock.step(); }
+    for _ in 0..17 {
+        clock.step();
+    }
     let first = t.sample(clock.now(), false);
     clock.pause(0.0);
-    for _ in 0..40 { clock.step(); }
+    for _ in 0..40 {
+        clock.step();
+    }
     assert_eq!(t.sample(clock.now(), false), first);
     clock.resume(0.0);
     clock.set_scale(0.25, 0.0);

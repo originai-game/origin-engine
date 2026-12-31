@@ -8,11 +8,12 @@
 
 use taffy::geometry::{Line, Point, Rect, Size};
 use taffy::style::{
-    AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AlignmentSafety, BlockContainerStyle,
-    BlockItemStyle, BoxGenerationMode, BoxSizing, CompactLength, Contain, CoreStyle, Dimension, Direction, Display,
-    FlexDirection, FlexWrap, FlexboxContainerStyle, FlexboxItemStyle, GridAutoFlow, GridContainerStyle, GridItemStyle,
-    GridPlacement, JustifyContent, LengthPercentage, LengthPercentageAuto, OofItemStyle, Overflow, Position, Style,
-    TextAlign,
+    AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AlignmentSafety,
+    BlockContainerStyle, BlockItemStyle, BoxGenerationMode, BoxSizing, CompactLength, Contain,
+    CoreStyle, Dimension, Direction, Display, FlexDirection, FlexWrap, FlexboxContainerStyle,
+    FlexboxItemStyle, GridAutoFlow, GridContainerStyle, GridItemStyle, GridPlacement,
+    JustifyContent, LengthPercentage, LengthPercentageAuto, OofItemStyle, Overflow, Position,
+    Style, TextAlign,
 };
 use taffy::style_helpers::{TaffyAuto, TaffyZero, fr, line, span};
 
@@ -147,8 +148,16 @@ fn has_cold_fields(s: &Style) -> bool {
         || s.item_is_replaced
         || s.item_is_compressible_replaced
         || s.grid_auto_flow != GridAutoFlow::Row
-        || s.grid_row != Line { start: GridPlacement::Auto, end: GridPlacement::Auto }
-        || s.grid_column != Line { start: GridPlacement::Auto, end: GridPlacement::Auto }
+        || s.grid_row
+            != Line {
+                start: GridPlacement::Auto,
+                end: GridPlacement::Auto,
+            }
+        || s.grid_column
+            != Line {
+                start: GridPlacement::Auto,
+                end: GridPlacement::Auto,
+            }
         || !s.grid_template_rows.is_empty()
         || !s.grid_template_columns.is_empty()
         || !s.grid_auto_rows.is_empty()
@@ -333,7 +342,10 @@ const fn decode_dir(b: u8) -> FlexDirection {
 
 #[inline(always)]
 const fn pack_box_flags(dir: FlexDirection, wrap: FlexWrap, ox: Overflow, oy: Overflow) -> u8 {
-    encode_dir(dir) | (encode_wrap(wrap) << 2) | (encode_overflow(ox) << 4) | (encode_overflow(oy) << 6)
+    encode_dir(dir)
+        | (encode_wrap(wrap) << 2)
+        | (encode_overflow(ox) << 4)
+        | (encode_overflow(oy) << 6)
 }
 
 /// Compact representation of `taffy::Style` (64 bytes inline — one cache line).

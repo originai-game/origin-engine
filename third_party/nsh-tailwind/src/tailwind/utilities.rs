@@ -1313,7 +1313,11 @@ fn sets(key: StyleKey, s: &str) -> Decl {
 
 /// A family's name without its quotes; a list of them as it is written, whose quotes the text's layout reads.
 fn family_list(s: &str) -> &str {
-    if s.contains(',') { s } else { s.trim_matches(['"', '\'']) }
+    if s.contains(',') {
+        s
+    } else {
+        s.trim_matches(['"', '\''])
+    }
 }
 
 /// An arbitrary value (`[…]`), parsed once when the class compiles: a

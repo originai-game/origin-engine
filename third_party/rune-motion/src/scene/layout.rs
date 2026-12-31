@@ -13,13 +13,22 @@ impl D {
         D { x, v: 0.0 }
     }
     pub(super) fn add(self, o: D) -> D {
-        D { x: self.x + o.x, v: self.v + o.v }
+        D {
+            x: self.x + o.x,
+            v: self.v + o.v,
+        }
     }
     pub(super) fn sub(self, o: D) -> D {
-        D { x: self.x - o.x, v: self.v - o.v }
+        D {
+            x: self.x - o.x,
+            v: self.v - o.v,
+        }
     }
     pub(super) fn mul(self, o: D) -> D {
-        D { x: self.x * o.x, v: self.v * o.x + self.x * o.v }
+        D {
+            x: self.x * o.x,
+            v: self.v * o.x + self.x * o.v,
+        }
     }
 }
 
@@ -33,10 +42,19 @@ impl Scene {
 
     /// [`set_frame`](Self::set_frame) for a node drawn `drawn[0]` away from its scene rect,
     /// moving `drawn[1]` faster: a screen path starts there, at that speed.
-    pub(super) fn set_frame_drawn(&mut self, id: NodeId, frame: Rect, anim: LayoutAnim, drawn: [Vec2; 2]) {
+    pub(super) fn set_frame_drawn(
+        &mut self,
+        id: NodeId,
+        frame: Rect,
+        anim: LayoutAnim,
+        drawn: [Vec2; 2],
+    ) {
         let Some(i) = self.slot(id) else { return };
         let old = self.nodes[i].frame;
-        if old == frame && self.nodes[i].path.is_none() && self.nodes[i].tracks[prop::FRAME.id.0 as usize].is_none() {
+        if old == frame
+            && self.nodes[i].path.is_none()
+            && self.nodes[i].tracks[prop::FRAME.id.0 as usize].is_none()
+        {
             return;
         }
         if frame.w != old.w {
@@ -96,18 +114,29 @@ impl Scene {
             let t = self.nodes[i].tracks[prop::FRAME.id.0 as usize].unwrap();
             // Give the lanes their velocity, then retarget per axis.
             let tid = t.index_usize();
-            self.store.animate_raw(tid, &local.edges(), Anim::new(Curve::Spring(Spring::SMOOTH)), Some(&lv));
+            self.store.animate_raw(
+                tid,
+                &local.edges(),
+                Anim::new(Curve::Spring(Spring::SMOOTH)),
+                Some(&lv),
+            );
         } else if self.nodes[i].tracks[prop::FRAME.id.0 as usize].is_none() {
             self.track_set(i, prop::FRAME, old);
         }
         self.nodes[i].frame = frame;
-        let t = self.nodes[i].tracks[prop::FRAME.id.0 as usize].unwrap().index_usize();
+        let t = self.nodes[i].tracks[prop::FRAME.id.0 as usize]
+            .unwrap()
+            .index_usize();
         let mut cur = self.store.lane_targets_4(t);
         let e = frame.edges();
         if let Some((lead, trail)) = anim.lead {
             for axis in 0..2 {
                 let (a, b) = (axis, axis + 2);
-                let (sa, sb) = if e[a] + e[b] > cur[a] + cur[b] { (trail, lead) } else { (lead, trail) };
+                let (sa, sb) = if e[a] + e[b] > cur[a] + cur[b] {
+                    (trail, lead)
+                } else {
+                    (lead, trail)
+                };
                 let mut tg = cur;
                 tg[a] = e[a];
                 self.store.animate_raw(t, &tg, sa, None);
@@ -119,7 +148,8 @@ impl Scene {
             }
         } else {
             // X edges on the X curve, Y edges on the Y curve; unchanged lanes are skipped.
-            self.store.animate_raw(t, &[e[0], cur[1], e[2], cur[3]], anim.x, None);
+            self.store
+                .animate_raw(t, &[e[0], cur[1], e[2], cur[3]], anim.x, None);
             self.store.animate_raw(t, &e, anim.y, None);
         }
         self.nodes[i].dirty = true;
@@ -151,11 +181,20 @@ impl Scene {
         let mut error = 0.0f32;
         for &slot in &self.order {
             let i = slot as usize;
-            let Some(p) = self.nodes[i].last else { continue };
-            if !self.nodes[i].alive { continue; }
+            let Some(p) = self.nodes[i].last else {
+                continue;
+            };
+            if !self.nodes[i].alive {
+                continue;
+            }
             let w = self.world_dual(i);
             let o = self.origin_dual(i);
-            let ideal = [o[0].x, o[1].x, o[0].x + w[2].x - w[0].x, o[1].x + w[3].x - w[1].x];
+            let ideal = [
+                o[0].x,
+                o[1].x,
+                o[0].x + w[2].x - w[0].x,
+                o[1].x + w[3].x - w[1].x,
+            ];
             for (shown, exact) in p.rect.edges().into_iter().zip(ideal) {
                 error = error.max((shown - exact).abs() * self.store.pixel_scale());
                 count += 1;
@@ -175,7 +214,9 @@ impl Scene {
 
     /// Overwrites `out` with the property's exact lanes, if its track has a sample.
     pub(super) fn lanes_dual(&self, i: usize, p: PropId, out: &mut [D]) {
-        let Some((x, v)) = self.nodes[i].tracks[p.0 as usize].and_then(|t| self.sample(t)) else { return };
+        let Some((x, v)) = self.nodes[i].tracks[p.0 as usize].and_then(|t| self.sample(t)) else {
+            return;
+        };
         for (k, o) in out.iter_mut().enumerate() {
             *o = D { x: x[k], v: v[k] };
         }
@@ -207,7 +248,11 @@ impl Scene {
         self.lanes_dual(i, prop::PRESENCE.id, &mut p);
         let n = &self.nodes[i];
         let (at0, at1) = n.presence.pair();
-        let fx = |k: usize| D::c(at0[k]).mul(D::c(1.0).sub(p[0])).add(D::c(at1[k]).mul(p[0]));
+        let fx = |k: usize| {
+            D::c(at0[k])
+                .mul(D::c(1.0).sub(p[0]))
+                .add(D::c(at1[k]).mul(p[0]))
+        };
         let size = [w[2].sub(w[0]), w[3].sub(w[1])];
         let reduced = self.store.reduced_motion();
         core::array::from_fn(|a| {

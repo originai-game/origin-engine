@@ -4,7 +4,9 @@ use crate::INVALID_INDEX;
 
 use std::io::{Read, Write};
 
-use super::{decode_v_byte, encode_v_byte, read_byte, write_byte, DecodeError, IndexEncodingVersion};
+use super::{
+    decode_v_byte, encode_v_byte, read_byte, write_byte, DecodeError, IndexEncodingVersion,
+};
 
 const INDEX_HEADER: u8 = 0xe0;
 
@@ -123,7 +125,11 @@ where
 /// # Arguments
 ///
 /// * `buffer`: must contain enough space for the encoded index buffer (use [encode_index_buffer_bound] to compute worst case size)
-pub fn encode_index_buffer(mut buffer: &mut [u8], indices: &[u32], version: IndexEncodingVersion) -> Option<usize> {
+pub fn encode_index_buffer(
+    mut buffer: &mut [u8],
+    indices: &[u32],
+    version: IndexEncodingVersion,
+) -> Option<usize> {
     assert!(indices.len() % 3 == 0);
 
     let buffer_len = buffer.len();
@@ -405,7 +411,12 @@ where
         let (code, data) = buffer[1..].split_at(destination.len() / 3);
         let data_safe_end = data.len() - 16;
         let codeaux_table = &data[data_safe_end..];
-        (code, std::io::Cursor::new(data), codeaux_table, data_safe_end)
+        (
+            code,
+            std::io::Cursor::new(data),
+            codeaux_table,
+            data_safe_end,
+        )
     };
 
     for dst in destination.chunks_exact_mut(3) {
@@ -597,16 +608,16 @@ mod test {
     const INDEX_BUFFER: [u32; 12] = [0, 1, 2, 2, 1, 3, 4, 6, 5, 7, 8, 9];
 
     const INDEX_DATA_V0: [u8; 27] = [
-        0xe0, 0xf0, 0x10, 0xfe, 0xff, 0xf0, 0x0c, 0xff, 0x02, 0x02, 0x02, 0x00, 0x76, 0x87, 0x56, 0x67, 0x78, 0xa9,
-        0x86, 0x65, 0x89, 0x68, 0x98, 0x01, 0x69, 0x00, 0x00,
+        0xe0, 0xf0, 0x10, 0xfe, 0xff, 0xf0, 0x0c, 0xff, 0x02, 0x02, 0x02, 0x00, 0x76, 0x87, 0x56,
+        0x67, 0x78, 0xa9, 0x86, 0x65, 0x89, 0x68, 0x98, 0x01, 0x69, 0x00, 0x00,
     ];
 
     // note: this exercises two features of v1 format, restarts (0 1 2) and last
     const INDEX_BUFFER_TRICKY: [u32; 15] = [0, 1, 2, 2, 1, 3, 0, 1, 2, 2, 1, 5, 2, 1, 4];
 
     const INDEX_DATA_V1: [u8; 24] = [
-        0xe1, 0xf0, 0x10, 0xfe, 0x1f, 0x3d, 0x00, 0x0a, 0x00, 0x76, 0x87, 0x56, 0x67, 0x78, 0xa9, 0x86, 0x65, 0x89,
-        0x68, 0x98, 0x01, 0x69, 0x00, 0x00,
+        0xe1, 0xf0, 0x10, 0xfe, 0x1f, 0x3d, 0x00, 0x0a, 0x00, 0x76, 0x87, 0x56, 0x67, 0x78, 0xa9,
+        0x86, 0x65, 0x89, 0x68, 0x98, 0x01, 0x69, 0x00, 0x00,
     ];
 
     #[test]
@@ -641,7 +652,10 @@ mod test {
         let mut decoded = [U16::default(); INDEX_BUFFER.len()];
         assert!(decode_index_buffer(&mut decoded, &buffer).is_ok());
 
-        assert!(decoded.iter().enumerate().all(|(i, v)| v.0 as u32 == INDEX_BUFFER[i]));
+        assert!(decoded
+            .iter()
+            .enumerate()
+            .all(|(i, v)| v.0 as u32 == INDEX_BUFFER[i]));
     }
 
     #[test]
@@ -650,7 +664,11 @@ mod test {
 
         // check that encode is memory-safe
         for i in 0..=buffer.len() {
-            let result = encode_index_buffer(&mut buffer[0..i], &INDEX_BUFFER, IndexEncodingVersion::default());
+            let result = encode_index_buffer(
+                &mut buffer[0..i],
+                &INDEX_BUFFER,
+                IndexEncodingVersion::default(),
+            );
 
             if i == buffer.len() {
                 assert_eq!(result, Some(buffer.len()));
@@ -663,7 +681,9 @@ mod test {
     fn encode_test_index() -> Vec<u8> {
         let mut buffer = vec![0; encode_index_buffer_bound(INDEX_BUFFER.len(), 10)];
 
-        let written = encode_index_buffer(&mut buffer, &INDEX_BUFFER, IndexEncodingVersion::default()).unwrap();
+        let written =
+            encode_index_buffer(&mut buffer, &INDEX_BUFFER, IndexEncodingVersion::default())
+                .unwrap();
         buffer.resize_with(written, Default::default);
 
         buffer
@@ -728,7 +748,12 @@ mod test {
             Default::default,
         );
 
-        let written = encode_index_buffer(&mut buffer, &INDEX_BUFFER_TRICKY, IndexEncodingVersion::default()).unwrap();
+        let written = encode_index_buffer(
+            &mut buffer,
+            &INDEX_BUFFER_TRICKY,
+            IndexEncodingVersion::default(),
+        )
+        .unwrap();
         buffer.resize_with(written, Default::default);
 
         let mut decoded: [u32; INDEX_BUFFER_TRICKY.len()] = Default::default();
@@ -741,7 +766,8 @@ mod test {
         let mut buffer = Vec::new();
         buffer.resize_with(encode_index_buffer_bound(0, 0), Default::default);
 
-        let written = encode_index_buffer(&mut buffer, &[], IndexEncodingVersion::default()).unwrap();
+        let written =
+            encode_index_buffer(&mut buffer, &[], IndexEncodingVersion::default()).unwrap();
         buffer.resize_with(written, Default::default);
 
         assert!(decode_index_buffer::<u32>(&mut [], &buffer).is_ok());

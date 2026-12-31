@@ -11,7 +11,10 @@ pub(crate) struct Carry<T> {
 
 impl<T> Carry<T> {
     pub(crate) const fn new() -> Self {
-        Carry { items: Vec::new(), reported: 0 }
+        Carry {
+            items: Vec::new(),
+            reported: 0,
+        }
     }
 
     pub(crate) fn reserve(&mut self, n: usize) {
@@ -54,7 +57,11 @@ mod tests {
         c.push(3);
         assert_eq!(c.as_slice(), [1, 2, 3], "readable until the next frame");
         c.begin();
-        assert_eq!(c.as_slice(), [3], "pushed between frames: the next one reports it");
+        assert_eq!(
+            c.as_slice(),
+            [3],
+            "pushed between frames: the next one reports it"
+        );
         c.end();
         c.begin();
         c.end();

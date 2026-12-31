@@ -3,18 +3,19 @@
 #![forbid(unsafe_code)]
 
 use taffy::compute::{
-    compute_block_layout, compute_cached_layout, compute_flexbox_layout, compute_grid_layout, compute_hidden_layout,
-    compute_oof_layout,
+    compute_block_layout, compute_cached_layout, compute_flexbox_layout, compute_grid_layout,
+    compute_hidden_layout, compute_oof_layout,
 };
 use taffy::geometry::{Point, Rect, Size};
 use taffy::style::{
-    AlignSelf, BoxGenerationMode, BoxSizing, Contain, CoreStyle, Dimension, Direction, Display, ExpandedDimension,
-    ExpandedLengthPercentageAuto, FlexboxItemStyle, LengthPercentage, LengthPercentageAuto, Overflow, Position, Style,
+    AlignSelf, BoxGenerationMode, BoxSizing, Contain, CoreStyle, Dimension, Direction, Display,
+    ExpandedDimension, ExpandedLengthPercentageAuto, FlexboxItemStyle, LengthPercentage,
+    LengthPercentageAuto, Overflow, Position, Style,
 };
 use taffy::tree::{
-    DetailedLayoutInfo, Layout, LayoutBlockContainer, LayoutContainingBlock, LayoutFlexboxContainer,
-    LayoutGridContainer, LayoutInput, LayoutOutput, LayoutPartialTree, NodeId, RunMode, TraversePartialTree,
-    TraverseTree,
+    DetailedLayoutInfo, Layout, LayoutBlockContainer, LayoutContainingBlock,
+    LayoutFlexboxContainer, LayoutGridContainer, LayoutInput, LayoutOutput, LayoutPartialTree,
+    NodeId, RunMode, TraversePartialTree, TraverseTree,
 };
 use taffy::{BlockContext, CacheTree, DetailedGridInfo};
 
@@ -48,27 +49,49 @@ pub(crate) struct FlexChildStyle<'a> {
 impl CoreStyle for FlexChildStyle<'_> {
     type CustomIdent = <CompactStyle as CoreStyle>::CustomIdent;
     #[inline(always)]
-    fn box_generation_mode(&self) -> BoxGenerationMode { self.style.box_generation_mode() }
+    fn box_generation_mode(&self) -> BoxGenerationMode {
+        self.style.box_generation_mode()
+    }
     #[inline(always)]
-    fn is_block(&self) -> bool { self.style.is_block() }
+    fn is_block(&self) -> bool {
+        self.style.is_block()
+    }
     #[inline(always)]
-    fn is_compressible_replaced(&self) -> bool { self.style.is_compressible_replaced() }
+    fn is_compressible_replaced(&self) -> bool {
+        self.style.is_compressible_replaced()
+    }
     #[inline(always)]
-    fn is_replaced(&self) -> bool { self.style.is_replaced() }
+    fn is_replaced(&self) -> bool {
+        self.style.is_replaced()
+    }
     #[inline(always)]
-    fn box_sizing(&self) -> BoxSizing { self.style.box_sizing() }
+    fn box_sizing(&self) -> BoxSizing {
+        self.style.box_sizing()
+    }
     #[inline(always)]
-    fn direction(&self) -> Direction { self.style.direction() }
+    fn direction(&self) -> Direction {
+        self.style.direction()
+    }
     #[inline(always)]
-    fn order(&self) -> i32 { self.style.order() }
+    fn order(&self) -> i32 {
+        self.style.order()
+    }
     #[inline(always)]
-    fn overflow(&self) -> Point<Overflow> { self.style.overflow() }
+    fn overflow(&self) -> Point<Overflow> {
+        self.style.overflow()
+    }
     #[inline(always)]
-    fn scrollbar_width(&self) -> f32 { self.style.scrollbar_width() }
+    fn scrollbar_width(&self) -> f32 {
+        self.style.scrollbar_width()
+    }
     #[inline(always)]
-    fn position(&self) -> Position { self.style.position() }
+    fn position(&self) -> Position {
+        self.style.position()
+    }
     #[inline(always)]
-    fn inset(&self) -> Rect<LengthPercentageAuto> { self.style.inset() }
+    fn inset(&self) -> Rect<LengthPercentageAuto> {
+        self.style.inset()
+    }
     #[inline(always)]
     fn size(&self) -> Size<Dimension> {
         let mut s = self.style.size();
@@ -94,15 +117,25 @@ impl CoreStyle for FlexChildStyle<'_> {
         s
     }
     #[inline(always)]
-    fn aspect_ratio(&self) -> Option<f32> { self.style.aspect_ratio() }
+    fn aspect_ratio(&self) -> Option<f32> {
+        self.style.aspect_ratio()
+    }
     #[inline(always)]
-    fn margin(&self) -> Rect<LengthPercentageAuto> { self.style.margin() }
+    fn margin(&self) -> Rect<LengthPercentageAuto> {
+        self.style.margin()
+    }
     #[inline(always)]
-    fn padding(&self) -> Rect<LengthPercentage> { self.style.padding() }
+    fn padding(&self) -> Rect<LengthPercentage> {
+        self.style.padding()
+    }
     #[inline(always)]
-    fn border(&self) -> Rect<LengthPercentage> { self.style.border() }
+    fn border(&self) -> Rect<LengthPercentage> {
+        self.style.border()
+    }
     #[inline(always)]
-    fn contain(&self) -> Contain { self.style.contain() }
+    fn contain(&self) -> Contain {
+        self.style.contain()
+    }
 }
 
 impl FlexboxItemStyle for FlexChildStyle<'_> {
@@ -112,11 +145,17 @@ impl FlexboxItemStyle for FlexChildStyle<'_> {
         if self.round_height { round_dim(b) } else { b }
     }
     #[inline(always)]
-    fn flex_grow(&self) -> f32 { self.style.flex_grow() }
+    fn flex_grow(&self) -> f32 {
+        self.style.flex_grow()
+    }
     #[inline(always)]
-    fn flex_shrink(&self) -> f32 { self.style.flex_shrink() }
+    fn flex_shrink(&self) -> f32 {
+        self.style.flex_shrink()
+    }
     #[inline(always)]
-    fn align_self(&self) -> Option<AlignSelf> { self.style.align_self() }
+    fn align_self(&self) -> Option<AlignSelf> {
+        self.style.align_self()
+    }
 }
 
 pub(crate) struct LayoutStoreView<'s, F>
@@ -160,15 +199,20 @@ where
         let mut out = compute_cached_layout(self, node_id, inputs, |view, node_id, inputs| {
             let idx = u64::from(node_id) as usize;
             let s = &view.store.slots[idx];
-            let (display_mode, has_children, whole_col) =
-                (s.style.display(), s.child_len() != 0, s.style.whole_rows_column());
+            let (display_mode, has_children, whole_col) = (
+                s.style.display(),
+                s.child_len() != 0,
+                s.style.whole_rows_column(),
+            );
 
             match (display_mode, has_children) {
                 (Display::None, _) => compute_hidden_layout(view, node_id),
                 (Display::Block | Display::FlowRoot | Display::Flex | Display::Grid, true) => {
                     crate::stack::maybe_grow(|| {
                         let mut output = match display_mode {
-                            Display::Block => compute_block_layout(view, node_id, inputs, block_ctx),
+                            Display::Block => {
+                                compute_block_layout(view, node_id, inputs, block_ctx)
+                            }
                             Display::FlowRoot => compute_block_layout(view, node_id, inputs, None),
                             Display::Flex => {
                                 view.in_whole_rows_col = whole_col;
@@ -193,7 +237,13 @@ where
             }
         });
         self.in_whole_rows_col = round_for_parent;
-        if round_for_parent && (inputs.run_mode == RunMode::ComputeSize || inputs.known_dimensions.height.is_none_or(|h| h == h.floor())) {
+        if round_for_parent
+            && (inputs.run_mode == RunMode::ComputeSize
+                || inputs
+                    .known_dimensions
+                    .height
+                    .is_none_or(|h| h == h.floor()))
+        {
             out.size.height = (out.size.height + 0.5).floor();
         }
         out
@@ -290,7 +340,10 @@ where
 
     #[inline(always)]
     fn get_detailed_layout_info(&self, node_id: NodeId) -> &DetailedLayoutInfo {
-        self.slot(node_id).grid_info.as_deref().unwrap_or(&NONE_DETAIL)
+        self.slot(node_id)
+            .grid_info
+            .as_deref()
+            .unwrap_or(&NONE_DETAIL)
     }
 }
 
@@ -369,8 +422,13 @@ where
     #[inline(always)]
     fn get_flexbox_child_style(&self, child_node_id: NodeId) -> Self::FlexboxItemStyle<'_> {
         let style = &self.slot(child_node_id).style;
-        let round_height = self.in_whole_rows_col && !style.position().is_out_of_flow() && style.display() != Display::None;
-        FlexChildStyle { style, round_height }
+        let round_height = self.in_whole_rows_col
+            && !style.position().is_out_of_flow()
+            && style.display() != Display::None;
+        FlexChildStyle {
+            style,
+            round_height,
+        }
     }
 }
 
@@ -399,6 +457,8 @@ where
 
     #[inline(always)]
     fn set_detailed_grid_info(&mut self, node_id: NodeId, detailed_grid_info: DetailedGridInfo) {
-        self.slot_mut(node_id).grid_info = Some(Box::new(DetailedLayoutInfo::Grid(Box::new(detailed_grid_info))));
+        self.slot_mut(node_id).grid_info = Some(Box::new(DetailedLayoutInfo::Grid(Box::new(
+            detailed_grid_info,
+        ))));
     }
 }

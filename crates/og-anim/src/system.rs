@@ -2066,15 +2066,14 @@ fn grip(
             continue;
         };
         let hand = rig.hands[side].as_ref().expect("found above");
-        let (mut key, mut places) = ((w.skeleton.asset, side, Vec::new()), Vec::new());
-        for (surface, place) in env.held(ctx, *e)? {
-            let (cells, place) = settled(&place, hand.radius / 8.);
-            key.2.push((surface, cells));
-            places.push(place);
-        }
-        if places.is_empty() {
+        let (drawn, step) = (env.held(ctx, *e)?, hand.radius / 8.);
+        if drawn.is_empty() {
             continue;
         }
+        let places = drawn
+            .iter()
+            .map(|(of, place)| (*of, settled(place, step).0));
+        let key = (w.skeleton.asset, side, places.collect::<Vec<_>>());
         let fingers = if let Some(known) = kept.known.get(&key) {
             known.clone()
         } else {
@@ -2084,18 +2083,18 @@ fn grip(
                 let at = rig.rest[hand.node as usize];
                 let at = Mat4::from_rotation_translation(at.rotation, at.translation);
                 let mut things = Vec::new();
-                for (&(of, _), place) in key.2.iter().zip(places) {
-                    let surface = match kept.surfaces.get(&of) {
+                for (of, place) in &drawn {
+                    let surface = match kept.surfaces.get(of) {
                         Some(s) => s.clone(),
                         // One still loading is asked for again.
-                        None => match env.surface(of) {
-                            Some(s) => (kept.surfaces.entry(of)).or_insert(Arc::new(s)).clone(),
+                        None => match env.surface(*of) {
+                            Some(s) => (kept.surfaces.entry(*of)).or_insert(Arc::new(s)).clone(),
                             None => break,
                         },
                     };
-                    things.push((surface, at * place));
+                    things.push((surface, at * settled(place, step).1));
                 }
-                if things.len() < key.2.len() {
+                if things.len() < drawn.len() {
                     continue;
                 }
                 let closed = hand.closed_on(asset, &rig.rest, &things);

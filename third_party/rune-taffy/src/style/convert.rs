@@ -152,8 +152,10 @@ impl CompactStyle {
         self.extra.as_ref().map_or(0, |s| {
             type Ident = <Style as CoreStyle>::CustomIdent;
             core::mem::size_of::<Style>()
-                + s.grid_template_rows.capacity() * core::mem::size_of::<taffy::GridTemplateComponent<Ident>>()
-                + s.grid_template_columns.capacity() * core::mem::size_of::<taffy::GridTemplateComponent<Ident>>()
+                + s.grid_template_rows.capacity()
+                    * core::mem::size_of::<taffy::GridTemplateComponent<Ident>>()
+                + s.grid_template_columns.capacity()
+                    * core::mem::size_of::<taffy::GridTemplateComponent<Ident>>()
         })
     }
 
@@ -169,10 +171,17 @@ impl CompactStyle {
         }
         self.display() == other.display
             && self.position() == other.position
-            && self.box_flags == pack_box_flags(other.flex_direction, other.flex_wrap, other.overflow.x, other.overflow.y)
+            && self.box_flags
+                == pack_box_flags(
+                    other.flex_direction,
+                    other.flex_wrap,
+                    other.overflow.x,
+                    other.overflow.y,
+                )
             && self.align_items_u8 == pack_align_items(other.align_items)
             && self.align_self_u8 == pack_align_self(other.align_self)
-            && (self.justify_content_u8 & !JUSTIFY_WHOLE_ROWS) == pack_align_content(other.justify_content)
+            && (self.justify_content_u8 & !JUSTIFY_WHOLE_ROWS)
+                == pack_align_content(other.justify_content)
             && self.align_content_u8 == pack_align_content(other.align_content)
             && FlexboxItemStyle::flex_grow(self) == other.flex_grow
             && FlexboxItemStyle::flex_shrink(self) == other.flex_shrink
@@ -248,8 +257,16 @@ impl CompactStyle {
         }
         match (&self.extra, &other.extra) {
             (Some(a), Some(b)) => a == b,
-            (Some(a), None) => (other.justify_content_u8 & !JUSTIFY_WHOLE_ROWS) == pack_align_content(a.justify_content) && other.eq_style_ignoring_whole(a),
-            (None, Some(b)) => (self.justify_content_u8 & !JUSTIFY_WHOLE_ROWS) == pack_align_content(b.justify_content) && self.eq_style_ignoring_whole(b),
+            (Some(a), None) => {
+                (other.justify_content_u8 & !JUSTIFY_WHOLE_ROWS)
+                    == pack_align_content(a.justify_content)
+                    && other.eq_style_ignoring_whole(a)
+            }
+            (None, Some(b)) => {
+                (self.justify_content_u8 & !JUSTIFY_WHOLE_ROWS)
+                    == pack_align_content(b.justify_content)
+                    && self.eq_style_ignoring_whole(b)
+            }
             (None, None) => unreachable!(),
         }
     }

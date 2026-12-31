@@ -101,8 +101,14 @@ where
 ///
 /// * `destination`: must contain enough space for the resulting remap table (`vertex_count` elements defined by `vertices`)
 /// * `indices`: can be `None` if the input is unindexed
-pub fn generate_vertex_remap(destination: &mut [u32], indices: Option<&[u32]>, vertices: &Stream) -> usize {
-    generate_vertex_remap_inner(destination, indices, vertices.len(), |index| vertices.get(index))
+pub fn generate_vertex_remap(
+    destination: &mut [u32],
+    indices: Option<&[u32]>,
+    vertices: &Stream,
+) -> usize {
+    generate_vertex_remap_inner(destination, indices, vertices.len(), |index| {
+        vertices.get(index)
+    })
 }
 
 struct StreamVertex<'a> {
@@ -142,7 +148,11 @@ impl<'a> std::hash::Hash for StreamVertex<'a> {
 ///
 /// * `destination`: must contain enough space for the resulting remap table (`vertex_count` elements defined by `streams`)
 /// * `indices`: can be `None` if the input is unindexed
-pub fn generate_vertex_remap_multi(destination: &mut [u32], indices: Option<&[u32]>, streams: &[Stream]) -> usize {
+pub fn generate_vertex_remap_multi(
+    destination: &mut [u32],
+    indices: Option<&[u32]>,
+    streams: &[Stream],
+) -> usize {
     let vertex_count = streams[0].len();
     assert!(&streams[1..].iter().all(|s| s.len() == vertex_count));
 
@@ -223,7 +233,9 @@ fn generate_shadow_index_buffer_inner<Vertex, Lookup>(
 ///
 /// * `destination`: must contain enough space for the resulting index buffer (`indices.len()` elements)
 pub fn generate_shadow_index_buffer(destination: &mut [u32], indices: &[u32], vertices: &Stream) {
-    generate_shadow_index_buffer_inner(destination, indices, vertices.len(), |index| vertices.get(index))
+    generate_shadow_index_buffer_inner(destination, indices, vertices.len(), |index| {
+        vertices.get(index)
+    })
 }
 
 /// Generates index buffer that can be used for more efficient rendering when only a subset of the vertex attributes is necessary.
@@ -236,7 +248,11 @@ pub fn generate_shadow_index_buffer(destination: &mut [u32], indices: &[u32], ve
 /// # Arguments
 ///
 /// * `destination`: must contain enough space for the resulting index buffer (`indices.len()` elements)
-pub fn generate_shadow_index_buffer_multi(destination: &mut [u32], indices: &[u32], streams: &[Stream]) {
+pub fn generate_shadow_index_buffer_multi(
+    destination: &mut [u32],
+    indices: &[u32],
+    streams: &[Stream],
+) {
     let vertex_count = streams[0].len();
     assert!(&streams[1..].iter().all(|s| s.len() == vertex_count));
 

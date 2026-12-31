@@ -1481,8 +1481,12 @@ fn themed(
 fn data_name(name: &str) -> bool {
     if let Some(pair) = name.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
         return pair.split_once('=').is_some_and(|(key, value)| {
-            data_name(key) && !key.starts_with('[') && !value.is_empty()
-                && !value.chars().any(|c| c.is_whitespace() || matches!(c, '[' | ']' | '='))
+            data_name(key)
+                && !key.starts_with('[')
+                && !value.is_empty()
+                && !value
+                    .chars()
+                    .any(|c| c.is_whitespace() || matches!(c, '[' | ']' | '='))
         });
     }
     !name.is_empty()

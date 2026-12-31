@@ -398,7 +398,7 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
         let Some(drawn) = &self.1 else {
             return Ok(out);
         };
-        let mut bytes = Vec::new();
+        let mut bytes = Vec::with_capacity(256);
         let mut next = vec![(held, glam::Mat4::IDENTITY)];
         while let Some((e, above)) = next.pop() {
             let own = ctx.try_get::<og_ecs::transform::Transform>(e)?;
