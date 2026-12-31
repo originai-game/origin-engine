@@ -10,8 +10,8 @@ pub(super) struct Texture {
     source: OnceLock<Result<TextureSource, String>>,
     reload: Option<Reload>,
     /// Its texels' hash, once they were let go of: set by the thread that
-    /// reads them ([`hash_later`]).
-    content: Option<Arc<OnceLock<u64>>>,
+    /// reads them ([`hash_later`]), to none where that failed.
+    content: Option<Arc<OnceLock<Option<u64>>>>,
     cpu_read: AtomicBool,
     pub size: (u32, u32),
     pub color_space: ColorSpace,
@@ -50,15 +50,18 @@ pub(crate) fn content_hash(source: &TextureSource) -> Option<u64> {
 /// Hashes texels nobody else holds on a thread of its own: to load them back
 /// for it takes the engine's thread milliseconds a texture.
 #[cfg(not(target_arch = "wasm32"))]
-fn hash_later(source: TextureSource) -> Option<Arc<OnceLock<u64>>> {
+fn hash_later(source: TextureSource) -> Option<Arc<OnceLock<Option<u64>>>> {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::sync::{LazyLock, Mutex, mpsc};
-    type Work = (TextureSource, Arc<OnceLock<u64>>);
+    type Work = (TextureSource, Arc<OnceLock<Option<u64>>>);
     static READER: LazyLock<Option<Mutex<mpsc::Sender<Work>>>> = LazyLock::new(|| {
         let (work, todo) = mpsc::channel::<Work>();
         let thread = std::thread::Builder::new().name("og-texels".into());
         let read = move || {
             for (source, hash) in todo {
-                let _ = hash.set(content_hash(&source).unwrap_or_default());
+                // (The engine's thread waits for every one.)
+                let read = AssertUnwindSafe(|| content_hash(&source));
+                let _ = hash.set(catch_unwind(read).ok().flatten());
             }
         };
         thread.spawn(read).ok().map(|_| Mutex::new(work))
@@ -305,7 +308,7 @@ impl RenderScene {
             return None;
         }
         let content = self.textures[handle.index()].content.as_ref()?;
-        Some(*content.wait())
+        *content.wait()
     }
 
     /// Clones a texture's cached CPU upload source without pinning it against
