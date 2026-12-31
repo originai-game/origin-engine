@@ -628,6 +628,50 @@ pub(crate) fn solids_of_geometry(
     Some((loaded.field.clone()?, loaded.solid()))
 }
 
+/// Gives each entity an og.Terrain is added to the og.Collider of its
+/// ground, unless it has one or the terrain has no collision. A component of
+/// its own, so what reads colliders (physics, queries, particles, loading)
+/// needs no word of terrains, and a game's og.Collider takes its place. None
+/// in 2D, where a height field is a line.
+pub(crate) fn make_solid(world: &mut World, engine_id: u32) -> og_core::Result<()> {
+    let invalid = |e: String| og_core::Error::new(og_core::ErrorKind::Invalid, e);
+    world.add_hook(
+        og_ecs::HookDesc {
+            name: "og.terrain.solid".into(),
+            component: "og.Terrain".into(),
+            on: og_ecs::HookEvent::Add,
+            reads: vec!["og.Terrain".into()],
+            writes: vec!["og.Collider".into()],
+        },
+        move |ctx, e| {
+            let eng = engine(engine_id).map_err(invalid)?;
+            if eng.state.borrow().profile == og_physics::PROFILE_2D
+                || ctx.try_get::<og_physics::Collider>(e)?.is_some()
+            {
+                return Ok(());
+            }
+            let bytes = ctx.get_bytes(e, ctx.id_by_name("og.Terrain")?)?;
+            let layout = eng.state.borrow().layouts.get("og.Terrain").cloned();
+            let placed = layout
+                .ok_or_else(|| "og.Terrain has no layout".to_string())
+                .and_then(|l| l.read::<record::Terrain>(&bytes))
+                .map_err(invalid)?;
+            let rs = eng.render.borrow();
+            let ground = crate::world::assets::index_of(placed.data as f64)
+                .filter(|&i| rs.terrain.loaded.get(i).is_some_and(|t| t.collision));
+            let Some(i) = ground else { return Ok(()) };
+            ctx.insert(
+                e,
+                og_physics::Collider {
+                    shape: og_physics::SHAPE_HEIGHTFIELD,
+                    mesh: GEOMETRY_BASE + i as u64,
+                    ..Default::default()
+                },
+            )
+        },
+    )
+}
+
 /// Registers a terrain's height field with physics and remembers it, so
 /// a hot reload's new physics gets it too.
 /// A field already registered keeps its stamps.

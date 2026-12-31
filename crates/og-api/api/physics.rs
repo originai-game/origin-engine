@@ -150,7 +150,7 @@ pub enum ColliderShape {
     convex,
     /// The triangles of `mesh` (for static and kinematic bodies); in 2D the outline of their xy (the edges no two triangles share) as a hollow polyline, which stops what comes from outside.
     trimesh,
-    /// The height field registered as `mesh`, centred on the entity (3D grid or 2D profile; a terrain: og.terrain.load's TerrainInfo.geometry).
+    /// The height field registered as `mesh`, centred on the entity (3D grid or 2D profile). An og.Terrain brings its own; write one for another friction, layers or mask, `mesh` its TerrainInfo.geometry.
     heightfield,
     /// A rhombus whose diagonals are size.x (along x) and size.y (along y), an isometric tile's diamond; in 3D a prism size.z deep (both profiles).
     diamond,

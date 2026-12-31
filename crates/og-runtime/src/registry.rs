@@ -488,10 +488,14 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: "og.CoverModel",
         enable: |_, _| Ok(()),
     },
-    // The terrain component, read by extraction (and describe) and og.physics.env (seabed).
+    // The terrain component, read by extraction (and describe) and og.physics.env (seabed);
+    // one placed is solid.
     Lazy {
         name: "og.Terrain",
-        enable: |w, _| crate::bind::physics_ext::enable_env(w, "og.Terrain"),
+        enable: |w, m| {
+            crate::bind::physics_ext::enable_env(w, "og.Terrain")?;
+            terrain::make_solid(w, m.id)
+        },
     },
     // T3: terrain stamps, read by extraction alone: a world without one
     // keeps its type table and hash.
