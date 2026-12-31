@@ -423,7 +423,7 @@ impl Renderer {
                     previous_jitter.x,
                     previous_jitter.y,
                     depth_valid as u32 as f32,
-                    0.0,
+                    self.capturing as u32 as f32,
                 ],
                 device_to_view: [ip.z_axis.z, ip.z_axis.w, ip.w_axis.z, ip.w_axis.w],
             };

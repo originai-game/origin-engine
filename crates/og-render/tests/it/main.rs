@@ -7,6 +7,8 @@ use og_render::wgpu as gpu_wgpu;
 #[path = "../../../../tests/gpu.rs"]
 mod gpu_tests;
 
+#[path = "../capture.rs"]
+mod capture;
 #[path = "../cookies.rs"]
 mod cookies;
 #[path = "../diffusion.rs"]

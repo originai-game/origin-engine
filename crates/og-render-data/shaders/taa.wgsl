@@ -285,7 +285,7 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   var own_motion = false;
   var own_motion_at = at;
   if (taa.still.y > 0.5 && prepass_matches_hw(at, center_depth)) {
-    let v = textureLoad(velocity_tex, at, 0).zw;
+    let v = surface_motion(at);
     own_motion = any(abs(v - motion) * out_size > vec2<f32>(0.5));
     motion = v;
   }
@@ -302,7 +302,7 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
     var fg_motion = foreground.xy;
     var fg_own = false;
     if (taa.still.y > 0.5 && prepass_matches_hw(motion_at, closest_depth)) {
-      let v = textureLoad(velocity_tex, motion_at, 0).zw;
+      let v = surface_motion(motion_at);
       fg_own = any(abs(v - fg_motion) * out_size > vec2<f32>(0.5));
       fg_motion = v;
     }
@@ -324,7 +324,8 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   // Faster motion already checks each history tap in surface_history.
   if (leaf_edge && depth_valid) {
     previous_sample = sample_uv - motion;
-    expected = textureLoad(motion_depth, motion_at, 0).r;
+    expected = closest_depth;
+    if (taa.previous_jitter.w < 0.5) { expected = textureLoad(motion_depth, motion_at, 0).r; }
     if (expected < 0.0) { return fallback; }
     check_visibility = !own_motion;
   }
@@ -439,6 +440,16 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   return mix(fallback, blended, history_weight);
 }
 
+// How far the surface the prepass drew at scene pixel `q` moved since the
+// history's frame (uv). A capture draws one scene over and over, so its
+// history shows every surface where it is now, while its prepass moves
+// them from the tick before, for the motion blur: followed, each frame
+// would read the history that far off again.
+fn surface_motion(q: vec2<i32>) -> vec2<f32> {
+  if (taa.previous_jitter.w > 0.5) { return vec2<f32>(0.0); }
+  return textureLoad(velocity_tex, q, 0).zw;
+}
+
 // Whether the prepass surface at `q` matches the final hardware depth `hw_d`
 // (rejecting the prepass's velocity under a surface it does not hold: a blended one in front).
 fn prepass_matches_hw(q: vec2<i32>, hw_d: f32) -> bool {
@@ -482,7 +493,7 @@ const MOVING_TILE: i32 = 8;
 fn own_reach(q: vec2<i32>, size: vec2<i32>, out_size: vec2<f32>) -> f32 {
   let hw_d = textureSampleLevel(depth, depth_sampler, (vec2<f32>(q) + 0.5) / vec2<f32>(size), 0.0).r;
   if (!prepass_matches_hw(q, hw_d)) { return 0.0; }
-  let own = textureLoad(velocity_tex, q, 0).zw - camera_reprojection(q, size, hw_d).xy;
+  let own = surface_motion(q) - camera_reprojection(q, size, hw_d).xy;
   if (!any(abs(own) * out_size > vec2<f32>(0.5))) { return 0.0; }
   return 2.0 + 8.0 * length(own * vec2<f32>(size));
 }
@@ -581,7 +592,7 @@ fn fs_resolve_depth(in: VsOut) -> @location(0) vec4<f32> {
       hi = max(hi, inv);
     }
   }
-  let prev_uv = in.pos.xy / out_size - textureLoad(velocity_tex, at, 0).zw;
+  let prev_uv = in.pos.xy / out_size - surface_motion(at);
   let inv_cur = 1.0 / max(cur.r, 1e-6);
   if (any(prev_uv < vec2<f32>(0.0)) || any(prev_uv >= vec2<f32>(1.0))) {
     return vec4<f32>(cur.rg, 0.0, 1.0);

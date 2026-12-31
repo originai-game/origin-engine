@@ -383,7 +383,10 @@ pub(crate) struct TaaUniform {
     /// z: 1 under TAAU (the scene drawn smaller or larger than the output
     /// and resolved up to it here). w: SMAA area layer (0 for 1x, 1/2 for T2x).
     pub upscale: [f32; 4],
-    /// xy: the previous frame's scene jitter, for its depth texture.
+    /// xy: the previous frame's scene jitter, for its depth texture. z: 1
+    /// when that texture is valid. w: 1 in a capture, whose history is of
+    /// the very scene drawn: nothing moved since, whatever the prepass's
+    /// velocity (the motion blur's) says.
     pub previous_jitter: [f32; 4],
     /// Inverse projection rows 2 and 3 to convert hardware depth to positive view metres.
     pub device_to_view: [f32; 4],
