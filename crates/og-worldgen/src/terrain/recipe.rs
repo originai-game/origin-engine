@@ -669,19 +669,32 @@ impl Stage for WaterStage {
             min_length,
             lake_depth,
             lake_area,
-        } = self.water;
+            falls,
+        } = &self.water;
         float(
             h,
             &[
-                source, width, max_width, depth, max_depth, bank, freeboard, roughness, min_length,
-                lake_depth, lake_area,
+                *source,
+                *width,
+                *max_width,
+                *depth,
+                *max_depth,
+                *bank,
+                *freeboard,
+                *roughness,
+                *min_length,
+                *lake_depth,
+                *lake_area,
             ],
         );
+        for f in falls {
+            float(h, &[f.at[0], f.at[1], f.width]);
+        }
     }
     fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
         let v = &i[0].f32()?.data;
         let (cols, rows) = (cx.region.columns(), cx.region.rows());
-        let made = water::water(v, cols, rows, cell(cx), self.sea, &self.water);
+        let made = water::water(v, cols, rows, cell(cx), self.sea, &self.water)?;
         let mut rivers = Vec::new();
         for (k, reach) in made.waters.rivers.iter().enumerate() {
             for p in &reach.stations {

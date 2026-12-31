@@ -4,6 +4,7 @@
 //! world frame and after erosion), and erosion keeps its books
 //! (reproduction 8).
 
+mod falls;
 mod grid;
 
 mod place;

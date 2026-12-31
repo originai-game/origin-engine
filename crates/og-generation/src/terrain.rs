@@ -50,7 +50,7 @@ pub fn terrain_recipe(
     heights: Option<Vec<f32>>,
     preserve: Option<Vec<f32>>,
 ) -> Result<og_worldgen::terrain::Recipe, String> {
-    use og_worldgen::terrain::{Channel, Mask, NoiseSource, Recipe, Source, Step, Water};
+    use og_worldgen::terrain::{Channel, Mask, NoiseSource, Recipe, Source, Step};
     let source = match (&d.noise, heights) {
         (Some(n), None) => Source::Noise(NoiseSource {
             height: [n.min_height, n.max_height],
@@ -96,19 +96,7 @@ pub fn terrain_recipe(
                 run: t.run,
             },
             wire::TerrainStage::Shore(s) => Step::Shore { width: s.width },
-            wire::TerrainStage::Water(w) => Step::Water(Water {
-                source: w.source,
-                width: w.width,
-                max_width: w.max_width,
-                depth: w.depth,
-                max_depth: w.max_depth,
-                bank: w.bank,
-                freeboard: w.freeboard,
-                roughness: w.roughness,
-                min_length: w.min_length,
-                lake_depth: w.lake_depth,
-                lake_area: w.lake_area,
-            }),
+            wire::TerrainStage::Water(w) => Step::Water(terrain_water(w)),
             wire::TerrainStage::Clamp(c) => Step::Clamp([c.min_height, c.max_height]),
             wire::TerrainStage::Edge(e) => Step::Edge(edge(e)),
             wire::TerrainStage::Cliffs(c) => Step::Cliffs(
@@ -1315,6 +1303,29 @@ fn wall_layer(d: &wire::TerrainDesc) -> Option<u32> {
         .filter(|r| r.weight > 0.0 && r.bands.iter().all(holds))
         .max_by(|a, b| a.weight.total_cmp(&b.weight))
         .map(|r| r.layer)
+}
+
+/// A water stage as `og-worldgen` takes it.
+pub fn terrain_water(w: &wire::TerrainWaterDesc) -> og_worldgen::terrain::Water {
+    og_worldgen::terrain::Water {
+        source: w.source,
+        width: w.width,
+        max_width: w.max_width,
+        depth: w.depth,
+        max_depth: w.max_depth,
+        bank: w.bank,
+        freeboard: w.freeboard,
+        roughness: w.roughness,
+        min_length: w.min_length,
+        lake_depth: w.lake_depth,
+        lake_area: w.lake_area,
+        falls: (w.falls.iter())
+            .map(|f| og_worldgen::terrain::Fall {
+                at: [f.at.x, f.at.y],
+                width: f.width,
+            })
+            .collect(),
+    }
 }
 
 /// A caves stage's caves.
