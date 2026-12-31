@@ -231,28 +231,42 @@ impl Hand {
             }
             let about = thumb;
             // A finger's points go round its axis, each in a plane of its own:
-            // it meets nothing outside those.
+            // it meets nothing outside those. Each triangle has the ball about
+            // it, which is quick to tell from the nearest.
             let axis = about.unwrap_or(finger.axis);
             let (lo, hi) = (self.beads(f, &[0.; 3], 0, about))
                 .map(|(_, p)| p.dot(axis))
                 .fold((f32::MAX, f32::MIN), |(a, b), d| (a.min(d), b.max(d)));
-            let near: Vec<&Triangle> = (held.iter())
+            let near: Vec<(Vec3, f32, &Triangle)> = (held.iter())
                 .filter(|t| {
                     let d = t.map(|p| p.dot(axis));
                     d[0].min(d[1]).min(d[2]) < hi + self.radius
                         && d[0].max(d[1]).max(d[2]) > lo - self.radius
+                })
+                .map(|t| {
+                    let middle = (t[0] + t[1] + t[2]) / 3.;
+                    (
+                        middle,
+                        t.map(|p| p.distance(middle)).into_iter().fold(0., f32::max),
+                        t,
+                    )
                 })
                 .collect();
             // How far each bone from `free` on is from meeting something.
             let gaps = |bent: &[f32; 3], free: usize| {
                 let mut gaps = [f32::MAX; 3];
                 for (k, p) in self.beads(f, &finger.bent(bent), free, about) {
-                    let held = near.iter().map(|t| on_triangle(p, t).distance_squared(p));
+                    let mut held = f32::MAX;
+                    for (middle, round, t) in &near {
+                        let far = held + round;
+                        if middle.distance_squared(p) < far * far {
+                            held = held.min(on_triangle(p, t).distance(p));
+                        }
+                    }
                     let own = beads.iter().map(|b| b.distance_squared(p));
-                    let to = |d: f32, r: f32| d.sqrt() - r;
                     gaps[k] = gaps[k]
-                        .min(to(held.fold(f32::MAX, f32::min), self.radius))
-                        .min(to(own.fold(f32::MAX, f32::min), 1.6 * self.radius));
+                        .min(held - self.radius)
+                        .min(own.fold(f32::MAX, f32::min).sqrt() - 1.6 * self.radius);
                 }
                 gaps
             };
