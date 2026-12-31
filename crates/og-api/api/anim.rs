@@ -1781,7 +1781,7 @@ pub struct HumanBone {
     pub source: String,
     /// Rest joint in model space (metres, Y up), including transforms above the hips.
     pub restPosition: Vector3,
-    /// Model-space rest rotation, including the imported bind axes.
+    /// Model-space rest rotation: none for an imported person, whose bones rest along the world's axes, unless its file constrains or shears them.
     pub restQuaternion: Quaternion,
     /// Rest vector to the next mapped role in metres. Its length is the segment length. Null at tips.
     pub segment: Option<Vector3>,
@@ -1795,7 +1795,7 @@ pub struct HumanBone {
 
 /// Which node of a skeleton is each standard humanoid bone (what retargeting maps).
 pub struct Humanoid {
-    /// The primary source: vrm for embedded roles or VRM names, mixamo, unity, rigify, ue, blender, soma or tripo for other names, topology for rest-pose inference, custom for explicit roles, none when nothing matched.
+    /// The primary source: vrm for embedded roles or VRM names, mixamo, unity, rigify, ue, blender, soma or tripo for other names, topology for rest-pose inference, custom for explicit roles, none when nothing matched. An imported person's bones already have the standard names, so it is vrm.
     pub scheme: String,
     /// The bones found, in the standard order (hips first).
     pub bones: List<HumanBone>,
