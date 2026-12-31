@@ -388,9 +388,9 @@ impl<'w> SystemContext<'w> {
         self.world.parent_of(child)
     }
 
-    /// `root` and all below it by og.Parent, like [`Self::parent_of`].
-    pub fn descendants_of(&self, root: Entity) -> Vec<Entity> {
-        self.world.descendants_of(root)
+    /// The entities `parent` is the og.Parent of, like [`Self::parent_of`].
+    pub fn children_of(&self, parent: Entity) -> Vec<Entity> {
+        self.world.children_of(parent)
     }
 
     /// The component types `e` has (archetype membership, not component

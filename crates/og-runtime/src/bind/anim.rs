@@ -399,18 +399,12 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
             return Ok(out);
         };
         let mut bytes = Vec::new();
-        let mut places: BTreeMap<u64, glam::Mat4> = BTreeMap::new();
-        let tree = ctx.descendants_of(held);
-        for &e in &tree {
+        let mut next = vec![(held, glam::Mat4::IDENTITY)];
+        while let Some((e, above)) = next.pop() {
             let own = ctx.try_get::<og_ecs::transform::Transform>(e)?;
-            let above = (e != held)
-                .then(|| ctx.parent_of(e).and_then(|p| places.get(&p.to_bits())))
-                .flatten();
-            let place = above.copied().unwrap_or_default()
-                * own.map_or_else(Default::default, |t| t.matrix());
-            if tree.len() > 1 {
-                places.insert(e.to_bits(), place);
-            }
+            let place = above * own.map_or_else(Default::default, |t| t.matrix());
+            let below = ctx.children_of(e).into_iter();
+            next.extend(below.filter(|c| *c != held).map(|c| (c, place)));
             let has = ctx.components_of(e)?;
             let kinds = [og_anim::Surface::Geometry, og_anim::Surface::Model];
             for ((id, d), kind) in drawn.ids.iter().zip(&drawn.surfaces.draws).zip(kinds) {
