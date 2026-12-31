@@ -606,7 +606,7 @@ pub(crate) fn posed_model(
                         .or_insert(scene.objects.skinned_instances.len());
                 }
                 scene.objects.skinned_instances.push(inst);
-                fx.skinned_of.push(entity);
+                scene.objects.skinned_keys.push((entity, k as u32));
             }
             None => {
                 let transform = world_matrix * local();

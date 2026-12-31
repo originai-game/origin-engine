@@ -396,6 +396,9 @@ pub(crate) struct Batch {
     /// drawn from the crowd cull's records and indirect draws, not the
     /// skinned instances' (`crowd_gpu.rs`).
     pub(crate) crowd: Option<u32>,
+    /// A skinned batch the frame draws in no pass: a part of its models is
+    /// not made (`visibility/models.rs`).
+    pub(crate) left_out: bool,
 }
 
 /// The effect bind groups and what they were made from.

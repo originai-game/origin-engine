@@ -889,6 +889,136 @@ fn what_comes_into_view_has_its_shadow_and_stays_while_its_pipelines_are_made() 
     comes_whole(Kind::Skinned, Side::Double);
 }
 
+/// The parts of a model come into a warmed display in one frame, though one
+/// could be drawn long before the other, and another model does not wait for
+/// them.
+#[test]
+#[ignore = "requires GPU"]
+fn the_parts_of_a_model_come_into_view_together() {
+    for (ready, late) in [
+        (Kind::Plain, Kind::Plain),
+        (Kind::Skinned, Kind::Skinned),
+        (Kind::Plain, Kind::Skinned),
+        (Kind::Skinned, Kind::Plain),
+    ] {
+        comes_together(ready, late);
+    }
+}
+
+fn comes_together(ready: Kind, late: Kind) {
+    use og_render::Side;
+    const SIZE: u32 = 128;
+    let mut scene = RenderScene::new();
+    let cube = og_render::shapes::cuboid(Vec3::ONE);
+    let count = cube.vertices.len();
+    let skin = og_render::SkinData {
+        joints: vec![[0; 4]; count],
+        weights: vec![[1.0, 0.0, 0.0, 0.0]; count],
+    };
+    let skinned = scene.add_skinned_mesh(cube.clone(), skin);
+    let plain = scene.add_mesh(cube);
+    let color = |scene: &mut RenderScene, color, side: Side| {
+        scene.add_standard_material(og_render::StandardMaterial {
+            color,
+            side: side as u32,
+            ..Default::default()
+        })
+    };
+    scene.look.post.gi = None;
+    scene.look.post.ssr = None;
+    scene.look.post.bloom = None;
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 0.0, 6.0),
+        target: Vec3::ZERO,
+        exposure: Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.frame.display = true;
+    let put = |scene: &mut RenderScene, kind, material, x, model: (u64, u32)| {
+        let at = Mat4::from_translation(Vec3::X * x);
+        if kind == Kind::Skinned {
+            let palette = scene.objects.joint_palettes.len() as u32;
+            scene.objects.joint_palettes.push(vec![at].into());
+            let body = og_render::SkinnedInstance::new(skinned, material, Mat4::IDENTITY, palette);
+            scene.objects.skinned_instances.push(body);
+            scene.objects.skinned_keys.push(model);
+        } else {
+            scene.add_instance(plain, material, at);
+            scene.objects.instance_keys.push(model);
+        }
+    };
+    // What is there from the start, out of view, has the pipelines the ready
+    // parts draw with made.
+    let blue = color(&mut scene, Vec3::Z, Side::Front);
+    put(&mut scene, Kind::Plain, blue, 90.0, (1, 0));
+    put(&mut scene, Kind::Skinned, blue, 90.0, (2, 0));
+    put(&mut scene, Kind::Plain, blue, 0.0, (1, 1));
+    put(&mut scene, Kind::Skinned, blue, 0.0, (2, 1));
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        antialias: og_render::Antialias::Off,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    // The pixels that are mostly red, green and blue.
+    let mut draw = |scene: &mut RenderScene| {
+        scene.frame.tick += 1;
+        renderer.render(scene, &RenderTarget::Offscreen).unwrap();
+        let mut seen = [0; 3];
+        for p in renderer.read_offscreen().unwrap().pixels.as_chunks::<4>().0 {
+            for k in 0..3 {
+                let rest = p[(k + 1) % 3].max(p[(k + 2) % 3]);
+                seen[k] += u32::from(p[k] > rest.saturating_add(30));
+            }
+        }
+        seen
+    };
+    let made = || {
+        let (asked, made) = og_render::pipeline_counts();
+        asked == made
+    };
+    for _ in 0..4 {
+        for _ in 0..4 {
+            draw(&mut scene);
+        }
+        while !made() {
+            std::thread::yield_now();
+        }
+    }
+    // The other model stands where the first ones did.
+    scene.objects.instances.remove(1);
+    scene.objects.instance_keys.remove(1);
+    scene.objects.skinned_instances.remove(1);
+    scene.objects.skinned_keys.remove(1);
+    let mut bare = [0; 3];
+    for _ in 0..4 {
+        // The sky is blue.
+        bare = draw(&mut scene);
+    }
+    let green = color(&mut scene, Vec3::Y, Side::Front);
+    let red = color(&mut scene, Vec3::X, Side::Double);
+    put(&mut scene, ready, green, -1.2, (3, 0));
+    put(&mut scene, late, red, 1.2, (3, 1));
+    put(&mut scene, ready, blue, 0.0, (4, 0));
+    let mut frames = Vec::new();
+    let mut quiet = 0;
+    while quiet < 8 {
+        let seen = draw(&mut scene);
+        frames.push([0, 1, 2].map(|k| seen[k].saturating_sub(bare[k])));
+        quiet = if made() { quiet + 1 } else { 0 };
+    }
+    let last = *frames.last().unwrap();
+    assert!(last.iter().all(|&n| n > 100), "{frames:?}");
+    assert!(frames[0][2] > 100, "the other model waits: {frames:?}");
+    let first = frames.iter().position(|f| f[0] > 0).unwrap();
+    assert!(first > 0, "nothing was late: {frames:?}");
+    for (i, f) in frames.iter().enumerate() {
+        let shown = [f[0] > 100, f[1] > 100];
+        assert_eq!(shown, [i >= first; 2], "frame {i} of {frames:?}");
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Plain,

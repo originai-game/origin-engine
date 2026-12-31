@@ -331,8 +331,6 @@ pub(crate) struct FxState {
     /// This frame's `deformed_vertices` entries' (entity, primitive) and
     /// instance transform, in their order.
     pub deformed_keys: Vec<((u64, usize), Mat4)>,
-    /// Per skinned instance of the frame the entity it is of.
-    pub skinned_of: Vec<u64>,
     /// This frame's instances with pose-driven shapes: the entity, the
     /// instance's index and its glTF mesh.
     pub driven_instances: Vec<(u64, usize, u32)>,

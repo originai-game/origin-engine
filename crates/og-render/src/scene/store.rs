@@ -103,6 +103,7 @@ impl RenderScene {
                 dirty_instances: Vec::new(),
                 static_count: 0,
                 skinned_instances: Vec::new(),
+                skinned_keys: Vec::new(),
                 skinned_layers: Vec::new(),
                 joint_palettes: Vec::new(),
                 previous_joint_palettes: Vec::new(),

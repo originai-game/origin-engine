@@ -42,13 +42,7 @@ impl Renderer {
             .collect();
         let shadow_skinned: Vec<Option<&wgpu::RenderPipeline>> = skinned_batches
             .iter()
-            .map(|b| match b.shader {
-                _ if !b.cast => None,
-                Some(sh) => self.rw.cache.hook_shadow_pipelines[&(sh, b.faces, true, false)].get(),
-                None => {
-                    self.shadows.shadow_pipelines[&(b.faces, true, b.shadow_cut(), false)].get()
-                }
-            })
+            .map(|b| b.cast.then(|| self.skinned_shadow_pipeline_of(b))?)
             .collect();
         let prepass_skinned: Vec<Option<&wgpu::RenderPipeline>> = if prepass {
             skinned_visible

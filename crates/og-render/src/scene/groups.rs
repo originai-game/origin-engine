@@ -351,7 +351,8 @@ pub struct SceneObjects {
     /// Objects to draw this frame, in any order.
     pub instances: Vec<Instance>,
     /// Stable (entity, part) names in submission order, when supplied. The
-    /// two levels of a fading part share its name.
+    /// two levels of a fading part share its name. The parts of an entity's
+    /// model stand together, and come into a display's picture together.
     pub instance_keys: Vec<(u64, u32)>,
     /// (mesh, material) pairs that instances drawn on a later frame will
     /// draw with: a model decoded now, before any entity draws it. The
@@ -407,7 +408,10 @@ pub struct SceneObjects {
     /// shadow batch with static geometry. `0` leaves all instances unsplit.
     pub static_count: usize,
     pub skinned_instances: Vec<SkinnedInstance>,
-    /// The same for `skinned_instances`.
+    /// `instance_keys` for `skinned_instances`: a model's rigid and skinned
+    /// parts share its entity.
+    pub skinned_keys: Vec<(u64, u32)>,
+    /// `instance_layers` for `skinned_instances`.
     pub skinned_layers: Vec<u32>,
     /// This frame's joint palettes ([`SkinnedInstance::palette`] indexes them).
     pub joint_palettes: Vec<JointPalette>,
