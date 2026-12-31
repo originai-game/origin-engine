@@ -416,9 +416,10 @@ impl Grid {
         for (i, quick) in quick.iter().enumerate() {
             paces[usize::from(*quick)].cells.push(i as u32);
         }
-        for (k, face) in self.faces.iter().enumerate() {
+        for &k in &self.whole.faces {
+            let face = &self.faces[k as usize];
             let quick = quick[face.low as usize] || quick[face.high as usize];
-            paces[usize::from(quick)].faces.push(k as u32);
+            paces[usize::from(quick)].faces.push(k);
         }
         paces
     }
@@ -619,10 +620,6 @@ impl Grid {
                 }
             }
         }
-        self.whole = Arc::new(Pace {
-            cells: (0..self.cells.len() as u32).collect(),
-            faces: (0..self.faces.len() as u32).collect(),
-        });
         self.ways = self
             .faces
             .iter()
@@ -637,6 +634,12 @@ impl Grid {
                 },
             )
             .collect();
+        self.whole = Arc::new(Pace {
+            cells: (0..self.cells.len() as u32).collect(),
+            faces: (0..self.faces.len() as u32)
+                .filter(|&i| self.ways[i as usize] != Way::Shut)
+                .collect(),
+        });
         self.reaches = self
             .faces
             .iter()
@@ -666,45 +669,28 @@ impl Grid {
             velocity[i as usize] = self.cells[i as usize].velocity();
             changing[i as usize] = Default::default();
         }
-        for faces in pace.faces.chunks(WIDTH) {
-            // The run between the middles, the change over it, x and y.
-            let mut run = [0.0f32; WIDTH];
-            let mut change = [[0.0f32; WIDTH]; 2];
-            let mut length = [0.0f32; WIDTH];
-            for (k, &f) in faces.iter().enumerate() {
-                let face = &self.faces[f as usize];
-                let [to_low, to_high] = self.reaches[f as usize];
-                let over = velocity[face.high as usize] - velocity[face.low as usize];
-                run[k] = to_low - to_high;
-                change[0][k] = over.x;
-                change[1][k] = over.y;
-                length[k] = face.length;
+        for &f in &pace.faces {
+            let face = &self.faces[f as usize];
+            let [to_low, to_high] = self.reaches[f as usize];
+            let run = to_low - to_high;
+            let (i, j) = (face.low as usize, face.high as usize);
+            if self.ways[f as usize] != Way::Open
+                || run <= 0.0
+                || self.cells[i].depth <= DRY
+                || self.cells[j].depth <= DRY
+            {
+                continue;
             }
-            for change in &mut change {
-                for k in 0..WIDTH {
-                    change[k] = change[k] / run[k] * length[k];
-                }
-            }
-            for (k, &f) in faces.iter().enumerate() {
-                let face = &self.faces[f as usize];
-                let (i, j) = (face.low as usize, face.high as usize);
-                if self.ways[f as usize] != Way::Open
-                    || run[k] <= 0.0
-                    || self.cells[i].depth <= DRY
-                    || self.cells[j].depth <= DRY
-                {
-                    continue;
-                }
-                let axis = usize::from(face.along_y);
-                let (sum, open) = &mut changing[i][axis];
-                sum[2] += change[0][k];
-                sum[3] += change[1][k];
-                open[1] += length[k];
-                let (sum, open) = &mut changing[j][axis];
-                sum[0] += change[0][k];
-                sum[1] += change[1][k];
-                open[0] += length[k];
-            }
+            let change = (velocity[j] - velocity[i]) / run * face.length;
+            let axis = usize::from(face.along_y);
+            let (sum, open) = &mut changing[i][axis];
+            sum[2] += change.x;
+            sum[3] += change.y;
+            open[1] += face.length;
+            let (sum, open) = &mut changing[j][axis];
+            sum[0] += change.x;
+            sum[1] += change.y;
+            open[0] += face.length;
         }
         for &i in &pace.cells {
             slopes[i as usize] = changing[i as usize].map(|(sum, open)| {
@@ -724,13 +710,8 @@ impl Grid {
 /// The gentler of two slopes of one sign, none between two that differ:
 /// along it to a cell's edge a value stays between its neighbours'.
 fn gentler(a: f32, b: f32) -> f32 {
-    if a * b <= 0.0 {
-        0.0
-    } else if a.abs() < b.abs() {
-        a
-    } else {
-        b
-    }
+    let small = if a.abs() < b.abs() { a } else { b };
+    if a * b <= 0.0 { 0.0 } else { small }
 }
 
 impl Transfer {
