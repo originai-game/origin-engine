@@ -163,11 +163,20 @@ pub(crate) fn roof(
         let sk = skeleton::skeleton(&r, &speed, stop)?;
         let flare = p.flare;
         let lift = move |t: f64| (t - ov) * pitch * if t < ov { flare } else { 1.0 };
-        faces(f, &sk, &r, &ends, ov, &lift, base, &mut out);
+        faces(f, &sk, &r, &ends, ov, &lift, &mut out);
         if two {
             let upper = double::tan(double::to_radians(p.upper));
             for rem in &sk.remnants {
-                upper_roof(f, rem, &r, &ends, ov, p.rise, upper, base, &mut out)?;
+                upper_roof(f, rem, &r, &ends, p.rise, upper, &mut out)?;
+            }
+        }
+        let slopes: Vec<Vec<DVec3>> = (out.iter())
+            .map(|(_, s)| s.poly.iter().map(|q| s.world(*q)).collect())
+            .collect();
+        for edge in (0..o.len()).filter(|e| ends[*e]) {
+            let id = f.child(TAG, out.len() as u64);
+            if let Some(g) = gable(f, &slopes, edge, base, id) {
+                out.push((Role::Gable, g));
             }
         }
     }
@@ -544,52 +553,49 @@ fn bends(ov: f64, lift: &dyn Fn(f64) -> f64) -> bool {
     ov > 0.0 && (lift(2.0 * ov) + lift(0.0)).abs() > EPS
 }
 
-/// A gable end's face in the wall's plane: the skeleton's vertical face
-/// over the eaves' edge, moved in by the overhang and cut off below the
-/// wall's top.
-#[allow(clippy::too_many_arguments)]
-fn gable(
-    f: &Face,
-    pts: &[(DVec2, f64)],
-    o: &[DVec2],
-    edge: usize,
-    ov: f64,
-    lift: &dyn Fn(f64) -> f64,
-    base: f64,
-    detail: u32,
-    id: u64,
-) -> Option<Face> {
-    let a = o[edge];
+/// The face of the gable end over wall `edge`, up to the roof: where `slopes`
+/// cross the wall's plane, whatever way the walls beside it run.
+fn gable(f: &Face, slopes: &[Vec<DVec3>], edge: usize, base: f64, id: u64) -> Option<Face> {
+    /// Metres in from the wall's face the roof is read, so that a verge right
+    /// over the wall counts.
+    const IN: f64 = 1e-6;
+    let (o, a) = (&f.poly, f.poly[edge]);
     let (e, inward) = face::edge(o, edge);
-    // In the wall's plane: along the edge from its start, and height. Where the
-    // eave bends over the wall (`faces`), so does its top.
-    let mut bent = Vec::with_capacity(pts.len() + 2);
-    for (i, &(q, t)) in pts.iter().enumerate() {
-        let (to, u) = pts[(i + 1) % pts.len()];
-        bent.push((q, t));
-        if bends(ov, lift) && (t - ov) * (u - ov) < 0.0 {
-            bent.push((q.lerp(to, (ov - t) / (u - t)), ov));
+    let len = a.distance(o[(edge + 1) % o.len()]);
+    // The roof over the wall: along it from its start, and height.
+    let mut over: Vec<DVec2> = Vec::new();
+    for s in slopes {
+        let at: Vec<(f64, DVec2)> = (s.iter())
+            .map(|p| {
+                let w = *p - f.origin;
+                let q = DVec2::new(w.dot(f.x), w.dot(f.y)) - a;
+                (q.dot(inward) - IN, DVec2::new(q.dot(e), w.dot(f.n)))
+            })
+            .collect();
+        for (i, &(d, p)) in at.iter().enumerate() {
+            let (c, q) = at[(i + 1) % at.len()];
+            if (d < 0.0) != (c < 0.0) {
+                over.push(p.lerp(q, d / (d - c)));
+            }
         }
     }
-    let flat: Vec<DVec2> = bent
-        .iter()
-        .map(|&(q, t)| DVec2::new((q + inward * ov - a).dot(e), lift(t)))
-        .collect();
-    let cut = face::simplify(&face::clip(&flat, -DVec2::Y, 0.0));
-    if cut.len() < 3 {
+    over.retain(|p| (-EPS..=len + EPS).contains(&p.x) && p.y > 1e-4);
+    over.sort_by(|p, q| q.x.total_cmp(&p.x));
+    over.dedup_by(|p, q| p.distance(*q) < 1e-4);
+    let mut face = vec![DVec2::ZERO, DVec2::X * len];
+    face.extend(over);
+    let face = face::simplify(&face);
+    if face.len() < 3 {
         return None;
     }
-    let world: Vec<DVec3> = cut
-        .iter()
+    let world: Vec<DVec3> = (face.iter())
         .map(|s| f.world(a + e * s.x) + f.n * s.y)
         .collect();
-    let u = perimeter(o)[edge];
-    let uv = wall_uv(f, world[0], a, e, u, base);
-    planar(&world, f.along(e), uv, id, detail)
+    let uv = wall_uv(f, world[0], a, e, perimeter(o)[edge], base);
+    planar(&world, f.along(e), uv, id, f.detail)
 }
 
-/// The skeleton's faces as slopes and gables.
-#[allow(clippy::too_many_arguments)]
+/// The skeleton's faces as slopes; those of the gable `ends` are left out.
 fn faces(
     f: &Face,
     sk: &Skeleton,
@@ -597,20 +603,10 @@ fn faces(
     ends: &[bool],
     ov: f64,
     lift: &dyn Fn(f64) -> f64,
-    base: f64,
     out: &mut Vec<(Role, Face)>,
 ) {
     let u = perimeter(r);
-    for sf in &sk.faces {
-        let id = f.child(TAG, out.len() as u64);
-        if ends[sf.edge] {
-            if let Some(g) = gable(
-                f, &sf.points, &f.poly, sf.edge, ov, lift, base, f.detail, id,
-            ) {
-                out.push((Role::Gable, g));
-            }
-            continue;
-        }
+    for sf in sk.faces.iter().filter(|sf| !ends[sf.edge]) {
         let pts: Vec<DVec3> = sf
             .points
             .iter()
@@ -643,17 +639,14 @@ fn faces(
 }
 
 /// A mansard's or gambrel's roof above its break: the wavefront left at
-/// the break, roofed at the upper pitch (flat at 0), its gable ends kept.
-#[allow(clippy::too_many_arguments)]
+/// the break, roofed at the upper pitch (flat at 0), its gable ends open.
 fn upper_roof(
     f: &Face,
     rem: &skeleton::Remnant,
     r: &[DVec2],
     ends: &[bool],
-    ov: f64,
     rise: f64,
     upper: f64,
-    base: f64,
     out: &mut Vec<(Role, Face)>,
 ) -> Result<(), String> {
     let poly = &rem.points;
@@ -684,13 +677,10 @@ fn upper_roof(
     let u = perimeter(r);
     for sf in &sk.faces {
         let edge = rem.edges[sf.edge];
-        let id = f.child(TAG, out.len() as u64);
         if ends[edge] {
-            if let Some(g) = gable(f, &sf.points, &f.poly, edge, ov, &lift, base, f.detail, id) {
-                out.push((Role::Gable, g));
-            }
             continue;
         }
+        let id = f.child(TAG, out.len() as u64);
         let pts: Vec<DVec3> = sf
             .points
             .iter()

@@ -279,7 +279,7 @@ fn no_roof_reaches_into_the_house_next_door() {
         rules.iter_mut().for_each(|r| r.building.form = form);
         let plan = town(seed, slant);
         // Each lot's walls, its roof's triangles and its cornice's corners.
-        type Stood = (Vec<DVec2>, Vec<[DVec3; 3]>, Vec<DVec2>);
+        type Stood = (Vec<DVec2>, Vec<[DVec3; 3]>, Vec<DVec2>, f64);
         let stood: Vec<Option<Stood>> = (plan.lots.iter().enumerate())
             .map(|(k, l)| {
                 let rule = &rules[k % rules.len()];
@@ -298,7 +298,7 @@ fn no_roof_reaches_into_the_house_next_door() {
                     .filter(|(label, _)| label == "cornice")
                     .flat_map(|(_, m)| m.positions.iter().map(|p| at(*p).xz()))
                     .collect();
-                Some((desc.footprint, roof, cornice))
+                Some((desc.footprint, roof, cornice, made.top))
             })
             .collect();
         // How far inside a convex polygon a point is.
@@ -322,12 +322,12 @@ fn no_roof_reaches_into_the_house_next_door() {
             })
         };
         for (i, lot) in plan.lots.iter().enumerate() {
-            let Some((own, roof, cornice)) = &stood[i] else {
+            let Some((own, roof, cornice, top)) = &stood[i] else {
                 continue;
             };
             let q = &lot.footprint;
             for (j, other) in plan.lots.iter().enumerate() {
-                let Some((walls, over, _)) = &stood[j] else {
+                let Some((walls, over, ..)) = &stood[j] else {
                     continue;
                 };
                 // No roof stands out so far.
@@ -348,6 +348,46 @@ fn no_roof_reaches_into_the_house_next_door() {
                         .map(|t| inside(&t, p))
                         .fold(f64::NEG_INFINITY, f64::max);
                     assert!(under < HAIR, "{name} is {under:.3} m in lot {j}'s at {p}");
+                }
+            }
+            // No wall lets the sky in under its roof.
+            let hit = |from: DVec3, way: DVec3| {
+                (roof.iter())
+                    .filter_map(|[a, b, c]| {
+                        let (u, v) = (*b - *a, *c - *a);
+                        let p = way.cross(v);
+                        let det = u.dot(p);
+                        let s = (from - *a).dot(p) / det;
+                        let r = (from - *a).cross(u);
+                        let (t, far) = (way.dot(r) / det, v.dot(r) / det);
+                        let on = s >= -1e-6 && t >= -1e-6 && s + t <= 1.0 + 1e-6;
+                        (det < -1e-12 && on && far > 0.0).then_some(far)
+                    })
+                    .reduce(f64::min)
+            };
+            let mid = own.iter().copied().sum::<DVec2>() / own.len() as f64;
+            // A flat roof lies behind its parapet.
+            let flat = rules[i % rules.len()].building.roof.kind == b::RoofKind::Flat;
+            for k in (0..own.len()).filter(|_| !flat) {
+                let (a, c) = (own[k], own[(k + 1) % own.len()]);
+                let n = (c - a).normalize().perp();
+                let out = n * (a - mid).dot(n).signum();
+                for t in 1..60 {
+                    let p = a.lerp(c, f64::from(t) / 60.0) - out * 0.02;
+                    let foot = DVec3::new(p.x, *top + 1e-3, p.y);
+                    let name =
+                        format!("seed {seed}, slant {slant}, {form:?}: lot {i}, wall {k} at {p}");
+                    let rise = hit(foot, DVec3::Y);
+                    let rise = rise.unwrap_or_else(|| panic!("{name} has no roof over it"));
+                    // Lower, a slope starts there.
+                    if rise < 0.3 {
+                        continue;
+                    }
+                    let shut = hit(foot + DVec3::Y * (rise / 2.0), out.extend(0.0).xzy());
+                    assert!(
+                        shut.is_some_and(|d| d < 1.5),
+                        "{name} is open {rise:.2} m under the roof"
+                    );
                 }
             }
             // Along a street its cornice stands out as far at either end.
