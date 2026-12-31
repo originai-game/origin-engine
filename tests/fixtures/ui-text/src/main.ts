@@ -1,7 +1,8 @@
 // The interface's text, settings and saves, held to by tests/*.og.ts: three
 // languages switched at run time (one right to left), a settings page whose
 // choices outlive the session, and a case saved to a slot and continued.
-import { bool, defineEvent, defineResource, defineSystem, f32, og, str, u32, type SavedInputBindings, type World } from "@origingame/engine";
+import { defineEvent, defineResource, defineSystem, og, str, u32, type World } from "@origingame/engine";
+import { defineSettings } from "@origingame/engine/ui/controls";
 import { mountUi, screens, stores } from "./ui.tsx";
 
 export const LOCALES = ["en", "zh-CN", "ar"] as const;
@@ -11,73 +12,36 @@ export const TOTAL = 4;
 
 /** What a save keeps: how many clues are filed. */
 export const Case = defineResource("Case", { clues: u32(0) });
-export const Preferences = defineResource("Preferences", { request: u32(0), textScale: f32(1), reducedMotion: bool(false), name: str(24, "Vale") });
 export const Saves = defineResource("Saves", { request: u32(0), pending: u32(0), made: u32(0), kept: u32(0), restored: u32(0) });
 const Keys = defineResource("Keys", { rebinds: u32(0), refused: u32(0), a11y: u32(0) });
+
+export const settings = defineSettings({ own: { name: "Vale" } });
 
 /** What the interface asks of the world, through the recorded input path. */
 export const Ask = defineEvent("Ask", { action: str(24), value: str(64) });
 export const ask = (world: World, action: string, value = "") => { og.input.intent(world, Ask, { action, value }); };
 
-interface Saved {
-  readonly locale: string;
-  readonly music: number;
-  readonly textScale: number;
-  readonly reducedMotion: boolean;
-  readonly name: string;
-  readonly bindings: SavedInputBindings | null;
-}
-
-const PREFERENCES = ["locale", "music", "textScale", "motion", "name", "rebind", "reset"];
-
-/** Applies what the settings page asks and what was kept of it, and keeps every change. */
-const Settings = defineSystem(
-  "Settings",
-  { reads: [Ask, og.A11yAction, og.PlatformAnswered], access: { resourcesWrite: [Preferences, Keys, og.Audio] } },
+/** Rebinds what the settings page asks, and turns the language with a key. */
+const Controls = defineSystem(
+  "Controls",
+  { reads: [Ask, og.A11yAction], access: { resourcesWrite: [Keys, og.Audio] } },
   (_q, _t, world) => {
-    const [prefs, keys, audio] = [world.resource(Preferences), world.resource(Keys), world.resource(og.Audio)];
-    if (!prefs.ok || !keys.ok || !audio.ok) return;
-    const p = prefs.value;
-    let changed = false;
+    const keys = world.resource(Keys);
+    if (!keys.ok) return;
     keys.value.a11y += world.events(og.A11yAction).length;
     for (const { action, value } of world.events(Ask)) {
-      if (!PREFERENCES.includes(action)) continue;
-      changed = true;
-      if (action === "locale") og.i18n.setLocale(world, value);
-      else if (action === "music") audio.value.music = Number(value);
-      else if (action === "textScale") p.textScale = Number(value);
-      else if (action === "motion") p.reducedMotion = value === "on";
-      else if (action === "name") p.name = value;
-      else if (action === "reset") og.input.resetBindings(world);
-      else {
+      if (action === "reset") og.input.resetBindings(world);
+      else if (action === "rebind") {
         const bound = og.input.rebind(world, { action: "skip", slot: 0, binding: { control: value }, policy: "refuse" });
         if (bound.ok && bound.value.applied) keys.value.rebinds += 1;
         else keys.value.refused += 1;
-      }
+      } else continue;
+      settings.keepBindings(world);
     }
     if (og.input.isActionJustPressed(world, "language")) {
       const at = LOCALES.indexOf(og.i18n.locale(world).active as (typeof LOCALES)[number]);
-      og.i18n.setLocale(world, LOCALES[(at + 1) % LOCALES.length]!);
+      settings.set(world, { language: LOCALES[(at + 1) % LOCALES.length]! });
     }
-    let kept = false;
-    for (const answer of world.events(og.PlatformAnswered)) {
-      if (answer.request !== p.request) continue;
-      const result = og.platform.result(world, answer.request);
-      const saved = result?.ok ? (result.data as { value?: Saved | null }).value : null;
-      if (!saved) continue;
-      kept = true;
-      og.i18n.setLocale(world, saved.locale);
-      audio.value.music = saved.music;
-      p.textScale = saved.textScale;
-      p.reducedMotion = saved.reducedMotion;
-      p.name = saved.name;
-      if (saved.bindings) og.input.loadBindings(world, saved.bindings);
-    }
-    if (changed || kept) og.ui.configure(world, { textScale: p.textScale, reducedMotion: p.reducedMotion });
-    if (!changed) return;
-    const bindings = og.input.saveBindings(world);
-    const saved: Saved = { locale: og.i18n.locale(world).active, music: audio.value.music, textScale: p.textScale, reducedMotion: p.reducedMotion, name: p.name, bindings: bindings.ok ? bindings.value : null };
-    og.platform.saveSettings(world, saved as never);
   },
 );
 
@@ -135,8 +99,8 @@ export function figures(world: World) {
 
 export default og.game({
   states: screens.states,
-  resources: [Case, Preferences, Saves, Keys],
-  systems: [screens.router, Settings, Casework],
+  resources: [Case, Saves, Keys],
+  systems: [screens.router, settings.system, Controls, Casework],
   commands: screens.commands,
   start(world) {
     for (const [name, ...controls] of [["file", "Digit1"], ["skip", "KeyS"], ["journal", "KeyJ"], ["wheel", "KeyQ"], ["language", "KeyL"]] as const) {
@@ -149,15 +113,15 @@ export default og.game({
     og.i18n.setLocale(world, "en");
     og.ui.configure(world, { unitScale: 0 });
     screens.start(world);
-    const [prefs, saves] = [world.resource(Preferences), world.resource(Saves)];
-    if (prefs.ok) prefs.value.request = og.platform.loadSettings(world);
+    const saves = world.resource(Saves);
     const slot = og.platform.loadSlot(world, { slot: SLOT });
     if (saves.ok && slot.ok) saves.value.request = slot.value;
   },
   ui: mountUi,
   facts(world) {
     const ui = stores(world);
-    const [file, prefs, saves, keys, audio] = [world.resource(Case), world.resource(Preferences), world.resource(Saves), world.resource(Keys), world.resource(og.Audio)];
+    const [file, saves, keys, audio] = [world.resource(Case), world.resource(Saves), world.resource(Keys), world.resource(og.Audio)];
+    const theme = og.ui.theme(world);
     const locale = og.i18n.locale(world);
     return {
       ...figures(world),
@@ -165,9 +129,9 @@ export default og.game({
       direction: locale.direction,
       filed: file.ok ? file.value.clues : 0,
       music: audio.ok ? Math.round(audio.value.music * 100) / 100 : 0,
-      textScale: prefs.ok ? Math.round(prefs.value.textScale * 100) / 100 : 0,
-      reducedMotion: prefs.ok && prefs.value.reducedMotion ? 1 : 0,
-      name: prefs.ok ? prefs.value.name : "",
+      textScale: Math.round(theme.textScale * 100) / 100,
+      reducedMotion: theme.reducedMotion ? 1 : 0,
+      name: settings.get(world).name,
       skipKey: og.input.glyph(world, "skip", "keyboardMouse")?.control ?? "",
       rebinds: keys.ok ? keys.value.rebinds : 0,
       refused: keys.ok ? keys.value.refused : 0,

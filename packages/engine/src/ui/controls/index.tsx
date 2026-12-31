@@ -109,3 +109,4 @@ export {
   type ScreenStackDesc,
   type ScreenTransition,
 } from "../layout/screen-stack";
+export { defineSettings, type PlayerSettings, type Settings, type SettingsDesc, type SettingValue } from "../layout/settings";
