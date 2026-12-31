@@ -18,6 +18,7 @@
         graph,
         crowdMakeup,
         setParams,
+        stride,
         gaitSpeed,
         turn,
         stateName,
@@ -1438,7 +1439,7 @@ pub struct GraphState {
     /// Seconds per cycle before state and graph speed. Overrides clip lengths and clip speeds. Omit for natural timing. Exclusive with gait.
     #[og::optional]
     pub duration: f32,
-    /// Advance by the blended stride distance. Use a flat blend1d of distinct looping clip motions, strictly increasing nonnegative thresholds in m/s after clip speed, and actual horizontal travel speed as the parameter. Zero plays idle at its own rate.
+    /// Advance by the blended stride distance. Use a flat blend1d of distinct looping clip motions (a single one may play once), strictly increasing nonnegative thresholds in m/s after clip speed, and actual horizontal travel speed as the parameter. Zero plays idle at its own rate.
     #[og::optional]
     pub gait: bool,
     /// Phase synchronization group; omitted means independent.
@@ -1650,19 +1651,35 @@ pub fn setParams(
 ) -> Result<Void> {
 }
 
-/// Advance a locomotion blend parameter toward actual XZ speed in unscaled rig metres per second. Feed the previous graph parameter (initially zero) back each tick. Use CharacterController.velocity or NavAgent.velocity, not requested input. Set thresholds to each clip's planted foot speed. Does not move the actor.
+/// Build the base of an og.anim.graph from four retargeted forward clips. Drive `speed` with actual horizontal travel in rig metres per second. The first step plays by distance from idle to the stride seam. Stopping during takeoff returns directly to idle, and setting off again while a stride still fades out picks it up. Append action layers before registering the graph. Does not move the actor.
+#[og::host(false)]
+pub fn stride(
+    /// Standing loop.
+    idle: ClipInfo,
+    /// One step from standing into the walk, with recorded placement velocity.
+    first: ClipInfo,
+    /// Walk cycle with recorded placement velocity.
+    walk: ClipInfo,
+    /// Faster run cycle with recorded placement velocity.
+    run: ClipInfo,
+) -> GraphDesc {
+}
+
+/// Advance horizontal speed in rig metres per second. Start at zero and feed the result back each tick. For og.anim.stride, use this speed for both travel along the requested direction (multiply by scale) and the graph's `speed`. If physics constrains travel, drive the graph with resolved XZ speed divided by scale. A large acceleration permits instant starts but can slide the feet. Does not move the actor.
 #[og::aliases("locomotion, foot sliding, walk run blend")]
 #[og::host(false)]
 pub fn gaitSpeed(
     /// Last blend speed.
     previous: f32,
-    /// Resolved world velocity in m/s.
+    /// Target world velocity in m/s.
     velocity: Vector3,
     /// Scaled seconds this tick.
     dt: f32,
-    /// Maximum blend speed change in world m/s².
+    /// Maximum speed change in world m/s². Defaults to 8 (0 to 3.6 m/s in 0.45 s).
+    #[og::optional]
     acceleration: f32,
     /// Positive uniform character scale, one for an unscaled actor.
+    #[og::optional]
     scale: f32,
 ) -> f32 {
 }
