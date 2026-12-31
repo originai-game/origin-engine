@@ -512,10 +512,28 @@ impl River {
         if !dt.is_finite() || dt <= 0.0 {
             return;
         }
+        // A fall whose new water cannot arrive this tick separates two
+        // independent solves. Only parcels already in flight can cross it.
         let mut incoming = shallow::Transfer::default();
-        for channel in &mut self.channels {
-            incoming = channel.advance(dt, incoming);
+        let mut runs = Vec::new();
+        for run in self
+            .channels
+            .split_inclusive_mut(|c| c.flight_time == 0.0 || c.flight_time + 0.5 * dt > dt)
+        {
+            let landed = run.last_mut().unwrap().land(dt);
+            runs.push((run, incoming));
+            incoming = landed;
         }
+        og_lanes::for_each_mut(og_lanes::Site::Water, &mut runs, 1, |(run, incoming)| {
+            let mut water = *incoming;
+            let (last, rest) = run.split_last_mut().unwrap();
+            for channel in rest {
+                let mut landed = channel.land(dt);
+                channel.advance(dt, water, &mut landed);
+                water = landed;
+            }
+            last.advance(dt, water, &mut shallow::Transfer::default());
+        });
     }
 
     /// How high the water stands over point `i` of the course (m).
