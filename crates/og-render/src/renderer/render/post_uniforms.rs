@@ -268,7 +268,7 @@ impl Renderer {
                 rows
             },
             contact,
-            jitter: [0.0; 4],
+            jitter: [0.0, 0.0, (self.phase() % 64) as f32, 0.0],
             exposure: crate::frame::UNEXPOSED,
             prev_from_view: {
                 let prev_vp = if scene.frame.camera_cut {

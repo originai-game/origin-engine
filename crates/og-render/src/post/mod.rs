@@ -241,6 +241,7 @@ pub(crate) struct FxPostUniform {
     pub prev_from_view: [[f32; 4]; 4],
     /// xy: the jitter the prepass was drawn at (scene pixels, y down) in
     /// the passes after TAA, which read the image it resolved; 0 before it.
+    /// z: before it, the frames drawn since the last capture, of 64.
     pub jitter: [f32; 4],
     /// The exposure the lit image holds its radiance in
     /// (`FrameUniform::exposure`), which the frame's pre-exposure pass

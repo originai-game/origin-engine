@@ -1,5 +1,5 @@
 // The tiles of a planar reflection the water in view reads (systems/water/mirror_tiles.rs): each pixel of the water's
-// prepass marks those its four taps fall in, by the same rule the surface reads them by (water_planar.wgsl). Prepended
+// prepass marks those its taps fall in, by the same rule the surface reads them by (water_planar.wgsl). Prepended
 // by fxpost_uniform.wgsl and water_planar.wgsl.
 
 struct MirrorTiles {
@@ -52,9 +52,15 @@ fn cs_mark(@builtin(global_invocation_id) id: vec3<u32>) {
   let size = vec2f(tiles.size);
   // Round a tap: the texels it blends, and how far off the prepass's half-float normal puts it.
   let margin = 2.0 + size * (0.012 / max(here.z, 1.0));
-  var taps = planar_taps(screen_of(at), here.xy, dx, dy);
-  for (var i = 0; i < 4; i++) {
-    let p = taps[i] * size;
+  let uv = screen_of(at);
+  let packed = textureLoad(tex_depth, at, 0).rg;
+  let up = fxp.view[1];
+  let toward = -normalize(view_point(fxp.inv_proj, uv, packed.r));
+  let rough = 1.0 - (packed.g - 256.0 * floor(packed.g / 256.0)) / 255.0;
+  let spread = mirror_spread(vec2f(at), rough, dot(toward, up.xyz), 0.5 * (fxp.proj * up).xy, fxp.jitter.z);
+  let count = mirror_taps(spread);
+  for (var i = 0; i < count; i++) {
+    let p = mirror_tap(uv, here.xy, dx, dy, spread, i, count) * size;
     let lo = vec2<u32>(clamp(p - margin, vec2f(0.0), size - 1.0) / TILE);
     let hi = vec2<u32>(clamp(p + margin, vec2f(0.0), size - 1.0) / TILE);
     for (var y = lo.y; y <= hi.y; y++) {

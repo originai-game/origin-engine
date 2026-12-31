@@ -22,12 +22,42 @@ fn planar_uv(uv: vec2<f32>, tilt: vec2<f32>, dist: f32) -> vec2<f32> {
   return vec2<f32>(1.0 - uv.x, uv.y) - shift * inverseSqrt(1.0 + 100.0 * dot(shift, shift));
 }
 
-// The four points of the pixel at screen point `uv` that reads the mirror at `at`, which moves by `dx` and `dy` to
-// the next pixels: the distorted pixel's footprint in a rotated pattern.
-fn planar_taps(uv: vec2f, at: vec2f, dx: vec2f, dy: vec2f) -> array<vec2f, 4> {
-  let base = vec2f(1.0 - uv.x, uv.y);
-  let a = (3.0 * dx + dy) * 0.125;
-  let b = (dx - 3.0 * dy) * 0.125;
-  return array<vec2f, 4>(water_capture_uv(base, at + a), water_capture_uv(base, at - a),
-                         water_capture_uv(base, at + b), water_capture_uv(base, at - b));
+// How the waves a pixel does not draw spread what it reads of the mirror. Far out on a rippled sea a pixel holds many
+// waves, and each mirrors the sky at its own height: read at one point, every cloud there keeps its outline, as on a
+// pond.
+struct MirrorSpread {
+  // The screen's way (uv) a mirrored point goes per unit it rises (its elevation's tangent).
+  rise: vec2f,
+  // The elevation the level surface mirrors here, and how far the waves' slopes spread it (their deviation, twice).
+  level: f32,
+  wide: f32,
+  // Where in its share of the slopes each tap lies (0..1): its own for each pixel and frame.
+  turn: f32,
+};
+
+// The spread at pixel `px` of a surface of `rough` seen from `up` (the sine of the view's elevation over it), `rise` as
+// above and `frames` the frames drawn. The prepass holds the roughness in a byte: both that read this take it so.
+fn mirror_spread(px: vec2f, rough: f32, up: f32, rise: vec2f, frames: f32) -> MirrorSpread {
+  let held = 1.0 - round((1.0 - clamp(rough, 0.0, 1.0)) * 255.0) / 255.0;
+  let level = max(up, 0.0) / sqrt(max(1.0 - up * up, 1e-4));
+  // The roughness is the fourth root of both slope variances' sum.
+  return MirrorSpread(rise, level, 1.4142 * held * held, ign(floor(px) + IGN_FRAME_SHIFT * frames));
+}
+
+// How many points of the mirror a pixel reads.
+fn mirror_taps(spread: MirrorSpread) -> i32 {
+  return select(4, 8, spread.wide * length(spread.rise) > 0.002);
+}
+
+// Point `i` of the `count` by which the pixel at screen point `uv` reads the mirror at `at`, which moves by `dx` and `dy`
+// to the next pixels: the distorted pixel's footprint in a rotated pattern, each point for an equal share of the
+// waves' slopes (a normal distribution's, by the logistic's quantiles). A wave turned so far that it would mirror what
+// lies under the horizon shows the wave before it, and that the sky as high as the ray went low.
+fn mirror_tap(uv: vec2f, at: vec2f, dx: vec2f, dy: vec2f, spread: MirrorSpread, i: i32, count: i32) -> vec2f {
+  let turned = select(3.0 * dx + dy, dx - 3.0 * dy, (i & 2) != 0) * 0.125;
+  let foot = select(turned, -turned, (i & 1) != 0);
+  let share = clamp((f32(i) + spread.turn) / f32(count), 0.02, 0.98);
+  let slope = 0.5513 * log(share / (1.0 - share));
+  let risen = abs(spread.level + spread.wide * slope) - spread.level;
+  return water_capture_uv(vec2f(1.0 - uv.x, uv.y), at + foot + spread.rise * risen);
 }

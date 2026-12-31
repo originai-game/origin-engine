@@ -47,12 +47,15 @@ fn water_open_sky(r: vec3<f32>, gi: GiSample) -> f32 {
   return mix(1.0, saturate(dot(gi_eval(gi, d), LUMA) / max(sky, 1e-20)), gi.w);
 }
 
-// The mirrored target has one level: the pixel's footprint in it is read at four points (water_planar.wgsl).
-fn water_planar(uv: vec2f, at: vec2f, dx: vec2f, dy: vec2f) -> vec3f {
-  var taps = planar_taps(uv, at, dx, dy);
+// The mirrored target has one level: the pixel's footprint in it, and how far its waves spread that, are read at some
+// points (water_planar.wgsl).
+fn water_planar(uv: vec2f, at: vec2f, dx: vec2f, dy: vec2f, spread: MirrorSpread) -> vec3f {
+  let count = mirror_taps(spread);
   var value = vec3f(0.0);
-  for (var i = 0; i < 4; i++) { value += textureSampleLevel(reflection_tex, water_clamp, taps[i], 0.0).rgb; }
-  return unexposed(value * 0.25);
+  for (var i = 0; i < count; i++) {
+    value += textureSampleLevel(reflection_tex, water_clamp, mirror_tap(uv, at, dx, dy, spread, i, count), 0.0).rgb;
+  }
+  return unexposed(value / f32(count));
 }
 
 // The standard normal's density and distribution (Abramowitz and Stegun 7.1.26 for erf, within 1.5e-7).
