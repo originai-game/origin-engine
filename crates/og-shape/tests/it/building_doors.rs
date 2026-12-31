@@ -16,6 +16,7 @@ const IN: f64 = 1.3;
 /// A house whose front is `parts` (a length, and whether it is the door's).
 fn house(footprint: &[DVec2], parts: &[(Size, f64, bool)]) -> Building {
     Building {
+        form: og_core::form::Form::LIFE,
         footprint: footprint.to_vec(),
         plot: Vec::new(),
         faces: Vec::new(),

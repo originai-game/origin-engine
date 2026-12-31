@@ -36,6 +36,7 @@ use glam::{DQuat, DVec2, DVec3, Vec3};
 use kit::{Kit, Thing};
 use og_ai::nav::{Link, LinkKind, NavMesh, NavParams};
 use og_api::wire::BuildingDesc;
+use og_core::form::Form;
 use og_shape::generators::Mesh;
 use og_shape::generators::{building as b, prop};
 use serde_json::{Value, json};
@@ -83,10 +84,10 @@ pub(super) struct Output {
 }
 
 /// The surfaces of a place that names no library.
-pub(super) fn materials() -> Result<Vec<Material>, String> {
+pub(super) fn materials(form: Form) -> Result<Vec<Material>, String> {
     let own: MaterialsInput =
         serde_json::from_str(include_str!("materials.json")).map_err(|e| e.to_string())?;
-    crate::cook::materials::declaration(own)
+    crate::cook::materials::declaration(own, form)
 }
 
 fn named(purpose: Purpose) -> String {
@@ -318,7 +319,7 @@ fn floor(
     for (_, drawn) in &made.parts {
         stand(drawn, DVec3::ZERO, 0.0);
     }
-    for drawn in dress::beams(w, kit, made).values() {
+    for drawn in dress::beams(w, kit, made, Form::LIFE).values() {
         stand(drawn, DVec3::ZERO, 0.0);
     }
     let lying = dress::lay(w, kit, made, desc.seed);
@@ -512,6 +513,7 @@ fn numbered<'a, T>(all: impl Iterator<Item = (&'a Thing, T)>) -> Vec<(String, &'
 
 /// The building of `w` that can be played, as [`settle`]; one whose storeys
 /// no one `asked` for loses them when their stairs find no place, and says so.
+/// It is laid out and walked as life has it, then drawn in `form`.
 fn settle_down(
     w: &mut Wanted,
     kit: &Kit,
@@ -519,6 +521,7 @@ fn settle_down(
     house: &str,
     asked: bool,
     among: Option<Among>,
+    form: Form,
 ) -> Result<(Settled, Option<String>), String> {
     let mut settled = settle(w, kit, seed, house, among);
     let mut warning = None;
@@ -533,7 +536,12 @@ fn settle_down(
         ));
         settled = settle(w, kit, seed, house, among).map_err(|_| why.clone());
     }
-    Ok((settled?, warning))
+    let (mut desc, mut made, spots) = settled?;
+    if !form.is_life() {
+        desc.form = form;
+        made = b::build(&desc)?;
+    }
+    Ok(((desc, made, spots), warning))
 }
 
 /// Puts a place's entities together, with their models.
@@ -616,7 +624,7 @@ impl<'a> Stand<'a> {
         }
         let mut inside = Vec::new();
         if w.beams() > 0.0 {
-            for (storey, mesh) in dress::beams(w, kit, made) {
+            for (storey, mesh) in dress::beams(w, kit, made, desc.form) {
                 let own = format!("{id}#beams-{storey}");
                 self.model(&own, "frame", &mesh, desc.seed)?;
                 inside.push(json!({
@@ -685,10 +693,15 @@ fn known(d: &PlaceInput) -> Result<(), String> {
 }
 
 /// Builds all but a village.
-pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result<Output, String> {
+pub(super) fn build(
+    rel: &str,
+    d: &PlaceInput,
+    materials: &[Material],
+    form: Form,
+) -> Result<Output, String> {
     known(d)?;
     let Some((usual, ..)) = uses::usual(d.r#use) else {
-        return town::build(rel, d, materials);
+        return town::build(rel, d, materials, form);
     };
     if d.plan.is_some() {
         return Err("plan: only a street or a village has one".into());
@@ -707,7 +720,7 @@ pub(super) fn build(rel: &str, d: &PlaceInput, materials: &[Material]) -> Result
     let kit = Kit::new(w.make, seed, w.density, "")?;
     let house = format!("{rel}/building");
     let ((desc, made, spots), warning) =
-        settle_down(&mut w, &kit, seed, &house, d.storeys.is_some(), None)?;
+        settle_down(&mut w, &kit, seed, &house, d.storeys.is_some(), None, form)?;
     let mut stand = Stand::new(rel, d, materials);
     let id = format!("{rel}#building");
     let (entity, inside) = stand.building([&id, &house, rel], (&w, &kit), (&desc, &made))?;

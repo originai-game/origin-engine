@@ -5,8 +5,12 @@
 
 use glam::{DVec2, DVec3};
 
+use og_core::form::Form;
+use og_core::rng::Rng;
+
 use super::acc::{Acc, SOLID, Use, at, dir};
 use super::leaf::LeafMake;
+use crate::generators::Mesh;
 use crate::generators::grammar::face;
 
 /// Drawn and not collided: door leaves and stair trim.
@@ -23,8 +27,8 @@ pub(super) struct LeafShape {
     pub width: f64,
     pub height: f64,
     pub thickness: f64,
-    pub mesh: crate::generators::Mesh,
-    pub iron: crate::generators::Mesh,
+    pub mesh: Mesh,
+    pub iron: Mesh,
 }
 
 /// A projecting block over an opening or under it.
@@ -96,8 +100,11 @@ pub struct Quoins {
     pub projection: f64,
 }
 
+/// A box in a wall's frame: `s` along it, `d` out of it, `y` up.
+pub(super) type Span = [[f64; 2]; 3];
+
 /// A box in a wall's frame: from plan point `a`, `s` along `e`, `d` out of
-/// the wall along `out`, `y` up.
+/// the wall along `out`, `y` up. A style rounds its edges.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn block(
     acc: &mut Acc,
@@ -110,14 +117,131 @@ pub(super) fn block(
     y: [f64; 2],
     how: Use,
 ) {
-    pitched_block(acc, label, a, e, out, s, d, y, 0.0, how);
+    stout(acc, label, [a, e, out], [s, d, y], [s, d, y], how);
 }
 
-/// Like `block`, rising `pitch` metres per metre along `e`, with plumb ends.
+/// A box that stops a body as `life` and is drawn as `drawn`, in the frame
+/// `[a, e, out]`; as `life` where no style asks for more.
+pub(super) fn stout(
+    acc: &mut Acc,
+    label: &str,
+    [a, e, out]: [DVec2; 3],
+    life: Span,
+    drawn: Span,
+    how: Use,
+) {
+    let [s, d, y] = life;
+    if acc.form.is_life() {
+        pitched_block(acc, Some(label), a, e, out, s, d, y, 0.0, how);
+        return;
+    }
+    pitched_block(acc, None, a, e, out, s, d, y, 0.0, how);
+    soft_block(acc, label, [a, e, out], drawn);
+}
+
+/// A box with its edges cut back and shaded round, drawn only.
+fn soft_block(acc: &mut Acc, label: &str, [a, e, out]: [DVec2; 3], span: Span) {
+    let thin = span.iter().map(|r| r[1] - r[0]).fold(f64::MAX, f64::min);
+    if thin <= 1e-9 {
+        return;
+    }
+    let r = (0.6 * thin).min(0.12) * acc.form.roundness;
+    let axes = [dir(e), dir(out), DVec3::Y];
+    let datum = acc.datum;
+    // Wood's grain (a pattern's v) runs along a face's longer side.
+    let wood = matches!(label, "frame" | "leaf");
+    let long = |k: usize| span[k][1] - span[k][0];
+    // The corner `c` (0 or 1 an axis) of the face across axis `f`: in by `r`
+    // along the other two.
+    let point = |f: usize, c: [usize; 3]| {
+        let v: [f64; 3] = std::array::from_fn(|k| {
+            let inward = if c[k] == 0 { r } else { -r };
+            span[k][c[k]] + if k == f { 0.0 } else { inward }
+        });
+        (v, at(a + e * v[0] + out * v[1], v[2]))
+    };
+    let normal = |f: usize, side: usize| axes[f] * if side == 0 { -1.0 } else { 1.0 };
+    let m = acc.parts.entry(label.to_string()).or_default();
+    // Corners of a face, each with the face its normal is of; its uvs as the
+    // face across `by` has them.
+    let mut lay = |by: usize, corners: &[(usize, [usize; 3])]| {
+        let first = m.positions.len() as u32;
+        let mut want = DVec3::ZERO;
+        let mut pts = Vec::with_capacity(corners.len());
+        for &(f, c) in corners {
+            let (v, p) = point(f, c);
+            let n = normal(f, c[f]);
+            want += n;
+            pts.push(p);
+            m.positions.push(p.as_vec3().to_array());
+            m.normals.push(n.as_vec3().to_array());
+            let (g, h) = ((by + 1) % 3, (by + 2) % 3);
+            let t = match by {
+                _ if wood && long(g) > long(h) => [v[h], v[g]],
+                _ if wood => [v[g], v[h]],
+                0 => [v[1], v[2] - datum],
+                1 => [v[0], v[2] - datum],
+                _ => [p.x, p.z],
+            };
+            m.uvs.push([t[0] as f32, -t[1] as f32]);
+        }
+        let turned = (pts[1] - pts[0]).cross(pts[2] - pts[0]).dot(want) < 0.0;
+        for k in 1..corners.len() as u32 - 1 {
+            let (i, j) = if turned { (k + 1, k) } else { (k, k + 1) };
+            m.indices.extend([first, first + i, first + j]);
+        }
+    };
+    for f in 0..3 {
+        let (g, h) = ((f + 1) % 3, (f + 2) % 3);
+        let corner = |x: usize, y: usize, z: usize| {
+            let mut c = [0; 3];
+            (c[f], c[g], c[h]) = (x, y, z);
+            c
+        };
+        for i in 0..2 {
+            lay(
+                f,
+                &[(0, 0), (1, 0), (1, 1), (0, 1)].map(|(j, k)| (f, corner(i, j, k))),
+            );
+            // The edges between this face and the ones across `g`.
+            for j in 0..2 {
+                if r > 0.0 {
+                    lay(
+                        f,
+                        &[(f, 0), (f, 1), (g, 1), (g, 0)].map(|(of, k)| (of, corner(i, j, k))),
+                    );
+                }
+            }
+        }
+    }
+    for c in (0..8).filter(|_| r > 0.0) {
+        let c = [c & 1, c >> 1 & 1, c >> 2];
+        lay(1, &[(0, c), (1, c), (2, c)]);
+    }
+}
+
+/// Appends to `m` a timber `half` its size about `middle`, its edges cut back
+/// as `form` has a building's own.
+pub fn timber(m: &mut Mesh, middle: DVec3, half: DVec3, form: Form) {
+    let mut acc = Acc {
+        form,
+        ..Acc::default()
+    };
+    let span = [0, 1, 2].map(|k| {
+        let k = [0, 2, 1][k];
+        [middle[k] - half[k], middle[k] + half[k]]
+    });
+    acc.parts.insert("frame".into(), std::mem::take(m));
+    soft_block(&mut acc, "frame", [DVec2::ZERO, DVec2::X, -DVec2::Y], span);
+    *m = acc.parts.remove("frame").unwrap_or_default();
+}
+
+/// A box in a wall's frame as [`block`]'s, rising `pitch` metres per metre
+/// along `e`, with plumb ends; under no `label` it only stops a body.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn pitched_block(
     acc: &mut Acc,
-    label: &str,
+    label: Option<&str>,
     a: DVec2,
     e: DVec2,
     out: DVec2,
@@ -139,7 +263,7 @@ pub(super) fn pitched_block(
     let across = move |q: DVec3| DVec2::new((q - at(a, 0.0)).dot(o3), q.y - datum);
     let level = |q: DVec3| DVec2::new(q.x, q.z);
     let quad = |c: [(usize, usize, usize); 4]| c.map(|(i, j, k)| p(i, j, k));
-    acc.poly(
+    acc.surface(
         label,
         &quad([(0, 1, 0), (1, 1, 0), (1, 1, 1), (0, 1, 1)]),
         &[],
@@ -147,7 +271,7 @@ pub(super) fn pitched_block(
         &along,
         how,
     );
-    acc.poly(
+    acc.surface(
         label,
         &quad([(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)]),
         &[],
@@ -155,7 +279,7 @@ pub(super) fn pitched_block(
         &along,
         how,
     );
-    acc.poly(
+    acc.surface(
         label,
         &quad([(1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)]),
         &[],
@@ -163,7 +287,7 @@ pub(super) fn pitched_block(
         &across,
         how,
     );
-    acc.poly(
+    acc.surface(
         label,
         &quad([(0, 0, 0), (0, 1, 0), (0, 1, 1), (0, 0, 1)]),
         &[],
@@ -171,7 +295,7 @@ pub(super) fn pitched_block(
         &across,
         how,
     );
-    acc.poly(
+    acc.surface(
         label,
         &quad([(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]),
         &[],
@@ -179,7 +303,7 @@ pub(super) fn pitched_block(
         &level,
         how,
     );
-    acc.poly(
+    acc.surface(
         label,
         &quad([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]),
         &[],
@@ -216,38 +340,36 @@ pub(super) fn dress(
     let fd = o.frame_depth.clamp(0.0, wall - inset);
     let depth = [-(inset + fd.max(1e-3)), -inset];
     let bottom = if door { y0 } else { y0 + fw };
+    let form = acc.form;
+    let own = [a, e, out];
+    // A style's frame is a broad surround: it laps onto the wall's faces, and
+    // takes nothing from the opening.
+    let (band, proud) = (form.push(0.0, 0.5), form.push(0.0, 0.3));
     if fw > 0.0 && fd > 0.0 {
-        block(
+        let over = [depth[0], if proud > 0.0 { proud } else { depth[1] }];
+        for (life, drawn) in [
+            ([s0, s0 + fw], [s0 - band, s0 + fw]),
+            ([s1 - fw, s1], [s1 - fw, s1 + band]),
+        ] {
+            stout(
+                acc,
+                "frame",
+                own,
+                [life, depth, [y0, y1]],
+                [drawn, over, [y0, y1]],
+                SOLID,
+            );
+        }
+        let head = match o.lintel {
+            Some(_) => ([s0 + fw, s1 - fw], y1),
+            None => ([s0 + fw - band.min(fw), s1 - fw + band.min(fw)], y1 + band),
+        };
+        stout(
             acc,
             "frame",
-            a,
-            e,
-            out,
-            [s0, s0 + fw],
-            depth,
-            [y0, y1],
-            SOLID,
-        );
-        block(
-            acc,
-            "frame",
-            a,
-            e,
-            out,
-            [s1 - fw, s1],
-            depth,
-            [y0, y1],
-            SOLID,
-        );
-        block(
-            acc,
-            "frame",
-            a,
-            e,
-            out,
-            [s0 + fw, s1 - fw],
-            depth,
-            [y1 - fw, y1],
+            own,
+            [[s0 + fw, s1 - fw], depth, [y1 - fw, y1]],
+            [head.0, over, [y1 - fw, head.1]],
             SOLID,
         );
         if !door {
@@ -262,6 +384,21 @@ pub(super) fn dress(
                 [y0, y0 + fw],
                 SOLID,
             );
+        }
+        if band > 0.0 {
+            // And round the hole on the wall's inner face.
+            let d = [-(wall + 0.7 * proud), -wall + 1e-3];
+            let foot = if door { y0 } else { y0 - band };
+            let sides = [[s0 - band, s0], [s1, s1 + band]].map(|s| [s, d, [foot, y1 + band]]);
+            let head = [[s0, s1], d, [y1, y1 + band]];
+            let sill = [[s0, s1], d, [foot, y0]];
+            for span in sides
+                .into_iter()
+                .chain([head])
+                .chain((!door).then_some(sill))
+            {
+                soft_block(acc, "frame", own, span);
+            }
         }
     }
     let (l0, l1, b0, b1) = (s0 + fw, s1 - fw, bottom, y1 - fw);
@@ -284,7 +421,7 @@ pub(super) fn dress(
             // door is an entity the game swings.
             let thick = (fd * 0.5).max(0.02);
             let size = DVec3::new(l1 - l0, b1 - b0, thick);
-            let (mesh, iron) = super::leaf::leaf(&o.leaf, size);
+            let (mesh, iron) = super::leaf::leaf(&o.leaf, size, form);
             leaf = Some(LeafShape {
                 hinge: at(a + e * l0 + out * mid, b0),
                 width: size.x,
@@ -297,9 +434,10 @@ pub(super) fn dress(
     }
     if o.bar > 0.0 && (o.bars[0] > 0 || o.bars[1] > 0) {
         let bd = [mid - fd.max(0.02) / 4.0, mid + fd.max(0.02) / 4.0];
-        let hb = o.bar / 2.0;
-        for k in 1..=o.bars[0] {
-            let s = l0 + (l1 - l0) * f64::from(k) / f64::from(o.bars[0] + 1);
+        let hb = form.push(o.bar, 3.0 * o.bar) / 2.0;
+        let bars = o.bars.map(|n| form.count(n, 1));
+        for k in 1..=bars[0] {
+            let s = l0 + (l1 - l0) * f64::from(k) / f64::from(bars[0] + 1);
             block(
                 acc,
                 "frame",
@@ -312,8 +450,8 @@ pub(super) fn dress(
                 SOLID,
             );
         }
-        for k in 1..=o.bars[1] {
-            let y = b0 + (b1 - b0) * f64::from(k) / f64::from(o.bars[1] + 1);
+        for k in 1..=bars[1] {
+            let y = b0 + (b1 - b0) * f64::from(k) / f64::from(bars[1] + 1);
             block(
                 acc,
                 "frame",
@@ -327,48 +465,60 @@ pub(super) fn dress(
             );
         }
     }
+    // What stands over and under the surround reaches past it.
+    let past = |t: &Trim| {
+        let more = if band > 0.0 {
+            t.overhang.max(band + 0.04)
+        } else {
+            t.overhang
+        };
+        [s0 - more, s1 + more]
+    };
+    let (deep, tall) = (form.push(0.0, 0.5), form.push(0.0, 0.35));
     if let Some(t) = &o.sill
         && !door
     {
-        block(
-            acc,
-            "sill",
-            a,
-            e,
-            out,
+        let life = [
             [s0 - t.overhang, s1 + t.overhang],
             [-inset, t.projection.max(1e-3)],
             [y0 - t.height, y0],
-            SOLID,
-        );
+        ];
+        let drawn = [
+            past(t),
+            [-inset, life[1][1] + deep],
+            [y0 - t.height - tall, y0],
+        ];
+        stout(acc, "sill", own, life, drawn, SOLID);
     }
     let mut head = y1;
     if let Some(t) = &o.lintel {
-        block(
-            acc,
-            "lintel",
-            a,
-            e,
-            out,
+        let life = [
             [s0 - t.overhang, s1 + t.overhang],
             [0.0, t.projection.max(1e-3)],
             [y1, y1 + t.height],
-            SOLID,
-        );
+        ];
+        // Under a canopy it has no room to rise.
+        let rise = if o.canopy.is_some() { 0.0 } else { tall };
+        let drawn = [
+            past(t),
+            [-0.03, life[1][1] + deep],
+            [y1, y1 + t.height + rise],
+        ];
+        stout(acc, "lintel", own, life, drawn, SOLID);
         head += t.height;
     }
     if let Some(t) = &o.canopy {
-        block(
-            acc,
-            "canopy",
-            a,
-            e,
-            out,
+        let life = [
             [s0 - t.overhang, s1 + t.overhang],
             [0.0, t.projection],
             [head, head + t.height],
-            SOLID,
-        );
+        ];
+        let drawn = [
+            past(t),
+            [-0.03, t.projection + deep],
+            [head, head + t.height + tall],
+        ];
+        stout(acc, "canopy", own, life, drawn, SOLID);
     }
     Ok(leaf)
 }
@@ -384,11 +534,36 @@ pub(super) fn course(
     p: f64,
     holes: &[Vec<[f64; 4]>],
 ) -> Result<(), String> {
+    if acc.form.is_life() {
+        return band(acc, Some(label), outer, y, p, 0.0, holes, SOLID);
+    }
+    band(acc, None, outer, y, p, 0.0, holes, SOLID)?;
+    let form = acc.form;
+    let (out, tall) = (p + form.push(0.0, 0.25), form.push(0.0, 0.15));
+    let y = [y[0] - tall, y[1] + tall];
+    let slant = form.roundness * out.min(y[1] - y[0]);
+    band(acc, Some(label), outer, y, out, slant, holes, DRAWN)
+}
+
+/// [`course`]'s band, its outer edges cut back by `slant`.
+#[allow(clippy::too_many_arguments)]
+fn band(
+    acc: &mut Acc,
+    label: Option<&str>,
+    outer: &[DVec2],
+    y: [f64; 2],
+    p: f64,
+    slant: f64,
+    holes: &[Vec<[f64; 4]>],
+    how: Use,
+) -> Result<(), String> {
     if p <= 0.0 || y[1] <= y[0] {
         return Ok(());
     }
+    let label_of = label.unwrap_or("course");
+    let edge = [y[0] + slant, y[1] - slant];
     let po = face::offset(outer, -p)
-        .ok_or_else(|| format!("a {label} standing {p} m out turns the walls inside out"))?;
+        .ok_or_else(|| format!("a {label_of} standing {p} m out turns the walls inside out"))?;
     let n = outer.len();
     for i in 0..n {
         let (a, b) = (outer[i], outer[(i + 1) % n]);
@@ -427,25 +602,31 @@ pub(super) fn course(
         for (r0, r1) in runs {
             let (i0, i1) = (a + e * r0, a + e * r1);
             let (o0, o1) = (outer_at(r0), outer_at(r1));
-            let face = [at(o0, y[0]), at(o1, y[0]), at(o1, y[1]), at(o0, y[1])];
+            let face = [
+                at(o0, edge[0]),
+                at(o1, edge[0]),
+                at(o1, edge[1]),
+                at(o0, edge[1]),
+            ];
             let datum = acc.datum;
             let uv = move |x: DVec3| DVec2::new((x - at(a, 0.0)).dot(dir(e)), x.y - datum);
-            acc.poly(label, &face, &[], dir(out), &uv, SOLID);
+            acc.surface(label, &face, &[], dir(out), &uv, how);
             let level = |x: DVec3| DVec2::new(x.x, x.z);
-            for (yy, n) in [(y[1], DVec3::Y), (y[0], -DVec3::Y)] {
-                let ring = [at(i0, yy), at(i1, yy), at(o1, yy), at(o0, yy)];
-                acc.poly(label, &ring, &[], n, &level, SOLID);
+            for (yy, oy, up) in [(y[1], edge[1], DVec3::Y), (y[0], edge[0], -DVec3::Y)] {
+                let ring = [at(i0, yy), at(i1, yy), at(o1, oy), at(o0, oy)];
+                let n = (up * p + dir(out) * slant).normalize();
+                acc.surface(label, &ring, &[], n, &level, how);
             }
             // Square ends where an opening cuts it.
             for (s, inner, outp, n) in [(r0, i0, o0, -e), (r1, i1, o1, e)] {
                 if s > 1e-9 && s < len - 1e-9 {
                     let cap = [
                         at(inner, y[0]),
-                        at(outp, y[0]),
-                        at(outp, y[1]),
+                        at(outp, edge[0]),
+                        at(outp, edge[1]),
                         at(inner, y[1]),
                     ];
-                    acc.poly(label, &cap, &[], dir(n), &uv, SOLID);
+                    acc.surface(label, &cap, &[], dir(n), &uv, how);
                 }
             }
         }
@@ -453,8 +634,37 @@ pub(super) fn course(
     Ok(())
 }
 
-/// Quoins at `outer`'s convex corners from `y0` to `y1`.
+/// Quoins at `outer`'s convex corners from `y0` to `y1`; a style draws fewer
+/// and larger ones over life's, which stop a body.
 pub(super) fn quoins(acc: &mut Acc, outer: &[DVec2], y: [f64; 2], q: &Quoins) {
+    let form = acc.form;
+    if form.is_life() {
+        return quoins_of(outer, y, q, |a, [e, out], [s, d, y]| {
+            block(acc, "quoin", a, e, out, s, d, y, SOLID);
+        });
+    }
+    quoins_of(outer, y, q, |a, [e, out], [s, d, y]| {
+        pitched_block(acc, None, a, e, out, s, d, y, 0.0, SOLID);
+    });
+    let drawn = Quoins {
+        long: q.long + form.push(0.0, 0.5),
+        short: q.short + form.push(0.0, 0.3),
+        height: q.height * (1.0 + 0.8 * form.simplicity),
+        gap: q.gap,
+        projection: q.projection + form.push(0.0, 0.2),
+    };
+    quoins_of(outer, y, &drawn, |a, [e, out], span| {
+        soft_block(acc, "quoin", [a, e, out], span);
+    });
+}
+
+/// Hands `lay` each block of `q` at its corner, in a wall's frame.
+fn quoins_of(
+    outer: &[DVec2],
+    y: [f64; 2],
+    q: &Quoins,
+    mut lay: impl FnMut(DVec2, [DVec2; 2], Span),
+) {
     let n = outer.len();
     let step = q.height + q.gap;
     if q.height <= 0.0 || q.projection <= 0.0 || step <= 0.0 {
@@ -467,7 +677,6 @@ pub(super) fn quoins(acc: &mut Acc, outer: &[DVec2], y: [f64; 2], q: &Quoins) {
             continue;
         }
         let (len0, len1) = (prev.distance(c), c.distance(next));
-        let (out0, out1) = (-e0.perp(), -e1.perp());
         let mut k = 0u32;
         let mut y0 = y[0];
         while y0 + q.height <= y[1] + 1e-9 {
@@ -476,33 +685,98 @@ pub(super) fn quoins(acc: &mut Acc, outer: &[DVec2], y: [f64; 2], q: &Quoins) {
             } else {
                 (q.short, q.long)
             };
-            let yy = [y0, y0 + q.height];
-            // Along the wall after the corner, covering the corner's square.
-            block(
-                acc,
-                "quoin",
+            let (d, yy) = ([0.0, q.projection], [y0, y0 + q.height]);
+            // Along the wall after the corner, covering the corner's square,
+            // and along the wall before it, back from the corner.
+            lay(
                 c,
-                e1,
-                out1,
-                [-q.projection, l1.min(len1 / 2.0)],
-                [0.0, q.projection],
-                yy,
-                SOLID,
+                [e1, -e1.perp()],
+                [[-q.projection, l1.min(len1 / 2.0)], d, yy],
             );
-            // Along the wall before it, back from the corner.
-            block(
-                acc,
-                "quoin",
-                c,
-                e0,
-                out0,
-                [-l0.min(len0 / 2.0), 0.0],
-                [0.0, q.projection],
-                yy,
-                SOLID,
-            );
+            lay(c, [e0, -e0.perp()], [[-l0.min(len0 / 2.0), 0.0], d, yy]);
             k += 1;
             y0 += step;
+        }
+    }
+}
+
+/// The bricks a style draws where a plastered wall shows them: a few
+/// together, no two alike, at its corners, along its foot and under its
+/// windows. `frame` is the wall's `[a, e, out]`, `len` its length, `y` from
+/// what stands along its foot to its top, `holes` its openings; `corners` says
+/// whether its corners are bare.
+pub(super) fn bricks(
+    acc: &mut Acc,
+    frame: [DVec2; 3],
+    len: f64,
+    y: [f64; 2],
+    holes: &[[f64; 4]],
+    corners: bool,
+    rng: &mut Rng,
+) {
+    /// A brick as drawn: its length and height, and how much either differs.
+    const BRICK: [f64; 2] = [0.36, 0.15];
+    const APART: f64 = 0.03;
+    /// Clear wall round an opening's surround and its sill.
+    const CLEAR: f64 = 0.3;
+    let share = acc.form.simplicity;
+    // Where each patch starts, and which way it runs along the wall.
+    let mut patches: Vec<([f64; 2], f64)> = Vec::new();
+    if corners {
+        for (s, way) in [(0.0, 1.0), (len, -1.0)] {
+            if rng.next_f64() < 0.5 * share {
+                patches.push(([s, rng.range(y[0], y[0].max(y[1] - 1.0))], way));
+            }
+        }
+    }
+    if len > 3.0 && rng.next_f64() < 0.7 * share {
+        patches.push(([rng.range(0.5, len - 1.5), y[0]], 1.0));
+    }
+    for h in holes {
+        let under = h[2] - CLEAR - 3.0 * BRICK[1];
+        if under > y[0] && rng.next_f64() < 0.35 * share {
+            patches.push(([rng.range(h[0] - 0.2, h[1] - 0.4), under], 1.0));
+        }
+    }
+    for ([s0, y0], way) in patches {
+        let mut foot = y0;
+        let courses = rng.integer(2, 3);
+        for course in 0..courses {
+            let high = BRICK[1] * rng.range(0.85, 1.2);
+            // Each course breaks off somewhere else than the one under it.
+            let mut from = match course % 2 {
+                0 => 0.0,
+                _ => BRICK[0] * rng.range(0.3, 0.6),
+            };
+            for _ in 0..rng.integer(1, 2) {
+                let long = BRICK[0] * rng.range(0.7, 1.35);
+                let (a, b) = (s0 + way * from, s0 + way * (from + long));
+                let s = [a.min(b), a.max(b)];
+                from += long + APART;
+                let clear = s[0] >= -1e-9
+                    && s[1] <= len + 1e-9
+                    && foot + high < y[1]
+                    && holes.iter().all(|h| {
+                        s[1] < h[0] - CLEAR
+                            || s[0] > h[1] + CLEAR
+                            || foot + high < h[2] - 0.8 * CLEAR
+                            || foot > h[3] + CLEAR
+                    });
+                if !clear {
+                    continue;
+                }
+                let d = [-0.01, rng.range(0.012, 0.03)];
+                // The wall's own colour, a tone or two down.
+                let tone = rng.range(0.66, 0.86) as f32;
+                let first = acc.parts.get("wall").map_or(0, |m| m.positions.len());
+                soft_block(acc, "wall", frame, [s, d, [foot, foot + high]]);
+                if let Some(m) = acc.parts.get_mut("wall") {
+                    m.colors.resize(first, [1.0; 4]);
+                    m.colors
+                        .resize(m.positions.len(), [tone, tone * 0.94, tone * 0.9, 1.0]);
+                }
+            }
+            foot += high + APART;
         }
     }
 }

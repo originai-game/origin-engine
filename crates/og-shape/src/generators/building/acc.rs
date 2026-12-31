@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use glam::{DVec2, DVec3};
 
+use og_core::form::Form;
+
 use crate::generators::Mesh;
 use crate::generators::earcut::earcut;
 
@@ -45,6 +47,8 @@ pub(super) struct Acc {
     /// The height a vertical surface's v counts up from: the lowest
     /// ground under the building, where its grime starts.
     pub datum: f64,
+    /// The style's shape language, for what is drawn.
+    pub form: Form,
 }
 
 impl Acc {

@@ -186,6 +186,7 @@ pub fn building_of(
         }),
     };
     Ok(b::Building {
+        form: og_core::form::Form::LIFE,
         footprint: d
             .footprint
             .iter()

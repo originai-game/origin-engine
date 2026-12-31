@@ -75,8 +75,10 @@ mod trim;
 mod winding;
 
 use glam::{DVec2, DVec3};
+use og_core::form::Form;
 use og_core::hash;
 use og_core::math::double;
+use og_core::rng::Rng;
 
 use self::acc::{Acc, FLOOR, SOLID, at, dir};
 pub use self::chimney::Chimneys;
@@ -89,7 +91,7 @@ pub use self::rooms::{Role, STORE};
 use self::stairs::{Flight, thick};
 pub use self::stairs::{RAIL, Stairs};
 pub use self::stonework::{Ruin, Stonework};
-pub use self::trim::{Course, Dressing, Fill, Quoins, Trim};
+pub use self::trim::{Course, Dressing, Fill, Quoins, Trim, timber};
 pub use self::winding::{Spiral, Turn};
 use super::Mesh;
 use super::grammar::face::{self, EPS, Face, Uv};
@@ -284,6 +286,10 @@ pub struct Building {
     pub courses: Vec<Course>,
     /// Blocks up every storey's convex corners.
     pub quoins: Option<Quoins>,
+    /// The style's shape language. It changes what is drawn (a heavier roof,
+    /// broad frames and trim, soft edges, fewer bars) and nothing else: the
+    /// storeys, openings, rooms, collision and floors are life's.
+    pub form: Form,
 }
 
 impl Building {
@@ -405,7 +411,7 @@ pub struct Outward {
     pub height: f64,
 }
 
-/// A pitched roof's edge over a wall.
+/// A pitched roof's edge over a wall, where it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Eave {
     /// Its underside's height.
@@ -697,6 +703,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
 
     let mut acc = Acc {
         datum: low.min(base),
+        form: b.form,
         ..Acc::default()
     };
     let mut out = Built {
@@ -734,11 +741,18 @@ pub fn build(b: &Building) -> Result<Built, String> {
     for (k, l) in laid.iter().enumerate() {
         facades.push(facade(b, l, &walls[k], k)?);
     }
+    let pitch = Pitch {
+        angle: b.roof.angle,
+        upper: b.roof.upper,
+        rise: b.roof.rise,
+        overhang: b.roof.overhang,
+        thickness: b.roof.thickness,
+        flare: 1.0,
+    };
     // Eaves never cut the top storey's openings: its walls go on up (a
     // knee wall) until the fascia's bottom at the overhang's edge clears
     // every head and the trim over it.
     if b.roof.kind != RoofKind::Flat {
-        let pitch = double::tan(double::to_radians(b.roof.angle));
         let last = laid.len() - 1;
         let mut need: f64 = 0.0;
         for h in facades[last].iter().flatten() {
@@ -749,8 +763,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
                     .map(|t| t.height)
                     .sum()
             });
-            let soffit = top - b.roof.thickness - b.roof.overhang.max(0.0) * pitch;
-            need = need.max(h.h[3] + rise + 0.05 - soffit);
+            need = need.max(h.h[3] + rise + 0.05 - pitch.soffit(top));
         }
         if need > 0.0 {
             top += need;
@@ -997,9 +1010,9 @@ pub fn build(b: &Building) -> Result<Built, String> {
     // The top storey's walls that stand under eaves, and where those start;
     // how much runs down this house, from the next.
     let eaved = roof::eaved(&laid.last().expect("a storey").outer, b.roof.kind);
-    let soffit = top
-        - b.roof.thickness
-        - b.roof.overhang.max(0.0) * double::tan(double::to_radians(b.roof.angle));
+    let soffit = pitch.soffit(top);
+    // What hangs from the eaves hangs from the drawn ones.
+    let edge = pitch.swept(b.form);
     let share = 0.55 + 0.45 * (hash::splitmix64(b.seed ^ 0x5ed) >> 11) as f64 / (1u64 << 53) as f64;
     let mut blockers: Vec<Vec<furnish::Blocker>> = laid.iter().map(|_| Vec::new()).collect();
     for (k, l) in laid.iter().enumerate() {
@@ -1019,9 +1032,9 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 yaw: yaw(-(bq - a).normalize().perp()),
                 top: wall_top,
                 eave: (last && !flat_roof && eaved[i]).then(|| Eave {
-                    height: soffit,
-                    out: b.roof.overhang.max(0.0),
-                    depth: b.roof.thickness,
+                    height: edge.soffit(top),
+                    out: edge.overhang,
+                    depth: edge.thickness,
                 }),
             });
         }
@@ -1140,6 +1153,26 @@ pub fn build(b: &Building) -> Result<Built, String> {
                     &ledges,
                     share,
                 );
+                if !b.form.is_life() {
+                    // Over whatever runs along its foot.
+                    let foot = (b.courses.iter())
+                        .filter(|c| {
+                            (c.from as usize..=c.to as usize).contains(&k) && c.bottom < 0.5
+                        })
+                        .map(|c| c.bottom + c.height)
+                        .fold(0.0, f64::max);
+                    let head = if last && eaved[i] { soffit } else { wall_top };
+                    let mut rng = Rng::new(b.seed as u32).fork(&format!("bricks {k} {i}"));
+                    trim::bricks(
+                        &mut acc,
+                        [a, e, out_n],
+                        len,
+                        [l.floor + foot + 0.02, head],
+                        holes,
+                        b.quoins.is_none(),
+                        &mut rng,
+                    );
+                }
                 // The inner face, from corner to corner of the inner polygon.
                 let (ia, ib) = (l.inner[i], l.inner[(i + 1) % n]);
                 let (sa, sb) = ((ia - a).dot(e), (ib - a).dot(e));
@@ -1344,15 +1377,25 @@ pub fn build(b: &Building) -> Result<Built, String> {
             b.seed,
             0,
         );
-        let pitch = Pitch {
-            angle: b.roof.angle,
-            upper: b.roof.upper,
-            rise: b.roof.rise,
-            overhang: b.roof.overhang,
-            thickness: b.roof.thickness,
-        };
         let mut slopes = Vec::new();
-        for (role, piece) in roof::roof(&f, b.roof.kind, &pitch, base)? {
+        let life = roof::roof(&f, b.roof.kind, &pitch, base)?;
+        // What a style draws is over what stops a body.
+        let (drawn, how) = if b.form.is_life() {
+            (life, SOLID)
+        } else {
+            for (role, piece) in life {
+                let pts: Vec<DVec3> = piece.poly.iter().map(|p| piece.world(*p)).collect();
+                acc.surface(None, &pts, &[], piece.n, &floor_uv, SOLID);
+                if matches!(role, roof::Role::Slope) {
+                    slopes.push(pts);
+                }
+            }
+            (
+                roof::heavy(&f, b.roof.kind, &pitch, base, b.form)?,
+                trim::DRAWN,
+            )
+        };
+        for (role, piece) in drawn {
             let label = match role {
                 roof::Role::Slope => "roof",
                 roof::Role::Gable => "gable",
@@ -1360,7 +1403,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 roof::Role::Fascia => "fascia",
             };
             let pts: Vec<DVec3> = piece.poly.iter().map(|p| piece.world(*p)).collect();
-            if matches!(role, roof::Role::Slope) {
+            if matches!(role, roof::Role::Slope) && b.form.is_life() {
                 slopes.push(pts.clone());
             }
             let map = |p: DVec3| {
@@ -1370,7 +1413,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 );
                 piece.uv.at(local)
             };
-            acc.poly(label, &pts, &[], piece.n, &map, SOLID);
+            acc.poly(label, &pts, &[], piece.n, &map, how);
         }
         if let Some(c) = &b.roof.chimneys {
             c.stand(&mut acc, slopes, &tl.outer, !panels, b.seed)?;

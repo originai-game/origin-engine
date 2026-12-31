@@ -53,6 +53,7 @@ pub(crate) fn image(path: &str, m: &Material) -> Option<Vec<u8>> {
     Some(surface::pack(
         None,
         &surface::Recipe::Made(Box::new(desc.clone())),
+        m.form,
         map,
     ))
 }

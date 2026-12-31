@@ -4,6 +4,7 @@
 use super::*;
 use og_api::wire::{self, SurfaceDesc, SurfaceMaps};
 use og_author::source_schemas::procedural::{NormalGreen, SurfaceImages, SurfaceInput};
+use og_core::form::Form;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
@@ -63,6 +64,7 @@ fn generator() -> u64 {
         &[
             include_bytes!("surface.rs"),
             include_bytes!("../../../../og-generation/src/surface.rs"),
+            include_bytes!("../../../../og-generation/src/surface/drawn.rs"),
             include_bytes!("../../../../og-generation/src/surface/solid.rs"),
             include_bytes!("../../../../og-core/src/noise.rs"),
         ],
@@ -270,11 +272,17 @@ impl<'a> Composed<'a> {
 }
 
 /// A map as a model's image: this mark, the generator, the map, its size, the declaration it is
-/// of, if any, and what it is made of: parameters or images. Nothing is made until
-/// [`texture::decode`] reads it, so an unchanged model's cook makes no maps.
+/// of, if any, and what it is made of: parameters and the look's shape language, or images. Nothing
+/// is made until [`texture::decode`] reads it, so an unchanged model's cook makes no maps.
 pub(crate) const PACK: &[u8; 8] = b"og-surf\0";
 
-pub(crate) fn pack(id: Option<&str>, recipe: &Recipe, map: Map) -> Vec<u8> {
+pub(crate) fn pack(id: Option<&str>, recipe: &Recipe, form: Form, map: Map) -> Vec<u8> {
+    // The declaration's own maps are the ground's too, and never drawn.
+    let drawn = matches!(recipe, Recipe::Made(desc) if og_generation::drawn(desc.pattern, form));
+    let (id, simplicity) = match drawn {
+        true => (None, form.simplicity),
+        false => (id, 0.0),
+    };
     let mut out = PACK.to_vec();
     out.extend_from_slice(&generator().to_le_bytes());
     out.push(map as u8);
@@ -290,6 +298,7 @@ pub(crate) fn pack(id: Option<&str>, recipe: &Recipe, map: Map) -> Vec<u8> {
     match recipe {
         Recipe::Made(desc) => {
             out.push(0);
+            out.extend_from_slice(&simplicity.to_le_bytes());
             out.extend(wire::encode_value(&**desc));
         }
         Recipe::Images(images) => {
@@ -346,8 +355,14 @@ pub(crate) fn decode_pack(bytes: &[u8]) -> Result<texture::Image, String> {
         let composed = Composed::parse(p.map, p.body).ok_or("a truncated surface pack")?;
         composed.image()?
     } else {
-        p.map
-            .image(&og_generation::og_procgen_surface(Some(p.body))?)
+        let (simplicity, desc) =
+            (p.body.split_first_chunk::<8>()).ok_or("a truncated surface pack")?;
+        let form = Form {
+            simplicity: f64::from_le_bytes(*simplicity),
+            ..Form::LIFE
+        };
+        let desc = wire::decode(Some(desc), "desc")?;
+        p.map.image(&og_generation::surface(&desc, form)?)
     };
     for p in image.rgba.as_chunks_mut::<4>().0 {
         p[3] = 255;
@@ -371,7 +386,9 @@ impl Surface {
     fn image(&self, map: Map) -> Result<texture::Image, String> {
         match &self.recipe {
             Recipe::Made(desc) => {
-                let made = self.made.get_or_init(|| og_generation::surface(desc));
+                let made = self
+                    .made
+                    .get_or_init(|| og_generation::surface(desc, Form::LIFE));
                 Ok(map.image(made.as_ref().map_err(Clone::clone)?))
             }
             Recipe::Images(images) => images.of(map).image(),

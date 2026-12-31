@@ -890,6 +890,7 @@ pub(crate) fn build(
     v: &Village,
     materials: &[Material],
     relief: &Relief,
+    form: Form,
 ) -> Result<Output, String> {
     known(d)?;
     let on = |p: DVec2| DVec3::new(p.x, relief.at(p), p.y);
@@ -998,7 +999,7 @@ pub(crate) fn build(
         }
     }
 
-    let mut all = Settlement::new(rel, d, stand, corner, spots);
+    let mut all = Settlement::new(rel, d, stand, corner, spots, form);
     if v.bare {
         all.warnings.push(format!(
             "plan.terrain.section: the lanes paint no layer of `{}`, so only their ruts show: give its parts the layer of trodden earth",

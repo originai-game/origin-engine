@@ -76,7 +76,7 @@ pub use spline::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use stages::DiskStore;
 pub use succession::{og_procgen_succession, succession};
-pub use surface::{og_procgen_surface, surface};
+pub use surface::{drawn, og_procgen_surface, surface};
 pub use terrain::{
     TerrainTiles, age_cliffs, aging, og_procgen_basin, og_procgen_heightmap,
     og_procgen_terrain_tile, settlement, sills, soft_ground, terrain_recipe, terrain_styled,
