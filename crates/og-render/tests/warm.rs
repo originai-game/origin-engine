@@ -4,8 +4,9 @@
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_render::{
     Antialias, Background, Camera, DebrisPiece, Exposure, InstanceFx, LakeForm, LakeOutline,
-    LightDesc, Material, QualityPreset, RenderDesc, RenderScene, RenderTarget, Renderer, SkinData,
-    SkinnedInstance, WaterBody, WaterForm, frame_skipped, pipeline_counts, shapes,
+    LensRain, LightDesc, Material, ParticleEmitter, ParticleSystem, QualityPreset, RenderDesc,
+    RenderScene, RenderTarget, Renderer, SkinData, SkinnedInstance, StandardMaterial,
+    SurfaceWeather, WaterBody, WaterForm, WaterReflection, frame_skipped, pipeline_counts, shapes,
 };
 
 const SIZE: u32 = 128;
@@ -749,4 +750,138 @@ fn a_smaller_render_never_holds_a_display_frame_for_its_upscaler() {
         pipeline_counts().0 > asked,
         "its pipelines were made before"
     );
+}
+
+/// Rain with its drops on the lens, what a system simulates in compute and a
+/// lake that comes to mirror a body each draw with pipelines the frames
+/// before them had no use for: a display frame goes on without what they draw.
+#[test]
+#[ignore = "requires GPU"]
+fn weather_and_a_mirror_never_hold_a_display_frame_for_their_pipelines() {
+    let mut scene = RenderScene::new();
+    let slab = scene.add_mesh(shapes::cuboid(Vec3::new(40.0, 0.2, 40.0)));
+    let grey = scene.add_material(Material::default());
+    scene.add_instance(slab, grey, Mat4::from_translation(Vec3::Y * -1.0));
+    let body = shapes::cuboid(Vec3::new(0.6, 2.0, 0.6));
+    let skin = SkinData {
+        joints: vec![[0; 4]; body.vertices.len()],
+        weights: vec![[1.0, 0.0, 0.0, 0.0]; body.vertices.len()],
+    };
+    let body = scene.add_skinned_mesh(body, skin);
+    // Its own picture draws with the physical pipelines, a mirror's does not.
+    let coated = scene.add_standard_material(StandardMaterial {
+        clearcoat: 1.0,
+        ..Default::default()
+    });
+    (scene.objects.joint_palettes).push(vec![Mat4::IDENTITY].into());
+    (scene.objects.skinned_instances).push(SkinnedInstance::new(body, coated, Mat4::IDENTITY, 0));
+    let sparks = scene.add_emitter(sparks());
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 1.5, 6.0),
+        ..Default::default()
+    };
+    scene.look.post.lens_rain = Some(LensRain { amount: 1.0 });
+    scene.world.water.push(WaterBody {
+        reflection: WaterReflection::Auto,
+        form: WaterForm::Lake(LakeForm {
+            outline: LakeOutline::Rect(Vec2::splat(40.0)),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    scene.frame.display = true;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    let mut played = |scene: &mut RenderScene, change: &str| {
+        let asked = pipeline_counts().0;
+        for _ in 0..3 {
+            for _ in 0..4 {
+                scene.frame.tick += 1;
+                for s in &mut scene.effects.particles {
+                    s.tick = scene.frame.tick;
+                }
+                let stats = renderer.render(scene, &RenderTarget::Offscreen).unwrap();
+                let waited = stats.compile_wait_us;
+                assert!(change.is_empty() || waited < 500, "{change}: {waited} us");
+            }
+            settle();
+        }
+        assert!(pipeline_counts().0 > asked, "{change}: made before");
+    };
+    played(&mut scene, "");
+    scene.atmosphere.surface_weather = Some(SurfaceWeather {
+        rain: 1.0,
+        wetness: 1.0,
+        ..Default::default()
+    });
+    played(&mut scene, "rain");
+    let tick = scene.frame.tick;
+    (scene.effects.particles).push(ParticleSystem::new(1, sparks, Mat4::IDENTITY, 7, tick));
+    played(&mut scene, "particles");
+    scene.world.water[0].reflection = WaterReflection::Planar;
+    played(&mut scene, "a mirror");
+}
+
+fn sparks() -> ParticleEmitter {
+    ParticleEmitter {
+        max_particles: 300,
+        rate: 90.0,
+        lifetime: [1.0, 2.0],
+        speed: [1.0, 3.0],
+        ..Default::default()
+    }
+}
+
+/// Two systems whose first ticks a display drew without their pipelines, and
+/// the same two stepped by a renderer that waited for them.
+#[test]
+#[ignore = "requires GPU"]
+fn particles_that_waited_for_their_pipelines_stand_where_they_would_have() {
+    let stepped = |display: bool| {
+        let mut scene = RenderScene::new();
+        let sparks = [0, 1].map(|k| {
+            scene.add_emitter(ParticleEmitter {
+                max_particles: 300 + 100 * k,
+                ..sparks()
+            })
+        });
+        scene.frame.display = display;
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: SIZE,
+            height: SIZE,
+            ..Default::default()
+        })
+        .expect("a GPU adapter");
+        // The first frame waits whatever it is.
+        renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+        for (id, emitter) in (1..).zip(sparks) {
+            let at = Mat4::from_translation(Vec3::X * id as f32);
+            (scene.effects.particles).push(ParticleSystem::new(id, emitter, at, id, 0));
+        }
+        let mut late = false;
+        for tick in 1..40 {
+            scene.frame.tick = tick;
+            for s in &mut scene.effects.particles {
+                s.tick = tick;
+            }
+            renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+            late |= frame_skipped() > 0;
+            if tick == 30 {
+                settle();
+            }
+        }
+        assert_eq!(late, display, "whether its first ticks went undrawn");
+        [1, 2].map(|id| renderer.read_particles(id).expect("simulated in compute"))
+    };
+    let (waited, late) = (stepped(false), stepped(true));
+    for (waited, late) in waited.iter().zip(&late) {
+        assert!(waited.iter().any(|p| p.pos_age[1].abs() > 0.5), "none flew");
+        for (a, b) in waited.iter().zip(late) {
+            assert_eq!(a.pos_age, b.pos_age);
+        }
+    }
 }

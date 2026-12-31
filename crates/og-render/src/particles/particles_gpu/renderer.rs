@@ -4,6 +4,7 @@ use crate::particles::blend::{HALF_RES_BLEND, blend_state};
 impl FrameSystem {
     fn visible(&self, mask: u32, distort: bool, view: Option<&crate::frame::Frustum>) -> bool {
         self.layers & mask != 0
+            && !self.held
             && self.kind != DrawKind::Sprite
             && (distort || self.kind != DrawKind::Distort)
             && view
@@ -54,16 +55,17 @@ impl ParticleRenderer {
         {
             return true;
         }
-        let made = [
-            self.sim.ahead(),
-            self.compact_pipeline.ahead(),
-            !scene
-                .emitters()
-                .iter()
-                .any(|e| matches!(e.render, ParticleRender::Sprite { .. }))
-                || self.sprites_pipeline.ahead(),
-        ];
-        made.iter().all(|&m| m)
+        self.kernels_ahead(
+            (scene.emitters().iter()).any(|e| matches!(e.render, ParticleRender::Sprite { .. })),
+        )
+    }
+
+    /// Asks for the compute pipelines a system steps with, and with
+    /// `sprites` the 2D ones' own; whether they are made.
+    pub(super) fn kernels_ahead(&self, sprites: bool) -> bool {
+        self.sim.ahead()
+            & self.compact_pipeline.ahead()
+            & (!sprites || self.sprites_pipeline.ahead())
     }
 
     /// Makes one compute pipeline not yet made; false when all are
@@ -1354,6 +1356,7 @@ fn reactive_pipeline_key_distinguishes_layouts_and_hooks() {
         child: None,
         slots: [0..1, 0..0],
         source: VertexSource::Cpu(Packed::default()),
+        held: false,
         bound: None,
         kind: DrawKind::Billboard,
         mesh: None,

@@ -811,6 +811,21 @@ impl ParticleRenderer {
             keep
         });
 
+        // A display frame waits for no kernel. What it would step is left as
+        // it stands, uncommitted, and catches up in the frame that has them.
+        let sprites = !out.sprite_systems.is_empty();
+        if out.any_gpu && !crate::deferred::waits() && !self.kernels_ahead(sprites) {
+            crate::deferred::skip();
+            for s in &mut out.systems {
+                s.held = !matches!(s.source, VertexSource::Cpu(_));
+            }
+            out.sprite_systems.clear();
+            work = GpuWork::default();
+            self.pool.sim_entries_cpu.clear();
+            self.pool.compact_tiles_cpu.clear();
+            self.pool.indirect_init_cpu.clear();
+        }
+        let pool = &mut self.pool;
         let (waves, min_sub_counters) = assemble_waves(pool, &work);
         out.gpu_plan = FrameGpuPlan {
             waves,

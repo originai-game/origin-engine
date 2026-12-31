@@ -459,11 +459,13 @@ impl Renderer {
                 || (self.reflections.tiles)
                     .get_or_init(|| water::MirrorTiles::new(&self.device))
                     .ahead(self.samples),
-            self.particles.gpu.ahead(scene),
+            // In play the particles and the wet glass sit frames out alone.
+            !self.awaiting_display || self.particles.gpu.ahead(scene),
             self.post.exposure.pre.pipeline.ahead(),
             !auto || self.post.exposure.incident.cells(&self.device).0.ahead(),
             !ssgi || (self.post.color_mips.ahead() & self.post.gi_denoise.ahead()),
-            self.frame_lens_rain(scene, orthographic, forward).is_none()
+            !self.awaiting_display
+                || self.frame_lens_rain(scene, orthographic, forward).is_none()
                 || self.post.lens_rain.ahead(),
             // (In play TAA resolves until it is made: `settle_fsr`.)
             !self.awaiting_display
