@@ -73,7 +73,7 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
         ..a
     };
     let build = |seed: u32, offset: f32| {
-        headwall(&a, &b, 0, &fall_rock(seed), seed, 0.25, |q| {
+        headwall(&a, &b, 0, &fall_rock(seed), false, seed, 0.25, |q| {
             let edge = if q.x > 0. { offset } else { 0. };
             if q.y < edge { 6. } else { 0. }
         })
@@ -88,7 +88,7 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
         level: 4.4,
         ..a
     };
-    let (rib, cut) = headwall(&a, &step, 0, &fall_rock(17), 17, 0.25, |q| {
+    let (rib, cut) = headwall(&a, &step, 0, &fall_rock(17), false, 17, 0.25, |q| {
         if q.y < 0. { 5.5 } else { 4. }
     });
     let bank = a.width * 0.5 + a.bank();
@@ -112,7 +112,7 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
             joint: 5.,
             ..fall_rock(seed)
         };
-        headwall(&a, &b, 0, &slabs, seed, 0.25, |q| {
+        headwall(&a, &b, 0, &slabs, false, seed, 0.25, |q| {
             if q.y < 0. { 6. } else { 0. }
         })
         .0
@@ -155,7 +155,7 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
     );
     // The entire outer bank can be higher than the upstream water.
     // A contour fixed to the pool then misses the bank altogether.
-    let (raised, _) = headwall(&a, &b, 0, &fall_rock(17), 17, 0.25, |q| {
+    let (raised, _) = headwall(&a, &b, 0, &fall_rock(17), false, 17, 0.25, |q| {
         let rise = if q.x > 1.5 { 7. } else { 0. };
         let edge = if q.x > 0. { 1. } else { 0. };
         rise + if q.y < edge { 6. } else { 0. }
@@ -219,6 +219,100 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
     }
 }
 
+/// Behind a high fall stands rock, block out before block as in a cliff, from
+/// under the lip to the pool: the ground is nowhere before it, nor it before
+/// the jet.
+#[test]
+fn a_high_falls_wall_is_rock_between_the_ground_and_the_jet() {
+    use og_core::glam::Vec2;
+    use og_worldgen::cliffs::{Cliffs, headwall};
+    use og_worldgen::graph::NoStore;
+    use og_worldgen::terrain::{Fall, Recipe, Source, Step, Water, is_fall};
+    let (columns, rows) = (121u32, 241u32);
+    let heights: Vec<f32> = (0..columns * rows)
+        .map(|i| {
+            let (x, z) = ((i % columns) as f32 - 60.0, (i / columns) as f32 - 120.0);
+            (if z < 0.0 { 40.0 } else { 20.0 }) - 0.04 * z + 0.08 * x.abs()
+        })
+        .collect();
+    let made = Recipe {
+        columns,
+        rows,
+        size: [120.0, 240.0],
+        seed: 1,
+        sea: None,
+        control: None,
+        holes: None,
+        source: Source::Heights(heights.into()),
+        steps: vec![Step::Water(Water {
+            source: 20_000.0,
+            width: 4.0,
+            falls: vec![Fall {
+                at: [0.0, 0.0],
+                width: 8.0,
+            }],
+            ..Water::default()
+        })],
+    }
+    .run(&mut NoStore, &mut |_, _| {})
+    .unwrap();
+    let (heights, waters) = (made.heights, made.water.unwrap());
+    let ground = |q: Vec2| {
+        let q = q.clamp(Vec2::ZERO, Vec2::new(119.9, 239.9));
+        let (i, j) = (q.x as usize, q.y as usize);
+        let at = |i: usize, j: usize| heights[j * columns as usize + i];
+        let across = |j: usize| at(i, j) + (at(i + 1, j) - at(i, j)) * q.x.fract();
+        across(j) + (across(j + 1) - across(j)) * q.y.fract()
+    };
+    let run = |p: &[og_worldgen::terrain::RiverPoint]| {
+        Vec2::new(p[1].x - p[0].x, p[1].z - p[0].z).length()
+    };
+    let fall = (waters.rivers.iter())
+        .flat_map(|r| r.stations.windows(2))
+        .find(|p| p[0].level - p[1].level > 10.0 && is_fall(p[0].level - p[1].level, run(p)))
+        .unwrap();
+    let (a, b) = (&fall[0], &fall[1]);
+    let (drop, long) = (a.level - b.level, run(fall));
+    let flow = Vec2::new(b.x - a.x, b.z - a.z) / long;
+    let across = Vec2::new(flow.y, -flow.x);
+    let of = Cliffs {
+        relief: 1.0,
+        ..fall_rock(17)
+    };
+    let (wall, _) = headwall(a, b, 0, &of, false, 17, 1.0, ground);
+    assert_eq!(pinholes(&wall), 0);
+    let mut relief = 0.0f32;
+    for x in [-3.0, -1.5, 0.0, 1.5, 3.0f32] {
+        for under in 2..(drop as i32 - 1) {
+            let y = a.level - under as f32;
+            let on = |q: &&[f32; 3]| {
+                let d = Vec2::new(q[0] - a.x, q[2] - a.z);
+                (d.dot(across) - x).abs() < 0.5 && (q[1] - y).abs() < 0.5
+            };
+            let out = (wall.positions.iter().filter(on))
+                .map(|q| Vec2::new(q[0] - a.x, q[2] - a.z).dot(flow));
+            let [near, far] = out.fold([f32::MAX, f32::MIN], |[n, f], d| [n.min(d), f.max(d)]);
+            assert!(far > f32::MIN, "no rock {under} m under the lip at {x}");
+            relief = relief.max(far - near);
+            let step = (0..60)
+                .map(|k| 0.1 * k as f32)
+                .take_while(|&d| ground(Vec2::new(a.x, a.z) + across * x + flow * d) > y)
+                .last();
+            let step = step.unwrap_or(0.0);
+            assert!(
+                far > step - 0.1,
+                "ground {step} m out, rock {far}, {under} m under"
+            );
+            let jet = long * ((under as f32 + 0.5) / drop).sqrt();
+            assert!(
+                far < jet,
+                "rock {far} m out, the jet {jet}, {under} m under"
+            );
+        }
+    }
+    assert!(relief > 0.6, "{relief}");
+}
+
 /// The rock at a fall's lip parts a wide, shallow stream in two, lets a deep
 /// one over in one sheet, and dams neither half.
 #[test]
@@ -247,7 +341,7 @@ fn a_headwalls_sill_leaves_the_river_its_depth() {
             ..a
         };
         let half = 0.5 * a.width;
-        let (wall, _) = headwall(&a, &b, 0, &fall_rock(seed), seed, 0.25, |q| {
+        let (wall, _) = headwall(&a, &b, 0, &fall_rock(seed), false, seed, 0.25, |q| {
             if q.y < 0. { 6. } else { 0. }
         });
         let faces: Vec<_> = (wall.indices.as_chunks::<3>().0.iter())
@@ -307,7 +401,7 @@ fn a_headwall_is_bedded_to_the_top_of_a_high_bank() {
         level: 0.,
         ..a
     };
-    let (wall, _) = headwall(&a, &b, 0, &fall_rock(17), 17, 0.25, |q| {
+    let (wall, _) = headwall(&a, &b, 0, &fall_rock(17), false, 17, 0.25, |q| {
         if q.y < 0. { 15. } else { 0. }
     });
     // The area of the wings' level rock: the tops and undersides of beds.
@@ -348,7 +442,7 @@ fn a_headwalls_crest_hangs_no_curtain_where_the_hill_falls_away() {
     };
     // A rib of a hill, whose far side is as low as the pool.
     for seed in 0..8 {
-        let (wall, _) = headwall(&a, &b, 0, &fall_rock(seed), seed, 0.25, |q| {
+        let (wall, _) = headwall(&a, &b, 0, &fall_rock(seed), false, seed, 0.25, |q| {
             if (-3.2..0.).contains(&q.y) { 8. } else { 0. }
         });
         for t in wall.indices.as_chunks::<3>().0 {
