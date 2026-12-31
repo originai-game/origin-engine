@@ -749,6 +749,7 @@ impl SsrRenderer {
     /// `depth` and `gbuffer` the prepass's, `prev_lit` the previous frame's
     /// lit image (a placeholder when there is none), `incident` the light on
     /// this frame's surfaces (post/incident.rs).
+    #[allow(clippy::too_many_arguments)]
     pub fn encode(
         &self,
         device: &wgpu::Device,
