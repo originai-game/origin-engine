@@ -549,7 +549,7 @@ impl Grid {
             let [to_low, to_high] = self.reaches[f as usize];
             let vl = work.velocity[i] + work.slopes[i][axis] * to_low;
             let vr = work.velocity[j] + work.slopes[j][axis] * to_high;
-            edges.normal[axis].0[k] = 1.0;
+            edges.along_y[k] = u32::from(face.along_y).wrapping_neg();
             edges.length.0[k] = face.length;
             edges.sill.0[k] = face.bed.unwrap_or_else(|| low.bed.max(high.bed));
             edges.bed[0].0[k] = low.bed;
@@ -819,8 +819,8 @@ impl std::ops::Mul<Wide> for f32 {
 
 /// [`WIDTH`] edges and the water either side of each, the low side's first.
 struct Edges {
-    /// 1 along the axis each faces, x or y, 0 along the other.
-    normal: [Wide; 2],
+    /// All ones where the edge faces along y, zero where it faces along x.
+    along_y: [u32; WIDTH],
     length: Wide,
     /// The bed it passes over.
     sill: Wide,
@@ -840,7 +840,7 @@ struct Through {
 
 impl Edges {
     const NONE: Self = Self {
-        normal: [Wide::ZERO; 2],
+        along_y: [0; WIDTH],
         length: Wide::ZERO,
         sill: Wide::ZERO,
         bed: [Wide::ZERO; 2],
@@ -855,9 +855,9 @@ impl Edges {
         };
         let (hl, hr) = (over(0), over(1));
         let [vl, vr] = self.velocity;
-        let n = self.normal;
-        let ul = vl[0] * n[0] + vl[1] * n[1];
-        let ur = vr[0] * n[0] + vr[1] * n[1];
+        let y = self.along_y;
+        let ul = Wide::pick(y, vl[1], vl[0]);
+        let ur = Wide::pick(y, vr[1], vr[0]);
         let wave = |u: Wide, h: Wide| u.map(f32::abs) + (g * h).map(f32::sqrt);
         let speed = wave(ul, hl).max(wave(ur, hr));
         // The momentum along the edge goes with the water through it (the
@@ -877,12 +877,13 @@ impl Edges {
         // cell, leaving half the reconstructed pressure jump pushing both
         // cells.
         let pressure = (0.25 * g) * (hr - hl) * (hr + hl);
-        let [low, high] = [1.0, -1.0].map(|way: f32| {
-            [0, 1].map(|axis| {
-                let n = n[axis];
-                let along = Wide::pick(up, vl[axis] - n * ul, vr[axis] - n * ur);
-                self.length * (n * through + along * depth + way * (n * pressure))
-            })
+        // Pressure acts only across the edge. Both sides carry the same
+        // tangential momentum, taken from the upstream cell.
+        let tangent = Wide::pick(up, Wide::pick(y, vl[0], vl[1]), Wide::pick(y, vr[0], vr[1]));
+        let along = self.length * (tangent * depth);
+        let [low, high] = [through + pressure, through - pressure].map(|normal| {
+            let across = self.length * normal;
+            [Wide::pick(y, along, across), Wide::pick(y, across, along)]
         });
         Through {
             depth: self.length * depth,
