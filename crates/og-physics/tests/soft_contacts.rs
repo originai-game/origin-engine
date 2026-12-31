@@ -183,6 +183,31 @@ fn strung(w: &mut World, span: f32, y: f32, length: f32) -> Entity {
 }
 
 #[test]
+fn rope_damping_controls_air_drag_but_not_its_own_acceleration() {
+    let (mut w, physics) = scene(PROFILE_3D, -9.81);
+    physics.set_air(Air {
+        wind: Vec3::X * 3.,
+        ..Default::default()
+    });
+    let free = w.spawn((at(0., 4., 0.), Rope::default())).unwrap();
+    let driven = w
+        .spawn((
+            at(0., 4., 8.),
+            Rope {
+                damping: 0.,
+                wind: Vec3::Z * 2.,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    run(&mut w, 60);
+    let tip = |e| *physics.rope_points(e).unwrap().last().unwrap();
+    assert!(tip(free).x > 0.3);
+    assert_eq!(tip(driven).x, 0.);
+    assert!(tip(driven).z > 8.3);
+}
+
+#[test]
 fn a_rope_blown_hard_stops_at_a_thin_wall() {
     for profile in PROFILES {
         for (thickness, side) in [

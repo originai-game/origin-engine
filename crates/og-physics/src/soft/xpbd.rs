@@ -12,6 +12,11 @@ pub(crate) fn keep_per_substep(damping: f32, dt: f32, substeps: u32) -> f32 {
     og_core::math::damping_keep(damping, dt / substeps.max(1) as f32)
 }
 
+/// Damp velocity relative to the air, keeping the still-air decay unchanged.
+pub(crate) fn damp_in_air(velocity: Vec3, air: Vec3, keep: f32) -> Vec3 {
+    velocity * keep + air * (1.0 - keep)
+}
+
 /// The nearest point of a solid by some point, and which way is out.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Surface {
@@ -370,12 +375,9 @@ impl RopeState {
                 if w == 0.0 || i == 0 || (i == last && end.is_some()) {
                     continue;
                 }
-                self.velocities[i] *= keep;
-                self.velocities[i] += (gravity * rope.gravity_scale
-                    + rope.wind
-                    + solids.acceleration(self.points[i])
-                    + solids.air(self.points[i]))
-                    * h;
+                let p = self.points[i];
+                self.velocities[i] = damp_in_air(self.velocities[i], solids.air(p), keep)
+                    + (gravity * rope.gravity_scale + rope.wind + solids.acceleration(p)) * h;
                 if let Some((depth, wvel, wacc)) = solids.water(self.points[i]) {
                     let ratio = (0.5 / rope.mass.max(0.25)).min(0.85);
                     apply_water(
