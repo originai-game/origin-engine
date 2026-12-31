@@ -15,15 +15,19 @@ export default file.look({
     autoExposure: true,
     adaptSpeedUp: 1,
     adaptSpeedDown: 3,
+    nightColor: "#8299c6",
+    nightDepth: 1,
     bloom: true,
-    bloomThreshold: 1.1,
-    bloomIntensity: 0.2,
+    // Only lamps and the sun glow, and narrowly: a wide halo whitens the
+    // wall round a daylit window.
+    bloomThreshold: 2,
+    bloomIntensity: 0.04,
     volumetricFog: false,
     contactShadows: false,
     screenSpaceGi: false,
     // Flat ambient tones ask little of the light around them.
     giCascades: 2,
-    giRays: 32,
+    giRays: 64,
     // Broad soft clouds want no fine march.
     cloudLayers: 1,
     cloudDetail: false,
@@ -35,12 +39,17 @@ export default file.look({
     toonSoftness: 1,
     toonBlend: 0.16,
     toonAmbient: 0.5,
-    shadowTint: "#4a6a9c",
-    shadowTintAmount: 0.4,
+    shadowTint: "#3f68b4",
+    shadowTintAmount: 0.6,
     shadowDarkness: 0.25,
     rimColor: "#fff0c8",
     rimIntensity: 0,
     rimPower: 3.5,
+  },
+  // Panes of deep gold: the tone curve pales a lamp as it brightens it.
+  WindowLight: {
+    brightness: 7,
+    color: [1, 0.4, 0.02],
   },
   Fog: {
     enabled: true,
@@ -62,6 +71,11 @@ export default file.look({
     maxSize: 512,
     filter: "linear",
     mips: "full",
+  },
+  // A photograph on a wall or a road is drawn again in a few flat tones.
+  ArtPalette: {
+    maxColors: 8,
+    rampSteps: 4,
   },
   ArtShape: {
     propFaces: 6000,
