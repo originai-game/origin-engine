@@ -1103,6 +1103,58 @@ fn a_room_captured_from_afar_is_captured_again_in_its_own_light() {
     );
 }
 
+/// In play a room's capture is spread, a face a frame and one room at a time,
+/// and shown once all six faces are of one view; a frame of a loading scene
+/// draws them all at once.
+#[test]
+#[ignore = "requires GPU"]
+fn rooms_are_captured_a_face_a_frame_in_play() {
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 128,
+        height: 128,
+        ..Default::default()
+    })
+    .expect("renderer");
+    renderer.set_pass_clock(Some(|| 0.0), false);
+    let mut scene = RenderScene::new();
+    let mesh = scene.add_mesh(shapes::sphere(12, 8));
+    let material = scene.add_material(Material::default());
+    scene.add_instance(mesh, material, Mat4::IDENTITY);
+    // The pipelines are made by a frame that waits for them.
+    let mut draw = |scene: &RenderScene| {
+        renderer
+            .render(scene, &RenderTarget::Offscreen)
+            .expect("render");
+        let drawn = (renderer.pass_timings().iter()).any(|p| p.name == "reflection-probes");
+        (drawn, renderer.room_captures())
+    };
+    let room = |id: u64, x: f32| {
+        let mut room = ReflectionProbe::new(id, Vec3::new(x, 1.0, 0.0), Vec3::splat(6.0));
+        room.resolution = 32;
+        room
+    };
+    scene.lighting.reflection_probes = vec![room(1, 0.0)];
+    assert_eq!(draw(&scene), (true, 1));
+    scene.frame.display = true;
+    scene.frame.loading = true;
+    scene.lighting.reflection_probes = vec![room(2, 1.0), room(3, 2.0)];
+    assert_eq!(draw(&scene), (true, 3), "all at once while loading");
+    scene.frame.loading = false;
+    assert_eq!(draw(&scene), (false, 3));
+    scene.lighting.reflection_probes = vec![room(4, 3.0), room(5, 4.0)];
+    let mut count = |scene: &RenderScene, n| (0..n).map(|_| draw(scene)).collect::<Vec<_>>();
+    let mut six = vec![(true, 3); 5];
+    six.push((true, 4));
+    assert_eq!(count(&scene, 6), six, "one room");
+    // It moves with half its next cube drawn: that starts over.
+    assert_eq!(count(&scene, 3), [(true, 4); 3]);
+    scene.lighting.reflection_probes[1].position.x += 1.0;
+    let mut six = vec![(true, 4); 5];
+    six.push((true, 5));
+    assert_eq!(count(&scene, 6), six, "the other, from where it now is");
+    assert_eq!(draw(&scene), (false, 5));
+}
+
 /// The brightest an eye sees in a hollow of `size` round `middle`, sealed in
 /// 60 m of rock under `sky`, at an exposure of `ev`; of 255.
 fn in_the_rock(middle: Vec3, size: Vec3, sky: Background, ev: f32) -> u8 {

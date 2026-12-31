@@ -116,6 +116,10 @@ impl Renderer {
             .prepare(&self.device, &self.queue, &scene.lighting.baked);
         // Reflection probes: their layers of the reflection atlas, their due
         // captures and the probe table (probes.rs).
+        let frame = &scene.frame;
+        let paced = frame.display
+            && !(frame.loading || frame.prepare_scripted)
+            && !(self.awaiting_display || self.capturing);
         let probe_frame = self.probes.prepare(
             &self.device,
             &self.queue,
@@ -132,6 +136,7 @@ impl Renderer {
                     .map(|m| &m.view)
             },
             |p| (self.gi_probes.as_ref()).and_then(|g| g.lights(p, scene.frame.camera.position)),
+            paced,
         );
         let active_probes: Vec<ReflectionProbe> = probe_frame.active.iter().map(|a| a.0).collect();
         (probe_frame, active_probes)

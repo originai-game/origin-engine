@@ -464,7 +464,6 @@ impl Renderer {
             for (&(slot_idx, i), faces) in prep.probe_frame.due.iter().zip(&prep.probe_frame.faces)
             {
                 let probe = prep.probe_frame.active[i].0;
-                let lit = self.room_lit(&probe, scene) == Some(true);
                 let slot = &mut self.probes.slots[slot_idx];
                 if faces.end < 6 {
                     if !retry {
@@ -475,10 +474,11 @@ impl Renderer {
                 if probe.mode == crate::ProbeMode::Baked {
                     self.probes.captures += 1;
                 }
+                let (sky, lit) = slot.refresh.begun;
                 slot.refresh.finish(&probe, scene);
                 slot.captured = (!retry).then_some(probes::Captured {
                     tick: scene.frame.tick,
-                    sky: prep.probe_frame.sky_light,
+                    sky,
                     view: probe.capture_view(scene),
                     lit,
                 });

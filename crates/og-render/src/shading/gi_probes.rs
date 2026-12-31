@@ -1618,6 +1618,23 @@ impl GiProbes {
         self.slices.clear();
     }
 
+    /// Whether every live entry shows its light: traced for [`SHOWN`] updates
+    /// since the light or the scene last changed, or for `frames`.
+    pub fn shown(&self, frames: u64) -> bool {
+        (self.entries.iter().zip(&self.convergence.entries))
+            .enumerate()
+            .all(|(k, (e, s))| s.age.max(frames) >= SHOWN * u64::from(self.period(k, e)))
+    }
+
+    /// The frames in which entry `k`'s probes are each updated once.
+    fn period(&self, k: usize, e: &Entry) -> u32 {
+        if e.region {
+            region_period(&self.regions)
+        } else {
+            1 << (k - self.regions.len())
+        }
+    }
+
     /// Whether the field lights `room`: `None` where no entry holds it (its
     /// capture point alone, with the `eye` inside: more never comes), else
     /// whether the probes there were traced for long enough to show their
@@ -1648,12 +1665,7 @@ impl GiProbes {
             if !holds(start) {
                 continue;
             }
-            let period = if e.region {
-                region_period(&self.regions)
-            } else {
-                1 << (k - self.regions.len())
-            };
-            let window = SHOWN * u64::from(period);
+            let window = SHOWN * u64::from(self.period(k, e));
             let shown = self.frame >= window
                 && (s.left.iter()).all(|&(at, was)| self.frame >= at + window || holds(was));
             lit = Some(lit.unwrap_or(false) || shown);

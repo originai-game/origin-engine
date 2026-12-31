@@ -266,6 +266,10 @@ pub(crate) struct ProbeSlot {
 pub(crate) struct Refresh {
     view: Option<(Vec3, Vec3, f32, u32)>,
     pub drawn: usize,
+    /// The sky's light, and whether the irradiance field lit the room, as the
+    /// next cube's first face was drawn: what changes before its last leaves
+    /// the cube stale.
+    pub begun: (Option<f32>, bool),
 }
 
 impl Refresh {
@@ -300,6 +304,16 @@ impl Refresh {
         } else {
             0..0
         }
+    }
+
+    /// The next face of a room's cube, drawn a face a frame.
+    fn next(&mut self, p: &ReflectionProbe, scene: &crate::RenderScene) -> std::ops::Range<usize> {
+        let view = Some(Self::view(p, scene));
+        if self.view != view {
+            self.drawn = 0;
+            self.view = view;
+        }
+        self.drawn..self.drawn + 1
     }
 
     pub fn finish(&mut self, p: &ReflectionProbe, scene: &crate::RenderScene) {
@@ -643,7 +657,8 @@ impl Probes {
     /// map, or a capture), so one not captured yet (or never, on a device
     /// without the probes' pass) leaves its box to the sky and the
     /// irradiance field rather than reflecting a black layer. `lit`: whether
-    /// the field lights a probe's room.
+    /// the field lights a probe's room. `paced`: a frame of play, which draws
+    /// one face of one room: a whole cube is several frames' work.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare<'m>(
         &mut self,
@@ -655,6 +670,7 @@ impl Probes {
         samples: u32,
         baked: impl Fn(EnvironmentMapHandle) -> Option<&'m wgpu::TextureView>,
         lit: impl Fn(&ReflectionProbe) -> Option<bool>,
+        paced: bool,
     ) -> ProbeFrame {
         let mut frame = ProbeFrame::default();
         let probes = &scene.lighting.reflection_probes;
@@ -765,6 +781,7 @@ impl Probes {
         let dims = (atlas.layers.size, atlas.layers.levels());
         let mut table: Vec<(ReflectionProbe, u32)> = Vec::with_capacity(active.len());
         let mut refreshing = false;
+        let mut paced_out = false;
         for (i, p) in active.iter().enumerate() {
             let layer = frame.layers[i];
             if let Some((h, view)) = map(p) {
@@ -828,7 +845,18 @@ impl Probes {
                 (ProbeMode::Baked, Some(_)) => 0..0,
                 (ProbeMode::Realtime, Some(c)) => s.refresh.faces(p, scene, c.tick),
             };
-            if !faces.is_empty() && !(p.mode == ProbeMode::Baked && p.defer_capture) {
+            let room = p.mode == ProbeMode::Baked;
+            let held = room && (p.defer_capture || paced_out);
+            if !faces.is_empty() && !held {
+                let faces = if room && paced {
+                    paced_out = true;
+                    s.refresh.next(p, scene)
+                } else {
+                    faces
+                };
+                if faces.start == 0 {
+                    s.refresh.begun = (frame.sky_light, lit(p) == Some(true));
+                }
                 refreshing |= stale;
                 s.layer = Some(layer);
                 frame.due.push((slot, i));

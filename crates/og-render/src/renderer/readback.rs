@@ -445,6 +445,37 @@ impl Renderer {
             .is_some_and(|c| c.lit || !self.traces_field(scene))
     }
 
+    /// Whether no later frame draws `p`'s capture again while its room and
+    /// the sky stand: it is in the irradiance field's light, or the field does
+    /// not reach the room.
+    pub fn room_settled(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> bool {
+        let lit = self.room_lit(p, scene);
+        (self.probes.ready(p, scene, lit)).is_some_and(|c| c.lit || lit.is_none())
+    }
+
+    /// Whether the view shows `p`'s room large: the camera is in its reach, or
+    /// sees it from no farther than it is long.
+    pub fn room_near(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> bool {
+        let ((lo, hi), camera) = (p.reach(), &scene.frame.camera);
+        let away = camera
+            .position
+            .clamp(lo, hi)
+            .distance_squared(camera.position);
+        let aspect = self.width as f32 / self.height.max(1) as f32;
+        let seen = || {
+            let view = crate::frame::camera_frame(camera, aspect, glam::Vec2::ZERO);
+            Frustum::from_view_proj(view.view_proj).intersects_box(lo, hi)
+        };
+        away == 0.0 || (away <= p.size.max_element().powi(2) && seen())
+    }
+
+    /// Whether the bounced light around the camera shows, given the frames
+    /// drawn since the scene was whole: a light that flickers never lets it
+    /// settle, so that many frames do as well.
+    pub fn field_shown(&self, frames: u64) -> bool {
+        (self.gi_probes.as_ref()).is_none_or(|g| g.shown(frames))
+    }
+
     /// Whether the irradiance field lights `p`'s room (`None`: it does not reach it).
     pub(crate) fn room_lit(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> Option<bool> {
         (self.gi_probes.as_ref())
