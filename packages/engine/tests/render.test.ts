@@ -122,6 +122,7 @@ function changed(a: Image, b: Image, by = 24): number {
 gpuTest("trails, beams and ribbons draw strips", () => {
   const dark = (w: World) => {
     must(w.resource(og.Environment)).intensity = 0;
+    must(w.resource(og.RenderSettings)).sky = false;
   };
   const plain = frameOf(og.game({ start: dark }), 30);
   // A beam across the view.
