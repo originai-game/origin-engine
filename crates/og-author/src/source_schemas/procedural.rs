@@ -128,6 +128,13 @@ pub struct EffectTextureInput {
     /// Nonnegative radial source speed in cube widths/s.
     #[schemars(range(min = 0))]
     pub expansion: f32,
+    /// fluid2d only: the air a fire that goes on burning draws in and up past itself, 1/s. It
+    /// runs in to the source's axis and rises the faster the higher, at `draught` × (0.5 + height)
+    /// cube widths/s, and draws the flames out into tongues; left out or 0, the gas rises through
+    /// still air and rolls up into a cloud, as a blast's does. 2 to 3 for a camp fire.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0), extend("x-og-unit" = "1/s"))]
+    pub draught: Option<f32>,
     /// Nonnegative exponential density loss/second.
     #[schemars(range(min = 0))]
     pub decay: f32,
