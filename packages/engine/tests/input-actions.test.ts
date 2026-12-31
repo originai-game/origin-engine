@@ -52,7 +52,7 @@ test("actions over keys and a pad, rebound by a capture, saved, and glyphed", ()
   engine.advance(1);
   expect(seen[0]).toEqual({ jump: true, move: { x: 1, y: 0 } });
   expect(og.input.device(world)).toBe("keyboardMouse");
-  expect(og.input.glyph(world, "move")).toMatchObject({ icon: "key.wasd", text: "W A S D" });
+  expect(og.input.glyph(world, "move")).toMatchObject({ icon: "", text: "W A S D" });
   engine.probe.input({ kind: "key", key: "KeyD", action: "up" } as never);
   engine.probe.input({ kind: "key", key: "Space", action: "up" } as never);
   engine.advance(1);

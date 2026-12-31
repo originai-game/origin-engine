@@ -80,10 +80,9 @@ pub fn binding_glyphs(bindings: &[Binding], device: Device) -> Vec<(Glyph, Strin
 }
 
 /// One glyph for a list of a binding's glyphs: a single control's own, a
-/// composite's texts together with a set's icon where one names them
-/// (`key.wasd`, `key.arrows`, `xbox.dpad`), else an empty icon with `+`-joined
-/// chord text (e.g. `LB+RB`, `Ctrl+S`) so multi-key chords are never truncated
-/// to the first control's single icon.
+/// d-pad's icon, four keys' texts side by side (`W A S D`: an icon of four
+/// keys is too small to read at a letter's height), else `+`-joined chord text
+/// (`LB+RB`, `Ctrl+S`), so that a chord is never cut to its first control.
 pub fn combined_glyph(parts: &[(Glyph, String)], device: Device) -> Option<Glyph> {
     match parts {
         [] => None,
@@ -92,14 +91,8 @@ pub fn combined_glyph(parts: &[(Glyph, String)], device: Device) -> Option<Glyph
             let names: Vec<&str> = parts.iter().map(|(_, n)| n.as_str()).collect();
             let texts: Vec<&str> = parts.iter().map(|(g, _)| g.text.as_str()).collect();
             let (icon, sep) = match names.as_slice() {
-                // The set's WASD icon only where the layout prints W A S D
-                // there: AZERTY's Z Q S D draw as text chord.
-                ["KeyW", "KeyA", "KeyS", "KeyD"] if texts == ["W", "A", "S", "D"] => {
-                    ("key.wasd".to_string(), " ")
-                }
-                ["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"] => {
-                    ("key.arrows".to_string(), " ")
-                }
+                ["KeyW", "KeyA", "KeyS", "KeyD"]
+                | ["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"] => (String::new(), " "),
                 ["pad.up", "pad.left", "pad.down", "pad.right"] => {
                     (Control::Axis2(Axis2::Dpad).glyph(device).icon, " ")
                 }

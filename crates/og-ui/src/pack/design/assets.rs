@@ -118,8 +118,6 @@ pub(super) fn icons_map() -> BTreeMap<String, String> {
         out.insert(name, format!("@styles/shared/glyphs/{file}.svg"));
     };
     for (name, file) in [
-        ("key.wasd", "key-wasd"),
-        ("key.arrows", "key-arrows"),
         ("mouse.left", "mouse-left"),
         ("mouse.middle", "mouse-middle"),
         ("mouse.right", "mouse-right"),
