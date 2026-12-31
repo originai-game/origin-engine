@@ -23,7 +23,7 @@ impl MeshletGpu {
             let pipeline = if let Some(samples) = lit_samples {
                 self.lit
                     .get(&(b.faces, b.effects, b.lit_discard(samples)))
-                    .and_then(|v| v.get(features))
+                    .and_then(|v| v.get(b.view_features(view, features)))
             } else {
                 self.prepass
                     .get(&(b.faces, b.lit_discard(1)))
@@ -83,7 +83,7 @@ impl MeshletGpu {
                 self.vis_buffer
                     .lit
                     .get(&b.effects)
-                    .and_then(|v| v.get(features))
+                    .and_then(|v| v.get(b.camera_features(false, features)))
             };
             let Some(pipeline) = pipeline else {
                 continue;

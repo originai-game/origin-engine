@@ -223,7 +223,7 @@ impl Renderer {
                             light.is_some()
                                 && b.lean
                                 && self
-                                    .lit_pipeline_of(b, false, false, false, false)
+                                    .lit_pipeline_of(b, false, false, false, false, false)
                                     .is_some()
                         }
                     });
@@ -439,7 +439,7 @@ impl Renderer {
                 // scattered copies, as the main pass draws them.
                 let skinned: Vec<Option<&wgpu::RenderPipeline>> = probe_skinned[k]
                     .iter()
-                    .map(|b| self.lit_pipeline_of(b, true, false, false, false))
+                    .map(|b| self.lit_pipeline_of(b, true, false, false, false, false))
                     .collect();
                 stats.draw_calls += ctx.draw_skinned(
                     &mut pass,

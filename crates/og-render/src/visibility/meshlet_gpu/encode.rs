@@ -94,9 +94,11 @@ impl MeshletGpu {
                     && !b.faces.mirrored
                     && *usable.get_or_insert_with(|| self.vis_buffer.usable())
                     && without.is_none_or(|(prepass, features)| {
+                        let features = b.camera_features(false, features);
                         let made = self.vis_buffer.resolves(b.effects, prepass, features);
-                        if !made && !self.soft_awaited.contains(&b.effects) {
-                            self.soft_awaited.push(b.effects);
+                        let awaited = (b.effects, features);
+                        if !made && !self.soft_awaited.contains(&awaited) {
+                            self.soft_awaited.push(awaited);
                         }
                         made
                     })
