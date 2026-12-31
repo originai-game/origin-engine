@@ -35,6 +35,8 @@ struct Fineness {
     knots: f32,
     /// The metres of a repeat.
     size: Vec2,
+    /// The moisture it was laid by.
+    wet: f32,
 }
 
 impl Fineness {
@@ -185,6 +187,58 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Finen
                     value,
                 ],
                 0.82 + 0.1 * fine + 0.1 * grown,
+            );
+        }
+        SurfacePattern::Sand => {
+            // Ripples stand a hand's breadth apart whatever the repeat. Two
+            // trains of them, a few more to the repeat in one, each bent its
+            // own way: where one gives way to the other a crest forks or ends.
+            const APART: f32 = 0.095;
+            let count = (k.size.y / APART).round().max(1.);
+            let across = (k.size.x / k.size.y).max(0.1);
+            let wide = |n: f32| ((n * across).round() as u32).max(1);
+            // As steep a bend in a small repeat as in a large one.
+            let bend = |key| {
+                count
+                    * (0.057 * noise(key, u, v, wide(3.), 4)
+                        + 0.0115 * noise(key ^ 1, u, v, wide(8.), 11)
+                        + 0.0024 * noise(key ^ 2, u, v, wide(31.), 37))
+            };
+            // Gentle to windward and steep in the lee, the crest worn round.
+            let train = |n: f32, key| {
+                let t = n * v + bend(key);
+                let t = t - t.floor();
+                let rise = smoothstep(0., 0.68, t);
+                rise * (1. - smoothstep(0.68, 1., t))
+            };
+            let mix = smoothstep(-0.2, 0.2, noise(110, u, v, wide(5.), 6));
+            let one = train(count, 112);
+            let ripple = one + (train(count + 3., 116) - one) * mix;
+            let packed = smoothstep(0.1, 0.55, k.wet);
+            let blown = 0.75 + 0.25 * smoothstep(-0.3, 0.3, noise(111, u, v, wide(4.), 5));
+            let high = blown * (1. - 0.75 * age) * (1. - 0.93 * packed);
+            // As fine as the texels show, each grain its own.
+            let n = k.most;
+            let grain = worley2_periodic(seed ^ 120, u * n as f32, v * n as f32, n, n);
+            let own = (grain.cell >> 16) as f32 / 65535.;
+            let loose = noise(121, u, v, n / 3, n / 3);
+            let dark = smoothstep(0.93, 0.97, own) * (0.45 + 0.55 * (1. - ripple));
+            let pale = smoothstep(0.1, 0., own);
+            let value = 1. + 0.1 * high * (ripple - 0.45) + 0.05 * loose + 0.16 * (own - 0.5)
+                - 0.42 * dark
+                + 0.18 * pale
+                + 0.03 * drift;
+            let rough = 1. - 0.7 * packed;
+            return matte(
+                0.5 + 0.62 * high * (ripple - 0.45)
+                    + rough * (0.05 * loose + 0.07 * (own - 0.5))
+                    + 0.05 * packed * drift,
+                [
+                    value * (1. + 0.05 * (own - 0.5)),
+                    value,
+                    value * (1. - 0.09 * (own - 0.5)),
+                ],
+                0.93 - 0.33 * packed + 0.05 * loose,
             );
         }
         SurfacePattern::Metal => {
@@ -518,6 +572,7 @@ fn fineness(d: &SurfaceDesc) -> Result<(Fineness, usize), String> {
                 leaves,
                 knots: d.knots,
                 size: d.size,
+                wet: d.moisture,
             },
             1,
         ));
@@ -550,6 +605,7 @@ fn fineness(d: &SurfaceDesc) -> Result<(Fineness, usize), String> {
             leaves: d.lamination,
             knots: d.knots,
             size: d.size,
+            wet: d.moisture,
         },
         taps,
     ))

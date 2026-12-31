@@ -372,12 +372,13 @@ pub(crate) struct TerrainDoc {
     pub layers: Vec<(Option<String>, Option<String>, og_render_data::TerrainLayer)>,
 }
 
-/// The ground a layer without a `ground` lies on for certain: the snow and the
-/// wet soil of a file.surface, `desc`.
+/// The ground a layer without a `ground` lies on for certain: the snow, the
+/// dry sand and the wet soil of a file.surface, `desc`.
 pub(crate) fn ground_of(desc: &og_api::wire::SurfaceDesc) -> Option<og_api::wire::TerrainGround> {
     use og_api::wire::{SurfacePattern, TerrainGround};
     match desc.pattern {
         SurfacePattern::Snow => Some(TerrainGround::Snow),
+        SurfacePattern::Sand if desc.moisture < 0.4 => Some(TerrainGround::Sand),
         SurfacePattern::Soil if desc.moisture >= 0.4 => Some(TerrainGround::Mud),
         _ => None,
     }
