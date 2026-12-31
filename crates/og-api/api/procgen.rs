@@ -4788,7 +4788,7 @@ pub struct SurfaceMaps {
     pub side: u32,
     /// sRGB colour with linear height in alpha for terrain blending and displacement. Use kind color.
     pub albedo: Uint8Array,
-    /// Tangent-space normal derived from the heightfield, opaque. Use kind linear.
+    /// Tangent-space normal derived from the heightfield, red to the right and green up the image as in glTF, og.StandardMaterial and a terrain layer; opaque. Use kind linear.
     pub normal: Uint8Array,
     /// Ambient occlusion in red, roughness in green, metalness in blue, opaque. Use kind linear for aoMap, roughnessMap and metalnessMap.
     pub orm: Uint8Array,
