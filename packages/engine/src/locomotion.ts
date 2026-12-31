@@ -58,6 +58,8 @@ const STATES = ["still", "start", "move", "stopLeft", "stopRight", "turnLeft", "
 const [STILL, START, MOVE, STOP_LEFT, STOP_RIGHT] = [0, 1, 2, 3, 4];
 /** How long the recorded turn still moves the body while it fades into the walk, seconds. */
 const TURN_OUT = 0.14;
+/** The fastest walk a turn leads into and a stop takes over from, m/s. */
+const WALK = 1.5;
 
 export const stride: typeof og.anim.stride = (clips, { walk = 1.4, run = 3.6 } = {}) => {
   const speed = (name: keyof typeof clips) => {
@@ -107,7 +109,7 @@ export const stride: typeof og.anim.stride = (clips, { walk = 1.4, run = 3.6 } =
       ]),
       ...["stopLeft", "stopRight"].flatMap(from => [
         { from, to: "start", conditions: [is("go", "gt")], fade: 0.15 },
-        { from, to: "still", exit: 1, fade: 0.3 },
+        { from, to: "still", exit: 1, conditions: [is("speed", "le")], fade: 0.3 },
       ]),
     ] }],
   };
@@ -151,11 +153,14 @@ export const travel: typeof og.anim.travel = (world, actor, { heading, velocity,
     ({ ok: true, value: { heading, velocity: { x: speed * math.sin(heading), y: 0, z: speed * math.cos(heading) } } }) as const;
   const set = (values: Record<string, number>) => og.anim.setParams(world, actor, { stop: 0, turn: 0, ahead: 0, go: Number(wanted > 0), ...values });
 
+  const step = (brake: number) => Math.max(0, dt) * Math.max(0, brake);
+  const toward = (goal: number, step: number) => Math.max(speed - step, Math.min(speed + step, goal));
+
   if (turn !== 0) {
     const { rootDelta, rootYawDelta } = skeleton.value;
     const gone = dt > 0 ? Math.hypot(rootDelta.x, rootDelta.z) / dt : 0;
     if (state !== MOVE || stateTime < TURN_OUT) {
-      const done = set({ turn, speed: wanted || speed });
+      const done = set({ turn, speed: toward(Math.min(wanted || speed, WALK), step(acceleration / scale)) });
       if (!done.ok) return done;
       return { ok: true, value: {
         heading: heading + rootYawDelta,
@@ -174,7 +179,7 @@ export const travel: typeof og.anim.travel = (world, actor, { heading, velocity,
   }
 
   // Within a walk's speed of standing, the recorded stop takes over.
-  const stopping = wanted === 0 && speed > 0 && speed <= 1.5;
+  const stopping = wanted === 0 && speed > 0 && speed <= WALK;
   let brake = acceleration / scale, ahead = 0, stop = 0;
   if (stopping) {
     const feet = [];
@@ -184,17 +189,18 @@ export const travel: typeof og.anim.travel = (world, actor, { heading, velocity,
       feet.push(at.value.elements[14]!);
     }
     const [hips, left, right] = feet as [number, number, number];
+    let rest: number;
     if (state === START || state === MOVE) {
       ahead = left - right || 1e-6;
-      // The foot that will be in front in a tenth of a second lands the stop.
-      if (before !== 0 && dt > 0) stop = ahead + (ahead - before) / dt * 0.1 > 0 ? 1 : -1;
-    }
+      // The step under way is finished first; then the shoe it landed ahead stops the body.
+      const landed = before !== 0 && Math.abs(ahead) > 0.1 && Math.abs(ahead) <= Math.abs(before) + 0.3 * dt;
+      if (landed) stop = Math.sign(ahead);
+      rest = landed ? Math.max(left, right) - hips : 0.45;
+    } else rest = (state === STOP_LEFT ? left : state === STOP_RIGHT ? right : Math.max(left, right)) - hips;
     // The body comes to rest over that foot.
-    const front = stop > 0 || state === STOP_LEFT ? left : stop < 0 || state === STOP_RIGHT ? right : Math.max(left, right);
-    brake = Math.min(brake, Math.max(2, speed * speed / 2 / Math.max(front - hips, 0.02)));
+    brake = Math.min(brake, Math.max(2, speed * speed / 2 / Math.max(rest, 0.02)));
   }
-  const step = Math.max(0, dt) * Math.max(0, brake);
-  speed = Math.max(speed - step, Math.min(speed + step, wanted));
+  speed = toward(wanted, step(brake));
   const yaw = heading + Math.max(-2.4 * dt, Math.min(2.4 * dt, aside));
   const done = set({ speed, stop, ahead });
   return done.ok ? move(yaw, speed * scale) : done;

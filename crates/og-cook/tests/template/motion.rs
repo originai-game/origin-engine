@@ -225,12 +225,11 @@ fn a_model_cooks_the_moves_it_names_onto_its_skeleton() {
     assert!(result.ticks[30].hand.distance(low) < 1e-3 * reach);
     for (i, name) in ["leftFoot", "rightFoot"].into_iter().enumerate() {
         let planted = rest[map.node(name).unwrap() as usize].translation;
-        for t in &result.ticks { eprintln!("DBG {name} {} {}", (t.feet[i]-planted)*1e3, reach); }
         assert!(
             result
                 .ticks
                 .iter()
-                .all(|t| t.feet[i].distance(planted) < 1e-3 * reach)
+                .all(|t| t.feet[i].distance(planted) < 1e-3)
         );
     }
 

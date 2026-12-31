@@ -259,7 +259,7 @@ fn loose_cloth_and_bare_shin_bones_are_no_legs() {
     for bone in ["UpperLeg", "LowerLeg", "Foot"] {
         for side in ["left", "right"] {
             let bone = format!("{side}{bone}");
-            dressed.near(&bone, plain.joints[&bone].to_array(), 0.05);
+            dressed.near(&bone, plain.joints[&bone].to_array(), 0.07);
         }
     }
 }

@@ -97,8 +97,14 @@ pub(super) fn measure(solid: &Solid, points: &[DVec3], given: &BTreeMap<String, 
     // The legs, from the shins up to where they meet.
     let shin = solid.level(1, low + 0.12 * tall);
     let mut feet: Vec<Blob> = big(&ys[shin].blobs, fine);
+    // What hangs to the ground between them.
+    let mut hems = Vec::new();
     if feet.len() > 2 {
         feet = standing(solid, low, tall);
+        let x = feet.iter().map(|b| b.centre.x).sum::<f64>() / feet.len().max(1) as f64;
+        let ground = &ys[..solid.level(1, low + 0.05 * tall)];
+        hems.extend(ground.iter().flat_map(|s| &s.blobs).copied());
+        hems.retain(|b| b.lo[1] < x && x < b.hi[1]);
     }
     feet.sort_by(|a, b| b.centre.x.total_cmp(&a.centre.x));
     let mut legs: Option<[Chain; 2]> = None;
@@ -508,6 +514,7 @@ pub(super) fn measure(solid: &Solid, points: &[DVec3], given: &BTreeMap<String, 
             .filter(|p| {
                 p.y < foot.y
                     && (p.x - middle.x) * sign > 0.0
+                    && !hems.iter().any(|b| b.covers(p, solid.cell))
                     && p.with_y(0.0).distance(foot.with_y(0.0)) < 0.25 * body
             })
             .collect();
