@@ -73,6 +73,7 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             | FramePass::Clouds
             | FramePass::GiProbes
             | FramePass::GrassLight
+            | FramePass::CoatLight
             | FramePass::Probes
             | FramePass::Reflection(_)
             | FramePass::View(_)

@@ -106,6 +106,7 @@ impl Renderer {
                 clouds: early_plans.clouds,
                 gi_probes: early_plans.gi_probes,
                 grass_light: early_plans.grass_light,
+                coat_light: early_plans.coat_light,
                 light_2d: early_plans.light_2d,
                 ..FramePlans::default()
             };

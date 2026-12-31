@@ -493,6 +493,69 @@ fn grass_keeps_none_of_the_day_in_the_first_frame_of_a_night() {
     assert_night_falls_at_once(scene);
 }
 
+/// Hair is lit by the probes as this frame left them, not the frame before.
+#[test]
+#[ignore = "requires GPU"]
+fn hair_keeps_none_of_the_day_in_the_first_frame_of_a_night() {
+    use glam::{Mat4, Vec3};
+    let mut scene = RenderScene::new();
+    let ground = scene.add_mesh(og_render::shapes::cuboid(Vec3::new(40.0, 0.2, 40.0)));
+    let plain = scene.add_material(Default::default());
+    scene.add_instance(ground, plain, Mat4::from_translation(Vec3::Y * -0.1));
+    // A pelt hung up before the camera.
+    let scalp = og_render::Scalp {
+        positions: vec![
+            Vec3::new(-1.5, 0.5, 0.0),
+            Vec3::new(1.5, 0.5, 0.0),
+            Vec3::new(1.5, 2.0, 0.0),
+            Vec3::new(-1.5, 2.0, 0.0),
+        ],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        colors: vec![],
+    };
+    let style = og_render::GroomStyle {
+        seed: 1,
+        guides: 200,
+        strands: 60_000,
+        segments: 4,
+        length: 0.2,
+        width: 0.012,
+        clump: 0.0,
+        curl: 0.0,
+        turns: 0.0,
+        comb: Vec3::ZERO,
+        flow: vec![],
+        lengths: vec![],
+        tip_colors: vec![],
+        tip_start: 0.0,
+        density: vec![],
+        roots: vec![],
+        edges: vec![],
+        stiffness: 0.25,
+        drag: 5.0,
+        separation: 0.0,
+        hang: None,
+        tied: false,
+    };
+    let groom = og_render::Groom::new(&scalp, &style).unwrap();
+    let coat = scene.add_mesh(og_render::shapes::cuboid(Vec3::ONE));
+    assert!(scene.set_strands(coat, &groom));
+    let hair = scene.add_standard_material(og_render::StandardMaterial {
+        hair: 1.0,
+        ..Default::default()
+    });
+    scene.add_instance(coat, hair, Mat4::IDENTITY);
+    scene.look.post.gi = Some(og_render::GlobalIllumination::default());
+    scene.look.post.ssr = None;
+    scene.frame.quality.ssgi = false;
+    scene.frame.camera = og_render::Camera {
+        position: Vec3::new(0.0, 1.4, 4.0),
+        target: Vec3::new(0.0, 1.4, 0.0),
+        ..Default::default()
+    };
+    assert_night_falls_at_once(scene);
+}
+
 /// The screen's bounce and its reflections take nothing from the day's last
 /// frame, which would glow where things meet and on what is polished.
 #[test]

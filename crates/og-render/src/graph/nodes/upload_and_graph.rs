@@ -298,6 +298,7 @@ impl Renderer {
         }
         plans.grass_light =
             GrassLightPass::bind(self, &mut frames.grass_light, &cw.world_frame.grass_frame);
+        plans.coat_light = CoatLightPass::bind(self, &mut frames.coat_light, ());
         plans.light_2d = Light2dPass::bind(self, &mut frames.light_2d, scene);
         let Light2dFrame {
             size: lightmap_size,
@@ -351,6 +352,7 @@ impl Renderer {
             live_sky: plans.live_sky.is_some(),
             gi_probes: plans.gi_probes.is_some(),
             grass_light: plans.grass_light.is_some(),
+            coat_light: plans.coat_light.is_some(),
             particles: fx.particle_frame.any_gpu,
             puff_depth: frames.puff_depth.fit.is_some(),
             light_2d: plans.light_2d.is_some(),
