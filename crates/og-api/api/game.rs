@@ -613,7 +613,7 @@ pub struct GameDesc {
     pub facts: Option<FactsFn>,
     /// Called once before the first tick, after the first scene spawned. A throw fails the run: no tick runs on the half-built world, `og run`, `og test` and `og dev` exit non-zero naming the error with its stack, and the web shell shows it.
     pub start: Option<StartFn>,
-    /// Register retained UI after start and after a hot-reload restore; never reruns start. The engine checks world_hash before and after: duplicate IDs, incompatible store types and gameplay writes fail registration. A fresh-process restore runs start, then ui, then restores named presentation values.
+    /// Register retained UI (`mount`) after start and after a hot-reload restore; never reruns start. The engine checks world_hash before and after: duplicate IDs, incompatible store types and gameplay writes fail registration. A fresh-process restore runs start, then ui, then restores named presentation values.
     pub ui: Option<UiSetupFn>,
     /// How the renderer is created: antialiasing and shadow map size. Read once, when the host attaches the renderer.
     pub render: RenderOptions,

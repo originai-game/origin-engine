@@ -338,7 +338,8 @@ export function Portal(props: { layer: UiLayer; class?: string | undefined; chil
 /**
  * Gives `world`'s interface its skin: what every control and every `part`
  * looks like. Call it once, before the first `mount`; a later call changes
- * what is already drawn.
+ * what is already drawn. Its parts are taken from the screens' designs, which
+ * `og brief uiScreen` starts (`og api show Skin` has the steps).
  *
  * ```ts
  * setSkin(world, {
@@ -447,6 +448,9 @@ export function useTexture(id: string): Texture | 0 {
 /**
  * Puts `Component(props)` on `world`'s UI, on `layer` (`hud` without one), and
  * sends it at once, so it builds while the game loads. Returns the unmount.
+ * What it draws is designed first, a line of words over the view as much as a
+ * HUD: `og brief uiScreen "<the idea>: <each element and its words>"`.
+ *
  * Text on the `hud` layer is over the scene, so it wears the theme's scene halo
  * (`text-shadow-tag`: an edge and a soft pool, dark under its ink and light only
  * under a near-black ink) and reads on sky, grass and snow with no plate under it; a text's own
