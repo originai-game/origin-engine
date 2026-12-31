@@ -1,5 +1,5 @@
 //! Terrain: a height field over a rectangle, cooked by og cook from a TS file.terrain declaration (an image, noise or evaluated heightfield source, control maps, up to sixteen layered materials and a holes map) into tiles; drawn as a clipmap around the camera, collided with as a height field, baked into navmeshes.
-//! Load it with og.terrain.load, then place it with an og.Terrain and an og.Collider of shape heightfield naming TerrainInfo.geometry. Edits are world state. Its tiles stream; no tick reads which are resident.
+//! Load it with og.terrain.load, then place it with an og.Terrain: it is drawn and solid. Edits are world state. Its tiles stream; no tick reads which are resident.
 #![og::module(
     terrain,
     split(world3d),
@@ -58,6 +58,7 @@ pub enum TerrainStampMode {
 }
 
 /// Draws a loaded terrain placed by the entity's world transform (centred on its position, turned and scaled with it), with its layers (as cooked, or as og.terrain.setLayer left them), casting shadows unless told not to.
+/// It is solid: as it is added its entity gets an og.Collider of shape heightfield naming the terrain's TerrainInfo.geometry, cliffs and boulders included, unless the entity has an og.Collider or the terrain's `collision` is off. For another friction, layers or mask insert an og.Collider of your own there, before or after; to take the ground away, despawn the entity. None in a 2D project.
 /// A terrain loaded from a runtime bundle is freed once that bundle is released (og.load.release) and its last og.Terrain has despawned (with every other record naming it); the boot bundle's terrains stay loaded.
 #[og::component]
 pub struct Terrain {
@@ -166,7 +167,7 @@ pub struct TerrainStamp {
 pub struct TerrainInfo {
     /// Its handle, for og.Terrain.data and this module's functions.
     pub data: TerrainData,
-    /// The height field registered with physics under this handle: the mesh of an og.Collider of shape heightfield.
+    /// The height field physics has under this handle: the mesh of the og.Collider of shape heightfield that comes with its og.Terrain, or of one of your own.
     pub geometry: Geometry,
     /// Its extent along x and z, centred on its entity.
     #[og::unit(m)]
@@ -183,7 +184,7 @@ pub struct TerrainInfo {
     pub maxHeight: f32,
     /// Its material layers (up to 16).
     pub layers: u32,
-    /// Whether its terrain file asks for a collider (`collision`, default true).
+    /// Whether it is solid where an og.Terrain places it (its terrain file's `collision`, default true). false: `geometry` names nothing and what stands on it falls through.
     pub collision: bool,
     /// Its terrain file's `castShadows`.
     pub castShadows: bool,
@@ -657,7 +658,7 @@ pub struct TerrainCreateDesc {
     /// Reference sea level height reported in TerrainInfo.seaLevel. With water, the basin's optional sea takes precedence.
     #[og::unit(m)]
     pub seaLevel: f32,
-    /// Register a physics height-field collider under TerrainInfo.geometry.
+    /// Solid where an og.Terrain places it. false: only drawn, for ground no one reaches (far mountains); it then has no height field with physics.
     #[og::default(true)]
     pub collision: bool,
     /// Whether the terrain casts shadows by default.
@@ -756,7 +757,7 @@ pub fn streamTiles(
 ) -> Result<TerrainChanges> {
 }
 
-/// Load a cooked TS file.terrain output by canonical module/content ID and its layers' textures (kept resident while it is loaded), and register its height field with physics under TerrainInfo.geometry. Loading the same ID again answers the same terrain. A runtime bundle's terrain is freed with the bundle (og.load.release). A terrain in a streaming group (a scene's `streams`) loads once the group is resident and stays loaded after it unloads.
+/// Load a cooked TS file.terrain output by canonical module/content ID and its layers' textures (kept resident while it is loaded), ready to be placed, drawn and solid, by an og.Terrain. Loading the same ID again answers the same terrain. A runtime bundle's terrain is freed with the bundle (og.load.release). A terrain in a streaming group (a scene's `streams`) loads once the group is resident and stays loaded after it unloads.
 #[og::returns(
     "Refused for a path that is not a cooked terrain, one whose streaming group is not resident yet, or a layer texture that does not load."
 )]
@@ -768,7 +769,7 @@ pub fn load(
 ) -> Result<TerrainInfo> {
 }
 
-/// Create a procedural terrain at run time from height, control and hole TypedArrays, ready for og.Terrain, og.Collider (shape heightfield), og.GroundCover, og.terrain.sample, edit and stamp. Free it with og.terrain.destroy.
+/// Create a procedural terrain at run time from height, control and hole TypedArrays, ready for og.Terrain (which draws it and makes it solid), og.GroundCover, og.terrain.sample, edit and stamp. Free it with og.terrain.destroy.
 #[og::aliases("runtime terrain, terrain at run time, heightfield from arrays, create heightfield")]
 #[og::returns(
     "Refused for invalid dimensions, mismatched array lengths, non-finite heights, more than 16 layers, a startX or startZ that is not whole, or samples spaced or layers counted unlike those of its `ground`."

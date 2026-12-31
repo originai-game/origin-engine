@@ -570,7 +570,6 @@ test("the dust a car's wheels raise settles on it, and none does off ground that
   const hill = must(og.terrain.load(world, "base/terrain/hill"));
   const ground = must(world.spawn({}));
   must(world.insert(ground, og.Terrain, { data: hill.data }));
-  must(world.insert(ground, og.Collider, { shape: "heightfield", mesh: hill.geometry }));
   box(world, "deck", { x: 0, y: 29.5, z: 0 }, { x: 60, y: 1, z: 60 });
   must(engine.advance(1));
   const top = 28 - must(og.physics.castRay(world, { origin: { x: 0, y: 28, z: 0 }, direction: { x: 0, y: -1, z: 0 } }))!.distance;
@@ -591,6 +590,47 @@ test("the dust a car's wheels raise settles on it, and none does off ground that
   expect(clean().dust).toBe(0);
   engine.destroy();
 }, 60_000);
+
+test("a terrain is solid where it is placed, unless told not to be", () => {
+  // Slopes along x, 1 m up at its middle, wherever it stands.
+  const slope = { size: { x: 20, y: 20 }, columns: 5, rows: 5, heights: Float32Array.from({ length: 25 }, (_, i) => (i % 5) * 0.5) };
+  let late = 0;
+  // Declares no og.Collider: placing the ground is enough.
+  const Place = defineSystem("Place", { writes: [og.Transform, og.Terrain] }, (_q, time, world) => {
+    if (time.tick === 2) must(world.insert(must(world.spawn({ name: "system", position: { x: 160, y: 0, z: 0 } })), og.Terrain, { data: late as never }));
+  });
+  const engine = start(og.game({ systems: [Place] })), { world } = engine;
+  const place = (name: string, x: number, desc: object, before?: object, after?: object) => {
+    const { data, geometry } = must(og.terrain.create(world, { ...slope, ...desc })), e = must(world.spawn({ name, position: { x, y: 0, z: 0 } }));
+    if (before) must(world.insert(e, og.Collider, before));
+    must(world.insert(e, og.Terrain, { data }));
+    if (after) must(world.insert(e, og.Collider, { shape: "heightfield", mesh: geometry, ...after }));
+    return e;
+  };
+  const alone = place("alone", 0, {});
+  const drawn = place("drawn", 40, { collision: false });
+  const box = place("box", 80, {}, { shape: "box", size: { x: 4, y: 8, z: 4 } });
+  const icy = place("icy", 120, {}, undefined, { friction: 0, layers: 4 });
+  late = must(og.terrain.create(world, slope)).data;
+  must(engine.advance(4));
+  const under = (x: number) => {
+    const hit = must(og.physics.castRay(world, { origin: { x, y: 9, z: 1 }, direction: { x: 0, y: -1, z: 0 } }));
+    return hit && 9 - hit.distance;
+  };
+  expect(under(5)).toBeCloseTo(1.5, 3);
+  expect(under(165)).toBeCloseTo(1.5, 3);
+  expect(world.get(drawn, og.Collider).ok).toBeFalse();
+  expect(under(45)).toBeNull();
+  expect(must(world.get(box, og.Collider)).shape).toBe("box");
+  expect(under(81)).toBeCloseTo(4, 3);
+  expect(under(85)).toBeNull();
+  expect(must(world.get(icy, og.Collider))).toMatchObject({ shape: "heightfield", friction: 0, layers: 4 });
+  expect(under(125)).toBeCloseTo(1.5, 3);
+  must(world.despawn(alone));
+  must(engine.advance(1));
+  expect(under(5)).toBeNull();
+  engine.destroy();
+});
 
 test("a system's ray meets the tick's starting colliders, whatever the system declares", () => {
   const seen: Record<string, boolean[]> = { bare: [], all: [] };

@@ -15,7 +15,7 @@ use serde::Deserialize;
 /// `layers` by what the ground is (slope, height, nearness to water, drainage, talus), three or more
 /// of them with a `breakup`, so that no edge follows a contour.
 ///
-/// On it stand og.Terrain (the ground), og.TerrainWater (the water its stages made), file.scatter
+/// On it stand og.Terrain (the ground, drawn and solid), og.TerrainWater (the water its stages made), file.scatter
 /// (trees, rocks), og.GroundCover (grass, flowers, litter) and file.buildings.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-order" = ["generate", "layers", "tracks", "source", "size"], "x-og-aliases" = "generate terrain, river generation, drainage, procedural terrain, heightmap, mountains, valleys, hills, island, fluvial erosion, stream power, hydraulic erosion, thermal erosion, rivers, lakes, sea, shore, biomes, materials, terrain texturing, landscape, world generation, Unity Terrain, Gaea, World Machine, terrain edit layer, sculpt, flatten a building pad, paint terrain, hand edits that survive regeneration"))]
@@ -54,6 +54,8 @@ pub struct TerrainInput {
     #[schemars(range(min = 0))]
     pub height_blend: Option<f32>,
     pub cast_shadows: Option<bool>,
+    /// Solid where an og.Terrain places it (default true). false: only drawn,
+    /// for ground no one reaches, such as far mountains.
     pub collision: Option<bool>,
     pub lod: Option<TerrainLod>,
 }

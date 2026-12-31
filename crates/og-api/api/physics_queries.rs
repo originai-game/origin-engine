@@ -861,7 +861,7 @@ pub struct GroundTrackDesc {
 pub fn layTrack(
     /// The world.
     world: World,
-    /// The ground: the entity with the og.Terrain and its height-field og.Collider.
+    /// The ground: the entity with the og.Terrain, solid.
     ground: Entity,
     /// The track.
     track: GroundTrackDesc,
