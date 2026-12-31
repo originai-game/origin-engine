@@ -118,6 +118,8 @@ pub use deferred::{
 use gpu::deferred;
 pub use mesh::foliage;
 pub(crate) use og_gpu::buffer_init;
+#[cfg(not(target_arch = "wasm32"))]
+pub use og_gpu::engine_log::log_to_stderr;
 #[cfg(target_arch = "wasm32")]
 pub use og_gpu::pipeline_pool::reset_device_state as reset_pipeline_pool;
 use particles::effect;
