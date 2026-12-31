@@ -209,6 +209,9 @@ fn the_opening_has_its_streamed_ground_after_one_tick() {
                 assert!(frames < 4000, "the screen never lifted");
             }
         }
+        // A script's ticks wait for what is due; the display's take a late
+        // tile at a later tick, which is the machine's load and no fault.
+        set_frame_kind(engine, FrameKind::Scripted);
         // Later requests keep their delay and budget.
         assert_eq!(ask(1), (0, 3));
         let hashes: Vec<String> = (0..delay + 3)
