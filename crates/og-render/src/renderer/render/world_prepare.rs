@@ -87,6 +87,12 @@ impl Renderer {
         // The canopy each cover holds: the covers after it, the blades and
         // the cover field grow by it.
         let canopies = self.world.cover_field.canopies(scene);
+        let withholds = self.withholds();
+        let awaited = if withholds {
+            self.textures_awaited(scene)
+        } else {
+            Default::default()
+        };
         let scatter_batches = match self.world.scatter.get_mut() {
             Some(scatter) => {
                 let materials = &self.rw.cache.materials;
@@ -102,13 +108,24 @@ impl Renderer {
                     (self.world.wind_field.lean_cap(), self.world.trample.grid()),
                     |m| materials.get(m).map(|g| (g.side, g.occluder)),
                     |m| meshes.get(m).filter(|g| g.index_count > 0),
+                    |mesh, material| {
+                        meshes[mesh.index()].revision != crate::DEFERRED_REVISION
+                            && (awaited.is_empty()
+                                || scene.standard_material(material).is_none_or(|m| {
+                                    (m.textures().iter())
+                                        .chain(&m.physical_textures())
+                                        .chain(&m.relief_textures())
+                                        .flatten()
+                                        .all(|t| !awaited.contains(t))
+                                }))
+                    },
                     |m| materials.get(m).and_then(|g| g.shader),
                     |sh| scene.shaders()[sh].hooks_wgsl(),
                     (&card_inputs, &cpu_cards.1),
                     (ground, &terrain_draws),
                     &canopies,
-                    (cfg!(not(target_arch = "wasm32")) || self.awaiting_display)
-                        .then_some((prepass, secondary)),
+                    (prepass, secondary),
+                    withholds,
                     self.capturing,
                 )
             }
@@ -160,6 +177,7 @@ impl Renderer {
                 view_frustum,
                 &uploaded,
                 &canopies,
+                withholds.then_some(prepass),
             ),
             _ => blades::GrassFrame::default(),
         };

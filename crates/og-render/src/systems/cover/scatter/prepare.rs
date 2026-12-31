@@ -216,24 +216,16 @@ impl ScatterRenderer {
         if let Some((buffer, _)) = &self.impostor_instances {
             crate::traffic::write_buffer(queue, buffer, 0, bytemuck::cast_slice(&transforms));
         }
-        for pass in [ScatterPass::Lit, ScatterPass::Prepass, ScatterPass::Shadow] {
-            self.pipeline(
-                device,
-                None,
-                Side::Double,
-                pass,
-                true,
-                MeshStream::Plain,
-                false,
-            );
-        }
         out
     }
 
     /// Builds the chunks this frame needs and answers what to draw.
     /// `side_of` answers a material's side and whether it is an opaque occluder
     /// (`None`: not of this scene);
-    /// `mesh` the uploaded geometry (`None`: no indices).
+    /// `mesh` the uploaded geometry (`None`: no indices); `uploaded` whether a
+    /// mesh and its material's textures are on the GPU; `passes` whether
+    /// the frame has a prepass and secondary views; `withholds` whether it
+    /// may leave out what it has no pipelines for (`Renderer::withholds`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare<'a>(
         &mut self,
@@ -247,12 +239,14 @@ impl ScatterRenderer {
         (lean_cap, trample): (f32, [f32; 4]),
         side_of: impl Fn(usize) -> Option<(Side, bool)>,
         mesh: impl Fn(usize) -> Option<&'a GpuMesh>,
+        uploaded: impl Fn(crate::MeshHandle, crate::MaterialHandle) -> bool,
         shader_of: impl Fn(usize) -> Option<usize>,
         hooks_of: impl Fn(usize) -> String,
         (card_inputs, cpu_cards): (&[CardInput], &[crate::skin::SkinnedInstanceGpu]),
         (terrain, terrain_draws): (&dyn GroundGpu, &[impl GroundDraw]),
         canopies: &crate::systems::cover::canopy::Canopies,
-        start_passes: Option<(bool, bool)>,
+        passes: (bool, bool),
+        withholds: bool,
         capturing: bool,
     ) -> ScatterBatches {
         self.frame += 1;
@@ -265,6 +259,8 @@ impl ScatterRenderer {
         // The scene's first cover, one still loading and a capture's are
         // placed whole; what comes into reach later is spread.
         let whole = capturing || scene.frame.loading || !self.planted;
+        // A browser compiles what a played frame draws with as it draws it.
+        let starts = cfg!(not(target_arch = "wasm32")) || !withholds;
         // A frame that recorded jobs and failed before encoding them: their
         // chunks are placed again.
         if self.place.as_ref().is_some_and(|p| p.pending()) {
@@ -366,6 +362,25 @@ impl ScatterRenderer {
             cpu_cards,
             scene.world.scatters.len() + groups.len(),
         );
+        // The cards come into every pass at once; until then a copy's own
+        // levels are drawn as far as it reaches.
+        let sun = &scene.lighting.light;
+        let casts = sun.cast_shadows || scene.lighting.lights.iter().any(|l| l.cast_shadows);
+        let has_cards =
+            !groups.is_empty() || scene.world.scatters.iter().any(|d| d.impostor.is_some());
+        if has_cards {
+            for pass in [ScatterPass::Lit, ScatterPass::Prepass, ScatterPass::Shadow] {
+                let stream = MeshStream::Plain;
+                self.pipeline(device, None, Side::Double, pass, true, stream, false);
+            }
+        }
+        self.cards_shown =
+            !withholds || !has_cards || self.cards_made(IMPOSTOR_KIND, passes, casts);
+        self.crowd_cards_shown =
+            !withholds || cards.is_empty() || self.cards_made(CARD_KIND, passes, casts);
+        if !self.cards_shown || !self.crowd_cards_shown {
+            crate::deferred::skip();
+        }
         let mut cull_items = std::mem::take(&mut self.cull_items);
         // Per batch, per chunk, its item among `cull_items`.
         let mut planned: Vec<Vec<Option<usize>>> = Vec::new();
@@ -384,6 +399,7 @@ impl ScatterRenderer {
             self.shared.clear();
             self.footprints.clear();
             self.stood.clear();
+            self.drawn.clear();
             return ScatterBatches {
                 scatters: batches,
                 split_depth: false,
@@ -455,11 +471,13 @@ impl ScatterRenderer {
             let mesh_r = radii[slots[si]];
             let mesh_top = tops[slots[si]];
             let owner = &scene.world.scatters[ScatterDraw::placed_by(&scene.world.scatters, si)];
-            let impostor = owner
+            let card = owner
                 .impostor
                 .or(d.impostor)
                 .filter(|i| lod_bias > 0.0 && i.error > 0.0);
-            let writer = impostor.map(|_| si);
+            let impostor =
+                card.filter(|i| self.cards_shown && (!withholds || uploaded(d.mesh, i.material)));
+            let writer = card.map(|_| si);
             // What places its copies: its chunks' keys, its rules, where
             // they are drawn about (`at`), the frame they are placed in, that
             // frame's extent (a density map's) and how far they are drawn:
@@ -960,19 +978,6 @@ impl ScatterRenderer {
                 impostor.map_or(0.0, |i| i.error * focal * lod_bias / vegetation.lod_pixels);
             if let Some(i) = &impostor {
                 gpu.impostor(i, card_from, light, self.samples > 1);
-                if d.with.is_none() {
-                    for pass in [ScatterPass::Lit, ScatterPass::Prepass, ScatterPass::Shadow] {
-                        self.pipeline(
-                            device,
-                            None,
-                            Side::Double,
-                            pass,
-                            true,
-                            MeshStream::Plain,
-                            false,
-                        );
-                    }
-                }
             }
             self.stage_uniform(si, &gpu);
             // Its levels bend as it does when each has its foliage stream
@@ -1189,7 +1194,7 @@ impl ScatterRenderer {
                 // Levels a cascade picks by its own texels do not.
                 still_shadow: sway == 0.0
                     && shader.is_none()
-                    && impostor.is_none()
+                    && card.is_none()
                     && (lods[0].is_none() || (split && listed > 0)),
                 cascades,
                 opaque,
@@ -1277,14 +1282,51 @@ impl ScatterRenderer {
                 *indices = kept;
             }
             cull_items.truncate(rows);
-            if self.placement_pending && start_passes.is_some() && cfg!(target_arch = "wasm32") {
+            if self.placement_pending && starts && cfg!(target_arch = "wasm32") {
                 crate::deferred::skip();
             }
         }
         // Cull readiness gates draws, not the descriptors those draws need.
-        if let Some((prepass, secondary)) = start_passes {
-            self.start_passes(&batches, !impostors.is_empty(), prepass, secondary);
+        if starts {
+            self.start_passes(&batches, !impostors.is_empty(), passes.0, passes.1);
         }
+        // A plant new to the picture comes into every pass at once, all its
+        // parts together; one that was drawn is never taken away.
+        let scatters = &scene.world.scatters;
+        let part = |i: usize| {
+            let first = ScatterDraw::placed_by(scatters, i);
+            (scatters[first].id, scatters[first].mesh.index())
+        };
+        let plant = |b: &ScatterBatch| part((u64::from(b.offset) / SLOT) as usize);
+        let mut late = Vec::new();
+        if withholds {
+            // A part without its mesh has no batch, and one without its
+            // texels draws a stand-in, whose alpha cuts every leaf away.
+            let missing: Vec<_> = (scatters.iter().enumerate())
+                .filter(|(_, d)| !uploaded(d.mesh, d.material))
+                .map(|(i, _)| part(i))
+                .collect();
+            for b in batches.iter().filter(|b| !b.chunks.is_empty()) {
+                let p = plant(b);
+                if !self.drawn.contains(&p)
+                    && (!self.batch_made(b, passes, casts) || missing.contains(&p))
+                {
+                    late.push(p);
+                }
+            }
+        }
+        if !late.is_empty() {
+            crate::deferred::skip();
+            for (b, rows) in batches.iter_mut().zip(&mut planned) {
+                if late.contains(&plant(b)) {
+                    b.chunks.clear();
+                    rows.clear();
+                }
+            }
+        }
+        self.drawn.retain(|p| scatters.iter().any(|d| d.id == p.0));
+        let drawn = batches.iter().filter(|b| !b.chunks.is_empty());
+        self.drawn.extend(drawn.map(plant));
         // The copies the GPU culls draw from what it culled into: while the
         // cull's pipeline is not ready they are left out, so no pass draws
         // them unculled (a thinned scatter whole), and the host draws the

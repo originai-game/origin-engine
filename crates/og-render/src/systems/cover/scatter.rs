@@ -1148,6 +1148,13 @@ pub(crate) struct ScatterRenderer {
     /// Per scatter, where its terrain stood in the world the last frame
     /// (its place plus the scene's origin): how far it moved since.
     stood: Vec<Option<Vec3>>,
+    /// The plants on show, by their name and first part's mesh: what is new
+    /// waits for the pipelines of all its parts.
+    drawn: std::collections::HashSet<(u64, usize)>,
+    /// Whether the frame draws the copies' and the models' cards, and the
+    /// crowds': not before every pass can.
+    cards_shown: bool,
+    crowd_cards_shown: bool,
     frame: u64,
     /// Chunks built for the last frame.
     pub built: u32,

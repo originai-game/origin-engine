@@ -298,7 +298,11 @@ impl Renderer {
         // Only a display frame defers: a capture, a scripted or recorded
         // frame (`SceneFrame::display` false) uploads every mesh and texture it
         // draws, so its bytes never depend on how earlier frames were paced.
-        let upload_budget = if self.uploads_whole || self.capturing || !scene.frame.display {
+        // Nor does a native first frame, which waits for its pipelines too: a
+        // browser's page keeps its first until nothing is deferred.
+        let first = cfg!(not(target_arch = "wasm32")) && self.temporal.frame_index == 0;
+        let whole = self.uploads_whole || self.capturing || first;
+        let upload_budget = if whole || !scene.frame.display {
             0
         } else {
             UPLOAD_BUDGET.load(std::sync::atomic::Ordering::Relaxed)
