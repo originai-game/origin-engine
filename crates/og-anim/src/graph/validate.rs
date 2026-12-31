@@ -99,12 +99,12 @@ impl GraphAsset {
                                 || !seen.insert(n)
                                 || !matches!(
                                     self.nodes[n].motion,
-                                    Motion::Clip { looping: true, .. }
+                                    Motion::Clip { looping, .. } if looping || children.len() == 1
                                 )
                         })
                     {
                         return Err(invalid(
-                            "gait requires distinct looping clips and increasing nonnegative speed thresholds",
+                            "gait requires distinct clips, looping when blended, and increasing nonnegative speed thresholds",
                         ));
                     }
                 }

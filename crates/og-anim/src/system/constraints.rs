@@ -24,7 +24,7 @@ pub(super) fn gait_speed(w: &Work, asset: &GraphAsset) -> Option<Gait> {
     let speed = graph.param(*param).max(0.);
     let first = usize::from(children.first()?.0 == 0.);
     let walk = children.get(first)?.0;
-    let idle = first == 1 && speed < walk;
+    let idle = if first == 1 { speed < walk } else { speed == 0. };
     let walk_weight = if idle {
         speed / walk
     } else if let Some(&(run, _)) = children.get(first + 1) {
@@ -236,9 +236,12 @@ pub(super) fn prepare_foot_lock(
         (_, Lock::Stepping(_, _, phase, _)) => 1. - (dt / (fl.release * (1. - phase))).min(1.),
         (_, Lock::Free) => 0.,
     };
+    let mut twisted = false;
     let mut shoe = heading.map(|now| {
         let kept = prev.shoe.map_or(0., |[last, _]| {
-            og_core::math::wrap_angle(last - now).clamp(-SWIVEL, SWIVEL) * keep
+            let lag = og_core::math::wrap_angle(last - now);
+            twisted = lag.abs() > SWIVEL;
+            lag.clamp(-SWIVEL, SWIVEL) * keep
         });
         let swing = og_core::facing::from_heading(kept);
         let ankle = scratch.model[foot as usize].translation;
@@ -307,6 +310,20 @@ pub(super) fn prepare_foot_lock(
     };
     let hip = scratch.model[leg[0] as usize].translation;
     let knee = scratch.model[leg[1] as usize].translation;
+    let length = frame.transform_vector3(hip - knee).length()
+        + frame.transform_vector3(knee - foot_model.translation).length();
+    // A shoe on its way back lands where it is, not at the clip's point, and
+    // only once it is near enough for the leg to stand on.
+    let away = match old {
+        Lock::Releasing(delta, t) | Lock::TurnRelease(delta, t) if strides => {
+            (delta * (1. - t / fl.release)).with_y(0.)
+        }
+        _ => Vec3::ZERO,
+    };
+    let astray = away.length() > 0.15 * length;
+    if astray {
+        pivot = None;
+    }
     let mut settled = false;
     let mut rolling = false;
     let mut swivel = Vec3::ZERO;
@@ -324,10 +341,6 @@ pub(super) fn prepare_foot_lock(
         let braking = prev.gait_speed - speed > dt * 0.1 * 9.81;
         stopping |= idle && (braking || speed == 0.);
         let walking = walk_weight >= 0.5 && speed > 0. && !braking;
-        let length = frame.transform_vector3(hip - knee).length()
-            + frame
-                .transform_vector3(knee - foot_model.translation)
-                .length();
         // Lengths scale with the leg; velocities with pendulum speed.
         // Measure clearance in the animation's floor plane. The ray below
         // projects that plane onto the actual step, slope or moving body.
@@ -412,11 +425,7 @@ pub(super) fn prepare_foot_lock(
                 let flat = ((release - span.y.abs()) / (release - landing)).clamp(0., 1.);
                 swivel = -0.5 * flat * side.dot(delta) * side;
             }
-        } else if let Lock::Releasing(delta, t) = old
-            && t < fl.release
-            && delta.length() * (1. - t / fl.release) > dt * fl.max_plant_speed
-        {
-            // Replanting at the raw sample would skip the remaining fade.
+        } else if astray {
             pivot = None;
         } else if let Lock::Held(_, i) = old
             && (!lift || (stopping && contact[i]))
@@ -438,16 +447,7 @@ pub(super) fn prepare_foot_lock(
                 settled = settling && (previous[low].y - frame.w_axis.y).abs() < landing;
             }
         }
-        if skin.is_some() && projected && turn.is_none() {
-            // A retargeted swing can skim the floor even with a high heel.
-            // Reserve clearance for the whole shoe as it sweeps forwards,
-            // tapering back to zero at plant speed and at rest.
-            let travel = (points[0] - previous[0]).with_y(0.).length();
-            let sweep = (travel - dt * fl.max_plant_speed).max(0.);
-            if dt > 0. && scale > 0. {
-                swing_clearance = 0.04 * length * og_core::math::smoothstep01(sweep / (dt * scale));
-            }
-        } else if tip.is_some() && surface.is_none() && projected && turn.is_none() {
+        if tip.is_some() && surface.is_none() && projected && turn.is_none() {
             // Blending a stride into idle can sweep a raised heel's toe
             // along the floor. Preserve an arc without pinning the swing.
             let lift = (fixed[0].y - frame.w_axis.y).clamp(0., 0.15 * length);
@@ -456,6 +456,10 @@ pub(super) fn prepare_foot_lock(
                 heel_edge = Some(sole[0] + back * clearance_weight);
             }
         }
+    }
+    // A body that turns past what the leg twists pivots on the ball.
+    if twisted && pivot == Some(0) && points[1].y - frame.w_axis.y < 0.025 * length {
+        pivot = Some(1);
     }
     let mut swing = None;
     let mut step_lift = None;
@@ -494,8 +498,8 @@ pub(super) fn prepare_foot_lock(
             at + offset + (fixed[j] - fixed[i])
         }
         (Lock::Held(at, i), Some(j)) => at + (previous[j] - previous[i]) + swivel,
-        (_, Some(j)) if settled => previous[j],
-        (_, Some(j)) => points[j],
+        (_, Some(j)) if settled => previous[j] + away,
+        (_, Some(j)) => points[j] + away,
         (_, None) => points[0],
     };
     let cast = |at: Vec3| -> Result<Option<SurfaceHit>> {
@@ -562,7 +566,12 @@ pub(super) fn prepare_foot_lock(
             Lock::Stepping(from, i, t, Vec3::ZERO)
         }
         (_, Some(i)) if fl.max_distance > 0. && at.distance(points[i]) > fl.max_distance => {
-            Lock::Free
+            match old {
+                Lock::Held(anchor, i) if strides && !changed && fl.release > 0. => {
+                    Lock::Releasing(anchor - previous[i], 0.)
+                }
+                _ => Lock::Free,
+            }
         }
         _ if let Some((from, i, t)) = swing
             && !changed =>
@@ -604,6 +613,22 @@ pub(super) fn prepare_foot_lock(
         }
         _ => {}
     }
+    if strides && projected && dt > 0. && surface.is_some() && !matches!(lock, Lock::Held(..)) {
+        // Where the shoe really goes, its fading correction included: the
+        // faster it sweeps, the higher the whole of it clears the floor.
+        let i = usize::from(matches!(old, Lock::Held(_, 1)));
+        let last = match (old, prev.roll_offset) {
+            (Lock::Held(..), Some(offset)) => previous[i] + offset,
+            _ => previous[i],
+        };
+        let mut sweep = (fixed[i] - last) / dt;
+        if let Lock::Releasing(delta, _) | Lock::TurnRelease(delta, _) = lock {
+            sweep -= delta / fl.release;
+        }
+        let fast = (sweep.with_y(0.).length() - fl.max_plant_speed).max(0.);
+        swing_clearance = swing_clearance
+            .max(0.04 * length * og_core::math::smoothstep01(fast / (9.81 * length).sqrt()));
+    }
     // Ground clearance is independent of locking. A low travelling foot
     // can clear an uphill surface without losing any of its stride.
     let tilt = ground.map_or(Quat::IDENTITY, |h| {
@@ -630,10 +655,6 @@ pub(super) fn prepare_foot_lock(
         Lock::Held(at, i) => Some(at - soles[i]),
         Lock::Stepping(_, i, _, _) => Some(at - soles[i] + Vec3::Y * step_lift.unwrap()),
         Lock::Turning(_, i, t, _) => {
-            let length = frame.transform_vector3(hip - knee).length()
-                + frame
-                    .transform_vector3(knee - foot_model.translation)
-                    .length();
             let arc = 4. * t * (1. - t);
             Some(at - soles[i] + Vec3::Y * (0.06 * length * arc * arc))
         }

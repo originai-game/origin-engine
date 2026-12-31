@@ -2,7 +2,7 @@
   "rig": "rig",
   "libraries": {
     "everyday": {
-      "sha256": "5a2e4e84c358a5f379bee2b0a99b60c47e51b6bbb52ba95ca12b16afcc1cd878",
+      "sha256": "79e26d8afff124c3a16c855615a0748893571f86a674095f0f962a09f3c0de2b",
       "variants": { "in-place": "everyday.glb" },
       "categories": {
         "idle": ["still"],
