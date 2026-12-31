@@ -14,15 +14,8 @@ export default file.look({
     speed: 0,
   },
   Sky: {
-    haze: 1,
-    airDensity: 1,
     moonPhase: 0.5,
     stars: 1,
-  },
-  Fog: {
-    color: [0.8, 0.86, 0.92],
-    density: 0.0008,
-    heightDensity: 0.002,
   },
   PostEffects: {
     temperature: -0.06,
