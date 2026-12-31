@@ -317,13 +317,14 @@ pub(super) fn prepare_foot_lock(
         + frame.transform_vector3(knee - foot_model.translation).length();
     // A shoe on its way back lands where it is, not at the clip's point, and
     // only once it is near enough for the leg to stand on.
-    let away = match old {
+    let left = match old {
         Lock::Releasing(delta, t) | Lock::TurnRelease(delta, t) if strides => {
-            (delta * (1. - t / fl.release)).with_y(0.)
+            delta * (1. - t / fl.release)
         }
         _ => Vec3::ZERO,
     };
-    let astray = away.length() > 0.15 * length;
+    let away = left.with_y(0.);
+    let astray = away.length() > 0.15 * length || left.y > dt * 0.6;
     if astray {
         pivot = None;
     }
@@ -611,6 +612,8 @@ pub(super) fn prepare_foot_lock(
         {
             lock = Lock::TurnRelease(delta, 0.);
         }
+        // The shoe is down again: what is left of the fade would only drag it.
+        Lock::TurnRelease(..) if strides && matches!(lock, Lock::Held(..)) => {}
         Lock::TurnRelease(delta, t) if t + dt < fl.release => {
             lock = Lock::TurnRelease(delta, t + dt);
         }
