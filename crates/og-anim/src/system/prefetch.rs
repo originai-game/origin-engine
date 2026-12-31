@@ -22,7 +22,7 @@ pub(super) struct BoundGraph {
     /// The hips and the feet, and by motion where a clip entered by its feet
     /// has them from the hips, frame by frame.
     legs: [u32; 3],
-    steps: BTreeMap<usize, Vec<[Vec3; 2]>>,
+    steps: BTreeMap<usize, (usize, Vec<[Vec3; 2]>)>,
 }
 
 /// Where both feet are from the hips.
@@ -129,13 +129,20 @@ impl BoundGraph {
         }
         for (layer, t) in (ga.layers.iter()).flat_map(|l| l.transitions.iter().map(move |t| (l, t)))
         {
-            let node = layer.states[t.to].motion;
+            let motion = layer.states[t.to].motion;
+            if !t.match_feet || out.steps.contains_key(&motion) {
+                continue;
+            }
+            // A gait is entered at the step of its slowest moving clip.
+            let node = match &ga.nodes[motion].motion {
+                Motion::Blend1D { children, .. } => {
+                    children.iter().find(|c| c.0 > 0.).map_or(motion, |c| c.1)
+                }
+                _ => motion,
+            };
             let Motion::Clip { clip, mirror, .. } = ga.nodes[node].motion else {
                 continue;
             };
-            if !t.match_feet || out.steps.contains_key(&node) {
-                continue;
-            }
             let map = HumanoidMap::detect(asset);
             let (Some(hips), Some(left), Some(right)) = (
                 map.node("hips"),
@@ -169,7 +176,7 @@ impl BoundGraph {
                     feet_from_hips(asset, &pose.nodes, out.legs)
                 })
                 .collect();
-            out.steps.insert(node, steps);
+            out.steps.insert(motion, (node, steps));
         }
         for state in ga.layers.iter().flat_map(|l| &l.states).filter(|s| s.gait) {
             let Motion::Blend1D { children, .. } = &ga.nodes[state.motion].motion else {
@@ -232,14 +239,16 @@ impl Prefetched {
         shown: &[Trs],
     ) -> Option<f32> {
         let graph = self.graph.as_ref()?;
-        let steps = graph.steps.get(&motion)?;
+        let (node, steps) = graph.steps.get(&motion)?;
         if shown.len() != skel.nodes.len() || steps.len() < 2 {
             return None;
         }
         let now = feet_from_hips(skel, shown, graph.legs);
         let far = |s: &[Vec3; 2]| s[0].distance_squared(now[0]) + s[1].distance_squared(now[1]);
         let (at, _) = (steps.iter().enumerate()).min_by(|a, b| far(a.1).total_cmp(&far(b.1)))?;
-        Some(at as f32 / (steps.len() - 1) as f32)
+        let at = at as f32 / (steps.len() - 1) as f32;
+        let offset = self.gait_offset(motion, *node);
+        Some(if offset == 0. { at } else { (at - offset).rem_euclid(1.) })
     }
 
     /// Pre-resolves every cache entry `player` and `graph_asset` may need for

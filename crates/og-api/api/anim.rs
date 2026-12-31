@@ -1460,7 +1460,7 @@ pub struct GraphTransition {
     /// Use C1 cubic-Hermite inertialization instead of evaluating both states during `fade`; omitted is false.
     #[og::optional]
     pub inertialize: bool,
-    /// Begin a person's target clip where its feet stand nearest to where they are, not at its start; the target state plays one clip. Omitted is false.
+    /// Begin a person's target where its feet stand nearest to where they are, not at its start; the target state plays one clip or a `gait`. Omitted is false.
     #[og::optional]
     pub matchFeet: bool,
 }

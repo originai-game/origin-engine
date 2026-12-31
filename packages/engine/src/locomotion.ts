@@ -60,6 +60,8 @@ const [STILL, START, MOVE, STOP_LEFT, STOP_RIGHT] = [0, 1, 2, 3, 4];
 const TURN_OUT = 0.14;
 /** The fastest walk a turn leads into and a stop takes over from, m/s. */
 const WALK = 1.5;
+/** How far ahead of the hips a landed shoe still stops the body, metres. */
+const REACH = 0.12;
 
 export const stride: typeof og.anim.stride = (clips, { walk = 1.4, run = 3.6 } = {}) => {
   const speed = (name: keyof typeof clips) => {
@@ -108,6 +110,8 @@ export const stride: typeof og.anim.stride = (clips, { walk = 1.4, run = 3.6 } =
         { from, to: "still", conditions: [is("speed", "le")], fade: 0.18 },
       ]),
       ...["stopLeft", "stopRight"].flatMap(from => [
+        // Still under way, it walks on from the step it is in; from standing it sets off again.
+        { from, to: "move", conditions: [is("go", "gt"), is("speed", "gt", walk * 0.35)], fade: 0.15, matchFeet: true },
         { from, to: "start", conditions: [is("go", "gt")], fade: 0.15 },
         { from, to: "still", exit: 1, conditions: [is("speed", "le")], fade: 0.3 },
       ]),
@@ -193,9 +197,11 @@ export const travel: typeof og.anim.travel = (world, actor, { heading, velocity,
     if (state === START || state === MOVE) {
       ahead = left - right || 1e-6;
       // The step under way is finished first; then the shoe it landed ahead stops the body.
-      const landed = before !== 0 && Math.abs(ahead) > 0.1 && Math.abs(ahead) <= Math.abs(before) + 0.3 * dt;
+      // Once the body is over that shoe the other is already swinging past it: the next one stops it.
+      const reach = Math.max(left, right) - hips;
+      const landed = before !== 0 && reach > REACH && Math.abs(ahead) > 0.1 && Math.abs(ahead) <= Math.abs(before) + 0.3 * dt;
       if (landed) stop = Math.sign(ahead);
-      rest = landed ? Math.max(left, right) - hips : 0.45;
+      rest = landed ? reach : 0.45;
     } else rest = (state === STOP_LEFT ? left : state === STOP_RIGHT ? right : Math.max(left, right)) - hips;
     // The body comes to rest over that foot.
     brake = Math.min(brake, Math.max(2, speed * speed / 2 / Math.max(rest, 0.02)));
