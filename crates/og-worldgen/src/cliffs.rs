@@ -10,7 +10,8 @@
 //! line is walked down to the band's foot and up to its top, where the
 //! ground eases below half the slope, reading the drawn ground (the same
 //! triangles physics collides with); the feet and tops are smoothed along
-//! the strike.
+//! the strike. A band that is short for the hill it climbs is a scarp only as
+//! far up and down as its length bears ([`STANDS`]).
 //!
 //! The scarp is how a cliff stands (Selby, *Hillslope Materials and
 //! Processes*, 1993, ch. 13): a free face over a talus apron, its rock in
@@ -214,6 +215,12 @@ const MAX_ROWS: usize = 160;
 const ROW: f32 = 0.2;
 /// The longest walk from a station to a face's foot or top (m).
 const REACH: f32 = 60.0;
+/// How far a scarp stands over the line it was traced on, and reaches down
+/// under it, at most, as a share of its length. Its wall stands on that line
+/// however far back the slope runs to its top: a rib between two gullies, a few
+/// metres wide and steep all the way up a mountain, would be a slab as high as
+/// the mountain with nothing behind it.
+const STANDS: f32 = 0.75;
 /// How steeply a wall's top climbs along the strike at most (m per m).
 const CREST_CLIMB: f32 = 2.0;
 /// How steeply the rock comes down to its ends, and the hill that has come
@@ -1024,11 +1031,13 @@ fn face(
     }
     // Each station's foot and top (metres out along the fall line and the
     // ground's height there): the fall line walked down and up to where
-    // the ground eases below half the slope, smoothed along the strike.
+    // the ground eases below half the slope, or as far as it is a scarp
+    // ([`STANDS`]), smoothed along the strike.
     let walk = |o: [f32; 2], out: [f32; 2], dir: f32| -> Option<[f32; 2]> {
         let mut d = 0.0f32;
-        let mut y = natural(o[0], o[1])?.0;
-        while d.abs() < REACH {
+        let from = natural(o[0], o[1])?.0;
+        let mut y = from;
+        while d.abs() < REACH && (y - from).abs() < STANDS * length {
             let e = d + 0.25 * dir;
             let Some((ye, ax, az)) = natural(o[0] + out[0] * e, o[1] + out[1] * e) else {
                 break;

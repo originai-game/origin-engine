@@ -1969,6 +1969,48 @@ fn a_cliff_steps_down_to_its_ends() {
     }
 }
 
+/// A strip a few metres wide up a mountainside, steep from foot to top, is an
+/// outcrop on it: not a wall as high as the mountain, standing where the strip's
+/// middle height runs with nothing behind it.
+#[test]
+fn a_narrow_scarp_stands_no_higher_than_it_is_wide() {
+    use og_worldgen::cliffs::{Cliffs, Share, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [81, 161],
+        halo: 0,
+    };
+    let hill = |z: f32| 1.35 * z.clamp(10.0, 70.0);
+    let mut field = og_worldgen::Field::from_fn(region, |_, r| hill(0.5 * r as f32));
+    let wide = 8.0f32;
+    let mask: Vec<f32> = (0..region.len())
+        .map(|i| ((0.5 * (i % 81) as f32 - 20.0).abs() <= 0.5 * wide) as u8 as f32)
+        .collect();
+    let lattice = Lattice { spacing: [0.5; 2] };
+    let p = Cliffs {
+        slope: 50.0,
+        height: 5.0,
+        step: 1.0,
+        relief: 0.5,
+        bed: 1.5,
+        joint: 3.0,
+        batter: 10.0,
+        ..fall_rock(3)
+    };
+    let share = Share {
+        mask: Some(&mask),
+        ..Default::default()
+    };
+    let owned = vec![false; region.len()];
+    let built = cliffs(&lattice, &mut field, &owned, share, &p).unwrap();
+    assert!(!built.faces.is_empty());
+    let rock = built.faces.iter().filter(|m| !m.ground);
+    let over = (rock.flat_map(|m| &m.positions))
+        .map(|q| q[1] - hill(q[2]))
+        .fold(f32::MIN, f32::max);
+    assert!(over < wide, "it stands {over} m out of the hill");
+}
+
 /// Where a mask cuts a scarp off, the slope past it stays as it was, and so does
 /// the hill over the rock as that runs out: neither is dug into a pit.
 #[test]
