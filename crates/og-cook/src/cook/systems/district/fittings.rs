@@ -577,11 +577,7 @@ impl<'a> Fitter<'a> {
                 tall: o.height + under(o) + over(o),
             });
         }
-        // The street's side is the first wall of the ground floor.
-        let Some(front) = made.walls.first().map(|w| w.yaw) else {
-            return Ok(());
-        };
-        let to_street = |yaw: f64| out(yaw).dot(out(front)) > 0.98;
+        let to_street = |yaw: f64| desc.facing(out(yaw).xz()) == Some(b::Sides::Front);
         let of = |u: OutwardUse| {
             (made.outward.iter().enumerate())
                 .filter(move |(_, o)| o.r#use == u && !bare.contains(&o.wall))
@@ -592,6 +588,11 @@ impl<'a> Fitter<'a> {
         let shops: Vec<(usize, &b::Outward)> = of(OutwardUse::Shop)
             .filter(|(_, o)| to_street(o.yaw))
             .collect();
+        // What hangs over an opening goes no farther than its wall does.
+        let ends = |o: &b::Outward| {
+            let w = &made.walls[o.wall as usize];
+            [w.from, w.to].map(|p| (p - o.position).dot(along(o.yaw)))
+        };
         for &(i, o) in &shops {
             let top = o.position.y + o.height + over(o);
             let covered = trim(o).is_some_and(|d| d.canopy.is_some());
@@ -601,7 +602,9 @@ impl<'a> Fitter<'a> {
             if !shade || covered || tall < 0.35 {
                 continue;
             }
-            let size = DVec3::new(o.width + 0.3, round(tall - 0.024, 0.05), 1.05);
+            let [left, right] = ends(o);
+            let wide = (o.width + 0.3).min(2.0 * right.min(-left));
+            let size = DVec3::new(wide, round(tall - 0.024, 0.05), 1.05);
             let foot = o.position.with_y(head - size.y) + out(o.yaw) * (proud + 0.06);
             let p = Patch {
                 foot,
@@ -614,12 +617,16 @@ impl<'a> Fitter<'a> {
                 self.hang(cell, &m, foot + out(o.yaw) * (size.z / 2.0), o.yaw);
             }
         }
-        if let (true, Some(&(_, first))) = (sign, shops.first()) {
-            // One board over all of them.
+        for shops in shops.chunk_by(|a, b| a.1.wall == b.1.wall).filter(|_| sign) {
+            // One board over all of a wall's.
+            let first = shops[0].1;
+            let front = first.yaw;
             let at = |o: &b::Outward| (o.position - first.position).dot(along(front));
             let left = (shops.iter()).fold(f64::INFINITY, |a, (_, o)| a.min(at(o) - o.width / 2.0));
             let right =
                 (shops.iter()).fold(-f64::INFINITY, |a, (_, o)| a.max(at(o) + o.width / 2.0));
+            let [from, to] = ends(first);
+            let (left, right) = ((left - 0.15).max(from), (right + 0.15).min(to));
             let foot = (shops.iter())
                 .map(|(_, o)| o.position.y + o.height + over(o))
                 .fold(0.0, f64::max)
@@ -641,7 +648,7 @@ impl<'a> Fitter<'a> {
             let room = bands.chain(windows).fold(made.walls[0].top + 0.5, f64::min) - foot;
             let tall = round(room.min(0.62) - 0.03, 0.05);
             if tall >= 0.25 {
-                let size = DVec3::new(right - left + 0.3, tall, 0.16);
+                let size = DVec3::new(right - left, tall, 0.16);
                 let p = Patch {
                     foot: first.position.with_y(foot)
                         + along(front) * ((left + right) / 2.0)
@@ -695,10 +702,29 @@ impl<'a> Fitter<'a> {
                 if w.storey != last || bare.contains(&(i as u32)) {
                     continue;
                 }
-                let Some(eave) = w.eave.filter(|_| out(w.yaw).dot(out(front)).abs() > 0.98) else {
+                let rains = |w: &b::OuterWall| {
+                    let to = desc.facing(out(w.yaw).xz());
+                    w.eave.filter(|_| {
+                        w.storey == last && matches!(to, Some(b::Sides::Front | b::Sides::Back))
+                    })
+                };
+                let Some(eave) = rains(w) else {
                     continue;
                 };
-                self.rain(w, &eave, &style, cell, proud, ground)?;
+                // Round a corner the next one goes on where it ends.
+                let on = |p: DVec3| {
+                    let next = (made.walls.iter()).find(|o| {
+                        rains(o).is_some()
+                            && o.yaw != w.yaw
+                            && [o.from, o.to].iter().any(|q| q.distance(p) < 0.01)
+                    });
+                    next.map_or(0.0, |o| {
+                        let cos = out(o.yaw).dot(out(w.yaw));
+                        eave.out * ((1.0 - cos) / (1.0 + cos).max(0.1)).sqrt()
+                    })
+                };
+                let past = [on(w.from), on(w.to)];
+                self.rain(w, past, &style, cell, proud, ground)?;
             }
         }
 
@@ -774,20 +800,24 @@ impl<'a> Fitter<'a> {
         })
     }
 
+    /// The gutter under `w`'s eave, `past` its ends so far, and its pipe.
     fn rain(
         &mut self,
         w: &b::OuterWall,
-        eave: &b::Eave,
+        past: [f64; 2],
         style: &(Value, u32),
         cell: (i64, i64),
         proud: f64,
         ground: &dyn Fn(DVec2) -> f64,
     ) -> Result<(), String> {
+        let Some(eave) = &w.eave else {
+            return Ok(());
+        };
         let long = w.from.distance(w.to);
-        let size = DVec3::new(long, 0.15, 0.13);
+        let size = DVec3::new(long + past[0] + past[1], 0.15, 0.13);
         let gutter = self.model("gutter", style, size, &[])?;
         let (e, n) = (along(w.yaw), out(w.yaw));
-        let mid = (w.from + w.to) / 2.0;
+        let mid = (w.from + w.to) / 2.0 + e * ((past[1] - past[0]) / 2.0);
         let at = mid.with_y(eave.height + eave.depth - size.y - 0.01)
             + n * (eave.out + size.z / 2.0 + 0.003);
         let outlet = self.spot(&gutter, "outlet");
@@ -795,7 +825,12 @@ impl<'a> Fitter<'a> {
             return Ok(());
         }
 
-        let head = at + e * outlet.x + DVec3::Y * outlet.y;
+        // At a corner the outlet is past the wall's end, the pipe just short.
+        let end = (w.to - at).dot(e) - 0.12;
+        if outlet.x > end + 0.15 {
+            return Ok(());
+        }
+        let head = at + e * outlet.x.min(end) + DVec3::Y * outlet.y;
         let foot = ground(DVec2::new(head.x, head.z));
         // Its foot stops a little short of the ground or on it.
         let tall = ((head.y + 0.03 - foot) * 4.0).floor() / 4.0;
