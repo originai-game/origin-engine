@@ -33,6 +33,14 @@ pub(super) struct Blob {
     pub hi: [f64; 2],
 }
 
+impl Blob {
+    /// Whether `p` is over or under it, a blob of a cross-section up Y.
+    pub fn covers(&self, p: &DVec3, near: f64) -> bool {
+        let inside = |v: f64, k: usize| v > self.lo[k] - near && v < self.hi[k] + near;
+        inside(p.z, 0) && inside(p.x, 1)
+    }
+}
+
 pub(super) struct Slice {
     /// Each cell's blob and one more, 0 outside; the first other axis fastest.
     label: Vec<u16>,
