@@ -4,8 +4,8 @@
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_render::{
     Background, Camera, DebrisPiece, Exposure, InstanceFx, LakeForm, LakeOutline, LightDesc,
-    Material, RenderDesc, RenderScene, RenderTarget, Renderer, SkinData, SkinnedInstance,
-    WaterBody, WaterForm, frame_skipped, pipeline_counts, shapes,
+    Material, QualityPreset, RenderDesc, RenderScene, RenderTarget, Renderer, SkinData,
+    SkinnedInstance, WaterBody, WaterForm, frame_skipped, pipeline_counts, shapes,
 };
 
 const SIZE: u32 = 128;
@@ -185,6 +185,62 @@ fn the_first_clear_night_leaves_no_day_in_the_probes() {
         alone > 20.0 && (after - alone).abs() < 0.05 * alone,
         "{alone} by night, {after} after a day"
     );
+}
+
+/// A cheaper quality (automatic quality's step) shades corners in passes the
+/// frames before it had no use for: until those are made, what the sun does
+/// not reach keeps its light.
+#[test]
+#[ignore = "requires GPU"]
+fn a_quality_step_leaves_the_shade_its_light() {
+    let mut scene = RenderScene::new();
+    let white = scene.add_material(Material::default());
+    for (size, y) in [((60.0, 0.2, 60.0), 0.0), ((12.0, 8.0, 2.0), 4.0)] {
+        let block = scene.add_mesh(shapes::cuboid(size.into()));
+        scene.add_instance(block, white, Mat4::from_translation(Vec3::Y * y));
+    }
+    // The side of the block away from the sun, over the whole picture.
+    scene.lighting.environment.background = Background::Procedural;
+    scene.lighting.environment.sky.sun_direction = Vec3::new(0.0, 0.5, -0.8);
+    scene.lighting.light.direction_to_light = Vec3::new(0.0, 0.5, -0.8).normalize();
+    scene.atmosphere.clouds = Some(Default::default());
+    scene.look.post.ao = Some(Default::default());
+    scene.look.post.gi = Some(Default::default());
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 4.0, 5.0),
+        target: Vec3::new(0.0, 4.0, 0.0),
+        exposure: Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.frame.display = true;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    for _ in 0..3 {
+        for _ in 0..40 {
+            draw(&mut renderer, &mut scene);
+        }
+        settle();
+    }
+    let before = draw(&mut renderer, &mut scene);
+    scene.frame.quality = scene.frame.quality.capped(QualityPreset::Medium);
+    let asked = pipeline_counts().0;
+    let mut frames = Vec::new();
+    for _ in 0..6 {
+        frames.push(draw(&mut renderer, &mut scene));
+    }
+    let made = pipeline_counts().0 - asked;
+    settle();
+    for _ in 0..40 {
+        frames.push(draw(&mut renderer, &mut scene));
+    }
+    assert!(made > 0, "its passes were made before");
+    for now in frames {
+        assert!(now > 0.8 * before, "the shade went dark: {before} to {now}");
+    }
 }
 
 #[test]

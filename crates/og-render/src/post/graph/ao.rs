@@ -65,25 +65,26 @@ fn select(pass: FramePass, gi: bool, bent: bool, half: bool, gtao: bool) -> Opti
 }
 
 impl PostPasses {
-    pub(crate) fn start_ao(
+    /// Asks for the pipelines of these passes together and answers whether
+    /// all are made, without waiting.
+    pub(crate) fn ao_ahead(
         &self,
         resolution: crate::AoResolution,
         gi: bool,
         bent: bool,
         gtao: bool,
-    ) {
-        use crate::deferred::Start;
+    ) -> bool {
         let half = resolution == crate::AoResolution::Half;
-        let start = |pass| {
+        [
+            (FramePass::Ao, true),
+            (FramePass::AoBlur, !gi),
+            (FramePass::AoUpsample, half),
+        ]
+        .into_iter()
+        .filter(|&(_, drawn)| drawn)
+        .fold(true, |made, (pass, _)| {
             let (entry, _) = select(pass, gi, bent, half, gtao).unwrap();
-            self.fx[entry].start();
-        };
-        start(FramePass::Ao);
-        if !gi {
-            start(FramePass::AoBlur);
-        }
-        if half {
-            start(FramePass::AoUpsample);
-        }
+            self.fx[entry].ahead() & made
+        })
     }
 }
