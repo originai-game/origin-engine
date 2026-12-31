@@ -55,6 +55,7 @@ impl Pass for SsrPass {
             r.graph.view(GraphTarget::LinDepth),
             r.graph.view(GraphTarget::GBuffer),
             prev,
+            &r.post.exposure.incident.view,
             r.phase(),
         );
     }
@@ -115,6 +116,7 @@ impl Renderer {
             },
             self.phase(),
             history_valid,
+            self.post.exposure.pre.metered(),
         );
     }
 }

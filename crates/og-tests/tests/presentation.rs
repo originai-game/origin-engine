@@ -493,6 +493,103 @@ fn grass_keeps_none_of_the_day_in_the_first_frame_of_a_night() {
     assert_night_falls_at_once(scene);
 }
 
+/// The screen's bounce and its reflections take nothing from the day's last
+/// frame, which would glow where things meet and on what is polished.
+#[test]
+#[ignore = "requires GPU"]
+fn a_day_cut_to_night_neither_glows_nor_goes_black() {
+    let mut scene = RenderScene::new();
+    let cube = scene.add_mesh(og_render::shapes::cuboid(glam::Vec3::ONE));
+    let mut block = |color: glam::Vec3, roughness: f32, at: glam::Vec3, size: glam::Vec3| {
+        let material = scene.add_standard_material(og_render::StandardMaterial {
+            color,
+            roughness,
+            ..Default::default()
+        });
+        let at = glam::Mat4::from_translation(at) * glam::Mat4::from_scale(size);
+        scene.add_instance(cube, material, at);
+    };
+    let (ground, wall) = (
+        glam::Vec3::new(0.25, 0.3, 0.15),
+        glam::Vec3::new(0.6, 0.55, 0.45),
+    );
+    block(
+        ground,
+        0.9,
+        glam::Vec3::Y * -0.5,
+        glam::Vec3::new(200.0, 1.0, 200.0),
+    );
+    for (roughness, x, z, w, h, d) in [
+        (0.9, -5.0, -4.0, 6.0, 5.0, 5.0),
+        (0.9, 4.0, -7.0, 5.0, 7.0, 5.0),
+        (0.2, 2.0, 2.0, 1.5, 1.5, 1.5),
+        (0.9, -3.0, 4.0, 1.0, 2.5, 1.0),
+    ] {
+        block(
+            wall,
+            roughness,
+            glam::Vec3::new(x, 0.5 * h, z),
+            glam::Vec3::new(w, h, d),
+        );
+    }
+    scene.look.post.gi = Some(og_render::GlobalIllumination::default());
+    scene.look.post.ssr = Some(Default::default());
+    scene.frame.quality.ssgi = true;
+    scene.frame.camera = og_render::Camera {
+        position: glam::Vec3::new(9.0, 3.0, 14.0),
+        target: glam::Vec3::new(0.0, 1.5, 0.0),
+        ..Default::default()
+    };
+    assert_night_falls_at_once(scene);
+}
+
+/// A lamp put out in a closed room leaves near the picture the probes alone
+/// give: the screen's bounce does not flash with the light that went.
+#[test]
+#[ignore = "requires GPU"]
+fn a_lamp_put_out_does_not_flash_in_the_screens_bounce() {
+    let shown = |ssgi: bool| {
+        let mut scene = og_tests::contract::room::gi_scene();
+        og_tests::contract::room::room_probes(&mut scene);
+        let cube = scene.add_mesh(og_render::shapes::cuboid(glam::Vec3::ONE));
+        let white = scene.add_material(Default::default());
+        // The roof, and the wall behind the camera.
+        for (y, z, size) in [
+            (3.1, 0.0, glam::Vec3::new(6.4, 0.2, 16.0)),
+            (1.5, 7.5, glam::Vec3::new(6.4, 3.0, 0.2)),
+        ] {
+            let at = glam::Mat4::from_translation(glam::Vec3::new(0.0, y, z));
+            scene.add_instance(cube, white, at * glam::Mat4::from_scale(size));
+        }
+        scene.lighting.light.intensity = 0.0;
+        scene.lighting.environment.intensity = 0.0;
+        // A flood light, and what little is left without it.
+        scene.lighting.lights = [(LAMP, 0.5), (LAMP * 1e-6, -1.5)]
+            .map(|(intensity, z)| og_render::LightDesc {
+                position: glam::Vec3::new(0.0, 2.4, z),
+                range: 12.0,
+                intensity,
+                ..Default::default()
+            })
+            .to_vec();
+        scene.frame.quality.ssgi = ssgi;
+        scene.frame.camera.exposure = og_render::Exposure::default();
+        after_the_light_falls(scene, |s, on| {
+            s.lighting.lights[0].intensity = if on { LAMP } else { 0.0 };
+        })
+        .0
+    };
+    const LAMP: f32 = 2000.0;
+    for (frame, (with, without)) in shown(true).iter().zip(shown(false)).enumerate() {
+        for (at, (now, probes)) in with.iter().zip(&without).enumerate() {
+            assert!(
+                now + 8.0 < 1.5 * (probes + 8.0),
+                "frame {frame}, block {at}: {now}, without the bounce {probes}"
+            );
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires GPU"]
 fn settled_gi_survives_a_checkpoint_and_wakes_on_the_first_edit() {

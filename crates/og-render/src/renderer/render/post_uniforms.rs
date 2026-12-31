@@ -251,6 +251,7 @@ impl Renderer {
                         Some(_) => GiOcclusion::Gtao,
                     },
                 );
+                rows[2][0] = self.post.exposure.pre.metered();
                 rows[2][1] = lit_offset.x;
                 rows[2][2] = lit_offset.y;
                 if let Some(g) = &gi {
