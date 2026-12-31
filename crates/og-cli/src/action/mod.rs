@@ -9,6 +9,7 @@ pub mod apply;
 pub mod cli;
 pub mod dispatch;
 pub mod fields;
+pub mod import_asset;
 pub mod registry;
 pub mod schema;
 pub mod subprocess;
