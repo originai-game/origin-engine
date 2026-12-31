@@ -299,6 +299,9 @@ pub(crate) struct FrameSystem {
     /// The slots drawn, as instance ranges in slot order ([`drawn`]).
     slots: [std::ops::Range<u32>; 2],
     source: VertexSource,
+    /// Simulated in compute, whose pipelines are not made yet: no view
+    /// draws it, and it steps from where it stood once they are.
+    held: bool,
     /// A box its particles stay inside ([`swept_bound`]): a view it does
     /// not touch skips it. None: drawn in every view.
     bound: Option<(Vec3, Vec3)>,

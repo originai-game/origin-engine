@@ -22,10 +22,10 @@ impl Renderer {
         mirrored: bool,
         diffusion: bool,
     ) -> SkinnedPipelines<'a> {
-        // Selection happens before the passes open their skipping scopes.
-        // The first web display retries the whole frame, so let these jobs
-        // run asynchronously too rather than blocking the GPU process.
-        let _skipping = self.awaiting_display.then(crate::deferred::Skipping::open);
+        // Selection happens before the passes open their skipping scopes: a
+        // display frame leaves out here too what compiles, as when a body
+        // first shows in a mirror, which draws it with the standard ones.
+        let _skipping = crate::deferred::Skipping::open();
         // The main pass draws physical materials with their pipelines, but
         // those whose light it spreads (`part_diffused`), and a planar
         // reflection, with one, the standard ones.
@@ -47,7 +47,12 @@ impl Renderer {
         let prepass_skinned: Vec<Option<&wgpu::RenderPipeline>> = if prepass {
             skinned_visible
                 .iter()
-                .map(|b| {
+                .zip(&lit_skinned)
+                .map(|(b, lit)| {
+                    // Its depth alone would leave a hole in the picture.
+                    if lit.is_none() && !(diffusion && self.diffuses(b)) {
+                        return None;
+                    }
                     let hooked = b.shader.and_then(|sh| {
                         self.rw.cache.hook_prepass_pipelines.get(&(
                             sh,

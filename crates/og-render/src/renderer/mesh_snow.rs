@@ -33,18 +33,22 @@ pub(super) fn shadow_source() -> String {
 #[derive(Default)]
 pub(crate) struct MeshSnow {
     shell: geometry::Shell,
-    gpu: Option<Pipelines>,
+    gpu: Option<Gpu>,
     caster_bounds: Option<(Vec3, Vec3)>,
 }
 
-struct Pipelines {
+struct Gpu {
     samples: u32,
+    made: crate::deferred::Deferred<Pipelines>,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+}
+
+struct Pipelines {
     fill: wgpu::ComputePipeline,
     lit: wgpu::RenderPipeline,
     depth: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
-    vertices: wgpu::Buffer,
-    indices: wgpu::Buffer,
 }
 
 const VERTICES: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
@@ -54,25 +58,20 @@ const VERTICES: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
 };
 
 impl Pipelines {
-    fn new(r: &Renderer) -> Self {
-        let device = &r.device;
+    fn new(
+        device: &wgpu::Device,
+        [frame, fx]: &[wgpu::BindGroupLayout; 2],
+        shadow_layout: &wgpu::PipelineLayout,
+        source: String,
+        filter: (&'static str, f64),
+        samples: u32,
+    ) -> Self {
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("mesh snow"),
-            bind_group_layouts: &[
-                Some(&r.shared.frame_layout),
-                None,
-                Some(&r.shared.fx_layout),
-            ],
+            bind_group_layouts: &[Some(frame), None, Some(fx)],
             immediate_size: 0,
         });
-        let module = crate::shader(
-            device,
-            "mesh snow",
-            r.info
-                .without
-                .features()
-                .compose_lit(source(), r.info.tier == Tier::Full),
-        );
+        let module = crate::shader(device, "mesh snow", source);
         let fill = crate::traffic::create_compute_pipeline(
             device,
             &wgpu::ComputePipelineDescriptor {
@@ -86,7 +85,7 @@ impl Pipelines {
         );
         let lit = crate::hdr_pipeline_with(
             device,
-            &[r.frame_features.filter_constant()],
+            &[filter],
             crate::HdrPipeline {
                 label: "mesh snow",
                 layout: &layout,
@@ -98,7 +97,7 @@ impl Pipelines {
                 depth_write: true,
                 depth_compare: crate::LIT_DEPTH_COMPARE,
                 blend: None,
-                samples: r.samples,
+                samples,
                 alpha_to_coverage: false,
             },
         );
@@ -163,13 +162,25 @@ impl Pipelines {
         );
         let shadow = raster(
             "mesh snow shadow",
-            &r.shadows.shadow_layouts[0],
+            shadow_layout,
             &crate::shader(device, "mesh snow shadow", shadow_source()),
             "vs_shadow",
             "fs_shadow",
             crate::caster_depth(),
             &[],
         );
+        Self {
+            fill,
+            lit,
+            depth,
+            shadow,
+        }
+    }
+}
+
+impl Gpu {
+    fn new(r: &Renderer) -> Self {
+        let device = &r.device;
         let buffer = |size, usage| {
             crate::traffic::create_buffer(
                 device,
@@ -190,12 +201,17 @@ impl Pipelines {
             (geometry::MAX_POINTS * 6 * size_of::<u32>()) as u64,
             wgpu::BufferUsages::INDEX,
         );
+        let layouts = [r.shared.frame_layout.clone(), r.shared.fx_layout.clone()];
+        let shadow_layout = r.shadows.shadow_layouts[0].clone();
+        let (features, full) = (r.info.without.features(), r.info.tier == Tier::Full);
+        let (filter, samples) = (r.frame_features.filter_constant(), r.samples);
+        let device = device.clone();
         Self {
-            samples: r.samples,
-            fill,
-            lit,
-            depth,
-            shadow,
+            samples,
+            made: crate::deferred::Deferred::anywhere(move || {
+                let source = features.compose_lit(source(), full);
+                Pipelines::new(&device, &layouts, &shadow_layout, source, filter, samples)
+            }),
             vertices,
             indices,
         }
@@ -238,7 +254,16 @@ impl Renderer {
             .as_ref()
             .is_none_or(|gpu| gpu.samples != self.samples)
         {
-            self.world.mesh_snow.gpu = Some(Pipelines::new(self));
+            self.world.mesh_snow.gpu = Some(Gpu::new(self));
+        }
+        // A display frame shows it once its pipelines are made. Until then
+        // what it lies on is as white, and flat.
+        let snow = &mut self.world.mesh_snow;
+        if (snow.gpu.as_ref()).is_some_and(|gpu| gpu.made.ready().is_none()) {
+            snow.shell.indices.clear();
+            snow.shell.casting = 0;
+            snow.caster_bounds = None;
+            return;
         }
         let snow = &self.world.mesh_snow;
         let gpu = snow.gpu.as_ref().expect("snow prepared");
@@ -262,10 +287,11 @@ impl Renderer {
             return;
         }
         let gpu = snow.gpu.as_ref().expect("snow prepared");
+        let made = gpu.made.poll().expect("snow prepared");
         let n = snow.shell.points.len();
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mesh snow"),
-            layout: &gpu.fill.get_bind_group_layout(0),
+            layout: &made.fill.get_bind_group_layout(0),
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -293,7 +319,7 @@ impl Renderer {
             label: Some("mesh snow"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(&gpu.fill);
+        pass.set_pipeline(&made.fill);
         pass.set_bind_group(0, &group, &[]);
         pass.dispatch_workgroups((n as u32).div_ceil(64), 1, 1);
     }
@@ -320,11 +346,12 @@ impl MeshSnow {
     }
     pub(super) fn draw(&self, pass: &mut impl Encode, draw: Draw) {
         let gpu = self.gpu.as_ref().expect("snow prepared");
+        let made = gpu.made.poll().expect("snow prepared");
         let count = self.shell.indices.len() as u32;
         let (pipeline, count) = match draw {
-            Draw::Lit => (&gpu.lit, count),
-            Draw::Depth => (&gpu.depth, count),
-            Draw::Shadow => (&gpu.shadow, self.shell.casting),
+            Draw::Lit => (&made.lit, count),
+            Draw::Depth => (&made.depth, count),
+            Draw::Shadow => (&made.shadow, self.shell.casting),
         };
         pass.set_pipeline(pipeline);
         pass.set_vertex_buffer(0, gpu.vertices.slice(..));

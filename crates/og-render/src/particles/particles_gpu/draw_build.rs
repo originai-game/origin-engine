@@ -317,6 +317,7 @@ pub(super) fn push_child_draw(
         child: Some(args.child_idx),
         slots: args.slots,
         source: args.source,
+        held: false,
         bound: args.bound,
         kind: ckind,
         mesh: match ce.render {
