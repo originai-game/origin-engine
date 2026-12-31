@@ -77,11 +77,14 @@ pub fn normalize(input: &Value) -> Result<Value, String> {
 /// Export identity and startup from the current checked project snapshot.
 pub fn settings(root: &Path) -> Result<Value, String> {
     let project = crate::project::snapshot(root)?;
+    let modules = project["input"]["modules"].as_array();
+    let roots: Vec<_> = modules.into_iter().flatten().map(|m| &m["root"]).collect();
     Ok(serde_json::json!({
         "name": project["input"]["name"],
         "id": project["input"]["id"],
         "engine": project["engine"],
         "startup": project["startup"],
+        "moduleRoots": roots,
         "publish": project["publish"],
     }))
 }

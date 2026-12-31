@@ -78,6 +78,8 @@ export interface ProjectSettings {
   /** The engine version og-project.json pins. */
   readonly engine: string;
   readonly startup?: CheckedProject["startup"];
+  /** The directories of project.ts's `modules`, each with its own `assets/`. */
+  readonly moduleRoots: readonly string[];
   readonly publish: PublishSettings;
 }
 
@@ -112,6 +114,7 @@ export function settingsOf(project: string): ProjectSettings {
     id: checked?.input.id ?? "game",
     engine: checked?.engine ?? ENGINE_VERSION,
     ...(checked ? {startup: checked.startup} : {}),
+    moduleRoots: checked?.input.modules?.map((m) => m.root) ?? [],
     publish: {...DEFAULT_PUBLISH, ...checked?.publish},
   };
 }
