@@ -509,7 +509,7 @@ impl ProbeBakes {
             if p.baked.is_some() {
                 return false;
             }
-            if !renderer.room_keeps(p, scene) {
+            if !renderer.room_keeps(p, scene) || !renderer.reads_probes() {
                 return true;
             }
             // Played in since it was keyed, the room may hold what the next

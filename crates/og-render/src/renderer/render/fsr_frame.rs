@@ -14,6 +14,19 @@ pub(super) struct PrepareFsrInputs<'a> {
 impl Renderer {
     /// Whether FSR 3.1 will resolve this frame instead of built-in TAA.
     pub(super) fn will_use_fsr(&self, scene: &RenderScene, taa: bool) -> bool {
+        self.post.fsr.made && self.asks_fsr(scene, taa)
+    }
+
+    /// Decides it for the frame, once its size is known. Automatic quality
+    /// draws smaller in the middle of play: TAA's own upscale resolves those
+    /// frames until FSR's pipelines are made, but for a frame that waits.
+    pub(super) fn settle_fsr(&mut self, scene: &RenderScene) {
+        self.post.fsr.made = self.asks_fsr(scene, self.info.antialias.temporal())
+            && (self.post.fsr.ahead() || crate::deferred::waits());
+    }
+
+    /// Whether the quality's upscaler is FSR 3.1 at the frame's size.
+    pub(super) fn asks_fsr(&self, scene: &RenderScene, taa: bool) -> bool {
         let post_size = self.history_size();
         let render = if self.width > post_size.0 || self.height > post_size.1 {
             std::cmp::Ordering::Greater

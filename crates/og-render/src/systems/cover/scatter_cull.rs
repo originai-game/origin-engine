@@ -497,6 +497,9 @@ pub(crate) struct ScatterCull {
     pub split_depth: bool,
     pub multi_draw: bool,
     front: Option<Front>,
+    /// What a split cull runs besides: the foreground's reduction and the
+    /// compaction of what is behind it ([`Self::splits`]).
+    split: crate::deferred::Deferred<[wgpu::ComputePipeline; 2]>,
     /// Compiled on the compile workers (deferred.rs) from its creation.
     pipeline: crate::deferred::Deferred<wgpu::ComputePipeline>,
     shared_layout: wgpu::BindGroupLayout,
@@ -865,12 +868,10 @@ fn texture_1x1(
 
 struct Front {
     snapshot: wgpu::TextureView,
-    reduce: wgpu::ComputePipeline,
     reduce_layout: wgpu::BindGroupLayout,
     group_cache: std::cell::RefCell<
         crate::gpu::bind_cache::SingleBindCache<(wgpu::TextureView, wgpu::TextureView)>,
     >,
-    compact: wgpu::ComputePipeline,
     groups: Vec<wgpu::BindGroup>,
 }
 
@@ -984,6 +985,40 @@ impl ScatterCull {
                 )
             }
         });
+        let split = crate::deferred::Deferred::anywhere({
+            let (device, shared) = (device.clone(), shared_layout.clone());
+            move || {
+                let make = |name, src: String, layout| {
+                    let module = crate::gpu::shader_module(
+                        &device,
+                        wgpu::ShaderModuleDescriptor {
+                            label: Some(name),
+                            source: wgpu::ShaderSource::Wgsl(src.into()),
+                        },
+                    );
+                    crate::traffic::create_compute_pipeline(
+                        &device,
+                        &wgpu::ComputePipelineDescriptor {
+                            label: Some(name),
+                            layout,
+                            module: &module,
+                            entry_point: Some(name),
+                            compilation_options: Default::default(),
+                            cache: crate::pipeline_cache::of(&device).as_ref(),
+                        },
+                    )
+                };
+                let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("scatter behind"),
+                    bind_group_layouts: &[Some(&shared)],
+                    immediate_size: 0,
+                });
+                [
+                    make("snapshot_front", wgsl!("scatter_front.wgsl").into(), None),
+                    make("behind", source(), Some(&layout)),
+                ]
+            }
+        });
         let make = |label, size, usage| {
             crate::traffic::create_buffer(
                 device,
@@ -1005,6 +1040,7 @@ impl ScatterCull {
                 ),
             split_depth: false,
             front: None,
+            split,
             view: make(
                 "scatter cull view",
                 std::mem::size_of::<ViewGpu>() as u64,
@@ -1070,6 +1106,12 @@ impl ScatterCull {
     /// gpu/deferred.rs).
     pub(crate) fn ready(&self) -> bool {
         self.pipeline.ready().is_some()
+    }
+
+    /// Whether a cull can be split; asks for what that takes. It only saves
+    /// drawing, so a frame that does not wait draws unsplit until then.
+    pub(crate) fn splits(&self) -> bool {
+        self.split.ahead() || crate::deferred::waits()
     }
 
     /// Whether each sun cascade gets its own lists, levels chosen by its
@@ -1408,11 +1450,12 @@ impl ScatterCull {
             label: Some("scatter foreground"),
             timestamp_writes: None,
         });
-        p.set_pipeline(&front.reduce);
+        let [reduce, compact] = self.split.wait();
+        p.set_pipeline(reduce);
         p.set_bind_group(0, &bg, &[]);
         // scatter_front.wgsl writes 13 by 5 tiles of four pixels per axis.
         p.dispatch_workgroups(size.width.div_ceil(52), size.height.div_ceil(20), 1);
-        p.set_pipeline(&front.compact);
+        p.set_pipeline(compact);
         for (d, g) in self.dispatches.iter().zip(&front.groups) {
             p.set_bind_group(0, g, &[]);
             p.dispatch_workgroups(d.count, 1, 1);
@@ -1513,39 +1556,11 @@ impl ScatterCull {
                     .create_view(&Default::default())
             };
             let front = self.front.get_or_insert_with(|| {
-                let make = |name, src: String, layout| {
-                    let module = crate::gpu::shader_module(
-                        device,
-                        wgpu::ShaderModuleDescriptor {
-                            label: Some(name),
-                            source: wgpu::ShaderSource::Wgsl(src.into()),
-                        },
-                    );
-                    crate::traffic::create_compute_pipeline(
-                        device,
-                        &wgpu::ComputePipelineDescriptor {
-                            label: Some(name),
-                            layout,
-                            module: &module,
-                            entry_point: Some(name),
-                            compilation_options: Default::default(),
-                            cache: crate::pipeline_cache::of(device).as_ref(),
-                        },
-                    )
-                };
-                let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("scatter behind"),
-                    bind_group_layouts: &[Some(&self.shared_layout)],
-                    immediate_size: 0,
-                });
-                let reduce = make("snapshot_front", wgsl!("scatter_front.wgsl").into(), None);
-                let reduce_layout = reduce.get_bind_group_layout(0);
+                let reduce_layout = self.split.wait()[0].get_bind_group_layout(0);
                 Front {
                     snapshot: snapshot(),
-                    reduce,
                     reduce_layout,
                     group_cache: Default::default(),
-                    compact: make("behind", source(), Some(&layout)),
                     groups: Vec::new(),
                 }
             });

@@ -501,6 +501,12 @@ impl Renderer {
         read.finish()
     }
 
+    /// Whether [`Self::start_probe_read`] would wait for no pipeline; asks for
+    /// it to be made when it would.
+    pub fn reads_probes(&self) -> bool {
+        self.lights.ibl.reads()
+    }
+
     /// Starts what [`Self::read_reflection_probe`] waits for: the read is
     /// finished some frames later.
     pub fn start_probe_read(&self, id: u64) -> Option<crate::ProbeRead> {
