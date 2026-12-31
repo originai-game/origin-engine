@@ -14,7 +14,8 @@ pub struct StringsInput {
     pub locale: String,
     #[schemars(length(min = 1))]
     pub fallback: Option<String>,
-    /// Reference locale for key/argument checks; omitted is false.
+    /// The game's own language, which shows where a player's languages have no table and
+    /// which every other table is checked against. No table marked: English, else the first.
     pub base: Option<bool>,
     /// Omitted: direction of locale.
     pub direction: Option<Direction>,
