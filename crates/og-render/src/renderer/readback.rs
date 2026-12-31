@@ -204,6 +204,7 @@ impl Renderer {
 
     /// [`crate::meshlet_gpu::MeshletGpu::warm_fades`].
     fn warm_cluster_fades(&mut self) -> bool {
+        let camera = self.camera_features();
         (self.rw.visibility.meshlet.as_mut()).is_some_and(|m| {
             m.warm_fades(
                 &self.device,
@@ -213,7 +214,7 @@ impl Renderer {
                     &self.shared.fx_layout,
                 ],
                 self.samples,
-                self.frame_features,
+                (camera, self.lit.gathers),
             )
         })
     }
@@ -336,7 +337,7 @@ impl Renderer {
             let variants = batches::variants(
                 &self.device,
                 self.lit.pbr_shader.declared.lit(),
-                Some((self.frame_features, crate::deferred::Priority::Frame)),
+                Some((self.camera_features(), crate::deferred::Priority::Frame)),
                 self.standard_job(key),
             );
             self.lit.pbr_pipelines.insert(key, variants);

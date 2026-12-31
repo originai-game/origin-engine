@@ -884,6 +884,13 @@ pub(crate) struct LitPipelines {
     /// shader (screen-space AO or GI, decals: `prepare_frame_pipelines`):
     /// the variant [`Renderer::warm`] makes for plain materials.
     pub(crate) plain_effects: bool,
+    /// The frame's prepass gathers the probes' light for every pixel of the
+    /// opaque pass ([`crate::Renderer::camera_features`]).
+    pub(crate) screened: bool,
+    /// The scene draws lit from another place than the camera's (a capture, a
+    /// view, a mirror), now or later: pipelines are made with a gather of
+    /// their own as well, before the first such pass would wait for them.
+    pub(crate) gathers: bool,
     /// The lean lit pipelines of plain materials, made at first use.
     pub(crate) lean_pipelines:
         FxHashMap<LeanKey, pipeline_features::Variants<Deferred<wgpu::RenderPipeline>>>,

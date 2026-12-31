@@ -73,6 +73,8 @@ pub(super) struct DrawListInputs<'a, P, F0> {
     /// whose prepass drew this list: its cut-outs test that depth and
     /// leave it ([`Renderer::over_prepass`]).
     pub(super) over_prepass: bool,
+    /// The main camera's opaque pass ([`Batch::camera_features`]).
+    pub(super) camera: bool,
     pub(super) current: &'a mut Option<LitDrawKey>,
     pub(super) physical_fx: Option<(&'a wgpu::BindGroup, &'a wgpu::BindGroup)>,
     pub(super) fx: Option<&'a wgpu::BindGroup>,
@@ -94,6 +96,7 @@ impl Renderer {
             list,
             lit,
             over_prepass,
+            camera,
             current,
             physical_fx,
             fx,
@@ -141,6 +144,15 @@ impl Renderer {
             (Some(g), Some(gc)) if mdi => gc.scene_offset(g, id),
             _ => None,
         };
+        let plain = match camera {
+            true => self.camera_features(),
+            false => self.frame_features,
+        };
+        // What sets a batch's pipeline apart from others' of its key.
+        let own_of = |batch: &Batch| match camera {
+            true => batch.camera_features(false, plain),
+            false => batch.features(false, self.frame_features),
+        };
         let can_bindless = |batch: &Batch, physical: bool, lightmapped: bool| -> bool {
             let Some(bt) = bindless else {
                 return false;
@@ -150,9 +162,7 @@ impl Renderer {
                 && !physical
                 && batch.takes_bindless(&self.rw.cache.materials[batch.material])
                 && bt.bind_group().is_some()
-                && bt
-                    .pipeline(batch.faces, batch.effects, self.frame_features)
-                    .is_some()
+                && bt.pipeline(batch.faces, batch.effects, plain).is_some()
         };
         let lightmap_of = |batch: &Batch, physical: bool, batch_oit: Option<oit::Oit>| {
             Self::lightmap_family(&self.lights.lightmaps, batch, physical)
@@ -207,7 +217,7 @@ impl Renderer {
                     batch.compact,
                     batch.array,
                     over,
-                    batch.own(false),
+                    own_of(batch),
                 );
                 let batch_oit = oit;
                 let lightmap = lightmap_of(batch, physical, batch_oit);
@@ -228,7 +238,7 @@ impl Renderer {
                     bindless_pipe_key = None;
                 } else if can_bindless(batch, physical, lightmapped)
                     && let Some(bt) = bindless
-                    && let Some(pipe) = bt.pipeline(batch.faces, batch.effects, self.frame_features)
+                    && let Some(pipe) = bt.pipeline(batch.faces, batch.effects, plain)
                 {
                     let bkey = (batch.faces, batch.effects);
                     if bindless_pipe_key != Some(bkey) {
@@ -246,7 +256,9 @@ impl Renderer {
                                 m,
                                 batch.features(false, self.frame_features),
                             ),
-                            None => self.lit_pipeline_of(batch, false, physical, over, diffused),
+                            None => {
+                                self.lit_pipeline_of(batch, false, physical, over, diffused, camera)
+                            }
                         }) else {
                             idx += 1;
                             continue;
@@ -454,7 +466,7 @@ impl Renderer {
                                 next.compact,
                                 next.array,
                                 over_of(next),
-                                next.own(false),
+                                own_of(next),
                             );
                             !can_bindless(next, next_physical, false)
                                 && lit_key_cur == Some(next_key)

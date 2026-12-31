@@ -552,7 +552,7 @@ impl VisBuffer {
         device: &wgpu::Device,
         layouts: [&wgpu::BindGroupLayout; 3],
         module: &Module,
-        effects: impl IntoIterator<Item = bool>,
+        lit: impl IntoIterator<Item = (bool, Features)>,
         prepass: bool,
         samples: u32,
         features: Features,
@@ -562,7 +562,7 @@ impl VisBuffer {
         }
         let mut layout: Option<wgpu::PipelineLayout> = None;
         let declared = module.declared.lit() & !Features::EFFECTS;
-        for e in effects {
+        for (e, lit_features) in lit {
             if self.lit.contains_key(&e) {
                 continue;
             }
@@ -615,7 +615,7 @@ impl VisBuffer {
                     })
                 })
             });
-            v.start(features);
+            v.start(lit_features);
             self.lit.insert(e, v);
         }
         if prepass && self.prepass.is_none() {
