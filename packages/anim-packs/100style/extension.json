@@ -1,0 +1,7 @@
+{
+  "kind": "anim",
+  "name": "100style",
+  "version": "1.0.0",
+  "minEngine": "0.1.1",
+  "description": "Everyday humanoid standing, takeoff, walking and running adapted from Ian Mason's 100STYLE dataset."
+}

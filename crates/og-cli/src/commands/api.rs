@@ -530,7 +530,11 @@ fn animation_entries(root: &Path) -> Result<Vec<og_idl::search::Entry>, String> 
         let rig = format!("base/anim/{pack}/{}", catalogue.rig);
         for (library, data) in catalogue.libraries {
             for variant in data.variants.keys() {
-                let source = format!("base/anim/{pack}/{library}-{variant}");
+                let source = if data.variants.len() == 1 {
+                    format!("base/anim/{pack}/{library}")
+                } else {
+                    format!("base/anim/{pack}/{library}-{variant}")
+                };
                 for (category, clips) in &data.categories {
                     for clip in clips {
                         let name = format!("{source}#{clip}");

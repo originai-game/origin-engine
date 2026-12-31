@@ -1,0 +1,13 @@
+{
+  "rig": "rig",
+  "libraries": {
+    "everyday": {
+      "sha256": "5a2e4e84c358a5f379bee2b0a99b60c47e51b6bbb52ba95ca12b16afcc1cd878",
+      "variants": { "in-place": "everyday.glb" },
+      "categories": {
+        "idle": ["still"],
+        "locomotion": ["first", "walk", "run"]
+      }
+    }
+  }
+}

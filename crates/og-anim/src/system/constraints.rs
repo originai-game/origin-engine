@@ -393,7 +393,16 @@ pub(super) fn prepare_foot_lock(
                 settled = settling && (previous[low].y - frame.w_axis.y).abs() < landing;
             }
         }
-        if tip.is_some() && surface.is_none() && projected && turn.is_none() {
+        if skin.is_some() && projected && turn.is_none() {
+            // A retargeted swing can skim the floor even with a high heel.
+            // Reserve clearance for the whole shoe as it sweeps forwards,
+            // tapering back to zero at plant speed and at rest.
+            let travel = (points[0] - previous[0]).with_y(0.).length();
+            let sweep = (travel - dt * fl.max_plant_speed).max(0.);
+            if dt > 0. && scale > 0. {
+                swing_clearance = 0.04 * length * og_core::math::smoothstep01(sweep / (dt * scale));
+            }
+        } else if tip.is_some() && surface.is_none() && projected && turn.is_none() {
             // Blending a stride into idle can sweep a raised heel's toe
             // along the floor. Preserve an arc without pinning the swing.
             let lift = (fixed[0].y - frame.w_axis.y).clamp(0., 0.15 * length);
