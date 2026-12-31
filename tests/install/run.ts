@@ -11,7 +11,7 @@
 //                            [--keep] [--image <name>]
 //
 // <v> is a release or a development build pinned by its full commit.
-// --core runs steps 1 to 5 and 7's validate only, skipping the extra
+// --core runs steps 1 to 5 (4c with them) and 7's validate only, skipping the extra
 // presentation, mount, audio and pack-installation checks.
 //
 // Steps, in an empty directory with no OG_ENGINE_PACKAGE, OG_NATIVE_ADDON or
@@ -29,6 +29,7 @@
 //   4. `og check`, `og test` (frames unchecked without a renderer), `og build
 //      --publish`: og-build.json names the version, the shipped publish wasm is
 //      the dist's byte for byte
+//   4c. every pack the version offers downloads and installs (og apply, installPack)
 //   5. a non-default selection through steps 2 to 4's test
 //   6. a side-2d choice writes the same skeleton, then checks and tests it
 //   7. the knowledge inside the dist's engine/ (knowledge/): its validate.ts,
@@ -284,6 +285,15 @@ function host(): void {
         const ratio = (JSON.parse(measured.stdout.trim().split("\n").at(-1)!) as { metrics: { contrast: { ratio: number } } }).metrics.contrast.ratio;
         if (!(ratio >= 1)) step.fail(`og inspect frame printed ${measured.stdout.slice(0, 200)}`);
       }
+    }
+
+    // 4c. The packs published beside this version: a build lists them in its engine package, a release in its manifest.
+    step = new Step("4c og apply installs each downloadable pack");
+    const offers = JSON.parse(readFileSync(VERSION!.includes("+") ? join(enginePkg, "packs.json") : join(FROM!, "manifest.json"), "utf8")) as Partial<Record<"vfx" | "anim", Record<string, unknown>>>;
+    const packed = scaffold(step, work, "demo-packs", "--name", "Demo Packs");
+    for (const kind of ["vfx", "anim"] as const) for (const pack of Object.keys(offers[kind] ?? {})) {
+      og(step, packed, "apply", "--project", ".", "--input", JSON.stringify({ ops: [{ op: "installPack", kind, pack }] }));
+      if (!existsSync(join(packed, "assets", kind, pack, "extension.json"))) step.fail(`og apply installed no ${kind} pack ${pack}`);
     }
 
     // 5. A non-default selection uses the same shell.

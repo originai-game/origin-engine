@@ -61,7 +61,7 @@ import { createHash } from "node:crypto";
 import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { DOWNLOADS, ENGINE_PUBKEY, MinisignError, verifyMinisign } from "../engine/src/node/minisign.ts";
+import { BUILDS, DOWNLOADS, ENGINE_PUBKEY, MinisignError, verifyMinisign } from "../engine/src/node/minisign.ts";
 import { ENGINE_PIN_RE, METADATA, ProjectMetadataError, readProjectMetadata, type ProjectErrorCode } from "../engine/src/node/project-metadata.ts";
 import projectInputs from "./project-inputs.json";
 
@@ -69,7 +69,6 @@ export const LAUNCHER_VERSION = "7";
 export { ENGINE_PIN_RE };
 /** Only releases can be published as latest. */
 export const VERSION_RE = /^\d+\.\d+\.\d+$/;
-export const BUILDS = "https://origin-engine-builds.s3.bhs.io.cloud.ovh.net";
 const TARGETS: Record<string, string> = {
   "linux-x64": "x86_64-unknown-linux-gnu",
   "darwin-arm64": "aarch64-apple-darwin",

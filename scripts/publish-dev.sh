@@ -23,6 +23,8 @@
 #   <sha>/art-tools-x86_64-unknown-linux-gnu.tar.gz   og-paint, og-rig2d, og-materials and
 #                                                     og-projection at its root
 #                                                     (scripts/install-tools.sh --offline-art --from <dir>)
+#   <sha>/vfx/<name>.tar.gz, <sha>/anim/<name>.tar.gz the packs og apply (installPack) downloads, listed with their
+#                                                     sha256 in the engine archives' engine/packs.json
 #   <sha>/install.sh, <sha>/install.ps1               this commit's launcher installers
 #   <sha>/engine-docs-v1.json                         API entries from this commit's packed knowledge
 #   <sha>/build.json                                  {version, revision, builtAt, targets, installer,
@@ -114,6 +116,7 @@ else
   OG_RENDERER=none bun tests/install/run.ts --from "$dir" --version "$version" --host-only --core
   for t in "${triples[@]}"; do put "$sha/$t.tar.gz" application/gzip; done
   put "$sha/art-tools-$TRIPLE.tar.gz" application/gzip
+  while read -r pack; do put "$sha/$pack" application/gzip; done < <(cd "$dir/$sha" && find vfx anim -name '*.tar.gz' 2>/dev/null | sort)
   put "$sha/install.sh" text/x-shellscript
   put "$sha/install.ps1" text/plain
   put "$sha/engine-docs-v1.json" application/json

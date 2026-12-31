@@ -3,7 +3,7 @@
 // and the check that keeps packages/vfx-packs/ out of the engine archives.
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { finish, writeCreation, writeLooks, writePackArchives, writeWasmCapabilities, type Slot } from "./release-dist.ts";
@@ -157,7 +157,15 @@ test("archive pins a clean pack without modifying it or using the production key
   const root = scratch("og-dev-archive-");
   symlinkSync(import.meta.dir, join(root, "scripts"), "dir");
   const base = "0.2.9";
-  const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: import.meta.dir, encoding: "utf8" }).trim();
+  // The commit archived holds one animation pack, with nothing to download.
+  const source = scratch("og-dev-source-");
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", ...args], { cwd: source, encoding: "utf8" }).trim();
+  cpSync(join(fixture, "anim/stride"), join(source, "packages/anim-packs/stride"), { recursive: true });
+  writeFileSync(join(source, "packages/anim-packs/stride/assets.json"), '{"libraries":{}}');
+  git("init", "-q");
+  git("add", ".");
+  git("commit", "-qm", "pack");
+  const revision = git("rev-parse", "HEAD");
   const version = `${base}+${revision}`;
   const packs = join(root, "dist/release", base);
   const out = join(root, "dist/release", version);
@@ -201,6 +209,7 @@ test("archive pins a clean pack without modifying it or using the production key
       "dist/web-publish/origin-engine.js", "dist/web-publish/origin-engine_bg.wasm", "dist/web-publish/origin-engine-lanes_bg.wasm",
       "dist/web-publish/origin-engine-lanes.js", "dist/web-publish/snippets/script.js",
     ].map(file => [file, file])),
+    ...Object.fromEntries(["pack.ts", "minisign.ts"].map(file => [`src/node/${file}`, readFileSync(join(import.meta.dir, "../packages/engine/src/node", file), "utf8")])),
   });
   pack(join(packs, `origingame-engine-linux-x64-${base}.tgz`), { og: "og", "origin-engine.node": "addon" });
   pack(join(packs, `origingame-create-game-${base}.tgz`), {
@@ -210,10 +219,10 @@ test("archive pins a clean pack without modifying it or using the production key
   mkdirSync(art);
   writeFileSync(join(art, "og-paint"), "paint");
   const archive = () => spawnSync("bash", ["scripts/release.sh", "archive", version, "--art-tools", art], {
-    cwd: root, encoding: "utf8", env: { ...process.env, OG_ENGINE_MINISIGN_KEY: "do not use" },
+    cwd: root, encoding: "utf8", env: { ...process.env, GIT_DIR: join(source, ".git"), OG_ENGINE_MINISIGN_KEY: "do not use" },
   });
   const record = join(packs, "pack-linux-x64.json");
-  execFileSync(process.execPath, [join(import.meta.dir, "release-stage.ts"), "record", "--dir", packs, "--version", base, "--revision", revision, "--target", "linux-x64", "--elapsed", "1"], { cwd: import.meta.dir });
+  execFileSync(process.execPath, [join(import.meta.dir, "release-stage.ts"), "record", "--dir", packs, "--version", base, "--revision", revision, "--target", "linux-x64", "--elapsed", "1"], { cwd: source });
   const original = readFileSync(record, "utf8");
   writeFileSync(record, JSON.stringify({ ...JSON.parse(original), revision: "0".repeat(40) }));
   expect(archive().stderr).toContain("pack identity differs");
@@ -257,6 +266,34 @@ test("archive pins a clean pack without modifying it or using the production key
   expect(readFileSync(join(out, revision, "install.sh"), "utf8")).toBe(installers().sh);
   expect(readFileSync(join(out, revision, "install.ps1"), "utf8")).toBe(installers().ps1);
   expect(execFileSync("tar", ["-tzf", join(out, tools)], { encoding: "utf8" })).toBe("og-paint\n");
+
+  // The engine unpacked installs its own commit's pack from beside its archive, checked against the list it carries.
+  const stride = join(out, revision, "anim/stride.tar.gz");
+  const bytes = readFileSync(stride);
+  expect(json("engine/packs.json")).toEqual({ version, vfx: {}, anim: {
+    stride: { url: entry(`${revision}/anim/stride.tar.gz`).url, sha256: sha(bytes), size: bytes.length, version: "1.0.0", minEngine: "0.1.0" },
+  } });
+  const fetchPack = (pack: string, of = version) => {
+    const into = scratch("og-dev-pack-");
+    const r = spawnSync("bun", [join(root, name, "engine/src/node/pack.ts"), "fetch", "anim", pack, of, into], { encoding: "utf8", env: { ...process.env, ORIGIN_ENGINE_BUILDS: out } });
+    return { ok: r.status === 0, stderr: r.stderr, files: readdirSync(into), into };
+  };
+  const good = fetchPack("stride");
+  expect(good).toMatchObject({ ok: true, files: ["stride"] });
+  expect(readFileSync(join(good.into, "stride/content/rig.ts"), "utf8")).toBe(readFileSync(join(fixture, "anim/stride/content/rig.ts"), "utf8"));
+  const refused = (r: ReturnType<typeof fetchPack>, why: string) => {
+    expect(r).toMatchObject({ ok: false, files: [] });
+    expect(r.stderr).toContain(why);
+  };
+  refused(fetchPack("walk"), "has no downloadable anim pack `walk` (it has stride)");
+  refused(fetchPack("stride", `${base}+${"0".repeat(40)}`), `is engine ${version}'s`);
+  bytes[bytes.length >> 1]! ^= 1;
+  writeFileSync(stride, bytes);
+  refused(fetchPack("stride"), "the engine's packs.json says");
+  rmSync(stride);
+  refused(fetchPack("stride"), "anim/stride.tar.gz: no such file");
+  rmSync(join(root, name, "engine/packs.json"));
+  refused(fetchPack("stride"), `engine ${version} was published without its packs`);
 }, 20000);
 
 test("private staging round-trips all hosts and rejects a wrong commit or corrupt payload", async () => {
