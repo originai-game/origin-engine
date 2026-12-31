@@ -201,9 +201,14 @@ fn standing_half_turn_alternates_support_and_returns_feet_to_their_own_sides() {
                 for frame in 0..12 {
                     world.step().unwrap();
                     let foot = anim.foot_contact(feet[i]).unwrap();
-                    assert!(foot.anchor.is_none());
                     let shown = foot.solved_model.unwrap()[0];
                     let expected = p.lerp(legs_rest(i), frame as f32 / 12.);
+                    // Low and near its place it lands where it is, rather
+                    // than being dragged the rest of the way.
+                    if foot.anchor.is_some() {
+                        assert!(frame > 2 && shown.distance(expected) < 0.03);
+                        break;
+                    }
                     assert!(shown.distance(expected) < 1e-4);
                 }
                 world.restore(&saved).unwrap();
@@ -267,17 +272,25 @@ fn gait_blend_keeps_the_last_low_footprint_until_the_leg_runs_out_of_reach() {
         w.step().unwrap();
         anim.foot_contact(foot).unwrap().anchor
     };
-    // 0.6 m/s exceeds the clip-only limit. The blend lands, then drags
-    // its raw foot much faster. The 1 m leg can reach 0.6 m horizontally.
+    // 0.6 m/s exceeds the clip-only limit. The blend lands, then drags its
+    // raw foot at twice that. The 1 m leg, kept just short of
+    // straight, can reach 0.57 m horizontally.
     assert_eq!(step(&mut world, 0.01), Some(Vec3::ZERO));
     let saved = world.snapshot();
-    assert_eq!(step(&mut world, 0.59), Some(Vec3::ZERO));
-    assert_eq!(step(&mut world, 0.61), None);
-    let released = world.snapshot();
+    let drag = |w: &mut World| {
+        for i in 1..=28 {
+            assert_eq!(step(w, 0.01 + 0.02 * i as f32), Some(Vec3::ZERO));
+        }
+        assert_eq!(step(w, 0.59), None);
+        w.snapshot()
+    };
+    let released = drag(&mut world);
     world.restore(&saved).unwrap();
-    step(&mut world, 0.59);
-    step(&mut world, 0.61);
-    assert!(world.snapshot() == released);
+    assert!(drag(&mut world) == released);
+
+    // A foot far faster than the body is swinging, however low it skims.
+    world.restore(&saved).unwrap();
+    assert_eq!(step(&mut world, 0.11), None);
 
     // When braking, keep the reachable footprint even if the idle shoe
     // sweeps away. Beyond reach the foot must lift before it replants.

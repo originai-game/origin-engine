@@ -48,26 +48,26 @@ pub(super) fn plan(
     let prev = [a.2, b.2];
     let lag = prev.map(|p| p.facing.map_or(0., |h| wrap_angle(yaw - h).abs()));
     let mut out = prev.map(|p| Some(Turn::Watch(p.facing.unwrap_or(yaw))));
-    if lag.iter().all(|&a| a < 1e-5) && !prev.iter().any(|p| matches!(p.lock, Lock::Turning(..))) {
-        // Braking can leave both feet reachable but a stride apart. Bring
-        // the farther one home before a turn asks the other to lift.
-        if prev.iter().all(|p| p.facing.is_some()) {
-            let drift = prev.map(|p| match (p.lock, p.sample) {
-                (Lock::Held(at, i), Some((_, points))) => {
-                    let span = points[0].distance(points[1]);
-                    if span > 1e-5 {
-                        (at - points[i]).with_y(0.).length() - span
-                    } else {
-                        0.
-                    }
+    let turning = prev.iter().any(|p| matches!(p.lock, Lock::Turning(..)));
+    // Braking can leave a foot a stride behind though the leg still reaches
+    // it. Bring the farther one home, as if it had turned too far.
+    let mut stray = [false; 2];
+    if !turning && prev.iter().all(|p| p.facing.is_some()) {
+        let drift = prev.map(|p| match (p.lock, p.sample) {
+            (Lock::Held(at, i), Some((_, points))) => {
+                let span = points[0].distance(points[1]);
+                if span > 1e-5 {
+                    (at - points[i]).with_y(0.).length() - span
+                } else {
+                    0.
                 }
-                _ => 0.,
-            });
-            let i = usize::from(drift[1] > drift[0]);
-            if drift[i] > 0. {
-                out[i] = Some(Turn::Step((w.step / 0.14).min(0.5)));
             }
-        }
+            _ => 0.,
+        });
+        let i = usize::from(drift[1] > drift[0]);
+        stray[i] = drift[i] > 0.;
+    }
+    if lag.iter().all(|&a| a < 1e-5) && !turning && stray == [false; 2] {
         return out;
     }
     for i in 0..2 {
@@ -90,8 +90,14 @@ pub(super) fn plan(
             out[i] = Some(Turn::Land(yaw));
         }
     }
-    let i = usize::from(lag[1] > lag[0]);
-    if lag[i] >= 20_f32.to_radians() && matches!(out[1 - i], Some(Turn::Hold(_) | Turn::Land(_))) {
+    let i = usize::from(if stray == [false; 2] {
+        lag[1] > lag[0]
+    } else {
+        stray[1]
+    });
+    if (stray[i] || lag[i] >= 20_f32.to_radians())
+        && matches!(out[1 - i], Some(Turn::Hold(_) | Turn::Land(_)))
+    {
         out[i] = Some(Turn::Step(advance(0., 1 - i).min(0.5)));
     }
     out

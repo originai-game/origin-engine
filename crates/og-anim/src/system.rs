@@ -484,6 +484,10 @@ struct LockState {
     lock: Lock,
     /// Body heading when this foot planted at rest.
     facing: Option<f32>,
+    /// How the shoe lies apart from the clip, radians: the world heading a
+    /// plant holds, or what is left to turn back in the air, and the extra
+    /// heel lift; then how far the hips sank for this foot, metres.
+    shoe: Option<[f32; 3]>,
     /// From a rolling heel/toe pivot to the ankle-fixed probe used when braking.
     roll_offset: Option<Vec3>,
     /// Last gait command while free or planted, for the braking handoff.
@@ -511,7 +515,11 @@ impl LockState {
         if let Some(offset) = &mut self.roll_offset {
             *offset = frame.transform_vector3(*offset);
         }
-        if let Some(h) = &mut self.facing {
+        let shoe = match self.lock {
+            Lock::Held(..) => self.shoe.as_mut().map(|s| &mut s[0]),
+            _ => None,
+        };
+        for h in self.facing.iter_mut().chain(shoe) {
             let forward = frame.transform_vector3(og_core::facing::from_heading(*h) * Vec3::Z);
             *h = og_core::math::atan2(forward.x, forward.z);
         }
@@ -2325,8 +2333,7 @@ fn run(
             .graph
             .filter(|g| g.weight > 0.)
             .and_then(|g| sh.graphs.get(&g.asset))
-            .and_then(|asset| constraints::gait_speed(w, asset))
-            .is_some();
+            .is_some_and(|asset| constraints::walks(w, asset));
         if !gait
             && (step_height.is_none() || explicit.range((e, 0)..=(e, u32::MAX)).next().is_some())
         {
