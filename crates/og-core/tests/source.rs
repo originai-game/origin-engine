@@ -107,7 +107,7 @@ fn a_mistake_names_its_field_and_what_to_write() {
     }
     #[derive(Debug, Deserialize, JsonSchema)]
     #[schemars(crate = "og_core::reflect::source::schemars")]
-    #[serde(untagged)]
+    #[serde(untagged, deny_unknown_fields)]
     enum Asset {
         Named { asset: String },
         Written { shape: Shape, rate: Option<Amount> },
@@ -148,6 +148,11 @@ fn a_mistake_names_its_field_and_what_to_write() {
             json!({"shape": {"kind": "box", "size": [1, 2, 3]}, "rate": "fast"}),
             "/0/rate",
             "\"fast\" is none of what this takes: a number, { keys }",
+        ),
+        (
+            json!({"asset": "a", "rate": 2, "shape": {"kind": "box", "size": [1, 2, 3]}}),
+            "/0",
+            "rate and asset do not go together",
         ),
     ] {
         let error = schema.decode(json!([wrong])).unwrap_err();
