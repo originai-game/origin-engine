@@ -90,9 +90,14 @@ pub(super) fn plan(
             out[i] = Some(Turn::Land(yaw));
         }
     }
-    let i = usize::from(if stray == [false; 2] { lag[1] > lag[0] } else { stray[1] });
+    let i = usize::from(if stray == [false; 2] {
+        lag[1] > lag[0]
+    } else {
+        stray[1]
+    });
     if (stray[i] || lag[i] >= 20_f32.to_radians())
-        && matches!(out[1 - i], Some(Turn::Hold(_) | Turn::Land(_))) {
+        && matches!(out[1 - i], Some(Turn::Hold(_) | Turn::Land(_)))
+    {
         out[i] = Some(Turn::Step(advance(0., 1 - i).min(0.5)));
     }
     out

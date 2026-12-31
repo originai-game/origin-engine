@@ -24,7 +24,11 @@ pub(super) fn gait_speed(w: &Work, asset: &GraphAsset) -> Option<Gait> {
     let speed = graph.param(*param).max(0.);
     let first = usize::from(children.first()?.0 == 0.);
     let walk = children.get(first)?.0;
-    let idle = if first == 1 { speed < walk } else { speed == 0. };
+    let idle = if first == 1 {
+        speed < walk
+    } else {
+        speed == 0.
+    };
     let walk_weight = if idle {
         speed / walk
     } else if let Some(&(run, _)) = children.get(first + 1) {
@@ -46,6 +50,9 @@ const SWIVEL: f32 = 0.8;
 const REACH: f32 = 0.985;
 /// The steepest line from toe joint to ankle as a heel lifts, radians.
 const TIPTOE: f32 = 1.4;
+/// The sine of the tip's pitch below the toe joint at which a foot has pushed
+/// off.
+const TOE_OFF: f32 = 0.5;
 /// A lifted heel's return, radians over the release.
 const LOWER: f32 = 0.9;
 
@@ -226,8 +233,7 @@ pub(super) fn prepare_foot_lock(
     let heading = {
         let along = scratch.model[foot as usize].rotation * (offsets[1] - offsets[0]);
         let along = frame.transform_vector3(along).with_y(0.);
-        (strides && along.length_squared() > 1e-10)
-            .then(|| og_core::math::atan2(along.x, along.z))
+        (strides && along.length_squared() > 1e-10).then(|| og_core::math::atan2(along.x, along.z))
     };
     let keep = match (turn, prev.lock) {
         (Some(Turn::Step(t)), Lock::Turning(_, _, phase, _)) => (1. - t) / (1. - phase),
@@ -317,7 +323,9 @@ pub(super) fn prepare_foot_lock(
     let hip = scratch.model[leg[0] as usize].translation;
     let knee = scratch.model[leg[1] as usize].translation;
     let length = frame.transform_vector3(hip - knee).length()
-        + frame.transform_vector3(knee - foot_model.translation).length();
+        + frame
+            .transform_vector3(knee - foot_model.translation)
+            .length();
     // A shoe on its way back lands where it is, not at the clip's point, and
     // only once it is near enough for the leg to stand on.
     let left = match old {
@@ -348,6 +356,11 @@ pub(super) fn prepare_foot_lock(
         let braking = prev.gait_speed - speed > dt * 0.1 * 9.81;
         stopping |= idle && (braking || speed == 0.);
         let walking = walk_weight >= 0.5 && speed > 0. && !braking;
+        // Braking and setting off reweight the clips, which carries even a
+        // resting shoe: only the clips' own contact tells then.
+        let shifting =
+            braking || ((idle || walk_weight == 1.) && speed - prev.gait_speed > dt * 0.1 * 9.81);
+        let carried = |i: usize| strides && shifting && contact[i];
         // Lengths scale with the leg; velocities with pendulum speed.
         // Measure clearance in the animation's floor plane. The ray below
         // projects that plane onto the actual step, slope or moving body.
@@ -412,7 +425,8 @@ pub(super) fn prepare_foot_lock(
             } else if ball_strike {
                 low == 1 && height[1] <= landing
             } else {
-                (points[low] - previous[low]).with_y(0.).length() <= approach
+                (matches!(old, Lock::Held(..)) && carried(low))
+                    || (points[low] - previous[low]).with_y(0.).length() <= approach
             };
             // A compressed heel can rise quickly as the sole flattens.
             // Don't carry that exception into toe-off on a terminal toe.
@@ -421,7 +435,16 @@ pub(super) fn prepare_foot_lock(
             } else {
                 height[low] <= landing
             };
-            pivot = (planted || (supported && (!lift || grounded))).then_some(low);
+            // Rolling on over the edge of a steep tip would carry the ball of
+            // the foot along the ground: by then the toes have pushed off.
+            let steep = strides
+                && low == 1
+                && skin.is_some_and(|p| {
+                    let joint = scratch.model[toe as usize].translation;
+                    let cap = frame.transform_vector3(joint - foot_model.translation - p[1]);
+                    cap.y > TOE_OFF * cap.length()
+                });
+            pivot = (planted || (supported && !steep && (!lift || grounded))).then_some(low);
             if skin.is_some() && prev.roll_offset.is_some() && release > landing {
                 // A flat shoe turns on the contact patch, not its extreme
                 // tip. Share sideways travel while both ends touch, without
@@ -436,9 +459,14 @@ pub(super) fn prepare_foot_lock(
             pivot = None;
         } else if let Lock::Held(_, i) = old
             && (!lift || (stopping && contact[i]))
+            && (stopping
+                || !strides
+                || carried(low)
+                || travel[low] <= dt * (fl.max_plant_speed + speed))
         {
             // Blending to idle can raise and sweep a planted shoe. Trust the
-            // clips' weighted support until the leg actually runs out of reach.
+            // clips' weighted support until the leg actually runs out of
+            // reach. Otherwise a shoe that outruns the body is a low swing.
             pivot = Some(if height[i] <= height[low] + release {
                 i
             } else {
@@ -756,8 +784,7 @@ pub(super) fn prepare_foot_lock(
     let pelvis = w.asset.nodes[leg[0] as usize].parent;
     // Keep checking reach in the graph's idle state: a foot resting on a
     // lower stair may still be out of reach after the last fade settles.
-    let check_reach = matches!(lock, Lock::Held(..))
-        && strides;
+    let check_reach = matches!(lock, Lock::Held(..)) && strides;
     let can_drop = fl.pelvis_drop > 0. && pelvis != NONE;
     // Hips that sank for a foot rise again over its release, not at once.
     let sunk = match prev.shoe {
