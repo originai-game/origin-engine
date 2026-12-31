@@ -169,7 +169,7 @@ pub(super) fn assemble(
             );
         (s.index(), inv, joints)
     } else {
-        let head = append(out, "nodes", json!({"name":"Head"}));
+        let head = append(out, "nodes", json!({"name":"head"}));
         child(out, h.node, head)?;
         (
             append(out, "skins", json!({})),
@@ -181,7 +181,7 @@ pub(super) fn assemble(
     if inverse.len() != joints.len() {
         return Err("invalid inverse binds".into());
     }
-    for (name, p) in ["LeftEye", "RightEye"].into_iter().zip(patch.eyes) {
+    for (name, p) in ["leftEye", "rightEye"].into_iter().zip(patch.eyes) {
         let c = (h.origin + p * h.scale).as_vec3();
         let local = inverse[head] * Mat4::from_translation(c);
         let eye = append(

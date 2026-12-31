@@ -47,7 +47,6 @@
 //! | string table (`og.Strings`) | [`StringsMeta`] | `entries` [`StringEntryRow`], ordered `fonts` [`StringFontRow`], `text` (UTF-8 locale tags, asset IDs and ICU messages, never an author document) |
 //! | font pack (`og.FontPack`) | [`FontPackMeta`] | `faces`, `languages` and `segmentation` (the ICU word dictionaries it ships, each the output `<pack>#<dictionary>`) ([`FontPackStringRow`]), `coverage` ([`FontPackRangeRow`]), `strings` (UTF-8 names and IDs); `hyphenation:<language>` (a shipped hyphenation dictionary each) |
 //! | word dictionary (`og.WordDictionary`, `<pack>#<dictionary>` of a font pack, file `<pack>.<dictionary>.words.ogb`: fetched after the boot) | [`WordDictionaryMeta`] | `data` (og-i18n's `segmenter` bytes) |
-//! | humanoid rig (`og.Rig`) | [`RigMeta`] | `bones` [`RigBoneRow`], `strings` (UTF-8 scheme and node names) |
 //! | terrain (`og.Terrain`, a `file.terrain` declaration) | [`TerrainMeta`] | `tiles` [`TerrainTileRow`] (og-render's tile pyramid), `heights` (each tile's `(tile + 3)²` u16 heights over the terrain's range, zlib), `control` (each tile's `(control + 2)²` RGBA8 texels, zlib), `layers` [`TerrainLayerRow`], `strings` (the layers' texture ids) |
 //! | look (`og.Look`, checked `file.look` TS) | [`LookMeta`] | `data` (native flattened values, with the resolved chain and linear colours) |
 //! | palette (`og.Palette`, a `.hex` or `.gpl` file) | [`PaletteMeta`] | `rgb` (`count` sRGB colours, 3 bytes each, in file order) |
@@ -134,7 +133,6 @@ fn kinds() -> &'static [(&'static str, u64)] {
             Dialogue,
             Quest,
             Table,
-            Rig,
             Look,
             Palette,
             NavMesh,

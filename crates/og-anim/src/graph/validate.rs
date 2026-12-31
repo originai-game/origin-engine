@@ -99,12 +99,12 @@ impl GraphAsset {
                                 || !seen.insert(n)
                                 || !matches!(
                                     self.nodes[n].motion,
-                                    Motion::Clip { looping: true, .. }
+                                    Motion::Clip { looping, .. } if looping || children.len() == 1
                                 )
                         })
                     {
                         return Err(invalid(
-                            "gait requires distinct looping clips and increasing nonnegative speed thresholds",
+                            "gait requires distinct clips, looping when blended, and increasing nonnegative speed thresholds",
                         ));
                     }
                 }
@@ -121,6 +121,13 @@ impl GraphAsset {
                         .any(|c| !param(c.param) || !c.value.is_finite())
                 {
                     return Err(invalid("invalid transition state, condition, exit or fade"));
+                }
+                let to = &l.states[t.to];
+                let one = matches!(self.nodes[to.motion].motion, Motion::Clip { .. });
+                if t.match_feet && !one && !to.gait {
+                    return Err(invalid(
+                        "matchFeet enters a state that plays one clip or a gait",
+                    ));
                 }
             }
         }

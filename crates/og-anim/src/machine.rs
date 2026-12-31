@@ -45,6 +45,8 @@ pub(crate) struct LayerState {
     pub(crate) guard: Interrupt,
     /// True when the fired transition uses C1 inertialization instead of cross-fade.
     pub(crate) inertialize: bool,
+    /// True when the fired transition enters its target by its feet.
+    pub(crate) match_feet: bool,
 }
 
 impl LayerState {
@@ -131,6 +133,7 @@ impl LayerState {
                 ls.fade_duration = t.fade;
                 ls.guard = t.interrupt;
                 ls.inertialize = false;
+                ls.match_feet = false;
                 ls.time = 0.0;
                 return true;
             }
@@ -145,6 +148,7 @@ impl LayerState {
             ls.prev_phase = left_phase;
             ls.guard = t.interrupt;
             ls.inertialize = t.inertialize;
+            ls.match_feet = t.match_feet;
             ls.state = t.to as u32;
             ls.phase = Phase {
                 cycles: 0,

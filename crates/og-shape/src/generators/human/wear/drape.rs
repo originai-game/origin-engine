@@ -40,10 +40,10 @@ pub(super) struct Bow {
 impl Bow {
     pub fn new(body: &Body<'_>) -> Self {
         let bones = &body.shaped.bones;
-        let spine = usize::from(body.bone("Spine"));
+        let spine = usize::from(body.bone("spine"));
         let up = |i: usize| core::iter::successors(Some(i), |&i| bones[i].parent);
         Self {
-            from: body.head("Spine"),
+            from: body.head("spine"),
             turn: DQuat::from_xyzw(sin(BOW / 2.0), 0.0, 0.0, cos(BOW / 2.0)),
             moves: (0..bones.len())
                 .map(|i| up(i).any(|i| i == spine))
@@ -84,7 +84,7 @@ impl Drape {
     pub fn new(body: &Body<'_>, cloth: &[DVec3], has: impl Fn(usize) -> bool) -> Self {
         // A thigh folded up reaches the waist.
         let top = (body.waist + body.armpit) / 2.0;
-        let from = DVec3::new(0.0, top, body.head("Hips").z);
+        let from = DVec3::new(0.0, top, body.head("hips").z);
         let arm = |i: usize| body.arms[0][i] + body.arms[1][i];
         let hung: Vec<(usize, [f64; 2], f64)> = (0..cloth.len())
             .filter(|&i| has(i) && !body.near[i].is_empty() && cloth[i].y < from.y)
@@ -155,7 +155,7 @@ impl Drape {
             from,
             strips: strips.collect(),
             bow,
-            crease: body.head("LeftUpLeg").y,
+            crease: body.head("leftUpperLeg").y,
             hung,
         }
     }

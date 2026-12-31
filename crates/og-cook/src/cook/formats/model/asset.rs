@@ -319,8 +319,28 @@ fn geometry(src: &GltfSource, out: &mut plain::Out, opts: &MeshOptions) -> Resul
     Ok(())
 }
 
+/// Takes the images the file names into it.
+pub(super) fn embed_images(src: &GltfSource, out: &mut plain::Out) -> Result<(), String> {
+    for img in src.doc.images() {
+        if let gltf::image::Source::Uri { uri, mime_type } = img.source()
+            && !uri.starts_with("data:")
+        {
+            let data = &src.images[img.index()];
+            let mime = mime_type
+                .or_else(|| image::guess_format(data).ok().map(|f| f.to_mime_type()))
+                .ok_or("unknown image type")?;
+            let view = out.view(data);
+            let image = &mut out.json["images"][img.index()];
+            image.as_object_mut().unwrap().remove("uri");
+            image["bufferView"] = json!(view);
+            image["mimeType"] = json!(mime);
+        }
+    }
+    Ok(())
+}
+
 /// Pack every buffer (including private weight accessors) into the GLB BIN.
-fn pack(mut json: Value, buffers: Vec<Vec<u8>>) -> Result<Vec<u8>, String> {
+pub(super) fn pack(mut json: Value, buffers: Vec<Vec<u8>>) -> Result<Vec<u8>, String> {
     let mut bin = Vec::new();
     let mut offsets = Vec::new();
     for buffer in buffers {
@@ -422,21 +442,7 @@ pub fn process(
         src.skin_notes
             .extend(super::skeleton::bind(&src, &mut out, d)?);
     }
-    for img in src.doc.images() {
-        if let gltf::image::Source::Uri { uri, mime_type } = img.source()
-            && !uri.starts_with("data:")
-        {
-            let data = &src.images[img.index()];
-            let mime = mime_type
-                .or_else(|| image::guess_format(data).ok().map(|f| f.to_mime_type()))
-                .ok_or("unknown image type")?;
-            let view = out.view(data);
-            let image = &mut out.json["images"][img.index()];
-            image.as_object_mut().unwrap().remove("uri");
-            image["bufferView"] = json!(view);
-            image["mimeType"] = json!(mime);
-        }
-    }
+    embed_images(&src, &mut out)?;
     out.extra_buffer();
     Ok((pack(json, buffers)?, src.skin_notes))
 }

@@ -91,7 +91,7 @@ fn find(bones: &[Bone], name: &str) -> Result<usize, String> {
 /// raised arm folds the skin on top of the joint.
 pub(super) fn widen(m: &Model, s: &mut Shaped) -> Result<(), String> {
     let near = neighbours(s.positions.len(), &m.triangles);
-    for name in ["LeftArm", "RightArm"] {
+    for name in ["leftUpperArm", "rightUpperArm"] {
         let joint = s.bones[find(&s.bones, name)?].head;
         let ease: Vec<(usize, f64)> = (0..s.positions.len())
             .filter(|&i| !near[i].is_empty())
@@ -394,12 +394,12 @@ pub(super) fn bends(
     }
     let at = |name: &str| find(bones, name).map(|i| (i, bones[i].head));
     let mut flat = vec![0.0f64; rest.len()];
-    for side in ["Left", "Right"] {
+    for side in ["left", "right"] {
         for (joint, inner, outer) in [
-            ("Arm", 0.15, 0.24),
-            ("UpLeg", 0.14, 0.24),
-            ("Leg", 0.10, 0.17),
-            ("ForeArm", 0.05, 0.10),
+            ("UpperArm", 0.15, 0.24),
+            ("UpperLeg", 0.14, 0.24),
+            ("LowerLeg", 0.10, 0.17),
+            ("LowerArm", 0.05, 0.10),
         ] {
             let (_, head) = at(&format!("{side}{joint}"))?;
             for (f, p) in flat.iter_mut().zip(rest) {
@@ -429,11 +429,12 @@ pub(super) fn bends(
         });
     };
     let hinge = [45.0, 85.0, 115.0, 135.0].map(to_radians);
-    for (side, x) in [("Left", 1.0), ("Right", -1.0)] {
+    for (side, x) in [("left", 1.0), ("right", -1.0)] {
         let of = |joint: &str| at(&format!("{side}{joint}"));
         let (collar, _) = of("Shoulder")?;
-        let ((arm, shoulder), (fore, elbow), (_, hand)) = (of("Arm")?, of("ForeArm")?, of("Hand")?);
-        let ((thigh, hip), (shin, knee)) = (of("UpLeg")?, of("Leg")?);
+        let ((arm, shoulder), (fore, elbow), (_, hand)) =
+            (of("UpperArm")?, of("LowerArm")?, of("Hand")?);
+        let ((thigh, hip), (shin, knee)) = (of("UpperLeg")?, of("LowerLeg")?);
         for (bone, axis) in [
             (fore, (hand - elbow).cross(DVec3::Z).normalize()),
             (shin, DVec3::X),

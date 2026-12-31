@@ -4,7 +4,7 @@
 use super::*;
 use og_core::glam::Vec4;
 
-/// Shared by every foot-IK clip solved onto the same target rig.
+/// Shared by every clip retargeted onto the same target rig.
 pub struct FootRig {
     pub(super) map: HumanoidMap,
     soles: Vec<Sole>,

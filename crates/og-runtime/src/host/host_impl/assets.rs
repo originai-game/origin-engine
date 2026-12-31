@@ -242,9 +242,6 @@ macro_rules! __og_host_bindings_assets {
                 ))
             }
 
-            fn og_load_rig(&self, world: u32, path: String) -> Self::Bytes {
-                $crate::host_impl::answer::<Self, _>($crate::og_load_rig(world, path))
-            }
             fn og_load_tilemap(&self, world: u32, path: String) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_load_tilemap(world, path))
             }

@@ -16,11 +16,8 @@
 //!   correction that turns the target's rest bone direction onto the
 //!   source's (so a T-posed rig plays an A-posed rig's clip); the target
 //!   keeps its own bone lengths; the hips travel by the source's travel
-//!   scaled by the ratio of leg heights (root motion preserved, hip height
-//!   scaled); and, with `foot_ik`, each leg is solved (two bones, the
-//!   knee's bend plane kept) so the foot lands where the source's foot,
-//!   scaled the same way, does: a planted source foot stays planted on the
-//!   target's ground.
+//!   scaled by the ratio of leg lengths (root motion preserved, hip height
+//!   scaled). No joint is solved: the legs bend as the recording's do.
 //!
 //! The cook uses it for a model's `animation { library … }` (clips of an
 //! animation library glTF written into the model's `#anim` blob) and the
@@ -28,12 +25,14 @@
 //! `+ - * /` and `sqrt` on f32, in node order.
 
 mod detect;
+mod hands;
 mod limits;
 mod motion;
 
+use motion::parent_model;
 pub use motion::{
     FootPlants, PLANT_HEIGHT, PreparedRetarget, RetargetOptions, Retargeted, mirror, mirror_name,
-    mirror_pairs, mirror_with_foot_ik, retarget,
+    retarget,
 };
 pub(crate) use motion::{TwistBone, share_twist, twist_bones};
 
@@ -563,10 +562,6 @@ pub struct HumanoidMap {
     pub nodes: [u32; HUMAN_BONE_COUNT],
     /// Per-role evidence, since one rig may mix overrides, embedded roles and names.
     pub sources: [&'static str; HUMAN_BONE_COUNT],
-    /// The height of the left and right foot joints above the ground when
-    /// the character stands (model space, the ground at y = 0), from a rig
-    /// file's `footHeight`; `None` takes the rest pose's foot heights.
-    pub foot_height: Option<[f32; 2]>,
 }
 
 fn invalid(reason: String) -> Error {
@@ -637,14 +632,6 @@ pub struct HumanRest {
 }
 
 impl HumanoidMap {
-    // Measure a planted step from the hip's vertical, independent of the
-    // spread in the bind pose. Keep the rig's own ground calibration.
-    fn stance_origin(&self, rest: &[Trs], side: usize, pelvis: Quat) -> Vec3 {
-        let root = rest[self.nodes[HIPS] as usize].translation;
-        let hip = rest[self.nodes[LEG[side]] as usize].translation;
-        (root + pelvis * (hip - root)).with_y(motion::foot_y(rest, self, side))
-    }
-
     fn palm(&self, rest: &[Trs], hand: usize) -> Option<Vec3> {
         let side = ARM.iter().position(|a| a + 3 == hand)?;
         let base = FINGERS[side];
@@ -691,8 +678,8 @@ impl HumanoidMap {
             }
             report.segments[b] = segment;
             report.palms[b] = self.palm(rest, b);
-            if let Some(side) = LEG.iter().position(|l| l + 2 == b) {
-                report.foot_heights[b] = Some(motion::foot_y(rest, self, side));
+            if LEG.iter().any(|l| l + 2 == b) {
+                report.foot_heights[b] = Some(point.y);
             }
         }
         report
@@ -723,14 +710,43 @@ impl HumanoidMap {
             scheme: scheme.to_string(),
             sources: [scheme; HUMAN_BONE_COUNT],
             nodes,
-            foot_height: None,
         })
+    }
+
+    /// The standard skeleton, by its exact names: what the cook makes of every
+    /// person it imports. `None` when a person's body is not all there.
+    pub fn standard(skeleton: &SkeletonAsset) -> Option<HumanoidMap> {
+        let mut nodes = [NONE; HUMAN_BONE_COUNT];
+        for (i, n) in skeleton.nodes.iter().enumerate() {
+            if let Some(b) = human_bone(&n.name)
+                && nodes[b] == NONE
+            {
+                nodes[b] = i as u32;
+            }
+        }
+        let map = HumanoidMap {
+            scheme: "vrm".into(),
+            sources: ["vrm"; HUMAN_BONE_COUNT],
+            nodes,
+        };
+        map.is_person().then_some(map)
+    }
+
+    /// Whether hips, both knees and both elbows are mapped with what holds them.
+    pub fn is_person(&self) -> bool {
+        let limb = |b: usize, bones: std::ops::Range<usize>| {
+            bones.into_iter().all(|k| self.nodes[b + k] != NONE)
+        };
+        self.nodes[HIPS] != NONE
+            && LEG.into_iter().all(|b| limb(b, 0..2))
+            && ARM.into_iter().all(|b| limb(b, 1..3))
     }
 
     /// Best-effort map for probes and pose display. Ambiguous roles stay
     /// empty; use [`RigAsset::map`] with a default rig for checked auto detection.
     pub fn detect(skeleton: &SkeletonAsset) -> HumanoidMap {
-        detect::infer(skeleton, None, &[None; HUMAN_BONE_COUNT]).0
+        Self::standard(skeleton)
+            .unwrap_or_else(|| detect::infer(skeleton, None, &[None; HUMAN_BONE_COUNT]).0)
     }
 
     /// The node of the standard bone `bone` (a [`HUMAN_BONES`] name).
@@ -756,16 +772,11 @@ impl HumanoidMap {
     }
 }
 
-/// The humanoid map of one skeleton, from a checked TS declaration or native
-/// blob. A naming scheme detects bones; explicit mappings override it.
+/// What a file's bones are, from a checked TS declaration, read as it imports. A naming scheme detects bones; explicit mappings override it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RigAsset {
     /// The scheme, or `None` for `auto`.
     pub scheme: Option<String>,
-    /// `footHeight`: the left and right foot joints' height above the
-    /// ground (y = 0 of model space) when the character stands, for a rig
-    /// whose rest pose does not stand on the ground; `None`: the rest pose's.
-    pub foot_height: Option<[f32; 2]>,
     /// Bones named outright: (standard bone index, node name or `None` for absent, line).
     pub bones: Vec<(usize, Option<String>, usize)>,
 }
@@ -777,13 +788,6 @@ impl RigAsset {
             && !SCHEMES.contains(&scheme.as_str())
         {
             return Err(invalid(format!("unknown humanoid scheme '{scheme}'")));
-        }
-        if let Some(heights) = self.foot_height
-            && heights
-                .iter()
-                .any(|h| !h.is_finite() || !(-10.0..=10.0).contains(h))
-        {
-            return Err(invalid("a foot height is metres, -10..=10".into()));
         }
         let mut seen = [false; HUMAN_BONE_COUNT];
         for (bone, _, _) in &self.bones {
@@ -845,7 +849,6 @@ impl RigAsset {
         if m.count() > 0 && self.scheme.is_none() && m.scheme == "none" {
             m.scheme = "custom".into();
         }
-        m.foot_height = self.foot_height;
         Ok(m)
     }
 
@@ -861,11 +864,6 @@ impl RigAsset {
                 Some(n) => s.push_str(&format!("{} {n:?}\n", HUMAN_BONES[*b])),
                 None => s.push_str(&format!("{} none\n", HUMAN_BONES[*b])),
             }
-        }
-        match self.foot_height {
-            Some([l, r]) if l == r => s.push_str(&format!("footHeight {l}\n")),
-            Some([l, r]) => s.push_str(&format!("footHeight {l} {r}\n")),
-            None => {}
         }
         s
     }

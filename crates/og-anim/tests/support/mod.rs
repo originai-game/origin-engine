@@ -304,8 +304,11 @@ pub fn register(anim: &AnimationSystem) {
     anim.add_skeleton(SKELETON, skeleton()).unwrap();
     for (h, c) in clips() {
         if h == WALK {
-            anim.add_clip(WALK_MIRRORED, mirror(&skeleton(), &c).unwrap())
-                .unwrap();
+            anim.add_clip(
+                WALK_MIRRORED,
+                mirror(&skeleton(), &c, &HumanoidMap::detect(&skeleton())).unwrap(),
+            )
+            .unwrap();
         }
         anim.add_clip(h, c).unwrap();
     }

@@ -595,6 +595,36 @@ pub(crate) fn rest_skeleton(src: &GltfSource, order: &super::NodeOrder) -> Skele
     skeleton
 }
 
+/// What a file's bones were taken for, as the `file.rig` that says so.
+pub(super) fn draft(
+    map: &HumanoidMap,
+    skeleton: &SkeletonAsset,
+    rigs: &Rigs,
+    rig: Option<&str>,
+) -> String {
+    let bones: BTreeMap<_, _> = map
+        .bones(skeleton)
+        .into_iter()
+        .filter(|(_, name)| !name.is_empty())
+        .collect();
+    let mut draft = serde_json::json!({"bones": bones});
+    if let Some(rig) = rig.and_then(|id| rigs.maps.get(id)) {
+        if let Some(scheme) = &rig.asset.scheme {
+            draft["scheme"] = serde_json::json!(scheme);
+        }
+        for (b, name, _) in &rig.asset.bones {
+            if name.is_none() {
+                draft["bones"][og_anim::HUMAN_BONES[*b]] = serde_json::Value::Null;
+            }
+        }
+    }
+    format!(
+        "humanoid ({}, {} roles), rig draft: `import {{file}} from '@origingame/engine/author'; export default file.rig({draft});`",
+        map.scheme,
+        map.count()
+    )
+}
+
 pub(super) fn inspect(
     src: &GltfSource,
     rigs: &Rigs,
@@ -623,27 +653,8 @@ pub(super) fn inspect(
         }
         Err(e) => return Err(e),
     };
-    if !repair && (map.count() > 0 || !notes.is_empty()) {
-        let bones: BTreeMap<_, _> = map
-            .bones(&skeleton)
-            .into_iter()
-            .filter(|(_, name)| !name.is_empty())
-            .collect();
-        let mut draft = serde_json::json!({"bones": bones});
-        if let Some(rig) = rig.and_then(|id| rigs.maps.get(id)) {
-            if let Some(scheme) = &rig.asset.scheme {
-                draft["scheme"] = serde_json::json!(scheme);
-            }
-            if let Some(height) = map.foot_height {
-                draft["footHeight"] = serde_json::json!(height);
-            }
-            for (b, name, _) in &rig.asset.bones {
-                if name.is_none() {
-                    draft["bones"][og_anim::HUMAN_BONES[*b]] = serde_json::Value::Null;
-                }
-            }
-        }
-        notes.push(format!("humanoid ({}, {} roles), rig draft: `import {{file}} from '@origingame/engine/author'; export default file.rig({draft});`", map.scheme, map.count()));
+    if !repair && !map.is_person() && (map.count() > 0 || !notes.is_empty()) {
+        notes.push(draft(&map, &skeleton, rigs, rig));
     }
     let mut repairs = BTreeMap::new();
     let mut bindings: BTreeMap<usize, Vec<Binding>> = BTreeMap::new();

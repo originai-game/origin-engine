@@ -82,8 +82,7 @@ pub use named_params::{
 pub use pose::{Pose, sample, stepped};
 pub use retarget::{
     FootPlants, HUMAN_BONE_COUNT, HUMAN_BONES, HumanoidMap, PLANT_HEIGHT, PreparedRetarget,
-    RetargetOptions, Retargeted, RigAsset, SCHEMES, human_bone, mirror, mirror_name, mirror_pairs,
-    mirror_with_foot_ik, retarget,
+    RetargetOptions, Retargeted, RigAsset, SCHEMES, human_bone, mirror, mirror_name, retarget,
 };
 pub use rig2d::{
     Affine2, Armature2d, Attachment2d, AttachmentKind, Bone2d, BoneTimeline, BoundingBox2d, Clip2d,

@@ -251,7 +251,7 @@ fn power(x: f64, p: f64) -> f64 {
 
 impl Collar {
     fn new(b: &Body<'_>, n: &super::Neck) -> Self {
-        let middle = b.head("Neck") + DVec3::Y * 0.05;
+        let middle = b.head("neck") + DVec3::Y * 0.05;
         let mut c = Self {
             middle,
             side: 0.0,
@@ -273,7 +273,7 @@ impl Collar {
             *to = to.max(r);
             c.least.push((a, r));
         }
-        let shoulder = b.head("LeftArm").distance(middle);
+        let shoulder = b.head("leftUpperArm").distance(middle);
         let down = middle.y - b.armpit;
         c.side = mix(side, shoulder, n.width);
         c.front = mix(front, down.max(front), n.front);
@@ -309,12 +309,12 @@ struct Pattern<'a> {
 fn top<'a>(b: &'a Body<'_>, t: &Top) -> Pattern<'a> {
     let (t, waist, armpit) = (*t, b.waist, b.armpit);
     let hem = mix(waist, b.crotch, t.length);
-    let shoulder = b.head("LeftArm").y;
+    let shoulder = b.head("leftUpperArm").y;
     // A yoke lies on the shoulders.
     let below = |y: f64| 1.0 - smooth((y - armpit + 0.02) / (0.75 * (shoulder - armpit)));
     let trunk = |y: f64| below(y) * mix(t.hem, t.chest, smooth((y - hem) / (armpit - 0.06 - hem)));
-    let from = b.head("LeftArm");
-    let whole = b.head("LeftHand").distance(from);
+    let from = b.head("leftUpperArm");
+    let whole = b.head("leftHand").distance(from);
     let end = whole * t.sleeve;
     let arm = |along: f64| t.cuff * smooth((along + 0.02) / (0.5 * end).max(0.08));
     let collar = Collar::new(b, &t.neck);
@@ -334,8 +334,8 @@ fn top<'a>(b: &'a Body<'_>, t: &Top) -> Pattern<'a> {
         }),
         None,
     );
-    let ways = ["Left", "Right"].map(|s| {
-        let a = b.head(&format!("{s}Arm"));
+    let ways = ["left", "right"].map(|s| {
+        let a = b.head(&format!("{s}UpperArm"));
         (a, (b.head(&format!("{s}Hand")) - a).normalize())
     });
     Pattern {
@@ -356,9 +356,9 @@ fn top<'a>(b: &'a Body<'_>, t: &Top) -> Pattern<'a> {
 
 fn bottom<'a>(b: &'a Body<'_>, t: &Bottom) -> Pattern<'a> {
     let t = *t;
-    let hips = b.head("LeftUpLeg");
+    let hips = b.head("leftUpperLeg");
     let waist = mix(hips.y, b.waist, t.rise);
-    let whole = b.head("LeftFoot").distance(hips);
+    let whole = b.head("leftFoot").distance(hips);
     let trunk = |y: f64| {
         // The waist holds on to the body.
         t.hip * (1.0 - smooth((y - hips.y) / (waist - hips.y).max(0.03)))
@@ -574,14 +574,14 @@ pub(super) fn garment(b: &Body<'_>, g: &Garment) -> Result<Laid, String> {
         }
         (from, way, if all > 0.0 { sum / all } else { 0.1 })
     };
-    let hips = b.head("Hips");
+    let hips = b.head("hips");
     let along = |side: usize| {
         let ends = if pattern.legs {
-            ["UpLeg", "Foot"]
+            ["UpperLeg", "Foot"]
         } else {
-            ["Arm", "Hand"]
+            ["UpperArm", "Hand"]
         };
-        let name = ["Left", "Right"][side];
+        let name = ["left", "right"][side];
         let [from, to] = ends.map(|e| b.head(&format!("{name}{e}")));
         roll(from, (from - to).normalize(), &|i| limb[side][i])
     };
@@ -617,7 +617,7 @@ pub(super) fn garment(b: &Body<'_>, g: &Garment) -> Result<Laid, String> {
         })
         .collect();
     // Ahead a hem rides up to the crease of a folded thigh.
-    let crease = b.head("LeftUpLeg").y;
+    let crease = b.head("leftUpperLeg").y;
     let rides = |i: usize| {
         let p = pattern.at[i];
         !pattern.legs && arm[i] < 0.5 && p.y < crease && p.z > hips.z
@@ -672,13 +672,13 @@ struct Pressed {
 impl<'a> Press<'a> {
     fn new(b: &Body<'_>, pattern: &'a Pattern<'a>, swings: f64, seed: u64) -> Self {
         let names = if pattern.legs {
-            ["UpLeg", "Leg", "Foot"]
+            ["UpperLeg", "LowerLeg", "Foot"]
         } else {
-            ["Arm", "ForeArm", "Hand"]
+            ["UpperArm", "LowerArm", "Hand"]
         };
         Self {
             pattern,
-            ends: ["Left", "Right"].map(|s| names.map(|n| b.head(&format!("{s}{n}")))),
+            ends: ["left", "right"].map(|s| names.map(|n| b.head(&format!("{s}{n}")))),
             crotch: b.crotch,
             armpit: b.armpit,
             waist: b.waist,

@@ -615,8 +615,15 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
             .follows
             .iter()
             .map(|f| &*rig.nodes[f.source as usize].name);
-        assert_eq!(lifted.collect::<Vec<_>>(), ["LeftArm", "RightArm"]);
-        let arm = rig.nodes.iter().position(|n| n.name == "LeftArm").unwrap();
+        assert_eq!(
+            lifted.collect::<Vec<_>>(),
+            ["leftUpperArm", "rightUpperArm"]
+        );
+        let arm = rig
+            .nodes
+            .iter()
+            .position(|n| n.name == "leftUpperArm")
+            .unwrap();
         let joint = rig.model_matrices(&rig.rest_pose())[arm].w_axis;
         shoulders.push(2.0 * joint.x / height);
         // A forearm bends by a shape, and rest takes none.
@@ -630,7 +637,7 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
         let fore = rig
             .nodes
             .iter()
-            .position(|n| n.name == "LeftForeArm")
+            .position(|n| n.name == "leftLowerArm")
             .unwrap();
         pose[fore].rotation = Quat::from_xyzw(0.0, -0.6, 0.0, 0.8);
         assert!(weighed(&pose) > 0.5);
@@ -651,7 +658,7 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
                 .iter()
                 .filter(|j| j.mesh as usize == bent.mesh)
                 .filter(|j| {
-                    ["LeftForeArm", "LeftLeg"].contains(&&*rig.nodes[j.node as usize].name)
+                    ["leftLowerArm", "leftLowerLeg"].contains(&&*rig.nodes[j.node as usize].name)
                 });
             for hinge in hinges {
                 for k in 0..hinge.sample_count as usize {
@@ -864,13 +871,13 @@ fn clothes_fit_any_build_and_stay_over_the_body_as_it_bends() {
         let x = |degrees: f32| Quat::from_rotation_x(degrees.to_radians());
         for turns in [
             vec![],
-            vec![("LeftUpLeg", x(-40.0)), ("LeftLeg", x(60.0))],
-            vec![("LeftUpLeg", x(-100.0)), ("LeftLeg", x(115.0))],
+            vec![("leftUpperLeg", x(-40.0)), ("leftLowerLeg", x(60.0))],
+            vec![("leftUpperLeg", x(-100.0)), ("leftLowerLeg", x(115.0))],
         ] {
             let (skin, _) = posed(&bare, &bare_rig, 1, &turns);
             let (cloth, _) = posed(&worn, &worn_rig, 3, &turns);
             let rig = &worn_rig.skeleton;
-            let knee = rig.node("LeftLeg").unwrap() as usize;
+            let knee = rig.node("leftLowerLeg").unwrap() as usize;
             let knee = rig.model_matrices(&rig.rest_pose())[knee].w_axis.truncate();
             let near: Vec<_> = skin.iter().filter(|p| p.0.distance(knee) < 0.16).collect();
             assert!(near.len() > 100);
@@ -892,17 +899,17 @@ fn clothes_fit_any_build_and_stay_over_the_body_as_it_bends() {
         // where the thigh comes inward under a bowed back or, as in a crouch,
         // swings out.
         let rig = &worn_rig.skeleton;
-        let hip = rig.node("LeftUpLeg").unwrap() as usize;
+        let hip = rig.node("leftUpperLeg").unwrap() as usize;
         let hip = rig.model_matrices(&rig.rest_pose())[hip].w_axis.truncate();
         let inward = Quat::from_rotation_y(-7f32.to_radians());
         let outward = Quat::from_rotation_y(20f32.to_radians());
         for (turns, most) in [
-            (vec![("LeftUpLeg", x(-68.0))], 5),
+            (vec![("leftUpperLeg", x(-68.0))], 5),
             (
-                vec![("LeftUpLeg", inward * x(-90.0)), ("Spine", x(16.0))],
+                vec![("leftUpperLeg", inward * x(-90.0)), ("spine", x(16.0))],
                 5,
             ),
-            (vec![("LeftUpLeg", outward * x(-75.0))], 20),
+            (vec![("leftUpperLeg", outward * x(-75.0))], 20),
         ] {
             let (under, faces) = posed(&worn, &worn_rig, 3, &turns);
             let (shirt, _) = posed(&worn, &worn_rig, 4, &turns);
@@ -916,7 +923,7 @@ fn clothes_fit_any_build_and_stay_over_the_body_as_it_bends() {
         }
         // Folded against the belly a thigh leaves the hem no room but above it:
         // it rides up there and is not torn.
-        let (shirt, faces) = posed(&worn, &worn_rig, 4, &[("LeftUpLeg", x(-122.0))]);
+        let (shirt, faces) = posed(&worn, &worn_rig, 4, &[("leftUpperLeg", x(-122.0))]);
         let near = |t: &&[usize; 3]| shirt[t[0]].0.distance(hip) < 0.2;
         let near: Vec<_> = faces.iter().filter(near).collect();
         let torn = |t: &&&[usize; 3]| {
@@ -929,7 +936,7 @@ fn clothes_fit_any_build_and_stay_over_the_body_as_it_bends() {
         assert!(torn * 40 < whole, "{name} folded: {torn} of {whole} torn");
         // Its hem goes out with the thigh, not up into the fold.
         let (still, _) = posed(&worn, &worn_rig, 4, &[]);
-        let (shirt, _) = posed(&worn, &worn_rig, 4, &[("LeftUpLeg", x(-68.0))]);
+        let (shirt, _) = posed(&worn, &worn_rig, 4, &[("leftUpperLeg", x(-68.0))]);
         let ahead = |of: &[(Vec3, Vec3, Vec3)]| {
             let left = of.iter().filter(|p| p.0.x > 0.03 && p.0.y < hip.y);
             left.map(|p| p.1.z).fold(f32::MIN, f32::max)
@@ -949,8 +956,8 @@ fn clothes_fit_any_build_and_stay_over_the_body_as_it_bends() {
         let at = rig.model_matrices(&rig.rest_pose())[node].w_axis.truncate();
         skin.iter().filter(|p| p.0.distance(at) < 0.09).count()
     };
-    assert!(near("LeftForeArm") > 20 && near("LeftFoot") > 20);
-    assert_eq!(near("LeftLeg") + near("LeftArm"), 0);
+    assert!(near("leftLowerArm") > 20 && near("leftFoot") > 20);
+    assert_eq!(near("leftLowerLeg") + near("leftUpperArm"), 0);
     let mut weighed: Vec<_> = rig.skeleton.joint_shapes.iter().map(|j| j.mesh).collect();
     weighed.sort_unstable();
     weighed.dedup();
