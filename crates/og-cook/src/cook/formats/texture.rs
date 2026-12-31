@@ -11,6 +11,7 @@ use crate::format::{self, *};
 use crate::ktx2;
 use og_blob::BlobWriter;
 
+pub(crate) mod grey_exr;
 mod spread;
 pub mod svg;
 
@@ -37,6 +38,17 @@ pub fn decode(bytes: &[u8]) -> Result<Image, String> {
     // A file.surface's map on a model.
     if bytes.starts_with(crate::cook::surface::PACK) {
         return crate::cook::surface::decode_pack(bytes);
+    }
+    if let Some(grey) = grey_exr::decode(bytes) {
+        let (width, height, values) = grey?;
+        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        return Ok(Image {
+            width,
+            height,
+            rgba: (values.into_iter().map(byte))
+                .flat_map(|v| [v, v, v, 255])
+                .collect(),
+        });
     }
     let img = image::load_from_memory(bytes).map_err(|e| format!("image: {e}"))?;
     let rgba = img.to_rgba8();
@@ -76,6 +88,9 @@ pub fn size(bytes: &[u8]) -> Option<(u32, u32)> {
     }
     if bytes.starts_with(crate::cook::surface::PACK) {
         return crate::cook::surface::pack_size(bytes);
+    }
+    if let Some(size) = grey_exr::size(bytes) {
+        return Some(size);
     }
     image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
