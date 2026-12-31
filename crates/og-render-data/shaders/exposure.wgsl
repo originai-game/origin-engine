@@ -61,7 +61,7 @@ fn adapted(goal: f32, prev: f32) -> f32 {
 // How many stops over its key a frame is shown at most.
 const GLARE_ROOM: f32 = 1.5;
 
-// Keep the image within three stops of the daylight key even while
+// Keep the image within three stops of a lit room's key even while
 // adapting. The night key already accounts for part of that deficit.
 // Limit only the display, not the eye's EV or its rate of travel.
 const DARK_ROOM: f32 = 3.0;
@@ -107,7 +107,7 @@ fn fs_adapt(in: VsOut) -> @location(0) vec4<f32> {
     // The glare's cap opens with the key as the eye adapts from a night to
     // a day. The display only closes on the brighter light's exposure.
     if (ev > goal) { show = min(show, max(finite_or(before.b, show), goal)); }
-    let room = DARK_ROOM + log2(metered_key(avg) / metered_key(0.0));
+    let room = DARK_ROOM + log2(metered_key(avg) / ROOM_KEY);
     if (goal > ev + room) { show = goal - room; }
     // On entering a dark room the same fast response opens the display
     // from the last shown frame. Leave the last stop to slow adaptation;
