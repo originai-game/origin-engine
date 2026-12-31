@@ -89,15 +89,17 @@ impl HumanoidMap {
             let fingers = std::array::from_fn(|finger| {
                 let first = base + finger * 3;
                 let ahead = (at(first + 1)? - at(first)?).try_normalize()?;
-                let towards = if finger == 0 {
+                let axis = if finger == 0 {
                     // The thumb closes across the palm, to the other fingers.
                     let across =
                         at(base + 12).map_or(Vec3::ZERO, |little| little - at(first).unwrap());
-                    (palm + across.normalize_or_zero()).normalize_or_zero()
+                    ahead.cross((palm + across.normalize_or_zero()).normalize_or_zero())
                 } else {
-                    palm
-                };
-                let axis = ahead.cross(towards).try_normalize()?;
+                    // Across the palm, square to the finger: one bound closed
+                    // points the way the palm faces, which tells no axis.
+                    along.cross(palm).reject_from_normalized(ahead)
+                }
+                .try_normalize()?;
                 let mut bones: Vec<Bone> = Vec::new();
                 for (b, &node) in self.nodes.iter().enumerate().skip(first).take(3) {
                     let Some(from) = at(b) else { break };

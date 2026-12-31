@@ -163,7 +163,7 @@ pub struct Skeleton {
 
 /// An entity parented to an animated bone, as a child of a three.js Bone. Its og.Parent must name an entity with og.Skeleton. Its og.Transform is the offset in that bone's frame; the engine composes MatrixWorld as the parent's world matrix times the posed node's model matrix times that offset. Children use the normal parent chain. Dynamic rigid bodies cannot own an attached transform; use a kinematic body instead.
 /// Update systems read the previous completed tick's final FootLock/IK/LookAt/spring pose, late ones (SystemDesc.phase) this tick's; never the interpolated draw. Before tick 1: rest bone frame, but no MatrixWorld; use getNodeMatrix.
-/// What a person holds goes on `leftHand` or `rightHand`, and the fingers close on it (`grip`). Hands differ in size and in how they rest, so work its place out from the person's own: its handle runs across the palm towards the index finger, 0.86 of the way from the wrist to the middle knuckle, and stands off that line, the way the palm faces, by a fifth of that way and half its own thickness. An imported person's bones rest along the world's axes, so what og.anim.humanoid gives is in the hand's frame as it is:
+/// What a person holds goes on `leftHand` or `rightHand`, and the fingers close on it (`grip`). Hands differ in size and in how they rest, so work its place out from the person's own: its handle runs across the palm towards the index finger, a fifth of the hand's width (index knuckle to little) short of the middle knuckle, and stands off the palm's bones, the way it faces, by three tenths of that width and half its own thickness. An imported person's bones rest along the world's axes, so what og.anim.humanoid gives is in the hand's frame as it is:
 #[doc = r#"```ts
 import { og, quat, vec3, type Entity, type PropSpot, type World } from "@origingame/engine";
 
@@ -179,8 +179,8 @@ export function take(world: World, person: Entity, thing: Entity, handle: Pick<P
   const bone = (name: string) => bones.find((b) => b.bone === side + name)!;
   const hand = bone("Hand"), from = (name: string) => vec3.sub(bone(name).restPosition, hand.restPosition);
   const knuckle = from("MiddleProximal"), across = vec3.sub(from("IndexProximal"), from("LittleProximal"));
-  const off = vec3.length(knuckle) / 5 + handle.size.x / 2;
-  const middle = vec3.add(vec3.scale(knuckle, 0.86), vec3.scale(hand.palmNormal!, off));
+  const width = vec3.length(across), short = 1 - width / 5 / vec3.length(knuckle);
+  const middle = vec3.add(vec3.scale(knuckle, short), vec3.scale(hand.palmNormal!, width * 0.3 + handle.size.x / 2));
   const turn = quat.multiply(og.transform.face({ x: 0, y: 0, z: 0 }, knuckle, across), quat.invert(handle.quaternion));
   must(world.insert(thing, og.Parent, { entity: person }));
   must(world.set(thing, og.Transform, { position: vec3.sub(middle, vec3.applyQuaternion(handle.position, turn)), quaternion: turn }));
