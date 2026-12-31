@@ -288,6 +288,30 @@ export default file.terrain({source:{kind:'heightfield',field:{columns:65,rows:1
     assert!((number(&dry["drop"]) - 20.0).abs() < 0.5, "{dry}");
     assert!((6300.0..6900.0).contains(&number(&dry["drains"])), "{dry}");
     assert_eq!(number(&dry["source"]), 8000.0);
+
+    // Asked for a fall 5 m wide, twice the width of a river at its source, the
+    // dry ledge has the water of four sources, less what drains to it.
+    let asked = source.replace(
+        "source:8000}",
+        "source:8000,falls:[{at:{x:40,y:0},width:5}]}",
+    );
+    std::fs::write(root.join("content/dale.ts"), asked).unwrap();
+    let out = og()
+        .args(["preview", "terrain", "base/dale"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let printed = text(&out);
+    assert!(printed.contains("fall asked for at x 40"), "{printed}");
+    assert!(!printed.contains("no water falls"), "{printed}");
+    let report = root.join("og-out/gen-preview/base_dale/preview.json");
+    let report: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(report).unwrap()).unwrap();
+    let source = 2.0 / 3.0 * 2.5 * 0.5;
+    let drained = number(&dry["drains"]) / 8000.0;
+    let added = number(&report["fedFalls"][0]["added"]);
+    assert!((added / source - (4.0 - drained)).abs() < 0.05, "{added}");
 }
 
 /// What the light traces a cooked terrain as: a coarse level alone, with the

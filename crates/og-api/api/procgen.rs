@@ -1121,6 +1121,20 @@ pub struct ThermalErosionDesc {
     pub rate: f32,
 }
 
+/// A waterfall asked of a water stage.
+#[og::desc]
+pub struct TerrainFall {
+    /// The lip of the ledge it falls over, x and z from the terrain's centre: within two of its widths of where the ground drops 3 m or more, steeper than 45 degrees.
+    #[og::unit(m)]
+    pub at: Vector2,
+    /// How wide the water is at the lip, between the stage's `width` and `maxWidth`.
+    #[og::default(6)]
+    #[og::min(0.001)]
+    #[og::max(10000)]
+    #[og::unit(m)]
+    pub width: f32,
+}
+
 /// The terrain's water on the heights as they stand, routed on the drainage erosion and flow use: lakes where the ground holds water (each draining through its outlet), rivers down the drainage from where enough ground drains to them, falls where the water leaves a ledge, their channels carved with banks and a low levee beside the water, and each sample's distance to water for the biome rules. The cooked terrain carries the rivers and lakes; an og.Water with an og.TerrainWater whose `terrain` is the og.Terrain's entity draws them and floats bodies on them.
 #[og::desc]
 pub struct TerrainWaterDesc {
@@ -1189,6 +1203,8 @@ pub struct TerrainWaterDesc {
     #[og::max(1000000000000)]
     #[og::unit(m2)]
     pub lakeArea: f32,
+    /// Waterfalls to have, wherever the ground has the ledge, however little drains to it. Each lies on one river that comes down the ground's own watercourse above the ledge (or, where that is shorter than `minLength`, in a groove from the nearest ground with room for one), and what water the river lacks to be `width` wide at the lip rises at its head: a river from beyond the terrain where the course begins at its edge, else a spring. `og preview terrain` prints how much. The cook fails where the ground has no ledge there, and where two falls of one river ask for unlike widths. Absent: water falls only where the ground gathers enough.
+    pub falls: List<TerrainFall>,
     /// The terrain layer (0 to 15) of the bedrock under its rivers' steps and falls: a line of fractured keystones across each step-pool's riser, some breaking the surface, and a ledge under each fall's lip that the jet leaves, drawn as cliff faces are and of the rock the first cliffs stage whose `mask` holds the lip describes (`etch` and `swell` a little over half as deep, for its smaller blocks). Absent: none.
     pub rock: Option<u32>,
 }

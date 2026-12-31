@@ -194,11 +194,29 @@ impl Drainage {
         self.directions(cols, rows, cell, root);
         self.lakes(h, cols, rows);
         self.route_lakes(cols, rows);
-        self.sort(n);
+        let whole = self.sort(n);
+        debug_assert!(whole, "the drainage is a forest");
+        self.gather(inflow);
+    }
+
+    /// Turns all the water of each sample of `courses` to the next of its
+    /// course. False where that leads some round on itself; else
+    /// [`Drainage::gather`] is due.
+    pub fn keep_to<'a>(&mut self, courses: impl Iterator<Item = &'a [usize]>) -> bool {
+        for w in courses.flat_map(|c| c.windows(2)) {
+            self.to[w[0]] = [w[1] as u32, NONE];
+            self.share[w[0]] = 1.0;
+        }
+        self.sort(self.to.len())
+    }
+
+    /// Gathers the water of every sample and `inflow` ([`Drainage::solve`])
+    /// down the drainage.
+    pub fn gather(&mut self, inflow: Option<&[f32]>) {
         self.gathered.clear();
         match inflow {
             Some(f) => self.gathered.extend(f.iter().map(|&a| 1.0 + a.max(0.0))),
-            None => self.gathered.resize(n, 1.0),
+            None => self.gathered.resize(self.to.len(), 1.0),
         }
         for &i in self.order.iter().rev() {
             let i = i as usize;
@@ -397,8 +415,9 @@ impl Drainage {
         }
     }
 
-    /// The samples in drainage order: each after all its receivers.
-    fn sort(&mut self, n: usize) {
+    /// The samples in drainage order: each after all its receivers. Whether
+    /// all have one, as they do unless water runs round on itself.
+    fn sort(&mut self, n: usize) -> bool {
         self.start.clear();
         self.start.resize(n + 1, 0);
         self.pending.clear();
@@ -436,6 +455,6 @@ impl Drainage {
                 }
             }
         }
-        debug_assert_eq!(self.order.len(), n, "the drainage is a forest");
+        self.order.len() == n
     }
 }
