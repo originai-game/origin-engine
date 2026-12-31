@@ -216,9 +216,9 @@ To mount it in a fresh `og create` game, import `{{ HudCounter }}` from `"./ui/H
     ));
     out.push(entry("commands", "import-asset", r#"Bring an asset file into the game with `og apply`'s `importAsset`, whatever it is: a model, texture, sky, heightmap, sound, video, GIF or font.
 
-Also known as: import a downloaded asset, import a file, add a model, add a texture, import HDR, import EXR, import a heightmap, licence, attribution, credits
+Also known as: import a downloaded asset, import a file, add a model, add a texture, import HDR, import EXR, import a heightmap, import a PBR material, texture set, licence, attribution, credits
 
-Each file is copied under `assets/`, unless it is there already, and declared in `content/`; the answer's `ids` and `assets` say what it became. Only `paths` is needed. `og schema apply` describes every field.
+Each file is copied under `assets/`, unless it is there already, and declared in `content/`; the answer's `ids` and `assets` say what it became. Only `paths` is needed, or `maps` for the images of one material. `og schema apply` describes every field.
 
 ```sh
 og apply --input '{"ops": [{"op": "importAsset", "paths": ["well.glb"], "to": "base/props"}]}'
@@ -230,6 +230,7 @@ One operation for each kind of file; several go into one `ops`:
 {"op": "importAsset", "paths": ["asset.glb"], "to": "base/props", "name": "well"}
 {"op": "importAsset", "paths": ["bark.jpg", "moss.png"], "to": "base/ground"}
 {"op": "importAsset", "paths": ["bark-normal.png"], "role": "normal"}
+{"op": "importAsset", "maps": {"color": "bark_albedo.jpg", "normal": "bark_nor.jpg", "roughness": "bark_rough.jpg", "occlusion": "bark_ao.jpg", "height": "bark_disp.png"}, "normalGreen": "down", "size": [2, 1], "to": "base/ground", "name": "bark"}
 {"op": "importAsset", "paths": ["dusk.hdr"], "to": "base/skies"}
 {"op": "importAsset", "paths": ["dusk.exr"], "kind": "environment"}
 {"op": "importAsset", "paths": ["island.png"], "kind": "heightmap", "height": [-20, 180], "size": [2000, 2000]}
@@ -237,7 +238,7 @@ One operation for each kind of file; several go into one `ops`:
 {"op": "importAsset", "paths": ["assets/kit/crate.glb"], "credit": {"text": "Crate by A. Maker", "licence": "CC-BY-4.0", "source": "https://example.com/crate"}}
 ```
 
-The last is declared where it lies, as `base/kit/crate`. Its credit is kept in `assets/kit/NOTICE-crate.glb.txt`, and `og build` ships it under `licences/`."#));
+The material is one `file.surface`: a `file.model` material wears it as its `surface`, and a terrain layer names its textures, `base/ground/bark` and `base/ground/bark#normal`. The last is declared where it lies, as `base/kit/crate`. Its credit is kept in `assets/kit/NOTICE-crate.glb.txt`, and `og build` ships it under `licences/`."#));
     out.push(entry("commands", "model-processing", r#"Prepare a GLB before import. Skip weight relaxation for rigid meshes and smoothing for intentional hard edges or custom normals.
 
 A character or animal without bones, as mesh generators make them, needs no command: import it with `skeleton: {}` and the cook rigs it, skins it and reports the largest edge stretch in each stress pose. To see the joints it measures, and what it refuses, before importing:

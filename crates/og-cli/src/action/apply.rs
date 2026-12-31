@@ -119,7 +119,7 @@ pub enum ApplyOp {
         #[serde(default)]
         clear: Option<f64>,
     },
-    ImportAsset(ImportAsset),
+    ImportAsset(Box<ImportAsset>),
     /// Install a VFX, animation, font, or materials extension pack atomically.
     InstallPack {
         kind: PackKind,
@@ -693,7 +693,7 @@ pub fn execute_apply(
                 ids.push(id);
             }
             ApplyOp::ImportAsset(import) => {
-                let imported = import_asset::stage(ctx, root, &project, &mut plan, import)?;
+                let imported = import_asset::stage(ctx, root, &project, &mut plan, *import)?;
                 ids.extend(imported.iter().map(|(id, _)| id.clone()));
                 asset_inputs.extend(imported);
             }

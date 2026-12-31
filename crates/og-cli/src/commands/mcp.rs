@@ -238,7 +238,7 @@ pub fn mcp_tools() -> Vec<Value> {
         }),
         json!({
             "name": "apply",
-            "description": "Atomically apply authoring ops (`write`, `patchTable`, `patchScene`, `patchLiteral`, `pinScatter`, `importAsset`, `installPack`, `syncStrings`, `move`, `remove`) with check+cook rollback and optional `dryRun`. `importAsset` takes any asset file (`{op, paths, to?, name?, kind?, role?, credit?}`): model, texture, sky, heightmap, sound, video or font.",
+            "description": "Atomically apply authoring ops (`write`, `patchTable`, `patchScene`, `patchLiteral`, `pinScatter`, `importAsset`, `installPack`, `syncStrings`, `move`, `remove`) with check+cook rollback and optional `dryRun`. `importAsset` takes any asset file (`{op, paths, to?, name?, kind?, role?, credit?}`): model, texture, sky, heightmap, sound, video or font; with `maps: {color, normal?, roughness?, metalness?, occlusion?, height?}` in place of `paths`, one material.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

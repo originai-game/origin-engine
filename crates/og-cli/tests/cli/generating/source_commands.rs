@@ -521,4 +521,41 @@ fn import_asset_takes_any_file_the_same_way() {
     }
     let declared = std::fs::read_to_string(root.join("content/stone/Base-Color.ts")).unwrap();
     assert!(declared.contains("provenance"), "{declared}");
+
+    // The images of one material, each by what it holds, are one surface.
+    let save = |path: std::path::PathBuf, grey: u8| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        image::GrayImage::from_pixel(32, 16, image::Luma([grey]))
+            .save(path)
+            .unwrap();
+    };
+    for (name, grey) in [("Bark Color", 90), ("Bark Normal", 128), ("Bark ARM", 200)] {
+        save(downloads.join(format!("{name}.png")), grey);
+    }
+    let maps = json!({"color": "Bark Color.png", "normal": "Bark Normal.png", "roughness": "Bark ARM.png", "occlusion": "Bark ARM.png"});
+    let bark = assets(json!([
+        {"maps": maps, "to": "base/ground", "name": "bark", "normalGreen": "down", "size": [2, 1], "credit": credit}
+    ]));
+    assert_eq!(bark[0]["id"], "base/ground/bark");
+    assert_eq!(bark[0]["kind"], "surface");
+    assert_eq!(bark[0]["dimensions"], json!([32, 16]));
+    let mut files: Vec<_> = std::fs::read_dir(root.join("assets/ground/bark"))
+        .unwrap()
+        .map(|f| f.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            "NOTICE-color.png.txt",
+            "color.png",
+            "normal.png",
+            "roughness.png"
+        ]
+    );
+    refused(
+        json!([{"maps": maps, "to": "base/ground", "name": "other", "role": "normal"}]),
+        &["`role`", "`maps`"],
+    );
+    refused(json!([{"maps": {"normal": "Bark Normal.png"}}]), &["color"]);
 }
