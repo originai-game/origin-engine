@@ -1163,10 +1163,12 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   var diffuse = sun.diffuse * sun_color * shadow;
   var specular = sun.specular * sun_color * shadow;
   var keep = shadow_keep(n_dot_l * shadow, mode);
+  var shade = vec3<f32>(0.0);
   if (styled && (style_toon() || frame.outline_style.y > 0.0 || frame.shadow_tint.w > 0.0)) {
     let st_sun = style_sun_of(sun.diffuse * shadow, s, n, l, shadow, band_aa);
     diffuse = st_sun.direct * restore;
     keep = st_sun.keep;
+    shade = diffuse * (1.0 - st_sun.lit);
     specular *= keep * select(1.0, smoothstep(0.0, 0.25, n_dot_l * shadow), style_toon());
   } else {
     diffuse *= keep;
@@ -1208,6 +1210,8 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   } else {
     around = surface_gather(at, bent, n, s.roughness, vec2<f32>(0.0), false);
   }
+  // The style's shade is the sky's light: indoors only what comes in (pbr_fs.wgsl).
+  diffuse -= shade * (1.0 - gi_style_open(around.gi));
   let irradiance = around.irradiance;
   let prefiltered = around.prefiltered;
   let env_brdf = multi_scatter_ibl(f0_ibl, around.lut) * base_facing(s);
@@ -1437,8 +1441,8 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   if (EFFECTS && material.toon.y > 0.0) {
     // The artistic silhouette rim, unlike physical Fresnel, uses the
     // underlying surface normal before its normal maps and weathering.
-    let rim_dot_v = clamp(dot(geo_n, v), 0.0, 1.0);
-    color += material.rim.rgb * material.toon.y * pow(1.0 - rim_dot_v, material.toon.z);
+    let turn = select(length(dnx) + length(dny), 1.0, flat_face);
+    color += rim_light(diffuse + specular, mix(s.albedo, s.f0, s.metallic), geo_n, v, turn);
   }
   if (EFFECTS && material.toon.w > 0.0) {
     color = mix(color, material.flash.rgb, material.toon.w);

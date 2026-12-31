@@ -439,7 +439,7 @@ pub struct MaterialStyle {
     #[og::tunable]
     pub shadowDarkness: f32,
     #[og::group("Rim light")]
-    /// Rim (fresnel) light for materials without their own (linear).
+    /// Rim light for materials without their own, as Material.rimColor (linear).
     #[og::default(1, 1, 1)]
     pub rimColor: Color,
     /// The rim light's strength; 0 is none.

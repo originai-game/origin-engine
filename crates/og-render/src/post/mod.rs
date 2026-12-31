@@ -153,6 +153,9 @@ struct PostUniform {
     flare: [f32; 4],
     /// AgX's look ([`display::agx`]).
     agx: [f32; 4],
+    /// The colour a night fades into, of luminance 1, and how far its shade
+    /// sinks ([`crate::NightLook`]).
+    night: [f32; 4],
 }
 
 /// `struct Adapt` in exposure.wgsl.
