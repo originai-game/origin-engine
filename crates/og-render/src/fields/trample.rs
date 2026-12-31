@@ -25,8 +25,8 @@ pub const N: u32 = 256;
 pub const CELL: f64 = 0.25;
 /// The most pushers a tick presses with (the nearest the camera).
 pub const MAX_PUSHERS: usize = 32;
-/// The map's format: a pipeline with no texture slot left reads it as
-/// read-only storage (`systems/terrain/fx.rs`).
+/// The map's format: a pipeline with no texture slot left reads
+/// [`Trample::stored`] as read-only storage (`systems/terrain/fx.rs`).
 pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 
 /// Something that presses the grass (og.CoverPusher): a vertical capsule
@@ -102,8 +102,14 @@ impl TrampleSave {
 pub(crate) struct Trample {
     layout: Option<wgpu::BindGroupLayout>,
     gpu: Option<Gpu>,
-    _texture: wgpu::Texture,
+    /// What `view` and `stored` show, kept for a presentation checkpoint's copy.
+    textures: [wgpu::Texture; 2],
+    /// Current and previous map, sampled.
     pub(crate) view: wgpu::TextureView,
+    /// The current map, read as storage. A texture of its own: DX12 reads
+    /// storage in the writable state, which no sampled read may share, so
+    /// one texture read both ways in a pass loses the device.
+    pub(crate) stored: wgpu::TextureView,
     last: Option<(u64, IVec2)>,
     /// Where each pusher pressed at the last step (its entity, absolute).
     stood: Stood,
@@ -129,7 +135,7 @@ impl Trample {
                 GpuCopy::of(
                     device,
                     encoder,
-                    &[&self._texture],
+                    &self.textures.each_ref(),
                     &[&g.buffers[0], &g.buffers[1]],
                 )
             }),
@@ -146,9 +152,11 @@ impl Trample {
         saved: &TrampleSave,
     ) -> bool {
         let back = match (&saved.copy, &self.gpu) {
-            (Some(c), Some(g)) => {
-                c.back(encoder, &[&self._texture], &[&g.buffers[0], &g.buffers[1]])
-            }
+            (Some(c), Some(g)) => c.back(
+                encoder,
+                &self.textures.each_ref(),
+                &[&g.buffers[0], &g.buffers[1]],
+            ),
             (None, None) => true,
             (None, Some(_)) => saved.last.is_none(),
             (Some(_), None) => false,
@@ -164,32 +172,59 @@ impl Trample {
 
     pub(crate) fn new(device: &wgpu::Device, compute: bool) -> Trample {
         let side = if compute { N } else { 1 };
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("grass trample"),
-            size: wgpu::Extent3d {
-                // Current and previous presentation, in the same grid.
-                width: 2 * side,
-                height: side,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: FORMAT,
-            // Terrain binds the absent map as read-only storage too.
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::STORAGE_BINDING
-                | if compute {
-                    wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST
-                } else {
-                    wgpu::TextureUsages::empty()
+        let texture = |label, width, usage| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width,
+                    height: side,
+                    depth_or_array_layers: 1,
                 },
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        let view = texture.create_view(&Default::default());
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: FORMAT,
+                usage: usage
+                    | if compute {
+                        wgpu::TextureUsages::STORAGE_BINDING
+                            | wgpu::TextureUsages::COPY_SRC
+                            | wgpu::TextureUsages::COPY_DST
+                    } else {
+                        wgpu::TextureUsages::empty()
+                    },
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        let textures = [
+            // Current and previous presentation, in the same grid.
+            texture(
+                "grass trample",
+                2 * side,
+                wgpu::TextureUsages::TEXTURE_BINDING,
+            ),
+            // Terrain binds the absent map as read-only storage too.
+            texture(
+                "grass trample stored",
+                side,
+                wgpu::TextureUsages::STORAGE_BINDING,
+            ),
+        ];
+        let [view, stored] = textures
+            .each_ref()
+            .map(|t| t.create_view(&Default::default()));
         let layout = compute.then(|| {
             let c = wgpu::ShaderStages::COMPUTE;
+            let presented = |binding| wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: c,
+                ty: wgpu::BindingType::StorageTexture {
+                    access: wgpu::StorageTextureAccess::WriteOnly,
+                    format: FORMAT,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                },
+                count: None,
+            };
             let storage = |binding| wgpu::BindGroupLayoutEntry {
                 binding,
                 visibility: c,
@@ -217,24 +252,17 @@ impl Trample {
                     },
                     storage(1),
                     storage(2),
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 3,
-                        visibility: c,
-                        ty: wgpu::BindingType::StorageTexture {
-                            access: wgpu::StorageTextureAccess::WriteOnly,
-                            format: FORMAT,
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                        },
-                        count: None,
-                    },
+                    presented(3),
+                    presented(4),
                 ],
             })
         });
         Trample {
             layout,
             gpu: None,
-            _texture: texture,
+            textures,
             view,
+            stored,
             last: None,
             stood: Vec::new(),
             pending: None,
@@ -326,6 +354,10 @@ impl Trample {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(&self.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&self.stored),
                 },
             ],
         });
