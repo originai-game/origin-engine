@@ -27,6 +27,8 @@ struct Trample {
 @group(0) @binding(1) var<storage, read_write> state: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> scratch: array<vec4<f32>>;
 @group(0) @binding(3) var trample_out: texture_storage_2d<rgba32float, write>;
+// This tick's map again, for what reads it as storage (trample.rs `stored`).
+@group(0) @binding(4) var trample_stored: texture_storage_2d<rgba32float, write>;
 
 // Seconds a cell's age stops counting at (any recovery is over by then).
 const TRAMPLE_MAX_AGE: f32 = 600.0;
@@ -40,9 +42,13 @@ fn trample_inside(c: vec2<i32>) -> bool {
   return c.x >= 0 && c.y >= 0 && c.x < n && c.y < n;
 }
 
-fn present_trample(c: vec2i, s: vec4f) {
+fn presented(s: vec4f) -> vec4f {
   let rel_y = select(s.z - trample.count.y, TRAMPLE_NONE, s.z >= TRAMPLE_NONE * 0.5);
-  textureStore(trample_out, c, vec4f(s.xy, rel_y, s.w));
+  return vec4f(s.xy, rel_y, s.w);
+}
+
+fn present_trample(c: vec2i, s: vec4f) {
+  textureStore(trample_out, c, presented(s));
 }
 
 // Offset and bottom at the nearest point of the stride, not just its end.
@@ -141,6 +147,7 @@ fn store(@builtin(global_invocation_id) id: vec3<u32>) {
   let s = scratch[i];
   if (trample.count.w < 0.5) { state[i] = s; }
   present_trample(c, s);
+  textureStore(trample_stored, c, presented(s));
   if (trample.shift.z > 0.5 || trample.count.w > 0.5) {
     present_trample(c + vec2i(trample_n(), 0), s);
   }
