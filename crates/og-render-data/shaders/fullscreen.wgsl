@@ -70,11 +70,13 @@ const CANDELAS_PER_UNIT: f32 = 28571.0;
 // the display luminance that mean is exposed to, by the light the eye
 // adapts to (in cd/m², CANDELAS_PER_UNIT).
 // - Photopic, from PHOTOPIC (30 cd/m², a lit room's walls) up, the eye
-//   adapts whole: one key, 0.15, which brings a clear noon's colonnade to
-//   +0.8 EV under the AgX curve (middle grey at 0.125), so a noon, an
-//   overcast day and a lit interior are exposed alike and what tells them
-//   apart is the light the meter takes in (exposure.wgsl: mostly the light
-//   at the eye, so a white world stays white).
+//   adapts whole, yet more light still looks brighter (Stevens and
+//   Stevens, "Brightness Function: Effects of Adaptation", 1963): the key
+//   rises from a lit room's 0.15 with the square of Krawczyk's below, to
+//   0.27 under an overcast sky and 0.33 at SUNLIT (5700 cd/m², a grey card
+//   in a clear noon). Under the AgX curve that card comes out at a print's
+//   middle grey and a sunlit cloud near white. One key for all of them drew
+//   a noon as dim as a room.
 // - Mesopic, below it, the eye no longer makes up for the light it lacks:
 //   the key falls as Krawczyk, Myszkowski and Seidel's does ("Perceptual
 //   Effects in Real-Time Tone Mapping", 2005: 1.03 - 2 / (2 + log10(Y + 1)),
@@ -83,18 +85,21 @@ const CANDELAS_PER_UNIT: f32 = 28571.0;
 //   stop under a lit one, one of 3 cd/m² (a room by a small lamp) 0.8
 //   stops, a candle's 1 cd/m² a stop and a half: dark and legible, not
 //   brought to middle grey.
-// - No further than NIGHT_KEY (0.045, 1.7 stops under a day), reached
+// - No further than NIGHT_KEY (0.045, 1.7 stops under a lit room), reached
 //   under 1 cd/m²: what moonlight and starlight are opened up to, so the
 //   land of a night still reads (and in the rods' bluish grey, post.wgsl
 //   `night_vision`).
 const PHOTOPIC: f32 = 30.0;
+const SUNLIT: f32 = 5700.0;
+const ROOM_KEY: f32 = 0.15;
 const NIGHT_KEY: f32 = 0.045;
 fn krawczyk_key(candelas: f32) -> f32 {
   return 1.03 - 2.0 / (2.0 + log2(candelas + 1.0) * 0.30103);
 }
 fn metered_key(avg: f32) -> f32 {
-  let y = min(exp2(avg) * CANDELAS_PER_UNIT, PHOTOPIC);
-  return max(0.15 * krawczyk_key(y) / krawczyk_key(PHOTOPIC), NIGHT_KEY);
+  let y = min(exp2(avg) * CANDELAS_PER_UNIT, SUNLIT);
+  let seen = krawczyk_key(y) / krawczyk_key(PHOTOPIC);
+  return max(ROOM_KEY * seen * max(seen, 1.0), NIGHT_KEY);
 }
 
 // The exposure EV the meter asks for: the scene's mean luminance (`avg` its
@@ -128,7 +133,7 @@ fn incident_log(grid: texture_2d<f32>) -> vec3<f32> {
 // estimate and once more (it changes slowly with the light: each step
 // halves what is left of the error or better).
 fn adapting_log(e: f32) -> f32 {
-  let first = log2(metered_key(log2(0.15 / e)) / e);
+  let first = log2(metered_key(log2(ROOM_KEY / e)) / e);
   return log2(metered_key(first) / e);
 }
 

@@ -95,6 +95,8 @@ fn an_effect_is_alike_by_day_and_at_night_and_follows_the_cameras_exposure() {
     let shown = |look: FxLook, brightness: f32, exposure: Exposure| {
         let mut s = scene(brightness);
         s.frame.camera.exposure = exposure;
+        // The brighter land of the day would shine over it.
+        s.look.post.bloom = None;
         let mesh = s.add_mesh(og_render::shapes::sphere(24, 16));
         let material = s.add_effect_material(EffectMaterial::default());
         s.effects.effect_meshes.push(EffectMesh {
@@ -203,6 +205,31 @@ fn an_effects_light_shows_in_the_dark_and_does_not_burn() {
     assert!(night[1] > night[0] + 30.0, "{seen}");
     assert!(night[1] < 215.0 && night[2] > 240.0, "{seen}");
     assert!((darker - night[1]).abs() < 12.0, "{seen}");
+}
+
+/// The same place is drawn brighter by a clear noon than by a room's lamps,
+/// each once the eye has adapted to it, and no brighter still by more light
+/// than the sun gives.
+#[test]
+#[ignore = "requires GPU"]
+fn a_noon_is_drawn_brighter_than_a_lit_room() {
+    let mut r = renderer();
+    let mut settled = |brightness: f32| {
+        let mut s = scene(brightness);
+        s.frame.camera.exposure = Exposure::Auto {
+            compensation: 0.0,
+            min_ev: -20.0,
+            max_ev: 20.0,
+            adapt_speed_up: 0.0,
+            adapt_speed_down: 0.0,
+        };
+        mean_luma(&run_as_is(&mut r, &mut s, 1, 8))
+    };
+    // The sun here is 0.15 of a unit at 1, a clear noon's 3.5.
+    let [room, noon, more] = [0.15, 24.0, 96.0].map(&mut settled);
+    let seen = format!("a room's light {room}, a noon's {noon}, four times that {more}");
+    assert!(noon > room + 20.0, "{seen}");
+    assert!((more - noon).abs() < 4.0, "{seen}");
 }
 
 /// A window with a light on by night: the glass throws back too little of the

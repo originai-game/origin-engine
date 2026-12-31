@@ -276,9 +276,9 @@ pub enum Exposure {
     /// mean luminance ([`PostEffects::exposure_meter`], mostly what a
     /// middle-grey surface would reflect there) is brought to the key
     /// that suits the light the eye adapts to (fullscreen.wgsl
-    /// `metered_key`: 0.15 in daylight, overcast and lit interiors alike,
-    /// falling under 30 cd/m² to 0.045 by a candle's light and darker, so
-    /// a dim room and a night stay darker than a day), then
+    /// `metered_key`: 0.15 in a lit interior, rising to 0.33 in a clear noon
+    /// and falling under 30 cd/m² to 0.045 by a candle's light and darker, so
+    /// a noon is brighter than a room and a night darker), then
     /// `compensation` is added and the
     /// result is clamped to `min_ev..=max_ev`.
     ///
