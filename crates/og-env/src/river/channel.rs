@@ -474,7 +474,7 @@ impl Channel {
         })
     }
 
-    pub(super) fn advance(&mut self, dt: f32, incoming: Transfer) -> Transfer {
+    pub(super) fn advance(&mut self, dt: f32, incoming: Transfer, landed: &mut Transfer) {
         if incoming.volume > 0.0 {
             for &(i, weight) in &self.inlet {
                 let i = self.grid.owner(i);
@@ -492,14 +492,23 @@ impl Channel {
             }
         };
         if self.flight_time == 0.0 {
-            return Transfer::default();
+            return;
         }
         self.discharge = Some(out.volume / dt);
         // One parcel represents a tick's flux at its midpoint. Its horizontal
         // momentum is unchanged in free flight. Only the GPU resolves spray.
         if out.volume > 0.0 {
-            self.airborne.push((self.flight_time + 0.5 * dt, out));
+            let left = self.flight_time + 0.5 * dt - dt;
+            if left > 0.0 {
+                self.airborne.push((left, out));
+            } else {
+                landed.volume += out.volume;
+                landed.momentum += out.momentum;
+            }
         }
+    }
+
+    pub(super) fn land(&mut self, dt: f32) -> Transfer {
         let mut landed = Transfer::default();
         self.airborne.retain_mut(|(time, parcel)| {
             *time -= dt;
@@ -993,6 +1002,14 @@ fn a_fall_conserves_volume_across_different_cell_sizes_and_delays_arrival() {
     };
     let lower = volume(b);
     let total = volume(a) + lower;
+    // A parcel released at mid-tick can also arrive in that same tick.
+    // The lower reach must then wait for the upper one's discharge.
+    let mut short = river.clone();
+    short.channels[0].flight_time = 0.5 / 60.;
+    short.advance(1. / 60.);
+    assert_eq!(short.airborne().count(), 0);
+    assert!(volume(&short.channels[1]) > lower + 0.001);
+    assert!((short.channels.iter().map(volume).sum::<f64>() - total).abs() < 0.0001);
     for tick in 1..=150 {
         river.advance(1. / 60.);
         let in_flight = river
