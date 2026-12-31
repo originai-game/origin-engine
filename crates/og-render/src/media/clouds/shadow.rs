@@ -337,6 +337,16 @@ impl CloudShadow {
         self.rows
     }
 
+    /// The reference sky reads the layers' light and bounds on its first
+    /// frame. Keep a finished bake, but finish any sweep or fade at once
+    /// and treat a new set of layers as a jump, even if only time changed.
+    pub(crate) fn settle(&mut self) {
+        if self.pending.is_some() || self.follow.changed.is_some() {
+            self.pending = Some(Rows::Whole);
+        }
+        self.layers = None;
+    }
+
     /// Plans the frame's shadow for `clouds` at `seconds` under a light
     /// towards `to_light`, and its bake when the maps hold another:
     /// [`CloudShadow::encode`] records it before any pass reads them.
